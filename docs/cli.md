@@ -1,6 +1,6 @@
 # CLI Reference
 
-Use the Codegraph CLI to map a repository, jump to definitions, trace references and callers, build dependency graphs, review diffs, and run an MCP server.
+Use the Codegraph CLI to find where a name is defined, see what uses it, and check a change before you merge it. Codegraph parses your source once and saves an index: a map of files, symbols (named declarations), and the links between them. Each command reads the index and returns exact locations with a note on how complete the answer is. A text search cannot tell a definition from a comment or report what it missed.
 
 Examples below assume `codegraph` is on your `PATH`. From a source checkout, run `node ./dist/cli.js` instead (or `node ./dist/bin/cli.js` for the bundled binary). To install, see [Installation](./installation.md). Never install the unscoped `codegraph` npm package.
 
@@ -8,39 +8,47 @@ Run bare `codegraph` for quick task help without reading config or building an i
 
 ## First five minutes
 
-Run these five commands from any repository root to see how Codegraph works:
+A change usually follows five steps, and each step's output feeds the next:
 
-```bash
-codegraph orient --root . --budget small
-codegraph symbols "Session" --root .
-codegraph goto src/service.ts::start
-codegraph refs src/service.ts::start
-codegraph review
-```
-
-- `orient`: prints a short map of the repo, key files, and suggested next commands.
-- `symbols`: lists matching symbols with exact locations and copyable handles.
-- `goto`: jumps to the definition of one symbol.
-- `refs`: lists proven uses of that symbol and reports whether coverage is complete or partial.
-- `review`: summarizes your local Git changes, risk signals, review tasks, and likely tests.
+1. Map the repo with [`orient`](#orient).
+2. Find the symbol with [`symbols`](#symbols) and [`goto`](#goto).
+3. Follow its uses with [`refs`](#refs), [`callers`](#callers-and-callees), and [`rdeps`](#deps-and-rdeps).
+4. Plan the change with [`rename-preview`](#rename-preview).
+5. Check it with [`impact`](#impact), [`affected`](#affected), and [`review`](#review).
 
 The first index-backed command builds a local cache automatically. After one second, progress prints to stderr so `--json` stdout stays clean.
 
+### Sample project
+
+Every example here runs on one small order service, [`tests/fixtures/doc-tour`](../tests/fixtures/doc-tour) in the Codegraph repository. Two files call the price helper below: `src/invoice.ts` and `src/order-service.ts`. A code block shows a command after `$`, then its real output; a `...` line marks a cut.
+
+<!-- example:cli-tour-source:start -->
+
+```typescript
+// src/pricing.ts
+export const TAX_RATE = 0.2;
+
+export function priceWithTax(net: number, rate: number): number {
+  return Math.round(net * (1 + rate) * 100) / 100;
+}
+```
+
+<!-- example:cli-tour-source:end -->
+
 ## Key terms
 
-| Term                    | Meaning                                                                                                                                                   |
-| ----------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Project root            | `--root` directory bounding config, file reads, and relative paths (default: `.`).                                                                        |
-| Index                   | Snapshot of files, symbols, and resolved links used by query commands.                                                                                    |
-| Cache (cold / warm)     | Saved disk index. Cold parses everything; warm reuses unchanged files.                                                                                    |
-| Symbol and handle       | A named declaration (function, class, type, table, resource) and its stable ID (e.g. `symbol:src/service.ts:run:5:3`) returned by `symbols` or `search`.  |
-| Target forms            | `file:line:column`, `file::symbol`, a handle, an exact unique name, or a file path.                                                                       |
-| References vs callers   | `refs` lists all proven uses (imports and definitions included). `callers` lists only proven calls.                                                       |
-| Coverage                | `complete` checked every known static candidate without a cap (not dynamic loads). `partial` lists skipped-site reasons; check with `grep` or a compiler. |
-| `not_found` / truncated | `not_found` means resolution failed (exit `1`). `truncated: true` or non-zero `omittedCounts` means output hit a limit (some counts are lower bounds).    |
-| Freshness (`stale`)     | `stale` means files changed since the last build.                                                                                                         |
-| Detailed graph          | Symbol-level edges (`calls`, `extends`, `implements`, `uses`, overrides) over the file graph.                                                             |
-| Session                 | Long-lived in-memory index shared by `mcp serve` or `server start`.                                                                                       |
+| Term                    | Meaning                                                                                                                                                                     |
+| ----------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Project root            | `--root` directory bounding config, file reads, and relative paths (default: `.`).                                                                                          |
+| Cache (cold / warm)     | Saved disk index. Cold parses everything; warm reuses unchanged files.                                                                                                      |
+| Symbol and handle       | A named declaration (function, class, type, table, resource) and its stable ID (e.g. `symbol:src%2Fpricing.ts:priceWithTax:3:17`) returned by `search` or `symbols --json`. |
+| Target forms            | `file:line:column`, `file::symbol`, a handle, an exact unique name, or a file path.                                                                                         |
+| References vs callers   | `refs` lists all proven uses (imports and definitions included). `callers` lists only proven calls.                                                                         |
+| Coverage                | `complete` checked every known static candidate without a cap (not dynamic loads). `partial` lists skipped-site reasons (see [`refs`](#refs)).                              |
+| `not_found` / truncated | `not_found` means resolution failed (exit `1`). `truncated: true` or non-zero `omittedCounts` means output hit a limit (some counts are lower bounds).                      |
+| Freshness (`stale`)     | `stale` means files changed since the last build.                                                                                                                           |
+| Detailed graph          | Symbol-level edges (`calls`, `extends`, `implements`, `uses`, overrides) over the file graph.                                                                               |
+| Session                 | Long-lived in-memory index shared by `mcp serve` or `server start`.                                                                                                         |
 
 Codegraph prints locations as 1-based `line:column`. Pass a printed location or handle back unchanged. Handle formats:
 
@@ -119,14 +127,26 @@ Run `codegraph help <command>` for full generated help. Unless a command notes a
 
 #### `orient`
 
-Builds a short first-turn repository map with focus files, a bounded tree, health counts, and next commands.
+Shows where to start in an unfamiliar repo: focus files, a bounded tree, health counts, and next commands.
 
 Usage: `codegraph orient [roots...] [options]`
 
-```bash
-codegraph orient --root . --budget small
-codegraph orient --root . ./src --budget medium --json
+<!-- example:cli-orient:start -->
+
+```console
+$ codegraph orient --root . --budget small
+...
+Start here
+- src/types.ts: graph-central module: fan-in 4, fan-out 0, score 8
+- src/order-service.ts: graph-central module: fan-in 2, fan-out 4, score 8
+...
+Inspect a listed path: codegraph packet get <path>
+...
 ```
+
+<!-- example:cli-orient:end -->
+
+`Start here` ranks files by fan-in (files that import them) and fan-out (files they import), so central files come first.
 
 | Option                            | Purpose                                                                       | Default                                            |
 | --------------------------------- | ----------------------------------------------------------------------------- | -------------------------------------------------- |
@@ -156,15 +176,27 @@ Scoped runs (positional roots, `--include-glob`, or `--ignore-glob`) build fresh
 
 #### `doctor`
 
-Checks installed version, available updates, required native parser status, MCP server version drift, and optional artifact presence.
+Checks that Codegraph can run here: installed version, available updates, required native parser status, MCP server version drift, and optional artifact presence.
 
 Usage: `codegraph doctor [artifact-path] [--root <path>] [--json | --pretty]`
 
-```bash
-codegraph doctor
-codegraph doctor --root /path/to/repo --json
-codegraph doctor ./codegraph-out/codegraph.sqlite
+<!-- example:cli-doctor:start -->
+
+```console
+$ codegraph doctor
+...
+Native:
+  Available: yes
+...
+  Update:
+...
+    Restart required: no
+...
 ```
+
+<!-- example:cli-doctor:end -->
+
+`Available: yes` means the native parser loaded. Full output also shows version and file locations.
 
 Key JSON fields:
 
@@ -186,15 +218,23 @@ Usage: `codegraph version [--json | --pretty]` (also `codegraph -v` or `codegrap
 
 #### `search`
 
-Runs deterministic, vectorless ranked search across files, symbols, chunks, SQL objects, and graph neighborhoods.
+Finds code by idea when you do not know the name: deterministic, vectorless ranked search across files, symbols, chunks, SQL objects, and graph neighborhoods.
 
 Usage: `codegraph search "<query>" [options]`
 
-```bash
-codegraph search "build review report" --json
-codegraph search "public users" --mode sql --json
-codegraph search "handle login" --from src/auth.ts --mode graph --depth 1 --json
+<!-- example:cli-search:start -->
+
+```console
+$ codegraph search "price with tax" --limit 3
+Analysis: native semantic
+1. priceWithTax [symbol] src/pricing.ts:3:17 score=293 (code, semantic)
+   exact phrase match in symbol name; symbol token match: price, with, tax
+...
 ```
+
+<!-- example:cli-search:end -->
+
+A result shows its kind, location, score, and why it matched. Each `follow-up` is a command to run on that result.
 
 | Option                                            | Purpose                                                      | Default  |
 | ------------------------------------------------- | ------------------------------------------------------------ | -------- |
@@ -212,14 +252,22 @@ Check `analysis`, `provenance`, `candidateCounts.indexedTextChunks`, and `omitte
 
 #### `symbols`
 
-Finds workspace symbols deterministically by name, kind, export status, or file glob.
+Finds the declaration behind a name: workspace symbols, found deterministically by name, kind, export status, or file glob.
 
 Usage: `codegraph symbols [query] [options]`
 
-```bash
-codegraph symbols "CodeReviewSession" --root .
-codegraph symbols "review report" --kind class,function --exported --limit 50 --json
+<!-- example:cli-symbols:start -->
+
+```console
+$ codegraph symbols priceWithTax
+Analysis: native semantic
+Symbols: 1
+priceWithTax [function] src/pricing.ts:3:17
 ```
+
+<!-- example:cli-symbols:end -->
+
+The line shows the name, kind, and `file:line:column`. Pass that location, or `src/pricing.ts::priceWithTax`, to `goto`, `refs`, or `callers`. Pretty output has no handle; `--json` adds `symbols[].handle`, here `symbol:src%2Fpricing.ts:priceWithTax:3:17`.
 
 | Option               | Purpose                                                                                                                                                                  | Default |
 | -------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------ | ------- |
@@ -255,14 +303,27 @@ codegraph grep --query '(function_declaration name: (identifier) @name)'
 
 #### `explore`
 
-Derives context from one hybrid search and its top results. Use only after `orient`, `search`/`grep`, and `refs`/`callers`; it is not a plan or runtime proof.
+Gathers context for a question with one hybrid search and its top results. Use it only after `orient`, `search`/`grep`, and `refs`/`callers`; it is not a plan or runtime proof.
 
 Usage: `codegraph explore "<query>" [options]`
 
-```bash
-codegraph explore "how does auth reach db?" --root .
-codegraph explore src/auth.ts --json
+<!-- example:cli-explore:start -->
+
+```console
+$ codegraph explore "price with tax"
+...
+
+Blast radius
+- src/pricing.ts: src/invoice.ts, src/order-service.ts, src/handler.ts, tests/order-service.spec.ts
+- src/order-service.ts: src/handler.ts, tests/order-service.spec.ts
+- src/invoice.ts: src/handler.ts, src/order-service.ts
+
+...
 ```
+
+<!-- example:cli-explore:end -->
+
+`Blast radius` lists, for each search hit, the files that depend on it, tests included.
 
 | Option                    | Purpose                                                                              | Default |
 | ------------------------- | ------------------------------------------------------------------------------------ | ------- |
@@ -372,28 +433,42 @@ See [SQLite schema and raw SQL](#sqlite-schema-and-raw-sql) for tables, indexes,
 
 #### `goto`
 
-Jumps to the definition of a target (`file:line:column`, `file::symbol`, `symbol:` handle, or single-definition file).
+Jumps from a use to its definition. The target is `file:line:column`, `file::symbol`, a `symbol:` handle, or a single-definition file.
 
 Usage: `codegraph goto <target> [line] [column] [shared options]`
 
-```bash
-codegraph goto src/service.ts::start
-codegraph goto src/service.ts:42:10 --json
+<!-- example:cli-goto:start -->
+
+```console
+$ codegraph goto src/invoice.ts:6:19
+src/pricing.ts:3:17 function priceWithTax
+Resolved via src/pricing.ts as priceWithTax
 ```
 
-With a multi-definition file alone, returns candidate locations instead of guessing. Exits `1` on `not_found`.
+<!-- example:cli-goto:end -->
+
+The first line is the definition. Here `src/invoice.ts:6:19` is the call in `renderInvoice`, and `Resolved via` names the import it came through. With a multi-definition file alone, `goto` returns candidate locations instead of guessing. Exits `1` on `not_found`.
 
 #### `refs`
 
-Finds all proven semantic references to one symbol, or to every definition in a file when only a file is passed.
+Finds every proven use of one symbol, or of every definition in a file when only a file is passed. Run it before you change or delete a symbol.
 
 Usage: `codegraph refs <target> [line] [column] [options]` or `codegraph refs --file <file> [options]`
 
-```bash
-codegraph refs src/service.ts::start
-codegraph refs src/service.ts
-codegraph refs src/service.ts:42:10 --json
+<!-- example:cli-refs:start -->
+
+```console
+$ codegraph refs src/pricing.ts::priceWithTax
+src/invoice.ts:1:10
+src/invoice.ts:6:19
+src/order-service.ts:2:10
+src/order-service.ts:26:12
+src/pricing.ts:3:17
 ```
+
+<!-- example:cli-refs:end -->
+
+Each line is a location: the two imports, the two calls, and the definition. No `note:` line means coverage is `complete`: Codegraph checked every statically linked candidate in the index without hitting a cap (not dynamic loads).
 
 | Option                          | Purpose                                       | Default |
 | ------------------------------- | --------------------------------------------- | ------- |
@@ -401,10 +476,9 @@ codegraph refs src/service.ts:42:10 --json
 | `--line <line>`                 | 1-based line number.                          | none    |
 | `--col <col>`, `--column <col>` | Column, as Codegraph prints it.               | none    |
 
-Check `referenceCoverage` in JSON (pretty output prints a note only when `partial`):
+Coverage is `partial` when Codegraph could not check a candidate, so the answer may miss uses. Pretty output then ends with `note: reference coverage partial (<reasons>)`, and `--json` adds `referenceCoverage.affectedFiles`, the files that were skipped. Search those files yourself before you rename or delete. [Read a partial answer](./mcp.md#read-a-partial-answer) shows a case.
 
-- `complete`: every statically linked candidate known to the index was checked without hitting a cap (not dynamic loads).
-- `partial`: lists ordered `reasons`: `parser_degraded`, `parse_error`, `unresolved_import`, `strategy_unavailable`, `name_equivalence_unavailable`, `unindexed_trait`, `truncated`.
+- `partial` lists ordered `reasons`: `parser_degraded`, `parse_error`, `unresolved_import`, `strategy_unavailable`, `name_equivalence_unavailable`, `unindexed_trait`, `truncated`.
 - Import references include `via.importBinding`: `imported` (source name) or `local` (alias/default binding).
 - `provenance.resolution` and `provenance.confidence` describe target selection, not reference coverage.
 - For JSON module targets (including imported ones), `refs` returns `not_found` with exit code `1`; `goto` still resolves the synthetic default export.
@@ -414,14 +488,27 @@ Exits `1` on `not_found`.
 
 #### `callers` and `callees`
 
-Lists proven semantic callers or callees of a function or callable member from resolved `calls` edges.
+Answer "who calls this?" (`callers`) and "what does this call?" (`callees`) from resolved `calls` edges. Use `callers` to find every call that a signature change must update.
 
 Usage: `codegraph callers|callees <symbol-target> [options]`
 
-```bash
-codegraph callers 'symbol:src/service.ts:run:5:3' --depth 2 --limit 100 --json
-codegraph callees 'symbol:src/worker.ts:process:12:14' --depth 3
+<!-- example:cli-callers:start -->
+
+```console
+$ codegraph callers src/pricing.ts::priceWithTax --depth 2
+Target: priceWithTax [function] src/pricing.ts:3:17
+Callers: 3
+1. renderInvoice [function] src/invoice.ts:4:17
+   src/invoice.ts:6:19-6:31
+1. orderTotal [function] src/order-service.ts:22:3
+   src/order-service.ts:26:12-26:24
+2. handleCreateOrder [function] src/handler.ts:25:17
+   src/handler.ts:28:31-28:44
 ```
+
+<!-- example:cli-callers:end -->
+
+Each entry is a function, and the line below it is the call site. The leading number is the depth: `1` calls the target directly, `2` calls a caller.
 
 | Option                 | Purpose                                                                                     | Default |
 | ---------------------- | ------------------------------------------------------------------------------------------- | ------- |
@@ -438,11 +525,16 @@ Traces proven `extends`, `implements`, and override relationships for a symbol t
 
 Usage: `codegraph supertypes|subtypes|implementations <symbol-target> [options]`
 
-```bash
-codegraph supertypes 'symbol:src/worker.ts:Worker:12:14' --depth 3
-codegraph subtypes 'symbol:src/service.ts:Service:4:18' --depth 3 --limit 100 --json
-codegraph implementations 'symbol:src/service.ts:run:5:3' --limit 100 --json
+<!-- example:cli-implementations:start -->
+
+```console
+$ codegraph implementations src/repository.ts::OrderRepository
+Target: OrderRepository [type] src/repository.ts:3:18
+Implementations: 1
+InMemoryOrderRepository [class] src/repository.ts:8:14
 ```
+
+<!-- example:cli-implementations:end -->
 
 | Option            | Purpose                                        | Default |
 | ----------------- | ---------------------------------------------- | ------- |
@@ -453,19 +545,28 @@ Inherited declarations are deduplicated. Unresolved overload identity reports un
 
 ### File dependencies
 
-`cycles` accepts cache flags only for whole-project runs, not positional scan roots.
+These commands work on files: what a file imports, who imports it, and where files loop.
 
 #### `deps` and `rdeps`
 
-Lists outgoing dependencies (`deps`) or incoming importers (`rdeps`) for a file, `file::symbol`, or handle.
+Answer "what does this file import?" (`deps`) and "which files import it?" (`rdeps`) for a file, `file::symbol`, or handle. Use `rdeps` to see how far a change can reach.
 
 Usage: `codegraph deps|rdeps <target> [--depth <n> | --all] [shared options]`
 
-```bash
-codegraph deps src/main.ts
-codegraph rdeps src/utils.ts::normalize --depth 2 --json
-codegraph deps src/main.ts --all --json
+<!-- example:cli-deps:start -->
+
+```console
+$ codegraph rdeps src/pricing.ts --depth 2
+Reverse dependencies for src/pricing.ts (depth 2; 0 omitted):
+   src/invoice.ts (depth 1)
+   src/order-service.ts (depth 1)
+     src/handler.ts (depth 2)
+     tests/order-service.spec.ts (depth 2)
 ```
+
+<!-- example:cli-deps:end -->
+
+Indentation shows depth: depth `1` files import the target directly, and depth `2` files reach it through them. `0 omitted` means the list is complete.
 
 | Option        | Purpose                 | Default |
 | ------------- | ----------------------- | ------- |
@@ -488,13 +589,33 @@ Exits `1` if a target or path is not found.
 
 #### `cycles`
 
-Detects source dependency cycles (document-only link loops are excluded).
+Finds import cycles: files that depend on each other in a loop. Document-only link loops are excluded.
 
 Usage: `codegraph cycles [roots...] [--sort <priority|size|fanin>] [shared options]`
+
+<!-- example:cli-cycles:start -->
+
+```console
+$ codegraph cycles
+Found 1 dependency cycles (sorted by priority):
+Cycle 1 (priority=10):
+  src/order-service.ts -> src/handler.ts -> ...
+...
+  Internal cycle edges:
+    src/handler.ts -> src/order-service.ts (import ./order-service.js)
+    src/order-service.ts -> src/handler.ts (import ./handler.js)
+  Hint: Break src/handler.ts -> src/order-service.ts (import ./order-service.js) to reduce SCC coupling; estimated symbol coupling=0.
+```
+
+<!-- example:cli-cycles:end -->
+
+`order-service.ts` imports `HttpError` from `handler.ts`, and `handler.ts` imports `OrderService` back. `Hint` names one import to break first.
 
 | Option                           | Purpose                         | Default    |
 | -------------------------------- | ------------------------------- | ---------- |
 | `--sort <priority\|size\|fanin>` | Sort order for reported cycles. | `priority` |
+
+`cycles` accepts cache flags only for whole-project runs, not positional scan roots.
 
 #### `hotspots`
 
@@ -536,15 +657,39 @@ Usage: `codegraph apisurface [project-root] [--undocumented] [shared options]`
 
 #### `review`
 
-Generates a code review report for a Git range with changed files, symbols, risk signals, review tasks, suggested tests, duplicate leads, SQL context, and Markdown link checks.
+Answers "what should a reviewer check?" for a Git range: changed files and symbols, risk signals, review tasks, suggested tests, duplicate leads, SQL context, and Markdown link checks. The default range is your uncommitted work.
 
 Usage: `codegraph review [project-root] [options]`
 
-```bash
-codegraph review
-codegraph review --base origin/main --head HEAD --review-depth standard --json > review.json
-codegraph review --base origin/main --head HEAD --duplicates impacted
+<!-- example:cli-review:start -->
+
+```console
+$ codegraph review
+Review Summary
+==============
+Status: ok
+Analysis: native semantic
+Files changed: 1
+Symbols changed: 1
+Candidate tests: 1 (high: 0, medium: 1, low: 0)
+Risk: medium (60)
+Signals: exported-symbols-changed
+
+Changed files:
+- src/pricing.ts: updated (priceWithTax)
+
+...
+
+Candidate tests:
+Medium-confidence tests:
+- tests/order-service.spec.ts: dependsOnChanged
+
+...
 ```
+
+<!-- example:cli-review:end -->
+
+The working tree adds a `discount` parameter to `priceWithTax` and updates no caller. `Risk` comes from signals such as `exported-symbols-changed`, `Call compatibility` lists calls that no longer match, and `Candidate tests` ranks tests by how they depend on the change.
 
 | Option                                       | Purpose                                                                                                                                          | Default          |
 | -------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------ | ---------------- |
@@ -560,14 +705,32 @@ See [Review bundle shape](#review-bundle-shape). Supports `--report`/`--report-f
 
 #### `impact`
 
-Analyzes blast radius, severity, confidence, call-compatibility hints, and likely tests for a diff.
+Answers "what else does this change reach?" with blast radius, severity, confidence, call-compatibility hints, and likely tests for a diff. The default range is your uncommitted work.
 
 Usage: `codegraph impact [project-root] [options]`
 
+<!-- example:cli-impact:start -->
+
+```console
+$ codegraph impact
+...
+
+src/pricing.ts: priceWithTax (reason: direct reference, severity: 68.0%)
+src/order-service.ts: priceWithTax (reason: import alias, severity: 47.5%)
+src/invoice.ts: priceWithTax (reason: import alias, severity: 44.3%)
+src/handler.ts:  (reason: transitive dependency, severity: 21.0%)
+
+Call compatibility:
+- priceWithTax: src/invoice.ts:6 passes 2 arguments; new signature requires 3.
+- priceWithTax: src/order-service.ts:26 passes 2 arguments; new signature requires 3.
+```
+
+<!-- example:cli-impact:end -->
+
+Each row is a file that the change reaches, strongest first. `Call compatibility` shows that both callers still pass two arguments to the helper, which now takes three.
+
 ```bash
-codegraph impact
 codegraph impact --base main --head feature --ignore-glob "**/package-lock.json" --ignore-glob "**/dist/**"
-codegraph impact --provider github --repo owner/name --pr 123
 cat diff.txt | codegraph impact --provider raw
 ```
 
@@ -607,14 +770,24 @@ Key result notes:
 
 #### `affected`
 
-Maps changed source files to likely test files through reverse dependencies (direct test edits are depth `0`).
+Answers "which tests should I run?" by mapping changed source files to likely test files through reverse dependencies (direct test edits are depth `0`).
 
 Usage: `codegraph affected [file...] [options]`
 
-```bash
-codegraph affected src/auth.ts src/db.ts
-codegraph affected --base main --head HEAD --filter "tests/**/*.test.ts" --quiet
+<!-- example:cli-affected:start -->
+
+```console
+$ codegraph affected --base HEAD --head WORKTREE
+Affected tests
+- None detected.
+$ codegraph affected --base HEAD --head WORKTREE --depth 2
+Affected tests
+- tests/order-service.spec.ts (reverse dependency from src/pricing.ts, depth 2)
 ```
+
+<!-- example:cli-affected:end -->
+
+No test imports `src/pricing.ts` directly, so depth `1` finds nothing. `None detected` does not mean that no test covers the change: `--depth 2` reaches the spec through `src/order-service.ts`.
 
 | Option                         | Purpose                                           | Default |
 | ------------------------------ | ------------------------------------------------- | ------- |
@@ -670,16 +843,23 @@ Check `requiresFullGraph`: when `true`, edge lists are empty and you must reload
 
 #### `duplicates`
 
-Finds exact, renamed, near, and weak duplicate code units across files (or within files with `--include-same-file`).
+Finds exact, renamed, near, and weak duplicate code units across files (or within files with `--include-same-file`). Use it before a refactor to find copies that must change together.
 
 Usage: `codegraph duplicates [path ...] [options]`
 
-```bash
-codegraph duplicates --root . ./src --profile cleanup
-codegraph duplicates --root . ./src --ignore-glob "tests/**" --ignore-glob "docs/**"
-codegraph duplicates --root . ./tests --ignore-root-glob "tests/languages/**"
-codegraph duplicates ./src --json --raw-pairs
+<!-- example:cli-duplicates:start -->
+
+```console
+$ codegraph duplicates
+Duplicate groups shown: 1
+...
+1. [high renamed score=100 reducedLines=5 estimatedSaved=5 actionability=146] src/handler.ts:19-23 validateLine <-> src/order-service.ts:6-10 checkLine tokenCounts=62/62 variants=4
+...
 ```
+
+<!-- example:cli-duplicates:end -->
+
+`high renamed` means the same code under different names: `validateLine` repeats `checkLine`. `reducedLines=5` estimates the lines that one shared function would remove.
 
 | Option                                                    | Purpose                                                                                                                           | Default                                                                  |
 | --------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------ |
@@ -718,13 +898,37 @@ Both commands are strictly read-only. Codegraph never edits source files and has
 
 #### `rename-preview`
 
-Previews edits, conflicts, unsafe sites, filename suggestions, and candidate tests for renaming one symbol.
+Answers "what would this rename change, and is it safe?" It previews edits, conflicts, unsafe sites, filename suggestions, and candidate tests for renaming one symbol.
 
 Usage: `codegraph rename-preview <symbol-target> <new-name> [options]`
 
-```bash
-codegraph rename-preview 'symbol:src/Service.ts:Service:1:14' RenamedService --include-filenames --json
+<!-- example:cli-rename-preview:start -->
+
+```console
+$ codegraph rename-preview src/pricing.ts::priceWithTax grossPrice
+Target: priceWithTax [function] src/pricing.ts:3:17
+New name: grossPrice
+Safe: yes
+Edits: 5
+  import src/invoice.ts:1:10-1:22 priceWithTax -> grossPrice
+  reference src/invoice.ts:6:19-6:31 priceWithTax -> grossPrice
+  import src/order-service.ts:2:10-2:22 priceWithTax -> grossPrice
+  reference src/order-service.ts:26:12-26:24 priceWithTax -> grossPrice
+  definition src/pricing.ts:3:17-3:29 priceWithTax -> grossPrice
+Candidate tests: 1
+  tests/order-service.spec.ts [high] importsChanged
+$ codegraph rename-preview src/order-service.ts::createOrder placeOrder
+...
+Safe: no
+...
+Unsafe sites: 1
+  unresolved_reference src/order-service.ts:15:3 createOrder
+...
 ```
+
+<!-- example:cli-rename-preview:end -->
+
+`Safe: yes` means every edit comes from a proven reference. `createOrder` is `partial` in `refs` (see [Read a partial answer](./mcp.md#read-a-partial-answer)), so its preview is `Safe: no`. Check `Unsafe sites` by hand.
 
 | Option                  | Purpose                                                                                 | Default   |
 | ----------------------- | --------------------------------------------------------------------------------------- | --------- |
@@ -833,15 +1037,25 @@ JSON files write via temp file and atomic rename; symlinks at target paths are r
 
 #### `chunk`
 
-Splits one file into token-bounded chunks for embeddings without building an index or reading project config.
+Shows how one file would be split into token-bounded chunks for embeddings, without building an index or reading project config.
 
 Usage: `codegraph chunk <file> [options]` (no index or config; only `--root` and `--json`/`--pretty` from shared options)
 
-```bash
-codegraph chunk src/utils.js
-codegraph chunk src/utils.js --layout nested --json
-codegraph chunk config.yaml --language yaml --min-tokens 100 --max-tokens 300
+<!-- example:cli-chunk:start -->
+
+```console
+$ codegraph chunk src/order-service.ts --min-tokens 30 --max-tokens 100
+6 chunk(s).
+...
+- src/order-service.ts:6-11 function checkLine (94 tokens)
+- src/order-service.ts:12 class OrderService (5 tokens)
+  - src/order-service.ts:13-21 method constructor, createOrder (81 tokens)
+  - src/order-service.ts:22-28 method orderTotal (86 tokens)
 ```
+
+<!-- example:cli-chunk:end -->
+
+Each line is a line range, the declaration, and a token count. Indented lines sit inside a larger declaration.
 
 | Option                         | Purpose                                                                     | Default             |
 | ------------------------------ | --------------------------------------------------------------------------- | ------------------- |
@@ -1006,7 +1220,6 @@ Unknown commands print up to three suggestions and never guess and run another c
 
 ### Output formats
 
-- Human-readable output (`--pretty`) is the default. Use `--json` for scripts and automation (`--json` wins if both are passed).
 - `graph --json` stores each file path once in `files[]` and uses integer offsets in `fileEdges[]` (`from`, `to.path`), keeping size proportional to files rather than edges. With symbol flags, it also emits `symbols[]`, `symbolEdges[]`, and `symbolIdIndex[]`, ending with `analysis`.
 - `graph --json --output <path>` writes through a temp file and renames atomically (preserving permissions on POSIX). Symlinks stay intact and their targets are replaced; devices, FIFOs, pipes, and `/dev/fd/*` write in place.
 - `--dot` styles type-only edges as dotted and external nodes as dashed ellipses.
