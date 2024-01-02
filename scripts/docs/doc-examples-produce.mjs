@@ -2,6 +2,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { cliExamples } from "./cli-examples.mjs";
+import { mcpExamples } from "./mcp-examples.mjs";
 import { reviewExamples } from "./review-workflow-examples.mjs";
 import { createTour } from "./tour-project.mjs";
 
@@ -9,7 +10,7 @@ const root = fileURLToPath(new URL("../../", import.meta.url));
 const scratch = process.cwd();
 const tour = createTour({ root, scratch });
 // Build every group before running any example, so the sample-project commands start while the first one is read.
-const entries = [...reviewExamples({ root, scratch }), ...cliExamples({ tour })];
+const entries = [...reviewExamples({ root, scratch }), ...cliExamples({ tour }), ...mcpExamples({ tour })];
 const examples = [];
 for (const { id, page, language, run } of entries) {
   try {
