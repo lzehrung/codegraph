@@ -24,6 +24,7 @@ import {
   IMPLICIT_UNIT_LANGUAGES,
   isUnitBareNameVisible,
 } from "./compilation-units.js";
+import { exportCutObserver } from "./export-cut-observer.js";
 import { phpNamedImportRole } from "./import-types.js";
 import { PHP_CLASS_LIKE_KINDS } from "./php-namespace-symbols.js";
 import { coalesceEquivalentCsharpPartialExports } from "./member-lookup-policies/csharp-owner.js";
@@ -491,6 +492,7 @@ export function resolveExport(
 
     if (visited.has(key)) {
       cycleCuts += 1;
+      exportCutObserver?.(fileKey, exportedName);
       return null;
     }
     // Keep visits for the entire lookup, not just the current path. Each module/name is

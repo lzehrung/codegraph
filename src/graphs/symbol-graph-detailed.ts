@@ -96,6 +96,7 @@ import {
   type MemberArityRange,
 } from "./symbol-graph-detailed/receiver-calls.js";
 import type { ReceiverMemberScope } from "./symbol-graph-detailed/receiver-types.js";
+import { startDetailedGraphDebug, type DetailedGraphBuildDebug } from "./detailed-graph-debug.js";
 
 type BuildDetailedSymbolGraphOptions = {
   scope?: "all" | "imported";
@@ -216,6 +217,21 @@ export async function buildSymbolGraphDetailed(
   index: ProjectIndex,
   opts?: BuildDetailedSymbolGraphOptions,
 ): Promise<DetailedSymbolGraph> {
+  // Debug measurements (`detailed-graph-debug.ts`) exist only while their environment flags are set.
+  const debug = startDetailedGraphDebug();
+  if (!debug) return await buildDetailedGraph(index, opts, undefined);
+  try {
+    return await buildDetailedGraph(index, opts, debug);
+  } finally {
+    debug.close();
+  }
+}
+
+async function buildDetailedGraph(
+  index: ProjectIndex,
+  opts: BuildDetailedSymbolGraphOptions | undefined,
+  debug: DetailedGraphBuildDebug | undefined,
+): Promise<DetailedSymbolGraph> {
   assertNativeRequiredAvailable();
   const fileSupports = new Map<string, LanguageSupport | undefined>();
   const supportForIndexedFile = (file: string): LanguageSupport | undefined => {
@@ -235,7 +251,9 @@ export async function buildSymbolGraphDetailed(
     if (memberPolicy.namespaceClassNames) hasPhpModules = true;
   }
   if (hasPhpModules) await ensurePhpNamespaceSymbolIndex(index);
+  debug?.enterStage("base");
   const base = await buildSymbolGraph(index, opts?.files ? { files: opts.files } : undefined);
+  debug?.enterStage("files");
   const configuredMaxEdges =
     typeof opts?.maxEdges === "number" && opts.maxEdges > 0 ? Math.floor(opts.maxEdges) : undefined;
   const maxEdges = configuredMaxEdges ?? Number.POSITIVE_INFINITY;
@@ -437,6 +455,7 @@ export async function buildSymbolGraphDetailed(
   let replacedByGeneratedMemberIds: Set<string> | undefined;
   const optionFileKeys = opts?.files ? new Set(Array.from(opts.files, fileIdentityKey)) : undefined;
   for (const indexedModule of index.byFile.values()) {
+    debug?.beginFile(indexedModule.file);
     const moduleEntry = withCsharpGlobalUsings(index, indexedModule);
     const file = moduleEntry.file;
     if (optionFileKeys && !optionFileKeys.has(fileIdentityKey(file))) continue;
@@ -454,6 +473,7 @@ export async function buildSymbolGraphDetailed(
       const fileKey = fileIdentityKey(file);
       // Register the pending read and parse before another query can request this disk-cached file.
       const parsed = await tryEnsureParsedContextForIndex(index, file);
+      debug?.lap("parse");
       if (!parsed) {
         skippedSyntaxTreeFiles += 1;
         continue;
@@ -481,6 +501,7 @@ export async function buildSymbolGraphDetailed(
       ownershipParsedContexts.set(fileKey, Promise.resolve(parsed));
 
       const scopeIndex = getOrBuildScopeIndex(index, file, src, sup, moduleEntry, tree);
+      debug?.lap("scope");
       const { aliasToTargetDef, aliasToTargetModule, aliasKey } = buildImportAliasMaps(
         index,
         moduleEntry,
@@ -513,6 +534,7 @@ export async function buildSymbolGraphDetailed(
           if (exported?.kind !== "resolved") aliasToTargetDef.delete(alias);
         }
       }
+      debug?.lap("aliases");
       const { functionNodes, classNodes, constStringOf } = collectDetailedDeclarations(
         tree.rootNode,
         sup,
@@ -547,6 +569,7 @@ export async function buildSymbolGraphDetailed(
         }
       }
       const hasDottedImports = !!accessRules?.dottedImports && moduleEntry.imports.some(isPythonDottedImportBinding);
+      debug?.lap("declarations");
 
       const memberResolver = createMemberChainResolver({
         sup,
@@ -614,6 +637,7 @@ export async function buildSymbolGraphDetailed(
         const parsedFile = await loadParsedFile(preload);
         if (parsedFile) parsedForResolution.set(key, parsedFile);
       }
+      debug?.lap("preload");
       const resolutionFiles = {
         get: (target: string): ParsedFileContext | null => parsedForResolution.get(fileIdentityKey(target)) ?? null,
       };
@@ -837,10 +861,15 @@ export async function buildSymbolGraphDetailed(
         pythonMemberAccessResolvers.set(fileIdentityKey(file), edgePassContext.resolveMemberAccessTarget);
       }
       SPECIALIZED_EDGE_PASSES[sup.id]?.beforeModule?.(edgePassContext, tree.rootNode);
+      debug?.lap("beforeModule");
       await emitFunctionBodyEdges(edgePassContext, functionNodes);
+      debug?.lap("functionBodies");
       await emitMemberOwnershipEdges(edgePassContext, functionNodes, classNodes);
+      debug?.lap("ownership");
       await emitClassInheritanceEdges(edgePassContext, classNodes);
+      debug?.lap("inheritance");
       await SPECIALIZED_EDGE_PASSES[sup.id]?.afterModule?.(edgePassContext, tree.rootNode);
+      debug?.lap("afterModule");
     } catch (error) {
       rethrowStaleQuerySource(error);
       if (isNativeRequiredUnavailableError(error)) {
@@ -852,6 +881,7 @@ export async function buildSymbolGraphDetailed(
       logWithLevel(opts?.logLevel, "warn", `Warning: Failed to build detailed symbol edges for ${file}:`, error);
     }
   }
+  debug?.enterStage("kotlinProperties");
   const kotlinPropertyArities = new Map<string, CallableArity | null>();
   const kotlinPropertyMembers = new Map<string, Set<string>>();
   // Receiver calls in a file whose language invokes properties may name a property that holds a function.
@@ -894,6 +924,7 @@ export async function buildSymbolGraphDetailed(
       }
     }
   }
+  debug?.enterStage("pythonReceivers");
   // Function-valued bindings are proven while each file is processed. Apply the callable-name
   // prefilter only after that pass so receiver calls do not depend on file iteration order.
   const callableReceiverCalls = receiverCalls.filter(hasCallableNamed);
@@ -914,6 +945,7 @@ export async function buildSymbolGraphDetailed(
     const targetId = definition?.kind === SymbolKind.Function ? defNodeId(definition) : null;
     pythonReceiverTargets.set(candidate, targetId);
   }
+  debug?.enterStage("typeScriptOverloads");
   let typeScriptReceiverFiles: Set<string> | undefined;
   let typeScriptReceiverNames: Set<string> | undefined;
   for (const candidate of callableReceiverCalls) {
@@ -949,6 +981,7 @@ export async function buildSymbolGraphDetailed(
     }
   }
 
+  debug?.enterStage("memberIdentities");
   const trailingLambdaCalls = new Set<ReceiverCallCandidate>();
   const trailingLambdaNames = new Set<string>();
   for (const candidate of callableReceiverCalls) {
@@ -1000,6 +1033,7 @@ export async function buildSymbolGraphDetailed(
       }
     }
   }
+  debug?.enterStage("inheritedSignatures");
   const overridingSignatures = receiverMemberDefinitions
     ? await inheritedReceiverMemberSignatures(
         { nodes, edges },
@@ -1011,6 +1045,7 @@ export async function buildSymbolGraphDetailed(
         (derived, inherited) => sameParameterTypes(index, derived, inherited),
       )
     : undefined;
+  debug?.enterStage("receiverEdges");
   const removedReceiverEdges = emitReceiverCallEdges(
     { nodes, edges },
     callableReceiverCalls,
@@ -1067,6 +1102,7 @@ export async function buildSymbolGraphDetailed(
   );
   edgeCount -= removedReceiverEdges.length;
   for (const edge of removedReceiverEdges) added.delete(edgeKey(edge.from, edge.to, edge.label, edge.site));
+  debug?.enterStage("aliasReconciliation");
   const canonicalNodeId = (id: string): string => {
     let current = id;
     const seen = new Set<string>();
@@ -1113,6 +1149,7 @@ export async function buildSymbolGraphDetailed(
     for (const edge of edges) added.add(edgeKey(edge.from, edge.to, edge.label, edge.site));
     edgeCount = edges.length;
   }
+  debug?.enterStage("implementations");
   emitMemberImplementationEdges({ nodes, edges }, recordEdge);
 
   if (skippedSyntaxTreeFiles > 0) {
@@ -1135,5 +1172,13 @@ export async function buildSymbolGraphDetailed(
       : {}),
   };
   if (nodeAliases.size) Object.defineProperty(graph, "nodeAliases", { value: nodeAliases });
+  debug?.finish({
+    nodes: nodes.size,
+    edges: edges.length,
+    receiverCandidates: receiverCalls.length,
+    callableReceiverCandidates: callableReceiverCalls.length,
+    pythonInstanceReceivers: pythonReceiverTargets.size,
+    nodeAliases: nodeAliases.size,
+  });
   return graph;
 }

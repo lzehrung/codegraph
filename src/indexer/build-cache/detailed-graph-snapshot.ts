@@ -11,6 +11,7 @@ import type {
   SymbolVisibility,
 } from "../../graphs/symbol-graph.js";
 import type { Pos, Range } from "../../types.js";
+import { startSnapshotLoadTimer, startSnapshotWriteTimer } from "../../graphs/detailed-graph-debug.js";
 import { logWithLevel } from "../../logging.js";
 import { isPlainRecord } from "../../util/guards.js";
 import { assertFilePathWithinRoot, fileIdentityKey, isFilePathWithinRoot, normalizePath } from "../../util/paths.js";
@@ -1105,6 +1106,7 @@ export async function writeDetailedSymbolGraphSnapshot(
   graph: SymbolGraph,
 ): Promise<void> {
   if ((opts?.cache ?? "off") !== "disk" || !index.projectSnapshotIdentity) return;
+  const timer = startSnapshotWriteTimer();
   try {
     const snapshotPath = detailedSymbolGraphSnapshotPath(projectRoot, opts);
     const bytes = await encodeDetailedSymbolGraphSnapshot({
@@ -1113,7 +1115,9 @@ export async function writeDetailedSymbolGraphSnapshot(
       graph,
       indexedFiles: index.byFile,
     });
+    timer?.encoded();
     await writeSnapshotAtomically(snapshotPath, bytes);
+    timer?.written(bytes.byteLength);
     // Nothing reads the text sidecar of earlier versions. A leftover one only wastes space, so failing to remove it is
     // not a failed write.
     await fsp
@@ -1138,6 +1142,18 @@ export async function tryLoadDetailedSymbolGraphSnapshot(
   report?: BuildReport,
 ): Promise<SymbolGraph | null> {
   if ((opts?.cache ?? "off") !== "disk" || !index.projectSnapshotIdentity || !LITTLE_ENDIAN_HOST) return null;
+  const timer = startSnapshotLoadTimer();
+  const graph = await readDetailedSymbolGraphSnapshot(projectRoot, opts, index, report);
+  timer?.finish(graph !== null);
+  return graph;
+}
+
+async function readDetailedSymbolGraphSnapshot(
+  projectRoot: string,
+  opts: BuildOptions | undefined,
+  index: ProjectIndex,
+  report: BuildReport | undefined,
+): Promise<SymbolGraph | null> {
   const snapshotPath = detailedSymbolGraphSnapshotPath(projectRoot, opts);
   try {
     let bytes: Buffer;

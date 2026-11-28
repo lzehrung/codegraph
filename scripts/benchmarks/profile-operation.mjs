@@ -15,11 +15,19 @@ import { Worker } from "node:worker_threads";
 const USAGE = `Usage: node scripts/benchmarks/profile-operation.mjs --checkout <codegraph checkout> --root <project>
   --op <operation> --out <output prefix> [--plan <plan.json>] [--cache-dir <dir>] [--workers on|off|auto]
   [--threads N] [--native-threads N] [--profile none|cpu|coverage|heap|retained] [--interval-us N]
-  [--profile-phase <phase>] [--rss-sampler] [--per-call]
+  [--profile-phase <phase>] [--rss-sampler] [--per-call] [--edit comment|shift] [--detailed-timings]
+  [--export-cuts] [--graph-heap]
 
 Edit operations toggle a comment line in the plan's touch file, and init writes <root>/.codegraph: run them on a
-disposable local clone. --threads defaults to 2; --threads 0 leaves build concurrency at its default, which an
-explicit value caps (files in flight = threads, whatever the native pool size).
+disposable local clone. --edit shift instead toggles two comment lines near the top of the plan's mid-size shift file,
+which moves every later declaration. --threads defaults to 2; --threads 0 leaves build concurrency at its default,
+which an explicit value caps (files in flight = threads, whatever the native pool size).
+
+Debug measurements (checkouts that have dist/graphs/detailed-graph-debug.js): --detailed-timings sets
+CODEGRAPH_DEBUG_DETAILED_GRAPH_TIMINGS=1 (detailed graph stages, per-file passes and files, snapshot load and write) and
+--export-cuts sets CODEGRAPH_DEBUG_EXPORT_CUTS=1 (resolveExport walks a repeated module visit cut short); each phase
+lists its records under "detailedGraph". --graph-heap reports the heap of a deep copy of the built graph and what
+dropping the graph frees (graph operations).
 
 Operations:
   prepare            build with the disk cache (warming it) and write the query plan to --plan
@@ -156,6 +164,13 @@ const planPath = args.plan ? path.resolve(args.plan) : `${out}.plan.json`;
 const cacheDir = path.resolve(args["cache-dir"] ?? path.join(path.dirname(out), "cache"));
 const load = (relative) => import(pathToFileURL(path.join(checkout, "dist", relative)).href);
 const api = await load("index.js");
+// Debug-only detailed-graph measurements. The library reads these flags once per build; a checkout without the debug
+// module (an older base) records nothing.
+if (args["detailed-timings"]) process.env.CODEGRAPH_DEBUG_DETAILED_GRAPH_TIMINGS = "1";
+if (args["export-cuts"]) process.env.CODEGRAPH_DEBUG_EXPORT_CUTS = "1";
+const takeDetailedGraphRecords = fs.existsSync(path.join(checkout, "dist", "graphs", "detailed-graph-debug.js"))
+  ? (await load("graphs/detailed-graph-debug.js")).takeDetailedGraphDebugRecords
+  : () => [];
 
 const buildOptions = { logLevel: "silent", threads: Number(args.threads ?? 2) };
 if (args.workers === "on") buildOptions.useNativeWorkers = true;
@@ -270,6 +285,8 @@ async function phase(name, fn) {
   const profiled = !profilePhase || profilePhase === name;
   if (profiled) await startProfile();
   fsCounts.clear();
+  // Records of work before this phase (warm setup) are not this phase's.
+  takeDetailedGraphRecords();
   childCounts.clear();
   counting = true;
   const cpuStart = process.cpuUsage();
@@ -282,6 +299,7 @@ async function phase(name, fn) {
     const wallMs = performance.now() - start;
     const cpu = process.cpuUsage(cpuStart);
     counting = false;
+    const detailedGraph = takeDetailedGraphRecords().map(relativeDebugRecord);
     phases.push({
       name,
       wallMs: round(wallMs),
@@ -292,6 +310,7 @@ async function phase(name, fn) {
       child: snapshotCounts(childCounts),
       peakRssMiBAfter: round(process.resourceUsage().maxRSS / 1024),
       ...(rssSamples ? { windowPeakRssMiB: rssPeakBetween(startedAt, Date.now() + 60) } : {}),
+      ...(detailedGraph.length ? { detailedGraph } : {}),
     });
     if (profilePhase === name) profileResult = await stopProfile();
   }
@@ -300,6 +319,21 @@ async function phase(name, fn) {
 
 function round(value) {
   return Math.round(value * 10) / 10;
+}
+
+// Live heap after two full collections: the second one frees what the first left to finalizers and weak references.
+function liveHeap() {
+  global.gc();
+  global.gc();
+  return process.memoryUsage().heapUsed;
+}
+
+// Live heap that a structured clone of `value` adds; the clone stays reachable until measured.
+function copiedHeapMiB(value) {
+  const before = liveHeap();
+  const copy = structuredClone(value);
+  const grown = liveHeap() - before;
+  return copy ? round(grown / 2 ** 20) : 0;
 }
 
 function readPlan() {
@@ -314,12 +348,50 @@ function relativeFile(file) {
   return path.relative(root, file).replaceAll("\\", "/");
 }
 
+// Debug records name files by absolute path; the result names them relative to the project root.
+function relativeDebugRecord(record) {
+  if (record.kind !== "build") return record;
+  const relative = { ...record };
+  if (record.fileWallMs) {
+    relative.fileWallMs = Object.fromEntries(
+      Object.entries(record.fileWallMs).map(([file, wallMs]) => [relativeFile(file), wallMs]),
+    );
+  }
+  if (record.exportCuts) {
+    relative.exportCuts = { ...record.exportCuts, files: record.exportCuts.files.map(relativeFile) };
+  }
+  return relative;
+}
+
 // Toggle one whole appended comment line, so repeated runs alternate between two contents.
 function touchFile(plan) {
   const file = path.join(root, plan.touch.file);
   const text = fs.readFileSync(file, "utf8");
   const marker = `\n${plan.touch.comment} codegraph-profile\n`;
   fs.writeFileSync(file, text.endsWith(marker) ? text.slice(0, -marker.length) : `${text}${marker}`);
+}
+
+// Toggle two comment lines near the top of the shift file, after a byte order mark and a shebang, encoding, or `<?php`
+// line, so the file keeps its meaning. Unlike the appended line, this moves every later declaration.
+function shiftFile(plan) {
+  if (!plan.shift) throw new Error("The plan has no shift file; run --op prepare again.");
+  const file = path.join(root, plan.shift.file);
+  const text = fs.readFileSync(file, "utf8");
+  const bom = text.startsWith("\uFEFF") ? 1 : 0;
+  const lineEnd = text.indexOf("\n", bom);
+  const firstLineEnd = lineEnd < 0 ? text.length : lineEnd;
+  const at = /^(#!|<\?php|#.*coding[:=])/.test(text.slice(bom, firstLineEnd)) ? firstLineEnd + 1 : bom;
+  const marker = `${plan.shift.comment} codegraph-profile-shift\n`.repeat(2);
+  const before = text.slice(0, at);
+  if (text.startsWith(marker, at)) fs.writeFileSync(file, `${before}${text.slice(at + marker.length)}`);
+  else fs.writeFileSync(file, `${before}${marker}${text.slice(at)}`);
+}
+
+function applyEdit(plan) {
+  const edit = args.edit ?? "comment";
+  if (edit === "shift") shiftFile(plan);
+  else if (edit === "comment") touchFile(plan);
+  else throw new Error(`Unknown --edit ${edit}; use comment or shift.`);
 }
 
 function evenly(list, count) {
@@ -405,6 +477,11 @@ async function prepare() {
     (left, right) => importers.get(left.file) - importers.get(right.file) || (left.file < right.file ? -1 : 1),
   );
   const touch = byImporters[Math.floor(byImporters.length / 2)] ?? modules[0];
+  // The shift file: the median size among the same files, so a top-of-file edit moves a typical number of declarations.
+  const bySize = byImporters
+    .map((module) => ({ module, bytes: fs.statSync(module.file).size }))
+    .sort((left, right) => left.bytes - right.bytes || (left.module.file < right.module.file ? -1 : 1));
+  const shift = bySize[Math.floor(bySize.length / 2)] ?? { module: touch, bytes: fs.statSync(touch.file).size };
   const leaves = modules.filter(
     (module) => COMMENT_BY_EXTENSION.has(path.extname(module.file)) && !importers.get(module.file),
   );
@@ -415,6 +492,12 @@ async function prepare() {
       file: relativeFile(touch.file),
       comment: COMMENT_BY_EXTENSION.get(path.extname(touch.file)) ?? "//",
       importers: importers.get(touch.file) ?? 0,
+    },
+    shift: {
+      file: relativeFile(shift.module.file),
+      comment: COMMENT_BY_EXTENSION.get(path.extname(shift.module.file)) ?? "//",
+      importers: importers.get(shift.module.file) ?? 0,
+      bytes: shift.bytes,
     },
     declarations: sampled,
     gotoSites: evenly(uses, Number(args.gotos ?? 200)),
@@ -587,7 +670,7 @@ async function mcpRefresh(plan) {
   await handlers.refs(declaration);
   await handlers.explore({ query: term });
   await handlers.rename_preview({ handle: symbolHandle(declaration), newName: `${declaration.name}Renamed` });
-  touchFile(plan);
+  applyEdit(plan);
   // What the watcher does after the edit's burst settles: mark, check, and rebuild the index.
   session.markChanged();
   const freshness = await phase("watcher:check", () => session.checkFreshness());
@@ -595,7 +678,11 @@ async function mcpRefresh(plan) {
   await queries("after-edit");
   // Steady state: the same calls once more within the freshness interval.
   await queries("steady");
-  return { refreshState: freshness.state, changed: freshness.changedFiles?.length ?? 0 };
+  return {
+    edit: args.edit ?? "comment",
+    refreshState: freshness.state,
+    changed: freshness.changedFiles?.length ?? 0,
+  };
 }
 
 let workload;
@@ -613,13 +700,13 @@ if (op === "prepare") {
   const result = await phase("init", () => initCodegraphLifecycle(root, { buildOptions: disk }));
   workload = { files: result.manifest.fileCount };
 } else if (op === "nochange-disk" || op === "onefile-disk") {
-  if (op === "onefile-disk") touchFile(readPlan());
+  if (op === "onefile-disk") applyEdit(readPlan());
   const report = { timings: {} };
   const index = await phase(op, () => api.buildProjectIndexIncremental(root, { ...disk, report }));
   workload = buildSummary(report, index);
 } else if (op === "nochange-memory" || op === "onefile-memory") {
   await api.buildProjectIndexIncremental(root, { ...buildOptions, cache: "memory" });
-  if (op === "onefile-memory") touchFile(readPlan());
+  if (op === "onefile-memory") applyEdit(readPlan());
   const report = { timings: {} };
   const index = await phase(op, () =>
     api.buildProjectIndexIncremental(root, { ...buildOptions, cache: "memory", report }),
@@ -627,7 +714,7 @@ if (op === "prepare") {
   workload = buildSummary(report, index);
 } else if (op === "sync-nochange" || op === "sync-onefile") {
   const { syncCodegraphLifecycle } = await load("lifecycle/manifest.js");
-  if (op === "sync-onefile") touchFile(readPlan());
+  if (op === "sync-onefile") applyEdit(readPlan());
   const result = await phase(op, () => syncCodegraphLifecycle(root, { buildOptions: disk }));
   workload = { files: result.manifest.fileCount, changedFiles: result.changedFiles };
 } else if (op === "freshness") {
@@ -644,8 +731,17 @@ if (op === "prepare") {
 } else if (op === "graph-basic" || op === "graph-detailed") {
   const index = await api.buildProjectIndex(root, disk);
   const build = op === "graph-basic" ? api.buildSymbolGraph : api.buildSymbolGraphDetailed;
-  const graph = await phase(op, () => build(index));
+  let graph = await phase(op, () => build(index));
   workload = { nodes: graph.nodes.size, edges: graph.edges.length };
+  if (args["graph-heap"]) {
+    // A deep copy of the nodes and edges measures the graph's own heap. Dropping the graph frees as much only when
+    // nothing else holds its parts; caches that the index keeps can, and the freed figure is then smaller.
+    workload.graphCopyHeapMiB = copiedHeapMiB({ nodes: graph.nodes, edges: graph.edges });
+    const withGraph = liveHeap();
+    graph = undefined;
+    workload.graphFreedHeapMiB = round((withGraph - liveHeap()) / 2 ** 20);
+    workload.files = index.byFile.size;
+  }
 } else if (Object.hasOwn(queryRunners, op)) {
   const context = await prepareQueryContext(op, readPlan());
   workload = await phase(op, () => queryRunners[op](context));
