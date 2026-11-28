@@ -172,6 +172,37 @@ export function cacheRelativePath(projectRoot: string, file: string): string {
 export function cacheAbsolutePath(projectRoot: string, file: string): string {
   return path.isAbsolute(file) ? normalizePath(file) : normalizePath(path.resolve(projectRoot, file));
 }
+
+/** Maps a stored project path to its confined absolute path; see {@link createStoredPathResolver}. */
+export type StoredPathResolver = (stored: string) => string;
+
+/**
+ * `assertFilePathWithinRoot(projectRoot, cacheAbsolutePath(projectRoot, stored), label)` for the stored paths of one
+ * cache artifact: the manifest, the project snapshot, or the module rows. An artifact repeats each path many times
+ * (every symbol names its module's file, every importer its target), so each distinct path is resolved and confined
+ * once. A result holds only while the artifact's synchronous transform runs, since the next one may see another current
+ * directory or filesystem: create one resolver per transform and keep none past it.
+ *
+ * @param label Names the stored field in the error for a path outside the root, and changes nothing else.
+ * @param resolved Results shared with the other resolvers of the same transform, which must all have this
+ *   `projectRoot`: a result resolved under another root would be wrong here. The manifest shares them so that its file
+ *   keys and edge ends resolve once across their three labels.
+ */
+export function createStoredPathResolver(
+  projectRoot: string,
+  label = "Persisted cache path",
+  resolved = new Map<string, string>(),
+): StoredPathResolver {
+  return (stored) => {
+    let file = resolved.get(stored);
+    if (file === undefined) {
+      file = assertFilePathWithinRoot(projectRoot, cacheAbsolutePath(projectRoot, stored), label);
+      resolved.set(stored, file);
+    }
+    return file;
+  };
+}
+
 export function cacheDatabasePath(projectRoot: string, opts: BuildOptions | undefined, filename: string): string {
   return path.join(cacheRoot(projectRoot, opts), filename).replace(/\\/g, "/");
 }
@@ -617,36 +648,30 @@ function isPos(value: unknown): value is Pos {
   );
 }
 
-export function transformPersistedExportFromModule(
-  projectRoot: string,
-  entry: Exclude<ExportEntry, { type: "local" }>,
-  toRelative: boolean,
-): void {
-  if (toRelative) {
-    const isResolvedProjectFile =
-      isAbsoluteFilePath(entry.fromModule) && isFilePathWithinRoot(projectRoot, entry.fromModule);
-    if (!isResolvedProjectFile) {
-      entry.moduleSpecifier ??= entry.fromModule;
-      entry.fromModule = entry.moduleSpecifier;
-      return;
-    }
-    entry.fromModule = cacheRelativePath(projectRoot, entry.fromModule);
+/** Stores a re-export's resolved project file relative to the root, and any other target as its module specifier. */
+export function persistExportFromModule(projectRoot: string, entry: Exclude<ExportEntry, { type: "local" }>): void {
+  const isResolvedProjectFile =
+    isAbsoluteFilePath(entry.fromModule) && isFilePathWithinRoot(projectRoot, entry.fromModule);
+  if (!isResolvedProjectFile) {
+    entry.moduleSpecifier ??= entry.fromModule;
+    entry.fromModule = entry.moduleSpecifier;
     return;
   }
-
-  if (entry.moduleSpecifier === entry.fromModule) return;
-  entry.fromModule = assertFilePathWithinRoot(
-    projectRoot,
-    cacheAbsolutePath(projectRoot, entry.fromModule),
-    "Persisted cache path",
-  );
+  entry.fromModule = cacheRelativePath(projectRoot, entry.fromModule);
 }
 
-function transformModulePaths(projectRoot: string, module: ModuleIndex, toRelative: boolean): ModuleIndex {
-  const transform = (file: string): string =>
-    toRelative
-      ? cacheRelativePath(projectRoot, file)
-      : assertFilePathWithinRoot(projectRoot, cacheAbsolutePath(projectRoot, file), "Persisted cache path");
+/** Restores a stored re-export target; a stored module specifier stays as it is. */
+export function rehydrateExportFromModule(
+  entry: Exclude<ExportEntry, { type: "local" }>,
+  resolveStoredPath: StoredPathResolver,
+): void {
+  if (entry.moduleSpecifier === entry.fromModule) return;
+  entry.fromModule = resolveStoredPath(entry.fromModule);
+}
+
+/** The persisted copy of a module, with its project paths relative to the root. */
+function persistedModulePaths(projectRoot: string, module: ModuleIndex): ModuleIndex {
+  const transform = (file: string): string => cacheRelativePath(projectRoot, file);
 
   const transformedSymbol = (local: ModuleIndex["locals"][number]): ModuleIndex["locals"][number] => {
     const file = transform(local.file);
@@ -657,31 +682,6 @@ function transformModulePaths(projectRoot: string, module: ModuleIndex, toRelati
     };
   };
 
-  if (!toRelative) {
-    module.file = transform(module.file);
-    for (const local of module.locals) {
-      const file = transform(local.file);
-      if (local.callable) local.callable = callableIdentityWithFile(local.callable, local.file, file);
-      local.file = file;
-    }
-    for (const entry of module.exports) {
-      if (entry.type === "local") {
-        const file = transform(entry.target.file);
-        if (entry.target.callable)
-          entry.target.callable = callableIdentityWithFile(entry.target.callable, entry.target.file, file);
-        entry.target.file = file;
-      } else {
-        transformPersistedExportFromModule(projectRoot, entry, false);
-      }
-    }
-    for (const binding of module.imports) {
-      if (typeof binding.resolved === "string") binding.resolved = transform(binding.resolved);
-      if (binding.kind === "star" && binding.jvmPackageFiles)
-        binding.jvmPackageFiles = binding.jvmPackageFiles.map(transform);
-    }
-    return module;
-  }
-
   return {
     ...module,
     file: transform(module.file),
@@ -691,7 +691,7 @@ function transformModulePaths(projectRoot: string, module: ModuleIndex, toRelati
         return { ...entry, target: transformedSymbol(entry.target) };
       }
       const copy = { ...entry };
-      transformPersistedExportFromModule(projectRoot, copy, true);
+      persistExportFromModule(projectRoot, copy);
       return copy;
     }),
     imports: module.imports.map((binding) => ({
@@ -702,6 +702,33 @@ function transformModulePaths(projectRoot: string, module: ModuleIndex, toRelati
         : {}),
     })),
   };
+}
+
+/**
+ * Restores the paths of a persisted module in place. A symbol that stores its module's file reuses that file's
+ * resolution; every other path goes through the load's resolver.
+ */
+function rehydrateModulePaths(module: ModuleIndex, resolveStoredPath: StoredPathResolver): ModuleIndex {
+  const storedFile = module.file;
+  const file = resolveStoredPath(storedFile);
+  module.file = file;
+  const rehydrateSymbol = (symbol: ModuleIndex["locals"][number]): void => {
+    const previousFile = symbol.file;
+    const symbolFile = previousFile === storedFile ? file : resolveStoredPath(previousFile);
+    if (symbol.callable) symbol.callable = callableIdentityWithFile(symbol.callable, previousFile, symbolFile);
+    symbol.file = symbolFile;
+  };
+  for (const local of module.locals) rehydrateSymbol(local);
+  for (const entry of module.exports) {
+    if (entry.type === "local") rehydrateSymbol(entry.target);
+    else rehydrateExportFromModule(entry, resolveStoredPath);
+  }
+  for (const binding of module.imports) {
+    if (typeof binding.resolved === "string") binding.resolved = resolveStoredPath(binding.resolved);
+    if (binding.kind === "star" && binding.jvmPackageFiles)
+      binding.jvmPackageFiles = binding.jvmPackageFiles.map(resolveStoredPath);
+  }
+  return module;
 }
 
 export type CachedModuleRecord = {
@@ -752,10 +779,11 @@ export function loadAllCachedModules(
         payload: Uint8Array;
       }>;
       const modules = new Map<string, CachedModuleRecord>();
+      const resolveStoredPath = createStoredPathResolver(projectRoot);
       for (const row of rows) {
         const parsed: unknown = JSON.parse(brotliDecompressSync(row.payload).toString("utf8"));
         if (!isModuleIndex(parsed)) continue;
-        const rehydrated = transformModulePaths(projectRoot, parsed, false);
+        const rehydrated = rehydrateModulePaths(parsed, resolveStoredPath);
         modules.set(fileIdentityKey(rehydrated.file), { sig: row.sig, mod: rehydrated });
       }
       return modules;
@@ -777,7 +805,7 @@ function rehydrateStaleModuleRow(
   try {
     const parsed: unknown = JSON.parse(brotliDecompressSync(row.payload).toString("utf8"));
     if (!isModuleIndex(parsed)) return null;
-    return transformModulePaths(projectRoot, parsed, false);
+    return rehydrateModulePaths(parsed, createStoredPathResolver(projectRoot));
   } catch {
     return null;
   }
@@ -837,7 +865,7 @@ export function loadModuleFromCache(
       if (row && row.sig === sig && row.version === PARSED_CACHE_VERSION) {
         const parsed: unknown = JSON.parse(brotliDecompressSync(row.payload).toString("utf8"));
         if (isModuleIndex(parsed)) {
-          const rehydrated = transformModulePaths(projectRoot, parsed, false);
+          const rehydrated = rehydrateModulePaths(parsed, createStoredPathResolver(projectRoot));
           if (cacheEnabled && cacheReport) cacheReport.hits += 1;
           return { mod: rehydrated, previouslyCached: true, staleMod: null };
         }
@@ -974,7 +1002,7 @@ export function writeModulesToCache(
       const now = Date.now();
       const preparedWrites: Array<{ file: string; sig: string; payload: Buffer }> = [];
       for (const write of writes) {
-        const payload = brotliCompressSync(JSON.stringify(transformModulePaths(projectRoot, write.mod, true)), {
+        const payload = brotliCompressSync(JSON.stringify(persistedModulePaths(projectRoot, write.mod)), {
           params: { [zlibConstants.BROTLI_PARAM_QUALITY]: 4 },
         });
         preparedWrites.push({

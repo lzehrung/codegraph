@@ -5,13 +5,14 @@ import path from "node:path";
 import { brotliCompressSync, brotliDecompressSync } from "node:zlib";
 import { DatabaseSync } from "node:sqlite";
 
-import { buildProjectIndex } from "../src/index.js";
-import type { ModuleIndex } from "../src/indexer/types.js";
+import { buildProjectIndex, type BuildReport } from "../src/index.js";
+import type { ModuleIndex, ProjectIndex, SymbolDef } from "../src/indexer/types.js";
 import {
   cacheDatabasePath,
   cacheRelativePath,
   clearMemoryCache,
   closeDiskCacheDatabase,
+  loadAllCachedModules,
   tryLoadFromCache,
   writeToCache,
 } from "../src/indexer/build-cache/module-cache.js";
@@ -25,6 +26,7 @@ import { cacheRoot, resolveCacheLocation } from "../src/indexer/build-cache/loca
 import { isNativeTreeSitterAvailable } from "../src/native/tree-sitter-native.js";
 import { mkTmpDir } from "./helpers/filesystem.js";
 import { SymbolKind } from "../src/indexer/types.js";
+import { fileIdentityKey, normalizePath } from "../src/util/paths.js";
 
 const nativeDescribe = isNativeTreeSitterAvailable() ? describe : describe.skip;
 
@@ -46,6 +48,46 @@ function moduleFor(file: string): ModuleIndex {
 
 function snapshotPathFor(root: string): string {
   return path.join(root, ".codegraph", "cache", "index-v1", "project-index-snapshot.json");
+}
+
+const storedRange = { start: { line: 1, column: 0 }, end: { line: 1, column: 1 } };
+
+function storedSymbol(file: string, localName: string): SymbolDef {
+  return { file, localName, kind: SymbolKind.Variable, range: storedRange };
+}
+
+/** A module row as the cache stores it, with project-relative paths. */
+function storedModule(file: string, changes: Partial<ModuleIndex> = {}): ModuleIndex {
+  return { file, exports: [], imports: [], locals: [storedSymbol(file, "value")], ...changes };
+}
+
+/** Store each payload verbatim as the disk cache row of its file. */
+function storeModuleRows(root: string, payloads: readonly ModuleIndex[]): void {
+  for (const payload of payloads) {
+    const file = path.join(root, payload.file);
+    writeToCache(root, file, "sig-stored", moduleFor(file), { cache: "disk" });
+  }
+  closeDiskCacheDatabase(root, { cache: "disk" });
+  const db = new DatabaseSync(cacheDatabasePath(root, { cache: "disk" }, "index-cache.sqlite"));
+  try {
+    const update = db.prepare("UPDATE module_cache SET payload = ? WHERE file = ?");
+    for (const payload of payloads) {
+      update.run(brotliCompressSync(Buffer.from(JSON.stringify(payload))), payload.file);
+    }
+  } finally {
+    db.close();
+  }
+}
+
+/** The modules, file graph, and manifest keys of an index, with `root` spelled `<root>`. */
+function rootRelativeIndex(index: ProjectIndex, root: string): string {
+  const snapshot = JSON.stringify({
+    modules: [...index.byFile.values()],
+    nodes: [...index.graph.nodes],
+    edges: index.graph.edges,
+    manifest: [...(index.manifestEntries?.keys() ?? [])],
+  });
+  return snapshot.replaceAll(`${normalizePath(root)}/`, "<root>/");
 }
 
 async function expectWorkspaceExternalReexportCacheRoundTrip(): Promise<void> {
@@ -370,6 +412,83 @@ describe("persisted cache rehydration is confined to the project root", () => {
     expect(await loadManifest(root, { cache: "disk" })).toBeNull();
   });
 
+  it("names the escaping field when a manifest edge target leaves the project root", async () => {
+    const root = await mkTmpDir("dg-confine-manifest-edge-");
+    await fsp.writeFile(path.join(root, "lib.ts"), "export const lib = 1;\n", "utf8");
+    await fsp.writeFile(path.join(root, "a.ts"), 'import { lib } from "./lib";\nexport const a = lib;\n', "utf8");
+    await buildProjectIndex(root, { cache: "disk", threads: 1 });
+
+    const manifestPath = path.join(root, ".codegraph", "cache", "index-v1", "manifest.json");
+    const manifest = JSON.parse(await fsp.readFile(manifestPath, "utf8")) as {
+      files: Record<string, { edges: Array<{ from: string; to: { type: string; path?: string } }> }>;
+    };
+    const edge = manifest.files["a.ts"]?.edges.find((candidate) => candidate.to.type === "file");
+    if (!edge) throw new Error("Expected the persisted import edge.");
+    // The source spells the file key, which resolves first: only the target escapes.
+    expect(edge.from).toBe("a.ts");
+    edge.to.path = "../../outside.ts";
+    await fsp.writeFile(manifestPath, JSON.stringify(manifest), "utf8");
+
+    const report: BuildReport = { timings: {} };
+    expect(await loadManifest(root, { cache: "disk" }, report)).toBeNull();
+    expect(report.manifest?.corruptions?.[0]?.reason).toContain(
+      "Persisted manifest edge target is outside project root",
+    );
+  });
+
+  it("restores every stored path of a bulk module load under the project root", async () => {
+    const root = await mkTmpDir("dg-confine-bulk-");
+    const projectPath = (file: string): string => normalizePath(path.join(root, file));
+    try {
+      storeModuleRows(root, [
+        storedModule("lib.ts"),
+        storedModule("a.ts", {
+          // Results are kept by the exact stored spelling: a dot segment resolves to the module's own file, and a case
+          // variant keeps its own spelling instead of taking the module's.
+          locals: [storedSymbol("a.ts", "value"), storedSymbol("./a.ts", "dotted"), storedSymbol("A.ts", "upper")],
+          imports: [{ kind: "named", local: "value", imported: "value", from: "./lib", resolved: "lib.ts" }],
+          exports: [{ type: "local", exportedAs: "value", target: storedSymbol("a.ts", "value") }],
+        }),
+      ]);
+
+      const consumer = loadAllCachedModules(root, { cache: "disk" })?.get(fileIdentityKey(projectPath("a.ts")))?.mod;
+      expect(consumer?.file).toBe(projectPath("a.ts"));
+      expect(consumer?.locals.map((local) => local.file)).toEqual([
+        projectPath("a.ts"),
+        projectPath("a.ts"),
+        projectPath("A.ts"),
+      ]);
+      expect(consumer?.exports.map((entry) => (entry.type === "local" ? entry.target.file : ""))).toEqual([
+        projectPath("a.ts"),
+      ]);
+      expect(consumer?.imports.map((binding) => binding.resolved)).toEqual([projectPath("lib.ts")]);
+    } finally {
+      closeDiskCacheDatabase(root, { cache: "disk" });
+      clearMemoryCache();
+    }
+  });
+
+  it.each([
+    ["a symbol", (escaped: SymbolDef): Partial<ModuleIndex> => ({ locals: [storedSymbol("a.ts", "a"), escaped] })],
+    [
+      "a local export",
+      (escaped: SymbolDef): Partial<ModuleIndex> => ({
+        exports: [{ type: "local", exportedAs: "escaped", target: escaped }],
+      }),
+    ],
+  ])("rejects a bulk module load when %s names a file outside the project root", async (_kind, change) => {
+    const root = await mkTmpDir("dg-confine-bulk-escape-");
+    try {
+      storeModuleRows(root, [storedModule("lib.ts"), storedModule("a.ts", change(storedSymbol("../outside.ts", "x")))]);
+
+      // The symbol does not take its module's file: the escaping row rejects the load like any corrupt row.
+      expect(loadAllCachedModules(root, { cache: "disk" })).toBeNull();
+    } finally {
+      closeDiskCacheDatabase(root, { cache: "disk" });
+      clearMemoryCache();
+    }
+  });
+
   it("rejects persisted bloom filters keyed by a path that escapes the project root", async () => {
     const root = await mkTmpDir("dg-confine-bloom-");
     await fsp.writeFile(path.join(root, "a.ts"), "export const a = 1;\n", "utf8");
@@ -388,6 +507,52 @@ describe("persisted cache rehydration is confined to the project root", () => {
 
     const bloomFilters = await tryLoadPersistedBloomFilters(root, { cache: "disk" });
     expect(bloomFilters).toBeNull();
+  });
+});
+
+describe("persisted cache paths follow the root of each load", () => {
+  async function loadSnapshotIndex(root: string): Promise<ProjectIndex | undefined> {
+    const manifest = await loadManifest(root, { cache: "disk" });
+    if (!manifest) throw new Error(`Expected the persisted manifest of ${root}.`);
+    const snapshot = await tryLoadProjectIndexSnapshot(
+      root,
+      { cache: "disk", threads: 1 },
+      new Map(Object.entries(manifest.files)),
+    );
+    return snapshot?.index;
+  }
+
+  it("resolves the same stored paths under each root when one process loads a project and its copy", async () => {
+    const root = await mkTmpDir("dg-load-root-");
+    const copyRoot = `${root}-copy`;
+    try {
+      await fsp.writeFile(path.join(root, "lib.ts"), "export function helper() { return 1; }\n", "utf8");
+      await fsp.writeFile(path.join(root, "barrel.ts"), 'export { helper } from "./lib";\n', "utf8");
+      await fsp.writeFile(
+        path.join(root, "main.ts"),
+        'import { helper } from "./barrel";\nexport const value = helper();\n',
+        "utf8",
+      );
+      await buildProjectIndex(root, { cache: "disk", threads: 1 });
+      const original = await loadSnapshotIndex(root);
+      closeDiskCacheDatabase(root, { cache: "disk" });
+      // The copy holds the same manifest, snapshot, and module rows, all stored relative to the root.
+      await fsp.cp(root, copyRoot, { recursive: true });
+      const copy = await loadSnapshotIndex(copyRoot);
+
+      expect(original?.byFile.size).toBe(3);
+      expect(copy?.byFile.size).toBe(3);
+      if (!original || !copy) throw new Error("Expected both snapshots to load.");
+      const copyPaths = rootRelativeIndex(copy, copyRoot);
+      expect(copyPaths).toBe(rootRelativeIndex(original, root));
+      expect(copyPaths).toContain("<root>/barrel.ts");
+      expect(copyPaths).not.toContain(`${normalizePath(root)}/`);
+    } finally {
+      closeDiskCacheDatabase(root, { cache: "disk" });
+      closeDiskCacheDatabase(copyRoot, { cache: "disk" });
+      await fsp.rm(root, { recursive: true, force: true });
+      await fsp.rm(copyRoot, { recursive: true, force: true });
+    }
   });
 });
 

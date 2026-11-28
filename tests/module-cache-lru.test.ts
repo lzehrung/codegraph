@@ -13,9 +13,9 @@ import {
   memoryCacheEvictionSerial,
   memoryCacheLostPayloads,
   settleMemoryCacheEvictions,
+  persistExportFromModule,
   removeModulesFromCache,
   resetDiskModuleCacheSqliteStateForTests,
-  transformPersistedExportFromModule,
   tryLoadFromCache,
   writeToCache,
 } from "../src/indexer/build-cache/module-cache.js";
@@ -54,7 +54,7 @@ function referenceWriteTransform(projectRoot: string, module: ModuleIndex): Modu
     if (entry.type === "local") {
       entry.target.file = transform(entry.target.file);
     } else {
-      transformPersistedExportFromModule(projectRoot, entry, true);
+      persistExportFromModule(projectRoot, entry);
     }
   }
   for (const binding of copy.imports) {

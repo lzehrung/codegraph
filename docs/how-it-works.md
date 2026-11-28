@@ -117,7 +117,7 @@ Caching avoids repeated work; it does not change extraction, resolution, or outp
 
 - `off` runs cold.
 - `memory` reuses parsed work in one process.
-- `disk` persists parsed files and an incremental graph under `.codegraph/cache/index-v1`. The index `manifest.json` is compact JSON; pretty-printed files from earlier versions still load.
+- `disk` persists parsed files and an incremental graph under `.codegraph/cache/index-v1`. The index `manifest.json` is compact JSON; pretty-printed files from earlier versions still load. A disk load resolves and confines each distinct stored path once per cache artifact (manifest, project snapshot, module rows), with the same results and errors as resolving every occurrence.
 
 Disk loads reuse unchanged files and update changed ones. Codegraph validates file, configuration, build, and available Git state before reuse; incompatible or corrupt data is rebuilt. Strict mode hashes content, while non-strict mode accepts the documented metadata speed tradeoff. Graph resolution options (`--resolve-node-modules`, `--resolution-hint`, and `graph.resolutionHints`) are part of that validated state, so changing them invalidates cached modules and edges instead of mixing resolutions from different runs.
 

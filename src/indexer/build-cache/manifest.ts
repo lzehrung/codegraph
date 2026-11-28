@@ -30,7 +30,7 @@ import { getGitBlobHashes } from "../../util/git.js";
 import { stringifyUnknown } from "../../util/strings.js";
 import { removeStaleTempFiles, writeFileAtomically } from "../../util/atomic-file.js";
 
-import { cacheAbsolutePath, cacheRelativePath, fileSignature } from "./module-cache.js";
+import { cacheAbsolutePath, cacheRelativePath, createStoredPathResolver, fileSignature } from "./module-cache.js";
 import { cacheRoot } from "./location.js";
 import { recordCacheCorruption } from "./reports.js";
 import type { BuildOptions, BuildReport } from "../types.js";
@@ -166,40 +166,42 @@ export function transformManifestEntries(
   files: Record<string, ManifestFileEntry>,
   toRelative: boolean,
 ): Record<string, ManifestFileEntry> {
+  const { fileKey, edgeSource, edgeTarget } = manifestPathMaps(projectRoot, toRelative);
   const transformed: Record<string, ManifestFileEntry> = {};
   for (const [file, entry] of Object.entries(files)) {
-    const key = toRelative
-      ? cacheRelativePath(projectRoot, file)
-      : assertFilePathWithinRoot(projectRoot, cacheAbsolutePath(projectRoot, file), "Persisted manifest file key");
+    const key = fileKey(file);
     transformed[key] = {
       ...entry,
       edges: entry.edges.map((edge) => ({
         ...edge,
-        from: toRelative
-          ? cacheRelativePath(projectRoot, edge.from)
-          : assertFilePathWithinRoot(
-              projectRoot,
-              cacheAbsolutePath(projectRoot, edge.from),
-              "Persisted manifest edge source",
-            ),
-        to:
-          edge.to.type === "file"
-            ? {
-                ...edge.to,
-                path: toRelative
-                  ? cacheRelativePath(projectRoot, edge.to.path)
-                  : assertFilePathWithinRoot(
-                      projectRoot,
-                      cacheAbsolutePath(projectRoot, edge.to.path),
-                      "Persisted manifest edge target",
-                    ),
-              }
-            : edge.to,
+        from: edgeSource(edge.from),
+        to: edge.to.type === "file" ? { ...edge.to, path: edgeTarget(edge.to.path) } : edge.to,
       })),
     };
   }
   return transformed;
 }
+
+/**
+ * The path maps of one manifest transform. Restoring resolves each distinct stored path once: the three maps share
+ * their results, and only an error names the field.
+ */
+function manifestPathMaps(
+  projectRoot: string,
+  toRelative: boolean,
+): Record<"fileKey" | "edgeSource" | "edgeTarget", (file: string) => string> {
+  if (toRelative) {
+    const relative = (file: string): string => cacheRelativePath(projectRoot, file);
+    return { fileKey: relative, edgeSource: relative, edgeTarget: relative };
+  }
+  const resolved = new Map<string, string>();
+  return {
+    fileKey: createStoredPathResolver(projectRoot, "Persisted manifest file key", resolved),
+    edgeSource: createStoredPathResolver(projectRoot, "Persisted manifest edge source", resolved),
+    edgeTarget: createStoredPathResolver(projectRoot, "Persisted manifest edge target", resolved),
+  };
+}
+
 type ConfigHashResult = {
   hash: string;
   error?: string;
