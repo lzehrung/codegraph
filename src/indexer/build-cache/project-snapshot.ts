@@ -39,9 +39,11 @@ import { getImplementationFingerprint, normalizeGraphOptions } from "./options.j
 import {
   cacheAbsolutePath,
   cacheRelativePath,
+  createStoredPathResolver,
   listDiskCachedModuleFiles,
   loadAllCachedModules,
-  transformPersistedExportFromModule,
+  persistExportFromModule,
+  rehydrateExportFromModule,
   type FileSignature,
   isOptionalNativeOutcome,
   isOptionalSyntaxProjectionLimit,
@@ -223,17 +225,23 @@ function serializedProjectRoot(projectRoot: string): string {
   return normalizePath(path.resolve(projectRoot));
 }
 
-function transformPath(root: string, value: string, toRelative: boolean): string {
-  if (toRelative) {
-    return path.isAbsolute(value) ? cacheRelativePath(root, value) : value;
-  }
-  return assertFilePathWithinRoot(root, cacheAbsolutePath(root, value), "Persisted cache path");
+/**
+ * The path map of one snapshot transform. Restoring resolves each distinct stored path once, so a map serves one
+ * transform only (see `createStoredPathResolver`).
+ */
+function snapshotPathMap(root: string, toRelative: boolean): (value: string) => string {
+  if (!toRelative) return createStoredPathResolver(root);
+  return (value) => (path.isAbsolute(value) ? cacheRelativePath(root, value) : value);
 }
 
-function transformModule(root: string, module: ModuleIndex, toRelative: boolean): ModuleIndex {
-  const file = (value: string): string => transformPath(root, value, toRelative);
+function transformModule(
+  root: string,
+  module: ModuleIndex,
+  toRelative: boolean,
+  mapPath: (value: string) => string,
+): ModuleIndex {
   const symbol = (local: SymbolDef): SymbolDef => {
-    const nextFile = file(local.file);
+    const nextFile = mapPath(local.file);
     return {
       ...local,
       file: nextFile,
@@ -242,21 +250,22 @@ function transformModule(root: string, module: ModuleIndex, toRelative: boolean)
   };
   return {
     ...module,
-    file: file(module.file),
+    file: mapPath(module.file),
     locals: module.locals.map(symbol),
     exports: module.exports.map((entry) => {
       if (entry.type === "local") {
         return { ...entry, target: symbol(entry.target) };
       }
       const copy = { ...entry };
-      transformPersistedExportFromModule(root, copy, toRelative);
+      if (toRelative) persistExportFromModule(root, copy);
+      else rehydrateExportFromModule(copy, mapPath);
       return copy;
     }),
     imports: module.imports.map((binding) => ({
       ...binding,
-      ...(typeof binding.resolved === "string" ? { resolved: file(binding.resolved) } : {}),
+      ...(typeof binding.resolved === "string" ? { resolved: mapPath(binding.resolved) } : {}),
       ...(binding.kind === "star" && binding.jvmPackageFiles
-        ? { jvmPackageFiles: binding.jvmPackageFiles.map(file) }
+        ? { jvmPackageFiles: binding.jvmPackageFiles.map(mapPath) }
         : {}),
     })),
   };
@@ -267,6 +276,7 @@ function transformSnapshotAnalysisReport(
   persistedProjectRoot: string,
   report: SnapshotAnalysisReport,
   toRelative: boolean,
+  mapPath: (value: string) => string,
 ): SnapshotAnalysisReport {
   const reportFile = (file: string): string => {
     if (file === "unknown") return file;
@@ -276,9 +286,9 @@ function transformSnapshotAnalysisReport(
       !isFilePathWithinRoot(root, file) &&
       isFilePathWithinRoot(persistedProjectRoot, file)
     ) {
-      return transformPath(root, cacheRelativePath(persistedProjectRoot, file), false);
+      return mapPath(cacheRelativePath(persistedProjectRoot, file));
     }
-    return transformPath(root, file, toRelative);
+    return mapPath(file);
   };
   const transformed: SnapshotAnalysisReport = {};
   if (report.backend) {
@@ -308,34 +318,30 @@ function transformSnapshotPaths(
   root: string,
   toRelative: boolean,
 ): ProjectIndexSnapshotPayload {
+  const mapPath = snapshotPathMap(root, toRelative);
   const bloomFilters = payload.bloomFilters
-    ? Object.fromEntries(
-        Object.entries(payload.bloomFilters).map(([file, filter]) => [transformPath(root, file, toRelative), filter]),
-      )
+    ? Object.fromEntries(Object.entries(payload.bloomFilters).map(([file, filter]) => [mapPath(file), filter]))
     : undefined;
   const fileSignatures = Object.fromEntries(
-    Object.entries(payload.fileSignatures ?? {}).map(([file, signature]) => [
-      transformPath(root, file, toRelative),
-      signature,
-    ]),
+    Object.entries(payload.fileSignatures ?? {}).map(([file, signature]) => [mapPath(file), signature]),
   );
   const transformed: ProjectIndexSnapshotPayload = {
     ...payload,
     graph: {
-      nodes: payload.graph.nodes.map((node) => transformPath(root, node, toRelative)),
+      nodes: payload.graph.nodes.map((node) => mapPath(node)),
       edges: payload.graph.edges.map((edge) => ({
         ...edge,
-        from: transformPath(root, edge.from, toRelative),
-        to: edge.to.type === "file" ? { ...edge.to, path: transformPath(root, edge.to.path, toRelative) } : edge.to,
+        from: mapPath(edge.from),
+        to: edge.to.type === "file" ? { ...edge.to, path: mapPath(edge.to.path) } : edge.to,
       })),
     },
-    modules: payload.modules.map((module) => transformModule(root, module, toRelative)),
+    modules: payload.modules.map((module) => transformModule(root, module, toRelative, mapPath)),
     ...(payload.projectFiles
       ? {
           projectFiles: payload.projectFiles.map((file) => ({
             ...file,
-            path: transformPath(root, file.path, toRelative),
-            projectRoot: transformPath(root, file.projectRoot, toRelative),
+            path: mapPath(file.path),
+            projectRoot: mapPath(file.projectRoot),
           })),
         }
       : {}),
@@ -348,6 +354,7 @@ function transformSnapshotPaths(
       payload.projectRoot,
       payload.analysisReport,
       toRelative,
+      mapPath,
     );
   }
   return transformed;
@@ -488,10 +495,11 @@ function transformCachedProjectSnapshotModules(
   if (!Array.isArray(payload.modules) || !payload.fileSignatures || typeof payload.fileSignatures !== "object") {
     return migratedPayload;
   }
-  const modules = payload.modules.map((module) => transformModule(projectRoot, module, false));
+  const mapPath = createStoredPathResolver(projectRoot);
+  const modules = payload.modules.map((module) => transformModule(projectRoot, module, false, mapPath));
   const fileSignatures: Record<string, SnapshotFileSignature> = {};
   for (const [file, signature] of Object.entries(payload.fileSignatures)) {
-    fileSignatures[transformPath(projectRoot, file, false)] = signature;
+    fileSignatures[mapPath(file)] = signature;
   }
   const transformed: ProjectSnapshotModulesPayload = {
     version: payload.version ?? PROJECT_SNAPSHOT_VERSION,
@@ -661,14 +669,15 @@ export async function tryLoadWorkspaceManifestEdgesFromSnapshot(
       return null;
     }
     const result: Edge[] = [];
+    const mapPath = createStoredPathResolver(projectRoot);
     for (const edge of payload.graph.edges) {
       if (!isGraphEdge(edge)) return null;
       if (path.basename(edge.from) !== "package.json" || edge.to.type !== "file") continue;
       if (path.basename(edge.to.path) !== "package.json") continue;
       result.push({
         ...edge,
-        from: transformPath(projectRoot, edge.from, false),
-        to: { ...edge.to, path: transformPath(projectRoot, edge.to.path, false) },
+        from: mapPath(edge.from),
+        to: { ...edge.to, path: mapPath(edge.to.path) },
       });
     }
     return result;
