@@ -1,0 +1,475 @@
+# Incremental detailed symbol graph (ROI item 15)
+
+Status: plan. Phase 0a is done: debug measurements of the detailed graph build and the numbers in section 6. Later
+phases have not started. Source: origin/main `d2ae6f0d`. Numbers marked "measured" come from section 6 or the
+[performance ROI analysis](2026-11-27-performance-roi.md); numbers marked "estimate" are inference.
+
+## Summary
+
+- Today any change to any file changes `projectSnapshotIdentity`, so the persisted graph misses and
+  `buildSymbolGraphDetailed` reruns over every file. Measured on Django: cold detailed build 22.2 s CPU (17.0 s wall);
+  first detailed-graph tool call after one edit 27.3 s CPU (21.0 s wall).
+- The builder is not a pure per-file map. Some per-file passes read state that earlier files wrote. The
+  `resolveExport` cache can make answers depend on probe history in star-export cycles. Per-index caches (44 sites
+  under `src/indexer` and `src/graphs`, not all on the graph path) and six disk reads sit between a pass and the facts
+  it uses. A global phase (receiver calls, alias reconciliation, member implementation edges) reads every file's
+  output.
+- Recommendation: option (c), a hybrid. Phase 0 splits the build into per-file units plus a deterministic assembly.
+  Dependencies are recorded at a few chokepoints, sound by default: a whole-table read becomes a language-wide
+  key. Global name tables get name keys, which carry the negative dependencies. Units are reused only when every
+  recorded key has the same value. The global phase reruns on every build from cached per-file facts. Any doubt
+  falls back to a full rebuild. The first release computes the incremental graph in shadow only; languages are
+  then enabled one at a time.
+- Item 7 should land first. Item 15 reuses its generation handoff and its identity function, but does not depend on
+  it for correctness.
+- Expected gain (estimate from the section 6 measurements): Django's first detailed-graph tool call after an edit to a
+  leaf file drops from about 19 s to 1.2-1.5 s wall. An edit to a widely re-exported module keeps more work: at most
+  about 12.7 s by the file-level proxy, and less once recorded walks replace it.
+
+## 1. Current pipeline
+
+| Stage                                              | Location                                      | Notes                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                            |
+| -------------------------------------------------- | --------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Entry, member policy per file, PHP namespace index | `src/graphs/symbol-graph-detailed.ts:215-237` | The PHP index parses every PHP file and reads Composer files (`php-namespace-symbols.ts:561-640`)                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                |
+| Base graph                                         | `:238`, `symbol-graph.ts:120-267`             | Nodes for every local in file order, then import nodes; import and re-export edges; own dedup `seenEdges`                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                        |
+| Edge bookkeeping                                   | `:242-290`                                    | `added` dedup set (key includes site), `maxEdges` truncation                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                     |
+| Callable-name sets                                 | `:381-434`                                    | Initial set: Function locals of all modules, built lazily; grows through `noteCallableName`                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                      |
+| Per-file loop, `index.byFile` order                | `:439-854`                                    | Skip unsupported (`:453`); parse (`:456`); scope (`:483`); alias maps (`:484-490`, `import-aliases.ts:73-260`); C# hidden aliases and owner-chain warmup (`:495-498`); declarations (`:516-522`, `ast.ts`); generated members (`:523-548`); member chains (`:551-601`, `member-chains.ts`); callable alias groups (`:605-606`); preload of import and include targets (`:608-616`); context (`:718-835`); passes (`:839-843`): function bodies (`edge-passes.ts:1410-2108`), ownership (`:503-569`), inheritance (`:2548-2627`), specialized rows (`:1360-1408`); a failing file logs and continues (`:844-853`) |
+| Global phase B                                     | `:855-1069`                                   | Kotlin property arities (`:855-896`); callable filter (`:897-899`); Python instance receivers through per-file resolvers (`:900-916`); TS overload targets (`:917-950`); member identities, trailing lambdas (`:952-1002`); inherited signatures (`:1003-1013`); receiver edges, which also remove conflicting per-file call edges (`:1014-1069`, `receiver-calls.ts:1760-1997`)                                                                                                                                                                                                                                 |
+| Alias reconciliation                               | `:1070-1115`                                  | Merges node properties into canonical nodes, rewrites and dedups all edges                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                       |
+| Member implementation edges                        | `:1116`, `edge-passes.ts:2649-2696`           | From all `member_of` and hierarchy edges                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                         |
+| Result                                             | `:1126-1138`                                  | `nodeAliases` as a non-enumerable property                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                       |
+
+- Session: `createAgentSession` (`src/agent/session.ts:361-397`) caches the base and graph promises. `skip`, `basic`,
+  and `eager` modes (`:40-47`, `:548-581`). `loadSymbolGraph` (`:508-534`) tries the sidecar, else builds and
+  writes it. `invalidate()` drops everything, including the graph (`:381-397`).
+- Sidecar: `detailed-graph-snapshot.ts:51-52` (version 29, `detailed-symbol-graph.bin`); written only for disk
+  caches (`:1101-1132`). Load checks version (`:1152`), checksum (`:1161`), implementation fingerprint (`:1162`), and
+  `projectSnapshotIdentity` (`:1166`). The identity hashes every manifest entry's `sig` (mtime:size), `gitSig` and
+  SQL signature, C# project usings, graph options, and the native and implementation fingerprints
+  (`project-snapshot.ts:185-220`, set at `:1041`). An mtime-only touch therefore also misses.
+- MCP: auto freshness (`src/mcp/handlers.ts:399`); default warmup `base`, without the detailed graph (`:415-444`);
+  `refresh_index` (`:427-434`); readiness loads (`index-readiness.ts:262-277`). The watcher rebuilds only the base
+  (`project-watcher.ts:699-736`). The detailed graph is loaded by `call-hierarchy.ts:66`, `rename-preview.ts:198`,
+  `refactor-plan.ts:78`, `type-hierarchy.ts:86/125`, `explain.ts:227/240`, `artifact.ts:125`, and the viewer.
+- When it is rebuilt today: the first eager load in a process without a matching sidecar, and the first eager load
+  after every `invalidate()` (freshness `session.ts:684`, watcher `project-watcher.ts:712,734`). CLI `graph` and the
+  impact context and report builders pass options and never use the sidecar (`cli/graph.ts:357,410`,
+  `impact/context.ts:158`, `impact/report.ts:91`).
+- Order (#616): `index.byFile` is path-sorted. Output is base nodes, then per-file edges in file order, then phase B
+  edges in candidate order, then reconciliation, then implementation edges. Node property order is persisted
+  (`detailed-graph-snapshot.ts:111-124` plus stored key orders), so it must match too.
+
+## 2. Inputs read from other files
+
+### 2.1 Shared state inside one build (equality hazards)
+
+|   # | State                                                                                                | Written / read                                                                                                                             | Hazard                                                  | Action (phase in section 6)                                                                                                   |
+| --: | ---------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------ | ------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------- |
+|   1 | `node.callable`                                                                                      | written `edge-passes.ts:1500-1503`; read through `isCallTarget` (`:993-995`) by `recordImportTypeCall` (`:1088`) for another file's export | The edge exists only if the target file sorts earlier   | Cross-file targets count only `kind === Function` (conservative loss, epoch)                                                  |
+|   2 | Callable-name set                                                                                    | grows at `edge-passes.ts:1502` (JS-like bindings); Ruby reads it mid-pass (`:1387`, `symbol-graph-detailed.ts:831`)                        | Mixed Ruby/JS projects: Ruby skips depend on file order | Per-file reads use the initial set only; notes feed only the phase B filter (`:899`)                                          |
+|   3 | Node mutations (`memberArity`, `implementationTarget`, `kind`, `callable`)                           | `edge-passes.ts:238-257,2453-2456`; C++ out-of-line definitions write header nodes (`:517-565`)                                            | Last writer wins; key order                             | Replay ordered logs                                                                                                           |
+|   4 | Last-writer maps: member scopes and arities, shared-owner anchors, `nodeAliases`, PHP adapted traits | `edge-passes.ts:284-296,538,649-654,2570`                                                                                                  | Order                                                   | Replay                                                                                                                        |
+|   5 | `ensureNode` insertion                                                                               | `edge-passes.ts:233-237`                                                                                                                   | First reference fixes node position                     | Replay                                                                                                                        |
+|   6 | Edge dedup                                                                                           | `symbol-graph-detailed.ts:276-290`; removals `:1068-1069`                                                                                  | First wins; sited edges are file-local                  | Replay; phase B stays global                                                                                                  |
+|   7 | `index.exportCache`                                                                                  | clear at size limit `navigation-resolve.ts:412`; cycle cut `:492-508`; stated in `reference-query-index.ts:194-199`                        | Answers depend on probe history in star-export cycles   | A unit whose lookups cut a walk is history-sensitive and forces a full build (M5 found no cuts on Django, Hono, or Humanizer) |
+|   8 | C# owner chains                                                                                      | peek `navigation-goto.ts:4724-4743` reads whatever is warmed; warmup `symbol-graph-detailed.ts:498`                                        | Cache-state read                                        | Prove a peek only reads chains its own module warmed; else history-sensitive                                                  |
+|   9 | Python receiver cache                                                                                | `symbol-graph-detailed.ts:367,784-786`; `navigation-goto.ts:6110-6117`                                                                     | Cross-file memo hides dependencies                      | Recording memo                                                                                                                |
+|  10 | Phase B per-file closures                                                                            | `symbol-graph-detailed.ts:365,836-838,900-916`                                                                                             | Needs the per-file context of reused files              | Compute receiver targets inside the unit                                                                                      |
+|  11 | Warnings, skipped count                                                                              | `:852`, `:1118-1124`                                                                                                                       | Not replayed                                            | Store in the unit                                                                                                             |
+|  12 | `maxEdges`, `files`, `scope`, `membersOnly`                                                          | `:239-275,438-450`                                                                                                                         | Global truncation and filters                           | Incremental only without options                                                                                              |
+
+### 2.2 Per pass
+
+| Pass                                             | Reads from other files                                                                                                                                                                        | Bound                          |
+| ------------------------------------------------ | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------ |
+| Base graph                                       | Target exports; re-export and star walks (`resolveExport`, `resolveImported`, `resolveModuleExports`)                                                                                         | Modules visited                |
+| Import alias maps                                | Import targets, star-expanded bindings (`expand-star-imports.ts:116-124`), PHP explicit imports, Rust module namespaces, CJS class values, default containers                                 | Modules visited; PHP name keys |
+| Declarations, generated members, callable groups | Own file                                                                                                                                                                                      | Own                            |
+| Member chains                                    | Namespace-import targets, transitively (`symbol-graph-detailed.ts:310-349`)                                                                                                                   | Modules visited                |
+| Bare names                                       | `resolveBareName` (`name-resolution.ts:167-257`): scope, imports, unit peers, stars, C# global-using view (`:172-173`), policy hooks; sync syntax only from the preload set (`:551-557`)      | Modules, unit keys, preloads   |
+| Member access                                    | Receiver proofs, owner chains across bases and partial parts, other trees through `loadParsedFile`                                                                                            | Modules, syntax, memo caches   |
+| Receiver candidates                              | None in the unit; phase B resolves them against all `member_of` and hierarchy edges                                                                                                           | Global                         |
+| Ownership                                        | C++ owners in headers, Go receiver types, Kotlin extension receivers, Rust impl self types, C# and Swift shared owners (`edge-passes.ts:599-761`)                                             | Modules, syntax, unit keys     |
+| Inheritance                                      | Base resolution (bare, qualified, Ruby constants, Swift aliases, C++ qualified); declaration syntax of bases (`:2245-2306,2441-2456`); PHP traits                                             | Modules, syntax, names         |
+| Phase B                                          | Every unit's candidates and maps; Kotlin variable declarations; TS overload siblings and parse success; trailing-lambda acceptance; `sameParameterTypes`; Java package of member and use file | Recomputed each build          |
+
+### 2.3 Per language
+
+| Language                               | Cross-file reads in the detailed passes                                                                                                                                                                                                                                                                                                                                                                                                                                                     | Keys                                                                             | Unbounded or order-dependent reads    |
+| -------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------- | ------------------------------------- |
+| TS, TSX, JS, SFC scripts               | Named, default, namespace, CJS imports (`navigation-resolve.ts:353`); re-export and `export *` walks (`:404-700`); star copies; namespace member chains; overload siblings in import targets (`name-lookup-policies/index.ts:70-79`); `typeof import()` receivers through file-graph edges (`navigation-resolve.ts:374-402`)                                                                                                                                                                | module, syntax (overloads), fileEdge                                             | Hazard 1                              |
+| Python                                 | Absolute, relative, dotted, positioned imports (`navigation-goto.ts:1489,1600`; `python-dotted-imports.ts`); last-wins stars (`import-aliases.ts:227-257`); class attributes and bases in other files (`navigation-goto.ts:6158`); decorators (`edge-passes.ts:445-496`); instance receivers (phase B)                                                                                                                                                                                      | module, syntax                                                                   | Hazards 9, 10                         |
+| Go                                     | Package peers by directory and package clause (`compilation-units.ts:840-863`); clause read from disk when not retained (`:111-119`); receiver types (`edge-passes.ts:764-773`); embedded fields (`:888-945`); peer visibility of receiver targets (`:1735`)                                                                                                                                                                                                                                | unit, module, syntax                                                             | Disk clause read                      |
+| Java, Kotlin                           | Single, wildcard, static imports; same-package peers with group-wide completeness (`compilation-units.ts:811-862`); qualified names (`navigation-goto.ts:1250-1281`); Kotlin callables (`kotlin-callable-index.ts:20-43`) and extension candidates (`kotlin-receiver-members.ts:85`); lambda receivers (`symbol-graph-detailed.ts:772-782`); property arities and trailing lambdas (phase B); package-private visibility (`:1049-1058`)                                                     | unit, unitGroup, name (jvm-package, kotlin-callable, kotlin-extension), syntax   | None after keys                       |
+| C#                                     | Usings to namespace directories through file-graph edges (`navigation-resolve.ts:875-926`); shadowed usings (`:936-951`); project-wide global usings (`csharp-global-usings.ts:226-269`); namespace peers (`compilation-units.ts:865-884`); project boundary from the nearest `.csproj` on disk (`:743-776`); partial owners and owner chains (`edge-passes.ts:599-656`, `navigation-goto.ts:4537-4777`); owner files parsed from disk outside the syntax cache (`csharp-owner.ts:267-285`) | csharpProject, unit, unitGroup, fileEdge, syntax, fs                             | `.csproj` probe, disk parse, hazard 8 |
+| Swift                                  | Directory modules with group-wide completeness (`compilation-units.ts:886-889`); extensions and shared owners; typealias heritage (`edge-passes.ts:2245-2306`, `navigation-goto.ts:5191`); callable candidates (`swift-callable.ts:49`); associated types (`swift.ts:289`); property witnesses by name (`swift-property-witness.ts:384-395`); operator scan over every Swift tree (`swift-enum.ts:121-140`)                                                                                 | unit, unitGroup, name (swift-property), global:swift                             | Operator scan                         |
+| PHP                                    | Namespace symbol index over all PHP files; Composer configs and autoload lists from disk (`php-namespace-symbols.ts:590-610`); role imports (`edge-passes.ts:1535-1552`); traits (`:2568-2575`, `navigation-php.ts:27`, `navigation-goto.ts:2582`)                                                                                                                                                                                                                                          | name (php class, function, const), syntax, fs                                    | Composer                              |
+| Ruby                                   | Undirected load graph and components (`ruby-imports.ts:24-107`); visible constants through those load-order rules (`navigation-goto.ts:5103`); constant paths (`:1186-1205`); reopened types (`edge-passes.ts:1191-1196`, `reference-query-index.ts:277-293`); mixins (`edge-passes.ts:2612-2623`); cross-file bare calls read the target declaration (`:1252-1263`); callable-name sets (`:1241,1387`)                                                                                     | ruby-loadgraph, name (ruby-const, local-export, callable, free-function), syntax | None after keys                       |
+| Rust                                   | Use paths and module namespaces (`import-aliases.ts:174-180`); crate root from disk (`edge-passes.ts:381-408`, `util/resolution/rust.ts:949`); impl self types (`edge-passes.ts:721-731`); trait impls (`:2629-2647`)                                                                                                                                                                                                                                                                       | module, syntax, fs                                                               | Crate-root probe                      |
+| C, C++                                 | Transitive include preloads (`name-lookup-policies/c-family.ts:171`); out-of-line members write header nodes (`edge-passes.ts:686-761`); qualified owners (`navigation-cpp.ts:918-932`); include-star closure (`:295-301`); reverse includes (`navigation.ts:2414-2430`); callable groups (`symbol-graph-detailed.ts:131-197`)                                                                                                                                                              | module, syntax, name (c-included-by)                                             | None after keys                       |
+| Zig                                    | `@import` bindings (`name-lookup-policies/index.ts:111-133`); qualified type receivers (`edge-passes.ts:853-876`)                                                                                                                                                                                                                                                                                                                                                                           | module                                                                           | None                                  |
+| CSS family, SQL, Terraform, JSON, YAML | Base graph only; detailed passes skip them (`symbol-graph-detailed.ts:453`)                                                                                                                                                                                                                                                                                                                                                                                                                 | module                                                                           | None                                  |
+
+Out-of-index inputs: `receiver-calls.ts:1637-1666` (source slice, used only for candidates without `memberScope`),
+`csharp-owner.ts:275`, `compilation-units.ts:115` and `:757`, `php-namespace-symbols.ts:590-610`, and
+`edge-passes.ts:400`. Phase 0 routes the two source reads through the syntax cache, so they become `syntax` keys.
+The others become `fs` keys plus the manifest fallback in 4.4.
+
+## 3. Invalidation models
+
+|                                                          | (a) Static closure                                                                                                                                       | (b) Recorded dependencies                                                     | (c) Hybrid (recommended)                                                                                |
+| -------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------- |
+| Rule                                                     | Rebuild Delta plus its reverse transitive closure over imports, re-exports, includes, unit peers, heritage, plus language-wide classes for global tables | Rebuild Delta plus every unit that recorded a key whose value changed         | (b) where keys are registered; language-wide keys where a table is not keyed yet; full rebuild triggers |
+| Correctness argument                                     | Sound if the closure relation covers every read; it is a second model of resolution                                                                      | Sound if every read is recorded and units are deterministic (verified traces) | (b)'s argument; a coarse key is sound because it changes whenever a finer one would                     |
+| Implicit reads through caches                            | Missed unless the model knows them                                                                                                                       | Recording memos store and replay entry dependencies                           | Same as (b), plus a registry audit                                                                      |
+| Name-lookup fallbacks, not found then found after an add | Needs a language-wide class for every lookup a new file can satisfy                                                                                      | The lookup records a key whose value was `absent` or empty; an add changes it | Same as (b)                                                                                             |
+| Ordering                                                 | Still needs Phase 0                                                                                                                                      | Still needs Phase 0                                                           | Still needs Phase 0                                                                                     |
+| Memory                                                   | Small                                                                                                                                                    | Units plus a few MiB of keys (estimate)                                       | Same as (b)                                                                                             |
+| Cold-build overhead                                      | None                                                                                                                                                     | Recording, about 2-5% CPU (estimate)                                          | Same; zero when no consumer can reuse                                                                   |
+| Complexity                                               | Medium, but it drifts as resolution changes                                                                                                              | High at first, mechanical and auditable                                       | High, staged per language                                                                               |
+| Invalidation for a one-file edit                         | Reverse transitive readers: large in dense Python and TS graphs (measure M3)                                                                             | Direct readers, including re-export walkers                                   | Direct readers; language-wide where unkeyed                                                             |
+
+Negative dependencies get no special case in (b) and (c). An export, peer, or name-table lookup records its key even
+when it finds nothing. A file absent from `byFile` is recorded as `absent`. An add or rename changes that value, and
+the recorder rebuilds. Unresolved imports are re-resolved by the index build: the importer's module facts change, so
+the importer is in Delta. Real edits also shift declaration ranges, and node ids embed start offsets
+(`symbol-graph.ts:89-93`). So a module-level key changes for nearly every edit. The win comes from skipping files
+that never read the edited one, not from early cutoff.
+
+## 4. Recommended design
+
+### 4.1 Units and assembly
+
+- A `FileUnit` per file holds: path spelling, content signature, module hash; the base-graph section (import
+  nodes and edges); an ordered op log (add node, set node property, edge, map set, set add, receiver candidate);
+  phase B facts (Python receiver targets for its own candidates, Kotlin property facts, parse success);
+  contributions to registered name tables; warnings; dependency key ids; and a `historySensitive` flag.
+- Assembly builds base nodes from current modules, replays units in `index.byFile` order, then runs phase B,
+  reconciliation, and implementation edges unchanged. The graph is a deterministic function of the ordered units,
+  so equal units give a byte-identical graph, including node key order and #616 order.
+
+### 4.2 Dependency keys
+
+| Key                        | Value hashed                                                                                  | Recorded at                                                                | Changes when                                                                     |
+| -------------------------- | --------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------- | -------------------------------------------------------------------------------- |
+| `module:<file>`            | Canonical hash of the module view lookups read (star copy, C# global-using view), or `absent` | `RecordingModuleTable` (a `Map` subclass for `index.byFile`): `get`, `has` | Facts or ranges change; add, delete, rename                                      |
+| `syntax:<file>`            | Content signature plus path spelling, or `absent` or `unparsable`                             | Parsed-cache entry points, `loadParsedFile`, preloads, disk parsers        | Content edit, add, delete, case-only rename                                      |
+| `unit:<group>:<dir>`       | Peer list and identities                                                                      | `getCompilationUnitPeers`                                                  | Add, delete, move in the directory; package or namespace edits                   |
+| `unitGroup:<group>`        | Completeness inputs                                                                           | Same                                                                       | Group membership or identity change                                              |
+| `name:<table>:<key>`       | Hash of the table entry                                                                       | Registered table lookups (2.3)                                             | Entry hash differs; only names a Delta file contributes, old or new, are checked |
+| `fileEdge:<from>:<raw>`    | Target path                                                                                   | `fileEdgeTargetsFor`, `csharpNamespaceImportDirectories`                   | Importer re-resolved                                                             |
+| `csharpProject:<boundary>` | Global and project usings, namespace facts                                                    | `withCsharpGlobalUsings`, project peers                                    | Any C# fact or project file change in the boundary                               |
+| `ruby-loadgraph`           | Hash of all require, load, autoload edges                                                     | Load components                                                            | Any Ruby require edit                                                            |
+| `fs:<path>`                | Stat or listing hash                                                                          | Disk probes                                                                | Re-stat differs                                                                  |
+| `global:<language>`        | Hash of every module of the language                                                          | Any `byFile` iteration or unregistered scan                                | Any change in the language                                                       |
+
+- The recorder lives in `AsyncLocalStorage`, so concurrent lookups inside a unit cannot misattribute memo entries.
+  Outside a unit, recording is one branch.
+- `recordingMemo`: computing an entry records into a nested recorder that is stored with the entry; a hit replays
+  it. It covers `exportCache` (including root entries), `scopeCache`, the Python receiver cache, C# owner chains,
+  C++ resolution caches, Kotlin and Swift caches, and `sharedOwnerPeers`.
+- Name tables are built with recording suspended, and each lookup records its name key. Without a registration, a
+  whole-index iteration under a recorder records `global:<language>`.
+- Registry audit: `scripts/graph-dependency-audit.mjs --check` lists `perIndexCache(`, `WeakMap<ProjectIndex`,
+  `byFile` iterations, `index.graph` reads, and `fs` calls under `src/indexer`, `src/graphs`, and
+  `src/util/resolution`. It fails on sites missing from `scripts/graph-dependency-registry.json`. Today there are
+  44 cache sites and 42 iteration sites; not all are on the graph path.
+
+### 4.3 Incremental build
+
+1. Preconditions: no build options (12); previous state with equal base identity (implementation and native
+   fingerprints, graph options, language extension map, config hash, discovery options, C# project usings).
+2. Per file, compute the content signature (`cacheSig` or `gitSig`, not mtime) and the module hash. Reuse the old
+   hash when the module object is identical.
+3. Delta = added, deleted, renamed (spelling included), content or module changed.
+4. Changed keys: `syntax` and `module` of Delta; name keys from Delta's old and new contributions; unit keys of
+   Delta directories and groups; `fileEdge` of Delta importers; `csharpProject` of Delta C# and project files;
+   failing `fs` re-stats; `global` of Delta languages.
+5. Invalidated = Delta plus the recorders of changed keys. A history-sensitive unit, old or new, forces a full build.
+   So does an invalidated set above max(64, 30% of units); tune after M1 to M3.
+6. Recompute invalidated units in index order with fresh recorders, run `assertQuerySourceForIndex` for every file
+   as the cold loop does (`symbol-graph-detailed.ts:443`), assemble, and serve.
+7. Report `{ mode, filesTotal, filesRebuilt, keysChanged by kind, fallbackReason, ms by step }` at debug level. MCP
+   progress text: "Updating detailed symbol graph: N changed or dependent files".
+
+### 4.4 Full-rebuild triggers
+
+- No previous state, or the base identity differs.
+- Delta contains `codegraph.config.json` or a project manifest: `package.json`, `tsconfig*.json`, `jsconfig.json`,
+  `go.mod`, `Cargo.toml`, `composer.json`, `*.csproj`, `*.props`, `*.targets`, `pyproject.toml`, `setup.cfg`,
+  `Gemfile`, `*.gemspec`, `Package.swift`, Gradle and Maven files. A `.gitignore` edit that only adds or removes
+  files stays incremental (adds and deletes); a change of discovery options is a base-identity change.
+- Delta or the invalidated set reaches a language not yet enabled, or a file kind with no model.
+- Size threshold; a history-sensitive unit; a recorder above its key cap.
+- Inconsistency: a unit missing for an unchanged file; unit order disagrees with index order; an op names a node
+  that is absent; a missing phase B fact; a stale-source error; any exception in the incremental path. Each falls
+  back once and logs the reason.
+- A shadow mismatch: serve the cold graph, disable incremental for the session, log the diff summary.
+
+### 4.5 Storage, epochs, session, MCP, disk
+
+- Memory first. On `invalidate()` the session moves the graph state to `previousDetailedState` instead of dropping
+  it, and releases it after the next build.
+- Disk (Phase 4): `detailed-symbol-graph-units.bin` beside the sidecar, in the same container (magic, header with
+  version, implementation fingerprint, base identity, `projectSnapshotIdentity`, SHA-256 over all bytes, brotli
+  columns). It is read only when the graph sidecar misses, and written after the graph is served. The sidecar
+  format and checks stay as they are.
+- Epochs: Phases 1 and 2 change no output, so they add no epoch. Each Phase 0 behavior fix adds an
+  `epochs/core/<slug>.txt` entry and, following the history in `detailed-graph-snapshot.ts:24-51`, bumps
+  `DETAILED_SYMBOL_GRAPH_SNAPSHOT_VERSION`. The units store keeps its own format version, and its fingerprint field
+  invalidates it after any epoch.
+- MCP: the watcher still rebuilds the base. The first `calls`, `rename_preview`, or `refresh_index` with symbols
+  runs the incremental path. Phase 4 may precompute it in the background when the invalidated set is small.
+- A process that served the graph from the sidecar has no units before Phase 4. Its first post-edit build is full
+  and records; later builds are incremental.
+- Recording runs only where reuse is possible: long-lived sessions, and from Phase 4 disk-cache sessions that persist
+  units. `cache: "off"` builds and option-filtered builds (CLI `graph`, impact context and report) keep recording off.
+
+### 4.6 Relation to item 7
+
+Item 15 should build on item 7 but not depend on it for correctness. Item 7 cuts the cost of what 15 still pays: the
+full fallback, recomputing invalidated units (parse, scope), and the global tables that parse a whole language
+(PHP namespace index, Swift operator scan). It also builds the generation handoff keyed by file identity that 15
+reuses. One hazard is shared by both items. A scope index depends on module imports and, for C#, the project's
+global usings (`navigation-local.ts:137-162`), so reuse must be keyed by content signature, module hash, and the C#
+global-using view, never by content alone. Both items should use one identity function.
+
+## 5. Verification plan
+
+### 5a. Shadow compare
+
+- `CODEGRAPH_DETAILED_GRAPH_SHADOW=1`, for tests and opt-in diagnosis only, never on by default.
+- Oracle: cold `buildSymbolGraphDetailed` on a fresh `ProjectIndex` loaded from the same cache. A new object has
+  empty export, scope, and syntax caches and empty per-index maps, so cache history cannot hide a difference. Both
+  graphs read the same index, so index-build staleness is outside this check; the existing warm-equals-cold index
+  tests keep covering it.
+- Bytes compared: the sidecar body from `encodeColumns` (columns, string tables, node key orders, alias table) plus
+  graph flags, by SHA-256. On a mismatch, print the first differing node or edge, its site file, that unit's keys,
+  and the changed keys.
+- Unit shadow: recompute every reused unit and compare its op log. This localizes a missing dependency even when
+  the final graphs happen to agree.
+- Trace check: recompute every recorded key's value and compare with step 4's propagation, which catches a wrong
+  value function.
+
+### 5b. Mutation matrix
+
+| Operation                                                                                                                                                                                            | Expected path            | Assertion besides byte equality        |
+| ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------ | -------------------------------------- |
+| Comment at end of file; body edit; edit then revert                                                                                                                                                  | Incremental              | Rebuilt = file plus its syntax readers |
+| Insert lines at top (range shift)                                                                                                                                                                    | Incremental              | Rebuilt includes module readers        |
+| Rename a declaration (and same-file uses; or leaving other files dangling)                                                                                                                           | Incremental              | Readers rebuilt                        |
+| Add, delete, move file (same and other directory, case-only, symlinked path)                                                                                                                         | Incremental              | Unit and peer keys changed             |
+| Change an import; add, remove, retarget a re-export or `export *`                                                                                                                                    | Incremental              | Walkers rebuilt                        |
+| Add or remove a base class, interface, mixin, trait, extension, partial part                                                                                                                         | Incremental              | Phase B output changes                 |
+| Add a file that supplies a missing name, per lookup class (import target, package peer, Ruby constant, PHP class, Swift module type, C# namespace type, JVM package class, C header), then delete it | Incremental              | Not-found recorders rebuilt            |
+| Two-file edit; edit during a build                                                                                                                                                                   | Incremental, stale error | Stale error propagates                 |
+| Config, graph options, language extensions, project manifests (incl. tsconfig paths, Composer autoload, csproj global usings)                                                                        | Full                     | Reason reported                        |
+| `.gitignore` ignore or unignore; mtime-only touch                                                                                                                                                    | Incremental              | Zero rebuilt for the touch             |
+
+- Projects: every `tests/samples` language project and every `tests/edge-corpus` scenario.
+- Real corpora, pinned commits: Django and Flask (Python), Hono and Zod (TS), Humanizer and Spectre.Console (C#),
+  gson (Java), Okio (Kotlin), gin (Go), ripgrep (Rust), Sinatra and RuboCop (Ruby), Slim and Guzzle (PHP), vapor
+  and Kingfisher (Swift), cJSON (C), zls (Zig). A C++ corpus is still to be pinned.
+- Targets per corpus: the top hubs by importer count, the median-importer file (as `profile-operation.mjs prepare`
+  picks it), a leaf, a base class with subclasses in other files, and a star-export or barrel target.
+
+### 5c. Randomized operation sequences
+
+A seeded generator (seeds listed in the test) draws operations from 5b and targets from the index (declarations,
+imports, files). It edits through per-language templates, inserts A to B to A restores, and checks every step at the
+unit and graph level. A failure prints the seed, step, and operation list, then shrinks the sequence by delta
+debugging. `npm run check` runs 3 seeds x 25 steps on the edge corpus. The weekly corpus workflow (5f) runs 20 seeds x
+60 steps, plus 2 seeds per real corpus.
+
+### 5d. Modes
+
+| Mode                                                                                       | Covers                               |
+| ------------------------------------------------------------------------------------------ | ------------------------------------ |
+| Library memory session, disk session (MCP default)                                         | Both cache kinds under the session   |
+| MCP watcher: edit, watcher base rebuild, then `calls`; `refresh_index` with symbols warmup | Serving seam and protocol seam       |
+| Persisted units in a new process (Phase 4)                                                 | Store round trip and identity checks |
+| Native workers on and off; threads 1 and default                                           | Index-build scheduling               |
+| Windows case-insensitive paths, case-only renames, symlinked root (#619)                   | Path identity versus spelling        |
+| Concurrent `goto`/`refs` during the incremental build                                      | Shared caches under concurrency      |
+| `manual` freshness with explicit `invalidate()`                                            | State handoff without scans          |
+
+### 5e. Cost gates
+
+Measurements use paired, interleaved base and head medians, with at least five alternating rounds, as AGENTS.md
+requires.
+
+| Metric                                                                                            | Corpora                 | Budget                                                                                              |
+| ------------------------------------------------------------------------------------------------- | ----------------------- | --------------------------------------------------------------------------------------------------- |
+| Cold detailed build CPU, recording on                                                             | Django, Hono, Humanizer | At most +5%                                                                                         |
+| Cold detailed build CPU, recording off (CLI)                                                      | Same                    | Within noise                                                                                        |
+| Peak RSS, cold build                                                                              | Same                    | At most +10%                                                                                        |
+| Retained state                                                                                    | Django session          | At most 1x the materialized graph heap (64 MiB measured)                                            |
+| Units store (Phase 4)                                                                             | Django                  | At most 2x sidecar size; write at most 10% of a cold build                                          |
+| First detailed call after the plan's one-file edit (comment toggle at end of file, the best case) | Django, Hono, Humanizer | Incremental, `filesRebuilt` reported, wall at most 30% of a cold build (target; set after M1 to M3) |
+| Same after a range-shifting edit (lines inserted at the top of the same file)                     | Same                    | Incremental; `filesRebuilt` reported; budget set after M3                                           |
+| No change                                                                                         | All                     | Sidecar hit, 0 rebuilt                                                                              |
+
+### 5f. CI
+
+- `npm run check` adds one incremental test file per language: shadow compare over the samples and the edge corpus,
+  3 seeds, kept small (target: under 60 s extra CI wall). The registry audit joins it in Phase 1, with the AGENTS.md
+  rule. `graph:snapshot:check` and `answers:snapshot:check` stay cold.
+- A GitHub workflow runs the corpus mutation matrix and the long seeds weekly (Sunday) and on `workflow_dispatch`, one
+  corpus at a time, and uploads timings and rebuilt counts. It skips the run when `main` has no commit touching
+  `src/` since its last successful run. There are no per-PR or nightly corpus runs.
+- Before a phase enables reuse for a language, that language's corpus matrix runs locally, one heavy process at a
+  time.
+- PRs that touch graph or indexer code run the paired gate with a new `graph-onefile` operation in
+  `scripts/benchmarks/paired-benchmark.mjs`.
+
+## 6. Phased rollout
+
+| Phase | Separate reviewed PR                                                                                                                                    | Default      | Gain                                                                               | Measure first          |
+| ----- | ------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------ | ---------------------------------------------------------------------------------- | ---------------------- |
+| 0a    | Debug phase timers, export-cut counter (M5)                                                                                                             | n/a          | None                                                                               | M1-M5                  |
+| 0b    | Units plus assembly, byte-identical; differential against the base build on every corpus                                                                | On           | None (at most +2% CPU)                                                             | Paired `graph`         |
+| 0c    | Hazards 1, 2, 10, 11 fixed and hazard 8 audited; epoch; snapshot diff classified                                                                        | On           | None                                                                               | `graph:snapshot` diff  |
+| 1     | Recorder, keys, recording memos (hazard 9), history flag (hazards 7, 8), registry audit, shadow compare, matrix, seeds; incremental runs only in shadow | Off          | None                                                                               | Cold gate              |
+| 2     | Memory-session incremental for TS, TSX, JS, SFC, Python                                                                                                 | On for those | Django leaf edit about 19 s to 1.2-1.5 s; Hono 1.3 s to 0.2-0.3 s (estimates, 6.1) | M2 after               |
+| 3.x   | One PR per language: Go, Rust, Zig, C and C++, JVM, C#, Swift, PHP, Ruby, after keying its tables and a clean matrix                                    | Per language | Humanizer 5.5-10.7 s to 0.4-1.3 s (estimate, 6.1)                                  | Per corpus             |
+| 4     | Persisted units store; optional background precompute                                                                                                   | On           | New process after an edit skips the full rebuild                                   | Store size, write time |
+
+### 6.1 Phase 0a measurements
+
+Django `a1f2b45c`, Hono `f6fbaf02`, Humanizer `4574b938`; `--threads 2 --native-threads 1`, one process at a time,
+Windows x64, Node 22. Commands (Django shown):
+
+```bash
+P="--root /work/django --plan /work/perf/django.plan.json --cache-dir /work/perf/cache/django --threads 2 --native-threads 1"
+# Once per corpus: warm the disk cache; the plan names the touch file (median importer count) and the shift file
+# (median size among files with importers)
+node scripts/benchmarks/profile-operation.mjs --checkout . $P --op prepare --out /work/perf/django-prepare
+# M1, M4, M5: one cold detailed build with stage and pass timers, the heap of a copy of the graph, and cut walks
+node scripts/benchmarks/profile-operation.mjs --checkout . $P --op graph-detailed --out /work/perf/django-m1 \
+  --profile cpu --detailed-timings --export-cuts --graph-heap
+# M2: the first detailed call after an edit: end-of-file comment toggle, then two lines inserted at the top
+for edit in comment shift; do
+  node scripts/benchmarks/profile-operation.mjs --checkout . $P --op refresh --edit $edit --out /work/perf/django-m2-$edit \
+    --profile cpu --profile-phase after-edit:rename_preview --detailed-timings
+  git -C /work/django checkout -- .
+done
+# M3: invalidation-size proxies for 50 evenly spaced files, priced with M1's per-file times; --files adds the plan's
+# touch and shift files
+node scripts/benchmarks/invalidation-estimate.mjs --checkout . --root /work/django --cache-dir /work/perf/cache/django \
+  --out /work/perf/django-m3.json --samples 50 --file-costs /work/perf/django-m1.json \
+  --files django/tasks/backends/dummy.py,django/core/files/utils.py
+```
+
+Cold detailed build (M1, M5): CPU and wall seconds of one build with CPU profiling, stage timings, and cut counting on.
+
+| Corpus    | Files | Nodes / edges     | Build CPU (wall) | Per-file loop CPU | Global phase CPU (share) | Base graph CPU | Cut walks |
+| --------- | ----: | ----------------- | ---------------- | ----------------: | ------------------------ | -------------: | --------: |
+| Django    | 3,487 | 150,631 / 243,744 | 22.1 (16.8)      |              19.0 | 2.45 (11.1%)             |           0.59 |         0 |
+| Hono      |   515 | 20,708 / 6,172    | 2.20 (1.34)      |              2.14 | 0.03 (1.4%)              |           0.03 |         0 |
+| Humanizer | 2,525 | 28,722 / 13,436   | 7.42 (5.36)      |              7.34 | 0.02 (0.2%)              |           0.05 |         0 |
+
+- Django's global phase is Python instance receiver targets (1.73 s), receiver edges (0.42 s), implementation edges
+  (0.28 s), and member identities (0.02 s). Its build has 60,575 receiver candidates, 26,633 after the callable-name
+  filter, 24,090 of them Python instance receivers.
+- Per-file passes, wall seconds summed over files:
+
+| Corpus    | Parse | Scope | Aliases | Declarations | Before module | Function bodies | Ownership | Inheritance | Per-file p50 / p90 / max (ms) |
+| --------- | ----: | ----: | ------: | -----------: | ------------: | --------------: | --------: | ----------: | ----------------------------- |
+| Django    |  4.11 |  1.64 |    0.12 |         0.34 |          0.70 |            7.13 |      0.17 |        0.25 | 0.7 / 7.3 / 932               |
+| Hono      |  0.60 |  0.26 |    0.01 |         0.05 |          0.00 |            0.31 |      0.00 |        0.01 | 1.1 / 5.5 / 57                |
+| Humanizer |  1.44 |  0.67 |    0.28 |         0.06 |          0.00 |            2.71 |      0.05 |        0.02 | 0.0 / 3.6 / 280               |
+
+First detailed-graph tool call after an edit (M2), CPU (wall) seconds. "Comment" toggles a line at the end of the
+touch file; "shift" inserts two lines at the top of the shift file, so its declarations move. A snapshot load that
+misses took at most 3 ms.
+
+| Corpus    | Edit and file                             | Watcher index rebuild | First detailed call | Graph build in it | Snapshot write (encode + write) |
+| --------- | ----------------------------------------- | --------------------- | ------------------- | ----------------- | ------------------------------- |
+| Django    | comment, `django/tasks/backends/dummy.py` | 2.6 (2.0)             | 23.7 (19.1)         | 22.3 (18.4)       | 0.27 + 0.13 s, 2.2 MB           |
+| Django    | shift, `django/core/files/utils.py`       | 4.6 (3.3)             | 23.8 (19.7)         | 22.4 (19.0)       | 0.34 + 0.11 s, 2.2 MB           |
+| Hono      | comment                                   | 0.5 (1.0)             | 1.6 (1.3)           | 1.4 (1.1)         | 0.03 + 0.09 s, 0.19 MB          |
+| Hono      | shift                                     | 1.1 (1.2)             | 3.0 (2.4)           | 2.9 (2.2)         | 0.05 + 0.07 s, 0.19 MB          |
+| Humanizer | comment                                   | 4.2 (3.2)             | 8.4 (10.7)          | 8.2 (9.8)         | 0.05 + 0.81 s, 0.38 MB          |
+| Humanizer | shift                                     | 3.2 (4.5)             | 6.95 (5.46)         | 6.27 (4.96)       | 0.04 + 0.11 s, 0.38 MB          |
+
+These are single runs on a machine that other workloads shared, so both wall and CPU vary with load: the Hono shift
+and the Humanizer comment runs met more of it than their counterparts.
+
+Invalidation proxies (M3) for 50 evenly spaced files, priced with M1's per-file wall times:
+
+| Corpus    | Direct readers p50 / p90 / max (p90 share of files) | Transitive p50 / p90 / max (p90 share) | Direct cost p90 (share of per-file time) | Transitive cost p90 (share) |
+| --------- | --------------------------------------------------- | -------------------------------------- | ---------------------------------------- | --------------------------- |
+| Django    | 1 / 665 / 2,011 (19.1%)                             | 1 / 2,083 / 2,083 (59.7%)              | 5.27 s (36%)                             | 13.1 s (90%)                |
+| Hono      | 2 / 17 / 81 (3.3%)                                  | 2 / 198 / 250 (38.4%)                  | 0.10 s (7.9%)                            | 0.64 s (49.8%)              |
+| Humanizer | 11 / 72 / 80 (2.9%)                                 | 11 / 86 / 96 (3.4%)                    | 0.70 s (13.2%)                           | 0.84 s (15.8%)              |
+
+The edited files themselves:
+
+| Corpus    | File (importers)                                                  | Direct readers (cost) | Transitive readers (cost) |
+| --------- | ----------------------------------------------------------------- | --------------------- | ------------------------- |
+| Django    | `django/tasks/backends/dummy.py` (2)                              | 3 (12 ms)             | 3 (12 ms)                 |
+| Django    | `django/core/files/utils.py` (5)                                  | 1,495 (11.2 s)        | 2,089 (13.1 s)            |
+| Hono      | `src/adapter/service-worker/handler.ts` (2)                       | 3 (4 ms)              | 3 (4 ms)                  |
+| Hono      | `adapters/cloudflare-workers/src/utils.ts` (2)                    | 3 (4 ms)              | 8 (11 ms)                 |
+| Humanizer | `src/Humanizer/Localisation/Formatters/ProfiledFormatter.cs` (32) | 39 (88 ms)            | 39 (88 ms)                |
+| Humanizer | `src/Humanizer/DateToOrdinalWordsExtensions.cs` (32)              | 80 (272 ms)           | 96 (416 ms)               |
+
+- The direct proxy follows re-exports by file, and a Python `from x import y` is a re-export of `y`, so on Django it
+  counts readers that never look up a name of the edited file. It is an upper bound there; Phase 1's recorder reports
+  the real sets.
+- Graph heap (M4): a structured clone of the nodes and edges adds 157 MiB on Django, 10.6 MiB on Hono, and 22.8 MiB on
+  Humanizer, an upper bound because the clone copies strings the graph shares. Dropping the graph frees less than
+  0.1 MiB on all three, also outside the profiling script: something the index keeps reaches it, so the graph lives as
+  long as its index. Phase 1 names that retainer before it sets the retained-state budget.
+
+### 6.2 Decision rules
+
+- Direct readers at p90 stay below 30% of files (Django 19.1%, Hono 3.3%, Humanizer 2.9%), so finer (export-level)
+  keys stay a later option. Weighted by cost, Django's p90 set is 36% of per-file time: hub readers are heavy files.
+  The Django shift file alone reaches 43% by the proxy, an upper bound for Python (6.1); Phase 1's shadow counts
+  decide whether export-level keys move earlier.
+- The global phase stays below 25% of the build (Django 11.1%, Hono 1.4%, Humanizer 0.2%), so phase B stays global.
+  Hazard 10's fix (Python receiver targets inside units) also removes 71% of Django's global phase.
+- No cold build cut a walk on any corpus, so cuts are not common: the full-rebuild fallback stands and `resolveExport`
+  keeps its answers.
+- Gain floor (estimate from the measured parts): a reuse build still pays the global phase without Python receivers,
+  the snapshot write, assembly, and change detection, plus the invalidated units. Assembly and change detection are
+  not measured yet; the estimate below adds 0.2-0.5 s on Django and 0.05-0.2 s on the others. The watcher's index
+  rebuild and freshness check before the call (2.0-3.3 s and 0.7-0.9 s on Django) are outside item 15.
+
+| Corpus    | First call today, CPU (wall) | Global phase without Python receivers + snapshot write | Units: comment edit | Units: shift edit                 | Estimated first call (wall)             |
+| --------- | ---------------------------- | ------------------------------------------------------ | ------------------- | --------------------------------- | --------------------------------------- |
+| Django    | 23.7-23.8 (19.1-19.7)        | 0.55 + 0.40-0.45 s                                     | 3 files, 12 ms      | 1,495 files, 11.2 s (upper bound) | 1.2-1.5 s comment; at most 12.7 s shift |
+| Hono      | 1.6-3.0 (1.3-2.4)            | 0.02 + 0.12 s                                          | 3 files, 4 ms       | 3 files, 4 ms                     | 0.2-0.3 s                               |
+| Humanizer | 7.0-8.4 (5.5-10.7)           | 0.02 + 0.15-0.86 s                                     | 39 files, 88 ms     | 80 files, 272 ms                  | 0.4-1.3 s                               |
+
+No rule asks for a plan change.
+
+## 7. Decisions and remaining risks
+
+Decisions (2026-11-28):
+
+- The phased plan in section 6 is adopted. Work stops before the next phase only when a section 6 decision rule fails.
+- AGENTS.md gains a rule that every new per-index cache or global table registers its dependency key, checked in
+  `npm run check`. It lands in Phase 1 with the registry.
+- `resolveExport` keeps today's answers. An incremental build falls back to a full rebuild when a star-export cycle
+  cut is seen; the history fix waits unless M5 shows that cuts are common.
+- Phase 0c may drop the conservative edges of hazards 1 and 2 (`typeof import()` calls to function-valued
+  constants, some Ruby fallback edges), with an epoch entry and a classified snapshot diff.
+- Cost budget with recording on in sessions: cold detailed build CPU at most +5% and peak RSS at most +10%. CLI
+  one-shots stay unchanged.
+- Reuse starts inside the MCP session. Persisted units for CLI processes come in Phase 4.
+- Language order: TS, JS, SFC, and Python first; Ruby and PHP last.
+- The corpus workflow runs weekly and on demand (5f).
+
+Remaining risks, ranked:
+
+1. Missed dependency: a read through an unaudited cache, closure, or disk path yields a confident wrong graph and
+   an unsafe `rename_preview`. Mitigations: sound defaults, recording memos, the registry audit, unit-level shadow
+   checks, the matrix, seeds, default off, and enabling languages one at a time.
+2. History-dependent `resolveExport` answers (hazard 7). Section 6 records how often cuts occur.
+3. The global phase caps what reuse can save until phase B is incremental (section 6 measures it).
+4. Maintenance: every new resolution cache needs a key, which reviewers must enforce. The audit shrinks this risk
+   but does not remove it.
+5. Persisted units (Phase 4): disk size and write time on every detailed build.
