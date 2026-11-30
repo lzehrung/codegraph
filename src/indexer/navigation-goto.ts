@@ -6107,7 +6107,7 @@ type PythonClassRef = {
 
 type PythonParsedFileLoader = (file: string) => Promise<ParsedFileContext | null>;
 
-type PythonReceiverResolutionCache = {
+export type PythonReceiverResolutionCache = {
   classRefs: Map<string, Promise<PythonClassRef | null>>;
   members: Map<string, Promise<SymbolDef | undefined>>;
 };

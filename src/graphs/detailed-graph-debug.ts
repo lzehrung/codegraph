@@ -1,5 +1,6 @@
 import { performance } from "node:perf_hooks";
 import { setExportCutObserver } from "../indexer/export-cut-observer.js";
+import type { FileUnitHazard } from "./symbol-graph-detailed/file-units.js";
 
 /**
  * Debug-only measurements of the detailed symbol graph build, read by `scripts/benchmarks/profile-operation.mjs`. Each
@@ -10,6 +11,8 @@ import { setExportCutObserver } from "../indexer/export-cut-observer.js";
  *   over files, wall time per file, and the persisted snapshot's load and write.
  * - `CODEGRAPH_DEBUG_EXPORT_CUTS=1`: `resolveExport` walks that a repeated module visit cut short, per build stage, the
  *   distinct root lookups that cut one, and the files whose per-file passes cut one.
+ *
+ * Either flag also counts, per hazard, the file units whose reads depend on another file sorting earlier.
  *
  * Records collect here until `takeDetailedGraphDebugRecords` returns them. Concurrent builds mix their measurements.
  */
@@ -74,6 +77,8 @@ export type DetailedGraphBuildRecord = DetailedGraphBuildCounts & {
   passes?: Partial<Record<DetailedGraphPass, number>>;
   fileWallMs?: Record<string, number>;
   exportCuts?: DetailedGraphExportCuts;
+  /** File units that recorded each hazard. */
+  unitHazards: Partial<Record<FileUnitHazard, number>>;
 };
 
 export type DetailedGraphSnapshotRecord =
@@ -112,6 +117,7 @@ export class DetailedGraphBuildDebug {
   private fileCut = false;
   private readonly cuts: DetailedGraphExportCuts | undefined;
   private readonly cutRoots = new Set<string>();
+  private readonly unitHazards: Partial<Record<FileUnitHazard, number>> = {};
   private closed = false;
 
   constructor(
@@ -149,10 +155,21 @@ export class DetailedGraphBuildDebug {
     this.lapStart = now;
   }
 
+  /** Counts the hazards one replayed file unit recorded. */
+  countUnitHazards(hazards: ReadonlySet<FileUnitHazard> | undefined): void {
+    if (!hazards) return;
+    for (const hazard of hazards) this.unitHazards[hazard] = (this.unitHazards[hazard] ?? 0) + 1;
+  }
+
   finish(counts: DetailedGraphBuildCounts): void {
     this.closeFile();
     this.recordStage();
-    const record: DetailedGraphBuildRecord = { kind: "build", files: this.files, ...counts };
+    const record: DetailedGraphBuildRecord = {
+      kind: "build",
+      files: this.files,
+      ...counts,
+      unitHazards: this.unitHazards,
+    };
     if (this.timings) {
       const passes: Partial<Record<DetailedGraphPass, number>> = {};
       for (const [pass, wallMs] of Object.entries(this.passes) as Array<[DetailedGraphPass, number]>) {
