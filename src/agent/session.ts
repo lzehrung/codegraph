@@ -2,6 +2,7 @@ import fsp from "node:fs/promises";
 import path from "node:path";
 import { boundList } from "../presentation/bounds.js";
 import { buildProjectIndexIncremental, emitIndexCheckActivity, emitIndexCheckStart } from "../indexer/build-index.js";
+import { attachQuerySyntaxViews, detachQuerySyntaxViews, type QuerySyntaxViews } from "../indexer/parsed-cache.js";
 import { resolveIncrementalFilePlan, type IncrementalFilePlan } from "../indexer/incremental-plan.js";
 import { computeConfigHash } from "../indexer/build-cache/manifest.js";
 import type { BuildOptions, BuildReport, IncrementalBuildOptions, ProjectIndex } from "../indexer/types.js";
@@ -425,15 +426,20 @@ function diffAgentFileSignatures(
   return { changedFiles, changedBytes };
 }
 
+/** Request sessions end with an invalidate and never build again, so they keep no query views for a next build. */
+const requestSessions = new WeakSet<AgentSession>();
+
 export function createRequestSession(
   request: Pick<AgentSessionOptions, "root" | "buildOptions">,
   extra: Omit<AgentSessionOptions, "root" | "buildOptions"> = {},
 ): AgentSession {
-  return createAgentSession({
+  const session = createAgentSession({
     root: request.root,
     ...(request.buildOptions ? { buildOptions: request.buildOptions } : {}),
     ...extra,
   });
+  requestSessions.add(session);
+  return session;
 }
 
 export async function withRequestSession<T>(
@@ -480,12 +486,20 @@ export function createAgentSession(options: AgentSessionOptions): AgentSession {
   let vouchingSuspensions = 0;
   // Bumped by invalidate, so that a build it detached can tell.
   let invalidations = 0;
+  // The index that `cachedBase` resolved to. `invalidate` takes its query views and releases it; the next build that
+  // serves the session takes the views over.
+  let cachedBaseIndex: ProjectIndex | undefined;
+  let pendingViews: QuerySyntaxViews | undefined;
   // Change events whose file is being stat'ed, to tell a read that updated the last-access time from an edit.
   const pendingEventChecks = new Set<Promise<void>>();
 
   const invalidate = (): void => {
     runSessionInvalidationHooks(session);
     invalidations += 1;
+    if (cachedBaseIndex && !requestSessions.has(session)) {
+      pendingViews = detachQuerySyntaxViews(cachedBaseIndex, options.buildOptions?.logLevel);
+    }
+    cachedBaseIndex = undefined;
     cachedFilePlan = undefined;
     cachedFiles = undefined;
     cachedBase = undefined;
@@ -638,9 +652,14 @@ export function createAgentSession(options: AgentSessionOptions): AgentSession {
       cachedFileSignatures = fileSignatures;
       cachedConfigurationIdentity = configurationIdentity;
       cachedConfigurationInputs = configurationIdentity ? configurationInputKeys(configurationIdentity) : undefined;
-      // A build that `invalidate` detached no longer serves the session's snapshot.
-      if (fileSignatures && invalidations === invalidationsAtStart) {
-        recordBuildBaseline(fileSignatures, buildMark, planMark, filePlan);
+      // A build that `invalidate` detached no longer serves the session's snapshot, and leaves the views to the build
+      // that does.
+      if (invalidations === invalidationsAtStart) {
+        const views = pendingViews;
+        pendingViews = undefined;
+        if (views) attachQuerySyntaxViews(views, index, options.buildOptions?.logLevel);
+        cachedBaseIndex = index;
+        if (fileSignatures) recordBuildBaseline(fileSignatures, buildMark, planMark, filePlan);
       }
       const fileGraph = index.graph;
 

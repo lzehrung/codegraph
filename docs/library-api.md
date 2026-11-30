@@ -379,7 +379,7 @@ Within the 16 MiB input limit, ordinary reads and structural summaries for recog
 
 `@lzehrung/codegraph-core/agent` (and `@lzehrung/codegraph/agent`) exports `orientCodegraph()` and `orientCodegraphWithSession()` for compact first-turn context, and `getCodegraphPacket()` and `getCodegraphPacketWithSession()` for bounded evidence by file path, symbol name, SQL object name, or stable target.
 
-When performing repeated agent operations, create a single `AgentSession` and pass it to `orientCodegraphWithSession()`, `getCodegraphPacketWithSession()`, and `searchCodegraphWithSession()`. The caller owns the session lifecycle and must invalidate it when work completes:
+When performing repeated agent operations, create a single `AgentSession` and pass it to `orientCodegraphWithSession()`, `getCodegraphPacketWithSession()`, and `searchCodegraphWithSession()`. The caller owns the session lifecycle and must invalidate it when work completes. `invalidate()` releases the index but keeps its query views (syntax data and scope indexes, up to the query-cache budget) for the session's next build, so drop the session object to free them:
 
 ```ts
 import {
