@@ -33,6 +33,7 @@ import {
 } from "./star-import-precedence.js";
 import {
   SymbolKind,
+  type ExportEntry,
   type GoToResult,
   type ImportBinding,
   type ModuleIndex,
@@ -92,6 +93,47 @@ function explicitCallArgumentCount(
   return getCallArgumentCount({ languageId, source, call });
 }
 
+type IdentifierNormalizer = (name: string) => string;
+
+/** A list's first local non-member export of every normalized name, with the length of the list it was built from. */
+type FirstLocalExports = { size: number; byName: ReadonlyMap<string, SymbolDef> };
+
+const NO_LOCAL_EXPORTS: FirstLocalExports["byName"] = new Map();
+/**
+ * Per normalizer, each export list's first local non-member export of every normalized name. A list never changes
+ * once a module holds it, so its table is built on the first lookup and lives as long as the list; the recorded length
+ * still makes a list that grew in place build a new table instead of answering from the old one.
+ */
+const firstLocalExportsByNormalizer = new WeakMap<
+  IdentifierNormalizer,
+  WeakMap<readonly ExportEntry[], FirstLocalExports>
+>();
+
+/** The target of the first local, non-member entry of `exports` whose normalized name is `normalizedName`. */
+function firstLocalExportNamed(
+  exports: readonly ExportEntry[],
+  normalizeIdentifier: IdentifierNormalizer,
+  normalizedName: string,
+): SymbolDef | undefined {
+  let byList = firstLocalExportsByNormalizer.get(normalizeIdentifier);
+  if (!byList) {
+    byList = new WeakMap();
+    firstLocalExportsByNormalizer.set(normalizeIdentifier, byList);
+  }
+  let table = byList.get(exports);
+  if (table?.size !== exports.length) {
+    const first = new Map<string, SymbolDef>();
+    for (const entry of exports) {
+      if (entry.type !== "local" || entry.target.isMember) continue;
+      const exportedName = normalizeIdentifier(entry.exportedAs);
+      if (!first.has(exportedName)) first.set(exportedName, entry.target);
+    }
+    table = { size: exports.length, byName: first.size ? first : NO_LOCAL_EXPORTS };
+    byList.set(exports, table);
+  }
+  return table.byName.get(normalizedName);
+}
+
 /**
  * The complete named/import traversal for one language, built once per rules row. The generic rules (`{}`) read no
  * scope facts; a stage that needs type-only names, generic arity or runtime module bindings carries its scope row.
@@ -133,12 +175,7 @@ export function namedImportStage(rules: NamedImportRules): NamedImportStage {
     const requiresExplicitReceiver = !support.membersAreImplicitlyInScope;
     const directExport =
       requiresExplicitReceiver && !rules.splitExportNamespaces
-        ? mod.exports.find(
-            (entry) =>
-              entry.type === "local" &&
-              support.normalizeIdentifier(entry.exportedAs) === normalizedName &&
-              !entry.target.isMember,
-          )
+        ? firstLocalExportNamed(mod.exports, support.normalizeIdentifier, normalizedName)
         : undefined;
     const exportLookupSeparator = rules.exportLookupSeparator;
     const skipsExportLookup = !!exportLookupSeparator && !name.includes(exportLookupSeparator);
@@ -156,8 +193,8 @@ export function namedImportStage(rules: NamedImportRules): NamedImportStage {
     // `use` and a same-named local item are a compile error, so the order changes nothing there.
     const deferCompilationUnitPeers = precedence === "explicit-beats-star";
     if (!skipsExportLookup) {
-      if (directExport && directExport.type === "local") {
-        hit = { kind: "resolved", def: directExport.target };
+      if (directExport) {
+        hit = { kind: "resolved", def: directExport };
       } else if (!deferCompilationUnitPeers) {
         hit = resolveExport(index, file, name, {
           allowLocalFallback: support.membersAreImplicitlyInScope,

@@ -79,6 +79,61 @@ function resolvedImportKey(resolved: ImportBinding["resolved"]): string {
 }
 
 /**
+ * The `resolvedImportKey` of every target of a list's star imports, by the star import's specifier, with the length of
+ * the list it was built from.
+ */
+type StarImportTargets = { size: number; targets: ReadonlyMap<string, ReadonlySet<string>> };
+
+const NO_STAR_IMPORT_TARGETS: StarImportTargets["targets"] = new Map();
+/**
+ * A list of at most this many bindings is scanned instead: one check costs less than building its table, and a Python
+ * module-scope lookup passes a new one-binding list each time.
+ */
+const STAR_IMPORT_SCAN_MAX_BINDINGS = 8;
+/**
+ * Each longer import list's star targets, built on its first range-less binding check. A list never changes once a
+ * module holds it (star expansion and C# global usings build new lists); the recorded length still makes a list that
+ * grew in place build a new table instead of answering from the old one.
+ */
+const starImportTargetsByList = new WeakMap<readonly ImportBinding[], StarImportTargets>();
+
+function starImportTargets(imports: readonly ImportBinding[]): StarImportTargets["targets"] {
+  const cached = starImportTargetsByList.get(imports);
+  if (cached?.size === imports.length) return cached.targets;
+  let targets: Map<string, Set<string>> | undefined;
+  for (const candidate of imports) {
+    if (candidate.kind !== "star") continue;
+    targets ??= new Map();
+    let keys = targets.get(candidate.from);
+    if (!keys) {
+      keys = new Set();
+      targets.set(candidate.from, keys);
+    }
+    if (candidate.jvmPackageFiles) {
+      for (const file of candidate.jvmPackageFiles) keys.add(resolvedImportKey(file));
+    } else {
+      keys.add(resolvedImportKey(candidate.resolved));
+    }
+  }
+  const built = { size: imports.length, targets: targets ?? NO_STAR_IMPORT_TARGETS };
+  starImportTargetsByList.set(imports, built);
+  return built.targets;
+}
+
+/** Whether a star import of `from` in `imports` targets the file or external module whose key is `resolved`. */
+function hasStarImportTarget(imports: readonly ImportBinding[], from: string, resolved: string): boolean {
+  for (const candidate of imports) {
+    if (candidate.kind !== "star" || candidate.from !== from) continue;
+    if (candidate.jvmPackageFiles) {
+      for (const file of candidate.jvmPackageFiles) if (resolvedImportKey(file) === resolved) return true;
+    } else if (resolvedImportKey(candidate.resolved) === resolved) {
+      return true;
+    }
+  }
+  return false;
+}
+
+/**
  * expandStarImports copies each star import into a named or namespace binding with the
  * same source specifier and one of its resolved target files, without a source range.
  * These copies remain star imports. Explicit bindings retain their source ranges or
@@ -91,13 +146,8 @@ export function isExpandedStarBinding(binding: ImportBinding, imports: readonly 
   if (binding.kind === "namespace" && binding.localRange) return false;
   const resolved = resolvedImportKey(binding.resolved);
   if (!resolved) return false;
-  return imports.some((candidate) => {
-    if (candidate.kind !== "star" || candidate.from !== binding.from) return false;
-    if (candidate.jvmPackageFiles) {
-      return candidate.jvmPackageFiles.some((file) => resolvedImportKey(file) === resolved);
-    }
-    return resolvedImportKey(candidate.resolved) === resolved;
-  });
+  if (imports.length <= STAR_IMPORT_SCAN_MAX_BINDINGS) return hasStarImportTarget(imports, binding.from, resolved);
+  return !!starImportTargets(imports).get(binding.from)?.has(resolved);
 }
 
 /** Source position of an explicit import's binding token for source-order arbitration. */

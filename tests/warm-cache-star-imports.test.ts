@@ -9,6 +9,7 @@ import {
   type ImportBinding,
   type ProjectIndex,
 } from "../src/index.js";
+import type { GoToResult } from "../src/indexer/types.js";
 import { normalizePath } from "../src/util/paths.js";
 import { createTempRootRegistry } from "./helpers/filesystem.js";
 import { columnOf } from "./languages/callable-consumer-fixtures.js";
@@ -102,6 +103,21 @@ async function warmMatchingCold(warm: WarmBuild, root: string): Promise<CheckedB
   return { index, cold, extracted: (report.files?.total ?? 0) - (report.files?.cached ?? 0) };
 }
 
+/** The `goToDefinition` answer for `token` on `line`, the same in the warm and cold index. */
+async function checkedDefinition(
+  checked: CheckedBuild,
+  root: string,
+  file: string,
+  line: number,
+  token: string,
+): Promise<GoToResult> {
+  const lines = (await fsp.readFile(path.join(root, file), "utf8")).split("\n");
+  const request = { file: path.join(root, file), line, column: columnOf(lines, line, token) };
+  const answer = await goToDefinition(checked.index, request);
+  expect(answer).toEqual(await goToDefinition(checked.cold, request));
+  return answer;
+}
+
 /** The project-relative file `goToDefinition` answers for `token` on `line`, the same in the warm and cold index. */
 async function definitionFile(
   checked: CheckedBuild,
@@ -110,11 +126,21 @@ async function definitionFile(
   line: number,
   token: string,
 ): Promise<string | undefined> {
-  const lines = (await fsp.readFile(path.join(root, file), "utf8")).split("\n");
-  const request = { file: path.join(root, file), line, column: columnOf(lines, line, token) };
-  const answer = await goToDefinition(checked.index, request);
-  expect(answer).toEqual(await goToDefinition(checked.cold, request));
+  const answer = await checkedDefinition(checked, root, file, line, token);
   return answer.status === "ok" ? normalizePath(path.relative(root, answer.definition.file)) : undefined;
+}
+
+/** The `file:line` of the declaration `goToDefinition` answers for `token` on `line`, warm and cold alike. */
+async function definitionLocation(
+  checked: CheckedBuild,
+  root: string,
+  file: string,
+  line: number,
+  token: string,
+): Promise<string | undefined> {
+  const answer = await checkedDefinition(checked, root, file, line, token);
+  if (answer.status !== "ok") return undefined;
+  return `${normalizePath(path.relative(root, answer.definition.file))}:${answer.definition.range.start.line}`;
 }
 
 function phpFunctions(...names: string[]): string {
@@ -272,5 +298,29 @@ describe("warm builds expand a Python `from pkg import *` like a cold build", ()
 
     await writeFiles(root, { "pkg/__init__.py": `# comment\n${helper}from .a import *\n` });
     await warmMatchingCold(warm, root);
+  });
+});
+
+describe("warm builds look up a changed module's own declarations like a cold build", () => {
+  /** A class, the namespace that merges with it, and a subclass whose `super` calls name the class's members. */
+  const shapes =
+    "export class Shape {\n  perimeter(): number {\n    return 4;\n  }\n  area(): number {\n    return 1;\n  }\n}\n" +
+    "export namespace Shape {\n  export const unit = 1;\n}\n" +
+    "export class Square extends Shape {\n  size(): number {\n    return super.area() + super.perimeter();\n  }\n}\n";
+  const origin = "export const origin = 0;\n";
+
+  it.each(WARM_BUILDS)("answers a merged class's inherited members after the class moves ($name)", async (warm) => {
+    const root = await roots.create("cg-warm-merged-class-");
+    await writeFiles(root, { "shapes.ts": `${shapes}${origin}` });
+    let checked = await warmMatchingCold(warm, root);
+    expect(await definitionLocation(checked, root, "shapes.ts", 14, "area")).toBe("shapes.ts:5");
+    expect(await definitionLocation(checked, root, "shapes.ts", 14, "perimeter")).toBe("shapes.ts:2");
+
+    // The same declarations in another order keep the export list's length: the subclass reads the moved class, not
+    // the declaration first looked up.
+    await writeFiles(root, { "shapes.ts": `${origin}${shapes}` });
+    checked = await warmMatchingCold(warm, root);
+    expect(await definitionLocation(checked, root, "shapes.ts", 15, "area")).toBe("shapes.ts:6");
+    expect(await definitionLocation(checked, root, "shapes.ts", 15, "perimeter")).toBe("shapes.ts:3");
   });
 });

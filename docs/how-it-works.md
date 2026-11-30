@@ -72,7 +72,7 @@ The semantic index links definitions, scopes, exports, imports, and resolved cal
 
 Go-to-definition, find references, and the detailed call graph share one implementation of each resolution decision:
 
-- **Bare names.** `src/indexer/name-resolution.ts` looks up the closest scope binding, then a local declared later in the same scope, then imports, compilation-unit peers, and star imports. Language rules are hooks in `src/indexer/name-lookup-policies/`.
+- **Bare names.** `src/indexer/name-resolution.ts` looks up the closest scope binding, then a local declared later in the same scope, then imports, compilation-unit peers, and star imports. Language rules are hooks in `src/indexer/name-lookup-policies/`. A module's own exported names and its star-import targets come from tables built once per export list and per import list of more than eight bindings (a shorter list is scanned), and an edited module gets new lists, so it never reads an old table.
 - **Members.** `src/indexer/member-selection.ts` searches the receiver's type and then its supertypes, and applies visibility, static or instance scope, and the argument count. Navigation reads types from the index. The graph reads them from its ownership and inheritance edges. Language rules for member lookup, call edges, and reference collection are hooks in `src/indexer/member-lookup-policies/`.
   - The search stops at the first type that declares the name, because that declaration hides the ones above it. Java, Kotlin, C#, and Swift are the exceptions.
   - Java, Kotlin, and C# overloads span the class hierarchy. There the search continues to ancestors for an overload that accepts the call, and it skips an ancestor method that a same-signature override replaces.
