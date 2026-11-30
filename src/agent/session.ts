@@ -16,12 +16,19 @@ import {
   type ProjectFileDiscoveryOptions,
 } from "../util/project-files.js";
 import { mapLimit } from "../util/concurrency.js";
-import { normalizePath, toProjectDisplayPath } from "../util/paths.js";
+import { fileIdentityKey, normalizePath, toProjectDisplayPath } from "../util/paths.js";
 import { hasDiscoveryOptions, loadCodegraphConfig, mergeDiscoveryOptions, mergeGraphOptions } from "../config.js";
 import { languageExtensionPatterns, normalizeLanguageExtensions } from "../languages.js";
 import { createAgentFileLookup } from "./normalize.js";
 import { summarizeAnalysis, type AnalysisSummary } from "../analysis-summary.js";
 import { runSessionInvalidationHooks } from "./session-lifecycle.js";
+import {
+  registerSessionWatchHooks,
+  watchVouchesFreshness,
+  yieldToWatchEvents,
+  type AgentChangeWatch,
+  type WatchedBaseline,
+} from "./watched-freshness.js";
 import { prepareDuplicateAnalysis, type DuplicatePreparedAnalysis } from "../duplicates.js";
 import { isMissingPathError } from "../util/errors.js";
 
@@ -135,6 +142,13 @@ type AgentSessionFilePlan = AgentDiscoverySettings & {
   incrementalPlan?: IncrementalFilePlan;
   /** When file planning began, so the build reports the wait including discovery. */
   startedAt: number;
+  /**
+   * Discovery reached an indexed file through a symlink or junction. An edit at the link's target, which may lie in a
+   * directory that the file watcher ignores, raises no event for the indexed path. Directory links that Git lists
+   * through (Windows junctions) are looked for only in a plan made while a watch covered the session, the only plan
+   * that records a baseline the watcher vouches for.
+   */
+  reachesLinkedFiles: boolean;
 };
 
 type AgentFreshnessDiff = {
@@ -145,7 +159,20 @@ type AgentFreshnessDiff = {
 type AgentConfigurationIdentity = {
   hash: string;
   error?: string;
+  /** The files whose content the hash covers. */
+  files: readonly string[];
 };
+
+/** The session's change generation and watch coverage when a scan or build began. */
+type WatchMark = {
+  generation: number;
+  coverage: number | undefined;
+  /** `performance.now()`, a clock that never moves back. */
+  startedAt: number;
+};
+
+/** What a check answers when the file watcher vouches for the snapshot instead of a scan. */
+const WATCHED_FRESH: AgentFreshnessResult = Object.freeze({ state: "fresh" });
 
 async function resolveAgentDiscoverySettings(options: AgentSessionOptions): Promise<AgentDiscoverySettings> {
   const useConfig = options.useConfig ?? true;
@@ -187,6 +214,7 @@ function agentDiscoveryProgressReporter(
 async function resolveAgentSessionFilePlan(
   options: AgentSessionOptions,
   discoveryContext = createProjectDiscoveryContext(options.root),
+  watched = false,
 ): Promise<AgentSessionFilePlan> {
   const startedAt = performance.now();
   const { discoveryOptions, graphOptions, languageExtensions, cacheLocation } =
@@ -203,10 +231,15 @@ async function resolveAgentSessionFilePlan(
   };
   const incrementalPlan = await resolveIncrementalFilePlan(options.root, incrementalOptions, discoveryContext);
   if (incrementalPlan) {
+    let reachesLinkedFiles = incrementalPlan.linkedFiles.length > 0;
+    if (watched && !reachesLinkedFiles) {
+      reachesLinkedFiles = await listsFilesThroughDirectoryLink(options.root, incrementalPlan.files);
+    }
     return {
       files: incrementalPlan.files,
       incrementalPlan,
       startedAt,
+      reachesLinkedFiles,
       ...(discoveryOptions ? { discoveryOptions } : {}),
       ...(graphOptions ? { graphOptions } : {}),
       ...(languageExtensions ? { languageExtensions } : {}),
@@ -218,19 +251,53 @@ async function resolveAgentSessionFilePlan(
   const patterns = customPatterns.length ? [...DEFAULT_PROJECT_PATTERNS, ...customPatterns] : undefined;
   emitIndexCheckStart(options.buildOptions, "Discovering source files");
   const onDiscoveryProgress = agentDiscoveryProgressReporter(options);
+  let reachesLinkedFiles = false;
   const files = await listProjectFilesWithGitCandidates(options.root, patterns, {
     ...discoveryOptions,
     discoveryContext,
     ...(onDiscoveryProgress ? { onDiscoveryProgress } : {}),
+    onSymlinksDiscovered: (links) => {
+      if (links.length) reachesLinkedFiles = true;
+    },
   });
+  if (watched && !reachesLinkedFiles) reachesLinkedFiles = await listsFilesThroughDirectoryLink(options.root, files);
   return {
     files,
     startedAt,
+    reachesLinkedFiles,
     ...(discoveryOptions ? { discoveryOptions } : {}),
     ...(graphOptions ? { graphOptions } : {}),
     ...(languageExtensions ? { languageExtensions } : {}),
     ...(cacheLocation ? { cacheLocation } : {}),
   };
+}
+
+/**
+ * True when a directory between `root` and a listed file is a symlink or junction. Git for Windows lists the files below
+ * a junction as ordinary paths, so neither its listing nor the symlink screen names the link. One `lstat` per distinct
+ * directory.
+ */
+async function listsFilesThroughDirectoryLink(root: string, files: readonly string[]): Promise<boolean> {
+  const rootDirectory = normalizePath(path.resolve(root));
+  const directories = new Set<string>();
+  for (const file of files) {
+    let directory = path.posix.dirname(normalizePath(path.resolve(file)));
+    while (directory.length > rootDirectory.length && !directories.has(directory)) {
+      directories.add(directory);
+      directory = path.posix.dirname(directory);
+    }
+  }
+  let linked = false;
+  await mapLimit([...directories], FILE_SIGNATURE_STAT_CONCURRENCY, async (directory) => {
+    if (linked) return;
+    try {
+      if ((await fsp.lstat(directory)).isSymbolicLink()) linked = true;
+    } catch (error) {
+      // A directory removed since the listing holds no file now; one that cannot be read may be a link.
+      if (!isMissingPathError(error)) linked = true;
+    }
+  });
+  return linked;
 }
 
 export async function listAgentSessionFiles(
@@ -255,24 +322,51 @@ function summarizeChangedFiles(files: readonly string[]): {
 
 const FILE_SIGNATURE_STAT_CONCURRENCY = 64;
 
+/** A file's freshness signature, or undefined when nothing, or no file, is at `resolvedFile`. */
+async function readAgentFileSignature(resolvedFile: string): Promise<AgentFileSignature | undefined> {
+  try {
+    const stat = await fsp.stat(resolvedFile);
+    if (!stat.isFile()) return undefined;
+    return { file: resolvedFile, size: stat.size, mtimeMs: stat.mtimeMs };
+  } catch (error) {
+    if (isMissingPathError(error)) return undefined;
+    throw error;
+  }
+}
+
+function sameAgentFileSignature(previous: AgentFileSignature, current: AgentFileSignature): boolean {
+  return previous.size === current.size && previous.mtimeMs === current.mtimeMs;
+}
+
 async function collectAgentFileSignatures(files: readonly string[]): Promise<Map<string, AgentFileSignature>> {
   const signatures = new Map<string, AgentFileSignature>();
   await mapLimit([...files], FILE_SIGNATURE_STAT_CONCURRENCY, async (file) => {
     const resolvedFile = normalizePath(path.resolve(file));
+    let signature: AgentFileSignature | undefined;
     try {
-      const stat = await fsp.stat(resolvedFile);
-      if (!stat.isFile()) return;
-      signatures.set(resolvedFile, {
-        file: resolvedFile,
-        size: stat.size,
-        mtimeMs: stat.mtimeMs,
-      });
+      signature = await readAgentFileSignature(resolvedFile);
     } catch (error) {
-      if (isMissingPathError(error)) return;
       throw new Error(`Unable to verify freshness for ${resolvedFile}`, { cause: error });
     }
+    if (signature) signatures.set(resolvedFile, signature);
   });
   return signatures;
+}
+
+/** True when the file at `resolvedFile` still has `recorded`, by the comparison that the freshness scan makes. */
+async function fileKeepsSignature(resolvedFile: string, recorded: AgentFileSignature): Promise<boolean> {
+  try {
+    const current = await readAgentFileSignature(resolvedFile);
+    return current !== undefined && sameAgentFileSignature(recorded, current);
+  } catch {
+    // The scan cannot verify such a file either; it reports the failure instead of an answer.
+    return false;
+  }
+}
+
+/** The identity keys of the files whose content the configuration hash covers. */
+function configurationInputKeys(identity: AgentConfigurationIdentity): ReadonlySet<string> {
+  return new Set(identity.files.map((file) => fileIdentityKey(file)));
 }
 
 function agentFileSignatureFromManifest(file: string, signature: string): AgentFileSignature | undefined {
@@ -317,11 +411,7 @@ function diffAgentFileSignatures(
   let changedBytes = 0;
   for (const [file, currentSignature] of current.entries()) {
     const previousSignature = previous.get(file);
-    if (
-      !previousSignature ||
-      previousSignature.size !== currentSignature.size ||
-      previousSignature.mtimeMs !== currentSignature.mtimeMs
-    ) {
+    if (!previousSignature || !sameAgentFileSignature(previousSignature, currentSignature)) {
       changedFiles.push(file);
       changedBytes += currentSignature.size;
     }
@@ -370,6 +460,8 @@ export function createAgentSession(options: AgentSessionOptions): AgentSession {
   let cachedFileSignatures: Map<string, AgentFileSignature | undefined> | undefined;
   let cachedConfigurationIdentity: AgentConfigurationIdentity | undefined;
   let cachedDuplicateAnalysis: Promise<DuplicatePreparedAnalysis> | undefined;
+  // `cachedConfigurationIdentity.files` by identity key: the files that the scan reads whole.
+  let cachedConfigurationInputs: ReadonlySet<string> | undefined;
 
   let lastFreshnessCheckedAt = 0;
   let lastFreshnessResult: AgentFreshnessResult | undefined;
@@ -377,9 +469,23 @@ export function createAgentSession(options: AgentSessionOptions): AgentSession {
   // Bumped by markChanged. A scan that started under an older generation may have read files before the edit
   // that bumped it, so it must not cache its result.
   let changeGeneration = 0;
+  // The file watcher that may answer freshness checks between scans, and the scan or build that it vouches for.
+  let changeWatch: AgentChangeWatch | undefined;
+  let watchedBaseline: WatchedBaseline | undefined;
+  // When the cached file plan began to discover files.
+  let cachedFilePlanMark: WatchMark | undefined;
+  // Freshness answers that the watcher gave instead of a scan. A tool call compares the count before and after it runs.
+  let vouchedAnswers = 0;
+  // While positive, every check scans: a tool call that a reported change may have made stale runs again.
+  let vouchingSuspensions = 0;
+  // Bumped by invalidate, so that a build it detached can tell.
+  let invalidations = 0;
+  // Change events whose file is being stat'ed, to tell a read that updated the last-access time from an edit.
+  const pendingEventChecks = new Set<Promise<void>>();
 
   const invalidate = (): void => {
     runSessionInvalidationHooks(session);
+    invalidations += 1;
     cachedFilePlan = undefined;
     cachedFiles = undefined;
     cachedBase = undefined;
@@ -390,10 +496,13 @@ export function createAgentSession(options: AgentSessionOptions): AgentSession {
     cachedSkippedSnapshot = undefined;
     cachedFileSignatures = undefined;
     cachedConfigurationIdentity = undefined;
+    cachedConfigurationInputs = undefined;
     cachedDuplicateAnalysis = undefined;
     lastFreshnessCheckedAt = 0;
     lastFreshnessResult = undefined;
     freshnessInFlight = undefined;
+    watchedBaseline = undefined;
+    cachedFilePlanMark = undefined;
   };
 
   const markChanged = (): void => {
@@ -403,10 +512,47 @@ export function createAgentSession(options: AgentSessionOptions): AgentSession {
     freshnessInFlight = undefined;
   };
 
+  const markWatch = (): WatchMark => ({
+    generation: changeGeneration,
+    coverage: changeWatch?.coverage(),
+    startedAt: performance.now(),
+  });
+
+  // `signatures` matched the disk when `mark` was taken. The watcher vouches for that until it reports a change.
+  const recordWatchedBaseline = (
+    signatures: object,
+    mark: WatchMark,
+    plan: Pick<AgentSessionFilePlan, "discoveryOptions" | "reachesLinkedFiles">,
+  ): void => {
+    // Unwatched when the scan or build began, or a change was reported since: nothing vouches for what came after.
+    if (mark.coverage === undefined || mark.generation !== changeGeneration) return;
+    // Include globs reopen the trees that default discovery ignores, and the watcher ignores their events.
+    if (plan.discoveryOptions?.includeGlobs?.length) return;
+    // An edit at a link's target, perhaps in an ignored directory, raises no event for the indexed path.
+    if (plan.reachesLinkedFiles) return;
+    watchedBaseline = { signatures, generation: mark.generation, coverage: mark.coverage, startedAt: mark.startedAt };
+  };
+
+  // A build reads the disk from its first discovery on: the file plan's, when the plan was made before the build began.
+  const recordBuildBaseline = (
+    signatures: object,
+    buildMark: WatchMark,
+    planMark: WatchMark | undefined,
+    plan: Pick<AgentSessionFilePlan, "discoveryOptions" | "reachesLinkedFiles">,
+  ): void => {
+    // No plan to start from, or a change was reported between the plan and the build.
+    if (planMark?.generation !== buildMark.generation) return;
+    // The watch stopped or opened again between the plan and the build.
+    if (planMark.coverage !== buildMark.coverage) return;
+    const startedAt = Math.min(planMark.startedAt, buildMark.startedAt);
+    recordWatchedBaseline(signatures, { ...buildMark, startedAt }, plan);
+  };
+
   const loadFilePlan = async (discoveryContext?: ProjectDiscoveryContext): Promise<AgentSessionFilePlan> => {
     if (cachedFilePlan) return cachedFilePlan;
+    const mark = markWatch();
     const loadPromise = (async () => {
-      const plan = await resolveAgentSessionFilePlan(options, discoveryContext);
+      const plan = await resolveAgentSessionFilePlan(options, discoveryContext, mark.coverage !== undefined);
       if (options.freshness?.policy !== "manual" && !cachedFileSignatures) {
         const signatures: Map<string, AgentFileSignature | undefined> = await collectAgentFileSignatures(plan.files);
         // Keep discovered paths even when they vanish before stat, so deletion remains detectable.
@@ -419,8 +565,11 @@ export function createAgentSession(options: AgentSessionOptions): AgentSession {
       return plan;
     })();
     cachedFilePlan = loadPromise;
+    cachedFilePlanMark = mark;
     loadPromise.catch(() => {
-      if (cachedFilePlan === loadPromise) cachedFilePlan = undefined;
+      if (cachedFilePlan !== loadPromise) return;
+      cachedFilePlan = undefined;
+      cachedFilePlanMark = undefined;
     });
     return loadPromise;
   };
@@ -438,6 +587,8 @@ export function createAgentSession(options: AgentSessionOptions): AgentSession {
   const loadBase = async (): Promise<AgentProjectBaseSnapshot> => {
     if (cachedBase) return cachedBase;
     const loadPromise = (async () => {
+      const buildMark = markWatch();
+      const invalidationsAtStart = invalidations;
       const discoveryContext = createProjectDiscoveryContext(options.root);
       const configurationIdentity =
         options.freshness?.policy === "manual"
@@ -449,8 +600,10 @@ export function createAgentSession(options: AgentSessionOptions): AgentSession {
               undefined,
               options.useConfig,
             );
+      const filePlan = await loadFilePlan(discoveryContext);
       const { files, discoveryOptions, graphOptions, languageExtensions, cacheLocation, incrementalPlan, startedAt } =
-        await loadFilePlan(discoveryContext);
+        filePlan;
+      const planMark = cachedFilePlanMark;
       const buildOptions: IncrementalBuildOptions = {
         ...options.buildOptions,
         ...(graphOptions ? { graph: graphOptions } : {}),
@@ -484,6 +637,11 @@ export function createAgentSession(options: AgentSessionOptions): AgentSession {
         options.freshness?.policy === "manual" ? undefined : await collectBuiltAgentFileSignatures(files, index);
       cachedFileSignatures = fileSignatures;
       cachedConfigurationIdentity = configurationIdentity;
+      cachedConfigurationInputs = configurationIdentity ? configurationInputKeys(configurationIdentity) : undefined;
+      // A build that `invalidate` detached no longer serves the session's snapshot.
+      if (fileSignatures && invalidations === invalidationsAtStart) {
+        recordBuildBaseline(fileSignatures, buildMark, planMark, filePlan);
+      }
       const fileGraph = index.graph;
 
       return {
@@ -590,6 +748,62 @@ export function createAgentSession(options: AgentSessionOptions): AgentSession {
     return loadPromise;
   };
 
+  // A result scanned less than the check interval ago, or the scan that is running.
+  const reusableFreshness = (): AgentFreshnessResult | Promise<AgentFreshnessResult> | undefined => {
+    if (lastFreshnessResult && Date.now() - lastFreshnessCheckedAt < AGENT_FRESHNESS_CHECK_INTERVAL_MS) {
+      return lastFreshnessResult;
+    }
+    return freshnessInFlight;
+  };
+
+  // True when the file watcher vouches that nothing changed since the last scan or build that matched the disk.
+  const watchAnswersFreshness = async (watch: AgentChangeWatch): Promise<boolean> => {
+    if (vouchingSuspensions) return false;
+    // A rebuild that is running records the baseline that this answer starts from.
+    if (cachedBase) await cachedBase;
+    if (!watchedBaseline) return false;
+    // An event that the system already queued must reach `markChanged` before the decision, through the stat that tells
+    // a change event for an indexed file from a read.
+    await settleWatchEvents();
+    // A change event that arrived after those is still being checked.
+    if (vouchingSuspensions || pendingEventChecks.size) return false;
+    const vouched = watchVouchesFreshness(watchedBaseline, watch, {
+      signatures: cachedFileSignatures,
+      generation: changeGeneration,
+      now: performance.now(),
+    });
+    if (vouched) vouchedAnswers += 1;
+    return vouched;
+  };
+
+  // Lets queued watch events reach the session, and waits for the stats of the change events that arrived by then.
+  const settleWatchEvents = async (): Promise<void> => {
+    await yieldToWatchEvents();
+    if (pendingEventChecks.size) await Promise.allSettled(pendingEventChecks);
+  };
+
+  // A change event for an indexed file whose size and mtime still match what the snapshot recorded changes nothing that
+  // the scan compares, so it need not end the watcher's answers. Only an event that arrives while the watcher vouches
+  // is checked; the others are changes at once, and so is one for a file whose content the configuration hash covers.
+  const verifyFileEvent = (file: string, onChanged: () => void): boolean => {
+    const baseline = watchedBaseline;
+    const signatures = cachedFileSignatures;
+    if (!signatures || baseline?.signatures !== signatures || baseline.generation !== changeGeneration) return false;
+    const resolvedFile = normalizePath(path.resolve(file));
+    const recorded = signatures.get(resolvedFile);
+    if (!recorded) return false;
+    if (cachedConfigurationInputs?.has(fileIdentityKey(resolvedFile))) return false;
+    const check: Promise<void> = (async () => {
+      const unchanged = await fileKeepsSignature(resolvedFile, recorded);
+      // A rebuild replaced the signatures while the stat ran: the comparison no longer speaks for the snapshot.
+      if (!unchanged || cachedFileSignatures !== signatures) onChanged();
+    })().finally(() => {
+      pendingEventChecks.delete(check);
+    });
+    pendingEventChecks.add(check);
+    return true;
+  };
+
   const checkFreshness = async (): Promise<AgentFreshnessResult> => {
     const policy = options.freshness?.policy ?? "check";
     if (policy === "manual") {
@@ -604,13 +818,18 @@ export function createAgentSession(options: AgentSessionOptions): AgentSession {
     }
     if (!cachedBase && !cachedFilePlan && !cachedFiles && !cachedFileSignatures) return { state: "fresh" };
 
-    const now = Date.now();
-    if (lastFreshnessResult && now - lastFreshnessCheckedAt < AGENT_FRESHNESS_CHECK_INTERVAL_MS) {
-      return lastFreshnessResult;
+    // A change event whose stat still runs may be an edit, which clears a reused or joined result once it is known.
+    if (pendingEventChecks.size) await Promise.allSettled(pendingEventChecks);
+    const reused = reusableFreshness();
+    if (reused) return await reused;
+    // Only a session that a watcher watches waits here, so every other one starts its scan in the same turn.
+    if (changeWatch) {
+      if (await watchAnswersFreshness(changeWatch)) return WATCHED_FRESH;
+      const joined = reusableFreshness();
+      if (joined) return await joined;
     }
-    if (freshnessInFlight) return freshnessInFlight;
 
-    const generation = changeGeneration;
+    const scanMark = markWatch();
     const scan: Promise<AgentFreshnessResult> = (async (): Promise<AgentFreshnessResult> => {
       if (cachedBase) await cachedBase;
       else if (cachedFilePlan) await cachedFilePlan;
@@ -630,7 +849,7 @@ export function createAgentSession(options: AgentSessionOptions): AgentSession {
               options.useConfig,
             )
           : undefined,
-        resolveAgentSessionFilePlan(options, discoveryContext),
+        resolveAgentSessionFilePlan(options, discoveryContext, scanMark.coverage !== undefined),
       ]);
       const currentSignatures = await collectAgentFileSignatures(currentFilePlan.files);
       // `invalidate` dropped that baseline, or a rebuild replaced it, while the files were read. The stats may predate
@@ -686,9 +905,12 @@ export function createAgentSession(options: AgentSessionOptions): AgentSession {
           }
         }
       }
-      if (generation === changeGeneration) {
+      if (scanMark.generation === changeGeneration) {
         lastFreshnessCheckedAt = Date.now();
         lastFreshnessResult = result;
+        // A scan that found changes leaves no baseline: the snapshot is stale, or `invalidate` dropped it for a rebuild.
+        if (result.state === "fresh") recordWatchedBaseline(signatures, scanMark, currentFilePlan);
+        else watchedBaseline = undefined;
       }
       return result;
     })().finally(() => {
@@ -711,5 +933,23 @@ export function createAgentSession(options: AgentSessionOptions): AgentSession {
     markChanged,
     invalidate,
   };
+  registerSessionWatchHooks(session, {
+    attach: (watch) => {
+      changeWatch = watch;
+      watchedBaseline = undefined;
+    },
+    lease: () => ({ vouched: vouchedAnswers, generation: changeGeneration, coverage: changeWatch?.coverage() }),
+    suspend: () => {
+      vouchingSuspensions += 1;
+      let released = false;
+      return () => {
+        if (released) return;
+        released = true;
+        vouchingSuspensions -= 1;
+      };
+    },
+    settleEvents: settleWatchEvents,
+    verifyFileEvent,
+  });
   return session;
 }
