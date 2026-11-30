@@ -167,7 +167,7 @@ type EdgePassContext = ReceiverSyntaxContext & {
   graphDeclarationParameters: GraphParameterShapes | undefined;
   /**
    * The file's unit: every node, edge, and side-table fact the passes produce goes into it, and its reads answer from
-   * the graph the earlier files' units built plus this unit's own writes.
+   * the base graph plus this unit's own writes.
    */
   unit: FileUnitWriter;
   membersOnly: boolean;
@@ -956,10 +956,11 @@ function provesCallableBinding(context: EdgePassContext, fn: DetailedFunctionNod
 }
 
 /**
- * Whether a resolved member can be a `calls` target: a function, a class, or a binding the
- * declaration pass proved holds a function. A plain value (`export const value = 1`) is not.
+ * Whether a resolved member can be a `calls` target: a function, or a binding of this file that the declaration pass
+ * proved holds a function. A plain value (`export const value = 1`) is not, and neither is a function-valued binding of
+ * another file, which only that file's own unit proves. A JS/TS class is not callable without `new`; construction is an
+ * `instantiates` edge instead.
  */
-/** A JS/TS class is not callable without `new`; construction is an `instantiates` edge instead. */
 function isCallTarget(context: EdgePassContext, def: SymbolDef): boolean {
   return def.kind === SymbolKind.Function || context.unit.definitionIsProvenCallable(def);
 }

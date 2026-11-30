@@ -2,9 +2,14 @@ import fs from "node:fs";
 import fsp from "node:fs/promises";
 import path from "node:path";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { buildProjectIndex, buildSymbolGraphDetailed } from "../src/index.js";
+import { buildProjectIndex, buildSymbolGraphDetailed, type ProjectIndex } from "../src/index.js";
 import { takeDetailedGraphDebugRecords, type DetailedGraphBuildRecord } from "../src/graphs/detailed-graph-debug.js";
-import type { DetailedSymbolGraph } from "../src/graphs/symbol-graph-detailed.js";
+import {
+  buildSymbolGraphDetailedWithUnitOrder,
+  type BuildDetailedSymbolGraphOptions,
+  type DetailedSymbolGraph,
+  type FileUnitBuildOrder,
+} from "../src/graphs/symbol-graph-detailed.js";
 import type * as EdgePasses from "../src/graphs/symbol-graph-detailed/edge-passes.js";
 import {
   CallableNameTable,
@@ -50,25 +55,117 @@ function graphRecords(graph: DetailedSymbolGraph, root: string): string[] {
   ];
 }
 
-// A member call through a `typeof import()` binding records a `calls` edge to a function-valued constant only once the
-// constant's own file has proven it callable. `a-lib.ts` sorts before its caller and `z-lib.ts` after its caller.
-const ORDER_FIXTURE: Readonly<Record<string, string>> = {
-  "a-lib.ts": lines("export const helper = () => 1;"),
+type BuildCounts = Omit<DetailedGraphBuildRecord, "kind" | "stages" | "passes" | "fileWallMs">;
+
+/** A file-order build and the counts of its debug build record. */
+type OrderedBuild = { graph: DetailedSymbolGraph; counts: BuildCounts[] };
+
+/** Every order besides `index.byFile` order that a check builds the file units in. */
+const UNIT_ORDERS: readonly FileUnitBuildOrder[] = [
+  { kind: "reverse" },
+  { kind: "shuffle", seed: 1 },
+  { kind: "shuffle", seed: 2 },
+  { kind: "shuffle", seed: 3 },
+  { kind: "independent" },
+];
+
+/** The counts of the build records collected since the previous call. */
+function takeBuildCounts(): BuildCounts[] {
+  return takeDetailedGraphDebugRecords()
+    .filter((record): record is DetailedGraphBuildRecord => record.kind === "build")
+    .map(({ kind: _kind, stages: _stages, passes: _passes, fileWallMs: _fileWallMs, ...counts }) => counts);
+}
+
+async function indexProject(root: string): Promise<ProjectIndex> {
+  return await buildProjectIndex(root, { cache: "off", threads: 1, logLevel: "silent" });
+}
+
+type GraphBuilders = {
+  inFileOrder: typeof buildSymbolGraphDetailed;
+  inUnitOrder: typeof buildSymbolGraphDetailedWithUnitOrder;
+};
+
+/**
+ * Builds `root`'s graph in file order and then with its file units built in every order of {@link UNIT_ORDERS}, each
+ * from a fresh index, and expects the same graph and the same build counts every time.
+ */
+async function buildInEveryUnitOrder(
+  root: string,
+  opts?: BuildDetailedSymbolGraphOptions,
+  builders: GraphBuilders = {
+    inFileOrder: buildSymbolGraphDetailed,
+    inUnitOrder: buildSymbolGraphDetailedWithUnitOrder,
+  },
+): Promise<OrderedBuild> {
+  process.env[TIMINGS_FLAG] = "1";
+  takeDetailedGraphDebugRecords();
+  const graph = await builders.inFileOrder(await indexProject(root), opts);
+  const records = graphRecords(graph, root);
+  const counts = takeBuildCounts();
+  for (const order of UNIT_ORDERS) {
+    const reordered = await builders.inUnitOrder(await indexProject(root), order, opts);
+    expect({ order, records: graphRecords(reordered, root) }).toEqual({ order, records });
+    expect({ order, counts: takeBuildCounts() }).toEqual({ order, counts });
+  }
+  return { graph, counts };
+}
+
+/** `file::name -> file::name` for each edge with `label`, by base file name. */
+function edgeNames(graph: DetailedSymbolGraph, label: string): string[] {
+  const name = (id: string): string => {
+    const node = graph.nodes.get(id);
+    return node ? `${path.basename(node.file)}::${node.name}` : id;
+  };
+  return graph.edges.filter((edge) => edge.label === label).map((edge) => `${name(edge.from)} -> ${name(edge.to)}`);
+}
+
+// Member calls through `typeof import()` bindings: `helper` is a function-valued constant, which only its own file's
+// unit proves callable, and `make` is a function. `a-lib.ts` sorts before its caller and `z-lib.ts` after its caller.
+const IMPORT_TYPE_FIXTURE: Readonly<Record<string, string>> = {
+  "a-lib.ts": lines("export const helper = () => 1;", "export function make(): number {", "  return 1;", "}"),
   "b-use.ts": lines(
     "export async function useEarlier(): Promise<number> {",
     '  let lib: typeof import("./a-lib.js") | undefined;',
     '  lib = await import("./a-lib.js");',
-    "  return lib.helper();",
+    "  return lib.helper() + lib.make();",
     "}",
   ),
   "c-use.ts": lines(
     "export async function useLater(): Promise<number> {",
     '  let lib: typeof import("./z-lib.js") | undefined;',
     '  lib = await import("./z-lib.js");',
-    "  return lib.helper();",
+    "  return lib.helper() + lib.make();",
     "}",
   ),
-  "z-lib.ts": lines("export const helper = () => 2;"),
+  "z-lib.ts": lines("export const helper = () => 2;", "export function make(): number {", "  return 2;", "}"),
+};
+
+// A build scoped to `use-a.ts` and `use-b.ts` gives `lib.ts`'s functions no base graph node (no import binding names
+// them), so each unit that calls one adds its node: `second` first appears in `use-a.ts`, which sorts first, and
+// `first` in `use-b.ts`.
+const SCOPED_FIXTURE: Readonly<Record<string, string>> = {
+  "lib.ts": lines(
+    "export function first(): number {",
+    "  return 1;",
+    "}",
+    "export function second(): number {",
+    "  return 2;",
+    "}",
+  ),
+  "use-a.ts": lines(
+    "export async function one(): Promise<number> {",
+    '  let lib: typeof import("./lib.js") | undefined;',
+    '  lib = await import("./lib.js");',
+    "  return lib.second();",
+    "}",
+  ),
+  "use-b.ts": lines(
+    "export async function two(): Promise<number> {",
+    '  let lib: typeof import("./lib.js") | undefined;',
+    '  lib = await import("./lib.js");',
+    "  return lib.first() + lib.second();",
+    "}",
+  ),
 };
 
 // Base import edges, nodes and node properties written by other files (C++ out-of-line definitions), a Kotlin
@@ -121,9 +218,9 @@ const MULTI_FILE_FIXTURE: Readonly<Record<string, string>> = {
   ),
 };
 
-// Ruby receiver calls skip a member name that neither an indexed function nor a binding proven callable so far carries.
-// The JavaScript file proves `lateHelper`, `otherHelper`, and `unknownName` callable, so the Ruby file reads those
-// proofs only when the JavaScript file sorts first.
+// Ruby receiver calls skip a member name that neither an indexed function nor a binding the Ruby file proves callable
+// carries. The JavaScript file proves `lateHelper`, `otherHelper`, and `unknownName` callable, which no other file's
+// unit reads, so the Ruby file skips `unknownName` whichever file sorts first.
 const RUBY_WIDGET = lines(
   "class Widget",
   "  attr_reader :lateHelper",
@@ -224,33 +321,35 @@ const MULTI_FILE_GRAPH = [
 ];
 
 describe("detailed graph file units", () => {
-  it("replays each file's unit before the next file's passes read the graph", async () => {
-    const root = await writeProject(ORDER_FIXTURE);
-    process.env[TIMINGS_FLAG] = "1";
-    const index = await buildProjectIndex(root, { cache: "off", threads: 1, logLevel: "silent" });
-    const graph = await buildSymbolGraphDetailed(index);
-    const name = (id: string): string => {
-      const node = graph.nodes.get(id);
-      return node ? `${path.basename(node.file)}::${node.name}` : id;
-    };
-    const calls = graph.edges
-      .filter((edge) => edge.label === "calls")
-      .map((edge) => `${name(edge.from)} -> ${name(edge.to)}`);
+  it("records `typeof import()` calls to another file's functions, not to its function-valued constants, in every unit order", async () => {
+    const { graph } = await buildInEveryUnitOrder(await writeProject(IMPORT_TYPE_FIXTURE));
+    const calls = edgeNames(graph, "calls");
 
-    expect(calls).toContain("b-use.ts::useEarlier -> a-lib.ts::helper");
+    expect(calls).toContain("b-use.ts::useEarlier -> a-lib.ts::make");
+    expect(calls).toContain("c-use.ts::useLater -> z-lib.ts::make");
+    expect(calls).not.toContain("b-use.ts::useEarlier -> a-lib.ts::helper");
     expect(calls).not.toContain("c-use.ts::useLater -> z-lib.ts::helper");
-    // Both callers read whether a constant of another file holds a function.
-    const builds = takeDetailedGraphDebugRecords().filter(
-      (record): record is DetailedGraphBuildRecord => record.kind === "build",
-    );
-    expect(builds.map((build) => build.unitHazards)).toEqual([{ "callable-flag": 2 }]);
   });
 
-  it("assembles a multi-file build into the graph the unsplit build produced", async () => {
+  it("assembles a multi-file build into the graph the unsplit build produced, in every unit order", async () => {
     const root = await writeProject(MULTI_FILE_FIXTURE);
-    const index = await buildProjectIndex(root, { cache: "off", threads: 1, logLevel: "silent" });
 
-    expect(graphRecords(await buildSymbolGraphDetailed(index), root)).toEqual(MULTI_FILE_GRAPH);
+    expect(graphRecords((await buildInEveryUnitOrder(root)).graph, root)).toEqual(MULTI_FILE_GRAPH);
+  });
+
+  it("adds a node no base graph holds where its first unit names it, in every unit order", async () => {
+    const root = await writeProject(SCOPED_FIXTURE);
+    const index = await indexProject(root);
+    const files = new Set([...index.byFile.values()].map((module) => module.file).filter((file) => /use-/.test(file)));
+    const { graph } = await buildInEveryUnitOrder(root, { files });
+    const unitNodes = [...graph.nodes.values()].filter((node) => path.basename(node.file) === "lib.ts");
+
+    expect(unitNodes.map((node) => node.name)).toEqual(["second", "first"]);
+    expect(edgeNames(graph, "calls")).toEqual([
+      "use-a.ts::one -> lib.ts::second",
+      "use-b.ts::two -> lib.ts::first",
+      "use-b.ts::two -> lib.ts::second",
+    ]);
   });
 
   it("keeps the writes a failing file made before its failure, warns once, and builds the next file", async () => {
@@ -282,49 +381,52 @@ describe("detailed graph file units", () => {
     const warnSpy = vi.spyOn(console, "warn").mockImplementation(() => {});
     // Only a module graph imported after `vi.doMock` runs the failing pass.
     const { buildSymbolGraphDetailed: buildWithFailingOwnership } = await import("../src/graphs.js");
+    const { buildSymbolGraphDetailedWithUnitOrder: buildInUnitOrderWithFailingOwnership } =
+      await import("../src/graphs/symbol-graph-detailed.js");
     const graph = await buildWithFailingOwnership(index);
-    const edgeNames = graph.edges.map((edge) => {
+    const labeledEdges = graph.edges.map((edge) => {
       const from = graph.nodes.get(edge.from);
       const to = graph.nodes.get(edge.to);
       return `${from?.name} -[${edge.label}]-> ${to?.name}`;
     });
 
     // The calls of `a.ts` come from the pass before the one that failed.
-    expect(edgeNames).toContain("render -[calls]-> helper");
-    expect(edgeNames).not.toContain("render -[member_of]-> Widget");
-    expect(edgeNames).toContain("show -[member_of]-> Panel");
-    const failures = warnSpy.mock.calls.filter((call) =>
-      String(call[0]).startsWith("Warning: Failed to build detailed"),
-    );
-    expect(failures.map((call) => path.basename(String(call[0]).replace(/:$/, "")))).toEqual(["a.ts"]);
+    expect(labeledEdges).toContain("render -[calls]-> helper");
+    expect(labeledEdges).not.toContain("render -[member_of]-> Widget");
+    expect(labeledEdges).toContain("show -[member_of]-> Panel");
+    const failures = (): string[] =>
+      warnSpy.mock.calls
+        .filter((call) => String(call[0]).startsWith("Warning: Failed to build detailed"))
+        .map((call) => path.basename(String(call[0]).replace(/:$/, "")));
+    expect(failures()).toEqual(["a.ts"]);
+    // The failure and its warning replay from the unit, once, whichever order the units are built in.
+    warnSpy.mockClear();
+    await buildInEveryUnitOrder(root, undefined, {
+      inFileOrder: buildWithFailingOwnership,
+      inUnitOrder: buildInUnitOrderWithFailingOwnership,
+    });
+    expect(failures()).toEqual(Array.from({ length: UNIT_ORDERS.length + 1 }, () => "a.ts"));
   });
 
-  it("gives a Ruby file the same graph whether a JavaScript file that proves names callable sorts before or after it", async () => {
-    process.env[TIMINGS_FLAG] = "1";
-    const built: Array<{ records: string[]; hazards: DetailedGraphBuildRecord["unitHazards"][] }> = [];
+  it("gives a Ruby file the same unit whether a JavaScript file that proves names callable sorts before or after it", async () => {
+    const built: Array<{ records: string[]; counts: BuildCounts[] }> = [];
     for (const files of [
       { ruby: "a_widget.rb", javascript: "z_helpers.js" },
       { ruby: "z_widget.rb", javascript: "a_helpers.js" },
     ]) {
       const root = await writeProject({ [files.ruby]: RUBY_WIDGET, [files.javascript]: JS_HELPERS });
-      takeDetailedGraphDebugRecords();
-      const index = await buildProjectIndex(root, { cache: "off", threads: 1, logLevel: "silent" });
-      const graph = await buildSymbolGraphDetailed(index);
-      const hazards = takeDetailedGraphDebugRecords()
-        .filter((record): record is DetailedGraphBuildRecord => record.kind === "build")
-        .map((build) => build.unitHazards);
+      const { graph, counts } = await buildInEveryUnitOrder(root);
       // The two projects list their files in opposite orders, so their records compare as sets under shared names.
       const records = graphRecords(graph, root)
         .map((record) => record.split(files.ruby).join("widget.rb").split(files.javascript).join("helpers.js"))
         .sort();
-      built.push({ records, hazards });
+      built.push({ records, counts });
     }
 
     const [rubyFirst, javascriptFirst] = built;
     expect(rubyFirst?.records).toEqual(javascriptFirst?.records);
-    // Only the Ruby file asks whether a name that no indexed function carries was proven callable.
-    expect(rubyFirst?.hazards).toEqual([{ "callable-name-set": 1 }]);
-    expect(javascriptFirst?.hazards).toEqual([{ "callable-name-set": 1 }]);
+    // The receiver calls the Ruby file keeps for the global phase do not depend on the JavaScript file's proofs.
+    expect(rubyFirst?.counts).toEqual(javascriptFirst?.counts);
     const calls = (rubyFirst?.records ?? []).filter((record) => record.includes('"label":"calls"'));
     expect(calls.some((record) => record.includes('"to":"<root>/widget.rb::lateHelper::'))).toBe(true);
     expect(calls.some((record) => record.includes('"to":"<root>/widget.rb::helper::'))).toBe(true);
