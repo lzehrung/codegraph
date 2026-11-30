@@ -1,11 +1,14 @@
 /**
  * Returns whether identifier equality needs Unicode processing. Java also sends C0
  * controls through its normalization path because some are identifier-ignorable.
+ * UTF-16 code units answer exactly what code points would: every code point above
+ * U+007F has a code unit above 0x7F (both halves of a surrogate pair, a lone surrogate),
+ * and a C0 control is a single code unit.
  */
 export function hasNonAsciiCodePoint(value: string, includeC0Controls = false): boolean {
-  for (const character of value) {
-    const codePoint = character.codePointAt(0)!;
-    if (codePoint > 0x7f || (includeC0Controls && codePoint <= 0x1f)) return true;
+  for (let index = 0; index < value.length; index += 1) {
+    const codeUnit = value.charCodeAt(index);
+    if (codeUnit > 0x7f || (includeC0Controls && codeUnit <= 0x1f)) return true;
   }
   return false;
 }

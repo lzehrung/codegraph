@@ -70,6 +70,12 @@ function edgeBetween(graph: DetailedSymbolGraph, from: string, to: string, label
   return graph.edges.some((edge) => edge.from === from && edge.to === to && edge.label === label);
 }
 
+/** A short import list is scanned and a long one read through its table; filler declarations lengthen the list. */
+const IMPORT_LIST_LENGTHS = [
+  { list: "short", fillers: 0 },
+  { list: "long", fillers: 20 },
+] as const;
+
 describe("star-import precedence", () => {
   it("records each language's star-import conflict rule", () => {
     expect(STAR_IMPORT_PRECEDENCE.python).toBe("last-wins");
@@ -246,6 +252,33 @@ describe("star-import precedence", () => {
       }
     }
   });
+
+  it.each(IMPORT_LIST_LENGTHS)(
+    "keeps a Python submodule import beside a star import of that submodule ($list import list)",
+    async ({ fillers }) => {
+      // `from pkg import mod` binds the module that `from pkg.mod import *` expands. Expansion republishes names only
+      // under the star import's own specifier, so `mod` stays a module binding: `mod.thing()` names `mod.py`'s `thing`,
+      // not the `thing` that `pkg` re-exports.
+      const helpers = Array.from({ length: fillers }, (_, index) => `\n\ndef helper${index}():\n    return ${index}\n`);
+      const main = "from pkg.mod import *\nfrom pkg import mod\n\nutil()\nmod.thing()\n";
+      const { root, index } = await project("cg-python-star-submodule-", {
+        "pkg/__init__.py": "from .other import thing\n",
+        "pkg/other.py": "def thing():\n    return 3\n",
+        "pkg/mod.py": `def util():\n    return 1\n\n\ndef thing():\n    return 2\n${helpers.join("")}`,
+        "main.py": main,
+      });
+      for (const [phrase, token, line] of [
+        ["util()", "util", 1],
+        ["mod.thing()", "thing", 5],
+      ] as const) {
+        const hit = await goToDefinition(index, { file: fileIn(root, "main.py"), ...at(main, phrase, token) });
+        expect(hit.status, token).toBe("ok");
+        if (hit.status !== "ok") continue;
+        expect(fileIdentityKey(hit.definition.file), token).toBe(fileIdentityKey(fileIn(root, "pkg/mod.py")));
+        expect(hit.definition.range.start.line, token).toBe(line);
+      }
+    },
+  );
 
   it("lets an explicit Java import beat an earlier wildcard and rejects two wildcards", async () => {
     const baseA = "package pkg.a;\n\npublic class Base {}\n";
@@ -518,6 +551,59 @@ describe("star-import precedence", () => {
     expect(explicitHit.provenance?.resolution).toBe("import");
     expect(explicitHit.provenance?.confidence).toBe("high");
   });
+
+  it.each(IMPORT_LIST_LENGTHS)(
+    "lets Java same-package classes beat each file of a multi-file wildcard package ($list import list)",
+    async ({ fillers }) => {
+      // `import other.*;` binds the types of every file of `other`. Each loses to a same-package class, whichever file
+      // of `other` declares it, also as the receiver of a static call; a type only `other` declares still resolves.
+      const type = (pkg: string, name: string): string =>
+        `package ${pkg};\n\npublic class ${name} {\n    public static int value() {\n        return 1;\n    }\n}\n`;
+      const use =
+        "package pkg;\n\nimport other.*;\n\npublic class Use {\n    Base base;\n    Mode mode;\n    Only only;\n\n" +
+        "    int read() {\n        return Base.value() + Mode.value() + Only.value();\n    }\n}\n";
+      const files: Record<string, string> = {
+        "other/Base.java": type("other", "Base"),
+        "other/Mode.java": type("other", "Mode"),
+        "other/Only.java": type("other", "Only"),
+        "pkg/Base.java": type("pkg", "Base"),
+        "pkg/Mode.java": type("pkg", "Mode"),
+        "pkg/Use.java": use,
+      };
+      for (let filler = 0; filler < fillers; filler += 1) {
+        files[`other/Filler${filler}.java`] = type("other", `Filler${filler}`);
+      }
+      const { root, index } = await project("cg-java-package-files-", files);
+      const useKey = fileIdentityKey(fileIn(root, "pkg/Use.java"));
+      for (const [phrase, token, expectedFile, expectedLine] of [
+        ["Base base", "Base", "pkg/Base.java", 3],
+        ["Mode mode", "Mode", "pkg/Mode.java", 3],
+        ["Only only", "Only", "other/Only.java", 3],
+        ["Base.value()", "value", "pkg/Base.java", 4],
+        ["Mode.value()", "value", "pkg/Mode.java", 4],
+        ["Only.value()", "value", "other/Only.java", 4],
+      ] as const) {
+        const site = `${phrase} ${token}`;
+        const hit = await goToDefinition(index, { file: fileIn(root, "pkg/Use.java"), ...at(use, phrase, token) });
+        expect(hit.status, site).toBe("ok");
+        if (hit.status !== "ok") continue;
+        expect(fileIdentityKey(hit.definition.file), site).toBe(fileIdentityKey(fileIn(root, expectedFile)));
+        expect(hit.definition.range.start.line, site).toBe(expectedLine);
+      }
+      for (const [file, expectedLines] of [
+        ["pkg/Mode.java", [7, 11]],
+        ["other/Mode.java", []],
+      ] as const) {
+        const references = await findReferences(index, { file: fileIn(root, file), line: 3, column: 14 });
+        expect(references.status, file).toBe("ok");
+        if (references.status !== "ok") continue;
+        const lines = references.references
+          .filter((reference) => fileIdentityKey(reference.file) === useKey)
+          .map((reference) => reference.range.start.line);
+        expect(lines, file).toEqual(expectedLines);
+      }
+    },
+  );
 
   it("treats one C function declared in two headers as one callable", async () => {
     const api = "int add(int a, int b);\n";

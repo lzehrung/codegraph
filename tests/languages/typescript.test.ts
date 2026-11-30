@@ -247,6 +247,51 @@ describe("TypeScript inherited instance methods", () => {
       }
     }
   });
+
+  it("resolves super and this calls into a class that a later same-named namespace merges with", async () => {
+    const root = await mkdtemp(path.join(os.tmpdir(), "cg-ts-class-namespace-merge-"));
+    const shapes = path.join(root, "shapes.ts");
+    const decoy = path.join(root, "decoy.ts");
+    const source = [
+      "export class Shape {",
+      "  area(): number {",
+      "    return 1;",
+      "  }",
+      "}",
+      "export namespace Shape {",
+      "  export const unit = 1;",
+      "}",
+      "export class Square extends Shape {",
+      "  size(): number {",
+      "    return super.area() + this.area() + Shape.unit;",
+      "  }",
+      "}",
+      "",
+    ].join("\n");
+    const lines = source.split("\n");
+    try {
+      await Promise.all([
+        writeFile(shapes, source),
+        writeFile(decoy, "export class Shape { area(): number { return 2; } }\n"),
+      ]);
+      const index = await createTestIndexFromFiles(root, [shapes, decoy]);
+      // The first declaration of the merged name owns the members a subclass inherits.
+      for (const [use, token, expectedLine] of [
+        ["super.area()", "area() + this", 2],
+        ["this.area()", "area() + Shape", 2],
+        ["Shape.unit", "unit;", 7],
+      ] as const) {
+        const result = await goToDefinition(index, { file: shapes, line: 11, column: columnOf(lines, 11, token) });
+        expect(result.status, use).toBe("ok");
+        if (result.status === "ok") {
+          expect(fileIdentityKey(result.definition.file), use).toBe(fileIdentityKey(shapes));
+          expect(result.definition.range.start.line, use).toBe(expectedLine);
+        }
+      }
+    } finally {
+      await rm(root, { recursive: true, force: true });
+    }
+  });
 });
 
 describe("TypeScript enum and field member navigation", () => {
