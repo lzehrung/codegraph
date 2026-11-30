@@ -103,8 +103,9 @@ import {
 import { localExportsNamed } from "../../indexer/reference-query-index.js";
 import { resolveRustImportPath } from "../../util/resolution/rust.js";
 import { fileIdentityKey } from "../../util/paths.js";
-import { defNodeId, nodeForDef, type SymbolGraph } from "../symbol-graph.js";
+import { defNodeId, type SymbolGraph } from "../symbol-graph.js";
 import type { DetailedClassNode, DetailedFunctionNode } from "./ast.js";
+import type { FileUnitWriter } from "./file-units.js";
 import { declarationMemberArity, findFirstNodeByType, isIdentifierType } from "./ast.js";
 import {
   CALL_ARGUMENT_NODE_TYPES,
@@ -128,7 +129,6 @@ import {
   supportsImplicitSelfMemberCalls,
   supportsReceiverMemberOverloads,
   type ReceiverCallAccess,
-  type ReceiverCallCandidate,
   type MemberArityRange,
   type ReceiverProof,
   importTypeQuerySpecifier,
@@ -165,7 +165,11 @@ type EdgePassContext = ReceiverSyntaxContext & {
   memberCallEdge: MemberLookupPolicy["callEdge"];
   dottedCallsUseMemberLookup: boolean | undefined;
   graphDeclarationParameters: GraphParameterShapes | undefined;
-  nodes: SymbolGraph["nodes"];
+  /**
+   * The file's unit: every node, edge, and side-table fact the passes produce goes into it, and its reads answer from
+   * the graph the earlier files' units built plus this unit's own writes.
+   */
+  unit: FileUnitWriter;
   membersOnly: boolean;
   memberExpressionType: string;
   propertyIdentifierTypes: string[];
@@ -188,42 +192,14 @@ type EdgePassContext = ReceiverSyntaxContext & {
   resolveMemberAccessTarget: (node: SyntaxNodeLike) => Promise<SymbolDef | null>;
   /** Whether a C++ definition declares a class, struct, or union (not a namespace). */
   cppDeclaresClass: (def: SymbolDef) => boolean;
-  recordEdge: (fromId: string, toId: string, label?: string, site?: SymbolGraph["edges"][number]["site"]) => boolean;
-  /** Receiver calls whose target needs the completed graph; resolved after every module. */
-  receiverCalls: ReceiverCallCandidate[];
-  /** Names whose adapted PHP trait composition must not fall through to inherited calls. */
-  phpAdaptedTraitMembers: Map<string, ReadonlySet<string>> | undefined;
-  /** Composed abstract PHP trait methods require implementations; trait-body calls name their declarations. */
-  phpAbstractTraitMembers: Set<string> | undefined;
-  /** PHP owners that compose a trait no indexed declaration names: their members are unknown. */
-  phpUnprovenTraitOwners: Set<string> | undefined;
-  /** Proven static or instance scope for callable members, keyed by graph node id. */
-  receiverMemberScopes: Map<string, ReceiverMemberScope>;
-  /** Accepted argument-count range for arity-selected members, keyed by graph node id. */
-  receiverMemberArities: Map<string, MemberArityRange>;
   /**
    * Memoized shared-owner peer defs, keyed by owner file and container span. The map is
    * shared across the per-file passes, so the owner file must stay in the key: two files
    * can declare same-spanned containers (identical partial bodies) whose peer sets differ.
    */
   sharedOwnerPeers: Map<string, Promise<SharedOwnerPeer[]>>;
-  /** Swift extension / C# partial owner def id mapped to the coalesced type identity. */
-  sharedOwnerAnchors: Map<string, string>;
-  /** Visible members a constrained Swift owner can use without donating them to its nominal type. */
-  sharedOwnerAccessibleMembers: Map<string, Set<string>>;
-  /**
-   * Members hidden from other files: Java `private`, Kotlin `private`/`internal`, and Swift
-   * `private`/`fileprivate` (including a private extension). Same-file calls stay.
-   */
-  fileHiddenMemberIds: Set<string>;
-  /** Definition-node ids that collapse into their declaration-node id. */
-  nodeAliases: Map<string, string>;
-  /** Registers a name the detailed pass proved callable (function-valued bindings). */
-  noteCallableName: (name: string, caseInsensitive?: boolean, normalizeIdentifier?: (name: string) => string) => void;
   /** Loads syntax needed to recover declaration metadata for cross-file member definitions. */
   loadParsedFile: (file: string) => Promise<{ source: string; tree: SyntaxTreeLike } | null>;
-  /** Whether some function of the project, or some binding the pass proved callable, has exactly this name. */
-  mayNameCallable: (name: string) => boolean;
   /** Whether some function of the project that is not a member of a type has exactly this name. */
   mayNameFreeFunction: (name: string) => boolean;
   /** Files the shared name lookup reads synchronously for this module, such as `using static` targets. */
@@ -231,9 +207,7 @@ type EdgePassContext = ReceiverSyntaxContext & {
 };
 
 function ensureNode(context: EdgePassContext, def: SymbolDef): string {
-  const id = defNodeId(def);
-  if (!context.nodes.has(id)) context.nodes.set(id, nodeForDef(def));
-  return id;
+  return context.unit.ensureNode(def);
 }
 function markImplementationTarget(
   context: EdgePassContext,
@@ -246,14 +220,12 @@ function markImplementationTarget(
   const nameIndex = declaration.indexOf(def.localName);
   const prefix = nameIndex >= 0 ? declaration.slice(0, nameIndex) : declaration;
   if (!/\b(?:abstract|virtual|override)\b/.test(prefix)) return;
-  const node = context.nodes.get(id);
-  if (node) node.implementationTarget = true;
+  context.unit.markImplementationTarget(id);
 }
 function markMemberArity(context: EdgePassContext, id: string, declarationNode: SyntaxNodeLike): void {
   const arity = declarationMemberArity(declarationNode, context.graphDeclarationParameters);
   if (arity === undefined) return;
-  const node = context.nodes.get(id);
-  if (node) node.memberArity = arity;
+  context.unit.setMemberArity(id, arity);
 }
 
 function mergeCppCallableShapes(...defs: Array<SymbolDef | undefined>): MemberArityRange | undefined {
@@ -288,11 +260,11 @@ function recordMemberLookupIdentity(
   memberScope: ReceiverMemberScope,
   arityRange: MemberArityRange | undefined,
 ): void {
-  context.receiverMemberScopes.set(definitionId, memberScope);
-  if (memberId !== definitionId) context.receiverMemberScopes.set(memberId, memberScope);
+  context.unit.setReceiverMemberScope(definitionId, memberScope);
+  if (memberId !== definitionId) context.unit.setReceiverMemberScope(memberId, memberScope);
   if (!arityRange) return;
-  context.receiverMemberArities.set(definitionId, arityRange);
-  if (memberId !== definitionId) context.receiverMemberArities.set(memberId, arityRange);
+  context.unit.setReceiverMemberArity(definitionId, arityRange);
+  if (memberId !== definitionId) context.unit.setReceiverMemberArity(memberId, arityRange);
 }
 
 function recordDefEdge(
@@ -301,9 +273,9 @@ function recordDefEdge(
   target: SymbolDef,
   label: string,
   siteNode?: SyntaxNodeLike,
-): boolean {
+): void {
   const toId = ensureNode(context, target);
-  return context.recordEdge(
+  context.unit.recordEdge(
     fromId,
     toId,
     label,
@@ -533,9 +505,9 @@ export async function emitMemberOwnershipEdges(
       owner.container?.type === abstractMemberOwnerType &&
       phpTraitMethodIsAbstract(fn.node)
     ) {
-      context.phpAbstractTraitMembers?.add(memberId);
+      context.unit.addPhpAbstractTraitMember(memberId);
     }
-    if (definitionId !== memberId) context.nodeAliases.set(definitionId, memberId);
+    if (definitionId !== memberId) context.unit.setNodeAlias(definitionId, memberId);
     if (memberVisibility) {
       const declarationNode = outOfLineDeclaration?.node ?? fn.node;
       const hidden =
@@ -543,8 +515,8 @@ export async function emitMemberOwnershipEdges(
           ? isSwiftFileHiddenSharedOwnerMember(context.sup.id, declarationNode)
           : !isExportedDeclaration(context.sup.id, declarationNode);
       if (hidden) {
-        context.fileHiddenMemberIds.add(memberId);
-        if (definitionId !== memberId) context.fileHiddenMemberIds.add(definitionId);
+        context.unit.addFileHiddenMember(memberId);
+        if (definitionId !== memberId) context.unit.addFileHiddenMember(definitionId);
       }
     }
     markImplementationTarget(
@@ -613,7 +585,7 @@ async function emitSharedOwnerMembershipEdges(
   // Constrained extensions can use nominal members but cannot donate their own
   // members to every instance of the nominal type without proving the where clause.
   const constrained = !!shared.isConstrainedExtension?.(container, context.source);
-  if (constrained && context.sharedOwnerAccessibleMembers.has(defNodeId(owner.def))) return;
+  if (constrained && context.unit.hasSharedOwnerAccessibleMembers(defNodeId(owner.def))) return;
   const cacheKey = `${fileIdentityKey(context.moduleEntry.file)}\u0000${container.startIndex}\u0000${container.endIndex}`;
   let peers = context.sharedOwnerPeers.get(cacheKey);
   if (!peers) {
@@ -632,10 +604,8 @@ async function emitSharedOwnerMembershipEdges(
   }
   const peerDefs = await peers;
   if (constrained) {
-    const ownerId = defNodeId(owner.def);
-    const accessible = context.sharedOwnerAccessibleMembers.get(ownerId) ?? new Set<string>();
-    for (const peer of peerDefs) for (const memberId of peer.visibleMemberIds ?? []) accessible.add(memberId);
-    context.sharedOwnerAccessibleMembers.set(ownerId, accessible);
+    const memberIds = peerDefs.flatMap((peer) => peer.visibleMemberIds ?? []);
+    context.unit.addSharedOwnerAccessibleMembers(defNodeId(owner.def), memberIds);
     return;
   }
   for (const peer of peerDefs) {
@@ -646,12 +616,12 @@ async function emitSharedOwnerMembershipEdges(
   }
   if (isExtension) {
     const anchor = peerDefs.find((peer) => !peer.isExtension);
-    context.sharedOwnerAnchors.set(defNodeId(owner.def), defNodeId(anchor ? anchor.def : owner.def));
+    context.unit.setSharedOwnerAnchor(defNodeId(owner.def), defNodeId(anchor ? anchor.def : owner.def));
     return;
   }
   if (shared.declarationsAreEquivalent && peerDefs.length) {
     const representative = selectCsharpPartialRepresentative([owner.def, ...peerDefs.map((peer) => peer.def)]);
-    context.sharedOwnerAnchors.set(defNodeId(owner.def), defNodeId(representative));
+    context.unit.setSharedOwnerAnchor(defNodeId(owner.def), defNodeId(representative));
   }
 }
 
@@ -863,7 +833,7 @@ function recordZigQualifiedTypeReceiverCall(
   const argumentCount = supportsReceiverMemberOverloads(context.sup.id)
     ? getCallArgumentCount({ languageId: context.sup.id, source: context.source, call: node })
     : null;
-  context.receiverCalls.push({
+  context.unit.addReceiverCall({
     callerId: fromId,
     ownerId: ensureNode(context, typeDef),
     viaSupertypes: false,
@@ -929,7 +899,7 @@ function recordGoEmbeddedFieldReceiverCall(
       if (!embeddedDef || !declaresMembers(embeddedDef)) return false;
       const memberName = sliceText(access.property, context.source);
       if (!memberName) return false;
-      context.receiverCalls.push({
+      context.unit.addReceiverCall({
         callerId: fromId,
         ownerId: ensureNode(context, embeddedDef),
         viaSupertypes: false,
@@ -991,7 +961,7 @@ function provesCallableBinding(context: EdgePassContext, fn: DetailedFunctionNod
  */
 /** A JS/TS class is not callable without `new`; construction is an `instantiates` edge instead. */
 function isCallTarget(context: EdgePassContext, def: SymbolDef): boolean {
-  return def.kind === SymbolKind.Function || !!context.nodes.get(defNodeId(def))?.callable;
+  return def.kind === SymbolKind.Function || context.unit.definitionIsProvenCallable(def);
 }
 
 /** The edge a resolved dotted member call records, or null when its target cannot be the callee. */
@@ -1128,7 +1098,7 @@ function recordRubySuper(
   if (!container || container.type !== "class") return;
   const owner = memberContainerDef(context.moduleEntry, container);
   if (!owner) return;
-  context.receiverCalls.push({
+  context.unit.addReceiverCall({
     callerId: fromId,
     ownerId: ensureNode(context, owner),
     viaSupertypes: true,
@@ -1384,7 +1354,7 @@ export const SPECIALIZED_EDGE_PASSES: Readonly<Record<string, SpecializedEdgePas
       return parent.type === "call" ? parent.childForFieldName("receiver") : null;
     },
     skipsReceiverCall(context, access) {
-      return !context.mayNameCallable(invokedMemberName(context.sup, access.property, context.source));
+      return !context.unit.mayNameCallable(invokedMemberName(context.sup, access.property, context.source));
     },
     nodeVisitor: rubyNodeVisitor,
     onReceiverCall: recordRubyModuleFunctionCall,
@@ -1494,12 +1464,12 @@ export async function emitFunctionBodyEdges(
 
   for (const fn of functionNodes) {
     const fromId = ensureNode(context, fn.def);
-    const provenNode = context.nodes.get(fromId);
+    const provenKind = context.unit.nodeKind(fromId);
     // Function-valued bindings (`const helper = () => 1`) keep their `variable` kind;
     // the callable metadata records that this binding was proven to hold a function.
-    if (provenNode && provenNode.kind !== "function" && provesCallableBinding(context, fn)) {
-      provenNode.callable = true;
-      context.noteCallableName(fn.name, caseInsensitiveCallableNames, normalizeCallableName);
+    if (provenKind && provenKind !== "function" && provesCallableBinding(context, fn)) {
+      context.unit.markProvenCallable(fromId);
+      context.unit.noteCallableName(fn.name, caseInsensitiveCallableNames, normalizeCallableName);
     }
     const seenAliases = new Set<string>();
     // Calls whose target needs an async member lookup (C++ out-of-line owner members, included
@@ -1721,7 +1691,7 @@ export async function emitFunctionBodyEdges(
       if (binding.kind === "named-type") {
         const typeDef = resolveNamedType(context, binding.typeName, binding.typeNode);
         if (!typeDef) return;
-        context.receiverCalls.push({
+        context.unit.addReceiverCall({
           callerId: fromId,
           ownerId: ensureNode(context, typeDef),
           viaSupertypes: false,
@@ -1790,7 +1760,7 @@ export async function emitFunctionBodyEdges(
           )
         : undefined;
 
-      context.receiverCalls.push({
+      context.unit.addReceiverCall({
         callerId: fromId,
         ownerId: receiverOwnerDef ? ensureNode(context, receiverOwnerDef) : null,
         viaSupertypes: binding.kind === "supertype",
@@ -1831,7 +1801,7 @@ export async function emitFunctionBodyEdges(
       const argumentCount = supportsReceiverMemberOverloads(context.sup.id)
         ? getCallArgumentCount({ languageId: context.sup.id, source: context.source, call: node })
         : null;
-      context.receiverCalls.push({
+      context.unit.addReceiverCall({
         callerId: fromId,
         ownerId: ensureNode(context, ownerDef),
         viaSupertypes: false,
@@ -2447,15 +2417,6 @@ async function declarationNodeOf(context: EdgePassContext, def: SymbolDef): Prom
 }
 
 /**
- * Kotlin indexes an interface as a class, so the graph node takes the declaration's `interface` keyword. A contract
- * with no direct implementer is then still a contract, and `super` lookup skips it as it skips every interface.
- */
-function markInterfaceNode(context: EdgePassContext, id: string): void {
-  const node = context.nodes.get(id);
-  if (node?.kind === "class") node.kind = "interface";
-}
-
-/**
  * The clause nodes of `rule` that `declaration` itself owns: its children and their children, the depth receiver
  * lookup reads. A nested declaration's own base clause sits deeper and is never the enclosing type's.
  */
@@ -2564,13 +2525,15 @@ export async function emitClassInheritanceEdges(
     const fromId = ensureNode(context, cls.def);
     markImplementationTarget(context, fromId, cls.node, context.source, cls.def);
     const declaring: DeclaringType = { node: cls.node, isInterface: declaredSupertypeKind(cls.node) === "interface" };
-    if (declaring.isInterface) markInterfaceNode(context, fromId);
+    // Kotlin indexes an interface as a class, so the graph node takes the declaration's `interface` keyword. A contract
+    // with no direct implementer is then still a contract, and `super` lookup skips it as it skips every interface.
+    if (declaring.isInterface) context.unit.markInterface(fromId);
     if (composesOwners) {
       const adapted = phpUnresolvedTraitMemberNames(context.index, context.moduleEntry.file, cls.node, context.source);
-      if (adapted.size) context.phpAdaptedTraitMembers?.set(fromId, adapted);
+      if (adapted.size) context.unit.setPhpAdaptedTraitMembers(fromId, adapted);
       const parsed = { source: context.source, tree: context.tree };
       if (phpOwnerComposesUnprovenTrait(context.index, context.moduleEntry, parsed, cls.node)) {
-        context.phpUnprovenTraitOwners?.add(fromId);
+        context.unit.addPhpUnprovenTraitOwner(fromId);
       }
     }
     let extensionNominal: SymbolDef | null | undefined;

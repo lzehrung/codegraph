@@ -25,9 +25,10 @@ which an explicit value caps (files in flight = threads, whatever the native poo
 
 Debug measurements (checkouts that have dist/graphs/detailed-graph-debug.js): --detailed-timings sets
 CODEGRAPH_DEBUG_DETAILED_GRAPH_TIMINGS=1 (detailed graph stages, per-file passes and files, snapshot load and write) and
---export-cuts sets CODEGRAPH_DEBUG_EXPORT_CUTS=1 (resolveExport walks a repeated module visit cut short); each phase
-lists its records under "detailedGraph". --graph-heap reports the heap of a deep copy of the built graph and what
-dropping the graph frees (graph operations).
+--export-cuts sets CODEGRAPH_DEBUG_EXPORT_CUTS=1 (resolveExport walks a repeated module visit cut short); either flag
+also counts the file units whose reads depend on file order, by hazard. Each phase lists its records under
+"detailedGraph". --graph-heap reports the heap of a deep copy of the built graph and what dropping the graph frees
+(graph operations).
 
 Operations:
   prepare            build with the disk cache (warming it) and write the query plan to --plan

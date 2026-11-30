@@ -1,7 +1,8 @@
 # Incremental detailed symbol graph (ROI item 15)
 
-Status: plan. Phase 0a is done: debug measurements of the detailed graph build and the numbers in section 6. Later
-phases have not started. Source: origin/main `d2ae6f0d`. Numbers marked "measured" come from section 6 or the
+Status: plan. Phases 0a and 0b are done: debug measurements of the detailed graph build (6.1), and the build split into
+per-file units plus an ordered assembly with an unchanged graph (6.3). Later phases have not started. Source: origin/main
+`d2ae6f0d`; section 6.3 cites the 0b code. Numbers marked "measured" come from section 6 or the
 [performance ROI analysis](2026-11-27-performance-roi.md); numbers marked "estimate" are inference.
 
 ## Summary
@@ -445,6 +446,56 @@ The edited files themselves:
 | Humanizer | 7.0-8.4 (5.5-10.7)           | 0.02 + 0.15-0.86 s                                     | 39 files, 88 ms     | 80 files, 272 ms                  | 0.4-1.3 s                               |
 
 No rule asks for a plan change.
+
+### 6.3 Phase 0b: units and assembly
+
+- `symbol-graph-detailed/file-units.ts`: `FileUnitWriter` collects one file's writes (new nodes, node properties,
+  edges, receiver candidates, side tables, proven callable names, the Python resolver, skips, failures) into a
+  `FileUnit`. Its reads answer from the graph the earlier units built plus the unit's own writes.
+  `DetailedGraphAssembly.replay` applies a unit collection by collection; each collection keeps its write order.
+- `symbol-graph-detailed.ts`: `buildFileUnit` runs one file's passes and returns its unit, which the loop replays
+  before the next file starts, in `index.byFile` order. The global phase then runs unchanged. A failing file keeps the
+  writes made before the failure and its warning, as before.
+- `symbol-graph.ts`: `assembleBaseGraph` builds each file's import section and replays the sections in file order,
+  after every local's node and before any unit.
+- Not yet in a unit (Phase 1): content signature, module hash, name-table contributions, dependency keys, and the
+  history flag. Hazard 10 is unchanged: the unit carries the Python resolver closure. Warnings and skips (hazard 11)
+  now replay from the unit.
+- Reads of another unit's writes keep their answers and are recorded per unit (`FileUnitHazard`, counted under the
+  debug flags): `callable-flag` (hazard 1) and `callable-name-set` (hazard 2). Index-level memos (hazards 7 to 9)
+  are not recorded.
+
+Differential against the base build (main `4efc59a3`, `--threads 2 --native-threads 1`): nodes and edges in order with
+each object's key order, the alias table, the sidecar payload bytes and header (implementation fingerprint and snapshot
+identity masked), `calls` both ways for 50 functions per corpus, and 30 Django rename previews. Every project under
+`tests/samples` and `tests/edge-corpus` (77) is identical too.
+
+| Corpus          |   Nodes |   Edges | Sidecar bytes | Graph, sidecar, `calls` | Units with `callable-name-set` |
+| --------------- | ------: | ------: | ------------: | ----------------------- | -----------------------------: |
+| Django          | 150,631 | 243,744 |     2,204,266 | identical (+ renames)   |                              0 |
+| Hono            |  20,708 |   6,172 |       186,109 | identical               |                              0 |
+| Humanizer       |  28,722 |  13,436 |       381,844 | identical               |                              0 |
+| Spectre.Console |  13,636 |   4,643 |       174,184 | identical               |                              0 |
+| Sinatra         |   2,379 |   3,821 |        41,011 | identical               |                             69 |
+| RuboCop         |  22,163 |  25,342 |       397,147 | identical               |                            912 |
+| gson            |  15,427 |  11,082 |       261,340 | identical               |                              0 |
+| Okio            |  14,649 |   5,637 |       173,191 | identical               |                              0 |
+| ripgrep         |   9,299 |   8,031 |       190,954 | identical               |                              0 |
+| Slim            |   1,936 |   3,265 |        37,725 | identical               |                              0 |
+| Vapor           |   9,408 |   3,136 |       107,760 | identical               |                              0 |
+
+- No corpus records `callable-flag` or cuts an export walk. Sinatra and RuboCop prove no callable name, so their
+  `callable-name-set` reads are all answered by indexed names alone. In a project that mixes Ruby with JavaScript the
+  read's answer depends on file order, yet no output difference was found: Ruby receiver calls reach only
+  function-kind members, whose names the initial table already holds. A Ruby and JavaScript fixture in both file
+  orders pins this in `tests/detailed-graph-units.test.ts`.
+- Cold detailed build, paired and interleaved medians of 5 rounds (CPU profile on, RSS sampled in the build window):
+
+| Corpus    | Process CPU, main / head (ms) | Main-thread CPU (ms) | Wall (ms)       | Window peak RSS (MiB) |
+| --------- | ----------------------------- | -------------------- | --------------- | --------------------- |
+| Django    | 18,187 / 17,969 (-1.2%)       | 12,971 / 12,915      | 13,392 / 13,324 | 1,259.5 / 1,251.5     |
+| Hono      | 2,202 / 2,109 (-4.2%)         | 1,234 / 1,242        | 1,299 / 1,307   | 270.9 / 272.2         |
+| Humanizer | 7,734 / 7,782 (+0.6%)         | 5,206 / 5,158        | 5,346 / 5,293   | 430.8 / 431.0         |
 
 ## 7. Decisions and remaining risks
 

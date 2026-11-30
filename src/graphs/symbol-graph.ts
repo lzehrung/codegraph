@@ -1,4 +1,4 @@
-import type { ImportBinding, ProjectIndex, ResolvedExport, SymbolDef } from "../indexer/types.js";
+import type { ImportBinding, ModuleIndex, ProjectIndex, ResolvedExport, SymbolDef } from "../indexer/types.js";
 import {
   directModuleValueEntry,
   resolveExport,
@@ -117,36 +117,51 @@ function normalizeFileFilter(files?: Set<FileId>): Set<string> | undefined {
   return new Set(Array.from(files, fileIdentityKey));
 }
 
-export async function buildSymbolGraph(index: ProjectIndex, opts?: BuildSymbolGraphOptions): Promise<SymbolGraph> {
-  await Promise.resolve();
-  const nodes = new Map<string, SymbolNode>();
-  const edges: SymbolEdge[] = [];
-  const seenEdges = new Set<string>();
-  const includedFiles = normalizeFileFilter(opts?.files);
+/**
+ * One file's part of the base graph, in the order the build emits it: each node it adds unless the graph already holds
+ * that id (an import alias node, or the definition an import names, whose node is built only when it is missing), and
+ * its import edges.
+ */
+type BaseGraphSection = {
+  nodeIds: string[];
+  nodes: Array<SymbolNode | SymbolDef>;
+  edges: SymbolEdge[];
+};
+
+/** Adds the nodes of `section` the graph lacks, and passes on each edge whose source, target, and label are new. */
+function replayBaseGraphSection(
+  section: BaseGraphSection,
+  nodes: Map<string, SymbolNode>,
+  seenEdges: Set<string>,
+  pushEdge: (edge: SymbolEdge) => void,
+): void {
+  const { nodeIds } = section;
+  for (let position = 0; position < nodeIds.length; position += 1) {
+    const id = nodeIds[position]!;
+    if (nodes.has(id)) continue;
+    const node = section.nodes[position]!;
+    nodes.set(id, "localName" in node ? nodeForDef(node) : node);
+  }
+  for (const edge of section.edges) {
+    const key = `${edge.from}->${edge.to}::${edge.label ?? ""}`;
+    if (seenEdges.has(key)) continue;
+    seenEdges.add(key);
+    pushEdge(edge);
+  }
+}
+
+/** Computes each file's import section; the sections of one build share their export lookups. */
+function createImportSectionBuilder(index: ProjectIndex): (mod: ModuleIndex, displayFile: string) => BaseGraphSection {
   const exportResolutions = new Map<string, SymbolDef | null>();
   const moduleExportResolutions = new Map<string, ReadonlyMap<string, ResolvedExport>>();
   // The target's language decides whether its locals are importable and who enforces its visibility.
   const targetGraphRules = new Map<string, GraphHooks>();
 
-  const shouldIncludeFile = (file: FileId): boolean => {
-    if (!includedFiles) return true;
-    return includedFiles.has(fileIdentityKey(file));
-  };
-
-  const addEdge = (from: string, to: string, label?: string) => {
-    const key = `${from}->${to}::${label ?? ""}`;
-    if (seenEdges.has(key)) return;
-    seenEdges.add(key);
-    edges.push(label ? { from, to, label } : { from, to });
-  };
-
-  const addDefinitionEdge = (
-    aliasId: string,
+  const resolveDefinition = (
     targetFile: FileId,
     exportedName: string,
-    label: string,
     imp?: Extract<ImportBinding, { kind: "named" }>,
-  ): boolean => {
+  ): SymbolDef | null => {
     const targetKey = fileIdentityKey(targetFile);
     let targetRules = targetGraphRules.get(targetKey);
     if (!targetRules) {
@@ -177,49 +192,44 @@ export async function buildSymbolGraph(index: ProjectIndex, opts?: BuildSymbolGr
       def = resolved?.kind === "resolved" ? resolved.def : null;
       exportResolutions.set(resolutionKey, def);
     }
-    if (!def) return false;
-    const targetId = defNodeId(def);
-    if (!nodes.has(targetId)) nodes.set(targetId, nodeForDef(def));
-    addEdge(aliasId, targetId, label);
-    return true;
+    return def;
   };
 
-  for (const mod of index.byFile.values()) {
-    const displayFile = normalizePath(mod.file);
-    if (!shouldIncludeFile(displayFile)) continue;
-    for (const def of mod.locals) {
-      const node = nodeForDef(def);
-      if (!nodes.has(node.id)) nodes.set(node.id, node);
-    }
-  }
-  for (const mod of index.byFile.values()) {
-    const displayFile = normalizePath(mod.file);
-    if (!shouldIncludeFile(displayFile)) continue;
+  return (mod, displayFile) => {
+    const section: BaseGraphSection = { nodeIds: [], nodes: [], edges: [] };
+    const addNode = (id: string, node: SymbolNode | SymbolDef): void => {
+      section.nodeIds.push(id);
+      section.nodes.push(node);
+    };
+    const addEdge = (from: string, to: string, label?: string) => {
+      section.edges.push(label ? { from, to, label } : { from, to });
+    };
+    const addDefinitionEdge = (
+      aliasId: string,
+      targetFile: FileId,
+      exportedName: string,
+      label: string,
+      imp?: Extract<ImportBinding, { kind: "named" }>,
+    ): boolean => {
+      const def = resolveDefinition(targetFile, exportedName, imp);
+      if (!def) return false;
+      const targetId = defNodeId(def);
+      addNode(targetId, def);
+      addEdge(aliasId, targetId, label);
+      return true;
+    };
+
     for (const imp of mod.imports) {
       if (!imp) continue;
       const targetFile = typeof imp.resolved === "string" ? normalizePath(imp.resolved) : undefined;
 
       if (imp.kind === "named") {
         const aliasId = importNodeId(displayFile, imp);
-        if (!nodes.has(aliasId)) {
-          nodes.set(aliasId, {
-            id: aliasId,
-            file: displayFile,
-            name: imp.local,
-            kind: "import",
-          });
-        }
+        addNode(aliasId, { id: aliasId, file: displayFile, name: imp.local, kind: "import" });
         if (targetFile) addDefinitionEdge(aliasId, targetFile, imp.imported, imp.imported, imp);
       } else if (imp.kind === "default") {
         const aliasId = importNodeId(displayFile, imp);
-        if (!nodes.has(aliasId)) {
-          nodes.set(aliasId, {
-            id: aliasId,
-            file: displayFile,
-            name: imp.local,
-            kind: "import",
-          });
-        }
+        addNode(aliasId, { id: aliasId, file: displayFile, name: imp.local, kind: "import" });
         if (targetFile && !addDefinitionEdge(aliasId, targetFile, "default", "default")) {
           const targetModule = index.byFile.get(fileIdentityKey(targetFile));
           const languageId = supportForFileWithoutHeaderSample(targetFile, index.languageExtensions)?.id;
@@ -228,20 +238,13 @@ export async function buildSymbolGraph(index: ProjectIndex, opts?: BuildSymbolGr
             : targetModule?.exports.find((entry) => entry.type === "local")?.target;
           if (fallbackExport) {
             const targetId = defNodeId(fallbackExport);
-            if (!nodes.has(targetId)) nodes.set(targetId, nodeForDef(fallbackExport));
+            addNode(targetId, fallbackExport);
             addEdge(aliasId, targetId, "default");
           }
         }
       } else if (imp.kind === "namespace") {
         const aliasId = importNodeId(displayFile, imp);
-        if (!nodes.has(aliasId)) {
-          nodes.set(aliasId, {
-            id: aliasId,
-            file: displayFile,
-            name: imp.localNS,
-            kind: "namespaceImport",
-          });
-        }
+        addNode(aliasId, { id: aliasId, file: displayFile, name: imp.localNS, kind: "namespaceImport" });
         if (targetFile) {
           const targetKey = fileIdentityKey(targetFile);
           let exports: ReadonlyMap<string, ResolvedExport>;
@@ -255,13 +258,55 @@ export async function buildSymbolGraph(index: ProjectIndex, opts?: BuildSymbolGr
             if (resolved.kind !== "resolved") continue;
             const def = resolved.def;
             const targetId = defNodeId(def);
-            if (!nodes.has(targetId)) nodes.set(targetId, nodeForDef(def));
+            addNode(targetId, def);
             addEdge(aliasId, targetId, exportedName);
           }
         }
       }
     }
-  }
+    return section;
+  };
+}
 
+/**
+ * Builds the base graph into `nodes` and `pushEdge`: the node of every local of every included file, then each file's
+ * import section in file order, with each import edge passed on once per source, target, and label.
+ */
+export async function assembleBaseGraph(
+  index: ProjectIndex,
+  opts: BuildSymbolGraphOptions | undefined,
+  nodes: Map<string, SymbolNode>,
+  pushEdge: (edge: SymbolEdge) => void,
+): Promise<void> {
+  await Promise.resolve();
+  const includedFiles = normalizeFileFilter(opts?.files);
+  const shouldIncludeFile = (file: FileId): boolean => {
+    if (!includedFiles) return true;
+    return includedFiles.has(fileIdentityKey(file));
+  };
+
+  for (const mod of index.byFile.values()) {
+    const displayFile = normalizePath(mod.file);
+    if (!shouldIncludeFile(displayFile)) continue;
+    for (const def of mod.locals) {
+      const node = nodeForDef(def);
+      if (!nodes.has(node.id)) nodes.set(node.id, node);
+    }
+  }
+  const importSection = createImportSectionBuilder(index);
+  const seenEdges = new Set<string>();
+  for (const mod of index.byFile.values()) {
+    const displayFile = normalizePath(mod.file);
+    if (!shouldIncludeFile(displayFile)) continue;
+    replayBaseGraphSection(importSection(mod, displayFile), nodes, seenEdges, pushEdge);
+  }
+}
+
+export async function buildSymbolGraph(index: ProjectIndex, opts?: BuildSymbolGraphOptions): Promise<SymbolGraph> {
+  const nodes = new Map<string, SymbolNode>();
+  const edges: SymbolEdge[] = [];
+  await assembleBaseGraph(index, opts, nodes, (edge) => {
+    edges.push(edge);
+  });
   return { nodes, edges };
 }
