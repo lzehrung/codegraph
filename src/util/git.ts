@@ -519,6 +519,32 @@ export async function isGitProjectRootIgnored(projectRoot: string, cache?: GitDi
   return await check;
 }
 
+/**
+ * The paths among `paths` (relative to `projectRoot`) that Git's ignore rules exclude, spelled as given, from one
+ * `git check-ignore --no-index` for all of them. A path below an excluded directory is excluded too. Each path goes to
+ * Git as `./path`, so a name that starts with `:` stays a name rather than pathspec magic.
+ */
+export async function listGitIgnoredPaths(projectRoot: string, paths: readonly string[]): Promise<Set<string>> {
+  const ignored = new Set<string>();
+  if (!paths.length) return ignored;
+  const args = ["check-ignore", "--no-index", "-z", "--stdin"];
+  try {
+    const { stdout } = await runGit(projectRoot, args, { input: `./${paths.join("\0./")}\0` });
+    for (const listed of stdout.split("\0")) {
+      if (listed) ignored.add(listed.slice("./".length));
+    }
+  } catch (error) {
+    handleGitPathPredicateError(projectRoot, args, error);
+  }
+  return ignored;
+}
+
+/** Records that Git ignores `projectRoot`, as a check of several paths at once found. */
+export function rememberGitProjectRootIgnored(cache: GitDiscoveryCache, projectRoot: string): void {
+  const resolvedRoot = path.resolve(projectRoot);
+  if (!cache.ignoredRoots.has(resolvedRoot)) cache.ignoredRoots.set(resolvedRoot, Promise.resolve(true));
+}
+
 async function runGitPathPredicate(projectRoot: string, args: string[]): Promise<boolean> {
   try {
     await runGit(projectRoot, args);

@@ -12,6 +12,7 @@ export { getPhpComposerImplicitFiles } from "./php-composer.js";
 import {
   buildDeclaredContainerIndex,
   getOrCreateProjectSymbolIndex,
+  ProjectScanCache,
   type LanguageProjectSymbolIndex,
 } from "./project-symbols.js";
 import { getImportableLanguageExtensions, getImportableLanguageGlobs } from "../resolution-candidates.js";
@@ -70,9 +71,9 @@ type PhpSymbolIndexEntry = {
   packageEntries: PhpPackageSymbolIndexEntry[];
 };
 
-const phpImportResolutionCache = new Map<string, string | null>();
+const phpImportResolutionCache = new ProjectScanCache<string | null>();
 const phpSymbolIndexCache = new Map<string, PhpSymbolIndexEntry>();
-const phpProjectSymbolIndexCache = new Map<string, Promise<LanguageProjectSymbolIndex>>();
+const phpProjectSymbolIndexCache = new ProjectScanCache<Promise<LanguageProjectSymbolIndex>>();
 
 function phpCandidateDeclaresImport(
   file: string,

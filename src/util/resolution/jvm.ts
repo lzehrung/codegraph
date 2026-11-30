@@ -5,6 +5,7 @@ import { DEFAULT_NATIVE_SOURCE_MAX_BYTES } from "../../native/source-limits.js";
 import {
   buildDeclaredContainerIndex,
   getOrCreateProjectSymbolIndex,
+  ProjectScanCache,
   type LanguageProjectSymbolIndex,
 } from "./project-symbols.js";
 import { collectJvmFileFacts, isJvmPackageKnown, jvmPackageName, type JvmFileFacts } from "../jvm-tree.js";
@@ -40,10 +41,10 @@ type JvmProjectSymbolIndex = LanguageProjectSymbolIndex & {
  */
 type JvmImportLookup = { file: string | null; incomplete: boolean; packageKnown: boolean };
 
-const kotlinImportResolutionCache = new Map<string, JvmImportLookup>();
-const kotlinProjectSymbolIndexCache = new Map<string, Promise<JvmProjectSymbolIndex>>();
-const javaImportResolutionCache = new Map<string, JvmImportLookup>();
-const javaProjectSymbolIndexCache = new Map<string, Promise<JvmProjectSymbolIndex>>();
+const kotlinImportResolutionCache = new ProjectScanCache<JvmImportLookup>();
+const kotlinProjectSymbolIndexCache = new ProjectScanCache<Promise<JvmProjectSymbolIndex>>();
+const javaImportResolutionCache = new ProjectScanCache<JvmImportLookup>();
+const javaProjectSymbolIndexCache = new ProjectScanCache<Promise<JvmProjectSymbolIndex>>();
 const JVM_RESOLUTION_CACHES = {
   java: { imports: javaImportResolutionCache, projects: javaProjectSymbolIndexCache },
   kotlin: { imports: kotlinImportResolutionCache, projects: kotlinProjectSymbolIndexCache },
@@ -100,7 +101,7 @@ function importableNames(facts: JvmFileFacts, languageId: JvmLanguageId): Set<st
 
 async function getJvmLanguageProjectSymbolIndex(
   indexRoot: string,
-  cache: Map<string, Promise<JvmProjectSymbolIndex>>,
+  cache: ProjectScanCache<Promise<JvmProjectSymbolIndex>>,
   languageId: JvmLanguageId,
 ): Promise<JvmProjectSymbolIndex> {
   return await getOrCreateProjectSymbolIndex(cache, indexRoot, async () => {

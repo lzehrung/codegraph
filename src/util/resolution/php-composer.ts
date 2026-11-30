@@ -1,10 +1,10 @@
 import fsp from "node:fs/promises";
 import path from "node:path";
 import { fileIdentityKey, normalizePath, stripBom } from "../paths.js";
-import { listProjectFiles } from "../project-files.js";
 import { fileExists } from "../workspace.js";
 import { findFirstExistingResolutionCandidate } from "./find-first-existing.js";
 import { findNearestFile } from "./files.js";
+import { listProjectLanguageFiles, ProjectScanCache } from "./project-symbols.js";
 import {
   fileHasImportableLanguageExtension,
   getImportableLanguageExtensions,
@@ -21,7 +21,7 @@ export type PhpComposerConfig = {
 };
 
 const phpComposerConfigCache = new Map<string, Promise<PhpComposerConfig | null>>();
-const phpComposerAutoloadFileCache = new Map<string, Promise<Set<string>>>();
+const phpComposerAutoloadFileCache = new ProjectScanCache<Promise<Set<string>>>();
 
 type PhpComposerAutoloadRoot = {
   path: string;
@@ -302,7 +302,7 @@ export async function getPhpComposerAutoloadFiles(
       try {
         const stat = await fsp.stat(root.path);
         if (stat.isDirectory()) {
-          const files = await listProjectFiles(root.path, getImportableLanguageGlobs("php"));
+          const files = await listProjectLanguageFiles(root.path, getImportableLanguageGlobs("php"));
           for (const filePath of files) {
             if (!(await phpFileMatchesNamespacePrefixes(filePath, root.namespacePrefixes))) {
               continue;

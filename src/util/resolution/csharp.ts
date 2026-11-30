@@ -12,6 +12,7 @@ import { selectUniqueCsharpNamespaceTypeFile } from "../../indexer/member-lookup
 import { CSHARP_PACKAGE_MANIFEST_NAMES, resolveNearestManifestRoot } from "./files.js";
 import {
   buildDeclaredContainerIndex,
+  ProjectScanCache,
   type DeclaredContainer,
   type LanguageProjectSymbolIndex,
 } from "./project-symbols.js";
@@ -44,7 +45,7 @@ export type CsharpNamespaceTypeResolution =
 
 /** The namespace facts known per file during one build, from a reused module or from the file's own tree. */
 const csharpNamespaceFileCache = new Map<string, CsharpNamespaceFacts | null>();
-const csharpProjectNamespaceIndexCache = new Map<string, Promise<CsharpProjectNamespaceIndexResult>>();
+const csharpProjectNamespaceIndexCache = new ProjectScanCache<Promise<CsharpProjectNamespaceIndexResult>>();
 const NO_CSHARP_NAMESPACE_FACTS: CsharpNamespaceFacts = { regions: [], types: [] };
 let namespaceFactsReader: ((file: string) => Promise<CsharpNamespaceFacts | null>) | undefined;
 

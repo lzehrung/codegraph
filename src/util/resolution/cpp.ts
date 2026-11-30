@@ -4,6 +4,7 @@ import { maskTrivia } from "../trivia.js";
 import {
   buildDeclaredContainerIndex,
   getOrCreateProjectSymbolIndex,
+  ProjectScanCache,
   type LanguageProjectSymbolIndex,
 } from "./project-symbols.js";
 import { getImportableLanguageExtensions, getImportableLanguageGlobs } from "../resolution-candidates.js";
@@ -16,7 +17,7 @@ type CppModuleIndexEntry = {
 };
 
 const cppModuleFileCache = new Map<string, CppModuleIndexEntry>();
-const cppProjectModuleIndexCache = new Map<string, Promise<LanguageProjectSymbolIndex>>();
+const cppProjectModuleIndexCache = new ProjectScanCache<Promise<LanguageProjectSymbolIndex>>();
 
 const CPP_NAMED_MODULE_SPECIFIER_PATTERN = /^[A-Za-z_][\w.]*(?::[A-Za-z_][\w.]*)?$/;
 

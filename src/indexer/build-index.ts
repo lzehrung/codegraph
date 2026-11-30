@@ -35,6 +35,7 @@ import { indexLanguagePolicyFor } from "./index-language-policies/index.js";
 import { primeCsharpNamespaceFacts, setCsharpNamespaceFactsReader } from "../util/resolution/csharp.js";
 import { primeJvmFileFacts, resolveJvmPackageImportPaths, setJvmFileFactsReader } from "../util/resolution/jvm.js";
 import { primePhpModuleImportNames, setPhpModuleImportNamesReader } from "../util/resolution/php-module-facts-cache.js";
+import { runWithProjectScanDiscovery } from "../util/resolution/project-symbols.js";
 import { loadTsconfigResolutionInputsFor } from "../util/resolution/tsconfig.js";
 import { resolveModuleSpecifierEdges } from "../graphs/edge-resolution.js";
 import { resolveSpecifierTargets } from "../util/resolution/specifier-targets.js";
@@ -2118,14 +2119,21 @@ async function cachedModulesWithMissingTargets(
   return missing;
 }
 
-/** Resolution probes read one file system snapshot per build: `runWithProbeCache` gives the build its own cache. */
+/**
+ * Resolution probes read one file system snapshot per build: `runWithProbeCache` gives the build its own cache, and
+ * `runWithProjectScanDiscovery` gives its project scans its own discovery context.
+ */
 function buildIndexFromFileListShared(
   projectRoot: string,
   rawFiles: readonly string[],
   opts?: BuildOptions,
   helperOpts?: BuildIndexHelperOptions,
 ): Promise<ProjectIndex> {
-  return runWithProbeCache(() => buildIndexFromFileListInProbeCache(projectRoot, rawFiles, opts, helperOpts));
+  return runWithProbeCache(() =>
+    runWithProjectScanDiscovery(helperOpts?.discoveryContext, () =>
+      buildIndexFromFileListInProbeCache(projectRoot, rawFiles, opts, helperOpts),
+    ),
+  );
 }
 
 async function buildIndexFromFileListInProbeCache(
@@ -3217,11 +3225,17 @@ export function buildProjectIndexIncremental(
   if (!repositoryAnchorMemoActive()) {
     return runWithRepositoryAnchorMemo(() => buildProjectIndexIncremental(projectRoot, rawOpts));
   }
-  return runWithProbeCache(() => buildProjectIndexIncrementalInProbeCache(projectRoot, rawOpts));
+  const discoveryContext = rawOpts?.discoveryContext ?? createProjectDiscoveryContext(projectRoot);
+  return runWithProbeCache(() =>
+    runWithProjectScanDiscovery(discoveryContext, () =>
+      buildProjectIndexIncrementalInProbeCache(projectRoot, discoveryContext, rawOpts),
+    ),
+  );
 }
 
 async function buildProjectIndexIncrementalInProbeCache(
   projectRoot: string,
+  discoveryContext: ProjectDiscoveryContext,
   rawOpts?: IncrementalBuildOptions,
 ): Promise<ProjectIndex> {
   assertNativeRequiredAvailable();
@@ -3229,7 +3243,6 @@ async function buildProjectIndexIncrementalInProbeCache(
     ...rawOpts,
     progressStartedAt: rawOpts?.progressStartedAt ?? performance.now(),
   };
-  const discoveryContext = opts.discoveryContext ?? createProjectDiscoveryContext(projectRoot);
   const discoveryTimings = opts.report ? (opts.report.timings ??= {}) : undefined;
   resetTransientBuildTimings(discoveryTimings);
   await recordTimedBuildStep(discoveryTimings, "file-identity", () =>
