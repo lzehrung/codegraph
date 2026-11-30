@@ -1,0 +1,1 @@
+Detailed graph file units read only the base graph and their own writes, so a typeof import() call to another file's function-valued constant gets no call edge in any file order.

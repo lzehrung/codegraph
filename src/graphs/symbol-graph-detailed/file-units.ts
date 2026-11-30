@@ -13,21 +13,15 @@ import type { ReceiverMemberScope } from "./receiver-types.js";
  * Per-file units of the detailed symbol graph build.
  *
  * A file's passes write every fact they produce into that file's unit instead of into the graph: new nodes, node
- * properties, edges, receiver candidates, and the side tables the global phase reads. The assembly replays each unit
- * as soon as its passes finish, in `index.byFile` order, so the passes of a later file read exactly the graph that the
- * files before it produced, and a unit reads its own writes through {@link FileUnitWriter}. Each collection of a unit
- * keeps its writes in the order the passes made them. Writes to different collections never depend on each other, so
- * replaying collection by collection equals replaying one interleaved log, including node and map key order.
+ * properties, edges, receiver candidates, and the side tables the global phase reads. The passes read the base graph,
+ * the index, and their own unit's writes through {@link FileUnitWriter}, never another unit's writes, so a unit is the
+ * same whichever units were built or replayed before it. The assembly replays each unit as soon as its passes finish,
+ * in `index.byFile` order. Each collection of a unit keeps its writes in the order the passes made them. Writes to
+ * different collections never depend on each other, so replaying collection by collection equals replaying one
+ * interleaved log, including node and map key order.
  */
 
 type EdgeSite = NonNullable<SymbolEdge["site"]>;
-
-/**
- * A read whose answer depends on a fact that another file's unit writes, so on whether that file sorts earlier:
- * - `callable-flag`: whether a definition of another file holds a function, which that file's unit proves.
- * - `callable-name-set`: whether a name no indexed function carries was proven callable by an earlier file.
- */
-export type FileUnitHazard = "callable-flag" | "callable-name-set";
 
 export type PythonMemberAccessResolver = (node: SyntaxNodeLike) => Promise<SymbolDef | null>;
 
@@ -47,7 +41,7 @@ type CallableNameNote = {
 export type FileUnit = {
   file: string;
   fileKey: string;
-  /** Nodes the graph did not hold when the passes first named them. */
+  /** Nodes the base graph does not hold, each where the passes first named it. */
   newNodes?: Map<string, SymbolNode>;
   nodePatches?: Map<string, NodePatch>;
   /** One recorded edge per position: its ends, label, and site. */
@@ -74,8 +68,6 @@ export type FileUnit = {
   skippedSyntaxTree?: true;
   /** What a failing pass threw; the writes made before it stay in the unit. */
   failure?: { error: unknown };
-  /** The reads of the unit whose answers depend on whether another file sorts earlier. */
-  hazards?: Set<FileUnitHazard>;
 };
 
 export type CallableNames = {
@@ -88,7 +80,8 @@ export type CallableNames = {
 
 /**
  * The names a receiver call is tested against: built on first use from every indexed function, then grown by the
- * names units prove callable (function-valued bindings, whose locals index as variables).
+ * names units prove callable (function-valued bindings, whose locals index as variables). Those proofs replay with
+ * their units, so a unit reads only indexed function names; the global phase reads every name.
  */
 export class CallableNameTable {
   private names: CallableNames | undefined;
@@ -140,6 +133,8 @@ export class DetailedGraphAssembly {
   private readonly added = new Set<string>();
   private edgeCount = 0;
   omittedEdges = 0;
+  /** Nodes that replayed units added; every other node is the base graph's. */
+  private readonly unitNodeIds = new Set<string>();
   /** Receiver calls whose target needs the completed graph; resolved after every module. */
   readonly receiverCalls: ReceiverCallCandidate[] = [];
   /** Proven static or instance scope for callable members, keyed by graph node id. */
@@ -225,10 +220,27 @@ export class DetailedGraphAssembly {
     this.edgeCount = this.edges.length;
   }
 
-  /** Applies every write of `unit` to the graph and its side tables, in the order its passes made them. */
+  /** Whether the base graph holds node `id`. */
+  hasBaseNode(id: string): boolean {
+    return this.nodes.has(id) && !this.unitNodeIds.has(id);
+  }
+
+  /** The base graph's node `id`, never one that only a unit added. */
+  baseNode(id: string): SymbolNode | undefined {
+    return this.unitNodeIds.has(id) ? undefined : this.nodes.get(id);
+  }
+
+  /**
+   * Applies every write of `unit` to the graph and its side tables, in the order its passes made them. The graph gets
+   * its own copy of what later units change (new nodes, member sets), so a replay leaves the unit as it was.
+   */
   replay(unit: FileUnit): void {
     if (unit.newNodes) {
-      for (const [id, node] of unit.newNodes) if (!this.nodes.has(id)) this.nodes.set(id, node);
+      for (const [id, node] of unit.newNodes) {
+        if (this.nodes.has(id)) continue;
+        this.nodes.set(id, { ...node });
+        this.unitNodeIds.add(id);
+      }
     }
     if (unit.nodePatches) {
       for (const [id, patch] of unit.nodePatches) {
@@ -248,7 +260,7 @@ export class DetailedGraphAssembly {
       for (const [ownerId, memberIds] of unit.sharedOwnerAccessibleMembers) {
         const accessible = this.sharedOwnerAccessibleMembers.get(ownerId);
         if (!accessible) {
-          this.sharedOwnerAccessibleMembers.set(ownerId, memberIds);
+          this.sharedOwnerAccessibleMembers.set(ownerId, new Set(memberIds));
           continue;
         }
         for (const memberId of memberIds) accessible.add(memberId);
@@ -297,9 +309,10 @@ function mergeSet<T>(target: Set<T>, source: ReadonlySet<T> | undefined): void {
 }
 
 /**
- * Collects one file's unit while its passes run. Reads answer from the graph the earlier units replayed into and from
- * this unit's own writes, as an in-place build would. {@link finish} hands the unit over; a per-file closure that
- * outlives the passes then holds no writes.
+ * Collects one file's unit while its passes run. Reads answer from the base graph and from this unit's own writes,
+ * never from another unit's: a node only another unit added is not there yet, and only a file's own unit proves its
+ * callable bindings and the members its shared owners can use. Units patch the kind of their own file's nodes only.
+ * {@link finish} hands the unit over; a per-file closure that outlives the passes then holds no writes.
  */
 export class FileUnitWriter {
   private current: FileUnit | undefined;
@@ -318,7 +331,7 @@ export class FileUnitWriter {
     return unit;
   }
 
-  /** The id of `def`'s node, which the unit adds when neither the graph nor the unit holds it yet. */
+  /** The id of `def`'s node, which the unit adds when neither the base graph nor the unit holds it yet. */
   ensureNode(def: SymbolDef): string {
     const id = defNodeId(def);
     if (!this.hasNode(id)) (this.unit().newNodes ??= new Map()).set(id, nodeForDef(def));
@@ -326,7 +339,7 @@ export class FileUnitWriter {
   }
 
   hasNode(id: string): boolean {
-    return this.assembly.nodes.has(id) || !!this.current?.newNodes?.has(id);
+    return this.assembly.hasBaseNode(id) || !!this.current?.newNodes?.has(id);
   }
 
   nodeKind(id: string): SymbolNodeKind | undefined {
@@ -351,12 +364,13 @@ export class FileUnitWriter {
     this.patch(id).callable = true;
   }
 
-  /** Whether the node of `def`, which is not a function, was proven to hold one. */
+  /**
+   * Whether the node of `def`, which is not a function, was proven to hold one. Only the unit of a definition's own
+   * file proves its binding, so a definition of another file never counts.
+   */
   definitionIsProvenCallable(def: SymbolDef): boolean {
-    // Only the unit of the definition's own file proves its binding, so another file's answer depends on file order.
-    if (fileIdentityKey(def.file) !== this.unit().fileKey) this.recordHazard("callable-flag");
-    const id = defNodeId(def);
-    return !!this.unit().nodePatches?.get(id)?.callable || !!this.node(id)?.callable;
+    const unit = this.unit();
+    return fileIdentityKey(def.file) === unit.fileKey && !!unit.nodePatches?.get(defNodeId(def))?.callable;
   }
 
   recordEdge(fromId: string, toId: string, label?: string, site?: EdgeSite): void {
@@ -383,11 +397,9 @@ export class FileUnitWriter {
     (this.unit().sharedOwnerAnchors ??= new Map()).set(ownerId, anchorId);
   }
 
+  /** Whether this unit recorded the members `ownerId` can use; only the owner's own file records them. */
   hasSharedOwnerAccessibleMembers(ownerId: string): boolean {
-    return (
-      this.assembly.sharedOwnerAccessibleMembers.has(ownerId) ||
-      !!this.unit().sharedOwnerAccessibleMembers?.has(ownerId)
-    );
+    return !!this.unit().sharedOwnerAccessibleMembers?.has(ownerId);
   }
 
   /** Records `memberIds` as usable by `ownerId`; the owner gets an entry even when the list is empty. */
@@ -431,13 +443,12 @@ export class FileUnitWriter {
     (this.unit().callableNameNotes ??= []).push({ name, caseInsensitive, normalizeIdentifier });
   }
 
-  /** Whether an indexed function, or a binding proven callable so far, has exactly this name. */
+  /** Whether an indexed function, or a binding this unit proved callable, has exactly this name. */
   mayNameCallable(name: string): boolean {
-    const names = this.assembly.callableNames;
-    if (names.indexedFunctionNamed(name)) return true;
-    if (this.unit().callableNameNotes?.some((note) => note.name === name)) return true;
-    this.recordHazard("callable-name-set");
-    return names.ensure().exact.has(name);
+    return (
+      this.assembly.callableNames.indexedFunctionNamed(name) ||
+      !!this.unit().callableNameNotes?.some((note) => note.name === name)
+    );
   }
 
   setPythonMemberAccessResolver(resolver: PythonMemberAccessResolver): void {
@@ -458,7 +469,7 @@ export class FileUnitWriter {
   }
 
   private node(id: string): SymbolNode | undefined {
-    return this.assembly.nodes.get(id) ?? this.current?.newNodes?.get(id);
+    return this.assembly.baseNode(id) ?? this.current?.newNodes?.get(id);
   }
 
   private patch(id: string): NodePatch {
@@ -469,9 +480,5 @@ export class FileUnitWriter {
       patches.set(id, patch);
     }
     return patch;
-  }
-
-  private recordHazard(hazard: FileUnitHazard): void {
-    (this.unit().hazards ??= new Set()).add(hazard);
   }
 }

@@ -104,7 +104,7 @@ import {
 } from "./symbol-graph-detailed/receiver-calls.js";
 import { startDetailedGraphDebug, type DetailedGraphBuildDebug } from "./detailed-graph-debug.js";
 
-type BuildDetailedSymbolGraphOptions = {
+export type BuildDetailedSymbolGraphOptions = {
   scope?: "all" | "imported";
   files?: Set<FileId>;
   maxEdges?: number;
@@ -244,8 +244,8 @@ function scanCallableNames(
 }
 
 /**
- * What every file's passes read besides the index and the graph the earlier files' units built: the build's options,
- * per-file tables, and memos.
+ * What every file's passes read besides the index and the base graph: the build's options, per-file tables, and memos.
+ * A memo's entry is the same whichever file computes it first.
  */
 type FileUnitInputs = {
   index: ProjectIndex;
@@ -273,18 +273,64 @@ export async function buildSymbolGraphDetailed(
 ): Promise<DetailedSymbolGraph> {
   // Debug measurements (`detailed-graph-debug.ts`) exist only while their environment flags are set.
   const debug = startDetailedGraphDebug();
-  if (!debug) return await buildDetailedGraph(index, opts, undefined);
+  if (!debug) return await buildDetailedGraph(index, opts, undefined, undefined);
   try {
-    return await buildDetailedGraph(index, opts, debug);
+    return await buildDetailedGraph(index, opts, debug, undefined);
   } finally {
     debug.close();
   }
+}
+
+/**
+ * Test only: the order in which {@link buildSymbolGraphDetailedWithUnitOrder} builds the file units. `reverse` and
+ * `shuffle` (a permutation drawn from `seed`) replay each unit into a second graph as soon as it is built, as the
+ * build does, so a unit's passes run after the units built before it; `independent` builds every unit against the
+ * base graph alone.
+ */
+export type FileUnitBuildOrder = { kind: "reverse" } | { kind: "shuffle"; seed: number } | { kind: "independent" };
+
+/**
+ * Test only: {@link buildSymbolGraphDetailed} with its file units built in `order`, then replayed in `index.byFile`
+ * order. A unit reads no other unit's writes, so the graph must equal the one the build returns.
+ */
+export async function buildSymbolGraphDetailedWithUnitOrder(
+  index: ProjectIndex,
+  order: FileUnitBuildOrder,
+  opts?: BuildDetailedSymbolGraphOptions,
+): Promise<DetailedSymbolGraph> {
+  const debug = startDetailedGraphDebug();
+  try {
+    return await buildDetailedGraph(index, opts, debug, order);
+  } finally {
+    debug?.close();
+  }
+}
+
+/** The modules in the order `order` builds their units. */
+function unitBuildOrder(modules: readonly ModuleIndex[], order: FileUnitBuildOrder): ModuleIndex[] {
+  if (order.kind === "independent") return [...modules];
+  if (order.kind === "reverse") return [...modules].reverse();
+  // Fisher-Yates over mulberry32, so the seed alone reproduces the order.
+  let state = order.seed >>> 0;
+  const random = (): number => {
+    state = (state + 0x6d2b79f5) >>> 0;
+    let mixed = Math.imul(state ^ (state >>> 15), state | 1);
+    mixed ^= mixed + Math.imul(mixed ^ (mixed >>> 7), mixed | 61);
+    return ((mixed ^ (mixed >>> 14)) >>> 0) / 4294967296;
+  };
+  const shuffled = [...modules];
+  for (let position = shuffled.length - 1; position > 0; position -= 1) {
+    const other = Math.floor(random() * (position + 1));
+    [shuffled[position], shuffled[other]] = [shuffled[other]!, shuffled[position]!];
+  }
+  return shuffled;
 }
 
 async function buildDetailedGraph(
   index: ProjectIndex,
   opts: BuildDetailedSymbolGraphOptions | undefined,
   debug: DetailedGraphBuildDebug | undefined,
+  unitOrder: FileUnitBuildOrder | undefined,
 ): Promise<DetailedSymbolGraph> {
   assertNativeRequiredAvailable();
   const fileSupports = new Map<string, LanguageSupport | undefined>();
@@ -313,12 +359,8 @@ async function buildDetailedGraph(
   // so a scoped graph that has no receiver calls pays no allocation cost.
   const callableNames = new CallableNameTable(() => scanCallableNames(index, supportForIndexedFile));
   const assembly = new DetailedGraphAssembly(maxEdges, hasPhpModules, callableNames, opts?.logLevel);
-  await assembleBaseGraph(
-    index,
-    opts?.files ? { files: opts.files } : undefined,
-    assembly.nodes,
-    assembly.pushBaseEdge,
-  );
+  const baseGraphOptions = opts?.files ? { files: opts.files } : undefined;
+  await assembleBaseGraph(index, baseGraphOptions, assembly.nodes, assembly.pushBaseEdge);
   debug?.enterStage("files");
   const { nodes, edges } = assembly;
 
@@ -441,14 +483,25 @@ async function buildDetailedGraph(
     mayNameFreeFunction: (name: string): boolean => callableNames.ensure().free.has(name),
     pythonReceiverResolutionCache: undefined,
   };
-  // Each file's unit replays as soon as its passes finish, so the next file's passes read the graph the files before
-  // it built, in `index.byFile` order.
-  for (const indexedModule of index.byFile.values()) {
-    debug?.beginFile(indexedModule.file);
-    const unit = await buildFileUnit(unitInputs, indexedModule, assembly);
-    if (!unit) continue;
-    assembly.replay(unit);
-    debug?.countUnitHazards(unit.hazards);
+  // Each file's unit replays as soon as its passes finish, in `index.byFile` order. A unit reads only the base graph,
+  // the index, and its own writes, so the order its passes run in does not change the graph.
+  if (unitOrder) {
+    await buildFileUnitsInOrder(unitInputs, assembly, unitOrder, async () => {
+      const reading = new DetailedGraphAssembly(
+        maxEdges,
+        hasPhpModules,
+        new CallableNameTable(() => scanCallableNames(index, supportForIndexedFile)),
+        "silent",
+      );
+      await assembleBaseGraph(index, baseGraphOptions, reading.nodes, reading.pushBaseEdge);
+      return reading;
+    });
+  } else {
+    for (const indexedModule of index.byFile.values()) {
+      debug?.beginFile(indexedModule.file);
+      const unit = await buildFileUnit(unitInputs, indexedModule, assembly);
+      if (unit) assembly.replay(unit);
+    }
   }
   const {
     receiverCalls,
@@ -765,9 +818,34 @@ async function buildDetailedGraph(
 }
 
 /**
- * Runs one file's passes against the graph that the earlier files' units built, and returns everything they wrote as
- * the file's unit: the writes of a pass that failed part way stay in it. `undefined` for a file the build's options
- * leave out.
+ * Test only: builds every file's unit in `order`, then replays the units into `assembly` in `index.byFile` order. The
+ * `reverse` and `shuffle` units run against a second graph that each finished unit replays into at once.
+ */
+async function buildFileUnitsInOrder(
+  inputs: FileUnitInputs,
+  assembly: DetailedGraphAssembly,
+  order: FileUnitBuildOrder,
+  createReadingAssembly: () => Promise<DetailedGraphAssembly>,
+): Promise<void> {
+  const modules = [...inputs.index.byFile.values()];
+  const reading = order.kind === "independent" ? undefined : await createReadingAssembly();
+  const units = new Map<ModuleIndex, FileUnit>();
+  for (const indexedModule of unitBuildOrder(modules, order)) {
+    inputs.debug?.beginFile(indexedModule.file);
+    const unit = await buildFileUnit(inputs, indexedModule, reading ?? assembly);
+    if (!unit) continue;
+    units.set(indexedModule, unit);
+    reading?.replay(unit);
+  }
+  for (const indexedModule of modules) {
+    const unit = units.get(indexedModule);
+    if (unit) assembly.replay(unit);
+  }
+}
+
+/**
+ * Runs one file's passes against the base graph, and returns everything they wrote as the file's unit: the writes of a
+ * pass that failed part way stay in it. `undefined` for a file the build's options leave out.
  */
 async function buildFileUnit(
   inputs: FileUnitInputs,

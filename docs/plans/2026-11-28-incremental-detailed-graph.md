@@ -1,9 +1,10 @@
 # Incremental detailed symbol graph (ROI item 15)
 
-Status: plan. Phases 0a and 0b are done: debug measurements of the detailed graph build (6.1), and the build split into
-per-file units plus an ordered assembly with an unchanged graph (6.3). Later phases have not started. Source: origin/main
-`d2ae6f0d`; section 6.3 cites the 0b code. Numbers marked "measured" come from section 6 or the
-[performance ROI analysis](2026-11-27-performance-roi.md); numbers marked "estimate" are inference.
+Status: plan. Phases 0a, 0b, and 0c are done: debug measurements of the detailed graph build (6.1), the build split into
+per-file units plus an ordered assembly with an unchanged graph (6.3), and units that read no other unit's writes (6.4).
+Later phases have not started. Source: origin/main `d1d611a5`; section 6.4 cites the 0c code. Numbers marked "measured"
+come from section 6 or the [performance ROI analysis](2026-11-27-performance-roi.md); numbers marked "estimate" are
+inference.
 
 ## Summary
 
@@ -326,15 +327,15 @@ requires.
 
 ## 6. Phased rollout
 
-| Phase | Separate reviewed PR                                                                                                                                    | Default      | Gain                                                                               | Measure first          |
-| ----- | ------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------ | ---------------------------------------------------------------------------------- | ---------------------- |
-| 0a    | Debug phase timers, export-cut counter (M5)                                                                                                             | n/a          | None                                                                               | M1-M5                  |
-| 0b    | Units plus assembly, byte-identical; differential against the base build on every corpus                                                                | On           | None (at most +2% CPU)                                                             | Paired `graph`         |
-| 0c    | Hazards 1, 2, 10, 11 fixed and hazard 8 audited; epoch; snapshot diff classified                                                                        | On           | None                                                                               | `graph:snapshot` diff  |
-| 1     | Recorder, keys, recording memos (hazard 9), history flag (hazards 7, 8), registry audit, shadow compare, matrix, seeds; incremental runs only in shadow | Off          | None                                                                               | Cold gate              |
-| 2     | Memory-session incremental for TS, TSX, JS, SFC, Python                                                                                                 | On for those | Django leaf edit about 19 s to 1.2-1.5 s; Hono 1.3 s to 0.2-0.3 s (estimates, 6.1) | M2 after               |
-| 3.x   | One PR per language: Go, Rust, Zig, C and C++, JVM, C#, Swift, PHP, Ruby, after keying its tables and a clean matrix                                    | Per language | Humanizer 5.5-10.7 s to 0.4-1.3 s (estimate, 6.1)                                  | Per corpus             |
-| 4     | Persisted units store; optional background precompute                                                                                                   | On           | New process after an edit skips the full rebuild                                   | Store size, write time |
+| Phase | Separate reviewed PR                                                                                                                                                                                      | Default      | Gain                                                                               | Measure first          |
+| ----- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------ | ---------------------------------------------------------------------------------- | ---------------------- |
+| 0a    | Debug phase timers, export-cut counter (M5)                                                                                                                                                               | n/a          | None                                                                               | M1-M5                  |
+| 0b    | Units plus assembly, byte-identical; differential against the base build on every corpus                                                                                                                  | On           | None (at most +2% CPU)                                                             | Paired `graph`         |
+| 0c    | Hazards 1, 2, 11 fixed, hazard 10 confirmed order-independent, hazard 8 audited; epoch; snapshot diff classified                                                                                          | On           | None                                                                               | `graph:snapshot` diff  |
+| 1     | Recorder, keys, recording memos (hazard 9), history flag (hazards 7, 8), Python receiver targets inside units (hazard 10), registry audit, shadow compare, matrix, seeds; incremental runs only in shadow | Off          | None                                                                               | Cold gate              |
+| 2     | Memory-session incremental for TS, TSX, JS, SFC, Python                                                                                                                                                   | On for those | Django leaf edit about 19 s to 1.2-1.5 s; Hono 1.3 s to 0.2-0.3 s (estimates, 6.1) | M2 after               |
+| 3.x   | One PR per language: Go, Rust, Zig, C and C++, JVM, C#, Swift, PHP, Ruby, after keying its tables and a clean matrix                                                                                      | Per language | Humanizer 5.5-10.7 s to 0.4-1.3 s (estimate, 6.1)                                  | Per corpus             |
+| 4     | Persisted units store; optional background precompute                                                                                                                                                     | On           | New process after an edit skips the full rebuild                                   | Store size, write time |
 
 ### 6.1 Phase 0a measurements
 
@@ -461,9 +462,9 @@ No rule asks for a plan change.
 - Not yet in a unit (Phase 1): content signature, module hash, name-table contributions, dependency keys, and the
   history flag. Hazard 10 is unchanged: the unit carries the Python resolver closure. Warnings and skips (hazard 11)
   now replay from the unit.
-- Reads of another unit's writes keep their answers and are recorded per unit (`FileUnitHazard`, counted under the
-  debug flags): `callable-flag` (hazard 1) and `callable-name-set` (hazard 2). Index-level memos (hazards 7 to 9)
-  are not recorded.
+- Reads of another unit's writes kept their answers and were recorded per unit (`FileUnitHazard`, counted under the
+  debug flags): `callable-flag` (hazard 1) and `callable-name-set` (hazard 2). Phase 0c removes both reads and the
+  counter (6.4). Index-level memos (hazards 7 to 9) are not recorded.
 
 Differential against the base build (main `4efc59a3`, `--threads 2 --native-threads 1`): nodes and edges in order with
 each object's key order, the alias table, the sidecar payload bytes and header (implementation fingerprint and snapshot
@@ -496,6 +497,79 @@ identity masked), `calls` both ways for 50 functions per corpus, and 30 Django r
 | Django    | 18,187 / 17,969 (-1.2%)       | 12,971 / 12,915      | 13,392 / 13,324 | 1,259.5 / 1,251.5     |
 | Hono      | 2,202 / 2,109 (-4.2%)         | 1,234 / 1,242        | 1,299 / 1,307   | 270.9 / 272.2         |
 | Humanizer | 7,734 / 7,782 (+0.6%)         | 5,206 / 5,158        | 5,346 / 5,293   | 430.8 / 431.0         |
+
+### 6.4 Phase 0c: order-independent units
+
+A file unit now reads only the base graph, the index, and its own writes (`FileUnitWriter` in
+`symbol-graph-detailed/file-units.ts`), so the units can be built in any order and still replay to one graph. Each read
+of another unit's writes was removed rather than recorded:
+
+- Hazard 1 (`callable-flag`): `definitionIsProvenCallable` answers only for a definition of the unit's own file, from
+  that unit's own proof (`file-units.ts:367-374`), so `isCallTarget` (`edge-passes.ts:958-966`) counts another file's
+  binding only when it is a function. A `typeof import()` member call to another file's function-valued constant gets
+  no `calls` edge (the approved conservative loss, listed in `docs/language-parity.md`); `goToDefinition` and
+  `findReferences` still resolve it. The proof of the assignment form needs the file's scope and name lookup, so a
+  pre-pass over every file would not be a cheap per-file fact.
+- Hazard 2 (`callable-name-set`): `mayNameCallable` reads indexed function names and the unit's own proofs
+  (`file-units.ts:446-452`). Other units' proofs still feed the global callable filter (`symbol-graph-detailed.ts:568`).
+- Two more reads, found by auditing the writer: `hasNode` and the node lookup answer from base graph nodes and the
+  unit's own new nodes (`file-units.ts:341-343,471-473`, through `hasBaseNode` and `baseNode` at `:223-231`), so every
+  unit adds the nodes the base graph lacks and replay keeps the first in file order. `hasSharedOwnerAccessibleMembers`
+  reads the unit's own writes (`:400-403`); only the owner's file writes them. Replay copies new nodes and member sets
+  (`:237-244,263`), so replaying a unit never changes it.
+- Hazard 10: the Python resolver reads what its own unit captured, the build's parse memo, the Python receiver cache,
+  and index memos, none of which another unit writes, and phase B calls it in candidate order after every unit has
+  replayed. The order check confirms it on Django's 24,090 Python instance receivers. Reusing a unit (Phase 2) still
+  needs the receiver targets computed inside the unit, because the closure holds its build's per-file context.
+- Hazard 11: done in 0b. The tests now also check one failure warning per build in every unit order.
+- The debug `unitHazards` counter is removed, since no read remains for it to count. On main, RuboCop recorded 912 and
+  Sinatra 69 `callable-name-set` reads; no corpus recorded `callable-flag`.
+- The epoch entry `detailed-graph-order-independent-units` invalidates saved graphs through the implementation
+  fingerprint; the sidecar format is unchanged, so its version stays 29.
+
+Hazard 8 audit of the caches a unit reads. "Order" means within one build; "history" means across queries that share
+one index, such as `goto` before the first detailed-graph call of a session.
+
+| Cache                                                                           | Key                                                                             | Can its answer depend on which files ran first?                                                                                                                                                                                                                                                                                                                            | Phase 1                                                                   |
+| ------------------------------------------------------------------------------- | ------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------- |
+| `index.exportCache` (`navigation-resolve.ts:405-520`)                           | module, options, name; `root\|` entries                                         | An uncut interior entry is a pure function of its key. A walk that cuts a star-export cycle caches only a root entry, and its answer depends on what earlier lookups cached (hazard 7): order and history. No build cut a walk, in any order, on the samples or the corpora.                                                                                               | History flag: a unit that cuts forces a full build                        |
+| C# owner chains (`navigation-goto.ts:4537-4777`)                                | file and container span                                                         | Chains are pure functions of their owner. A peek reads whether chains of its own file's containers exist, and inside a build only that file's unit creates them, so not on order. An earlier `goto` or `refs` can create a chain the warm loop skips (a container with no member-declaring local), and the peek then answers instead of deferring: history.                | Warm every container a peek can reach, or record the peek's presence read |
+| Python receiver cache (`navigation-goto.ts:6110-6117`, `python-owner.ts:37-48`) | class identity; class identity, member, two flags                               | No: every input is in the key, the loader is the build's one parse memo, and the cache lives for one build.                                                                                                                                                                                                                                                                | Recording memo (hazard 9)                                                 |
+| `sharedOwnerPeers` (`edge-passes.ts:588-604`)                                   | owner file and container span                                                   | No: only the owner file's unit reads or writes its keys, for one build.                                                                                                                                                                                                                                                                                                    | None                                                                      |
+| Base graph `exportResolutions` (`symbol-graph.ts:155-196`)                      | target, name, PHP role, fallback mode, JVM owner, static wildcard, same package | The key omits binding fields the lookup reads: `cNamespace` (C and C++ include copies) and `jvmPackageLanguageId` and `jvmPackageIncomplete` (JVM package wildcard copies). An importer whose binding differs only there gets the first importer's answer. A full build assembles base sections in file order, so its answers are fixed and unit order never reaches them. | Key by those fields before base sections are reused                       |
+| Build parse memo (`ownershipParsedContexts`)                                    | file                                                                            | Which parse object a unit gets can depend on order; its content cannot.                                                                                                                                                                                                                                                                                                    | None                                                                      |
+
+Order check: `buildSymbolGraphDetailedWithUnitOrder` in `symbol-graph-detailed.ts` (test only; the package does not
+export it) builds the units in reverse, in three seeded shuffles, and each against the base graph alone, then replays
+them in file order. Each build loads a fresh index. Graph bytes (nodes and edges in order with key order, the alias
+table, flags) and the debug build counts equal the file-order build in all six orders on every project:
+
+| Project                                       | Files | Nodes / edges     | Receiver candidates (callable) | Units with a cut walk |
+| --------------------------------------------- | ----: | ----------------- | ------------------------------ | --------------------: |
+| 77 sample and edge-corpus projects            |       | identical         | identical                      |                     0 |
+| Django                                        | 3,487 | 150,631 / 243,744 | 60,575 (26,633)                |                     0 |
+| Hono                                          |   515 | 20,708 / 6,172    | 348 (308)                      |                     0 |
+| Humanizer                                     | 2,525 | 28,722 / 13,436   | 540 (531)                      |                     0 |
+| Sinatra                                       |   167 | 2,379 / 3,821     | 54 (54)                        |                     0 |
+| RuboCop                                       | 2,248 | 22,163 / 25,342   | 156 (156)                      |                     0 |
+| gson                                          |   293 | 15,427 / 11,082   | 2,265 (2,255)                  |                     0 |
+| ripgrep                                       |   139 | 9,299 / 8,031     | 1,595 (1,422)                  |                     0 |
+| Ruby and JavaScript fixture, both file orders |     2 | 12 / 11           | 5 (5)                          |                     0 |
+
+- Differential against main `d1d611a5`: the file-order graph is byte-identical on all 77 projects and all corpora, so no
+  edge changed, and `graph:snapshot:check` and `answers:snapshot:check` pass unchanged. Only units changed: in the
+  fixture whose JavaScript file sorts first, the Ruby unit keeps 5 receiver candidates instead of 6, and the sixth never
+  produced an edge.
+- `tests/detailed-graph-units.test.ts` pins the callable-flag, callable-name-set, and node reads, each with a small
+  fixture whose order check fails when that read is put back. A shared-owner member set has only one writer, so no
+  fixture can tell its two reads apart.
+- Cold detailed build, paired and interleaved medians of 5 rounds (CPU profile on, RSS sampled in the build window):
+
+| Corpus    | Process CPU, main / head (ms) | Main-thread CPU (ms) | Wall (ms)       | Window peak RSS (MiB) |
+| --------- | ----------------------------- | -------------------- | --------------- | --------------------- |
+| Django    | 17,968 / 17,985 (+0.1%)       | 12,747 / 12,842      | 13,109 / 13,178 | 1,251.0 / 1,251.2     |
+| Hono      | 2,062 / 2,031 (-1.5%)         | 1,245 / 1,239        | 1,299 / 1,303   | 268.6 / 272.5         |
+| Humanizer | 7,672 / 7,766 (+1.2%)         | 5,075 / 5,078        | 5,217 / 5,224   | 430.3 / 432.6         |
 
 ## 7. Decisions and remaining risks
 
