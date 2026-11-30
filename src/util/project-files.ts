@@ -28,10 +28,12 @@ import {
   isGitRepo,
   isGitTimeoutError,
   listGitExcludeFiles,
+  listGitIgnoredPaths,
   listGitStageSpecialPaths,
   listGitSubmoduleDirectories,
   listTrackedFiles,
   listUntrackedFiles,
+  rememberGitProjectRootIgnored,
   type GitDiscoveryCache,
 } from "./git.js";
 
@@ -496,6 +498,8 @@ class DiscoveryContext {
   readonly fileTextByPath = new Map<string, Promise<FileTextResult>>();
   readonly readdirCache = new Map<string, Promise<fs.Dirent[]>>();
   readonly globReaddir: DirentReaddir;
+  /** The listed directories below the project root that Git ignores; `undefined` when Git could not answer. */
+  ignoredListedDirectories: Promise<ReadonlySet<string> | undefined> | undefined;
 
   constructor(projectRoot: string) {
     this.projectRoot = projectRoot;
@@ -565,17 +569,30 @@ export async function readProjectDiscoveryFileText(
   throw new Error(`Failed to read ${filePath}: ${stringifyUnknown(result.error)}`);
 }
 
-async function sharedGitignoreIndex(
+function sharedGitignoreIndex(
   state: DiscoveryContext | undefined,
   cacheKey: string,
   load: () => Promise<GitignoreIndex>,
 ): Promise<GitignoreIndex> {
-  if (!state) return await load();
-  const cached = state.ignoreIndexByKey.get(cacheKey);
-  if (cached) return await cached;
-  const pending = load();
-  state.ignoreIndexByKey.set(cacheKey, pending);
-  return await pending;
+  if (!state) return load();
+  let pending = state.ignoreIndexByKey.get(cacheKey);
+  if (!pending) {
+    pending = load();
+    state.ignoreIndexByKey.set(cacheKey, pending);
+  }
+  return pending;
+}
+
+/**
+ * The key of `root`'s entries in `context`. The project root keeps its identity key, so source discovery, metadata
+ * discovery, and config hashing share its listing. Any other root is keyed by its exact spelling: its listing spells
+ * every path with it, and one build can name the same directory two ways (after a directory is renamed in case outside
+ * Git, tracked files keep the old spelling and untracked files take the new one).
+ */
+function rootEntryKey(context: DiscoveryContext, root: string): string {
+  const spelling = normalizePath(path.resolve(root));
+  const identity = fileIdentityKey(spelling);
+  return identity === fileIdentityKey(path.resolve(context.projectRoot)) ? identity : spelling;
 }
 
 function rememberGitCandidates(
@@ -584,7 +601,7 @@ function rememberGitCandidates(
   candidates: GitCandidateSet | null,
 ): void {
   if (!state) return;
-  const key = fileIdentityKey(root);
+  const key = rootEntryKey(state, root);
   if (state.gitCandidatesByRoot.has(key)) return;
   state.gitCandidatesByRoot.set(key, Promise.resolve(candidates));
 }
@@ -598,12 +615,185 @@ async function getSharedGitCandidates(
   const state = context;
   const gitCache = context?.git;
   if (!state) return await listGitCandidateFiles(root, logLevel, callbacks, gitCache);
-  const key = fileIdentityKey(root);
+  const key = rootEntryKey(state, root);
   const cached = state.gitCandidatesByRoot.get(key);
   if (cached) return await cached;
-  const pending = listGitCandidateFiles(root, logLevel, callbacks, gitCache);
+  const pending = deriveOrListGitCandidates(state, root, logLevel, callbacks);
   state.gitCandidatesByRoot.set(key, pending);
   return await pending;
+}
+
+async function deriveOrListGitCandidates(
+  context: DiscoveryContext,
+  root: string,
+  logLevel: LogLevel | undefined,
+  callbacks: DiscoveryWorkCallbacks | undefined,
+): Promise<GitCandidateSet | null> {
+  const derived = await deriveNestedGitCandidates(context, root).catch(() => undefined);
+  if (derived !== undefined) return derived;
+  return await listGitCandidateFiles(root, logLevel, callbacks, context.git);
+}
+
+/**
+ * Environment variables that fix the repository or work tree of every Git process, or end Git's search for a
+ * repository early. With one set, Git started below the project root need not find the repository Git started at the
+ * root finds.
+ */
+const GIT_REPOSITORY_ENVIRONMENT = ["GIT_DIR", "GIT_WORK_TREE", "GIT_CEILING_DIRECTORIES"] as const;
+
+function gitEnvironmentFixesRepository(): boolean {
+  return GIT_REPOSITORY_ENVIRONMENT.some((name) => process.env[name] !== undefined);
+}
+
+/**
+ * Whether `root` or a directory between it and `projectRoot` holds a `.git` entry: a submodule, nested repository, or
+ * linked worktree that Git started in `root` would use instead of the project root's repository.
+ */
+async function hasGitEntryBelowProjectRoot(projectRoot: string, root: string): Promise<boolean> {
+  let directory = root;
+  for (;;) {
+    try {
+      await fsp.lstat(path.join(directory, ".git"));
+      return true;
+    } catch (error) {
+      if (!isMissingPathError(error)) return true;
+    }
+    const parent = path.dirname(directory);
+    if (parent === directory) return true;
+    if (!isRelativePathInside(path.relative(projectRoot, parent))) return false;
+    directory = parent;
+  }
+}
+
+/** `directory` normalized with one trailing slash: the prefix of every path below it. */
+function directoryPrefix(directory: string): string {
+  const normalized = normalizePath(directory);
+  return normalized.endsWith("/") ? normalized : `${normalized}/`;
+}
+
+/** Every directory that holds a listed file below the directory spelled `prefix`, relative to it and spelled as listed. */
+function listedDirectories(prefix: string, files: readonly string[]): string[] {
+  const directories = new Set<string>();
+  for (const file of files) {
+    if (!file.startsWith(prefix)) continue;
+    let directory = file.slice(prefix.length);
+    for (let end = directory.lastIndexOf("/"); end > 0; end = directory.lastIndexOf("/")) {
+      directory = directory.slice(0, end);
+      if (directories.has(directory)) break;
+      directories.add(directory);
+    }
+  }
+  return Array.from(directories);
+}
+
+/**
+ * The listed directories below the project root that Git ignores, from one `git check-ignore` of all of them, asked
+ * only once a root below the project root could be derived; `undefined` when Git could not answer. It is the question
+ * the listing of each such root asks Git for that root alone.
+ */
+function ignoredListedDirectories(
+  context: DiscoveryContext,
+  projectRoot: string,
+  project: GitCandidateSet,
+): Promise<ReadonlySet<string> | undefined> {
+  if (!context.ignoredListedDirectories) {
+    const directories = listedDirectories(directoryPrefix(projectRoot), project.files);
+    context.ignoredListedDirectories = listGitIgnoredPaths(projectRoot, directories).catch(() => undefined);
+  }
+  return context.ignoredListedDirectories;
+}
+
+/** The run of sorted `paths` that start with `prefix`, as `[start, end)` indexes. */
+function sortedPrefixRange(paths: readonly string[], prefix: string): [number, number] {
+  let start = 0;
+  let end = paths.length;
+  while (start < end) {
+    const middle = (start + end) >>> 1;
+    if (paths[middle]! < prefix) start = middle + 1;
+    else end = middle;
+  }
+  end = start;
+  while (end < paths.length && paths[end]!.startsWith(prefix)) end += 1;
+  return [start, end];
+}
+
+const sortedListedFileKeys = new WeakMap<GitCandidateSet, readonly string[]>();
+
+function listedFileKeys(candidates: GitCandidateSet): readonly string[] {
+  let keys = sortedListedFileKeys.get(candidates);
+  if (!keys) {
+    keys = candidates.files.map(fileIdentityKey).sort();
+    sortedListedFileKeys.set(candidates, keys);
+  }
+  return keys;
+}
+
+/**
+ * Git's candidates for `root`, a directory below the context's project root, from the project root's listing in this
+ * context. Git started in `root` lists exactly those of the project root's files below it when it finds the same
+ * repository (no `.git` entry, file system boundary, Git environment variable, or submodule), `root` is spelled as the
+ * listing and the file system spell it with no other spelling listed, and Git does not ignore `root`; a root Git
+ * ignores is scanned instead.
+ *
+ * The derived set keeps the project root's ignore sources and index, which answer every path below `root` as `root`'s
+ * own would: only the rules on a path's own ancestor chain decide it. Its symlink candidates are the project root's;
+ * the listing screens only those below `root`. `undefined` when this is not proven or the project root is not listed
+ * yet, and the caller asks Git for `root` itself; `null` when neither directory is in a Git work tree.
+ */
+async function deriveNestedGitCandidates(
+  context: DiscoveryContext,
+  root: string,
+): Promise<GitCandidateSet | null | undefined> {
+  if (gitEnvironmentFixesRepository()) return undefined;
+  const projectRoot = path.resolve(context.projectRoot);
+  const projectPrefix = directoryPrefix(projectRoot);
+  const nestedRoot = path.resolve(root);
+  const listedNestedRoot = normalizePath(nestedRoot);
+  // Spelled below the project root exactly as the project root is: the ignored-directory check names directories so.
+  if (!listedNestedRoot.startsWith(projectPrefix)) return undefined;
+  const listedSpelling = listedNestedRoot.slice(projectPrefix.length);
+  const listing = context.gitCandidatesByRoot.get(rootEntryKey(context, projectRoot));
+  if (!listing) return undefined;
+  if (await hasGitEntryBelowProjectRoot(projectRoot, nestedRoot)) return undefined;
+  const project = await listing;
+  if (!project) return (await isGitRepo(projectRoot, context.git)) ? undefined : null;
+  // The first ignore root is the repository; each other one is a submodule, listed by its own repository.
+  if (project.gitignoreRoots.length > 1) return undefined;
+  const [nestedStat, projectStat, realNestedRoot, realProjectRoot] = await Promise.all([
+    fsp.stat(nestedRoot),
+    fsp.stat(projectRoot),
+    fsp.realpath(nestedRoot),
+    fsp.realpath(projectRoot),
+  ]);
+  // Git's search for a repository stops at a file system boundary.
+  if (nestedStat.dev !== projectStat.dev) return undefined;
+  // Git checks whether it ignores `root` as the file system spells it, and the files below it as Git lists them.
+  if (normalizePath(realNestedRoot) !== `${directoryPrefix(realProjectRoot)}${listedSpelling}`) return undefined;
+  const [start, end] = sortedPrefixRange(project.files, `${listedNestedRoot}/`);
+  const [keyStart, keyEnd] = sortedPrefixRange(listedFileKeys(project), `${fileIdentityKey(nestedRoot)}/`);
+  // Another spelling of `root` names more listed files: Git started in `root` lists them with its spelling, or not.
+  if (keyEnd - keyStart !== end - start) return undefined;
+  // With nothing listed below it, Git's answer for whether it ignores `root` is not known.
+  if (end === start) return undefined;
+  const ignoredDirectories = await ignoredListedDirectories(context, projectRoot, project);
+  if (!ignoredDirectories) return undefined;
+  if (ignoredDirectories.has(listedSpelling)) {
+    rememberGitProjectRootIgnored(context.git, realNestedRoot);
+    return undefined;
+  }
+  context.ignoreIndexByKey.set(
+    `git:${rootEntryKey(context, nestedRoot)}`,
+    sharedGitignoreIndex(context, `git:${rootEntryKey(context, projectRoot)}`, () =>
+      buildGitignoreIndex(project.gitignoreFiles, project.gitignoreRoots, project.gitignoreAliases, context),
+    ),
+  );
+  return {
+    files: project.files.slice(start, end),
+    symlinkCandidatePaths: project.symlinkCandidatePaths,
+    gitignoreFiles: project.gitignoreFiles,
+    gitignoreRoots: project.gitignoreRoots,
+    gitignoreAliases: project.gitignoreAliases,
+  };
 }
 
 function gitExcludeListOptions(
@@ -1131,7 +1321,7 @@ async function loadDiscoveryIgnoreState(
   }
   let gitignoreIndex = EMPTY_GITIGNORE_INDEX;
   if (useGitignore && gitCandidates) {
-    gitignoreIndex = await sharedGitignoreIndex(discovery, `git:${fileIdentityKey(root)}`, () =>
+    gitignoreIndex = await sharedGitignoreIndex(discovery, `git:${rootEntryKey(discovery, root)}`, () =>
       buildGitignoreIndex(
         gitCandidates.gitignoreFiles,
         gitCandidates.gitignoreRoots,
@@ -1143,7 +1333,7 @@ async function loadDiscoveryIgnoreState(
     const gitignoreRoot = options?.gitignoreRoot
       ? await ensureDirectoryReadable(options.gitignoreRoot, "Gitignore root")
       : root;
-    gitignoreIndex = await sharedGitignoreIndex(discovery, `fs:${fileIdentityKey(gitignoreRoot)}`, () =>
+    gitignoreIndex = await sharedGitignoreIndex(discovery, `fs:${rootEntryKey(discovery, gitignoreRoot)}`, () =>
       loadGitignoreIndexForRootAliases(gitignoreRoot, discovery),
     );
   }
@@ -1693,7 +1883,7 @@ async function discoverProjectFilesInternal(
       : undefined;
     let rootSafeMatches: string[];
     if (gitCandidates) {
-      const gitignoreIndex = await sharedGitignoreIndex(discovery, `git:${fileIdentityKey(root)}`, () =>
+      const gitignoreIndex = await sharedGitignoreIndex(discovery, `git:${rootEntryKey(discovery, root)}`, () =>
         buildGitignoreIndex(
           gitCandidates.gitignoreFiles,
           gitCandidates.gitignoreRoots,
