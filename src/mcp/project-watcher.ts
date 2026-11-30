@@ -3,6 +3,7 @@ import fsp from "node:fs/promises";
 import path from "node:path";
 import picomatch from "picomatch";
 import { AGENT_FRESHNESS_CHECK_INTERVAL_MS, type AgentFreshnessResult, type AgentSession } from "../agent/session.js";
+import { attachSessionChangeWatch, verifyWatchedFileEvent } from "../agent/watched-freshness.js";
 import { PROJECT_CACHE_DIRECTORY } from "../indexer/build-cache/location.js";
 import { isRelativePathInside } from "../util/discovery-path.js";
 import { errorMessage, isFileSystemErrorCode, isMissingPathError } from "../util/errors.js";
@@ -21,6 +22,10 @@ export const DEFAULT_MCP_WATCH_IDLE_MS = DEFAULT_MCP_STDIO_IDLE_TIMEOUT_MS;
 export const DEFAULT_MCP_WATCH_MIN_REFRESH_INTERVAL_MS = AGENT_FRESHNESS_CHECK_INTERVAL_MS;
 
 const MAX_WATCH_TIMER_MS = 2_147_483_647;
+
+// The number of the latest stretch of complete watching, counted across every watcher of the process, so that no two
+// stretches share a number.
+let lastCoverageStretch = 0;
 
 // What `checkFreshness` reports when it cannot verify the configuration (src/agent/session.ts). The session
 // retains its snapshot then, so the background refresh must not replace it.
@@ -62,6 +67,12 @@ export type ProjectWatcher = {
    * once the root directory exists, after the handle was lost with it.
    */
   refreshDirectories: () => Promise<void>;
+  /**
+   * The current stretch of watching that reports every change under the root, or undefined while there is none: on a
+   * platform or volume where an event can go missing (see `watchReportsEveryChange`), before the root handle opens,
+   * and after it closed. A handle that opens again begins a new stretch.
+   */
+  coverage: () => number | undefined;
   /** Closes every handle and cancels the pending settle timer. Safe to call twice. */
   close: () => void;
 };
@@ -70,9 +81,14 @@ export type ProjectWatcherOptions = {
   root: string;
   /**
    * Called synchronously for every event outside an ignored directory, for every watch error, and when a watched
-   * directory is removed.
+   * directory is removed. A change event that `verifyChange` took over calls it only once it turns out a change.
    */
   onChange: () => void;
+  /**
+   * Offered every change event that names a path outside an ignored directory, before `onChange`. True takes the event
+   * over: the callee calls `onChanged` if it turns out a change. False: the event is a change at once.
+   */
+  verifyChange?: ((file: string, onChanged: () => void) => boolean) | undefined;
   /** Called once, `debounceMs` after the last event. */
   onSettled: () => void;
   /** Discovered project files. Read only in per-directory mode. */
@@ -217,6 +233,23 @@ function collectWatchDirectories(root: string, files: readonly string[], isIgnor
 }
 
 /**
+ * True when the watch reports every change that the index can depend on, so that a quiet watch can stand in for the
+ * session's freshness scan. Only Windows qualifies: its one recursive handle reports each change below a local root,
+ * and a lost or overflowing handle arrives as an error, a `rename` that names the root, or a change without a name.
+ * - Linux and other platforms watch only the directories that hold listed files, so a file created in another directory
+ *   that already exists raises no event.
+ * - On macOS, FSEvents can drop events under load, and libuv does not pass that on. libuv also recreates its one
+ *   stream, missing the events in between, whenever a watch of the process opens or closes.
+ * - A root on a network share, WSL included (`\\wsl$`, or a mapped drive, whose physical path is the share), gets no
+ *   reliable change notification.
+ * - A cache directory moved into the project is ignored here, while discovery can list its files.
+ */
+function watchReportsEveryChange(root: string, platform: NodeJS.Platform, ignoresCacheDirectory: boolean): boolean {
+  if (platform !== "win32" || ignoresCacheDirectory) return false;
+  return !resolvePhysicalPath(root).startsWith("\\\\");
+}
+
+/**
  * Watches the project for file changes. Windows and macOS use one recursive handle on the root. Other platforms
  * use one non-recursive handle per directory that holds a listed file, because Node walks the whole tree for
  * `recursive: true` there, `node_modules` included, and can exhaust inotify watches.
@@ -227,8 +260,9 @@ function collectWatchDirectories(root: string, files: readonly string[], isIgnor
  * the directories above it, until its directory is removed. At most `MAX_RETAINED_DIRECTORIES` of them stay at once,
  * and the refresh closes the ones that were opened longest ago when more qualify. A handle that was lost with its
  * directory is closed (see `namesWatchedDirectory`), and `refreshDirectories` opens it again once the directory exists.
- * The watcher is a hint: a missed event costs speed, never correctness, because the session's pull check stays
- * the authority.
+ * On Windows with a local root, `coverage` lets the session skip its freshness scan while the watch is quiet (see
+ * `watchReportsEveryChange`). Everywhere else the watcher is a hint: a missed event costs speed, never correctness,
+ * because the session's pull check stays the authority.
  */
 export function startProjectWatcher(options: ProjectWatcherOptions): ProjectWatcher {
   const root = path.resolve(options.root);
@@ -238,6 +272,11 @@ export function startProjectWatcher(options: ProjectWatcherOptions): ProjectWatc
   const recursive = platform === "win32" || platform === "darwin";
   const watch: ProjectWatchFactory = options.watch ?? fs.watch;
   const log = options.log ?? ((message: string): void => console.error(message));
+  // Whether `coverage` can report a stretch at all. The matcher is the default one unless a cache directory lies in the
+  // project.
+  const reportsEveryChange = watchReportsEveryChange(root, platform, isIgnored !== isIgnoredPath);
+  // The root handle that began the current stretch of complete watching, and the stretch's number.
+  let coveringRoot: { handle: ProjectWatchHandle; stretch: number } | undefined;
   const handles = new Map<string, ProjectWatchHandle>();
   // Inode of a directory a per-directory watch was opened for. A later parent rename with the same inode is not a
   // replacement; a different inode, or no recorded inode, may be a directory that was removed and created again.
@@ -268,6 +307,18 @@ export function startProjectWatcher(options: ProjectWatcherOptions): ProjectWatc
     options.onChange();
     clearTimeout(debounceTimer);
     debounceTimer = startTimer(settle, debounceMs);
+  };
+
+  // What a change event that `verifyChange` took over reports once it turns out a change. One that ends after the
+  // watcher closed changes nothing: the next open counts as a change anyway.
+  const noteVerifiedChange = (): void => {
+    if (!closed) noteChange();
+  };
+
+  // True when `verifyChange` took over the change event that names `filename`.
+  const takenOverForVerification = (eventType: string, directory: string, filename: string): boolean => {
+    if (eventType !== "change" || !options.verifyChange) return false;
+    return options.verifyChange(path.join(directory, filename), noteVerifiedChange);
   };
 
   const closeHandle = (directory: string, handle: ProjectWatchHandle): void => {
@@ -328,6 +379,7 @@ export function startProjectWatcher(options: ProjectWatcherOptions): ProjectWatc
           return;
         }
         if (filename && isIgnored(prefix + filename)) return;
+        if (filename && takenOverForVerification(eventType, directory, filename)) return;
         noteChange();
         if (!recursive && eventType === "rename" && filename) {
           const child = path.join(directory, filename);
@@ -358,6 +410,7 @@ export function startProjectWatcher(options: ProjectWatcherOptions): ProjectWatc
       noteChange();
     });
     handles.set(directory, handle);
+    if (reportsEveryChange && directory === root) coveringRoot = { handle, stretch: ++lastCoverageStretch };
     if (!listedDirectories.has(directory)) retainedDirectories.add(directory);
     if (!recursiveWatch) {
       try {
@@ -566,6 +619,12 @@ export function startProjectWatcher(options: ProjectWatcherOptions): ProjectWatc
     closeAll();
   };
 
+  const coverage = (): number | undefined => {
+    if (!coveringRoot || closed || disabled) return undefined;
+    // An error, or a `rename` that named the root, closed the handle that began the stretch.
+    return handles.get(root) === coveringRoot.handle ? coveringRoot.stretch : undefined;
+  };
+
   if (recursive) {
     openDirectory(root, true);
   } else {
@@ -574,7 +633,7 @@ export function startProjectWatcher(options: ProjectWatcherOptions): ProjectWatc
       logFailureOnce(error);
     });
   }
-  return { refreshDirectories, close };
+  return { refreshDirectories, coverage, close };
 }
 
 export type WatchControllerOptions = {
@@ -627,10 +686,11 @@ export function assertMcpWatchMs(name: string, value: number | undefined): void 
 
 /**
  * Turns file events into background refreshes of an MCP-owned session.
- * - Every event clears the session's cached freshness result at once (`markChanged`). It also cancels the refresh
- *   and the rerun that an earlier burst scheduled, so that none starts while events still arrive. A refresh that
- *   already waits for its turn of `runExclusive` gives the turn up when it comes: the burst that the event belongs to
- *   starts its own refresh when it settles.
+ * - Every event clears the session's cached freshness result at once (`markChanged`), except a change event that the
+ *   session takes over to stat its file (`verifyWatchedFileEvent`), which counts only if the file changed. An event
+ *   also cancels the refresh and the rerun that an earlier burst scheduled, so that none starts while events still
+ *   arrive. A refresh that already waits for its turn of `runExclusive` gives the turn up when it comes: the burst that
+ *   the event belongs to starts its own refresh when it settles.
  * - A settled burst starts a refresh, no sooner than `minRefreshIntervalMs` after the previous one ended.
  * - One refresh runs at a time. A settled burst during it sets one rerun flag. Its freshness check, invalidation, and
  *   rebuild run in one turn of `runExclusive`, so they never overlap an explicit refresh or an artifact build. Every
@@ -642,6 +702,9 @@ export function assertMcpWatchMs(name: string, value: number | undefined): void 
  *   count over. A pause or `close` cancels a retry that has not started.
  * - After `idleMs` without `noteActivity` the watches close, and a refresh that waits for its turn gives it up. The
  *   next `noteActivity` reopens them and calls `markChanged`, so the pull check sees every edit made during the pause.
+ * - While the watcher reports every change under the root (Windows, a local root) and nothing it reported is still being
+ *   handled, the session answers its freshness checks without a scan (`attachSessionChangeWatch`). Every event that
+ *   counts, pause, lost handle, and refresh ends that until a scan or build that begins afterwards matches the disk again.
  * - `deferIdleUntil` keeps the watches open during startup work and starts a full idle interval after it settles.
  * - `close` ends the watching for good. The refresh that is running finishes, and so does every read of the file list
  *   that has started. `close` returns a promise for them, so that the owner of the session can release the session
@@ -680,6 +743,12 @@ export function createWatchController(session: AgentSession, options: WatchContr
   // Bumped when a watcher opens and when it pauses, so that a read of the file list that waited for its turn can tell
   // whether the watcher that asked for it is still the open one.
   let watcherToken = 0;
+
+  // True while nothing that the watcher reported is still being handled; see `AgentChangeWatch.settled`.
+  const settled = (): boolean => {
+    if (burstOpen || refreshTimer || activeRefresh || rerun) return false;
+    return !pendingRebuild && !refreshFailed;
+  };
 
   const scheduleRefresh = (): void => {
     if (refreshTimer) return;
@@ -850,6 +919,7 @@ export function createWatchController(session: AgentSession, options: WatchContr
       root: options.root,
       cacheDirectory: options.cacheDirectory,
       onChange,
+      verifyChange: (file, onChanged) => verifyWatchedFileEvent(session, file, onChanged),
       onSettled,
       listFiles: () => readFiles(token),
       debounceMs: options.debounceMs,
@@ -887,12 +957,14 @@ export function createWatchController(session: AgentSession, options: WatchContr
     if (!closed) {
       closed = true;
       pause();
+      attachSessionChangeWatch(session, undefined);
     }
     // Neither the refresh nor a read can be cancelled, and either writes to the session until it ends. Their failures
     // are logged where they happened, so none rejects here.
     await Promise.allSettled([activeRefresh, ...activeReads]);
   };
 
+  attachSessionChangeWatch(session, { coverage: () => watcher?.coverage(), settled });
   if (!options.startPaused) open();
   return { noteActivity, deferIdleUntil, close };
 }

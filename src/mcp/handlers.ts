@@ -51,6 +51,7 @@ import {
 import { mapLimit } from "../util/concurrency.js";
 import { assertRealPathCandidateWithinRoot, resolveProjectFile } from "../util/confined-file.js";
 import type { AgentFreshnessResult, AgentProjectSnapshot, AgentSession } from "../agent/session.js";
+import { runWithScannedFreshness, runWithWatchedFreshness } from "../agent/watched-freshness.js";
 import { SymbolKind } from "../indexer/types.js";
 import { DEFAULT_WORKSPACE_SYMBOL_LIMIT, MAX_WORKSPACE_SYMBOL_LIMIT } from "../indexer/workspace-symbols.js";
 import type { BuildOptions, FindReferencesResult, GoToResult } from "../indexer/types.js";
@@ -76,6 +77,7 @@ import {
   createMcpIndexReadiness,
   DEFAULT_MCP_INDEX_WAIT_MS,
   exploreNeeds,
+  McpIndexBuildingError,
   searchNeeds,
   type McpBuildProgress,
   type McpFollowUpNeeds,
@@ -499,19 +501,50 @@ function withIndexBudget(
 /**
  * Reports every tool call to the watcher, so its idle timer counts calls and a paused watcher resumes on the
  * next one. This wraps the handler set instead of `checkMcpFreshness` because tools such as `workspace_symbols`,
- * `calls`, and `get_file` reach the session's freshness check through their own `*WithSession` helpers.
+ * `calls`, and `get_file` reach the session's freshness check through their own `*WithSession` helpers. For the same
+ * reason the wrapper runs every tool that reads the index under `runWithWatchedFreshness`: a change that the watcher
+ * reports during a call that it answered without a scan runs the call once more, with the scan. `artifact_build`
+ * writes and runs once, so its check always scans; `refresh_index` rebuilds without a check.
  */
-function withToolActivity(handlers: CodegraphMcpHandlers, noteActivity: () => void): CodegraphMcpHandlers {
+function withToolActivity(
+  handlers: CodegraphMcpHandlers,
+  noteActivity: () => void,
+  session: AgentSession,
+): CodegraphMcpHandlers {
   return new Proxy(handlers, {
     get(target, property, receiver) {
       const value: unknown = Reflect.get(target, property, receiver);
       if (typeof value !== "function" || property === "dispose") return value;
-      return (...args: unknown[]): unknown => {
+      if (property === "refresh_index") {
+        return (...args: unknown[]): unknown => {
+          noteActivity();
+          return Reflect.apply(value, target, args);
+        };
+      }
+      return async (...args: unknown[]): Promise<unknown> => {
         noteActivity();
-        return Reflect.apply(value, target, args);
+        const run = async (): Promise<unknown> => {
+          const result: unknown = Reflect.apply(value, target, args);
+          return await result;
+        };
+        if (property === "artifact_build") return await runWithScannedFreshness(session, run);
+        return await runWithWatchedFreshness(session, run, {
+          signal: abortSignalOf(args),
+          // Past `mcpIndexWaitMs` the call answers `index_building`; running it again would only wait as long again.
+          rerunAfterError: (error) => !(error instanceof McpIndexBuildingError),
+        });
       };
     },
   });
+}
+
+/** A tool call's abort signal: the second argument of most handlers, or the `signal` of `query_sqlite`'s options. */
+function abortSignalOf(args: readonly unknown[]): AbortSignal | undefined {
+  for (const arg of args) {
+    if (arg instanceof AbortSignal) return arg;
+    if (isPlainRecord(arg) && arg.signal instanceof AbortSignal) return arg.signal;
+  }
+  return undefined;
 }
 
 export type CodegraphMcpResources = {
@@ -599,7 +632,7 @@ export function createCodegraphMcpResources(options: CodegraphMcpServerOptions):
           startPaused: warmup === "off",
         });
   return {
-    handlers: watcher ? withToolActivity(handlers, watcher.noteActivity) : handlers,
+    handlers: watcher ? withToolActivity(handlers, watcher.noteActivity, session) : handlers,
     session,
     closeWatcher: () => watcher?.close() ?? Promise.resolve(),
     startWarmup: () => {

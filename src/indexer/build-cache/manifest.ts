@@ -205,6 +205,8 @@ function manifestPathMaps(
 type ConfigHashResult = {
   hash: string;
   error?: string;
+  /** The files whose content the hash covers; empty when they could not be listed. */
+  files: readonly string[];
 };
 
 export function normalizeIndexedFileInputs(
@@ -361,11 +363,13 @@ export async function computeConfigHash(
     return {
       hash: hash.digest("hex"),
       ...(firstError ? { error: firstError } : {}),
+      files: collected.files,
     };
   } catch (error) {
     return {
       hash: "",
       error: `Failed to enumerate config files: ${stringifyUnknown(error)}`,
+      files: [],
     };
   }
 }

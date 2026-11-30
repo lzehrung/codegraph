@@ -1184,6 +1184,8 @@ export type IncrementalFilePlan = {
   retiredTrackedFiles: string[];
   /** The part of `workingTreeDiffFiles` Git cannot report on: submodule and flagged files, verified by stat. */
   hiddenChangeFiles: string[];
+  /** The files that the listing reaches through a symlink or junction: a directory link's files, or a file link. */
+  linkedFiles: string[];
 };
 
 export async function resolveIncrementalFilePlan(
@@ -1281,6 +1283,7 @@ export async function resolveIncrementalFilePlan(
       untrackedFiles,
       retiredTrackedFiles: hidden.retiredTrackedFiles,
       hiddenChangeFiles: hidden.files,
+      linkedFiles: linked.files,
     };
   } catch {
     // Any failure here (stale/missing manifest commit, transient Git error, ...) means

@@ -192,7 +192,7 @@ Existing `.codegraph-cache/` directories migrate automatically to `.codegraph/ca
 
 Disk search can also store normalized source and chunk text in SQLite, with two trigram indexes over it: the normalized text, and the same text without spaces, so a term that spans word boundaries is an index lookup, not a scan of every chunk. Each file's chunk text is one compressed block: ranking reads only the normalized text, and a search decompresses chunk text only for the snippets of the results it returns. A sidecar from an earlier schema version is emptied on first use and rebuilt from source, never read in its old layout. Treat that cache as sensitive derived source data; use `--cache off` to avoid it and stop codegraph before deletion.
 
-Long-lived sessions reuse only compatible state and refresh on drift. `codegraph init` can warm the disk cache, but index-backed commands do not require lifecycle initialization.
+Long-lived sessions reuse only compatible state and refresh on drift. An MCP server checks drift for index-backed tool calls with a Git listing and a metadata read of every indexed file, reusing a result for up to 5 seconds. On Windows with a local project root, its file watcher stands in for that check while it reports no change since the last check or rebuild that found the snapshot current; an event for an indexed file whose size and modification time are unchanged does not count. The check still runs at least once a minute for what the watcher cannot see. `codegraph init` can warm the disk cache, but index-backed commands do not require lifecycle initialization.
 
 ## Performance choices
 
