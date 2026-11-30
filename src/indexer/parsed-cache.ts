@@ -3,6 +3,7 @@ import fs from "node:fs";
 import fsp from "node:fs/promises";
 import { isMissingPathError } from "../util/errors.js";
 import { fileIdentityKey } from "../util/paths.js";
+import { logWithLevel, type LogLevel } from "../logging.js";
 import { detectSFCFramework } from "../languages/sfc.js";
 import type { NativeMatch, NativeSyntaxTree } from "../native/contracts.js";
 import { ProjectedSyntaxTree } from "../native/projected-tree.js";
@@ -16,8 +17,10 @@ import {
   syntaxProjectionLimitDetail,
   type ParsedFileContext,
 } from "./parse-context.js";
-import type { BuildOptions, ProjectIndex } from "./types.js";
+import type { BuildOptions, ImportBinding, ProjectIndex } from "./types.js";
 import type { ScopeIndex } from "./scope-types.js";
+import { scopeIndexWithImports } from "./scope-rebinding.js";
+import { fileGenerationIdentity, scopeModuleView } from "./file-generation-identity.js";
 import type { FileId } from "../types.js";
 /** Synchronous access to parsed files; loading providers retain misses for an async retry. */
 export type ParsedFileProvider = {
@@ -100,9 +103,23 @@ type CachedIdentifierSpellings = {
   bytes: number;
 };
 
+/** A scope from the previous generation, adopted once this generation proves the same module identity. */
+type CarriedScope = {
+  scope: ScopeIndex;
+  /** `fileGenerationIdentity(previous, file, "module")`. */
+  identity: string;
+  /** The previous module view's imports, which the scope's import bindings name by position. */
+  imports: readonly ImportBinding[];
+};
+
 type CachedParsedContext = {
   signature: string | undefined;
   signatureBytes: number;
+  /**
+   * The views come from a source proven to be the content this index recorded for the file: a build-time tree, or a
+   * query-time read that `readMatchesIndexedContent` accepted. Only proven views carry into a later generation.
+   */
+  proven: boolean;
   compact?: CompactSyntaxContext;
   parsed?: ParsedFileContext | undefined;
   identifierSpellings?: CachedIdentifierSpellings | undefined;
@@ -111,6 +128,10 @@ type CachedParsedContext = {
   identifierSpellingEstimateBytes?: number;
   unavailableReason?: string;
   unavailableFingerprint?: string;
+  /** The tree that the scope in `index.scopeCache` or `carriedScope` was built from, and its share of `liveBytes`. */
+  scopeTree?: SyntaxTreeLike | undefined;
+  scopeBytes?: number | undefined;
+  carriedScope?: CarriedScope | undefined;
   compactBytes: number;
   liveBytes: number;
 };
@@ -124,6 +145,8 @@ type QuerySourceIdentity = {
   signature: string | undefined;
   fingerprint: string;
   stale: boolean;
+  /** A read with this fingerprint was proven to be the content this index recorded (`readMatchesIndexedContent`). */
+  proven: boolean;
   verifiedStat?: string;
 };
 
@@ -241,6 +264,7 @@ function markQuerySourceStale(index: ProjectIndex, cache: QuerySyntaxCache, file
       signature: indexFileSignature(index, fileKey),
       fingerprint: "",
       stale: true,
+      proven: false,
     });
   }
   const entry = cache.entries.get(fileKey);
@@ -270,6 +294,58 @@ export function assertQuerySourceForIndex(index: ProjectIndex, file: string): vo
   assertQuerySourceCurrent(index, cache, fileKey, file, indexFileSignature(index, fileKey));
 }
 
+/**
+ * A Git blob id of `text`: SHA-1 of the blob header and the bytes, or SHA-256 in a repository that uses that object
+ * format, as the id's length tells.
+ */
+function gitBlobId(text: string, idLength: number): string {
+  const algorithm = idLength === 64 ? "sha256" : "sha1";
+  return createHash(algorithm)
+    .update(`blob ${Buffer.byteLength(text, "utf8")}\0`)
+    .update(text)
+    .digest("hex");
+}
+
+/** Every line feed of `source` follows a carriage return, so the text is the one CRLF form of its LF lines. */
+function hasOnlyCrlfLineBreaks(source: string): boolean {
+  for (let at = source.indexOf("\n"); at >= 0; at = source.indexOf("\n", at + 1)) {
+    if (source.charCodeAt(at - 1) !== 13) return false;
+  }
+  return true;
+}
+
+/**
+ * Whether `source` has the content signature that `gitSig` records (`fileSignature`): the raw size, and the blob id,
+ * which Git takes after converting CRLF line breaks to LF. Only uniformly CRLF text maps back to one source, so text
+ * with mixed line breaks must match the blob as it is.
+ */
+function sourceMatchesGitSignature(source: string, gitSig: string): boolean {
+  const separator = gitSig.indexOf(":");
+  if (separator < 0) return false;
+  const blobId = gitSig.slice(0, separator);
+  if (Buffer.byteLength(source, "utf8") !== Number(gitSig.slice(separator + 1))) return false;
+  if (gitBlobId(source, blobId.length) === blobId) return true;
+  const convertible = source.includes("\r\n") && hasOnlyCrlfLineBreaks(source);
+  return convertible && gitBlobId(source.replaceAll("\r\n", "\n"), blobId.length) === blobId;
+}
+
+/** The SHA-1 of the bytes that ends a strict filesystem signature. */
+const STRICT_SIGNATURE_HASH = /:([0-9a-f]{40})$/;
+
+/**
+ * Whether a source is the content `index` recorded for the file, by the content signature it recorded: the Git blob
+ * and raw size (`gitSig`), else the SHA-1 of the bytes that ends a strict `sig`. Other signatures prove nothing, nor
+ * does a source whose bytes are not UTF-8.
+ */
+function readMatchesIndexedContent(index: ProjectIndex, fileKey: string, source: string): boolean {
+  const file = index.byFile.get(fileKey)?.file ?? fileKey;
+  const entry = index.manifestEntries?.get(file);
+  if (!entry) return false;
+  if (entry.gitSig) return sourceMatchesGitSignature(source, entry.gitSig);
+  const hash = STRICT_SIGNATURE_HASH.exec(entry.sig)?.[1];
+  return !!hash && createHash("sha1").update(source).digest("hex") === hash;
+}
+
 function recordQuerySource(
   index: ProjectIndex,
   cache: QuerySyntaxCache,
@@ -283,8 +359,10 @@ function recordQuerySource(
   const fingerprint = createHash("sha256").update(source).digest("hex");
   const identity = cache.sourceIdentities.get(fileKey);
   if (identity && identity.fingerprint !== fingerprint) markQuerySourceStale(index, cache, fileKey, file);
+  // Every later read of this generation has the same fingerprint, so the first decides the proof.
   if (!identity && index.byFile.has(fileKey)) {
-    cache.sourceIdentities.set(fileKey, { signature, fingerprint, stale: false });
+    const proven = readMatchesIndexedContent(index, fileKey, source);
+    cache.sourceIdentities.set(fileKey, { signature, fingerprint, stale: false, proven });
   }
   return fingerprint;
 }
@@ -331,10 +409,13 @@ function rememberSyntaxProjectionLimit(
   fingerprint: string,
   reason: string,
 ): void {
+  // The reason holds only for a source with `fingerprint`, which every read of this generation has.
+  const proven = cache.sourceIdentities.get(fileKey)?.proven ?? false;
   const existing = cache.entries.get(fileKey);
   if (existing) {
     existing.signature = signature;
     existing.signatureBytes = retainedSignatureBytes(signature);
+    existing.proven = proven;
     existing.unavailableReason = reason;
     existing.unavailableFingerprint = fingerprint;
     return;
@@ -342,6 +423,7 @@ function rememberSyntaxProjectionLimit(
   cache.entries.set(fileKey, {
     signature,
     signatureBytes: retainedSignatureBytes(signature),
+    proven,
     compactBytes: 0,
     liveBytes: 0,
     unavailableReason: reason,
@@ -514,6 +596,14 @@ function evictIdentifierSpellings(cache: QuerySyntaxCache, fileKey: string, entr
   cache.liveBytes -= table.bytes;
 }
 
+/** A scope belongs to the tree it was built from and goes with that tree's view. The caller recounts `liveBytes`. */
+function releaseScope(index: ProjectIndex, fileKey: string, entry: CachedParsedContext): void {
+  index.scopeCache.delete(fileKey);
+  entry.scopeTree = undefined;
+  entry.scopeBytes = undefined;
+  entry.carriedScope = undefined;
+}
+
 function evictLiveView(
   index: ProjectIndex,
   cache: QuerySyntaxCache,
@@ -528,7 +618,7 @@ function evictLiveView(
   }
   entry.identifierSpellingQueryTree = undefined;
   entry.parsed = undefined;
-  index.scopeCache.delete(fileKey);
+  releaseScope(index, fileKey, entry);
   if (!entry.compact) cache.entries.delete(fileKey);
 }
 
@@ -618,6 +708,7 @@ function retainParsedContext(
   fileKey: string,
   signature: string | undefined,
   parsed: ParsedFileContext,
+  proven: boolean,
 ): void {
   if (indexFileSignature(index, fileKey) !== signature) return;
   let entry = cache.entries.get(fileKey);
@@ -626,10 +717,12 @@ function retainParsedContext(
     entry = undefined;
   }
   if (!entry) {
-    entry = { signature, signatureBytes: retainedSignatureBytes(signature), compactBytes: 0, liveBytes: 0 };
+    entry = { signature, signatureBytes: retainedSignatureBytes(signature), proven, compactBytes: 0, liveBytes: 0 };
     cache.entries.set(fileKey, entry);
   }
   retainCompactContext(cache, entry, parsed);
+  // Every view of the entry now comes from `parsed`.
+  entry.proven = proven;
   if (entry.parsed !== parsed) {
     if (entry.identifierSpellings?.tree !== parsed.tree) evictIdentifierSpellings(cache, fileKey, entry);
     if (entry.liveBytes) cache.liveBytes -= entry.liveBytes;
@@ -637,19 +730,19 @@ function retainParsedContext(
     if (entry.identifierSpellingQueryTree !== parsed.tree) entry.identifierSpellingQueryTree = undefined;
     entry.liveBytes = projectedViewBytes(parsed) + (entry.identifierSpellings?.bytes ?? 0);
     cache.liveBytes += entry.liveBytes;
-    index.scopeCache.delete(fileKey);
+    releaseScope(index, fileKey, entry);
   }
   touchEntry(cache, fileKey, entry);
   trimQuerySyntaxCache(index, cache);
 }
 
-/** Register a synchronously parsed context after its source has been validated. */
+/** Register a context parsed from the source that `readQuerySourceForIndexSync` returned for `file`. */
 export function retainParsedContextForIndexSync(index: ProjectIndex, file: string, parsed: ParsedFileContext): void {
   const fileKey = fileIdentityKey(file);
   const cache = querySyntaxCacheFor(index);
   const signature = indexFileSignature(index, fileKey);
   assertQuerySourceCurrent(index, cache, fileKey, file, signature);
-  retainParsedContext(index, cache, fileKey, signature, parsed);
+  retainParsedContext(index, cache, fileKey, signature, parsed, cache.sourceIdentities.get(fileKey)?.proven ?? false);
 }
 
 function parsedContextFromCompact(compact: CompactSyntaxContext): ParsedFileContext {
@@ -678,7 +771,7 @@ function restoreParsedContext(
   entry.identifierSpellingQueryTree = undefined;
   entry.liveBytes = projectedViewBytes(parsed);
   cache.liveBytes += entry.liveBytes;
-  index.scopeCache.delete(fileKey);
+  releaseScope(index, fileKey, entry);
   touchEntry(cache, fileKey, entry);
   trimQuerySyntaxCache(index, cache);
   return parsed;
@@ -709,6 +802,57 @@ export function cachedParsedContextForIndexSync(index: ProjectIndex, file: strin
   return undefined;
 }
 
+/**
+ * The carried scope, rebound to this generation's imports, while its module identity holds. It belongs to the entry's
+ * live tree: every change of that tree releases it (`releaseScope`).
+ */
+function carriedScopeForGeneration(
+  index: ProjectIndex,
+  fileKey: string,
+  carried: CarriedScope,
+): ScopeIndex | undefined {
+  if (fileGenerationIdentity(index, fileKey, "module") !== carried.identity) return undefined;
+  const view = scopeModuleView(index, fileKey);
+  return view ? scopeWithImports(carried.scope, carried.imports, view.imports) : undefined;
+}
+
+/**
+ * A carried scope serves this generation only while the file's module identity is unchanged. Its import bindings then
+ * move to this generation's import objects, which lookups compare by identity.
+ */
+function adoptCarriedScope(
+  index: ProjectIndex,
+  cache: QuerySyntaxCache,
+  fileKey: string,
+  entry: CachedParsedContext,
+  carried: CarriedScope,
+): void {
+  entry.carriedScope = undefined;
+  const scope = carriedScopeForGeneration(index, fileKey, carried);
+  if (scope) {
+    index.scopeCache.set(fileKey, scope);
+    return;
+  }
+  const scopeBytes = entry.scopeBytes ?? 0;
+  entry.liveBytes -= scopeBytes;
+  cache.liveBytes -= scopeBytes;
+  entry.scopeTree = undefined;
+  entry.scopeBytes = undefined;
+}
+
+/** Positional import replacements are sound because equal module identities hash equal import lists. */
+function scopeWithImports(
+  scope: ScopeIndex,
+  previous: readonly ImportBinding[],
+  next: readonly ImportBinding[],
+): ScopeIndex | undefined {
+  if (previous.length !== next.length) return undefined;
+  if (previous.every((binding, position) => binding === next[position])) return scope;
+  const replacements = new Map<ImportBinding, ImportBinding>();
+  previous.forEach((binding, position) => replacements.set(binding, next[position]!));
+  return scopeIndexWithImports(scope, replacements);
+}
+
 /** Return a cached scope and refresh its owning query-view entry in the LRU. */
 export function cachedScopeIndexForIndex(index: ProjectIndex, file: string): ScopeIndex | undefined {
   const fileKey = fileIdentityKey(file);
@@ -718,6 +862,7 @@ export function cachedScopeIndexForIndex(index: ProjectIndex, file: string): Sco
   }
   if (cache) {
     const entry = cacheEntryFor(index, cache, fileKey, indexFileSignature(index, fileKey));
+    if (entry?.carriedScope) adoptCarriedScope(index, cache, fileKey, entry, entry.carriedScope);
     if (entry) touchEntry(cache, fileKey, entry);
   }
   return index.scopeCache.get(fileKey);
@@ -734,12 +879,20 @@ export function retainScopeIndexForIndex(
   const cache = querySyntaxCacheFor(index);
   const signature = indexFileSignature(index, fileKey);
   assertQuerySourceCurrent(index, cache, fileKey, file, signature);
+  let callerSourceProven = false;
   if (!cache.sourceIdentities.has(fileKey) && !index.parsed?.has(fileKey) && !detectSFCFramework(file)) {
     recordQuerySource(index, cache, fileKey, file, signature, parsed.source);
+    callerSourceProven = cache.sourceIdentities.get(fileKey)?.proven ?? false;
   }
   let entry = cacheEntryFor(index, cache, fileKey, signature);
   if (!entry) {
-    entry = { signature, signatureBytes: retainedSignatureBytes(signature), compactBytes: 0, liveBytes: 0 };
+    entry = {
+      signature,
+      signatureBytes: retainedSignatureBytes(signature),
+      proven: false,
+      compactBytes: 0,
+      liveBytes: 0,
+    };
     cache.entries.set(fileKey, entry);
   }
 
@@ -750,6 +903,10 @@ export function retainScopeIndexForIndex(
     const indexedParsed = index.parsed?.get(fileKey);
     const retainedIndexedParsed = indexedParsed?.tree === parsed.tree ? indexedParsed : undefined;
     retainedParsed = retainedIndexedParsed ?? parsed;
+    // A build-time tree is the parse that its module's facts came from. Another caller's parse is proven when its
+    // source was, or when it is the source of the entry's proven compact view again.
+    const sameProvenSource = entry.proven && entry.compact?.source === retainedParsed.source;
+    entry.proven = !!retainedIndexedParsed || callerSourceProven || sameProvenSource;
     retainCompactContext(cache, entry, retainedParsed);
     entry.parsed = retainedIndexedParsed ? undefined : retainedParsed;
   }
@@ -761,6 +918,9 @@ export function retainScopeIndexForIndex(
   entry.liveBytes = projectedViewBytes(retainedParsed) + scopeBytes + (entry.identifierSpellings?.bytes ?? 0);
   cache.liveBytes += entry.liveBytes;
   index.scopeCache.set(fileKey, scope);
+  entry.scopeTree = retainedParsed.tree;
+  entry.scopeBytes = scopeBytes;
+  entry.carriedScope = undefined;
   touchEntry(cache, fileKey, entry);
   trimQuerySyntaxCache(index, cache);
 }
@@ -830,7 +990,7 @@ export function ensureParsedContextForIndex(index: ProjectIndex, file: string): 
   const retained = index.parsed?.get(fileKey);
   if (retained) {
     const cache = querySyntaxCacheFor(index);
-    retainParsedContext(index, cache, fileKey, indexFileSignature(index, fileKey), retained);
+    retainParsedContext(index, cache, fileKey, indexFileSignature(index, fileKey), retained, true);
     return ensureParsedContext(file, retained, index.languageExtensions);
   }
 
@@ -862,7 +1022,14 @@ export function ensureParsedContextForIndex(index: ProjectIndex, file: string): 
       if (cache.inFlight.get(fileKey) !== pendingEntry) return;
       cache.inFlight.delete(fileKey);
       if (cache.sourceIdentities.get(fileKey)?.stale) return;
-      retainParsedContext(index, cache, fileKey, signature, context);
+      retainParsedContext(
+        index,
+        cache,
+        fileKey,
+        signature,
+        context,
+        cache.sourceIdentities.get(fileKey)?.proven ?? false,
+      );
     },
     () => {
       if (cache.inFlight.get(fileKey) === pendingEntry) cache.inFlight.delete(fileKey);
@@ -882,6 +1049,269 @@ export async function tryEnsureParsedContextForIndex(
     if (error instanceof SyntaxTreeUnavailableError) return null;
     throw error;
   }
+}
+
+/**
+ * The query views of one index generation, taken from it so that the index itself can be released. Each entry keeps
+ * its scope, if any, as `carriedScope`. `attachQuerySyntaxViews` consumes them.
+ */
+export type QuerySyntaxViews = {
+  /** Oldest first: build-time trees that no query retained, then entries in least-recently-used order. */
+  entries: Map<string, CachedParsedContext>;
+  liveOrder: string[];
+  spellingOrder: string[];
+  sourceIdentities: Map<string, QuerySourceIdentity>;
+  /** `fileGenerationIdentity(previous, file, "syntax")` for every file above. */
+  syntaxIdentities: Map<string, string>;
+};
+
+/** Reusing views is an optimization: a failed handoff carries nothing and must not fail a build. */
+function reportViewHandoffFailure(logLevel: LogLevel | undefined, error: unknown): void {
+  logWithLevel(logLevel, "warn", "Warning: could not reuse the query syntax views of the previous index:", error);
+}
+
+/**
+ * The scope that a later generation may adopt: the one `previous` served, with its module identity and imports, or
+ * one carried into `previous` and never adopted, which keeps those of the generation that built it.
+ */
+function scopeToCarry(previous: ProjectIndex, fileKey: string, entry: CachedParsedContext): CarriedScope | undefined {
+  const scope = previous.scopeCache.get(fileKey);
+  if (!scope) return entry.carriedScope;
+  const identity = fileGenerationIdentity(previous, fileKey, "module");
+  const view = identity ? scopeModuleView(previous, fileKey) : undefined;
+  return identity && view ? { scope, identity, imports: view.imports } : undefined;
+}
+
+/**
+ * A copy of `entry` for a later generation: its compact view and unavailable-syntax reason and, when its scope goes
+ * along, the live tree `live` that holds the scope's nodes (a build-time tree of `previous` when the entry referenced
+ * one) with that tree's spelling table. Compact data rebuilds any other view without a native parse. Undefined when
+ * nothing reusable is left.
+ */
+function viewToCarry(
+  previous: ProjectIndex,
+  fileKey: string,
+  entry: CachedParsedContext | undefined,
+  live: ParsedFileContext | undefined,
+): CachedParsedContext | undefined {
+  const view: CachedParsedContext = {
+    signature: undefined,
+    signatureBytes: 0,
+    proven: true,
+    compactBytes: 0,
+    liveBytes: 0,
+  };
+  const compact = entry?.compact ?? (live ? compactContextFor(live) : undefined);
+  if (compact) {
+    view.compact = compact;
+    view.compactBytes = compact.bytes;
+  }
+  if (entry?.unavailableReason !== undefined) view.unavailableReason = entry.unavailableReason;
+  if (entry?.unavailableFingerprint !== undefined) view.unavailableFingerprint = entry.unavailableFingerprint;
+  if (entry?.identifierSpellingEstimateBytes !== undefined) {
+    view.identifierSpellingEstimateBytes = entry.identifierSpellingEstimateBytes;
+  }
+  const carriedScope = liveScopeToCarry(previous, fileKey, entry, live);
+  if (live && carriedScope) {
+    view.parsed = live;
+    view.scopeTree = live.tree;
+    view.scopeBytes = entry?.scopeBytes;
+    view.carriedScope = carriedScope;
+    view.liveBytes = projectedViewBytes(live) + (entry?.scopeBytes ?? 0);
+    if (entry?.identifierSpellings?.tree === live.tree) {
+      view.identifierSpellings = entry.identifierSpellings;
+      view.liveBytes += entry.identifierSpellings.bytes;
+    }
+    if (entry?.identifierSpellingQueryTree === live.tree) view.identifierSpellingQueryTree = live.tree;
+  }
+  if (!hasReusableView(view)) return undefined;
+  return view;
+}
+
+/** The scope of `entry` built from the live tree `live`, which goes along with that tree. */
+function liveScopeToCarry(
+  previous: ProjectIndex,
+  fileKey: string,
+  entry: CachedParsedContext | undefined,
+  live: ParsedFileContext | undefined,
+): CarriedScope | undefined {
+  if (!entry || !live) return undefined;
+  if (entry.scopeTree !== live.tree) return undefined;
+  return scopeToCarry(previous, fileKey, entry);
+}
+
+function hasReusableView(view: CachedParsedContext): boolean {
+  if (view.compact || view.parsed) return true;
+  return view.unavailableReason !== undefined;
+}
+
+/** A source fingerprint that a later generation may check its reads against: proven and never found stale. */
+function isCarriableFingerprint(identity: QuerySourceIdentity): boolean {
+  return identity.proven && !identity.stale;
+}
+
+function queryViewsOf(previous: ProjectIndex): QuerySyntaxViews | undefined {
+  const from = querySyntaxCaches.get(previous);
+  if (!from && !previous.parsed?.size) return undefined;
+  const syntaxIdentities = new Map<string, string>();
+  const hasSyntaxIdentity = (fileKey: string): boolean => {
+    if (syntaxIdentities.has(fileKey)) return true;
+    const identity = fileGenerationIdentity(previous, fileKey, "syntax");
+    if (identity === undefined) return false;
+    syntaxIdentities.set(fileKey, identity);
+    return true;
+  };
+  const entries = new Map<string, CachedParsedContext>();
+  // A build-time tree is the parse that its module's facts came from, so it is proven.
+  for (const [fileKey, parsed] of previous.parsed ?? []) {
+    if (from?.entries.has(fileKey) || !hasSyntaxIdentity(fileKey)) continue;
+    const view = viewToCarry(previous, fileKey, undefined, parsed);
+    if (view) entries.set(fileKey, view);
+  }
+  const built = [...entries.keys()];
+  for (const [fileKey, entry] of from?.entries ?? []) {
+    if (!entry.proven || !hasSyntaxIdentity(fileKey)) continue;
+    // A view without its own tree that still counts live bytes holds a scope of the build-time tree.
+    const live = entry.parsed ?? (entry.liveBytes ? previous.parsed?.get(fileKey) : undefined);
+    const view = viewToCarry(previous, fileKey, entry, live);
+    if (view) entries.set(fileKey, view);
+  }
+  // Build-time trees join the query-cache budgets here, as their least recently used views.
+  const limits = from ?? {
+    maxCompactBytes: DEFAULT_COMPACT_SYNTAX_CACHE_BYTES,
+    maxLiveBytes: DEFAULT_LIVE_SYNTAX_CACHE_BYTES,
+    maxEntries: DEFAULT_SYNTAX_CACHE_MAX_ENTRIES,
+  };
+  let compactBytes = 0;
+  let liveBytes = 0;
+  for (const view of entries.values()) {
+    compactBytes += view.compactBytes;
+    liveBytes += view.liveBytes;
+  }
+  const overBudget = (): boolean =>
+    compactBytes > limits.maxCompactBytes || liveBytes > limits.maxLiveBytes || entries.size > limits.maxEntries;
+  for (const fileKey of built) {
+    if (!overBudget()) break;
+    const view = entries.get(fileKey);
+    entries.delete(fileKey);
+    compactBytes -= view?.compactBytes ?? 0;
+    liveBytes -= view?.liveBytes ?? 0;
+  }
+  const sourceIdentities = new Map<string, QuerySourceIdentity>();
+  for (const [fileKey, identity] of from?.sourceIdentities ?? []) {
+    if (isCarriableFingerprint(identity) && hasSyntaxIdentity(fileKey)) sourceIdentities.set(fileKey, { ...identity });
+  }
+  const liveOrder = [...built, ...(from?.liveEntries.keys() ?? [])].filter((key) => !!entries.get(key)?.liveBytes);
+  const spellingOrder = [...(from?.spellingEntries.keys() ?? [])].filter(
+    (key) => !!entries.get(key)?.identifierSpellings,
+  );
+  return { entries, liveOrder, spellingOrder, sourceIdentities, syntaxIdentities };
+}
+
+/**
+ * Take the query views of `previous` that a later generation of the same project may reuse: only views and source
+ * fingerprints proven to be the indexed content, each with its file's syntax identity, and scopes with their module
+ * identity and imports. `previous` keeps its own, so queries already running on it are unaffected, and the result holds
+ * no reference to it, so the index itself can be released. A failure takes nothing.
+ */
+export function detachQuerySyntaxViews(previous: ProjectIndex, logLevel?: LogLevel): QuerySyntaxViews | undefined {
+  try {
+    return queryViewsOf(previous);
+  } catch (error) {
+    reportViewHandoffFailure(logLevel, error);
+    return undefined;
+  }
+}
+
+/** Move the contents out of `views`, which stays empty, so that no two indexes ever share an entry. */
+function takeViews(views: QuerySyntaxViews): QuerySyntaxViews {
+  const taken = { ...views };
+  views.entries = new Map();
+  views.liveOrder = [];
+  views.spellingOrder = [];
+  views.sourceIdentities = new Map();
+  views.syntaxIdentities = new Map();
+  return taken;
+}
+
+/**
+ * Hand `views` to `next`, a later generation of the same project. A file takes its view and source fingerprint only
+ * while its syntax identity is unchanged, and its scope only once `next` proves the same module identity. Carried
+ * entries are restamped with the signatures of `next`, keep their least-recently-used order ahead of the entries of
+ * `next`, and count against its budgets. Call this once `next` is built, before it serves a query. `views` is consumed;
+ * a failure carries nothing, since `next` changes only after everything that can fail.
+ */
+export function attachQuerySyntaxViews(views: QuerySyntaxViews, next: ProjectIndex, logLevel?: LogLevel): void {
+  const taken = takeViews(views);
+  const to = querySyntaxCacheFor(next);
+  try {
+    const carries = (fileKey: string): boolean => {
+      if (to.entries.has(fileKey) || to.sourceIdentities.has(fileKey) || to.inFlight.has(fileKey)) return false;
+      // A tree that the build of `next` retained serves this file instead.
+      if (next.parsed?.has(fileKey)) return false;
+      const identity = taken.syntaxIdentities.get(fileKey);
+      return identity !== undefined && identity === fileGenerationIdentity(next, fileKey, "syntax");
+    };
+    const carried = new Map<string, CachedParsedContext>();
+    for (const [fileKey, entry] of taken.entries) {
+      if (!carries(fileKey)) continue;
+      entry.signature = indexFileSignature(next, fileKey);
+      entry.signatureBytes = retainedSignatureBytes(entry.signature);
+      carried.set(fileKey, entry);
+    }
+    const identities = new Map<string, QuerySourceIdentity>();
+    for (const [fileKey, identity] of taken.sourceIdentities) {
+      if (!carried.has(fileKey) && !carries(fileKey)) continue;
+      identity.signature = indexFileSignature(next, fileKey);
+      identities.set(fileKey, identity);
+    }
+
+    const entries = new Map(carried);
+    const liveEntries = new Map<string, CachedParsedContext>();
+    const spellingEntries = new Map<string, CachedParsedContext>();
+    for (const fileKey of taken.liveOrder) {
+      const entry = carried.get(fileKey);
+      if (entry?.liveBytes) liveEntries.set(fileKey, entry);
+    }
+    for (const fileKey of taken.spellingOrder) {
+      const entry = carried.get(fileKey);
+      if (entry?.identifierSpellings) spellingEntries.set(fileKey, entry);
+    }
+    let compactBytes = 0;
+    let compactEntries = 0;
+    let liveBytes = 0;
+    for (const [fileKey, entry] of carried) {
+      if (entry.compact) {
+        compactBytes += entry.compactBytes;
+        compactEntries += 1;
+      }
+      liveBytes += entry.liveBytes;
+      // Every live view and table stays reachable by eviction, even one its previous order missed.
+      if (entry.liveBytes && !liveEntries.has(fileKey)) liveEntries.set(fileKey, entry);
+      if (entry.identifierSpellings && !spellingEntries.has(fileKey)) spellingEntries.set(fileKey, entry);
+    }
+    for (const [fileKey, entry] of to.entries) entries.set(fileKey, entry);
+    for (const [fileKey, entry] of to.liveEntries) liveEntries.set(fileKey, entry);
+    for (const [fileKey, entry] of to.spellingEntries) spellingEntries.set(fileKey, entry);
+
+    to.entries = entries;
+    to.liveEntries = liveEntries;
+    to.spellingEntries = spellingEntries;
+    to.compactBytes += compactBytes;
+    to.compactEntries += compactEntries;
+    to.liveBytes += liveBytes;
+    for (const [fileKey, identity] of identities) to.sourceIdentities.set(fileKey, identity);
+    trimQuerySyntaxCache(next, to);
+  } catch (error) {
+    reportViewHandoffFailure(logLevel, error);
+  }
+}
+
+/** Hand the query views of `previous` to `next` (`detachQuerySyntaxViews`, then `attachQuerySyntaxViews`). */
+export function carryQuerySyntaxCache(previous: ProjectIndex, next: ProjectIndex, logLevel?: LogLevel): void {
+  if (previous === next) return;
+  const views = detachQuerySyntaxViews(previous, logLevel);
+  if (views) attachQuerySyntaxViews(views, next, logLevel);
 }
 
 /** Internal cache controls used by deterministic retention regressions. */
@@ -916,6 +1346,8 @@ export function __querySyntaxCacheStatsForTests(index: ProjectIndex): {
   liveViewOverheadBytes: number;
   projectedNodeBytes: number;
   scopeBytes: number;
+  /** Scopes carried from the previous generation and not yet adopted. */
+  carriedScopeEntries: number;
   identifierSpellingBytes: number;
   signatureBytes: number;
   entryMetadataBytes: number;
@@ -930,6 +1362,7 @@ export function __querySyntaxCacheStatsForTests(index: ProjectIndex): {
   let positionMapBytes = 0;
   let projectedNodeBytes = 0;
   let scopeBytes = 0;
+  let carriedScopeEntries = 0;
   let identifierSpellingBytes = 0;
   let signatureBytes = 0;
   let entryMetadataBytes = 0;
@@ -953,8 +1386,9 @@ export function __querySyntaxCacheStatsForTests(index: ProjectIndex): {
     if (entry.parsed?.tree instanceof ProjectedSyntaxTree) {
       projectedNodeBytes += entry.parsed.tree.columns.nodeCount * 40;
     }
-    const scope = index.scopeCache.get(fileKey);
+    const scope = index.scopeCache.get(fileKey) ?? entry.carriedScope?.scope;
     if (scope) scopeBytes += scopeIndexBytes(scope);
+    if (entry.carriedScope) carriedScopeEntries += 1;
     identifierSpellingBytes += entry.identifierSpellings?.bytes ?? 0;
   }
   for (const [fileKey, pending] of cache.inFlight) {
@@ -980,6 +1414,7 @@ export function __querySyntaxCacheStatsForTests(index: ProjectIndex): {
     liveViewOverheadBytes: cache.liveBytes - scopeBytes,
     projectedNodeBytes,
     scopeBytes,
+    carriedScopeEntries,
     identifierSpellingBytes,
     signatureBytes,
     entryMetadataBytes,

@@ -14,6 +14,7 @@ import {
   type IncrementalBuildOptions,
 } from "./indexer/types.js";
 import { buildProjectIndex, buildProjectIndexIncremental } from "./indexer/build-index.js";
+import { carryQuerySyntaxCache } from "./indexer/parsed-cache.js";
 import { normalizeLanguageExtensions } from "./indexer/build-cache.js";
 import { findReferences, goToDefinition } from "./indexer/navigation.js";
 import {
@@ -735,6 +736,8 @@ export class CodeReviewSession implements ICodeReviewSession {
       const nextBuild = await this.buildIndex({ forceFull });
       this.assertLifecycleVersion(lifecycleVersion, "refresh");
       this.commitReadyIndex(nextBuild.index, refreshReason, nextBuild.report, nextBuild.projectFiles);
+      // Synchronous with the commit, so no query reaches the new index before its carried views do.
+      if (previousIndex) carryQuerySyntaxCache(previousIndex, nextBuild.index, this.buildOptions?.logLevel);
     } catch (error) {
       if (this.lifecycleVersion !== lifecycleVersion) {
         throw error;
