@@ -1,5 +1,0 @@
----
-section: Changed
----
-
-Refreshing an agent session (`createAgentSession`, including the MCP server's file watcher, freshness checks, and `refresh_index`) or a library session (`createCodeReviewSession`) after an edit reuses the previous index's syntax data for unchanged files instead of parsing them again. The new index takes over the compact syntax data and source fingerprints of files whose path, language, and content signature are unchanged, and their scope indexes, with the trees that hold them, while their imports after star expansion and C# global usings are unchanged too. Only syntax data whose source matches the content signature that the index recorded is reused. The session holds these views, up to the query-cache budget, from `invalidate()` until the next build: on a 515-file TypeScript project, about 37 MiB of heap while idle after an invalidate and about 18 MiB in steady state. On a 3,487-file Python project, the detailed symbol graph rebuild after a one-file edit took 10.0 s instead of 14.5 s, and 50 reference lookups after the refresh took 1.1 s instead of 4.3 s.

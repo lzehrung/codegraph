@@ -1,5 +1,0 @@
----
-section: Changed
----
-
-On Windows with a local project root, MCP servers skip the per-call freshness check (a Git listing plus a stat of every indexed file) while the file watcher reports no change since the last check or rebuild found the index current; an event for an indexed file whose size and modification time are unchanged, such as a read that updated its last-access time, does not count. A change the watcher cannot see, such as Git's own state, an ignore file outside the project, configuration reached through a link, an edit through a hard link, or a same-size write through a handle that stays open, can go unnoticed for up to one minute, after which the check runs again. Other platforms, network and WSL paths, `discovery.includeGlobs`, and projects whose indexed files are reached through symlinks or junctions keep checking on every call. In 20-call sessions over files unread for an hour, the server ran the check 3 times instead of 20 and started 24 Git processes instead of 160; CPU fell from 20.8 s to 6.8 s on a 3,487-file Python project and from 3.4 s to 1.2-1.5 s on a 513-file TypeScript project.
