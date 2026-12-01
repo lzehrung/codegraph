@@ -90,12 +90,13 @@ jobs:
     name: Source lane (${{ matrix.os }}, Node ${{ matrix.node }})
     strategy:
       fail-fast: false
+      # Pull requests run the Linux lane only. Pushes to main and manual runs add macOS, whose hosted runners can be
+      # delayed or cancelled for capacity, so a pull request never waits on one.
       matrix:
-        include:
-          - os: ubuntu-latest
-            node: 22.16.0
-          - os: macos-latest
-            node: 24.10.0
+        include: >-
+          ${{ fromJSON(github.event_name == 'pull_request'
+          && '[{"os":"ubuntu-latest","node":"22.16.0"}]'
+          || '[{"os":"ubuntu-latest","node":"22.16.0"},{"os":"macos-latest","node":"24.10.0"}]') }}
     runs-on: ${{ matrix.os }}
     steps:
       - name: Checkout
