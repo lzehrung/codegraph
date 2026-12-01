@@ -18,6 +18,8 @@ import type { ManifestFileEntry } from "../src/indexer/build-cache.js";
 import { buildProjectIndex, buildProjectIndexIncremental, buildGraphDelta } from "../src/indexer/build-index.js";
 import type { BuildOptions, BuildReport } from "../src/indexer/types.js";
 import type { Edge } from "../src/types.js";
+import { resolveSpecifierTargets } from "../src/util/resolution/specifier-targets.js";
+import { listResolutionCandidates } from "../src/util/resolution-candidates.js";
 import * as projectFilesModule from "../src/util/project-files.js";
 import { isSymlinkUnavailable, mkTmpDir } from "./helpers/filesystem.js";
 import { fileIdentityKey, normalizePath } from "../src/util/paths.js";
@@ -617,6 +619,169 @@ describe("added-file specifier stems", () => {
     const typescript = addedResolutionStems(["/proj/lib/_index.scss"], "ts");
     expect(externalSpecifierMatchesAddedStem("lib", "ts", typescript)).toBe(false);
     expect(externalSpecifierMatchesAddedStem("_index", "ts", typescript)).toBe(true);
+  });
+
+  it("treats an SCSS partial as the stem its URL names, and only for SCSS importers", () => {
+    const files = ["/proj/styles/_c.scss", "/proj/lib/_index.scss", "/proj/styles/__w.scss", "/proj/styles/plain.scss"];
+    const stems = addedResolutionStems(files, "scss");
+    // `@use "c"` and its spellings reach `_c.scss`; `lib` and `lib/index` reach `lib/_index.scss`.
+    for (const specifier of [
+      "c",
+      "./c",
+      "../styles/c",
+      "c.scss",
+      "_c",
+      "_c.scss",
+      "lib",
+      "./lib",
+      "lib/index",
+      "index",
+    ]) {
+      expect(externalSpecifierMatchesAddedStem(specifier, "scss", stems), specifier).toBe(true);
+    }
+    expect(externalSpecifierMatchesAddedStem("plain", "scss", stems)).toBe(true);
+    // A second underscore makes no partial of `_w`, and a URL no added file names matches nothing.
+    for (const specifier of ["w", "_w", "other", "./other", "styles"]) {
+      expect(externalSpecifierMatchesAddedStem(specifier, "scss", stems), specifier).toBe(false);
+    }
+    // Another importer language never reaches a partial by the bare name: only SCSS importers resolve partials.
+    for (const languageId of ["ts", "css", "less", "default"]) {
+      const other = addedResolutionStems(files, languageId);
+      expect(externalSpecifierMatchesAddedStem("c", languageId, other), languageId).toBe(false);
+      expect(externalSpecifierMatchesAddedStem("lib", languageId, other), languageId).toBe(false);
+      expect(externalSpecifierMatchesAddedStem("_c", languageId, other), languageId).toBe(true);
+    }
+  });
+
+  it("flags every URL the resolver sends to a Sass partial, and a partial only for those URLs", async () => {
+    const root = await mkTmpDir("cg-scss-partial-stems-");
+    try {
+      const write = async (relative: string): Promise<string> => {
+        const file = normalizePath(path.join(root, relative));
+        await fs.mkdir(path.dirname(file), { recursive: true });
+        await fs.writeFile(file, "$a: 1;\n", "utf8");
+        return file;
+      };
+      const main = await write("styles/main.scss");
+      const nested = await write("styles/sub/nested.scss");
+      const partials = {
+        c: await write("styles/_c.scss"),
+        d: await write("styles/sub/_d.scss"),
+        lib: await write("styles/lib/_index.scss"),
+        plain: await write("styles/plain/index.scss"),
+      };
+      const cases: Array<{ from: string; url: string; target: string }> = [
+        { from: main, url: "c", target: partials.c },
+        { from: main, url: "./c", target: partials.c },
+        { from: main, url: "c.scss", target: partials.c },
+        { from: main, url: "_c", target: partials.c },
+        { from: main, url: "sub/d", target: partials.d },
+        { from: nested, url: "../c", target: partials.c },
+        { from: nested, url: "d", target: partials.d },
+        { from: main, url: "lib", target: partials.lib },
+        { from: main, url: "lib/index", target: partials.lib },
+        { from: main, url: "plain", target: partials.plain },
+      ];
+      for (const { from, url, target } of cases) {
+        const resolved = await resolveSpecifierTargets(from, url, "scss", {
+          projectRoot: root,
+          resolutionKind: "stylesheet",
+        });
+        expect(resolved.files.map(normalizePath), url).toEqual([target]);
+        const stems = addedResolutionStems([target], "scss");
+        expect(externalSpecifierMatchesAddedStem(url, "scss", stems), url).toBe(true);
+      }
+      // A URL the resolver leaves external matches no partial of another name.
+      for (const url of ["e", "./e", "lib2", "plains"]) {
+        const resolved = await resolveSpecifierTargets(main, url, "scss", {
+          projectRoot: root,
+          resolutionKind: "stylesheet",
+        });
+        expect(resolved.files, url).toEqual([]);
+        const stems = addedResolutionStems(Object.values(partials), "scss");
+        expect(externalSpecifierMatchesAddedStem(url, "scss", stems), url).toBe(false);
+      }
+    } finally {
+      await fs.rm(root, { recursive: true, force: true });
+    }
+  });
+
+  it("matches a specifier of only dots against the directory it names from the importer", () => {
+    const stems = addedResolutionStems(["/proj/src/helper/index.ts"]);
+    const matches = (specifier: string, importer?: string): boolean =>
+      externalSpecifierMatchesAddedStem(specifier, "ts", stems, [], [], undefined, importer);
+    // `.` and `./` from a file in the directory, `..`, `../`, and `../..` from below it.
+    expect(matches(".", "/proj/src/helper/index.test.ts")).toBe(true);
+    expect(matches("./", "/proj/src/helper/stream.ts")).toBe(true);
+    expect(matches("..", "/proj/src/helper/sub/leaf.ts")).toBe(true);
+    expect(matches("../", "/proj/src/helper/sub/leaf.ts")).toBe(true);
+    expect(matches("../..", "/proj/src/helper/sub/deeper/leaf.ts")).toBe(true);
+    // The dots name another directory, or no importer says which one.
+    expect(matches(".", "/proj/src/other/index.test.ts")).toBe(false);
+    expect(matches("..", "/proj/src/helper/stream.ts")).toBe(false);
+    expect(matches(".")).toBe(false);
+    // A file named like the directory, beside it, ranks before the directory's index and satisfies the dots too.
+    const sibling = addedResolutionStems(["/proj/src/helper.ts"]);
+    const importer = "/proj/src/helper/index.test.ts";
+    expect(externalSpecifierMatchesAddedStem(".", "ts", sibling, [], [], undefined, importer)).toBe(true);
+    // A Python relative import is rebound by its own rule, and dots there are no directory path.
+    const python = addedResolutionStems(["/proj/pkg/__init__.py"], "python");
+    expect(externalSpecifierMatchesAddedStem(".", "python", python, [], [], undefined, "/proj/pkg/mod.py")).toBe(false);
+  });
+
+  it("reads a directory through the index files the resolver probes there, and no other file", () => {
+    const directory = path.join("/proj", "src", "helper");
+    const importer = path.join(directory, "index.test.ts");
+    const dots = (file: string): boolean =>
+      externalSpecifierMatchesAddedStem(".", "ts", addedResolutionStems([file]), [], [], undefined, importer);
+    // Every `index` file the resolver probes for the directory satisfies the dots, whatever its extension.
+    const entries = listResolutionCandidates(directory).filter((candidate) => path.dirname(candidate) === directory);
+    expect(entries.length).toBeGreaterThan(1);
+    for (const entry of entries) expect(dots(entry), entry).toBe(true);
+    // A package manifest, a Python initializer, and a Rust module file are no entry of a directory import by dots.
+    // A memory cache never holds the JSON manifest, so every build counts it as added and would extract each importer.
+    for (const name of ["package.json", "__init__.py", "mod.rs", "index.test.ts"]) {
+      expect(dots(path.join(directory, name)), name).toBe(false);
+    }
+  });
+
+  it("matches a file name that holds a # or a ?, and the name before them", () => {
+    const hash = addedResolutionStems(["/proj/q#1.ts"]);
+    expect(externalSpecifierMatchesAddedStem("./q#1", "ts", hash)).toBe(true);
+    expect(externalSpecifierMatchesAddedStem("./q#2", "ts", hash)).toBe(false);
+    const query = addedResolutionStems(["/proj/z?raw.ts"]);
+    expect(externalSpecifierMatchesAddedStem("./z?raw", "ts", query)).toBe(true);
+    // A document link or a bundler query names the file before the fragment or the query.
+    const guide = addedResolutionStems(["/proj/docs/guide.md"]);
+    expect(externalSpecifierMatchesAddedStem("./docs/guide.md#install", "markdown", guide)).toBe(true);
+    expect(externalSpecifierMatchesAddedStem("./docs/guide.md?plain=1", "markdown", guide)).toBe(true);
+    expect(externalSpecifierMatchesAddedStem("./docs/other.md#install", "markdown", guide)).toBe(false);
+  });
+
+  it("matches a specifier of only dots that carries a fragment or a query", () => {
+    const stems = addedResolutionStems(["/proj/docs/index.md"]);
+    const matches = (specifier: string, importer: string): boolean =>
+      externalSpecifierMatchesAddedStem(specifier, "markdown", stems, [], [], undefined, importer);
+    expect(matches("./#top", "/proj/docs/guide.md")).toBe(true);
+    expect(matches("./?raw", "/proj/docs/guide.md")).toBe(true);
+    expect(matches("../#top", "/proj/docs/sub/page.md")).toBe(true);
+    expect(matches("..?x=1", "/proj/docs/sub/page.md")).toBe(true);
+    // The dots of another directory match nothing.
+    expect(matches("./#top", "/proj/other/guide.md")).toBe(false);
+    expect(matches("../#top", "/proj/docs/guide.md")).toBe(false);
+  });
+
+  it("matches a specifier that spells the whole file name, and no other name", () => {
+    const stems = addedResolutionStems(["/proj/docs/guide.md", "/proj/foo.zig", "/proj/src/Layout.astro"]);
+    expect(externalSpecifierMatchesAddedStem("./docs/guide.md", "markdown", stems)).toBe(true);
+    expect(externalSpecifierMatchesAddedStem("foo.zig", "zig", stems)).toBe(true);
+    expect(externalSpecifierMatchesAddedStem("../src/Layout.astro", "astro", stems)).toBe(true);
+    // The stem alone still matches, as for any language.
+    expect(externalSpecifierMatchesAddedStem("./docs/guide", "markdown", stems)).toBe(true);
+    // Another file, and the same stem with another extension, are not named by a whole file name.
+    expect(externalSpecifierMatchesAddedStem("./docs/other.md", "markdown", stems)).toBe(false);
+    expect(externalSpecifierMatchesAddedStem("./docs/guide.rst", "markdown", stems)).toBe(false);
+    expect(externalSpecifierMatchesAddedStem("bar.zig", "zig", stems)).toBe(false);
   });
 });
 

@@ -157,6 +157,7 @@ See the generated [fixture test matrix](./benchmarks/fixture-snapshot.md) for pe
 - A deleted declaration file with no cached module leaves no record of its names, so every unresolved import of its language group (Java and Kotlin together) resolves again. Memory-cache builds group Java and Kotlin the same way, so deleting a Java duplicate rebinds Kotlin importers.
 - Known incremental gaps, matched by a cold build only after the importer changes or the cache is rebuilt: adding or removing `package lib` while the simple name stays the same does not recheck importers in the unnamed package; a Kotlin declaration that changes role (an interface to a function of the same name) does not recheck a Java importer; toggling C# `partial` with unchanged names does not recheck importers.
 - Known gaps of the same kind outside declaration imports: creating or removing an empty directory beside `pkg/__init__.py`, which a cold build binds as the PEP 420 submodule of `from pkg import name`, is not seen until the importer or `pkg/__init__.py` changes or a module is added to or deleted from `pkg`; pointing a Rust `mod` declaration at another existing file with `#[path]` keeps the `use` targets of other files.
+- A warm build does not re-resolve a directory import written as dots between other segments (`import "../sub/.."`) when the directory's `index` file is added or restored; only a specifier of dots alone is. A cold build binds it.
 - A previously resolved relative JSON import is rechecked when a higher-priority ignored source appears, changes physical target, moves, or disappears. These cases can stay stale until the importer changes or the cache is cleared: a formerly unresolved import whose ignored source appears, an indexed source shadowed by an ignored higher-priority source, an out-of-root symlink shadow that appears where no source existed, and JSON targets reached through TypeScript path mappings or workspace aliases.
 - Retargeting an in-root source symlink outside the project can make its importers extract again on every build while the shadow remains.
 - Full disk builds reuse candidate records. A damaged record that still passes validation can miss a target change until its importer changes or the cache is cleared; this has not been observed in normal operation.
@@ -286,6 +287,7 @@ See the generated [fixture test matrix](./benchmarks/fixture-snapshot.md) for pe
 - C has no methods on types, so a struct function-pointer call emits no receiver edge. It is the one source language outside `receiverAwareLanguages`.
 - Struct, union, and enum tags are a separate namespace from typedefs and ordinary names; a block-scope forward tag can hide an outer tag.
 - An unresolved intermediate include does not hide a separately resolved declaration from another included header.
+- An include of a header with an extension no C or C++ language claims (`#include "x.h++"`) names a file the index never lists, so a warm build does not re-resolve the include when that file is added or restored; a cold build resolves it. The same holds for any import of an unindexed file.
 
 ## C++
 
@@ -568,6 +570,8 @@ See the generated [fixture test matrix](./benchmarks/fixture-snapshot.md) for pe
 - `@import` shares the importer's scope with no privacy; import order is not modeled, and conflicting definitions stay unresolved.
 - A directory loads `_index.scss` or `index.scss`; `@import` prefers import-only files, then ordinary files, then directories; `@use` never loads import-only files.
 - Two siblings in one `@import` tier stay unresolved (`partial`); plain CSS imports are not loads.
+- A warm build does not re-resolve `@use "c.min.scss"` when the dotted partial `_c.min.scss` is added or restored; a cold build binds it.
+- On a case-insensitive volume, a warm build does not re-resolve a URL that differs from an added partial's name only by letter case (`@use "Tokens"` for `_tokens.scss`); a cold build binds it.
 - An `@import` inside a rule or at-rule block is `not_found` for its names and `partial` for the imported file.
 
 ### Scope

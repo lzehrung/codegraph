@@ -1067,7 +1067,16 @@ async function specifierResolutionChanged(
   const needsAlias: Edge[] = [];
   for (const edge of specifierEdges) {
     const specifier = edgeSpecifier(edge);
-    if (externalSpecifierMatchesAddedStem(specifier, support.id, addedStems, [], addedFiles, addedFileLanguageId)) {
+    const matchesAddedStem = externalSpecifierMatchesAddedStem(
+      specifier,
+      support.id,
+      addedStems,
+      [],
+      addedFiles,
+      addedFileLanguageId,
+      file,
+    );
+    if (matchesAddedStem) {
       matching.push(edge);
       continue;
     }
@@ -1952,6 +1961,7 @@ async function addedFileCanSatisfy(args: {
       tsconfigPaths ? tsconfigAliasMappedTails(specifier, tsconfigPaths) : [],
       args.anyLanguageFile ? args.addedFiles : [],
       addedFileLanguageId,
+      args.file,
     ),
   );
 }

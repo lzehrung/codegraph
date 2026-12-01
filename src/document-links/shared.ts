@@ -1,6 +1,10 @@
 import path from "node:path";
 import { uniqueByKey } from "../util/collections.js";
-import { type ModuleSpecifier, type ModuleSpecifierResolutionKind } from "../util/specifiers.js";
+import {
+  stripSpecifierFragmentAndQuery,
+  type ModuleSpecifier,
+  type ModuleSpecifierResolutionKind,
+} from "../util/specifiers.js";
 const DOCUMENT_RELATIVE_EXTENSIONS = new Set([
   ".md",
   ".mdx",
@@ -68,16 +72,7 @@ export function normalizeLinkSpecifier(
   if (!normalized || normalized.startsWith("#")) return null;
   if (isObviouslyDynamicSpecifier(normalized)) return null;
 
-  const hasSchemePrefix = /^[A-Za-z][A-Za-z0-9+.-]*:/.test(normalized);
-  const isWindowsAbsolutePath = /^[A-Za-z]:[\\/]/.test(normalized);
-  const isProtocolRelative = normalized.startsWith("//");
-
-  if (!hasSchemePrefix && !isProtocolRelative && !isWindowsAbsolutePath) {
-    const hashIndex = normalized.indexOf("#");
-    if (hashIndex >= 0) normalized = normalized.slice(0, hashIndex);
-    const queryIndex = normalized.indexOf("?");
-    if (queryIndex >= 0) normalized = normalized.slice(0, queryIndex);
-  }
+  normalized = stripSpecifierFragmentAndQuery(normalized);
 
   normalized = normalized.trim();
   if (!normalized) return null;

@@ -22,7 +22,12 @@ import { errorMessage } from "../util/errors.js";
 import { IMPORT_RESOLUTION_ROWS, type ExternalSpecifierSeparator } from "./import-resolution-tables.js";
 import { fileIdentityKey, isFileIdentityCaseInsensitive, normalizePath, pathExists } from "../util/paths.js";
 import { mapLimit } from "../util/concurrency.js";
-import { DEFAULT_RESOLUTION_EXTENSIONS, stripKnownResolutionExtension } from "../util/resolution-candidates.js";
+import {
+  DEFAULT_RESOLUTION_EXTENSIONS,
+  DIRECTORY_INDEX_STEM,
+  stripKnownResolutionExtension,
+} from "../util/resolution-candidates.js";
+import { stripSpecifierFragmentAndQuery } from "../util/specifiers.js";
 import {
   couldBeDirectorySymlink,
   createDiscoveredFileMatcher,
@@ -207,7 +212,7 @@ export function deletedImportTargetKeys(deletedFiles: Iterable<string>): Set<str
   return keys;
 }
 
-const RESOLUTION_ENTRY_STEMS = new Set(["index", "__init__", "mod", "package"]);
+const RESOLUTION_ENTRY_STEMS = new Set([DIRECTORY_INDEX_STEM, "__init__", "mod", "package"]);
 /** `.d.ts` and similar: a resolver probes `foo` + `.d.ts`, so `foo.d.ts` satisfies stem `foo`. */
 const MULTI_PART_RESOLUTION_EXTENSIONS = DEFAULT_RESOLUTION_EXTENSIONS.filter(
   (extension) => extension.lastIndexOf(".") > 0,
@@ -249,10 +254,18 @@ function externalSpecifierResolutionRule(languageId: string): ExternalSpecifierR
   };
 }
 
-/** Stems an added file can satisfy, plus directories used by language-specific module imports. */
+/** The stem that stands for the directory `directory` in `addedResolutionStems`; no file name can equal it. */
+function directoryStem(directory: string): string {
+  return `\0dir:${fileIdentityKey(path.resolve(directory))}`;
+}
+
+/**
+ * Stems an added file can satisfy: its own name, the names the importer language's resolver also reaches it by
+ * (a Sass partial `_c.scss` for `c`), and directories used by language-specific module imports.
+ */
 export function addedResolutionStems(addedFiles: readonly string[], languageId = "default"): Set<string> {
   const rule = externalSpecifierResolutionRule(languageId);
-  const directoryEntryStems = IMPORT_RESOLUTION_ROWS[languageId]?.directoryEntryStems;
+  const addedFileStems = IMPORT_RESOLUTION_ROWS[languageId]?.addedFileStems;
   const stems = new Set<string>();
   for (const file of addedFiles) {
     const base = path.basename(file);
@@ -265,10 +278,18 @@ export function addedResolutionStems(addedFiles: readonly string[], languageId =
     for (const stem of fileStems) {
       if (stem) stems.add(stem);
     }
-    const directoryEntry = fileStems.some(
-      (stem) =>
-        RESOLUTION_ENTRY_STEMS.has(stem) || !!directoryEntryStems?.[path.extname(file).toLowerCase()]?.includes(stem),
-    );
+    // A specifier spells the whole file name when the resolver strips no extension from it: `./guide.md`, `foo.zig`.
+    if (base) stems.add(base);
+    for (const stem of addedFileStems?.(file) ?? []) stems.add(stem);
+    const directoryEntry = fileStems.some((stem) => RESOLUTION_ENTRY_STEMS.has(stem));
+    if (rule.separator === PATH_SEPARATOR) {
+      // `import "."` names a directory. The resolver reads a directory through its `index` file only, so an added
+      // `index` file satisfies the dots, and so does a file named like the directory beside it. A package manifest,
+      // a Python initializer, and a Rust module file do not.
+      const directory = path.dirname(file);
+      if (fileStems.includes(DIRECTORY_INDEX_STEM)) stems.add(directoryStem(directory));
+      for (const stem of fileStems) if (stem) stems.add(directoryStem(path.join(directory, stem)));
+    }
     if (!rule.importNamesDirectory && !directoryEntry) continue;
     let directory = path.dirname(file);
     while (directory !== path.dirname(directory)) {
@@ -282,6 +303,21 @@ export function addedResolutionStems(addedFiles: readonly string[], languageId =
 
 function externalSpecifierSegments(value: string, rule: ExternalSpecifierResolutionRule): string[] {
   return value.split(rule.separator).filter((segment) => segment && segment !== "." && segment !== "..");
+}
+
+/**
+ * A path specifier of only `.`, `..`, and separators (`import "."`) names no stem: it names the directory it resolves
+ * to from `importer`. An added `index` file of that directory, or a file named like it beside it, satisfies it. The
+ * dots of another directory, or of an unknown importer, match nothing.
+ */
+function directorySpecifierMatches(
+  specifier: string,
+  rule: ExternalSpecifierResolutionRule,
+  addedStems: ReadonlySet<string>,
+  importer: string | undefined,
+): boolean {
+  if (!importer || rule.separator !== PATH_SEPARATOR) return false;
+  return addedStems.has(directoryStem(path.resolve(path.dirname(importer), specifier)));
 }
 
 /**
@@ -302,13 +338,30 @@ function hasAddedFileMatchingRule(
   );
 }
 
+/**
+ * A file name can hold a `#` or a `?`, and a document link or a bundler query puts a fragment or a query after the
+ * name of the file. The specifier names an added file when it does as written, or without its fragment and query.
+ */
 function specifierMatchesAddedStem(
   specifier: string,
   rule: ExternalSpecifierResolutionRule,
   addedStems: ReadonlySet<string>,
+  importer?: string,
 ): boolean {
-  const segments = externalSpecifierSegments(specifier, rule);
-  const lastSegment = segments.at(-1) ?? specifier;
+  if (spellingMatchesAddedStem(specifier, rule, addedStems, importer)) return true;
+  const withoutSuffix = stripSpecifierFragmentAndQuery(specifier);
+  return withoutSuffix !== specifier && spellingMatchesAddedStem(withoutSuffix, rule, addedStems, importer);
+}
+
+function spellingMatchesAddedStem(
+  spelling: string,
+  rule: ExternalSpecifierResolutionRule,
+  addedStems: ReadonlySet<string>,
+  importer: string | undefined,
+): boolean {
+  const segments = externalSpecifierSegments(spelling, rule);
+  const lastSegment = segments.at(-1);
+  if (lastSegment === undefined) return directorySpecifierMatches(spelling, rule, addedStems, importer);
   if (addedStems.has(stripKnownResolutionExtension(lastSegment))) return true;
   if (!rule.matchesModuleSegments) return false;
   for (let index = 0; index < segments.length - 1; index += 1) {
@@ -351,6 +404,10 @@ export function tsconfigAliasMappedTails(
   return best?.tails ?? [];
 }
 
+/**
+ * True when an added file can satisfy `specifier`, written in a file of `languageId`. `importer`, the path of that
+ * file, lets a specifier of only dots (`import "."`) name its directory.
+ */
 export function externalSpecifierMatchesAddedStem(
   specifier: string,
   languageId: string,
@@ -358,12 +415,13 @@ export function externalSpecifierMatchesAddedStem(
   mappedTails: readonly string[] = [],
   addedFiles: readonly string[] = [],
   addedFileLanguageId?: (file: string) => string | undefined,
+  importer?: string,
 ): boolean {
   if (!specifier) return false;
   const rule = externalSpecifierResolutionRule(languageId);
   if (hasAddedFileMatchingRule(rule, languageId, addedFiles, addedFileLanguageId)) return true;
   if (!addedStems.size) return false;
-  if (specifierMatchesAddedStem(specifier, rule, addedStems)) return true;
+  if (specifierMatchesAddedStem(specifier, rule, addedStems, importer)) return true;
   return mappedTails.some((tail) => specifierMatchesAddedStem(tail, rule, addedStems));
 }
 

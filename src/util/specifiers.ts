@@ -625,3 +625,20 @@ export function extractPythonSpecifiers(source: string): Array<{ spec: string; s
   }
   return out;
 }
+
+/**
+ * The file part of a link-style specifier: `docs/intro.md#top` and `docs/intro.md?raw` name `docs/intro.md`. A scheme
+ * (`https:`), a protocol-relative `//`, and a Windows drive path keep their `#` and `?`. Document link resolution and
+ * the incremental planner both read a specifier through this one rule.
+ */
+export function stripSpecifierFragmentAndQuery(specifier: string): string {
+  // Most specifiers hold neither mark: they need no scheme or drive check.
+  if (!specifier.includes("#") && !specifier.includes("?")) return specifier;
+  const hasSchemePrefix = /^[A-Za-z][A-Za-z0-9+.-]*:/.test(specifier);
+  const isWindowsAbsolutePath = /^[A-Za-z]:[\\/]/.test(specifier);
+  if (hasSchemePrefix || isWindowsAbsolutePath || specifier.startsWith("//")) return specifier;
+  const hashIndex = specifier.indexOf("#");
+  const withoutFragment = hashIndex >= 0 ? specifier.slice(0, hashIndex) : specifier;
+  const queryIndex = withoutFragment.indexOf("?");
+  return queryIndex >= 0 ? withoutFragment.slice(0, queryIndex) : withoutFragment;
+}
