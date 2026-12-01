@@ -12,7 +12,7 @@ import { searchCodegraph, searchCodegraphWithSession, type AgentSearchResult } f
 import { formatAgentFollowUpAsCli } from "../src/agent/follow-ups.js";
 import { formatAgentFileHandle, formatAgentSymbolHandle } from "../src/agent/handles.js";
 import type { SymbolEdge, SymbolGraph, SymbolNode } from "../src/graphs.js";
-import * as symbolGraphBuild from "../src/graphs/symbol-graph-detailed.js";
+import { spyOnDetailedGraphBuilds } from "./helpers/detailed-graph-builds.js";
 import * as indexerBuild from "../src/indexer/build-index.js";
 import { SymbolKind, type ModuleIndex, type ProjectIndex, type SymbolDef } from "../src/indexer/types.js";
 import type { Edge, Graph, Range } from "../src/types.js";
@@ -462,7 +462,7 @@ describe("agent search", () => {
 
   it("skips detailed symbol graph work for path, text, sql, hybrid, symbol, and graph searches", async () => {
     const root = await mkRepo();
-    const symbolGraphSpy = vi.spyOn(symbolGraphBuild, "buildSymbolGraphDetailed");
+    const symbolGraphSpy = spyOnDetailedGraphBuilds();
 
     await searchCodegraph({ root, query: "auth", mode: "path", limit: 5 });
     await searchCodegraph({ root, query: "active users", mode: "text", limit: 5 });

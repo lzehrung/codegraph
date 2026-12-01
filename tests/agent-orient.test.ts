@@ -4,7 +4,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { createAgentSession, orientCodegraph, orientCodegraphWithSession } from "../src/agent.js";
 import { dedupeAgentFollowUps, formatAgentFollowUpAsCli } from "../src/agent/follow-ups.js";
 import * as duplicates from "../src/duplicates.js";
-import * as symbolGraphBuild from "../src/graphs/symbol-graph-detailed.js";
+import { spyOnDetailedGraphBuilds } from "./helpers/detailed-graph-builds.js";
 import { countingSession } from "./helpers/agent.js";
 import { runGit } from "./helpers/git.js";
 import { createTempRootRegistry } from "./helpers/filesystem.js";
@@ -99,7 +99,7 @@ describe("agent orient", () => {
     await writeFile(root, "src/index.ts", "export { run } from './run';\n");
     await writeFile(root, "src/run.ts", "export function run() { return 1; }\n");
     const counted = countingSession(createAgentSession({ root }));
-    const symbolGraphSpy = vi.spyOn(symbolGraphBuild, "buildSymbolGraphDetailed");
+    const symbolGraphSpy = spyOnDetailedGraphBuilds();
 
     const response = await orientCodegraphWithSession(counted.session, {
       root,

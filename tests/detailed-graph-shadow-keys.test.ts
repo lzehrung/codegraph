@@ -6,11 +6,12 @@ import { createAgentSession } from "../src/agent/session.js";
 import type * as SessionModule from "../src/agent/session.js";
 import { takeDetailedGraphDebugRecords } from "../src/graphs/detailed-graph-debug.js";
 import type * as DebugModule from "../src/graphs/detailed-graph-debug.js";
+import { buildDetailedGraphWithReuse, type DetailedGraphState } from "../src/graphs/detailed-graph-reuse.js";
+import type * as ReuseModule from "../src/graphs/detailed-graph-reuse.js";
 import {
-  buildDetailedGraphWithShadow,
+  compareShadowBuilds,
   DETAILED_GRAPH_SHADOW_COMPARE_FLAG,
   detailedGraphRecords,
-  type DetailedGraphState,
 } from "../src/graphs/detailed-graph-shadow.js";
 import type { DetailedGraphShadowRecord } from "../src/graphs/detailed-graph-shadow-record.js";
 import type * as ShadowModule from "../src/graphs/detailed-graph-shadow.js";
@@ -47,8 +48,9 @@ type Implementation = {
   createAgentSession: typeof SessionModule.createAgentSession;
   takeDetailedGraphDebugRecords: typeof DebugModule.takeDetailedGraphDebugRecords;
   shadowFlag: string;
-  buildDetailedGraphWithShadow: typeof ShadowModule.buildDetailedGraphWithShadow;
+  buildDetailedGraphWithReuse: typeof ReuseModule.buildDetailedGraphWithReuse;
   detailedGraphRecords: typeof ShadowModule.detailedGraphRecords;
+  compareShadowBuilds: typeof ShadowModule.compareShadowBuilds;
   buildProjectIndex: typeof IndexModule.buildProjectIndex;
   recorder: typeof RecorderModule;
   values: typeof ValuesModule;
@@ -66,8 +68,9 @@ async function loadImplementation(): Promise<Implementation> {
       createAgentSession,
       takeDetailedGraphDebugRecords,
       shadowFlag: DETAILED_GRAPH_SHADOW_COMPARE_FLAG,
-      buildDetailedGraphWithShadow,
+      buildDetailedGraphWithReuse,
       detailedGraphRecords,
+      compareShadowBuilds,
       buildProjectIndex,
       recorder: recorderModule,
       values: valuesModule,
@@ -83,6 +86,7 @@ async function loadImplementation(): Promise<Implementation> {
   const session: typeof SessionModule = await load("agent/session.js");
   const debug: typeof DebugModule = await load("graphs/detailed-graph-debug.js");
   const shadow: typeof ShadowModule = await load("graphs/detailed-graph-shadow.js");
+  const reuse: typeof ReuseModule = await load("graphs/detailed-graph-reuse.js");
   const detailed: typeof DetailedModule = await load("graphs/symbol-graph-detailed.js");
   const api: typeof IndexModule = await load("index.js");
   const recorder: typeof RecorderModule = await load("indexer/dependency-recorder.js");
@@ -94,8 +98,9 @@ async function loadImplementation(): Promise<Implementation> {
     createAgentSession: session.createAgentSession,
     takeDetailedGraphDebugRecords: debug.takeDetailedGraphDebugRecords,
     shadowFlag: shadow.DETAILED_GRAPH_SHADOW_COMPARE_FLAG,
-    buildDetailedGraphWithShadow: shadow.buildDetailedGraphWithShadow,
+    buildDetailedGraphWithReuse: reuse.buildDetailedGraphWithReuse,
     detailedGraphRecords: shadow.detailedGraphRecords,
+    compareShadowBuilds: shadow.compareShadowBuilds,
     buildProjectIndex: api.buildProjectIndex,
     recorder,
     values,
@@ -246,6 +251,20 @@ describe("detailed graph shadow compare: one fixture per dependency key kind", (
       fallbackReason: "doubt:export-cycle-cut",
       unitsReused: 0,
     });
+  });
+
+  it("history flag in a rebuilt unit: an edit that closes an export-star cycle builds in full at once", async () => {
+    const steps = await shadowSteps(
+      {
+        "a.ts": 'export * from "./b";\nexport const A = 1;\n',
+        "b.ts": "export const B = 2;\n",
+        "use.ts": 'import { Missing } from "./a";\nexport function use() { return Missing(); }\n',
+        "unrelated.ts": "export function unrelated() { return 2; }\n",
+      },
+      // No unit of the first build cut a cycle; the units this edit rebuilds do.
+      [{ "b.ts": 'export * from "./a";\nexport const B = 2;\n' }],
+    );
+    expect(steps[0]?.record).toMatchObject({ mode: "fallback", fallbackReason: "doubt:export-cycle-cut" });
   });
 
   it("module view of the file identity: an unchanged importer is rebuilt when its import resolves to a new file", async () => {
@@ -494,6 +513,7 @@ describe("detailed graph doubts: each reason is recorded where it arises and for
     "unrecorded-memo-entry",
     "unregistered-table",
     "unkeyed-read",
+    "failed-read",
   ])("%s in a previous unit makes the next build fall back to a full one", async (doubt) => {
     const loaded = await implementation;
     const files = {
@@ -501,7 +521,7 @@ describe("detailed graph doubts: each reason is recorded where it arises and for
       "app.ts": 'import { value } from "./lib";\nexport function run() { return value(); }\n',
     };
     const { root, index } = await recordingIndex(files);
-    const { state } = await loaded.buildDetailedGraphWithShadow(index, undefined);
+    const { state } = await loaded.buildDetailedGraphWithReuse(index, undefined);
     const [unit] = state.units.values();
     expect(unit?.dependencies).toBeDefined();
     const doubtful: DetailedGraphState = {
@@ -513,8 +533,70 @@ describe("detailed graph doubts: each reason is recorded where it arises and for
     };
     const next = await loaded.buildProjectIndex(root, { cache: "memory", threads: 1 });
     loaded.recorder.enableDependencyRecording(next);
-    const { record } = await loaded.buildDetailedGraphWithShadow(next, doubtful);
-    expect(record).toMatchObject({ mode: "fallback", fallbackReason: `doubt:${doubt}`, unitsReused: 0 });
+    const { record } = await loaded.buildDetailedGraphWithReuse(next, doubtful);
+    expect(record).toMatchObject({ served: "full", fallbackReason: `doubt:${doubt}`, unitsReused: 0 });
+  });
+});
+
+describe("reuse planning: one changed key of any kind keeps its unit from reuse", () => {
+  type KeyKind = "modules" | "syntax" | "files";
+  const FILES: FileChanges = {
+    "lib.ts": "export function value() { return 1; }\n",
+    "other.ts": "export function other() { return 2; }\n",
+    "still.ts": "export function still() { return 3; }\n",
+    "assets/readme.txt": "assets\n",
+  };
+
+  it.each<{ kind: KeyKind; change: FileChanges }>([
+    { kind: "modules", change: { "lib.ts": "export function value() { return 2; }\n" } },
+    { kind: "syntax", change: { "lib.ts": "export function value() { return 2; }\n" } },
+    { kind: "files", change: { "assets/extra.txt": "extra\n" } },
+  ])("a unit whose one $kind key changed is built again", async ({ kind, change }) => {
+    const loaded = await implementation;
+    const { root, index } = await recordingIndex(FILES);
+    const { state } = await loaded.buildDetailedGraphWithReuse(index, undefined);
+    const unitOf = (name: string): FileUnit => {
+      const found = [...state.units.values()].find((unit) => path.basename(unit.file) === name);
+      expect(found).toBeDefined();
+      return found!;
+    };
+    const other = unitOf("other.ts");
+    const still = unitOf("still.ts");
+    // `other.ts` reads nothing of `lib.ts` or `assets/`: its unit gets one key of one kind, with that key's value.
+    const key = kind === "files" ? path.join(root, "assets") : unitOf("lib.ts").fileKey;
+    const reader = new loaded.values.DependencyValueReader(index);
+    const read: Record<KeyKind, (name: string) => string | undefined> = {
+      modules: (name) => reader.module(name),
+      syntax: (name) => reader.syntax(name),
+      files: (name) => reader.file(name),
+    };
+    const values = {
+      modules: new Map(state.values.modules),
+      syntax: new Map(state.values.syntax),
+      tables: new Map(state.values.tables),
+      files: new Map(state.values.files),
+    };
+    values[kind].set(key, read[kind](key));
+    const dependencies = {
+      modules: [] as string[],
+      syntax: [] as string[],
+      tables: [] as string[],
+      files: [] as string[],
+      doubts: [],
+    };
+    dependencies[kind] = [key];
+    const injected: DetailedGraphState = {
+      ...state,
+      values,
+      units: new Map(state.units).set(other.fileKey, { ...other, dependencies }),
+    };
+    applyChanges(root, change);
+    const next = await loaded.buildProjectIndex(root, { cache: "memory", threads: 1 });
+    loaded.recorder.enableDependencyRecording(next);
+    const { record, state: after } = await loaded.buildDetailedGraphWithReuse(next, injected);
+    expect(record.served).toBe("incremental");
+    expect(after.units.get(other.fileKey)).not.toBe(injected.units.get(other.fileKey));
+    expect(after.units.get(still.fileKey)).toBe(still);
   });
 });
 
@@ -522,7 +604,7 @@ describe("detailed graph shadow compare: what it compares and how it fails", () 
   it("compares the node map keys, not only the node values", async () => {
     const loaded = await implementation;
     const { index } = await recordingIndex({ "app.ts": "export function run() { return 1; }\n" });
-    const { graph } = await loaded.buildDetailedGraphWithShadow(index, undefined);
+    const { graph } = await loaded.buildDetailedGraphWithReuse(index, undefined);
     const rekeyed = {
       ...graph,
       nodes: new Map([...graph.nodes].map(([id, node], position) => [position ? id : `${id}#renamed`, node])),
@@ -537,16 +619,63 @@ describe("detailed graph shadow compare: what it compares and how it fails", () 
     const loaded = await implementation;
     const files = { "app.ts": "export function run() { return 1; }\n", "lib.ts": "export const b = 2;\n" };
     const { root, index } = await recordingIndex(files);
-    const { graph, state } = await loaded.buildDetailedGraphWithShadow(index, undefined);
+    const { graph, state } = await loaded.buildDetailedGraphWithReuse(index, undefined);
     // A reused unit's field that JSON cannot encode makes the unit compare throw.
     const [unit] = state.units.values();
     Object.assign(unit!, { unencodable: 1n });
     const next = await loaded.buildProjectIndex(root, { cache: "memory", threads: 1 });
     loaded.recorder.enableDependencyRecording(next);
-    const result = await loaded.buildDetailedGraphWithShadow(next, state);
-    expect(result.record).toMatchObject({ mode: "fallback", fallbackReason: "incremental-error", match: true });
-    expect(result.record?.fallbackDetail).toMatch(/^shadow compare failed: /);
+    const result = await loaded.buildDetailedGraphWithReuse(next, state, { shadow: true });
+    expect(result.shadow).toMatchObject({ mode: "fallback", fallbackReason: "incremental-error", match: true });
+    expect(result.shadow?.fallbackDetail).toMatch(/^shadow compare failed: /);
+    expect(result.record).toMatchObject({ served: "full", fallbackReason: "incremental-error" });
     expect(result.graph.nodes.size).toBe(graph.nodes.size);
+  });
+
+  it("a rebuilt unit that recorded other keys than the full build's is a mismatch, even when the graphs agree", async () => {
+    const loaded = await implementation;
+    const { index } = await recordingIndex({
+      "lib.ts": "export function value() { return 1; }\n",
+      "app.ts": 'import { value } from "./lib";\nexport function run() { return value(); }\n',
+    });
+    const { graph, state } = await loaded.buildDetailedGraphWithReuse(index, undefined);
+    const units = [...state.units.values()];
+    const [unit, ...others] = units;
+    const modules = unit?.dependencies?.modules ?? [];
+    expect(modules.length).toBeGreaterThan(0);
+    // The incremental build rebuilt `unit` (nothing is reusable) but recorded one module key fewer.
+    const narrower = { ...unit!, dependencies: { ...unit!.dependencies!, modules: modules.slice(1) } };
+    const record: DetailedGraphShadowRecord = {
+      kind: "shadow-compare",
+      mode: "incremental",
+      served: "full",
+      filesTotal: units.length,
+      unitsReused: 0,
+      unitsRebuilt: units.length,
+      thresholdExceeded: false,
+      keysChanged: { module: 0, syntax: 0, name: 0, global: 0, fileEdge: 0, fs: 0 },
+      changedKeysSample: [],
+      match: true,
+      unitMismatches: 0,
+      keySetMismatches: 0,
+      ms: { keys: 0, incremental: 0, compare: 0 },
+    };
+    const changed = {
+      modules: new Set<string>(),
+      syntax: new Set<string>(),
+      tables: new Set<string>(),
+      files: new Set<string>(),
+    };
+    loaded.compareShadowBuilds(
+      index,
+      { graph, units },
+      { graph, units: [narrower, ...others] },
+      new Map(),
+      changed,
+      record,
+    );
+    expect(record).toMatchObject({ match: false, unitMismatches: 0, keySetMismatches: 1 });
+    expect(record.firstKeySetMismatch).toMatchObject({ onlyFull: [`module:${modules[0]}`], onlyIncremental: [] });
   });
 
   it("a parser-degraded module still changes its family's key when its content changes", async () => {

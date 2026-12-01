@@ -1,6 +1,6 @@
 import { performance } from "node:perf_hooks";
 import { setExportCutObserver } from "../indexer/export-cut-observer.js";
-import type { DetailedGraphShadowRecord } from "./detailed-graph-shadow-record.js";
+import type { DetailedGraphReuseRecord, DetailedGraphShadowRecord } from "./detailed-graph-shadow-record.js";
 
 /**
  * Debug-only measurements of the detailed symbol graph build, read by `scripts/benchmarks/profile-operation.mjs`. Each
@@ -8,7 +8,7 @@ import type { DetailedGraphShadowRecord } from "./detailed-graph-shadow-record.j
  * nothing else is called.
  *
  * - `CODEGRAPH_DEBUG_DETAILED_GRAPH_TIMINGS=1`: CPU and wall time per build stage, wall time per per-file pass summed
- *   over files, wall time per file, and the persisted snapshot's load and write.
+ *   over files, wall time per file, the persisted snapshot's load and write, and what each session build reused.
  * - `CODEGRAPH_DEBUG_EXPORT_CUTS=1`: `resolveExport` walks that a repeated module visit cut short, per build stage, the
  *   distinct root lookups that cut one, and the files whose per-file passes cut one.
  *
@@ -85,6 +85,7 @@ export type DetailedGraphSnapshotRecord =
 export type DetailedGraphDebugRecord =
   | DetailedGraphBuildRecord
   | DetailedGraphSnapshotRecord
+  | DetailedGraphReuseRecord
   | DetailedGraphShadowRecord;
 
 const records: DetailedGraphDebugRecord[] = [];
@@ -97,6 +98,11 @@ export function takeDetailedGraphDebugRecords(): DetailedGraphDebugRecord[] {
 /** Keeps one shadow comparison (`detailed-graph-shadow.ts`), which runs only while its own debug flag is set. */
 export function pushDetailedGraphShadowRecord(record: DetailedGraphShadowRecord): void {
   records.push(record);
+}
+
+/** Keeps what one session build reused (`detailed-graph-reuse.ts`) while timings are on. */
+export function pushDetailedGraphReuseRecord(record: DetailedGraphReuseRecord): void {
+  if (flagSet(TIMINGS_FLAG)) records.push(record);
 }
 
 function flagSet(name: string): boolean {

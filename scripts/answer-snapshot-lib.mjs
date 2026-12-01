@@ -133,7 +133,7 @@ function metadataToken(name, value, place) {
 // Every distinct start position in the language's identifier/property/shorthand vocabulary, plus the
 // constant/type/field forms used by reference candidate collection. No sampling or result limits.
 // Nested identifier nodes sharing a start position are the same goto request, so query them once.
-function identifierSites(parsed) {
+export function identifierSites(parsed) {
   const types = new Set([
     ...parsed.sup.nodeTypes.identifier,
     ...(parsed.sup.nodeTypes.propertyIdentifier ?? []),

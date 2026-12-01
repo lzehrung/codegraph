@@ -36,7 +36,8 @@ export type DependencyDoubt =
   | "csharp-owner-chain-history"
   | "unrecorded-memo-entry"
   | "unregistered-table"
-  | "unkeyed-read";
+  | "unkeyed-read"
+  | "failed-read";
 
 export type DependencyTable = {
   /** Unique id, the prefix of every key of the table. */
@@ -127,9 +128,14 @@ export type SyncRecorderSlot = DependencyRecorder | null | undefined;
 export type SyncMemoFrame = { recorder: DependencyRecorder; outer: SyncRecorderSlot };
 
 let syncRecorder: SyncRecorderSlot;
+/**
+ * Asynchronous frames (units, asynchronous memo entries) whose slot still holds a recorder. A slot is cleared when its
+ * frame ends, so while none is open no asynchronous context holds a recorder and a read skips the context lookup.
+ */
+let openAsyncFrames = 0;
 
 function currentRecorder(): DependencyRecorder | undefined {
-  if (syncRecorder === undefined) return recorderStorage.getStore()?.recorder;
+  if (syncRecorder === undefined) return openAsyncFrames ? recorderStorage.getStore()?.recorder : undefined;
   return syncRecorder ?? undefined;
 }
 
@@ -352,9 +358,18 @@ export function recordAsyncMemo<T>(
   syncRecorder = undefined;
   try {
     const slot: AsyncRecorderSlot = { recorder };
-    const value = recorderStorage.run(slot, compute);
+    openAsyncFrames += 1;
+    let value: Promise<T>;
+    try {
+      value = recorderStorage.run(slot, compute);
+    } catch (error) {
+      slot.recorder = undefined;
+      openAsyncFrames -= 1;
+      throw error;
+    }
     const release = (): void => {
       slot.recorder = undefined;
+      openAsyncFrames -= 1;
     };
     void value.then(release, release);
     return { value, recorder };
@@ -469,11 +484,13 @@ export async function recordUnit<T>(
   const outer = syncRecorder;
   syncRecorder = undefined;
   const slot: AsyncRecorderSlot = { recorder };
+  openAsyncFrames += 1;
   try {
     const value = await recorderStorage.run(slot, run);
     return { value, recorder };
   } finally {
     slot.recorder = undefined;
+    openAsyncFrames -= 1;
     syncRecorder = outer;
   }
 }
@@ -540,10 +557,14 @@ const LANGUAGE_FAMILIES: Record<string, string> = {
   zig: "zig",
 };
 
+/** The language family of the language `languageId`, or the id itself when it has no family. */
+export function dependencyFamilyOfLanguage(languageId: string): string {
+  return LANGUAGE_FAMILIES[languageId] ?? languageId;
+}
+
 /** The language family of `file`, or its language id when it has no family. */
 export function dependencyFamilyOf(index: ProjectIndex, file: string): string {
-  const id = supportForFileWithoutHeaderSample(file, index.languageExtensions)?.id ?? "";
-  return LANGUAGE_FAMILIES[id] ?? id;
+  return dependencyFamilyOfLanguage(supportForFileWithoutHeaderSample(file, index.languageExtensions)?.id ?? "");
 }
 
 registerDependencyTable({ id: MODULE_SCAN_TABLE, category: "global" });

@@ -9,6 +9,7 @@ import type { ProjectIndex, SymbolDef } from "../../indexer/types.js";
 import type { LogLevel } from "../../logging.js";
 import { logWithLevel } from "../../logging.js";
 import type { SyntaxNodeLike } from "../../languages/types.js";
+import { detachedString } from "../../util/ast.js";
 import { replaceContents } from "../../util/collections.js";
 import { foldPhpIdentifierCase } from "../../util/identifiers.js";
 import { fileIdentityKey } from "../../util/paths.js";
@@ -414,6 +415,8 @@ export class FileUnitWriter {
   }
 
   addReceiverCall(candidate: ReceiverCallCandidate): void {
+    // A session keeps units across index generations: a member name sliced from the source keeps the whole file text.
+    candidate.memberName = detachedString(candidate.memberName);
     (this.unit().receiverCalls ??= []).push(candidate);
   }
 
@@ -477,7 +480,7 @@ export class FileUnitWriter {
 
   /** Registers a name the passes proved callable (a function-valued binding). */
   noteCallableName(name: string, caseInsensitive = false, normalizeIdentifier?: (value: string) => string): void {
-    (this.unit().callableNameNotes ??= []).push({ name, caseInsensitive, normalizeIdentifier });
+    (this.unit().callableNameNotes ??= []).push({ name: detachedString(name), caseInsensitive, normalizeIdentifier });
   }
 
   /** Whether an indexed function, or a binding this unit proved callable, has exactly this name. */

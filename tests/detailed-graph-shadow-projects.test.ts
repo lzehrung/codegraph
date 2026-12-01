@@ -15,7 +15,8 @@ import { createTempRootRegistry } from "./helpers/filesystem.js";
  * Shadow compare of the incremental detailed graph over every `tests/samples` project and every `tests/edge-corpus`
  * scenario (docs/plans/2026-11-28-incremental-detailed-graph.md, section 5f): one edit per project, two lines inserted at
  * the top of its most imported file, so every declaration of that file moves and its readers are rebuilt while the
- * other units are reused. The corpus mutation matrix and the seeded sequences run in
+ * other units are reused. The session serves the incremental graph only where every file is in a language served
+ * incrementally. The corpus mutation matrix and the seeded sequences run in
  * `scripts/benchmarks/detailed-graph-shadow-matrix.mjs`.
  */
 const temps = createTempRootRegistry();
@@ -65,6 +66,28 @@ function mostImportedFile(index: ProjectIndex): string | undefined {
   return best?.file;
 }
 
+/** The languages whose units an incremental build serves; files of a language the detailed passes skip do not count. */
+const SERVED_LANGUAGES: Readonly<Record<string, true>> = {
+  js: true,
+  ts: true,
+  tsx: true,
+  vue: true,
+  svelte: true,
+  python: true,
+};
+const SINGLE_FILE_COMPONENT_EXTENSIONS: Readonly<Record<string, true>> = { ".vue": true, ".svelte": true };
+
+/** Whether every indexed file of `index` is in a served language or runs no detailed passes. */
+function servedIncrementally(index: ProjectIndex): boolean {
+  for (const module of index.byFile.values()) {
+    const support = supportForFileWithoutHeaderSample(module.file, index.languageExtensions);
+    if (!support || SERVED_LANGUAGES[support.id]) continue;
+    const component = !!SINGLE_FILE_COMPONENT_EXTENSIONS[path.extname(module.file).toLowerCase()];
+    if (support.supportsCrossModuleSymbols || component) return false;
+  }
+  return true;
+}
+
 describe("detailed graph shadow compare over the sample and edge-corpus projects", () => {
   it.each(projects)("%s: the incremental graph equals the full graph after an edit", async (project) => {
     const root = await temps.create("codegraph-shadow-project-");
@@ -91,5 +114,10 @@ describe("detailed graph shadow compare over the sample and edge-corpus projects
     expect(record).toMatchObject({ match: true, unitMismatches: 0, keySetMismatches: 0 });
     // No project falls back, not even for a doubt: a fallback compares nothing, so it would pass without a check.
     expect(record).toMatchObject({ mode: "incremental" });
+    if (servedIncrementally(index)) {
+      expect(record).toMatchObject({ served: "incremental" });
+    } else {
+      expect(record).toMatchObject({ served: "full", servedReason: "disabled-language" });
+    }
   });
 });

@@ -2,7 +2,7 @@ import { spawn } from "node:child_process";
 import fs from "node:fs";
 import http from "node:http";
 import { buildCodegraphGraphJson } from "../agent/artifact.js";
-import { createAgentSession } from "../agent/session.js";
+import { createRequestSession } from "../agent/session.js";
 import type { AllowedHostHeaderRules } from "../mcp/http.js";
 import path from "node:path";
 import { getCodegraphPackageRoot, normalizePathForDisplay } from "../util/package-info.js";
@@ -135,7 +135,7 @@ function createProjectGraphProvider(root: string): ViewerGraphProvider {
   return async () => {
     const graphPromise =
       inFlight ??
-      createAgentSession({ root })
+      createRequestSession({ root })
         .loadProject()
         .then((snapshot) => JSON.stringify(buildCodegraphGraphJson(snapshot)));
     inFlight = graphPromise;
