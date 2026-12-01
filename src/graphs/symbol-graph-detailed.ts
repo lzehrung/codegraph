@@ -1,5 +1,17 @@
 import { withCsharpGlobalUsings } from "../indexer/csharp-global-usings.js";
 import {
+  ABSENT_DEPENDENCY_VALUE,
+  dependencyRecording,
+  dependencyFamilyOf,
+  flattenDependencies,
+  isRecordingIndex,
+  recordLanguageFamilyRead,
+  recordModuleRead,
+  recordSyntaxRead,
+  recordUnit,
+  registerDependencyTable,
+} from "../indexer/dependency-recorder.js";
+import {
   moduleAliasIsUnshadowed,
   nameResolutionPreloadFiles,
   phpImportTypeAtPosition,
@@ -86,6 +98,8 @@ import {
   type SharedOwnerPeer,
 } from "./symbol-graph-detailed/edge-passes.js";
 import {
+  CALLABLE_EXACT_NAME_TABLE,
+  CALLABLE_FREE_NAME_TABLE,
   CallableNameTable,
   DetailedGraphAssembly,
   detailedEdgeKey,
@@ -119,6 +133,24 @@ export type DetailedSymbolGraph = SymbolGraph & {
   limits?: { edges: number };
   omittedCounts?: { edges: number };
 };
+
+/**
+ * Internal: the file units a build keeps for the next index generation, and the previous generation's units an
+ * incremental build replays instead of building them again.
+ */
+export type DetailedGraphUnitHooks = {
+  /** Every unit the build replayed, in `index.byFile` order. */
+  replayed: FileUnit[];
+  /** The previous generation's unit of `module`, when none of its recorded keys changed. */
+  reuse?: (module: ModuleIndex) => FileUnit | undefined;
+};
+
+/** Why an incremental build must give way to a full one: a fact a reused unit lacks. */
+export class DetailedGraphReuseFallback extends Error {
+  constructor(readonly reason: "python-receiver-unresolved") {
+    super(`incremental detailed graph fallback: ${reason}`);
+  }
+}
 
 const CPP_CLASS_DECLARATION_TYPES = new Set(["class_specifier", "struct_specifier", "union_specifier"]);
 
@@ -243,6 +275,29 @@ function scanCallableNames(
   return names;
 }
 
+/** Each index's indexed callable names alone (no unit's proofs), for the values of the callable-name keys. */
+const indexedCallableNames = new WeakMap<ProjectIndex, CallableNames>();
+
+function indexedCallableNamesOf(index: ProjectIndex): CallableNames {
+  let names = indexedCallableNames.get(index);
+  if (!names) {
+    names = scanCallableNames(index, (file) => supportForFileWithoutHeaderSample(file, index.languageExtensions));
+    indexedCallableNames.set(index, names);
+  }
+  return names;
+}
+
+registerDependencyTable({
+  id: CALLABLE_EXACT_NAME_TABLE,
+  category: "name",
+  value: (index, name) => (indexedCallableNamesOf(index).exact.has(name) ? "function" : ABSENT_DEPENDENCY_VALUE),
+});
+registerDependencyTable({
+  id: CALLABLE_FREE_NAME_TABLE,
+  category: "name",
+  value: (index, name) => (indexedCallableNamesOf(index).free.has(name) ? "function" : ABSENT_DEPENDENCY_VALUE),
+});
+
 /**
  * What every file's passes read besides the index and the base graph: the build's options, per-file tables, and memos.
  * A memo's entry is the same whichever file computes it first.
@@ -306,6 +361,24 @@ export async function buildSymbolGraphDetailedWithUnitOrder(
   }
 }
 
+/**
+ * Internal: {@link buildSymbolGraphDetailed} without options, keeping its file units in `hooks.replayed` and replaying
+ * the units `hooks.reuse` returns instead of building them. Throws {@link DetailedGraphReuseFallback} when a reused
+ * unit lacks a fact the global phase needs.
+ */
+export async function buildSymbolGraphDetailedUnits(
+  index: ProjectIndex,
+  hooks: DetailedGraphUnitHooks,
+): Promise<DetailedSymbolGraph> {
+  // The incremental build of a shadow comparison keeps no debug record: the full build's is the measured one.
+  const debug = hooks.reuse ? undefined : startDetailedGraphDebug();
+  try {
+    return await buildDetailedGraph(index, undefined, debug, undefined, hooks);
+  } finally {
+    debug?.close();
+  }
+}
+
 /** The modules in the order `order` builds their units. */
 function unitBuildOrder(modules: readonly ModuleIndex[], order: FileUnitBuildOrder): ModuleIndex[] {
   if (order.kind === "independent") return [...modules];
@@ -331,6 +404,7 @@ async function buildDetailedGraph(
   opts: BuildDetailedSymbolGraphOptions | undefined,
   debug: DetailedGraphBuildDebug | undefined,
   unitOrder: FileUnitBuildOrder | undefined,
+  hooks?: DetailedGraphUnitHooks,
 ): Promise<DetailedSymbolGraph> {
   assertNativeRequiredAvailable();
   const fileSupports = new Map<string, LanguageSupport | undefined>();
@@ -357,7 +431,7 @@ async function buildDetailedGraph(
   const maxEdges = configuredMaxEdges ?? Number.POSITIVE_INFINITY;
   // Receiver calls into runtime and dependency APIs dominate real call sites. The table of callable names builds lazily,
   // so a scoped graph that has no receiver calls pays no allocation cost.
-  const callableNames = new CallableNameTable(() => scanCallableNames(index, supportForIndexedFile));
+  const callableNames = new CallableNameTable(index, () => scanCallableNames(index, supportForIndexedFile));
   const assembly = new DetailedGraphAssembly(maxEdges, hasPhpModules, callableNames, opts?.logLevel);
   const baseGraphOptions = opts?.files ? { files: opts.files } : undefined;
   await assembleBaseGraph(index, baseGraphOptions, assembly.nodes, assembly.pushBaseEdge);
@@ -441,8 +515,10 @@ async function buildDetailedGraph(
     resolveExportDef(file, exportedName);
 
   const ownershipParsedContexts = new Map<string, Promise<ParsedFileContext | null>>();
+  // A read of another file's tree is a read of its syntax, whether this build's memo answers it or not.
   const loadParsedFile = (file: string): Promise<ParsedFileContext | null> => {
     const fileKey = fileIdentityKey(file);
+    if (dependencyRecording.enabled) recordSyntaxRead(index, fileKey);
     const cached = ownershipParsedContexts.get(fileKey);
     if (cached) return cached;
     const pending = ensureParsedContextForIndex(index, file).catch((error: unknown) => {
@@ -480,17 +556,18 @@ async function buildDetailedGraph(
     ownershipParsedContexts,
     loadParsedFile,
     sharedOwnerPeers: new Map(),
-    mayNameFreeFunction: (name: string): boolean => callableNames.ensure().free.has(name),
+    mayNameFreeFunction: (name: string): boolean => callableNames.freeFunctionNamed(name),
     pythonReceiverResolutionCache: undefined,
   };
   // Each file's unit replays as soon as its passes finish, in `index.byFile` order. A unit reads only the base graph,
   // the index, and its own writes, so the order its passes run in does not change the graph.
+  let reusedFileKeys: Set<string> | undefined;
   if (unitOrder) {
     await buildFileUnitsInOrder(unitInputs, assembly, unitOrder, async () => {
       const reading = new DetailedGraphAssembly(
         maxEdges,
         hasPhpModules,
-        new CallableNameTable(() => scanCallableNames(index, supportForIndexedFile)),
+        new CallableNameTable(index, () => scanCallableNames(index, supportForIndexedFile)),
         "silent",
       );
       await assembleBaseGraph(index, baseGraphOptions, reading.nodes, reading.pushBaseEdge);
@@ -499,8 +576,16 @@ async function buildDetailedGraph(
   } else {
     for (const indexedModule of index.byFile.values()) {
       debug?.beginFile(indexedModule.file);
-      const unit = await buildFileUnit(unitInputs, indexedModule, assembly);
-      if (unit) assembly.replay(unit);
+      const reused = hooks?.reuse?.(indexedModule);
+      if (reused) {
+        // A reused unit's file must still match the index, as the cold loop checks for every file.
+        assertQuerySourceForIndex(index, indexedModule.file);
+        (reusedFileKeys ??= new Set()).add(reused.fileKey);
+      }
+      const unit = reused ?? (await buildFileUnit(unitInputs, indexedModule, assembly));
+      if (!unit) continue;
+      assembly.replay(unit);
+      hooks?.replayed.push(unit);
     }
   }
   const {
@@ -569,8 +654,16 @@ async function buildDetailedGraph(
   const pythonReceiverTargets = new Map<ReceiverCallCandidate, string | null>();
   for (const candidate of callableReceiverCalls) {
     if (!candidate.pythonInstanceReceiver) continue;
+    // Its unit resolved the receiver with the file's own context (hazard 10), unless the name was proven callable only
+    // by another unit.
+    if (candidate.pythonInstanceTarget !== undefined) {
+      pythonReceiverTargets.set(candidate, candidate.pythonInstanceTarget);
+      continue;
+    }
     const fileKey = fileIdentityKey(candidate.site.file);
     const resolver = pythonMemberAccessResolvers.get(fileKey);
+    // A reused unit keeps no resolver: its context belongs to an earlier index generation.
+    if (reusedFileKeys?.has(fileKey)) throw new DetailedGraphReuseFallback("python-receiver-unresolved");
     const parsed = await loadParsedFile(candidate.site.file);
     const startIndex = candidate.site.range.start.index;
     const endIndex = candidate.site.range.end.index;
@@ -806,6 +899,8 @@ async function buildDetailedGraph(
       : {}),
   };
   if (nodeAliases.size) Object.defineProperty(graph, "nodeAliases", { value: nodeAliases });
+  // A kept unit outlives this build: its resolver would hold this generation's per-file context.
+  if (hooks) for (const unit of hooks.replayed) delete unit.pythonMemberAccessResolver;
   debug?.finish({
     nodes: nodes.size,
     edges: edges.length,
@@ -844,10 +939,48 @@ async function buildFileUnitsInOrder(
 }
 
 /**
+ * Languages whose resolution tables (compilation units, package and namespace indexes, owner chains, load graphs) are
+ * not keyed by entry yet: each of their units records one language-wide key, which any module of the language changes
+ * (plan section 3, option (c)). JavaScript, TypeScript, single-file components, and Python record every read by key.
+ */
+const LANGUAGE_WIDE_KEY_FAMILIES: Readonly<Record<string, true>> = {
+  cfamily: true,
+  csharp: true,
+  go: true,
+  jvm: true,
+  php: true,
+  ruby: true,
+  rust: true,
+  swift: true,
+  zig: true,
+};
+
+/**
  * Runs one file's passes against the base graph, and returns everything they wrote as the file's unit: the writes of a
- * pass that failed part way stay in it. `undefined` for a file the build's options leave out.
+ * pass that failed part way stay in it. `undefined` for a file the build's options leave out. On a recording index the
+ * unit carries the keys of what its passes read, its own file's module and syntax first.
  */
 async function buildFileUnit(
+  inputs: FileUnitInputs,
+  indexedModule: ModuleIndex,
+  assembly: DetailedGraphAssembly,
+): Promise<FileUnit | undefined> {
+  const { index } = inputs;
+  const recording = dependencyRecording.enabled && isRecordingIndex(index);
+  if (!recording) return await runFileUnit(inputs, indexedModule, assembly);
+  const { value: unit, recorder } = await recordUnit(index, () => {
+    const ownKey = fileIdentityKey(indexedModule.file);
+    recordModuleRead(index, ownKey);
+    recordSyntaxRead(index, ownKey);
+    const family = dependencyFamilyOf(index, indexedModule.file);
+    if (LANGUAGE_WIDE_KEY_FAMILIES[family]) recordLanguageFamilyRead(index, family);
+    return runFileUnit(inputs, indexedModule, assembly);
+  });
+  if (unit) unit.dependencies = flattenDependencies(recorder);
+  return unit;
+}
+
+async function runFileUnit(
   inputs: FileUnitInputs,
   indexedModule: ModuleIndex,
   assembly: DetailedGraphAssembly,
@@ -1262,4 +1395,36 @@ async function runFilePasses(inputs: FileUnitInputs, moduleEntry: ModuleIndex, u
   debug?.lap("inheritance");
   await SPECIALIZED_EDGE_PASSES[sup.id]?.afterModule?.(edgePassContext, tree.rootNode);
   debug?.lap("afterModule");
+  if (classAttributeMembers)
+    await resolvePythonInstanceReceivers(unit, edgePassContext.resolveMemberAccessTarget, tree);
+  debug?.lap("pythonReceivers");
+}
+
+/**
+ * Resolves the unit's Python instance receivers with the file's own context (hazard 10), so that the global phase reads
+ * their targets and a reused unit needs no closure over an earlier index generation. A call whose name neither an
+ * indexed function nor this unit's own proof carries is left to the global phase's callable filter, and so is a
+ * resolution that throws, which the global phase then repeats and throws as before.
+ */
+async function resolvePythonInstanceReceivers(
+  unit: FileUnitWriter,
+  resolve: (node: SyntaxNodeLike) => Promise<SymbolDef | null>,
+  tree: ParsedFileContext["tree"],
+): Promise<void> {
+  for (const candidate of unit.pythonInstanceReceiverCalls()) {
+    if (!unit.mayNameCallable(candidate.memberName)) continue;
+    const startIndex = candidate.site.range.start.index;
+    const endIndex = candidate.site.range.end.index;
+    if (startIndex === undefined || endIndex === undefined) {
+      candidate.pythonInstanceTarget = null;
+      continue;
+    }
+    let definition: SymbolDef | null;
+    try {
+      definition = await resolve(tree.rootNode.descendantForIndex(startIndex, endIndex));
+    } catch {
+      continue;
+    }
+    candidate.pythonInstanceTarget = definition?.kind === SymbolKind.Function ? defNodeId(definition) : null;
+  }
 }

@@ -1,4 +1,11 @@
-import type { SymbolDef } from "../../indexer/types.js";
+import {
+  dependencyRecording,
+  recordModuleRead,
+  recordTableRead,
+  withoutDependencyRecording,
+  type RecordedDependencies,
+} from "../../indexer/dependency-recorder.js";
+import type { ProjectIndex, SymbolDef } from "../../indexer/types.js";
 import type { LogLevel } from "../../logging.js";
 import { logWithLevel } from "../../logging.js";
 import type { SyntaxNodeLike } from "../../languages/types.js";
@@ -64,6 +71,8 @@ export type FileUnit = {
   callableNameNotes?: CallableNameNote[];
   /** Resolves the file's Python instance receivers in the global phase, with the file's own context. */
   pythonMemberAccessResolver?: PythonMemberAccessResolver;
+  /** What the passes read, when the index records dependencies; never reused while a key changed or a doubt is set. */
+  dependencies?: RecordedDependencies;
   /** No syntax tree was available for the file. */
   skippedSyntaxTree?: true;
   /** What a failing pass threw; the writes made before it stay in the unit. */
@@ -78,17 +87,25 @@ export type CallableNames = {
   swiftNormalized?: Set<string>;
 };
 
+/** Dependency tables of the indexed callable names: one key per name a unit tests, a negative answer included. */
+export const CALLABLE_EXACT_NAME_TABLE = "callable-exact";
+export const CALLABLE_FREE_NAME_TABLE = "callable-free";
+
 /**
  * The names a receiver call is tested against: built on first use from every indexed function, then grown by the
  * names units prove callable (function-valued bindings, whose locals index as variables). Those proofs replay with
- * their units, so a unit reads only indexed function names; the global phase reads every name.
+ * their units, so a unit reads only indexed function names; the global phase reads every name. A unit's read records
+ * the name's key in {@link CALLABLE_EXACT_NAME_TABLE} or {@link CALLABLE_FREE_NAME_TABLE}.
  */
 export class CallableNameTable {
   private names: CallableNames | undefined;
   /** Names in `exact` that only a proof added, so a read can tell them from indexed function names. */
   private readonly proven = new Set<string>();
 
-  constructor(private readonly scan: () => CallableNames) {}
+  constructor(
+    readonly index: ProjectIndex,
+    private readonly scan: () => CallableNames,
+  ) {}
 
   /** The table, or `undefined` while nothing has read or grown it. */
   get current(): CallableNames | undefined {
@@ -96,13 +113,20 @@ export class CallableNameTable {
   }
 
   ensure(): CallableNames {
-    this.names ??= this.scan();
+    this.names ??= withoutDependencyRecording(this.scan);
     return this.names;
   }
 
   /** Whether an indexed function carries `name`, which no unit's proof changes. */
   indexedFunctionNamed(name: string): boolean {
+    if (dependencyRecording.enabled) recordTableRead(this.index, CALLABLE_EXACT_NAME_TABLE, name);
     return this.ensure().exact.has(name) && !this.proven.has(name);
+  }
+
+  /** Whether an indexed function that is not a member carries `name`. */
+  freeFunctionNamed(name: string): boolean {
+    if (dependencyRecording.enabled) recordTableRead(this.index, CALLABLE_FREE_NAME_TABLE, name);
+    return this.ensure().free.has(name);
   }
 
   note(name: string, caseInsensitive = false, normalizeIdentifier?: (value: string) => string): void {
@@ -222,12 +246,20 @@ export class DetailedGraphAssembly {
 
   /** Whether the base graph holds node `id`. */
   hasBaseNode(id: string): boolean {
+    if (dependencyRecording.enabled) this.recordBaseNodeRead(id);
     return this.nodes.has(id) && !this.unitNodeIds.has(id);
   }
 
   /** The base graph's node `id`, never one that only a unit added. */
   baseNode(id: string): SymbolNode | undefined {
+    if (dependencyRecording.enabled) this.recordBaseNodeRead(id);
     return this.unitNodeIds.has(id) ? undefined : this.nodes.get(id);
+  }
+
+  /** A base node comes from its file's module (a local or an import), which a node id names before its first `::`. */
+  private recordBaseNodeRead(id: string): void {
+    const separator = id.indexOf("::");
+    recordModuleRead(this.callableNames.index, fileIdentityKey(separator < 0 ? id : id.slice(0, separator)));
   }
 
   /**
@@ -383,6 +415,11 @@ export class FileUnitWriter {
 
   addReceiverCall(candidate: ReceiverCallCandidate): void {
     (this.unit().receiverCalls ??= []).push(candidate);
+  }
+
+  /** This unit's receiver calls whose receiver may be a Python instance attribute, in the order the passes added them. */
+  pythonInstanceReceiverCalls(): ReceiverCallCandidate[] {
+    return this.unit().receiverCalls?.filter((candidate) => candidate.pythonInstanceReceiver) ?? [];
   }
 
   setReceiverMemberScope(id: string, scope: ReceiverMemberScope): void {

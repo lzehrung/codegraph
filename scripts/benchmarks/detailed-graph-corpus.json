@@ -1,0 +1,25 @@
+[
+  {
+    "id": "django",
+    "url": "https://github.com/django/django.git",
+    "commit": "a1f2b45ce5a327f42437bdb620a817839d0bd067"
+  },
+  {
+    "id": "hono",
+    "accuracyId": "hono"
+  },
+  {
+    "id": "humanizer",
+    "accuracyId": "humanizer"
+  },
+  {
+    "id": "sinatra",
+    "url": "https://github.com/sinatra/sinatra.git",
+    "commit": "cb22afd7902b566b6eaba6c4ea89739494a65d12"
+  },
+  {
+    "id": "gson",
+    "url": "https://github.com/google/gson.git",
+    "commit": "7fc4d18d58f39299bcb52fc98ae51b1b7655b9d4"
+  }
+]

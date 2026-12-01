@@ -81,6 +81,11 @@ export type ReceiverCallCandidate = {
   memberScope?: ReceiverMemberScope;
   /** Python receiver syntax that can resolve to an instance-assigned attribute. */
   pythonInstanceReceiver?: boolean;
+  /**
+   * The member the file's own receiver resolution proved for a Python instance receiver, as its unit computed it:
+   * a node id, or `null` when it proved none. Absent when the unit left the call to the global phase.
+   */
+  pythonInstanceTarget?: string | null;
   /** Free function to use only if a Swift receiver has no matching member. */
   fallbackTargetId?: string | undefined;
   /** Receiver names a class context (e.g. `self` inside Ruby `Struct.new`), so generated instance members stay hidden. */

@@ -1,0 +1,123 @@
+name: Detailed graph shadow matrix
+
+# The corpus mutation matrix and seeded sequences of the incremental detailed graph, in shadow mode
+# (docs/plans/2026-11-28-incremental-detailed-graph.md, section 5f). A scheduled run is skipped when main has no commit
+# touching src/, packages/, the harness, or this workflow since its last successful run; a manual run always runs.
+# Each corpus runs in one job: the full matrix and one seed, the ISO week number, so the seeds rotate. Even weeks use
+# the warm shadow (one index) and odd weeks the cold oracle (fresh indexes), which keeps a run to five jobs; a manual
+# run picks the oracle. The plan gives the local three-seed command for both oracles.
+on:
+  schedule:
+    - cron: "17 6 * * 0"
+  workflow_dispatch:
+    inputs:
+      oracle:
+        description: Oracle to run; auto follows the ISO week (even warm, odd cold)
+        type: choice
+        options: [auto, warm, cold]
+        default: auto
+
+permissions:
+  contents: read
+  actions: read
+
+concurrency:
+  group: detailed-graph-shadow-matrix
+  cancel-in-progress: false
+
+jobs:
+  source-changes:
+    name: Source changes since the last successful run
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    outputs:
+      run: ${{ steps.decide.outputs.run }}
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v6
+        with:
+          fetch-depth: 0
+
+      - name: Decide
+        id: decide
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          EVENT_NAME: ${{ github.event_name }}
+        run: |
+          if [ "$EVENT_NAME" = "workflow_dispatch" ]; then
+            echo "run=true" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          last="$(gh run list --repo "$GITHUB_REPOSITORY" --workflow detailed-graph-shadow-matrix.yml --branch main \
+            --status success --limit 1 --json headSha --jq '.[0].headSha // ""')"
+          if [ -z "$last" ] || ! git cat-file -e "${last}^{commit}" 2>/dev/null; then
+            echo "run=true" >> "$GITHUB_OUTPUT"
+          elif [ -n "$(git log --format=%H "${last}..HEAD" -- src/ packages/ scripts/benchmarks/detailed-graph-shadow-matrix.mjs \
+            scripts/benchmarks/detailed-graph-shadow-lib.mjs scripts/benchmarks/detailed-graph-corpus.json \
+            .github/workflows/detailed-graph-shadow-matrix.yml)" ]; then
+            echo "run=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "No commit touching src/, packages/, the harness, or this workflow since ${last}; skipping the matrix."
+            echo "run=false" >> "$GITHUB_OUTPUT"
+          fi
+
+  shadow-matrix:
+    name: Shadow matrix (${{ matrix.corpus }})
+    needs: source-changes
+    if: needs.source-changes.outputs.run == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 120
+    strategy:
+      fail-fast: false
+      matrix:
+        # Django first: it takes most of the run.
+        corpus: [django, humanizer, gson, hono, sinatra]
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v6
+
+      - name: Setup Rust
+        uses: dtolnay/rust-toolchain@stable
+
+      - name: Setup Node
+        uses: actions/setup-node@v6
+        with:
+          node-version: 22.16.0
+          cache: npm
+
+      - name: Install dependencies
+        run: npm ci --ignore-scripts
+
+      - name: Build
+        env:
+          CFLAGS_x86_64_unknown_linux_gnu: -march=x86-64
+          CXXFLAGS_x86_64_unknown_linux_gnu: -march=x86-64
+        run: npm run build
+
+      # The corpus is cloned at its pin in scripts/benchmarks/detailed-graph-corpus.json.
+      - name: Run the matrix and this week's seed
+        shell: bash
+        env:
+          CORPUS: ${{ matrix.corpus }}
+          ORACLE_INPUT: ${{ inputs.oracle }}
+        run: |
+          week="$((10#$(date -u +%V)))"
+          seed="$week"
+          oracle="${ORACLE_INPUT:-auto}"
+          if [ "$oracle" = auto ]; then
+            if [ $((week % 2)) -eq 0 ]; then oracle=warm; else oracle=cold; fi
+          fi
+          echo "Seed ${seed} (ISO week), ${oracle} oracle."
+          node --max-old-space-size=8192 scripts/benchmarks/detailed-graph-shadow-matrix.mjs --checkout . \
+            --corpus "$CORPUS" --corpus-dir "$RUNNER_TEMP/corpora" --out "shadow-matrix/$CORPUS-$oracle.json" \
+            --oracle "$oracle" --matrix --seeds "$seed" --steps 12 --threads 2 --native-threads 1
+
+      - name: Upload results
+        if: ${{ !cancelled() }}
+        uses: ./.github/actions/upload-artifact-retry
+        with:
+          name: detailed-graph-shadow-matrix-${{ matrix.corpus }}
+          path: shadow-matrix
+          if-no-files-found: warn
+          retention-days: 30

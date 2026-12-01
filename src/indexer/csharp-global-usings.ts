@@ -6,6 +6,7 @@ import { getCompilationUnitPeers } from "./compilation-units.js";
 import type { ImportBinding, ModuleIndex, ProjectIndex } from "./types.js";
 import { CSHARP_PACKAGE_MANIFEST_NAMES, resolveNearestManifestRootSync } from "../util/resolution/files.js";
 import { csharpTypeNameWithArity } from "../util/csharp-tree.js";
+import { dependencyRecording, recordModuleRead, withoutDependencyRecording } from "./dependency-recorder.js";
 
 const sourceBindings = new WeakMap<ImportBinding, ImportBinding>();
 const namespaceFiles = new WeakMap<ImportBinding, string[]>();
@@ -237,6 +238,13 @@ function hasGlobalUsings(index: ProjectIndex): boolean {
  */
 export function withCsharpGlobalUsings(index: ProjectIndex, mod: ModuleIndex): ModuleIndex {
   if (!mod.csharpNamespaceFacts) return mod;
+  if (!dependencyRecording.enabled) return csharpGlobalUsingView(index, mod);
+  // The view's imports are part of the module's identity (`fileGenerationIdentity`): a read of it reads the module.
+  recordModuleRead(index, fileIdentityKey(mod.file));
+  return withoutDependencyRecording(() => csharpGlobalUsingView(index, mod));
+}
+
+function csharpGlobalUsingView(index: ProjectIndex, mod: ModuleIndex): ModuleIndex {
   let cached = globalUsingViews.get(index);
   if (!cached || cached.source !== index.byFile || cached.size !== index.byFile.size) {
     cached = { source: index.byFile, size: index.byFile.size, views: new Map(), hasGlobals: hasGlobalUsings(index) };

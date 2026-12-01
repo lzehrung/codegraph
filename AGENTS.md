@@ -196,6 +196,15 @@ using syntax and facts proven from source. It must not emulate the full language
   store an answer that depends on other files in one file's cache entry. A change to indexed facts
   needs a test that a warm build (disk and memory) matches a cold build after an edit, a delete, a
   rename back, and a restore.
+- Every new per-index cache or global table that a detailed-graph pass can read registers its dependency key:
+  record a per-file `module`/`syntax` key, a name key per lookup (misses included), a memo entry recorder, a
+  language-wide key, or a doubt (`src/indexer/dependency-recorder.ts`), then classify the site in
+  `scripts/graph-dependency-registry.json`. `npm run graph-deps:check` (in `npm run check`) type-checks `src/indexer`,
+  `src/graphs`, and `src/util/resolution` and fails on an unregistered site: a collection keyed by or hung on a
+  `ProjectIndex` (or keyed by one of its field types at module level), module-level or returned-closure state that a
+  function mutates, a scan of `byFile` or `modules` (aliases included), a file-graph read, or a `node:fs` read in any
+  import style; and on a stale entry or an unknown key kind or language family. State reached only through `this`
+  and disk reads outside `node:fs` still need a reviewer.
 - Performance must not regress. A change to indexing, incremental update, graph build, or reference
   lookup reports paired, interleaved base and head medians (at least five alternating rounds) on a
   large real project: cold build, no-change update, one-file update, and graph build. A head that

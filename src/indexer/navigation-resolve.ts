@@ -24,6 +24,26 @@ import {
   IMPLICIT_UNIT_LANGUAGES,
   isUnitBareNameVisible,
 } from "./compilation-units.js";
+import {
+  ABSENT_DEPENDENCY_VALUE,
+  beginSyncMemo,
+  dependencyRecording,
+  endSyncMemo,
+  forgetMemoRecorders,
+  isRecordingIndex,
+  keepMemoRecorder,
+  linkMemoEntry,
+  recordDependencyDoubt,
+  recordFileSystemProbe,
+  recordLanguageFamilyRead,
+  recordModuleRead,
+  recordTableRead,
+  registerDependencyTable,
+  restoreSyncMemo,
+  syncMemoSlot,
+  unrecordedModules,
+  withoutDependencyRecording,
+} from "./dependency-recorder.js";
 import { exportCutObserver } from "./export-cut-observer.js";
 import { phpNamedImportRole } from "./import-types.js";
 import { PHP_CLASS_LIKE_KINDS } from "./php-namespace-symbols.js";
@@ -116,7 +136,8 @@ function moduleNameLookupsFor(index: ProjectIndex): ModuleNameLookups {
   let lookups = moduleNameLookups.get(index);
   if (!lookups) {
     lookups = { byFile: new Map<string, ModuleNameLookup>(), hasNamespaceReexport: false };
-    for (const moduleEntry of index.byFile.values()) {
+    // Each lookup records the module it reads (`moduleNameLookup`), so building the tables records no scan.
+    for (const moduleEntry of unrecordedModules(index)) {
       // Only the normalizer is needed, and C and C++ share the default one, so a `.h` header
       // never has to be sampled here.
       const support = supportForFileWithoutHeaderSample(moduleEntry.file, index.languageExtensions);
@@ -175,7 +196,9 @@ function moduleNameLookupsFor(index: ProjectIndex): ModuleNameLookups {
 }
 
 function moduleNameLookup(index: ProjectIndex, file: FileId): ModuleNameLookup | undefined {
-  return moduleNameLookupsFor(index).byFile.get(fileIdentityKey(file));
+  const fileKey = fileIdentityKey(file);
+  if (dependencyRecording.enabled) recordModuleRead(index, fileKey);
+  return moduleNameLookupsFor(index).byFile.get(fileKey);
 }
 
 const NO_LOCAL_DEFINITIONS: readonly SymbolDef[] = [];
@@ -186,11 +209,20 @@ export function moduleLocalDefinitionsNamed(index: ProjectIndex, file: FileId, n
   return names?.locals.get(names.normalizeIdentifier(name)) ?? NO_LOCAL_DEFINITIONS;
 }
 
+/** Whether any module has `export * as name from`: one key, which any such re-export added or removed changes. */
+const NAMESPACE_REEXPORT_TABLE = "namespace-reexport";
+registerDependencyTable({
+  id: NAMESPACE_REEXPORT_TABLE,
+  category: "global",
+  value: (index) => (moduleNameLookupsFor(index).hasNamespaceReexport ? "present" : ABSENT_DEPENDENCY_VALUE),
+});
+
 /**
  * Whether any module of the index has `export * as name from`. Without one, no `resolveExport`
  * answer is a namespace, so a caller that only collects namespace answers has nothing to find.
  */
 export function hasNamespaceReexport(index: ProjectIndex): boolean {
+  if (dependencyRecording.enabled) recordTableRead(index, NAMESPACE_REEXPORT_TABLE);
   return moduleNameLookupsFor(index).hasNamespaceReexport;
 }
 
@@ -386,6 +418,14 @@ function fileEdgeTargetsFor(index: ProjectIndex): ReadonlyMap<string, FileId> {
   return targets;
 }
 
+/** One key per importer and raw specifier a `typeof import()` receiver reads: the file the index resolved it to. */
+const FILE_EDGE_TABLE = "file-edge";
+registerDependencyTable({
+  id: FILE_EDGE_TABLE,
+  category: "file-edge",
+  value: (index, edgeKey) => fileEdgeTargetsFor(index).get(edgeKey) ?? ABSENT_DEPENDENCY_VALUE,
+});
+
 /**
  * A member of the module a `typeof import("spec")` receiver holds, resolved through the file
  * dependency edge the index recorded for that specifier.
@@ -396,7 +436,9 @@ export function resolveImportTypeMember(
   specifier: string,
   member: string,
 ): SymbolDef | null {
-  const target = fileEdgeTargetsFor(index).get(`${fileIdentityKey(fromFile)}\0${specifier}`);
+  const edgeKey = `${fileIdentityKey(fromFile)}\0${specifier}`;
+  if (dependencyRecording.enabled) recordTableRead(index, FILE_EDGE_TABLE, edgeKey);
+  const target = fileEdgeTargetsFor(index).get(edgeKey);
   if (!target) return null;
   const hit = resolveExport(index, target, member);
   return hit?.kind === "resolved" ? hit.def : null;
@@ -410,7 +452,12 @@ export function resolveExport(
 ): ResolvedExport | null {
   // Trim only between top-level lookups, so a walk can reuse every context-independent
   // answer it has already proved, even when it crosses the cache limit.
-  if (!activeExportLookups && index.exportCache.size >= exportCacheMaxEntries) index.exportCache.clear();
+  if (!activeExportLookups && index.exportCache.size >= exportCacheMaxEntries) {
+    index.exportCache.clear();
+    if (dependencyRecording.enabled) forgetMemoRecorders(index.exportCache);
+  }
+  // On a recording index each computed entry keeps the recorder of its walk, and a hit links it (`linkMemoEntry`).
+  const recording = dependencyRecording.enabled && isRecordingIndex(index);
   const fileKey = fileIdentityKey(file);
   const visited = new Set<string>();
   // A repeated visit cuts a route. Every lookup enclosing that cut is context-dependent:
@@ -481,30 +528,46 @@ export function resolveExport(
     // a Python star excludes private locals, but an explicit re-export can still name one.
     const key = `${names.id}|${opts?.preferredKind ?? ""}|${opts?.typeOnly ? 1 : 0}|${namespace ?? ""}|${allowLocalFallback ? 1 : 0}|${allowCurrentLocalFallback ? 1 : 0}|${referenceIndex ?? ""}|${argumentCountKey}|${opts?.csharpGenericArity ?? ""}|${names.normalizeIdentifier(name)}`;
     const cached = index.exportCache.get(key);
-    if (cached !== undefined) return cached;
+    if (cached !== undefined) {
+      if (recording) linkMemoEntry(index, index.exportCache, key);
+      return cached;
+    }
     // A root answer is safe for the same top-level query even when its walk cut a cycle.
     // Interior walks must never consult it, because their excluded paths can differ.
     const rootCacheKey = isRoot ? `root|${key}` : undefined;
     if (rootCacheKey) {
       const rootCached = index.exportCache.get(rootCacheKey);
-      if (rootCached !== undefined) return rootCached;
+      if (rootCached !== undefined) {
+        if (recording) linkMemoEntry(index, index.exportCache, rootCacheKey);
+        return rootCached;
+      }
     }
 
     if (visited.has(key)) {
       cycleCuts += 1;
       exportCutObserver?.(fileKey, exportedName);
+      // What the walk cut depends on what earlier lookups cached (hazard 7): never reuse what read it.
+      if (recording) recordDependencyDoubt(index, "export-cycle-cut");
       return null;
     }
     // Keep visits for the entire lookup, not just the current path. Each module/name is
     // expanded at most once, including densely connected cycles with many alternate routes.
     visited.add(key);
+    const frame = recording ? beginSyncMemo(index) : undefined;
     const cutsAtEntry = cycleCuts;
     const remember = (result: ExportResolution): ExportResolution => {
       const isUncut = cycleCuts === cutsAtEntry;
+      let cachedKey: string | undefined;
       if (isUncut && result !== "ambiguous") {
         index.exportCache.set(key, result);
+        cachedKey = key;
       } else if (rootCacheKey) {
         index.exportCache.set(rootCacheKey, result === "ambiguous" ? null : result);
+        cachedKey = rootCacheKey;
+      }
+      if (frame) {
+        endSyncMemo(frame);
+        if (cachedKey !== undefined) keepMemoRecorder(index.exportCache, cachedKey, frame.recorder);
       }
       return result;
     };
@@ -693,11 +756,19 @@ export function resolveExport(
   }
 
   activeExportLookups += 1;
+  const slotAtEntry = recording ? syncMemoSlot() : undefined;
+  let completed = false;
   try {
     const result = resolveFromFile(file, exportedName, opts?.cNamespace, allowLocalFallback, true);
+    completed = true;
     return result === "ambiguous" ? null : result;
   } finally {
     activeExportLookups -= 1;
+    // A walk that threw left its frames open and their keys unlinked.
+    if (recording && !completed) {
+      restoreSyncMemo(slotAtEntry);
+      recordDependencyDoubt(index, "unkeyed-read");
+    }
   }
 }
 
@@ -854,13 +925,25 @@ export function resolveModuleExports(
   }
   const key = `${fileIdentityKey(file)}|${includeLocalFallback ? 1 : 0}`;
   const cached = memo.byKey.get(key);
-  if (cached) return cached;
-  const resolved = computeModuleExports(index, file, includeLocalFallback, opts);
+  if (cached) {
+    if (dependencyRecording.enabled) linkMemoEntry(index, memo.byKey, key);
+    return cached;
+  }
+  // On a recording index the entry keeps the recorder of its walks, which every later hit links.
+  const frame = dependencyRecording.enabled && isRecordingIndex(index) ? beginSyncMemo(index) : undefined;
+  let resolved: Map<string, ResolvedExport>;
+  try {
+    resolved = computeModuleExports(index, file, includeLocalFallback, opts);
+  } finally {
+    if (frame) endSyncMemo(frame);
+  }
   if (memo.names + resolved.size > MODULE_EXPORTS_MEMO_MAX_NAMES) {
     memo.byKey.clear();
+    if (dependencyRecording.enabled) forgetMemoRecorders(memo.byKey);
     memo.names = 0;
   }
   memo.byKey.set(key, resolved);
+  if (frame) keepMemoRecorder(memo.byKey, key, frame.recorder);
   memo.names += resolved.size;
   return resolved;
 }
@@ -875,8 +958,17 @@ const csharpNamespaceImportDirectoryFiles = new WeakMap<ProjectIndex, Map<Import
  * of `N`. Built once per index.
  */
 export function csharpNamespaceImportDirectories(index: ProjectIndex): Map<ImportBinding, FileId[]> {
+  // Built from every C# module and the file graph (project facts join the base identity): keyed by the language, which
+  // every read records, so the build records nothing and charges no unit that happens to read first.
+  if (dependencyRecording.enabled) recordLanguageFamilyRead(index, "csharp");
   const cached = csharpNamespaceImportDirectoryFiles.get(index);
   if (cached) return cached;
+  const result = withoutDependencyRecording(() => buildCsharpNamespaceImportDirectories(index));
+  csharpNamespaceImportDirectoryFiles.set(index, result);
+  return result;
+}
+
+function buildCsharpNamespaceImportDirectories(index: ProjectIndex): Map<ImportBinding, FileId[]> {
   const edgesByImporter = new Map<string, Map<string, Map<string, FileId>>>();
   for (const edge of index.graph.edges) {
     if (edge.to.type !== "file") continue;
@@ -923,7 +1015,6 @@ export function csharpNamespaceImportDirectories(index: ProjectIndex): Map<Impor
       if (files.size) result.set(imp, [...files.values()]);
     }
   }
-  csharpNamespaceImportDirectoryFiles.set(index, result);
   return result;
 }
 
@@ -936,18 +1027,23 @@ const csharpShadowedImportCache = new WeakMap<ProjectIndex, WeakSet<ImportBindin
  * runs, never from a flag a cached module holds. Built once per index.
  */
 export function csharpShadowedImports(index: ProjectIndex): WeakSet<ImportBinding> {
+  // Every read records the language key, so the build records nothing and charges no unit that happens to read first.
+  if (dependencyRecording.enabled) recordLanguageFamilyRead(index, "csharp");
   const cached = csharpShadowedImportCache.get(index);
   if (cached) return cached;
-  const shadowed = new WeakSet<ImportBinding>();
-  for (const mod of index.byFile.values()) {
-    if (!mod.csharpNamespaceFacts) continue;
-    for (const imp of mod.imports) {
-      let directiveStart: number | undefined;
-      if (imp.kind === "star") directiveStart = imp.csharpDirectiveStartIndex;
-      else if (imp.kind === "named") directiveStart = imp.localRange?.start.index;
-      if (csharpUsingTargetShadowed(index, mod, directiveStart, imp.from)) shadowed.add(imp);
+  const shadowed = withoutDependencyRecording(() => {
+    const built = new WeakSet<ImportBinding>();
+    for (const mod of index.byFile.values()) {
+      if (!mod.csharpNamespaceFacts) continue;
+      for (const imp of mod.imports) {
+        let directiveStart: number | undefined;
+        if (imp.kind === "star") directiveStart = imp.csharpDirectiveStartIndex;
+        else if (imp.kind === "named") directiveStart = imp.localRange?.start.index;
+        if (csharpUsingTargetShadowed(index, mod, directiveStart, imp.from)) built.add(imp);
+      }
     }
-  }
+    return built;
+  });
   csharpShadowedImportCache.set(index, shadowed);
   return shadowed;
 }
@@ -1239,9 +1335,18 @@ export function resolveImported(
   // A named `from pkg import child` may load child as a submodule. A plain
   // namespace import of pkg cannot gain child solely because child.py exists.
   if (importRules.resolveSubmodule && imp.kind === "named" && imp.mechanism === importRules.submoduleMechanism) {
+    if (dependencyRecording.enabled) recordSubmoduleProbes(targetFile, exportedName);
     const submodule = importRules.resolveSubmodule(targetFile, exportedName);
     if (submodule) return { namespace: submodule };
   }
 
   return null;
+}
+
+/** The submodule check reads the disk, not the index: the target, its directory, and the named child under each. */
+function recordSubmoduleProbes(targetFile: string, name: string): void {
+  const directory = path.dirname(targetFile);
+  for (const probed of [targetFile, directory, path.join(targetFile, name), path.join(directory, name)]) {
+    recordFileSystemProbe(probed);
+  }
 }

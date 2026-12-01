@@ -434,7 +434,15 @@ describe("detailed graph file units", () => {
   });
 
   it("takes no write after the unit is handed over", () => {
-    const callableNames = new CallableNameTable(() => ({ exact: new Set(), free: new Set() }));
+    const modules = new Map();
+    const index: ProjectIndex = {
+      graph: { nodes: new Set<string>(), edges: [] },
+      modules,
+      byFile: modules,
+      exportCache: new Map(),
+      scopeCache: new Map(),
+    };
+    const callableNames = new CallableNameTable(index, () => ({ exact: new Set(), free: new Set() }));
     const assembly = new DetailedGraphAssembly(Number.POSITIVE_INFINITY, false, callableNames, "silent");
     const writer = new FileUnitWriter("/project/a.ts", assembly);
     writer.recordEdge("/project/a.ts::caller::0", "/project/a.ts::early::10", "calls");
