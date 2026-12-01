@@ -9,6 +9,16 @@ GitHub Releases remain the certified publish record. This file summarizes produc
 
 ## [Unreleased]
 
+## [3.3.2] - 2026-12-01
+
+### Changed
+
+- Long-lived sessions (`createAgentSession()` and the MCP server) with a `memory` or `disk` cache now rebuild the detailed symbol graph incrementally after an edit when every indexed file is TypeScript, TSX, JavaScript, a Vue or Svelte component, or Python: only the files whose recorded inputs changed run again, and the result equals a full build of the same index. Once the session has built the graph in-process, the first `calls` or `rename_preview` after a one-file edit takes about 4.7-5.1 s instead of 14.7 s on Django and 1.1-1.5 s instead of 1.6 s on Hono (index update included); the first build after the process starts or loads `detailed-symbol-graph.bin` is still a full one. The kept per-file parts cost about 50-60 MiB of memory on Django for the session's lifetime, and `cache: "off"` sessions and one-shot CLI commands keep and record nothing. Projects with files in other languages, a changed project manifest or `codegraph.config.json`, and any other doubt still rebuild in full.
+
+### Security
+
+- The lockfile resolves `cross-spawn` to 7.1.2, which fixes advisory [GHSA-ghv9-86vm-4v8m](https://github.com/advisories/GHSA-ghv9-86vm-4v8m) (command injection on Windows when spawning batch files). Codegraph reaches it through the Model Context Protocol SDK packages.
+
 ## [3.3.1] - 2026-11-30
 
 ### Changed
@@ -1044,7 +1054,8 @@ GitHub Releases remain the certified publish record. This file summarizes produc
 
 See the [GitHub Releases](https://github.com/lzehrung/codegraph/releases) page for certified package versions, native package counterparts, checksums, and standalone preview assets.
 
-[Unreleased]: https://github.com/lzehrung/codegraph/compare/v3.3.1...HEAD
+[Unreleased]: https://github.com/lzehrung/codegraph/compare/v3.3.2...HEAD
+[3.3.2]: https://github.com/lzehrung/codegraph/releases/tag/v3.3.2
 [3.3.1]: https://github.com/lzehrung/codegraph/releases/tag/v3.3.1
 [3.3.0]: https://github.com/lzehrung/codegraph/releases/tag/v3.3.0
 [3.2.1]: https://github.com/lzehrung/codegraph/releases/tag/v3.2.1

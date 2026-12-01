@@ -1,5 +1,0 @@
----
-section: Changed
----
-
-Long-lived sessions (`createAgentSession()` and the MCP server) with a `memory` or `disk` cache now rebuild the detailed symbol graph incrementally after an edit when every indexed file is TypeScript, TSX, JavaScript, a Vue or Svelte component, or Python: only the files whose recorded inputs changed run again, and the result equals a full build of the same index. Once the session has built the graph in-process, the first `calls` or `rename_preview` after a one-file edit takes about 4.7-5.1 s instead of 14.7 s on Django and 1.1-1.5 s instead of 1.6 s on Hono (index update included); the first build after the process starts or loads `detailed-symbol-graph.bin` is still a full one. The kept per-file parts cost about 50-60 MiB of memory on Django for the session's lifetime, and `cache: "off"` sessions and one-shot CLI commands keep and record nothing. Projects with files in other languages, a changed project manifest or `codegraph.config.json`, and any other doubt still rebuild in full.
