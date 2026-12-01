@@ -191,7 +191,8 @@ that never read the edited one, not from early cutoff.
    Delta directories and groups; `fileEdge` of Delta importers; `csharpProject` of Delta C# and project files;
    failing `fs` re-stats; `global` of Delta languages.
 5. Invalidated = Delta plus the recorders of changed keys. A history-sensitive unit, old or new, forces a full build.
-   So does an invalidated set above max(64, 30% of units); tune after M1 to M3.
+   No size threshold applies: 6.6 measured the incremental build faster than a full one even when a hub edit
+   invalidated 24% of Django's units.
 6. Recompute invalidated units in index order with fresh recorders, run `assertQuerySourceForIndex` for every file
    as the cold loop does (`symbol-graph-detailed.ts:443`), assemble, and serve.
 7. Report `{ mode, filesTotal, filesRebuilt, keysChanged by kind, fallbackReason, ms by step }` at debug level. MCP
@@ -205,7 +206,7 @@ that never read the edited one, not from early cutoff.
   `Gemfile`, `*.gemspec`, `Package.swift`, Gradle and Maven files. A `.gitignore` edit that only adds or removes
   files stays incremental (adds and deletes); a change of discovery options is a base-identity change.
 - Delta or the invalidated set reaches a language not yet enabled, or a file kind with no model.
-- Size threshold; a history-sensitive unit; a recorder above its key cap.
+- A history-sensitive unit, or a recorder above its key cap (no size threshold; see 6.6).
 - Inconsistency: a unit missing for an unchanged file; unit order disagrees with index order; an op names a node
   that is absent; a missing phase B fact; a stale-source error; any exception in the incremental path. Each falls
   back once and logs the reason.
@@ -704,6 +705,107 @@ table, flags) and the debug build counts equal the file-order build in all six o
   - Gain floor: measured incremental builds match the estimates on Django (1.2 s) and Hono (50-62 ms). Humanizer C#
     edits take 2.8-3.0 s against 0.4-1.3 s, because C# units carry the language key until Phase 3 keys the C# tables.
   - No rule fails, so Phase 2 can follow.
+
+### 6.6 Phase 2: incremental detailed graph in sessions
+
+- `src/graphs/detailed-graph-reuse.ts` serves the incremental graph. A session with a `memory` or `disk` cache
+  (`createAgentSession()`, the MCP server; not request sessions, `cache: "off"`, CLI one-shots, lifecycle commands, or
+  the viewer) records units when every indexed file's family is `js` (TS, TSX, JS, Vue, Svelte, Astro) or `python`, or
+  the detailed passes skip the file (CSS, HTML, Markdown, SQL, Terraform, JSON). Units survive `invalidate`. A build
+  reuses each kept unit whose recorded keys all kept their values, rebuilds the others, and serves the assembled graph.
+- Full builds: no previous state, a base-identity change (project manifest, `codegraph.config.json`, language map, C#
+  project usings), a doubt in a kept or rebuilt unit, a file in another family (the session then records nothing and
+  drops its units), a reused Python unit whose instance receiver needs the global phase, or an exception in the
+  incremental path; stale-source and missing-native errors still propagate. The base identity reads a manifest again
+  only when its stat signature (mtime in ns, size, inode) changes.
+- Shadow compare (debug): the session serves the incremental graph after a match. A graph, reused-unit, or rebuilt-unit
+  key-set mismatch serves the full graph and turns incremental builds off for the rest of the session (4.4).
+- No size threshold: the 4.3 rule (more than max(64, 30%) of units invalidated builds in full) is reported as
+  `thresholdExceeded` only. On the matrix hub edits (paired, 5 rounds, disk session, first call after a comment edit)
+  the incremental graph was faster than main's full build in every round:
+
+  | Corpus | Hub file                  | Rebuilt units   | Incremental build | First call, head / main (wall) | CPU, head / main |
+  | ------ | ------------------------- | --------------- | ----------------- | ------------------------------ | ---------------- |
+  | Django | `django/test/__init__.py` | 832/3,487 (24%) | 8.4-9.0 s         | 17.5 / 19.7 s (0.88)           | 23.8 / 25.8 s    |
+  | Hono   | `src/context.ts`          | 81/515 (16%)    | 177-187 ms        | 1.25 / 1.66 s (0.71)           | 1.25 / 1.59 s    |
+
+- Matrix and seeds 1-3 (`--threads 2 --native-threads 1`): 0 graph, unit, or key-set mismatches in 864 steps; the only
+  fallbacks are the manifest steps (base identity).
+
+  | Corpus                 | Units | Steps (warm / cold) | Served incremental | Reuse per edit kind           | Incremental build (warm / cold) |
+  | ---------------------- | ----: | ------------------- | ------------------ | ----------------------------- | ------------------------------- |
+  | Django                 | 3,487 | 132 / 132           | 130 / 130          | Code edits 90-96%; touch 100% | 1.6 / 1.8 s median              |
+  | Hono                   |   515 | 120 / 120           | 118 / 118          | Code edits 88-97%; touch 99%  | 61 / 115 ms median              |
+  | Vue and Svelte samples |    12 | 90 / 90 each        | 90 / 90 each       | Code edits 75-93%             | 1 ms                            |
+
+- Answer differential (`--answers`, every matrix step): goto at identifier sites, references with coverage and order,
+  rename previews, callers, and callees from the served session equal a request session's full build: Django 93 steps,
+  32,597 answers; Hono 81 steps, 40,319 answers; 0 differ, and every served graph equals the cold one.
+- Disabled languages: on Humanizer, Sinatra, and gson the head session records nothing and serves full builds; the
+  graph, the sidecar payload, 20 `calls`, 10 rename previews, and the graph after an edit are identical to main
+  `cd6b9c0c`. `graph:snapshot:check` and `answers:snapshot:check` pass.
+- Mutants (broken `dist` copies through `CODEGRAPH_SHADOW_TEST_DIST`): each of 16 fails a test: reuse ignoring module,
+  syntax, table, or disk-probe keys; serving or planning past a disabled language; ignoring a kept or a rebuilt unit's
+  doubt; ignoring the Python receiver fallback; a base identity without manifests or that trusts any kept digest;
+  recording in request sessions, `cache: "off"`, or disabled languages; a mismatch that keeps reuse on; and a key-set
+  mismatch counted as a match. Syntax and disk-probe keys rarely decide alone (a file's graph identity contains its
+  syntax identity, and the index re-extracts an importer when a submodule is added), so their tests give one unit a
+  single key of that kind.
+- Retained heap (Django memory session, two forced GCs per generation, head minus main): after 3 edits +60.6 / +50.6 /
+  +54.1 / +51.1 MiB at generations 0-3, within 64 MiB. Over 10 generations (5 files edited in turn, then restored):
+  +60.5, 51.0, 54.1, 62.5, 54.6, 53.5, 53.5, 56.2, 64.2, 55.5, 67.8. Units surviving many generations add no growth;
+  the peaks are the generations that rebuild 832-853 units (hub edits, restore) and fall back at the next leaf edit.
+  Kept state (attribution run): receiver candidates 30 MiB, edge arrays 7.1, node patches 2.9, key values 2.9, recorded
+  keys 1.7, member scopes 1.2, rest 2.3. A peak adds the current index's memo entries and recorders for that
+  generation's rebuilt units. Kept member names were V8 slices that held whole source files (21 MiB in a library run);
+  they are now detached copies.
+- Gains and cost (paired, 5 rounds, disk session, fresh process per sample; first call includes the index update):
+
+  | Corpus | First call after a leaf edit | `rename_preview` after an edit | `calls` after an edit | Cold build CPU / peak RSS |
+  | ------ | ---------------------------- | ------------------------------ | --------------------- | ------------------------- |
+  | Django | 4.3 s, main 13.8 s (0.30)    | 5.1 s, main 14.7 s (0.35)      | 4.7 s, main 14.7 s    | +3.1% / +2.7%             |
+  | Hono   | 1.27 s, main 1.83 s (0.72)   | 1.51 s, main 1.64 s (0.93)     | 1.14 s, main 1.59 s   | +2.0% / +0.9%             |
+
+  A Django leaf edit rebuilds 1 unit (`tests/m2m_intermediary/tests.py`; its graph build takes 1.1-1.3 s of the 4.3 s
+  call, which also updates the index and writes the sidecar), Hono 5 units. The Hono rows predate the member-name detach.
+
+- Recording off, by V8 precise coverage on Hono: `graph --symbols-detailed` (cold, warm, and with the shadow flag),
+  `refs`, `callers`, `rename-preview`, the bundled CLI, and `cache: "off"` library sessions call no recording or reuse
+  function. A default disk session makes 61,280 such calls (recorder counter 54,657).
+- Known index limit seen by a probe, not by reuse: a gitignored Python submodule that appears on disk changes the cold
+  index's import facts (namespace import) but not a warm index's; the served graph equals a full build on the same index.
+- Review fixes:
+  - A unit whose passes failed or found no syntax tree is never reused, and a failed read of another file's tree
+    (other than a missing parser or unsupported input) records the `failed-read` doubt. One `EBUSY` on a file during a
+    build used to leave its unit reused without its edges; the next generation now equals the cold graph in disk and
+    memory sessions.
+  - After a Python receiver fallback, later builds skip the incremental attempt until the base identity changes. On
+    Django with a TypeScript arrow constant that proves a Python receiver's name callable, the generation with the
+    attempt built in 10.6 s and the following full-only ones in 9.4-10.1 s.
+  - The base identity no longer hashes the language extension map: a session reads it from `codegraph.config.json`,
+    whose digest a test pins, and each file's syntax identity names its language.
+- Long sessions (Django memory session, two forced GCs, head / main): over 40 leaf-edit generations the heap stays at
+  762-769 / 710-716 MiB (+54 MiB at generation 40) and each generation takes 7.1-7.9 s from generation 10 on (main
+  14.8-22.6 s), with no growth in time or memory. Over 20 generations that alternate a leaf edit and a manifest edit,
+  the heap is 762-765 MiB after incremental generations and 774-776 MiB after full ones, flat from generation 12, while
+  main drifts by 2 MiB as well; full generations take 15.5-16.4 s against main's 14.8-16.0 s.
+- Query cost with recording on for the session's lifetime (paired, 5 rounds, median CPU head / main). A read outside
+  any unit or memo frame skipped no context lookup at first; it now checks a count of open frames before reading the
+  asynchronous context, with the same recording.
+
+  | Corpus | Query            | Before the frame count        | After                         |
+  | ------ | ---------------- | ----------------------------- | ----------------------------- |
+  | Hono   | `goto`           | 312 / 282 ms, 3 of 5 slower   | 251 / 250 ms, 3 of 5 slower   |
+  | Hono   | `findReferences` | 1281 / 1125 ms, 5 of 5 slower | 1093 / 1172 ms, 2 of 5 slower |
+  | Django | `goto`           | 500 / 485 ms, 2 of 5 slower   | 438 / 421 ms, 3 of 5 slower   |
+  | Django | `findReferences` | 11.6 / 11.0 s, 5 of 5 slower  | 9.58 / 9.59 s, 3 of 5 slower  |
+
+  The first call after a Django leaf edit is unchanged (4.5 s, main 14.5 s), and the Hono matrix with seed 1 (warm
+  oracle, 94 steps) has no mismatch.
+
+- Two checks stay without a test because no public call reaches them: the stale-source rethrow in the incremental
+  build's catch and the stale check on a reused unit's file. Both are defensive: they fire only for a source the index
+  already knows left its snapshot.
 
 ## 7. Decisions and remaining risks
 

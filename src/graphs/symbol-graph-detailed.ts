@@ -3,8 +3,10 @@ import {
   ABSENT_DEPENDENCY_VALUE,
   dependencyRecording,
   dependencyFamilyOf,
+  dependencyFamilyOfLanguage,
   flattenDependencies,
   isRecordingIndex,
+  recordDependencyDoubt,
   recordLanguageFamilyRead,
   recordModuleRead,
   recordSyntaxRead,
@@ -64,7 +66,7 @@ import { memberLookupPolicyFor, type MemberLookupPolicy } from "../indexer/membe
 import { MEMBER_ACCESS_ROWS } from "../util/member-access-tables.js";
 import { graphRulesFor } from "../indexer/member-lookup-policies/graph-rules.js";
 import type { GraphHooks } from "../indexer/member-lookup-policies/types.js";
-import type { ParsedFileContext } from "../indexer/parse-context.js";
+import { SyntaxTreeUnavailableError, type ParsedFileContext } from "../indexer/parse-context.js";
 import { kotlinCallableAcceptsTrailingLambda } from "../indexer/kotlin-call-compatibility.js";
 import {
   assertQuerySourceForIndex,
@@ -370,8 +372,7 @@ export async function buildSymbolGraphDetailedUnits(
   index: ProjectIndex,
   hooks: DetailedGraphUnitHooks,
 ): Promise<DetailedSymbolGraph> {
-  // The incremental build of a shadow comparison keeps no debug record: the full build's is the measured one.
-  const debug = hooks.reuse ? undefined : startDetailedGraphDebug();
+  const debug = startDetailedGraphDebug();
   try {
     return await buildDetailedGraph(index, undefined, debug, undefined, hooks);
   } finally {
@@ -515,18 +516,29 @@ async function buildDetailedGraph(
     resolveExportDef(file, exportedName);
 
   const ownershipParsedContexts = new Map<string, Promise<ParsedFileContext | null>>();
+  // Files whose tree could not be read in this build for a reason that may pass (a locked file, say): every unit that
+  // reads one records a doubt, so that it is never kept for reuse with the facts the read would have given.
+  const failedReads = new Set<string>();
   // A read of another file's tree is a read of its syntax, whether this build's memo answers it or not.
   const loadParsedFile = (file: string): Promise<ParsedFileContext | null> => {
     const fileKey = fileIdentityKey(file);
     if (dependencyRecording.enabled) recordSyntaxRead(index, fileKey);
-    const cached = ownershipParsedContexts.get(fileKey);
-    if (cached) return cached;
-    const pending = ensureParsedContextForIndex(index, file).catch((error: unknown) => {
-      rethrowStaleQuerySource(error);
-      return null;
+    let pending = ownershipParsedContexts.get(fileKey);
+    if (!pending) {
+      pending = ensureParsedContextForIndex(index, file).catch((error: unknown) => {
+        rethrowStaleQuerySource(error);
+        if (!(error instanceof SyntaxTreeUnavailableError) && !isUnsupportedParserInputError(error)) {
+          failedReads.add(fileKey);
+        }
+        return null;
+      });
+      ownershipParsedContexts.set(fileKey, pending);
+    }
+    if (!dependencyRecording.enabled) return pending;
+    return pending.then((parsed) => {
+      if (!parsed && failedReads.has(fileKey)) recordDependencyDoubt(index, "failed-read");
+      return parsed;
     });
-    ownershipParsedContexts.set(fileKey, pending);
-    return pending;
   };
   const hasCallableNamed = (candidate: ReceiverCallCandidate): boolean => {
     const names = callableNames.ensure();
@@ -956,6 +968,34 @@ const LANGUAGE_WIDE_KEY_FAMILIES: Readonly<Record<string, true>> = {
 };
 
 /**
+ * Language families whose units an incremental detailed graph build serves: every read of their passes records its
+ * key by entry. A family leaves {@link LANGUAGE_WIDE_KEY_FAMILIES} for this table once its tables are keyed and its
+ * corpus matrix is clean (plan section 6, Phase 3).
+ */
+const INCREMENTAL_FAMILIES: Readonly<Record<string, true>> = {
+  js: true,
+  python: true,
+};
+
+/**
+ * Whether the detailed passes run for a file of `support`: a language without cross-module symbols contributes its
+ * base graph nodes alone, unless the file is a single-file component, whose script runs them.
+ */
+function runsDetailedPasses(support: LanguageSupport, file: string): boolean {
+  return support.supportsCrossModuleSymbols || !!detectSFCFramework(file);
+}
+
+/**
+ * Whether an incremental build may serve a reused unit of `file`: its language family records every read by key, or
+ * its passes do not run at all (styles, markup, documents, data files), so that its unit reads only its own file.
+ */
+export function fileUnitServesIncrementally(index: ProjectIndex, file: string): boolean {
+  const support = supportForFileWithoutHeaderSample(file, index.languageExtensions);
+  if (!support || !runsDetailedPasses(support, file)) return true;
+  return !!INCREMENTAL_FAMILIES[dependencyFamilyOfLanguage(support.id)];
+}
+
+/**
  * Runs one file's passes against the base graph, and returns everything they wrote as the file's unit: the writes of a
  * pass that failed part way stay in it. `undefined` for a file the build's options leave out. On a recording index the
  * unit carries the keys of what its passes read, its own file's module and syntax first.
@@ -1014,7 +1054,7 @@ async function runFilePasses(inputs: FileUnitInputs, moduleEntry: ModuleIndex, u
   const { index, debug, loadParsedFile } = inputs;
   const file = moduleEntry.file;
   const fileSupport = inputs.supportForIndexedFile(file);
-  if (fileSupport && !fileSupport.supportsCrossModuleSymbols && !detectSFCFramework(file)) return;
+  if (fileSupport && !runsDetailedPasses(fileSupport, file)) return;
   const fileKey = fileIdentityKey(file);
   // Register the pending read and parse before another query can request this disk-cached file.
   const parsed = await tryEnsureParsedContextForIndex(index, file);

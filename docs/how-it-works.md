@@ -159,6 +159,13 @@ C#, Java, and Kotlin builds prepare per-file facts before resolving imports:
 
 The detailed symbol graph that `callers`, `callees`, `supertypes`, `subtypes`, `explain`, `packet get`, `rename-preview`, `refactor-plan`, and `artifact build` read persists beside them as `detailed-symbol-graph.bin`, a compressed binary file of typed columns that holds each file once as a project-relative path. A load builds the graph without parsing source: it checks a SHA-256 of the whole file, header and payload, then the project snapshot identity and the implementation fingerprint, then rebases each file once and checks that the index holds it and that it lies inside the project root, not once per symbol and edge. No step builds the graph as one text string, so a graph of millions of edges persists. A changed project, configuration, or build, a damaged file (a byte changed anywhere in it), or an earlier format rebuilds the graph, and the earlier `detailed-symbol-graph.json` is ignored and removed by the next write.
 
+Inside a long-lived session (`createAgentSession()`, the MCP server) with a `memory` or `disk` cache, a rebuild after an edit reuses the detailed graph's per-file work. Each file's part of the build records what it read from other files: their module facts and syntax, the names it looked up in shared tables, and the disk paths it probed. The next build runs again only the files whose recorded inputs changed, then reruns the cross-file phase, so the served graph equals a full build of the same index.
+
+- This applies when every indexed file is TypeScript, TSX, JavaScript, a Vue or Svelte component, or Python. Files the detailed passes skip (styles, markup, documentation, SQL, Terraform, JSON) do not count; a file in any other language keeps the project on full builds for now.
+- Any doubt builds in full: the session's first build, a changed project manifest or `codegraph.config.json`, a file whose answer could depend on earlier queries (an `export *` cycle), a reused file that lacks a fact the cross-file phase needs, or a failed incremental build.
+- One-shot CLI commands, request-scoped tool calls, lifecycle commands, and `cache: "off"` sessions record nothing and always build in full. A session that loaded the graph from `detailed-symbol-graph.bin` has no file parts to reuse until it builds once, so its first build after an edit is a full one.
+- The kept parts stay in memory for the session's lifetime: about 50-60 MiB on Django (about 3,500 files). A `cache: "off"` session keeps none.
+
 A cached module is keyed by its own content, but its import targets depend on other files. A warm build extracts a module again when:
 
 - the module changed;

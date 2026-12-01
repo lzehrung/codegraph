@@ -6,12 +6,18 @@
 // doubt or a changed base identity is reported, not failed. Every change is undone before the run ends.
 //
 //   --oracle warm  (default) a library session with a memory cache and the shadow-compare debug flag set: every step
-//                  edits the copy, invalidates the session, and loads the project again; the session builds the full
-//                  detailed graph and compares it with the incremental graph built from the previous generation's units
-//                  on the same index.
-//   --oracle cold  every step loads two fresh recording indexes from a disk cache: the full graph is built on one, and
-//                  the incremental graph on the other from the previous generation's units, so the incremental build
+//                  edits the copy, invalidates the session, and loads the project again; the session builds the
+//                  detailed graph incrementally from the previous generation's units, as every session does, then in
+//                  full on the same index, compares the two, and serves the incremental graph after a match when every
+//                  file's language is served incrementally.
+//   --oracle cold  every step loads two fresh recording indexes from a disk cache: the incremental graph is built on
+//                  one from the previous generation's units, and the full graph on the other, so the incremental build
 //                  starts with empty per-index caches and no earlier build's answers (plan section 5a).
+//   --answers      no shadow compare: the session serves the incremental graph as a session without the debug flag
+//                  does, and after every step the served graph and a fixed set of answers (goto at identifier sites of
+//                  the targets and their readers, references with coverage and order, rename previews, callers and
+//                  callees) are compared with a request session that builds the detailed graph in full from its own
+//                  disk cache. A step fails on any differing answer or graph.
 //
 //   --matrix      per target (the top hub by importer count, the median importer, a leaf, a base class with subclasses in
 //                 other files, a star-export barrel): comment, shift, rename-decl, import-change, export-add,
@@ -31,6 +37,7 @@ import { performance } from "node:perf_hooks";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { parseArgs } from "node:util";
 import { mulberry32 } from "../accuracy/accuracy-lib.mjs";
+import { identifierSites } from "../answer-snapshot-lib.mjs";
 import {
   applyTextEdit,
   CODE_LANGUAGES,
@@ -45,7 +52,7 @@ const USAGE =
   "Usage: node scripts/benchmarks/detailed-graph-shadow-matrix.mjs --checkout <codegraph> " +
   "(--root <project> [--label <name>] | --corpus <id,...> --corpus-dir <dir>) --out <json> " +
   "[--matrix] [--seeds 1,2,3] [--steps 12] [--threads 2] [--native-threads 1] " +
-  "[--oracle warm|cold] [--replay <operations json>] [--shrink] [--shrink-trials 20]";
+  "[--oracle warm|cold | --answers] [--replay <operations json>] [--shrink] [--shrink-trials 20]";
 
 const { values } = parseArgs({
   options: {
@@ -64,6 +71,7 @@ const { values } = parseArgs({
     shrink: { type: "boolean", default: false },
     "shrink-trials": { type: "string", default: "20" },
     oracle: { type: "string", default: "warm" },
+    answers: { type: "boolean", default: false },
   },
 });
 const oneProjectSource = Boolean(values.root) !== Boolean(values.corpus);
@@ -80,16 +88,28 @@ for (const number of [...seeds, stepsPerSeed, threads, nativeThreads, shrinkTria
 if (!values.matrix && !seeds.length && !values.replay) throw new Error("Choose --matrix, --seeds, or --replay.");
 if (values.oracle !== "warm" && values.oracle !== "cold") throw new Error(USAGE);
 const coldOracle = values.oracle === "cold";
+const answersMode = values.answers;
+if (answersMode && coldOracle) throw new Error("--answers runs its own cold reference; omit --oracle cold.");
 
 const checkout = path.resolve(values.checkout);
 const dist = (file) => pathToFileURL(path.join(checkout, "dist", file)).href;
-const { DETAILED_GRAPH_SHADOW_COMPARE_FLAG } = await import(dist("graphs/detailed-graph-shadow.js"));
-process.env[DETAILED_GRAPH_SHADOW_COMPARE_FLAG] = "1";
-const { createAgentSession } = await import(dist("agent.js"));
+const { DETAILED_GRAPH_SHADOW_COMPARE_FLAG, detailedGraphRecords } = await import(
+  dist("graphs/detailed-graph-shadow.js")
+);
+// The answer differential serves what a session without the debug flag serves; the timings flag keeps reuse records.
+if (answersMode) process.env.CODEGRAPH_DEBUG_DETAILED_GRAPH_TIMINGS = "1";
+else process.env[DETAILED_GRAPH_SHADOW_COMPARE_FLAG] = "1";
+const { createAgentSession, findCalleesWithSession, findCallersWithSession, previewRenameWithSession } = await import(
+  dist("agent.js")
+);
+const { createRequestSession } = await import(dist("agent/session.js"));
 const { takeDetailedGraphDebugRecords } = await import(dist("graphs/detailed-graph-debug.js"));
-const { supportForFileWithoutHeaderSample, buildProjectIndex } = await import(dist("index.js"));
-const { buildDetailedGraphWithShadow } = await import(dist("graphs/detailed-graph-shadow.js"));
+const { supportForFileWithoutHeaderSample, buildProjectIndex, findReferences, goToDefinition } = await import(
+  dist("index.js")
+);
+const { buildDetailedGraphWithReuse } = await import(dist("graphs/detailed-graph-reuse.js"));
 const { enableDependencyRecording } = await import(dist("indexer/dependency-recorder.js"));
+const { ensureParsedContextForIndex } = await import(dist("indexer/parsed-cache.js"));
 const { fileIdentityKey } = await import(dist("util/paths.js"));
 
 function git(root, ...args) {
@@ -649,13 +669,25 @@ function seededOperations(seed, count) {
   return { random, operations };
 }
 
-function formatRecord(record) {
-  if (!record) return "no shadow record";
-  const outcome =
+function formatRecord(step) {
+  const record = step.record;
+  if (!record) return answersMode ? "no reuse record" : "no shadow record";
+  const served = `served ${record.served}`;
+  let outcome;
+  if (answersMode) {
+    outcome =
+      record.served === "incremental"
+        ? `incremental ${record.unitsReused}/${record.filesTotal} reused`
+        : `full ${record.fallbackReason}${record.fallbackDetail ? ` (${record.fallbackDetail})` : ""}`;
+    const answers = step.answers;
+    const differences = answers ? `${answers.mismatches}/${answers.compared} answers differ` : "no answers";
+    return `${outcome}, ${differences}, ${stepFailed(step) ? "MISMATCH" : "match"}`;
+  }
+  outcome =
     record.mode === "incremental"
       ? `incremental ${record.unitsReused}/${record.filesTotal} reused`
       : `fallback ${record.fallbackReason}${record.fallbackDetail ? ` (${record.fallbackDetail})` : ""}`;
-  return `${outcome}, ${stepFailed({ record }) ? "MISMATCH" : "match"}`;
+  return `${outcome}, ${served}, ${stepFailed(step) ? "MISMATCH" : "match"}`;
 }
 
 async function openSession(work) {
@@ -677,11 +709,163 @@ async function freshRecordingIndex(work, cacheDir) {
   return index;
 }
 
+/** Identifier sites per answer file, references per declaration, and the declarations that get rename and calls. */
+const ANSWER_READERS_PER_TARGET = 2;
+const ANSWER_SITES_PER_FILE = 40;
+const ANSWER_DECLARATIONS_PER_FILE = 3;
+const ANSWER_RENAMES = 4;
+const ANSWER_CALL_TARGETS = 12;
+
+/** The files and declarations the answer differential asks about: the matrix targets and some of their readers. */
+function answerPlan(project, tree) {
+  const { targets, subclass } = selectTargets(project, tree);
+  const files = new Set();
+  for (const { entry } of targets) {
+    files.add(entry.file);
+    const readers = [...(project.importers.get(entry.key) ?? [])]
+      .map((key) => project.entries.get(key))
+      .filter(Boolean)
+      .sort(byFile)
+      .slice(0, ANSWER_READERS_PER_TARGET);
+    for (const reader of readers) files.add(reader.file);
+  }
+  if (subclass) files.add(subclass.file);
+  const declarations = [];
+  for (const file of [...files].sort()) {
+    const entry = project.files.find((candidate) => candidate.file === file);
+    const picked = entry.module.locals
+      .filter((def) => DECLARATION_KINDS.has(def.kind) && renamableName(def.localName))
+      .slice(0, ANSWER_DECLARATIONS_PER_FILE);
+    for (const def of picked) declarations.push({ file, name: def.localName, kind: def.kind });
+  }
+  return { files: [...files].sort(), declarations };
+}
+
+/** The declaration a planned target names in `index`: the first local of its file with its name and kind. */
+function plannedDeclaration(index, work, target) {
+  const module = index.byFile.get(fileIdentityKey(path.join(work, target.file)));
+  return module?.locals.find((def) => def.localName === target.name && def.kind === target.kind);
+}
+
+/** An answer as text: a response without its analysis summary and freshness, or the error a call threw. */
+async function answerText(run) {
+  try {
+    const value = await run();
+    if (value && typeof value === "object" && "analysis" in value) {
+      const { analysis, freshness, ...answer } = value;
+      return JSON.stringify(answer);
+    }
+    return JSON.stringify(value);
+  } catch (error) {
+    return `error: ${error instanceof Error ? error.message : String(error)}`;
+  }
+}
+
+/** Every planned answer of one session's snapshot, by question. */
+async function collectAnswers(plan, snapshot, session, work, sites) {
+  const answers = new Map();
+  const { index } = snapshot;
+  for (const file of plan.files) {
+    const module = index.byFile.get(fileIdentityKey(path.join(work, file)));
+    if (!module) {
+      answers.set(`file ${file}`, "absent");
+      continue;
+    }
+    let parsed;
+    try {
+      parsed = await ensureParsedContextForIndex(index, module.file);
+    } catch (error) {
+      answers.set(`file ${file}`, `unparsable: ${error instanceof Error ? error.message : String(error)}`);
+      continue;
+    }
+    // Both sessions ask about the sites the served session's tree lists.
+    let fileSites = sites.get(file);
+    if (!fileSites) {
+      fileSites = identifierSites(parsed).slice(0, ANSWER_SITES_PER_FILE);
+      sites.set(file, fileSites);
+    }
+    for (const site of fileSites) {
+      const request = { file: module.file, line: site.line, column: site.column };
+      answers.set(
+        `goto ${file}:${site.line}:${site.column}`,
+        await answerText(() => goToDefinition(index, request, parsed)),
+      );
+    }
+  }
+  let callTargets = 0;
+  for (const [position, target] of plan.declarations.entries()) {
+    const key = `${target.file}::${target.name} (${target.kind})`;
+    const def = plannedDeclaration(index, work, target);
+    if (!def) {
+      answers.set(`declaration ${key}`, "absent");
+      continue;
+    }
+    answers.set(`refs ${key}`, await answerText(() => findReferences(index, { def })));
+    const handle = `${target.file}::${target.name}`;
+    if (position < ANSWER_RENAMES) {
+      const request = { root: work, handle, newName: `${target.name}CgRenamed` };
+      answers.set(`rename ${key}`, await answerText(() => previewRenameWithSession(session, request)));
+    }
+    if (target.kind === "function" && callTargets < ANSWER_CALL_TARGETS) {
+      callTargets += 1;
+      answers.set(`callers ${key}`, await answerText(() => findCallersWithSession(session, { root: work, handle })));
+      answers.set(`callees ${key}`, await answerText(() => findCalleesWithSession(session, { root: work, handle })));
+    }
+  }
+  return answers;
+}
+
+function graphDigest(graph) {
+  return detailedGraphRecords(graph).join("\n");
+}
+
 /**
- * How each step rebuilds: the warm session's reload, or the cold oracle's full build on one fresh index and incremental
- * build on another. `close` removes the cold oracle's cache.
+ * How each step rebuilds: the warm session's reload; the cold oracle's incremental build on one fresh index and full
+ * build on another; or, for the answer differential, the session's reload followed by a request session that builds
+ * the detailed graph in full from its own disk cache, whose answers the served ones must equal. `close` removes the
+ * caches.
  */
-async function openRebuilder(work, session) {
+async function openRebuilder(work, session, project, tree) {
+  if (answersMode) {
+    const cacheDir = fs.mkdtempSync(path.join(os.tmpdir(), "cg-answers-cache-"));
+    const plan = answerPlan(project, tree);
+    return {
+      rebuild: async (step) => {
+        session.invalidate();
+        const served = await session.loadProject();
+        const reference = createRequestSession(
+          { root: work, buildOptions: { cache: "disk", cacheDir, threads, nativeThreads, logLevel: "silent" } },
+          { freshness: { policy: "manual" } },
+        );
+        try {
+          const cold = await reference.loadProject();
+          const sites = new Map();
+          const servedAnswers = await collectAnswers(plan, served, session, work, sites);
+          const coldAnswers = await collectAnswers(plan, cold, reference, work, sites);
+          const differing = [...new Set([...servedAnswers.keys(), ...coldAnswers.keys()])].filter(
+            (question) => servedAnswers.get(question) !== coldAnswers.get(question),
+          );
+          step.answers = {
+            compared: coldAnswers.size,
+            mismatches: differing.length,
+            graphMatch: graphDigest(served.symbolGraph) === graphDigest(cold.symbolGraph),
+            ...(differing.length
+              ? {
+                  firstMismatch: {
+                    question: differing[0],
+                    served: servedAnswers.get(differing[0])?.slice(0, 2000),
+                    cold: coldAnswers.get(differing[0])?.slice(0, 2000),
+                  },
+                }
+              : {}),
+          };
+        } finally {
+          reference.invalidate();
+        }
+      },
+      close: () => fs.rmSync(cacheDir, { recursive: true, force: true, maxRetries: 5 }),
+    };
+  }
   if (!coldOracle) {
     return {
       rebuild: async () => {
@@ -692,32 +876,35 @@ async function openRebuilder(work, session) {
     };
   }
   const cacheDir = fs.mkdtempSync(path.join(os.tmpdir(), "cg-shadow-cache-"));
-  let { state } = await buildDetailedGraphWithShadow(await freshRecordingIndex(work, cacheDir), undefined, "silent");
+  const first = await freshRecordingIndex(work, cacheDir);
+  let { state } = await buildDetailedGraphWithReuse(first, undefined, { logLevel: "silent" });
   return {
     rebuild: async () => {
-      const full = await freshRecordingIndex(work, cacheDir);
       const incremental = await freshRecordingIndex(work, cacheDir);
+      const full = await freshRecordingIndex(work, cacheDir);
       if (full === incremental || full.byFile === incremental.byFile) throw new Error("the two indexes are one object");
-      ({ state } = await buildDetailedGraphWithShadow(full, state, "silent", incremental));
+      const options = { logLevel: "silent", shadow: true, fullIndex: full };
+      ({ state } = await buildDetailedGraphWithReuse(incremental, state, options));
     },
     close: () => fs.rmSync(cacheDir, { recursive: true, force: true, maxRetries: 5 }),
   };
 }
 
-/** Rebuilds after a change and returns the step with its shadow record. */
+/** Rebuilds after a change and returns the step with its shadow record (or, for answers, its reuse record). */
 async function runStep(rebuilder, step, label) {
   const started = performance.now();
   try {
-    await rebuilder.rebuild();
+    await rebuilder.rebuild(step);
   } catch (error) {
     step.error = error instanceof Error ? error.message : String(error);
   }
   step.wallMs = Math.round(performance.now() - started);
-  const records = takeDetailedGraphDebugRecords().filter((record) => record.kind === "shadow-compare");
+  const kind = answersMode ? "incremental-build" : "shadow-compare";
+  const records = takeDetailedGraphDebugRecords().filter((record) => record.kind === kind);
   step.record = records.at(-1);
-  if (records.length !== 1 && !step.error) step.error = `expected one shadow record, got ${records.length}`;
+  if (records.length !== 1 && !step.error) step.error = `expected one ${kind} record, got ${records.length}`;
   step.failed = stepFailed(step);
-  const outcome = step.error ?? formatRecord(step.record);
+  const outcome = step.error ?? formatRecord(step);
   process.stderr.write(
     `[shadow] ${label} ${step.index} ${step.kind} ${step.files.join(", ")}: ${outcome} (${step.wallMs} ms)\n`,
   );
@@ -733,7 +920,7 @@ async function runSequence(work, label, operations, options = {}) {
   const tree = new WorkTree(work);
   const { session, snapshot, coldMs } = await openSession(work);
   const project = describeProject(snapshot, work);
-  const rebuilder = await openRebuilder(work, session);
+  const rebuilder = await openRebuilder(work, session, project, tree);
   const steps = [];
   const applied = [];
   const step = async (op, changed) => {
@@ -787,6 +974,7 @@ function summaryTable(rows) {
     kind: row.kind,
     steps: row.steps,
     incremental: row.incremental,
+    served: row.served,
     reuse: `${(row.reuseRate * 100).toFixed(1)}%`,
     fallbacks: Object.entries(row.fallbacks)
       .map(([reason, count]) => `${reason} ${count}`)
@@ -794,6 +982,7 @@ function summaryTable(rows) {
     mismatches: row.mismatches,
     unitMismatches: row.unitMismatches,
     keySetMismatches: row.keySetMismatches,
+    answerMismatches: row.answerMismatches,
     errors: row.errors,
   }));
 }
@@ -806,7 +995,14 @@ const report = {
   schemaVersion: 1,
   generatedAt: new Date().toISOString(),
   checkout: { root: checkout, commit: isGitRoot(checkout) ? git(checkout, "rev-parse", "HEAD") : undefined },
-  options: { oracle: values.oracle, matrix: values.matrix, seeds, steps: stepsPerSeed, threads, nativeThreads },
+  options: {
+    oracle: answersMode ? "answers" : values.oracle,
+    matrix: values.matrix,
+    seeds,
+    steps: stepsPerSeed,
+    threads,
+    nativeThreads,
+  },
   corpora: [],
 };
 const outFile = path.resolve(values.out);

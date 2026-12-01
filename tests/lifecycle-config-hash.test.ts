@@ -88,9 +88,9 @@ describe("lifecycle config hash reuse", () => {
     await writeFile(root, "package.json", `${JSON.stringify({ name: "fixture" })}\n`);
 
     const configHashSpy = vi.spyOn(indexerManifest, "computeConfigHash");
-    const originalCreate = agentSession.createAgentSession;
+    const originalCreate = agentSession.createRequestSession;
     let computeCallsWhenIndexReady = 0;
-    const sessionSpy = vi.spyOn(agentSession, "createAgentSession").mockImplementation((options) => {
+    const sessionSpy = vi.spyOn(agentSession, "createRequestSession").mockImplementation((options) => {
       const session = originalCreate(options);
       const loadProject = session.loadProject.bind(session);
       return {
@@ -128,7 +128,7 @@ describe("lifecycle config hash reuse", () => {
     await writeFile(root, "src/main.ts", "export const main = 1;\n");
     await writeFile(root, "package.json", `${JSON.stringify({ name: "fixture" })}\n`);
     const file = path.join(root, "src/main.ts");
-    vi.spyOn(agentSession, "createAgentSession").mockReturnValue(lifecycleSession(lifecycleSnapshot(root, [file])));
+    vi.spyOn(agentSession, "createRequestSession").mockReturnValue(lifecycleSession(lifecycleSnapshot(root, [file])));
     vi.spyOn(indexerManifest, "loadManifest").mockResolvedValue({
       version: 5,
       projectRoot: root.replace(/\\/g, "/"),

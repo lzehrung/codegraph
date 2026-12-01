@@ -1,7 +1,7 @@
 import { createHash, randomUUID } from "node:crypto";
 import fsp from "node:fs/promises";
 import path from "node:path";
-import { createAgentSession, listAgentSessionFiles } from "../agent/session.js";
+import { createRequestSession, listAgentSessionFiles } from "../agent/session.js";
 import { computeConfigHash, loadManifest } from "../indexer/build-cache/manifest.js";
 import { emitIndexCheckStart } from "../indexer/build-index.js";
 import { logWithLevel } from "../logging.js";
@@ -357,7 +357,7 @@ async function buildLifecycleManifest(
   const forcedSessionBuildOptions = options.force
     ? { ...sessionBuildOptions, cacheStrict: true, cacheVerify: true }
     : sessionBuildOptions;
-  const session = createAgentSession({ root, buildOptions: forcedSessionBuildOptions });
+  const session = createRequestSession({ root, buildOptions: forcedSessionBuildOptions });
   const snapshot = await session.loadProject({ symbolGraph: "skip" });
   // Reuse the hash the index build just persisted. It describes this same tree in this
   // same process; recomputing would reopen a window where config could change between

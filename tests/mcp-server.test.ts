@@ -33,7 +33,7 @@ import { SymbolKind, type ModuleIndex, type ProjectIndex } from "../src/indexer/
 import { MAX_CALL_HIERARCHY_DEPTH, MCP_TOOL_REGISTRY } from "../src/mcp/tools.js";
 import { DEFAULT_REVIEW_TRANSPORT_LIMITS } from "../src/review/types.js";
 import type { Graph } from "../src/types.js";
-import * as symbolGraphBuild from "../src/graphs/symbol-graph-detailed.js";
+import { spyOnDetailedGraphBuilds } from "./helpers/detailed-graph-builds.js";
 import * as indexerBuild from "../src/indexer/build-index.js";
 import { SQLITE_ARTIFACT_FILE_SIGNATURES_METADATA_KEY } from "../src/sqlite.js";
 import { countingSession } from "./helpers/agent.js";
@@ -3363,7 +3363,7 @@ describe("codegraph MCP handlers", () => {
 
     for (const scenario of scenarios) {
       const counted = countingSession(createAgentSession({ root }));
-      const symbolGraphSpy = vi.spyOn(symbolGraphBuild, "buildSymbolGraphDetailed");
+      const symbolGraphSpy = spyOnDetailedGraphBuilds();
       const handlers = createCodegraphMcpHandlers({ root, session: counted.session });
 
       await scenario.run(handlers);

@@ -20,7 +20,7 @@ import {
   type AgentSession,
 } from "../src/agent/session.js";
 import type { QueryIndexHandle } from "../src/agent/query-index/update.js";
-import * as symbolGraphBuild from "../src/graphs/symbol-graph-detailed.js";
+import { spyOnDetailedGraphBuilds } from "./helpers/detailed-graph-builds.js";
 import * as baseSymbolGraphBuild from "../src/graphs/symbol-graph.js";
 import type { SymbolGraph } from "../src/graphs/symbol-graph.js";
 import * as indexerBuild from "../src/indexer/build-index.js";
@@ -120,7 +120,7 @@ describe("agent session", () => {
 
   it("loads index, graph, symbol graph, and SQL files once for repeated agent operations", async () => {
     const root = await mkRepo();
-    const symbolGraphSpy = vi.spyOn(symbolGraphBuild, "buildSymbolGraphDetailed");
+    const symbolGraphSpy = spyOnDetailedGraphBuilds();
     const session = createAgentSession({ root });
 
     const first = await session.loadProject();
@@ -246,7 +246,7 @@ describe("agent session", () => {
 
   it("skips detailed symbol graph construction until requested", async () => {
     const root = await mkRepo();
-    const symbolGraphSpy = vi.spyOn(symbolGraphBuild, "buildSymbolGraphDetailed");
+    const symbolGraphSpy = spyOnDetailedGraphBuilds();
     const session = createAgentSession({ root });
 
     const pathOnlySnapshot = await session.loadProject({ symbolGraph: "skip" });
@@ -262,7 +262,7 @@ describe("agent session", () => {
 
   it("loads a basic in-memory symbol graph without detailed sidecar work", async () => {
     const root = await mkRepo();
-    const detailedSpy = vi.spyOn(symbolGraphBuild, "buildSymbolGraphDetailed");
+    const detailedSpy = spyOnDetailedGraphBuilds();
     const session = createAgentSession({ root });
 
     const basic = await session.loadProject({ symbolGraph: "basic" });
@@ -292,7 +292,7 @@ describe("agent session", () => {
       ].join("\n"),
       "utf8",
     );
-    const symbolGraphSpy = vi.spyOn(symbolGraphBuild, "buildSymbolGraphDetailed");
+    const symbolGraphSpy = spyOnDetailedGraphBuilds();
     const cold = await createAgentSession({ root }).loadProject();
     const header = await readDetailedSidecarHeader(detailedSymbolGraphSnapshotPath(root));
 
@@ -330,7 +330,7 @@ describe("agent session", () => {
       ].join("\n"),
       "utf8",
     );
-    const symbolGraphSpy = vi.spyOn(symbolGraphBuild, "buildSymbolGraphDetailed");
+    const symbolGraphSpy = spyOnDetailedGraphBuilds();
     const cold = await createAgentSession({ root }).loadProject();
     expect([...cold.symbolGraph.nodes.values()].filter((node) => node.name === "run")).toHaveLength(1);
     expect(
@@ -376,7 +376,7 @@ describe("agent session", () => {
     );
     const defaultsTarget = `${normalizePath(path.join(root, "defaults.ts"))}::target`;
     const variadicTarget = `${normalizePath(path.join(root, "Variadic.java"))}::target`;
-    const symbolGraphSpy = vi.spyOn(symbolGraphBuild, "buildSymbolGraphDetailed");
+    const symbolGraphSpy = spyOnDetailedGraphBuilds();
     const cold = await createAgentSession({ root }).loadProject();
 
     expect(symbolGraphSpy).toHaveBeenCalledTimes(1);
@@ -428,7 +428,7 @@ describe("agent session", () => {
     );
     const partialHelperTarget = `${normalizePath(path.join(root, "A.cs"))}::Helper`;
     const extensionHelperTarget = `${normalizePath(path.join(root, "Box.swift"))}::helper`;
-    const symbolGraphSpy = vi.spyOn(symbolGraphBuild, "buildSymbolGraphDetailed");
+    const symbolGraphSpy = spyOnDetailedGraphBuilds();
     const cold = await createAgentSession({ root }).loadProject();
 
     expect(symbolGraphSpy).toHaveBeenCalledTimes(1);
@@ -481,7 +481,7 @@ describe("agent session", () => {
       ].join("\n"),
       "utf8",
     );
-    const symbolGraphSpy = vi.spyOn(symbolGraphBuild, "buildSymbolGraphDetailed");
+    const symbolGraphSpy = spyOnDetailedGraphBuilds();
     const rebuilt = await createAgentSession({ root }).loadProject();
 
     expect(symbolGraphSpy).toHaveBeenCalledTimes(1);
@@ -515,7 +515,7 @@ describe("agent session", () => {
     expect(JSON.stringify([...built.nodes.values()]).length + JSON.stringify(built.edges).length).toBeGreaterThan(
       3 * 4_000,
     );
-    const symbolGraphSpy = vi.spyOn(symbolGraphBuild, "buildSymbolGraphDetailed");
+    const symbolGraphSpy = spyOnDetailedGraphBuilds();
 
     const warm = await createAgentSession({ root }).loadProject();
 
@@ -555,7 +555,7 @@ describe("agent session", () => {
         editDetailedSidecarHeaderText(original, (text) => text.replace('"projectRoot":"', (head) => `${head}x`)),
       ],
     ];
-    const symbolGraphSpy = vi.spyOn(symbolGraphBuild, "buildSymbolGraphDetailed");
+    const symbolGraphSpy = spyOnDetailedGraphBuilds();
 
     for (const [label, bytes] of damaged) {
       await fs.writeFile(sidecarPath, bytes);
@@ -602,7 +602,7 @@ describe("agent session", () => {
     await patchDetailedSidecarHeader(detailedSymbolGraphSnapshotPath(root), {
       projectRoot: normalizePath(path.resolve(root, "..", "other-root")),
     });
-    const symbolGraphSpy = vi.spyOn(symbolGraphBuild, "buildSymbolGraphDetailed");
+    const symbolGraphSpy = spyOnDetailedGraphBuilds();
 
     const rebuilt = await createAgentSession({ root }).loadProject();
 
@@ -627,7 +627,7 @@ describe("agent session", () => {
         },
       }),
     );
-    const symbolGraphSpy = vi.spyOn(symbolGraphBuild, "buildSymbolGraphDetailed");
+    const symbolGraphSpy = spyOnDetailedGraphBuilds();
     const baseGraphSpy = vi.spyOn(baseSymbolGraphBuild, "buildSymbolGraph");
 
     const warm = await createAgentSession({ root }).loadProject();
@@ -644,7 +644,7 @@ describe("agent session", () => {
     const cold = await createAgentSession({ root }).loadProject();
     const sidecarPath = detailedSymbolGraphSnapshotPath(root);
     const original = await fs.readFile(sidecarPath);
-    const symbolGraphSpy = vi.spyOn(symbolGraphBuild, "buildSymbolGraphDetailed");
+    const symbolGraphSpy = spyOnDetailedGraphBuilds();
     // Same-length text keeps the file table valid, so the load meets the file itself.
     const replaceFirstFile = (columns: DetailedSidecarColumns, text: (length: number) => string): void => {
       const start = columns.fileOffsets[0]!;
@@ -714,7 +714,7 @@ describe("agent session", () => {
     const root = await mkGitRepo();
     await createAgentSession({ root }).loadProject();
     const sidecarPath = detailedSymbolGraphSnapshotPath(root);
-    const symbolGraphSpy = vi.spyOn(symbolGraphBuild, "buildSymbolGraphDetailed");
+    const symbolGraphSpy = spyOnDetailedGraphBuilds();
     // Version 0 stands for a pre-schema sidecar; the previous persisted version stands for a
     // sidecar written before the persisted call-edge semantics changed. Both must rebuild
     // instead of being reinterpreted under the current meaning, and neither is damage.
@@ -738,7 +738,7 @@ describe("agent session", () => {
     const legacyPath = path.join(path.dirname(sidecarPath), "detailed-symbol-graph.json");
     await fs.rm(sidecarPath);
     await fs.writeFile(legacyPath, "legacy text sidecar", "utf8");
-    const symbolGraphSpy = vi.spyOn(symbolGraphBuild, "buildSymbolGraphDetailed");
+    const symbolGraphSpy = spyOnDetailedGraphBuilds();
 
     const rebuilt = await createAgentSession({ root }).loadProject();
 
@@ -776,7 +776,7 @@ describe("agent session", () => {
     const report: BuildReport = { timings: {} };
     await buildProjectIndexIncremental(root, { cache: "disk", threads: 1, report });
     expect(report.files?.parsed ?? 0).toBeGreaterThan(0);
-    const symbolGraphSpy = vi.spyOn(symbolGraphBuild, "buildSymbolGraphDetailed");
+    const symbolGraphSpy = spyOnDetailedGraphBuilds();
     await createAgentSession({ root }).loadProject();
     expect(symbolGraphSpy).toHaveBeenCalledTimes(1);
   });
@@ -785,7 +785,7 @@ describe("agent session", () => {
     const root = await mkGitRepo();
     const initial = await createAgentSession({ root }).loadProject();
     await fs.appendFile(path.join(root, "util.ts"), "export class AddedAfterSnapshot {}\n", "utf8");
-    const symbolGraphSpy = vi.spyOn(symbolGraphBuild, "buildSymbolGraphDetailed");
+    const symbolGraphSpy = spyOnDetailedGraphBuilds();
 
     const rebuilt = await createAgentSession({ root }).loadProject();
 
@@ -797,7 +797,7 @@ describe("agent session", () => {
   it("invalidates detailed sidecar compatibility when semantic graph or native options change", async () => {
     const root = await mkGitRepo();
     const initial = await createAgentSession({ root }).loadProject();
-    const symbolGraphSpy = vi.spyOn(symbolGraphBuild, "buildSymbolGraphDetailed");
+    const symbolGraphSpy = spyOnDetailedGraphBuilds();
 
     const rebuilt = await createAgentSession({
       root,

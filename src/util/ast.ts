@@ -23,6 +23,14 @@ export function sliceText(node: NodeLike | null | undefined, src: string): strin
   if (!node || !src) return "";
   return src.slice(node.startIndex, node.endIndex);
 }
+/**
+ * A copy of `value` that shares no storage with the text it was sliced from. In V8 a slice of 13 or more characters
+ * keeps its whole parent string alive; joining it to another string and slicing again copies the characters into a
+ * new string. Use it for names that outlive the source text they were read from.
+ */
+export function detachedString(value: string): string {
+  return ` ${value}`.slice(1);
+}
 export function unquote(s: string): string {
   if (!s || typeof s !== "string") return s;
   const t = s.trim();

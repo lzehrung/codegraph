@@ -277,9 +277,15 @@ function graphDiffers(record) {
   return Boolean(graph && graph.full !== graph.incremental) || Boolean(payload && payload.full !== payload.incremental);
 }
 
+/** Whether a step's build assembled the incremental graph: a shadow record's compared build, or a served one. */
+function builtIncrementally(record) {
+  return record.kind === "shadow-compare" ? record.mode === "incremental" : record.served === "incremental";
+}
+
 /**
- * Shadow records summed per edit kind: units reused over units total (a fallback reuses none), fallbacks by reason,
- * graph mismatches, reused units whose writes differ, rebuilt units whose keys differ, and steps without a record.
+ * Shadow or reuse records summed per edit kind: units reused over units total (a fallback reuses none), steps that
+ * served the incremental graph, fallbacks by reason, graph mismatches, reused units whose writes differ, rebuilt units
+ * whose keys differ, differing answers (answer differential), and steps without a record.
  */
 export function summarizeShadowSteps(steps) {
   const byKind = new Map();
@@ -290,12 +296,14 @@ export function summarizeShadowSteps(steps) {
         kind: step.kind,
         steps: 0,
         incremental: 0,
+        served: 0,
         unitsReused: 0,
         unitsTotal: 0,
         fallbacks: {},
         mismatches: 0,
         unitMismatches: 0,
         keySetMismatches: 0,
+        answerMismatches: 0,
         errors: 0,
       };
       byKind.set(step.kind, row);
@@ -307,16 +315,18 @@ export function summarizeShadowSteps(steps) {
       continue;
     }
     row.unitsTotal += record.filesTotal;
-    if (record.mode === "incremental") {
+    if (record.served === "incremental") row.served += 1;
+    if (builtIncrementally(record)) {
       row.incremental += 1;
       row.unitsReused += record.unitsReused;
     } else {
       const reason = record.fallbackReason ?? "unknown";
       row.fallbacks[reason] = (row.fallbacks[reason] ?? 0) + 1;
     }
-    if (graphDiffers(record)) row.mismatches += 1;
-    row.unitMismatches += record.unitMismatches;
-    row.keySetMismatches += record.keySetMismatches;
+    if (graphDiffers(record) || step.answers?.graphMatch === false) row.mismatches += 1;
+    row.unitMismatches += record.unitMismatches ?? 0;
+    row.keySetMismatches += record.keySetMismatches ?? 0;
+    row.answerMismatches += step.answers?.mismatches ?? 0;
     if (record.fallbackReason === "incremental-error") row.errors += 1;
   }
   return [...byKind.values()]
@@ -326,11 +336,13 @@ export function summarizeShadowSteps(steps) {
 
 /**
  * Whether a step failed: no record, a mismatch of the graphs, of a reused unit's writes, or of a rebuilt unit's keys,
- * or an exception in the incremental build. A fallback for a doubt or a changed base identity is not a failure.
+ * an exception in the incremental build, or (answer differential) an answer or graph that differs from the cold
+ * build's. A fallback for a doubt or a changed base identity is not a failure.
  */
 export function stepFailed(step) {
   const record = step.record;
   if (step.error || !record) return true;
-  if (!record.match || record.unitMismatches || record.keySetMismatches) return true;
-  return record.fallbackReason === "incremental-error";
+  if (record.fallbackReason === "incremental-error") return true;
+  if (record.kind === "incremental-build") return !step.answers?.graphMatch || step.answers.mismatches > 0;
+  return !record.match || record.unitMismatches > 0 || record.keySetMismatches > 0;
 }

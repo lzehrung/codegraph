@@ -9,7 +9,7 @@
     "fs": "what a disk probe saw: a file's kind or a directory's entries",
     "family:<f>": "every module of language family f (language-wide key); family:a,b is the asking file family, one of a and b; family:* is every module (perIndexCache)",
     "module-scan": "every module (recorded by RecordingModuleMap for a byFile scan)",
-    "base": "the base identity: language extensions, project root, project manifests and their contents, C# project usings",
+    "base": "the base identity: language extensions, project root, project manifests and codegraph.config.json with their contents, C# project usings",
     "none": "no detailed-graph unit reads the site (reason required)"
   },
   "sites": [
@@ -32,14 +32,21 @@
       "kind": "module-state",
       "site": "const records: DetailedGraphDebugRecord[] = [];",
       "key": "none",
-      "reason": "Debug records of the detailed graph build (timers, shadow records); no unit reads them."
+      "reason": "Debug records of the detailed graph build (timers, reuse and shadow records); no unit reads them."
     },
     {
-      "file": "src/graphs/detailed-graph-shadow.ts",
+      "file": "src/graphs/detailed-graph-reuse.ts",
       "kind": "file-system",
-      "site": "hash.update(createHash(\"sha256\").update(readFileSync(absolute)).digest(\"base64\"));",
+      "site": "const stat = statSync(file, { bigint: true });",
       "key": "base",
-      "reason": "detailedGraphBaseIdentity hashes the project manifests the index found; a change rebuilds every unit."
+      "reason": "detailedGraphBaseIdentity stats each project manifest and codegraph.config.json to reuse a digest read under the same signature; a change rebuilds every unit."
+    },
+    {
+      "file": "src/graphs/detailed-graph-reuse.ts",
+      "kind": "file-system",
+      "site": "digest = createHash(\"sha256\").update(readFileSync(file)).digest(\"base64\");",
+      "key": "base",
+      "reason": "detailedGraphBaseIdentity hashes a project manifest or codegraph.config.json whose stat signature changed; a change rebuilds every unit."
     },
     {
       "file": "src/graphs/external/manifests.ts",
@@ -729,6 +736,13 @@
       "file": "src/indexer/dependency-recorder.ts",
       "kind": "module-state",
       "site": "let syncRecorder: SyncRecorderSlot;",
+      "key": "none",
+      "reason": "The recorder's own bookkeeping (switch, counters, recorder slot, memo recorders, registered tables); it holds no graph fact."
+    },
+    {
+      "file": "src/indexer/dependency-recorder.ts",
+      "kind": "module-state",
+      "site": "let openAsyncFrames = 0;",
       "key": "none",
       "reason": "The recorder's own bookkeeping (switch, counters, recorder slot, memo recorders, registered tables); it holds no graph fact."
     },
@@ -1823,7 +1837,7 @@
       "kind": "file-system",
       "site": "const raw = stripBom(await fsp.readFile(cfgPath, \"utf8\"));",
       "key": "none",
-      "reason": "Not read by a detailed-graph unit: TypeScript path mapping at index time; tsconfig files are project manifests in the base identity."
+      "reason": "Not read by a detailed-graph unit: TypeScript path mapping happens at index time, and each importer's module identity carries its result. tsconfig.json and jsconfig.json are also project manifests in the base identity; a config they extend is not."
     },
     {
       "file": "src/util/resolution/tsconfig.ts",

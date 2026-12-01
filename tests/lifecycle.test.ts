@@ -128,7 +128,7 @@ describe("project lifecycle commands", () => {
     const file = path.join(root, "src/main.ts");
     await writeFile(root, "src/main.ts", "ignored\n");
     const snapshot = lifecycleSnapshot(root, [file], new Map([[file, { sig: "123.5:7" }]]), true);
-    const sessionSpy = vi.spyOn(agentSession, "createAgentSession").mockReturnValue(lifecycleSession(snapshot));
+    const sessionSpy = vi.spyOn(agentSession, "createRequestSession").mockReturnValue(lifecycleSession(snapshot));
     const statSpy = vi.spyOn(fsp, "stat");
 
     const result = await initCodegraphLifecycle(root, { updateGitignore: false });
@@ -148,7 +148,7 @@ describe("project lifecycle commands", () => {
     const file = path.join(root, "src/main.ts");
     await writeFile(root, "src/main.ts", "ignored\n");
     const snapshot = lifecycleSnapshot(root, [file], new Map([[file, { sig: "0:0" }]]), true);
-    vi.spyOn(agentSession, "createAgentSession").mockReturnValue(lifecycleSession(snapshot));
+    vi.spyOn(agentSession, "createRequestSession").mockReturnValue(lifecycleSession(snapshot));
     const statSpy = vi.spyOn(fsp, "stat");
 
     await initCodegraphLifecycle(root, { updateGitignore: false });
@@ -163,7 +163,7 @@ describe("project lifecycle commands", () => {
     const file = path.join(root, "src/main.ts");
     await writeFile(root, "src/main.ts", "export const value = 1;\n");
     const snapshot = lifecycleSnapshot(root, [file], new Map(), true);
-    vi.spyOn(agentSession, "createAgentSession").mockReturnValue(lifecycleSession(snapshot));
+    vi.spyOn(agentSession, "createRequestSession").mockReturnValue(lifecycleSession(snapshot));
 
     await initCodegraphLifecycle(root, { updateGitignore: false });
     await writeFile(root, "src/main.ts", "export const value = 2;\n");
@@ -178,7 +178,7 @@ describe("project lifecycle commands", () => {
     const file = path.join(root, "src/main.ts");
     await writeFile(root, "src/main.ts", "ignored\n");
     const snapshot = lifecycleSnapshot(root, [file], new Map([[file, { sig: "123.5:7" }]]));
-    vi.spyOn(agentSession, "createAgentSession").mockReturnValue(lifecycleSession(snapshot));
+    vi.spyOn(agentSession, "createRequestSession").mockReturnValue(lifecycleSession(snapshot));
     const statSpy = vi.spyOn(fsp, "stat");
 
     await initCodegraphLifecycle(root, { updateGitignore: false });

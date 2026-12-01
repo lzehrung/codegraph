@@ -5,7 +5,7 @@ import { afterEach, describe, expect, it } from "vitest";
 import { createAgentSession } from "../src/agent/session.js";
 import { buildProjectIndex, buildSymbolGraphDetailed } from "../src/index.js";
 import { takeDetailedGraphDebugRecords } from "../src/graphs/detailed-graph-debug.js";
-import { DETAILED_GRAPH_SHADOW_COMPARE_FLAG } from "../src/graphs/detailed-graph-shadow.js";
+import { DETAILED_GRAPH_SHADOW_COMPARE_FLAG, detailedGraphRecords } from "../src/graphs/detailed-graph-shadow.js";
 import type { DetailedGraphShadowRecord } from "../src/graphs/detailed-graph-shadow-record.js";
 import { dependencyRecording } from "../src/indexer/dependency-recorder.js";
 import { createTempRootRegistry } from "./helpers/filesystem.js";
@@ -36,7 +36,7 @@ describe("detailed graph dependency recording", () => {
     expect(dependencyRecording.calls).toBe(0);
   });
 
-  it("serves the full graph and matches the incremental one after edits, a rename back, and a restore", async () => {
+  it("serves the incremental graph after it matched a full build, across edits, a rename back, and a restore", async () => {
     process.env[DETAILED_GRAPH_SHADOW_COMPARE_FLAG] = "1";
     const root = await temps.create("codegraph-shadow-on-");
     fs.cpSync(path.resolve("tests/samples/python"), root, { recursive: true });
@@ -55,12 +55,20 @@ describe("detailed graph dependency recording", () => {
     for (const text of [`${original}\n# shadow\n`, `\n\n${original}`, original]) {
       fs.writeFileSync(helpers, text);
       session.invalidate();
-      await session.loadProject();
+      const { symbolGraph } = await session.loadProject();
+      const cold = await buildSymbolGraphDetailed(await buildProjectIndex(root, { cache: "off", threads: 1 }));
+      expect(detailedGraphRecords(symbolGraph)).toEqual(detailedGraphRecords(cold));
       records.push(...shadowRecords());
     }
     expect(records).toHaveLength(3);
     for (const record of records) {
-      expect(record).toMatchObject({ mode: "incremental", match: true, unitMismatches: 0, keySetMismatches: 0 });
+      expect(record).toMatchObject({
+        mode: "incremental",
+        served: "incremental",
+        match: true,
+        unitMismatches: 0,
+        keySetMismatches: 0,
+      });
       expect(record.unitsReused).toBeGreaterThan(0);
       expect(record.unitsRebuilt).toBeGreaterThan(0);
     }
