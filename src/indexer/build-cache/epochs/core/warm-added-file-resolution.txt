@@ -1,0 +1,1 @@
+Caches written before warm builds re-resolved importers of added or restored Sass partials, dots-only specifiers, and whole-file-name specifiers can hold stale external bindings for them.

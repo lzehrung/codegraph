@@ -100,6 +100,12 @@ export function stripKnownResolutionExtension(
 }
 
 /**
+ * The file name stem a directory specifier resolves to: `lib` reads `lib/index.ts`, `lib/index.js`, and
+ * `lib/_index.scss`. The resolver probes it, and the incremental planner reads it from the added file's side.
+ */
+export const DIRECTORY_INDEX_STEM = "index";
+
+/**
  * The candidates {@link listResolutionCandidates} lists, one at a time, so a probe that stops at the first hit
  * builds only the candidates it reads. The order and the removal of repeats are the same.
  */
@@ -119,7 +125,7 @@ export function* iterateResolutionCandidates(
       yield candidate;
     }
     for (const extension of extensions) {
-      const candidate = path.join(base, `index${extension}`);
+      const candidate = path.join(base, `${DIRECTORY_INDEX_STEM}${extension}`);
       if (seen.has(candidate)) continue;
       seen.add(candidate);
       yield candidate;

@@ -1,0 +1,1 @@
+Add an import-resolution row hook that names the extra specifier stems an added file satisfies, used by SCSS for Sass partials.

@@ -1,4 +1,5 @@
 import { GO_IDENTIFIER_SOURCE, normalizeKotlinIdentifier, normalizeKotlinQualifiedName } from "../util/identifiers.js";
+import { scssPartialSpecifierStems } from "../util/resolution/scss-partials.js";
 
 /**
  * Per-language import-resolution capabilities for declaration-resolved imports, implicit
@@ -70,8 +71,12 @@ export type ImportResolutionRow = {
   resolutionConfig?: "tsconfig";
   /** Ancestor manifests read while resolving this language's imports. */
   resolverManifests?: readonly string[];
-  /** Additional directory-entry stems, keyed by the added file's extension. */
-  directoryEntryStems?: Readonly<Record<string, readonly string[]>>;
+  /**
+   * Specifier stems an added file satisfies beyond its own file name, by the resolver's naming rules for this
+   * importer language: a Sass partial `_c.scss` satisfies `c`, and `lib/_index.scss` satisfies `lib`. The hook runs
+   * the resolver's own candidate rule, so the planner never keeps a second copy of it.
+   */
+  addedFileStems?: (file: string) => readonly string[];
   /**
    * Imports name declarations in other files, so a content change can move the target.
    */
@@ -239,7 +244,7 @@ export const IMPORT_RESOLUTION_ROWS: Record<string, ImportResolutionRow> = {
       matchesModuleSegments: true,
     },
   },
-  scss: { omittedReason: STYLESHEET_OMITTED, directoryEntryStems: { ".scss": ["_index"] } },
+  scss: { omittedReason: STYLESHEET_OMITTED, addedFileStems: scssPartialSpecifierStems },
   sql: {
     omittedReason: "Data language; no declaration imports, implicit compilation unit, or external-specifier rule.",
   },

@@ -3,6 +3,7 @@ import { GRAPH_ONLY_RESOLUTION_EXTENSIONS } from "./graph-only-extensions.js";
 import { confineResolvedPath, fileIdentityKey, isFilePathWithinRoot, normalizeResolutionHints } from "./paths.js";
 import {
   DEFAULT_RESOLUTION_EXTENSIONS,
+  DIRECTORY_INDEX_STEM,
   STYLESHEET_RESOLUTION_EXTENSIONS,
   getResolutionExtensions,
 } from "./resolution-candidates.js";
@@ -22,6 +23,7 @@ import { findGoPackageEntry } from "./resolution/go.js";
 import { resolveFromNodeModules } from "./resolution/node.js";
 import { clearPhpResolutionCaches } from "./resolution/php.js";
 import { clearPythonResolutionCache } from "./resolution/python.js";
+import { scssPartialCandidates } from "./resolution/scss-partials.js";
 import {
   clearTsconfigCache,
   matchMappedSpecifier,
@@ -121,22 +123,10 @@ export function getGraphOnlyResolutionExtensions(
 }
 
 async function findFirstExistingScssPartialCandidate(base: string): Promise<string | null> {
-  const basename = path.basename(base);
-  if (!basename) return null;
-  const originalExt = path.extname(base);
-  const baseExt = originalExt.toLowerCase();
-  if (baseExt && baseExt !== ".scss") return null;
-  if (!basename.startsWith("_")) {
-    const partialStem = baseExt ? path.basename(base, originalExt) : basename;
-    const partialBasename = "_" + partialStem + ".scss";
-    const partialPath = path.join(path.dirname(base), partialBasename);
-    if (await fileExists(partialPath)) return path.resolve(partialPath);
+  for (const candidate of scssPartialCandidates(base)) {
+    if (await fileExists(candidate)) return path.resolve(candidate);
   }
-  if (baseExt) return null;
-  // `index.scss` is already an ordinary directory index candidate. This partial is the Sass
-  // `_index.scss` form. Incremental rebuilds treat both as the directory's entry file.
-  const indexPartial = path.join(base, "_index.scss");
-  return (await fileExists(indexPartial)) ? path.resolve(indexPartial) : null;
+  return null;
 }
 
 export async function resolvePathLikeModule(
@@ -157,7 +147,7 @@ export async function resolvePathLikeModule(
       if (hit) return hit;
     }
     for (const e of exts) {
-      const hit = await acceptFirstPartyFile(projectRoot, path.join(p, "index" + e));
+      const hit = await acceptFirstPartyFile(projectRoot, path.join(p, DIRECTORY_INDEX_STEM + e));
       if (hit) return hit;
     }
     if (await isDirectory(p)) {
@@ -345,7 +335,7 @@ export async function resolveSpecifier(
         if (mappedFile) return remember(mappedFile);
       }
       for (const e of resolutionExtensions) {
-        const mappedFile = await acceptFirstPartyFile(projectRoot, path.join(cand, "index" + e));
+        const mappedFile = await acceptFirstPartyFile(projectRoot, path.join(cand, DIRECTORY_INDEX_STEM + e));
         if (mappedFile) return remember(mappedFile);
       }
     }
