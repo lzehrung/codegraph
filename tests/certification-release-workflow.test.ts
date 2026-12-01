@@ -414,9 +414,13 @@ describe("certified release workflows", () => {
     expect(download).toContain("EXPECTED_NATIVE_VERSION");
     expect(download).toContain("manifest.rootVersion");
     expect(download).toContain("manifest.nativeVersion");
-    expect(source).toContain("node: 22.16.0");
-    expect(source).toContain("node: 24.10.0");
-    expect(source).toContain("os: macos-latest");
+    // Pull requests run the Linux source lane only; pushes to main and manual runs add macOS.
+    const sourceLanes = source.match(/github\.event_name == 'pull_request'\s*&& '(\[[^']*\])'\s*\|\| '(\[[^']*\])'/u);
+    expect(sourceLanes).not.toBeNull();
+    const linuxLane = { os: "ubuntu-latest", node: "22.16.0" };
+    const macosLane = { os: "macos-latest", node: "24.10.0" };
+    expect(JSON.parse(sourceLanes![1]!)).toEqual([linuxLane]);
+    expect(JSON.parse(sourceLanes![2]!)).toEqual([linuxLane, macosLane]);
     for (const step of [
       "npm run security:production",
       "npm run lint",
