@@ -25,6 +25,7 @@ import {
   withParsedFiles,
 } from "./parsed-cache.js";
 import { getCompilationUnitPeers, IMPLICIT_UNIT_LANGUAGES } from "./compilation-units.js";
+import { dependencyRecording, recordLanguageFamilyRead, withoutDependencyRecording } from "./dependency-recorder.js";
 import { BloomFilter, isBloomIdentifierToken } from "../util/bloom-filter.js";
 import { normalizeKotlinIdentifier } from "../util/identifiers.js";
 import { getReverseNeighbors, graphAdjacencyFor } from "../graphs/adjacency.js";
@@ -2409,26 +2410,29 @@ type CppEquivalentCallableFamily = {
 
 /**
  * Reverse include edges for one index. Rebuilt only when the index object is
- * new, matching the WeakMap caches in navigation-references.ts.
+ * new, matching the WeakMap caches in navigation-references.ts. Every read records the C family's language key, and
+ * the fill records nothing, so the unit that happens to read first is charged no more than the others.
  */
 const cIncludedByCache = new WeakMap<ProjectIndex, Map<string, readonly string[]>>();
 
 function cIncludedBy(index: ProjectIndex): Map<string, readonly string[]> {
+  if (dependencyRecording.enabled) recordLanguageFamilyRead(index, "cfamily");
   const cached = cIncludedByCache.get(index);
   if (cached) return cached;
-  const includedBy = new Map<string, string[]>();
-  for (const moduleEntry of index.byFile.values()) {
-    const includerKey = fileIdentityKey(moduleEntry.file);
-    for (const imp of moduleEntry.imports) {
-      if (typeof imp.resolved !== "string") continue;
-      const includedKey = fileIdentityKey(imp.resolved);
-      const includers = includedBy.get(includedKey);
-      if (includers) includers.push(includerKey);
-      else includedBy.set(includedKey, [includerKey]);
+  const stored = withoutDependencyRecording(() => {
+    const includedBy = new Map<string, string[]>();
+    for (const moduleEntry of index.byFile.values()) {
+      const includerKey = fileIdentityKey(moduleEntry.file);
+      for (const imp of moduleEntry.imports) {
+        if (typeof imp.resolved !== "string") continue;
+        const includedKey = fileIdentityKey(imp.resolved);
+        const includers = includedBy.get(includedKey);
+        if (includers) includers.push(includerKey);
+        else includedBy.set(includedKey, [includerKey]);
+      }
     }
-  }
-  const stored = new Map<string, readonly string[]>();
-  for (const [key, includers] of includedBy) stored.set(key, includers);
+    return new Map<string, readonly string[]>(includedBy);
+  });
   cIncludedByCache.set(index, stored);
   return stored;
 }

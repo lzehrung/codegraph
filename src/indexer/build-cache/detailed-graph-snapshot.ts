@@ -205,7 +205,7 @@ type TableColumns = {
 export type DetailedSidecarColumns = RecordColumns & TableColumns;
 
 /** A graph the sidecar cannot hold exactly. Persisting it is skipped, so a load never sees an altered graph. */
-class UnpersistableGraphError extends Error {
+export class UnpersistableGraphError extends Error {
   constructor(message: string) {
     super(message);
     this.name = "UnpersistableGraphError";
@@ -813,8 +813,21 @@ export async function assembleDetailedSymbolGraphSidecar(
   return packDetailedSymbolGraphSidecar({ ...header, bodyBytes: body.byteLength }, payload);
 }
 
-/** The bytes of a sidecar for `input.graph`, as a write stores them. */
-export async function encodeDetailedSymbolGraphSnapshot(input: DetailedSymbolGraphSidecarInput): Promise<Buffer> {
+/** What a sidecar stores for one graph before compression: its body, and the header fields the body determines. */
+export type DetailedSymbolGraphPayload = {
+  body: Buffer;
+  counts: SidecarCounts;
+  blobBytes: { files: number; strings: number };
+  illFormedFiles: Array<[number, string]>;
+  illFormedStrings: Array<[number, string]>;
+  nodeKeyOrders: string[][];
+};
+
+/**
+ * The uncompressed body of a sidecar for `input.graph` (columns, string tables, node key orders) and the header fields
+ * that follow from it. Throws {@link UnpersistableGraphError} for a graph the format cannot hold exactly.
+ */
+export function encodeDetailedSymbolGraphPayload(input: DetailedSymbolGraphSidecarInput): DetailedSymbolGraphPayload {
   if (!LITTLE_ENDIAN_HOST) throw new UnpersistableGraphError("The sidecar columns are little-endian.");
   const { counts: recordCounts, columns, files, strings, keyOrders } = encodeColumns(input);
   const fileTable = files.strings.finish();
@@ -831,21 +844,34 @@ export async function encodeDetailedSymbolGraphSnapshot(input: DetailedSymbolGra
     stringOffsets: stringTable.offsets,
     stringBlob: stringTable.blob,
   });
+  return {
+    body,
+    counts,
+    blobBytes,
+    illFormedFiles: files.strings.illFormed,
+    illFormedStrings: strings.illFormed,
+    nodeKeyOrders: [...keyOrders.keys()].map((order) => order.split(",")),
+  };
+}
+
+/** The bytes of a sidecar for `input.graph`, as a write stores them. */
+export async function encodeDetailedSymbolGraphSnapshot(input: DetailedSymbolGraphSidecarInput): Promise<Buffer> {
+  const payload = encodeDetailedSymbolGraphPayload(input);
   return await assembleDetailedSymbolGraphSidecar(
     {
       version: DETAILED_SYMBOL_GRAPH_SNAPSHOT_VERSION,
       projectRoot: normalizePath(path.resolve(input.projectRoot)),
       implementationFingerprint: getImplementationFingerprint(),
       projectSnapshotIdentity: input.projectSnapshotIdentity,
-      counts,
-      fileBlobBytes: blobBytes.files,
-      stringBlobBytes: blobBytes.strings,
-      illFormedFiles: files.strings.illFormed,
-      illFormedStrings: strings.illFormed,
-      nodeKeyOrders: [...keyOrders.keys()].map((order) => order.split(",")),
+      counts: payload.counts,
+      fileBlobBytes: payload.blobBytes.files,
+      stringBlobBytes: payload.blobBytes.strings,
+      illFormedFiles: payload.illFormedFiles,
+      illFormedStrings: payload.illFormedStrings,
+      nodeKeyOrders: payload.nodeKeyOrders,
       bodyBytes: 0,
     },
-    body,
+    payload.body,
   );
 }
 

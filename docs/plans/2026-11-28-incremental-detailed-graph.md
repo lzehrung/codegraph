@@ -1,10 +1,10 @@
 # Incremental detailed symbol graph (ROI item 15)
 
-Status: plan. Phases 0a, 0b, and 0c are done: debug measurements of the detailed graph build (6.1), the build split into
-per-file units plus an ordered assembly with an unchanged graph (6.3), and units that read no other unit's writes (6.4).
-Later phases have not started. Source: origin/main `d1d611a5`; section 6.4 cites the 0c code. Numbers marked "measured"
-come from section 6 or the [performance ROI analysis](2026-11-27-performance-roi.md); numbers marked "estimate" are
-inference.
+Status: plan. Phases 0a, 0b, 0c, and 1 are done: debug measurements of the detailed graph build (6.1), the build split
+into per-file units plus an ordered assembly with an unchanged graph (6.3), units that read no other unit's writes
+(6.4), and the recorder with shadow compare, matrix, seeds, and cost gate (6.5). Source: origin/main `d1d611a5`;
+section 6.4 cites the 0c code. Numbers marked "measured" come from section 6 or the
+[performance ROI analysis](2026-11-27-performance-roi.md); numbers marked "estimate" are inference.
 
 ## Summary
 
@@ -173,10 +173,12 @@ that never read the edited one, not from early cutoff.
   C++ resolution caches, Kotlin and Swift caches, and `sharedOwnerPeers`.
 - Name tables are built with recording suspended, and each lookup records its name key. Without a registration, a
   whole-index iteration under a recorder records `global:<language>`.
-- Registry audit: `scripts/graph-dependency-audit.mjs --check` lists `perIndexCache(`, `WeakMap<ProjectIndex`,
-  `byFile` iterations, `index.graph` reads, and `fs` calls under `src/indexer`, `src/graphs`, and
-  `src/util/resolution`. It fails on sites missing from `scripts/graph-dependency-registry.json`. Today there are
-  44 cache sites and 42 iteration sites; not all are on the graph path.
+- Registry audit: `scripts/graph-dependency-audit.mjs --check` type-checks `src/indexer`, `src/graphs`, and
+  `src/util/resolution` with the TypeScript compiler API and lists collections keyed by or hung on a `ProjectIndex`,
+  module-level and returned-closure state that a function mutates, `byFile`/`modules` scans through any alias,
+  file-graph reads, and `node:fs` reads in any import style. It fails on sites missing from
+  `scripts/graph-dependency-registry.json`, stale entries, and keys naming no language-wide family; 278 sites, about
+  2 s.
 
 ### 4.3 Incremental build
 
@@ -241,18 +243,21 @@ global-using view, never by content alone. Both items should use one identity fu
 
 ### 5a. Shadow compare
 
-- `CODEGRAPH_DETAILED_GRAPH_SHADOW=1`, for tests and opt-in diagnosis only, never on by default.
-- Oracle: cold `buildSymbolGraphDetailed` on a fresh `ProjectIndex` loaded from the same cache. A new object has
-  empty export, scope, and syntax caches and empty per-index maps, so cache history cannot hide a difference. Both
-  graphs read the same index, so index-build staleness is outside this check; the existing warm-equals-cold index
-  tests keep covering it.
-- Bytes compared: the sidecar body from `encodeColumns` (columns, string tables, node key orders, alias table) plus
-  graph flags, by SHA-256. On a mismatch, print the first differing node or edge, its site file, that unit's keys,
-  and the changed keys.
-- Unit shadow: recompute every reused unit and compare its op log. This localizes a missing dependency even when
-  the final graphs happen to agree.
-- Trace check: recompute every recorded key's value and compare with step 4's propagation, which catches a wrong
-  value function.
+- `CODEGRAPH_DEBUG_DETAILED_GRAPH_SHADOW_COMPARE=1`, for tests and opt-in diagnosis only, never on by default.
+- Warm shadow (a session with the flag, `npm run check`, the harness default): the full graph and the incremental
+  graph are built on the same index, one after the other, so the incremental build sees per-index caches the full
+  build filled.
+- Cold oracle (`detailed-graph-shadow-matrix.mjs --oracle cold`, weekly): the full graph is built on one fresh
+  recording index loaded from the disk cache and the incremental graph on a second one, so the incremental build
+  starts with empty export, scope, and per-index caches. Index-build staleness is outside both; the warm-equals-cold
+  index tests cover it.
+- Compared: every node with its map key and key order, every edge, the alias table, and the flags (SHA-256), plus the
+  sidecar body digest; a mismatch reports the first differing record. A compare that throws reports
+  `incremental-error`, and the session still serves the full graph.
+- Unit shadow: every reused unit's writes are compared with the full build's unit of its file, and every rebuilt
+  unit's recorded keys with the full build's.
+- Not implemented: recomputing each recorded key's value against the propagation (trace check). The matrix and the
+  key tests cover the value functions instead.
 
 ### 5b. Mutation matrix
 
@@ -278,11 +283,11 @@ global-using view, never by content alone. Both items should use one identity fu
 
 ### 5c. Randomized operation sequences
 
-A seeded generator (seeds listed in the test) draws operations from 5b and targets from the index (declarations,
-imports, files). It edits through per-language templates, inserts A to B to A restores, and checks every step at the
-unit and graph level. A failure prints the seed, step, and operation list, then shrinks the sequence by delta
-debugging. `npm run check` runs 3 seeds x 25 steps on the edge corpus. The weekly corpus workflow (5f) runs 20 seeds x
-60 steps, plus 2 seeds per real corpus.
+A seeded generator in the harness draws operations from 5b and targets from the index (declarations, imports,
+files). It edits through per-language templates, inserts A to B to A restores, and checks every step at the unit and
+graph level. A failure prints the seed, step, and operation list; `--replay` and `--shrink` reduce it. `npm run check`
+runs no seeded sequence (5f). The weekly workflow runs one seed x 12 steps per pinned corpus and oracle, the ISO week
+number, so the seeds rotate; a local run before enabling a language takes seeds 1-3 (6.5).
 
 ### 5d. Modes
 
@@ -314,12 +319,14 @@ requires.
 
 ### 5f. CI
 
-- `npm run check` adds one incremental test file per language: shadow compare over the samples and the edge corpus,
-  3 seeds, kept small (target: under 60 s extra CI wall). The registry audit joins it in Phase 1, with the AGENTS.md
-  rule. `graph:snapshot:check` and `answers:snapshot:check` stay cold.
-- A GitHub workflow runs the corpus mutation matrix and the long seeds weekly (Sunday) and on `workflow_dispatch`, one
-  corpus at a time, and uploads timings and rebuilt counts. It skips the run when `main` has no commit touching
-  `src/` since its last successful run. There are no per-PR or nightly corpus runs.
+- `npm run check` runs `tests/detailed-graph-shadow-projects.test.ts` (one shift edit on the most imported file of
+  each `tests/samples` project and `tests/edge-corpus` scenario, 77 in about 13 s; any fallback fails),
+  `tests/detailed-graph-shadow-keys.test.ts` (one fixture per key kind, doubt reason, and compare behavior), and the
+  registry audit (`graph-deps:check`). `graph:snapshot:check` and `answers:snapshot:check` stay cold.
+- A GitHub workflow runs the corpus mutation matrix and one seed weekly (Sunday) and on `workflow_dispatch`, one job
+  per corpus, alternating the warm shadow (even ISO weeks) and the cold oracle (odd weeks), and uploads timings and
+  rebuilt counts. It skips the run when `main` has no commit touching `src/`, `packages/`, the harness, or the workflow
+  since its last successful run. There are no per-PR or nightly corpus runs.
 - Before a phase enables reuse for a language, that language's corpus matrix runs locally, one heavy process at a
   time.
 - PRs that touch graph or indexer code run the paired gate with a new `graph-onefile` operation in
@@ -570,6 +577,133 @@ table, flags) and the debug build counts equal the file-order build in all six o
 | Django    | 17,968 / 17,985 (+0.1%)       | 12,747 / 12,842      | 13,109 / 13,178 | 1,251.0 / 1,251.2     |
 | Hono      | 2,062 / 2,031 (-1.5%)         | 1,245 / 1,239        | 1,299 / 1,303   | 268.6 / 272.5         |
 | Humanizer | 7,672 / 7,766 (+1.2%)         | 5,075 / 5,078        | 5,217 / 5,224   | 430.3 / 432.6         |
+
+### 6.5 Phase 1: recorder and shadow compare
+
+- `src/indexer/dependency-recorder.ts`: an `AsyncLocalStorage` recorder per unit; a recording index's `byFile` is a
+  `RecordingModuleMap` (a lookup records `module`, a miss included; a scan records `module-scan`). Keys are values:
+  `fileGenerationIdentity` (`syntax`, and a new `graph` level that adds re-export targets to `module`), name keys
+  (`callable-exact`, `callable-free`), `file-edge`, disk probes, and one language-wide key per unit for the languages
+  whose tables are not keyed yet (C#, JVM, Go, Rust, C and C++, Ruby, PHP, Swift, Zig).
+- Memos keep each entry's recorder and link it on a hit: `exportCache`, `resolveModuleExports`, the Python receiver
+  cache (hazard 9). Doubts force a full build: a cut `export *` walk (hazard 7) and a C# owner-chain peek at a chain the
+  unit never asked for (hazard 8). Python instance receivers resolve inside their unit (hazard 10).
+- `CODEGRAPH_DEBUG_DETAILED_GRAPH_SHADOW_COMPARE=1` (debug only): a session serves the full graph and compares an
+  incremental build (base identity, changed keys, reused units, phase B) node by node, edge by edge, alias by alias,
+  by sidecar payload digest, and unit by unit. `npm run graph-deps:check` audits 174 sites against
+  `scripts/graph-dependency-registry.json`.
+- Measured (memory session, `--threads 2 --native-threads 1`, comment, two-line shift, restore per file; 0 mismatches,
+  0 unit or key-set mismatches): Hono `handler.ts` 508/515 units reused, `src/utils/url.ts` 494/515; Django
+  `dummy.py` 3,484/3,487, `django/core/files/utils.py` 3,477/3,487 (the 6.1 proxy counted 1,495 direct readers). The
+  incremental build took 42-96 ms on Hono and about 1.0 s on Django.
+- Default output: on Django, Hono, Humanizer, Sinatra, and gson the cold detailed graph (nodes and edges in order with
+  key order, alias table, flags) and the sidecar payload are identical to main `9f7afe2c`, with recording off and with
+  the shadow flag set, after the fill fix below.
+- Harness: `scripts/benchmarks/detailed-graph-shadow-matrix.mjs` runs the 5b matrix per target (hub, median importer,
+  leaf, base class, barrel: comment, shift, rename-decl, import-change, export-add, export-remove, delete, rename-file,
+  each undone) plus star-export, base-remove, add-file, touch, gitignore, two-file, config, and a C# global using, and
+  5c seeded sequences (`--seeds 1,2,3 --steps 12`), in a scratch clone, with the warm shadow or the cold oracle
+  (`--oracle cold`, 5a). It fails on a graph, unit, or key-set mismatch or an `incremental-error`, and reports reuse
+  and fallbacks per edit kind. Pins: `scripts/benchmarks/detailed-graph-corpus.json`. The cold oracle passed the
+  matrix and seed 1 on Hono (94 steps) and Sinatra (67), with only the two manifest fallbacks each.
+
+  Local full run before a phase enables a language: matrix and seeds 1-3 on the five pinned corpora, about 95 minutes
+  here (Django 52, Humanizer 24, gson 14, Hono 4, Sinatra 2).
+
+  ```bash
+  for corpus in django humanizer gson hono sinatra; do
+    node --max-old-space-size=8192 scripts/benchmarks/detailed-graph-shadow-matrix.mjs --checkout . --corpus "$corpus" \
+      --corpus-dir /work/corpora --out "/work/shadow/$corpus.json" --matrix --seeds 1,2,3 --steps 12
+  done
+  ```
+
+- Found by the key-set check (Sinatra, gson, Humanizer; the graphs matched): tables filled lazily inside a unit charged
+  their reads to whichever unit asked first, so a rebuilt unit recorded fewer keys than the full build's. The fills now
+  run with recording suspended and every read records the covering key (reference-query tables, the JVM package index,
+  C# namespace and shadowed-import tables, compilation units, C include edges); C# owner chains became a recording memo;
+  parse-cache bookkeeping peeks at modules. A cold build and a second build on one index now record identical keys on
+  all 77 projects and the five corpora, and in reverse unit order.
+- `npm run check` runs `tests/detailed-graph-shadow-projects.test.ts`: one shift edit on each project's most imported
+  file, 77 projects in 12.5 s of test time (17 s with transform and import, one worker); every project must build
+  incrementally, so a fallback fails.
+- Mutants (`tests/detailed-graph-shadow-keys.test.ts`, run against broken `dist` copies through
+  `CODEGRAPH_SHADOW_TEST_DIST`): each of these fails at least one fixture: dropping name keys, negative lookups, global
+  table keys, the free-name key, the family key a unit records when it starts, the `file-edge` key, the C# owner-chain
+  peek flag, the history flag, the identity module view, the graph level's re-export targets, memo replay, the export
+  cache link, or suspended fills; ignoring node map keys in the compare, an unwrapped compare, and a constant family
+  digest for parser-degraded modules. Three survive: the base-node read and the `loadParsedFile` syntax read, which the
+  unit's `module` keys of the same files cover (also redundant on 25 projects under a cold oracle in review), and the
+  Python member-memo link, which a fixture where a second unit reaches a base class only through the cached lookup did
+  not expose.
+- Matrix and seeds 1-3 (memory session, `--threads 2 --native-threads 1`; reuse is the share of units reused per step,
+  incremental time the median of the shadow's incremental build):
+
+  | Corpus    | Units | Steps | Mismatches (graph / unit / key set) | Reuse per edit kind                                        | Fallbacks                   | Incremental build              |
+  | --------- | ----: | ----: | ----------------------------------- | ---------------------------------------------------------- | --------------------------- | ------------------------------ |
+  | Django    | 3,487 |   132 | 0 / 0 / 0                           | Code edits 90-96%; touch, gitignore, add-file 100%         | Base identity x2 (manifest) | 1.2 s comment, 1.5 s shift     |
+  | Humanizer | 2,525 |   108 | 0 / 0 / 0                           | C# edits 68-75% (the C# key rebuilds 759 units); touch 99% | Base identity x2 (manifest) | 2.8-3.0 s C# edit, 58 ms touch |
+  | Hono      |   515 |   120 | 0 / 0 / 0                           | Code edits 88-97%; touch 99%                               | Base identity x2 (manifest) | 50 ms comment, 62 ms shift     |
+  | Sinatra   |   167 |    93 | 0 / 0 / 0                           | Code edits 9-10% (Ruby key); touch 100%                    | Base identity x4 (manifest) | 97 ms                          |
+  | gson      |   293 |   114 | 0 / 0 / 0                           | Code edits 8% (JVM key); touch 99.7%                       | Base identity x2 (manifest) | 1.25 s                         |
+
+  No step fell back for a doubt. The Django hub `django/test/__init__.py` rebuilt 832 units (24%); the median-importer
+  and shift edits rebuilt 10-15.
+
+- Cost gate (5e): paired, interleaved rounds against main `9f7afe2c`, a fresh process per sample, disk session. "Cold"
+  is the detailed build plus sidecar write on a warm index; "first call" is the first detailed call after the 6.1
+  comment edit, with recording on but no previous state to compare (what a user pays before Phase 2 reuses units).
+  Paired median of head/main; 7 rounds, Hono 15 (its CPU noise is 6-8%).
+
+  | Corpus    | Cold CPU, recording on | Cold CPU, recording off | Peak RSS, recording on | First call, recording on: CPU / wall |
+  | --------- | ---------------------- | ----------------------- | ---------------------- | ------------------------------------ |
+  | Django    | +1.6% (21.5 s main)    | +2.7% (4 of 7 slower)   | +3.0% (1,286 MiB main) | +1.4% / +1.9% (26.1 / 18.5 s main)   |
+  | Humanizer | +4.6% (7.95 s)         | +0.6%                   | +3.8% (426 MiB)        | +3.4% / +3.2% (11.1 / 8.0 s)         |
+  | Hono      | +2.1% (2.20 s)         | -0.6%                   | +0.4% (266 MiB)        | +1.7% / +0.4% (2.72 / 2.17 s)        |
+
+  Recording on stays within the budgets (+5% CPU, +10% RSS) with 1.5 million recorder calls per Django build and 0.97
+  million per Humanizer build. Recording off is not consistently slower on any corpus.
+
+- Retained heap (two forced GCs per generation; a comment edit, a second comment edit, then both restored; heap MiB at
+  generations 0 / 1 / 2 / 3). "Recording on" keeps each build's state without a compare, which is what Phase 2 keeps
+  when its served graph comes from the same units; "and compare" is the debug shadow.
+
+  | Corpus | Main, recording off           | Head, recording off           | Head, recording on                  | Head, recording on and compare       |
+  | ------ | ----------------------------- | ----------------------------- | ----------------------------------- | ------------------------------------ |
+  | Django | 661.5 / 674.8 / 673.7 / 675.8 | 661.9 / 675.0 / 674.0 / 674.2 | 723.7 / 732.9 / 733.5 / 734.0 (+58) | 723.8 / 803.5 / 805.3 / 804.3 (+129) |
+  | Hono   | 105.9 / 107.1 / 107.5 / 108.0 | 106.0 / 107.3 / 107.6 / 108.1 | 108.0 / 109.3 / 109.7 / 110.1 (+2)  | 108.0 / 112.0 / 112.5 / 113.1 (+5)   |
+
+  Django, recording on (by dropping each part): units 42 MiB (receiver call candidates 29, edge arrays 7, node patches
+  3), recorded keys 1.1 MiB, key values none (their strings are the index's), memo recorders held by the index 14 MiB.
+  With the compare the units hold 102 MiB: the kept units come from the compare build, so their candidates and edge
+  strings are not shared with the served full graph; that is the one-time step at the first edit. A file handle close
+  request kept the last unit's recorder as its async store and through it the whole index after the session let it
+  go; the store is now a slot cleared when the unit ends, and dropping the index frees it (451 MiB).
+
+- Phase 2 entry criteria from Phase 1: retained state at most 64 MiB on Django with the served graph assembled from the
+  kept units (measured 58 MiB without that sharing check); receiver call candidates are the first item to compact if
+  it is exceeded. `detailedGraphBaseIdentity` re-reads and hashes every project manifest, lockfiles included, on each
+  build; Phase 2 should key it on the manifests' signatures instead.
+- Recording off, counted by V8 precise coverage on Hono: `graph --symbols-detailed` (cold and warm, also with the
+  shadow flag set) and `refs`, unbundled and bundled CLI, and a `cache: "off"` library session with and without the
+  flag call no recording function (0 calls to every `record*`, memo-recorder, unit-recorder, and state-capture
+  function). As a positive control, a disk session with the flag makes 59,179 calls by V8's count of those functions;
+  the recorder's own counter (`dependencyRecording.calls`, chokepoints only) reads 54,657 for the same build.
+- `.github/workflows/detailed-graph-shadow-matrix.yml` runs on Sundays and on demand, one job per corpus: the matrix
+  and one seed, the ISO week number, with the warm shadow on even weeks and the cold oracle on odd weeks (a manual run
+  picks the oracle). Estimate from the local times (matrix plus one seed, warm: Django 42 minutes, Humanizer 18, gson
+  10, Hono 3, Sinatra 1; the cold oracle takes 1.2-1.45 times as long per step, so Django about 60) plus about 5
+  minutes of setup per job (CI install 32 s, build 227 s): about 50 minutes of wall time in a warm week and 65 in a
+  cold week, set by the Django job, and about 100-130 runner-minutes per run. A scheduled run is skipped when main has
+  no commit touching `src/`, `packages/`, the harness, or the workflow since the last successful run.
+- Decision rules (6.2):
+  - Readers: recorded rebuild sets are far below the 6.1 proxy on Django (10 units for the `utils.py` shift against
+    1,495 direct readers), so export-level keys stay a later option.
+  - Global phase: phase B stays global. With nothing rebuilt, Django's incremental build still takes 1.0-1.2 s (phase
+    B, assembly, change detection), inside the 1.2-1.5 s comment estimate.
+  - Cuts: no doubt fallback in 567 steps, so the full-rebuild fallback stands and `resolveExport` keeps its answers.
+  - Gain floor: measured incremental builds match the estimates on Django (1.2 s) and Hono (50-62 ms). Humanizer C#
+    edits take 2.8-3.0 s against 0.4-1.3 s, because C# units carry the language key until Phase 3 keys the C# tables.
+  - No rule fails, so Phase 2 can follow.
 
 ## 7. Decisions and remaining risks
 

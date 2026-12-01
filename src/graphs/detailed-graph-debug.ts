@@ -1,5 +1,6 @@
 import { performance } from "node:perf_hooks";
 import { setExportCutObserver } from "../indexer/export-cut-observer.js";
+import type { DetailedGraphShadowRecord } from "./detailed-graph-shadow-record.js";
 
 /**
  * Debug-only measurements of the detailed symbol graph build, read by `scripts/benchmarks/profile-operation.mjs`. Each
@@ -42,6 +43,7 @@ export type DetailedGraphPass =
   | "ownership"
   | "inheritance"
   | "afterModule"
+  | "pythonReceivers"
   | "other";
 
 export type DetailedGraphTiming = { cpuMs: number; wallMs: number };
@@ -80,13 +82,21 @@ export type DetailedGraphSnapshotRecord =
   | { kind: "snapshot-write"; encodeMs: number; writeMs: number; bytes: number }
   | { kind: "snapshot-load"; wallMs: number; hit: boolean };
 
-export type DetailedGraphDebugRecord = DetailedGraphBuildRecord | DetailedGraphSnapshotRecord;
+export type DetailedGraphDebugRecord =
+  | DetailedGraphBuildRecord
+  | DetailedGraphSnapshotRecord
+  | DetailedGraphShadowRecord;
 
 const records: DetailedGraphDebugRecord[] = [];
 
 /** Returns and clears the records collected since the previous call. */
 export function takeDetailedGraphDebugRecords(): DetailedGraphDebugRecord[] {
   return records.splice(0);
+}
+
+/** Keeps one shadow comparison (`detailed-graph-shadow.ts`), which runs only while its own debug flag is set. */
+export function pushDetailedGraphShadowRecord(record: DetailedGraphShadowRecord): void {
+  records.push(record);
 }
 
 function flagSet(name: string): boolean {

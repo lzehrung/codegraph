@@ -1,0 +1,1871 @@
+{
+  "rule": "Every per-index cache, byFile scan, file-graph read, and disk read under src/indexer, src/graphs, and src/util/resolution names the dependency key a detailed-graph unit records when it reads through the site, or why no unit reads it. Checked by scripts/graph-dependency-audit.mjs --check (npm run graph-deps:check).",
+  "keys": {
+    "module": "fileGenerationIdentity(index, file, \"graph\") of the file read, absent included",
+    "syntax": "fileGenerationIdentity(index, file, \"syntax\") of the file read",
+    "memo": "the entry keeps the recorder that computed it; a hit links it",
+    "name": "one key per name looked up in a registered table, a miss included",
+    "file-edge": "the file the index resolved one importer's raw specifier to",
+    "fs": "what a disk probe saw: a file's kind or a directory's entries",
+    "family:<f>": "every module of language family f (language-wide key); family:a,b is the asking file family, one of a and b; family:* is every module (perIndexCache)",
+    "module-scan": "every module (recorded by RecordingModuleMap for a byFile scan)",
+    "base": "the base identity: language extensions, project root, project manifests and their contents, C# project usings",
+    "none": "no detailed-graph unit reads the site (reason required)"
+  },
+  "sites": [
+    {
+      "file": "src/graphs/adjacency.ts",
+      "kind": "per-index-cache",
+      "site": "const adjacencyByGraph = new WeakMap<Graph, GraphAdjacencyIndex>();",
+      "key": "none",
+      "reason": "Not read by a detailed-graph unit: file graph adjacency for findReferences candidate discovery and traversal."
+    },
+    {
+      "file": "src/graphs/angularjs.ts",
+      "kind": "file-system",
+      "site": "source = await fsp.readFile(file, \"utf8\");",
+      "key": "none",
+      "reason": "Not read by a detailed-graph unit: AngularJS file graph assembly."
+    },
+    {
+      "file": "src/graphs/detailed-graph-debug.ts",
+      "kind": "module-state",
+      "site": "const records: DetailedGraphDebugRecord[] = [];",
+      "key": "none",
+      "reason": "Debug records of the detailed graph build (timers, shadow records); no unit reads them."
+    },
+    {
+      "file": "src/graphs/detailed-graph-shadow.ts",
+      "kind": "file-system",
+      "site": "hash.update(createHash(\"sha256\").update(readFileSync(absolute)).digest(\"base64\"));",
+      "key": "base",
+      "reason": "detailedGraphBaseIdentity hashes the project manifests the index found; a change rebuilds every unit."
+    },
+    {
+      "file": "src/graphs/external/manifests.ts",
+      "kind": "file-system",
+      "site": "for (const dirent of fs.readdirSync(directory, { withFileTypes: true })) {",
+      "key": "none",
+      "reason": "Not read by a detailed-graph unit: external package classification of the file graph.",
+      "count": 2
+    },
+    {
+      "file": "src/graphs/external/manifests.ts",
+      "kind": "file-system",
+      "site": "if (!fs.existsSync(directory)) return false;",
+      "key": "none",
+      "reason": "Not read by a detailed-graph unit: external package classification of the file graph."
+    },
+    {
+      "file": "src/graphs/external/manifests.ts",
+      "kind": "file-system",
+      "site": "return fs.existsSync(filePath);",
+      "key": "none",
+      "reason": "Not read by a detailed-graph unit: external package classification of the file graph."
+    },
+    {
+      "file": "src/graphs/external/manifests.ts",
+      "kind": "file-system",
+      "site": "return fs.readFileSync(filePath, \"utf8\");",
+      "key": "none",
+      "reason": "Not read by a detailed-graph unit: external package classification of the file graph."
+    },
+    {
+      "file": "src/graphs/external/manifests.ts",
+      "kind": "file-system",
+      "site": "return fs.statSync(directory).isDirectory();",
+      "key": "none",
+      "reason": "Not read by a detailed-graph unit: external package classification of the file graph."
+    },
+    {
+      "file": "src/graphs/grep.ts",
+      "kind": "file-system",
+      "site": "source = await fsp.readFile(file, \"utf8\");",
+      "key": "none",
+      "reason": "Not read by a detailed-graph unit: the grep tool."
+    },
+    {
+      "file": "src/graphs/symbol-graph-detailed.ts",
+      "kind": "module-scan",
+      "site": "const modules = [...inputs.index.byFile.values()];",
+      "key": "module-scan",
+      "reason": "Build setup, the unit loop, scanCallableNames (built with recording suspended), or the global phase: none runs under a unit's recorder, and a reader that did would record the module-scan key."
+    },
+    {
+      "file": "src/graphs/symbol-graph-detailed.ts",
+      "kind": "module-scan",
+      "site": "for (const entry of index.byFile.values()) {",
+      "key": "module-scan",
+      "reason": "Build setup, the unit loop, scanCallableNames (built with recording suspended), or the global phase: none runs under a unit's recorder, and a reader that did would record the module-scan key."
+    },
+    {
+      "file": "src/graphs/symbol-graph-detailed.ts",
+      "kind": "module-scan",
+      "site": "for (const indexedModule of index.byFile.values()) {",
+      "key": "module-scan",
+      "reason": "Build setup, the unit loop, scanCallableNames (built with recording suspended), or the global phase: none runs under a unit's recorder, and a reader that did would record the module-scan key."
+    },
+    {
+      "file": "src/graphs/symbol-graph-detailed.ts",
+      "kind": "module-scan",
+      "site": "for (const mod of index.byFile.values()) {",
+      "key": "module-scan",
+      "reason": "Build setup, the unit loop, scanCallableNames (built with recording suspended), or the global phase: none runs under a unit's recorder, and a reader that did would record the module-scan key."
+    },
+    {
+      "file": "src/graphs/symbol-graph-detailed.ts",
+      "kind": "module-scan",
+      "site": "for (const module of index.byFile.values()) {",
+      "key": "module-scan",
+      "reason": "Build setup, the unit loop, scanCallableNames (built with recording suspended), or the global phase: none runs under a unit's recorder, and a reader that did would record the module-scan key."
+    },
+    {
+      "file": "src/graphs/symbol-graph-detailed.ts",
+      "kind": "module-scan",
+      "site": "for (const moduleEntry of index.byFile.values()) {",
+      "key": "module-scan",
+      "reason": "Build setup, the unit loop, scanCallableNames (built with recording suspended), or the global phase: none runs under a unit's recorder, and a reader that did would record the module-scan key.",
+      "count": 2
+    },
+    {
+      "file": "src/graphs/symbol-graph-detailed.ts",
+      "kind": "per-index-cache",
+      "site": "const indexedCallableNames = new WeakMap<ProjectIndex, CallableNames>();",
+      "key": "name",
+      "reason": "Value side of the callable-exact and callable-free name keys; units read the build's CallableNameTable, which records one name key per lookup."
+    },
+    {
+      "file": "src/graphs/symbol-graph-detailed/edge-passes.ts",
+      "kind": "module-state",
+      "site": "const crossFileBareCallsByContext = new WeakMap<EdgePassContext, CrossFileBareCall[]>();",
+      "key": "syntax",
+      "reason": "Keyed by one file's edge-pass context (its tree, source, and module), which lives inside that file's unit; the value is computed under the unit's recorder."
+    },
+    {
+      "file": "src/graphs/symbol-graph-detailed/edge-passes.ts",
+      "kind": "module-state",
+      "site": "const fileFunctionNamesByContext = new WeakMap<EdgePassContext, ReadonlySet<string>>();",
+      "key": "syntax",
+      "reason": "Keyed by one file's edge-pass context (its tree, source, and module), which lives inside that file's unit; the value is computed under the unit's recorder."
+    },
+    {
+      "file": "src/graphs/symbol-graph-detailed/edge-passes.ts",
+      "kind": "module-state",
+      "site": "const rustCrateRoots = new WeakMap<EdgePassContext, Promise<string | null>>();",
+      "key": "syntax",
+      "reason": "Keyed by one file's edge-pass context (its tree, source, and module), which lives inside that file's unit; the value is computed under the unit's recorder."
+    },
+    {
+      "file": "src/graphs/symbol-graph-detailed/edge-passes.ts",
+      "kind": "module-state",
+      "site": "let reboundEnd = -1;",
+      "key": "syntax",
+      "reason": "Walk state of one function's node visitor inside one file's unit; dropped with the visitor."
+    },
+    {
+      "file": "src/graphs/symbol-graph-detailed/receiver-calls.ts",
+      "kind": "file-system",
+      "site": "const source = readFileSync(file, \"utf8\");",
+      "key": "none",
+      "reason": "Not read by a detailed-graph unit: the global phase or the base graph, which every build (incremental too) recomputes."
+    },
+    {
+      "file": "src/graphs/symbol-graph.ts",
+      "kind": "module-scan",
+      "site": "for (const mod of index.byFile.values()) {",
+      "key": "none",
+      "reason": "Not read by a detailed-graph unit: the global phase or the base graph, which every build (incremental too) recomputes.",
+      "count": 2
+    },
+    {
+      "file": "src/graphs/symbol-graph.ts",
+      "kind": "module-state",
+      "site": "const moduleExportResolutions = new Map<string, ReadonlyMap<string, ResolvedExport>>();",
+      "key": "none",
+      "reason": "Built per base-graph build, before the units run, and dropped with it; units read base nodes through recordBaseNodeRead."
+    },
+    {
+      "file": "src/indexer/build-cache/detailed-graph-snapshot.ts",
+      "kind": "file-system",
+      "site": "bytes = await fsp.readFile(snapshotPath);",
+      "key": "none",
+      "reason": "Not read by a detailed-graph unit: index build, module cache, or snapshot code, which runs before any detailed graph build."
+    },
+    {
+      "file": "src/indexer/build-cache/json-candidates.ts",
+      "kind": "file-system",
+      "site": "const stat = isJson ? await fsp.stat(file) : undefined;",
+      "key": "none",
+      "reason": "Not read by a detailed-graph unit: index build, module cache, or snapshot code, which runs before any detailed graph build."
+    },
+    {
+      "file": "src/indexer/build-cache/json-candidates.ts",
+      "kind": "module-state",
+      "site": "const memoryCandidates = new Map<string, MemoryJsonCandidates>();",
+      "key": "none",
+      "reason": "Not read by a detailed-graph unit: index build, module cache, or snapshot code, which runs before any detailed graph build."
+    },
+    {
+      "file": "src/indexer/build-cache/location.ts",
+      "kind": "file-system",
+      "site": "const legacy = legacyCandidates.find(({ path: legacyPath }) => fs.existsSync(legacyPath));",
+      "key": "none",
+      "reason": "Not read by a detailed-graph unit: index build, module cache, or snapshot code, which runs before any detailed graph build."
+    },
+    {
+      "file": "src/indexer/build-cache/location.ts",
+      "kind": "file-system",
+      "site": "if (fs.existsSync(candidate)) return;",
+      "key": "none",
+      "reason": "Not read by a detailed-graph unit: index build, module cache, or snapshot code, which runs before any detailed graph build."
+    },
+    {
+      "file": "src/indexer/build-cache/location.ts",
+      "kind": "file-system",
+      "site": "if (fs.existsSync(gitPath) && isWritableDirectory(current) && !isForbiddenAnchor(current)) {",
+      "key": "none",
+      "reason": "Not read by a detailed-graph unit: index build, module cache, or snapshot code, which runs before any detailed graph build."
+    },
+    {
+      "file": "src/indexer/build-cache/location.ts",
+      "kind": "file-system",
+      "site": "if (fs.existsSync(manifest) && isWritableDirectory(current) && !isForbiddenAnchor(current)) {",
+      "key": "none",
+      "reason": "Not read by a detailed-graph unit: index build, module cache, or snapshot code, which runs before any detailed graph build."
+    },
+    {
+      "file": "src/indexer/build-cache/location.ts",
+      "kind": "file-system",
+      "site": "return fs.statSync(candidate).isDirectory() && fs.accessSync(candidate, fs.constants.W_OK) === undefined;",
+      "key": "none",
+      "reason": "Not read by a detailed-graph unit: index build, module cache, or snapshot code, which runs before any detailed graph build."
+    },
+    {
+      "file": "src/indexer/build-cache/manifest.ts",
+      "kind": "file-system",
+      "site": "const existingFiles = files.filter((file) => fs.existsSync(file));",
+      "key": "none",
+      "reason": "Not read by a detailed-graph unit: index build, module cache, or snapshot code, which runs before any detailed graph build."
+    },
+    {
+      "file": "src/indexer/build-cache/manifest.ts",
+      "kind": "file-system",
+      "site": "const raw = await fsp.readFile(manifestPath, \"utf8\");",
+      "key": "none",
+      "reason": "Not read by a detailed-graph unit: index build, module cache, or snapshot code, which runs before any detailed graph build.",
+      "count": 2
+    },
+    {
+      "file": "src/indexer/build-cache/manifest.ts",
+      "kind": "file-system",
+      "site": "const realRoot = await fsp.realpath(projectRoot);",
+      "key": "none",
+      "reason": "Not read by a detailed-graph unit: index build, module cache, or snapshot code, which runs before any detailed graph build."
+    },
+    {
+      "file": "src/indexer/build-cache/module-cache.ts",
+      "kind": "file-system",
+      "site": "const buffer = await fsp.readFile(file);",
+      "key": "none",
+      "reason": "Not read by a detailed-graph unit: index build, module cache, or snapshot code, which runs before any detailed graph build."
+    },
+    {
+      "file": "src/indexer/build-cache/module-cache.ts",
+      "kind": "file-system",
+      "site": "const source = await fsp.readFile(file, \"utf8\");",
+      "key": "none",
+      "reason": "Not read by a detailed-graph unit: index build, module cache, or snapshot code, which runs before any detailed graph build."
+    },
+    {
+      "file": "src/indexer/build-cache/module-cache.ts",
+      "kind": "file-system",
+      "site": "const stat = await fsp.stat(file);",
+      "key": "none",
+      "reason": "Not read by a detailed-graph unit: index build, module cache, or snapshot code, which runs before any detailed graph build."
+    },
+    {
+      "file": "src/indexer/build-cache/module-cache.ts",
+      "kind": "file-system",
+      "site": "return fs.existsSync(diskCacheDatabasePath(projectRoot, opts));",
+      "key": "none",
+      "reason": "Not read by a detailed-graph unit: index build, module cache, or snapshot code, which runs before any detailed graph build."
+    },
+    {
+      "file": "src/indexer/build-cache/module-cache.ts",
+      "kind": "module-state",
+      "site": "const diskModuleCaches = new Map<string, DiskModuleCache>();",
+      "key": "none",
+      "reason": "Not read by a detailed-graph unit: index build, module cache, or snapshot code, which runs before any detailed graph build."
+    },
+    {
+      "file": "src/indexer/build-cache/module-cache.ts",
+      "kind": "module-state",
+      "site": "const memoryCache = new Map<string, ModuleCacheEntry>();",
+      "key": "none",
+      "reason": "Not read by a detailed-graph unit: index build, module cache, or snapshot code, which runs before any detailed graph build."
+    },
+    {
+      "file": "src/indexer/build-cache/module-cache.ts",
+      "kind": "module-state",
+      "site": "const rootsWithEvictedPayloads = new Map<string, number>();",
+      "key": "none",
+      "reason": "Not read by a detailed-graph unit: index build, module cache, or snapshot code, which runs before any detailed graph build."
+    },
+    {
+      "file": "src/indexer/build-cache/module-cache.ts",
+      "kind": "module-state",
+      "site": "let cachedExecutionFingerprint: string | undefined;",
+      "key": "none",
+      "reason": "Not read by a detailed-graph unit: index build, module cache, or snapshot code, which runs before any detailed graph build."
+    },
+    {
+      "file": "src/indexer/build-cache/module-cache.ts",
+      "kind": "module-state",
+      "site": "let cachedExecutionHash: string | undefined;",
+      "key": "none",
+      "reason": "Not read by a detailed-graph unit: index build, module cache, or snapshot code, which runs before any detailed graph build."
+    },
+    {
+      "file": "src/indexer/build-cache/module-cache.ts",
+      "kind": "module-state",
+      "site": "let memoryEvictionSerial = 0;",
+      "key": "none",
+      "reason": "Not read by a detailed-graph unit: index build, module cache, or snapshot code, which runs before any detailed graph build."
+    },
+    {
+      "file": "src/indexer/build-cache/module-cache.ts",
+      "kind": "module-state",
+      "site": "let warnedMissingNodeSqlite = false;",
+      "key": "none",
+      "reason": "Not read by a detailed-graph unit: index build, module cache, or snapshot code, which runs before any detailed graph build."
+    },
+    {
+      "file": "src/indexer/build-cache/options.ts",
+      "kind": "module-state",
+      "site": "let cachedImplementationFingerprint: string | undefined;",
+      "key": "none",
+      "reason": "Not read by a detailed-graph unit: index build, module cache, or snapshot code, which runs before any detailed graph build."
+    },
+    {
+      "file": "src/indexer/build-cache/project-snapshot.ts",
+      "kind": "file-graph",
+      "site": "edges: index.graph.edges,",
+      "key": "none",
+      "reason": "Not read by a detailed-graph unit: index build, module cache, or snapshot code, which runs before any detailed graph build."
+    },
+    {
+      "file": "src/indexer/build-cache/project-snapshot.ts",
+      "kind": "file-graph",
+      "site": "nodes: [...index.graph.nodes],",
+      "key": "none",
+      "reason": "Not read by a detailed-graph unit: index build, module cache, or snapshot code, which runs before any detailed graph build."
+    },
+    {
+      "file": "src/indexer/build-cache/project-snapshot.ts",
+      "kind": "file-system",
+      "site": "const compressed = Buffer.from(await fsp.readFile(snapshotPath));",
+      "key": "none",
+      "reason": "Not read by a detailed-graph unit: index build, module cache, or snapshot code, which runs before any detailed graph build."
+    },
+    {
+      "file": "src/indexer/build-cache/project-snapshot.ts",
+      "kind": "file-system",
+      "site": "const stat = await fsp.stat(snapshotPath);",
+      "key": "none",
+      "reason": "Not read by a detailed-graph unit: index build, module cache, or snapshot code, which runs before any detailed graph build."
+    },
+    {
+      "file": "src/indexer/build-cache/project-snapshot.ts",
+      "kind": "module-scan",
+      "site": "Array.from(index.byFile.values(), (module) => module.file),",
+      "key": "none",
+      "reason": "Not read by a detailed-graph unit: index build, module cache, or snapshot code, which runs before any detailed graph build."
+    },
+    {
+      "file": "src/indexer/build-cache/project-snapshot.ts",
+      "kind": "module-scan",
+      "site": "const modules = Array.from(index.byFile.values(), unexpandedModule);",
+      "key": "none",
+      "reason": "Not read by a detailed-graph unit: index build, module cache, or snapshot code, which runs before any detailed graph build."
+    },
+    {
+      "file": "src/indexer/build-cache/project-snapshot.ts",
+      "kind": "module-state",
+      "site": "const hydratedSnapshotModulesCache = new Map<string, HydratedSnapshotModulesCacheEntry>();",
+      "key": "none",
+      "reason": "Not read by a detailed-graph unit: index build, module cache, or snapshot code, which runs before any detailed graph build."
+    },
+    {
+      "file": "src/indexer/build-cache/project-snapshot.ts",
+      "kind": "module-state",
+      "site": "const parsedSnapshotCache = new Map<string, ParsedSnapshotCacheEntry>();",
+      "key": "none",
+      "reason": "Not read by a detailed-graph unit: index build, module cache, or snapshot code, which runs before any detailed graph build."
+    },
+    {
+      "file": "src/indexer/build-cache/project-snapshot.ts",
+      "kind": "module-state",
+      "site": "const refreshedSnapshotUsings = new WeakMap<ProjectIndexSnapshotPayload, CsharpProjectUsingFacts[]>();",
+      "key": "none",
+      "reason": "Not read by a detailed-graph unit: index build, module cache, or snapshot code, which runs before any detailed graph build."
+    },
+    {
+      "file": "src/indexer/build-cache/project-snapshot.ts",
+      "kind": "module-state",
+      "site": "const transformedSnapshotCache = new Map<string, TransformedSnapshotCacheEntry>();",
+      "key": "none",
+      "reason": "Not read by a detailed-graph unit: index build, module cache, or snapshot code, which runs before any detailed graph build."
+    },
+    {
+      "file": "src/indexer/build-cache/project-snapshot.ts",
+      "kind": "module-state",
+      "site": "const transformedSnapshotModulesCache = new Map<string, TransformedSnapshotModulesCacheEntry>();",
+      "key": "none",
+      "reason": "Not read by a detailed-graph unit: index build, module cache, or snapshot code, which runs before any detailed graph build."
+    },
+    {
+      "file": "src/indexer/build-cache/project-snapshot.ts",
+      "kind": "per-index-cache",
+      "site": "delete index.projectSnapshotIdentity;",
+      "key": "none",
+      "reason": "Not read by a detailed-graph unit: index build, module cache, or snapshot code, which runs before any detailed graph build."
+    },
+    {
+      "file": "src/indexer/build-cache/project-snapshot.ts",
+      "kind": "per-index-cache",
+      "site": "index.projectSnapshotIdentity = projectSnapshotIdentity;",
+      "key": "none",
+      "reason": "Not read by a detailed-graph unit: index build, module cache, or snapshot code, which runs before any detailed graph build."
+    },
+    {
+      "file": "src/indexer/build-cache/resolver-environment.ts",
+      "kind": "file-system",
+      "site": "const handle = await fsp.open(target, \"r\");",
+      "key": "none",
+      "reason": "Not read by a detailed-graph unit: index build, module cache, or snapshot code, which runs before any detailed graph build."
+    },
+    {
+      "file": "src/indexer/build-cache/resolver-environment.ts",
+      "kind": "file-system",
+      "site": "const scopedEntries = await fsp.readdir(entryPath, { withFileTypes: true });",
+      "key": "none",
+      "reason": "Not read by a detailed-graph unit: index build, module cache, or snapshot code, which runs before any detailed graph build."
+    },
+    {
+      "file": "src/indexer/build-cache/resolver-environment.ts",
+      "kind": "file-system",
+      "site": "const stat = await fsp.stat(target);",
+      "key": "none",
+      "reason": "Not read by a detailed-graph unit: index build, module cache, or snapshot code, which runs before any detailed graph build."
+    },
+    {
+      "file": "src/indexer/build-cache/resolver-environment.ts",
+      "kind": "file-system",
+      "site": "entries = await fsp.readdir(root, { withFileTypes: true });",
+      "key": "none",
+      "reason": "Not read by a detailed-graph unit: index build, module cache, or snapshot code, which runs before any detailed graph build."
+    },
+    {
+      "file": "src/indexer/build-cache/resolver-environment.ts",
+      "kind": "file-system",
+      "site": "return (await fsp.stat(candidate)).isDirectory() ? candidate : null;",
+      "key": "none",
+      "reason": "Not read by a detailed-graph unit: index build, module cache, or snapshot code, which runs before any detailed graph build."
+    },
+    {
+      "file": "src/indexer/build-index.ts",
+      "kind": "file-graph",
+      "site": "for (const edge of index.graph.edges) {",
+      "key": "none",
+      "reason": "Not read by a detailed-graph unit: index build, module cache, or snapshot code, which runs before any detailed graph build."
+    },
+    {
+      "file": "src/indexer/build-index.ts",
+      "kind": "file-system",
+      "site": ": await fsp.readFile(file, \"utf8\");",
+      "key": "none",
+      "reason": "Not read by a detailed-graph unit: index build, module cache, or snapshot code, which runs before any detailed graph build."
+    },
+    {
+      "file": "src/indexer/build-index.ts",
+      "kind": "file-system",
+      "site": "const confinedRoot = helperOpts?.confineReads ? await fsp.realpath(projectRoot) : undefined;",
+      "key": "none",
+      "reason": "Not read by a detailed-graph unit: index build, module cache, or snapshot code, which runs before any detailed graph build."
+    },
+    {
+      "file": "src/indexer/build-index.ts",
+      "kind": "file-system",
+      "site": "if (!fs.existsSync(resolved)) return;",
+      "key": "none",
+      "reason": "Not read by a detailed-graph unit: index build, module cache, or snapshot code, which runs before any detailed graph build."
+    },
+    {
+      "file": "src/indexer/build-index.ts",
+      "kind": "module-scan",
+      "site": "for (const file of index.modules.keys()) {",
+      "key": "none",
+      "reason": "Not read by a detailed-graph unit: index build, module cache, or snapshot code, which runs before any detailed graph build."
+    },
+    {
+      "file": "src/indexer/build-index.ts",
+      "kind": "module-state",
+      "site": "const pending = new Map<",
+      "key": "none",
+      "reason": "Not read by a detailed-graph unit: index build, module cache, or snapshot code, which runs before any detailed graph build."
+    },
+    {
+      "file": "src/indexer/build-index.ts",
+      "kind": "module-state",
+      "site": "const stemsByLanguage = new Map<string, ReadonlySet<string>>();",
+      "key": "none",
+      "reason": "Not read by a detailed-graph unit: index build, module cache, or snapshot code, which runs before any detailed graph build."
+    },
+    {
+      "file": "src/indexer/build-index.ts",
+      "kind": "module-state",
+      "site": "let completed = 0;",
+      "key": "none",
+      "reason": "Not read by a detailed-graph unit: index build, module cache, or snapshot code, which runs before any detailed graph build."
+    },
+    {
+      "file": "src/indexer/build-index.ts",
+      "kind": "per-index-cache",
+      "site": "snapshot.buildReport = report;",
+      "key": "none",
+      "reason": "Not read by a detailed-graph unit: index build, module cache, or snapshot code, which runs before any detailed graph build."
+    },
+    {
+      "file": "src/indexer/build-index.ts",
+      "kind": "per-index-cache",
+      "site": "snapshot.cacheMode = opts.cache;",
+      "key": "none",
+      "reason": "Not read by a detailed-graph unit: index build, module cache, or snapshot code, which runs before any detailed graph build."
+    },
+    {
+      "file": "src/indexer/build-index.ts",
+      "kind": "per-index-cache",
+      "site": "snapshot.cacheRootDir = cacheRoot(projectRoot, opts);",
+      "key": "none",
+      "reason": "Not read by a detailed-graph unit: index build, module cache, or snapshot code, which runs before any detailed graph build."
+    },
+    {
+      "file": "src/indexer/build-index.ts",
+      "kind": "per-index-cache",
+      "site": "snapshot.manifestSignaturesFresh = false;",
+      "key": "none",
+      "reason": "Not read by a detailed-graph unit: index build, module cache, or snapshot code, which runs before any detailed graph build."
+    },
+    {
+      "file": "src/indexer/build-index.ts",
+      "kind": "per-index-cache",
+      "site": "snapshot.projectFiles = await discoverProjectFilesWithGitCandidates(projectRoot, {",
+      "key": "none",
+      "reason": "Not read by a detailed-graph unit: index build, module cache, or snapshot code, which runs before any detailed graph build."
+    },
+    {
+      "file": "src/indexer/build-index.ts",
+      "kind": "per-index-cache",
+      "site": "unchangedSnapshot.manifestEntries = new Map(",
+      "key": "none",
+      "reason": "Not read by a detailed-graph unit: index build, module cache, or snapshot code, which runs before any detailed graph build."
+    },
+    {
+      "file": "src/indexer/build-index.ts",
+      "kind": "per-index-cache",
+      "site": "unchangedSnapshot.manifestSignaturesFresh = true;",
+      "key": "none",
+      "reason": "Not read by a detailed-graph unit: index build, module cache, or snapshot code, which runs before any detailed graph build."
+    },
+    {
+      "file": "src/indexer/call-hierarchy.ts",
+      "kind": "module-state",
+      "site": "const CALL_HIERARCHY_CACHE = new WeakMap<SymbolGraph, CallHierarchyIndex>();",
+      "key": "none",
+      "reason": "Not read by a detailed-graph unit: call hierarchy over a finished symbol graph."
+    },
+    {
+      "file": "src/indexer/compilation-units.ts",
+      "kind": "file-system",
+      "site": "return fs.readFileSync(filePath, \"utf8\");",
+      "key": "family:go",
+      "reason": "Reads an indexed Go file's own source for its package clause; Go units record the go language-wide key, which that file's identity changes."
+    },
+    {
+      "file": "src/indexer/compilation-units.ts",
+      "kind": "module-scan",
+      "site": "for (const mod of index.byFile.values()) {",
+      "key": "family:csharp,go,jvm,swift",
+      "reason": "Runs only while a compilation-unit table is filled with recording suspended (getCompilationUnitPeers, csharpProjectDeclaredNames, unitFactFor); getCompilationUnitPeers and csharpProjectDeclaredNames record the asking file's language key on every read.",
+      "count": 2
+    },
+    {
+      "file": "src/indexer/compilation-units.ts",
+      "kind": "module-scan",
+      "site": "for (const moduleEntry of index.byFile.values()) {",
+      "key": "family:csharp,go,jvm,swift",
+      "reason": "Runs only while a compilation-unit table is filled with recording suspended (getCompilationUnitPeers, csharpProjectDeclaredNames, unitFactFor); getCompilationUnitPeers and csharpProjectDeclaredNames record the asking file's language key on every read."
+    },
+    {
+      "file": "src/indexer/compilation-units.ts",
+      "kind": "per-index-cache",
+      "site": "const csharpDeclaredNameCaches = new WeakMap<ProjectIndex, CsharpDeclaredNames>();",
+      "key": "family:csharp,go,jvm,swift",
+      "reason": "Filled with recording suspended; getCompilationUnitPeers and csharpProjectDeclaredNames record the asking file's language key on every read, and every unit of these languages records it too (LANGUAGE_WIDE_KEY_FAMILIES in src/graphs/symbol-graph-detailed.ts)."
+    },
+    {
+      "file": "src/indexer/compilation-units.ts",
+      "kind": "per-index-cache",
+      "site": "const csharpProjectPeerCaches = new WeakMap<",
+      "key": "family:csharp,go,jvm,swift",
+      "reason": "Filled with recording suspended; getCompilationUnitPeers and csharpProjectDeclaredNames record the asking file's language key on every read, and every unit of these languages records it too (LANGUAGE_WIDE_KEY_FAMILIES in src/graphs/symbol-graph-detailed.ts)."
+    },
+    {
+      "file": "src/indexer/compilation-units.ts",
+      "kind": "per-index-cache",
+      "site": "const packageNameCaches = new WeakMap<ProjectIndex, Map<string, PackageDeclaration>>();",
+      "key": "family:csharp,go,jvm,swift",
+      "reason": "Filled with recording suspended (a Go package clause read records nothing); getCompilationUnitPeers records the asking file's language key on every read, and every unit of these languages records it too (LANGUAGE_WIDE_KEY_FAMILIES in src/graphs/symbol-graph-detailed.ts)."
+    },
+    {
+      "file": "src/indexer/compilation-units.ts",
+      "kind": "per-index-cache",
+      "site": "const unitFactCaches = new WeakMap<ProjectIndex, Map<string, UnitFact>>();",
+      "key": "family:csharp,go,jvm,swift",
+      "reason": "Filled with recording suspended; getCompilationUnitPeers records the asking file's language key on every read, and every unit of these languages records it too (LANGUAGE_WIDE_KEY_FAMILIES in src/graphs/symbol-graph-detailed.ts)."
+    },
+    {
+      "file": "src/indexer/compilation-units.ts",
+      "kind": "per-index-cache",
+      "site": "const unitFactIndexes = new WeakMap<ProjectIndex, CachedUnitFactIndex>();",
+      "key": "family:csharp,go,jvm,swift",
+      "reason": "Filled with recording suspended; getCompilationUnitPeers records the asking file's language key on every read, and every unit of these languages records it too (LANGUAGE_WIDE_KEY_FAMILIES in src/graphs/symbol-graph-detailed.ts)."
+    },
+    {
+      "file": "src/indexer/csharp-global-usings.ts",
+      "kind": "module-scan",
+      "site": "for (const module of index.byFile.values()) {",
+      "key": "module-scan",
+      "reason": "RecordingModuleMap records the module-scan key for a reader under a recorder; the table it builds is also covered by its accessor's key."
+    },
+    {
+      "file": "src/indexer/csharp-global-usings.ts",
+      "kind": "module-state",
+      "site": "const globalImportLookups = new WeakMap<readonly ImportBinding[], GlobalImportLookup>();",
+      "key": "family:csharp",
+      "reason": "C# global using projection; every C# unit records the csharp language-wide key (LANGUAGE_WIDE_KEY_FAMILIES)."
+    },
+    {
+      "file": "src/indexer/csharp-global-usings.ts",
+      "kind": "module-state",
+      "site": "const namespaceFiles = new WeakMap<ImportBinding, string[]>();",
+      "key": "family:csharp",
+      "reason": "C# global using projection; every C# unit records the csharp language-wide key (LANGUAGE_WIDE_KEY_FAMILIES)."
+    },
+    {
+      "file": "src/indexer/csharp-global-usings.ts",
+      "kind": "module-state",
+      "site": "const namespaceTypes = new WeakMap<ImportBinding, ReadonlyMap<string, readonly string[]>>();",
+      "key": "family:csharp",
+      "reason": "C# global using projection; every C# unit records the csharp language-wide key (LANGUAGE_WIDE_KEY_FAMILIES)."
+    },
+    {
+      "file": "src/indexer/csharp-global-usings.ts",
+      "kind": "module-state",
+      "site": "const normalizedNamespaces = new WeakMap<ImportBinding, string>();",
+      "key": "family:csharp",
+      "reason": "C# global using projection; every C# unit records the csharp language-wide key (LANGUAGE_WIDE_KEY_FAMILIES)."
+    },
+    {
+      "file": "src/indexer/csharp-global-usings.ts",
+      "kind": "module-state",
+      "site": "const sourceBindings = new WeakMap<ImportBinding, ImportBinding>();",
+      "key": "family:csharp",
+      "reason": "C# global using projection; every C# unit records the csharp language-wide key (LANGUAGE_WIDE_KEY_FAMILIES)."
+    },
+    {
+      "file": "src/indexer/csharp-global-usings.ts",
+      "kind": "per-index-cache",
+      "site": "const globalUsingViews = new WeakMap<ProjectIndex, GlobalUsingViews>();",
+      "key": "module",
+      "reason": "withCsharpGlobalUsings records the module key of the file whose view it returns (the view's imports are part of fileGenerationIdentity) and builds the views with recording suspended."
+    },
+    {
+      "file": "src/indexer/dependency-recorder.ts",
+      "kind": "module-scan",
+      "site": "return Map.prototype.values.call(index.byFile) as MapIterator<ModuleIndex>;",
+      "key": "none",
+      "reason": "unrecordedModules: the deliberate unrecorded scan for a table builder that runs with recording suspended or records its own keys; each caller is registered."
+    },
+    {
+      "file": "src/indexer/dependency-recorder.ts",
+      "kind": "module-state",
+      "site": "const memoRecorders = new WeakMap<object, Map<unknown, DependencyRecorder>>();",
+      "key": "none",
+      "reason": "The recorder's own bookkeeping (switch, counters, recorder slot, memo recorders, registered tables); it holds no graph fact."
+    },
+    {
+      "file": "src/indexer/dependency-recorder.ts",
+      "kind": "module-state",
+      "site": "const tables = new Map<string, DependencyTable>();",
+      "key": "none",
+      "reason": "The recorder's own bookkeeping (switch, counters, recorder slot, memo recorders, registered tables); it holds no graph fact."
+    },
+    {
+      "file": "src/indexer/dependency-recorder.ts",
+      "kind": "module-state",
+      "site": "export const dependencyRecording = { enabled: false, calls: 0 };",
+      "key": "none",
+      "reason": "The recorder's own bookkeeping (switch, counters, recorder slot, memo recorders, registered tables); it holds no graph fact."
+    },
+    {
+      "file": "src/indexer/dependency-recorder.ts",
+      "kind": "module-state",
+      "site": "let flattenPass = 0;",
+      "key": "none",
+      "reason": "The recorder's own bookkeeping (switch, counters, recorder slot, memo recorders, registered tables); it holds no graph fact."
+    },
+    {
+      "file": "src/indexer/dependency-recorder.ts",
+      "kind": "module-state",
+      "site": "let syncRecorder: SyncRecorderSlot;",
+      "key": "none",
+      "reason": "The recorder's own bookkeeping (switch, counters, recorder slot, memo recorders, registered tables); it holds no graph fact."
+    },
+    {
+      "file": "src/indexer/dependency-recorder.ts",
+      "kind": "per-index-cache",
+      "site": "const recordingIndexes = new WeakSet<ProjectIndex>();",
+      "key": "none",
+      "reason": "The recorder's own bookkeeping (switch, counters, recorder slot, memo recorders, registered tables); it holds no graph fact."
+    },
+    {
+      "file": "src/indexer/dependency-values.ts",
+      "kind": "file-system",
+      "site": "const entries = readdirSync(path, { withFileTypes: true })",
+      "key": "none",
+      "reason": "Value side of fs keys: DependencyValueReader.file re-reads what a probe saw."
+    },
+    {
+      "file": "src/indexer/dependency-values.ts",
+      "kind": "file-system",
+      "site": "const stat = statSync(path);",
+      "key": "none",
+      "reason": "Value side of fs keys: DependencyValueReader.file re-reads what a probe saw."
+    },
+    {
+      "file": "src/indexer/dependency-values.ts",
+      "kind": "module-scan",
+      "site": "for (const [fileKey, mod] of Map.prototype.entries.call(index.byFile) as MapIterator<[string, ModuleIndex]>) {",
+      "key": "none",
+      "reason": "familyDigests computes key values after or before a build, outside every unit's recorder."
+    },
+    {
+      "file": "src/indexer/expand-star-imports.ts",
+      "kind": "per-index-cache",
+      "site": "const expandedCopies = new WeakMap<ModuleIndex, ModuleIndex>();",
+      "key": "module",
+      "reason": "expandStarImports runs while the index builds; the expanded copy is the module object units read, and its module key digests the expanded import list."
+    },
+    {
+      "file": "src/indexer/expand-star-imports.ts",
+      "kind": "per-index-cache",
+      "site": "const unexpandedSources = new WeakMap<ModuleIndex, ModuleIndex>();",
+      "key": "module",
+      "reason": "expandStarImports runs while the index builds; the expanded copy is the module object units read, and its module key digests the expanded import list."
+    },
+    {
+      "file": "src/indexer/export-cut-observer.ts",
+      "kind": "module-state",
+      "site": "export let exportCutObserver: ExportCutObserver | undefined;",
+      "key": "none",
+      "reason": "Debug observer of export-cycle cuts (plan M5 measurement); no unit reads it."
+    },
+    {
+      "file": "src/indexer/file-generation-identity.ts",
+      "kind": "module-state",
+      "site": "const importDigests = new WeakMap<readonly ImportBinding[], string>();",
+      "key": "module",
+      "reason": "Digests of one module's import or export list for the module key value; computed outside unit recorders and dependent on the list alone."
+    },
+    {
+      "file": "src/indexer/file-generation-identity.ts",
+      "kind": "module-state",
+      "site": "const reexportDigests = new WeakMap<readonly ExportEntry[], string>();",
+      "key": "module",
+      "reason": "Digests of one module's import or export list for the module key value; computed outside unit recorders and dependent on the list alone."
+    },
+    {
+      "file": "src/indexer/imports/python.ts",
+      "kind": "file-system",
+      "site": "const source = fs.readFileSync(file, \"utf8\");",
+      "key": "none",
+      "reason": "Not read by a detailed-graph unit: index build, module cache, or snapshot code, which runs before any detailed graph build."
+    },
+    {
+      "file": "src/indexer/imports/python.ts",
+      "kind": "module-state",
+      "site": "const buildPackageInitializers = new WeakMap<",
+      "key": "fs",
+      "reason": "Python package initializers probed on disk while the index builds imports; keyed by one build's probe cache. At graph time resolveImported records its probes."
+    },
+    {
+      "file": "src/indexer/incremental-plan.ts",
+      "kind": "file-system",
+      "site": "const stat = await fsp.stat(file);",
+      "key": "none",
+      "reason": "Not read by a detailed-graph unit: index build, module cache, or snapshot code, which runs before any detailed graph build."
+    },
+    {
+      "file": "src/indexer/incremental-plan.ts",
+      "kind": "file-system",
+      "site": "const stats = await fsp.lstat(file).catch(() => undefined);",
+      "key": "none",
+      "reason": "Not read by a detailed-graph unit: index build, module cache, or snapshot code, which runs before any detailed graph build."
+    },
+    {
+      "file": "src/indexer/kotlin-call-compatibility.ts",
+      "kind": "per-index-cache",
+      "site": "const trailingLambdaCompatibility = new WeakMap<",
+      "key": "family:jvm",
+      "reason": "Read only by jvm units, which record the language-wide key (LANGUAGE_WIDE_KEY_FAMILIES in src/graphs/symbol-graph-detailed.ts)."
+    },
+    {
+      "file": "src/indexer/kotlin-callable-index.ts",
+      "kind": "module-scan",
+      "site": "for (const mod of index.byFile.values()) {",
+      "key": "module-scan",
+      "reason": "RecordingModuleMap records the module-scan key for a reader under a recorder; the table it builds is also covered by its accessor's key."
+    },
+    {
+      "file": "src/indexer/kotlin-callable-index.ts",
+      "kind": "per-index-cache",
+      "site": "const callableNames = new WeakMap<ProjectIndex, CallableNames>();",
+      "key": "family:jvm",
+      "reason": "Read only by jvm units, which record the language-wide key (LANGUAGE_WIDE_KEY_FAMILIES in src/graphs/symbol-graph-detailed.ts)."
+    },
+    {
+      "file": "src/indexer/kotlin-external-receivers.ts",
+      "kind": "module-state",
+      "site": "const typeNames = new Map<string, ReadonlySet<string>>();",
+      "key": "none",
+      "reason": "Memo of a constant table of well-known external Kotlin types; it reads no project file."
+    },
+    {
+      "file": "src/indexer/kotlin-receiver-members.ts",
+      "kind": "per-index-cache",
+      "site": "const extensionCandidates = new WeakMap<ProjectIndex, ExtensionCandidates>();",
+      "key": "family:jvm",
+      "reason": "Read only by jvm units, which record the language-wide key (LANGUAGE_WIDE_KEY_FAMILIES in src/graphs/symbol-graph-detailed.ts)."
+    },
+    {
+      "file": "src/indexer/member-lookup-policies/csharp-owner.ts",
+      "kind": "file-system",
+      "site": "source = fs.readFileSync(file, \"utf8\");",
+      "key": "family:csharp",
+      "reason": "Reads an indexed C# owner file's own source; csharp units record the csharp language-wide key, which that file's identity changes."
+    },
+    {
+      "file": "src/indexer/member-lookup-policies/csharp-owner.ts",
+      "kind": "per-index-cache",
+      "site": "const partialExportIdentities = new WeakMap<ProjectIndex, Map<string, SharedOwnerIdentity | null>>();",
+      "key": "family:csharp",
+      "reason": "Read only by csharp units, which record the language-wide key (LANGUAGE_WIDE_KEY_FAMILIES in src/graphs/symbol-graph-detailed.ts)."
+    },
+    {
+      "file": "src/indexer/member-lookup-policies/swift-property-witness.ts",
+      "kind": "module-scan",
+      "site": "for (const module of index.byFile.values()) {",
+      "key": "module-scan",
+      "reason": "RecordingModuleMap records the module-scan key for a reader under a recorder; the table it builds is also covered by its accessor's key."
+    },
+    {
+      "file": "src/indexer/member-lookup-policies/swift.ts",
+      "kind": "per-index-cache",
+      "site": "const associatedTypesByIndex = new WeakMap<ProjectIndex, Map<string, ReadonlySet<string>>>();",
+      "key": "family:swift",
+      "reason": "Read only by swift units, which record the language-wide key (LANGUAGE_WIDE_KEY_FAMILIES in src/graphs/symbol-graph-detailed.ts)."
+    },
+    {
+      "file": "src/indexer/name-lookup-policies/java-record-components.ts",
+      "kind": "module-state",
+      "site": "const PATTERN_VARIABLES = new WeakMap<SyntaxTreeLike, Map<string, ReadonlyMap<string, readonly SyntaxNodeLike[]>>>();",
+      "key": "syntax",
+      "reason": "Keyed by one file's syntax tree; a unit reaches the key only through a recorded syntax read of that file, and the value depends on the key alone."
+    },
+    {
+      "file": "src/indexer/name-lookup-policies/ruby-imports.ts",
+      "kind": "module-scan",
+      "site": "for (const mod of index.byFile.values()) {",
+      "key": "module-scan",
+      "reason": "RecordingModuleMap records the module-scan key for a reader under a recorder; the table it builds is also covered by its accessor's key."
+    },
+    {
+      "file": "src/indexer/name-lookup-policies/ruby-imports.ts",
+      "kind": "per-index-cache",
+      "site": "const rubyLoadComponentCache = new WeakMap<ProjectIndex, Map<string, ReadonlySet<string>>>();",
+      "key": "family:ruby",
+      "reason": "Read only by ruby units, which record the language-wide key (LANGUAGE_WIDE_KEY_FAMILIES in src/graphs/symbol-graph-detailed.ts)."
+    },
+    {
+      "file": "src/indexer/name-lookup-policies/ruby-imports.ts",
+      "kind": "per-index-cache",
+      "site": "const rubyStarAdjacencyCache = new WeakMap<ProjectIndex, Map<string, readonly string[]>>();",
+      "key": "family:ruby",
+      "reason": "Read only by ruby units, which record the language-wide key (LANGUAGE_WIDE_KEY_FAMILIES in src/graphs/symbol-graph-detailed.ts)."
+    },
+    {
+      "file": "src/indexer/name-lookup-policies/swift-callable.ts",
+      "kind": "per-index-cache",
+      "site": "const swiftCandidateCaches = new WeakMap<ProjectIndex, SwiftCandidateCache>();",
+      "key": "family:swift",
+      "reason": "Read only by swift units, which record the language-wide key (LANGUAGE_WIDE_KEY_FAMILIES in src/graphs/symbol-graph-detailed.ts)."
+    },
+    {
+      "file": "src/indexer/navigation-cpp.ts",
+      "kind": "module-state",
+      "site": "const cppNamespaceAliasesByTree = new WeakMap<SyntaxTreeLike, CachedCppNamespaceAliases>();",
+      "key": "syntax",
+      "reason": "Keyed by one file's syntax tree; a unit reaches the key only through a recorded syntax read of that file, and the value depends on the key alone."
+    },
+    {
+      "file": "src/indexer/navigation-cpp.ts",
+      "kind": "module-state",
+      "site": "const cppUsingDirectivesByTree = new WeakMap<SyntaxTreeLike, CachedCppUsingDirectives>();",
+      "key": "syntax",
+      "reason": "Keyed by one file's syntax tree; a unit reaches the key only through a recorded syntax read of that file, and the value depends on the key alone."
+    },
+    {
+      "file": "src/indexer/navigation-cpp.ts",
+      "kind": "per-index-cache",
+      "site": "const cppStarImportClosureCache = new WeakMap<ProjectIndex, Map<string, readonly ModuleIndex[]>>();",
+      "key": "family:cfamily",
+      "reason": "Read only by cfamily units, which record the language-wide key (LANGUAGE_WIDE_KEY_FAMILIES in src/graphs/symbol-graph-detailed.ts)."
+    },
+    {
+      "file": "src/indexer/navigation-cpp.ts",
+      "kind": "per-index-cache",
+      "site": "const resolutionCache = new WeakMap<ProjectIndex, Map<string, Promise<SymbolDef | null>>>();",
+      "key": "family:cfamily",
+      "reason": "Read only by cfamily units, which record the language-wide key (LANGUAGE_WIDE_KEY_FAMILIES in src/graphs/symbol-graph-detailed.ts)."
+    },
+    {
+      "file": "src/indexer/navigation-goto.ts",
+      "kind": "module-scan",
+      "site": "for (const candidate of index.byFile.values()) {",
+      "key": "family:jvm",
+      "reason": "Runs only while jvmPackageSymbolIndex fills its table with recording suspended; the accessor records the jvm language key on every read."
+    },
+    {
+      "file": "src/indexer/navigation-goto.ts",
+      "kind": "module-state",
+      "site": "const csharpAliasTables = new WeakMap<readonly ImportBinding[], CsharpAliasTable>();",
+      "key": "family:csharp",
+      "reason": "C# alias tables; every C# unit records the csharp language-wide key."
+    },
+    {
+      "file": "src/indexer/navigation-goto.ts",
+      "kind": "module-state",
+      "site": "const csharpStarImportTables = new WeakMap<",
+      "key": "family:csharp",
+      "reason": "C# star import tables; every C# unit records the csharp language-wide key."
+    },
+    {
+      "file": "src/indexer/navigation-goto.ts",
+      "kind": "module-state",
+      "site": "const memberLocalNames = new WeakMap<readonly SymbolDef[], MemberLocalNames>();",
+      "key": "module",
+      "reason": "Keyed by one module's declaration list; a unit reaches the key only through a recorded module read of that file, and the value depends on the key alone."
+    },
+    {
+      "file": "src/indexer/navigation-goto.ts",
+      "kind": "module-state",
+      "site": "const moduleDeclaredNames = new WeakMap<readonly SymbolDef[], { size: number; names: ReadonlySet<string> }>();",
+      "key": "module",
+      "reason": "Keyed by one module's declaration list; a unit reaches the key only through a recorded module read of that file, and the value depends on the key alone."
+    },
+    {
+      "file": "src/indexer/navigation-goto.ts",
+      "kind": "module-state",
+      "site": "const sharedOwnerContainersByRoot = new WeakMap<SyntaxNodeLike, Map<string, readonly SyntaxNodeLike[]>>();",
+      "key": "syntax",
+      "reason": "Keyed by one file's syntax root; a unit reaches the key only through a recorded syntax read of that file, and the value depends on the key alone."
+    },
+    {
+      "file": "src/indexer/navigation-goto.ts",
+      "kind": "per-index-cache",
+      "site": "const csharpOwnerCaches = new WeakMap<ProjectIndex, CsharpOwnerCache>();",
+      "key": "memo",
+      "reason": "Each owner chain keeps the recorder of its build, and csharpOwnerChainOf and peekCsharpOuterMember link it on every read; csharp units also record the language key. A peek at a chain its unit never asked for records the csharp-owner-chain-history doubt (hazard 8)."
+    },
+    {
+      "file": "src/indexer/navigation-goto.ts",
+      "kind": "per-index-cache",
+      "site": "const jvmPackageSymbolIndexes = new WeakMap<ProjectIndex, JvmPackageSymbolIndex>();",
+      "key": "family:jvm",
+      "reason": "jvmPackageSymbolIndex records the jvm language key on every read and fills the table with recording suspended."
+    },
+    {
+      "file": "src/indexer/navigation-goto.ts",
+      "kind": "per-index-cache",
+      "site": "const phpComposedPropertyCache = new WeakMap<ProjectIndex, Map<string, PhpComposedPropertyFacts>>();",
+      "key": "family:php",
+      "reason": "Read only by php units, which record the language-wide key (LANGUAGE_WIDE_KEY_FAMILIES in src/graphs/symbol-graph-detailed.ts)."
+    },
+    {
+      "file": "src/indexer/navigation-goto.ts",
+      "kind": "per-index-cache",
+      "site": "const pythonImportLookups = new WeakMap<ScopeIndex, PythonImportLookup>();",
+      "key": "module",
+      "reason": "Keyed by one file's scope index and checked against its module's import list; a unit reaches it only after recording that file's module and syntax reads."
+    },
+    {
+      "file": "src/indexer/navigation-named-core.ts",
+      "kind": "module-state",
+      "site": "const firstLocalExportsByNormalizer = new WeakMap<",
+      "key": "module",
+      "reason": "Keyed by one module's export list; a unit reaches the key only through a recorded module read of that file, and the value depends on the key alone."
+    },
+    {
+      "file": "src/indexer/navigation-php.ts",
+      "kind": "module-state",
+      "site": "const phpNamespaceDefinitions = new WeakMap<SyntaxNodeLike, readonly SyntaxNodeLike[]>();",
+      "key": "syntax",
+      "reason": "Keyed by one file's syntax node; a unit reaches the key only through a recorded syntax read of that file, and the value depends on the key alone."
+    },
+    {
+      "file": "src/indexer/navigation-php.ts",
+      "kind": "per-index-cache",
+      "site": "const phpAdaptedMemberCache = new WeakMap<ProjectIndex, Map<string, ReadonlySet<string>>>();",
+      "key": "family:php",
+      "reason": "Read only by php units, which record the language-wide key (LANGUAGE_WIDE_KEY_FAMILIES in src/graphs/symbol-graph-detailed.ts)."
+    },
+    {
+      "file": "src/indexer/navigation-references.ts",
+      "kind": "module-scan",
+      "site": "for (const moduleIndex of index.byFile.values()) {",
+      "key": "none",
+      "reason": "Not read by a detailed-graph unit: findReferences."
+    },
+    {
+      "file": "src/indexer/navigation-references.ts",
+      "kind": "module-scan",
+      "site": "for (const moduleIndex of index.byFile.values()) visit(moduleIndex);",
+      "key": "none",
+      "reason": "Not read by a detailed-graph unit: findReferences."
+    },
+    {
+      "file": "src/indexer/navigation-references.ts",
+      "kind": "module-state",
+      "site": "const exportFromScanCache = new WeakMap<SyntaxTreeLike, ExportFromScan>();",
+      "key": "syntax",
+      "reason": "Keyed by one file's syntax tree; a unit reaches the key only through a recorded syntax read of that file, and the value depends on the key alone."
+    },
+    {
+      "file": "src/indexer/navigation-references.ts",
+      "kind": "per-index-cache",
+      "site": "const filteredScopeOccurrences = new WeakSet<ScopeIndex>();",
+      "key": "syntax",
+      "reason": "Marks one file's scope index as filtered; a unit reaches the scope only through a recorded syntax read of that file."
+    },
+    {
+      "file": "src/indexer/navigation-references.ts",
+      "kind": "per-index-cache",
+      "site": "const importClosureCache = new WeakMap<ProjectIndex, Map<string, ReadonlySet<string>>>();",
+      "key": "none",
+      "reason": "Not read by a detailed-graph unit: findReferences and reference candidate discovery, which no detailed-graph pass calls."
+    },
+    {
+      "file": "src/indexer/navigation-references.ts",
+      "kind": "per-index-cache",
+      "site": "const phpCanonicalNamesCache = new WeakMap<ProjectIndex, Map<string, string[]>>();",
+      "key": "none",
+      "reason": "Not read by a detailed-graph unit: findReferences and reference candidate discovery, which no detailed-graph pass calls."
+    },
+    {
+      "file": "src/indexer/navigation-references.ts",
+      "kind": "per-index-cache",
+      "site": "const phpNameEquivalenceGaps = new WeakMap<ProjectIndex, Set<string>>();",
+      "key": "none",
+      "reason": "Not read by a detailed-graph unit: findReferences and reference candidate discovery, which no detailed-graph pass calls."
+    },
+    {
+      "file": "src/indexer/navigation-references.ts",
+      "kind": "per-index-cache",
+      "site": "const phpUnindexedTraitGaps = new WeakMap<ProjectIndex, Set<string>>();",
+      "key": "none",
+      "reason": "Not read by a detailed-graph unit: findReferences and reference candidate discovery, which no detailed-graph pass calls."
+    },
+    {
+      "file": "src/indexer/navigation-references.ts",
+      "kind": "per-index-cache",
+      "site": "const referenceCandidateCache = new WeakMap<ProjectIndex, Map<string, string[]>>();",
+      "key": "none",
+      "reason": "Not read by a detailed-graph unit: findReferences and reference candidate discovery, which no detailed-graph pass calls."
+    },
+    {
+      "file": "src/indexer/navigation-resolve.ts",
+      "kind": "file-graph",
+      "site": "const edges = index.graph.edges;",
+      "key": "file-edge",
+      "reason": "resolveImportTypeMember records the file-edge key of each importer and raw specifier it reads."
+    },
+    {
+      "file": "src/indexer/navigation-resolve.ts",
+      "kind": "file-graph",
+      "site": "for (const edge of index.graph.edges) {",
+      "key": "family:csharp",
+      "reason": "csharpNamespaceImportDirectories records the csharp language-wide key; the file graph among C# files follows from C# modules and the project manifests in the base identity."
+    },
+    {
+      "file": "src/indexer/navigation-resolve.ts",
+      "kind": "module-scan",
+      "site": "for (const mod of index.byFile.values()) {",
+      "key": "family:csharp",
+      "reason": "Runs only while csharpNamespaceImportDirectories or csharpShadowedImports fills its table with recording suspended; both record the csharp language key on every read.",
+      "count": 2
+    },
+    {
+      "file": "src/indexer/navigation-resolve.ts",
+      "kind": "module-state",
+      "site": "let activeExportLookups = 0;",
+      "key": "none",
+      "reason": "Count of export lookups in flight, so the export cache is not trimmed under one; it holds no graph fact."
+    },
+    {
+      "file": "src/indexer/navigation-resolve.ts",
+      "kind": "module-state",
+      "site": "let exportCacheMaxEntries = EXPORT_CACHE_MAX_ENTRIES;",
+      "key": "none",
+      "reason": "Export cache size limit (a test hook); it holds no graph fact."
+    },
+    {
+      "file": "src/indexer/navigation-resolve.ts",
+      "kind": "module-state",
+      "site": "let nextModuleNameLookupId = 0;",
+      "key": "none",
+      "reason": "Id counter for module name lookup tables; it holds no graph fact."
+    },
+    {
+      "file": "src/indexer/navigation-resolve.ts",
+      "kind": "per-index-cache",
+      "site": "const csharpNamespaceImportDirectoryFiles = new WeakMap<ProjectIndex, Map<ImportBinding, FileId[]>>();",
+      "key": "family:csharp",
+      "reason": "Its accessor records the csharp language key on every read and fills the table with recording suspended."
+    },
+    {
+      "file": "src/indexer/navigation-resolve.ts",
+      "kind": "per-index-cache",
+      "site": "const csharpShadowedImportCache = new WeakMap<ProjectIndex, WeakSet<ImportBinding>>();",
+      "key": "family:csharp",
+      "reason": "Its accessor records the csharp language key on every read and fills the table with recording suspended."
+    },
+    {
+      "file": "src/indexer/navigation-resolve.ts",
+      "kind": "per-index-cache",
+      "site": "const fileEdgeTargetsCache = new WeakMap<ProjectIndex, FileEdgeTargets>();",
+      "key": "file-edge",
+      "reason": "resolveImportTypeMember records the file-edge key of the importer and raw specifier it reads."
+    },
+    {
+      "file": "src/indexer/navigation-resolve.ts",
+      "kind": "per-index-cache",
+      "site": "const moduleExportsMemo = new WeakMap<",
+      "key": "memo",
+      "reason": "resolveModuleExports keeps the recorder of each computed entry and links it on every hit."
+    },
+    {
+      "file": "src/indexer/navigation-resolve.ts",
+      "kind": "per-index-cache",
+      "site": "const moduleNameLookups = new WeakMap<ProjectIndex, ModuleNameLookups>();",
+      "key": "module",
+      "reason": "Each entry is one module's own name tables: moduleNameLookup records that module's key, and the builder scans with unrecordedModules."
+    },
+    {
+      "file": "src/indexer/navigation-resolve.ts",
+      "kind": "per-index-cache",
+      "site": "index.exportCache.clear();",
+      "key": "memo",
+      "reason": "The export cache is a recording memo: each entry keeps the recorder that computed it and a hit links it (resolveExport)."
+    },
+    {
+      "file": "src/indexer/navigation-resolve.ts",
+      "kind": "per-index-cache",
+      "site": "index.exportCache.set(key, result);",
+      "key": "memo",
+      "reason": "The export cache is a recording memo: each entry keeps the recorder that computed it and a hit links it (resolveExport)."
+    },
+    {
+      "file": "src/indexer/navigation-resolve.ts",
+      "kind": "per-index-cache",
+      "site": "index.exportCache.set(rootCacheKey, result === \"ambiguous\" ? null : result);",
+      "key": "memo",
+      "reason": "The export cache is a recording memo: each entry keeps the recorder that computed it and a hit links it (resolveExport)."
+    },
+    {
+      "file": "src/indexer/navigation.ts",
+      "kind": "file-graph",
+      "site": "const adjacency = index.graphAdjacency ?? graphAdjacencyFor(index.graph);",
+      "key": "none",
+      "reason": "Not read by a detailed-graph unit: findReferences candidate discovery."
+    },
+    {
+      "file": "src/indexer/navigation.ts",
+      "kind": "module-scan",
+      "site": "for (const moduleEntry of index.byFile.values()) {",
+      "key": "family:cfamily",
+      "reason": "Runs only while cIncludedBy fills its table with recording suspended; the accessor records the cfamily language key on every read."
+    },
+    {
+      "file": "src/indexer/navigation.ts",
+      "kind": "per-index-cache",
+      "site": "const cIncludedByCache = new WeakMap<ProjectIndex, Map<string, readonly string[]>>();",
+      "key": "family:cfamily",
+      "reason": "cIncludedBy records the cfamily language key on every read and fills the table with recording suspended."
+    },
+    {
+      "file": "src/indexer/parsed-cache.ts",
+      "kind": "file-system",
+      "site": "source = await fsp.readFile(file, \"utf8\");",
+      "key": "syntax",
+      "reason": "Reads the indexed file's source behind a parsed-cache entry point, which records its syntax key."
+    },
+    {
+      "file": "src/indexer/parsed-cache.ts",
+      "kind": "file-system",
+      "site": "source = fs.readFileSync(file, \"utf8\");",
+      "key": "syntax",
+      "reason": "Reads the indexed file's source behind a parsed-cache entry point, which records its syntax key.",
+      "count": 2
+    },
+    {
+      "file": "src/indexer/parsed-cache.ts",
+      "kind": "file-system",
+      "site": "stat = fs.statSync(file);",
+      "key": "syntax",
+      "reason": "Reads the indexed file's source behind a parsed-cache entry point, which records its syntax key."
+    },
+    {
+      "file": "src/indexer/parsed-cache.ts",
+      "kind": "per-index-cache",
+      "site": "const querySyntaxCaches = new WeakMap<ProjectIndex, QuerySyntaxCache>();",
+      "key": "syntax",
+      "reason": "Parsed-cache entry points record the syntax key of the file they read; cachedScopeIndexForIndex records its module key."
+    },
+    {
+      "file": "src/indexer/parsed-cache.ts",
+      "kind": "per-index-cache",
+      "site": "index.scopeCache.delete(fileKey);",
+      "key": "syntax",
+      "reason": "The scope index of one file, built from its syntax; a unit that reads it records that file's syntax key (loadParsedFile)."
+    },
+    {
+      "file": "src/indexer/parsed-cache.ts",
+      "kind": "per-index-cache",
+      "site": "index.scopeCache.set(fileKey, scope);",
+      "key": "syntax",
+      "reason": "The scope index of one file, built from its syntax; a unit that reads it records that file's syntax key (loadParsedFile).",
+      "count": 2
+    },
+    {
+      "file": "src/indexer/php-namespace-symbols.ts",
+      "kind": "module-scan",
+      "site": "for (const moduleEntry of index.byFile.values()) {",
+      "key": "module-scan",
+      "reason": "RecordingModuleMap records the module-scan key for a reader under a recorder; the table it builds is also covered by its accessor's key."
+    },
+    {
+      "file": "src/indexer/php-namespace-symbols.ts",
+      "kind": "per-index-cache",
+      "site": "const phpNamespaceSymbolIndexBuilds = new WeakMap<ProjectIndex, Promise<PhpNamespaceSymbolIndex>>();",
+      "key": "family:php",
+      "reason": "Read only by php units, which record the language-wide key (LANGUAGE_WIDE_KEY_FAMILIES in src/graphs/symbol-graph-detailed.ts)."
+    },
+    {
+      "file": "src/indexer/php-namespace-symbols.ts",
+      "kind": "per-index-cache",
+      "site": "const phpNamespaceSymbolIndexes = new WeakMap<ProjectIndex, PhpNamespaceSymbolIndex>();",
+      "key": "family:php",
+      "reason": "Read only by php units, which record the language-wide key (LANGUAGE_WIDE_KEY_FAMILIES in src/graphs/symbol-graph-detailed.ts)."
+    },
+    {
+      "file": "src/indexer/python-dotted-imports.ts",
+      "kind": "module-state",
+      "site": "const pythonImportSites = new WeakMap<SyntaxTreeLike, Map<string, PythonImportSite[]>>();",
+      "key": "syntax",
+      "reason": "Keyed by one file's syntax tree; a unit reaches the key only through a recorded syntax read of that file, and the value depends on the key alone."
+    },
+    {
+      "file": "src/indexer/reference-query-index.ts",
+      "kind": "module-scan",
+      "site": "const entries = Array.from(index.byFile.values(), (module): ReferenceModuleEntry => {",
+      "key": "family:*",
+      "reason": "Runs only while perIndexCache fills a table with recording suspended; perIndexCache records the all-modules key on every read."
+    },
+    {
+      "file": "src/indexer/reference-query-index.ts",
+      "kind": "module-scan",
+      "site": "for (const indexedModule of index.byFile.values()) {",
+      "key": "family:*",
+      "reason": "Runs only while perIndexCache fills a table with recording suspended; perIndexCache records the all-modules key on every read."
+    },
+    {
+      "file": "src/indexer/reference-query-index.ts",
+      "kind": "module-scan",
+      "site": "for (const module of index.byFile.values()) {",
+      "key": "family:*",
+      "reason": "Runs only while perIndexCache fills a table with recording suspended; perIndexCache records the all-modules key on every read.",
+      "count": 3
+    },
+    {
+      "file": "src/indexer/reference-query-index.ts",
+      "kind": "module-scan",
+      "site": "for (const module of index.byFile.values()) ordinals.set(module, ordinals.size);",
+      "key": "family:*",
+      "reason": "Runs only while perIndexCache fills a table with recording suspended; perIndexCache records the all-modules key on every read."
+    },
+    {
+      "file": "src/indexer/reference-query-index.ts",
+      "kind": "module-scan",
+      "site": "for (const moduleIndex of index.byFile.values()) {",
+      "key": "family:*",
+      "reason": "Runs only while perIndexCache fills a table with recording suspended; perIndexCache records the all-modules key on every read."
+    },
+    {
+      "file": "src/indexer/reference-query-index.ts",
+      "kind": "module-state",
+      "site": "const parserReportFacts = new WeakMap<",
+      "key": "none",
+      "reason": "Not read by a detailed-graph unit: reference coverage facts from the build report."
+    },
+    {
+      "file": "src/indexer/reference-query-index.ts",
+      "kind": "per-index-cache",
+      "site": "const cache = new WeakMap<ProjectIndex, { generation: Generation; value: T }>();",
+      "key": "family:*",
+      "reason": "perIndexCache records the all-modules key on every read and fills each table with recording suspended: each table aggregates every module."
+    },
+    {
+      "file": "src/indexer/reference-query-index.ts",
+      "kind": "per-index-cache",
+      "site": "const localExportsByName = perIndexCache((index): ReadonlyMap<string, readonly LocalExportRef[]> => {",
+      "key": "family:*",
+      "reason": "perIndexCache records the all-modules key on every read and fills each table with recording suspended: each table aggregates every module."
+    },
+    {
+      "file": "src/indexer/reference-query-index.ts",
+      "kind": "per-index-cache",
+      "site": "const moduleOrdinals = perIndexCache((index): ReadonlyMap<ModuleIndex, number> => {",
+      "key": "family:*",
+      "reason": "perIndexCache records the all-modules key on every read and fills each table with recording suspended: each table aggregates every module."
+    },
+    {
+      "file": "src/indexer/reference-query-index.ts",
+      "kind": "per-index-cache",
+      "site": "const modulesByDirectory = perIndexCache((index): ReadonlyMap<string, readonly ModuleIndex[]> => {",
+      "key": "family:*",
+      "reason": "perIndexCache records the all-modules key on every read and fills each table with recording suspended: each table aggregates every module."
+    },
+    {
+      "file": "src/indexer/reference-query-index.ts",
+      "kind": "per-index-cache",
+      "site": "export const coverageFacts = perIndexCache((index): CoverageFacts => {",
+      "key": "family:*",
+      "reason": "perIndexCache records the all-modules key on every read and fills each table with recording suspended: each table aggregates every module."
+    },
+    {
+      "file": "src/indexer/reference-query-index.ts",
+      "kind": "per-index-cache",
+      "site": "export const csharpNamespaceImporters = perIndexCache((index): ReadonlyMap<string, readonly ModuleIndex[]> => {",
+      "key": "family:*",
+      "reason": "perIndexCache records the all-modules key on every read and fills each table with recording suspended: each table aggregates every module."
+    },
+    {
+      "file": "src/indexer/reference-query-index.ts",
+      "kind": "per-index-cache",
+      "site": "export const exportEdgeIndex = perIndexCache((index): ExportEdgeIndex => {",
+      "key": "family:*",
+      "reason": "perIndexCache records the all-modules key on every read and fills each table with recording suspended: each table aggregates every module."
+    },
+    {
+      "file": "src/indexer/reference-query-index.ts",
+      "kind": "per-index-cache",
+      "site": "export const jvmModuleEntries = perIndexCache((index): readonly JvmModuleEntry[] => {",
+      "key": "family:*",
+      "reason": "perIndexCache records the all-modules key on every read and fills each table with recording suspended: each table aggregates every module."
+    },
+    {
+      "file": "src/indexer/reference-query-index.ts",
+      "kind": "per-index-cache",
+      "site": "export const referenceModuleTable = perIndexCache((index): ReferenceModuleTable => {",
+      "key": "family:*",
+      "reason": "perIndexCache records the all-modules key on every read and fills each table with recording suspended: each table aggregates every module."
+    },
+    {
+      "file": "src/indexer/scope-nodes.ts",
+      "kind": "per-index-cache",
+      "site": "const scopeNestings = new WeakMap<ScopeIndex, \"scanned\" | ScopeNesting | null>();",
+      "key": "syntax",
+      "reason": "Keyed by one file's scope index; the nesting depends on that scope alone, which a unit reaches through a recorded syntax read."
+    },
+    {
+      "file": "src/indexer/shared-owner-identity.ts",
+      "kind": "per-index-cache",
+      "site": "const swiftOwnerFacts = new WeakMap<ProjectIndex, WeakMap<SyntaxNodeLike, SharedOwnerFacts>>();",
+      "key": "family:swift",
+      "reason": "Read only by swift units, which record the language-wide key (LANGUAGE_WIDE_KEY_FAMILIES in src/graphs/symbol-graph-detailed.ts)."
+    },
+    {
+      "file": "src/indexer/star-import-precedence.ts",
+      "kind": "module-state",
+      "site": "const starImportTargetsByList = new WeakMap<readonly ImportBinding[], StarImportTargets>();",
+      "key": "module",
+      "reason": "Keyed by one module's import list; a unit reaches the key only through a recorded module read of that file, and the value depends on the key alone."
+    },
+    {
+      "file": "src/indexer/swift-enum.ts",
+      "kind": "module-scan",
+      "site": "for (const module of use.index.byFile.values()) {",
+      "key": "module-scan",
+      "reason": "RecordingModuleMap records the module-scan key for a reader under a recorder; the table it builds is also covered by its accessor's key."
+    },
+    {
+      "file": "src/indexer/swift-enum.ts",
+      "kind": "per-index-cache",
+      "site": "const operatorDeclarations = new WeakMap<ProjectIndex, Map<string, Promise<boolean>>>();",
+      "key": "family:swift",
+      "reason": "Read only by swift units, which record the language-wide key (LANGUAGE_WIDE_KEY_FAMILIES in src/graphs/symbol-graph-detailed.ts)."
+    },
+    {
+      "file": "src/indexer/symbols.ts",
+      "kind": "module-scan",
+      "site": "const files = opts?.file ? [opts.file] : Array.from(index.byFile.values(), (module) => module.file);",
+      "key": "none",
+      "reason": "Not read by a detailed-graph unit: symbol listing helpers of the CLI and tools."
+    },
+    {
+      "file": "src/indexer/symbols.ts",
+      "kind": "module-scan",
+      "site": "for (const mod of index.byFile.values()) {",
+      "key": "none",
+      "reason": "Not read by a detailed-graph unit: symbol listing helpers of the CLI and tools.",
+      "count": 2
+    },
+    {
+      "file": "src/indexer/symbols.ts",
+      "kind": "module-scan",
+      "site": "for (const module of index.byFile.values()) {",
+      "key": "none",
+      "reason": "Not read by a detailed-graph unit: symbol listing helpers of the CLI and tools."
+    },
+    {
+      "file": "src/indexer/type-hierarchy.ts",
+      "kind": "module-state",
+      "site": "const TYPE_HIERARCHY_CACHE = new WeakMap<SymbolGraph, TypeHierarchyIndex>();",
+      "key": "none",
+      "reason": "Not read by a detailed-graph unit: type hierarchy over a finished symbol graph."
+    },
+    {
+      "file": "src/indexer/unused-exports.ts",
+      "kind": "file-graph",
+      "site": "for (const edge of index.graph.edges) {",
+      "key": "none",
+      "reason": "Not read by a detailed-graph unit: the unused-exports report."
+    },
+    {
+      "file": "src/indexer/unused-exports.ts",
+      "kind": "file-system",
+      "site": "await fs.lstat(manifest);",
+      "key": "none",
+      "reason": "Not read by a detailed-graph unit: the unused-exports report."
+    },
+    {
+      "file": "src/indexer/unused-exports.ts",
+      "kind": "file-system",
+      "site": "contents = await fs.readFile(manifest, \"utf8\");",
+      "key": "none",
+      "reason": "Not read by a detailed-graph unit: the unused-exports report."
+    },
+    {
+      "file": "src/indexer/unused-exports.ts",
+      "kind": "module-scan",
+      "site": "for (const module of index.byFile.values()) {",
+      "key": "none",
+      "reason": "Not read by a detailed-graph unit: the unused-exports report.",
+      "count": 2
+    },
+    {
+      "file": "src/indexer/workspace-symbols.ts",
+      "kind": "module-scan",
+      "site": "for (const moduleIndex of index.byFile.values()) {",
+      "key": "none",
+      "reason": "Not read by a detailed-graph unit: the workspace_symbols tool.",
+      "count": 3
+    },
+    {
+      "file": "src/indexer/workspace-symbols.ts",
+      "kind": "module-state",
+      "site": "const files = new Map<string, SymbolFile>();",
+      "key": "none",
+      "reason": "Not read by a detailed-graph unit: workspace symbol search."
+    },
+    {
+      "file": "src/indexer/workspace-symbols.ts",
+      "kind": "module-state",
+      "site": "let lastFile: SymbolFile | undefined;",
+      "key": "none",
+      "reason": "Not read by a detailed-graph unit: workspace symbol search."
+    },
+    {
+      "file": "src/indexer/workspace-symbols.ts",
+      "kind": "module-state",
+      "site": "let lastMatched = false;",
+      "key": "none",
+      "reason": "Not read by a detailed-graph unit: workspace symbol search."
+    },
+    {
+      "file": "src/indexer/workspace-symbols.ts",
+      "kind": "per-index-cache",
+      "site": "const LOOKUP_CACHE = new WeakMap<ProjectIndex, WorkspaceSymbolLookup>();",
+      "key": "none",
+      "reason": "Not read by a detailed-graph unit: the workspace_symbols tool."
+    },
+    {
+      "file": "src/util/resolution/cargo-targets.ts",
+      "kind": "file-system",
+      "site": "const st = await fsp.stat(entryPath);",
+      "key": "base",
+      "reason": "Manifest reads during import resolution at index time (Cargo, Go, JVM, Composer, csproj); the manifests are part of the base identity, and the language's units record its language-wide key."
+    },
+    {
+      "file": "src/util/resolution/cargo-targets.ts",
+      "kind": "file-system",
+      "site": "const stat = await fsp.stat(resolved);",
+      "key": "base",
+      "reason": "Manifest reads during import resolution at index time (Cargo, Go, JVM, Composer, csproj); the manifests are part of the base identity, and the language's units record its language-wide key."
+    },
+    {
+      "file": "src/util/resolution/cargo-targets.ts",
+      "kind": "file-system",
+      "site": "entries = await fsp.readdir(directory, { withFileTypes: true });",
+      "key": "base",
+      "reason": "Manifest reads during import resolution at index time (Cargo, Go, JVM, Composer, csproj); the manifests are part of the base identity, and the language's units record its language-wide key."
+    },
+    {
+      "file": "src/util/resolution/cpp.ts",
+      "kind": "module-state",
+      "site": "const cppModuleFileCache = new Map<string, CppModuleIndexEntry>();",
+      "key": "family:cfamily",
+      "reason": "Specifier resolution state (C++ module files) used while the index resolves imports, before any detailed graph build; the file edges it produced are read through file-edge keys, and a cfamily unit that reaches it at graph time records the cfamily language-wide key."
+    },
+    {
+      "file": "src/util/resolution/csharp.ts",
+      "kind": "file-system",
+      "site": "const source = await fsp.readFile(filePath, \"utf8\");",
+      "key": "base",
+      "reason": "Manifest reads during import resolution at index time (Cargo, Go, JVM, Composer, csproj); the manifests are part of the base identity, and the language's units record its language-wide key."
+    },
+    {
+      "file": "src/util/resolution/csharp.ts",
+      "kind": "module-state",
+      "site": "const csharpNamespaceFileCache = new Map<string, CsharpNamespaceFacts | null>();",
+      "key": "family:csharp",
+      "reason": "Specifier resolution state (C# namespace facts per file) used while the index resolves imports, before any detailed graph build; the file edges it produced are read through file-edge keys, and a csharp unit that reaches it at graph time records the csharp language-wide key."
+    },
+    {
+      "file": "src/util/resolution/csharp.ts",
+      "kind": "module-state",
+      "site": "let namespaceFactsReader: ((file: string) => Promise<CsharpNamespaceFacts | null>) | undefined;",
+      "key": "family:csharp",
+      "reason": "Specifier resolution state (C# namespace facts per file) used while the index resolves imports, before any detailed graph build; the file edges it produced are read through file-edge keys, and a csharp unit that reaches it at graph time records the csharp language-wide key."
+    },
+    {
+      "file": "src/util/resolution/files.ts",
+      "kind": "file-system",
+      "site": "const st = await fsp.stat(fullPath);",
+      "key": "base",
+      "reason": "Manifest probes (nearest project root): project manifests the index found are part of the base identity."
+    },
+    {
+      "file": "src/util/resolution/files.ts",
+      "kind": "file-system",
+      "site": "entries = fs.readdirSync(dir, { withFileTypes: true });",
+      "key": "base",
+      "reason": "Manifest probes (nearest project root): project manifests the index found are part of the base identity."
+    },
+    {
+      "file": "src/util/resolution/files.ts",
+      "kind": "file-system",
+      "site": "listing = fsp.readdir(dir, { withFileTypes: true });",
+      "key": "base",
+      "reason": "Manifest probes (nearest project root): project manifests the index found are part of the base identity."
+    },
+    {
+      "file": "src/util/resolution/files.ts",
+      "kind": "file-system",
+      "site": "return fs.statSync(target).isFile();",
+      "key": "base",
+      "reason": "Manifest probes (nearest project root): project manifests the index found are part of the base identity."
+    },
+    {
+      "file": "src/util/resolution/files.ts",
+      "kind": "module-state",
+      "site": "const manifestSearchScopes = new WeakMap<Map<string, string | null>, Map<string, ManifestSearchScope>>();",
+      "key": "base",
+      "reason": "Manifest probes (nearest project root): project manifests the index found are part of the base identity."
+    },
+    {
+      "file": "src/util/resolution/go.ts",
+      "kind": "file-system",
+      "site": "const content = stripBom(await fsp.readFile(goWorkPath, \"utf8\"));",
+      "key": "base",
+      "reason": "Manifest reads during import resolution at index time (Cargo, Go, JVM, Composer, csproj); the manifests are part of the base identity, and the language's units record its language-wide key."
+    },
+    {
+      "file": "src/util/resolution/go.ts",
+      "kind": "file-system",
+      "site": "const raw = stripBom(await fsp.readFile(modPath, \"utf8\"));",
+      "key": "base",
+      "reason": "Manifest reads during import resolution at index time (Cargo, Go, JVM, Composer, csproj); the manifests are part of the base identity, and the language's units record its language-wide key."
+    },
+    {
+      "file": "src/util/resolution/go.ts",
+      "kind": "file-system",
+      "site": "const stat = await fsp.stat(dirPath);",
+      "key": "base",
+      "reason": "Manifest reads during import resolution at index time (Cargo, Go, JVM, Composer, csproj); the manifests are part of the base identity, and the language's units record its language-wide key."
+    },
+    {
+      "file": "src/util/resolution/go.ts",
+      "kind": "file-system",
+      "site": "entries = await fsp.readdir(dirPath, { withFileTypes: true });",
+      "key": "base",
+      "reason": "Manifest reads during import resolution at index time (Cargo, Go, JVM, Composer, csproj); the manifests are part of the base identity, and the language's units record its language-wide key."
+    },
+    {
+      "file": "src/util/resolution/jvm.ts",
+      "kind": "file-system",
+      "site": "const st = await fsp.stat(confined);",
+      "key": "base",
+      "reason": "Manifest reads during import resolution at index time (Cargo, Go, JVM, Composer, csproj); the manifests are part of the base identity, and the language's units record its language-wide key."
+    },
+    {
+      "file": "src/util/resolution/jvm.ts",
+      "kind": "module-state",
+      "site": "const jvmFileFactsCache = new Map<string, JvmFileFacts | null>();",
+      "key": "family:jvm",
+      "reason": "Specifier resolution state (JVM package facts per file) used while the index resolves imports, before any detailed graph build; the file edges it produced are read through file-edge keys, and a jvm unit that reaches it at graph time records the jvm language-wide key."
+    },
+    {
+      "file": "src/util/resolution/jvm.ts",
+      "kind": "module-state",
+      "site": "let fileFactsReader: ((file: string, languageId: JvmLanguageId) => Promise<JvmFileFacts | null>) | undefined;",
+      "key": "family:jvm",
+      "reason": "Specifier resolution state (JVM package facts per file) used while the index resolves imports, before any detailed graph build; the file edges it produced are read through file-edge keys, and a jvm unit that reaches it at graph time records the jvm language-wide key."
+    },
+    {
+      "file": "src/util/resolution/php-composer.ts",
+      "kind": "file-system",
+      "site": "const raw = await fsp.readFile(composerPath, \"utf8\");",
+      "key": "base",
+      "reason": "Manifest reads during import resolution at index time (Cargo, Go, JVM, Composer, csproj); the manifests are part of the base identity, and the language's units record its language-wide key."
+    },
+    {
+      "file": "src/util/resolution/php-composer.ts",
+      "kind": "file-system",
+      "site": "const stat = await fsp.stat(root.path);",
+      "key": "base",
+      "reason": "Manifest reads during import resolution at index time (Cargo, Go, JVM, Composer, csproj); the manifests are part of the base identity, and the language's units record its language-wide key."
+    },
+    {
+      "file": "src/util/resolution/php-composer.ts",
+      "kind": "file-system",
+      "site": "source = stripBom(await fsp.readFile(filePath, \"utf8\"));",
+      "key": "base",
+      "reason": "Manifest reads during import resolution at index time (Cargo, Go, JVM, Composer, csproj); the manifests are part of the base identity, and the language's units record its language-wide key."
+    },
+    {
+      "file": "src/util/resolution/php-composer.ts",
+      "kind": "module-state",
+      "site": "const phpComposerConfigCache = new Map<string, Promise<PhpComposerConfig | null>>();",
+      "key": "family:php",
+      "reason": "Specifier resolution state (Composer configuration) used while the index resolves imports, before any detailed graph build; the file edges it produced are read through file-edge keys, and a php unit that reaches it at graph time records the php language-wide key."
+    },
+    {
+      "file": "src/util/resolution/php-module-facts-cache.ts",
+      "kind": "module-state",
+      "site": "export const phpModuleNamesReader: {",
+      "key": "family:php",
+      "reason": "Specifier resolution state (PHP module facts) used while the index resolves imports, before any detailed graph build; the file edges it produced are read through file-edge keys, and a php unit that reaches it at graph time records the php language-wide key."
+    },
+    {
+      "file": "src/util/resolution/php-module-facts-cache.ts",
+      "kind": "module-state",
+      "site": "export const phpParsedModuleCache = new Map<",
+      "key": "family:php",
+      "reason": "Specifier resolution state (PHP module facts) used while the index resolves imports, before any detailed graph build; the file edges it produced are read through file-edge keys, and a php unit that reaches it at graph time records the php language-wide key."
+    },
+    {
+      "file": "src/util/resolution/php.ts",
+      "kind": "module-state",
+      "site": "const phpSymbolIndexCache = new Map<string, PhpSymbolIndexEntry>();",
+      "key": "family:php",
+      "reason": "Specifier resolution state (PHP symbol index per file) used while the index resolves imports, before any detailed graph build; the file edges it produced are read through file-edge keys, and a php unit that reaches it at graph time records the php language-wide key."
+    },
+    {
+      "file": "src/util/resolution/python.ts",
+      "kind": "file-system",
+      "site": "const st = await fsp.stat(full);",
+      "key": "fs",
+      "reason": "Python module resolution at index time; at graph time only resolvePythonSubmoduleExact runs, and resolveImported records its probes (recordSubmoduleProbes)."
+    },
+    {
+      "file": "src/util/resolution/python.ts",
+      "kind": "file-system",
+      "site": "entries = await fsp.readdir(dirPath, { withFileTypes: true });",
+      "key": "fs",
+      "reason": "Python module resolution at index time; at graph time only resolvePythonSubmoduleExact runs, and resolveImported records its probes (recordSubmoduleProbes)."
+    },
+    {
+      "file": "src/util/resolution/python.ts",
+      "kind": "file-system",
+      "site": "for (const entry of fs.readdirSync(directory, { withFileTypes: true })) {",
+      "key": "fs",
+      "reason": "Python module resolution at index time; at graph time only resolvePythonSubmoduleExact runs, and resolveImported records its probes (recordSubmoduleProbes)."
+    },
+    {
+      "file": "src/util/resolution/python.ts",
+      "kind": "file-system",
+      "site": "isDirectory = fs.statSync(target).isDirectory();",
+      "key": "fs",
+      "reason": "Python module resolution at index time; at graph time only resolvePythonSubmoduleExact runs, and resolveImported records its probes (recordSubmoduleProbes)."
+    },
+    {
+      "file": "src/util/resolution/python.ts",
+      "kind": "module-state",
+      "site": "const pythonBuildProbes = new WeakMap<FsProbeCache, PythonBuildProbes>();",
+      "key": "fs",
+      "reason": "Python module resolution at index time; at graph time only resolvePythonSubmoduleExact runs, and resolveImported records its probes (recordSubmoduleProbes)."
+    },
+    {
+      "file": "src/util/resolution/python.ts",
+      "kind": "module-state",
+      "site": "const resolvePythonModuleCache = new Map<string, FileId | { external: string }>();",
+      "key": "fs",
+      "reason": "Python module resolution at index time; at graph time only resolvePythonSubmoduleExact runs, and resolveImported records its probes (recordSubmoduleProbes)."
+    },
+    {
+      "file": "src/util/resolution/rust.ts",
+      "kind": "file-system",
+      "site": "const st = await fsp.stat(abs);",
+      "key": "base",
+      "reason": "Manifest reads during import resolution at index time (Cargo, Go, JVM, Composer, csproj); the manifests are part of the base identity, and the language's units record its language-wide key."
+    },
+    {
+      "file": "src/util/resolution/rust.ts",
+      "kind": "file-system",
+      "site": "const stat = await fsp.stat(attributedPath);",
+      "key": "base",
+      "reason": "Manifest reads during import resolution at index time (Cargo, Go, JVM, Composer, csproj); the manifests are part of the base identity, and the language's units record its language-wide key."
+    },
+    {
+      "file": "src/util/resolution/rust.ts",
+      "kind": "file-system",
+      "site": "const stat = await fsp.stat(resolved);",
+      "key": "base",
+      "reason": "Manifest reads during import resolution at index time (Cargo, Go, JVM, Composer, csproj); the manifests are part of the base identity, and the language's units record its language-wide key.",
+      "count": 2
+    },
+    {
+      "file": "src/util/resolution/rust.ts",
+      "kind": "file-system",
+      "site": "const stat = await fsp.stat(target);",
+      "key": "base",
+      "reason": "Manifest reads during import resolution at index time (Cargo, Go, JVM, Composer, csproj); the manifests are part of the base identity, and the language's units record its language-wide key."
+    },
+    {
+      "file": "src/util/resolution/rust.ts",
+      "kind": "file-system",
+      "site": "entries = await fsp.readdir(dir, { withFileTypes: true });",
+      "key": "base",
+      "reason": "Manifest reads during import resolution at index time (Cargo, Go, JVM, Composer, csproj); the manifests are part of the base identity, and the language's units record its language-wide key."
+    },
+    {
+      "file": "src/util/resolution/rust.ts",
+      "kind": "module-state",
+      "site": "const rustModuleTreeInflight = new Map<string, Promise<RustModuleTree>>();",
+      "key": "family:rust",
+      "reason": "Specifier resolution state (Rust module trees in flight) used while the index resolves imports, before any detailed graph build; the file edges it produced are read through file-edge keys, and a rust unit that reaches it at graph time records the rust language-wide key."
+    },
+    {
+      "file": "src/util/resolution/rust.ts",
+      "kind": "module-state",
+      "site": "const rustPathAttributeInflight = new Map<string, Promise<RustModuleScope>>();",
+      "key": "family:rust",
+      "reason": "Specifier resolution state (Rust module trees in flight) used while the index resolves imports, before any detailed graph build; the file edges it produced are read through file-edge keys, and a rust unit that reaches it at graph time records the rust language-wide key."
+    },
+    {
+      "file": "src/util/resolution/terraform.ts",
+      "kind": "file-system",
+      "site": "entries = await fsp.readdir(directory, { withFileTypes: true });",
+      "key": "none",
+      "reason": "Not read by a detailed-graph unit: Terraform module resolution of the file graph."
+    },
+    {
+      "file": "src/util/resolution/terraform.ts",
+      "kind": "file-system",
+      "site": "return (await fsp.stat(link)).isFile();",
+      "key": "none",
+      "reason": "Not read by a detailed-graph unit: Terraform module resolution of the file graph."
+    },
+    {
+      "file": "src/util/resolution/tsconfig.ts",
+      "kind": "file-system",
+      "site": "const raw = stripBom(await fsp.readFile(cfgPath, \"utf8\"));",
+      "key": "none",
+      "reason": "Not read by a detailed-graph unit: TypeScript path mapping at index time; tsconfig files are project manifests in the base identity."
+    },
+    {
+      "file": "src/util/resolution/tsconfig.ts",
+      "kind": "file-system",
+      "site": "return fs.statSync(candidate).isFile();",
+      "key": "none",
+      "reason": "Not read by a detailed-graph unit: TypeScript path mapping at index time; tsconfig files are project manifests in the base identity."
+    },
+    {
+      "file": "src/util/resolution/tsconfig.ts",
+      "kind": "module-state",
+      "site": "const anonymousMatchPathKeys = new WeakMap<MatchPathFn, string>();",
+      "key": "none",
+      "reason": "Not read by a detailed-graph unit: TypeScript path mapping at index time; tsconfig files are project manifests in the base identity."
+    },
+    {
+      "file": "src/util/resolution/tsconfig.ts",
+      "kind": "module-state",
+      "site": "const matchPathResolvers = new WeakMap<MatchPathFn, MatchPathResolver>();",
+      "key": "none",
+      "reason": "Not read by a detailed-graph unit: TypeScript path mapping at index time; tsconfig files are project manifests in the base identity."
+    },
+    {
+      "file": "src/util/resolution/tsconfig.ts",
+      "kind": "module-state",
+      "site": "const resolvedTsconfigCache = new Map<string, Promise<CachedTsconfig>>();",
+      "key": "none",
+      "reason": "Not read by a detailed-graph unit: TypeScript path mapping at index time; tsconfig files are project manifests in the base identity."
+    },
+    {
+      "file": "src/util/resolution/tsconfig.ts",
+      "kind": "module-state",
+      "site": "const tsconfigCache = new Map<string, CachedTsconfig>();",
+      "key": "none",
+      "reason": "Not read by a detailed-graph unit: TypeScript path mapping at index time; tsconfig files are project manifests in the base identity."
+    },
+    {
+      "file": "src/util/resolution/tsconfig.ts",
+      "kind": "module-state",
+      "site": "let anonymousMatchPathCount = 0;",
+      "key": "none",
+      "reason": "Not read by a detailed-graph unit: TypeScript path mapping at index time; tsconfig files are project manifests in the base identity."
+    }
+  ]
+}

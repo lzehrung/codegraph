@@ -1,3 +1,4 @@
+import { computeMemoEntryAsync, dependencyRecording, linkMemoEntry } from "../dependency-recorder.js";
 import type { SyntaxNodeLike } from "../../languages/types.js";
 import { collectMemberAccessChain, isReceiverNameNode } from "../../util/member-access.js";
 import { fileIdentityKey } from "../../util/paths.js";
@@ -42,8 +43,14 @@ export async function pythonClassRefFromDef(
 ): Promise<ReceiverClassRef | null> {
   const key = definitionIdentityKey(def);
   const cached = cache?.classRefs.get(key);
-  if (cached) return cached;
-  const pending = readPythonClassRef(index, def, loadParsedFile);
+  if (cached) {
+    if (dependencyRecording.enabled && cache) linkMemoEntry(index, cache.classRefs, key);
+    return cached;
+  }
+  const pending =
+    dependencyRecording.enabled && cache
+      ? computeMemoEntryAsync(index, cache.classRefs, key, () => readPythonClassRef(index, def, loadParsedFile))
+      : readPythonClassRef(index, def, loadParsedFile);
   cache?.classRefs.set(key, pending);
   return pending;
 }
