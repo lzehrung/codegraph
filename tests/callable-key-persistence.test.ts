@@ -72,7 +72,8 @@ describe("portable callable identities", () => {
       await writeFixture(root);
       await buildProjectIndex(root, { cache: "disk", threads: 1 });
       closeDiskCacheDatabase(root, { cache: "disk" });
-      await fs.cp(root, movedRoot, { recursive: true });
+      // A move keeps file times; without them Linux copies get new mtimes and every file reads as changed.
+      await fs.cp(root, movedRoot, { recursive: true, preserveTimestamps: true });
       const report: BuildReport = { timings: {} };
       const index = await buildProjectIndexIncremental(movedRoot, { cache: "disk", threads: 1, report });
       const target = path.join(movedRoot, "a.ts").replace(/\\/g, "/");
