@@ -1243,7 +1243,7 @@ function serializeBloomFilterCache(
   projectRoot: string,
 ): Record<string, SerializedBloomFilter> | undefined {
   const serialized: Record<string, SerializedBloomFilter> = {};
-  for (const file of files) {
+  for (const file of sortProjectFiles(files)) {
     const filter = cache.get(file);
     if (!filter) continue;
     const metadata = filter.getMetadata();
@@ -1262,7 +1262,7 @@ function serializeSnapshotFileSignatures(
   projectRoot: string,
 ): Record<string, SnapshotFileSignature> {
   const serialized: Record<string, SnapshotFileSignature> = {};
-  for (const [file, entry] of entries ?? []) {
+  for (const [file, entry] of [...(entries ?? [])].sort(([left], [right]) => compareCodeUnits(left, right))) {
     serialized[cacheRelativePath(projectRoot, file)] = {
       sig: entry.sig,
       ...(entry.gitSig ? { gitSig: entry.gitSig } : {}),

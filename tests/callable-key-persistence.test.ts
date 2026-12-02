@@ -94,7 +94,9 @@ describe("portable callable identities", () => {
         .map((edge) => graph.nodes.get(edge.to)?.file);
       expect(calls).toContain(target);
       expect(calls).not.toContain(decoy);
-      expect(report.cache?.misses ?? 0).toBe(0);
+      // The moved copy's rows serve every file: a root-bound cache would parse them again.
+      expect(report.manifest?.reused).toBe(true);
+      expect(report.files).toMatchObject({ total: 3, cached: 3, parsed: 0, changed: 0 });
       const aKey = index.byFile.get(fileIdentityKey(target))?.locals.find((local) => local.localName === "run")
         ?.callable?.key;
       const bKey = index.byFile.get(fileIdentityKey(decoy))?.locals.find((local) => local.localName === "run")
