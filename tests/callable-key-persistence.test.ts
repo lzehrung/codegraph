@@ -70,9 +70,12 @@ describe("portable callable identities", () => {
     const movedRoot = `${root}-moved`;
     try {
       await writeFixture(root);
+      // A move keeps file times. `fs.cp` restores them through Date (whole milliseconds), so pin whole-millisecond
+      // times first; otherwise the sub-millisecond part of `mtimeMs` changes and every file reads as changed.
+      const pinned = new Date(1_700_000_000_000);
+      for (const name of Object.keys(files)) await fs.utimes(path.join(root, name), pinned, pinned);
       await buildProjectIndex(root, { cache: "disk", threads: 1 });
       closeDiskCacheDatabase(root, { cache: "disk" });
-      // A move keeps file times; without them Linux copies get new mtimes and every file reads as changed.
       await fs.cp(root, movedRoot, { recursive: true, preserveTimestamps: true });
       const report: BuildReport = { timings: {} };
       const index = await buildProjectIndexIncremental(movedRoot, { cache: "disk", threads: 1, report });
