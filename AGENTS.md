@@ -215,6 +215,11 @@ using syntax and facts proven from source. It must not emulate the full language
   failure, not invalid input.
 - A worker-pool test MUST build `dist` first and verify the actual worker path. A bare
   `npx vitest run` can silently disable workers when the compiled worker file is absent.
+- Review every PR that changes answers, resolution, indexing, caching, incremental updates, graph
+  output, or a hot path with the `codegraph-pre-merge` workflow (see `CONTRIBUTING.md`), using
+  `mode: "refactor"` for behavior-preserving refactors. Docs-only, test-only, CI, release-tooling,
+  and lockfile changes need `npm run check` and a diff read, not that workflow. Maintain the
+  workflow like code: fix its defects and cost, and add a check to it when it misses a real defect.
 - After resolving review feedback, run the focused regression and require a fresh clean review
   plus green CI after any rebase before merging. Do not treat a prior review as current after
   the branch changes.
