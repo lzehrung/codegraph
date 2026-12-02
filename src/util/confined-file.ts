@@ -13,9 +13,14 @@ export type ConfinedReadableFile = {
 };
 
 type ConfinedFileTestHook = (realPath: string) => void | Promise<void>;
+type PreOpenStat = {
+  /** Which pre-open call produced the stat, so a mismatch names the API that disagreed. */
+  source: "stat" | "lstat";
+  stat: BigIntStats;
+};
 type PreparedReadableFile = {
   displayPath: string;
-  expectedStats: readonly BigIntStats[];
+  expectedStats: readonly PreOpenStat[];
   realPath: string;
 };
 
@@ -43,7 +48,14 @@ export async function resolveReadableFile(
   assertRegularFileStat(expectedStat, realPath);
   const displayPath =
     toProjectRelativePath(root, candidatePath) ?? toProjectRelativePath(realRoot, realPath) ?? normalizePath(realPath);
-  return { realPath, displayPath, expectedStats: [candidateStat, expectedStat] };
+  return {
+    realPath,
+    displayPath,
+    expectedStats: [
+      { source: "stat", stat: candidateStat },
+      { source: "lstat", stat: expectedStat },
+    ],
+  };
 }
 
 /**
@@ -56,10 +68,12 @@ export async function resolveReadableFile(
  *
  * POSIX: open uses `O_RDONLY | O_NOFOLLOW` so a leaf symlink swap fails the open with ELOOP.
  * win32: Node's `fs.open` has no portable `O_NOFOLLOW` (`fs.constants.O_NOFOLLOW` is absent).
- * Guarantee there is post-open identity: `fstat.ino` must match every pre-open identity. `dev` is
- * compared when both sides expose it. When win32 `lstat.dev` is zero while `fstat.dev` has the
- * volume serial, the creation time must also match, so a cross-volume junction swap cannot pass
- * on a colliding inode alone.
+ * Guarantee there is post-open identity: `fstat.ino` and the creation time must match every
+ * pre-open identity, so a swap to another file fails the open. `dev` is compared as well when both
+ * sides expose it, except where {@link windowsPathStatDevIsUnreliable} says the path-based stat
+ * reports a wrong one. Without `dev`, `ino` is what stops a cross-volume junction swap. The creation
+ * time only covers an accidental file-ID collision between volumes, because whoever owns a file can
+ * set its creation time.
  *
  * In-root symlinks still work: confinement realpaths them first, then the open targets the
  * resolved regular file inside the root, not the symlink leaf.
@@ -156,7 +170,7 @@ export async function findNearestExistingPath(filePath: string): Promise<string>
 
 async function openVerifiedRegularFile(
   realPath: string,
-  expectedStats: readonly BigIntStats[],
+  expectedStats: readonly PreOpenStat[],
 ): Promise<{ handle: FileHandle; size: number }> {
   // O_NONBLOCK guards against a verified regular file being swapped for a FIFO before this open:
   // without it, opening a FIFO for O_RDONLY blocks until a writer connects, hanging the caller
@@ -173,9 +187,13 @@ async function openVerifiedRegularFile(
   try {
     const postStat = await handle.stat({ bigint: true });
     assertRegularFileStat(postStat, realPath);
-    if (!expectedStats.every((expectedStat) => sameFileIdentity(expectedStat, postStat))) {
+    for (const expected of expectedStats) {
+      if (sameFileIdentity(expected.stat, postStat)) continue;
+      const differing = differingIdentityFields(expected.stat, postStat);
       throw new Error(
-        `File changed between verification and open: ${normalizePath(realPath)} (possible path confinement race)`,
+        `File changed between verification and open: ${normalizePath(realPath)} (possible path confinement race; ` +
+          `${differing.join(", ")} changed: ${describeIdentity(expected.source, expected.stat)} vs ` +
+          `${describeIdentity("fstat", postStat)})`,
       );
     }
     return { handle, size: Number(postStat.size) };
@@ -185,14 +203,72 @@ async function openVerifiedRegularFile(
   }
 }
 
-function sameFileIdentity(preStat: BigIntStats, postStat: BigIntStats): boolean {
+type FileIdentity = Pick<BigIntStats, "dev" | "ino" | "birthtimeNs">;
+type IdentityField = keyof FileIdentity;
+
+/**
+ * Whether a path-based `stat`/`lstat` reports a `dev` that cannot be compared with the one of an
+ * opened descriptor. libuv 1.49.0 through 1.50.0 (Node 22.12 through 22.16, Node 23.1 through 23.11,
+ * and Node 24.0 and 24.1) answer a Windows path-based stat through `GetFileInformationByName` but
+ * declare `FILE_STAT_BASIC_INFORMATION` with `FileId128` before `VolumeSerialNumber`, so the `dev`
+ * they report is the high half of the 128-bit file ID. NTFS IDs fit in 64 bits, so that reads as 0
+ * and is already treated as unknown. ReFS, including a Dev Drive, has 128-bit IDs and reports a
+ * nonzero number that is not the volume serial of the descriptor. libuv 1.51.0 declares the
+ * structure correctly. `ino` and the creation time come from the right fields in every version.
+ *
+ * The gate goes by libuv version, not by whether the misread happens. On a Windows build without
+ * `GetFileInformationByName`, libuv 1.49 and 1.50 fall back to a handle-based path stat whose `dev`
+ * is correct, and the gate drops that comparison too. What remains is `ino` and the creation time.
+ */
+export function windowsPathStatDevIsUnreliable(platform: NodeJS.Platform, libuvVersion: string | undefined): boolean {
+  if (platform !== "win32") return false;
+  const version = /^(\d+)\.(\d+)\./.exec(libuvVersion ?? "");
+  if (!version) return false;
+  const [major, minor] = [Number(version[1]), Number(version[2])];
+  return major === 1 && minor >= 49 && minor < 51;
+}
+
+const PATH_STAT_DEV_IS_UNRELIABLE = windowsPathStatDevIsUnreliable(process.platform, process.versions.uv);
+
+/**
+ * Whether the opened descriptor is the file that a path-based stat described before the open. `ino`
+ * must match, and so must the creation time (nanosecond precision): an unlink and recreate on the
+ * same filesystem can reuse an inode, and no descriptor is held open across the pre-open checks to
+ * pin identity, so ino/dev equality alone cannot prove it is the same file. A `dev` that either side
+ * leaves at 0 is unknown, and a `dev` from a path-based stat that `pathStatDevIsUnreliable` flags is
+ * not compared.
+ */
+export function sameFileIdentity(
+  preStat: FileIdentity,
+  postStat: FileIdentity,
+  pathStatDevIsUnreliable: boolean = PATH_STAT_DEV_IS_UNRELIABLE,
+): boolean {
   if (preStat.ino !== postStat.ino) return false;
-  // Birth time (nanosecond precision) must always match: an unlink+recreate on the same
-  // filesystem can reuse the same inode, and no descriptor is held open across the pre-open
-  // checks to pin identity, so ino/dev equality alone cannot prove it is the same file.
   if (preStat.birthtimeNs !== postStat.birthtimeNs) return false;
-  if (preStat.dev === 0n || postStat.dev === 0n) return true;
-  return preStat.dev === postStat.dev;
+  return !deviceDiffers(preStat, postStat, pathStatDevIsUnreliable);
+}
+
+/** The fields that make {@link sameFileIdentity} false, for the error of a rejected open. */
+export function differingIdentityFields(
+  preStat: FileIdentity,
+  postStat: FileIdentity,
+  pathStatDevIsUnreliable: boolean = PATH_STAT_DEV_IS_UNRELIABLE,
+): IdentityField[] {
+  const differing: IdentityField[] = [];
+  if (preStat.ino !== postStat.ino) differing.push("ino");
+  if (preStat.birthtimeNs !== postStat.birthtimeNs) differing.push("birthtimeNs");
+  if (deviceDiffers(preStat, postStat, pathStatDevIsUnreliable)) differing.push("dev");
+  return differing;
+}
+
+function deviceDiffers(preStat: FileIdentity, postStat: FileIdentity, pathStatDevIsUnreliable: boolean): boolean {
+  const bothExposeDev = preStat.dev !== 0n && postStat.dev !== 0n;
+  const devIsComparable = bothExposeDev && !pathStatDevIsUnreliable;
+  return devIsComparable && preStat.dev !== postStat.dev;
+}
+
+function describeIdentity(source: string, identity: FileIdentity): string {
+  return `${source} {dev=${identity.dev} ino=${identity.ino} birthtimeNs=${identity.birthtimeNs}}`;
 }
 
 function assertRegularFileStat(stat: BigIntStats, filePath: string): void {
