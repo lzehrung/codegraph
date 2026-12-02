@@ -281,8 +281,11 @@ describe("file identity of a confined open", () => {
         await fsp.writeFile(other, "other\n", "utf8");
         const victimStat = await fsp.stat(victim, { bigint: true });
         const otherStat = await fsp.stat(other, { bigint: true });
+        // The hook receives the resolved path; on Windows runners the temp directory is an 8.3 short-name alias
+        // (C:\Users\RUNNER~1) of the long path, so compare against the real root's spelling.
+        const realVictim = path.join(realRoot, "victim.txt");
         setAfterConfinedPathVerifiedForTests(async (realPath) => {
-          if (path.resolve(realPath) !== path.resolve(victim)) return;
+          if (path.resolve(realPath) !== path.resolve(realVictim)) return;
           await fsp.unlink(victim);
           await fsp.link(other, victim);
         });
@@ -309,9 +312,12 @@ describe("file identity of a confined open", () => {
         const pathStatDev = descriptorDev + 1n;
         const originalStat = fsp.stat.bind(fsp);
         const originalLstat = fsp.lstat.bind(fsp);
+        // The open stats both the requested spelling and the resolved one, which differ when the temp directory
+        // is an 8.3 short-name alias on Windows.
+        const fileSpellings = new Set([path.resolve(file), path.resolve(realRoot, "source.ts")]);
         const reportsPathStatDev = (target: unknown, options: unknown): boolean =>
           typeof target === "string" &&
-          path.resolve(target) === path.resolve(file) &&
+          fileSpellings.has(path.resolve(target)) &&
           typeof options === "object" &&
           options !== null &&
           "bigint" in options;
