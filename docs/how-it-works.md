@@ -113,7 +113,7 @@ Impact maps changed symbols to resolved references and reverse dependencies. Sev
 
 ## Cache and session behavior
 
-Caching avoids repeated work; it does not change extraction, resolution, or output order. Files, modules, and graph edges are ordered by file path in UTF-16 code-unit order (uppercase before lowercase), the same for cold, `memory`, and `disk` builds.
+Caching avoids repeated work; it does not change extraction, resolution, or output order. Files, modules, and graph edges are ordered by file path in UTF-16 code-unit order (uppercase before lowercase), the same for cold, `memory`, and `disk` builds. The `disk` cache lists the files in its manifest, snapshot, and Bloom-filter files in that order too, so two builds of one tree write the same bytes.
 
 - `off` runs cold.
 - `memory` reuses parsed work in one process.

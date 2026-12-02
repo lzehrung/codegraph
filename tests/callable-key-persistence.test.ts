@@ -70,9 +70,13 @@ describe("portable callable identities", () => {
     const movedRoot = `${root}-moved`;
     try {
       await writeFixture(root);
+      // A move keeps file times. `fs.cp` restores them through Date (whole milliseconds), so pin whole-millisecond
+      // times first; otherwise the sub-millisecond part of `mtimeMs` changes and every file reads as changed.
+      const pinned = new Date(1_700_000_000_000);
+      for (const name of Object.keys(files)) await fs.utimes(path.join(root, name), pinned, pinned);
       await buildProjectIndex(root, { cache: "disk", threads: 1 });
       closeDiskCacheDatabase(root, { cache: "disk" });
-      await fs.cp(root, movedRoot, { recursive: true });
+      await fs.cp(root, movedRoot, { recursive: true, preserveTimestamps: true });
       const report: BuildReport = { timings: {} };
       const index = await buildProjectIndexIncremental(movedRoot, { cache: "disk", threads: 1, report });
       const target = path.join(movedRoot, "a.ts").replace(/\\/g, "/");
@@ -94,7 +98,9 @@ describe("portable callable identities", () => {
         .map((edge) => graph.nodes.get(edge.to)?.file);
       expect(calls).toContain(target);
       expect(calls).not.toContain(decoy);
-      expect(report.cache?.misses ?? 0).toBe(0);
+      // The moved copy's rows serve every file: a root-bound cache would parse them again.
+      expect(report.manifest?.reused).toBe(true);
+      expect(report.files).toMatchObject({ total: 3, cached: 3, parsed: 0, changed: 0 });
       const aKey = index.byFile.get(fileIdentityKey(target))?.locals.find((local) => local.localName === "run")
         ?.callable?.key;
       const bKey = index.byFile.get(fileIdentityKey(decoy))?.locals.find((local) => local.localName === "run")

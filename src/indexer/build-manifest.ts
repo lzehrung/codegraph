@@ -59,6 +59,19 @@ function recordManifestTimingStep(timings: BuildReport["timings"] | undefined, n
   (timings.steps ??= []).push({ name, ms: Math.round(performance.now() - startedAt) });
 }
 
+/** The manifest's file entries in listing order (see `sortProjectFiles`), so two builds of one tree write one key order. */
+function recordInListingOrder(
+  files: Map<string, ManifestFileEntry> | Record<string, ManifestFileEntry>,
+): Record<string, ManifestFileEntry> {
+  const byFile = files instanceof Map ? files : new Map(Object.entries(files));
+  const ordered: Record<string, ManifestFileEntry> = {};
+  for (const file of sortProjectFiles(byFile.keys())) {
+    const entry = byFile.get(file);
+    if (entry) ordered[file] = entry;
+  }
+  return ordered;
+}
+
 export async function writeIndexManifestSnapshot(args: {
   projectRoot: string;
   opts: BuildOptions | undefined;
@@ -78,7 +91,7 @@ export async function writeIndexManifestSnapshot(args: {
   /** When present, used for hashing instead of creating a standalone discovery context. */
   discoveryContext?: ProjectDiscoveryContext;
 }): Promise<void> {
-  const files = args.files instanceof Map ? Object.fromEntries(args.files) : args.files;
+  const files = recordInListingOrder(args.files);
   if (!Object.keys(files).length && !args.allowEmpty) return;
   const writeManifestStart = performance.now();
   const gitHeadStartedAt = performance.now();
