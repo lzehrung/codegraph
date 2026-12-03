@@ -67,7 +67,7 @@ Each entry is a language/call-form pair the table above marks "Omitted", with th
 | Go         | 9     | 0          |
 | Java       | 17    | 0          |
 | C          | 1     | 0          |
-| C++        | 15    | 0          |
+| C++        | 16    | 0          |
 | C#         | 166   | 0          |
 | Kotlin     | 36    | 0          |
 | Ruby       | 45    | 0          |
@@ -75,29 +75,29 @@ Each entry is a language/call-form pair the table above marks "Omitted", with th
 | Swift      | 38    | 0          |
 | Zig        | 7     | 0          |
 
-Total: 446 cells across 15 languages, 0 known gaps.
+Total: 447 cells across 15 languages, 0 known gaps.
 
 ## Moved-declaration coverage
 
-The moved-declaration metamorphic check only runs for a cell that sets a `moved` variant. One cell per language sets one where the language's import model allows it cheaply (see each language's cell table for languages that cannot, and why).
+The moved-declaration metamorphic check only runs for a cell that sets a `moved` variant. A language lists every cell that sets one, where the language's import model allows it cheaply (see each language's cell table for languages that cannot, and why).
 
-| Language   | Cell running the moved check  |
-| ---------- | ----------------------------- |
-| TypeScript | `ts/bare-call`                |
-| TSX        | `tsx/bare-call`               |
-| JavaScript | `js/bare-call`                |
-| Python     | `python/bare-call`            |
-| PHP        | `php/qualified-call`          |
-| Go         | `go/qualified-call`           |
-| Java       | `java/typed-local-receiver`   |
-| C          | none                          |
-| C++        | `cpp/bare-call`               |
-| C#         | `csharp/qualified-call`       |
-| Kotlin     | `kotlin/typed-local-receiver` |
-| Ruby       | `ruby/typed-local-receiver`   |
-| Rust       | `rust/bare-call`              |
-| Swift      | `swift/typed-local-receiver`  |
-| Zig        | `zig/qualified-call`          |
+| Language   | Cells running the moved check                                            |
+| ---------- | ------------------------------------------------------------------------ |
+| TypeScript | `ts/bare-call`                                                           |
+| TSX        | `tsx/bare-call`                                                          |
+| JavaScript | `js/bare-call`                                                           |
+| Python     | `python/bare-call`                                                       |
+| PHP        | `php/qualified-call`                                                     |
+| Go         | `go/qualified-call`                                                      |
+| Java       | `java/typed-local-receiver`                                              |
+| C          | none                                                                     |
+| C++        | `cpp/bare-call`, `cpp/imported-module-export`                            |
+| C#         | `csharp/qualified-call`                                                  |
+| Kotlin     | `kotlin/typed-local-receiver`, `kotlin/super-call-secondary-constructor` |
+| Ruby       | `ruby/typed-local-receiver`                                              |
+| Rust       | `rust/bare-call`                                                         |
+| Swift      | `swift/typed-local-receiver`                                             |
+| Zig        | `zig/qualified-call`                                                     |
 
 14 of 15 languages run the moved-declaration check.
 

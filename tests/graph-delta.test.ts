@@ -1,11 +1,30 @@
-import { describe, it, expect } from "vitest";
+import { afterEach, describe, it, expect, vi } from "vitest";
 import path from "node:path";
 import fsp from "node:fs/promises";
-import { buildProjectIndex, buildGraphDelta } from "../src/index.js";
-import type { IndexManifest } from "../src/indexer/build-cache.js";
-import type { BuildOptions } from "../src/indexer/types.js";
+import { createAgentSession } from "../src/agent/session.js";
+import {
+  buildProjectIndex,
+  buildProjectIndexFromFiles,
+  buildProjectIndexIncremental,
+  buildGraphDelta,
+} from "../src/index.js";
+import { clearMemoryCache, type IndexManifest } from "../src/indexer/build-cache.js";
+import * as buildCache from "../src/indexer/build-cache.js";
+import { toRelativeEdge } from "../src/indexer/shared.js";
+import { normalizePath } from "../src/util/paths.js";
+import type { BuildOptions, GraphDeltaReport, IncrementalBuildOptions, ProjectIndex } from "../src/indexer/types.js";
+import type { Edge } from "../src/types.js";
 import { runGit } from "./helpers/git.js";
-import { createTempProjectRoot, mkTmpDir } from "./helpers/filesystem.js";
+import { createTempProjectRoot, createTempRootRegistry, mkTmpDir } from "./helpers/filesystem.js";
+import { MAPPED_EDITS, MAPPED_EXTENSIONS, writeMappedFile } from "./helpers/mapped-file-edits.js";
+import {
+  coldSnapshot,
+  probeAnswers,
+  snapshotOf,
+  writeFiles,
+  type ProbedAnswers,
+  type ProbeSites,
+} from "./helpers/warm-builds.js";
 
 function hasFileEdge(
   edges: Array<{ from: string; to: { type: string; path?: string }; raw: string }>,
@@ -223,5 +242,845 @@ describe("Graph delta export", () => {
         files: [path.resolve("README.md")],
       }),
     ).rejects.toThrow(/outside project root/);
+  });
+});
+
+describe("Graph delta when the update discovers the project again", () => {
+  const roots = createTempRootRegistry();
+  afterEach(async () => {
+    await roots.cleanup();
+  });
+
+  const SETTINGS = { cache: "disk", threads: 1, logLevel: "silent" } as const satisfies BuildOptions;
+  /** What a delta that cannot be applied reports besides the files it names. */
+  const RELOAD = { added: [], removed: [], requiresFullGraph: true } as const;
+  const MODULES = {
+    "dynamic/shapes.cppm": "export module shapes;\nexport int area() { return 1; }\n",
+    "main.cpp": "import shapes;\nint probe() { return area() + area(); }\n",
+    "other.cppm": "export module other;\nexport int area() { return 2; }\n",
+    "neighbor.cpp": "import other;\nint neighbor() { return area(); }\n",
+  };
+  const NEIGHBOR_EDGE: Edge = { from: "neighbor.cpp", to: { type: "file", path: "other.cppm" }, raw: "other" };
+  const FILE_EDGE: Edge = { from: "main.cpp", to: { type: "file", path: "dynamic/shapes.cppm" }, raw: "shapes" };
+  const EXTERNAL_EDGE: Edge = { from: "main.cpp", to: { type: "external", name: "shapes" }, raw: "shapes" };
+
+  /** A project whose files Git tracks or lists as untracked, or that has no repository. */
+  async function createProject(
+    files: Readonly<Record<string, string>>,
+    discovery: "tracked" | "untracked" | "no git",
+  ): Promise<string> {
+    const root = await roots.create("dg-graph-delta-files-");
+    if (discovery === "no git") {
+      await writeFiles(root, files);
+      return root;
+    }
+    runGit(root, ["init", "-q"]);
+    if (discovery === "tracked") await writeFiles(root, files);
+    else await writeFiles(root, { "README.md": "seed\n" });
+    runGit(root, ["add", "-A"]);
+    runGit(root, ["commit", "-qm", "seed"]);
+    if (discovery === "untracked") await writeFiles(root, files);
+    return root;
+  }
+
+  const sorted = (edges: readonly Edge[]): Edge[] =>
+    [...edges].sort((left, right) => JSON.stringify(left).localeCompare(JSON.stringify(right)));
+
+  function edgesOf(root: string, index: ProjectIndex): Edge[] {
+    return sorted(index.graph.edges.map((edge) => toRelativeEdge(root, edge)));
+  }
+
+  async function coldEdges(root: string, settings: BuildOptions = SETTINGS): Promise<Edge[]> {
+    return edgesOf(root, await buildProjectIndex(root, { ...settings, cache: "off" }));
+  }
+
+  /**
+   * What every consumer answers about `sites` once a later process loads the project from the disk cache: an agent
+   * session over the cache and no memory cache. The answers equal a cold build's.
+   */
+  async function reopenedAnswers(root: string, settings: BuildOptions, sites: ProbeSites): Promise<ProbedAnswers> {
+    clearMemoryCache();
+    const session = createAgentSession({ root, buildOptions: settings, freshness: { policy: "manual" } });
+    const answers = await probeAnswers(root, await session.loadProject(), sites);
+    expect(answers).toEqual(await probeAnswers(root, await coldSnapshot(root, settings), sites));
+    return answers;
+  }
+
+  /** The graph that a caller holds once it applies `delta` to the graph it held. */
+  function applyDelta(held: readonly Edge[], delta: GraphDeltaReport): Edge[] {
+    const removed = new Set(delta.removed.map((edge) => JSON.stringify(edge)));
+    return sorted([...held.filter((edge) => !removed.has(JSON.stringify(edge))), ...delta.added]);
+  }
+
+  /** The project-relative paths of the files an index holds. */
+  function filesOf(root: string, index: ProjectIndex): string[] {
+    return [...index.byFile.values()].map((module) => normalizePath(path.relative(root, module.file))).sort();
+  }
+
+  /**
+   * A caller that holds the graph of a project and takes the delta of each change to it. Every build uses `settings`;
+   * the first one also indexes the files `named` beyond what discovery lists.
+   */
+  async function follow(
+    root: string,
+    settings: BuildOptions = SETTINGS,
+    named: Pick<IncrementalBuildOptions, "additionalFiles"> = {},
+  ) {
+    let held = edgesOf(root, await buildProjectIndexIncremental(root, { ...settings, ...named }));
+    return {
+      held: (): Edge[] => held,
+      /**
+       * Changes the project and takes a delta, the way an update after a restart does. The caller applies a delta, or loads
+       * the graph again when the delta says it cannot be applied, and must then hold what a cold build holds.
+       */
+      async step(
+        change: () => Promise<void>,
+        options: Pick<IncrementalBuildOptions, "files"> = {},
+      ): Promise<GraphDeltaReport> {
+        await change();
+        clearMemoryCache();
+        const delta = await buildGraphDelta(root, { ...settings, ...options });
+        if (delta.requiresFullGraph) {
+          // The caller loads the graph again, from the disk cache that the delta build left.
+          clearMemoryCache();
+          held = edgesOf(root, await buildProjectIndexIncremental(root, settings));
+        } else {
+          held = applyDelta(held, delta);
+        }
+        expect(held).toEqual(await coldEdges(root, settings));
+        return delta;
+      },
+    };
+  }
+
+  describe("an ignore file", () => {
+    it("says to reload the graph when an ignore file inside an untracked directory hides a module", async () => {
+      const root = await createProject(MODULES, "untracked");
+      const caller = await follow(root);
+      expect(caller.held()).toEqual(sorted([FILE_EDGE, NEIGHBOR_EDGE]));
+
+      // The ignore file hides its directory and itself, so the configuration hash stays the same: only Git's listing shows
+      // that the module is gone, and `main.cpp` resolves to nothing without an edit.
+      expect(await caller.step(() => writeFiles(root, { "dynamic/.gitignore": "*\n" }))).toStrictEqual({
+        changedFiles: [],
+        ...RELOAD,
+      });
+      expect(caller.held()).toEqual(sorted([EXTERNAL_EDGE, NEIGHBOR_EDGE]));
+
+      // The flag belongs to the update that discovered the project again: the next one lists edges as before.
+      expect(await caller.step(async () => {})).toStrictEqual({ changedFiles: [], added: [], removed: [] });
+    });
+
+    it("lists the exact edges of a module that shows again when the caller names its importer", async () => {
+      const root = await createProject(MODULES, "untracked");
+      await writeFiles(root, { "dynamic/.gitignore": "*\n" });
+      const caller = await follow(root);
+
+      const delta = await caller.step(() => fsp.rm(path.join(root, "dynamic/.gitignore")), {
+        files: [path.join(root, "main.cpp")],
+      });
+      expect(delta).toStrictEqual({
+        changedFiles: ["dynamic/shapes.cppm", "main.cpp"],
+        added: [FILE_EDGE],
+        removed: [EXTERNAL_EDGE],
+      });
+    });
+
+    it("says to reload the graph when a root ignore rule hides a tracked module, when a negation shows it, and when a rule hides nothing", async () => {
+      const root = await createProject(MODULES, "tracked");
+      const caller = await follow(root);
+
+      // The configuration changed, so every file may resolve differently, whether or not the rule hides a file.
+      expect(await caller.step(() => writeFiles(root, { ".gitignore": "unrelated/\n" }))).toStrictEqual({
+        changedFiles: [],
+        ...RELOAD,
+      });
+      expect(await caller.step(() => writeFiles(root, { ".gitignore": "dynamic/shapes.cppm\n" }))).toStrictEqual({
+        changedFiles: [],
+        ...RELOAD,
+      });
+      expect(caller.held()).toEqual(sorted([EXTERNAL_EDGE, NEIGHBOR_EDGE]));
+      expect(
+        await caller.step(() => writeFiles(root, { ".gitignore": "dynamic/shapes.cppm\n!dynamic/shapes.cppm\n" })),
+      ).toMatchObject(RELOAD);
+      expect(caller.held()).toEqual(sorted([FILE_EDGE, NEIGHBOR_EDGE]));
+    });
+  });
+
+  describe("edges that no manifest records", () => {
+    const WORKSPACE = {
+      "package.json": '{"name":"example-workspace","private":true,"workspaces":["packages/*"]}\n',
+      "packages/app/package.json": '{"name":"app","dependencies":{"lib":"1.0.0"}}\n',
+      "packages/lib/package.json": '{"name":"lib","version":"1.0.0"}\n',
+      ".gitignore": "/packages/app/\n",
+    };
+    const PACKAGE_EDGE: Edge = {
+      from: "packages/app/package.json",
+      to: { type: "file", path: "packages/lib/package.json" },
+      raw: "lib",
+    };
+
+    it("says to reload the graph when a rule shows a workspace package and when it hides it again", async () => {
+      const root = await createProject(WORKSPACE, "no git");
+      const caller = await follow(root);
+      expect(caller.held()).toEqual([]);
+
+      // The graph holds the dependency of one package on another; the manifest records no edge for either.
+      expect(await caller.step(() => fsp.rm(path.join(root, ".gitignore")))).toMatchObject(RELOAD);
+      expect(caller.held()).toEqual([PACKAGE_EDGE]);
+      expect(await caller.step(() => writeFiles(root, { ".gitignore": "/packages/app/\n" }))).toMatchObject(RELOAD);
+      expect(caller.held()).toEqual([]);
+    });
+
+    const ANGULAR_DIRECTORY = "src/adapter/aws-lambda/";
+    const ANGULAR = {
+      [`${ANGULAR_DIRECTORY}types.ts`]: "export const value = 1;\n",
+      [`${ANGULAR_DIRECTORY}handler.ts`]:
+        "import { value } from './types';\nangular.module('admin').directive('userCard', ['userService', function userCard(userService) {\n  return { controller: 'UserCtrl', templateUrl: './user-card.html', value };\n}]);\n",
+      [`${ANGULAR_DIRECTORY}conninfo.ts`]: "angular.module('admin').controller('UserCtrl', function UserCtrl() {});\n",
+      [`${ANGULAR_DIRECTORY}index.ts`]: "angular.module('admin').service('userService', function userService() {});\n",
+      [`${ANGULAR_DIRECTORY}user-card.html`]: "<section>card</section>\n",
+    };
+
+    it("says to reload the graph when an import target is deleted in an update that also changes an ignore file", async () => {
+      const root = await createProject(ANGULAR, "tracked");
+      const caller = await follow(root);
+      // The import, and the controller, the service and the template that the AngularJS directive names.
+      expect(caller.held()).toHaveLength(4);
+
+      const delta = await caller.step(async () => {
+        await fsp.rm(path.join(root, `${ANGULAR_DIRECTORY}types.ts`));
+        await writeFiles(root, { ".gitignore": "generated/\n" });
+      });
+      expect(delta).toStrictEqual({ changedFiles: [`${ANGULAR_DIRECTORY}types.ts`], ...RELOAD });
+      expect(caller.held()).toHaveLength(4);
+    });
+  });
+
+  describe("a file that is added", () => {
+    it("lists the edges of a file that is added and that nothing imports, and sets no flag", async () => {
+      const root = await createProject({ "main.ts": "export const main = 1;\n" }, "tracked");
+      const caller = await follow(root);
+
+      expect(
+        await caller.step(() =>
+          writeFiles(root, { "extra.ts": 'import { main } from "./main";\nexport const extra = main;\n' }),
+        ),
+      ).toStrictEqual({
+        changedFiles: ["extra.ts"],
+        added: [{ from: "extra.ts", to: { type: "file", path: "main.ts" }, raw: "./main" }],
+        removed: [],
+      });
+    });
+
+    it("reads the manifest as often as a delta that edits a file does", async () => {
+      const root = await createProject(
+        { "main.ts": 'import { lib } from "./lib";\nexport const main = lib;\n', "lib.ts": "export const lib = 1;\n" },
+        "tracked",
+      );
+      await buildProjectIndexIncremental(root, SETTINGS);
+      const manifestReads = async (change: () => Promise<void>): Promise<number> => {
+        await change();
+        clearMemoryCache();
+        const reads = vi.spyOn(buildCache, "loadManifest");
+        try {
+          await buildGraphDelta(root, SETTINGS);
+          return reads.mock.calls.length;
+        } finally {
+          reads.mockRestore();
+        }
+      };
+
+      // An added file costs the delta the same manifest reads as an edit. A further read, to compare the edges of every
+      // file, would grow with the project and not with the files the delta names.
+      const edit = await manifestReads(() => writeFiles(root, { "lib.ts": "export const lib = 2;\n" }));
+      const add = await manifestReads(() => writeFiles(root, { "extra.ts": "export const extra = 1;\n" }));
+      expect(edit).toBeGreaterThan(0);
+      expect(add).toBe(edit);
+    });
+
+    describe("in a pull request's Git range", () => {
+      const BASE_FILES = {
+        "a.ts": "export const a = 1;\n",
+        "b.ts": 'import { a } from "./a";\nexport const b = a;\n',
+        "other.ts": 'import { b } from "./b";\nexport const other = b;\n',
+      };
+      const RANGE_OPTIONS = {
+        ...SETTINGS,
+        gitBase: "HEAD~1",
+        gitHead: "HEAD",
+      } as const satisfies IncrementalBuildOptions;
+      const NEW_EDGE: Edge = { from: "b.ts", to: { type: "file", path: "c.ts" }, raw: "./c" };
+      const OLD_EDGE: Edge = { from: "b.ts", to: { type: "file", path: "a.ts" }, raw: "./a" };
+
+      /** A second commit that adds `c.ts` and points `b.ts` at it. */
+      async function commitRange(root: string): Promise<void> {
+        await writeFiles(root, {
+          "c.ts": "export const c = 2;\n",
+          "b.ts": 'import { c } from "./c";\nexport const b = c;\n',
+        });
+        runGit(root, ["add", "b.ts", "c.ts"]);
+        runGit(root, ["commit", "-qm", "range"]);
+      }
+
+      it("lists the edges of the files it names when no manifest holds the earlier graph, and sets no flag", async () => {
+        const root = await createProject(BASE_FILES, "tracked");
+        await commitRange(root);
+
+        // The first run of a clean checkout: nothing recorded the graph before the range, so there is no earlier edge to remove.
+        expect(await buildGraphDelta(root, RANGE_OPTIONS)).toStrictEqual({
+          changedFiles: ["b.ts", "c.ts"],
+          added: [NEW_EDGE],
+          removed: [],
+        });
+      });
+
+      it("lists the edges the range moved when the manifest holds the graph of its base, and sets no flag", async () => {
+        const root = await createProject(BASE_FILES, "tracked");
+        await buildProjectIndexIncremental(root, SETTINGS);
+        await commitRange(root);
+        clearMemoryCache();
+
+        expect(await buildGraphDelta(root, RANGE_OPTIONS)).toStrictEqual({
+          changedFiles: ["b.ts", "c.ts"],
+          added: [NEW_EDGE],
+          removed: [OLD_EDGE],
+        });
+      });
+    });
+  });
+
+  describe("an update that only edits or deletes", () => {
+    it("lists the exact edges of an edit and of a deletion, and nothing when nothing changed, and sets no flag", async () => {
+      const root = await createProject(MODULES, "tracked");
+      const caller = await follow(root);
+
+      expect(await caller.step(async () => {})).toStrictEqual({ changedFiles: [], added: [], removed: [] });
+      expect(
+        await caller.step(() => writeFiles(root, { "main.cpp": "import other;\nint probe() { return area(); }\n" })),
+      ).toStrictEqual({
+        changedFiles: ["main.cpp"],
+        added: [{ from: "main.cpp", to: { type: "file", path: "other.cppm" }, raw: "other" }],
+        removed: [FILE_EDGE],
+      });
+      expect(await caller.step(() => fsp.rm(path.join(root, "neighbor.cpp")))).toStrictEqual({
+        changedFiles: ["neighbor.cpp"],
+        added: [],
+        removed: [NEIGHBOR_EDGE],
+      });
+    });
+  });
+
+  describe("a file that a caller named", () => {
+    /** `named.ts` is hidden by a discovery rule, and indexed because an earlier update named it. */
+    const HIDING = { ...SETTINGS, discovery: { ignoreGlobs: ["named.ts"] } } as const satisfies BuildOptions;
+    const FILES = {
+      "main.ts": "export const main = 1;\n",
+      "other.ts": "export const other = 2;\n",
+      "importer.ts": 'import { named } from "./named";\nexport const importer = named;\n',
+      "named.ts": 'import { main } from "./main";\nexport const named = main;\n',
+    };
+    const NAMED_EDGE: Edge = { from: "named.ts", to: { type: "file", path: "main.ts" }, raw: "./main" };
+
+    /** A tracked project that an update has indexed without `named.ts`, which the rule hides. */
+    async function hiddenProject(): Promise<string> {
+      const root = await createProject(FILES, "tracked");
+      await buildProjectIndexIncremental(root, HIDING);
+      return root;
+    }
+
+    const naming = (root: string): Pick<IncrementalBuildOptions, "additionalFiles"> => ({
+      additionalFiles: [path.join(root, "named.ts")],
+    });
+
+    it("says to reload the graph when an update that names nothing drops the file", async () => {
+      const root = await hiddenProject();
+      const caller = await follow(root, HIDING, naming(root));
+      expect(caller.held()).toContainEqual(NAMED_EDGE);
+
+      // The rule still hides the file and no caller names it now: the update drops it, and the edges it and its importer held.
+      expect(await caller.step(async () => {})).toStrictEqual({ changedFiles: [], ...RELOAD });
+      expect(caller.held()).not.toContainEqual(NAMED_EDGE);
+
+      // The flag belongs to the update that dropped the file: the next one lists edges as before.
+      expect(await caller.step(() => writeFiles(root, { "other.ts": "export const other = 3;\n" }))).toStrictEqual({
+        changedFiles: ["other.ts"],
+        added: [],
+        removed: [],
+      });
+    });
+
+    it("says to reload the graph when the update that drops the file names an importer of it", async () => {
+      const root = await hiddenProject();
+      const caller = await follow(root, HIDING, naming(root));
+
+      const delta = await caller.step(async () => {}, { files: [path.join(root, "importer.ts")] });
+
+      expect(delta).toStrictEqual({ changedFiles: ["importer.ts"], ...RELOAD });
+    });
+
+    it("lists the exact edges, and sets no flag, while the update names the file again", async () => {
+      const root = await hiddenProject();
+      const named = naming(root);
+      await buildProjectIndexIncremental(root, { ...HIDING, ...named });
+
+      clearMemoryCache();
+      expect(await buildGraphDelta(root, { ...HIDING, ...named })).toStrictEqual({
+        changedFiles: [],
+        added: [],
+        removed: [],
+      });
+
+      await writeFiles(root, { "named.ts": 'import { other } from "./other";\nexport const named = other;\n' });
+      clearMemoryCache();
+      expect(await buildGraphDelta(root, { ...HIDING, ...named })).toStrictEqual({
+        changedFiles: ["named.ts"],
+        added: [{ from: "named.ts", to: { type: "file", path: "other.ts" }, raw: "./other" }],
+        removed: [NAMED_EDGE],
+      });
+    });
+
+    it("lists the exact edges, and sets no flag, when the files override names the retained file", async () => {
+      const root = await hiddenProject();
+      await buildProjectIndexIncremental(root, { ...HIDING, ...naming(root) });
+      await writeFiles(root, { "named.ts": 'import { other } from "./other";\nexport const named = other;\n' });
+
+      // The override keeps the file in the project, so the delta can list the edge that the edit moved.
+      clearMemoryCache();
+      expect(await buildGraphDelta(root, { ...HIDING, files: [path.join(root, "named.ts")] })).toStrictEqual({
+        changedFiles: ["named.ts"],
+        added: [{ from: "named.ts", to: { type: "file", path: "other.ts" }, raw: "./other" }],
+        removed: [NAMED_EDGE],
+      });
+    });
+
+    it("says to reload the graph when no update names the file whose import changed", async () => {
+      const root = await hiddenProject();
+      await buildProjectIndexIncremental(root, { ...HIDING, ...naming(root) });
+      await writeFiles(root, { "named.ts": 'import { other } from "./other";\nexport const named = other;\n' });
+
+      // Nothing names the file now: the update drops it, and no edge of it can be listed.
+      clearMemoryCache();
+      expect(await buildGraphDelta(root, HIDING)).toMatchObject(RELOAD);
+    });
+  });
+
+  describe("a file with a mapped extension", () => {
+    const MAPPED = { ...SETTINGS, languageExtensions: MAPPED_EXTENSIONS } as const satisfies BuildOptions;
+    const FILES = {
+      "api.ts": "export function area() { return 1; }\n",
+      "decoy.ts": "export function area() { return 2; }\n",
+      "neighbor.ts": 'import { area } from "./decoy";\nexport function neighbor() { return area(); }\n',
+      ".gitignore": "/excluded/\n",
+    };
+    const CALLER = 'import { area as calc } from "../api";\nexport function probe() { return calc() + calc(); }\n';
+    const NEW_FILES = {
+      "dynamic/caller.custom": CALLER,
+      "dynamic/unmapped.nope": CALLER,
+      "excluded/hidden.custom": CALLER,
+    };
+    const NEIGHBOR_EDGE: Edge = { from: "neighbor.ts", to: { type: "file", path: "decoy.ts" }, raw: "./decoy" };
+    const CALLER_EDGE: Edge = { from: "dynamic/caller.custom", to: { type: "file", path: "api.ts" }, raw: "../api" };
+
+    it("lists the edge of a new caller, and none of an unmapped sibling or an ignored file, as a cold build holds them", async () => {
+      const root = await createProject(FILES, "tracked");
+      const caller = await follow(root, MAPPED);
+      expect(caller.held()).toEqual([NEIGHBOR_EDGE]);
+
+      expect(await caller.step(() => writeFiles(root, NEW_FILES))).toStrictEqual({
+        changedFiles: ["dynamic/caller.custom"],
+        added: [CALLER_EDGE],
+        removed: [],
+      });
+      // The next update finds the caller in the manifest: it reports nothing, and the file stays.
+      expect(await caller.step(async () => {})).toStrictEqual({ changedFiles: [], added: [], removed: [] });
+
+      // The disk cache, reopened, holds what a cold build holds.
+      clearMemoryCache();
+      const warm = await buildProjectIndexIncremental(root, MAPPED);
+      const cold = await buildProjectIndex(root, { ...MAPPED, cache: "off" });
+      expect(filesOf(root, warm)).toEqual(["api.ts", "decoy.ts", "dynamic/caller.custom", "neighbor.ts"]);
+      expect(filesOf(root, warm)).toEqual(filesOf(root, cold));
+      expect(edgesOf(root, warm)).toEqual(edgesOf(root, cold));
+    });
+
+    it("says to reload the graph when a rule hides the caller, and lists its edge again when the rule goes", async () => {
+      const root = await createProject(FILES, "tracked");
+      const caller = await follow(root, MAPPED);
+      await caller.step(() => writeFiles(root, NEW_FILES));
+
+      expect(await caller.step(() => writeFiles(root, { "dynamic/.gitignore": "*\n" }))).toStrictEqual({
+        changedFiles: [],
+        ...RELOAD,
+      });
+      expect(caller.held()).toEqual([NEIGHBOR_EDGE]);
+
+      expect(await caller.step(() => fsp.rm(path.join(root, "dynamic/.gitignore")))).toStrictEqual({
+        changedFiles: ["dynamic/caller.custom"],
+        added: [CALLER_EDGE],
+        removed: [],
+      });
+    });
+
+    it.each(MAPPED_EDITS)(
+      "lists the exact edges of an indexed caller that an edit changes, and reopens with a cold build's answers ($name)",
+      async (edit) => {
+        const root = await createProject(edit.committed, "tracked");
+        await writeMappedFile(root, edit, "before");
+        const caller = await follow(root, MAPPED);
+
+        // An earlier update indexed the untracked file. Git reports nothing about an edit to it: the update finds the edit
+        // by the file's stat.
+        const delta = await caller.step(() => writeMappedFile(root, edit, "after"));
+
+        expect(delta).toStrictEqual({ changedFiles: [edit.file], added: edit.added, removed: edit.removed });
+        expect(await reopenedAnswers(root, MAPPED, edit.sites)).toEqual(edit.expected);
+      },
+    );
+
+    describe("when a caller named it while an ignore file hid it", () => {
+      const TARGET = "override/target.custom";
+      const TRANSIENT_PROJECT = {
+        "api.ts": "export function area() { return 1; }\n",
+        "decoy.ts": "export function area() { return 2; }\n",
+        "neighbor.ts": 'import { area } from "./decoy";\nexport function neighbor() { return area(); }\n',
+        "main.ts": `import { area as calc } from "./${TARGET}";\nexport function main() { return calc() + calc(); }\n`,
+        "dynamic/stable.custom":
+          'import { area as calc } from "../api";\nexport function stable() { return calc(); }\n',
+        [TARGET]: "export function area() { return 1; }\n",
+        // The ignore file hides its directory and itself, so the configuration hash does not change when it goes.
+        "override/.gitignore": "*\n",
+      };
+      /** Both calls of `main.ts`, and the callers of two other declarations of the same name. */
+      const TRANSIENT_SITES = {
+        uses: [
+          { file: "main.ts", line: 2, token: "calc" },
+          { file: "main.ts", line: 2, token: "calc", occurrence: 2 },
+          { file: "dynamic/stable.custom", line: 2, token: "calc" },
+          { file: "neighbor.ts", line: 2, token: "area" },
+        ],
+        declarations: [
+          { file: TARGET, line: 1, token: "area" },
+          { file: "api.ts", line: 1, token: "area" },
+          { file: "decoy.ts", line: 1, token: "area" },
+        ],
+        rename: true,
+      } satisfies ProbeSites;
+      /** The answers while the target is part of the project. */
+      const TARGET_LISTED: ProbedAnswers = {
+        gotos: ["override/target.custom:1:17", "override/target.custom:1:17", "api.ts:1:17", "decoy.ts:1:17"],
+        references: [
+          {
+            coverage: "complete",
+            sites: ["main.ts:1:10", "main.ts:1:18", "main.ts:2:33", "main.ts:2:42", "override/target.custom:1:17"],
+          },
+          {
+            coverage: "complete",
+            sites: [
+              "api.ts:1:17",
+              "dynamic/stable.custom:1:10",
+              "dynamic/stable.custom:1:18",
+              "dynamic/stable.custom:2:35",
+            ],
+          },
+          { coverage: "complete", sites: ["decoy.ts:1:17", "neighbor.ts:1:10", "neighbor.ts:2:37"] },
+        ],
+        calls: [
+          "dynamic/stable.custom:stable -> api.ts:area @dynamic/stable.custom:2:35",
+          "main.ts:main -> override/target.custom:area @main.ts:2:33",
+          "main.ts:main -> override/target.custom:area @main.ts:2:42",
+          "neighbor.ts:neighbor -> decoy.ts:area @neighbor.ts:2:37",
+        ],
+        renames: [
+          { safe: true, sites: ["main.ts:1:10", "override/target.custom:1:17"] },
+          { safe: true, sites: ["api.ts:1:17", "dynamic/stable.custom:1:10"] },
+          { safe: true, sites: ["decoy.ts:1:17", "neighbor.ts:1:10", "neighbor.ts:2:37"] },
+        ],
+      };
+      /** The answers once the target has left the project: both calls of `main.ts` resolve to nothing. */
+      const TARGET_DROPPED: ProbedAnswers = {
+        gotos: ["not_found", "not_found", "api.ts:1:17", "decoy.ts:1:17"],
+        references: [
+          "not_found",
+          {
+            coverage: "complete",
+            sites: [
+              "api.ts:1:17",
+              "dynamic/stable.custom:1:10",
+              "dynamic/stable.custom:1:18",
+              "dynamic/stable.custom:2:35",
+            ],
+          },
+          { coverage: "complete", sites: ["decoy.ts:1:17", "neighbor.ts:1:10", "neighbor.ts:2:37"] },
+        ],
+        calls: [
+          "dynamic/stable.custom:stable -> api.ts:area @dynamic/stable.custom:2:35",
+          "neighbor.ts:neighbor -> decoy.ts:area @neighbor.ts:2:37",
+        ],
+        renames: [
+          "not_found",
+          { safe: true, sites: ["api.ts:1:17", "dynamic/stable.custom:1:10"] },
+          { safe: true, sites: ["decoy.ts:1:17", "neighbor.ts:1:10", "neighbor.ts:2:37"] },
+        ],
+      };
+
+      it("keeps both importer sites and the same-named controls with a cold build's answers when the file leaves, and when the rule goes", async () => {
+        const root = await createProject(TRANSIENT_PROJECT, "untracked");
+        const named = { additionalFiles: [path.join(root, TARGET)] };
+        await buildProjectIndexIncremental(root, { ...MAPPED, ...named });
+
+        // The rule still hides the file and no update names it now: it leaves the project, and the delta says to reload.
+        clearMemoryCache();
+        expect(await buildGraphDelta(root, MAPPED)).toStrictEqual({ changedFiles: [], ...RELOAD });
+        expect(await reopenedAnswers(root, MAPPED, TRANSIENT_SITES)).toEqual(TARGET_DROPPED);
+
+        // Named again, the file stays while the rule goes: discovery lists it, so nothing moved and the graph is as held.
+        await buildProjectIndexIncremental(root, { ...MAPPED, ...named });
+        await fsp.rm(path.join(root, "override/.gitignore"));
+        clearMemoryCache();
+        expect(await buildGraphDelta(root, MAPPED)).toStrictEqual({ changedFiles: [], added: [], removed: [] });
+        expect(await reopenedAnswers(root, MAPPED, TRANSIENT_SITES)).toEqual(TARGET_LISTED);
+      });
+    });
+
+    it.each([".custom", ".ts"] as const)(
+      "asks the file system twice for the existence and twice for the stat of an indexed untracked caller (%s)",
+      async (extension) => {
+        const root = await createProject({ "main.ts": "export const main = 1;\n" }, "tracked");
+        const caller = `known${extension}`;
+        await writeFiles(root, { [caller]: "export function area() { return 1; }\n" });
+        await buildProjectIndexIncremental(root, MAPPED);
+        clearMemoryCache();
+        const access = vi.spyOn(fsp, "access");
+        const stat = vi.spyOn(fsp, "stat");
+        const askedAbout = (calls: ReadonlyArray<readonly unknown[]>): number =>
+          calls.filter(([file]) => String(file).endsWith(caller)).length;
+
+        try {
+          expect(await buildGraphDelta(root, MAPPED)).toStrictEqual({ changedFiles: [], added: [], removed: [] });
+
+          // The delta and the build that it runs each check that the manifest member exists, and each read its stat once.
+          // The build's one stat for an untracked file is the request that a mapped caller costs more than on main. A third
+          // existence check, for a candidate that the delta's own partition found already, would cost every update one
+          // request more for each such file.
+          expect(askedAbout(access.mock.calls)).toBe(2);
+          expect(askedAbout(stat.mock.calls)).toBe(2);
+        } finally {
+          access.mockRestore();
+          stat.mockRestore();
+        }
+      },
+    );
+
+    describe("when a caller named two of them while an ignore file hid them", () => {
+      const RETAINED = "hidden/retained.custom";
+      const DROPPED = "hidden/dropped.custom";
+      const LIVE = "dynamic/caller.custom";
+      const call = (module: string, name: string): string =>
+        `import { area as calc } from "${module}";\nexport function ${name}() { return calc(); }\n`;
+      const TRACKED_FILES = {
+        "api.ts": "export function area() { return 1; }\n",
+        "decoy.ts": "export function area() { return 2; }\n",
+        "near.ts": 'import { area } from "./decoy";\nexport function near() { return area(); }\n',
+        "retained.ts": call(`./${RETAINED}`, "retained"),
+        "dropped.ts": call(`./${DROPPED}`, "dropped"),
+      };
+      const UNTRACKED_FILES = {
+        [RETAINED]: "export function area() { return 10; }\n",
+        [DROPPED]: 'import { area as leaf } from "../api";\nexport function area() { return leaf(); }\n',
+        [LIVE]: call("../api", "dynamic"),
+        // The ignore file hides its directory and itself, so the configuration hash does not change.
+        "hidden/.gitignore": "*\n",
+      };
+      const ALL_FILES = [...Object.keys(TRACKED_FILES), RETAINED, DROPPED, LIVE];
+      /** The importer of each hidden file, the live caller that the update edits, and the control with its own `area`. */
+      const RETENTION_SITES = {
+        uses: [
+          { file: "retained.ts", line: 2, token: "calc" },
+          { file: "dropped.ts", line: 2, token: "calc" },
+          { file: LIVE, line: 2, token: "calc" },
+          { file: "near.ts", line: 2, token: "area" },
+        ],
+        declarations: [
+          { file: RETAINED, line: 1, token: "area" },
+          { file: DROPPED, line: 2, token: "area" },
+          { file: "api.ts", line: 1, token: "area" },
+          { file: "decoy.ts", line: 1, token: "area" },
+        ],
+        rename: true,
+      } satisfies ProbeSites;
+      /** The answers while the project keeps the retained file only: the importer of the dropped one resolves to nothing. */
+      const ONE_KEPT: ProbedAnswers = {
+        gotos: ["hidden/retained.custom:1:17", "not_found", "decoy.ts:1:17", "decoy.ts:1:17"],
+        references: [
+          {
+            coverage: "complete",
+            sites: ["hidden/retained.custom:1:17", "retained.ts:1:10", "retained.ts:1:18", "retained.ts:2:37"],
+          },
+          "not_found",
+          { coverage: "complete", sites: ["api.ts:1:17"] },
+          {
+            coverage: "complete",
+            sites: [
+              "decoy.ts:1:17",
+              "dynamic/caller.custom:1:10",
+              "dynamic/caller.custom:1:18",
+              "dynamic/caller.custom:2:36",
+              "near.ts:1:10",
+              "near.ts:2:33",
+            ],
+          },
+        ],
+        calls: [
+          "dynamic/caller.custom:dynamic -> decoy.ts:area @dynamic/caller.custom:2:36",
+          "near.ts:near -> decoy.ts:area @near.ts:2:33",
+          "retained.ts:retained -> hidden/retained.custom:area @retained.ts:2:37",
+        ],
+        renames: [
+          { safe: true, sites: ["hidden/retained.custom:1:17", "retained.ts:1:10"] },
+          "not_found",
+          { safe: true, sites: ["api.ts:1:17"] },
+          { safe: true, sites: ["decoy.ts:1:17", "dynamic/caller.custom:1:10", "near.ts:1:10", "near.ts:2:33"] },
+        ],
+      };
+      /** The files of the project while it keeps the retained file only. */
+      const ONE_KEPT_FILES = [
+        "api.ts",
+        "decoy.ts",
+        "dropped.ts",
+        "dynamic/caller.custom",
+        "hidden/retained.custom",
+        "near.ts",
+        "retained.ts",
+      ];
+      /**
+       * The file edges while the project keeps the retained file only. The import in `dropped.ts` still names the file that
+       * left the project, so that physical edge stays; the edge from the dropped file to `api.ts` goes with the file.
+       */
+      const ONE_KEPT_EDGES = sorted([
+        { from: "dropped.ts", to: { type: "file", path: DROPPED }, raw: `./${DROPPED}` },
+        { from: LIVE, to: { type: "file", path: "decoy.ts" }, raw: "../decoy" },
+        { from: "near.ts", to: { type: "file", path: "decoy.ts" }, raw: "./decoy" },
+        { from: "retained.ts", to: { type: "file", path: RETAINED }, raw: `./${RETAINED}` },
+      ]);
+      /** The answers while the project keeps both files. */
+      const BOTH_KEPT: ProbedAnswers = {
+        gotos: ["hidden/retained.custom:1:17", "hidden/dropped.custom:2:17", "decoy.ts:1:17", "decoy.ts:1:17"],
+        references: [
+          {
+            coverage: "complete",
+            sites: ["hidden/retained.custom:1:17", "retained.ts:1:10", "retained.ts:1:18", "retained.ts:2:37"],
+          },
+          {
+            coverage: "complete",
+            sites: ["dropped.ts:1:10", "dropped.ts:1:18", "dropped.ts:2:36", "hidden/dropped.custom:2:17"],
+          },
+          {
+            coverage: "complete",
+            sites: [
+              "api.ts:1:17",
+              "hidden/dropped.custom:1:10",
+              "hidden/dropped.custom:1:18",
+              "hidden/dropped.custom:2:33",
+            ],
+          },
+          {
+            coverage: "complete",
+            sites: [
+              "decoy.ts:1:17",
+              "dynamic/caller.custom:1:10",
+              "dynamic/caller.custom:1:18",
+              "dynamic/caller.custom:2:36",
+              "near.ts:1:10",
+              "near.ts:2:33",
+            ],
+          },
+        ],
+        calls: [
+          "dropped.ts:dropped -> hidden/dropped.custom:area @dropped.ts:2:36",
+          "dynamic/caller.custom:dynamic -> decoy.ts:area @dynamic/caller.custom:2:36",
+          "hidden/dropped.custom:area -> api.ts:area @hidden/dropped.custom:2:33",
+          "near.ts:near -> decoy.ts:area @near.ts:2:33",
+          "retained.ts:retained -> hidden/retained.custom:area @retained.ts:2:37",
+        ],
+        renames: [
+          { safe: true, sites: ["hidden/retained.custom:1:17", "retained.ts:1:10"] },
+          { safe: true, sites: ["dropped.ts:1:10", "hidden/dropped.custom:2:17"] },
+          { safe: true, sites: ["api.ts:1:17", "hidden/dropped.custom:1:10"] },
+          { safe: true, sites: ["decoy.ts:1:17", "dynamic/caller.custom:1:10", "near.ts:1:10", "near.ts:2:33"] },
+        ],
+      };
+
+      /** A tracked project whose two hidden files an earlier update indexed because a caller named them. */
+      async function namedProject(): Promise<{ root: string; held: Edge[] }> {
+        const root = await createProject(TRACKED_FILES, "tracked");
+        await writeFiles(root, UNTRACKED_FILES);
+        const first = await buildProjectIndexIncremental(root, {
+          ...MAPPED,
+          additionalFiles: [RETAINED, DROPPED].map((file) => path.join(root, file)),
+        });
+        return { root, held: edgesOf(root, first) };
+      }
+
+      /** A cold build of exactly `files`, which lists a hidden file because it is named. */
+      async function coldBuildOf(root: string, files: readonly string[]): Promise<ProjectIndex> {
+        return await buildProjectIndexFromFiles(
+          root,
+          files.map((file) => path.join(root, file)),
+          { ...MAPPED, cache: "off" },
+        );
+      }
+
+      it("says to reload the graph when the files override keeps one of the two files, and a reopened index equals a cold build of the files that remain", async () => {
+        const { root } = await namedProject();
+        await writeFiles(root, { [LIVE]: call("../decoy", "dynamic") });
+        const request = { ...MAPPED, files: [path.join(root, RETAINED)] };
+
+        // The update drops `hidden/dropped.custom` and its edge to `api.ts`, which no list of added and removed edges names.
+        clearMemoryCache();
+        expect(await buildGraphDelta(root, request)).toStrictEqual({ changedFiles: [LIVE, RETAINED], ...RELOAD });
+
+        clearMemoryCache();
+        const reopened = await buildProjectIndexIncremental(root, request);
+        const cold = await coldBuildOf(
+          root,
+          ALL_FILES.filter((file) => file !== DROPPED),
+        );
+        // The dropped file is no member any more. The import in `dropped.ts` still names it, so that physical edge stays and
+        // only the symbol call through the import is removed, as the answers below show.
+        expect(filesOf(root, reopened)).toEqual(filesOf(root, cold));
+        expect(filesOf(root, reopened)).toEqual(ONE_KEPT_FILES);
+        expect(edgesOf(root, reopened)).toEqual(edgesOf(root, cold));
+        expect(edgesOf(root, reopened)).toEqual(ONE_KEPT_EDGES);
+        const answers = await probeAnswers(root, await snapshotOf(root, reopened), RETENTION_SITES);
+        expect(answers).toEqual(await probeAnswers(root, await snapshotOf(root, cold), RETENTION_SITES));
+        expect(answers).toEqual(ONE_KEPT);
+      });
+
+      it("lists the exact edges, and sets no flag, when the files override keeps both files", async () => {
+        const { root, held } = await namedProject();
+        await writeFiles(root, { [LIVE]: call("../decoy", "dynamic") });
+        const request = { ...MAPPED, files: [RETAINED, DROPPED].map((file) => path.join(root, file)) };
+
+        clearMemoryCache();
+        const delta = await buildGraphDelta(root, request);
+
+        expect(delta).toStrictEqual({
+          changedFiles: [LIVE, DROPPED, RETAINED],
+          added: [{ from: LIVE, to: { type: "file", path: "decoy.ts" }, raw: "../decoy" }],
+          removed: [{ from: LIVE, to: { type: "file", path: "api.ts" }, raw: "../api" }],
+        });
+        const cold = await coldBuildOf(root, ALL_FILES);
+        expect(applyDelta(held, delta)).toEqual(edgesOf(root, cold));
+        clearMemoryCache();
+        const reopened = await buildProjectIndexIncremental(root, request);
+        expect(filesOf(root, reopened)).toEqual([...ALL_FILES].sort());
+        expect(filesOf(root, reopened)).toEqual(filesOf(root, cold));
+        expect(edgesOf(root, reopened)).toEqual(edgesOf(root, cold));
+        const answers = await probeAnswers(root, await snapshotOf(root, reopened), RETENTION_SITES);
+        expect(answers).toEqual(await probeAnswers(root, await snapshotOf(root, cold), RETENTION_SITES));
+        expect(answers).toEqual(BOTH_KEPT);
+      });
+    });
   });
 });

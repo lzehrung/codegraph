@@ -826,14 +826,21 @@
     {
       "file": "src/indexer/incremental-plan.ts",
       "kind": "file-system",
-      "site": "const stat = await fsp.stat(file);",
+      "site": "const stats = await fsp.lstat(file).catch(() => undefined);",
       "key": "none",
       "reason": "Not read by a detailed-graph unit: index build, module cache, or snapshot code, which runs before any detailed graph build."
     },
     {
       "file": "src/indexer/incremental-plan.ts",
       "kind": "file-system",
-      "site": "const stats = await fsp.lstat(file).catch(() => undefined);",
+      "site": "return !matchesStatSignature(entry.sig, statSignature(await fsp.stat(file)));",
+      "key": "none",
+      "reason": "Not read by a detailed-graph unit: index build, module cache, or snapshot code, which runs before any detailed graph build."
+    },
+    {
+      "file": "src/indexer/incremental-plan.ts",
+      "kind": "file-system",
+      "site": "return [filePath, statSignature(await fsp.stat(filePath))] as const;",
       "key": "none",
       "reason": "Not read by a detailed-graph unit: index build, module cache, or snapshot code, which runs before any detailed graph build."
     },

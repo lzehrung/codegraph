@@ -11,6 +11,8 @@ import {
   createProjectDiscoveryContext,
   listProjectFiles,
   readProjectDiscoveryFileText,
+  shareConfigHash,
+  type ConfigHashResult,
   type DiscoveryWorkCallbacks,
   type ProjectDiscoveryContext,
   type ProjectFileDiscoveryOptions,
@@ -202,13 +204,6 @@ function manifestPathMaps(
   };
 }
 
-type ConfigHashResult = {
-  hash: string;
-  error?: string;
-  /** The files whose content the hash covers; empty when they could not be listed. */
-  files: readonly string[];
-};
-
 export function normalizeIndexedFileInputs(
   projectRoot: string,
   files: readonly string[],
@@ -327,6 +322,22 @@ function resolveManifestDeclaredContainers(
   return resolved;
 }
 
+/**
+ * Whether the configuration that discovery reads differs from the manifest's: an ignore file, a Git exclude file, or a
+ * root manifest changed. The manifest cannot say which files discovery lists now, so a build discovers the project again
+ * and an incremental plan lists it again. A configuration that cannot be read counts as changed.
+ */
+export function configHashChanged(
+  manifest: Pick<IndexManifest, "configHash"> | null | undefined,
+  current: Pick<ConfigHashResult, "hash" | "error">,
+): boolean {
+  return !!current.error || !manifest?.configHash || current.hash !== manifest.configHash;
+}
+
+/**
+ * The hash of the files that configure discovery. An operation that shares its discovery context hashes once: the
+ * first caller computes it, and a later caller of the same operation and scope gets the same result.
+ */
 export async function computeConfigHash(
   projectRoot: string,
   logLevel?: LogLevel,
@@ -334,7 +345,27 @@ export async function computeConfigHash(
   callbacks?: DiscoveryWorkCallbacks,
   includeCodegraphConfig = true,
 ): Promise<ConfigHashResult> {
-  const context = discoveryContext ?? createProjectDiscoveryContext(projectRoot);
+  if (!discoveryContext) {
+    return await hashConfigInputs(
+      projectRoot,
+      createProjectDiscoveryContext(projectRoot),
+      logLevel,
+      callbacks,
+      includeCodegraphConfig,
+    );
+  }
+  return await shareConfigHash(discoveryContext, projectRoot, includeCodegraphConfig, () =>
+    hashConfigInputs(projectRoot, discoveryContext, logLevel, callbacks, includeCodegraphConfig),
+  );
+}
+
+async function hashConfigInputs(
+  projectRoot: string,
+  context: ProjectDiscoveryContext,
+  logLevel: LogLevel | undefined,
+  callbacks: DiscoveryWorkCallbacks | undefined,
+  includeCodegraphConfig: boolean,
+): Promise<ConfigHashResult> {
   try {
     const collected = await collectConfigHashInputFiles(
       projectRoot,

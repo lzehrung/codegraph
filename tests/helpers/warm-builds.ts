@@ -1,15 +1,22 @@
 import fsp from "node:fs/promises";
 import path from "node:path";
 import { expect } from "vitest";
+import { previewRenameInSnapshot } from "../../src/agent/rename-preview.js";
+import type { AgentProjectSnapshot } from "../../src/agent/session.js";
+import { summarizeAnalysis } from "../../src/analysis-summary.js";
 import {
   buildProjectIndex,
   buildProjectIndexIncremental,
+  buildSymbolGraphDetailed,
   findReferences,
   goToDefinition,
+  symbolId,
   type BuildReport,
   type ImportBinding,
   type ProjectIndex,
 } from "../../src/index.js";
+import type { BuildOptions } from "../../src/indexer/types.js";
+import type { Range } from "../../src/types.js";
 import { normalizePath } from "../../src/util/paths.js";
 import { columnOf } from "../languages/callable-consumer-fixtures.js";
 
@@ -97,11 +104,20 @@ export async function warmMatchingCold(warm: WarmBuild, root: string): Promise<C
   return { index, cold, extracted: (report.files?.total ?? 0) - (report.files?.cached ?? 0) };
 }
 
-export type Site = { file: string; line: number; token: string };
+/** A token on a line of a file. `occurrence` (1-based, default the first) picks one of several on the line. */
+export type Site = { file: string; line: number; token: string; occurrence?: number };
 
-async function requestAt(root: string, site: Site): Promise<{ file: string; line: number; column: number }> {
+export async function requestAt(root: string, site: Site): Promise<{ file: string; line: number; column: number }> {
   const lines = (await fsp.readFile(path.join(root, site.file), "utf8")).split("\n");
-  return { file: path.join(root, site.file), line: site.line, column: columnOf(lines, site.line, site.token) };
+  const file = path.join(root, site.file);
+  if (!site.occurrence || site.occurrence === 1) {
+    return { file, line: site.line, column: columnOf(lines, site.line, site.token) };
+  }
+  const text = lines[site.line - 1] ?? "";
+  let offset = -1;
+  for (let seen = 0; seen < site.occurrence; seen += 1) offset = text.indexOf(site.token, offset + 1);
+  if (offset < 0) throw new Error(`${site.file}:${site.line} has no occurrence ${site.occurrence} of ${site.token}`);
+  return { file, line: site.line, column: offset + 1 };
 }
 
 /** The `file:line` of the declaration go-to-definition answers for `site`, equal in the warm and cold index. */
@@ -134,4 +150,115 @@ export async function referenceSummary(
   const warm = await summarize(checked.index);
   expect(warm, `${site.file}:${site.line} ${site.token}`).toEqual(await summarize(checked.cold));
   return warm;
+}
+
+/** What every consumer answers about a set of sites in a snapshot, as plain values that are equal across builds. */
+export type ProbedAnswers = {
+  /** Where go-to-definition lands from each use site, or the status it reports. */
+  gotos: string[];
+  /** The coverage state and every reference site of each declaration, as `file:line:column`. */
+  references: Array<{ coverage: string; sites: string[] } | string>;
+  /** Each detailed call edge, as `caller -> callee @site`. */
+  calls: string[];
+  /**
+   * What renaming each declaration edits, where the language runs the preview. With `detail`, also the sites the preview
+   * warns about, as `reason:file:line:column`.
+   */
+  renames: Array<{ safe: boolean; sites: string[]; warnings?: string[] } | string>;
+  /** Each detailed `uses` edge, as `user -> used @site`. Recorded with `detail`. */
+  uses?: string[];
+};
+
+export type ProbeSites = {
+  uses: Site[];
+  declarations: Site[];
+  /** Whether the rename preview runs for each declaration. */
+  rename: boolean;
+  /** The name the preview renames to; `surfaceArea` unless the language needs another form. */
+  newName?: string;
+  /** Also record the detailed `uses` edges and the sites each rename warns about. */
+  detail?: boolean;
+};
+
+export function siteOf(root: string, file: string, range: Range): string {
+  return `${normalizePath(path.relative(root, file))}:${range.start.line}:${range.start.column}`;
+}
+
+/** What every consumer answers about the sites of `probe` in `snapshot`. */
+export async function probeAnswers(
+  root: string,
+  snapshot: AgentProjectSnapshot,
+  probe: ProbeSites,
+): Promise<ProbedAnswers> {
+  const { index, symbolGraph } = snapshot;
+  const gotos: string[] = [];
+  for (const use of probe.uses) {
+    const answer = await goToDefinition(index, await requestAt(root, use));
+    gotos.push(answer.status === "ok" ? siteOf(root, answer.definition.file, answer.definition.range) : answer.status);
+  }
+  const references: ProbedAnswers["references"] = [];
+  const renames: ProbedAnswers["renames"] = [];
+  for (const declaration of probe.declarations) {
+    const result = await findReferences(index, await requestAt(root, declaration));
+    if (result.status !== "ok") {
+      references.push(result.status);
+      renames.push(result.status);
+      continue;
+    }
+    references.push({
+      coverage: result.referenceCoverage.state,
+      sites: result.references.map((reference) => siteOf(root, reference.file, reference.range)).sort(),
+    });
+    if (!probe.rename) continue;
+    const preview = await previewRenameInSnapshot(snapshot, {
+      root,
+      handle: symbolId(result.definition),
+      newName: probe.newName ?? "surfaceArea",
+    });
+    const warnings = preview.unsafeSites.map(
+      (site) => `${site.reason}:${siteOf(root, path.resolve(root, site.location.file), site.location.range)}`,
+    );
+    renames.push({
+      safe: preview.safe,
+      sites: preview.edits.map((edit) => siteOf(root, path.resolve(root, edit.file), edit.range)).sort(),
+      ...(probe.detail ? { warnings: warnings.sort() } : {}),
+    });
+  }
+  return {
+    gotos,
+    references,
+    calls: detailedEdges(root, symbolGraph, "calls"),
+    renames: probe.rename ? renames : [],
+    ...(probe.detail ? { uses: detailedEdges(root, symbolGraph, "uses") } : {}),
+  };
+}
+
+/** The detailed edges that carry `label`, as `from -> to @site`, sorted. */
+export function detailedEdges(root: string, symbolGraph: AgentProjectSnapshot["symbolGraph"], label: string): string[] {
+  return symbolGraph.edges
+    .filter((edge) => edge.label === label)
+    .map((edge) => {
+      const from = symbolGraph.nodes.get(edge.from);
+      const to = symbolGraph.nodes.get(edge.to);
+      const site = edge.site ? siteOf(root, edge.site.file, edge.site.range) : "";
+      return `${normalizePath(path.relative(root, from?.file ?? ""))}:${from?.name} -> ${normalizePath(path.relative(root, to?.file ?? ""))}:${to?.name} @${site}`;
+    })
+    .sort();
+}
+
+/** The snapshot of `index`, with the detailed call graph a session builds. */
+export async function snapshotOf(root: string, index: ProjectIndex): Promise<AgentProjectSnapshot> {
+  return {
+    root,
+    files: [...index.byFile.values()].map((module) => module.file),
+    index,
+    fileGraph: index.graph,
+    symbolGraph: await buildSymbolGraphDetailed(index, { logLevel: "silent" }),
+    analysis: summarizeAnalysis({ index }),
+  };
+}
+
+/** The snapshot of a cold build of the tree as it is, with the same extension mapping and strictness as `options`. */
+export async function coldSnapshot(root: string, options: BuildOptions = {}): Promise<AgentProjectSnapshot> {
+  return await snapshotOf(root, await buildProjectIndex(root, { ...SETTINGS, ...options, cache: "off" }));
 }

@@ -318,6 +318,14 @@ export type IncrementalBuildOptions = BuildOptions & {
   filesAreProjectScope?: boolean;
   /** @internal Share facts with file planning in the same operation; never retain across calls. */
   discoveryContext?: ProjectDiscoveryContext;
+  /**
+   * @internal Called once when the update changes the project in a way that no signature, Git diff or caller names. It
+   * discovered the project again instead of trusting the manifest's file list, because the discovery configuration
+   * changed (an ignore file, a Git exclude file, or a root project manifest such as `package.json`) or Git no longer
+   * lists an indexed file; or it dropped a file that an earlier update indexed because a caller named it although
+   * discovery does not list it. A caller that reports what the update changed cannot list the edges that moved.
+   */
+  onUnnamedChange?: () => void;
   /** @internal Manifest identity associated with precomputed reconciliation. */
   reconciledManifestUpdatedAt?: number;
   /** @internal Reuse working-tree reconciliation already performed for `files`. */
@@ -479,6 +487,15 @@ export type GraphDeltaReport = {
   changedFiles: string[];
   added: Edge[];
   removed: Edge[];
+  /**
+   * Present, and `true`, when this delta cannot be applied incrementally; reload the full graph. The update that built
+   * it discovered the project again (the discovery configuration changed, as when an ignore file, a Git exclude file or
+   * a root project manifest such as `package.json` changed, or Git stopped listing an indexed file), or dropped a file
+   * that an earlier update indexed because a caller named it although discovery does not list it. Edges of files
+   * outside `changedFiles` may differ, and no list of added and removed edges can say which, so `added` and `removed`
+   * are empty and `changedFiles` holds only the files the update named. Every other delta omits the field.
+   */
+  requiresFullGraph?: true;
 };
 
 /** Stable symbol handle suitable for storing in review packets and resolving later. */

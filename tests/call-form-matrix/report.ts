@@ -123,18 +123,19 @@ export function renderCallFormReport(cells: readonly MatrixCell[], omissionsByLa
   lines.push("## Moved-declaration coverage");
   lines.push("");
   lines.push(
-    "The moved-declaration metamorphic check only runs for a cell that sets a `moved` variant. One cell per " +
-      "language sets one where the language's import model allows it cheaply (see each language's cell table " +
-      "for languages that cannot, and why).",
+    "The moved-declaration metamorphic check only runs for a cell that sets a `moved` variant. A language lists " +
+      "every cell that sets one, where the language's import model allows it cheaply (see each language's cell " +
+      "table for languages that cannot, and why).",
   );
   lines.push("");
-  lines.push("| Language | Cell running the moved check |");
+  lines.push("| Language | Cells running the moved check |");
   lines.push("| --- | --- |");
   let movedLanguages = 0;
   for (const language of LANGUAGE_ORDER) {
-    const movedCell = cells.find((cell) => cell.language === language && cell.moved);
-    if (movedCell) movedLanguages += 1;
-    lines.push(`| ${LANGUAGE_NAMES[language]} | ${movedCell ? `\`${movedCell.id}\`` : "none"} |`);
+    const movedCells = cells.filter((cell) => cell.language === language && cell.moved);
+    if (movedCells.length) movedLanguages += 1;
+    const listed = movedCells.length ? movedCells.map((cell) => `\`${cell.id}\``).join(", ") : "none";
+    lines.push(`| ${LANGUAGE_NAMES[language]} | ${listed} |`);
   }
   lines.push("");
   lines.push(`${movedLanguages} of ${LANGUAGE_ORDER.length} languages run the moved-declaration check.`);

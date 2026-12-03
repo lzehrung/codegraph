@@ -157,6 +157,14 @@ export type GitCandidateSet = {
   gitignoreAliases: GitIgnoreSourceRoot[];
 };
 
+/** The hash of the files that configure discovery (`computeConfigHash`), and the files it covers. */
+export type ConfigHashResult = {
+  hash: string;
+  error?: string;
+  /** The files whose content the hash covers; empty when they could not be listed. */
+  files: readonly string[];
+};
+
 /**
  * Per-operation discovery cache. {@link createProjectDiscoveryContext} allocates empty
  * maps only; the first caller to need a fact fills it. Distinct contexts never share
@@ -500,6 +508,11 @@ class DiscoveryContext {
   readonly globReaddir: DirentReaddir;
   /** The listed directories below the project root that Git ignores; `undefined` when Git could not answer. */
   ignoredListedDirectories: Promise<ReadonlySet<string> | undefined> | undefined;
+  /**
+   * The configuration hash of this operation by `configHashKey`. The first caller computes it, and the rest of the
+   * operation shares the result.
+   */
+  readonly configHashes = new Map<string, Promise<ConfigHashResult>>();
 
   constructor(projectRoot: string) {
     this.projectRoot = projectRoot;
@@ -569,6 +582,46 @@ export async function readProjectDiscoveryFileText(
   throw new Error(`Failed to read ${filePath}: ${stringifyUnknown(result.error)}`);
 }
 
+/**
+ * The key of a configuration hash: the root as the caller spells it. An operation hashes the one root it was given, and a
+ * second spelling of it only computes the same hash again, so no identity lookup is spent on the key.
+ */
+function configHashKey(projectRoot: string, includeCodegraphConfig: boolean): string {
+  return `${normalizePath(path.resolve(projectRoot))}\0${includeCodegraphConfig ? 1 : 0}`;
+}
+
+/**
+ * The configuration hash that this operation computed, or is computing, for `projectRoot`; undefined when it has not.
+ * Computing one costs a full Git candidate listing, so a caller that only compares it looks here first and compares
+ * only what the operation already pays for.
+ */
+export function findSharedConfigHash(
+  context: ProjectDiscoveryContext,
+  projectRoot: string,
+  includeCodegraphConfig = true,
+): Promise<ConfigHashResult> | undefined {
+  return context.configHashes.get(configHashKey(projectRoot, includeCodegraphConfig));
+}
+
+/**
+ * Computes the configuration hash once per operation: a later caller shares the first caller's result, so one operation
+ * (a session load, a file plan, an index build) reads the project root and hashes its configuration once.
+ */
+export function shareConfigHash(
+  context: ProjectDiscoveryContext,
+  projectRoot: string,
+  includeCodegraphConfig: boolean,
+  compute: () => Promise<ConfigHashResult>,
+): Promise<ConfigHashResult> {
+  const key = configHashKey(projectRoot, includeCodegraphConfig);
+  let pending = context.configHashes.get(key);
+  if (!pending) {
+    pending = compute();
+    context.configHashes.set(key, pending);
+  }
+  return pending;
+}
+
 function sharedGitignoreIndex(
   state: DiscoveryContext | undefined,
   cacheKey: string,
@@ -611,14 +664,15 @@ async function getSharedGitCandidates(
   root: string,
   logLevel: LogLevel | undefined,
   callbacks?: DiscoveryWorkCallbacks,
+  physicalRoot?: string,
 ): Promise<GitCandidateSet | null> {
   const state = context;
   const gitCache = context?.git;
-  if (!state) return await listGitCandidateFiles(root, logLevel, callbacks, gitCache);
+  if (!state) return await listGitCandidateFiles(root, logLevel, callbacks, gitCache, physicalRoot);
   const key = rootEntryKey(state, root);
   const cached = state.gitCandidatesByRoot.get(key);
   if (cached) return await cached;
-  const pending = deriveOrListGitCandidates(state, root, logLevel, callbacks);
+  const pending = deriveOrListGitCandidates(state, root, logLevel, callbacks, physicalRoot);
   state.gitCandidatesByRoot.set(key, pending);
   return await pending;
 }
@@ -628,10 +682,11 @@ async function deriveOrListGitCandidates(
   root: string,
   logLevel: LogLevel | undefined,
   callbacks: DiscoveryWorkCallbacks | undefined,
+  physicalRoot: string | undefined,
 ): Promise<GitCandidateSet | null> {
   const derived = await deriveNestedGitCandidates(context, root).catch(() => undefined);
   if (derived !== undefined) return derived;
-  return await listGitCandidateFiles(root, logLevel, callbacks, context.git);
+  return await listGitCandidateFiles(root, logLevel, callbacks, context.git, physicalRoot);
 }
 
 /**
@@ -1154,18 +1209,20 @@ async function findGitIgnoreSources(
  * Enumerate candidate project files through Git, or `null` when Git cannot answer.
  *
  * Tracked plus untracked-but-not-ignored files are Git candidates. Submodule files retain
- * their own repository boundary, and source roots cover logical and physical aliases.
+ * their own repository boundary, and source roots cover logical and physical aliases. A caller that already
+ * resolved the real path of `root` passes it as `physicalRoot`, so the root is resolved once.
  */
 async function listGitCandidateFiles(
   root: string,
   logLevel: LogLevel | undefined,
   opts?: DiscoveryWorkCallbacks,
   gitCache?: GitDiscoveryCache,
+  physicalRoot?: string,
 ): Promise<GitCandidateSet | null> {
   let gitListStart: number | undefined;
   let gitIgnoreStart: number | undefined;
   try {
-    const realRoot = normalizePath(await fsp.realpath(root));
+    const realRoot = normalizePath(physicalRoot ?? (await fsp.realpath(root)));
     const gitRoot = (await isGitRepo(root, gitCache)) ? root : realRoot;
     if (!(await isGitRepo(gitRoot, gitCache))) return null;
     if (await isGitProjectRootIgnored(realRoot, gitCache)) return null;
@@ -1278,6 +1335,45 @@ export async function listProjectFilesWithGitCandidates(
   return await listProjectFilesInternal(projectRoot, patterns, options);
 }
 
+/**
+ * Whether a discovery of `root` wants the Git ignore rules of the repository that holds `root`, which Git applies while
+ * it lists: it does not turn them off, and any ignore root it names is the scan root.
+ */
+export function wantsGitIgnoreRules(
+  root: string,
+  discovery: Pick<ProjectFileDiscoveryOptions, "useGitignore" | "gitignoreRoot"> | undefined,
+): boolean {
+  if (discovery?.useGitignore === false) return false;
+  return discovery?.gitignoreRoot === undefined || fileIdentityKey(discovery.gitignoreRoot) === fileIdentityKey(root);
+}
+
+/**
+ * Whether a discovery of `projectRoot` takes its candidates from Git's listing, as `loadDiscoveryIgnoreState` decides:
+ * it wants the Git ignore rules of the repository that holds the root, and Git answered for the root. Only then is a
+ * file that the listing lacks a file the discovery would lack. Any other discovery scans the file system with its own
+ * `.gitignore` matcher, and lists the files that Git's exclude files hide or that lie below an ignored scan root.
+ *
+ * Git's answer for the root is the operation's own: `context` memoizes it for the configuration hash and for every
+ * discovery, so an update or a session load that hashed the configuration asks Git nothing more. An operation that did
+ * not (a bare file listing) asks once, and only once an indexed file is missing from the listing it already read.
+ */
+export async function discoveryListsThroughGit(
+  context: ProjectDiscoveryContext,
+  projectRoot: string,
+  discovery: Pick<ProjectFileDiscoveryOptions, "useGitignore" | "gitignoreRoot"> | undefined,
+  logLevel?: LogLevel,
+): Promise<boolean> {
+  const root = path.resolve(projectRoot);
+  if (!wantsGitIgnoreRules(root, discovery)) return false;
+  // What Git already answered for the root in this operation is read for nothing, and "it cannot" ends the question.
+  const answered = context.gitCandidatesByRoot.get(rootEntryKey(context, root));
+  if (answered && (await answered) === null) return false;
+  // An aliased root is told apart by its real path, which a listing that Git has yet to give reuses.
+  const physicalRoot = await fsp.realpath(root);
+  if (fileIdentityKey(physicalRoot) !== fileIdentityKey(root)) return false;
+  return (await getSharedGitCandidates(context, root, logLevel, undefined, physicalRoot)) !== null;
+}
+
 async function loadDiscoveryIgnoreState(
   root: string,
   realRoot: string,
@@ -1302,10 +1398,7 @@ async function loadDiscoveryIgnoreState(
   // casing or drive-letter difference still names the same directory, and calling that a
   // mismatch would silently drop back to the slow scan this fast path exists to avoid.
   const scanRootKey = fileIdentityKey(root);
-  const gitignoreRootMatchesScanRoot =
-    options?.gitignoreRoot === undefined || fileIdentityKey(options.gitignoreRoot) === scanRootKey;
-  const attemptedGitCandidates =
-    useGitignore && gitignoreRootMatchesScanRoot && fileIdentityKey(realRoot) === scanRootKey;
+  const attemptedGitCandidates = wantsGitIgnoreRules(root, options) && fileIdentityKey(realRoot) === scanRootKey;
   const gitDiscoveryCallbacks: DiscoveryWorkCallbacks = {
     ...(options?.onDiscoveryProgress ? { onDiscoveryProgress: options.onDiscoveryProgress } : {}),
     ...(options?.onDiscoveryTiming ? { onDiscoveryTiming: options.onDiscoveryTiming } : {}),

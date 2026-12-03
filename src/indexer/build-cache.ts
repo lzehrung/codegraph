@@ -2,6 +2,7 @@ export {
   MANIFEST_VERSION,
   collectWorkspaceManifestDependencyEdges,
   computeConfigHash,
+  configHashChanged,
   loadManifest,
   normalizeIndexedFileInputs,
   normalizeIndexedFileInputsWithinRoot,

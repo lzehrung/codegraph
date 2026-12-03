@@ -1,11 +1,13 @@
 import fsp from "node:fs/promises";
 import path from "node:path";
-import { languageExtensionPatterns } from "../languages.js";
+import { languageExtensionPatterns, type LanguageExtensionMap } from "../languages.js";
 import {
+  configHashChanged,
   diffBuildOptions,
   gitSignatureBlobId,
   loadManifest,
   sanitizeManifestEntriesForRoot,
+  sanitizeManifestTransientFilesForRoot,
   type FileSignature,
   type IndexManifest,
   type ManifestFileEntry,
@@ -32,7 +34,9 @@ import {
   couldBeDirectorySymlink,
   createDiscoveredFileMatcher,
   createProjectDiscoveryContext,
+  discoveryListsThroughGit,
   filterDiscoveredProjectFileCandidates,
+  findSharedConfigHash,
   listProjectFilesWithGitCandidates,
   DEFAULT_PROJECT_PATTERNS,
   type ProjectFileDiscoveryOptions,
@@ -49,6 +53,8 @@ export type TrackedManifestFilePlan = {
   trackedFileList: string[];
   trackedFiles: Set<string>;
   deletedTrackedFiles: Set<string>;
+  /** The files that still exist and carry no Git signature: Git did not track them when they were indexed. */
+  unsignedFiles: string[];
 };
 
 /** Bound concurrent existence probes so warm builds don't stall the event loop. */
@@ -67,6 +73,36 @@ export async function probePathExistence(
     return [filePath, await pathExists(filePath)] as const;
   });
   return new Map(results);
+}
+
+/** A file's stat as the start of a manifest entry's `sig`: `${mtimeMs}:${size}`. */
+function statSignature(stat: { mtimeMs: number; size: number }): string {
+  return `${stat.mtimeMs}:${stat.size}`;
+}
+
+/** Whether a manifest entry's `sig` starts with `signature`: a strict signature appends the content hash. */
+function matchesStatSignature(sig: string, signature: string): boolean {
+  return sig === signature || sig.startsWith(`${signature}:`);
+}
+
+/**
+ * The stat signature (`${mtimeMs}:${size}`) of each unique path, read once with bounded concurrency; a path that cannot
+ * be read maps to null. One stat tells a caller that holds a manifest whether a path exists and whether it still
+ * matches the manifest (`findStaleOrUnseenManifestFiles`), where an existence probe and a later stat are two requests.
+ */
+export async function probePathSignatures(
+  paths: readonly string[],
+  concurrency: number = PATH_EXISTS_PROBE_CONCURRENCY,
+): Promise<Map<string, string | null>> {
+  const uniquePaths = Array.from(new Set(paths));
+  const results = await mapLimit(uniquePaths, concurrency, async (filePath) => {
+    try {
+      return [filePath, statSignature(await fsp.stat(filePath))] as const;
+    } catch {
+      return [filePath, null] as const;
+    }
+  });
+  return new Map<string, string | null>(results);
 }
 
 export function isMissingGitRevisionError(error: unknown): boolean {
@@ -99,14 +135,20 @@ export async function partitionTrackedManifestFiles(
   const existence = await probePathExistence(trackedFileList, concurrency);
   const trackedFiles = new Set<string>();
   const deletedTrackedFiles = new Set<string>();
+  const unsignedFiles: string[] = [];
   for (const file of trackedFileList) {
-    if (existence.get(file)) trackedFiles.add(file);
-    else deletedTrackedFiles.add(file);
+    if (!existence.get(file)) {
+      deletedTrackedFiles.add(file);
+      continue;
+    }
+    trackedFiles.add(file);
+    if (!trackedEntries[file]?.gitSig) unsignedFiles.push(file);
   }
   return {
     trackedFileList,
     trackedFiles,
     deletedTrackedFiles,
+    unsignedFiles,
   };
 }
 
@@ -507,28 +549,57 @@ export function collectDirectDependents(
   return dependents;
 }
 
-/** Apply full-build discovery rules to new Git candidates while preserving manifest and explicit-file membership. */
+/** The patterns a full discovery matches: the default ones, and the extensions the configuration maps to a language. */
+function discoveryPatterns(languageExtensions: LanguageExtensionMap | undefined): string[] {
+  const mapped = languageExtensionPatterns(languageExtensions);
+  return mapped.length ? [...DEFAULT_PROJECT_PATTERNS, ...mapped] : DEFAULT_PROJECT_PATTERNS;
+}
+
+/** The candidates that a full discovery lists: its patterns, ignore globs and Git ignore files decide. */
+async function discoveredCandidates(
+  projectRoot: string,
+  candidates: readonly string[],
+  opts: BuildOptions | undefined,
+  discoveryContext: ProjectDiscoveryContext | undefined,
+): Promise<Set<string>> {
+  return new Set(
+    await filterDiscoveredProjectFileCandidates(projectRoot, candidates, discoveryPatterns(opts?.languageExtensions), {
+      ...opts?.discovery,
+      ...(opts?.logLevel ? { logLevel: opts.logLevel } : {}),
+      ...(discoveryContext ? { discoveryContext } : {}),
+    }),
+  );
+}
+
+/**
+ * The manifest files whose membership in the project is proven: discovery listed them when it indexed them. A transient
+ * file is the exception, a file that a caller named although discovery did not list it: it stays only while discovery
+ * lists it again (`transientFiles`).
+ */
+export function provenMembership(
+  trackedEntries: Readonly<Record<string, ManifestFileEntry>>,
+  transientFiles?: ReadonlySet<string>,
+): (file: string) => boolean {
+  return (file) => Object.hasOwn(trackedEntries, file) && !transientFiles?.has(file);
+}
+
+/**
+ * Apply full-build discovery rules to new Git candidates while preserving manifest and explicit-file membership.
+ * `listedOnly` names the manifest files that stay only while discovery lists them: the transient files, which a caller
+ * named although discovery did not list them.
+ */
 export async function filterIncrementalDiscoveryCandidates(
   projectRoot: string,
   files: readonly string[],
   trackedEntries: Record<string, ManifestFileEntry>,
   opts: BuildOptions | undefined,
   discoveryContext?: ProjectDiscoveryContext,
+  listedOnly?: ReadonlySet<string>,
 ): Promise<string[]> {
-  const newCandidates = Array.from(new Set(files.filter((file) => !Object.hasOwn(trackedEntries, file))));
-  const discoveredFiles = new Set(
-    await filterDiscoveredProjectFileCandidates(
-      projectRoot,
-      newCandidates,
-      [...DEFAULT_PROJECT_PATTERNS, ...languageExtensionPatterns(opts?.languageExtensions)],
-      {
-        ...opts?.discovery,
-        ...(opts?.logLevel ? { logLevel: opts.logLevel } : {}),
-        ...(discoveryContext ? { discoveryContext } : {}),
-      },
-    ),
-  );
-  return files.filter((file) => Object.hasOwn(trackedEntries, file) || discoveredFiles.has(file));
+  const staysWithoutDiscovery = provenMembership(trackedEntries, listedOnly);
+  const newCandidates = Array.from(new Set(files.filter((file) => !staysWithoutDiscovery(file))));
+  const discoveredFiles = await discoveredCandidates(projectRoot, newCandidates, opts, discoveryContext);
+  return files.filter((file) => staysWithoutDiscovery(file) || discoveredFiles.has(file));
 }
 
 /** Prefer Git content identity; an unchanged untracked file can gain its first Git signature after staging. */
@@ -572,9 +643,38 @@ export async function collectGitManifestChangeCandidates(
   return candidates;
 }
 
+const NO_FILES: ReadonlySet<string> = new Set();
+
+/**
+ * The paths of `untracked` that `isProven` holds and that only a mapped extension makes eligible: the default patterns
+ * alone leave them out of the listing.
+ */
+function findProvenMappedFiles(
+  projectRoot: string,
+  discovery: ProjectFileDiscoveryOptions | undefined,
+  untracked: readonly string[],
+  languageExtensions: LanguageExtensionMap | undefined,
+  isProven: ((file: string) => boolean) | undefined,
+): ReadonlySet<string> {
+  if (!isProven || !languageExtensionPatterns(languageExtensions).length) return NO_FILES;
+  const matchesDefaults = createDiscoveredFileMatcher(
+    projectRoot,
+    discovery?.globRoot ?? projectRoot,
+    DEFAULT_PROJECT_PATTERNS,
+    discovery,
+  );
+  return new Set(untracked.filter((file) => isProven(file) && !matchesDefaults(file)));
+}
+
 /**
  * List new, untracked files that Git sees but the manifest does not yet know about,
- * filtered to the same discovery patterns/ignores a full scan would apply.
+ * filtered to the same discovery patterns/ignores a full scan would apply. That includes the extensions
+ * `languageExtensions` maps to a language: a file with one that this listing dropped would never reach an update, so a
+ * file that an ignore rule stopped hiding would stay out of the index. A path that `isProven` holds (see
+ * `provenMembership`) and that only such an extension makes eligible is not screened again: the manifest holds it, and
+ * the listing without mapped extensions never paid for a screening. It stays in the listing, as every untracked file
+ * does: an update compares its stat with the manifest's, the only way to see that an untracked file changed. A path
+ * that is new, or that the manifest holds although discovery did not list it, is screened with the mapped extensions.
  *
  * Modified and deleted tracked files are detected via Git diffs, manifest/blob reconciliation and per-file
  * signature checks. A file that was just created and never committed or staged has none of those signals.
@@ -591,6 +691,8 @@ export async function listUntrackedProjectFiles(
   discovery: ProjectFileDiscoveryOptions | undefined,
   gitAvailable: boolean,
   discoveryContext?: ProjectDiscoveryContext,
+  languageExtensions?: LanguageExtensionMap,
+  isProven?: (file: string) => boolean,
 ): Promise<string[]> {
   if (!gitAvailable) return [];
   const context = discoveryContext ?? createProjectDiscoveryContext(projectRoot);
@@ -599,10 +701,13 @@ export async function listUntrackedProjectFiles(
     respectGitignore: discovery?.useGitignore !== false,
     discoveryCache: context.git,
   });
-  return filterDiscoveredProjectFileCandidates(projectRoot, untracked, DEFAULT_PROJECT_PATTERNS, {
-    ...discovery,
-    discoveryContext: context,
-  });
+  const patterns = discoveryPatterns(languageExtensions);
+  const screening = { ...discovery, discoveryContext: context };
+  const proven = findProvenMappedFiles(projectRoot, discovery, untracked, languageExtensions, isProven);
+  if (!proven.size) return filterDiscoveredProjectFileCandidates(projectRoot, untracked, patterns, screening);
+  const unproven = untracked.filter((file) => !proven.has(file));
+  const screened = new Set(await filterDiscoveredProjectFileCandidates(projectRoot, unproven, patterns, screening));
+  return untracked.filter((file) => proven.has(file) || screened.has(file));
 }
 
 /** What a full listing reaches through symlinks, against what the manifest indexed. */
@@ -804,7 +909,7 @@ export async function reconcileLinkedFiles(args: {
   let watched: readonly string[] = [];
   const files = await listProjectFilesWithGitCandidates(
     args.projectRoot,
-    [...DEFAULT_PROJECT_PATTERNS, ...languageExtensionPatterns(args.opts?.languageExtensions)],
+    discoveryPatterns(args.opts?.languageExtensions),
     {
       ...args.opts?.discovery,
       ...(args.opts?.logLevel ? { logLevel: args.opts.logLevel } : {}),
@@ -880,12 +985,153 @@ export async function reconcileListedFiles(args: {
   return { files: [], retiredFiles: Array.from(new Set([...unreached, ...rejected, ...unlisted])), links: record };
 }
 
+/** What lists the project now, as far as it can say that an indexed file left it. */
+export type FileListing = {
+  /** Whether the listing holds `file`, spelled exactly so. */
+  holds: (file: string) => boolean;
+  /** Every listed path as the listing spells it. Read only when a difference in case could explain a gap. */
+  paths: () => Iterable<string>;
+  /** Whether a file that the listing lacks is a file that a full discovery lacks. Asked only once a file is lacking. */
+  isAuthoritative: () => Promise<boolean>;
+};
+
+/**
+ * Git's listing of the worktree, which an update reads for its untracked files (`listGitWorktreeSignals`). It names a
+ * submodule by one path and nothing inside it, and it says nothing of a discovery that scans the file system (an
+ * ignored scan root, a gitignore root elsewhere): `context` holds the operation's own answer to which one the discovery
+ * takes (`discoveryListsThroughGit`).
+ */
+export function gitWorktreeListing(
+  signals: GitWorktreeSignals,
+  projectRoot: string,
+  discovery: ProjectFileDiscoveryOptions | undefined,
+  context: ProjectDiscoveryContext,
+  logLevel?: BuildOptions["logLevel"],
+): FileListing {
+  return {
+    // The untracked paths come first: an indexed file without a Git signature is one, so the tracked paths stay unread.
+    holds: (file) => signals.isUntracked(file) || signals.isCurrentSpelling(file),
+    paths: signals.listedFiles,
+    isAuthoritative: () => discoveryListsThroughGit(context, projectRoot, discovery, logLevel),
+  };
+}
+
+/** The listing of a full discovery that an update ran itself: it lists what discovery lists. */
+export function discoveredListing(files: readonly string[]): FileListing {
+  let listed: ReadonlySet<string> | undefined;
+  return {
+    holds: (file) => (listed ??= new Set(files)).has(file),
+    paths: () => files,
+    isAuthoritative: () => Promise.resolve(true),
+  };
+}
+
+/**
+ * Whether the listing holds a directory above `file` as one path. Git lists a submodule that way and names none of the
+ * files inside it, which only the submodule's own repository lists.
+ */
+function isInsideListedEntry(file: string, rootPrefix: string, listing: FileListing): boolean {
+  let directory = path.posix.dirname(file);
+  while (directory.startsWith(rootPrefix)) {
+    if (listing.holds(directory)) return true;
+    directory = path.posix.dirname(directory);
+  }
+  return false;
+}
+
+/**
+ * Indexed files that exist but that the listing no longer holds. An ignore file inside an untracked directory can hide
+ * every file the directory holds, and no remaining candidate has that ignore file on its ancestor chain, so the
+ * configuration hash never names it (an ignore file beside a candidate does change the hash). A full discovery would
+ * not list these files, and the manifest cannot say which importers lost them as targets.
+ *
+ * A file that was tracked when it was indexed carries a Git signature, and a tracked file stays listed, so only the
+ * files without one are looked up: an update of a project whose indexed files are all tracked reads nothing, and one
+ * with an untracked file asks one set lookup for it. The files a symlink reached, the transient files, the files the
+ * caller names, and the files inside a submodule are not the listing's to hold.
+ */
+export async function findIndexedFilesNoLongerListed(args: {
+  projectRoot: string;
+  /** The indexed files that exist and carry no Git signature (`partitionTrackedManifestFiles`). */
+  unsignedFiles: readonly string[];
+  /** What lists the project now; undefined when this update read none, as when it reuses a plan's reconciliation. */
+  listing: FileListing | undefined;
+  manifest: Pick<IndexManifest, "symlinks" | "transientFiles">;
+  /** Files the caller asked for by name, which discovery does not have to list. */
+  requestedFiles?: readonly string[];
+}): Promise<string[]> {
+  const { listing } = args;
+  if (!listing || !args.unsignedFiles.length) return [];
+  const lacking = args.unsignedFiles.filter((file) => !listing.holds(file));
+  if (!lacking.length) return [];
+  const notListedByDesign = new Set(
+    [
+      ...findLinkedManifestEntries(lacking, args.manifest.symlinks ?? []),
+      ...(args.manifest.transientFiles ?? []),
+      ...(args.requestedFiles ?? []),
+    ].map(fileIdentityKey),
+  );
+  const root = normalizePath(path.resolve(args.projectRoot));
+  const rootPrefix = root.endsWith("/") ? root : `${root}/`;
+  const unlisted = lacking.filter(
+    (file) => !notListedByDesign.has(fileIdentityKey(file)) && !isInsideListedEntry(file, rootPrefix, listing),
+  );
+  if (!unlisted.length || !(await listing.isAuthoritative())) return [];
+  // Only now can the listing's spelling matter: a directory renamed in case outside Git leaves a file spelled one way in
+  // the manifest and another in the listing, and it is still listed.
+  const listedKeys = new Set(Array.from(listing.paths(), fileIdentityKey));
+  return unlisted.filter((file) => !listedKeys.has(fileIdentityKey(file)));
+}
+
+/**
+ * The transient files that a full discovery does not list. A caller named a transient file and discovery did not list
+ * it: an ignore rule hid it. A plan for a caller that names no file keeps it only while discovery lists it. Git reports
+ * no change for a tracked file that stays as it was, so neither a rule that stopped hiding it nor one that still does
+ * shows in Git's diff: only asking discovery says.
+ *
+ * Git lists an untracked file only while no rule hides it, so the listing says at once which of those discovery lacks:
+ * `findIndexedFilesNoLongerListed` looks up the files it is given, and Git lists every tracked file, so giving it all
+ * the transient files finds only the untracked ones a rule hides. Discovery's own filter decides for the rest. Without
+ * a transient file nothing is asked.
+ */
+async function findExcludedTransientFiles(args: {
+  projectRoot: string;
+  /** The transient files that exist. */
+  transientFiles: readonly string[];
+  listing: FileListing;
+  symlinks: string[];
+  opts: BuildOptions | undefined;
+  context: ProjectDiscoveryContext;
+}): Promise<Set<string>> {
+  const { transientFiles } = args;
+  if (!transientFiles.length) return new Set();
+  const unlisted = new Set(
+    await findIndexedFilesNoLongerListed({
+      projectRoot: args.projectRoot,
+      // Not the check's "files without a Git signature": a tracked file is always listed, so it is never named.
+      unsignedFiles: transientFiles,
+      listing: args.listing,
+      manifest: { symlinks: args.symlinks },
+    }),
+  );
+  const candidates = transientFiles.filter((file) => !unlisted.has(file));
+  const discovered = await discoveredCandidates(args.projectRoot, candidates, args.opts, args.context);
+  return new Set(transientFiles.filter((file) => !discovered.has(file)));
+}
+
+/** `files` without the excluded ones; the same array when nothing is excluded. */
+function withoutFiles(files: string[], excluded: ReadonlySet<string>): string[] {
+  return excluded.size ? files.filter((file) => !excluded.has(file)) : files;
+}
+
 /**
  * What the untracked listing's Git child reports about tracked files: those Git cannot compare, and each path's
  * spelling. Each is read on first use.
  */
 export type GitWorktreeSignals = {
   flaggedFiles: () => readonly string[];
+  /** Whether the listing names `file` as an untracked path, which needs no tracked path read. */
+  isUntracked: (file: string) => boolean;
   isCurrentSpelling: (file: string) => boolean;
   /** Every tracked and untracked path as the listing spells it. */
   listedFiles: () => Iterable<string>;
@@ -913,6 +1159,7 @@ export async function listGitWorktreeSignals(
   const untracked = new Set(listing.untracked);
   return {
     flaggedFiles: () => listing.flaggedFiles?.() ?? [],
+    isUntracked: (file) => untracked.has(file),
     isCurrentSpelling: (file) => !!listing.trackedPaths?.().has(file) || untracked.has(file),
     listedFiles: () => listedPaths(listing.trackedPaths?.(), untracked),
   };
@@ -921,20 +1168,22 @@ export async function listGitWorktreeSignals(
 /**
  * Files the manifest has not seen, or whose current stat differs from the manifest's `mtime:size` signature. A file
  * that cannot be read counts as stale. Non-strict signatures are `${mtimeMs}:${size}`; strict ones append the content
- * hash, so either form matches when the stat prefix does.
+ * hash, so either form matches when the stat prefix does. `signatures` holds the stats that a caller read already
+ * (`probePathSignatures`): a file in it costs no request here.
  */
 export async function findStaleOrUnseenManifestFiles(
   files: readonly string[],
   trackedEntries: Record<string, ManifestFileEntry>,
   concurrency: number = PATH_EXISTS_PROBE_CONCURRENCY,
+  signatures?: ReadonlyMap<string, string | null>,
 ): Promise<string[]> {
   const stale = await mapLimit([...files], concurrency, async (file) => {
     const entry = trackedEntries[file];
     if (!entry?.sig) return true;
+    const known = signatures?.get(file);
+    if (known !== undefined) return known === null || !matchesStatSignature(entry.sig, known);
     try {
-      const stat = await fsp.stat(file);
-      const prefix = `${stat.mtimeMs}:${stat.size}`;
-      return entry.sig !== prefix && !entry.sig.startsWith(`${prefix}:`);
+      return !matchesStatSignature(entry.sig, statSignature(await fsp.stat(file)));
     } catch {
       return true;
     }
@@ -1228,7 +1477,9 @@ export function canUseIncrementalDiscoveryFastPath(gitAvailable: boolean, cacheS
  * Resolve the current project file list from the on-disk manifest plus a cheap Git
  * reconciliation, without building or parsing anything. Returns `null` whenever the
  * fast path cannot be trusted to be complete: no manifest yet, a discovery-option
- * change since the manifest was written, no Git repository, `--cache-strict`, or a
+ * change since the manifest was written, an ignore configuration that the caller's
+ * operation hashed and that differs from the manifest's, an indexed file that Git's
+ * listing no longer holds, no Git repository, `--cache-strict`, or a
  * Git command failure (most commonly a manifest commit that no longer exists, e.g.
  * after a rebase or shallow-clone gc). Callers must fall back to a full
  * `listProjectFiles()` scan when this returns `null`.
@@ -1263,8 +1514,17 @@ export async function resolveIncrementalFilePlan(
 
   try {
     const trackedEntries = sanitizeManifestEntriesForRoot(projectRoot, manifest.files);
+    const manifestTransient = new Set(
+      sanitizeManifestTransientFilesForRoot(projectRoot, projectRoot, manifest.transientFiles),
+    );
     const context = discoveryContext ?? createProjectDiscoveryContext(projectRoot);
-    const { trackedFiles } = await partitionTrackedManifestFiles(trackedEntries);
+    // A changed ignore file, Git exclude file, or root manifest moves what a full listing holds in ways the manifest
+    // cannot show, and a build in that state discovers the project again: so does this plan. Hashing the configuration
+    // costs a full Git candidate listing, so only an operation that hashes it anyway (a session load, a freshness scan,
+    // the lifecycle status) compares it here. A bare file listing reads the two Git children it always did.
+    const operationConfigHash = findSharedConfigHash(context, projectRoot);
+    if (operationConfigHash && configHashChanged(manifest, await operationConfigHash)) return null;
+    const { trackedFiles, unsignedFiles } = await partitionTrackedManifestFiles(trackedEntries);
 
     // Diff against the working tree, not just the current commit: a file that was
     // `git add`ed but never committed is neither in the manifest (not yet indexed) nor
@@ -1281,7 +1541,14 @@ export async function resolveIncrementalFilePlan(
         includeHiddenSubmoduleChanges: true,
         discoveryCache: context.git,
       }),
-      listUntrackedProjectFiles(projectRoot, opts?.discovery, true, context),
+      listUntrackedProjectFiles(
+        projectRoot,
+        opts?.discovery,
+        true,
+        context,
+        opts?.languageExtensions,
+        provenMembership(trackedEntries, manifestTransient),
+      ),
       collectGitManifestChangeCandidates(projectRoot, trackedEntries, context, manifest),
       listGitWorktreeSignals(projectRoot, opts?.discovery, context),
     ]);
@@ -1304,7 +1571,30 @@ export async function resolveIncrementalFilePlan(
       opts,
       context,
     });
+    // An ignore file that no remaining candidate has above it hides files without changing that hash: the listing that
+    // names the untracked files no longer holds them. A file the listing spells another way (a case-only rename) is
+    // retired above, and is no file that the listing lost.
+    const respelledFiles = new Set(hidden.retiredTrackedFiles);
+    const listing = gitWorktreeListing(signals, projectRoot, opts?.discovery, context, opts?.logLevel);
+    const unlisted = await findIndexedFilesNoLongerListed({
+      projectRoot,
+      unsignedFiles: respelledFiles.size ? unsignedFiles.filter((file) => !respelledFiles.has(file)) : unsignedFiles,
+      listing,
+      manifest,
+    });
+    if (unlisted.length) return null;
     for (const file of hidden.retiredTrackedFiles) trackedFiles.delete(file);
+    // A transient file is one that a caller named and discovery did not list. This plan names no file, so it keeps such
+    // a file only while discovery lists it, whether Git's diff names the file (an edited one) or not.
+    const excludedTransient = await findExcludedTransientFiles({
+      projectRoot,
+      transientFiles: Array.from(manifestTransient).filter((file) => trackedFiles.has(file)),
+      listing,
+      symlinks: manifest.symlinks ?? [],
+      opts,
+      context,
+    });
+    for (const file of excludedTransient) trackedFiles.delete(file);
     const gitDiffFiles = await filterIncrementalDiscoveryCandidates(
       projectRoot,
       [...new Set([...diff.files, ...manifestCandidates])].filter((file) => !hidden.droppedSpellings.has(file)),
@@ -1312,7 +1602,7 @@ export async function resolveIncrementalFilePlan(
       opts,
       context,
     );
-    const workingTreeDiffFiles = [...new Set([...gitDiffFiles, ...hidden.files])];
+    const workingTreeDiffFiles = withoutFiles([...new Set([...gitDiffFiles, ...hidden.files])], excludedTransient);
 
     const candidatePaths = [...workingTreeDiffFiles, ...untrackedFiles];
     const existence = candidatePaths.length ? await probePathExistence(candidatePaths) : new Map<string, boolean>();
@@ -1340,7 +1630,7 @@ export async function resolveIncrementalFilePlan(
       workingTreeDiffFiles,
       untrackedFiles,
       retiredTrackedFiles: hidden.retiredTrackedFiles,
-      hiddenChangeFiles: hidden.files,
+      hiddenChangeFiles: withoutFiles(hidden.files, excludedTransient),
       linkedFiles: linked.files,
     };
   } catch {
