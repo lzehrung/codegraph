@@ -11,6 +11,7 @@ import {
   externalSpecifierMatchesAddedStem,
   tsconfigAliasMappedTails,
   listUntrackedProjectFiles,
+  provenMembership,
   resolveIncrementalFileList,
   resolveIncrementalFilePlan,
 } from "../src/indexer/incremental-plan.js";
@@ -112,6 +113,67 @@ describe("listUntrackedProjectFiles", () => {
       expect(normalized).toContain(`${root.replace(/\\/g, "/")}/fresh.ts`);
       expect(normalized.some((file) => file.endsWith("/notes.txt"))).toBe(false);
       expect(normalized.some((file) => file.endsWith("/tracked.ts"))).toBe(false);
+    } finally {
+      await fs.rm(root, { recursive: true, force: true });
+    }
+  });
+
+  it("finds a new file whose extension the configuration maps to a language, and only when it is mapped", async () => {
+    const root = await mkTmpDir("codegraph-untracked-project-files-mapped-");
+    try {
+      git(root, ["init"]);
+      git(root, ["config", "user.email", "tests@example.com"]);
+      git(root, ["config", "user.name", "Tests"]);
+      await fs.writeFile(path.join(root, "tracked.ts"), "export const tracked = 1;\n", "utf8");
+      git(root, ["add", "."]);
+      git(root, ["commit", "-m", "base"]);
+
+      await fs.writeFile(path.join(root, "fresh.custom"), "export const fresh = 1;\n", "utf8");
+      const listed = async (languageExtensions?: Record<string, string>): Promise<string[]> =>
+        (await listUntrackedProjectFiles(root, undefined, true, undefined, languageExtensions)).map((file) =>
+          normalizePath(path.relative(root, file)),
+        );
+
+      expect(await listed()).toEqual([]);
+      expect(await listed({ ".other": "ts" })).toEqual([]);
+      expect(await listed({ ".custom": "ts" })).toEqual(["fresh.custom"]);
+    } finally {
+      await fs.rm(root, { recursive: true, force: true });
+    }
+  });
+
+  it("lists a mapped file that the manifest proves a member of without screening it, and screens every other file", async () => {
+    const root = await mkTmpDir("codegraph-untracked-project-files-proven-");
+    try {
+      git(root, ["init"]);
+      git(root, ["config", "user.email", "tests@example.com"]);
+      git(root, ["config", "user.name", "Tests"]);
+      await fs.writeFile(path.join(root, "tracked.ts"), "export const tracked = 1;\n", "utf8");
+      git(root, ["add", "."]);
+      git(root, ["commit", "-m", "base"]);
+
+      const names = ["known.custom", "transient.custom", "fresh.custom", "known.ts"];
+      for (const name of names) await fs.writeFile(path.join(root, name), "export const value = 1;\n", "utf8");
+      const indexed = (name: string): string => normalizePath(path.resolve(root, name));
+      const proven = provenMembership(
+        {
+          [indexed("known.custom")]: entry([]),
+          [indexed("transient.custom")]: entry([]),
+          [indexed("known.ts")]: entry([]),
+        },
+        new Set([indexed("transient.custom")]),
+      );
+      const screen = vi.spyOn(projectFilesModule, "filterDiscoveredProjectFileCandidates");
+      const relative = (files: readonly string[]): string[] =>
+        files.map((file) => normalizePath(path.relative(root, file))).sort();
+
+      const files = await listUntrackedProjectFiles(root, undefined, true, undefined, { ".custom": "ts" }, proven);
+
+      // A transient entry proves nothing: discovery did not list the file when it was indexed. A file with a built-in
+      // extension was screened before, and stays screened. A proven file stays in the list without a screening: an update
+      // compares its stat with the manifest's, the only way to find that an untracked file changed.
+      expect(relative(screen.mock.calls[0]![1])).toEqual(["fresh.custom", "known.ts", "transient.custom"]);
+      expect(relative(files)).toEqual(["fresh.custom", "known.custom", "known.ts", "transient.custom"]);
     } finally {
       await fs.rm(root, { recursive: true, force: true });
     }

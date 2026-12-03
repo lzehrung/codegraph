@@ -1,0 +1,1 @@
+Caches written before warm builds re-resolved the importers of a file that an ignore rule hides can hold stale bindings and file graph edges that still name it.

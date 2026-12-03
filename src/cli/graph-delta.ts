@@ -29,8 +29,13 @@ function formatGraphDeltaReport(delta: GraphDeltaReport): string {
   const lines: string[] = [];
   lines.push("Graph delta");
   lines.push(`Changed files: ${delta.changedFiles.length}`);
-  lines.push(`Added edges: ${delta.added.length}`);
-  lines.push(`Removed edges: ${delta.removed.length}`);
+  if (delta.requiresFullGraph) {
+    // The edge lists are empty because the edges cannot be listed, not because none moved.
+    lines.push("Full graph reload required: this delta cannot be applied incrementally.");
+  } else {
+    lines.push(`Added edges: ${delta.added.length}`);
+    lines.push(`Removed edges: ${delta.removed.length}`);
+  }
   if (delta.changedFiles.length) {
     lines.push("", "Files:");
     for (const file of delta.changedFiles) lines.push(`- ${file}`);

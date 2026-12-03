@@ -83,6 +83,25 @@ describe("call-form coverage report: multiple cells per language and call form",
   });
 });
 
+describe("call-form coverage report: moved-declaration coverage", () => {
+  const moved = { files: { "lib/a.go": "package a\n" }, expected: { file: "lib/a.go", line: 1, token: "a" } };
+
+  it("lists every cell of a language that runs the moved check, and counts the language once", () => {
+    const cells = [
+      { ...fakeCell("go/bare-call", false), moved },
+      { ...fakeCell("go/qualified-call", false, "qualified-call"), moved },
+      fakeCell("go/static-receiver", false, "static-receiver"),
+    ];
+
+    const rendered = renderCallFormReport(cells, {});
+
+    const row = rendered.split("\n").find((line) => line.startsWith("| Go ") && line.includes("go/bare-call"));
+    expect(row).toContain("`go/bare-call`, `go/qualified-call`");
+    expect(row).not.toContain("go/static-receiver");
+    expect(rendered).toMatch(/^1 of \d+ languages run the moved-declaration check\.$/m);
+  });
+});
+
 describe("call-form coverage: every language/form pair has exactly one source", () => {
   it("has no problems for the real cell tables and omission lists", () => {
     expect(findCoverageProblems(ALL_CELLS, OMISSIONS_BY_LANGUAGE)).toEqual([]);

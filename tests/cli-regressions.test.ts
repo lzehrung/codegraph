@@ -12,6 +12,7 @@ import { captureCli, runCliOrThrow, runTsxScriptOrThrow } from "./helpers/cli.js
 import { copyFixtureSubset, createTwoCommitCycleProject, mkTmpDir, readOnlySamplePath } from "./helpers/filesystem.js";
 import { decompactFileGraph, type CompactFileGraphPayload } from "./helpers/compact-graph.js";
 import { cacheRoot } from "../src/indexer/build-cache/location.js";
+import { clearMemoryCache } from "../src/indexer/build-cache.js";
 
 const sourceCliPath = path.resolve(process.cwd(), "src", "cli.ts");
 
@@ -685,6 +686,54 @@ describe("CLI regressions", () => {
     expect(stdout).toContain("Removed edges:");
     expect(stdout).toContain("Files:");
     expect(stdout).not.toContain("\n\n\n");
+  });
+
+  it("graph-delta says a full graph reload is required when an ignore rule changes which files the project has", async () => {
+    const tmpDir = await fsp.mkdtemp(path.join(os.tmpdir(), "dg-cli-graph-delta-reload-"));
+    try {
+      await fsp.mkdir(path.join(tmpDir, "dynamic"), { recursive: true });
+      await fsp.writeFile(path.join(tmpDir, "main.cpp"), "import shapes;\nint probe() { return area(); }\n", "utf8");
+      await fsp.writeFile(
+        path.join(tmpDir, "dynamic", "shapes.cppm"),
+        "export module shapes;\nexport int area() { return 1; }\n",
+        "utf8",
+      );
+      git(tmpDir, ["init"]);
+      git(tmpDir, ["add", "."]);
+      git(tmpDir, ["commit", "-m", "base"]);
+      // The CLI names every file it discovers, so a delta lists those files whether or not they changed.
+      const graphDelta = async (...flags: string[]): Promise<string> => {
+        clearMemoryCache();
+        return await runCliCommand(["graph-delta", "--root", tmpDir, "--cache", "disk", ...flags]);
+      };
+      await graphDelta();
+
+      // `main.cpp` is unchanged, and the module it imports leaves the project, so no list of edges can describe the change.
+      await fsp.writeFile(path.join(tmpDir, ".gitignore"), "dynamic/shapes.cppm\n", "utf8");
+      const pretty = await graphDelta();
+      expect(pretty).toContain("Graph delta");
+      expect(pretty).toContain("Changed files: 1");
+      expect(pretty).toContain("Full graph reload required");
+      expect(pretty).not.toContain("Added edges:");
+      expect(pretty).not.toContain("Removed edges:");
+
+      await fsp.rm(path.join(tmpDir, ".gitignore"));
+      expect(JSON.parse(await graphDelta("--json"))).toStrictEqual({
+        changedFiles: ["dynamic/shapes.cppm", "main.cpp"],
+        added: [],
+        removed: [],
+        requiresFullGraph: true,
+      });
+
+      // Nothing moved: a delta that can be applied omits the field.
+      expect(JSON.parse(await graphDelta("--json"))).toStrictEqual({
+        changedFiles: ["dynamic/shapes.cppm", "main.cpp"],
+        added: [],
+        removed: [],
+      });
+    } finally {
+      await fsp.rm(tmpDir, { recursive: true, force: true });
+    }
   });
 
   it("graph rejects scan globs combined with git-head alone when sqlite output is requested", async () => {

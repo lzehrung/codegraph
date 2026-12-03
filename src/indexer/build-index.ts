@@ -101,6 +101,7 @@ import {
   diskModuleCacheExists,
   collectWorkspaceManifestDependencyEdges,
   computeConfigHash,
+  configHashChanged,
   diffBuildOptions,
   fileSignature,
   fileSignatureFromSource,
@@ -200,18 +201,23 @@ import {
   tsconfigAliasMappedTails,
   isMissingGitRevisionError,
   listUntrackedProjectFiles,
+  findIndexedFilesNoLongerListed,
   collectGitManifestChangeCandidates,
-  findLinkedManifestEntries,
+  discoveredListing,
+  gitWorktreeListing,
   findRespelledTrackedFiles,
   findStaleOrUnseenManifestFiles,
   listGitWorktreeSignals,
+  provenMembership,
   manifestFileSignatureMatches,
   filterIncrementalDiscoveryCandidates,
   partitionTrackedManifestFiles,
   probePathExistence,
+  probePathSignatures,
   reconcileGitHiddenChanges,
   reconcileLinkedFiles,
   reconcileListedFiles,
+  type FileListing,
   type GitWorktreeSignals,
   type LinkedFilesPlan,
 } from "./incremental-plan.js";
@@ -605,9 +611,13 @@ function primeReusedFileFacts(file: string, mod: ModuleIndex, opts: BuildOptions
 }
 
 /**
- * Files that have a cached row, are not in the build, and no longer exist.
+ * Files that have a cached row, are not in the build, and left the project.
  * A deleted file leaves no cache miss, so a later restoration could look like a hit instead of an addition.
- * The existence probe separates deleted files from files outside the build scope.
+ *
+ * A build that lists the whole project holds every file a cold build would list, so a row it lacks is a file that left
+ * the project: deleted, hidden by an ignore rule, or no longer reached by a symlink. Each stops being a resolution
+ * target for the declaration languages, and a later return counts as an addition. A build over an explicit file list
+ * omits files without retiring them, so an existence probe separates its deleted files from the files outside it.
  * The manifest path does not need this: the manifest lists the previous files.
  */
 async function collectNoManifestDeletedFiles(args: {
@@ -615,9 +625,8 @@ async function collectNoManifestDeletedFiles(args: {
   projectRoot: string;
   opts: BuildOptions | undefined;
   concurrency: number;
-  includeNonDeclarationFiles: boolean;
-  /** Symlinks of a listing that holds the whole project: a row below one that the listing lacks is no longer a file. */
-  links: readonly string[];
+  /** Whether the build lists the whole project (full discovery or a declared project scope). */
+  listsWholeProject: boolean;
 }): Promise<Array<{ file: string; languageId: string | undefined; mod: ModuleIndex | null }>> {
   const live = new Set(args.files.map(fileIdentityKey));
   const rows = new Map<string, string>();
@@ -638,28 +647,27 @@ async function collectNoManifestDeletedFiles(args: {
     if (live.has(key)) continue;
     const languageId = supportForFileWithoutHeaderSample(file, args.opts?.languageExtensions)?.id;
     const isDeclarationFile = languageId && DECLARATION_RESOLVED_IMPORT_LANGUAGES.has(languageId);
-    if (!args.includeNonDeclarationFiles && !isDeclarationFile) continue;
+    if (!args.listsWholeProject && !isDeclarationFile) continue;
     candidates.push({ file, languageId });
   }
   if (!candidates.length) return [];
-  // A file a symlink no longer reaches can still exist: its link now points outside the root.
-  const unreached = new Set(
-    findLinkedManifestEntries(
-      candidates.map((candidate) => candidate.file),
-      args.links,
-    ),
-  );
-  const existence = await probePathExistence(
-    candidates.filter((candidate) => !unreached.has(candidate.file)).map((candidate) => candidate.file),
+  const withRow = (candidate: { file: string; languageId: string | undefined }) => ({
+    file: candidate.file,
+    languageId: candidate.languageId,
+    mod: peekCachedModule(args.projectRoot, candidate.file, args.opts)?.mod ?? null,
+  });
+  if (args.listsWholeProject) return candidates.map(withRow);
+  const missing = await findMissingFiles(
+    candidates.map((candidate) => candidate.file),
     args.concurrency,
   );
-  return candidates
-    .filter((candidate) => unreached.has(candidate.file) || !existence.get(candidate.file))
-    .map((candidate) => ({
-      file: candidate.file,
-      languageId: candidate.languageId,
-      mod: peekCachedModule(args.projectRoot, candidate.file, args.opts)?.mod ?? null,
-    }));
+  return candidates.filter((candidate) => missing.has(candidate.file)).map(withRow);
+}
+
+/** The files among `files` that no longer exist. */
+async function findMissingFiles(files: readonly string[], concurrency: number): Promise<Set<string>> {
+  const existence = await probePathExistence(files, concurrency);
+  return new Set(files.filter((file) => !existence.get(file)));
 }
 
 /** The signature a file's module is cached under; undefined when the build has no signature for the file. */
@@ -1518,8 +1526,6 @@ async function collectStaleCachedModules(args: {
   loadMatchPathForFile: (file: string) => Promise<MatchPathFn | undefined>;
   concurrency: number;
   canRetireDeletedFiles: boolean;
-  /** The symlinks of the listing and of the manifest: what a build that holds the whole project can retire below. */
-  links: readonly string[];
   recoverJsonFiles: ReadonlySet<string>;
   confinedRoot?: string | undefined;
   trustedSources?: ReadonlyMap<string, string> | undefined;
@@ -1533,8 +1539,7 @@ async function collectStaleCachedModules(args: {
         projectRoot: args.projectRoot,
         opts: args.opts,
         concurrency: args.concurrency,
-        includeNonDeclarationFiles: args.canRetireDeletedFiles,
-        links: args.canRetireDeletedFiles ? args.links : [],
+        listsWholeProject: args.canRetireDeletedFiles,
       });
   const deletedFiles = deletedRows.map(({ file }) => file);
   if (!cachedModules.size) return { stale: new Set<string>(), deletedFiles };
@@ -1542,8 +1547,9 @@ async function collectStaleCachedModules(args: {
   for (const [file, { mod }] of cachedModules) {
     if (mod.importLookupIncomplete) stale.add(file);
   }
-  // A deletion can leave a target that no existence probe finds missing: a file a symlink no longer reaches still
-  // exists, and a Python namespace package directory can outlive its last Python file (`deletedImportTargetKeys`).
+  // A deletion can leave a target that no existence probe finds missing: a file that an ignore rule or a symlink no
+  // longer reaches still exists, and a Python namespace package directory can outlive its last Python file
+  // (`deletedImportTargetKeys`).
   const markImportersOfDeletedTargets = (deleted: Iterable<string>): void => {
     const deletedKeys = deletedImportTargetKeys(deleted);
     for (const [file, { mod }] of cachedModules) {
@@ -1617,15 +1623,12 @@ async function collectStaleCachedModules(args: {
       declaredContainerNamesChanged(manifestDeclaredContainerIndex(args.manifest), nextDeclaredContainers),
     );
     const missingFromBuild = Object.keys(manifestFiles).filter((file) => !currentKeys.has(fileIdentityKey(file)));
-    // A file a symlink no longer reaches can still exist: its link now points outside the root.
-    const unreached = new Set(
-      args.canRetireDeletedFiles ? findLinkedManifestEntries(missingFromBuild, args.links) : [],
-    );
-    const existence = await probePathExistence(
-      missingFromBuild.filter((file) => !unreached.has(file)),
-      args.concurrency,
-    );
-    const deleted = new Set(missingFromBuild.filter((file) => unreached.has(file) || !existence.get(file)));
+    // A build that lists the whole project retires every manifest file it lacks, as `collectNoManifestDeletedFiles`
+    // retires a row: a file that an ignore rule or a symlink no longer reaches still exists. A build over an explicit
+    // file list omits files without retiring them, so only its missing files are deleted.
+    const deleted = args.canRetireDeletedFiles
+      ? new Set(missingFromBuild)
+      : await findMissingFiles(missingFromBuild, args.concurrency);
     if (deleted.size) markImportersOfDeletedTargets(deleted);
     changedOrAddedFiles = [...changed, ...added];
     for (const file of [
@@ -2524,7 +2527,6 @@ async function buildIndexFromFileListInProbeCache(
         loadMatchPathForFile,
         concurrency: conc,
         canRetireDeletedFiles,
-        links: [...(manifest?.symlinks ?? []), ...(helperOpts?.symlinks ?? [])],
         recoverJsonFiles,
         ...(confinedRoot ? { confinedRoot, trustedSources } : {}),
       });
@@ -3340,9 +3342,8 @@ async function buildProjectIndexIncrementalInProbeCache(
           : {}),
       }),
     );
-    const currentConfigHash = recordConfigHashResult(manifestReport, currentConfigHashResult, opts?.logLevel);
-    const configChanged =
-      !!currentConfigHashResult.error || !manifest?.configHash || currentConfigHash !== manifest.configHash;
+    recordConfigHashResult(manifestReport, currentConfigHashResult, opts?.logLevel);
+    const configChanged = configHashChanged(manifest, currentConfigHashResult);
     const workspaceConfig = manifest ? await loadWorkspaceConfig(projectRoot) : undefined;
     let resolverEnvironmentFingerprint: string | null | undefined;
     let resolverEnvironmentMatchesManifest = true;
@@ -3378,6 +3379,7 @@ async function buildProjectIndexIncrementalInProbeCache(
     ) {
       if (manifest && configChanged) {
         logWithLevel(opts?.logLevel, "warn", "Configuration changed, rebuilding index...");
+        opts.onUnnamedChange?.();
       }
       if (manifestReport && manifest) {
         let reason = "graphOptionsMismatch";
@@ -3527,6 +3529,8 @@ async function buildProjectIndexIncrementalInProbeCache(
     // full reparse. Callers that already resolved the complete scope (`filesAreProjectScope`)
     // need no rescan.
     let rediscoveredFiles: string[] = [];
+    // The full listing of a rediscovering update: a Git project's own listing says which indexed files it no longer holds.
+    let rediscoveredListing: FileListing | undefined;
     let discoveredGitCandidates: GitCandidateSet | null | undefined;
     // What a full listing reaches through symlinks, which Git's changes do not show (see `reconcileLinkedFiles`).
     let linked: LinkedFilesPlan | undefined;
@@ -3537,7 +3541,14 @@ async function buildProjectIndexIncrementalInProbeCache(
           untrackedFiles = reconciledUntrackedFiles;
         } else {
           untrackedFiles = await measureSourceDiscovery(() =>
-            listUntrackedProjectFiles(projectRoot, opts?.discovery, gitAvailable, discoveryContext),
+            listUntrackedProjectFiles(
+              projectRoot,
+              opts?.discovery,
+              gitAvailable,
+              discoveryContext,
+              opts?.languageExtensions,
+              provenMembership(trackedEntries, previousTransientFileSet),
+            ),
           );
           worktreeSignals = await measureSourceDiscovery(() =>
             listGitWorktreeSignals(projectRoot, opts?.discovery, discoveryContext),
@@ -3600,6 +3611,7 @@ async function buildProjectIndexIncrementalInProbeCache(
           ...(discoveryContext ? { discoveryContext } : {}),
         }),
       );
+      rediscoveredListing = discoveredListing(rediscoveredFiles);
       linked = await measureSourceDiscovery(() =>
         reconcileListedFiles({
           projectRoot,
@@ -3629,7 +3641,7 @@ async function buildProjectIndexIncrementalInProbeCache(
     );
     const linkedPlan: LinkedFilesPlan = linked;
     manifestDiffFiles = [...new Set([...manifestDiffFiles, ...gitManifestCandidates])];
-    const { trackedFiles, deletedTrackedFiles } = await partitionTrackedManifestFiles(trackedEntries);
+    const { trackedFiles, deletedTrackedFiles, unsignedFiles } = await partitionTrackedManifestFiles(trackedEntries);
     // A case-only rename leaves the manifest key spelled the old way on a case-insensitive file system, where an
     // existence probe still finds the file. The authoritative spelling is Git's listing (a submodule's own listing
     // inside a submodule), or the rediscovered list.
@@ -3655,11 +3667,57 @@ async function buildProjectIndexIncrementalInProbeCache(
       manifestDiffFiles = [
         ...new Set([...manifestDiffFiles.filter((file) => !hidden.droppedSpellings.has(file)), ...hidden.files]),
       ];
-    } else if (rediscoveredFiles.length) {
-      const rediscovered = new Set(rediscoveredFiles);
-      retiredTrackedFiles = findRespelledTrackedFiles(trackedEntries, rediscoveredFiles, (file) =>
-        rediscovered.has(file),
+    } else if (rediscoveredListing && rediscoveredFiles.length) {
+      retiredTrackedFiles = findRespelledTrackedFiles(
+        trackedEntries,
+        rediscoveredFiles,
+        rediscoveredListing.holds,
       ).retiredTrackedFiles;
+    }
+    // An ignore file that no remaining candidate has above it hides files without changing the configuration hash, so
+    // the manifest cannot say which importers lost them: discover the project again, as for a changed configuration. An
+    // update that reuses a plan's reconciliation read no listing: the plan checked it. A file the listing spells another
+    // way (a case-only rename) is retired above, and is no file that the listing lost.
+    const respelledFiles = new Set(retiredTrackedFiles);
+    let absenceListing: FileListing | undefined;
+    if (worktreeSignals) {
+      absenceListing = gitWorktreeListing(
+        worktreeSignals,
+        projectRoot,
+        opts?.discovery,
+        discoveryContext,
+        opts?.logLevel,
+      );
+    } else if (gitAvailable) {
+      absenceListing = rediscoveredListing;
+    }
+    const filesNoLongerListed = await measureSourceDiscovery(() =>
+      findIndexedFilesNoLongerListed({
+        projectRoot,
+        unsignedFiles: respelledFiles.size ? unsignedFiles.filter((file) => !respelledFiles.has(file)) : unsignedFiles,
+        listing: absenceListing,
+        manifest,
+        requestedFiles: [...requestedExplicitFiles, ...requestedAdditionalFiles],
+      }),
+    );
+    if (filesNoLongerListed.length) {
+      if (manifestReport) {
+        manifestReport.reason = "gitListingChanged";
+        manifestReport.reused = false;
+      }
+      opts.onUnnamedChange?.();
+      // A full listing does not hold the files the caller named, and a declared project scope names its files the same
+      // way: they stay beside it, so only the hidden files outside the caller's list leave the index.
+      return await buildProjectIndexFromExport(
+        projectRoot,
+        { ...opts, additionalFiles: [...requestedExplicitFiles, ...requestedAdditionalFiles] },
+        {
+          ignoreExistingManifest: true,
+          reportDiscoveryProgress: true,
+          configHash: currentConfigHashResult,
+          discoveryContext,
+        },
+      );
     }
     for (const file of [...retiredTrackedFiles, ...linkedPlan.retiredFiles]) {
       if (!trackedFiles.delete(file)) continue;
@@ -3667,6 +3725,8 @@ async function buildProjectIndexIncrementalInProbeCache(
       delete trackedEntries[file];
       manifestRequiresSanitization = true;
     }
+    // A transient file stays a diff candidate only while discovery lists it: Git's diff names an edited one whether a
+    // rule still hides it or not.
     const projectCandidates = new Set(
       await filterIncrementalDiscoveryCandidates(
         projectRoot,
@@ -3674,6 +3734,7 @@ async function buildProjectIndexIncrementalInProbeCache(
         trackedEntries,
         opts,
         discoveryContext,
+        previousTransientFileSet,
       ),
     );
     manifestDiffFiles = manifestDiffFiles.filter((file) => projectCandidates.has(file));
@@ -3681,15 +3742,19 @@ async function buildProjectIndexIncrementalInProbeCache(
     if (discoveryTimings && sourceDiscoveryPerformed) {
       discoveryTimings.sourceDiscoveryMs = Math.round(sourceDiscoveryMs);
     }
-    const candidateFiles = [
-      ...requestedExplicitFiles,
-      ...requestedAdditionalFiles,
-      ...manifestDiffFiles,
-      ...gitFiles,
-      ...untrackedFiles,
-      ...rediscoveredFiles,
-    ];
-    const candidateExistence = await probePathExistence(candidateFiles, buildConcurrency(opts));
+    // One stat of each untracked file answers whether it exists and, below, whether it still matches the manifest.
+    const untrackedSignatures = await probePathSignatures(untrackedFiles, buildConcurrency(opts));
+    const candidateExistence = await probePathExistence(
+      [
+        ...requestedExplicitFiles,
+        ...requestedAdditionalFiles,
+        ...manifestDiffFiles,
+        ...gitFiles,
+        ...rediscoveredFiles,
+      ].filter((file) => !untrackedSignatures.has(file)),
+      buildConcurrency(opts),
+    );
+    for (const [file, signature] of untrackedSignatures) candidateExistence.set(file, signature !== null);
     // A file the listing reached through a symlink resolved when it was listed.
     for (const file of linkedPlan.files) candidateExistence.set(file, true);
     const existsInCandidateSnapshot = (file: string): boolean => candidateExistence.get(file) ?? false;
@@ -3742,6 +3807,9 @@ async function buildProjectIndexIncrementalInProbeCache(
         ...linkedPlan.files,
       ]),
     );
+    // A file that this update drops and that nothing brings back (a caller naming it, Git's listing, a symlink) leaves the
+    // project, and no signature, Git diff or caller names it.
+    if (retiredTransientFiles.some((file) => !allFiles.has(file))) opts.onUnnamedChange?.();
     if (fileReport) fileReport.total = allFiles.size;
     const dependentFilesOfDeletedTracked = collectDeletedTrackedFileDependents(trackedEntries, deletedTrackedFiles);
     if (allFiles.size === 0) {
@@ -3871,6 +3939,7 @@ async function buildProjectIndexIncrementalInProbeCache(
       untrackedFiles,
       trackedEntries,
       buildConcurrency(opts),
+      untrackedSignatures,
     );
     const hasStaleOrUnseenUntrackedFile = !!staleUntrackedFiles.length;
     // Git does not see a file reached through a symlink either: a changed target leaves no Git signal at its link.
@@ -4614,6 +4683,9 @@ export async function buildGraphDelta(projectRoot: string, opts?: IncrementalBui
   assertNativeRequiredAvailable();
   const manifest = await loadManifest(projectRoot, opts);
   const trackedEntries = sanitizeManifestEntriesForRoot(projectRoot, manifest?.files);
+  const manifestTransientFiles = new Set(
+    sanitizeManifestTransientFilesForRoot(projectRoot, projectRoot, manifest?.transientFiles),
+  );
   const graphOptions = normalizeGraphOptions(opts?.graph);
   const discoveryContext = opts?.discoveryContext ?? createProjectDiscoveryContext(projectRoot);
   const previousLanguageExtensions = normalizeLanguageExtensions(manifest?.buildOptions?.languageExtensions);
@@ -4658,7 +4730,14 @@ export async function buildGraphDelta(projectRoot: string, opts?: IncrementalBui
     gitAvailable
       ? collectGitManifestChangeCandidates(projectRoot, trackedEntries, discoveryContext, manifest ?? undefined)
       : [],
-    listUntrackedProjectFiles(projectRoot, opts?.discovery, gitAvailable, discoveryContext),
+    listUntrackedProjectFiles(
+      projectRoot,
+      opts?.discovery,
+      gitAvailable,
+      discoveryContext,
+      opts?.languageExtensions,
+      provenMembership(trackedEntries, manifestTransientFiles),
+    ),
     gitAvailable && manifest ? listGitWorktreeSignals(projectRoot, opts?.discovery, discoveryContext) : undefined,
     gitAvailable && manifest?.lastCommit && !hasExplicitGitRange
       ? listChangedFileEntries(projectRoot, {
@@ -4711,11 +4790,15 @@ export async function buildGraphDelta(projectRoot: string, opts?: IncrementalBui
   manifestDiffFiles = manifestDiffFiles.filter((file) => projectCandidates.has(file));
   gitFiles = gitFiles.filter((file) => projectCandidates.has(file));
   const reconciliationFiles = reconciliationCandidates.filter((file) => projectCandidates.has(file));
+  // The partition above found each member of `trackedFiles` on disk, so a candidate that is one needs no second probe.
   const candidateExistence = await probePathExistence(
-    [...explicitFiles, ...additionalFiles, ...manifestDiffFiles, ...gitFiles, ...reconciliationFiles],
+    [...explicitFiles, ...additionalFiles, ...manifestDiffFiles, ...gitFiles, ...reconciliationFiles].filter(
+      (file) => !trackedFiles.has(file),
+    ),
     buildConcurrency(opts),
   );
-  const existsInCandidateSnapshot = (file: string): boolean => candidateExistence.get(file) ?? false;
+  const existsInCandidateSnapshot = (file: string): boolean =>
+    trackedFiles.has(file) || (candidateExistence.get(file) ?? false);
   const normalizeChangedFiles = (files: readonly string[]): string[] =>
       files.map((file) => {
         if (!existsInCandidateSnapshot(file)) return file;
@@ -4782,7 +4865,14 @@ export async function buildGraphDelta(projectRoot: string, opts?: IncrementalBui
       }
     }
   }
-  const index = await buildProjectIndexIncremental(projectRoot, { ...opts, discoveryContext });
+  let unnamedChange = false;
+  const index = await buildProjectIndexIncremental(projectRoot, {
+    ...opts,
+    discoveryContext,
+    onUnnamedChange: () => {
+      unnamedChange = true;
+    },
+  });
   if (languageExtensionsChanged) {
     for (const file of index.modules.keys()) {
       if (!languageSupportChangedForFile(file)) continue;
@@ -4791,6 +4881,14 @@ export async function buildGraphDelta(projectRoot: string, opts?: IncrementalBui
     }
   }
   const changedList = Array.from(changedFiles);
+  const changedFilesRelative = changedList.map((file) => normalizePath(path.relative(projectRoot, file)));
+  // An update that discovered the project again, or that dropped a file a caller had named, changes files and edges that
+  // this delta does not name, and the manifest cannot say which: no list of added and removed edges applies to the graph
+  // a caller holds, so the delta says to reload it. Any other update lists the edges of the files named before it. A
+  // first run has no earlier manifest, so it neither discovers the project again nor drops a file.
+  if (unnamedChange) {
+    return { changedFiles: changedFilesRelative.sort(), added: [], removed: [], requiresFullGraph: true };
+  }
   const afterEdges = new Map<string, Edge>();
   for (const edge of index.graph.edges) {
     if (changedFileKeys.has(fileIdentityKey(edge.from))) afterEdges.set(edgeKey(edge), edge);
@@ -4803,7 +4901,6 @@ export async function buildGraphDelta(projectRoot: string, opts?: IncrementalBui
   for (const [key, edge] of beforeEdges) {
     if (!afterEdges.has(key)) removed.push(edge);
   }
-  const changedFilesRelative = changedList.map((file) => normalizePath(path.relative(projectRoot, file)));
   const addedRelative = added.map((edge) => toRelativeEdge(projectRoot, edge));
   const removedRelative = removed.map((edge) => toRelativeEdge(projectRoot, edge));
   return {

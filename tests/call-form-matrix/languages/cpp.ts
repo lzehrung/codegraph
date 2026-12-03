@@ -181,6 +181,30 @@ export const cppCells: MatrixCell[] = [
     edge: { label: "calls", fromFile: "use.cpp", fromName: "sumPair" },
   },
   {
+    id: "cpp/imported-module-export",
+    language: "cpp",
+    callForm: "imported-alias",
+    files: {
+      "shapes.cppm": ["export module shapes;", "export int area() { return 1; }", ""].join("\n"),
+      "other.cppm": ["export module other;", "export int area() { return -1; }", ""].join("\n"),
+      "use.cpp": ["import shapes;", "int probe() {", "  return area();", "}", ""].join("\n"),
+    },
+    use: { file: "use.cpp", line: 3, token: "area" },
+    expected: { file: "shapes.cppm", line: 2, token: "area" },
+    decoy: { file: "other.cppm", line: 2, token: "area" },
+    decoyKind: "callable",
+    edge: { label: "calls", fromFile: "use.cpp", fromName: "probe" },
+    // Moved: a named module is found by its declared name, so its file can live anywhere.
+    moved: {
+      files: {
+        "lib/shapes.cppm": ["export module shapes;", "export int area() { return 1; }", ""].join("\n"),
+        "other.cppm": ["export module other;", "export int area() { return -1; }", ""].join("\n"),
+        "use.cpp": ["import shapes;", "int probe() {", "  return area();", "}", ""].join("\n"),
+      },
+      expected: { file: "lib/shapes.cppm", line: 2, token: "area" },
+    },
+  },
+  {
     id: "cpp/overload-arity",
     language: "cpp",
     callForm: "overload-arity",
