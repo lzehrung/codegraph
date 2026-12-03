@@ -152,6 +152,17 @@ import {
 } from "./build-cache/json-candidates.js";
 import { memoryCachedBloomFilter, rememberMemoryBloomFilter } from "./build-cache/module-cache.js";
 import { computeResolverEnvironmentFingerprint } from "./build-cache/resolver-environment.js";
+import {
+  createScopeManifests,
+  differsOnlyInScopeManifests,
+  isScopeManifest,
+  listedManifestsAmong,
+  listedManifestsProbing,
+  listedScopeManifests,
+  withScopeManifestIdentity,
+  type ScopeManifestChange,
+  type ScopeManifests,
+} from "./build-cache/scope-manifests.js";
 import { cacheRoot, repositoryAnchorMemoActive, runWithRepositoryAnchorMemo } from "./build-cache/location.js";
 import {
   type BuildOptions,
@@ -262,6 +273,8 @@ type IndexedFileBuildArgs = {
   fileSignatures: Map<string, FileSignature>;
   cacheEnabled: boolean;
   resolverEnvironmentFingerprint?: string | null;
+  /** The manifests governing each file, which its module signature records. */
+  scopeManifests?: ScopeManifests;
   confinedRoot?: string;
   trustedSource?: string | undefined;
   /** Index JavaScript and TypeScript files through module records; without it every file is indexed as before them. */
@@ -676,7 +689,13 @@ function moduleCacheSignature(args: IndexedFileBuildArgs): (() => Promise<string
   if (!sigInfo) return undefined;
   return async () =>
     args.cacheEnabled
-      ? await moduleCacheSignatureForFile(args.file, sigInfo, args.opts, args.resolverEnvironmentFingerprint)
+      ? await moduleCacheSignatureForFile(
+          args.file,
+          sigInfo,
+          args.opts,
+          args.resolverEnvironmentFingerprint,
+          args.scopeManifests,
+        )
       : sigInfo.cacheSig;
 }
 
@@ -1162,8 +1181,10 @@ async function moduleCacheSignatureForFile(
   sigInfo: FileSignature,
   opts?: BuildOptions,
   resolverEnvironmentFingerprint?: string | null,
+  scopeManifests?: ScopeManifests,
 ): Promise<string> {
   const baseSignature = await cacheSignatureForFile(file, sigInfo);
+  const scopeManifestIdentity = scopeManifests?.identity(file);
   const normalizedExtensions = normalizeLanguageExtensions(opts?.languageExtensions);
   const normalizedGraphOptions = normalizeGraphOptions(opts?.graph);
   const resolveNodeModules = normalizedGraphOptions.resolveNodeModules;
@@ -1174,7 +1195,7 @@ async function moduleCacheSignatureForFile(
     !resolutionHints.length &&
     resolverEnvironmentFingerprint === undefined
   ) {
-    return baseSignature;
+    return withScopeManifestIdentity(baseSignature, scopeManifestIdentity);
   }
   // Combine via a hash rather than raw concatenation: the disk cache stores this string in a
   // SQLite TEXT column, and node:sqlite's DatabaseSync silently truncates TEXT bind parameters
@@ -1195,7 +1216,7 @@ async function moduleCacheSignatureForFile(
   hash.update(
     resolverEnvironmentFingerprint === null ? "\0resolverEnvironmentTooLarge" : (resolverEnvironmentFingerprint ?? ""),
   );
-  return hash.digest("hex");
+  return withScopeManifestIdentity(hash.digest("hex"), scopeManifestIdentity);
 }
 
 function projectPatternsForLanguageExtensions(opts?: BuildOptions): string[] | undefined {
@@ -2345,9 +2366,12 @@ async function buildIndexFromFileListInProbeCache(
   const sqlFiles = normalizedFiles
     .filter((file) => isSqlFilePath(file, languageExtensions))
     .sort((left, right) => compareStrings(left, right));
+  // A module signature records the manifests that govern its file, so they are signed before the first one. A build
+  // without a cache computes no module signature.
+  const scopeManifestFiles = cacheEnabled ? listedScopeManifests(normalizedFiles) : [];
   const fileSignatures = await prepareFileSignatures({
     projectRoot,
-    files: sqlFiles,
+    files: [...sqlFiles, ...scopeManifestFiles],
     gitSigMap,
     cacheEnabled,
     signatureStrict,
@@ -2355,6 +2379,13 @@ async function buildIndexFromFileListInProbeCache(
     ...(confinedRoot ? { confinedRoot, trustedSources } : {}),
   });
   const sqlCorpusSig = sqlCorpusSignature(sqlFiles, fileSignatures);
+  const scopeManifests = createScopeManifests({
+    projectRoot,
+    // A lookup matches a listed manifest's directory by file identity and signs it under the spelling listed here.
+    listed: listedManifestsAmong(scopeManifestFiles),
+    signatureOf: (file) => fileSignatures.get(file)?.cacheSig,
+    languageExtensions: opts?.languageExtensions,
+  });
   let sqlFactCachePromise: Promise<SqlFactCache> | undefined;
   const getSqlFactCache = (): Promise<SqlFactCache> => {
     sqlFactCachePromise ??= buildSqlFactCache(normalizedFiles, opts?.languageExtensions);
@@ -2371,7 +2402,14 @@ async function buildIndexFromFileListInProbeCache(
     return !(matchesGitSig || cachedEdgesEntry.sig === sigInfo.sig);
   };
   type ModuleCacheProbe =
-    | { sigInfo: FileSignature; mod: ModuleIndex | null; previouslyCached: boolean; staleMod: ModuleIndex | null }
+    | {
+        sigInfo: FileSignature;
+        mod: ModuleIndex | null;
+        previouslyCached: boolean;
+        staleMod: ModuleIndex | null;
+        /** Only the manifests that govern the file changed since its row was written. */
+        scopeManifestsChanged: boolean;
+      }
     | { error: unknown };
   // Cache lookup determines the work a full build will actually parse. Complete that cheap phase
   // before starting Piscina, so a warm build does not bootstrap workers and partial hits bound
@@ -2399,14 +2437,15 @@ async function buildIndexFromFileListInProbeCache(
           if (initialManifestEntry) manifestEntries.set(file, initialManifestEntry);
         }
         const cacheSig = cacheEnabled
-          ? await moduleCacheSignatureForFile(file, sigInfo, opts, resolverEnvironmentFingerprint)
+          ? await moduleCacheSignatureForFile(file, sigInfo, opts, resolverEnvironmentFingerprint, scopeManifests)
           : sigInfo.cacheSig;
         const canReuseModuleCache =
           cacheEnabled && (!graphOptions.resolveNodeModules || resolverEnvironmentFingerprint !== null);
-        const loaded = canReuseModuleCache
+        const { staleSig, ...loaded } = canReuseModuleCache
           ? loadModuleFromCache(projectRoot, file, cacheSig, opts, report, moduleCacheAvailable)
-          : { mod: null, previouslyCached: false, staleMod: null };
-        return [file, { sigInfo, ...loaded }] as const;
+          : { mod: null, previouslyCached: false, staleMod: null, staleSig: null };
+        const scopeManifestsChanged = staleSig !== null && differsOnlyInScopeManifests(staleSig, cacheSig);
+        return [file, { sigInfo, ...loaded, scopeManifestsChanged }] as const;
       } catch (error) {
         return [file, { error }] as const;
       } finally {
@@ -2487,7 +2526,11 @@ async function buildIndexFromFileListInProbeCache(
       for (const [file, probe] of cacheProbes) {
         if ("error" in probe) continue;
         if (probe.mod) cachedModules.set(file, { sigInfo: probe.sigInfo, mod: probe.mod });
-        else if (probe.previouslyCached) {
+        else if (probe.scopeManifestsChanged) {
+          // Only the manifests that govern the file changed: it resolves its imports again, and the edges its manifest
+          // entry kept are stale. Its declarations are unchanged, so its importers keep theirs.
+          cachedGraphEntries?.delete(file);
+        } else if (probe.previouslyCached) {
           cacheMissesByState.changed.push(file);
           if (probe.staleMod) previousModules.set(file, probe.staleMod);
           else previousUnavailable.push(file);
@@ -2544,7 +2587,13 @@ async function buildIndexFromFileListInProbeCache(
           const mod = await refreshCachedJsonResolutions(file, cached.mod, projectRoot, workspaceConfig, graphOptions);
           cachedGraphEntries?.delete(file);
           if (mod === cached.mod) return undefined;
-          const sig = await moduleCacheSignatureForFile(file, cached.sigInfo, opts, resolverEnvironmentFingerprint);
+          const sig = await moduleCacheSignatureForFile(
+            file,
+            cached.sigInfo,
+            opts,
+            resolverEnvironmentFingerprint,
+            scopeManifests,
+          );
           return { file, sig, mod };
         },
       );
@@ -2733,6 +2782,7 @@ async function buildIndexFromFileListInProbeCache(
             ...(matchPath ? { matchPath } : {}),
             workerSetup,
             ...(resolverEnvironmentFingerprint !== undefined ? { resolverEnvironmentFingerprint } : {}),
+            scopeManifests,
             parsedMap,
             parsedCacheMaxEntries: parsedCacheMaxEntries(opts),
             bloomFilterCache,
@@ -3998,6 +4048,14 @@ async function buildProjectIndexIncrementalInProbeCache(
         signatureStrict: opts?.cacheStrict,
         concurrency: conc,
       });
+      const scopeManifests = createScopeManifests({
+        projectRoot,
+        // Signing probes the paths a manifest could have, as this update spells its files; deciding what a changed
+        // manifest governs lists the manifests among them.
+        listed: listedManifestsProbing(allFiles),
+        signatureOf: (file) => fileSignatures.get(file)?.cacheSig,
+        languageExtensions: opts?.languageExtensions,
+      });
       const modules = new Map<FileId, ModuleIndex>();
       const parsedMap = new Map<string, ParsedFileContext>();
       const useBloomFilters = opts?.useBloomFilters ?? true;
@@ -4005,6 +4063,10 @@ async function buildProjectIndexIncrementalInProbeCache(
         ? new (await import("../util/bloom-filter.js")).BloomFilterCache()
         : undefined;
       const addedFiles: string[] = [];
+      // The files whose own signature changed, which a graph delta names, and the manifests among them that decide how
+      // other files resolve (`ModuleIndexHooks.scopeManifests`). A file named only to be extracted again changed nothing.
+      const signatureChangedFiles = new Set<string>();
+      const scopeManifestChanges: ScopeManifestChange[] = [];
       for (const file of allFiles) {
         const sigInfo = fileSignatures.get(file);
         if (!sigInfo) continue;
@@ -4013,9 +4075,14 @@ async function buildProjectIndexIncrementalInProbeCache(
         if (!entry) addedFiles.push(file);
         if (!entry || !hasMatchingSignature) {
           changedFiles.add(file);
+          signatureChangedFiles.add(file);
+          if (isScopeManifest(file)) scopeManifestChanges.push({ file, presenceChanged: !entry });
         } else if (statVerifiedFiles.has(file) && hasStaleStat(entry.sig, sigInfo.sig)) {
           staleSignatureFiles.add(file);
         }
+      }
+      for (const file of deletedTrackedFiles) {
+        if (isScopeManifest(file)) scopeManifestChanges.push({ file, presenceChanged: true });
       }
       const reverseDeps = buildTrackedFileReverseDependencies(trackedEntries);
       // Dependents rebuilt only because a file they depend on changed: their own source may be unchanged.
@@ -4039,15 +4106,34 @@ async function buildProjectIndexIncrementalInProbeCache(
       // A changed file with a content surface (see public-surface.ts) can move what its importers resolved from its
       // declarations, so every transitive importer extracts again. Any other file rebuilds its importers only when its
       // public surface changed, which is known once it is extracted: see the extraction waves below.
+      // Files extracted again only because a manifest that governs them changed (see below). Their declarations stand,
+      // so they move no importer, even where a changed file's content surface would move every transitive importer.
+      const scopeManifestRebuilds = new Set<string>();
       const invalidateCachedDependents = () => {
         const contentSurfaceFiles = new Set<string>();
         for (const file of changedFiles) {
+          if (scopeManifestRebuilds.has(file)) continue;
           if (publicSurfaceKind(file, opts?.languageExtensions) === "content") contentSurfaceFiles.add(file);
         }
         for (const file of collectTrackedFileDependents(trackedEntries, contentSurfaceFiles, reverseDeps)) {
           rebuildDependent(file);
         }
       };
+      // Once a manifest that decides how the files below it resolve is edited, added, or deleted, the files it governs
+      // extract again: their snapshot modules skip the signature that records the manifest. Their edges move although no
+      // change of their own names them, so a graph delta that names neither them nor their edits cannot list those edges,
+      // whatever else queued them for extraction.
+      if (scopeManifestChanges.length) {
+        const namedFiles = explicitFilesAreChangeInputs ? explicitFileSet : new Set<string>();
+        let governsUnnamedFile = false;
+        for (const file of scopeManifests.governedFiles(scopeManifestChanges, allFiles)) {
+          if (!signatureChangedFiles.has(file) && !namedFiles.has(file)) governsUnnamedFile = true;
+          if (changedFiles.has(file)) continue;
+          scopeManifestRebuilds.add(file);
+          rebuildDependent(file);
+        }
+        if (governsUnnamedFile) opts.onUnnamedChange?.();
+      }
       invalidateCachedDependents();
       if (fileReport) fileReport.changed = changedFiles.size;
       const unchangedSnapshot = await reuseUnchangedSnapshot();
@@ -4080,7 +4166,13 @@ async function buildProjectIndexIncrementalInProbeCache(
                 ? tryLoadFromCache(
                     projectRoot,
                     file,
-                    await moduleCacheSignatureForFile(file, sigInfo, opts, resolverEnvironmentFingerprint),
+                    await moduleCacheSignatureForFile(
+                      file,
+                      sigInfo,
+                      opts,
+                      resolverEnvironmentFingerprint,
+                      scopeManifests,
+                    ),
                     opts,
                   )
                 : null);
@@ -4094,7 +4186,13 @@ async function buildProjectIndexIncrementalInProbeCache(
         if (snapshotMod) {
           cached = snapshotMod;
         } else if (cacheEnabled) {
-          const cacheSig = await moduleCacheSignatureForFile(file, sigInfo, opts, resolverEnvironmentFingerprint);
+          const cacheSig = await moduleCacheSignatureForFile(
+            file,
+            sigInfo,
+            opts,
+            resolverEnvironmentFingerprint,
+            scopeManifests,
+          );
           cached = tryLoadFromCache(projectRoot, file, cacheSig, opts, report);
         }
         if (cached?.importLookupIncomplete) {
@@ -4387,6 +4485,7 @@ async function buildProjectIndexIncrementalInProbeCache(
               fileSignatures,
               cacheEnabled,
               ...(resolverEnvironmentFingerprint !== undefined ? { resolverEnvironmentFingerprint } : {}),
+              scopeManifests,
               ...(preparedFile ? { preparedFile } : {}),
             });
             return [file, built.module, built.cacheWrite] as const;

@@ -7,6 +7,11 @@ import { fileExists } from "../workspace.js";
 import { findNearestFile } from "./files.js";
 import { compareStrings } from "../strings.js";
 
+/** The module manifest the resolver reads from an importer's nearest module root. */
+export const GO_MODULE_MANIFEST = "go.mod";
+/** The workspace manifest whose `use` directories name the modules an importer below it can import. */
+export const GO_WORKSPACE_MANIFEST = "go.work";
+
 type GoModuleInfo = {
   modulePath: string;
   moduleRoot: string;
@@ -19,7 +24,7 @@ function stripInlineComment(line: string): string {
 }
 
 async function parseGoMod(moduleRoot: string): Promise<GoModuleInfo | null> {
-  const modPath = path.join(moduleRoot, "go.mod");
+  const modPath = path.join(moduleRoot, GO_MODULE_MANIFEST);
   if (!(await fileExists(modPath))) return null;
   const raw = stripBom(await fsp.readFile(modPath, "utf8"));
   const lines = raw.split(/\r?\n/);
@@ -132,7 +137,7 @@ async function resolveGoModuleImport(moduleInfo: GoModuleInfo, spec: string): Pr
 
 export async function resolveGoImportPath(projectRoot: string, fromFile: string, spec: string): Promise<string | null> {
   const startDir = path.dirname(fromFile);
-  const goWorkPath = await findNearestFile(startDir, projectRoot, "go.work");
+  const goWorkPath = await findNearestFile(startDir, projectRoot, GO_WORKSPACE_MANIFEST);
   const moduleInfos: GoModuleInfo[] = [];
 
   if (goWorkPath) {
@@ -147,7 +152,7 @@ export async function resolveGoImportPath(projectRoot: string, fromFile: string,
   }
 
   if (!moduleInfos.length) {
-    const goModPath = await findNearestFile(startDir, projectRoot, "go.mod");
+    const goModPath = await findNearestFile(startDir, projectRoot, GO_MODULE_MANIFEST);
     if (goModPath) {
       const moduleRoot = path.dirname(goModPath);
       const modInfo = await parseGoMod(moduleRoot);

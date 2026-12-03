@@ -812,10 +812,20 @@ function rehydrateStaleModuleRow(
 }
 
 /**
- * Load the cached module for `file` at `sig`.
- * `previouslyCached` is true when the cache held any entry for the file. A miss then means the file changed.
- * `staleMod` is that older entry, when it can be decoded.
+ * A module cache lookup. `previouslyCached` is true when the cache held any entry for the file; a miss then means the
+ * file or an input of its signature changed. `staleMod` is that older entry, when it can be decoded, and `staleSig` the
+ * signature it was written under, when its payload has the current format.
  */
+export type ModuleCacheLookup = {
+  mod: ModuleIndex | null;
+  previouslyCached: boolean;
+  staleMod: ModuleIndex | null;
+  staleSig: string | null;
+};
+
+const MODULE_CACHE_MISS: ModuleCacheLookup = { mod: null, previouslyCached: false, staleMod: null, staleSig: null };
+
+/** Load the cached module for `file` at `sig`. */
 export function loadModuleFromCache(
   projectRoot: string,
   file: string,
@@ -823,7 +833,7 @@ export function loadModuleFromCache(
   opts?: BuildOptions,
   report?: BuildReport,
   diskCacheAvailable = true,
-): { mod: ModuleIndex | null; previouslyCached: boolean; staleMod: ModuleIndex | null } {
+): ModuleCacheLookup {
   const mode = opts?.cache ?? "off";
   const cacheReport = initCacheReport(report, mode);
   const cacheEnabled = mode !== "off";
@@ -834,28 +844,29 @@ export function loadModuleFromCache(
       if (entry.sig === sig) {
         lruMapGet(memoryCache, key);
         if (cacheEnabled && cacheReport) cacheReport.hits += 1;
-        return { mod: entry.mod, previouslyCached: true, staleMod: null };
+        return { mod: entry.mod, previouslyCached: true, staleMod: null, staleSig: null };
       }
       memoryCache.delete(key);
       if (cacheEnabled && cacheReport) cacheReport.misses += 1;
-      return { mod: null, previouslyCached: true, staleMod: entry.mod };
+      return { mod: null, previouslyCached: true, staleMod: entry.mod, staleSig: entry.sig };
     }
     if (cacheEnabled && cacheReport) cacheReport.misses += 1;
-    return { mod: null, previouslyCached: false, staleMod: null };
+    return MODULE_CACHE_MISS;
   }
   if (mode === "disk") {
     if (!diskCacheAvailable) {
       if (cacheEnabled && cacheReport) cacheReport.misses += 1;
-      return { mod: null, previouslyCached: false, staleMod: null };
+      return MODULE_CACHE_MISS;
     }
     if (!isNodeSqliteUsable()) {
       const error = nodeSqliteUnavailableError() ?? new Error("node:sqlite is unavailable");
       reportMissingNodeSqlite(opts?.logLevel, error);
       if (cacheEnabled && cacheReport) cacheReport.misses += 1;
-      return { mod: null, previouslyCached: false, staleMod: null };
+      return MODULE_CACHE_MISS;
     }
     let previouslyCached = false;
     let staleMod: ModuleIndex | null = null;
+    let staleSig: string | null = null;
     try {
       const cache = getDiskModuleCache(projectRoot, opts);
       const row = cache.load.get(cacheRelativePath(projectRoot, file)) as
@@ -867,20 +878,23 @@ export function loadModuleFromCache(
         if (isModuleIndex(parsed)) {
           const rehydrated = rehydrateModulePaths(parsed, createStoredPathResolver(projectRoot));
           if (cacheEnabled && cacheReport) cacheReport.hits += 1;
-          return { mod: rehydrated, previouslyCached: true, staleMod: null };
+          return { mod: rehydrated, previouslyCached: true, staleMod: null, staleSig: null };
         }
       }
-      if (row) staleMod = rehydrateStaleModuleRow(projectRoot, row);
+      if (row) {
+        staleMod = rehydrateStaleModuleRow(projectRoot, row);
+        if (row.version === PARSED_CACHE_VERSION) staleSig = row.sig;
+      }
     } catch (error) {
       if (isNodeSqliteUnavailableError(error)) {
         reportMissingNodeSqlite(opts?.logLevel, error);
-        return { mod: null, previouslyCached, staleMod };
+        return { mod: null, previouslyCached, staleMod, staleSig };
       }
     }
     if (cacheEnabled && cacheReport) cacheReport.misses += 1;
-    return { mod: null, previouslyCached, staleMod };
+    return { mod: null, previouslyCached, staleMod, staleSig };
   }
-  return { mod: null, previouslyCached: false, staleMod: null };
+  return MODULE_CACHE_MISS;
 }
 
 /** Files with a row in the memory module cache, including files that the current build omits. */

@@ -1,4 +1,5 @@
 import { ProjectedSyntaxTree } from "../../native/projected-tree.js";
+import { PHP_PACKAGE_MANIFEST_NAMES } from "../../util/resolution/files.js";
 import { composerAutoloadFileImporters } from "../../util/resolution/php-composer.js";
 import { primePhpModuleImportNames } from "../../util/resolution/php-module-facts-cache.js";
 import type { ModuleIndexHooks } from "../language-hook-types.js";
@@ -11,6 +12,8 @@ import {
 } from "../php-namespace-symbols.js";
 
 export const phpModule: ModuleIndexHooks = {
+  // A `use` resolves through the nearest composer.json's autoload mappings, or the symbols below it.
+  scopeManifests: [{ names: PHP_PACKAGE_MANIFEST_NAMES, readsContent: true }],
   implicitImportersOfAddedFiles: composerAutoloadFileImporters,
   prepare(prepared, options, collectModule) {
     const attempt = attemptParsePreparedFileContext(prepared);

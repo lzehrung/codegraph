@@ -10,10 +10,12 @@ import {
 } from "../src/index.js";
 import { clearMemoryCache, type IndexManifest } from "../src/indexer/build-cache.js";
 import * as buildCache from "../src/indexer/build-cache.js";
+import * as buildWorkers from "../src/indexer/build-workers.js";
 import { toRelativeEdge } from "../src/indexer/shared.js";
 import { normalizePath } from "../src/util/paths.js";
 import type { BuildOptions, GraphDeltaReport, IncrementalBuildOptions, ProjectIndex } from "../src/indexer/types.js";
 import type { Edge } from "../src/types.js";
+import { captureCli } from "./helpers/cli.js";
 import { runGit } from "./helpers/git.js";
 import { createTempProjectRoot, createTempRootRegistry, mkTmpDir } from "./helpers/filesystem.js";
 import { MAPPED_EDITS, MAPPED_EXTENSIONS, writeMappedFile } from "./helpers/mapped-file-edits.js";
@@ -1081,6 +1083,467 @@ describe("Graph delta when the update discovers the project again", () => {
         expect(answers).toEqual(await probeAnswers(root, await snapshotOf(root, cold), RETENTION_SITES));
         expect(answers).toEqual(BOTH_KEPT);
       });
+    });
+  });
+
+  describe("a manifest that decides how the files below it resolve", () => {
+    const composer = (prefix: string, directory: string): string =>
+      `${JSON.stringify({ autoload: { "psr-4": { [`${prefix}\\`]: directory } } })}\n`;
+    const COMPOSER_FILES = {
+      "composer.json": composer("App", "src/"),
+      "src/Models/User.php": "<?php\nnamespace App\\Models;\nclass User {}\n",
+      "public/index.php": "<?php\nuse App\\Models\\User;\n$u = new User();\n",
+      "lib/composer.json": composer("Lib", "classes/"),
+      "lib/classes/Util.php": "<?php\nnamespace Lib;\nclass Util {}\n",
+      "lib/main.php": "<?php\nuse Lib\\Util;\n$u = new Util();\n",
+    };
+    const LIB_EDGE: Edge = {
+      from: "lib/main.php",
+      to: { type: "file", path: "lib/classes/Util.php" },
+      raw: "Lib\\Util",
+    };
+    const goMod = (module: string): string => `module ${module}\n\ngo 1.21\n`;
+    const GO_FILES = {
+      "go.mod": goMod("example.com/app"),
+      "main.go": 'package main\n\nimport "example.com/app/util"\n\nfunc main() { util.Run() }\n',
+      "util/a.go": "package util\n\nfunc Run() {}\n",
+      "tools/go.mod": goMod("example.com/tools"),
+      "tools/t.go": 'package tools\n\nimport "example.com/tools/inner"\n\nfunc T() { inner.I() }\n',
+      "tools/inner/i.go": "package inner\n\nfunc I() {}\n",
+    };
+    const unchanged = (): Promise<void> => Promise.resolve();
+
+    it.each(["tracked", "untracked", "no git"] as const)(
+      "says to reload the graph when a nested composer.json is deleted, restored, or edited, %s",
+      async (discovery) => {
+        const root = await createProject(COMPOSER_FILES, discovery);
+        const caller = await follow(root);
+        expect(caller.held()).toContainEqual(LIB_EDGE);
+
+        // `lib/main.php` resolves through the mapping without an edit of its own, so no list of edges can follow it.
+        expect(await caller.step(() => fsp.rm(path.join(root, "lib/composer.json")))).toStrictEqual({
+          changedFiles: ["lib/composer.json"],
+          ...RELOAD,
+        });
+        expect(caller.held()).not.toContainEqual(LIB_EDGE);
+        const restore = () => writeFiles(root, { "lib/composer.json": composer("Lib", "classes/") });
+        expect(await caller.step(restore)).toMatchObject(RELOAD);
+        expect(caller.held()).toContainEqual(LIB_EDGE);
+        const remap = () => writeFiles(root, { "lib/composer.json": composer("Lib", "other/") });
+        expect(await caller.step(remap)).toMatchObject(RELOAD);
+        expect(caller.held()).not.toContainEqual(LIB_EDGE);
+
+        // An edit of a file below it names that file's edges again.
+        const edit = await caller.step(() => writeFiles(root, { "lib/main.php": "<?php\nuse Lib\\Other;\n" }));
+        expect(edit.requiresFullGraph).toBeUndefined();
+        expect(edit.changedFiles).toEqual(["lib/main.php"]);
+      },
+    );
+
+    it("lists the exact edges of a Maven build file edit, which moves none, and says to reload when the file goes or comes", async () => {
+      const root = await createProject(
+        {
+          "mod-a/pom.xml": "<project/>\n",
+          "mod-a/src/main/java/com/acme/a/Use.java":
+            "package com.acme.a;\nimport com.acme.a.*;\npublic class Use { Beta b; }\n",
+          "mod-b/pom.xml": "<project/>\n",
+          "mod-b/src/main/java/com/acme/a/Beta.java": "package com.acme.a;\npublic class Beta {}\n",
+        },
+        "tracked",
+      );
+      const caller = await follow(root);
+
+      // Resolution reads which directory holds a build file, not what the file says.
+      const edit = () => writeFiles(root, { "mod-a/pom.xml": "<project><!-- edited --></project>\n" });
+      expect(await caller.step(edit)).toStrictEqual({ changedFiles: ["mod-a/pom.xml"], added: [], removed: [] });
+      // Without it, mod-a's files resolve among every file of the project, mod-b's included.
+      expect(await caller.step(() => fsp.rm(path.join(root, "mod-a/pom.xml")))).toMatchObject(RELOAD);
+      expect(await caller.step(() => writeFiles(root, { "mod-a/pom.xml": "<project/>\n" }))).toMatchObject(RELOAD);
+    });
+
+    it("says to reload the graph when a nested go.mod renames its module, and lists the edges of an edit elsewhere", async () => {
+      const root = await createProject(GO_FILES, "tracked");
+      const caller = await follow(root);
+
+      expect(await caller.step(() => writeFiles(root, { "tools/go.mod": goMod("example.com/kit") }))).toMatchObject(
+        RELOAD,
+      );
+      expect(await caller.step(() => writeFiles(root, { "tools/go.mod": goMod("example.com/tools") }))).toMatchObject(
+        RELOAD,
+      );
+      const edit = await caller.step(() =>
+        writeFiles(root, { "util/a.go": "package util\n\nfunc Run() {}\n\nfunc B() {}\n" }),
+      );
+      expect(edit).toStrictEqual({ changedFiles: ["util/a.go"], added: [], removed: [] });
+    });
+
+    it("says to reload the graph when a nested composer.json governs an untracked file with a mapped extension", async () => {
+      const mapped = { ...SETTINGS, languageExtensions: { ".inc": "php" } } as const satisfies BuildOptions;
+      const root = await createProject(COMPOSER_FILES, "tracked");
+      await writeFiles(root, { "lib/helper.inc": "<?php\nuse Lib\\Util;\n$h = new Util();\n" });
+      const helperEdge: Edge = { ...LIB_EDGE, from: "lib/helper.inc" };
+      const caller = await follow(root, mapped);
+      expect(caller.held()).toContainEqual(helperEdge);
+
+      const remap = () => writeFiles(root, { "lib/composer.json": composer("Lib", "other/") });
+      expect(await caller.step(remap)).toMatchObject(RELOAD);
+      expect(caller.held()).not.toContainEqual(helperEdge);
+      const restore = () => writeFiles(root, { "lib/composer.json": composer("Lib", "classes/") });
+      expect(await caller.step(restore)).toMatchObject(RELOAD);
+      expect(caller.held()).toContainEqual(helperEdge);
+    });
+
+    it("says to reload the graph when one update changes a nested composer.json and an ignore file", async () => {
+      const root = await createProject(COMPOSER_FILES, "tracked");
+      const caller = await follow(root);
+
+      const both = () =>
+        writeFiles(root, { "lib/composer.json": composer("Lib", "other/"), ".gitignore": "src/Models/\n" });
+      expect(await caller.step(both)).toMatchObject(RELOAD);
+      expect(caller.held()).not.toContainEqual(LIB_EDGE);
+      const undo = async () => {
+        await writeFiles(root, { "lib/composer.json": composer("Lib", "classes/") });
+        await fsp.rm(path.join(root, ".gitignore"));
+      };
+      expect(await caller.step(undo)).toMatchObject(RELOAD);
+      expect(caller.held()).toContainEqual(LIB_EDGE);
+    });
+
+    it("says to reload the graph when any go.mod below a go.work changes, whether or not the go.work uses it", async () => {
+      const root = await createProject({ ...GO_FILES, "go.work": "go 1.21\n\nuse .\n" }, "tracked");
+      const caller = await follow(root);
+      const rename = (module: string) => () => writeFiles(root, { "tools/go.mod": goMod(module) });
+
+      // The workspace uses only the root module, yet its files extract again: a reload that costs time, never an answer.
+      expect(await caller.step(rename("example.com/kit"))).toStrictEqual({ changedFiles: ["tools/go.mod"], ...RELOAD });
+      expect(await caller.step(rename("example.com/tools"))).toMatchObject(RELOAD);
+      const useBoth = () => writeFiles(root, { "go.work": "go 1.21\n\nuse (\n\t.\n\t./tools\n)\n" });
+      expect(await caller.step(useBoth)).toMatchObject(RELOAD);
+      expect(await caller.step(rename("example.com/kit"))).toMatchObject(RELOAD);
+      expect(await caller.step(rename("example.com/tools"))).toMatchObject(RELOAD);
+    });
+
+    it("lists no edges when a caller names a manifest that did not change", async () => {
+      const php = await createProject(COMPOSER_FILES, "tracked");
+      const composerCaller = await follow(php);
+      expect(await composerCaller.step(unchanged, { files: [path.join(php, "lib/composer.json")] })).toStrictEqual({
+        changedFiles: ["lib/composer.json"],
+        added: [],
+        removed: [],
+      });
+      const go = await createProject(GO_FILES, "tracked");
+      const goCaller = await follow(go);
+      expect(await goCaller.step(unchanged, { files: [path.join(go, "tools/go.mod")] })).toStrictEqual({
+        changedFiles: ["tools/go.mod"],
+        added: [],
+        removed: [],
+      });
+      // Without Git and with `cacheStrict: false`, the manifest records only its stat, which did not change either.
+      const plain = await createProject(COMPOSER_FILES, "no git");
+      const plainCaller = await follow(plain, { ...SETTINGS, cacheStrict: false });
+      expect(await plainCaller.step(unchanged, { files: [path.join(plain, "lib/composer.json")] })).toStrictEqual({
+        changedFiles: ["lib/composer.json"],
+        added: [],
+        removed: [],
+      });
+    });
+
+    describe("when one update remaps the composer.json that two mapped importers read", () => {
+      // Both importers move to the other target, outside the manifest's directory. A delta lists their edges only when
+      // the update names both of them, by path or by an edit of their own.
+      const mapped = { ...SETTINGS, languageExtensions: { ".inc": "php" } } as const satisfies BuildOptions;
+      const importer = (namespace: string): string =>
+        `<?php\nnamespace ${namespace};\nuse Lib\\Gadget;\nfunction create() { return new Gadget(); }\n`;
+      const IMPORTERS: Readonly<Record<string, string>> = {
+        "ws/first.inc": importer("First"),
+        "ws/second.inc": importer("Second"),
+      };
+      const FILES = {
+        "ws/composer.json": composer("Lib", "../targets/old/"),
+        ...IMPORTERS,
+        "targets/old/Gadget.php": "<?php\nnamespace Lib;\nclass Gadget {}\n",
+        "targets/new/Gadget.php": "<?php\nnamespace Lib;\nclass Gadget {}\n",
+      };
+      const edgesTo = (target: string): Edge[] =>
+        Object.keys(IMPORTERS).map((from) => ({
+          from,
+          to: { type: "file", path: `targets/${target}/Gadget.php` },
+          raw: "Lib\\Gadget",
+        }));
+      const CASES = (["tracked", "no git"] as const).flatMap((discovery) =>
+        ([2, 1] as const).flatMap((count) => (["path", "edit"] as const).map((by) => ({ discovery, count, by }))),
+      );
+
+      it.each(CASES)("names $count of them by $by, $discovery", async ({ discovery, count, by }) => {
+        const root = await createProject(FILES, discovery);
+        const caller = await follow(root, mapped);
+        expect(caller.held()).toEqual(expect.arrayContaining(edgesTo("old")));
+        const named = Object.keys(IMPORTERS).slice(0, count);
+        const remap = async () => {
+          await writeFiles(root, { "ws/composer.json": composer("Lib", "../targets/new/") });
+          if (by !== "edit") return;
+          await writeFiles(root, Object.fromEntries(named.map((file) => [file, `${IMPORTERS[file]}// edited\n`])));
+        };
+        const files = by === "path" ? { files: named.map((file) => path.join(root, file)) } : {};
+        const delta = await caller.step(remap, files);
+        expect(caller.held()).toEqual(expect.arrayContaining(edgesTo("new")));
+        const changedFiles = ["ws/composer.json", ...named];
+        if (count === Object.keys(IMPORTERS).length) {
+          expect(delta).toStrictEqual({ changedFiles, added: edgesTo("new"), removed: edgesTo("old") });
+        } else {
+          expect(delta).toStrictEqual({ changedFiles, ...RELOAD });
+        }
+      });
+    });
+
+    describe("a named composer.json remapped without a change to its size or modification time", () => {
+      const STAMP = 1_700_000_000;
+      const MANIFEST = "nested/composer.json";
+      const importer = (namespace: string): string =>
+        `<?php\nnamespace ${namespace};\nuse Lib\\Gadget as LocalGadget;\n` +
+        "function view() { return LocalGadget::ping(); }\nfunction create() { return new LocalGadget(); }\n";
+      const gadget = (value: number): string =>
+        `<?php\nnamespace Lib;\nclass Gadget { public static function ping(): int { return ${value}; } }\n`;
+      const IMPORTERS = ["nested/one.inc", "nested/two.inc"];
+      const FILES = {
+        [MANIFEST]: composer("Lib", "../old/"),
+        "nested/one.inc": importer("One"),
+        "nested/two.inc": importer("Two"),
+        "old/Gadget.php": gadget(1),
+        "new/Gadget.php": gadget(2),
+      };
+      const SITES: ProbeSites = {
+        uses: IMPORTERS.flatMap((file) => [
+          { file, line: 4, token: "ping" },
+          { file, line: 5, token: "LocalGadget" },
+        ]),
+        declarations: ["old/Gadget.php", "new/Gadget.php"].flatMap((file) => [
+          { file, line: 3, token: "ping" },
+          { file, line: 3, token: "Gadget" },
+        ]),
+        rename: false,
+      };
+      const edgesTo = (target: string): Edge[] =>
+        IMPORTERS.map((from) => ({ from, to: { type: "file", path: `${target}/Gadget.php` }, raw: "Lib\\Gadget" }));
+      /** A project whose files were last modified at `STAMP`, as an edit that keeps the manifest's stat restores it. */
+      async function stampedProject(): Promise<string> {
+        const root = await createProject(FILES, "no git");
+        for (const file of Object.keys(FILES)) await fsp.utimes(path.join(root, file), STAMP, STAMP);
+        return root;
+      }
+      const rewrite = (root: string, directory: string) => async () => {
+        const manifest = path.join(root, MANIFEST);
+        await fsp.writeFile(manifest, composer("Lib", directory));
+        await fsp.utimes(manifest, STAMP, STAMP);
+      };
+
+      it("says to reload the graph once strict signatures show it, and a later process binds only the new target", async () => {
+        // Strict signatures hold the content hash, which shows the edit that keeps the manifest's stat.
+        const settings = { ...SETTINGS, cacheStrict: true, languageExtensions: { ".inc": "php" } } as const;
+        const root = await stampedProject();
+        const caller = await follow(root, settings);
+        expect(caller.held()).toEqual(expect.arrayContaining(edgesTo("old")));
+        const named = { files: [path.join(root, MANIFEST)] };
+        expect(await caller.step(rewrite(root, "../new/"), named)).toStrictEqual({
+          changedFiles: [MANIFEST],
+          ...RELOAD,
+        });
+        expect(caller.held()).toEqual(expect.arrayContaining(edgesTo("new")));
+        expect(caller.held()).not.toEqual(expect.arrayContaining([edgesTo("old")[0]]));
+        const answers = await reopenedAnswers(root, settings, SITES);
+        expect(answers.gotos).toEqual(IMPORTERS.flatMap(() => ["new/Gadget.php:3:39", "new/Gadget.php:3:7"]));
+        // The old class keeps only its own declarations.
+        expect(answers.references.slice(0, 2)).toEqual([
+          { coverage: "complete", sites: ["old/Gadget.php:3:39"] },
+          { coverage: "complete", sites: ["old/Gadget.php:3:7"] },
+        ]);
+      });
+
+      it("lists no edges, and keeps the old target, when strict signatures show the named bytes unchanged", async () => {
+        const settings = { ...SETTINGS, cacheStrict: true, languageExtensions: { ".inc": "php" } } as const;
+        const root = await stampedProject();
+        const caller = await follow(root, settings);
+        const named = { files: [path.join(root, MANIFEST)] };
+        expect(await caller.step(rewrite(root, "../old/"), named)).toStrictEqual({
+          changedFiles: [MANIFEST],
+          added: [],
+          removed: [],
+        });
+        expect(caller.held()).toEqual(expect.arrayContaining(edgesTo("old")));
+        const answers = await reopenedAnswers(root, settings, SITES);
+        expect(answers.gotos).toEqual(IMPORTERS.flatMap(() => ["old/Gadget.php:3:39", "old/Gadget.php:3:7"]));
+      });
+    });
+
+    describe("the CLI, which passes the files it discovered", () => {
+      // A list that restates the project scopes the update rather than naming its changes: an unchanged composer.json in
+      // it binds nothing again, and the delta of a remap lists the moved edges of the importers the list holds.
+      const CLI_FILES = {
+        "lib/composer.json": composer("Lib", "src/"),
+        "lib/src/Thing.php": "<?php\nnamespace Lib;\nclass Thing { static function ping() { return 1; } }\n",
+        "lib/read.php": "<?php\nuse Lib\\Thing;\nfunction read() { return Thing::ping(); }\n",
+        "outside.php": "<?php\nfunction outside() { return 1; }\n",
+      };
+
+      /** Runs `command` against the disk cache in `cacheDir`, with its output and the files it extracted again. */
+      async function cli(
+        root: string,
+        cacheDir: string,
+        command: string,
+        ...flags: string[]
+      ): Promise<{ stdout: string; extracted: string[] }> {
+        const prepared = vi.spyOn(buildWorkers, "prepareFileContextForBuild");
+        try {
+          const args = ["--root", root, "--cache", "disk", "--cache-dir", cacheDir, "--threads", "1", "--json"];
+          const result = await captureCli([command, ...args, ...flags]);
+          expect(result.exitCode, result.stderr).toBeUndefined();
+          const extracted = prepared.mock.calls.map(([file]) => normalizePath(path.relative(root, String(file))));
+          return { stdout: result.stdout, extracted: extracted.sort() };
+        } finally {
+          prepared.mockRestore();
+        }
+      }
+
+      it("extracts again only what changed in a project without Git", async () => {
+        const root = await createProject(CLI_FILES, "no git");
+        const cacheDir = await roots.create("dg-graph-delta-cli-cache-");
+        const extracted = async (...flags: string[]): Promise<string[]> =>
+          (await cli(root, cacheDir, "graph-delta", ...flags)).extracted;
+        await cli(root, cacheDir, "index");
+        expect(await extracted()).toEqual([]);
+        await writeFiles(root, { "outside.php": "<?php\nfunction outside() { return 42; }\n" });
+        expect(await extracted()).toEqual(["outside.php"]);
+        // Named through an include glob, the manifest, whose recorded stat did not change, binds nothing again.
+        expect(await extracted("--include-glob", "lib/composer.json")).toEqual([]);
+      });
+
+      it("lists the edges a remap moves, and says to reload when the run names only the manifest", async () => {
+        const importer = (namespace: string): string =>
+          `<?php\nnamespace ${namespace};\nuse Lib\\Gadget;\nfunction run() { return Gadget::ping(); }\n`;
+        const gadget = (value: number): string =>
+          `<?php\nnamespace Lib;\nclass Gadget { static function ping() { return ${value}; } }\n`;
+        const FILES = {
+          "nested/composer.json": composer("Lib", "../old/"),
+          "nested/first.php": importer("First"),
+          "nested/second.php": importer("Second"),
+          "old/Gadget.php": gadget(1),
+          "new/Gadget.php": gadget(2),
+          // A decoy whose own composer.json maps the same prefix to its own class.
+          "solo/composer.json": composer("Lib", "src/"),
+          "solo/src/Gadget.php": gadget(3),
+          "solo/view.php": importer("Solo"),
+        };
+        const edgesTo = (target: string): Edge[] =>
+          ["nested/first.php", "nested/second.php"].map((from) => ({
+            from,
+            to: { type: "file", path: `${target}/Gadget.php` },
+            raw: "Lib\\Gadget",
+          }));
+        const decoyEdge: Edge = {
+          from: "solo/view.php",
+          to: { type: "file", path: "solo/src/Gadget.php" },
+          raw: "Lib\\Gadget",
+        };
+        const root = await createProject(FILES, "no git");
+        const cacheDir = await roots.create("dg-graph-delta-cli-cache-");
+        const delta = async (...flags: string[]): Promise<GraphDeltaReport> =>
+          JSON.parse((await cli(root, cacheDir, "graph-delta", ...flags)).stdout);
+        /** Points the nested manifest at `directory`, with a modification time its recorded stat does not have. */
+        const remap = async (directory: string, modified: number): Promise<void> => {
+          const manifest = path.join(root, "nested/composer.json");
+          await fsp.writeFile(manifest, composer("Lib", directory));
+          await fsp.utimes(manifest, modified, modified);
+        };
+        await cli(root, cacheDir, "index");
+        const held = await coldEdges(root);
+        expect(held).toEqual(expect.arrayContaining([...edgesTo("old"), decoyEdge]));
+        // The run names every file it discovered, the importers included, so the delta lists their moved edges.
+        await remap("../new/", 1_700_000_060);
+        const full = await delta();
+        expect(full).toStrictEqual({
+          changedFiles: Object.keys(FILES).sort(),
+          added: edgesTo("new"),
+          removed: edgesTo("old"),
+        });
+        expect(applyDelta(held, full)).toEqual(await coldEdges(root));
+        // Named alone, the manifest moves edges of files the run does not name, so the caller must load the graph again.
+        await remap("../old/", 1_700_000_120);
+        expect(await delta("--include-glob", "nested/composer.json")).toStrictEqual({
+          changedFiles: ["nested/composer.json"],
+          ...RELOAD,
+        });
+      });
+    });
+
+    describe("when the same update deletes a file that the governed importer also imports", () => {
+      // The deletion queues the importer for extraction, but no change of its own names it, so its moved edge is in no
+      // list a delta can give.
+      it.each(["tracked", "no git"] as const)("says to reload the graph after a go.mod edit, %s", async (discovery) => {
+        const replaced = (keep: string): string =>
+          `${goMod("example.com/cmd")}\nrequire example.com/keep v0.0.0\nrequire example.com/drop v0.0.0\n` +
+          `replace example.com/keep => ../shared/${keep}\nreplace example.com/drop => ../shared/drop\n`;
+        const root = await createProject(
+          {
+            "cmd/go.mod": replaced("keep"),
+            "cmd/main.go":
+              'package main\n\nimport (\n  "example.com/keep"\n  "example.com/drop"\n)\n\nfunc main() { keep.Run(); drop.Run() }\n',
+            "shared/keep/go.mod": goMod("example.com/keep"),
+            "shared/keep/k.go": "package keep\n\nfunc Run() {}\n",
+            "shared/alt/go.mod": goMod("example.com/keep"),
+            "shared/alt/k.go": "package keep\n\nfunc Run() {}\n",
+            "shared/drop/go.mod": goMod("example.com/drop"),
+            "shared/drop/d.go": "package drop\n\nfunc Run() {}\n",
+          },
+          discovery,
+        );
+        const caller = await follow(root);
+        const keepEdge: Edge = {
+          from: "cmd/main.go",
+          to: { type: "file", path: "shared/keep/k.go" },
+          raw: "example.com/keep",
+        };
+        expect(caller.held()).toContainEqual(keepEdge);
+
+        const both = async () => {
+          await writeFiles(root, { "cmd/go.mod": replaced("alt") });
+          await fsp.rm(path.join(root, "shared/drop/d.go"));
+        };
+        expect(await caller.step(both)).toMatchObject(RELOAD);
+        expect(caller.held()).toContainEqual({ ...keepEdge, to: { type: "file", path: "shared/alt/k.go" } });
+      });
+
+      it.each(["tracked", "no git"] as const)(
+        "says to reload the graph after a composer.json remap, %s",
+        async (discovery) => {
+          const root = await createProject(
+            {
+              "lib/composer.json": composer("Shared", "../shared/src/"),
+              "lib/example.php":
+                "<?php\nnamespace Lib;\nuse Shared\\Thing;\nfunction example() { return new Thing(); }\n",
+              "shared/src/Thing.php": "<?php\nnamespace Shared;\nclass Thing {}\n",
+              "shared/alternate/Thing.php": "<?php\nnamespace Shared;\nclass Thing {}\n",
+            },
+            discovery,
+          );
+          const caller = await follow(root);
+          const thingEdge: Edge = {
+            from: "lib/example.php",
+            to: { type: "file", path: "shared/src/Thing.php" },
+            raw: "Shared\\Thing",
+          };
+          expect(caller.held()).toContainEqual(thingEdge);
+
+          const both = async () => {
+            await writeFiles(root, { "lib/composer.json": composer("Shared", "../shared/alternate/") });
+            await fsp.rm(path.join(root, "shared/src/Thing.php"));
+          };
+          expect(await caller.step(both)).toMatchObject(RELOAD);
+          expect(caller.held()).toContainEqual({
+            ...thingEdge,
+            to: { type: "file", path: "shared/alternate/Thing.php" },
+          });
+        },
+      );
     });
   });
 });
