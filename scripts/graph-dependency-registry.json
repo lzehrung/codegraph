@@ -480,6 +480,13 @@
       "reason": "Not read by a detailed-graph unit: index build, module cache, or snapshot code, which runs before any detailed graph build."
     },
     {
+      "file": "src/indexer/build-cache/scope-manifests.ts",
+      "kind": "module-state",
+      "site": "const governingByGroup = new Map<ScopeManifestGroup, Map<string, string | null>>();",
+      "key": "none",
+      "reason": "Not read by a detailed-graph unit: index build, module cache, or snapshot code, which runs before any detailed graph build."
+    },
+    {
       "file": "src/indexer/build-index.ts",
       "kind": "file-graph",
       "site": "for (const edge of index.graph.edges) {",

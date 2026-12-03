@@ -7,12 +7,29 @@ import type { PreparedFileContextWithWorkerBloomFilter } from "./build-file-type
 import type { PublicSurfaceHooks } from "./public-surface-types.js";
 import type { BuildOptions, ExportEntry, ImportBinding, ModuleIndex, SymbolDef } from "./types.js";
 
+/**
+ * One nearest-manifest lookup that a language's import resolution makes from each file's directory: the nearest
+ * directory, up to the project root, that holds a file of one of `names` decides how the files below it resolve.
+ */
+export type ScopeManifestGroup = Readonly<{
+  names: readonly string[];
+  /** The resolver reads the manifest, so its contents count, not only which directory holds it. */
+  readsContent?: true;
+  /** Manifests at or below the governing one whose contents the resolver also reads, such as a workspace's modules. */
+  readsManifestsBelow?: readonly string[];
+}>;
+
 /** Optional file preparation and module-fact operations. */
 export type ModuleIndexHooks = Readonly<{
   /** Resolve source-module paths with the nearest tsconfig when building or invalidating imports. */
   tsconfigPaths?: true;
   /** Facts needed to resolve declarations across files of this compilation unit. */
   projectFacts?: ProjectFactsPolicy;
+  /**
+   * The manifests that decide how a file resolves its imports. A module's cache signature records the manifests that
+   * govern it, and a warm build extracts the files below a manifest again when it is edited, added, or deleted.
+   */
+  scopeManifests?: readonly ScopeManifestGroup[];
   /** Per-file declarations that imports can name independently of a file stem. */
   declaredContainers?: (source: string) => string[];
   /** Whether an occurrence must be re-extracted because its stored edge lacks resolution inputs. */

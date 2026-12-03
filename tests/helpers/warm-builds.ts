@@ -27,25 +27,33 @@ export type WarmBuild = {
   build: (root: string, report: BuildReport) => Promise<ProjectIndex>;
 };
 
+/**
+ * The builds that reuse cached modules, each with `options` added. Each checks added and deleted files through its own
+ * invalidation path.
+ */
+export function warmBuildsWith(options: BuildOptions = {}): readonly WarmBuild[] {
+  return [
+    {
+      name: "memory update",
+      build: (root, report) => buildProjectIndexIncremental(root, { ...SETTINGS, ...options, cache: "memory", report }),
+    },
+    {
+      name: "memory-cache full build",
+      build: (root, report) => buildProjectIndex(root, { ...SETTINGS, ...options, cache: "memory", report }),
+    },
+    {
+      name: "disk update",
+      build: (root, report) => buildProjectIndexIncremental(root, { ...SETTINGS, ...options, cache: "disk", report }),
+    },
+    {
+      name: "disk-cache full build",
+      build: (root, report) => buildProjectIndex(root, { ...SETTINGS, ...options, cache: "disk", report }),
+    },
+  ];
+}
+
 /** The builds that reuse cached modules. Each checks added and deleted files through its own invalidation path. */
-export const WARM_BUILDS: readonly WarmBuild[] = [
-  {
-    name: "memory update",
-    build: (root, report) => buildProjectIndexIncremental(root, { ...SETTINGS, cache: "memory", report }),
-  },
-  {
-    name: "memory-cache full build",
-    build: (root, report) => buildProjectIndex(root, { ...SETTINGS, cache: "memory", report }),
-  },
-  {
-    name: "disk update",
-    build: (root, report) => buildProjectIndexIncremental(root, { ...SETTINGS, cache: "disk", report }),
-  },
-  {
-    name: "disk-cache full build",
-    build: (root, report) => buildProjectIndex(root, { ...SETTINGS, cache: "disk", report }),
-  },
-];
+export const WARM_BUILDS: readonly WarmBuild[] = warmBuildsWith();
 
 export async function writeFiles(root: string, files: Record<string, string>): Promise<void> {
   for (const [name, text] of Object.entries(files)) {

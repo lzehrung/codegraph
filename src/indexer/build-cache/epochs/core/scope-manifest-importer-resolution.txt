@@ -1,0 +1,1 @@
+Caches written before module signatures recorded the governing composer.json, go.mod, go.work, and Maven or Gradle files can hold bindings and file graph edges resolved through a manifest that has since changed.

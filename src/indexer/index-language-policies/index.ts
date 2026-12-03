@@ -1,10 +1,11 @@
-import type { IndexLanguagePolicy } from "../language-hook-types.js";
+import type { IndexLanguagePolicy, ScopeManifestGroup } from "../language-hook-types.js";
 import { cDeclarations, cFamilyModule } from "./c-family-index.js";
 import { cppDeclarations } from "./cpp-export-index.js";
 import { cppModule, cppPublicSurface } from "./cpp-index.js";
 import { csharpDeclarations, csharpProjectFacts, csharpPublicSurface } from "./csharp-index.js";
+import { goModule } from "./go-index.js";
 import { javaDeclarations, kotlinDeclarations } from "./jvm-declaration-index.js";
-import { javaProjectFacts, kotlinProjectFacts } from "./jvm-index.js";
+import { javaModule, kotlinModule } from "./jvm-index.js";
 import { kotlinPublicSurface } from "./kotlin-index.js";
 import { phpDeclarations, phpPublicSurface } from "./php-index.js";
 import { phpModule } from "./php-preparation-index.js";
@@ -24,9 +25,10 @@ const POLICIES: Readonly<Record<string, IndexLanguagePolicy>> = {
     declarations: csharpDeclarations,
     publicSurface: csharpPublicSurface,
   },
-  java: { module: { projectFacts: javaProjectFacts }, declarations: javaDeclarations },
+  go: { module: goModule },
+  java: { module: javaModule, declarations: javaDeclarations },
   kotlin: {
-    module: { projectFacts: kotlinProjectFacts },
+    module: kotlinModule,
     declarations: kotlinDeclarations,
     publicSurface: kotlinPublicSurface,
   },
@@ -43,3 +45,8 @@ const POLICIES: Readonly<Record<string, IndexLanguagePolicy>> = {
 export function indexLanguagePolicyFor(languageId: string): IndexLanguagePolicy {
   return POLICIES[languageId] ?? NO_POLICY;
 }
+
+/** Each distinct group of every language's `module.scopeManifests`. */
+export const SCOPE_MANIFEST_GROUPS: readonly ScopeManifestGroup[] = [
+  ...new Set(Object.values(POLICIES).flatMap((policy) => policy.module?.scopeManifests ?? [])),
+];

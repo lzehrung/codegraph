@@ -1,0 +1,1592 @@
+import fs from "node:fs";
+import fsp from "node:fs/promises";
+import os from "node:os";
+import path from "node:path";
+import { afterEach, describe, expect, it, vi } from "vitest";
+import { createAgentSession, type AgentProjectSnapshot } from "../src/agent/session.js";
+import {
+  buildProjectIndexFromFiles,
+  buildProjectIndexIncremental,
+  findReferences,
+  type ProjectIndex,
+} from "../src/index.js";
+import { clearMemoryCache } from "../src/indexer/build-cache.js";
+import * as scopeManifestModule from "../src/indexer/build-cache/scope-manifests.js";
+import {
+  createScopeManifests,
+  differsOnlyInScopeManifests,
+  isScopeManifest,
+  listedManifestsAmong,
+  listedManifestsProbing,
+  listedScopeManifests,
+  withScopeManifestIdentity,
+  type ListedManifests,
+  type ScopeManifests,
+} from "../src/indexer/build-cache/scope-manifests.js";
+import * as buildWorkers from "../src/indexer/build-workers.js";
+import type { BuildOptions } from "../src/indexer/types.js";
+import { normalizePath } from "../src/util/paths.js";
+import { spyOnDetailedGraphBuilds } from "./helpers/detailed-graph-builds.js";
+import { detailedSidecarPath } from "./helpers/detailed-sidecar.js";
+import { createTempRootRegistry } from "./helpers/filesystem.js";
+import { runGit } from "./helpers/git.js";
+import {
+  WARM_BUILDS,
+  coldSnapshot,
+  definitionLocation,
+  detailedEdges,
+  moveFile,
+  probeAnswers,
+  referenceSummary,
+  snapshotOf,
+  warmBuildsWith,
+  warmMatchingCold,
+  writeFiles,
+  type CheckedBuild,
+  type ProbedAnswers,
+  type ProbeSites,
+  type Site,
+  type WarmBuild,
+} from "./helpers/warm-builds.js";
+import { columnOf } from "./languages/callable-consumer-fixtures.js";
+
+const roots = createTempRootRegistry();
+
+afterEach(async () => {
+  vi.restoreAllMocks();
+  await roots.cleanup();
+});
+
+const SETTINGS = { threads: 1, logLevel: "silent" } as const;
+
+/** What an agent session does on a start: it plans the file list from the manifest, then updates from it. */
+const SESSION_UPDATE: WarmBuild = {
+  name: "agent session update",
+  build: async (root, report) => {
+    const session = createAgentSession({ root, buildOptions: { ...SETTINGS, cache: "disk", report } });
+    return (await session.loadProject({ symbolGraph: "skip" })).index;
+  },
+};
+const [MEMORY_UPDATE, MEMORY_FULL, DISK_UPDATE, DISK_FULL] = WARM_BUILDS as readonly [
+  WarmBuild,
+  WarmBuild,
+  WarmBuild,
+  WarmBuild,
+];
+const EVERY_BUILD: readonly WarmBuild[] = [MEMORY_UPDATE, MEMORY_FULL, DISK_UPDATE, DISK_FULL, SESSION_UPDATE];
+
+type Discovery = "git tracked" | "git untracked" | "no git";
+
+/** Each way of listing the project, with the warm builds that run for it. */
+const RUNS: ReadonlyArray<{ discovery: Discovery; builds: readonly WarmBuild[] }> = [
+  { discovery: "git tracked", builds: EVERY_BUILD },
+  { discovery: "git untracked", builds: [MEMORY_FULL, DISK_UPDATE, SESSION_UPDATE] },
+  { discovery: "no git", builds: [MEMORY_UPDATE, DISK_UPDATE, DISK_FULL] },
+];
+
+/** A project whose files are committed, listed by Git as untracked, or in no repository at all. */
+async function createProject(files: Record<string, string>, discovery: Discovery): Promise<string> {
+  // The long form of the path, which the index reports, so project-relative paths compare on every platform.
+  const root = await fsp.realpath(await roots.create("cg-scope-manifest-warm-"));
+  await writeFiles(root, files);
+  if (discovery === "no git") return root;
+  runGit(root, ["init", "-q"]);
+  if (discovery === "git tracked") {
+    runGit(root, ["add", "-A"]);
+    runGit(root, ["commit", "-qm", "seed"]);
+  }
+  return root;
+}
+
+/** An importer's use of a declaration in another file. */
+type Use = { site: Site; declaration: string; declarationSite: Site };
+
+type Step = {
+  name: string;
+  /** Files to write, then files to delete, before the build. */
+  write?: Record<string, string>;
+  remove?: readonly string[];
+  /** The uses that resolve after the step; every other use of the fixture resolves to nothing. */
+  resolved: readonly string[];
+  /** Source files that the step must not extract again: no manifest that governs them changed. */
+  untouched: readonly string[];
+  /** Source files that the step must extract again although none of their uses resolves differently. */
+  extractedAgain?: readonly string[];
+};
+
+type Fixture = {
+  language: string;
+  files: Record<string, string>;
+  uses: Record<string, Use>;
+  /** The uses that resolve before the first step. */
+  seeded: readonly string[];
+  steps: readonly Step[];
+};
+
+function composer(prefix: string, directory: string): string {
+  return `${JSON.stringify({ autoload: { "psr-4": { [`${prefix}\\`]: directory } } }, null, 1)}\n`;
+}
+
+const goMod = (module: string): string => `module ${module}\n\ngo 1.21\n`;
+
+const JAVA_USE = "mod-a/src/main/java/com/acme/a/Use.java";
+const JAVA_ALPHA = "mod-a/src/main/java/com/acme/a/Alpha.java";
+const JAVA_BETA = "mod-b/src/main/java/com/acme/a/Beta.java";
+const KOTLIN_MAIN = "app/src/main/kotlin/app/Main.kt";
+const KOTLIN_HELPER = "lib/src/main/kotlin/lib/Helper.kt";
+const GO_SOURCES = ["cmd/tool/main.go", "main.go", "tools/inner/i.go", "tools/t.go", "util/a.go"];
+
+const FIXTURES: readonly Fixture[] = [
+  {
+    language: "PHP",
+    files: {
+      "composer.json": composer("App", "src/"),
+      "src/Models/User.php": "<?php\nnamespace App\\Models;\nclass User {}\n",
+      "public/index.php": "<?php\nuse App\\Models\\User;\n$u = new User();\n",
+      "lib/composer.json": composer("Lib", "classes/"),
+      "lib/classes/Util.php": "<?php\nnamespace Lib;\nclass Util {}\n",
+      "lib/main.php": "<?php\nuse Lib\\Util;\n$u = new Util();\n",
+      // Imports lib's class through its own composer.json, so a change to lib's manifest must not extract it again.
+      "tools/composer.json": composer("Lib", "../lib/classes/"),
+      "tools/tool.php": "<?php\nuse Lib\\Util;\n$t = new Util();\n",
+    },
+    // A `use` statement names its class only while the governing composer.json maps the namespace to its file.
+    uses: {
+      app: {
+        site: { file: "public/index.php", line: 2, token: "User" },
+        declaration: "src/Models/User.php:3",
+        declarationSite: { file: "src/Models/User.php", line: 3, token: "User" },
+      },
+      lib: {
+        site: { file: "lib/main.php", line: 2, token: "Util" },
+        declaration: "lib/classes/Util.php:3",
+        declarationSite: { file: "lib/classes/Util.php", line: 3, token: "Util" },
+      },
+      tool: {
+        site: { file: "tools/tool.php", line: 2, token: "Util" },
+        declaration: "lib/classes/Util.php:3",
+        declarationSite: { file: "lib/classes/Util.php", line: 3, token: "Util" },
+      },
+    },
+    seeded: ["app", "lib", "tool"],
+    steps: [
+      {
+        name: "delete the nested composer.json",
+        remove: ["lib/composer.json"],
+        resolved: ["app", "tool"],
+        untouched: ["public/index.php", "src/Models/User.php", "tools/tool.php"],
+      },
+      {
+        name: "restore it",
+        write: { "lib/composer.json": composer("Lib", "classes/") },
+        resolved: ["app", "lib", "tool"],
+        untouched: ["public/index.php", "src/Models/User.php", "tools/tool.php"],
+      },
+      {
+        name: "point its psr-4 prefix at another directory",
+        write: { "lib/composer.json": composer("Lib", "other/") },
+        resolved: ["app", "tool"],
+        untouched: ["public/index.php", "src/Models/User.php", "tools/tool.php"],
+      },
+      {
+        name: "point it back",
+        write: { "lib/composer.json": composer("Lib", "classes/") },
+        resolved: ["app", "lib", "tool"],
+        untouched: ["public/index.php", "src/Models/User.php", "tools/tool.php"],
+      },
+      {
+        name: "point the root psr-4 prefix at a missing directory",
+        write: { "composer.json": composer("App", "nowhere/") },
+        resolved: ["lib", "tool"],
+        untouched: ["lib/classes/Util.php", "lib/main.php", "tools/tool.php"],
+      },
+      {
+        name: "point it back",
+        write: { "composer.json": composer("App", "src/") },
+        resolved: ["app", "lib", "tool"],
+        untouched: ["lib/classes/Util.php", "lib/main.php", "tools/tool.php"],
+      },
+    ],
+  },
+  {
+    language: "Java",
+    files: {
+      "mod-a/pom.xml": "<project/>\n",
+      [JAVA_ALPHA]: "package com.acme.a;\npublic class Alpha {}\n",
+      [JAVA_USE]: "package com.acme.a;\nimport com.acme.a.*;\npublic class Use { Alpha a; Beta b; }\n",
+      "mod-b/pom.xml": "<project/>\n",
+      [JAVA_BETA]: "package com.acme.a;\npublic class Beta {}\n",
+    },
+    uses: {
+      alpha: {
+        site: { file: JAVA_USE, line: 3, token: "Alpha" },
+        declaration: `${JAVA_ALPHA}:2`,
+        declarationSite: { file: JAVA_ALPHA, line: 2, token: "Alpha" },
+      },
+      // The other module's file of the package is outside mod-a's build until mod-a has no build file.
+      beta: {
+        site: { file: JAVA_USE, line: 3, token: "Beta" },
+        declaration: `${JAVA_BETA}:2`,
+        declarationSite: { file: JAVA_BETA, line: 2, token: "Beta" },
+      },
+    },
+    seeded: ["alpha"],
+    steps: [
+      { name: "delete mod-a/pom.xml", remove: ["mod-a/pom.xml"], resolved: ["alpha", "beta"], untouched: [JAVA_BETA] },
+      {
+        name: "add a Gradle build file to mod-a",
+        write: { "mod-a/build.gradle": "\n" },
+        resolved: ["alpha"],
+        untouched: [JAVA_BETA],
+      },
+      {
+        name: "replace it with a Gradle settings file",
+        write: { "mod-a/settings.gradle": "\n" },
+        remove: ["mod-a/build.gradle"],
+        resolved: ["alpha"],
+        untouched: [JAVA_ALPHA, JAVA_USE, JAVA_BETA],
+      },
+      {
+        name: "edit the settings file",
+        write: { "mod-a/settings.gradle": "rootProject.name = 'a'\n" },
+        resolved: ["alpha"],
+        untouched: [JAVA_ALPHA, JAVA_USE, JAVA_BETA],
+      },
+      { name: "delete it", remove: ["mod-a/settings.gradle"], resolved: ["alpha", "beta"], untouched: [JAVA_BETA] },
+      {
+        name: "restore mod-a/pom.xml",
+        write: { "mod-a/pom.xml": "<project/>\n" },
+        resolved: ["alpha"],
+        untouched: [JAVA_BETA],
+      },
+    ],
+  },
+  {
+    language: "Kotlin",
+    files: {
+      "app/build.gradle.kts": 'plugins { kotlin("jvm") }\n',
+      [KOTLIN_MAIN]: "package app\nimport lib.Helper\nfun main() { Helper().run() }\n",
+      "lib/build.gradle.kts": 'plugins { kotlin("jvm") }\n',
+      [KOTLIN_HELPER]: "package lib\nclass Helper { fun run() {} }\n",
+    },
+    uses: {
+      helper: {
+        site: { file: KOTLIN_MAIN, line: 3, token: "Helper" },
+        declaration: `${KOTLIN_HELPER}:2`,
+        declarationSite: { file: KOTLIN_HELPER, line: 2, token: "Helper" },
+      },
+    },
+    seeded: [],
+    steps: [
+      {
+        name: "delete app/build.gradle.kts",
+        remove: ["app/build.gradle.kts"],
+        resolved: ["helper"],
+        untouched: ["lib/build.gradle.kts", KOTLIN_HELPER],
+      },
+      {
+        name: "add a Gradle settings script to app",
+        write: { "app/settings.gradle.kts": 'rootProject.name = "app"\n' },
+        resolved: [],
+        untouched: ["lib/build.gradle.kts", KOTLIN_HELPER],
+      },
+      {
+        name: "delete it",
+        remove: ["app/settings.gradle.kts"],
+        resolved: ["helper"],
+        untouched: ["lib/build.gradle.kts", KOTLIN_HELPER],
+      },
+      {
+        name: "restore app/build.gradle.kts",
+        write: { "app/build.gradle.kts": 'plugins { kotlin("jvm") }\n' },
+        resolved: [],
+        untouched: ["lib/build.gradle.kts", KOTLIN_HELPER],
+      },
+    ],
+  },
+  {
+    language: "Go",
+    files: {
+      "go.mod": goMod("example.com/app"),
+      "main.go": 'package main\n\nimport "example.com/app/util"\n\nfunc main() { util.Run() }\n',
+      "util/a.go": "package util\n\nfunc Run() {}\n",
+      "cmd/tool/main.go": 'package main\n\nimport "example.com/tools/inner"\n\nfunc main() { inner.I() }\n',
+      "tools/go.mod": goMod("example.com/tools"),
+      "tools/t.go": 'package tools\n\nimport "example.com/tools/inner"\n\nfunc T() { inner.I() }\n',
+      "tools/inner/i.go": "package inner\n\nfunc I() {}\n",
+    },
+    uses: {
+      app: {
+        site: { file: "main.go", line: 5, token: "Run" },
+        declaration: "util/a.go:3",
+        declarationSite: { file: "util/a.go", line: 3, token: "Run" },
+      },
+      tools: {
+        site: { file: "tools/t.go", line: 5, token: "I" },
+        declaration: "tools/inner/i.go:3",
+        declarationSite: { file: "tools/inner/i.go", line: 3, token: "I" },
+      },
+      // The root module reaches the tools module only through a workspace that uses both.
+      workspace: {
+        site: { file: "cmd/tool/main.go", line: 5, token: "I" },
+        declaration: "tools/inner/i.go:3",
+        declarationSite: { file: "tools/inner/i.go", line: 3, token: "I" },
+      },
+    },
+    seeded: ["app", "tools"],
+    steps: [
+      {
+        name: "delete the root go.mod",
+        remove: ["go.mod"],
+        resolved: ["tools"],
+        untouched: ["tools/inner/i.go", "tools/t.go"],
+      },
+      {
+        name: "restore it",
+        write: { "go.mod": goMod("example.com/app") },
+        resolved: ["app", "tools"],
+        untouched: ["tools/inner/i.go", "tools/t.go"],
+      },
+      {
+        name: "rename the root module",
+        write: { "go.mod": goMod("example.com/renamed") },
+        resolved: ["tools"],
+        untouched: ["tools/inner/i.go", "tools/t.go"],
+      },
+      {
+        name: "rename it back",
+        write: { "go.mod": goMod("example.com/app") },
+        resolved: ["app", "tools"],
+        untouched: ["tools/inner/i.go", "tools/t.go"],
+      },
+      {
+        name: "delete tools/go.mod",
+        remove: ["tools/go.mod"],
+        resolved: ["app"],
+        untouched: ["cmd/tool/main.go", "main.go", "util/a.go"],
+      },
+      {
+        name: "restore it",
+        write: { "tools/go.mod": goMod("example.com/tools") },
+        resolved: ["app", "tools"],
+        untouched: ["cmd/tool/main.go", "main.go", "util/a.go"],
+      },
+      {
+        name: "add a go.work that uses both modules",
+        write: { "go.work": "go 1.21\n\nuse (\n\t.\n\t./tools\n)\n" },
+        resolved: ["app", "tools", "workspace"],
+        untouched: [],
+      },
+      {
+        name: "rename the tools module the workspace reads",
+        write: { "tools/go.mod": goMod("example.com/kit") },
+        resolved: ["app"],
+        untouched: [],
+      },
+      {
+        name: "rename it back",
+        write: { "tools/go.mod": goMod("example.com/tools") },
+        resolved: ["app", "tools", "workspace"],
+        untouched: [],
+      },
+      // While a module of the workspace declares a module, the resolver reads no other go.mod.
+      {
+        name: "use only the root module in the go.work",
+        write: { "go.work": "go 1.21\n\nuse .\n" },
+        resolved: ["app"],
+        untouched: [],
+      },
+      // A workspace's digest records every go.mod below the go.work, used or not, so the files it governs extract again.
+      {
+        name: "rename the tools module, which the workspace does not use",
+        write: { "tools/go.mod": goMod("example.com/kit") },
+        resolved: ["app"],
+        untouched: [],
+        extractedAgain: GO_SOURCES,
+      },
+      {
+        name: "rename it back",
+        write: { "tools/go.mod": goMod("example.com/tools") },
+        resolved: ["app"],
+        untouched: [],
+        extractedAgain: GO_SOURCES,
+      },
+      { name: "delete the go.work", remove: ["go.work"], resolved: ["app", "tools"], untouched: [] },
+    ],
+  },
+];
+
+/** `warm`, recording into `extracted` the project-relative source files it extracts again. */
+function observed(warm: WarmBuild, root: string, extracted: Set<string>): WarmBuild {
+  return {
+    name: warm.name,
+    build: async (buildRoot, report) => {
+      const prepared = vi.spyOn(buildWorkers, "prepareFileContextForBuild");
+      try {
+        return await warm.build(buildRoot, report);
+      } finally {
+        for (const [file] of prepared.mock.calls) extracted.add(normalizePath(path.relative(root, String(file))));
+        prepared.mockRestore();
+      }
+    },
+  };
+}
+
+/** Whether a reference to the declaration of `use` sits on the line of its use, equal in the warm and cold index. */
+async function referencesUseLine(checked: CheckedBuild, root: string, use: Use): Promise<boolean> {
+  const lines = (await fsp.readFile(path.join(root, use.declarationSite.file), "utf8")).split("\n");
+  const request = {
+    file: path.join(root, use.declarationSite.file),
+    line: use.declarationSite.line,
+    column: columnOf(lines, use.declarationSite.line, use.declarationSite.token),
+  };
+  const lineOf = async (index: ProjectIndex): Promise<string[]> => {
+    const result = await findReferences(index, request);
+    if (result.status !== "ok") return [];
+    return result.references.map(
+      (reference) => `${normalizePath(path.relative(root, reference.file))}:${reference.range.start.line}`,
+    );
+  };
+  const warm = await lineOf(checked.index);
+  expect(warm, `references of ${use.declaration}`).toEqual(await lineOf(checked.cold));
+  return warm.includes(`${use.site.file}:${use.site.line}`);
+}
+
+/** Every use resolves as a cold build resolves it, to its declaration exactly when the step lists it. */
+async function expectUses(warm: WarmBuild, root: string, fixture: Fixture, step: Step): Promise<Set<string>> {
+  const extracted = new Set<string>();
+  const checked = await warmMatchingCold(observed(warm, root, extracted), root);
+  for (const [name, use] of Object.entries(fixture.uses)) {
+    const resolved = step.resolved.includes(name);
+    const definition = await definitionLocation(checked, root, use.site);
+    expect(definition, `${step.name}: go-to-definition of ${name}`).toBe(resolved ? use.declaration : undefined);
+    await referenceSummary(checked, root, use.declarationSite);
+    expect(await referencesUseLine(checked, root, use), `${step.name}: references of ${name}`).toBe(resolved);
+  }
+  return extracted;
+}
+
+describe("warm builds re-resolve the files below a manifest that changes, like a cold build", () => {
+  for (const fixture of FIXTURES) {
+    describe(fixture.language, () => {
+      for (const { discovery, builds } of RUNS) {
+        it.each(builds)(`follows edited, added, and deleted manifests, ${discovery} ($name)`, async (warm) => {
+          const root = await createProject(fixture.files, discovery);
+          await expectUses(warm, root, fixture, { name: "seed", resolved: fixture.seeded, untouched: [] });
+          let previous = fixture.seeded;
+          for (const step of fixture.steps) {
+            await writeFiles(root, step.write ?? {});
+            for (const file of step.remove ?? []) await fsp.rm(path.join(root, file));
+            const extracted = await expectUses(warm, root, fixture, step);
+            for (const [name, use] of Object.entries(fixture.uses)) {
+              if (previous.includes(name) === step.resolved.includes(name)) continue;
+              expect(extracted.has(use.site.file), `${step.name}: ${use.site.file} is extracted again`).toBe(true);
+            }
+            for (const file of step.untouched) {
+              expect(extracted.has(file), `${step.name}: ${file} is not extracted again`).toBe(false);
+            }
+            for (const file of step.extractedAgain ?? []) {
+              expect(extracted.has(file), `${step.name}: ${file} is extracted again`).toBe(true);
+            }
+            previous = step.resolved;
+          }
+        });
+      }
+    });
+  }
+});
+
+function fixtureOf(language: string): Fixture {
+  const fixture = FIXTURES.find((candidate) => candidate.language === language);
+  if (!fixture) throw new Error(`No ${language} fixture`);
+  return fixture;
+}
+
+/** A modification time in whole seconds, which a test restores exactly once it rewrites a file. */
+const STAMP = 1_700_000_000;
+
+describe("an update that names a manifest", () => {
+  const MANIFEST = "lib/composer.json";
+
+  /** A disk update with `options`, whose caller says the `named` files changed. */
+  const diskUpdate = (options: BuildOptions, named: readonly string[] = []): WarmBuild => ({
+    name: named.length ? "disk update that names the manifest" : "disk update",
+    build: (root, report) =>
+      buildProjectIndexIncremental(root, {
+        ...SETTINGS,
+        ...options,
+        cache: "disk",
+        report,
+        ...(named.length ? { files: named.map((file) => path.join(root, file)) } : {}),
+      }),
+  });
+
+  /** A project that a disk update with `options` built once, its `manifest` modified at `STAMP`. */
+  async function seededProject(fixture: Fixture, manifest: string, discovery: Discovery, options: BuildOptions) {
+    const root = await createProject(fixture.files, discovery);
+    await fsp.utimes(path.join(root, manifest), STAMP, STAMP);
+    await diskUpdate(options).build(root, { timings: {} });
+    return root;
+  }
+
+  // A named manifest whose signature did not change moves nothing it governs, whatever that signature records.
+  const PHP_MANIFEST = { language: "PHP", manifest: MANIFEST, governed: "lib/main.php" };
+  const GO_MANIFEST = { language: "Go", manifest: "tools/go.mod", governed: "tools/t.go" };
+  const UNCHANGED: ReadonlyArray<{
+    language: string;
+    manifest: string;
+    governed: string;
+    signature: string;
+    discovery: Discovery;
+    options: BuildOptions;
+  }> = [
+    { ...PHP_MANIFEST, signature: "a Git blob id", discovery: "git tracked", options: {} },
+    { ...GO_MANIFEST, signature: "a Git blob id", discovery: "git tracked", options: {} },
+    { ...PHP_MANIFEST, signature: "a content hash", discovery: "no git", options: {} },
+    { ...GO_MANIFEST, signature: "a content hash", discovery: "no git", options: { cacheStrict: true } },
+    { ...PHP_MANIFEST, signature: "only a stat", discovery: "no git", options: { cacheStrict: false } },
+  ];
+  it.each(UNCHANGED)(
+    "extracts none of the files it governs when its signature did not change ($language, $signature)",
+    async ({ language, manifest, governed, discovery, options }) => {
+      const root = await seededProject(fixtureOf(language), manifest, discovery, options);
+      const extracted = new Set<string>();
+      await warmMatchingCold(observed(diskUpdate(options, [manifest]), root, extracted), root);
+      expect(extracted.has(governed), `${governed} is not extracted again`).toBe(false);
+    },
+  );
+
+  // Without Git and with `cacheStrict: false`, a manifest records only its size and modification time, as every file
+  // does, so a remap that keeps both is not seen, as on main, until another change to the manifest or a cold build: the
+  // files it governs keep their bindings, and with them go-to-definition and the detailed edges, while a lookup that
+  // resolves the import again at query time reads the new mapping. A new modification time, or a strict signature,
+  // which holds the content hash, shows the remap: the files the manifest governs extract again, as a cold build reads
+  // them, and a later process reads what the update wrote.
+  it.each([
+    { edit: "keeps its stat", touched: STAMP, options: { cacheStrict: false }, seen: false },
+    { edit: "changes its modification time", touched: STAMP + 60, options: { cacheStrict: false }, seen: true },
+    { edit: "keeps its stat, strict", touched: STAMP, options: { cacheStrict: true }, seen: true },
+  ] satisfies ReadonlyArray<{ edit: string; touched: number; options: BuildOptions; seen: boolean }>)(
+    "follows a remap of the manifest once its signature shows it ($edit)",
+    async ({ edit, touched, options, seen }) => {
+      const files = {
+        [MANIFEST]: composer("Lib", "old/"),
+        "lib/view.php": "<?php\nuse Lib\\Gadget;\nfunction make() { return new Gadget(); }\n",
+        "lib/old/Gadget.php": gadget("Lib", 1),
+        "lib/new/Gadget.php": gadget("Lib", 2),
+        "public/index.php": "<?php\nnamespace App;\nfunction index() { return 1; }\n",
+      };
+      const root = await createProject(files, "no git");
+      // Every file was last modified well before the builds, as in a checkout.
+      for (const file of Object.keys(files)) await fsp.utimes(path.join(root, file), STAMP, STAMP);
+      const probe: ProbeSites = {
+        uses: [{ file: "lib/view.php", line: 3, token: "Gadget" }],
+        declarations: ["lib/old/Gadget.php", "lib/new/Gadget.php"].map(gadgetClass),
+        rename: true,
+        newName: "Widget",
+        detail: true,
+      };
+      const seeded = await diskUpdate(options).build(root, { timings: {} });
+      const before = await consumerAnswers(root, await snapshotOf(root, seeded), probe);
+      const manifest = path.join(root, MANIFEST);
+      await fsp.writeFile(manifest, composer("Lib", "new/"));
+      await fsp.utimes(manifest, touched, touched);
+      const extracted = new Set<string>();
+      const named = await observed(diskUpdate(options, [MANIFEST]), root, extracted).build(root, { timings: {} });
+      const answers = await consumerAnswers(root, await snapshotOf(root, named), probe);
+      const cold = await consumerAnswers(root, await coldSnapshot(root), probe);
+      expect(cold.gotos.map(gotoLine)).toEqual(["lib/new/Gadget.php:3"]);
+      const bindings = { gotos: before.gotos, instantiates: before.instantiates };
+      const expected = seen ? cold : expect.objectContaining(bindings);
+      expect(answers, edit).toEqual(expected);
+      expect(answers.gotos.map(gotoLine), edit).toEqual([`lib/${seen ? "new" : "old"}/Gadget.php:3`]);
+      expect(extracted.has("lib/view.php"), `${edit}: lib/view.php is extracted again`).toBe(seen);
+      expect(extracted.has("public/index.php"), `${edit}: public/index.php is not extracted again`).toBe(false);
+      clearMemoryCache();
+      const later = await diskUpdate(options).build(root, { timings: {} });
+      expect(await consumerAnswers(root, await snapshotOf(root, later), probe), `${edit}, in a later process`).toEqual(
+        expected,
+      );
+    },
+  );
+
+  // Naming a build file whose signature did not change moves nothing, so the detailed graph that a session saved
+  // beside the index stays valid: a later session reads it rather than building it again.
+  it.each([
+    { language: "Java", manifest: "app/pom.xml" },
+    { language: "Kotlin", manifest: "app/build.gradle.kts" },
+  ])(
+    "keeps the detailed graph a session saved when it names an unchanged $manifest",
+    async ({ language, manifest }) => {
+      const { files, probe } = consumerCase(language);
+      const root = await createProject(files, "no git");
+      const buildOptions: BuildOptions = { ...SETTINGS, cache: "disk", cacheStrict: false };
+      await createAgentSession({ root, buildOptions }).loadProject();
+      const saved = await fsp.readFile(detailedSidecarPath(root));
+      await buildProjectIndexIncremental(root, { ...buildOptions, files: [path.join(root, manifest)] });
+      expect(await fsp.readFile(detailedSidecarPath(root))).toEqual(saved);
+      clearMemoryCache();
+      const builds = spyOnDetailedGraphBuilds();
+      const later = await createAgentSession({ root, buildOptions }).loadProject();
+      expect(builds, "a later session builds no detailed graph").not.toHaveBeenCalled();
+      expect(await consumerAnswers(root, later, probe)).toEqual(
+        await consumerAnswers(root, await coldSnapshot(root), probe),
+      );
+    },
+  );
+});
+
+describe("an update that changes no manifest", () => {
+  const EDIT = { "util/a.go": "package util\n\nfunc Run() {}\n\nfunc B() {}\n" };
+
+  // A memory-cache update has no manifest to plan from: like a full build, it signs every file and lists the manifests.
+  it.each([DISK_UPDATE, SESSION_UPDATE])("lists no manifest among the project's files ($name)", async (warm) => {
+    const root = await createProject(fixtureOf("Go").files, "git tracked");
+    await warm.build(root, { timings: {} });
+    await writeFiles(root, EDIT);
+    const probing = scopeManifestModule.listedManifestsProbing;
+    let listings = 0;
+    const lookups = vi.spyOn(scopeManifestModule, "listedManifestsProbing").mockImplementation((files) => {
+      const listed = probing(files);
+      return {
+        ...listed,
+        all: () => {
+          listings += 1;
+          return listed.all();
+        },
+      };
+    });
+    await warm.build(root, { timings: {} });
+    expect(lookups).toHaveBeenCalledTimes(1);
+    expect(listings).toBe(0);
+  });
+
+  it("checks only the names of the changed and deleted files", async () => {
+    const root = await createProject(fixtureOf("Go").files, "git tracked");
+    await DISK_UPDATE.build(root, { timings: {} });
+    await writeFiles(root, EDIT);
+    await fsp.rm(path.join(root, "tools/inner/i.go"));
+    const checks = vi.spyOn(scopeManifestModule, "isScopeManifest");
+    await DISK_UPDATE.build(root, { timings: {} });
+    const checked = checks.mock.calls.map(([file]) => normalizePath(path.relative(root, file)));
+    expect(checked.sort()).toEqual(["tools/inner/i.go", "util/a.go"]);
+  });
+
+  it("lists the manifests once in a full build with a cache, which signs them before any module", async () => {
+    const root = await createProject(fixtureOf("Go").files, "git tracked");
+    const listing = vi.spyOn(scopeManifestModule, "listedScopeManifests");
+    await MEMORY_FULL.build(root, { timings: {} });
+    expect(listing).toHaveBeenCalledTimes(1);
+  });
+});
+
+/** What consumers answer about a case's sites, with every detailed `instantiates` edge, as `from -> to @site`. */
+type ConsumerAnswers = ProbedAnswers & { instantiates: string[] };
+
+/** A change to a project, with what consumers answer after it. */
+type ConsumerStep = {
+  name: string;
+  write?: Record<string, string>;
+  remove?: readonly string[];
+  move?: readonly [from: string, to: string];
+  /** Where go-to-definition lands from each use, as `file:line`, or the status it reports. */
+  gotos: readonly string[];
+  /** Answers pinned exactly; every answer also equals a cold build's. */
+  expected?: Partial<ConsumerAnswers>;
+};
+
+/** A project, the uses and declarations every consumer is asked about, and changes to the manifests that govern them. */
+type ConsumerCase = {
+  language: string;
+  discovery: Discovery;
+  options?: BuildOptions;
+  files: Record<string, string>;
+  probe: ProbeSites;
+  steps: readonly ConsumerStep[];
+};
+
+const gadget = (namespace: string, value: number): string =>
+  `<?php\nnamespace ${namespace};\nclass Gadget { public static function ping(): int { return ${value}; } }\n`;
+const gadgetUse = (namespace: string): string =>
+  `<?php\nnamespace ${namespace};\nuse Lib\\Gadget as LocalGadget;\nfunction view() { return LocalGadget::ping(); }\nfunction create() { return new LocalGadget(); }\n`;
+const goWorkspace = (module: string): string => `go 1.21\n\nuse (\n\t./app\n\t./${module}\n)\n`;
+const goAdd = (value: number): string => `package calc\n\nfunc Add(a, b int) int { return ${value} }\n`;
+const javaHelper = (pkg: string, value: number): string =>
+  `package ${pkg};\npublic class Helper { public static int ping() { return ${value}; } }\n`;
+const kotlinHelper = (pkg: string, value: number): string =>
+  `package ${pkg}\nclass Helper { fun ping(): Int = ${value} }\n`;
+const ping = (file: string, line: number): Site => ({ file, line, token: "ping" });
+const gadgetClass = (file: string): Site => ({ file, line: 3, token: "Gadget" });
+const newGadget = (file: string): Site => ({ file, line: 5, token: "LocalGadget" });
+const JAVA_STATIC_USE = "app/src/main/java/app/Use.java";
+const JAVA_LIB_HELPER = "lib/src/main/java/lib/Helper.java";
+const JAVA_OTHER_HELPER = "other/src/main/java/other/Helper.java";
+const GRADLE_SCRIPT = 'plugins { kotlin("jvm") }\n';
+
+/**
+ * What consumers answer about a method declared at `target` and at `decoy`, two `file:line:column` sites, when `call`
+ * reaches the target. Until a call proves its target, both declarations keep partial coverage and an unsafe rename.
+ */
+function methodAnswers(
+  target: string,
+  decoy: string,
+  call?: { site: string; edges: readonly string[] },
+): Partial<ConsumerAnswers> {
+  if (!call) {
+    const unproven = (site: string) => ({ safe: false, sites: [site], warnings: [`unresolved_reference:${site}`] });
+    return {
+      references: [
+        { coverage: "partial", sites: [target] },
+        { coverage: "partial", sites: [decoy] },
+      ],
+      calls: [],
+      renames: [unproven(target), unproven(decoy)],
+    };
+  }
+  const targetSites = [call.site, target].sort();
+  return {
+    references: [
+      { coverage: "complete", sites: targetSites },
+      { coverage: "complete", sites: [decoy] },
+    ],
+    calls: [...call.edges],
+    renames: [
+      { safe: true, sites: targetSites, warnings: [] },
+      { safe: true, sites: [decoy], warnings: [] },
+    ],
+  };
+}
+const JAVA_UNREACHED = methodAnswers(`${JAVA_LIB_HELPER}:2:41`, `${JAVA_OTHER_HELPER}:2:41`);
+const JAVA_REACHED = methodAnswers(`${JAVA_LIB_HELPER}:2:41`, `${JAVA_OTHER_HELPER}:2:41`, {
+  site: `${JAVA_STATIC_USE}:3:46`,
+  edges: [`${JAVA_STATIC_USE}:run -> ${JAVA_LIB_HELPER}:ping @${JAVA_STATIC_USE}:3:46`],
+});
+const KOTLIN_UNREACHED = methodAnswers("lib/Helper.kt:2:20", "other/Helper.kt:2:20");
+const KOTLIN_REACHED = methodAnswers("lib/Helper.kt:2:20", "other/Helper.kt:2:20", {
+  site: "app/Main.kt:5:17",
+  edges: [
+    "app/Main.kt:main -> lib/Helper.kt:Helper @app/Main.kt:4:24",
+    "app/Main.kt:main -> lib/Helper.kt:ping @app/Main.kt:5:17",
+  ],
+});
+
+/**
+ * What consumers answer about the two classes the mapped importer can bind and the decoy's class, once the importer
+ * binds `bound` (none while it is hidden). Its import, alias, call, and constructor reference the bound class, its
+ * constructor instantiates it, and renaming the class edits only the import: the alias keeps its name.
+ */
+function constructorAnswers(bound: string | null): Partial<ConsumerAnswers> {
+  // The `use` import, its alias, the static call through the alias, and the constructor, in each importer.
+  const sitesIn = (importer: string): string[] => ["3:19", "3:9", "4:26", "5:32"].map((at) => `${importer}:${at}`);
+  const classes = ["ws/old/Gadget.php", "ws/new/Gadget.php"].map((file) => ({
+    declaration: `${file}:3:7`,
+    sites: file === bound ? sitesIn("ws/view.inc") : [],
+    importToken: file === bound ? ["ws/view.inc:3:9"] : [],
+  }));
+  classes.push({
+    declaration: "ws/isolated/own/Gadget.php:3:7",
+    sites: sitesIn("ws/isolated/view.php"),
+    importToken: ["ws/isolated/view.php:3:9"],
+  });
+  const importerEdge = bound === null ? [] : [`ws/view.inc:create -> ${bound}:Gadget @ws/view.inc:5:32`];
+  return {
+    references: classes.map(({ declaration, sites }) => ({ coverage: "complete", sites: [declaration, ...sites] })),
+    renames: classes.map(({ declaration, importToken }) => ({
+      safe: true,
+      sites: [declaration, ...importToken],
+      warnings: [],
+    })),
+    instantiates: [
+      "public/view.php:create -> root/Gadget.php:Gadget @public/view.php:5:32",
+      "ws/isolated/view.php:create -> ws/isolated/own/Gadget.php:Gadget @ws/isolated/view.php:5:32",
+      ...importerEdge,
+    ],
+  };
+}
+
+// Two existing targets of one prefix, an importer with a mapped extension that an ignore file hides, and a decoy that
+// its own composer.json maps with the same prefix.
+const COMPOSER_FILES = {
+  "composer.json": composer("Lib", "root/"),
+  "root/Gadget.php": gadget("Lib", 10),
+  "root-alt/Gadget.php": gadget("Lib", 11),
+  "public/view.php": gadgetUse("Main"),
+  "ws/composer.json": composer("Lib", "old/"),
+  "ws/old/Gadget.php": gadget("Lib", 1),
+  "ws/new/Gadget.php": gadget("Lib", 2),
+  "ws/view.inc": gadgetUse("Client"),
+  "ws/isolated/composer.json": composer("Lib", "own/"),
+  "ws/isolated/own/Gadget.php": gadget("Lib", 3),
+  "ws/isolated/view.php": gadgetUse("Other"),
+};
+const COMPOSER_OPTIONS: BuildOptions = { languageExtensions: { ".inc": "php" } };
+const SEED = { name: "seed" };
+const REMAP = {
+  name: "point the nested prefix at its other target",
+  write: { "ws/composer.json": composer("Lib", "new/") },
+};
+const HIDE = { name: "hide the mapped importer", write: { ".gitignore": "ws/view.inc\n" } };
+const SHOW = { name: "show it", remove: [".gitignore"] };
+const DROP_ROOT = { name: "delete the root composer.json", remove: ["composer.json"] };
+const RESTORE_ROOT = { name: "restore it", write: { "composer.json": composer("Lib", "root/") } };
+const ROOT_VIEWS = ["public/view.php", "isolated/view.php"];
+const ROOT_TARGETS = ["old/Gadget.php", "new/Gadget.php", "isolated/own/Gadget.php"];
+const ROOT_COMPOSER_FILES = {
+  "composer.json": composer("Lib", "old/"),
+  "public/view.php": gadgetUse("Client"),
+  "old/Gadget.php": gadget("Lib", 1),
+  "new/Gadget.php": gadget("Lib", 2),
+  "isolated/composer.json": composer("Lib", "own/"),
+  "isolated/view.php": gadgetUse("Isolated"),
+  "isolated/own/Gadget.php": gadget("Lib", 3),
+};
+/** Where the static call and the constructor of each view land once the root prefix maps to `bound`. */
+const rootGotos = (bound: string): string[] => [
+  `${bound}/Gadget.php:3`,
+  `${bound}/Gadget.php:3`,
+  "isolated/own/Gadget.php:3",
+  "isolated/own/Gadget.php:3",
+];
+
+/**
+ * What consumers answer about the method and class of both root targets and of the isolated decoy once the root prefix
+ * maps to `bound`. The public view's call, import, alias, and constructor reach the bound class, renaming that class
+ * edits only the import, and the isolated view keeps its own class.
+ */
+function rootComposerAnswers(bound: string): Partial<ConsumerAnswers> {
+  const viewOf = (target: string): string | undefined => {
+    if (target === "isolated/own/Gadget.php") return "isolated/view.php";
+    return target === `${bound}/Gadget.php` ? "public/view.php" : undefined;
+  };
+  const methodSites = (target: string, view: string | undefined) => [
+    `${target}:3:39`,
+    ...(view ? [`${view}:4:39`] : []),
+  ];
+  const classSites = (target: string, view: string | undefined) => [
+    `${target}:3:7`,
+    ...(view ? ["3:19", "3:9", "4:26", "5:32"].map((at) => `${view}:${at}`) : []),
+  ];
+  return {
+    references: ROOT_TARGETS.flatMap((target) => [
+      { coverage: "complete", sites: methodSites(target, viewOf(target)) },
+      { coverage: "complete", sites: classSites(target, viewOf(target)) },
+    ]),
+    calls: [
+      "isolated/view.php:view -> isolated/own/Gadget.php:ping @isolated/view.php:4:39",
+      `public/view.php:view -> ${bound}/Gadget.php:ping @public/view.php:4:39`,
+    ],
+    renames: ROOT_TARGETS.flatMap((target) => {
+      const view = viewOf(target);
+      return [
+        { safe: true, sites: methodSites(target, view), warnings: [] },
+        { safe: true, sites: [`${target}:3:7`, ...(view ? [`${view}:3:9`] : [])], warnings: [] },
+      ];
+    }),
+    instantiates: [
+      "isolated/view.php:create -> isolated/own/Gadget.php:Gadget @isolated/view.php:5:32",
+      `public/view.php:create -> ${bound}/Gadget.php:Gadget @public/view.php:5:32`,
+    ],
+  };
+}
+
+const CONSUMER_CASES: readonly ConsumerCase[] = [
+  {
+    language: "PHP",
+    discovery: "git untracked",
+    options: COMPOSER_OPTIONS,
+    files: COMPOSER_FILES,
+    probe: {
+      uses: [ping("ws/view.inc", 4), ping("public/view.php", 4), ping("ws/isolated/view.php", 4)],
+      declarations: [
+        "ws/old/Gadget.php",
+        "ws/new/Gadget.php",
+        "ws/isolated/own/Gadget.php",
+        "root/Gadget.php",
+        "root-alt/Gadget.php",
+      ].map((file) => ping(file, 3)),
+      rename: true,
+      newName: "pong",
+      detail: true,
+    },
+    steps: [
+      { ...SEED, gotos: ["ws/old/Gadget.php:3", "root/Gadget.php:3", "ws/isolated/own/Gadget.php:3"] },
+      { ...REMAP, gotos: ["ws/new/Gadget.php:3", "root/Gadget.php:3", "ws/isolated/own/Gadget.php:3"] },
+      { ...HIDE, gotos: ["not_found", "root/Gadget.php:3", "ws/isolated/own/Gadget.php:3"] },
+      { ...SHOW, gotos: ["ws/new/Gadget.php:3", "root/Gadget.php:3", "ws/isolated/own/Gadget.php:3"] },
+      // Without a mapping, the use binds by its declared namespace to the first of the two root-level classes.
+      { ...DROP_ROOT, gotos: ["ws/new/Gadget.php:3", "root-alt/Gadget.php:3", "ws/isolated/own/Gadget.php:3"] },
+      { ...RESTORE_ROOT, gotos: ["ws/new/Gadget.php:3", "root/Gadget.php:3", "ws/isolated/own/Gadget.php:3"] },
+    ],
+  },
+  {
+    // The class that the mapped importer constructs through its alias, the old target, and the decoy's class.
+    language: "PHP constructor",
+    discovery: "git untracked",
+    options: COMPOSER_OPTIONS,
+    files: COMPOSER_FILES,
+    probe: {
+      uses: [newGadget("ws/view.inc"), newGadget("ws/isolated/view.php")],
+      declarations: ["ws/old/Gadget.php", "ws/new/Gadget.php", "ws/isolated/own/Gadget.php"].map(gadgetClass),
+      rename: true,
+      newName: "Widget",
+      detail: true,
+    },
+    steps: [
+      {
+        ...SEED,
+        gotos: ["ws/old/Gadget.php:3", "ws/isolated/own/Gadget.php:3"],
+        expected: constructorAnswers("ws/old/Gadget.php"),
+      },
+      {
+        ...REMAP,
+        gotos: ["ws/new/Gadget.php:3", "ws/isolated/own/Gadget.php:3"],
+        expected: constructorAnswers("ws/new/Gadget.php"),
+      },
+      { ...HIDE, gotos: ["not_found", "ws/isolated/own/Gadget.php:3"], expected: constructorAnswers(null) },
+      {
+        ...SHOW,
+        gotos: ["ws/new/Gadget.php:3", "ws/isolated/own/Gadget.php:3"],
+        expected: constructorAnswers("ws/new/Gadget.php"),
+      },
+    ],
+  },
+  {
+    // A nested workspace picks one of two modules that declare the same module path.
+    language: "Go",
+    discovery: "git tracked",
+    files: {
+      "go.mod": goMod("example.com/outside"),
+      "ws/go.work": goWorkspace("alpha"),
+      "ws/app/go.mod": goMod("example.com/app"),
+      "ws/app/main.go":
+        'package main\n\nimport calc "example.com/lib/calc"\n\nfunc Run() int { return calc.Add(1, 2) }\n',
+      "ws/alpha/go.mod": goMod("example.com/lib"),
+      "ws/alpha/calc/add.go": goAdd(1),
+      "ws/bravo/go.mod": goMod("example.com/lib"),
+      "ws/bravo/calc/add.go": goAdd(2),
+      "ws/other/go.mod": goMod("example.com/other"),
+      "ws/other/calc/add.go": goAdd(3),
+    },
+    probe: {
+      uses: [{ file: "ws/app/main.go", line: 5, token: "Add" }],
+      declarations: ["alpha", "bravo", "other"].map((module) => ({
+        file: `ws/${module}/calc/add.go`,
+        line: 3,
+        token: "Add",
+      })),
+      rename: true,
+      newName: "Plus",
+      detail: true,
+    },
+    steps: [
+      { name: "seed", gotos: ["ws/alpha/calc/add.go:3"] },
+      {
+        name: "switch the workspace from alpha to bravo",
+        write: { "ws/go.work": goWorkspace("bravo") },
+        gotos: ["ws/bravo/calc/add.go:3"],
+      },
+      { name: "rename bravo's go.mod away", move: ["ws/bravo/go.mod", "ws/bravo/go.mod.old"], gotos: ["not_found"] },
+      { name: "rename it back", move: ["ws/bravo/go.mod.old", "ws/bravo/go.mod"], gotos: ["ws/bravo/calc/add.go:3"] },
+    ],
+  },
+  {
+    // A static call into another Maven module, which only a project without app's build file reaches.
+    language: "Java",
+    discovery: "git tracked",
+    files: {
+      "app/pom.xml": "<project/>\n",
+      "lib/pom.xml": "<project/>\n",
+      "other/pom.xml": "<project/>\n",
+      [JAVA_STATIC_USE]: "package app;\nimport lib.Helper;\npublic class Use { int run() { return Helper.ping(); } }\n",
+      [JAVA_LIB_HELPER]: javaHelper("lib", 1),
+      [JAVA_OTHER_HELPER]: javaHelper("other", 2),
+    },
+    probe: {
+      uses: [ping(JAVA_STATIC_USE, 3)],
+      declarations: [ping(JAVA_LIB_HELPER, 2), ping(JAVA_OTHER_HELPER, 2)],
+      rename: true,
+      newName: "pong",
+      detail: true,
+    },
+    steps: [
+      { name: "seed", gotos: ["not_found"], expected: JAVA_UNREACHED },
+      {
+        name: "delete app/pom.xml",
+        remove: ["app/pom.xml"],
+        gotos: [`${JAVA_LIB_HELPER}:2`],
+        expected: JAVA_REACHED,
+      },
+      {
+        name: "restore it",
+        write: { "app/pom.xml": "<project/>\n" },
+        gotos: ["not_found"],
+        expected: JAVA_UNREACHED,
+      },
+    ],
+  },
+  {
+    // A call through a typed local into another Gradle module.
+    language: "Kotlin",
+    discovery: "git tracked",
+    files: {
+      "app/build.gradle.kts": GRADLE_SCRIPT,
+      "lib/build.gradle.kts": GRADLE_SCRIPT,
+      "app/Main.kt":
+        "package app\nimport lib.Helper\nfun main(): Int {\n  val helper: Helper = Helper()\n  return helper.ping()\n}\n",
+      "lib/Helper.kt": kotlinHelper("lib", 1),
+      "other/Helper.kt": kotlinHelper("other", 2),
+    },
+    probe: {
+      uses: [ping("app/Main.kt", 5)],
+      declarations: [ping("lib/Helper.kt", 2), ping("other/Helper.kt", 2)],
+      rename: true,
+      newName: "pong",
+      detail: true,
+    },
+    steps: [
+      { name: "seed", gotos: ["not_found"], expected: KOTLIN_UNREACHED },
+      {
+        name: "delete app/build.gradle.kts",
+        remove: ["app/build.gradle.kts"],
+        gotos: ["lib/Helper.kt:2"],
+        expected: KOTLIN_REACHED,
+      },
+      {
+        name: "add a Gradle settings script to app",
+        write: { "app/settings.gradle.kts": 'rootProject.name = "app"\n' },
+        gotos: ["not_found"],
+        expected: KOTLIN_UNREACHED,
+      },
+      {
+        name: "delete it",
+        remove: ["app/settings.gradle.kts"],
+        gotos: ["lib/Helper.kt:2"],
+        expected: KOTLIN_REACHED,
+      },
+    ],
+  },
+  {
+    // Two root targets of one prefix, which the root composer.json maps in turn, and an importer that its own
+    // composer.json maps to its own class.
+    language: "PHP root",
+    discovery: "git tracked",
+    files: ROOT_COMPOSER_FILES,
+    probe: {
+      uses: ROOT_VIEWS.flatMap((file) => [ping(file, 4), newGadget(file)]),
+      declarations: ROOT_TARGETS.flatMap((file) => [ping(file, 3), gadgetClass(file)]),
+      rename: true,
+      newName: "Renamed",
+      detail: true,
+    },
+    steps: [
+      { name: "seed", gotos: rootGotos("old"), expected: rootComposerAnswers("old") },
+      {
+        name: "point the root prefix at its other target",
+        write: { "composer.json": composer("Lib", "new/") },
+        gotos: rootGotos("new"),
+        expected: rootComposerAnswers("new"),
+      },
+      {
+        name: "point it back",
+        write: { "composer.json": composer("Lib", "old/") },
+        gotos: rootGotos("old"),
+        expected: rootComposerAnswers("old"),
+      },
+    ],
+  },
+];
+
+/** Each warm build of a project built with `options`, as the snapshot consumers read, and an agent session's own. */
+function warmSnapshots(options: BuildOptions = {}) {
+  const fromIndex = warmBuildsWith(options).map((warm) => ({
+    name: warm.name,
+    snapshot: async (root: string) => await snapshotOf(root, await warm.build(root, { timings: {} })),
+  }));
+  const session = {
+    name: "agent session update",
+    snapshot: async (root: string) =>
+      await createAgentSession({ root, buildOptions: { ...SETTINGS, ...options, cache: "disk" } }).loadProject(),
+  };
+  return [...fromIndex, session];
+}
+
+/** A go-to-definition answer without its column. */
+const gotoLine = (answer: string): string => answer.replace(/:\d+$/, "");
+
+/** What consumers answer about the sites of `probe` in `snapshot`, with every detailed `instantiates` edge. */
+async function consumerAnswers(
+  root: string,
+  snapshot: AgentProjectSnapshot,
+  probe: ProbeSites,
+): Promise<ConsumerAnswers> {
+  return {
+    ...(await probeAnswers(root, snapshot, probe)),
+    instantiates: detailedEdges(root, snapshot.symbolGraph, "instantiates"),
+  };
+}
+
+describe("consumers answer like a cold build once a manifest changes", () => {
+  for (const consumer of CONSUMER_CASES) {
+    describe(consumer.language, () => {
+      it.each(warmSnapshots(consumer.options))(
+        "answers every use and declaration like a cold build ($name)",
+        async ({ snapshot }) => {
+          const root = await createProject(consumer.files, consumer.discovery);
+          for (const step of consumer.steps) {
+            await writeFiles(root, step.write ?? {});
+            for (const file of step.remove ?? []) await fsp.rm(path.join(root, file));
+            if (step.move) await moveFile(root, ...step.move);
+            const answers = await consumerAnswers(root, await snapshot(root), consumer.probe);
+            const cold = await consumerAnswers(root, await coldSnapshot(root, consumer.options), consumer.probe);
+            expect(answers, step.name).toEqual(cold);
+            expect(answers.gotos.map(gotoLine), step.name).toEqual(step.gotos);
+            if (step.expected) expect(answers, step.name).toMatchObject(step.expected);
+          }
+        },
+      );
+    });
+  }
+});
+
+/** Whether a path that differs only in letter case names the same file here, as on the default Windows and macOS volumes. */
+const CASE_INSENSITIVE_FILE_SYSTEM = (() => {
+  const directory = fs.mkdtempSync(path.join(os.tmpdir(), "cg-scope-case-probe-"));
+  try {
+    fs.writeFileSync(path.join(directory, "probe.txt"), "");
+    return fs.existsSync(path.join(directory, "PROBE.TXT"));
+  } finally {
+    fs.rmSync(directory, { recursive: true, force: true });
+  }
+})();
+
+/** A change to a project and to the list of its files, which spells some of them in other letter case. */
+type ListedStep = {
+  name: string;
+  write?: Record<string, string>;
+  remove?: readonly string[];
+  move?: readonly [from: string, to: string];
+  /** Spellings the step adds to the list, and spellings it drops from it. */
+  list?: readonly string[];
+  unlist?: readonly string[];
+  /** Where go-to-definition lands from each use, as `file:line`, or the status it reports. */
+  gotos: readonly string[];
+  /** Answers pinned exactly; every answer also equals a cold build's. */
+  expected?: Partial<ConsumerAnswers>;
+};
+
+/**
+ * A project, and a list of its files that spells the directory of a manifest and of the files it governs two ways,
+ * which name one directory on a case-insensitive file system.
+ */
+type MixedCaseList = {
+  language: string;
+  files: Record<string, string>;
+  /** The other spelling of each file the list spells differently. */
+  respelled: Record<string, string>;
+  probe: ProbeSites;
+  steps: readonly ListedStep[];
+};
+
+const replacedLibrary = (target: string): string =>
+  `${goMod("example.com/workspace")}\nrequire example.com/lib v0.0.0\nreplace example.com/lib => ../${target}\n`;
+
+/** The files and sites of the consumer case of `language`. */
+function consumerCase(language: string): ConsumerCase {
+  const found = CONSUMER_CASES.find((candidate) => candidate.language === language);
+  if (!found) throw new Error(`No ${language} consumer case`);
+  return found;
+}
+
+const MIXED_CASE_LISTS: readonly MixedCaseList[] = [
+  {
+    language: "PHP",
+    files: {
+      "Nested/composer.json": composer("Lib", "old/"),
+      "Nested/read.php": gadgetUse("App"),
+      "Nested/old/Gadget.php": gadget("Lib", 1),
+      "Nested/new/Gadget.php": gadget("Lib", 2),
+    },
+    respelled: { "Nested/composer.json": "NESTED/composer.json" },
+    probe: {
+      uses: [ping("Nested/read.php", 4), newGadget("Nested/read.php")],
+      declarations: ["Nested/old/Gadget.php", "Nested/new/Gadget.php"].flatMap((file) => [
+        ping(file, 3),
+        gadgetClass(file),
+      ]),
+      rename: true,
+      newName: "Renamed",
+      detail: true,
+    },
+    steps: [
+      { name: "seed", gotos: ["Nested/old/Gadget.php:3", "Nested/old/Gadget.php:3"] },
+      {
+        name: "point the prefix at its other target",
+        write: { "Nested/composer.json": composer("Lib", "new/") },
+        gotos: ["Nested/new/Gadget.php:3", "Nested/new/Gadget.php:3"],
+      },
+    ],
+  },
+  {
+    language: "Go",
+    files: {
+      "Workspace/go.mod": replacedLibrary("old"),
+      "Workspace/main.go": 'package main\n\nimport "example.com/lib"\n\nfunc main() { lib.Run() }\n',
+      "old/go.mod": goMod("example.com/lib"),
+      "old/lib.go": "package lib\n\nfunc Run() {}\n",
+      "new/go.mod": goMod("example.com/lib"),
+      "new/lib.go": "package lib\n\nfunc Run() {}\n",
+    },
+    respelled: { "Workspace/main.go": "WORKSPACE/main.go" },
+    probe: {
+      uses: [{ file: "WORKSPACE/main.go", line: 5, token: "Run" }],
+      declarations: ["old/lib.go", "new/lib.go"].map((file) => ({ file, line: 3, token: "Run" })),
+      rename: true,
+      newName: "Execute",
+      detail: true,
+    },
+    steps: [
+      { name: "seed", gotos: ["old/lib.go:3"] },
+      { name: "replace the library", write: { "Workspace/go.mod": replacedLibrary("new") }, gotos: ["new/lib.go:3"] },
+    ],
+  },
+  {
+    // The workspace and the selected member's go.mod listed in other letter case than the files they govern.
+    language: "Go workspace",
+    files: consumerCase("Go").files,
+    respelled: { "ws/go.work": "WS/go.work", "ws/bravo/go.mod": "Ws/BRAVO/go.mod" },
+    probe: consumerCase("Go").probe,
+    steps: [
+      { name: "seed", gotos: ["ws/alpha/calc/add.go:3"], expected: workspaceAnswers("alpha") },
+      {
+        name: "switch the workspace from alpha to bravo",
+        write: { "ws/go.work": goWorkspace("bravo") },
+        gotos: ["ws/bravo/calc/add.go:3"],
+        expected: workspaceAnswers("bravo"),
+      },
+      {
+        name: "rename bravo's go.mod away",
+        move: ["ws/bravo/go.mod", "ws/bravo/go.mod.old"],
+        unlist: ["Ws/BRAVO/go.mod"],
+        gotos: ["not_found"],
+        expected: workspaceAnswers(null),
+      },
+      {
+        name: "rename it back",
+        move: ["ws/bravo/go.mod.old", "ws/bravo/go.mod"],
+        list: ["Ws/BRAVO/go.mod"],
+        gotos: ["ws/bravo/calc/add.go:3"],
+        expected: workspaceAnswers("bravo"),
+      },
+      {
+        name: "switch it back to alpha",
+        write: { "ws/go.work": goWorkspace("alpha") },
+        gotos: ["ws/alpha/calc/add.go:3"],
+        expected: workspaceAnswers("alpha"),
+      },
+    ],
+  },
+  {
+    language: "Java",
+    files: consumerCase("Java").files,
+    respelled: { "app/pom.xml": "APP/pom.xml" },
+    probe: consumerCase("Java").probe,
+    steps: [
+      { name: "seed", gotos: ["not_found"], expected: JAVA_UNREACHED },
+      {
+        name: "delete app/pom.xml",
+        remove: ["app/pom.xml"],
+        unlist: ["APP/pom.xml"],
+        gotos: [`${JAVA_LIB_HELPER}:2`],
+        expected: JAVA_REACHED,
+      },
+      {
+        name: "restore it",
+        write: { "app/pom.xml": "<project/>\n" },
+        list: ["APP/pom.xml"],
+        gotos: ["not_found"],
+        expected: JAVA_UNREACHED,
+      },
+    ],
+  },
+  {
+    language: "Kotlin",
+    files: consumerCase("Kotlin").files,
+    respelled: { "app/build.gradle.kts": "APP/build.gradle.kts" },
+    probe: consumerCase("Kotlin").probe,
+    steps: [
+      { name: "seed", gotos: ["not_found"], expected: KOTLIN_UNREACHED },
+      {
+        name: "delete app/build.gradle.kts",
+        remove: ["app/build.gradle.kts"],
+        unlist: ["APP/build.gradle.kts"],
+        gotos: ["lib/Helper.kt:2"],
+        expected: KOTLIN_REACHED,
+      },
+      {
+        name: "add a Gradle settings script to app",
+        write: { "app/settings.gradle.kts": 'rootProject.name = "app"\n' },
+        list: ["APP/settings.gradle.kts"],
+        gotos: ["not_found"],
+        expected: KOTLIN_UNREACHED,
+      },
+      {
+        name: "delete it",
+        remove: ["app/settings.gradle.kts"],
+        unlist: ["APP/settings.gradle.kts"],
+        gotos: ["lib/Helper.kt:2"],
+        expected: KOTLIN_REACHED,
+      },
+    ],
+  },
+];
+
+describe.skipIf(!CASE_INSENSITIVE_FILE_SYSTEM)("a full build of a file list that spells one directory two ways", () => {
+  for (const mixed of MIXED_CASE_LISTS) {
+    it.each(["memory", "disk"] as const)(
+      `follows its manifests like a cold build (${mixed.language}, %s cache)`,
+      async (cache) => {
+        const root = await createProject(mixed.files, "no git");
+        const listed = new Set(Object.keys(mixed.files).map((file) => mixed.respelled[file] ?? file));
+        const answers = async (options: BuildOptions): Promise<ConsumerAnswers> => {
+          const files = [...listed].map((file) => path.join(root, file));
+          const index = await buildProjectIndexFromFiles(root, files, { ...SETTINGS, ...options });
+          return await consumerAnswers(root, await snapshotOf(root, index), mixed.probe);
+        };
+        for (const step of mixed.steps) {
+          await writeFiles(root, step.write ?? {});
+          for (const file of step.remove ?? []) await fsp.rm(path.join(root, file));
+          if (step.move) await moveFile(root, ...step.move);
+          for (const file of step.unlist ?? []) listed.delete(file);
+          for (const file of step.list ?? []) listed.add(file);
+          const warm = await answers({ cache });
+          const cold = await answers({ cache: "off" });
+          expect(warm, step.name).toEqual(cold);
+          expect(warm.gotos.map(gotoLine), step.name).toEqual(step.gotos);
+          if (step.expected) expect(warm, step.name).toMatchObject(step.expected);
+          if (cache !== "disk") continue;
+          // A later process reads what the build wrote to the disk cache.
+          clearMemoryCache();
+          expect(await answers({ cache }), `${step.name}, in a later process`).toEqual(cold);
+        }
+      },
+    );
+  }
+});
+
+/**
+ * What consumers answer about the `Add` of each module below the workspace once it binds `ws/app/main.go`'s call to
+ * `selected`'s, or to none. The call edge sits at the call expression, `calc.Add`, and a reference at the name.
+ */
+function workspaceAnswers(selected: string | null): Partial<ConsumerAnswers> {
+  const use = "ws/app/main.go:5:30";
+  const modules = ["alpha", "bravo", "other"];
+  const sitesOf = (module: string): string[] =>
+    [`ws/${module}/calc/add.go:3:6`, ...(module === selected ? [use] : [])].sort();
+  return {
+    gotos: [selected === null ? "not_found" : `ws/${selected}/calc/add.go:3:6`],
+    references: modules.map((module) => ({ coverage: "complete", sites: sitesOf(module) })),
+    calls: selected === null ? [] : [`ws/app/main.go:Run -> ws/${selected}/calc/add.go:Add @ws/app/main.go:5:25`],
+    renames: modules.map((module) => ({ safe: true, sites: sitesOf(module), warnings: [] })),
+  };
+}
+
+describe("an agent session that refreshes itself", () => {
+  it("follows a go.work that switches its module and back, like a cold build and a new session", async () => {
+    const consumer = CONSUMER_CASES.find((candidate) => candidate.language === "Go");
+    if (!consumer) throw new Error("No Go consumer case");
+    const root = await createProject(consumer.files, "git tracked");
+    const buildOptions: BuildOptions = { ...SETTINGS, cache: "disk" };
+    const session = createAgentSession({ root, buildOptions, freshness: { policy: "auto" } });
+    const expectAnswers = async (step: string, live: AgentProjectSnapshot, selected: string | null) => {
+      const answers = await consumerAnswers(root, live, consumer.probe);
+      expect(answers, step).toEqual(await consumerAnswers(root, await coldSnapshot(root), consumer.probe));
+      const reopened = await createAgentSession({ root, buildOptions }).loadProject();
+      expect(await consumerAnswers(root, reopened, consumer.probe), step).toEqual(answers);
+      expect(answers, step).toMatchObject(workspaceAnswers(selected));
+    };
+    await expectAnswers("seed", await session.loadProject(), "alpha");
+    const steps = [
+      {
+        name: "switch the workspace from alpha to bravo",
+        change: () => writeFiles(root, { "ws/go.work": goWorkspace("bravo") }),
+        changedFiles: ["ws/go.work"],
+        selected: "bravo",
+      },
+      {
+        name: "rename bravo's go.mod away",
+        change: () => moveFile(root, "ws/bravo/go.mod", "ws/bravo/go.mod.old"),
+        changedFiles: ["ws/bravo/go.mod"],
+        selected: null,
+      },
+      {
+        name: "rename it back",
+        change: () => moveFile(root, "ws/bravo/go.mod.old", "ws/bravo/go.mod"),
+        changedFiles: ["ws/bravo/go.mod"],
+        selected: "bravo",
+      },
+      {
+        name: "switch the workspace back to alpha",
+        change: () => writeFiles(root, { "ws/go.work": goWorkspace("alpha") }),
+        changedFiles: ["ws/go.work"],
+        selected: "alpha",
+      },
+    ];
+    for (const step of steps) {
+      await step.change();
+      session.markChanged?.();
+      expect(await session.checkFreshness?.(), step.name).toEqual({
+        state: "refreshed",
+        changedFiles: step.changedFiles,
+      });
+      await expectAnswers(step.name, await session.loadProject(), step.selected);
+    }
+  });
+});
+
+describe("createScopeManifests", () => {
+  const root = path.resolve("/virtual/project");
+  const at = (relative: string): string => normalizePath(path.join(root, relative));
+  const SOURCES = [
+    "lib/main.php",
+    "lib/sub/inner.php",
+    "lib/view.ts",
+    "public/index.php",
+    "mod-a/src/A.java",
+    "mod-b/src/B.kt",
+    "src/Root.java",
+    "ws/cmd/main.go",
+    "ws/tools/t.go",
+    "ws/unused/u.go",
+    "other/x.go",
+  ].map(at);
+  const MANIFESTS = [
+    "composer.json",
+    "lib/composer.json",
+    "lib/sub/composer.json",
+    "mod-a/pom.xml",
+    "mod-b/build.gradle",
+    "mod-b/settings.gradle",
+    "pom.xml",
+    // A workspace and three modules below it, whichever of them it uses.
+    "ws/go.work",
+    "ws/go.mod",
+    "ws/tools/go.mod",
+    "ws/unused/go.mod",
+    "other/go.mod",
+  ].map(at);
+  const WORKSPACE_FILES = ["ws/cmd/main.go", "ws/tools/t.go", "ws/unused/u.go"];
+
+  const FILES = [...SOURCES, ...MANIFESTS];
+  /** How a full build and an update list the manifests among the files they list. */
+  const LISTINGS = [
+    { build: "full build", of: (files: readonly string[]) => listedManifestsAmong(listedScopeManifests(files)) },
+    { build: "update", of: (files: readonly string[]) => listedManifestsProbing(new Set(files)) },
+  ];
+  const relative = (files: readonly string[]): string[] =>
+    files.map((file) => normalizePath(path.relative(root, file))).sort();
+
+  it("knows only the manifest names a language reads", () => {
+    const names = ["composer.json", "pom.xml", "build.gradle.kts", "settings.gradle.kts", "go.work", "go.mod"];
+    expect(names.filter((name) => isScopeManifest(`/project/${name}`))).toEqual(names);
+    const files = ["/project/package.json", "/project/go.sum", "/project/a.php", "/project/lib/pom.xml"];
+    expect(listedScopeManifests(files)).toEqual(["/project/lib/pom.xml"]);
+  });
+
+  describe.each(LISTINGS)("over the manifests a $build lists", ({ of }) => {
+    /** Lookups over every source and manifest but `unlisted`, each manifest signed by `signature`. */
+    const lookups = (options: { signature?: (file: string) => string; unlisted?: string } = {}): ScopeManifests =>
+      createScopeManifests({
+        projectRoot: root,
+        listed: of(FILES.filter((file) => file !== options.unlisted)),
+        signatureOf: (file) => options.signature?.(file) ?? "v1",
+      });
+    const governed = (scope: ScopeManifests, file: string, presenceChanged = false): string[] =>
+      relative(scope.governedFiles([{ file: at(file), presenceChanged }], SOURCES));
+
+    it("records the governing manifest's contents only for languages that read them", () => {
+      const before = lookups();
+      const editedFile = (file: string): boolean => file.endsWith("pom.xml") || file === at("lib/composer.json");
+      const edited = lookups({ signature: (file) => (editedFile(file) ? "v2" : "v1") });
+      expect(before.identity(at("lib/view.ts"))).toBeUndefined();
+      expect(edited.identity(at("lib/main.php"))).not.toBe(before.identity(at("lib/main.php")));
+      expect(edited.identity(at("lib/sub/inner.php"))).toBe(before.identity(at("lib/sub/inner.php")));
+      expect(edited.identity(at("public/index.php"))).toBe(before.identity(at("public/index.php")));
+      // A Maven or Gradle file is not read: only which directory holds one counts.
+      expect(edited.identity(at("mod-a/src/A.java"))).toBe(before.identity(at("mod-a/src/A.java")));
+      expect(before.identity(at("mod-a/src/A.java"))).not.toBe(before.identity(at("src/Root.java")));
+    });
+
+    it("records every go.mod below a workspace for the files it governs, whether the workspace uses it or not", () => {
+      const before = lookups();
+      const identityAfterEdit = (manifest: string, file: string): string | undefined =>
+        lookups({ signature: (signed) => (signed === at(manifest) ? "v2" : "v1") }).identity(at(file));
+      expect(identityAfterEdit("ws/tools/go.mod", "ws/cmd/main.go")).not.toBe(before.identity(at("ws/cmd/main.go")));
+      expect(identityAfterEdit("ws/unused/go.mod", "ws/cmd/main.go")).not.toBe(before.identity(at("ws/cmd/main.go")));
+      expect(identityAfterEdit("other/go.mod", "other/x.go")).not.toBe(before.identity(at("other/x.go")));
+      expect(identityAfterEdit("other/go.mod", "ws/cmd/main.go")).toBe(before.identity(at("ws/cmd/main.go")));
+    });
+
+    it("re-extracts the files a changed manifest governs and no others", () => {
+      const scope = lookups();
+      expect(governed(scope, "lib/composer.json")).toEqual(["lib/main.php"]);
+      expect(governed(scope, "composer.json")).toEqual(["public/index.php"]);
+      // An edit to a file no resolver reads, and a project-root build file, move no file to another build.
+      expect(governed(scope, "mod-a/pom.xml")).toEqual([]);
+      expect(governed(scope, "pom.xml", true)).toEqual([]);
+      expect(governed(scope, "mod-a/pom.xml", true)).toEqual(["mod-a/src/A.java"]);
+      // mod-b still holds another build file, so its files keep their build.
+      expect(governed(scope, "mod-b/build.gradle", true)).toEqual([]);
+      // A change to any go.mod below the workspace, used or not, or to the workspace, reaches every file it governs.
+      expect(governed(scope, "ws/tools/go.mod")).toEqual(WORKSPACE_FILES);
+      expect(governed(scope, "ws/unused/go.mod")).toEqual(WORKSPACE_FILES);
+      expect(governed(scope, "ws/go.mod")).toEqual(WORKSPACE_FILES);
+      expect(governed(scope, "ws/go.work", true)).toEqual(WORKSPACE_FILES);
+      expect(governed(scope, "other/go.mod")).toEqual(["other/x.go"]);
+    });
+
+    it("re-extracts the files a deleted manifest governed, up to the next manifest below it", () => {
+      const scope = lookups({ unlisted: at("lib/composer.json") });
+      expect(governed(scope, "lib/composer.json", true)).toEqual(["lib/main.php"]);
+    });
+  });
+
+  it("lists an update's manifests only to sign a file below a go.work or to find what a changed manifest governs", () => {
+    const probing = listedManifestsProbing(new Set(FILES));
+    let listings = 0;
+    const listed: ListedManifests = {
+      in: (directory, names) => probing.in(directory, names),
+      all: () => {
+        listings += 1;
+        return probing.all();
+      },
+      byIdentity: probing.byIdentity,
+    };
+    const scope = createScopeManifests({ projectRoot: root, listed, signatureOf: () => "v1" });
+    for (const file of ["lib/main.php", "mod-a/src/A.java", "other/x.go"]) scope.identity(at(file));
+    expect(listings).toBe(0);
+    for (const file of WORKSPACE_FILES) scope.identity(at(file));
+    expect(listings).toBe(1);
+    expect(relative(scope.governedFiles([{ file: at("lib/composer.json"), presenceChanged: false }], SOURCES))).toEqual(
+      ["lib/main.php"],
+    );
+    expect(listings).toBe(2);
+    // Both requests read one listing of the update's files.
+    expect(probing.all()).toBe(probing.all());
+  });
+});
+
+describe("module signatures and scope manifests", () => {
+  it("tells a change of governing manifests apart from a change of the file", () => {
+    const before = withScopeManifestIdentity("content:execution", "manifests-1");
+    expect(differsOnlyInScopeManifests(before, withScopeManifestIdentity("content:execution", "manifests-2"))).toBe(
+      true,
+    );
+    expect(differsOnlyInScopeManifests(before, before)).toBe(false);
+    expect(differsOnlyInScopeManifests(before, withScopeManifestIdentity("edited:execution", "manifests-1"))).toBe(
+      false,
+    );
+    // A language that starts reading manifests keeps the rest of the signature.
+    expect(differsOnlyInScopeManifests("content:execution", before)).toBe(true);
+    expect(withScopeManifestIdentity("content:execution", undefined)).toBe("content:execution");
+  });
+});

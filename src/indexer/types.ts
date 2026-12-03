@@ -319,11 +319,14 @@ export type IncrementalBuildOptions = BuildOptions & {
   /** @internal Share facts with file planning in the same operation; never retain across calls. */
   discoveryContext?: ProjectDiscoveryContext;
   /**
-   * @internal Called once when the update changes the project in a way that no signature, Git diff or caller names. It
+   * @internal Called when the update changes the project in a way that no signature, Git diff or caller names. It
    * discovered the project again instead of trusting the manifest's file list, because the discovery configuration
    * changed (an ignore file, a Git exclude file, or a root project manifest such as `package.json`) or Git no longer
-   * lists an indexed file; or it dropped a file that an earlier update indexed because a caller named it although
-   * discovery does not list it. A caller that reports what the update changed cannot list the edges that moved.
+   * lists an indexed file; it dropped a file that an earlier update indexed because a caller named it although
+   * discovery does not list it; or it extracted again files below a manifest that decides how they resolve
+   * (`composer.json`, `go.mod`, `go.work`, a Maven or Gradle build file) because that manifest changed, and neither
+   * their own change nor the caller names them. A caller that reports what the update changed cannot list the edges
+   * that moved.
    */
   onUnnamedChange?: () => void;
   /** @internal Manifest identity associated with precomputed reconciliation. */
@@ -490,10 +493,11 @@ export type GraphDeltaReport = {
   /**
    * Present, and `true`, when this delta cannot be applied incrementally; reload the full graph. The update that built
    * it discovered the project again (the discovery configuration changed, as when an ignore file, a Git exclude file or
-   * a root project manifest such as `package.json` changed, or Git stopped listing an indexed file), or dropped a file
-   * that an earlier update indexed because a caller named it although discovery does not list it. Edges of files
-   * outside `changedFiles` may differ, and no list of added and removed edges can say which, so `added` and `removed`
-   * are empty and `changedFiles` holds only the files the update named. Every other delta omits the field.
+   * a root project manifest such as `package.json` changed, or Git stopped listing an indexed file), dropped a file
+   * that an earlier update indexed because a caller named it although discovery does not list it, or resolved again
+   * files it does not name because a nested `composer.json`, `go.mod`, `go.work`, or Maven or Gradle build file changed.
+   * Edges of files outside `changedFiles` may differ, and no list of added and removed edges can say which, so `added`
+   * and `removed` are empty and `changedFiles` holds only the files the update named. Every other delta omits the field.
    */
   requiresFullGraph?: true;
 };

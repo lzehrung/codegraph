@@ -1,7 +1,9 @@
 import type { SyntaxTreeLike } from "../../languages/types.js";
 import { collectJvmFileFacts, jvmPackageName } from "../../util/jvm-tree.js";
 import type { ProjectFactsPolicy } from "../../util/project-file-facts-types.js";
+import { JVM_PACKAGE_MANIFEST_NAMES } from "../../util/resolution/files.js";
 import type { JvmLanguageId } from "../../util/syntax-tree.js";
+import type { ModuleIndexHooks } from "../language-hook-types.js";
 
 function jvmProjectFacts(languageId: JvmLanguageId): ProjectFactsPolicy {
   return {
@@ -22,5 +24,11 @@ function jvmProjectFacts(languageId: JvmLanguageId): ProjectFactsPolicy {
   };
 }
 
-export const javaProjectFacts = jvmProjectFacts("java");
-export const kotlinProjectFacts = jvmProjectFacts("kotlin");
+const javaProjectFacts = jvmProjectFacts("java");
+const kotlinProjectFacts = jvmProjectFacts("kotlin");
+
+/** Imports resolve among the files below the nearest Maven or Gradle build file, whose contents are not read. */
+const jvmScopeManifests: ModuleIndexHooks["scopeManifests"] = [{ names: JVM_PACKAGE_MANIFEST_NAMES }];
+
+export const javaModule: ModuleIndexHooks = { projectFacts: javaProjectFacts, scopeManifests: jvmScopeManifests };
+export const kotlinModule: ModuleIndexHooks = { projectFacts: kotlinProjectFacts, scopeManifests: jvmScopeManifests };
