@@ -26,10 +26,19 @@ export const RUST_DEF: LanguageDefinition = {
         captureId: "enum",
       },
       {
+        type: "trait_item",
+        nameQuery: "name: (type_identifier) @chunk.name",
+        captureId: "trait",
+      },
+      // `impl Point`, `impl<T> Wrapper<T>`, `impl fmt::Display for Point`, `impl io::Read for net::Stream`.
+      {
         type: "impl_item",
-        nameQuery: "type: (type_identifier) @chunk.name",
+        nameQuery:
+          "type: [(type_identifier) @chunk.name (scoped_type_identifier name: (type_identifier) @chunk.name) (generic_type type: [(type_identifier) @chunk.name (scoped_type_identifier name: (type_identifier) @chunk.name)])]",
         captureId: "impl",
       },
+      // An impl for any other type form (`impl Trait for &T`, `impl<T> Trait for [T]`) is still a chunk, unnamed.
+      { type: "impl_item", captureId: "impl" },
       {
         type: "mod_item",
         nameQuery: "name: (identifier) @chunk.name",
@@ -43,6 +52,8 @@ export const RUST_DEF: LanguageDefinition = {
     ],
     splitPoints: ["if_expression", "for_expression", "while_expression", "loop_expression", "match_expression"],
     comments: ["line_comment", "block_comment"],
+    // Outer attributes (`#[derive(Debug)]`) are siblings before the item they apply to.
+    leading: ["attribute_item"],
   },
   graph: {
     imports: `

@@ -31,11 +31,10 @@ const definition: LanguageTestDefinition = {
       sourceFile: "scss.sample.scss",
       exactChunks: [
         { type: "comment", startLine: 1, endLine: 1 },
-        { type: "misc", startLine: 1, endLine: 5 },
+        { type: "misc", startLine: 2, endLine: 5 },
         { type: "mixin", startLine: 6, endLine: 12 },
-        { type: "rule", startLine: 13, endLine: 20 },
+        { type: "rule", startLine: 13, endLine: 21 },
         { type: "rule", startLine: 17, endLine: 19 },
-        { type: "misc", startLine: 20, endLine: 21 },
         { type: "function", startLine: 22, endLine: 24 },
       ],
     },

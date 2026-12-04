@@ -1,6 +1,6 @@
 {
   "schemaVersion": 2,
-  "generatedAt": "2026-12-04T02:36:01.625Z",
+  "generatedAt": "2026-12-04T11:01:19.039Z",
   "source": "tests/languages/*.test.ts via vitest",
   "nodeVersion": "v22.23.4",
   "numTotalTests": 1602,
@@ -335,8 +335,8 @@
       "tests/languages/import-from-captures.test.ts",
       "tests/languages/query-hygiene.test.ts"
     ],
-    "tests": 100,
-    "passed": 100,
+    "tests": 122,
+    "passed": 122,
     "failed": 0,
     "skipped": 0
   }

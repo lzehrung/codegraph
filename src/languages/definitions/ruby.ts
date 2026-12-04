@@ -31,14 +31,15 @@ export const RUBY_DEF: LanguageDefinition = {
         nameQuery: "name: [(constant) (scope_resolution)] @chunk.name",
         captureId: "module",
       },
+      // Setter (`def amount=(value)`) and operator (`def ==(other)`) names are methods too.
       {
         type: "method",
-        nameQuery: "name: (identifier) @chunk.name",
+        nameQuery: "name: [(identifier) (setter) (operator)] @chunk.name",
         captureId: "method",
       },
       {
         type: "singleton_method",
-        nameQuery: "name: (identifier) @chunk.name",
+        nameQuery: "name: [(identifier) (setter) (operator)] @chunk.name",
         captureId: "method",
       },
     ],

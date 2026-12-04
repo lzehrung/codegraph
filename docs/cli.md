@@ -385,6 +385,14 @@ codegraph chunk package.json --text --max-tokens 200
 
 codegraph chunk config.yaml --language yaml --min-tokens 100 --max-tokens 300
 
+# Cap each chunk at 2,000 characters as well as 300 tokens
+
+codegraph chunk src/bundle.js --max-tokens 300 --max-chars 2000
+
+# Chunk Markdown as text and report the fallback
+
+codegraph chunk README.md --language markdown
+
 # Detect duplicate and near-duplicate code units
 
 codegraph duplicates --root . ./src --profile cleanup
@@ -464,6 +472,7 @@ Without `--graph`, each UI load or reload builds the current project graph throu
 `duplicates` emits one-line triage summaries by default, or grouped exact, renamed, near, and weak clone candidates as JSON with `--json`.
 
 - It combines indexed symbols, semantic chunks, text chunks, token fingerprints, and AST shape hashes when parser context is available.
+- It cuts its units with its own chunker, so they do not follow the `chunk` command's declaration, comment and `--max-chars` rules.
 - It removes import declarations and directives before duplicate matching, including Astro/MDX module imports and embedded HTML, Vue, and Svelte script and style blocks.
 - A file is compared as the language the registry assigns it, including a suffix that `languages.extensions` maps to a language. JSON, JSONC, TOML, YAML, and text files are compared as text.
 - Pretty output is the default.
@@ -605,7 +614,14 @@ For SQL, prefer handles or schema-qualified names when basenames may be ambiguou
 
 #### Chunking
 
-`chunk` uses semantic Tree-sitter chunking for registered source and stylesheet languages, Vue and Svelte block-aware chunking for single-file components, and text chunking for JSON, YAML, and unsupported extensions. `--language` accepts `c`, `cpp`, `csharp`, `css`, `go`, `html`, `java`, `javascript`, `json`, `kotlin`, `less`, `php`, `python`, `ruby`, `rust`, `scss`, `sql`, `svelte`, `swift`, `terraform`, `text`, `tsx`, `typescript`, `vue`, `yaml`, or `zig`; an unrecognized extension still falls back to text. Use `--text` to force text chunking.
+`chunk` uses semantic Tree-sitter chunking for registered source and stylesheet languages, Vue and Svelte block-aware chunking for single-file components, and text chunking for JSON, YAML, and unsupported extensions. `--language` accepts `adoc`, `astro`, `c`, `cpp`, `csharp`, `css`, `go`, `hbs`, `html`, `java`, `javascript`, `json`, `kotlin`, `less`, `markdown`, `mdx`, `php`, `python`, `rst`, `ruby`, `rust`, `scss`, `sql`, `svelte`, `swift`, `terraform`, `text`, `tsx`, `typescript`, `vue`, `yaml`, or `zig`; an unrecognized extension still falls back to text. Use `--text` to force text chunking.
+
+- A chunk holds a whole declaration (`export`, decorators, signature and body) with the comments that start their own line directly before it. `startLine` and `endLine` are 1-based and inclusive, and `endLine` is the line where the chunk text ends.
+- In JavaScript, TypeScript and TSX, a variable gets a chunk only at module scope (an exported plain constant is a `module_var` chunk), and a statement that binds several names gets no chunk of its own: it stays in a `misc` chunk, as in earlier versions. An anonymous default export of a function or arrow is a chunk of the whole statement, and a concise arrow function under an object key is a named chunk. An anonymous callback gets no chunk, and the comments inside it stay in the enclosing chunk.
+- Blank lines join a neighbouring chunk, so no chunk holds only blank lines.
+- `--min-tokens` (default `150`) and `--max-tokens` (default `400`) bound chunk size, and `--max-chars` (default 16 times `--max-tokens`) caps characters, which bounds text with few tokens such as a minified line. Each must be a positive integer, and `--max-tokens` must not be below `--min-tokens`; an invalid value exits with code 2. Text chunking ignores `--min-tokens`.
+- The token count is an estimate: a word of ASCII letters, digits and `_` counts 1 token for every 8 characters, and every other non-whitespace character counts 1 token.
+- Each chunk has `mode`, `grammar` or `text`. `fallback` (`kind` and `reason`) is present when a file was not chunked cleanly with its grammar: `parse-error` (syntax errors, so chunks near them can be missing or mislabeled), `query-failure` (the chunk query could not run, so the file chunked as text), or `no-grammar`. Markdown, MDX, Astro, Handlebars, reStructuredText and AsciiDoc have no chunking grammar, so `--language markdown` and the other languages chunk as text with `fallback.kind` `no-grammar`. Pretty output prints each fallback after the chunk count. `--text`, JSON and YAML chunk as text by request and have no `fallback`.
 
 ### Dependency analysis and diagnostics
 

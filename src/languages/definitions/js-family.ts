@@ -1,4 +1,11 @@
-import type { BlockDefinition, SyntaxNodeLike } from "../types.js";
+import type {
+  BlockDefinition,
+  ChunkBindingStatementDefinition,
+  ChunkCallbackDefinition,
+  ChunkWrapperDefinition,
+  SyntaxNodeLike,
+} from "../types.js";
+import { CHUNK_BINDING_CAPTURE, CHUNK_DECLARED_BODY_CAPTURE } from "../query-generator.js";
 import { stripJsLikeComments } from "../../util/comments.js";
 import { isNameFieldOnParent, isNameOrPropertyFieldOnParent } from "./shared.js";
 import { ecmaPrivateNameKey } from "../../util/identifiers.js";
@@ -92,6 +99,18 @@ export const ECMASCRIPT_CONTROL_SPLIT_POINTS = [
   "finally_clause",
 ] as const;
 
+/**
+ * The value of a declaration that names a function. The capture marks the function's body as the declaration's, so
+ * the function is never also an anonymous callback.
+ */
+const DECLARED_FUNCTION = `[(function_expression body: (_) @${CHUNK_DECLARED_BODY_CAPTURE}) (arrow_function body: (_) @${CHUNK_DECLARED_BODY_CAPTURE})]`;
+
+/**
+ * Where a variable is a module-level declaration: at the top of the file, directly or under `export`. A variable
+ * declared anywhere else is a local and belongs to the chunk around it.
+ */
+const MODULE_SCOPE = ["program", "export_statement"] as const;
+
 export const ECMASCRIPT_CORE_FUNCTION_BLOCKS: BlockDefinition[] = [
   {
     type: "class_declaration",
@@ -108,50 +127,88 @@ export const ECMASCRIPT_CORE_FUNCTION_BLOCKS: BlockDefinition[] = [
     nameQuery: "name: (identifier) @chunk.name",
     captureId: "function",
   },
+  // Whole declarations: the chunk holds the signature, modifiers and body, never only the body.
   {
     type: "method_definition",
-    nameQuery: "name: (_) @chunk.name body: (statement_block) @chunk.block.method",
+    nameQuery: "name: (_) @chunk.name",
     captureId: "method",
   },
+  // A variable whose value is a function; a statement that binds several names gets none (see `CHUNK_BINDING_CAPTURE`).
   {
     type: "lexical_declaration",
-    nameQuery: `(variable_declarator name: (identifier) @chunk.name value: [ (function_expression body: (statement_block) @chunk.block.function) (arrow_function body: (statement_block) @chunk.block.function) ])`,
+    nameQuery: `(variable_declarator name: (identifier) @chunk.name value: ${DECLARED_FUNCTION}) @${CHUNK_BINDING_CAPTURE}`,
     captureId: "function",
+    parentType: MODULE_SCOPE,
   },
   {
     type: "variable_declaration",
-    nameQuery: `(variable_declarator name: (identifier) @chunk.name value: [ (function_expression body: (statement_block) @chunk.block.function) (arrow_function body: (statement_block) @chunk.block.function) ])`,
+    nameQuery: `(variable_declarator name: (identifier) @chunk.name value: ${DECLARED_FUNCTION}) @${CHUNK_BINDING_CAPTURE}`,
     captureId: "function",
+    parentType: MODULE_SCOPE,
   },
   {
     type: "assignment_expression",
-    nameQuery: `left: (_) @chunk.name right: [ (function_expression body: (statement_block) @chunk.block.function) (arrow_function body: (statement_block) @chunk.block.function) ]`,
+    nameQuery: `left: (_) @chunk.name right: ${DECLARED_FUNCTION}`,
     captureId: "function",
   },
+  // `export default function () {}` and `export default () => {}`: the whole statement, without a name.
   {
-    type: "arrow_function",
-    nameQuery: "body: (statement_block) @chunk.block.function",
+    type: "export_statement",
+    nameQuery: `value: ${DECLARED_FUNCTION}`,
     captureId: "function",
   },
+  // A function under an object key, block-bodied or concise; anonymous callbacks get no chunk of their own.
   {
-    type: "function_expression",
-    nameQuery: "body: (statement_block) @chunk.block.function",
+    type: "pair",
+    nameQuery: `key: [(property_identifier) @chunk.name (string (string_fragment) @chunk.name)] value: ${DECLARED_FUNCTION}`,
     captureId: "function",
   },
 ];
 
+/** `export` and decorators before `export` belong to the chunk of the declaration they export. */
+export const ECMASCRIPT_EXPORT_WRAPPER: ChunkWrapperDefinition = { type: "export_statement", field: "declaration" };
+
+/** A class field whose value is a function; the TypeScript grammar names the field `name`, JavaScript `property`. */
+export function ecmaScriptFunctionFieldBlock(fieldType: string, nameField: string): BlockDefinition {
+  return {
+    type: fieldType,
+    nameQuery: `${nameField}: (_) @chunk.name value: ${DECLARED_FUNCTION}`,
+    captureId: "method",
+  };
+}
+
+/**
+ * Anonymous functions with a block body, such as `it("...", () => {...})`: chunk output keeps them, and the comments
+ * inside them, in the chunk around them.
+ */
+export const ECMASCRIPT_CALLBACKS: ChunkCallbackDefinition[] = [
+  { type: "arrow_function", body: "statement_block" },
+  { type: "function_expression", body: "statement_block" },
+];
+
+/** Imports, and variables declared at module scope (`MODULE_SCOPE`); a statement that binds several names gets none. */
 export const ECMASCRIPT_MODULE_VAR_BLOCKS: BlockDefinition[] = [
   { type: "import_statement", captureId: "imports" },
   {
     type: "lexical_declaration",
-    nameQuery: `(variable_declarator name: (identifier) @chunk.name)`,
+    nameQuery: `(variable_declarator name: (identifier) @chunk.name) @${CHUNK_BINDING_CAPTURE}`,
     captureId: "module_var",
-    parentType: "program",
+    parentType: MODULE_SCOPE,
   },
   {
     type: "variable_declaration",
-    nameQuery: `(variable_declarator name: (identifier) @chunk.name)`,
+    nameQuery: `(variable_declarator name: (identifier) @chunk.name) @${CHUNK_BINDING_CAPTURE}`,
     captureId: "module_var",
-    parentType: "program",
+    parentType: MODULE_SCOPE,
   },
+];
+
+/**
+ * The declaration statements of module-scope variables, function-valued or not. Every declarator counts as a bound
+ * name, a destructuring pattern as much as an identifier, so a statement that binds several names gets no chunk of its
+ * own and no chunk takes one binding's name.
+ */
+export const ECMASCRIPT_BINDING_STATEMENTS: ChunkBindingStatementDefinition[] = [
+  { type: "lexical_declaration", declarator: "variable_declarator", parentType: MODULE_SCOPE },
+  { type: "variable_declaration", declarator: "variable_declarator", parentType: MODULE_SCOPE },
 ];

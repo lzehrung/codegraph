@@ -1000,9 +1000,13 @@ fn threads_running_the_same_caller_query_agree() {
             .map(|_| {
                 scope.spawn(|| {
                     barrier.wait();
-                    let results =
-                        run_query(source.to_string(), "ts".to_string(), query.to_string())
-                            .expect("caller query should run");
+                    let results = run_query(
+                        source.to_string(),
+                        "ts".to_string(),
+                        query.to_string(),
+                        None,
+                    )
+                    .expect("caller query should run");
                     first_capture_texts(&results.matches)
                 })
             })
@@ -1148,6 +1152,7 @@ fn run_query_returns_full_capture_metadata() {
         "export function helper() { return 1; }".to_string(),
         "ts".to_string(),
         "(function_declaration name: (identifier) @name)".to_string(),
+        None,
     )
     .expect("single query should succeed");
 
@@ -1157,6 +1162,66 @@ fn run_query_returns_full_capture_metadata() {
     assert_eq!(capture.text, "helper");
     assert_eq!(capture.node_type, "identifier");
     assert!(capture.start.index < capture.end.index);
+}
+
+#[test]
+fn run_query_copies_text_only_for_the_listed_capture_names() {
+    // One statement captured once per declarator: copying its text for every match grows with the
+    // square of the declarator count.
+    let source = "var first = function () { return 1; }, second = function () { return 2; };";
+    let query = "(variable_declaration (variable_declarator name: (identifier) @name \
+                 value: (function_expression))) @block";
+    let run = |text_capture_names: Option<Vec<String>>| {
+        run_query(
+            source.to_string(),
+            "js".to_string(),
+            query.to_string(),
+            text_capture_names,
+        )
+        .expect("caller query should run")
+        .matches
+    };
+    let listed = run(Some(vec!["name".to_string()]));
+    let full = run(None);
+
+    let texts = |matches: &[NativeMatch]| -> Vec<(String, String)> {
+        matches
+            .iter()
+            .flat_map(|query_match| query_match.captures.iter())
+            .map(|capture| (capture.name.clone(), capture.text.clone()))
+            .collect()
+    };
+    assert_eq!(
+        texts(&listed),
+        [
+            ("block".to_string(), String::new()),
+            ("name".to_string(), "first".to_string()),
+            ("block".to_string(), String::new()),
+            ("name".to_string(), "second".to_string()),
+        ]
+    );
+    assert_eq!(
+        texts(&full),
+        [
+            ("block".to_string(), source.to_string()),
+            ("name".to_string(), "first".to_string()),
+            ("block".to_string(), source.to_string()),
+            ("name".to_string(), "second".to_string()),
+        ]
+    );
+    // Only the text differs: the same matches, node types and ranges either way.
+    let without_text = |matches: Vec<NativeMatch>| -> Vec<NativeMatch> {
+        matches
+            .into_iter()
+            .map(|mut query_match| {
+                for capture in &mut query_match.captures {
+                    capture.text.clear();
+                }
+                query_match
+            })
+            .collect()
+    };
+    assert_eq!(without_text(listed), without_text(full));
 }
 
 #[test]

@@ -151,11 +151,13 @@ pub fn tokenize_duplicate_source(source: String) -> NativeDuplicateTokens {
 }
 
 #[napi]
-/// Execute a single arbitrary query and return full capture metadata.
+/// Execute a single arbitrary query and return full capture metadata. With `textCaptureNames`,
+/// only the captures of those names carry their source text; the others have empty `text`.
 pub fn run_query(
     source: String,
     language_id: String,
     query_text: String,
+    text_capture_names: Option<Vec<String>>,
 ) -> Result<NativeQueryRunResult> {
     let language = language_for_id(&language_id)
         .ok_or_else(|| napi::Error::from_reason(format!("Unsupported language: {language_id}")))?;
@@ -169,6 +171,7 @@ pub fn run_query(
             &language,
             query_text.as_str(),
             language_id.as_str(),
+            text_capture_names.as_deref(),
         )?,
     })
 }

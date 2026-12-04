@@ -45,10 +45,12 @@ export const SWIFT_DEF: LanguageDefinition = {
         nameQuery: "name: (simple_identifier) @chunk.name",
         captureId: "function",
       },
+      // Top-level and member properties; a local `let`/`var` belongs to its function's chunk.
       {
         type: "property_declaration",
         nameQuery: "name: (pattern bound_identifier: (simple_identifier) @chunk.name)",
         captureId: "property",
+        parentType: ["source_file", "class_body", "enum_class_body"],
       },
       {
         type: "typealias_declaration",

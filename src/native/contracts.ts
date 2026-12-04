@@ -162,7 +162,16 @@ export type NativeBinding = {
   runLanguageQueries: (source: string, querySetId: number) => NativeQueryResults;
   extractLanguage: (source: string, querySetId: number) => NativeLanguageExtraction;
   runImportsQueryCompact?: (source: string, querySetId: number) => CompactQueryResults;
-  runQuery?: (source: string, languageId: string, queryText: string) => { matches: NativeMatch[] };
+  /**
+   * Runs one caller query. With `textCaptureNames`, only the captures of those names carry their source text; the
+   * others have empty `text`, so a pattern that captures a large node in every match copies no text for it.
+   */
+  runQuery?: (
+    source: string,
+    languageId: string,
+    queryText: string,
+    textCaptureNames?: readonly string[],
+  ) => { matches: NativeMatch[] };
   /** Diagnostic: how many Tree-sitter compiles a registered set has cost. One for a set that runs merged. */
   querySetCompileCount?: (querySetId: number) => number;
   parseSyntaxTree?: (source: string, languageId: string) => NativeSyntaxTree;

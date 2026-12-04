@@ -21,6 +21,19 @@ export const ZIG_DEF: LanguageDefinition = {
     blocks: [
       { type: "function_declaration", nameQuery: "name: (identifier) @chunk.name", captureId: "function" },
       { type: "test_declaration", nameQuery: "(string) @chunk.name", captureId: "test" },
+      // Containers bound to a name: `const Point = struct { ... };`.
+      {
+        type: "variable_declaration",
+        nameQuery: ". (identifier) @chunk.name (struct_declaration)",
+        captureId: "struct",
+      },
+      { type: "variable_declaration", nameQuery: ". (identifier) @chunk.name (enum_declaration)", captureId: "enum" },
+      { type: "variable_declaration", nameQuery: ". (identifier) @chunk.name (union_declaration)", captureId: "union" },
+      {
+        type: "variable_declaration",
+        nameQuery: ". (identifier) @chunk.name (opaque_declaration)",
+        captureId: "opaque",
+      },
     ],
     splitPoints: ["if_expression", "for_expression", "while_expression", "switch_expression"],
     comments: ["comment"],

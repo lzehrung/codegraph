@@ -142,8 +142,11 @@ export declare function runImportsQueryCompact(source: string, querySetId: numbe
 
 export declare function runLanguageQueries(source: string, querySetId: number): NativeQueryResults
 
-/** Execute a single arbitrary query and return full capture metadata. */
-export declare function runQuery(source: string, languageId: string, queryText: string): NativeQueryRunResult
+/**
+ * Execute a single arbitrary query and return full capture metadata. With `textCaptureNames`,
+ * only the captures of those names carry their source text; the others have empty `text`.
+ */
+export declare function runQuery(source: string, languageId: string, queryText: string, textCaptureNames?: Array<string> | undefined | null): NativeQueryRunResult
 
 export declare function supportedLanguageIds(): Array<string>
 

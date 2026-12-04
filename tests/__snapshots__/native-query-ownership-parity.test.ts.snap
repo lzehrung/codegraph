@@ -30,31 +30,10 @@ exports[`native query ownership > keeps SFC chunking productive in native mode 1
     "languageId": "vue",
     "name": undefined,
     "startLine": 3,
-    "text": "</template>",
+    "text": "</template>
+",
     "tokenCount": 1,
     "type": "misc",
-  },
-  {
-    "endLine": 3,
-    "filePath": "tests/samples/vue/inline-script.vue",
-    "languageId": "vue",
-    "name": undefined,
-    "startLine": 3,
-    "text": "
-",
-    "tokenCount": 0,
-    "type": "misc",
-  },
-  {
-    "endLine": 4,
-    "filePath": "tests/samples/vue/inline-script.vue",
-    "languageId": "typescript",
-    "name": undefined,
-    "startLine": 4,
-    "text": "
-",
-    "tokenCount": 0,
-    "type": "script:misc",
   },
   {
     "endLine": 4,
@@ -71,8 +50,9 @@ exports[`native query ownership > keeps SFC chunking productive in native mode 1
     "filePath": "tests/samples/vue/inline-script.vue",
     "languageId": "typescript",
     "name": undefined,
-    "startLine": 5,
-    "text": "import { useLogic } from "./logic";
+    "startLine": 4,
+    "text": "
+import { useLogic } from "./logic";
 
 ",
     "tokenCount": 6,
@@ -95,31 +75,10 @@ exports[`native query ownership > keeps SFC chunking productive in native mode 1
     "languageId": "vue",
     "name": undefined,
     "startLine": 8,
-    "text": "</script>",
+    "text": "</script>
+",
     "tokenCount": 1,
     "type": "misc",
-  },
-  {
-    "endLine": 8,
-    "filePath": "tests/samples/vue/inline-script.vue",
-    "languageId": "vue",
-    "name": undefined,
-    "startLine": 8,
-    "text": "
-",
-    "tokenCount": 0,
-    "type": "misc",
-  },
-  {
-    "endLine": 9,
-    "filePath": "tests/samples/vue/inline-script.vue",
-    "languageId": "css",
-    "name": undefined,
-    "startLine": 9,
-    "text": "
-",
-    "tokenCount": 0,
-    "type": "style:misc",
   },
   {
     "endLine": 9,
@@ -136,8 +95,9 @@ exports[`native query ownership > keeps SFC chunking productive in native mode 1
     "filePath": "tests/samples/vue/inline-script.vue",
     "languageId": "css",
     "name": undefined,
-    "startLine": 10,
-    "text": ".app {
+    "startLine": 9,
+    "text": "
+.app {
   color: #444;
 }
 ",
@@ -150,19 +110,9 @@ exports[`native query ownership > keeps SFC chunking productive in native mode 1
     "languageId": "vue",
     "name": undefined,
     "startLine": 13,
-    "text": "</style>",
-    "tokenCount": 1,
-    "type": "misc",
-  },
-  {
-    "endLine": 13,
-    "filePath": "tests/samples/vue/inline-script.vue",
-    "languageId": "vue",
-    "name": undefined,
-    "startLine": 13,
-    "text": "
+    "text": "</style>
 ",
-    "tokenCount": 0,
+    "tokenCount": 1,
     "type": "misc",
   },
 ]
@@ -181,23 +131,13 @@ exports[`native query ownership > keeps SFC chunking productive in native mode 2
     "type": "misc",
   },
   {
-    "endLine": 2,
+    "endLine": 4,
     "filePath": "tests/samples/svelte/inline-script.svelte",
     "languageId": "typescript",
     "name": undefined,
     "startLine": 1,
     "text": "
-  ",
-    "tokenCount": 0,
-    "type": "script:misc",
-  },
-  {
-    "endLine": 4,
-    "filePath": "tests/samples/svelte/inline-script.svelte",
-    "languageId": "typescript",
-    "name": undefined,
-    "startLine": 2,
-    "text": "import { loadWidget } from "./logic";
+  import { loadWidget } from "./logic";
 
   ",
     "tokenCount": 6,
@@ -249,23 +189,13 @@ exports[`native query ownership > keeps SFC chunking productive in native mode 2
     "type": "misc",
   },
   {
-    "endLine": 10,
+    "endLine": 12,
     "filePath": "tests/samples/svelte/inline-script.svelte",
     "languageId": "css",
     "name": undefined,
     "startLine": 9,
     "text": "
-  ",
-    "tokenCount": 0,
-    "type": "style:misc",
-  },
-  {
-    "endLine": 12,
-    "filePath": "tests/samples/svelte/inline-script.svelte",
-    "languageId": "css",
-    "name": undefined,
-    "startLine": 10,
-    "text": ".app {
+  .app {
     color: #333;
   }
 ",
@@ -278,19 +208,9 @@ exports[`native query ownership > keeps SFC chunking productive in native mode 2
     "languageId": "svelte",
     "name": undefined,
     "startLine": 13,
-    "text": "</style>",
-    "tokenCount": 1,
-    "type": "misc",
-  },
-  {
-    "endLine": 13,
-    "filePath": "tests/samples/svelte/inline-script.svelte",
-    "languageId": "svelte",
-    "name": undefined,
-    "startLine": 13,
-    "text": "
+    "text": "</style>
 ",
-    "tokenCount": 0,
+    "tokenCount": 1,
     "type": "misc",
   },
 ]
@@ -361,7 +281,7 @@ exports[`native query ownership > keeps chunkFile productive in native mode 1`] 
     "startLine": 6,
     "text": "const beta = () => alpha(2);",
     "tokenCount": 6,
-    "type": "module_var",
+    "type": "function",
   },
 ]
 `;
@@ -369,27 +289,15 @@ exports[`native query ownership > keeps chunkFile productive in native mode 1`] 
 exports[`native query ownership > keeps chunkFile productive in native mode 2`] = `
 [
   {
-    "endLine": 1,
-    "filePath": "sample.ts",
-    "languageId": "typescript",
-    "name": undefined,
-    "startLine": 1,
-    "text": "export namespace Tools ",
-    "tokenCount": 3,
-    "type": "misc",
-  },
-  {
-    "endLine": 4,
+    "endLine": 2,
     "filePath": "sample.ts",
     "languageId": "typescript",
     "name": "Tools",
     "startLine": 1,
-    "text": "{
+    "text": "export namespace Tools {
   export function build(value: number): number {
-    return value + 1;
-  }
 ",
-    "tokenCount": 12,
+    "tokenCount": 10,
     "type": "namespace",
   },
   {
@@ -398,10 +306,10 @@ exports[`native query ownership > keeps chunkFile productive in native mode 2`] 
     "languageId": "typescript",
     "name": "build",
     "startLine": 2,
-    "text": "function build(value: number): number {
+    "text": "export function build(value: number): number {
     return value + 1;
   }",
-    "tokenCount": 10,
+    "tokenCount": 11,
     "type": "function",
   },
   {
@@ -409,9 +317,11 @@ exports[`native query ownership > keeps chunkFile productive in native mode 2`] 
     "filePath": "sample.ts",
     "languageId": "typescript",
     "name": "Tools",
-    "startLine": 5,
-    "text": "}",
-    "tokenCount": 1,
+    "startLine": 3,
+    "text": "    return value + 1;
+  }
+}",
+    "tokenCount": 6,
     "type": "namespace",
   },
 ]

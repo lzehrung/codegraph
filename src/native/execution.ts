@@ -113,10 +113,15 @@ export function getCompactImportsExecution(source: string, support: LanguageSupp
   }
 }
 
+/**
+ * Runs one caller query. With `textCaptureNames`, only the captures of those names carry their source text and the
+ * others have empty `text`; without it, every capture does.
+ */
 export function getNativeSingleQueryExecution(
   source: string,
   support: LanguageSupport,
   queryText: string,
+  textCaptureNames?: readonly string[],
 ): NativeSingleQueryExecution {
   const state = loadBinding();
   assertNativeRequiredAvailable(state);
@@ -133,7 +138,7 @@ export function getNativeSingleQueryExecution(
   const normalizedQuery = normalizeNativeQueryForSupport(support, "adHoc", queryText);
   try {
     return {
-      matches: state.binding.runQuery(source, support.id, normalizedQuery).matches,
+      matches: state.binding.runQuery(source, support.id, normalizedQuery, textCaptureNames).matches,
     };
   } catch (error) {
     return {

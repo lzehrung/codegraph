@@ -598,9 +598,21 @@ See [MCP server](./mcp.md) for CLI server setup and client configuration example
 
 ## Semantic chunking
 
-The library provides semantic code chunking utilities for preparing codebases for LLM processing and vector embeddings. It uses Tree-sitter to split code into meaningful units while respecting token budgets. `chunkFile()` and `chunkTextFile()` cover every source byte with at least one chunk.
+The library provides semantic code chunking utilities for preparing codebases for LLM processing and vector embeddings. It uses Tree-sitter to split code into meaningful units while respecting token and character budgets. `chunkFile()`, `chunkTextFile()` and `chunkSFCFile()` cover every source byte with at least one chunk, and return no chunk for an empty or whitespace-only source.
 
-Nested semantic candidates retain hierarchical granularity: a parent and its declarations are emitted as separate chunks, even when their ranges overlap. Semantic block boundaries follow the AST and may begin or end mid-line. When one oversized semantic block is split into pieces, those sibling pieces are line-aligned and do not overlap; only a single source line that exceeds `maxTokens` is split within the line. No individual chunk text repeats a source span internally, and every emitted chunk respects `maxTokens`.
+Nested semantic candidates retain hierarchical granularity: a parent and its declarations are emitted as separate chunks, even when their ranges overlap. Semantic block boundaries follow the AST and may begin or end mid-line. A declaration chunk holds the whole declaration: the `export` keyword, `declare`, decorators or attributes, the signature and the body. It also holds the comments that start their own line directly before it, with no blank line between; a comment set apart by a blank line, or one that trails the previous statement, stays out of it. Code outside every declaration chunk goes into a `misc` or `comment` chunk. Whitespace between chunks joins the outermost chunk before it (or the first chunk, at the start of a file), so no chunk is whitespace only and a nested chunk never reaches past its parent.
+
+In JavaScript, TypeScript and TSX:
+
+- A variable gets a chunk only at module scope, at the top level or directly under `export`. A local variable stays in its function's chunk, and so do nested object literals and JSX elements.
+- An exported plain constant (`export const config = { ... }`) is a `module_var` chunk.
+- A statement that binds several names (`export const a = () => 1, b = 2;`; a destructured `{ b } = c` counts as a name too) gets no chunk of its own, as in earlier versions. It stays in the `misc` chunk around it, so no chunk is labeled by one of its names, and a comment inside it is a `comment` chunk.
+- An anonymous default export of a function or an arrow function is one chunk of the whole statement.
+- A concise arrow function under an object key is a named chunk. An anonymous callback gets no chunk, and the comments inside it stay in the enclosing chunk.
+
+When text is packed by lines (`chunkTextFile()` and the line split of an oversized declaration), blank lines join a neighbouring chunk, so no chunk holds only blank lines.
+
+`startLine` and `endLine` are 1-based and inclusive. `endLine` is the line on which the chunk text ends, so a chunk whose text ends with a line break does not count the empty line after it, and no chunk reports a line past the end of the file. When one oversized semantic block is split into pieces, those sibling pieces are line-aligned and do not overlap; only a single source line that exceeds the budget is split within the line. No individual chunk text repeats a source span internally, and every emitted chunk respects `maxTokens` and `maxChars`.
 
 ### APIs
 
@@ -640,16 +652,27 @@ interface Chunk {
   endLine: number;
   text: string;
   tokenCount: number;
+  mode?: "grammar" | "text";
+  fallback?: { kind: "parse-error" | "query-failure" | "no-grammar"; reason: string };
 }
 ```
 
 Chunk IDs are content-addressed SHA-256 values scoped by language and file path. The hash includes the final chunk type, optional name, and text, so adding an unrelated earlier chunk does not renumber unchanged chunks. Identical chunks receive a deterministic suffix only to keep IDs unique.
 
+`mode` is `grammar` for a chunk cut from Tree-sitter declarations and `text` for a chunk made by packing whole lines. `chunkFile()`, `chunkTextFile()` and `chunkSFCFile()` always set it. `fallback` is present only when the file could not be chunked cleanly with its grammar:
+
+- `parse-error`: the grammar parsed the file with syntax errors, so chunks near them can be missing or mislabeled; `reason` gives the number of errors and the line of the first one.
+- `query-failure`: the grammar or its chunk query could not run, so the file was chunked as text; `reason` is the error message.
+- `no-grammar`: the file's language has no chunking grammar, so it was chunked as text. `codegraph chunk` reports this for Markdown, MDX, Astro, Handlebars, reStructuredText and AsciiDoc, and for an SFC block in a language without a grammar.
+
+Text you request, such as `chunkTextFile()` called directly, JSON, YAML, or `codegraph chunk --text`, has `mode: "text"` and no `fallback`.
+
 ### Options
 
-- `minTokens`: minimum tokens per chunk, default `150`
+- `minTokens`: minimum tokens per chunk, default `150`; `chunkTextFile()` accepts and ignores it because it already packs whole lines up to `maxTokens`
 - `maxTokens`: maximum tokens per chunk, default `400`
-- `tokenizer`: custom token-counting function, default whitespace-based
+- `maxChars`: maximum characters per chunk, counted as UTF-16 code units, default 16 times `maxTokens` (6,400 at the default `maxTokens`). It bounds text that the token count sees as few tokens, such as a minified line. Oversized text splits after a line break when one fits, otherwise at a character boundary that never splits a surrogate pair. A value that cannot hold one character throws a `RangeError`. Duplicate detection sizes its units by duplicate tokens and sets no character cap.
+- `tokenizer`: custom token-counting function, default `estimateTokens()`. `estimateTokens()` is exported from the package: a word of ASCII letters, digits and `_` counts 1 token for every 8 characters, and every other character except whitespace counts 1 token. A character outside ASCII counts on its own, so the estimate is high for words in alphabets such as Cyrillic. It is an estimate of what model tokenizers count for source code, not an exact count for any one model.
 
 ### Example output
 
@@ -664,7 +687,8 @@ Chunk IDs are content-addressed SHA-256 values scoped by language and file path.
     "startLine": 1,
     "endLine": 1,
     "text": "function hello(name) { return \"Hello \" + name; }",
-    "tokenCount": 8
+    "tokenCount": 14,
+    "mode": "grammar"
   }
 ]
 ```
@@ -685,6 +709,7 @@ The integration examples demonstrate semantic chunking with type-based filtering
 `findDuplicates()` scans a built `ProjectIndex` for exact, renamed, near, and weak clone candidates.
 
 - It uses indexed symbols, semantic chunks, and text chunks.
+- It cuts its units with its own chunker, so they do not follow `chunkFile()`'s declaration, comment and `maxChars` rules.
 - It uses AST shape hashes when parser context is available, while keeping normal token and hash fallback behavior.
 - It classifies each file with the index's `languageExtensions`, so a suffix that `languages.extensions` maps to a language is compared as that language.
 - Grouped duplicate output uses `schemaVersion: 3`.

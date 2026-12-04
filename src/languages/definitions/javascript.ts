@@ -3,14 +3,18 @@ import { registerLanguage } from "../registry.js";
 import { ECMASCRIPT_IDENTIFIER_VALIDATION } from "./ecmascript-imports.js";
 import { classifyByParentType, hasParentType, nodeTypeIn } from "./shared.js";
 import {
+  ECMASCRIPT_BINDING_STATEMENTS,
   ECMASCRIPT_BLOCK_SCOPE_TYPES,
+  ECMASCRIPT_CALLBACKS,
   ECMASCRIPT_CONTROL_SPLIT_POINTS,
   ECMASCRIPT_CORE_FUNCTION_BLOCKS,
   ECMASCRIPT_DECLARATION_NAME_PARENTS,
   ECMASCRIPT_FUNCTION_SCOPE_TYPES,
   ECMASCRIPT_MODULE_VAR_BLOCKS,
+  ECMASCRIPT_EXPORT_WRAPPER,
   ECMASCRIPT_REFERENCE_BLOCK_PRIORITIES,
   ecmaReferenceSpelling,
+  ecmaScriptFunctionFieldBlock,
   isEcmaScriptFieldDefinitionName,
   isEcmaScriptTypeOnlyStatement,
   isEcmaScriptVariableDeclaratorName,
@@ -40,9 +44,16 @@ export const JAVASCRIPT_DEF: LanguageDefinition = {
   identifierValidation: ECMASCRIPT_IDENTIFIER_VALIDATION,
   supportsExportFromReferences: true,
   structure: {
-    blocks: [...ECMASCRIPT_CORE_FUNCTION_BLOCKS, ...ECMASCRIPT_MODULE_VAR_BLOCKS],
+    blocks: [
+      ...ECMASCRIPT_CORE_FUNCTION_BLOCKS,
+      ecmaScriptFunctionFieldBlock("field_definition", "property"),
+      ...ECMASCRIPT_MODULE_VAR_BLOCKS,
+    ],
     splitPoints: [...ECMASCRIPT_CONTROL_SPLIT_POINTS],
     comments: ["comment"],
+    wrappers: [ECMASCRIPT_EXPORT_WRAPPER],
+    callbacks: ECMASCRIPT_CALLBACKS,
+    bindingStatements: ECMASCRIPT_BINDING_STATEMENTS,
   },
   graph: {
     imports: `

@@ -34,9 +34,10 @@ describe("chunking integration examples", () => {
     expect(functionChunks.some((c) => c.name === "validateEmail")).toBe(true);
     expect(functionChunks.some((c) => c.name === "processUsers")).toBe(true);
 
-    // Check we captured the JSDoc comment
+    // The JSDoc belongs to the function it documents; the file comment, set apart by a blank line, is its own chunk.
+    expect(functionChunks.find((c) => c.name === "validateEmail")?.text).toContain("Utility functions");
     expect(commentChunks.length).toBeGreaterThan(0);
-    expect(commentChunks[0]?.text).toContain("Utility functions");
+    expect(commentChunks[0]?.text).toContain("Sample JavaScript file");
 
     // Simulate feeding chunks to an embedding client
     const embeddingInputs = chunks.map((chunk) => ({

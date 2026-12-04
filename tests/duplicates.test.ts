@@ -1,4 +1,5 @@
 import { execFile } from "node:child_process";
+import { readdirSync } from "node:fs";
 import fsp from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
@@ -45,6 +46,7 @@ import { CORE_ALGORITHM_EPOCH, LANGUAGE_BEHAVIOR_EPOCH } from "../src/indexer/bu
 import type * as BuildCacheOptions from "../src/indexer/build-cache/options.js";
 import { cacheRelativePath } from "../src/indexer/build-cache/module-cache.js";
 import { brotliCompressSync } from "node:zlib";
+import { deriveCacheEpoch } from "../scripts/cache-epochs-lib.mjs";
 import {
   fileIdentityKey,
   isFileIdentityCaseInsensitive,
@@ -598,6 +600,428 @@ export function normalizeInvoiceRows(rows: Array<{ amount: number; tax: number }
     expect(result.groups[0]?.confidence).toBe("high");
     expect(result.groups[0]?.primaryLeft.file).toBe("src/a.ts");
     expect(result.groups[0]?.primaryRight.file).toBe("src/b.ts");
+  });
+
+  test("reports anonymous default exports cloned across files as whole-statement units", async () => {
+    const root = await makeTempProject();
+    const body = Array.from({ length: 12 }, (_, index) => `  result += values[${index}] * weights[${index}];`);
+    const defaultExport = [
+      "export default function (values, weights) {",
+      "  let result = 0;",
+      ...body,
+      "  return result;",
+      "}",
+      "",
+    ];
+    // Each file's setup holds more than the 40 tokens of `minTokens`, so it stays out of the export's unit.
+    const entries = Array.from({ length: 12 }, (_, index) => `["entry${index}", ${index}]`).join(", ");
+    await writeProjectFile(
+      root,
+      "src/a.js",
+      [`configure({ entries: [${entries}] });`, "", ...defaultExport].join("\n"),
+    );
+    const checks = Array.from({ length: 8 }, (_, index) => `  if (!check(${index})) throw new Error("bad setup");`);
+    await writeProjectFile(
+      root,
+      "src/b.js",
+      ["if (globalThis.scheduler) {", ...checks, "}", "", ...defaultExport].join("\n"),
+    );
+    await writeProjectFile(
+      root,
+      "src/decoy.js",
+      "export default function (values, weights) {\n  return values.map((value, index) => value / (weights[index] || 1)).sort();\n}\n",
+    );
+
+    const index = await buildProjectIndex(root);
+    const result = await findDuplicates(index, { minConfidence: "high", limit: 10 });
+
+    expect(
+      result.groups.map((group) => [
+        group.cloneType,
+        group.primaryLeft.file,
+        group.primaryLeft.startLine,
+        group.primaryLeft.endLine,
+        group.primaryRight.file,
+        group.primaryRight.startLine,
+        group.primaryRight.endLine,
+      ]),
+    ).toEqual([["exact", "src/a.js", 3, 18, "src/b.js", 12, 27]]);
+  });
+
+  test("reports a test callback cloned across files and leaves out a same-titled test with another body", async () => {
+    const root = await makeTempProject();
+    const testCase = [
+      '  it("matches a nested wildcard path", () => {',
+      "    const router = createRouter();",
+      '    router.add("GET", "/static/*", "static");',
+      '    router.add("GET", "/static/assets/*", "assets");',
+      '    const [matches] = router.match("GET", "/static/assets/logo.png");',
+      '    expect(matches.map(([handler]) => handler)).toEqual(["static", "assets"]);',
+      "    expect(matches.length).toBe(2);",
+      "  });",
+    ].join("\n");
+    const decoy = [
+      '  it("matches a nested wildcard path", () => {',
+      '    const parsed = parseRoute("/static/assets/*");',
+      '    if (!parsed.segments.length) throw new Error("no segments");',
+      "    for (const segment of parsed.segments) console.log(segment.name, segment.optional);",
+      "    return parsed.segments.filter((segment) => segment.optional).length;",
+      "  });",
+    ].join("\n");
+    await writeProjectFile(root, "src/linear.test.ts", `describe("linear router", () => {\n${testCase}\n});\n`);
+    await writeProjectFile(
+      root,
+      "src/pattern.test.ts",
+      `describe("pattern router", () => {\n  it("starts empty", () => {\n    expect(createRouter().size).toBe(0);\n  });\n\n${testCase}\n});\n`,
+    );
+    await writeProjectFile(root, "src/decoy.test.ts", `describe("route parser", () => {\n${decoy}\n});\n`);
+
+    const index = await buildProjectIndex(root);
+    const result = await findDuplicates(index, { minConfidence: "high", limit: 10 });
+    const files = result.groups.map((group) => group.locations.map((location) => location.file).sort());
+    const clone = result.groups.find((group) => group.primaryLeft.file === "src/linear.test.ts");
+
+    expect(clone?.cloneType).toBe("exact");
+    expect(clone?.primaryRight.file).toBe("src/pattern.test.ts");
+    expect([clone?.primaryLeft.startLine, clone?.primaryLeft.endLine]).toEqual([2, 9]);
+    expect([clone?.primaryRight.startLine, clone?.primaryRight.endLine]).toEqual([6, 13]);
+    expect(files.flat()).not.toContain("src/decoy.test.ts");
+  });
+
+  test("reports clones whose comments differ as exact, and leaves out a same-named decoy", async () => {
+    const root = await makeTempProject();
+    const rows =
+      "export function accountRows(xs) { let t=0; for(let i=0; i < xs.length; i++) { const c = xs[i].cost * xs[i].units; const a = Math.ceil(c * 100) / 100; t += a > 0 ? a : 0; } return Number(t.toFixed(2)); }\n";
+    await writeProjectFile(
+      root,
+      "a.js",
+      `/** Business ledger line items for auditable warehouse settlements. */\n${rows}`,
+    );
+    await writeProjectFile(
+      root,
+      "b.js",
+      `/** Human-readable projections for a bank statement generated monthly. */\n${rows}`,
+    );
+    await writeProjectFile(
+      root,
+      "decoy.js",
+      '/** Unrelated algorithm. */\nexport function accountRows(xs) { return Date.parse(xs.join("-")) || Math.sqrt(xs.length); }\n',
+    );
+    const rule = [
+      ".card {",
+      "  display: grid;",
+      "  grid-template-columns: 1fr 2fr;",
+      "  border: 1px solid #182030;",
+      "  color: #eeeeee;",
+      "  background-color: #112233;",
+      "  padding: 10px 15px 12px 14px;",
+      "  text-decoration: underline;",
+      "  user-select: text;",
+      "  box-shadow: inset 1px 2px 3px #ccc;",
+      "  transform-origin: left center;",
+      "}",
+      "",
+    ].join("\n");
+    // Each comment holds more than the 40 tokens of `minTokens`, so it stays out of the rule's unit.
+    const cardComment = [
+      "/*",
+      " * Card layout for the marketing page. The grid keeps the image column narrow and lets the text column grow,",
+      " * and the border and padding match the overview tiles so that both pages line up.",
+      " */",
+    ].join("\n");
+    const panelComment = [
+      "/*",
+      " * Panel for the accessibility preview. It mirrors the production card, so contrast checks run against the",
+      " * same geometry, colors and spacing as the page that people will see on a phone or on a desktop screen.",
+      " */",
+    ].join("\n");
+    await writeProjectFile(root, "styles/card.css", `${cardComment}\n${rule}`);
+    await writeProjectFile(root, "styles/panel.css", `${panelComment}\n${rule}`);
+    await writeProjectFile(
+      root,
+      "styles/decoy.css",
+      ".card {\n  display: flex;\n  gap: 4px;\n  margin: 0 auto;\n  font-weight: 600;\n  line-height: 1.4;\n}\n",
+    );
+    const index = await buildProjectIndex(root);
+
+    const functions = await findDuplicates(index, {
+      minConfidence: "high",
+      minTokens: 10,
+      maxTokens: 250,
+      includeSmall: true,
+      files: ["a.js", "b.js", "decoy.js"].map((file) => path.join(root, file)),
+    });
+    expect(
+      functions.groups.map((group) => [
+        group.cloneType,
+        group.primaryLeft.file,
+        group.primaryLeft.startLine,
+        group.primaryRight.file,
+        group.primaryRight.startLine,
+      ]),
+    ).toEqual([["exact", "a.js", 1, "b.js", 1]]);
+
+    const styles = await findDuplicates(index, {
+      minConfidence: "high",
+      files: ["card.css", "panel.css", "decoy.css"].map((file) => path.join(root, "styles", file)),
+    });
+    expect(
+      styles.groups.map((group) => [
+        group.cloneType,
+        group.primaryLeft.file,
+        group.primaryLeft.startLine,
+        group.primaryLeft.endLine,
+        group.primaryRight.file,
+        group.primaryRight.startLine,
+        group.primaryRight.endLine,
+      ]),
+    ).toEqual([["exact", "styles/card.css", 5, 16, "styles/panel.css", 5, 16]]);
+  });
+
+  test("keeps an exact clone whose short leading comments differ at minTokens 20, and leaves out a same-named decoy", async () => {
+    const root = await makeTempProject();
+    const declaration = [
+      "export const getQueryStrings = (url: string): string => {",
+      "  const queryIndex = url.indexOf('?', 8)",
+      "  if (queryIndex === -1) {",
+      "    return ''",
+      "  }",
+      "",
+      "  const hashIndex = url.indexOf('#', 8)",
+      "  return hashIndex === -1",
+      "    ? url.slice(queryIndex)",
+      "    : queryIndex < hashIndex",
+      "      ? url.slice(queryIndex, hashIndex)",
+      "      : ''",
+      "}",
+      "",
+    ];
+    // Each comment has 15 duplicate tokens, fewer than minTokens.
+    await writeProjectFile(
+      root,
+      "src/decl-0.ts",
+      ["/**", " * @deprecated", " * Use the `URL` API instead.", " */", ...declaration].join("\n"),
+    );
+    await writeProjectFile(
+      root,
+      "src/decl-1.ts",
+      ["/**", " * @deprecated", " * Use a URL object instead.", " */", ...declaration].join("\n"),
+    );
+    await writeProjectFile(
+      root,
+      "src/decoy.ts",
+      "/** Returns the query. */\nexport const getQueryStrings = (url: string): string => {\n  return new URL(url).search\n}\n",
+    );
+
+    const index = await buildProjectIndex(root);
+    const result = await findDuplicates(index, { minTokens: 20, limit: 10 });
+
+    expect(
+      result.groups.map((group) => [
+        group.cloneType,
+        group.confidence,
+        group.primaryLeft.file,
+        group.primaryLeft.startLine,
+        group.primaryLeft.endLine,
+        group.primaryRight.file,
+        group.primaryRight.startLine,
+        group.primaryRight.endLine,
+      ]),
+    ).toEqual([["exact", "high", "src/decl-0.ts", 5, 17, "src/decl-1.ts", 5, 17]]);
+  });
+
+  test("reports a function cloned after a deprecation comment at default settings", async () => {
+    const root = await makeTempProject();
+    const createBody = [
+      "export const createBody = (",
+      "  method: string,",
+      "  requestBody: CloudFrontRequest['body']",
+      "): string | Uint8Array<ArrayBuffer> | undefined => {",
+      "  if (!requestBody || !requestBody.data) {",
+      "    return undefined",
+      "  }",
+      "  if (method === 'GET' || method === 'HEAD') {",
+      "    return undefined",
+      "  }",
+      "  if (requestBody.encoding === 'base64') {",
+      "    return decodeBase64(requestBody.data)",
+      "  }",
+      "  return requestBody.data",
+      "}",
+    ];
+    const isContentTypeBinary = [
+      "export const isContentTypeBinary = (contentType: string): boolean => {",
+      "  if (/^application\\/vnd\\.(?:apple\\.installer|mozilla\\.xul)\\+xml\\s*(?:;|$)/i.test(contentType)) {",
+      "    return true",
+      "  }",
+      "",
+      "  return !/^text\\/(?:plain|html|css|javascript|csv)|(?:\\/|\\+)(?:json|xml)\\s*(?:;|$)/i.test(",
+      "    contentType",
+      "  )",
+      "}",
+    ];
+    const deprecation = [
+      "/**",
+      " * @deprecated `hono/lambda-edge` will be removed in v5. Install `@hono/lambda-edge` and import from there instead.",
+      " */",
+    ];
+    await writeProjectFile(
+      root,
+      "adapters/lambda-edge/src/handler.ts",
+      [...createBody, "", ...isContentTypeBinary, ""].join("\n"),
+    );
+    await writeProjectFile(
+      root,
+      "src/adapter/lambda-edge/handler.ts",
+      [...deprecation, ...createBody, "", ...deprecation, ...isContentTypeBinary, ""].join("\n"),
+    );
+
+    const index = await buildProjectIndex(root);
+    const result = await findDuplicates(index, { limit: 10 });
+
+    expect(
+      result.groups.map((group) => [
+        group.cloneType,
+        group.confidence,
+        group.primaryLeft.name,
+        group.primaryLeft.file,
+        group.primaryLeft.startLine,
+        group.primaryLeft.endLine,
+        group.primaryRight.file,
+        group.primaryRight.startLine,
+        group.primaryRight.endLine,
+      ]),
+    ).toEqual([
+      [
+        "renamed",
+        "high",
+        "isContentTypeBinary",
+        "adapters/lambda-edge/src/handler.ts",
+        15,
+        25,
+        "src/adapter/lambda-edge/handler.ts",
+        20,
+        31,
+      ],
+    ]);
+  });
+
+  test("reports JSX cloned in local arrow functions of test callbacks, and leaves out a same-named decoy", async () => {
+    const root = await makeTempProject();
+    const head = [
+      "  const Head = () => (",
+      "    <>",
+      "      <link rel='canonical' href='https://example.com/en/about' />",
+      "      <link rel='alternate' hrefLang='en' href='https://example.com/en/about' />",
+      "      <link rel='alternate' hrefLang='ja' href='https://example.com/ja/about' />",
+      "    </>",
+      "  )",
+    ];
+    await writeProjectFile(
+      root,
+      "invoice.tsx",
+      [
+        'test("invoices", () => {',
+        "  const ids = values.map((row) => row.invoice).filter(Boolean);",
+        "  expect(ids.length).toBe(2);",
+        ...head,
+        "  const html = render(<Head />);",
+        '  expect(html).toContain("canonical");',
+        "});",
+        "",
+      ].join("\n"),
+    );
+    await writeProjectFile(
+      root,
+      "reward.tsx",
+      [
+        'describe("reward claims", () => {',
+        '  if (!Date.now()) throw new Error("time unavailable");',
+        '  const values = new Map([["alpha", 1], ["beta", 2]]);',
+        ...head,
+        "  expect(() => serialize(<Head />, values)).not.toThrow();",
+        "});",
+        "",
+      ].join("\n"),
+    );
+    await writeProjectFile(
+      root,
+      "decoy.tsx",
+      [
+        'it("changes the latest audit timestamp", () => {',
+        "  const latest = new Date();",
+        "  latest.setUTCFullYear(2025);",
+        "  const Head = () => (",
+        '    <aside className="updates">',
+        '      <p role="note">No alerts</p>',
+        "      <button disabled={true}>Close</button>",
+        '      <time dateTime="2023-01-11">January</time>',
+        "    </aside>",
+        "  )",
+        "  expect(runAudit(latest, <Head />)).toEqual(0);",
+        "});",
+        "",
+      ].join("\n"),
+    );
+
+    const index = await buildProjectIndex(root);
+    const result = await findDuplicates(index, { limit: 10 });
+
+    expect(
+      result.groups.map((group) => [
+        group.cloneType,
+        group.confidence,
+        group.primaryLeft.file,
+        group.primaryLeft.startLine,
+        group.primaryLeft.endLine,
+        group.primaryRight.file,
+        group.primaryRight.startLine,
+        group.primaryRight.endLine,
+      ]),
+    ).toEqual([["exact", "high", "invoice.tsx", 5, 9, "reward.tsx", 5, 9]]);
+  });
+
+  test("keeps a declaration over the character cap whole as one duplicate unit", async () => {
+    const root = await makeTempProject();
+    const owner = (name: string, doc: string, body: string, result: string) =>
+      [
+        `export class ${name} {`,
+        `  /** ${doc} */`,
+        "  compute(",
+        "    values: number[],",
+        "    weights: number[],",
+        "  ): number {",
+        // One string literal of 6,100 characters: one duplicate token, but more characters than `chunkFile` allows.
+        `    const prefix = "${"x".repeat(6100)}";`,
+        "    let total = 0;",
+        ...Array.from({ length: 9 }, (_, index) => `    total ${body.replaceAll("#", String(index))};`),
+        `    return ${result};`,
+        "  }",
+        "}",
+        "",
+      ].join("\n");
+    const clone = ["+= values[#] * weights[#] + 1", "total + prefix.length"] as const;
+    await writeProjectFile(root, "src/alpha.ts", owner("Alpha", "Ledger source documentation.", ...clone));
+    await writeProjectFile(root, "src/beta.ts", owner("Beta", "Alternate language for this clone.", ...clone));
+    await writeProjectFile(
+      root,
+      "src/gamma.ts",
+      owner("Gamma", "Same signature, other code.", "%= values[#] ^ weights[#]", "Math.sqrt(total) / prefix.length"),
+    );
+
+    const index = await buildProjectIndex(root);
+    const result = await findDuplicates(index, { minConfidence: "high", maxTokens: 250, limit: 10 });
+
+    expect(
+      result.groups.map((group) => [
+        group.cloneType,
+        group.primaryLeft.file,
+        group.primaryLeft.name,
+        group.primaryLeft.startLine,
+        group.primaryLeft.endLine,
+        group.primaryRight.file,
+      ]),
+    ).toEqual([["exact", "src/alpha.ts", "Alpha", 1, 20, "src/beta.ts"]]);
   });
   test("enriches duplicate groups with cleanup labels, reduced lines, and cluster summaries", async () => {
     const root = await makeTempProject();
@@ -3164,8 +3588,20 @@ async function duplicateUnitCacheVariantOfPreviousBuild(
   }
 }
 
+/** The core epoch before this release's chunk-output entry: the entries on disk without it. */
+const CORE_EPOCH_BEFORE_CHUNK_OUTPUT_PHASE_B = deriveCacheEpoch(
+  "core",
+  readdirSync(path.join(import.meta.dirname, "../src/indexer/build-cache/epochs/core")).filter(
+    (name) => name !== "chunk-binding-statements.txt",
+  ),
+);
+
 const previousBuildsOfDuplicateUnitCache: PreviousDuplicateUnitCacheBuild[] = [
   { name: "core algorithm epoch", coreAlgorithmEpoch: 175 },
+  {
+    name: "core algorithm epoch before the chunk binding statements entry",
+    coreAlgorithmEpoch: CORE_EPOCH_BEFORE_CHUNK_OUTPUT_PHASE_B,
+  },
   { name: "language behavior epoch", languageBehaviorEpoch: 30 },
   { name: "native runtime", nativeRuntimePackageVersion: "0.0.0-previous-runtime" },
   // A release whose variant held neither epoch nor the runtime.

@@ -104,6 +104,20 @@ export interface LanguageDefinition {
     splitPoints: string[];
     /** Node types for comments */
     comments: string[];
+    /** Nodes that wrap a declaration and belong to its chunk, such as `export` or a Python decorator list. */
+    wrappers?: ChunkWrapperDefinition[];
+    /** Sibling node types before a declaration that belong to its chunk, such as decorators and attributes. */
+    leading?: string[];
+    /**
+     * Anonymous function forms with a block body, such as test callbacks. Chunk output gives them no chunk and keeps
+     * the comments inside them in the chunk around them.
+     */
+    callbacks?: ChunkCallbackDefinition[];
+    /**
+     * Declaration statements that can bind several names. Chunk output gives a statement with several declarators,
+     * whether they bind identifiers or destructure, no chunk of its own, so no chunk takes one binding's name.
+     */
+    bindingStatements?: ChunkBindingStatementDefinition[];
   };
 
   /**
@@ -311,6 +325,32 @@ export interface BlockDefinition {
   type: string;
   nameQuery?: string; // Optional sub-query to find the name node
   captureId?: string; // Custom capture name (defaults to type)
-  parentType?: string; // Optional parent node type to anchor the capture (e.g. "program")
+  /**
+   * Parent node type, or types, the captured node must be a direct child of (e.g. "program"), so a declaration
+   * kind that is also a local statement chunks only where it declares a module or type member.
+   */
+  parentType?: string | readonly string[];
   isBlock?: boolean; // If false, do not capture the outer node as a block (default: true)
+}
+
+/** A node type that wraps a declaration, with the field that holds the declaration when there is one. */
+export interface ChunkWrapperDefinition {
+  type: string;
+  field?: string;
+}
+
+/** An anonymous function's node type, with the node type of the block in its `body` field. */
+export interface ChunkCallbackDefinition {
+  type: string;
+  body: string;
+}
+
+/**
+ * A statement whose `declarator` children each bind names, such as `const a = 1, { b } = c`, with the parent node
+ * type, or types, it must be a direct child of. Every declarator counts, whatever its name is made of.
+ */
+export interface ChunkBindingStatementDefinition {
+  type: string;
+  declarator: string;
+  parentType?: string | readonly string[];
 }

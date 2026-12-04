@@ -59,6 +59,25 @@ See the generated [fixture test matrix](./benchmarks/fixture-snapshot.md) for pe
 - For exported JavaScript-family definitions, files containing `import`, `require`, or `export` tokens are also candidates because an unparsed import or re-export may use another name. Tree-based go-to-definition still throws for other native parse failures and files over the native byte limit.
 - After a stat change, a query checks the source once: unchanged content retains the recorded failure, while changed content requires a rebuild. Rebuilding after a size or mtime change recomputes the failure; use `--cache-strict` to detect same-size edits whose mtime was restored. The limits are unchanged.
 
+### Chunking
+
+- `chunkFile()` and `codegraph chunk` cut a chunk for each declaration the language's chunk query captures, with its `export`, decorators or attributes, and the comments that start their own line directly before it. A comment set apart by a blank line, or one that trails the previous statement, is not part of the declaration; consecutive comments outside every declaration form one `comment` chunk.
+- Oversized declarations are split at line boundaries, and the pieces are not aligned with the declarations inside them. A nested declaration can therefore start in one piece and end in the next, so the two ranges cross instead of nesting. This crossing is a known limit of line-split chunks. With `minTokens` above 1, merging can join the last piece of a split declaration with the code after it.
+- With a small `maxChars`, whitespace that fits in neither neighboring chunk can still become a chunk of its own.
+- TypeScript, TSX, and JavaScript:
+  - Variables are chunks only at module scope, at the top level or directly under `export`. A local variable, a nested object literal, an anonymous callback, and a TSX element get no chunk; the enclosing declaration or a `misc` chunk holds them, and the comments inside a callback stay in the enclosing chunk.
+  - An exported plain constant is a `module_var` chunk. A statement that binds several names gets no chunk: it stays in a `misc` chunk, and a comment inside it is a `comment` chunk.
+  - An anonymous default export of a function or arrow is a chunk of the whole statement.
+  - A class field or object key with a function value is a named chunk, including a concise arrow under an object key.
+- Blank lines join a neighbouring chunk in every language, so no chunk holds only blank lines (except the small `maxChars` case above).
+- Duplicate detection keeps its earlier chunking and does not follow the rules above. One very long minified line can take tens of seconds (a 1 MB single-line function took 26 s) and the earlier memory use, while `chunkFile()` handles it in under a second.
+- Python: only module-level assignments are chunks. An assignment in a class or function stays in that declaration's chunk. A decorated function or class is one chunk with its decorators.
+- Swift and Kotlin: only top-level and type-member properties are chunks. A local `let`, `val`, or `var` stays in its function's chunk.
+- Rust: `trait` items and `impl` blocks for plain, generic, and scoped types are named chunks. An impl for another type form (`impl Trait for &T`) is an unnamed `impl` chunk.
+- C#: constructors and properties are chunks. Ruby: setter (`def amount=(value)`) and operator (`def ==(other)`) methods are named chunks. Zig: a container is a chunk only when bound to a name (`const Point = struct { ... };`); other container expressions are part of the enclosing chunk.
+- A file with syntax errors still chunks, but chunks near the errors can be missing or mislabeled; every chunk reports `fallback.kind` `parse-error`. A file whose chunk query cannot run is chunked as text with `query-failure`.
+- Markdown, MDX, Astro, Handlebars, reStructuredText, and AsciiDoc have no chunking grammar. They chunk as lines of text, not by heading or block, and report `fallback.kind` `no-grammar`.
+
 ### Symbols and exports
 
 - `exports` is module scope: names inside a function, lambda, or closure, and a local type's members, are never importable.

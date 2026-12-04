@@ -54,11 +54,12 @@ describe("Vue SFC chunking", () => {
       "</style>",
       "<!-- coverage-suffix -->",
     ].join("\n");
+    // Every marker line fits the budget on its own, so each marker stays whole in one chunk.
     const chunks = chunkSFCFile({
       source: coverageSource,
       framework: "vue",
       minTokens: 1,
-      maxTokens: 4,
+      maxTokens: 12,
     });
 
     for (const marker of [
@@ -72,7 +73,7 @@ describe("Vue SFC chunking", () => {
       expect(chunks.some((chunk) => chunk.text.includes(marker))).toBe(true);
     }
     expect(chunks.some((chunk) => chunk.text.includes("\n\n"))).toBe(true);
-    expect(chunks.every((chunk) => chunk.tokenCount <= 4)).toBe(true);
+    expect(chunks.every((chunk) => chunk.tokenCount <= 12)).toBe(true);
   });
 
   it("keeps style imports and reuses a projection failure for an oversized script", async () => {

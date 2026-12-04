@@ -28,10 +28,13 @@ fn capture_to_compact(
     }
 }
 
+/// The capture's name, node type, and range, plus its source text when `with_text` is set (an empty
+/// string otherwise).
 pub(crate) fn capture_to_object(
     source: &str,
     capture: &QueryCapture<'_>,
     capture_names: &[&str],
+    with_text: bool,
 ) -> NativeCapture {
     let node = capture.node;
     let name = capture_names
@@ -39,10 +42,14 @@ pub(crate) fn capture_to_object(
         .copied()
         .unwrap_or_default()
         .to_string();
-    let text = source
-        .get(node.start_byte()..node.end_byte())
-        .unwrap_or("")
-        .to_string();
+    let text = if with_text {
+        source
+            .get(node.start_byte()..node.end_byte())
+            .unwrap_or("")
+            .to_string()
+    } else {
+        String::new()
+    };
 
     NativeCapture {
         name,
@@ -62,9 +69,23 @@ pub(crate) fn compile_query(
     Query::new(language, query_text).map_err(|error| format!("Failed to compile query: {error}"))
 }
 
-/// Every match of `query` under `root`, with full capture metadata.
-pub(crate) fn collect_matches(source: &str, root: Node<'_>, query: &Query) -> Vec<NativeMatch> {
+/// Every match of `query` under `root`, with full capture metadata. With `text_capture_names`, only
+/// the captures of those names carry their source text and the others an empty string, so a pattern
+/// that captures a large node in every match does not copy that node's text each time.
+pub(crate) fn collect_matches(
+    source: &str,
+    root: Node<'_>,
+    query: &Query,
+    text_capture_names: Option<&[String]>,
+) -> Vec<NativeMatch> {
     let capture_names = query.capture_names();
+    // Decided once per capture index rather than once per capture.
+    let with_text: Vec<bool> = capture_names
+        .iter()
+        .map(|name| {
+            text_capture_names.is_none_or(|names| names.iter().any(|listed| listed == name))
+        })
+        .collect();
     let mut cursor = QueryCursor::new();
     let mut matches = cursor.matches(query, root, source.as_bytes());
     let mut out = Vec::new();
@@ -73,7 +94,10 @@ pub(crate) fn collect_matches(source: &str, root: Node<'_>, query: &Query) -> Ve
         let captures = query_match
             .captures()
             .iter()
-            .map(|capture| capture_to_object(source, capture, capture_names))
+            .map(|capture| {
+                let carries_text = with_text.get(capture.index as usize).copied().unwrap_or(true);
+                capture_to_object(source, capture, capture_names, carries_text)
+            })
             .collect();
         out.push(NativeMatch {
             pattern_index: query_match.pattern_index as u32,
@@ -273,18 +297,19 @@ pub(crate) fn execute_query(
     }
 
     let query = compile_query(&language, query_text).map_err(napi::Error::from_reason)?;
-    Ok(collect_matches(source, root, &query))
+    Ok(collect_matches(source, root, &query, None))
 }
 
 /// Execute a caller query using the process-wide compiled-query cache. The cache is keyed by
 /// (language_id, query_text) so a query compiled for one grammar is never reused for a different
-/// grammar.
+/// grammar. `text_capture_names` limits which captures carry text, as in `collect_matches`.
 pub(crate) fn execute_query_cached(
     source: &str,
     root: Node<'_>,
     language: &Language,
     query_text: &str,
     language_id: &str,
+    text_capture_names: Option<&[String]>,
 ) -> Result<Vec<NativeMatch>> {
     if query_text.trim().is_empty() {
         return Ok(Vec::new());
@@ -295,5 +320,5 @@ pub(crate) fn execute_query_cached(
         .unwrap_or_else(PoisonError::into_inner)
         .entry(language_id, query_text);
     let query = entry.get(language, query_text)?;
-    Ok(collect_matches(source, root, query))
+    Ok(collect_matches(source, root, query, text_capture_names))
 }

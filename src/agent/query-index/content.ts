@@ -6,7 +6,15 @@ import { supportForFile, supportForFileWithSource, type LanguageSupport } from "
 
 export const MAX_QUERY_INDEX_TEXT_BYTES = 300_000;
 export const QUERY_INDEX_NORMALIZER_VERSION = 2;
-export const QUERY_INDEX_CHUNKER_VERSION = 3;
+// v6: a statement that binds several names is one unnamed chunk, and a blank line joins an oversized line only when it fits.
+// v5: chunks hold whole declarations (export, decorators, leading comments), skip locals, obey a character cap, and
+// use the model-token estimate with a budget of `QUERY_INDEX_CHUNK_MAX_TOKENS`.
+export const QUERY_INDEX_CHUNKER_VERSION = 6;
+/**
+ * Token budget of a search chunk. The model-token estimate counts about 2.3 times as many tokens as the whitespace
+ * word count that the old budget of 120 used; at 320, about as many declarations split into pieces as before.
+ */
+const QUERY_INDEX_CHUNK_MAX_TOKENS = 320;
 
 function compressQueryText(input: string | Uint8Array): Uint8Array {
   const compressed = brotliCompressSync(input, {
@@ -124,9 +132,11 @@ function chunkQueryText(file: string, text: string, support: LanguageSupport | u
         source: text,
         filePath: file,
         minTokens: 1,
-        maxTokens: 120,
+        maxTokens: QUERY_INDEX_CHUNK_MAX_TOKENS,
       });
-      if (chunks.length) {
+      // A file the grammar could not chunk takes the same one-line-per-chunk fallback as a file without a grammar.
+      const isGrammarResult = chunks[0]?.mode === "grammar";
+      if (isGrammarResult) {
         return chunks.map((chunk, ordinal) => ({
           ordinal,
           kind: chunk.type,
