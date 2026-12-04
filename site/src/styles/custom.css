@@ -1,0 +1,4 @@
+/* README.md centers its logo and badges with <p align="center">. Keep the badges in one row, as on GitHub. */
+.sl-markdown-content p[align="center"] img {
+  display: inline-block;
+}

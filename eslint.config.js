@@ -12,6 +12,8 @@ export default tseslint.config(
       "tests/samples/**",
       "tests/languages/samples/**",
       "tests/edge-corpus/**",
+      // The docs site is a separate package with its own toolchain.
+      "site/**",
     ],
   },
   js.configs.recommended,

@@ -1,0 +1,19 @@
+{
+  "name": "codegraph-docs-site",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "description": "Static documentation site generated from the repository Markdown.",
+  "scripts": {
+    "sync": "node scripts/sync-docs.mjs",
+    "dev": "node scripts/sync-docs.mjs && astro dev",
+    "build": "node scripts/sync-docs.mjs && astro build && node scripts/check-links.mjs",
+    "preview": "astro preview",
+    "test": "node --test scripts/pages.test.mjs",
+    "astro": "astro"
+  },
+  "dependencies": {
+    "@astrojs/starlight": "0.43.2",
+    "astro": "7.4.14"
+  }
+}

@@ -32,6 +32,8 @@ codegraph explore "build review report" --root .
 
 No Node.js or npm? Use the standalone installers described in [Installation](./docs/installation.md). Use codegraph alongside text search and compilers: text search finds exact strings, compilers prove language behavior, and codegraph fills in the cross-file repository map between them.
 
+Read the full documentation at [lzehrung.github.io/codegraph](https://lzehrung.github.io/codegraph/).
+
 ## Table of contents
 
 - [Changelog](./CHANGELOG.md)

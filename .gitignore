@@ -23,3 +23,8 @@ scripts/accuracy/oracles/csharp/obj/
 !.odw/workflows/
 .idea/
 .vscode/
+site/node_modules/
+site/dist/
+site/.astro/
+site/src/content/docs/
+site/public/
