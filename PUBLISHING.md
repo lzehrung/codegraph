@@ -39,7 +39,9 @@ npm run release:minor -- --package @lzehrung/codegraph-native
 
 Use the manually triggered `release` GitHub Actions workflow for a complete certified release. Select `release_type=patch|minor|major`; the workflow publishes the certified packages, then builds, smokes, and attaches the standalone preview assets.
 
-The plan job merges `changes/unreleased/*.md` into the next root-version section and updates the comparison links in a separate artifact, leaving source fragments untouched. `Breaking` notes come first, followed by Keep a Changelog order (`Added`, `Changed`, `Deprecated`, `Removed`, `Fixed`, `Security`); entries within each section sort by filename using code-unit order. After certification and package publication, the release version commit includes those exact prepared notes and deletes their fragments. Failed certification leaves the source branch unchanged.
+The plan job merges every `changes/unreleased/*.md` fragment into the next root-version section and updates the comparison links in a separate artifact, leaving source fragments untouched. Every pull request adds a fragment, so the section lists all changes since the previous release. `Breaking` notes come first, followed by `Added`, `Changed`, `Deprecated`, `Removed`, `Fixed`, `Security`, `Documentation`, and `Internal`; entries within each section sort by filename using code-unit order.
+
+After certification and package publication, the release version commit includes those exact prepared notes and deletes their fragments. The `v<version>` GitHub Release body is that same section from the prepared changelog, followed by the list of published packages. Failed certification leaves the source branch unchanged.
 
 A matching release section that is already prepared is preserved when there are no fragments, or when its text equals the entire rendered fragment set; the latter case consumes those fragments on resume. An empty fragment set without that matching release section is an error; add release notes before preparing a new version. To preview the next changelog locally without changing source files or consuming fragments:
 
@@ -47,7 +49,7 @@ A matching release section that is already prepared is preserved when there are 
 npm run release:prepare-changelog -- patch --output temp/release-changelog/CHANGELOG.md
 ```
 
-Replace `patch` with `minor` or `major` when needed. Without `--output` (or when it names `CHANGELOG.md` itself), this optional local command updates `CHANGELOG.md` and deletes the consumed fragments. Certified staging checks that the transferred notes exactly match the source fragments before consuming them. `npm run changes:check` validates fragment formatting, epoch records, and the empty `[Unreleased]` section.
+Replace `patch` with `minor` or `major` when needed. Without `--output` (or when it names `CHANGELOG.md` itself), this optional local command updates `CHANGELOG.md` and deletes the consumed fragments. Certified staging checks that the transferred notes exactly match the source fragments before consuming them. `npm run changes:check` validates fragment formatting, epoch records, and the empty `[Unreleased]` section, and fails on a branch that adds or edits no fragment (see [CONTRIBUTING.md](CONTRIBUTING.md#change-records)).
 
 Local release preparation validates the notes before changing versions, then persists planned
 versions before consuming fragments. A stop partway through fragment deletion leaves only a subset,

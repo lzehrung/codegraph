@@ -8,6 +8,7 @@ import {
   getSupportedNativeTargetPackageNames,
 } from "../scripts/native-targets-lib.mjs";
 import { nativeTargetPackageIdentity } from "../scripts/publish-native-targets.mjs";
+import { CHANGELOG_SECTIONS } from "../scripts/changelog-fragments-lib.mjs";
 import {
   assertChangelogPreparedForRelease,
   bumpVersion,
@@ -349,6 +350,64 @@ describe("release script helpers", () => {
       expect(result.status, `${result.stdout}\n${result.stderr}`).toBe(0);
       assertChangelogPreparedForRelease(fs.readFileSync(path.join(tempDir, "CHANGELOG.md"), "utf8"), "2.3.21");
       expect(fs.readdirSync(fragmentDir)).toEqual([]);
+    } finally {
+      fs.rmSync(tempDir, { recursive: true, force: true });
+    }
+  });
+
+  it("consumes every fragment of every section into the new release section and deletes the fragments", () => {
+    const tempDir = fs.mkdtempSync(path.join(os.tmpdir(), "codegraph-release-all-sections-"));
+    const scriptPath = path.resolve(process.cwd(), "scripts/prepare-release-changelog.mjs");
+    const fragmentDir = path.join(tempDir, "changes", "unreleased");
+    try {
+      fs.writeFileSync(path.join(tempDir, "package.json"), '{"version":"2.3.20"}\n');
+      fs.writeFileSync(
+        path.join(tempDir, "CHANGELOG.md"),
+        [
+          "# Changelog",
+          "",
+          "## [Unreleased]",
+          "",
+          "## [2.3.20] - 2026-09-04",
+          "",
+          "### Fixed",
+          "",
+          "- Earlier fix.",
+          "",
+          "[Unreleased]: https://github.com/lzehrung/codegraph/compare/v2.3.20...HEAD",
+          "[2.3.20]: https://github.com/lzehrung/codegraph/releases/tag/v2.3.20",
+          "",
+        ].join("\n"),
+      );
+      fs.mkdirSync(fragmentDir, { recursive: true });
+      // Two fragments per section: the release must consume every file, whatever its section or name.
+      for (const section of CHANGELOG_SECTIONS) {
+        for (const order of ["first", "second"]) {
+          fs.writeFileSync(
+            path.join(fragmentDir, `${order}-${section.toLowerCase()}.md`),
+            `---\nsection: ${section}\n---\n\n${section} ${order} entry.\n`,
+          );
+        }
+      }
+      fs.writeFileSync(path.join(fragmentDir, ".gitkeep"), "");
+
+      const result = spawnSync(process.execPath, [scriptPath, "patch"], {
+        windowsHide: true,
+        cwd: tempDir,
+        encoding: "utf8",
+      });
+      expect(result.status, `${result.stdout}\n${result.stderr}`).toBe(0);
+
+      const changelog = fs.readFileSync(path.join(tempDir, "CHANGELOG.md"), "utf8");
+      assertChangelogPreparedForRelease(changelog, "2.3.21");
+      const expectedSection = CHANGELOG_SECTIONS.map(
+        (section) => `### ${section}\n\n- ${section} first entry.\n- ${section} second entry.`,
+      ).join("\n\n");
+      // The GitHub release body is this section: every entry, in section order, and nothing else.
+      expect(extractChangelogSection(changelog, "2.3.21")).toBe(expectedSection);
+      expect(changelog).toContain("## [Unreleased]\n\n## [2.3.21] - ");
+      expect(changelog).toContain("## [2.3.20] - 2026-09-04\n\n### Fixed\n\n- Earlier fix.");
+      expect(fs.readdirSync(fragmentDir)).toEqual([".gitkeep"]);
     } finally {
       fs.rmSync(tempDir, { recursive: true, force: true });
     }

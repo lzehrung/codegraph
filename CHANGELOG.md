@@ -5,7 +5,7 @@ All notable changes to this project are documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
-GitHub Releases remain the certified publish record. This file summarizes product-facing changes so the repository itself has a readable history.
+GitHub Releases remain the certified publish record. This file summarizes every change, including documentation and internal work, so the repository itself has a readable history.
 
 ## [Unreleased]
 
@@ -24,6 +24,17 @@ GitHub Releases remain the certified publish record. This file summarizes produc
 - A warm build (`codegraph index`, agent sessions, and the cached library builds) now re-resolves the PHP, Go, Java, and Kotlin files below a `composer.json`, `go.mod`, or `go.work` that is edited, added, or deleted, or below a Maven or Gradle build file that is added or deleted, as a cold build does. Before, those files kept resolving their imports through the old manifest, nested or at the project root, so go-to-definition, references, and the file graph still followed it. `codegraph graph-delta` reports `requiresFullGraph` for such a change to a nested manifest when the run does not name the files below it, as with `--include-glob`, because their edges move without an edit.
 - On a Windows ReFS volume, such as a Dev Drive, `codegraph index`, `codegraph graph`, `codegraph file`, `codegraph rename-preview`, the MCP workspace config, and the `buildProjectIndexFromFiles` and `getCodegraphFileView` library functions no longer fail on every file with `File changed between verification and open` under Node 22.16 and the other Node releases that bundle libuv 1.49 or 1.50 (Node 23.1 through 23.11 and Node 24.0 and 24.1). Those libuv versions report a wrong volume number for a path-based `stat` on ReFS, so the check took every file for a swapped one. The check still compares the inode and the creation time and rejects a file replaced after it was verified, and its error now lists the fields that changed with their values.
 
+### Documentation
+
+- `AGENTS.md` requires the `codegraph-pre-merge` workflow for pull requests that change answers, resolution, indexing, caching, incremental updates, graph output, or a hot path; documentation-only, test-only, CI, release-tooling, and lockfile changes need `npm run check` and a diff read (#648).
+- New page `docs/caching-and-graphs.md` describes the cache modes, the cache location and staleness, cache use per CLI command, MCP tool, and library entry point, and how each graph kind is built, updated, and read; the other pages link to it. It also corrects how `codegraph graph-delta` compares edges: it compares the edges of the last disk build with the working tree, and a Git range only selects files (#652).
+- The documentation is published as a Starlight site on GitHub Pages, built from `README.md` and the top-level `docs/*.md` pages; the build fails on any internal link that does not resolve, and an unclosed code block in `docs/cli.md` is fixed (#653).
+
+### Internal
+
+- The CI source lane runs on macOS only for pushes to `main` and manual runs; pull requests run the Linux source lane only (#645).
+- Disk-cache artifacts (the manifest `files`, the project snapshot `fileSignatures`, and the Bloom-filter file) are written in the deterministic project-file order, so a warm update writes the same order as a cold build (#647).
+
 ## [3.3.2] - 2026-12-01
 
 ### Changed
@@ -33,6 +44,10 @@ GitHub Releases remain the certified publish record. This file summarizes produc
 ### Security
 
 - The lockfile resolves `cross-spawn` to 7.1.2, which fixes advisory [GHSA-ghv9-86vm-4v8m](https://github.com/advisories/GHSA-ghv9-86vm-4v8m) (command injection on Windows when spawning batch files). Codegraph reaches it through the Model Context Protocol SDK packages.
+
+### Internal
+
+- Each detailed graph file unit records the keys it read, and the debug-only `CODEGRAPH_DEBUG_DETAILED_GRAPH_SHADOW_COMPARE=1` switch compares an incremental build with the full build in sessions that have a cache; the session still serves the full build. `npm run graph-deps:check` (in `npm run check`) fails on any per-index cache, global table, or disk read that registers no dependency key (#642).
 
 ## [3.3.1] - 2026-11-30
 
@@ -56,6 +71,21 @@ GitHub Releases remain the certified publish record. This file summarizes produc
 ### Security
 
 - The production audit no longer carries the picomatch exception, because GitHub withdrew advisory GHSA-fc5q-39xc-vjpf as not a security issue.
+
+### Documentation
+
+- Installation, platform, native addon, CPU baseline, and `codegraph doctor` guidance now lives in `docs/installation.md`, and `README.md`, `docs/cli.md`, and `PUBLISHING.md` link to it instead of repeating it. Each language limit now appears once in `docs/language-parity.md`, and `docs/scenario-catalog.md` keeps the fixture inventory (#621).
+- `docs/plans/2026-11-27-performance-roi.md` ranks the performance opportunities in indexing, incremental updates, queries, graph builds, and long-session memory, and `scripts/benchmarks/profile-operation.mjs`, `summarize-profile.mjs`, and `worker-cpu-profile.mjs` record the CPU time, wall time, file system and Git calls, and memory of one operation run in a fresh process (#625).
+
+### Internal
+
+- Test files share the `mkTmpDir` helper from `tests/helpers/filesystem.ts` and the sample-index builders `createTestIndexFromPath` and `createTestIndexFromFiles` from `tests/test-utils.ts` instead of repeating them; no source file and no test count changes (#622).
+- Named and import arbitration (`resolveNamedDefinition`) and the graph import-target rules read language-owned stages and graph rows instead of inline language checks; answers and graphs are unchanged (#623).
+- Member-access traversal, hierarchy walks, receiver construction, and target-member proof read behavior-named fields of each language's member policy instead of inline language checks; answers and graphs are unchanged (#624).
+- The detailed symbol graph reads language rules from graph rows and member-policy fields selected once per module instead of 87 inline language checks; answers and graphs are unchanged (#626).
+- Positioned navigation, reference collection, and impact call binding read language rules from language rows, so no inline language-identity check is left in shared source and `npm run language-checks:check` rejects a new one; answers are unchanged (#628).
+- `CODEGRAPH_DEBUG_DETAILED_GRAPH_TIMINGS` and `CODEGRAPH_DEBUG_EXPORT_CUTS` are debug-only switches, off by default, that record the time of each detailed graph stage and the star-export cycle cuts, and `docs/plans/2026-11-28-incremental-detailed-graph.md` records the design of the incremental detailed graph (#634).
+- The detailed symbol graph is built from per-file units that an assembly step replays in index file order before the unchanged global phase; answers, graphs, order, and stored formats are unchanged (#638).
 
 ## [3.3.0] - 2026-11-26
 

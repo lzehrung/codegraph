@@ -19,7 +19,10 @@
   across every consumer. Native is required; there is no reduced mode. Keep a valid empty result
   distinct from unsupported, unavailable, or failed work.
 - Always keep documentation updated and accurate while being minimal and concise.
-- Add one `changes/unreleased/<unique-slug>.md` fragment for user-visible behavior, CLI output, support, compatibility, or user-facing fixes. Slugs match `[a-z0-9]+(-[a-z0-9]+)*`; use front matter `section: Breaking|Added|Changed|Deprecated|Removed|Fixed|Security` between `---` lines, then one entry paragraph. Never add notes directly to `CHANGELOG.md`'s empty `[Unreleased]` section; release preparation assembles and consumes fragments. Skip test-only, internal refactoring, and formatting-only changes; state why in the PR when omitted.
+- Every PR adds one `changes/unreleased/<unique-slug>.md` fragment; `npm run changes:check` fails when a branch adds or edits none. Slugs match `[a-z0-9]+(-[a-z0-9]+)*`; use front matter `section: Breaking|Added|Changed|Deprecated|Removed|Fixed|Security|Documentation|Internal` between `---` lines, then one entry paragraph.
+  - User-visible behavior, CLI output, support, compatibility, and user-facing fixes use the first seven sections.
+  - Internal refactors, tests, CI, tooling, and internal performance work use `Internal`. Documentation changes use `Documentation`.
+  - Never add notes directly to `CHANGELOG.md`'s empty `[Unreleased]` section. Release preparation consumes every fragment into `CHANGELOG.md` and the GitHub release notes.
 - Keep paragraphs to no more than 4 concise sentences. Prefer bullets for dense details.
 - Keep `README.md` as the landing page and docs index. Do not turn it back into the only canonical reference for every example and workflow.
 - When public-facing install, runtime, CLI, library API, MCP, agent workflow, or release guidance changes, update the relevant canonical docs in the same change: `README.md`, `docs/installation.md`, `docs/cli.md`, `docs/library-api.md`, `docs/mcp.md`, `docs/agent-workflows.md`, `docs/how-it-works.md`, and `PUBLISHING.md` as applicable.
