@@ -17,7 +17,7 @@ const definition: LanguageTestDefinition = {
         { type: "comment", startLine: 1, endLine: 1 },
         { type: "misc", startLine: 2, endLine: 5 },
         { type: "rule", startLine: 6, endLine: 12 },
-        { type: "rule", startLine: 9, endLine: 11 },
+        { type: "rule", startLine: 9, endLine: 12 },
       ],
     },
   ],

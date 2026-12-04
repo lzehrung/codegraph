@@ -77,53 +77,113 @@ function extendOverLeadingItems(
   return start === block.startByte ? block : { ...block, startByte: start, startLine };
 }
 
+/** A declaration with what its chunks need when it splits: the declarations and comment runs directly inside it. */
+export type DeclarationNode = {
+  block: BlockCandidate;
+  /** The declarations directly inside it, in source order. */
+  members: DeclarationNode[];
+  /** Its comment runs: comments inside it but outside its members and anonymous callbacks, in source order. */
+  commentRuns: CommentRun[];
+};
+
 /**
- * Comments outside every top-level block and every container, in source order. A container is a range whose
- * comments stay in the chunk around it, such as the body of an anonymous callback that has no chunk of its own.
- * Consecutive comments of one kind, with no blank line between them, form one run, so merging never splits a
- * comment run.
+ * Consecutive comments of one kind with no blank line between them. Merging never splits a run, but its first
+ * comment can join the chunk before it when it starts on the line where that chunk ends.
  */
-export function standaloneCommentRuns(
-  comments: readonly BlockCandidate[],
+export type CommentRun = BlockCandidate & {
+  /** Where the run's first comment ends. */
+  firstEnd: number;
+  /** Where the run's second comment starts, or undefined for a run of one comment. */
+  secondStart: number | undefined;
+};
+
+/** A range that owns the comments inside it: a declaration, or an anonymous callback (`node` undefined). */
+type CommentOwner = { startByte: number; endByte: number; node: DeclarationNode | undefined };
+
+/**
+ * The declaration tree of a file: a root for the whole source that holds the top-level declarations, and under every
+ * declaration the declarations directly inside it. Each comment joins a run of the innermost declaration around it,
+ * or of the root. A comment inside an anonymous callback joins no run: it stays in the chunk around the callback.
+ * `selected` is in source order with parents before their children, and `comments` and `callbacks` are sorted by
+ * start.
+ */
+export function buildDeclarationTree(
   selected: readonly SelectedBlock[],
+  comments: readonly BlockCandidate[],
+  callbacks: readonly BlockCandidate[],
   source: string,
-  containers: readonly BlockCandidate[] = [],
-): BlockCandidate[] {
-  const roots = selected.filter((entry) => entry.parentKey === TOP_LEVEL_PARENT_KEY).map((entry) => entry.block);
-  const outer = outermostRanges(mergeByStart(roots, containers));
-  const runs: BlockCandidate[] = [];
-  let outerIndex = 0;
+): DeclarationNode {
+  const root: DeclarationNode = {
+    block: { kind: "file", startByte: 0, endByte: source.length, startLine: 1, endLine: 1 },
+    members: [],
+    commentRuns: [],
+  };
+  const nodes: DeclarationNode[] = [];
+  const declarationOwners: CommentOwner[] = [];
+  for (const entry of selected) {
+    const node: DeclarationNode = { block: entry.block, members: [], commentRuns: [] };
+    nodes[entry.key] = node;
+    const parent = entry.parentKey === TOP_LEVEL_PARENT_KEY ? root : nodes[entry.parentKey]!;
+    parent.members.push(node);
+    declarationOwners.push({ startByte: entry.block.startByte, endByte: entry.block.endByte, node });
+  }
+  const callbackOwners = callbacks.map(
+    (callback): CommentOwner => ({ startByte: callback.startByte, endByte: callback.endByte, node: undefined }),
+  );
+  const owners = mergeOwnersByStart(declarationOwners, callbackOwners);
+
+  const open: CommentOwner[] = [];
+  let nextOwner = 0;
   let coveredUntil = 0;
   for (const comment of comments) {
     // Two captures of one comment, or a capture inside another, add nothing.
     if (comment.startByte < coveredUntil) continue;
-    while (outerIndex < outer.length && outer[outerIndex]!.endByte <= comment.startByte) outerIndex++;
-    const range = outer[outerIndex];
-    if (range && range.startByte <= comment.startByte && comment.endByte <= range.endByte) continue;
     coveredUntil = comment.endByte;
-
-    const run = runs[runs.length - 1];
-    if (run?.kind === comment.kind && continuesRun(source, run, comment)) {
-      runs[runs.length - 1] = { ...run, endByte: comment.endByte, endLine: comment.endLine };
-    } else {
-      runs.push({ ...comment });
+    while (nextOwner < owners.length && owners[nextOwner]!.startByte <= comment.startByte) {
+      const owner = owners[nextOwner++]!;
+      while (open.length && open[open.length - 1]!.endByte <= owner.startByte) open.pop();
+      open.push(owner);
     }
+    while (open.length && open[open.length - 1]!.endByte < comment.endByte) open.pop();
+    const innermost = open[open.length - 1];
+    if (innermost && !innermost.node) continue;
+    appendToRun(innermost?.node ?? root, comment, source);
   }
-  return runs;
+  return root;
 }
 
-/** The ranges of `sorted` (sorted by start) that no other range contains, with ranges that overlap joined. */
-function outermostRanges(sorted: readonly BlockCandidate[]): BlockCandidate[] {
-  const outer: BlockCandidate[] = [];
-  for (const range of sorted) {
-    const last = outer[outer.length - 1];
-    if (!last || range.startByte >= last.endByte) {
-      outer.push(range);
-    } else if (range.endByte > last.endByte) {
-      outer[outer.length - 1] = { ...last, endByte: range.endByte, endLine: range.endLine };
-    }
+/** Adds `comment` to the last comment run of `node` when it continues it, or starts a run with it. */
+function appendToRun(node: DeclarationNode, comment: BlockCandidate, source: string): void {
+  const runs = node.commentRuns;
+  const run = runs[runs.length - 1];
+  if (run?.kind === comment.kind && continuesRun(source, run, comment)) {
+    run.endByte = comment.endByte;
+    run.endLine = comment.endLine;
+    run.secondStart ??= comment.startByte;
+    return;
   }
-  return outer;
+  runs.push({ ...comment, firstEnd: comment.endByte, secondStart: undefined });
+}
+
+/** `left` and `right`, each sorted by start and then by end descending, as one list in that order. */
+function mergeOwnersByStart(left: readonly CommentOwner[], right: readonly CommentOwner[]): CommentOwner[] {
+  if (!right.length) return [...left];
+  const merged: CommentOwner[] = [];
+  let leftIndex = 0;
+  let rightIndex = 0;
+  while (leftIndex < left.length || rightIndex < right.length) {
+    const leftOwner = left[leftIndex];
+    const rightOwner = right[rightIndex];
+    const takeLeft = !rightOwner || (leftOwner !== undefined && comesFirst(leftOwner, rightOwner));
+    merged.push(takeLeft ? left[leftIndex++]! : right[rightIndex++]!);
+  }
+  return merged;
+}
+
+/** Whether `range` sorts before `other`: it starts earlier, or starts with it and encloses it. */
+function comesFirst(range: CommentOwner, other: CommentOwner): boolean {
+  if (range.startByte !== other.startByte) return range.startByte < other.startByte;
+  return range.endByte >= other.endByte;
 }
 
 /** Whether `comment` continues `run`: only whitespace between them, and no blank line. */

@@ -3,10 +3,19 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
 
+import { LANG_CONFIGS } from "../src/bootstrap/tree-sitter-languages.js";
+import { chunkFile } from "../src/chunking/chunk-file.js";
 import { chunkSFCFile } from "../src/chunking/chunk-sfc.js";
-import type { Chunk } from "../src/chunking/types.js";
+import type { Chunk, ChunkLayout } from "../src/chunking/types.js";
 import { chunkTextFile } from "../src/chunking/chunk-text-file.js";
-import { chunksOf, expectChunkInvariants, lastLineOfText, textOfChunkNamed } from "./helpers/chunks.js";
+import {
+  chunksOf,
+  countWords,
+  expectChunkInvariants,
+  expectLayoutsAgree,
+  lastLineOfText,
+  textOfChunkNamed,
+} from "./helpers/chunks.js";
 
 /** The type, name and line range of every chunk. */
 const shapeOf = (chunks: readonly Chunk[]) =>
@@ -40,28 +49,99 @@ describe("chunk line ranges", () => {
 });
 
 describe("chunk whitespace and nesting", () => {
-  it("keeps trailing blank lines with the outermost chunk, never past the parent", () => {
+  it("gives the blank lines after a declaration to the chunk that ends it, its last member's when it splits", () => {
     const source = "class A:\n    def run(self):\n        return 1\n\n\ndef helper():\n    return 2\n";
-    const chunks = chunksOf("python", source);
-    const owner = chunks.find((chunk) => chunk.type === "class" && chunk.name === "A");
-    const run = chunks.find((chunk) => chunk.name === "run");
+    const run = "    def run(self):\n        return 1\n\n\n";
+    const whole = chunksOf("python", source);
+    const split = chunksOf("python", source, 1, 5, countWords);
+    const nested = chunksOf("python", source, 1, 400, undefined, "nested");
 
-    expect(owner?.text).toBe("class A:\n    def run(self):\n        return 1\n\n\n");
-    expect(run?.text).toBe("def run(self):\n        return 1");
-    expect([run?.startLine, run?.endLine]).toEqual([2, 3]);
-    expect(owner?.endLine).toBe(5);
-    expectChunkInvariants(source, chunks, "trailing python");
+    expect(shapeOf(whole)).toEqual([
+      ["class", "A", 1, 5],
+      ["function", "helper", 6, 7],
+    ]);
+    expect(whole[0]?.text).toBe("class A:\n    def run(self):\n        return 1\n\n\n");
+    // At five words the class splits: its head ends at the line break before its member, which starts with its
+    // indentation and ends with the blank lines after the class.
+    expect(split.map((chunk) => [chunk.type, chunk.name, chunk.depth, chunk.text])).toEqual([
+      ["class", "A", 0, "class A:\n"],
+      ["function", "run", 1, run],
+      ["function", "helper", 0, "def helper():\n    return 2\n"],
+    ]);
+    expect(split[1]?.parentId).toBe(split[0]?.id);
+    // The nested layout adds the member as an overlay with that text, so its ID is the one the split gives it.
+    expect(nested.map((chunk) => [chunk.type, chunk.name, chunk.depth, chunk.startLine, chunk.endLine])).toEqual([
+      ["class", "A", 0, 1, 5],
+      ["function", "run", 1, 2, 5],
+      ["function", "helper", 0, 6, 7],
+    ]);
+    expect(nested[1]).toMatchObject({ id: split[1]?.id, text: run, parentId: nested[0]?.id });
+    for (const [label, chunks, layout] of [
+      ["whole", whole, "partition"],
+      ["split", split, "partition"],
+      ["nested", nested, "nested"],
+    ] as const) {
+      expectChunkInvariants(source, chunks, `trailing python ${label}`, layout);
+    }
   });
 
-  it("gives the whitespace after a nested declaration to its parent", () => {
+  it("keeps a typedef whole with the blank lines after it, and overlays its struct with the text a split gives it", () => {
     const source = "typedef struct Pair {\n  int left;\n} Pair;\n\n\nint first(Pair pair) {\n  return pair.left;\n}\n";
-    const chunks = chunksOf("c", source);
+    const partition = chunksOf("c", source);
+    const nested = chunksOf("c", source, 1, 400, undefined, "nested");
 
-    expect(chunks.find((chunk) => chunk.type === "type")?.text).toBe(
-      "typedef struct Pair {\n  int left;\n} Pair;\n\n\n",
-    );
-    expect(chunks.find((chunk) => chunk.type === "struct")?.text).toBe("struct Pair {\n  int left;\n}");
-    expectChunkInvariants(source, chunks, "c typedef");
+    expect(partition.map((chunk) => [chunk.type, chunk.text])).toEqual([
+      ["type", "typedef struct Pair {\n  int left;\n} Pair;\n\n\n"],
+      ["function", "int first(Pair pair) {\n  return pair.left;\n}\n"],
+    ]);
+    // Split, the typedef's head is `typedef`: the space after it has no line break, so it joins the struct, and the
+    // ` Pair;` on the struct's last line and the blank lines after the typedef join it too.
+    expect(nested.map((chunk) => [chunk.type, chunk.depth, chunk.text])).toEqual([
+      ["type", 0, "typedef struct Pair {\n  int left;\n} Pair;\n\n\n"],
+      ["struct", 1, " struct Pair {\n  int left;\n} Pair;\n\n\n"],
+      ["function", 0, "int first(Pair pair) {\n  return pair.left;\n}\n"],
+    ]);
+    expectChunkInvariants(source, partition, "c typedef");
+    expectChunkInvariants(source, nested, "c typedef nested", "nested");
+  });
+
+  it("merges small chunks only with siblings under one parent, never a head, and never merges overlays", () => {
+    const source = [
+      "const small = 1;",
+      "export class Box {",
+      "  a() { return 1; }",
+      "  b() { return 2; }",
+      "  c() {",
+      "    return [1, 2, 3, 4, 5, 6, 7, 8].map((value) => value * 2);",
+      "  }",
+      "}",
+      "const after = 2;",
+      "",
+    ].join("\n");
+    const c = "  c() {\n    return [1, 2, 3, 4, 5, 6, 7, 8].map((value) => value * 2);\n  }\n}\n";
+    const merged = chunksOf("typescript", source, 20, 40);
+
+    // The constant before the class stays apart from its head, the two short methods merge, and the constant after
+    // the class stays apart from its last member, whose parent differs.
+    expect(merged.map((chunk) => [chunk.type, chunk.name, chunk.depth, chunk.text])).toEqual([
+      ["module_var", "small", 0, "const small = 1;\n"],
+      ["class", "Box", 0, "export class Box {\n"],
+      ["method", "a", 1, "  a() { return 1; }\n  b() { return 2; }\n"],
+      ["method", "c", 1, c],
+      ["module_var", "after", 0, "const after = 2;\n"],
+    ]);
+    expectChunkInvariants(source, merged, "sibling merge");
+
+    // At the default budget the whole file merges into one chunk, under which the overlays stay apart.
+    const nested = chunksOf("typescript", source, 150, 400, undefined, "nested");
+    expect(nested.map((chunk) => [chunk.type, chunk.name, chunk.depth, chunk.startLine, chunk.endLine])).toEqual([
+      ["module_var+class+module_var", "small", 0, 1, 9],
+      ["method", "a", 1, 3, 3],
+      ["method", "b", 1, 4, 4],
+      ["method", "c", 1, 5, 8],
+    ]);
+    expect(nested.slice(1).every((chunk) => chunk.parentId === nested[0]?.id)).toBe(true);
+    expectChunkInvariants(source, nested, "sibling merge nested", "nested");
   });
 
   it("joins a byte-order mark and leading blank lines to the first chunk", () => {
@@ -81,23 +161,87 @@ describe("chunk whitespace and nesting", () => {
     }
   });
 
-  it("keeps the invariants for every language sample in both configurations", () => {
+  it("keeps the invariants for every language sample in both layouts, splitting declarations at small budgets", () => {
+    let heads = 0;
     for (const sampleFile of fs.readdirSync(samplesDir)) {
       const source = fs.readFileSync(path.join(samplesDir, sampleFile), "utf8");
       const extension = path.extname(sampleFile).slice(1);
       for (const [minTokens, maxTokens] of [
+        [1, 24],
         [1, 120],
+        [20, 60],
         [150, 400],
       ] as const) {
+        const chunkSample = (layout: ChunkLayout) => {
+          if (extension === "vue" || extension === "svelte") {
+            return chunkSFCFile({ source, filePath: sampleFile, framework: extension, minTokens, maxTokens, layout });
+          }
+          return chunksOf(sampleFile.split(".")[0]!, source, minTokens, maxTokens, undefined, layout);
+        };
         const label = `${sampleFile} ${minTokens}/${maxTokens}`;
-        if (extension === "vue" || extension === "svelte") {
-          const chunks = chunkSFCFile({ source, filePath: sampleFile, framework: extension, minTokens, maxTokens });
-          expectChunkInvariants(source, chunks, label);
-          continue;
-        }
-        const languageKey = sampleFile.split(".")[0]!;
-        expectChunkInvariants(source, chunksOf(languageKey, source, minTokens, maxTokens), label);
+        const partition = chunkSample("partition");
+        const nested = chunkSample("nested");
+        expectChunkInvariants(source, partition, label);
+        expectChunkInvariants(source, nested, `${label} nested`, "nested");
+        expect(
+          partition.every((chunk) => chunk.tokenCount <= maxTokens),
+          `${label} maxTokens`,
+        ).toBe(true);
+        // The nested layout holds the partition chunks unchanged, matched by their source ranges.
+        expectLayoutsAgree(partition, nested, label);
+        heads += new Set(partition.flatMap((chunk) => (chunk.parentId ? [chunk.parentId] : []))).size;
       }
+    }
+    // The small budgets split declarations in several samples, so heads and their members are covered.
+    expect(heads).toBeGreaterThan(10);
+  });
+
+  it("keeps each partition chunk's ID in the nested layout when an overlay repeats its text, and suffixes the overlay", () => {
+    // Minimized from Flask's tests/test_appctx.py and Okio's Buffer.kt, and a smaller form: a declaration inside a
+    // whole chunk repeats the type, name and text of a later member of a split declaration.
+    const repeatsDir = path.join(path.dirname(fileURLToPath(import.meta.url)), "fixtures", "chunk-id-repeats");
+    for (const [fileName, languageKey, maxTokens, name] of [
+      ["flask-teardowns.py", "python", 120, "cleanup"],
+      ["okio-streams.kt", "kotlin", 120, "close"],
+      ["repeated-cleanups.py", "python", 30, "cleanup"],
+    ] as const) {
+      const source = fs.readFileSync(path.join(repeatsDir, fileName), "utf8");
+      const partition = chunksOf(languageKey, source, 1, maxTokens);
+      const nested = chunksOf(languageKey, source, 1, maxTokens, undefined, "nested");
+      expectChunkInvariants(source, partition, fileName);
+      expectChunkInvariants(source, nested, `${fileName} nested`, "nested");
+      expectLayoutsAgree(partition, nested, fileName);
+      const [repeated, ...others] = partition.filter((chunk) => chunk.name === name);
+      expect(others, fileName).toEqual([]);
+      expect(repeated?.id, fileName).toMatch(/:[0-9a-f]{64}$/);
+      // The overlay with the same text before it gets the next occurrence suffix, not the partition chunk's ID.
+      const overlays = nested.filter((chunk) => chunk.name === name && chunk.startOffset! < repeated!.startOffset!);
+      expect(
+        overlays.map((chunk) => [chunk.text, chunk.id]),
+        fileName,
+      ).toEqual([[repeated!.text, `${repeated!.id}:1`]]);
+    }
+  });
+
+  it("tiles a text-chunked file and a file whose chunk query fails, at depth 0", () => {
+    for (const sampleFile of fs.readdirSync(samplesDir)) {
+      const source = fs.readFileSync(path.join(samplesDir, sampleFile), "utf8");
+      for (const maxTokens of [24, 400]) {
+        const text = chunkTextFile({ source, filePath: sampleFile, maxTokens });
+        expectChunkInvariants(source, text, `${sampleFile} text ${maxTokens}`);
+        expect(text.every((chunk) => chunk.depth === 0 && chunk.mode === "text")).toBe(true);
+      }
+    }
+    const language = { ...LANG_CONFIGS.typescript!, queryText: "(no_such_node) @chunk.block.x" };
+    const source = "export class Service {\n  run() {\n    return 1;\n  }\n}\n";
+    for (const layout of ["partition", "nested"] as const) {
+      const chunks = chunkFile({ language, source, filePath: "broken.ts", minTokens: 1, maxTokens: 6, layout });
+      expectChunkInvariants(source, chunks, `query failure ${layout}`, layout);
+      expect(chunks.map((chunk) => [chunk.text, chunk.depth, chunk.fallback?.kind])).toEqual([
+        ["export class Service {\n", 0, "query-failure"],
+        ["  run() {\n", 0, "query-failure"],
+        ["    return 1;\n  }\n}\n", 0, "query-failure"],
+      ]);
     }
   });
 });
@@ -115,13 +259,23 @@ describe("JavaScript and TypeScript declarations", () => {
       "}",
       "",
     ].join("\n");
-    const chunks = chunksOf("typescript", source);
+    const nested = chunksOf("typescript", source, 1, 400, undefined, "nested");
+    const split = chunksOf("typescript", source, 1, 30);
+    const greet =
+      "  @Log()\n  public async greet(\n    name: string,\n  ): Promise<string> {\n    return `hi ${name}`;\n  }\n}\n";
 
-    expect(chunks.find((chunk) => chunk.name === "greet")?.text).toBe(
-      "@Log()\n  public async greet(\n    name: string,\n  ): Promise<string> {\n    return `hi ${name}`;\n  }",
-    );
-    expect(chunks.find((chunk) => chunk.name === "Greeter")?.text.startsWith("export class Greeter {")).toBe(true);
-    expect(chunks.filter((chunk) => chunk.text.startsWith("{")).map((chunk) => chunk.type)).toEqual([]);
+    // Split at 30 tokens, the method is a member chunk that starts with its indentation and holds the class's closing
+    // brace; the nested layout overlays the same text on the whole class.
+    expect(split.map((chunk) => [chunk.type, chunk.name, chunk.depth, chunk.text])).toEqual([
+      ["class", "Greeter", 0, "export class Greeter {\n"],
+      ["method", "greet", 1, greet],
+    ]);
+    expect(nested.map((chunk) => [chunk.type, chunk.name, chunk.depth, chunk.text])).toEqual([
+      ["class", "Greeter", 0, source],
+      ["method", "greet", 1, greet],
+    ]);
+    expect(nested[1]?.id).toBe(split[1]?.id);
+    expect(chunksOf("typescript", source).map((chunk) => chunk.text)).toEqual([source]);
   });
 
   it("chunks exported functions and function-valued variables with `export`", () => {
@@ -168,10 +322,18 @@ describe("JavaScript and TypeScript declarations", () => {
       "",
     ].join("\n");
     const chunks = chunksOf("javascript", source);
+    const nested = chunksOf("javascript", source, 1, 400, undefined, "nested");
 
-    expect(chunks.find((chunk) => chunk.name === "open")?.text).toBe("open = () => {\n    this.visible = true;\n  }");
-    expect(chunks.find((chunk) => chunk.name === "start")?.text).toBe("start: function () {\n    run();\n  }");
-    const unnamedFunctions = chunks.filter((chunk) => /^(function|method)$/.test(chunk.type) && !chunk.name);
+    // The class and the object fit, so the partition keeps them whole and the nested layout overlays their named
+    // functions, each with the punctuation on its last line and the closing text of the last member.
+    expect(chunks.map((chunk) => [chunk.type, chunk.name, chunk.startLine, chunk.endLine])).toEqual([
+      ["class", "Panel", 1, 6],
+      ["module_var", "handlers", 7, 12],
+      ["misc", undefined, 13, 15],
+    ]);
+    expect(textOfChunkNamed(nested, "open")).toBe("  open = () => {\n    this.visible = true;\n  };\n}\n\n");
+    expect(textOfChunkNamed(nested, "start")).toBe("  start: function () {\n    run();\n  },\n};\n\n");
+    const unnamedFunctions = nested.filter((chunk) => /^(function|method)$/.test(chunk.type) && !chunk.name);
     expect(unnamedFunctions).toEqual([]);
     expect(chunks.find((chunk) => chunk.text.includes("app.get"))?.type).toBe("misc");
   });
@@ -225,17 +387,18 @@ describe("JavaScript and TypeScript declarations", () => {
     for (const languageKey of ["javascript", "typescript", "tsx"]) {
       const chunks = chunksOf(languageKey, source);
 
-      // The single-binding declarations keep their chunks; the comment between bindings is a chunk of its own.
+      // The single-binding declarations keep their chunks; the comment between bindings is a chunk of its own that
+      // starts with its indentation, so no two chunks share a line.
       expect(chunks.map((chunk) => [chunk.type, chunk.name, chunk.startLine, chunk.endLine])).toEqual([
         ["function", "before", 1, 4],
-        ["misc", undefined, 5, 13],
+        ["misc", undefined, 5, 12],
         ["comment", undefined, 13, 13],
         ["misc", undefined, 14, 15],
         ["function", "after", 16, 16],
       ]);
       expect(chunks[1]?.text).toContain('secondHandler = () => "b";');
       expect(chunks[1]?.text).toContain("  // explains first\n");
-      expect(chunks[2]?.text).toBe("/** orbitalBeacon identifies this handler. */\n");
+      expect(chunks[2]?.text).toBe("  /** orbitalBeacon identifies this handler. */\n");
       expectChunkInvariants(source, chunks, languageKey);
     }
   });
@@ -256,11 +419,11 @@ describe("JavaScript and TypeScript declarations", () => {
 
           // The comment before the destructured binding is a chunk of its own, not part of `alpha`.
           expect(shapeOf(chunks), label).toEqual([
-            ["misc", undefined, 1, 2],
+            ["misc", undefined, 1, 1],
             ["comment", undefined, 2, 2],
             ["misc", undefined, 3, 3],
           ]);
-          expect(chunks[1]?.text, label).toBe("/** orbitalBeacon identifies the destructured binding. */\n");
+          expect(chunks[1]?.text, label).toBe("  /** orbitalBeacon identifies the destructured binding. */\n");
           // A plain second binding chunks the same way.
           expect(shapeOf(chunks), label).toEqual(shapeOf(chunksOf(languageKey, source.replace(pattern, "zulu = 2"))));
           expectChunkInvariants(source, chunks, label);
@@ -329,14 +492,23 @@ describe("JavaScript and TypeScript declarations", () => {
     ].join("\n");
     for (const languageKey of ["javascript", "typescript", "tsx"]) {
       const chunks = chunksOf(languageKey, source);
+      const nested = chunksOf(languageKey, source, 1, 400, undefined, "nested");
 
-      expect(chunks.filter((chunk) => chunk.name).map((chunk) => [chunk.type, chunk.name, chunk.text])).toEqual([
-        ["module_var", "callbacks", source.slice(0, source.indexOf("app.get"))],
-        ["function", "concise", "concise: () => 1"],
-        ["function", "explicit", "explicit: () => {\n    return 1;\n  }"],
-        ["function", "quoted", '"quoted": (value) => value'],
+      // The object fits, so the partition keeps it whole; the nested layout overlays its named functions, each with
+      // the comma on its last line, and the last one with the object's closing text.
+      expect(chunks.map((chunk) => [chunk.type, chunk.name, chunk.startLine])).toEqual([
+        ["module_var", "callbacks", 1],
+        ["misc", undefined, 8],
       ]);
-      expect(chunks.filter((chunk) => !chunk.name).map((chunk) => [chunk.type, chunk.startLine])).toEqual([
+      expect(
+        nested.filter((chunk) => chunk.name).map((chunk) => [chunk.type, chunk.name, chunk.depth, chunk.text]),
+      ).toEqual([
+        ["module_var", "callbacks", 0, source.slice(0, source.indexOf("app.get"))],
+        ["function", "concise", 1, "  concise: () => 1,\n"],
+        ["function", "explicit", 1, "  explicit: () => {\n    return 1;\n  },\n"],
+        ["function", "quoted", 1, '  "quoted": (value) => value,\n};\n'],
+      ]);
+      expect(nested.filter((chunk) => !chunk.name).map((chunk) => [chunk.type, chunk.startLine])).toEqual([
         ["misc", 8],
       ]);
     }

@@ -2,7 +2,7 @@ import { expect } from "vitest";
 
 import { LANG_CONFIGS } from "../../src/bootstrap/tree-sitter-languages.js";
 import { chunkFile } from "../../src/chunking/chunk-file.js";
-import type { Chunk, ChunkTokenizer } from "../../src/chunking/types.js";
+import type { Chunk, ChunkLayout, ChunkTokenizer } from "../../src/chunking/types.js";
 
 /** Whitespace-separated words: a tokenizer whose merge thresholds a test can count by hand. */
 export const countWords: ChunkTokenizer = (text) => (text.trim() ? text.trim().split(/\s+/).length : 0);
@@ -14,10 +14,11 @@ export function chunksOf(
   minTokens = 1,
   maxTokens = 400,
   tokenizer?: ChunkTokenizer,
+  layout?: ChunkLayout,
 ): Chunk[] {
   const language = LANG_CONFIGS[languageKey];
   if (!language) throw new Error(`No chunking config for ${languageKey}`);
-  return chunkFile({ language, source, filePath: `sample.${languageKey}`, minTokens, maxTokens, tokenizer });
+  return chunkFile({ language, source, filePath: `sample.${languageKey}`, minTokens, maxTokens, tokenizer, layout });
 }
 
 /** The text of the first chunk named `name`, or undefined. */
@@ -31,58 +32,139 @@ export function lastLineOfText(chunk: Chunk): number {
   return chunk.startLine + lineBreaks - (chunk.text.endsWith("\n") ? 1 : 0);
 }
 
-type LocatedChunk = { chunk: Chunk; start: number; end: number };
-type LabeledRange = { start: number; end: number; label: string };
-
-/** Source offsets of each chunk, recovered from its start line and text. */
-function locateChunks(source: string, chunks: readonly Chunk[]): LocatedChunk[] {
-  const lineStarts = [0];
-  for (let index = 0; index < source.length; index++) if (source[index] === "\n") lineStarts.push(index + 1);
-  return chunks.map((chunk) => {
-    const lineStart = lineStarts[chunk.startLine - 1] ?? -1;
-    const nextLineStart = lineStarts[chunk.startLine] ?? source.length;
-    const start = source.indexOf(chunk.text, lineStart);
-    expect(lineStart, `start line of ${JSON.stringify(chunk.text.slice(0, 40))}`).toBeGreaterThanOrEqual(0);
-    const startsOnItsLine = start >= lineStart && start <= nextLineStart;
-    expect(startsOnItsLine, `text of ${chunk.type} on line ${chunk.startLine}`).toBe(true);
-    return { chunk, start, end: start + chunk.text.length };
-  });
+/** The source range of a chunk; every codegraph chunker sets the offsets. */
+function rangeOf(chunk: Chunk): { start: number; end: number } {
+  if (chunk.startOffset === undefined || chunk.endOffset === undefined) {
+    throw new Error(`${chunk.type} on line ${chunk.startLine} has no offsets`);
+  }
+  return { start: chunk.startOffset, end: chunk.endOffset };
 }
 
-/** Ranges of the chunks, with the line pieces of one split declaration joined into one range. */
-function declarationRanges(located: readonly LocatedChunk[]): LabeledRange[] {
-  const ranges: LabeledRange[] = [];
-  const sorted = [...located].sort((left, right) => left.start - right.start || right.end - left.end);
-  for (const { chunk, start, end } of sorted) {
-    const label = `${chunk.type}:${chunk.name ?? ""}`;
-    const piece = ranges.find((range) => range.label === label && range.end === start);
-    if (piece) piece.end = end;
-    else ranges.push({ start, end, label });
-  }
-  return ranges.sort((left, right) => left.start - right.start || right.end - left.end);
+/** Whether `outer` holds all of `inner` and more. */
+function strictlyContains(outer: Chunk, inner: Chunk): boolean {
+  const outerRange = rangeOf(outer);
+  const innerRange = rangeOf(inner);
+  const holds = outerRange.start <= innerRange.start && innerRange.end <= outerRange.end;
+  return holds && (outerRange.start < innerRange.start || innerRange.end < outerRange.end);
 }
 
 /**
- * Checks what every chunk list must hold: each byte covered, no whitespace-only chunk, endLine on the line the
- * text ends, and nesting without crossing.
+ * Checks what every chunk list must hold. Each chunk's offsets give its text and its lines, no chunk is whitespace
+ * only, and a chunk with a parent sits one level below it. The partition (the chunks no other chunk contains) tiles
+ * the source, every byte exactly once, and each split declaration's head and the chunks below it lie together. In
+ * the `partition` layout the partition is every chunk; in the `nested` layout any other chunk is an overlay, which
+ * lies inside its parent. Two chunks never cross.
  */
-export function expectChunkInvariants(source: string, chunks: readonly Chunk[], label: string): void {
-  const located = locateChunks(source, chunks);
-  const covered = new Uint8Array(source.length);
-  for (const { start, end } of located) covered.fill(1, start, end);
-  expect(covered.indexOf(0), `${label}: first uncovered offset`).toBe(-1);
-
-  for (const { chunk } of located) {
-    const where = `${label}: ${chunk.type} on line ${chunk.startLine}`;
-    expect(chunk.text.trim(), `${where} is whitespace only`).not.toBe("");
+export function expectChunkInvariants(
+  source: string,
+  chunks: readonly Chunk[],
+  label: string,
+  layout: ChunkLayout = "partition",
+): void {
+  const lineStarts = [0];
+  for (let index = 0; index < source.length; index++) if (source[index] === "\n") lineStarts.push(index + 1);
+  const lineOf = (offset: number) => {
+    let low = 0;
+    let high = lineStarts.length - 1;
+    while (low < high) {
+      const mid = (low + high + 1) >>> 1;
+      if (lineStarts[mid]! <= offset) low = mid;
+      else high = mid - 1;
+    }
+    return low + 1;
+  };
+  const byId = new Map(chunks.map((chunk) => [chunk.id, chunk]));
+  for (const chunk of chunks) {
+    const where = `${label}: ${chunk.type} ${chunk.name ?? ""} on line ${chunk.startLine}`;
+    const { start, end } = rangeOf(chunk);
+    expect(source.slice(start, end), `${where} text`).toBe(chunk.text);
+    expect([chunk.startLine, chunk.endLine], `${where} lines`).toEqual([lineOf(start), lineOf(end - 1)]);
     expect(chunk.endLine, `${where} endLine`).toBe(lastLineOfText(chunk));
+    expect(chunk.text.trim(), `${where} is whitespace only`).not.toBe("");
+    const parent = chunk.parentId === undefined ? undefined : byId.get(chunk.parentId);
+    if (chunk.parentId !== undefined) expect(parent, `${where} parent`).toBeDefined();
+    expect(chunk.depth, `${where} depth`).toBe(parent ? parent.depth! + 1 : 0);
   }
 
-  const open: LabeledRange[] = [];
-  for (const range of declarationRanges(located)) {
-    while (open.length && open[open.length - 1]!.end <= range.start) open.pop();
-    const parent = open[open.length - 1];
-    if (parent) expect(range.end, `${label}: ${range.label} past ${parent.label}`).toBeLessThanOrEqual(parent.end);
-    open.push(range);
+  for (const chunk of chunks) {
+    for (const other of chunks) {
+      if (chunk === other) continue;
+      const left = rangeOf(chunk);
+      const right = rangeOf(other);
+      const crosses = left.start < right.start && right.start < left.end && left.end < right.end;
+      expect(
+        crosses,
+        `${label}: ${chunk.type} on line ${chunk.startLine} crosses ${other.type} on line ${other.startLine}`,
+      ).toBe(false);
+    }
   }
+
+  const partition = chunks.filter((chunk) => !chunks.some((other) => strictlyContains(other, chunk)));
+  if (layout === "partition") {
+    expect(
+      chunks.filter((chunk) => !partition.includes(chunk)).map((chunk) => chunk.startLine),
+      `${label}: lines of chunks inside another chunk`,
+    ).toEqual([]);
+  }
+  const sorted = [...partition].sort((left, right) => rangeOf(left).start - rangeOf(right).start);
+  let next = 0;
+  for (const chunk of sorted) {
+    expect(rangeOf(chunk).start, `${label}: the partition chunk after offset ${next}`).toBe(next);
+    next = rangeOf(chunk).end;
+  }
+  expect(next, `${label}: the end of the partition`).toBe(source.length);
+
+  const indexOf = new Map(sorted.map((chunk, index) => [chunk, index]));
+  const descendsFrom = (chunk: Chunk, ancestor: Chunk) => {
+    for (let parent = byId.get(chunk.parentId ?? ""); parent; parent = byId.get(parent.parentId ?? "")) {
+      if (parent === ancestor) return true;
+    }
+    return false;
+  };
+  for (const chunk of chunks) {
+    const parent = byId.get(chunk.parentId ?? "");
+    if (!parent) continue;
+    const where = `${label}: ${chunk.type} ${chunk.name ?? ""} on line ${chunk.startLine}`;
+    const index = indexOf.get(chunk);
+    if (index === undefined) {
+      expect(strictlyContains(parent, chunk), `${where} lies inside its parent`).toBe(true);
+      continue;
+    }
+    const parentIndex = indexOf.get(parent);
+    expect(parentIndex, `${where} has a head in the partition`).toBeDefined();
+    for (let between = parentIndex! + 1; between < index; between++) {
+      expect(descendsFrom(sorted[between]!, parent), `${where} lies together with its head`).toBe(true);
+    }
+  }
+}
+
+/**
+ * Checks that the `nested` layout of a file holds its `partition` layout unchanged. Each partition chunk has a nested
+ * chunk with the same source range that no other nested chunk contains, with the same fields, a parent at the same
+ * range and the same ID, since the partition chunks take their IDs before the overlays. Every other nested chunk is
+ * an overlay, whose ID no partition chunk has.
+ */
+export function expectLayoutsAgree(partition: readonly Chunk[], nested: readonly Chunk[], label: string): void {
+  const rangeKey = (chunk: Chunk | undefined) => chunk && `${rangeOf(chunk).start}-${rangeOf(chunk).end}`;
+  const tiling = nested.filter((chunk) => !nested.some((other) => strictlyContains(other, chunk)));
+  const nestedByRange = new Map(tiling.map((chunk) => [rangeKey(chunk), chunk]));
+  const partitionById = new Map(partition.map((chunk) => [chunk.id, chunk]));
+  const nestedById = new Map(nested.map((chunk) => [chunk.id, chunk]));
+  expect(tiling.length, `${label}: chunks of the nested partition`).toBe(partition.length);
+  for (const chunk of partition) {
+    const where = `${label}: ${chunk.type} ${chunk.name ?? ""} on line ${chunk.startLine}`;
+    const match = nestedByRange.get(rangeKey(chunk));
+    if (!match) throw new Error(`${where} has no nested chunk with its range`);
+    const { id, parentId, ...fields } = chunk;
+    const { id: nestedId, parentId: nestedParentId, ...nestedFields } = match;
+    expect(nestedFields, `${where} fields`).toEqual(fields);
+    const parentRange = rangeKey(partitionById.get(parentId ?? ""));
+    expect(rangeKey(nestedById.get(nestedParentId ?? "")), `${where} parent`).toBe(parentRange);
+    expect(nestedId, `${where} ID`).toBe(id);
+  }
+  const overlayIds = nested.filter((chunk) => !tiling.includes(chunk)).map((chunk) => chunk.id);
+  expect(
+    overlayIds.filter((id) => partitionById.has(id)),
+    `${label}: overlays with a partition chunk's ID`,
+  ).toEqual([]);
 }

@@ -113,15 +113,16 @@ describe("chunk character cap", () => {
     expect(exact.map((chunk) => chunk.text)).toEqual(["x".repeat(100), "x".repeat(99), "x\n"]);
   });
 
-  it("splits a minified declaration into pieces of the cap that keep its name", () => {
+  it("splits a minified declaration into pieces of the cap that keep its name, the later ones under the first", () => {
     const values = Array.from({ length: 300 }, (_, index) => index).join(",");
     const source = `var data=[${values}];\n`;
 
     const chunks = chunkFile({ language: LANG_CONFIGS.javascript, source, filePath: "data.js", maxChars: 250 });
 
-    expect(chunks.map((chunk) => [chunk.type, chunk.name, chunk.text])).toEqual(
-      piecesOf(source, 250).map((text) => ["module_var", "data", text]),
+    expect(chunks.map((chunk) => [chunk.type, chunk.name, chunk.depth, chunk.text])).toEqual(
+      piecesOf(source, 250).map((text, index) => ["module_var", "data", index ? 1 : 0, text]),
     );
+    expect(chunks.slice(1).every((chunk) => chunk.parentId === chunks[0]?.id)).toBe(true);
   });
 
   it("splits a function of blank lines at the cap and tokenizes each character about once", () => {
@@ -142,18 +143,19 @@ describe("chunk character cap", () => {
       chunks.map((chunk) => [
         chunk.type,
         chunk.name,
+        chunk.depth,
         chunk.startLine,
         chunk.endLine,
         chunk.tokenCount,
         chunk.text.length,
       ]),
     ).toEqual([
-      ["function", "checksum", 1, 2542, 8, 5119],
-      ["function", "checksum", 2543, 5102, 0, 5120],
-      ["function", "checksum", 5103, 7662, 0, 5120],
-      ["function", "checksum", 7663, 10222, 0, 5120],
-      ["function", "checksum", 10223, 12002, 3, 3572],
-      ["function", "checksum", 12003, 12003, 1, 2],
+      ["function", "checksum", 0, 1, 2542, 8, 5119],
+      ["function", "checksum", 1, 2543, 5102, 0, 5120],
+      ["function", "checksum", 1, 5103, 7662, 0, 5120],
+      ["function", "checksum", 1, 7663, 10222, 0, 5120],
+      ["function", "checksum", 1, 10223, 12002, 3, 3572],
+      ["function", "checksum", 1, 12003, 12003, 1, 2],
     ]);
     expect(chunks.map((chunk) => chunk.text).join("")).toBe(source);
     // The source is counted a few times at most, in a few dozen calls, however many blank lines it holds.
@@ -175,9 +177,8 @@ describe("chunk character cap", () => {
           chunks = chunkFile({ language, source, filePath: sampleFile, minTokens, maxChars: 120 });
         }
         expect(Math.max(...chunks.map((chunk) => chunk.text.length)), label).toBeLessThanOrEqual(120);
-        // Merging can join the last piece of a split declaration with the code after it, which the invariant
-        // helper cannot group with the declaration's other pieces.
-        if (minTokens === 1) expectChunkInvariants(source, chunks, label);
+        // Merging joins only siblings under one parent, so the chunks still partition the source.
+        expectChunkInvariants(source, chunks, label);
       }
     }
   });
@@ -347,6 +348,42 @@ describe("text chunk blank lines", () => {
     // Four times the blank lines add pieces of the cap, not a tokenizer call or a re-tokenized piece for every line.
     expect(large.calls).toBeLessThan(small.calls * 2);
     expect(large.characters).toBeLessThan(small.characters * 2);
+  });
+});
+
+describe("one long line", () => {
+  it("chunks thousands of declarations on one line without searching the line for a line break at each gap", () => {
+    for (const separator of [" ", ";"]) {
+      const work = (count: number) => {
+        const source = Array.from({ length: count }, (_, index) => `function f${index}(){return 1}`).join(separator);
+        const isSource = (context: unknown) =>
+          (typeof context === "string" || context instanceof String) && context.length === source.length;
+        let characters = 0;
+        const indexOf = vi.spyOn(String.prototype, "indexOf");
+        const lastIndexOf = vi.spyOn(String.prototype, "lastIndexOf");
+        try {
+          const chunks = chunksOf("javascript", source, 1, 320, (text) => {
+            characters += text.length;
+            return estimateTokens(text);
+          });
+          expect(chunks.map((chunk) => chunk.text).join("")).toBe(source);
+          expect(chunks.filter((chunk) => chunk.type === "function")).toHaveLength(count);
+          const sourceSearches = [indexOf, lastIndexOf].flatMap((spy) =>
+            spy.mock.calls.filter(([search], call) => search === "\n" && isSource(spy.mock.contexts[call])),
+          );
+          return { characters, sourceSearches: sourceSearches.length };
+        } finally {
+          indexOf.mockRestore();
+          lastIndexOf.mockRestore();
+        }
+      };
+      const small = work(1000);
+      const large = work(4000);
+      // Line breaks come from the file's table of them; a search of the whole line at each gap grew with its square.
+      expect([small.sourceSearches, large.sourceSearches], JSON.stringify(separator)).toEqual([0, 0]);
+      // Four times the declarations tokenize about four times the characters.
+      expect(large.characters, JSON.stringify(separator)).toBeLessThan(small.characters * 5);
+    }
   });
 });
 

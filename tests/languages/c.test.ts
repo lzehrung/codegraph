@@ -65,7 +65,7 @@ const definition: LanguageTestDefinition = {
       exactChunks: [
         { type: "misc", startLine: 1, endLine: 2 },
         { type: "type", name: "MyStruct", startLine: 3, endLine: 6 },
-        { type: "struct", name: "MyStruct", startLine: 3, endLine: 5 },
+        { type: "struct", name: "MyStruct", startLine: 3, endLine: 6 },
         { type: "enum", name: "Status", startLine: 7, endLine: 11 },
         { type: "function", name: "add", startLine: 12, endLine: 15 },
         { type: "macro", name: "MAX_VALUE", startLine: 16, endLine: 16, text: "#define MAX_VALUE 100\n" },

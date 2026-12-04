@@ -293,6 +293,7 @@ export {
   type Chunk,
   type ChunkFallback,
   type ChunkFileOptions,
+  type ChunkLayout,
   type ChunkMode,
 } from "./chunking/chunk-file.js";
 export { chunkTextFile, type TextChunkOptions } from "./chunking/chunk-text-file.js";

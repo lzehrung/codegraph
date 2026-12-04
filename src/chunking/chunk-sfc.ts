@@ -1,8 +1,7 @@
-import type { Chunk, ChunkFallback } from "./chunk-file.js";
-import { chunkFile } from "./chunk-file.js";
-import { chunkTextFile } from "./chunk-text-file.js";
+import { linkedChunksOfFile } from "./chunk-file.js";
+import { withChunkIds } from "./chunk-id.js";
+import { chunkTextFile, linkedTextChunks } from "./chunk-text-file.js";
 import { errorMessage } from "../util/errors.js";
-import { withStableChunkIds } from "./chunk-id.js";
 import { LANG_CONFIGS } from "../bootstrap/tree-sitter-languages.js";
 import {
   parseSFC,
@@ -14,7 +13,13 @@ import {
   type SFCFramework,
 } from "../languages/sfc.js";
 import { logWithLevel, type LogLevel } from "../logging.js";
-import { DEFAULT_MAX_CHARS_PER_TOKEN } from "./types.js";
+import {
+  DEFAULT_MAX_CHARS_PER_TOKEN,
+  type Chunk,
+  type ChunkFallback,
+  type ChunkLayout,
+  type LinkedChunk,
+} from "./types.js";
 
 export interface ChunkSFCOptions {
   source: string;
@@ -25,15 +30,18 @@ export interface ChunkSFCOptions {
   /** Maximum characters (UTF-16 code units) per chunk (default: 16 times `maxTokens`). */
   maxChars?: number;
   tokenizer?: ((text: string) => number) | undefined;
+  /** The layout of the chunks of each block chunked with its grammar (default: `partition`); see `chunkFile`. */
+  layout?: ChunkLayout | undefined;
   logLevel?: LogLevel;
 }
 
 /**
- * Chunks an SFC while preserving whole-file coverage: every source byte belongs
- * to at least one semantic block chunk or bounded misc chunk.
+ * Chunks an SFC while covering the whole file: each block's content is chunked with its grammar (or as text), with
+ * offsets shifted by the block's start, and its tags and the text between blocks are `misc` text chunks at depth 0.
+ * In the default `partition` layout, every source byte belongs to exactly one chunk.
  */
 export function chunkSFCFile(opts: ChunkSFCOptions): Chunk[] {
-  const { source, filePath, framework, minTokens = 150, maxTokens = 400, tokenizer, logLevel } = opts;
+  const { source, filePath, framework, minTokens = 150, maxTokens = 400, tokenizer, layout, logLevel } = opts;
   const maxChars = opts.maxChars ?? maxTokens * DEFAULT_MAX_CHARS_PER_TOKEN;
   const baseBlocks = parseSFC(source);
   const blocks =
@@ -52,7 +60,7 @@ export function chunkSFCFile(opts: ChunkSFCOptions): Chunk[] {
   }
 
   const sortedBlocks = blocks.sort((a, b) => a.startOffset - b.startOffset || b.endOffset - a.endOffset);
-  const chunks: Chunk[] = [];
+  const chunks: LinkedChunk[] = [];
 
   for (const block of sortedBlocks) {
     const blockChunks = chunkBlock({
@@ -63,17 +71,16 @@ export function chunkSFCFile(opts: ChunkSFCOptions): Chunk[] {
       maxTokens,
       maxChars,
       tokenizer,
+      layout,
       ...(logLevel ? { logLevel } : {}),
     });
     for (const chunk of blockChunks) {
-      chunks.push({
-        ...chunk,
-        id: "",
-        startLine: chunk.startLine + block.startLine - 1,
-        endLine: chunk.endLine + block.startLine - 1,
-        type: `${block.type}:${chunk.type}`,
-        filePath: filePath ?? chunk.filePath,
-      });
+      chunk.startLine += block.startLine - 1;
+      chunk.endLine += block.startLine - 1;
+      chunk.startOffset += block.startOffset;
+      chunk.endOffset += block.startOffset;
+      chunk.type = `${block.type}:${chunk.type}`;
+      chunks.push(chunk);
     }
   }
 
@@ -98,8 +105,10 @@ export function chunkSFCFile(opts: ChunkSFCOptions): Chunk[] {
     appendMiscChunks(chunks, source, range, framework, filePath, { minTokens, maxTokens, maxChars, tokenizer });
   }
 
-  const sortedChunks = chunks.sort((left, right) => left.startLine - right.startLine || left.endLine - right.endLine);
-  return withStableChunkIds(sortedChunks, framework, filePath);
+  const sortedChunks = chunks.sort(
+    (left, right) => left.startOffset - right.startOffset || right.endOffset - left.endOffset,
+  );
+  return withChunkIds(sortedChunks, framework, filePath);
 }
 
 type SourceRange = { start: number; end: number };
@@ -128,7 +137,7 @@ function joinWhitespaceRanges(source: string, ranges: readonly SourceRange[]): S
 }
 
 function appendMiscChunks(
-  chunks: Chunk[],
+  chunks: LinkedChunk[],
   source: string,
   range: SourceRange,
   framework: SFCFramework,
@@ -137,21 +146,19 @@ function appendMiscChunks(
 ): void {
   if (range.end <= range.start) return;
   const startLine = lineForOffset(source, range.start);
-  const gapChunks = chunkTextFile({
+  const gapChunks = linkedTextChunks({
     source: source.slice(range.start, range.end),
     filePath,
     languageId: framework,
     ...sizes,
   });
   for (const chunk of gapChunks) {
-    chunks.push({
-      ...chunk,
-      id: "",
-      startLine: chunk.startLine + startLine - 1,
-      endLine: chunk.endLine + startLine - 1,
-      type: "misc",
-      filePath: filePath ?? chunk.filePath,
-    });
+    chunk.startLine += startLine - 1;
+    chunk.endLine += startLine - 1;
+    chunk.startOffset += range.start;
+    chunk.endOffset += range.start;
+    chunk.type = "misc";
+    chunks.push(chunk);
   }
 }
 
@@ -171,9 +178,10 @@ function chunkBlock(opts: {
   maxTokens: number;
   maxChars: number;
   tokenizer?: ((text: string) => number) | undefined;
+  layout: ChunkLayout | undefined;
   logLevel?: LogLevel;
-}): Chunk[] {
-  const { block, framework, filePath, minTokens, maxTokens, maxChars, tokenizer, logLevel } = opts;
+}): LinkedChunk[] {
+  const { block, framework, filePath, minTokens, maxTokens, maxChars, tokenizer, layout, logLevel } = opts;
 
   if (!block.content.trim()) {
     return [];
@@ -187,11 +195,11 @@ function chunkBlock(opts: {
       kind: "no-grammar",
       reason: `the ${framework} ${block.type} block has no chunking grammar; chunked as text`,
     };
-    return chunkTextBlock(block, textOptions).map((chunk) => ({ ...chunk, fallback }));
+    return chunkTextBlock(block, textOptions, fallback);
   }
 
   try {
-    return chunkFile({
+    return linkedChunksOfFile({
       language: config,
       source: block.content,
       filePath,
@@ -199,6 +207,7 @@ function chunkBlock(opts: {
       maxTokens,
       maxChars,
       tokenizer,
+      layout,
     });
   } catch (error) {
     logWithLevel(logLevel, "warn", `Warning: Semantic chunking failed for ${framework} ${block.type} block:`, error);
@@ -206,7 +215,7 @@ function chunkBlock(opts: {
       kind: "query-failure",
       reason: `semantic chunking failed: ${errorMessage(error)}`,
     };
-    return chunkTextBlock(block, textOptions).map((chunk) => ({ ...chunk, fallback }));
+    return chunkTextBlock(block, textOptions, fallback);
   }
 }
 
@@ -238,17 +247,20 @@ function chunkTextBlock(
     maxChars: number;
     tokenizer?: ((text: string) => number) | undefined;
   },
-): Chunk[] {
+  fallback: ChunkFallback,
+): LinkedChunk[] {
   const { framework, filePath, minTokens, maxTokens, maxChars, tokenizer } = opts;
   const languageId = `${framework}-${block.type}`;
-  const textChunks = chunkTextFile({
-    source: block.content,
-    filePath,
-    languageId,
-    minTokens,
-    maxTokens,
-    maxChars,
-    tokenizer,
-  });
-  return textChunks;
+  return linkedTextChunks(
+    {
+      source: block.content,
+      filePath,
+      languageId,
+      minTokens,
+      maxTokens,
+      maxChars,
+      tokenizer,
+    },
+    fallback,
+  );
 }

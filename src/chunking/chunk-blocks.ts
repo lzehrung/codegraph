@@ -21,7 +21,6 @@ export type ChunkWrapper = {
 
 export type ChunkBlockGroups = {
   mainBlocks: BlockCandidate[];
-  innerBlocks: BlockCandidate[];
   comments: BlockCandidate[];
   /** Decorators and attributes that precede a declaration as siblings and belong to its chunk. */
   leading: BlockCandidate[];
@@ -37,7 +36,6 @@ export type ChunkBlockGroups = {
 
 export function collectChunkBlockGroups(language: LanguageConfig, matches: ChunkMatch[]): ChunkBlockGroups {
   const mainBlocks: BlockCandidate[] = [];
-  const innerBlocks: BlockCandidate[] = [];
   const comments: BlockCandidate[] = [];
   const leading: BlockCandidate[] = [];
   const wrappers: ChunkWrapper[] = [];
@@ -49,7 +47,6 @@ export function collectChunkBlockGroups(language: LanguageConfig, matches: Chunk
   for (const match of matches) {
     let nameCapture: ChunkCapture | undefined;
     let blockCapture: ChunkCapture | undefined;
-    let innerCapture: ChunkCapture | undefined;
     let wrapperCapture: ChunkCapture | undefined;
     let wrappedCapture: ChunkCapture | undefined;
     let bindingCapture: ChunkCapture | undefined;
@@ -64,7 +61,8 @@ export function collectChunkBlockGroups(language: LanguageConfig, matches: Chunk
       } else if (language.captures.comments.includes(name)) {
         comments.push(candidateFor(name === "chunk.docstring" ? "docstring" : COMMENT_KIND, capture));
       } else if (name === language.captures.innerBlock) {
-        innerCapture = capture;
+        // Split points (inner control flow) are no declarations, and chunking does not split at them.
+        continue;
       } else if (name === CHUNK_LEADING_CAPTURE) {
         leading.push(candidateFor("leading", capture));
       } else if (name === CHUNK_WRAPPER_CAPTURE) {
@@ -88,8 +86,6 @@ export function collectChunkBlockGroups(language: LanguageConfig, matches: Chunk
         if (isWider) blockCapture = capture;
       }
     }
-
-    if (innerCapture) innerBlocks.push(candidateFor("inner", innerCapture));
 
     if (wrapperCapture && wrappedCapture) {
       wrappers.push({
@@ -128,7 +124,6 @@ export function collectChunkBlockGroups(language: LanguageConfig, matches: Chunk
     : mainBlocks;
 
   blocks.sort((a, b) => a.startByte - b.startByte || a.endByte - b.endByte);
-  innerBlocks.sort((a, b) => a.startByte - b.startByte || a.endByte - b.endByte);
   comments.sort((a, b) => a.startByte - b.startByte || a.endByte - b.endByte);
   leading.sort((a, b) => a.startByte - b.startByte || a.endByte - b.endByte);
   const anonymousCallbacks = callbacks
@@ -137,7 +132,6 @@ export function collectChunkBlockGroups(language: LanguageConfig, matches: Chunk
 
   return {
     mainBlocks: blocks,
-    innerBlocks,
     comments,
     leading,
     wrappers,

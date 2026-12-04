@@ -1,7 +1,17 @@
-import type { BlockCandidate, ChunkBudget, ChunkContext, RangedChunk } from "./types.js";
+import type { ChunkBudget } from "./types.js";
 
 /** A piece of text within a chunk budget, with its token count. */
 export type BudgetSegment = { text: string; tokenCount: number };
+
+/** A range of a source within a chunk budget, with its token count. */
+export type BudgetedRange = { start: number; end: number; tokenCount: number };
+
+/** A source with the offsets of its line breaks, and the budget its chunks must keep. */
+export type PackingContext = ChunkBudget & {
+  source: string;
+  /** Offset of every "\n" in `source`, ascending. */
+  newlineOffsets: readonly number[];
+};
 
 /** Offset of every "\n" in `source`, ascending. */
 export function collectNewlineOffsets(source: string): number[] {
@@ -24,19 +34,32 @@ export function lineOfOffset(newlineOffsets: readonly number[], offset: number):
   return low + 1;
 }
 
+/** The offset of the first "\n" at or after `offset`, or -1. */
+export function nextLineBreak(newlineOffsets: readonly number[], offset: number): number {
+  return newlineOffsets[lineOfOffset(newlineOffsets, offset) - 1] ?? -1;
+}
+
+/** The offset of the last "\n" before `offset`, or -1. */
+export function previousLineBreak(newlineOffsets: readonly number[], offset: number): number {
+  return newlineOffsets[lineOfOffset(newlineOffsets, offset) - 2] ?? -1;
+}
+
 /**
- * Splits an oversized block into pieces of whole source lines within `maxTokens` and `maxChars`; a single line over
- * the budget is split within the line. Every piece keeps the block's type, name, and parent.
+ * Cuts `[start, end)` of the source into consecutive ranges within `maxTokens` and `maxChars`: whole source lines
+ * packed together (see `packLines`), and a single line over the budget split within the line.
  */
-export function splitLargeBlockSimple(
-  block: BlockCandidate,
-  context: ChunkContext,
-  parentKey: number,
-  out: RangedChunk[],
-): void {
-  for (const range of packLines(context.source, block.startByte, block.endByte, context.newlineOffsets, context)) {
-    emitRangeWithinBudget(block, context, parentKey, range.start, range.end, out);
+export function packWithinBudget(context: PackingContext, start: number, end: number): BudgetedRange[] {
+  const { source, newlineOffsets } = context;
+  const ranges: BudgetedRange[] = [];
+  for (const range of packLines(source, start, end, newlineOffsets, context)) {
+    let segmentStart = range.start;
+    for (const segment of splitTextWithinBudget(source.slice(range.start, range.end), context)) {
+      const segmentEnd = segmentStart + segment.text.length;
+      ranges.push({ start: segmentStart, end: segmentEnd, tokenCount: segment.tokenCount });
+      segmentStart = segmentEnd;
+    }
   }
+  return ranges;
 }
 
 /** Whole source lines that become one piece, or several when they are over the budget. */
@@ -314,20 +337,6 @@ function indexOfNonWhitespace(text: string, from: number): number {
   return offset < 0 ? text.length : probeEnd + offset;
 }
 
-export function splitLargeBlockUsingInnerBlocks(
-  block: BlockCandidate,
-  _innerBlocks: BlockCandidate[],
-  context: ChunkContext,
-  parentKey: number,
-  out: RangedChunk[],
-): void {
-  // Semantic boundaries are useful for selecting a parent chunk, but splitting
-  // that parent at arbitrary AST offsets can make sibling line ranges overlap.
-  // Pack complete source lines here; split within a line only when that line
-  // alone exceeds the budget.
-  splitLargeBlockSimple(block, context, parentKey, out);
-}
-
 /**
  * Splits `text` into consecutive pieces within `maxTokens` and `maxChars`. A piece ends after a line break when one
  * fits, and otherwise after the last whole character that fits, so a surrogate pair is never split.
@@ -441,78 +450,6 @@ function characterSegment(text: string, start: number, limit: number, budget: Ch
     }
   }
   return best;
-}
-
-function emitRangeWithinBudget(
-  block: BlockCandidate,
-  context: ChunkContext,
-  parentKey: number,
-  start: number,
-  end: number,
-  out: RangedChunk[],
-): void {
-  let segmentStart = start;
-  for (const segment of splitTextWithinBudget(context.source.slice(start, end), context)) {
-    const segmentEnd = segmentStart + segment.text.length;
-    out.push(
-      rangedChunk(
-        block,
-        context,
-        parentKey,
-        segmentStart,
-        segmentEnd,
-        lineOfOffset(context.newlineOffsets, segmentStart),
-        segment.text,
-        segment.tokenCount,
-        lineOfOffset(context.newlineOffsets, segmentEnd - 1),
-      ),
-    );
-    segmentStart = segmentEnd;
-  }
-}
-
-/**
- * A chunk of `block`'s type and name over `[sourceStart, sourceEnd)`, whose text is `text`. `endLine` is the line
- * where the text ends unless the caller knows it.
- */
-export function rangedChunk(
-  block: BlockCandidate,
-  context: ChunkContext,
-  parentKey: number,
-  sourceStart: number,
-  sourceEnd: number,
-  startLine: number,
-  text: string,
-  tokenCount: number,
-  endLine = endLineForText(startLine, text),
-): RangedChunk {
-  return {
-    id: "",
-    languageId: context.languageId,
-    type: block.kind,
-    startLine,
-    endLine,
-    text,
-    tokenCount,
-    sourceStart,
-    sourceEnd,
-    parentKey,
-    ...(context.filePath !== undefined ? { filePath: context.filePath } : {}),
-    ...(block.name !== undefined ? { name: block.name } : {}),
-  };
-}
-
-export function countLineBreaks(text: string): number {
-  let count = 0;
-  for (let index = 0; index < text.length; index++) {
-    if (text[index] === "\n") count++;
-  }
-  return count;
-}
-
-export function endLineForText(startLine: number, text: string): number {
-  const lineBreaks = countLineBreaks(text);
-  return startLine + lineBreaks - (text.endsWith("\n") ? 1 : 0);
 }
 
 function nextCodePointBoundary(text: string, index: number): number {

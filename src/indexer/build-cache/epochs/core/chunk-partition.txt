@@ -1,0 +1,1 @@
+Chunk output changed again (chunks partition the source by default, a declaration over the budget splits into its head and its members, and a comment or code starting on a chunk's last line joins that chunk), so stored search chunks and cached duplicate units built from the old chunks rebuild.
