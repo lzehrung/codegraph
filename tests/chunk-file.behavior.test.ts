@@ -290,8 +290,10 @@ gamma = () => {
   });
 
   it("merges adjacent small chunks of different types and emits misc ranges", () => {
+    // The blank line keeps the comment out of the declaration's chunk, so the two merge as separate chunks.
     const source = `
 // short note
+
 const value = 1;
 value + 2;
 `.trimStart();
@@ -308,6 +310,7 @@ value + 2;
     const merged = chunks.find((c) => c.type.includes("+"));
     expect(merged).toBeDefined();
     expect(merged?.type).toBe("comment+module_var");
+    expect(merged?.text).toBe("// short note\n\nconst value = 1;\n");
     expect(merged?.tokenCount).toBeGreaterThanOrEqual(6);
 
     const misc = chunks.find((c) => c.type === "misc");
@@ -625,6 +628,7 @@ describe("chunkTextFile and chunkFile regressions", () => {
       tokenCount: 3,
       sourceStart: 0,
       sourceEnd: 16,
+      parentKey: -1,
     };
     const chunks = withStableChunkIds([sharedChunk, { ...sharedChunk }], "javascript", "same-offset.js");
 

@@ -2554,8 +2554,9 @@ describe("CLI command modules", () => {
     ).rejects.toThrow("chunk exit 2");
 
     expect(stderrLines).toContain(
-      "Usage: codegraph chunk <file-path> [--language <language>] [--min-tokens <n>] [--max-tokens <n>] [--text] [--json | --pretty]",
+      "Usage: codegraph chunk <file-path> [--language <language>] [--min-tokens <n>] [--max-tokens <n>] [--max-chars <n>] [--text] [--json | --pretty]",
     );
+    expect(stderrLines).toContain("  --max-chars N     Maximum characters per chunk (default: 16 times --max-tokens)");
     expect(stderrLines).toContain("  --text            Force text chunking mode");
   });
 
@@ -2599,30 +2600,109 @@ describe("CLI command modules", () => {
     }
   });
 
-  test("rejects invalid chunk token bounds", async () => {
+  test("rejects invalid chunk token and character bounds as usage errors", async () => {
     const tempDir = await fsp.mkdtemp(path.join(os.tmpdir(), "codegraph-chunk-invalid-bounds-"));
     const filePath = path.join(tempDir, "sample.ts");
     await fsp.writeFile(filePath, "export const value = 1;\n", "utf8");
-    const stderrLines: string[] = [];
+    const invalidBounds: Array<{ options: Record<string, string>; message: string }> = [
+      {
+        options: { "--min-tokens": "100", "--max-tokens": "50" },
+        message: 'Invalid --max-tokens value "50". Expected a value greater than or equal to --min-tokens.',
+      },
+      {
+        options: { "--min-tokens": "many" },
+        message: 'Invalid --min-tokens value "many". Expected a positive integer.',
+      },
+      { options: { "--max-tokens": "0" }, message: 'Invalid --max-tokens value "0". Expected a positive integer.' },
+      { options: { "--max-chars": "0" }, message: 'Invalid --max-chars value "0". Expected a positive integer.' },
+    ];
 
     try {
-      await expect(
-        handleChunkCommand(
-          createChunkContext({
-            positionals: ["sample.ts"],
-            cwd: () => tempDir,
-            getOpt: (name) => {
-              if (name === "--min-tokens") return "100";
-              if (name === "--max-tokens") return "50";
-              return undefined;
-            },
-            writeStderrLine: (message) => stderrLines.push(message),
-          }),
-        ),
-      ).rejects.toThrow("chunk exit 1");
+      for (const { options, message } of invalidBounds) {
+        const stderrLines: string[] = [];
+        await expect(
+          handleChunkCommand(
+            createChunkContext({
+              positionals: ["sample.ts"],
+              cwd: () => tempDir,
+              getOpt: (name) => options[name],
+              writeStderrLine: (line) => stderrLines.push(line),
+            }),
+          ),
+        ).rejects.toThrow("chunk exit 2");
+        expect(stderrLines).toEqual([message]);
+      }
+    } finally {
+      await fsp.rm(tempDir, { recursive: true, force: true });
+    }
+  });
 
-      expect(stderrLines).toEqual([
-        'Chunking failed: Invalid --max-tokens value "50". Expected a value greater than or equal to --min-tokens.',
+  test("caps chunks at --max-chars, even a line without whitespace", async () => {
+    const tempDir = await fsp.mkdtemp(path.join(os.tmpdir(), "codegraph-chunk-max-chars-"));
+    const entries = Array.from({ length: 40 }, (_, index) => `"key${index}":${index}`);
+    const source = `{${entries.join(",")}}\n`;
+    await fsp.writeFile(path.join(tempDir, "data.json"), source, "utf8");
+    const jsonLines: unknown[] = [];
+
+    try {
+      await handleChunkCommand(
+        createChunkContext({
+          positionals: ["data.json"],
+          cwd: () => tempDir,
+          getOpt: (name) => (name === "--max-chars" ? "120" : undefined),
+          hasFlag: (name) => name === "--json",
+          writeJSONLine: (value) => jsonLines.push(value),
+        }),
+      );
+
+      const texts = readJsonArray(jsonLines[0]).map((chunk) => readJsonRecord(chunk).text);
+      const expected: string[] = [];
+      for (let start = 0; start < source.length; start += 120) expected.push(source.slice(start, start + 120));
+      expect(texts).toEqual(expected);
+    } finally {
+      await fsp.rm(tempDir, { recursive: true, force: true });
+    }
+  });
+
+  test("prints no whitespace-only text chunk for blank lines next to an oversized line", async () => {
+    const tempDir = await fsp.mkdtemp(path.join(os.tmpdir(), "codegraph-chunk-blank-lines-"));
+    const array = `[${Array.from({ length: 250 }, (_, index) => index % 10).join(",")}]\n`;
+    await fsp.writeFile(path.join(tempDir, "array.json"), `\n${array}`, "utf8");
+    await fsp.writeFile(path.join(tempDir, "tail.txt"), `${"0,1,2,3,4,5,6,7,8,9,".repeat(3)}\n\n`, "utf8");
+    // The blank line fits the next line, not the last piece of the oversized line before it.
+    await fsp.writeFile(path.join(tempDir, "end.txt"), `${"!".repeat(401)}\n${" ".repeat(6398)}\nx`, "utf8");
+
+    try {
+      const chunksOf = async (file: string, options: Record<string, string>) => {
+        const jsonLines: unknown[] = [];
+        await handleChunkCommand(
+          createChunkContext({
+            positionals: [file],
+            cwd: () => tempDir,
+            getOpt: (name) => options[name],
+            hasFlag: (name) => name === "--json" || name === "--text",
+            writeJSONLine: (value) => jsonLines.push(value),
+          }),
+        );
+        return readJsonArray(jsonLines[0]).map(readJsonRecord);
+      };
+
+      const arrayChunks = await chunksOf("array.json", {});
+      expect(arrayChunks.map((chunk) => [chunk.startLine, chunk.endLine, chunk.tokenCount])).toEqual([
+        [1, 2, 400],
+        [2, 2, 101],
+      ]);
+      const tailChunks = await chunksOf("tail.txt", { "--min-tokens": "1", "--max-tokens": "20" });
+      expect(tailChunks.map((chunk) => [chunk.startLine, chunk.endLine, chunk.tokenCount])).toEqual([
+        [1, 1, 20],
+        [1, 1, 20],
+        [1, 2, 20],
+      ]);
+      const endChunks = await chunksOf("end.txt", {});
+      expect(endChunks.map((chunk) => [chunk.startLine, chunk.endLine, chunk.tokenCount])).toEqual([
+        [1, 1, 400],
+        [1, 1, 1],
+        [2, 3, 1],
       ]);
     } finally {
       await fsp.rm(tempDir, { recursive: true, force: true });
@@ -2649,6 +2729,48 @@ describe("CLI command modules", () => {
       expect(chunks.length).toBeGreaterThan(0);
       expect(chunks[0]?.languageId).toBe("json");
       expect(chunks[0]?.filePath).toBe(filePath);
+      expect(chunks[0]?.mode).toBe("text");
+      // Text chunking was asked for, so it is not a fallback.
+      expect(chunks[0]?.fallback).toBeUndefined();
+    } finally {
+      await fsp.rm(tempDir, { recursive: true, force: true });
+    }
+  });
+
+  test("chunks Markdown as text, accepts --language markdown and reports the fallback", async () => {
+    const tempDir = await fsp.mkdtemp(path.join(os.tmpdir(), "codegraph-chunk-markdown-"));
+    const source = "# Guide\n\nInstall the package.\n";
+    await fsp.writeFile(path.join(tempDir, "guide.md"), source, "utf8");
+    await fsp.writeFile(path.join(tempDir, "notes.txt"), source, "utf8");
+    const fallback = { kind: "no-grammar", reason: "markdown has no chunking grammar; chunked as text" };
+
+    try {
+      for (const [file, language] of [
+        ["guide.md", undefined],
+        ["notes.txt", "markdown"],
+      ] as const) {
+        const jsonLines: unknown[] = [];
+        await handleChunkCommand(
+          createChunkContext({
+            positionals: [file],
+            cwd: () => tempDir,
+            getOpt: (name) => (name === "--language" ? language : undefined),
+            hasFlag: (name) => name === "--json",
+            writeJSONLine: (value) => jsonLines.push(value),
+          }),
+        );
+        const chunks = readJsonArray(jsonLines[0]).map(readJsonRecord);
+        expect(
+          chunks.map((chunk) => [chunk.type, chunk.languageId, chunk.text, chunk.mode, chunk.fallback]),
+          file,
+        ).toEqual([["text", "markdown", source, "text", fallback]]);
+      }
+
+      const pretty = await captureCli(["chunk", "guide.md"], { cwd: tempDir });
+      expect(pretty.stdout.split("\n").slice(0, 2)).toEqual([
+        "1 chunk(s).",
+        "Fallback (no-grammar): markdown has no chunking grammar; chunked as text.",
+      ]);
     } finally {
       await fsp.rm(tempDir, { recursive: true, force: true });
     }

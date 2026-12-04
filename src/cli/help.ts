@@ -737,7 +737,7 @@ Output:
 
 export const CHUNK_HELP_TEXT = `codegraph chunk - Chunk a file for embeddings
 
-Usage: codegraph chunk <file-path> [--language <id>] [--min-tokens <n>] [--max-tokens <n>] [--text] [--json | --pretty]
+Usage: codegraph chunk <file-path> [--language <id>] [--min-tokens <n>] [--max-tokens <n>] [--max-chars <n>] [--text] [--json | --pretty]
 `;
 
 export const SKILL_HELP_TEXT = `codegraph skill - Install or inspect the bundled agent skill

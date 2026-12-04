@@ -288,9 +288,16 @@ export {
 } from "./sql/index.js";
 
 /** Source and text chunking helpers. */
-export { chunkFile, type Chunk, type ChunkFileOptions } from "./chunking/chunk-file.js";
+export {
+  chunkFile,
+  type Chunk,
+  type ChunkFallback,
+  type ChunkFileOptions,
+  type ChunkMode,
+} from "./chunking/chunk-file.js";
 export { chunkTextFile, type TextChunkOptions } from "./chunking/chunk-text-file.js";
 export { chunkSFCFile, type ChunkSFCOptions } from "./chunking/chunk-sfc.js";
+export { estimateTokens } from "./chunking/tokenizer.js";
 
 /** In-memory duplicate and near-duplicate code detection. */
 export {

@@ -1,14 +1,8 @@
 import crypto from "node:crypto";
 import fsp from "node:fs/promises";
 import path from "node:path";
-import { chunkLanguageKey, LANG_CONFIGS } from "../bootstrap/tree-sitter-languages.js";
-import { chunkFile, chunkFileWithSymbols, type Chunk } from "../chunking/chunk-file.js";
-import { chunkTextFile } from "../chunking/chunk-text-file.js";
-import {
-  countDuplicateTokens,
-  hasUnterminatedQuotedLiteral,
-  normalizeDuplicateSourceTokens,
-} from "../duplicate-token-normalization.js";
+import type { Chunk } from "../chunking/types.js";
+import { hasUnterminatedQuotedLiteral, normalizeDuplicateSourceTokens } from "../duplicate-token-normalization.js";
 import {
   supportById,
   supportForFileWithSource,
@@ -44,6 +38,12 @@ import {
   writeDuplicateUnitsBatchToCache,
   type PendingDuplicateUnitCacheWrite,
 } from "./unit-cache.js";
+import {
+  chunkFileForDuplicates,
+  chunkTextForDuplicates,
+  hasDuplicateUnitQuery,
+  type DuplicateChunks,
+} from "./unit-chunks.js";
 import { DUPLICATE_STAGE_UNITS, type DuplicateProgress } from "./progress.js";
 import type {
   CollectedDuplicateUnits,
@@ -447,11 +447,7 @@ export function makeDuplicateChunks(
   minTokens: number,
   maxTokens: number,
 ): Chunk[] {
-  const langConfig = LANG_CONFIGS[chunkLanguageKey(languageId)];
-  if (langConfig && !textOnly) {
-    return chunkFile({ language: langConfig, source, filePath, minTokens, maxTokens, tokenizer: countDuplicateTokens });
-  }
-  return chunkTextFile({ source, filePath, languageId, minTokens, maxTokens, tokenizer: countDuplicateTokens });
+  return makeDuplicateChunksWithSymbols(filePath, languageId, textOnly, source, minTokens, maxTokens).chunks;
 }
 
 export function makeDuplicateChunksWithSymbols(
@@ -461,20 +457,11 @@ export function makeDuplicateChunksWithSymbols(
   source: string,
   minTokens: number,
   maxTokens: number,
-): { chunks: Chunk[]; symbolChunks: Chunk[] } {
-  const langConfig = LANG_CONFIGS[chunkLanguageKey(languageId)];
-  if (langConfig && !textOnly) {
-    return chunkFileWithSymbols({
-      language: langConfig,
-      source,
-      filePath,
-      minTokens,
-      maxTokens,
-      tokenizer: countDuplicateTokens,
-    });
+): DuplicateChunks {
+  if (!textOnly && hasDuplicateUnitQuery(languageId)) {
+    return chunkFileForDuplicates({ languageId, source, filePath, minTokens, maxTokens });
   }
-  const chunks = chunkTextFile({ source, filePath, languageId, minTokens, maxTokens, tokenizer: countDuplicateTokens });
-  return { chunks, symbolChunks: [] };
+  return { chunks: chunkTextForDuplicates({ languageId, source, filePath, maxTokens }), symbolChunks: [] };
 }
 
 export function makeSymbolSourceChunks(

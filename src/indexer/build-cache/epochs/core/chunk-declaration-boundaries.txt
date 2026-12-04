@@ -1,0 +1,1 @@
+Chunk boundaries changed (line ranges, whole declarations with leading comments and decorators, no local-variable chunks, a word-and-punctuation token estimate), so cached duplicate units built from chunks rebuild.

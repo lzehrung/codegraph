@@ -1,4 +1,6 @@
 import { describe, expect, it } from "vitest";
+import { LANG_CONFIGS } from "../../src/bootstrap/tree-sitter-languages.js";
+import { DUPLICATE_UNIT_QUERIES } from "../../src/duplicates/unit-chunk-queries.js";
 import { duplicateImportStatementQueries } from "../../src/duplicates/units.js";
 import { supportById } from "../../src/languages.js";
 import { generateChunkingQuery } from "../../src/languages/query-generator.js";
@@ -70,6 +72,11 @@ describe("query hygiene", () => {
         }
       }
     }
+    for (const [languageKey, patterns] of Object.entries(DUPLICATE_UNIT_QUERIES)) {
+      for (const form of strayTopLevelPredicates(patterns.join("\n"))) {
+        failures.push(`duplicate units/${languageKey}: ${form.replace(/\s+/g, " ")}`);
+      }
+    }
     for (const [languageId, text] of Object.entries(duplicateImportStatementQueries)) {
       if (!text.trim()) continue;
       for (const form of strayTopLevelPredicates(text)) {
@@ -78,6 +85,10 @@ describe("query hygiene", () => {
     }
     expect(failures).toEqual([]);
   });
+
+  it("gives every chunking language a duplicate unit query", () => {
+    expect(Object.keys(DUPLICATE_UNIT_QUERIES).sort()).toEqual(Object.keys(LANG_CONFIGS).sort());
+  });
 });
 
 describe.runIf(isNativeTreeSitterAvailable())("native query compilation", () => {
@@ -85,6 +96,7 @@ describe.runIf(isNativeTreeSitterAvailable())("native query compilation", () => 
   const graphCases: Array<{ id: string }> = [];
   const chunkCases: Array<{ id: string; text: string }> = [];
   const duplicateCases: Array<{ id: string; text: string }> = [];
+  const duplicateUnitCases: Array<{ id: string; text: string }> = [];
 
   for (const def of getAllLanguages()) {
     if (!nativeIds.has(def.id)) continue;
@@ -99,6 +111,12 @@ describe.runIf(isNativeTreeSitterAvailable())("native query compilation", () => 
     if (!nativeIds.has(id) || !text.trim()) continue;
     if (!supportById(id)) continue;
     duplicateCases.push({ id, text });
+  }
+
+  for (const [languageKey, patterns] of Object.entries(DUPLICATE_UNIT_QUERIES)) {
+    const id = LANG_CONFIGS[languageKey]?.supportId;
+    if (!id || !nativeIds.has(id) || !supportById(id)) continue;
+    duplicateUnitCases.push({ id, text: patterns.join("\n") });
   }
 
   it.each(graphCases)("$id graph queries compile against the native grammar", ({ id }) => {
@@ -127,5 +145,13 @@ describe.runIf(isNativeTreeSitterAvailable())("native query compilation", () => 
     const execution = getNativeSingleQueryExecution("", support, text);
     expect(execution.fallbackReason, `${id}/duplicates: ${execution.error ?? "queryFailure"}`).not.toBe("queryFailure");
     expect(execution.matches, `${id}/duplicates: ${execution.error ?? "no matches payload"}`).not.toBeNull();
+  });
+
+  it.each(duplicateUnitCases)("$id duplicate unit query compiles against the native grammar", ({ id, text }) => {
+    const support = supportById(id);
+    if (!support) throw new Error(`missing support for ${id}`);
+    const execution = getNativeSingleQueryExecution("", support, text);
+    expect(execution.fallbackReason, `${id}/units: ${execution.error ?? "queryFailure"}`).not.toBe("queryFailure");
+    expect(execution.matches, `${id}/units: ${execution.error ?? "no matches payload"}`).not.toBeNull();
   });
 });

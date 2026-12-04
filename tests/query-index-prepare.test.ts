@@ -4,6 +4,7 @@ import path from "node:path";
 import { brotliDecompressSync } from "node:zlib";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import prepareQueryIndexWorkerTask from "../src/agent/query-index/query-index-worker.js";
+import { LANG_CONFIGS } from "../src/bootstrap/tree-sitter-languages.js";
 import {
   buildQueryTextChunks,
   MAX_QUERY_INDEX_TEXT_BYTES,
@@ -124,6 +125,50 @@ describe("prepareQueryIndexFile branches", () => {
     });
     expect(prepared?.sourceRead).toBe(true);
     expect(prepared?.chunks.some((chunk) => chunk.kind === "line")).toBe(true);
+  });
+
+  it("falls back to line chunks when the chunk query cannot run", () => {
+    const language = LANG_CONFIGS.typescript!;
+    const queryText = language.queryText;
+    // The chunker answers a failed query with text chunks; the index keeps one chunk per line instead.
+    language.queryText = "(no_such_node) @chunk.block.x";
+    try {
+      const chunks = buildQueryTextChunks("src/fallback.ts", "const a = 1;\nconst b = 2;\n");
+      expect(chunks.map((chunk) => [chunk.kind, chunk.text])).toEqual([
+        ["line", "const a = 1;"],
+        ["line", "const b = 2;"],
+        ["line", ""],
+      ]);
+    } finally {
+      language.queryText = queryText;
+    }
+  });
+
+  it("keeps a declaration of up to 320 estimated tokens in one search chunk and splits a larger one", () => {
+    // About 270 and 420 estimated tokens.
+    const source = (
+      [
+        ["medium", 25],
+        ["large", 40],
+      ] as const
+    )
+      .map(([name, lines]) =>
+        [
+          `export function ${name}(values: number[]) {`,
+          "  let total = 0;",
+          ...Array.from({ length: lines }, (_, index) => `  total += values[${index}] * 2;`),
+          "  return total;",
+          "}",
+          "",
+        ].join("\n"),
+      )
+      .join("");
+    const chunks = buildQueryTextChunks("src/sizes.ts", source);
+
+    expect(chunks.filter((chunk) => chunk.name === "medium").map((chunk) => [chunk.startLine, chunk.endLine])).toEqual([
+      [1, 29],
+    ]);
+    expect(chunks.filter((chunk) => chunk.name === "large").length).toBeGreaterThan(1);
   });
 
   it("returns null on read/stat errors", async () => {

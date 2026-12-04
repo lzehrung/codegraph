@@ -15,10 +15,9 @@ const definition: LanguageTestDefinition = {
       sourceFile: "less.sample.less",
       exactChunks: [
         { type: "comment", startLine: 1, endLine: 1 },
-        { type: "misc", startLine: 1, endLine: 5 },
+        { type: "misc", startLine: 2, endLine: 5 },
         { type: "rule", startLine: 6, endLine: 12 },
         { type: "rule", startLine: 9, endLine: 11 },
-        { type: "misc", startLine: 12, endLine: 12 },
       ],
     },
   ],

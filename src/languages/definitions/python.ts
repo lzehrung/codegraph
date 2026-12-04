@@ -98,12 +98,13 @@ export const PYTHON_DEF: LanguageDefinition = {
         parentType: "module",
       },
 
-      // Top level assignments
+      // Module-level assignments; an assignment in a class or function belongs to that declaration's chunk.
       {
-        type: "assignment",
+        type: "expression_statement",
         nameQuery:
-          "left: [(identifier) @chunk.name (pattern_list (identifier) @chunk.name) (tuple_pattern (identifier) @chunk.name)]",
+          "(assignment left: [(identifier) @chunk.name (pattern_list (identifier) @chunk.name) (tuple_pattern (identifier) @chunk.name)])",
         captureId: "module_var",
+        parentType: "module",
       },
       {
         type: "type_alias_statement",
@@ -124,6 +125,8 @@ export const PYTHON_DEF: LanguageDefinition = {
       "match_statement",
     ],
     comments: ["comment"],
+    // A decorated function or class chunks with its decorators.
+    wrappers: [{ type: "decorated_definition", field: "definition" }],
   },
   graph: {
     imports: PYTHON_GRAPH_IMPORT_QUERY,

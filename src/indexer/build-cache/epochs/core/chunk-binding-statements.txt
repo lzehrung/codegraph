@@ -1,0 +1,1 @@
+Chunk output changed again (a JavaScript or TypeScript statement that binds several names is one unnamed chunk instead of one per binding, a blank line joins an oversized line only when it fits the line's last piece), so stored search chunks built from the previous chunk output rebuild.

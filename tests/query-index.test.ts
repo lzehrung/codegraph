@@ -3,6 +3,8 @@ import os from "node:os";
 import path from "node:path";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { searchCodegraphWithSession, type AgentSearchResponse } from "../src/agent/search.js";
+import { exploreCodegraphWithSession } from "../src/agent/explore.js";
+import { getCodegraphPacketWithSession } from "../src/agent/packet.js";
 import { summarizeAnalysis } from "../src/analysis-summary.js";
 import { createAgentSession, type AgentProjectSnapshot, type AgentSession } from "../src/agent/session.js";
 import { disposeSessionQueryIndex, ensureSessionQueryIndex } from "../src/agent/query-index/session-store.js";
@@ -221,6 +223,316 @@ describe("persistent query index", () => {
       expect(readChunks()).toEqual(freshChunks);
     },
   );
+
+  it("rebuilds sidecar chunks stored by the previous chunker and matches a cold build", async () => {
+    const root = await createRepo();
+    const fillerMethods = Array.from(
+      { length: 60 },
+      (_, index) => `  filler${index}(value: number) { return value + ${index}; }`,
+    );
+    await fs.writeFile(
+      path.join(root, "src", "service.ts"),
+      [
+        "/** Handles login. */",
+        "@Injectable()",
+        "export class LoginService {",
+        "  login() {",
+        "    const localMarker = 1;",
+        "    return localMarker;",
+        "  }",
+        "",
+        ...fillerMethods,
+        "",
+        "  /** Rotates the zephyrQuota before it expires. */",
+        "  rotateCredential(token: string) {",
+        "    return token.trim();",
+        "  }",
+        "}",
+        "",
+      ].join("\n"),
+    );
+    // The same method name in another file, without the JSDoc words, must never be the answer.
+    await fs.writeFile(
+      path.join(root, "src", "legacy.ts"),
+      [
+        "export class LegacyService {",
+        ...fillerMethods.map((line) => line.replace("filler", "legacy")),
+        "",
+        "  rotateCredential(token: string) {",
+        "    return token.toUpperCase();",
+        "  }",
+        "}",
+        "",
+      ].join("\n"),
+    );
+    const coldSession = createSession(root);
+    const cold = await search(coldSession, root, "LoginService");
+    const coldSnapshot = await coldSession.loadProject();
+    const sidecar = resolveQueryIndexPaths(coldSnapshot.index.cacheRootDir!).sidecar;
+    disposeSessionQueryIndex(coldSession);
+    const readChunks = () => {
+      const database = new SqliteDatabase(sidecar, { readonly: true });
+      try {
+        return database
+          .prepare(
+            `SELECT files.path, chunks.ordinal, chunks.kind, chunks.name, chunks.start_line, chunks.end_line,
+                    chunks.text_start, chunks.text_end, hex(files.chunk_text) AS chunk_text, chunks.normalized_text
+             FROM chunks JOIN files USING (file_id) ORDER BY files.path, chunks.ordinal`,
+          )
+          .all();
+      } finally {
+        database.close();
+      }
+    };
+    const freshChunks = readChunks();
+    const database = new SqliteDatabase(sidecar);
+    // Version 3 is what the previous release stores; its chunks have older boundaries.
+    database.prepare("UPDATE metadata SET value = ? WHERE key = ?").run("3", "chunkerVersion");
+    database.prepare("UPDATE chunks SET kind = 'misc', name = NULL, start_line = 1").run();
+    database.close();
+    expect(readChunks()).not.toEqual(freshChunks);
+
+    const reopenedSession = createSession(root);
+    const reopened = await search(reopenedSession, root, "LoginService");
+    const reopenedSnapshot = await reopenedSession.loadProject();
+    expect(reopenedSnapshot.buildReport?.queryIndex?.sidecarState).toBe("rebuilt");
+    expect(readChunks()).toEqual(freshChunks);
+    expect(comparable(reopened)).toEqual(comparable(cold));
+
+    // The JSDoc words belong to the method chunk. Only chunks of the declaring file match.
+    const jsdocQuery = "zephyrQuota";
+    const chunkHits = <T extends { kind: string }>(results: readonly T[]) =>
+      results.filter((result) => result.kind === "chunk");
+    const hits = chunkHits((await search(reopenedSession, root, jsdocQuery)).results);
+    expect(hits.length).toBeGreaterThan(0);
+    expect([...new Set(hits.map((hit) => hit.file))]).toEqual(["src/service.ts"]);
+    const declarationHit = hits.find((hit) => hit.label === "rotateCredential (src/service.ts)");
+    expect(declarationHit?.handle).toBe("chunk:src%2Fservice.ts:70");
+    const declarationHandle = "chunk:src%2Fservice.ts:70";
+
+    // Explore carries the hit as an anchor and a packet, and resolves both to the declaring file.
+    const explored = await exploreCodegraphWithSession(reopenedSession, { root, query: jsdocQuery });
+    const anchorHandles = chunkHits(explored.anchors).map((anchor) => anchor.handle);
+    expect(anchorHandles).toContain(declarationHandle);
+    expect([...new Set(explored.anchors.map((anchor) => anchor.file))]).toEqual(["src/service.ts"]);
+    const declarationPacket = explored.packets.find((packet) => packet.target === declarationHandle);
+    expect(declarationPacket?.kind).toBe("chunk");
+    expect(declarationPacket?.packet).toMatchObject({
+      target: { kind: "file", file: expect.stringMatching(/src[\\/]service\.ts$/) },
+    });
+    for (const exploredPacket of explored.packets) {
+      expect(exploredPacket.packet).toMatchObject({
+        target: { file: expect.stringMatching(/src[\\/]service\.ts$/) },
+      });
+    }
+    expect(JSON.stringify(explored)).not.toContain("legacy.ts");
+
+    const packet = await getCodegraphPacketWithSession(reopenedSession, { root, target: declarationHandle });
+    expect(packet.kind).toBe("chunk");
+    expect(packet.packet).toMatchObject({
+      target: { kind: "file", file: expect.stringMatching(/src[\\/]service\.ts$/) },
+    });
+    expect(JSON.stringify(packet.packet)).not.toContain("legacy.ts");
+    disposeSessionQueryIndex(reopenedSession);
+  });
+
+  it("rebuilds a sidecar stored by chunker version 5 and answers like a cold build", async () => {
+    const root = await createRepo();
+    await fs.writeFile(
+      path.join(root, "src", "same.ts"),
+      'export const firstHandler = () => "mapleLedger", secondHandler = () => "zephyrLedger";\n',
+    );
+    const coldSession = createSession(root);
+    const cold = await search(coldSession, root, "mapleLedger");
+    const coldSnapshot = await coldSession.loadProject();
+    const sidecar = resolveQueryIndexPaths(coldSnapshot.index.cacheRootDir!).sidecar;
+    disposeSessionQueryIndex(coldSession);
+    const readChunks = () => {
+      const database = new SqliteDatabase(sidecar, { readonly: true });
+      try {
+        return database
+          .prepare(
+            `SELECT files.path, chunks.ordinal, chunks.kind, chunks.name, chunks.start_line, chunks.end_line,
+                    chunks.text_start, chunks.text_end, hex(files.chunk_text) AS chunk_text, chunks.normalized_text
+             FROM chunks JOIN files USING (file_id) ORDER BY files.path, chunks.ordinal`,
+          )
+          .all();
+      } finally {
+        database.close();
+      }
+    };
+    const freshChunks = readChunks();
+    const database = new SqliteDatabase(sidecar);
+    // Version 5 chunked each binding of a multi-binding statement on its own and named it.
+    database.prepare("UPDATE metadata SET value = ? WHERE key = ?").run("5", "chunkerVersion");
+    database
+      .prepare(
+        "UPDATE chunks SET kind = 'function', name = 'firstHandler' WHERE file_id IN (SELECT file_id FROM files WHERE path = 'src/same.ts')",
+      )
+      .run();
+    database.close();
+    expect(readChunks()).not.toEqual(freshChunks);
+
+    const reopenedSession = createSession(root);
+    const reopened = await search(reopenedSession, root, "mapleLedger");
+    const reopenedSnapshot = await reopenedSession.loadProject();
+    expect(reopenedSnapshot.buildReport?.queryIndex?.sidecarState).toBe("rebuilt");
+    expect(readChunks()).toEqual(freshChunks);
+    expect(comparable(reopened)).toEqual(comparable(cold));
+    const hits = reopened.results.filter((result) => result.kind === "chunk");
+    expect(hits.map((hit) => hit.label)).toEqual(["src/same.ts:1"]);
+    disposeSessionQueryIndex(reopenedSession);
+  });
+
+  it("searches a statement that binds several names as one unlabeled chunk, and a comment inside it apart, after a disk reopen", async () => {
+    const root = await createRepo();
+    await fs.writeFile(
+      path.join(root, "src", "same.ts"),
+      'export const firstHandler = () => "mapleLedger", secondHandler = () => "zephyrLedger";\n',
+    );
+    await fs.writeFile(
+      path.join(root, "src", "bindings.ts"),
+      "export const alpha = 1,\n  /** orbitalBeacon identifies this handler. */\n  zulu = () => 2;\n",
+    );
+    await fs.writeFile(
+      path.join(root, "src", "functions.ts"),
+      [
+        "export function outer() {",
+        "  const nestedArrow = (n: number) => n * 2;",
+        "  return nestedArrow(1);",
+        "}",
+        "",
+      ].join("\n"),
+    );
+    const coldSession = createSession(root);
+    await search(coldSession, root, "mapleLedger");
+    disposeSessionQueryIndex(coldSession);
+
+    const session = createSession(root);
+    const chunkHits = async (query: string) =>
+      (await search(session, root, query)).results.filter((result) => result.kind === "chunk");
+    const statement = 'export const firstHandler = () => "mapleLedger", secondHandler = () => "zephyrLedger";';
+    const statementHandle = "chunk:src%2Fsame.ts:1";
+
+    // Each binding's text finds the statement, labeled by its file and line, never by the other binding's name.
+    for (const query of ["mapleLedger", "zephyrLedger"]) {
+      const hits = await chunkHits(query);
+      expect(hits.map((hit) => [hit.label, hit.handle])).toEqual([["src/same.ts:1", statementHandle]]);
+      expect(hits[0]?.evidence.map((evidence) => evidence.snippet)).toContain(statement);
+    }
+    expect((await session.loadProject()).buildReport?.queryIndex?.sidecarState).toBe("hit");
+
+    // The comment before the second binding is a chunk of its own, not part of the first binding.
+    const commentHandle = "chunk:src%2Fbindings.ts:2";
+    const beacon = await chunkHits("orbitalBeacon");
+    expect(beacon.map((hit) => [hit.label, hit.handle])).toEqual([["src/bindings.ts:2", commentHandle]]);
+    expect(beacon[0]?.evidence.map((evidence) => evidence.snippet)).toContain(
+      "/** orbitalBeacon identifies this handler. */",
+    );
+
+    // A function-valued local stays in its function's chunk.
+    const local = await chunkHits("nestedArrow");
+    expect(local.map((hit) => [hit.label, hit.handle])).toEqual([
+      ["outer (src/functions.ts)", "chunk:src%2Ffunctions.ts:1"],
+    ]);
+
+    // Explore carries the same chunk as its anchor and packet; the packet resolves to the file and its bindings.
+    for (const [query, label, handle, file, symbols] of [
+      ["zephyrLedger", "src/same.ts:1", statementHandle, "src/same.ts", ["firstHandler", "secondHandler"]],
+      ["orbitalBeacon", "src/bindings.ts:2", commentHandle, "src/bindings.ts", ["alpha", "zulu"]],
+    ] as const) {
+      const explored = await exploreCodegraphWithSession(session, { root, query });
+      const anchors = explored.anchors.filter((anchor) => anchor.kind === "chunk");
+      expect(anchors.map((anchor) => [anchor.label, anchor.handle])).toEqual([[label, handle]]);
+      expect(explored.packets.find((packet) => packet.target === handle)?.kind).toBe("chunk");
+      const packet = await getCodegraphPacketWithSession(session, { root, target: handle });
+      expect(packet.kind).toBe("chunk");
+      expect(packet.packet).toMatchObject({
+        target: { kind: "file", file },
+        symbols: symbols.map((name) => expect.objectContaining({ name })),
+      });
+    }
+    disposeSessionQueryIndex(session);
+  });
+
+  it("searches a statement that binds names by destructuring as one unlabeled chunk, and a comment inside it apart, after a disk reopen", async () => {
+    const root = await createRepo();
+    await fs.writeFile(
+      path.join(root, "src", "object-pattern.ts"),
+      [
+        'export const lantern = () => "cedarplinth",',
+        "  /** summitquartz identifies the object pattern. */",
+        "  { spare } = { spare: 2 };",
+        "",
+      ].join("\n"),
+    );
+    await fs.writeFile(
+      path.join(root, "src", "array-pattern.js"),
+      [
+        'export const kestrel = () => "birchtundra",',
+        "  /** harboropal identifies the array pattern. */",
+        "  [spare] = [3];",
+        "",
+      ].join("\n"),
+    );
+    // The first bindings' names as single declarations: only these keep a name.
+    await fs.writeFile(
+      path.join(root, "src", "decoy.ts"),
+      'export const lantern = () => "ottersaddle";\nexport const kestrel = () => "falconmarble";\n',
+    );
+    const coldSession = createSession(root);
+    await search(coldSession, root, "summitquartz");
+    disposeSessionQueryIndex(coldSession);
+
+    const session = createSession(root);
+    const chunkHits = async (query: string) =>
+      (await search(session, root, query)).results.filter((result) => result.kind === "chunk");
+    const cases = [
+      ["summitquartz", "src/object-pattern.ts", "/** summitquartz identifies the object pattern. */"],
+      ["harboropal", "src/array-pattern.js", "/** harboropal identifies the array pattern. */"],
+    ] as const;
+
+    // The comment before the destructured binding is a chunk of its own, not a label of the first binding.
+    for (const [query, file, comment] of cases) {
+      const hits = await chunkHits(query);
+      expect(
+        hits.map((hit) => [hit.label, hit.handle]),
+        query,
+      ).toEqual([[`${file}:2`, `chunk:${encodeURIComponent(file)}:2`]]);
+      expect(
+        hits[0]?.evidence.map((evidence) => evidence.snippet),
+        query,
+      ).toContain(comment);
+    }
+    expect((await session.loadProject()).buildReport?.queryIndex?.sidecarState).toBe("hit");
+
+    // The statement is one chunk labeled by its file and line; the same name as a single declaration keeps its label.
+    for (const [query, file, decoyLabel] of [
+      ["cedarplinth", "src/object-pattern.ts", undefined],
+      ["birchtundra", "src/array-pattern.js", undefined],
+      ["lantern", "src/object-pattern.ts", "lantern (src/decoy.ts)"],
+      ["kestrel", "src/array-pattern.js", "kestrel (src/decoy.ts)"],
+    ] as const) {
+      const labels = (await chunkHits(query)).map((hit) => hit.label).sort();
+      expect(labels, query).toEqual([...(decoyLabel ? [decoyLabel] : []), `${file}:1`].sort());
+    }
+
+    // Explore carries the comment as the anchor and packet, and the packet resolves to the file.
+    for (const [query, file] of cases) {
+      const handle = `chunk:${encodeURIComponent(file)}:2`;
+      const explored = await exploreCodegraphWithSession(session, { root, query });
+      const anchors = explored.anchors.filter((anchor) => anchor.kind === "chunk");
+      expect(
+        anchors.map((anchor) => [anchor.label, anchor.handle]),
+        query,
+      ).toEqual([[`${file}:2`, handle]]);
+      expect(explored.packets.find((packet) => packet.target === handle)?.kind, query).toBe("chunk");
+      const packet = await getCodegraphPacketWithSession(session, { root, target: handle });
+      expect(packet.kind, query).toBe("chunk");
+      expect(packet.packet, query).toMatchObject({ target: { kind: "file", file } });
+    }
+    disposeSessionQueryIndex(session);
+  });
 
   it("reports both candidate files and candidate chunks for sidecar searches", async () => {
     const root = await createRepo();

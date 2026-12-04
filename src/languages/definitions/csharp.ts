@@ -91,6 +91,16 @@ export const CSHARP_DEF: LanguageDefinition = {
         captureId: "method",
       },
       {
+        type: "constructor_declaration",
+        nameQuery: "name: (identifier) @chunk.name",
+        captureId: "constructor",
+      },
+      {
+        type: "property_declaration",
+        nameQuery: "name: (identifier) @chunk.name",
+        captureId: "property",
+      },
+      {
         type: "namespace_declaration",
         nameQuery: "name: (identifier) @chunk.name",
         captureId: "namespace",

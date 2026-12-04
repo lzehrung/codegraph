@@ -294,7 +294,7 @@ impl QuerySet {
             if !self.is_active(kind) {
                 continue;
             }
-            let matches = collect_matches(source, root, self.alone(kind)?);
+            let matches = collect_matches(source, root, self.alone(kind)?, None);
             *results_for(&mut results, kind) = matches;
         }
         Ok(results)
@@ -450,7 +450,7 @@ fn run_merged(
             let captures = query_match
                 .captures()
                 .iter()
-                .map(|capture| capture_to_object(source, capture, capture_names))
+                .map(|capture| capture_to_object(source, capture, capture_names, true))
                 .collect();
             results_for(&mut results, route.kind).push(NativeMatch {
                 pattern_index: (pattern_index - route.pattern_range.start) as u32,

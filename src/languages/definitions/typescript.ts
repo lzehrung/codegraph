@@ -3,14 +3,18 @@ import { registerLanguage } from "../registry.js";
 import { ECMASCRIPT_IDENTIFIER_VALIDATION } from "./ecmascript-imports.js";
 import { classifyByParentType, nodeTypeIn } from "./shared.js";
 import {
+  ECMASCRIPT_BINDING_STATEMENTS,
   ECMASCRIPT_BLOCK_SCOPE_TYPES,
+  ECMASCRIPT_CALLBACKS,
   ECMASCRIPT_CONTROL_SPLIT_POINTS,
   ECMASCRIPT_CORE_FUNCTION_BLOCKS,
   ECMASCRIPT_DECLARATION_NAME_PARENTS,
   ECMASCRIPT_FUNCTION_SCOPE_TYPES,
   ECMASCRIPT_MODULE_VAR_BLOCKS,
+  ECMASCRIPT_EXPORT_WRAPPER,
   ECMASCRIPT_REFERENCE_BLOCK_PRIORITIES,
   ecmaReferenceSpelling,
+  ecmaScriptFunctionFieldBlock,
   isEcmaScriptTypeOnlyStatement,
 } from "./js-family.js";
 
@@ -35,7 +39,9 @@ const TYPESCRIPT_CLASS_BLOCK = {
 const BASE_STRUCTURE = {
   blocks: [
     TYPESCRIPT_CLASS_BLOCK,
+    { ...TYPESCRIPT_CLASS_BLOCK, type: "abstract_class_declaration" },
     ...ECMASCRIPT_CORE_FUNCTION_BLOCKS.filter((block) => block.type !== "class_declaration"),
+    ecmaScriptFunctionFieldBlock("public_field_definition", "name"),
     // TS Specifics
     {
       type: "interface_declaration",
@@ -54,25 +60,28 @@ const BASE_STRUCTURE = {
     },
     {
       type: "internal_module",
-      nameQuery: "name: (identifier) @chunk.name body: (statement_block) @chunk.block.namespace",
+      nameQuery: "name: (identifier) @chunk.name body: (statement_block)",
       captureId: "namespace",
     },
     {
       type: "module",
-      nameQuery: "name: [ (identifier) (string) ] @chunk.name body: (statement_block) @chunk.block.namespace",
+      nameQuery: "name: [ (identifier) (string) ] @chunk.name body: (statement_block)",
       captureId: "namespace",
     },
 
-    // Data
-    { type: "object", captureId: "data" },
-
-    // Top level vars
+    // Top level vars. Object literals and JSX elements are expressions, not declarations, so they get no chunk.
     ...ECMASCRIPT_MODULE_VAR_BLOCKS.map((block) =>
       block.type === "import_statement" ? { ...block, parentType: "program" as const } : block,
     ),
   ],
   splitPoints: [...ECMASCRIPT_CONTROL_SPLIT_POINTS, "switch_case", "switch_default"],
   comments: ["comment"],
+  // `declare` belongs to the declaration it modifies, as `export` does.
+  wrappers: [ECMASCRIPT_EXPORT_WRAPPER, { type: "ambient_declaration" }],
+  // Member decorators are siblings of the member in a class body.
+  leading: ["decorator"],
+  callbacks: ECMASCRIPT_CALLBACKS,
+  bindingStatements: ECMASCRIPT_BINDING_STATEMENTS,
 };
 
 const BASE_GRAPH = {
@@ -262,14 +271,7 @@ registerLanguage(TYPESCRIPT_DEF);
 export const TSX_DEF: LanguageDefinition = {
   id: "tsx",
   extensions: [".tsx"],
-  structure: {
-    ...BASE_STRUCTURE,
-    blocks: [
-      ...BASE_STRUCTURE.blocks,
-      { type: "jsx_element", captureId: "jsx" },
-      { type: "jsx_self_closing_element", captureId: "jsx" },
-    ],
-  },
+  structure: BASE_STRUCTURE,
   graph: BASE_GRAPH,
   supportsExportFromReferences: true,
   ...BASE_HELPERS,
