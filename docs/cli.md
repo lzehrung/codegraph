@@ -38,7 +38,7 @@ Default workflow:
 
 ## Cache location
 
-Index caches store project-relative paths, so a cache can be moved with its project. Cache selection precedence is `--cache-dir`, `CODEGRAPH_CACHE_DIR`, `cache.location` in project config (then user config), repository metadata, then the project root. `cache.location` accepts `project`, `repo`, `user`, or an absolute path; `--root` remains the project scope boundary. A configured anchor (`--cache-dir`, `CODEGRAPH_CACHE_DIR`, or an absolute `cache.location`) that resolves to the home directory or a filesystem root is rejected with an error instead of being used.
+[Caching and graphs](./caching-and-graphs.md#cache-location) lists the cache directory that each `--cache-dir`, `CODEGRAPH_CACHE_DIR`, and `cache.location` setting selects.
 
 ## Native runtime
 
@@ -46,13 +46,11 @@ The CLI requires the native Tree-sitter addon; [Installation](./installation.md#
 
 ## Index and cache guidance
 
-Current-state, index-backed commands validate freshness automatically and default to the on-disk cache. The first query for a project may build the index; after one second, progress is written to stderr with a continuing heartbeat, leaving JSON stdout parseable. A cold or incompatible rebuild advances through source discovery, Git listing or filesystem scan, ignore-file listing, metadata discovery, and counted path checks when a total is known, then starts build progress. Later commands with the same `--root`, discovery configuration, graph options, and compatible build options reuse disk state under `.codegraph/cache/index-v1`, updating incrementally when files changed and rebuilding when compatibility cannot be proven.
+Current-state, index-backed commands validate freshness automatically. The first query for a project may build the index; after one second, progress is written to stderr with a continuing heartbeat, leaving JSON stdout parseable. A cold or incompatible rebuild advances through source discovery, Git listing or filesystem scan, ignore-file listing, metadata discovery, and counted path checks when a total is known, then starts build progress.
 
-`codegraph index` and `codegraph sync` prewarm or repair that state; they are not prerequisites for `deps`, `refs`, `inspect`, `impact`, `review`, or any other current-state query. Artifact production (`graph`, `artifact`), lifecycle commands, and historical comparisons (`drift`, `graph-delta`) keep explicit build and range semantics instead.
+`codegraph index` and `codegraph sync` prewarm or repair the cache; they are not prerequisites for `deps`, `refs`, `inspect`, `impact`, `review`, or any other current-state query. `codegraph init` is optional lifecycle metadata plus cache warmup; query commands do not require `.codegraph/manifest.json`. [Caching and graphs](./caching-and-graphs.md#cache-by-command) lists the default cache mode of each command, the `--cache`, `--cache-dir`, `--cache-strict`, and `--cache-verify` flags, what each command reads and writes, and what makes the cache stale.
 
-Use `--cache disk` for reuse across CLI processes, `--cache memory` for reuse within one process, and `--cache off` for a deliberate cold run. Disk cache needs the Node.js version in [Installation](./installation.md#requirements); without it, disk cache is disabled after one warning. `--cache-verify` validates manifest entries before reuse and `--cache-strict` adds content hashing plus full rediscovery; both trade speed for certainty when cache or manifest state is in use. With `--cache off`, there is no reusable state to validate, so `--cache-strict` has no effect. `codegraph init` is optional lifecycle metadata plus cache warmup; query commands do not require `.codegraph/manifest.json`.
-
-Lifecycle exceptions (`src/cli/options.ts` `LIFECYCLE_BUILD_OPTIONS` / `STATUS_BUILD_*`): `init`/`status`/`sync` omit `--cache` because they always use the disk cache path. `status` also omits `--cache-verify`, `--progress`, `--no-progress`, `--workers`, and `--threads` because it only hashes config/build options and lists project files for signature hashing (no index build).
+`init`, `status`, and `sync` do not accept `--cache`. `status` also rejects `--cache-verify`, `--progress`, `--no-progress`, `--workers`, and `--threads`, because it builds no index.
 
 Keep `--root` stable for repeat queries. Use `--progress` for immediate redirected progress logs, `--no-progress` to suppress feedback, and `codegraph doctor` or `--report` when backend or cache behavior needs diagnosis.
 
@@ -88,7 +86,7 @@ Commands that scan a project read `codegraph.config.json` from `--root` when it 
 - `--no-gitignore` overrides `useGitignore`.
 
 Config globs and one-off CLI globs apply at different layers. `codegraph.config.json` globs are durable and project-root-relative. CLI scan-root globs are additive for a single command and are evaluated relative to each active scan root. `--no-gitignore` disables `.gitignore` filtering for that command only; it does not change config.
-Configured language extensions automatically extend discovery for matching files and participate in cache compatibility checks. Reusing a project root lets commands share compatible index and graph entries when the file signatures, config, graph options, and relevant build options still match. Changing `--root`, changing discovery or language-extension config, or changing graph options creates a different reuse boundary. Child include-root scans can reuse project-root cache entries, but command summaries and follow-up commands stay scoped to the selected include roots.
+Configured language extensions automatically extend discovery for matching files. A different `--root` uses a different [cache directory](./caching-and-graphs.md#cache-location), and [What makes the cache stale](./caching-and-graphs.md#what-makes-the-cache-stale) lists how discovery, language-extension, and graph option changes affect cache reuse. Child include-root scans can reuse project-root cache entries, but command summaries and follow-up commands stay scoped to the selected include roots.
 
 ## Core commands
 
@@ -190,7 +188,7 @@ Config validation can perform Git discovery first and share its results with lat
 - `init` creates `.codegraph/manifest.json`, warms the existing disk cache through the index build path, and is idempotent when the manifest is current. Use `--force` to rebuild and overwrite the manifest metadata.
 - `init` and `sync --init` in a Git subdirectory warm the cache at that project's new manifest anchor, so later `sync` and query commands reuse it. Explicit cache settings still take precedence, and existing caches elsewhere are left in place.
 - In a Git worktree, `init` first checks Git's effective ignore policy for `.codegraph/manifest.json`. If it is untracked and not already ignored by root/parent rules, negations, `.git/info/exclude`, or global excludes, it appends the missing `.codegraph/` rule to the resolved project root's `.gitignore`; use `--no-update-gitignore` to opt out. Existing legacy `.codegraph-cache/` rules are retained and recognized.
-- The disk cache lives under `.codegraph/cache/index-v1`; an existing `.codegraph-cache/` directory migrates automatically on the next run.
+- [Caching and graphs](./caching-and-graphs.md#cache-location) gives the disk cache location and the migration of an earlier `.codegraph-cache/` directory.
 - A tracked manifest is left tracked and the ignore policy is unchanged. Non-Git projects remain supported without creating `.gitignore`, and directory or symlink `.gitignore` paths fail before manifest creation with guidance to replace the path or opt out.
 - `status` reports whether lifecycle metadata exists, last sync time, then/current file counts, per-file content drift (files changed even when counts match, e.g. edits in place or N files swapped for N others), config/build-option drift, analysis label, and the suggested next command. Use `--json` for `schemaVersion: 1`.
 - `sync` refreshes the manifest after edits and requires an initialized project unless `--init` is passed. `sync --init` performs the same ignore preparation and accepts `--no-update-gitignore`; ordinary `sync` never changes ignore policy.
@@ -675,7 +673,7 @@ node ./dist/cli.js links --verbose
 
 ### Impact, review, and graph delta
 
-`impact` loads current repository state automatically, like `search`/`orient`/`inspect`/`review`, so its `--base`/`--head` range never becomes index invalidation input; pass `--cache off` to force a full rebuild for a single invocation. `graph-delta` and `drift` keep revision-range semantics and are not current-state queries.
+`impact` loads current repository state automatically, like `search`/`orient`/`inspect`/`review`, so its `--base`/`--head` range never becomes index invalidation input; pass `--cache off` to force a full rebuild for a single invocation. `drift` builds and compares both sides. `graph-delta` compares the edges that the last disk build recorded with the working tree, and its range only selects the files to compare; see [Graph delta](./caching-and-graphs.md#graph-delta).
 
 Human-readable `impact`, `--compact`, and MCP `impact` apply request-wide analysis budgets by default so large diffs stay useful accelerants instead of timing out. Prefer ranking-aware partial results with exact omit counts in `diagnostics` over unbounded compute. Library callers leave budgets unset for unlimited analysis unless they opt in.
 
@@ -750,7 +748,7 @@ codegraph review --base origin/main --head HEAD
 codegraph review
 codegraph review --base origin/main --head HEAD --duplicates impacted
 
-# File-level graph delta between revisions
+# File-level edge delta: the last disk build's edges against the working tree, for the files the range changed
 codegraph graph-delta --git-base origin/main --git-head HEAD --json > graph-delta.json
 ```
 
@@ -877,9 +875,10 @@ After installing or updating codegraph, restart or reload each MCP client so it 
 
 ## Incremental git-scoped runs
 
-Use `--changed-since <ref>` or `--git-base <ref> [--git-head <ref>]` with `graph` and `index` to limit processing to the files reported by `git diff`.
+Use `--changed-since <ref>` or `--git-base <ref> [--git-head <ref>]` with `graph` and `index` to select the files that `git diff` reports:
 
-The CLI pipes that file list into `buildProjectIndexFromFiles`, so unchanged files are skipped entirely when you are reviewing a PR.
+- `index`, plain `graph` (Mermaid, DOT, JSON), and `graph --symbols`, `--symbols-only`, or `--symbols-detailed` process only those files. `index` and the symbol outputs index them with `buildProjectIndexFromFiles`; plain `graph` collects their file edges without an index.
+- `graph --sqlite` updates the whole project index with those files as the changed ones, then replaces the rows of the changed and deleted files in an existing SQLite file, or writes a new file.
 
 `--git-head` accepts normal revisions plus the same worktree sentinels used by git-provider impact: `WORKTREE` compares the base revision to staged and unstaged tracked-file changes, while `STAGED` and `INDEX` compare the base revision to the current index.
 

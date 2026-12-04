@@ -12,7 +12,7 @@ codegraph turns source files into a resolved dependency graph and a semantic ind
 
 The native addon is required for Tree-sitter parsing and queries. TypeScript code owns discovery, normalization, resolution, graph assembly, semantic operations, and output.
 
-The first index-backed question, such as `codegraph explore "..." --root .`, may discover, parse, resolve, and persist a cold index. Interactive progress goes to stderr; later compatible queries reuse the project-root cache and only rebuild or update work invalidated by file, configuration, or option changes.
+The first index-backed question, such as `codegraph explore "..." --root .`, may discover, parse, resolve, and persist a cold index. Interactive progress goes to stderr; later compatible queries reuse the [disk cache](./caching-and-graphs.md) and only rebuild or update work invalidated by file, configuration, or option changes.
 
 CLI stdio MCP processes bridge requests to a compatible owner per physical project root. The owner holds the session, worker pool and watcher; the existing verified HTTP lifecycle coordinates startup and detects incompatible configuration or runtime code. An explicit workspace routes to those same per-project owners without building a parent-root graph. Library sessions remain caller-owned.
 
@@ -62,7 +62,7 @@ Extraction produces raw module specifiers. Resolution then turns them into graph
 
 An index build answers the file, directory, and real-path questions of resolution through one cache that lives for that build, so the next build sees a file created in between. The cache lists a directory once the build probes it for more than a few names and reads each answer from the listing as `stat` or `realpath` would on that volume, including its case rules; a symbolic link, a directory it cannot list, or a name it cannot match with certainty still goes to the file system. A resolution is cached by the importer's directory for a relative specifier, and by the tsconfig `baseUrl` and `paths` for a bare one, not by importer file. Python imports keep the same build lifetime: a build resolves each module once per importing directory, lists each package directory once to find submodules, and reads the names each package `__init__.py` binds once.
 
-The resulting file nodes and typed edges are stored with forward and reverse adjacency indexes. That graph powers `graph`, `deps`, `rdeps`, `path`, `cycles`, unresolved-import checks, and the dependency portion of higher-level analysis. Mermaid, DOT, JSON, and SQLite are output views of the same graph model.
+The resulting file nodes and typed edges are stored with forward and reverse adjacency indexes. [Caching and graphs](./caching-and-graphs.md#graphs) lists the graphs built from the index, how each one updates after an edit, and the commands that read it. Mermaid, DOT, JSON, and SQLite are output views of the same graph model.
 
 For JavaScript, TypeScript, and TSX files using `angular.module(...)`, the index stores only each file's AngularJS registrations and references. Graph assembly resolves controller and dependency-injection names against registrations across all indexed files and resolves `templateUrl` paths then; cold builds, incremental updates, and `collectGraph` over the whole project therefore produce the same heuristic edges. A changed or deleted registration updates existing references without re-extracting their unchanged modules, and those framework edges are derived from module facts rather than retained in per-file manifest edges.
 
@@ -113,13 +113,9 @@ Impact maps changed symbols to resolved references and reverse dependencies. Sev
 
 ## Cache and session behavior
 
-Caching avoids repeated work; it does not change extraction, resolution, or output order. Files, modules, and graph edges are ordered by file path in UTF-16 code-unit order (uppercase before lowercase), the same for cold, `memory`, and `disk` builds. The `disk` cache lists the files in its manifest, snapshot, and Bloom-filter files in that order too, so two builds of one tree write the same bytes.
+[Caching and graphs](./caching-and-graphs.md) lists the cache modes and location, each cache file and what makes it stale, the cache that each command uses, the graphs, and session freshness. This section explains how an update finds changed files and decides which modules to extract again.
 
-- `off` runs cold.
-- `memory` reuses parsed work in one process.
-- `disk` persists parsed files and an incremental graph under `.codegraph/cache/index-v1`. The index `manifest.json` is compact JSON; pretty-printed files from earlier versions still load. A disk load resolves and confines each distinct stored path once per cache artifact (manifest, project snapshot, module rows), with the same results and errors as resolving every occurrence.
-
-Disk loads reuse unchanged files and update changed ones. Codegraph validates file, configuration, build, and available Git state before reuse; incompatible or corrupt data is rebuilt. Strict mode hashes content, while non-strict mode accepts the documented metadata speed tradeoff. Graph resolution options (`--resolve-node-modules`, `--resolution-hint`, and `graph.resolutionHints`) are part of that validated state, so changing them invalidates cached modules and edges instead of mixing resolutions from different runs.
+Caching avoids repeated work; it does not change extraction, resolution, or output order. Files, modules, and graph edges are ordered by file path in UTF-16 code-unit order (uppercase before lowercase), the same for cold, `memory`, and `disk` builds. The `disk` cache lists the files in its manifest, snapshot, and Bloom-filter files in that order too, so two builds of one tree write the same bytes. A disk load resolves and confines each distinct stored path once per cache artifact (manifest, project snapshot, module rows), with the same results and errors as resolving every occurrence.
 
 `buildProjectIndexIncremental` records indexed or discovery-matching tracked paths that differ from its commit, or from Git's empty tree before the first commit. A manifest rewrite takes a fresh Git diff after file reads; clean recorded state skips signature blob listings, while missing or invalid dirty-path metadata falls back to tracked blob reconciliation. Direct disk/memory builds and whole-project agent sessions refresh restored modules and importers; arbitrary file-list builds do not retire rows outside their scope. `listChangedFiles` confines Git changes to the requested project root, including nested roots and directory aliases.
 
@@ -146,8 +142,6 @@ Known limits:
 
 Index builds are not atomic filesystem snapshots. If files change during a build, repeat the update.
 
-Module and graph cache identities also include effective TypeScript `baseUrl`/`paths` (including `extends`) and workspace package names, locations, `main`, and `exports`. These inputs are checked even when `resolveNodeModules` is disabled, so configuration-only changes cannot leave cached import targets on the old files. Unchanged resolution inputs still permit reuse.
-
 C#, Java, and Kotlin builds prepare per-file facts before resolving imports:
 
 - Native workers reuse each indexed file's extraction tree for namespace and package facts.
@@ -157,14 +151,7 @@ C#, Java, and Kotlin builds prepare per-file facts before resolving imports:
 
 `buildProjectIndex`, `buildProjectIndexFromFiles`, and `buildProjectIndexIncremental` apply the same 8 MiB limit to C# scan candidates with workers on or off, including ignored files and files outside an explicit list. An oversized candidate leaves C# alias and static-using type lookups partial.
 
-The detailed symbol graph that `callers`, `callees`, `supertypes`, `subtypes`, `explain`, `packet get`, `rename-preview`, `refactor-plan`, and `artifact build` read persists beside them as `detailed-symbol-graph.bin`, a compressed binary file of typed columns that holds each file once as a project-relative path. A load builds the graph without parsing source: it checks a SHA-256 of the whole file, header and payload, then the project snapshot identity and the implementation fingerprint, then rebases each file once and checks that the index holds it and that it lies inside the project root, not once per symbol and edge. No step builds the graph as one text string, so a graph of millions of edges persists. A changed project, configuration, or build, a damaged file (a byte changed anywhere in it), or an earlier format rebuilds the graph, and the earlier `detailed-symbol-graph.json` is ignored and removed by the next write.
-
-Inside a long-lived session (`createAgentSession()`, the MCP server) with a `memory` or `disk` cache, a rebuild after an edit reuses the detailed graph's per-file work. Each file's part of the build records what it read from other files: their module facts and syntax, the names it looked up in shared tables, and the disk paths it probed. The next build runs again only the files whose recorded inputs changed, then reruns the cross-file phase, so the served graph equals a full build of the same index.
-
-- This applies when every indexed file is TypeScript, TSX, JavaScript, a Vue or Svelte component, or Python. Files the detailed passes skip (styles, markup, documentation, SQL, Terraform, JSON) do not count; a file in any other language keeps the project on full builds for now.
-- Any doubt builds in full: the session's first build, a changed project manifest or `codegraph.config.json`, a file whose answer could depend on earlier queries (an `export *` cycle), a reused file that lacks a fact the cross-file phase needs, or a failed incremental build.
-- One-shot CLI commands, request-scoped tool calls, lifecycle commands, and `cache: "off"` sessions record nothing and always build in full. A session that loaded the graph from `detailed-symbol-graph.bin` has no file parts to reuse until it builds once, so its first build after an edit is a full one.
-- The kept parts stay in memory for the session's lifetime: about 50-60 MiB on Django (about 3,500 files). A `cache: "off"` session keeps none.
+[Caching and graphs](./caching-and-graphs.md#detailed-symbol-graph) describes `detailed-symbol-graph.bin` and how a long-lived session rebuilds the detailed symbol graph incrementally.
 
 A cached module is keyed by its own content, but its import targets depend on other files. A warm build extracts a module again when:
 
@@ -196,13 +183,7 @@ Declaration-based imports name a package, namespace, or module, not a file:
 - Without a manifest, the rows of the previous build show removed or rewritten declarations.
 - A build deletes the cache row of each stale importer before it extracts the importer again. A failed extraction or cache write then cannot leave a row that a later build reuses. If a disk row cannot be deleted, the build keeps the previous manifest, so the next build finds the same stale importer.
 - A manifest-less full-discovery build also deletes the rows of confirmed-deleted files, so the next unchanged build is fully warm. A build over an explicit file list keeps them, because an importer outside the list still needs them.
-- A `memory` cache evicts payloads past 5,000 entries. The old declarations are also unknown when the previous row of a changed file cannot be decoded. The affected importers then re-resolve until a complete build restores the rows.
-
-Existing `.codegraph-cache/` directories migrate automatically to `.codegraph/cache/` on the next run.
-
-Disk search can also store normalized source and chunk text in SQLite, with two trigram indexes over it: the normalized text, and the same text without spaces, so a term that spans word boundaries is an index lookup, not a scan of every chunk. Each file's chunk text is one compressed block: ranking reads only the normalized text, and a search decompresses chunk text only for the snippets of the results it returns. A sidecar from an earlier schema version is emptied on first use and rebuilt from source, never read in its old layout. Treat that cache as sensitive derived source data; use `--cache off` to avoid it and stop codegraph before deletion.
-
-Long-lived sessions reuse only compatible state and refresh on drift. An MCP server checks drift for index-backed tool calls with a Git listing and a metadata read of every indexed file, reusing a result for up to 5 seconds. On Windows with a local project root, its file watcher stands in for that check while it reports no change since the last check or rebuild that found the snapshot current; an event for an indexed file whose size and modification time are unchanged does not count. The check still runs at least once a minute for what the watcher cannot see. `codegraph init` can warm the disk cache, but index-backed commands do not require lifecycle initialization.
+- The old declarations are unknown when the `memory` cache evicted the previous row of a changed file ([limit](./caching-and-graphs.md#cache-modes-and-flags)), or when that row cannot be decoded. The affected importers then re-resolve until a complete build restores the rows.
 
 ## Performance choices
 
@@ -232,6 +213,7 @@ Test the smallest layer that owns a change, then add a small end-to-end fixture 
 ## Related docs
 
 - [CLI reference](./cli.md)
+- [Caching and graphs](./caching-and-graphs.md)
 - [Library API](./library-api.md)
 - [Agent workflows](./agent-workflows.md)
 - [Vectorless search](./search.md)
