@@ -49,6 +49,7 @@ No Node.js or npm? Use the standalone installers described in [Installation](./d
 - [Limits and tradeoffs](#limits-and-tradeoffs)
 - [Documentation](./docs)
   - [CLI](./docs/cli.md)
+  - [Caching and graphs](./docs/caching-and-graphs.md)
   - [Publishing](./PUBLISHING.md)
 - [Development](#development)
 
@@ -298,7 +299,7 @@ codegraph follows a single analysis pipeline:
 4. Build forward and reverse dependency indexes plus a semantic symbol index.
 5. Reuse those indexes for navigation, exploration, impact, review, and exports.
 
-Disk caching avoids repository-wide source reads on exact warm text-search hits. [How it works](./docs/how-it-works.md#cache-and-session-behavior) covers caching, native failure reporting, and performance choices.
+Disk caching avoids repository-wide source reads on exact warm text-search hits. [Caching and graphs](./docs/caching-and-graphs.md) lists the cache and graphs that each command uses; [How it works](./docs/how-it-works.md#cache-and-session-behavior) covers incremental updates, native failure reporting, and performance choices.
 
 ## Limits and tradeoffs
 
