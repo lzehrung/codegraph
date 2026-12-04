@@ -1,6 +1,7 @@
 import fsp from "node:fs/promises";
 import path from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
+import { createAgentSession, type AgentProjectSnapshot } from "../src/agent/session.js";
 import {
   buildProjectIndex,
   buildProjectIndexIncremental,
@@ -9,8 +10,14 @@ import {
   type ImportBinding,
   type ProjectIndex,
 } from "../src/index.js";
+import {
+  projectSnapshotFilesSignature,
+  signProjectIndexSnapshot,
+} from "../src/indexer/build-cache/project-snapshot.js";
+import { DETAILED_SYMBOL_GRAPH_SNAPSHOT_FILENAME } from "../src/indexer/build-cache/detailed-graph-snapshot.js";
 import { normalizePath } from "../src/util/paths.js";
 import { createTempRootRegistry } from "./helpers/filesystem.js";
+import { coldSnapshot } from "./helpers/warm-builds.js";
 import { columnOf } from "./languages/callable-consumer-fixtures.js";
 
 const roots = createTempRootRegistry();
@@ -268,4 +275,244 @@ describe("warm builds rebind a Python `from pkg import name` like a cold build",
       expect((await warmMatchingCold(warm, root)).bindings["user.py"]).toEqual(["named b <- ns -> ns"]);
     },
   );
+});
+
+describe("warm builds and a Python module no listing names", () => {
+  const FILES = {
+    ".gitignore": "pkg/hidden.py\npkg/hiddenpkg/\n",
+    "pkg/__init__.py": "from .core import Engine\n",
+    "pkg/core.py": "class Engine:\n    pass\n",
+    "user.py": [
+      "from pkg import hidden",
+      "from pkg import hiddenpkg",
+      "",
+      "",
+      "def use():",
+      "    return hidden.run() + hiddenpkg.go()",
+      "",
+    ].join("\n"),
+    "other.py": "def other():\n    return 1\n",
+  };
+  const IGNORED = {
+    "pkg/hidden.py": "def run():\n    return 1\n",
+    "pkg/hiddenpkg/__init__.py": "def go():\n    return 1\n",
+  };
+  const ATTRIBUTES = ["named hidden <- pkg -> pkg/__init__.py", "named hiddenpkg <- pkg -> pkg/__init__.py"];
+  const SUBMODULES = [
+    "namespace hidden <- pkg -> pkg/hidden.py",
+    "namespace hiddenpkg <- pkg -> pkg/hiddenpkg/__init__.py",
+  ];
+
+  /** The importer's bindings in a cold build of the tree as it is. */
+  async function coldBindings(root: string): Promise<string[] | undefined> {
+    return bindings(await buildProjectIndex(root, { ...SETTINGS, cache: "off" }), root)["user.py"];
+  }
+
+  it.each(WARM_BUILDS)(
+    "keeps its bindings when an ignored submodule appears or goes: a documented limit ($name)",
+    async (warm) => {
+      const root = await roots.create("cg-py-ignored-limit-");
+      await writeFiles(root, FILES);
+      const primed = await warmMatchingCold(warm, root);
+      expect(primed.bindings["user.py"]).toEqual(ATTRIBUTES);
+
+      await writeFiles(root, IGNORED);
+      const report: BuildReport = { timings: {} };
+      const appeared = await warm.build(root, report);
+      expect(bindings(appeared, root)["user.py"]).toEqual(ATTRIBUTES);
+      expect(report.files?.cached).toBe(report.files?.total);
+      expect(await coldBindings(root)).toEqual(SUBMODULES);
+
+      await fsp.rm(path.join(root, "pkg", "hidden.py"));
+      await fsp.rm(path.join(root, "pkg", "hiddenpkg"), { recursive: true });
+      const gone = await warm.build(root, { timings: {} });
+      expect(bindings(gone, root)["user.py"]).toEqual(ATTRIBUTES);
+      expect(await coldBindings(root)).toEqual(ATTRIBUTES);
+    },
+  );
+
+  it.each(WARM_BUILDS)("binds the ignored submodule once the importer changes ($name)", async (warm) => {
+    const root = await roots.create("cg-py-ignored-importer-");
+    await writeFiles(root, FILES);
+    await warmMatchingCold(warm, root);
+    await writeFiles(root, IGNORED);
+    await warm.build(root, { timings: {} });
+
+    await writeFiles(root, { "user.py": `${FILES["user.py"]}# edited\n` });
+    const healed = await warmMatchingCold(warm, root);
+    expect(healed.bindings["user.py"]).toEqual(SUBMODULES);
+    expect(healed.extracted).toBe(1);
+  });
+
+  it.each(WARM_BUILDS)("binds the ignored submodule once the package initializer changes ($name)", async (warm) => {
+    const root = await roots.create("cg-py-ignored-initializer-");
+    await writeFiles(root, FILES);
+    await warmMatchingCold(warm, root);
+    await writeFiles(root, IGNORED);
+    await warm.build(root, { timings: {} });
+
+    await writeFiles(root, { "pkg/__init__.py": `${FILES["pkg/__init__.py"]}# edited\n` });
+    const healed = await warmMatchingCold(warm, root);
+    expect(healed.bindings["user.py"]).toEqual(SUBMODULES);
+  });
+
+  it.each(WARM_BUILDS)("binds the submodule once its ignore rule goes ($name)", async (warm) => {
+    const root = await roots.create("cg-py-ignored-revealed-");
+    await writeFiles(root, FILES);
+    await warmMatchingCold(warm, root);
+    await writeFiles(root, IGNORED);
+    await warm.build(root, { timings: {} });
+
+    await writeFiles(root, { ".gitignore": "" });
+    const healed = await warmMatchingCold(warm, root);
+    expect(healed.bindings["user.py"]).toEqual(SUBMODULES);
+  });
+
+  it.each(WARM_BUILDS)("leaves a listed submodule and an unrelated edit alone ($name)", async (warm) => {
+    const root = await roots.create("cg-py-listed-submodule-");
+    await writeFiles(root, FILES);
+    await warmMatchingCold(warm, root);
+
+    await writeFiles(root, { "other.py": "def other():\n    return 2\n" });
+    const unrelated = await warmMatchingCold(warm, root);
+    expect(unrelated.bindings["user.py"]).toEqual(ATTRIBUTES);
+    expect(unrelated.extracted).toBe(1);
+
+    await writeFiles(root, { "pkg/visible.py": "def show():\n    return 1\n" });
+    const listed = await warmMatchingCold(warm, root);
+    expect(listed.bindings["user.py"]).toEqual(ATTRIBUTES);
+  });
+});
+
+describe("the detailed graph a disk session serves for a Python module no listing names", () => {
+  const IMPORTER = [
+    "from pkg import hidden",
+    "from pkg import hiddenpkg",
+    "",
+    "",
+    "def use():",
+    "    return hidden.run() + hiddenpkg.go()",
+    "",
+  ].join("\n");
+
+  /** The import nodes of `user.py` as `name:kind`, the kinds the detailed graph serves. */
+  function importNodes(snapshot: AgentProjectSnapshot): string[] {
+    return [...snapshot.symbolGraph.nodes.values()]
+      .filter((node) => node.file.endsWith("user.py") && (node.kind === "import" || node.kind === "namespaceImport"))
+      .map((node) => `${node.name}:${node.kind}`)
+      .sort();
+  }
+
+  it("is not the earlier graph after the cache is rebuilt from scratch with an ignored submodule bound", async () => {
+    const root = await roots.create("cg-py-ignored-session-");
+    await writeFiles(root, {
+      ".gitignore": "pkg/hidden.py\npkg/hiddenpkg/\n",
+      "pkg/__init__.py": "from .core import Engine\n",
+      "pkg/core.py": "class Engine:\n    pass\n",
+      "user.py": IMPORTER,
+    });
+    const buildOptions = { ...SETTINGS, cache: "disk" } as const;
+    const first = createAgentSession({ root, buildOptions, freshness: { policy: "manual" } });
+    const initial = await first.loadProject();
+    first.invalidate();
+    expect(importNodes(initial)).toEqual(["hidden:import", "hiddenpkg:import"]);
+
+    await writeFiles(root, {
+      "pkg/hidden.py": "def run():\n    return 1\n",
+      "pkg/hiddenpkg/__init__.py": "def go():\n    return 1\n",
+    });
+    // The graph snapshot stays; the index it was built from goes, so the next build extracts every file again.
+    const cacheDir = initial.index.cacheRootDir ?? "";
+    for (const entry of await fsp.readdir(cacheDir)) {
+      if (entry === DETAILED_SYMBOL_GRAPH_SNAPSHOT_FILENAME) continue;
+      await fsp.rm(path.join(cacheDir, entry), { recursive: true, force: true, maxRetries: 5 });
+    }
+
+    const second = createAgentSession({ root, buildOptions, freshness: { policy: "manual" } });
+    try {
+      const rebuilt = await second.loadProject();
+      expect(importNodes(rebuilt)).toEqual(["hidden:namespaceImport", "hiddenpkg:namespaceImport"]);
+      expect(importNodes(rebuilt)).toEqual(importNodes(await coldSnapshot(root)));
+    } finally {
+      second.invalidate();
+    }
+  });
+});
+
+describe("the project snapshot of a Python project", () => {
+  const NAMESPACE_FILES = {
+    "ns/sub/mod.py": "def f():\n    return 1\n",
+    "pkg/__init__.py": "from .a import thing\n",
+    "pkg/a.py": "thing = 1\n",
+    "user.py": "import ns.sub\nfrom ns import sub\nfrom ns.sub import mod\nfrom pkg import thing\nfrom pkg import a\n",
+  };
+  const IGNORED_FILES = {
+    ".gitignore": "pkg/hidden.py\n",
+    "pkg/__init__.py": "",
+    "pkg/hidden.py": "def run():\n    return 1\n",
+    "pkg/other.py": "x = 1\n",
+    "user.py": "from pkg import hidden\nfrom pkg import other\n",
+  };
+
+  it("is signed by its files alone when its imports bind listed files and namespace package directories", async () => {
+    const root = await roots.create("cg-py-signing-listed-");
+    await writeFiles(root, NAMESPACE_FILES);
+    const index = await buildProjectIndex(root, { ...SETTINGS, cache: "memory" });
+    const entries = index.manifestEntries ?? new Map();
+    expect(entries.size).toBe(Object.keys(NAMESPACE_FILES).length);
+    const signed = signProjectIndexSnapshot(index, entries, root, undefined);
+    expect(signed.unlistedPythonBindings).toBeUndefined();
+    expect(signed.filesSignature).toBe(projectSnapshotFilesSignature(entries, root));
+  });
+
+  it("is signed by the ignored Python file an import binds", async () => {
+    const root = await roots.create("cg-py-signing-ignored-");
+    await writeFiles(root, IGNORED_FILES);
+    const index = await buildProjectIndex(root, { ...SETTINGS, cache: "memory" });
+    const entries = index.manifestEntries ?? new Map();
+    expect(bindings(index, root)["user.py"]).toEqual([
+      "namespace hidden <- pkg -> pkg/hidden.py",
+      "namespace other <- pkg -> pkg/other.py",
+    ]);
+    const signed = signProjectIndexSnapshot(index, entries, root, undefined);
+    expect(signed.unlistedPythonBindings).toMatch(/^[a-f0-9]{64}$/);
+    expect(signed.filesSignature).not.toBe(projectSnapshotFilesSignature(entries, root));
+  });
+
+  const SNAPSHOT_FILE = "project-index-snapshot.json";
+
+  /** Backdates the snapshot file by an hour, so that a later build moves its modification time only by writing it. */
+  async function backdateSnapshot(index: ProjectIndex): Promise<void> {
+    const past = new Date(Date.now() - 60 * 60_000);
+    await fsp.utimes(path.join(index.cacheRootDir ?? "", SNAPSHOT_FILE), past, past);
+  }
+
+  async function snapshotRewritten(index: ProjectIndex): Promise<boolean> {
+    const { mtimeMs } = await fsp.stat(path.join(index.cacheRootDir ?? "", SNAPSHOT_FILE));
+    return mtimeMs > Date.now() - 30 * 60_000;
+  }
+
+  it("is reused by an update that changes nothing, with namespace package directories", async () => {
+    const root = await roots.create("cg-py-reuse-listed-");
+    await writeFiles(root, NAMESPACE_FILES);
+    const options = { ...SETTINGS, cache: "disk" } as const;
+    const first = await buildProjectIndexIncremental(root, options);
+    await backdateSnapshot(first);
+    const report: BuildReport = { timings: {} };
+    const second = await buildProjectIndexIncremental(root, { ...options, report });
+    expect(report.files?.cached).toBe(report.files?.total);
+    expect(await snapshotRewritten(second)).toBe(false);
+  });
+
+  it("is reused by an update that changes nothing, while an import binds an ignored file", async () => {
+    const root = await roots.create("cg-py-reuse-ignored-");
+    await writeFiles(root, IGNORED_FILES);
+    const options = { ...SETTINGS, cache: "disk" } as const;
+    const first = await buildProjectIndexIncremental(root, options);
+    expect(bindings(first, root)["user.py"]?.[0]).toBe("namespace hidden <- pkg -> pkg/hidden.py");
+    await backdateSnapshot(first);
+    const second = await buildProjectIndexIncremental(root, options);
+    expect(bindings(second, root)["user.py"]?.[0]).toBe("namespace hidden <- pkg -> pkg/hidden.py");
+    expect(await snapshotRewritten(second)).toBe(false);
+  });
 });

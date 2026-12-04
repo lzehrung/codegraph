@@ -12,8 +12,9 @@ import {
 } from "tsconfig-paths";
 import { logWithLevel, type LogLevel } from "../../logging.js";
 import { parseJsonc } from "../comments.js";
+import { isMissingPathError } from "../errors.js";
 import { currentProbeCache } from "../fs-probe-cache.js";
-import { fileIdentityKey, isFilePathWithinRoot, stripBom } from "../paths.js";
+import { fileIdentityKey, isFilePathWithinRoot, normalizePath, stripBom } from "../paths.js";
 import { fileExists } from "../workspace.js";
 
 export type MatchPathFn = ReturnType<typeof createMatchPath>;
@@ -35,10 +36,28 @@ type TsconfigResolutionInputs = {
   paths: Record<string, string[]>;
 };
 
+/**
+ * The config files one resolution depends on, as absolute paths in `normalizePath` spelling: the files it read (the
+ * config and each file it extends) and the `extends` targets it looked for and did not find. An edit to a file it read,
+ * or the appearance of one it did not find, changes what the config resolves, wherever the edit is.
+ */
+export type TsconfigFilesRead = {
+  readonly readFiles: readonly string[];
+  readonly absentFiles: readonly string[];
+  /** The digest of the text read from each of `readFiles`, in the same order. */
+  readonly readDigests: readonly string[];
+};
+
+type FilesBeingRead = { readFiles: string[]; absentFiles: string[]; readDigests: string[] };
+
 type CachedTsconfig = {
   result: { matchPath?: MatchPathFn };
   inputs?: TsconfigResolutionInputs;
+  /** Recorded even when the config could not be read, so that a repaired config is found. */
+  files: TsconfigFilesRead;
 };
+
+const NO_CONFIG_FILES: TsconfigFilesRead = Object.freeze({ readFiles: [], absentFiles: [], readDigests: [] });
 
 const tsconfigCache = new Map<string, CachedTsconfig>();
 const resolvedTsconfigCache = new Map<string, Promise<CachedTsconfig>>();
@@ -92,30 +111,67 @@ function localExtendsCandidates(cfgDir: string, spec: string): string[] {
   return [basePath, `${basePath}.json`, path.join(basePath, "tsconfig.json")];
 }
 
-async function resolveTsconfigExtendsPath(cfgDir: string, spec: string, projectRoot: string): Promise<string | null> {
+async function resolveTsconfigExtendsPath(
+  cfgDir: string,
+  spec: string,
+  projectRoot: string,
+  absentFiles: string[],
+): Promise<string | null> {
   if (isPathLikeExtendsSpecifier(spec)) {
     for (const candidate of localExtendsCandidates(cfgDir, spec)) {
-      if (isFilePathWithinRoot(projectRoot, candidate) && (await fileExists(candidate))) {
-        return candidate;
-      }
+      if (!isFilePathWithinRoot(projectRoot, candidate)) continue;
+      if (await fileExists(candidate)) return candidate;
+      absentFiles.push(normalizePath(candidate));
     }
     return null;
   }
 
+  const requireFromConfig = createRequire(path.join(cfgDir, "tsconfig.json"));
+  const resolved = resolvePackageFile(requireFromConfig, spec);
+  if (resolved && isFilePathWithinRoot(projectRoot, resolved)) return resolved;
+  absentFiles.push(...packageExtendsCandidates(requireFromConfig, spec, projectRoot));
+  return null;
+}
+
+/** The file that `spec` names in the `node_modules` directories above the config, or null where it is installed nowhere. */
+function resolvePackageFile(requireFromConfig: NodeJS.Require, spec: string): string | null {
   try {
-    const requireFromConfig = createRequire(path.join(cfgDir, "tsconfig.json"));
-    const resolved = requireFromConfig.resolve(spec);
-    return isFilePathWithinRoot(projectRoot, resolved) ? resolved : null;
+    return requireFromConfig.resolve(spec);
   } catch {
     return null;
   }
 }
 
+/**
+ * Where a package-style `extends` request would be found: its file in each `node_modules` directory that the request
+ * searches inside the project root, as the request spells it and, for a request that names no `.json` file, as the
+ * `.json` file of that name. A request that finds nothing keeps these in the read set, so that a package installed
+ * later is noticed like a relative target that appears. They are only watched: a request that `require.resolve` does
+ * not resolve stays unresolved, as it always did, and a package that a `main` or `exports` entry resolves, rather than
+ * a file of that name, is not followed.
+ */
+function packageExtendsCandidates(requireFromConfig: NodeJS.Require, spec: string, projectRoot: string): string[] {
+  const names = spec.endsWith(".json") ? [spec] : [spec, `${spec}.json`];
+  const candidates: string[] = [];
+  for (const directory of requireFromConfig.resolve.paths(spec) ?? []) {
+    if (!isFilePathWithinRoot(projectRoot, directory)) continue;
+    for (const name of names) {
+      const candidate = path.join(directory, name);
+      if (isFilePathWithinRoot(projectRoot, candidate)) candidates.push(normalizePath(candidate));
+    }
+  }
+  return candidates;
+}
+
+type LoadedTsconfig = { baseUrl: string; paths: Record<string, string[]> };
+
+/** What the config at `cfgPath` and the configs it extends resolve to, or undefined where `cfgPath` is no longer a file. */
 async function loadTsconfigConfig(
   cfgPath: string,
   projectRoot: string,
+  files: FilesBeingRead,
   seen: Set<string> = new Set(),
-): Promise<{ baseUrl: string; paths: Record<string, string[]> }> {
+): Promise<LoadedTsconfig | undefined> {
   const normalizedCfgPath = path.resolve(cfgPath);
   if (!isFilePathWithinRoot(projectRoot, normalizedCfgPath)) {
     return { baseUrl: path.resolve(projectRoot).replace(/\\/g, "/"), paths: {} };
@@ -126,7 +182,18 @@ async function loadTsconfigConfig(
   }
   seen.add(cfgKey);
 
-  const raw = stripBom(await fsp.readFile(cfgPath, "utf8"));
+  let raw: string;
+  try {
+    raw = stripBom(await fsp.readFile(cfgPath, "utf8"));
+  } catch (error) {
+    // The file was found and is gone now (`require.resolve` remembers a package file for the life of the process, also
+    // after it is deleted). It is looked for again, like a target that was never there, so that its return is noticed.
+    if (!isMissingPathError(error)) throw error;
+    files.absentFiles.push(normalizePath(normalizedCfgPath));
+    return undefined;
+  }
+  files.readFiles.push(normalizePath(normalizedCfgPath));
+  files.readDigests.push(createHash("sha256").update(raw).digest("hex"));
   const json = parseJsonc<TsconfigJson>(raw);
   const cfgDir = path.dirname(cfgPath);
   const compilerOptions = json.compilerOptions;
@@ -138,9 +205,9 @@ async function loadTsconfigConfig(
   const paths = sanitizeTsconfigPaths(compilerOptions?.paths);
 
   if (typeof json.extends === "string") {
-    const extendsPath = await resolveTsconfigExtendsPath(cfgDir, json.extends, projectRoot);
-    if (extendsPath) {
-      const parent = await loadTsconfigConfig(extendsPath, projectRoot, seen);
+    const extendsPath = await resolveTsconfigExtendsPath(cfgDir, json.extends, projectRoot, files.absentFiles);
+    const parent = extendsPath ? await loadTsconfigConfig(extendsPath, projectRoot, files, seen) : undefined;
+    if (parent) {
       const baseUrl = ownBaseUrl ?? parent.baseUrl;
       const mergedPaths: Record<string, string[]> = { ...parent.paths };
 
@@ -176,7 +243,7 @@ async function loadTsconfigFor(file: string, projectRoot: string, logLevel?: Log
 
   const cfgPath = await findNearestTsconfig(file, projectRoot);
   if (!cfgPath) {
-    const val = { result: {} };
+    const val: CachedTsconfig = { result: {}, files: NO_CONFIG_FILES };
     tsconfigCache.set(cacheKey, val);
     return val;
   }
@@ -208,17 +275,20 @@ async function createTsconfigResolution(
   projectRoot: string,
   logLevel?: LogLevel,
 ): Promise<CachedTsconfig> {
+  const files: FilesBeingRead = { readFiles: [], absentFiles: [], readDigests: [] };
   try {
-    const { baseUrl, paths } = await loadTsconfigConfig(cfgPath, projectRoot);
+    const loaded = await loadTsconfigConfig(cfgPath, projectRoot, files);
+    if (!loaded) return { result: {}, files };
+    const { baseUrl, paths } = loaded;
     const matchPath = createMatchPath(baseUrl, paths);
     matchPathResolvers.set(matchPath, {
       scopeKey: matchPathInputsKey(baseUrl, paths),
       matchAsync: createMatchPathAsync(baseUrl, paths),
     });
-    return { result: { matchPath }, inputs: { configFile: cfgPath, baseUrl, paths } };
+    return { result: { matchPath }, inputs: { configFile: cfgPath, baseUrl, paths }, files };
   } catch (error) {
     logWithLevel(logLevel, "warn", `Warning: Failed to load tsconfig at ${cfgPath}:`, error);
-    return { result: {} };
+    return { result: {}, files };
   }
 }
 
@@ -236,6 +306,19 @@ export async function loadTsconfigResolutionInputsFor(
   logLevel?: LogLevel,
 ): Promise<TsconfigResolutionInputs | undefined> {
   return (await loadTsconfigFor(file, projectRoot, logLevel)).inputs;
+}
+
+/**
+ * What the nearest config of `file` resolves, and every config file that resolution read or looked for. A config with
+ * no `extends` reads only itself: recording adds no file system call.
+ */
+export async function loadTsconfigResolutionFor(
+  file: string,
+  projectRoot: string,
+  logLevel?: LogLevel,
+): Promise<{ inputs: TsconfigResolutionInputs | undefined; files: TsconfigFilesRead }> {
+  const { inputs, files } = await loadTsconfigFor(file, projectRoot, logLevel);
+  return { inputs, files };
 }
 
 /**

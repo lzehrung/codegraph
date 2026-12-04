@@ -113,7 +113,7 @@ import {
   normalizeIndexedFileInputs,
   normalizeIndexedFileInputsWithinRoot,
   normalizeLanguageExtensions,
-  projectSnapshotFilesSignature,
+  signProjectIndexSnapshot,
   recordConfigHashResult,
   recordFileFailure,
   sanitizeManifestEntriesForRoot,
@@ -151,7 +151,7 @@ import {
   type MemoryJsonCandidates,
 } from "./build-cache/json-candidates.js";
 import { memoryCachedBloomFilter, rememberMemoryBloomFilter } from "./build-cache/module-cache.js";
-import { computeResolverEnvironmentFingerprint } from "./build-cache/resolver-environment.js";
+import { computeResolverEnvironmentFingerprint, resolverConfigInputsOf } from "./build-cache/resolver-environment.js";
 import {
   createScopeManifests,
   differsOnlyInScopeManifests,
@@ -174,6 +174,7 @@ import {
   type ModuleIndex,
   type ProjectIndex,
   type ProjectIndexManifestEntry,
+  type ResolverConfigInputs,
   type SymbolDef,
   SymbolKind,
 } from "./types.js";
@@ -409,20 +410,32 @@ function isConfinedFileReadError(error: unknown): boolean {
   );
 }
 
+type ListedSpellings = {
+  spellings: Map<string, string>;
+  /** Whether a listed file is spelled another way than the requested file that names it. */
+  respelled: boolean;
+};
+
 /**
  * The listed spelling of each requested file, keyed by `fileIdentityKey`. On a case-insensitive file system a requested
  * file that a listing holds under another spelling is that listed file, and the listing's spelling wins: the file keeps
- * one module, one position, and one spelling in a cold and an updated build.
+ * one module, one position, and one spelling in a cold and an updated build. `respelled` tells that this happened
+ * for a listed file, which the same pass sees without a second one.
  */
-function findListedSpellings(listedFiles: Iterable<string>, requestedFiles: readonly string[]): Map<string, string> {
+function findListedSpellings(listedFiles: Iterable<string>, requestedFiles: readonly string[]): ListedSpellings {
   const spellings = new Map<string, string>();
-  if (!requestedFiles.length) return spellings;
-  const requestedKeys = new Set(requestedFiles.map(fileIdentityKey));
+  let respelled = false;
+  if (!requestedFiles.length) return { spellings, respelled };
+  const requestedSpellings = new Map<string, string>();
+  for (const file of requestedFiles) requestedSpellings.set(fileIdentityKey(file), file);
   for (const file of listedFiles) {
     const key = fileIdentityKey(file);
-    if (requestedKeys.has(key) && !spellings.has(key)) spellings.set(key, file);
+    const requested = requestedSpellings.get(key);
+    if (requested === undefined) continue;
+    if (requested !== file) respelled = true;
+    if (!spellings.has(key)) spellings.set(key, file);
   }
-  return spellings;
+  return { spellings, respelled };
 }
 
 /** A placeholder module. `parseErrorRanges` stays unset: no parser ran, so its parse state is unknown. */
@@ -2209,6 +2222,7 @@ async function buildIndexFromFileListInProbeCache(
   const workspaceConfig = await loadWorkspaceConfig(projectRoot);
   let resolverEnvironmentFingerprint: string | null | undefined;
   let resolverEnvironmentMatchesManifest = true;
+  const resolverConfigInputs: ResolverConfigInputs = { readFiles: [], absentFiles: [], signature: "" };
   if (cacheEnabled) {
     resolverEnvironmentFingerprint = await computeResolverEnvironmentFingerprint(
       projectRoot,
@@ -2216,6 +2230,7 @@ async function buildIndexFromFileListInProbeCache(
       opts ?? {},
       workspaceConfig,
       helperOpts?.discoveryContext,
+      resolverConfigInputs,
     );
     if (useManifest) {
       resolverEnvironmentMatchesManifest =
@@ -3024,6 +3039,7 @@ async function buildIndexFromFileListInProbeCache(
       ...(helperOpts?.discoveryContext ? { discoveryContext: helperOpts.discoveryContext } : {}),
       buildReport: report,
       manifestEntries: indexManifestEntries,
+      resolverConfigInputs: resolverConfigInputsOf(resolverConfigInputs),
     });
     if (timings) {
       const elapsed = Math.round(performance.now() - finalizeStartedAt);
@@ -3040,13 +3056,15 @@ async function buildIndexFromFileListInProbeCache(
         activity: "Writing project snapshot",
         current: totalFiles,
         total: totalFiles,
-        fn: () =>
-          writeProjectIndexSnapshot(
-            projectRoot,
-            opts,
+        fn: () => {
+          const { filesSignature, unlistedPythonBindings } = signProjectIndexSnapshot(
             index,
-            projectSnapshotFilesSignature(manifestEntries, projectRoot),
-          ),
+            manifestEntries,
+            projectRoot,
+            resolverConfigInputsOf(resolverConfigInputs)?.signature,
+          );
+          return writeProjectIndexSnapshot(projectRoot, opts, index, filesSignature, unlistedPythonBindings);
+        },
       });
     }
     if (buildStartedAt !== undefined) {
@@ -3139,7 +3157,7 @@ async function buildProjectIndexWithManifestOptions(
     );
     const additionalFileExistence = await probePathExistence(additionalFileCandidates, buildConcurrency(opts));
     const additionalFiles = additionalFileCandidates.filter((file) => additionalFileExistence.get(file));
-    const discoveredSpellings = findListedSpellings(discoveredFiles, additionalFiles);
+    const discoveredSpellings = findListedSpellings(discoveredFiles, additionalFiles).spellings;
     const transientFiles = additionalFiles.filter((file) => !discoveredSpellings.has(fileIdentityKey(file)));
     // Discovery lists files in path order; a file it did not find takes its place in that order.
     const files = transientFiles.length
@@ -3397,6 +3415,7 @@ async function buildProjectIndexIncrementalInProbeCache(
     const workspaceConfig = manifest ? await loadWorkspaceConfig(projectRoot) : undefined;
     let resolverEnvironmentFingerprint: string | null | undefined;
     let resolverEnvironmentMatchesManifest = true;
+    const resolverConfigInputs: ResolverConfigInputs = { readFiles: [], absentFiles: [], signature: "" };
     if (manifest) {
       resolverEnvironmentFingerprint = await computeResolverEnvironmentFingerprint(
         projectRoot,
@@ -3404,6 +3423,7 @@ async function buildProjectIndexIncrementalInProbeCache(
         opts,
         workspaceConfig,
         discoveryContext,
+        resolverConfigInputs,
       );
       resolverEnvironmentMatchesManifest =
         resolverEnvironmentFingerprint !== null &&
@@ -3694,7 +3714,7 @@ async function buildProjectIndexIncrementalInProbeCache(
     const { trackedFiles, deletedTrackedFiles, unsignedFiles } = await partitionTrackedManifestFiles(trackedEntries);
     // A case-only rename leaves the manifest key spelled the old way on a case-insensitive file system, where an
     // existence probe still finds the file. The authoritative spelling is Git's listing (a submodule's own listing
-    // inside a submodule), or the rediscovered list.
+    // inside a submodule), the rediscovered list, or the caller's declared project scope.
     let retiredTrackedFiles = canReuseReconciliation ? (opts?.reconciledRetiredTrackedFiles ?? []) : [];
     // Files Git cannot report on (changed submodules and flagged files) are verified by stat.
     let hiddenChangeFiles = canReuseReconciliation ? (opts?.reconciledHiddenChangeFiles ?? []) : [];
@@ -3724,6 +3744,11 @@ async function buildProjectIndexIncrementalInProbeCache(
         rediscoveredListing.holds,
       ).retiredTrackedFiles;
     }
+    // A declared project scope lists the whole project as the file system spells it now. With no Git listing and no
+    // rediscovery beside it (a project without Git), it is the only source that says how a renamed file is spelled.
+    const listingSpellsFiles = !!worktreeSignals || !!(rediscoveredListing && rediscoveredFiles.length);
+    const declaredScopeSpellsFiles =
+      !!opts?.filesAreProjectScope && !canReuseReconciliation && !!requestedExplicitFiles.length && !listingSpellsFiles;
     // An ignore file that no remaining candidate has above it hides files without changing the configuration hash, so
     // the manifest cannot say which importers lost them: discover the project again, as for a changed configuration. An
     // update that reuses a plan's reconciliation read no listing: the plan checked it. A file the listing spells another
@@ -3769,12 +3794,13 @@ async function buildProjectIndexIncrementalInProbeCache(
         },
       );
     }
-    for (const file of [...retiredTrackedFiles, ...linkedPlan.retiredFiles]) {
-      if (!trackedFiles.delete(file)) continue;
+    const retireTrackedFile = (file: string): void => {
+      if (!trackedFiles.delete(file)) return;
       deletedTrackedFiles.add(file);
       delete trackedEntries[file];
       manifestRequiresSanitization = true;
-    }
+    };
+    for (const file of [...retiredTrackedFiles, ...linkedPlan.retiredFiles]) retireTrackedFile(file);
     // A transient file stays a diff candidate only while discovery lists it: Git's diff names an edited one whether a
     // rule still hides it or not.
     const projectCandidates = new Set(
@@ -3808,23 +3834,35 @@ async function buildProjectIndexIncrementalInProbeCache(
     // A file the listing reached through a symlink resolved when it was listed.
     for (const file of linkedPlan.files) candidateExistence.set(file, true);
     const existsInCandidateSnapshot = (file: string): boolean => candidateExistence.get(file) ?? false;
+    const requestedForSpellings = [...requestedExplicitFiles, ...requestedAdditionalFiles];
+    const listedForSpellings = (): string[] => [
+      ...gitFiles.filter(existsInCandidateSnapshot),
+      ...untrackedFiles.filter(existsInCandidateSnapshot),
+      ...rediscoveredFiles.filter(existsInCandidateSnapshot),
+      ...linkedPlan.files,
+      ...manifestDiffFiles.filter(existsInCandidateSnapshot),
+      ...[...trackedFiles].filter((file) => !previousTransientFileSet.has(file)),
+    ];
     // A requested file that a listing holds under another spelling is that listed file (`findListedSpellings`).
-    const listedSpellings = isFileIdentityCaseInsensitive()
-      ? findListedSpellings(
-          [
-            ...gitFiles.filter(existsInCandidateSnapshot),
-            ...untrackedFiles.filter(existsInCandidateSnapshot),
-            ...rediscoveredFiles.filter(existsInCandidateSnapshot),
-            ...linkedPlan.files,
-            ...manifestDiffFiles.filter(existsInCandidateSnapshot),
-            ...[...trackedFiles].filter((file) => !previousTransientFileSet.has(file)),
-          ],
-          [...requestedExplicitFiles, ...requestedAdditionalFiles],
-        )
-      : new Map<string, string>();
+    let listedSpellings: ListedSpellings = isFileIdentityCaseInsensitive()
+      ? findListedSpellings(listedForSpellings(), requestedForSpellings)
+      : { spellings: new Map<string, string>(), respelled: false };
+    // The pass above sees whether the scope spells a tracked file another way, so an update that renames nothing settles
+    // nothing: the settle reads every key and every path of the scope.
+    if (listedSpellings.respelled && declaredScopeSpellsFiles) {
+      const { retiredTrackedFiles: respelledKeys } = findRespelledTrackedFiles(
+        trackedEntries,
+        requestedExplicitFiles,
+        discoveredListing(requestedExplicitFiles).holds,
+      );
+      if (respelledKeys.length) {
+        for (const file of respelledKeys) retireTrackedFile(file);
+        listedSpellings = findListedSpellings(listedForSpellings(), requestedForSpellings);
+      }
+    }
     const respellListed = (files: readonly string[]): string[] =>
       files.map((file) => {
-        const listed = listedSpellings.get(fileIdentityKey(file));
+        const listed = listedSpellings.spellings.get(fileIdentityKey(file));
         if (listed === undefined) return file;
         candidateExistence.set(listed, true);
         return listed;
@@ -3948,10 +3986,18 @@ async function buildProjectIndexIncrementalInProbeCache(
         return null;
       }
       const manifestEntryMap = new Map(Object.entries(trackedEntries));
-      const snapshotLoad = await tryLoadProjectIndexSnapshot(projectRoot, opts, manifestEntryMap, report);
+      const snapshotLoad = await tryLoadProjectIndexSnapshot(
+        projectRoot,
+        opts,
+        manifestEntryMap,
+        report,
+        resolverConfigInputsOf(resolverConfigInputs)?.signature,
+      );
       if (!snapshotLoad) return null;
 
       const snapshot = snapshotLoad.index;
+      const configInputs = resolverConfigInputsOf(resolverConfigInputs);
+      if (configInputs) snapshot.resolverConfigInputs = configInputs;
       // The early Git fast path does not stat tracked files. Its persisted mtime:size
       // values can therefore be stale after a byte-identical rewrite; lifecycle must
       // re-stat until the validated path below replaces every signature.
@@ -4603,6 +4649,7 @@ async function buildProjectIndexIncrementalInProbeCache(
               opts,
               new Map(Object.entries(manifest.files)),
               report,
+              resolverConfigInputsOf(resolverConfigInputs)?.signature,
             )
           : null;
       const workspaceManifestEdges =
@@ -4737,6 +4784,7 @@ async function buildProjectIndexIncrementalInProbeCache(
           }),
         ),
         buildReport: report,
+        resolverConfigInputs: resolverConfigInputsOf(resolverConfigInputs),
       });
       await timeIndexBuildPhase({
         opts,
@@ -4747,13 +4795,15 @@ async function buildProjectIndexIncrementalInProbeCache(
         current: allFiles.size,
         total: allFiles.size,
         mode: "update",
-        fn: () =>
-          writeProjectIndexSnapshot(
-            projectRoot,
-            opts,
+        fn: () => {
+          const { filesSignature, unlistedPythonBindings } = signProjectIndexSnapshot(
             index,
-            projectSnapshotFilesSignature(manifestEntries, projectRoot),
-          ),
+            manifestEntries,
+            projectRoot,
+            resolverConfigInputsOf(resolverConfigInputs)?.signature,
+          );
+          return writeProjectIndexSnapshot(projectRoot, opts, index, filesSignature, unlistedPythonBindings);
+        },
       });
       if (updateStartedAt !== undefined) {
         emitIndexLifecycleProgress(opts, "complete", "update", index.byFile.size, performance.now() - updateStartedAt);

@@ -5,7 +5,13 @@ import { buildProjectIndexIncremental, emitIndexCheckActivity, emitIndexCheckSta
 import { attachQuerySyntaxViews, detachQuerySyntaxViews, type QuerySyntaxViews } from "../indexer/parsed-cache.js";
 import { resolveIncrementalFilePlan, type IncrementalFilePlan } from "../indexer/incremental-plan.js";
 import { computeConfigHash } from "../indexer/build-cache/manifest.js";
-import type { BuildOptions, BuildReport, IncrementalBuildOptions, ProjectIndex } from "../indexer/types.js";
+import type {
+  BuildOptions,
+  BuildReport,
+  IncrementalBuildOptions,
+  ProjectIndex,
+  ResolverConfigInputs,
+} from "../indexer/types.js";
 import { tryLoadDetailedSymbolGraphSnapshot, writeDetailedSymbolGraphSnapshot } from "../indexer/build-cache.js";
 import { buildSymbolGraphDetailed } from "../graphs/symbol-graph-detailed.js";
 import { detailedGraphShadowCompareEnabled } from "../graphs/detailed-graph-shadow.js";
@@ -362,6 +368,69 @@ async function collectAgentFileSignatures(files: readonly string[]): Promise<Map
   return signatures;
 }
 
+/** The signature of each config file that a resolution read or looked for, by resolved path; undefined where no file is. */
+type ConfigInputSignatures = ReadonlyMap<string, AgentFileSignature | undefined>;
+
+async function readConfigInputSignatures(
+  resolvedFiles: readonly string[],
+): Promise<Map<string, AgentFileSignature | undefined>> {
+  const signatures = new Map<string, AgentFileSignature | undefined>();
+  await mapLimit([...resolvedFiles], FILE_SIGNATURE_STAT_CONCURRENCY, async (resolvedFile) => {
+    try {
+      signatures.set(resolvedFile, await readAgentFileSignature(resolvedFile));
+    } catch (error) {
+      throw new Error(`Unable to verify freshness for ${resolvedFile}`, { cause: error });
+    }
+  });
+  return signatures;
+}
+
+/**
+ * The signatures of the config files the index's TypeScript resolution read or looked for
+ * (`ProjectIndex.resolverConfigInputs`), beyond the files the session already signs: a `tsconfig.json` that discovery
+ * lists is checked with the rest of the listing, while the base a config extends, which no discovery lists, is only
+ * seen here. A project whose configs extend nothing has none, and a check then reads no file for them.
+ */
+async function signConfigInputs(
+  inputs: ResolverConfigInputs | undefined,
+  signed: ReadonlyMap<string, unknown>,
+): Promise<ConfigInputSignatures | undefined> {
+  if (!inputs) return undefined;
+  const unsigned = new Set<string>();
+  for (const file of [...inputs.readFiles, ...inputs.absentFiles]) {
+    const resolvedFile = normalizePath(path.resolve(file));
+    if (!signed.has(resolvedFile)) unsigned.add(resolvedFile);
+  }
+  return unsigned.size ? await readConfigInputSignatures([...unsigned]) : undefined;
+}
+
+function sameConfigInputSignature(
+  previous: AgentFileSignature | undefined,
+  current: AgentFileSignature | undefined,
+): boolean {
+  if (previous === undefined || current === undefined) return previous === current;
+  return sameAgentFileSignature(previous, current);
+}
+
+/** A config file whose signature differs from the recorded one, with the bytes it adds to the refresh budget. */
+type ConfigInputChange = { file: string; bytes: number };
+
+/**
+ * The config files whose signature differs from `recorded`: edited, created, or removed since the index was built. Each
+ * carries the size the diff of the listed files gives a file: what it is now, or what it was when it went away.
+ */
+async function changedConfigInputs(recorded: ConfigInputSignatures | undefined): Promise<ConfigInputChange[]> {
+  if (!recorded) return [];
+  const current = await readConfigInputSignatures([...recorded.keys()]);
+  const changed: ConfigInputChange[] = [];
+  for (const [file, previous] of recorded) {
+    const now = current.get(file);
+    if (sameConfigInputSignature(previous, now)) continue;
+    changed.push({ file, bytes: (now ?? previous)?.size ?? 0 });
+  }
+  return changed;
+}
+
 /** True when the file at `resolvedFile` still has `recorded`, by the comparison that the freshness scan makes. */
 async function fileKeepsSignature(resolvedFile: string, recorded: AgentFileSignature): Promise<boolean> {
   try {
@@ -434,6 +503,27 @@ function diffAgentFileSignatures(
   return { changedFiles, changedBytes };
 }
 
+/**
+ * `diff` with the changed config files that the resolution read added to it. A file counts once, in the budget and in the
+ * list, whatever its spellings: one file on a case-insensitive file system can be listed and read under two, and a
+ * config that is both listed and read (a newly created `extends` target) is in both. The listing's spelling is kept.
+ */
+function mergeConfigChanges(diff: AgentFreshnessDiff, configChanges: readonly ConfigInputChange[]): AgentFreshnessDiff {
+  if (!configChanges.length) return diff;
+  const counted = new Set(diff.changedFiles.map((file) => fileIdentityKey(file)));
+  const changedFiles = [...diff.changedFiles];
+  let changedBytes = diff.changedBytes;
+  for (const { file, bytes } of configChanges) {
+    const identity = fileIdentityKey(file);
+    if (counted.has(identity)) continue;
+    counted.add(identity);
+    changedFiles.push(file);
+    changedBytes += bytes;
+  }
+  changedFiles.sort();
+  return { changedFiles, changedBytes };
+}
+
 /** Request sessions end with an invalidate and never build again, so they keep no query views for a next build. */
 const requestSessions = new WeakSet<AgentSession>();
 
@@ -476,6 +566,8 @@ export function createAgentSession(options: AgentSessionOptions): AgentSession {
   let cachedDuplicateAnalysis: Promise<DuplicatePreparedAnalysis> | undefined;
   // `cachedConfigurationIdentity.files` by identity key: the files that the scan reads whole.
   let cachedConfigurationInputs: ReadonlySet<string> | undefined;
+  // The config files that the index's resolution read beyond the listed files (see `signConfigInputs`).
+  let cachedConfigInputSignatures: ConfigInputSignatures | undefined;
 
   let lastFreshnessCheckedAt = 0;
   let lastFreshnessResult: AgentFreshnessResult | undefined;
@@ -533,6 +625,7 @@ export function createAgentSession(options: AgentSessionOptions): AgentSession {
     cachedFileSignatures = undefined;
     cachedConfigurationIdentity = undefined;
     cachedConfigurationInputs = undefined;
+    cachedConfigInputSignatures = undefined;
     cachedDuplicateAnalysis = undefined;
     lastFreshnessCheckedAt = 0;
     lastFreshnessResult = undefined;
@@ -672,6 +765,9 @@ export function createAgentSession(options: AgentSessionOptions): AgentSession {
       const fileSignatures =
         options.freshness?.policy === "manual" ? undefined : await collectBuiltAgentFileSignatures(files, index);
       cachedFileSignatures = fileSignatures;
+      cachedConfigInputSignatures = fileSignatures
+        ? await signConfigInputs(index.resolverConfigInputs, fileSignatures)
+        : undefined;
       cachedConfigurationIdentity = configurationIdentity;
       cachedConfigurationInputs = configurationIdentity ? configurationInputKeys(configurationIdentity) : undefined;
       // A build that `invalidate` detached no longer serves the session's snapshot, and leaves the views to the build
@@ -913,6 +1009,7 @@ export function createAgentSession(options: AgentSessionOptions): AgentSession {
       // The baseline that this scan checks, read before any file is: the stats below cannot be older than it.
       const signatures = cachedFileSignatures;
       if (!signatures) return { state: "fresh" };
+      const configInputs = cachedConfigInputSignatures;
       // Share discovery work within this check. File-only sessions have no indexed
       // configuration baseline, so they only need to compare discovery signatures.
       const discoveryContext = createProjectDiscoveryContext(options.root);
@@ -928,23 +1025,29 @@ export function createAgentSession(options: AgentSessionOptions): AgentSession {
           : undefined,
         resolveAgentSessionFilePlan(options, discoveryContext, scanMark.coverage !== undefined),
       ]);
-      const currentSignatures = await collectAgentFileSignatures(currentFilePlan.files);
+      const [currentSignatures, configChanges] = await Promise.all([
+        collectAgentFileSignatures(currentFilePlan.files),
+        changedConfigInputs(configInputs),
+      ]);
       // `invalidate` dropped that baseline, or a rebuild replaced it, while the files were read. The stats may predate
       // the replacement and report it as changed. This scan then changes nothing: it neither invalidates the newer
       // snapshot nor caches, and what its caller loads next was built after the scan began.
       if (cachedFileSignatures !== signatures) return { state: "fresh" };
       const configurationIdentity = cachedConfigurationIdentity;
-      const diff = diffAgentFileSignatures(signatures, currentSignatures);
-      const configurationChanged =
+      // A config file that the index's resolution read changes what files resolve to, whichever file lists it.
+      const diff = mergeConfigChanges(diffAgentFileSignatures(signatures, currentSignatures), configChanges);
+      const changedPaths = diff.changedFiles;
+      const configurationFileChanged =
         !!currentConfigurationIdentity &&
         (!!configurationIdentity?.error ||
           !!currentConfigurationIdentity.error ||
           configurationIdentity?.hash !== currentConfigurationIdentity.hash);
+      const configurationChanged = configurationFileChanged || !!configChanges.length;
       let result: AgentFreshnessResult;
-      if (!diff.changedFiles.length && !configurationChanged) {
+      if (!changedPaths.length && !configurationChanged) {
         result = { state: "fresh" };
       } else {
-        const changedFiles = diff.changedFiles.map((file) => toProjectDisplayPath(options.root, file));
+        const changedFiles = changedPaths.map((file) => toProjectDisplayPath(options.root, file));
         if (currentConfigurationIdentity?.error) {
           result = {
             state: "stale",
@@ -962,7 +1065,7 @@ export function createAgentSession(options: AgentSessionOptions): AgentSession {
         } else {
           const maxFiles = options.freshness?.maxAutoRefreshFiles ?? DEFAULT_MAX_AUTO_REFRESH_FILES;
           const maxBytes = options.freshness?.maxAutoRefreshBytes ?? DEFAULT_MAX_AUTO_REFRESH_BYTES;
-          if (diff.changedFiles.length > maxFiles) {
+          if (changedPaths.length > maxFiles) {
             result = {
               state: "stale",
               ...summarizeChangedFiles(changedFiles),
