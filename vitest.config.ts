@@ -3,6 +3,13 @@ import { fileURLToPath } from "node:url";
 import { defineConfig } from "vitest/config";
 
 const rootDir = fileURLToPath(new URL(".", import.meta.url));
+// Tests that load the built package from `dist` (scripts/answer-snapshot-lib.mjs, the MCP docs benchmark) need one
+// native module graph, as the CLI has. Vitest 4.1 otherwise inlines the `dist` modules it receives by absolute URL
+// but loads natively the ones its module runner requests as `/dist/...` when its own install path happens to
+// make that prefix match (vitest-dev/vitest#11194), so a module is evaluated twice and `instanceof` fails between
+// the copies.
+const distPath = path.resolve(rootDir, "dist").replaceAll("\\", "/");
+const builtPackage = new RegExp(`^${distPath.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}/`, "i");
 
 export default defineConfig({
   test: {
@@ -12,6 +19,7 @@ export default defineConfig({
     include: ["tests/**/*.test.ts"],
     includeSource: ["src/**/*.{ts,tsx,js,jsx}"],
     exclude: ["node_modules", "dist"],
+    server: { deps: { external: [builtPackage] } },
     // Several integration cases create native worker subprocesses. GitHub Actions has a lower
     // process limit than developer workstations, so use two workers there and eight otherwise.
     maxWorkers: process.env.GITHUB_ACTIONS ? 2 : 8,
