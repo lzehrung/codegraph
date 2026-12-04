@@ -268,3 +268,17 @@ export async function createLinkedTempRoot(options: {
 export function normalizeTestPath(filePath: string): string {
   return filePath.replace(/\\/g, "/");
 }
+
+/** Whether `root` is on a file system that finds a file under another spelling of its name. */
+export async function fileSystemIgnoresCase(root: string): Promise<boolean> {
+  const probe = path.join(root, "CaseProbe.tmp");
+  await fsp.writeFile(probe, "");
+  try {
+    await fsp.access(path.join(root, "caseprobe.tmp"));
+    return true;
+  } catch {
+    return false;
+  } finally {
+    await fsp.rm(probe, { force: true });
+  }
+}

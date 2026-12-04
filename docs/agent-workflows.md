@@ -220,6 +220,8 @@ The local review session refreshes manually with `refresh()` and records stale-s
 
 `createAgentSession()` freshness checks also compare the configuration and discovery identity used by indexing. Its `check` policy reports configuration drift while retaining the snapshot, `auto` refreshes within its normal bounds, and `manual` leaves refresh timing to the caller. This detects resolution, language, discovery, and ignore-rule changes even when source paths and bytes are unchanged.
 
+They also compare the TypeScript config files that the index's resolution read or looked for: each config and every file it extends, including a package-style target and a target that is missing. Discovery lists only those that are project configs themselves (`tsconfig.json`), so the others are compared here. An edit, creation, or deletion of one of them is a changed file for `auto`: it counts once toward `maxAutoRefreshFiles`, whatever its spelling on a case-insensitive file system, and toward `maxAutoRefreshBytes` by its current size, or by its previous size when it is deleted.
+
 With `useConfig: false`, freshness excludes `codegraph.config.json` from configuration identity; language config and ignore files stay tracked. Files explicitly included in discovery still follow normal file freshness checks.
 
 If a configuration check fails, `check` and `auto` report stale state and retain the snapshot rather than repeatedly rebuilding it. The stale reason omits raw filesystem error details. Normal freshness checks resume when configuration can be read again.

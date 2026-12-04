@@ -49,6 +49,7 @@ export {
   PROJECT_SNAPSHOT_VERSION,
   createProjectSnapshotIdentity,
   projectSnapshotFilesSignature,
+  signProjectIndexSnapshot,
   tryLoadPersistedBloomFilters,
   tryLoadProjectSnapshotModules,
   tryLoadProjectIndexSnapshot,

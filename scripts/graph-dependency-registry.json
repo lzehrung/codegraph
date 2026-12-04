@@ -571,6 +571,20 @@
       "reason": "Not read by a detailed-graph unit: index build, module cache, or snapshot code, which runs before any detailed graph build."
     },
     {
+      "file": "src/indexer/build-cache/resolver-environment.ts",
+      "kind": "module-state",
+      "site": "let limits = DEFAULT_LIMITS;",
+      "key": "none",
+      "reason": "Bounds of the installed-package fingerprint, lowered only by tests; index build code that runs before any detailed graph build."
+    },
+    {
+      "file": "src/indexer/build-index.ts",
+      "kind": "per-index-cache",
+      "site": "if (configInputs) snapshot.resolverConfigInputs = configInputs;",
+      "key": "none",
+      "reason": "Not read by a detailed-graph unit: index build, module cache, or snapshot code, which runs before any detailed graph build."
+    },
+    {
       "file": "src/indexer/build-index.ts",
       "kind": "per-index-cache",
       "site": "snapshot.projectFiles = await discoverProjectFilesWithGitCandidates(projectRoot, {",
@@ -1849,7 +1863,7 @@
     {
       "file": "src/util/resolution/tsconfig.ts",
       "kind": "file-system",
-      "site": "const raw = stripBom(await fsp.readFile(cfgPath, \"utf8\"));",
+      "site": "raw = stripBom(await fsp.readFile(cfgPath, \"utf8\"));",
       "key": "none",
       "reason": "Not read by a detailed-graph unit: TypeScript path mapping happens at index time, and each importer's module identity carries its result. tsconfig.json and jsconfig.json are also project manifests in the base identity; a config they extend is not."
     },

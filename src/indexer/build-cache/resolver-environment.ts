@@ -6,9 +6,9 @@ import { mapLimit } from "../../util/concurrency.js";
 import { isFilePathWithinRoot, isPhysicalPathWithinRoot } from "../../util/paths.js";
 import { supportForFileWithoutHeaderSample } from "../../languages.js";
 import { graphOnlyLanguageSupportsImportAliases } from "../../document-links.js";
-import { loadTsconfigResolutionInputsFor } from "../../util/resolution/tsconfig.js";
+import { loadTsconfigResolutionFor, type TsconfigFilesRead } from "../../util/resolution/tsconfig.js";
 import type { WorkspaceConfig } from "../../util/workspace.js";
-import type { BuildOptions } from "../types.js";
+import type { BuildOptions, ResolverConfigInputs } from "../types.js";
 import { csharpProjectUsingFiles } from "../../util/csharp-project-usings.js";
 import type { ProjectDiscoveryContext } from "../../util/project-files.js";
 import { compareStrings } from "../../util/strings.js";
@@ -24,8 +24,16 @@ const PROJECT_RESOLUTION_INPUTS = [
   "bun.lockb",
 ] as const;
 const NODE_MODULES_STATE_INPUTS = [".package-lock.json", ".yarn-state.yml", ".modules.yaml"] as const;
-const MAX_NODE_MODULE_ROOTS = 4_096;
-const MAX_PACKAGE_MANIFESTS = 10_000;
+const DEFAULT_LIMITS = { nodeModuleRoots: 4_096, packageManifests: 10_000 };
+let limits = DEFAULT_LIMITS;
+
+/**
+ * Lowers the bounds past which an installed-package tree is too large to fingerprint, so that a test reaches that state
+ * with a small project. With no argument the bounds are restored.
+ */
+export function setResolverEnvironmentLimitsForTests(next?: Partial<typeof DEFAULT_LIMITS>): void {
+  limits = { ...DEFAULT_LIMITS, ...next };
+}
 
 const RESOLUTION_INPUT_SAMPLE_BYTES = 4 * 1024;
 const RESOLUTION_INPUT_CONCURRENCY = 16;
@@ -85,7 +93,7 @@ function nodeModulesRootCandidates(projectRoot: string, files: readonly string[]
       if (parent === directory) break;
       directory = parent;
     }
-    if (candidates.size > MAX_NODE_MODULE_ROOTS) return null;
+    if (candidates.size > limits.nodeModuleRoots) return null;
   }
   return [...candidates].sort((left, right) => compareStrings(left, right));
 }
@@ -128,7 +136,7 @@ async function installedPackageManifests(projectRoot: string, root: string): Pro
     } else {
       packageDirectories.push(entryPath);
     }
-    if (packageDirectories.length > MAX_PACKAGE_MANIFESTS) return null;
+    if (packageDirectories.length > limits.packageManifests) return null;
   }
   const manifests = await mapLimit(
     packageDirectories,
@@ -136,7 +144,7 @@ async function installedPackageManifests(projectRoot: string, root: string): Pro
     async (directory) => await statInput(projectRoot, path.join(directory, "package.json")),
   );
   const inputs = manifests.filter((input): input is ResolutionInput => input !== null);
-  return inputs.length > MAX_PACKAGE_MANIFESTS ? null : inputs;
+  return inputs.length > limits.packageManifests ? null : inputs;
 }
 
 /** Cargo.toml files inside the project root, from each Rust source's directory up to the root. */
@@ -168,6 +176,42 @@ async function cargoManifestInputs(
     .filter((input): input is ResolutionInput => input !== null)
     .sort((left, right) => compareStrings(left.path, right.path));
 }
+
+/**
+ * Folds the config files of every loaded config into `into`: read and absent files, each once, in a fixed order, and
+ * the signature of that read set (each read file's path and content digest, each absent file's path, all relative to
+ * the project root), which stays the same until a config file is edited, added or removed.
+ */
+function recordConfigInputs(
+  into: ResolverConfigInputs,
+  found: readonly TsconfigFilesRead[],
+  projectRoot: string,
+): void {
+  const digests = new Map<string, string>();
+  const absentFiles = new Set<string>();
+  for (const files of found) {
+    files.readFiles.forEach((file, index) => {
+      if (!digests.has(file)) digests.set(file, files.readDigests[index] ?? "");
+    });
+    for (const file of files.absentFiles) absentFiles.add(file);
+  }
+  for (const file of digests.keys()) absentFiles.delete(file);
+  const readFiles = [...digests.keys()].sort(compareStrings);
+  const absent = [...absentFiles].sort(compareStrings);
+  into.readFiles.push(...readFiles);
+  into.absentFiles.push(...absent);
+  const hash = crypto.createHash("sha256");
+  for (const file of readFiles)
+    hash.update(`read\0${normalizedRelativePath(projectRoot, file)}\0${digests.get(file)}\n`);
+  for (const file of absent) hash.update(`absent\0${normalizedRelativePath(projectRoot, file)}\n`);
+  into.signature = hash.digest("hex");
+}
+
+/** `inputs` once a build has read a config file, so that an index of a project with no config carries nothing. */
+export function resolverConfigInputsOf(inputs: ResolverConfigInputs): ResolverConfigInputs | undefined {
+  return inputs.readFiles.length || inputs.absentFiles.length ? inputs : undefined;
+}
+
 /**
  * Fingerprints effective TypeScript and workspace resolution inputs once per cached build.
  * Installed-package inputs are included only when node_modules resolution is enabled.
@@ -176,6 +220,11 @@ async function cargoManifestInputs(
  *
  * Fixed leading and trailing samples detect common in-place edits without retaining whole files;
  * a same-metadata edit outside both samples can still remain stale.
+ *
+ * `configInputs`, when given, receives the config files the TypeScript resolution read or looked for: each config
+ * and every file it extends, found by loads the fingerprint makes anyway, and the signature of that read set. They are
+ * recorded before the installed-package walk, so a tree too large to fingerprint (null) still leaves them. A caller
+ * that cannot recompute the fingerprint (a session checking freshness, a snapshot signature) uses them instead.
  */
 export async function computeResolverEnvironmentFingerprint(
   projectRoot: string,
@@ -183,11 +232,8 @@ export async function computeResolverEnvironmentFingerprint(
   opts: Pick<BuildOptions, "graph" | "languageExtensions" | "logLevel">,
   workspace: WorkspaceConfig | undefined,
   discoveryContext?: ProjectDiscoveryContext,
+  configInputs?: ResolverConfigInputs,
 ): Promise<string | null | undefined> {
-  const nodeModulesRoots = opts.graph?.resolveNodeModules
-    ? await activeNodeModulesRoots(projectRoot, files)
-    : undefined;
-  if (nodeModulesRoots === null) return null;
   const directories = new Map<string, string>();
   for (const file of files) {
     const support = supportForFileWithoutHeaderSample(file, opts.languageExtensions);
@@ -201,20 +247,30 @@ export async function computeResolverEnvironmentFingerprint(
   const configs = await mapLimit(
     [...directories.values()],
     RESOLUTION_INPUT_CONCURRENCY,
-    async (file) => await loadTsconfigResolutionInputsFor(file, projectRoot, opts.logLevel),
+    async (file) => await loadTsconfigResolutionFor(file, projectRoot, opts.logLevel),
   );
-  const configInputs = new Map<string, string>();
-  for (const config of configs) {
+  if (configInputs)
+    recordConfigInputs(
+      configInputs,
+      configs.map((config) => config.files),
+      projectRoot,
+    );
+  const nodeModulesRoots = opts.graph?.resolveNodeModules
+    ? await activeNodeModulesRoots(projectRoot, files)
+    : undefined;
+  if (nodeModulesRoots === null) return null;
+  const effectiveConfigs = new Map<string, string>();
+  for (const { inputs: config } of configs) {
     if (!config) continue;
     const configFile = normalizedRelativePath(projectRoot, config.configFile);
-    if (configInputs.has(configFile)) continue;
-    configInputs.set(
+    if (effectiveConfigs.has(configFile)) continue;
+    effectiveConfigs.set(
       configFile,
       JSON.stringify([configFile, normalizedRelativePath(projectRoot, config.baseUrl), config.paths]),
     );
   }
   const hash = crypto.createHash("sha256");
-  for (const [, input] of [...configInputs].sort(([left], [right]) => compareStrings(left, right))) {
+  for (const [, input] of [...effectiveConfigs].sort(([left], [right]) => compareStrings(left, right))) {
     hash.update(`tsconfig\0${input}\n`);
   }
   const packages = [...(workspace?.packages.values() ?? [])].sort((left, right) =>
@@ -241,7 +297,7 @@ export async function computeResolverEnvironmentFingerprint(
   const csharpProjects = csharpManifests.filter((file) => file.toLowerCase().endsWith(".csproj"));
   for (const file of csharpProjects) hash.update(`csharp-project\0${normalizedRelativePath(projectRoot, file)}\n`);
   if (!nodeModulesRoots) {
-    return configInputs.size || packages.length || cargoInputs.length || csharpProjects.length
+    return effectiveConfigs.size || packages.length || cargoInputs.length || csharpProjects.length
       ? hash.digest("hex")
       : undefined;
   }
@@ -256,7 +312,7 @@ export async function computeResolverEnvironmentFingerprint(
       if (input) inputs.push(input);
     }
     const manifests = await installedPackageManifests(projectRoot, root);
-    if (!manifests || inputs.length + manifests.length > MAX_PACKAGE_MANIFESTS) return null;
+    if (!manifests || inputs.length + manifests.length > limits.packageManifests) return null;
     inputs.push(...manifests);
   }
   inputs.sort((left, right) => compareStrings(left.path, right.path));
