@@ -21,7 +21,7 @@ for the narrow format, registry, and target-file grammar-safety exemptions, and 
 
 ## Change records
 
-User-visible changes add one uniquely named Markdown file under `changes/unreleased/`, not an
+Every pull request adds one uniquely named Markdown file under `changes/unreleased/`, not an
 edit to `CHANGELOG.md`. Slugs match `[a-z0-9]+(-[a-z0-9]+)*`. The fragment has one section and
 one entry paragraph (without a bullet):
 
@@ -33,9 +33,27 @@ section: Fixed
 Describe the observable fix.
 ```
 
-Sections are `Breaking`, `Added`, `Changed`, `Deprecated`, `Removed`, `Fixed`, and `Security`, in that release
-order. Entries within a section sort by filename using code-unit order. `npm run changes:check`
-rejects malformed fragments and nonempty `[Unreleased]` content, and runs in `npm run check`.
+Sections are `Breaking`, `Added`, `Changed`, `Deprecated`, `Removed`, `Fixed`, `Security`, `Documentation`,
+and `Internal`, in that release order. Use the first seven for changes that users see: behavior, CLI
+output, support, compatibility, and fixes. Use `Documentation` for documentation changes. Use `Internal`
+for refactors, tests, CI, tooling, and performance work that users do not see. Entries within a section
+sort by filename using code-unit order.
+
+`npm run changes:check` runs in `npm run check` and in CI. It rejects malformed fragments and nonempty
+`[Unreleased]` content. It also fails when the branch adds or edits no fragment:
+
+- The comparison starts at the merge base of `HEAD` and `origin/$GITHUB_BASE_REF` in pull request CI, or
+  `origin/main` when `GITHUB_BASE_REF` is not set.
+- Commits, staged and unstaged edits, and untracked files all count. An added fragment counts, and so does
+  an edit to a fragment that the base already has. A deleted fragment does not count.
+- The check prints a notice and skips the comparison on a push to `main`, on a release commit with no
+  edits on top (a subject that starts with `release: @lzehrung/codegraph`, as the release workflow and
+  `npm run release:*` write it), and when the branch has no changes. It also skips with a notice when
+  `GITHUB_BASE_REF` is not set and `origin/main` or a merge base is missing; run `git fetch origin main`.
+- When `GITHUB_BASE_REF` is set, as in pull request CI, a missing base branch or merge base, or a Git
+  failure during the comparison, fails the check, so that CI never skips the rule unseen.
+- The `build-and-test` CI job fetches the full history that the comparison needs.
+
 See [PUBLISHING.md](PUBLISHING.md) for non-mutating previews and fragment consumption.
 
 Cache-changing work adds a uniquely named `.txt` file with a one-line invalidation reason under

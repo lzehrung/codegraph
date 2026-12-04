@@ -4,6 +4,7 @@ import os from "node:os";
 import path from "node:path";
 import { describe, expect, it } from "vitest";
 import { runGit } from "./helpers/git.js";
+import { CHANGELOG_SECTIONS, isReleaseCommitSubject } from "../scripts/changelog-fragments-lib.mjs";
 
 type PackageManifest = {
   scripts?: Record<string, string>;
@@ -99,6 +100,13 @@ describe("certified release workflows", () => {
   it("checks change records in the primary CI gate", () => {
     const gate = jobBlock(onDemandWorkflow, "build-and-test");
     expect(stepBlock(gate, "Check change records")).toContain("run: npm run changes:check");
+  });
+
+  it("fetches the base history that the change record check compares against", () => {
+    const gate = jobBlock(onDemandWorkflow, "build-and-test");
+    // The check needs the merge base with origin/<pull request base>, which a shallow checkout lacks.
+    expect(stepBlock(gate, "Checkout")).toMatch(/^ {10}fetch-depth: 0$/m);
+    expect(gate.indexOf("- name: Checkout")).toBeLessThan(gate.indexOf("- name: Check change records"));
   });
 
   it("preserves source notes and validates the transferred release changelog before staging", (context) => {
@@ -225,6 +233,92 @@ describe("certified release workflows", () => {
         "M\tCHANGELOG.md\nD\tchanges/unreleased/faster.md\nD\tchanges/unreleased/repair.md",
       );
       expect(runGit(publishRoot, ["ls-tree", "-r", "--name-only", "HEAD", "--", "changes/unreleased/"])).toBe("");
+      expect(isReleaseCommitSubject(runGit(publishRoot, ["log", "-1", "--format=%s"]))).toBe(true);
+    } finally {
+      fs.rmSync(root, { recursive: true, force: true });
+    }
+  });
+
+  it("publishes every prepared fragment entry in the GitHub release notes", (context) => {
+    const bash = workflowBash();
+    if (!bash)
+      return context.skip("Requires POSIX Bash; on Windows use Bash from the Git installation, not the WSL launcher.");
+    const plan = jobBlock(releaseWorkflow, "plan-release");
+    const publish = jobBlock(releaseWorkflow, "publish-certified");
+    const prepare = stepRun(stepBlock(plan, "Prepare release changelog"));
+    const releaseStep = stepRun(stepBlock(publish, "Create GitHub Release from certified assets"));
+
+    const root = fs.mkdtempSync(path.join(os.tmpdir(), "codegraph-release-notes-"));
+    try {
+      fs.mkdirSync(path.join(root, "scripts"), { recursive: true });
+      for (const file of [
+        "prepare-release-changelog.mjs",
+        "release-lib.mjs",
+        "changelog-fragments-lib.mjs",
+        "native-targets-lib.mjs",
+      ]) {
+        fs.copyFileSync(path.join("scripts", file), path.join(root, "scripts", file));
+      }
+      fs.writeFileSync(path.join(root, "package.json"), '{"type":"module","version":"2.3.20"}\n');
+      fs.writeFileSync(
+        path.join(root, "CHANGELOG.md"),
+        [
+          "# Changelog",
+          "",
+          "## [Unreleased]",
+          "",
+          "## [2.3.20] - 2026-09-04",
+          "",
+          "- Earlier fix.",
+          "",
+          "[Unreleased]: https://github.com/lzehrung/codegraph/compare/v2.3.20...HEAD",
+          "[2.3.20]: https://github.com/lzehrung/codegraph/releases/tag/v2.3.20",
+          "",
+        ].join("\n"),
+      );
+      fs.mkdirSync(path.join(root, "changes", "unreleased"), { recursive: true });
+      for (const section of CHANGELOG_SECTIONS) {
+        fs.writeFileSync(
+          path.join(root, "changes", "unreleased", `${section.toLowerCase()}-entry.md`),
+          `---\nsection: ${section}\n---\n\n${section} entry.\n`,
+        );
+      }
+      for (const name of ["codegraph-core", "codegraph-native"]) {
+        fs.mkdirSync(path.join(root, "packages", name), { recursive: true });
+        fs.writeFileSync(path.join(root, "packages", name, "package.json"), '{"version":"2.3.20"}\n');
+      }
+
+      // The plan job prepares the changelog artifact, and the release job reads it at the same path.
+      const [, ...prepareArgs] = prepare.replace("${{ inputs.release_type }}", "patch").split(/\s+/);
+      const prepared = spawnSync(process.execPath, prepareArgs, { cwd: root, encoding: "utf8", windowsHide: true });
+      expect(prepared.status, `${prepared.stdout}\n${prepared.stderr}`).toBe(0);
+
+      // Stand in for the GitHub CLI: keep its arguments and a copy of the notes file that it reads.
+      const fakeGh = [
+        "gh() {",
+        '  printf "%s\\n" "$@" > gh-arguments.txt',
+        '  while [ "$#" -gt 0 ]; do',
+        '    if [ "$1" = "--notes-file" ]; then cp "$2" published-notes.md; fi',
+        "    shift",
+        "  done",
+        "}",
+      ].join("\n");
+      const published = spawnSync(bash, ["-e", "-c", `${fakeGh}\n${releaseStep}`], {
+        cwd: root,
+        env: { ...process.env, GH_TOKEN: "unused", ROOT_VERSION: "2.3.21", NATIVE_VERSION: "2.3.21" },
+        encoding: "utf8",
+        windowsHide: true,
+      });
+      expect(published.status, `${published.stdout}\n${published.stderr}`).toBe(0);
+      const ghArguments = fs.readFileSync(path.join(root, "gh-arguments.txt"), "utf8").split("\n");
+      expect(ghArguments.slice(0, 3)).toEqual(["release", "create", "v2.3.21"]);
+
+      const entries = CHANGELOG_SECTIONS.map((section) => `### ${section}\n\n- ${section} entry.`).join("\n\n");
+      const changelog = fs.readFileSync(path.join(root, "temp", "release-changelog", "CHANGELOG.md"), "utf8");
+      expect(changelog).toContain(`\n\n${entries}\n\n## [2.3.20] - 2026-09-04`);
+      const notes = fs.readFileSync(path.join(root, "published-notes.md"), "utf8");
+      expect(notes.startsWith(`${entries}\n\n---\n\nPublished certified packages:\n\n`)).toBe(true);
+      expect(notes).toContain("- `@lzehrung/codegraph@2.3.21`");
     } finally {
       fs.rmSync(root, { recursive: true, force: true });
     }
