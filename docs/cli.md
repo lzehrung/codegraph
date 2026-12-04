@@ -295,7 +295,7 @@ codegraph file src/cli.ts --include-graph-context --json
 codegraph search "public users" --mode sql --json
 codegraph search "handle login" --from src/auth.ts --mode graph --depth 1 --json
 codegraph search --help
-
+```
 
 `symbols` performs deterministic symbol-identity lookup, unlike hybrid `search`, which also ranks paths, prose, SQL, snippets, and graph evidence. Exact qualified names such as `src/session.ts::CodeReviewSession` rank before exact local/export names, prefixes, identifier tokens, and substrings.
 
@@ -329,6 +329,7 @@ Pretty rename summaries are the default. `--json` reports exact project-relative
 
 Use optional `--rename <new-name>` to include the authoritative nested rename preview. `--max-references`, `--max-callers`, and `--max-hierarchy` are independent `0-500` bounds; pretty output summarizes counts, safety, and section issues by default; `--json` returns the complete structured packet, and neither mode changes source or exposes an apply command.
 
+```bash
 # Explain a file, symbol, SQL object, or search result handle
 
 codegraph explain src/auth.ts --json
@@ -336,9 +337,11 @@ codegraph explain validateUser --json
 codegraph explain public.users --json
 codegraph explain src/large-file.ts --max-symbols 25 --json
 codegraph explain --help
+```
 
 Use `explain --changed-context` when the target comes from a changed-file or review workflow and you need bounded source context around changed ranges in the structured response.
 
+```bash
 # Build an agent-ready artifact bundle
 
 codegraph artifact --root . --out codegraph-out --json
