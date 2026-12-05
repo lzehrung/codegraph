@@ -28,7 +28,14 @@ const sidebarGroups = [
   { label: "Getting started", pages: ["docs/installation.md"] },
   {
     label: "Using",
-    pages: ["docs/cli.md", "docs/mcp.md", "docs/agent-workflows.md", "docs/search.md", "docs/library-api.md"],
+    pages: [
+      "docs/cli.md",
+      "docs/mcp.md",
+      "docs/agent-workflows.md",
+      "docs/search.md",
+      "docs/chunking.md",
+      "docs/library-api.md",
+    ],
   },
   {
     label: "Concepts",

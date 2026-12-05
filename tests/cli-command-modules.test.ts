@@ -73,7 +73,7 @@ function createChunkContext(overrides: Partial<ChunkCommandContext>): ChunkComma
     positionals: [],
     getOpt: () => undefined,
     hasFlag: (name) => name === "--json",
-    cwd: () => process.cwd(),
+    root: process.cwd(),
     writeJSONLine: () => {
       throw new Error("unexpected json output");
     },
@@ -2495,7 +2495,7 @@ describe("CLI command modules", () => {
         positionals: [filePath],
         getOpt: () => undefined,
         hasFlag: (name) => name === "--json",
-        cwd: () => process.cwd(),
+        root: tempDir,
         writeJSONLine: (value) => jsonLines.push(value),
         writeStdoutLine: () => {
           throw new Error("unexpected stdout");
@@ -2510,7 +2510,7 @@ describe("CLI command modules", () => {
       expect(Array.isArray(jsonLines[0])).toBeTruthy();
       const chunks = jsonLines[0] as Array<Record<string, unknown>>;
       expect(chunks.length).toBeGreaterThan(0);
-      expect(chunks[0]?.filePath).toBe(filePath);
+      expect(chunks[0]?.filePath).toBe("sample.ts");
     } finally {
       await fsp.rm(tempDir, { recursive: true, force: true });
     }
@@ -2531,12 +2531,12 @@ describe("CLI command modules", () => {
 
       expect(pretty).toMatchObject({ stderr: "", exitCode: undefined });
       expect(pretty.stdout).toContain("chunk(s).");
-      expect(pretty.stdout).toContain(`${filePath}:1`);
+      expect(pretty.stdout).toContain("- sample.ts:1");
       expect(pretty.stdout).toContain("function beta");
       expect(result.stderr).toBe("");
       const chunks = JSON.parse(result.stdout) as Array<Record<string, unknown>>;
       expect(chunks.length).toBeGreaterThan(0);
-      expect(chunks[0]?.filePath).toBe(filePath);
+      expect(chunks[0]?.filePath).toBe("sample.ts");
     } finally {
       await fsp.rm(tempDir, { recursive: true, force: true });
     }
@@ -2554,7 +2554,13 @@ describe("CLI command modules", () => {
     ).rejects.toThrow("chunk exit 2");
 
     expect(stderrLines).toContain(
-      "Usage: codegraph chunk <file-path> [--language <language>] [--min-tokens <n>] [--max-tokens <n>] [--max-chars <n>] [--text] [--json | --pretty]",
+      "Usage: codegraph chunk <file-path> [--root <path>] [--layout partition|nested] [--language <language>] [--min-tokens <n>] [--max-tokens <n>] [--max-chars <n>] [--text] [--json | --pretty]",
+    );
+    expect(stderrLines).toContain(
+      "  --root PATH       Project root; paths and chunk IDs are relative to it (default: current directory)",
+    );
+    expect(stderrLines).toContain(
+      "  --layout LAYOUT   partition (default) or nested, which also returns declarations inside chunks",
     );
     expect(stderrLines).toContain("  --max-chars N     Maximum characters per chunk (default: 16 times --max-tokens)");
     expect(stderrLines).toContain("  --text            Force text chunking mode");
@@ -2584,6 +2590,7 @@ describe("CLI command modules", () => {
           handleChunkCommand(
             createChunkContext({
               positionals: [filePath],
+              root: tempDir,
               getOpt: (name) => {
                 if (name === "--language") return language;
                 if (name === "--min-tokens") return "1";
@@ -2624,7 +2631,7 @@ describe("CLI command modules", () => {
           handleChunkCommand(
             createChunkContext({
               positionals: ["sample.ts"],
-              cwd: () => tempDir,
+              root: tempDir,
               getOpt: (name) => options[name],
               writeStderrLine: (line) => stderrLines.push(line),
             }),
@@ -2648,7 +2655,7 @@ describe("CLI command modules", () => {
       await handleChunkCommand(
         createChunkContext({
           positionals: ["data.json"],
-          cwd: () => tempDir,
+          root: tempDir,
           getOpt: (name) => (name === "--max-chars" ? "120" : undefined),
           hasFlag: (name) => name === "--json",
           writeJSONLine: (value) => jsonLines.push(value),
@@ -2678,7 +2685,7 @@ describe("CLI command modules", () => {
         await handleChunkCommand(
           createChunkContext({
             positionals: [file],
-            cwd: () => tempDir,
+            root: tempDir,
             getOpt: (name) => options[name],
             hasFlag: (name) => name === "--json" || name === "--text",
             writeJSONLine: (value) => jsonLines.push(value),
@@ -2719,7 +2726,7 @@ describe("CLI command modules", () => {
       await handleChunkCommand(
         createChunkContext({
           positionals: ["sample.json"],
-          cwd: () => tempDir,
+          root: tempDir,
           hasFlag: (name) => name === "--json" || name === "--text",
           writeJSONLine: (value) => jsonLines.push(value),
         }),
@@ -2728,7 +2735,7 @@ describe("CLI command modules", () => {
       const chunks = readJsonArray(jsonLines[0]).map(readJsonRecord);
       expect(chunks.length).toBeGreaterThan(0);
       expect(chunks[0]?.languageId).toBe("json");
-      expect(chunks[0]?.filePath).toBe(filePath);
+      expect(chunks[0]?.filePath).toBe("sample.json");
       expect(chunks[0]?.mode).toBe("text");
       // Text chunking was asked for, so it is not a fallback.
       expect(chunks[0]?.fallback).toBeUndefined();
@@ -2753,7 +2760,7 @@ describe("CLI command modules", () => {
         await handleChunkCommand(
           createChunkContext({
             positionals: [file],
-            cwd: () => tempDir,
+            root: tempDir,
             getOpt: (name) => (name === "--language" ? language : undefined),
             hasFlag: (name) => name === "--json",
             writeJSONLine: (value) => jsonLines.push(value),
@@ -2777,20 +2784,25 @@ describe("CLI command modules", () => {
   });
 
   test("reports chunk read failures through the command handler", async () => {
+    const tempDir = await fsp.mkdtemp(path.join(os.tmpdir(), "codegraph-missing-chunk-root-"));
     const stderrLines: string[] = [];
 
-    await expect(
-      handleChunkCommand(
-        createChunkContext({
-          positionals: ["missing.ts"],
-          cwd: () => path.join(os.tmpdir(), "codegraph-missing-chunk-root"),
-          writeStderrLine: (message) => stderrLines.push(message),
-        }),
-      ),
-    ).rejects.toThrow("chunk exit 1");
+    try {
+      await expect(
+        handleChunkCommand(
+          createChunkContext({
+            positionals: ["missing.ts"],
+            root: tempDir,
+            writeStderrLine: (message) => stderrLines.push(message),
+          }),
+        ),
+      ).rejects.toThrow("chunk exit 1");
 
-    expect(stderrLines[0]).toContain("Chunking failed:");
-    expect(stderrLines[0]).toContain("missing.ts");
+      expect(stderrLines[0]).toContain("Chunking failed:");
+      expect(stderrLines[0]).toContain("missing.ts");
+    } finally {
+      await fsp.rm(tempDir, { recursive: true, force: true });
+    }
   });
 
   test("runs bounded JSON and pretty file views through the main CLI dispatcher", async () => {

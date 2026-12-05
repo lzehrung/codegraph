@@ -40,6 +40,13 @@ export function detectSFCFramework(filePath: string): SFCFramework | null {
   return null;
 }
 
+/** The single-file component framework that a language id names (`vue`, `svelte`), or null for any other language. */
+export function sfcFrameworkForLanguage(languageId: string): SFCFramework | null {
+  if (languageId === "vue") return "vue";
+  if (languageId === "svelte") return "svelte";
+  return null;
+}
+
 export function parseSFC(source: string): SFCBlock[] {
   const blocks: SFCBlock[] = [];
   const lineIndex = buildLineIndex(source);

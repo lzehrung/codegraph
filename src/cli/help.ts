@@ -737,7 +737,11 @@ Output:
 
 export const CHUNK_HELP_TEXT = `codegraph chunk - Chunk a file for embeddings
 
-Usage: codegraph chunk <file-path> [--language <id>] [--min-tokens <n>] [--max-tokens <n>] [--max-chars <n>] [--text] [--json | --pretty]
+Usage: codegraph chunk <file-path> [--root <path>] [--layout partition|nested] [--language <id>] [--min-tokens <n>] [--max-tokens <n>] [--max-chars <n>] [--text] [--json | --pretty]
+
+The file must be under --root (default: the current directory); a file outside it exits with status 2.
+filePath and chunk IDs are relative to --root, so every checkout of a project gets the same IDs.
+--layout nested also returns each declaration inside a chunk as an overlapping chunk.
 `;
 
 export const SKILL_HELP_TEXT = `codegraph skill - Install or inspect the bundled agent skill

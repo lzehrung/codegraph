@@ -478,12 +478,22 @@ describe("CLI regressions", () => {
     const filePath = path.join(tmpDir, "main.zig");
     await fsp.writeFile(filePath, "pub fn helper() void {}\n", "utf8");
 
-    const stdout = await runCliCommand(["chunk", "--json", filePath, "--min-tokens", "1", "--max-tokens", "50"]);
+    const stdout = await runCliCommand([
+      "chunk",
+      "--json",
+      filePath,
+      "--root",
+      tmpDir,
+      "--min-tokens",
+      "1",
+      "--max-tokens",
+      "50",
+    ]);
     const chunks = JSON.parse(stdout) as Array<{ languageId?: string; filePath?: string }>;
 
     expect(chunks.length).toBeGreaterThan(0);
     expect(chunks.every((chunk) => chunk.languageId === "zig")).toBe(true);
-    expect(chunks.every((chunk) => normalize(chunk.filePath ?? "") === normalize(filePath))).toBe(true);
+    expect(chunks.every((chunk) => chunk.filePath === "main.zig")).toBe(true);
   });
 
   it("chunk uses semantic chunking for source languages beyond the legacy allowlist", async () => {
@@ -491,7 +501,17 @@ describe("CLI regressions", () => {
     const filePath = path.join(tmpDir, "main.go");
     await fsp.writeFile(filePath, 'package main\n\nfunc helper() string {\n\treturn "ok"\n}\n', "utf8");
 
-    const stdout = await runCliCommand(["chunk", "--json", filePath, "--min-tokens", "1", "--max-tokens", "50"]);
+    const stdout = await runCliCommand([
+      "chunk",
+      "--json",
+      filePath,
+      "--root",
+      tmpDir,
+      "--min-tokens",
+      "1",
+      "--max-tokens",
+      "50",
+    ]);
     const chunks = JSON.parse(stdout) as Array<{ languageId?: string; type?: string; name?: string }>;
 
     expect(

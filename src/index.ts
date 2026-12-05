@@ -299,6 +299,7 @@ export {
 } from "./chunking/chunk-file.js";
 export { chunkTextFile, type TextChunkOptions } from "./chunking/chunk-text-file.js";
 export { chunkSFCFile, type ChunkSFCOptions } from "./chunking/chunk-sfc.js";
+export { chunkIdAt, chunkPath, type ChunkIdAtOptions, type ChunkPathOptions } from "./chunking/chunk-path.js";
 export { estimateTokens } from "./chunking/tokenizer.js";
 
 /** In-memory duplicate and near-duplicate code detection. */

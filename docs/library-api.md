@@ -598,33 +598,31 @@ See [MCP server](./mcp.md) for CLI server setup and client configuration example
 
 ## Semantic chunking
 
-The library provides semantic code chunking utilities for preparing codebases for LLM processing and vector embeddings. It uses Tree-sitter to split code into meaningful units while respecting token and character budgets. By default `chunkFile()`, `chunkTextFile()` and `chunkSFCFile()` partition the source: every byte belongs to exactly one chunk, and no two chunks overlap. They return no chunk for an empty or whitespace-only source.
+The root entry point of `@lzehrung/codegraph-core` (and of `@lzehrung/codegraph`) exports the chunkers; MCP has no chunking tool. [Chunking](./chunking.md) describes the layouts, the rules, and the fields, kinds, names and IDs of the `Chunk` objects that they return. This section gives the functions and their options.
 
-A declaration chunk holds the whole declaration: the `export` keyword, `declare`, decorators or attributes, the signature and the body. It also holds the comments that start their own line directly before it, with no blank line between; a comment set apart by a blank line stays out of it. Code outside every declaration goes into a `misc` chunk (kind `code`) and other comment runs into `comment` chunks (kind `comment`), while text that starts on the line where a chunk ends, such as a trailing comment or a comma, joins that chunk.
+- `chunkPath(options): Promise<Chunk[]>` chunks a project file as `codegraph chunk` does.
+- `chunkIdAt(options): Promise<string | undefined>` returns the ID of the chunk at a position of a project file. It is library-only: the CLI has no equivalent.
+- `chunkFile()`, `chunkTextFile()` and `chunkSFCFile()` chunk a source string: with a grammar, by lines, or as a Vue or Svelte component. They return no chunk for an empty or whitespace-only source.
 
-How a declaration becomes chunks:
+### Project files
 
-- A declaration within `maxTokens` and `maxChars` is one chunk; the declarations inside it get no chunks of their own.
-- A larger declaration with declarations inside it (its members) is split. Its head runs from its start to its first member: the signature, docs and fields. Its members, its comment runs and the code between them are chunks one level deeper, and its closing text on its last line, such as `}` or `end`, joins the chunk before it.
-- A larger declaration without members, and an oversized head, code gap or comment run, is split at complete source lines; only a single line over the budget is split within the line. The first piece of a declaration is its head, and the later pieces sit one level deeper with its type and kind.
-- Every piece of a declaration that binds one name carries that name. A piece of a declaration that binds several, such as a statement with several declarators, lists only the names whose token lies in it, and has a `name` only when that is the one name it holds and the name is its declarator whole, not part of a destructuring pattern. Every name token lies in exactly one piece, so a piece lists a name only when it holds the name's text: the names a typedef declares after the struct it splits at (`typedef struct Node {...} Node, *NodePtr;`) go to the chunk that holds that closing text.
-- The whitespace between two chunks is split at its last line break: up to and including the break it joins the chunk before, and the indentation after it joins the chunk after, so two chunks never share a line through their whitespace. Whitespace at the start of a file joins the first chunk.
-- `minTokens` merges a smaller chunk with the sibling chunks after it (the same parent) while the result fits the budget; a head never merges. A merged chunk lists the names of all its declarations and takes the kind of its first one.
-- `layout: "nested"` also returns each declaration inside a whole chunk as an overlapping chunk of its own, recursively. An overlay holds the text it would get if the declarations around it were split, so its ID equals its chunk at a budget that splits them. The partition chunks take their IDs before the overlays, so each has the same ID in both layouts, and an overlay that repeats the type, name and text of one gets the next occurrence suffix. Overlays never merge.
+```ts
+import { chunkIdAt, chunkPath } from "@lzehrung/codegraph-core";
 
-In JavaScript, TypeScript and TSX:
+const options = { root: process.cwd(), file: "src/review.ts", maxTokens: 300 };
+const chunks = await chunkPath(options);
+const changedChunkId = await chunkIdAt({ ...options, at: { line: 120 } });
+```
 
-- A variable gets a chunk only at module scope, at the top level or directly under `export`. A local variable stays in its function's chunk, and so do nested object literals and JSX elements.
-- An exported plain constant (`export const config = { ... }`) is a `module_var` chunk.
-- A statement that binds several names (`export const a = () => 1, b = 2;`; a destructured `{ b } = c` counts as a name too) is one `module_var` chunk of kind `variable`. It has no `name`, lists every name it binds in `names` (the names a destructuring pattern binds one level deep), and holds the comments inside it. A statement with a single destructuring declarator (`export const { a, b } = c;`) gets no chunk of its own and stays in the `misc` chunk around it.
-- An anonymous default export of a function or an arrow function is one chunk of the whole statement.
-- A concise arrow function under an object key is a named chunk. An anonymous callback gets no chunk, and the comments inside it stay in the enclosing chunk.
+`chunkPath()` takes `file`, absolute or relative to `root`, and `root`, the project root (default `process.cwd()`). The other options are those of `codegraph chunk` (`language`, `text`, `layout`, `minTokens`, `maxTokens`, `maxChars`), `tokenizer`, and `source`.
 
-When text is packed by lines (`chunkTextFile()` and the line split of an oversized declaration), blank lines join a neighbouring chunk, so no chunk holds only blank lines.
+- It selects the language as `codegraph chunk` does: from the extension or `language`, Vue and Svelte block by block, and a file without a chunking grammar as text. A `language` that `codegraph chunk --language` does not accept throws a `RangeError`.
+- It reads the file as UTF-8 under the path confinement of the root, which resolves links, and throws for a file outside `root`. With `source`, it reads nothing: `file` must still be under `root`, and only names the chunks.
+- The `filePath` of each chunk is the `/`-separated path relative to `root`, also through a root alias, and the chunk IDs include it, so each checkout of a project gets the same IDs.
 
-`startLine` and `endLine` are 1-based and inclusive. `endLine` is the line on which the chunk text ends, so a chunk whose text ends with a line break does not count the empty line after it, and no chunk reports a line past the end of the file. Every chunk respects `maxTokens` and `maxChars`; only a tiny `maxChars` can leave whitespace that fits in neither neighboring chunk as a chunk of its own.
+`chunkIdAt()` takes the same options and `at`: `{ offset }`, a UTF-16 offset into the file, or `{ line }`, a 1-based line. On each call it chunks the file and returns the ID of the chunk that holds the offset, or of the first chunk that starts on the line and else of the chunk that covers it; in the `nested` layout, of the innermost such chunk. It returns `undefined` for a position outside the file and for a blank file, and throws for a file outside `root`. IDs depend on the options, so pass the options that the IDs were built with.
 
-### APIs
+### Source strings
 
 ```ts
 import { chunkFile, chunkTextFile, LANG_CONFIGS } from "@lzehrung/codegraph-core";
@@ -649,79 +647,17 @@ const textChunks = chunkTextFile({
 });
 ```
 
-### Chunk format
-
-```ts
-import type { ChunkKind } from "@lzehrung/codegraph-core";
-
-interface Chunk {
-  id: string;
-  languageId: string;
-  filePath?: string;
-  type: string;
-  kind?: ChunkKind;
-  name?: string;
-  names?: string[];
-  startLine: number;
-  endLine: number;
-  text: string;
-  tokenCount: number;
-  mode?: "grammar" | "text";
-  fallback?: { kind: "parse-error" | "query-failure" | "no-grammar"; reason: string };
-  startOffset?: number;
-  endOffset?: number;
-  depth?: number;
-  parentId?: string;
-}
-```
-
-Chunk IDs are content-addressed SHA-256 values scoped by language and file path. The hash includes the final chunk type, optional name, and text, so adding an unrelated earlier chunk does not renumber unchanged chunks. Identical chunks receive a deterministic suffix only to keep IDs unique.
-
-`kind` (type `ChunkKind`) is the chunk's normalized kind, the same in every language: `function`, `method`, `class`, `struct`, `interface`, `enum`, `type`, `impl`, `module`, `variable`, `property`, `macro`, `import`, `rule`, `element`, `statement`, `block`, `comment`, `code` or `text`. A function or variable declared directly inside a class, struct, interface, enum or impl is a `method` or `property`. `type` keeps the language's label (`module_var`, `type_alias`, `misc`) and joins the labels of a merged chunk with `+`. [Language parity](./language-parity.md#chunking) maps each language's types to kinds.
-
-`names` lists every name the chunk's own declarations bind, in source order without repeats; code, comment and text chunks list none, and the declarations nested in a whole chunk are not listed. `name` is set only when those declarations bind a single name, so a chunk holding several declarations, such as a statement that binds several names or a chunk merged by `minTokens`, has no `name` and lists them all in `names`. A piece of a split declaration that binds several names lists only the names whose token lies in it (see above). The chunkers always set `kind` and `names`; IDs hash neither.
-
-`mode` is `grammar` for a chunk cut from Tree-sitter declarations and `text` for a chunk made by packing whole lines. `chunkFile()`, `chunkTextFile()` and `chunkSFCFile()` always set it. `fallback` is present only when the file could not be chunked cleanly with its grammar:
-
-- `parse-error`: the grammar parsed the file with syntax errors, so chunks near them can be missing or mislabeled; `reason` gives the number of errors and the line of the first one.
-- `query-failure`: the grammar or its chunk query could not run, so the file was chunked as text; `reason` is the error message.
-- `no-grammar`: the file's language has no chunking grammar, so it was chunked as text. `codegraph chunk` reports this for Markdown, MDX, Astro, Handlebars, reStructuredText and AsciiDoc, and for an SFC block in a language without a grammar.
-
-Text you request, such as `chunkTextFile()` called directly, JSON, YAML, or `codegraph chunk --text`, has `mode: "text"` and no `fallback`.
-
-`startOffset` and `endOffset` are UTF-16 code unit offsets into the source string (JavaScript string indices; a byte-order mark is offset 0), end exclusive, so `source.slice(startOffset, endOffset)` is the chunk text; `chunkSFCFile()` counts them from the start of the component. `depth` is the number of declarations that enclose the chunk, not counting the one the chunk starts, and is 0 at file level. `parentId` is the ID of the chunk where the enclosing declaration starts: its head, or its whole chunk in the `nested` layout. The chunkers always set the offsets and `depth`; `parentId` is absent at depth 0, and text chunks are always at depth 0.
+`chunkFile()` takes a `LanguageConfig` from `LANG_CONFIGS`, `chunkTextFile()` a `languageId`, and `chunkSFCFile()` a `framework` (`vue` or `svelte`). The optional `filePath` goes into the chunks and their IDs as it is.
 
 ### Options
 
-- `minTokens`: minimum tokens per chunk, default `150`; `chunkTextFile()` accepts and ignores it because it already packs whole lines up to `maxTokens`
-- `maxTokens`: maximum tokens per chunk, default `400`
-- `maxChars`: maximum characters per chunk, counted as UTF-16 code units, default 16 times `maxTokens` (6,400 at the default `maxTokens`). It bounds text that the token count sees as few tokens, such as a minified line. Oversized text splits after a line break when one fits, otherwise at a character boundary that never splits a surrogate pair. A value that cannot hold one character throws a `RangeError`. Duplicate detection sizes its units by duplicate tokens and sets no character cap.
-- `tokenizer`: custom token-counting function, default `estimateTokens()`. `estimateTokens()` is exported from the package: a word of ASCII letters, digits and `_` counts 1 token for every 8 characters, and every other character except whitespace counts 1 token. A character outside ASCII counts on its own, so the estimate is high for words in alphabets such as Cyrillic. It is an estimate of what model tokenizers count for source code, not an exact count for any one model.
-- `layout` (`chunkFile()` and `chunkSFCFile()`): `partition`, the default, or `nested`, which also returns each declaration inside a whole chunk as an overlapping chunk. This option is library-only: `codegraph chunk` always returns the partition.
+- `minTokens`: default `150`; `chunkTextFile()` accepts and ignores it.
+- `maxTokens`: default `400`.
+- `maxChars`: default 16 times `maxTokens` (6,400 at the default `maxTokens`). A value that cannot hold one character throws a `RangeError`.
+- `tokenizer`: a token-counting function, default `estimateTokens()`, which the package exports.
+- `layout` (`chunkPath()`, `chunkFile()` and `chunkSFCFile()`): `partition` (default) or `nested`.
 
-### Example output
-
-```json
-[
-  {
-    "id": "javascript:utils.js:<sha256>",
-    "languageId": "javascript",
-    "filePath": "utils.js",
-    "type": "function",
-    "kind": "function",
-    "name": "hello",
-    "names": ["hello"],
-    "startLine": 1,
-    "endLine": 1,
-    "text": "function hello(name) { return \"Hello \" + name; }",
-    "tokenCount": 14,
-    "mode": "grammar",
-    "startOffset": 0,
-    "endOffset": 48,
-    "depth": 0
-  }
-]
-```
+[Budget](./chunking.md#budget) and [Layouts](./chunking.md#layouts) explain these options.
 
 ### Testing and reference
 
@@ -729,6 +665,7 @@ See the test suites for concrete examples:
 
 - `tests/languages/*.test.ts`
 - `tests/chunk-file.behavior.test.ts`
+- `tests/chunk-path.test.ts`
 - `tests/languages/chunk-sfc.test.ts`
 - `tests/samples/chunking/integration-example.test.ts`
 

@@ -52,6 +52,7 @@ const CLI_VALUE_OPTIONS = new Set<string>([
   "--max-tests",
   "--max-callsites",
   "--language",
+  "--layout",
   "--min-tokens",
   "--max-tokens",
   "--max-chars",
@@ -227,12 +228,16 @@ const CLI_COMMAND_SCHEMAS = new Map<string, CliCommandSchema>([
   ],
   [
     "chunk",
-    commandSchema([...JSON_OUTPUT_FLAGS, "--text"], ["--language", "--max-chars", "--max-tokens", "--min-tokens"], {
-      kind: "max",
-      max: 1,
-      usage:
-        "Usage: codegraph chunk <file-path> [--language <language>] [--min-tokens <n>] [--max-tokens <n>] [--max-chars <n>] [--text] [--json | --pretty]",
-    }),
+    commandSchema(
+      [...JSON_OUTPUT_FLAGS, "--text"],
+      ["--language", "--layout", "--max-chars", "--max-tokens", "--min-tokens", "--root"],
+      {
+        kind: "max",
+        max: 1,
+        usage:
+          "Usage: codegraph chunk <file-path> [--root <path>] [--layout partition|nested] [--language <language>] [--min-tokens <n>] [--max-tokens <n>] [--max-chars <n>] [--text] [--json | --pretty]",
+      },
+    ),
   ],
   [
     "cycles",

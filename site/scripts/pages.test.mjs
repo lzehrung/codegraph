@@ -56,6 +56,13 @@ test("places every page in the sidebar once and puts unlisted top-level docs in 
   assert.throws(() => sidebar(withoutCli), /docs\/cli\.md/);
 });
 
+test("lists the chunking guide under Using, between the search and library pages", () => {
+  const pages = listPages();
+  assert.equal(new Map(pages.map((page) => [page.source, page.route])).get("docs/chunking.md"), "chunking");
+  const using = sidebar(pages).find((item) => item.label === "Using");
+  assert.deepEqual(using?.items, ["cli", "mcp", "agent-workflows", "search", "chunking", "library-api"]);
+});
+
 test("rewrites links to published pages and keeps anchors and queries", () => {
   const { text, errors } = render(
     "See [CLI](./cli.md#symbols), [home](../README.md), [coverage](coverage/), and [raw](cli.md?plain=1).",

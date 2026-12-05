@@ -24,7 +24,7 @@ Numeric options such as `--limit`, `--threads`, `--depth`, `--max-refs`, and tok
 
 - `0`: the command completed and reported no failure condition. Commands that return an empty result normally, such as `search`, still use `0`.
 - `1`: valid input produced a finding, no matching target, or a runtime or analysis failure. `links` uses `1` for broken local links; `drift` uses it when its selected policy fails; and `goto`, `refs`, `deps`, `rdeps`, `path`, `dumpmod`, `file`, `packet`, and `explain` use it when they cannot resolve the requested target.
-- `2`: invalid usage or input, including an unknown command or flag, invalid option values, incompatible flags, unsupported explicit `chunk --language` values, unresolvable positional roots, and installer writes without `--yes`.
+- `2`: invalid usage or input, including an unknown command or flag, invalid option values, incompatible flags, unsupported explicit `chunk --language` values, a `chunk` file outside `--root`, unresolvable positional roots, and installer writes without `--yes`.
 
 With status `1`, inspect the command output before deciding how to continue. Findings and unresolved targets are actionable; runtime or analysis failures require error handling. Status `2` is an invocation error.
 
@@ -373,9 +373,17 @@ codegraph install --print-config codex
 codegraph uninstall --target codex --yes
 codegraph install --help
 
-# Chunk a file for LLM processing
+# Chunk a file for embeddings; filePath and chunk IDs are relative to --root (default: the current directory)
 
 codegraph chunk src/utils.js
+
+# Chunk a file of another project; a relative file path is relative to --root
+
+codegraph chunk src/main.ts --root ../other-project --json
+
+# Also give each declaration inside a whole chunk as an overlapping chunk
+
+codegraph chunk src/utils.js --layout nested --json
 
 # Output text chunks as JSON
 
@@ -614,16 +622,26 @@ For SQL, prefer handles or schema-qualified names when basenames may be ambiguou
 
 #### Chunking
 
-`chunk` uses semantic Tree-sitter chunking for registered source and stylesheet languages, Vue and Svelte block-aware chunking for single-file components, and text chunking for JSON, YAML, and unsupported extensions. `--language` accepts `adoc`, `astro`, `c`, `cpp`, `csharp`, `css`, `go`, `hbs`, `html`, `java`, `javascript`, `json`, `kotlin`, `less`, `markdown`, `mdx`, `php`, `python`, `rst`, `ruby`, `rust`, `scss`, `sql`, `svelte`, `swift`, `terraform`, `text`, `tsx`, `typescript`, `vue`, `yaml`, or `zig`; an unrecognized extension still falls back to text. Use `--text` to force text chunking.
+`codegraph chunk <file>` chunks one file with the rules in [Chunking](./chunking.md), as the library function `chunkPath()` does. It builds no index and reads no project config.
 
-- The chunks partition the file: every byte belongs to exactly one chunk, and no two chunks overlap. A chunk holds a whole declaration (`export`, decorators, signature and body) with the comments that start their own line directly before it, and a comment or code that starts on the line where a chunk ends joins it. A declaration over `--max-tokens` or `--max-chars` with declarations inside it splits into its head (its start up to its first member) and its members, one level deeper; its closing line (`}`, `end`) joins the chunk before it. `startLine` and `endLine` are 1-based and inclusive, and `endLine` is the line where the chunk text ends.
-- JSON output gives each chunk's `startOffset` and `endOffset` (UTF-16 offsets into the file, end exclusive), its `depth` (the declarations around it, not counting the one it starts), and below file level the `parentId` of the chunk where its enclosing declaration starts. The overlapping `nested` layout is library-only (`chunkFile()` and `chunkSFCFile()` `layout` option); `codegraph chunk` always returns the partition.
-- JSON output also gives each chunk's `kind`, the same in every language (`function`, `method`, `class`, `variable`, `property`, `code`, `comment`, `text` and the rest of the vocabulary in [language parity](./language-parity.md#chunking)), next to `type`, the language's label. A function or variable directly inside a class, struct, interface, enum or impl is a `method` or `property`. `names` lists every name the chunk's declarations bind; a chunk holding several declarations, such as one merged by `--min-tokens`, has no `name` and lists them all, and each piece of a split statement that binds several names lists only the names whose token lies in it.
-- In JavaScript, TypeScript and TSX, a variable gets a chunk only at module scope (an exported plain constant is a `module_var` chunk), and a statement that binds several names is one `module_var` chunk without a `name` that lists them all. An anonymous default export of a function or arrow is a chunk of the whole statement, and a concise arrow function under an object key is a named chunk. An anonymous callback gets no chunk, and the comments inside it stay in the enclosing chunk.
-- Whitespace between chunks splits at its last line break: up to the break it joins the chunk before, and the indentation after it the chunk after, so no chunk holds only blank lines.
-- `--min-tokens` (default `150`) and `--max-tokens` (default `400`) bound chunk size, and `--max-chars` (default 16 times `--max-tokens`) caps characters, which bounds text with few tokens such as a minified line. Each must be a positive integer, and `--max-tokens` must not be below `--min-tokens`; an invalid value exits with code 2. Text chunking ignores `--min-tokens`.
-- The token count is an estimate: a word of ASCII letters, digits and `_` counts 1 token for every 8 characters, and every other non-whitespace character counts 1 token.
-- Each chunk has `mode`, `grammar` or `text`. `fallback` (`kind` and `reason`) is present when a file was not chunked cleanly with its grammar: `parse-error` (syntax errors, so chunks near them can be missing or mislabeled), `query-failure` (the chunk query could not run, so the file chunked as text), or `no-grammar`. Markdown, MDX, Astro, Handlebars, reStructuredText and AsciiDoc have no chunking grammar, so `--language markdown` and the other languages chunk as text with `fallback.kind` `no-grammar`. Pretty output prints each fallback after the chunk count. `--text`, JSON and YAML chunk as text by request and have no `fallback`.
+- `--root <path>`: the project root, by default the current directory. A relative file path is relative to it, and a file outside it, after links resolve, exits with code 2. `filePath` and the chunk IDs use the `/`-separated path relative to it, so each checkout of a project gets the same IDs.
+- `--layout partition|nested`: `partition` (default) gives chunks that never overlap; `nested` also gives each declaration inside a whole chunk as an overlapping chunk. See [Layouts](./chunking.md#layouts).
+- `--language <id>`: the language to use instead of the language of the extension: `adoc`, `astro`, `c`, `cpp`, `csharp`, `css`, `go`, `hbs`, `html`, `java`, `javascript`, `json`, `kotlin`, `less`, `markdown`, `mdx`, `php`, `python`, `rst`, `ruby`, `rust`, `scss`, `sql`, `svelte`, `swift`, `terraform`, `text`, `tsx`, `typescript`, `vue`, `yaml`, or `zig`. Without it, source and stylesheet languages chunk with their grammar, Vue and Svelte components block by block, and JSON, YAML and unknown extensions as text. A language without a chunking grammar, such as `markdown`, chunks as text with a `no-grammar` fallback.
+- `--text`: chunk as text, whatever the language.
+- `--min-tokens` (default `150`), `--max-tokens` (default `400`) and `--max-chars` (default 16 times `--max-tokens`) set the [budget](./chunking.md#budget). Each must be a positive integer, and `--max-tokens` must not be below `--min-tokens`.
+
+An unsupported `--language`, an invalid `--layout` or budget value, and a file outside `--root` exit with code 2. Pretty output gives the chunk count, each fallback, and one line for each chunk, indented by two spaces for each level of `depth`: its path and lines, its `kind` and `names`, and its token count.
+
+```text
+5 chunk(s).
+- src/mixed.ts:1-2 variable alpha, beta (10 tokens)
+- src/mixed.ts:3-4 comment (6 tokens)
+- src/mixed.ts:5-7 class Greeter (18 tokens)
+  - src/mixed.ts:8-10 method greet (22 tokens)
+  - src/mixed.ts:11-14 method bye (11 tokens)
+```
+
+`--json` gives the array of chunks with all the fields in [Chunk fields](./chunking.md#chunk-fields).
 
 ### Dependency analysis and diagnostics
 

@@ -1,49 +1,30 @@
-import fsp from "node:fs/promises";
-import path from "node:path";
-import { chunkLanguageKey, LANG_CONFIGS } from "../bootstrap/tree-sitter-languages.js";
-import { chunkFile } from "../chunking/chunk-file.js";
-import { chunkSFCFile } from "../chunking/chunk-sfc.js";
-import { chunkTextFile } from "../chunking/chunk-text-file.js";
-import { DEFAULT_MAX_CHARS_PER_TOKEN, type Chunk, type ChunkFallback } from "../chunking/types.js";
-import { LANGUAGE_SUPPORTS, supportForFile } from "../languages.js";
+import { chunkLanguageKey } from "../bootstrap/tree-sitter-languages.js";
+import { CHUNK_PATH_LANGUAGES, chunkPath, chunkPathLanguageId } from "../chunking/chunk-path.js";
+import { DEFAULT_MAX_CHARS_PER_TOKEN, type Chunk, type ChunkLayout } from "../chunking/types.js";
+import { OutsideProjectRootError } from "../util/confined-file.js";
 import { parseSourceLocationInput } from "../util/source-location.js";
 import {
   exitWithError,
-  type CliCwdContext,
   type CliJsonWriterContext,
   type CliOptionContext,
   type CliPositionalsContext,
+  type CliRootContext,
   type CliStderrExitContext,
   type CliStdoutWriterContext,
 } from "./context.js";
 import { getCliCommandUsage, parsePositiveIntegerOption } from "./options.js";
 import { writeCliOutput } from "./pretty.js";
 
-const chunkTextLanguageByExtension: Record<string, string> = {
-  ".json": "json",
-  ".yaml": "yaml",
-  ".yml": "yaml",
-};
+const chunkLanguageHelp = CHUNK_PATH_LANGUAGES.join(", ");
 
-/** Codegraph's languages by chunk key; one without a chunking grammar or SFC blocks chunks as text. */
-const registeredChunkLanguageIds = new Set(LANGUAGE_SUPPORTS.map((support) => chunkLanguageKey(support.id)));
-const supportedChunkLanguageIds = new Set([
-  ...Object.keys(LANG_CONFIGS),
-  ...registeredChunkLanguageIds,
-  "json",
-  "yaml",
-  "text",
-]);
-const chunkLanguageHelp = [...supportedChunkLanguageIds].sort().join(", ");
-
+/** One line per chunk, indented by its depth: its lines, its kind and names, and its token count. */
 function formatChunkLine(chunk: Chunk): string {
   const lineRange = chunk.startLine === chunk.endLine ? `${chunk.startLine}` : `${chunk.startLine}-${chunk.endLine}`;
   const location = `${chunk.filePath ?? "(input)"}:${lineRange}`;
-  let descriptor = chunk.type;
-  if (chunk.name) {
-    descriptor = `${descriptor} ${chunk.name}`;
-  }
-  return `- ${location} ${descriptor} (${chunk.tokenCount} tokens)`;
+  const kind = chunk.kind ?? chunk.type;
+  const names = chunk.names?.join(", ");
+  const label = names ? `${kind} ${names}` : kind;
+  return `${"  ".repeat(chunk.depth ?? 0)}- ${location} ${label} (${chunk.tokenCount} tokens)`;
 }
 
 function formatChunkSummary(chunks: readonly Chunk[]): string {
@@ -59,7 +40,7 @@ function formatChunkSummary(chunks: readonly Chunk[]): string {
 
 export type ChunkCommandContext = CliPositionalsContext &
   CliOptionContext &
-  CliCwdContext &
+  CliRootContext &
   CliJsonWriterContext &
   CliStdoutWriterContext &
   CliStderrExitContext;
@@ -84,11 +65,25 @@ function parseChunkSizeBounds(context: ChunkCommandContext): ChunkSizeBounds {
   }
 }
 
+/** The `--layout` value; any other value than `partition` or `nested` is a usage error. */
+function parseChunkLayout(context: ChunkCommandContext): ChunkLayout | undefined {
+  const layout = context.getOpt("--layout");
+  if (layout === undefined || layout === "partition" || layout === "nested") return layout;
+  context.writeStderrLine(`Invalid --layout value "${layout}". Expected partition or nested.`);
+  context.exit(2);
+}
+
 export async function handleChunkCommand(context: ChunkCommandContext): Promise<void> {
   const inputFilePath = context.positionals[0];
   if (!inputFilePath) {
     context.writeStderrLine(getCliCommandUsage("chunk"));
     context.writeStderrLine("Options:");
+    context.writeStderrLine(
+      "  --root PATH       Project root; paths and chunk IDs are relative to it (default: current directory)",
+    );
+    context.writeStderrLine(
+      "  --layout LAYOUT   partition (default) or nested, which also returns declarations inside chunks",
+    );
     context.writeStderrLine("  --min-tokens N    Minimum tokens per chunk (default: 150)");
     context.writeStderrLine("  --max-tokens N    Maximum tokens per chunk (default: 400)");
     context.writeStderrLine("  --max-chars N     Maximum characters per chunk (default: 16 times --max-tokens)");
@@ -96,82 +91,33 @@ export async function handleChunkCommand(context: ChunkCommandContext): Promise<
     context.writeStderrLine("  --text            Force text chunking mode");
     context.exit(2);
   }
-  const languageOverride = context.getOpt("--language");
-  if (languageOverride) {
-    const languageId = chunkLanguageKey(languageOverride);
-    const isSupported = supportedChunkLanguageIds.has(languageId);
-    if (!isSupported) {
-      context.writeStderrLine(
-        `Unsupported --language value "${languageId}". Supported languages: ${chunkLanguageHelp}.`,
-      );
-      context.exit(2);
-    }
+  const language = context.getOpt("--language");
+  if (language !== undefined && !chunkPathLanguageId(language)) {
+    context.writeStderrLine(
+      `Unsupported --language value "${chunkLanguageKey(language)}". Supported languages: ${chunkLanguageHelp}.`,
+    );
+    context.exit(2);
   }
+  const layout = parseChunkLayout(context);
   const { minTokens, maxTokens, maxChars } = parseChunkSizeBounds(context);
 
+  let chunks: Chunk[];
   try {
-    const filePath = path.resolve(context.cwd(), parseSourceLocationInput(inputFilePath).file);
-    const source = await fsp.readFile(filePath, "utf8");
-    const ext = path.extname(filePath).toLowerCase();
-
-    let languageId: string;
-    if (!languageOverride) {
-      const support = supportForFile(filePath);
-      languageId = support ? chunkLanguageKey(support.id) : chunkTextLanguageByExtension[ext] || "text";
-    } else {
-      languageId = chunkLanguageKey(languageOverride);
-    }
-
-    const forceText = context.hasFlag("--text");
-
-    const isSFC = languageId === "vue" || languageId === "svelte";
-    if (forceText || (!isSFC && !LANG_CONFIGS[languageId])) {
-      const textChunks = chunkTextFile({ source, filePath, languageId, minTokens, maxTokens, maxChars });
-      // A codegraph language without a chunking grammar (Markdown, MDX, ...) falls back to text and says so.
-      const fallsBackToText = !forceText && registeredChunkLanguageIds.has(languageId);
-      const fallback: ChunkFallback = {
-        kind: "no-grammar",
-        reason: `${languageId} has no chunking grammar; chunked as text`,
-      };
-      const chunks = fallsBackToText ? textChunks.map((chunk) => ({ ...chunk, fallback })) : textChunks;
-      writeCliOutput(context, chunks, formatChunkSummary);
-      return;
-    }
-
-    if (isSFC) {
-      writeCliOutput(
-        context,
-        chunkSFCFile({
-          source,
-          filePath,
-          framework: languageId as "vue" | "svelte",
-          minTokens,
-          maxTokens,
-          maxChars,
-        }),
-        formatChunkSummary,
-      );
-      return;
-    }
-
-    const langConfig = LANG_CONFIGS[languageId];
-    if (!langConfig) {
-      context.writeStderrLine(`Unsupported language: ${languageId}`);
-      context.exit(1);
-    }
-    writeCliOutput(
-      context,
-      chunkFile({
-        language: langConfig,
-        source,
-        filePath,
-        minTokens,
-        maxTokens,
-        maxChars,
-      }),
-      formatChunkSummary,
-    );
+    chunks = await chunkPath({
+      file: parseSourceLocationInput(inputFilePath).file,
+      root: context.root,
+      language,
+      text: context.hasFlag("--text"),
+      layout,
+      minTokens,
+      maxTokens,
+      maxChars,
+    });
   } catch (error) {
+    if (error instanceof OutsideProjectRootError) {
+      exitWithError(context, `${error.message}. Use --root to choose a project root that contains the file.`, 2);
+    }
     exitWithError(context, error, 1, "Chunking failed");
   }
+  writeCliOutput(context, chunks, formatChunkSummary);
 }
