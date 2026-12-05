@@ -1,18 +1,20 @@
 import fs from "node:fs/promises";
 import { brotliCompressSync, constants as zlibConstants } from "node:zlib";
 import { chunkLanguageKey, LANG_CONFIGS } from "../../bootstrap/tree-sitter-languages.js";
-import { chunkFile } from "../../chunking/chunk-file.js";
+import { linkedChunksOfFile } from "../../chunking/chunk-file.js";
 import { supportForFile, supportForFileWithSource, type LanguageSupport } from "../../languages.js";
 
 export const MAX_QUERY_INDEX_TEXT_BYTES = 300_000;
 export const QUERY_INDEX_NORMALIZER_VERSION = 2;
+// v8: chunks store their normalized kind and index every name they bind, and a statement that binds several names is
+// one chunk labeled by all of them; each piece of a split one is labeled by the names whose tokens lie in it.
 // v7: chunks partition each file: a declaration within the budget is one chunk without chunks of the declarations
 // inside it, a larger one splits into its head and its members, and a comment or code starting on a chunk's last line
 // joins that chunk.
 // v6: a statement that binds several names is one unnamed chunk, and a blank line joins an oversized line only when it fits.
 // v5: chunks hold whole declarations (export, decorators, leading comments), skip locals, obey a character cap, and
 // use the model-token estimate with a budget of `QUERY_INDEX_CHUNK_MAX_TOKENS`.
-export const QUERY_INDEX_CHUNKER_VERSION = 7;
+export const QUERY_INDEX_CHUNKER_VERSION = 8;
 /**
  * Token budget of a search chunk. The model-token estimate counts about 2.3 times as many tokens as the whitespace
  * word count that the old budget of 120 used; at 320, about as many declarations split into pieces as before.
@@ -31,7 +33,9 @@ function compressQueryText(input: string | Uint8Array): Uint8Array {
 
 export type QueryTextChunk = {
   ordinal: number;
+  /** The chunk's normalized kind (`Chunk.kind`), or `line` for a line of a file without grammar chunks. */
   kind: string;
+  /** The label: the declaration's name, or the names of all the declarations of a chunk holding several. */
   name?: string;
   text: string;
   normalizedText: string;
@@ -130,7 +134,7 @@ function chunkQueryText(file: string, text: string, support: LanguageSupport | u
   const language = languageId ? LANG_CONFIGS[languageId] : undefined;
   if (language) {
     try {
-      const chunks = chunkFile({
+      const chunks = linkedChunksOfFile({
         language,
         source: text,
         filePath: file,
@@ -140,15 +144,19 @@ function chunkQueryText(file: string, text: string, support: LanguageSupport | u
       // A file the grammar could not chunk takes the same one-line-per-chunk fallback as a file without a grammar.
       const isGrammarResult = chunks[0]?.mode === "grammar";
       if (isGrammarResult) {
-        return chunks.map((chunk, ordinal) => ({
-          ordinal,
-          kind: chunk.type,
-          ...(chunk.name ? { name: chunk.name } : {}),
-          text: chunk.text,
-          normalizedText: normalizeQuerySearchText([chunk.name, chunk.text].filter(Boolean).join(" ")),
-          startLine: chunk.startLine,
-          endLine: chunk.endLine,
-        }));
+        return chunks.map((chunk, ordinal) => {
+          // A chunk of several declarations is labeled by all their names, never by one of them.
+          const label = chunk.names.length > 1 ? chunk.names.join(", ") : chunk.name;
+          return {
+            ordinal,
+            kind: chunk.kind,
+            ...(label ? { name: label } : {}),
+            text: chunk.text,
+            normalizedText: normalizeQuerySearchText([...chunk.names, chunk.text].join(" ")),
+            startLine: chunk.startLine,
+            endLine: chunk.endLine,
+          };
+        });
       }
     } catch {
       // Keep the existing line-chunk fallback when semantic chunking is unavailable.

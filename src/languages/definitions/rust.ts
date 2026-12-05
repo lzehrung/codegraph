@@ -14,21 +14,25 @@ export const RUST_DEF: LanguageDefinition = {
         type: "function_item",
         nameQuery: "name: (identifier) @chunk.name",
         captureId: "function",
+        kind: "function",
       },
       {
         type: "struct_item",
         nameQuery: "name: (type_identifier) @chunk.name",
         captureId: "struct",
+        kind: "struct",
       },
       {
         type: "enum_item",
         nameQuery: "name: (type_identifier) @chunk.name",
         captureId: "enum",
+        kind: "enum",
       },
       {
         type: "trait_item",
         nameQuery: "name: (type_identifier) @chunk.name",
         captureId: "trait",
+        kind: "interface",
       },
       // `impl Point`, `impl<T> Wrapper<T>`, `impl fmt::Display for Point`, `impl io::Read for net::Stream`.
       {
@@ -36,18 +40,21 @@ export const RUST_DEF: LanguageDefinition = {
         nameQuery:
           "type: [(type_identifier) @chunk.name (scoped_type_identifier name: (type_identifier) @chunk.name) (generic_type type: [(type_identifier) @chunk.name (scoped_type_identifier name: (type_identifier) @chunk.name)])]",
         captureId: "impl",
+        kind: "impl",
       },
       // An impl for any other type form (`impl Trait for &T`, `impl<T> Trait for [T]`) is still a chunk, unnamed.
-      { type: "impl_item", captureId: "impl" },
+      { type: "impl_item", captureId: "impl", kind: "impl" },
       {
         type: "mod_item",
         nameQuery: "name: (identifier) @chunk.name",
         captureId: "module",
+        kind: "module",
       },
       {
         type: "macro_definition",
         nameQuery: "name: (identifier) @chunk.name",
         captureId: "macro",
+        kind: "macro",
       },
     ],
     splitPoints: ["if_expression", "for_expression", "while_expression", "loop_expression", "match_expression"],

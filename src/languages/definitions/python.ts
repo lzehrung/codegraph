@@ -83,11 +83,13 @@ export const PYTHON_DEF: LanguageDefinition = {
         type: "class_definition",
         nameQuery: "name: (identifier) @chunk.name",
         captureId: "class",
+        kind: "class",
       },
       {
         type: "function_definition",
         nameQuery: "name: (identifier) @chunk.name",
         captureId: "function",
+        kind: "function",
       },
 
       // Docstrings - only capture top-level module docstrings as standalone chunks
@@ -98,23 +100,26 @@ export const PYTHON_DEF: LanguageDefinition = {
         parentType: "module",
       },
 
-      // Module-level assignments; an assignment in a class or function belongs to that declaration's chunk.
+      // Module-level assignments; an assignment in a class or function belongs to that declaration's chunk. A target
+      // list binds its names and its starred name (`head, *tail = items`).
       {
         type: "expression_statement",
         nameQuery:
-          "(assignment left: [(identifier) @chunk.name (pattern_list (identifier) @chunk.name) (tuple_pattern (identifier) @chunk.name)])",
+          "(assignment left: [(identifier) @chunk.name (pattern_list [(identifier) @chunk.name (list_splat_pattern (identifier) @chunk.name)]) (tuple_pattern [(identifier) @chunk.name (list_splat_pattern (identifier) @chunk.name)])])",
         captureId: "module_var",
+        kind: "variable",
         parentType: "module",
       },
       {
         type: "type_alias_statement",
         nameQuery: "left: (type [(identifier) @chunk.name (generic_type (identifier) @chunk.name)])",
         captureId: "type",
+        kind: "type",
       },
 
       // Imports
-      { type: "import_statement", captureId: "imports" },
-      { type: "import_from_statement", captureId: "imports" },
+      { type: "import_statement", captureId: "imports", kind: "import" },
+      { type: "import_from_statement", captureId: "imports", kind: "import" },
     ],
     splitPoints: [
       "if_statement",

@@ -121,24 +121,27 @@ describe("chunk whitespace and nesting", () => {
     const c = "  c() {\n    return [1, 2, 3, 4, 5, 6, 7, 8].map((value) => value * 2);\n  }\n}\n";
     const merged = chunksOf("typescript", source, 20, 40);
 
-    // The constant before the class stays apart from its head, the two short methods merge, and the constant after
-    // the class stays apart from its last member, whose parent differs.
-    expect(merged.map((chunk) => [chunk.type, chunk.name, chunk.depth, chunk.text])).toEqual([
-      ["module_var", "small", 0, "const small = 1;\n"],
-      ["class", "Box", 0, "export class Box {\n"],
-      ["method", "a", 1, "  a() { return 1; }\n  b() { return 2; }\n"],
-      ["method", "c", 1, c],
-      ["module_var", "after", 0, "const after = 2;\n"],
+    // The constant before the class stays apart from its head, the two short methods merge into a chunk that lists
+    // both names and takes neither as its name, and the constant after the class stays apart from its last member,
+    // whose parent differs.
+    expect(merged.map((chunk) => [chunk.type, chunk.name, chunk.names, chunk.depth, chunk.text])).toEqual([
+      ["module_var", "small", ["small"], 0, "const small = 1;\n"],
+      ["class", "Box", ["Box"], 0, "export class Box {\n"],
+      ["method", undefined, ["a", "b"], 1, "  a() { return 1; }\n  b() { return 2; }\n"],
+      ["method", "c", ["c"], 1, c],
+      ["module_var", "after", ["after"], 0, "const after = 2;\n"],
     ]);
     expectChunkInvariants(source, merged, "sibling merge");
 
     // At the default budget the whole file merges into one chunk, under which the overlays stay apart.
     const nested = chunksOf("typescript", source, 150, 400, undefined, "nested");
-    expect(nested.map((chunk) => [chunk.type, chunk.name, chunk.depth, chunk.startLine, chunk.endLine])).toEqual([
-      ["module_var+class+module_var", "small", 0, 1, 9],
-      ["method", "a", 1, 3, 3],
-      ["method", "b", 1, 4, 4],
-      ["method", "c", 1, 5, 8],
+    expect(
+      nested.map((chunk) => [chunk.type, chunk.name, chunk.names, chunk.depth, chunk.startLine, chunk.endLine]),
+    ).toEqual([
+      ["module_var+class+module_var", undefined, ["small", "Box", "after"], 0, 1, 9],
+      ["method", "a", ["a"], 1, 3, 3],
+      ["method", "b", ["b"], 1, 4, 4],
+      ["method", "c", ["c"], 1, 5, 8],
     ]);
     expect(nested.slice(1).every((chunk) => chunk.parentId === nested[0]?.id)).toBe(true);
     expectChunkInvariants(source, nested, "sibling merge nested", "nested");
@@ -364,7 +367,7 @@ describe("JavaScript and TypeScript declarations", () => {
     }
   });
 
-  it("gives a statement that binds several names no chunk of its own, as earlier versions did", () => {
+  it("chunks a statement that binds several names as one unnamed chunk that lists every name", () => {
     const source = [
       "export function before() {",
       "  return 0;",
@@ -387,27 +390,38 @@ describe("JavaScript and TypeScript declarations", () => {
     for (const languageKey of ["javascript", "typescript", "tsx"]) {
       const chunks = chunksOf(languageKey, source);
 
-      // The single-binding declarations keep their chunks; the comment between bindings is a chunk of its own that
-      // starts with its indentation, so no two chunks share a line.
-      expect(chunks.map((chunk) => [chunk.type, chunk.name, chunk.startLine, chunk.endLine])).toEqual([
-        ["function", "before", 1, 4],
-        ["misc", undefined, 5, 12],
-        ["comment", undefined, 13, 13],
-        ["misc", undefined, 14, 15],
-        ["function", "after", 16, 16],
+      // Each statement is one `module_var` chunk with every binding in `names` and none as its `name`, and a comment
+      // between its bindings stays in it; the single-binding declarations keep their names.
+      expect(
+        chunks.map((chunk) => [chunk.type, chunk.kind, chunk.name, chunk.names, chunk.startLine, chunk.endLine]),
+      ).toEqual([
+        ["function", "function", "before", ["before"], 1, 4],
+        ["module_var", "variable", undefined, ["firstHandler", "secondHandler"], 5, 5],
+        ["module_var", "variable", undefined, ["first", "second"], 6, 10],
+        ["module_var", "variable", undefined, ["LIMIT", "run"], 11, 11],
+        ["module_var", "variable", undefined, ["alpha", "zulu"], 12, 15],
+        ["function", "function", "after", ["after"], 16, 16],
       ]);
-      expect(chunks[1]?.text).toContain('secondHandler = () => "b";');
-      expect(chunks[1]?.text).toContain("  // explains first\n");
-      expect(chunks[2]?.text).toBe("  /** orbitalBeacon identifies this handler. */\n");
+      expect(chunks[1]?.text).toBe('export const firstHandler = () => "a", secondHandler = () => "b";\n');
+      expect(chunks[2]?.text).toContain("  // explains first\n");
+      expect(chunks[4]?.text).toContain("  /** orbitalBeacon identifies this handler. */\n");
       expectChunkInvariants(source, chunks, languageKey);
     }
   });
 
-  it("counts a destructured declarator as a bound name, so its statement gets no chunk of its own", () => {
-    const patterns = ["{ zulu } = { zulu: 2 }", "[zulu] = [2]", "{ zulu = 3, ...rest } = other", "[, zulu = 4] = pair"];
+  it("lists the names a destructured declarator binds one level deep, so its statement is one chunk of them all", () => {
+    const patterns: Array<[string, string[]]> = [
+      ["{ zulu } = { zulu: 2 }", ["alpha", "zulu"]],
+      ["[zulu] = [2]", ["alpha", "zulu"]],
+      ["{ zulu = 3, ...rest } = other", ["alpha", "zulu", "rest"]],
+      ["[, zulu = 4] = pair", ["alpha", "zulu"]],
+      ["{ key: zulu, other: renamed = 5 } = pair", ["alpha", "zulu", "renamed"]],
+      // A name nested deeper in a pattern is not listed, and the statement still takes no name.
+      ["{ outer: { zulu } } = pair", ["alpha"]],
+    ];
     for (const languageKey of ["javascript", "typescript", "tsx"]) {
       for (const keyword of ["const", "var"]) {
-        for (const pattern of patterns) {
+        for (const [pattern, names] of patterns) {
           const label = `${languageKey} ${keyword} ${pattern}`;
           const source = [
             `export ${keyword} alpha = () => 1,`,
@@ -417,15 +431,12 @@ describe("JavaScript and TypeScript declarations", () => {
           ].join("\n");
           const chunks = chunksOf(languageKey, source);
 
-          // The comment before the destructured binding is a chunk of its own, not part of `alpha`.
-          expect(shapeOf(chunks), label).toEqual([
-            ["misc", undefined, 1, 1],
-            ["comment", undefined, 2, 2],
-            ["misc", undefined, 3, 3],
-          ]);
-          expect(chunks[1]?.text, label).toBe("  /** orbitalBeacon identifies the destructured binding. */\n");
-          // A plain second binding chunks the same way.
-          expect(shapeOf(chunks), label).toEqual(shapeOf(chunksOf(languageKey, source.replace(pattern, "zulu = 2"))));
+          // The comment before the destructured binding is part of the statement's chunk, not of `alpha`.
+          expect(
+            chunks.map((chunk) => [chunk.type, chunk.kind, chunk.name, chunk.names]),
+            label,
+          ).toEqual([["module_var", "variable", undefined, names]]);
+          expect(chunks[0]?.text, label).toBe(source);
           expectChunkInvariants(source, chunks, label);
         }
       }
@@ -442,16 +453,134 @@ describe("JavaScript and TypeScript declarations", () => {
     for (const languageKey of ["javascript", "typescript", "tsx"]) {
       const chunks = chunksOf(languageKey, `${multiple}export const keeper = () => 4;\n`);
 
-      // A pattern before the identifier counts too; a statement of patterns only, or one pattern alone, never had a name.
-      expect(shapeOf(chunks), languageKey).toEqual([
-        ["misc", undefined, 1, 3],
-        ["function", "keeper", 4, 4],
+      // A pattern before the identifier counts too; one destructuring declarator alone is no chunk of its own.
+      expect(chunks.map((chunk) => [chunk.type, chunk.name, chunk.names, chunk.startLine, chunk.endLine])).toEqual([
+        ["module_var", undefined, ["first", "second"], 1, 1],
+        ["module_var", undefined, ["left", "right"], 2, 2],
+        ["misc", undefined, [], 3, 3],
+        ["function", "keeper", ["keeper"], 4, 4],
       ]);
       // A single declaration of the same name elsewhere keeps its name.
       expect(shapeOf(chunksOf(languageKey, "export const second = () => 3;\n")), languageKey).toEqual([
         ["function", "second", 1, 1],
       ]);
     }
+  });
+
+  it("lists in each piece of a split statement the names whose tokens lie in it, and names every piece of one name", () => {
+    const source = [
+      "export const configureRoutes = () => {",
+      "  return [",
+      '    { channel: "first", supported: true },',
+      '    { channel: "second", supported: true },',
+      "  ];",
+      "},",
+      '  destinationBeacon = () => "uniqueCompass",',
+      "  { zulu } = other;",
+      "",
+    ].join("\n");
+    const tokens: Array<[number, string]> = [
+      [source.indexOf("configureRoutes ="), "configureRoutes"],
+      [source.indexOf("destinationBeacon ="), "destinationBeacon"],
+      [source.indexOf("zulu }"), "zulu"],
+    ];
+    const startingIn = (chunk: Chunk) =>
+      tokens.filter(([start]) => chunk.startOffset! <= start && start < chunk.endOffset!).map(([, name]) => name);
+    for (const languageKey of ["javascript", "typescript", "tsx"]) {
+      const chunks = chunksOf(languageKey, source, 1, 6, countWords);
+
+      // Every piece has the statement's type and kind, and lists only the names whose tokens lie in it, so a
+      // piece of the first binding's body lists none.
+      expect(chunks.length, languageKey).toBeGreaterThan(3);
+      expect(
+        chunks.map((chunk) => [chunk.type, chunk.kind, chunk.names]),
+        languageKey,
+      ).toEqual(chunks.map((chunk) => ["module_var", "variable", startingIn(chunk)]));
+      expect(
+        chunks.flatMap((chunk) => chunk.names),
+        languageKey,
+      ).toEqual(["configureRoutes", "destinationBeacon", "zulu"]);
+      // The one identifier declarator a piece holds names it; a destructuring pattern names no piece.
+      expect(
+        chunks.flatMap((chunk) => (chunk.name === undefined ? [] : [chunk.name])),
+        languageKey,
+      ).toEqual(["configureRoutes", "destinationBeacon"]);
+      expect(chunks.find((chunk) => chunk.names?.includes("zulu"))?.name, languageKey).toBeUndefined();
+      expectChunkInvariants(source, chunks, `split statement ${languageKey}`);
+    }
+
+    // A split declaration of one name gives it to every piece.
+    const single = [
+      "export function single() {",
+      "  const first = 1;",
+      "  const second = 2;",
+      "  return first + second;",
+      "}",
+      "",
+    ].join("\n");
+    const pieces = chunksOf("typescript", single, 1, 6, countWords);
+    expect(pieces.length).toBeGreaterThan(1);
+    expect(pieces.map((chunk) => [chunk.type, chunk.name, chunk.names])).toEqual(
+      pieces.map(() => ["function", "single", ["single"]]),
+    );
+    expectChunkInvariants(single, pieces, "split single declaration");
+
+    // The names a typedef declares after the struct it splits at lie in the text that joins the struct's last chunk,
+    // which lists them beside the struct's name; the typedef's head holds none of them.
+    const typedef = ["typedef struct Node {", "  int first;", "  int second;", "} Node, *NodePtr;", ""].join("\n");
+    const typedefChunks = chunksOf("c", typedef, 1, 4, countWords);
+    expect(typedefChunks[0]).toMatchObject({ type: "type", text: "typedef", names: [], depth: 0 });
+    expect(typedefChunks[0]?.name).toBeUndefined();
+    expect(typedefChunks.length).toBeGreaterThan(2);
+    expect(typedefChunks.slice(1, -1).map((chunk) => [chunk.type, chunk.name, chunk.names])).toEqual(
+      typedefChunks.slice(1, -1).map(() => ["struct", "Node", ["Node"]]),
+    );
+    const last = typedefChunks.at(-1)!;
+    expect([last.type, last.kind, last.name, last.names]).toEqual([
+      "struct+type",
+      "struct",
+      undefined,
+      ["Node", "NodePtr"],
+    ]);
+    expect(last.text).toContain("} Node, *NodePtr;");
+    expectChunkInvariants(typedef, typedefChunks, "split typedef");
+  });
+
+  it("gives a name split from the start of its declarator to the piece that holds its token", () => {
+    const piecesOf = (languageKey: string, source: string, maxChars: number) =>
+      chunkFile({
+        language: LANG_CONFIGS[languageKey]!,
+        source,
+        filePath: "sample",
+        minTokens: 1,
+        maxTokens: 35,
+        maxChars,
+      });
+    const namesByToken = (chunks: readonly Chunk[], source: string, names: readonly string[]) =>
+      chunks.map((chunk) =>
+        names.filter((name) => chunk.startOffset! <= source.indexOf(name) && source.indexOf(name) < chunk.endOffset!),
+      );
+    // The function declarator starts at `(*` on line 2, and `Mapper` is on line 3; the parameter is no name.
+    const typedef = "typedef int Value,\n  (*\n    Mapper)(int unused);\n";
+    for (const languageKey of ["c", "cpp"]) {
+      const chunks = piecesOf(languageKey, typedef, 21);
+      expect(chunks.length, languageKey).toBeGreaterThan(2);
+      expect(
+        chunks.map((chunk) => chunk.names),
+        languageKey,
+      ).toEqual(namesByToken(chunks, typedef, ["Value", "Mapper"]));
+      expect(chunks.find((chunk) => chunk.text.includes("(*"))?.names, languageKey).not.toContain("Mapper");
+      expect(chunks.flatMap((chunk) => chunk.names)).toEqual(["Value", "Mapper"]);
+      expectChunkInvariants(typedef, chunks, `${languageKey} wrapped typedef`);
+    }
+    // A starred target split after its `*` goes with its name.
+    const starred = "(head, *\n    tail) = items\n";
+    const starredChunks = piecesOf("python", starred, 18);
+    expect(starredChunks.map((chunk) => [chunk.text.trim(), chunk.names])).toEqual([
+      ["(head, *", ["head"]],
+      ["tail) = items", ["tail"]],
+    ]);
+    expectChunkInvariants(starred, starredChunks, "split starred target");
   });
 
   it("keeps function-valued locals in the chunk of the function around them", () => {
@@ -474,6 +603,30 @@ describe("JavaScript and TypeScript declarations", () => {
       ["function", "topArrow", 9, 9],
     ]);
     expect(textOfChunkNamed(chunks, "outer")).toContain("  const nestedArrow = (n: number) => n * 2;\n");
+  });
+
+  it("lists no names of locals or loop heads, though the destructured names pattern runs on every declarator", () => {
+    const source = [
+      "export function outer() {",
+      "  const first = 1, second = 2;",
+      "  const { left, right } = pair();",
+      "  return first + second + left + right;",
+      "}",
+      "for (let index = 0, end = 3; index < end; index++) {}",
+      "export const alpha = 1, { beta } = pair();",
+      "",
+    ].join("\n");
+    for (const languageKey of ["javascript", "typescript", "tsx"]) {
+      const chunks = chunksOf(languageKey, source);
+      expect(
+        chunks.map((chunk) => [chunk.type, chunk.name, chunk.names, chunk.startLine, chunk.endLine]),
+        languageKey,
+      ).toEqual([
+        ["function", "outer", ["outer"], 1, 5],
+        ["misc", undefined, [], 6, 6],
+        ["module_var", undefined, ["alpha", "beta"], 7, 7],
+      ]);
+    }
   });
 
   it("names concise and block-bodied functions under object keys and gives a call's callback no chunk", () => {

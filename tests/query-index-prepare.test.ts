@@ -115,7 +115,7 @@ describe("prepareQueryIndexFile branches", () => {
       "src/fallback.ts": "const a = 1;\nconst b = 2;\n",
     });
     const chunking = await import("../src/chunking/chunk-file.js");
-    vi.spyOn(chunking, "chunkFile").mockImplementation(() => {
+    vi.spyOn(chunking, "linkedChunksOfFile").mockImplementation(() => {
       throw new Error("semantic chunk boom");
     });
     const prepared = await prepareQueryIndexFile({

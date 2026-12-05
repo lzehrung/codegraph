@@ -1,23 +1,24 @@
-import { TOP_LEVEL_PARENT_KEY, type BlockCandidate } from "./types.js";
+import { memberKind } from "./chunk-kinds.js";
+import { TOP_LEVEL_PARENT_KEY, type BlockCandidate, type ChunkLabel, type DeclarationBlock } from "./types.js";
 
 /** Kind of the comment candidates that belong to the declaration directly after them. */
 export const COMMENT_KIND = "comment";
 
 /** A selected declaration block, keyed so its pieces and children know their parent. */
 export type SelectedBlock = {
-  block: BlockCandidate;
+  block: DeclarationBlock;
   /** Index of this entry in the selection; children name it as their `parentKey`. */
   key: number;
   parentKey: number;
 };
 
 type BlockNode = {
-  block: BlockCandidate;
+  block: DeclarationBlock;
   children: BlockNode[];
 };
 
 /** Every block of the declaration tree in source order, parents before their children. */
-export function selectDeclarationBlocks(mainBlocks: BlockCandidate[]): SelectedBlock[] {
+export function selectDeclarationBlocks(mainBlocks: DeclarationBlock[]): SelectedBlock[] {
   const selected: SelectedBlock[] = [];
   const visit = (node: BlockNode, parentKey: number) => {
     const key = selected.length;
@@ -54,11 +55,11 @@ export function withLeadingItems(
 }
 
 function extendOverLeadingItems(
-  block: BlockCandidate,
+  block: DeclarationBlock,
   floor: number,
   items: readonly BlockCandidate[],
   source: string,
-): BlockCandidate {
+): DeclarationBlock {
   let start = block.startByte;
   let startLine = block.startLine;
   for (let index = lastIndexStartingBefore(items, start); index >= 0; index--) {
@@ -79,7 +80,12 @@ function extendOverLeadingItems(
 
 /** A declaration with what its chunks need when it splits: the declarations and comment runs directly inside it. */
 export type DeclarationNode = {
-  block: BlockCandidate;
+  block: DeclarationBlock;
+  /**
+   * How its chunk is labeled whole: the block's type, name and names, and its kind, a member's kind (`memberKind`)
+   * inside a class, struct, interface, enum or impl. Its pieces share the type and kind (see `rangeLabel`).
+   */
+  label: ChunkLabel;
   /** The declarations directly inside it, in source order. */
   members: DeclarationNode[];
   /** Its comment runs: comments inside it but outside its members and anonymous callbacks, in source order. */
@@ -102,10 +108,10 @@ type CommentOwner = { startByte: number; endByte: number; node: DeclarationNode 
 
 /**
  * The declaration tree of a file: a root for the whole source that holds the top-level declarations, and under every
- * declaration the declarations directly inside it. Each comment joins a run of the innermost declaration around it,
- * or of the root. A comment inside an anonymous callback joins no run: it stays in the chunk around the callback.
- * `selected` is in source order with parents before their children, and `comments` and `callbacks` are sorted by
- * start.
+ * declaration the declarations directly inside it, each of the kind `memberKind` gives it inside its parent. Each
+ * comment joins a run of the innermost declaration around it, or of the root. A comment inside an anonymous callback
+ * joins no run: it stays in the chunk around the callback. `selected` is in source order with parents before their
+ * children, and `comments` and `callbacks` are sorted by start.
  */
 export function buildDeclarationTree(
   selected: readonly SelectedBlock[],
@@ -114,18 +120,32 @@ export function buildDeclarationTree(
   source: string,
 ): DeclarationNode {
   const root: DeclarationNode = {
-    block: { kind: "file", startByte: 0, endByte: source.length, startLine: 1, endLine: 1 },
+    block: {
+      kind: "file",
+      startByte: 0,
+      endByte: source.length,
+      startLine: 1,
+      endLine: 1,
+      declaredKind: "code",
+      names: [],
+      boundNames: [],
+      declaratorStarts: [],
+    },
+    label: { type: "file", kind: "code", name: undefined, names: [] },
     members: [],
     commentRuns: [],
   };
   const nodes: DeclarationNode[] = [];
   const declarationOwners: CommentOwner[] = [];
   for (const entry of selected) {
-    const node: DeclarationNode = { block: entry.block, members: [], commentRuns: [] };
-    nodes[entry.key] = node;
+    const { block } = entry;
     const parent = entry.parentKey === TOP_LEVEL_PARENT_KEY ? root : nodes[entry.parentKey]!;
+    const kind = memberKind(block.declaredKind, parent.label.kind);
+    const label: ChunkLabel = { type: block.kind, kind, name: block.name, names: block.names };
+    const node: DeclarationNode = { block, label, members: [], commentRuns: [] };
+    nodes[entry.key] = node;
     parent.members.push(node);
-    declarationOwners.push({ startByte: entry.block.startByte, endByte: entry.block.endByte, node });
+    declarationOwners.push({ startByte: block.startByte, endByte: block.endByte, node });
   }
   const callbackOwners = callbacks.map(
     (callback): CommentOwner => ({ startByte: callback.startByte, endByte: callback.endByte, node: undefined }),
@@ -252,7 +272,7 @@ function lastIndexStartingBefore(candidates: readonly BlockCandidate[], offset: 
   return low - 1;
 }
 
-function buildBlockTree(mainBlocks: BlockCandidate[]): BlockNode[] {
+function buildBlockTree(mainBlocks: DeclarationBlock[]): BlockNode[] {
   const sortedBlocks = deduplicateBlocks(mainBlocks).sort(
     (left, right) => left.startByte - right.startByte || right.endByte - left.endByte,
   );
@@ -283,8 +303,8 @@ function buildBlockTree(mainBlocks: BlockCandidate[]): BlockNode[] {
   return roots;
 }
 
-function deduplicateBlocks(blocks: BlockCandidate[]): BlockCandidate[] {
-  const byRange = new Map<string, BlockCandidate>();
+function deduplicateBlocks(blocks: DeclarationBlock[]): DeclarationBlock[] {
+  const byRange = new Map<string, DeclarationBlock>();
 
   for (const block of blocks) {
     const key = `${block.startByte}:${block.endByte}`;

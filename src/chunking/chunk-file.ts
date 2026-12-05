@@ -26,7 +26,7 @@ import {
   type LinkedChunk,
 } from "./types.js";
 
-export type { Chunk, ChunkFallback, ChunkLayout, ChunkMode } from "./types.js";
+export type { Chunk, ChunkFallback, ChunkKind, ChunkLayout, ChunkMode } from "./types.js";
 
 /**
  * Options for semantic code chunking.
@@ -150,11 +150,15 @@ function linkChunks(
   const { source, newlineOffsets, languageId, filePath } = context;
   const linked = new Map<AssembledChunk, LinkedChunk>();
   const result = chunks.map((chunk): LinkedChunk => {
+    const { type, kind, name, names } = chunk.label;
     const linkedChunk: LinkedChunk = {
       languageId,
       ...(filePath !== undefined ? { filePath } : {}),
-      type: chunk.type,
-      ...(chunk.name !== undefined ? { name: chunk.name } : {}),
+      type,
+      kind,
+      ...(name !== undefined ? { name } : {}),
+      // Each chunk owns its list, so changing one chunk's names leaves the others alone.
+      names: [...names],
       startLine: lineOfOffset(newlineOffsets, chunk.start),
       endLine: lineOfOffset(newlineOffsets, chunk.end - 1),
       text: source.slice(chunk.start, chunk.end),

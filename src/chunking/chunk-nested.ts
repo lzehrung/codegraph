@@ -31,15 +31,14 @@ function appendOverlays(
   overlays: AssembledChunk[],
 ): void {
   for (const member of declaration.members) {
-    const { startByte, endByte, kind, name } = member.block;
+    const { startByte, endByte } = member.block;
     const start = chunkHolding(split, startByte).start;
     const end = chunkHolding(split, endByte - 1).end;
     const overlay: AssembledChunk = {
       start,
       end,
       tokenCount: context.tokenizer(context.source.slice(start, end)),
-      type: kind,
-      name,
+      label: member.label,
       depth: parent.depth + 1,
       parent,
       isHead: false,

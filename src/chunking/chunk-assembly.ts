@@ -1,16 +1,16 @@
-import { CODE_KIND, type Piece } from "./chunk-partition.js";
+import { holdsDeclaration } from "./chunk-kinds.js";
+import { CODE_KIND, CODE_LABEL, type Piece } from "./chunk-partition.js";
 import type { DeclarationNode } from "./chunk-selection.js";
 import { packWithinBudget, previousLineBreak } from "./chunk-split.js";
 import { estimateTokens } from "./tokenizer.js";
-import type { ChunkContext } from "./types.js";
+import type { ChunkContext, ChunkLabel } from "./types.js";
 
 /** A chunk the assembly built from pieces: a source range with its token count and place in the declaration tree. */
 export type AssembledChunk = {
   start: number;
   end: number;
   tokenCount: number;
-  type: string;
-  name: string | undefined;
+  label: ChunkLabel;
   depth: number;
   /** The chunk where the enclosing declaration starts (its head), or undefined at file level. */
   parent: AssembledChunk | undefined;
@@ -59,14 +59,15 @@ class Assembly {
     const last = this.chunks[this.chunks.length - 1];
     if (piece.joins && last && this.extend(last, piece.end, false)) {
       (last.joined ??= []).push(piece);
+      // A joined piece that holds the names of a split declaration (`} Node, *NodePtr;`) adds them to the chunk.
+      if (piece.label.names.length) last.label = mergedLabel(last.label, piece.label, false);
       return;
     }
     const chunk: AssembledChunk = {
       start: piece.start,
       end: piece.end,
       tokenCount: piece.tokenCount,
-      type: piece.type,
-      name: piece.name,
+      label: piece.label,
       depth: piece.depth,
       parent: piece.parent ? this.chunkOfHead.get(piece.parent) : undefined,
       isHead: piece.isHead,
@@ -143,8 +144,7 @@ class Assembly {
         start: range.start,
         end: range.end,
         tokenCount: range.tokenCount,
-        type: CODE_KIND,
-        name: undefined,
+        label: CODE_LABEL,
         depth: neighbor.depth,
         parent: neighbor.parent,
         isHead: false,
@@ -176,13 +176,12 @@ export function mergeSmallSiblings(
     if (current.isHead) continue;
     while (current.tokenCount < minTokens && index < chunks.length) {
       // Whitespace that fit in no chunk stays apart.
-      if (current.type === CODE_KIND && !current.tokenCount) break;
+      if (current.label.type === CODE_KIND && !current.tokenCount) break;
       const next = chunks[index]!;
       if (next.isHead || next.parent !== current.parent || next.end - current.start > maxChars) break;
       const tokenCount = tokenizer(source.slice(current.start, next.end));
       if (tokenCount > maxTokens) break;
-      current.type = mergedType(current, next);
-      current.name ??= next.name;
+      current.label = mergedLabel(current.label, next.label, next.label.type === CODE_KIND && !next.tokenCount);
       current.end = next.end;
       current.tokenCount = tokenCount;
       mergedInto.set(next, current);
@@ -192,9 +191,17 @@ export function mergeSmallSiblings(
   return { chunks: merged, mergedInto };
 }
 
-/** The type of `current` merged with `next`: both types joined by `+`, except for whitespace of no tokens. */
-function mergedType(current: AssembledChunk, next: AssembledChunk): string {
-  const nextIsBlank = next.type === CODE_KIND && !next.tokenCount;
-  if (nextIsBlank || current.type === next.type) return current.type;
-  return `${current.type}+${next.type}`;
+/**
+ * The label of a chunk labeled `left` merged with one labeled `right`: both types joined by `+` (except for whitespace
+ * of no tokens, `rightIsBlank`), the names of both in order without repeats, the name only while every declaration of
+ * the merged chunk binds that one name, and the kind of its first declaration, or of `left` when it holds none.
+ */
+function mergedLabel(left: ChunkLabel, right: ChunkLabel, rightIsBlank: boolean): ChunkLabel {
+  const type = rightIsBlank || left.type === right.type ? left.type : `${left.type}+${right.type}`;
+  const kind = holdsDeclaration(left.kind) || !holdsDeclaration(right.kind) ? left.kind : right.kind;
+  if (!right.names.length) return { type, kind, name: left.name, names: left.names };
+  if (!left.names.length) return { type, kind, name: right.name, names: right.names };
+  const names = [...new Set([...left.names, ...right.names])];
+  const bindsOneName = names.length === 1 && left.name !== undefined && left.name === right.name;
+  return { type, kind, name: bindsOneName ? left.name : undefined, names };
 }

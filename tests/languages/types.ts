@@ -1,6 +1,12 @@
+import type { ChunkKind } from "../../src/chunking/types.js";
+
 export interface ChunkExpectation {
   type: string;
+  /** The normalized kind, which every sample chunk asserts. */
+  kind: ChunkKind;
   name?: string;
+  /** Every name the chunk binds; defaults to `[name]` for a named chunk and `[]` for an unnamed one. */
+  names?: string[];
   text?: string;
   tokenCount?: number;
   startLine?: number;

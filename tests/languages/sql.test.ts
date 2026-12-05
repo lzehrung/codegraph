@@ -48,12 +48,19 @@ it("chunks SQL at statement boundaries", () => {
       "SELECT u.id, o.name",
       "FROM users u",
       "JOIN organizations o ON o.id = u.organization_id;",
+      "",
+      "CREATE FUNCTION add_one(i integer) RETURNS integer AS $$ SELECT i + 1 $$ LANGUAGE sql;",
     ].join("\n"),
     minTokens: 1,
     maxTokens: 100,
   });
 
-  expect(chunks.map((chunk) => chunk.type)).toEqual(["create", "create", "select"]);
+  expect(chunks.map((chunk) => [chunk.type, chunk.kind])).toEqual([
+    ["create", "statement"],
+    ["create", "statement"],
+    ["select", "statement"],
+    ["routine", "function"],
+  ]);
   expect(chunks[0]?.text).toContain("CREATE TABLE users");
   expect(chunks[1]?.text).toContain("CREATE INDEX users_org_idx");
   expect(chunks[2]?.text).toContain("JOIN organizations");
