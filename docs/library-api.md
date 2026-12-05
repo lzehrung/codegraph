@@ -600,22 +600,23 @@ See [MCP server](./mcp.md) for CLI server setup and client configuration example
 
 The library provides semantic code chunking utilities for preparing codebases for LLM processing and vector embeddings. It uses Tree-sitter to split code into meaningful units while respecting token and character budgets. By default `chunkFile()`, `chunkTextFile()` and `chunkSFCFile()` partition the source: every byte belongs to exactly one chunk, and no two chunks overlap. They return no chunk for an empty or whitespace-only source.
 
-A declaration chunk holds the whole declaration: the `export` keyword, `declare`, decorators or attributes, the signature and the body. It also holds the comments that start their own line directly before it, with no blank line between; a comment set apart by a blank line stays out of it. Code outside every declaration goes into a `misc` chunk and other comment runs into `comment` chunks, while text that starts on the line where a chunk ends, such as a trailing comment or a comma, joins that chunk.
+A declaration chunk holds the whole declaration: the `export` keyword, `declare`, decorators or attributes, the signature and the body. It also holds the comments that start their own line directly before it, with no blank line between; a comment set apart by a blank line stays out of it. Code outside every declaration goes into a `misc` chunk (kind `code`) and other comment runs into `comment` chunks (kind `comment`), while text that starts on the line where a chunk ends, such as a trailing comment or a comma, joins that chunk.
 
 How a declaration becomes chunks:
 
 - A declaration within `maxTokens` and `maxChars` is one chunk; the declarations inside it get no chunks of their own.
 - A larger declaration with declarations inside it (its members) is split. Its head runs from its start to its first member: the signature, docs and fields. Its members, its comment runs and the code between them are chunks one level deeper, and its closing text on its last line, such as `}` or `end`, joins the chunk before it.
-- A larger declaration without members, and an oversized head, code gap or comment run, is split at complete source lines; only a single line over the budget is split within the line. The first piece of a declaration is its head, and the later pieces sit one level deeper with its type and name.
+- A larger declaration without members, and an oversized head, code gap or comment run, is split at complete source lines; only a single line over the budget is split within the line. The first piece of a declaration is its head, and the later pieces sit one level deeper with its type and kind.
+- Every piece of a declaration that binds one name carries that name. A piece of a declaration that binds several, such as a statement with several declarators, lists only the names whose token lies in it, and has a `name` only when that is the one name it holds and the name is its declarator whole, not part of a destructuring pattern. Every name token lies in exactly one piece, so a piece lists a name only when it holds the name's text: the names a typedef declares after the struct it splits at (`typedef struct Node {...} Node, *NodePtr;`) go to the chunk that holds that closing text.
 - The whitespace between two chunks is split at its last line break: up to and including the break it joins the chunk before, and the indentation after it joins the chunk after, so two chunks never share a line through their whitespace. Whitespace at the start of a file joins the first chunk.
-- `minTokens` merges a smaller chunk with the sibling chunks after it (the same parent) while the result fits the budget; a head never merges.
+- `minTokens` merges a smaller chunk with the sibling chunks after it (the same parent) while the result fits the budget; a head never merges. A merged chunk lists the names of all its declarations and takes the kind of its first one.
 - `layout: "nested"` also returns each declaration inside a whole chunk as an overlapping chunk of its own, recursively. An overlay holds the text it would get if the declarations around it were split, so its ID equals its chunk at a budget that splits them. The partition chunks take their IDs before the overlays, so each has the same ID in both layouts, and an overlay that repeats the type, name and text of one gets the next occurrence suffix. Overlays never merge.
 
 In JavaScript, TypeScript and TSX:
 
 - A variable gets a chunk only at module scope, at the top level or directly under `export`. A local variable stays in its function's chunk, and so do nested object literals and JSX elements.
 - An exported plain constant (`export const config = { ... }`) is a `module_var` chunk.
-- A statement that binds several names (`export const a = () => 1, b = 2;`; a destructured `{ b } = c` counts as a name too) gets no chunk of its own, as in earlier versions. It stays in the `misc` chunk around it, so no chunk is labeled by one of its names, and a comment inside it is a `comment` chunk.
+- A statement that binds several names (`export const a = () => 1, b = 2;`; a destructured `{ b } = c` counts as a name too) is one `module_var` chunk of kind `variable`. It has no `name`, lists every name it binds in `names` (the names a destructuring pattern binds one level deep), and holds the comments inside it. A statement with a single destructuring declarator (`export const { a, b } = c;`) gets no chunk of its own and stays in the `misc` chunk around it.
 - An anonymous default export of a function or an arrow function is one chunk of the whole statement.
 - A concise arrow function under an object key is a named chunk. An anonymous callback gets no chunk, and the comments inside it stay in the enclosing chunk.
 
@@ -651,12 +652,16 @@ const textChunks = chunkTextFile({
 ### Chunk format
 
 ```ts
+import type { ChunkKind } from "@lzehrung/codegraph-core";
+
 interface Chunk {
   id: string;
   languageId: string;
   filePath?: string;
   type: string;
+  kind?: ChunkKind;
   name?: string;
+  names?: string[];
   startLine: number;
   endLine: number;
   text: string;
@@ -671,6 +676,10 @@ interface Chunk {
 ```
 
 Chunk IDs are content-addressed SHA-256 values scoped by language and file path. The hash includes the final chunk type, optional name, and text, so adding an unrelated earlier chunk does not renumber unchanged chunks. Identical chunks receive a deterministic suffix only to keep IDs unique.
+
+`kind` (type `ChunkKind`) is the chunk's normalized kind, the same in every language: `function`, `method`, `class`, `struct`, `interface`, `enum`, `type`, `impl`, `module`, `variable`, `property`, `macro`, `import`, `rule`, `element`, `statement`, `block`, `comment`, `code` or `text`. A function or variable declared directly inside a class, struct, interface, enum or impl is a `method` or `property`. `type` keeps the language's label (`module_var`, `type_alias`, `misc`) and joins the labels of a merged chunk with `+`. [Language parity](./language-parity.md#chunking) maps each language's types to kinds.
+
+`names` lists every name the chunk's own declarations bind, in source order without repeats; code, comment and text chunks list none, and the declarations nested in a whole chunk are not listed. `name` is set only when those declarations bind a single name, so a chunk holding several declarations, such as a statement that binds several names or a chunk merged by `minTokens`, has no `name` and lists them all in `names`. A piece of a split declaration that binds several names lists only the names whose token lies in it (see above). The chunkers always set `kind` and `names`; IDs hash neither.
 
 `mode` is `grammar` for a chunk cut from Tree-sitter declarations and `text` for a chunk made by packing whole lines. `chunkFile()`, `chunkTextFile()` and `chunkSFCFile()` always set it. `fallback` is present only when the file could not be chunked cleanly with its grammar:
 
@@ -699,7 +708,9 @@ Text you request, such as `chunkTextFile()` called directly, JSON, YAML, or `cod
     "languageId": "javascript",
     "filePath": "utils.js",
     "type": "function",
+    "kind": "function",
     "name": "hello",
+    "names": ["hello"],
     "startLine": 1,
     "endLine": 1,
     "text": "function hello(name) { return \"Hello \" + name; }",

@@ -1,0 +1,1 @@
+Chunks gained a normalized kind and every name they bind, and a statement that binds several names became one chunk, so stored search chunks and cached duplicate units built from the old chunks rebuild.

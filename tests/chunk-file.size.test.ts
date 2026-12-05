@@ -38,7 +38,7 @@ describe("chunk query size", () => {
 
     const chunks = chunksOf("javascript", source, 150, 400);
 
-    // Every declarator's match captures the whole statement; only the names come back as text.
+    // Every declarator's match captures the whole statement; only the names it binds come back as text.
     const copiedTexts = new Set<string>();
     for (const match of executions[0]?.matches ?? []) {
       for (const capture of match.captures) if (capture.text) copiedTexts.add(`${capture.name} ${capture.text}`);
@@ -46,30 +46,66 @@ describe("chunk query size", () => {
     return { chunks, copiedTexts: [...copiedTexts].sort() };
   }
 
+  /** `declarators` as one `var` statement, with the offset where each declarator starts. */
+  function varStatement(declarators: readonly string[]): { source: string; starts: number[] } {
+    const starts: number[] = [];
+    let offset = "var ".length;
+    for (const declarator of declarators) {
+      starts.push(offset);
+      offset += declarator.length + 1;
+    }
+    return { source: `var ${declarators.join(",")};\n`, starts };
+  }
+
+  /** The indexes of the declarators that start in `chunk`. */
+  const heldBy = (chunk: Chunk, starts: readonly number[]) =>
+    starts.flatMap((start, index) => (chunk.startOffset! <= start && start < chunk.endOffset! ? [index] : []));
+
   it("copies only declaration names from the chunk query for a statement of 4,000 declarators", () => {
     const names = Array.from({ length: 4000 }, (_, index) => `a${index}`);
-    const source = `var ${names.map((name, index) => `${name}=function(){return ${index}}`).join(",")};\n`;
+    const { source, starts } = varStatement(names.map((name, index) => `${name}=function(){return ${index}}`));
 
     const { chunks, copiedTexts } = chunksAndCopiedTexts(source);
 
     expect(copiedTexts).toEqual(names.map((name) => `chunk.name ${name}`).sort());
-    // A statement that binds several names gets no block, so it chunks as misc text.
-    expect(chunks[0]).toMatchObject({ type: "misc", startLine: 1 });
+    // A statement that binds several names is one `module_var` declaration without a name; over the budget, it splits
+    // into pieces that each list the names whose declarators start in them, so every name is listed once.
+    expect(chunks[0]).toMatchObject({ type: "module_var", kind: "variable", startLine: 1 });
+    expect(chunks.length).toBeGreaterThan(1);
+    const held = chunks.map((chunk) => heldBy(chunk, starts));
+    expect(chunks.map((chunk) => chunk.names)).toEqual(held.map((indexes) => indexes.map((index) => names[index])));
+    expect(chunks.flatMap((chunk) => chunk.names)).toEqual(names);
+    // A piece is named only by a declarator it holds alone.
+    expect(chunks.map((chunk) => chunk.name)).toEqual(
+      held.map((indexes) => (indexes.length === 1 ? names[indexes[0]!] : undefined)),
+    );
     expect(chunks.every((chunk) => chunk.tokenCount <= 400)).toBe(true);
     expectChunkInvariants(source, chunks, "4,000 declarators");
   });
 
-  it("counts the destructured declarators of a statement without copying their text", () => {
-    // One identifier binding among thousands of patterns: every pattern is a bound name too.
+  it("copies only the names of the destructured declarators of a statement, never their patterns", () => {
+    // One identifier binding among thousands of patterns: every pattern is a binding too, and lists its names.
     const patterns = Array.from({ length: 4000 }, (_, index) =>
       index % 2 ? `[b${index}]=list` : `{b${index}}=object`,
     );
-    const source = `var first=function(){return 0},${patterns.join(",")};\n`;
+    const { source, starts } = varStatement(["first=function(){return 0}", ...patterns]);
+    const names = ["first", ...patterns.map((_, index) => `b${index}`)];
+    // A pattern's name follows its bracket; `first` is its declarator whole.
+    const tokens = starts.map((start, index) => (index ? start + 1 : start));
 
     const { chunks, copiedTexts } = chunksAndCopiedTexts(source);
 
-    expect(copiedTexts).toEqual(["chunk.name first"]);
-    expect(chunks[0]).toMatchObject({ type: "misc", startLine: 1 });
+    expect(copiedTexts).toEqual(names.map((name) => `chunk.name ${name}`).sort());
+    expect(chunks[0]).toMatchObject({ type: "module_var", kind: "variable", startLine: 1 });
+    expect(chunks.length).toBeGreaterThan(1);
+    // Each piece lists the names whose tokens lie in it; only `first`, alone in a piece, would name it.
+    const held = chunks.map((chunk) => heldBy(chunk, tokens));
+    expect(chunks.map((chunk) => chunk.names)).toEqual(held.map((indexes) => indexes.map((index) => names[index])));
+    expect(chunks.flatMap((chunk) => chunk.names)).toEqual(names);
+    const startsAlone = (chunk: Chunk, at: number) => held[at]!.length === 1 && heldBy(chunk, starts).length === 1;
+    expect(chunks.map((chunk) => chunk.name)).toEqual(
+      chunks.map((chunk, at) => (startsAlone(chunk, at) && held[at]![0] === 0 ? "first" : undefined)),
+    );
     expect(chunks.every((chunk) => chunk.tokenCount <= 400)).toBe(true);
     expectChunkInvariants(source, chunks, "4,000 destructured declarators");
   });

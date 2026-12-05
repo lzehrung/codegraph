@@ -15,7 +15,7 @@ function literalLabel(capture?: string): string {
 /** An anchored step between adjacent named nodes, such as block header parts; a comment may sit between them. */
 const COMMENT_GAP = ". (comment)* .";
 
-/** A chunk block for top-level block keywords that take `labels` labels; the last label names it. */
+/** A chunk block, of kind `block`, for top-level block keywords that take `labels` labels; the last label names it. */
 function labeledChunkBlock(keywords: readonly string[], labels: 1 | 2, captureId: string): BlockDefinition {
   const keywordList = keywords.map((keyword) => `"${keyword}"`).join(" ");
   const leading = labels === 2 ? ` ${COMMENT_GAP} (string_lit)` : "";
@@ -23,16 +23,18 @@ function labeledChunkBlock(keywords: readonly string[], labels: 1 | 2, captureId
     type: "block",
     nameQuery: `. (identifier) @kw (#any-of? @kw ${keywordList})${leading} ${COMMENT_GAP} (string_lit (template_literal) @chunk.name) ${COMMENT_GAP} (block_start)`,
     captureId,
+    kind: "block",
   };
 }
 
-/** A chunk block for an unlabeled top-level block keyword; the keyword names it. */
+/** A chunk block, of kind `block`, for an unlabeled top-level block keyword; the keyword names it. */
 function unlabeledChunkBlock(keywords: readonly string[], captureId: string): BlockDefinition {
   const keywordList = keywords.map((keyword) => `"${keyword}"`).join(" ");
   return {
     type: "block",
     nameQuery: `. (identifier) @chunk.name (#any-of? @chunk.name ${keywordList}) ${COMMENT_GAP} (block_start)`,
     captureId,
+    kind: "block",
   };
 }
 

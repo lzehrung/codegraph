@@ -33,11 +33,11 @@ export const SCSS_DEF: LanguageDefinition = {
   usesQueryDrivenLocals: true,
   structure: {
     blocks: [
-      { type: "rule_set", captureId: "rule" },
-      { type: "mixin_statement", captureId: "mixin" },
-      { type: "function_statement", captureId: "function" },
-      { type: "media_statement", captureId: "media" },
-      { type: "keyframes_statement", captureId: "keyframes" },
+      { type: "rule_set", captureId: "rule", kind: "rule" },
+      { type: "mixin_statement", captureId: "mixin", kind: "function" },
+      { type: "function_statement", captureId: "function", kind: "function" },
+      { type: "media_statement", captureId: "media", kind: "rule" },
+      { type: "keyframes_statement", captureId: "keyframes", kind: "rule" },
     ],
     splitPoints: ["rule_set", "mixin_statement", "function_statement"],
     comments: ["comment", "js_comment"],

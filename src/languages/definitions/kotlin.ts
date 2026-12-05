@@ -27,28 +27,33 @@ export const KOTLIN_DEF: LanguageDefinition = {
         type: "class_declaration",
         nameQuery: "(identifier) @chunk.name",
         captureId: "class",
+        kind: "class",
       },
       {
         type: "object_declaration",
         nameQuery: "(identifier) @chunk.name",
         captureId: "object",
+        kind: "class",
       },
       {
         type: "function_declaration",
         nameQuery: "(identifier) @chunk.name",
         captureId: "function",
+        kind: "function",
       },
       // Top-level and member properties; a local `val`/`var` belongs to its function's chunk.
       {
         type: "property_declaration",
         nameQuery: "(variable_declaration (identifier) @chunk.name)",
         captureId: "property",
+        kind: "variable",
         parentType: ["source_file", "class_body", "enum_class_body"],
       },
       {
         type: "type_alias",
         nameQuery: "(identifier) @chunk.name",
         captureId: "type",
+        kind: "type",
       },
     ],
     splitPoints: [

@@ -14,60 +14,73 @@ export const SWIFT_DEF: LanguageDefinition = {
         type: "class_declaration",
         nameQuery: 'declaration_kind: "class" name: (_) @chunk.name',
         captureId: "class",
+        kind: "class",
       },
       {
         type: "class_declaration",
         nameQuery: 'declaration_kind: "struct" name: (_) @chunk.name',
         captureId: "struct",
+        kind: "struct",
       },
       {
         type: "class_declaration",
         nameQuery: 'declaration_kind: "enum" name: (_) @chunk.name',
         captureId: "enum",
+        kind: "enum",
       },
+      // `extension Outer.Inner` names its first type, as one declaration.
       {
         type: "class_declaration",
-        nameQuery: 'declaration_kind: "extension" name: (user_type (type_identifier) @chunk.name)',
+        nameQuery: 'declaration_kind: "extension" name: (user_type . (type_identifier) @chunk.name)',
         captureId: "extension",
+        kind: "impl",
       },
       {
         type: "class_declaration",
         nameQuery: 'declaration_kind: "actor" name: (_) @chunk.name',
         captureId: "actor",
+        kind: "class",
       },
       {
         type: "protocol_declaration",
         nameQuery: "name: (type_identifier) @chunk.name",
         captureId: "protocol",
+        kind: "interface",
       },
       {
         type: "function_declaration",
         nameQuery: "name: (simple_identifier) @chunk.name",
         captureId: "function",
+        kind: "function",
       },
       // Top-level and member properties; a local `let`/`var` belongs to its function's chunk.
       {
         type: "property_declaration",
         nameQuery: "name: (pattern bound_identifier: (simple_identifier) @chunk.name)",
         captureId: "property",
+        kind: "variable",
         parentType: ["source_file", "class_body", "enum_class_body"],
       },
       {
         type: "typealias_declaration",
         nameQuery: "name: (type_identifier) @chunk.name",
         captureId: "type",
+        kind: "type",
       },
       {
         type: "init_declaration",
         captureId: "initializer",
+        kind: "method",
       },
       {
         type: "deinit_declaration",
         captureId: "deinitializer",
+        kind: "method",
       },
       {
         type: "subscript_declaration",
         captureId: "subscript",
+        kind: "method",
       },
     ],
     splitPoints: [

@@ -17,7 +17,7 @@ export const CHUNK_CALLBACK_CAPTURE = "chunk.callback";
 export const CHUNK_DECLARED_BODY_CAPTURE = "chunk.declared_body";
 /**
  * Capture for one binding of a statement that can bind several names (`const a = () => 1, { b } = c`); a statement
- * with several captured bindings gets no block, so it chunks as the misc text around it.
+ * with several captured bindings is one chunk that lists every name it binds and takes none as its `name`.
  */
 export const CHUNK_BINDING_CAPTURE = "chunk.binding";
 /**
@@ -62,15 +62,21 @@ export function generateChunkingQuery(def: LanguageDefinition): string {
     parts.push("");
   }
 
-  // 2b. Every name a declaration statement binds, so that a statement binding several gets no block
+  // 2b. Every binding a declaration statement makes, and the names it binds, so that a statement binding several names
+  // is one chunk that lists them all. A declarator's own name is an optional capture in the statement pattern; the names
+  // a destructuring pattern binds are a root pattern on every declarator, since nesting them under the statement and
+  // its parents costs compile time in every process, and the chunker keeps those of the statement's declarators.
   const bindingStatements = def.structure.bindingStatements ?? [];
   if (bindingStatements.length) {
     parts.push(`;; ----- Names bound by one statement -----`);
-    for (const { type, declarator, parentType } of bindingStatements) {
-      const query = `(${type} (${declarator}) @${CHUNK_BINDING_CAPTURE}) @${CHUNK_BINDING_STATEMENT_CAPTURE}`;
+    const patternNamePatterns = new Set<string>();
+    for (const { type, declarator, parentType, nameQuery, patternNameQuery } of bindingStatements) {
+      const declaratorQuery = nameQuery ? `${declarator} ${nameQuery}` : declarator;
+      const query = `(${type} (${declaratorQuery}) @${CHUNK_BINDING_CAPTURE}) @${CHUNK_BINDING_STATEMENT_CAPTURE}`;
       parts.push(withParentTypes(query, parentType));
+      if (patternNameQuery) patternNamePatterns.add(`(${declarator} ${patternNameQuery}) @${CHUNK_BINDING_CAPTURE}`);
     }
-    parts.push("");
+    parts.push(...patternNamePatterns, "");
   }
 
   // 3. Nodes that belong to the chunk of the declaration they wrap or precede

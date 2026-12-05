@@ -34,9 +34,10 @@ const TYPESCRIPT_CLASS_BLOCK = {
   type: "class_declaration",
   nameQuery: "name: (type_identifier) @chunk.name",
   captureId: "class",
+  kind: "class",
 } as const;
 
-const BASE_STRUCTURE = {
+const BASE_STRUCTURE: LanguageDefinition["structure"] = {
   blocks: [
     TYPESCRIPT_CLASS_BLOCK,
     { ...TYPESCRIPT_CLASS_BLOCK, type: "abstract_class_declaration" },
@@ -47,26 +48,31 @@ const BASE_STRUCTURE = {
       type: "interface_declaration",
       nameQuery: "name: (type_identifier) @chunk.name",
       captureId: "interface",
+      kind: "interface",
     },
     {
       type: "enum_declaration",
       nameQuery: "name: [ (identifier) (type_identifier) ] @chunk.name",
       captureId: "enum",
+      kind: "enum",
     },
     {
       type: "type_alias_declaration",
       nameQuery: "name: (type_identifier) @chunk.name",
       captureId: "type_alias",
+      kind: "type",
     },
     {
       type: "internal_module",
       nameQuery: "name: (identifier) @chunk.name body: (statement_block)",
       captureId: "namespace",
+      kind: "module",
     },
     {
       type: "module",
       nameQuery: "name: [ (identifier) (string) ] @chunk.name body: (statement_block)",
       captureId: "namespace",
+      kind: "module",
     },
 
     // Top level vars. Object literals and JSX elements are expressions, not declarations, so they get no chunk.

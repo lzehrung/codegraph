@@ -1,3 +1,4 @@
+import type { ChunkKind } from "../../chunking/types.js";
 import type { BlockDefinition, LanguageDefinition, SyntaxNodeLike } from "../types.js";
 
 export const cFamilyContainerTypes = new Set([
@@ -148,20 +149,52 @@ export type CFamilyLanguageDefinitionOptions = {
   createsFunctionScope: NonNullable<LanguageDefinition["createsFunctionScope"]>;
 };
 
-export function cFamilyBlock(type: string, nameQuery: string, captureId: string): BlockDefinition {
+export function cFamilyBlock(type: string, nameQuery: string, captureId: string, kind: ChunkKind): BlockDefinition {
   return {
     type,
     nameQuery,
     captureId,
+    kind,
   };
 }
 
 export function cFamilyFunctionBlock(functionNameQuery: string): BlockDefinition {
-  return cFamilyBlock("function_definition", functionNameQuery, "function");
+  return cFamilyBlock("function_definition", functionNameQuery, "function", "function");
 }
 
-export function cFamilyTypeIdentifierBlock(type: string, captureId: string): BlockDefinition {
-  return cFamilyBlock(type, "name: (type_identifier) @chunk.name", captureId);
+export function cFamilyTypeIdentifierBlock(type: string, captureId: string, kind: ChunkKind): BlockDefinition {
+  return cFamilyBlock(type, "name: (type_identifier) @chunk.name", captureId, kind);
+}
+
+/**
+ * Deepest declarator chain read for a typedef's names, counted in wrapping declarators: 4 covers
+ * `typedef int (*Table[4])(int);` (function, parenthesized, pointer and array declarators).
+ */
+const C_TYPEDEF_DECLARATOR_DEPTH = 4;
+
+/**
+ * A typedef block that names every type it declares (`typedef int *Pointer, Value;`). Like the walk that indexes a
+ * typedef's names (`declaratorNameNode`), the name query follows each declarator's `declarator` field and the
+ * declarator inside a parenthesized one, so it never reaches a parameter's name. A query cannot repeat a pattern to any
+ * depth, so the chain nests one alternation per level.
+ */
+export function cFamilyTypedefBlock(): BlockDefinition {
+  const names = typedefNameAlternatives(C_TYPEDEF_DECLARATOR_DEPTH).join(" ");
+  return cFamilyBlock("type_definition", `declarator: [${names}]`, "type", "type");
+}
+
+/**
+ * The alternatives that capture a typedef name behind at most `levels` declarators. A parenthesized declarator is read
+ * where C needs one, as the declarator of another declarator (`(*Mapper)(int)`), so each level holds one copy of the
+ * next level and one of the level after it; redundant parentheses (`typedef int (Name);`) are not read.
+ */
+function typedefNameAlternatives(levels: number): string[] {
+  const alternatives = ["(type_identifier) @chunk.name"];
+  if (!levels) return alternatives;
+  const inner = typedefNameAlternatives(levels - 1);
+  if (levels > 1) inner.push(`(parenthesized_declarator [${typedefNameAlternatives(levels - 2).join(" ")}])`);
+  alternatives.push(`(_ declarator: [${inner.join(" ")}])`);
+  return alternatives;
 }
 
 export function createCFamilyLanguageDefinition(options: CFamilyLanguageDefinitionOptions): LanguageDefinition {

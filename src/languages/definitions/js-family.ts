@@ -116,52 +116,62 @@ export const ECMASCRIPT_CORE_FUNCTION_BLOCKS: BlockDefinition[] = [
     type: "class_declaration",
     nameQuery: "name: (identifier) @chunk.name",
     captureId: "class",
+    kind: "class",
   },
   {
     type: "function_declaration",
     nameQuery: "name: (identifier) @chunk.name",
     captureId: "function",
+    kind: "function",
   },
   {
     type: "generator_function_declaration",
     nameQuery: "name: (identifier) @chunk.name",
     captureId: "function",
+    kind: "function",
   },
   // Whole declarations: the chunk holds the signature, modifiers and body, never only the body.
   {
     type: "method_definition",
     nameQuery: "name: (_) @chunk.name",
     captureId: "method",
+    kind: "method",
   },
-  // A variable whose value is a function; a statement that binds several names gets none (see `CHUNK_BINDING_CAPTURE`).
+  // A variable whose value is a function; a statement that binds several names is one `module_var` chunk of them all
+  // (see `ECMASCRIPT_BINDING_STATEMENTS`).
   {
     type: "lexical_declaration",
     nameQuery: `(variable_declarator name: (identifier) @chunk.name value: ${DECLARED_FUNCTION}) @${CHUNK_BINDING_CAPTURE}`,
     captureId: "function",
+    kind: "function",
     parentType: MODULE_SCOPE,
   },
   {
     type: "variable_declaration",
     nameQuery: `(variable_declarator name: (identifier) @chunk.name value: ${DECLARED_FUNCTION}) @${CHUNK_BINDING_CAPTURE}`,
     captureId: "function",
+    kind: "function",
     parentType: MODULE_SCOPE,
   },
   {
     type: "assignment_expression",
     nameQuery: `left: (_) @chunk.name right: ${DECLARED_FUNCTION}`,
     captureId: "function",
+    kind: "function",
   },
   // `export default function () {}` and `export default () => {}`: the whole statement, without a name.
   {
     type: "export_statement",
     nameQuery: `value: ${DECLARED_FUNCTION}`,
     captureId: "function",
+    kind: "function",
   },
   // A function under an object key, block-bodied or concise; anonymous callbacks get no chunk of their own.
   {
     type: "pair",
     nameQuery: `key: [(property_identifier) @chunk.name (string (string_fragment) @chunk.name)] value: ${DECLARED_FUNCTION}`,
     captureId: "function",
+    kind: "function",
   },
 ];
 
@@ -174,6 +184,7 @@ export function ecmaScriptFunctionFieldBlock(fieldType: string, nameField: strin
     type: fieldType,
     nameQuery: `${nameField}: (_) @chunk.name value: ${DECLARED_FUNCTION}`,
     captureId: "method",
+    kind: "method",
   };
 }
 
@@ -186,29 +197,66 @@ export const ECMASCRIPT_CALLBACKS: ChunkCallbackDefinition[] = [
   { type: "function_expression", body: "statement_block" },
 ];
 
-/** Imports, and variables declared at module scope (`MODULE_SCOPE`); a statement that binds several names gets none. */
+/** Imports, and variables declared at module scope (`MODULE_SCOPE`). */
 export const ECMASCRIPT_MODULE_VAR_BLOCKS: BlockDefinition[] = [
-  { type: "import_statement", captureId: "imports" },
+  { type: "import_statement", captureId: "imports", kind: "import" },
   {
     type: "lexical_declaration",
     nameQuery: `(variable_declarator name: (identifier) @chunk.name) @${CHUNK_BINDING_CAPTURE}`,
     captureId: "module_var",
+    kind: "variable",
     parentType: MODULE_SCOPE,
   },
   {
     type: "variable_declaration",
     nameQuery: `(variable_declarator name: (identifier) @chunk.name) @${CHUNK_BINDING_CAPTURE}`,
     captureId: "module_var",
+    kind: "variable",
     parentType: MODULE_SCOPE,
   },
 ];
 
+/** The name of a declarator that is one identifier, optional so that the statement pattern counts every declarator. */
+const DECLARATOR_NAME = "name: (identifier)? @chunk.name";
+
 /**
- * The declaration statements of module-scope variables, function-valued or not. Every declarator counts as a bound
- * name, a destructuring pattern as much as an identifier, so a statement that binds several names gets no chunk of its
- * own and no chunk takes one binding's name.
+ * The names a declarator's destructuring pattern binds, one level deep (shorthand, renamed, defaulted and rest
+ * properties and elements). A name nested deeper in a pattern is not listed.
+ */
+const DESTRUCTURED_NAMES = `name: [
+  (object_pattern [
+    (shorthand_property_identifier_pattern) @chunk.name
+    (pair_pattern value: [(identifier) @chunk.name (assignment_pattern left: (identifier) @chunk.name)])
+    (object_assignment_pattern left: (shorthand_property_identifier_pattern) @chunk.name)
+    (rest_pattern (identifier) @chunk.name)
+  ])
+  (array_pattern [
+    (identifier) @chunk.name
+    (assignment_pattern left: (identifier) @chunk.name)
+    (rest_pattern (identifier) @chunk.name)
+  ])
+]`;
+
+/**
+ * The declaration statements of module-scope variables, function-valued or not. Every declarator counts as a binding,
+ * a destructuring pattern as much as an identifier, so a statement that binds several names is one `module_var` chunk
+ * that lists each name and takes none as its `name`.
  */
 export const ECMASCRIPT_BINDING_STATEMENTS: ChunkBindingStatementDefinition[] = [
-  { type: "lexical_declaration", declarator: "variable_declarator", parentType: MODULE_SCOPE },
-  { type: "variable_declaration", declarator: "variable_declarator", parentType: MODULE_SCOPE },
+  {
+    type: "lexical_declaration",
+    declarator: "variable_declarator",
+    parentType: MODULE_SCOPE,
+    captureId: "module_var",
+    nameQuery: DECLARATOR_NAME,
+    patternNameQuery: DESTRUCTURED_NAMES,
+  },
+  {
+    type: "variable_declaration",
+    declarator: "variable_declarator",
+    parentType: MODULE_SCOPE,
+    captureId: "module_var",
+    nameQuery: DECLARATOR_NAME,
+    patternNameQuery: DESTRUCTURED_NAMES,
+  },
 ];

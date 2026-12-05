@@ -37,8 +37,9 @@ export interface ChunkSFCOptions {
 
 /**
  * Chunks an SFC while covering the whole file: each block's content is chunked with its grammar (or as text), with
- * offsets shifted by the block's start, and its tags and the text between blocks are `misc` text chunks at depth 0.
- * In the default `partition` layout, every source byte belongs to exactly one chunk.
+ * offsets shifted by the block's start and the block type before each chunk's type, and its tags and the text between
+ * blocks are `misc` chunks of kind `code` at depth 0. In the default `partition` layout, every source byte belongs to
+ * exactly one chunk.
  */
 export function chunkSFCFile(opts: ChunkSFCOptions): Chunk[] {
   const { source, filePath, framework, minTokens = 150, maxTokens = 400, tokenizer, layout, logLevel } = opts;
@@ -158,6 +159,7 @@ function appendMiscChunks(
     chunk.startOffset += range.start;
     chunk.endOffset += range.start;
     chunk.type = "misc";
+    chunk.kind = "code";
     chunks.push(chunk);
   }
 }

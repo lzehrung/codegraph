@@ -2,7 +2,8 @@ import { expect } from "vitest";
 
 import { LANG_CONFIGS } from "../../src/bootstrap/tree-sitter-languages.js";
 import { chunkFile } from "../../src/chunking/chunk-file.js";
-import type { Chunk, ChunkLayout, ChunkTokenizer } from "../../src/chunking/types.js";
+import { holdsDeclaration } from "../../src/chunking/chunk-kinds.js";
+import { CHUNK_KINDS, type Chunk, type ChunkLayout, type ChunkTokenizer } from "../../src/chunking/types.js";
 
 /** Whitespace-separated words: a tokenizer whose merge thresholds a test can count by hand. */
 export const countWords: ChunkTokenizer = (text) => (text.trim() ? text.trim().split(/\s+/).length : 0);
@@ -50,10 +51,11 @@ function strictlyContains(outer: Chunk, inner: Chunk): boolean {
 
 /**
  * Checks what every chunk list must hold. Each chunk's offsets give its text and its lines, no chunk is whitespace
- * only, and a chunk with a parent sits one level below it. The partition (the chunks no other chunk contains) tiles
- * the source, every byte exactly once, and each split declaration's head and the chunks below it lie together. In
- * the `partition` layout the partition is every chunk; in the `nested` layout any other chunk is an overlay, which
- * lies inside its parent. Two chunks never cross.
+ * only, and a chunk with a parent sits one level below it. Its kind is in the vocabulary, its names never repeat, a
+ * named chunk lists its name alone, and a chunk of code, comments or text lists none. The partition (the chunks no
+ * other chunk contains) tiles the source, every byte exactly once, and each split declaration's head and the chunks
+ * below it lie together. In the `partition` layout the partition is every chunk; in the `nested` layout any other
+ * chunk is an overlay, which lies inside its parent. Two chunks never cross.
  */
 export function expectChunkInvariants(
   source: string,
@@ -84,6 +86,12 @@ export function expectChunkInvariants(
     const parent = chunk.parentId === undefined ? undefined : byId.get(chunk.parentId);
     if (chunk.parentId !== undefined) expect(parent, `${where} parent`).toBeDefined();
     expect(chunk.depth, `${where} depth`).toBe(parent ? parent.depth! + 1 : 0);
+    expect(CHUNK_KINDS, `${where} kind`).toContain(chunk.kind);
+    const names = chunk.names ?? [];
+    expect(chunk.names, `${where} names`).toBeDefined();
+    expect(new Set(names).size, `${where} names repeat`).toBe(names.length);
+    if (chunk.name !== undefined) expect(names, `${where} names of a named chunk`).toEqual([chunk.name]);
+    if (!holdsDeclaration(chunk.kind!)) expect(names, `${where} names of ${chunk.kind}`).toEqual([]);
   }
 
   for (const chunk of chunks) {

@@ -1,4 +1,35 @@
 /**
+ * The normalized kinds of chunks, the same in every language. A function or variable declared directly inside a
+ * class, struct, interface, enum or impl is a `method` or `property`; `code` is text outside every declaration,
+ * `comment` a comment run, and `text` a chunk packed from lines without a grammar.
+ */
+export const CHUNK_KINDS = [
+  "function",
+  "method",
+  "class",
+  "struct",
+  "interface",
+  "enum",
+  "type",
+  "impl",
+  "module",
+  "variable",
+  "property",
+  "macro",
+  "import",
+  "rule",
+  "element",
+  "statement",
+  "block",
+  "comment",
+  "code",
+  "text",
+] as const;
+
+/** A chunk's normalized kind: one of `CHUNK_KINDS`. */
+export type ChunkKind = (typeof CHUNK_KINDS)[number];
+
+/**
  * Represents a semantic chunk of code or text, ready for LLM processing or vector embeddings.
  */
 export interface Chunk {
@@ -8,10 +39,22 @@ export interface Chunk {
   languageId: string;
   /** Optional source file path */
   filePath?: string | undefined;
-  /** Chunk type (e.g., "function", "class", "method", "import", "misc") */
+  /**
+   * The language's label for the chunk (e.g., "function", "module_var", "misc"); a chunk merged from several by
+   * `minTokens` joins their labels with `+`. Chunk IDs hash it.
+   */
   type: string;
-  /** Symbol name if applicable (e.g., function name, class name) */
+  /** Normalized kind, the same in every language (`CHUNK_KINDS`). Codegraph's chunkers always set it. */
+  kind?: ChunkKind;
+  /** Name of the declaration the chunk holds; absent when it holds none or several (see `names`). */
   name?: string;
+  /**
+   * Every name the chunk's own declarations bind, in source order without repeats: the bindings of a statement that
+   * binds several names, the declarations of a merged chunk, and none for code, comments and text. A declaration of
+   * one name gives it to its head and every piece; a piece of a split declaration that binds several lists only the
+   * names whose token lies in it. Declarations nested in a whole chunk are not listed. Always set by codegraph.
+   */
+  names?: string[];
   /** 1-based start line number */
   startLine: number;
   /** 1-based end line number */
@@ -50,7 +93,9 @@ export interface Chunk {
 export type ChunkLayout = "partition" | "nested";
 
 /** A chunk before its ID is assigned, linked to the chunk where its enclosing declaration starts. */
-export type LinkedChunk = Omit<Chunk, "id" | "parentId"> & {
+export type LinkedChunk = Omit<Chunk, "id" | "parentId" | "kind" | "names"> & {
+  kind: ChunkKind;
+  names: string[];
   startOffset: number;
   endOffset: number;
   depth: number;
@@ -75,6 +120,7 @@ export interface ChunkFallback {
 }
 
 export interface BlockCandidate {
+  /** The language's label: the block's capture id, or `comment`, `docstring` and the like for other candidates. */
   kind: string;
   name?: string;
   /** Start offset in JS string index units (UTF-16 code units). */
@@ -84,6 +130,42 @@ export interface BlockCandidate {
   startLine: number;
   endLine: number;
 }
+
+/**
+ * A name that a declaration of several names binds, at its token. `isDeclarator` says the name is its declarator whole
+ * (`a = 1`, a C `*Pointer`) rather than part of a pattern (`{ a } = b`), which can bind names nested deeper than its
+ * patterns list.
+ */
+export type BoundName = {
+  name: string;
+  /** Where the name's token starts. */
+  start: number;
+  isDeclarator: boolean;
+};
+
+/**
+ * A declaration block: a candidate with the kind its language declares for it, before the member rule of
+ * `memberKind`, and every name it binds in source order without repeats. `name` is set only when it binds one.
+ */
+export type DeclarationBlock = BlockCandidate & {
+  declaredKind: ChunkKind;
+  names: string[];
+  /**
+   * The names of a declaration that binds names without a `name`, at their tokens in source order, so that each piece
+   * of it lists the names whose token lies in that piece; empty for any other declaration.
+   */
+  boundNames: readonly BoundName[];
+  /** Where each declarator of such a declaration starts, in source order, a pattern that lists no name included. */
+  declaratorStarts: readonly number[];
+};
+
+/** How a chunk is labeled: its language `type`, normalized `kind`, `name` and `names`, as `Chunk` defines them. */
+export type ChunkLabel = {
+  type: string;
+  kind: ChunkKind;
+  name: string | undefined;
+  names: readonly string[];
+};
 
 export type ChunkCapture = {
   name: string;

@@ -34,11 +34,14 @@ function assertExactChunks(chunks: ReturnType<typeof chunkFile>, expected: Chunk
     const actual = chunks[index]!;
     const want = expected[index]!;
     expect(actual.type, `chunk[${index}].type`).toBe(want.type);
+    expect(actual.kind, `chunk[${index}].kind`).toBe(want.kind);
     if (want.name !== undefined) {
       expect(actual.name, `chunk[${index}].name`).toBe(want.name);
     } else {
       expect(actual.name, `chunk[${index}].name`).toBeUndefined();
     }
+    const wantNames = want.names ?? (want.name !== undefined ? [want.name] : []);
+    expect(actual.names, `chunk[${index}].names`).toEqual(wantNames);
     if (want.startLine !== undefined) {
       expect(actual.startLine, `chunk[${index}].startLine`).toBe(want.startLine);
     }
@@ -92,7 +95,9 @@ export function runLanguageTests(def: LanguageTestDefinition) {
         const shapeOf = (chunk: Chunk) => [
           chunk.id,
           chunk.type,
+          chunk.kind,
           chunk.name,
+          chunk.names,
           chunk.startLine,
           chunk.endLine,
           chunk.text,

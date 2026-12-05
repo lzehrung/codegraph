@@ -32,9 +32,9 @@ const definition: LanguageTestDefinition = {
       name: "chunks Zig functions and tests",
       sourceFile: "zig.sample.zig",
       exactChunks: [
-        { type: "misc", startLine: 1, endLine: 2 },
-        { type: "function", name: "run", startLine: 3, endLine: 6 },
-        { type: "test", name: '"basic"', startLine: 7, endLine: 9 },
+        { type: "misc", kind: "code", startLine: 1, endLine: 2 },
+        { type: "function", kind: "function", name: "run", startLine: 3, endLine: 6 },
+        { type: "test", kind: "function", name: '"basic"', startLine: 7, endLine: 9 },
       ],
     },
   ],

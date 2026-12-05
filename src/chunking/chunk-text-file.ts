@@ -62,6 +62,8 @@ export function linkedTextChunks(opts: TextChunkOptions, fallback?: ChunkFallbac
     (range): LinkedChunk => ({
       languageId,
       type: "text",
+      kind: "text",
+      names: [],
       startLine: lineOfOffset(newlineOffsets, range.start),
       endLine: lineOfOffset(newlineOffsets, range.end - 1),
       text: source.slice(range.start, range.end),

@@ -7,9 +7,9 @@ export const VUE_DEF: LanguageDefinition = {
   extensions: [".vue"],
   structure: {
     blocks: [
-      { type: "template_element", captureId: "template" },
-      { type: "script_element", captureId: "script" },
-      { type: "style_element", captureId: "style" },
+      { type: "template_element", captureId: "template", kind: "element" },
+      { type: "script_element", captureId: "script", kind: "element" },
+      { type: "style_element", captureId: "style", kind: "element" },
     ],
     splitPoints: ["template_element", "script_element", "style_element"],
     comments: ["comment"],

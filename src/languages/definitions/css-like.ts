@@ -16,9 +16,9 @@ const cssLikeLocalsQuery = `
 export function cssLikeStructure(): LanguageDefinition["structure"] {
   return {
     blocks: [
-      { type: "rule_set", captureId: "rule" },
-      { type: "media_statement", captureId: "media" },
-      { type: "keyframes_statement", captureId: "keyframes" },
+      { type: "rule_set", captureId: "rule", kind: "rule" },
+      { type: "media_statement", captureId: "media", kind: "rule" },
+      { type: "keyframes_statement", captureId: "keyframes", kind: "rule" },
     ],
     splitPoints: ["rule_set"],
     comments: ["comment", "js_comment"],

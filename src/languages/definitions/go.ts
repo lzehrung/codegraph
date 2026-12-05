@@ -15,16 +15,20 @@ export const GO_DEF: LanguageDefinition = {
         type: "function_declaration",
         nameQuery: "name: (identifier) @chunk.name",
         captureId: "function",
+        kind: "function",
       },
       {
         type: "method_declaration",
         nameQuery: "name: (field_identifier) @chunk.name",
         captureId: "method",
+        kind: "method",
       },
       {
         type: "type_declaration",
-        nameQuery: "(type_spec name: (type_identifier) @chunk.name)",
+        // A `type` declaration binds the names of its specs and aliases (`Alias = T` names `Alias`, never `T`).
+        nameQuery: "[(type_spec name: (type_identifier) @chunk.name) (type_alias name: (type_identifier) @chunk.name)]",
         captureId: "type",
+        kind: "type",
       },
     ],
     splitPoints: [

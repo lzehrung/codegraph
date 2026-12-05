@@ -1,3 +1,4 @@
+import type { ChunkKind } from "../chunking/types.js";
 import type { Range } from "../types.js";
 
 export interface SyntaxPositionLike {
@@ -115,7 +116,8 @@ export interface LanguageDefinition {
     callbacks?: ChunkCallbackDefinition[];
     /**
      * Declaration statements that can bind several names. Chunk output gives a statement with several declarators,
-     * whether they bind identifiers or destructure, no chunk of its own, so no chunk takes one binding's name.
+     * whether they bind identifiers or destructure, one chunk without a `name` that lists every name it binds, so no
+     * chunk takes one binding's name.
      */
     bindingStatements?: ChunkBindingStatementDefinition[];
   };
@@ -324,7 +326,12 @@ export interface GeneratedMember {
 export interface BlockDefinition {
   type: string;
   nameQuery?: string; // Optional sub-query to find the name node
-  captureId?: string; // Custom capture name (defaults to type)
+  captureId?: string; // Custom capture name (defaults to type); it becomes the chunk's `type`
+  /**
+   * The chunk's normalized kind. A `function` or `variable` directly inside a `class`, `struct`, `interface`, `enum`
+   * or `impl` chunk becomes a `method` or `property`. A block without one reports `code`.
+   */
+  kind?: ChunkKind;
   /**
    * Parent node type, or types, the captured node must be a direct child of (e.g. "program"), so a declaration
    * kind that is also a local statement chunks only where it declares a module or type member.
@@ -353,4 +360,20 @@ export interface ChunkBindingStatementDefinition {
   type: string;
   declarator: string;
   parentType?: string | readonly string[];
+  /**
+   * The `type` of the chunk of a statement that binds several names (default: the statement's node type); its kind is
+   * the kind the blocks declare for that capture id.
+   */
+  captureId?: string;
+  /**
+   * Sub-query on a declarator that captures its name as `@chunk.name` when it is one name, optional so that the
+   * statement pattern still counts every declarator (`name: (identifier)? @chunk.name`).
+   */
+  nameQuery?: string;
+  /**
+   * Sub-query on a declarator that captures each name its destructuring pattern binds as `@chunk.name`. It runs as a
+   * root pattern on every declarator, since nesting it under the statement and its parents costs compile time in every
+   * process; the chunker keeps the names of the declarators the statement holds.
+   */
+  patternNameQuery?: string;
 }

@@ -7,9 +7,9 @@ export const SVELTE_DEF: LanguageDefinition = {
   extensions: [".svelte"],
   structure: {
     blocks: [
-      { type: "script_element", captureId: "script" },
-      { type: "style_element", captureId: "style" },
-      { type: "element", captureId: "element" },
+      { type: "script_element", captureId: "script", kind: "element" },
+      { type: "style_element", captureId: "style", kind: "element" },
+      { type: "element", captureId: "element", kind: "element" },
     ],
     splitPoints: ["script_element", "style_element"],
     comments: ["comment"],

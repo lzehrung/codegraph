@@ -164,6 +164,8 @@ describe("Terraform language support", () => {
       "module:storage",
       "module:consul",
     ]);
+    // Every Terraform block is a `block`, a module call included.
+    expect(new Set(chunks.map((chunk) => chunk.kind))).toEqual(new Set(["block"]));
   });
 });
 
