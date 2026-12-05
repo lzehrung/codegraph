@@ -36,7 +36,7 @@ const definition: LanguageTestDefinition = {
         { type: "imports", startLine: 4, endLine: 5 },
         { type: "module_var", name: "CONFIG_PATH", startLine: 6, endLine: 7 },
         { type: "class", name: "Foo", startLine: 8, endLine: 17 },
-        { type: "function", name: "method", startLine: 11, endLine: 15 },
+        { type: "function", name: "method", startLine: 11, endLine: 17 },
         { type: "function", name: "top_level", startLine: 18, endLine: 22 },
       ],
     },

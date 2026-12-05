@@ -36,9 +36,9 @@ const definition: LanguageTestDefinition = {
       sourceFile: "ruby.sample.rb",
       exactChunks: [
         { type: "module", name: "MyModule", startLine: 1, endLine: 13 },
-        { type: "class", name: "MyClass", startLine: 3, endLine: 11 },
-        { type: "method", name: "my_method", startLine: 4, endLine: 6 },
-        { type: "method", name: "static_method", startLine: 8, endLine: 10 },
+        { type: "class", name: "MyClass", startLine: 3, endLine: 13 },
+        { type: "method", name: "my_method", startLine: 4, endLine: 7 },
+        { type: "method", name: "static_method", startLine: 8, endLine: 13 },
         { type: "misc", startLine: 14, endLine: 16 },
       ],
     },

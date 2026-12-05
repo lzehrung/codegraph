@@ -19,7 +19,7 @@ const definition: LanguageTestDefinition = {
         { type: "rule", startLine: 4, endLine: 8 },
         { type: "rule", startLine: 9, endLine: 13 },
         { type: "media", startLine: 14, endLine: 19 },
-        { type: "rule", startLine: 15, endLine: 17 },
+        { type: "rule", startLine: 15, endLine: 19 },
         { type: "keyframes", startLine: 20, endLine: 27 },
       ],
     },

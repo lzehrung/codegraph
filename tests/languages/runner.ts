@@ -2,8 +2,9 @@ import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { describe, it, expect, beforeAll } from "vitest";
-import { chunkFile } from "../../src/chunking/chunk-file.js";
+import { chunkFile, type Chunk } from "../../src/chunking/chunk-file.js";
 import { LANG_CONFIGS } from "../../src/bootstrap/tree-sitter-languages.js";
+import { expectChunkInvariants, expectLayoutsAgree } from "../helpers/chunks.js";
 import type {
   ChunkExpectation,
   DependencyGraphExpectation,
@@ -75,16 +76,36 @@ export function runLanguageTests(def: LanguageTestDefinition) {
           throw new Error(`No source provided for sample ${sample.name}`);
         }
 
-        const chunks = chunkFile({
+        const options = {
           language: config,
           source: source.trimStart(),
           filePath,
           minTokens: sample.options?.minTokens ?? 1,
           maxTokens: sample.options?.maxTokens ?? 1000,
           tokenizer: tokenize,
-        });
-
-        assertExactChunks(chunks, sample.exactChunks);
+        };
+        // The nested layout lists every declaration the language captures; the default partition is the same list
+        // without the declarations inside a whole chunk.
+        const nested = chunkFile({ ...options, layout: "nested" });
+        assertExactChunks(nested, sample.exactChunks);
+        const partition = chunkFile(options);
+        const shapeOf = (chunk: Chunk) => [
+          chunk.id,
+          chunk.type,
+          chunk.name,
+          chunk.startLine,
+          chunk.endLine,
+          chunk.text,
+        ];
+        const isOverlay = (chunk: Chunk) =>
+          nested.some(
+            (other) =>
+              other !== chunk && other.startOffset! <= chunk.startOffset! && chunk.endOffset! <= other.endOffset!,
+          );
+        expect(partition.map(shapeOf)).toEqual(nested.filter((chunk) => !isOverlay(chunk)).map(shapeOf));
+        expectChunkInvariants(options.source, partition, `${def.id} partition`);
+        expectChunkInvariants(options.source, nested, `${def.id} nested`, "nested");
+        expectLayoutsAgree(partition, nested, def.id);
       });
     }
 

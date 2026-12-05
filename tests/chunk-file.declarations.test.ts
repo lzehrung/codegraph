@@ -21,17 +21,27 @@ describe("chunk declarations without local noise", () => {
       "",
     ].join("\n");
     const chunks = chunksOf("python", source);
+    const nested = chunksOf("python", source, 1, 400, undefined, "nested");
 
-    expect(chunks.filter((chunk) => chunk.name).map((chunk) => [chunk.type, chunk.name])).toEqual([
+    // The class fits, so the partition keeps its method in it; the nested layout overlays the method.
+    expect(chunks.map((chunk) => [chunk.type, chunk.name])).toEqual([
+      ["module_var", "LIMIT"],
+      ["class", "Service"],
+      ["misc", undefined],
+    ]);
+    expect(nested.filter((chunk) => chunk.name).map((chunk) => [chunk.type, chunk.name])).toEqual([
       ["module_var", "LIMIT"],
       ["class", "Service"],
       ["function", "run"],
     ]);
     expect(textOfChunkNamed(chunks, "LIMIT")).toBe("LIMIT = 10\n\n\n");
-    expect(textOfChunkNamed(chunks, "run")).toBe("def run(self):\n        count = 0\n        return count + LIMIT");
+    expect(textOfChunkNamed(nested, "run")).toBe(
+      "    def run(self):\n        count = 0\n        return count + LIMIT\n\n\n",
+    );
     expect(textOfChunkNamed(chunks, "Service")).toContain("    retries = 3\n");
     expect(chunks.find((chunk) => chunk.type === "misc")?.text).toBe('if __name__ == "__main__":\n    flag = True\n');
     expectChunkInvariants(source, chunks, "python assignments");
+    expectChunkInvariants(source, nested, "python assignments nested", "nested");
   });
 
   it("chunks only top-level and member Swift properties", () => {
@@ -53,16 +63,20 @@ describe("chunk declarations without local noise", () => {
       "}",
       "",
     ].join("\n");
-    const chunks = chunksOf("swift", source);
+    const chunks = chunksOf("swift", source, 1, 400, undefined, "nested");
     const properties = chunks.filter((chunk) => chunk.type === "property");
 
-    expect(properties.map((chunk) => [chunk.name, chunk.text])).toEqual([
-      ["top", "let top = 1\n\n"],
-      ["hits", "var hits = 0"],
-      ["total", "var total: Int {\n        let doubled = hits * 2\n        return doubled\n    }"],
+    expect(properties.map((chunk) => [chunk.name, chunk.depth, chunk.text])).toEqual([
+      ["top", 0, "let top = 1\n\n"],
+      ["hits", 1, "    var hits = 0\n\n"],
+      ["total", 1, "    var total: Int {\n        let doubled = hits * 2\n        return doubled\n    }\n}\n"],
     ]);
     expect(textOfChunkNamed(chunks, "lookup")).toContain("let local = hits + top");
-    expectChunkInvariants(source, chunks, "swift properties");
+    expect(chunksOf("swift", source).map((chunk) => [chunk.type, chunk.name])).toEqual([
+      ["property", "top"],
+      ["class", "Cache"],
+    ]);
+    expectChunkInvariants(source, chunks, "swift properties", "nested");
   });
 
   it("chunks only top-level and member Kotlin properties", () => {
@@ -83,16 +97,20 @@ describe("chunk declarations without local noise", () => {
       "}",
       "",
     ].join("\n");
-    const chunks = chunksOf("kotlin", source);
+    const chunks = chunksOf("kotlin", source, 1, 400, undefined, "nested");
     const properties = chunks.filter((chunk) => chunk.type === "property");
 
-    expect(properties.map((chunk) => [chunk.name, chunk.text])).toEqual([
-      ["top", "val top = 1\n\n"],
-      ["hits", "val hits = 0"],
-      ["LIMIT", "const val LIMIT = 10"],
+    expect(properties.map((chunk) => [chunk.name, chunk.depth, chunk.text])).toEqual([
+      ["top", 0, "val top = 1\n\n"],
+      ["hits", 1, "    val hits = 0\n\n"],
+      ["LIMIT", 1, "        const val LIMIT = 10\n"],
     ]);
     expect(textOfChunkNamed(chunks, "lookup")).toContain("val local = hits + top");
-    expectChunkInvariants(source, chunks, "kotlin properties");
+    expect(chunksOf("kotlin", source).map((chunk) => [chunk.type, chunk.name])).toEqual([
+      ["property", "top"],
+      ["class", "Cache"],
+    ]);
+    expectChunkInvariants(source, chunks, "kotlin properties", "nested");
   });
 
   it("gives TypeScript object literals no chunk of their own", () => {
@@ -197,13 +215,16 @@ describe("chunk declaration kinds", () => {
       "}",
       "",
     ].join("\n");
-    const members = chunksOf("csharp", source).filter((chunk) => chunk.type !== "class");
+    const chunks = chunksOf("csharp", source, 1, 400, undefined, "nested");
+    const members = chunks.filter((chunk) => chunk.type !== "class");
 
-    expect(members.map((chunk) => [chunk.type, chunk.name, chunk.text])).toEqual([
-      ["constructor", "Thing", "public Thing(int size)\n    {\n        Size = size;\n    }"],
-      ["property", "Size", "public int Size { get; set; }"],
-      ["method", "Double", "public int Double() => Size * 2;"],
+    expect(members.map((chunk) => [chunk.type, chunk.name, chunk.depth, chunk.text])).toEqual([
+      ["constructor", "Thing", 1, "    public Thing(int size)\n    {\n        Size = size;\n    }\n\n"],
+      ["property", "Size", 1, "    public int Size { get; set; }\n\n"],
+      ["method", "Double", 1, "    public int Double() => Size * 2;\n}\n"],
     ]);
+    expect(chunksOf("csharp", source).map((chunk) => [chunk.type, chunk.text])).toEqual([["class", source]]);
+    expectChunkInvariants(source, chunks, "csharp members", "nested");
   });
 
   it("chunks Ruby setter and operator methods", () => {
@@ -223,13 +244,15 @@ describe("chunk declaration kinds", () => {
       "end",
       "",
     ].join("\n");
-    const methods = chunksOf("ruby", source).filter((chunk) => chunk.type === "method");
+    const chunks = chunksOf("ruby", source, 1, 400, undefined, "nested");
+    const methods = chunks.filter((chunk) => chunk.type === "method");
 
     expect(methods.map((chunk) => [chunk.name, chunk.text])).toEqual([
-      ["amount=", "def amount=(value)\n    @amount = value\n  end"],
-      ["==", "def ==(other)\n    amount == other.amount\n  end"],
-      ["zero", "def self.zero\n    new\n  end"],
+      ["amount=", "  def amount=(value)\n    @amount = value\n  end\n\n"],
+      ["==", "  def ==(other)\n    amount == other.amount\n  end\n\n"],
+      ["zero", "  def self.zero\n    new\n  end\nend\n"],
     ]);
+    expectChunkInvariants(source, chunks, "ruby methods", "nested");
   });
 
   it("chunks Zig containers bound to a name", () => {
@@ -248,17 +271,16 @@ describe("chunk declaration kinds", () => {
       "",
     ].join("\n");
     const chunks = chunksOf("zig", source);
+    const point =
+      "pub const Point = struct {\n    x: i32,\n\n    pub fn origin() Point {\n        return .{ .x = 0 };\n    }\n};\n\n";
 
     expect(chunks.map((chunk) => [chunk.type, chunk.name, chunk.text])).toEqual([
       ["misc", undefined, 'const std = @import("std");\n\n'],
-      [
-        "struct",
-        "Point",
-        "pub const Point = struct {\n    x: i32,\n\n    pub fn origin() Point {\n        return .{ .x = 0 };\n    }\n};\n\n",
-      ],
-      ["function", "origin", "pub fn origin() Point {\n        return .{ .x = 0 };\n    }"],
+      ["struct", "Point", point],
       ["enum", "Color", "const Color = enum { red, green };\n"],
     ]);
+    const origin = chunksOf("zig", source, 1, 400, undefined, "nested").find((chunk) => chunk.name === "origin");
+    expect(origin?.text).toBe("    pub fn origin() Point {\n        return .{ .x = 0 };\n    }\n};\n\n");
   });
 
   it("chunks Python decorated definitions with their decorators", () => {
@@ -278,12 +300,12 @@ describe("chunk declaration kinds", () => {
       "    return 1",
       "",
     ].join("\n");
-    const chunks = chunksOf("python", source);
+    const chunks = chunksOf("python", source, 1, 400, undefined, "nested");
 
-    expect(textOfChunkNamed(chunks, "name")).toBe('@property\n    def name(self):\n        return "svc"');
+    expect(textOfChunkNamed(chunks, "name")).toBe('    @property\n    def name(self):\n        return "svc"\n\n\n');
     expect(textOfChunkNamed(chunks, "helper")).toBe("@functools.cache\n@other\ndef helper():\n    return 1\n");
     expect(chunks.filter((chunk) => chunk.type === "misc")).toEqual([]);
-    expectChunkInvariants(source, chunks, "python decorators");
+    expectChunkInvariants(source, chunks, "python decorators", "nested");
   });
 
   it("chunks TypeScript abstract classes with `export`", () => {
@@ -353,15 +375,26 @@ describe("chunk leading comments, decorators and attributes", () => {
       "}",
       "",
     ].join("\n");
-    const chunks = chunksOf("typescript", source);
-
-    expect(textOfChunkNamed(chunks, "get")).toBe(
-      "/** Reads a value. */\n  get(key: string) {\n    return this.map.get(key);\n  }",
-    );
-    expect(textOfChunkNamed(chunks, "set")).toBe(
-      "// Writes a value.\n  // Overwrites any old value.\n  @Log()\n  set(key: string, value: string) {\n    this.map.set(key, value);\n  }",
-    );
-    expectChunkInvariants(source, chunks, "typescript members");
+    const get = "  /** Reads a value. */\n  get(key: string) {\n    return this.map.get(key);\n  }\n\n";
+    const set =
+      "  // Writes a value.\n  // Overwrites any old value.\n  @Log()\n  set(key: string, value: string) {\n    this.map.set(key, value);\n  }\n}\n";
+    // At 45 tokens the class splits into its head and its members, each with its comments and decorator.
+    const split = chunksOf("typescript", source, 1, 45);
+    expect(split.map((chunk) => [chunk.type, chunk.name, chunk.depth, chunk.text])).toEqual([
+      ["class", "Store", 0, "export class Store {\n"],
+      ["method", "get", 1, get],
+      ["method", "set", 1, set],
+    ]);
+    expect(split.slice(1).map((chunk) => chunk.parentId)).toEqual([split[0]?.id, split[0]?.id]);
+    // The whole class fits the default budget; the nested layout overlays the same members on it.
+    const nested = chunksOf("typescript", source, 1, 400, undefined, "nested");
+    expect(nested.map((chunk) => [chunk.type, chunk.name, chunk.text])).toEqual([
+      ["class", "Store", source],
+      ["method", "get", get],
+      ["method", "set", set],
+    ]);
+    expectChunkInvariants(source, split, "typescript members");
+    expectChunkInvariants(source, nested, "typescript members nested", "nested");
   });
 
   it("attaches doc comments and attributes in Rust, Java, Python and SQL", () => {
@@ -376,8 +409,8 @@ describe("chunk leading comments, decorators and attributes", () => {
       "}",
       "",
     ].join("\n");
-    expect(textOfChunkNamed(chunksOf("java", java), "greet")).toBe(
-      '/** Greets someone. */\n    @Override\n    public String greet() { return "hi"; }',
+    expect(textOfChunkNamed(chunksOf("java", java, 1, 400, undefined, "nested"), "greet")).toBe(
+      '    /** Greets someone. */\n    @Override\n    public String greet() { return "hi"; }\n}\n',
     );
 
     const python = "# Builds the app.\n@cache\ndef build():\n    return 1\n";
@@ -387,7 +420,7 @@ describe("chunk leading comments, decorators and attributes", () => {
     expect(chunksOf("sql", sql).map((chunk) => chunk.text)).toEqual([sql]);
   });
 
-  it("leaves out a comment set apart by a blank line or trailing the previous statement", () => {
+  it("joins a trailing comment to the statement before it and leaves out a comment set apart by a blank line", () => {
     const source = [
       "// Section: helpers",
       "",
@@ -400,12 +433,13 @@ describe("chunk leading comments, decorators and attributes", () => {
     ].join("\n");
     const chunks = chunksOf("typescript", source);
 
+    // A comment that starts on the line where a chunk ends belongs to that chunk.
     expect(chunks.map((chunk) => [chunk.type, chunk.name, chunk.text])).toEqual([
       ["comment", undefined, "// Section: helpers\n\n"],
-      ["module_var", "limit", "const limit = 3; "],
-      ["comment", undefined, "// retries\n"],
+      ["module_var", "limit", "const limit = 3; // retries\n"],
       ["function", "retry", "// Retries the request.\nfunction retry() {\n  return limit;\n}\n"],
     ]);
+    expectChunkInvariants(source, chunks, "trailing comment");
   });
 
   it("keeps the doc comment of a method and of a function in their chunks", () => {
@@ -423,10 +457,10 @@ describe("chunk leading comments, decorators and attributes", () => {
       "}",
       "",
     ].join("\n");
-    const chunks = chunksOf("javascript", source);
+    const chunks = chunksOf("javascript", source, 1, 400, undefined, "nested");
 
     expect(textOfChunkNamed(chunks, "get")).toBe(
-      "/** Reads a value. */\n  get(key) {\n    return this.map.get(key);\n  }",
+      "  /** Reads a value. */\n  get(key) {\n    return this.map.get(key);\n  }\n}\n\n",
     );
     expect(textOfChunkNamed(chunks, "put")).toBe(
       "/** Writes a value. */\nfunction put(key, value) {\n  return [key, value];\n}\n",

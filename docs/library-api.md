@@ -598,9 +598,18 @@ See [MCP server](./mcp.md) for CLI server setup and client configuration example
 
 ## Semantic chunking
 
-The library provides semantic code chunking utilities for preparing codebases for LLM processing and vector embeddings. It uses Tree-sitter to split code into meaningful units while respecting token and character budgets. `chunkFile()`, `chunkTextFile()` and `chunkSFCFile()` cover every source byte with at least one chunk, and return no chunk for an empty or whitespace-only source.
+The library provides semantic code chunking utilities for preparing codebases for LLM processing and vector embeddings. It uses Tree-sitter to split code into meaningful units while respecting token and character budgets. By default `chunkFile()`, `chunkTextFile()` and `chunkSFCFile()` partition the source: every byte belongs to exactly one chunk, and no two chunks overlap. They return no chunk for an empty or whitespace-only source.
 
-Nested semantic candidates retain hierarchical granularity: a parent and its declarations are emitted as separate chunks, even when their ranges overlap. Semantic block boundaries follow the AST and may begin or end mid-line. A declaration chunk holds the whole declaration: the `export` keyword, `declare`, decorators or attributes, the signature and the body. It also holds the comments that start their own line directly before it, with no blank line between; a comment set apart by a blank line, or one that trails the previous statement, stays out of it. Code outside every declaration chunk goes into a `misc` or `comment` chunk. Whitespace between chunks joins the outermost chunk before it (or the first chunk, at the start of a file), so no chunk is whitespace only and a nested chunk never reaches past its parent.
+A declaration chunk holds the whole declaration: the `export` keyword, `declare`, decorators or attributes, the signature and the body. It also holds the comments that start their own line directly before it, with no blank line between; a comment set apart by a blank line stays out of it. Code outside every declaration goes into a `misc` chunk and other comment runs into `comment` chunks, while text that starts on the line where a chunk ends, such as a trailing comment or a comma, joins that chunk.
+
+How a declaration becomes chunks:
+
+- A declaration within `maxTokens` and `maxChars` is one chunk; the declarations inside it get no chunks of their own.
+- A larger declaration with declarations inside it (its members) is split. Its head runs from its start to its first member: the signature, docs and fields. Its members, its comment runs and the code between them are chunks one level deeper, and its closing text on its last line, such as `}` or `end`, joins the chunk before it.
+- A larger declaration without members, and an oversized head, code gap or comment run, is split at complete source lines; only a single line over the budget is split within the line. The first piece of a declaration is its head, and the later pieces sit one level deeper with its type and name.
+- The whitespace between two chunks is split at its last line break: up to and including the break it joins the chunk before, and the indentation after it joins the chunk after, so two chunks never share a line through their whitespace. Whitespace at the start of a file joins the first chunk.
+- `minTokens` merges a smaller chunk with the sibling chunks after it (the same parent) while the result fits the budget; a head never merges.
+- `layout: "nested"` also returns each declaration inside a whole chunk as an overlapping chunk of its own, recursively. An overlay holds the text it would get if the declarations around it were split, so its ID equals its chunk at a budget that splits them. The partition chunks take their IDs before the overlays, so each has the same ID in both layouts, and an overlay that repeats the type, name and text of one gets the next occurrence suffix. Overlays never merge.
 
 In JavaScript, TypeScript and TSX:
 
@@ -612,7 +621,7 @@ In JavaScript, TypeScript and TSX:
 
 When text is packed by lines (`chunkTextFile()` and the line split of an oversized declaration), blank lines join a neighbouring chunk, so no chunk holds only blank lines.
 
-`startLine` and `endLine` are 1-based and inclusive. `endLine` is the line on which the chunk text ends, so a chunk whose text ends with a line break does not count the empty line after it, and no chunk reports a line past the end of the file. When one oversized semantic block is split into pieces, those sibling pieces are line-aligned and do not overlap; only a single source line that exceeds the budget is split within the line. No individual chunk text repeats a source span internally, and every emitted chunk respects `maxTokens` and `maxChars`.
+`startLine` and `endLine` are 1-based and inclusive. `endLine` is the line on which the chunk text ends, so a chunk whose text ends with a line break does not count the empty line after it, and no chunk reports a line past the end of the file. Every chunk respects `maxTokens` and `maxChars`; only a tiny `maxChars` can leave whitespace that fits in neither neighboring chunk as a chunk of its own.
 
 ### APIs
 
@@ -654,6 +663,10 @@ interface Chunk {
   tokenCount: number;
   mode?: "grammar" | "text";
   fallback?: { kind: "parse-error" | "query-failure" | "no-grammar"; reason: string };
+  startOffset?: number;
+  endOffset?: number;
+  depth?: number;
+  parentId?: string;
 }
 ```
 
@@ -667,12 +680,15 @@ Chunk IDs are content-addressed SHA-256 values scoped by language and file path.
 
 Text you request, such as `chunkTextFile()` called directly, JSON, YAML, or `codegraph chunk --text`, has `mode: "text"` and no `fallback`.
 
+`startOffset` and `endOffset` are UTF-16 code unit offsets into the source string (JavaScript string indices; a byte-order mark is offset 0), end exclusive, so `source.slice(startOffset, endOffset)` is the chunk text; `chunkSFCFile()` counts them from the start of the component. `depth` is the number of declarations that enclose the chunk, not counting the one the chunk starts, and is 0 at file level. `parentId` is the ID of the chunk where the enclosing declaration starts: its head, or its whole chunk in the `nested` layout. The chunkers always set the offsets and `depth`; `parentId` is absent at depth 0, and text chunks are always at depth 0.
+
 ### Options
 
 - `minTokens`: minimum tokens per chunk, default `150`; `chunkTextFile()` accepts and ignores it because it already packs whole lines up to `maxTokens`
 - `maxTokens`: maximum tokens per chunk, default `400`
 - `maxChars`: maximum characters per chunk, counted as UTF-16 code units, default 16 times `maxTokens` (6,400 at the default `maxTokens`). It bounds text that the token count sees as few tokens, such as a minified line. Oversized text splits after a line break when one fits, otherwise at a character boundary that never splits a surrogate pair. A value that cannot hold one character throws a `RangeError`. Duplicate detection sizes its units by duplicate tokens and sets no character cap.
 - `tokenizer`: custom token-counting function, default `estimateTokens()`. `estimateTokens()` is exported from the package: a word of ASCII letters, digits and `_` counts 1 token for every 8 characters, and every other character except whitespace counts 1 token. A character outside ASCII counts on its own, so the estimate is high for words in alphabets such as Cyrillic. It is an estimate of what model tokenizers count for source code, not an exact count for any one model.
+- `layout` (`chunkFile()` and `chunkSFCFile()`): `partition`, the default, or `nested`, which also returns each declaration inside a whole chunk as an overlapping chunk. This option is library-only: `codegraph chunk` always returns the partition.
 
 ### Example output
 
@@ -688,7 +704,10 @@ Text you request, such as `chunkTextFile()` called directly, JSON, YAML, or `cod
     "endLine": 1,
     "text": "function hello(name) { return \"Hello \" + name; }",
     "tokenCount": 14,
-    "mode": "grammar"
+    "mode": "grammar",
+    "startOffset": 0,
+    "endOffset": 48,
+    "depth": 0
   }
 ]
 ```

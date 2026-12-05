@@ -57,10 +57,10 @@ const definition: LanguageTestDefinition = {
       exactChunks: [
         { type: "misc", startLine: 1, endLine: 4 },
         { type: "class", name: "MyClass", startLine: 5, endLine: 16 },
-        { type: "method", name: "MyClass", startLine: 8, endLine: 10 },
-        { type: "method", name: "myMethod", startLine: 12, endLine: 14 },
+        { type: "method", name: "MyClass", startLine: 8, endLine: 11 },
+        { type: "method", name: "myMethod", startLine: 12, endLine: 16 },
         { type: "interface", name: "MyInterface", startLine: 17, endLine: 20 },
-        { type: "method", name: "interfaceMethod", startLine: 18, endLine: 18 },
+        { type: "method", name: "interfaceMethod", startLine: 18, endLine: 20 },
         { type: "enum", name: "MyEnum", startLine: 21, endLine: 25 },
       ],
     },

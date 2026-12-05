@@ -24,7 +24,40 @@ export interface Chunk {
   mode?: ChunkMode;
   /** Set when the file could not be chunked cleanly with its grammar: what happened and why. */
   fallback?: ChunkFallback;
+  /**
+   * Where the chunk text starts in the source string, in UTF-16 code units (JavaScript string indices; a byte-order
+   * mark is offset 0), so `source.slice(startOffset, endOffset) === text`. Codegraph's chunkers always set it.
+   */
+  startOffset?: number;
+  /** Where the chunk text ends in the source string, exclusive, in UTF-16 code units. Always set by codegraph. */
+  endOffset?: number;
+  /**
+   * How many declarations enclose the chunk, not counting the one the chunk starts; 0 at file level. Always set by
+   * codegraph.
+   */
+  depth?: number;
+  /**
+   * ID of the chunk where the enclosing declaration starts: its head when the declaration is split, or its whole
+   * chunk in the `nested` layout. Absent at depth 0.
+   */
+  parentId?: string;
 }
+
+/**
+ * Which chunks a grammar chunker returns: `partition`, the default, cuts the source into chunks that never overlap;
+ * `nested` adds each declaration inside a whole chunk as an overlapping chunk of its own.
+ */
+export type ChunkLayout = "partition" | "nested";
+
+/** A chunk before its ID is assigned, linked to the chunk where its enclosing declaration starts. */
+export type LinkedChunk = Omit<Chunk, "id" | "parentId"> & {
+  startOffset: number;
+  endOffset: number;
+  depth: number;
+  parent: LinkedChunk | undefined;
+  /** Whether the chunk is an overlay of the `nested` layout rather than a chunk of the partition. */
+  overlay: boolean;
+};
 
 /** How codegraph produced a chunk: `grammar` from Tree-sitter declarations, `text` by packing whole lines. */
 export type ChunkMode = "grammar" | "text";
@@ -81,18 +114,8 @@ export type ChunkBudget = {
   maxChars: number;
 };
 
-/** Key of the top level for `RangedChunk.parentKey`. */
+/** Key of the top level for `SelectedBlock.parentKey`. */
 export const TOP_LEVEL_PARENT_KEY = -1;
-
-/** A chunk with the internal source offsets and nesting used while assembling a file's chunks. */
-export type RangedChunk = Chunk & {
-  /** Start offset in JS string index units (UTF-16 code units). */
-  sourceStart: number;
-  /** End offset in JS string index units (UTF-16 code units). */
-  sourceEnd: number;
-  /** Key of the enclosing declaration block, or `TOP_LEVEL_PARENT_KEY`; merging never crosses it. */
-  parentKey: number;
-};
 
 /** What every chunk emitted for one source shares. */
 export type ChunkContext = ChunkBudget & {

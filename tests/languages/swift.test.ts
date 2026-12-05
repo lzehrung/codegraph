@@ -40,9 +40,9 @@ const definition: LanguageTestDefinition = {
       exactChunks: [
         { type: "misc", startLine: 1, endLine: 2 },
         { type: "class", name: "MyClass", startLine: 3, endLine: 8 },
-        { type: "function", name: "method", startLine: 4, endLine: 6 },
+        { type: "function", name: "method", startLine: 4, endLine: 8 },
         { type: "struct", name: "MyStruct", startLine: 9, endLine: 12 },
-        { type: "property", name: "value", startLine: 10, endLine: 10 },
+        { type: "property", name: "value", startLine: 10, endLine: 12 },
         { type: "protocol", name: "MyProtocol", startLine: 13, endLine: 16 },
         { type: "function", name: "topLevel", startLine: 17, endLine: 18 },
         { type: "type", name: "Alias", startLine: 19, endLine: 20 },

@@ -2,11 +2,10 @@ import { Buffer } from "node:buffer";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 import { LANG_CONFIGS } from "../src/bootstrap/tree-sitter-languages.js";
-import { chunkFile } from "../src/chunking/chunk-file.js";
+import { chunkFile, type Chunk } from "../src/chunking/chunk-file.js";
 import { chunkTextFile } from "../src/chunking/chunk-text-file.js";
 import * as nativeRuntime from "../src/native/tree-sitter-native.js";
 import { withStableChunkIds } from "../src/chunking/chunk-id.js";
-import type { RangedChunk } from "../src/chunking/types.js";
 
 const tokenize = (text: string) => (text.trim() ? text.trim().split(/\s+/).length : 0);
 
@@ -85,24 +84,20 @@ describe("chunkFile detailed behavior", () => {
       "}",
       "",
     ].join("\n");
-    const chunks = chunkFile({
+    const options = {
       language,
       source,
       filePath: `forward.${extension}`,
       minTokens: 1,
       maxTokens: 400,
       tokenizer: tokenize,
-    });
-    const declarations = chunks
-      .filter((chunk) => ["Handler", "Forward", "run", "Svc", "go"].includes(chunk.name ?? ""))
-      .map((chunk) => `${chunk.type}:${chunk.name}[${chunk.startLine}-${chunk.endLine}]`);
-    expect(declarations).toEqual([
-      "interface:Handler[1-5]",
-      "type_alias:Forward[6-6]",
-      "function:run[7-9]",
-      "class:Svc[10-12]",
-      "method:go[11-11]",
-    ]);
+    };
+    const shapes = (chunks: readonly Chunk[]) =>
+      chunks.map((chunk) => `${chunk.type}:${chunk.name}[${chunk.startLine}-${chunk.endLine}]`);
+    const declarations = ["interface:Handler[1-5]", "type_alias:Forward[6-6]", "function:run[7-9]", "class:Svc[10-12]"];
+    expect(shapes(chunkFile(options))).toEqual(declarations);
+    // The nested layout also returns the method inside the whole class, with the class's closing brace.
+    expect(shapes(chunkFile({ ...options, layout: "nested" }))).toEqual([...declarations, "method:go[11-12]"]);
   });
 
   it("uses public chunking language ids while keeping internal support ids", () => {
@@ -340,10 +335,28 @@ module Legacy {
       tokenizer: tokenize,
     });
 
-    expect(chunks.some((c) => c.type === "namespace" && c.name === "Tools")).toBe(true);
-    expect(chunks.some((c) => c.type === "namespace" && c.name === "Legacy")).toBe(true);
-    expect(chunks.some((c) => c.type === "function" && c.name === "build")).toBe(true);
-    expect(chunks.filter((c) => c.text.includes("function build()")).length).toBe(2);
+    expect(chunks.map((c) => [c.type, c.name])).toEqual([
+      ["namespace", "Tools"],
+      ["namespace", "Legacy"],
+    ]);
+    expect(chunks.filter((c) => c.text.includes("function build()")).length).toBe(1);
+    // The nested layout overlays the declarations inside each namespace.
+    const nested = chunkFile({
+      language: LANG_CONFIGS.typescript,
+      source,
+      filePath: "ns.ts",
+      minTokens: 1,
+      maxTokens: 200,
+      tokenizer: tokenize,
+      layout: "nested",
+    });
+    expect(nested.map((c) => [c.type, c.name, c.depth])).toEqual([
+      ["namespace", "Tools", 0],
+      ["function", "build", 1],
+      ["namespace", "Legacy", 0],
+      ["module_var", "version", 1],
+    ]);
+    expect(nested.filter((c) => c.text.includes("function build()")).length).toBe(2);
   });
 
   it("captures TypeScript enums regardless of identifier node type", () => {
@@ -615,8 +628,8 @@ describe("chunkTextFile and chunkFile regressions", () => {
     }
   });
 
-  it("keeps duplicate IDs collision-free for same-offset hierarchical chunks", () => {
-    const sharedChunk: RangedChunk = {
+  it("keeps duplicate IDs collision-free for identical chunks", () => {
+    const sharedChunk: Chunk = {
       id: "",
       languageId: "javascript",
       filePath: "same-offset.js",
@@ -626,9 +639,6 @@ describe("chunkTextFile and chunkFile regressions", () => {
       endLine: 1,
       text: "class Shared {}",
       tokenCount: 3,
-      sourceStart: 0,
-      sourceEnd: 16,
-      parentKey: -1,
     };
     const chunks = withStableChunkIds([sharedChunk, { ...sharedChunk }], "javascript", "same-offset.js");
 
@@ -638,7 +648,7 @@ describe("chunkTextFile and chunkFile regressions", () => {
     expect(chunks[1]?.id.endsWith(":1")).toBe(true);
   });
 
-  it("covers a large class while keeping nested method chunks distinct", () => {
+  it("splits a large class into its head and members, each holding its text once", () => {
     const source = [
       "class Example {",
       "  first() {",
@@ -659,57 +669,61 @@ describe("chunkTextFile and chunkFile regressions", () => {
       tokenizer: tokenize,
     });
 
-    const covered = new Array<boolean>(source.length).fill(false);
+    expect(
+      chunks.map((chunk) => [chunk.type, chunk.name, chunk.depth, chunk.startLine, chunk.endLine, chunk.text]),
+    ).toEqual([
+      ["class", "Example", 0, 1, 1, "class Example {\n"],
+      ["method", "first", 1, 2, 5, "  first() {\n    return 'first marker';\n  }\n\n"],
+      ["method", "second", 1, 6, 9, "  second() {\n    return 'second marker';\n  }\n}"],
+    ]);
+    expect(chunks.map((chunk) => chunk.parentId)).toEqual([undefined, chunks[0]?.id, chunks[0]?.id]);
+    expect(chunks.map((chunk) => chunk.text).join("")).toBe(source);
     for (const chunk of chunks) {
-      let offset = source.indexOf(chunk.text);
-      expect(offset).toBeGreaterThanOrEqual(0);
-      while (offset !== -1) {
-        for (let index = offset; index < offset + chunk.text.length; index++) {
-          covered[index] = true;
-        }
-        offset = source.indexOf(chunk.text, offset + 1);
-      }
       expect(countOccurrences(chunk.text, "first marker")).toBeLessThanOrEqual(1);
       expect(countOccurrences(chunk.text, "second marker")).toBeLessThanOrEqual(1);
     }
-
-    expect(covered.every(Boolean)).toBe(true);
-    expect(chunks.filter((chunk) => chunk.type === "class" && chunk.name === "Example").length).toBeGreaterThan(1);
-    expect(chunks.some((chunk) => chunk.type === "method" && chunk.name === "first")).toBe(true);
-    expect(chunks.some((chunk) => chunk.type === "method" && chunk.name === "second")).toBe(true);
   });
 
-  it("does not duplicate a method when merging a small class", () => {
+  it("keeps a small class whole at minTokens without a second copy of its method", () => {
     const source = ["class Small {", "  run() {", "    return 'unique method marker';", "  }", "}"].join("\n");
-    const chunks = chunkFile({
+    const options = {
       language: LANG_CONFIGS.javascript,
       source,
       filePath: "Small.js",
       minTokens: 20,
       maxTokens: 100,
       tokenizer: tokenize,
-    });
+    };
+    const chunks = chunkFile(options);
 
-    expect(chunks.some((chunk) => chunk.type === "class" && chunk.name === "Small")).toBe(true);
-    expect(chunks.some((chunk) => chunk.type === "method" && chunk.name === "run")).toBe(true);
-    for (const chunk of chunks) {
-      expect(countOccurrences(chunk.text, "unique method marker")).toBeLessThanOrEqual(1);
-    }
+    expect(chunks.map((chunk) => [chunk.type, chunk.name, chunk.text])).toEqual([["class", "Small", source]]);
+    expect(countOccurrences(chunks.map((chunk) => chunk.text).join(""), "unique method marker")).toBe(1);
+    // The nested layout adds the method as an overlay; overlays never merge.
+    const nested = chunkFile({ ...options, layout: "nested" });
+    expect(nested.map((chunk) => [chunk.type, chunk.name, chunk.text])).toEqual([
+      ["class", "Small", source],
+      ["method", "run", "  run() {\n    return 'unique method marker';\n  }\n}"],
+    ]);
   });
 
-  it("keeps class and method chunks for a file below maxTokens", () => {
+  it("keeps a class below maxTokens whole, and returns its method too in the nested layout", () => {
     const source = ["class Tiny {", "  run() {", "    return 1;", "  }", "}"].join("\n");
-    const chunks = chunkFile({
+    const options = {
       language: LANG_CONFIGS.javascript,
       source,
       filePath: "Tiny.js",
       minTokens: 1,
       maxTokens: 100,
       tokenizer: tokenize,
-    });
+    };
 
-    expect(chunks.some((chunk) => chunk.type === "class" && chunk.name === "Tiny")).toBe(true);
-    expect(chunks.some((chunk) => chunk.type === "method" && chunk.name === "run")).toBe(true);
+    expect(chunkFile(options).map((chunk) => [chunk.type, chunk.name])).toEqual([["class", "Tiny"]]);
+    const nested = chunkFile({ ...options, layout: "nested" });
+    expect(nested.map((chunk) => [chunk.type, chunk.name, chunk.depth, chunk.startLine, chunk.endLine])).toEqual([
+      ["class", "Tiny", 0, 1, 5],
+      ["method", "run", 1, 2, 5],
+    ]);
+    expect(nested[1]?.parentId).toBe(nested[0]?.id);
   });
 
   it("preserves native block text when non-ASCII precedes captures", () => {

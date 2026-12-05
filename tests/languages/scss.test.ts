@@ -34,7 +34,7 @@ const definition: LanguageTestDefinition = {
         { type: "misc", startLine: 2, endLine: 5 },
         { type: "mixin", startLine: 6, endLine: 12 },
         { type: "rule", startLine: 13, endLine: 21 },
-        { type: "rule", startLine: 17, endLine: 19 },
+        { type: "rule", startLine: 17, endLine: 21 },
         { type: "function", startLine: 22, endLine: 24 },
       ],
     },

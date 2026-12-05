@@ -86,7 +86,7 @@ const definition: LanguageTestDefinition = {
         { type: "const", name: "APP_MODE", startLine: 5, endLine: 6 },
         { type: "enum", name: "AppMode", startLine: 7, endLine: 12 },
         { type: "class", name: "UtilityClass", startLine: 13, endLine: 20 },
-        { type: "method", name: "run", startLine: 15, endLine: 18 },
+        { type: "method", name: "run", startLine: 15, endLine: 20 },
         { type: "function", name: "helper_function", startLine: 21, endLine: 24 },
       ],
     },

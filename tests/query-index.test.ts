@@ -1,6 +1,7 @@
 import fs from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
+import { fileURLToPath } from "node:url";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { searchCodegraphWithSession, type AgentSearchResponse } from "../src/agent/search.js";
 import { exploreCodegraphWithSession } from "../src/agent/explore.js";
@@ -11,7 +12,7 @@ import { disposeSessionQueryIndex, ensureSessionQueryIndex } from "../src/agent/
 import * as updateModule from "../src/agent/query-index/update.js";
 import { resolveQueryIndexPaths, resolveQueryIndexSourcePath } from "../src/agent/query-index/paths.js";
 import { expectedQueryIndexVersionMetadata, probeQueryIndexSqliteSupport } from "../src/agent/query-index/schema.js";
-import { SqliteDatabase, SqliteStatement } from "../src/sqlite-driver.js";
+import { SqliteDatabase, SqliteStatement, type SqliteRow } from "../src/sqlite-driver.js";
 import { ensureQueryIndex } from "../src/agent/query-index/update.js";
 import {
   QueryIndexStore,
@@ -59,7 +60,7 @@ async function createRepo(): Promise<string> {
   return root;
 }
 
-function createSession(root: string, cache: "disk" | "off" = "disk"): AgentSession {
+function createSession(root: string, cache: "disk" | "memory" | "off" = "disk"): AgentSession {
   const session = createAgentSession({ root, buildOptions: { cache } });
   sessions.push(session);
   return session;
@@ -81,6 +82,36 @@ function comparable(response: AgentSearchResponse): object {
     omittedCounts: response.omittedCounts,
     results: response.results,
   };
+}
+
+/** Every chunk row of a sidecar with its file's compressed chunk text, in path and ordinal order. */
+function readSidecarChunks(sidecar: string): SqliteRow[] {
+  const database = new SqliteDatabase(sidecar, { readonly: true });
+  try {
+    const rows: Array<SqliteRow | unknown[]> = database
+      .prepare(
+        `SELECT files.path, chunks.ordinal, chunks.kind, chunks.name, chunks.start_line, chunks.end_line,
+                chunks.text_start, chunks.text_end, hex(files.chunk_text) AS chunk_text, chunks.normalized_text
+         FROM chunks JOIN files USING (file_id) ORDER BY files.path, chunks.ordinal`,
+      )
+      .all();
+    return rows.filter((row): row is SqliteRow => !Array.isArray(row));
+  } finally {
+    database.close();
+  }
+}
+
+/** The metadata of a sidecar, by key. */
+function readSidecarMetadata(sidecar: string): Map<string, string> {
+  const database = new SqliteDatabase(sidecar, { readonly: true });
+  try {
+    const rows: Array<SqliteRow | unknown[]> = database.prepare("SELECT key, value FROM metadata").all();
+    return new Map(
+      rows.filter((row): row is SqliteRow => !Array.isArray(row)).map((row) => [String(row.key), String(row.value)]),
+    );
+  } finally {
+    database.close();
+  }
 }
 
 afterEach(async () => {
@@ -381,6 +412,194 @@ describe("persistent query index", () => {
     expect(comparable(reopened)).toEqual(comparable(cold));
     const hits = reopened.results.filter((result) => result.kind === "chunk");
     expect(hits.map((hit) => hit.label)).toEqual(["src/same.ts:1"]);
+    disposeSessionQueryIndex(reopenedSession);
+  });
+
+  it("rebuilds the sidecar 3.4.0 stored with chunker version 6, which kept the methods of a whole class apart, and answers like a cold build", async () => {
+    // capture.mjs, next to the fixture, wrote sidecar.sqlite with the 3.4.0 dist for the project beside it.
+    const fixture = path.join(path.dirname(fileURLToPath(import.meta.url)), "fixtures", "query-index-chunker-v6");
+    const root = await fs.mkdtemp(path.join(os.tmpdir(), "cg-query-v6-"));
+    roots.push(root);
+    await fs.cp(path.join(fixture, "project"), root, { recursive: true });
+    const vaultRows = (rows: SqliteRow[]) =>
+      rows
+        .filter((row) => row.path === "src/vault.js")
+        .map((row) => [row.kind, row.name, row.start_line, row.end_line, row.text_start, row.text_end]);
+    const coldSession = createSession(root);
+    const cold = await search(coldSession, root, "quillMarker");
+    const sidecar = resolveQueryIndexPaths((await coldSession.loadProject()).index.cacheRootDir!).sidecar;
+    disposeSessionQueryIndex(coldSession);
+    const coldChunks = readSidecarChunks(sidecar);
+    const coldMetadata = readSidecarMetadata(sidecar);
+    // The class fits the search chunk budget, so its methods have no chunks of their own.
+    expect(vaultRows(coldChunks)).toEqual([["class", "Vault", 1, 10, 0, 145]]);
+
+    await fs.rm(`${sidecar}-wal`, { force: true });
+    await fs.rm(`${sidecar}-shm`, { force: true });
+    await fs.copyFile(path.join(fixture, "sidecar.sqlite"), sidecar);
+    // 3.4.0 also kept a chunk for each method inside the whole class, with text packed apart from the class's.
+    expect(vaultRows(readSidecarChunks(sidecar))).toEqual([
+      ["class", "Vault", 1, 10, 0, 145],
+      ["method", "seal", 2, 5, 145, 225],
+      ["method", "open", 7, 9, 225, 260],
+    ]);
+    // The fixture was captured in another directory; with its root and snapshot pointed here, only the chunker
+    // version differs.
+    const database = new SqliteDatabase(sidecar);
+    const update = database.prepare("UPDATE metadata SET value = ? WHERE key = ?");
+    for (const key of ["projectRootIdentity", "projectSnapshotIdentity"]) update.run(coldMetadata.get(key) ?? "", key);
+    database.close();
+    const stored = readSidecarMetadata(sidecar);
+    expect([
+      stored.get("createdByCodegraphVersion"),
+      stored.get("chunkerVersion"),
+      stored.get("schemaVersion"),
+    ]).toEqual(["3.4.0", "6", coldMetadata.get("schemaVersion")]);
+
+    const upgradedSession = createSession(root);
+    const upgraded = await search(upgradedSession, root, "quillMarker");
+    expect((await upgradedSession.loadProject()).buildReport?.queryIndex?.sidecarState).toBe("rebuilt");
+    disposeSessionQueryIndex(upgradedSession);
+    expect(readSidecarChunks(sidecar)).toEqual(coldChunks);
+    expect(comparable(upgraded)).toEqual(comparable(cold));
+    // The seal method's own chunk, which answered besides the class in 3.4.0, is gone.
+    const hits = upgraded.results.filter((result) => result.kind === "chunk" && result.file === "src/vault.js");
+    expect(hits.map((hit) => [hit.label, hit.handle])).toEqual([["Vault (src/vault.js)", "chunk:src%2Fvault.js:1"]]);
+  });
+
+  it("keeps the partition chunks of a warm sidecar and a reused memory session equal to a cold build through edits, a rename and a delete", async () => {
+    const root = await createRepo();
+    const file = path.join(root, "src", "ledger.ts");
+    const moved = path.join(root, "src", "moved ledger.ts");
+    const original = [
+      "export class Ledger {",
+      "  /** Posts the emberTally. */",
+      "  post(amount: number) {",
+      "    return amount;",
+      "  }",
+      "}",
+      "",
+    ].join("\n");
+    // Fifty more methods take the class past the search chunk budget, so it splits into its head and its members.
+    const fillers = Array.from(
+      { length: 50 },
+      (_, index) => `  helper${index}(value: number) { return value + ${index}; }`,
+    );
+    const grown = original.replace("export class Ledger {", ["export class Ledger {", ...fillers].join("\n"));
+    await fs.writeFile(file, original);
+    // A class of the same name and method in another file, which no change touches.
+    await fs.writeFile(
+      path.join(root, "src", "decoy.ts"),
+      [
+        "export class Ledger {",
+        "  /** Mirrors the emberTally. */",
+        "  post(amount: number) {",
+        "    return -amount;",
+        "  }",
+        "}",
+        "",
+      ].join("\n"),
+    );
+    const decoyOf = (response: AgentSearchResponse) =>
+      response.results
+        .filter((result) => result.file === "src/decoy.ts")
+        .map((result) => [result.kind, result.label, result.handle]);
+    const postHandle = (response: AgentSearchResponse, file: string) =>
+      response.results.find((result) => result.kind === "chunk" && result.label === `post (${file})`)?.handle;
+    const warmSession = createSession(root);
+    const memorySession = createSession(root, "memory");
+    const decoy = decoyOf(await search(warmSession, root, "emberTally"));
+    expect(decoy.length).toBeGreaterThan(0);
+    await search(memorySession, root, "emberTally");
+    const warmSidecar = resolveQueryIndexPaths((await warmSession.loadProject()).index.cacheRootDir!).sidecar;
+
+    const states: Array<[string, () => Promise<void>]> = [
+      ["edit", () => fs.writeFile(file, grown)],
+      ["rename", () => fs.rename(file, moved)],
+      ["rename back", () => fs.rename(moved, file)],
+      ["restore", () => fs.writeFile(file, original)],
+      ["edit again", () => fs.writeFile(file, grown)],
+      ["delete", () => fs.rm(file)],
+    ];
+    let last: AgentSearchResponse | undefined;
+    let splitHandle = "";
+    for (const [state, change] of states) {
+      await change();
+      warmSession.invalidate();
+      memorySession.invalidate();
+      // The session updates its open sidecar in memory and on disk.
+      const warm = await search(warmSession, root, "emberTally");
+      expect((await warmSession.loadProject()).buildReport?.queryIndex, state).toMatchObject({
+        sidecarState: "updated",
+        filesRead: state === "delete" ? 0 : 1,
+      });
+      // The memory session, reused across the changes, updates its index too.
+      const memory = await search(memorySession, root, "emberTally");
+
+      const coldCacheDir = await fs.mkdtemp(path.join(os.tmpdir(), "cg-query-cold-"));
+      roots.push(coldCacheDir);
+      const coldSession = createAgentSession({ root, buildOptions: { cache: "disk", cacheDir: coldCacheDir } });
+      sessions.push(coldSession);
+      const cold = await search(coldSession, root, "emberTally");
+      const coldSidecar = resolveQueryIndexPaths((await coldSession.loadProject()).index.cacheRootDir!).sidecar;
+      disposeSessionQueryIndex(coldSession);
+
+      expect(readSidecarChunks(warmSidecar), state).toEqual(readSidecarChunks(coldSidecar));
+      expect(comparable(warm), state).toEqual(comparable(cold));
+      expect(comparable(memory), state).toEqual(comparable(cold));
+      expect(decoyOf(cold), `${state} decoy`).toEqual(decoy);
+      if (state === "edit") {
+        // Split, the class keeps its head and the documented method its own chunk, at the line of its comment.
+        const ledger = readSidecarChunks(warmSidecar).filter((row) => row.path === "src/ledger.ts");
+        expect(ledger[0]).toMatchObject({ kind: "class", name: "Ledger", start_line: 1, end_line: 1 });
+        expect(ledger.find((row) => row.name === "post")).toMatchObject({ kind: "method", start_line: 52 });
+        splitHandle = postHandle(cold, "src/ledger.ts") ?? "";
+        expect(splitHandle).toMatch(/^chunk:src%2Fledger\.ts:\d+$/);
+      }
+      if (state === "rename") {
+        // The split method moves with its file: search, explore and packet follow it, and its old handle is gone.
+        const movedHandle = splitHandle.replace("src%2Fledger.ts", "src%2Fmoved%20ledger.ts");
+        expect(postHandle(cold, "src/moved ledger.ts"), state).toBe(movedHandle);
+        expect(
+          cold.results.filter((result) => result.file === "src/ledger.ts"),
+          state,
+        ).toEqual([]);
+        // A new session reopens the sidecar from disk while the moved chunk exists, without reading a file.
+        const reopenedSession = createSession(root);
+        expect(comparable(await search(reopenedSession, root, "emberTally")), state).toEqual(comparable(cold));
+        expect((await reopenedSession.loadProject()).buildReport?.queryIndex, state).toMatchObject({
+          sidecarState: "hit",
+          filesRead: 0,
+        });
+        for (const session of [warmSession, memorySession, reopenedSession]) {
+          const explored = await exploreCodegraphWithSession(session, { root, query: "emberTally" });
+          const anchors = explored.anchors.map((anchor) => anchor.handle);
+          expect(anchors, state).toContain(movedHandle);
+          expect(anchors, state).not.toContain(splitHandle);
+          expect(
+            explored.packets.map((packet) => packet.target),
+            state,
+          ).not.toContain(splitHandle);
+          const packet = await getCodegraphPacketWithSession(session, { root, target: movedHandle });
+          expect(packet.packet, state).toMatchObject({ target: { kind: "file", file: "src/moved ledger.ts" } });
+          await expect(getCodegraphPacketWithSession(session, { root, target: splitHandle }), state).rejects.toThrow(
+            "Packet target did not resolve",
+          );
+        }
+        disposeSessionQueryIndex(reopenedSession);
+      }
+      if (state === "rename back") expect(postHandle(cold, "src/ledger.ts"), state).toBe(splitHandle);
+      last = cold;
+    }
+    disposeSessionQueryIndex(warmSession);
+    // A new session reopens the warm sidecar from disk without reading a file and answers like the last cold build.
+    const reopenedSession = createSession(root);
+    const reopened = await search(reopenedSession, root, "emberTally");
+    expect((await reopenedSession.loadProject()).buildReport?.queryIndex).toMatchObject({
+      sidecarState: "hit",
+      filesRead: 0,
+    });
+    expect(comparable(reopened)).toEqual(comparable(last!));
     disposeSessionQueryIndex(reopenedSession);
   });
 
