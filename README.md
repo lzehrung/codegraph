@@ -51,6 +51,7 @@ Read the full documentation at [lzehrung.github.io/codegraph](https://lzehrung.g
 - [Limits and tradeoffs](#limits-and-tradeoffs)
 - [Documentation](./docs)
   - [CLI](./docs/cli.md)
+  - [Chunking](./docs/chunking.md)
   - [Caching and graphs](./docs/caching-and-graphs.md)
   - [Publishing](./PUBLISHING.md)
 - [Development](#development)
@@ -71,6 +72,7 @@ Read the full documentation at [lzehrung.github.io/codegraph](https://lzehrung.g
 | Docs     | Which public symbols exist?               | `codegraph apisurface`                                   | Exported API symbols                                               |
 | Docs     | Which exports have no indexed docstring?  | `codegraph apisurface --undocumented`                    | Locations; partial coverage names unchecked files                  |
 | Docs     | Are Markdown links broken?                | `codegraph links --root .`                               | Broken local links with ranges; external URLs skipped              |
+| Embed    | How do I split a file for embeddings?     | `codegraph chunk src/file.ts --json`                     | Chunks with kinds, names, and IDs that match across checkouts      |
 
 CLI output is readable by default. Use `--json` for structured fields and omission counts.
 
@@ -289,7 +291,16 @@ const index = await buildProjectIndex(process.cwd());
 console.log(getHotspots(index.graph, { limit: 10 }));
 ```
 
-See the [Library API reference](./docs/library-api.md) for navigation, review, agent sessions, and artifacts.
+`chunkPath()` chunks a project file for embeddings, and `chunkIdAt()` finds the ID of the chunk at a line:
+
+```ts
+import { chunkIdAt, chunkPath } from "@lzehrung/codegraph-core";
+
+const chunks = await chunkPath({ root: process.cwd(), file: "src/review.ts" });
+const chunkId = await chunkIdAt({ root: process.cwd(), file: "src/review.ts", at: { line: 120 } });
+```
+
+See the [Library API reference](./docs/library-api.md) for navigation, review, agent sessions, and artifacts, and [Chunking](./docs/chunking.md) for chunk layouts, fields, and IDs.
 
 ## How it works
 

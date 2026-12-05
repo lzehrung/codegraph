@@ -5,6 +5,11 @@ import path from "node:path";
 import { isMissingPathError } from "./errors.js";
 import { isFilePathWithinRoot, normalizePath, toProjectRelativePath } from "./paths.js";
 
+/** A project path that lies outside the root it must stay under; the message names the path and the root. */
+export class OutsideProjectRootError extends Error {
+  override name = "OutsideProjectRootError";
+}
+
 export type ConfinedReadableFile = {
   handle: FileHandle;
   realPath: string;
@@ -123,12 +128,33 @@ export async function resolveProjectFile(realRoot: string, root: string, filePat
   if (lexicalRelativePath) return normalizePath(path.resolve(root, lexicalRelativePath));
   const realRelativePath = toProjectRelativePath(realRoot, realPath);
   if (realRelativePath) return normalizePath(path.resolve(root, realRelativePath));
-  throw new Error(`File is outside project root: ${normalizePath(realPath)} (root: ${normalizePath(realRoot)})`);
+  throw new OutsideProjectRootError(
+    `File is outside project root: ${normalizePath(realPath)} (root: ${normalizePath(realRoot)})`,
+  );
+}
+
+/**
+ * The `/`-separated path of `filePath` relative to `root`, without touching the file: a path under `root`, or under
+ * `realRoot` when it spells the root's real location. Throws `OutsideProjectRootError` for any other path, and an
+ * error for the root itself, which names no file.
+ */
+export function projectRelativePathWithinRoot(realRoot: string, root: string, filePath: string): string {
+  const candidatePath = path.isAbsolute(filePath) ? path.resolve(filePath) : path.resolve(root, filePath);
+  const relativePath = toProjectRelativePath(root, candidatePath) ?? toProjectRelativePath(realRoot, candidatePath);
+  if (relativePath === null) {
+    throw new OutsideProjectRootError(
+      `File is outside project root: ${normalizePath(candidatePath)} (root: ${normalizePath(root)})`,
+    );
+  }
+  if (!relativePath) throw new Error(`File names the project root, not a file under it: ${normalizePath(root)}`);
+  return relativePath;
 }
 
 function assertCandidatePathWithinRoot(realRoot: string, root: string, candidatePath: string, label: string): void {
   if (isFilePathWithinRoot(root, candidatePath) || isFilePathWithinRoot(realRoot, candidatePath)) return;
-  throw new Error(`${label} is outside project root: ${normalizePath(candidatePath)} (root: ${normalizePath(root)})`);
+  throw new OutsideProjectRootError(
+    `${label} is outside project root: ${normalizePath(candidatePath)} (root: ${normalizePath(root)})`,
+  );
 }
 
 export async function assertRealPathCandidateWithinRoot(
@@ -141,13 +167,13 @@ export async function assertRealPathCandidateWithinRoot(
   const relativeSuffix = path.relative(existingPath, filePath);
   const realTargetPath = path.resolve(realExistingPath, relativeSuffix);
   if (!isFilePathWithinRoot(realRoot, realTargetPath)) {
-    throw new Error(
+    throw new OutsideProjectRootError(
       `${label} is outside project root: ${normalizePath(realTargetPath)} (root: ${normalizePath(realRoot)})`,
     );
   }
   const finalRealPath = await fs.realpath(filePath);
   if (!isFilePathWithinRoot(realRoot, finalRealPath)) {
-    throw new Error(
+    throw new OutsideProjectRootError(
       `${label} is outside project root: ${normalizePath(finalRealPath)} (root: ${normalizePath(realRoot)})`,
     );
   }

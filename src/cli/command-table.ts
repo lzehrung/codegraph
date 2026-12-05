@@ -166,7 +166,7 @@ export const CLI_COMMAND_TABLE: Readonly<Record<string, CliCommandEntry>> = {
         positionals: ctx.parsed.positionals,
         getOpt: ctx.getOpt,
         hasFlag: ctx.hasFlag,
-        cwd: getCwd,
+        root: ctx.projectRootFs,
         writeJSONLine,
         writeStdoutLine,
         writeStderrLine,

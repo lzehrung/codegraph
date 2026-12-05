@@ -41,7 +41,7 @@ const namedSets = {
   jsFamilyLanguageIds: ["js", "ts", "tsx"],
 };
 const dynamicSets = new Set([
-  "src/cli/chunk.ts::supportedChunkLanguageIds",
+  "src/chunking/chunk-path.ts::supportedChunkLanguageIds",
   "src/impact/call-compatibility/providers/index.ts::callCompatibilityLanguageIds",
   "src/impact/call-compatibility/providers/index.ts::provider.languageIds",
   "src/impact/call-compatibility.ts::diagnostics.unsupportedLanguages",
@@ -62,8 +62,6 @@ const boundarySites = new Set([
   'src/chunking/chunk-sfc.ts::chunkSFCFile::framework === "svelte"',
   'src/chunking/chunk-sfc.ts::selectLanguageKey::langId === "ts"',
   'src/chunking/chunk-sfc.ts::selectLanguageKey::langId === "tsx"',
-  'src/cli/chunk.ts::handleChunkCommand::languageId === "vue"',
-  'src/cli/chunk.ts::handleChunkCommand::languageId === "svelte"',
   'src/document-links/check.ts::Array.from(new Set(markdownFileCandidates)) .filter((file) => isFilePathWithinRo callback::supportForFileWithoutHeaderSample(file)?.id === "markdown"',
   'src/document-links/check.ts::checkMarkdownLinksInFiles::supportForFileWithoutHeaderSample(resolvedTarget)?.id !== "markdown"',
   'src/drift/languages.ts::driftLanguageId::id === "ts"',
@@ -72,6 +70,8 @@ const boundarySites = new Set([
   'src/indexer/build-cache/project-snapshot.ts::isImportBinding::binding.jvmPackageLanguageId !== "java"',
   'src/indexer/build-cache/project-snapshot.ts::isImportBinding::binding.jvmPackageLanguageId !== "kotlin"',
   'src/languages/file-prep.ts::prepareSFCSourceInput::framework === "svelte"',
+  'src/languages/sfc.ts::sfcFrameworkForLanguage::languageId === "vue"',
+  'src/languages/sfc.ts::sfcFrameworkForLanguage::languageId === "svelte"',
   'src/languages/sfc.ts::inferScriptLanguage::lang === "ts"',
   'src/languages/sfc.ts::inferScriptLanguage::lang === "tsx"',
   'src/languages/sfc.ts::styleLanguageKey::raw === "scss"',
@@ -321,8 +321,6 @@ function assign(x) {
       "parser-bootstrap",
       "Bootstrap selects which grammars are registered; identity is the registry key.",
     ];
-  if (f === "src/cli/chunk.ts")
-    return ["exempt", "cli-dispatch", "CLI dispatch for component chunking, not name/member resolution."];
   if (f === "src/chunking/chunk-sfc.ts" || f === "src/languages/file-prep.ts" || f === "src/languages/sfc.ts")
     return [
       "exempt",
