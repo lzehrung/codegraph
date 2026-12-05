@@ -1140,6 +1140,10 @@ describe("watched freshness in the MCP handlers", () => {
     return { root, fake, resources, close };
   }
 
+  // The budget of the call that waits for the held build. A call's budget is a timer, which the case below fakes so that
+  // only the test ends it: on a slow machine a real one also ran out during the cold build of the first call.
+  const INDEX_WAIT_MS = 300;
+
   it("answers index_building once, without running the call again, when a change arrives while it waits for a build", async () => {
     const entered = Promise.withResolvers<void>();
     const gate = Promise.withResolvers<void>();
@@ -1150,21 +1154,46 @@ describe("watched freshness in the MCP handlers", () => {
       return await ensure(...args);
     });
     const { root, fake, resources, close } = await openResources("cg-watched-freshness-building-", {
-      mcpIndexWaitMs: 300,
+      mcpIndexWaitMs: INDEX_WAIT_MS,
     });
     try {
+      // No budget runs out by itself now: the first call builds the index for as long as the machine takes, and the
+      // second call keeps waiting for the held build until the test ends its budget, after the change reached the session.
+      vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
       const indexed = await resources.handlers.workspace_symbols({ query: "helper" });
       expect(indexed.symbols.map((symbol) => symbol.name)).toContain("helper");
       const checks = vi.spyOn(resources.session, "checkFreshness");
-      // The text search waits for the search index, which is held, after a check that the quiet watch answers.
-      const searching = resources.handlers.search({ query: "helper", mode: "text" });
+      // The text search waits for the search index, which is held, after a check that the quiet watch answers. Its answer
+      // is taken when it comes, so that a rejection is never left unhandled while the test waits for something else.
+      let answered = false;
+      const answer = resources.handlers.search({ query: "helper", mode: "text" }).then(
+        (result: unknown) => {
+          answered = true;
+          return result;
+        },
+        (error: unknown) => {
+          answered = true;
+          return error;
+        },
+      );
       await entered.promise;
       await writeSource(root, "src/lib.ts", libSource("helperEditedWithAnotherSize"));
       fake.report(EDIT("src/lib.ts"));
-      await expect(searching).rejects.toBeInstanceOf(McpIndexBuildingError);
+      // End the budget of the wait. A call that ran again would wait on a second budget that nothing else ends, so end
+      // each in turn until the call answers: the count below then fails the test, not the clock.
+      await vi.waitFor(
+        async () => {
+          await vi.advanceTimersByTimeAsync(INDEX_WAIT_MS);
+          expect(answered).toBe(true);
+        },
+        { timeout: 10_000 },
+      );
+      expect(await answer).toBeInstanceOf(McpIndexBuildingError);
       // A second run would wait the whole budget again, and check again first.
       expect(checks).toHaveBeenCalledTimes(1);
     } finally {
+      // First, so that a failing cleanup cannot leave the fake timers in place for the next case.
+      vi.useRealTimers();
       gate.resolve();
       await close();
     }
