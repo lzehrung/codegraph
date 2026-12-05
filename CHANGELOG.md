@@ -9,6 +9,34 @@ GitHub Releases remain the certified publish record. This file summarizes every 
 
 ## [Unreleased]
 
+## [3.5.0] - 2026-12-05
+
+### Added
+
+- Chunks from `chunkFile()`, `chunkTextFile()`, `chunkSFCFile()` and `codegraph chunk --json` carry `kind`, a normalized kind that is the same in every language (`function`, `method`, `class`, `struct`, `interface`, `enum`, `type`, `impl`, `module`, `variable`, `property`, `macro`, `import`, `rule`, `element`, `statement`, `block`, `comment`, `code` or `text`, exported as the `ChunkKind` type), and `names`, every name the chunk's declarations bind. A function or variable declared directly inside a class, struct, interface, enum or impl is a `method` or `property`, and `type` keeps the language's own label.
+- Chunks from `chunkFile()`, `chunkTextFile()`, `chunkSFCFile()` and `codegraph chunk --json` carry `startOffset` and `endOffset` (UTF-16 offsets into the source, end exclusive), `depth` (the declarations around the chunk) and, below file level, `parentId` (the chunk where the enclosing declaration starts). The library's `layout` option (`partition` or `nested`) chooses between chunks that never overlap and chunks that also cover each declaration inside a whole one.
+- `chunkPath()` chunks a project file as `codegraph chunk` does, with paths and chunk IDs relative to the project root, and `chunkIdAt()` returns the ID of the chunk at an offset or line of a project file. `codegraph chunk` accepts `--root` and `--layout partition|nested`, so the CLI can also return the overlapping `nested` chunks. The new chunking guide (`docs/chunking.md`) describes the layouts, chunk fields, kinds, names and IDs.
+
+### Changed
+
+- `codegraph chunk` reports `filePath` relative to `--root` (the current directory by default), with `/` separators, and chunk IDs use that path, so a file gets the same IDs in every checkout; before, both held the absolute path. A file outside `--root`, also through a link, now exits with code 2 instead of being chunked. Pretty output indents each chunk by its depth and shows its `kind` and `names` instead of its type and name.
+- A chunk holding several declarations has no `name` and lists them all in `names`, so its `name` and chunk ID change: at default settings, a chunk that `minTokens` merges from declarations of different names (before, it took the first name), a Python assignment to several targets (a starred target included), a Go `type` declaration of several types or aliases, a PHP `const` declaring several constants, a Swift property declaration with several bindings, and a C or C++ `typedef` of several names, including those behind pointer, array and function declarators. A JavaScript or TypeScript statement that binds several names (`export const a = () => 1, b = 2;`) is one such `module_var` chunk, with the comments inside it, instead of part of a `misc` chunk; split over the budget, each piece of a declaration of several names lists only the names whose token lies in it, so a piece lists a name only when it holds the name's text. A C or C++ typedef of a pointer, array or function type (`typedef int (*Mapper)(int);`) and a Go alias (`type Alias = T`) are `type` chunks of their name instead of part of a `misc` chunk. `codegraph search`, `codegraph explore` and the MCP `search` and `explore` tools label such a chunk by its names (`a, b (file)`) and index each name with its text; the search sidecar rebuilds its stored chunks once after the upgrade.
+- `chunkFile()`, `chunkSFCFile()` and `codegraph chunk` now partition the source, so default chunk output no longer overlaps: a declaration within the budget is one chunk without chunks of the declarations inside it, and a larger declaration splits into its head and its members instead of line pieces that repeated them. Pass `layout: "nested"` to `chunkFile()` or `chunkSFCFile()` to restore the overlapping chunks of the declarations inside a whole chunk.
+- `codegraph search`, `codegraph explore` and the MCP `search` and `explore` tools index the partitioned chunks, so a class and a method inside it no longer return two results over the same lines. The search sidecar rebuilds its stored chunks once after the upgrade.
+- A comment or code that starts on the line where a chunk ends, such as a trailing comment or the comma after an object member, now joins that chunk instead of becoming a chunk of its own. Whitespace between chunks splits at its last line break, so the indentation of a line belongs to the chunk that starts on it and neighboring chunks no longer share a line.
+
+### Fixed
+
+- An agent session with a disk cache in a project without Git now indexes the new spelling of a file after a case-only rename on a case-insensitive file system, so its graph and answers match a cold build.
+- Agent sessions and cached builds now notice an edit to a TypeScript config that another config extends, through a chain of configs or a package-style `extends`, so a changed `paths` or `baseUrl` no longer serves a stale graph, import targets, or answers until the next full rebuild. A package-style `extends` target that is installed, deleted, or restored after the session started is noticed too. An agent session counts a changed config that it reads once against its automatic refresh limits, by its file count and its size, however the config's path is spelled. The disk caches of projects with a TypeScript config rebuild once after the upgrade.
+- A rebuild that binds a Python `from pkg import name` to an ignored or otherwise unlisted `name.py`, `name.pyi`, or `name/__init__.py` no longer serves the earlier detailed graph from the disk cache with the old `import` binding kind. A directory with no initializer (a namespace package) is not covered. A warm update still does not notice such a module appearing or going until the importer or the package initializer changes or the cache is rebuilt, which `docs/language-parity.md` now states. The disk caches of projects with such Python bindings rebuild once after the upgrade.
+
+### Internal
+
+- Every pull request now adds a `changes/unreleased/<slug>.md` fragment, and `npm run changes:check` fails when a branch adds or edits none, except on a push to `main` and on a release commit. The new `Documentation` and `Internal` sections hold documentation, refactor, test, CI, tooling, and internal performance entries, and each release publishes every fragment in `CHANGELOG.md` and in the GitHub release notes.
+- The watched-freshness MCP handler test that holds a search-index build no longer fails intermittently on a slow or loaded machine. Its first call builds the index and used to run on the same 300 ms `index_building` budget as the call that must answer `index_building`, so a cold build slower than that answered `index_building` to the first call. The test now fakes the budget timer and ends it after the change arrives. The MCP handlers and servers are unchanged.
+- Vitest now loads the built package in `dist` natively, so tests that import it (answer snapshots, the MCP docs benchmark) get one module graph. Before, a checkout whose path length matched the Vitest install path evaluated some `dist` modules twice, and the answer-snapshot test failed on an `instanceof` check.
+
 ## [3.4.0] - 2026-12-04
 
 ### Changed
@@ -1099,7 +1127,8 @@ GitHub Releases remain the certified publish record. This file summarizes every 
 
 See the [GitHub Releases](https://github.com/lzehrung/codegraph/releases) page for certified package versions, native package counterparts, checksums, and standalone preview assets.
 
-[Unreleased]: https://github.com/lzehrung/codegraph/compare/v3.4.0...HEAD
+[Unreleased]: https://github.com/lzehrung/codegraph/compare/v3.5.0...HEAD
+[3.5.0]: https://github.com/lzehrung/codegraph/releases/tag/v3.5.0
 [3.4.0]: https://github.com/lzehrung/codegraph/releases/tag/v3.4.0
 [3.3.2]: https://github.com/lzehrung/codegraph/releases/tag/v3.3.2
 [3.3.1]: https://github.com/lzehrung/codegraph/releases/tag/v3.3.1
