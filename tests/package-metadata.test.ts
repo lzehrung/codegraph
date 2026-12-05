@@ -582,6 +582,7 @@ describe("package metadata", () => {
           "Chunk",
           "ChunkFallback",
           "ChunkFileOptions",
+          "ChunkKind",
           "ChunkLayout",
           "ChunkMode",
           "ChunkSFCOptions",
