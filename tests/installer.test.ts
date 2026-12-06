@@ -69,7 +69,7 @@ async function withCliHome<T>(homeDir: string, run: () => Promise<T>): Promise<T
 const CURSOR_INSTALLER_SERVER = {
   type: "stdio",
   command: "codegraph",
-  args: ["mcp", "serve", "--root", ".", "--stdio"],
+  args: ["mcp", "serve", "--root", "${workspaceFolder}", "--stdio"],
 };
 
 const OPENCODE_INSTALLER_SERVER = {
@@ -659,13 +659,51 @@ describe("agent installer workflow", () => {
     await expect(readFile(configPath)).resolves.toBe(original);
   });
 
+  it("updates a legacy --root . Cursor entry to ${workspaceFolder} and uninstalls it", async () => {
+    const homeDir = await mkTmpDir("cg-install-cursor-legacy-root-");
+    const configPath = path.join(homeDir, ".cursor", "mcp.json");
+    await fsp.mkdir(path.dirname(configPath), { recursive: true });
+    await fsp.writeFile(
+      configPath,
+      JSON.stringify({
+        mcpServers: {
+          codegraph: { type: "stdio", command: "codegraph", args: ["mcp", "serve", "--root", ".", "--stdio"] },
+          other: { command: "other" },
+        },
+      }),
+      "utf8",
+    );
+
+    await installCodegraphTargets({ homeDir, targetIds: ["cursor"], yes: true });
+    expect(JSON.parse(await readFile(configPath))).toMatchObject({
+      mcpServers: { codegraph: CURSOR_INSTALLER_SERVER, other: { command: "other" } },
+    });
+
+    await uninstallCodegraphTargets({ homeDir, targetIds: ["cursor"], yes: true });
+    expect(JSON.parse(await readFile(configPath))).toEqual({ mcpServers: { other: { command: "other" } } });
+  });
+
+  it("uninstalls a Cursor entry written with the ${workspaceFolder} root", async () => {
+    const homeDir = await mkTmpDir("cg-install-cursor-workspace-root-");
+    const configPath = path.join(homeDir, ".cursor", "mcp.json");
+    await fsp.mkdir(path.dirname(configPath), { recursive: true });
+    await fsp.writeFile(
+      configPath,
+      JSON.stringify({ mcpServers: { codegraph: CURSOR_INSTALLER_SERVER, other: { command: "other" } } }),
+      "utf8",
+    );
+
+    await uninstallCodegraphTargets({ homeDir, targetIds: ["cursor"], yes: true });
+    expect(JSON.parse(await readFile(configPath))).toEqual({ mcpServers: { other: { command: "other" } } });
+  });
+
   it("preserves canonical JSON formatting and key order", async () => {
     const homeDir = await mkTmpDir("cg-install-cursor-canonical-format-");
     const configPath = path.join(homeDir, ".cursor", "mcp.json");
     const original = `{
     "mcpServers": {
         "codegraph": {
-            "args": ["mcp", "serve", "--root", ".", "--stdio"],
+            "args": ["mcp", "serve", "--root", "\${workspaceFolder}", "--stdio"],
             "command": "codegraph",
             "type": "stdio"
         }
