@@ -739,7 +739,12 @@ function renderConfigWithCodegraph(definition: TargetDefinition, existing: strin
   const parsed = parseTargetConfig(definition, existing, configPath);
   const property = mcpConfigProperty(definition);
   const servers = readRecordProperty(parsed, property);
-  if (isInstallCompatibleJsonServer(definition, servers.codegraph)) return existing ?? renderJsonConfig(parsed);
+  if (
+    isInstallCompatibleJsonServer(definition, servers.codegraph) &&
+    !isLegacyCursorJsonServer(definition, servers.codegraph)
+  ) {
+    return existing ?? renderJsonConfig(parsed);
+  }
   if (definition.kind === "json-kilo-mcp") {
     return modifyJsoncConfig(existing, [property, "codegraph"], codegraphJsonServer(definition));
   }
@@ -995,30 +1000,34 @@ function renderJsonConfig(record: JsonRecord): string {
   return `${JSON.stringify(record, null, 2)}\n`;
 }
 
-function codegraphJsonServer(definition: TargetDefinition): JsonRecord {
+// Cursor expands ${workspaceFolder} per workspace; a global "." would depend on the process cwd.
+function codegraphJsonServer(
+  definition: TargetDefinition,
+  root = definition.id === "cursor" ? "${workspaceFolder}" : ".",
+): JsonRecord {
   if (definition.kind === "json-opencode-mcp") {
     return {
       type: "local",
       enabled: true,
-      command: ["codegraph", "mcp", "serve", "--root", ".", "--stdio"],
+      command: ["codegraph", "mcp", "serve", "--root", root, "--stdio"],
     };
   }
   if (definition.kind === "json-kilo-mcp") {
     return {
       type: "local",
-      command: ["codegraph", "mcp", "serve", "--root", ".", "--stdio"],
+      command: ["codegraph", "mcp", "serve", "--root", root, "--stdio"],
     };
   }
   if (definition.kind === "json-mcp-servers-no-type") {
     return {
       command: "codegraph",
-      args: ["mcp", "serve", "--root", ".", "--stdio"],
+      args: ["mcp", "serve", "--root", root, "--stdio"],
     };
   }
   return {
     type: "stdio",
     command: "codegraph",
-    args: ["mcp", "serve", "--root", ".", "--stdio"],
+    args: ["mcp", "serve", "--root", root, "--stdio"],
   };
 }
 
@@ -1035,7 +1044,13 @@ function isInstallCompatibleJsonServer(definition: TargetDefinition, value: unkn
 }
 
 function isInstallerOwnedJsonServer(definition: TargetDefinition, value: unknown): boolean {
-  return jsonValueEquals(value, codegraphJsonServer(definition));
+  if (jsonValueEquals(value, codegraphJsonServer(definition))) return true;
+  return isLegacyCursorJsonServer(definition, value);
+}
+
+// Cursor configs written before `${workspaceFolder}` used `--root .`; the installer still owns them.
+function isLegacyCursorJsonServer(definition: TargetDefinition, value: unknown): boolean {
+  return definition.id === "cursor" && jsonValueEquals(value, codegraphJsonServer(definition, "."));
 }
 
 function jsonValueEquals(left: unknown, right: unknown): boolean {
