@@ -110,6 +110,14 @@ function selectionRequired(state: PreflightState): McpRootScopeError {
   );
 }
 
+function filesystemRootSelectionRequired(state: PreflightState): McpRootScopeError {
+  return new McpRootScopeError(
+    "MCP_ROOT_SELECTION_REQUIRED",
+    `MCP project selection required for ${JSON.stringify(state.root)}: it is a filesystem root, not a project.\n` +
+      ROOT_SCOPE_REMEDIES,
+  );
+}
+
 function assertTimeBudget(state: PreflightState): void {
   if (performance.now() - state.startedAt >= MCP_ROOT_PREFLIGHT_LIMITS.elapsedMs) {
     throw scopeUnknown(state, `elapsed discovery budget exhausted (${MCP_ROOT_PREFLIGHT_LIMITS.elapsedMs} ms)`);
@@ -167,6 +175,9 @@ export async function assertMcpRootScope(root: string, options: { allowParentRoo
 
     operation = "check the selected root's owning Git project";
     if (await hasOwningGitProject(realRoot, state)) return;
+    // A drive or volume root is never one project, and a scan of it fails on unrelated system entries
+    // such as an unreadable "System Volume Information".
+    if (path.dirname(realRoot) === realRoot) throw filesystemRootSelectionRequired(state);
 
     const directories = [{ directory: realRoot, depth: 0, pruned: false }];
     for (let index = 0; index < directories.length; index += 1) {

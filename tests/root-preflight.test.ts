@@ -91,6 +91,18 @@ describe("assertMcpRootScope", () => {
     expect(opendir).not.toHaveBeenCalled();
   });
 
+  it("requires project selection at a filesystem root without scanning it", async () => {
+    // The temp root's volume root ("C:\\" or "/"); a scan there fails on unreadable system directories.
+    const volumeRoot = path.parse(await fsp.realpath(await roots.create("cg-root-preflight-volume-"))).root;
+    const opendir = vi.spyOn(fsp, "opendir");
+
+    const error = await scopeFailure(volumeRoot);
+    expect(error).toMatchObject({ code: "MCP_ROOT_SELECTION_REQUIRED" });
+    expect(error.message).toContain("is a filesystem root");
+    expectRemedies(error);
+    expect(opendir).not.toHaveBeenCalled();
+  });
+
   it("preserves initialized submodules as explicitly selected projects", async () => {
     const root = await roots.create("cg-root-preflight-submodule-");
     await gitProject(root);
