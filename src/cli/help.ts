@@ -40,11 +40,11 @@ Graph Options:
 Build Options:
   --threads N               Number of worker threads (default: auto)
   --workers                 Force Piscina native-extraction workers (auto above 250 files)
-  --cache <mode>            Cache mode: disk, memory, off
+  --cache <mode>            Cache mode for index builds: disk, memory, off
   --cache-dir <path>        Cache location override (also CODEGRAPH_CACHE_DIR); rejects the home directory or a filesystem root
   --limit N                 Result limit for hotspots/inspect summaries
   --cache-strict            Force strict content-hash cache validation
-  --cache-verify            Re-stat cached files before trusting disk cache entries
+  --cache-verify            Recheck disk-cache file signatures before reuse
   --progress                Force progress output when stderr is redirected
   --no-progress             Suppress automatic index progress feedback
 
@@ -147,6 +147,7 @@ State:
   Uninit --purge also removes the cache and server.log. It refuses while server.json exists (run codegraph server stop first) or when run from inside .codegraph (run it from the project root), and lists paths it cannot remove.
   Purge only removes <root>/.codegraph/. Caches configured with --cache-dir, CODEGRAPH_CACHE_DIR, or the user cache location remain; other projects' cache namespaces under this .codegraph/cache are removed and rebuild on next use.
   Init and sync may warm or update the disk cache under .codegraph/cache/index-v1/. Existing .codegraph-cache/ directories migrate automatically on the next run. Other commands do not depend on the manifest.
+  Status does not build an index. It accepts --cache-dir and --cache-strict for file discovery and build-option checks, not --cache or --cache-verify.
   Without a path or --root, lifecycle commands use the nearest parent directory with .codegraph/manifest.json, without crossing a Git repository boundary; from .codegraph itself or its cache, they use the directory that contains it.
   Home and filesystem roots are also boundaries unless they are the current directory. If the current directory is inaccessible, cd to the project directory and rerun.
   Positional paths and --root are used as given and are alternatives for lifecycle commands; do not combine them.
@@ -187,6 +188,7 @@ Safety:
 `;
 const SHARED_INDEX_OPTIONS_HELP = `Index options:
   Supports shared --cache, --cache-dir, --cache-strict, --cache-verify, --threads, --workers, --include-glob, --ignore-glob, and --no-gitignore options.
+  Without --cache-strict, index builds use Git's change detection for tracked files and hash files that have no Git signature.
   Cache precedence is --cache-dir, then CODEGRAPH_CACHE_DIR, then cache.location from project/user config, then repository metadata, then the project root. Use cache.location "project", "repo", "user", or an absolute path. A configured anchor that resolves to the home directory or a filesystem root is rejected with an error.
   Index builds report progress automatically on an interactive stderr terminal. Use --progress to force redirected progress logs or --no-progress to suppress feedback.`;
 
@@ -206,6 +208,8 @@ export const FILE_HELP_TEXT = `codegraph file - Read a live project file with bo
 
 Usage: codegraph file <path> [--root <path>] [--offset <line>] [--limit <lines>] [--max-bytes <bytes>] [--include-graph-context] [--allow-sensitive] [--json | --pretty]
 
+Cache flags require --include-graph-context. Plain file reads do not use a cache.
+
 Output:
   Pretty output is the default and uses exact number<TAB>line source lines plus bounded graph context when requested. Use --json for structured fields.
   A file-ending newline is represented as a final numbered empty line. Follow page.nextOffset or the pretty next-page command for more lines.
@@ -221,7 +225,7 @@ Usage: codegraph search "<query>" [--root <path>] [--mode hybrid|symbol|path|tex
 Search Modes:
   hybrid   Rank across files, symbols, chunks, SQL, and graph context
   symbol   Prefer indexed symbols and stable symbol handles
-  path     Prefer file paths
+  path     Match file paths. Without --from, --cache and --cache-verify are not supported.
   text     Prefer text/snippet matches
   graph    Prefer graph neighborhoods
   sql      Prefer SQL object context
@@ -457,7 +461,7 @@ Ownership:
 Index Options:
   --cache <mode>     Session cache mode: disk, memory, off
   --cache-strict     Force strict content-hash cache validation
-  --cache-verify     Re-stat cached files before trusting disk cache entries
+  --cache-verify     Recheck disk-cache file signatures before reuse
   --progress         Force progress output when stderr is redirected
   --no-progress      Suppress automatic index progress feedback
   --threads N        Number of worker threads (default: auto)
@@ -493,7 +497,7 @@ Tools:
 Index Options:
   --cache <mode>     Session cache mode: disk, memory, off
   --cache-strict     Force strict content-hash cache validation
-  --cache-verify     Re-stat cached files before trusting disk cache entries
+  --cache-verify     Recheck disk-cache file signatures before reuse
   --progress         Force progress output when stderr is redirected
   --no-progress      Suppress automatic index progress feedback
   --threads N        Number of worker threads (default: auto)
@@ -565,6 +569,7 @@ Usage: codegraph drift [roots...] [--root <path>] (--base <ref> | --base-artifac
 Signals:
   Compares dependency cycles, hotspots, unresolved imports, public API symbols, duplicate group counts, and graph edges.
   Drift is structural architecture comparison, not runtime validation, compiler diagnostics, or a style linter.
+  Git revisions use temporary checkouts. Drift does not accept cache flags.
 
 Options:
   --head <ref>                    Git ref for the head snapshot. Defaults to the current checkout; with --base-artifact, only the current checkout is supported (., WORKTREE).
@@ -607,6 +612,8 @@ Usage: codegraph graph [roots...] [--root <path>] [--json | --pretty | --mermaid
 
 Output:
   Emits a file dependency graph for the selected roots. Use --json/--pretty/--mermaid/--dot/--sqlite for machine-readable or explicit human formats.
+
+Plain graph does not use a cache. Cache flags require --symbols, --symbols-only, --symbols-detailed, --sqlite, or --cache-verify.
 
 ${SHARED_INDEX_OPTIONS_HELP}
 `;
@@ -680,6 +687,8 @@ export const CYCLES_HELP_TEXT = `codegraph cycles - Detect dependency cycles
 
 Usage: codegraph cycles [roots...] [--root <path>] [--sort priority|size|fanin] [--json | --pretty]
 
+Cache flags apply to whole-project cycles only. Positional scan roots do not use a cache.
+
 ${SHARED_INDEX_OPTIONS_HELP}
 `;
 
@@ -723,6 +732,8 @@ ${SHARED_INDEX_OPTIONS_HELP}
 export const GRAPH_DELTA_HELP_TEXT = `codegraph graph-delta - Report file-level graph changes
 
 Usage: codegraph graph-delta [project-root] [--root <path>] [--git-base <ref> | --changed-since <ref>] [--json | --pretty]
+
+By default, graph-delta reads the last recorded edges but does not update the disk cache. --cache-verify requires --cache disk.
 
 ${SHARED_INDEX_OPTIONS_HELP}
 `;

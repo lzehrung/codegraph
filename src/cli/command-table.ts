@@ -22,6 +22,7 @@ import {
   type CliProjectContext,
 } from "./invocation-context.js";
 import { getCodegraphPackageIdentity, getCodegraphVersion } from "../util/package-info.js";
+import { getExplicitCacheOption } from "./options.js";
 import { writeCliOutput } from "./pretty.js";
 
 /**
@@ -454,7 +455,6 @@ export const CLI_COMMAND_TABLE: Readonly<Record<string, CliCommandEntry>> = {
     stage: "project",
     run: async (ctx) => {
       const driftGraphOptions = ctx.hasGraphOverrides ? ctx.buildGraphOptions() : undefined;
-      const driftCacheDir = ctx.getOpt("--cache-dir");
       const { handleDriftCommand } = await import("./drift.js");
       await handleDriftCommand({
         projectRootFs: ctx.projectRootFs,
@@ -467,8 +467,6 @@ export const CLI_COMMAND_TABLE: Readonly<Record<string, CliCommandEntry>> = {
           discovery: ctx.discoveryOptions,
           ...(ctx.config.languages?.extensions ? { languageExtensions: ctx.config.languages.extensions } : {}),
           ...ctx.workerOpts,
-          ...(driftCacheDir ? { cacheDir: driftCacheDir } : {}),
-          ...(ctx.config.cache?.location ? { cacheLocation: ctx.config.cache.location } : {}),
         },
         writeJSONLine,
         writeStdoutLine,
@@ -775,9 +773,17 @@ function navigationArgs(ctx: CliProjectContext) {
 
 async function runPathFamilyCommand(ctx: CliProjectContext, command: "path" | "cycles" | "unresolved"): Promise<void> {
   const { graphOptions } = graphQueryArgs(ctx);
+  const scansRoots = command === "cycles" && ctx.includeRootsAbs.length;
+  if (scansRoots) {
+    const cacheOption = getExplicitCacheOption(ctx.parsed);
+    if (cacheOption) {
+      writeStderrLine(`${cacheOption} for cycles is not supported with positional scan roots.`);
+      exitCli(2);
+    }
+  }
   const { handleGraphQueryCommand } = await import("./graph-queries.js");
-  const collectGraph =
-    command === "cycles" && ctx.includeRootsAbs.length ? (await import("../graph-builder.js")).collectGraph : undefined;
+  // Keep the graph-only parser out of the indexed query path.
+  const collectGraph = scansRoots ? (await import("../graph-builder.js")).collectGraph : undefined;
   await handleGraphQueryCommand({
     command,
     positionals: ctx.parsed.positionals,

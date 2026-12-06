@@ -1264,6 +1264,8 @@ type BuildIndexHelperOptions = {
   manifestMode?: ManifestMode;
   warnNoFilesMessage?: string;
   ignoreExistingManifest?: boolean;
+  /** Strict worktree hashes from verification in this build, not Git's staged blobs. */
+  verifiedGitBlobs?: Map<string, string>;
   reportDiscoveryProgress?: boolean;
   projectFiles?: ProjectFileInfo[] | Promise<ProjectFileInfo[]>;
   transientFiles?: string[];
@@ -1510,15 +1512,33 @@ async function prepareFileSignatures(args: {
   return new Map(entries);
 }
 
+async function getBuildGitBlobHashes(
+  projectRoot: string,
+  files: string[],
+  opts: Parameters<typeof getGitBlobHashes>[2],
+  verifiedGitBlobs?: Map<string, string>,
+): Promise<Map<string, string>> {
+  if (!verifiedGitBlobs?.size) return await getGitBlobHashes(projectRoot, files, opts);
+  const uncoveredFiles = files.filter((file) => !verifiedGitBlobs.has(file));
+  if (uncoveredFiles.length) {
+    for (const [file, hash] of await getGitBlobHashes(projectRoot, uncoveredFiles, opts)) {
+      verifiedGitBlobs.set(file, hash);
+    }
+  }
+  return verifiedGitBlobs;
+}
+
+type FullDiscoveryBuildHelpers = Pick<
+  BuildIndexHelperOptions,
+  "ignoreExistingManifest" | "reportDiscoveryProgress" | "configHash" | "discoveryContext" | "verifiedGitBlobs"
+>;
+
 type FullDiscoveryBuildOptions = BuildOptions & Pick<IncrementalBuildOptions, "additionalFiles">;
 
 async function buildProjectIndexFromExport(
   projectRoot: string,
   opts?: FullDiscoveryBuildOptions,
-  helperOpts?: Pick<
-    BuildIndexHelperOptions,
-    "ignoreExistingManifest" | "reportDiscoveryProgress" | "configHash" | "discoveryContext"
-  >,
+  helperOpts?: FullDiscoveryBuildHelpers,
 ): Promise<ProjectIndex> {
   return buildProjectIndexWithManifestOptions(projectRoot, opts, helperOpts);
 }
@@ -2285,12 +2305,19 @@ async function buildIndexFromFileListInProbeCache(
   const gitAvailable = await isGitRepo(projectRoot, helperOpts?.discoveryContext?.git);
   const needsPersistentSignatures = cacheEnabled || useManifest;
   const useGitSignatures = gitAvailable && needsPersistentSignatures;
+  // Verification must read the same Git content on rebuild, even when Git reports the file unchanged.
+  const hashGitContent = opts?.cacheStrict || (useManifest && opts?.cacheVerify);
   const gitSigMap = useGitSignatures
-    ? await getGitBlobHashes(projectRoot, normalizedFiles, {
-        gitAvailable,
-        ...(opts?.logLevel ? { logLevel: opts.logLevel } : {}),
-        ...(opts?.cacheStrict ? { strict: true } : {}),
-      })
+    ? await getBuildGitBlobHashes(
+        projectRoot,
+        normalizedFiles,
+        {
+          gitAvailable,
+          ...(opts?.logLevel ? { logLevel: opts.logLevel } : {}),
+          ...(hashGitContent ? { strict: true } : {}),
+        },
+        helperOpts?.verifiedGitBlobs,
+      )
     : new Map<string, string>();
   const signatureStrict = needsPersistentSignatures ? opts?.cacheStrict : false;
   const conc = edgeProbeConcurrency;
@@ -3087,10 +3114,7 @@ async function buildIndexFromFileListInProbeCache(
 async function buildProjectIndexWithManifestOptions(
   projectRoot: string,
   opts?: FullDiscoveryBuildOptions,
-  helperOpts?: Pick<
-    BuildIndexHelperOptions,
-    "ignoreExistingManifest" | "reportDiscoveryProgress" | "configHash" | "discoveryContext"
-  >,
+  helperOpts?: FullDiscoveryBuildHelpers,
 ): Promise<ProjectIndex> {
   assertNativeRequiredAvailable();
   const timings = opts?.report ? (opts.report.timings ??= {}) : undefined;
@@ -3178,6 +3202,7 @@ async function buildProjectIndexWithManifestOptions(
       manifestMode: useDiskCache ? "read-write" : "off",
       warnNoFilesMessage: `Warning: No files found in project root: ${projectRoot}. Check codegraph.config.json globs and CLI --include-glob/--ignore-glob filters. Diagnostic: codegraph doctor`,
       ...(helperOpts?.ignoreExistingManifest ? { ignoreExistingManifest: true } : {}),
+      ...(helperOpts?.verifiedGitBlobs ? { verifiedGitBlobs: helperOpts.verifiedGitBlobs } : {}),
       ...(helperOpts?.reportDiscoveryProgress ? { reportDiscoveryProgress: true } : {}),
       ...(helperOpts?.configHash ? { configHash: helperOpts.configHash } : {}),
       ...(discoveryContext ? { discoveryContext } : {}),
@@ -3531,13 +3556,15 @@ async function buildProjectIndexIncrementalInProbeCache(
       }
     }
     if (manifestReport) manifestReport.reused = true;
+    let verifiedGitBlobs: Map<string, string> | undefined;
     if (opts?.cacheVerify) {
-      const { mismatches, missing } = await verifyManifestEntries(projectRoot, manifest, opts, gitAvailable);
+      const { mismatches, missing, gitBlobs } = await verifyManifestEntries(projectRoot, manifest, opts, gitAvailable);
+      if (gitBlobs.size) verifiedGitBlobs = gitBlobs;
       if (manifestReport) {
         manifestReport.mismatches = mismatches;
         manifestReport.missing = missing;
       }
-      if (mismatches > 0 || missing > 0) {
+      if (mismatches || missing) {
         logWithLevel(
           opts?.logLevel,
           "warn",
@@ -3545,6 +3572,7 @@ async function buildProjectIndexIncrementalInProbeCache(
         );
         return await buildProjectIndexFromExport(projectRoot, opts, {
           ignoreExistingManifest: true,
+          ...(verifiedGitBlobs ? { verifiedGitBlobs } : {}),
           reportDiscoveryProgress: true,
           configHash: currentConfigHashResult,
           discoveryContext,
@@ -3653,6 +3681,7 @@ async function buildProjectIndexIncrementalInProbeCache(
         );
         return await buildProjectIndexFromExport(projectRoot, opts, {
           ignoreExistingManifest: true,
+          ...(verifiedGitBlobs ? { verifiedGitBlobs } : {}),
           reportDiscoveryProgress: true,
           configHash: currentConfigHashResult,
           discoveryContext,
@@ -3788,6 +3817,7 @@ async function buildProjectIndexIncrementalInProbeCache(
         { ...opts, additionalFiles: [...requestedExplicitFiles, ...requestedAdditionalFiles] },
         {
           ignoreExistingManifest: true,
+          ...(verifiedGitBlobs ? { verifiedGitBlobs } : {}),
           reportDiscoveryProgress: true,
           configHash: currentConfigHashResult,
           discoveryContext,
@@ -4079,12 +4109,17 @@ async function buildProjectIndexIncrementalInProbeCache(
     try {
       const useGitSignatures = gitAvailable;
       const gitSigMap = useGitSignatures
-        ? await getGitBlobHashes(projectRoot, Array.from(allFiles), {
-            gitAvailable,
-            discoveryCache: discoveryContext.git,
-            ...(opts?.logLevel ? { logLevel: opts.logLevel } : {}),
-            ...(opts?.cacheStrict ? { strict: true } : {}),
-          })
+        ? await getBuildGitBlobHashes(
+            projectRoot,
+            Array.from(allFiles),
+            {
+              gitAvailable,
+              discoveryCache: discoveryContext.git,
+              ...(opts?.logLevel ? { logLevel: opts.logLevel } : {}),
+              ...(opts?.cacheStrict ? { strict: true } : {}),
+            },
+            verifiedGitBlobs,
+          )
         : new Map<string, string>();
       const fileSignatures = await prepareFileSignatures({
         projectRoot,

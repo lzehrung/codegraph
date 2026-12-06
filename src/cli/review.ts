@@ -24,7 +24,7 @@ import { type ProjectFileDiscoveryOptions } from "../util/project-files.js";
 import { fileIdentityKey, normalizePath } from "../util/paths.js";
 import type { CommandReport } from "./context.js";
 import { duplicateSimilarityHintsFromChanges } from "./duplicate-similarity.js";
-import { parseCacheModeOption, parseOptionalNonNegativeIntegerOption } from "./options.js";
+import { parseCliCacheOptions, parseOptionalNonNegativeIntegerOption } from "./options.js";
 import { compareStrings } from "../util/strings.js";
 
 export type ReviewCommandContext = {
@@ -284,28 +284,22 @@ export async function handleReviewCommand(context: ReviewCommandContext): Promis
   }
   const threadsRaw = context.getOpt("--threads");
   const threads = parseOptionalNonNegativeIntegerOption(threadsRaw, "--threads");
-  const cache = parseCacheModeOption(context.getOpt("--cache"));
-  const cacheStrict = context.hasFlag("--cache-strict");
-  const cacheVerify = context.hasFlag("--cache-verify");
   const includeSymbolDetails = context.hasFlag("--include-symbol-details");
   const maxCallsitesRaw = context.getOpt("--max-callsites");
   const maxCallsites = parseOptionalNonNegativeIntegerOption(maxCallsitesRaw, "--max-callsites");
   const maxTestsRaw = context.getOpt("--max-tests");
   const maxTests = parseOptionalNonNegativeIntegerOption(maxTestsRaw, "--max-tests");
-  const reviewOpts: Parameters<typeof buildReviewReport>[1] = {};
-  reviewOpts.discovery = context.discoveryOptions;
+  const reviewOpts: Parameters<typeof buildReviewReport>[1] = {
+    ...parseCliCacheOptions(context, "disk"),
+    discovery: context.discoveryOptions,
+  };
   if (context.languageExtensions) reviewOpts.languageExtensions = context.languageExtensions;
   if (reviewDepth) reviewOpts.reviewDepth = reviewDepth;
   if (base !== undefined) reviewOpts.gitBase = base;
   if (head !== undefined) reviewOpts.gitHead = head;
   if (changedSince !== undefined) reviewOpts.changedSince = changedSince;
   if (threads !== undefined) reviewOpts.threads = threads;
-  reviewOpts.cache = cache ?? "disk";
   if (context.useNativeWorkers) reviewOpts.useNativeWorkers = true;
-  if (cacheStrict) reviewOpts.cacheStrict = true;
-  if (cacheVerify) reviewOpts.cacheVerify = true;
-  const cacheDir = context.getOpt("--cache-dir");
-  if (cacheDir) reviewOpts.cacheDir = cacheDir;
   if (context.cacheLocation) reviewOpts.cacheLocation = context.cacheLocation;
   if (context.graphOptions) reviewOpts.graph = context.graphOptions;
   if (context.progressHandler) reviewOpts.onProgress = context.progressHandler;

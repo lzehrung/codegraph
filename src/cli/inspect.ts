@@ -6,25 +6,23 @@ import { findDetailedCycles, getUnresolvedImports } from "../graphs/queries.js";
 import { getHotspots } from "../graphs/hotspots.js";
 import type { GraphBuildOptions } from "../graphs/types.js";
 import { loadCurrentProjectIndex } from "../indexer/load-current-index.js";
-import { type BuildOptions, type BuildReport, type CacheLocation } from "../indexer/types.js";
+import type { BuildOptions, CacheLocation } from "../indexer/types.js";
 import {
   getNativeTreeSitterLoadError,
   getNativeTreeSitterSupportedLanguageIds,
   isNativeTreeSitterAvailable,
 } from "../native/tree-sitter-native.js";
 import { cacheRoot } from "../indexer/build-cache/location.js";
-import type { Graph } from "../types.js";
 import { restrictGraphToIncludeRoots } from "../util/include-roots.js";
 import { supportForFile } from "../languages.js";
 import type { LanguageExtensionMap } from "../languages.js";
 import { normalizePath, toProjectDisplayPath } from "../util/paths.js";
 import type { ProjectFileDiscoveryOptions } from "../util/project-files.js";
-import { parseCacheModeOption, parsePositiveIntegerOption } from "./options.js";
+import { parseCliCacheOptions, parsePositiveIntegerOption } from "./options.js";
 import { writeCliOutput } from "./pretty.js";
 import type { CommandReport } from "./context.js";
 import { compareStrings } from "../util/strings.js";
 
-type CacheMode = "off" | "memory" | "disk";
 const INSPECT_DUPLICATE_MIN_TOKENS = 60;
 const INSPECT_DUPLICATE_MAX_PAIRS = 20_000;
 
@@ -165,49 +163,38 @@ function formatIndexCacheMetadata(metadata: IndexCacheMetadata): string {
   return `Index cache: manifest=${metadata.manifestPath} updatedAt=${updatedAt} lastCommit=${lastCommit}`;
 }
 
-async function buildScopedReportGraph(
+function inspectBuildOptions(context: InspectCommandContext): BuildOptions {
+  return {
+    ...parseCliCacheOptions(context),
+    ...(context.cacheLocation ? { cacheLocation: context.cacheLocation } : {}),
+    discovery: context.discoveryOptions,
+    ...(context.languageExtensions ? { languageExtensions: context.languageExtensions } : {}),
+    ...(context.progressHandler ? { onProgress: context.progressHandler } : {}),
+    ...context.workerOpts,
+    ...(context.graphOptions ? { graph: context.graphOptions } : {}),
+    ...(context.commandReport?.index ? { report: context.commandReport.index } : {}),
+  };
+}
+
+async function loadScopedReportIndex(
   projectRoot: string,
-  includeRoots: string[],
   files: string[],
-  opts: {
-    cache?: CacheMode;
-    cacheDir?: string;
-    cacheLocation?: CacheLocation;
-    discovery?: ProjectFileDiscoveryOptions;
-    languageExtensions?: LanguageExtensionMap;
-    graphOptions?: GraphBuildOptions;
-    workerOpts?: { useNativeWorkers: true } | Record<string, never>;
-    progressHandler?: BuildOptions["onProgress"];
-    report?: BuildReport;
-    writeStderrLine: (message: string) => void;
-  },
-): Promise<{ graph: Graph; indexCache?: IndexCacheMetadata }> {
+  options: BuildOptions,
+  writeStderrLine: (message: string) => void,
+) {
   // Cache metadata is reporting only: the shared loader owns freshness, so a cold run
   // builds reusable state here instead of collecting a throwaway graph.
-  const useDiskCache = opts.cache === "disk" || opts.cache === undefined;
-  const indexCache = useDiskCache ? readIndexCacheMetadata(projectRoot, opts.cacheDir, opts.cacheLocation) : null;
+  const useDiskCache = (options.cache ?? "disk") === "disk";
+  const indexCache = useDiskCache ? readIndexCacheMetadata(projectRoot, options.cacheDir, options.cacheLocation) : null;
   if (indexCache) {
-    opts.writeStderrLine(formatIndexCacheMetadata(indexCache));
+    writeStderrLine(formatIndexCacheMetadata(indexCache));
   }
   const index = await loadCurrentProjectIndex({
     root: projectRoot,
     scope: { kind: "resolved-files", files },
-    options: {
-      ...(opts.cache ? { cache: opts.cache } : {}),
-      ...(opts.cacheDir ? { cacheDir: opts.cacheDir } : {}),
-      ...(opts.cacheLocation ? { cacheLocation: opts.cacheLocation } : {}),
-      ...(opts.discovery ? { discovery: opts.discovery } : {}),
-      ...(opts.languageExtensions ? { languageExtensions: opts.languageExtensions } : {}),
-      ...(opts.progressHandler ? { onProgress: opts.progressHandler } : {}),
-      ...(opts.workerOpts ?? {}),
-      ...(opts.graphOptions ? { graph: opts.graphOptions } : {}),
-      ...(opts.report ? { report: opts.report } : {}),
-    },
+    options,
   });
-  return {
-    graph: restrictGraphToIncludeRoots(index.graph, includeRoots, normalizePath),
-    ...(indexCache ? { indexCache } : {}),
-  };
+  return { index, indexCache };
 }
 
 function summarizeDuplicateSide(side: DuplicateGroup["primaryLeft"]): DuplicateOpportunitySide {
@@ -364,44 +351,12 @@ async function buildInspectReport(
   projectRoot: string,
   includeRoots: string[],
   files: string[],
-  discovery: ProjectFileDiscoveryOptions,
-  graphOptions: GraphBuildOptions | undefined,
-  languageExtensions: LanguageExtensionMap | undefined,
-  cache: CacheMode | undefined,
-  cacheDir: string | undefined,
-  cacheLocation: CacheLocation | undefined,
-  workerOpts: { useNativeWorkers: true } | Record<string, never>,
-  progressHandler: BuildOptions["onProgress"],
-  buildReport: BuildReport | undefined,
+  options: BuildOptions,
   limit: number,
   includeDuplicates: boolean,
   writeStderrLine: (message: string) => void,
 ): Promise<InspectReport> {
-  const useDiskCache = cache === "disk" || cache === undefined;
-  const indexCache = useDiskCache ? readIndexCacheMetadata(projectRoot, cacheDir, cacheLocation) : null;
-  if (indexCache) {
-    writeStderrLine(formatIndexCacheMetadata(indexCache));
-  }
-  // `--workers` still forces the pool on. The file-count arm that used to sit here decided from
-  // the project's size, which is the wrong signal now that the build sizes the pool by how many
-  // files it will actually parse; leaving the option unset lets that decision happen where the
-  // count is known.
-  const useNativeWorkers = "useNativeWorkers" in workerOpts;
-  const index = await loadCurrentProjectIndex({
-    root: projectRoot,
-    scope: { kind: "resolved-files", files },
-    options: {
-      ...(cache ? { cache } : {}),
-      ...(cacheDir ? { cacheDir } : {}),
-      ...(cacheLocation ? { cacheLocation } : {}),
-      discovery,
-      ...(languageExtensions ? { languageExtensions } : {}),
-      ...(progressHandler ? { onProgress: progressHandler } : {}),
-      ...(useNativeWorkers ? { useNativeWorkers: true } : {}),
-      ...(graphOptions ? { graph: graphOptions } : {}),
-      ...(buildReport ? { report: buildReport } : {}),
-    },
-  });
+  const { index, indexCache } = await loadScopedReportIndex(projectRoot, files, options, writeStderrLine);
   const graph = restrictGraphToIncludeRoots(index.graph, includeRoots, normalizePath);
   const hotspots = getHotspots(graph, { limit });
   const unresolved = getUnresolvedImports(graph, { projectRoot });
@@ -443,7 +398,7 @@ async function buildInspectReport(
     },
     files: {
       total: files.length,
-      byLanguage: countFilesByLanguage(files, languageExtensions),
+      byLanguage: countFilesByLanguage(files, options.languageExtensions),
     },
     hotspots,
     unresolved: {
@@ -467,15 +422,15 @@ async function buildInspectReport(
       includeRoots,
       !!cycles.length,
       !!unresolved.length,
-      cacheDir,
-      cacheLocation,
+      options.cacheDir,
+      options.cacheLocation,
     ),
   };
 }
 
 export async function handleInspectCommand(context: InspectCommandContext): Promise<void> {
   const commandStart = performance.now();
-  const cache = parseCacheModeOption(context.getOpt("--cache"));
+  const options = inspectBuildOptions(context);
   const limit = parsePositiveIntegerOption(context.getOpt("--limit"), "--limit", 20);
   const resolveStart = performance.now();
   const files = await context.resolveFilesFromRoots();
@@ -486,15 +441,7 @@ export async function handleInspectCommand(context: InspectCommandContext): Prom
     context.projectRootFs,
     context.includeRootsAbs,
     files,
-    context.discoveryOptions,
-    context.graphOptions,
-    context.languageExtensions,
-    cache,
-    context.getOpt("--cache-dir"),
-    context.cacheLocation,
-    context.workerOpts,
-    context.progressHandler,
-    context.commandReport?.index,
+    options,
     limit,
     context.hasFlag("--duplicates"),
     context.writeStderrLine,
@@ -509,21 +456,11 @@ export async function handleInspectCommand(context: InspectCommandContext): Prom
 
 export async function handleHotspotsCommand(context: InspectCommandContext): Promise<void> {
   const json = context.hasFlag("--json");
-  const cache = parseCacheModeOption(context.getOpt("--cache"));
+  const options = inspectBuildOptions(context);
   const limit = parsePositiveIntegerOption(context.getOpt("--limit"), "--limit", 20);
   const files = await context.resolveFilesFromRoots();
-  const cacheDir = context.getOpt("--cache-dir");
-  const { graph } = await buildScopedReportGraph(context.projectRootFs, context.includeRootsAbs, files, {
-    ...(cache ? { cache } : {}),
-    ...(cacheDir ? { cacheDir } : {}),
-    ...(context.cacheLocation ? { cacheLocation: context.cacheLocation } : {}),
-    discovery: context.discoveryOptions,
-    ...(context.languageExtensions ? { languageExtensions: context.languageExtensions } : {}),
-    ...(context.graphOptions ? { graphOptions: context.graphOptions } : {}),
-    workerOpts: context.workerOpts,
-    ...(context.progressHandler ? { progressHandler: context.progressHandler } : {}),
-    writeStderrLine: context.writeStderrLine,
-  });
+  const { index } = await loadScopedReportIndex(context.projectRootFs, files, options, context.writeStderrLine);
+  const graph = restrictGraphToIncludeRoots(index.graph, context.includeRootsAbs, normalizePath);
   const hotspots = getHotspots(graph, { limit });
 
   if (json) {

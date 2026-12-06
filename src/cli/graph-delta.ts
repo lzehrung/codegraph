@@ -3,7 +3,7 @@ import { buildGraphDelta } from "../indexer/build-index.js";
 import { type CacheLocation, type IncrementalBuildOptions } from "../indexer/types.js";
 import { type GraphBuildOptions } from "../graphs/types.js";
 import { normalizePath, resolveFilePathFromRoot } from "../util/paths.js";
-import { parseCacheModeOption, parseNonNegativeIntegerOption } from "./options.js";
+import { parseCliCacheOptions, parseNonNegativeIntegerOption } from "./options.js";
 import { writeCliOutput } from "./pretty.js";
 import type { GraphDeltaReport } from "../indexer/types.js";
 
@@ -59,22 +59,15 @@ function formatGraphDeltaReport(delta: GraphDeltaReport): string {
 
 export async function handleGraphDeltaCommand(context: GraphDeltaCommandContext): Promise<void> {
   const threads = parseNonNegativeIntegerOption(context.getOpt("--threads"), "--threads", 0);
-  const cache = parseCacheModeOption(context.getOpt("--cache"));
-  const cacheStrict = context.hasFlag("--cache-strict");
-  const cacheVerify = context.hasFlag("--cache-verify");
   const outputArg = context.getOpt("--output");
   const deltaOptions: IncrementalBuildOptions = {
     threads,
     ...context.workerOpts,
-    cacheStrict,
-    cacheVerify,
+    ...parseCliCacheOptions(context),
     files: context.files,
     ...(context.progressHandler ? { onProgress: context.progressHandler } : {}),
   };
   if (context.languageExtensions) deltaOptions.languageExtensions = context.languageExtensions;
-  if (cache !== undefined) deltaOptions.cache = cache;
-  const cacheDir = context.getOpt("--cache-dir");
-  if (cacheDir) deltaOptions.cacheDir = cacheDir;
   if (context.cacheLocation) deltaOptions.cacheLocation = context.cacheLocation;
   if (context.gitBase) deltaOptions.gitBase = context.gitBase;
   if (context.gitHead) deltaOptions.gitHead = context.gitHead;

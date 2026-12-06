@@ -525,7 +525,7 @@ export async function verifyManifestEntries(
   manifest: IndexManifest,
   opts: BuildOptions | undefined,
   gitAvailable: boolean,
-): Promise<{ mismatches: number; missing: number }> {
+): Promise<{ mismatches: number; missing: number; gitBlobs: Map<string, string> }> {
   const entries = manifest.files ?? {};
   const files = Object.keys(entries);
   const existingFiles = files.filter((file) => fs.existsSync(file));
@@ -538,9 +538,9 @@ export async function verifyManifestEntries(
     const entry = entries[file];
     if (!entry) continue;
     const sigInfo = await fileSignature(file, opts?.cacheStrict, gitSigMap.get(file));
-    const matchesGitSig = !!entry.gitSig && !!sigInfo.gitSig && entry.gitSig === sigInfo.gitSig;
-    const matchesSig = entry.sig === sigInfo.sig;
-    if (!matchesGitSig && !matchesSig) mismatches += 1;
+    // A restored timestamp does not make a different Git blob match.
+    const matches = entry.gitSig && sigInfo.gitSig ? entry.gitSig === sigInfo.gitSig : entry.sig === sigInfo.sig;
+    if (!matches) mismatches += 1;
   }
-  return { mismatches, missing };
+  return { mismatches, missing, gitBlobs: gitSigMap };
 }
