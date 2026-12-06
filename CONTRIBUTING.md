@@ -73,14 +73,29 @@ dot-prefixed names ending in `.md` or `.txt`.
 ## Agent workflows (ODW)
 
 - Install Open Dynamic Workflows (ODW, 0.4.0 or later) and a tools-enabled agent adapter. For example, an `omp` adapter entry must allow shell/file tools; ODW's built-in tools-disabled `omp` entry is not sufficient. Pass your tools-enabled configuration with `--config <tools-config.json>` and choose `--adapter omp`, or use another tools-enabled adapter.
+- Run the Node-based ODW CLI on Codegraph's supported Node version (22.16 or later).
 - Prepare a dedicated head worktree with `npm ci` and `npm run build`, plus a separate checkout of `base` with its own dependencies and built `dist/`. The workflows do not install dependencies or build the baseline. Start `codegraph-fix` on a clean, non-protected branch.
 - `codegraph-fix` reproduces every task item on the baseline, triages scope, implements in place, builds and runs focused verification, creates one local commit, then amends it for confirmed introduced review blockers. `maxRounds` defaults to 3; `fullGate: true` adds the final `npm run check` and at most one extra real-failure correction.
 - `codegraph-pre-merge` is read-only: it compares detailed-graph edges, goto and references (including coverage), checks test gaps and cache invalidation, measures applicable performance paths, then independently verifies P0/P1 candidates. Both head and baseline must already be built. An incomplete lane fails the review rather than reporting a clean result.
+- Verify merges duplicate reports from different lanes at the same source location. The report shows the highest severity, all reporting lanes, and the number of duplicates merged.
+- The review result includes `laneCost` with wall time and agent attempts for each phase and lane. Wall time includes time spent waiting for an agent slot. Attempts include ODW schema retries; if the ODW event log is not available, the count is unknown.
 - Matching unsupported API outcomes remain explicit baseline limitations, not empty answers. Missing optional language interpreters are reported as limitations; missing built Codegraph/native prerequisites or unexecuted required comparisons fail the review.
 - Supply absolute `baseline`, `corpora`, and `scratch` paths. Scratch defaults to a unique directory below the OS temporary directory's `codegraph-odw` folder and must be outside every indexed root. Agents use separate scratch copies for mutable probes; they never edit the baseline or extra projects.
 - Use `mode: "refactor"` in either workflow to require identical base/head outputs, including graph snapshots. The fix workflow's default mode is `"fix"`; the review workflow's default is `"change"`. Review uses `git diff <base>...<head>` and defaults `head` to `"HEAD"`.
 - Select models/adapters with `models` and `adapters`: fix accepts `implement` and `review`; pre-merge accepts `review`. Prefer a different model family for `review` than for `implement`. Unset roles use the configured adapter/model; model identifiers depend on that adapter.
 - Keep local args/config files under `.odw/` outside `.odw/workflows/` so they remain ignored. The host still owns pushing, PRs, stacking, and merging. Follow-up issue drafts are returned, not published.
+
+Both workflows require an absolute `pinnedCorpusDir`. Before the review lanes start, Prepare checks
+that every benchmark corpus is present, clean, and at the commit in `scripts/benchmarks/corpus.json`.
+Create the checkouts with:
+
+```sh
+node scripts/benchmarks/create-pinned-corpora.mjs /corpora/pinned
+```
+
+The script fetches only the pinned commits into bare repositories under `.repos/` and creates detached
+checkouts. It keeps clean checkouts at the right commit. Move any dirty or wrong-commit checkout aside
+with `git worktree move` for linked checkouts, or use a new directory.
 
 Run the fix workflow with an args file (paths in JSON below are portable examples to replace):
 
@@ -97,6 +112,7 @@ odw run codegraph-fix --wait --source <worktree> --args @args.json --adapter omp
   "maxRounds": 3,
   "fullGate": true,
   "corpora": ["/corpora/example-project"],
+  "pinnedCorpusDir": "/corpora/pinned",
   "scratch": "/tmp/codegraph-odw"
 }
 ```
@@ -117,6 +133,7 @@ odw run codegraph-pre-merge --wait --source <worktree> --args @review-args.json 
   "goals": "Resolve ordinary method calls without selecting same-named decoys.",
   "mode": "change",
   "corpora": ["/corpora/example-project"],
+  "pinnedCorpusDir": "/corpora/pinned",
   "scratch": "/tmp/codegraph-odw"
 }
 ```

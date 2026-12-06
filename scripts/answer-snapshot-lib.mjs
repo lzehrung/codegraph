@@ -410,10 +410,14 @@ function parseArgs(argv, pinned) {
 }
 
 function git(root, args) {
-  return execFileSync("git", ["-C", root, ...args], { encoding: "utf8", windowsHide: true }).trim();
+  return execFileSync("git", ["-C", root, ...args], {
+    encoding: "utf8",
+    env: { ...process.env, GIT_OPTIONAL_LOCKS: "0" },
+    windowsHide: true,
+  }).trim();
 }
 
-function pinnedAnswerManifest() {
+export function pinnedAnswerManifest() {
   const readJson = (relative) => JSON.parse(fs.readFileSync(path.join(rootDir, relative), "utf8"));
   return resolveCorpusPins(readJson("scripts/benchmarks/corpus.json"), readJson("scripts/accuracy/corpus.json"));
 }
@@ -428,18 +432,17 @@ export function discoverPinnedAnswerRoots(corpusDir, families = "", manifest = p
     .filter((corpus) => selected.includes(corpus.family))
     .map((corpus) => {
       const directory = path.resolve(corpusDir, corpus.directory ?? corpus.id);
+      const checkout = fs.realpathSync(directory);
+      const topLevel = git(directory, ["rev-parse", "--show-toplevel"]);
+      if (fs.realpathSync(topLevel) !== checkout)
+        throw new Error(`${corpus.id}: ${directory} is not a Git checkout root.`);
       const revision = git(directory, ["rev-parse", "HEAD"]);
       if (revision !== corpus.commit)
-        throw new Error(`${corpus.id}: expected pinned commit ${corpus.commit}, found ${revision}.`);
-      try {
-        git(directory, ["diff", "--quiet", "HEAD", "--"]);
-      } catch (error) {
-        if (error.status === 1)
-          throw new Error(`${corpus.id}: tracked inputs differ from pinned commit ${corpus.commit}.`, { cause: error });
-        throw error;
-      }
+        throw new Error(`${corpus.id}: expected pinned commit ${corpus.commit}, found ${revision} in ${directory}.`);
+      if (git(directory, ["status", "--porcelain", "--untracked-files=no"]))
+        throw new Error(`${corpus.id}: tracked inputs differ from pinned commit ${corpus.commit} in ${directory}.`);
       if (git(directory, ["ls-files", "--others", "--exclude-standard"]))
-        throw new Error(`${corpus.id}: untracked inputs would change the pinned corpus.`);
+        throw new Error(`${corpus.id}: untracked inputs would change the pinned corpus in ${directory}.`);
       return {
         name: corpus.id,
         description: `${corpus.id}@${corpus.commit}`,
