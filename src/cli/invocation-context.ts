@@ -12,7 +12,7 @@ import {
 } from "../util/paths.js";
 import type { ProjectFileDiscoveryOptions } from "../util/project-files.js";
 import { createCliProgressHandler, exitCli, getCwd, writeStderrLine } from "./context.js";
-import { parseCacheModeOption, parseOptionalNonNegativeIntegerOption, type ParsedCliArgs } from "./options.js";
+import { parseCliCacheOptions, parseOptionalNonNegativeIntegerOption, type ParsedCliArgs } from "./options.js";
 import type { CliProgressPolicy } from "./progress.js";
 import {
   assertValidIncludeRoots,
@@ -207,7 +207,7 @@ export function createCliBaseContext(command: string, parsed: ParsedCliArgs): Cl
 
 /** Load config, merge discovery options, resolve include roots, and wire file resolution. */
 export async function loadCliProjectContext(base: CliBaseContext): Promise<CliProjectContext> {
-  const { command, parsed, getOpt, hasFlag, projectRootFs } = base;
+  const { command, parsed, getOpt, projectRootFs } = base;
   const {
     cliGlobDiscoveryOptions,
     activeCliRootGlobDiscoveryOptions,
@@ -480,18 +480,13 @@ export async function loadCliProjectContext(base: CliBaseContext): Promise<CliPr
   };
 
   const buildAgentOptions = (): BuildOptions => {
-    const cache = parseCacheModeOption(getOpt("--cache"));
     const threads = parseOptionalNonNegativeIntegerOption(getOpt("--threads"), "--threads");
-    const cacheDir = getOpt("--cache-dir");
     return {
       ...(base.progressHandler ? { onProgress: base.progressHandler } : {}),
       discovery: discoveryOptions,
       ...(config.languages?.extensions ? { languageExtensions: config.languages.extensions } : {}),
-      ...(cache !== undefined ? { cache } : {}),
-      ...(cacheDir ? { cacheDir } : {}),
+      ...parseCliCacheOptions(base),
       ...(config.cache?.location ? { cacheLocation: config.cache.location } : {}),
-      ...(hasFlag("--cache-strict") ? { cacheStrict: true } : {}),
-      ...(hasFlag("--cache-verify") ? { cacheVerify: true } : {}),
       ...(hasGraphOverrides ? { graph: base.buildGraphOptions() } : {}),
       ...(threads !== undefined ? { threads } : {}),
       ...base.workerOpts,

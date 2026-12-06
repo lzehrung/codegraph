@@ -304,15 +304,21 @@ describe("graph/index schema split (C3)", () => {
     expect(() => validateCliArgs("graph", parseCliArgs("graph", [flag]))).toThrow(`Unknown option for graph: ${flag}`);
   });
 
-  it("both graph and index still accept every shared build flag/option", () => {
+  it("keeps shared cache flags for index and index-backed graph modes", () => {
     const shared = ["--cache-strict", "--cache-verify", "--no-gitignore"];
     for (const flag of shared) {
-      expect(() => validateCliArgs("graph", parseCliArgs("graph", [flag]))).not.toThrow();
+      expect(() => validateCliArgs("graph", parseCliArgs("graph", ["--symbols", flag]))).not.toThrow();
       expect(() => validateCliArgs("index", parseCliArgs("index", [flag]))).not.toThrow();
     }
-    for (const option of ["--cache", "--threads", "--cache-dir"]) {
-      expect(() => validateCliArgs("graph", parseCliArgs("graph", [option, "1"]))).not.toThrow();
-      expect(() => validateCliArgs("index", parseCliArgs("index", [option, "1"]))).not.toThrow();
+    const options = [
+      ["--cache", "disk"],
+      ["--threads", "1"],
+      ["--cache-dir", "cache"],
+    ];
+    for (const args of options) {
+      expect(() => validateCliArgs("graph", parseCliArgs("graph", ["--symbols", ...args]))).not.toThrow();
+      expect(() => validateCliArgs("graph", parseCliArgs("graph", ["--cache-verify", ...args]))).not.toThrow();
+      expect(() => validateCliArgs("index", parseCliArgs("index", args))).not.toThrow();
     }
   });
 });

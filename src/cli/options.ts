@@ -1,5 +1,12 @@
 export type CacheModeOption = "off" | "memory" | "disk";
 
+export type CliCacheOptions = {
+  cache?: CacheModeOption;
+  cacheDir?: string;
+  cacheStrict?: true;
+  cacheVerify: boolean;
+};
+
 export type ParsedCliArgs = {
   positionals: string[];
   flags: Set<string>;
@@ -118,9 +125,9 @@ type CliCommandSchema = {
   positionals: CliPositionalPolicy;
 };
 
-const SHARED_BUILD_FLAGS = [
-  "--cache-strict",
-  "--cache-verify",
+const CACHE_FLAGS = ["--cache-strict", "--cache-verify"];
+const CACHE_OPTIONS = ["--cache", "--cache-dir"];
+const UNCACHED_BUILD_FLAGS = [
   "--progress",
   "--no-progress",
   "--workers",
@@ -128,15 +135,21 @@ const SHARED_BUILD_FLAGS = [
   "--resolve-node-modules",
   "--dynamic-import-heuristics",
 ];
-const SHARED_BUILD_OPTIONS = [
-  "--root",
-  "--threads",
-  "--cache",
-  "--cache-dir",
-  "--include-glob",
-  "--ignore-glob",
-  "--resolution-hint",
-];
+const UNCACHED_BUILD_OPTIONS = ["--root", "--threads", "--include-glob", "--ignore-glob", "--resolution-hint"];
+const SHARED_BUILD_FLAGS = [...CACHE_FLAGS, ...UNCACHED_BUILD_FLAGS];
+const SHARED_BUILD_OPTIONS = [...CACHE_OPTIONS, ...UNCACHED_BUILD_OPTIONS];
+const GRAPH_SYMBOL_FLAGS = ["--symbols", "--symbols-only", "--symbols-detailed"];
+
+export function hasGraphSymbolFlag(hasFlag: (name: string) => boolean): boolean {
+  return GRAPH_SYMBOL_FLAGS.some(hasFlag);
+}
+
+export function getExplicitCacheOption(parsed: ParsedCliArgs): string | undefined {
+  return (
+    CACHE_FLAGS.find((flag) => parsed.flags.has(flag)) ?? CACHE_OPTIONS.find((option) => parsed.options.has(option))
+  );
+}
+
 // Lifecycle commands (init/status/sync) always warm/read the disk cache and never honor an
 // explicit --cache override, so --cache is intentionally excluded here to keep the CLI
 // contract truthful.
@@ -168,10 +181,8 @@ function graphCommandSchema(positionals: CliPositionalPolicy): CliCommandSchema 
       "--sql-artifacts",
       "--stable",
       "--stdout",
-      "--symbols",
-      "--symbols-detailed",
+      ...GRAPH_SYMBOL_FLAGS,
       "--symbols-detailed-members-only",
-      "--symbols-only",
     ],
     [
       ...SHARED_BUILD_OPTIONS,
@@ -265,9 +276,9 @@ const CLI_COMMAND_SCHEMAS = new Map<string, CliCommandSchema>([
   [
     "drift",
     commandSchema(
-      [...SHARED_BUILD_FLAGS, ...JSON_OUTPUT_FLAGS],
+      [...UNCACHED_BUILD_FLAGS, ...JSON_OUTPUT_FLAGS],
       [
-        ...SHARED_BUILD_OPTIONS,
+        ...UNCACHED_BUILD_OPTIONS,
         "--base",
         "--base-artifact",
         "--fail-on",
@@ -883,6 +894,39 @@ export function validateCliArgs(command: string, parsed: ParsedCliArgs): void {
         "graph output selectors are mutually exclusive: choose one of --json, --dot, --mermaid, or --sqlite (alias: --db).",
       );
     }
+    const cacheOption = getExplicitCacheOption(parsed);
+    if (cacheOption) {
+      const sqlitePath = parsed.options.get("--sqlite")?.at(-1) ?? parsed.options.get("--db")?.at(-1);
+      const usesIndex =
+        sqlitePath || parsed.flags.has("--cache-verify") || hasGraphSymbolFlag((flag) => parsed.flags.has(flag));
+      if (!usesIndex) {
+        throw new Error(
+          `${cacheOption} for graph requires --symbols, --symbols-only, --symbols-detailed, --sqlite, or --cache-verify.`,
+        );
+      }
+    }
+  }
+
+  if (command === "file" && !parsed.flags.has("--include-graph-context")) {
+    const cacheOption = getExplicitCacheOption(parsed);
+    if (cacheOption) throw new Error(`${cacheOption} for file requires --include-graph-context.`);
+  }
+
+  if (command === "search" && parsed.options.get("--mode")?.at(-1) === "path" && !parsed.options.has("--from")) {
+    // This mode can use the manifest to list files, but it does not build or verify an index.
+    const usesCacheMode = parsed.options.has("--cache");
+    if (usesCacheMode || parsed.flags.has("--cache-verify")) {
+      const option = usesCacheMode ? "--cache" : "--cache-verify";
+      throw new Error(`${option} for search --mode path requires --from.`);
+    }
+  }
+
+  if (
+    command === "graph-delta" &&
+    parsed.flags.has("--cache-verify") &&
+    parsed.options.get("--cache")?.at(-1) !== "disk"
+  ) {
+    throw new Error("--cache-verify for graph-delta requires --cache disk.");
   }
 
   if (command === "impact" && parsed.flags.has("--json") && parsed.flags.has("--mermaid")) {
@@ -918,6 +962,24 @@ export function parseCacheModeOption(rawValue: string | undefined): CacheModeOpt
     return rawValue;
   }
   throw new Error(`Invalid --cache value "${rawValue}". Expected one of: off, memory, disk.`);
+}
+
+export function parseCliCacheOptions(
+  context: {
+    getOpt: (name: string) => string | undefined;
+    hasFlag: (name: string) => boolean;
+  },
+  defaultCache?: CacheModeOption,
+): CliCacheOptions {
+  const cache = parseCacheModeOption(context.getOpt("--cache")) ?? defaultCache;
+  const cacheDir = context.getOpt("--cache-dir");
+  return {
+    ...(cache ? { cache } : {}),
+    ...(cacheDir ? { cacheDir } : {}),
+    // The default trusts Git's change detection and hashes files that have no Git signature.
+    ...(context.hasFlag("--cache-strict") ? { cacheStrict: true } : {}),
+    cacheVerify: context.hasFlag("--cache-verify"),
+  };
 }
 
 const STRICT_INTEGER_PATTERN = /^-?\d+$/;

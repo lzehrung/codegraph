@@ -7,7 +7,7 @@ import type { LanguageExtensionMap } from "../languages.js";
 import type { ProjectFileDiscoveryOptions } from "../util/project-files.js";
 import type { CommandReport } from "./context.js";
 import { compactModuleLocals } from "./module-locals.js";
-import { parseCacheModeOption, parseNonNegativeIntegerOption } from "./options.js";
+import { parseCliCacheOptions, parseNonNegativeIntegerOption } from "./options.js";
 import { writeCliOutput } from "./pretty.js";
 
 type IndexPrettyOutput = {
@@ -84,11 +84,7 @@ export async function handleIndexCommand(context: IndexCommandContext): Promise<
     }
   }
   const threads = parseNonNegativeIntegerOption(context.getOpt("--threads"), "--threads", 0);
-  const cache = parseCacheModeOption(context.getOpt("--cache"));
-  const cacheDir = context.getOpt("--cache-dir");
-  const cacheStrict = context.hasFlag("--cache-strict");
   const full = context.hasFlag("--json") || context.hasFlag("--full");
-  const cacheVerify = context.hasFlag("--cache-verify");
 
   // Always populated (not gated behind --report/--verbose) so a plain `index`
   // run can detect and surface files native analysis skipped (for example
@@ -106,11 +102,8 @@ export async function handleIndexCommand(context: IndexCommandContext): Promise<
     discovery: context.discoveryOptions,
     ...(context.languageExtensions ? { languageExtensions: context.languageExtensions } : {}),
     ...context.workerOpts,
-    ...(cacheDir ? { cacheDir } : {}),
+    ...parseCliCacheOptions(context, "disk"),
     ...(context.cacheLocation ? { cacheLocation: context.cacheLocation } : {}),
-    cache: cache ?? "disk",
-    cacheStrict,
-    cacheVerify,
     ...(context.graphOptions ? { graph: context.graphOptions } : {}),
     report: indexReport,
   };

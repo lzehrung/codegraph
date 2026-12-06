@@ -26,10 +26,11 @@ import { type ProjectFileDiscoveryOptions } from "../util/project-files.js";
 import {
   parseImpactScopeOption,
   parseRefContextOption,
-  parseCacheModeOption,
+  parseCliCacheOptions,
   parseOptionalNonNegativeIntegerOption,
   parseOptionalPositiveIntegerOption,
   parsePositiveIntegerOption,
+  type CliCacheOptions,
 } from "./options.js";
 import { exitWithError } from "./context.js";
 import { changedFilesWithSimilaritySources, duplicateSimilarityHintsFromChanges } from "./duplicate-similarity.js";
@@ -43,10 +44,6 @@ type ImpactOptionsBuilder = Partial<ImpactOptions> & {
   repo?: string;
   diffText?: string;
   threads?: number;
-  cache?: BuildOptions["cache"];
-  cacheDir?: string;
-  cacheStrict?: boolean;
-  cacheVerify?: boolean;
 };
 
 export type ImpactCommandContext = {
@@ -330,14 +327,6 @@ function applyAnalysisOptions(context: ImpactCommandContext, options: ImpactOpti
   const threads = parseOptionalNonNegativeIntegerOption(threadsRaw, "--threads");
   if (threads !== undefined) options.threads = threads;
 
-  const cache = parseCacheModeOption(context.getOpt("--cache"));
-  if (cache !== undefined) options.cache = cache;
-
-  const cacheDir = context.getOpt("--cache-dir");
-  if (cacheDir) options.cacheDir = cacheDir;
-
-  if (context.hasFlag("--cache-strict")) options.cacheStrict = true;
-  if (context.hasFlag("--cache-verify")) options.cacheVerify = true;
   if (context.hasFlag("--compact")) options.compact = true;
 
   const maxRefs = context.getOpt("--max-refs");
@@ -427,23 +416,19 @@ function applyAnalysisOptions(context: ImpactCommandContext, options: ImpactOpti
 function buildIndexOptions(
   context: ImpactCommandContext,
   options: ImpactOptionsBuilder,
+  cacheOptions: CliCacheOptions,
   analysisOptions: { keepParsedForDuplicates?: boolean } = {},
 ): LoadCurrentProjectIndexOptions {
-  const explicitCache =
-    options.cache === "off" || options.cache === "memory" || options.cache === "disk" ? options.cache : undefined;
   const keepParsedForDuplicates = analysisOptions.keepParsedForDuplicates ?? false;
   const keepParsed = options.refContext !== undefined || keepParsedForDuplicates;
   const indexOpts: LoadCurrentProjectIndexOptions = {
     threads: options.threads ?? 0,
     discovery: context.discoveryOptions,
     onProgress: context.progressHandler,
-    ...(explicitCache ? { cache: explicitCache } : {}),
+    ...cacheOptions,
     ...(keepParsed ? { keepParsed } : {}),
     ...context.workerOpts,
-    ...(options.cacheDir ? { cacheDir: options.cacheDir } : {}),
     ...(context.cacheLocation ? { cacheLocation: context.cacheLocation } : {}),
-    ...(options.cacheStrict ? { cacheStrict: true } : {}),
-    ...(options.cacheVerify ? { cacheVerify: true } : {}),
   };
   if (context.graphOptions) {
     indexOpts.graph = context.graphOptions;
@@ -534,6 +519,7 @@ function formatPrettyImpactReport(impactReport: ImpactReport, duplicateSummary?:
 export async function handleImpactCommand(context: ImpactCommandContext): Promise<void> {
   const options = buildDiffProviderOptions(context);
   await hydrateDiffProviderOptions(context, options);
+  const cacheOptions = parseCliCacheOptions(context);
   applyAnalysisOptions(context, options);
 
   const mermaid = context.hasFlag("--mermaid");
@@ -544,7 +530,9 @@ export async function handleImpactCommand(context: ImpactCommandContext): Promis
     const duplicateScope =
       pretty && !mermaid ? parseDuplicateLeadScope(context.getOpt("--duplicates"), "changed") : "off";
     const buildReport: BuildReport = { timings: {} };
-    const indexOptions = buildIndexOptions(context, options, { keepParsedForDuplicates: duplicateScope !== "off" });
+    const indexOptions = buildIndexOptions(context, options, cacheOptions, {
+      keepParsedForDuplicates: duplicateScope !== "off",
+    });
     indexOptions.report = buildReport;
     const index = await loadCurrentProjectIndex({
       root: context.projectRootFs,

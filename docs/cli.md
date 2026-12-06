@@ -50,7 +50,9 @@ Current-state, index-backed commands validate freshness automatically. The first
 
 `codegraph index` and `codegraph sync` prewarm or repair the cache; they are not prerequisites for `deps`, `refs`, `inspect`, `impact`, `review`, or any other current-state query. `codegraph init` is optional lifecycle metadata plus cache warmup; query commands do not require `.codegraph/manifest.json`. [Caching and graphs](./caching-and-graphs.md#cache-by-command) lists the default cache mode of each command, the `--cache`, `--cache-dir`, `--cache-strict`, and `--cache-verify` flags, what each command reads and writes, and what makes the cache stale.
 
-`init`, `status`, and `sync` do not accept `--cache`. `status` also rejects `--cache-verify`, `--progress`, `--no-progress`, `--workers`, and `--threads`, because it builds no index.
+CLI index builds use the same cache validation by default. They use Git's change detection for tracked files and hash files that have no Git signature. Use `--cache-strict` to bypass Git's change detection, and `--cache-verify` to recheck disk-cache file signatures before reuse.
+
+`init`, `status`, and `sync` do not accept `--cache`. `status` also rejects `--cache-verify`, `--progress`, `--no-progress`, `--workers`, and `--threads`, because it builds no index. `graph-delta --cache-verify` requires `--cache disk`.
 
 Keep `--root` stable for repeat queries. Use `--progress` for immediate redirected progress logs, `--no-progress` to suppress feedback, and `codegraph doctor` or `--report` when backend or cache behavior needs diagnosis.
 
@@ -173,9 +175,11 @@ codegraph inspect ./src --report --report-file inspect.report.json
 codegraph orient --report --report-file orient.report.json
 ```
 
+Plain `graph` builds the file dependency graph without a cache. Use `--symbols`, `--symbols-only`, `--symbols-detailed`, `--sqlite`, or `--cache-verify` to build it from the index and use cache flags. `cycles` accepts cache flags for a whole-project query, not with positional scan roots.
+
 `--dynamic-import-heuristics` runs shared language adapters and adds heuristic dependency edges for statically reducible loader calls. For Python, it recognizes module strings passed to `importlib.import_module(...)`, direct `__import__(...)`, and aliases declared by `import importlib as ...` or `from importlib import import_module as ...`; the JS and TypeScript adapters also run inside embedded script blocks. These edges report heuristic resolution with confidence `0.7`. Computed module names, alias assignment flow, name reassignment, Python's `package=` argument, and `__import__` relative `level=` semantics are not modeled; a leading-dot `importlib.import_module(...)` string uses the importing file's existing package-relative resolution.
 
-`inspect` emits bounded hotspots, unresolved imports, and cycles. Add `--duplicates` to include a bounded high-confidence duplicate summary; run the recommended `duplicates` command for full grouped JSON.
+`inspect` emits bounded hotspots, unresolved imports, and cycles. Add `--duplicates` to include a bounded high-confidence duplicate summary. Both `inspect` and `hotspots` support `--cache-strict` and `--cache-verify` for their index builds.
 
 Graph, index, search, inspect, orient, and review reports include `backend.native.byLanguage` so native usage and skipped files remain visible per language. Build reports also include `backend.parser` when syntax-tree backend degradation leaves files without parser context. Native skip and failure reasons include `sourceTooLarge` and `queryFailure`; `graph.fallbackImportExtraction` is removed. Search and inspect timing reports contain command totals and the underlying index build report without changing normal stdout. Review JSON reports `diagnostics.symbolMappingParseFailures`, `diagnostics.missingFiles`, `changedFiles[].status` as `updated`, `deleted`, or `missing`, and `sqlContext` when changed SQL files or changed SQL literals make SQL artifact facts relevant.
 
@@ -304,6 +308,8 @@ Use `--kind <kind,...>`, `--exported`, `--include-imports`, `--file-glob <projec
 Terraform declarations use their own kinds: managed resources are `resource`, data sources are `data`, module calls are `module`, outputs are `output`, and input variables and `locals` attributes are `variable`. `goto` and `refs` follow `var.`, `local.`, `module.`, data source, and resource references within a module directory, module outputs, and module call arguments; `partial` reference coverage marks uses Codegraph cannot prove, such as a whole `module.<name>` value. See [Language parity](./language-parity.md#terraform) for limits.
 
 `search --no-snippets` keeps ranked matches and metadata while omitting source snippets from each result. This is useful when a caller needs handles and paths but will fetch bounded live source separately with `file`.
+
+`search --mode path` without `--from` lists files instead of building the index. It accepts `--cache-dir` and `--cache-strict` for file discovery, but rejects `--cache` and `--cache-verify`.
 
 Structured results include `schemaVersion`, root and analysis metadata, freshness, effective limits, omission counts, the normalized query, total candidates, and deterministic project-relative symbols. Resolvable named/default import aliases keep their binding location but carry a handle for the declaration; namespace/star aliases, unresolved aliases, and failed import scans are reported under `omittedCounts`.
 
@@ -475,7 +481,7 @@ codegraph viewer --root . --port 4173 --print-url
 
 Without `--graph`, each UI load or reload builds the current project graph through the automatically validated `.codegraph/cache/index-v1` index; `init`, `index`, and exported JSON are not prerequisites. An explicit `--graph` is served through the same `/graph.json` route, and manual upload remains available. The viewer loads Sigma, Graphology, and ForceAtlas2 from bundled `src/viewer/vendor/` assets, so the UI stays offline and self-contained once codegraph is installed.
 
-`review`, `goto`, `refs`, `dumpmod`, `deps`, `rdeps`, `path`, `cycles`, `unresolved`, `apisurface`, `inspect`, `hotspots`, `duplicates`, `impact`, and `affected` load current repository state through one shared policy: they validate the on-disk manifest, reuse it when inputs are unchanged, and update incrementally otherwise. Review and impact diff selectors (`--base`, `--head`, and `--changed-since`) choose changed files but do not narrow index freshness; pass `--cache off` for an exhaustive uncached rebuild, or `--cache memory|disk` to select a cache explicitly.
+`review`, `goto`, `refs`, `dumpmod`, `deps`, `rdeps`, `path`, whole-project `cycles`, `unresolved`, `apisurface`, `inspect`, `hotspots`, `duplicates`, `impact`, and `affected` validate the on-disk manifest before reuse and update incrementally when inputs change. Review and impact diff selectors (`--base`, `--head`, and `--changed-since`) choose changed files but do not narrow index freshness. Use `--cache off` to build without a cache, or `--cache memory|disk` to select a cache.
 
 `duplicates` emits one-line triage summaries by default, or grouped exact, renamed, near, and weak clone candidates as JSON with `--json`.
 
@@ -547,7 +553,7 @@ Short JSON shape:
 - `totalLines` counts the complete live file, not only the returned prefix. Follow `page.nextOffset` when present; an offset beyond the end returns empty `content` and `text` while retaining the exact total, and pretty output says `Lines: none at offset <offset> of <totalLines>`.
 - `content` uses `lineFormat: "number-tab-line"`: an unpadded decimal line number, one tab, then the source line. `text` contains the same selected source lines without number prefixes.
 - A trailing newline creates a final numbered empty line. For example, `alpha\nbeta\n` has `totalLines: 3`, and its last `content` line is `3\t`.
-- `--include-graph-context` is explicit opt-in and adds up to 100 direct `usedBy` paths, imports, and symbols. Plain file reads do not build or consult the index; `freshness` describes indexed context separately and never changes the live bytes returned.
+- `--include-graph-context` adds up to 100 direct `usedBy` paths, imports, and symbols, and enables the index cache flags. Plain file reads reject cache flags. `freshness` describes indexed context separately and never changes the live bytes returned.
 - Within the 16 MiB input limit, ordinary file reads and structural summaries for recognized environment, authentication, and credential text configs validate the full raw stream, rejecting known binary extensions, NUL bytes, and malformed or incomplete UTF-8 before returning bounded content or extracting bounded keys. Default key-material summaries instead use file metadata, may report size, and do not read raw secret bytes; `--allow-sensitive` requests raw values but does not bypass the input-size, binary, NUL, or UTF-8 guards, so `.p12` and `.pfx` bundles summarize by default and reject raw access. For text-config summaries, `truncated` reports an incomplete bounded structural scan.
 
 The JSON response fields are `schemaVersion`, `file`, effective `offset` and `limit`, exact `totalLines`, numbered `content`, `lineFormat`, unnumbered `text`, `truncated`, and `freshness`. Optional fields are `page: { nextOffset }`, `graphContext: { usedBy, imports, symbols }`, and `sensitive: { kind, redacted, allowSensitiveRequired }`.
@@ -800,6 +806,7 @@ codegraph drift --base-artifact ./baseline/codegraph-out --head . --json
 ```
 
 `drift` compares architecture signals, not runtime behavior, compiler diagnostics, or style.
+It does not use a cache and rejects `--cache`, `--cache-dir`, `--cache-strict`, and `--cache-verify` with exit status `2`.
 
 - `--graph-edges full|summary|off` controls whether graph-edge churn is emitted per edge, summarized by source file, or suppressed.
 - An edge that flips between type-only and runtime (for example `import type` becoming a runtime import) is reported as a `graph-edge-type-changed` finding (warning when an edge gains runtime weight, info when it becomes type-only) rather than as an add/remove pair.

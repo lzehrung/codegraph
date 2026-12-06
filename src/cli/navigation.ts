@@ -18,7 +18,7 @@ import { fileIdentityKey, toProjectDisplayPath } from "../util/paths.js";
 import { type ProjectFileDiscoveryOptions } from "../util/project-files.js";
 import {
   getCliCommandUsage,
-  parseCacheModeOption,
+  parseCliCacheOptions,
   parseNonNegativeIntegerOption,
   parsePositiveIntegerOption,
 } from "./options.js";
@@ -48,17 +48,12 @@ export type NavigationCommandContext = {
 // Current repository state: validate the on-disk index automatically and reuse it when
 // inputs are unchanged. Pass --cache off to opt out of persisted reuse for one invocation.
 function indexOptions(context: NavigationCommandContext): LoadCurrentProjectIndexOptions {
-  const cache = parseCacheModeOption(context.getOpt("--cache"));
-  const cacheDir = context.getOpt("--cache-dir");
   return {
     onProgress: context.progressHandler,
     discovery: context.discoveryOptions,
     ...(context.languageExtensions ? { languageExtensions: context.languageExtensions } : {}),
-    ...(cache ? { cache } : {}),
-    ...(cacheDir ? { cacheDir } : {}),
+    ...parseCliCacheOptions(context),
     ...(context.cacheLocation ? { cacheLocation: context.cacheLocation } : {}),
-    ...(context.hasFlag("--cache-strict") ? { cacheStrict: true } : {}),
-    ...(context.hasFlag("--cache-verify") ? { cacheVerify: true } : {}),
     ...context.workerOpts,
   };
 }

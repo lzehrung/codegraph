@@ -24,7 +24,8 @@ import { writeJsonAsLines, writeJsonFileInChunks } from "../util/json-chunks.js"
 import { type ProjectFileDiscoveryOptions } from "../util/project-files.js";
 import { type CommandReport } from "./context.js";
 import {
-  parseCacheModeOption,
+  hasGraphSymbolFlag,
+  parseCliCacheOptions,
   parseNonNegativeIntegerOption,
   parseOptionalNonNegativeIntegerOption,
   parseSymbolGraphScopeOption,
@@ -47,10 +48,6 @@ export type CompactSymbolProjection = {
   symbolEdges: CompactSymbolEdge[];
   symbolIdIndex: string[];
 };
-
-function resolveGraphCacheMode(cache: BuildOptions["cache"]): Exclude<BuildOptions["cache"], undefined> {
-  return cache ?? "disk";
-}
 
 export type GraphCommandContext = {
   projectRootFs: string;
@@ -228,20 +225,14 @@ export async function handleGraphCommand(context: GraphCommandContext): Promise<
   if (commandReport) {
     commandReport.timings.resolveFilesMs = Math.round(performance.now() - resolveStart);
   }
-  const hasExplicitSymbolFlag =
-    context.hasFlag("--symbols") || context.hasFlag("--symbols-only") || context.hasFlag("--symbols-detailed");
+  const wantSymbols = hasGraphSymbolFlag(context.hasFlag);
   const outputArg = context.getOpt("--output") ?? context.getOpt("--out");
   const sqliteArg = context.getOpt("--sqlite") ?? context.getOpt("--db");
   const stderrArg = context.getOpt("--stderr-file");
-  const wantSymbols = hasExplicitSymbolFlag;
   const detailedSymbols = context.hasFlag("--symbols-detailed");
   const threads = parseNonNegativeIntegerOption(context.getOpt("--threads"), "--threads", 0);
-  const cache = parseCacheModeOption(context.getOpt("--cache"));
-  const cacheStrict = context.hasFlag("--cache-strict");
-  const cacheVerify = context.hasFlag("--cache-verify");
-  const cacheDir = context.getOpt("--cache-dir");
-  const cacheDirOptions: Pick<BuildOptions, "cacheDir" | "cacheLocation"> = {
-    ...(cacheDir ? { cacheDir } : {}),
+  const cacheOptions = {
+    ...parseCliCacheOptions(context, "disk"),
     ...(context.cacheLocation ? { cacheLocation: context.cacheLocation } : {}),
   };
   const languageExtensionOptions: Pick<BuildOptions, "languageExtensions"> = context.languageExtensions
@@ -265,7 +256,6 @@ export async function handleGraphCommand(context: GraphCommandContext): Promise<
       ? normalizePath(resolveFilePathFromRoot(context.cwd(), outputArg))
       : undefined;
   const sqliteFile = sqliteArg ? normalizePath(resolveFilePathFromRoot(context.cwd(), sqliteArg)) : undefined;
-  const effectiveCache = resolveGraphCacheMode(cache);
   if (stderrArg) {
     context.setStderrFilePath(normalizePath(resolveFilePathFromRoot(context.cwd(), stderrArg)));
   } else {
@@ -321,11 +311,8 @@ export async function handleGraphCommand(context: GraphCommandContext): Promise<
           threads,
           discovery: context.discoveryOptions,
           ...context.workerOpts,
-          ...cacheDirOptions,
+          ...cacheOptions,
           ...languageExtensionOptions,
-          cache: effectiveCache,
-          cacheStrict,
-          cacheVerify,
           files: changedSet.existingFiles,
           ...(context.gitBase ? { gitBase: context.gitBase } : {}),
           ...(context.gitHead ? { gitHead: context.gitHead } : {}),
@@ -338,11 +325,8 @@ export async function handleGraphCommand(context: GraphCommandContext): Promise<
           threads,
           discovery: context.discoveryOptions,
           ...context.workerOpts,
-          ...cacheDirOptions,
+          ...cacheOptions,
           ...languageExtensionOptions,
-          cache: effectiveCache,
-          cacheStrict,
-          cacheVerify,
           graph: graphOptions,
           report: indexReport,
         });
@@ -387,11 +371,8 @@ export async function handleGraphCommand(context: GraphCommandContext): Promise<
       threads,
       discovery: context.discoveryOptions,
       ...context.workerOpts,
-      ...cacheDirOptions,
+      ...cacheOptions,
       ...languageExtensionOptions,
-      cache: effectiveCache,
-      cacheStrict,
-      cacheVerify,
       graph: {
         resolveNodeModules,
         dynamicImportHeuristics,
@@ -444,17 +425,14 @@ export async function handleGraphCommand(context: GraphCommandContext): Promise<
   // A cache-verify build serves unchanged files from the module cache, so its report counts only the files it
   // parsed. The index also records how native handled the files it reused, so the summary reads both.
   let verifiedIndex: ProjectIndex | undefined;
-  if (cacheVerify) {
+  if (cacheOptions.cacheVerify) {
     verifiedIndex = await buildProjectIndexFromFiles(context.projectRootFs, files, {
       onProgress: context.progressHandler,
       threads,
       discovery: context.discoveryOptions,
       ...context.workerOpts,
-      ...cacheDirOptions,
+      ...cacheOptions,
       ...languageExtensionOptions,
-      cache: effectiveCache,
-      cacheStrict,
-      cacheVerify,
       graph: {
         resolveNodeModules,
         dynamicImportHeuristics,
