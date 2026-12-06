@@ -19,7 +19,7 @@ export const meta = {
 };
 
 // args: { task, baseline, mode?, base?, oracle?,
-//         maxRounds?, fullGate?, corpora?, scratch?,
+//         pinnedCorpusDir, maxRounds?, fullGate?, corpora?, scratch?,
 //         models?: { implement?, review? }, adapters?: { implement?, review? } }
 const TEXT = { type: "string" };
 const TEXTS = { type: "array", items: TEXT };
@@ -212,6 +212,7 @@ async function review() {
     goals: `${task}\n\nReproduction findings:\n${JSON.stringify(reproduction.items)}\nPreserved base behavior:\n${JSON.stringify(reproduction.preservedBehavior)}`,
     mode: reviewMode,
     corpora: reproduction.corpora,
+    pinnedCorpusDir,
     scratch: reproduction.scratch,
   };
   if (input.models?.review !== undefined)
@@ -251,6 +252,7 @@ const input = typeof args === "string" ? JSON.parse(args) : args;
 if (!input || typeof input !== "object" || Array.isArray(input)) throw new Error("Expected an args object");
 const task = requiredText(input.task, "task");
 const baseline = absolutePath(input.baseline, "baseline");
+const pinnedCorpusDir = absolutePath(input.pinnedCorpusDir, "pinnedCorpusDir");
 const base = requiredText(input.base ?? "origin/main", "base");
 const mode = input.mode ?? "fix";
 if (!["fix", "refactor"].includes(mode)) throw new Error("mode must be fix or refactor");
@@ -271,9 +273,9 @@ phase("Reproduce");
 const reproduction = await agent(
   `${safety()}
 Reproduce only; no source edits or git writes. Task: ${task}\nMode: ${mode}.
-Inputs: ${JSON.stringify({ base, baseline, corpora, scratch: input.scratch, oracle: input.oracle })}
+Inputs: ${JSON.stringify({ base, baseline, corpora, pinnedCorpusDir, scratch: input.scratch, oracle: input.oracle })}
 Resolve the source cwd and all paths absolutely. Verify baseline HEAD equals base resolved in source, baseline dist and native runtime are built/usable, the source has its prepared dependencies and built dist, and the source is a clean dedicated non-protected branch (not main, master, develop, trunk, or release/*). Save initial HEAD and branch. Do not install, rebuild baseline, or modify either checkout. Stop on a missing prerequisite rather than silently skipping task items.
-Create a unique run directory below the supplied scratch parent, or below codegraph-odw in the OS temporary directory when omitted. Resolve real paths first and reject overlap with source, baseline, or any supplied indexed corpus, including aliases. All probes and caches must stay there, outside indexed project copies.
+Create a unique run directory below the supplied scratch parent, or below codegraph-odw in the OS temporary directory when omitted. Resolve real paths first and reject overlap with source, baseline, pinnedCorpusDir, or any supplied indexed corpus, including aliases. All probes and caches must stay there, outside indexed project copies.
 Reproduce EVERY task item on baseline/dist with real consumer probes in scratch. Confirm expected semantics with the supplied oracle when present; execute its reference implementation against scratch inputs, not merely quote the instructions. Read actual syntax/API contracts. Classify each item fix | conservative | document-limit under the AGENTS.md Semantic Accuracy Bar. Give each a stable id, reproduced boolean, exact baseline output, expected semantics, oracle evidence (or explicitly not supplied), and probe paths. A conservative item is an actionable exclusion/partial-coverage correction, not a new language mechanism.
 In refactor mode, reproduced means a base behavior contract was actually recorded, not that a defect exists. Record the chosen goto/reference/coverage/graph probes and expected outputs in preservedBehavior; require npm run graph:snapshot:check to be clean on base, without changing base files. Record the resolved source, baseline, and external scratch paths for the implementation phase's concrete answer-snapshot commands. Head must reproduce the base outputs exactly.
 Return schema-validated reproduction evidence. If nothing is reproduced or every item is document-limit the workflow returns without edits. Never invent a reproduced result to enter implementation.
