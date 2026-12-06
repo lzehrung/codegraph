@@ -229,7 +229,7 @@ Default `codegraph mcp serve --root . --stdio` clients automatically reuse one c
 
 For a directory containing independent repositories, use `codegraph mcp serve --root /path/to/workspace --workspace workspace.json`. The root-confined config lists `projects: [{ "id": "app", "path": "app" }]` and optional `dependencies: [{ "from": "app", "to": "lib" }]`; each endpoint must be selected. `search` and `workspace_symbols` fan out in config order, with separate project results, freshness, pending status and omissions; other tools need `project` or a returned qualified handle/path. See [MCP workspace routing](./mcp.md#select-multiple-repositories) for limits and schema.
 
-MCP rejects an ambiguous non-Git parent before loading configuration or indexing; `--allow-parent-root` explicitly permits whole-root indexing. Discovery-budget exhaustion is an error, not a partial index. Git monorepos, initialized submodules, selected subdirectories and non-Git single projects retain their scope.
+MCP rejects an ambiguous non-Git parent before loading configuration or indexing; `--allow-parent-root` explicitly permits whole-root indexing. A filesystem root that no Git project owns is rejected without a scan. Discovery-budget exhaustion is an error, not a partial index. Git monorepos, initialized submodules, selected subdirectories and non-Git single projects retain their scope.
 
 The v2 registry stores process metadata, a non-secret `credentialId`, and, for automatic owners, `ownerIdentity`; its credential remains in the per-user Codegraph state directory, outside the project and separate from package files and compiler cache data. A v1 registry with a live process is never signaled; stop that old process manually, then start it again.
 

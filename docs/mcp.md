@@ -47,7 +47,7 @@ codegraph mcp serve --root /path/to/workspace --workspace workspace.json
 - Workspace errors retain server URLs, failure reasons and recovery instructions; absolute filesystem paths are redacted.
 - Each project uses its own configuration and the same owner as a standalone client. The router never builds a parent-root index.
 - Caller-facing root metadata stays logical, including nested `packet_get` packets and `refactor_plan` rename previews. Source text and arbitrary data are not rewritten.
-- Intentional whole-root indexing requires `--allow-parent-root`, not a workspace. Existing Git monorepos, submodules, subdirectory roots and non-Git single projects keep their scope.
+- Intentional whole-root indexing requires `--allow-parent-root`, not a workspace. Existing Git monorepos, submodules, subdirectory roots and non-Git single projects keep their scope. A filesystem root such as `E:/` or `/` that no Git project owns requires project selection without a scan.
 - Preflight limits are 128 ancestors, 512 directories, depth 16, 16,384 entries, 512 KiB of entry names and 2 seconds between I/O operations. Exhaustion reports unknown scope, not a complete inventory; these are not index-size limits.
 - Preflight checks Git markers at dependency, cache and build directories before pruning their contents. Git metadata itself stays opaque.
 
