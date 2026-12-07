@@ -40,6 +40,7 @@ import { csharpTypeOnlyName } from "../../indexer/scope-nodes.js";
 import {
   findPhpImportAlias,
   inferPhpQualifiedReferenceImportType,
+  isPhpQualifiedReferenceNode,
   phpTraitMethodIsAbstract,
   phpUnresolvedTraitMemberNames,
 } from "../../indexer/navigation-php.js";
@@ -1397,6 +1398,14 @@ export async function emitFunctionBodyEdges(
   const invokableProperties = !!receiverRules?.callablePropertyArity;
   const lambdaReceiverThis = !!receiverRules?.lambdaReceiverThis;
   const roleQualifiedImports = !!context.policy?.roleQualifiedImports;
+  const phpAliasNames = roleQualifiedImports ? new Set<string>() : undefined;
+  if (phpAliasNames) {
+    for (const binding of context.moduleEntry.imports) {
+      if (binding.kind === "named" && binding.mechanism === "php") {
+        phpAliasNames.add(foldPhpIdentifierCase(binding.local));
+      }
+    }
+  }
   // A qualified type that the JVM type-name lookup decides is a receiver only member access lookup proves, and that
   // lookup or the namespace-aware lookup decides the qualified types a construction names.
   const qualifiedConstructionReceivers = !!accessRules?.qualifiedTypeNames;
@@ -1503,13 +1512,29 @@ export async function emitFunctionBodyEdges(
       if (context.membersOnly || !isIdentifierType(context.sup, node.type)) return;
       if (namespaceScopes && context.sup.isDeclarationName(node)) return;
       const name = sliceText(node, context.source);
-      if (roleQualifiedImports) {
+      if (phpAliasNames) {
+        const parent = node.parent;
+        if (
+          isPhpQualifiedReferenceNode(parent) ||
+          (parent?.type === "namespace_name" && isPhpQualifiedReferenceNode(parent.parent))
+        ) {
+          return;
+        }
+        const qualifiedPath = isPhpQualifiedReferenceNode(node);
+        const folded = foldPhpIdentifierCase(name);
+        if (!qualifiedPath && !phpAliasNames.has(folded)) return;
         // Resolve the occurrence's namespace; a plain-name map cannot distinguish PHP roles.
         const importType = inferPhpQualifiedReferenceImportType(node) ?? "const";
-        const aliasName = importType === "const" ? name : foldPhpIdentifierCase(name);
+        const aliasName = importType === "const" ? name : folded;
         const seenKey = `${importType}:${aliasName}`;
         if (seenAliases.has(seenKey)) return;
         seenAliases.add(seenKey);
+        // Resolve the whole path once, never one of its segments as a stand-alone alias.
+        if (qualifiedPath) {
+          const qualified = context.resolveIdentifier(name, node);
+          if (qualified) recordDefEdge(context, fromId, qualified, "uses");
+          return;
+        }
         const phpImport = findPhpImportAlias(context.moduleEntry.imports, name, importType);
         if (!phpImport || typeof phpImport.resolved !== "string") return;
         const resolved = resolvePhpExportByImportType(
@@ -1938,7 +1963,8 @@ export async function emitFunctionBodyEdges(
       if (!callee) return;
       // A name whose lookup waits on an async member step (implicit `this`/`self`, C++ out-of-line
       // owners, included C/C++ declarations) settles after the walk exactly as navigation does.
-      if (isIdentifierType(context.sup, callee.type)) {
+      const phpNamespaceCall = roleQualifiedImports && isPhpQualifiedReferenceNode(callee);
+      if (!phpNamespaceCall && isIdentifierType(context.sup, callee.type)) {
         const name = sliceText(callee, context.source);
         const resolution = context.resolveName(name, callee);
         if (resolution?.status === "deferred") {

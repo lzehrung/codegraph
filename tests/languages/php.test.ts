@@ -73,6 +73,17 @@ import {
   withPhpNestedTraitProject,
 } from "../helpers/php-nested-trait-fixture.js";
 import { withPhpFiles } from "../helpers/php-project-fixture.js";
+import {
+  expectPhpQualifiedGoto,
+  expectPhpQualifiedGraphs,
+  expectPhpQualifiedReferences,
+  expectPhpQualifiedRenames,
+  expectPhpUnindexedRootedExceptionGoto,
+  expectPhpUnindexedRootedExceptionGraph,
+  expectPhpUnindexedRootedExceptionReferences,
+  PHP_QUALIFIED_NAME_CASES,
+  PHP_QUALIFIED_NAME_FILES,
+} from "../helpers/php-qualified-name-fixture.js";
 
 const definition: LanguageTestDefinition = {
   id: "php",
@@ -1432,6 +1443,129 @@ describe("PHP parent:: member navigation", () => {
     } finally {
       await rm(root, { recursive: true, force: true });
     }
+  });
+});
+
+describe("PHP qualified name aliases", () => {
+  it.each(PHP_QUALIFIED_NAME_CASES)("keeps $spelling separate from its imported suffix", async (test) => {
+    await withPhpFiles(PHP_QUALIFIED_NAME_FILES, async (index, files, root) => {
+      await expectPhpQualifiedGoto(index, files, test);
+      await expectPhpQualifiedReferences(index, files, test);
+      await expectPhpQualifiedGraphs(index, files, [test]);
+      await expectPhpQualifiedRenames(root, test);
+    });
+  });
+
+  it("excludes unindexed rooted exceptions from a same-named import", async () => {
+    await withPhpFiles(PHP_QUALIFIED_NAME_FILES, async (index, files) => {
+      await expectPhpUnindexedRootedExceptionGoto(index, files);
+      await expectPhpUnindexedRootedExceptionReferences(index, files);
+      await expectPhpUnindexedRootedExceptionGraph(index, files);
+    });
+  });
+
+  it.each(["braced", "semicolon"])("keeps identically spelled prefixes local to each %s namespace", async (form) => {
+    const braced = form === "braced";
+    const consumer = [
+      "<?php",
+      braced ? "namespace Consumer {" : "namespace One;",
+      "  use Lib as P;",
+      "  function first() { return P\\Calls\\helper(); }",
+      "  function accepts($value) { return $value instanceof \\Vendor\\Thing || $value instanceof P\\Models\\Item; }",
+      "  function makeExternal() { return new \\Vendor\\Thing(); }",
+      braced ? "}" : "",
+      braced ? "namespace Consumer {" : "namespace Two;",
+      "  use Other as P;",
+      "  function second() { return P\\Calls\\helper(); }",
+      braced ? "}" : "",
+    ];
+    await withPhpFiles(
+      {
+        "Use.php": consumer.join("\n"),
+        "LeftFunctions.php": "<?php namespace Lib\\Calls; function helper() { return 1; }",
+        "Item.php": "<?php namespace Lib\\Models; class Item {}",
+        "ItemDecoy.php": "<?php namespace Lib\\Models; const Item = 1;",
+        "RightFunctions.php": "<?php namespace Other\\Calls; function helper() { return 2; }",
+      },
+      async (index, files) => {
+        const sites = [
+          [4, "helper", "LeftFunctions.php"],
+          [5, "Item", "Item.php"],
+          [10, "helper", "RightFunctions.php"],
+        ] as const;
+        for (const [line, token, file] of sites) {
+          const hit = await goToDefinition(index, {
+            file: files["Use.php"]!,
+            line,
+            column: columnOf(consumer, line, token),
+          });
+          expect(hit.status === "ok" && fileIdentityKey(hit.definition.file)).toBe(fileIdentityKey(files[file]!));
+        }
+        const graph = await buildSymbolGraphDetailed(index);
+        expect(
+          graph.edges
+            .filter((edge) => edge.label === "calls")
+            .map((edge) => [graph.nodes.get(edge.from)!.name, path.basename(graph.nodes.get(edge.to)!.file)])
+            .sort(),
+        ).toEqual([
+          ["first", "LeftFunctions.php"],
+          ["second", "RightFunctions.php"],
+        ]);
+        const consumerFile = fileIdentityKey(files["Use.php"]!);
+        const fileTargets = index.graph.edges.flatMap(({ from, to, nameOnly }) =>
+          to.type === "file" && fileIdentityKey(from) === consumerFile ? [[fileIdentityKey(to.path), nameOnly]] : [],
+        );
+        expect(fileTargets.sort()).toEqual(
+          ["Item.php", "LeftFunctions.php", "RightFunctions.php"]
+            .map((file) => [fileIdentityKey(files[file]!), true])
+            .sort(),
+        );
+        expect(
+          index.graph.edges.some(
+            ({ from, to }) =>
+              fileIdentityKey(from) === consumerFile && to.type === "external" && to.name === "\\Vendor\\Thing",
+          ),
+        ).toBe(true);
+      },
+    );
+  });
+
+  it("leaves a qualified call unresolved after repeating an identical alias in a second namespace block", async () => {
+    const consumer = [
+      "<?php",
+      "namespace One {",
+      "  use Lib as P;",
+      "  function first() { return P\\helper(); }",
+      "}",
+      "namespace Two {",
+      "  use Lib as P;",
+      "  function second() { return P\\helper(); }",
+      "}",
+    ];
+    await withPhpFiles(
+      {
+        "Use.php": consumer.join("\n"),
+        "Functions.php": "<?php namespace Lib; function helper() { return 1; }",
+      },
+      async (index, files) => {
+        const targets = await Promise.all(
+          [4, 8].map(async (line) => {
+            const hit = await goToDefinition(index, {
+              file: files["Use.php"]!,
+              line,
+              column: columnOf(consumer, line, "helper"),
+            });
+            return hit.status === "ok" ? path.basename(hit.definition.file) : hit.status;
+          }),
+        );
+        expect(targets).toEqual(["Functions.php", "not_found"]);
+        const graph = await buildSymbolGraphDetailed(index);
+        const calls = graph.edges
+          .filter(({ label }) => label === "calls")
+          .map(({ from, to }) => [graph.nodes.get(from)!.name, path.basename(graph.nodes.get(to)!.file)]);
+        expect(calls).toEqual([["first", "Functions.php"]]);
+      },
+    );
   });
 });
 

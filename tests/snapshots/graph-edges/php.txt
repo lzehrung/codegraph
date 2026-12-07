@@ -114,6 +114,7 @@ symbol composer-static-qualified-consumer.php::global_helper@import -[global_hel
 symbol composer-type-qualified-consumer.php::dev_helper@import -[dev_helper]-> autoload/dev_helper.php::dev_helper@3:10
 symbol composer-type-qualified-consumer.php::excluded_helper@import -[excluded_helper]-> classmap/Excluded/excluded_helper.php::excluded_helper@3:10
 symbol composer-type-qualified-consumer.php::global_helper@import -[global_helper]-> autoload/global_helper.php::global_helper@3:10
+symbol composer-type-qualified-consumer.php::takesService@3:10 -[uses]-> src/Domain/Service.php::Service@5:7
 symbol dev-classmap/DevSpecific.php::dev_helper@import -[dev_helper]-> autoload/dev_helper.php::dev_helper@3:10
 symbol dev-classmap/DevSpecific.php::excluded_helper@import -[excluded_helper]-> classmap/Excluded/excluded_helper.php::excluded_helper@3:10
 symbol dev-classmap/DevSpecific.php::global_helper@import -[global_helper]-> autoload/global_helper.php::global_helper@3:10

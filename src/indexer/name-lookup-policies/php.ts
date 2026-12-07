@@ -2,6 +2,7 @@
  * PHP additions to the shared name lookup order. Classes, functions, and constants occupy
  * separate namespaces, so the syntactic role of the use selects which one a name can bind.
  */
+import { sliceText } from "../../util/ast.js";
 import { getMemberAccessParts, isMemberAccessNode } from "../../util/member-access.js";
 import { findClosestBinding } from "../navigation-local.js";
 import {
@@ -9,13 +10,13 @@ import {
   getPhpQualifiedReference,
   inferPhpQualifiedReferenceImportType,
   isPhpConstantRead,
+  isPhpQualifiedReferenceNode,
 } from "../navigation-php.js";
 import { okGoToResult } from "../navigation-provenance.js";
 import {
   lookupPhpConstant,
   phpClassReferenceMatchesDefinition,
   phpReferenceRoleMatchesKind,
-  resolveIndexedPhpClassReference,
   resolvePhpExplicitImport,
   resolvePhpNamespaceSymbol,
   resolvePhpSameScopeRoleDefinition,
@@ -50,6 +51,9 @@ function resolveConstantRead(use: BareNameUse, spelling: string): NameResolution
   if (found.status === "found") {
     return okGoToResult(index, found.def, { resolution: "php-qualified", confidence: "high" });
   }
+  // A wrapper query may still reach an indexed declaration at that position (for example, a parameter default).
+  // A failed path lookup must not rule that out. Reads at the final identifier keep normal constant diagnostics.
+  if (isPhpQualifiedReferenceNode(node)) return undefined;
   return {
     status: "not_found",
     reason: found.status === "ambiguous" ? AMBIGUOUS_PHP_CONSTANT_REASON : "No matching PHP constant",
@@ -57,6 +61,12 @@ function resolveConstantRead(use: BareNameUse, spelling: string): NameResolution
 }
 
 export const phpLookupPolicy: NameLookupPolicy = {
+  lookupName({ phpImport, node, name, parsed }) {
+    if (phpImport || isPhpQualifiedReferenceNode(node)) return name;
+    const parent = node.parent;
+    return parent && isPhpQualifiedReferenceNode(parent) ? sliceText(parent, parsed.source) : name;
+  },
+
   beforeLexical(use, lookupName) {
     const { index, mod, file, node, name, scopeIndex, parsed } = use;
     const variableTypes = scopeNodesFor("php").assignmentIdentifierTypes;
@@ -71,18 +81,17 @@ export const phpLookupPolicy: NameLookupPolicy = {
     );
     if (declaration) return okGoToResult(index, declaration, { resolution: "exact", confidence: "high" });
     const access = node.parent;
-    // PHP qualified names are namespace paths, not receiver member accesses.
-    if (access && access.type !== "qualified_name" && isMemberAccessNode(parsed.sup, access)) {
+    if (access && isMemberAccessNode(parsed.sup, access)) {
       const { property } = getMemberAccessParts(parsed.sup, access);
       if (property?.startIndex === node.startIndex) {
         return { status: "not_found", reason: "No matching PHP receiver member" };
       }
     }
     const role = use.phpImportType ?? inferPhpQualifiedReferenceImportType(node) ?? "const";
-    const qualified = getPhpQualifiedReference(node, parsed.source);
+    const qualified = !use.phpImport && lookupName.includes("\\");
     const constantRead = role === "const" && isPhpConstantRead(node);
-    // An import binds an unqualified constant name; a qualified spelling names a constant of its own namespace.
-    const binding = constantRead && qualified ? null : findPhpImportAlias(mod.imports, name, role);
+    // An import token names its own `use`; a qualified use in code never binds the alias of its last segment.
+    const binding = use.phpImport ?? (qualified ? null : findPhpImportAlias(mod.imports, name, role));
     const alias = binding ? resolvePhpExplicitImport(index, binding, role) : null;
     if (alias) {
       return okGoToResult(index, alias, {
@@ -91,29 +100,29 @@ export const phpLookupPolicy: NameLookupPolicy = {
         confidence: "high",
       });
     }
-    if (constantRead && !binding) return resolveConstantRead(use, qualified ?? name);
+    if (use.phpImport) {
+      // The unresolved import cannot fall back to a symbol of its source token's spelling in the current namespace.
+      if (role === "function" && getPhpQualifiedReference(node, parsed.source)) {
+        return { status: "not_found", reason: "No matching PHP qualified function" };
+      }
+      return undefined;
+    }
+    if (constantRead && !binding) return resolveConstantRead(use, lookupName);
     if (role === "function") {
       const target = resolvePhpNamespaceSymbol(
         index,
         parsed.source,
         parsed.tree,
         node,
-        qualified ?? name,
+        lookupName,
         mod.imports,
         "function",
       );
       if (target) return okGoToResult(index, target, { resolution: "php-qualified", confidence: "high" });
-      if (qualified?.includes("\\")) return { status: "not_found", reason: "No matching PHP qualified function" };
+      if (qualified) return { status: "not_found", reason: "No matching PHP qualified function" };
     }
-    if (!isClassReference(use)) return undefined;
-    const phpClass = resolveIndexedPhpClassReference(
-      index,
-      parsed.source,
-      parsed.tree,
-      node,
-      qualified ?? lookupName,
-      mod.imports,
-    );
+    if (role !== "class") return undefined;
+    const phpClass = resolvePhpNamespaceSymbol(index, parsed.source, parsed.tree, node, lookupName, mod.imports, role);
     if (!phpClass) return undefined;
     return okGoToResult(index, phpClass, {
       via: { exportedName: phpClass.localName },
@@ -125,6 +134,7 @@ export const phpLookupPolicy: NameLookupPolicy = {
   // Scope and export fallbacks may only name this exact class, or a symbol of the use's role.
   onLocal({ use, lookupName, closestBinding }, local) {
     const { index, mod, node, parsed } = use;
+    if (use.phpImport) return { status: "not_found", reason: "No matching PHP symbol role" };
     if (isClassReference(use) && !classMatches(use, lookupName, local)) {
       return { status: "not_found", reason: "No matching PHP class" };
     }
@@ -138,6 +148,7 @@ export const phpLookupPolicy: NameLookupPolicy = {
 
   afterCrossModule({ use, lookupName }, resolved) {
     if (resolved?.status !== "ok") return undefined;
+    if (use.phpImport) return { status: "not_found", reason: "No matching PHP symbol role" };
     if (isClassReference(use) && !classMatches(use, lookupName, resolved.definition)) {
       return { status: "not_found", reason: "No matching PHP class" };
     }

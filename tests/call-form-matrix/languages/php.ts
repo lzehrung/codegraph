@@ -103,6 +103,22 @@ export const phpCells: MatrixCell[] = [
     },
   },
   {
+    id: "php/qualified-call-imported-suffix-decoy",
+    language: "php",
+    callForm: "qualified-call",
+    files: {
+      "target.php": "<?php\nnamespace Lib;\nfunction helper() { return 1; }\n",
+      "decoy.php": "<?php\nnamespace Other;\nfunction helper() { return -1; }\n",
+      "use.php":
+        "<?php\nnamespace Client;\nuse Lib as P;\nuse function Other\\helper;\nfunction run() { return P\\helper(); }\n",
+    },
+    use: { file: "use.php", line: 5, token: "helper" },
+    expected: { file: "target.php", line: 3, token: "helper" },
+    decoy: { file: "decoy.php", line: 3, token: "helper" },
+    decoyKind: "callable",
+    edge: { label: "calls", fromFile: "use.php", fromName: "run" },
+  },
+  {
     id: "php/self-member-call",
     language: "php",
     callForm: "self-member-call",
@@ -481,6 +497,22 @@ export const phpCells: MatrixCell[] = [
     use: { file: "use.php", line: 3, token: "Box" },
     expected: { file: "target.php", line: 3, token: "Box" },
     decoy: { file: "decoy.php", line: 3, token: "Box" },
+    decoyKind: "type",
+    edge: { label: "instantiates", fromFile: "use.php", fromName: "build" },
+  },
+  {
+    id: "php/alias-prefixed-construction-imported-suffix-decoy",
+    language: "php",
+    callForm: "construction",
+    files: {
+      "target.php": "<?php\nnamespace A\\Handler;\nclass X {}\n",
+      "decoy.php": "<?php\nnamespace Other;\nclass X {}\n",
+      "use.php":
+        "<?php\nnamespace Client;\nuse A\\Handler;\nuse Other\\X;\nfunction build() { return new Handler\\X(); }\n",
+    },
+    use: { file: "use.php", line: 5, token: "X" },
+    expected: { file: "target.php", line: 3, token: "X" },
+    decoy: { file: "decoy.php", line: 3, token: "X" },
     decoyKind: "type",
     edge: { label: "instantiates", fromFile: "use.php", fromName: "build" },
   },

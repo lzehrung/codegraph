@@ -132,6 +132,8 @@ export type MemberAccessRow = {
   extraTraversalTypes?: readonly string[];
   /** Node types added to the shared generic member-access list in `isMemberAccessNode`. */
   extraMemberAccessTypes?: readonly string[];
+  /** Generic member-access types that are namespace paths in this grammar instead. */
+  namespacePathTypes?: Readonly<Record<string, true>>;
   /** Extraction shapes for `getMemberAccessParts`, tried in order before the shared generic default. */
   memberAccessShapes?: readonly MemberAccessShape[];
   /** Why the language declares no shapes of its own: the shared generic default is its extraction. */
@@ -328,6 +330,7 @@ export const MEMBER_ACCESS_ROWS: Record<string, MemberAccessRow> = {
   markdown: { omittedReason: "Document format; fenced code blocks parse as their own language." },
   mdx: { omittedReason: "MDX document format; scripts parse as js/ts and templates as html." },
   php: {
+    namespacePathTypes: { qualified_name: true },
     extraMemberAccessTypes: [
       "member_call_expression",
       "nullsafe_member_call_expression",

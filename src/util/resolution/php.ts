@@ -17,6 +17,7 @@ import {
 } from "./project-symbols.js";
 import { getImportableLanguageExtensions, getImportableLanguageGlobs } from "../resolution-candidates.js";
 import { confineResolvedPath, fileIdentityKey, readUtf8WithoutBom } from "../paths.js";
+import { currentProbeCache } from "../fs-probe-cache.js";
 import { foldPhpIdentifierCase, PHP_IDENTIFIER_SOURCE } from "../identifiers.js";
 import { PHP_PACKAGE_MANIFEST_NAMES, resolveNearestManifestRoot } from "./files.js";
 import { ensureParsedContext, type ParsedFileContext } from "../../indexer/parse-context.js";
@@ -71,7 +72,7 @@ type PhpSymbolIndexEntry = {
   packageEntries: PhpPackageSymbolIndexEntry[];
 };
 
-const phpImportResolutionCache = new ProjectScanCache<string | null>();
+const phpImportResolutionCache = new ProjectScanCache<string | null | Promise<string | null>>();
 const phpSymbolIndexCache = new Map<string, PhpSymbolIndexEntry>();
 const phpProjectSymbolIndexCache = new ProjectScanCache<Promise<LanguageProjectSymbolIndex>>();
 
@@ -487,13 +488,12 @@ function tokenizePhpSource(source: string): PhpScannerToken[] {
 
 async function resolvePhpSymbolImportPath(
   projectRoot: string,
-  spec: string,
+  normalizedSpec: string,
   preferredKind?: "class" | "function" | "const",
   allowedFiles?: Set<string>,
   indexRoot?: string,
   parsedFiles?: ReadonlyMap<string, ParsedFileContext>,
 ): Promise<string | null> {
-  const normalizedSpec = spec.replace(/^\\+/, "");
   const projectIndex = await getPhpProjectSymbolIndex(indexRoot ?? projectRoot);
   const packageCandidateFiles = (packageName: string): string[] =>
     projectIndex.filesByPackage.get(foldPhpIdentifierCase(packageName)) ?? [];
@@ -544,15 +544,15 @@ async function resolvePhpSymbolImportPath(
   };
 
   const exactNamespaceFiles = packageCandidateFiles(normalizedSpec);
-  const exactNamespaceHit = await pickCandidate(exactNamespaceFiles);
-  if (exactNamespaceHit) {
-    return exactNamespaceHit;
+  if (exactNamespaceFiles.length) {
+    const exactNamespaceHit = await pickCandidate(exactNamespaceFiles);
+    if (exactNamespaceHit) return exactNamespaceHit;
   }
 
   const parts = normalizedSpec.split("\\").filter(Boolean);
   if (parts.length === 1) {
     const globalFiles = symbolCandidateFiles("", parts[0]!);
-    return await pickCandidate(globalFiles, parts[0]);
+    return globalFiles.length ? await pickCandidate(globalFiles, parts[0]) : null;
   }
 
   if (parts.length < 2) {
@@ -562,13 +562,13 @@ async function resolvePhpSymbolImportPath(
   const importedName = parts[parts.length - 1]!;
   const packageName = parts.slice(0, -1).join("\\");
   const symbolFiles = symbolCandidateFiles(packageName, importedName);
-  const symbolHit = await pickCandidate(symbolFiles, importedName);
-  if (symbolHit) {
-    return symbolHit;
+  if (symbolFiles.length) {
+    const symbolHit = await pickCandidate(symbolFiles, importedName);
+    if (symbolHit) return symbolHit;
   }
 
   const packageFiles = packageCandidateFiles(packageName);
-  return await pickCandidate(packageFiles, importedName);
+  return packageFiles.length ? await pickCandidate(packageFiles, importedName) : null;
 }
 
 export async function resolvePhpImportPath(
@@ -582,16 +582,40 @@ export async function resolvePhpImportPath(
   const cached = phpImportResolutionCache.get(cacheKey);
   if (cached !== undefined) return cached;
 
-  const normalizedSpec = spec.trim();
-  const isPathLike =
-    normalizedSpec.startsWith(".") || normalizedSpec.startsWith("/") || /^[A-Za-z]:[\\/]/.test(normalizedSpec);
+  const spelling = spec.trim();
+  const isPathLike = spelling.startsWith(".") || spelling.startsWith("/") || /^[A-Za-z]:[\\/]/.test(spelling);
   if (isPathLike) {
-    const fileResolved = await resolvePhpPathLikeSpecifier(projectRoot, fromFile, normalizedSpec);
+    const fileResolved = await resolvePhpPathLikeSpecifier(projectRoot, fromFile, spelling);
     phpImportResolutionCache.set(cacheKey, fileResolved);
     return fileResolved;
   }
 
-  const composerPath = await findPhpComposerPath(projectRoot, fromFile);
+  // Namespace uses and `use` declarations name the same symbol with or without a leading backslash.
+  const normalizedSpec = spelling.replace(/^\\+/, "");
+  // Named results are scoped by manifest. Within a build, find that manifest
+  // once per importing directory, even for lookups that start together.
+  const composerCacheKey = currentProbeCache() ? `composer::${projectRoot}::${path.dirname(fromFile)}` : undefined;
+  let composer = composerCacheKey ? phpImportResolutionCache.get(composerCacheKey) : undefined;
+  if (composerCacheKey && composer === undefined) {
+    const pending = findPhpComposerPath(projectRoot, fromFile).then(
+      (resolved) => {
+        if (phpImportResolutionCache.get(composerCacheKey) === pending) {
+          phpImportResolutionCache.set(composerCacheKey, resolved);
+        }
+        return resolved;
+      },
+      (error) => {
+        if (phpImportResolutionCache.get(composerCacheKey) === pending) {
+          phpImportResolutionCache.delete(composerCacheKey);
+        }
+        throw error;
+      },
+    );
+    phpImportResolutionCache.set(composerCacheKey, pending);
+    composer = pending;
+  }
+  if (composer === undefined) composer = findPhpComposerPath(projectRoot, fromFile);
+  const composerPath = composer instanceof Promise ? await composer : composer;
   const indexRoot = composerPath
     ? path.dirname(path.resolve(composerPath))
     : await resolveNearestManifestRoot(projectRoot, fromFile, PHP_PACKAGE_MANIFEST_NAMES);

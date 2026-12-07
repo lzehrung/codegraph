@@ -31,6 +31,7 @@ export function toManifestFileEntry(entry: GraphCacheEntry): ManifestFileEntry |
     sig: entry.sig,
     ...(entry.gitSig ? { gitSig: entry.gitSig } : {}),
     ...(entry.sqlCorpusSig ? { sqlCorpusSig: entry.sqlCorpusSig } : {}),
+    ...(entry.declarationSpecifiers ? { declarationSpecifiers: entry.declarationSpecifiers } : {}),
     edges: entry.edges,
   };
 }

@@ -84,23 +84,22 @@ export type {
 
 import { type GoToResult, type ImportBinding, type ModuleIndex, type ProjectIndex, type SymbolDef } from "./types.js";
 import { fileBindingIsUnshadowed } from "./scope.js";
-
-import { importBindingReferenceSites } from "./navigation-references.js";
-
 import { rangeContains } from "./reference-context.js";
 
-/** PHP import role (class, function, or const) of the import that covers a 0-based position. */
-export function phpImportTypeAtPosition(
+/** The PHP `use` binding whose source or alias token covers a 0-based position. */
+export function phpImportAtPosition(
   imports: readonly ImportBinding[],
   line: number,
   column: number,
-): "class" | "function" | "const" | undefined {
+): Extract<ImportBinding, { kind: "named" }> | undefined {
+  const position = { row: line + 1, column: column + 1 };
   for (const imp of imports) {
     if (imp.kind !== "named" || imp.mechanism !== "php") continue;
     if (
-      importBindingReferenceSites(imp).some((site) => rangeContains(site.range, { row: line + 1, column: column + 1 }))
+      (imp.importedRange && rangeContains(imp.importedRange, position)) ||
+      (imp.localRange && rangeContains(imp.localRange, position))
     ) {
-      return imp.phpImportType ?? "class";
+      return imp;
     }
   }
   return undefined;

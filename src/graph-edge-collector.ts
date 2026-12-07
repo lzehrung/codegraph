@@ -60,6 +60,8 @@ export function deduplicateEdges(edges: Edge[], rawIsIdentity = false): Edge[] {
 }
 
 export function hasBetterProvenance(candidate: Edge, previous: Edge): boolean {
+  // A whole-file edge also carries load information that a name-only edge cannot replace.
+  if (candidate.nameOnly !== previous.nameOnly) return !candidate.nameOnly;
   let candidateResolutionRank = 0;
   if (candidate.resolved === "precise") candidateResolutionRank = 2;
   else if (candidate.resolved === "heuristic") candidateResolutionRank = 1;
@@ -131,12 +133,13 @@ export async function collectEdgesForFile(
   const sig = sigEntry?.sig;
   const gitSig = sigEntry?.gitSig;
   const sqlFile = isSqlFilePath(normalizedFile, opts.languageExtensions);
-  const emitCacheEntry = (edges: Edge[]) => {
+  const emitCacheEntry = (edges: Edge[], declarationSpecifiers?: readonly string[]) => {
     if (!sig || !opts.onFileEdges) return;
     opts.onFileEdges(normalizedFile, {
       sig,
       ...(gitSig ? { gitSig } : {}),
       ...(sqlFile && opts.sqlCorpusSig ? { sqlCorpusSig: opts.sqlCorpusSig } : {}),
+      ...(declarationSpecifiers ? { declarationSpecifiers } : {}),
       edges: edges.map(cloneEdge),
     });
   };
@@ -152,7 +155,7 @@ export async function collectEdgesForFile(
 
   if (cached && (matchesGitSig || matchesSig)) {
     const cloned = deduplicateEdges(cached.edges.map(cloneEdge), sqlFile);
-    emitCacheEntry(cloned);
+    emitCacheEntry(cloned, cached.declarationSpecifiers);
     return cloned;
   }
 
@@ -161,9 +164,7 @@ export async function collectEdgesForFile(
     const recordSupport = parsed.sup;
     const targetPolicy = specifierTargetPolicyFor(recordSupport.id);
     const specSources = parsed.specifiers.map((entry) => ({ entry, support: recordSupport, targetPolicy }));
-    const edges = await resolveSpecifierEdges(file, projectRoot, workspaceConfig, opts, recordSupport, specSources);
-    emitCacheEntry(edges);
-    return edges;
+    return resolveSpecifierEdges(file, projectRoot, workspaceConfig, opts, recordSupport, specSources, emitCacheEntry);
   }
   let sup = parsed?.sup;
   let src = parsed?.source;
@@ -267,9 +268,7 @@ export async function collectEdgesForFile(
     }
   }
 
-  const edges = await resolveSpecifierEdges(file, projectRoot, workspaceConfig, opts, fileSupport, specSources);
-  emitCacheEntry(edges);
-  return edges;
+  return resolveSpecifierEdges(file, projectRoot, workspaceConfig, opts, fileSupport, specSources, emitCacheEntry);
 }
 
 /** Resolves the specifiers of a file, each with the language support that read it, to its deduplicated edges. */
@@ -280,6 +279,7 @@ async function resolveSpecifierEdges(
   opts: CollectEdgesOptions,
   sup: LanguageSupport,
   specSources: ReadonlyArray<{ entry: ModuleSpecifier; support: LanguageSupport; targetPolicy: SpecifierTargetPolicy }>,
+  emitCacheEntry: (edges: Edge[], declarationSpecifiers?: readonly string[]) => void,
 ): Promise<Edge[]> {
   const normalizedFile = file.replace(/\\/g, "/");
   const graphOnlyAliasLanguage = isGraphOnlyLanguage(sup.id) && graphOnlyLanguageSupportsImportAliases(sup.id);
@@ -290,7 +290,10 @@ async function resolveSpecifierEdges(
       ? await loadNearestTsconfigFor(file, projectRoot, opts.logLevel)
       : { matchPath: undefined };
   const edges: Edge[] = [];
+  const recordSpecifiers = opts.fileSignature && opts.onFileEdges;
+  let declarationSpecifiers: string[] | undefined;
   const edgeResolutionTasks = specSources.map(async ({ entry, support, targetPolicy }) => {
+    if (recordSpecifiers && entry.nameOnly) (declarationSpecifiers ??= []).push(entry.spec);
     return await resolveModuleSpecifierEdges(
       entry,
       {
@@ -312,7 +315,7 @@ async function resolveSpecifierEdges(
   for (const resolvedEdge of await Promise.all(edgeResolutionTasks)) {
     if (!resolvedEdge) continue;
     for (const edgeEntry of resolvedEdge) {
-      const { to, spec, raw, typeOnly, resolved, confidence, includeForm } = edgeEntry;
+      const { to, spec, raw, typeOnly, resolved, confidence, includeForm, nameOnly } = edgeEntry;
       edges.push({
         from: normalizedFile,
         to,
@@ -321,9 +324,12 @@ async function resolveSpecifierEdges(
         ...(resolved !== undefined && { resolved }),
         ...(confidence !== undefined && { confidence }),
         ...(includeForm ? { includeForm } : {}),
+        ...(nameOnly ? { nameOnly: true } : {}),
       });
     }
   }
 
-  return deduplicateEdges(edges);
+  const deduplicated = deduplicateEdges(edges);
+  emitCacheEntry(deduplicated, declarationSpecifiers);
+  return deduplicated;
 }

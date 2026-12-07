@@ -174,6 +174,12 @@ import {
 } from "./helpers/php-constant-fixture.js";
 import { withPhpFiles } from "./helpers/php-project-fixture.js";
 import {
+  expectPhpQualifiedReferences,
+  expectPhpUnindexedRootedExceptionReferences,
+  PHP_QUALIFIED_NAME_CASES,
+  PHP_QUALIFIED_NAME_FILES,
+} from "./helpers/php-qualified-name-fixture.js";
+import {
   CSHARP_SCOPE_READ_FILES,
   CSHARP_SCOPE_READ_LINES,
   KOTLIN_TYPE_PARAMETER_FILES,
@@ -3548,6 +3554,13 @@ describe("Find References", () => {
   });
 
   describe("PHP", () => {
+    it("keeps qualified PHP reference sites separate from same-named imports", async () => {
+      await withPhpFiles(PHP_QUALIFIED_NAME_FILES, async (index, files) => {
+        for (const test of PHP_QUALIFIED_NAME_CASES) await expectPhpQualifiedReferences(index, files, test);
+        await expectPhpUnindexedRootedExceptionReferences(index, files);
+      });
+    });
+
     it("keeps nested trait methods and their inherited decoys apart, partial where a trait chain is unproven", async () => {
       for (const project of [PHP_NESTED_TRAIT_PROJECT, PHP_UNPROVEN_TRAIT_PROJECT]) {
         await withPhpNestedTraitProject(project, async (index, files, root) => {

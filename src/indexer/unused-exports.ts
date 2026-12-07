@@ -112,7 +112,7 @@ export async function findUnusedExports(index: ProjectIndex): Promise<UnusedExpo
         break;
       }
     }
-    if (edge.resolved === "heuristic" || !hasBinding || hasOpaqueBinding) {
+    if (edge.resolved === "heuristic" || (!hasBinding && !edge.nameOnly) || hasOpaqueBinding) {
       protectedFiles.add(target);
     }
   }

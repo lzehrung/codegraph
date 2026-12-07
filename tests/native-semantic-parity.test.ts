@@ -169,6 +169,11 @@ import {
 } from "./helpers/php-path-fallback-fixture.js";
 import { PHP_ACCURACY_LINES, PHP_ACCURACY_SOURCES } from "./helpers/php-accuracy-fixture.js";
 import {
+  expectPhpQualifiedGraphs,
+  expectPhpUnindexedRootedExceptionGraph,
+  PHP_QUALIFIED_NAME_FILES,
+} from "./helpers/php-qualified-name-fixture.js";
+import {
   CSHARP_SCOPE_READ_FILES,
   CSHARP_SCOPE_READ_LINES,
   KOTLIN_TYPE_PARAMETER_FILES,
@@ -4871,6 +4876,13 @@ nativeDescribe("PHP path-fallback native graph parity", () => {
 });
 
 nativeDescribe("PHP language accuracy native parity", () => {
+  it("keeps qualified PHP graph targets across a native disk reload", async () => {
+    await withPhpFiles(PHP_QUALIFIED_NAME_FILES, async (index, files) => {
+      await expectPhpQualifiedGraphs(index, files);
+      await expectPhpUnindexedRootedExceptionGraph(index, files);
+    });
+  });
+
   it("retains namespaced, case-folded, parent, and trait targets after reopening disk cache", async () => {
     const root = await fsp.mkdtemp(path.join(os.tmpdir(), "cg-php-accuracy-native-"));
     tempDirs.push(root);
