@@ -4922,7 +4922,11 @@ describe("Cache invalidation and strict hashing", () => {
     const entries = new Map(Object.entries(manifest.files));
 
     const snapshotPath = projectSnapshotPathFor(root);
-    const snapshot = (await readProjectSnapshot(snapshotPath)) as Record<string, unknown>;
+    const snapshot = (await readProjectSnapshot(snapshotPath)) as Record<string, unknown> & {
+      modules?: Array<Record<string, unknown>>;
+    };
+    // A v4 snapshot embeds every module body and records no file signatures, so it has no generation to check rows by.
+    embedSqliteModulesInSnapshot(root, snapshot);
     delete snapshot.fileSignatures;
     delete snapshot.projectFiles;
     delete snapshot.bloomFilters;

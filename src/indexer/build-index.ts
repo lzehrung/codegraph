@@ -1,4 +1,3 @@
-import crypto from "node:crypto";
 import fs from "node:fs";
 import fsp from "node:fs/promises";
 import path from "node:path";
@@ -97,7 +96,7 @@ import type { SyntaxTreeLike } from "../languages/types.js";
 import type { Edge, FileId, Graph } from "../types.js";
 import {
   buildBloomFilterForFile,
-  cacheSignatureForFile,
+  contentSignatureForFile,
   closeDiskCacheDatabase,
   diskModuleCacheExists,
   collectWorkspaceManifestDependencyEdges,
@@ -158,12 +157,15 @@ import {
   differsOnlyInScopeManifests,
   isScopeManifest,
   listedManifestsAmong,
-  listedManifestsProbing,
   listedScopeManifests,
-  withScopeManifestIdentity,
   type ScopeManifestChange,
   type ScopeManifests,
 } from "./build-cache/scope-manifests.js";
+import {
+  moduleSignatureEnvironment,
+  moduleSignatureFor,
+  updateScopeManifests,
+} from "./build-cache/module-signature.js";
 import { cacheRoot, repositoryAnchorMemoActive, runWithRepositoryAnchorMemo } from "./build-cache/location.js";
 import {
   type BuildOptions,
@@ -1204,40 +1206,11 @@ async function moduleCacheSignatureForFile(
   resolverEnvironmentFingerprint?: string | null,
   scopeManifests?: ScopeManifests,
 ): Promise<string> {
-  const baseSignature = await cacheSignatureForFile(file, sigInfo);
-  const scopeManifestIdentity = scopeManifests?.identity(file);
-  const normalizedExtensions = normalizeLanguageExtensions(opts?.languageExtensions);
-  const normalizedGraphOptions = normalizeGraphOptions(opts?.graph);
-  const resolveNodeModules = normalizedGraphOptions.resolveNodeModules;
-  const resolutionHints = normalizedGraphOptions.resolutionHints ?? [];
-  if (
-    !normalizedExtensions &&
-    !resolveNodeModules &&
-    !resolutionHints.length &&
-    resolverEnvironmentFingerprint === undefined
-  ) {
-    return withScopeManifestIdentity(baseSignature, scopeManifestIdentity);
-  }
-  // Combine via a hash rather than raw concatenation: the disk cache stores this string in a
-  // SQLite TEXT column, and node:sqlite's DatabaseSync silently truncates TEXT bind parameters
-  // at embedded NUL bytes, so a raw separator character risks the stored and freshly-computed
-  // signatures never matching (permanent cache miss) if either baseSignature or the serialized
-  // extensions ever contained one. A cached ModuleIndex's ImportBinding.resolved values differ
-  // depending on whether resolveNodeModules was on at write time (resolved node_modules targets
-  // vs. external), so that state and the environment that produced it must be part of the key.
-  // The ordered resolutionHints list is likewise a resolution input: bare-specifier resolution
-  // tries hints in order, so both the set and the order (e.g. `one` then `two` vs. reordered)
-  // can change which file a specifier resolves to, and must invalidate the cache on any change.
-  // Effective TypeScript paths/baseUrl and workspace exports also determine cached import targets.
-  const hash = crypto.createHash("sha1");
-  hash.update(baseSignature);
-  hash.update(JSON.stringify(Object.entries(normalizedExtensions ?? {})));
-  hash.update(resolveNodeModules ? "\0resolveNodeModules" : "");
-  hash.update(resolutionHints.length ? `\0resolutionHints:${JSON.stringify(resolutionHints)}` : "");
-  hash.update(
-    resolverEnvironmentFingerprint === null ? "\0resolverEnvironmentTooLarge" : (resolverEnvironmentFingerprint ?? ""),
+  return moduleSignatureFor(
+    await contentSignatureForFile(file, sigInfo),
+    moduleSignatureEnvironment(opts, resolverEnvironmentFingerprint),
+    scopeManifests?.identity(file),
   );
-  return withScopeManifestIdentity(hash.digest("hex"), scopeManifestIdentity);
 }
 
 function projectPatternsForLanguageExtensions(opts?: BuildOptions): string[] | undefined {
@@ -4160,6 +4133,7 @@ async function buildProjectIndexIncrementalInProbeCache(
         manifestEntryMap,
         report,
         resolverConfigInputsOf(resolverConfigInputs)?.signature,
+        resolverEnvironmentFingerprint,
       );
       if (!snapshotLoad) return null;
 
@@ -4268,11 +4242,11 @@ async function buildProjectIndexIncrementalInProbeCache(
         signatureStrict: opts?.cacheStrict,
         concurrency: conc,
       });
-      const scopeManifests = createScopeManifests({
+      // Signing probes the paths a manifest could have, as this update spells its files; deciding what a changed
+      // manifest governs lists the manifests among them. The project snapshot checks its rows with the same lookups.
+      const scopeManifests = updateScopeManifests({
         projectRoot,
-        // Signing probes the paths a manifest could have, as this update spells its files; deciding what a changed
-        // manifest governs lists the manifests among them.
-        listed: listedManifestsProbing(allFiles),
+        files: allFiles,
         signatureOf: (file) => fileSignatures.get(file)?.cacheSig,
         languageExtensions: opts?.languageExtensions,
       });
@@ -4362,7 +4336,7 @@ async function buildProjectIndexIncrementalInProbeCache(
         return unchangedSnapshot;
       }
       const snapshotModules = cacheEnabled
-        ? await tryLoadProjectSnapshotModules(projectRoot, opts, fileSignatures, report)
+        ? await tryLoadProjectSnapshotModules(projectRoot, opts, fileSignatures, report, resolverEnvironmentFingerprint)
         : null;
       const persistedBloomFilters = bloomFilterCache
         ? await tryLoadPersistedBloomFilters(projectRoot, opts, report)

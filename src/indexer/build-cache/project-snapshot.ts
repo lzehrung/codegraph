@@ -51,6 +51,12 @@ import {
   isParseErrorRange,
   isRange,
 } from "./module-cache.js";
+import {
+  moduleSignatureFor,
+  moduleSignatureEnvironment,
+  updateScopeManifests,
+  type ModuleSignatureEnvironment,
+} from "./module-signature.js";
 import { cacheRoot } from "./location.js";
 import { recordCacheCorruption } from "./reports.js";
 import type { ManifestFileEntry } from "./manifest.js";
@@ -120,6 +126,8 @@ const hydratedSnapshotModulesCache = new Map<string, HydratedSnapshotModulesCach
 type HydratedSnapshotModulesCacheEntry = {
   identity: SnapshotFileIdentity;
   root: string;
+  /** The options its rows were checked under (`ModuleSignatureEnvironment.options`). */
+  rowEnvironment: string | undefined;
   modules: Map<string, ModuleIndex>;
   /** `modules` in listing order, set by the first index load; the file-signature loader never needs the order. */
   listingOrdered?: Map<string, ModuleIndex>;
@@ -636,12 +644,18 @@ function hasSnapshotGraphStructure(value: unknown): value is { nodes: string[]; 
   );
 }
 
+/**
+ * The index the project snapshot holds, when its identity matches `manifestEntries`. A module row it hydrates must
+ * belong to the snapshot's generation (`snapshotRowSignatures`), and a row's key records the resolver environment, so
+ * pass `resolverEnvironmentFingerprint` as the current build computed it.
+ */
 export async function tryLoadProjectIndexSnapshot(
   projectRoot: string,
   opts: BuildOptions | undefined,
   manifestEntries: ReadonlyMap<string, ManifestFileEntry>,
   report?: BuildReport,
   configSignature?: string,
+  resolverEnvironmentFingerprint?: string | null,
 ): Promise<LoadedProjectIndexSnapshot | null> {
   if ((opts?.cache ?? "off") !== "disk") return null;
   try {
@@ -680,9 +694,16 @@ export async function tryLoadProjectIndexSnapshot(
       nodes: new Set(payload.graph.nodes),
       edges: payload.graph.edges,
     };
-    const hydratedModules = collectSnapshotModules(projectRoot, opts, payload, snapshotPath, parsedSnapshot.identity);
+    const hydratedModules = collectSnapshotModules(
+      projectRoot,
+      opts,
+      payload,
+      snapshotPath,
+      parsedSnapshot.identity,
+      moduleSignatureEnvironment(opts, resolverEnvironmentFingerprint),
+    );
     if (!hydratedModules || !thinSnapshotModulesComplete(payload, hydratedModules)) {
-      recordSnapshotInvalidation(snapshotPath, "thin snapshot missing disk-cached modules", opts?.logLevel);
+      recordSnapshotInvalidation(snapshotPath, "thin snapshot lacks a module row of its generation", opts?.logLevel);
       return null;
     }
     const modules = orderSnapshotModules(snapshotPath, hydratedModules, payload);
@@ -799,6 +820,7 @@ export async function tryLoadProjectSnapshotModules(
   opts: BuildOptions | undefined,
   fileSignatures: ReadonlyMap<string, SnapshotComparableSignature>,
   report?: BuildReport,
+  resolverEnvironmentFingerprint?: string | null,
 ): Promise<Map<string, ModuleIndex> | null> {
   if ((opts?.cache ?? "off") !== "disk") return null;
   try {
@@ -838,7 +860,14 @@ export async function tryLoadProjectSnapshotModules(
       Array.from(fileSignatures, ([file, signature]) => [fileIdentityKey(file), signature]),
     );
     const snapshotPath = projectSnapshotPath(projectRoot, opts);
-    const candidates = collectSnapshotModules(projectRoot, opts, payload, snapshotPath, parsedSnapshot.identity);
+    const candidates = collectSnapshotModules(
+      projectRoot,
+      opts,
+      payload,
+      snapshotPath,
+      parsedSnapshot.identity,
+      moduleSignatureEnvironment(opts, resolverEnvironmentFingerprint),
+    );
     if (!candidates) return new Map();
     const modules = new Map<string, ModuleIndex>();
     for (const [moduleKey, mod] of candidates) {
@@ -1028,15 +1057,55 @@ function orderSnapshotModules(
   return ordered;
 }
 
+/**
+ * The key each listed file's module row has when it belongs to the snapshot's generation: the key an update computes
+ * for the file at the signature the snapshot recorded (`moduleSignatureFor`). A row under another key was written by a
+ * build that never published its snapshot: one that stopped before its manifest, or one over a list of files. The
+ * snapshot's own listing and signatures stand in for the update's, and its scope manifests are found as an update finds
+ * them (`updateScopeManifests`), so a list that spells a directory two ways gets the keys the update wrote. A file the
+ * snapshot does not list has no key, and a file whose signature records no content signature has none either.
+ */
+function snapshotRowSignatures(
+  projectRoot: string,
+  opts: BuildOptions | undefined,
+  fileSignatures: Readonly<Record<string, SnapshotFileSignature>>,
+  environment: ModuleSignatureEnvironment,
+): Map<string, string> {
+  const files = new Set(Object.keys(fileSignatures));
+  const scopeManifests = updateScopeManifests({
+    projectRoot,
+    files,
+    signatureOf: (file) => fileSignatures[file]?.cacheSig,
+    languageExtensions: opts?.languageExtensions,
+  });
+  const signatures = new Map<string, string>();
+  for (const file of files) {
+    const signature = fileSignatures[file];
+    const contentSignature = signature?.gitSig ?? signature?.cacheSig;
+    if (contentSignature === undefined) continue;
+    signatures.set(
+      fileIdentityKey(file),
+      moduleSignatureFor(contentSignature, environment, scopeManifests.identity(file)),
+    );
+  }
+  return signatures;
+}
+
 function collectSnapshotModules(
   projectRoot: string,
   opts: BuildOptions | undefined,
   payload: ProjectSnapshotModulesPayload,
   snapshotPath: string,
   identity: SnapshotFileIdentity,
+  rowEnvironment: ModuleSignatureEnvironment,
 ): Map<string, ModuleIndex> | null {
   const cached = hydratedSnapshotModulesCache.get(snapshotPath);
-  if (cached && cached.root === projectRoot && sameSnapshotFileIdentity(cached.identity, identity)) {
+  if (
+    cached &&
+    cached.root === projectRoot &&
+    cached.rowEnvironment === rowEnvironment.options &&
+    sameSnapshotFileIdentity(cached.identity, identity)
+  ) {
     setBoundedSnapshotCache(hydratedSnapshotModulesCache, snapshotPath, cached);
     return cached.modules;
   }
@@ -1047,9 +1116,12 @@ function collectSnapshotModules(
   if (snapshotHydratesModulesFromDisk(payload.version)) {
     const cachedModules = loadAllCachedModules(projectRoot, opts);
     if (!cachedModules && modules.size === 0) return null;
-    if (cachedModules) {
+    if (cachedModules?.size) {
+      const generationSignatures = snapshotRowSignatures(projectRoot, opts, payload.fileSignatures, rowEnvironment);
       for (const [key, row] of cachedModules) {
         if (modules.has(key)) continue;
+        // A row of another generation counts as a missing row: the file extracts again.
+        if (row.sig !== generationSignatures.get(key)) continue;
         modules.set(key, row.mod);
       }
     }
@@ -1061,7 +1133,12 @@ function collectSnapshotModules(
       modules.set(key, freezeSnapshotPayload(mod));
     }
   }
-  setBoundedSnapshotCache(hydratedSnapshotModulesCache, snapshotPath, { identity, root: projectRoot, modules });
+  setBoundedSnapshotCache(hydratedSnapshotModulesCache, snapshotPath, {
+    identity,
+    root: projectRoot,
+    rowEnvironment: rowEnvironment.options,
+    modules,
+  });
   return modules;
 }
 

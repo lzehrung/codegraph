@@ -25,7 +25,11 @@ import {
 } from "../src/indexer/build-cache/scope-manifests.js";
 import * as buildWorkers from "../src/indexer/build-workers.js";
 import type { BuildOptions } from "../src/indexer/types.js";
-import { normalizePath } from "../src/util/paths.js";
+import {
+  isFileIdentityCaseInsensitive,
+  normalizePath,
+  resetFileIdentityCaseSensitivityForTests,
+} from "../src/util/paths.js";
 import { spyOnDetailedGraphBuilds } from "./helpers/detailed-graph-builds.js";
 import { detailedSidecarPath } from "./helpers/detailed-sidecar.js";
 import { createTempRootRegistry } from "./helpers/filesystem.js";
@@ -557,11 +561,12 @@ describe("an update that names a manifest", () => {
   );
 
   // Without Git and with `cacheStrict: false`, a manifest records only its size and modification time, as every file
-  // does, so a remap that keeps both is not seen, as on main, until another change to the manifest or a cold build: the
-  // files it governs keep their bindings, and with them go-to-definition and the detailed edges, while a lookup that
-  // resolves the import again at query time reads the new mapping. A new modification time, or a strict signature,
-  // which holds the content hash, shows the remap: the files the manifest governs extract again, as a cold build reads
-  // them, and a later process reads what the update wrote.
+  // does, so a remap that keeps both is not seen by the update that names it, as on main: the files it governs keep
+  // their bindings, and with them go-to-definition and the detailed edges, while a lookup that resolves the import
+  // again at query time reads the new mapping. The snapshot that update writes records the manifest's content hash,
+  // which no row of a governed file was keyed with, so the next update extracts those files again, as a cold build
+  // reads them. A new modification time, or a strict signature, which holds the content hash, shows the remap to the
+  // update that names it.
   it.each([
     { edit: "keeps its stat", touched: STAMP, options: { cacheStrict: false }, seen: false },
     { edit: "changes its modification time", touched: STAMP + 60, options: { cacheStrict: false }, seen: true },
@@ -605,7 +610,7 @@ describe("an update that names a manifest", () => {
       clearMemoryCache();
       const later = await diskUpdate(options).build(root, { timings: {} });
       expect(await consumerAnswers(root, await snapshotOf(root, later), probe), `${edit}, in a later process`).toEqual(
-        expected,
+        cold,
       );
     },
   );
@@ -657,7 +662,8 @@ describe("an update that changes no manifest", () => {
       };
     });
     await warm.build(root, { timings: {} });
-    expect(lookups).toHaveBeenCalledTimes(1);
+    // The update signs its modules with these lookups, and so does the snapshot that checks the rows it serves.
+    expect(lookups).toHaveBeenCalled();
     expect(listings).toBe(0);
   });
 
@@ -1572,6 +1578,37 @@ describe("createScopeManifests", () => {
     expect(listings).toBe(2);
     // Both requests read one listing of the update's files.
     expect(probing.all()).toBe(probing.all());
+  });
+
+  // On a case-insensitive file system a list can spell one directory two ways. An update finds a file's manifests by the
+  // paths its list spells, so each spelling answers for itself. The snapshot that checks the update's rows signs the
+  // same files in another order, and must expect the keys the update wrote.
+  it("signs a file by the spelling of its list, whichever file is signed first", () => {
+    const caseInsensitive = isFileIdentityCaseInsensitive();
+    resetFileIdentityCaseSensitivityForTests(true);
+    try {
+      const manifest = at("Nested/composer.json");
+      const alike = at("Nested/read.php");
+      const respelled = at("NESTED/old/Gadget.php");
+      const files = [manifest, alike, respelled];
+      const signedBy = (listed: ListedManifests, order: readonly string[]): Map<string, string | undefined> => {
+        const scope = createScopeManifests({ projectRoot: root, listed, signatureOf: () => "v1" });
+        return new Map(order.map((file) => [file, scope.identity(file)]));
+      };
+      const update = (order: readonly string[]) => signedBy(listedManifestsProbing(new Set(files)), order);
+      const alikeFirst = update([alike, respelled]);
+      const respelledFirst = update([respelled, alike]);
+      expect(respelledFirst.get(alike)).toBe(alikeFirst.get(alike));
+      expect(respelledFirst.get(respelled)).toBe(alikeFirst.get(respelled));
+      // The manifest governs the file its list spells beside it, and no file that the list spells another way.
+      expect(alikeFirst.get(alike)).not.toBe(alikeFirst.get(respelled));
+      // A full build matches directories by file identity, so it finds the manifest for both.
+      const full = signedBy(listedManifestsAmong(listedScopeManifests(files)), [alike, respelled]);
+      expect(full.get(respelled)).toBe(full.get(alike));
+      expect(full.get(alike)).toBe(alikeFirst.get(alike));
+    } finally {
+      resetFileIdentityCaseSensitivityForTests(caseInsensitive);
+    }
   });
 });
 
