@@ -16,9 +16,9 @@ export {
 } from "./build-cache/manifest.js";
 export {
   buildBloomFilterForFile,
-  cacheSignatureForFile,
   clearMemoryCache,
   closeDiskCacheDatabase,
+  contentSignatureForFile,
   diskModuleCacheExists,
   fileSignature,
   fileSignatureFromSource,

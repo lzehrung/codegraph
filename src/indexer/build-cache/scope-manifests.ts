@@ -136,6 +136,16 @@ export function listedManifestsProbing(files: ReadonlySet<string>): ListedManife
   };
 }
 
+/**
+ * The key under which a lookup shares its answer for `directory`. A lookup that matches by file identity answers alike
+ * for every spelling of a directory. One that probes the paths a list spells answers by spelling, and shares an answer
+ * only between identical spellings: sharing it between two would give a file the identity of whichever file was signed
+ * first, and a snapshot that signs the same files in another order would expect other keys than the update wrote.
+ */
+function answerKey(listed: ListedManifests, directory: string): string {
+  return listed.byIdentity ? fileIdentityKey(directory) : directory;
+}
+
 /** The nearest directory, up to the project root, that holds a listed manifest of a group, each looked up once. */
 function nearestManifestDirectories(listed: ListedManifests, rootKey: string) {
   const governingByGroup = new Map<ScopeManifestGroup, Map<string, string | null>>();
@@ -149,13 +159,17 @@ function nearestManifestDirectories(listed: ListedManifests, rootKey: string) {
     };
     let current = directory;
     for (;;) {
-      const key = fileIdentityKey(current);
+      const key = answerKey(listed, current);
       const known = memo.get(key);
       if (known !== undefined) return remember(known);
       visited.push(key);
       if (listed.in(current, group.names).length) return remember(current);
       const parent = path.dirname(current);
-      if (key === rootKey || parent === current || !keyIsAtOrBelow(fileIdentityKey(parent), rootKey)) {
+      if (
+        fileIdentityKey(current) === rootKey ||
+        parent === current ||
+        !keyIsAtOrBelow(fileIdentityKey(parent), rootKey)
+      ) {
         return remember(null);
       }
       current = parent;
@@ -231,7 +245,7 @@ export function createScopeManifests(args: {
     const governing = governingDirectory(group, directory);
     let byGoverning = descriptions.get(group);
     if (!byGoverning) descriptions.set(group, (byGoverning = new Map()));
-    const governingKey = governing === null ? "" : fileIdentityKey(governing);
+    const governingKey = governing === null ? "" : answerKey(args.listed, governing);
     let description = byGoverning.get(governingKey);
     if (description === undefined) {
       description = describe(group, governing);
@@ -247,7 +261,7 @@ export function createScopeManifests(args: {
     let byDirectory = identities.get(groups);
     if (!byDirectory) identities.set(groups, (byDirectory = new Map()));
     const directory = path.dirname(file);
-    const directoryKey = fileIdentityKey(directory);
+    const directoryKey = answerKey(args.listed, directory);
     let digest = byDirectory.get(directoryKey);
     if (digest === undefined) {
       const description = groups.map((group) => describeGoverning(group, directory)).join("\0");

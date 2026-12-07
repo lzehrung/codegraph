@@ -453,12 +453,21 @@ export function fileSignatureFromSource(source: string, rawSize: number, blobId?
   return { sig, size: rawSize, cacheSig: gitSig, contentHash, gitSig };
 }
 
-export async function cacheSignatureForFile(file: string, sigInfo: FileSignature): Promise<string> {
+/**
+ * The content part of a module row's key: the Git signature when the file has one, else its content hash. Without
+ * either on `sigInfo`, this reads the hash from the file and records it there.
+ */
+export async function contentSignatureForFile(file: string, sigInfo: FileSignature): Promise<string> {
   let contentSignature = sigInfo.gitSig ?? sigInfo.contentHash;
   if (!contentSignature) {
     contentSignature = await fileContentHash(file);
     sigInfo.contentHash = contentSignature;
   }
+  return contentSignature;
+}
+
+/** The part of a module row's key that names the native runtime and the implementation that extracted the module. */
+export function moduleExecutionHash(): string {
   const runtimeFingerprint = getNativeRuntimeFingerprint();
   const implementationFingerprint = getImplementationFingerprint();
   const executionFingerprint = `${runtimeFingerprint}\0${implementationFingerprint}`;
@@ -466,7 +475,7 @@ export async function cacheSignatureForFile(file: string, sigInfo: FileSignature
     cachedExecutionFingerprint = executionFingerprint;
     cachedExecutionHash = crypto.createHash("sha256").update(executionFingerprint).digest("hex");
   }
-  return `${contentSignature}:${cachedExecutionHash}`;
+  return cachedExecutionHash;
 }
 
 export async function buildBloomFilterForFile(

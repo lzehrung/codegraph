@@ -12,7 +12,8 @@ import {
 } from "../src/worker/native-extract-worker.js";
 import { DEFAULT_NATIVE_SOURCE_MAX_BYTES } from "../src/native/source-limits.js";
 import { buildProjectIndex, buildProjectIndexFromFiles } from "../src/indexer/build-index.js";
-import { cacheSignatureForFile, fileSignature, writeToCache } from "../src/indexer/build-cache/module-cache.js";
+import { contentSignatureForFile, fileSignature, writeToCache } from "../src/indexer/build-cache/module-cache.js";
+import { moduleSignatureEnvironment, moduleSignatureFor } from "../src/indexer/build-cache/module-signature.js";
 import { isNativeTreeSitterAvailable } from "../src/native/tree-sitter-native.js";
 import { fileIdentityKey, normalizePath } from "../src/util/paths.js";
 import { TS_SUPPORT } from "../src/languages.js";
@@ -365,7 +366,11 @@ describe.runIf(isNativeTreeSitterAvailable())("module cache upgrade behavior", (
 
     try {
       const signature = await fileSignature(file, true);
-      const currentCacheSignature = await cacheSignatureForFile(file, signature);
+      const currentCacheSignature = moduleSignatureFor(
+        await contentSignatureForFile(file, signature),
+        moduleSignatureEnvironment(undefined, undefined),
+        undefined,
+      );
       const separator = currentCacheSignature.lastIndexOf(":");
       expect(separator).toBeGreaterThan(0);
       const legacyCacheSignature = `${currentCacheSignature.slice(0, separator)}:${"0".repeat(64)}`;
