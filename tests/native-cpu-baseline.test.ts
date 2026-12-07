@@ -289,12 +289,13 @@ describe("native x86-64 CPU baseline guard", () => {
   it("guards release-mode source builds in ordinary CI too", () => {
     const workflow = fs.readFileSync(".github/workflows/on-demand-ci.yml", "utf8");
     for (const job of [
-      "build-and-test",
+      "build-linux",
       "build-and-test-source",
       "build-and-test-windows",
       "windows-node24-cli-teardown",
     ]) {
       const start = workflow.indexOf(`  ${job}:\n`);
+      expect(start).toBeGreaterThan(-1);
       const remaining = workflow.slice(start);
       const nextJob = remaining.slice(1).search(/\n {2}[a-z][a-z-]+:\n/u);
       const block = nextJob < 0 ? remaining : remaining.slice(0, nextJob + 1);
@@ -302,6 +303,16 @@ describe("native x86-64 CPU baseline guard", () => {
       expect(block).toContain("/release/build");
       expect(block).toContain("CFLAGS_x86_64_");
       expect(block).toContain("CXXFLAGS_x86_64_");
+      expect(block).toMatch(/Swatinem\/rust-cache@v\d+\.\d+\.\d+/u);
+      expect(block).toContain("workspaces: packages/codegraph-native -> target");
+      expect(block.indexOf("name: Check x86-64 native CPU baseline")).toBeGreaterThan(
+        block.indexOf("run: npm run build"),
+      );
+      if (job === "build-linux") {
+        expect(block.indexOf("name: Check x86-64 native CPU baseline")).toBeLessThan(
+          block.indexOf("name: Upload Linux build"),
+        );
+      }
     }
     expect(workflow).toContain("if: runner.arch == 'X64'");
     expect(workflow).toContain("SandyBridge GNU parse/query smoke");

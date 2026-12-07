@@ -10,6 +10,7 @@ const rootDir = fileURLToPath(new URL(".", import.meta.url));
 // the copies.
 const distPath = path.resolve(rootDir, "dist").replaceAll("\\", "/");
 const builtPackage = new RegExp(`^${distPath.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}/`, "i");
+const coverageShard = process.argv.some((arg) => arg === "--shard" || arg.startsWith("--shard="));
 
 export default defineConfig({
   test: {
@@ -20,8 +21,8 @@ export default defineConfig({
     includeSource: ["src/**/*.{ts,tsx,js,jsx}"],
     exclude: ["node_modules", "dist"],
     server: { deps: { external: [builtPackage] } },
-    // Several integration cases create native worker subprocesses. GitHub Actions has a lower
-    // process limit than developer workstations, so use two workers there and eight otherwise.
+    // Four workers can hit the CLI subprocess deadlines when suites run concurrently.
+    // Vitest's VITEST_MAX_WORKERS override is available to manual coverage runs.
     maxWorkers: process.env.GITHUB_ACTIONS ? 2 : 8,
     coverage: {
       provider: "v8",
@@ -33,18 +34,21 @@ export default defineConfig({
         "src/indexer/import-types.ts",
         "src/indexer/scope-types.ts",
       ],
-      reporter: ["text", "html", "lcov"],
+      reporter: coverageShard ? [] : ["text", "html", "lcov"],
       reportsDirectory: "./coverage/js",
       // Set below the measured baseline with headroom for run-to-run variance.
       // PR 6 added targeted branch coverage for query-index prepare paths, project-name
       // parsers, compile-cache fallbacks, dumpmod/pretty/errorMessage formatters, and
       // parsed-cache LRU identity; ratchet branches only as far as those justify.
-      thresholds: {
-        lines: 88,
-        statements: 86,
-        functions: 92,
-        branches: 76,
-      },
+      // Each blob includes its V8 coverage map. Enforce thresholds on the merged map, not a subset.
+      thresholds: coverageShard
+        ? undefined
+        : {
+            lines: 88,
+            statements: 86,
+            functions: 92,
+            branches: 76,
+          },
     },
   },
   resolve: {

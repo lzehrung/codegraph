@@ -2,12 +2,55 @@ name: CI
 
 on:
   workflow_dispatch:
+    inputs:
+      coverage_workers:
+        description: Vitest workers per Linux coverage shard (default 2)
+        type: number
   pull_request:
   push:
     branches:
       - main
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event_name == 'pull_request' && github.ref || github.run_id }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
 jobs:
-  build-and-test:
+  paths:
+    runs-on: ubuntu-latest
+    outputs:
+      code: ${{ steps.paths.outputs.code }}
+    steps:
+      - name: Checkout PR merge
+        if: github.event_name == 'pull_request'
+        uses: actions/checkout@v6
+        with:
+          fetch-depth: 2
+
+      - name: Check affected paths
+        id: paths
+        shell: bash
+        run: |
+          if [[ "$GITHUB_EVENT_NAME" != pull_request ]]; then
+            echo "code=true" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          # The first parent of the PR merge commit is the base. Count both sides of a rename.
+          status=0
+          git diff --quiet --no-renames HEAD^1 HEAD -- . \
+            ':(top,exclude,glob)*.md' \
+            ':(top,exclude,glob)docs/**' \
+            ':(top,exclude,glob)changes/**' \
+            ':(top,exclude,glob)site/**' \
+            ':(top,exclude,glob)assets/**' || status=$?
+          case "$status" in
+            0) echo "code=false" >> "$GITHUB_OUTPUT" ;;
+            1) echo "code=true" >> "$GITHUB_OUTPUT" ;;
+            *) exit "$status" ;;
+          esac
+
+  static:
+    needs: paths
     runs-on: ubuntu-latest
     steps:
       - name: Checkout
@@ -15,9 +58,6 @@ jobs:
         with:
           # `npm run changes:check` compares the branch with the merge base of the pull request base.
           fetch-depth: 0
-
-      - name: Setup Rust
-        uses: dtolnay/rust-toolchain@stable
 
       - name: Setup Node
         uses: actions/setup-node@v6
@@ -28,28 +68,45 @@ jobs:
       - name: Install dependencies
         run: npm ci --ignore-scripts
 
-      - name: Audit production dependencies
-        run: npm run security:production
+      - name: Check source
+        if: needs.paths.outputs.code == 'true'
+        run: npm run check:static
 
-      - name: Check change records
-        run: npm run changes:check
+      - name: Check documentation
+        if: needs.paths.outputs.code == 'false'
+        run: |
+          npm run changes:check
+          npm run format:check
 
-      - name: Check inline language checks
-        run: npm run language-checks:check
+  build-linux:
+    needs: paths
+    if: needs.paths.outputs.code == 'true'
+    runs-on: ubuntu-latest
+    env:
+      CFLAGS_x86_64_unknown_linux_gnu: -march=x86-64
+      CXXFLAGS_x86_64_unknown_linux_gnu: -march=x86-64
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v6
 
-      - name: Typecheck
-        run: npm run typecheck
+      - name: Setup Rust
+        uses: dtolnay/rust-toolchain@stable
 
-      - name: Lint
-        run: npm run lint
+      - name: Cache Rust build
+        uses: Swatinem/rust-cache@v2.9.3
+        with:
+          workspaces: packages/codegraph-native -> target
 
-      - name: Format check
-        run: npm run format:check
+      - name: Setup Node
+        uses: actions/setup-node@v6
+        with:
+          node-version: 22.16.0
+          cache: npm
+
+      - name: Install dependencies
+        run: npm ci --ignore-scripts
 
       - name: Build
-        env:
-          CFLAGS_x86_64_unknown_linux_gnu: -march=x86-64
-          CXXFLAGS_x86_64_unknown_linux_gnu: -march=x86-64
         run: npm run build
 
       - name: Check x86-64 native CPU baseline
@@ -60,6 +117,140 @@ jobs:
             --addon packages/codegraph-native/index.linux-x64-gnu.node \
             --build-dir packages/codegraph-native/target/x86_64-unknown-linux-gnu/release/build
 
+      - name: Upload Linux build
+        uses: actions/upload-artifact@v7
+        with:
+          name: linux-build
+          path: |
+            dist/
+            packages/codegraph-core/dist/
+            packages/codegraph-native/index.d.ts
+            packages/codegraph-native/index.linux-x64-gnu.node
+            src/indexer/build-cache/epochs.generated.ts
+          if-no-files-found: error
+          overwrite: true
+          retention-days: 7
+
+      - name: Rust tests
+        run: npm run test:native:rust
+
+  coverage-shard:
+    name: Coverage shard ${{ matrix.shard }}/4
+    needs: build-linux
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [1, 2, 3, 4]
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v6
+
+      - name: Setup Node
+        uses: actions/setup-node@v6
+        with:
+          node-version: 22.16.0
+          cache: npm
+
+      - name: Install dependencies
+        run: npm ci --ignore-scripts
+
+      - name: Download Linux build
+        uses: actions/download-artifact@v8
+        with:
+          name: linux-build
+
+      - name: Mark downloaded dist fresh
+        run: find dist -type f -exec touch {} +
+
+      - name: Run coverage shard
+        env:
+          CODEGRAPH_NATIVE_REQUIRED: "1"
+          VITEST_MAX_WORKERS: ${{ inputs.coverage_workers || '' }}
+        run: >-
+          npm run test:coverage:shard --
+          --shard=${{ matrix.shard }}/4
+          --outputFile.blob=coverage/blob-${{ matrix.shard }}.json
+
+      - name: Check fixture cleanliness
+        if: ${{ !cancelled() }}
+        run: npm run fixtures:check-clean
+
+      - name: Upload coverage blob
+        uses: actions/upload-artifact@v7
+        with:
+          name: coverage-blob-${{ matrix.shard }}
+          path: coverage/blob-${{ matrix.shard }}.json
+          if-no-files-found: error
+          overwrite: true
+          retention-days: 7
+
+  build-and-test:
+    name: build-and-test
+    needs: [paths, coverage-shard]
+    # Run after a failed shard too, so this check reports failure instead of a skip.
+    if: ${{ !cancelled() && needs.paths.outputs.code == 'true' }}
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v6
+
+      - name: Setup Node
+        uses: actions/setup-node@v6
+        with:
+          node-version: 22.16.0
+          cache: npm
+
+      - name: Install dependencies
+        run: npm ci --ignore-scripts
+
+      - name: Download coverage blobs
+        uses: actions/download-artifact@v8
+        with:
+          pattern: coverage-blob-*
+          path: .vitest-reports
+          merge-multiple: true
+
+      - name: Merge coverage and enforce thresholds
+        env:
+          SHARDS_RESULT: ${{ needs.coverage-shard.result }}
+        run: |
+          if [[ "$SHARDS_RESULT" != success ]]; then
+            echo "Coverage shards finished with: $SHARDS_RESULT"
+            exit 1
+          fi
+          for shard in {1..4}; do
+            test -s ".vitest-reports/blob-$shard.json"
+          done
+          npm run test:coverage:merge
+
+      - name: Check fixture matrix snapshot
+        run: npm run bench:fixtures:check -- --report .vitest/coverage-merged.json
+
+  linux-checks:
+    needs: build-linux
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v6
+
+      - name: Setup Node
+        uses: actions/setup-node@v6
+        with:
+          node-version: 22.16.0
+          cache: npm
+
+      - name: Install dependencies
+        run: npm ci --ignore-scripts
+
+      - name: Download Linux build
+        uses: actions/download-artifact@v8
+        with:
+          name: linux-build
+
+      - name: Mark downloaded dist fresh
+        run: find dist -type f -exec touch {} +
+
       - name: SandyBridge GNU parse/query smoke
         shell: bash
         run: |
@@ -69,17 +260,11 @@ jobs:
               qemu-x86_64 -cpu SandyBridge /usr/local/bin/node \
                 scripts/native-cpu-smoke.cjs packages/codegraph-native/index.linux-x64-gnu.node'
 
-      - name: Native tests
-        run: npm run test:native
-
-      - name: Coverage
-        run: npm run test:coverage
+      - name: Benchmark harness tests
+        run: npx vitest run tests/bench-harness.test.ts
 
       - name: Check fixture cleanliness
         run: npm run fixtures:check-clean
-
-      - name: Check fixture matrix snapshot
-        run: npm run bench:fixtures:check
 
       - name: Check graph edge snapshot
         run: npm run graph:snapshot:check
@@ -89,18 +274,16 @@ jobs:
 
       - name: Native benchmark smoke
         run: npm run bench:native:smoke -- --json
+
   build-and-test-source:
-    name: Source lane (${{ matrix.os }}, Node ${{ matrix.node }})
-    strategy:
-      fail-fast: false
-      # Pull requests run the Linux lane only. Pushes to main and manual runs add macOS, whose hosted runners can be
-      # delayed or cancelled for capacity, so a pull request never waits on one.
-      matrix:
-        include: >-
-          ${{ fromJSON(github.event_name == 'pull_request'
-          && '[{"os":"ubuntu-latest","node":"22.16.0"}]'
-          || '[{"os":"ubuntu-latest","node":"22.16.0"},{"os":"macos-latest","node":"24.10.0"}]') }}
-    runs-on: ${{ matrix.os }}
+    name: Source lane (macos-latest, Node 24.10.0)
+    needs: paths
+    # The release workflow still builds and smoke-tests the darwin packages.
+    if: github.event_name == 'workflow_dispatch'
+    runs-on: macos-latest
+    env:
+      CFLAGS_x86_64_apple_darwin: -march=x86-64
+      CXXFLAGS_x86_64_apple_darwin: -march=x86-64
     steps:
       - name: Checkout
         uses: actions/checkout@v6
@@ -108,30 +291,21 @@ jobs:
       - name: Setup Rust
         uses: dtolnay/rust-toolchain@stable
 
+      - name: Cache Rust build
+        uses: Swatinem/rust-cache@v2.9.3
+        with:
+          workspaces: packages/codegraph-native -> target
+
       - name: Setup Node
         uses: actions/setup-node@v6
         with:
-          node-version: ${{ matrix.node }}
+          node-version: 24.10.0
           cache: npm
 
       - name: Install dependencies
         run: npm ci --ignore-scripts
 
-      - name: Typecheck
-        run: npm run typecheck
-
-      - name: Security, lint, and format
-        run: |
-          npm run security:production
-          npm run lint
-          npm run format:check
-
       - name: Build
-        env:
-          CFLAGS_x86_64_unknown_linux_gnu: -march=x86-64
-          CXXFLAGS_x86_64_unknown_linux_gnu: -march=x86-64
-          CFLAGS_x86_64_apple_darwin: -march=x86-64
-          CXXFLAGS_x86_64_apple_darwin: -march=x86-64
         run: npm run build
 
       - name: Check x86-64 native CPU baseline
@@ -149,28 +323,42 @@ jobs:
         run: npm run answers:snapshot:check
 
       - name: Answer snapshot Unicode path regression tests
-        if: matrix.os == 'macos-latest'
         run: npx vitest run tests/answer-snapshot.test.ts
 
       - name: Integration tests
         run: npm run test:integration
 
-      - name: Fixture cleanliness
-        run: npm run fixtures:check-clean
+      - name: Native tests
+        run: npm run test:native
+
+      - name: Benchmark harness tests
+        run: npx vitest run tests/bench-harness.test.ts
 
       - name: Native benchmark smoke
         run: npm run bench:native:smoke -- --json
-      - name: Benchmark and native contract tests
-        run: npm run test:contracts
+
+      - name: Fixture cleanliness
+        run: npm run fixtures:check-clean
 
   build-and-test-windows:
+    needs: paths
+    if: needs.paths.outputs.code == 'true'
     runs-on: windows-latest
+    env:
+      CFLAGS_x86_64_pc_windows_msvc: /arch:SSE2
+      CXXFLAGS_x86_64_pc_windows_msvc: /arch:SSE2
     steps:
       - name: Checkout
         uses: actions/checkout@v6
 
       - name: Setup Rust
         uses: dtolnay/rust-toolchain@stable
+
+      - name: Cache Rust build
+        uses: Swatinem/rust-cache@v2.9.3
+        with:
+          workspaces: packages/codegraph-native -> target
+          shared-key: native-windows
 
       - name: Setup Node
         uses: actions/setup-node@v6
@@ -181,19 +369,7 @@ jobs:
       - name: Install dependencies
         run: npm ci --ignore-scripts
 
-      - name: Typecheck
-        run: npm run typecheck
-
-      - name: Security, lint, and format
-        run: |
-          npm run security:production
-          npm run lint
-          npm run format:check
-
       - name: Build
-        env:
-          CFLAGS_x86_64_pc_windows_msvc: /arch:SSE2
-          CXXFLAGS_x86_64_pc_windows_msvc: /arch:SSE2
         run: npm run build
 
       - name: Check x86-64 native CPU baseline
@@ -206,9 +382,6 @@ jobs:
 
       - name: Check answer snapshot
         run: npm run answers:snapshot:check
-
-      - name: Fixture cleanliness
-        run: npm run fixtures:check-clean
 
       - name: Native benchmark smoke
         run: npm run bench:native:smoke -- --json
@@ -231,15 +404,30 @@ jobs:
           tests/disk-cache-sqlite.test.ts
           tests/disk-cache-concurrency.test.ts
 
+      - name: Fixture cleanliness
+        run: npm run fixtures:check-clean
+
   windows-node24-cli-teardown:
     name: Windows Node 24 CLI teardown
+    needs: paths
+    if: needs.paths.outputs.code == 'true'
     runs-on: windows-latest
+    env:
+      CFLAGS_x86_64_pc_windows_msvc: /arch:SSE2
+      CXXFLAGS_x86_64_pc_windows_msvc: /arch:SSE2
     steps:
       - name: Checkout
         uses: actions/checkout@v6
 
       - name: Setup Rust
         uses: dtolnay/rust-toolchain@stable
+
+      - name: Cache Rust build
+        uses: Swatinem/rust-cache@v2.9.3
+        with:
+          workspaces: packages/codegraph-native -> target
+          shared-key: native-windows
+          save-if: false
 
       - name: Setup Node
         uses: actions/setup-node@v6
@@ -251,9 +439,6 @@ jobs:
         run: npm ci --ignore-scripts
 
       - name: Build
-        env:
-          CFLAGS_x86_64_pc_windows_msvc: /arch:SSE2
-          CXXFLAGS_x86_64_pc_windows_msvc: /arch:SSE2
         run: npm run build
 
       - name: Check x86-64 native CPU baseline

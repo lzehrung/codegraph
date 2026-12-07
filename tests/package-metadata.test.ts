@@ -1406,9 +1406,9 @@ describe("package metadata", () => {
     expect(vitestConfig).toContain('include: ["src/**/*.{ts,tsx}"]');
     expect(vitestConfig).toContain('"src/indexer/import-types.ts"');
     expect(vitestConfig).not.toContain('"src/impact/types.ts"');
-    expect(vitestConfig).toContain('reporter: ["text", "html", "lcov"]');
+    expect(vitestConfig).toContain('["text", "html", "lcov"]');
     expect(vitestConfig).toContain('reportsDirectory: "./coverage/js"');
-    expect(vitestConfig).toContain("thresholds: {");
+    expect(vitestConfig).toContain("thresholds:");
     expect(vitestConfig).toContain("lines: 88");
     expect(vitestConfig).toContain("statements: 86");
     expect(vitestConfig).toContain("functions: 92");
@@ -1416,8 +1416,6 @@ describe("package metadata", () => {
     expect(coverageScript).toContain("cargo llvm-cov");
     expect(coverageScript).toContain("coverage/native");
     expect(coverageScript).toContain("tests/bench-harness.test.ts");
-    expect(coverageScript).toContain("--maxWorkers");
-    expect(coverageScript).not.toContain("--minWorkers");
     expect(coverageScript).toContain("writeCoverageMarkdownReports");
     expect(coverageScript).toContain("native/html/index.html");
     expect(coverageScript).toContain("<iframe");
