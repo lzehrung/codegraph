@@ -13,6 +13,7 @@ import {
   canonicalPhpReferenceNames,
   findPhpImportAlias,
   inferPhpQualifiedReferenceImportType,
+  normalizePhpQualifiedReference,
   phpTraitUseDeclarations,
   phpTraitUseNames,
   readPhpNamespaceName,
@@ -63,7 +64,19 @@ export function resolvePhpNamespaceSymbol(
   imports: readonly ImportBinding[] | undefined,
   role: "class" | "function",
 ): SymbolDef | null {
-  if (phpAliasOwnsReference(name, imports, role)) return null;
+  if (name.includes("\\")) {
+    // A rooted source name already carries the absolute path; no namespace or alias lookup is needed.
+    const qualified = name.startsWith("\\")
+      ? name.slice(1)
+      : normalizePhpQualifiedReference(name, source, tree, node, imports);
+    if (!qualified) return null;
+    const symbols = phpNamespaceSymbolIndexFor(index);
+    if (!symbols) return null;
+    const matches = (role === "function" ? symbols.functions : symbols.classes).get(foldPhpIdentifierCase(qualified));
+    return matches?.length === 1 ? matches[0]! : null;
+  }
+  // Only a bare alias is already owned by the import path lookup (including Composer exclusions).
+  if (imports?.length && findPhpImportAlias(imports, name, role)) return null;
   const candidates = canonicalPhpReferenceNames(name, source, tree, node, {
     ...(imports ? { imports } : {}),
     role,
@@ -72,29 +85,11 @@ export function resolvePhpNamespaceSymbol(
 }
 
 /**
- * A matching `use` alias is resolved by PHP's import path, including Composer classmap
- * excludes. The namespace index must not revive a name that alias already owns.
- */
-function phpAliasOwnsReference(
-  name: string,
-  imports: readonly ImportBinding[] | undefined,
-  role: "class" | "function",
-): boolean {
-  if (!imports || !imports.length) return false;
-  const trimmed = name.trim();
-  if (!trimmed || trimmed.startsWith("\\") || trimmed.startsWith("namespace\\")) return false;
-  const separator = trimmed.indexOf("\\");
-  const firstSegment = separator < 0 ? trimmed : trimmed.slice(0, separator);
-  const importType = separator < 0 && role === "function" ? "function" : "class";
-  return findPhpImportAlias(imports, firstSegment, importType) !== null;
-}
-
-/**
  * First PHP candidate that names exactly one indexed declaration. A candidate that matches
  * more than one declaration is ambiguous and stays unresolved; later fallbacks are not tried,
  * matching PHP's ordered lookup (namespace, then global for functions only).
  */
-export function resolveFirstIndexedPhpSymbol(
+function resolveFirstIndexedPhpSymbol(
   index: ProjectIndex,
   candidates: readonly string[],
   role: "class" | "function",
@@ -130,10 +125,12 @@ export function lookupPhpConstant(
 ): PhpConstantLookup | null {
   const symbols = phpNamespaceSymbolIndexFor(index);
   if (!symbols) return null;
-  const candidates = canonicalPhpReferenceNames(name, parsed.source, parsed.tree, node, {
-    imports: module.imports,
-    role: "const",
-  });
+  const qualified = name.includes("\\")
+    ? normalizePhpQualifiedReference(name, parsed.source, parsed.tree, node, module.imports)
+    : null;
+  const candidates = qualified
+    ? [qualified]
+    : canonicalPhpReferenceNames(name, parsed.source, parsed.tree, node, { role: "const" });
   for (const candidate of candidates) {
     const matches = symbols.consts.get(phpConstantQualifiedKey(candidate.replace(/^\\+/, ""))) ?? [];
     if (!matches.length) continue;

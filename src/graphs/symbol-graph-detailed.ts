@@ -16,7 +16,7 @@ import {
 import {
   moduleAliasIsUnshadowed,
   nameResolutionPreloadFiles,
-  phpImportTypeAtPosition,
+  phpImportAtPosition,
   resolveBareName,
   resolveJvmTypeName,
   settleNameResolution,
@@ -1226,10 +1226,12 @@ async function runFilePasses(inputs: FileUnitInputs, moduleEntry: ModuleIndex, u
   };
   const moduleParsed: ParsedFileContext = { source: src, tree, sup };
   const bareNameUse = (name: string, node: SyntaxNodeLike): BareNameUse => {
-    const phpImportType = roleQualifiedImports
-      ? (phpImportTypeAtPosition(moduleEntry.imports, node.startPosition.row, node.startPosition.column) ??
-        inferPhpQualifiedReferenceImportType(node))
+    const phpImport = roleQualifiedImports
+      ? phpImportAtPosition(moduleEntry.imports, node.startPosition.row, node.startPosition.column)
       : undefined;
+    const phpImportType = phpImport
+      ? (phpImport.phpImportType ?? "class")
+      : roleQualifiedImports && inferPhpQualifiedReferenceImportType(node);
     return {
       index,
       mod: moduleEntry,
@@ -1240,6 +1242,7 @@ async function runFilePasses(inputs: FileUnitInputs, moduleEntry: ModuleIndex, u
       node,
       name,
       ...(phpImportType ? { phpImportType } : {}),
+      ...(phpImport ? { phpImport } : {}),
     };
   };
   // The graph has nodes only for indexed symbols; a parameter or function-local binding

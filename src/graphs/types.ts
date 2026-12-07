@@ -17,5 +17,7 @@ export type GraphCacheEntry = {
    * dependents always rebuild with them, and in manifests written before the field existed.
    */
   surface?: string;
+  /** Canonical source names read by the graph, including those that did not produce an edge. */
+  declarationSpecifiers?: readonly string[];
   edges: Edge[];
 };

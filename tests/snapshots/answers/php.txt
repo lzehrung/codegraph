@@ -134,7 +134,7 @@ goto composer-static-constant-consumer.php:3:1 "$name" -> ok composer-static-con
 goto composer-static-constant-consumer.php:3:13 "Domain" -> not_found "No matching local or imported definition"
 goto composer-static-constant-consumer.php:3:2 "name" -> ok composer-static-constant-consumer.php:3:1-3:6 variable "$name" prov={"backend":"native","confidence":"high","resolution":"exact"}
 goto composer-static-constant-consumer.php:3:20 "Service" -> ok src/Domain/Service.php:5:7-5:14 class "Service" via={"exportedName":"Service","importedFrom":"src/Domain/Service.php"} prov={"backend":"native","confidence":"high","resolution":"php-qualified"}
-goto composer-static-constant-consumer.php:3:29 "NAME" -> not_found "No matching PHP receiver member"
+goto composer-static-constant-consumer.php:3:29 "NAME" -> ok src/Domain/Service.php:7:18-7:22 variable "NAME" via={"exportedName":"NAME"} prov={"backend":"native","confidence":"medium","resolution":"member-access"}
 goto composer-static-constant-consumer.php:3:9 "App\\Domain\\Service" -> not_found "No matching local or imported definition"
 goto composer-static-property-consumer.php:3:1 "$shared" -> ok composer-static-property-consumer.php:3:1-3:8 variable "$shared" prov={"backend":"native","confidence":"high","resolution":"exact"}
 goto composer-static-property-consumer.php:3:11 "App\\Domain\\Service" -> not_found "No matching local or imported definition"
@@ -148,7 +148,7 @@ goto composer-static-qualified-consumer.php:3:12 "App\\Domain\\Service" -> not_f
 goto composer-static-qualified-consumer.php:3:16 "Domain" -> not_found "No matching local or imported definition"
 goto composer-static-qualified-consumer.php:3:2 "service" -> ok composer-static-qualified-consumer.php:3:1-3:9 variable "$service" prov={"backend":"native","confidence":"high","resolution":"exact"}
 goto composer-static-qualified-consumer.php:3:23 "Service" -> ok src/Domain/Service.php:5:7-5:14 class "Service" via={"exportedName":"Service","importedFrom":"src/Domain/Service.php"} prov={"backend":"native","confidence":"high","resolution":"php-qualified"}
-goto composer-static-qualified-consumer.php:3:32 "make" -> not_found "No matching PHP receiver member"
+goto composer-static-qualified-consumer.php:3:32 "make" -> ok src/Domain/Service.php:11:28-11:32 function "make" via={"exportedName":"make"} prov={"backend":"native","confidence":"medium","resolution":"member-access"}
 goto composer-type-qualified-consumer.php:3:10 "takesService" -> ok composer-type-qualified-consumer.php:3:10-3:22 function "takesService" prov={"backend":"native","confidence":"high","resolution":"exact"}
 goto composer-type-qualified-consumer.php:3:23 "App\\Domain\\Service" -> not_found "No matching local or imported definition"
 goto composer-type-qualified-consumer.php:3:27 "Domain" -> not_found "No matching local or imported definition"
@@ -176,7 +176,7 @@ goto function-import-consumer.php:5:10 "Thing" -> ok src/Collision/ThingFunction
 goto function-import-consumer.php:5:2 "value" -> ok function-import-consumer.php:5:1-5:7 variable "$value" prov={"backend":"native","confidence":"high","resolution":"exact"}
 goto grouped-consumer.php:10:6 "helper_from_helpers" -> ok helpers.php:3:10-3:29 function "helper_from_helpers" prov={"backend":"native","confidence":"high","resolution":"php-qualified"}
 goto grouped-consumer.php:11:6 "include_only_helper" -> ok partials/shared.php:3:10-3:29 function "include_only_helper" prov={"backend":"native","confidence":"high","resolution":"php-qualified"}
-goto grouped-consumer.php:6:18 "tOoLbOx" -> not_found "No matching PHP symbol role"
+goto grouped-consumer.php:6:18 "tOoLbOx" -> ok src/Support/Toolbox.php:5:7-5:14 class "Toolbox" via={"exportedName":"Toolbox","importedFrom":"src/Support/Toolbox.php"} prov={"backend":"native","confidence":"high","resolution":"import"}
 goto grouped-consumer.php:6:29 "SupportToolbox" -> ok src/Support/Toolbox.php:5:7-5:14 class "Toolbox" via={"exportedName":"Toolbox","importedFrom":"src/Support/Toolbox.php"} prov={"backend":"native","confidence":"high","resolution":"import"}
 goto grouped-consumer.php:6:5 "aPp\\sUpPoRt" -> not_found "No matching local or imported definition"
 goto grouped-consumer.php:6:54 "SuPpOrT_hElPeR" -> ok src/Support/support_helper.php:5:10-5:24 function "support_helper" via={"exportedName":"support_helper","importedFrom":"src/Support/support_helper.php"} prov={"backend":"native","confidence":"high","resolution":"import"}
@@ -382,7 +382,7 @@ ref src/Collision/unicode_def.php:5:10-5:15 function "Cr\u{e9}er" -> src/Collisi
 ref src/Collision/unicode_def.php:5:10-5:15 function "Cr\u{e9}er" -> src/Collision/unicode_consumer.php:7:1-7:7 order=2 via={"import":{"explicitAlias":true,"from":"App\\Collision\\Cr\u{e9}er","imported":"Cr\u{e9}er","importedRange":"5:28-5:33@68:73","kind":"named","local":"cr\u{e9}er\u{301}","localRange":"5:37-5:43@77:83","mechanism":"php","phpImportType":"function","resolved":"src/Collision/unicode_def.php","typeOnly":false}} prov={"backend":"native","confidence":"high","resolution":"import"}
 ref src/Collision/unicode_def.php:5:10-5:15 function "Cr\u{e9}er" -> src/Collision/unicode_def.php:5:10-5:15 order=3
 ref src/Collision/unicode_nfc_def.php:5:10-5:14 function "Caf\u{e9}" -> src/Collision/unicode_nfc_def.php:5:10-5:14 order=0
-ref src/Domain/Service.php:11:28-11:32 function "make" -> composer-static-qualified-consumer.php:3:32-3:36 order=0
+ref src/Domain/Service.php:11:28-11:32 function "make" -> composer-static-qualified-consumer.php:3:32-3:36 order=0 prov={"backend":"native","confidence":"medium","resolution":"member-access"}
 ref src/Domain/Service.php:11:28-11:32 function "make" -> src/Domain/Service.php:11:28-11:32 order=1
 ref src/Domain/Service.php:16:28-16:41 function "fromQualified" -> src/Domain/Service.php:16:28-16:41 order=0
 ref src/Domain/Service.php:16:47-16:55 variable "$service" -> src/Domain/Service.php:16:47-16:55 order=0
@@ -397,8 +397,9 @@ ref src/Domain/Service.php:5:7-5:14 class "Service" -> composer-static-qualified
 ref src/Domain/Service.php:5:7-5:14 class "Service" -> composer-type-qualified-consumer.php:3:23-3:41 order=6
 ref src/Domain/Service.php:5:7-5:14 class "Service" -> composer-type-qualified-consumer.php:3:53-3:71 order=7
 ref src/Domain/Service.php:5:7-5:14 class "Service" -> src/Domain/Service.php:5:7-5:14 order=8
-ref src/Domain/Service.php:7:18-7:22 variable "NAME" -> src/Domain/Service.php:23:22-23:26 order=1 prov={"backend":"native","confidence":"medium","resolution":"member-access"}
-ref src/Domain/Service.php:7:18-7:22 variable "NAME" -> src/Domain/Service.php:7:18-7:22 order=0
+ref src/Domain/Service.php:7:18-7:22 variable "NAME" -> composer-static-constant-consumer.php:3:29-3:33 order=0 prov={"backend":"native","confidence":"medium","resolution":"member-access"}
+ref src/Domain/Service.php:7:18-7:22 variable "NAME" -> src/Domain/Service.php:23:22-23:26 order=2 prov={"backend":"native","confidence":"medium","resolution":"member-access"}
+ref src/Domain/Service.php:7:18-7:22 variable "NAME" -> src/Domain/Service.php:7:18-7:22 order=1
 ref src/Domain/Service.php:9:26-9:33 variable "$shared" -> src/Domain/Service.php:9:26-9:33 order=0
 ref src/Support/DEFAULT_NAME.php:5:7-5:19 variable "DEFAULT_NAME" -> grouped-consumer.php:6:76-6:88 order=0 via={"import":{"from":"aPp\\sUpPoRt\\DEFAULT_NAME","imported":"DEFAULT_NAME","importedRange":"6:76-6:88@146:158","kind":"named","local":"DEFAULT_NAME","localRange":"6:76-6:88@146:158","mechanism":"php","phpImportType":"const","resolved":"src/Support/DEFAULT_NAME.php","typeOnly":false},"importBinding":"imported"}
 ref src/Support/DEFAULT_NAME.php:5:7-5:19 variable "DEFAULT_NAME" -> grouped-consumer.php:9:25-9:37 order=1 via={"import":{"from":"aPp\\sUpPoRt\\DEFAULT_NAME","imported":"DEFAULT_NAME","importedRange":"6:76-6:88@146:158","kind":"named","local":"DEFAULT_NAME","localRange":"6:76-6:88@146:158","mechanism":"php","phpImportType":"const","resolved":"src/Support/DEFAULT_NAME.php","typeOnly":false}} prov={"backend":"native","confidence":"high","resolution":"import"}
@@ -473,11 +474,11 @@ refs src/Domain/Service.php:16:28-16:41 function "fromQualified" -> ok src/Domai
 refs src/Domain/Service.php:16:47-16:55 variable "$service" -> ok src/Domain/Service.php:16:47-16:55 variable "$service" coverage=complete scope=indexed_candidates reasons=[] affected=[] count=2 prov={"backend":"native","confidence":"high","resolution":"exact"}
 refs src/Domain/Service.php:21:21-21:24 function "run" -> ok src/Domain/Service.php:21:21-21:24 function "run" coverage=complete scope=indexed_candidates reasons=[] affected=[] count=1 prov={"backend":"native","confidence":"high","resolution":"exact"}
 refs src/Domain/Service.php:5:7-5:14 class "Service" -> ok src/Domain/Service.php:5:7-5:14 class "Service" coverage=complete scope=indexed_candidates reasons=[] affected=[] count=9 prov={"backend":"native","confidence":"high","resolution":"exact"}
-refs src/Domain/Service.php:7:18-7:22 variable "NAME" -> ok src/Domain/Service.php:7:18-7:22 variable "NAME" coverage=partial scope=indexed_candidates reasons=["strategy_unavailable"] affected=["composer-static-constant-consumer.php"] count=2 prov={"backend":"native","confidence":"high","resolution":"exact"}
+refs src/Domain/Service.php:7:18-7:22 variable "NAME" -> ok src/Domain/Service.php:7:18-7:22 variable "NAME" coverage=complete scope=indexed_candidates reasons=[] affected=[] count=3 prov={"backend":"native","confidence":"high","resolution":"exact"}
 refs src/Domain/Service.php:9:26-9:33 variable "$shared" -> ok src/Domain/Service.php:9:26-9:33 variable "$shared" coverage=complete scope=indexed_candidates reasons=[] affected=[] count=1 prov={"backend":"native","confidence":"high","resolution":"exact"}
 refs src/Support/DEFAULT_NAME.php:5:7-5:19 variable "DEFAULT_NAME" -> ok src/Support/DEFAULT_NAME.php:5:7-5:19 variable "DEFAULT_NAME" coverage=complete scope=indexed_candidates reasons=[] affected=[] count=3 prov={"backend":"native","confidence":"high","resolution":"exact"}
 refs src/Support/Toolbox.php:5:7-5:14 class "Toolbox" -> ok src/Support/Toolbox.php:5:7-5:14 class "Toolbox" coverage=complete scope=indexed_candidates reasons=[] affected=[] count=4 prov={"backend":"native","confidence":"high","resolution":"exact"}
-refs src/Support/Toolbox.php:7:28-7:32 function "make" -> ok src/Support/Toolbox.php:7:28-7:32 function "make" coverage=partial scope=indexed_candidates reasons=["strategy_unavailable"] affected=["composer-static-qualified-consumer.php"] count=2 prov={"backend":"native","confidence":"high","resolution":"exact"}
+refs src/Support/Toolbox.php:7:28-7:32 function "make" -> ok src/Support/Toolbox.php:7:28-7:32 function "make" coverage=complete scope=indexed_candidates reasons=[] affected=[] count=2 prov={"backend":"native","confidence":"high","resolution":"exact"}
 refs src/Support/support_helper.php:5:10-5:24 function "support_helper" -> ok src/Support/support_helper.php:5:10-5:24 function "support_helper" coverage=complete scope=indexed_candidates reasons=[] affected=[] count=3 prov={"backend":"native","confidence":"high","resolution":"exact"}
 refs src/Support/support_helper.php:5:32-5:37 variable "$name" -> ok src/Support/support_helper.php:5:32-5:37 variable "$name" coverage=complete scope=indexed_candidates reasons=[] affected=[] count=2 prov={"backend":"native","confidence":"high","resolution":"exact"}
 refs utils.php:13:6-13:17 type "UtilityMode" -> ok utils.php:13:6-13:17 type "UtilityMode" coverage=complete scope=indexed_candidates reasons=[] affected=[] count=1 prov={"backend":"native","confidence":"high","resolution":"exact"}

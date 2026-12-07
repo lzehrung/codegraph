@@ -1684,6 +1684,112 @@ describe("graph deltas restore declaration import bindings", () => {
   );
 });
 
+describe("PHP qualified alias cache parity", () => {
+  it.each(["memory", "disk"] as const)("retargets qualified uses after editing imports (%s)", async (cache) => {
+    const temp = await mkTmpDir("cg-php-qualified-cache-");
+    const root = path.join(temp, "project");
+    const options = { cache, cacheDir: path.join(temp, "cache"), threads: 1 };
+    const useLines = [
+      "<?php",
+      "namespace Client;",
+      "use First\\Package as P;",
+      "use Other\\Service;",
+      "function make() { return new P\\Service(); }",
+    ];
+    try {
+      const files = await writeFixtureFiles(root, {
+        "First.php": "<?php namespace First\\Package; class Service {}",
+        "Second.php": "<?php namespace Second\\Package; class Service {}",
+        "Other.php": "<?php namespace Other; class Service {}",
+        "Use.php": useLines.join("\n"),
+      });
+      const consumer = files["Use.php"]!;
+      const query = { file: consumer, line: 5, column: columnOf(useLines, 5, "Service") };
+      const assertTarget = async (index: ProjectIndex, owner: string) => {
+        const target = files[owner]!;
+        const answer = await goToDefinition(index, query);
+        expect(answer.status === "ok" && fileIdentityKey(answer.definition.file)).toBe(fileIdentityKey(target));
+        expect(edgeTargets(index, consumer)).toEqual(
+          [target, files["Other.php"]!].map((file) => `file:${normalizePath(file)}`).sort(),
+        );
+        const graph = await buildSymbolGraphDetailed(index);
+        expect(
+          graph.edges
+            .filter((edge) => edge.label === "instantiates" && graph.nodes.get(edge.from)?.name === "make")
+            .map((edge) => fileIdentityKey(graph.nodes.get(edge.to)!.file)),
+        ).toEqual([fileIdentityKey(target)]);
+      };
+      await assertTarget(await buildProjectIndex(root, options), "First.php");
+      for (const [prefix, owner] of [
+        ["Second", "Second.php"],
+        ["First", "First.php"],
+      ] as const) {
+        await fsp.writeFile(consumer, useLines.join("\n").replace("First\\Package", `${prefix}\\Package`), "utf8");
+        if (cache === "disk") {
+          closeDiskCacheDatabase(root, options);
+          clearMemoryCache();
+        }
+        const updated = await buildProjectIndexIncremental(root, options);
+        const cold = await buildProjectIndex(root, { cache: "off", threads: 1 });
+        await assertTarget(updated, owner);
+        await assertTarget(cold, owner);
+        if (cache === "disk") {
+          closeDiskCacheDatabase(root, options);
+          clearMemoryCache();
+          await assertTarget(await buildProjectIndexIncremental(root, options), owner);
+        }
+      }
+    } finally {
+      if (cache === "disk") closeDiskCacheDatabase(root, options);
+      await fsp.rm(temp, { recursive: true, force: true });
+    }
+  });
+
+  it.each(["memory", "disk"] as const)("recovers qualified edges after declaration edits (%s)", async (cache) => {
+    const temp = await mkTmpDir("cg-php-qualified-declaration-");
+    const root = path.join(temp, "project");
+    const options = { cache, cacheDir: path.join(temp, "cache"), threads: 1 };
+    const helper = "<?php namespace Lib; function helper() {}";
+    const limit = "<?php namespace Lib; const LIMIT = 1;";
+    try {
+      const files = await writeFixtureFiles(root, {
+        "Use.php": "<?php function consume() { \\Lib\\helper(); return \\Lib\\LIMIT; }",
+        "Helper.php": "<?php namespace Lib; function before() {}",
+        "Limit.php": "<?php namespace Lib; const BEFORE = 1;",
+        "Other.php": "<?php namespace Other; function helper() {} const LIMIT = -1;",
+      });
+      const consumer = files["Use.php"]!;
+      const target = files["Helper.php"]!;
+      const constant = files["Limit.php"]!;
+      const moved = path.join(root, "Moved.php");
+      const assertEdges = async (...expected: string[]) => {
+        if (cache === "disk") {
+          closeDiskCacheDatabase(root, options);
+          clearMemoryCache();
+        }
+        const warm = await buildProjectIndexIncremental(root, options);
+        const cold = await buildProjectIndex(root, { cache: "off", threads: 1 });
+        const expectedEdges = expected.map((file) => `file:${normalizePath(file)}`).sort();
+        expect(edgeTargets(warm, consumer)).toEqual(expectedEdges);
+        expect(edgeTargets(cold, consumer)).toEqual(expectedEdges);
+      };
+      expect(edgeTargets(await buildProjectIndex(root, options), consumer)).toEqual([]);
+      await fsp.writeFile(target, helper);
+      await fsp.writeFile(constant, limit);
+      await assertEdges(target, constant);
+      await fsp.rename(target, moved);
+      await assertEdges(moved, constant);
+      await fsp.unlink(moved);
+      await assertEdges(constant);
+      await fsp.writeFile(target, helper);
+      await assertEdges(target, constant);
+    } finally {
+      if (cache === "disk") closeDiskCacheDatabase(root, options);
+      await fsp.rm(temp, { recursive: true, force: true });
+    }
+  });
+});
+
 describe("PHP path-fallback cache parity", () => {
   for (const cache of ["disk", "memory"] as const) {
     for (const mapping of PHP_PATH_MAPPINGS) {

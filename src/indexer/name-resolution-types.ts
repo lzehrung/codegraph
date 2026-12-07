@@ -94,6 +94,8 @@ export type BareNameUse = {
   name: string;
   /** PHP import role at the use, when the caller knows it. */
   phpImportType?: "class" | "function" | "const";
+  /** PHP `use` binding when this position is on its source or alias token. */
+  phpImport?: Extract<ModuleIndex["imports"][number], { kind: "named" }>;
   /** A C# attribute name whose `Attribute`-suffixed spelling is already part of this lookup. */
   attributeSuffixTried?: true;
 };

@@ -72,6 +72,8 @@ export type ModuleSpecifier = {
   jvmPackageWildcard?: true;
   typeOnly?: boolean;
   phpImportType?: "class" | "function" | "const";
+  /** This dependency names a symbol, not a file's entire exported surface. */
+  nameOnly?: true;
   resolutionKind?: ModuleSpecifierResolutionKind;
   exportCondition?: ModuleSpecifierExportCondition;
   dropIfUnresolved?: boolean;

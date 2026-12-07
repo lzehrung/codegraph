@@ -483,7 +483,7 @@ export function collectSpecifierEdgeCandidates(
   const candidates = new Set<string>();
   if (!trackedFileSetChanged) return candidates;
   for (const [file, entry] of Object.entries(trackedEntries)) {
-    if (entry.edges.length) candidates.add(file);
+    if (entry.edges.length || entry.declarationSpecifiers?.length) candidates.add(file);
   }
   return candidates;
 }

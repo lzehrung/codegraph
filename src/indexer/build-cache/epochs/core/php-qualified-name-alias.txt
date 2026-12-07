@@ -1,0 +1,1 @@
+Resolve qualified PHP class, function, and constant names through their first segment only.

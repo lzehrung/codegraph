@@ -19,6 +19,7 @@ type ResolvedSpecifierEdge = {
   resolved?: ModuleSpecifier["resolved"];
   confidence?: number;
   includeForm?: ModuleSpecifier["includeForm"];
+  nameOnly?: true;
 };
 
 export type ModuleSpecifierResolutionContext = {
@@ -52,6 +53,7 @@ function withSpecifierMetadata(entry: ModuleSpecifier, to: EdgeTo): ResolvedSpec
     ...(entry.resolved !== undefined ? { resolved: entry.resolved } : {}),
     ...(entry.confidence !== undefined ? { confidence: entry.confidence } : {}),
     ...(entry.includeForm ? { includeForm: entry.includeForm } : {}),
+    ...(entry.nameOnly && to.type === "file" ? { nameOnly: true } : {}),
   };
 }
 

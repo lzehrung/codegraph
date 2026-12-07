@@ -121,18 +121,16 @@ export function readPhpNamespaceName(namespaceNode: SyntaxNodeLike, source: stri
 
 const phpNamespaceDefinitions = new WeakMap<SyntaxNodeLike, readonly SyntaxNodeLike[]>();
 
-function findClosestPhpNamespaceDefinition(root: SyntaxNodeLike, targetIndex: number): SyntaxNodeLike | null {
-  let namespaces = phpNamespaceDefinitions.get(root);
-  if (!namespaces) {
-    const declarations: SyntaxNodeLike[] = [];
-    const visit = (node: SyntaxNodeLike): void => {
-      if (node.type === "namespace_definition") declarations.push(node);
-      for (const child of node.namedChildren) visit(child);
-    };
-    visit(root);
-    namespaces = declarations;
-    phpNamespaceDefinitions.set(root, namespaces);
+function phpNamespaceDeclarations(root: SyntaxNodeLike): readonly SyntaxNodeLike[] {
+  let declarations = phpNamespaceDefinitions.get(root);
+  if (!declarations) {
+    declarations = root.namedChildren.filter((node) => node.type === "namespace_definition");
+    phpNamespaceDefinitions.set(root, declarations);
   }
+  return declarations;
+}
+
+function phpNamespaceDeclarationIndex(namespaces: readonly SyntaxNodeLike[], targetIndex: number): number {
   // Semicolon namespaces are siblings of their declarations. Index them once per
   // immutable tree instead of revisiting every preceding statement at each use.
   let low = 0;
@@ -142,20 +140,15 @@ function findClosestPhpNamespaceDefinition(root: SyntaxNodeLike, targetIndex: nu
     if (namespaces[middle]!.startIndex <= targetIndex) low = middle + 1;
     else high = middle;
   }
-  return namespaces[low - 1] ?? null;
+  return low - 1;
 }
 
 function readPhpNamespaceFromNode(tree: SyntaxTreeLike, node: SyntaxNodeLike | null, source: string): string | null {
   if (!node) return null;
-  let current: SyntaxNodeLike | null = node;
-  while (current) {
-    if (current.type === "namespace_definition") {
-      return readPhpNamespaceName(current, source);
-    }
-    current = current.parent;
-  }
-  const namespaceNode = findClosestPhpNamespaceDefinition(tree.rootNode, node.startIndex);
-  return namespaceNode ? readPhpNamespaceName(namespaceNode, source) : null;
+  const namespaces = phpNamespaceDeclarations(tree.rootNode);
+  const namespace = namespaces[phpNamespaceDeclarationIndex(namespaces, node.startIndex)];
+  if (!namespace || (node.startIndex >= namespace.endIndex && namespace.childForFieldName("body"))) return null;
+  return readPhpNamespaceName(namespace, source);
 }
 
 export function readPhpNamespaceFromRange(tree: SyntaxTreeLike, source: string, range: Range): string | null {
@@ -264,14 +257,14 @@ export function findPhpImportAlias(
 ): Extract<ImportBinding, { kind: "named" }> | null {
   const normalize = importType === "const" ? (name: string) => name : foldPhpIdentifierCase;
   const comparableName = normalize(localName);
-  const matches = imports.filter(
-    (imp): imp is Extract<ImportBinding, { kind: "named" }> =>
-      imp.kind === "named" &&
-      imp.mechanism === "php" &&
-      (imp.phpImportType ?? "class") === importType &&
-      normalize(imp.local) === comparableName,
-  );
-  return matches.length === 1 ? matches[0]! : null;
+  let match: Extract<ImportBinding, { kind: "named" }> | null = null;
+  for (const binding of imports) {
+    if (binding.kind !== "named" || binding.mechanism !== "php") continue;
+    if ((binding.phpImportType ?? "class") !== importType || normalize(binding.local) !== comparableName) continue;
+    if (match) return null;
+    match = binding;
+  }
+  return match;
 }
 
 /**
@@ -297,22 +290,14 @@ export function canonicalPhpReferenceNames(
     const absolute = trimmed.replace(/^\\+/, "");
     return absolute ? [absolute] : [];
   }
-  const currentNamespace = readPhpNamespaceFromNode(tree, node, source);
-  if (trimmed.startsWith("namespace\\")) {
-    const suffix = trimmed.slice("namespace\\".length);
-    if (!suffix) return currentNamespace ? [currentNamespace] : [];
-    return [currentNamespace ? `${currentNamespace}\\${suffix}` : suffix];
-  }
   const separator = trimmed.indexOf("\\");
-  const firstSegment = separator < 0 ? trimmed : trimmed.slice(0, separator);
-  const remainder = separator < 0 ? "" : trimmed.slice(separator + 1);
-  const aliasRole = separator < 0 ? options?.role : "class";
-  const aliasTarget = aliasRole === "const" ? null : phpUseAliasTarget(firstSegment, options?.imports, aliasRole);
-  if (aliasTarget) {
-    return [remainder ? `${aliasTarget}\\${remainder}` : aliasTarget];
-  }
+  if (separator >= 0) return [qualifyPhpRelativeName(trimmed, separator, source, tree, node, options?.imports)];
+  const role = options?.role;
+  const aliasTarget = role === "const" ? null : phpUseAliasTarget(trimmed, options?.imports, role);
+  if (aliasTarget) return [aliasTarget];
+  const currentNamespace = readPhpNamespaceFromNode(tree, node, source);
   const relative = currentNamespace ? `${currentNamespace}\\${trimmed}` : trimmed;
-  if ((options?.role === "function" || options?.role === "const") && currentNamespace && separator < 0) {
+  if ((role === "function" || role === "const") && currentNamespace) {
     return [relative, trimmed];
   }
   return [relative];
@@ -377,13 +362,21 @@ const PHP_NON_READ_NAME_PARENTS: Record<string, true> = {
  * A declaration, a member or label name, and a namespace path segment never name a constant.
  */
 export function isPhpConstantRead(node: SyntaxNodeLike): boolean {
+  if (isPhpQualifiedReferenceNode(node)) {
+    const last = node.namedChildren.at(-1);
+    return !!last && isPhpConstantRead(last);
+  }
   const parent = node.parent;
-  if (node.type !== "name" || !parent) return false;
-  if (PHP_NON_READ_NAME_PARENTS[parent.type] || isInsidePhpUseDeclaration(node)) return false;
+  if (node.type !== "name" || !parent || PHP_NON_READ_NAME_PARENTS[parent.type]) return false;
+  if (isPhpQualifiedReferenceNode(parent)) {
+    const context = parent.parent;
+    return (
+      !PHP_NON_READ_NAME_PARENTS[context?.type ?? ""] && parent.namedChildren.at(-1)?.startIndex === node.startIndex
+    );
+  }
   // A `name` field is the name a declaration, member access, or named argument introduces.
   if (parent.childForFieldName("name")?.startIndex === node.startIndex) return false;
   if (parent.type === "const_element") return parent.namedChildren[0]?.startIndex !== node.startIndex;
-  if (isPhpQualifiedReferenceNode(parent)) return parent.namedChildren.at(-1)?.startIndex === node.startIndex;
   return true;
 }
 
@@ -399,26 +392,78 @@ export function getPhpQualifiedReference(node: SyntaxNodeLike | null, source: st
   return null;
 }
 
+/** Whether a qualified path's immediate grammar context is a namespace `use` clause, not a reference. */
+export function isPhpUsePath(node: SyntaxNodeLike): boolean {
+  const path = isPhpQualifiedReferenceNode(node) ? node : node.parent;
+  const context = path?.parent?.type;
+  return context === "namespace_use_clause" || context === "namespace_use_group_clause";
+}
+
+/** Expands an ordinary `use` binding in the reference's namespace, never one for a function or constant. */
+function expandPhpNamespaceAlias(
+  spelling: string,
+  separator: number,
+  imports: readonly ImportBinding[],
+  scope?: { start: number; end: number },
+): string | null {
+  const prefix = foldPhpIdentifierCase(spelling.slice(0, separator));
+  for (const imp of imports) {
+    if (imp.kind !== "named" || imp.mechanism !== "php") continue;
+    if (imp.phpImportType && imp.phpImportType !== "class") continue;
+    if (foldPhpIdentifierCase(imp.local) !== prefix) continue;
+    if (scope) {
+      const offset = imp.localRange?.start.index ?? imp.importedRange?.start.index;
+      if (offset === undefined || offset < scope.start || offset >= scope.end) continue;
+    }
+    return `${imp.from.replace(/^\\+/, "")}${spelling.slice(separator)}`;
+  }
+  return null;
+}
+
+/** Expands a relative PHP path; only an ordinary class/namespace import can replace its first segment. */
+function qualifyPhpRelativeName(
+  spelling: string,
+  separator: number,
+  source: string,
+  tree: SyntaxTreeLike,
+  node: SyntaxNodeLike | null,
+  imports: readonly ImportBinding[] | undefined,
+): string {
+  const first = spelling.slice(0, separator);
+  if (foldPhpIdentifierCase(first) === "namespace") {
+    const namespace = readPhpNamespaceFromNode(tree, node, source);
+    return namespace ? `${namespace}${spelling.slice(separator)}` : spelling.slice(separator + 1);
+  }
+  let scope: { start: number; end: number } | undefined;
+  if (node && imports?.length) {
+    const namespaces = phpNamespaceDeclarations(tree.rootNode);
+    if (namespaces.length > 1) {
+      const at = phpNamespaceDeclarationIndex(namespaces, node.startIndex);
+      scope = {
+        start: namespaces[at]?.startIndex ?? 0,
+        end: namespaces[at + 1]?.startIndex ?? tree.rootNode.endIndex,
+      };
+    }
+  }
+  const aliased = imports?.length ? expandPhpNamespaceAlias(spelling, separator, imports, scope) : null;
+  if (aliased) return aliased;
+  const namespace = readPhpNamespaceFromNode(tree, node, source);
+  return namespace ? `${namespace}\\${spelling}` : spelling;
+}
+
+/** The single absolute name a qualified PHP spelling denotes, without its leading backslash. */
 export function normalizePhpQualifiedReference(
   rawName: string,
   source: string,
   tree: SyntaxTreeLike,
   node: SyntaxNodeLike | null,
+  imports?: readonly ImportBinding[],
 ): string | null {
-  const trimmed = rawName.trim().replace(/^\\+/, "");
-  if (!trimmed) return null;
-  if (!trimmed.startsWith("namespace\\")) {
-    return trimmed;
-  }
-  const currentNamespace = readPhpNamespaceFromNode(tree, node, source);
-  const relativeSuffix = trimmed.slice("namespace\\".length);
-  if (!relativeSuffix) {
-    return currentNamespace;
-  }
-  if (!currentNamespace) {
-    return relativeSuffix;
-  }
-  return `${currentNamespace}\\${relativeSuffix}`;
+  const trimmed = rawName.trim();
+  const separator = trimmed.indexOf("\\");
+  if (separator < 0) return trimmed || null;
+  if (!separator) return trimmed.replace(/^\\+/, "") || null;
+  return qualifyPhpRelativeName(trimmed, separator, source, tree, node, imports);
 }
 
 const PHP_CLASS_REFERENCE_CONTEXTS = new Set(["named_type", "base_clause", "class_interface_clause"]);
@@ -458,29 +503,19 @@ function isPhpInstanceofTypeOperand(expression: SyntaxNodeLike, node: SyntaxNode
 export function inferPhpQualifiedReferenceImportType(node: SyntaxNodeLike): "class" | "function" | undefined {
   let current: SyntaxNodeLike | null = node;
   while (current) {
-    const argumentsNode = phpArgumentsNode(current);
-    if (current !== node && argumentsNode && containsNode(argumentsNode, node)) {
-      current = current.parent;
-      continue;
-    }
-    if (PHP_CLASS_REFERENCE_CONTEXTS.has(current.type)) {
-      return "class";
-    }
-    if (current.type === "attribute") {
+    const type = current.type;
+    let role: "class" | "function" | undefined;
+    if (PHP_CLASS_REFERENCE_CONTEXTS.has(type) || type === "object_creation_expression" || type === "use_declaration") {
+      role = "class";
+    } else if (PHP_CALL_EXPRESSION_TYPES.has(type)) {
+      role = "function";
+    } else if (type === "attribute") {
       const attributeName = current.childForFieldName("name") ?? current.namedChildren[0];
-      if (attributeName && containsNode(attributeName, node)) return "class";
-    }
-    if (current.type === "object_creation_expression") {
-      return "class";
-    }
-    if (PHP_CALL_EXPRESSION_TYPES.has(current.type)) {
-      return "function";
-    }
-    if (PHP_SCOPED_CLASS_EXPRESSION_TYPES.has(current.type)) {
+      if (attributeName && containsNode(attributeName, node)) role = "class";
+    } else if (PHP_SCOPED_CLASS_EXPRESSION_TYPES.has(type)) {
       const object = phpScopedClassOperand(current);
-      if (object && containsNode(object, node)) return "class";
-    }
-    if (current.type === "catch_clause") {
+      if (object && containsNode(object, node)) role = "class";
+    } else if (type === "catch_clause") {
       const body =
         current.childForFieldName("body") ??
         current.namedChildren.find((child) => child.type === "compound_statement") ??
@@ -496,16 +531,18 @@ export function inferPhpQualifiedReferenceImportType(node: SyntaxNodeLike): "cla
       }
       const typeNode = current.childForFieldName("type");
       if (typeNode) {
-        if (containsNode(typeNode, node)) return "class";
+        if (containsNode(typeNode, node)) role = "class";
       } else if (node.type !== "variable_name") {
-        return "class";
+        role = "class";
       }
+    } else if (type === "binary_expression" && isPhpInstanceofTypeOperand(current, node)) {
+      role = "class";
     }
-    if (current.type === "use_declaration") {
-      return "class";
-    }
-    if (current.type === "binary_expression" && isPhpInstanceofTypeOperand(current, node)) {
-      return "class";
+    if (role) {
+      // Only a node that would supply a role can mistake one of its arguments
+      // for the callee, receiver, or type.
+      const args = current === node ? null : phpArgumentsNode(current);
+      if (!args || !containsNode(args, node)) return role;
     }
     current = current.parent;
   }

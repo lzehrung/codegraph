@@ -238,6 +238,7 @@ import {
   declarationLanguageGroup,
   declarationNameChanges,
   deletedDeclarationNameChanges,
+  graphDeclarationSpecifiersChanged,
   propagateReexportSurfaceChanges,
   publicSurfaceKind,
   publicSurfaceSignature,
@@ -1099,7 +1100,12 @@ async function specifierResolutionChanged(
   const addedFileLanguageId = (file: string): string | undefined =>
     supportForFileWithoutHeaderSample(file, languageExtensions)?.id;
   const specifierEdges = entry.edges;
-  if (!specifierEdges.length) return false;
+  if (!specifierEdges.length) {
+    // A declaration-resolved name can gain a target even if it had no edge to recheck.
+    return (
+      !!entry.declarationSpecifiers?.length && addedFiles.some((added) => addedFileLanguageId(added) === support.id)
+    );
+  }
   const modulePolicy = indexLanguagePolicyFor(support.id).module;
   const usesTsconfigPaths = modulePolicy?.tsconfigPaths;
 
@@ -4451,6 +4457,10 @@ async function buildProjectIndexIncrementalInProbeCache(
           if (!support) return false;
           const changes = changesByLanguage.get(declarationLanguageGroup(support.id));
           if (!changes) return false;
+          const declarationSpecifiers = trackedEntries[candidate]?.declarationSpecifiers;
+          if (declarationSpecifiers && graphDeclarationSpecifiersChanged(declarationSpecifiers, support, changes)) {
+            return true;
+          }
           const mod = modules.get(fileIdentityKey(candidate));
           if (!mod) return false;
           const targetPolicy = specifierTargetPolicyFor(support.id);

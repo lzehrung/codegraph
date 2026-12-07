@@ -60,6 +60,7 @@ import {
   getPhpQualifiedReference,
   inferPhpQualifiedReferenceImportType,
   isPhpCaseInsensitiveSymbolKind,
+  isPhpUsePath,
   normalizePhpQualifiedReference,
   phpLastIdentifierSegment,
 } from "./navigation-php.js";
@@ -153,7 +154,7 @@ import {
 } from "../scss/resolution.js";
 import { findTerraformReferences, goToTerraformDefinition } from "../terraform/navigation.js";
 import {
-  phpImportTypeAtPosition,
+  phpImportAtPosition,
   resolveBareName,
   resolveJvmTypeName,
   settleNameResolution,
@@ -321,8 +322,9 @@ async function goToDefinitionInternal(
     }
   }
 
+  const phpImport = roleQualifiedNames ? phpImportAtPosition(mod.imports, pos.row, pos.column) : undefined;
   const phpImportType = roleQualifiedNames
-    ? (phpImportTypeAtPosition(mod.imports, pos.row, pos.column) ?? inferPhpQualifiedReferenceImportType(node))
+    ? (phpImport?.phpImportType ?? (phpImport && "class") ?? inferPhpQualifiedReferenceImportType(node))
     : undefined;
 
   if (node && sup.supportsExportFromReferences && index.projectRoot) {
@@ -450,22 +452,22 @@ async function goToDefinitionInternal(
   }
 
   if (phpQualifiedReference && index.projectRoot) {
-    const normalizedQualifiedReference = normalizePhpQualifiedReference(phpQualifiedReference, source, tree, node);
-    if (normalizedQualifiedReference?.includes("\\")) {
-      const qualifiedImportType = phpImportType;
+    const importPath = isPhpUsePath(node);
+    const normalizedQualifiedReference = importPath
+      ? (phpImport?.from ?? phpQualifiedReference).replace(/^\\+/, "")
+      : normalizePhpQualifiedReference(phpQualifiedReference, source, tree, node, mod.imports);
+    if (normalizedQualifiedReference?.includes("\\") && (phpImportType || importPath)) {
       const resolvedTarget = await resolveImportSpecifier(
         index.projectRoot,
         file,
         normalizedQualifiedReference,
         sup.id,
-        {
-          ...(qualifiedImportType ? { phpImportType: qualifiedImportType } : {}),
-        },
+        phpImportType ? { phpImportType } : undefined,
       );
       if (typeof resolvedTarget === "string") {
-        const exportedName = normalizedQualifiedReference.split("\\").filter(Boolean).pop() ?? null;
+        const exportedName = normalizedQualifiedReference.slice(normalizedQualifiedReference.lastIndexOf("\\") + 1);
         if (exportedName) {
-          const hit = resolvePhpExportByImportType(index, resolvedTarget, exportedName, qualifiedImportType);
+          const hit = resolvePhpExportByImportType(index, resolvedTarget, exportedName, phpImportType);
           if (hit?.kind === "resolved") {
             return okGoToResult(index, hit.def, {
               via: { importedFrom: resolvedTarget, exportedName },
@@ -491,6 +493,7 @@ async function goToDefinitionInternal(
       node,
       name,
       ...(phpImportType ? { phpImportType } : {}),
+      ...(phpImport ? { phpImport } : {}),
     };
     const resolution = await withParsedFiles(files, () => resolveBareName(use));
     const settled = await settleNameResolution(use, resolution, {

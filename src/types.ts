@@ -13,6 +13,8 @@ export type Edge = {
   confidence?: number;
   /** C/C++ include form. Absent on older edges and on specifiers that are not includes. */
   includeForm?: "literal" | "angle" | "macro";
+  /** A dependency proved by a qualified name rather than a whole-file load. */
+  nameOnly?: true;
 };
 
 export type ProgressUpdate = {

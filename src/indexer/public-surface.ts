@@ -334,6 +334,22 @@ function jvmCertaintyAffectsBinding(
   return false;
 }
 
+/** A qualified graph dependency can become resolvable without an edge or an import binding. */
+export function graphDeclarationSpecifiersChanged(
+  specifiers: readonly string[],
+  support: LanguageSupport,
+  changes: DeclarationNameChanges,
+): boolean {
+  const policy = indexLanguagePolicyFor(support.id).publicSurface;
+  if (changes.unknownRemoval || policy?.declarationCertaintyChanged?.(changes)) return true;
+  const normalize = policy?.normalizeImportName;
+  for (const specifier of specifiers) {
+    const name = normalize ? normalize(specifier, support) : specifier;
+    if (changes.added.has(name) || changes.removed.has(name)) return true;
+  }
+  return false;
+}
+
 /**
  * What a cached import binding of an unchanged file needs after declarations changed:
  * - `resolve`: unresolved, and it names a changed name, a PHP file's declarations changed certainty, or a deleted

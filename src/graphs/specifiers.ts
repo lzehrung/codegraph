@@ -43,6 +43,7 @@ function normalizeModuleSpecifiers(specifiers: ModuleSpecifier[]): ModuleSpecifi
           ...(entry.raw !== undefined ? { raw: entry.raw } : {}),
           ...(entry.jvmPackageWildcard ? { jvmPackageWildcard: true } : {}),
           ...(entry.phpImportType ? { phpImportType: entry.phpImportType } : {}),
+          ...(entry.nameOnly ? { nameOnly: true } : {}),
           ...(entry.resolutionKind ? { resolutionKind: entry.resolutionKind } : {}),
           ...(entry.exportCondition ? { exportCondition: entry.exportCondition } : {}),
           ...(entry.dropIfUnresolved ? { dropIfUnresolved: true } : {}),

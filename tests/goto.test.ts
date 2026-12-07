@@ -190,6 +190,12 @@ import {
 } from "./helpers/php-constant-fixture.js";
 import { withPhpFiles } from "./helpers/php-project-fixture.js";
 import {
+  expectPhpQualifiedGoto,
+  expectPhpUnindexedRootedExceptionGoto,
+  PHP_QUALIFIED_NAME_CASES,
+  PHP_QUALIFIED_NAME_FILES,
+} from "./helpers/php-qualified-name-fixture.js";
+import {
   CSHARP_SCOPE_READ_FILES,
   CSHARP_SCOPE_READ_LINES,
   KOTLIN_TYPE_VALUE_FILES,
@@ -1349,6 +1355,13 @@ describe("Go to Definition", () => {
   });
 
   describe("PHP", () => {
+    it("resolves PHP qualified paths before a same-named use alias", async () => {
+      await withPhpFiles(PHP_QUALIFIED_NAME_FILES, async (index, files) => {
+        for (const test of PHP_QUALIFIED_NAME_CASES) await expectPhpQualifiedGoto(index, files, test);
+        await expectPhpUnindexedRootedExceptionGoto(index, files);
+      });
+    });
+
     it("resolves nested trait members ahead of inherited ones and leaves unproven trait chains unresolved", async () => {
       for (const project of [PHP_NESTED_TRAIT_PROJECT, PHP_UNPROVEN_TRAIT_PROJECT]) {
         await withPhpNestedTraitProject(project, async (index, files) => {
