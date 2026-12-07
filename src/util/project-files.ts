@@ -967,38 +967,6 @@ async function loadGitignoreIndexForRootAliases(
   return await buildGitignoreIndex(sources, [], [], state);
 }
 
-/** The filesystem scan's ignore rules along candidate paths, without enumerating unrelated directories. */
-async function loadCandidateGitignoreIndex(
-  realRoot: string,
-  files: readonly RootSafePath[],
-  context: ProjectDiscoveryContext,
-): Promise<GitignoreIndex> {
-  const defaultIgnore = picomatch(DEFAULT_PROJECT_FILE_IGNORES, { dot: true });
-  const directories = collectCandidateAncestorDirectories(
-    realRoot,
-    files.map(({ realPath }) => realPath),
-  );
-  const sources = await mapLimitSemaphore(directories, REALPATH_FILTER_CONCURRENCY, async (baseDir) => {
-    const file = normalizePath(path.join(baseDir, ".gitignore"));
-    if (defaultIgnore(normalizePath(path.relative(realRoot, file)))) return null;
-    try {
-      // The scan does not follow ignore symlinks or match a differently cased filename.
-      if (!(await fsp.lstat(file)).isFile() || path.basename(await fsp.realpath(file)) !== ".gitignore") {
-        return null;
-      }
-      return { file, baseDir };
-    } catch {
-      return null;
-    }
-  });
-  return await buildGitignoreIndex(
-    sources.filter((source) => source !== null),
-    [],
-    [],
-    context,
-  );
-}
-
 /**
  * Whether `.gitignore` rules ignore `absolutePath`.
  *
@@ -1380,34 +1348,30 @@ export function wantsGitIgnoreRules(
 }
 
 /**
- * Confirm absences from a Git listing against full discovery. Discovery at an aliased root scans the filesystem;
- * Git's listing alone would also drop paths omitted only by repository excludes. Check the missing paths against
- * the scan's `.gitignore` rules at their physical location, without scanning the tree again.
+ * Whether a discovery of `projectRoot` takes its candidates from Git's listing, as `loadDiscoveryIgnoreState` decides:
+ * it wants the Git ignore rules of the repository that holds the root, and Git answered for the root. Only then is a
+ * file that the listing lacks a file the discovery would lack. Any other discovery scans the file system with its own
+ * `.gitignore` matcher, and lists the files that Git's exclude files hide or that lie below an ignored scan root.
+ *
+ * Git's answer for the root is the operation's own: `context` memoizes it for the configuration hash and for every
+ * discovery, so an update or a session load that hashed the configuration asks Git nothing more. An operation that did
+ * not (a bare file listing) asks once, and only once an indexed file is missing from the listing it already read.
  */
-export async function confirmGitListingAbsences(
+export async function discoveryListsThroughGit(
   context: ProjectDiscoveryContext,
   projectRoot: string,
-  files: string[],
   discovery: Pick<ProjectFileDiscoveryOptions, "useGitignore" | "gitignoreRoot"> | undefined,
   logLevel?: LogLevel,
-): Promise<string[]> {
+): Promise<boolean> {
   const root = path.resolve(projectRoot);
-  if (!wantsGitIgnoreRules(root, discovery)) return [];
-  const rootKey = rootEntryKey(context, root);
-  // What Git already answered during this operation is shared with the configuration hash and full discovery.
-  const answered = context.gitCandidatesByRoot.get(rootKey);
-  if (answered && (await answered) === null) return [];
-  const realRoot = normalizePath(await fsp.realpath(root));
-  if (fileIdentityKey(realRoot) === fileIdentityKey(root)) {
-    return (await getSharedGitCandidates(context, root, logLevel, undefined, realRoot)) === null ? [] : files;
-  }
-  const confined = await filterRealPathsWithinRootEntries(files, realRoot);
-  if (!confined.length) return [];
-  const cachedIndex = context.ignoreIndexByKey.get(`fs:${rootKey}`);
-  const index = cachedIndex ? await cachedIndex : await loadCandidateGitignoreIndex(realRoot, confined, context);
-  return confined
-    .filter(({ path: file, realPath }) => isIgnoredByGitignore(file, index) || isIgnoredByGitignore(realPath, index))
-    .map(({ path: file }) => file);
+  if (!wantsGitIgnoreRules(root, discovery)) return false;
+  // What Git already answered for the root in this operation is read for nothing, and "it cannot" ends the question.
+  const answered = context.gitCandidatesByRoot.get(rootEntryKey(context, root));
+  if (answered && (await answered) === null) return false;
+  // An aliased root is told apart by its real path, which a listing that Git has yet to give reuses.
+  const physicalRoot = await fsp.realpath(root);
+  if (fileIdentityKey(physicalRoot) !== fileIdentityKey(root)) return false;
+  return (await getSharedGitCandidates(context, root, logLevel, undefined, physicalRoot)) !== null;
 }
 
 async function loadDiscoveryIgnoreState(

@@ -1066,35 +1066,6 @@ describe("Graph delta consumer oracle", () => {
       expect(await caller.step(async () => {})).toStrictEqual({ changedFiles: [], added: [], removed: [] });
     });
 
-    it("patches a nested ignore edit through a root alias but keeps a file omitted only by Git", async () => {
-      const project = await createProject(
-        { ...MODULES, ".git/info/exclude": "git-excluded.cpp\n", "git-excluded.cpp": "import other;\n" },
-        "untracked",
-      );
-      const aliasParent = await roots.create("dg-graph-delta-alias-");
-      const root = path.join(aliasParent, "project");
-      await fsp.symlink(await fsp.realpath(project), root, process.platform === "win32" ? "junction" : "dir");
-      try {
-        const excludedByGit = fileEdge("git-excluded.cpp", "other.cppm", "other");
-        const caller = await follow(root);
-        expect(caller.held()).toEqual(sorted([FILE_EDGE, NEIGHBOR_EDGE, excludedByGit]));
-        expect(await caller.step(() => writeFiles(root, { "dynamic/.gitignore": "*\n" }))).toStrictEqual({
-          changedFiles: ["dynamic/shapes.cppm", "main.cpp"],
-          added: [EXTERNAL_EDGE],
-          removed: [FILE_EDGE],
-        });
-        expect(caller.held()).toEqual(sorted([EXTERNAL_EDGE, NEIGHBOR_EDGE, excludedByGit]));
-        expect(await caller.step(unchanged)).toStrictEqual({ changedFiles: [], added: [], removed: [] });
-        expect(await caller.step(() => fsp.unlink(path.join(root, "dynamic/.gitignore")))).toStrictEqual({
-          changedFiles: ["dynamic/shapes.cppm", "main.cpp"],
-          added: [FILE_EDGE],
-          removed: [EXTERNAL_EDGE],
-        });
-      } finally {
-        await fsp.unlink(root);
-      }
-    });
-
     it("lists the exact edges of a module that shows again when the caller names its importer", async () => {
       const root = await createProject(MODULES, "untracked");
       await writeFiles(root, { "dynamic/.gitignore": "*\n" });

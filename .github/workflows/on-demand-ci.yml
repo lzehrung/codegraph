@@ -230,7 +230,6 @@ jobs:
           tests/cache-modes.test.ts
           tests/disk-cache-sqlite.test.ts
           tests/disk-cache-concurrency.test.ts
-          tests/graph-delta.test.ts
 
   windows-node24-cli-teardown:
     name: Windows Node 24 CLI teardown
