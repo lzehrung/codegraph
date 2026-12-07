@@ -46,7 +46,7 @@
 - Keep each surface role-specific: help and tool descriptions give the selection rule; CLI/API docs give the contract; skills give command order. Avoid repeating tutorials across surfaces.
 - Distinguish library/session-only features from CLI/config features explicitly. If a capability exists only in exported library APIs, docs and types must say so, and CLI/config surfaces must not imply support they do not implement.
 - When changing MCP notification, transport, or progress behavior, verify both the protocol seam and the serving seam users actually hit (HTTP/stdio); do not assume protocol-level behavior survives a transport wrapper unchanged.
-- Before major commits or concluding work, run `npm run check` to verify formatting, lint, build, and tests together. During iteration, use the narrowest meaningful test command: targeted Vitest suites for localized changes, `npm run test:fast` for broader TypeScript changes, `npm run test:integration` for CLI/report/output contracts, and `npm run test:native` when touching `packages/codegraph-native`.
+- Before opening a PR, run `npm run check:pr`. Run the full `npm run check` before a release or for a wide change. During iteration, use the narrowest meaningful test command: targeted Vitest suites for localized changes, `npm run test:fast` for broader TypeScript changes, `npm run test:integration` for CLI/report/output contracts, and `npm run test:native` when touching `packages/codegraph-native`.
 - Installation guidance must use `@lzehrung/codegraph` and the `@lzehrung` GitHub Packages registry. Keep detailed install docs in `docs/installation.md`.
 - Any persistent storage schema change (e.g. SQLite tables/columns/indexes) MUST include a migration path for existing on-disk data. If using `CREATE TABLE IF NOT EXISTS`, you must also `ALTER TABLE` / backfill as needed (or introduce explicit schema versioning) and add a regression test that starts from an older schema to prove upgrades work.
 - DO NOT use curly quote variants or other non-standard characters humans would not type with a standard QWERTY keyboard.
@@ -95,11 +95,11 @@ using syntax and facts proven from source. It must not emulate the full language
   declaration and a same-named decoy. Regenerate `docs/coverage/call-forms.md` with
   `UPDATE_CALL_FORM_REPORT=1 npx vitest run tests/call-form-matrix.report.test.ts`.
 - When a change alters resolved edges, regenerate `tests/snapshots/graph-edges` with
-  `npm run graph:snapshot` and review the diff. `npm run check` fails while the snapshot is stale.
+  `npm run graph:snapshot` and review the diff. Both local gates fail while the snapshot is stale.
 - Regenerate `tests/snapshots/answers` with `npm run answers:snapshot` when goto/reference answers
   change. Classify every changed answer as fix, regression, conservative-loss, or unclear using
   base/head evidence; never regenerate to bless an unintended change.
-- `npm run language-checks:check` (first in `npm run check`) rejects new inline language-identity
+- `npm run language-checks:check` (in both local gates) rejects new inline language-identity
   checks and stale entries in `scripts/language-check-baseline.json`. Move the language-specific
   operation into an existing language-owned row or policy, not a new identity wrapper or flag.
   After removing sites, run `node scripts/language-check-inventory.mjs --write-baseline`; it only
@@ -172,8 +172,8 @@ using syntax and facts proven from source. It must not emulate the full language
   rare form. Use the conservative answer and add the form to the language's sample/edge corpus.
 - Check semantics against the language's reference implementation (compiler, interpreter, or
   database) where one exists.
-- Gate every change with `npm run check`, not a subset. `npm run test:fast` skips the native parity
-  suites.
+- Both local gates run the native-required JavaScript tests. `npm run test:fast` alone skips these
+  suites and is not a PR gate.
 
 ## Path, Cache, and Review Safety
 
@@ -202,7 +202,7 @@ using syntax and facts proven from source. It must not emulate the full language
 - Every new per-index cache or global table that a detailed-graph pass can read registers its dependency key:
   record a per-file `module`/`syntax` key, a name key per lookup (misses included), a memo entry recorder, a
   language-wide key, or a doubt (`src/indexer/dependency-recorder.ts`), then classify the site in
-  `scripts/graph-dependency-registry.json`. `npm run graph-deps:check` (in `npm run check`) type-checks `src/indexer`,
+  `scripts/graph-dependency-registry.json`. `npm run graph-deps:check` (in both local gates) type-checks `src/indexer`,
   `src/graphs`, and `src/util/resolution` and fails on an unregistered site: a collection keyed by or hung on a
   `ProjectIndex` (or keyed by one of its field types at module level), module-level or returned-closure state that a
   function mutates, a scan of `byFile` or `modules` (aliases included), a file-graph read, or a `node:fs` read in any
@@ -221,7 +221,7 @@ using syntax and facts proven from source. It must not emulate the full language
 - Review every PR that changes answers, resolution, indexing, caching, incremental updates, graph
   output, or a hot path with the `codegraph-pre-merge` workflow (see `CONTRIBUTING.md`), using
   `mode: "refactor"` for behavior-preserving refactors. Docs-only, test-only, CI, release-tooling,
-  and lockfile changes need `npm run check` and a diff read, not that workflow. Maintain the
+  and lockfile changes need `npm run check:pr` and a diff read, not that workflow. Maintain the
   workflow like code: fix its defects and cost, and add a check to it when it misses a real defect.
 - After resolving review feedback, run the focused regression and require a fresh clean review
   plus green CI after any rebase before merging. Do not treat a prior review as current after

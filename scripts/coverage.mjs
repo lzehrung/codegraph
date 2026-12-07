@@ -170,12 +170,13 @@ ${mainContent.trimEnd()}
   );
 }
 
-function runJavaScriptCoverage() {
+function runJavaScriptCoverage(args) {
+  run("npx", ["vitest", "run", "--coverage", "--exclude", "tests/bench-harness.test.ts", ...args]);
+}
+
+function runLocalJavaScriptCoverage() {
   run(process.execPath, ["./scripts/ensure-dist-for-tests.mjs"]);
-  // No --maxWorkers override: vitest.config.ts sets maxWorkers: 2, and a second value
-  // here silently won that argument, so the coverage run used a different concurrency
-  // than every other vitest invocation.
-  run("npx", ["vitest", "run", "--coverage", "--exclude", "tests/bench-harness.test.ts"]);
+  runJavaScriptCoverage([]);
 }
 
 function runNativeCoverage() {
@@ -199,20 +200,24 @@ function runNativeCoverage() {
 const mode = process.argv[2] ?? "all";
 
 if (mode === "js") {
-  runJavaScriptCoverage();
+  runLocalJavaScriptCoverage();
   writeCoverageIndex();
   await writeCoverageMarkdownReports({ rootDir, mode });
+} else if (mode === "shard") {
+  // CI provides the build artifact. Fail if the addon cannot load instead of skipping native tests.
+  run(process.execPath, ["--input-type=module", "-e", 'await import("@lzehrung/codegraph-native")']);
+  runJavaScriptCoverage(["--reporter=default", "--reporter=blob", ...process.argv.slice(3)]);
 } else if (mode === "native") {
   runNativeCoverage();
   writeCoverageIndex();
   await writeCoverageMarkdownReports({ rootDir, mode });
 } else if (mode === "all") {
   fs.rmSync(coverageDir, { recursive: true, force: true });
-  runJavaScriptCoverage();
+  runLocalJavaScriptCoverage();
   runNativeCoverage();
   writeCoverageIndex();
   await writeCoverageMarkdownReports({ rootDir, mode });
 } else {
-  console.error("Usage: node ./scripts/coverage.mjs [js|native|all]");
+  console.error("Usage: node ./scripts/coverage.mjs [js|shard|native|all]");
   process.exit(1);
 }

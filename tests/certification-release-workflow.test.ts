@@ -97,16 +97,66 @@ function workflowBash(): string | undefined {
 }
 
 describe("certified release workflows", () => {
-  it("checks change records in the primary CI gate", () => {
-    const gate = jobBlock(onDemandWorkflow, "build-and-test");
-    expect(stepBlock(gate, "Check change records")).toContain("run: npm run changes:check");
+  it("runs source checks once and fetches the history needed by the change record check", () => {
+    const gate = jobBlock(onDemandWorkflow, "static");
+    const scripts = packageManifest.scripts ?? {};
+    const staticChecks = [
+      "npm run language-checks:check",
+      "npm run graph-deps:check",
+      "npm run security:production",
+      "npm run changes:check",
+      "npm run typecheck",
+      "npm run lint",
+      "npm run format:check",
+    ];
+    expect(scripts["check:static"]?.split(" && ")).toEqual(staticChecks);
+    expect(stepBlock(gate, "Check source")).toContain("run: npm run check:static");
+    expect(stepBlock(gate, "Checkout")).toMatch(/^ {10}fetch-depth: 0$/m);
+    expect(gate.indexOf("- name: Checkout")).toBeLessThan(gate.indexOf("- name: Check source"));
+    const testLanes = onDemandWorkflow.replace(gate, "");
+    for (const check of staticChecks) expect(testLanes).not.toContain(check);
   });
 
-  it("fetches the base history that the change record check compares against", () => {
-    const gate = jobBlock(onDemandWorkflow, "build-and-test");
-    // The check needs the merge base with origin/<pull request base>, which a shallow checkout lacks.
-    expect(stepBlock(gate, "Checkout")).toMatch(/^ {10}fetch-depth: 0$/m);
-    expect(gate.indexOf("- name: Checkout")).toBeLessThan(gate.indexOf("- name: Check change records"));
+  it("skips builds for docs-only PRs but not for code moved into docs, pushes, or manual runs", (context) => {
+    const bash = workflowBash();
+    if (!bash) return context.skip("Requires POSIX Bash.");
+    const job = jobBlock(onDemandWorkflow, "paths");
+    const script = stepRun(stepBlock(job, "Check affected paths"));
+    const root = fs.mkdtempSync(path.join(os.tmpdir(), "codegraph-ci-paths-"));
+    const output = path.join(root, "output");
+    const detectsCode = (event: string) => {
+      fs.writeFileSync(output, "");
+      const run = spawnSync(bash, ["--noprofile", "--norc", "-e", "-c", script], {
+        cwd: root,
+        env: { ...process.env, GITHUB_EVENT_NAME: event, GITHUB_OUTPUT: output },
+        encoding: "utf8",
+        windowsHide: true,
+      });
+      expect(run.status, run.stderr).toBe(0);
+      return fs.readFileSync(output, "utf8").trim();
+    };
+    try {
+      runGit(root, ["init", "-q"]);
+      fs.writeFileSync(path.join(root, "source.ts"), "export {};\n");
+      runGit(root, ["add", "source.ts"]);
+      runGit(root, ["commit", "-qm", "Base"]);
+      for (const name of ["README.md", "docs/guide.md", "changes/entry.md", "site/site.ts", "assets/logo.svg"]) {
+        const file = path.join(root, name);
+        fs.mkdirSync(path.dirname(file), { recursive: true });
+        fs.writeFileSync(file, "\n");
+        runGit(root, ["add", name]);
+      }
+      runGit(root, ["commit", "-qm", "Docs"]);
+      expect(detectsCode("pull_request")).toBe("code=false");
+      expect(detectsCode("push")).toBe("code=true");
+      expect(detectsCode("workflow_dispatch")).toBe("code=true");
+
+      runGit(root, ["mv", "source.ts", "docs/source.ts"]);
+      runGit(root, ["commit", "-qm", "Move code to docs"]);
+      expect(detectsCode("pull_request")).toBe("code=true");
+    } finally {
+      fs.rmSync(root, { recursive: true, force: true });
+    }
   });
 
   it("preserves source notes and validates the transferred release changelog before staging", (context) => {
@@ -480,8 +530,6 @@ describe("certified release workflows", () => {
     const security = jobBlock(releaseWorkflow, "security-production");
     const fixtures = jobBlock(releaseWorkflow, "fixture-hermeticity");
     const download = jobBlock(standaloneWorkflow, "download-release-candidates");
-    const source = jobBlock(onDemandWorkflow, "build-and-test-source");
-    const windows = jobBlock(onDemandWorkflow, "build-and-test-windows");
 
     expect(assemble).toContain("Run release source checks");
     expect(assemble).toContain("npm run typecheck");
@@ -508,17 +556,67 @@ describe("certified release workflows", () => {
     expect(download).toContain("EXPECTED_NATIVE_VERSION");
     expect(download).toContain("manifest.rootVersion");
     expect(download).toContain("manifest.nativeVersion");
-    // Pull requests run the Linux source lane only; pushes to main and manual runs add macOS.
-    const sourceLanes = source.match(/github\.event_name == 'pull_request'\s*&& '(\[[^']*\])'\s*\|\| '(\[[^']*\])'/u);
-    expect(sourceLanes).not.toBeNull();
-    const linuxLane = { os: "ubuntu-latest", node: "22.16.0" };
-    const macosLane = { os: "macos-latest", node: "24.10.0" };
-    expect(JSON.parse(sourceLanes![1]!)).toEqual([linuxLane]);
-    expect(JSON.parse(sourceLanes![2]!)).toEqual([linuxLane, macosLane]);
+  });
+
+  it("uses one Linux build for sharded coverage and snapshots", () => {
+    const build = jobBlock(onDemandWorkflow, "build-linux");
+    const shards = jobBlock(onDemandWorkflow, "coverage-shard");
+    const merge = jobBlock(onDemandWorkflow, "build-and-test");
+    const checks = jobBlock(onDemandWorkflow, "linux-checks");
+    expect(build).toContain("needs: paths");
+    expect(build).toContain("if: needs.paths.outputs.code == 'true'");
+    expect(build).toContain("run: npm run test:native:rust");
+    expect(build).not.toContain("run: npm run test:native\n");
+    const upload = stepBlock(build, "Upload Linux build");
+    expect(upload).toContain("name: linux-build");
+    expect(upload).toContain("packages/codegraph-native/index.linux-x64-gnu.node");
+    for (const consumer of [shards, checks]) {
+      expect(consumer).toContain("needs: build-linux");
+      expect(stepBlock(consumer, "Download Linux build")).toContain("name: linux-build");
+      expect(consumer).not.toContain("run: npm run build");
+    }
+    expect(shards).toContain("shard: [1, 2, 3, 4]");
+    expect(shards).toContain("--shard=${{ matrix.shard }}/4");
+    expect(shards).toContain('CODEGRAPH_NATIVE_REQUIRED: "1"');
+    expect(stepBlock(shards, "Run coverage shard")).toContain(
+      "VITEST_MAX_WORKERS: ${{ inputs.coverage_workers || '' }}",
+    );
+    // A failed shard must fail build-and-test, not skip it.
+    expect(merge).toContain("needs: [paths, coverage-shard]");
+    expect(merge).toContain("if: ${{ !cancelled() && needs.paths.outputs.code == 'true' }}");
+    expect(stepBlock(merge, "Merge coverage and enforce thresholds")).toContain(
+      'if [[ "$SHARDS_RESULT" != success ]]; then',
+    );
+    expect(merge).toContain("npm run test:coverage:merge");
+    expect(merge).toContain("npm run bench:fixtures:check -- --report .vitest/coverage-merged.json");
+    for (const check of [
+      "tests/bench-harness.test.ts",
+      "npm run fixtures:check-clean",
+      "npm run graph:snapshot:check",
+      "npm run answers:snapshot:check",
+      "npm run bench:native:smoke",
+    ]) {
+      expect(checks).toContain(check);
+    }
+  });
+
+  it("keeps Windows regressions on PRs and pushes and adds macOS only for manual runs", () => {
+    const source = jobBlock(onDemandWorkflow, "build-and-test-source");
+    const windows = jobBlock(onDemandWorkflow, "build-and-test-windows");
+    const teardown = jobBlock(onDemandWorkflow, "windows-node24-cli-teardown");
+    expect(source).toContain("if: github.event_name == 'workflow_dispatch'");
+    expect(source).toContain("runs-on: macos-latest");
+    expect(source).toContain("tests/answer-snapshot.test.ts");
+    expect(source).toContain("npm run test:native");
+    for (const lane of [windows, teardown]) {
+      expect(lane).toContain("needs: paths");
+      expect(lane).toContain("if: needs.paths.outputs.code == 'true'");
+      expect(lane).toContain("run: npm run answers:snapshot:check");
+    }
     for (const step of [
-      "npm run security:production",
-      "npm run lint",
-      "npm run format:check",
+      "npm run test:native",
+      "npm run test:integration",
+      "tests/path-normalization.test.ts",
       "npm run fixtures:check-clean",
     ]) {
       expect(windows).toContain(step);
@@ -529,27 +627,8 @@ describe("certified release workflows", () => {
     expect(buildIndex).toBeGreaterThan(-1);
     expect(fixturesIndex).toBeGreaterThan(buildIndex);
     expect(benchmarkIndex).toBeGreaterThan(buildIndex);
-  });
-  it("keeps contract suites in a dedicated source lane", () => {
-    const source = jobBlock(onDemandWorkflow, "build-and-test-source");
-    const scripts = packageManifest.scripts ?? {};
-    const contractIndex = source.indexOf("run: npm run test:contracts");
-
-    expect(scripts["test:contracts"]).toBe(
-      "node ./scripts/ensure-dist-for-tests.mjs && vitest run tests/bench-harness.test.ts tests/detailed-symbol-native-only.test.ts",
-    );
-    expect(scripts["test:ci"]).not.toContain("npm run test:contracts");
-    expect(contractIndex).toBeGreaterThan(-1);
-    for (const prerequisite of [
-      "run: npm run build",
-      "run: npm run test:integration",
-      "run: npm run fixtures:check-clean",
-      "run: npm run bench:native:smoke -- --json",
-    ]) {
-      const prerequisiteIndex = source.indexOf(prerequisite);
-      expect(prerequisiteIndex).toBeGreaterThan(-1);
-      expect(prerequisiteIndex).toBeLessThan(contractIndex);
-    }
+    expect(teardown).toContain("node-version: 24.10.0");
+    expect(teardown).toContain("tests/cli-process-teardown.test.ts tests/windows-process-drain.test.ts");
   });
 
   it("chains the reusable standalone workflow after certified publication", () => {

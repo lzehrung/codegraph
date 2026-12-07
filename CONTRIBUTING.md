@@ -3,11 +3,26 @@
 - Follow [AGENTS.md](AGENTS.md), including its Semantic Accuracy Bar and verification requirements.
 - See [agent workflows](docs/agent-workflows.md) for Codegraph CLI and library-session guidance.
 - Edit documentation in `docs/` and the root Markdown files, never in `site/src/content/`: the [docs site](site/README.md) generates that directory from them.
-- Run `npm run answers:snapshot:check` (included in `npm run check`); regenerate with `npm run answers:snapshot` and classify every changed answer against base/head evidence before committing. `npm run answers:snapshot:corpora -- --help` describes scratch-only comparisons of pinned benchmark corpora.
+- If you change answers, use `npm run answers:snapshot` to regenerate the snapshot. Classify each changed
+  answer against base/head evidence before committing.
+  `npm run answers:snapshot:corpora -- --help` describes scratch-only comparisons of pinned benchmark corpora.
+
+## Local checks and CI
+
+- Run `npm run check:pr` before opening a pull request. It runs the static checks, builds the project,
+  runs the native-required tests, runs Vitest tests related to your changes, and checks fixtures and
+  snapshots. The related run includes changed test files and local edits since the merge base with
+  `origin/main`. If that ref is missing or stale, run `git fetch origin main`.
+- Run `npm run check` before a release or for a wide change. It runs the full local gate, including
+  Rust tests and unsharded JavaScript coverage.
+- CI runs the Linux coverage suite in four shards and checks coverage on the merged report. It
+  also runs the Windows checks. To run the macOS source lane, start CI manually.
+  On a manual run, set `coverage_workers` to change the default of two workers per shard.
+- Docs-only pull requests still check formatting and change records but skip builds and tests.
 
 ## Inline language checks
 
-`npm run language-checks:check` runs before tests in `npm run check` and in CI. It compares
+`npm run language-checks:check` runs before tests in both local gates and in CI. It compares
 non-exempt identity checks against `scripts/language-check-baseline.json`, using file, function,
 and normalized condition/expression fingerprints rather than line numbers; duplicate sites are counted.
 New checks fail, and removed checks require regeneration.
@@ -39,7 +54,7 @@ output, support, compatibility, and fixes. Use `Documentation` for documentation
 for refactors, tests, CI, tooling, and performance work that users do not see. Entries within a section
 sort by filename using code-unit order.
 
-`npm run changes:check` runs in `npm run check` and in CI. It rejects malformed fragments and nonempty
+`npm run changes:check` runs in both local gates and in CI. It rejects malformed fragments and nonempty
 `[Unreleased]` content. It also fails when the branch adds or edits no fragment:
 
 - The comparison starts at the merge base of `HEAD` and `origin/$GITHUB_BASE_REF` in pull request CI, or
@@ -52,7 +67,7 @@ sort by filename using code-unit order.
   `GITHUB_BASE_REF` is not set and `origin/main` or a merge base is missing; run `git fetch origin main`.
 - When `GITHUB_BASE_REF` is set, as in pull request CI, a missing base branch or merge base, or a Git
   failure during the comparison, fails the check, so that CI never skips the rule unseen.
-- The `build-and-test` CI job fetches the full history that the comparison needs.
+- The `static` CI job fetches the full history that the comparison needs.
 
 See [PUBLISHING.md](PUBLISHING.md) for non-mutating previews and fragment consumption.
 
