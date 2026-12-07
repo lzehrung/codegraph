@@ -9,7 +9,8 @@ import type { GraphDeltaReport } from "../indexer/types.js";
 
 export type GraphDeltaCommandContext = {
   projectRootFs: string;
-  files: string[];
+  files: string[] | undefined;
+  discovery?: IncrementalBuildOptions["discovery"];
   getOpt: (name: string) => string | undefined;
   hasFlag: (name: string) => boolean;
   cwd: () => string;
@@ -64,7 +65,8 @@ export async function handleGraphDeltaCommand(context: GraphDeltaCommandContext)
     threads,
     ...context.workerOpts,
     ...parseCliCacheOptions(context),
-    files: context.files,
+    ...(context.files ? { files: context.files } : {}),
+    ...(context.discovery ? { discovery: context.discovery } : {}),
     ...(context.progressHandler ? { onProgress: context.progressHandler } : {}),
   };
   if (context.languageExtensions) deltaOptions.languageExtensions = context.languageExtensions;

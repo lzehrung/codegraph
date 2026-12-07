@@ -27,7 +27,7 @@ import {
   toProjectRelativePath,
 } from "../../util/paths.js";
 import { assertRealPathCandidateWithinRoot } from "../../util/confined-file.js";
-import { isMissingPathError } from "../../util/errors.js";
+import { isFileSystemErrorCode, isMissingPathError } from "../../util/errors.js";
 import { getGitBlobHashes } from "../../util/git.js";
 import { stringifyUnknown } from "../../util/strings.js";
 import { removeStaleTempFiles, writeFileAtomically } from "../../util/atomic-file.js";
@@ -133,6 +133,8 @@ export type IndexManifest = {
   graphOptions?: GraphBuildOptions;
   buildOptions?: ManifestBuildOptions;
   files: Record<string, ManifestFileEntry>;
+  /** Versioned topology contributed by project-wide passes, beyond the ordinary file rows. Absent is unknown. */
+  projectEdgesDigest?: string;
   /**
    * Effective TypeScript/workspace inputs and enabled node-module resolver inputs.
    * Missing when no inputs apply; older configured manifests rebuild before reuse.
@@ -429,6 +431,7 @@ export async function loadManifest(
   projectRoot: string,
   opts?: BuildOptions,
   report?: BuildReport,
+  onInvalid?: () => void,
 ): Promise<IndexManifest | null> {
   const manifestPath = manifestFilePath(projectRoot, opts);
   try {
@@ -439,14 +442,17 @@ export async function loadManifest(
       invalidReason = `unsupported manifest version ${String(parsed.version)}`;
     } else if (typeof parsed.projectRoot !== "string") {
       invalidReason = "missing project root";
+    } else if (!parsed.files || typeof parsed.files !== "object" || Array.isArray(parsed.files)) {
+      invalidReason = "missing or invalid file entries";
     } else if (!/^[a-f0-9]{64}$/.test(parsed.buildOptions?.implementationFingerprint ?? "")) {
       invalidReason = "missing implementation fingerprint";
     }
     if (invalidReason) {
       recordCacheCorruption(report, manifestPath, invalidReason, opts?.logLevel);
+      onInvalid?.();
       return null;
     }
-    const oldFiles = parsed.files ?? {};
+    const oldFiles = parsed.files;
     const relativeFiles =
       parsed.version === 3 ? transformManifestEntries(parsed.projectRoot, oldFiles, true) : oldFiles;
     // A recorded `symlinkDirectories` hint from an earlier version is not read, and its keys are not carried forward:
@@ -490,8 +496,10 @@ export async function loadManifest(
     Reflect.deleteProperty(migrated, "symlinkDirectoriesRootMtimeMs");
     return migrated;
   } catch (error) {
-    const isMissing = error && typeof error === "object" && "code" in error && error.code === "ENOENT";
-    if (!isMissing) recordCacheCorruption(report, manifestPath, stringifyUnknown(error), opts?.logLevel);
+    if (!isFileSystemErrorCode(error, "ENOENT")) {
+      recordCacheCorruption(report, manifestPath, stringifyUnknown(error), opts?.logLevel);
+      onInvalid?.();
+    }
     return null;
   }
 }

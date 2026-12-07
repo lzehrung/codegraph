@@ -361,11 +361,14 @@ export const CLI_COMMAND_TABLE: Readonly<Record<string, CliCommandEntry>> = {
           "graph-delta does not support CLI discovery globs together with --git-base/--git-head or --changed-since.",
         );
       }
-      const files = await ctx.resolveFiles();
+      // The indexer owns range selection; keep the CLI's diagnostics without passing extra change inputs.
+      if (ctx.gitBase || ctx.changedSince) await ctx.resolveFiles();
+      const files = ctx.hasCliDiscoveryGlobs || ctx.includeRoots.length ? await ctx.resolveFilesFromRoots() : undefined;
       const { handleGraphDeltaCommand } = await import("./graph-delta.js");
       await handleGraphDeltaCommand({
         projectRootFs: ctx.projectRootFs,
         files,
+        discovery: ctx.diagnosticDiscoveryOptions,
         languageExtensions: ctx.config.languages?.extensions,
         cacheLocation: ctx.config.cache?.location,
         getOpt: ctx.getOpt,

@@ -1,0 +1,42 @@
+{
+  "version": 5,
+  "projectRoot": ".",
+  "updatedAt": 1796621924332,
+  "configHash": "da39a3ee5e6b4b0d3255bfef95601890afd80709",
+  "graphOptions": {
+    "resolveNodeModules": false,
+    "dynamicImportHeuristics": false
+  },
+  "buildOptions": {
+    "cache": "disk",
+    "cacheStrict": true,
+    "useBloomFilters": true,
+    "implementationFingerprint": "87fe1fe3ca40fd8a613e9c3c7070d2dbc21c24e73a57792f3e78caab1ab3cbc8",
+    "coreAlgorithmEpoch": 7386021776824833
+  },
+  "files": {
+    "main.ts": {
+      "sig": "1796621923965.2412:58:0749c07b2d0f1881e5204ef194b5578bfaf6722e",
+      "edges": [
+        {
+          "from": "main.ts",
+          "to": {
+            "type": "file",
+            "path": "util.ts"
+          },
+          "raw": "./util"
+        }
+      ],
+      "surface": "s1:44da2e4cd3c6fcc1"
+    },
+    "util.ts": {
+      "sig": "1796621923965.746:23:97353a09449336b7548e90de0e04e3b77ef5af19",
+      "edges": [],
+      "surface": "s1:e76c9830c57d1c19"
+    }
+  },
+  "declaredContainers": {},
+  "jsonCandidates": [],
+  "transientFiles": [],
+  "symlinks": []
+}

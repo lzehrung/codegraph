@@ -1,0 +1,1 @@
+Record a versioned proof of project-wide file edge contributions at graph publication; rebuild older manifests without it.

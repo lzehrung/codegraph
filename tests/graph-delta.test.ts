@@ -1,4 +1,5 @@
 import { afterEach, describe, it, expect, vi } from "vitest";
+import { spawn } from "node:child_process";
 import path from "node:path";
 import fsp from "node:fs/promises";
 import { createAgentSession } from "../src/agent/session.js";
@@ -8,12 +9,18 @@ import {
   buildProjectIndexIncremental,
   buildGraphDelta,
 } from "../src/index.js";
+import * as edgeCollector from "../src/graph-edge-collector.js";
 import { clearMemoryCache, type IndexManifest } from "../src/indexer/build-cache.js";
-import * as buildCache from "../src/indexer/build-cache.js";
 import * as buildWorkers from "../src/indexer/build-workers.js";
-import { toRelativeEdge } from "../src/indexer/shared.js";
+import { edgeKey, toRelativeEdge } from "../src/indexer/shared.js";
 import { normalizePath } from "../src/util/paths.js";
-import type { BuildOptions, GraphDeltaReport, IncrementalBuildOptions, ProjectIndex } from "../src/indexer/types.js";
+import type {
+  BuildOptions,
+  BuildReport,
+  GraphDeltaReport,
+  IncrementalBuildOptions,
+  ProjectIndex,
+} from "../src/indexer/types.js";
 import type { Edge } from "../src/types.js";
 import { captureCli } from "./helpers/cli.js";
 import { runGit } from "./helpers/git.js";
@@ -41,6 +48,61 @@ function hasFileEdge(
 
 function manifestPathFor(root: string): string {
   return path.join(root, ".codegraph", "cache", "index-v1", "manifest.json");
+}
+
+/** A Windows sharing mode that denies all reads, or allows reads but denies replacement. */
+async function withWindowsFileLock<T>(file: string, sharing: "None" | "Read", run: () => Promise<T>): Promise<T> {
+  const child = spawn(
+    "powershell.exe",
+    [
+      "-NoProfile",
+      "-NonInteractive",
+      "-Command",
+      "$ErrorActionPreference = 'Stop'; " +
+        `$lock = [IO.File]::Open($env:CODEGRAPH_TEST_LOCK_PATH, 'Open', 'Read', '${sharing}'); ` +
+        "[Console]::WriteLine('locked'); Start-Sleep -Seconds 30",
+    ],
+    {
+      env: { ...process.env, CODEGRAPH_TEST_LOCK_PATH: file },
+      stdio: ["ignore", "pipe", "pipe"],
+      windowsHide: true,
+      timeout: 30_000,
+    },
+  );
+  const ready = Promise.withResolvers<void>();
+  const closed = Promise.withResolvers<void>();
+  let stderr = "";
+  child.stdout.once("data", () => ready.resolve());
+  child.stderr.setEncoding("utf8").on("data", (text: string) => {
+    stderr += text;
+  });
+  child.once("error", ready.reject);
+  child.once("close", (code) => {
+    ready.reject(new Error(`File lock process exited ${code}: ${stderr}`));
+    closed.resolve();
+  });
+  try {
+    await ready.promise;
+    return await run();
+  } finally {
+    child.kill();
+    await closed.promise;
+  }
+}
+
+async function withFileAccessDenied<T>(file: string, access: "read" | "replace", run: () => Promise<T>): Promise<T> {
+  if (process.platform === "win32") {
+    return await withWindowsFileLock(file, access === "read" ? "None" : "Read", run);
+  }
+  // Replacing a file atomically needs a writable parent directory, even if the file itself is read-only.
+  const target = access === "read" ? file : path.dirname(file);
+  const { mode } = await fsp.stat(target);
+  await fsp.chmod(target, access === "read" ? 0o000 : 0o555);
+  try {
+    return await run();
+  } finally {
+    await fsp.chmod(target, mode & 0o7777);
+  }
 }
 
 describe("Graph delta export", () => {
@@ -247,7 +309,7 @@ describe("Graph delta export", () => {
   });
 });
 
-describe("Graph delta when the update discovers the project again", () => {
+describe("Graph delta consumer oracle", () => {
   const roots = createTempRootRegistry();
   afterEach(async () => {
     await roots.cleanup();
@@ -310,13 +372,31 @@ describe("Graph delta when the update discovers the project again", () => {
 
   /** The graph that a caller holds once it applies `delta` to the graph it held. */
   function applyDelta(held: readonly Edge[], delta: GraphDeltaReport): Edge[] {
-    const removed = new Set(delta.removed.map((edge) => JSON.stringify(edge)));
-    return sorted([...held.filter((edge) => !removed.has(JSON.stringify(edge))), ...delta.added]);
+    const edges = new Map(held.map((edge) => [edgeKey(edge), edge]));
+    expect(edges.size).toBe(held.length);
+    const removed = new Set<string>();
+    for (const edge of delta.removed) {
+      const key = edgeKey(edge);
+      expect(edges.delete(key), `removed absent edge ${JSON.stringify(edge)}`).toBe(true);
+      removed.add(key);
+    }
+    for (const edge of delta.added) {
+      const key = edgeKey(edge);
+      expect(edges.has(key) || removed.has(key), `added existing edge ${JSON.stringify(edge)}`).toBe(false);
+      edges.set(key, edge);
+    }
+    return sorted([...edges.values()]);
   }
 
   /** The project-relative paths of the files an index holds. */
   function filesOf(root: string, index: ProjectIndex): string[] {
     return [...index.byFile.values()].map((module) => normalizePath(path.relative(root, module.file))).sort();
+  }
+
+  function sourceExports(root: string, index: ProjectIndex) {
+    return [...index.byFile.values()]
+      .map((module) => [normalizePath(path.relative(root, module.file)), module.exports] as const)
+      .sort(([left], [right]) => left.localeCompare(right));
   }
 
   /**
@@ -328,35 +408,647 @@ describe("Graph delta when the update discovers the project again", () => {
     settings: BuildOptions = SETTINGS,
     named: Pick<IncrementalBuildOptions, "additionalFiles"> = {},
   ) {
-    let held = edgesOf(root, await buildProjectIndexIncremental(root, { ...settings, ...named }));
+    clearMemoryCache();
+    const seed = await buildProjectIndexIncremental(root, { ...settings, ...named });
+    const initial = await buildProjectIndexIncremental(root, { ...settings, ...named, cache: "off" });
+    let held = edgesOf(root, initial);
+    expect(edgesOf(root, seed)).toEqual(held);
+    expect(sourceExports(root, seed)).toEqual(sourceExports(root, initial));
     return {
       held: (): Edge[] => held,
       /**
        * Changes the project and takes a delta, the way an update after a restart does. The caller applies a delta, or loads
        * the graph again when the delta says it cannot be applied, and must then hold what a cold build holds.
        */
-      async step(
-        change: () => Promise<void>,
-        options: Pick<IncrementalBuildOptions, "files"> = {},
-      ): Promise<GraphDeltaReport> {
+      async step(change: () => Promise<void>, options: IncrementalBuildOptions = {}): Promise<GraphDeltaReport> {
         await change();
         clearMemoryCache();
-        const delta = await buildGraphDelta(root, { ...settings, ...options });
-        if (delta.requiresFullGraph) {
-          // The caller loads the graph again, from the disk cache that the delta build left.
+        const request = { ...settings, ...options };
+        const delta = await buildGraphDelta(root, request);
+        const cold = await buildProjectIndexIncremental(root, { ...request, cache: "off" });
+        const expected = edgesOf(root, cold);
+        if (request.cache === "disk" || delta.requiresFullGraph) {
           clearMemoryCache();
-          held = edgesOf(root, await buildProjectIndexIncremental(root, settings));
-        } else {
-          held = applyDelta(held, delta);
+          const reloaded = await buildProjectIndexIncremental(root, { ...request, cache: "disk" });
+          expect(sourceExports(root, reloaded)).toEqual(sourceExports(root, cold));
+          if (delta.requiresFullGraph) {
+            expect(delta).toMatchObject(RELOAD);
+            expect(edgesOf(root, reloaded)).toEqual(expected);
+          }
         }
-        expect(held).toEqual(await coldEdges(root, settings));
+        if (!delta.requiresFullGraph) expect(applyDelta(held, delta)).toEqual(expected);
+        if (request.cache === "disk") held = expected;
         return delta;
       },
     };
   }
 
+  const unchanged = (): Promise<void> => Promise.resolve();
+  const fileEdge = (from: string, target: string, raw: string): Edge => ({
+    from,
+    to: { type: "file", path: target },
+    raw,
+  });
+  const externalEdge = (from: string, raw: string): Edge => ({ from, to: { type: "external", name: raw }, raw });
+  const TS_MAIN = "import { util } from './util';\nexport const value = util;\n";
+  const TS_UTIL = "export const util = 1;\n";
+  const UTIL_EDGE = fileEdge("main.ts", "util.ts", "./util");
+  const EXTERNAL_UTIL = externalEdge("main.ts", "./util");
+
+  describe.each(["tracked", "no git"] as const)("mutation oracle (%s)", (discovery) => {
+    it("patches graph option changes without editing the importers", async () => {
+      const root = await createProject(
+        {
+          ".gitignore": "/node_modules/\n",
+          "main.ts": "import { value } from 'lib';\nexport const result = value;\n",
+          "node_modules/lib/package.json": '{"name":"lib","main":"index.js"}\n',
+          "node_modules/lib/index.js": "exports.value = 1;\n",
+          "dynamic.js": 'const path = require("path");\nmodule.exports = require(path.join(__dirname, "util"));\n',
+          "util.js": "module.exports = {};\n",
+          "src/hinted.ts": 'import "components/button";\n',
+          "src/components/button.ts": "export const enabled = true;\n",
+          "neighbor.ts": "import 'control';\n",
+        },
+        discovery,
+      );
+      const caller = await follow(root);
+      const installedPackage = fileEdge("main.ts", "node_modules/lib/index.js", "lib");
+      const barePackage = externalEdge("main.ts", "lib");
+      const pathModule = externalEdge("dynamic.js", "path");
+      const bareHint = externalEdge("src/hinted.ts", "components/button");
+      const control = externalEdge("neighbor.ts", "control");
+      expect(caller.held()).toEqual(sorted([barePackage, pathModule, bareHint, control]));
+
+      const resolutions = [
+        { graph: { resolveNodeModules: true }, added: installedPackage, removed: [barePackage] },
+        { graph: { dynamicImportHeuristics: true }, added: fileEdge("dynamic.js", "util.js", "./util"), removed: [] },
+        {
+          graph: { resolutionHints: ["src"] },
+          added: fileEdge("src/hinted.ts", "src/components/button.ts", "components/button"),
+          removed: [bareHint],
+        },
+      ];
+      for (const { graph, added, removed } of resolutions) {
+        const changedFiles = [added.from];
+        expect(await caller.step(unchanged, { graph })).toStrictEqual({ changedFiles, added: [added], removed });
+        expect(await caller.step(unchanged, { files: [path.join(root, added.from)] })).toStrictEqual({
+          changedFiles,
+          added: removed,
+          removed: [added],
+        });
+      }
+      expect(caller.held()).toEqual(sorted([barePackage, pathModule, bareHint, control]));
+
+      if (discovery === "tracked") {
+        expect(await caller.step(unchanged, { gitBase: "HEAD", graph: { resolveNodeModules: true } })).toStrictEqual({
+          changedFiles: [],
+          ...RELOAD,
+        });
+        expect(caller.held()).toEqual(sorted([installedPackage, pathModule, bareHint, control]));
+      }
+    });
+
+    it("patches a TS importer across edits, unimported adds, delete/restore and rename/back", async () => {
+      const source = (specifier: string): string =>
+        `import { util } from "${specifier}";\nexport function run() { return util(); }\n`;
+      const target = (value: number): string => `export function util() { return ${value}; }\n`;
+      const decoy = fileEdge("neighbor.ts", "decoy.ts", "./decoy");
+      const root = await createProject(
+        {
+          "main.ts": source("./util"),
+          "util.ts": target(1),
+          "neighbor.ts": source("./decoy"),
+          "decoy.ts": target(3),
+        },
+        discovery,
+      );
+      const caller = await follow(root);
+      const checkAnswers = async (hasTarget = true, importer = "main.ts"): Promise<void> => {
+        const answers = await reopenedAnswers(root, SETTINGS, {
+          uses: [
+            { file: importer, line: 2, token: "util" },
+            { file: "neighbor.ts", line: 2, token: "util" },
+          ],
+          declarations: (hasTarget ? ["util.ts", "decoy.ts"] : ["decoy.ts"]).map((file) => ({
+            file,
+            line: 1,
+            token: "util",
+          })),
+          rename: true,
+        });
+        expect(answers.gotos).toEqual([hasTarget ? "util.ts:1:17" : "not_found", "decoy.ts:1:17"]);
+      };
+      expect(caller.held()).toEqual(sorted([UTIL_EDGE, decoy]));
+      expect(await caller.step(unchanged)).toStrictEqual({ changedFiles: [], added: [], removed: [] });
+      await checkAnswers();
+      expect(await caller.step(() => writeFiles(root, { "util.ts": target(2) }))).toStrictEqual({
+        changedFiles: ["util.ts"],
+        added: [],
+        removed: [],
+      });
+      await checkAnswers();
+      expect(await caller.step(() => writeFiles(root, { "extra.ts": "export const extra = 1;\n" }))).toStrictEqual({
+        changedFiles: ["extra.ts"],
+        added: [],
+        removed: [],
+      });
+      await checkAnswers();
+      const removed = await caller.step(() => fsp.unlink(path.join(root, "util.ts")));
+      expect(removed).toStrictEqual({
+        changedFiles: ["main.ts", "util.ts"],
+        added: [EXTERNAL_UTIL],
+        removed: [UTIL_EDGE],
+      });
+      expect(caller.held()).toEqual(sorted([EXTERNAL_UTIL, decoy]));
+      await checkAnswers(false);
+      expect(await caller.step(() => writeFiles(root, { "util.ts": target(1) }))).toStrictEqual({
+        changedFiles: ["main.ts", "util.ts"],
+        added: [UTIL_EDGE],
+        removed: [EXTERNAL_UTIL],
+      });
+      await checkAnswers();
+      const rename = (before: string, after: string) => () =>
+        fsp.rename(path.join(root, before), path.join(root, after));
+      const renamed = fileEdge("moved.ts", "util.ts", "./util");
+      expect(await caller.step(rename("main.ts", "moved.ts"))).toStrictEqual({
+        changedFiles: ["main.ts", "moved.ts"],
+        added: [renamed],
+        removed: [UTIL_EDGE],
+      });
+      await checkAnswers(true, "moved.ts");
+      expect(await caller.step(rename("moved.ts", "main.ts"))).toStrictEqual({
+        changedFiles: ["main.ts", "moved.ts"],
+        added: [UTIL_EDGE],
+        removed: [renamed],
+      });
+      expect(caller.held()).toEqual(sorted([UTIL_EDGE, decoy]));
+      await checkAnswers();
+    });
+
+    it("patches the old owner when a discovery option hides or shows it", async () => {
+      const root = await createProject(MODULES, discovery);
+      const caller = await follow(root);
+      expect(await caller.step(unchanged, { discovery: { ignoreGlobs: ["main.cpp"] } })).toStrictEqual({
+        changedFiles: ["main.cpp"],
+        added: [],
+        removed: [FILE_EDGE],
+      });
+      expect(caller.held()).toEqual([NEIGHBOR_EDGE]);
+      expect(await caller.step(unchanged)).toStrictEqual({
+        changedFiles: ["main.cpp"],
+        added: [FILE_EDGE],
+        removed: [],
+      });
+      expect(caller.held()).toEqual(sorted([FILE_EDGE, NEIGHBOR_EDGE]));
+    });
+
+    it("patches imports when an extended TS resolver configuration moves an alias", async () => {
+      const config = (directory: string): string =>
+        JSON.stringify({ compilerOptions: { baseUrl: "../..", paths: { "@lib/value": [`${directory}/value.ts`] } } });
+      const inputs = (directory: string) => ({ "node_modules/policy/paths.json": config(directory) });
+      const root = await createProject(
+        {
+          "tsconfig.json": '{"extends":"./node_modules/policy/paths.json"}\n',
+          ...inputs("first"),
+          "first/value.ts": "export const value = 1;\n",
+          "second/value.ts": "export const value = 2;\n",
+          "main.ts": 'import { value } from "@lib/value";\nexport const result = value;\n',
+          "neighbor.ts": 'import "./first/value";\n',
+        },
+        discovery,
+      );
+      const caller = await follow(root);
+      const old = fileEdge("main.ts", "first/value.ts", "@lib/value");
+      const next = fileEdge("main.ts", "second/value.ts", "@lib/value");
+      const decoy = fileEdge("neighbor.ts", "first/value.ts", "./first/value");
+      expect(caller.held()).toEqual(sorted([old, decoy]));
+      const report: BuildReport = { timings: {} };
+      expect(await caller.step(() => writeFiles(root, inputs("second")), { report })).toStrictEqual({
+        changedFiles: ["main.ts"],
+        added: [next],
+        removed: [old],
+      });
+      expect(report.manifest?.reason).toBe("resolverEnvironmentChanged");
+      expect(caller.held()).toEqual(sorted([next, decoy]));
+      expect(await caller.step(() => writeFiles(root, inputs("first")))).toStrictEqual({
+        changedFiles: ["main.ts"],
+        added: [old],
+        removed: [next],
+      });
+    });
+
+    it("journals an unlisted JSON candidate and its removal after the candidate record is lost", async () => {
+      const root = await createProject(
+        { "main.ts": 'import data from "./settings.json";\nexport const value = data;\n' },
+        discovery,
+      );
+      const caller = await follow(root);
+      const external = externalEdge("main.ts", "./settings.json");
+      const local = fileEdge("main.ts", "settings.json", "./settings.json");
+      expect(caller.held()).toEqual([external]);
+      expect(await caller.step(() => writeFiles(root, { "settings.json": '{"value":1}\n' }))).toStrictEqual({
+        changedFiles: ["main.ts"],
+        added: [local],
+        removed: [external],
+      });
+      const report: BuildReport = { timings: {} };
+      const removed = await caller.step(
+        async () => {
+          const manifestPath = manifestPathFor(root);
+          const stored = JSON.parse(await fsp.readFile(manifestPath, "utf8")) as IndexManifest;
+          delete stored.jsonCandidates;
+          await fsp.writeFile(manifestPath, JSON.stringify(stored));
+          await fsp.unlink(path.join(root, "settings.json"));
+        },
+        { report },
+      );
+      expect(report.manifest?.reason).toBe("jsonCandidatesInvalid");
+      expect(removed).toStrictEqual({ changedFiles: ["main.ts"], added: [external], removed: [local] });
+    });
+
+    it("patches an unnamed C++ importer when a module is added and then removed", async () => {
+      const { "dynamic/shapes.cppm": module, ...sources } = MODULES;
+      const root = await createProject(sources, discovery);
+      const caller = await follow(root);
+      const checkAnswers = async (hasTarget: boolean): Promise<void> => {
+        const answers = await reopenedAnswers(root, SETTINGS, {
+          uses: [
+            { file: "main.cpp", line: 2, token: "area" },
+            { file: "neighbor.cpp", line: 2, token: "area" },
+          ],
+          declarations: (hasTarget ? ["dynamic/shapes.cppm", "other.cppm"] : ["other.cppm"]).map((file) => ({
+            file,
+            line: 2,
+            token: "area",
+          })),
+          rename: true,
+        });
+        expect(answers.gotos).toEqual([hasTarget ? "dynamic/shapes.cppm:2:12" : "not_found", "other.cppm:2:12"]);
+      };
+      const changedFiles = ["dynamic/shapes.cppm", "main.cpp"];
+      expect(caller.held()).toEqual(sorted([EXTERNAL_EDGE, NEIGHBOR_EDGE]));
+      expect(await caller.step(() => writeFiles(root, { "dynamic/shapes.cppm": module }))).toStrictEqual({
+        changedFiles,
+        added: [FILE_EDGE],
+        removed: [EXTERNAL_EDGE],
+      });
+      await checkAnswers(true);
+      expect(await caller.step(() => fsp.unlink(path.join(root, "dynamic/shapes.cppm")))).toStrictEqual({
+        changedFiles,
+        added: [EXTERNAL_EDGE],
+        removed: [FILE_EDGE],
+      });
+      await checkAnswers(false);
+    });
+
+    it("patches a Python import as a namespace-package candidate appears and disappears", async () => {
+      const root = await createProject(
+        {
+          "ns/other.py": "def f():\n    return 2\n",
+          "user.py": "import ns.tool as selected\ndef run():\n    return selected.f()\n",
+          "neighbor.py": "import ns.other as selected\ndef run():\n    return selected.f()\n",
+        },
+        discovery,
+      );
+      const caller = await follow(root);
+      const checkAnswers = async (hasTarget: boolean): Promise<void> => {
+        const answers = await reopenedAnswers(root, SETTINGS, {
+          uses: [
+            { file: "user.py", line: 3, token: "f()" },
+            { file: "neighbor.py", line: 3, token: "f()" },
+          ],
+          declarations: (hasTarget ? ["ns/tool.py", "ns/other.py"] : ["ns/other.py"]).map((file) => ({
+            file,
+            line: 1,
+            token: "f()",
+          })),
+          rename: true,
+        });
+        expect(answers.gotos).toEqual([hasTarget ? "ns/tool.py:1:5" : "not_found", "ns/other.py:1:5"]);
+      };
+      const decoy = fileEdge("neighbor.py", "ns/other.py", "ns.other");
+      const external = externalEdge("user.py", "ns.tool");
+      const local = fileEdge("user.py", "ns/tool.py", "ns.tool");
+      expect(caller.held()).toEqual(sorted([external, decoy]));
+      const changedFiles = ["ns/tool.py", "user.py"];
+      expect(await caller.step(() => writeFiles(root, { "ns/tool.py": "def f():\n    return 1\n" }))).toStrictEqual({
+        changedFiles,
+        added: [local],
+        removed: [external],
+      });
+      expect(caller.held()).toEqual(sorted([local, decoy]));
+      await checkAnswers(true);
+      expect(await caller.step(() => fsp.unlink(path.join(root, "ns/tool.py")))).toStrictEqual({
+        changedFiles,
+        added: [external],
+        removed: [local],
+      });
+      await checkAnswers(false);
+    });
+
+    it("patches the C# namespace reader when a second peer is added", async () => {
+      const root = await createProject(
+        {
+          "App.csproj": "<Project />\n",
+          "Beta.cs": "namespace Shared;\npublic class Beta {}\n",
+          "Other.cs": "namespace Other;\npublic class Alpha {}\n",
+          "Use.cs": "using Shared;\nnamespace App;\npublic class Use { public Beta B; public Alpha A; }\n",
+        },
+        discovery,
+      );
+      const caller = await follow(root);
+      const beta = fileEdge("Use.cs", "Beta.cs", "Shared");
+      const alpha = fileEdge("Use.cs", "Alpha.cs", "Shared");
+      expect(caller.held()).toEqual([beta]);
+      const changedFiles = ["Alpha.cs", "Use.cs"];
+      const added = await caller.step(() =>
+        writeFiles(root, { "Alpha.cs": "namespace Shared;\npublic class Alpha {}\n" }),
+      );
+      expect(added).toStrictEqual({ changedFiles, added: [alpha], removed: [] });
+      expect(caller.held()).toEqual(sorted([alpha, beta]));
+      expect(await caller.step(() => fsp.unlink(path.join(root, "Alpha.cs")))).toStrictEqual({
+        changedFiles,
+        added: [],
+        removed: [alpha],
+      });
+    });
+
+    it("removes each retired display spelling of a mapped case-only rename", async ({ skip }) => {
+      const root = await createProject({ "UI.custom": TS_MAIN, "util.ts": TS_UTIL }, discovery);
+      if (
+        !(await fsp.access(path.join(root, "ui.custom")).then(
+          () => true,
+          () => false,
+        ))
+      )
+        skip();
+      const caller = await follow(root, { ...SETTINGS, languageExtensions: { ".custom": "ts" } });
+      const first = fileEdge("UI.custom", "util.ts", "./util");
+      const second = fileEdge("ui.custom", "util.ts", "./util");
+      expect(caller.held()).toEqual([first]);
+      const rename = (before: string, after: string) => async () => {
+        if (discovery === "tracked") {
+          runGit(root, ["mv", before, "step.custom"]);
+          runGit(root, ["mv", "step.custom", after]);
+        } else {
+          await fsp.rename(path.join(root, before), path.join(root, "step.custom"));
+          await fsp.rename(path.join(root, "step.custom"), path.join(root, after));
+        }
+      };
+      const changedFiles = ["UI.custom", "ui.custom"];
+      expect(await caller.step(rename("UI.custom", "ui.custom"))).toStrictEqual({
+        changedFiles,
+        added: [second],
+        removed: [first],
+      });
+      expect(await caller.step(rename("ui.custom", "UI.custom"))).toStrictEqual({
+        changedFiles,
+        added: [first],
+        removed: [second],
+      });
+    });
+  });
+
+  it("patches a C++ module that goes from caller-only to discovered without editing its bytes", async () => {
+    const root = await createProject({ ...MODULES, "dynamic/.gitignore": "*\n" }, "untracked");
+    const caller = await follow(root, SETTINGS, { additionalFiles: [path.join(root, "dynamic/shapes.cppm")] });
+    expect(caller.held()).toEqual(sorted([EXTERNAL_EDGE, NEIGHBOR_EDGE]));
+    expect(await caller.step(() => fsp.unlink(path.join(root, "dynamic/.gitignore")))).toStrictEqual({
+      changedFiles: ["main.cpp"],
+      added: [FILE_EDGE],
+      removed: [EXTERNAL_EDGE],
+    });
+    expect(caller.held()).toEqual(sorted([FILE_EDGE, NEIGHBOR_EDGE]));
+  });
+
+  it.each(["off", "memory"] as const)("keeps the same disk baseline across repeated %s deltas", async (cache) => {
+    const root = await createProject({ "main.ts": TS_MAIN, "util.ts": TS_UTIL }, "no git");
+    const caller = await follow(root);
+    const baseline = await fsp.readFile(manifestPathFor(root), "utf8");
+    const first = await caller.step(() => fsp.unlink(path.join(root, "util.ts")), { cache });
+    expect(first).toStrictEqual({ changedFiles: ["main.ts", "util.ts"], added: [EXTERNAL_UTIL], removed: [UTIL_EDGE] });
+    expect(await caller.step(unchanged, { cache })).toStrictEqual(first);
+    expect(await fsp.readFile(manifestPathFor(root), "utf8")).toBe(baseline);
+  });
+
+  it.each([
+    "missing proof",
+    "incompatible version",
+    "invalid JSON",
+    "unreadable manifest",
+    "missing file entries",
+    "array file entries",
+  ] as const)("reloads rather than initializing from a saved baseline with %s", async (defect) => {
+    const root = await createProject({ "main.ts": TS_MAIN, "util.ts": TS_UTIL }, "no git");
+    const caller = await follow(root);
+    expect(
+      await caller.step(async () => {
+        const manifestPath = manifestPathFor(root);
+        if (defect === "unreadable manifest") {
+          await fsp.unlink(manifestPath);
+          await fsp.mkdir(manifestPath);
+        } else {
+          const stored = JSON.parse(await fsp.readFile(manifestPath, "utf8")) as Partial<IndexManifest>;
+          if (defect === "missing proof") delete stored.projectEdgesDigest;
+          if (defect === "incompatible version") stored.version = 999;
+          if (defect === "missing file entries") delete stored.files;
+          const saved = defect === "array file entries" ? { ...stored, files: [] } : stored;
+          await fsp.writeFile(manifestPath, defect === "invalid JSON" ? "{" : JSON.stringify(saved));
+        }
+        if (defect !== "missing proof") await fsp.unlink(path.join(root, "util.ts"));
+      }),
+    ).toMatchObject(RELOAD);
+    expect(caller.held()).toEqual([defect === "missing proof" ? UTIL_EDGE : EXTERNAL_UTIL]);
+    if (defect === "unreadable manifest") {
+      await fsp.rmdir(manifestPathFor(root));
+      await buildProjectIndexIncremental(root, SETTINGS);
+    }
+    expect(await caller.step(unchanged)).toStrictEqual({ changedFiles: [], added: [], removed: [] });
+  });
+
+  it("replaces a manifest written before the project edge digest, then returns a clean delta", async () => {
+    const root = await createProject({ "main.ts": TS_MAIN, "util.ts": TS_UTIL }, "no git");
+    expect(await coldEdges(root)).toEqual([UTIL_EDGE]);
+    // Written by 612d2422, with the machine-specific paths and native runtime fingerprint removed.
+    const fixture = new URL("./fixtures/graph-delta-legacy-manifest.json", import.meta.url);
+    const manifest = JSON.parse(await fsp.readFile(fixture, "utf8")) as IndexManifest;
+    const manifestPath = manifestPathFor(root);
+    await fsp.mkdir(path.dirname(manifestPath), { recursive: true });
+    await fsp.writeFile(manifestPath, JSON.stringify({ ...manifest, projectRoot: normalizePath(root) }));
+    await fsp.unlink(path.join(root, "util.ts"));
+
+    clearMemoryCache();
+    const report: BuildReport = { timings: {} };
+    expect(await buildGraphDelta(root, { ...SETTINGS, report })).toMatchObject(RELOAD);
+    expect(report.manifest?.optionsMismatch).toContain("implementation");
+    clearMemoryCache();
+    const reopened = edgesOf(root, await buildProjectIndexIncremental(root, SETTINGS));
+    expect(reopened).toEqual([EXTERNAL_UTIL]);
+    expect(reopened).toEqual(await coldEdges(root));
+
+    clearMemoryCache();
+    expect(await buildGraphDelta(root, SETTINGS)).toStrictEqual({ changedFiles: [], added: [], removed: [] });
+  });
+
+  it("withholds the graph proof after a failed edge replacement and reloads after recovery", async () => {
+    const root = await createProject({ "main.ts": TS_MAIN, "util.ts": TS_UTIL }, "no git");
+    await follow(root);
+    await writeFiles(root, { "main.ts": "import 'replacement';\n" });
+    clearMemoryCache();
+    const readEdges = vi
+      .spyOn(edgeCollector, "collectEdgesForFile")
+      .mockRejectedValueOnce(new Error("edge read failed"));
+    try {
+      expect(await buildGraphDelta(root, SETTINGS)).toStrictEqual({ changedFiles: ["main.ts"], ...RELOAD });
+    } finally {
+      readEdges.mockRestore();
+    }
+    const stored = JSON.parse(await fsp.readFile(manifestPathFor(root), "utf8")) as IndexManifest;
+    expect(stored.projectEdgesDigest).toBeUndefined();
+
+    // An ordinary update can reuse partial cache rows, but cannot turn them into a delta baseline.
+    await writeFiles(root, { "unrelated.ts": "export const other = 1;\n" });
+    clearMemoryCache();
+    await buildProjectIndexIncremental(root, SETTINGS);
+    clearMemoryCache();
+    expect(await buildGraphDelta(root, SETTINGS)).toMatchObject(RELOAD);
+    clearMemoryCache();
+    const reloaded = await buildProjectIndexIncremental(root, SETTINGS);
+    expect(edgesOf(root, reloaded)).toEqual([externalEdge("main.ts", "replacement")]);
+    expect(edgesOf(root, reloaded)).toEqual(await coldEdges(root));
+    expect(await buildGraphDelta(root, SETTINGS)).toStrictEqual({ changedFiles: [], added: [], removed: [] });
+  });
+
+  it.skipIf(process.getuid?.() === 0)(
+    "keeps a disk build warm during three ordinary updates with an unreadable file",
+    async () => {
+      const root = await createProject({ "main.ts": TS_MAIN, "util.ts": TS_UTIL, "locked.ts": TS_UTIL }, "no git");
+      await withFileAccessDenied(path.join(root, "locked.ts"), "read", async () => {
+        const buildReport: BuildReport = { timings: {} };
+        await buildProjectIndex(root, { ...SETTINGS, report: buildReport });
+        expect(buildReport.files?.failed).toBe(1);
+        const initial = JSON.parse(await fsp.readFile(manifestPathFor(root), "utf8")) as IndexManifest;
+        expect(initial.projectEdgesDigest).toBeUndefined();
+        await fsp.stat(path.join(path.dirname(manifestPathFor(root)), "project-index-snapshot.json"));
+
+        const next = externalEdge("main.ts", "replacement");
+        await writeFiles(root, { "main.ts": "import 'replacement';\n" });
+        for (let round = 0; round < 3; round += 1) {
+          clearMemoryCache();
+          const report: BuildReport = { timings: {} };
+          const updated = await buildProjectIndexIncremental(root, { ...SETTINGS, report });
+          expect(edgesOf(root, updated)).toEqual([next]);
+          expect(report.manifest?.reused).toBe(true);
+          if (round) {
+            expect(report.files?.cached).toBeGreaterThanOrEqual(2);
+            expect(report.files?.parsed ?? 0).toBeLessThanOrEqual(1);
+          }
+        }
+      });
+    },
+  );
+
+  it.skipIf(process.getuid?.() === 0).each(["incremental", "full"] as const)(
+    "reloads when an unreadable source interrupts the %s graph writer",
+    async (build) => {
+      const root = await createProject(
+        { "main.ts": TS_MAIN, "util.ts": TS_UTIL, "locked.ts": "import './util';\n" },
+        "no git",
+      );
+      await follow(root);
+      await writeFiles(root, { "locked.ts": "import 'replacement';\n" });
+      const settings = build === "full" ? { ...SETTINGS, discovery: { ignoreGlobs: ["unused/**"] } } : SETTINGS;
+      await withFileAccessDenied(path.join(root, "locked.ts"), "read", async () => {
+        clearMemoryCache();
+        expect(await buildGraphDelta(root, settings)).toMatchObject(RELOAD);
+        const stored = JSON.parse(await fsp.readFile(manifestPathFor(root), "utf8")) as IndexManifest;
+        expect(stored.projectEdgesDigest).toBeUndefined();
+      });
+
+      clearMemoryCache();
+      expect(await buildGraphDelta(root, settings)).toMatchObject(RELOAD);
+      clearMemoryCache();
+      const reopened = edgesOf(root, await buildProjectIndexIncremental(root, settings));
+      expect(reopened).toEqual(sorted([externalEdge("locked.ts", "replacement"), UTIL_EDGE]));
+      expect(reopened).toEqual(await coldEdges(root, settings));
+      expect(await buildGraphDelta(root, settings)).toStrictEqual({ changedFiles: [], added: [], removed: [] });
+    },
+  );
+
+  it.skipIf(process.getuid?.() === 0)(
+    "does not emit an applicable patch when the manifest cannot advance",
+    async () => {
+      const root = await createProject({ "main.ts": TS_MAIN, "util.ts": TS_UTIL }, "no git");
+      const caller = await follow(root);
+      const manifestPath = manifestPathFor(root);
+      const baseline = await fsp.readFile(manifestPath, "utf8");
+      await fsp.unlink(path.join(root, "util.ts"));
+      await withFileAccessDenied(manifestPath, "replace", async () => {
+        clearMemoryCache();
+        const first = await buildGraphDelta(root, SETTINGS);
+        expect(first).toMatchObject(RELOAD);
+        expect(applyDelta(caller.held(), first)).toEqual(caller.held());
+        expect(await fsp.readFile(manifestPath, "utf8")).toBe(baseline);
+      });
+
+      expect(await caller.step(unchanged)).toStrictEqual({
+        changedFiles: ["main.ts", "util.ts"],
+        added: [EXTERNAL_UTIL],
+        removed: [UTIL_EDGE],
+      });
+      expect(await caller.step(unchanged)).toStrictEqual({ changedFiles: [], added: [], removed: [] });
+    },
+  );
+
+  it("initializes a missing manifest with additions only for the named owner", async () => {
+    const root = await createProject(
+      { "main.ts": TS_MAIN, "util.ts": TS_UTIL, "other.ts": "import 'decoy';\n" },
+      "no git",
+    );
+    expect(await buildGraphDelta(root, { ...SETTINGS, files: [path.join(root, "main.ts")] })).toStrictEqual({
+      changedFiles: ["main.ts"],
+      added: [UTIL_EDGE],
+      removed: [],
+    });
+  });
+
+  it("treats files: [] as an empty owner selection, not as unfiltered discovery", async () => {
+    const root = await createProject({ "main.ts": TS_MAIN, "util.ts": TS_UTIL }, "no git");
+    const selection = { files: [] };
+    const empty = { changedFiles: [], added: [], removed: [] };
+    expect(await buildGraphDelta(root, { ...SETTINGS, ...selection })).toStrictEqual(empty);
+
+    const caller = await follow(root);
+    expect(caller.held()).toEqual([UTIL_EDGE]);
+    expect(await caller.step(unchanged, selection)).toStrictEqual(empty);
+    expect(await caller.step(() => fsp.unlink(path.join(root, "util.ts")), selection)).toStrictEqual({
+      changedFiles: [],
+      ...RELOAD,
+    });
+    expect(caller.held()).toEqual([EXTERNAL_UTIL]);
+    expect(await caller.step(unchanged, selection)).toStrictEqual(empty);
+  });
+
+  it("reports SQL edges from widened source collection as ordinary replacements", async () => {
+    const root = await createProject(
+      {
+        "table.sql": "CREATE TABLE item (id INT);\n",
+        "query.sql": "CREATE VIEW all_items AS SELECT id FROM item;\n",
+      },
+      "no git",
+    );
+    const caller = await follow(root);
+    const edge = fileEdge("query.sql", "table.sql", "sql:reads_from:item");
+    expect(caller.held()).toContainEqual(edge);
+    const delta = await caller.step(() => writeFiles(root, { "table.sql": "CREATE TABLE renamed (id INT);\n" }));
+    expect(delta.changedFiles).toEqual(["query.sql", "table.sql"]);
+    expect(delta.removed).toContainEqual(edge);
+    expect(delta.requiresFullGraph).toBeUndefined();
+    expect(caller.held()).not.toContainEqual(edge);
+  });
+
   describe("an ignore file", () => {
-    it("says to reload the graph when an ignore file inside an untracked directory hides a module", async () => {
+    it("lists the indirect edge changes when an ignore file inside an untracked directory hides a module", async () => {
       const root = await createProject(MODULES, "untracked");
       const caller = await follow(root);
       expect(caller.held()).toEqual(sorted([FILE_EDGE, NEIGHBOR_EDGE]));
@@ -364,12 +1056,13 @@ describe("Graph delta when the update discovers the project again", () => {
       // The ignore file hides its directory and itself, so the configuration hash stays the same: only Git's listing shows
       // that the module is gone, and `main.cpp` resolves to nothing without an edit.
       expect(await caller.step(() => writeFiles(root, { "dynamic/.gitignore": "*\n" }))).toStrictEqual({
-        changedFiles: [],
-        ...RELOAD,
+        changedFiles: ["dynamic/shapes.cppm", "main.cpp"],
+        added: [EXTERNAL_EDGE],
+        removed: [FILE_EDGE],
       });
       expect(caller.held()).toEqual(sorted([EXTERNAL_EDGE, NEIGHBOR_EDGE]));
 
-      // The flag belongs to the update that discovered the project again: the next one lists edges as before.
+      // A later call starts with the graph that the disk update left.
       expect(await caller.step(async () => {})).toStrictEqual({ changedFiles: [], added: [], removed: [] });
     });
 
@@ -382,29 +1075,34 @@ describe("Graph delta when the update discovers the project again", () => {
         files: [path.join(root, "main.cpp")],
       });
       expect(delta).toStrictEqual({
-        changedFiles: ["dynamic/shapes.cppm", "main.cpp"],
+        changedFiles: ["main.cpp"],
         added: [FILE_EDGE],
         removed: [EXTERNAL_EDGE],
       });
     });
 
-    it("says to reload the graph when a root ignore rule hides a tracked module, when a negation shows it, and when a rule hides nothing", async () => {
+    it("reports hiding and revealing a tracked module, but not changing an unrelated ignore rule", async () => {
       const root = await createProject(MODULES, "tracked");
       const caller = await follow(root);
 
-      // The configuration changed, so every file may resolve differently, whether or not the rule hides a file.
       expect(await caller.step(() => writeFiles(root, { ".gitignore": "unrelated/\n" }))).toStrictEqual({
         changedFiles: [],
-        ...RELOAD,
+        added: [],
+        removed: [],
       });
       expect(await caller.step(() => writeFiles(root, { ".gitignore": "dynamic/shapes.cppm\n" }))).toStrictEqual({
-        changedFiles: [],
-        ...RELOAD,
+        changedFiles: ["dynamic/shapes.cppm", "main.cpp"],
+        added: [EXTERNAL_EDGE],
+        removed: [FILE_EDGE],
       });
       expect(caller.held()).toEqual(sorted([EXTERNAL_EDGE, NEIGHBOR_EDGE]));
       expect(
         await caller.step(() => writeFiles(root, { ".gitignore": "dynamic/shapes.cppm\n!dynamic/shapes.cppm\n" })),
-      ).toMatchObject(RELOAD);
+      ).toStrictEqual({
+        changedFiles: ["dynamic/shapes.cppm", "main.cpp"],
+        added: [FILE_EDGE],
+        removed: [EXTERNAL_EDGE],
+      });
       expect(caller.held()).toEqual(sorted([FILE_EDGE, NEIGHBOR_EDGE]));
     });
   });
@@ -414,7 +1112,6 @@ describe("Graph delta when the update discovers the project again", () => {
       "package.json": '{"name":"example-workspace","private":true,"workspaces":["packages/*"]}\n',
       "packages/app/package.json": '{"name":"app","dependencies":{"lib":"1.0.0"}}\n',
       "packages/lib/package.json": '{"name":"lib","version":"1.0.0"}\n',
-      ".gitignore": "/packages/app/\n",
     };
     const PACKAGE_EDGE: Edge = {
       from: "packages/app/package.json",
@@ -423,7 +1120,7 @@ describe("Graph delta when the update discovers the project again", () => {
     };
 
     it("says to reload the graph when a rule shows a workspace package and when it hides it again", async () => {
-      const root = await createProject(WORKSPACE, "no git");
+      const root = await createProject({ ...WORKSPACE, ".gitignore": "/packages/app/\n" }, "no git");
       const caller = await follow(root);
       expect(caller.held()).toEqual([]);
 
@@ -432,6 +1129,57 @@ describe("Graph delta when the update discovers the project again", () => {
       expect(caller.held()).toEqual([PACKAGE_EDGE]);
       expect(await caller.step(() => writeFiles(root, { ".gitignore": "/packages/app/\n" }))).toMatchObject(RELOAD);
       expect(caller.held()).toEqual([]);
+    });
+
+    it.each([
+      ["tracked", "unfiltered"],
+      ["tracked", "named"],
+      ["no git", "unfiltered"],
+      ["no git", "named"],
+    ] as const)("reloads only when workspace manifest edges move (%s, %s)", async (discovery, selection) => {
+      const app = "packages/app/package.json";
+      const other = "packages/other/package.json";
+      const source = "packages/app/index.ts";
+      const otherManifest = '{"name":"other"}\n';
+      const root = await createProject(
+        { ...WORKSPACE, [other]: otherManifest, [source]: "import 'before';\n" },
+        discovery,
+      );
+      const caller = await follow(root);
+      const otherEdge = fileEdge(app, other, "other");
+      const before = externalEdge(source, "before");
+      const after = externalEdge(source, "after");
+      const select = (...files: string[]): Pick<IncrementalBuildOptions, "files"> =>
+        selection === "named" ? { files: files.map((file) => path.join(root, file)) } : {};
+      const dependencies = (deps: Record<string, string>) => () =>
+        writeFiles(root, { [app]: JSON.stringify({ name: "app", dependencies: deps }) + "\n" });
+      expect(caller.held()).toEqual(sorted([PACKAGE_EDGE, before]));
+
+      expect(await caller.step(dependencies({ lib: "1.0.0", other: "1.0.0" }), select(app))).toMatchObject(RELOAD);
+      expect(caller.held()).toEqual(sorted([PACKAGE_EDGE, otherEdge, before]));
+      expect(await caller.step(dependencies({ other: "1.0.0" }), select(app))).toMatchObject(RELOAD);
+      expect(caller.held()).toEqual(sorted([otherEdge, before]));
+      expect(await caller.step(dependencies({ other: "^1.0.0" }), select(app))).toStrictEqual({
+        changedFiles: [app],
+        added: [],
+        removed: [],
+      });
+
+      expect(await caller.step(() => fsp.unlink(path.join(root, other)), select(app, other))).toMatchObject(RELOAD);
+      expect(caller.held()).toEqual([before]);
+      expect(await caller.step(() => writeFiles(root, { [other]: otherManifest }), select(app, other))).toMatchObject(
+        RELOAD,
+      );
+      expect(caller.held()).toEqual(sorted([otherEdge, before]));
+
+      expect(
+        await caller.step(() => writeFiles(root, { [source]: "import 'after';\n" }), select(source)),
+      ).toStrictEqual({
+        changedFiles: [source],
+        added: [after],
+        removed: [before],
+      });
+      expect(caller.held()).toEqual(sorted([otherEdge, after]));
     });
 
     const ANGULAR_DIRECTORY = "src/adapter/aws-lambda/";
@@ -444,7 +1192,54 @@ describe("Graph delta when the update discovers the project again", () => {
       [`${ANGULAR_DIRECTORY}user-card.html`]: "<section>card</section>\n",
     };
 
-    it("says to reload the graph when an import target is deleted in an update that also changes an ignore file", async () => {
+    it.each(["tracked", "no git"] as const)(
+      "reloads on controller reveal, removal and final framework edge loss (%s)",
+      async (discovery) => {
+        const directive =
+          "angular.module('admin').directive('card', function() { return { controller: 'UserCtrl' }; });\n";
+        const root = await createProject({ "directive.ts": directive, "other.ts": "import 'decoy';\n" }, discovery);
+        const caller = await follow(root);
+        const decoy = externalEdge("other.ts", "decoy");
+        const external = externalEdge("directive.ts", "UserCtrl");
+        const local = fileEdge("directive.ts", "controller.ts", "UserCtrl");
+        expect(caller.held()).toEqual(sorted([decoy, external]));
+        expect(
+          await caller.step(() =>
+            writeFiles(root, {
+              "controller.ts": "angular.module('admin').controller('UserCtrl', function UserCtrl() {});\n",
+            }),
+          ),
+        ).toMatchObject(RELOAD);
+        expect(caller.held()).toEqual(sorted([decoy, local]));
+        expect(await caller.step(() => fsp.unlink(path.join(root, "controller.ts")))).toMatchObject(RELOAD);
+        expect(caller.held()).toEqual(sorted([decoy, external]));
+        expect(
+          await caller.step(() => writeFiles(root, { "directive.ts": "export const noDirective = true;\n" })),
+        ).toMatchObject(RELOAD);
+        expect(caller.held()).toEqual([decoy]);
+        expect(await caller.step(unchanged)).toStrictEqual({ changedFiles: [], added: [], removed: [] });
+      },
+    );
+
+    it("does not reload when a framework contribution duplicates an ordinary edge", async () => {
+      const source = "import './card.html';\n";
+      const directive =
+        "angular.module('admin').directive('card', function() { return { templateUrl: './card.html' }; });\n";
+      const root = await createProject({ "directive.ts": source + directive, "card.html": "<p>card</p>\n" }, "no git");
+      const caller = await follow(root);
+      const edge = fileEdge("directive.ts", "card.html", "./card.html");
+      expect(caller.held()).toEqual([edge]);
+      for (const contents of [source, source + directive]) {
+        expect(await caller.step(() => writeFiles(root, { "directive.ts": contents }))).toStrictEqual({
+          changedFiles: ["directive.ts"],
+          added: [],
+          removed: [],
+        });
+      }
+      expect(caller.held()).toEqual([edge]);
+    });
+
+    it("patches ordinary imports without reloading unchanged AngularJS edges", async () => {
       const root = await createProject(ANGULAR, "tracked");
       const caller = await follow(root);
       // The import, and the controller, the service and the template that the AngularJS directive names.
@@ -454,7 +1249,13 @@ describe("Graph delta when the update discovers the project again", () => {
         await fsp.rm(path.join(root, `${ANGULAR_DIRECTORY}types.ts`));
         await writeFiles(root, { ".gitignore": "generated/\n" });
       });
-      expect(delta).toStrictEqual({ changedFiles: [`${ANGULAR_DIRECTORY}types.ts`], ...RELOAD });
+      const from = `${ANGULAR_DIRECTORY}handler.ts`;
+      const target = `${ANGULAR_DIRECTORY}types.ts`;
+      expect(delta).toStrictEqual({
+        changedFiles: [from, target],
+        added: [{ from, to: { type: "external", name: "./types" }, raw: "./types" }],
+        removed: [{ from, to: { type: "file", path: target }, raw: "./types" }],
+      });
       expect(caller.held()).toHaveLength(4);
     });
   });
@@ -475,7 +1276,7 @@ describe("Graph delta when the update discovers the project again", () => {
       });
     });
 
-    it("reads the manifest as often as a delta that edits a file does", async () => {
+    it("opens the baseline manifest only once per delta", async () => {
       const root = await createProject(
         { "main.ts": 'import { lib } from "./lib";\nexport const main = lib;\n', "lib.ts": "export const lib = 1;\n" },
         "tracked",
@@ -484,21 +1285,19 @@ describe("Graph delta when the update discovers the project again", () => {
       const manifestReads = async (change: () => Promise<void>): Promise<number> => {
         await change();
         clearMemoryCache();
-        const reads = vi.spyOn(buildCache, "loadManifest");
+        const reads = vi.spyOn(fsp, "readFile");
         try {
           await buildGraphDelta(root, SETTINGS);
-          return reads.mock.calls.length;
+          return reads.mock.calls.filter(([file]) => String(file).endsWith("manifest.json")).length;
         } finally {
           reads.mockRestore();
         }
       };
 
-      // An added file costs the delta the same manifest reads as an edit. A further read, to compare the edges of every
-      // file, would grow with the project and not with the files the delta names.
+      // Planning and comparison use the same generation, even on a writing update.
       const edit = await manifestReads(() => writeFiles(root, { "lib.ts": "export const lib = 2;\n" }));
       const add = await manifestReads(() => writeFiles(root, { "extra.ts": "export const extra = 1;\n" }));
-      expect(edit).toBeGreaterThan(0);
-      expect(add).toBe(edit);
+      expect([edit, add]).toEqual([1, 1]);
     });
 
     describe("in a pull request's Git range", () => {
@@ -549,6 +1348,17 @@ describe("Graph delta when the update discovers the project again", () => {
           removed: [OLD_EDGE],
         });
       });
+
+      it("checks the current worktree even when the selected Git range names nothing", async () => {
+        const root = await createProject(BASE_FILES, "tracked");
+        const caller = await follow(root);
+        const delta = await caller.step(() => writeFiles(root, { "b.ts": "import 'replacement';\n" }), {
+          gitBase: "HEAD",
+          gitHead: "HEAD",
+        });
+        expect(delta).toStrictEqual({ changedFiles: [], ...RELOAD });
+        expect(caller.held()).toContainEqual(externalEdge("b.ts", "replacement"));
+      });
     });
   });
 
@@ -595,16 +1405,20 @@ describe("Graph delta when the update discovers the project again", () => {
       additionalFiles: [path.join(root, "named.ts")],
     });
 
-    it("says to reload the graph when an update that names nothing drops the file", async () => {
+    it("reports the outgoing edges of a retired explicit override", async () => {
       const root = await hiddenProject();
       const caller = await follow(root, HIDING, naming(root));
       expect(caller.held()).toContainEqual(NAMED_EDGE);
 
       // The rule still hides the file and no caller names it now: the update drops it, and the edges it and its importer held.
-      expect(await caller.step(async () => {})).toStrictEqual({ changedFiles: [], ...RELOAD });
+      expect(await caller.step(async () => {})).toStrictEqual({
+        changedFiles: ["named.ts"],
+        added: [],
+        removed: [NAMED_EDGE],
+      });
       expect(caller.held()).not.toContainEqual(NAMED_EDGE);
 
-      // The flag belongs to the update that dropped the file: the next one lists edges as before.
+      // The next call uses the new disk baseline and sees only this edit.
       expect(await caller.step(() => writeFiles(root, { "other.ts": "export const other = 3;\n" }))).toStrictEqual({
         changedFiles: ["other.ts"],
         added: [],
@@ -656,14 +1470,18 @@ describe("Graph delta when the update discovers the project again", () => {
       });
     });
 
-    it("says to reload the graph when no update names the file whose import changed", async () => {
+    it("removes the old edge of a dropped override even if its bytes changed", async () => {
       const root = await hiddenProject();
       await buildProjectIndexIncremental(root, { ...HIDING, ...naming(root) });
       await writeFiles(root, { "named.ts": 'import { other } from "./other";\nexport const named = other;\n' });
 
-      // Nothing names the file now: the update drops it, and no edge of it can be listed.
+      // The update drops the file. Its unpublished new import must not be in the patch.
       clearMemoryCache();
-      expect(await buildGraphDelta(root, HIDING)).toMatchObject(RELOAD);
+      expect(await buildGraphDelta(root, HIDING)).toStrictEqual({
+        changedFiles: ["named.ts"],
+        added: [],
+        removed: [NAMED_EDGE],
+      });
     });
   });
 
@@ -706,14 +1524,15 @@ describe("Graph delta when the update discovers the project again", () => {
       expect(edgesOf(root, warm)).toEqual(edgesOf(root, cold));
     });
 
-    it("says to reload the graph when a rule hides the caller, and lists its edge again when the rule goes", async () => {
+    it("removes the edge when a rule hides the caller and adds it when the rule goes", async () => {
       const root = await createProject(FILES, "tracked");
       const caller = await follow(root, MAPPED);
       await caller.step(() => writeFiles(root, NEW_FILES));
 
       expect(await caller.step(() => writeFiles(root, { "dynamic/.gitignore": "*\n" }))).toStrictEqual({
-        changedFiles: [],
-        ...RELOAD,
+        changedFiles: ["dynamic/caller.custom"],
+        added: [],
+        removed: [CALLER_EDGE],
       });
       expect(caller.held()).toEqual([NEIGHBOR_EDGE]);
 
@@ -831,9 +1650,9 @@ describe("Graph delta when the update discovers the project again", () => {
         const named = { additionalFiles: [path.join(root, TARGET)] };
         await buildProjectIndexIncremental(root, { ...MAPPED, ...named });
 
-        // The rule still hides the file and no update names it now: it leaves the project, and the delta says to reload.
+        // The rule still hides the file and no update names it now: it leaves the project without moving topology.
         clearMemoryCache();
-        expect(await buildGraphDelta(root, MAPPED)).toStrictEqual({ changedFiles: [], ...RELOAD });
+        expect(await buildGraphDelta(root, MAPPED)).toStrictEqual({ changedFiles: [TARGET], added: [], removed: [] });
         expect(await reopenedAnswers(root, MAPPED, TRANSIENT_SITES)).toEqual(TARGET_DROPPED);
 
         // Named again, the file stays while the rule goes: discovery lists it, so nothing moved and the graph is as held.
@@ -846,7 +1665,7 @@ describe("Graph delta when the update discovers the project again", () => {
     });
 
     it.each([".custom", ".ts"] as const)(
-      "asks the file system twice for the existence and twice for the stat of an indexed untracked caller (%s)",
+      "uses only the update's existence and stat checks for an indexed untracked caller (%s)",
       async (extension) => {
         const root = await createProject({ "main.ts": "export const main = 1;\n" }, "tracked");
         const caller = `known${extension}`;
@@ -861,12 +1680,9 @@ describe("Graph delta when the update discovers the project again", () => {
         try {
           expect(await buildGraphDelta(root, MAPPED)).toStrictEqual({ changedFiles: [], added: [], removed: [] });
 
-          // The delta and the build that it runs each check that the manifest member exists, and each read its stat once.
-          // The build's one stat for an untracked file is the request that a mapped caller costs more than on main. A third
-          // existence check, for a candidate that the delta's own partition found already, would cost every update one
-          // request more for each such file.
-          expect(askedAbout(access.mock.calls)).toBe(2);
-          expect(askedAbout(stat.mock.calls)).toBe(2);
+          // The delta must not repeat a discovery/signature pass that the update already made.
+          expect(askedAbout(access.mock.calls)).toBe(1);
+          expect(askedAbout(stat.mock.calls)).toBe(1);
         } finally {
           access.mockRestore();
           stat.mockRestore();
@@ -1040,7 +1856,7 @@ describe("Graph delta when the update discovers the project again", () => {
 
         // The update drops `hidden/dropped.custom` and its edge to `api.ts`, which no list of added and removed edges names.
         clearMemoryCache();
-        expect(await buildGraphDelta(root, request)).toStrictEqual({ changedFiles: [LIVE, RETAINED], ...RELOAD });
+        expect(await buildGraphDelta(root, request)).toStrictEqual({ changedFiles: [RETAINED], ...RELOAD });
 
         clearMemoryCache();
         const reopened = await buildProjectIndexIncremental(root, request);
@@ -1062,7 +1878,7 @@ describe("Graph delta when the update discovers the project again", () => {
       it("lists the exact edges, and sets no flag, when the files override keeps both files", async () => {
         const { root, held } = await namedProject();
         await writeFiles(root, { [LIVE]: call("../decoy", "dynamic") });
-        const request = { ...MAPPED, files: [RETAINED, DROPPED].map((file) => path.join(root, file)) };
+        const request = { ...MAPPED, files: [LIVE, RETAINED, DROPPED].map((file) => path.join(root, file)) };
 
         clearMemoryCache();
         const delta = await buildGraphDelta(root, request);
@@ -1111,26 +1927,27 @@ describe("Graph delta when the update discovers the project again", () => {
       "tools/t.go": 'package tools\n\nimport "example.com/tools/inner"\n\nfunc T() { inner.I() }\n',
       "tools/inner/i.go": "package inner\n\nfunc I() {}\n",
     };
-    const unchanged = (): Promise<void> => Promise.resolve();
 
     it.each(["tracked", "untracked", "no git"] as const)(
-      "says to reload the graph when a nested composer.json is deleted, restored, or edited, %s",
+      "patches unchanged importers when a nested composer.json is deleted, restored, or edited, %s",
       async (discovery) => {
         const root = await createProject(COMPOSER_FILES, discovery);
         const caller = await follow(root);
         expect(caller.held()).toContainEqual(LIB_EDGE);
 
-        // `lib/main.php` resolves through the mapping without an edit of its own, so no list of edges can follow it.
+        const changedFiles = ["lib/composer.json", "lib/main.php"];
+        const external: Edge = { ...LIB_EDGE, to: { type: "external", name: LIB_EDGE.raw } };
         expect(await caller.step(() => fsp.rm(path.join(root, "lib/composer.json")))).toStrictEqual({
-          changedFiles: ["lib/composer.json"],
-          ...RELOAD,
+          changedFiles,
+          added: [external],
+          removed: [LIB_EDGE],
         });
         expect(caller.held()).not.toContainEqual(LIB_EDGE);
         const restore = () => writeFiles(root, { "lib/composer.json": composer("Lib", "classes/") });
-        expect(await caller.step(restore)).toMatchObject(RELOAD);
+        expect(await caller.step(restore)).toStrictEqual({ changedFiles, added: [LIB_EDGE], removed: [external] });
         expect(caller.held()).toContainEqual(LIB_EDGE);
         const remap = () => writeFiles(root, { "lib/composer.json": composer("Lib", "other/") });
-        expect(await caller.step(remap)).toMatchObject(RELOAD);
+        expect(await caller.step(remap)).toStrictEqual({ changedFiles, added: [external], removed: [LIB_EDGE] });
         expect(caller.held()).not.toContainEqual(LIB_EDGE);
 
         // An edit of a file below it names that file's edges again.
@@ -1140,7 +1957,7 @@ describe("Graph delta when the update discovers the project again", () => {
       },
     );
 
-    it("lists the exact edges of a Maven build file edit, which moves none, and says to reload when the file goes or comes", async () => {
+    it("patches the edges of a Maven build file deletion and restoration, but not a body edit", async () => {
       const root = await createProject(
         {
           "mod-a/pom.xml": "<project/>\n",
@@ -1157,27 +1974,77 @@ describe("Graph delta when the update discovers the project again", () => {
       const edit = () => writeFiles(root, { "mod-a/pom.xml": "<project><!-- edited --></project>\n" });
       expect(await caller.step(edit)).toStrictEqual({ changedFiles: ["mod-a/pom.xml"], added: [], removed: [] });
       // Without it, mod-a's files resolve among every file of the project, mod-b's included.
-      expect(await caller.step(() => fsp.rm(path.join(root, "mod-a/pom.xml")))).toMatchObject(RELOAD);
-      expect(await caller.step(() => writeFiles(root, { "mod-a/pom.xml": "<project/>\n" }))).toMatchObject(RELOAD);
+      const from = "mod-a/src/main/java/com/acme/a/Use.java";
+      const edge: Edge = {
+        from,
+        to: { type: "file", path: "mod-b/src/main/java/com/acme/a/Beta.java" },
+        raw: "com.acme.a",
+      };
+      const changedFiles = ["mod-a/pom.xml", from];
+      expect(await caller.step(() => fsp.rm(path.join(root, "mod-a/pom.xml")))).toStrictEqual({
+        changedFiles,
+        added: [edge],
+        removed: [],
+      });
+      expect(await caller.step(() => writeFiles(root, { "mod-a/pom.xml": "<project/>\n" }))).toStrictEqual({
+        changedFiles,
+        added: [],
+        removed: [edge],
+      });
     });
 
-    it("says to reload the graph when a nested go.mod renames its module, and lists the edges of an edit elsewhere", async () => {
+    it("patches unchanged Go importers when a nested go.mod renames its module", async () => {
       const root = await createProject(GO_FILES, "tracked");
       const caller = await follow(root);
 
-      expect(await caller.step(() => writeFiles(root, { "tools/go.mod": goMod("example.com/kit") }))).toMatchObject(
-        RELOAD,
-      );
-      expect(await caller.step(() => writeFiles(root, { "tools/go.mod": goMod("example.com/tools") }))).toMatchObject(
-        RELOAD,
-      );
+      const remap = await caller.step(() => writeFiles(root, { "tools/go.mod": goMod("example.com/kit") }));
+      const restored = await caller.step(() => writeFiles(root, { "tools/go.mod": goMod("example.com/tools") }));
+      expect(remap.changedFiles).toEqual(["tools/go.mod", "tools/t.go"]);
+      expect(remap.added).toEqual([
+        {
+          from: "tools/t.go",
+          raw: "example.com/tools/inner",
+          to: { type: "external", name: "example.com/tools/inner" },
+        },
+      ]);
+      expect(restored).toStrictEqual({ changedFiles: remap.changedFiles, added: remap.removed, removed: remap.added });
       const edit = await caller.step(() =>
         writeFiles(root, { "util/a.go": "package util\n\nfunc Run() {}\n\nfunc B() {}\n" }),
       );
       expect(edit).toStrictEqual({ changedFiles: ["util/a.go"], added: [], removed: [] });
     });
 
-    it("says to reload the graph when a nested composer.json governs an untracked file with a mapped extension", async () => {
+    it.each(["only the manifest", "the manifest and reader"] as const)(
+      "uses a Git range to bound a Go remap that names %s",
+      async (selection) => {
+        const root = await createProject(GO_FILES, "tracked");
+        const caller = await follow(root);
+        const namesReader = selection === "the manifest and reader";
+        const delta = await caller.step(
+          async () => {
+            await writeFiles(root, { "tools/go.mod": goMod("example.com/kit") });
+            if (namesReader)
+              await writeFiles(root, { "tools/t.go": `${GO_FILES["tools/t.go"]}\n// range selects this file\n` });
+            runGit(root, ["add", "-A", "tools"]);
+            runGit(root, ["commit", "-qm", "remap"]);
+            // The range names the importer even though the working tree matches the disk baseline.
+            if (namesReader) await writeFiles(root, { "tools/t.go": GO_FILES["tools/t.go"] });
+          },
+          { gitBase: "HEAD~1", gitHead: "HEAD" },
+        );
+        if (namesReader) {
+          expect(delta).toStrictEqual({
+            changedFiles: ["tools/go.mod", "tools/t.go"],
+            added: [externalEdge("tools/t.go", "example.com/tools/inner")],
+            removed: [fileEdge("tools/t.go", "tools/inner/i.go", "example.com/tools/inner")],
+          });
+        } else {
+          expect(delta).toStrictEqual({ changedFiles: ["tools/go.mod"], ...RELOAD });
+        }
+      },
+    );
+
+    it("patches an untracked mapped importer of a nested composer.json", async () => {
       const mapped = { ...SETTINGS, languageExtensions: { ".inc": "php" } } as const satisfies BuildOptions;
       const root = await createProject(COMPOSER_FILES, "tracked");
       await writeFiles(root, { "lib/helper.inc": "<?php\nuse Lib\\Util;\n$h = new Util();\n" });
@@ -1186,41 +2053,59 @@ describe("Graph delta when the update discovers the project again", () => {
       expect(caller.held()).toContainEqual(helperEdge);
 
       const remap = () => writeFiles(root, { "lib/composer.json": composer("Lib", "other/") });
-      expect(await caller.step(remap)).toMatchObject(RELOAD);
+      const changed = await caller.step(remap);
+      expect(changed.removed).toEqual([helperEdge, LIB_EDGE]);
+      expect(changed.requiresFullGraph).toBeUndefined();
       expect(caller.held()).not.toContainEqual(helperEdge);
       const restore = () => writeFiles(root, { "lib/composer.json": composer("Lib", "classes/") });
-      expect(await caller.step(restore)).toMatchObject(RELOAD);
+      expect(await caller.step(restore)).toStrictEqual({
+        changedFiles: changed.changedFiles,
+        added: changed.removed,
+        removed: changed.added,
+      });
       expect(caller.held()).toContainEqual(helperEdge);
     });
 
-    it("says to reload the graph when one update changes a nested composer.json and an ignore file", async () => {
+    it("patches a nested composer.json remap together with an ignore edit", async () => {
       const root = await createProject(COMPOSER_FILES, "tracked");
       const caller = await follow(root);
 
       const both = () =>
         writeFiles(root, { "lib/composer.json": composer("Lib", "other/"), ".gitignore": "src/Models/\n" });
-      expect(await caller.step(both)).toMatchObject(RELOAD);
+      const changed = await caller.step(both);
+      expect(changed.removed).toEqual([LIB_EDGE]);
+      expect(changed.requiresFullGraph).toBeUndefined();
       expect(caller.held()).not.toContainEqual(LIB_EDGE);
       const undo = async () => {
         await writeFiles(root, { "lib/composer.json": composer("Lib", "classes/") });
         await fsp.rm(path.join(root, ".gitignore"));
       };
-      expect(await caller.step(undo)).toMatchObject(RELOAD);
+      expect((await caller.step(undo)).added).toEqual([LIB_EDGE]);
       expect(caller.held()).toContainEqual(LIB_EDGE);
     });
 
-    it("says to reload the graph when any go.mod below a go.work changes, whether or not the go.work uses it", async () => {
+    it("reports edge changes only for go.mod files used by the workspace", async () => {
       const root = await createProject({ ...GO_FILES, "go.work": "go 1.21\n\nuse .\n" }, "tracked");
       const caller = await follow(root);
       const rename = (module: string) => () => writeFiles(root, { "tools/go.mod": goMod(module) });
 
-      // The workspace uses only the root module, yet its files extract again: a reload that costs time, never an answer.
-      expect(await caller.step(rename("example.com/kit"))).toStrictEqual({ changedFiles: ["tools/go.mod"], ...RELOAD });
-      expect(await caller.step(rename("example.com/tools"))).toMatchObject(RELOAD);
+      // The unused manifest changes, but none of the published edges change.
+      const manifestOnly = { changedFiles: ["tools/go.mod"], added: [], removed: [] };
+      expect(await caller.step(rename("example.com/kit"))).toStrictEqual(manifestOnly);
+      expect(await caller.step(rename("example.com/tools"))).toStrictEqual(manifestOnly);
       const useBoth = () => writeFiles(root, { "go.work": "go 1.21\n\nuse (\n\t.\n\t./tools\n)\n" });
-      expect(await caller.step(useBoth)).toMatchObject(RELOAD);
-      expect(await caller.step(rename("example.com/kit"))).toMatchObject(RELOAD);
-      expect(await caller.step(rename("example.com/tools"))).toMatchObject(RELOAD);
+      expect((await caller.step(useBoth)).changedFiles).toContain("tools/t.go");
+      const moved = await caller.step(rename("example.com/kit"));
+      expect(moved.removed).toContainEqual({
+        from: "tools/t.go",
+        to: { type: "file", path: "tools/inner/i.go" },
+        raw: "example.com/tools/inner",
+      });
+      expect(await caller.step(rename("example.com/tools"))).toStrictEqual({
+        changedFiles: moved.changedFiles,
+        added: moved.removed,
+        removed: moved.added,
+      });
     });
 
     it("lists no edges when a caller names a manifest that did not change", async () => {
@@ -1249,8 +2134,7 @@ describe("Graph delta when the update discovers the project again", () => {
     });
 
     describe("when one update remaps the composer.json that two mapped importers read", () => {
-      // Both importers move to the other target, outside the manifest's directory. A delta lists their edges only when
-      // the update names both of them, by path or by an edit of their own.
+      // An unfiltered delta includes both mapped importers. A bounded delta needs to name both edge owners.
       const mapped = { ...SETTINGS, languageExtensions: { ".inc": "php" } } as const satisfies BuildOptions;
       const importer = (namespace: string): string =>
         `<?php\nnamespace ${namespace};\nuse Lib\\Gadget;\nfunction create() { return new Gadget(); }\n`;
@@ -1287,8 +2171,8 @@ describe("Graph delta when the update discovers the project again", () => {
         const files = by === "path" ? { files: named.map((file) => path.join(root, file)) } : {};
         const delta = await caller.step(remap, files);
         expect(caller.held()).toEqual(expect.arrayContaining(edgesTo("new")));
-        const changedFiles = ["ws/composer.json", ...named];
-        if (count === Object.keys(IMPORTERS).length) {
+        const changedFiles = by === "path" ? named : ["ws/composer.json", ...Object.keys(IMPORTERS)];
+        if (by === "edit" || count === Object.keys(IMPORTERS).length) {
           expect(delta).toStrictEqual({ changedFiles, added: edgesTo("new"), removed: edgesTo("old") });
         } else {
           expect(delta).toStrictEqual({ changedFiles, ...RELOAD });
@@ -1375,9 +2259,7 @@ describe("Graph delta when the update discovers the project again", () => {
       });
     });
 
-    describe("the CLI, which passes the files it discovered", () => {
-      // A list that restates the project scopes the update rather than naming its changes: an unchanged composer.json in
-      // it binds nothing again, and the delta of a remap lists the moved edges of the importers the list holds.
+    describe("CLI glob selection", () => {
       const CLI_FILES = {
         "lib/composer.json": composer("Lib", "src/"),
         "lib/src/Thing.php": "<?php\nnamespace Lib;\nclass Thing { static function ping() { return 1; } }\n",
@@ -1457,11 +2339,11 @@ describe("Graph delta when the update discovers the project again", () => {
         await cli(root, cacheDir, "index");
         const held = await coldEdges(root);
         expect(held).toEqual(expect.arrayContaining([...edgesTo("old"), decoyEdge]));
-        // The run names every file it discovered, the importers included, so the delta lists their moved edges.
+        // The unfiltered run lists the changed manifest and both affected importers, not the decoy files.
         await remap("../new/", 1_700_000_060);
         const full = await delta();
         expect(full).toStrictEqual({
-          changedFiles: Object.keys(FILES).sort(),
+          changedFiles: ["nested/composer.json", "nested/first.php", "nested/second.php"],
           added: edgesTo("new"),
           removed: edgesTo("old"),
         });
@@ -1476,44 +2358,48 @@ describe("Graph delta when the update discovers the project again", () => {
     });
 
     describe("when the same update deletes a file that the governed importer also imports", () => {
-      // The deletion queues the importer for extraction, but no change of its own names it, so its moved edge is in no
-      // list a delta can give.
-      it.each(["tracked", "no git"] as const)("says to reload the graph after a go.mod edit, %s", async (discovery) => {
-        const replaced = (keep: string): string =>
-          `${goMod("example.com/cmd")}\nrequire example.com/keep v0.0.0\nrequire example.com/drop v0.0.0\n` +
-          `replace example.com/keep => ../shared/${keep}\nreplace example.com/drop => ../shared/drop\n`;
-        const root = await createProject(
-          {
-            "cmd/go.mod": replaced("keep"),
-            "cmd/main.go":
-              'package main\n\nimport (\n  "example.com/keep"\n  "example.com/drop"\n)\n\nfunc main() { keep.Run(); drop.Run() }\n',
-            "shared/keep/go.mod": goMod("example.com/keep"),
-            "shared/keep/k.go": "package keep\n\nfunc Run() {}\n",
-            "shared/alt/go.mod": goMod("example.com/keep"),
-            "shared/alt/k.go": "package keep\n\nfunc Run() {}\n",
-            "shared/drop/go.mod": goMod("example.com/drop"),
-            "shared/drop/d.go": "package drop\n\nfunc Run() {}\n",
-          },
-          discovery,
-        );
-        const caller = await follow(root);
-        const keepEdge: Edge = {
-          from: "cmd/main.go",
-          to: { type: "file", path: "shared/keep/k.go" },
-          raw: "example.com/keep",
-        };
-        expect(caller.held()).toContainEqual(keepEdge);
+      it.each(["tracked", "no git"] as const)(
+        "patches both changed edges after a go.mod edit, %s",
+        async (discovery) => {
+          const replaced = (keep: string): string =>
+            `${goMod("example.com/cmd")}\nrequire example.com/keep v0.0.0\nrequire example.com/drop v0.0.0\n` +
+            `replace example.com/keep => ../shared/${keep}\nreplace example.com/drop => ../shared/drop\n`;
+          const root = await createProject(
+            {
+              "cmd/go.mod": replaced("keep"),
+              "cmd/main.go":
+                'package main\n\nimport (\n  "example.com/keep"\n  "example.com/drop"\n)\n\nfunc main() { keep.Run(); drop.Run() }\n',
+              "shared/keep/go.mod": goMod("example.com/keep"),
+              "shared/keep/k.go": "package keep\n\nfunc Run() {}\n",
+              "shared/alt/go.mod": goMod("example.com/keep"),
+              "shared/alt/k.go": "package keep\n\nfunc Run() {}\n",
+              "shared/drop/go.mod": goMod("example.com/drop"),
+              "shared/drop/d.go": "package drop\n\nfunc Run() {}\n",
+            },
+            discovery,
+          );
+          const caller = await follow(root);
+          const keepEdge: Edge = {
+            from: "cmd/main.go",
+            to: { type: "file", path: "shared/keep/k.go" },
+            raw: "example.com/keep",
+          };
+          expect(caller.held()).toContainEqual(keepEdge);
 
-        const both = async () => {
-          await writeFiles(root, { "cmd/go.mod": replaced("alt") });
-          await fsp.rm(path.join(root, "shared/drop/d.go"));
-        };
-        expect(await caller.step(both)).toMatchObject(RELOAD);
-        expect(caller.held()).toContainEqual({ ...keepEdge, to: { type: "file", path: "shared/alt/k.go" } });
-      });
+          const both = async () => {
+            await writeFiles(root, { "cmd/go.mod": replaced("alt") });
+            await fsp.rm(path.join(root, "shared/drop/d.go"));
+          };
+          const delta = await caller.step(both);
+          expect(delta.added).toHaveLength(2);
+          expect(delta.removed).toHaveLength(2);
+          expect(delta.requiresFullGraph).toBeUndefined();
+          expect(caller.held()).toContainEqual({ ...keepEdge, to: { type: "file", path: "shared/alt/k.go" } });
+        },
+      );
 
       it.each(["tracked", "no git"] as const)(
-        "says to reload the graph after a composer.json remap, %s",
+        "patches the indirect edge after a composer.json remap, %s",
         async (discovery) => {
           const root = await createProject(
             {
@@ -1537,7 +2423,9 @@ describe("Graph delta when the update discovers the project again", () => {
             await writeFiles(root, { "lib/composer.json": composer("Shared", "../shared/alternate/") });
             await fsp.rm(path.join(root, "shared/src/Thing.php"));
           };
-          expect(await caller.step(both)).toMatchObject(RELOAD);
+          const delta = await caller.step(both);
+          expect(delta.removed).toEqual([thingEdge]);
+          expect(delta.requiresFullGraph).toBeUndefined();
           expect(caller.held()).toContainEqual({
             ...thingEdge,
             to: { type: "file", path: "shared/alternate/Thing.php" },

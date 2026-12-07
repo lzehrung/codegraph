@@ -156,6 +156,21 @@ inside or outside this repository.
 This ships in a 2.x minor by explicit decision rather than waiting for a major, matching how
 2.0.0 handled export narrowing without compatibility aliases.
 
+## File graph deltas
+
+`buildGraphDelta(root, options)` compares the last recorded disk graph with the current file graph.
+An unfiltered report lists edited, added, and removed sources, plus unchanged sources whose outgoing edges moved.
+When `files`, `gitBase`, or `changedSince` selects a subset, the report is an exact patch if that selection names every changed edge owner.
+An explicit `files: []` selects no owners, so any edge change requires a reload. The Git range selects paths, not the baseline graph.
+
+If a selection misses an owner, a project-wide contribution changes, or the previous graph cannot be established,
+the report has `requiresFullGraph: true` and empty `added` and `removed` lists. Reload the current graph in that case.
+A missing manifest initializes the report with additions only. An unreadable or incompatible manifest does not:
+even an empty saved graph must have an object for its `files` entries.
+
+Without `cache: "disk"`, the recorded baseline does not advance. If a disk delta cannot save its baseline, it does
+not emit a patch. Reload with a writable disk cache before applying later disk deltas.
+
 ## Native extraction reports
 
 `collectModuleSpecifiersFromSource(support, source, opts)` from `@lzehrung/codegraph-core/graphs` uses the native query path for supported source languages. It no longer accepts `onFallbackImportExtraction`, and build reports no longer contain `fallbackImportExtraction`. A failed query reports `queryFailure`; a file over the native size limit is skipped and reports `sourceTooLarge`. An empty successful query is a valid empty result, not a reason to scan source with regex. Document and stylesheet graph-only extraction remains supported.

@@ -9,7 +9,13 @@ import { getSkillTargetDirForAgent, type SkillInstallAgent } from "../src/cli/sk
 import packageJson from "../package.json" with { type: "json" };
 import { runGit as git } from "./helpers/git.js";
 import { captureCli, runCliOrThrow, runTsxScriptOrThrow } from "./helpers/cli.js";
-import { copyFixtureSubset, createTwoCommitCycleProject, mkTmpDir, readOnlySamplePath } from "./helpers/filesystem.js";
+import {
+  copyFixtureSubset,
+  createTempProjectRoot,
+  createTwoCommitCycleProject,
+  mkTmpDir,
+  readOnlySamplePath,
+} from "./helpers/filesystem.js";
 import { decompactFileGraph, type CompactFileGraphPayload } from "./helpers/compact-graph.js";
 import { cacheRoot } from "../src/indexer/build-cache/location.js";
 import { clearMemoryCache } from "../src/indexer/build-cache.js";
@@ -708,7 +714,39 @@ describe("CLI regressions", () => {
     expect(stdout).not.toContain("\n\n\n");
   });
 
-  it("graph-delta says a full graph reload is required when an ignore rule changes which files the project has", async () => {
+  it.each(["--git-base", "--changed-since"])(
+    "graph-delta reports deleted and empty Git selections for %s",
+    async (flag) => {
+      const root = await mkTmpDir("dg-cli-graph-delta-git-selection-");
+      try {
+        const deleted = path.join(root, "old.ts");
+        await fsp.writeFile(deleted, "import './util';\n");
+        await fsp.writeFile(path.join(root, "util.ts"), "export const util = 1;\n");
+        git(root, ["init", "-q"]);
+        git(root, ["add", "-A"]);
+        git(root, ["commit", "-qm", "seed"]);
+        const command = ["graph-delta", "--root", root, "--cache", "disk", "--no-progress", "--json"];
+        await runCliInProcess(command, root);
+        await fsp.unlink(deleted);
+        git(root, ["add", "-u"]);
+        git(root, ["commit", "-qm", "delete old"]);
+        clearMemoryCache();
+
+        const { stdout, stderr } = await runCliInProcess([...command, flag, "HEAD~1"], root);
+        expect(stderr).toContain("Skipping 1 deleted file(s) from git diff: old.ts");
+        expect(stderr).toContain("No changed files detected via git diff.");
+        expect(JSON.parse(stdout)).toStrictEqual({
+          changedFiles: ["old.ts"],
+          added: [],
+          removed: [{ from: "old.ts", to: { type: "file", path: "util.ts" }, raw: "./util" }],
+        });
+      } finally {
+        await fsp.rm(root, { recursive: true, force: true });
+      }
+    },
+  );
+
+  it("graph-delta reloads a filtered ignore change and patches the unfiltered reveal", async () => {
     const tmpDir = await fsp.mkdtemp(path.join(os.tmpdir(), "dg-cli-graph-delta-reload-"));
     try {
       await fsp.mkdir(path.join(tmpDir, "dynamic"), { recursive: true });
@@ -721,18 +759,17 @@ describe("CLI regressions", () => {
       git(tmpDir, ["init"]);
       git(tmpDir, ["add", "."]);
       git(tmpDir, ["commit", "-m", "base"]);
-      // The CLI names every file it discovers, so a delta lists those files whether or not they changed.
       const graphDelta = async (...flags: string[]): Promise<string> => {
         clearMemoryCache();
         return await runCliCommand(["graph-delta", "--root", tmpDir, "--cache", "disk", ...flags]);
       };
       await graphDelta();
 
-      // `main.cpp` is unchanged, and the module it imports leaves the project, so no list of edges can describe the change.
+      // The selection omits the untouched importer, which now resolves to an external dependency.
       await fsp.writeFile(path.join(tmpDir, ".gitignore"), "dynamic/shapes.cppm\n", "utf8");
-      const pretty = await graphDelta();
+      const pretty = await graphDelta("--include-glob", "dynamic/**");
       expect(pretty).toContain("Graph delta");
-      expect(pretty).toContain("Changed files: 1");
+      expect(pretty).toContain("Changed files: 0");
       expect(pretty).toContain("Full graph reload required");
       expect(pretty).not.toContain("Added edges:");
       expect(pretty).not.toContain("Removed edges:");
@@ -740,19 +777,53 @@ describe("CLI regressions", () => {
       await fsp.rm(path.join(tmpDir, ".gitignore"));
       expect(JSON.parse(await graphDelta("--json"))).toStrictEqual({
         changedFiles: ["dynamic/shapes.cppm", "main.cpp"],
-        added: [],
-        removed: [],
-        requiresFullGraph: true,
+        added: [{ from: "main.cpp", to: { type: "file", path: "dynamic/shapes.cppm" }, raw: "shapes" }],
+        removed: [{ from: "main.cpp", to: { type: "external", name: "shapes" }, raw: "shapes" }],
       });
 
       // Nothing moved: a delta that can be applied omits the field.
       expect(JSON.parse(await graphDelta("--json"))).toStrictEqual({
-        changedFiles: ["dynamic/shapes.cppm", "main.cpp"],
+        changedFiles: [],
         added: [],
         removed: [],
       });
     } finally {
       await fsp.rm(tmpDir, { recursive: true, force: true });
+    }
+  });
+
+  it.each([
+    { selection: "unfiltered", flags: [] },
+    { selection: "CLI glob", flags: ["--include-glob", "src/**"] },
+    { selection: "Git range", flags: ["--git-base", "HEAD", "--git-head", "WORKTREE"] },
+  ])("graph-delta excludes configured ignores from $selection files and edges", async ({ flags }) => {
+    const generated = "src/generated/synth.ts";
+    const main = "src/main.ts";
+    const root = await createTempProjectRoot("dg-cli-delta-config-ignore-", [
+      { path: "codegraph.config.json", contents: '{"discovery":{"ignoreGlobs":["src/generated/**"]}}\n' },
+      { path: generated, contents: "import 'ignored-before';\n" },
+      { path: main, contents: "import 'before';\n" },
+    ]);
+    const command = ["graph-delta", "--root", root, "--cache", "disk", "--no-progress", "--json"];
+    const edge = (raw: string) => ({ from: main, to: { type: "external", name: raw }, raw });
+    try {
+      git(root, ["init", "-q"]);
+      git(root, ["add", "-A"]);
+      git(root, ["commit", "-qm", "seed"]);
+      const initial = await runCliInProcess(command, root);
+      expect(JSON.parse(initial.stdout)).toStrictEqual({ changedFiles: [main], added: [edge("before")], removed: [] });
+
+      await fsp.writeFile(path.join(root, generated), "import 'ignored-after';\n");
+      await fsp.writeFile(path.join(root, main), "import 'after';\n");
+      clearMemoryCache();
+      const { stdout } = await runCliInProcess([...command, ...flags], root);
+      expect(JSON.parse(stdout)).toStrictEqual({
+        changedFiles: [main],
+        added: [edge("after")],
+        removed: [edge("before")],
+      });
+    } finally {
+      await fsp.rm(root, { recursive: true, force: true });
     }
   });
 
