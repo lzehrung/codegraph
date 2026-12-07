@@ -22,7 +22,7 @@ import * as pathsModule from "../src/util/paths.js";
 import { normalizePath } from "../src/util/paths.js";
 import * as projectFilesModule from "../src/util/project-files.js";
 import type { ProjectFileDiscoveryOptions } from "../src/util/project-files.js";
-import { createTempRootRegistry, tryCreateDirectorySymlink } from "./helpers/filesystem.js";
+import { createTempRootRegistry } from "./helpers/filesystem.js";
 import { runGit } from "./helpers/git.js";
 import {
   bindings,
@@ -538,24 +538,27 @@ describe("a discovery that scans the file system instead of taking Git's listing
     expect(listed(cold, root)).toEqual(["excluded.ts", "hidden.ts", "main.ts"]);
   });
 
-  it("takes Git's listing only for a discovery that wants this repository's ignore rules", async () => {
+  it("drops a newly ignored file but keeps a Git-excluded neighbor at an aliased project root", async () => {
     const { outer, root } = await overrideProject();
-    const takesGit = (discovery: ProjectFileDiscoveryOptions | undefined, scanRoot = root) =>
-      projectFilesModule.discoveryListsThroughGit(
-        projectFilesModule.createProjectDiscoveryContext(scanRoot),
-        scanRoot,
-        discovery,
-      );
-
-    expect(await takesGit(undefined)).toBe(true);
-    expect(await takesGit({ gitignoreRoot: root })).toBe(true);
-    expect(await takesGit({ useGitignore: false })).toBe(false);
-    expect(await takesGit({ gitignoreRoot: outer })).toBe(false);
-
     const alias = path.join(path.dirname(outer), `${path.basename(outer)}-alias`);
-    if (!(await tryCreateDirectorySymlink(outer, alias))) return;
+    await fsp.symlink(await fsp.realpath(outer), alias, process.platform === "win32" ? "junction" : "dir");
     links.push(alias);
-    expect(await takesGit(undefined, path.join(alias, "scope"))).toBe(false);
+    const scanRoot = path.join(alias, path.basename(root));
+    await writeFiles(root, { "nested/untracked.ts": "export const untracked = 1;\n" });
+    const first = await buildProjectIndexIncremental(scanRoot, OPTIONS);
+    expect(listed(first, scanRoot)).toEqual(["excluded.ts", "main.ts", "nested/untracked.ts"]);
+
+    clearMemoryCache();
+    expect(relative(scanRoot, (await resolveIncrementalFilePlan(scanRoot, OPTIONS))?.files)).toEqual(
+      listed(first, scanRoot),
+    );
+
+    await writeFiles(root, { "nested/.gitignore": "*\n" });
+    expect(await resolveIncrementalFilePlan(scanRoot, OPTIONS)).toBeNull();
+    const warm = await buildProjectIndexIncremental(scanRoot, OPTIONS);
+    const cold = await buildProjectIndex(scanRoot, { ...OPTIONS, cache: "off" });
+    expect(listed(warm, scanRoot)).toEqual(["excluded.ts", "main.ts"]);
+    expect(listed(warm, scanRoot)).toEqual(listed(cold, scanRoot));
   });
 });
 
@@ -1082,7 +1085,7 @@ describe("the check for indexed files that left the listing", () => {
         paths: () => {
           throw new Error("the listing was read");
         },
-        isAuthoritative: () => Promise.reject(new Error("the listing was read")),
+        confirmMissing: () => Promise.reject(new Error("the listing was read")),
       };
 
       expect(
@@ -1134,10 +1137,10 @@ describe("the check for indexed files that left the listing", () => {
       return root;
     }
 
-    it("retires the old spelling in an update without asking whether discovery lists through Git", async () => {
+    it("retires the old spelling in an update without checking for discovery exclusions", async () => {
       const root = await renamedProject();
       if (!root) return;
-      const asked = vi.spyOn(projectFilesModule, "discoveryListsThroughGit");
+      const asked = vi.spyOn(projectFilesModule, "confirmGitListingAbsences");
       const report: BuildReport = { timings: {} };
 
       const index = await buildProjectIndexIncremental(root, { ...OPTIONS, report });
@@ -1147,10 +1150,10 @@ describe("the check for indexed files that left the listing", () => {
       expect(listed(index, root)).toEqual(["dir/LOCAL.ts", "tracked.ts"]);
     });
 
-    it("retires the old spelling in a plan without asking whether discovery lists through Git", async () => {
+    it("retires the old spelling in a plan without checking for discovery exclusions", async () => {
       const root = await renamedProject();
       if (!root) return;
-      const asked = vi.spyOn(projectFilesModule, "discoveryListsThroughGit");
+      const asked = vi.spyOn(projectFilesModule, "confirmGitListingAbsences");
 
       const plan = await resolveIncrementalFilePlan(root, OPTIONS);
 

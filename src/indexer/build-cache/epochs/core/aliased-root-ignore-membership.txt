@@ -1,0 +1,1 @@
+Recompute cached membership for files newly hidden by filesystem ignore rules under an aliased project root.

@@ -31,10 +31,10 @@ import {
 } from "../util/resolution-candidates.js";
 import { stripSpecifierFragmentAndQuery } from "../util/specifiers.js";
 import {
+  confirmGitListingAbsences,
   couldBeDirectorySymlink,
   createDiscoveredFileMatcher,
   createProjectDiscoveryContext,
-  discoveryListsThroughGit,
   filterDiscoveredProjectFileCandidates,
   findSharedConfigHash,
   listProjectFilesWithGitCandidates,
@@ -991,15 +991,14 @@ export type FileListing = {
   holds: (file: string) => boolean;
   /** Every listed path as the listing spells it. Read only when a difference in case could explain a gap. */
   paths: () => Iterable<string>;
-  /** Whether a file that the listing lacks is a file that a full discovery lacks. Asked only once a file is lacking. */
-  isAuthoritative: () => Promise<boolean>;
+  /** The absent files a full discovery also excludes. Asked only when an indexed file is missing from the listing. */
+  confirmMissing: (files: string[]) => Promise<string[]>;
 };
 
 /**
  * Git's listing of the worktree, which an update reads for its untracked files (`listGitWorktreeSignals`). It names a
- * submodule by one path and nothing inside it, and it says nothing of a discovery that scans the file system (an
- * ignored scan root, a gitignore root elsewhere): `context` holds the operation's own answer to which one the discovery
- * takes (`discoveryListsThroughGit`).
+ * submodule by one path and nothing inside it. `confirmGitListingAbsences` checks whether discovery agrees with Git
+ * when a file is missing from the listing.
  */
 export function gitWorktreeListing(
   signals: GitWorktreeSignals,
@@ -1012,7 +1011,7 @@ export function gitWorktreeListing(
     // The untracked paths come first: an indexed file without a Git signature is one, so the tracked paths stay unread.
     holds: (file) => signals.isUntracked(file) || signals.isCurrentSpelling(file),
     paths: signals.listedFiles,
-    isAuthoritative: () => discoveryListsThroughGit(context, projectRoot, discovery, logLevel),
+    confirmMissing: (files) => confirmGitListingAbsences(context, projectRoot, files, discovery, logLevel),
   };
 }
 
@@ -1022,7 +1021,7 @@ export function discoveredListing(files: readonly string[]): FileListing {
   return {
     holds: (file) => (listed ??= new Set(files)).has(file),
     paths: () => files,
-    isAuthoritative: () => Promise.resolve(true),
+    confirmMissing: (files) => Promise.resolve(files),
   };
 }
 
@@ -1076,11 +1075,13 @@ export async function findIndexedFilesNoLongerListed(args: {
   const unlisted = lacking.filter(
     (file) => !notListedByDesign.has(fileIdentityKey(file)) && !isInsideListedEntry(file, rootPrefix, listing),
   );
-  if (!unlisted.length || !(await listing.isAuthoritative())) return [];
+  if (!unlisted.length) return [];
+  const missing = await listing.confirmMissing(unlisted);
+  if (!missing.length) return [];
   // Only now can the listing's spelling matter: a directory renamed in case outside Git leaves a file spelled one way in
   // the manifest and another in the listing, and it is still listed.
   const listedKeys = new Set(Array.from(listing.paths(), fileIdentityKey));
-  return unlisted.filter((file) => !listedKeys.has(fileIdentityKey(file)));
+  return missing.filter((file) => !listedKeys.has(fileIdentityKey(file)));
 }
 
 /**
