@@ -15,6 +15,7 @@ import type { BuildReport, ModuleIndex } from "./indexer/types.js";
 import type { ParsedFileContext } from "./indexer/parse-context.js";
 import { collectEdgesForFile, hasBetterProvenance, type FileEdgeSource } from "./graph-edge-collector.js";
 import { edgeKey } from "./util/graph-edges.js";
+import { projectEdgeDigest } from "./graphs/project-edge-digest.js";
 import { isSqlFilePath } from "./sql/classify-sql-file.js";
 import { buildSqlFactCache, sqlCorpusSignature } from "./sql/source-graph.js";
 import { compareStrings } from "./util/strings.js";
@@ -69,6 +70,8 @@ export async function collectGraph(
     fileSignatures?: Map<string, GraphFileSignature>;
     cachedFileEdges?: Map<string, GraphCacheEntry>;
     onFileEdges?: (file: string, entry: GraphCacheEntry) => void;
+    /** @internal The final write set (including widened SQL rows) and proof of the project-edge contribution. */
+    onGraphEdges?: (replaced: ReadonlySet<string>, digest: string | undefined) => void;
     report?: BuildReport;
     baseGraph?: Graph;
     additionalEdges?: readonly Edge[];
@@ -129,30 +132,27 @@ export async function collectGraph(
     }
   };
 
-  const mergeUniqueEdges = (...edgeGroups: Array<readonly Edge[]>): Edge[] => {
-    const byKey = new Map<string, Edge>();
-    for (const group of edgeGroups) {
-      for (const edge of group) {
-        // The shared identity keeps a runtime and a type-only import, and an angle and a quoted
-        // C/C++ include of one header, as distinct edges.
-        const key = edgeKey(edge);
-        const previous = byKey.get(key);
-        if (!previous || hasBetterProvenance(edge, previous)) byKey.set(key, edge);
-      }
+  const uniqueEdges = new Map<string, Edge>();
+  const mergeEdges = (edges: readonly Edge[]): void => {
+    for (const edge of edges) {
+      // Runtime and type-only imports, and angle and quoted C/C++ includes, are distinct edges.
+      const key = edgeKey(edge);
+      const previous = uniqueEdges.get(key);
+      if (!previous || hasBetterProvenance(edge, previous)) uniqueEdges.set(key, edge);
     }
-    return [...byKey.values()];
   };
 
   if (graph.edges.length) {
     addEdgeTargetsToGraph(graph.edges);
   }
 
+  let collectionFailed = false;
   const filePromises = await mapLimit(filesToCollect, conc, async (file) => {
+    const sigEntry = opts?.fileSignatures?.get(file);
+    if (opts?.onGraphEdges && !sigEntry?.sig) collectionFailed = true;
     try {
-      const normalizedFile = file.replace(/\\/g, "/");
-      const sigEntry = opts?.fileSignatures?.get(normalizedFile);
-      const shouldReplace = hasExplicitReplace && replaceSet.has(normalizedFile);
-      const cachedFileEdges = !shouldReplace ? opts?.cachedFileEdges?.get(normalizedFile) : undefined;
+      const shouldReplace = hasExplicitReplace && replaceSet.has(file);
+      const cachedFileEdges = !shouldReplace ? opts?.cachedFileEdges?.get(file) : undefined;
       const key = fileIdentityKey(file);
       const parsedEntry = opts?.edgeSources?.get(key) ?? opts?.parsed?.get(key);
       const edges = await collectEdgesForFile(file, projectRoot, workspaceConfig, {
@@ -175,8 +175,16 @@ export async function collectGraph(
     } catch (error) {
       if (isNativeRequiredUnavailableError(error)) throw error;
       if (isUnsupportedParserInputError(error)) {
+        if (opts?.onFileEdges && sigEntry?.sig) {
+          opts.onFileEdges(file, {
+            sig: sigEntry.sig,
+            ...(sigEntry.gitSig ? { gitSig: sigEntry.gitSig } : {}),
+            edges: [],
+          });
+        }
         return [] as Edge[];
       }
+      collectionFailed = true;
       logWithLevel(opts?.logLevel, "warn", `Warning: Failed to process file ${file} for graph:`, error);
       return [] as Edge[];
     }
@@ -195,8 +203,16 @@ export async function collectGraph(
   // A full build lists each file's edges in turn, then the workspace manifests' edges, then the AngularJS edges. The
   // retained edges of a cached graph and the recollected ones interleave in that order by source file.
   const fileEdges = edgesInFileOrder(normalizedAllFiles, [graph.edges, newEdges]);
-  graph.edges = mergeUniqueEdges(fileEdges, opts?.additionalEdges ?? [], angularJsEdges);
+  mergeEdges(fileEdges);
+  const ordinaryCount = uniqueEdges.size;
+  mergeEdges(opts?.additionalEdges ?? []);
+  mergeEdges(angularJsEdges);
+  graph.edges = [...uniqueEdges.values()];
   graph.nodes = new Set(normalizedAllFiles);
   addEdgeTargetsToGraph(graph.edges);
+  if (opts?.onGraphEdges) {
+    const digest = collectionFailed ? undefined : projectEdgeDigest(projectRoot, graph.edges, ordinaryCount);
+    opts.onGraphEdges(replaceSet, digest);
+  }
   return graph;
 }

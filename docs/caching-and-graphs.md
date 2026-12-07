@@ -254,10 +254,10 @@ Every artifact lives in the [cache directory](#cache-location). SQLite files run
 
 ### Graph delta
 
-- `graph-delta` and `buildGraphDelta` list the file graph edges added and removed for the files that a change names: the edges that `manifest.json` recorded, against the edges of the current working tree.
-- The recorded side comes from the last update build that wrote the manifest, not from the `--git-base` revision. Without `--cache disk`, the command does not update the manifest, so it reports the same delta until a `disk` build runs. With `--cache disk`, it updates the manifest, and the next run starts from there.
-- Without a manifest, every edge of a named file counts as added. Without `--git-base` or `--changed-since`, the CLI names every discovered file.
-- When the update discovered the project again or re-resolved files that no change names, the report has `requiresFullGraph: true` and empty edge lists: reload the full graph instead. [How it works](./how-it-works.md#cache-and-session-behavior) lists these cases.
+- `graph-delta` and `buildGraphDelta` report topology changes from the recorded file graph to the current working tree. Unfiltered reports include sources whose outgoing edges moved without a source edit.
+- The recorded side comes from the last update build that wrote the manifest, not from the `--git-base` revision. Without `--cache disk`, `graph-delta` does not update that baseline, so the same changes remain until a disk build records them. With `--cache disk`, a failed manifest write reports `requiresFullGraph`; reload with a writable disk cache before applying later deltas.
+- Without a manifest, every edge of a named file counts as added. With no selection, the initial report includes the whole current graph.
+- A Git range or file selection works when it names every changed edge owner. If it misses an owner, project-wide edges change, or the previous graph is unknown, the report has `requiresFullGraph: true` and empty edge lists: reload the full graph instead.
 
 ## Sessions and MCP freshness
 

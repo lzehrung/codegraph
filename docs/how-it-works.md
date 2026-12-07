@@ -136,7 +136,7 @@ Known limits:
 - A flagged file that is absent from a directory that exists, as with `git update-index --skip-worktree` on files of a kept directory, costs one existence probe per update: about 0.9 s for 95,000 such files. A sparse checkout that removes whole directories costs one probe per removed top directory.
 - A Windows junction committed to a Git project is a directory to Git, so its files are tracked files: retargeting one outside the root is noticed only on a cold build.
 - A link retargeted to a directory whose same-named files have the same `mtime:size` as the old target's is noticed when another change forces a signature check, or with `--cache-strict`.
-- `buildGraphDelta` reports the files Git and the manifest name, not a file that changed only through a symlink; the index it builds is current.
+- An unfiltered `buildGraphDelta` report includes symlinked sources whose signatures or outgoing edges changed.
 
 `cache: "off"` (CLI `--cache off`) builds cold and has none of these limits. `cacheStrict: true` (CLI `--cache-strict`) hashes content and rediscovers every file, which also settles the first two.
 
@@ -168,7 +168,7 @@ The names a star import binds come from its targets, so every build expands star
 
 Incremental indexing applies the full build's discovery patterns, includes, and ignores, including `.gitignore` and repository/configured excludes, to changed and untracked Git candidates; `buildGraphDelta` uses the same filters for changed paths. Editing or staging an ignored file does not add it to the index. `buildGraphDelta` reports removed manifest files and their edges even when a rename destination is ignored. Explicit library file inputs remain explicit overrides.
 
-When the discovery configuration changed (an ignore file, a Git exclude file, or a root project manifest such as `package.json` or `tsconfig.json`), or Git stopped listing an indexed file, the update discovers the project again, and the files that import a file the change now hides or shows resolve differently without an edit. The same holds when the update drops a file that an agent session indexed at a caller's request although discovery does not list it (the edges from that file go with it), and when a nested `composer.json`, `go.mod`, or `go.work` changes or a Maven or Gradle build file is added or deleted, so that files the update does not name resolve again. `buildGraphDelta` cannot list those edges, so it returns the files it named, empty `added` and `removed`, and `requiresFullGraph: true`: reload the full graph instead of applying the delta. Every other delta omits the field, and a first run with no earlier manifest lists the edges of the files it names.
+`buildGraphDelta` compares the file edges the update actually replaced with their previously recorded edges. Rebuilding the index does not, by itself, require a reload. A selection that misses a changed edge owner, a changed project-wide contribution, or an unknown baseline gives `requiresFullGraph: true` with empty edge lists; see [Graph delta](./caching-and-graphs.md#graph-delta).
 
 An incremental update (`codegraph index`, `buildProjectIndexIncremental`, agent sessions) extracts the importers of a changed file again only when the file's public surface changed:
 

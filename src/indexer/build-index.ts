@@ -21,7 +21,7 @@ import {
   type ProjectDiscoveryContext,
   type ProjectFileInfo,
 } from "../util/project-files.js";
-import { getGitHead, isGitRepo, getGitBlobHashes, listChangedFileEntries, listChangedFiles } from "../util/git.js";
+import { isGitRepo, getGitBlobHashes, listChangedFileEntries, listChangedFiles } from "../util/git.js";
 import {
   clearResolutionCaches,
   loadNearestTsconfigFor,
@@ -58,6 +58,7 @@ import { logWithLevel } from "../logging.js";
 import { collectGraph } from "../graph-builder.js";
 import { extractAngularJsFileFacts } from "../frameworks/angularjs.js";
 import { collectAngularJsFrameworkEdges } from "../graphs/angularjs.js";
+import { EMPTY_PROJECT_EDGE_DIGEST, isProjectEdgeDigest, projectEdgeDigest } from "../graphs/project-edge-digest.js";
 import { collectEdgesForFile, type FileEdgeSource } from "../graph-edge-collector.js";
 import { buildGraphAdjacency } from "../graphs/adjacency.js";
 import type { GraphBuildOptions, GraphCacheEntry } from "../graphs/types.js";
@@ -85,7 +86,7 @@ import {
 import type { ModuleRecord, ModuleRecordTask } from "./module-record-types.js";
 import { collectParseErrorRanges } from "./parse-errors.js";
 import { expandStarImports, unexpandedModule } from "./expand-star-imports.js";
-import { compareEdges, edgeKey, toRelativeEdge } from "./shared.js";
+import { edgeKey } from "./shared.js";
 import { BloomFilter, buildBloomFilterFromSource, type BloomFilterCache } from "../util/bloom-filter.js";
 import type { NativeBloomFilterPayload } from "../worker/native-bloom-types.js";
 import { initNativeBackendReport, recordParserBackendDegradation } from "../native/native-backend-report.js";
@@ -184,6 +185,7 @@ import { isSqlFilePath } from "../sql/classify-sql-file.js";
 import { buildSqlFactCache, sqlCorpusSignature, type SqlFactCache } from "../sql/source-graph.js";
 import { finalizeProjectIndex } from "./finalize.js";
 import { toManifestFileEntry, writeIndexManifestSnapshot } from "./build-manifest.js";
+import { GraphDeltaJournal } from "./graph-delta-journal.js";
 import {
   prepareFileContextForBuild,
   nativeWorkerWork,
@@ -1280,6 +1282,8 @@ type BuildIndexHelperOptions = {
   configHash?: { hash: string; error?: string };
   discoveryContext?: ProjectDiscoveryContext;
   completeProjectScope?: boolean;
+  graphDelta?: GraphDeltaJournal;
+  deltaSelection?: readonly string[];
 };
 
 type IndexBuildRunState = {
@@ -1536,7 +1540,13 @@ async function getBuildGitBlobHashes(
 
 type FullDiscoveryBuildHelpers = Pick<
   BuildIndexHelperOptions,
-  "ignoreExistingManifest" | "reportDiscoveryProgress" | "configHash" | "discoveryContext" | "verifiedGitBlobs"
+  | "ignoreExistingManifest"
+  | "reportDiscoveryProgress"
+  | "configHash"
+  | "discoveryContext"
+  | "verifiedGitBlobs"
+  | "graphDelta"
+  | "deltaSelection"
 >;
 
 type FullDiscoveryBuildOptions = BuildOptions & Pick<IncrementalBuildOptions, "additionalFiles">;
@@ -2225,6 +2235,7 @@ async function buildIndexFromFileListInProbeCache(
   const manifestMode: ManifestMode = helperOpts?.manifestMode ?? "off";
   const useManifest = manifestMode !== "off";
   const shouldWriteManifest = manifestMode === "read-write";
+  const graphDelta = helperOpts?.graphDelta;
   const projectFiles = helperOpts?.projectFiles;
   const canRetireDeletedFiles = projectFiles !== undefined || !!helperOpts?.completeProjectScope;
   initManifestReport(report, useManifest, false);
@@ -2239,8 +2250,10 @@ async function buildIndexFromFileListInProbeCache(
   const fileReport = initFileReport(report);
   if (fileReport) fileReport.total = normalizedFiles.length;
   const manifestStart = performance.now();
-  const manifest =
-    useManifest && !helperOpts?.ignoreExistingManifest ? await loadManifest(projectRoot, opts, report) : null;
+  let manifest: Readonly<IndexManifest> | null = null;
+  if (useManifest && !helperOpts?.ignoreExistingManifest) {
+    manifest = graphDelta ? (graphDelta.baseline ?? null) : await loadManifest(projectRoot, opts, report);
+  }
   const manifestFiles = sanitizeManifestEntriesForRoot(projectRoot, manifest?.files);
   const manifestOptionDiffs = manifest ? diffBuildOptions(manifest.buildOptions, opts) : [];
   const languageExtensionsChanged = manifestOptionDiffs.includes("languageExtensions");
@@ -2264,7 +2277,7 @@ async function buildIndexFromFileListInProbeCache(
         manifest?.resolverEnvironmentFingerprint === resolverEnvironmentFingerprint;
     }
   }
-  if (timings && useManifest) {
+  if (timings && useManifest && !graphDelta) {
     timings.manifestMs = Math.round(performance.now() - manifestStart);
   }
   const edgeProbeConcurrency = buildConcurrency(opts);
@@ -2309,7 +2322,7 @@ async function buildIndexFromFileListInProbeCache(
   const cacheProbeStart = performance.now();
   const evictionSerialAtStart = memoryCacheEvictionSerial();
   const gitAvailable = await isGitRepo(projectRoot, helperOpts?.discoveryContext?.git);
-  const needsPersistentSignatures = cacheEnabled || useManifest;
+  const needsPersistentSignatures = cacheEnabled || useManifest || !!graphDelta?.baseline;
   const useGitSignatures = gitAvailable && needsPersistentSignatures;
   // Verification must read the same Git content on rebuild, even when Git reports the file unchanged.
   const hashGitContent = opts?.cacheStrict || (useManifest && opts?.cacheVerify);
@@ -2757,6 +2770,7 @@ async function buildIndexFromFileListInProbeCache(
     const reusableJsonCandidateFiles = new Set<string>();
     const manifestRootMatchesProject =
       !!manifest && fileIdentityKey(manifest.projectRoot) === fileIdentityKey(projectRoot);
+    let graphCollectionFailed = false;
     const fileResults = await mapLimit(normalizedFiles, parseConcurrency, async (file) => {
       try {
         const cacheProbe = cacheProbes.get(file);
@@ -2881,6 +2895,7 @@ async function buildIndexFromFileListInProbeCache(
         if (isUnsupportedParserInputError(error)) {
           return [file, createEmptyModuleIndex(file), [], undefined] as const;
         }
+        graphCollectionFailed = true;
         recordFileFailure(report, file, error);
         logWithLevel(opts?.logLevel, "warn", `Warning: Failed to process file ${file}:`, error);
         return [file, failedModuleIndex(file), []] as const;
@@ -2917,6 +2932,7 @@ async function buildIndexFromFileListInProbeCache(
       appendUniqueGraphEdges(edges);
       if (cacheWrite) pendingCacheWrites.push(cacheWrite);
     }
+    const ordinaryEdgeCount = graph.edges.length;
     let jsonCandidates: JsonCandidateRecord[] | undefined;
     if (cacheEnabled && !staleRowRemovalFailed) {
       const candidateInputs = fileResults
@@ -2999,6 +3015,51 @@ async function buildIndexFromFileListInProbeCache(
     appendUniqueGraphEdges(
       await collectAngularJsFrameworkEdges(projectRoot, normalizedFiles, workspaceConfig, undefined, modules.values()),
     );
+    // Cached rows from a partial build may not describe the graph that build returned.
+    const projectEdgesDigest =
+      !graphCollectionFailed &&
+      (manifestEntries || graphDelta) &&
+      (!cachedGraphEntries?.size || isProjectEdgeDigest(manifest?.projectEdgesDigest))
+        ? projectEdgeDigest(projectRoot, graph.edges, ordinaryEdgeCount)
+        : undefined;
+    if (graphDelta) {
+      const baseline = graphDelta.baseline;
+      const selectedFiles = helperOpts?.deltaSelection ?? [];
+      const listed =
+        selectedFiles.length && isFileIdentityCaseInsensitive()
+          ? findListedSpellings(fileSignatures.keys(), selectedFiles).spellings
+          : undefined;
+      for (const file of selectedFiles) {
+        const current = listed?.get(fileIdentityKey(file)) ?? file;
+        if (fileSignatures.has(current)) graphDelta.selected.add(current);
+        if (baseline?.files[file]) graphDelta.selected.add(file);
+      }
+      if (graphDelta.selection === "all" && baseline !== undefined) {
+        const mappingChanged = baseline && diffBuildOptions(baseline.buildOptions, opts).includes("languageExtensions");
+        const previousMappings = baseline?.buildOptions?.languageExtensions;
+        for (const [file, signature] of fileSignatures) {
+          const old = baseline?.files[file];
+          const changedMapping =
+            mappingChanged &&
+            supportForFileWithoutHeaderSample(file, previousMappings)?.id !==
+              supportForFileWithoutHeaderSample(file, opts?.languageExtensions)?.id;
+          if (changedMapping || !manifestFileSignatureMatches(old, signature, opts?.cacheStrict)) {
+            graphDelta.sourceChanges.add(file);
+          }
+        }
+        for (const file of Object.keys(baseline?.files ?? {})) {
+          if (!fileSignatures.has(file)) graphDelta.sourceChanges.add(file);
+        }
+      }
+      if (projectEdgesDigest) {
+        graphDelta.publication = {
+          kind: "all",
+          digest: projectEdgesDigest,
+          rows: fileResults,
+          signatures: fileSignatures,
+        };
+      }
+    }
     if (timings) timings.graphMs = Math.round(performance.now() - graphStart);
     ensureJsonModules(modules);
     expandStarImports(modules, opts);
@@ -3019,7 +3080,7 @@ async function buildIndexFromFileListInProbeCache(
       }
     }
     if (manifestEntries && !staleRowRemovalFailed) {
-      await timeIndexBuildPhase({
+      const manifestWritten = await timeIndexBuildPhase({
         opts,
         timings,
         buildStartedAt,
@@ -3034,6 +3095,7 @@ async function buildIndexFromFileListInProbeCache(
             graphOptions,
             ...(resolverEnvironmentFingerprint ? { resolverEnvironmentFingerprint } : {}),
             files: manifestEntries,
+            projectEdgesDigest,
             timings,
             manifestReport: report?.manifest,
             declaredContainers: declaredContainerIndexFromModules(modules.values()),
@@ -3044,6 +3106,11 @@ async function buildIndexFromFileListInProbeCache(
             ...(helperOpts?.symlinks !== undefined ? { symlinks: helperOpts.symlinks } : {}),
           }),
       });
+      if (!manifestWritten && graphDelta && (graphDelta.baseline || manifestEntries.size)) {
+        graphDelta.publication = { kind: "unknown" };
+      }
+    } else if (graphDelta && manifestEntries) {
+      graphDelta.publication = { kind: "unknown" };
     }
     const indexManifestEntries = manifestEntries
       ? projectIndexManifestEntries(
@@ -3212,6 +3279,8 @@ async function buildProjectIndexWithManifestOptions(
       ...(helperOpts?.reportDiscoveryProgress ? { reportDiscoveryProgress: true } : {}),
       ...(helperOpts?.configHash ? { configHash: helperOpts.configHash } : {}),
       ...(discoveryContext ? { discoveryContext } : {}),
+      ...(helperOpts?.graphDelta ? { graphDelta: helperOpts.graphDelta } : {}),
+      ...(helperOpts?.deltaSelection ? { deltaSelection: helperOpts.deltaSelection } : {}),
       projectFiles,
       transientFiles,
       ...(discoveredSymlinks !== undefined ? { symlinks: discoveredSymlinks } : {}),
@@ -3305,14 +3374,14 @@ async function buildDeclaredScopeIndex(
   projectRoot: string,
   scopeFiles: readonly string[],
   opts?: BuildOptions,
-  helperOpts?: Pick<BuildIndexHelperOptions, "discoveryContext">,
+  helperOpts?: Pick<BuildIndexHelperOptions, "discoveryContext" | "graphDelta" | "deltaSelection">,
 ): Promise<ProjectIndex> {
   try {
     const useDiskCache = (opts?.cache ?? "off") === "disk";
     return await buildIndexFromFileListShared(projectRoot, [...scopeFiles], opts, {
       manifestMode: useDiskCache ? "read-only" : "off",
       completeProjectScope: true,
-      ...(helperOpts?.discoveryContext ? { discoveryContext: helperOpts.discoveryContext } : {}),
+      ...helperOpts,
     });
   } finally {
     if ((opts?.cache ?? "off") === "disk") {
@@ -3336,10 +3405,18 @@ export function buildProjectIndexIncremental(
   if (!repositoryAnchorMemoActive()) {
     return runWithRepositoryAnchorMemo(() => buildProjectIndexIncremental(projectRoot, rawOpts));
   }
+  return runIncrementalIndexBuild(projectRoot, rawOpts);
+}
+
+function runIncrementalIndexBuild(
+  projectRoot: string,
+  rawOpts?: IncrementalBuildOptions,
+  graphDelta?: GraphDeltaJournal,
+): Promise<ProjectIndex> {
   const discoveryContext = rawOpts?.discoveryContext ?? createProjectDiscoveryContext(projectRoot);
   return runWithProbeCache(() =>
     runWithProjectScanDiscovery(discoveryContext, () =>
-      buildProjectIndexIncrementalInProbeCache(projectRoot, discoveryContext, rawOpts),
+      buildProjectIndexIncrementalInProbeCache(projectRoot, discoveryContext, rawOpts, graphDelta),
     ),
   );
 }
@@ -3348,6 +3425,7 @@ async function buildProjectIndexIncrementalInProbeCache(
   projectRoot: string,
   discoveryContext: ProjectDiscoveryContext,
   rawOpts?: IncrementalBuildOptions,
+  graphDelta?: GraphDeltaJournal,
 ): Promise<ProjectIndex> {
   assertNativeRequiredAvailable();
   const opts: IncrementalBuildOptions = {
@@ -3356,6 +3434,10 @@ async function buildProjectIndexIncrementalInProbeCache(
   };
   const discoveryTimings = opts.report ? (opts.report.timings ??= {}) : undefined;
   resetTransientBuildTimings(discoveryTimings);
+  if (discoveryTimings && graphDelta?.baselineReadMs !== undefined) {
+    discoveryTimings.manifestMs = graphDelta.baselineReadMs;
+    recordBuildTimingStep(discoveryTimings, { name: "load-manifest", ms: graphDelta.baselineReadMs });
+  }
   await recordTimedBuildStep(discoveryTimings, "file-identity", () =>
     initializeFileIdentityCaseSensitivity(projectRoot),
   );
@@ -3395,26 +3477,47 @@ async function buildProjectIndexIncrementalInProbeCache(
     });
   };
   try {
+    // Keep selection separate from scheduling. A fallback still needs the same names, but it does not need a
+    // second discovery or signature pass to guess which files' outgoing edges were replaced.
+    const deltaExplicitFiles =
+      graphDelta && opts.files?.length
+        ? await normalizeIndexedFileInputsWithinRoot(projectRoot, opts.files, "Graph delta file")
+        : undefined;
+    const deltaGitFiles =
+      graphDelta?.selection === "range"
+        ? await listChangedFiles(projectRoot, {
+            ...buildIncrementalGitDiffOptions(opts),
+            discoveryCache: discoveryContext.git,
+            includeRenameSources: true,
+          })
+        : undefined;
+    const deltaHelpers = graphDelta
+      ? { graphDelta, deltaSelection: [...(deltaExplicitFiles ?? []), ...(deltaGitFiles ?? [])] }
+      : undefined;
     const declaredScope = opts?.filesAreProjectScope ? opts.files : undefined;
     // A declared project scope is the whole truth for this build, including when it is
     // empty: full discovery would silently widen a scoped query. Scoped builds go through
     // the shared finalization path with a read-only manifest, so they never rewrite
     // project-wide state.
     if (declaredScope && !declaredScope.length) {
-      return await buildDeclaredScopeIndex(projectRoot, declaredScope, opts, { discoveryContext });
+      return await buildDeclaredScopeIndex(projectRoot, declaredScope, opts, { discoveryContext, ...deltaHelpers });
     }
     if (cacheMode !== "disk") {
       if (declaredScope) {
-        return await buildDeclaredScopeIndex(projectRoot, declaredScope, opts, { discoveryContext });
+        return await buildDeclaredScopeIndex(projectRoot, declaredScope, opts, { discoveryContext, ...deltaHelpers });
       }
-      return await buildProjectIndexFromExport(projectRoot, opts, { ignoreExistingManifest: true, discoveryContext });
+      return await buildProjectIndexFromExport(projectRoot, opts, {
+        ignoreExistingManifest: true,
+        discoveryContext,
+        ...deltaHelpers,
+      });
     }
     startCheckProgress();
     const manifestStart = performance.now();
-    const manifest = await recordTimedBuildStep(timings, "load-manifest", () =>
-      loadManifest(projectRoot, opts, report),
-    );
-    if (timings) timings.manifestMs = Math.round(performance.now() - manifestStart);
+    const manifest = graphDelta
+      ? (graphDelta.baseline ?? null)
+      : await recordTimedBuildStep(timings, "load-manifest", () => loadManifest(projectRoot, opts, report));
+    if (timings && !graphDelta) timings.manifestMs = Math.round(performance.now() - manifestStart);
     const manifestUsed = !!manifest;
     const manifestReport = initManifestReport(report, manifestUsed, false);
     if (manifestReport && !manifestUsed) manifestReport.reason = "missing";
@@ -3470,30 +3573,34 @@ async function buildProjectIndexIncrementalInProbeCache(
         diff === "languageExtensions",
     );
     const graphOptionsChanged = !graphOptionsEqual(manifest?.graphOptions, graphOptions);
+    // A partial build can keep its ordinary cache rows, but those rows are not proof of the graph it published.
+    const needsGraphProof = graphDelta && !isProjectEdgeDigest(manifest?.projectEdgesDigest);
     if (
       !manifest ||
       !previousJsonCandidates ||
       graphOptionsChanged ||
       configChanged ||
       requiresFullRebuild ||
-      !resolverEnvironmentMatchesManifest
+      !resolverEnvironmentMatchesManifest ||
+      needsGraphProof
     ) {
       if (manifest && configChanged) {
         logWithLevel(opts?.logLevel, "warn", "Configuration changed, rebuilding index...");
-        opts.onUnnamedChange?.();
       }
       if (manifestReport && manifest) {
-        let reason = "graphOptionsMismatch";
+        let reason: string | undefined;
         if (requiresFullRebuild) {
           reason = "buildOptionsMismatch";
         } else if (configChanged) {
           reason = "configChanged";
-        } else if (!graphOptionsChanged && !resolverEnvironmentMatchesManifest) {
+        } else if (graphOptionsChanged) {
+          reason = "graphOptionsMismatch";
+        } else if (!resolverEnvironmentMatchesManifest) {
           reason = "resolverEnvironmentChanged";
-        } else if (!graphOptionsChanged && !previousJsonCandidates) {
+        } else if (!previousJsonCandidates) {
           reason = "jsonCandidatesInvalid";
         }
-        manifestReport.reason = reason;
+        if (reason) manifestReport.reason = reason;
         manifestReport.reused = false;
       }
       return await buildProjectIndexFromExport(projectRoot, opts, {
@@ -3501,6 +3608,7 @@ async function buildProjectIndexIncrementalInProbeCache(
         reportDiscoveryProgress: true,
         configHash: currentConfigHashResult,
         discoveryContext,
+        ...deltaHelpers,
       });
     }
     const gitAvailable = await isGitRepo(projectRoot, discoveryContext.git);
@@ -3511,7 +3619,9 @@ async function buildProjectIndexIncrementalInProbeCache(
     // only committed history would miss it whenever HEAD has not moved. Diffing against
     // WORKTREE captures staged and unstaged tracked-file changes together, and still
     // covers ordinary new-commit history when the working tree is clean at the new HEAD.
-    const shouldDiffAgainstWorkingTree = !hasExplicitGitRange && gitAvailable && !!manifest.lastCommit;
+    // A graph delta's range selects report owners, not the set of worktree changes to validate.
+    const shouldDiffAgainstWorkingTree =
+      (!hasExplicitGitRange || !!graphDelta) && gitAvailable && !!manifest.lastCommit;
     const canReuseReconciliation = opts?.reconciledManifestUpdatedAt === manifest.updatedAt;
     let sourceDiscoveryMs = 0;
     let sourceDiscoveryPerformed = false;
@@ -3553,6 +3663,7 @@ async function buildProjectIndexIncrementalInProbeCache(
           reportDiscoveryProgress: true,
           configHash: currentConfigHashResult,
           discoveryContext,
+          ...deltaHelpers,
         });
         if (manifestReport) {
           manifestReport.reason = "staleGitCommit";
@@ -3582,6 +3693,7 @@ async function buildProjectIndexIncrementalInProbeCache(
           reportDiscoveryProgress: true,
           configHash: currentConfigHashResult,
           discoveryContext,
+          ...deltaHelpers,
         });
       }
     }
@@ -3591,11 +3703,9 @@ async function buildProjectIndexIncrementalInProbeCache(
     let manifestRequiresSanitization =
       manifestFileKeys.length !== trackedEntryKeys.length ||
       manifestFileKeys.some((file) => !Object.hasOwn(trackedEntries, file));
-    const requestedExplicitFiles = await normalizeIndexedFileInputsWithinRoot(
-      projectRoot,
-      opts?.files ?? [],
-      "Incremental file",
-    );
+    const requestedExplicitFiles =
+      deltaExplicitFiles ??
+      (await normalizeIndexedFileInputsWithinRoot(projectRoot, opts?.files ?? [], "Incremental file"));
     const requestedAdditionalFiles = await normalizeIndexedFileInputsWithinRoot(
       projectRoot,
       opts?.additionalFiles ?? [],
@@ -3610,9 +3720,9 @@ async function buildProjectIndexIncrementalInProbeCache(
     const needsGitScan = !!opts?.gitBase || !!opts?.changedSince;
     let gitFiles: string[] = [];
     if (needsGitScan) {
-      gitFiles = await measureSourceDiscovery(() =>
-        listChangedFiles(projectRoot, buildIncrementalGitDiffOptions(opts)),
-      );
+      gitFiles =
+        deltaGitFiles ??
+        (await measureSourceDiscovery(() => listChangedFiles(projectRoot, buildIncrementalGitDiffOptions(opts))));
     }
     // New files that were never committed, staged, or passed explicitly have no tracked
     // manifest entry and no working-tree-diff record, so they would otherwise stay
@@ -3691,6 +3801,7 @@ async function buildProjectIndexIncrementalInProbeCache(
           reportDiscoveryProgress: true,
           configHash: currentConfigHashResult,
           discoveryContext,
+          ...deltaHelpers,
         });
       }
     } else if (!opts?.filesAreProjectScope) {
@@ -3815,7 +3926,6 @@ async function buildProjectIndexIncrementalInProbeCache(
         manifestReport.reason = "gitListingChanged";
         manifestReport.reused = false;
       }
-      opts.onUnnamedChange?.();
       // A full listing does not hold the files the caller named, and a declared project scope names its files the same
       // way: they stay beside it, so only the hidden files outside the caller's list leave the index.
       return await buildProjectIndexFromExport(
@@ -3827,6 +3937,7 @@ async function buildProjectIndexIncrementalInProbeCache(
           reportDiscoveryProgress: true,
           configHash: currentConfigHashResult,
           discoveryContext,
+          ...deltaHelpers,
         },
       );
     }
@@ -3931,14 +4042,25 @@ async function buildProjectIndexIncrementalInProbeCache(
         ...linkedPlan.files,
       ]),
     );
-    // A file that this update drops and that nothing brings back (a caller naming it, Git's listing, a symlink) leaves the
-    // project, and no signature, Git diff or caller names it.
-    if (retiredTransientFiles.some((file) => !allFiles.has(file))) opts.onUnnamedChange?.();
+    if (graphDelta) {
+      for (const file of [...explicitFiles, ...gitFiles]) {
+        if (allFiles.has(file) || graphDelta.baseline?.files[file]) graphDelta.selected.add(file);
+      }
+      // A rename source can have been retired from the reconciliation entries before candidates were filtered.
+      for (const file of deltaGitFiles ?? []) {
+        if (graphDelta.baseline?.files[file]) graphDelta.selected.add(file);
+      }
+      if (graphDelta.selection === "all") {
+        for (const file of deletedTrackedFiles) {
+          if (!allFiles.has(file)) graphDelta.sourceChanges.add(file);
+        }
+      }
+    }
     if (fileReport) fileReport.total = allFiles.size;
     const dependentFilesOfDeletedTracked = collectDeletedTrackedFileDependents(trackedEntries, deletedTrackedFiles);
     if (allFiles.size === 0) {
       completeCheckProgress(0);
-      await timeIndexBuildPhase({
+      const manifestWritten = await timeIndexBuildPhase({
         opts,
         timings,
         buildStartedAt: undefined,
@@ -3953,6 +4075,7 @@ async function buildProjectIndexIncrementalInProbeCache(
             graphOptions,
             ...(resolverEnvironmentFingerprint ? { resolverEnvironmentFingerprint } : {}),
             files: {},
+            projectEdgesDigest: EMPTY_PROJECT_EDGE_DIGEST,
             timings,
             manifestReport,
             allowEmpty: true,
@@ -3964,6 +4087,15 @@ async function buildProjectIndexIncrementalInProbeCache(
             symlinks: linkedPlan.links,
           }),
       });
+      if (graphDelta && manifestWritten) {
+        graphDelta.publication = {
+          kind: "replacements",
+          digest: EMPTY_PROJECT_EDGE_DIGEST,
+          retired: deletedTrackedFiles,
+          replaced: allFiles,
+          rows: new Map(),
+        };
+      }
       return {
         graph: { nodes: new Set(), edges: [] },
         graphAdjacency: buildGraphAdjacency({ nodes: new Set(), edges: [] }),
@@ -4059,6 +4191,7 @@ async function buildProjectIndexIncrementalInProbeCache(
         if (!report.backend) initNativeBackendReport(report);
         snapshot.buildReport = report;
       }
+      if (graphDelta) graphDelta.publication = { kind: "unchanged" };
       return snapshot;
     };
 
@@ -4150,9 +4283,7 @@ async function buildProjectIndexIncrementalInProbeCache(
         ? new (await import("../util/bloom-filter.js")).BloomFilterCache()
         : undefined;
       const addedFiles: string[] = [];
-      // The files whose own signature changed, which a graph delta names, and the manifests among them that decide how
-      // other files resolve (`ModuleIndexHooks.scopeManifests`). A file named only to be extracted again changed nothing.
-      const signatureChangedFiles = new Set<string>();
+      // Scope manifests decide how other files resolve (`ModuleIndexHooks.scopeManifests`).
       const scopeManifestChanges: ScopeManifestChange[] = [];
       for (const file of allFiles) {
         const sigInfo = fileSignatures.get(file);
@@ -4162,7 +4293,10 @@ async function buildProjectIndexIncrementalInProbeCache(
         if (!entry) addedFiles.push(file);
         if (!entry || !hasMatchingSignature) {
           changedFiles.add(file);
-          signatureChangedFiles.add(file);
+          if (graphDelta?.selection === "all") {
+            const previous = graphDelta.baseline?.files[file];
+            if (!manifestFileSignatureMatches(previous, sigInfo, opts?.cacheStrict)) graphDelta.sourceChanges.add(file);
+          }
           if (isScopeManifest(file)) scopeManifestChanges.push({ file, presenceChanged: !entry });
         } else if (statVerifiedFiles.has(file) && hasStaleStat(entry.sig, sigInfo.sig)) {
           staleSignatureFiles.add(file);
@@ -4206,20 +4340,14 @@ async function buildProjectIndexIncrementalInProbeCache(
           rebuildDependent(file);
         }
       };
-      // Once a manifest that decides how the files below it resolve is edited, added, or deleted, the files it governs
-      // extract again: their snapshot modules skip the signature that records the manifest. Their edges move although no
-      // change of their own names them, so a graph delta that names neither them nor their edits cannot list those edges,
-      // whatever else queued them for extraction.
+      // A changed scope manifest can move bindings in unchanged source files. Their snapshot modules skip the
+      // signature that records the manifest, so queue those sources before reusing the modules.
       if (scopeManifestChanges.length) {
-        const namedFiles = explicitFilesAreChangeInputs ? explicitFileSet : new Set<string>();
-        let governsUnnamedFile = false;
         for (const file of scopeManifests.governedFiles(scopeManifestChanges, allFiles)) {
-          if (!signatureChangedFiles.has(file) && !namedFiles.has(file)) governsUnnamedFile = true;
           if (changedFiles.has(file)) continue;
           scopeManifestRebuilds.add(file);
           rebuildDependent(file);
         }
-        if (governsUnnamedFile) opts.onUnnamedChange?.();
       }
       invalidateCachedDependents();
       if (fileReport) fileReport.changed = changedFiles.size;
@@ -4536,6 +4664,7 @@ async function buildProjectIndexIncrementalInProbeCache(
       // A deleted declarer needs no extraction to name what it stopped declaring, so the first recheck reads it and a
       // build that only deletes files still resolves the imports that file left ambiguous.
       let pendingNameChanges = deletedDeclarationNames;
+      let moduleCollectionFailed = false;
       while (wave.length || pendingNameChanges.size) {
         const parseStart = performance.now();
         const unpreparedProjectFiles = wave.filter((file) => !projectFileExtractions.has(file));
@@ -4585,6 +4714,7 @@ async function buildProjectIndexIncrementalInProbeCache(
             if (isUnsupportedParserInputError(error)) {
               return [file, createEmptyModuleIndex(file)] as const;
             }
+            moduleCollectionFailed = true;
             recordFileFailure(report, file, error);
             logWithLevel(opts?.logLevel, "warn", `Warning: Failed to process file ${file}:`, error);
             return [file, failedModuleIndex(file), undefined] as const;
@@ -4708,6 +4838,7 @@ async function buildProjectIndexIncrementalInProbeCache(
             )
           : []);
       const graphStart = performance.now();
+      let writtenProjectDigest: string | undefined;
       const graph = await collectGraph(projectRoot, filesList, {
         parsed: parsedMap,
         ...(edgeSources ? { edgeSources } : {}),
@@ -4728,6 +4859,19 @@ async function buildProjectIndexIncrementalInProbeCache(
           const manifestEntry = toManifestFileEntry(entry);
           if (!manifestEntry) return;
           manifestEntries.set(file, manifestEntry);
+        },
+        onGraphEdges: (replaced, digest) => {
+          if (moduleCollectionFailed || !digest || !isProjectEdgeDigest(manifest.projectEdgesDigest)) return;
+          writtenProjectDigest = digest;
+          if (graphDelta) {
+            graphDelta.publication = {
+              kind: "replacements",
+              digest,
+              replaced,
+              retired: deletedTrackedFiles,
+              rows: manifestEntries,
+            };
+          }
         },
       });
       if (timings) timings.graphMs = Math.round(performance.now() - graphStart);
@@ -4778,7 +4922,7 @@ async function buildProjectIndexIncrementalInProbeCache(
         indexedFiles: modules,
         concurrency: conc,
       });
-      await timeIndexBuildPhase({
+      const manifestWritten = await timeIndexBuildPhase({
         opts,
         timings,
         buildStartedAt: updateStartedAt,
@@ -4794,6 +4938,7 @@ async function buildProjectIndexIncrementalInProbeCache(
             graphOptions,
             ...(resolverEnvironmentFingerprint ? { resolverEnvironmentFingerprint } : {}),
             files: manifestEntries,
+            projectEdgesDigest: writtenProjectDigest,
             timings,
             manifestReport,
             transientFiles,
@@ -4804,6 +4949,7 @@ async function buildProjectIndexIncrementalInProbeCache(
             symlinks: linkedPlan.links,
           }),
       });
+      if (graphDelta && !manifestWritten) graphDelta.publication = { kind: "unknown" };
       const index = await finalizeProjectIndex({
         projectRoot,
         normalizedProjectRoot,
@@ -4875,231 +5021,17 @@ export async function buildGraphDelta(projectRoot: string, opts?: IncrementalBui
     return runWithRepositoryAnchorMemo(() => buildGraphDelta(projectRoot, opts));
   }
   assertNativeRequiredAvailable();
-  const manifest = await loadManifest(projectRoot, opts);
-  const trackedEntries = sanitizeManifestEntriesForRoot(projectRoot, manifest?.files);
-  const manifestTransientFiles = new Set(
-    sanitizeManifestTransientFilesForRoot(projectRoot, projectRoot, manifest?.transientFiles),
-  );
-  const graphOptions = normalizeGraphOptions(opts?.graph);
-  const discoveryContext = opts?.discoveryContext ?? createProjectDiscoveryContext(projectRoot);
-  const previousLanguageExtensions = normalizeLanguageExtensions(manifest?.buildOptions?.languageExtensions);
-  const currentLanguageExtensions = normalizeLanguageExtensions(opts?.languageExtensions);
-  const languageExtensionsChanged = manifest
-    ? diffBuildOptions(manifest.buildOptions, opts).includes("languageExtensions")
-    : false;
-  const languageSupportChangedForFile = (file: string): boolean =>
-    supportForFile(file, previousLanguageExtensions)?.id !== supportForFile(file, currentLanguageExtensions)?.id;
-  const explicitFiles = await normalizeIndexedFileInputsWithinRoot(projectRoot, opts?.files ?? [], "Graph delta file");
-  const additionalFiles = await normalizeIndexedFileInputsWithinRoot(
-    projectRoot,
-    opts?.additionalFiles ?? [],
-    "Additional graph delta file",
-  );
-  const needsGitScan = !!opts?.gitBase || !!opts?.changedSince;
-  let gitFiles = needsGitScan ? await listChangedFiles(projectRoot, buildIncrementalGitDiffOptions(opts)) : [];
-  const { trackedFiles, deletedTrackedFiles } = await partitionTrackedManifestFiles(trackedEntries);
-  const gitAvailable = await isGitRepo(projectRoot, discoveryContext.git);
-  const currentHead = gitAvailable ? await getGitHead(projectRoot, discoveryContext.git) : null;
-  const hasExplicitGitRange = !!opts?.gitBase || !!opts?.gitHead;
-  const manifestCommitMismatch =
-    !hasExplicitGitRange && !!manifest?.lastCommit && !!currentHead && manifest.lastCommit !== currentHead;
-  let manifestDiffFiles: string[] = [];
-  if (manifestCommitMismatch) {
-    try {
-      manifestDiffFiles = await listChangedFiles(projectRoot, {
-        base: manifest?.lastCommit,
-        head: currentHead,
-      });
-    } catch (error) {
-      if (!isMissingGitRevisionError(error)) throw error;
-      manifestDiffFiles = Object.keys(trackedEntries);
-      logWithLevel(
-        opts?.logLevel,
-        "warn",
-        "Warning: Manifest commit is no longer available; using tracked manifest files for graph delta.",
-      );
-    }
-  }
-  const [manifestCandidates, untrackedFiles, worktreeSignals, worktreeDiff] = await Promise.all([
-    gitAvailable
-      ? collectGitManifestChangeCandidates(projectRoot, trackedEntries, discoveryContext, manifest ?? undefined)
-      : [],
-    listUntrackedProjectFiles(
-      projectRoot,
-      opts?.discovery,
-      gitAvailable,
-      discoveryContext,
-      opts?.languageExtensions,
-      provenMembership(trackedEntries, manifestTransientFiles),
-    ),
-    gitAvailable && manifest ? listGitWorktreeSignals(projectRoot, opts?.discovery, discoveryContext) : undefined,
-    gitAvailable && manifest?.lastCommit && !hasExplicitGitRange
-      ? listChangedFileEntries(projectRoot, {
-          base: manifest.lastCommit,
-          head: "WORKTREE",
-          includeRenameSources: true,
-          includeHiddenSubmoduleChanges: true,
-          discoveryCache: discoveryContext.git,
-        }).catch((error: unknown) => {
-          // The index build below rebuilds in full when the manifest commit is gone.
-          if (!isMissingGitRevisionError(error)) throw error;
-          return undefined;
-        })
-      : undefined,
-  ]);
-  let staleSpellings = new Set<string>();
-  let hiddenChangeFiles: string[] = [];
-  if (worktreeSignals) {
-    const hidden = await reconcileGitHiddenChanges({
-      projectRoot,
-      trackedEntries,
-      gitCandidates: [...manifestDiffFiles, ...manifestCandidates, ...untrackedFiles],
-      changedSubmodules: worktreeDiff?.gitlinks ?? [],
-      manifest: manifest ?? undefined,
-      signals: worktreeSignals,
-      opts,
-      context: discoveryContext,
-      concurrency: buildConcurrency(opts),
-    });
-    staleSpellings = hidden.droppedSpellings;
-    hiddenChangeFiles = hidden.files;
-    for (const file of hidden.retiredTrackedFiles) {
-      if (!trackedFiles.delete(file)) continue;
-      deletedTrackedFiles.add(file);
-    }
-  }
-  manifestDiffFiles = manifestDiffFiles.filter((file) => !staleSpellings.has(file));
-  const reconciliationCandidates = [
-    ...new Set([...manifestCandidates, ...untrackedFiles, ...hiddenChangeFiles]),
-  ].filter((file) => !staleSpellings.has(file));
-  const projectCandidates = new Set(
-    await filterIncrementalDiscoveryCandidates(
-      projectRoot,
-      [...manifestDiffFiles, ...gitFiles, ...reconciliationCandidates],
-      trackedEntries,
-      opts,
-      discoveryContext,
-    ),
-  );
-  manifestDiffFiles = manifestDiffFiles.filter((file) => projectCandidates.has(file));
-  gitFiles = gitFiles.filter((file) => projectCandidates.has(file));
-  const reconciliationFiles = reconciliationCandidates.filter((file) => projectCandidates.has(file));
-  // The partition above found each member of `trackedFiles` on disk, so a candidate that is one needs no second probe.
-  const candidateExistence = await probePathExistence(
-    [...explicitFiles, ...additionalFiles, ...manifestDiffFiles, ...gitFiles, ...reconciliationFiles].filter(
-      (file) => !trackedFiles.has(file),
-    ),
-    buildConcurrency(opts),
-  );
-  const existsInCandidateSnapshot = (file: string): boolean =>
-    trackedFiles.has(file) || (candidateExistence.get(file) ?? false);
-  const normalizeChangedFiles = (files: readonly string[]): string[] =>
-      files.map((file) => {
-        if (!existsInCandidateSnapshot(file)) return file;
-        const [normalizedFile] = normalizeIndexedFileInputs(projectRoot, [file], "Graph delta file");
-        return normalizedFile ?? file;
-      }),
-    normalizedManifestDiffFiles = normalizeChangedFiles(manifestDiffFiles),
-    normalizedGitFiles = normalizeChangedFiles(gitFiles),
-    normalizedReconciliationFiles = normalizeChangedFiles(reconciliationFiles),
-    existingExplicitFiles = explicitFiles.filter(existsInCandidateSnapshot);
-  const existingAdditionalFiles = additionalFiles.filter(existsInCandidateSnapshot);
-
-  const allFiles = new Set<string>([
-    ...trackedFiles,
-    ...existingExplicitFiles,
-    ...existingAdditionalFiles,
-    ...normalizedManifestDiffFiles.filter((_, index) => existsInCandidateSnapshot(manifestDiffFiles[index]!)),
-    ...normalizedGitFiles.filter((_, index) => existsInCandidateSnapshot(gitFiles[index]!)),
-    ...normalizedReconciliationFiles.filter((_, index) => existsInCandidateSnapshot(reconciliationFiles[index]!)),
-  ]);
-  const changedFiles = new Set<string>();
-  const changedFileKeys = new Set<string>();
-  const addChangedFile = (file: string): void => {
-    const key = fileIdentityKey(file);
-    if (changedFileKeys.has(key)) return;
-    changedFileKeys.add(key);
-    changedFiles.add(file);
-  };
-  existingExplicitFiles.forEach(addChangedFile);
-  normalizedManifestDiffFiles.forEach(addChangedFile);
-  normalizedGitFiles.forEach(addChangedFile);
-  deletedTrackedFiles.forEach(addChangedFile);
-  if (languageExtensionsChanged) {
-    for (const file of trackedFiles) {
-      if (languageSupportChangedForFile(file)) addChangedFile(file);
-    }
-  }
-  if (!languageExtensionsChanged && allFiles.size === 0 && changedFiles.size === 0) {
-    return { changedFiles: [], added: [], removed: [] };
-  }
-  if (manifest && graphOptionsEqual(manifest.graphOptions, graphOptions)) {
-    const gitSigMap = gitAvailable
-      ? await getGitBlobHashes(projectRoot, Array.from(allFiles), {
-          gitAvailable,
-          ...(opts?.logLevel ? { logLevel: opts.logLevel } : {}),
-          ...(opts?.cacheStrict ? { strict: true } : {}),
-        })
-      : new Map<string, string>();
-    for (const file of allFiles) {
-      const sigInfo = await fileSignature(file, opts?.cacheStrict, gitSigMap.get(file));
-      const entry = trackedEntries[file];
-      if (!manifestFileSignatureMatches(entry, sigInfo, opts?.cacheStrict)) {
-        addChangedFile(file);
-      }
-    }
-  }
-  const beforeEdges = new Map<string, Edge>();
-  if (manifest) {
-    for (const file of changedFiles) {
-      const entry = trackedEntries[file];
-      if (!entry?.edges) continue;
-      for (const edge of entry.edges) {
-        beforeEdges.set(edgeKey(edge), edge);
-      }
-    }
-  }
-  let unnamedChange = false;
-  const index = await buildProjectIndexIncremental(projectRoot, {
-    ...opts,
-    discoveryContext,
-    onUnnamedChange: () => {
-      unnamedChange = true;
-    },
+  await initializeFileIdentityCaseSensitivity(projectRoot);
+  let invalid = false;
+  const manifestStart = opts?.report ? performance.now() : undefined;
+  const manifest = await loadManifest(projectRoot, opts, opts?.report, () => {
+    invalid = true;
   });
-  if (languageExtensionsChanged) {
-    for (const file of index.modules.keys()) {
-      if (!languageSupportChangedForFile(file)) continue;
-      const displayFile = index.byFile.get(fileIdentityKey(file))?.file ?? file;
-      addChangedFile(displayFile);
-    }
-  }
-  const changedList = Array.from(changedFiles);
-  const changedFilesRelative = changedList.map((file) => normalizePath(path.relative(projectRoot, file)));
-  // An update that discovered the project again, or that dropped a file a caller had named, changes files and edges that
-  // this delta does not name, and the manifest cannot say which: no list of added and removed edges applies to the graph
-  // a caller holds, so the delta says to reload it. Any other update lists the edges of the files named before it. A
-  // first run has no earlier manifest, so it neither discovers the project again nor drops a file.
-  if (unnamedChange) {
-    return { changedFiles: changedFilesRelative.sort(), added: [], removed: [], requiresFullGraph: true };
-  }
-  const afterEdges = new Map<string, Edge>();
-  for (const edge of index.graph.edges) {
-    if (changedFileKeys.has(fileIdentityKey(edge.from))) afterEdges.set(edgeKey(edge), edge);
-  }
-  const added: Edge[] = [];
-  const removed: Edge[] = [];
-  for (const [key, edge] of afterEdges) {
-    if (!beforeEdges.has(key)) added.push(edge);
-  }
-  for (const [key, edge] of beforeEdges) {
-    if (!afterEdges.has(key)) removed.push(edge);
-  }
-  const addedRelative = added.map((edge) => toRelativeEdge(projectRoot, edge));
-  const removedRelative = removed.map((edge) => toRelativeEdge(projectRoot, edge));
-  return {
-    changedFiles: changedFilesRelative.sort(),
-    added: addedRelative.sort(compareEdges),
-    removed: removedRelative.sort(compareEdges),
-  };
+  const manifestMs = manifestStart === undefined ? undefined : Math.round(performance.now() - manifestStart);
+  let selection: GraphDeltaJournal["selection"] = "all";
+  if (opts?.gitBase || opts?.changedSince) selection = "range";
+  else if (opts?.files !== undefined && !opts.filesAreProjectScope) selection = "files";
+  const journal = new GraphDeltaJournal(invalid ? undefined : manifest, selection, manifestMs);
+  const index = await runIncrementalIndexBuild(projectRoot, opts, journal);
+  return journal.report(projectRoot, index.graph);
 }

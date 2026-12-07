@@ -489,7 +489,7 @@
     {
       "file": "src/indexer/build-index.ts",
       "kind": "file-graph",
-      "site": "for (const edge of index.graph.edges) {",
+      "site": "return journal.report(projectRoot, index.graph);",
       "key": "none",
       "reason": "Not read by a detailed-graph unit: index build, module cache, or snapshot code, which runs before any detailed graph build."
     },
@@ -511,13 +511,6 @@
       "file": "src/indexer/build-index.ts",
       "kind": "file-system",
       "site": "if (!fs.existsSync(resolved)) return;",
-      "key": "none",
-      "reason": "Not read by a detailed-graph unit: index build, module cache, or snapshot code, which runs before any detailed graph build."
-    },
-    {
-      "file": "src/indexer/build-index.ts",
-      "kind": "module-scan",
-      "site": "for (const file of index.modules.keys()) {",
       "key": "none",
       "reason": "Not read by a detailed-graph unit: index build, module cache, or snapshot code, which runs before any detailed graph build."
     },

@@ -78,6 +78,7 @@ export async function writeIndexManifestSnapshot(args: {
   opts: BuildOptions | undefined;
   graphOptions: GraphBuildOptions;
   files: Map<string, ManifestFileEntry> | Record<string, ManifestFileEntry>;
+  projectEdgesDigest: string | undefined;
   timings: BuildReport["timings"] | undefined;
   manifestReport: ManifestReport | undefined;
   allowEmpty?: boolean;
@@ -91,9 +92,9 @@ export async function writeIndexManifestSnapshot(args: {
   configHash?: { hash: string; error?: string };
   /** When present, used for hashing instead of creating a standalone discovery context. */
   discoveryContext?: ProjectDiscoveryContext;
-}): Promise<void> {
+}): Promise<boolean> {
   const files = recordInListingOrder(args.files);
-  if (!Object.keys(files).length && !args.allowEmpty) return;
+  if (!Object.keys(files).length && !args.allowEmpty) return false;
   const writeManifestStart = performance.now();
   const gitHeadStartedAt = performance.now();
   const lastCommit = await getGitHeadOrEmptyTree(args.projectRoot, args.discoveryContext?.git);
@@ -169,6 +170,7 @@ export async function writeIndexManifestSnapshot(args: {
       ? { resolverEnvironmentFingerprint: args.resolverEnvironmentFingerprint }
       : {}),
     files: transformManifestEntries(args.projectRoot, files, true),
+    ...(args.projectEdgesDigest !== undefined ? { projectEdgesDigest: args.projectEdgesDigest } : {}),
     ...(args.declaredContainers !== undefined
       ? { declaredContainers: serializeDeclaredContainers(args.projectRoot, args.declaredContainers) }
       : {}),
@@ -194,4 +196,5 @@ export async function writeIndexManifestSnapshot(args: {
   if (args.timings) {
     args.timings.writeManifestMs = Math.round(performance.now() - writeManifestStart);
   }
+  return manifestWritten;
 }

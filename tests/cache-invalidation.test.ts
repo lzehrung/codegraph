@@ -9,6 +9,7 @@ import * as zlib from "node:zlib";
 import { spawnSync } from "node:child_process";
 import { pathToFileURL } from "node:url";
 import {
+  buildGraphDelta,
   buildProjectIndex,
   buildProjectIndexFromFiles,
   buildProjectIndexIncremental,
@@ -349,6 +350,42 @@ function createManifest(root: string): IndexManifest {
 }
 
 describe("Cache invalidation and strict hashing", () => {
+  it("preserves a populated disk baseline across a full build with no matching files", async () => {
+    const root = await createTempProjectRoot("dg-empty-full-build-", [
+      { path: "main.ts", contents: "import './util';\n" },
+      { path: "util.ts", contents: "export const util = 1;\n" },
+    ]);
+    try {
+      const options = { cache: "disk", logLevel: "silent", threads: 1 } as const;
+      const excluded = { ...options, discovery: { ignoreGlobs: ["**"] } };
+      const original = await buildProjectIndex(root, options);
+      const baseline = await fsp.readFile(manifestPathFor(root), "utf8");
+      buildCache.clearMemoryCache();
+      const empty = await buildProjectIndex(root, excluded);
+      expect(empty.byFile.size).toBe(0);
+      expect(empty.graph.edges).toEqual([]);
+      expect(await fsp.readFile(manifestPathFor(root), "utf8")).toBe(baseline);
+
+      buildCache.clearMemoryCache();
+      const report: BuildReport = { timings: {} };
+      const reopened = await buildProjectIndexIncremental(root, { ...options, report });
+      expect(reopened.graph.edges).toEqual(original.graph.edges);
+      expect(report.manifest?.reused).toBe(true);
+      expect(report.files?.parsed ?? 0).toBe(0);
+
+      const reopenedBaseline = await fsp.readFile(manifestPathFor(root), "utf8");
+      expect(await buildGraphDelta(root, excluded)).toStrictEqual({
+        changedFiles: ["main.ts", "util.ts"],
+        added: [],
+        removed: [],
+        requiresFullGraph: true,
+      });
+      expect(await fsp.readFile(manifestPathFor(root), "utf8")).toBe(reopenedBaseline);
+    } finally {
+      await fsp.rm(root, { recursive: true, force: true });
+    }
+  });
+
   it("retries transient manifest write contention without warning after recovery", async () => {
     const root = await mkTmpDir("dg-manifest-retry-");
     const transientError = Object.assign(new Error("resource busy or locked"), {
