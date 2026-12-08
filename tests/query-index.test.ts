@@ -674,6 +674,141 @@ describe("persistent query index", () => {
     disposeSessionQueryIndex(reopenedSession);
   });
 
+  it("keeps the rows of a grouped declaration that grows into several search rows, and shrinks back, equal to a cold build in a warm sidecar and a reused memory session", async () => {
+    const root = await createRepo();
+    const file = path.join(root, "src", "grouped.ts");
+    const handlers = Array.from({ length: 40 }, (_, index) => `handler${index}`);
+    const small = [
+      'export const alphaHandler = () => "cedarOne",',
+      "  /** Names orbitalTally. */",
+      '  omegaHandler = () => "emberTwo";',
+      "",
+    ].join("\n");
+    // Forty more bindings take the statement past the search chunk budget, so it splits into pieces of its bindings.
+    const grown = [
+      'export const alphaHandler = () => "cedarOne",',
+      ...handlers.map(
+        (name) =>
+          `  ${name} = () => "${name} computes a value long enough for the statement to outgrow one search chunk",`,
+      ),
+      "  /** Names orbitalTally. */",
+      '  omegaHandler = () => "emberTwo";',
+      "",
+    ].join("\n");
+    await fs.writeFile(file, small);
+    // A binding of the same name in another file, which no change touches.
+    await fs.writeFile(path.join(root, "src", "decoy.ts"), 'export const omegaHandler = () => "emberTwo decoy";\n');
+    const queries = ["emberTwo", "orbitalTally", "omegaHandler", "handler39"];
+    const answersOf = async (session: AgentSession) => {
+      const answers: Array<[string, object]> = [];
+      for (const query of queries) answers.push([query, comparable(await search(session, root, query))]);
+      return answers;
+    };
+    const groupedHits = async (session: AgentSession, query: string) =>
+      (await search(session, root, query)).results
+        .filter((result) => result.kind === "chunk" && result.file === "src/grouped.ts")
+        .map((result) => [result.label, result.handle]);
+    const decoyOf = async (session: AgentSession) =>
+      (await search(session, root, "emberTwo")).results
+        .filter((result) => result.file === "src/decoy.ts")
+        .map((result) => [result.kind, result.label, result.handle]);
+    const warmSession = createSession(root);
+    const memorySession = createSession(root, "memory");
+    const decoy = await decoyOf(warmSession);
+    expect(decoy.length).toBeGreaterThan(0);
+    await answersOf(memorySession);
+    const warmSidecar = resolveQueryIndexPaths((await warmSession.loadProject()).index.cacheRootDir!).sidecar;
+    const rowsOf = (sidecar: string) =>
+      readSidecarChunks(sidecar)
+        .filter((row) => row.path === "src/grouped.ts")
+        .map((row) => [row.kind, row.name, row.start_line, row.end_line]);
+
+    // One row labeled by both names while the statement is small; pieces of its bindings, in order, once it is split.
+    const smallLabel = "alphaHandler, omegaHandler";
+    const smallRows = [["variable", smallLabel, 1, 3]];
+    const names = ["alphaHandler", ...handlers, "omegaHandler"];
+    const pieceNames = [names.slice(0, 13), names.slice(13, 25), names.slice(25, 37), names.slice(37)];
+    const grownRows = pieceNames.map((piece, index) => [
+      "variable",
+      piece.join(", "),
+      [1, 14, 26, 38][index],
+      [13, 25, 37, 43][index],
+    ]);
+    const states: Array<[string, () => Promise<void>, unknown[][], string[][]]> = [
+      [
+        "grow",
+        () => fs.writeFile(file, grown),
+        grownRows,
+        [[`${pieceNames[3]!.join(", ")} (src/grouped.ts)`, "chunk:src%2Fgrouped.ts:38"]],
+      ],
+      [
+        "shrink",
+        () => fs.writeFile(file, small),
+        smallRows,
+        [[`${smallLabel} (src/grouped.ts)`, "chunk:src%2Fgrouped.ts:1"]],
+      ],
+      [
+        "grow again",
+        () => fs.writeFile(file, grown),
+        grownRows,
+        [[`${pieceNames[3]!.join(", ")} (src/grouped.ts)`, "chunk:src%2Fgrouped.ts:38"]],
+      ],
+      ["delete", () => fs.rm(file), [], []],
+    ];
+    let last: Array<[string, object]> | undefined;
+    for (const [state, change, expectedRows, expectedHits] of states) {
+      await change();
+      warmSession.invalidate();
+      memorySession.invalidate();
+      // The session updates its open sidecar in memory and on disk.
+      const warm = await answersOf(warmSession);
+      expect((await warmSession.loadProject()).buildReport?.queryIndex, state).toMatchObject({
+        sidecarState: "updated",
+        filesRead: state === "delete" ? 0 : 1,
+      });
+      // The memory session, reused across the changes, updates its index too.
+      const memory = await answersOf(memorySession);
+
+      const coldCacheDir = await fs.mkdtemp(path.join(os.tmpdir(), "cg-query-cold-"));
+      roots.push(coldCacheDir);
+      const coldSession = createAgentSession({ root, buildOptions: { cache: "disk", cacheDir: coldCacheDir } });
+      sessions.push(coldSession);
+      const cold = await answersOf(coldSession);
+      const coldSidecar = resolveQueryIndexPaths((await coldSession.loadProject()).index.cacheRootDir!).sidecar;
+      expect(rowsOf(coldSidecar), `${state} rows`).toEqual(expectedRows);
+      expect(await groupedHits(coldSession, "emberTwo"), `${state} hit`).toEqual(expectedHits);
+      // The comment before the last binding lies in the same piece as that binding.
+      expect(await groupedHits(coldSession, "orbitalTally"), `${state} comment hit`).toEqual(expectedHits);
+      expect(await decoyOf(coldSession), `${state} decoy`).toEqual(decoy);
+      disposeSessionQueryIndex(coldSession);
+
+      expect(readSidecarChunks(warmSidecar), state).toEqual(readSidecarChunks(coldSidecar));
+      expect(warm, state).toEqual(cold);
+      expect(memory, state).toEqual(cold);
+      expect(await groupedHits(warmSession, "emberTwo"), `${state} warm hit`).toEqual(expectedHits);
+      if (state === "grow") {
+        // A new session reopens the sidecar from disk while the statement is split, without reading a file.
+        const splitSession = createSession(root);
+        expect(await answersOf(splitSession), state).toEqual(cold);
+        expect((await splitSession.loadProject()).buildReport?.queryIndex, state).toMatchObject({
+          sidecarState: "hit",
+          filesRead: 0,
+        });
+        disposeSessionQueryIndex(splitSession);
+      }
+      last = cold;
+    }
+    disposeSessionQueryIndex(warmSession);
+    // A new session reopens the warm sidecar from disk without reading a file and answers like the last cold build.
+    const reopenedSession = createSession(root);
+    expect(await answersOf(reopenedSession)).toEqual(last);
+    expect((await reopenedSession.loadProject()).buildReport?.queryIndex).toMatchObject({
+      sidecarState: "hit",
+      filesRead: 0,
+    });
+    disposeSessionQueryIndex(reopenedSession);
+  });
+
   it("searches a statement that binds several names as one chunk labeled by every name, with the comment inside it, after a disk reopen", async () => {
     const root = await createRepo();
     await fs.writeFile(
