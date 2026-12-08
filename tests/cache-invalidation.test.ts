@@ -73,6 +73,7 @@ import {
   readDetailedSidecarHeader,
 } from "./helpers/detailed-sidecar.js";
 import type { SymbolGraph } from "../src/graphs/symbol-graph.js";
+import { coldSnapshot, probeAnswers, snapshotOf, type ProbeSites, type ProbedAnswers } from "./helpers/warm-builds.js";
 
 /** Newest mtime under a file or directory, used to detect a `dist` build older than its sources. */
 async function newestMtimeMs(entry: string): Promise<number> {
@@ -158,6 +159,42 @@ function moduleForPath(index: ProjectIndex, filePath: string): ModuleIndex | und
   return Array.from(index.byFile.entries()).find(([file]) => fileIdentityKey(file) === identity)?.[1];
 }
 
+/** What consumers answer about `probe` in `index`, equal in a cold build of the same files. */
+async function consumersLikeCold(root: string, index: ProjectIndex, probe: ProbeSites): Promise<ProbedAnswers> {
+  const answers = await probeAnswers(root, await snapshotOf(root, index), probe);
+  expect(answers).toEqual(await probeAnswers(root, await coldSnapshot(root), probe));
+  return answers;
+}
+
+/** The call of `value` in `consumer`'s `use`, and each declaration of `value` among `declarations`, with a rename preview. */
+function valueProbe(consumer: string, declarations: readonly string[]): ProbeSites {
+  return {
+    uses: [{ file: consumer, line: 2, token: "value" }],
+    declarations: declarations.map((file) => ({ file, line: 1, token: "value" })),
+    rename: true,
+    newName: "renamed",
+    detail: true,
+  };
+}
+
+/**
+ * What consumers answer about `valueProbe(consumer, declarations)` once `consumer` binds `bound`, one of the
+ * `declarations`, or nothing: its import, call, and rename reach only the bound declaration, and every other
+ * declaration, the decoys among them, keeps only its own site.
+ */
+function valueAnswers(consumer: string, declarations: readonly string[], bound: string | null): ProbedAnswers {
+  const declaration = (file: string) => `${file}:1:17`;
+  const sitesOf = (file: string): string[] =>
+    file === bound ? [`${consumer}:1:10`, `${consumer}:2:32`, declaration(file)] : [declaration(file)];
+  return {
+    gotos: [bound === null ? "not_found" : declaration(bound)],
+    references: declarations.map((file) => ({ coverage: "complete", sites: sitesOf(file) })),
+    calls: bound === null ? [] : [`${consumer}:use -> ${bound}:value @${consumer}:2:32`],
+    renames: declarations.map((file) => ({ safe: true, sites: sitesOf(file), warnings: [] })),
+    uses: bound === null ? [] : [`${consumer}:use -> ${bound}:value @`],
+  };
+}
+
 function manifestPathFor(root: string): string {
   return path.join(root, ".codegraph", "cache", "index-v1", "manifest.json");
 }
@@ -196,20 +233,33 @@ describe("navigation package cache invalidation", () => {
       const oldFile = path.join(packageRoot, "src", "old.ts");
       const newFile = path.join(packageRoot, "src", "new.ts");
       const consumer = path.join(root, "consumer.ts");
+      const decoyFile = path.join(root, "decoy.ts");
       const cache = mode === "incremental" ? "disk" : mode;
       const build = mode === "incremental" ? buildProjectIndexIncremental : buildProjectIndex;
       await fsp.mkdir(path.dirname(oldFile), { recursive: true });
       await fsp.writeFile(path.join(root, "package.json"), '{"private":true,"workspaces":["packages/*"]}', "utf8");
-      await fsp.writeFile(oldFile, "export const value = 1;\n", "utf8");
-      await fsp.writeFile(newFile, "export const value = 2;\n", "utf8");
+      await fsp.writeFile(oldFile, "export function value() { return 1; }\n", "utf8");
+      await fsp.writeFile(newFile, "export function value() { return 2; }\n", "utf8");
+      // A same-named declaration that no package export reaches.
+      await fsp.writeFile(decoyFile, "export function value() { return 3; }\n", "utf8");
       const firstExports = '{"name":"pkg","exports":{".":"./src/old.ts"}}';
       const secondExports = '{"name":"pkg","exports":{".":"./src/new.ts"}}';
       expect(secondExports.length).toBe(firstExports.length);
       await fsp.writeFile(packageJson, firstExports, "utf8");
-      await fsp.writeFile(consumer, 'import { value } from "pkg";\nexport const use = value;\n', "utf8");
+      await fsp.writeFile(
+        consumer,
+        'import { value } from "pkg";\nexport function use() { return value(); }\n',
+        "utf8",
+      );
       try {
+        const real = await fsp.realpath(root);
         const first = await build(root, { cache, threads: 1 });
         expect(moduleForPath(first, consumer)?.imports.map((entry) => entry.resolved)).toEqual([normalize(oldFile)]);
+        const declarations = ["packages/pkg/src/old.ts", "packages/pkg/src/new.ts", "decoy.ts"];
+        const probe = valueProbe("consumer.ts", declarations);
+        expect(await consumersLikeCold(real, first, probe)).toEqual(
+          valueAnswers("consumer.ts", declarations, "packages/pkg/src/old.ts"),
+        );
         const packageStat = await fsp.stat(packageJson);
         await fsp.writeFile(packageJson, secondExports, "utf8");
         await fsp.utimes(packageJson, packageStat.atime, packageStat.mtime);
@@ -218,10 +268,15 @@ describe("navigation package cache invalidation", () => {
         expect(second.graph.edges.filter((edge) => edge.from === normalize(consumer)).map((edge) => edge.to)).toEqual([
           { type: "file", path: normalize(newFile) },
         ]);
+        const newAnswers = valueAnswers("consumer.ts", declarations, "packages/pkg/src/new.ts");
+        expect(await consumersLikeCold(real, second, probe)).toEqual(newAnswers);
+        // A later process reads the disk cache alone.
+        if (mode !== "memory") buildCache.clearMemoryCache();
         const report: BuildReport = { timings: {} };
-        await build(root, { cache, threads: 1, report });
+        const reopened = await build(root, { cache, threads: 1, report });
         if (mode === "incremental") expect(report.files?.parsed).toBe(0);
-        else if (cache !== "off") expect(report.cache?.hits).toBe(3);
+        else if (cache !== "off") expect(report.cache?.hits).toBe(4);
+        expect(await consumersLikeCold(real, reopened, probe)).toEqual(newAnswers);
       } finally {
         buildCache.clearMemoryCache();
         await fsp.rm(root, { recursive: true, force: true });
@@ -3244,12 +3299,22 @@ describe("Cache invalidation and strict hashing", () => {
       const first = path.join(root, "one", "foo.ts");
       const second = path.join(root, "two", "foo.ts");
       const third = path.join(root, "two", "bar.ts");
+      const decoy = path.join(root, "three", "foo.ts");
       const cache = mode === "incremental" ? "disk" : mode;
       const build = mode === "incremental" ? buildProjectIndexIncremental : buildProjectIndex;
       try {
-        for (const file of [main, first, second, third]) await fsp.mkdir(path.dirname(file), { recursive: true });
-        await fsp.writeFile(main, 'import { value } from "target";\nexport { value };\n');
-        for (const file of [first, second, third]) await fsp.writeFile(file, "export const value = 1;\n");
+        for (const file of [main, first, second, third, decoy])
+          await fsp.mkdir(path.dirname(file), { recursive: true });
+        await fsp.writeFile(main, 'import { value } from "target";\nexport function use() { return value(); }\n');
+        // `three/foo.ts` is a same-named declaration that no `paths` entry reaches.
+        for (const [file, result] of [
+          [first, 1],
+          [second, 2],
+          [third, 3],
+          [decoy, 4],
+        ] as const) {
+          await fsp.writeFile(file, `export function value() { return ${result}; }\n`);
+        }
         await fsp.writeFile(path.join(root, "app", "tsconfig.json"), '{"extends":"../resolver-options.json"}');
         const update = async (baseUrl: string, target: string) =>
           await fsp.writeFile(config, JSON.stringify({ compilerOptions: { baseUrl, paths: { target: [target] } } }));
@@ -3257,25 +3322,118 @@ describe("Cache invalidation and strict hashing", () => {
           imports: moduleForPath(index, main)?.imports.map((entry) => entry.resolved),
           edges: index.graph.edges.filter((edge) => edge.from === normalize(main)).map((edge) => edge.to),
         });
+        const real = await fsp.realpath(root);
+        const declarations = ["one/foo.ts", "two/foo.ts", "two/bar.ts", "three/foo.ts"];
+        const probe = valueProbe("app/main.ts", declarations);
         await update("./one", "foo.ts");
-        expect(targets(await build(root, { cache, threads: 1 }))).toEqual({
+        const seeded = await build(root, { cache, threads: 1 });
+        expect(targets(seeded)).toEqual({
           imports: [normalize(first)],
           edges: [{ type: "file", path: normalize(first) }],
         });
-        for (const [baseUrl, target, expected] of [
-          ["./two", "foo.ts", second],
-          ["./two", "bar.ts", third],
-        ]) {
+        expect(await consumersLikeCold(real, seeded, probe)).toEqual(
+          valueAnswers("app/main.ts", declarations, "one/foo.ts"),
+        );
+        for (const [baseUrl, target, expected, bound] of [
+          ["./two", "foo.ts", second, "two/foo.ts"],
+          ["./two", "bar.ts", third, "two/bar.ts"],
+        ] as const) {
           await update(baseUrl, target);
-          expect(targets(await build(root, { cache, threads: 1 }))).toEqual({
+          const rebuilt = await build(root, { cache, threads: 1 });
+          expect(targets(rebuilt)).toEqual({
             imports: [normalize(expected)],
             edges: [{ type: "file", path: normalize(expected) }],
           });
+          const answers = valueAnswers("app/main.ts", declarations, bound);
+          expect(await consumersLikeCold(real, rebuilt, probe)).toEqual(answers);
+          // A later process reads the disk cache alone.
+          if (mode !== "memory") buildCache.clearMemoryCache();
+          expect(await consumersLikeCold(real, await build(root, { cache, threads: 1 }), probe)).toEqual(answers);
         }
         const report: BuildReport = { timings: {} };
         await build(root, { cache, threads: 1, report });
         if (mode === "incremental") expect(report.files?.parsed).toBe(0);
-        else expect(report.cache?.hits).toBe(4);
+        else expect(report.cache?.hits).toBe(5);
+      } finally {
+        buildCache.clearMemoryCache();
+        await fsp.rm(root, { recursive: true, force: true });
+      }
+    },
+  );
+
+  it.each(["memory", "disk", "incremental"] as const)(
+    "drops, restores, and loses the declaration of a tsconfig paths mapping with exact consumer answers like a cold build (%s)",
+    async (mode) => {
+      const root = await fsp.realpath(await mkTmpDir("dg-tsconfig-mapping-cache-"));
+      const cache = mode === "incremental" ? "disk" : mode;
+      const build = mode === "incremental" ? buildProjectIndexIncremental : buildProjectIndex;
+      const tsconfig = (mapped: boolean) =>
+        JSON.stringify({ compilerOptions: { baseUrl: ".", ...(mapped ? { paths: { "@lib/*": ["lib/*"] } } : {}) } });
+      const declaration = "export function value() { return 1; }\n";
+      try {
+        for (const [file, text] of Object.entries({
+          "tsconfig.json": tsconfig(true),
+          "app/main.ts": 'import { value } from "@lib/thing";\nexport function use() { return value(); }\n',
+          "lib/thing.ts": declaration,
+          // A same-named declaration that the mapping does not reach.
+          "other/thing.ts": declaration,
+        })) {
+          await fsp.mkdir(path.dirname(path.join(root, file)), { recursive: true });
+          await fsp.writeFile(path.join(root, file), text);
+        }
+        const both = ["lib/thing.ts", "other/thing.ts"];
+        const steps = [
+          { name: "seed", change: async () => {}, declarations: both, bound: "lib/thing.ts" },
+          {
+            name: "remove the mapping",
+            change: () => fsp.writeFile(path.join(root, "tsconfig.json"), tsconfig(false)),
+            declarations: both,
+            bound: null,
+          },
+          {
+            name: "restore the mapping",
+            change: () => fsp.writeFile(path.join(root, "tsconfig.json"), tsconfig(true)),
+            declarations: both,
+            bound: "lib/thing.ts",
+          },
+          {
+            name: "remove the mapping again",
+            change: () => fsp.writeFile(path.join(root, "tsconfig.json"), tsconfig(false)),
+            declarations: both,
+            bound: null,
+          },
+          {
+            name: "delete the declaration while the mapping is removed",
+            change: () => fsp.writeFile(path.join(root, "lib/thing.ts"), "export function other() { return 2; }\n"),
+            declarations: ["other/thing.ts"],
+            bound: null,
+          },
+          {
+            name: "restore the mapping while the declaration is gone",
+            change: () => fsp.writeFile(path.join(root, "tsconfig.json"), tsconfig(true)),
+            declarations: ["other/thing.ts"],
+            bound: null,
+          },
+          {
+            name: "restore the declaration",
+            change: () => fsp.writeFile(path.join(root, "lib/thing.ts"), declaration),
+            declarations: both,
+            bound: "lib/thing.ts",
+          },
+        ] as const;
+        for (const step of steps) {
+          await step.change();
+          const probe = valueProbe("app/main.ts", step.declarations);
+          const expected = valueAnswers("app/main.ts", step.declarations, step.bound);
+          const warm = await build(root, { cache, threads: 1 });
+          expect(await consumersLikeCold(root, warm, probe), step.name).toEqual(expected);
+          if (mode !== "memory") {
+            // A later process reads the disk cache alone.
+            buildCache.clearMemoryCache();
+            const reopened = await build(root, { cache, threads: 1 });
+            expect(await consumersLikeCold(root, reopened, probe), `${step.name}, reopened`).toEqual(expected);
+          }
+        }
       } finally {
         buildCache.clearMemoryCache();
         await fsp.rm(root, { recursive: true, force: true });

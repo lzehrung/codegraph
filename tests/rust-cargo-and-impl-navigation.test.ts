@@ -1,4 +1,4 @@
-import { mkdir, mkdtemp, rm, symlink, writeFile } from "node:fs/promises";
+import { mkdir, mkdtemp, realpath, rm, symlink, writeFile } from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
 import { describe, expect, it } from "vitest";
@@ -12,6 +12,8 @@ import {
 } from "../src/index.js";
 import { fileIdentityKey } from "../src/util/paths.js";
 import { isSymlinkUnavailable } from "./helpers/filesystem.js";
+import { clearMemoryCache } from "../src/indexer/build-cache.js";
+import { coldSnapshot, probeAnswers, snapshotOf, type ProbedAnswers, type ProbeSites } from "./helpers/warm-builds.js";
 
 /** File identity of an import target, or the external specifier when it did not resolve to a file. */
 function resolvedFileKey(resolved: string | { external: string } | undefined): string | undefined {
@@ -29,6 +31,36 @@ async function writeFixture(root: string, files: Record<string, string>): Promis
 
 function columnOf(line: string, token: string, last = false): number {
   return (last ? line.lastIndexOf(token) : line.indexOf(token)) + 1;
+}
+
+/** Where each use of `greet` in `b/src/main.rs` sits: its `use` and its call. */
+const GREET_USES = ["b/src/main.rs:1:14", "b/src/main.rs:2:13"];
+
+/** The call of `greet` in `b/src/main.rs`, and each declaration of `greet` among `declarations`, with a rename preview. */
+function greetProbe(declarations: readonly string[]): ProbeSites {
+  return {
+    uses: [{ file: "b/src/main.rs", line: 2, token: "greet" }],
+    declarations: declarations.map((file) => ({ file, line: 1, token: "greet" })),
+    rename: true,
+    newName: "salute",
+    detail: true,
+  };
+}
+
+/**
+ * What consumers answer about `greetProbe(declarations)` once the use binds `bound`, one of the `declarations`, or
+ * nothing: its use and call are references of `bound` alone, its call is the one `calls` edge, and renaming `bound`
+ * edits them with its declaration. Every other declaration, the decoys among them, keeps only its own site.
+ */
+function greetAnswers(declarations: readonly string[], bound: string | null): ProbedAnswers {
+  const sitesOf = (file: string): string[] => (file === bound ? [`${file}:1:8`, ...GREET_USES] : [`${file}:1:8`]);
+  return {
+    gotos: [bound === null ? "not_found" : `${bound}:1:8`],
+    references: declarations.map((file) => ({ coverage: "complete", sites: sitesOf(file) })),
+    calls: bound === null ? [] : [`b/src/main.rs:main -> ${bound}:greet @b/src/main.rs:2:13`],
+    renames: declarations.map((file) => ({ safe: true, sites: sitesOf(file), warnings: [] })),
+    uses: bound === null ? [] : [`b/src/main.rs:main -> ${bound}:greet @`],
+  };
 }
 
 /** Symbol node id the detailed graph derives from a declaration name token. */
@@ -68,6 +100,87 @@ describe("Rust Cargo manifests are resolution inputs for the warm cache", () => 
       await rm(root, { recursive: true, force: true });
     }
   });
+  it.each(["memory", "disk"] as const)(
+    "drops, restores, and loses a path dependency's declaration with exact consumer answers like a cold build (%s)",
+    async (cache) => {
+      const root = await realpath(await mkdtemp(path.join(os.tmpdir(), "cg-cargo-mapping-")));
+      try {
+        const dependent = (dependency: boolean): string =>
+          '[package]\nname = "crate_b"\nversion = "0.1.0"\n[dependencies]\n' +
+          (dependency ? 'crate_a = { path = "../a" }\n' : "");
+        const greeter = "pub fn greet() {}\n";
+        await writeFixture(root, {
+          "a/Cargo.toml": '[package]\nname = "crate_a"\nversion = "0.1.0"\n',
+          "a/src/lib.rs": greeter,
+          // A same-named declaration of a crate that nothing depends on.
+          "c/Cargo.toml": '[package]\nname = "crate_c"\nversion = "0.1.0"\n',
+          "c/src/lib.rs": greeter,
+          "b/Cargo.toml": dependent(true),
+          "b/src/main.rs": "use crate_a::greet;\nfn main() { greet(); }\n",
+        });
+        const both = ["a/src/lib.rs", "c/src/lib.rs"];
+        const steps = [
+          { name: "seed", change: async () => {}, declarations: both, bound: "a/src/lib.rs" },
+          {
+            name: "remove the dependency",
+            change: () => writeFile(path.join(root, "b/Cargo.toml"), dependent(false)),
+            declarations: both,
+            bound: null,
+          },
+          {
+            name: "restore the dependency",
+            change: () => writeFile(path.join(root, "b/Cargo.toml"), dependent(true)),
+            declarations: both,
+            bound: "a/src/lib.rs",
+          },
+          {
+            name: "remove the dependency again",
+            change: () => writeFile(path.join(root, "b/Cargo.toml"), dependent(false)),
+            declarations: both,
+            bound: null,
+          },
+          {
+            name: "delete the declaration while the dependency is removed",
+            change: () => writeFile(path.join(root, "a/src/lib.rs"), "pub fn other() {}\n"),
+            declarations: ["c/src/lib.rs"],
+            bound: null,
+          },
+          {
+            name: "restore the dependency while the declaration is gone",
+            change: () => writeFile(path.join(root, "b/Cargo.toml"), dependent(true)),
+            declarations: ["c/src/lib.rs"],
+            bound: null,
+          },
+          {
+            name: "restore the declaration",
+            change: () => writeFile(path.join(root, "a/src/lib.rs"), greeter),
+            declarations: both,
+            bound: "a/src/lib.rs",
+          },
+        ] as const;
+        for (const step of steps) {
+          await step.change();
+          const probe = greetProbe(step.declarations);
+          const expected = greetAnswers(step.declarations, step.bound);
+          const warm = await buildProjectIndexIncremental(root, { cache, threads: 1 });
+          const answers = await probeAnswers(root, await snapshotOf(root, warm), probe);
+          expect(answers, step.name).toEqual(await probeAnswers(root, await coldSnapshot(root), probe));
+          expect(answers, step.name).toEqual(expected);
+          if (cache === "disk") {
+            // A later process reads the disk cache alone.
+            clearMemoryCache();
+            const reopened = await buildProjectIndexIncremental(root, { cache, threads: 1 });
+            expect(await probeAnswers(root, await snapshotOf(root, reopened), probe), `${step.name}, reopened`).toEqual(
+              expected,
+            );
+          }
+        }
+      } finally {
+        clearMemoryCache();
+        await rm(root, { recursive: true, force: true });
+      }
+    },
+  );
   it("revalidates [lib].path on a warm build without falling back to src/lib.rs", async () => {
     const root = await mkdtemp(path.join(os.tmpdir(), "cg-cargo-libpath-warm-"));
     try {
@@ -90,6 +203,12 @@ describe("Rust Cargo manifests are resolution inputs for the warm cache", () => 
       if (before.status === "ok") {
         expect(fileIdentityKey(before.definition.file)).toBe(fileIdentityKey(path.join(root, "a/src/core.rs")));
       }
+      const real = await realpath(root);
+      const declarations = ["a/src/core.rs", "a/src/other.rs", "a/src/lib.rs"];
+      const probe = greetProbe(declarations);
+      expect(await probeAnswers(real, await snapshotOf(real, first), probe)).toEqual(
+        greetAnswers(declarations, "a/src/core.rs"),
+      );
 
       await writeFile(path.join(root, "a/Cargo.toml"), manifest("other"));
       const warm = await buildProjectIndexIncremental(root, { cache: "disk" });
@@ -108,9 +227,20 @@ describe("Rust Cargo manifests are resolution inputs for the warm cache", () => 
           ]);
         }
       }
+      // What consumers of the new target see, in the warm build and in one that reads the disk cache alone: the old
+      // target and the `src/lib.rs` decoy keep only their own declarations.
+      const answers = greetAnswers(declarations, "a/src/other.rs");
+      expect(await probeAnswers(real, await snapshotOf(real, warm), probe)).toEqual(answers);
+      expect(await probeAnswers(real, await coldSnapshot(real), probe)).toEqual(answers);
+      clearMemoryCache();
+      const reopened = await buildProjectIndexIncremental(root, { cache: "disk" });
+      expect(await probeAnswers(real, await snapshotOf(real, reopened), probe)).toEqual(answers);
       await writeFile(path.join(root, "a/Cargo.toml"), manifest("missing"));
       const missing = await buildProjectIndexIncremental(root, { cache: "disk" });
       expect((await goToDefinition(missing, request)).status).toBe("not_found");
+      const unbound = greetAnswers(declarations, null);
+      expect(await probeAnswers(real, await snapshotOf(real, missing), probe)).toEqual(unbound);
+      expect(await probeAnswers(real, await coldSnapshot(real), probe)).toEqual(unbound);
     } finally {
       await rm(root, { recursive: true, force: true });
     }

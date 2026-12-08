@@ -5,6 +5,7 @@ import path from "node:path";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { createAgentSession, type AgentProjectSnapshot } from "../src/agent/session.js";
 import {
+  buildGraphDelta,
   buildProjectIndexFromFiles,
   buildProjectIndexIncremental,
   findReferences,
@@ -895,6 +896,106 @@ function rootComposerAnswers(bound: string): Partial<ConsumerAnswers> {
   };
 }
 
+const replacedLibrary = (target: string): string =>
+  `${goMod("example.com/workspace")}\nrequire example.com/lib v0.0.0\nreplace example.com/lib => ../${target}\n`;
+
+const NESTED_OLD = "deploy/old/Gadget.php";
+const NESTED_NEW = "deploy/new/Gadget.php";
+const NESTED_OWN = "nested/isolated/own/Gadget.php";
+const NESTED_TARGETS = [NESTED_OLD, NESTED_NEW, NESTED_OWN];
+const NESTED_VIEWS = ["nested/one.inc", "nested/two.inc", "nested/isolated/view.php"];
+// A nested composer.json maps the prefix of two importers, one with a mapped extension, to the old target; a decoy
+// importer below it has a composer.json of its own that maps the same prefix to its own class.
+const NESTED_FILES = {
+  "nested/composer.json": composer("Lib", "../deploy/old/"),
+  "nested/one.inc": gadgetUse("One"),
+  "nested/two.inc": gadgetUse("Two"),
+  "nested/isolated/composer.json": composer("Lib", "own/"),
+  "nested/isolated/view.php": gadgetUse("Isolated"),
+  [NESTED_OLD]: gadget("Lib", 1),
+  [NESTED_NEW]: gadget("Lib", 2),
+  [NESTED_OWN]: gadget("Lib", 3),
+};
+
+/** The importers the nested composer.json governs bind `target`; the isolated view keeps its own class. */
+const nestedBinding = (target: string): Record<string, string> => ({
+  "nested/one.inc": target,
+  "nested/two.inc": target,
+  "nested/isolated/view.php": NESTED_OWN,
+});
+
+/** Each view's static call and constructor, and the method and class of each target of `Lib\Gadget`, with a rename. */
+function gadgetProbe(views: readonly string[], targets: readonly string[]): ProbeSites {
+  return {
+    uses: views.flatMap((file) => [ping(file, 4), newGadget(file)]),
+    declarations: targets.flatMap((file) => [ping(file, 3), gadgetClass(file)]),
+    rename: true,
+    newName: "Renamed",
+    detail: true,
+  };
+}
+const NESTED_PROBE = gadgetProbe(NESTED_VIEWS, NESTED_TARGETS);
+
+/** Where go-to-definition lands from the static call and the constructor of each view, as `file:line`. */
+function gadgetGotos(views: readonly string[], binding: Readonly<Record<string, string>>): string[] {
+  return views.flatMap((view) => {
+    const target = binding[view];
+    return target ? [`${target}:3`, `${target}:3`] : ["not_found", "not_found"];
+  });
+}
+
+/**
+ * What consumers answer about `gadgetProbe(views, targets)` once each view in `binding` binds its target and the
+ * others, hidden by an ignore file, are not in the project. A bound view's import, alias, call, and constructor
+ * reference its class, its call references the method, its constructor instantiates the class, and renaming the class
+ * edits only the import: the alias keeps its name.
+ */
+function gadgetAnswers(
+  targets: readonly string[],
+  views: readonly string[],
+  binding: Readonly<Record<string, string>>,
+): Partial<ConsumerAnswers> {
+  const bound = views.filter((view) => binding[view]);
+  const viewsOf = (target: string): string[] => bound.filter((view) => binding[view] === target);
+  const methodSites = (target: string): string[] =>
+    [`${target}:3:39`, ...viewsOf(target).map((view) => `${view}:4:39`)].sort();
+  const classSites = (target: string): string[] =>
+    [
+      `${target}:3:7`,
+      ...viewsOf(target).flatMap((view) => ["3:19", "3:9", "4:26", "5:32"].map((at) => `${view}:${at}`)),
+    ].sort();
+  const importSites = (target: string): string[] =>
+    [`${target}:3:7`, ...viewsOf(target).map((view) => `${view}:3:9`)].sort();
+  return {
+    references: targets.flatMap((target) => [
+      { coverage: "complete", sites: methodSites(target) },
+      { coverage: "complete", sites: classSites(target) },
+    ]),
+    calls: bound.map((view) => `${view}:view -> ${binding[view]}:ping @${view}:4:39`).sort(),
+    renames: targets.flatMap((target) => [
+      { safe: true, sites: methodSites(target), warnings: [] },
+      { safe: true, sites: importSites(target), warnings: [] },
+    ]),
+    instantiates: bound.map((view) => `${view}:create -> ${binding[view]}:Gadget @${view}:5:32`).sort(),
+  };
+}
+
+/** A change to the project and what consumers answer after it, once each view in `binding` binds its target. */
+function gadgetStep(
+  name: string,
+  change: { write?: Record<string, string>; remove?: readonly string[] },
+  binding: Readonly<Record<string, string>>,
+  withPublic = false,
+): ConsumerStep {
+  const views = withPublic ? ["public/view.php", ...NESTED_VIEWS] : NESTED_VIEWS;
+  return {
+    name,
+    ...change,
+    gotos: gadgetGotos(views, binding),
+    expected: gadgetAnswers(NESTED_TARGETS, views, binding),
+  };
+}
+
 const CONSUMER_CASES: readonly ConsumerCase[] = [
   {
     language: "PHP",
@@ -1100,6 +1201,99 @@ const CONSUMER_CASES: readonly ConsumerCase[] = [
       },
     ],
   },
+  {
+    // One update that hides one mapped importer and points the prefix, which both of them read, at the other target.
+    language: "PHP hide and remap",
+    discovery: "git untracked",
+    options: COMPOSER_OPTIONS,
+    files: NESTED_FILES,
+    probe: NESTED_PROBE,
+    steps: [
+      gadgetStep("seed", {}, nestedBinding(NESTED_OLD)),
+      gadgetStep(
+        "hide one importer and point the prefix at its other target",
+        { write: { "nested/composer.json": composer("Lib", "../deploy/new/"), ".gitignore": "nested/one.inc\n" } },
+        { "nested/two.inc": NESTED_NEW, "nested/isolated/view.php": NESTED_OWN },
+      ),
+      gadgetStep("show it", { remove: [".gitignore"] }, nestedBinding(NESTED_NEW)),
+      gadgetStep(
+        "hide both importers and point the prefix back",
+        { write: { "nested/composer.json": composer("Lib", "../deploy/old/"), ".gitignore": "nested/*.inc\n" } },
+        { "nested/isolated/view.php": NESTED_OWN },
+      ),
+      gadgetStep("show both", { remove: [".gitignore"] }, nestedBinding(NESTED_OLD)),
+    ],
+  },
+  {
+    // Deleting the nested composer.json hands its importers to the root composer.json, which maps the same prefix to
+    // the other target. The isolated decoy keeps its own composer.json.
+    language: "PHP nested delete",
+    discovery: "git untracked",
+    options: COMPOSER_OPTIONS,
+    files: {
+      ...NESTED_FILES,
+      "composer.json": composer("Lib", "deploy/new/"),
+      "public/view.php": gadgetUse("Public"),
+    },
+    probe: gadgetProbe(["public/view.php", ...NESTED_VIEWS], NESTED_TARGETS),
+    steps: [
+      gadgetStep("seed", {}, { "public/view.php": NESTED_NEW, ...nestedBinding(NESTED_OLD) }, true),
+      gadgetStep(
+        "delete the nested composer.json",
+        { remove: ["nested/composer.json"] },
+        { "public/view.php": NESTED_NEW, ...nestedBinding(NESTED_NEW) },
+        true,
+      ),
+      gadgetStep(
+        "restore it",
+        { write: { "nested/composer.json": composer("Lib", "../deploy/old/") } },
+        { "public/view.php": NESTED_NEW, ...nestedBinding(NESTED_OLD) },
+        true,
+      ),
+    ],
+  },
+  {
+    // An ordinary edit of the replace directive that points a module path at another module.
+    language: "Go replace",
+    discovery: "git tracked",
+    files: {
+      "ws/app/go.mod": replacedLibrary("alpha"),
+      "ws/app/main.go":
+        'package main\n\nimport calc "example.com/lib/calc"\n\nfunc Run() int { return calc.Add(1, 2) }\n',
+      "ws/alpha/go.mod": goMod("example.com/lib"),
+      "ws/alpha/calc/add.go": goAdd(1),
+      "ws/bravo/go.mod": goMod("example.com/lib"),
+      "ws/bravo/calc/add.go": goAdd(2),
+      "ws/other/go.mod": goMod("example.com/other"),
+      "ws/other/calc/add.go": goAdd(3),
+    },
+    probe: {
+      uses: [{ file: "ws/app/main.go", line: 5, token: "Add" }],
+      declarations: ["alpha", "bravo", "other"].map((module) => ({
+        file: `ws/${module}/calc/add.go`,
+        line: 3,
+        token: "Add",
+      })),
+      rename: true,
+      newName: "Plus",
+      detail: true,
+    },
+    steps: [
+      { name: "seed", gotos: ["ws/alpha/calc/add.go:3"], expected: workspaceAnswers("alpha") },
+      {
+        name: "point the replace directive at bravo",
+        write: { "ws/app/go.mod": replacedLibrary("bravo") },
+        gotos: ["ws/bravo/calc/add.go:3"],
+        expected: workspaceAnswers("bravo"),
+      },
+      {
+        name: "point it back at alpha",
+        write: { "ws/app/go.mod": replacedLibrary("alpha") },
+        gotos: ["ws/alpha/calc/add.go:3"],
+        expected: workspaceAnswers("alpha"),
+      },
+    ],
+  },
 ];
 
 /** Each warm build of a project built with `options`, as the snapshot consumers read, and an agent session's own. */
@@ -1154,6 +1348,101 @@ describe("consumers answer like a cold build once a manifest changes", () => {
   }
 });
 
+describe("a manifest edited without a change to its size or modification time, against a saved detailed graph", () => {
+  const CASES = [
+    {
+      language: "PHP",
+      files: NESTED_FILES,
+      options: COMPOSER_OPTIONS,
+      probe: NESTED_PROBE,
+      manifest: "nested/composer.json",
+      editedBytes: composer("Lib", "../deploy/new/"),
+      seeded: {
+        gotos: gadgetGotos(NESTED_VIEWS, nestedBinding(NESTED_OLD)),
+        answers: gadgetAnswers(NESTED_TARGETS, NESTED_VIEWS, nestedBinding(NESTED_OLD)),
+      },
+      edited: {
+        gotos: gadgetGotos(NESTED_VIEWS, nestedBinding(NESTED_NEW)),
+        answers: gadgetAnswers(NESTED_TARGETS, NESTED_VIEWS, nestedBinding(NESTED_NEW)),
+      },
+    },
+    {
+      language: "Go",
+      files: consumerCase("Go").files,
+      options: {},
+      probe: consumerCase("Go").probe,
+      manifest: "ws/go.work",
+      editedBytes: goWorkspace("bravo"),
+      seeded: { gotos: ["ws/alpha/calc/add.go:3"], answers: workspaceAnswers("alpha") },
+      edited: { gotos: ["ws/bravo/calc/add.go:3"], answers: workspaceAnswers("bravo") },
+    },
+  ] as const;
+
+  it.each(CASES)(
+    "serves no saved graph of the old manifest once strict signatures show the edit ($language)",
+    async ({ files, options, probe, manifest, editedBytes, seeded, edited }) => {
+      const root = await createProject(files, "no git");
+      for (const file of Object.keys(files)) await fsp.utimes(path.join(root, file), STAMP, STAMP);
+      const settings: BuildOptions = { ...SETTINGS, ...options, cache: "disk", cacheStrict: true };
+      const load = async () =>
+        await createAgentSession({ root, buildOptions: settings }).loadProject({ symbolGraph: "eager" });
+      const expectAnswers = async (
+        step: string,
+        snapshot: AgentProjectSnapshot,
+        expected: { gotos: readonly string[]; answers: Partial<ConsumerAnswers> },
+      ) => {
+        const answers = await consumerAnswers(root, snapshot, probe);
+        expect(answers, step).toEqual(await consumerAnswers(root, await coldSnapshot(root, settings), probe));
+        expect(answers.gotos.map(gotoLine), step).toEqual(expected.gotos);
+        expect(answers, step).toMatchObject(expected.answers);
+      };
+      await expectAnswers("seed", await load(), seeded);
+      const savedGraph = await fsp.readFile(detailedSidecarPath(root));
+
+      // The edit has the size and modification time that the manifest had when the graph was saved.
+      const manifestPath = path.join(root, manifest);
+      const before = await fsp.stat(manifestPath);
+      await fsp.writeFile(manifestPath, editedBytes);
+      await fsp.utimes(manifestPath, STAMP, STAMP);
+      const after = await fsp.stat(manifestPath);
+      expect([after.size, after.mtimeMs]).toEqual([before.size, before.mtimeMs]);
+
+      const named = { files: [manifestPath] };
+      expect(await buildGraphDelta(root, { ...settings, ...named })).toStrictEqual({
+        changedFiles: [manifest],
+        added: [],
+        removed: [],
+        requiresFullGraph: true,
+      });
+      // The update does not rewrite the saved graph; a later process must not accept it for the edited manifest.
+      expect(await fsp.readFile(detailedSidecarPath(root))).toEqual(savedGraph);
+      clearMemoryCache();
+      const builds = spyOnDetailedGraphBuilds();
+      const reloaded = await load();
+      expect(builds, "the later process builds the detailed graph again").toHaveBeenCalledTimes(1);
+      await expectAnswers("after the edit, in a later process", reloaded, edited);
+      const rebuiltGraph = await fsp.readFile(detailedSidecarPath(root));
+      expect(rebuiltGraph).not.toEqual(savedGraph);
+
+      // The same bytes again with the same stat: nothing changed, and the graph the process saved stays valid.
+      await fsp.writeFile(manifestPath, editedBytes);
+      await fsp.utimes(manifestPath, STAMP, STAMP);
+      expect(await buildGraphDelta(root, { ...settings, ...named })).toStrictEqual({
+        changedFiles: [manifest],
+        added: [],
+        removed: [],
+      });
+      expect(await fsp.readFile(detailedSidecarPath(root))).toEqual(rebuiltGraph);
+      clearMemoryCache();
+      builds.mockClear();
+      const reread = await load();
+      expect(builds, "the later process reads the saved graph").not.toHaveBeenCalled();
+      await expectAnswers("after the same bytes, in a later process", reread, edited);
+      expect(await fsp.readFile(detailedSidecarPath(root))).toEqual(rebuiltGraph);
+    },
+  );
+});
+
 /** Whether a path that differs only in letter case names the same file here, as on the default Windows and macOS volumes. */
 const CASE_INSENSITIVE_FILE_SYSTEM = (() => {
   const directory = fs.mkdtempSync(path.join(os.tmpdir(), "cg-scope-case-probe-"));
@@ -1192,9 +1481,6 @@ type MixedCaseList = {
   probe: ProbeSites;
   steps: readonly ListedStep[];
 };
-
-const replacedLibrary = (target: string): string =>
-  `${goMod("example.com/workspace")}\nrequire example.com/lib v0.0.0\nreplace example.com/lib => ../${target}\n`;
 
 /** The files and sites of the consumer case of `language`. */
 function consumerCase(language: string): ConsumerCase {
