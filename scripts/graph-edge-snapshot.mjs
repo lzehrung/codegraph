@@ -35,6 +35,7 @@ function usage() {
     "",
     "Options:",
     `  --dir <path>  Snapshot directory (default: ${DEFAULT_SNAPSHOT_DIR})`,
+    "  --dist <path> Read an already-built dist directory (for base/head comparisons); never rebuilds it",
     "  --check       Verify the committed snapshot is current; do not write",
     "  --help, -h    Show this help",
   ].join("\n");
@@ -47,7 +48,7 @@ function readValue(argv, index, flag) {
 }
 
 function parseArgs(argv) {
-  const options = { snapshotDir: DEFAULT_SNAPSHOT_DIR, check: false, help: false };
+  const options = { snapshotDir: DEFAULT_SNAPSHOT_DIR, dist: undefined, check: false, help: false };
   let index = 0;
   while (index < argv.length) {
     const arg = argv[index];
@@ -56,6 +57,9 @@ function parseArgs(argv) {
       index += 1;
     } else if (arg === "--dir") {
       options.snapshotDir = readValue(argv, index, arg);
+      index += 2;
+    } else if (arg === "--dist") {
+      options.dist = readValue(argv, index, arg);
       index += 2;
     } else if (arg === "--check") {
       options.check = true;
@@ -67,10 +71,16 @@ function parseArgs(argv) {
   return options;
 }
 
-async function loadCodegraph() {
-  const distEntry = path.join(rootDir, "dist", "index.js");
-  const symbolGraphEntry = path.join(rootDir, "dist", "graphs", "symbol-graph.js");
+// An explicit --dist reads another built checkout against these fixtures, so base and head builds see the same
+// input bytes.
+async function loadCodegraph(distDirectory, explicitDist) {
+  const distEntry = path.join(distDirectory, "index.js");
+  const symbolGraphEntry = path.join(distDirectory, "graphs", "symbol-graph.js");
   if (!fs.existsSync(distEntry) || !fs.existsSync(symbolGraphEntry)) {
+    if (explicitDist)
+      throw new Error(
+        `--dist ${distDirectory} has no built Codegraph: index.js and graphs/symbol-graph.js are required.`,
+      );
     throw new Error("dist/index.js not found. Run `npm run build` first.");
   }
   const codegraph = await import(pathToFileURL(distEntry).href);
@@ -212,10 +222,11 @@ async function indexProjectRecords(codegraph, project, seenLanguages) {
   return records;
 }
 
-// Neither the checkout location nor the machine may reach the snapshot, whichever separators or casing a path used.
-// Match a whole absolute prefix, not a path segment inside a project-relative filename.
-function checkoutPathPatterns() {
-  return absoluteSnapshotPathPatterns([rootDir, fs.realpathSync(rootDir)]);
+// Neither the checkout location, the dist's checkout, nor the machine may reach the snapshot, whichever separators
+// or casing a path used. Match a whole absolute prefix, not a path segment inside a project-relative filename.
+function checkoutPathPatterns(distDirectory) {
+  const distCheckout = path.dirname(distDirectory);
+  return absoluteSnapshotPathPatterns([rootDir, fs.realpathSync(rootDir), distCheckout, fs.realpathSync(distCheckout)]);
 }
 
 function assertNoCheckoutPaths(root, records, patterns) {
@@ -251,10 +262,10 @@ async function projectRecords(codegraph, project, seenLanguages) {
   }
 }
 
-async function generateSnapshots(codegraph, roots) {
+async function generateSnapshots(codegraph, roots, distDirectory) {
   const snapshots = new Map();
   const seenLanguages = new Set();
-  const checkoutPatterns = checkoutPathPatterns();
+  const checkoutPatterns = checkoutPathPatterns(distDirectory);
   for (const root of roots) {
     let records = [];
     for (const project of root.projects) {
@@ -382,11 +393,14 @@ async function main() {
     console.log(usage());
     return;
   }
-  const codegraph = await loadCodegraph();
+  // As in answer-snapshot.mjs, an explicit --dist resolves against cwd.
+  const explicitDist = options.dist !== undefined;
+  const distDirectory = explicitDist ? path.resolve(options.dist) : path.join(rootDir, "dist");
+  const codegraph = await loadCodegraph(distDirectory, explicitDist);
   const roots = discoverRoots();
   const projectCount = roots.reduce((count, root) => count + root.projects.length, 0);
   console.log(`Indexing ${projectCount} corpus projects in ${roots.length} snapshot files...`);
-  const snapshots = await generateSnapshots(codegraph, roots);
+  const snapshots = await generateSnapshots(codegraph, roots, distDirectory);
 
   const snapshotDir = path.resolve(rootDir, options.snapshotDir);
   const displayDir = path.relative(rootDir, snapshotDir).split(path.sep).join("/") || ".";

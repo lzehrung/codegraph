@@ -10,7 +10,11 @@ export const meta = {
       detail: "Probe the built baseline and triage every task item against the Semantic Accuracy Bar.",
     },
     { title: "Implement", detail: "Implement and verify in place, then create exactly one local commit." },
-    { title: "Review and correct", detail: "Run codegraph-pre-merge and amend only confirmed introduced blockers." },
+    {
+      title: "Review and correct",
+      detail:
+        "Run codegraph-pre-merge and amend only confirmed introduced blockers and reproduced matrix candidates that reviewers ruled regressions.",
+    },
     {
       title: "Full gate",
       detail: "Optionally run npm run check and distinguish isolated load flakes from real failures.",
@@ -19,8 +23,8 @@ export const meta = {
 };
 
 // args: { task, baseline, mode?, base?, oracle?,
-//         pinnedCorpusDir, maxRounds?, fullGate?, corpora?, scratch?,
-//         models?: { implement?, review? }, adapters?: { implement?, review? } }
+//         pinnedCorpusDir, maxRounds?, fullGate?, corpora?, scratch?, cacheDir?, cacheMaxBytes?, snapshotJobs?,
+//         acceptedCosts?, models?: { implement?, review? }, adapters?: { implement?, review? } }
 const TEXT = { type: "string" };
 const TEXTS = { type: "array", items: TEXT };
 const COMMAND = {
@@ -213,8 +217,12 @@ async function review() {
     mode: reviewMode,
     corpora: reproduction.corpora,
     pinnedCorpusDir,
-    scratch: reproduction.scratch,
+    // A directory of its own keeps the review's saved lane results apart from the fix agents' scratch files.
+    scratch: `${reproduction.scratch}/review`,
   };
+  // The review validates these snapshot cache and acceptance settings.
+  for (const name of ["cacheDir", "cacheMaxBytes", "snapshotJobs", "acceptedCosts"])
+    if (input[name] !== undefined) reviewArgs[name] = input[name];
   if (input.models?.review !== undefined)
     reviewArgs.models = { review: requiredText(input.models.review, "models.review") };
   if (input.adapters?.review !== undefined)
@@ -225,6 +233,7 @@ async function review() {
     !Array.isArray(result.blockers) ||
     !Array.isArray(result.preexisting) ||
     !Array.isArray(result.minor) ||
+    !Array.isArray(result.needsAcceptance) ||
     typeof result.report !== "string"
   ) {
     throw new Error("Pre-merge review did not return a complete result");
@@ -334,8 +343,13 @@ const gates = [];
 let rounds = 0;
 let currentReview = await review();
 const fixedCandidates = [];
-while (currentReview.blockers.length && rounds < maxRounds) {
-  const blockers = currentReview.blockers;
+// Matrix candidates that Verify reproduced and the reviewer ruled regressions are corrected like blockers. Explained
+// ones stay for the host, which accepts them with acceptedCosts or asks for a fix.
+function correctable(result) {
+  return [...result.blockers, ...result.needsAcceptance.filter((finding) => finding.ownerVerdict === "regression")];
+}
+while (correctable(currentReview).length && rounds < maxRounds) {
+  const blockers = correctable(currentReview);
   rounds++;
   phase("Review and correct");
   const correction = await agent(
@@ -347,7 +361,7 @@ while (currentReview.blockers.length && rounds < maxRounds) {
   implementations.push(correction);
   currentReview = await review();
   for (const finding of blockers) {
-    const stillBlocked = currentReview.blockers.some(
+    const stillBlocked = correctable(currentReview).some(
       (remaining) => remaining.title === finding.title && remaining.lane === finding.lane,
     );
     if (!stillBlocked) fixedCandidates.push(finding.title);
@@ -378,7 +392,7 @@ const latestImplementation = implementations[implementations.length - 1];
 const notFixed = new Map(latestImplementation.notFixed.map((item) => [item.id, item.reason]));
 const fixed = actionable.filter((item) => !notFixed.has(item.id)).map((item) => item.task);
 const resolvedTitles = fixedCandidates.filter(
-  (title) => !currentReview.blockers.some((finding) => finding.title === title),
+  (title) => !correctable(currentReview).some((finding) => finding.title === title),
 );
 fixed.push(...new Set(resolvedTitles));
 const residual = [
@@ -389,9 +403,14 @@ const residual = [
   ...implementations[implementations.length - 1].residual,
   ...currentReview.blockers.map((finding) => `${finding.severity} ${finding.location}: ${finding.title}`),
   ...currentReview.minor.map((finding) => `Minor ${finding.location}: ${finding.title}`),
+  ...currentReview.needsAcceptance.map(
+    (finding) =>
+      `Needs acceptance ${finding.fingerprint}: ${finding.title} (reviewer ruling: ${finding.ownerVerdict}${finding.ownerExplanation.trim() ? `: ${finding.ownerExplanation}` : ""})`,
+  ),
   ...gates.flatMap((result) => result.flakes.map((flake) => `Load flake: ${flake}`)),
 ];
-let status = "ready";
+// A reproduced matrix candidate needs the host's acceptance (acceptedCosts) or a fix; blocked takes precedence.
+let status = currentReview.needsAcceptance.length ? "needs-acceptance" : "ready";
 if (currentReview.blockers.length || notFixed.size) status = "blocked";
 if (reproduction.items.some((item) => !item.reproduced && item.triage !== "document-limit")) status = "blocked";
 if (gate?.status === "failed") {
@@ -413,4 +432,4 @@ const report = [
   "- The host owns pushing, PRs, stacking, and merging. No publishing was performed.",
 ].join("\n");
 log(`Fix workflow ${status}: ${rounds} correction rounds, ${followUps.length} follow-up drafts`);
-return { status, commit, rounds, fixed, followUps, residual, report };
+return { status, commit, rounds, fixed, followUps, residual, needsAcceptance: currentReview.needsAcceptance, report };

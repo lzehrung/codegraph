@@ -6,6 +6,8 @@
 - If you change answers, use `npm run answers:snapshot` to regenerate the snapshot. Classify each changed
   answer against base/head evidence before committing.
   `npm run answers:snapshot:corpora -- --help` describes scratch-only comparisons of pinned benchmark corpora.
+  `node scripts/graph-edge-snapshot.mjs --dist <checkout>/dist --dir <scratch>` records another build's graph
+  edges for this checkout's fixtures, so base and head builds compare on identical input bytes.
 
 ## Local checks and CI
 
@@ -91,12 +93,29 @@ dot-prefixed names ending in `.md` or `.txt`.
 - Run the Node-based ODW CLI on Codegraph's supported Node version (22.16 or later).
 - Prepare a dedicated head worktree with `npm ci` and `npm run build`, plus a separate checkout of `base` with its own dependencies and built `dist/`. The workflows do not install dependencies or build the baseline. Start `codegraph-fix` on a clean, non-protected branch.
 - `codegraph-fix` reproduces every task item on the baseline, triages scope, implements in place, builds and runs focused verification, creates one local commit, then amends it for confirmed introduced review blockers. `maxRounds` defaults to 3; `fullGate: true` adds the final `npm run check` and at most one extra real-failure correction.
-- `codegraph-pre-merge` is read-only: it compares detailed-graph edges, goto and references (including coverage), checks test gaps and cache invalidation, measures applicable performance paths, then independently verifies P0/P1 candidates. Both head and baseline must already be built. An incomplete lane fails the review rather than reporting a clean result.
+- `codegraph-pre-merge` is read-only: it compares detailed-graph edges, goto and references (including coverage), checks test gaps and cache invalidation, measures applicable performance paths, then independently verifies P0/P1 candidates. Both head and baseline must already be built. An incomplete lane fails the review rather than reporting a clean result. A lane result that breaks a workflow check, such as goal or prior-blocker accounting, goes back to that lane once with the problem; if the corrected result still breaks a check, the review fails. Only results that pass every check are saved for resume.
+- The review workflow itself runs the source checkout's `scripts/answer-snapshot.mjs`, `scripts/answer-snapshot-corpora.mjs`, and `scripts/graph-edge-snapshot.mjs` for both builds, on the head fixture revision and every pinned corpus, and writes per-file record diffs under `<scratch>/deterministic/`. The regression lane classifies every diff record in `answerChanges` and `edgeChanges`; counts below the diffs fail the review. A snapshot run that fails is listed as unavailable, and the regression lane completes that comparison itself.
+- `snapshotJobs` (default 2) is passed as `--jobs` to `scripts/answer-snapshot-corpora.mjs` when the source script accepts it. Base and head run at the same time, so a first review can start twice that many corpus processes.
+- Each lane owns separate checks and does not repeat another lane's probes. The regression lane classifies the deterministic diffs, runs the comparisons they do not cover, and probes consumers of the shared resolution modules the diff touches. The cache lane owns session, MCP, watcher, warm/cold, incremental-update, and epoch scenarios; the test-gaps lane owns missing tests; the performance lane owns timings. `goals` stays one text, and each lane takes only its own part.
+- The workflow splits `goals` into items: sentences and clauses that end in `.` or `;` outside parentheses. Every lane accounts for each item, as probed with evidence or as another lane's. A goal item that no lane probed fails the review and discards the saved results of the lanes named as its owner, so a rerun dispatches them again.
+- The performance lane and Verify share one added-work rule: extra work that base does not do on an ordinary update (a no-change or one-file update, or a quiet watched session) is a P0 regression even when timing stays within noise, and reproduced base and head counts confirm it. Work counts record file-system calls by category and call site (config, manifest, and source reads; `stat`, `readdir`, `realpath`), with one finding per differing category. The cache lane and Verify probe persisted data with each mutation (delete, rename, edit, restore of every referenced file) as a separate case.
+- The workflow also runs a deterministic work matrix, beside Prepare and the snapshots, at most 2 processes at once. On copies of the pinned Hono and Humanizer corpora, it runs these steps in order: cold build, no-change update, one-file edit, added file, added directory with its own `tsconfig.json` that extends another config, deleted file, and edited config. Each step updates the disk-cached index in a fresh process for each build and counts every file-system call by category (config, manifest, source, directory, ignore, other, cache, outside), operation (read, stat including handle stat, readdir, realpath, open, access, write), path, and call site, plus the build report's parsed and cached counts. `WORK_SCENARIOS` and `WORK_CORPORA` in the workflow are data tables, so you can add steps and corpora there.
+- Each corpus sequence runs three times per build on fresh copies, because a few counts vary between runs of one build. Each category and operation where every head run counts more than every base run becomes a work candidate with per-path and call-site detail; the report shows the full base/head table, with ranges for counts that vary. A count that varies between runs is reported as unstable, not as a candidate, and a count where head is below base is reported only. The performance lane must rule on every candidate, as a regression or as explained with a reason and evidence, and Verify reruns every candidate. Reviewers cannot accept a candidate: one that Verify reproduces goes to `needsAcceptance`, one that does not reproduce is dropped, and an ignored one fails the review.
+- A review is clean (`clean: true`) only with no blocker and nothing in `needsAcceptance`. To accept a reproduced matrix candidate, pass `acceptedCosts`: entries `{ fingerprint, reason }` (the key may also be spelled `id`), with the fingerprint copied from `needsAcceptance` or from the report's NEEDS ACCEPTANCE lines. The fingerprint covers the corpus, scenario, category, operation, call sites, and counts (for persisted cases, the variant, mutation, and differing records), so changed counts need a new acceptance. A matched candidate is listed as accepted with its reason and does not block; put each accepted reason in the PR body. Reviewers never see `acceptedCosts`, and it is not a resume-key input: a rerun with the same `scratch` reuses Prepare and the lanes, reruns Verify, and applies the acceptances.
+- The matrix also runs persisted-data cases: a Python package whose imported module is ignored, plain and with a legacy project snapshot, with delete, rename, edit, and restore of that module as separate cases. Each case compares the first and second reopen of the disk cache with a cold index. A difference that only head has becomes a candidate that the cache lane and Verify must rule on; differences that both builds have are reported. Matrix counts never include timing, so each build's counts are cached like a snapshot, keyed by the build, the corpus content, the matrix runner, and the runtime.
+- The workflow caches each snapshot run in `cacheDir` (absolute; default `codegraph-odw-cache` in the OS temporary directory; outside every checkout and corpus). The key is the exact build (its `dist` bytes, every native addon it can resolve, and npm's installed-dependency record), the fixture and pinned-corpus contents with their Git ignore settings, the source `scripts/` directory, the Node and Git versions, the platform, `CODEGRAPH_*` and `NODE_PATH` variables, and `--jobs`. One entry serves a build as base, head, or prior head, so a shared baseline, a rerun of the same head, and a merged head reuse it. Snapshot processes run without `NODE_OPTIONS`.
+- An entry is published with one rename once it is complete, and an entry whose files differ from its record is never served. The report gives `hit`, `stored`, `uncached`, or `failed` for each snapshot and side. `cacheMaxBytes` (default 5 GiB) bounds the cache: the least recently used entries are evicted first, but entries used in the last 6 hours are kept. Performance timings are never cached.
+- With `scratch`, Prepare and each lane save their checked result to `<scratch>/<name>/result.json` (`prepare`, `regression`, `test-gaps`, `cache`, `performance`) with a key: the base and head commits, both build identities and snapshot keys, a hash of `mode`, `goals`, `corpora` (with their Git state), and `pinnedCorpusDir`, and a hash of the workflow code. A rerun with the same `scratch` and key reuses each saved result, and the report marks it reused; any key change reruns every step. `models` and `adapters` are not key inputs, so a review that failed on one provider can resume on another; use a new `scratch` to rerun every lane. A failed lane still fails the review, before timing starts, and the finished lanes keep their results.
 - Verify merges duplicate reports from different lanes at the same source location. The report shows the highest severity, all reporting lanes, and the number of duplicates merged.
 - The review result includes `laneCost` with wall time and agent attempts for each phase and lane. Wall time includes time spent waiting for an agent slot. Attempts include ODW schema retries; if the ODW event log is not available, the count is unknown.
 - Matching unsupported API outcomes remain explicit baseline limitations, not empty answers. Missing optional language interpreters are reported as limitations; missing built Codegraph/native prerequisites or unexecuted required comparisons fail the review.
 - Supply absolute `baseline`, `corpora`, and `scratch` paths. Scratch defaults to a unique directory below the OS temporary directory's `codegraph-odw` folder and must be outside every indexed root. Agents use separate scratch copies for mutable probes; they never edit the baseline or extra projects.
 - Use `mode: "refactor"` in either workflow to require identical base/head outputs, including graph snapshots. The fix workflow's default mode is `"fix"`; the review workflow's default is `"change"`. Review uses `git diff <base>...<head>` and defaults `head` to `"HEAD"`.
+- Use review `mode: "fixes"` for a fix round on the same base; after a rebase or a base change, use mode `change`. Set `priorResult` to the absolute path of the earlier review's result JSON and `priorHead` to the commit it reviewed.
+  - The first lane that reported each prior blocker reruns its repro and must confirm it fixed; an unfixed prior blocker is verified again and blocks.
+  - Lanes look for new regressions only in `priorHead..HEAD`. The deterministic comparison stays complete, with prior-head-to-head diffs added when the cache still holds the prior head's snapshots.
+  - Every confirmed regression against base blocks, under unchanged severity rules: unfixed prior blockers, regressions caused by the fix commits, and regressions introduced before `priorHead` that the prior review missed. The report lists the last group separately, and the result also returns it as `missedByPrior`.
+  - The performance lane is skipped only when `priorHead..HEAD` changes nothing under `src/`, `packages/`, or `scripts/benchmarks/` and no prior blocker belongs to it.
 - Select models/adapters with `models` and `adapters`: fix accepts `implement` and `review`; pre-merge accepts `review`. Prefer a different model family for `review` than for `implement`. Unset roles use the configured adapter/model; model identifiers depend on that adapter.
 - Keep local args/config files under `.odw/` outside `.odw/workflows/` so they remain ignored. The host still owns pushing, PRs, stacking, and merging. Follow-up issue drafts are returned, not published.
 
@@ -133,6 +152,7 @@ odw run codegraph-fix --wait --source <worktree> --args @args.json --adapter omp
 ```
 
 - Optional fix arg: `oracle` describes how to run the language reference implementation. Cache-changing fixes follow the additive epoch-entry rule above; numeric epoch reservations are no longer accepted.
+- `cacheDir`, `cacheMaxBytes`, `snapshotJobs`, and `acceptedCosts` pass through to each review round. The review rounds use the `review` subdirectory of the fix run's scratch directory. Correction rounds also fix reproduced matrix candidates that reviewers ruled regressions; explained ones are left for the host, and the fix result's status is `needs-acceptance` while any remain.
 
 Run the read-only review separately:
 
@@ -152,3 +172,31 @@ odw run codegraph-pre-merge --wait --source <worktree> --args @review-args.json 
   "scratch": "/tmp/codegraph-odw"
 }
 ```
+
+For a fix round, pass the earlier result and the commit it reviewed:
+
+```json
+{
+  "base": "origin/main",
+  "baseline": "/checkouts/codegraph-base",
+  "mode": "fixes",
+  "priorResult": "/tmp/codegraph-odw/review-1-result.json",
+  "priorHead": "<commit reviewed by review 1>",
+  "pinnedCorpusDir": "/corpora/pinned",
+  "scratch": "/tmp/codegraph-odw/review-2"
+}
+```
+
+To review an older commit with the current workflow, for example to replay an earlier review, check
+the commit out in its own worktree, install and build it there, set `head` to that commit, and run this
+checkout's workflow file by path:
+
+```sh
+git worktree add --detach /checkouts/replay <commit>
+cd /checkouts/replay && npm ci && npm run build
+odw run /checkouts/codegraph/.odw/workflows/codegraph-pre-merge.js --wait --source /checkouts/replay --args @replay-args.json --adapter omp --config <tools-config.json>
+```
+
+The snapshots use the source commit's scripts. With scripts older than `graph-edge-snapshot.mjs --dist`,
+the graph snapshot is reported unavailable and the regression lane compares graphs itself; without
+`--jobs`, pinned corpora are indexed one at a time.
