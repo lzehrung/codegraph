@@ -18,11 +18,17 @@ export const WATCHED_FRESHNESS_MAX_AGE_MS = 60_000;
 /** What a file watcher reports to the session that it watches. */
 export type AgentChangeWatch = {
   /**
-   * The current stretch of uninterrupted watching that reports every change the index depends on, or undefined while
-   * the watch cannot: paused, closed, failed, or on a platform or volume where an event can go missing. A stretch that
-   * ends never resumes under the same value.
+   * The current stretch of uninterrupted watching that reports every change to a file that `reportsChangesTo` accepts, or
+   * undefined while the watch cannot: paused, closed, failed, or on a platform or volume where an event can go missing.
+   * A stretch that ends never resumes under the same value.
    */
   coverage(): number | undefined;
+  /**
+   * True when a change to `file` reaches the watcher as an event: a path in the project that no ignore rule hides from
+   * it. The index can depend on a file for which this is false (a config that a `tsconfig.json` extends from
+   * `node_modules`), and a quiet watch says nothing about such a file, so the session checks it itself.
+   */
+  reportsChangesTo(file: string): boolean;
   /**
    * True while nothing that the watcher reported is still being handled: no burst is open, no refresh is scheduled,
    * running, or owed, and the last refresh did not fail.

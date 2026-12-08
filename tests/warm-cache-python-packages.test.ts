@@ -1,5 +1,6 @@
 import fsp from "node:fs/promises";
 import path from "node:path";
+import { brotliCompressSync, brotliDecompressSync } from "node:zlib";
 import { afterEach, describe, expect, it } from "vitest";
 import { createAgentSession, type AgentProjectSnapshot } from "../src/agent/session.js";
 import {
@@ -14,10 +15,14 @@ import {
   projectSnapshotFilesSignature,
   signProjectIndexSnapshot,
 } from "../src/indexer/build-cache/project-snapshot.js";
-import { DETAILED_SYMBOL_GRAPH_SNAPSHOT_FILENAME } from "../src/indexer/build-cache/detailed-graph-snapshot.js";
+import {
+  DETAILED_SYMBOL_GRAPH_SNAPSHOT_FILENAME,
+  detailedSymbolGraphSnapshotPath,
+} from "../src/indexer/build-cache/detailed-graph-snapshot.js";
+import { loadManifest } from "../src/indexer/build-cache/manifest.js";
 import { normalizePath } from "../src/util/paths.js";
 import { createTempRootRegistry } from "./helpers/filesystem.js";
-import { coldSnapshot } from "./helpers/warm-builds.js";
+import { coldSnapshot, probeAnswers, type ProbeSites } from "./helpers/warm-builds.js";
 import { columnOf } from "./languages/callable-consumer-fixtures.js";
 
 const roots = createTempRootRegistry();
@@ -436,6 +441,179 @@ describe("the detailed graph a disk session serves for a Python module no listin
     } finally {
       second.invalidate();
     }
+  });
+
+  // An importer of an ignored module, and of a decoy that declares the same name. Nothing listed is named `hidden`.
+  const MODULE_FILES = {
+    ".gitignore": "pkg/hidden.py\npkg/hidden.pyi\n",
+    "pkg/__init__.py": "",
+    "decoy.py": "def run():\n    return 2\n",
+    "user.py": "from pkg import hidden\nimport decoy\n\ndef dispatch():\n    return hidden.run() + decoy.run()\n",
+  };
+  const MODULE_PROBE: ProbeSites = {
+    uses: [
+      { file: "user.py", line: 5, token: "run", occurrence: 1 },
+      { file: "user.py", line: 5, token: "run", occurrence: 2 },
+    ],
+    declarations: [{ file: "decoy.py", line: 1, token: "run" }],
+    rename: false,
+  };
+  // The ignored module stays unlisted, so its call stays unresolved, and the decoy keeps its own call.
+  const MODULE_ANSWERS = {
+    gotos: ["not_found", "decoy.py:1:5"],
+    references: [{ coverage: "complete", sites: ["decoy.py:1:5", "user.py:5:33"] }],
+    calls: ["user.py:dispatch -> decoy.py:run @user.py:5:27"],
+    renames: [],
+  };
+  const MODULE_OPTIONS = { ...SETTINGS, cache: "disk" } as const;
+  const PROJECT_SNAPSHOT_FILE = "project-index-snapshot.json";
+  const LONG_AGO = new Date("2000-01-01T00:00:00Z");
+
+  /** One session over `root` that loads the project, with its graph snapshot, and ends. */
+  async function loadOnce(root: string): Promise<AgentProjectSnapshot> {
+    const session = createAgentSession({ root, buildOptions: MODULE_OPTIONS, freshness: { policy: "manual" } });
+    try {
+      return await session.loadProject();
+    } finally {
+      session.invalidate();
+    }
+  }
+
+  /** The kind of the `hidden` import node in `user.py`. */
+  function hiddenKind(snapshot: AgentProjectSnapshot): string[] {
+    return importNodes(snapshot).filter((node) => node.startsWith("hidden:"));
+  }
+
+  /** Drops every cached artifact of the project except the graph snapshot, so that the next build extracts again. */
+  async function dropIndexKeepingGraphSnapshot(snapshot: AgentProjectSnapshot): Promise<void> {
+    const cacheDir = snapshot.index.cacheRootDir ?? "";
+    for (const entry of await fsp.readdir(cacheDir)) {
+      if (entry === DETAILED_SYMBOL_GRAPH_SNAPSHOT_FILENAME) continue;
+      await fsp.rm(path.join(cacheDir, entry), { recursive: true, force: true, maxRetries: 5 });
+    }
+  }
+
+  it("follows an ignored stub that appears and goes, from the graph snapshot that the state before it wrote", async () => {
+    const root = await roots.create("cg-py-ignored-stub-");
+    await writeFiles(root, MODULE_FILES);
+    const graphSnapshot = detailedSymbolGraphSnapshotPath(root, MODULE_OPTIONS);
+    const initial = await loadOnce(root);
+    expect(hiddenKind(initial)).toEqual(["hidden:import"]);
+    expect(await probeAnswers(root, initial, MODULE_PROBE)).toEqual(MODULE_ANSWERS);
+
+    const follow = async (change: () => Promise<void>, kind: "import" | "namespaceImport"): Promise<void> => {
+      // The graph snapshot of the earlier state stays; the index it was built from goes.
+      await fsp.utimes(graphSnapshot, LONG_AGO, LONG_AGO);
+      await dropIndexKeepingGraphSnapshot(initial);
+      await change();
+      const rebuilt = await loadOnce(root);
+      expect(hiddenKind(rebuilt)).toEqual([`hidden:${kind}`]);
+      expect(hiddenKind(rebuilt)).toEqual(hiddenKind(await coldSnapshot(root)));
+      expect(await probeAnswers(root, rebuilt, MODULE_PROBE)).toEqual(MODULE_ANSWERS);
+      expect([...rebuilt.index.byFile.values()].map((module) => path.basename(module.file))).not.toContain(
+        "hidden.pyi",
+      );
+      // The graph snapshot was written again, and a reload that changes nothing serves it.
+      expect((await fsp.stat(graphSnapshot)).mtime.getTime()).toBeGreaterThan(LONG_AGO.getTime());
+      await fsp.utimes(graphSnapshot, LONG_AGO, LONG_AGO);
+      expect(hiddenKind(await loadOnce(root))).toEqual([`hidden:${kind}`]);
+      expect((await fsp.stat(graphSnapshot)).mtime.getTime()).toBe(LONG_AGO.getTime());
+    };
+    await follow(() => writeFiles(root, { "pkg/hidden.pyi": "def run() -> int: ...\n" }), "namespaceImport");
+    await follow(() => fsp.rm(path.join(root, "pkg", "hidden.pyi")), "import");
+  });
+
+  /** Rewrites the project snapshot as a build wrote it before the unlisted Python bindings were signed. */
+  async function rewriteAsOlderBuild(root: string, index: ProjectIndex): Promise<void> {
+    const snapshotFile = path.join(index.cacheRootDir ?? "", PROJECT_SNAPSHOT_FILE);
+    const payload = JSON.parse(brotliDecompressSync(await fsp.readFile(snapshotFile)).toString("utf8")) as {
+      filesSignature: string;
+      unlistedPythonBindings?: string | null;
+    };
+    const manifest = await loadManifest(root, MODULE_OPTIONS);
+    payload.filesSignature = projectSnapshotFilesSignature(new Map(Object.entries(manifest?.files ?? {})), root);
+    delete payload.unlistedPythonBindings;
+    await fsp.writeFile(snapshotFile, brotliCompressSync(JSON.stringify(payload)));
+  }
+
+  it("is not read as proof that no unlisted module is bound when an older build wrote it", async () => {
+    const root = await roots.create("cg-py-older-snapshot-");
+    await writeFiles(root, MODULE_FILES);
+    const graphSnapshot = detailedSymbolGraphSnapshotPath(root, MODULE_OPTIONS);
+    const initial = await loadOnce(root);
+    expect(hiddenKind(initial)).toEqual(["hidden:import"]);
+    const earlierGraph = await fsp.readFile(graphSnapshot);
+
+    // The ignored module appears and the index is built again. An older build left no digest for its binding, and its
+    // signature is the one that the earlier graph snapshot carries.
+    await writeFiles(root, { "pkg/hidden.py": "def run():\n    return 1\n" });
+    await dropIndexKeepingGraphSnapshot(initial);
+    const built = await buildProjectIndexIncremental(root, MODULE_OPTIONS);
+    expect(bindings(built, root)["user.py"]?.[0]).toBe("namespace hidden <- pkg -> pkg/hidden.py");
+    await rewriteAsOlderBuild(root, built);
+
+    const reopened = await loadOnce(root);
+    expect(hiddenKind(reopened)).toEqual(["hidden:namespaceImport"]);
+    expect(hiddenKind(reopened)).toEqual(hiddenKind(await coldSnapshot(root)));
+    expect((await fsp.readFile(graphSnapshot)).equals(earlierGraph)).toBe(false);
+  });
+
+  // The ignored module that `user.py` binds is, in turn, still there, gone, or never there when an older build's snapshot
+  // is opened. The older snapshot proves nothing about it, so no row of it is read as saying what is there now.
+  const OLDER_SNAPSHOT_MODULES = [
+    { name: "an ignored module that is still there", hidden: "kept", kind: "namespaceImport" },
+    { name: "an ignored module that was deleted after the snapshot was written", hidden: "deleted", kind: "import" },
+    { name: "an ignored module that was never there", hidden: "never", kind: "import" },
+  ] as const;
+
+  it.each(OLDER_SNAPSHOT_MODULES)(
+    "binds what a cold build binds when an older build wrote the snapshot: $name",
+    async ({ hidden, kind }) => {
+      const root = await roots.create("cg-py-older-snapshot-bound-");
+      await writeFiles(root, MODULE_FILES);
+      const initial = await loadOnce(root);
+      expect(hiddenKind(initial)).toEqual(["hidden:import"]);
+
+      let written = initial.index;
+      if (hidden !== "never") {
+        await writeFiles(root, { "pkg/hidden.py": "def run():\n    return 1\n" });
+        await dropIndexKeepingGraphSnapshot(initial);
+        written = await buildProjectIndexIncremental(root, MODULE_OPTIONS);
+        expect(bindings(written, root)["user.py"]?.[0]).toBe("namespace hidden <- pkg -> pkg/hidden.py");
+      }
+      await rewriteAsOlderBuild(root, written);
+      if (hidden === "deleted") await fsp.rm(path.join(root, "pkg", "hidden.py"));
+
+      const cold = await coldSnapshot(root);
+      expect(hiddenKind(cold)).toEqual([`hidden:${kind}`]);
+      // The first session extracts the importer again where it must; the second opens what the first one wrote.
+      for (const opening of ["first", "second"]) {
+        const reopened = await loadOnce(root);
+        expect(hiddenKind(reopened), opening).toEqual(hiddenKind(cold));
+        expect(bindings(reopened.index, root)["user.py"], opening).toEqual(bindings(cold.index, root)["user.py"]);
+        expect(await probeAnswers(root, reopened, MODULE_PROBE), opening).toEqual(MODULE_ANSWERS);
+      }
+    },
+  );
+
+  it("is written again once by the build that does not trust it, and reused after that", async () => {
+    const root = await roots.create("cg-py-older-snapshot-resigned-");
+    await writeFiles(root, MODULE_FILES);
+    const first = await buildProjectIndexIncremental(root, MODULE_OPTIONS);
+    const snapshotFile = path.join(first.cacheRootDir ?? "", PROJECT_SNAPSHOT_FILE);
+    const rewritten = async (): Promise<boolean> => (await fsp.stat(snapshotFile)).mtime.getTime() > LONG_AGO.getTime();
+
+    // Nothing unlisted is bound, so the older snapshot says nothing wrong, but it does not say that either.
+    await rewriteAsOlderBuild(root, first);
+    await fsp.utimes(snapshotFile, LONG_AGO, LONG_AGO);
+    await buildProjectIndexIncremental(root, MODULE_OPTIONS);
+    expect(await rewritten()).toBe(true);
+
+    await fsp.utimes(snapshotFile, LONG_AGO, LONG_AGO);
+    const report: BuildReport = { timings: {} };
+    await buildProjectIndexIncremental(root, { ...MODULE_OPTIONS, report });
+    expect(report.files?.cached).toBe(report.files?.total);
+    expect(await rewritten()).toBe(false);
   });
 });
 

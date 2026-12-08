@@ -1,3 +1,4 @@
+import type { ConfigFileSignature } from "../util/resolution/tsconfig.js";
 import type { GraphAdjacencyIndex } from "../graphs/adjacency.js";
 import type { GraphBuildOptions } from "../graphs/types.js";
 import type { LogLevel } from "../logging.js";
@@ -227,7 +228,20 @@ export type CachedAnalysisSummary = {
  * read set (each read file's project-relative path and content, each absent file's path) so that a project snapshot is
  * signed by the configs it was resolved with; it is empty until the read set is recorded.
  */
-export type ResolverConfigInputs = { readFiles: string[]; absentFiles: string[]; signature: string };
+export type ResolverConfigInputs = {
+  readFiles: string[];
+  absentFiles: string[];
+  /** The digest of the text read from each of `readFiles`, in the same order: what an update folds more configs into. */
+  readDigests: string[];
+  signature: string;
+  /**
+   * The size and modification time that each of `readFiles` had when the resolution read it, in the same order. They live
+   * in memory only: a project snapshot is signed by the content that was read, and a process that opens one reads the
+   * configs itself. A session takes them as its baseline, so that an edit made while the index was being built is a
+   * change. Present only when the build took them for every file it read (`BuildOptions.recordConfigSignatures`).
+   */
+  readSignatures?: ConfigFileSignature[];
+};
 
 export type ProjectIndex = {
   graph: Graph;
@@ -294,6 +308,12 @@ export type BuildOptions = {
   cacheLocation?: CacheLocation;
   /** @internal Resolve repository metadata as if this build's lifecycle manifest already existed. */
   cachePendingManifest?: boolean;
+  /**
+   * @internal Take the size and modification time of each TypeScript config as the resolution reads it, from the handle
+   * that reads it. A session that checks freshness keeps them as its baseline (`ResolverConfigInputs.readSignatures`);
+   * a build that nothing follows reads each config as a whole file, with no metadata call.
+   */
+  recordConfigSignatures?: boolean;
   cacheStrict?: boolean;
   useBloomFilters?: boolean;
   graph?: GraphBuildOptions;

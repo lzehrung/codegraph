@@ -151,7 +151,12 @@ import {
   type MemoryJsonCandidates,
 } from "./build-cache/json-candidates.js";
 import { memoryCachedBloomFilter, rememberMemoryBloomFilter } from "./build-cache/module-cache.js";
-import { computeResolverEnvironmentFingerprint, resolverConfigInputsOf } from "./build-cache/resolver-environment.js";
+import {
+  computeResolverEnvironmentFingerprint,
+  emptyResolverConfigInputs,
+  recordAddedFileConfigInputs,
+  resolverConfigInputsOf,
+} from "./build-cache/resolver-environment.js";
 import {
   createScopeManifests,
   differsOnlyInScopeManifests,
@@ -177,7 +182,6 @@ import {
   type ModuleIndex,
   type ProjectIndex,
   type ProjectIndexManifestEntry,
-  type ResolverConfigInputs,
   type SymbolDef,
   SymbolKind,
 } from "./types.js";
@@ -2234,7 +2238,7 @@ async function buildIndexFromFileListInProbeCache(
   const workspaceConfig = await loadWorkspaceConfig(projectRoot);
   let resolverEnvironmentFingerprint: string | null | undefined;
   let resolverEnvironmentMatchesManifest = true;
-  const resolverConfigInputs: ResolverConfigInputs = { readFiles: [], absentFiles: [], signature: "" };
+  const resolverConfigInputs = emptyResolverConfigInputs();
   if (cacheEnabled) {
     resolverEnvironmentFingerprint = await computeResolverEnvironmentFingerprint(
       projectRoot,
@@ -3522,7 +3526,7 @@ async function buildProjectIndexIncrementalInProbeCache(
     const workspaceConfig = manifest ? await loadWorkspaceConfig(projectRoot) : undefined;
     let resolverEnvironmentFingerprint: string | null | undefined;
     let resolverEnvironmentMatchesManifest = true;
-    const resolverConfigInputs: ResolverConfigInputs = { readFiles: [], absentFiles: [], signature: "" };
+    const resolverConfigInputs = emptyResolverConfigInputs();
     if (manifest) {
       resolverEnvironmentFingerprint = await computeResolverEnvironmentFingerprint(
         projectRoot,
@@ -3536,6 +3540,10 @@ async function buildProjectIndexIncrementalInProbeCache(
         resolverEnvironmentFingerprint !== null &&
         manifest.resolverEnvironmentFingerprint === resolverEnvironmentFingerprint;
     }
+    // The signature of the configs the manifest's files reach, which the previous build signed its snapshot with. The
+    // files an update adds can move the signature on (`recordAddedFileConfigInputs`); the snapshot that the update
+    // validates is the previous one, and it is checked against this one.
+    const manifestConfigSignature = resolverConfigInputsOf(resolverConfigInputs)?.signature;
     const previousJsonCandidates = validateJsonCandidates(manifest?.jsonCandidates);
     const requiresFullRebuild = optionDiffs.some(
       (diff) =>
@@ -4279,6 +4287,11 @@ async function buildProjectIndexIncrementalInProbeCache(
       for (const file of deletedTrackedFiles) {
         if (isScopeManifest(file)) scopeManifestChanges.push({ file, presenceChanged: true });
       }
+      // The config inputs above began from the files the manifest lists. A file added below another directory resolves
+      // through that directory's own config, which the read set has to name before it is published and signed.
+      if (addedFiles.length) {
+        await recordAddedFileConfigInputs(resolverConfigInputs, projectRoot, addedFiles, opts);
+      }
       const reverseDeps = buildTrackedFileReverseDependencies(trackedEntries);
       // Dependents rebuilt only because a file they depend on changed: their own source may be unchanged.
       const dependentsToPrime = new Set<string>();
@@ -4335,8 +4348,18 @@ async function buildProjectIndexIncrementalInProbeCache(
         completeCheckProgress(allFiles.size);
         return unchangedSnapshot;
       }
+      // Python importers whose snapshot row binds an unlisted file that the snapshot never signed (see
+      // `tryLoadProjectSnapshotModules`).
+      const unsignedSnapshotImporters = new Set<string>();
       const snapshotModules = cacheEnabled
-        ? await tryLoadProjectSnapshotModules(projectRoot, opts, fileSignatures, report, resolverEnvironmentFingerprint)
+        ? await tryLoadProjectSnapshotModules(
+            projectRoot,
+            opts,
+            fileSignatures,
+            report,
+            resolverEnvironmentFingerprint,
+            unsignedSnapshotImporters,
+          )
         : null;
       const persistedBloomFilters = bloomFilterCache
         ? await tryLoadPersistedBloomFilters(projectRoot, opts, report)
@@ -4384,9 +4407,10 @@ async function buildProjectIndexIncrementalInProbeCache(
           );
           cached = tryLoadFromCache(projectRoot, file, cacheSig, opts, report);
         }
-        if (cached?.importLookupIncomplete) {
+        if (cached && (cached.importLookupIncomplete || unsignedSnapshotImporters.has(fileIdentityKey(file)))) {
           // See collectStaleCachedModules: extract this importer again. Its own file facts stay valid, so the
-          // project scan reads them from the cached module instead of parsing the file.
+          // project scan reads them from the cached module instead of parsing the file. An importer of an unlisted
+          // Python module that no snapshot signed binds what a cold build binds, and no stale row.
           primeReusedFileFacts(file, cached, opts);
           changedFiles.add(file);
         } else if (cached) {
@@ -4798,7 +4822,7 @@ async function buildProjectIndexIncrementalInProbeCache(
               opts,
               new Map(Object.entries(manifest.files)),
               report,
-              resolverConfigInputsOf(resolverConfigInputs)?.signature,
+              manifestConfigSignature,
             )
           : null;
       const workspaceManifestEdges =

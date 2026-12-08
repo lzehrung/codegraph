@@ -73,6 +73,12 @@ export type ProjectWatcher = {
    * and after it closed. A handle that opens again begins a new stretch.
    */
   coverage: () => number | undefined;
+  /**
+   * True when a change to `file` raises an event that `onChange` sees: the file lies in the project and no ignore rule
+   * hides it (`node_modules`, build output, the other directories that default discovery ignores, and a cache directory
+   * moved into the project). Nothing reports a change to any other file.
+   */
+  reportsChangesTo: (file: string) => boolean;
   /** Closes every handle and cancels the pending settle timer. Safe to call twice. */
   close: () => void;
 };
@@ -625,6 +631,11 @@ export function startProjectWatcher(options: ProjectWatcherOptions): ProjectWatc
     return handles.get(root) === coveringRoot.handle ? coveringRoot.stretch : undefined;
   };
 
+  const reportsChangesTo = (file: string): boolean => {
+    const relative = path.relative(root, path.resolve(file));
+    return isRelativePathInside(relative) && !isIgnored(relative);
+  };
+
   if (recursive) {
     openDirectory(root, true);
   } else {
@@ -633,7 +644,7 @@ export function startProjectWatcher(options: ProjectWatcherOptions): ProjectWatc
       logFailureOnce(error);
     });
   }
-  return { refreshDirectories, coverage, close };
+  return { refreshDirectories, coverage, reportsChangesTo, close };
 }
 
 export type WatchControllerOptions = {
@@ -703,8 +714,10 @@ export function assertMcpWatchMs(name: string, value: number | undefined): void 
  * - After `idleMs` without `noteActivity` the watches close, and a refresh that waits for its turn gives it up. The
  *   next `noteActivity` reopens them and calls `markChanged`, so the pull check sees every edit made during the pause.
  * - While the watcher reports every change under the root (Windows, a local root) and nothing it reported is still being
- *   handled, the session answers its freshness checks without a scan (`attachSessionChangeWatch`). Every event that
- *   counts, pause, lost handle, and refresh ends that until a scan or build that begins afterwards matches the disk again.
+ *   handled, the session answers its freshness checks without a scan (`attachSessionChangeWatch`), after it compares the
+ *   config files that its index's resolution read in ignored directories, which raise no event (`reportsChangesTo`).
+ *   Every event that counts, pause, lost handle, and refresh ends that until a scan or build that begins afterwards
+ *   matches the disk again.
  * - `deferIdleUntil` keeps the watches open during startup work and starts a full idle interval after it settles.
  * - `close` ends the watching for good. The refresh that is running finishes, and so does every read of the file list
  *   that has started. `close` returns a promise for them, so that the owner of the session can release the session
@@ -964,7 +977,11 @@ export function createWatchController(session: AgentSession, options: WatchContr
     await Promise.allSettled([activeRefresh, ...activeReads]);
   };
 
-  attachSessionChangeWatch(session, { coverage: () => watcher?.coverage(), settled });
+  attachSessionChangeWatch(session, {
+    coverage: () => watcher?.coverage(),
+    reportsChangesTo: (file) => watcher?.reportsChangesTo(file) ?? false,
+    settled,
+  });
   if (!options.startPaused) open();
   return { noteActivity, deferIdleUntil, close };
 }

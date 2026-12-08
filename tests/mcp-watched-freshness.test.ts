@@ -6,7 +6,12 @@ import { PassThrough } from "node:stream";
 import { Client, StreamableHTTPClientTransport } from "@modelcontextprotocol/client";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import * as queryIndexStore from "../src/agent/query-index/session-store.js";
-import { AGENT_FRESHNESS_CHECK_INTERVAL_MS, createAgentSession } from "../src/agent/session.js";
+import {
+  AGENT_FRESHNESS_CHECK_INTERVAL_MS,
+  checkSessionFreshness,
+  createAgentSession,
+  type AgentFreshnessResult,
+} from "../src/agent/session.js";
 import {
   attachSessionChangeWatch,
   runWithWatchedFreshness,
@@ -22,6 +27,7 @@ import * as projectWatcher from "../src/mcp/project-watcher.js";
 import type { ProjectWatchFactory } from "../src/mcp/project-watcher.js";
 import { serveCodegraphMcp, startCodegraphMcpHttpServer } from "../src/mcp/server.js";
 import { isPlainRecord } from "../src/util/guards.js";
+import { ALIAS_CLIENT, ALIAS_SOURCES, aliasConfig, expectAliasAnswers, json } from "./helpers/config-consumers.js";
 import { createTempRootRegistry, tryCreateDirectorySymlink } from "./helpers/filesystem.js";
 import { runGit } from "./helpers/git.js";
 
@@ -882,7 +888,11 @@ describe("watched freshness at the session", () => {
       const root = await createProject(prefix);
       const session = createAgentSession({ root, freshness: { policy } });
       const watch = { coverage: 1 as number | undefined, settled: true };
-      const changeWatch: AgentChangeWatch = { coverage: () => watch.coverage, settled: () => watch.settled };
+      const changeWatch: AgentChangeWatch = {
+        coverage: () => watch.coverage,
+        reportsChangesTo: () => true,
+        settled: () => watch.settled,
+      };
       attachSessionChangeWatch(session, changeWatch);
       await session.loadProject({ symbolGraph: "skip" });
       const plans = countFilePlans();
@@ -946,7 +956,7 @@ describe("watched freshness at the session", () => {
     async function quietSession(prefix: string) {
       const root = await createProject(prefix);
       const session = createAgentSession({ root, freshness: { policy: "auto" } });
-      attachSessionChangeWatch(session, { coverage: () => 1, settled: () => true });
+      attachSessionChangeWatch(session, { coverage: () => 1, reportsChangesTo: () => true, settled: () => true });
       await session.loadProject({ symbolGraph: "skip" });
       return { root, session };
     }
@@ -1121,6 +1131,159 @@ describe("watched freshness at the session", () => {
   });
 });
 
+describe("watched freshness of the config files that resolution read", () => {
+  const PACKAGE_BASE = "node_modules/@cfg/aliases/base.json";
+  const LOCAL_BASE = "configs/base.json";
+
+  // `tsconfig.json` extends `request`, whose target is `base`, a file that discovery does not list. With `withBase` false
+  // the target is not there yet.
+  async function createAliasProject(request: string, base: string, baseUrl: string, withBase = true): Promise<string> {
+    const root = await tempRoots.create("cg-watched-config-");
+    const files: Record<string, string> = {
+      ...ALIAS_SOURCES,
+      "src/client.ts": ALIAS_CLIENT,
+      "tsconfig.json": json({ extends: request }),
+      "node_modules/@cfg/aliases/package.json": json({ name: "@cfg/aliases", version: "1.0.0" }),
+    };
+    if (withBase) files[base] = aliasConfig(baseUrl, "one");
+    for (const [name, text] of Object.entries(files)) await writeSource(root, name, text);
+    runGit(root, ["init", "-q"]);
+    runGit(root, ["add", "-A"]);
+    runGit(root, ["commit", "-q", "-m", "base"]);
+    return root;
+  }
+
+  async function openWatched(root: string) {
+    const fake = createFakeWatch();
+    const session = createAgentSession({ root, freshness: { policy: "auto" } });
+    const controller = projectWatcher.createWatchController(session, {
+      root,
+      platform: "win32",
+      watch: fake.watch,
+      log: () => undefined,
+      runExclusive: createExclusiveRunner(),
+      debounceMs: OPEN_BURST.debounceMs,
+      minRefreshIntervalMs: 0,
+    });
+    await controller.deferIdleUntil(session.loadProject({ symbolGraph: "skip" }).then(() => undefined));
+    return {
+      fake,
+      session,
+      // What a tool call's freshness check answers, from the watcher where it can.
+      check: async () => await runWithWatchedFreshness(session, async () => await checkSessionFreshness(session)),
+      close: async () => {
+        await controller.close();
+        session.invalidate();
+      },
+    };
+  }
+
+  /** The last two segments of each file that a refresh names, so that a root spelled another way does not matter. */
+  function refreshedNames(result: AgentFreshnessResult): string[] | undefined {
+    if (result.state !== "refreshed") return undefined;
+    return result.changedFiles.map((file) => file.replaceAll("\\", "/").split("/").slice(-2).join("/"));
+  }
+
+  it("scans for an edit to a config in node_modules, which the watch ignores", async () => {
+    const root = await createAliasProject("@cfg/aliases/base.json", PACKAGE_BASE, "../../..");
+    const clock = adjustableClock();
+    const opened = await openWatched(root);
+    try {
+      await expectAliasAnswers(root, await opened.session.loadProject(), "one");
+      const plans = countFilePlans();
+      clock.advance(AGENT_FRESHNESS_CHECK_INTERVAL_MS + 1);
+      expect(await opened.check()).toEqual({ state: "fresh" });
+      expect(plans()).toBe(0);
+
+      await writeSource(root, PACKAGE_BASE, aliasConfig("../../..", "two"));
+      // Windows reports the write, and the watcher drops the event, as it does for every file in an ignored directory.
+      opened.fake.report(EDIT(PACKAGE_BASE));
+      clock.advance(AGENT_FRESHNESS_CHECK_INTERVAL_MS + 1);
+      expect(refreshedNames(await opened.check())).toEqual(["aliases/base.json"]);
+      expect(plans()).toBeGreaterThan(0);
+      await expectAliasAnswers(root, await opened.session.loadProject(), "two");
+    } finally {
+      await opened.close();
+    }
+  });
+
+  it("scans for a config in node_modules that appears while the watch is quiet", async () => {
+    const root = await createAliasProject("@cfg/aliases/base.json", PACKAGE_BASE, "../../..", false);
+    const clock = adjustableClock();
+    const opened = await openWatched(root);
+    try {
+      await expectAliasAnswers(root, await opened.session.loadProject(), "none");
+      clock.advance(AGENT_FRESHNESS_CHECK_INTERVAL_MS + 1);
+      expect(await opened.check()).toEqual({ state: "fresh" });
+
+      await writeSource(root, PACKAGE_BASE, aliasConfig("../../..", "two"));
+      opened.fake.report([["rename", PACKAGE_BASE]]);
+      clock.advance(AGENT_FRESHNESS_CHECK_INTERVAL_MS + 1);
+      expect(refreshedNames(await opened.check())).toEqual(["aliases/base.json"]);
+      await expectAliasAnswers(root, await opened.session.loadProject(), "two");
+    } finally {
+      await opened.close();
+    }
+  });
+
+  it("scans for an edit to a config that the watch reports", async () => {
+    const root = await createAliasProject("./configs/base.json", LOCAL_BASE, "..");
+    const clock = adjustableClock();
+    const opened = await openWatched(root);
+    try {
+      await expectAliasAnswers(root, await opened.session.loadProject(), "one");
+      await writeSource(root, LOCAL_BASE, aliasConfig("..", "two"));
+      opened.fake.report(EDIT(LOCAL_BASE));
+      clock.advance(AGENT_FRESHNESS_CHECK_INTERVAL_MS + 1);
+      expect(refreshedNames(await opened.check())).toEqual(["configs/base.json"]);
+      await expectAliasAnswers(root, await opened.session.loadProject(), "two");
+    } finally {
+      await opened.close();
+    }
+  });
+
+  it("answers a quiet check with no stat when the watch reports every config that resolution read", async () => {
+    const root = await createAliasProject("./configs/base.json", LOCAL_BASE, "..");
+    const clock = adjustableClock();
+    const opened = await openWatched(root);
+    try {
+      const plans = countFilePlans();
+      const stat = vi.spyOn(fs, "stat");
+      const before = stat.mock.calls.length;
+      for (let call = 0; call < 3; call += 1) {
+        clock.advance(AGENT_FRESHNESS_CHECK_INTERVAL_MS + 1);
+        expect(await opened.check()).toEqual({ state: "fresh" });
+      }
+      expect(plans()).toBe(0);
+      expect(stat.mock.calls.length - before).toBe(0);
+    } finally {
+      await opened.close();
+    }
+  });
+
+  it("stats only the configs that the watch ignores while it is quiet, one stat each per check", async () => {
+    const root = await createAliasProject("@cfg/aliases/base.json", PACKAGE_BASE, "../../..");
+    const clock = adjustableClock();
+    const opened = await openWatched(root);
+    try {
+      const plans = countFilePlans();
+      const stat = vi.spyOn(fs, "stat");
+      const before = stat.mock.calls.length;
+      for (let call = 0; call < 3; call += 1) {
+        clock.advance(AGENT_FRESHNESS_CHECK_INTERVAL_MS + 1);
+        expect(await opened.check()).toEqual({ state: "fresh" });
+      }
+      expect(plans()).toBe(0);
+      const statted = stat.mock.calls
+        .slice(before)
+        .map(([file]) => path.relative(root, String(file)).replaceAll("\\", "/"));
+      expect(statted).toEqual([PACKAGE_BASE, PACKAGE_BASE, PACKAGE_BASE]);
+    } finally {
+      await opened.close();
+    }
+  });
+});
+
 describe("watched freshness in the MCP handlers", () => {
   async function openResources(prefix: string, options: Partial<handlersModule.CodegraphMcpServerOptions> = {}) {
     const root = await createProject(prefix);
@@ -1288,6 +1451,21 @@ describe("startProjectWatcher coverage", () => {
     } finally {
       inside.watcher.close();
       elsewhere.watcher.close();
+    }
+  });
+
+  it("reports a change to a file in the project unless an ignore rule hides it", async () => {
+    const root = await tempRoots.create("cg-watched-reports-");
+    const { watcher } = start(root, "win32", path.join(root, ".moved-cache"));
+    try {
+      expect(watcher.reportsChangesTo(path.join(root, "src", "a.ts"))).toBe(true);
+      expect(watcher.reportsChangesTo(path.join(root, "configs", "base.json"))).toBe(true);
+      expect(watcher.reportsChangesTo(path.join(root, "node_modules", "@cfg", "aliases", "base.json"))).toBe(false);
+      expect(watcher.reportsChangesTo(path.join(root, "packages", "app", "dist", "out.json"))).toBe(false);
+      expect(watcher.reportsChangesTo(path.join(root, ".moved-cache", "manifest.json"))).toBe(false);
+      expect(watcher.reportsChangesTo(path.join(path.dirname(root), "elsewhere", "a.ts"))).toBe(false);
+    } finally {
+      watcher.close();
     }
   });
 

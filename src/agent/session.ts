@@ -46,6 +46,7 @@ import {
 } from "./watched-freshness.js";
 import { prepareDuplicateAnalysis, type DuplicatePreparedAnalysis } from "../duplicates.js";
 import { isMissingPathError } from "../util/errors.js";
+import type { ConfigFileSignature } from "../util/resolution/tsconfig.js";
 
 export type AgentProjectSnapshot = {
   root: string;
@@ -390,18 +391,60 @@ async function readConfigInputSignatures(
  * (`ProjectIndex.resolverConfigInputs`), beyond the files the session already signs: a `tsconfig.json` that discovery
  * lists is checked with the rest of the listing, while the base a config extends, which no discovery lists, is only
  * seen here. A project whose configs extend nothing has none, and a check then reads no file for them.
+ *
+ * The baseline is what the resolution read: each config as it was when it was read, and each config it looked for and did
+ * not find as absent. A stat taken after the build would take an edit made while the index was being built for the state the
+ * index came from, and a check would report fresh for an index that resolved through the old file. An index whose inputs carry
+ * no read-time signatures keeps the stat taken after the build.
  */
 async function signConfigInputs(
   inputs: ResolverConfigInputs | undefined,
   signed: ReadonlyMap<string, unknown>,
 ): Promise<ConfigInputSignatures | undefined> {
   if (!inputs) return undefined;
+  if (inputs.readSignatures) return readTimeConfigInputs(inputs, inputs.readSignatures, signed);
   const unsigned = new Set<string>();
   for (const file of [...inputs.readFiles, ...inputs.absentFiles]) {
     const resolvedFile = normalizePath(path.resolve(file));
     if (!signed.has(resolvedFile)) unsigned.add(resolvedFile);
   }
   return unsigned.size ? await readConfigInputSignatures([...unsigned]) : undefined;
+}
+
+function readTimeConfigInputs(
+  inputs: ResolverConfigInputs,
+  readSignatures: readonly ConfigFileSignature[],
+  signed: ReadonlyMap<string, unknown>,
+): ConfigInputSignatures | undefined {
+  const baseline = new Map<string, AgentFileSignature | undefined>();
+  inputs.readFiles.forEach((file, index) => {
+    const resolvedFile = normalizePath(path.resolve(file));
+    const read = readSignatures[index];
+    if (read && !signed.has(resolvedFile)) {
+      baseline.set(resolvedFile, { file: resolvedFile, size: read.size, mtimeMs: read.mtimeMs });
+    }
+  });
+  for (const file of inputs.absentFiles) {
+    const resolvedFile = normalizePath(path.resolve(file));
+    if (!signed.has(resolvedFile)) baseline.set(resolvedFile, undefined);
+  }
+  return baseline.size ? baseline : undefined;
+}
+
+/** A listed config that the resolution read is checked with the listing, so its baseline there is what the resolution read. */
+function useReadTimeSignatures(
+  inputs: ResolverConfigInputs | undefined,
+  signatures: Map<string, AgentFileSignature>,
+): void {
+  const readSignatures = inputs?.readSignatures;
+  if (!inputs || !readSignatures) return;
+  inputs.readFiles.forEach((file, index) => {
+    const resolvedFile = normalizePath(path.resolve(file));
+    const read = readSignatures[index];
+    if (read && signatures.has(resolvedFile)) {
+      signatures.set(resolvedFile, { file: resolvedFile, size: read.size, mtimeMs: read.mtimeMs });
+    }
+  });
 }
 
 function sameConfigInputSignature(
@@ -568,6 +611,11 @@ export function createAgentSession(options: AgentSessionOptions): AgentSession {
   let cachedConfigurationInputs: ReadonlySet<string> | undefined;
   // The config files that the index's resolution read beyond the listed files (see `signConfigInputs`).
   let cachedConfigInputSignatures: ConfigInputSignatures | undefined;
+  // `cachedConfigInputSignatures` by the files that the watch raises no event for (`configInputsOutsideWatch`), for the
+  // signatures and the watch that it was sorted for.
+  let unwatchedConfigInputs:
+    | { recorded: ConfigInputSignatures; watch: AgentChangeWatch; outside: ConfigInputSignatures | undefined }
+    | undefined;
 
   let lastFreshnessCheckedAt = 0;
   let lastFreshnessResult: AgentFreshnessResult | undefined;
@@ -626,6 +674,7 @@ export function createAgentSession(options: AgentSessionOptions): AgentSession {
     cachedConfigurationIdentity = undefined;
     cachedConfigurationInputs = undefined;
     cachedConfigInputSignatures = undefined;
+    unwatchedConfigInputs = undefined;
     cachedDuplicateAnalysis = undefined;
     lastFreshnessCheckedAt = 0;
     lastFreshnessResult = undefined;
@@ -743,6 +792,9 @@ export function createAgentSession(options: AgentSessionOptions): AgentSession {
         discoveryContext,
         // Discovery ran before this build, so the completion event must measure from there.
         progressStartedAt: options.buildOptions?.progressStartedAt ?? startedAt,
+        // A session that checks freshness keeps each config's metadata as the resolution read it. A manual one never
+        // compares it, and a build that nothing follows takes no metadata at all.
+        ...(options.freshness?.policy === "manual" ? {} : { recordConfigSignatures: true }),
         ...(incrementalPlan
           ? {
               reconciledManifestUpdatedAt: incrementalPlan.manifestUpdatedAt,
@@ -765,6 +817,7 @@ export function createAgentSession(options: AgentSessionOptions): AgentSession {
       const fileSignatures =
         options.freshness?.policy === "manual" ? undefined : await collectBuiltAgentFileSignatures(files, index);
       cachedFileSignatures = fileSignatures;
+      if (fileSignatures) useReadTimeSignatures(index.resolverConfigInputs, fileSignatures);
       cachedConfigInputSignatures = fileSignatures
         ? await signConfigInputs(index.resolverConfigInputs, fileSignatures)
         : undefined;
@@ -929,6 +982,37 @@ export function createAgentSession(options: AgentSessionOptions): AgentSession {
     return freshnessInFlight;
   };
 
+  const watchVouches = (watch: AgentChangeWatch): boolean =>
+    watchVouchesFreshness(watchedBaseline, watch, {
+      signatures: cachedFileSignatures,
+      generation: changeGeneration,
+      now: performance.now(),
+    });
+
+  // The recorded config inputs that `watch` raises no event for (a package's config under `node_modules`), for the
+  // signatures that were recorded with the snapshot. Undefined when the watch reports on every one of them.
+  const configInputsOutsideWatch = (watch: AgentChangeWatch): ConfigInputSignatures | undefined => {
+    const recorded = cachedConfigInputSignatures;
+    if (!recorded) return undefined;
+    let sorted = unwatchedConfigInputs;
+    if (sorted?.recorded !== recorded || sorted.watch !== watch) {
+      const outside = new Map([...recorded].filter(([file]) => !watch.reportsChangesTo(file)));
+      sorted = { recorded, watch, outside: outside.size ? outside : undefined };
+      unwatchedConfigInputs = sorted;
+    }
+    return sorted.outside;
+  };
+
+  // True when none of `inputs` changed since the snapshot recorded it. A file that cannot be verified is not vouched for:
+  // the scan that follows reports the failure.
+  const configInputsUnchanged = async (inputs: ConfigInputSignatures): Promise<boolean> => {
+    try {
+      return !(await changedConfigInputs(inputs)).length;
+    } catch {
+      return false;
+    }
+  };
+
   // True when the file watcher vouches that nothing changed since the last scan or build that matched the disk.
   const watchAnswersFreshness = async (watch: AgentChangeWatch): Promise<boolean> => {
     if (vouchingSuspensions) return false;
@@ -940,13 +1024,16 @@ export function createAgentSession(options: AgentSessionOptions): AgentSession {
     await settleWatchEvents();
     // A change event that arrived after those is still being checked.
     if (vouchingSuspensions || pendingEventChecks.size) return false;
-    const vouched = watchVouchesFreshness(watchedBaseline, watch, {
-      signatures: cachedFileSignatures,
-      generation: changeGeneration,
-      now: performance.now(),
-    });
-    if (vouched) vouchedAnswers += 1;
-    return vouched;
+    if (!watchVouches(watch)) return false;
+    // A watch quiet about a config in an ignored directory says nothing about it, so its stat answers instead. An event
+    // or a rebuild that came during the stat is seen by deciding once more.
+    const unwatched = configInputsOutsideWatch(watch);
+    if (unwatched) {
+      if (!(await configInputsUnchanged(unwatched))) return false;
+      if (vouchingSuspensions || pendingEventChecks.size || !watchVouches(watch)) return false;
+    }
+    vouchedAnswers += 1;
+    return true;
   };
 
   // Lets queued watch events reach the session, and waits for the stats of the change events that arrived by then.
