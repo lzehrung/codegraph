@@ -449,6 +449,79 @@ describe("cross-language answer snapshots", () => {
     expect(help).not.toContain("per samples project");
   });
 
+  describe("--jobs", () => {
+    const lines = (log: { mock: { calls: unknown[][] } }) =>
+      log.mock.calls.map((call) => call.join(" ")).filter((line) => !line.includes("elapsed"));
+
+    async function twoCorpora() {
+      const corpusDir = await roots.create("cg-answer-jobs-pins-");
+      const manifest = [];
+      const sources: Record<string, Record<string, string>> = {
+        alpha: {
+          "lib.ts": "export function shared() { return 1; }\n",
+          "use.ts": 'import { shared } from "./lib";\nshared();\nmissing();\n',
+        },
+        beta: { "only.ts": "export const value = 2;\nvalue;\nvalue;\n" },
+      };
+      for (const [id, files] of Object.entries(sources)) {
+        const directory = path.join(corpusDir, id);
+        fs.mkdirSync(directory);
+        for (const [name, text] of Object.entries(files)) fs.writeFileSync(path.join(directory, name), text);
+        runGit(directory, ["init"]);
+        runGit(directory, ["add", "."]);
+        runGit(directory, ["commit", "-m", "pin snapshot fixture"]);
+        manifest.push({ id, family: "fixture", commit: runGit(directory, ["rev-parse", "HEAD"]) });
+      }
+      return { corpusDir, manifest };
+    }
+
+    it("writes the same files, bytes and summary as --jobs 1", async () => {
+      const fixture = await twoCorpora();
+      const serial = await roots.create("cg-answer-jobs-serial-");
+      const parallel = await roots.create("cg-answer-jobs-parallel-");
+      const log = vi.spyOn(console, "log").mockImplementation(() => {});
+      const args = ["--corpus-dir", fixture.corpusDir, "--dist", snapshotDist];
+      await runAnswerSnapshots([...args, "--dir", serial, "--jobs", "1"], true, fixture.manifest);
+      const serialLines = lines(log);
+      log.mockClear();
+      await runAnswerSnapshots([...args, "--dir", parallel, "--jobs", "2"], true, fixture.manifest);
+      expect(lines(log)).toEqual(serialLines);
+      expect(fs.readdirSync(parallel).sort()).toEqual(["alpha.txt", "beta.txt"]);
+      expect(fs.readdirSync(serial).sort()).toEqual(["alpha.txt", "beta.txt"]);
+      for (const name of ["alpha.txt", "beta.txt"]) {
+        const expected = fs.readFileSync(path.join(serial, name));
+        expect(expected.length).toBeGreaterThan(0);
+        expect(fs.readFileSync(path.join(parallel, name)).equals(expected)).toBe(true);
+      }
+      expect(fs.readFileSync(path.join(parallel, "alpha.txt"), "utf8")).toContain("missing");
+      expect(fs.readFileSync(path.join(parallel, "beta.txt"), "utf8")).not.toContain("shared");
+      await runAnswerSnapshots([...args, "--dir", parallel, "--jobs", "2", "--check"], true, fixture.manifest);
+    }, 60_000);
+
+    it("fails the run naming the corpus whose child fails and leaves no snapshot files", async () => {
+      const fixture = await twoCorpora();
+      const alpha = path.join(fixture.corpusDir, "alpha");
+      const leaky = `${alpha.split(path.sep).join("/")}/leaked`;
+      const manifest = [{ ...fixture.manifest[0], id: leaky, directory: alpha }, fixture.manifest[1]];
+      const output = await roots.create("cg-answer-jobs-fail-");
+      const args = ["--corpus-dir", fixture.corpusDir, "--dist", snapshotDist, "--dir", output];
+      await expect(runAnswerSnapshots([...args, "--jobs", "1"], true, manifest)).rejects.toThrow(
+        /An answer contains an absolute checkout path/,
+      );
+      const parallel = runAnswerSnapshots([...args, "--jobs", "2"], true, manifest);
+      await expect(parallel).rejects.toThrow(`${leaky}: snapshot worker exited with code 1`);
+      await expect(parallel).rejects.toThrow(/An answer contains an absolute checkout path/);
+      expect(fs.readdirSync(output)).toEqual([]);
+    }, 60_000);
+
+    it("rejects a malformed job count before indexing and keeps fixture snapshots serial", async () => {
+      for (const value of ["0", "-1", "1.5", "two"]) {
+        await expect(runAnswerSnapshots(["--jobs", value], true, [])).rejects.toThrow(/--jobs needs|Missing value/);
+      }
+      await expect(runAnswerSnapshots(["--jobs", "2"], false)).rejects.toThrow(/Unrecognized argument: --jobs/);
+    });
+  });
+
   it("fails when snapshot roots omit registered languages", async () => {
     await expect(generateAnswerSnapshots(api, [], true)).rejects.toThrow(
       /No answer snapshot project indexes registered language/,
