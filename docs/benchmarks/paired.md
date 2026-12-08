@@ -78,3 +78,5 @@ node scripts/answer-snapshot-corpora.mjs --dist /checkouts/head/dist \
 ```
 
 The runner verifies pinned commits and clean inputs, never clones or edits them, and rejects output overlapping a Codegraph checkout or indexed corpus. Explicit `--dir` paths resolve against the caller's working directory; write mode refuses directories containing unrelated `.txt` files. Optional `--families ecmascript,dotnet` selects benchmark families; use separate output directories for different selections. `--dist` also works with `scripts/answer-snapshot.mjs` to compare both builds on identical fixture bytes without rebuilding either checkout; a failed check prints a regeneration command retaining its runtime and family selection.
+
+`scripts/answer-snapshot-corpora.mjs --jobs <n>` (default 1) indexes up to `n` corpora at once in child processes. The files, bytes, summary lines and failures match `--jobs 1`; a failed child stops the run, names its corpus, and leaves no snapshot files. Each child holds one corpus index, so peak memory grows with `n`.
