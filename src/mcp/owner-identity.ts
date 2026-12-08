@@ -192,10 +192,13 @@ async function effectiveOwnerOptions(options: ResolvedSharedOwnerOptions): Promi
   };
 }
 
-/** The owner executes the compiled module graph, including its worker and CLI entrypoints. */
-async function compiledRuntimeIdentity(packageRoot: string): Promise<string> {
+/**
+ * The owner executes the compiled module graph, including its worker and CLI entrypoints. Files are listed in a fixed
+ * order and hashed concurrently, but folded into the digest in listing order, so the result does not depend on I/O timing.
+ */
+export async function compiledRuntimeIdentity(packageRoot: string): Promise<string> {
   const dist = path.join(packageRoot, "dist");
-  const hash = createHash("sha256");
+  const runtimeFiles: string[] = [];
   const directories = [dist];
   for (let index = 0; index < directories.length; index += 1) {
     const directory = directories[index]!;
@@ -210,15 +213,40 @@ async function compiledRuntimeIdentity(packageRoot: string): Promise<string> {
         directories.push(file);
       } else if (/\.(?:[cm]?js|json)$/u.test(entry.name)) {
         if (!entry.isFile()) throw new Error("Shared MCP runtime contains a non-regular implementation file.");
-        hash
-          .update(normalizePath(path.relative(dist, file)))
-          .update("\0")
-          .update(await hashFile(file))
-          .update("\0");
+        runtimeFiles.push(file);
       }
     }
   }
+  const fileHashes = await hashFilesConcurrently(runtimeFiles);
+  const hash = createHash("sha256");
+  runtimeFiles.forEach((file, index) => {
+    hash
+      .update(normalizePath(path.relative(dist, file)))
+      .update("\0")
+      .update(fileHashes[index]!)
+      .update("\0");
+  });
   return hash.digest("hex");
+}
+
+/**
+ * Each await on a loaded machine waits for a scheduler turn, so hashing hundreds of files one after another can take
+ * longer than the owner's startup deadline. At most this many files, each read in bounded chunks, are open at once.
+ */
+const RUNTIME_HASH_CONCURRENCY = 16;
+
+async function hashFilesConcurrently(files: readonly string[]): Promise<string[]> {
+  const hashes = new Array<string>(files.length);
+  let next = 0;
+  const worker = async (): Promise<void> => {
+    while (next < files.length) {
+      const index = next;
+      next += 1;
+      hashes[index] = await hashFile(files[index]!);
+    }
+  };
+  await Promise.all(Array.from({ length: Math.min(RUNTIME_HASH_CONCURRENCY, files.length) }, worker));
+  return hashes;
 }
 
 async function nativeBinaryIdentity(packageRoot: string): Promise<object> {
@@ -279,7 +307,8 @@ async function nativeBinaryIdentity(packageRoot: string): Promise<object> {
 
 async function hashFile(file: string): Promise<string> {
   const hash = createHash("sha256");
-  for await (const chunk of createReadStream(file)) hash.update(chunk);
+  // Large chunks keep the number of event-loop turns small for the native addon and the bundled entry points.
+  for await (const chunk of createReadStream(file, { highWaterMark: 1024 * 1024 })) hash.update(chunk);
   return hash.digest("hex");
 }
 
