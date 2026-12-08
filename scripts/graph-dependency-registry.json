@@ -1856,7 +1856,21 @@
     {
       "file": "src/util/resolution/tsconfig.ts",
       "kind": "file-system",
-      "site": "raw = stripBom(await fsp.readFile(cfgPath, \"utf8\"));",
+      "site": "const handle = await fsp.open(file, \"r\");",
+      "key": "none",
+      "reason": "Not read by a detailed-graph unit: TypeScript path mapping happens at index time, and each importer's module identity carries its result. tsconfig.json and jsconfig.json are also project manifests in the base identity; a config they extend is not."
+    },
+    {
+      "file": "src/util/resolution/tsconfig.ts",
+      "kind": "file-system",
+      "site": "const { size, mtimeMs } = await handle.stat();",
+      "key": "none",
+      "reason": "Not read by a detailed-graph unit: TypeScript path mapping happens at index time, and each importer's module identity carries its result. tsconfig.json and jsconfig.json are also project manifests in the base identity; a config they extend is not."
+    },
+    {
+      "file": "src/util/resolution/tsconfig.ts",
+      "kind": "file-system",
+      "site": "if (!withSignature) return { raw: stripBom(await fsp.readFile(file, \"utf8\")) };",
       "key": "none",
       "reason": "Not read by a detailed-graph unit: TypeScript path mapping happens at index time, and each importer's module identity carries its result. tsconfig.json and jsconfig.json are also project manifests in the base identity; a config they extend is not."
     },
@@ -1866,6 +1880,13 @@
       "site": "return fs.statSync(candidate).isFile();",
       "key": "none",
       "reason": "Not read by a detailed-graph unit: TypeScript path mapping at index time; tsconfig files are project manifests in the base identity."
+    },
+    {
+      "file": "src/util/resolution/tsconfig.ts",
+      "kind": "file-system",
+      "site": "return { raw: stripBom(await handle.readFile(\"utf8\")), signature: { size, mtimeMs } };",
+      "key": "none",
+      "reason": "Not read by a detailed-graph unit: TypeScript path mapping happens at index time, and each importer's module identity carries its result. tsconfig.json and jsconfig.json are also project manifests in the base identity; a config they extend is not."
     },
     {
       "file": "src/util/resolution/tsconfig.ts",

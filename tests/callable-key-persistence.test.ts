@@ -49,7 +49,7 @@ describe("portable callable identities", () => {
       expect(new Set(rows.filter((row) => row.file !== "caller.ts").map((row) => row.key)).size).toBe(2);
       expect(rows.some((row) => row.key.includes(root.replace(/\\/g, "/")))).toBe(false);
 
-      await writeProjectIndexSnapshot(root, { cache: "memory" }, index, "fixture");
+      await writeProjectIndexSnapshot(root, { cache: "memory" }, index, "fixture", undefined);
       const snapshotFile = path.join(root, ".codegraph", "cache", "index-v1", "project-index-snapshot.json");
       const snapshot = JSON.parse(brotliDecompressSync(await fs.readFile(snapshotFile)).toString("utf8")) as {
         modules: Array<{ locals: Array<{ file: string; callable?: { key: string } }> }>;

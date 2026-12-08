@@ -5,7 +5,16 @@ import { buildProjectIndex, buildProjectIndexIncremental, type ProjectIndex } fr
 import * as incrementalPlan from "../src/indexer/incremental-plan.js";
 import { normalizePath } from "../src/util/paths.js";
 import { createTempRootRegistry, fileSystemIgnoresCase } from "./helpers/filesystem.js";
-import { bindings, edges, moveFile, writeFiles } from "./helpers/warm-builds.js";
+import {
+  bindings,
+  coldSnapshot,
+  edges,
+  moveFile,
+  probeAnswers,
+  writeFiles,
+  type ProbeSites,
+  type ProbedAnswers,
+} from "./helpers/warm-builds.js";
 
 const roots = createTempRootRegistry();
 
@@ -69,6 +78,70 @@ describe("an agent session with a disk cache and no Git", () => {
       expect(spellings(root, snapshot.index)).toEqual(spellings(root, cold));
       expect(bindings(snapshot.index, root)).toEqual(bindings(cold, root));
       expect(edges(snapshot.index, root)).toEqual(edges(cold, root));
+    } finally {
+      session.invalidate();
+    }
+  });
+
+  const CONSUMER_PROBE: ProbeSites = {
+    uses: [
+      { file: "src/case-user.ts", line: 1, token: "casey" },
+      { file: "src/case-user.ts", line: 4, token: "casey" },
+    ],
+    declarations: [
+      { file: "src/util.ts", line: 1, token: "casey" },
+      { file: "decoy/Util.ts", line: 1, token: "casey" },
+    ],
+    rename: true,
+  };
+
+  /** What every consumer answers when the declaration is spelled `src/<spelling>`; the decoy keeps its own caller. */
+  function consumerAnswers(spelling: string): ProbedAnswers {
+    const declaration = `src/${spelling}:1:17`;
+    const own = ["src/case-user.ts:1:10", "src/case-user.ts:4:10", declaration].sort();
+    const decoy = ["decoy/Util.ts:1:17", "decoy/caller.ts:1:10", "decoy/caller.ts:4:10"];
+    return {
+      gotos: [declaration, declaration],
+      references: [own, decoy].map((sites) => ({ coverage: "complete", sites })),
+      calls: [
+        "decoy/caller.ts:callDecoy -> decoy/Util.ts:casey @decoy/caller.ts:4:10",
+        "src/other-user.ts:useOther -> src/other.ts:other @src/other-user.ts:4:10",
+        `src/case-user.ts:useCasey -> src/${spelling}:casey @src/case-user.ts:4:10`,
+      ].sort(),
+      renames: [own, decoy].map((sites) => ({ safe: true, sites })),
+    };
+  }
+
+  it("answers navigation, references, call edges and renames with the spelling the file system has, and spells it back", async () => {
+    const root = await roots.create("cg-case-rename-consumers-");
+    if (!(await fileSystemIgnoresCase(root))) return;
+    await writeFiles(root, {
+      ...FILES,
+      "decoy/Util.ts": "export function casey(): number {\n  return 9;\n}\n",
+      "decoy/caller.ts":
+        'import { casey } from "./Util";\n\nexport function callDecoy(): number {\n  return casey();\n}\n',
+    });
+    const session = createAgentSession({
+      root,
+      buildOptions: { ...SETTINGS, cache: "disk" },
+      freshness: { policy: "auto" },
+    });
+    const expectSpelling = async (spelling: string): Promise<void> => {
+      const answers = await probeAnswers(root, await session.loadProject(), CONSUMER_PROBE);
+      expect(answers).toEqual(consumerAnswers(spelling));
+      expect(answers).toEqual(await probeAnswers(root, await coldSnapshot(root), CONSUMER_PROBE));
+    };
+    try {
+      await expectSpelling("Util.ts");
+      for (const [from, to] of [
+        ["src/Util.ts", "src/util.ts"],
+        ["src/util.ts", "src/Util.ts"],
+      ] as const) {
+        await moveFile(root, from, to);
+        session.markChanged?.();
+        expect((await session.checkFreshness?.())?.state).not.toBe("fresh");
+        await expectSpelling(path.basename(to));
+      }
     } finally {
       session.invalidate();
     }

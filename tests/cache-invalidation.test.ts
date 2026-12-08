@@ -314,11 +314,18 @@ async function projectSnapshotTempNames(root: string): Promise<string[]> {
 async function rewriteProjectSnapshot(root: string, index: ProjectIndex): Promise<void> {
   const manifest = await readManifest(root);
   const entries = new Map(Object.entries(manifest.files));
+  const { filesSignature, unlistedPythonBindings } = buildCache.signProjectIndexSnapshot(
+    index,
+    entries,
+    root,
+    undefined,
+  );
   await buildCache.writeProjectIndexSnapshot(
     root,
     { cache: "disk", threads: 1 },
     index,
-    buildCache.projectSnapshotFilesSignature(entries, root),
+    filesSignature,
+    unlistedPythonBindings,
   );
 }
 

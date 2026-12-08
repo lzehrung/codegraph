@@ -11,8 +11,11 @@ import {
   coldSnapshot,
   detailedEdges,
   edges,
+  probeAnswers,
   warmMatchingCold,
   writeFiles,
+  type ProbeSites,
+  type ProbedAnswers,
 } from "./helpers/warm-builds.js";
 
 const roots = createTempRootRegistry();
@@ -181,6 +184,76 @@ describe("warm builds follow an edit to a TypeScript config that another config 
           const restored = await session.loadProject();
           expect(bindings(restored.index, root)["src/alias.ts"]).toEqual(ALIAS_TO_LIB);
           await expectSessionMatchesCold(root, restored);
+        } finally {
+          session.invalidate();
+        }
+      },
+    );
+
+    // The two declarations that `@lib/math` can reach. `chain/` and `plain/` import `sub` through configs that the edit leaves alone.
+    const ALIAS_PROBE: ProbeSites = {
+      uses: [
+        { file: "src/alias.ts", line: 1, token: "sub" },
+        { file: "src/alias.ts", line: 4, token: "sub" },
+      ],
+      declarations: [
+        { file: "src/lib/math.ts", line: 5, token: "sub" },
+        { file: "src/lib2/math.ts", line: 5, token: "sub" },
+      ],
+      rename: true,
+    };
+
+    /** What every consumer answers when `@lib/math` goes to `target`. */
+    function aliasConsumerAnswers(target: "lib" | "lib2"): ProbedAnswers {
+      const alias = ["src/alias.ts:1:10", "src/alias.ts:4:10"];
+      const others = ["chain/use.ts:1:10", "chain/use.ts:4:10", "plain/use.ts:1:10", "plain/use.ts:4:10"];
+      const lib =
+        target === "lib" ? [...others, ...alias, "src/lib/math.ts:5:17"] : [...others, "src/lib/math.ts:5:17"];
+      const lib2 = target === "lib2" ? [...alias, "src/lib2/math.ts:5:17"] : ["src/lib2/math.ts:5:17"];
+      const sites = [lib.sort(), lib2.sort()];
+      const reached = `src/${target}/math.ts:5:17`;
+      return {
+        gotos: [reached, reached],
+        references: sites.map((files) => ({ coverage: "complete", sites: files })),
+        calls: [
+          `src/alias.ts:diff -> src/${target}/math.ts:sub @src/alias.ts:4:10`,
+          "chain/use.ts:useChain -> src/lib/math.ts:sub @chain/use.ts:4:10",
+          "plain/use.ts:usePlain -> src/lib/math.ts:sub @plain/use.ts:4:10",
+        ].sort(),
+        renames: sites.map((files) => ({ safe: true, sites: files })),
+      };
+    }
+
+    it.each(["disk", "memory"] as const)(
+      "answers navigation, references, call edges and renames like a cold build after the extended config is edited and restored (%s cache)",
+      async (cache) => {
+        const root = await roots.create("cg-extended-tsconfig-consumers-");
+        await writeFiles(root, FILES);
+        const buildOptions = { ...SETTINGS, cache };
+        const session = createAgentSession({ root, buildOptions, freshness: { policy: "auto" } });
+        const expectAnswers = async (snapshot: AgentProjectSnapshot, target: "lib" | "lib2"): Promise<void> => {
+          const answers = await probeAnswers(root, snapshot, ALIAS_PROBE);
+          expect(answers).toEqual(aliasConsumerAnswers(target));
+          expect(answers).toEqual(await probeAnswers(root, await coldSnapshot(root), ALIAS_PROBE));
+        };
+        const follow = async (text: string, target: "lib" | "lib2"): Promise<void> => {
+          await writeFiles(root, { "tsconfig.base.json": text });
+          session.markChanged?.();
+          expect((await session.checkFreshness?.())?.state).not.toBe("fresh");
+          await expectAnswers(await session.loadProject(), target);
+        };
+        try {
+          await expectAnswers(await session.loadProject(), "lib");
+          await follow(baseConfig(".", "src/lib2/*"), "lib2");
+          if (cache === "disk") {
+            const reopened = createAgentSession({ root, buildOptions, freshness: { policy: "auto" } });
+            try {
+              await expectAnswers(await reopened.loadProject(), "lib2");
+            } finally {
+              reopened.invalidate();
+            }
+          }
+          await follow(FILES["tsconfig.base.json"], "lib");
         } finally {
           session.invalidate();
         }
