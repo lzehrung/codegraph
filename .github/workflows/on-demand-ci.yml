@@ -135,13 +135,13 @@ jobs:
         run: npm run test:native:rust
 
   coverage-shard:
-    name: Coverage shard ${{ matrix.shard }}/4
+    name: Coverage shard ${{ matrix.shard }}/6
     needs: build-linux
     runs-on: ubuntu-latest
     strategy:
       fail-fast: false
       matrix:
-        shard: [1, 2, 3, 4]
+        shard: [1, 2, 3, 4, 5, 6]
     steps:
       - name: Checkout
         uses: actions/checkout@v6
@@ -166,10 +166,10 @@ jobs:
       - name: Run coverage shard
         env:
           CODEGRAPH_NATIVE_REQUIRED: "1"
-          VITEST_MAX_WORKERS: ${{ inputs.coverage_workers || '' }}
+          VITEST_MAX_WORKERS: ${{ inputs.coverage_workers || '2' }}
         run: >-
           npm run test:coverage:shard --
-          --shard=${{ matrix.shard }}/4
+          --shard=${{ matrix.shard }}/6
           --outputFile.blob=coverage/blob-${{ matrix.shard }}.json
 
       - name: Check fixture cleanliness
@@ -219,7 +219,7 @@ jobs:
             echo "Coverage shards finished with: $SHARDS_RESULT"
             exit 1
           fi
-          for shard in {1..4}; do
+          for shard in {1..6}; do
             test -s ".vitest-reports/blob-$shard.json"
           done
           npm run test:coverage:merge
@@ -340,7 +340,7 @@ jobs:
       - name: Fixture cleanliness
         run: npm run fixtures:check-clean
 
-  build-and-test-windows:
+  build-windows:
     needs: paths
     if: needs.paths.outputs.code == 'true'
     runs-on: windows-latest
@@ -380,14 +380,83 @@ jobs:
             --addon packages/codegraph-native/index.win32-x64-msvc.node \
             --build-dir packages/codegraph-native/target/x86_64-pc-windows-msvc/release/build
 
+      - name: Upload Windows build
+        uses: actions/upload-artifact@v7
+        with:
+          name: windows-build
+          path: |
+            dist/
+            packages/codegraph-core/dist/
+            packages/codegraph-native/index.d.ts
+            packages/codegraph-native/index.win32-x64-msvc.node
+            src/indexer/build-cache/epochs.generated.ts
+          if-no-files-found: error
+          overwrite: true
+          retention-days: 7
+
+      - name: Rust tests
+        run: npm run test:native:rust
+
+  windows-native-tests:
+    name: Windows native-required tests
+    needs: build-windows
+    runs-on: windows-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v6
+
+      - name: Setup Node
+        uses: actions/setup-node@v6
+        with:
+          node-version: 22.16.0
+          cache: npm
+
+      - name: Install dependencies
+        run: npm ci --ignore-scripts
+
+      - name: Download Windows build
+        uses: actions/download-artifact@v8
+        with:
+          name: windows-build
+
+      - name: Mark downloaded dist fresh
+        shell: bash
+        run: find dist -type f -exec touch {} +
+
+      - name: Native-required tests
+        run: npm run test:native:required
+
+  windows-checks:
+    name: Windows checks
+    needs: build-windows
+    runs-on: windows-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v6
+
+      - name: Setup Node
+        uses: actions/setup-node@v6
+        with:
+          node-version: 22.16.0
+          cache: npm
+
+      - name: Install dependencies
+        run: npm ci --ignore-scripts
+
+      - name: Download Windows build
+        uses: actions/download-artifact@v8
+        with:
+          name: windows-build
+
+      - name: Mark downloaded dist fresh
+        shell: bash
+        run: find dist -type f -exec touch {} +
+
       - name: Check answer snapshot
         run: npm run answers:snapshot:check
 
       - name: Native benchmark smoke
         run: npm run bench:native:smoke -- --json
-
-      - name: Native tests
-        run: npm run test:native
 
       - name: Integration tests
         run: npm run test:integration
@@ -405,7 +474,30 @@ jobs:
           tests/disk-cache-concurrency.test.ts
 
       - name: Fixture cleanliness
+        if: ${{ !cancelled() }}
         run: npm run fixtures:check-clean
+
+  build-and-test-windows:
+    name: build-and-test-windows
+    needs: [paths, build-windows, windows-native-tests, windows-checks]
+    # Run after a failed part too, so this check reports failure instead of a skip.
+    if: ${{ !cancelled() && needs.paths.outputs.code == 'true' }}
+    runs-on: ubuntu-latest
+    steps:
+      - name: Require every Windows part
+        env:
+          BUILD_RESULT: ${{ needs.build-windows.result }}
+          NATIVE_RESULT: ${{ needs.windows-native-tests.result }}
+          CHECKS_RESULT: ${{ needs.windows-checks.result }}
+        run: |
+          status=0
+          for part in "build-windows=$BUILD_RESULT" "windows-native-tests=$NATIVE_RESULT" "windows-checks=$CHECKS_RESULT"; do
+            if [[ "${part#*=}" != success ]]; then
+              echo "${part%%=*} finished with: ${part#*=}"
+              status=1
+            fi
+          done
+          exit "$status"
 
   windows-node24-cli-teardown:
     name: Windows Node 24 CLI teardown

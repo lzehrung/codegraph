@@ -15,8 +15,8 @@
   `origin/main`. If that ref is missing or stale, run `git fetch origin main`.
 - Run `npm run check` before a release or for a wide change. It runs the full local gate, including
   Rust tests and unsharded JavaScript coverage.
-- CI runs the Linux coverage suite in four shards and checks coverage on the merged report. It
-  also runs the Windows checks. To run the macOS source lane, start CI manually.
+- CI runs the Linux coverage suite in six shards of two workers each and checks coverage on the
+  merged report. It also runs the Windows checks. To run the macOS source lane, start CI manually.
   On a manual run, set `coverage_workers` to change the default of two workers per shard.
 - Docs-only pull requests still check formatting and change records but skip builds and tests.
 

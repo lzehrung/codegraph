@@ -288,12 +288,7 @@ describe("native x86-64 CPU baseline guard", () => {
 
   it("guards release-mode source builds in ordinary CI too", () => {
     const workflow = fs.readFileSync(".github/workflows/on-demand-ci.yml", "utf8");
-    for (const job of [
-      "build-linux",
-      "build-and-test-source",
-      "build-and-test-windows",
-      "windows-node24-cli-teardown",
-    ]) {
+    for (const job of ["build-linux", "build-and-test-source", "build-windows", "windows-node24-cli-teardown"]) {
       const start = workflow.indexOf(`  ${job}:\n`);
       expect(start).toBeGreaterThan(-1);
       const remaining = workflow.slice(start);
@@ -308,9 +303,9 @@ describe("native x86-64 CPU baseline guard", () => {
       expect(block.indexOf("name: Check x86-64 native CPU baseline")).toBeGreaterThan(
         block.indexOf("run: npm run build"),
       );
-      if (job === "build-linux") {
+      if (job === "build-linux" || job === "build-windows") {
         expect(block.indexOf("name: Check x86-64 native CPU baseline")).toBeLessThan(
-          block.indexOf("name: Upload Linux build"),
+          block.indexOf(job === "build-linux" ? "name: Upload Linux build" : "name: Upload Windows build"),
         );
       }
     }
