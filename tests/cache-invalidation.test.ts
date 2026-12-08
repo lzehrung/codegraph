@@ -227,7 +227,9 @@ describe("navigation package cache invalidation", () => {
   it.each(["off", "memory", "disk", "incremental"] as const)(
     "refreshes workspace exports after a same-metadata edit with %s caching",
     async (mode) => {
-      const root = await mkTmpDir("dg-package-exports-cache-");
+      // One spelling throughout: the index keys files by the root it was given, and Windows CI temp
+      // directories are 8.3 aliases of their realpath.
+      const root = await fsp.realpath(await mkTmpDir("dg-package-exports-cache-"));
       const packageRoot = path.join(root, "packages", "pkg");
       const packageJson = path.join(packageRoot, "package.json");
       const oldFile = path.join(packageRoot, "src", "old.ts");
@@ -252,12 +254,11 @@ describe("navigation package cache invalidation", () => {
         "utf8",
       );
       try {
-        const real = await fsp.realpath(root);
         const first = await build(root, { cache, threads: 1 });
         expect(moduleForPath(first, consumer)?.imports.map((entry) => entry.resolved)).toEqual([normalize(oldFile)]);
         const declarations = ["packages/pkg/src/old.ts", "packages/pkg/src/new.ts", "decoy.ts"];
         const probe = valueProbe("consumer.ts", declarations);
-        expect(await consumersLikeCold(real, first, probe)).toEqual(
+        expect(await consumersLikeCold(root, first, probe)).toEqual(
           valueAnswers("consumer.ts", declarations, "packages/pkg/src/old.ts"),
         );
         const packageStat = await fsp.stat(packageJson);
@@ -269,14 +270,14 @@ describe("navigation package cache invalidation", () => {
           { type: "file", path: normalize(newFile) },
         ]);
         const newAnswers = valueAnswers("consumer.ts", declarations, "packages/pkg/src/new.ts");
-        expect(await consumersLikeCold(real, second, probe)).toEqual(newAnswers);
+        expect(await consumersLikeCold(root, second, probe)).toEqual(newAnswers);
         // A later process reads the disk cache alone.
         if (mode !== "memory") buildCache.clearMemoryCache();
         const report: BuildReport = { timings: {} };
         const reopened = await build(root, { cache, threads: 1, report });
         if (mode === "incremental") expect(report.files?.parsed).toBe(0);
         else if (cache !== "off") expect(report.cache?.hits).toBe(4);
-        expect(await consumersLikeCold(real, reopened, probe)).toEqual(newAnswers);
+        expect(await consumersLikeCold(root, reopened, probe)).toEqual(newAnswers);
       } finally {
         buildCache.clearMemoryCache();
         await fsp.rm(root, { recursive: true, force: true });
@@ -3293,7 +3294,7 @@ describe("Cache invalidation and strict hashing", () => {
   it.each(["memory", "disk", "incremental"] as const)(
     "refreshes inherited TypeScript baseUrl and paths with %s caching",
     async (mode) => {
-      const root = await mkTmpDir("dg-tsconfig-resolution-cache-");
+      const root = await fsp.realpath(await mkTmpDir("dg-tsconfig-resolution-cache-"));
       const main = path.join(root, "app", "main.ts");
       const config = path.join(root, "resolver-options.json");
       const first = path.join(root, "one", "foo.ts");
@@ -3322,7 +3323,6 @@ describe("Cache invalidation and strict hashing", () => {
           imports: moduleForPath(index, main)?.imports.map((entry) => entry.resolved),
           edges: index.graph.edges.filter((edge) => edge.from === normalize(main)).map((edge) => edge.to),
         });
-        const real = await fsp.realpath(root);
         const declarations = ["one/foo.ts", "two/foo.ts", "two/bar.ts", "three/foo.ts"];
         const probe = valueProbe("app/main.ts", declarations);
         await update("./one", "foo.ts");
@@ -3331,7 +3331,7 @@ describe("Cache invalidation and strict hashing", () => {
           imports: [normalize(first)],
           edges: [{ type: "file", path: normalize(first) }],
         });
-        expect(await consumersLikeCold(real, seeded, probe)).toEqual(
+        expect(await consumersLikeCold(root, seeded, probe)).toEqual(
           valueAnswers("app/main.ts", declarations, "one/foo.ts"),
         );
         for (const [baseUrl, target, expected, bound] of [
@@ -3345,10 +3345,10 @@ describe("Cache invalidation and strict hashing", () => {
             edges: [{ type: "file", path: normalize(expected) }],
           });
           const answers = valueAnswers("app/main.ts", declarations, bound);
-          expect(await consumersLikeCold(real, rebuilt, probe)).toEqual(answers);
+          expect(await consumersLikeCold(root, rebuilt, probe)).toEqual(answers);
           // A later process reads the disk cache alone.
           if (mode !== "memory") buildCache.clearMemoryCache();
-          expect(await consumersLikeCold(real, await build(root, { cache, threads: 1 }), probe)).toEqual(answers);
+          expect(await consumersLikeCold(root, await build(root, { cache, threads: 1 }), probe)).toEqual(answers);
         }
         const report: BuildReport = { timings: {} };
         await build(root, { cache, threads: 1, report });
