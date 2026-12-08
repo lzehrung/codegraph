@@ -21,8 +21,8 @@ export default defineConfig({
     includeSource: ["src/**/*.{ts,tsx,js,jsx}"],
     exclude: ["node_modules", "dist"],
     server: { deps: { external: [builtPackage] } },
-    // Four workers can hit the CLI subprocess deadlines when suites run concurrently.
-    // Vitest's VITEST_MAX_WORKERS override is available to manual coverage runs.
+    // Four workers per runner can hit the 30 s test deadline in cache-transition and CLI subprocess
+    // tests, so CI uses two. The Linux coverage job adds shards instead of workers per shard.
     maxWorkers: process.env.GITHUB_ACTIONS ? 2 : 8,
     coverage: {
       provider: "v8",

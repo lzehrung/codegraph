@@ -575,11 +575,11 @@ describe("certified release workflows", () => {
       expect(stepBlock(consumer, "Download Linux build")).toContain("name: linux-build");
       expect(consumer).not.toContain("run: npm run build");
     }
-    expect(shards).toContain("shard: [1, 2, 3, 4]");
-    expect(shards).toContain("--shard=${{ matrix.shard }}/4");
+    expect(shards).toContain("shard: [1, 2, 3, 4, 5, 6]");
+    expect(shards).toContain("--shard=${{ matrix.shard }}/6");
     expect(shards).toContain('CODEGRAPH_NATIVE_REQUIRED: "1"');
     expect(stepBlock(shards, "Run coverage shard")).toContain(
-      "VITEST_MAX_WORKERS: ${{ inputs.coverage_workers || '' }}",
+      "VITEST_MAX_WORKERS: ${{ inputs.coverage_workers || '2' }}",
     );
     // A failed shard must fail build-and-test, not skip it.
     expect(merge).toContain("needs: [paths, coverage-shard]");
@@ -602,31 +602,82 @@ describe("certified release workflows", () => {
 
   it("keeps Windows regressions on PRs and pushes and adds macOS only for manual runs", () => {
     const source = jobBlock(onDemandWorkflow, "build-and-test-source");
-    const windows = jobBlock(onDemandWorkflow, "build-and-test-windows");
+    const build = jobBlock(onDemandWorkflow, "build-windows");
+    const nativeTests = jobBlock(onDemandWorkflow, "windows-native-tests");
+    const checks = jobBlock(onDemandWorkflow, "windows-checks");
+    const aggregate = jobBlock(onDemandWorkflow, "build-and-test-windows");
     const teardown = jobBlock(onDemandWorkflow, "windows-node24-cli-teardown");
     expect(source).toContain("if: github.event_name == 'workflow_dispatch'");
     expect(source).toContain("runs-on: macos-latest");
     expect(source).toContain("tests/answer-snapshot.test.ts");
     expect(source).toContain("npm run test:native");
-    for (const lane of [windows, teardown]) {
+    for (const lane of [build, teardown]) {
       expect(lane).toContain("needs: paths");
       expect(lane).toContain("if: needs.paths.outputs.code == 'true'");
-      expect(lane).toContain("run: npm run answers:snapshot:check");
     }
+    expect(teardown).toContain("run: npm run answers:snapshot:check");
+
+    // One Windows build feeds both test jobs, as build-linux feeds the Linux consumers.
+    expect(build).toContain("runs-on: windows-latest");
+    expect(stepBlock(build, "Upload Windows build")).toContain("name: windows-build");
+    expect(stepBlock(build, "Upload Windows build")).toContain("packages/codegraph-native/index.win32-x64-msvc.node");
+    expect(build.indexOf("name: Upload Windows build")).toBeGreaterThan(build.indexOf("run: npm run build"));
+    expect(build.indexOf("name: Upload Windows build")).toBeGreaterThan(
+      build.indexOf("name: Check x86-64 native CPU baseline"),
+    );
+    // Rust tests need the Rust target directory, so they stay with the build.
+    expect(build).toContain("run: npm run test:native:rust");
+    for (const consumer of [nativeTests, checks]) {
+      expect(consumer).toContain("needs: build-windows");
+      expect(consumer).toContain("runs-on: windows-latest");
+      expect(stepBlock(consumer, "Download Windows build")).toContain("name: windows-build");
+      expect(consumer).not.toContain("run: npm run build");
+      expect(consumer).not.toContain("rust-toolchain");
+    }
+
+    // Every Windows step that ran in the single job still runs in some Windows job.
+    const windowsJobs = [build, nativeTests, checks];
     for (const step of [
-      "npm run test:native",
+      "npm run test:native:rust",
+      "npm run test:native:required",
+      "npm run answers:snapshot:check",
+      "npm run bench:native:smoke -- --json",
       "npm run test:integration",
+      "tests/cache-invalidation.test.ts",
       "tests/path-normalization.test.ts",
+      "tests/node-modules-and-paths.test.ts",
+      "tests/confined-file.test.ts",
+      "tests/atomic-file.test.ts",
+      "tests/cache-modes.test.ts",
+      "tests/disk-cache-sqlite.test.ts",
+      "tests/disk-cache-concurrency.test.ts",
       "npm run fixtures:check-clean",
     ]) {
-      expect(windows).toContain(step);
+      expect(
+        windowsJobs.some((job) => job.includes(step)),
+        step,
+      ).toBe(true);
     }
-    const buildIndex = windows.indexOf("run: npm run build");
-    const fixturesIndex = windows.indexOf("run: npm run fixtures:check-clean");
-    const benchmarkIndex = windows.indexOf("run: npm run bench:native:smoke -- --json");
-    expect(buildIndex).toBeGreaterThan(-1);
-    expect(fixturesIndex).toBeGreaterThan(buildIndex);
-    expect(benchmarkIndex).toBeGreaterThan(buildIndex);
+    expect(nativeTests).toContain("run: npm run test:native:required");
+    expect(checks).toContain("run: npm run fixtures:check-clean");
+    expect(checks.indexOf("run: npm run fixtures:check-clean")).toBeGreaterThan(
+      checks.indexOf("run: npm run test:integration"),
+    );
+
+    // A failed or skipped part must fail the build-and-test-windows check, not skip it.
+    expect(aggregate).toContain("needs: [paths, build-windows, windows-native-tests, windows-checks]");
+    expect(aggregate).toContain("if: ${{ !cancelled() && needs.paths.outputs.code == 'true' }}");
+    const require = stepBlock(aggregate, "Require every Windows part");
+    for (const result of [
+      "BUILD_RESULT: ${{ needs.build-windows.result }}",
+      "NATIVE_RESULT: ${{ needs.windows-native-tests.result }}",
+      "CHECKS_RESULT: ${{ needs.windows-checks.result }}",
+    ]) {
+      expect(require).toContain(result);
+    }
+    expect(require).toContain("!= success");
+    expect(require).toContain('exit "$status"');
+
     expect(teardown).toContain("node-version: 24.10.0");
     expect(teardown).toContain("tests/cli-process-teardown.test.ts tests/windows-process-drain.test.ts");
   });
