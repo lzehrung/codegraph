@@ -10,7 +10,7 @@ import { mkTmpDir } from "./filesystem.js";
 
 /**
  * Runs `consume` on a cold build, a first disk build, and a reopened disk build of a PHP project, after checking that
- * every file went through native extraction. `files` maps project-relative paths to source text, and the callback
+ * every PHP file went through native extraction. `files` maps project-relative paths to source text, and the callback
  * receives the same paths resolved under the project root.
  */
 export async function withPhpFiles(
@@ -25,7 +25,9 @@ export async function withPhpFiles(
     for (const cache of ["off", "disk", "disk"] as const) {
       if (cache === "disk") closeDiskCacheDatabase(root, diskOptions);
       const index = await buildProjectIndex(root, { ...diskOptions, cache, threads: 1 });
-      for (const file of Object.values(paths)) {
+      for (const [name, file] of Object.entries(paths)) {
+        // A manifest such as composer.json is not an indexed module.
+        if (!name.endsWith(".php")) continue;
         expect(index.byFile.get(fileIdentityKey(file))?.nativeOutcome).toBe("used");
       }
       await consume(index, paths, root);

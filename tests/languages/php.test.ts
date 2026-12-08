@@ -84,6 +84,13 @@ import {
   PHP_QUALIFIED_NAME_CASES,
   PHP_QUALIFIED_NAME_FILES,
 } from "../helpers/php-qualified-name-fixture.js";
+import { phpCells } from "../call-form-matrix/languages/php.js";
+import type { TokenAddress } from "../call-form-matrix/types.js";
+import {
+  assertConsumerAgreement,
+  buildConsumerAgreementFixture,
+  disposeConsumerAgreementFixture,
+} from "../helpers/consumer-agreement.js";
 
 const definition: LanguageTestDefinition = {
   id: "php",
@@ -2279,33 +2286,79 @@ describe("PHP path-fallback declaration proof", () => {
         const fixture = phpPathFallbackFixture(mapping);
         const prefixOwner = mapping === "plain" ? "App/Models.php" : "src/Models.php";
         const userOwner = mapping === "plain" ? "App/Models/User.php" : "src/Models/User.php";
+        // Under Composer the competing import is mapped too; an unmapped namespace stays external and proves nothing.
+        const otherOwners = { plain: "Other.php", psr4: "other/User.php", psr0: "other/Other/User.php" };
+        const otherOwner = otherOwners[mapping];
+        const composerKind = mapping === "psr4" ? "psr-4" : "psr-0";
+        const composerFiles =
+          mapping === "plain"
+            ? {}
+            : {
+                "composer.json": JSON.stringify({
+                  autoload: { [composerKind]: { "App\\": "src/", "Other\\": "other/" } },
+                }),
+              };
         const lines = [
           "<?php",
           "namespace Client;",
           "use App\\Models;",
+          // A fallback that read `Models\User` through its last name would bind this unrelated import.
+          "use Other\\User;",
           "function consume() { return new Models\\User(); }",
+          "function suffix() { return new User(); }",
         ];
         const files = await writeFixtureFiles(root, {
           ...fixture.files,
           [prefixOwner]: "<?php namespace Wrong; class Models {}",
           [userOwner]: "<?php namespace App\\Models; class User {}",
-          "Other.php": "<?php namespace Other; class User {}",
+          ...composerFiles,
+          [otherOwner]: "<?php namespace Other; class User {}",
           "Use.php": lines.join("\n"),
           "Function.php": "<?php\nuse function App\\Models;\n",
         });
         const index = await buildProjectIndex(root, { cache: "off", threads: 1 });
-        expect(declarationImportTargets(index, files["Use.php"]!)).toContain(
-          `file:${fileIdentityKey(files[userOwner]!)}`,
-        );
-        expect(declarationImportTargets(index, files["Use.php"]!)).not.toContain(
-          `file:${fileIdentityKey(files[prefixOwner]!)}`,
-        );
+        const useFile = files["Use.php"]!;
+        const userKey = fileIdentityKey(files[userOwner]!);
+        const otherKey = fileIdentityKey(files[otherOwner]!);
+        expect(declarationImportTargets(index, useFile)).toContain(`file:${userKey}`);
+        expect(declarationImportTargets(index, useFile)).not.toContain(`file:${fileIdentityKey(files[prefixOwner]!)}`);
         expect(declarationImportTargets(index, files["Function.php"]!)).toEqual(["external:App\\Models"]);
-        const binding = index.byFile.get(fileIdentityKey(files["Use.php"]!))?.imports[0];
+        const binding = index.byFile.get(fileIdentityKey(useFile))?.imports[0];
         expect(binding?.from).toBe("App\\Models");
-        expect(typeof binding?.resolved === "string" && fileIdentityKey(binding.resolved)).toBe(
-          fileIdentityKey(files[userOwner]!),
-        );
+        expect(typeof binding?.resolved === "string" && fileIdentityKey(binding.resolved)).toBe(userKey);
+
+        // The prefixed name reaches the namespace's own class, and the same-last-name import keeps its own.
+        for (const [line, ownerKey] of [
+          [5, userKey],
+          [6, otherKey],
+        ] as const) {
+          const hit = await goToDefinition(index, { file: useFile, line, column: columnOf(lines, line, "User") });
+          expect(hit.status === "ok" && fileIdentityKey(hit.definition.file), `goto line ${line}`).toBe(ownerKey);
+        }
+        const graph = await buildSymbolGraphDetailed(index);
+        const instantiated = (caller: string): string[] =>
+          graph.edges
+            .filter((edge) => edge.label === "instantiates" && graph.nodes.get(edge.from)?.name === caller)
+            .map((edge) => fileIdentityKey(graph.nodes.get(edge.to)!.file));
+        expect(instantiated("consume")).toEqual([userKey]);
+        expect(instantiated("suffix")).toEqual([otherKey]);
+        for (const [owner, declarationColumn, siteLine, otherSiteLine] of [
+          [userOwner, "<?php namespace App\\Models; class User {}".indexOf("User") + 1, 5, 6],
+          [otherOwner, "<?php namespace Other; class User {}".indexOf("User") + 1, 6, 5],
+        ] as const) {
+          const references = await findReferences(index, {
+            file: files[owner]!,
+            line: 1,
+            column: declarationColumn,
+          });
+          expect(references.status).toBe("ok");
+          if (references.status !== "ok") throw new Error("Expected PHP class references");
+          const useLines = references.references
+            .filter((site) => fileIdentityKey(site.file) === fileIdentityKey(useFile))
+            .map((site) => site.range.start.line);
+          expect(useLines, `${owner} references`).toContain(siteLine);
+          expect(useLines, `${owner} references`).not.toContain(otherSiteLine);
+        }
       } finally {
         await rm(root, { recursive: true, force: true });
       }
@@ -2551,4 +2604,302 @@ describe("PHP namespace region collection", () => {
       }
     },
   );
+});
+
+describe("PHP qualified-name matrix cells: uses edges and competing references", () => {
+  // The matrix harness proves goto, the calls or instantiates edge, and that the competing declaration is not the
+  // answer. These cells also need the `uses` edge to the declaration and the competing declaration's own references:
+  // its name, plus the import that really names it.
+  const cases = [
+    { id: "php/qualified-call", decoyReferences: ["decoy.php:5"] },
+    { id: "php/qualified-call-imported-suffix-decoy", decoyReferences: ["decoy.php:3", "use.php:4"] },
+    { id: "php/namespaced-construction", decoyReferences: ["decoy.php:3"] },
+    { id: "php/alias-prefixed-construction-imported-suffix-decoy", decoyReferences: ["decoy.php:3", "use.php:4"] },
+  ] as const;
+
+  it.each(cases)("$id records the uses edge and leaves the competing declaration its own references", async (test) => {
+    const cell = phpCells.find((candidate) => candidate.id === test.id);
+    if (!cell || cell.expected === "not_found" || !cell.edge) throw new Error(`Expected resolved PHP cell ${test.id}`);
+    const { edge } = cell;
+    const variants: { files: Readonly<Record<string, string>>; expected: TokenAddress; decoy: TokenAddress }[] = [
+      { files: cell.files, expected: cell.expected, decoy: cell.decoy },
+    ];
+    if (cell.moved) {
+      variants.push({ files: cell.moved.files, expected: cell.moved.expected, decoy: cell.moved.decoy ?? cell.decoy });
+    }
+    for (const variant of variants) {
+      const fixture = await buildConsumerAgreementFixture("cg-php-qualified-cell-", variant.files);
+      try {
+        const from = { file: edge.fromFile, name: edge.fromName };
+        const site = {
+          file: cell.use.file,
+          line: cell.use.line,
+          token: cell.use.token,
+          ...(cell.use.occurrence ? { occurrence: cell.use.occurrence } : {}),
+        };
+        await assertConsumerAgreement(fixture, {
+          ...site,
+          expected: { file: variant.expected.file, line: variant.expected.line },
+          requireCompleteCoverage: true,
+          edges: [
+            { label: "uses", from },
+            { label: edge.label, from },
+          ],
+        });
+        await assertConsumerAgreement(fixture, {
+          ...site,
+          mustNotMatch: variant.decoy,
+          provablyNotAReference: true,
+          absentEdge: { label: "uses", from },
+        });
+
+        const decoySource = fixture.sources[variant.decoy.file]!.split("\n");
+        const references = await findReferences(fixture.index, {
+          file: fixture.paths[variant.decoy.file]!,
+          line: variant.decoy.line,
+          column: columnOf(decoySource, variant.decoy.line, variant.decoy.token),
+        });
+        expect(references.status).toBe("ok");
+        if (references.status !== "ok") throw new Error("Expected competing declaration references");
+        expect(references.referenceCoverage.state).toBe("complete");
+        expect(
+          references.references
+            .map((ref) => {
+              const file = Object.entries(fixture.paths).find(([, absolute]) => absolute === normalizePath(ref.file));
+              return `${file?.[0]}:${ref.range.start.line}`;
+            })
+            .sort(),
+        ).toEqual(test.decoyReferences);
+      } finally {
+        await disposeConsumerAgreementFixture(fixture);
+      }
+    }
+  });
+});
+
+describe("PHP namespace prefix over duplicate declarations", () => {
+  // Documented limit (docs/language-parity.md, PHP limits): when several files declare the same class, the import
+  // binds one of them even where Composer maps the namespace, so every declaration still claims the prefixed
+  // reference in `findReferences` while the detailed graph records no edge. This pins main's behavior, not a goal.
+  const declaration = "<?php namespace App\\Models; class User {}";
+  const consumer = [
+    "<?php",
+    "namespace Client;",
+    "use App\\Models;",
+    "function consume() { return new Models\\User(); }",
+    "",
+  ];
+  it.each([
+    {
+      name: "no Composer mapping",
+      files: { "First/User.php": declaration, "Second/User.php": declaration },
+      selected: "First/User.php",
+      other: "Second/User.php",
+    },
+    {
+      // `Copy/` sorts before `src/`, so choosing `src/` shows the Composer mapping, not path order, selected it.
+      name: "a Composer psr-4 mapping",
+      files: {
+        "composer.json": JSON.stringify({ autoload: { "psr-4": { "App\\": "src/" } } }),
+        "src/Models/User.php": declaration,
+        "Copy/User.php": declaration,
+      },
+      selected: "src/Models/User.php",
+      other: "Copy/User.php",
+    },
+  ])("binds the prefixed class to one declaration while both claim the reference: $name", async (test) => {
+    await withPhpFiles({ ...test.files, "Use.php": consumer.join("\n") }, async (index, paths) => {
+      const hit = await goToDefinition(index, {
+        file: paths["Use.php"]!,
+        line: 4,
+        column: columnOf(consumer, 4, "User"),
+      });
+      expect(hit.status === "ok" && fileIdentityKey(hit.definition.file)).toBe(fileIdentityKey(paths[test.selected]!));
+      for (const owner of [test.selected, test.other]) {
+        const references = await findReferences(index, {
+          file: paths[owner]!,
+          line: 1,
+          column: declaration.indexOf("User") + 1,
+        });
+        expect(references.status).toBe("ok");
+        if (references.status !== "ok") throw new Error("Expected PHP class references");
+        const useLines = references.references
+          .filter((site) => fileIdentityKey(site.file) === fileIdentityKey(paths["Use.php"]!))
+          .map((site) => site.range.start.line);
+        expect(useLines, `${owner} references`).toContain(4);
+      }
+      const graph = await buildSymbolGraphDetailed(index);
+      const consumeEdges = graph.edges.filter(
+        (edge) => graph.nodes.get(edge.from)?.name === "consume" && ["instantiates", "uses"].includes(edge.label ?? ""),
+      );
+      expect(consumeEdges).toEqual([]);
+    });
+  });
+});
+
+describe("PHP guarded declarations beside an unrelated Composer autoload set", () => {
+  const guarded = (guard: string): string =>
+    [
+      "<?php",
+      "namespace Lib;",
+      `${guard} {`,
+      "    class Gadget",
+      "    {",
+      "        public static function ping(): int { return 40; }",
+      "    }",
+      "}",
+      "",
+    ].join("\n");
+  const plain = "<?php\nnamespace Lib;\nclass Gadget\n{\n    public static function ping(): int { return 41; }\n}\n";
+  const consumer = [
+    "<?php",
+    "namespace Client;",
+    "require_once 'z/Gadget.php';",
+    "use Lib\\Gadget;",
+    "function make() { return new Gadget(); }",
+    "function pingIt() { return Gadget::ping(); }",
+    "",
+  ];
+  const unrelatedAutoloads = [
+    {
+      name: "psr-4, files, and classmap entries",
+      autoload: { "psr-4": { "Vendor\\": "vendor/src/" }, files: ["boot.php"], classmap: ["vendor/classes/"] },
+    },
+    { name: "psr-0 entries", autoload: { "psr-0": { Vendor_: "vendor/lib/" } } },
+  ];
+  const guards = ["if (false)", "if (!class_exists('Lib\\\\Gadget'))"];
+
+  for (const guard of guards) {
+    it.each(unrelatedAutoloads)(`keeps the required declaration, not one under \`${guard}\`: $name`, async (set) => {
+      const files = {
+        "composer.json": JSON.stringify({ autoload: set.autoload }),
+        "boot.php": "<?php\nfunction boot() {}\n",
+        "vendor/src/Thing.php": "<?php\nnamespace Vendor;\nclass Thing {}\n",
+        "vendor/classes/Legacy.php": "<?php\nclass Legacy {}\n",
+        "vendor/lib/Vendor/Old.php": "<?php\nnamespace Vendor;\nclass Old {}\n",
+        "a/Gadget.php": guarded(guard),
+        "z/Gadget.php": plain,
+        "use.php": consumer.join("\n"),
+      };
+      await withPhpFiles(files, async (index, paths) => {
+        const required = fileIdentityKey(paths["z/Gadget.php"]!);
+        const use = paths["use.php"]!;
+        const construct = await goToDefinition(index, { file: use, line: 5, column: columnOf(consumer, 5, "Gadget") });
+        expect(construct.status === "ok" && fileIdentityKey(construct.definition.file)).toBe(required);
+        const staticCall = await goToDefinition(index, {
+          file: use,
+          line: 6,
+          column: columnOf(consumer, 6, "::ping") + 2,
+        });
+        expect(staticCall.status === "ok" && fileIdentityKey(staticCall.definition.file)).toBe(required);
+
+        const classReferences = async (file: string, source: string, line: number) => {
+          const column = columnOf(source.split("\n"), line, "Gadget");
+          const result = await findReferences(index, { file, line, column });
+          if (result.status !== "ok") throw new Error("Expected PHP class references");
+          return result;
+        };
+        const requiredRefs = await classReferences(paths["z/Gadget.php"]!, plain, 3);
+        expect(requiredRefs.referenceCoverage.state).toBe("complete");
+        expect(
+          requiredRefs.references
+            .filter((site) => fileIdentityKey(site.file) === fileIdentityKey(use))
+            .map((site) => site.range.start.line),
+        ).toEqual([4, 5, 6]);
+        const guardedRefs = await classReferences(paths["a/Gadget.php"]!, guarded(guard), 4);
+        expect(guardedRefs.referenceCoverage.state).toBe("complete");
+        expect(guardedRefs.references.map((site) => fileIdentityKey(site.file))).toEqual([
+          fileIdentityKey(paths["a/Gadget.php"]!),
+        ]);
+
+        const graph = await buildSymbolGraphDetailed(index);
+        const edgeTargets = (caller: string, label: string): string[] =>
+          graph.edges
+            .filter((edge) => edge.label === label && graph.nodes.get(edge.from)?.name === caller)
+            .map((edge) => fileIdentityKey(graph.nodes.get(edge.to)!.file));
+        expect(edgeTargets("make", "instantiates")).toEqual([required]);
+        expect(edgeTargets("pingIt", "calls")).toEqual([required]);
+        // No `uses` edge is asserted: a project with a composer.json records only the require's calls and instantiates.
+      });
+    });
+  }
+});
+
+describe("PHP same-spelled alias roles across cold and reopened caches", () => {
+  it("resolves a class, function, and constant alias, including the function call, in every build", async () => {
+    const consumer = [
+      "<?php",
+      "namespace Client;",
+      "use App\\Service as Alias;",
+      "use function App\\Service as Alias;",
+      "use const App\\Service as Alias;",
+      "function caller() {",
+      "    new Alias();",
+      "    Alias();",
+      "    return Alias;",
+      "}",
+      "function folded() {",
+      "    return ALIAS();",
+      "}",
+    ];
+    const source = [
+      "<?php",
+      "namespace App;",
+      "class Service {}",
+      "function Service() { return 1; }",
+      "const Service = 2;",
+    ];
+    await withPhpFiles(
+      { "source.php": source.join("\n"), "consumer.php": consumer.join("\n") },
+      async (index, paths) => {
+        const sourceKey = fileIdentityKey(paths["source.php"]!);
+        const roles = [
+          { role: "class", declaration: 3, uses: [7] },
+          { role: "function", declaration: 4, uses: [8, 12] },
+          { role: "const", declaration: 5, uses: [9] },
+        ] as const;
+        // goto at each use line, including the mixed-case call of the function alias on line 12.
+        for (const [line, token, declaration] of [
+          [7, "Alias", 3],
+          [8, "Alias", 4],
+          [9, "Alias", 5],
+          [12, "ALIAS", 4],
+        ] as const) {
+          const hit = await goToDefinition(index, {
+            file: paths["consumer.php"]!,
+            line,
+            column: columnOf(consumer, line, token),
+          });
+          expect(hit.status === "ok" && fileIdentityKey(hit.definition.file), `goto line ${line}`).toBe(sourceKey);
+          expect(hit.status === "ok" && hit.definition.range.start.line, `goto line ${line} target`).toBe(declaration);
+        }
+        for (const entry of roles) {
+          const references = await findReferences(index, {
+            file: paths["source.php"]!,
+            line: entry.declaration,
+            column: columnOf(source, entry.declaration, "Service"),
+          });
+          expect(references.status).toBe("ok");
+          if (references.status !== "ok") throw new Error(`Expected ${entry.role} references`);
+          const consumerLines = references.references
+            .filter((site) => fileIdentityKey(site.file) === fileIdentityKey(paths["consumer.php"]!))
+            .map((site) => site.range.start.line);
+          const otherLines = roles.filter((other) => other.role !== entry.role).flatMap((other) => other.uses);
+          expect(consumerLines, `${entry.role} references`).toEqual(expect.arrayContaining([...entry.uses]));
+          for (const otherLine of otherLines) expect(consumerLines).not.toContain(otherLine);
+        }
+
+        // The function alias is the only call; the class alias is instantiated; neither reaches the other role.
+        const graph = await buildSymbolGraphDetailed(index);
+        const targets = (caller: string, label: string): string[] =>
+          graph.edges
+            .filter((edge) => edge.label === label && graph.nodes.get(edge.from)?.name === caller)
+            .map((edge) => graph.nodes.get(edge.to)!.kind);
+        expect(targets("caller", "calls")).toEqual(["function"]);
+        expect(targets("caller", "instantiates")).toEqual(["class"]);
+        expect(targets("folded", "calls")).toEqual(["function"]);
+        expect(targets("folded", "instantiates")).toEqual([]);
+      },
+    );
+  });
 });

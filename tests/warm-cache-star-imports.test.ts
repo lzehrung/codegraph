@@ -213,6 +213,60 @@ describe("warm builds expand Composer `autoload.files` imports like a cold build
     },
   );
 
+  it.each(WARM_BUILDS)(
+    "imports exactly the files composer.json lists after the list gains, loses, and regains entries ($name)",
+    async (warm) => {
+      const root = await roots.create("cg-star-php-autoload-list-");
+      const manifest = (files: string[]): string => JSON.stringify({ autoload: { files } });
+      await writeFiles(root, {
+        "composer.json": manifest(["helpers/one.php", "helpers/two.php"]),
+        "helpers/one.php": phpFunctions("one"),
+        "helpers/two.php": phpFunctions("two"),
+        "helpers/three.php": phpFunctions("three"),
+        // Names no file, so every star import it holds is one file that composer.json lists.
+        "plain.php": "<?php\n\none();\ntwo();\nthree();\n",
+      });
+      const listed = async (): Promise<string[]> => {
+        const checked = await warmMatchingCold(warm, root);
+        return (bindings(checked.index, root)["plain.php"] ?? [])
+          .filter((binding) => binding.startsWith("star "))
+          .map((binding) => binding.slice(binding.indexOf(" -> ") + " -> ".length));
+      };
+
+      expect(await listed()).toEqual(["helpers/one.php", "helpers/two.php"]);
+
+      await writeFiles(root, {
+        "composer.json": manifest(["helpers/one.php", "helpers/two.php", "helpers/three.php"]),
+      });
+      expect(await listed()).toEqual(["helpers/one.php", "helpers/two.php", "helpers/three.php"]);
+
+      // `helpers/one.php` and `helpers/three.php` stay indexed, but no longer autoload.
+      await writeFiles(root, { "composer.json": manifest(["helpers/two.php"]) });
+      expect(await listed()).toEqual(["helpers/two.php"]);
+
+      await writeFiles(root, { "composer.json": manifest(["helpers/one.php", "helpers/two.php"]) });
+      expect(await listed()).toEqual(["helpers/one.php", "helpers/two.php"]);
+
+      // A repeated entry, a spelling of the same path, and an entry naming no file add no import.
+      await writeFiles(root, {
+        "composer.json": manifest([
+          "helpers/one.php",
+          "./helpers/one.php",
+          "helpers/missing.php",
+          "helpers/one.php",
+          "helpers/two.php",
+        ]),
+      });
+      expect(await listed()).toEqual(["helpers/one.php", "helpers/two.php"]);
+
+      await writeFiles(root, { "composer.json": manifest([]) });
+      expect(await listed()).toEqual([]);
+
+      await writeFiles(root, { "composer.json": manifest(["helpers/one.php", "helpers/two.php"]) });
+      expect(await listed()).toEqual(["helpers/one.php", "helpers/two.php"]);
+    },
+  );
+
   // A memory-cache build re-extracts package b too: it checks every cached PHP binding against any added PHP file.
   it.each(WARM_BUILDS.filter((warm) => !warm.rechecksEveryPhpBinding))(
     "leaves another composer.json's files cached when one package's autoload file returns ($name)",
