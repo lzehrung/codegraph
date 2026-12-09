@@ -30,3 +30,11 @@ export function holder(index: ProjectIndex): ProjectIndex {
 export function write(file: string): void {
   fs.writeFileSync(file, "");
 }
+
+// A pattern keeps only its scan position between calls, and an instance that no function changes holds no state.
+const PATTERN = new RegExp("a+", "g");
+const STARTED_AT = new Date(0);
+export function scan(text: string): number {
+  PATTERN.lastIndex = 0;
+  return PATTERN.test(text) ? STARTED_AT.getTime() : -1;
+}

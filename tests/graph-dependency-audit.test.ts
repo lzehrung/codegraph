@@ -10,6 +10,7 @@ const FIXTURES = "tests/fixtures/graph-dependency-audit";
 const PROBES = `${FIXTURES}/review-probes.ts`;
 const TABLE = `${FIXTURES}/table.ts`;
 const NOT_SITES = `${FIXTURES}/not-sites.ts`;
+const CLASS_STATE = `${FIXTURES}/class-state.ts`;
 const TABLE_SITE = "const ownerTables = new WeakMap<ProjectIndex, Map<string, string>>();";
 
 afterEach(async () => {
@@ -79,7 +80,11 @@ describe("graph dependency registry audit", () => {
     ]);
   });
 
-  it("reports nothing for per-call collections, point reads, constant tables, and disk writes", () => {
+  it("reports a module-level instance of any class that a function changes, not only a Map or Set", () => {
+    expect(listedSites(CLASS_STATE)).toEqual(["module-state:10", "module-state:16"]);
+  });
+
+  it("reports nothing for per-call collections, point reads, constant tables, patterns, and disk writes", () => {
     expect(listedSites(NOT_SITES)).toEqual([]);
   });
 
