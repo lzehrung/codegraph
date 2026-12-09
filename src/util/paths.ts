@@ -215,6 +215,19 @@ export function isAbsoluteFilePath(filePath: string): boolean {
   return path.posix.isAbsolute(filePath) || path.win32.isAbsolute(filePath);
 }
 
+/**
+ * Whether a relative path, as `path.relative` returns it, leaves the directory it is relative to:
+ * its first segment is exactly `..`, or it is absolute (a path on another drive).
+ * A child whose name only starts with dots, such as `..helpers`, stays inside.
+ */
+export function isOutsideRelativePath(relativePath: string): boolean {
+  if (path.isAbsolute(relativePath)) return true;
+  if (!relativePath.startsWith("..")) return false;
+  if (relativePath.length === 2) return true;
+  const separator = relativePath[2];
+  return separator === "/" || separator === path.sep;
+}
+
 export function resolveFilePathFromRoot(projectRoot: string, filePath: string): string {
   if (isAbsoluteFilePath(filePath)) {
     return filePath;

@@ -12,7 +12,7 @@ import {
 } from "../../languages/import-statement-parsers.js";
 import { XID_IDENTIFIER_SOURCE } from "../identifiers.js";
 import { lruMapGet, lruMapSet } from "../lru-map.js";
-import { fileIdentityKey, isPhysicalPathWithinRoot, readUtf8WithoutBom } from "../paths.js";
+import { fileIdentityKey, isOutsideRelativePath, isPhysicalPathWithinRoot, readUtf8WithoutBom } from "../paths.js";
 import { fileExists } from "../workspace.js";
 import {
   rustCrateRootFiles,
@@ -23,7 +23,7 @@ import {
 
 function isWithinOrEqual(candidate: string, root: string): boolean {
   const relative = path.relative(root, candidate);
-  return !relative || (!relative.startsWith("..") && !path.isAbsolute(relative));
+  return !relative || !isOutsideRelativePath(relative);
 }
 
 function rustPathIdentity(filePath: string): string {
@@ -825,7 +825,7 @@ async function declaringFileForSpecifierHead(
 
 function rustScopeAtDirectory(scope: RustModuleScope, fromDir: string, toDir: string): RustModuleScope {
   const relative = path.relative(fromDir, toDir);
-  if (!relative || relative.startsWith("..") || path.isAbsolute(relative)) return scope;
+  if (!relative || isOutsideRelativePath(relative)) return scope;
   let current = scope;
   for (const part of relative.split(/[\\/]/).filter(Boolean)) {
     const child = current.inlineModules.get(part);

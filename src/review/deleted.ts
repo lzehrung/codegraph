@@ -16,7 +16,13 @@ import {
   loadWorkspaceConfig,
   type WorkspaceConfig,
 } from "../util/workspace.js";
-import { fileIdentityKey, isFilePathWithinRoot, normalizePath, normalizeResolutionHints } from "../util/paths.js";
+import {
+  fileIdentityKey,
+  isFilePathWithinRoot,
+  isOutsideRelativePath,
+  normalizePath,
+  normalizeResolutionHints,
+} from "../util/paths.js";
 import type { CFamilyIncludeForm } from "../util/specifiers.js";
 import { assertSafeRevision } from "../util/git.js";
 import type { GraphBuildOptions } from "../graphs/types.js";
@@ -272,7 +278,8 @@ async function readGitFilesAtRevision(
   const requests: { file: string; object: string }[] = [];
   for (const file of files) {
     const relativeFile = normalizePath(path.relative(projectRoot, file));
-    if (!relativeFile || relativeFile.startsWith("..") || UNSAFE_BATCH_REQUEST_CHARACTERS.test(relativeFile)) continue;
+    if (!relativeFile || isOutsideRelativePath(relativeFile) || UNSAFE_BATCH_REQUEST_CHARACTERS.test(relativeFile))
+      continue;
     requests.push({ file, object: `${safeRevision}:${relativeFile}` });
   }
   if (!requests.length) return new Map();

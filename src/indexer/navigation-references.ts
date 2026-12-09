@@ -5,7 +5,7 @@ import { isJsTsLanguage } from "../languages/js-family.js";
 import { detectSFCFramework } from "../languages/sfc.js";
 import type { SyntaxNodeLike, SyntaxTreeLike } from "../languages/types.js";
 import type { FileId, Range } from "../types.js";
-import { fileIdentityKey, normalizePath } from "../util/paths.js";
+import { fileIdentityKey, isOutsideRelativePath, normalizePath } from "../util/paths.js";
 import { sliceText, toRange } from "../util/ast.js";
 import { isBloomIdentifierToken } from "../util/bloom-filter.js";
 import { UNPROBEABLE_IDENTIFIER_BLOOM_TOKEN, normalizeKotlinIdentifier } from "../util/identifiers.js";
@@ -1094,7 +1094,7 @@ export function pythonParentPackageNamespacePaths(
     if (!initializer && (target.endsWith(".py") || target.endsWith(".pyi"))) continue;
     const packageDirectory = initializer ? path.posix.dirname(target) : target;
     const child = path.posix.relative(packageDirectory, moduleStem);
-    if (!child || child.startsWith("..") || path.posix.isAbsolute(child)) continue;
+    if (!child || isOutsideRelativePath(child)) continue;
     const boundName = imp.from.includes(".") && !imp.explicitAlias ? imp.from : imp.localNS;
     paths.push({ namespace: boundName + "." + child.replaceAll("/", "."), importBinding: imp });
   }

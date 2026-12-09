@@ -2110,6 +2110,47 @@ describe("CLI command modules", () => {
     }
   });
 
+  test("finds a doctor bundle artifact whose file name starts with two dots but not one that leaves the bundle", async () => {
+    const tempRoot = await fsp.mkdtemp(path.join(os.tmpdir(), "codegraph-doctor-dotdot-bundle-"));
+    const tempDir = path.join(tempRoot, "bundle");
+    await fsp.mkdir(tempDir);
+    await fsp.writeFile(path.join(tempRoot, "outside.sqlite"), "not in the bundle\n", "utf8");
+    await fsp.writeFile(
+      path.join(tempDir, "manifest.json"),
+      JSON.stringify({
+        schemaVersion: 1,
+        root: tempDir,
+        outDir: tempDir,
+        manifestPath: path.join(tempDir, "manifest.json"),
+        artifacts: {
+          sqlite: "..graph.sqlite",
+          graphJson: "../outside.sqlite",
+          report: "CODEGRAPH_REPORT.md",
+          questions: "..\\outside.sqlite",
+        },
+        graphJsonSchema: "codegraph.graph-json",
+      }),
+      "utf8",
+    );
+    await fsp.writeFile(path.join(tempDir, "..graph.sqlite"), "sqlite placeholder\n", "utf8");
+    await fsp.writeFile(path.join(tempDir, "CODEGRAPH_REPORT.md"), "# Codegraph Report\n", "utf8");
+
+    try {
+      const report = buildDoctorReport(tempDir);
+
+      expect(report.indexArtifact?.type).toBe("artifactBundle");
+      expect(report.indexArtifact?.details).toMatchObject({
+        manifestPresent: true,
+        sqlitePresent: true,
+        graphJsonPresent: false,
+        reportPresent: true,
+        questionsPresent: false,
+      });
+    } finally {
+      await fsp.rm(tempRoot, { recursive: true, force: true });
+    }
+  });
+
   test("runs SQL queries through the extracted sql command handler", async () => {
     const tempDir = await fsp.mkdtemp(path.join(os.tmpdir(), "codegraph-sql-module-"));
     const dbPath = path.join(tempDir, "graph.sqlite");

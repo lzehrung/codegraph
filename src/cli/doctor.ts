@@ -19,6 +19,7 @@ import {
 import { isPlainRecord } from "../util/guards.js";
 import type { NativeBindingOrigin } from "../native/contracts.js";
 import { captureCodegraphRuntimeIdentity, createInstalledVersionChecker } from "../runtime-identity.js";
+import { isOutsideRelativePath } from "../util/paths.js";
 import { compareStrings } from "../util/strings.js";
 
 type IndexedArtifactReport = {
@@ -158,7 +159,7 @@ function artifactPresent(dirPath: string, fileName: string | undefined): boolean
   const artifactPath = path.resolve(dirPath, fileName);
   const bundleRoot = path.resolve(dirPath);
   const relativePath = path.relative(bundleRoot, artifactPath);
-  if (relativePath === "" || relativePath.startsWith("..") || path.isAbsolute(relativePath)) return false;
+  if (relativePath === "" || isOutsideRelativePath(relativePath)) return false;
   return pathExists(artifactPath);
 }
 

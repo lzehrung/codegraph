@@ -1,0 +1,1 @@
+Stored public-surface signatures of files that re-export from a child directory whose name starts with two dots hashed the checkout location, so incremental builds could extract their importers again or keep a stale surface.

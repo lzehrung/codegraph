@@ -40,7 +40,7 @@ import { SQLITE_ARTIFACT_FILE_SIGNATURES_METADATA_KEY, queryGraphSqliteRaw, type
 import type { SqliteArtifactFileSignature } from "../sqlite/types.js";
 import { boundList, countOmitted } from "../presentation/bounds.js";
 import { isPlainRecord } from "../util/guards.js";
-import { toProjectDisplayPath } from "../util/paths.js";
+import { isOutsideRelativePath, toProjectDisplayPath } from "../util/paths.js";
 import { isMissingPathError } from "../util/errors.js";
 import {
   assertNoPrebuiltSessionWithBuildOptions,
@@ -804,7 +804,7 @@ function createCodegraphMcpHandlersForSession(
   const isFileInsideDirectory = (file: string, directory: string): boolean => {
     const relativeFile = path.relative(directory, file);
     if (!relativeFile) return true;
-    return !relativeFile.startsWith("..") && !path.isAbsolute(relativeFile);
+    return !isOutsideRelativePath(relativeFile);
   };
   const collectCurrentSqliteArtifactSignatures = async (): Promise<Map<string, SqliteArtifactFileSignature>> => {
     const outputDirectories: string[] = [];
