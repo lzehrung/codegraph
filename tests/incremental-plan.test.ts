@@ -1040,7 +1040,7 @@ describe("incremental discovery parity", () => {
           throw error;
         }
         const includesTarget = !useGitignore || !ignoredTarget || origin === "override";
-        const includesLink = useGitignore && !ignoredTarget && origin === "default";
+        const includesLink = useGitignore && !ignoredTarget && origin !== "override";
         const expected = [
           "keep.ts",
           ...(includesLink ? ["linked.ts"] : []),

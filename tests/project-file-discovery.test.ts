@@ -356,6 +356,44 @@ describe("project file discovery", () => {
     expect(discoveredSet.has(normalize(path.join(rootLink, "linked-core", "ignored.ts")))).toBe(false);
   });
 
+  it("applies the physical Git scope's rules to source and metadata paths returned through an alias", async (context) => {
+    const temp = await fs.mkdtemp(path.join(os.tmpdir(), "cg-project-git-alias-"));
+    const repository = await fs.realpath(temp);
+    const scope = path.join(repository, "scope");
+    const alias = path.join(repository, "alias");
+    try {
+      git(repository, ["init", "-q"]);
+      await createFile(path.join(repository, ".gitignore"), "/alias/\n/scope/ancestor-hidden.ts\n");
+      await createFile(path.join(repository, "outside.ts"), "export const outside = true;\n");
+      await createFile(path.join(scope, "ancestor-hidden.ts"), "export const hidden = true;\n");
+      await createFile(path.join(scope, "kept.ts"), "export const kept = true;\n");
+      await createFile(path.join(scope, "tsconfig.json"), "{}\n");
+      await createFile(path.join(scope, "package-lock.json"), "{}\n");
+      await createFile(path.join(repository, ".git/info/exclude"), "/scope/package-lock.json\n");
+      git(repository, ["add", "-f", "scope/ancestor-hidden.ts"]);
+      try {
+        await fs.symlink(scope, alias, "junction");
+      } catch (error) {
+        if (isSymlinkUnavailable(error)) return context.skip();
+        throw error;
+      }
+      for (const scanRoot of [scope, alias]) {
+        const atRoot = (name: string) => normalize(path.join(scanRoot, name));
+        expect(await listProjectFiles(scanRoot)).toEqual([atRoot("kept.ts"), atRoot("tsconfig.json")]);
+        expect((await discoverProjectFiles(scanRoot)).map((entry) => entry.path)).toEqual([atRoot("tsconfig.json")]);
+      }
+      const scanned = ["ancestor-hidden.ts", "kept.ts", "package-lock.json", "tsconfig.json"];
+      const expectedScan = scanned.map((file) => normalize(path.join(alias, file)));
+      expect(await listProjectFiles(alias, undefined, { useGitignore: false })).toEqual(expectedScan);
+      // A root that Git actually excludes still gets a scan, even when the configured root is an alias.
+      await createFile(path.join(repository, ".gitignore"), "/scope/\n");
+      expect(await listProjectFiles(alias)).toEqual(expectedScan);
+    } finally {
+      await fs.unlink(alias).catch(() => undefined);
+      await fs.rm(temp, { recursive: true, force: true });
+    }
+  });
+
   it("discovers project metadata through safe symlink directories", async () => {
     const tempDir = await fs.mkdtemp(path.join(os.tmpdir(), "codegraph-project-link-manifest-"));
     const packageDir = path.join(tempDir, "packages", "core");

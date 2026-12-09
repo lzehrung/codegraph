@@ -18,12 +18,15 @@ import {
 } from "../src/indexer/incremental-plan.js";
 import { loadCurrentProjectIndex } from "../src/indexer/load-current-index.js";
 import type { BuildOptions, BuildReport, ProjectIndex } from "../src/indexer/types.js";
+import { setGitExecutableForTests } from "../src/util/git.js";
 import * as pathsModule from "../src/util/paths.js";
 import { normalizePath } from "../src/util/paths.js";
 import * as projectFilesModule from "../src/util/project-files.js";
 import type { ProjectFileDiscoveryOptions } from "../src/util/project-files.js";
-import { createTempRootRegistry, tryCreateDirectorySymlink } from "./helpers/filesystem.js";
+import { createRootAliasRegistry } from "./helpers/aliased-roots.js";
+import { createTempRootRegistry } from "./helpers/filesystem.js";
 import { runGit } from "./helpers/git.js";
+import { gitCommandsOf } from "./helpers/git-trace.js";
 import {
   bindings,
   coldSnapshot,
@@ -39,14 +42,15 @@ import {
 } from "./helpers/warm-builds.js";
 
 const roots = createTempRootRegistry();
-const links: string[] = [];
+const aliases = createRootAliasRegistry();
 
 afterEach(async () => {
   vi.restoreAllMocks();
+  setGitExecutableForTests(null);
   pathsModule.resetFileIdentityCaseSensitivityForTests();
   clearMemoryCache();
-  // Unlink an alias before its directory goes, so nothing removes the repository it points to.
-  for (const link of links.splice(0)) await fsp.unlink(link).catch(() => undefined);
+  // Remove an alias before the directory it names goes, so nothing removes that directory through the alias.
+  await aliases.release();
   await roots.cleanup();
 });
 
@@ -70,22 +74,6 @@ function listed(index: ProjectIndex, root: string): string[] {
 
 function relative(root: string, files: readonly string[] | undefined): string[] {
   return (files ?? []).map((file) => path.relative(root, file).replace(/\\/g, "/")).sort();
-}
-
-/** The Git children `run` starts, by subcommand, from Git's own trace. */
-async function gitCommandsOf(run: () => Promise<unknown>): Promise<string[]> {
-  const traceDirectory = await roots.create("cg-ignore-trace-");
-  const traceFile = path.join(traceDirectory, "trace.log");
-  const previous = process.env.GIT_TRACE;
-  process.env.GIT_TRACE = traceFile;
-  try {
-    await run();
-  } finally {
-    if (previous === undefined) delete process.env.GIT_TRACE;
-    else process.env.GIT_TRACE = previous;
-  }
-  const trace = await fsp.readFile(traceFile, "utf8").catch(() => "");
-  return Array.from(trace.matchAll(/trace: built-in: git (\S+)/g), (match) => match[1]!).sort();
 }
 
 /**
@@ -538,7 +526,7 @@ describe("a discovery that scans the file system instead of taking Git's listing
     expect(listed(cold, root)).toEqual(["excluded.ts", "hidden.ts", "main.ts"]);
   });
 
-  it("takes Git's listing only for a discovery that wants this repository's ignore rules", async () => {
+  it("takes Git's listing only for a discovery that wants this repository's ignore rules", async (context) => {
     const { outer, root } = await overrideProject();
     const takesGit = (discovery: ProjectFileDiscoveryOptions | undefined, scanRoot = root) =>
       projectFilesModule.discoveryListsThroughGit(
@@ -552,10 +540,17 @@ describe("a discovery that scans the file system instead of taking Git's listing
     expect(await takesGit({ useGitignore: false })).toBe(false);
     expect(await takesGit({ gitignoreRoot: outer })).toBe(false);
 
-    const alias = path.join(path.dirname(outer), `${path.basename(outer)}-alias`);
-    if (!(await tryCreateDirectorySymlink(outer, alias))) return;
-    links.push(alias);
-    expect(await takesGit(undefined, path.join(alias, "scope"))).toBe(false);
+    const alias = await aliases.create("junction", outer, context);
+    const aliasedScope = path.join(alias, "scope");
+    expect(await takesGit(undefined, aliasedScope)).toBe(true);
+    // An aliased root falls back to a scan for each reason that the real root does.
+    expect(await takesGit({ useGitignore: false }, aliasedScope)).toBe(false);
+    expect(await takesGit({ gitignoreRoot: outer }, aliasedScope)).toBe(false);
+    setGitExecutableForTests(path.join(outer, "not-a-git-executable"));
+    expect(await takesGit(undefined, aliasedScope)).toBe(false);
+    setGitExecutableForTests(null);
+    await writeFiles(outer, { ".git/info/exclude": "/scope/\n" });
+    expect(await takesGit(undefined, aliasedScope)).toBe(false);
   });
 });
 
@@ -1224,5 +1219,98 @@ describe("the check for indexed files that left the listing", () => {
 
     expect(sources.length).toBeGreaterThan(0);
     expect(sources.filter((source, index) => sources.indexOf(source) !== index)).toEqual([]);
+  });
+});
+
+describe("when discovery cannot take Git's listing, through an alias of the project root", () => {
+  /**
+   * `scope` holds `main.ts` and `other.ts`, an `excluded.ts` that only Git's exclude file hides, and an `ignored.ts`
+   * that its own `.gitignore` hides. A scan reads `.gitignore` files alone.
+   */
+  async function scopeProject(): Promise<{ outer: string; root: string }> {
+    const outer = await fsp.realpath(
+      await committedProject({
+        "scope/main.ts": 'import { other } from "./other";\nexport const main = other;\n',
+        "scope/other.ts": "export const other = 1;\n",
+        "scope/.gitignore": "ignored.ts\n",
+      }),
+    );
+    await writeFiles(outer, {
+      "scope/excluded.ts": "export const excluded = 1;\n",
+      "scope/ignored.ts": "export const ignored = 1;\n",
+      ".git/info/exclude": "excluded.ts\n",
+    });
+    return { outer, root: path.join(outer, "scope") };
+  }
+
+  const SCAN = ["excluded.ts", "main.ts", "other.ts"];
+  type Cause = {
+    cause: string;
+    listed: string[];
+    /** Whether the update adds a file. An update does not find one below a root that Git ignores, at any root. */
+    addsFile: boolean;
+    prepare: (outer: string) => Promise<BuildOptions>;
+  };
+  const CAUSES: Cause[] = [
+    { cause: "Git lists the root", listed: ["main.ts", "other.ts"], addsFile: true, prepare: async () => ({}) },
+    {
+      cause: "Git ignores the root",
+      listed: SCAN,
+      addsFile: false,
+      prepare: async (outer) => {
+        await writeFiles(outer, { ".git/info/exclude": "/scope/\n" });
+        return {};
+      },
+    },
+    {
+      cause: "Git is unavailable",
+      listed: SCAN,
+      addsFile: true,
+      prepare: async (outer) => {
+        setGitExecutableForTests(path.join(outer, "not-a-git-executable"));
+        return {};
+      },
+    },
+    {
+      cause: "the discovery uses no ignore rule",
+      listed: ["excluded.ts", "ignored.ts", "main.ts", "other.ts"],
+      addsFile: true,
+      prepare: async () => ({ discovery: { useGitignore: false } }),
+    },
+    {
+      cause: "the discovery takes its rules from the repository root",
+      listed: SCAN,
+      addsFile: true,
+      prepare: async (outer) => ({ discovery: { gitignoreRoot: outer } }),
+    },
+  ];
+
+  it.for(CAUSES)("lists and updates through an alias as a cold build does when $cause", async (scenario, context) => {
+    const { outer, root } = await scopeProject();
+    const options: BuildOptions = {
+      ...OPTIONS,
+      cacheDir: await roots.create("cg-alias-cache-"),
+      ...(await scenario.prepare(outer)),
+    };
+    const alias = await aliases.create("junction", root, context);
+    const cold = async (target: string): Promise<ProjectIndex> =>
+      await buildProjectIndex(target, { ...options, cache: "off" });
+
+    // The real root answers as the cause says, and the alias answers the same, cold and from the manifest.
+    expect(listed(await cold(root), root)).toEqual(scenario.listed);
+    expect(listed(await cold(alias), alias)).toEqual(scenario.listed);
+    expect(listed(await buildProjectIndexIncremental(alias, options), alias)).toEqual(scenario.listed);
+    const report: BuildReport = { timings: {} };
+    expect(listed(await buildProjectIndexIncremental(alias, { ...options, report }), alias)).toEqual(scenario.listed);
+    expect(report.files?.parsed).toBe(0);
+
+    // An edit and a deleted file, and an added file where an update can find one.
+    const added = scenario.addsFile ? { "fresh.ts": "export const fresh = 1;\n" } : {};
+    await writeFiles(root, { "main.ts": "export const main = 2;\n", ...added });
+    await fsp.rm(path.join(root, "other.ts"));
+    const warm = await buildProjectIndexIncremental(alias, options);
+    const updated = [...scenario.listed.filter((file) => file !== "other.ts"), ...Object.keys(added)].sort();
+    expect(listed(warm, alias)).toEqual(updated);
+    expect(new Set(warm.graph.edges)).toEqual(new Set((await cold(alias)).graph.edges));
   });
 });
