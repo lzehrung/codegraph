@@ -7,7 +7,15 @@ import { performance } from "node:perf_hooks";
 import { logWithLevel, type LogLevel } from "../logging.js";
 import { compareStrings, stringifyUnknown } from "./strings.js";
 import { isMissingPathError } from "./errors.js";
-import { fileIdentityKey, isFilePathWithinRoot, normalizePath, sortProjectFiles } from "./paths.js";
+import {
+  createRootPathMapper,
+  createRootPathRebaser,
+  fileIdentityKey,
+  isCanonicalRelativePath,
+  isFilePathWithinRoot,
+  normalizePath,
+  sortProjectFiles,
+} from "./paths.js";
 import { isRelativePathInside, matchesDiscoveryGlob } from "./discovery-path.js";
 
 export { isRelativePathInside, matchesDiscoveryGlob } from "./discovery-path.js";
@@ -34,6 +42,7 @@ import {
   listTrackedFiles,
   listUntrackedFiles,
   rememberGitProjectRootIgnored,
+  rememberGitWorktreeRoot,
   type GitDiscoveryCache,
 } from "./git.js";
 
@@ -155,6 +164,8 @@ export type GitCandidateSet = {
   gitignoreFiles: GitignoreSource[];
   gitignoreRoots: string[];
   gitignoreAliases: GitIgnoreSourceRoot[];
+  /** Scope paths in Git's physical spelling, used only for ignore matching through a root alias. */
+  toGitPath?: (file: string) => string;
 };
 
 /** The hash of the files that configure discovery (`computeConfigHash`), and the files it covers. */
@@ -848,6 +859,7 @@ async function deriveNestedGitCandidates(
     gitignoreFiles: project.gitignoreFiles,
     gitignoreRoots: project.gitignoreRoots,
     gitignoreAliases: project.gitignoreAliases,
+    ...(project.toGitPath ? { toGitPath: project.toGitPath } : {}),
   };
 }
 
@@ -1223,11 +1235,27 @@ async function listGitCandidateFiles(
   let gitIgnoreStart: number | undefined;
   try {
     const realRoot = normalizePath(physicalRoot ?? (await fsp.realpath(root)));
+    const aliased = fileIdentityKey(realRoot) !== fileIdentityKey(root);
+    const toGitPath = aliased ? createRootPathRebaser(root, realRoot) : undefined;
+    const toLogicalPath = aliased ? createRootPathRebaser(realRoot, root) : undefined;
     const gitRoot = (await isGitRepo(root, gitCache)) ? root : realRoot;
     if (!(await isGitRepo(gitRoot, gitCache))) return null;
     if (await isGitProjectRootIgnored(realRoot, gitCache)) return null;
-    const gitRepositoryRoot = await getGitRepositoryRoot(gitRoot, gitCache);
-    if (!gitRepositoryRoot) return null;
+    const reportedRepositoryRoot = await getGitRepositoryRoot(gitRoot, gitCache);
+    if (!reportedRepositoryRoot) return null;
+    let gitRepositoryRoot = reportedRepositoryRoot;
+    if (toGitPath) {
+      gitRepositoryRoot = toGitPath(reportedRepositoryRoot);
+      const scopeInRepository = createRootPathMapper(gitRepositoryRoot).toRelative(realRoot);
+      if (scopeInRepository !== "." && !isCanonicalRelativePath(scopeInRepository)) {
+        gitRepositoryRoot = normalizePath(await fsp.realpath(gitRepositoryRoot));
+        const resolvedScope = createRootPathMapper(gitRepositoryRoot).toRelative(realRoot);
+        if (resolvedScope !== "." && !isCanonicalRelativePath(resolvedScope)) return null;
+      }
+      if (gitCache && fileIdentityKey(gitRepositoryRoot) === fileIdentityKey(realRoot)) {
+        rememberGitWorktreeRoot(gitCache, gitRepositoryRoot);
+      }
+    }
     emitDiscoveryActivity(opts?.onDiscoveryProgress, "Listing Git files");
     const listStartedAt = performance.now();
     gitListStart = listStartedAt;
@@ -1237,43 +1265,33 @@ async function listGitCandidateFiles(
       listUntrackedFiles(gitRoot, untrackedOptions),
       listGitStageSpecialPaths(gitRoot, { recurse: true }),
     ]);
-    const submoduleDirectories = stageSpecial.gitlinks;
+    const listedThroughAlias = toGitPath && gitRoot === root;
     const submoduleRoots = await Promise.all(
-      submoduleDirectories.map(async (logicalPath) => ({
-        logicalPath: normalizePath(logicalPath),
-        physicalPath: normalizePath(await fsp.realpath(logicalPath).catch(() => logicalPath)),
+      stageSpecial.gitlinks.map(async (directory) => ({
+        gitPath: listedThroughAlias ? toGitPath(directory) : directory,
+        physicalPath: normalizePath(await fsp.realpath(directory).catch(() => directory)),
       })),
     );
     const submoduleUntracked = await Promise.all(
       submoduleRoots.map(async ({ physicalPath }) => await listUntrackedFiles(physicalPath, untrackedOptions)),
     );
-    const rawFiles = Array.from(new Set([...tracked, ...untracked, ...submoduleUntracked.flat()])).sort();
-    const needsLogicalRemap = normalizePath(gitRoot) !== normalizePath(root);
-    const files = Array.from(
-      new Set(
-        rawFiles.map((file) =>
-          needsLogicalRemap && isFilePathWithinRoot(realRoot, file)
-            ? normalizePath(path.resolve(root, path.relative(realRoot, file)))
-            : normalizePath(file),
-        ),
-      ),
-    ).sort();
-    const remapGitPath = (file: string): string =>
-      needsLogicalRemap && isFilePathWithinRoot(realRoot, file)
-        ? normalizePath(path.resolve(root, path.relative(realRoot, file)))
-        : normalizePath(file);
-    const symlinkCandidatePaths = Array.from(
-      new Set([...stageSpecial.symlinks.map(remapGitPath), ...files.filter((file) => couldBeDirectorySymlink(file))]),
-    ).sort();
-    const gitignoreRoots = [gitRepositoryRoot, ...submoduleRoots.map(({ physicalPath }) => physicalPath)].map(
-      normalizePath,
+    const rootFiles = [...tracked, ...untracked];
+    const physicalFiles = sortProjectFiles(
+      new Set([...(listedThroughAlias ? rootFiles.map(toGitPath) : rootFiles), ...submoduleUntracked.flat()]),
     );
+    const files = toLogicalPath ? physicalFiles.map(toLogicalPath) : physicalFiles;
+    const symlinks =
+      toLogicalPath && gitRoot !== root ? stageSpecial.symlinks.map(toLogicalPath) : stageSpecial.symlinks;
+    const symlinkCandidatePaths = sortProjectFiles(
+      new Set([...symlinks, ...files.filter((file) => couldBeDirectorySymlink(file))]),
+    );
+    const gitignoreRoots = [gitRepositoryRoot, ...submoduleRoots.map(({ physicalPath }) => physicalPath)];
     const sourceRoots = [
-      { path: root, repositoryRoot: gitRepositoryRoot },
+      { path: toGitPath ? realRoot : normalizePath(root), repositoryRoot: gitRepositoryRoot },
       { path: realRoot, repositoryRoot: gitRepositoryRoot },
       { path: gitRepositoryRoot, repositoryRoot: gitRepositoryRoot },
-      ...submoduleRoots.flatMap(({ logicalPath, physicalPath }) => [
-        { path: logicalPath, repositoryRoot: physicalPath },
+      ...submoduleRoots.flatMap(({ gitPath, physicalPath }) => [
+        { path: gitPath, repositoryRoot: physicalPath },
         { path: physicalPath, repositoryRoot: physicalPath },
       ]),
     ];
@@ -1283,7 +1301,7 @@ async function listGitCandidateFiles(
     emitDiscoveryActivity(opts?.onDiscoveryProgress, "Listing Git ignore files");
     const ignoreStartedAt = performance.now();
     gitIgnoreStart = ignoreStartedAt;
-    const gitignoreFiles = await findGitIgnoreSources(sourceRoots, files, gitCache);
+    const gitignoreFiles = await findGitIgnoreSources(sourceRoots, physicalFiles, gitCache);
     emitDiscoveryTiming(opts?.onDiscoveryTiming, "git-ignore", ignoreStartedAt);
     gitIgnoreStart = undefined;
     emitDiscoveryActivity(
@@ -1298,6 +1316,7 @@ async function listGitCandidateFiles(
       gitignoreFiles,
       gitignoreRoots,
       gitignoreAliases: sourceRoots,
+      ...(toGitPath ? { toGitPath } : {}),
     };
   } catch (error) {
     const listingTimedOut = isGitTimeoutError(error) && (gitIgnoreStart !== undefined || gitListStart !== undefined);
@@ -1365,13 +1384,7 @@ export async function discoveryListsThroughGit(
 ): Promise<boolean> {
   const root = path.resolve(projectRoot);
   if (!wantsGitIgnoreRules(root, discovery)) return false;
-  // What Git already answered for the root in this operation is read for nothing, and "it cannot" ends the question.
-  const answered = context.gitCandidatesByRoot.get(rootEntryKey(context, root));
-  if (answered && (await answered) === null) return false;
-  // An aliased root is told apart by its real path, which a listing that Git has yet to give reuses.
-  const physicalRoot = await fsp.realpath(root);
-  if (fileIdentityKey(physicalRoot) !== fileIdentityKey(root)) return false;
-  return (await getSharedGitCandidates(context, root, logLevel, undefined, physicalRoot)) !== null;
+  return (await getSharedGitCandidates(context, root, logLevel)) !== null;
 }
 
 async function loadDiscoveryIgnoreState(
@@ -1387,24 +1400,15 @@ async function loadDiscoveryIgnoreState(
   // disk): on an Unreal project holding 100,168 files (818 tracked) the scan produced
   // 55,983 pattern-matching candidates, nearly all generated sources under a gitignored
   // `Intermediate/` tree, and discovery took 26.1s. Git lists 4,010 in about 111ms.
-  // An aliased root or a gitignore-root override that points elsewhere means Git's notion
-  // of the project is not this call's, so those fall back to the scan. Passing
-  // `gitignoreRoot` equal to the scan root (the CLI's historical whole-project form) still
-  // wants this repository's ignore rules, so keep the Git candidate path. On a 501-file
-  // Git repo with a 20,000-file gitignored tree, `gitignoreRoot: scanRoot` otherwise
-  // forced a filesystem scan plus a full-tree symlink probe (~403ms) instead of Git
-  // listing (~66ms) of the 502 tracked paths.
-  // Compare by identity key, not slash normalization: on a case-insensitive filesystem a
-  // casing or drive-letter difference still names the same directory, and calling that a
-  // mismatch would silently drop back to the slow scan this fast path exists to avoid.
-  const scanRootKey = fileIdentityKey(root);
-  const attemptedGitCandidates = wantsGitIgnoreRules(root, options) && fileIdentityKey(realRoot) === scanRootKey;
+  // A gitignore-root override that points elsewhere still opts out of Git's listing.
+  // A spelling alias does not: Git covers the same physical scope, and its candidates retain the requested paths.
+  const attemptedGitCandidates = wantsGitIgnoreRules(root, options);
   const gitDiscoveryCallbacks: DiscoveryWorkCallbacks = {
     ...(options?.onDiscoveryProgress ? { onDiscoveryProgress: options.onDiscoveryProgress } : {}),
     ...(options?.onDiscoveryTiming ? { onDiscoveryTiming: options.onDiscoveryTiming } : {}),
   };
   const gitCandidates = attemptedGitCandidates
-    ? await getSharedGitCandidates(discovery, root, options?.logLevel, gitDiscoveryCallbacks)
+    ? await getSharedGitCandidates(discovery, root, options?.logLevel, gitDiscoveryCallbacks, realRoot)
     : null;
   // Report only when this call actually asked Git, including a null result. Callers that
   // already enumerated candidates (build-index) can hand the same set to metadata discovery
@@ -1468,6 +1472,7 @@ async function listProjectFilesInternal(
     const realRoot = await fsp.realpath(root);
     const discovery = options?.discoveryContext ?? createProjectDiscoveryContext(root);
     const { gitCandidates, gitignoreIndex } = await loadDiscoveryIgnoreState(root, realRoot, options, discovery);
+    const toGitPath = gitCandidates?.toGitPath;
     // Git returns a candidate set, not a filtered result: the pattern, include,
     // default-ignore, and gitignore checks below still decide what is indexable.
     const linkedOnly = options?.linkedOnly;
@@ -1577,7 +1582,7 @@ async function listProjectFilesInternal(
       if (userIgnoreMatchers.some((matcher) => matchesDiscoveryGlob(filePath, globRoot, matcher))) continue;
       // Explicit include globs are a deliberate request to re-open default-ignored trees.
       if (!includeMatchers.length && defaultIgnoreMatchers.some((matcher) => matcher(rootRelative))) continue;
-      if (isIgnoredByGitignore(filePath, gitignoreIndex)) continue;
+      if (isIgnoredByGitignore(toGitPath?.(filePath) ?? filePath, gitignoreIndex)) continue;
       indexableCandidates.push(filePath);
     }
     const rootSafeFiles = await filterRealPathsWithinRootEntries(indexableCandidates, realRoot, reportSourcePathChecks);
@@ -1586,7 +1591,8 @@ async function listProjectFilesInternal(
         ({ path: filePath, realPath }) =>
           // The real path only differs when the entry was reached through a symlink, so
           // testing it again for every ordinary file doubled the matcher work for nothing.
-          normalizePath(realPath) === filePath || !isIgnoredByGitignore(realPath, gitignoreIndex),
+          normalizePath(realPath) === (toGitPath?.(filePath) ?? filePath) ||
+          !isIgnoredByGitignore(realPath, gitignoreIndex),
       )
       .map(({ path: filePath }) => filePath);
     // Git lists files sorted, while a scan lists them in crawl order, which differs from run to run. One order
@@ -1658,7 +1664,10 @@ export async function filterDiscoveredProjectFileCandidates(
   const realRoot = await fsp.realpath(root);
   const discovery = options?.discoveryContext ?? createProjectDiscoveryContext(root);
   const { gitCandidates, gitignoreIndex } = await loadDiscoveryIgnoreState(root, realRoot, options, discovery);
-  let indexableCandidates = matchingCandidates.filter((file) => !isIgnoredByGitignore(file, gitignoreIndex));
+  const toGitPath = gitCandidates?.toGitPath;
+  let indexableCandidates = matchingCandidates.filter(
+    (file) => !isIgnoredByGitignore(toGitPath?.(file) ?? file, gitignoreIndex),
+  );
   if (!gitCandidates) {
     // Filesystem discovery does not follow file symlinks; safe directory links are crawled separately.
     const regularFiles = await mapLimitSemaphore(indexableCandidates, REALPATH_FILTER_CONCURRENCY, async (file) => {
@@ -1674,7 +1683,8 @@ export async function filterDiscoveredProjectFileCandidates(
   return rootSafeFiles
     .filter(
       ({ path: filePath, realPath }) =>
-        normalizePath(realPath) === filePath || !isIgnoredByGitignore(realPath, gitignoreIndex),
+        normalizePath(realPath) === (toGitPath?.(filePath) ?? filePath) ||
+        !isIgnoredByGitignore(realPath, gitignoreIndex),
     )
     .map(({ path: filePath }) => filePath);
 }
@@ -1956,10 +1966,16 @@ async function discoverProjectFilesInternal(
       gitCandidates = options.knownGitCandidates;
       rememberGitCandidates(discovery, root, gitCandidates);
     } else {
-      gitCandidates = await getSharedGitCandidates(discovery, root, options?.logLevel, {
-        ...(options?.onDiscoveryProgress ? { onDiscoveryProgress: options.onDiscoveryProgress } : {}),
-        ...(options?.onDiscoveryTiming ? { onDiscoveryTiming: options.onDiscoveryTiming } : {}),
-      });
+      gitCandidates = await getSharedGitCandidates(
+        discovery,
+        root,
+        options?.logLevel,
+        {
+          ...(options?.onDiscoveryProgress ? { onDiscoveryProgress: options.onDiscoveryProgress } : {}),
+          ...(options?.onDiscoveryTiming ? { onDiscoveryTiming: options.onDiscoveryTiming } : {}),
+        },
+        realRoot,
+      );
     }
     options?.onGitCandidatesDiscovered?.(gitCandidates);
     const reportMetadataSymlinkChecks = options?.onDiscoveryProgress
@@ -1976,6 +1992,7 @@ async function discoverProjectFilesInternal(
       : undefined;
     let rootSafeMatches: string[];
     if (gitCandidates) {
+      const toGitPath = gitCandidates.toGitPath;
       const gitignoreIndex = await sharedGitignoreIndex(discovery, `git:${rootEntryKey(discovery, root)}`, () =>
         buildGitignoreIndex(
           gitCandidates.gitignoreFiles,
@@ -1998,8 +2015,9 @@ async function discoverProjectFilesInternal(
             const rootRelative = normalizePath(path.relative(root, filePath));
             if (!isRelativePathInside(rootRelative)) return false;
             if (defaultIgnoreMatchers.some((matcher) => matcher(rootRelative))) return false;
-            if (isIgnoredByGitignore(filePath, gitignoreIndex, isDirectory)) return false;
-            return normalizePath(realPath) === filePath || !isIgnoredByGitignore(realPath, gitignoreIndex, isDirectory);
+            const gitPath = toGitPath?.(filePath) ?? filePath;
+            if (isIgnoredByGitignore(gitPath, gitignoreIndex, isDirectory)) return false;
+            return normalizePath(realPath) === gitPath || !isIgnoredByGitignore(realPath, gitignoreIndex, isDirectory);
           })
           .map(({ filePath }) => filePath);
       const symlinkOptions = {

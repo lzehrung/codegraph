@@ -2,6 +2,7 @@ import { afterEach, describe, it, expect, vi } from "vitest";
 import { spawn } from "node:child_process";
 import path from "node:path";
 import fsp from "node:fs/promises";
+import { existsSync } from "node:fs";
 import { createAgentSession } from "../src/agent/session.js";
 import {
   buildProjectIndex,
@@ -10,7 +11,7 @@ import {
   buildGraphDelta,
 } from "../src/index.js";
 import * as edgeCollector from "../src/graph-edge-collector.js";
-import { clearMemoryCache, type IndexManifest } from "../src/indexer/build-cache.js";
+import { clearMemoryCache, closeDiskCacheDatabase, type IndexManifest } from "../src/indexer/build-cache.js";
 import * as buildWorkers from "../src/indexer/build-workers.js";
 import { edgeKey, toRelativeEdge } from "../src/indexer/shared.js";
 import { normalizePath } from "../src/util/paths.js";
@@ -22,17 +23,28 @@ import type {
   ProjectIndex,
 } from "../src/indexer/types.js";
 import type { Edge } from "../src/types.js";
+import { createRootAliasRegistry } from "./helpers/aliased-roots.js";
 import { captureCli } from "./helpers/cli.js";
 import { runGit } from "./helpers/git.js";
-import { createTempProjectRoot, createTempRootRegistry, mkTmpDir } from "./helpers/filesystem.js";
+import {
+  createTempProjectRoot,
+  createTempRootRegistry,
+  mkTmpDir,
+  tryCreateDirectorySymlink,
+} from "./helpers/filesystem.js";
 import { MAPPED_EDITS, MAPPED_EXTENSIONS, writeMappedFile } from "./helpers/mapped-file-edits.js";
 import {
   coldSnapshot,
+  definitionLocation,
+  moveFile,
   probeAnswers,
+  referenceSummary,
   snapshotOf,
+  warmMatchingCold,
   writeFiles,
   type ProbedAnswers,
   type ProbeSites,
+  type WarmBuild,
 } from "./helpers/warm-builds.js";
 
 function hasFileEdge(
@@ -311,7 +323,13 @@ describe("Graph delta export", () => {
 
 describe("Graph delta consumer oracle", () => {
   const roots = createTempRootRegistry();
+  const aliases = createRootAliasRegistry();
+  const diskCaches: Array<{ root: string; options: BuildOptions }> = [];
   afterEach(async () => {
+    for (const { root, options } of diskCaches.splice(0)) closeDiskCacheDatabase(root, options);
+    clearMemoryCache();
+    // Remove an alias before the directory it names goes, so nothing removes that directory through the alias.
+    await aliases.release();
     await roots.cleanup();
   });
 
@@ -1045,6 +1063,358 @@ describe("Graph delta consumer oracle", () => {
     expect(delta.removed).toContainEqual(edge);
     expect(delta.requiresFullGraph).toBeUndefined();
     expect(caller.held()).not.toContainEqual(edge);
+  });
+
+  it.for(["repository", "subdirectory"] as const)(
+    "patches Git ignore changes through an alias of a %s",
+    { timeout: 120_000 },
+    async (scope, context) => {
+      const prefix = (file: string) => (scope === "subdirectory" ? `scope/${file}` : file);
+      const excluded = "excluded.cpp";
+      const project = await createProject(
+        {
+          ...Object.fromEntries(Object.entries(MODULES).map(([file, text]) => [prefix(file), text])),
+          [prefix(excluded)]: "import other;\n",
+          ".git/info/exclude": `${prefix(excluded)}\n`,
+        },
+        "untracked",
+      );
+      const physical = await fsp.realpath(scope === "subdirectory" ? path.join(project, "scope") : project);
+      const alias = path.join(await roots.create("dg-git-alias-"), "project");
+      if (!(await tryCreateDirectorySymlink(physical, alias)))
+        return context.skip("This account may not create directory links.");
+      try {
+        const before = sorted([FILE_EDGE, NEIGHBOR_EDGE]);
+        const after = sorted([EXTERNAL_EDGE, NEIGHBOR_EDGE]);
+        const named = ["dynamic/shapes.cppm", "main.cpp"];
+        const hide = { changedFiles: named, added: [EXTERNAL_EDGE], removed: [FILE_EDGE] };
+        const show = { changedFiles: named, added: [FILE_EDGE], removed: [EXTERNAL_EDGE] };
+        const noChange = { changedFiles: [], added: [], removed: [] };
+        const setExcludes = (pattern = "") =>
+          writeFiles(project, { ".git/info/exclude": `${prefix(excluded)}\n${pattern}` });
+        const gitignore = "dynamic/.gitignore";
+        const nestedHide = () => writeFiles(physical, { [gitignore]: "*\n" });
+        const nestedShow = () => fsp.unlink(path.join(physical, gitignore));
+        const realSettings = { ...SETTINGS, cacheDir: await roots.create("dg-real-cache-") };
+        const realCaller = await follow(physical, realSettings);
+        const aliasSettings = { ...SETTINGS, cacheDir: await roots.create("dg-alias-cache-") };
+        const aliasCaller = await follow(alias, aliasSettings);
+        expect(realCaller.held()).toEqual(before);
+        expect(aliasCaller.held()).toEqual(before);
+        const gotos: ProbeSites = {
+          uses: [
+            { file: "main.cpp", line: 2, token: "area" },
+            { file: "neighbor.cpp", line: 2, token: "area" },
+          ],
+          declarations: [],
+          rename: false,
+        };
+        // The references (with their coverage), the rename preview and the symbol graph, which each state is probed for once.
+        const everything: ProbeSites = {
+          ...gotos,
+          declarations: [
+            { file: "dynamic/shapes.cppm", line: 2, token: "area" },
+            { file: "other.cppm", line: 2, token: "area" },
+          ],
+          rename: true,
+          detail: true,
+        };
+        const probedStates = new Set<unknown>();
+
+        for (const [change, delta, graph] of [
+          [nestedHide, hide, after],
+          [nestedShow, show, before],
+          [() => setExcludes(`/${prefix("dynamic")}/\n`), hide, after],
+          [nestedHide, noChange, after],
+          [nestedShow, noChange, after],
+          [setExcludes, show, before],
+        ] as const) {
+          expect(await realCaller.step(change)).toStrictEqual(delta);
+          expect(await aliasCaller.step(unchanged)).toStrictEqual(delta);
+          expect(aliasCaller.held()).toEqual(graph);
+          const firstOfState = !probedStates.has(graph);
+          probedStates.add(graph);
+          const answers = await reopenedAnswers(alias, aliasSettings, firstOfState ? everything : gotos);
+          expect(answers.gotos).toEqual([
+            graph === after ? "not_found" : "dynamic/shapes.cppm:2:12",
+            "other.cppm:2:12",
+          ]);
+          // Every consumer answers at the alias as it does at the real root.
+          if (firstOfState) expect(answers).toEqual(await reopenedAnswers(physical, realSettings, everything));
+        }
+      } finally {
+        await fsp.unlink(alias);
+      }
+    },
+  );
+
+  describe("a warm build through an alias of the project root", () => {
+    type Layout = "repository" | "subdirectory";
+    type ChainRules = { project?: string; repository?: string; exclude?: string };
+    type ChainProject = {
+      /** The real project root. */
+      root: string;
+      /** `file` of the project, spelled relative to the repository root. */
+      at: (file: string) => string;
+      write: (file: string, text: string) => Promise<void>;
+      remove: (file: string) => Promise<void>;
+      rename: (from: string, to: string) => Promise<void>;
+      /**
+       * Replaces the rules of the project root's `.gitignore`, of the repository root's (the same file where the two
+       * directories are one) and, when given, of Git's exclude file.
+       */
+      rules: (rules: ChainRules) => Promise<void>;
+      commit: () => void;
+    };
+    type ChainStep = {
+      name: string;
+      apply: (project: ChainProject) => Promise<void>;
+      /** The source files on disk that a rule hides, or that Git does not list for another reason, after the step. */
+      hidden: readonly string[];
+    };
+
+    const caller = (name: string, target: string): string =>
+      `import { area } from "${target}";\nexport function ${name}() { return area(); }\n`;
+    const AREA = "export function area() { return 1; }\n";
+    const OTHER = "export function area() { return 2; }\n";
+    const FILES: Record<string, string> = {
+      "main.ts": caller("main", "./shapes/area"),
+      "neighbor.ts": caller("neighbor", "./other"),
+      "other.ts": OTHER,
+      "shapes/area.ts": AREA,
+      "user.ts": caller("user", "./shapes/area"),
+      "sub/near.ts": caller("near", "../shapes/area"),
+      "excluded.ts": caller("excluded", "./shapes/area"),
+    };
+    /** The files that import `shapes/area`, which a rule can hide, in lower case: a case-only rename keeps them. */
+    const CALLERS = new Set(
+      [
+        "main.ts",
+        "user.ts",
+        "sub/near.ts",
+        "excluded.ts",
+        "anch.ts",
+        "sub/anch.ts",
+        "unanch.ts",
+        "sub/unanch.ts",
+        "gen/keep.gen.ts",
+        "gen/drop.gen.ts",
+        "fresh/a.ts",
+        "fresh/b.ts",
+      ].map((file) => file.toLowerCase()),
+    );
+
+    async function createChainProject(layout: Layout): Promise<ChainProject> {
+      const repository = await fsp.realpath(await roots.create("dg-chain-"));
+      const at = (file: string): string => (layout === "repository" ? file : `scope/${file}`);
+      const root = layout === "repository" ? repository : path.join(repository, "scope");
+      runGit(repository, ["init", "-q"]);
+      runGit(repository, ["config", "core.autocrlf", "false"]);
+      await writeFiles(repository, { "seed.txt": "seed\n" });
+      runGit(repository, ["add", "-A"]);
+      runGit(repository, ["commit", "-qm", "seed"]);
+      const project: ChainProject = {
+        root,
+        at,
+        write: (file, text) => writeFiles(root, { [file]: text }),
+        remove: (file) => fsp.rm(path.join(root, file), { force: true }),
+        rename: (from, to) => moveFile(root, from, to),
+        rules: ({ project: inProject = "", repository: inRepository = "", exclude }) =>
+          writeFiles(repository, {
+            ...(layout === "repository"
+              ? { ".gitignore": inRepository + inProject }
+              : { ".gitignore": inRepository, "scope/.gitignore": inProject }),
+            ...(exclude === undefined ? {} : { ".git/info/exclude": exclude }),
+          }),
+        commit: () => {
+          runGit(repository, ["add", "-A"]);
+          runGit(repository, ["commit", "-qm", "step"]);
+        },
+      };
+      await writeFiles(root, FILES);
+      await project.rules({ exclude: `${at("excluded.ts")}\n` });
+      return project;
+    }
+
+    /**
+     * The `.ts` files that Git lists at the real root: the untracked ones that no rule ignores, and the tracked ones
+     * that no rule matches. Git lists a tracked file whatever the rules say, and a project does not take it then.
+     */
+    function gitListing(root: string): string[] {
+      const git = (...args: string[]): string[] =>
+        runGit(root, ["ls-files", "-z", "--exclude-standard", ...args]).split("\0");
+      const matched = new Set(git("--cached", "--ignored"));
+      return git("--cached", "--others")
+        .filter((file) => file.endsWith(".ts") && !matched.has(file) && existsSync(path.join(root, file)))
+        .sort();
+    }
+
+    async function sourcesOnDisk(root: string): Promise<string[]> {
+      const entries = await fsp.readdir(root, { recursive: true, withFileTypes: true });
+      return entries
+        .filter((entry) => entry.isFile() && entry.name.endsWith(".ts"))
+        .map((entry) => normalizePath(path.relative(root, path.join(entry.parentPath, entry.name))))
+        .filter((file) => !file.startsWith(".git/"))
+        .sort();
+    }
+
+    const everyRule = (project: ChainProject): ChainRules => ({
+      repository: `/${project.at("anch.ts")}\n`,
+      project: "unanch.ts\nsub/*.ts\ngen/*.gen.ts\n!gen/keep.gen.ts\n",
+    });
+    const EXCLUDED = ["excluded.ts"];
+    const STEPS: ChainStep[] = [
+      { name: "first build", apply: async () => undefined, hidden: EXCLUDED },
+      {
+        name: "two sources hide a file",
+        apply: (project) =>
+          project.rules({ project: "user.ts\n", exclude: `${project.at("excluded.ts")}\n${project.at("user.ts")}\n` }),
+        hidden: [...EXCLUDED, "user.ts"],
+      },
+      {
+        name: "one of them stops, and the other still hides it",
+        apply: (project) => project.rules({ exclude: `${project.at("excluded.ts")}\n${project.at("user.ts")}\n` }),
+        hidden: [...EXCLUDED, "user.ts"],
+      },
+      {
+        // The other source stops too. An anchored rule, an unanchored one, a partial one, and a negation that shows
+        // one file of a hidden pair apply to the new files.
+        name: "rules of every kind apply to new files",
+        apply: async (project) => {
+          await project.write("anch.ts", caller("anch", "./shapes/area"));
+          await project.write("sub/anch.ts", caller("subAnch", "../shapes/area"));
+          await project.write("unanch.ts", caller("unanch", "./shapes/area"));
+          await project.write("sub/unanch.ts", caller("subUnanch", "../shapes/area"));
+          await project.write("gen/keep.gen.ts", caller("keep", "../shapes/area"));
+          await project.write("gen/drop.gen.ts", caller("drop", "../shapes/area"));
+          await project.rules({ ...everyRule(project), exclude: `${project.at("excluded.ts")}\n` });
+        },
+        hidden: [...EXCLUDED, "anch.ts", "sub/anch.ts", "sub/near.ts", "sub/unanch.ts", "unanch.ts", "gen/drop.gen.ts"],
+      },
+      { name: "every rule is dropped", apply: (project) => project.rules({}), hidden: EXCLUDED },
+      {
+        name: "a new directory",
+        apply: async (project) => {
+          await project.write("fresh/a.ts", caller("freshA", "../shapes/area"));
+          await project.write("fresh/b.ts", caller("freshB", "../shapes/area"));
+        },
+        hidden: EXCLUDED,
+      },
+      {
+        name: "its own ignore file hides it",
+        apply: (project) => project.write("fresh/.gitignore", "*\n"),
+        hidden: [...EXCLUDED, "fresh/a.ts", "fresh/b.ts"],
+      },
+      {
+        name: "the ignore file is deleted again",
+        apply: (project) => project.remove("fresh/.gitignore"),
+        hidden: EXCLUDED,
+      },
+      {
+        name: "an untracked file changes case",
+        apply: (project) => project.rename("user.ts", "User.ts"),
+        hidden: EXCLUDED,
+      },
+      { name: "a commit", apply: async (project) => project.commit(), hidden: EXCLUDED },
+      {
+        // A tracked file that a rule matches is hidden, though Git lists it: an anchored rule, a partial one, and a negation.
+        name: "rules hide tracked files",
+        apply: (project) =>
+          project.rules({
+            repository: `/${project.at("neighbor.ts")}\n`,
+            project: "sub/*.ts\ngen/*.gen.ts\n!gen/keep.gen.ts\n",
+          }),
+        hidden: [...EXCLUDED, "neighbor.ts", "sub/anch.ts", "sub/near.ts", "sub/unanch.ts", "gen/drop.gen.ts"],
+      },
+      { name: "the rules are dropped", apply: (project) => project.rules({}), hidden: EXCLUDED },
+      {
+        name: "a tracked file changes case",
+        apply: (project) => project.rename("other.ts", "Other.ts"),
+        hidden: EXCLUDED,
+      },
+      {
+        name: "both change case back",
+        apply: async (project) => {
+          await project.rename("Other.ts", "other.ts");
+          await project.rename("User.ts", "user.ts");
+        },
+        hidden: EXCLUDED,
+      },
+      {
+        name: "a file is edited",
+        apply: (project) => project.write("other.ts", "export function area() { return 22; }\n"),
+        hidden: EXCLUDED,
+      },
+      { name: "a file is deleted", apply: (project) => project.remove("shapes/area.ts"), hidden: EXCLUDED },
+      {
+        name: "a file is renamed",
+        apply: (project) => project.rename("other.ts", "renamed.ts"),
+        hidden: EXCLUDED,
+      },
+      {
+        name: "the rename is undone",
+        apply: (project) => project.rename("renamed.ts", "other.ts"),
+        hidden: EXCLUDED,
+      },
+      {
+        name: "the deleted file is restored",
+        apply: (project) => project.write("shapes/area.ts", AREA),
+        hidden: EXCLUDED,
+      },
+    ];
+
+    for (const { layout, cache } of [
+      { layout: "repository", cache: "memory" },
+      { layout: "subdirectory", cache: "disk" },
+    ] as const) {
+      it(`equals a cold build, and Git's listing at the real root, as the project changes (${layout} root, ${cache} cache)`, async (context) => {
+        const project = await createChainProject(layout);
+        const alias = await aliases.create("junction", project.root, context);
+        const options: BuildOptions = {
+          threads: 1,
+          logLevel: "silent",
+          cache,
+          ...(cache === "disk" ? { cacheDir: await roots.create("dg-chain-cache-") } : {}),
+        };
+        if (cache === "disk") diskCaches.push({ root: alias, options });
+        const warm: WarmBuild = {
+          name: `${cache} update`,
+          build: async (target, report) => {
+            // A later process reads the disk cache without the memory cache the last one filled.
+            if (cache === "disk") clearMemoryCache();
+            return await buildProjectIndexIncremental(target, { ...options, report });
+          },
+        };
+        const lowerCase = (files: readonly string[]): string[] => files.map((file) => file.toLowerCase()).sort();
+
+        for (const step of STEPS) {
+          await step.apply(project);
+          const label = `${step.name} (${layout} root, ${cache} cache)`;
+          const checked = await warmMatchingCold(warm, alias);
+          const listing = filesOf(alias, checked.index);
+
+          // The warm build holds what Git lists at the real root, which is every file on disk that no rule hides.
+          expect(listing, label).toEqual(gitListing(project.root));
+          const hidden = new Set(step.hidden);
+          expect(lowerCase(listing), label).toEqual(
+            lowerCase((await sourcesOnDisk(project.root)).filter((file) => !hidden.has(file.toLowerCase()))),
+          );
+
+          // What navigation through the alias finds: the declaration, and exactly the visible files that use it.
+          const target = { file: "shapes/area.ts", line: 1, token: "area" };
+          const found = listing.includes(target.file);
+          expect(await definitionLocation(checked, alias, { file: "main.ts", line: 2, token: "area" }), label).toBe(
+            found ? "shapes/area.ts:1" : undefined,
+          );
+          if (!found) continue;
+          const callers = listing.filter((file) => CALLERS.has(file.toLowerCase()));
+          expect(await referenceSummary(checked, alias, target), label).toEqual({
+            coverage: "complete",
+            files: [target.file, ...callers].sort(),
+          });
+        }
+      }, 120_000);
+    }
   });
 
   describe("an ignore file", () => {

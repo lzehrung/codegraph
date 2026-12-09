@@ -1,0 +1,1 @@
+Recompute Git project membership cached through an alias of the physical scan root.

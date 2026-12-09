@@ -442,6 +442,16 @@ export function createRootPathMapper(root: string): RootPathMapper {
   };
 }
 
+/** Rebase absolute paths within a known scope without resolving files or folding their spelling. */
+export function createRootPathRebaser(fromRoot: string, toRoot: string): (file: string) => string {
+  const from = createRootPathMapper(fromRoot);
+  const to = createRootPathMapper(toRoot);
+  return (file) => {
+    const relative = from.toRelative(file);
+    return relative === "." || isCanonicalRelativePath(relative) ? to.toAbsolute(relative) : file;
+  };
+}
+
 export function normalizeResolutionHints(hints?: string[]): string[] {
   const out: string[] = [];
   const seen = new Set<string>();

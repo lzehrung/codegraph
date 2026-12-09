@@ -855,6 +855,8 @@ config) the same way they merge `discovery`, `graph`, and `languages.extensions`
 `listProjectFiles` defaults to source files plus common project manifests and lockfiles across supported languages, for example `package.json`, `requirements.txt`, `pyproject.toml`, and `Cargo.toml`.
 When scanning a child directory with project-root-relative include or ignore globs, pass `globRoot`. `listProjectFiles` returns paths ordered by file path in UTF-16 code-unit order (uppercase before lowercase), whether Git or a filesystem scan found them. An index orders its files, modules, and graph edges the same way, for cold and warm builds.
 
+Directory aliases, including Windows short paths and junctions, use the same Git discovery rules as the real root. Returned paths still use the requested root's spelling. `useGitignore: false` or a different `gitignoreRoot` still opts `listProjectFiles` out of Git's listing.
+
 `discoverProjectFiles` honors Git ignore rules in a Git worktree, including `.gitignore`,
 `.git/info/exclude`, configured excludes, and initialized submodule boundaries. It omits ignored
 metadata paths. When the requested root is itself Git-ignored, discovery intentionally uses the

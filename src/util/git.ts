@@ -1,10 +1,11 @@
 import { spawn, type ChildProcess } from "node:child_process";
+import fs from "node:fs";
 import { StringDecoder } from "node:string_decoder";
 import fsp from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
 import { stringifyUnknown } from "./strings.js";
-import { createRootPathMapper, normalizePath } from "./paths.js";
+import { createRootPathMapper, createRootPathRebaser, isCanonicalRelativePath, normalizePath } from "./paths.js";
 import { logWithLevel, type LogLevel } from "../logging.js";
 
 /**
@@ -411,6 +412,13 @@ function rememberGitRepositoryFacts(
   }
 }
 
+/** Reuse the worktree root Git already reported when the requested directory is its alias. */
+export function rememberGitWorktreeRoot(cache: GitDiscoveryCache, worktreeRoot: string): void {
+  const resolvedRoot = path.resolve(worktreeRoot);
+  if (cache.repositoryRoots.has(resolvedRoot)) return;
+  rememberGitRepositoryFacts(cache, resolvedRoot, Promise.resolve({ inside: true, root: worktreeRoot }));
+}
+
 function readGitRepositoryFacts(resolvedRoot: string): Promise<GitRepositoryFacts> {
   return (async () => {
     try {
@@ -791,8 +799,9 @@ const GIT_SYMLINK_MODE = "120000";
 /** Parse `git diff --name-only -z`. The trailing split segment is empty, and a real filename can start or end with whitespace. */
 function parseNameOnlyDiffEntries(projectRoot: string, stdout: string): GitChangedEntries {
   const files = new Set<string>();
+  const toAbsolute = createGitListedPathResolver(projectRoot);
   for (const rel of stdout.split("\0")) {
-    const abs = rel ? normalizePath(path.resolve(projectRoot, rel)) : "";
+    const abs = rel ? toAbsolute(rel) : "";
     if (abs) files.add(abs);
   }
   return { files: Array.from(files), gitlinks: [], symlinks: [] };
@@ -807,6 +816,7 @@ function parseRawDiffEntries(projectRoot: string, stdout: string): GitChangedEnt
   const files = new Set<string>();
   const gitlinks = new Set<string>();
   const symlinks = new Set<string>();
+  const toAbsolute = createGitListedPathResolver(projectRoot);
   for (let index = 0; index < fields.length; index += 1) {
     const meta = fields[index];
     if (!meta?.startsWith(":")) continue;
@@ -814,7 +824,7 @@ function parseRawDiffEntries(projectRoot: string, stdout: string): GitChangedEnt
     const pathCount = status.startsWith("R") || status.startsWith("C") ? 2 : 1;
     const rel = fields[index + pathCount];
     index += pathCount;
-    const abs = rel ? normalizePath(path.resolve(projectRoot, rel)) : "";
+    const abs = rel ? toAbsolute(rel) : "";
     if (!abs) continue;
     files.add(abs);
     if (sourceMode === GIT_GITLINK_MODE || destinationMode === GIT_GITLINK_MODE) gitlinks.add(abs);
@@ -866,6 +876,19 @@ async function listChangedFileEntriesUncached(
   }
 }
 
+function createGitListedPathResolver(projectRoot: string): (listedPath: string) => string {
+  const rootPaths = createRootPathMapper(projectRoot);
+  let rebase: ((file: string) => string) | undefined;
+  return (listedPath) => {
+    const file = rootPaths.toAbsolute(listedPath);
+    if (!path.isAbsolute(listedPath) || isCanonicalRelativePath(rootPaths.toRelative(file))) return file;
+    // A Git absolute path can use the real worktree spelling even if the command ran through an alias.
+    // Resolve that root once, and preserve the path's scope-relative spelling (including a deleted file's case).
+    rebase ??= createRootPathRebaser(fs.realpathSync.native(projectRoot), projectRoot);
+    return rebase(file);
+  };
+}
+
 /**
  * List files Git tracks under `projectRoot`, as absolute normalized paths.
  *
@@ -884,10 +907,6 @@ async function listChangedFileEntriesUncached(
  * listings can also exceed Node's default 1 MiB stdout buffer on large trees, so
  * this raises `maxBuffer` for the same reason `getGitBlobHashes` does.
  */
-
-function resolveGitListedPath(projectRoot: string, listedPath: string): string {
-  return normalizePath(path.isAbsolute(listedPath) ? listedPath : path.resolve(projectRoot, listedPath));
-}
 export async function listTrackedFiles(
   projectRoot: string,
   opts?: { gitAvailable?: boolean; logLevel?: LogLevel; recurseSubmodules?: boolean },
@@ -901,8 +920,9 @@ export async function listTrackedFiles(
     // empty string rather than a filename, so drop empties without trimming (leading
     // and trailing whitespace can be a legitimate part of a real filename).
     const out: string[] = [];
+    const toAbsolute = createGitListedPathResolver(projectRoot);
     for (const rel of stdout.split("\0").filter(Boolean)) {
-      const abs = resolveGitListedPath(projectRoot, rel);
+      const abs = toAbsolute(rel);
       if (abs) out.push(abs);
     }
     return Array.from(new Set(out));
@@ -947,9 +967,10 @@ export async function listGitIgnoreFiles(
     }),
   );
   const out: string[] = [];
+  const toAbsolute = createGitListedPathResolver(projectRoot);
   for (const { stdout } of results) {
     for (const rel of stdout.split("\0").filter(Boolean)) {
-      const abs = resolveGitListedPath(projectRoot, rel);
+      const abs = toAbsolute(rel);
       if (abs) out.push(abs);
     }
   }
@@ -964,15 +985,15 @@ type GitStageSpecialPaths = {
 function parseGitStageSpecialPaths(projectRoot: string, stdout: string): GitStageSpecialPaths {
   const gitlinks: string[] = [];
   const symlinks: string[] = [];
+  const toAbsolute = createGitListedPathResolver(projectRoot);
   for (const record of stdout.split("\0").filter(Boolean)) {
     // Each record is `<mode> <object> <stage>\t<path>`.
     const tabIndex = record.indexOf("\t");
     if (tabIndex < 0) continue;
     const rel = record.slice(tabIndex + 1);
     if (!rel) continue;
-    const abs = normalizePath(path.resolve(projectRoot, rel));
-    if (record.startsWith("160000 ")) gitlinks.push(abs);
-    else if (record.startsWith("120000 ")) symlinks.push(abs);
+    if (record.startsWith("160000 ")) gitlinks.push(toAbsolute(rel));
+    else if (record.startsWith("120000 ")) symlinks.push(toAbsolute(rel));
   }
   return { gitlinks, symlinks };
 }
@@ -1174,7 +1195,7 @@ async function listWorktreeListingUncached(
     // empty string, not a filename, so filter it out without trimming (a leading or
     // trailing whitespace character can be a legitimate part of a real filename).
     const records = stdout.split("\0");
-    const toAbsolute = createRootPathMapper(projectRoot).toAbsolute;
+    const toAbsolute = createGitListedPathResolver(projectRoot);
     const untracked = new Set<string>();
     if (!includeTracked) {
       for (const rel of records) {
@@ -1228,7 +1249,7 @@ export async function listFlaggedTrackedFiles(
   const args = ["ls-files", "-v", "-z"];
   try {
     const stdout = await runGitCollectStdout(projectRoot, args);
-    const toAbsolute = createRootPathMapper(projectRoot).toAbsolute;
+    const toAbsolute = createGitListedPathResolver(projectRoot);
     const flagged = new Set<string>();
     for (const record of stdout.split("\0")) {
       if (isFlaggedTag(record.charAt(0))) flagged.add(toAbsolute(record.slice(2)));

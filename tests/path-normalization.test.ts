@@ -14,6 +14,7 @@ import {
 } from "../src/util.js";
 import {
   createRootPathMapper,
+  createRootPathRebaser,
   fileIdentityKey,
   initializeFileIdentityCaseSensitivity,
   isCanonicalRelativePath,
@@ -380,5 +381,38 @@ describe("bulk conversion of paths under one root", () => {
     const expected = normalizePath(path.resolve(filesystemRoot, "a", "b.ts"));
     expect(mapper.toAbsolute("a/b.ts")).toBe(expected);
     expect(mapper.toRelative(expected)).toBe("a/b.ts");
+  });
+});
+
+describe("rebasing paths from one spelling of a scope to another", () => {
+  const ALIAS = path.resolve(process.cwd(), "alias-of-the-scope");
+  const REAL = path.resolve(process.cwd(), "real-scope");
+  const at = (root: string, relative: string): string => `${normalizePath(root)}/${relative}`;
+
+  it("moves a path below the scope to the other spelling, and keeps the case of the file's own name", () => {
+    const rebase = createRootPathRebaser(ALIAS, REAL);
+    expect(rebase(at(ALIAS, "src/Foo.ts"))).toBe(at(REAL, "src/Foo.ts"));
+    expect(rebase(at(ALIAS, "src/FOO.ts"))).toBe(at(REAL, "src/FOO.ts"));
+    expect(rebase(normalizePath(ALIAS))).toBe(normalizePath(REAL));
+    expect(createRootPathRebaser(REAL, ALIAS)(at(REAL, "src/Foo.ts"))).toBe(at(ALIAS, "src/Foo.ts"));
+  });
+
+  it("returns a path outside the scope as it is, however close to the scope it names", () => {
+    const rebase = createRootPathRebaser(ALIAS, REAL);
+    const outside = [
+      at(path.dirname(ALIAS), "elsewhere/secret.ts"),
+      // The scope's name is a prefix of the sibling's.
+      `${normalizePath(ALIAS)}-sibling/secret.ts`,
+      at(ALIAS, "../secret.ts"),
+      normalizePath(path.dirname(ALIAS)),
+    ];
+    for (const file of outside) expect(rebase(file), file).toBe(file);
+  });
+
+  it("moves the files below a filesystem root, where the root's own prefix already ends with a separator", () => {
+    const filesystemRoot = path.parse(process.cwd()).root;
+    const file = normalizePath(path.resolve(filesystemRoot, "src", "a.ts"));
+    expect(createRootPathRebaser(filesystemRoot, REAL)(file)).toBe(at(REAL, "src/a.ts"));
+    expect(createRootPathRebaser(REAL, filesystemRoot)(at(REAL, "src/a.ts"))).toBe(file);
   });
 });
