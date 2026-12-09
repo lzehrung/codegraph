@@ -41,7 +41,7 @@ import {
   isFilePathWithinRoot,
   normalizePath,
 } from "../../util/paths.js";
-import { lruMapGet, lruMapSet } from "../../util/lru-map.js";
+import { RootBucketedLru } from "./memory-row-cache.js";
 import { initCacheReport } from "./reports.js";
 import { cacheRoot } from "./location.js";
 import { clearMemoryJsonCandidates } from "./json-candidates.js";
@@ -68,10 +68,12 @@ type ModuleCacheEntry = {
   bloom?: { bits: Buffer; size: number; hashCount: number; itemCount: number };
   /** Normalized project root the entry belongs to. */
   root: string;
+  /** The file, as the caller spelled it, that the entry caches. */
+  file: string;
 };
 
 const MAX_MEMORY_CACHE_ENTRIES = 5000;
-const memoryCache = new Map<string, ModuleCacheEntry>();
+const memoryCache = new RootBucketedLru<ModuleCacheEntry>(MAX_MEMORY_CACHE_ENTRIES);
 
 /**
  * Projects that lost a module payload to LRU eviction, with the count of the latest eviction.
@@ -118,10 +120,6 @@ type DiskModuleCache = {
   pruneStaleFiles: SqliteStatement;
 };
 
-function memoryCacheKey(projectRoot: string, file: string): string {
-  return `${normalizePath(projectRoot)}::${file}`;
-}
-
 export function clearMemoryCache(): void {
   memoryCache.clear();
   rootsWithEvictedPayloads.clear();
@@ -130,12 +128,7 @@ export function clearMemoryCache(): void {
 
 function clearMemoryCacheForProject(projectRoot: string): void {
   rootsWithEvictedPayloads.delete(normalizePath(projectRoot));
-  const prefix = `${normalizePath(projectRoot)}::`;
-  for (const key of memoryCache.keys()) {
-    if (key.startsWith(prefix)) {
-      memoryCache.delete(key);
-    }
-  }
+  memoryCache.clearRoot(normalizePath(projectRoot));
 }
 const diskModuleCaches = new Map<string, DiskModuleCache>();
 let warnedMissingNodeSqlite = false;
@@ -847,15 +840,15 @@ export function loadModuleFromCache(
   const cacheReport = initCacheReport(report, mode);
   const cacheEnabled = mode !== "off";
   if (mode === "memory") {
-    const key = memoryCacheKey(projectRoot, file);
-    const entry = memoryCache.get(key);
+    const root = normalizePath(projectRoot);
+    const entry = memoryCache.peek(root, file);
     if (entry) {
       if (entry.sig === sig) {
-        lruMapGet(memoryCache, key);
+        memoryCache.touch(entry);
         if (cacheEnabled && cacheReport) cacheReport.hits += 1;
         return { mod: entry.mod, previouslyCached: true, staleMod: null, staleSig: null };
       }
-      memoryCache.delete(key);
+      memoryCache.delete(root, file);
       if (cacheEnabled && cacheReport) cacheReport.misses += 1;
       return { mod: null, previouslyCached: true, staleMod: entry.mod, staleSig: entry.sig };
     }
@@ -908,12 +901,7 @@ export function loadModuleFromCache(
 
 /** Files with a row in the memory module cache, including files that the current build omits. */
 export function listMemoryCachedModuleFiles(projectRoot: string): string[] {
-  const prefix = normalizePath(projectRoot) + "::";
-  const files: string[] = [];
-  for (const key of memoryCache.keys()) {
-    if (key.startsWith(prefix)) files.push(key.slice(prefix.length));
-  }
-  return files;
+  return memoryCache.files(normalizePath(projectRoot));
 }
 
 /**
@@ -927,7 +915,7 @@ export function peekCachedModule(
 ): { sig: string; mod: ModuleIndex } | null {
   const mode = opts?.cache ?? "off";
   if (mode === "memory") {
-    const entry = memoryCache.get(memoryCacheKey(projectRoot, file));
+    const entry = memoryCache.peek(normalizePath(projectRoot), file);
     return entry ? { sig: entry.sig, mod: entry.mod } : null;
   }
   if (mode !== "disk" || !isNodeSqliteUsable() || !diskModuleCacheExists(projectRoot, opts)) return null;
@@ -968,7 +956,7 @@ function snapshotBloom(filter: BloomFilter): NonNullable<ModuleCacheEntry["bloom
 
 /** The caller already proved this is the row at the current module signature. */
 export function memoryCachedBloomFilter(projectRoot: string, file: string, mod: ModuleIndex): BloomFilter | undefined {
-  const entry = memoryCache.get(memoryCacheKey(projectRoot, file));
+  const entry = memoryCache.peek(normalizePath(projectRoot), file);
   if (entry?.mod !== mod || !entry.bloom) return undefined;
   const { bits, size, hashCount, itemCount } = entry.bloom;
   return BloomFilter.fromBuffer(bits, size, hashCount, itemCount);
@@ -980,7 +968,7 @@ export function rememberMemoryBloomFilter(
   mod: ModuleIndex,
   filter: BloomFilter,
 ): void {
-  const entry = memoryCache.get(memoryCacheKey(projectRoot, file));
+  const entry = memoryCache.peek(normalizePath(projectRoot), file);
   if (entry?.mod === mod) entry.bloom = snapshotBloom(filter);
 }
 
@@ -995,24 +983,16 @@ export function writeModulesToCache(
   if (mode === "memory") {
     const root = normalizePath(projectRoot);
     for (const write of writes) {
-      const key = memoryCacheKey(projectRoot, write.file);
-      if (!memoryCache.has(key) && memoryCache.size >= MAX_MEMORY_CACHE_ENTRIES) {
-        const oldest = memoryCache.values().next();
-        if (!oldest.done) rootsWithEvictedPayloads.set(oldest.value.root, ++memoryEvictionSerial);
-      }
       const filter = bloomFilters?.get(write.file);
-      lruMapSet(
-        memoryCache,
-        key,
-        {
-          version: PARSED_CACHE_VERSION,
-          sig: write.sig,
-          mod: write.mod,
-          root,
-          ...(filter ? { bloom: snapshotBloom(filter) } : {}),
-        },
-        MAX_MEMORY_CACHE_ENTRIES,
-      );
+      const evicted = memoryCache.set({
+        version: PARSED_CACHE_VERSION,
+        sig: write.sig,
+        mod: write.mod,
+        root,
+        file: write.file,
+        ...(filter ? { bloom: snapshotBloom(filter) } : {}),
+      });
+      if (evicted) rootsWithEvictedPayloads.set(evicted.root, ++memoryEvictionSerial);
     }
   } else if (mode === "disk") {
     if (!isNodeSqliteUsable()) {
@@ -1070,7 +1050,8 @@ export function removeModulesFromCache(projectRoot: string, files: readonly stri
   if (!files.length) return true;
   const mode = opts?.cache ?? "off";
   if (mode === "memory") {
-    for (const file of files) memoryCache.delete(memoryCacheKey(projectRoot, file));
+    const root = normalizePath(projectRoot);
+    for (const file of files) memoryCache.delete(root, file);
   } else if (mode === "disk") {
     if (!isNodeSqliteUsable()) {
       const error = nodeSqliteUnavailableError() ?? new Error("node:sqlite is unavailable");

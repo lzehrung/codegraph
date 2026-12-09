@@ -49,6 +49,20 @@
       "reason": "detailedGraphBaseIdentity hashes a project manifest or codegraph.config.json whose stat signature changed; a change rebuilds every unit."
     },
     {
+      "file": "src/graphs/external/context.ts",
+      "kind": "module-state",
+      "site": "const dependencyManifestCache = new BoundedCacheMap<string, DependencyManifest>(MAX_EXTERNAL_CLASSIFIER_CACHE_ENTRIES);",
+      "key": "none",
+      "reason": "Not read by a detailed-graph unit: external package classification of the file graph."
+    },
+    {
+      "file": "src/graphs/external/context.ts",
+      "kind": "module-state",
+      "site": "const declaredPackagesByContextCache = new BoundedCacheMap<string, Set<string>>(MAX_EXTERNAL_CLASSIFIER_CACHE_ENTRIES);",
+      "key": "none",
+      "reason": "Not read by a detailed-graph unit: external package classification of the file graph."
+    },
+    {
       "file": "src/graphs/external/manifests.ts",
       "kind": "file-system",
       "site": "for (const dirent of fs.readdirSync(directory, { withFileTypes: true })) {",
@@ -307,13 +321,6 @@
     {
       "file": "src/indexer/build-cache/module-cache.ts",
       "kind": "module-state",
-      "site": "const memoryCache = new Map<string, ModuleCacheEntry>();",
-      "key": "none",
-      "reason": "Not read by a detailed-graph unit: index build, module cache, or snapshot code, which runs before any detailed graph build."
-    },
-    {
-      "file": "src/indexer/build-cache/module-cache.ts",
-      "kind": "module-state",
       "site": "const rootsWithEvictedPayloads = new Map<string, number>();",
       "key": "none",
       "reason": "Not read by a detailed-graph unit: index build, module cache, or snapshot code, which runs before any detailed graph build."
@@ -343,6 +350,13 @@
       "file": "src/indexer/build-cache/module-cache.ts",
       "kind": "module-state",
       "site": "let warnedMissingNodeSqlite = false;",
+      "key": "none",
+      "reason": "Not read by a detailed-graph unit: index build, module cache, or snapshot code, which runs before any detailed graph build."
+    },
+    {
+      "file": "src/indexer/build-cache/module-cache.ts",
+      "kind": "module-state",
+      "site": "const memoryCache = new RootBucketedLru<ModuleCacheEntry>(MAX_MEMORY_CACHE_ENTRIES);",
       "key": "none",
       "reason": "Not read by a detailed-graph unit: index build, module cache, or snapshot code, which runs before any detailed graph build."
     },
@@ -1594,6 +1608,13 @@
       "reason": "Specifier resolution state (C++ module files) used while the index resolves imports, before any detailed graph build; the file edges it produced are read through file-edge keys, and a cfamily unit that reaches it at graph time records the cfamily language-wide key."
     },
     {
+      "file": "src/util/resolution/cpp.ts",
+      "kind": "module-state",
+      "site": "const cppProjectModuleIndexCache = new ProjectScanCache<Promise<LanguageProjectSymbolIndex>>();",
+      "key": "family:cfamily",
+      "reason": "Specifier resolution state (C++ project module index) used while the index resolves imports, before any detailed graph build; the file edges it produced are read through file-edge keys, and a cfamily unit that reaches it at graph time records the cfamily language-wide key."
+    },
+    {
       "file": "src/util/resolution/csharp.ts",
       "kind": "file-system",
       "site": "const source = await fsp.readFile(filePath, \"utf8\");",
@@ -1613,6 +1634,13 @@
       "site": "let namespaceFactsReader: ((file: string) => Promise<CsharpNamespaceFacts | null>) | undefined;",
       "key": "family:csharp",
       "reason": "Specifier resolution state (C# namespace facts per file) used while the index resolves imports, before any detailed graph build; the file edges it produced are read through file-edge keys, and a csharp unit that reaches it at graph time records the csharp language-wide key."
+    },
+    {
+      "file": "src/util/resolution/csharp.ts",
+      "kind": "module-state",
+      "site": "const csharpProjectNamespaceIndexCache = new ProjectScanCache<Promise<CsharpProjectNamespaceIndexResult>>();",
+      "key": "family:csharp",
+      "reason": "Specifier resolution state (C# project namespace index) used while the index resolves imports, before any detailed graph build; the file edges it produced are read through file-edge keys, and a csharp unit that reaches it at graph time records the csharp language-wide key."
     },
     {
       "file": "src/util/resolution/files.ts",
@@ -1699,6 +1727,34 @@
       "reason": "Specifier resolution state (JVM package facts per file) used while the index resolves imports, before any detailed graph build; the file edges it produced are read through file-edge keys, and a jvm unit that reaches it at graph time records the jvm language-wide key."
     },
     {
+      "file": "src/util/resolution/jvm.ts",
+      "kind": "module-state",
+      "site": "const kotlinImportResolutionCache = new ProjectScanCache<JvmImportLookup>();",
+      "key": "family:jvm",
+      "reason": "Specifier resolution state (JVM import lookups and project symbol indexes) used while the index resolves imports, before any detailed graph build; the file edges it produced are read through file-edge keys, and a jvm unit that reaches it at graph time records the jvm language-wide key."
+    },
+    {
+      "file": "src/util/resolution/jvm.ts",
+      "kind": "module-state",
+      "site": "const kotlinProjectSymbolIndexCache = new ProjectScanCache<Promise<JvmProjectSymbolIndex>>();",
+      "key": "family:jvm",
+      "reason": "Specifier resolution state (JVM import lookups and project symbol indexes) used while the index resolves imports, before any detailed graph build; the file edges it produced are read through file-edge keys, and a jvm unit that reaches it at graph time records the jvm language-wide key."
+    },
+    {
+      "file": "src/util/resolution/jvm.ts",
+      "kind": "module-state",
+      "site": "const javaImportResolutionCache = new ProjectScanCache<JvmImportLookup>();",
+      "key": "family:jvm",
+      "reason": "Specifier resolution state (JVM import lookups and project symbol indexes) used while the index resolves imports, before any detailed graph build; the file edges it produced are read through file-edge keys, and a jvm unit that reaches it at graph time records the jvm language-wide key."
+    },
+    {
+      "file": "src/util/resolution/jvm.ts",
+      "kind": "module-state",
+      "site": "const javaProjectSymbolIndexCache = new ProjectScanCache<Promise<JvmProjectSymbolIndex>>();",
+      "key": "family:jvm",
+      "reason": "Specifier resolution state (JVM import lookups and project symbol indexes) used while the index resolves imports, before any detailed graph build; the file edges it produced are read through file-edge keys, and a jvm unit that reaches it at graph time records the jvm language-wide key."
+    },
+    {
       "file": "src/util/resolution/php-composer.ts",
       "kind": "file-system",
       "site": "const raw = await fsp.readFile(composerPath, \"utf8\");",
@@ -1727,6 +1783,13 @@
       "reason": "Specifier resolution state (Composer configuration) used while the index resolves imports, before any detailed graph build; the file edges it produced are read through file-edge keys, and a php unit that reaches it at graph time records the php language-wide key."
     },
     {
+      "file": "src/util/resolution/php-composer.ts",
+      "kind": "module-state",
+      "site": "const phpComposerAutoloadFileCache = new ProjectScanCache<Promise<Set<string>>>();",
+      "key": "family:php",
+      "reason": "Specifier resolution state (Composer autoload files) used while the index resolves imports, before any detailed graph build; the file edges it produced are read through file-edge keys, and a php unit that reaches it at graph time records the php language-wide key."
+    },
+    {
       "file": "src/util/resolution/php-module-facts-cache.ts",
       "kind": "module-state",
       "site": "export const phpModuleNamesReader: {",
@@ -1746,6 +1809,20 @@
       "site": "const phpSymbolIndexCache = new Map<string, PhpSymbolIndexEntry>();",
       "key": "family:php",
       "reason": "Specifier resolution state (PHP symbol index per file) used while the index resolves imports, before any detailed graph build; the file edges it produced are read through file-edge keys, and a php unit that reaches it at graph time records the php language-wide key."
+    },
+    {
+      "file": "src/util/resolution/php.ts",
+      "kind": "module-state",
+      "site": "const phpImportResolutionCache = new ProjectScanCache<string | null | Promise<string | null>>();",
+      "key": "family:php",
+      "reason": "Specifier resolution state (PHP import lookups and project symbol index) used while the index resolves imports, before any detailed graph build; the file edges it produced are read through file-edge keys, and a php unit that reaches it at graph time records the php language-wide key."
+    },
+    {
+      "file": "src/util/resolution/php.ts",
+      "kind": "module-state",
+      "site": "const phpProjectSymbolIndexCache = new ProjectScanCache<Promise<LanguageProjectSymbolIndex>>();",
+      "key": "family:php",
+      "reason": "Specifier resolution state (PHP import lookups and project symbol index) used while the index resolves imports, before any detailed graph build; the file edges it produced are read through file-edge keys, and a php unit that reaches it at graph time records the php language-wide key."
     },
     {
       "file": "src/util/resolution/python.ts",

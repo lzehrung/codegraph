@@ -174,6 +174,10 @@ function escapesFrom(inner, outer) {
   return Boolean(parent && ts.isReturnStatement(parent) && nearestFunction(parent) === outer);
 }
 
+/**
+ * A variable that may hold state: a `let`/`var`, an object or array literal, or an instance of a class.
+ * A `RegExp` is not state: it keeps only its scan position (`lastIndex`) between calls.
+ */
 function isStateInitializer(declaration) {
   const list = declaration.parent;
   if (ts.isVariableDeclarationList(list) && (list.flags & ts.NodeFlags.Const) === 0) return true;
@@ -182,8 +186,7 @@ function isStateInitializer(declaration) {
   if (ts.isObjectLiteralExpression(initializer) || ts.isArrayLiteralExpression(initializer)) return true;
   return (
     ts.isNewExpression(initializer) &&
-    ts.isIdentifier(initializer.expression) &&
-    COLLECTION_CONSTRUCTORS.has(initializer.expression.text)
+    !(ts.isIdentifier(initializer.expression) && initializer.expression.text === "RegExp")
   );
 }
 
