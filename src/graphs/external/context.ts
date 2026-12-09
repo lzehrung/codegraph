@@ -1,4 +1,5 @@
 import path from "node:path";
+import { isOutsideRelativePath } from "../../util/paths.js";
 import { BoundedCacheMap } from "./cache.js";
 import {
   createDependencyManifestForDirectory,
@@ -68,7 +69,7 @@ function nearestManifestAncestor(startDirectory: string, stopDirectory: string |
 
 function isSameOrInside(directory: string, possibleAncestor: string): boolean {
   const relative = path.relative(possibleAncestor, directory);
-  return relative === "" || (!relative.startsWith("..") && !path.isAbsolute(relative));
+  return relative === "" || !isOutsideRelativePath(relative);
 }
 
 function declaredPackagesFromAncestors(startDirectory: string, stopDirectory: string): Set<string> {

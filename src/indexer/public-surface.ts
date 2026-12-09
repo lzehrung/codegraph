@@ -1,7 +1,7 @@
 import crypto from "node:crypto";
 import path from "node:path";
 import { supportForFileWithoutHeaderSample, type LanguageExtensionMap, type LanguageSupport } from "../languages.js";
-import { fileIdentityKey, isAbsoluteFilePath, normalizePath } from "../util/paths.js";
+import { fileIdentityKey, isAbsoluteFilePath, isOutsideRelativePath, normalizePath } from "../util/paths.js";
 import { isJvmLanguage } from "../util/syntax-tree.js";
 import { DECLARATION_RESOLVED_IMPORT_LANGUAGES } from "./import-resolution-tables.js";
 import type { ImportBinding, ModuleIndex } from "./types.js";
@@ -50,7 +50,7 @@ export function publicSurfaceKind(file: string, languageExtensions?: LanguageExt
 
 function projectRelative(projectRoot: string, file: string): string {
   const relative = normalizePath(path.relative(projectRoot, file));
-  return relative.startsWith("..") || path.isAbsolute(relative) ? normalizePath(file) : relative;
+  return isOutsideRelativePath(relative) ? normalizePath(file) : relative;
 }
 
 /**

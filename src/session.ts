@@ -27,7 +27,7 @@ import {
 import { analyzeImpactStreaming, type ImpactStreamChunk } from "./impact/streaming.js";
 import { getSessionPreset, mergePreset, type PresetName } from "./presets.js";
 import { hasDiscoveryOptions, loadCodegraphConfig, mergeDiscoveryOptions, mergeGraphOptions } from "./config.js";
-import { normalizePath, resolveFilePathWithinRoot } from "./util/paths.js";
+import { isOutsideRelativePath, normalizePath, resolveFilePathWithinRoot } from "./util/paths.js";
 import { listProjectFiles } from "./util/project-files.js";
 
 export type SessionOptions = {
@@ -357,7 +357,7 @@ export class CodeReviewSession implements ICodeReviewSession {
 
   private isPathInsideRoot(candidate: string): boolean {
     const relative = path.relative(this.root, candidate);
-    return relative === "" || (!!relative && !relative.startsWith("..") && !path.isAbsolute(relative));
+    return relative === "" || (!!relative && !isOutsideRelativePath(relative));
   }
 
   private directoriesForProjectFiles(files: Iterable<string>): Set<string> {

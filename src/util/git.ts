@@ -5,7 +5,13 @@ import fsp from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
 import { stringifyUnknown } from "./strings.js";
-import { createRootPathMapper, createRootPathRebaser, isCanonicalRelativePath, normalizePath } from "./paths.js";
+import {
+  createRootPathMapper,
+  createRootPathRebaser,
+  isCanonicalRelativePath,
+  isOutsideRelativePath,
+  normalizePath,
+} from "./paths.js";
 import { logWithLevel, type LogLevel } from "../logging.js";
 
 /**
@@ -657,7 +663,7 @@ export async function getGitBlobHashes(
   const relFileSet = new Set(
     files
       .map((file) => normalizePath(path.relative(projectRoot, file)))
-      .filter((rel) => rel && !rel.startsWith("..") && !path.isAbsolute(rel) && rel !== "."),
+      .filter((rel) => rel && !isOutsideRelativePath(rel) && rel !== "."),
   );
   if (!relFileSet.size) return new Map();
   try {

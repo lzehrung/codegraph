@@ -2,6 +2,7 @@ import { createHash, randomBytes } from "node:crypto";
 import fs from "node:fs";
 import path from "node:path";
 
+import { isOutsideRelativePath } from "../util/paths.js";
 import type { NativeBindingOrigin } from "./contracts.js";
 
 const CACHE_SCHEMA_VERSION = 1;
@@ -133,7 +134,7 @@ function asError(error: unknown): Error {
 
 function isWithinDirectory(filePath: string, directoryPath: string): boolean {
   const relative = path.relative(directoryPath, filePath);
-  return !relative || (!relative.startsWith("..") && !path.isAbsolute(relative));
+  return !relative || !isOutsideRelativePath(relative);
 }
 
 function assertSafeCacheSegment(value: string, label: string): void {
