@@ -17,7 +17,7 @@ The corpus directory contains `hono`, `humanizer`, `okio`, `cjson`, `flask`, `ru
 
 - `--rounds N`: at least five paired rounds; default 6. Prefer an even count to balance which version runs first.
 - `--operations search-index,search`: time only the listed operations, in the order of the table below; default all nine.
-- `--threads N` / `--native-threads N`: positive, identical limits for both versions; default 1 each. Native worker auto-selection is unchanged, and every build report records whether workers actually ran.
+- `--threads N|auto` / `--native-threads N|auto`: identical settings for both versions. A positive integer pins that limit (default 1 each); `auto` leaves it out of the build options, so each version sizes it itself. A pinned value of either turns adaptive native pool sizing off, so measure a change to pool sizing with both set to `auto`. The `cold`, `nochange`, and `onefile` samples record their build report, including whether workers ran and how many worker slots the pool had.
 - `--output file.json`: raw samples, medians, spreads, paired ratio/noise, slower counts, verdicts, build counters, and memory observations. Default: `paired-benchmark.json` in the caller's directory.
 - `--profile-dir directory`: after timing, capture a separate baseline V8 CPU profile for each operation. Instrumented runs never enter the paired verdict.
 - `--profile-only --profile-dir directory`: skip paired timing and capture each baseline operation once, useful for identifying self-time costs. No regression verdict is produced in this mode.

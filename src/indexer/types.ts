@@ -468,13 +468,28 @@ export type BackendReport = {
 };
 
 export type WorkerPoolReport = {
+  /** False when no worker ran: workers were off or not needed, or the first pool failed to start (`startupError`). */
   enabled: boolean;
+  /**
+   * Worker slots the pool had when the build tore it down, 0 when no pool was created. Workers start as tasks queue,
+   * so fewer may have run. A large automatic pool starts with only some of its slots and adds the rest while the main
+   * thread has time to spare, so this can be below the ceiling that sized the pool.
+   */
   threads: number;
   tasksSubmitted: number;
   tasksFailed: number;
   /** Files whose JavaScript or TypeScript module record the workers built, so the main thread only finished it. */
   moduleRecords?: number;
+  /**
+   * Why a pool failed to start. With `enabled: false` no worker ran. With `enabled: true` the first pool started and
+   * the one that was to add the remaining slots did not, so the build finished on the first pool's slots, which
+   * `threads` counts.
+   */
   startupError?: string;
+  /**
+   * At most 20 worker failures. A failed task names its file; a worker that failed while no task was waiting on it has
+   * an empty `file`.
+   */
   errors?: Array<{ file: string; message: string }>;
   totalWorkerMs?: number;
   wallClockMs?: number;
