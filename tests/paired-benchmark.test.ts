@@ -1,6 +1,8 @@
+import { spawnSync } from "node:child_process";
 import fs from "node:fs";
 import path from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
+import { nativeWorkerThreadLimit } from "../src/indexer/build-workers.js";
 import { comparePairedSamples, summarizeSamples } from "../scripts/benchmarks/paired-statistics.mjs";
 import {
   assertSameWorkload,
@@ -9,6 +11,7 @@ import {
   formatCheckoutProvenance,
   pairedExitCode,
   pairedRunOrder,
+  parseWorkerSetting,
   readCheckoutProvenance,
   resolveCorpusPins,
 } from "../scripts/benchmarks/paired-benchmark-lib.mjs";
@@ -186,6 +189,65 @@ describe("paired real-project benchmark statistics", () => {
       });
     }
     expect(() => resolveCorpusPins(manifest, [])).toThrow("Unknown accuracy corpus pinned");
+  });
+
+  it.each([
+    ["auto", "auto"],
+    ["4", 4],
+    [2, 2],
+  ])("reads the worker setting %j as %j", (value, expected) => {
+    expect(parseWorkerSetting("threads", value)).toBe(expected);
+  });
+
+  it.each(["0", "-1", "1.5", "", "many"])("rejects the worker setting %j", (value) => {
+    expect(() => parseWorkerSetting("nativeThreads", value)).toThrow(
+      'nativeThreads must be a positive integer or "auto".',
+    );
+  });
+
+  it("leaves automatic worker settings out of the build options, and keeps pinned ones", () => {
+    const corpus = { include: ["src/**"], exclude: [], touchExtension: ".ts", comment: "//" };
+    const discovery = { includeGlobs: ["src/**"], ignoreGlobs: [] };
+    const plan = (threads: number | "auto", nativeThreads: number | "auto") =>
+      createPairedPlan(corpus, { threads, nativeThreads }).buildOptions;
+    expect(plan("auto", "auto")).toStrictEqual({ discovery });
+    expect(plan("auto", 3)).toStrictEqual({ nativeThreads: 3, discovery });
+    expect(plan(7, "auto")).toStrictEqual({ threads: 7, discovery });
+    expect(plan(1, 1)).toStrictEqual({ threads: 1, nativeThreads: 1, discovery });
+  });
+
+  it("gives native pool sizing the freedom that pinned worker counts take away", () => {
+    const corpus = { touchExtension: ".ts", comment: "//" };
+    const automatic = createPairedPlan(corpus, { threads: "auto", nativeThreads: "auto" }).buildOptions;
+    const pinned = createPairedPlan(corpus, { threads: 1, nativeThreads: 1 }).buildOptions;
+    // With the main thread saturated, a large automatic pool is held to its four starting workers.
+    // Any pinned count keeps the full ceiling, so the default settings never exercise that sizing.
+    expect(nativeWorkerThreadLimit(8, 1_000, automatic, 0.98)).toBe(4);
+    expect(nativeWorkerThreadLimit(8, 1_000, pinned, 0.98)).toBe(8);
+  });
+
+  describe("command line", () => {
+    const script = path.resolve("scripts/benchmarks/paired-benchmark.mjs");
+    const run = (...settings: string[]) =>
+      spawnSync(
+        process.execPath,
+        [script, "missing-base", "missing-head", "--corpus-dir", "corpora", "--rounds", "5", ...settings],
+        { encoding: "utf8", windowsHide: true },
+      );
+
+    it("accepts automatic worker settings and reaches the checkout check", () => {
+      const result = run("--threads", "auto", "--native-threads", "auto");
+      expect(result.status).toBe(1);
+      expect(result.stderr).toContain("Build the checkout first");
+      expect(result.stderr).not.toContain("positive integer");
+    });
+
+    it.each(["--threads", "--native-threads"])("rejects %s 0 before any checkout is read", (flag) => {
+      const result = run(flag, "0");
+      expect(result.status).toBe(1);
+      expect(result.stderr).toContain('must be a positive integer or "auto".');
+      expect(result.stderr).not.toContain("Build the checkout first");
+    });
   });
 
   it.each([

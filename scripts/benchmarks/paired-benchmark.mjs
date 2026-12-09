@@ -12,6 +12,7 @@ import {
   formatCheckoutProvenance,
   pairedExitCode,
   pairedRunOrder,
+  parseWorkerSetting,
   readCheckoutProvenance,
   resolveCorpusPins,
 } from "./paired-benchmark-lib.mjs";
@@ -57,13 +58,12 @@ const missingCheckouts = !baseArgument || !headArgument;
 const missingCorpus = !options.corpusDir && !options.corpusMap;
 if (missingCheckouts || missingCorpus) {
   throw new Error(
-    "Usage: paired-benchmark.mjs <base> <head> --corpus-dir <directory> [--families <list>] [--operations <list>] [--rounds 6] [--output <json>] [--profile-dir <directory>] [--profile-only]",
+    "Usage: paired-benchmark.mjs <base> <head> --corpus-dir <directory> [--families <list>] [--operations <list>] [--rounds 6] [--threads <n|auto>] [--native-threads <n|auto>] [--output <json>] [--profile-dir <directory>] [--profile-only]",
   );
 }
-for (const key of ["rounds", "threads", "nativeThreads"]) {
-  options[key] = Number(options[key]);
-  if (!Number.isSafeInteger(options[key]) || options[key] < 1) throw new Error(`${key} must be a positive integer.`);
-}
+options.rounds = Number(options.rounds);
+if (!Number.isSafeInteger(options.rounds) || options.rounds < 1) throw new Error("rounds must be a positive integer.");
+for (const key of ["threads", "nativeThreads"]) options[key] = parseWorkerSetting(key, options[key]);
 if (options.rounds < 5) throw new Error("At least five paired rounds are required.");
 if (options.profileOnly && !options.profileDir) throw new Error("--profile-only requires --profile-dir.");
 const versions = { base: path.resolve(baseArgument), head: path.resolve(headArgument) };

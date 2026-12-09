@@ -2700,8 +2700,8 @@ async function buildIndexFromFileListInProbeCache(
     const moduleRecords: ModuleRecordPolicy = {
       inWorkers: !opts?.keepParsed || parsedCacheMisses > parsedCacheMaxEntries(opts),
     };
-    // With module records, twice the pool's files in flight keep workers busy while the main thread finishes the
-    // others. An explicit `threads` keeps its own limit, even when smaller than the worker pool.
+    // Twice the pool's ceiling in flight keeps workers busy while the main thread finishes other files,
+    // even when the pool is still sizing itself. An explicit `threads` keeps its own limit.
     const threadsRequested = Number(opts?.threads || 0) > 0;
     const parseConcurrency = workerSetup.pool && !threadsRequested ? 2 * (workerSetup.report?.threads ?? 0) : conc;
     const useBloomFilters = opts?.useBloomFilters ?? true;

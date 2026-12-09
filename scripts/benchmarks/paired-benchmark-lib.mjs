@@ -17,11 +17,29 @@ export function resolveCorpusPins(manifest, accuracy) {
   });
 }
 
+export const AUTO_WORKER_SETTING = "auto";
+
+/** A worker count for `--threads` or `--native-threads`: a positive integer, or `auto` to leave the count unset. */
+export function parseWorkerSetting(name, value) {
+  if (value === AUTO_WORKER_SETTING) return value;
+  const count = Number(value);
+  if (!Number.isSafeInteger(count) || count < 1) {
+    throw new Error(`${name} must be a positive integer or "${AUTO_WORKER_SETTING}".`);
+  }
+  return count;
+}
+
+/**
+ * Both versions get the same build options. An automatic setting stays out of them, so each version sizes that
+ * count itself; any explicit `threads` or `nativeThreads` turns off adaptive native pool sizing.
+ */
 export function createPairedPlan(corpus, settings) {
+  const workerOptions = {};
+  if (settings.threads !== AUTO_WORKER_SETTING) workerOptions.threads = settings.threads;
+  if (settings.nativeThreads !== AUTO_WORKER_SETTING) workerOptions.nativeThreads = settings.nativeThreads;
   return {
     buildOptions: {
-      threads: settings.threads,
-      nativeThreads: settings.nativeThreads,
+      ...workerOptions,
       discovery: { includeGlobs: corpus.include ?? [], ignoreGlobs: corpus.exclude ?? [] },
     },
     touchExtension: corpus.touchExtension,
