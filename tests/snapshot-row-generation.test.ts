@@ -2,7 +2,8 @@ import crypto from "node:crypto";
 import fsp from "node:fs/promises";
 import path from "node:path";
 import { DatabaseSync } from "node:sqlite";
-import { afterEach, describe, expect, it } from "vitest";
+import { brotliCompressSync, brotliDecompressSync } from "node:zlib";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import {
   buildProjectIndex,
   buildProjectIndexFromFiles,
@@ -10,13 +11,29 @@ import {
   type BuildReport,
   type ProjectIndex,
 } from "../src/index.js";
-import { clearMemoryCache } from "../src/indexer/build-cache.js";
+import {
+  clearMemoryCache,
+  closeDiskCacheDatabase,
+  fileSignature,
+  tryLoadProjectSnapshotModules,
+} from "../src/indexer/build-cache.js";
+import * as moduleSignatureModule from "../src/indexer/build-cache/module-signature.js";
 import { moduleSignatureFor } from "../src/indexer/build-cache/module-signature.js";
+import type { SnapshotComparableSignature } from "../src/indexer/build-cache/project-snapshot.js";
 import type { BuildOptions } from "../src/indexer/types.js";
 import { normalizePath } from "../src/util/paths.js";
 import { createTempRootRegistry } from "./helpers/filesystem.js";
 import { runGit } from "./helpers/git.js";
-import { bindings, edges, writeFiles } from "./helpers/warm-builds.js";
+import {
+  bindings,
+  definitionLocation,
+  edges,
+  moveFile,
+  referenceSummary,
+  warmMatchingCold,
+  writeFiles,
+  type Site,
+} from "./helpers/warm-builds.js";
 
 const roots = createTempRootRegistry();
 
@@ -446,6 +463,219 @@ describe("a file list that spells one directory two ways", () => {
     const root = await spellingProject();
     if (!(await namesOneDirectory(root))) skip();
     await reopenUnchanged(root, { "Nested/old/Gadget.php": "NESTED/old/Gadget.php" });
+  });
+});
+
+describe("an update that finds nothing changed", () => {
+  // Composer manifests, so the key of a PHP file's row records the manifests that govern it, beside files no manifest
+  // governs.
+  const PROJECT: Record<string, string> = {
+    "composer.json": '{"autoload":{"psr-4":{"App\\\\":"src/"}}}\n',
+    "src/Models/User.php": "<?php\nnamespace App\\Models;\nclass User {}\n",
+    "public/index.php": "<?php\nuse App\\Models\\User;\n$u = new User();\n",
+    ...Object.fromEntries(
+      Array.from({ length: 24 }, (_, index) => [`lib/m${index}.ts`, `export const m${index} = ${index};\n`]),
+    ),
+  };
+
+  /** A disk update checked against a cold build: whether it wrote a snapshot, and how many module keys it computed. */
+  async function observedUpdate(root: string): Promise<{ extracted: number; written: boolean; keys: number }> {
+    let written = false;
+    let keys = 0;
+    const { extracted } = await matchingCold(async (dir, report) => {
+      const computed = vi.spyOn(moduleSignatureModule, "moduleSignatureFor");
+      try {
+        return await diskUpdate(dir, report);
+      } finally {
+        keys = computed.mock.calls.length;
+        written = !!report.timings?.steps?.some((step) => step.name === "snapshot-write");
+        computed.mockRestore();
+      }
+    }, root);
+    return { extracted, written, keys };
+  }
+
+  // The snapshot records the key of each file's row when it is written, so the load that serves it compares each row
+  // with the key recorded for its file. It computes no key, so its work does not grow with the files the project lists.
+  it.each([
+    { name: "without Git", git: false },
+    { name: "under Git", git: true },
+  ])("computes no module row key when it serves the snapshot ($name)", async ({ git }) => {
+    const root = await seededProject(PROJECT, { git });
+    await reopen(root);
+    expect(await observedUpdate(root)).toEqual({ extracted: 0, written: false, keys: 0 });
+  });
+
+  // A snapshot that recorded no row keys, as one written before they were recorded, cannot say which rows are its own.
+  // An update reads each row by the key of its file's current signature instead, as a build does, and writes a snapshot
+  // that records the keys, which the next update serves.
+  it("trusts no row of a snapshot that recorded no row keys, and records them on its next write", async () => {
+    const root = await seededProject(PROJECT, { git: false });
+    const snapshotFile = path.join(cacheDir(root), "project-index-snapshot.json");
+    const snapshot = JSON.parse(brotliDecompressSync(await fsp.readFile(snapshotFile)).toString("utf8")) as {
+      rowKeyEnvironment?: string;
+      fileSignatures: Record<string, { rowKey?: string }>;
+    };
+    expect(snapshot.rowKeyEnvironment).toEqual(expect.any(String));
+    expect(Object.values(snapshot.fileSignatures).every((signature) => !!signature.rowKey)).toBe(true);
+    delete snapshot.rowKeyEnvironment;
+    for (const signature of Object.values(snapshot.fileSignatures)) delete signature.rowKey;
+    await fsp.writeFile(snapshotFile, brotliCompressSync(JSON.stringify(snapshot)));
+    await reopen(root);
+
+    // The rows are current, so no file extracts again, but the update keys each row to read it and writes a snapshot.
+    expect(await observedUpdate(root)).toEqual(expect.objectContaining({ extracted: 0, written: true }));
+    await reopen(root);
+    expect(await observedUpdate(root)).toEqual({ extracted: 0, written: false, keys: 0 });
+  });
+
+  // A row's key records the key options it was written under, so the keys a snapshot recorded under other options prove
+  // no row: a load under them serves only the modules the snapshot embeds, here none.
+  it("serves rows only under the key options the snapshot recorded their keys with", async () => {
+    const root = await seededProject({ "a.ts": ORIGINAL, "b.ts": OTHER }, { git: false });
+    await reopen(root);
+    const signatures = new Map<string, SnapshotComparableSignature>();
+    for (const name of ["a.ts", "b.ts"]) {
+      const file = normalizePath(path.join(root, name));
+      signatures.set(file, await fileSignature(file, undefined, undefined, { forceContentHash: true }));
+    }
+    // A direct load leaves the module cache database open, as a build would until its end.
+    const served = async (resolverEnvironmentFingerprint: string | undefined): Promise<string[]> => {
+      try {
+        const modules = await tryLoadProjectSnapshotModules(
+          root,
+          DISK,
+          signatures,
+          undefined,
+          resolverEnvironmentFingerprint,
+        );
+        return Array.from(modules?.values() ?? [], (mod) => normalizePath(path.relative(root, mod.file))).sort();
+      } finally {
+        closeDiskCacheDatabase(root, DISK);
+      }
+    };
+    expect(await served(undefined)).toEqual(["a.ts", "b.ts"]);
+    expect(await served("another resolver environment")).toEqual([]);
+  });
+});
+
+describe("an update that follows a changing update, in a later process", () => {
+  const NODE_MODULES: BuildOptions = { graph: { resolveNodeModules: true } };
+
+  function stepsOf(report: BuildReport): string[] {
+    return report.timings?.steps?.map((step) => step.name) ?? [];
+  }
+
+  // The snapshot an update writes records its rows' keys under the build's resolver environment. One written without
+  // it proves no row to a later load, so each later update would write the snapshot and the manifest again.
+  it("serves the snapshot an incremental update wrote with node module resolution", async () => {
+    const root = await roots.create("cg-row-generation-resolver-");
+    await writeSources(root, { "package.json": '{"name":"app"}\n', "a.ts": ORIGINAL, "b.ts": OTHER }, true);
+    await buildProjectIndex(root, { ...DISK, ...NODE_MODULES });
+    await writeFiles(root, { "a.ts": MODIFIED });
+
+    const edit: BuildReport = { timings: {} };
+    await buildProjectIndexIncremental(root, { ...DISK, ...NODE_MODULES, report: edit });
+    expect(edit.files?.parsed).toBe(1);
+    expect(stepsOf(edit)).toContain("snapshot-write");
+
+    for (const attempt of [1, 2]) {
+      await reopen(root);
+      const report: BuildReport = { timings: {} };
+      const index = await buildProjectIndexIncremental(root, { ...DISK, ...NODE_MODULES, report });
+      const cold = await buildProjectIndex(root, { ...SETTINGS, ...NODE_MODULES, cache: "off" });
+      expect(stepsOf(report), `no-change update ${attempt}`).not.toContain("snapshot-write");
+      expect(stepsOf(report), `no-change update ${attempt}`).not.toContain("manifest-write");
+      expect(report.files?.parsed ?? 0, `no-change update ${attempt}`).toBe(0);
+      expect(report.files?.cached).toBe(report.files?.total);
+      expect(declarations(index, root)).toEqual(declarations(cold, root));
+      expect(declarations(index, root)["a.ts"]).toEqual(["modified"]);
+    }
+  });
+
+  // Files that govern the resolution of others, and consumers whose answers each change moves.
+  const PROJECT: Record<string, string> = {
+    "tsconfig.json": '{"compilerOptions":{"baseUrl":".","paths":{"@lib/*":["src/lib/*"]}}}\n',
+    "src/lib/math.ts": "export function sub(a: number, b: number): number {\n  return a - b;\n}\n",
+    "src/lib2/math.ts": "export function sub(a: number, b: number): number {\n  return a + b;\n}\n",
+    "src/alias.ts": 'import { sub } from "@lib/math";\nexport const diff = sub(3, 1);\n',
+    "composer.json": '{"autoload":{"psr-4":{"App\\\\":"src/"}}}\n',
+    "src/Models/User.php": "<?php\nnamespace App\\Models;\nclass User {}\n",
+    "src/alt/Models/User.php": "<?php\nnamespace App\\Models;\nclass User {}\n",
+    "public/index.php": "<?php\nuse App\\Models\\User;\n$u = new User();\n",
+    "src/late.ts": 'import { late } from "./later";\nexport const value = late();\n',
+    "src/gone.ts": "export function gone(): number {\n  return 1;\n}\n",
+    "src/uses-gone.ts": 'import { gone } from "./gone";\nexport const value = gone();\n',
+    "src/moved/before.ts": "export function moved(): number {\n  return 1;\n}\n",
+    "src/uses-moved.ts": 'import { moved } from "./moved/after";\nexport const value = moved();\n',
+  };
+
+  it.each([
+    {
+      name: "a composer manifest edit",
+      change: (root: string) =>
+        writeFiles(root, { "composer.json": '{"autoload":{"psr-4":{"App\\\\Models\\\\":"src/alt/Models/"}}}\n' }),
+      use: { file: "public/index.php", line: 3, token: "User" },
+      definition: "src/alt/Models/User.php:3",
+    },
+    {
+      name: "a tsconfig paths edit",
+      change: (root: string) =>
+        writeFiles(root, {
+          "tsconfig.json": '{"compilerOptions":{"baseUrl":".","paths":{"@lib/*":["src/lib2/*"]}}}\n',
+        }),
+      use: { file: "src/alias.ts", line: 2, token: "sub" },
+      definition: "src/lib2/math.ts:1",
+    },
+    {
+      name: "an added file",
+      change: (root: string) =>
+        writeFiles(root, { "src/later.ts": "export function late(): number {\n  return 1;\n}\n" }),
+      use: { file: "src/late.ts", line: 2, token: "late" },
+      definition: "src/later.ts:1",
+    },
+    {
+      name: "a deleted file",
+      change: (root: string) => fsp.rm(path.join(root, "src", "gone.ts")),
+      use: { file: "src/uses-gone.ts", line: 2, token: "gone" },
+      definition: undefined,
+    },
+    {
+      name: "a renamed file",
+      change: (root: string) => moveFile(root, "src/moved/before.ts", "src/moved/after.ts"),
+      use: { file: "src/uses-moved.ts", line: 2, token: "moved" },
+      definition: "src/moved/after.ts:1",
+    },
+  ] satisfies Array<{
+    name: string;
+    change: (root: string) => Promise<void>;
+    use: Site;
+    definition: string | undefined;
+  }>)("serves the rows and answers as a cold build after $name", async ({ change, use, definition }) => {
+    const root = await seededProject(PROJECT, { git: false });
+    await change(root);
+    const changing = await matchingCold(diskUpdate, root);
+    expect(changing.extracted).toBeGreaterThan(0);
+    await reopen(root);
+
+    let report: BuildReport = { timings: {} };
+    const checked = await warmMatchingCold(
+      {
+        name: "disk update",
+        build: (dir, own) => {
+          report = own;
+          return diskUpdate(dir, own);
+        },
+      },
+      root,
+    );
+    expect(report.files?.parsed ?? 0).toBe(0);
+    expect(checked.extracted).toBe(0);
+    expect(stepsOf(report)).not.toContain("snapshot-write");
+    expect(declarations(checked.index, root)).toEqual(declarations(checked.cold, root));
+    expect(await definitionLocation(checked, root, use)).toBe(definition);
+    const references = await referenceSummary(checked, root, use);
+    if (definition) expect(references?.files).toContain(use.file);
   });
 });
 

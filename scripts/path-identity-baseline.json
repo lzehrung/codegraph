@@ -748,14 +748,6 @@
     {
       "file": "src/indexer/build-cache/project-snapshot.ts",
       "rule": "raw-path-key",
-      "symbol": "snapshotRowSignatures::signatureOf",
-      "fingerprint": "3f3af79ca1ac975a9a652a24cc85fadcad417c7d1afaa5ceb701283cde28a9e4",
-      "expression": "fileSignatures [ file ]",
-      "count": 1
-    },
-    {
-      "file": "src/indexer/build-cache/project-snapshot.ts",
-      "rule": "raw-path-key",
       "symbol": "collectSnapshotModules",
       "fingerprint": "494e2da189885f32838b2255f54858a5f4e43b33e9e141539e4d6779d9608031",
       "expression": "hydratedSnapshotModulesCache . get ( snapshotPath )",

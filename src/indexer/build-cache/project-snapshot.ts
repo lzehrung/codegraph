@@ -54,6 +54,7 @@ import {
 import {
   moduleSignatureFor,
   moduleSignatureEnvironment,
+  moduleSignatureEnvironmentDigest,
   updateScopeManifests,
   type ModuleSignatureEnvironment,
 } from "./module-signature.js";
@@ -150,12 +151,18 @@ type ProjectSnapshotModulesPayload = Pick<
   | "modules"
   | "fileSignatures"
   | "unlistedPythonBindings"
+  | "rowKeyEnvironment"
 >;
 
 type SnapshotFileSignature = {
   sig: string;
   gitSig?: string;
   cacheSig?: string;
+  /**
+   * In the project snapshot, the key the file's module row has in the snapshot's generation (`snapshotRowKeyer`); none
+   * when the signature records no content signature. The bloom sidecar's signatures record none.
+   */
+  rowKey?: string;
 };
 
 export type PersistedBloomFilters = {
@@ -195,6 +202,12 @@ type ProjectIndexSnapshotPayload = {
    * nothing about them: a reader does not trust it (see `provesUnlistedPythonBindings`).
    */
   unlistedPythonBindings?: string | null;
+  /**
+   * The digest of the key environment the files' `rowKey`s were computed under (`moduleSignatureEnvironmentDigest`). A
+   * load serves a module row only while its own environment has this digest and the row's key is its file's `rowKey`.
+   * A snapshot written before row keys were recorded has neither, and so proves no row (see `generationRowKeys`).
+   */
+  rowKeyEnvironment?: string;
 };
 
 const refreshedSnapshotUsings = new WeakMap<ProjectIndexSnapshotPayload, CsharpProjectUsingFacts[]>();
@@ -622,6 +635,7 @@ function transformCachedProjectSnapshotModules(
     modules,
     fileSignatures,
     ...(payload.unlistedPythonBindings !== undefined ? { unlistedPythonBindings: payload.unlistedPythonBindings } : {}),
+    ...(payload.rowKeyEnvironment !== undefined ? { rowKeyEnvironment: payload.rowKeyEnvironment } : {}),
   };
   const immutablePayload = freezeSnapshotPayload(transformed);
   setBoundedSnapshotCache(transformedSnapshotModulesCache, snapshotPath, {
@@ -673,7 +687,7 @@ function hasSnapshotGraphStructure(value: unknown): value is { nodes: string[]; 
 
 /**
  * The index the project snapshot holds, when its identity matches `manifestEntries`. A module row it hydrates must
- * belong to the snapshot's generation (`snapshotRowSignatures`), and a row's key records the resolver environment, so
+ * belong to the snapshot's generation (`generationRowKeys`), and a row's key records the resolver environment, so
  * pass `resolverEnvironmentFingerprint` as the current build computed it.
  */
 export async function tryLoadProjectIndexSnapshot(
@@ -1108,37 +1122,22 @@ function orderSnapshotModules(
 }
 
 /**
- * The key each listed file's module row has when it belongs to the snapshot's generation: the key an update computes
- * for the file at the signature the snapshot recorded (`moduleSignatureFor`). A row under another key was written by a
- * build that never published its snapshot: one that stopped before its manifest, or one over a list of files. The
- * snapshot's own listing and signatures stand in for the update's, and its scope manifests are found as an update finds
- * them (`updateScopeManifests`), so a list that spells a directory two ways gets the keys the update wrote. A file the
- * snapshot does not list has no key, and a file whose signature records no content signature has none either.
+ * The key each listed file's module row has in the snapshot's generation, by file identity key: the `rowKey` the
+ * snapshot recorded when it was written (`snapshotRowKeyer`). A row under another key was written by a build that never
+ * published its snapshot: one that stopped before its manifest, or one over a list of files. Keys recorded under another
+ * key environment than the current `environment` prove no row, and neither does a snapshot written before row keys
+ * were recorded. A load compares stored keys, so it computes no key and looks up no manifest of any file.
  */
-function snapshotRowSignatures(
-  projectRoot: string,
-  opts: BuildOptions | undefined,
-  fileSignatures: Readonly<Record<string, SnapshotFileSignature>>,
+function generationRowKeys(
+  payload: ProjectSnapshotModulesPayload,
   environment: ModuleSignatureEnvironment,
-): Map<string, string> {
-  const files = new Set(Object.keys(fileSignatures));
-  const scopeManifests = updateScopeManifests({
-    projectRoot,
-    files,
-    signatureOf: (file) => fileSignatures[file]?.cacheSig,
-    languageExtensions: opts?.languageExtensions,
-  });
-  const signatures = new Map<string, string>();
-  for (const file of files) {
-    const signature = fileSignatures[file];
-    const contentSignature = signature?.gitSig ?? signature?.cacheSig;
-    if (contentSignature === undefined) continue;
-    signatures.set(
-      fileIdentityKey(file),
-      moduleSignatureFor(contentSignature, environment, scopeManifests.identity(file)),
-    );
+): ReadonlyMap<string, string> {
+  const keys = new Map<string, string>();
+  if (payload.rowKeyEnvironment !== moduleSignatureEnvironmentDigest(environment)) return keys;
+  for (const [file, signature] of Object.entries(payload.fileSignatures)) {
+    if (signature.rowKey !== undefined) keys.set(fileIdentityKey(file), signature.rowKey);
   }
-  return signatures;
+  return keys;
 }
 
 function collectSnapshotModules(
@@ -1167,11 +1166,11 @@ function collectSnapshotModules(
     const cachedModules = loadAllCachedModules(projectRoot, opts);
     if (!cachedModules && modules.size === 0) return null;
     if (cachedModules?.size) {
-      const generationSignatures = snapshotRowSignatures(projectRoot, opts, payload.fileSignatures, rowEnvironment);
+      const generationKeys = generationRowKeys(payload, rowEnvironment);
       for (const [key, row] of cachedModules) {
         if (modules.has(key)) continue;
         // A row of another generation counts as a missing row: the file extracts again.
-        if (row.sig !== generationSignatures.get(key)) continue;
+        if (row.sig !== generationKeys.get(key)) continue;
         modules.set(key, row.mod);
       }
     }
@@ -1221,9 +1220,38 @@ function snapshotSignatureMatches(
 }
 
 /**
+ * The key a listed file's module row has in the generation of the snapshot being written: the key an update computes
+ * for the file at the signature the snapshot records (`moduleSignatureFor`), under the writing build's `environment`.
+ * The snapshot's own listing and signatures (`entries`) stand in for an update's, and its scope manifests are found as
+ * an update finds them (`updateScopeManifests`), so a list that spells a directory two ways gets the keys the update
+ * wrote. A file whose signature records no content signature has no key.
+ */
+function snapshotRowKeyer(
+  projectRoot: string,
+  opts: BuildOptions | undefined,
+  entries: ReadonlyMap<string, SnapshotComparableSignature>,
+  environment: ModuleSignatureEnvironment,
+): (file: string, signature: SnapshotFileSignature) => string | undefined {
+  const scopeManifests = updateScopeManifests({
+    projectRoot,
+    files: new Set(entries.keys()),
+    // path-identity: spelling -- A probing lookup reads a manifest's signature as the snapshot's listing spells it.
+    signatureOf: (file) => entries.get(file)?.cacheSig || undefined,
+    languageExtensions: opts?.languageExtensions,
+  });
+  return (file, signature) => {
+    const contentSignature = signature.gitSig ?? signature.cacheSig;
+    if (contentSignature === undefined) return undefined;
+    return moduleSignatureFor(contentSignature, environment, scopeManifests.identity(file));
+  };
+}
+
+/**
  * Writes the project snapshot of `index`, signed by `filesSignature` and by `unlistedPythonBindings`, both from
  * `signProjectIndexSnapshot`. The snapshot records the digest, or null when there is none, so that a reader can tell it
- * from one written before the digest existed (see `provesUnlistedPythonBindings`).
+ * from one written before the digest existed (see `provesUnlistedPythonBindings`). It also records the key of each
+ * file's module row, under the key environment of `opts` and `resolverEnvironmentFingerprint`: pass the fingerprint the
+ * build keyed its rows with.
  */
 export async function writeProjectIndexSnapshot(
   projectRoot: string,
@@ -1231,9 +1259,16 @@ export async function writeProjectIndexSnapshot(
   index: ProjectIndex,
   filesSignature: string,
   unlistedPythonBindings: string | undefined,
+  resolverEnvironmentFingerprint?: string | null,
 ): Promise<void> {
   const projectSnapshotIdentity = createProjectSnapshotIdentity(filesSignature, opts, index.csharpProjectUsings);
-  const fileSignatures = serializeSnapshotFileSignatures(index.manifestEntries, projectRoot);
+  const rowEnvironment = moduleSignatureEnvironment(opts, resolverEnvironmentFingerprint);
+  const entries: NonNullable<ProjectIndex["manifestEntries"]> = index.manifestEntries ?? new Map();
+  const { keyed: fileSignatures, plain: sidecarFileSignatures } = serializeSnapshotFileSignatures(
+    entries,
+    projectRoot,
+    snapshotRowKeyer(projectRoot, opts, entries, rowEnvironment),
+  );
   const serializedBloomFilters = index.bloomFilters
     ? serializeBloomFilterCache(
         index.bloomFilters,
@@ -1263,6 +1298,7 @@ export async function writeProjectIndexSnapshot(
       ...(snapshotAnalysis ? { analysis: snapshotAnalysis } : {}),
       ...(snapshotAnalysisReport ? { analysisReport: snapshotAnalysisReport } : {}),
       unlistedPythonBindings: unlistedPythonBindings ?? null,
+      rowKeyEnvironment: moduleSignatureEnvironmentDigest(rowEnvironment),
     },
     projectRoot,
     true,
@@ -1286,7 +1322,7 @@ export async function writeProjectIndexSnapshot(
           projectRoot: serializedProjectRoot(projectRoot),
           implementationFingerprint: getImplementationFingerprint(),
           projectSnapshotIdentity,
-          fileSignatures,
+          fileSignatures: sidecarFileSignatures,
           bloomFilters: serializedBloomFilters,
         };
         const bloomPath = bloomFilterSnapshotPath(projectRoot, opts);
@@ -1370,7 +1406,8 @@ function isProjectSnapshotModulesPayload(value: unknown): value is ProjectSnapsh
     /^[a-f0-9]{64}$/.test(payload.implementationFingerprint) &&
     Array.isArray(payload.modules) &&
     payload.modules.every(isModuleIndex) &&
-    isSnapshotFileSignatureRecord(payload.fileSignatures)
+    isSnapshotFileSignatureRecord(payload.fileSignatures) &&
+    (payload.rowKeyEnvironment === undefined || typeof payload.rowKeyEnvironment === "string")
   );
 }
 
@@ -1398,6 +1435,7 @@ function isProjectIndexSnapshotPayload(value: unknown): value is ProjectIndexSna
     (payload.unlistedPythonBindings === undefined ||
       payload.unlistedPythonBindings === null ||
       typeof payload.unlistedPythonBindings === "string") &&
+    (payload.rowKeyEnvironment === undefined || typeof payload.rowKeyEnvironment === "string") &&
     (payload.projectFiles === undefined ||
       (Array.isArray(payload.projectFiles) && payload.projectFiles.every(isProjectFileInfo)))
   );
@@ -1491,19 +1529,30 @@ function serializeBloomFilterCache(
   return Object.keys(serialized).length ? serialized : undefined;
 }
 
+/**
+ * Each file's signature as the project snapshot stores it, by project-relative path in listing order, with the key of
+ * the file's module row (`rowKeyOf`). `plain` holds the same signatures without the keys, as the bloom sidecar stores
+ * them.
+ */
 function serializeSnapshotFileSignatures(
-  entries: ProjectIndex["manifestEntries"],
+  entries: NonNullable<ProjectIndex["manifestEntries"]>,
   projectRoot: string,
-): Record<string, SnapshotFileSignature> {
-  const serialized: Record<string, SnapshotFileSignature> = {};
-  for (const [file, entry] of [...(entries ?? [])].sort(([left], [right]) => compareCodeUnits(left, right))) {
-    serialized[cacheRelativePath(projectRoot, file)] = {
+  rowKeyOf: (file: string, signature: SnapshotFileSignature) => string | undefined,
+): { keyed: Record<string, SnapshotFileSignature>; plain: Record<string, SnapshotFileSignature> } {
+  const keyed: Record<string, SnapshotFileSignature> = {};
+  const plain: Record<string, SnapshotFileSignature> = {};
+  for (const [file, entry] of [...entries].sort(([left], [right]) => compareCodeUnits(left, right))) {
+    const signature: SnapshotFileSignature = {
       sig: entry.sig,
       ...(entry.gitSig ? { gitSig: entry.gitSig } : {}),
       ...(entry.cacheSig ? { cacheSig: entry.cacheSig } : {}),
     };
+    const relativeFile = cacheRelativePath(projectRoot, file);
+    const rowKey = rowKeyOf(file, signature);
+    keyed[relativeFile] = rowKey === undefined ? signature : { ...signature, rowKey };
+    plain[relativeFile] = signature;
   }
-  return serialized;
+  return { keyed, plain };
 }
 
 function isSnapshotFileSignatureRecord(value: unknown): value is Record<string, SnapshotFileSignature> {
@@ -1517,7 +1566,8 @@ function isSnapshotFileSignature(value: unknown): value is SnapshotFileSignature
   return (
     typeof signature.sig === "string" &&
     (signature.gitSig === undefined || typeof signature.gitSig === "string") &&
-    (signature.cacheSig === undefined || typeof signature.cacheSig === "string")
+    (signature.cacheSig === undefined || typeof signature.cacheSig === "string") &&
+    (signature.rowKey === undefined || typeof signature.rowKey === "string")
   );
 }
 
