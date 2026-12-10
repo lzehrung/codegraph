@@ -1792,6 +1792,8 @@ export function emitReceiverCallEdges(
   const classAncestorsByOwner = new Map<string, string[]>();
   let traitOwnerIds: Set<string> | undefined;
   let hasPhpTraitCalls: boolean | undefined;
+  // Supertypes that only declare members for their implementers (PHP interfaces): selection reads them last.
+  let contractOwnerIds: Set<string> | undefined;
   const pushUnique = (map: Map<string, string[]>, from: string, to: string): void => {
     const list = map.get(from);
     if (!list) map.set(from, [to]);
@@ -1813,6 +1815,14 @@ export function emitReceiverCallEdges(
         traitOwnerIds ??= new Set();
         traitOwnerIds.add(edge.to);
       }
+    }
+    const supertype = graph.nodes.get(edge.to);
+    const contracts = supertype
+      ? memberPoliciesByFile.get(fileIdentityKey(supertype.file))?.ownerResolution?.contractOwners
+      : undefined;
+    if (supertype && contracts?.graphKinds[supertype.kind]) {
+      contractOwnerIds ??= new Set();
+      contractOwnerIds.add(edge.to);
     }
   }
   // Receiver-local access does not change the nominal type's membership edges.
@@ -1860,6 +1870,7 @@ export function emitReceiverCallEdges(
       return (classAncestorsByOwner.get(id) ?? []).filter((base) => graph.nodes.get(base)?.kind === "class");
     },
     ...(traitOwnerIds ? { isTraitOwner: (id: string) => traitOwnerIds.has(id) } : {}),
+    ...(contractOwnerIds ? { isContractOwner: (id: string) => contractOwnerIds.has(id) } : {}),
     ...(phpAbstractTraitMembers?.size
       ? { isAbstractTraitMember: (id: string) => phpAbstractTraitMembers.has(canonicalMemberId(id, nodeAliases)) }
       : {}),

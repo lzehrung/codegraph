@@ -73,6 +73,27 @@ import {
   withPhpNestedTraitProject,
 } from "../helpers/php-nested-trait-fixture.js";
 import { withPhpFiles } from "../helpers/php-project-fixture.js";
+import { recordFileProbes } from "../helpers/file-probes.js";
+import {
+  expectPhpNestedManifestGoto,
+  expectPhpNestedManifestGraph,
+  expectPhpNestedManifestReferences,
+  expectPhpNestedManifestRenames,
+  PHP_NESTED_MANIFEST_FILES,
+  phpEdgesFrom,
+  phpGotoAnswer,
+  type PhpReferencesAnswer,
+  phpReferencesAnswer,
+  type PhpRenameAnswer,
+  phpRenameAnswer,
+} from "../helpers/php-composer-scope-fixture.js";
+import {
+  expectPhpInheritedImplementationGoto,
+  expectPhpInheritedImplementationReferences,
+  expectPhpInheritedImplementationRenames,
+  PHP_INHERITED_IMPLEMENTATION_VARIANTS,
+  phpInheritedImplementationSources,
+} from "../helpers/php-inherited-implementation-fixture.js";
 import {
   expectPhpQualifiedGoto,
   expectPhpQualifiedGraphs,
@@ -1648,6 +1669,200 @@ describe("PHP inherited member lookup", () => {
   });
 });
 
+describe("PHP members a parent class declares beside an implemented interface", () => {
+  // As in Laravel's queue tests, `FakeJob` inherits `isDeleted` from its parent class and implements an interface that
+  // only the root composer.json maps and that declares `isDeleted` too. PHP takes the method from the class chain, at
+  // any depth, before an interface. `SiblingJob` declares a same-named method outside the hierarchy and is never an
+  // answer.
+  const interfaceSource = (name: string): string =>
+    [
+      "<?php",
+      "namespace Lib\\Contracts;",
+      `interface ${name}`,
+      "{",
+      "    public function isDeleted(): bool;",
+      "}",
+      "",
+    ].join("\n");
+  const sources: Record<string, string> = {
+    "composer.json": JSON.stringify({ autoload: { "psr-4": { "Lib\\": "src/Lib/" } } }),
+    "src/Lib/Queue/composer.json": JSON.stringify({ autoload: { "psr-4": { "Lib\\Queue\\": "" } } }),
+    "src/Lib/Contracts/Job.php": interfaceSource("Job"),
+    "src/Lib/Queue/BaseJob.php": [
+      "<?php",
+      "namespace Lib\\Queue;",
+      "class BaseJob",
+      "{",
+      "    public function isDeleted(): bool { return false; }",
+      "}",
+      "",
+    ].join("\n"),
+    "src/Lib/Queue/MiddleJob.php": "<?php\nnamespace Lib\\Queue;\nclass MiddleJob extends BaseJob {}\n",
+    "src/Lib/Queue/FakeJob.php": [
+      "<?php",
+      "namespace Lib\\Queue;",
+      "use Lib\\Contracts\\Job;",
+      "class FakeJob extends BaseJob implements Job",
+      "{",
+      "    public function deleted(): bool { return $this->isDeleted(); }",
+      "}",
+      "",
+    ].join("\n"),
+    "src/Lib/Queue/DeepJob.php": [
+      "<?php",
+      "namespace Lib\\Queue;",
+      "use Lib\\Contracts\\Job;",
+      "class DeepJob extends MiddleJob implements Job",
+      "{",
+      "    public function deep(): bool { return $this->isDeleted(); }",
+      "}",
+      "",
+    ].join("\n"),
+    "src/Lib/Queue/SiblingJob.php": [
+      "<?php",
+      "namespace Lib\\Queue;",
+      "class SiblingJob",
+      "{",
+      "    public function isDeleted(): bool { return true; }",
+      "}",
+      "",
+    ].join("\n"),
+    "tests/QueueTest.php": [
+      "<?php",
+      "namespace Tests;",
+      "use Lib\\Queue\\FakeJob;",
+      "function typed(): bool { $job = new FakeJob(); return $job->isDeleted(); }",
+      "",
+    ].join("\n"),
+  };
+  const parentMethod = "src/Lib/Queue/BaseJob.php:5";
+  const complete = (sites: string[]): PhpReferencesAnswer => ({ state: "complete", reasons: [], affected: [], sites });
+
+  it("reaches the parent's method through `$this` and a constructed receiver, at any depth, in every build", async () => {
+    await withPhpFiles(sources, async (index, _paths, root) => {
+      const project = { root, sources };
+      const answers: Record<string, string> = {};
+      for (const [file, line] of [
+        ["src/Lib/Queue/FakeJob.php", 6],
+        ["src/Lib/Queue/DeepJob.php", 6],
+        ["tests/QueueTest.php", 4],
+      ] as const) {
+        answers[file] = await phpGotoAnswer(index, project, { file, line, token: "isDeleted" });
+      }
+      expect(answers).toEqual({
+        "src/Lib/Queue/FakeJob.php": parentMethod,
+        "src/Lib/Queue/DeepJob.php": parentMethod,
+        "tests/QueueTest.php": parentMethod,
+      });
+      const edges: Record<string, string[]> = {};
+      for (const caller of ["deleted", "deep", "typed"]) {
+        edges[caller] = await phpEdgesFrom(index, project, caller, ["calls"]);
+      }
+      expect(edges).toEqual({
+        deleted: ["calls src/Lib/Queue/BaseJob.php#isDeleted"],
+        deep: ["calls src/Lib/Queue/BaseJob.php#isDeleted"],
+        typed: ["calls src/Lib/Queue/BaseJob.php#isDeleted"],
+      });
+    });
+  });
+
+  it("gives the parent's method every call site, the interface and the sibling none, and keeps both partial", async () => {
+    // `FakeJob` and `DeepJob` take `isDeleted` from `BaseJob` to implement `Job`, and no rename links the two methods,
+    // so neither claims complete references. The sibling implements no interface and stays complete.
+    const inherited = (sites: string[]): PhpReferencesAnswer => ({
+      state: "partial",
+      reasons: ["strategy_unavailable"],
+      affected: ["src/Lib/Queue/DeepJob.php", "src/Lib/Queue/FakeJob.php"],
+      sites,
+    });
+    await withPhpFiles(sources, async (index, _paths, root) => {
+      const project = { root, sources };
+      const references = async (file: string): Promise<PhpReferencesAnswer> =>
+        await phpReferencesAnswer(index, project, { file, line: 5, token: "isDeleted" });
+      expect(await references("src/Lib/Queue/BaseJob.php")).toEqual(
+        inherited([
+          parentMethod,
+          "src/Lib/Queue/DeepJob.php:6",
+          "src/Lib/Queue/FakeJob.php:6",
+          "tests/QueueTest.php:4",
+        ]),
+      );
+      expect(await references("src/Lib/Contracts/Job.php")).toEqual(inherited(["src/Lib/Contracts/Job.php:5"]));
+      expect(await references("src/Lib/Queue/SiblingJob.php")).toEqual(complete(["src/Lib/Queue/SiblingJob.php:5"]));
+    });
+  });
+
+  it("leaves a call open that only two unrelated interfaces declare", async () => {
+    // No class of `PendingJob` declares `isDeleted`, so its interfaces answer, and two of them at one depth tie.
+    const pendingSources: Record<string, string> = {
+      ...sources,
+      "src/Lib/Contracts/Releasable.php": interfaceSource("Releasable"),
+      "src/Lib/Queue/PendingJob.php": [
+        "<?php",
+        "namespace Lib\\Queue;",
+        "use Lib\\Contracts\\Job;",
+        "use Lib\\Contracts\\Releasable;",
+        "abstract class PendingJob implements Job, Releasable",
+        "{",
+        "    public function pending(): bool { return $this->isDeleted(); }",
+        "}",
+        "",
+      ].join("\n"),
+    };
+    await withPhpFiles(pendingSources, async (index, _paths, root) => {
+      const project = { root, sources: pendingSources };
+      const site = { file: "src/Lib/Queue/PendingJob.php", line: 7, token: "isDeleted" };
+      expect(await phpGotoAnswer(index, project, site)).toBe("not_found");
+      expect(await phpEdgesFrom(index, project, "pending", ["calls"])).toEqual([]);
+      const references = async (file: string): Promise<PhpReferencesAnswer> =>
+        await phpReferencesAnswer(index, project, { file, line: 5, token: "isDeleted" });
+      const unresolved = (file: string, affected: string[]): PhpReferencesAnswer => ({
+        state: "partial",
+        reasons: ["strategy_unavailable"],
+        affected,
+        sites: [`${file}:5`],
+      });
+      // `FakeJob` and `DeepJob` also take `Job`'s method from `BaseJob`.
+      expect(await references("src/Lib/Contracts/Job.php")).toEqual(
+        unresolved("src/Lib/Contracts/Job.php", [
+          "src/Lib/Queue/DeepJob.php",
+          "src/Lib/Queue/FakeJob.php",
+          "src/Lib/Queue/PendingJob.php",
+        ]),
+      );
+      expect(await references("src/Lib/Contracts/Releasable.php")).toEqual(
+        unresolved("src/Lib/Contracts/Releasable.php", ["src/Lib/Queue/PendingJob.php"]),
+      );
+    });
+  });
+});
+
+describe("PHP methods a class inherits to implement an interface method", () => {
+  it.each(PHP_INHERITED_IMPLEMENTATION_VARIANTS)("keeps goto on the class chain through $receiver", async (variant) => {
+    await withPhpFiles(phpInheritedImplementationSources(variant), async (index, _paths, root) => {
+      await expectPhpInheritedImplementationGoto(index, root, variant);
+    });
+  });
+
+  it.each(PHP_INHERITED_IMPLEMENTATION_VARIANTS)(
+    "keeps both methods partial when called through $receiver, and the others complete",
+    async (variant) => {
+      await withPhpFiles(phpInheritedImplementationSources(variant), async (index, _paths, root) => {
+        await expectPhpInheritedImplementationReferences(index, root, variant);
+      });
+    },
+  );
+
+  it.each(PHP_INHERITED_IMPLEMENTATION_VARIANTS)(
+    "reports both renames unsafe when called through $receiver, and the others safe",
+    async (variant) => {
+      await withPhpFiles(phpInheritedImplementationSources(variant), async (_index, _paths, root) => {
+        await expectPhpInheritedImplementationRenames(root, variant);
+      });
+    },
+  );
+});
+
 describe("PHP trait composition", () => {
   it.each([false, true])("keeps trait members out of bare lookup and file exports (globals: %s)", async (globals) => {
     const root = await mkdtemp(path.join(os.tmpdir(), "cg-php-trait-bare-"));
@@ -2819,10 +3034,542 @@ describe("PHP guarded declarations beside an unrelated Composer autoload set", (
             .map((edge) => fileIdentityKey(graph.nodes.get(edge.to)!.file));
         expect(edgeTargets("make", "instantiates")).toEqual([required]);
         expect(edgeTargets("pingIt", "calls")).toEqual([required]);
-        // No `uses` edge is asserted: a project with a composer.json records only the require's calls and instantiates.
+        // The require proves the class for the `uses` edge too, as it does for goto and the two edges above.
+        expect(edgeTargets("make", "uses")).toEqual([required]);
+        expect(edgeTargets("pingIt", "uses")).toEqual([required]);
       });
     });
   }
+});
+
+describe("PHP imports that a require proves under a composer.json that does not map them", () => {
+  // The composer.json maps only `App\`, so the `use` of `Lib\Gadget` binds through the require. goto, references, every
+  // edge, and a rename read that one rule; a function that names the class only as a parameter type gets its `uses`
+  // edge. `Other\Gadget` shares the short name and is never an answer.
+  const gadget = [
+    "<?php",
+    "namespace Lib;",
+    "class Gadget",
+    "{",
+    "    public static function make(): int { return 1; }",
+    "}",
+    "",
+  ];
+  const decoy = ["<?php", "namespace Other;", "class Gadget {}", ""];
+  const filesWith = (requireLine: string): Record<string, string> => ({
+    "composer.json": JSON.stringify({ autoload: { "psr-4": { "App\\": "src/" } } }),
+    "lib/Gadget.php": gadget.join("\n"),
+    "other/Gadget.php": decoy.join("\n"),
+    "src/App.php": [
+      "<?php",
+      "namespace App;",
+      requireLine,
+      "use Lib\\Gadget;",
+      "function build() { return new Gadget(); }",
+      "function produce() { return Gadget::make(); }",
+      "function typed(Gadget $gadget): void {}",
+      "",
+    ].join("\n"),
+  });
+  const sites = [4, 5, 6, 7].map((line) => ({ file: "src/App.php", line, token: "Gadget" }));
+
+  it("binds every site and records each edge through the require, never to the same-named class", async () => {
+    const sources = filesWith('require_once __DIR__ . "/../lib/Gadget.php";');
+    await withPhpFiles(sources, async (index, _paths, root) => {
+      const project = { root, sources };
+      for (const site of sites) {
+        expect(await phpGotoAnswer(index, project, site), `goto line ${site.line}`).toBe("lib/Gadget.php:3");
+      }
+      expect(await phpEdgesFrom(index, project, "build")).toEqual([
+        "instantiates lib/Gadget.php#Gadget",
+        "uses lib/Gadget.php#Gadget",
+      ]);
+      expect(await phpEdgesFrom(index, project, "produce")).toEqual([
+        "calls lib/Gadget.php#make",
+        "uses lib/Gadget.php#Gadget",
+      ]);
+      expect(await phpEdgesFrom(index, project, "typed")).toEqual(["uses lib/Gadget.php#Gadget"]);
+      expect(await phpReferencesAnswer(index, project, { file: "lib/Gadget.php", line: 3, token: "Gadget" })).toEqual({
+        state: "complete",
+        reasons: [],
+        affected: [],
+        sites: ["lib/Gadget.php:3", "src/App.php:4", "src/App.php:5", "src/App.php:6", "src/App.php:7"],
+      });
+      expect(await phpReferencesAnswer(index, project, { file: "other/Gadget.php", line: 3, token: "Gadget" })).toEqual(
+        { state: "complete", reasons: [], affected: [], sites: ["other/Gadget.php:3"] },
+      );
+    });
+  });
+
+  it("renames every site the require proves, and none for the same-named class", async () => {
+    const sources = filesWith('require_once __DIR__ . "/../lib/Gadget.php";');
+    await withPhpFiles(sources, async (_index, _paths, root) => {
+      expect(await phpRenameAnswer(root, { file: "lib/Gadget.php", line: 3, name: "Gadget" }, "Widget")).toEqual({
+        safe: true,
+        edits: ["lib/Gadget.php:3", "src/App.php:4", "src/App.php:5", "src/App.php:6", "src/App.php:7"],
+        unsafe: [],
+      });
+      expect(await phpRenameAnswer(root, { file: "other/Gadget.php", line: 3, name: "Gadget" }, "Widget")).toEqual({
+        safe: true,
+        edits: ["other/Gadget.php:3"],
+        unsafe: [],
+      });
+    });
+  });
+
+  it("records no edge without the require, as goto finds no declaration", async () => {
+    const sources = filesWith("// Lib\\Gadget is not required here.");
+    await withPhpFiles(sources, async (index, _paths, root) => {
+      const project = { root, sources };
+      for (const site of sites.slice(1)) {
+        expect(await phpGotoAnswer(index, project, site), `goto line ${site.line}`).toBe("not_found");
+      }
+      for (const caller of ["build", "produce", "typed"]) {
+        expect(await phpEdgesFrom(index, project, caller), `edges from ${caller}`).toEqual([]);
+      }
+    });
+  });
+});
+
+describe("PHP imports that neither a composer.json nor a require proves", () => {
+  // The composer.json maps only `App\` and nothing requires `lib/Gadget.php`, so the `use` of `Lib\Gadget` binds nothing
+  // and goto finds no declaration. A rename of that class can prove neither the uses in `App` nor its `use` line, so its
+  // references stay partial and the rename unsafe. `App\Model\Gadget` shares only the short name, and `App\Model\Widget`
+  // is imported through the mapping: both keep complete answers.
+  const sources: Record<string, string> = {
+    "composer.json": JSON.stringify({ autoload: { "psr-4": { "App\\": "src/" } } }),
+    "lib/Gadget.php": [
+      "<?php",
+      "namespace Lib;",
+      "",
+      "class Gadget",
+      "{",
+      "    public function run(): int { return 1; }",
+      "    public static function make(): Gadget { return new Gadget(); }",
+      "}",
+      "",
+    ].join("\n"),
+    "src/App.php": [
+      "<?php",
+      "namespace App;",
+      "",
+      "use Lib\\Gadget;",
+      "use App\\Model\\Widget;",
+      "",
+      "class App",
+      "{",
+      "    public function go(): int",
+      "    {",
+      "        $g = new Gadget();",
+      "        $x = Gadget::make();",
+      "        $w = new Widget();",
+      "        return $g->run();",
+      "    }",
+      "}",
+      "",
+    ].join("\n"),
+    "src/Model/Gadget.php": "<?php\nnamespace App\\Model;\nclass Gadget {}\n",
+    "src/Model/Widget.php": "<?php\nnamespace App\\Model;\nclass Widget {}\n",
+  };
+  const unresolved = "unresolved_reference: Reference coverage is partial (unresolved_import).";
+
+  it("keeps the references of the class an unbound `use` names partial, and its rename unsafe", async () => {
+    await withPhpFiles(sources, async (index, _paths, root) => {
+      const project = { root, sources };
+      expect(await phpGotoAnswer(index, project, { file: "src/App.php", line: 11, token: "Gadget" })).toBe("not_found");
+      expect(await phpReferencesAnswer(index, project, { file: "lib/Gadget.php", line: 4, token: "Gadget" })).toEqual({
+        state: "partial",
+        reasons: ["unresolved_import"],
+        affected: ["src/App.php"],
+        sites: ["lib/Gadget.php:4", "lib/Gadget.php:7", "lib/Gadget.php:7", "src/App.php:11", "src/App.php:12"],
+      });
+      expect(await phpRenameAnswer(root, { file: "lib/Gadget.php", line: 4, name: "Gadget" }, "Device")).toEqual({
+        safe: false,
+        edits: ["lib/Gadget.php:4", "lib/Gadget.php:7", "lib/Gadget.php:7", "src/App.php:11", "src/App.php:12"],
+        unsafe: [unresolved],
+      });
+    });
+  });
+
+  it("keeps complete answers for a same-named class and for a class the mapping imports", async () => {
+    await withPhpFiles(sources, async (index, _paths, root) => {
+      const project = { root, sources };
+      expect(
+        await phpReferencesAnswer(index, project, { file: "src/Model/Gadget.php", line: 3, token: "Gadget" }),
+      ).toEqual({ state: "complete", reasons: [], affected: [], sites: ["src/Model/Gadget.php:3"] });
+      expect(
+        await phpReferencesAnswer(index, project, { file: "src/Model/Widget.php", line: 3, token: "Widget" }),
+      ).toEqual({
+        state: "complete",
+        reasons: [],
+        affected: [],
+        sites: ["src/App.php:13", "src/App.php:5", "src/Model/Widget.php:3"],
+      });
+      expect(await phpRenameAnswer(root, { file: "src/Model/Widget.php", line: 3, name: "Widget" }, "Part")).toEqual({
+        safe: true,
+        edits: ["src/App.php:13", "src/App.php:5", "src/Model/Widget.php:3"],
+        unsafe: [],
+      });
+    });
+  });
+});
+
+describe("PHP unbound imports of every role, kind, and `use` form", () => {
+  // `App` imports an interface, a trait, an enum, a function, a constant, an aliased class, and two classes of a group
+  // `use` from `Lib\`, which neither the composer.json nor a require maps, so each `use` binds nothing and the
+  // references of each such declaration stay partial. `App\Model` declares the same names, which `Consumer` imports
+  // through the PSR-4 mapping and the `files` entry, so they keep complete answers. `Lib\helper` is a class, which the
+  // unbound `use function Lib\helper` does not name.
+  const body = (className: string): string[] => [
+    `class ${className} implements Contract`,
+    "{",
+    "    use Tr;",
+    "    public function go(): int",
+    "    {",
+    "        $k = Kind::A;",
+    "        $a = new Al();",
+    "        $g = new G1();",
+    "        $h = new G2();",
+    "        return helper() + LIMIT;",
+    "    }",
+    "}",
+    "",
+  ];
+  const imports = (namespace: string): string[] => [
+    `use ${namespace}\\Contract;`,
+    `use ${namespace}\\Tr;`,
+    `use ${namespace}\\Kind;`,
+    `use function ${namespace}\\helper;`,
+    `use const ${namespace}\\LIMIT;`,
+    `use ${namespace}\\Aliased as Al;`,
+    `use ${namespace}\\{G1, G2};`,
+  ];
+  const declarations = (namespace: string, prefix: string): Record<string, string> => ({
+    [`${prefix}/Contract.php`]: `<?php\nnamespace ${namespace};\ninterface Contract {}\n`,
+    [`${prefix}/Tr.php`]: `<?php\nnamespace ${namespace};\ntrait Tr {}\n`,
+    [`${prefix}/Kind.php`]: `<?php\nnamespace ${namespace};\nenum Kind { case A; }\n`,
+    [`${prefix}/functions.php`]: `<?php\nnamespace ${namespace};\nfunction helper(): int { return 1; }\nconst LIMIT = 3;\n`,
+    [`${prefix}/Aliased.php`]: `<?php\nnamespace ${namespace};\nclass Aliased {}\n`,
+    [`${prefix}/G1.php`]: `<?php\nnamespace ${namespace};\nclass G1 {}\n`,
+    [`${prefix}/G2.php`]: `<?php\nnamespace ${namespace};\nclass G2 {}\n`,
+  });
+  const sources: Record<string, string> = {
+    "composer.json": JSON.stringify({ autoload: { "psr-4": { "App\\": "src/" }, files: ["src/Model/functions.php"] } }),
+    ...declarations("Lib", "lib"),
+    "lib/helper.php": "<?php\nnamespace Lib;\nclass helper {}\n",
+    "src/App.php": ["<?php", "namespace App;", ...imports("Lib"), ...body("App")].join("\n"),
+    ...declarations("App\\Model", "src/Model"),
+    "src/Consumer.php": ["<?php", "namespace App;", ...imports("App\\Model"), ...body("Consumer")].join("\n"),
+  };
+  // Each declaration by its file, line, and name.
+  const targets = (prefix: string): Array<readonly [string, number, string]> => [
+    [`${prefix}/Contract.php`, 3, "Contract"],
+    [`${prefix}/Tr.php`, 3, "Tr"],
+    [`${prefix}/Kind.php`, 3, "Kind"],
+    [`${prefix}/functions.php`, 3, "helper"],
+    [`${prefix}/functions.php`, 4, "LIMIT"],
+    [`${prefix}/Aliased.php`, 3, "Aliased"],
+    [`${prefix}/G1.php`, 3, "G1"],
+    [`${prefix}/G2.php`, 3, "G2"],
+  ];
+  const unbound = "unresolved_reference: Reference coverage is partial (unresolved_import).";
+
+  it("keeps the references of each declaration an unbound `use` spells partial, and of the decoys complete", async () => {
+    await withPhpFiles(sources, async (index, _paths, root) => {
+      const project = { root, sources };
+      const coverage = async (file: string, line: number, token: string): Promise<string> => {
+        const answer = await phpReferencesAnswer(index, project, { file, line, token });
+        return `${answer.state} ${answer.reasons.join(",")} ${answer.affected.join(",")}`.trim();
+      };
+      for (const [file, line, token] of targets("lib")) {
+        expect(await coverage(file, line, token), `${file} ${token}`).toBe("partial unresolved_import src/App.php");
+      }
+      for (const [file, line, token] of targets("src/Model")) {
+        expect(await coverage(file, line, token), `${file} ${token}`).toBe("complete");
+        const sites = (await phpReferencesAnswer(index, project, { file, line, token })).sites;
+        expect(
+          sites.some((site) => site.startsWith("src/Consumer.php:")),
+          `${file} ${token} is used`,
+        ).toBe(true);
+        expect(
+          sites.some((site) => site.startsWith("src/App.php:")),
+          `${file} ${token} is not used by App`,
+        ).toBe(false);
+      }
+      expect(await phpReferencesAnswer(index, project, { file: "lib/helper.php", line: 3, token: "helper" })).toEqual({
+        state: "complete",
+        reasons: [],
+        affected: [],
+        sites: ["lib/helper.php:3"],
+      });
+    });
+  });
+
+  it("reports each such rename unsafe, and a decoy's rename safe", async () => {
+    const root = await mkdtemp(path.join(os.tmpdir(), "cg-php-unbound-roles-"));
+    try {
+      await writeFixtureFiles(root, sources);
+      for (const [file, line, name] of targets("lib")) {
+        const answer = await phpRenameAnswer(root, { file, line, name }, `${name}Renamed`);
+        expect({ safe: answer.safe, unsafe: answer.unsafe }, `${file} ${name}`).toEqual({
+          safe: false,
+          unsafe: [unbound],
+        });
+      }
+      for (const [file, line, name] of targets("src/Model")) {
+        const answer = await phpRenameAnswer(root, { file, line, name }, `${name}Renamed`);
+        expect({ safe: answer.safe, unsafe: answer.unsafe }, `${file} ${name}`).toEqual({ safe: true, unsafe: [] });
+        expect(
+          answer.edits.some((edit) => edit.startsWith("src/Consumer.php:")),
+          `${file} ${name} edits its uses`,
+        ).toBe(true);
+      }
+    } finally {
+      await rm(root, { recursive: true, force: true });
+    }
+  });
+});
+
+describe("PHP imports that only a composer.json above the nearest one maps", () => {
+  // A package's own composer.json maps only its namespace, so `Store` reaches its sibling packages through the root
+  // composer.json: PSR-4 for the resolver, `files` and classmap entries for goto and the edges. A same-named class of
+  // its own package and a class that only a test stub declares are never answers; the stub's references stay partial.
+  it("answers goto, references, and edges through the root manifest in cold and reopened builds", async () => {
+    await withPhpFiles(PHP_NESTED_MANIFEST_FILES, async (index, _paths, root) => {
+      await expectPhpNestedManifestGoto(index, root);
+      await expectPhpNestedManifestReferences(index, root);
+      await expectPhpNestedManifestGraph(index, root);
+    });
+  });
+
+  it("renames the imported class at every use, the same-named class of the package alone, and the stub unsafely", async () => {
+    await withPhpFiles(PHP_NESTED_MANIFEST_FILES, async (_index, _paths, root) => {
+      await expectPhpNestedManifestRenames(root);
+    });
+  });
+});
+
+describe("PHP composer.json above the project root", () => {
+  // A composer.json one level above the project root maps `Shared\` to a class of the project. It lies outside the
+  // boundary, so no answer reads it: they equal those of the project without it, and no call looks at the file. The same
+  // manifest inside the root maps the name, which shows the fixture can resolve it.
+  const base: Record<string, string> = {
+    "shared/Thing.php": "<?php\nnamespace Shared;\nclass Thing {}\n",
+    "pkg/composer.json": JSON.stringify({ autoload: { "psr-4": { "P\\": "src/" } } }),
+    "pkg/src/User.php": [
+      "<?php",
+      "namespace P;",
+      "use Shared\\Thing;",
+      "class User { public function make() { return new Thing(); } }",
+      "",
+    ].join("\n"),
+  };
+  const manifestMapping = (directory: string): string =>
+    JSON.stringify({ autoload: { "psr-4": { "Shared\\": directory } } });
+  type Answers = { goto: string; references: PhpReferencesAnswer; edges: string[]; rename: PhpRenameAnswer };
+  type Run = { builds: Answers[]; root: string };
+  const unmapped: Answers = {
+    goto: "not_found",
+    references: {
+      state: "partial",
+      reasons: ["unresolved_import"],
+      affected: ["pkg/src/User.php"],
+      sites: ["pkg/src/User.php:4", "shared/Thing.php:3"],
+    },
+    edges: [],
+    rename: {
+      safe: false,
+      edits: ["pkg/src/User.php:4", "shared/Thing.php:3"],
+      unsafe: ["unresolved_reference: Reference coverage is partial (unresolved_import)."],
+    },
+  };
+  const mapped: Answers = {
+    goto: "shared/Thing.php:3",
+    references: {
+      state: "complete",
+      reasons: [],
+      affected: [],
+      sites: ["pkg/src/User.php:3", "pkg/src/User.php:4", "shared/Thing.php:3"],
+    },
+    edges: ["instantiates shared/Thing.php#Thing", "uses shared/Thing.php#Thing"],
+    rename: {
+      safe: true,
+      edits: ["pkg/src/User.php:3", "pkg/src/User.php:4", "shared/Thing.php:3"],
+      unsafe: [],
+    },
+  };
+  /** The answers of the cold, first disk, and reopened disk builds of `files`, and the project's root. */
+  const answersOf = async (files: Record<string, string>): Promise<Run> => {
+    const builds: Answers[] = [];
+    let projectRoot = "";
+    await withPhpFiles(files, async (index, _paths, root) => {
+      projectRoot = root;
+      const project = { root, sources: files };
+      builds.push({
+        goto: await phpGotoAnswer(index, project, { file: "pkg/src/User.php", line: 4, token: "Thing" }),
+        references: await phpReferencesAnswer(index, project, { file: "shared/Thing.php", line: 3, token: "Thing" }),
+        edges: await phpEdgesFrom(index, project, "make"),
+        rename: await phpRenameAnswer(root, { file: "shared/Thing.php", line: 3, name: "Thing" }, "Piece"),
+      });
+    });
+    return { builds, root: projectRoot };
+  };
+
+  it("answers as the project without it does, and looks at no file above the root", async () => {
+    const without = await answersOf(base);
+    const probes = recordFileProbes();
+    let above: Run;
+    try {
+      above = await answersOf({ ...base, "../composer.json": manifestMapping("project/shared/") });
+    } finally {
+      probes.stop();
+    }
+    expect(above.builds).toEqual(without.builds);
+    expect(above.builds).toEqual([unmapped, unmapped, unmapped]);
+    // The directory that holds the project has a name no other path in this run has.
+    const holder = `/${path.basename(path.dirname(above.root)).toLowerCase()}`;
+    const manifestProbes = (suffix: string): string[] =>
+      probes.paths().filter((probed) => normalizePath(probed).toLowerCase().endsWith(`${holder}${suffix}`));
+    expect(manifestProbes("/composer.json")).toEqual([]);
+    // The probe records see a manifest of the project, so the empty list above is not blindness.
+    expect(manifestProbes("/project/pkg/composer.json").length).toBeGreaterThan(0);
+  });
+
+  it("answers through the same manifest once it is the project's own", async () => {
+    const inside = await answersOf({ ...base, "composer.json": manifestMapping("shared/") });
+    expect(inside.builds).toEqual([mapped, mapped, mapped]);
+  });
+});
+
+describe("PHP function, constant, and aliased-class imports that a require proves", () => {
+  // The composer.json maps only `App\`, so the three `use` lines of `App` bind through the require of `lib/fns.php`: a
+  // function, a constant, and a class under an alias. goto, the `uses` and `calls` edges, references, and renames read
+  // that one rule. `other/fns.php` declares the same short names under `Other` and is never an answer.
+  const declarations = (namespace: string, value: number): string =>
+    [
+      "<?php",
+      `namespace ${namespace};`,
+      `function helper(): int { return ${value}; }`,
+      `const LIMIT = ${value};`,
+      "class Gadget {}",
+      "",
+    ].join("\n");
+  const filesWith = (requireLine: string): Record<string, string> => ({
+    "composer.json": JSON.stringify({ autoload: { "psr-4": { "App\\": "src/" } } }),
+    "lib/fns.php": declarations("Lib", 1),
+    "other/fns.php": declarations("Other", 2),
+    "src/App.php": [
+      "<?php",
+      "namespace App;",
+      requireLine,
+      "use function Lib\\helper;",
+      "use const Lib\\LIMIT;",
+      "use Lib\\Gadget as G;",
+      "function a() { return helper(); }",
+      "function b() { return LIMIT; }",
+      "function c(G $g) {}",
+      "function d() { return new G(); }",
+      "",
+    ].join("\n"),
+  });
+  const uses = [
+    { line: 7, token: "helper" },
+    { line: 8, token: "LIMIT" },
+    { line: 9, token: "G" },
+    { line: 10, token: "G" },
+  ].map((site) => ({ file: "src/App.php", ...site }));
+  // Each declaration of `lib/fns.php` and of `other/fns.php`: its file, line, and name.
+  const declared = (directory: string): Array<readonly [string, number, string]> => [
+    [`${directory}/fns.php`, 3, "helper"],
+    [`${directory}/fns.php`, 4, "LIMIT"],
+    [`${directory}/fns.php`, 5, "Gadget"],
+  ];
+  const complete = (sites: string[]): PhpReferencesAnswer => ({ state: "complete", reasons: [], affected: [], sites });
+
+  it("binds each role through the require and records its uses edge, never to the same-named declaration", async () => {
+    const sources = filesWith('require_once __DIR__ . "/../lib/fns.php";');
+    await withPhpFiles(sources, async (index, _paths, root) => {
+      const project = { root, sources };
+      expect(await Promise.all(uses.map((site) => phpGotoAnswer(index, project, site)))).toEqual([
+        "lib/fns.php:3",
+        "lib/fns.php:4",
+        "lib/fns.php:5",
+        "lib/fns.php:5",
+      ]);
+      const edges: Record<string, string[]> = {};
+      for (const caller of ["a", "b", "c", "d"]) edges[caller] = await phpEdgesFrom(index, project, caller);
+      expect(edges).toEqual({
+        a: ["calls lib/fns.php#helper", "uses lib/fns.php#helper"],
+        b: ["uses lib/fns.php#LIMIT"],
+        c: ["uses lib/fns.php#Gadget"],
+        d: ["instantiates lib/fns.php#Gadget", "uses lib/fns.php#Gadget"],
+      });
+      const references: Record<string, PhpReferencesAnswer> = {};
+      for (const [file, line, token] of [...declared("lib"), ...declared("other")]) {
+        references[`${file}:${line}`] = await phpReferencesAnswer(index, project, { file, line, token });
+      }
+      expect(references).toEqual({
+        "lib/fns.php:3": complete(["lib/fns.php:3", "src/App.php:4", "src/App.php:7"]),
+        "lib/fns.php:4": complete(["lib/fns.php:4", "src/App.php:5", "src/App.php:8"]),
+        "lib/fns.php:5": complete([
+          "lib/fns.php:5",
+          "src/App.php:10",
+          "src/App.php:6",
+          "src/App.php:6",
+          "src/App.php:9",
+        ]),
+        "other/fns.php:3": complete(["other/fns.php:3"]),
+        "other/fns.php:4": complete(["other/fns.php:4"]),
+        "other/fns.php:5": complete(["other/fns.php:5"]),
+      });
+    });
+  });
+
+  it("renames each role at its uses through the require, and none of the same-named declarations", async () => {
+    const sources = filesWith('require_once __DIR__ . "/../lib/fns.php";');
+    await withPhpFiles(sources, async (_index, _paths, root) => {
+      const renames: Record<string, PhpRenameAnswer> = {};
+      for (const [file, line, name] of [...declared("lib"), ...declared("other")]) {
+        renames[`${file}:${line}`] = await phpRenameAnswer(root, { file, line, name }, `${name}Renamed`);
+      }
+      expect(renames).toEqual({
+        "lib/fns.php:3": { safe: true, edits: ["lib/fns.php:3", "src/App.php:4", "src/App.php:7"], unsafe: [] },
+        "lib/fns.php:4": { safe: true, edits: ["lib/fns.php:4", "src/App.php:5", "src/App.php:8"], unsafe: [] },
+        // The alias keeps its name, so only the declaration and the `use` change.
+        "lib/fns.php:5": { safe: true, edits: ["lib/fns.php:5", "src/App.php:6"], unsafe: [] },
+        "other/fns.php:3": { safe: true, edits: ["other/fns.php:3"], unsafe: [] },
+        "other/fns.php:4": { safe: true, edits: ["other/fns.php:4"], unsafe: [] },
+        "other/fns.php:5": { safe: true, edits: ["other/fns.php:5"], unsafe: [] },
+      });
+    });
+  });
+
+  it("binds none and records no edge without the require, leaving the declarations it would name partial", async () => {
+    const sources = filesWith("// Lib\\fns.php is not required here.");
+    await withPhpFiles(sources, async (index, _paths, root) => {
+      const project = { root, sources };
+      expect(await Promise.all(uses.map((site) => phpGotoAnswer(index, project, site)))).toEqual([
+        "not_found",
+        "not_found",
+        "not_found",
+        "not_found",
+      ]);
+      for (const caller of ["a", "b", "c", "d"]) {
+        expect(await phpEdgesFrom(index, project, caller), `edges from ${caller}`).toEqual([]);
+      }
+      for (const [file, line, token] of declared("lib")) {
+        const answer = await phpReferencesAnswer(index, project, { file, line, token });
+        expect(`${answer.state} ${answer.reasons.join(",")} ${answer.affected.join(",")}`, `${file}:${line}`).toBe(
+          "partial unresolved_import src/App.php",
+        );
+      }
+      for (const [file, line, token] of declared("other")) {
+        expect(await phpReferencesAnswer(index, project, { file, line, token }), `${file}:${line}`).toEqual(
+          complete([`${file}:${line}`]),
+        );
+      }
+    });
+  });
 });
 
 describe("PHP same-spelled alias roles across cold and reopened caches", () => {

@@ -189,6 +189,12 @@ import {
   expectPhpConstantGoto,
 } from "./helpers/php-constant-fixture.js";
 import { withPhpFiles } from "./helpers/php-project-fixture.js";
+import { expectPhpNestedManifestGoto, PHP_NESTED_MANIFEST_FILES } from "./helpers/php-composer-scope-fixture.js";
+import {
+  expectPhpInheritedImplementationGoto,
+  PHP_INHERITED_IMPLEMENTATION_VARIANTS,
+  phpInheritedImplementationSources,
+} from "./helpers/php-inherited-implementation-fixture.js";
 import {
   expectPhpQualifiedGoto,
   expectPhpUnindexedRootedExceptionGoto,
@@ -1360,6 +1366,20 @@ describe("Go to Definition", () => {
         for (const test of PHP_QUALIFIED_NAME_CASES) await expectPhpQualifiedGoto(index, files, test);
         await expectPhpUnindexedRootedExceptionGoto(index, files);
       });
+    });
+
+    it("resolves a PHP import that only a composer.json above the nearest one maps", async () => {
+      await withPhpFiles(PHP_NESTED_MANIFEST_FILES, async (index, _files, root) => {
+        await expectPhpNestedManifestGoto(index, root);
+      });
+    });
+
+    it("follows the class chain for a method a class inherits to implement an interface", async () => {
+      for (const variant of PHP_INHERITED_IMPLEMENTATION_VARIANTS) {
+        await withPhpFiles(phpInheritedImplementationSources(variant), async (index, _files, root) => {
+          await expectPhpInheritedImplementationGoto(index, root, variant);
+        });
+      }
     });
 
     it("resolves nested trait members ahead of inherited ones and leaves unproven trait chains unresolved", async () => {

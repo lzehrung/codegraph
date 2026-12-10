@@ -1,4 +1,5 @@
 import path from "node:path";
+import type { FileId } from "../types.js";
 import type { SyntaxNodeLike, SyntaxTreeLike } from "../languages/types.js";
 import { sliceText } from "../util/ast.js";
 import { foldPhpIdentifierCase } from "../util/identifiers.js";
@@ -7,6 +8,7 @@ import {
   getPhpComposerAutoloadFiles,
   isPhpComposerClassmapExcluded,
   loadPhpComposerConfig,
+  phpComposerAncestors,
 } from "../util/resolution/php-composer.js";
 import type { ImportBinding } from "./import-types.js";
 import {
@@ -164,6 +166,14 @@ export const PHP_CLASS_LIKE_KINDS: ReadonlySet<SymbolKind> = new Set([
 function phpConstantQualifiedKey(name: string): string {
   const separator = name.lastIndexOf("\\");
   return separator < 0 ? name : foldPhpIdentifierCase(name.slice(0, separator)) + name.slice(separator);
+}
+
+/** The roles a PHP `use` imports a name in, each its own namespace of declarations. */
+const PHP_IMPORT_ROLES = ["class", "function", "const"] as const;
+
+/** The key a qualified name is looked up by in `role`: class and function names fold case, a constant's own name not. */
+function phpRoleNameKey(role: (typeof PHP_IMPORT_ROLES)[number], qualifiedName: string): string {
+  return role === "const" ? phpConstantQualifiedKey(qualifiedName) : foldPhpIdentifierCase(qualifiedName);
 }
 
 type PhpNamespaceRegion = { start: number; end: number; name: string | null };
@@ -332,30 +342,32 @@ export function resolvePhpExplicitImport(
   if (!symbols) return null;
   const qualifiedName = binding.from.trim().replace(/^\\+/, "");
   if (!qualifiedName) return null;
-  const key = role === "const" ? phpConstantQualifiedKey(qualifiedName) : foldPhpIdentifierCase(qualifiedName);
+  const key = phpRoleNameKey(role, qualifiedName);
   let matches: SymbolDef[] | undefined;
   if (role === "class") matches = symbols.classes.get(key);
   else if (role === "function") matches = symbols.functions.get(key);
   else matches = symbols.consts.get(key);
   if (!matches) return null;
+  if (typeof binding.resolved !== "string") {
+    const visibility = symbols.composerAutoloadByImport.get(binding);
+    if (visibility) {
+      // The nearest composer.json and the files the importer includes decide first. A composer.json above it decides
+      // only when no declaration of the name is visible below it, in the order the resolver tries those manifests.
+      const nearest = visibleComposerDefinition(matches, visibility.files, visibility.module);
+      if (nearest !== undefined) return nearest;
+      for (const files of visibility.ancestorFiles) {
+        const above = visibleComposerDefinition(matches, files, undefined);
+        if (above !== undefined) return above;
+      }
+      return null;
+    }
+  }
   const resolvedFile = typeof binding.resolved === "string" ? fileIdentityKey(binding.resolved) : undefined;
-  const visibility = symbols.composerAutoloadByImport.get(binding);
   let found: SymbolDef | null = null;
   for (const def of matches) {
     const fileKey = fileIdentityKey(def.file);
     if (resolvedFile) {
       if (fileKey !== resolvedFile) continue;
-    } else if (visibility) {
-      if (!visibility.files.has(path.resolve(def.file))) {
-        const included = visibility.module.imports.some(
-          (candidate) =>
-            candidate.kind === "star" &&
-            candidate.mechanism === "php" &&
-            typeof candidate.resolved === "string" &&
-            fileIdentityKey(candidate.resolved) === fileKey,
-        );
-        if (!included) continue;
-      }
     } else if (symbols.composerExcludedFiles.has(fileKey)) {
       continue;
     }
@@ -363,6 +375,57 @@ export function resolvePhpExplicitImport(
     found = def;
   }
   return found;
+}
+
+/**
+ * The one declaration among `matches` whose file is in `files`, a composer.json's autoload files, or that `module`
+ * includes: undefined when there is none, null when there are several.
+ */
+function visibleComposerDefinition(
+  matches: readonly SymbolDef[],
+  files: ReadonlySet<string>,
+  module: Pick<ModuleIndex, "imports"> | undefined,
+): SymbolDef | null | undefined {
+  let found: SymbolDef | undefined;
+  for (const def of matches) {
+    if (!files.has(path.resolve(def.file)) && !(module && phpModuleRequiresFile(module.imports, def.file))) continue;
+    if (found) return null;
+    found = def;
+  }
+  return found;
+}
+
+/**
+ * The files among `files` with a `use` of `definition`'s own qualified name that `resolvePhpExplicitImport` binds to
+ * nothing. Goto finds no declaration for that import, so nothing proves whether its uses name `definition`.
+ */
+export async function phpFilesWithUnboundUseOf(
+  index: ProjectIndex,
+  definition: SymbolDef,
+  files: readonly FileId[],
+): Promise<FileId[]> {
+  if (definition.isMember) return [];
+  const role = PHP_IMPORT_ROLES.find((candidate) => phpReferenceRoleMatchesKind(candidate, definition.kind));
+  if (!role) return [];
+  const symbols = await ensurePhpNamespaceSymbolIndex(index);
+  const canonical = symbols.canonicalByDefinition.get(definitionIdentityKey(definition));
+  if (!canonical) return [];
+  const key = phpRoleNameKey(role, canonical);
+  const unbound: FileId[] = [];
+  for (const file of files) {
+    const imports = index.byFile.get(fileIdentityKey(file))?.imports ?? [];
+    const leavesUseUnbound = imports.some(
+      (binding) =>
+        binding.kind === "named" &&
+        binding.mechanism === "php" &&
+        typeof binding.resolved !== "string" &&
+        (binding.phpImportType ?? "class") === role &&
+        phpRoleNameKey(role, binding.from.trim().replace(/^\\+/, "")) === key &&
+        !resolvePhpExplicitImport(index, binding, role),
+    );
+    if (leavesUseUnbound) unbound.push(file);
+  }
+  return unbound;
 }
 
 export type PhpNamespaceSymbolIndex = {
@@ -374,8 +437,14 @@ export type PhpNamespaceSymbolIndex = {
   canonicalByDefinition: Map<string, string>;
   /** Files explicitly excluded by Composer without another autoload mapping. */
   composerExcludedFiles: Set<string>;
-  /** Composer autoload files plus source-proven PHP includes for each importing module. */
-  composerAutoloadByImport: WeakMap<ImportBinding, { files: ReadonlySet<string>; module: ModuleIndex }>;
+  /**
+   * For each importing module, the autoload files of its nearest composer.json plus the files it includes, then those of
+   * each composer.json above that one, nearest first.
+   */
+  composerAutoloadByImport: WeakMap<
+    ImportBinding,
+    { files: ReadonlySet<string>; ancestorFiles: readonly ReadonlySet<string>[]; module: ModuleIndex }
+  >;
   source: ProjectIndex["byFile"];
   size: number;
 };
@@ -564,6 +633,25 @@ async function buildPhpNamespaceSymbolIndex(index: ProjectIndex): Promise<PhpNam
   const canonicalByDefinition = new Map<string, string>();
   const composerExcludedFiles = new Set<string>();
   const composerAutoloadByImport: PhpNamespaceSymbolIndex["composerAutoloadByImport"] = new WeakMap();
+  // The autoload files of the composer.json files above each governing one, nearest first, read once per manifest.
+  const ancestorAutoloads = new Map<string, Promise<readonly ReadonlySet<string>[]>>();
+  const ancestorAutoloadFiles = (
+    projectRoot: string,
+    composerPath: string,
+  ): Promise<readonly ReadonlySet<string>[]> => {
+    let pending = ancestorAutoloads.get(composerPath);
+    if (!pending) {
+      pending = (async () => {
+        const sets: ReadonlySet<string>[] = [];
+        for (const ancestor of await phpComposerAncestors(projectRoot, composerPath)) {
+          sets.push(await getPhpComposerAutoloadFiles(ancestor.path, ancestor.config));
+        }
+        return sets;
+      })();
+      ancestorAutoloads.set(composerPath, pending);
+    }
+    return pending;
+  };
 
   const phpModules: ModuleIndex[] = [];
   for (const moduleEntry of index.byFile.values()) {
@@ -583,8 +671,9 @@ async function buildPhpNamespaceSymbolIndex(index: ProjectIndex): Promise<PhpNam
         rethrowStaleQuerySource(error);
         parsedByFile.set(key, null);
       }
-      if (index.projectRoot) {
-        const composerPath = await findPhpComposerPath(index.projectRoot, moduleEntry.file);
+      const projectRoot = index.projectRoot;
+      if (projectRoot) {
+        const composerPath = await findPhpComposerPath(projectRoot, moduleEntry.file);
         if (composerPath) {
           const config = await loadPhpComposerConfig(composerPath);
           if (config) {
@@ -596,7 +685,16 @@ async function buildPhpNamespaceSymbolIndex(index: ProjectIndex): Promise<PhpNam
               const autoloadFiles = await getPhpComposerAutoloadFiles(composerPath, config);
               if (excluded && !autoloadFiles.has(path.resolve(moduleEntry.file))) composerExcludedFiles.add(key);
               if (hasPhpImports) {
-                const visibility = { files: autoloadFiles, module: moduleEntry };
+                // Only an import the resolver left unbound reads the manifests above the nearest one.
+                const hasUnresolvedPhpImport = moduleEntry.imports.some(
+                  (binding) =>
+                    binding.kind === "named" && binding.mechanism === "php" && typeof binding.resolved !== "string",
+                );
+                const visibility = {
+                  files: autoloadFiles,
+                  ancestorFiles: hasUnresolvedPhpImport ? await ancestorAutoloadFiles(projectRoot, composerPath) : [],
+                  module: moduleEntry,
+                };
                 for (const binding of moduleEntry.imports) {
                   if (binding.kind === "named" && binding.mechanism === "php") {
                     composerAutoloadByImport.set(binding, visibility);

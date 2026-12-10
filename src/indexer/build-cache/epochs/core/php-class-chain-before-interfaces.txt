@@ -1,0 +1,1 @@
+PHP member selection reads an implemented interface only when no class or trait of the hierarchy declares the name, so a saved detailed graph can lack the calls edge to a parent's method that an interface also declares.

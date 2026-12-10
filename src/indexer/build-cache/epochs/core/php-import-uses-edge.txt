@@ -1,0 +1,1 @@
+PHP `uses` edges read the shared import rule, so a saved detailed graph can lack the edge to a class that a require proves under a composer.json that does not map it.

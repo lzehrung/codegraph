@@ -17,7 +17,12 @@ export const phpMemberLookupPolicy: MemberLookupPolicy = {
     construction: { namespaceSymbolTypes: true },
     access: { traitPropertyAccessType: "member_access_expression" },
   },
-  ownerResolution: { lookup: { hierarchy: true }, composedOwnerType: "trait_declaration" },
+  ownerResolution: {
+    lookup: { hierarchy: true },
+    composedOwnerType: "trait_declaration",
+    // A class inherits a method from its parents and traits; an interface it implements only declares one.
+    contractOwners: { nodeTypes: { interface_declaration: true }, graphKinds: { interface: true } },
+  },
   namespaceClassNames: true,
   roleQualifiedImports: true,
   // PHP method names fold case, so a method named like its class or trait (`$this->deep()` in `class Deep`) would

@@ -2037,6 +2037,8 @@ export function buildIndexedCandidateCoverage(args: {
    */
   strategies?: ReferenceStrategyReport;
   strategyUnavailableFiles?: readonly FileId[];
+  /** Candidate files whose import the language leaves unbound although it spells the definition's qualified name. */
+  unboundImportFiles?: readonly FileId[];
 }): ReferenceCoverage {
   const {
     index,
@@ -2049,6 +2051,7 @@ export function buildIndexedCandidateCoverage(args: {
     truncated,
     strategies,
     strategyUnavailableFiles = [],
+    unboundImportFiles = [],
   } = args;
   const reasons: ReferenceCoverageReason[] = [];
   const affectedFiles: FileId[] = [];
@@ -2083,7 +2086,7 @@ export function buildIndexedCandidateCoverage(args: {
     }
   }
 
-  const unresolvedFiles: FileId[] = [];
+  const unresolvedFiles: FileId[] = [...unboundImportFiles];
   for (const fileId of candidateFiles) {
     const indexedModule = index.byFile.get(fileIdentityKey(fileId));
     if (!indexedModule) continue;

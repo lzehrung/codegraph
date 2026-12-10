@@ -1,9 +1,11 @@
 import { sliceText, toRange } from "../../util/ast.js";
 import { comparePhpReferenceNames, isInsidePhpUseDeclaration, phpLastIdentifierSegment } from "../navigation-php.js";
 import type { ReferenceHooks } from "../name-resolution-types.js";
+import { phpFilesWithUnboundUseOf } from "../php-namespace-symbols.js";
 
 export const phpReferenceHooks: ReferenceHooks = {
   globalNameStrategy: "php_qualified_name",
+  unboundImportFiles: phpFilesWithUnboundUseOf,
   namedNodeVisitor(parsed, canonicalName, symbolKind, filter, importDeclarationKeys, collection, rangeKey) {
     return (node): void => {
       const text = parsed.sup.normalizeIdentifier(sliceText(node, parsed.source));

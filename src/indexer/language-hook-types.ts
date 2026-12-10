@@ -17,6 +17,11 @@ export type ScopeManifestGroup = Readonly<{
   readsContent?: true;
   /** Manifests at or below the governing one whose contents the resolver also reads, such as a workspace's modules. */
   readsManifestsBelow?: readonly string[];
+  /**
+   * The resolver also reads every manifest of the group above the governing one, up to the project root, for names the
+   * governing one does not map, so each file depends on all of them.
+   */
+  readsManifestsAbove?: true;
 }>;
 
 /** Optional file preparation and module-fact operations. */

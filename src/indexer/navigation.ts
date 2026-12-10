@@ -105,6 +105,7 @@ import {
 } from "./reference-query-index.js";
 import { extractEnclosingBlock, extractLineContext, rangeContains, sameDef } from "./reference-context.js";
 import { DEFAULT_REF_CONTEXT_LINES } from "./shared.js";
+import { inheritedContractImplementationFiles } from "./inherited-contract-implementations.js";
 import { fileBindingIsUnshadowed, type ScopeIndex } from "./scope.js";
 import { type FileId, type Range } from "../types.js";
 import { loadNearestTsconfigFor, resolveImportSpecifier } from "../util/resolution.js";
@@ -2260,6 +2261,13 @@ async function findReferencesInternal(
     strategyUnavailableFiles.push(definition.file);
   }
   if (scssScopedCallableUnproven) strategyUnavailableFiles.push(definition.file);
+  // No rename links an interface method to the method a class inherits to implement it (`OwnerHooks.contractOwners`),
+  // so neither method's references can be complete.
+  const ownerRules = memberPolicy.ownerResolution;
+  if (ownerRules?.contractOwners) {
+    strategyUnavailableFiles.push(...(await inheritedContractImplementationFiles(index, definition, ownerRules)));
+  }
+  const unboundImportFiles = await referenceRules.unboundImportFiles?.(index, definition, candidateFiles);
   const referenceCoverage = buildIndexedCandidateCoverage({
     index,
     def: definition,
@@ -2286,6 +2294,7 @@ async function findReferencesInternal(
         : {}),
     }),
     strategyUnavailableFiles,
+    ...(unboundImportFiles ? { unboundImportFiles } : {}),
   });
 
   return {

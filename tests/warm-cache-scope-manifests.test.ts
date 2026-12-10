@@ -11,7 +11,7 @@ import {
   findReferences,
   type ProjectIndex,
 } from "../src/index.js";
-import { clearMemoryCache } from "../src/indexer/build-cache.js";
+import { clearMemoryCache, closeDiskCacheDatabase } from "../src/indexer/build-cache.js";
 import * as scopeManifestModule from "../src/indexer/build-cache/scope-manifests.js";
 import {
   createScopeManifests,
@@ -80,6 +80,15 @@ const [MEMORY_UPDATE, MEMORY_FULL, DISK_UPDATE, DISK_FULL] = WARM_BUILDS as read
 ];
 const EVERY_BUILD: readonly WarmBuild[] = [MEMORY_UPDATE, MEMORY_FULL, DISK_UPDATE, DISK_FULL, SESSION_UPDATE];
 
+/** A disk update that opens the cache database again, as a new process does, after each step closed it. */
+const REOPENED_DISK_UPDATE: WarmBuild = {
+  name: "disk update after closing the cache database",
+  build: async (root, report) => {
+    closeDiskCacheDatabase(root);
+    return await buildProjectIndexIncremental(root, { ...SETTINGS, cache: "disk", report });
+  },
+};
+
 type Discovery = "git tracked" | "git untracked" | "no git";
 
 /** Each way of listing the project, with the warm builds that run for it. */
@@ -126,6 +135,8 @@ type Fixture = {
   /** The uses that resolve before the first step. */
   seeded: readonly string[];
   steps: readonly Step[];
+  /** Each listing also checks a disk update that reopens the cache database before every build. */
+  reopensDatabase?: true;
 };
 
 function composer(prefix: string, directory: string): string {
@@ -199,17 +210,115 @@ const FIXTURES: readonly Fixture[] = [
         resolved: ["app", "lib", "tool"],
         untouched: ["public/index.php", "src/Models/User.php", "tools/tool.php"],
       },
+      // Every PHP file below the root composer.json reads it, through its own composer.json or as the manifest above.
       {
         name: "point the root psr-4 prefix at a missing directory",
         write: { "composer.json": composer("App", "nowhere/") },
         resolved: ["lib", "tool"],
-        untouched: ["lib/classes/Util.php", "lib/main.php", "tools/tool.php"],
+        untouched: [],
+        extractedAgain: ["lib/main.php", "tools/tool.php"],
       },
       {
         name: "point it back",
         write: { "composer.json": composer("App", "src/") },
         resolved: ["app", "lib", "tool"],
-        untouched: ["lib/classes/Util.php", "lib/main.php", "tools/tool.php"],
+        untouched: [],
+      },
+    ],
+  },
+  {
+    // A package's composer.json maps only its own namespace, so its importer reaches a sibling package's class through
+    // a composer.json above it: the root one, or one added between them.
+    language: "PHP manifests above the governing one",
+    files: {
+      "composer.json": composer("Lib", "src/Lib/"),
+      "src/Lib/Support/Arr.php": "<?php\nnamespace Lib\\Support;\nclass Arr {}\n",
+      "src/Lib/Cache/composer.json": composer("Lib\\Cache", ""),
+      "src/Lib/Cache/Item.php": "<?php\nnamespace Lib\\Cache;\nclass Item {}\n",
+      "src/Lib/Cache/Store.php":
+        "<?php\nuse Lib\\Support\\Arr;\nuse Lib\\Cache\\Item;\n$a = new Arr();\n$i = new Item();\n",
+      "packages/queue/composer.json": composer("Queue", "src/"),
+      "packages/queue/src/Job.php": "<?php\nnamespace Queue;\nclass Job {}\n",
+      "packages/queue/run.php": "<?php\nuse Queue\\Job;\n$j = new Job();\n",
+    },
+    uses: {
+      sibling: {
+        site: { file: "src/Lib/Cache/Store.php", line: 2, token: "Arr" },
+        declaration: "src/Lib/Support/Arr.php:3",
+        declarationSite: { file: "src/Lib/Support/Arr.php", line: 3, token: "Arr" },
+      },
+      own: {
+        site: { file: "src/Lib/Cache/Store.php", line: 3, token: "Item" },
+        declaration: "src/Lib/Cache/Item.php:3",
+        declarationSite: { file: "src/Lib/Cache/Item.php", line: 3, token: "Item" },
+      },
+      queue: {
+        site: { file: "packages/queue/run.php", line: 2, token: "Job" },
+        declaration: "packages/queue/src/Job.php:3",
+        declarationSite: { file: "packages/queue/src/Job.php", line: 3, token: "Job" },
+      },
+    },
+    seeded: ["sibling", "own", "queue"],
+    reopensDatabase: true,
+    steps: [
+      {
+        name: "point the root psr-4 prefix at a missing directory",
+        write: { "composer.json": composer("Lib", "nowhere/") },
+        resolved: ["own", "queue"],
+        untouched: [],
+        extractedAgain: ["packages/queue/run.php"],
+      },
+      {
+        name: "point it back",
+        write: { "composer.json": composer("Lib", "src/Lib/") },
+        resolved: ["sibling", "own", "queue"],
+        untouched: [],
+      },
+      {
+        name: "add a composer.json between the package and the root that maps the sibling namespace",
+        write: { "src/Lib/composer.json": composer("Lib\\Support", "Support/") },
+        resolved: ["sibling", "own", "queue"],
+        untouched: ["packages/queue/run.php", "packages/queue/src/Job.php"],
+        extractedAgain: ["src/Lib/Cache/Store.php"],
+      },
+      {
+        name: "delete the root composer.json, which the one between them now stands in for",
+        remove: ["composer.json"],
+        resolved: ["sibling", "own", "queue"],
+        untouched: [],
+        extractedAgain: ["src/Lib/Cache/Store.php"],
+      },
+      {
+        name: "delete the composer.json between them",
+        remove: ["src/Lib/composer.json"],
+        resolved: ["own", "queue"],
+        untouched: ["packages/queue/run.php", "packages/queue/src/Job.php"],
+      },
+      {
+        name: "restore the root composer.json",
+        write: { "composer.json": composer("Lib", "src/Lib/") },
+        resolved: ["sibling", "own", "queue"],
+        untouched: [],
+      },
+      {
+        name: "point the package composer.json at another namespace, which leaves its own class to the root",
+        write: { "src/Lib/Cache/composer.json": composer("Other", "") },
+        resolved: ["sibling", "own", "queue"],
+        untouched: ["packages/queue/run.php", "packages/queue/src/Job.php", "src/Lib/Support/Arr.php"],
+        extractedAgain: ["src/Lib/Cache/Store.php"],
+      },
+      {
+        name: "delete the package composer.json",
+        remove: ["src/Lib/Cache/composer.json"],
+        resolved: ["sibling", "own", "queue"],
+        untouched: ["packages/queue/run.php", "packages/queue/src/Job.php", "src/Lib/Support/Arr.php"],
+        extractedAgain: ["src/Lib/Cache/Store.php"],
+      },
+      {
+        name: "restore it",
+        write: { "src/Lib/Cache/composer.json": composer("Lib\\Cache", "") },
+        resolved: ["sibling", "own", "queue"],
+        untouched: ["packages/queue/run.php", "packages/queue/src/Job.php", "src/Lib/Support/Arr.php"],
       },
     ],
   },
@@ -475,7 +584,8 @@ describe("warm builds re-resolve the files below a manifest that changes, like a
   for (const fixture of FIXTURES) {
     describe(fixture.language, () => {
       for (const { discovery, builds } of RUNS) {
-        it.each(builds)(`follows edited, added, and deleted manifests, ${discovery} ($name)`, async (warm) => {
+        const checked = fixture.reopensDatabase ? [...builds, REOPENED_DISK_UPDATE] : builds;
+        it.each(checked)(`follows edited, added, and deleted manifests, ${discovery} ($name)`, async (warm) => {
           const root = await createProject(fixture.files, discovery);
           await expectUses(warm, root, fixture, { name: "seed", resolved: fixture.seeded, untouched: [] });
           let previous = fixture.seeded;
@@ -646,27 +756,40 @@ describe("an update that changes no manifest", () => {
   const EDIT = { "util/a.go": "package util\n\nfunc Run() {}\n\nfunc B() {}\n" };
 
   // A memory-cache update has no manifest to plan from: like a full build, it signs every file and lists the manifests.
-  it.each([DISK_UPDATE, SESSION_UPDATE])("lists no manifest among the project's files ($name)", async (warm) => {
-    const root = await createProject(fixtureOf("Go").files, "git tracked");
-    await warm.build(root, { timings: {} });
-    await writeFiles(root, EDIT);
-    const probing = scopeManifestModule.listedManifestsProbing;
-    let listings = 0;
-    const lookups = vi.spyOn(scopeManifestModule, "listedManifestsProbing").mockImplementation((files) => {
-      const listed = probing(files);
-      return {
-        ...listed,
-        all: () => {
-          listings += 1;
-          return listed.all();
-        },
-      };
-    });
-    await warm.build(root, { timings: {} });
-    // The update signs its modules with these lookups, and so does the snapshot that checks the rows it serves.
-    expect(lookups).toHaveBeenCalled();
-    expect(listings).toBe(0);
-  });
+  // A PHP file is signed with the composer.json files above its own too, found as its own is.
+  const SOURCE_EDITS = [
+    { language: "Go", edit: EDIT },
+    {
+      language: "PHP manifests above the governing one",
+      edit: { "src/Lib/Cache/Item.php": "<?php\nnamespace Lib\\Cache;\nclass Item { public $size = 0; }\n" },
+    },
+  ];
+  for (const { language, edit } of SOURCE_EDITS) {
+    it.each([DISK_UPDATE, SESSION_UPDATE])(
+      `lists no manifest among the project's files (${language}, $name)`,
+      async (warm) => {
+        const root = await createProject(fixtureOf(language).files, "git tracked");
+        await warm.build(root, { timings: {} });
+        await writeFiles(root, edit);
+        const probing = scopeManifestModule.listedManifestsProbing;
+        let listings = 0;
+        const lookups = vi.spyOn(scopeManifestModule, "listedManifestsProbing").mockImplementation((files) => {
+          const listed = probing(files);
+          return {
+            ...listed,
+            all: () => {
+              listings += 1;
+              return listed.all();
+            },
+          };
+        });
+        await warm.build(root, { timings: {} });
+        // The update signs its modules with these lookups, and so does the snapshot that checks the rows it serves.
+        expect(lookups).toHaveBeenCalled();
+        expect(listings).toBe(0);
+      },
+    );
+  }
 
   it("checks only the names of the changed and deleted files", async () => {
     const root = await createProject(fixtureOf("Go").files, "git tracked");
@@ -710,6 +833,10 @@ type ConsumerCase = {
   files: Record<string, string>;
   probe: ProbeSites;
   steps: readonly ConsumerStep[];
+  /** Also checks a disk update that opens the cache database again, as a new process does, before every build. */
+  reopensDatabase?: true;
+  /** The test deadline in milliseconds, for a case with many steps; the default of the suite otherwise. */
+  timeout?: number;
 };
 
 const gadget = (namespace: string, value: number): string =>
@@ -996,6 +1123,107 @@ function gadgetStep(
   };
 }
 
+// A package's composer.json maps only its own namespace, so its importer reaches `Shared\Thing` and `Legacy\Old` through
+// the manifests above it, nearest first: one between the package and the root, then the root's. Both map `Shared\` by
+// PSR-4 and one classmap directory to a copy of each class of their own.
+const ANCESTOR_IMPORTER = "src/Lib/Cache/Order.php";
+const ANCESTOR_MIDDLE = "src/Lib/composer.json";
+const ANCESTOR_CLASSES = [
+  { name: "Thing", copies: { middle: "src/Lib/Shared/Thing.php", root: "shared/Thing.php" }, use: 3, construct: 5 },
+  { name: "Old", copies: { middle: "src/Lib/classmap/Old.php", root: "legacy/Old.php" }, use: 4, construct: 6 },
+] as const;
+const ANCESTOR_SOURCE = [
+  "<?php",
+  "namespace Lib\\Cache;",
+  "use Shared\\Thing;",
+  "use Legacy\\Old;",
+  "function thing() { return new Thing(); }",
+  "function old() { return new Old(); }",
+  "",
+].join("\n");
+const autoloadManifest = (autoload: Readonly<Record<string, unknown>>): string =>
+  `${JSON.stringify({ autoload }, null, 1)}\n`;
+const ANCESTOR_MIDDLE_MANIFEST = autoloadManifest({ "psr-4": { "Shared\\": "Shared/" }, classmap: ["classmap/"] });
+const ANCESTOR_ROOT_MANIFEST = autoloadManifest({ "psr-4": { "Shared\\": "shared/" }, classmap: ["legacy/"] });
+// The same prefix and classmap directory, pointed at directories that hold no class.
+const ANCESTOR_MIDDLE_ELSEWHERE = autoloadManifest({ "psr-4": { "Shared\\": "Missing/" }, classmap: ["missing/"] });
+const ANCESTOR_ROOT_ELSEWHERE = autoloadManifest({ "psr-4": { "Shared\\": "missing/" }, classmap: ["missing/"] });
+const ancestorClass = (namespace: string, name: string): string => `<?php\nnamespace ${namespace};\nclass ${name} {}\n`;
+const ANCESTOR_FILES: Record<string, string> = {
+  "composer.json": ANCESTOR_ROOT_MANIFEST,
+  [ANCESTOR_MIDDLE]: ANCESTOR_MIDDLE_MANIFEST,
+  "src/Lib/Cache/composer.json": composer("Lib\\Cache", ""),
+  [ANCESTOR_IMPORTER]: ANCESTOR_SOURCE,
+  [ANCESTOR_CLASSES[0].copies.middle]: ancestorClass("Shared", "Thing"),
+  [ANCESTOR_CLASSES[0].copies.root]: ancestorClass("Shared", "Thing"),
+  [ANCESTOR_CLASSES[1].copies.middle]: ancestorClass("Legacy", "Old"),
+  [ANCESTOR_CLASSES[1].copies.root]: ancestorClass("Legacy", "Old"),
+};
+const ANCESTOR_PROBE: ProbeSites = {
+  uses: ANCESTOR_CLASSES.map((cls) => ({ file: ANCESTOR_IMPORTER, line: cls.construct, token: cls.name })),
+  declarations: ANCESTOR_CLASSES.flatMap((cls) =>
+    [cls.copies.middle, cls.copies.root].map((file) => ({ file, line: 3, token: cls.name })),
+  ),
+  rename: true,
+  newName: "Renamed",
+  detail: true,
+};
+
+/** The copy of each class, `Thing` and `Old`, that the importer's `use` binds; none when no manifest reaches it. */
+type AncestorBinding = readonly ["middle" | "root" | null, "middle" | "root" | null];
+
+/**
+ * What consumers answer about the copies of both classes once the importer binds `bound`. A bound copy has the import
+ * and the constructor as references, and a rename edits both; the other copy keeps only its declaration. The importer's
+ * function has the `uses` edge, which has no site, and the `instantiates` edge to the bound copy alone. When no manifest
+ * reaches a class, the construction may name either copy: both keep it as a candidate under partial references and an
+ * unsafe rename, and no edge is recorded.
+ */
+function ancestorAnswers(bound: AncestorBinding): Partial<ConsumerAnswers> {
+  const lines = ANCESTOR_SOURCE.split("\n");
+  const importerSite = (line: number, token: string): string =>
+    `${ANCESTOR_IMPORTER}:${line}:${columnOf(lines, line, token)}`;
+  const references: ConsumerAnswers["references"] = [];
+  const renames: ConsumerAnswers["renames"] = [];
+  const uses: string[] = [];
+  const instantiates: string[] = [];
+  ANCESTOR_CLASSES.forEach((cls, index) => {
+    const binding = bound[index];
+    const imported = importerSite(cls.use, cls.name);
+    const constructed = importerSite(cls.construct, cls.name);
+    for (const copy of ["middle", "root"] as const) {
+      const declaration = `${cls.copies[copy]}:3:7`;
+      if (!binding) {
+        const sites = [declaration, constructed].sort();
+        references.push({ coverage: "partial", sites });
+        renames.push({ safe: false, sites, warnings: [`unresolved_reference:${declaration}`] });
+        continue;
+      }
+      const sites = copy === binding ? [declaration, imported, constructed].sort() : [declaration];
+      references.push({ coverage: "complete", sites });
+      renames.push({ safe: true, sites, warnings: [] });
+    }
+    if (!binding) return;
+    const edge = `${ANCESTOR_IMPORTER}:${cls.name.toLowerCase()} -> ${cls.copies[binding]}:${cls.name}`;
+    uses.push(`${edge} @`);
+    instantiates.push(`${edge} @${constructed}`);
+  });
+  return { references, renames, calls: [], uses: uses.sort(), instantiates: instantiates.sort() };
+}
+const ancestorGotos = (bound: AncestorBinding): string[] =>
+  ANCESTOR_CLASSES.map((cls, index) => {
+    const copy = bound[index];
+    return copy ? `${cls.copies[copy]}:3` : "not_found";
+  });
+/** A step that leaves the importer bound to `bound`, with the answers that binding gives. */
+function ancestorStep(
+  name: string,
+  change: { write?: Record<string, string>; remove?: readonly string[] },
+  bound: AncestorBinding,
+): ConsumerStep {
+  return { name, ...change, gotos: ancestorGotos(bound), expected: ancestorAnswers(bound) };
+}
+
 const CONSUMER_CASES: readonly ConsumerCase[] = [
   {
     language: "PHP",
@@ -1253,6 +1481,48 @@ const CONSUMER_CASES: readonly ConsumerCase[] = [
     ],
   },
   {
+    // The importer's two classes move between the copies of the manifests above its package as they are edited, added,
+    // and deleted, until no manifest reaches them.
+    language: "PHP manifests above, nearest first",
+    discovery: "git tracked",
+    files: ANCESTOR_FILES,
+    reopensDatabase: true,
+    timeout: 120_000,
+    probe: ANCESTOR_PROBE,
+    steps: [
+      ancestorStep("seed", {}, ["middle", "middle"]),
+      ancestorStep(
+        "point the middle manifest at directories without the classes",
+        { write: { [ANCESTOR_MIDDLE]: ANCESTOR_MIDDLE_ELSEWHERE } },
+        ["root", "root"],
+      ),
+      ancestorStep("point it back", { write: { [ANCESTOR_MIDDLE]: ANCESTOR_MIDDLE_MANIFEST } }, ["middle", "middle"]),
+      ancestorStep("delete the middle manifest", { remove: [ANCESTOR_MIDDLE] }, ["root", "root"]),
+      ancestorStep("add it back", { write: { [ANCESTOR_MIDDLE]: ANCESTOR_MIDDLE_MANIFEST } }, ["middle", "middle"]),
+      ancestorStep(
+        "point the root manifest at directories without the classes",
+        { write: { "composer.json": ANCESTOR_ROOT_ELSEWHERE } },
+        ["middle", "middle"],
+      ),
+      ancestorStep("delete the middle manifest", { remove: [ANCESTOR_MIDDLE] }, [null, null]),
+      ancestorStep("restore the root manifest", { write: { "composer.json": ANCESTOR_ROOT_MANIFEST } }, [
+        "root",
+        "root",
+      ]),
+      ancestorStep("add the middle manifest", { write: { [ANCESTOR_MIDDLE]: ANCESTOR_MIDDLE_MANIFEST } }, [
+        "middle",
+        "middle",
+      ]),
+      ancestorStep("delete the root manifest", { remove: ["composer.json"] }, ["middle", "middle"]),
+      ancestorStep("delete the middle manifest", { remove: [ANCESTOR_MIDDLE] }, [null, null]),
+      ancestorStep(
+        "restore both manifests",
+        { write: { "composer.json": ANCESTOR_ROOT_MANIFEST, [ANCESTOR_MIDDLE]: ANCESTOR_MIDDLE_MANIFEST } },
+        ["middle", "middle"],
+      ),
+    ],
+  },
+  {
     // An ordinary edit of the replace directive that points a module path at another module.
     language: "Go replace",
     discovery: "git tracked",
@@ -1296,8 +1566,11 @@ const CONSUMER_CASES: readonly ConsumerCase[] = [
   },
 ];
 
-/** Each warm build of a project built with `options`, as the snapshot consumers read, and an agent session's own. */
-function warmSnapshots(options: BuildOptions = {}) {
+/**
+ * Each warm build of a project built with `options`, as the snapshot consumers read, and an agent session's own, and
+ * with `reopensDatabase`, a disk update that opens the cache database again before it.
+ */
+function warmSnapshots(options: BuildOptions = {}, reopensDatabase?: true) {
   const fromIndex = warmBuildsWith(options).map((warm) => ({
     name: warm.name,
     snapshot: async (root: string) => await snapshotOf(root, await warm.build(root, { timings: {} })),
@@ -1307,7 +1580,15 @@ function warmSnapshots(options: BuildOptions = {}) {
     snapshot: async (root: string) =>
       await createAgentSession({ root, buildOptions: { ...SETTINGS, ...options, cache: "disk" } }).loadProject(),
   };
-  return [...fromIndex, session];
+  const reopened = {
+    name: "disk update after closing the cache database",
+    snapshot: async (root: string) => {
+      closeDiskCacheDatabase(root);
+      const index = await buildProjectIndexIncremental(root, { ...SETTINGS, ...options, cache: "disk" });
+      return await snapshotOf(root, index);
+    },
+  };
+  return reopensDatabase ? [...fromIndex, session, reopened] : [...fromIndex, session];
 }
 
 /** A go-to-definition answer without its column. */
@@ -1328,7 +1609,7 @@ async function consumerAnswers(
 describe("consumers answer like a cold build once a manifest changes", () => {
   for (const consumer of CONSUMER_CASES) {
     describe(consumer.language, () => {
-      it.each(warmSnapshots(consumer.options))(
+      it.each(warmSnapshots(consumer.options, consumer.reopensDatabase))(
         "answers every use and declaration like a cold build ($name)",
         async ({ snapshot }) => {
           const root = await createProject(consumer.files, consumer.discovery);
@@ -1343,6 +1624,7 @@ describe("consumers answer like a cold build once a manifest changes", () => {
             if (step.expected) expect(answers, step.name).toMatchObject(step.expected);
           }
         },
+        consumer.timeout,
       );
     });
   }
@@ -1801,8 +2083,13 @@ describe("createScopeManifests", () => {
       const edited = lookups({ signature: (file) => (editedFile(file) ? "v2" : "v1") });
       expect(before.identity(at("lib/view.ts"))).toBeUndefined();
       expect(edited.identity(at("lib/main.php"))).not.toBe(before.identity(at("lib/main.php")));
-      expect(edited.identity(at("lib/sub/inner.php"))).toBe(before.identity(at("lib/sub/inner.php")));
+      // A PHP file also reads every composer.json above its own, so the edit reaches the file below `lib/sub`.
+      expect(edited.identity(at("lib/sub/inner.php"))).not.toBe(before.identity(at("lib/sub/inner.php")));
       expect(edited.identity(at("public/index.php"))).toBe(before.identity(at("public/index.php")));
+      const rootEdited = lookups({ signature: (file) => (file === at("composer.json") ? "v2" : "v1") });
+      for (const file of ["lib/main.php", "lib/sub/inner.php", "public/index.php"]) {
+        expect(rootEdited.identity(at(file)), file).not.toBe(before.identity(at(file)));
+      }
       // A Maven or Gradle file is not read: only which directory holds one counts.
       expect(edited.identity(at("mod-a/src/A.java"))).toBe(before.identity(at("mod-a/src/A.java")));
       expect(before.identity(at("mod-a/src/A.java"))).not.toBe(before.identity(at("src/Root.java")));
@@ -1820,8 +2107,10 @@ describe("createScopeManifests", () => {
 
     it("re-extracts the files a changed manifest governs and no others", () => {
       const scope = lookups();
-      expect(governed(scope, "lib/composer.json")).toEqual(["lib/main.php"]);
-      expect(governed(scope, "composer.json")).toEqual(["public/index.php"]);
+      // A PHP file reads its own composer.json and every one above it, so each change reaches every PHP file below it.
+      expect(governed(scope, "lib/sub/composer.json")).toEqual(["lib/sub/inner.php"]);
+      expect(governed(scope, "lib/composer.json")).toEqual(["lib/main.php", "lib/sub/inner.php"]);
+      expect(governed(scope, "composer.json")).toEqual(["lib/main.php", "lib/sub/inner.php", "public/index.php"]);
       // An edit to a file no resolver reads, and a project-root build file, move no file to another build.
       expect(governed(scope, "mod-a/pom.xml")).toEqual([]);
       expect(governed(scope, "pom.xml", true)).toEqual([]);
@@ -1836,9 +2125,9 @@ describe("createScopeManifests", () => {
       expect(governed(scope, "other/go.mod")).toEqual(["other/x.go"]);
     });
 
-    it("re-extracts the files a deleted manifest governed, up to the next manifest below it", () => {
+    it("re-extracts every PHP file below a deleted composer.json, its own or the one above its own", () => {
       const scope = lookups({ unlisted: at("lib/composer.json") });
-      expect(governed(scope, "lib/composer.json", true)).toEqual(["lib/main.php"]);
+      expect(governed(scope, "lib/composer.json", true)).toEqual(["lib/main.php", "lib/sub/inner.php"]);
     });
   });
 
@@ -1859,7 +2148,7 @@ describe("createScopeManifests", () => {
     for (const file of WORKSPACE_FILES) scope.identity(at(file));
     expect(listings).toBe(1);
     expect(relative(scope.governedFiles([{ file: at("lib/composer.json"), presenceChanged: false }], SOURCES))).toEqual(
-      ["lib/main.php"],
+      ["lib/main.php", "lib/sub/inner.php"],
     );
     expect(listings).toBe(2);
     // Both requests read one listing of the update's files.

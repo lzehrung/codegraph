@@ -173,6 +173,12 @@ import {
   expectPhpConstantUnused,
 } from "./helpers/php-constant-fixture.js";
 import { withPhpFiles } from "./helpers/php-project-fixture.js";
+import { expectPhpNestedManifestReferences, PHP_NESTED_MANIFEST_FILES } from "./helpers/php-composer-scope-fixture.js";
+import {
+  expectPhpInheritedImplementationReferences,
+  PHP_INHERITED_IMPLEMENTATION_VARIANTS,
+  phpInheritedImplementationSources,
+} from "./helpers/php-inherited-implementation-fixture.js";
 import {
   expectPhpQualifiedReferences,
   expectPhpUnindexedRootedExceptionReferences,
@@ -3559,6 +3565,20 @@ describe("Find References", () => {
         for (const test of PHP_QUALIFIED_NAME_CASES) await expectPhpQualifiedReferences(index, files, test);
         await expectPhpUnindexedRootedExceptionReferences(index, files);
       });
+    });
+
+    it("lists the uses of a PHP class a composer.json above the nearest maps, partial for a stub a `use` spells", async () => {
+      await withPhpFiles(PHP_NESTED_MANIFEST_FILES, async (index, _files, root) => {
+        await expectPhpNestedManifestReferences(index, root);
+      });
+    });
+
+    it("keeps a method a class inherits to implement an interface, and the interface method, partial", async () => {
+      for (const variant of PHP_INHERITED_IMPLEMENTATION_VARIANTS) {
+        await withPhpFiles(phpInheritedImplementationSources(variant), async (index, _files, root) => {
+          await expectPhpInheritedImplementationReferences(index, root, variant);
+        });
+      }
     });
 
     it("keeps nested trait methods and their inherited decoys apart, partial where a trait chain is unproven", async () => {

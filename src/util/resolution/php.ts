@@ -5,8 +5,11 @@ import {
   findPhpComposerPath,
   getPhpComposerAutoloadFiles,
   loadPhpComposerConfig,
+  phpComposerAncestors,
+  phpComposerPrefixApplies,
   resolvePhpPsr0MappedPath,
   resolvePhpPsr4MappedPath,
+  type PhpComposerConfig,
 } from "./php-composer.js";
 export { getPhpComposerImplicitFiles } from "./php-composer.js";
 import {
@@ -571,6 +574,42 @@ async function resolvePhpSymbolImportPath(
   return packageFiles.length ? await pickCandidate(packageFiles, importedName) : null;
 }
 
+/**
+ * The file that a composer.json's PSR-4, then PSR-0, mapping gives the class `spec`, once that file declares it. A
+ * monorepo's root manifest answers through this alone for the names a package's own composer.json leaves out: its
+ * classmap and `files` entries are not searched for them here, so an import resolves without a scan of the project.
+ */
+async function resolvePhpComposerMappedClass(
+  projectRoot: string,
+  composerConfig: PhpComposerConfig,
+  normalizedSpec: string,
+  preferredKind: PhpSymbolKind | undefined,
+  parsedFiles: ReadonlyMap<string, ParsedFileContext> | undefined,
+): Promise<string | null> {
+  if (preferredKind && preferredKind !== "class") return null;
+  // A name outside every PSR-4 and PSR-0 prefix of the manifest probes no path.
+  if (!phpComposerPrefixApplies(composerConfig, normalizedSpec)) return null;
+  const psr4Resolved = await confineResolvedPath(
+    projectRoot,
+    await resolvePhpPsr4MappedPath(normalizedSpec, composerConfig.psr4),
+  );
+  if (psr4Resolved) {
+    const proof = phpCandidateDeclaresImport(psr4Resolved, normalizedSpec, preferredKind, parsedFiles);
+    const matchesDeclaration = typeof proof === "boolean" ? proof : await proof;
+    if (matchesDeclaration) return psr4Resolved;
+  }
+  const psr0Resolved = await confineResolvedPath(
+    projectRoot,
+    await resolvePhpPsr0MappedPath(normalizedSpec, composerConfig.psr0),
+  );
+  if (psr0Resolved) {
+    const proof = phpCandidateDeclaresImport(psr0Resolved, normalizedSpec, preferredKind, parsedFiles);
+    const matchesDeclaration = typeof proof === "boolean" ? proof : await proof;
+    if (matchesDeclaration) return psr0Resolved;
+  }
+  return null;
+}
+
 export async function resolvePhpImportPath(
   projectRoot: string,
   fromFile: string,
@@ -634,30 +673,14 @@ export async function resolvePhpImportPath(
   if (composerPath) {
     const composerConfig = await loadPhpComposerConfig(composerPath);
     if (composerConfig) {
-      if (!preferredKind || preferredKind === "class") {
-        const psr4Resolved = await confineResolvedPath(
-          projectRoot,
-          await resolvePhpPsr4MappedPath(normalizedSpec, composerConfig.psr4),
-        );
-        if (psr4Resolved) {
-          const proof = phpCandidateDeclaresImport(psr4Resolved, normalizedSpec, preferredKind, parsedFiles);
-          const matchesDeclaration = typeof proof === "boolean" ? proof : await proof;
-          if (matchesDeclaration) {
-            return rememberResolution(psr4Resolved);
-          }
-        }
-        const psr0Resolved = await confineResolvedPath(
-          projectRoot,
-          await resolvePhpPsr0MappedPath(normalizedSpec, composerConfig.psr0),
-        );
-        if (psr0Resolved) {
-          const proof = phpCandidateDeclaresImport(psr0Resolved, normalizedSpec, preferredKind, parsedFiles);
-          const matchesDeclaration = typeof proof === "boolean" ? proof : await proof;
-          if (matchesDeclaration) {
-            return rememberResolution(psr0Resolved);
-          }
-        }
-      }
+      const mapped = await resolvePhpComposerMappedClass(
+        projectRoot,
+        composerConfig,
+        normalizedSpec,
+        preferredKind,
+        parsedFiles,
+      );
+      if (mapped) return rememberResolution(mapped);
 
       const autoloadFiles = await getPhpComposerAutoloadFiles(composerPath, composerConfig);
       const symbolResolved = await resolvePhpSymbolImportPath(
@@ -672,6 +695,17 @@ export async function resolvePhpImportPath(
         return rememberResolution(symbolResolved);
       }
 
+      // The nearest composer.json does not reach the name; a manifest above it may map it.
+      for (const ancestor of await phpComposerAncestors(projectRoot, composerPath)) {
+        const ancestorMapped = await resolvePhpComposerMappedClass(
+          projectRoot,
+          ancestor.config,
+          normalizedSpec,
+          preferredKind,
+          parsedFiles,
+        );
+        if (ancestorMapped) return rememberResolution(ancestorMapped);
+      }
       return rememberResolution(null);
     }
   }

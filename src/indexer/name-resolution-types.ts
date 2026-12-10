@@ -211,6 +211,16 @@ export type ReferenceHooks = Readonly<{
    * such a name and when its coverage stays partial.
    */
   scopedStylesheetNames?: true;
+  /**
+   * The candidate files holding an import that spells the definition's own qualified name while the shared import rule
+   * binds it to nothing. A use that import names cannot be proven, so each file makes coverage partial with
+   * `unresolved_import`.
+   */
+  unboundImportFiles?: (
+    index: ProjectIndex,
+    definition: SymbolDef,
+    candidateFiles: readonly FileId[],
+  ) => Promise<readonly FileId[]>;
   equivalentDefinitions?: (context: ReferencePlanContext) => Promise<readonly SymbolDef[] | undefined>;
   candidateFiles?: (context: ReferencePlanContext) => Promise<readonly FileId[] | undefined>;
   coverage?: (context: ReferencePlanContext, current: ReferenceCoverage) => ReferenceCoverage | undefined;

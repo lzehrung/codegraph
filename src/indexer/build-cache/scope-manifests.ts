@@ -229,6 +229,20 @@ export function createScopeManifests(args: {
     }
     return members.sort((left, right) => compareStrings(left, right));
   };
+  /** The manifests of `group` above `governing`, nearest first up to the project root, for a resolver that reads them. */
+  const manifestsAbove = (group: ScopeManifestGroup, governing: string): string[] => {
+    if (!group.readsManifestsAbove) return [];
+    const above: string[] = [];
+    for (let directory = governing; fileIdentityKey(directory) !== rootKey; ) {
+      const parent = path.dirname(directory);
+      if (parent === directory) break;
+      const next = governingDirectory(group, parent);
+      if (next === null) break;
+      for (const file of listedIn(group, next)) above.push(contentOf(file));
+      directory = next;
+    }
+    return above;
+  };
   const describe = (group: ScopeManifestGroup, governing: string | null): string => {
     if (!group.readsContent) {
       // The project root governs a file that no manifest does, so a manifest there moves nothing. The directory is
@@ -237,7 +251,11 @@ export function createScopeManifests(args: {
       return governingKey === rootKey ? "" : governingKey.slice(rootKey.length);
     }
     if (governing === null) return "-";
-    return [...listedIn(group, governing).map(contentOf), ...membersBelow(group, governing)].join("\n");
+    return [
+      ...listedIn(group, governing).map(contentOf),
+      ...membersBelow(group, governing),
+      ...manifestsAbove(group, governing),
+    ].join("\n");
   };
   // Descriptions by group and governing directory key, so a workspace lists its members once.
   const descriptions = new Map<ScopeManifestGroup, Map<string, string>>();
@@ -318,6 +336,8 @@ export function createScopeManifests(args: {
     const isGoverned = (scopes: readonly AffectedScope[], directory: string): boolean => {
       const directoryKey = fileIdentityKey(directory);
       return scopes.some(({ group, directoryKey: changedKey, member }) => {
+        // A file below the changed manifest reads it as its own or as one above its own.
+        if (!member && group.readsManifestsAbove) return keyIsAtOrBelow(directoryKey, changedKey);
         const governing = lookups.governingDirectory(group, directory);
         const governingKey = governing === null ? null : fileIdentityKey(governing);
         // A changed member counts for every file of the manifest that reads it, which sits at or above the member.
