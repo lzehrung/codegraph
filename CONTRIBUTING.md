@@ -36,6 +36,20 @@ additions to an existing baseline. See the [migration plan](docs/plans/2026-11-2
 for the narrow format, registry, and target-file grammar-safety exemptions, and the
 [stage plan](docs/plans/2026-11-25-language-stage-strategies.md) for how the remaining sites move.
 
+## Path identity guard
+
+For a failure from `npm run path-identity:check`, prefer the shared path API in `src/util/paths.ts`
+and keep the caller's spelling separate from lookup keys. If the operation deliberately needs a
+specific identity, put a standalone comment immediately before it, for example
+`// path-identity: spelling -- Retain distinct caller spellings in this memo.` Use `spelling`,
+`file-key`, `physical`, or `relative`, and explain why that identity is needed. Remove the comment
+when the guard no longer flags the operation.
+
+After retiring baseline sites, run `node scripts/path-identity-inventory.mjs --write-baseline`.
+This only removes entries or reduces counts; pull request CI checks against the base branch's
+baseline. For initial adoption only, `--write-baseline --bootstrap` can record new entries when
+the base branch has no baseline and `src/` is unchanged from that branch.
+
 ## Change records
 
 Every pull request adds one uniquely named Markdown file under `changes/unreleased/`, not an

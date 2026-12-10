@@ -180,6 +180,14 @@ using syntax and facts proven from source. It must not emulate the full language
 - Path-bearing code MUST keep the requested logical root, resolved physical root, and owning Git
   repository distinct. Use logical paths for output, cache-relative values, and caller-facing
   results; use physical paths only for confinement and symlink validation.
+- Carry the operation's path context: use logical spellings for output and diffs, verified physical
+  paths for confinement, file keys for lookups, and the owning scope's relative codec for persisted
+  keys and digests. Preserve the selected spelling beside its identity; never introduce a private
+  case fold, realpath policy, or path-keyed cache outside the shared identity API. Any change in key
+  meaning must prove warm/cold parity and invalidate or migrate incompatible persisted data.
+  For deliberate identity operations not expressed by a shared helper, declare the identity a key
+  uses with `// path-identity: KIND -- REASON` on the preceding line. `npm run path-identity:check`
+  rejects new undeclared sites, stale annotations, and stale baseline entries.
 - A path from Git MUST be classified as absolute or relative before resolving it. Preserve Git's
   path spelling when the Git cwd is an alias, and test aliases to repository roots and subdirectories.
 - Git ignore changes MUST respect `.gitignore`, repository and configured excludes, nested
