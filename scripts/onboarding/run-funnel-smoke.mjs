@@ -585,7 +585,8 @@ async function runProductChecks(context, runtime) {
   await runManualCheck(context, "mcp-handshake", "mcp-handshake-failed", async () => {
     if (!context.result.version) throw new Error("MCP handshake requires a verified package version.");
     await context.mcpRunner({
-      args: configuredMcp.args,
+      // Cursor expands `${workspaceFolder}` to the open workspace before it starts the server.
+      args: configuredMcp.args.map((argument) => (argument === CURSOR_WORKSPACE_ROOT ? fixtureRoot : argument)),
       command: configuredMcp.command,
       env: context.isolation.env,
       fixtureDirectory: fixtureRoot,
@@ -754,6 +755,8 @@ async function readCursorConfig(configPath) {
   return parseCursorConfig(await fsp.readFile(configPath, "utf8"), configPath);
 }
 
+const CURSOR_WORKSPACE_ROOT = "${workspaceFolder}";
+
 function parseConfiguredCursorMcpEntry(config) {
   const servers = config.mcpServers;
   if (!isRecord(servers)) throw new Error("Cursor configuration omitted the mcpServers object.");
@@ -765,7 +768,7 @@ function parseConfiguredCursorMcpEntry(config) {
   if (codegraph.command !== "codegraph") {
     throw new Error("Cursor mcpServers.codegraph command did not use the installed launcher.");
   }
-  const expectedArgs = ["mcp", "serve", "--root", ".", "--stdio"];
+  const expectedArgs = ["mcp", "serve", "--root", CURSOR_WORKSPACE_ROOT, "--stdio"];
   if (
     !Array.isArray(codegraph.args) ||
     codegraph.args.length !== expectedArgs.length ||

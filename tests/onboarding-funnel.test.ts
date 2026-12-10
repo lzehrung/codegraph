@@ -13,6 +13,7 @@ import {
   runFunnelSmoke,
 } from "../scripts/onboarding/run-funnel-smoke.mjs";
 import { mkTmpDir } from "./helpers/filesystem.js";
+import { printInstallConfig } from "../src/installer/registry.js";
 
 type CommandResult = {
   exitCode: number;
@@ -127,11 +128,10 @@ async function applyCursorConfig(options: CommandOptions, behavior: RunnerBehavi
   const config = parseJsonObject(await fsp.readFile(configPath, "utf8"));
   const servers = config.mcpServers;
   if (!isRecord(servers)) throw new Error("Expected mcpServers.");
-  servers.codegraph = {
-    args: ["mcp", "serve", "--root", ".", "--stdio"],
-    command: "codegraph",
-    type: "stdio",
-  };
+  // The entry the real installer writes, so the funnel's expectation cannot drift from it unnoticed.
+  const installed = parseJsonObject(printInstallConfig({ targetId: "cursor" }));
+  if (!isRecord(installed.mcpServers)) throw new Error("Expected the installer to print mcpServers.");
+  servers.codegraph = installed.mcpServers.codegraph;
   if (behavior.corruptUnrelatedConfigOnApply) config.cursorSettings = { theme: "changed" };
   await fsp.writeFile(configPath, `${JSON.stringify(config, null, 2)}\n`, "utf8");
 }
@@ -444,7 +444,7 @@ describe("onboarding funnel smoke", () => {
       );
       expect(mcpCalls).toEqual([
         expect.objectContaining({
-          args: ["mcp", "serve", "--root", ".", "--stdio"],
+          args: ["mcp", "serve", "--root", mcpCalls[0]?.fixtureDirectory, "--stdio"],
           command: "codegraph",
           rootVersion: "9.8.7",
         }),
