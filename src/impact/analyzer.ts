@@ -2,8 +2,8 @@ import path from "node:path";
 import type { Edge, FileId } from "../types.js";
 import { type ProjectIndex } from "../indexer/types.js";
 import { fileIdentityKey } from "../util/paths.js";
-import { sqlChangedSymbolTargets } from "../sql/navigation.js";
-import { sqlEdgeMatchesChangedObjects, type SqlChangedObject } from "../sql/source-graph.js";
+import { sqlChangedSymbolTargets } from "../languages/sql/navigation.js";
+import { sqlEdgeMatchesChangedObjects, type SqlChangedObject } from "../languages/sql/source-graph.js";
 import { compileTestPatterns, createIndexTestFileMatcher } from "./test-patterns.js";
 import type { ChangedSymbol, ImpactItem, ImpactOptions, FileChange } from "./types.js";
 import { createImpactIgnoreMatcher } from "./path.js";
@@ -13,7 +13,7 @@ import { buildDependencyStats, normalizeSeverityWeights, selectStrongerImpactRea
 import { attachCallCompatibilityHints } from "./call-compatibility.js";
 import { computeMemberResolutionCoverage } from "./member-resolution-coverage.js";
 import { createReferenceLookupCache } from "./reference-cache.js";
-import { isTerraformFile, terraformModuleFiles } from "../terraform/resolution.js";
+import { isTerraformFile, terraformModuleFiles } from "../languages/terraform/resolution.js";
 import { terraformLocalModuleDirectory } from "../util/resolution/terraform.js";
 import {
   createImpactWorkBudget,

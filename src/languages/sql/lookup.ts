@@ -1,4 +1,4 @@
-import { appendToArrayMap } from "../util/collections.js";
+import { appendToArrayMap } from "../../util/collections.js";
 
 import { sqlObjectBaseNameLookupKey, sqlObjectLookupKey } from "./lex.js";
 

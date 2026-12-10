@@ -1,15 +1,15 @@
 import crypto from "node:crypto";
 import fsp from "node:fs/promises";
 
-import { uniqueByKey } from "../util/collections.js";
-import { compareStrings } from "../util/strings.js";
-import { uniqueEdgePusher } from "../util/graph-edges.js";
-import type { ModuleIndex, SymbolDef } from "../indexer/types.js";
-import { SymbolKind } from "../indexer/types.js";
-import type { Edge, Range } from "../types.js";
-import { normalizePath } from "../util/paths.js";
-import { mapLimit } from "../util/concurrency.js";
-import type { LanguageExtensionMap } from "../languages.js";
+import { uniqueByKey } from "../../util/collections.js";
+import { compareStrings } from "../../util/strings.js";
+import { uniqueEdgePusher } from "../../util/graph-edges.js";
+import type { ModuleIndex, SymbolDef } from "../../indexer/types.js";
+import { SymbolKind } from "../../indexer/types.js";
+import type { Edge, Range } from "../../types.js";
+import { normalizePath } from "../../util/paths.js";
+import { mapLimit } from "../../util/concurrency.js";
+import type { LanguageExtensionMap } from "../../languages.js";
 import { isSqlFilePath } from "./classify-sql-file.js";
 import { extractSqlFactsFromSource, sqlObjectBaseName } from "./extract-facts.js";
 import {

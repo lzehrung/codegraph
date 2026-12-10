@@ -1,8 +1,8 @@
 import fs from "node:fs/promises";
 import path from "node:path";
 import { describe, expect, it } from "vitest";
-import { resetSqlTriviaClassificationShape, sqlTriviaClassificationShape } from "../src/sql/lex.js";
-import { classifySqlFile, extractSqlFactsFromSource } from "../src/sql/index.js";
+import { resetSqlTriviaClassificationShape, sqlTriviaClassificationShape } from "../src/languages/sql/lex.js";
+import { classifySqlFile, extractSqlFactsFromSource } from "../src/languages/sql/index.js";
 
 const fixtureRoot = path.resolve(process.cwd(), "tests", "samples", "sql", "facts");
 

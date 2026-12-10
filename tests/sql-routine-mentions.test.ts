@@ -4,7 +4,7 @@ import {
   findSqlRoutineSources,
   sqlRoutineDefinitionNamespace,
   sqlStatementDropsRoutine,
-} from "../src/sql/routine-mentions.js";
+} from "../src/languages/sql/routine-mentions.js";
 
 /** `kind:namespace:text` for each mention, with the text as written in the statement. */
 function describeMentions(statement: string): string[] {

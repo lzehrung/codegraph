@@ -8,7 +8,7 @@ import {
   buildSymbolGraphDetailed,
   collectGraph,
 } from "../src/index.js";
-import { extractAngularJsRegistrations } from "../src/frameworks/angularjs.js";
+import { extractAngularJsRegistrations } from "../src/languages/frameworks/angularjs.js";
 import { clearMemoryCache } from "../src/indexer/build-cache/module-cache.js";
 import { DEFAULT_NATIVE_SOURCE_MAX_BYTES } from "../src/native/source-limits.js";
 import type { BuildOptions, BuildReport, ProjectIndex } from "../src/indexer/types.js";

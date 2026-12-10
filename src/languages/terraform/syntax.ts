@@ -1,6 +1,6 @@
-import type { SyntaxNodeLike } from "../languages/types.js";
-import type { Range } from "../types.js";
-import { containsNode, toRange } from "../util/ast.js";
+import type { SyntaxNodeLike } from "../types.js";
+import type { Range } from "../../types.js";
+import { containsNode, toRange } from "../../util/ast.js";
 
 /**
  * Terraform declarations and references proven from HCL syntax.

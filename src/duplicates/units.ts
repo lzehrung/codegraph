@@ -15,7 +15,7 @@ import { specifierExtractionPolicyFor } from "../graphs/specifiers/language-spec
 import type { ParsedFileContext } from "../indexer/parse-context.js";
 import { attemptParsePreparedFileContext } from "../indexer/parse-context.js";
 import { SymbolKind, type ProjectIndex, type SymbolDef } from "../indexer/types.js";
-import { isSqlFilePath } from "../sql/classify-sql-file.js";
+import { isSqlFilePath } from "../languages/sql/classify-sql-file.js";
 import { prepareSourceInput } from "../languages/file-prep.js";
 import { buildByteToStringIndexMap, stringIndexForByte } from "../native/byte-index.js";
 import { getNativeDuplicateTokens, getNativeSingleQueryExecution } from "../native/tree-sitter-native.js";

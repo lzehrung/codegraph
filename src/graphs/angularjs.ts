@@ -6,7 +6,7 @@ import {
   extractAngularJsFileFacts,
   looksLikeAngularJsSource,
   type AngularJsFileFacts,
-} from "../frameworks/angularjs.js";
+} from "../languages/frameworks/angularjs.js";
 import type { ModuleIndex } from "../indexer/types.js";
 import { DEFAULT_NATIVE_SOURCE_MAX_BYTES } from "../native/source-limits.js";
 import type { Edge } from "../types.js";

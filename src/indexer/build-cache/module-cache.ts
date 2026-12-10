@@ -2,7 +2,7 @@ import { isCsharpProjectUsing } from "../../util/csharp-project-usings.js";
 import { brotliCompressSync, brotliDecompressSync, constants as zlibConstants } from "node:zlib";
 import crypto from "node:crypto";
 import { isRubyLoadForm } from "../../util/specifiers.js";
-import { isAngularJsFileFacts } from "../../frameworks/angularjs.js";
+import { isAngularJsFileFacts } from "../../languages/frameworks/angularjs.js";
 import fs from "node:fs";
 import fsp from "node:fs/promises";
 

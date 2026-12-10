@@ -1,5 +1,5 @@
 import { collectEdgeModuleSpecifiers } from "../graphs/specifiers.js";
-import { extractAngularJsFileFacts } from "../frameworks/angularjs.js";
+import { extractAngularJsFileFacts } from "../languages/frameworks/angularjs.js";
 import type { GraphBuildOptions } from "../graphs/types.js";
 import { isJsTsLanguage } from "../languages/js-family.js";
 import type { LanguageExtensionMap, LanguageSupport } from "../languages.js";

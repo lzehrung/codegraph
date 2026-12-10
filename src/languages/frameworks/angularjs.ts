@@ -1,5 +1,5 @@
-import type { SyntaxNodeLike, SyntaxTreeLike } from "../languages/types.js";
-import { ECMASCRIPT_IDENTIFIER_SOURCE } from "../util/identifiers.js";
+import type { SyntaxNodeLike, SyntaxTreeLike } from "../types.js";
+import { ECMASCRIPT_IDENTIFIER_SOURCE } from "../../util/identifiers.js";
 
 const ANGULAR_JS_IDENTIFIER_PATTERN = new RegExp(ECMASCRIPT_IDENTIFIER_SOURCE, "uy");
 const ANGULAR_JS_IDENTIFIER_PART_PATTERN = new RegExp(

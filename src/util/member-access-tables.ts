@@ -419,7 +419,7 @@ export const MEMBER_ACCESS_ROWS: Record<string, MemberAccessRow> = {
   sql: { omittedReason: "Data language; no member-access concept." },
   terraform: {
     omittedReason:
-      "Configuration language; `var.x`, `module.m.out`, and resource addresses resolve in src/terraform/, not through member access.",
+      "Configuration language; `var.x`, `module.m.out`, and resource addresses resolve in src/languages/terraform/, not through member access.",
   },
   swift: {
     memberAccessShapes: [

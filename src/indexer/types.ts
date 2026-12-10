@@ -13,7 +13,7 @@ import type { CallableIdentity } from "../languages/callable-arity.js";
 import type { CsharpNamespaceFacts } from "../util/csharp-tree.js";
 import type { CsharpProjectUsingFacts } from "../util/csharp-project-usings.js";
 import type { JvmFileFacts } from "../util/jvm-tree.js";
-import type { AngularJsFileFacts } from "../frameworks/angularjs.js";
+import type { AngularJsFileFacts } from "../languages/frameworks/angularjs.js";
 
 export type { ImportBinding } from "./import-types.js";
 
@@ -205,7 +205,7 @@ export type ProjectIndexManifestEntry = {
 
 export type SqlNavigationCache = {
   sourceByFile: Map<FileId, string>;
-  factsByFile: Map<FileId, import("../sql/types.js").SqlStatementFact[]>;
+  factsByFile: Map<FileId, import("../languages/sql/types.js").SqlStatementFact[]>;
   definitionLookup?: {
     exact: Map<string, SymbolDef[]>;
     basename: Map<string, SymbolDef[]>;

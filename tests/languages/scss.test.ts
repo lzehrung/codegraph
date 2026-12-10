@@ -16,7 +16,7 @@ import { supportById } from "../../src/languages.js";
 import { resolveModuleSpecifierEdges } from "../../src/graphs/edge-resolution.js";
 import { resolveSpecifierTargets } from "../../src/util/resolution/specifier-targets.js";
 import { isNativeTreeSitterAvailable, runNativeLanguageQueries } from "../../src/native/tree-sitter-native.js";
-import { extractScssFacts } from "../../src/scss/syntax.js";
+import { extractScssFacts } from "../../src/languages/scss/syntax.js";
 import { previewRenameWithSession } from "../../src/agent/rename-preview.js";
 import { createAgentSession } from "../../src/agent/session.js";
 import { workspaceSymbolsWithSession } from "../../src/agent/workspace-symbols.js";

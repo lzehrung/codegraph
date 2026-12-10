@@ -31,7 +31,7 @@ Source: `coverage/js/lcov.info`
 | `src/agent/follow-ups.ts`                       | 74.42% |    81.82% |   54.70% |
 | `src/cli/location.ts`                           | 75.00% |   100.00% |   50.00% |
 | `src/native/js-bridge.ts`                       | 75.00% |   100.00% |   16.67% |
-| `src/frameworks/angularjs.ts`                   | 75.64% |    88.46% |   57.27% |
+| `src/languages/frameworks/angularjs.ts`         | 75.64% |    88.46% |   57.27% |
 | `src/cli/install.ts`                            | 75.71% |    76.00% |   72.09% |
 | `src/cli/mcp.ts`                                | 75.86% |    66.67% |   78.13% |
 

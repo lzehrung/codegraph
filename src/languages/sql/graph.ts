@@ -1,7 +1,7 @@
 import fsp from "node:fs/promises";
 import type { SqlFactKind, SqlStatementFact, SqlTruthTier } from "./types.js";
 import { extractSqlFactsFromSource } from "./extract-facts.js";
-import { compareStrings } from "../util/strings.js";
+import { compareStrings } from "../../util/strings.js";
 
 export type SqlArtifactNodeKind =
   | "sql_file"

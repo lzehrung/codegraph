@@ -11,7 +11,7 @@ import {
   sqlSourceClauses,
   type SqlMaskOptions,
 } from "./lex.js";
-import { skipWhitespace } from "../util/text-scanning.js";
+import { skipWhitespace } from "../../util/text-scanning.js";
 
 /**
  * SQL keeps routines in name spaces of their own. A call names a function or a procedure

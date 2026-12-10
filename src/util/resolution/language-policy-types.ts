@@ -15,7 +15,7 @@ import type {
   ModuleSpecifierResolutionKind,
   RubyLoadForm,
 } from "../specifiers.js";
-import type { collectSqlEdgesForFile } from "../../sql/source-graph.js";
+import type { collectSqlEdgesForFile } from "../../languages/sql/source-graph.js";
 import type { SpecifierTargetMetadata, SpecifierTargets } from "./specifier-target-types.js";
 
 /** Inputs already owned by a file's import-binding extraction. */

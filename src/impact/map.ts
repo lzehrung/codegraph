@@ -13,7 +13,7 @@ import { supportForFileWithoutHeaderSample, type LanguageExtensionMap } from "..
 import type { LanguageSupport } from "../languages.js";
 import { isJsTsLanguage } from "../languages/js-family.js";
 import type { ImpactDefinitionShapes, SyntaxNodeLike, SyntaxTreeLike } from "../languages/types.js";
-import { isSqlFilePath } from "../sql/classify-sql-file.js";
+import { isSqlFilePath } from "../languages/sql/classify-sql-file.js";
 import { fileIdentityKey } from "../util/paths.js";
 import { pushAll } from "../util/collections.js";
 import type { FileChange, ChangedSymbol } from "./types.js";

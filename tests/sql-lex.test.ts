@@ -8,7 +8,7 @@ import {
   sqlQueryScopes,
   sqlSourceClauses,
   sqlTriviaBoundaries,
-} from "../src/sql/lex.js";
+} from "../src/languages/sql/lex.js";
 
 /** The text with runs of blanks and line breaks folded to one space, so a test names what stays and what goes. */
 function collapse(text: string): string {

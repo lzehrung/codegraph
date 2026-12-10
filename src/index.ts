@@ -285,7 +285,7 @@ export {
   type SqlReviewContextEntry,
   type SqlStatementFact,
   type SqlTruthTier,
-} from "./sql/index.js";
+} from "./languages/sql/index.js";
 
 /** Source and text chunking helpers. */
 export {

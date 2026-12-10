@@ -13,7 +13,7 @@ import { isPlainRecord } from "../util/guards.js";
 import { writeJsonFileInChunks } from "../util/json-chunks.js";
 import { readJsonMembers } from "../util/json-members.js";
 import { fileIdentityKey, isFilePathWithinRoot, normalizePath, toProjectRelativePath } from "../util/paths.js";
-import { isSqlFilePath } from "../sql/classify-sql-file.js";
+import { isSqlFilePath } from "../languages/sql/classify-sql-file.js";
 import { formatAgentSqlHandle, formatAgentSymbolHandle } from "./handles.js";
 import { createAgentFileLookup, normalizeAgentFilePath } from "./normalize.js";
 import { createRequestSession } from "./session.js";

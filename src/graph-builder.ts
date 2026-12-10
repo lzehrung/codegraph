@@ -16,8 +16,8 @@ import type { ParsedFileContext } from "./indexer/parse-context.js";
 import { collectEdgesForFile, hasBetterProvenance, type FileEdgeSource } from "./graph-edge-collector.js";
 import { edgeKey } from "./util/graph-edges.js";
 import { projectEdgeDigest } from "./graphs/project-edge-digest.js";
-import { isSqlFilePath } from "./sql/classify-sql-file.js";
-import { buildSqlFactCache, sqlCorpusSignature } from "./sql/source-graph.js";
+import { isSqlFilePath } from "./languages/sql/classify-sql-file.js";
+import { buildSqlFactCache, sqlCorpusSignature } from "./languages/sql/source-graph.js";
 import { compareStrings } from "./util/strings.js";
 
 type GraphFileSignature = { sig: string; gitSig?: string; cacheSig?: string };

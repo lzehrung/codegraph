@@ -4,7 +4,7 @@ import type { CallCompatibilityHint, FileChange, MemberResolutionCoverage } from
 import type { AnalysisSummary } from "../analysis-summary.js";
 import type { BuildReport, IncrementalBuildOptions, ProjectIndex, ReferenceCoverage } from "../indexer/types.js";
 import type { DuplicatePreparedAnalysis } from "../duplicates.js";
-import type { SqlReviewContext } from "../sql/review.js";
+import type { SqlReviewContext } from "../languages/sql/review.js";
 import type { Edge, Range } from "../types.js";
 import type { ProjectFileInfo } from "../util/project-files.js";
 

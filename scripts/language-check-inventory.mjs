@@ -90,7 +90,7 @@ const boundarySites = new Set([
   'src/indexer/php-namespace-symbols.ts::buildPhpNamespaceSymbolIndex::supportForFileWithoutHeaderSample(moduleEntry.file, index.languageExtensions)?.id === "php"',
   'src/indexer/php-namespace-symbols.ts::phpModules.map callback::parsed.sup.id === "php"',
   'src/indexer/swift-enum.ts::<module>::supportForFileWithoutHeaderSample(module.file, use.index.languageExtensions)?.id !== "swift"',
-  'src/sql/classify-sql-file.ts::isSqlFilePath::supportForFileWithoutHeaderSample(filePath, languageExtensions)?.id === "sql"',
+  'src/languages/sql/classify-sql-file.ts::isSqlFilePath::supportForFileWithoutHeaderSample(filePath, languageExtensions)?.id === "sql"',
   'src/util/csharp-project-usings.ts::csharpProjectUsingFiles::supportForFileWithoutHeaderSample(file, languageExtensions)?.id !== "csharp"',
   'src/util/resolution/csharp.ts::Object.entries(normalizeLanguageExtensions(languageExtensions) ?? {}).filter callback::languageId === "csharp"',
   'src/util/resolution/csharp.ts::readCsharpNamespaceFacts::support?.id !== "csharp"',
@@ -98,8 +98,8 @@ const boundarySites = new Set([
   'src/util/resolution/csharp.ts::isActiveCsharpFile::supportForFileWithoutHeaderSample(file, languageExtensions)?.id === "csharp"',
   'src/util/resolution/php.ts::<module>::parsed.sup.id !== "php"',
   'src/util/resolution/terraform.ts::entries .filter((entry) => entry.isFile() || entry.isSymbolicLink()) .map((entry callback::supportForFileWithoutHeaderSample(file, languageExtensions)?.id === "terraform"',
-  "src/terraform/resolution.ts::isTerraformFile::supportForFileWithoutHeaderSample(file, index.languageExtensions)?.id === TERRAFORM_LANGUAGE_ID",
-  "src/terraform/resolution.ts::computeFacts::parsed.sup.id !== TERRAFORM_LANGUAGE_ID",
+  "src/languages/terraform/resolution.ts::isTerraformFile::supportForFileWithoutHeaderSample(file, index.languageExtensions)?.id === TERRAFORM_LANGUAGE_ID",
+  "src/languages/terraform/resolution.ts::computeFacts::parsed.sup.id !== TERRAFORM_LANGUAGE_ID",
 ]);
 // Exact target-grammar guards relocated into language-owned operations (plan exemption 4).
 const parserSafetySites = new Set([
@@ -377,8 +377,8 @@ function assign(x) {
     f === "src/util/resolution/csharp.ts" ||
     f === "src/util/resolution/php.ts" ||
     f === "src/util/resolution/terraform.ts" ||
-    f === "src/sql/classify-sql-file.ts" ||
-    f === "src/terraform/resolution.ts"
+    f === "src/languages/sql/classify-sql-file.ts" ||
+    f === "src/languages/terraform/resolution.ts"
   )
     return [
       "exempt",
