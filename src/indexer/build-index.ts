@@ -3138,7 +3138,14 @@ async function buildIndexFromFileListInProbeCache(
             projectRoot,
             resolverConfigInputsOf(resolverConfigInputs)?.signature,
           );
-          return writeProjectIndexSnapshot(projectRoot, opts, index, filesSignature, unlistedPythonBindings);
+          return writeProjectIndexSnapshot(
+            projectRoot,
+            opts,
+            index,
+            filesSignature,
+            unlistedPythonBindings,
+            resolverEnvironmentFingerprint,
+          );
         },
       });
     }
@@ -4987,7 +4994,14 @@ async function buildProjectIndexIncrementalInProbeCache(
             projectRoot,
             resolverConfigInputsOf(resolverConfigInputs)?.signature,
           );
-          return writeProjectIndexSnapshot(projectRoot, opts, index, filesSignature, unlistedPythonBindings);
+          return writeProjectIndexSnapshot(
+            projectRoot,
+            opts,
+            index,
+            filesSignature,
+            unlistedPythonBindings,
+            resolverEnvironmentFingerprint,
+          );
         },
       });
       if (updateStartedAt !== undefined) {

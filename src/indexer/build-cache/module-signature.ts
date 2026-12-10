@@ -13,8 +13,8 @@ import {
 /**
  * The options and environment a module row's key records besides the file's content: the language extensions,
  * `resolveNodeModules`, the resolution hints, and the resolver fingerprint (`null` when the environment was too large
- * to fingerprint), with the execution hash of the process. Create it once for a build, or for a snapshot load that
- * checks every row.
+ * to fingerprint), with the execution hash of the process. Create it once for a build, or for a project snapshot write
+ * that keys every row.
  */
 export type ModuleSignatureEnvironment = {
   /** The options' canonical text, hashed into each key; undefined when none applies, so the key stays readable. */
@@ -48,6 +48,14 @@ export function moduleSignatureEnvironment(
 }
 
 /**
+ * A digest of `environment`. A project snapshot records it beside the module row keys it computed under `environment`,
+ * and a load compares those keys with the rows only while its own environment has the same digest.
+ */
+export function moduleSignatureEnvironmentDigest(environment: ModuleSignatureEnvironment): string {
+  return crypto.hash("sha256", JSON.stringify([environment.executionHash, environment.options ?? null]));
+}
+
+/**
  * The key a module is cached under: its `contentSignature` (`contentSignatureForFile`), the execution hash, and the
  * `environment`, then the identity of the manifests that govern the file (`ScopeManifests.identity`).
  *
@@ -62,8 +70,8 @@ export function moduleSignatureFor(
 ): string {
   const baseSignature = `${contentSignature}:${environment.executionHash}`;
   if (environment.options === undefined) return withScopeManifestIdentity(baseSignature, scopeManifestIdentity);
-  // One shot: a snapshot load computes this key for every listed file, and `crypto.hash` skips the stream object that
-  // `createHash` builds. The digest is the same as hashing `baseSignature` and then the options, because
+  // One shot: a project snapshot write computes this key for every listed file, and `crypto.hash` skips the stream
+  // object that `createHash` builds. The digest is the same as hashing `baseSignature` and then the options, because
   // `baseSignature` ends in a hex digest, so no character pair can join across the boundary.
   return withScopeManifestIdentity(crypto.hash("sha1", baseSignature + environment.options), scopeManifestIdentity);
 }
@@ -71,10 +79,10 @@ export function moduleSignatureFor(
 /**
  * The scope manifests an update signs its modules with. A file's manifests are found by probing the paths they could
  * have, as `files` spell them, and no manifest is listed among the project's files unless one changed (see
- * `listedManifestsProbing`). A project snapshot checks its module rows with the same lookups over its own files, so the
- * key an update wrote for a file is the key the snapshot expects, however `files` spell a directory: a list that spells
- * one directory two ways gets a different key from the lookups of a full build, which match directories by file
- * identity. `signatureOf` gives the content signature of a manifest, as `files` spell it.
+ * `listedManifestsProbing`). A project snapshot records the key of each file's row with the same lookups over its own
+ * files, so the key an update wrote for a file is the key the snapshot records, however `files` spell a directory: a
+ * list that spells one directory two ways gets a different key from the lookups of a full build, which match
+ * directories by file identity. `signatureOf` gives the content signature of a manifest, as `files` spell it.
  */
 export function updateScopeManifests(args: {
   projectRoot: string;
