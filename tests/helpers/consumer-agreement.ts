@@ -92,15 +92,17 @@ export function findDetailedNode(
   fixture: ConsumerAgreementFixture,
   file: string,
   name: string,
+  kind?: string,
 ): DetailedSymbolGraph["nodes"] extends Map<string, infer Node> ? Node : never {
   const targetFile = requirePath(fixture, file);
   const matches = [...fixture.graph.nodes.values()].filter(
-    (node) => node.name === name && normalizePath(node.file) === targetFile,
+    (node) => node.name === name && normalizePath(node.file) === targetFile && (!kind || node.kind === kind),
   );
   if (matches.length !== 1) {
+    const kindNote = kind ? ` (${kind})` : "";
+    const foundKinds = matches.length ? ` (kinds: ${matches.map((node) => node.kind).join(", ")})` : "";
     throw new Error(
-      `expected exactly one detailed-graph node named "${name}" in ${file}, found ${matches.length}` +
-        (matches.length ? ` (kinds: ${matches.map((node) => node.kind).join(", ")})` : ""),
+      `expected exactly one detailed-graph node named "${name}"${kindNote} in ${file}, found ${matches.length}${foundKinds}`,
     );
   }
   return matches[0]!;
@@ -120,12 +122,12 @@ export type ConsumerAgreementEdge = {
   /** Detailed-graph edge label the site's resolution must (or, with `absent`, must not) produce. */
   label: string;
   /** Declaration the edge must originate from: the caller function, or the extending/including class. */
-  from: { file: string; name: string };
+  from: { file: string; name: string; kind?: string };
   /**
    * Declaration the edge must reach. Defaults to the site's own resolved definition; set
    * explicitly only to prove a same-named decoy elsewhere is NOT the edge's target.
    */
-  to?: { file: string; name: string };
+  to?: { file: string; name: string; kind?: string };
   /** Asserts the edge is absent instead of present, for a decoy exclusion. */
   absent?: boolean;
 };
@@ -232,9 +234,9 @@ function assertEdges(
   defaultTarget: { nodeId: string; name: string; file: string } | undefined,
 ): void {
   for (const edgeSpec of edges) {
-    const fromNode = findDetailedNode(fixture, edgeSpec.from.file, edgeSpec.from.name);
+    const fromNode = findDetailedNode(fixture, edgeSpec.from.file, edgeSpec.from.name, edgeSpec.from.kind);
     const explicit = edgeSpec.to;
-    const toNode = explicit ? findDetailedNode(fixture, explicit.file, explicit.name) : undefined;
+    const toNode = explicit ? findDetailedNode(fixture, explicit.file, explicit.name, explicit.kind) : undefined;
     const toId = toNode?.id ?? defaultTarget?.nodeId;
     const toName = explicit?.name ?? defaultTarget?.name;
     const toFile = explicit?.file ?? defaultTarget?.file;

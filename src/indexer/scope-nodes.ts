@@ -51,6 +51,13 @@ export type ScopeNodeRow = {
   parameterParents?: ReadonlySet<string>;
   /** Same-scope binding behavior; absent uses the generic binding rules. */
   bindingRules?: ScopeBindingRules;
+  /**
+   * When true, detailed-graph `recordAliasUse` does not filter out identifiers that
+   * `isDeclarationName` marks as declaration names. C and C++ share `isDeclarationName` with scope
+   * construction, where declarator and tag-specifier rules also cover operands such as array
+   * bounds, out-of-line class qualifiers, and elaborated type specifiers.
+   */
+  declarationNamesMayBeAliasUses?: boolean;
   /** Reject a language-specific nonbinding name in native captures and destructuring patterns. */
   acceptLocalCapture?: (name: SyntaxNodeLike) => boolean;
   /** A declaration in this scope's outer-evaluated expression belongs in the enclosing scope instead. */
@@ -661,6 +668,7 @@ const TYPESCRIPT_SCOPE_NODES: ScopeNodeRow = {
 };
 
 const C_SCOPE_NODES: ScopeNodeRow = {
+  declarationNamesMayBeAliasUses: true,
   parameterParents: new Set(["parameter_declaration"]),
   functionNameTypes: new Set(["function_definition"]),
   typeNameTypes: new Set(["enum_specifier"]),
@@ -1130,6 +1138,34 @@ export function scopeIdentifierKey(
   else if (node.parent && row.assignmentIdentifierTypes?.has(node.parent.type)) variable = node.parent;
   if (variable?.text.startsWith("$")) return variable.text;
   return normalizeIdentifier(name);
+}
+
+/**
+ * Whether an identifier node is a declaration's own name rather than a use.
+ * Combines `LanguageSupport.isDeclarationName` with `ScopeNodeRow` refinements
+ * such as C++ template arguments and Go short-variable right-hand operands.
+ */
+export function isDeclaredNameNode(
+  support: {
+    isDeclarationName: (node: SyntaxNodeLike) => boolean;
+    createsFunctionScope: (node: SyntaxNodeLike) => boolean;
+    createsBlockScope: (node: SyntaxNodeLike) => boolean;
+  },
+  row: ScopeNodeRow,
+  node: SyntaxNodeLike,
+): boolean {
+  if (!support.isDeclarationName(node)) return false;
+  if (row.bindingRules?.declarationNameIsUse?.(node)) return false;
+  if (row.shortVariableDeclarationTypes) {
+    for (let current = node.parent; current; current = current.parent) {
+      if (row.shortVariableDeclarationTypes.has(current.type)) {
+        const left = current.childForFieldName("left");
+        return !!left && node.startIndex >= left.startIndex && node.endIndex <= left.endIndex;
+      }
+      if (support.createsFunctionScope(current) || support.createsBlockScope(current)) break;
+    }
+  }
+  return true;
 }
 
 /** A call with a method name but no receiver does not name a local variable (Ruby). */

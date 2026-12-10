@@ -18,6 +18,7 @@ import {
   collectGraph,
 } from "../../src/index.js";
 import { defNodeId } from "../../src/graphs/symbol-graph.js";
+import { collectImpactContext } from "../../src/impact/index.js";
 import { collectImportsForFile } from "../../src/indexer.js";
 import { collectLocalsAndExportsFromSource } from "../../src/indexer/locals-and-exports.js";
 import type { ExportEntry } from "../../src/indexer/types.js";
@@ -1408,6 +1409,82 @@ describe("C tag and typedef namespaces", () => {
                 .map((edge) => [graph.nodes.get(edge.from)?.name, graph.nodes.get(edge.to)?.name]),
             ).toEqual([["caller", "run"]]);
           }
+        }
+      }
+    } finally {
+      await rm(root, { recursive: true, force: true });
+    }
+  });
+
+  it("keeps detailed-graph uses edges and impact users for C array bounds while excluding decoys", async () => {
+    const root = await mkdtemp(path.join(os.tmpdir(), "cg-c-array-bounds-"));
+    const header = normalizePath(path.join(root, "api.h"));
+    const uses = normalizePath(path.join(root, "uses.c"));
+    const decoy = normalizePath(path.join(root, "decoy.c"));
+    const headerSource = ["enum { count = 5 };", "int linked(int a);", "int callee(int a);", ""].join("\n");
+    const usesLines = [
+      '#include "api.h"',
+      "int linked(int a) { return callee(a); }",
+      "int bound(void) { int buffer[count]; return sizeof buffer; }",
+      "int parameter_bound(int (*p)[count]) { return sizeof *p; }",
+      "int local_shadow(void) { int count = 2; return count; }",
+    ];
+    const decoySource = ["enum { count = 8 };", "static int linked(int a) { return 0; }", ""].join("\n");
+    try {
+      await writeFile(header, headerSource, "utf8");
+      await writeFile(uses, usesLines.join("\n") + "\n", "utf8");
+      await writeFile(decoy, decoySource, "utf8");
+
+      for (const cache of ["off", "disk", "disk"] as const) {
+        const index = await buildProjectIndexIncremental(root, { cache });
+        const graph = await buildSymbolGraphDetailed(index);
+        const headerCount = index.byFile
+          .get(fileIdentityKey(header))!
+          .locals.find((local) => local.localName === "count")!;
+        const headerLinked = index.byFile
+          .get(fileIdentityKey(header))!
+          .locals.find((local) => local.localName === "linked")!;
+        const decoyCount = index.byFile
+          .get(fileIdentityKey(decoy))!
+          .locals.find((local) => local.localName === "count")!;
+
+        const usesEdgesTo = (targetId: string) =>
+          graph.edges
+            .filter((edge) => edge.label === "uses" && edge.to === targetId)
+            .map((edge) => graph.nodes.get(edge.from)?.name)
+            .sort();
+        expect(usesEdgesTo(defNodeId(headerCount))).toEqual(expect.arrayContaining(["bound", "parameter_bound"]));
+        expect(usesEdgesTo(defNodeId(decoyCount))).toEqual([]);
+        // C opts out of skipping declaration names in `recordAliasUse`, keeping the definition-to-prototype edge.
+        expect(usesEdgesTo(defNodeId(headerLinked))).toContain("linked");
+
+        const impact = await collectImpactContext(index, [header], [defNodeId(headerCount)], 1);
+        expect(impact.symbolNeighbors.map((node) => node.name)).toEqual(
+          expect.arrayContaining(["bound", "parameter_bound"]),
+        );
+        const decoyImpact = await collectImpactContext(index, [decoy], [defNodeId(decoyCount)], 1);
+        expect(decoyImpact.symbolNeighbors.map((node) => node.name)).not.toContain("bound");
+        expect(decoyImpact.symbolNeighbors.map((node) => node.name)).not.toContain("parameter_bound");
+
+        const localShadowUseCol = usesLines[4]!.lastIndexOf("count") + 1;
+        const localResolved = await goToDefinition(index, { file: uses, line: 5, column: localShadowUseCol });
+        expect(localResolved.status).toBe("ok");
+        if (localResolved.status === "ok") {
+          expect(normalizePath(localResolved.definition.file)).toBe(uses);
+          expect(localResolved.definition.range.start.line).toBe(5);
+        }
+
+        const refs = await findReferences(index, {
+          file: header,
+          line: headerCount.range.start.line,
+          column: headerCount.range.start.column,
+        });
+        expect(refs.status).toBe("ok");
+        if (refs.status === "ok") {
+          const sites = refs.references.map((ref) => `${normalizePath(ref.file)}:${ref.range.start.line}`);
+          expect(sites).toContain(`${header}:1`);
+          expect(sites).not.toContain(`${uses}:5`);
+          expect(sites).not.toContain(`${decoy}:1`);
         }
       }
     } finally {

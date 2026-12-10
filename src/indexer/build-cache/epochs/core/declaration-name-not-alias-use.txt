@@ -1,0 +1,1 @@
+Detailed symbol graph `recordAliasUse` skips declaration-name identifiers except for languages whose scope row sets `declarationNamesMayBeAliasUses` (C and C++).

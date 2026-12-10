@@ -22,6 +22,7 @@ import {
   bindingCoversUse,
   bindingHiddenFromUse,
   headerParameterNamedLikeType,
+  isDeclaredNameNode,
   isExplicitMethodCall,
   rejectsLexicalBindingAtSelector,
   laterLocalBlocksOuterUse,
@@ -1451,18 +1452,7 @@ export function buildScopeIndexFromSource(
       }
     }
 
-    let declarationName = isIdentifierNode && support.isDeclarationName(node);
-    if (declarationName && bindingRules?.declarationNameIsUse?.(node)) declarationName = false;
-    if (declarationName && row.shortVariableDeclarationTypes) {
-      for (let current = node.parent; current; current = current.parent) {
-        if (row.shortVariableDeclarationTypes.has(current.type)) {
-          const left = current.childForFieldName("left");
-          declarationName = !!left && node.startIndex >= left.startIndex && node.endIndex <= left.endIndex;
-          break;
-        }
-        if (support.createsFunctionScope(current) || support.createsBlockScope(current)) break;
-      }
-    }
+    const declarationName = isIdentifierNode && isDeclaredNameNode(support, row, node);
     if (
       declarationName &&
       scopeDeclarationNames(node) &&

@@ -59,7 +59,7 @@ Each entry is a language/call-form pair the table above marks "Omitted", with th
 
 | Language   | Cells | Known gaps |
 | ---------- | ----- | ---------- |
-| TypeScript | 22    | 0          |
+| TypeScript | 23    | 0          |
 | TSX        | 17    | 0          |
 | JavaScript | 12    | 0          |
 | Python     | 16    | 0          |
@@ -71,11 +71,11 @@ Each entry is a language/call-form pair the table above marks "Omitted", with th
 | C#         | 166   | 0          |
 | Kotlin     | 36    | 0          |
 | Ruby       | 45    | 0          |
-| Rust       | 11    | 0          |
+| Rust       | 12    | 0          |
 | Swift      | 38    | 0          |
 | Zig        | 7     | 0          |
 
-Total: 460 cells across 15 languages, 0 known gaps.
+Total: 462 cells across 15 languages, 0 known gaps.
 
 ## Moved-declaration coverage
 
