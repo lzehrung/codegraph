@@ -97,7 +97,7 @@ const work = { fileCount: 64, sourceBytes: 2_600_000 };
 const block = new Int32Array(new SharedArrayBuffer(4));
 
 for (let round = 0; round < ${GROWN_POOL_ROUNDS}; round += 1) {
-  const setup = await setupWorkerPool({}, work, 12);
+  const setup = await setupWorkerPool({}, work);
   const pool = setup.pool;
   if (!pool) throw new Error("Native workers did not start.");
   // Thirty-seven tasks pass the warmup and the sampling window; the next one closes it and opens the growth pool.

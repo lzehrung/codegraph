@@ -2525,7 +2525,6 @@ async function buildIndexFromFileListInProbeCache(
       workerSetup = await setupWorkerPool(
         opts,
         nativeWorkerWork(initialCacheMisses, opts?.languageExtensions, fileSignatures),
-        conc,
       );
       installProjectFileFactsReaders(workerSetup, report);
       projectExtractionStartedAt = performance.now();
@@ -2666,7 +2665,6 @@ async function buildIndexFromFileListInProbeCache(
       workerSetup = await setupWorkerPool(
         opts,
         nativeWorkerWork(cacheMisses, opts?.languageExtensions, fileSignatures),
-        conc,
       );
     }
     installProjectFileFactsReaders(workerSetup, report);
@@ -4466,7 +4464,6 @@ async function buildProjectIndexIncrementalInProbeCache(
         workerSetup = await setupWorkerPool(
           opts,
           nativeWorkerWork(initialChangedFiles, opts?.languageExtensions, fileSignatures),
-          conc,
         );
         installProjectFileFactsReaders(workerSetup, report);
         updateStartedAt = performance.now();
@@ -4622,7 +4619,6 @@ async function buildProjectIndexIncrementalInProbeCache(
         workerSetup = await setupWorkerPool(
           opts,
           nativeWorkerWork(changedList, opts?.languageExtensions, fileSignatures),
-          conc,
         );
       }
       installProjectFileFactsReaders(workerSetup, report);
@@ -4758,7 +4754,7 @@ async function buildProjectIndexIncrementalInProbeCache(
         if (fileReport) fileReport.changed = changedFiles.size;
         if (!workerSetup.pool) {
           const work = nativeWorkerWork(wave, opts?.languageExtensions, fileSignatures);
-          if (shouldEnableNativeWorkers(opts, work.fileCount)) workerSetup = await setupWorkerPool(opts, work, conc);
+          if (shouldEnableNativeWorkers(opts, work.fileCount)) workerSetup = await setupWorkerPool(opts, work);
         }
       }
       if (timings && changedList.length) timings.parseMs = Math.round(parseMs);

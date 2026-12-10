@@ -13,7 +13,6 @@ export type { NativeExtractTask, NativeExtractResult };
 
 export type NativeWorkerPoolOptions = {
   threads?: number | undefined;
-  maxQueue?: number | undefined;
   /** Upper bound applied after the usual sizing policy, e.g. the number of files to parse. */
   maxThreads?: number | undefined;
   /** Passed through to each worker as node's `workerData`. */
@@ -107,7 +106,9 @@ export function createNativeWorkerPool(opts?: NativeWorkerPoolOptions): Piscina 
     execArgv: piscinaWorkerExecArgv(),
     minThreads: 1,
     maxThreads: threads,
-    maxQueue: opts?.maxQueue ?? threads * 4,
+    // Piscina refuses a task once its queue is full, and the build parses a refused file itself, on the main thread this
+    // pool exists to relieve. A task waits for a worker instead: the files being built bound how many are submitted.
+    maxQueue: Number.POSITIVE_INFINITY,
     idleTimeout: 30_000,
     ...(opts?.workerData === undefined ? {} : { workerData: opts.workerData }),
   });
