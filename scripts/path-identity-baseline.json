@@ -1,0 +1,4101 @@
+{
+  "schemaVersion": 1,
+  "sites": [
+    {
+      "file": "src/agent/artifact.ts",
+      "rule": "direct-realpath",
+      "symbol": "collectRelativeOutputDirectories",
+      "fingerprint": "1f1aec4b05b152c50449b23071f8104fa7c18016b30570e8dc2756cdd45afe06",
+      "expression": "fs . realpath ( root )",
+      "count": 1
+    },
+    {
+      "file": "src/agent/artifact.ts",
+      "rule": "direct-realpath",
+      "symbol": "collectRelativeOutputDirectories",
+      "fingerprint": "9e2aa2a7a25d046e2370715864c0a26ddf5304c2e0d765f281712dcdcfe08aaf",
+      "expression": "fs . realpath ( outDir )",
+      "count": 1
+    },
+    {
+      "file": "src/agent/file-view.ts",
+      "rule": "direct-realpath",
+      "symbol": "getCodegraphFileViewWithSession",
+      "fingerprint": "2ae2614fb88bbd49efd9defc8bcd0028c721f40edbdc6675de5bc740c9ab6fe2",
+      "expression": "fs . realpath ( root )",
+      "count": 1
+    },
+    {
+      "file": "src/agent/query-index/paths.ts",
+      "rule": "manual-containment",
+      "symbol": "normalizeQueryIndexRelativePath",
+      "fingerprint": "2fee349593325f8bebf5d08bd8a4752eb5453b40d01524d2371709b30e8313d7",
+      "expression": "relative . startsWith ( \"../\" )",
+      "count": 1
+    },
+    {
+      "file": "src/agent/query-index/paths.ts",
+      "rule": "path-case",
+      "symbol": "createProjectRootIdentity",
+      "fingerprint": "403fb8d5d45d6619a4a858e4c737e8b2ae1d8f499c55c823168558d65ba48b36",
+      "expression": "normalized . toLowerCase ( )",
+      "count": 1
+    },
+    {
+      "file": "src/agent/query-index/update.ts",
+      "rule": "direct-realpath",
+      "symbol": "ensureQueryIndex",
+      "fingerprint": "87e7f8460efc59a6d775515682d2494965c1035d87a3790c01aa25879734a3b1",
+      "expression": "fs . realpath ( requestedPaths . cacheRoot )",
+      "count": 1
+    },
+    {
+      "file": "src/agent/rename-preview.ts",
+      "rule": "direct-realpath",
+      "symbol": "previewRenameInSnapshot",
+      "fingerprint": "1f87aa3c15d55c47f3bf956f5fdeaf36cab68007a4489e3d0ad7bf2a230ce945",
+      "expression": "fs . realpath ( snapshot . root )",
+      "count": 1
+    },
+    {
+      "file": "src/agent/rename-preview.ts",
+      "rule": "path-case",
+      "symbol": "buildFilenameSuggestions",
+      "fingerprint": "f1298111119d697b7c1e1a77f05f04389627197b8b1afaf425d22589a211854f",
+      "expression": "to . toLowerCase ( )",
+      "count": 1
+    },
+    {
+      "file": "src/chunking/chunk-path.ts",
+      "rule": "direct-realpath",
+      "symbol": "readProjectFile",
+      "fingerprint": "784f32f806032dad9d0d50c35423e3dd042ca3becc2a5a3290a079b4ef3a29b8",
+      "expression": "fsp . realpath ( root )",
+      "count": 1
+    },
+    {
+      "file": "src/cli.ts",
+      "rule": "absolute-equality",
+      "symbol": "isDirectCliExecution",
+      "fingerprint": "08f85cb927520c4c2f4354ebad2f032ac7a93af64d706e4db74edc55d5f704b6",
+      "expression": "modulePath === invokedPath",
+      "count": 1
+    },
+    {
+      "file": "src/cli.ts",
+      "rule": "direct-realpath",
+      "symbol": "normalizeEntrypointPath",
+      "fingerprint": "4651328046ef6770450f778bc37e944f1630003c60fa5b9e72532f9bea121fc3",
+      "expression": "fs . realpathSync . native ( resolvedPath )",
+      "count": 1
+    },
+    {
+      "file": "src/cli.ts",
+      "rule": "path-case",
+      "symbol": "isDirectCliExecution",
+      "fingerprint": "19154be347ef20873cd2fb8023ff7ff50228e8735311e9f6db1a39094e32222a",
+      "expression": "invokedPath . toLowerCase ( )",
+      "count": 1
+    },
+    {
+      "file": "src/cli.ts",
+      "rule": "path-case",
+      "symbol": "isDirectCliExecution",
+      "fingerprint": "3ac65e7872e65a5a064ade67ddc76a386d063854fafb179a2488e29cc5801a9d",
+      "expression": "modulePath . toLowerCase ( )",
+      "count": 1
+    },
+    {
+      "file": "src/cli/invocation-context.ts",
+      "rule": "manual-containment",
+      "symbol": "loadCliProjectContext::applyCliDiscoveryFilters::<anonymous>",
+      "fingerprint": "6eb6a005788308dbc8a22096a65ddae3d18e26f8213941eb8207e2780ec56a96",
+      "expression": "normalizedFile . startsWith ( `${ scanRoot }/` )",
+      "count": 1
+    },
+    {
+      "file": "src/cli/invocation-context.ts",
+      "rule": "manual-containment",
+      "symbol": "loadCliProjectContext::emitCliGlobDiagnosticsForChangedFiles::<anonymous>::<anonymous>",
+      "fingerprint": "b8587472c8b45d56b4230467e977d6f1194d5802668d4d3b773a62c2cf1607fc",
+      "expression": "normalizedFile . startsWith ( `${ scanRoot }/` )",
+      "count": 1
+    },
+    {
+      "file": "src/cli/root-policy.ts",
+      "rule": "absolute-equality",
+      "symbol": "discoverCodegraphLifecycleRoot",
+      "fingerprint": "94ce6a33c0e3a9697c071d1208dfb4f9ac106d7e1525ec5d2538b5939e96d109",
+      "expression": "candidate !== start",
+      "count": 1
+    },
+    {
+      "file": "src/cli/root-policy.ts",
+      "rule": "absolute-equality",
+      "symbol": "discoverCodegraphLifecycleRoot",
+      "fingerprint": "cec3a5c4d6d44aaed074275c1a120c03df53d1ca1784330fca0b16a3d3ddd550",
+      "expression": "candidate === start",
+      "count": 1
+    },
+    {
+      "file": "src/cli/root-policy.ts",
+      "rule": "direct-realpath",
+      "symbol": "discoverCodegraphLifecycleRoot",
+      "fingerprint": "1c966f0f3dcb4d488658bd4ab4461f387b9c528c6126153bda264feb90fc993a",
+      "expression": "fs . realpathSync . native ( start )",
+      "count": 1
+    },
+    {
+      "file": "src/cli/root-policy.ts",
+      "rule": "direct-realpath",
+      "symbol": "realpathForDiscovery",
+      "fingerprint": "bd56c1834001c741604e1960d0b2db4815ba48ba05c36b4d18e26fe3c2430e96",
+      "expression": "fs . realpathSync . native ( candidate )",
+      "count": 1
+    },
+    {
+      "file": "src/cli/root-policy.ts",
+      "rule": "path-case",
+      "symbol": "sameDiscoveryPath",
+      "fingerprint": "86a3165798555b00cd0590a705bbdd27042b6a2783dcee448e47170aa2e67e47",
+      "expression": "normalizedRight . toLowerCase ( )",
+      "count": 1
+    },
+    {
+      "file": "src/cli/root-policy.ts",
+      "rule": "path-case",
+      "symbol": "sameDiscoveryPath",
+      "fingerprint": "db30c092b6667a9fb1adf102a9e9ed8ad28a50ab3388080f319f840aad60fd65",
+      "expression": "normalizedLeft . toLowerCase ( )",
+      "count": 1
+    },
+    {
+      "file": "src/cli/server.ts",
+      "rule": "absolute-equality",
+      "symbol": "sameRoot",
+      "fingerprint": "87b9c86ea9104a2b931e5bea44b44ee21c88947fac6b916aa31628ed0edb4d6d",
+      "expression": "normalizeServerRoot ( left ) === normalizeServerRoot ( right )",
+      "count": 1
+    },
+    {
+      "file": "src/cli/server.ts",
+      "rule": "direct-realpath",
+      "symbol": "resolveServerStateDirectory",
+      "fingerprint": "3c68808f47e37a3c55d2f68b8d9c3b3240bd79e514a812a9a92d6636be0d7a9a",
+      "expression": "fs . realpath ( registryDirectory )",
+      "count": 2
+    },
+    {
+      "file": "src/cli/server.ts",
+      "rule": "direct-realpath",
+      "symbol": "resolveServerLifecycleCredentialPath",
+      "fingerprint": "cbde9c4887b5c6f75bbde882cb11967f56e113867ef63b42e4169977f46ecff6",
+      "expression": "fs . realpath ( credentialDirectory )",
+      "count": 1
+    },
+    {
+      "file": "src/cli/server.ts",
+      "rule": "direct-realpath",
+      "symbol": "resolveServerRoot",
+      "fingerprint": "f3c58a3f159b7ffa358115dd39377d9f2384ac5963984033f93fbb87f221f297",
+      "expression": "fs . realpath ( path . resolve ( root ) )",
+      "count": 1
+    },
+    {
+      "file": "src/cli/server.ts",
+      "rule": "path-case",
+      "symbol": "normalizeServerRoot",
+      "fingerprint": "ca8a0f0f3ac88211c1b9d1ccf48d0d87183edaf96652a3f22f0048a41af668ed",
+      "expression": "resolved . toLowerCase ( )",
+      "count": 1
+    },
+    {
+      "file": "src/cli/viewer.ts",
+      "rule": "direct-realpath",
+      "symbol": "resolveViewerOptions",
+      "fingerprint": "504c522b6ba26a334062659f59d0e14bf5fc8656d0e8e291471e2fae9738080b",
+      "expression": "fs . realpathSync . native ( lexicalRoot )",
+      "count": 1
+    },
+    {
+      "file": "src/cli/viewer.ts",
+      "rule": "direct-realpath",
+      "symbol": "resolveViewerOptions",
+      "fingerprint": "780b9051ad2d046905f9b3b294fc19710b9e5bbca7a35658e2f877f75425cd8b",
+      "expression": "fs . realpathSync . native ( path . join ( packageRoot , \"src\" , \"viewer\" ) )",
+      "count": 1
+    },
+    {
+      "file": "src/cli/viewer.ts",
+      "rule": "direct-realpath",
+      "symbol": "openGraphFile",
+      "fingerprint": "a80ac1c633578ef975eaa0dc218e71cf6e85f806fc657363ca4597ef1cfd4bd4",
+      "expression": "fs . realpathSync . native ( lexicalGraphPath )",
+      "count": 1
+    },
+    {
+      "file": "src/document-links/check.ts",
+      "rule": "direct-realpath",
+      "symbol": "checkMarkdownLinksInFiles::<anonymous>",
+      "fingerprint": "1cda2d82e35e9dce46fc3225d482c957bac2a217e55bea65e36477337af09be9",
+      "expression": "fsp . realpath ( absoluteFile )",
+      "count": 1
+    },
+    {
+      "file": "src/document-links/check.ts",
+      "rule": "direct-realpath",
+      "symbol": "checkMarkdownLinksInFiles",
+      "fingerprint": "4d168d72aa3c783b29a3a73408af22380694004305707effbc7af44238028004",
+      "expression": "fsp . realpath ( root )",
+      "count": 1
+    },
+    {
+      "file": "src/document-links/check.ts",
+      "rule": "direct-realpath",
+      "symbol": "readTargetStatus",
+      "fingerprint": "6cf50893d207c6d441bb854a332b28dc9c599039bcab5d316ae414e2aa8510fb",
+      "expression": "fsp . realpath ( target )",
+      "count": 1
+    },
+    {
+      "file": "src/document-links/check.ts",
+      "rule": "path-case",
+      "symbol": "recoverDisplayFileCasing::<anonymous>",
+      "fingerprint": "f58ef6eb6bbd25716bf77cb985236e27072270765c04177b779b8d8db1853b98",
+      "expression": "base . toLowerCase ( )",
+      "count": 1
+    },
+    {
+      "file": "src/drift/artifact.ts",
+      "rule": "absolute-equality",
+      "symbol": "assertArtifactChild",
+      "fingerprint": "9fae82d328944da6faeae62a466a01a992529e73a6e739e701ff2156f84d30a7",
+      "expression": "normalizedFile !== normalizedRoot",
+      "count": 1
+    },
+    {
+      "file": "src/drift/artifact.ts",
+      "rule": "manual-containment",
+      "symbol": "assertArtifactChild",
+      "fingerprint": "9939401af0508e8ebefc2c47adc6ec54f36174cf732bff875d02f90399a86e17",
+      "expression": "normalizedFile . startsWith ( `${ normalizedRoot }/` )",
+      "count": 1
+    },
+    {
+      "file": "src/duplicates/scoring.ts",
+      "rule": "absolute-equality",
+      "symbol": "hasLineOverlap",
+      "fingerprint": "5af37aa6f0fdccc5abcc5a065578af4eb650db4ef910d3e57f4236d6096969bf",
+      "expression": "left . absoluteFile !== right . absoluteFile",
+      "count": 1
+    },
+    {
+      "file": "src/duplicates/scoring.ts",
+      "rule": "absolute-equality",
+      "symbol": "isScorablePair",
+      "fingerprint": "b7efd2eea754234721c108d827b7ab82244270ffb0366fcf405e0b34193af524",
+      "expression": "left . absoluteFile === right . absoluteFile",
+      "count": 1
+    },
+    {
+      "file": "src/duplicates/scoring.ts",
+      "rule": "absolute-equality",
+      "symbol": "scorePair",
+      "fingerprint": "b81fec59b3c35789360bbf934b98c0c8868db130bbafaef72d842ffd1d3baca1",
+      "expression": "evidence . left . absoluteFile === evidence . right . absoluteFile",
+      "count": 1
+    },
+    {
+      "file": "src/duplicates/unit-cache.ts",
+      "rule": "manual-containment",
+      "symbol": "clearDuplicateUnitMemoryCacheForRoot",
+      "fingerprint": "c9d3f5653c85db69ad4854d1b0a68cd46dd42cc941d4eb981470753c124a2481",
+      "expression": "normalizedFile . startsWith ( `${ rootPrefix }/` )",
+      "count": 1
+    },
+    {
+      "file": "src/graphs/external/context.ts",
+      "rule": "absolute-equality",
+      "symbol": "nearestManifestAncestor",
+      "fingerprint": "a7a72a8c6a82cc85df766e23bf913750d6bf435e93aea23371a2cdb3f1d05faa",
+      "expression": "current === resolvedStop",
+      "count": 1
+    },
+    {
+      "file": "src/graphs/external/context.ts",
+      "rule": "absolute-equality",
+      "symbol": "declaredPackagesFromAncestors",
+      "fingerprint": "b86aa8ebb750628f2ca373bd82a1fe60d4f6e4b43c8f89f39e90b8606b985272",
+      "expression": "current === resolvedStop",
+      "count": 1
+    },
+    {
+      "file": "src/graphs/hotspots.ts",
+      "rule": "manual-containment",
+      "symbol": "isHotspotUnderRoots::<anonymous>",
+      "fingerprint": "b10935f1837929f4f451ac4b800ca84fc77ae00f9cbf1c045eac6d823f2e95c9",
+      "expression": "normalizedFile . startsWith ( `${ root }/` )",
+      "count": 1
+    },
+    {
+      "file": "src/graphs/symbol-graph-detailed.ts",
+      "rule": "by-file-key",
+      "symbol": "buildDetailedGraph::resolveMemberPathFromModule",
+      "fingerprint": "0720cd9b36c46c3051d554c57f04771e63123f6ed6e9bc8d72a42f0367ae040c",
+      "expression": "index . byFile . get ( fileKey )",
+      "count": 1
+    },
+    {
+      "file": "src/impact/analyzer.ts",
+      "rule": "by-file-key",
+      "symbol": "terraformImpactDependents::get",
+      "fingerprint": "a8eefcce1fd5017932b856913099215a882c1afe3265a5d1bd88cd3c4b373a4e",
+      "expression": "index . byFile . get ( fileKey )",
+      "count": 1
+    },
+    {
+      "file": "src/impact/report-suggestions.ts",
+      "rule": "path-case",
+      "symbol": "loadCoverageByFile",
+      "fingerprint": "23a058ccc377a9d8c8ba8862165ff0d7fc5602d909e760ca7f74de3de1365a35",
+      "expression": "abs . toLowerCase ( )",
+      "count": 1
+    },
+    {
+      "file": "src/impact/report-suggestions.ts",
+      "rule": "path-case",
+      "symbol": "classifyConfigImpact",
+      "fingerprint": "453d915681aae7d82daa8e7a832f8ca81aeb5721f8ed22513004433c468cafe6",
+      "expression": "change . path . toLowerCase ( )",
+      "count": 1
+    },
+    {
+      "file": "src/indexer/build-cache/detailed-graph-snapshot.ts",
+      "rule": "raw-path-key",
+      "symbol": "FileTableWriter::entry",
+      "fingerprint": "5a8c676a9c30de37d088c6fe1a7c29a4e178474f5cfc4abd0aeeb2863f237450",
+      "expression": "this . entriesByFile . get ( file )",
+      "count": 1
+    },
+    {
+      "file": "src/indexer/build-cache/detailed-graph-snapshot.ts",
+      "rule": "raw-path-key",
+      "symbol": "FileTableWriter::entry",
+      "fingerprint": "6d208f2a038934c4372fc0c1be947fee21036140fcb092d6aac7a7dbf92ff0f1",
+      "expression": "this . indexByRelative . set ( relative , index )",
+      "count": 1
+    },
+    {
+      "file": "src/indexer/build-cache/detailed-graph-snapshot.ts",
+      "rule": "raw-path-key",
+      "symbol": "FileTableWriter::entry",
+      "fingerprint": "78cddc5d3857369ef03f37f58d25e47f4940c9493b42284e7162fdf1381de041",
+      "expression": "this . indexByRelative . get ( relative )",
+      "count": 1
+    },
+    {
+      "file": "src/indexer/build-cache/detailed-graph-snapshot.ts",
+      "rule": "raw-path-key",
+      "symbol": "FileTableWriter::entry",
+      "fingerprint": "e55e1ea43662a0491382ed41e5bd97de264dcbb3b70f7eea5a42f0c103cd0d56",
+      "expression": "this . entriesByFile . set ( file , created )",
+      "count": 1
+    },
+    {
+      "file": "src/indexer/build-cache/json-candidates.ts",
+      "rule": "raw-path-key",
+      "symbol": "inspectJsonCandidates::<anonymous>",
+      "fingerprint": "10e853940af5a46b188dbf6093c752545ebca432925f7586c49d6519e9948ffa",
+      "expression": "changedImporters . add ( normalizePath ( path . resolve ( projectRoot , importer ) ) )",
+      "count": 1
+    },
+    {
+      "file": "src/indexer/build-cache/json-candidates.ts",
+      "rule": "raw-path-key",
+      "symbol": "updateJsonCandidates",
+      "fingerprint": "1409f4934308c96e925b04d8c1489d234fb9ba6f18a1d543e7f920c8683232a9",
+      "expression": "row . importers . add ( importer )",
+      "count": 1
+    },
+    {
+      "file": "src/indexer/build-cache/json-candidates.ts",
+      "rule": "raw-path-key",
+      "symbol": "candidatesForFile::addSpecifier",
+      "fingerprint": "7c4ff528bb0a93bbd6d580afee90db2fcf93be4009f85b9a7e485290ebb01393",
+      "expression": "candidates . set ( relative , undefined )",
+      "count": 1
+    },
+    {
+      "file": "src/indexer/build-cache/json-candidates.ts",
+      "rule": "raw-path-key",
+      "symbol": "candidatesForFile::addSpecifier",
+      "fingerprint": "e86976b2f4d997673a35f07b6083721c57d5fba14df6dd06ffc96dadfa835109",
+      "expression": "candidates . has ( relative )",
+      "count": 1
+    },
+    {
+      "file": "src/indexer/build-cache/json-candidates.ts",
+      "rule": "raw-path-key",
+      "symbol": "candidatesForFile::addSpecifier",
+      "fingerprint": "ea5fae3d452e2acf64f90da62741ca53280dd4ed8c30b26652bca6d544eed263",
+      "expression": "candidates . set ( relative , ( candidates . get ( relative ) ?? false ) || isResolved )",
+      "count": 1
+    },
+    {
+      "file": "src/indexer/build-cache/json-candidates.ts",
+      "rule": "raw-path-key",
+      "symbol": "candidatesForFile::addSpecifier",
+      "fingerprint": "f30ab4e87052d225b0399a698fbbce7944ad9dca6ba341c5793301d89cf9a262",
+      "expression": "candidates . get ( relative )",
+      "count": 1
+    },
+    {
+      "file": "src/indexer/build-cache/location.ts",
+      "rule": "raw-path-key",
+      "symbol": "findRepositoryAnchor",
+      "fingerprint": "9a12dd2f9db7d22f0e104ba62d4b80f5f810f04d1486bdca4ccf5857966cce83",
+      "expression": "memo ?. get ( start )",
+      "count": 1
+    },
+    {
+      "file": "src/indexer/build-cache/location.ts",
+      "rule": "raw-path-key",
+      "symbol": "findRepositoryAnchor",
+      "fingerprint": "c3af60e330afb3f003ebd922e3b72c81b43ce1fc8a8ba2b41621954fda248ad1",
+      "expression": "memo ?. set ( start , resolution )",
+      "count": 1
+    },
+    {
+      "file": "src/indexer/build-cache/manifest.ts",
+      "rule": "direct-realpath",
+      "symbol": "normalizeIndexedFileInputsWithinRoot",
+      "fingerprint": "686f3aaef095f4bdbb9c798ecb143325f31d5163cd73efac42fcac782928df27",
+      "expression": "fsp . realpath ( projectRoot )",
+      "count": 1
+    },
+    {
+      "file": "src/indexer/build-cache/manifest.ts",
+      "rule": "path-case",
+      "symbol": "hashConfigInputs",
+      "fingerprint": "a6ff5c7646a59fc302e58f82568cee033fff1fb5d3bcd23ac972b5b430f46529",
+      "expression": "file . toLowerCase ( )",
+      "count": 1
+    },
+    {
+      "file": "src/indexer/build-cache/manifest.ts",
+      "rule": "raw-path-key",
+      "symbol": "verifyManifestEntries",
+      "fingerprint": "304c375527595f023f5cca58fc0c4adf3069604fe0a9ee60984edc46c26ad81c",
+      "expression": "entries [ file ]",
+      "count": 1
+    },
+    {
+      "file": "src/indexer/build-cache/manifest.ts",
+      "rule": "raw-path-key",
+      "symbol": "verifyManifestEntries",
+      "fingerprint": "98f15480a575ea3b9ceb91445e8dae4b1c845f070b3be8ea95afda975572acf6",
+      "expression": "gitSigMap . get ( file )",
+      "count": 1
+    },
+    {
+      "file": "src/indexer/build-cache/manifest.ts",
+      "rule": "raw-path-key",
+      "symbol": "sanitizeManifestEntriesForRoot",
+      "fingerprint": "9c9382cf206c7a1342701d54f6b5a71eac367fa71914331a8b92e72af6a1b8ca",
+      "expression": "sanitizedEntries [ file ]",
+      "count": 1
+    },
+    {
+      "file": "src/indexer/build-cache/manifest.ts",
+      "rule": "raw-path-key",
+      "symbol": "collectWorkspaceManifestDependencyEdges",
+      "fingerprint": "9f9d366cefa9d0ec5f10835fe7e6902d471239fce47ccb1c53571417613c3bce",
+      "expression": "parsedByPath . set ( manifestPath , parsed )",
+      "count": 1
+    },
+    {
+      "file": "src/indexer/build-cache/memory-row-cache.ts",
+      "rule": "raw-path-key",
+      "symbol": "RootBucketedLru::clearRoot",
+      "fingerprint": "06c967050e0c5e166d0299dee0d20e424f3e08a99f5fc827edf12498aece5d2e",
+      "expression": "this . buckets . get ( root )",
+      "count": 1
+    },
+    {
+      "file": "src/indexer/build-cache/memory-row-cache.ts",
+      "rule": "raw-path-key",
+      "symbol": "RootBucketedLru::touch",
+      "fingerprint": "33f4fb3b6a5bcba11fe2ba5672dbed81dd7816605ca4fe4cdd563bdc11f15efc",
+      "expression": "this . buckets . get ( row . root )",
+      "count": 1
+    },
+    {
+      "file": "src/indexer/build-cache/memory-row-cache.ts",
+      "rule": "raw-path-key",
+      "symbol": "RootBucketedLru::files",
+      "fingerprint": "4929cf1ce6965f9623986221b2b61558cf0e696eff2d202ca8a0443af11da932",
+      "expression": "this . buckets . get ( root )",
+      "count": 1
+    },
+    {
+      "file": "src/indexer/build-cache/memory-row-cache.ts",
+      "rule": "raw-path-key",
+      "symbol": "RootBucketedLru::set",
+      "fingerprint": "5394a67b096f7f88a5ab807132d0949683e5c652a3758484965b727638b0d695",
+      "expression": "this . buckets . get ( row . root )",
+      "count": 1
+    },
+    {
+      "file": "src/indexer/build-cache/memory-row-cache.ts",
+      "rule": "raw-path-key",
+      "symbol": "RootBucketedLru::remove",
+      "fingerprint": "66661859664a6c7241027fcfa4d6e5030cc21fcedec3e9aa5b597f24b489bd8e",
+      "expression": "this . buckets . get ( row . root )",
+      "count": 1
+    },
+    {
+      "file": "src/indexer/build-cache/memory-row-cache.ts",
+      "rule": "raw-path-key",
+      "symbol": "RootBucketedLru::peek",
+      "fingerprint": "93d197ea768270dfd58474e545d45f263172fd59e3f6cc0ae6f0f9456c9b0d0f",
+      "expression": "this . buckets . get ( root ) ?. get ( file )",
+      "count": 1
+    },
+    {
+      "file": "src/indexer/build-cache/memory-row-cache.ts",
+      "rule": "raw-path-key",
+      "symbol": "RootBucketedLru::peek",
+      "fingerprint": "a3dd2d3b9cf84dde372e0537b6267407aede84ed850bea7c1bab9e5fbccbbcb5",
+      "expression": "this . buckets . get ( root )",
+      "count": 1
+    },
+    {
+      "file": "src/indexer/build-cache/memory-row-cache.ts",
+      "rule": "raw-path-key",
+      "symbol": "RootBucketedLru::remove",
+      "fingerprint": "b888d7ddd7ab9e6103d358080f31e158c593ffc17d4f2d00e66f461d75e3f50f",
+      "expression": "bucket . delete ( row . file )",
+      "count": 1
+    },
+    {
+      "file": "src/indexer/build-cache/memory-row-cache.ts",
+      "rule": "raw-path-key",
+      "symbol": "RootBucketedLru::touch",
+      "fingerprint": "beb4764f63c7e18b4c56057756a909ca4a4ecfd5a60cbc2260019efd57ae8e57",
+      "expression": "bucket . set ( row . file , row )",
+      "count": 1
+    },
+    {
+      "file": "src/indexer/build-cache/memory-row-cache.ts",
+      "rule": "raw-path-key",
+      "symbol": "RootBucketedLru::clearRoot",
+      "fingerprint": "d762d219b88f5c2bae72f8cf024339acd6f5a4cd33f3d37cadf8721f30e4babd",
+      "expression": "this . buckets . delete ( root )",
+      "count": 1
+    },
+    {
+      "file": "src/indexer/build-cache/memory-row-cache.ts",
+      "rule": "raw-path-key",
+      "symbol": "RootBucketedLru::set",
+      "fingerprint": "daee5e337df7d8265fee1ee853f7b006df3345eff733c6acbc6a44388caf79be",
+      "expression": "this . buckets . set ( row . root , bucket )",
+      "count": 1
+    },
+    {
+      "file": "src/indexer/build-cache/memory-row-cache.ts",
+      "rule": "raw-path-key",
+      "symbol": "RootBucketedLru::remove",
+      "fingerprint": "dba3965560f705609c24d2ff7018327ea878f9613a7b387d80a74f6d2c015b15",
+      "expression": "this . buckets . delete ( row . root )",
+      "count": 1
+    },
+    {
+      "file": "src/indexer/build-cache/memory-row-cache.ts",
+      "rule": "raw-path-key",
+      "symbol": "RootBucketedLru::touch",
+      "fingerprint": "ddadff786d3f2baaf432dcb7a7e4d1a25e994efbfb2f978d08e04e6acd441744",
+      "expression": "bucket . delete ( row . file )",
+      "count": 1
+    },
+    {
+      "file": "src/indexer/build-cache/memory-row-cache.ts",
+      "rule": "raw-path-key",
+      "symbol": "RootBucketedLru::set",
+      "fingerprint": "f736ca2b54aa2428f0e7da2848cd7e4e182106946aed1634e1c6b424df46b0b8",
+      "expression": "bucket . set ( row . file , row )",
+      "count": 1
+    },
+    {
+      "file": "src/indexer/build-cache/module-cache.ts",
+      "rule": "raw-path-key",
+      "symbol": "memoryCacheLostPayloads",
+      "fingerprint": "2cf3b2fc640b0450d86120e8ae38154685e03e5161af9ebed522f283c683e4f9",
+      "expression": "rootsWithEvictedPayloads . has ( normalizePath ( projectRoot ) )",
+      "count": 1
+    },
+    {
+      "file": "src/indexer/build-cache/module-cache.ts",
+      "rule": "raw-path-key",
+      "symbol": "writeModulesToCache",
+      "fingerprint": "353afaa2372b27a136d07fca373980185aa2348ab74a5faf77398317a90810b3",
+      "expression": "bloomFilters ?. get ( write . file )",
+      "count": 1
+    },
+    {
+      "file": "src/indexer/build-cache/module-cache.ts",
+      "rule": "raw-path-key",
+      "symbol": "clearMemoryCacheForProject",
+      "fingerprint": "4d4777f283e816e7291a9c576fcae72dab6a30ee8a719a06fe07254dc95a7d83",
+      "expression": "rootsWithEvictedPayloads . delete ( normalizePath ( projectRoot ) )",
+      "count": 1
+    },
+    {
+      "file": "src/indexer/build-cache/module-cache.ts",
+      "rule": "raw-path-key",
+      "symbol": "getDiskModuleCache",
+      "fingerprint": "6de7abf1bebd005a21a9570da65f43c2dff84cf0d3e1813166d6b35fb7990cbc",
+      "expression": "diskModuleCaches . set ( dbPath , cache )",
+      "count": 1
+    },
+    {
+      "file": "src/indexer/build-cache/module-cache.ts",
+      "rule": "raw-path-key",
+      "symbol": "settleMemoryCacheEvictions",
+      "fingerprint": "89c4d17d6c40604de6c2a4d13e3009bdc85b5e75da6cf1283cc563cabfc05eae",
+      "expression": "rootsWithEvictedPayloads . delete ( root )",
+      "count": 1
+    },
+    {
+      "file": "src/indexer/build-cache/module-cache.ts",
+      "rule": "raw-path-key",
+      "symbol": "closeDiskCacheDatabase",
+      "fingerprint": "b91c7ca7060c69264c20aed6701616b92081fd5edd616ea051dd8fac950e9b1e",
+      "expression": "diskModuleCaches . get ( dbPath )",
+      "count": 1
+    },
+    {
+      "file": "src/indexer/build-cache/module-cache.ts",
+      "rule": "raw-path-key",
+      "symbol": "settleMemoryCacheEvictions",
+      "fingerprint": "d9d283c3cac9131b4c95c6e50f35493b1c3e8c6cddccbdcc196935453a348f49",
+      "expression": "rootsWithEvictedPayloads . get ( root )",
+      "count": 1
+    },
+    {
+      "file": "src/indexer/build-cache/module-cache.ts",
+      "rule": "raw-path-key",
+      "symbol": "writeModulesToCache",
+      "fingerprint": "e542acb6a283ce37675137ed17741b2d1b8394a858b5330eb3d27e7217e4c8a1",
+      "expression": "rootsWithEvictedPayloads . set ( evicted . root , ++ memoryEvictionSerial )",
+      "count": 1
+    },
+    {
+      "file": "src/indexer/build-cache/module-cache.ts",
+      "rule": "raw-path-key",
+      "symbol": "getDiskModuleCache",
+      "fingerprint": "e75f3acebdb9efc6daade0a9862fcc5d6aaa0516930721a8d0ccae5e03724f36",
+      "expression": "diskModuleCaches . get ( dbPath )",
+      "count": 1
+    },
+    {
+      "file": "src/indexer/build-cache/module-cache.ts",
+      "rule": "raw-path-key",
+      "symbol": "listDiskCachedModuleFiles",
+      "fingerprint": "e79459b57480a3452d5bdf47dd70ef08d56fe29561e2ce88a2216b256746f4fc",
+      "expression": "new Set ( rows . map ( ( row ) => row . file ) )",
+      "count": 1
+    },
+    {
+      "file": "src/indexer/build-cache/module-cache.ts",
+      "rule": "raw-path-key",
+      "symbol": "closeDiskCacheDatabase",
+      "fingerprint": "e910fc119e6c77722676d38027f9978f83108f69f60f1e4220fb795718406213",
+      "expression": "diskModuleCaches . delete ( dbPath )",
+      "count": 1
+    },
+    {
+      "file": "src/indexer/build-cache/project-snapshot.ts",
+      "rule": "raw-path-key",
+      "symbol": "writeProjectIndexSnapshot",
+      "fingerprint": "1466786d2288b35e98ce504ab4555c7372d134c08a836aad8b14b23cadf906e2",
+      "expression": "setBoundedSnapshotCache ( parsedSnapshotCache , snapshotPath , { identity , compressed , payload } )",
+      "count": 1
+    },
+    {
+      "file": "src/indexer/build-cache/project-snapshot.ts",
+      "rule": "raw-path-key",
+      "symbol": "transformCachedProjectSnapshotModules",
+      "fingerprint": "361799efe4687165f7852615f6430ed0b36f17ea807123a2012ac37cde571f03",
+      "expression": "setBoundedSnapshotCache ( transformedSnapshotModulesCache , snapshotPath , cached )",
+      "count": 1
+    },
+    {
+      "file": "src/indexer/build-cache/project-snapshot.ts",
+      "rule": "raw-path-key",
+      "symbol": "createPersistedBloomFilters::get",
+      "fingerprint": "3e1decaa8ab9263ee3ab06353ae8ff396fb0bb1d46f2f61fa8282139c8a59f2f",
+      "expression": "filters . get ( file )",
+      "count": 1
+    },
+    {
+      "file": "src/indexer/build-cache/project-snapshot.ts",
+      "rule": "raw-path-key",
+      "symbol": "isListedFile",
+      "fingerprint": "3efb60093737032257cb74ed53591deebaae0981fd1896ebfec1a69fa30e18aa",
+      "expression": "listed . entries . has ( file )",
+      "count": 1
+    },
+    {
+      "file": "src/indexer/build-cache/project-snapshot.ts",
+      "rule": "raw-path-key",
+      "symbol": "snapshotRowSignatures::signatureOf",
+      "fingerprint": "3f3af79ca1ac975a9a652a24cc85fadcad417c7d1afaa5ceb701283cde28a9e4",
+      "expression": "fileSignatures [ file ]",
+      "count": 1
+    },
+    {
+      "file": "src/indexer/build-cache/project-snapshot.ts",
+      "rule": "raw-path-key",
+      "symbol": "collectSnapshotModules",
+      "fingerprint": "494e2da189885f32838b2255f54858a5f4e43b33e9e141539e4d6779d9608031",
+      "expression": "hydratedSnapshotModulesCache . get ( snapshotPath )",
+      "count": 1
+    },
+    {
+      "file": "src/indexer/build-cache/project-snapshot.ts",
+      "rule": "raw-path-key",
+      "symbol": "writeProjectIndexSnapshot",
+      "fingerprint": "4c088b0912c91ac25f3b975f602b7478afb1f1de22d741817385979b5802efed",
+      "expression": "hydratedSnapshotModulesCache . delete ( snapshotPath )",
+      "count": 1
+    },
+    {
+      "file": "src/indexer/build-cache/project-snapshot.ts",
+      "rule": "raw-path-key",
+      "symbol": "collectSnapshotModules",
+      "fingerprint": "4fbf73928d2dc502920632e79eec2ffc75a9eab2371f5e9fbd4d5dd8d7963f73",
+      "expression": "setBoundedSnapshotCache ( hydratedSnapshotModulesCache , snapshotPath , { identity , root : projectRoot , rowEnvironment : rowEnvironment . options , modules , ",
+      "count": 1
+    },
+    {
+      "file": "src/indexer/build-cache/project-snapshot.ts",
+      "rule": "raw-path-key",
+      "symbol": "writeProjectIndexSnapshot",
+      "fingerprint": "630083225df75b0ce72ae3160a13be985d187fdd9637b95ca46064afae7f5afd",
+      "expression": "setBoundedSnapshotCache ( parsedSnapshotCache , bloomPath , { identity : bloomIdentity , compressed : bloomCompressed , payload : bloomPayload , } )",
+      "count": 1
+    },
+    {
+      "file": "src/indexer/build-cache/project-snapshot.ts",
+      "rule": "raw-path-key",
+      "symbol": "collectSnapshotModules",
+      "fingerprint": "69927a307b32e81b24fef29fe05fe34ae4610b32870c0dc5b9cf55382141a007",
+      "expression": "setBoundedSnapshotCache ( hydratedSnapshotModulesCache , snapshotPath , cached )",
+      "count": 1
+    },
+    {
+      "file": "src/indexer/build-cache/project-snapshot.ts",
+      "rule": "raw-path-key",
+      "symbol": "deserializeBloomFilterCache",
+      "fingerprint": "78a71504cc402c5a15d7fa41b4f480271543dc2d4a0745a0729b1c40c9988767",
+      "expression": "cache . set ( absoluteFile , BloomFilter . fromBuffer ( Buffer . from ( filter . bitsBase64 , \"base64\" ) , filter . size , filter . hashCount , filter . itemCou",
+      "count": 1
+    },
+    {
+      "file": "src/indexer/build-cache/project-snapshot.ts",
+      "rule": "raw-path-key",
+      "symbol": "writeProjectIndexSnapshot",
+      "fingerprint": "8f0301ff0391627ff68b4b5a18c3181bb3629bd5ad1cc275dc83ad9d8f26f779",
+      "expression": "transformedSnapshotModulesCache . delete ( snapshotPath )",
+      "count": 1
+    },
+    {
+      "file": "src/indexer/build-cache/project-snapshot.ts",
+      "rule": "raw-path-key",
+      "symbol": "transformCachedProjectSnapshot",
+      "fingerprint": "ac242628e60193ceda46a06e1fb7c5dbbe4d79793cb7f8c93857890561322e1e",
+      "expression": "setBoundedSnapshotCache ( transformedSnapshotCache , snapshotPath , cached )",
+      "count": 1
+    },
+    {
+      "file": "src/indexer/build-cache/project-snapshot.ts",
+      "rule": "raw-path-key",
+      "symbol": "readParsedSnapshot",
+      "fingerprint": "b0af894d550463d5ece827e9e1736f60fc52a70d38d682a1cd3b16f8b40dcfe3",
+      "expression": "parsedSnapshotCache . delete ( snapshotPath )",
+      "count": 1
+    },
+    {
+      "file": "src/indexer/build-cache/project-snapshot.ts",
+      "rule": "raw-path-key",
+      "symbol": "transformCachedProjectSnapshotModules",
+      "fingerprint": "b14fa10dc60552e065c13fcdcad6363fb0e2aefd3ee8d974378bf8c2c71da780",
+      "expression": "setBoundedSnapshotCache ( transformedSnapshotModulesCache , snapshotPath , { identity , root : projectRoot , payload : immutablePayload , } )",
+      "count": 1
+    },
+    {
+      "file": "src/indexer/build-cache/project-snapshot.ts",
+      "rule": "raw-path-key",
+      "symbol": "readParsedSnapshot",
+      "fingerprint": "b56fd60b3c67996060adfecef439886911e1b4425b4e1271903fe0e3cf04c9f6",
+      "expression": "parsedSnapshotCache . get ( snapshotPath )",
+      "count": 1
+    },
+    {
+      "file": "src/indexer/build-cache/project-snapshot.ts",
+      "rule": "raw-path-key",
+      "symbol": "orderSnapshotModules",
+      "fingerprint": "c3aa48b94986c0c24164e715792223f9247e6e8131b79a40c03f348fbb7012eb",
+      "expression": "hydratedSnapshotModulesCache . get ( snapshotPath )",
+      "count": 1
+    },
+    {
+      "file": "src/indexer/build-cache/project-snapshot.ts",
+      "rule": "raw-path-key",
+      "symbol": "transformCachedProjectSnapshotModules",
+      "fingerprint": "c79be72a885421e820fa48575b975f25d067ebe871b81214cea6d9ca94e8e281",
+      "expression": "transformedSnapshotModulesCache . get ( snapshotPath )",
+      "count": 1
+    },
+    {
+      "file": "src/indexer/build-cache/project-snapshot.ts",
+      "rule": "raw-path-key",
+      "symbol": "writeProjectIndexSnapshot",
+      "fingerprint": "c84aef86b7fd19ca330fea43180b8bafa09ff41e6720ee632e50c73f5ff0a7e8",
+      "expression": "transformedSnapshotCache . delete ( snapshotPath )",
+      "count": 1
+    },
+    {
+      "file": "src/indexer/build-cache/project-snapshot.ts",
+      "rule": "raw-path-key",
+      "symbol": "transformCachedProjectSnapshot",
+      "fingerprint": "cfa5b257f6f07b193357fb93149d1c2ac324de902e4088dc2f3482351c43b553",
+      "expression": "setBoundedSnapshotCache ( transformedSnapshotCache , snapshotPath , { identity , root : projectRoot , payload : immutablePayload , } )",
+      "count": 1
+    },
+    {
+      "file": "src/indexer/build-cache/project-snapshot.ts",
+      "rule": "raw-path-key",
+      "symbol": "readParsedSnapshot",
+      "fingerprint": "da8f1bff033d5fe9436c86e4ee68ae26e478261b9812ac7bde578c73bc4f722e",
+      "expression": "setBoundedSnapshotCache ( parsedSnapshotCache , snapshotPath , cached )",
+      "count": 1
+    },
+    {
+      "file": "src/indexer/build-cache/project-snapshot.ts",
+      "rule": "raw-path-key",
+      "symbol": "transformCachedProjectSnapshot",
+      "fingerprint": "e12f4de3cc279168b6fd3008ff0a4bb8b460e03b4e08c40bc139ea407e750b16",
+      "expression": "transformedSnapshotCache . get ( snapshotPath )",
+      "count": 1
+    },
+    {
+      "file": "src/indexer/build-cache/project-snapshot.ts",
+      "rule": "raw-path-key",
+      "symbol": "readParsedSnapshot",
+      "fingerprint": "e2be7bc363601ad9469a2fff1845ae4b24eb1ce6cd6663b96e1f1e9a11eec2e5",
+      "expression": "setBoundedSnapshotCache ( parsedSnapshotCache , snapshotPath , entry )",
+      "count": 1
+    },
+    {
+      "file": "src/indexer/build-cache/resolver-environment.ts",
+      "rule": "absolute-equality",
+      "symbol": "nodeModulesRootCandidates",
+      "fingerprint": "3afaf6833769608e44627ecb2a1ddcf07234cbc15c965225e7062119c4900b06",
+      "expression": "path . resolve ( directory ) === path . resolve ( projectRoot )",
+      "count": 1
+    },
+    {
+      "file": "src/indexer/build-cache/resolver-environment.ts",
+      "rule": "absolute-equality",
+      "symbol": "cargoManifestInputs",
+      "fingerprint": "a8d31355eef8a68802894a017d70867e8129a52d7bf5ce8758a159c474dc4d93",
+      "expression": "path . resolve ( directory ) === path . resolve ( projectRoot )",
+      "count": 1
+    },
+    {
+      "file": "src/indexer/build-cache/resolver-environment.ts",
+      "rule": "path-case",
+      "symbol": "computeResolverEnvironmentFingerprint::<anonymous>",
+      "fingerprint": "28898fbff3de78dbacebf90465a1dc89e9d7261d1037cb980421994046489d95",
+      "expression": "file . toLowerCase ( )",
+      "count": 1
+    },
+    {
+      "file": "src/indexer/build-cache/resolver-environment.ts",
+      "rule": "raw-path-key",
+      "symbol": "computeResolverEnvironmentFingerprint",
+      "fingerprint": "1cb55b5f1623a7f7eec196aa13da6ea922e0a0f259e77d5e2444ef015f9383c4",
+      "expression": "effectiveConfigs . set ( configFile , JSON . stringify ( [ configFile , normalizedRelativePath ( projectRoot , config . baseUrl ) , config . paths ] ) , )",
+      "count": 1
+    },
+    {
+      "file": "src/indexer/build-cache/resolver-environment.ts",
+      "rule": "raw-path-key",
+      "symbol": "cargoManifestInputs",
+      "fingerprint": "3006f6ed907a433bf2153a73d5940465e22d546064ee04105ea2b582368dd248",
+      "expression": "visited . add ( directory )",
+      "count": 1
+    },
+    {
+      "file": "src/indexer/build-cache/resolver-environment.ts",
+      "rule": "raw-path-key",
+      "symbol": "recordAddedFileConfigInputs",
+      "fingerprint": "3ac0df40222ea25d8aae2cf732e199dfa9efe4ce9ca8b2a970e1b916dfddd747",
+      "expression": "new Set ( [ ... into . readFiles , ... into . absentFiles ] )",
+      "count": 1
+    },
+    {
+      "file": "src/indexer/build-cache/resolver-environment.ts",
+      "rule": "raw-path-key",
+      "symbol": "computeResolverEnvironmentFingerprint",
+      "fingerprint": "5a070463f1a0bd8d8e399ae031e82fd9da9e43b77a35882a78b8445bffc51144",
+      "expression": "effectiveConfigs . has ( configFile )",
+      "count": 1
+    },
+    {
+      "file": "src/indexer/build-cache/resolver-environment.ts",
+      "rule": "raw-path-key",
+      "symbol": "cargoManifestInputs",
+      "fingerprint": "771563ee3fe3e176965e1df6e222a33753b8a32da37fccb94c180408aea57aef",
+      "expression": "manifests . add ( path . join ( directory , manifestName ) )",
+      "count": 1
+    },
+    {
+      "file": "src/indexer/build-cache/resolver-environment.ts",
+      "rule": "raw-path-key",
+      "symbol": "recordConfigInputs",
+      "fingerprint": "79e54abd523876642ccc9d53cc85935c79119bff920a1066c6590bfe1a7a82cc",
+      "expression": "absentFiles . add ( file )",
+      "count": 1
+    },
+    {
+      "file": "src/indexer/build-cache/resolver-environment.ts",
+      "rule": "raw-path-key",
+      "symbol": "cargoManifestInputs",
+      "fingerprint": "8d03baf1ab7b5f112a1a189ecd79e9f68716e26d46bc6cc404a7a557760bb54d",
+      "expression": "visited . has ( directory )",
+      "count": 1
+    },
+    {
+      "file": "src/indexer/build-cache/resolver-environment.ts",
+      "rule": "raw-path-key",
+      "symbol": "recordAddedFileConfigInputs::<anonymous>::<anonymous>",
+      "fingerprint": "919ac66d02b372f368a8eb0ffa95c27d1ff0099c2a31b1ea7f8fd00ab7c18c29",
+      "expression": "recorded . has ( file )",
+      "count": 1
+    },
+    {
+      "file": "src/indexer/build-cache/resolver-environment.ts",
+      "rule": "raw-path-key",
+      "symbol": "recordConfigInputs::<anonymous>",
+      "fingerprint": "92b3711e719beff4a1832bd062ea33bb76d563c99406ca7314421b232d059abc",
+      "expression": "reads . set ( file , { digest : files . readDigests [ index ] ?? \"\" , signature : files . readSignatures [ index ] } )",
+      "count": 1
+    },
+    {
+      "file": "src/indexer/build-cache/resolver-environment.ts",
+      "rule": "raw-path-key",
+      "symbol": "nodeModulesRootCandidates",
+      "fingerprint": "b2745a13531e816b9e50dfda3e4ac08513872cca555134022432ff0e4838f055",
+      "expression": "candidates . add ( path . join ( directory , \"node_modules\" ) )",
+      "count": 1
+    },
+    {
+      "file": "src/indexer/build-cache/resolver-environment.ts",
+      "rule": "raw-path-key",
+      "symbol": "resolutionConfigDirectories",
+      "fingerprint": "c20d9c645c2abf0c2405291a37a278f864937af96f0d60d866252f2cf54ab1da",
+      "expression": "directories . set ( path . dirname ( file ) , file )",
+      "count": 1
+    },
+    {
+      "file": "src/indexer/build-cache/resolver-environment.ts",
+      "rule": "raw-path-key",
+      "symbol": "nodeModulesRootCandidates",
+      "fingerprint": "f0fd4bc9a7b42ae629d273becf1d8c0d62782ab2b791e7e1cefce98e2d204fff",
+      "expression": "candidates . add ( path . join ( projectRoot , \"node_modules\" ) )",
+      "count": 1
+    },
+    {
+      "file": "src/indexer/build-cache/resolver-environment.ts",
+      "rule": "raw-path-key",
+      "symbol": "recordConfigInputs::<anonymous>",
+      "fingerprint": "f3d33dc756598a6264d131af613919b1c42de040dbf487a7d83e2d96d4f4d43c",
+      "expression": "reads . has ( file )",
+      "count": 1
+    },
+    {
+      "file": "src/indexer/build-cache/scope-manifests.ts",
+      "rule": "raw-path-key",
+      "symbol": "isScopeManifest",
+      "fingerprint": "0e7398c7f3fc5479d7ee2d912cc4c50fa3bf45482d1c264cbecdf635072a7b0b",
+      "expression": "SCOPE_MANIFEST_NAMES . has ( path . basename ( file ) )",
+      "count": 1
+    },
+    {
+      "file": "src/indexer/build-cache/scope-manifests.ts",
+      "rule": "raw-path-key",
+      "symbol": "createScopeManifests::identity",
+      "fingerprint": "1a1af54b3d24c3a955a166ee7f5b90dee04660b8cd31aab08778a130180e565b",
+      "expression": "byDirectory . get ( directoryKey )",
+      "count": 1
+    },
+    {
+      "file": "src/indexer/build-cache/scope-manifests.ts",
+      "rule": "raw-path-key",
+      "symbol": "createScopeManifests::affectedScopes",
+      "fingerprint": "1bd9af59882bf8d2c81649c199b6f3e119f0720084c0310a6f8cb1dcea2e98cb",
+      "expression": "( lookups ( ) . listed . in ( directory , [ name ] ) . length ? entry . added : entry . deleted ) . add ( name )",
+      "count": 1
+    },
+    {
+      "file": "src/indexer/build-cache/scope-manifests.ts",
+      "rule": "raw-path-key",
+      "symbol": "listedScopeManifests",
+      "fingerprint": "3a8b308e06c2bd803323d2a9c2b7e7d329b9906736da870b587f2fdac9bd06a9",
+      "expression": "SCOPE_MANIFEST_NAMES . has ( path . basename ( file ) )",
+      "count": 1
+    },
+    {
+      "file": "src/indexer/build-cache/scope-manifests.ts",
+      "rule": "raw-path-key",
+      "symbol": "listedManifestsAmong",
+      "fingerprint": "4702cb40a107c45c08fb794a1a7437f95090496d4f4e58464468c231ca5fe9bc",
+      "expression": "names . set ( name , file )",
+      "count": 1
+    },
+    {
+      "file": "src/indexer/build-cache/scope-manifests.ts",
+      "rule": "raw-path-key",
+      "symbol": "nearestManifestDirectories::<anonymous>",
+      "fingerprint": "5174ce90fe8b3d64687c45d03e7069a5a8ad84d78219aec8133bf6220695c7f8",
+      "expression": "memo . get ( key )",
+      "count": 1
+    },
+    {
+      "file": "src/indexer/build-cache/scope-manifests.ts",
+      "rule": "raw-path-key",
+      "symbol": "createScopeManifests::describeGoverning",
+      "fingerprint": "6052bfffd7ad7990fde15b68d5f25cac18c77b5545371e17d3ee2bbad33623bb",
+      "expression": "byGoverning . set ( governingKey , description )",
+      "count": 1
+    },
+    {
+      "file": "src/indexer/build-cache/scope-manifests.ts",
+      "rule": "raw-path-key",
+      "symbol": "listedManifestsAmong",
+      "fingerprint": "6facda2719c85c8fb7f311e945e91ad1d54082900097ce06d2bff17cd88c4b5e",
+      "expression": "names . has ( name )",
+      "count": 1
+    },
+    {
+      "file": "src/indexer/build-cache/scope-manifests.ts",
+      "rule": "raw-path-key",
+      "symbol": "createScopeManifests::describeGoverning",
+      "fingerprint": "a4690cd5881587b084d60127efebf79befa872b8335929531afe7b0c5625e532",
+      "expression": "byGoverning . get ( governingKey )",
+      "count": 1
+    },
+    {
+      "file": "src/indexer/build-cache/scope-manifests.ts",
+      "rule": "raw-path-key",
+      "symbol": "createScopeManifests::affectedScopes",
+      "fingerprint": "bdf910db0b016f5fd794b9cf14468e347d1de2f93ae6d7f31395e47bff60268d",
+      "expression": "SCOPE_MANIFEST_NAMES . has ( name )",
+      "count": 1
+    },
+    {
+      "file": "src/indexer/build-cache/scope-manifests.ts",
+      "rule": "raw-path-key",
+      "symbol": "createScopeManifests::identity",
+      "fingerprint": "c08029616e3de3b23753c0b5c2f357d711a753489cf7c12299d5d993535bcc4a",
+      "expression": "byDirectory . set ( directoryKey , digest )",
+      "count": 1
+    },
+    {
+      "file": "src/indexer/build-cache/scope-manifests.ts",
+      "rule": "raw-path-key",
+      "symbol": "listedManifestsProbing::in",
+      "fingerprint": "fd74c164cad2c78c99e0a89a9dee8f6efd4f194f8afdb70d89ae0be2f53c656e",
+      "expression": "files . has ( candidate )",
+      "count": 1
+    },
+    {
+      "file": "src/indexer/build-index.ts",
+      "rule": "direct-realpath",
+      "symbol": "buildIndexFromFileListInProbeCache",
+      "fingerprint": "8473f5a8defdc599b33a02d5692e224e6d40cfd8a157209d732c7c68f94dd3f7",
+      "expression": "fsp . realpath ( projectRoot )",
+      "count": 1
+    },
+    {
+      "file": "src/indexer/build-index.ts",
+      "rule": "raw-path-key",
+      "symbol": "buildIndexFromFileListInProbeCache::<anonymous>",
+      "fingerprint": "016d15883095eeb5a20c9357bff755345e99b4ffb74d03b181643a026afd1bb9",
+      "expression": "cachedGraphEntries ?. get ( file )",
+      "count": 1
+    },
+    {
+      "file": "src/indexer/build-index.ts",
+      "rule": "raw-path-key",
+      "symbol": "collectStaleCachedModules::<anonymous>",
+      "fingerprint": "0265c0dbda689491deb747ce517a7c33bf003125e95564fe36aa53eb0b1c45f0",
+      "expression": "stale . has ( file )",
+      "count": 1
+    },
+    {
+      "file": "src/indexer/build-index.ts",
+      "rule": "raw-path-key",
+      "symbol": "buildProjectIndexIncrementalInProbeCache::listedForSpellings::<anonymous>",
+      "fingerprint": "047b0fbcc0abfc5d51b4ac95a6719dbfaeb842eade7923a1c2f96483b4131c71",
+      "expression": "previousTransientFileSet . has ( file )",
+      "count": 1
+    },
+    {
+      "file": "src/indexer/build-index.ts",
+      "rule": "raw-path-key",
+      "symbol": "buildProjectIndexIncrementalInProbeCache::<anonymous>",
+      "fingerprint": "05f2a5a77ede4b972fde79a6828e0e6e4dc17b170b9811367f2b033ff59d5165",
+      "expression": "additionalFileSet . has ( file )",
+      "count": 1
+    },
+    {
+      "file": "src/indexer/build-index.ts",
+      "rule": "raw-path-key",
+      "symbol": "collectStaleCachedModules",
+      "fingerprint": "063479a40ae91754373f3aa4db2e85842c179a2d61e0a3ee748b5af7333ee256",
+      "expression": "manifestFiles [ file ]",
+      "count": 2
+    },
+    {
+      "file": "src/indexer/build-index.ts",
+      "rule": "raw-path-key",
+      "symbol": "buildIndexFromFileListInProbeCache::restoreReusedBloomFilter",
+      "fingerprint": "09e251003afb8121de912339c1f7641c931217d647f6f476c1ea9908a1e07bb1",
+      "expression": "bloomFilterCache . set ( file , filter )",
+      "count": 1
+    },
+    {
+      "file": "src/indexer/build-index.ts",
+      "rule": "raw-path-key",
+      "symbol": "cachedModulesWithMissingTargets",
+      "fingerprint": "0acead6a06c80acd2b9bfb1e8f56f30c031abb364787b26e597bd74bcaa5aa3c",
+      "expression": "missing . add ( file )",
+      "count": 1
+    },
+    {
+      "file": "src/indexer/build-index.ts",
+      "rule": "raw-path-key",
+      "symbol": "getBuildGitBlobHashes::<anonymous>",
+      "fingerprint": "10609218696b08ad41d46f41a83d0dbf05cfd2bfad06cff777fadf7fd7a53be9",
+      "expression": "verifiedGitBlobs . has ( file )",
+      "count": 1
+    },
+    {
+      "file": "src/indexer/build-index.ts",
+      "rule": "raw-path-key",
+      "symbol": "findMissingFiles::<anonymous>",
+      "fingerprint": "1451c630c7efed07c0cded46c154334b0a25c95e7a8b4797ba353b1c53466e17",
+      "expression": "existence . get ( file )",
+      "count": 1
+    },
+    {
+      "file": "src/indexer/build-index.ts",
+      "rule": "raw-path-key",
+      "symbol": "buildIndexFromFileListInProbeCache",
+      "fingerprint": "14df6152e10e534766571b7e006478da16c2159bffe48c06f6c6004c885bacd9",
+      "expression": "new Set ( normalizedFiles )",
+      "count": 1
+    },
+    {
+      "file": "src/indexer/build-index.ts",
+      "rule": "raw-path-key",
+      "symbol": "buildProjectIndexIncrementalInProbeCache",
+      "fingerprint": "1685c00dc41fb24c17c5d879bfbbe37d924169404b17337816a836bc4b0dea8c",
+      "expression": "baseGraph . nodes . add ( file )",
+      "count": 1
+    },
+    {
+      "file": "src/indexer/build-index.ts",
+      "rule": "raw-path-key",
+      "symbol": "buildIndexFromFileListInProbeCache",
+      "fingerprint": "1750f27a762809b42732f047bceafd5ea79f6ef1f99fd923121e98f0518b9e52",
+      "expression": "fileSignatures . has ( current )",
+      "count": 1
+    },
+    {
+      "file": "src/indexer/build-index.ts",
+      "rule": "raw-path-key",
+      "symbol": "buildProjectIndexIncrementalInProbeCache::loadMatchPathForFile",
+      "fingerprint": "1da9c30f9fe50ca3b0e33bd997429585568c95a0cdb9ea3f78a304a36ed62266",
+      "expression": "tsconfigMatchPathByDirectory . get ( directory )",
+      "count": 1
+    },
+    {
+      "file": "src/indexer/build-index.ts",
+      "rule": "raw-path-key",
+      "symbol": "buildIndexFromFileListInProbeCache::<anonymous>",
+      "fingerprint": "204fd73d56f497b991fa242425309271d85dffc2910ae9cbc663edcf659ab2b1",
+      "expression": "manifestEntries . set ( file , initialManifestEntry )",
+      "count": 1
+    },
+    {
+      "file": "src/indexer/build-index.ts",
+      "rule": "raw-path-key",
+      "symbol": "collectStaleCachedModules",
+      "fingerprint": "214082c55ba561ff6579435e6c061407ea889e5d9b94055852d9b4f7742410d2",
+      "expression": "stale . add ( importer )",
+      "count": 1
+    },
+    {
+      "file": "src/indexer/build-index.ts",
+      "rule": "raw-path-key",
+      "symbol": "buildIndexFromFileListInProbeCache::<anonymous>",
+      "fingerprint": "256cf934a1b3847c55ca50b407bb77c45e02ce0f5c8756cf148d75d676b90ca6",
+      "expression": "recoveredJsonWrites . get ( file )",
+      "count": 2
+    },
+    {
+      "file": "src/indexer/build-index.ts",
+      "rule": "raw-path-key",
+      "symbol": "buildProjectIndexIncrementalInProbeCache",
+      "fingerprint": "265dee9907ce100b56984aebad298a98bedcb07f7e99342f6c3fff7b609f9dac",
+      "expression": "projectFileExtractions . set ( file , extraction )",
+      "count": 1
+    },
+    {
+      "file": "src/indexer/build-index.ts",
+      "rule": "raw-path-key",
+      "symbol": "buildProjectIndexIncrementalInProbeCache",
+      "fingerprint": "26e0d8e58b55dbee8d4ed9ce1672fb46b7980dc713e388803a4609859a7f3e21",
+      "expression": "fileSignatures . get ( file )",
+      "count": 1
+    },
+    {
+      "file": "src/indexer/build-index.ts",
+      "rule": "raw-path-key",
+      "symbol": "buildIndexFromFileListInProbeCache::<anonymous>",
+      "fingerprint": "2c7255be54260be2af7c680684f3af5da92b30d00941b076499e6d3a582804a3",
+      "expression": "staleCachedModules . has ( file )",
+      "count": 1
+    },
+    {
+      "file": "src/indexer/build-index.ts",
+      "rule": "raw-path-key",
+      "symbol": "buildIndexFromFileListInProbeCache",
+      "fingerprint": "2d5a33e16163b3438dfb90336f7aa64db7d404fa38cd7984c786933f2f307f9b",
+      "expression": "recoveredJsonWrites . set ( entry . file , entry )",
+      "count": 1
+    },
+    {
+      "file": "src/indexer/build-index.ts",
+      "rule": "raw-path-key",
+      "symbol": "buildProjectIndexIncrementalInProbeCache",
+      "fingerprint": "2da16333422561760255d399c4d711fcbc8ba8eeff41be0c54290d3cb2b4842f",
+      "expression": "graphDelta . selected . add ( file )",
+      "count": 2
+    },
+    {
+      "file": "src/indexer/build-index.ts",
+      "rule": "raw-path-key",
+      "symbol": "buildProjectIndexIncrementalInProbeCache",
+      "fingerprint": "2dcb8661b545efb680210ed36e0b05cf591970e12ffbcf6955c4b205d3130fe9",
+      "expression": "new Set ( hiddenChangeFiles )",
+      "count": 1
+    },
+    {
+      "file": "src/indexer/build-index.ts",
+      "rule": "raw-path-key",
+      "symbol": "buildIndexFromFileListInProbeCache",
+      "fingerprint": "307125f537d5ee13ef0f17041bb03a2b0931cc28422bfb03fdba1469b0c1ee8a",
+      "expression": "staleCachedEdgeFiles . add ( file )",
+      "count": 1
+    },
+    {
+      "file": "src/indexer/build-index.ts",
+      "rule": "raw-path-key",
+      "symbol": "buildProjectIndexIncrementalInProbeCache",
+      "fingerprint": "36f4f40cb4092bce311965c93a82c8d18c1548f69ac8d8d44ad370ea627f5240",
+      "expression": "new Set ( previousTransientFiles )",
+      "count": 1
+    },
+    {
+      "file": "src/indexer/build-index.ts",
+      "rule": "raw-path-key",
+      "symbol": "buildProjectIndexIncrementalInProbeCache::markAsChanged",
+      "fingerprint": "3a8c7b60b157ec8801fd2af5077fa469edb7695edbc05cbc329e6ec822e51127",
+      "expression": "changedFiles . add ( file )",
+      "count": 1
+    },
+    {
+      "file": "src/indexer/build-index.ts",
+      "rule": "raw-path-key",
+      "symbol": "buildProjectIndexIncrementalInProbeCache::retireTrackedFile",
+      "fingerprint": "3aa0e1d830343da6a19ef8e2b94d7aeea6a41c27e51a86f1e0cbbb534476c6af",
+      "expression": "trackedEntries [ file ]",
+      "count": 1
+    },
+    {
+      "file": "src/indexer/build-index.ts",
+      "rule": "raw-path-key",
+      "symbol": "buildIndexFromFileListInProbeCache::<anonymous>",
+      "fingerprint": "3da789eee1eb58f3bb2bde0c394b129c9396efa2a7dbc7a70340a579e5772ebc",
+      "expression": "manifestEntriesForIndex . set ( file , toProjectIndexManifestEntry ( sigInfo ) )",
+      "count": 1
+    },
+    {
+      "file": "src/indexer/build-index.ts",
+      "rule": "raw-path-key",
+      "symbol": "buildIndexFromFileListInProbeCache",
+      "fingerprint": "3dfa7db90adecf03715b71189ba79aaa12e172875b77c6678f5d4d69cb1ec7cc",
+      "expression": "manifestEntries . set ( file , { sig : signature . sig , ... ( signature . gitSig ? { gitSig : signature . gitSig } : { } ) , edges : [ ] , } )",
+      "count": 1
+    },
+    {
+      "file": "src/indexer/build-index.ts",
+      "rule": "raw-path-key",
+      "symbol": "buildIndexFromFileListInProbeCache::<anonymous>",
+      "fingerprint": "406a64804f7bc42212b54a131f3182b153ba337bafc297612cd32a6c98ab3f5f",
+      "expression": "manifestEntries . set ( file , manifestEntry )",
+      "count": 1
+    },
+    {
+      "file": "src/indexer/build-index.ts",
+      "rule": "raw-path-key",
+      "symbol": "buildProjectIndexIncrementalInProbeCache",
+      "fingerprint": "40c579e704e86c17dcf19e3b3d6ef1d6f7a99b9ade9013cc2878a0610eabded5",
+      "expression": "manifestEntries . set ( file , { ... entryWithoutGitSig , sig : signature . sig , ... ( signature . gitSig ? { gitSig : signature . gitSig } : { } ) , ... ( sur",
+      "count": 1
+    },
+    {
+      "file": "src/indexer/build-index.ts",
+      "rule": "raw-path-key",
+      "symbol": "collectStaleCachedModules",
+      "fingerprint": "46888856e6bcb68ff4ce784766a276326e09137f96f16658bee4b5a16b6031f7",
+      "expression": "stale . has ( file )",
+      "count": 5
+    },
+    {
+      "file": "src/indexer/build-index.ts",
+      "rule": "raw-path-key",
+      "symbol": "buildIndexFromFileListInProbeCache::<anonymous>",
+      "fingerprint": "4730ee1032f9bda6ce282ba6b9cbcfe3bead8c12c44e97f07fc7f90fde38a2b8",
+      "expression": "staleCachedEdgeFiles . has ( file )",
+      "count": 1
+    },
+    {
+      "file": "src/indexer/build-index.ts",
+      "rule": "raw-path-key",
+      "symbol": "buildProjectIndexIncrementalInProbeCache",
+      "fingerprint": "4948c30e232b0bb789e2aebda40d922953203dcbfca8153db011ed4cd3723eba",
+      "expression": "deletedTrackedFiles . add ( file )",
+      "count": 1
+    },
+    {
+      "file": "src/indexer/build-index.ts",
+      "rule": "raw-path-key",
+      "symbol": "buildIndexFromFileListInProbeCache::<anonymous>",
+      "fingerprint": "4f3b835dca0829b36de2d71f0b3d173d1935351e2ab1c816e4a6d81f690d160f",
+      "expression": "projectFileExtractions . delete ( file )",
+      "count": 1
+    },
+    {
+      "file": "src/indexer/build-index.ts",
+      "rule": "raw-path-key",
+      "symbol": "declaredContainerIndexFromModules",
+      "fingerprint": "4fc3b4ced95f85f58c86ca37ff0f08bcccd333cafc8a1373fb3e21b32436118a",
+      "expression": "files . add ( file )",
+      "count": 1
+    },
+    {
+      "file": "src/indexer/build-index.ts",
+      "rule": "raw-path-key",
+      "symbol": "buildIndexFromFileListInProbeCache",
+      "fingerprint": "538cc8c96cc813e939fd8292880c614b51caedd933bd0a584e5d1b89aa78b65b",
+      "expression": "replacedFiles . add ( file )",
+      "count": 1
+    },
+    {
+      "file": "src/indexer/build-index.ts",
+      "rule": "raw-path-key",
+      "symbol": "buildProjectIndexIncrementalInProbeCache::<anonymous>",
+      "fingerprint": "542f8649050d721e32351e431346daefedf663a19206508f5b714cfacfd99cdd",
+      "expression": "projectFileExtractions . get ( file )",
+      "count": 1
+    },
+    {
+      "file": "src/indexer/build-index.ts",
+      "rule": "raw-path-key",
+      "symbol": "buildIndexFromFileListInProbeCache",
+      "fingerprint": "5502514118422fb2190db04f6d30f134299cfedd2bdcf7b5d0d3335dcbac1983",
+      "expression": "cacheProbes . set ( entry . file , { ... probe , mod : entry . mod } )",
+      "count": 1
+    },
+    {
+      "file": "src/indexer/build-index.ts",
+      "rule": "raw-path-key",
+      "symbol": "buildProjectIndexIncrementalInProbeCache",
+      "fingerprint": "552522c34f786ac1b80f9df0645ca42a89b9808e2c30ddadd86f6e71692f0f38",
+      "expression": "new Set ( [ ... filesList , ... deletedTrackedFiles ] )",
+      "count": 1
+    },
+    {
+      "file": "src/indexer/build-index.ts",
+      "rule": "raw-path-key",
+      "symbol": "buildIndexFromFileListInProbeCache",
+      "fingerprint": "56bc820d81a1caa994b8560f335ffd6332539a2b5d91461a315df3e3f2ba5789",
+      "expression": "graphDelta . selected . add ( current )",
+      "count": 1
+    },
+    {
+      "file": "src/indexer/build-index.ts",
+      "rule": "raw-path-key",
+      "symbol": "buildIndexFromFileListInProbeCache::<anonymous>",
+      "fingerprint": "57b52a040a43f7348b3191e1129f33ee050161c9720a1b745ce640a2a5608187",
+      "expression": "cachedGraphEntries ?. delete ( file )",
+      "count": 1
+    },
+    {
+      "file": "src/indexer/build-index.ts",
+      "rule": "raw-path-key",
+      "symbol": "buildProjectIndexIncrementalInProbeCache::<anonymous>",
+      "fingerprint": "5a5d2892141c52ffae563f621b04db18c959228113099bcae1b1c0f8b39a3271",
+      "expression": "projectCandidates . has ( file )",
+      "count": 2
+    },
+    {
+      "file": "src/indexer/build-index.ts",
+      "rule": "raw-path-key",
+      "symbol": "buildProjectIndexIncrementalInProbeCache",
+      "fingerprint": "5abf251541921d977e68f5d3b7cde73499b9760b6db8ddb0c2d7df9232f8fa3a",
+      "expression": "new Set ( [ ... manifestDiffFiles , ... gitManifestCandidates ] )",
+      "count": 1
+    },
+    {
+      "file": "src/indexer/build-index.ts",
+      "rule": "raw-path-key",
+      "symbol": "buildIndexFromFileListInProbeCache",
+      "fingerprint": "5c5b8711722167d5d6d037143469a155de5ad016c157912d75cd1ebf49a6b69d",
+      "expression": "cachedGraphEntries ?. get ( file )",
+      "count": 1
+    },
+    {
+      "file": "src/indexer/build-index.ts",
+      "rule": "raw-path-key",
+      "symbol": "buildProjectIndexIncrementalInProbeCache",
+      "fingerprint": "5e9d3889d6eadfed0aa44187713b57e0f6819a489cd8868db5b21dc1c08d8177",
+      "expression": "candidateExistence . set ( file , true )",
+      "count": 1
+    },
+    {
+      "file": "src/indexer/build-index.ts",
+      "rule": "raw-path-key",
+      "symbol": "buildIndexFromFileListInProbeCache::<anonymous>",
+      "fingerprint": "5ea6c6d958d4ebdccaf97da5924514bd18a52cf46b1e47280592943f2010678f",
+      "expression": "projectFileExtractions . get ( file )",
+      "count": 1
+    },
+    {
+      "file": "src/indexer/build-index.ts",
+      "rule": "raw-path-key",
+      "symbol": "collectStaleCachedModules::<anonymous>",
+      "fingerprint": "61a2d6aab1ca41a48b8eff27daf876f9cb60e29b36afb28ae36e9eda4c5f42bf",
+      "expression": "cachedModules . has ( file )",
+      "count": 1
+    },
+    {
+      "file": "src/indexer/build-index.ts",
+      "rule": "raw-path-key",
+      "symbol": "buildIndexFromFileListInProbeCache::loadMatchPathForFile",
+      "fingerprint": "61aca292830e36326539810ee1efe37c3e42e0c5b0b8d82d54d50511fec454fb",
+      "expression": "tsconfigMatchPathByDirectory . set ( directory , matchPath )",
+      "count": 1
+    },
+    {
+      "file": "src/indexer/build-index.ts",
+      "rule": "raw-path-key",
+      "symbol": "collectStaleCachedModules::<anonymous>",
+      "fingerprint": "62fdfd5b6d3ecf6818620a9ea95f48f32878f3f9a61fbd8652203fcfb44fe3f8",
+      "expression": "stale . add ( file )",
+      "count": 1
+    },
+    {
+      "file": "src/indexer/build-index.ts",
+      "rule": "raw-path-key",
+      "symbol": "buildProjectIndexIncrementalInProbeCache",
+      "fingerprint": "63c531f15fe74c50f30f3b740dd1f98ae9ed017407ea962a242d528c575a9d9d",
+      "expression": "trackedEntries [ file ]",
+      "count": 2
+    },
+    {
+      "file": "src/indexer/build-index.ts",
+      "rule": "raw-path-key",
+      "symbol": "collectStaleCachedModules",
+      "fingerprint": "64b62fae78ad56e9c72ac6d140aaa07338b77d61dc40de4fec77bf1ae8e7525d",
+      "expression": "args . signatures . get ( file )",
+      "count": 1
+    },
+    {
+      "file": "src/indexer/build-index.ts",
+      "rule": "raw-path-key",
+      "symbol": "buildIndexFromFileListInProbeCache",
+      "fingerprint": "664dc3c06d8662e10b2e471bae2f831fc0d189d584e4afbcb5f3fe18275c5453",
+      "expression": "graphDelta . selected . add ( file )",
+      "count": 1
+    },
+    {
+      "file": "src/indexer/build-index.ts",
+      "rule": "raw-path-key",
+      "symbol": "prepareFileSignatures::<anonymous>",
+      "fingerprint": "66db71949d3ec9284149dcefb4af5fd0ce96806f0d97eb060d032094b7b13149",
+      "expression": "args . trustedSources ?. set ( file , read . source )",
+      "count": 1
+    },
+    {
+      "file": "src/indexer/build-index.ts",
+      "rule": "raw-path-key",
+      "symbol": "buildProjectIndexIncrementalInProbeCache",
+      "fingerprint": "66e7c5fc9f8c5e29fe61540b8cf4e892b7b08a34639c972e9c8c45646f29ed27",
+      "expression": "changedFiles . has ( file )",
+      "count": 1
+    },
+    {
+      "file": "src/indexer/build-index.ts",
+      "rule": "raw-path-key",
+      "symbol": "buildProjectIndexIncrementalInProbeCache::existsInCandidateSnapshot",
+      "fingerprint": "69aa48bf77464efb0fba361d3c73711481f354eb5ed51d7f4a8421032aeaffcf",
+      "expression": "candidateExistence . get ( file )",
+      "count": 1
+    },
+    {
+      "file": "src/indexer/build-index.ts",
+      "rule": "raw-path-key",
+      "symbol": "collectStaleCachedModules",
+      "fingerprint": "69e36f2864b3991c89f18820c33dce44352f266ee22602a6db5b27e86d383eef",
+      "expression": "dependents . add ( file )",
+      "count": 1
+    },
+    {
+      "file": "src/indexer/build-index.ts",
+      "rule": "raw-path-key",
+      "symbol": "buildProjectIndexIncrementalInProbeCache::rebuildDependent",
+      "fingerprint": "6a4cc2b083a5e6d4cbce73fa33b197804739892a801af2f830faf61acd4e9b7c",
+      "expression": "dependentsToPrime . add ( file )",
+      "count": 1
+    },
+    {
+      "file": "src/indexer/build-index.ts",
+      "rule": "raw-path-key",
+      "symbol": "buildProjectIndexIncrementalInProbeCache",
+      "fingerprint": "6c6a082aaf75aca14a21288709aa1b69b2a4e87cc6f13fc8e735a54bed9239df",
+      "expression": "candidateExistence . set ( file , signature !== null )",
+      "count": 1
+    },
+    {
+      "file": "src/indexer/build-index.ts",
+      "rule": "raw-path-key",
+      "symbol": "buildProjectIndexIncrementalInProbeCache",
+      "fingerprint": "6f2cceafa6f3e5ea113a27bb5d0b19bf5e83e7ddf0461d33f3f6b531fe9fcfc4",
+      "expression": "new Set ( explicitFiles )",
+      "count": 1
+    },
+    {
+      "file": "src/indexer/build-index.ts",
+      "rule": "raw-path-key",
+      "symbol": "buildProjectIndexIncrementalInProbeCache",
+      "fingerprint": "6fac582c7b4ebdcd0626c3b09acd74d34a243c0346a8bb4f7b64c18c5376e724",
+      "expression": "allFiles . has ( file )",
+      "count": 2
+    },
+    {
+      "file": "src/indexer/build-index.ts",
+      "rule": "raw-path-key",
+      "symbol": "collectStaleCachedModules::canRestoreResolution",
+      "fingerprint": "7122b9b2a6a467734f2ce237a6ce290f6d742dbeb23d2bbe77fd2257b7431b57",
+      "expression": "args . previousModules . get ( file )",
+      "count": 1
+    },
+    {
+      "file": "src/indexer/build-index.ts",
+      "rule": "raw-path-key",
+      "symbol": "buildIndexFromFileListInProbeCache::<anonymous>",
+      "fingerprint": "752ede497895ca5bdc898dd15be645d876a0cf16ac0faceb00f070e53e4b7627",
+      "expression": "trustedSources ?. get ( file )",
+      "count": 1
+    },
+    {
+      "file": "src/indexer/build-index.ts",
+      "rule": "raw-path-key",
+      "symbol": "buildProjectIndexWithManifestOptions::<anonymous>",
+      "fingerprint": "765bb58f89897930f713e77fc573cc10d39ce261f4d3fa9a911b4a5589f90c56",
+      "expression": "additionalFileExistence . get ( file )",
+      "count": 1
+    },
+    {
+      "file": "src/indexer/build-index.ts",
+      "rule": "raw-path-key",
+      "symbol": "buildProjectIndexIncrementalInProbeCache::collectSurfaceDependents",
+      "fingerprint": "77d35981098664ae5eb1dbb90c15d52f5308646a11c1ba0cd5a8232b26c47768",
+      "expression": "trackedEntries [ file ]",
+      "count": 1
+    },
+    {
+      "file": "src/indexer/build-index.ts",
+      "rule": "raw-path-key",
+      "symbol": "buildIndexFromFileListInProbeCache::loadMatchPathForFile",
+      "fingerprint": "77d909db837e77bfd5140b8eae935451e4a4d1477705953bbd02b538df2215d9",
+      "expression": "tsconfigMatchPathByDirectory . get ( directory )",
+      "count": 1
+    },
+    {
+      "file": "src/indexer/build-index.ts",
+      "rule": "raw-path-key",
+      "symbol": "buildIndexFromFileListInProbeCache",
+      "fingerprint": "7b096d717815b02d78ad01267a036ec46a083fa3d72135472eccf1aba50a5e61",
+      "expression": "baseline ?. files [ file ]",
+      "count": 2
+    },
+    {
+      "file": "src/indexer/build-index.ts",
+      "rule": "raw-path-key",
+      "symbol": "buildIndexFromFileListInProbeCache::<anonymous>",
+      "fingerprint": "7e75f811a6af3d6ac6950ee61f51b7d34b34bf457fa92bcb4ed7eeb944e43e6f",
+      "expression": "cacheProbes . get ( file )",
+      "count": 1
+    },
+    {
+      "file": "src/indexer/build-index.ts",
+      "rule": "raw-path-key",
+      "symbol": "buildProjectIndexIncrementalInProbeCache",
+      "fingerprint": "819da769d4bb6eacffdddd3d46149abb68b05f2a82e265ea0c3ed3d19530a69e",
+      "expression": "new Set ( [ ... changedFiles , ... transientFiles ] )",
+      "count": 1
+    },
+    {
+      "file": "src/indexer/build-index.ts",
+      "rule": "raw-path-key",
+      "symbol": "buildIndexFromFileListInProbeCache::<anonymous>",
+      "fingerprint": "8257fa0ee5c4e1b2fc24e458ac71d20f4771fb0921fb96202dede24567462005",
+      "expression": "cachedModules . has ( file )",
+      "count": 1
+    },
+    {
+      "file": "src/indexer/build-index.ts",
+      "rule": "raw-path-key",
+      "symbol": "buildIndexFromFileListInProbeCache",
+      "fingerprint": "82871691e3ff4d69bb172b7dfbf66a00e311fddf0545516bc1195a1cbb966f86",
+      "expression": "manifestEntries . has ( file )",
+      "count": 1
+    },
+    {
+      "file": "src/indexer/build-index.ts",
+      "rule": "raw-path-key",
+      "symbol": "buildIndexFromFileListInProbeCache",
+      "fingerprint": "854749bab126d75c18d11d07f0d23b1618cdd9d2f76dcb5d9b0dd4b9f601723a",
+      "expression": "previousModules . set ( file , probe . staleMod )",
+      "count": 1
+    },
+    {
+      "file": "src/indexer/build-index.ts",
+      "rule": "raw-path-key",
+      "symbol": "buildIndexFromFileListInProbeCache",
+      "fingerprint": "864c2a521324dce9668eb4aacb7a62ede3cc347f0fea3b4fe6e45e13384ce52e",
+      "expression": "manifestEntries . set ( file , { ... entry , surface } )",
+      "count": 1
+    },
+    {
+      "file": "src/indexer/build-index.ts",
+      "rule": "raw-path-key",
+      "symbol": "getBuildGitBlobHashes",
+      "fingerprint": "876ff738f8b2b03afc0eed1ab43cc78f407fdd5e8c0757565e1a115bb16c1c82",
+      "expression": "verifiedGitBlobs . set ( file , hash )",
+      "count": 1
+    },
+    {
+      "file": "src/indexer/build-index.ts",
+      "rule": "raw-path-key",
+      "symbol": "buildProjectIndexIncrementalInProbeCache::<anonymous>",
+      "fingerprint": "889e86b77ccbb7add4f52fc563400f545ecf4357c1a2ef8c1164ce089bc79895",
+      "expression": "untrackedSignatures . has ( file )",
+      "count": 1
+    },
+    {
+      "file": "src/indexer/build-index.ts",
+      "rule": "raw-path-key",
+      "symbol": "prepareFileSignatures::<anonymous>",
+      "fingerprint": "89272dbc56c76bcb152fbd65c4058417065e867fbc6dc63d53c2f67c477e4b98",
+      "expression": "args . gitSigMap . get ( file )",
+      "count": 1
+    },
+    {
+      "file": "src/indexer/build-index.ts",
+      "rule": "raw-path-key",
+      "symbol": "buildProjectIndexIncrementalInProbeCache::rebuildDependent",
+      "fingerprint": "8d87925ca4aed3a65b8105ac873d97d25436c408ed2f86a2012410aff0dc5813",
+      "expression": "changedFiles . has ( file )",
+      "count": 1
+    },
+    {
+      "file": "src/indexer/build-index.ts",
+      "rule": "raw-path-key",
+      "symbol": "buildProjectIndexIncrementalInProbeCache::markAsChanged",
+      "fingerprint": "8ff284bb3053502b98c17017a8677e6080f6888128e098441e86281b8f301262",
+      "expression": "allFiles . has ( file )",
+      "count": 1
+    },
+    {
+      "file": "src/indexer/build-index.ts",
+      "rule": "raw-path-key",
+      "symbol": "buildProjectIndexIncrementalInProbeCache",
+      "fingerprint": "91ad102d1e33bbf75a1e975040b02840bdf303792350bd282b41e1cbb664d5f5",
+      "expression": "gitChangeCandidates . add ( file )",
+      "count": 2
+    },
+    {
+      "file": "src/indexer/build-index.ts",
+      "rule": "raw-path-key",
+      "symbol": "buildIndexFromFileListInProbeCache",
+      "fingerprint": "93813a933a7683c57f4085ef76e28072ca796b902f53da97736474f78fe35857",
+      "expression": "cachedGraphEntries ?. delete ( file )",
+      "count": 1
+    },
+    {
+      "file": "src/indexer/build-index.ts",
+      "rule": "raw-path-key",
+      "symbol": "collectMissDeclaredContainers::<anonymous>",
+      "fingerprint": "94bcaa7505d226578bd9a436a3d18a53907b2505dac6f1dc8422e4845f93fd0b",
+      "expression": "bucket . add ( normalizePath ( file ) )",
+      "count": 1
+    },
+    {
+      "file": "src/indexer/build-index.ts",
+      "rule": "raw-path-key",
+      "symbol": "buildIndexFromFileListInProbeCache",
+      "fingerprint": "97bb4b3ea0fa892bd25f92cc2d0718f7656ffff0cf2f369a3a9ae635dc8d1b9d",
+      "expression": "cachedModules . set ( file , { sigInfo : probe . sigInfo , mod : probe . mod } )",
+      "count": 1
+    },
+    {
+      "file": "src/indexer/build-index.ts",
+      "rule": "raw-path-key",
+      "symbol": "mergeDeclaredContainers",
+      "fingerprint": "98e0e45ce3da8a152e9bc3ebeb611c891f77c96b55b0695179b60a157e021096",
+      "expression": "bucket . add ( normalized )",
+      "count": 1
+    },
+    {
+      "file": "src/indexer/build-index.ts",
+      "rule": "raw-path-key",
+      "symbol": "buildProjectIndexIncrementalInProbeCache::<anonymous>",
+      "fingerprint": "9cc2f73f510d024f3f40e7d1767e045561e22f361f2ee582ab70200845080d84",
+      "expression": "previousTransientFileSet . has ( file )",
+      "count": 1
+    },
+    {
+      "file": "src/indexer/build-index.ts",
+      "rule": "raw-path-key",
+      "symbol": "buildProjectIndexIncrementalInProbeCache::loadMatchPathForFile",
+      "fingerprint": "9e37c7dd656e8264663371c33a371fb372c8de19dc90f4b478a0aba402f49c5a",
+      "expression": "tsconfigMatchPathByDirectory . set ( directory , matchPath )",
+      "count": 1
+    },
+    {
+      "file": "src/indexer/build-index.ts",
+      "rule": "raw-path-key",
+      "symbol": "collectStaleCachedModules::markImportersOfDeletedTargets",
+      "fingerprint": "9f2c7ef04d355253e9588a6c9c845bcb6b5fe2218cb8938b3e9df28c054eaa95",
+      "expression": "stale . add ( file )",
+      "count": 1
+    },
+    {
+      "file": "src/indexer/build-index.ts",
+      "rule": "raw-path-key",
+      "symbol": "extractProjectFilesBeforeResolution::<anonymous>",
+      "fingerprint": "a0e2512af081714fde36d79b1672e480adbbc055eeaf5885bfd0e8327a2bda51",
+      "expression": "args . trustedSources ?. get ( file )",
+      "count": 1
+    },
+    {
+      "file": "src/indexer/build-index.ts",
+      "rule": "raw-path-key",
+      "symbol": "buildIndexedModuleForFile",
+      "fingerprint": "a1ce5eca4cdbcc3ac10b87cfbe5a0b8f732eb2882bf1bdcab2d035844f25661e",
+      "expression": "args . bloomFilterCache . set ( args . file , bloomFilterFromWorker ( prepared . workerBloomFilter ) )",
+      "count": 1
+    },
+    {
+      "file": "src/indexer/build-index.ts",
+      "rule": "raw-path-key",
+      "symbol": "moduleCacheSignature",
+      "fingerprint": "a20428937f5ea9b5aa8360c9d6ca3791afc6da1d1ca831a6d299a74ddccf2d15",
+      "expression": "args . fileSignatures . get ( args . file )",
+      "count": 1
+    },
+    {
+      "file": "src/indexer/build-index.ts",
+      "rule": "raw-path-key",
+      "symbol": "collectDeclaredContainerConsumers",
+      "fingerprint": "a438b733b77aa4689af2fb37e092f2d5396d772a30232f9c0adce07cb0c148d8",
+      "expression": "consumers . add ( file )",
+      "count": 1
+    },
+    {
+      "file": "src/indexer/build-index.ts",
+      "rule": "raw-path-key",
+      "symbol": "cachedModulesWithMissingTargets",
+      "fingerprint": "a5c232fb62b02945eccaebd622e4c7f7e3c795553c817781bf9b2e094ce0dd53",
+      "expression": "targetsByFile . set ( file , targets )",
+      "count": 1
+    },
+    {
+      "file": "src/indexer/build-index.ts",
+      "rule": "raw-path-key",
+      "symbol": "buildIndexFromFileListInProbeCache::<anonymous>",
+      "fingerprint": "a670a13f15c54a354cb168c21cbd3bc725023d407d05280011cbf7fc1abbd284",
+      "expression": "cachedModules . get ( file )",
+      "count": 1
+    },
+    {
+      "file": "src/indexer/build-index.ts",
+      "rule": "raw-path-key",
+      "symbol": "buildIndexFromFileListInProbeCache::signatureOf",
+      "fingerprint": "a7b67d4df1f2208870121d5bfc915c8fe4cd5c6dd1909c6d80fa2838df379d2c",
+      "expression": "fileSignatures . get ( file )",
+      "count": 1
+    },
+    {
+      "file": "src/indexer/build-index.ts",
+      "rule": "raw-path-key",
+      "symbol": "buildProjectIndexIncrementalInProbeCache::collectSurfaceDependents::<anonymous>",
+      "fingerprint": "a885a7c66c13d726f0a0bec3d74b283fe3c97d1f400aee3fa7ac6561c2ee8beb",
+      "expression": "allFiles . has ( file )",
+      "count": 1
+    },
+    {
+      "file": "src/indexer/build-index.ts",
+      "rule": "raw-path-key",
+      "symbol": "buildProjectIndexIncrementalInProbeCache::retireTrackedFile",
+      "fingerprint": "a94c2fa951f8a44453c31af2875bcd2c9df8a35717b4afe7fdda7c07551cee80",
+      "expression": "trackedFiles . delete ( file )",
+      "count": 1
+    },
+    {
+      "file": "src/indexer/build-index.ts",
+      "rule": "raw-path-key",
+      "symbol": "buildIndexFromFileListInProbeCache::<anonymous>",
+      "fingerprint": "aca7246a74f7acfa12e09eea5b3e6dbf52b408ac247894b2a19833121a5ec0a4",
+      "expression": "gitSigMap . get ( file )",
+      "count": 1
+    },
+    {
+      "file": "src/indexer/build-index.ts",
+      "rule": "raw-path-key",
+      "symbol": "collectStaleCachedModules",
+      "fingerprint": "af3fe259ce40a00f5565271a8e0a3cc2adcc0ce407776ef8daab6a35bb7ff61f",
+      "expression": "changed . add ( file )",
+      "count": 1
+    },
+    {
+      "file": "src/indexer/build-index.ts",
+      "rule": "raw-path-key",
+      "symbol": "buildIndexFromFileListInProbeCache",
+      "fingerprint": "b12e4f15c2ef9d7abe6ebeed464ef18298d42560508b9a6ab482b50fe5ddfca7",
+      "expression": "graphDelta . sourceChanges . add ( file )",
+      "count": 1
+    },
+    {
+      "file": "src/indexer/build-index.ts",
+      "rule": "raw-path-key",
+      "symbol": "buildProjectIndexIncrementalInProbeCache::retireTrackedFile",
+      "fingerprint": "b398dee98500db79188b1462803ffada637669afdc991c173c9399dbc3ea1b6d",
+      "expression": "deletedTrackedFiles . add ( file )",
+      "count": 1
+    },
+    {
+      "file": "src/indexer/build-index.ts",
+      "rule": "raw-path-key",
+      "symbol": "buildProjectIndexIncrementalInProbeCache::onFileEdges",
+      "fingerprint": "b4fc18962ccf823c2e432b37a3d8184591fe6c82574118d560b75c3a548975e9",
+      "expression": "manifestEntries . set ( file , manifestEntry )",
+      "count": 1
+    },
+    {
+      "file": "src/indexer/build-index.ts",
+      "rule": "raw-path-key",
+      "symbol": "buildProjectIndexIncrementalInProbeCache::<anonymous>",
+      "fingerprint": "b5079f2915271eb282a220259a39c49795618936e7b241fdeed656cc2ed61219",
+      "expression": "hidden . droppedSpellings . has ( file )",
+      "count": 1
+    },
+    {
+      "file": "src/indexer/build-index.ts",
+      "rule": "raw-path-key",
+      "symbol": "buildProjectIndexIncrementalInProbeCache",
+      "fingerprint": "b64e996d6136d85a323098fc00162a70ef353b2c421f709a1d353df80c187dc3",
+      "expression": "new Set ( [ ... manifestDiffFiles . filter ( ( file ) => ! hidden . droppedSpellings . has ( file ) ) , ... hidden . files ] )",
+      "count": 1
+    },
+    {
+      "file": "src/indexer/build-index.ts",
+      "rule": "raw-path-key",
+      "symbol": "buildIndexFromFileListInProbeCache",
+      "fingerprint": "b881297167a41807b5785248b991dc9b44427d09d628397eda4adea1da3f4ca7",
+      "expression": "new Set ( candidateInputs . map ( ( { file } ) => file ) )",
+      "count": 1
+    },
+    {
+      "file": "src/indexer/build-index.ts",
+      "rule": "raw-path-key",
+      "symbol": "buildProjectIndexIncrementalInProbeCache::<anonymous>::<anonymous>",
+      "fingerprint": "b92a52103e7ea27a3c131368a1149ff788a1263ce211bd9817ea8f13dd094fe5",
+      "expression": "respelledFiles . has ( file )",
+      "count": 1
+    },
+    {
+      "file": "src/indexer/build-index.ts",
+      "rule": "raw-path-key",
+      "symbol": "collectStaleCachedModules",
+      "fingerprint": "b9a4c756f746ca10b649de28af957b7531730d08725f3329e687eae485c6320a",
+      "expression": "stale . add ( file )",
+      "count": 5
+    },
+    {
+      "file": "src/indexer/build-index.ts",
+      "rule": "raw-path-key",
+      "symbol": "collectMissDeclaredContainers::<anonymous>",
+      "fingerprint": "ba63e71c8f00e4009709edf8367fae3f67e5b48d55f7d3f22ed183e252e882a4",
+      "expression": "confined ?. trustedSources ?. get ( file )",
+      "count": 1
+    },
+    {
+      "file": "src/indexer/build-index.ts",
+      "rule": "raw-path-key",
+      "symbol": "collectNoManifestDeletedFiles::<anonymous>",
+      "fingerprint": "bcd89bfd0e54564069a6b97fa0fba776499c397b84aef8e4040d3534d2bde2ff",
+      "expression": "missing . has ( candidate . file )",
+      "count": 1
+    },
+    {
+      "file": "src/indexer/build-index.ts",
+      "rule": "raw-path-key",
+      "symbol": "collectStaleCachedModules::markImportersOfDeletedTargets",
+      "fingerprint": "bd8b3ac0d3cc7eae5cfecabf399036f69421fb8c53469b31286ae3f89f660db8",
+      "expression": "stale . has ( file )",
+      "count": 1
+    },
+    {
+      "file": "src/indexer/build-index.ts",
+      "rule": "raw-path-key",
+      "symbol": "buildProjectIndexIncrementalInProbeCache::signatureOf",
+      "fingerprint": "c3ede3ac87d72aa17651433d8a9158ab833f84dabbb4ba704dc5623c2befa343",
+      "expression": "fileSignatures . get ( file )",
+      "count": 1
+    },
+    {
+      "file": "src/indexer/build-index.ts",
+      "rule": "raw-path-key",
+      "symbol": "buildIndexFromFileListInProbeCache::<anonymous>",
+      "fingerprint": "c54076762588b989e03155901d957decba7940118f0a710b1576f6e42235b1bc",
+      "expression": "trustedSources ?. set ( file , read . source )",
+      "count": 1
+    },
+    {
+      "file": "src/indexer/build-index.ts",
+      "rule": "raw-path-key",
+      "symbol": "buildProjectIndexIncrementalInProbeCache::<anonymous>",
+      "fingerprint": "c67ee126484adaf52cf95cf2a07fdd77fa8408c87f79fa9c0880d1c470a0249c",
+      "expression": "fileSignatures . get ( file )",
+      "count": 1
+    },
+    {
+      "file": "src/indexer/build-index.ts",
+      "rule": "raw-path-key",
+      "symbol": "buildProjectIndexIncrementalInProbeCache::<anonymous>",
+      "fingerprint": "c927201d8e35602d5948ade50b590cc4bcb84dded96d25b015339ae224590b54",
+      "expression": "deletedTrackedFiles . has ( file )",
+      "count": 1
+    },
+    {
+      "file": "src/indexer/build-index.ts",
+      "rule": "raw-path-key",
+      "symbol": "collectStaleCachedModules",
+      "fingerprint": "cb71d73b38dc2edf1146e212cd6019b2b27701c3b76a523fdb50f1522bd6b3e1",
+      "expression": "new Set ( [ ... ( nextDeclaredContainers . get ( name ) ?? [ ] ) , ... declaringFiles ] )",
+      "count": 1
+    },
+    {
+      "file": "src/indexer/build-index.ts",
+      "rule": "raw-path-key",
+      "symbol": "buildIndexFromFileListInProbeCache",
+      "fingerprint": "cdbddb725516a0ec97999a5135303f2b4a1a8deef8aa9aefb8790b47210a9c75",
+      "expression": "cacheProbes . get ( entry . file )",
+      "count": 1
+    },
+    {
+      "file": "src/indexer/build-index.ts",
+      "rule": "raw-path-key",
+      "symbol": "buildIndexFromFileListInProbeCache",
+      "fingerprint": "d0436f8f4e6bb2371bfc601960e6cb204b95978d672e0aedafcb95a2b31cb887",
+      "expression": "recoverJsonFiles . add ( file )",
+      "count": 1
+    },
+    {
+      "file": "src/indexer/build-index.ts",
+      "rule": "raw-path-key",
+      "symbol": "buildProjectIndexIncrementalInProbeCache::<anonymous>",
+      "fingerprint": "d8ad081159c14eb7d8ff9c4562a80b7355d32ce76e163a72443bd5f602248571",
+      "expression": "projectFileExtractions . delete ( file )",
+      "count": 1
+    },
+    {
+      "file": "src/indexer/build-index.ts",
+      "rule": "raw-path-key",
+      "symbol": "buildIndexFromFileListInProbeCache",
+      "fingerprint": "dbd4c9cb82dea9a4d0f358b11af5ac30de7af72673949950261a9024a4df0fa1",
+      "expression": "projectFileExtractions . set ( file , extraction )",
+      "count": 1
+    },
+    {
+      "file": "src/indexer/build-index.ts",
+      "rule": "raw-path-key",
+      "symbol": "buildProjectIndexIncrementalInProbeCache::<anonymous>",
+      "fingerprint": "dc976dd95d43da6125459101bf495a454c30470c2814b6673f3c9f4f93a6fc2a",
+      "expression": "projectFileExtractions . has ( file )",
+      "count": 1
+    },
+    {
+      "file": "src/indexer/build-index.ts",
+      "rule": "raw-path-key",
+      "symbol": "buildIndexFromFileListInProbeCache::<anonymous>",
+      "fingerprint": "dcda11fb79fde7f262e3ec5b7a9e7c4b5121f0394ceda5b9812c0760bf673544",
+      "expression": "fileSignatures . set ( file , sigInfo )",
+      "count": 1
+    },
+    {
+      "file": "src/indexer/build-index.ts",
+      "rule": "raw-path-key",
+      "symbol": "collectStaleCachedModules::markImportersOfDeletedTargets",
+      "fingerprint": "dcebc60b800bd3dc71f78d2d255af1cf99a72f1c8a4d3eae80eef4a69e02b5f2",
+      "expression": "args . recoverJsonFiles . has ( file )",
+      "count": 1
+    },
+    {
+      "file": "src/indexer/build-index.ts",
+      "rule": "raw-path-key",
+      "symbol": "buildProjectIndexIncrementalInProbeCache",
+      "fingerprint": "de6e033ebe146bf3f82d4dbafb40ae426d8a036b9059cd76ad2eedb63aeedece",
+      "expression": "trackedFiles . delete ( file )",
+      "count": 1
+    },
+    {
+      "file": "src/indexer/build-index.ts",
+      "rule": "raw-path-key",
+      "symbol": "buildIndexFromFileListInProbeCache::<anonymous>",
+      "fingerprint": "df32596375fc7cd23b0dbbad04a533be1265e2ed623c71992c4cbab8a1d9355b",
+      "expression": "fileSignatures . get ( file )",
+      "count": 2
+    },
+    {
+      "file": "src/indexer/build-index.ts",
+      "rule": "raw-path-key",
+      "symbol": "cachedModulesWithMissingTargets",
+      "fingerprint": "e72baae0132d4da69432e3831d2a6fda007efab76287858d997ae76dd9561aec",
+      "expression": "recoverJsonFiles . has ( file )",
+      "count": 1
+    },
+    {
+      "file": "src/indexer/build-index.ts",
+      "rule": "raw-path-key",
+      "symbol": "buildProjectIndexIncrementalInProbeCache::collectSurfaceDependents::<anonymous>",
+      "fingerprint": "e7555926668dd03b776acb5a93a60753a343e99c2fb515fb9da91f51aa5ea3ed",
+      "expression": "changedFiles . has ( file )",
+      "count": 1
+    },
+    {
+      "file": "src/indexer/build-index.ts",
+      "rule": "raw-path-key",
+      "symbol": "buildIndexedModuleForFile",
+      "fingerprint": "e84c24e500a4c7ca9c55c98a16445a51f85f5e9ae805a1d813bf6c3ece55001f",
+      "expression": "args . bloomFilterCache . set ( args . file , filter )",
+      "count": 1
+    },
+    {
+      "file": "src/indexer/build-index.ts",
+      "rule": "raw-path-key",
+      "symbol": "buildProjectIndexIncrementalInProbeCache",
+      "fingerprint": "edc9ff9ccbee22f8ea8e595b1283b5be2226090752ec1455c38bb7c78d9f4464",
+      "expression": "new Set ( retiredTrackedFiles )",
+      "count": 1
+    },
+    {
+      "file": "src/indexer/build-index.ts",
+      "rule": "raw-path-key",
+      "symbol": "buildProjectIndexIncrementalInProbeCache",
+      "fingerprint": "f91d99b6fc3dd80d5d3cbc3a1bbc99a435d736132fa2266bfdda2c2853196d97",
+      "expression": "manifestEntries . get ( file )",
+      "count": 1
+    },
+    {
+      "file": "src/indexer/build-index.ts",
+      "rule": "raw-path-key",
+      "symbol": "buildProjectIndexWithManifestOptions",
+      "fingerprint": "fd1554eaf806b3c1be879e85d0f094431d8c7cd20c131b4bd1ca200effa9914a",
+      "expression": "new Set ( [ ... discoveredFiles , ... transientFiles ] )",
+      "count": 1
+    },
+    {
+      "file": "src/indexer/build-index.ts",
+      "rule": "raw-path-key",
+      "symbol": "buildProjectIndexIncrementalInProbeCache::<anonymous>",
+      "fingerprint": "fd8407490defc70609d10460e35eb6e5b61ff8900434f4208d22087a880e4ce5",
+      "expression": "explicitFileSet . has ( file )",
+      "count": 1
+    },
+    {
+      "file": "src/indexer/build-index.ts",
+      "rule": "raw-path-key",
+      "symbol": "buildProjectIndexIncrementalInProbeCache",
+      "fingerprint": "fe149ef1f26e09c37727157155e2b6a6246027211e6fe148304631178890a1e9",
+      "expression": "graphDelta . baseline ?. files [ file ]",
+      "count": 2
+    },
+    {
+      "file": "src/indexer/build-manifest.ts",
+      "rule": "raw-path-key",
+      "symbol": "writeIndexManifestSnapshot::<anonymous>",
+      "fingerprint": "ad3fffd8535c56988f3308f3eb88a05ce17763ee4e327578b906aafb1d05d328",
+      "expression": "gitlinks . has ( file )",
+      "count": 1
+    },
+    {
+      "file": "src/indexer/build-workers.ts",
+      "rule": "raw-path-key",
+      "symbol": "nativeWorkerWork",
+      "fingerprint": "9789e66da6ac47be11d832ba4294ca82436e16c1c6866ba3d588521da428adaa",
+      "expression": "signatures . get ( file )",
+      "count": 1
+    },
+    {
+      "file": "src/indexer/compilation-units.ts",
+      "rule": "parsed-key",
+      "symbol": "unitDeclarationSource",
+      "fingerprint": "99c3069c6eb64c83cc37d171b34a5b722530773b73168b0d06890867271ad4a0",
+      "expression": "index . parsed ?. get ( fileKey )",
+      "count": 1
+    },
+    {
+      "file": "src/indexer/compilation-units.ts",
+      "rule": "path-case",
+      "symbol": "projectDeclaredNames::<anonymous>",
+      "fingerprint": "247dafc7b06588446dae2f4baeafe127626489746f53a6cf7606b59fa371a19c",
+      "expression": "fact . file . toLowerCase ( )",
+      "count": 1
+    },
+    {
+      "file": "src/indexer/compilation-units.ts",
+      "rule": "raw-path-key",
+      "symbol": "csharpProjectPeers",
+      "fingerprint": "000ad4cf376b42245bae42de721d4d142f63aec4c7aac481060229608669014f",
+      "expression": "project . files . add ( mod . file )",
+      "count": 1
+    },
+    {
+      "file": "src/indexer/compilation-units.ts",
+      "rule": "raw-path-key",
+      "symbol": "recordCsharpNamespaces",
+      "fingerprint": "011596c58e0b2890eff40a37318d2bfea25c58141548d01e621af3a84430dab3",
+      "expression": "namespaces . globalDirs . add ( dirKey )",
+      "count": 2
+    },
+    {
+      "file": "src/indexer/compilation-units.ts",
+      "rule": "raw-path-key",
+      "symbol": "computeUnitPeers",
+      "fingerprint": "1340abc2eb163a0f06db5d398c1ceababa1db5f6f880a881ea753593c0dac7c7",
+      "expression": "groupDirs ?. get ( own . dirKey )",
+      "count": 1
+    },
+    {
+      "file": "src/indexer/compilation-units.ts",
+      "rule": "raw-path-key",
+      "symbol": "csharpProjectPeers",
+      "fingerprint": "1696a2eb721c1c5c4051172be9fdc61e92c0144cb4e052276aa8b8f0cd7ee28a",
+      "expression": "new Set ( [ file ] )",
+      "count": 1
+    },
+    {
+      "file": "src/indexer/compilation-units.ts",
+      "rule": "raw-path-key",
+      "symbol": "computeUnitPeers",
+      "fingerprint": "2342eff7a8d7d484d92ddffab596f50d72c1c5968194fad68c61f8c2c016eb6b",
+      "expression": "new Set < FileId > ( [ own . file ] )",
+      "count": 1
+    },
+    {
+      "file": "src/indexer/compilation-units.ts",
+      "rule": "raw-path-key",
+      "symbol": "computeUnitPeers",
+      "fingerprint": "541cda8bbdbadbe94f26344666088f98e282c992840264908cbdb43934707549",
+      "expression": "grouped . byGroupDirPackage . get ( own . group ) ?. get ( own . dirKey )",
+      "count": 1
+    },
+    {
+      "file": "src/indexer/compilation-units.ts",
+      "rule": "raw-path-key",
+      "symbol": "computeUnitPeers",
+      "fingerprint": "5809411543182de557dd55c14326ea5c9c9a4c899e35b3598b38e220fcc7f77e",
+      "expression": "files . add ( fact . file )",
+      "count": 4
+    },
+    {
+      "file": "src/indexer/compilation-units.ts",
+      "rule": "raw-path-key",
+      "symbol": "recordCsharpNamespaces",
+      "fingerprint": "70b6fe961f3814b302d4551cbec41d87aa170f473a147965a9955708370b3916",
+      "expression": "namespaces . directories . add ( dirKey )",
+      "count": 1
+    },
+    {
+      "file": "src/indexer/compilation-units.ts",
+      "rule": "raw-path-key",
+      "symbol": "computeUnitPeers",
+      "fingerprint": "7516564109d2ee2d7b3fff4469cb8927e91cd98572fbddea4f6d4eb46721fd5c",
+      "expression": "unreadableDirs ?. has ( own . dirKey )",
+      "count": 1
+    },
+    {
+      "file": "src/indexer/compilation-units.ts",
+      "rule": "raw-path-key",
+      "symbol": "aggregateCsharpDeclaredNames",
+      "fingerprint": "9e8bd276b54b323a875a42afcbb38e328ab9f72346ab70c3863203a266b3387b",
+      "expression": "files . has ( mod . file )",
+      "count": 1
+    },
+    {
+      "file": "src/indexer/compilation-units.ts",
+      "rule": "raw-path-key",
+      "symbol": "extractDirFacts",
+      "fingerprint": "ac8fa754e57955047755f9f1d5dc89e3f817bfdf3e198348193bddd082906529",
+      "expression": "grouped . filesByGroupDir . get ( group ) ?. get ( dirKey )",
+      "count": 1
+    },
+    {
+      "file": "src/indexer/compilation-units.ts",
+      "rule": "raw-path-key",
+      "symbol": "recordCsharpNamespaces",
+      "fingerprint": "c0b4b3d4bb3aca5f3d295cc3a0c56934e82947ae5770a4873ea4bc9daef9afb1",
+      "expression": "mapEntry ( namespaces . exactDirs , name , ( ) => new Set < string > ( ) ) . add ( dirKey )",
+      "count": 1
+    },
+    {
+      "file": "src/indexer/compilation-units.ts",
+      "rule": "raw-path-key",
+      "symbol": "recordUnitFact",
+      "fingerprint": "dd8e0387dc192ffbae5768d0a0cf4e3b312dd44671285c4267418dfe732ec175",
+      "expression": "mapEntry ( grouped . unreadableDirs , fact . group , ( ) => new Set < string > ( ) ) . add ( fact . dirKey )",
+      "count": 1
+    },
+    {
+      "file": "src/indexer/compilation-units.ts",
+      "rule": "raw-path-key",
+      "symbol": "computeUnitPeers",
+      "fingerprint": "e4ce9da4f8187851aaf03457202d9ea0e49376424186ec7211df4adffc191776",
+      "expression": "grouped . byGroupDir . get ( own . group ) ?. get ( own . dirKey )",
+      "count": 1
+    },
+    {
+      "file": "src/indexer/compilation-units.ts",
+      "rule": "raw-path-key",
+      "symbol": "recordCsharpNamespaces",
+      "fingerprint": "e54fabc23b4efdd331f801e96d79a2196a9b567adb79398d008ea2f339682156",
+      "expression": "mapEntry ( namespaces . descendantDirs , name . slice ( 0 , dot ) , ( ) => new Set < string > ( ) ) . add ( dirKey )",
+      "count": 1
+    },
+    {
+      "file": "src/indexer/csharp-global-usings.ts",
+      "rule": "path-case",
+      "symbol": "projectMetadataBindings",
+      "fingerprint": "a0fe0ce3a0ad2b97f57f1118aaf07b87c8dd9e06870c1ac1c492984babf6995e",
+      "expression": "file . toLowerCase ( )",
+      "count": 1
+    },
+    {
+      "file": "src/indexer/dependency-recorder.ts",
+      "rule": "raw-path-key",
+      "symbol": "recordFileSystemProbe",
+      "fingerprint": "21b6500d258469429ac0d0636246bcc3b05c96b489d238801af38a4fcbae0872",
+      "expression": "( recorder . files ??= new Set ( ) ) . add ( path )",
+      "count": 1
+    },
+    {
+      "file": "src/indexer/dependency-recorder.ts",
+      "rule": "raw-path-key",
+      "symbol": "recordModuleRead",
+      "fingerprint": "79965c137212c9f6112406f07e09bad21818c9bf704434793cdce0e739f7f8c3",
+      "expression": "( recorder . modules ??= new Set ( ) ) . add ( fileKey )",
+      "count": 1
+    },
+    {
+      "file": "src/indexer/dependency-recorder.ts",
+      "rule": "raw-path-key",
+      "symbol": "recordSyntaxRead",
+      "fingerprint": "a60fd819fa8f84843fdeee35a4265458b9b8171ac125e80ee30a37be47fa71be",
+      "expression": "( recorder . syntax ??= new Set ( ) ) . add ( fileKey )",
+      "count": 1
+    },
+    {
+      "file": "src/indexer/file-generation-identity.ts",
+      "rule": "raw-path-key",
+      "symbol": "fileGenerationIdentity",
+      "fingerprint": "5af11eeba2f944c0bbd29ae2a224101c78b5d180e36f4b6d8be7295198161db4",
+      "expression": "index . manifestEntries ?. get ( mod . file )",
+      "count": 1
+    },
+    {
+      "file": "src/indexer/graph-delta-journal.ts",
+      "rule": "raw-path-key",
+      "symbol": "GraphDeltaJournal::report::compareBucket",
+      "fingerprint": "5887050c680e747c92a04468f32ae7ef44492499f6394fc16888d3b1e4cafbd2",
+      "expression": "touchedOwners . add ( file )",
+      "count": 1
+    },
+    {
+      "file": "src/indexer/graph-delta-journal.ts",
+      "rule": "raw-path-key",
+      "symbol": "GraphDeltaJournal::report::compareBucket",
+      "fingerprint": "b62230c62a0c2996feb411f825b7d2f6eb6b2e3f8bc5adb9629989fb59b72b83",
+      "expression": "baseline . files [ file ]",
+      "count": 1
+    },
+    {
+      "file": "src/indexer/imports/php-imports.ts",
+      "rule": "raw-path-key",
+      "symbol": "appendPhpComposerImplicitImports",
+      "fingerprint": "17786c64d7346bec5e465032fe16dcb947df97bd3f09d218aaef1d58e88d2957",
+      "expression": "seenResolved . add ( normalizedResolved )",
+      "count": 1
+    },
+    {
+      "file": "src/indexer/imports/php-imports.ts",
+      "rule": "raw-path-key",
+      "symbol": "appendPhpComposerImplicitImports",
+      "fingerprint": "7acf97b8e64a8441e85d3eb0f91e883609ff1d53a63185f8e529a1a7add7cb2e",
+      "expression": "seenResolved . has ( normalizedResolved )",
+      "count": 1
+    },
+    {
+      "file": "src/indexer/imports/python.ts",
+      "rule": "raw-path-key",
+      "symbol": "pythonPackageInitializer",
+      "fingerprint": "0a60f01a7e4ae606c84256df08b84572fb74dcc20ff7c0463cd7230c64e795a4",
+      "expression": "initializers . get ( file )",
+      "count": 1
+    },
+    {
+      "file": "src/indexer/imports/python.ts",
+      "rule": "raw-path-key",
+      "symbol": "pythonModulePath",
+      "fingerprint": "323063614ab784448c3159b72dc9643d3423ed41f9f34cd64901924006026ca9",
+      "expression": "PYTHON_PACKAGE_INITIALIZERS . has ( path . basename ( target ) )",
+      "count": 1
+    },
+    {
+      "file": "src/indexer/imports/python.ts",
+      "rule": "raw-path-key",
+      "symbol": "pythonPackageInitializerReaders",
+      "fingerprint": "7c6a31f098e20c4a0e94134eb696df130652fa5bad8dbd7fec00fb7e37ff6358",
+      "expression": "PYTHON_PACKAGE_INITIALIZERS . has ( path . basename ( file ) )",
+      "count": 1
+    },
+    {
+      "file": "src/indexer/imports/python.ts",
+      "rule": "raw-path-key",
+      "symbol": "pythonPackageInitializerReaders",
+      "fingerprint": "8950136040cb9a33bf0b759ad3c8ae4247c478f05c958ce030e264344629352b",
+      "expression": "skip . has ( file )",
+      "count": 1
+    },
+    {
+      "file": "src/indexer/imports/python.ts",
+      "rule": "raw-path-key",
+      "symbol": "pythonPackageInitializer",
+      "fingerprint": "96d92c4c0c7543418ce1da8eb80f397058b1999f9fd4cb9f8f504750ef418148",
+      "expression": "initializers . set ( file , initializer )",
+      "count": 1
+    },
+    {
+      "file": "src/indexer/incremental-plan.ts",
+      "rule": "manual-containment",
+      "symbol": "findExistingFiles::probeDirectory",
+      "fingerprint": "1b93f19dd756652df2899022e16560dc0ad3548cfd22e571c8c2360c7efb6299",
+      "expression": "directory . startsWith ( rootPrefix )",
+      "count": 1
+    },
+    {
+      "file": "src/indexer/incremental-plan.ts",
+      "rule": "manual-containment",
+      "symbol": "isInsideListedEntry",
+      "fingerprint": "d4d10fd8e595fcb3591286fa880c519f7f6a2adb08a99bdc63c73abf8485bf4f",
+      "expression": "directory . startsWith ( rootPrefix )",
+      "count": 1
+    },
+    {
+      "file": "src/indexer/incremental-plan.ts",
+      "rule": "path-case",
+      "symbol": "addedResolutionStems",
+      "fingerprint": "9c3195209bf3a1ceb082bb931ffa67c4cc4b22a0d2f46f11694a3b54f00da721",
+      "expression": "base . toLowerCase ( )",
+      "count": 1
+    },
+    {
+      "file": "src/indexer/incremental-plan.ts",
+      "rule": "raw-path-key",
+      "symbol": "findRespelledTrackedFiles::isListedSpelling",
+      "fingerprint": "07dac6c83aced50e1a8be47ed253476f2988e137a1a1690ef2425ae24c19df74",
+      "expression": "outranked . has ( file )",
+      "count": 1
+    },
+    {
+      "file": "src/indexer/incremental-plan.ts",
+      "rule": "raw-path-key",
+      "symbol": "findExistingFiles",
+      "fingerprint": "137efa7c7ef44da074e2e5b9d6e61c7f56c77ba6153413d96e55bbb8eb7a3fb2",
+      "expression": "new Set ( files . map ( parentDirectory ) )",
+      "count": 1
+    },
+    {
+      "file": "src/indexer/incremental-plan.ts",
+      "rule": "raw-path-key",
+      "symbol": "findStaleOrUnseenManifestFiles::<anonymous>",
+      "fingerprint": "15df99317edad17e5119787fb51c4a5db407d2e735f145f6e62f248d28a31d86",
+      "expression": "trackedEntries [ file ]",
+      "count": 1
+    },
+    {
+      "file": "src/indexer/incremental-plan.ts",
+      "rule": "raw-path-key",
+      "symbol": "buildTrackedFileReverseDependencies",
+      "fingerprint": "18a0810332f748f320b9e079855d64108f34993457ee2550209cf975ed53d9bc",
+      "expression": "bucket . add ( file )",
+      "count": 1
+    },
+    {
+      "file": "src/indexer/incremental-plan.ts",
+      "rule": "raw-path-key",
+      "symbol": "findExistingFiles::directoryExists",
+      "fingerprint": "1b044447792359675d39b2f2e74b2cf83cdd728c90d02b983339dafcc8246b44",
+      "expression": "directoryProbes . get ( directory )",
+      "count": 1
+    },
+    {
+      "file": "src/indexer/incremental-plan.ts",
+      "rule": "raw-path-key",
+      "symbol": "resolveIncrementalFilePlan",
+      "fingerprint": "28a24f7b9c9e4387114a17de29e89a552f89d39af05b4f44c54e5b3496128bb4",
+      "expression": "trackedFiles . delete ( file )",
+      "count": 1
+    },
+    {
+      "file": "src/indexer/incremental-plan.ts",
+      "rule": "raw-path-key",
+      "symbol": "partitionTrackedManifestFiles",
+      "fingerprint": "2c0f4123a2a1101d25b66bbc15a079d12de200e2a3e6e57f1725b88b60d0ae5a",
+      "expression": "trackedEntries [ file ]",
+      "count": 1
+    },
+    {
+      "file": "src/indexer/incremental-plan.ts",
+      "rule": "raw-path-key",
+      "symbol": "pythonImportersOfPackages",
+      "fingerprint": "30b82ee7b1192e38643f75c93b9ec3ef1a48d954897feee0670df28011f7cbb7",
+      "expression": "importers . add ( file )",
+      "count": 1
+    },
+    {
+      "file": "src/indexer/incremental-plan.ts",
+      "rule": "raw-path-key",
+      "symbol": "reconcileGitHiddenChanges",
+      "fingerprint": "30ffcaf8204e1fe96c06d6f2680ec569aded41c60d4aabfb151036fe2dc0e70a",
+      "expression": "args . trackedEntries [ key ]",
+      "count": 1
+    },
+    {
+      "file": "src/indexer/incremental-plan.ts",
+      "rule": "raw-path-key",
+      "symbol": "listGitWorktreeSignals::isCurrentSpelling",
+      "fingerprint": "3239a2542caff465f8e68080a99c601e747feeaecd56f0dac7e744b7ca2eb47b",
+      "expression": "listing . trackedPaths ?. ( ) . has ( file )",
+      "count": 1
+    },
+    {
+      "file": "src/indexer/incremental-plan.ts",
+      "rule": "raw-path-key",
+      "symbol": "findExistingFiles::directoryExists",
+      "fingerprint": "38da6f92a10bc4627f0eb13538d68b33372be0da18180e966731e785fa71fa0d",
+      "expression": "directoryProbes . set ( directory , probe )",
+      "count": 1
+    },
+    {
+      "file": "src/indexer/incremental-plan.ts",
+      "rule": "raw-path-key",
+      "symbol": "reconcileGitHiddenChanges::isCurrentSpelling",
+      "fingerprint": "3e8437e29f62a6d27f4d15010dcaf987620dd95e1a99192f0825fc17b2bf2c0f",
+      "expression": "submoduleSpellings . has ( file )",
+      "count": 1
+    },
+    {
+      "file": "src/indexer/incremental-plan.ts",
+      "rule": "raw-path-key",
+      "symbol": "partitionTrackedManifestFiles",
+      "fingerprint": "44a179f46f7a0965e32353a75ddf503879a2e6909b098920f218fd08974ab43d",
+      "expression": "existence . get ( file )",
+      "count": 1
+    },
+    {
+      "file": "src/indexer/incremental-plan.ts",
+      "rule": "raw-path-key",
+      "symbol": "addedResolutionStems",
+      "fingerprint": "48fec2805b81373894b85b35c80d1f5c01cfae9fe072a39e2fdad89842cc7dc2",
+      "expression": "stems . add ( path . basename ( directory ) )",
+      "count": 1
+    },
+    {
+      "file": "src/indexer/incremental-plan.ts",
+      "rule": "raw-path-key",
+      "symbol": "listUntrackedProjectFiles::<anonymous>",
+      "fingerprint": "558b7afe14161530fae00462b0c2a5a2137bc682549ddf9317e12f9def37ad81",
+      "expression": "screened . has ( file )",
+      "count": 1
+    },
+    {
+      "file": "src/indexer/incremental-plan.ts",
+      "rule": "raw-path-key",
+      "symbol": "probePathExistence",
+      "fingerprint": "58064103eb37d5e4d7bb6acb80b97b0f413390ee9f458ca51d94ff8782d6416d",
+      "expression": "new Set ( paths )",
+      "count": 1
+    },
+    {
+      "file": "src/indexer/incremental-plan.ts",
+      "rule": "raw-path-key",
+      "symbol": "listGitWorktreeSignals::isUntracked",
+      "fingerprint": "591a246e2c87f818427c533f616b482367d976eee942f7573883b1f12350e233",
+      "expression": "untracked . has ( file )",
+      "count": 1
+    },
+    {
+      "file": "src/indexer/incremental-plan.ts",
+      "rule": "raw-path-key",
+      "symbol": "resolveIncrementalFilePlan",
+      "fingerprint": "5ac765f8ee71860b5a0798d3da625f3f1bc27148a240921c55889bdf10620894",
+      "expression": "new Set ( hidden . retiredTrackedFiles )",
+      "count": 1
+    },
+    {
+      "file": "src/indexer/incremental-plan.ts",
+      "rule": "raw-path-key",
+      "symbol": "resolveIncrementalFilePlan",
+      "fingerprint": "633511f0c0b4e6e88a8b80ba959272b29854838326a8b8deefbdb538b76b2d65",
+      "expression": "existence . get ( file )",
+      "count": 2
+    },
+    {
+      "file": "src/indexer/incremental-plan.ts",
+      "rule": "raw-path-key",
+      "symbol": "findExcludedTransientFiles::<anonymous>",
+      "fingerprint": "66122daee0c37c8ca55ca2fa552b7353a73d567255237d50ba1847e9fba20efe",
+      "expression": "unlisted . has ( file )",
+      "count": 1
+    },
+    {
+      "file": "src/indexer/incremental-plan.ts",
+      "rule": "raw-path-key",
+      "symbol": "findExistingFiles::<anonymous>",
+      "fingerprint": "689f08155a20c55b71d329db7727b6c2135b6cd41fc1d38751d3b1a962b27fa2",
+      "expression": "existingDirectories . has ( parentDirectory ( file ) )",
+      "count": 1
+    },
+    {
+      "file": "src/indexer/incremental-plan.ts",
+      "rule": "raw-path-key",
+      "symbol": "resolveIncrementalFilePlan",
+      "fingerprint": "6a3327c42097e872d8b34dc37ddc8a603811019961ebc0e927648db7afa782b3",
+      "expression": "retiredLinked . has ( file )",
+      "count": 2
+    },
+    {
+      "file": "src/indexer/incremental-plan.ts",
+      "rule": "raw-path-key",
+      "symbol": "provenMembership::<anonymous>",
+      "fingerprint": "722aff74bda6785904b9f60a3861b3cfea47829a4aa0972127772975ff578cbd",
+      "expression": "transientFiles ?. has ( file )",
+      "count": 1
+    },
+    {
+      "file": "src/indexer/incremental-plan.ts",
+      "rule": "raw-path-key",
+      "symbol": "partitionTrackedManifestFiles",
+      "fingerprint": "74203e10c68711f08b3ed2a080f2736ae7a9edb468b4cbadd41ce1980b58f458",
+      "expression": "deletedTrackedFiles . add ( file )",
+      "count": 1
+    },
+    {
+      "file": "src/indexer/incremental-plan.ts",
+      "rule": "raw-path-key",
+      "symbol": "resolveIncrementalFilePlan",
+      "fingerprint": "8001ee0d07f47b909c9c730ab579a76ccce3e64397b2cff130a73c99ea4e15d9",
+      "expression": "files . add ( file )",
+      "count": 3
+    },
+    {
+      "file": "src/indexer/incremental-plan.ts",
+      "rule": "raw-path-key",
+      "symbol": "partitionTrackedManifestFiles",
+      "fingerprint": "82f74ba350bbc283bd7b6d31b7ee5e64e16907f06d04609f154b8573b8147980",
+      "expression": "trackedFiles . add ( file )",
+      "count": 1
+    },
+    {
+      "file": "src/indexer/incremental-plan.ts",
+      "rule": "raw-path-key",
+      "symbol": "resolveIncrementalFilePlan::<anonymous>",
+      "fingerprint": "85aa46eb68feda6847eb9eab1255c349d616f1881360e32effaf7ad39a8da5e2",
+      "expression": "hidden . droppedSpellings . has ( file )",
+      "count": 1
+    },
+    {
+      "file": "src/indexer/incremental-plan.ts",
+      "rule": "raw-path-key",
+      "symbol": "reconcileGitHiddenChanges",
+      "fingerprint": "98d2d13d2075916a9a11ec2b68b23409c6ea5a3c6964bfbf24246f3c51b9edac",
+      "expression": "new Set ( [ ... args . signals . flaggedFiles ( ) , ... ( args . manifest ?. gitFlaggedFiles ?? [ ] ) ] )",
+      "count": 1
+    },
+    {
+      "file": "src/indexer/incremental-plan.ts",
+      "rule": "raw-path-key",
+      "symbol": "collectGitManifestChangeCandidates",
+      "fingerprint": "99bdcc1b11c379bed70ac3e8abd33f29b807d885158a65cfc0687b84d048e9c5",
+      "expression": "trackedEntries [ file ]",
+      "count": 1
+    },
+    {
+      "file": "src/indexer/incremental-plan.ts",
+      "rule": "raw-path-key",
+      "symbol": "listGitWorktreeSignals::isCurrentSpelling",
+      "fingerprint": "9ddefe658dc70347d87f067a2dada0847a37a8bdff23d295f961ab3edeb6e4c8",
+      "expression": "untracked . has ( file )",
+      "count": 1
+    },
+    {
+      "file": "src/indexer/incremental-plan.ts",
+      "rule": "raw-path-key",
+      "symbol": "addedResolutionStems",
+      "fingerprint": "aef4298764e8025261fb6f3dbf3dc1c2c78da7bb7790777ef4015ef8e88e9332",
+      "expression": "stems . add ( base )",
+      "count": 1
+    },
+    {
+      "file": "src/indexer/incremental-plan.ts",
+      "rule": "raw-path-key",
+      "symbol": "RESOLUTION_ENTRY_STEMS",
+      "fingerprint": "b0cdcabf23aa78bc3ccc4c197fd7e8d0340111c52a7e114b6381d6bd24e79caf",
+      "expression": "new Set ( [ DIRECTORY_INDEX_STEM , \"__init__\" , \"mod\" , \"package\" ] )",
+      "count": 1
+    },
+    {
+      "file": "src/indexer/incremental-plan.ts",
+      "rule": "raw-path-key",
+      "symbol": "collectDeletedTrackedFileDependents",
+      "fingerprint": "b2fc9c593c86a5a6ac0ec1ee3c750c4d707ab9da964d9e0c00b0319ddc282a33",
+      "expression": "dependents . add ( file )",
+      "count": 1
+    },
+    {
+      "file": "src/indexer/incremental-plan.ts",
+      "rule": "raw-path-key",
+      "symbol": "discoveredListing::holds",
+      "fingerprint": "ba7d1f71f19c807fc8680da061178e4d0319dbf22c67e38e5a994cfc81e8da26",
+      "expression": "new Set ( files )",
+      "count": 1
+    },
+    {
+      "file": "src/indexer/incremental-plan.ts",
+      "rule": "raw-path-key",
+      "symbol": "withoutFiles::<anonymous>",
+      "fingerprint": "beb0e3b9a9ecd002631fe1f3f896e7e281b0f5578a486187a69cf812e5664b6e",
+      "expression": "excluded . has ( file )",
+      "count": 1
+    },
+    {
+      "file": "src/indexer/incremental-plan.ts",
+      "rule": "raw-path-key",
+      "symbol": "reconcileGitHiddenChanges::isCurrentSpelling",
+      "fingerprint": "c0886f5ede95ccc463942878666527cd799c52e48f0d4427c66804a638053dff",
+      "expression": "new Set ( submoduleFiles )",
+      "count": 1
+    },
+    {
+      "file": "src/indexer/incremental-plan.ts",
+      "rule": "raw-path-key",
+      "symbol": "addedResolutionStems",
+      "fingerprint": "cc3bab07d026763e5f4773cab7b8ef153a626a0bc6235e20fb6ca1cada2c9c4d",
+      "expression": "stems . add ( stem )",
+      "count": 1
+    },
+    {
+      "file": "src/indexer/incremental-plan.ts",
+      "rule": "raw-path-key",
+      "symbol": "discoveredListing::holds",
+      "fingerprint": "ce8aba65688863794bef7634da903d1d5a3fc23da7e803943c1c937459a67415",
+      "expression": "( listed ??= new Set ( files ) ) . has ( file )",
+      "count": 1
+    },
+    {
+      "file": "src/indexer/incremental-plan.ts",
+      "rule": "raw-path-key",
+      "symbol": "findStaleOrUnseenManifestFiles::<anonymous>",
+      "fingerprint": "d0ac6fc1971218701b058499dbdc32d515c2ede94c3c01186cc6dfcb350f7140",
+      "expression": "signatures ?. get ( file )",
+      "count": 1
+    },
+    {
+      "file": "src/indexer/incremental-plan.ts",
+      "rule": "raw-path-key",
+      "symbol": "resolveIncrementalFilePlan",
+      "fingerprint": "d1fee20300bcb7ef4e7675458dc9f8b28a1968ab3fe48a71ee93544c1094ee60",
+      "expression": "new Set ( [ ... diff . files , ... manifestCandidates ] )",
+      "count": 1
+    },
+    {
+      "file": "src/indexer/incremental-plan.ts",
+      "rule": "raw-path-key",
+      "symbol": "resolveIncrementalFilePlan::<anonymous>",
+      "fingerprint": "d9fff677cc9d6666c05fa97963f795a42ee86f387ac013ceb98e8d5832e1041e",
+      "expression": "trackedFiles . has ( file )",
+      "count": 1
+    },
+    {
+      "file": "src/indexer/incremental-plan.ts",
+      "rule": "raw-path-key",
+      "symbol": "findExistingFiles::<anonymous>",
+      "fingerprint": "dd4cad08249824108af9422902ac7bc1fe356e8c25b62f7b5e1ec6cc0ac5c42a",
+      "expression": "existence . get ( file )",
+      "count": 1
+    },
+    {
+      "file": "src/indexer/incremental-plan.ts",
+      "rule": "raw-path-key",
+      "symbol": "findExistingFiles::<anonymous>",
+      "fingerprint": "deef8d3f77b5b921e41ec3aef8d3ba0470115872e8af60e1c8d262a27368abb5",
+      "expression": "existingDirectories . add ( directory )",
+      "count": 1
+    },
+    {
+      "file": "src/indexer/incremental-plan.ts",
+      "rule": "raw-path-key",
+      "symbol": "probePathSignatures",
+      "fingerprint": "e0a996fada053a135f7081308347d6e4a732a284e6634c3c61af01e1d6ff8280",
+      "expression": "new Set ( paths )",
+      "count": 1
+    },
+    {
+      "file": "src/indexer/incremental-plan.ts",
+      "rule": "raw-path-key",
+      "symbol": "listUntrackedProjectFiles::<anonymous>",
+      "fingerprint": "e161c004c7efebe09011a17fe52a8fc41b7eb9397bf6e0cdf25e7b87bcc8b0c4",
+      "expression": "proven . has ( file )",
+      "count": 2
+    },
+    {
+      "file": "src/indexer/incremental-plan.ts",
+      "rule": "raw-path-key",
+      "symbol": "resolveIncrementalFilePlan::<anonymous>",
+      "fingerprint": "e2d18ef51527af5bc111d7b1ad24d1db20b1be05a49faf09a4f6cab85f8ef0b1",
+      "expression": "respelledFiles . has ( file )",
+      "count": 1
+    },
+    {
+      "file": "src/indexer/incremental-plan.ts",
+      "rule": "raw-path-key",
+      "symbol": "collectSpecifierEdgeCandidates",
+      "fingerprint": "e78bc38ecd22f349adaa11ac5c2b7030076836daed4d33c0da8389b4f6a8aa68",
+      "expression": "candidates . add ( file )",
+      "count": 1
+    },
+    {
+      "file": "src/indexer/incremental-plan.ts",
+      "rule": "raw-path-key",
+      "symbol": "nextSymlinkRecord::<anonymous>",
+      "fingerprint": "ebae2bb986b69371d6687d59c70cec81427bd41ad53a09da2dc5c1b11e25fd31",
+      "expression": "links . has ( file )",
+      "count": 1
+    },
+    {
+      "file": "src/indexer/incremental-plan.ts",
+      "rule": "raw-path-key",
+      "symbol": "filterIncrementalDiscoveryCandidates::<anonymous>",
+      "fingerprint": "eff7481b9506f1a64093dfa1a2147c203bee69e080b66caa417b7e1269343383",
+      "expression": "discoveredFiles . has ( file )",
+      "count": 1
+    },
+    {
+      "file": "src/indexer/incremental-plan.ts",
+      "rule": "raw-path-key",
+      "symbol": "findExcludedTransientFiles::<anonymous>",
+      "fingerprint": "f0672fda45d220aeedbf65a6b9351568226b1eb77e331e3026e0978b6fbd2a19",
+      "expression": "discovered . has ( file )",
+      "count": 1
+    },
+    {
+      "file": "src/indexer/incremental-plan.ts",
+      "rule": "raw-path-key",
+      "symbol": "resolveIncrementalFilePlan",
+      "fingerprint": "f096aba1a42f23d3861bb91283e33c220f075b77315af24c5b55454ab0997c8c",
+      "expression": "new Set ( linked . retiredFiles )",
+      "count": 1
+    },
+    {
+      "file": "src/indexer/incremental-plan.ts",
+      "rule": "raw-path-key",
+      "symbol": "resolveIncrementalFilePlan",
+      "fingerprint": "f2a6ff85ca1248157747ec60352c993a149047ed4d0c4e94b1f6408420d76e28",
+      "expression": "new Set ( [ ... gitDiffFiles , ... hidden . files ] )",
+      "count": 1
+    },
+    {
+      "file": "src/indexer/member-lookup-policies/swift-property-witness.ts",
+      "rule": "raw-path-key",
+      "symbol": "PropertyFamilyWalk::relate",
+      "fingerprint": "0cab5f50999045ca134178e565e9877df69bd80e4e028a897393e3164d45e72d",
+      "expression": "this . relatedPaths . add ( identity . fullPath )",
+      "count": 1
+    },
+    {
+      "file": "src/indexer/member-lookup-policies/swift-property-witness.ts",
+      "rule": "raw-path-key",
+      "symbol": "PropertyFamilyWalk::scanLeftovers",
+      "fingerprint": "40b0aba50b625af1bf028222407ceacaa6a9bda98ae2f30b46ac5d430ef0b045",
+      "expression": "this . relatedPaths . has ( identity . fullPath )",
+      "count": 1
+    },
+    {
+      "file": "src/indexer/module-record.ts",
+      "rule": "path-case",
+      "symbol": "collectJsonDependencies",
+      "fingerprint": "fd6a6d6d5b7e30b6a695c6790f112612cf851afdd9482cbf58abf3376fe2ce48",
+      "expression": "resolved ?. toLowerCase ( )",
+      "count": 1
+    },
+    {
+      "file": "src/indexer/name-lookup-policies/java-switch-cases.ts",
+      "rule": "raw-path-key",
+      "symbol": "hasReachableEnumConstant",
+      "fingerprint": "ee129d4036c41980e23ff7353a1c185eca50a4718b8bbb190a3013400d5a5b4a",
+      "expression": "files . add ( file )",
+      "count": 1
+    },
+    {
+      "file": "src/indexer/navigation-cpp.ts",
+      "rule": "raw-path-key",
+      "symbol": "resolveCppUsingDirectiveName::<anonymous>",
+      "fingerprint": "c4fc3e26ded8ec8d06664a988dd5446ccdae27604d3838b1cecc695156e5b33a",
+      "expression": "entryOffsets . get ( directive . fileKey )",
+      "count": 1
+    },
+    {
+      "file": "src/indexer/navigation-goto.ts",
+      "rule": "raw-path-key",
+      "symbol": "resolveSharedOwnerContainers",
+      "fingerprint": "a4a73995ea86634b1b59016dd48a80656035f9aadc06a9cd2aa20bc1787e5344",
+      "expression": "new Set ( [ ownerFile ] )",
+      "count": 1
+    },
+    {
+      "file": "src/indexer/navigation-goto.ts",
+      "rule": "raw-path-key",
+      "symbol": "rubyConstantFilesByRoot::add",
+      "fingerprint": "ad9a4693d79b15c8d9ef2e381b8ce478dd9923b4a2690f146a376786a4f9e5d1",
+      "expression": "filesByRoot . get ( root )",
+      "count": 1
+    },
+    {
+      "file": "src/indexer/navigation-goto.ts",
+      "rule": "raw-path-key",
+      "symbol": "resolveMemberAccessDefinition",
+      "fingerprint": "edb38dadbe9df1babd1d84892d99754b8de2ca1b0dd88f7040e86ecd661235e6",
+      "expression": "getCompilationUnitPeers ( index , mod . file ) . files . has ( memberDef . file )",
+      "count": 1
+    },
+    {
+      "file": "src/indexer/navigation-goto.ts",
+      "rule": "raw-path-key",
+      "symbol": "rubyConstantFilesByRoot::add",
+      "fingerprint": "f7c92c3f8b33e2c4ca453988d7d1c5a5c8adc9f12f0f2f042eaa6d9d2eb31224",
+      "expression": "filesByRoot . set ( root , [ file ] )",
+      "count": 1
+    },
+    {
+      "file": "src/indexer/navigation-references.ts",
+      "rule": "by-file-key",
+      "symbol": "definitionIsExported",
+      "fingerprint": "ce0e04cb5ede1ab9f905460a703a39c8f144161b7220947e8f2c1bd1f32b931d",
+      "expression": "index . byFile . get ( definitionKey )",
+      "count": 1
+    },
+    {
+      "file": "src/indexer/navigation-references.ts",
+      "rule": "raw-path-key",
+      "symbol": "unprojectableFileMayContainName",
+      "fingerprint": "3c92ce30a01bf92c80c3cb9e045b7bc1d677500ec71c89ed5c50f3ca10cb671b",
+      "expression": "index . bloomFilters ?. get ( fileKey )",
+      "count": 1
+    },
+    {
+      "file": "src/indexer/navigation-resolve.ts",
+      "rule": "raw-path-key",
+      "symbol": "buildCsharpNamespaceImportDirectories",
+      "fingerprint": "38523151c6f8d949c145c3f35600fa939da0a773254833f33ad497f47adbc116",
+      "expression": "files . has ( directoryKey )",
+      "count": 1
+    },
+    {
+      "file": "src/indexer/navigation-resolve.ts",
+      "rule": "raw-path-key",
+      "symbol": "buildCsharpNamespaceImportDirectories",
+      "fingerprint": "b903ad9ff8f721304824a3936df7bd6ae69b36c671020e1ce01dbded54e8bb7d",
+      "expression": "files . set ( directoryKey , file )",
+      "count": 1
+    },
+    {
+      "file": "src/indexer/navigation.ts",
+      "rule": "by-file-key",
+      "symbol": "cIncludeLinkedModules",
+      "fingerprint": "b636a3622e64ed05e42d1525e676c0ed20f49ac08074861016d0a987a966fc74",
+      "expression": "index . byFile . get ( key )",
+      "count": 1
+    },
+    {
+      "file": "src/indexer/navigation.ts",
+      "rule": "by-file-key",
+      "symbol": "cIncludeLinkedModules::<anonymous>",
+      "fingerprint": "bed62b6df27d49b1a57fac18b4717a7ee8b25d8f5216bb6a3a572e31ee6104d8",
+      "expression": "index . byFile . get ( key )",
+      "count": 1
+    },
+    {
+      "file": "src/indexer/parsed-cache.ts",
+      "rule": "parsed-key",
+      "symbol": "queryViewsOf",
+      "fingerprint": "12ad8870cdd1839994914f4d4d6ea477f099ded17504c1846bb4271232631b4a",
+      "expression": "previous . parsed ?. get ( fileKey )",
+      "count": 1
+    },
+    {
+      "file": "src/indexer/parsed-cache.ts",
+      "rule": "parsed-key",
+      "symbol": "attachQuerySyntaxViews::carries",
+      "fingerprint": "49b0e290f52c2694314c4bd4987148f1352f2595c5c67898e18e3d3b1252153c",
+      "expression": "next . parsed ?. has ( fileKey )",
+      "count": 1
+    },
+    {
+      "file": "src/indexer/parsed-cache.ts",
+      "rule": "raw-path-key",
+      "symbol": "adoptCarriedScope",
+      "fingerprint": "05817fc738003017bcf585efb4b2ae166039f1991f83eed957ce04852c7fc13c",
+      "expression": "index . scopeCache . set ( fileKey , scope )",
+      "count": 1
+    },
+    {
+      "file": "src/indexer/parsed-cache.ts",
+      "rule": "raw-path-key",
+      "symbol": "syntaxProjectionUnavailableReason",
+      "fingerprint": "08c36a9211eaa7f260d25f786856d6cac2b6e33998d06765c3953825f048e14a",
+      "expression": "cache . entries . get ( fileKey )",
+      "count": 1
+    },
+    {
+      "file": "src/indexer/parsed-cache.ts",
+      "rule": "raw-path-key",
+      "symbol": "touchEntry",
+      "fingerprint": "0cc5949d74459f9466228a4a7e938c0288841aa905466d64f9f8731db865e94b",
+      "expression": "cache . entries . delete ( fileKey )",
+      "count": 1
+    },
+    {
+      "file": "src/indexer/parsed-cache.ts",
+      "rule": "raw-path-key",
+      "symbol": "attachQuerySyntaxViews::carries",
+      "fingerprint": "1133eeaf38b5464474745de0a9a16efa7161fab9db03b5ea78050a8e68b4fb46",
+      "expression": "taken . syntaxIdentities . get ( fileKey )",
+      "count": 1
+    },
+    {
+      "file": "src/indexer/parsed-cache.ts",
+      "rule": "raw-path-key",
+      "symbol": "evictIdentifierSpellings",
+      "fingerprint": "12e726a9de894e145331511dbfb32115d9e11ae43638b41d0a32558e96cfdf95",
+      "expression": "cache . spellingEntries . delete ( fileKey )",
+      "count": 1
+    },
+    {
+      "file": "src/indexer/parsed-cache.ts",
+      "rule": "raw-path-key",
+      "symbol": "rememberSyntaxProjectionLimit",
+      "fingerprint": "18318fc1c886a276eebb988eeb37d1e773bb00b2aed47eac02ba8695b9ff3913",
+      "expression": "cache . entries . set ( fileKey , { signature , signatureBytes : retainedSignatureBytes ( signature ) , proven , compactBytes : 0 , liveBytes : 0 , unavailableR",
+      "count": 1
+    },
+    {
+      "file": "src/indexer/parsed-cache.ts",
+      "rule": "raw-path-key",
+      "symbol": "queryViewsOf",
+      "fingerprint": "22cddec4692677a17de922167d405da2aa3444d1de5568746b71efa1d212a4cf",
+      "expression": "sourceIdentities . set ( fileKey , { ... identity } )",
+      "count": 1
+    },
+    {
+      "file": "src/indexer/parsed-cache.ts",
+      "rule": "raw-path-key",
+      "symbol": "attachQuerySyntaxViews",
+      "fingerprint": "240f94a82e9a3f0d0a03226f9a3f25a53cc9b91edd56a54ec0579f330f7117b7",
+      "expression": "carried . get ( fileKey )",
+      "count": 1
+    },
+    {
+      "file": "src/indexer/parsed-cache.ts",
+      "rule": "raw-path-key",
+      "symbol": "attachQuerySyntaxViews",
+      "fingerprint": "250a3a37eec5104cc9b0921b1450894ec02d3699fbf1a9ffab5594015b618603",
+      "expression": "liveEntries . set ( fileKey , entry )",
+      "count": 2
+    },
+    {
+      "file": "src/indexer/parsed-cache.ts",
+      "rule": "raw-path-key",
+      "symbol": "assertQuerySourceCurrent",
+      "fingerprint": "29603a2289b0b593f5ef004f6b50402511f3bffb85f0181cc84a7a295fbdf465",
+      "expression": "cache . sourceIdentities . get ( fileKey )",
+      "count": 1
+    },
+    {
+      "file": "src/indexer/parsed-cache.ts",
+      "rule": "raw-path-key",
+      "symbol": "rememberSyntaxProjectionLimit",
+      "fingerprint": "2b0584576c0ca0e11ec28321a45377d7b918509d8d2d59ad5e6113912fe318ae",
+      "expression": "cache . sourceIdentities . get ( fileKey )",
+      "count": 1
+    },
+    {
+      "file": "src/indexer/parsed-cache.ts",
+      "rule": "raw-path-key",
+      "symbol": "scopeToCarry",
+      "fingerprint": "2dc50c0cdcd81d4c2e950e72835c23be891db4818d9c9aa40b41ea613308fc44",
+      "expression": "previous . scopeCache . get ( fileKey )",
+      "count": 1
+    },
+    {
+      "file": "src/indexer/parsed-cache.ts",
+      "rule": "raw-path-key",
+      "symbol": "attachQuerySyntaxViews",
+      "fingerprint": "2f94ddc65ef1689c98f96bb3d512cbb6e7c019a21a3bc794d787ff437a2bfbc7",
+      "expression": "carried . has ( fileKey )",
+      "count": 1
+    },
+    {
+      "file": "src/indexer/parsed-cache.ts",
+      "rule": "raw-path-key",
+      "symbol": "touchEntry",
+      "fingerprint": "2fff106ed4260b2ed2e7985f954117f4cacfc28272be7ff87c117296eaa19299",
+      "expression": "cache . liveEntries . set ( fileKey , entry )",
+      "count": 1
+    },
+    {
+      "file": "src/indexer/parsed-cache.ts",
+      "rule": "raw-path-key",
+      "symbol": "queryViewsOf::hasSyntaxIdentity",
+      "fingerprint": "3911db488d8ac5cbc91e1d4d56b20a87bfa6d03e8bf22b3cb6587cb7a675b557",
+      "expression": "syntaxIdentities . has ( fileKey )",
+      "count": 1
+    },
+    {
+      "file": "src/indexer/parsed-cache.ts",
+      "rule": "raw-path-key",
+      "symbol": "markQuerySourceStale",
+      "fingerprint": "3d014ba39359a5115e54fc53344535d7fa53b42b64ffe6bda56d6dd65445d8f5",
+      "expression": "cache . entries . get ( fileKey )",
+      "count": 1
+    },
+    {
+      "file": "src/indexer/parsed-cache.ts",
+      "rule": "raw-path-key",
+      "symbol": "attachQuerySyntaxViews::carries",
+      "fingerprint": "3efc97f48fd4cbbf3328f0027bda125cd3ad4431ec35d642a30e43fba9940197",
+      "expression": "to . entries . has ( fileKey )",
+      "count": 1
+    },
+    {
+      "file": "src/indexer/parsed-cache.ts",
+      "rule": "raw-path-key",
+      "symbol": "rememberSyntaxProjectionLimit",
+      "fingerprint": "406174c460f4d2e9d0d33b45200195a66c4165e2dac9f566d3b17879ebd717b5",
+      "expression": "cache . entries . get ( fileKey )",
+      "count": 1
+    },
+    {
+      "file": "src/indexer/parsed-cache.ts",
+      "rule": "raw-path-key",
+      "symbol": "recordQuerySource",
+      "fingerprint": "4518b0f83e932e3fcd6b3009e62baf183badeb08313a2c282955c70ddf023173",
+      "expression": "cache . sourceIdentities . get ( fileKey )",
+      "count": 1
+    },
+    {
+      "file": "src/indexer/parsed-cache.ts",
+      "rule": "raw-path-key",
+      "symbol": "retainParsedContext",
+      "fingerprint": "4f9e4f15a0f77e5c3f5085a2ce26cd0065d4d3e5aba560a024ffd966c041e250",
+      "expression": "cache . entries . set ( fileKey , entry )",
+      "count": 1
+    },
+    {
+      "file": "src/indexer/parsed-cache.ts",
+      "rule": "raw-path-key",
+      "symbol": "queryViewsOf",
+      "fingerprint": "54692c47b66bac8d5fd078e99b4baec15a85266fc066852956e9409fa007ff97",
+      "expression": "entries . set ( fileKey , view )",
+      "count": 2
+    },
+    {
+      "file": "src/indexer/parsed-cache.ts",
+      "rule": "raw-path-key",
+      "symbol": "readMatchesIndexedContent",
+      "fingerprint": "5861cfb2ef6df950daed5c586e0df979deb6fc6437bee1b01d58070dcca1a9bc",
+      "expression": "index . manifestEntries ?. get ( file )",
+      "count": 1
+    },
+    {
+      "file": "src/indexer/parsed-cache.ts",
+      "rule": "raw-path-key",
+      "symbol": "attachQuerySyntaxViews::carries",
+      "fingerprint": "6e6c80cb4c25d0f563e6bf1b8c8ae84b85498144ac78a8b940ddb6e5ce0ab322",
+      "expression": "to . inFlight . has ( fileKey )",
+      "count": 1
+    },
+    {
+      "file": "src/indexer/parsed-cache.ts",
+      "rule": "raw-path-key",
+      "symbol": "assertIndexedOversizedSourceCurrent",
+      "fingerprint": "71a4286d4dd5a65cec313c60d2bee0f0f86db0c0c50ae53e1a4cbdc6adedca94",
+      "expression": "index . manifestEntries ?. get ( indexed . file )",
+      "count": 1
+    },
+    {
+      "file": "src/indexer/parsed-cache.ts",
+      "rule": "raw-path-key",
+      "symbol": "recordQuerySource",
+      "fingerprint": "73bd21d80aebae457260b680ffedcf54c4a1aaf956d49031be52598e3fbbbf2e",
+      "expression": "cache . sourceIdentities . set ( fileKey , { signature , fingerprint , stale : false , proven } )",
+      "count": 1
+    },
+    {
+      "file": "src/indexer/parsed-cache.ts",
+      "rule": "raw-path-key",
+      "symbol": "queryViewsOf::hasSyntaxIdentity",
+      "fingerprint": "7ec26963ca0fdb4c9e2bafb70359fc019aadda65c1ad989744299b9c1e8f9c3f",
+      "expression": "syntaxIdentities . set ( fileKey , identity )",
+      "count": 1
+    },
+    {
+      "file": "src/indexer/parsed-cache.ts",
+      "rule": "raw-path-key",
+      "symbol": "evictLiveView",
+      "fingerprint": "7eedcc92ade878b8fbd02b7ab2a84030eab30c8e344af1afb395a8e576c2d907",
+      "expression": "cache . liveEntries . delete ( fileKey )",
+      "count": 1
+    },
+    {
+      "file": "src/indexer/parsed-cache.ts",
+      "rule": "raw-path-key",
+      "symbol": "touchEntry",
+      "fingerprint": "8e7c8c579581e058164edc341046c859bb6105357efd41d05b65e746449adcd0",
+      "expression": "cache . spellingEntries . delete ( fileKey )",
+      "count": 1
+    },
+    {
+      "file": "src/indexer/parsed-cache.ts",
+      "rule": "raw-path-key",
+      "symbol": "attachQuerySyntaxViews",
+      "fingerprint": "8f34394cc22a87d3397f1a6d2e4889d7f140d574e50bbedde0a7e8f7392aa7b7",
+      "expression": "entries . set ( fileKey , entry )",
+      "count": 1
+    },
+    {
+      "file": "src/indexer/parsed-cache.ts",
+      "rule": "raw-path-key",
+      "symbol": "attachQuerySyntaxViews",
+      "fingerprint": "92f805d1289313092ecd4537a698b2c8557cab82be6a39d8fafc265ca92e3d8e",
+      "expression": "spellingEntries . has ( fileKey )",
+      "count": 1
+    },
+    {
+      "file": "src/indexer/parsed-cache.ts",
+      "rule": "raw-path-key",
+      "symbol": "cacheEntryFor",
+      "fingerprint": "9501f6e8b7d3151f2fcc74de754425b0774a8d5e66f94c6cfc5717c36eebf55b",
+      "expression": "cache . entries . get ( fileKey )",
+      "count": 1
+    },
+    {
+      "file": "src/indexer/parsed-cache.ts",
+      "rule": "raw-path-key",
+      "symbol": "evictEntry",
+      "fingerprint": "9b7ec810e40f44ed2f3bc6ac66b94f02fc895a0c41c99432c07a5efde9f1879d",
+      "expression": "cache . entries . delete ( fileKey )",
+      "count": 1
+    },
+    {
+      "file": "src/indexer/parsed-cache.ts",
+      "rule": "raw-path-key",
+      "symbol": "attachQuerySyntaxViews",
+      "fingerprint": "9d9542eeb41d4bfea33d15d43a489974827ef2ad8d7d7e3fc1f6724b204af76a",
+      "expression": "to . sourceIdentities . set ( fileKey , identity )",
+      "count": 1
+    },
+    {
+      "file": "src/indexer/parsed-cache.ts",
+      "rule": "raw-path-key",
+      "symbol": "queryViewsOf",
+      "fingerprint": "9fcbc950abd4b75d4238de8d89c09b35f72a7435bdea8a243d4dd3588ba1212f",
+      "expression": "from ?. entries . has ( fileKey )",
+      "count": 1
+    },
+    {
+      "file": "src/indexer/parsed-cache.ts",
+      "rule": "raw-path-key",
+      "symbol": "attachQuerySyntaxViews",
+      "fingerprint": "a35bc55b1df1b92386b267d4e2207b4cff22e520565d768248dfdb7d88a0478d",
+      "expression": "liveEntries . has ( fileKey )",
+      "count": 1
+    },
+    {
+      "file": "src/indexer/parsed-cache.ts",
+      "rule": "raw-path-key",
+      "symbol": "evictLiveView",
+      "fingerprint": "aae2759728ff9ec6ca9f08dc8ddde1c4303a949fc5a7fc74459e4c3f36795fa8",
+      "expression": "cache . entries . delete ( fileKey )",
+      "count": 1
+    },
+    {
+      "file": "src/indexer/parsed-cache.ts",
+      "rule": "raw-path-key",
+      "symbol": "markQuerySourceStale",
+      "fingerprint": "aae7865d03b336c3d30f942a62e1df18be3e297e9bab4261f9bdb89acca4dae3",
+      "expression": "cache . sourceIdentities . get ( fileKey )",
+      "count": 1
+    },
+    {
+      "file": "src/indexer/parsed-cache.ts",
+      "rule": "raw-path-key",
+      "symbol": "markQuerySourceStale",
+      "fingerprint": "ac0b73f0ffc12c30e41111c220bed261d9e734f239e9d3acf0a68354dcb96acb",
+      "expression": "cache . sourceIdentities . set ( fileKey , { signature : indexFileSignature ( index , fileKey ) , fingerprint : \"\" , stale : true , proven : false , } )",
+      "count": 1
+    },
+    {
+      "file": "src/indexer/parsed-cache.ts",
+      "rule": "raw-path-key",
+      "symbol": "parseQuerySource",
+      "fingerprint": "ae61072685985331f0b5061d0ddc83d6adb2eec47e6243bcd7a9308e1c2ec11f",
+      "expression": "cache . sourceIdentities . has ( fileKey )",
+      "count": 1
+    },
+    {
+      "file": "src/indexer/parsed-cache.ts",
+      "rule": "raw-path-key",
+      "symbol": "touchEntry",
+      "fingerprint": "aece726a6dfde35eabc5a5fced873f8fbe3cc4cec8bd17b93634dba5af42ed18",
+      "expression": "cache . spellingEntries . set ( fileKey , entry )",
+      "count": 1
+    },
+    {
+      "file": "src/indexer/parsed-cache.ts",
+      "rule": "raw-path-key",
+      "symbol": "touchEntry",
+      "fingerprint": "bca9e4b61e4c5596746bedaa84b0a246890d093ad172afd35d4a962f99e129b6",
+      "expression": "cache . liveEntries . delete ( fileKey )",
+      "count": 1
+    },
+    {
+      "file": "src/indexer/parsed-cache.ts",
+      "rule": "raw-path-key",
+      "symbol": "attachQuerySyntaxViews",
+      "fingerprint": "cbb30c45b9feaa97144c61434db1416f20a1bb135fb8708d74df1d031cd49f70",
+      "expression": "spellingEntries . set ( fileKey , entry )",
+      "count": 3
+    },
+    {
+      "file": "src/indexer/parsed-cache.ts",
+      "rule": "raw-path-key",
+      "symbol": "indexFileSignature",
+      "fingerprint": "d529a16bb6a79c43d123b40fbd007602efbf85e7c95f9e8e72f92807263db8e1",
+      "expression": "index . manifestEntries ?. get ( file )",
+      "count": 1
+    },
+    {
+      "file": "src/indexer/parsed-cache.ts",
+      "rule": "raw-path-key",
+      "symbol": "attachQuerySyntaxViews",
+      "fingerprint": "df5b5285d34480e2558ba2830037de5eee8f2b1c5c5a9bce82e4b2143966a9f6",
+      "expression": "carried . set ( fileKey , entry )",
+      "count": 1
+    },
+    {
+      "file": "src/indexer/parsed-cache.ts",
+      "rule": "raw-path-key",
+      "symbol": "touchEntry",
+      "fingerprint": "e909ba9347f70d08b4110b0e885a45384cdcf9b3c0e0c49049aca4c916c84a9a",
+      "expression": "cache . entries . set ( fileKey , entry )",
+      "count": 1
+    },
+    {
+      "file": "src/indexer/parsed-cache.ts",
+      "rule": "raw-path-key",
+      "symbol": "attachQuerySyntaxViews",
+      "fingerprint": "e9b7a0cb788ccde8434ec8f86a876cd03275963d30a33303c54ecaa32e00c8c7",
+      "expression": "identities . set ( fileKey , identity )",
+      "count": 1
+    },
+    {
+      "file": "src/indexer/parsed-cache.ts",
+      "rule": "raw-path-key",
+      "symbol": "retainParsedContext",
+      "fingerprint": "eb76f5fc8efb20c59de1f64be8faa6d48356a0563bdcecdbb194f53a22362afc",
+      "expression": "cache . entries . get ( fileKey )",
+      "count": 1
+    },
+    {
+      "file": "src/indexer/parsed-cache.ts",
+      "rule": "raw-path-key",
+      "symbol": "__querySyntaxCacheStatsForTests",
+      "fingerprint": "f71a0ed1f54fc5089fa010e0eb3cd3afdc0396e61dae91a632ef986811ff6736",
+      "expression": "index . scopeCache . get ( fileKey )",
+      "count": 1
+    },
+    {
+      "file": "src/indexer/parsed-cache.ts",
+      "rule": "raw-path-key",
+      "symbol": "releaseScope",
+      "fingerprint": "f84982e2862b77e3bbeb603931f18295a8f5bc3484057fe47175b19cc476768f",
+      "expression": "index . scopeCache . delete ( fileKey )",
+      "count": 1
+    },
+    {
+      "file": "src/indexer/parsed-cache.ts",
+      "rule": "raw-path-key",
+      "symbol": "attachQuerySyntaxViews::carries",
+      "fingerprint": "f8aa5291941a2a3c84084ca1bdec4a5fb09e055188177300eac76dcc541cd30f",
+      "expression": "to . sourceIdentities . has ( fileKey )",
+      "count": 1
+    },
+    {
+      "file": "src/indexer/php-namespace-symbols.ts",
+      "rule": "raw-path-key",
+      "symbol": "buildPhpNamespaceSymbolIndex::ancestorAutoloadFiles",
+      "fingerprint": "32f0ac055866cd7a9a14a11218ac04e6fa2c55dadccba37834388c8b7fb8d95a",
+      "expression": "ancestorAutoloads . get ( composerPath )",
+      "count": 1
+    },
+    {
+      "file": "src/indexer/php-namespace-symbols.ts",
+      "rule": "raw-path-key",
+      "symbol": "buildPhpNamespaceSymbolIndex::<anonymous>",
+      "fingerprint": "5480ea3c095850b103d3f1891e8082cf8a9c5b6cf9298651f0f2f4ef3a5d6ab1",
+      "expression": "autoloadFiles . has ( path . resolve ( moduleEntry . file ) )",
+      "count": 1
+    },
+    {
+      "file": "src/indexer/php-namespace-symbols.ts",
+      "rule": "raw-path-key",
+      "symbol": "buildPhpNamespaceSymbolIndex::ancestorAutoloadFiles",
+      "fingerprint": "6456243c5a729b7ce54cf2fffacfa209823d6a610cfcbcaaaf65dd70ea2ac707",
+      "expression": "ancestorAutoloads . set ( composerPath , pending )",
+      "count": 1
+    },
+    {
+      "file": "src/indexer/php-namespace-symbols.ts",
+      "rule": "raw-path-key",
+      "symbol": "visibleComposerDefinition",
+      "fingerprint": "968f73dca75668c8b064e2210f55ac7a9b207b352195fe8bb9b67728edd0f2f9",
+      "expression": "files . has ( path . resolve ( def . file ) )",
+      "count": 1
+    },
+    {
+      "file": "src/indexer/reference-candidates.ts",
+      "rule": "raw-path-key",
+      "symbol": "buildReferenceCandidateIndex::recordTarget",
+      "fingerprint": "05b35d904cbbf799627efd74ad42867c9b53303a67bfbc31be014f2bec7122f6",
+      "expression": "new Set ( [ fileId ] )",
+      "count": 1
+    },
+    {
+      "file": "src/indexer/reference-candidates.ts",
+      "rule": "raw-path-key",
+      "symbol": "buildReferenceCandidateIndex::recordTarget",
+      "fingerprint": "aae073291971d5faef4df5e820939d6ab5255a0db333af9028a02c3f2461dcee",
+      "expression": "files . add ( fileId )",
+      "count": 1
+    },
+    {
+      "file": "src/indexer/symbols.ts",
+      "rule": "raw-path-key",
+      "symbol": "getUndocumentedApiSurface",
+      "fingerprint": "f34242d0265512e5a55eb852357f84279c8cb31e6f8b9c0d16de548986ec6c03",
+      "expression": "uncheckedFiles . add ( mod . file )",
+      "count": 1
+    },
+    {
+      "file": "src/indexer/unused-exports.ts",
+      "rule": "raw-path-key",
+      "symbol": "packageEntryPoints",
+      "fingerprint": "97151ad769c2863e659e53b8a5e1652d3e2a3d0b765f8f4a0c984bfb98258562",
+      "expression": "new Set < string > ( [ path . join ( root , \"package.json\" ) ] )",
+      "count": 1
+    },
+    {
+      "file": "src/indexer/unused-exports.ts",
+      "rule": "raw-path-key",
+      "symbol": "packageEntryPoints",
+      "fingerprint": "9fa487736a1f279890dc32be17f098bd1541bcd4112265bf6a665c348ee7e031",
+      "expression": "manifests . add ( info . path )",
+      "count": 1
+    },
+    {
+      "file": "src/indexer/workspace-symbols.ts",
+      "rule": "raw-path-key",
+      "symbol": "createSymbolFileTable::<anonymous>",
+      "fingerprint": "57482be0a402b54c5982d3540aa35af0638be58facd84de9d9d981ef8de0a7bd",
+      "expression": "files . get ( file )",
+      "count": 1
+    },
+    {
+      "file": "src/indexer/workspace-symbols.ts",
+      "rule": "raw-path-key",
+      "symbol": "createSymbolFileTable::<anonymous>",
+      "fingerprint": "698686983bf7d0d844af0bdb04143cd1b9b3c5de934f7fd4cf30e437d6cb0cca",
+      "expression": "files . set ( file , created )",
+      "count": 1
+    },
+    {
+      "file": "src/installer/locks.ts",
+      "rule": "absolute-equality",
+      "symbol": "isInstallerLockPublishConflict",
+      "fingerprint": "690873133e51252325830d53c20b7363644cb1fe14a8ba590b1e56942833d171",
+      "expression": "path . resolve ( error . dest ) === path . resolve ( lockPath )",
+      "count": 1
+    },
+    {
+      "file": "src/installer/locks.ts",
+      "rule": "direct-realpath",
+      "symbol": "acquireInstallerLeaseLock",
+      "fingerprint": "3c44950868ec72e8ce9a061467a9908b8cd196cddf42bffe65cfb026355b2b90",
+      "expression": "fsp . realpath ( kernelPath )",
+      "count": 1
+    },
+    {
+      "file": "src/installer/locks.ts",
+      "rule": "direct-realpath",
+      "symbol": "lifecycleKernelLockPath",
+      "fingerprint": "4f30cd0379c25d816837398278386f94a92a5a08da1c2e646e303003c0c39753",
+      "expression": "fsp . realpath ( path . resolve ( root ) )",
+      "count": 1
+    },
+    {
+      "file": "src/installer/locks.ts",
+      "rule": "path-case",
+      "symbol": "installerKernelLockPath",
+      "fingerprint": "3ac2eab027c49eda1ef1daacf0f82025adb76cdd02eaed4df552d6c1de8c2cb0",
+      "expression": "resolved . toLowerCase ( )",
+      "count": 1
+    },
+    {
+      "file": "src/installer/locks.ts",
+      "rule": "path-case",
+      "symbol": "acquireInstallerLeaseLock",
+      "fingerprint": "a9456962d5ebe087c055b49c21de1f3552d9eeffabe233fea58ec5128fd9cfac",
+      "expression": "canonicalKernelPath . toLowerCase ( )",
+      "count": 1
+    },
+    {
+      "file": "src/installer/locks.ts",
+      "rule": "path-case",
+      "symbol": "lifecycleKernelLockPath",
+      "fingerprint": "e80814393c65fd800a5f367c98824c61729ddb16fc3fa6466bf37a264873ebe2",
+      "expression": "realRoot . toLowerCase ( )",
+      "count": 1
+    },
+    {
+      "file": "src/installer/locks.ts",
+      "rule": "path-case",
+      "symbol": "installerTransactionLockScopes::<anonymous>",
+      "fingerprint": "e87385df3bbd531470255fccc643d2e00d40e26353e5b17e0300db89b44991a1",
+      "expression": "previous . toLowerCase ( )",
+      "count": 1
+    },
+    {
+      "file": "src/installer/registry.ts",
+      "rule": "absolute-equality",
+      "symbol": "assertNoSymbolicLinksWithinRoot",
+      "fingerprint": "2e6e3f0a7dad1a44895f96ce602ae04bf4bbf52b9e09f04b00e5cb2c1e1751a4",
+      "expression": "current !== resolvedRoot",
+      "count": 1
+    },
+    {
+      "file": "src/installer/registry.ts",
+      "rule": "absolute-equality",
+      "symbol": "sameInstallPath",
+      "fingerprint": "b66adc280790d125ea0b39dd5904a2024e7383ea6e29ab12c369cd02bdb9a3d8",
+      "expression": "normalizedLeft === normalizedRight",
+      "count": 1
+    },
+    {
+      "file": "src/installer/registry.ts",
+      "rule": "path-case",
+      "symbol": "sameInstallPath",
+      "fingerprint": "5e0ef96089a943e0d44613e9082cd4cc5cb9989e32d128162bbff3ec17c4a19a",
+      "expression": "normalizedRight . toLowerCase ( )",
+      "count": 1
+    },
+    {
+      "file": "src/installer/registry.ts",
+      "rule": "path-case",
+      "symbol": "sameInstallPath",
+      "fingerprint": "c77d5665d42420377ac62c4287b41066e06ae4bce8eeb8ec11333ccbbcedb99d",
+      "expression": "normalizedLeft . toLowerCase ( )",
+      "count": 1
+    },
+    {
+      "file": "src/languages/scss/resolution.ts",
+      "rule": "path-case",
+      "symbol": "hasHostExtension",
+      "fingerprint": "06eba97f2b9b5c6d4fcf76c7e9e3e927b1858a4dc228d9bd7507211dc2bee834",
+      "expression": "file . toLowerCase ( )",
+      "count": 1
+    },
+    {
+      "file": "src/languages/scss/resolution.ts",
+      "rule": "path-case",
+      "symbol": "importUrlLocation",
+      "fingerprint": "c4dacd1c5f9dbd082965aa94ac960b7bf6368b743d54fdc5009ba0e61874ae2f",
+      "expression": "stemPath . toLowerCase ( )",
+      "count": 1
+    },
+    {
+      "file": "src/languages/sql/classify-sql-file.ts",
+      "rule": "path-case",
+      "symbol": "hasPathSegment",
+      "fingerprint": "2a438b7a19f125b36ceff4bf6fea3119dfaf3e139e8a961774747c31b4dc235a",
+      "expression": "filePath . replace ( /\\\\/g , \"/\" ) . toLowerCase ( )",
+      "count": 1
+    },
+    {
+      "file": "src/languages/sql/classify-sql-file.ts",
+      "rule": "path-case",
+      "symbol": "classifySqlFile",
+      "fingerprint": "b134c73368fd61492e9c1bba9466cbb85128e2eaa1e57ad1987a2c9b0f919785",
+      "expression": "filePath . replace ( /\\\\/g , \"/\" ) . toLowerCase ( )",
+      "count": 1
+    },
+    {
+      "file": "src/lifecycle/manifest.ts",
+      "rule": "direct-realpath",
+      "symbol": "refusePurgeFromCurrentDirectory",
+      "fingerprint": "9addd6acaf5a0c186118d2e365b04569e244ce550764703815c7ce422e88b0c1",
+      "expression": "fsp . realpath ( cwd )",
+      "count": 1
+    },
+    {
+      "file": "src/lifecycle/manifest.ts",
+      "rule": "direct-realpath",
+      "symbol": "refusePurgeFromCurrentDirectory",
+      "fingerprint": "a74873a5bf96a7f484d4687340dfe1c67dd609750cefc4c18acf889be635c337",
+      "expression": "fsp . realpath ( dir )",
+      "count": 1
+    },
+    {
+      "file": "src/mcp/handlers.ts",
+      "rule": "direct-realpath",
+      "symbol": "createCodegraphMcpHandlersForSession",
+      "fingerprint": "ec5e6879dbf6a4028e3a14fba7217c89a846fa8755983ca40c59d9e9d3ea5f69",
+      "expression": "fs . realpath ( root )",
+      "count": 1
+    },
+    {
+      "file": "src/mcp/owner-identity.ts",
+      "rule": "absolute-equality",
+      "symbol": "resolveSharedOwnerOptions::normalizeRootPath",
+      "fingerprint": "cfe2d816af5a524b379082a9d947f9734d6c43a8c4e67a27476758601c764fca",
+      "expression": "absolute === logicalRoot",
+      "count": 1
+    },
+    {
+      "file": "src/mcp/owner-identity.ts",
+      "rule": "direct-realpath",
+      "symbol": "nativeBinaryIdentity::fingerprint",
+      "fingerprint": "10b70bfb611f38d35b98b24620884df57c7ea16b4470e6fba9a2b567ae526a11",
+      "expression": "fs . realpath ( file )",
+      "count": 1
+    },
+    {
+      "file": "src/mcp/owner-identity.ts",
+      "rule": "direct-realpath",
+      "symbol": "resolveSharedOwnerOptions",
+      "fingerprint": "41fd510c785803aa7df7a0ecf784ad0988b48501f325ce13dde9c1b0cb778b2d",
+      "expression": "fs . realpath ( logicalRoot )",
+      "count": 1
+    },
+    {
+      "file": "src/mcp/owner-identity.ts",
+      "rule": "direct-realpath",
+      "symbol": "getSharedOwnerIdentity",
+      "fingerprint": "db2358495978554c82035f9488903e00d4504121fe4097262e87a3da42003476",
+      "expression": "fs . realpath ( pkg . packageRoot )",
+      "count": 1
+    },
+    {
+      "file": "src/mcp/owner-identity.ts",
+      "rule": "direct-realpath",
+      "symbol": "getSharedOwnerIdentity",
+      "fingerprint": "f976d7b6dca89467174db715dc360fe5c08a53f93e47ed5d210de77826641654",
+      "expression": "fs . realpath ( process . execPath )",
+      "count": 1
+    },
+    {
+      "file": "src/mcp/owner-identity.ts",
+      "rule": "path-case",
+      "symbol": "resolveSharedOwnerOptions::normalizeRootPath",
+      "fingerprint": "c38eba9756d618cde77e07c9c206e1687e007655f393b4745fa62fb9721d23d7",
+      "expression": "logicalRoot . toLowerCase ( )",
+      "count": 1
+    },
+    {
+      "file": "src/mcp/owner-identity.ts",
+      "rule": "path-case",
+      "symbol": "resolveSharedOwnerOptions::normalizeRootPath",
+      "fingerprint": "c62c37bd1c264dd9d1960d5a6564fb11619e53a11153a1a464821a9012597367",
+      "expression": "absolute . toLowerCase ( )",
+      "count": 1
+    },
+    {
+      "file": "src/mcp/project-watcher.ts",
+      "rule": "direct-realpath",
+      "symbol": "resolvePhysicalPath",
+      "fingerprint": "74c63d261064cdf28ff2022d4fe8a40ce84d4f161e9704c2c032bc92d1eb6423",
+      "expression": "fs . realpathSync . native ( existing )",
+      "count": 1
+    },
+    {
+      "file": "src/mcp/root-preflight.ts",
+      "rule": "direct-realpath",
+      "symbol": "assertMcpRootScope",
+      "fingerprint": "1355c599e352a32be40da2e118b3745f15107d206cf03e51d610a8bc5fdc5fc7",
+      "expression": "fsp . realpath ( path . resolve ( root ) )",
+      "count": 1
+    },
+    {
+      "file": "src/mcp/security.ts",
+      "rule": "direct-realpath",
+      "symbol": "assertWritableDirectoryRealPathWithinRoot",
+      "fingerprint": "670ba141a1b0b68fc173598034a67c2f9eb71131fa842361bc5e8c616af4d4c2",
+      "expression": "fs . realpath ( existingPath )",
+      "count": 1
+    },
+    {
+      "file": "src/mcp/security.ts",
+      "rule": "path-case",
+      "symbol": "resolveArtifactSqlitePathCandidate",
+      "fingerprint": "e02542381c6831ec1039b10ae3a761404de830e6120b6b5ead1c351fa429e2a3",
+      "expression": "resolved . toLowerCase ( )",
+      "count": 2
+    },
+    {
+      "file": "src/mcp/shared-stdio.ts",
+      "rule": "direct-realpath",
+      "symbol": "serveSharedStdioMcp",
+      "fingerprint": "2989513e4c4919ec66cd641ffd19b8abc6098ee4fc55541721f5cf1a77dd087e",
+      "expression": "fs . realpath ( logicalRoot )",
+      "count": 1
+    },
+    {
+      "file": "src/mcp/shared-stdio.ts",
+      "rule": "direct-realpath",
+      "symbol": "serveSharedStdioMcp::assertLogicalRoot",
+      "fingerprint": "40dccb4262998cb326f7d175ed4736950d9d7c5ff79563602cdf421ac9dbd011",
+      "expression": "fs . realpath ( logicalRoot )",
+      "count": 1
+    },
+    {
+      "file": "src/mcp/workspace-config.ts",
+      "rule": "direct-realpath",
+      "symbol": "loadWorkspaceMcpConfig",
+      "fingerprint": "19e73d261c4ac10e5684d5924b0887ea09cb40a7571b1fd165e779e9930aec2f",
+      "expression": "fs . realpath ( logicalRoot )",
+      "count": 1
+    },
+    {
+      "file": "src/mcp/workspace-config.ts",
+      "rule": "direct-realpath",
+      "symbol": "loadWorkspaceMcpConfig",
+      "fingerprint": "978bfea0bf7b51edfae962243568297df896f5e6e84031a4def76e14c2831cb1",
+      "expression": "fs . realpath ( candidatePath )",
+      "count": 1
+    },
+    {
+      "file": "src/mcp/workspace.ts",
+      "rule": "direct-realpath",
+      "symbol": "assertWorkspaceProjectRoot",
+      "fingerprint": "2e3725f71435b106c341c2e0441893ab852cd8a3991c6915e7064f158c278f1a",
+      "expression": "fs . realpath ( config . logicalRoot )",
+      "count": 1
+    },
+    {
+      "file": "src/mcp/workspace.ts",
+      "rule": "direct-realpath",
+      "symbol": "rebindDiscoveryRootOptions::isWorkspaceRoot",
+      "fingerprint": "4f6b562c38cc859065eea43032ba3e37a69aeb9fdd846e3aef102acdda6ae8e2",
+      "expression": "fs . realpath ( candidate )",
+      "count": 1
+    },
+    {
+      "file": "src/mcp/workspace.ts",
+      "rule": "direct-realpath",
+      "symbol": "assertWorkspaceProjectRoot",
+      "fingerprint": "80e60a13db39aa90b8a3fadecd465934476077dc1d0da602b4926b7b0060a529",
+      "expression": "fs . realpath ( path . resolve ( config . logicalRoot , projectPath ) )",
+      "count": 1
+    },
+    {
+      "file": "src/mcp/workspace.ts",
+      "rule": "direct-realpath",
+      "symbol": "assertWorkspaceProjectRoot",
+      "fingerprint": "87c44e38f06076177b317cad7b188676c9413933d74e4b753a1c0d499051f895",
+      "expression": "fs . realpath ( project . root )",
+      "count": 1
+    },
+    {
+      "file": "src/native/binding-loader.ts",
+      "rule": "absolute-equality",
+      "symbol": "isWithinDirectory",
+      "fingerprint": "f4f00a21dc93bc7bf34ae9257ae7185608a7d981e47db905c5d1cbd8126161dd",
+      "expression": "normalizedFile === normalizedDir",
+      "count": 1
+    },
+    {
+      "file": "src/native/binding-loader.ts",
+      "rule": "direct-realpath",
+      "symbol": "readPlatformPackage",
+      "fingerprint": "092d3d86315f830413c661fad4337a86f1932187afed212ae17c53f6690c2838",
+      "expression": "fs . realpathSync . native ( resolvedEntry )",
+      "count": 1
+    },
+    {
+      "file": "src/native/binding-loader.ts",
+      "rule": "path-case",
+      "symbol": "normalizePathForComparison",
+      "fingerprint": "774543c4fad77cf7dd7c2326a541847e9e4803bff705bec7d9ae0e1de96b37ea",
+      "expression": "resolved . toLowerCase ( )",
+      "count": 1
+    },
+    {
+      "file": "src/native/runtime-cache.ts",
+      "rule": "absolute-equality",
+      "symbol": "lookupNativeRuntimeCacheEntry",
+      "fingerprint": "dd18ba24f80258e0a3602575f9d50f16271740a85dbff6f0bae1d84e53a0ed1d",
+      "expression": "path . dirname ( loadedPath ) !== entryPath",
+      "count": 1
+    },
+    {
+      "file": "src/native/runtime-cache.ts",
+      "rule": "absolute-equality",
+      "symbol": "pathsResolveEqual",
+      "fingerprint": "f7ecc175aabaf205a86491d6e5c8580fa10e0d8d0a8cfd7aeb3db030ecb1a46a",
+      "expression": "path . resolve ( left ) === path . resolve ( right )",
+      "count": 1
+    },
+    {
+      "file": "src/native/runtime-cache.ts",
+      "rule": "direct-realpath",
+      "symbol": "lookupNativeRuntimeCacheEntry",
+      "fingerprint": "25a38efefd837b5f6b4fce47aa5553debfedcac66bc486004375a75067fdf2ba",
+      "expression": "fs . realpathSync . native ( request . sourcePath )",
+      "count": 1
+    },
+    {
+      "file": "src/native/runtime-cache.ts",
+      "rule": "direct-realpath",
+      "symbol": "prepareNativeRuntimeCache",
+      "fingerprint": "55d829e334e3f1bcf0fe096cf62142455930b84b7808596f8244b5bae3e004e3",
+      "expression": "fs . realpathSync . native ( sourcePath )",
+      "count": 1
+    },
+    {
+      "file": "src/native/runtime-cache.ts",
+      "rule": "direct-realpath",
+      "symbol": "prepareSafeDirectory",
+      "fingerprint": "79742bb3147dee77bcd925bbe042f2727a9f99d1f5dab019edfe18d9969afcf1",
+      "expression": "fs . realpathSync . native ( absolute )",
+      "count": 1
+    },
+    {
+      "file": "src/native/runtime.ts",
+      "rule": "direct-realpath",
+      "symbol": "cacheFingerprintFilesMatch",
+      "fingerprint": "37719b11ff5fb26ab6303e62775b5c8d851d23fdcc5b84073c696058053fb815",
+      "expression": "fs . realpathSync . native ( validation . sourcePath )",
+      "count": 1
+    },
+    {
+      "file": "src/native/runtime.ts",
+      "rule": "direct-realpath",
+      "symbol": "cacheFingerprintFilesMatch",
+      "fingerprint": "ea1736de825c29bae861e1c69e6cdabb6173e4fc7c507e32191daaf00a8da519",
+      "expression": "fs . realpathSync . native ( validation . loadedPath )",
+      "count": 1
+    },
+    {
+      "file": "src/util/atomic-file.ts",
+      "rule": "direct-realpath",
+      "symbol": "planWrite",
+      "fingerprint": "fc4a59e30fcd3ff0d199f2ab597571f2e7944dd0c0b4b35adb29d3e083ad5525",
+      "expression": "fsp . realpath ( target )",
+      "count": 1
+    },
+    {
+      "file": "src/util/confined-file.ts",
+      "rule": "direct-realpath",
+      "symbol": "assertRealPathCandidateWithinRoot",
+      "fingerprint": "7af626207524668bbe879d5b97f10aab5906030f5cf2e269efbf99d7c23abf2d",
+      "expression": "fs . realpath ( existingPath )",
+      "count": 1
+    },
+    {
+      "file": "src/util/confined-file.ts",
+      "rule": "direct-realpath",
+      "symbol": "assertRealPathCandidateWithinRoot",
+      "fingerprint": "ef4007c7cfd4099e7deecde3e7219e655559f8e9fe80d30a777392bb62a73140",
+      "expression": "fs . realpath ( filePath )",
+      "count": 1
+    },
+    {
+      "file": "src/util/discovery-path.ts",
+      "rule": "manual-containment",
+      "symbol": "isRelativePathInside",
+      "fingerprint": "01e752c8cd787ff3ae4ea455a2a71fa100e9f6ded93740040a0793940d9a7a66",
+      "expression": "normalized . startsWith ( \"../\" )",
+      "count": 1
+    },
+    {
+      "file": "src/util/fs-probe-cache.ts",
+      "rule": "direct-realpath",
+      "symbol": "realpath",
+      "fingerprint": "32cb86d2e5749ca30aaa90a1a70dac8d333f67d61e981c939022e8dcc424c35d",
+      "expression": "fsp . realpath ( target )",
+      "count": 1
+    },
+    {
+      "file": "src/util/git.ts",
+      "rule": "direct-realpath",
+      "symbol": "createGitListedPathResolver::<anonymous>",
+      "fingerprint": "445fa982bfa2a6db22310002f565cb2d5be330f82d80e4618f70d2c058d35acd",
+      "expression": "fs . realpathSync . native ( projectRoot )",
+      "count": 1
+    },
+    {
+      "file": "src/util/include-roots.ts",
+      "rule": "manual-containment",
+      "symbol": "isPathUnderIncludeRoots::<anonymous>",
+      "fingerprint": "82d634f7a64ba7f5aad91cbad801a969f55b02500a4453155b1d7500c6790ef9",
+      "expression": "file . startsWith ( `${ root }/` )",
+      "count": 1
+    },
+    {
+      "file": "src/util/project-files.ts",
+      "rule": "absolute-equality",
+      "symbol": "screenSymlinkCandidate",
+      "fingerprint": "00e00aa965a5b8ddbaf19a2d141f738f40ecf1a66d9aa810f7b34e8f4272dc1a",
+      "expression": "normalizePath ( realPath ) === normalizePath ( realRoot )",
+      "count": 1
+    },
+    {
+      "file": "src/util/project-files.ts",
+      "rule": "absolute-equality",
+      "symbol": "isIgnoredByGitignore",
+      "fingerprint": "8988f73ae05d5dd000b5313e209d6ffa220c48d7c2b997c9e42d6dfffa4d0844",
+      "expression": "parent === current",
+      "count": 1
+    },
+    {
+      "file": "src/util/project-files.ts",
+      "rule": "direct-realpath",
+      "symbol": "deriveNestedGitCandidates",
+      "fingerprint": "02c31ef505f477ccc5cad9342fd8782af47c8b33f7ec8a4da1917ac962221894",
+      "expression": "fsp . realpath ( projectRoot )",
+      "count": 1
+    },
+    {
+      "file": "src/util/project-files.ts",
+      "rule": "direct-realpath",
+      "symbol": "listProjectFilesInternal",
+      "fingerprint": "086bbe2be1e9a211a4ac2394db00d58361e0558724f5850c01c3799d0369bda3",
+      "expression": "fsp . realpath ( root )",
+      "count": 1
+    },
+    {
+      "file": "src/util/project-files.ts",
+      "rule": "direct-realpath",
+      "symbol": "listGitCandidateFiles",
+      "fingerprint": "0e4031b3e0cdc7d89648e03cb61bb570e553682422883f51676d104d55e223db",
+      "expression": "fsp . realpath ( gitRepositoryRoot )",
+      "count": 1
+    },
+    {
+      "file": "src/util/project-files.ts",
+      "rule": "direct-realpath",
+      "symbol": "loadGitignoreIndexForRootAliases",
+      "fingerprint": "12c933f966c95cfbb3d8ac8a11eadd783563f29a0494e2b2cb13cba60e6494f4",
+      "expression": "fsp . realpath ( projectRoot )",
+      "count": 1
+    },
+    {
+      "file": "src/util/project-files.ts",
+      "rule": "direct-realpath",
+      "symbol": "filterDiscoveredProjectFileCandidates",
+      "fingerprint": "50b71322b548ce64e6990c9575272ad382a234d0c9c33d0188e08a95bc941339",
+      "expression": "fsp . realpath ( root )",
+      "count": 1
+    },
+    {
+      "file": "src/util/project-files.ts",
+      "rule": "direct-realpath",
+      "symbol": "screenSymlinkCandidate",
+      "fingerprint": "68a6821390e314434a9b7e6ff3bccab9e6af5a91a16f52aa38b795e8e4384fda",
+      "expression": "fsp . realpath ( linkPath )",
+      "count": 1
+    },
+    {
+      "file": "src/util/project-files.ts",
+      "rule": "direct-realpath",
+      "symbol": "deriveNestedGitCandidates",
+      "fingerprint": "6cd6706b7eccf0d7b90af89fc25657c7f39a8ada9d5cf9081522c5cb46097f12",
+      "expression": "fsp . realpath ( nestedRoot )",
+      "count": 1
+    },
+    {
+      "file": "src/util/project-files.ts",
+      "rule": "direct-realpath",
+      "symbol": "discoverProjectFilesInternal",
+      "fingerprint": "8b48920264e485c3623b3ffc6fc616daa698b7f244a0f8ca51aff6ef7f29099b",
+      "expression": "fsp . realpath ( root )",
+      "count": 1
+    },
+    {
+      "file": "src/util/project-files.ts",
+      "rule": "direct-realpath",
+      "symbol": "listGitCandidateFiles",
+      "fingerprint": "cedda367629641ffd444c7daa95bb274d5fb97e9caf49c3510347eec780c1160",
+      "expression": "fsp . realpath ( root )",
+      "count": 1
+    },
+    {
+      "file": "src/util/project-files.ts",
+      "rule": "direct-realpath",
+      "symbol": "filterRealPathsWithinRootEntries::<anonymous>",
+      "fingerprint": "e687b56b9886658727cb5d691baabf18bd9b6d8ac46667f487277f11ee122de4",
+      "expression": "fsp . realpath ( filePath )",
+      "count": 1
+    },
+    {
+      "file": "src/util/project-files.ts",
+      "rule": "direct-realpath",
+      "symbol": "collectConfigHashInputFiles",
+      "fingerprint": "fc57e9632372cff8ef9b10045736d40a1b866b7805eaa373aa1e9231a63219f0",
+      "expression": "fsp . realpath ( root )",
+      "count": 1
+    },
+    {
+      "file": "src/util/project-files.ts",
+      "rule": "direct-realpath",
+      "symbol": "listGitCandidateFiles::<anonymous>",
+      "fingerprint": "fd348adbef32fb64fcd40c5cc39ce13800b2f192e2e74b91a31ee0a1c2669175",
+      "expression": "fsp . realpath ( directory )",
+      "count": 1
+    },
+    {
+      "file": "src/util/project-files.ts",
+      "rule": "manual-containment",
+      "symbol": "deriveNestedGitCandidates",
+      "fingerprint": "2a914fd19054f4015a68acc8ec71309963dc142b8c49c384b7c1c92377cdc360",
+      "expression": "listedNestedRoot . startsWith ( projectPrefix )",
+      "count": 1
+    },
+    {
+      "file": "src/util/resolution/files.ts",
+      "rule": "absolute-equality",
+      "symbol": "ancestorDirectories",
+      "fingerprint": "bb2d77bb9319105639499784969a5f2eb4d89f5b401e8ae35a946a08cb6a781b",
+      "expression": "dir === stop",
+      "count": 1
+    },
+    {
+      "file": "src/util/resolution/python.ts",
+      "rule": "absolute-equality",
+      "symbol": "findPythonPackageAnchor",
+      "fingerprint": "c51b0378d723426a00d3780199c89a9aa775d46f17127054531611149ce9a2a1",
+      "expression": "path . resolve ( dir ) === stop",
+      "count": 1
+    },
+    {
+      "file": "src/util/resolution/rust.ts",
+      "rule": "absolute-equality",
+      "symbol": "findAttributedDeclarationParent::walk",
+      "fingerprint": "b4e2e54b679c372955f7d903fbfae77c8a3887e2904e0d4bdb041c7ef880186f",
+      "expression": "path . resolve ( attributedPath ) !== resolvedTarget",
+      "count": 1
+    },
+    {
+      "file": "src/util/resolution/rust.ts",
+      "rule": "absolute-equality",
+      "symbol": "rustDeclaringFileCandidates",
+      "fingerprint": "c48779a58c7b0695ed6d947413c69d9e43b2198ea791d37375fb4efe69105ec1",
+      "expression": "path . resolve ( dir ) !== root",
+      "count": 1
+    },
+    {
+      "file": "src/util/resolution/rust.ts",
+      "rule": "absolute-equality",
+      "symbol": "rustDeclaringFileCandidates",
+      "fingerprint": "f38f59dcfb915f5880da87f7ede3a0857b5b1121ada09aef54734fb0a9e7f8c4",
+      "expression": "path . resolve ( dir ) === root",
+      "count": 1
+    },
+    {
+      "file": "src/util/workspace.ts",
+      "rule": "direct-realpath",
+      "symbol": "loadWorkspaceConfig",
+      "fingerprint": "22e570d6f85d53f24b7a5c1ed1045d5212edccd6c5bcc266198d7fc195f65d3d",
+      "expression": "fsp . realpath ( path . dirname ( pkgPath ) )",
+      "count": 1
+    },
+    {
+      "file": "src/util/workspace.ts",
+      "rule": "direct-realpath",
+      "symbol": "loadWorkspaceConfig",
+      "fingerprint": "922acb9322df7dab11118300303089af998e7131f7cc5568e3e8c3bb23736d30",
+      "expression": "fsp . realpath ( root )",
+      "count": 1
+    }
+  ]
+}

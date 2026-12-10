@@ -27,34 +27,6 @@ import { getDependencies, getShortestPath } from "../src/graphs/traversal.js";
 import { createGraphFileResolver, createImpactIncludeMatcher, normalizeImpactFilePath } from "../src/impact/path.js";
 import type { Graph } from "../src/types.js";
 
-const identityLookupMethods = /(?:\.byFile|\.parsed\??)\.(?:get|has|set|delete)\(/;
-const identityGraphNodeMethods = /\.graph\.nodes\.(?:get|has|set|delete)\(/;
-
-async function sourceFiles(directory: string): Promise<string[]> {
-  const entries = await fsp.readdir(directory, { withFileTypes: true });
-  const nested = await Promise.all(
-    entries.map(async (entry) => {
-      const entryPath = path.join(directory, entry.name);
-      if (entry.isDirectory()) return await sourceFiles(entryPath);
-      return entry.isFile() && entry.name.endsWith(".ts") ? [entryPath] : [];
-    }),
-  );
-  return nested.flat();
-}
-
-function findPathIdentityGuardViolations(relativeFile: string, source: string): string[] {
-  const identityVariables = new Set(
-    Array.from(source.matchAll(/\b(?:const|let)\s+(\w+)\s*=\s*[^;\n]*fileIdentityKey\(/g), (match) => match[1]!),
-  );
-  return source.split(/\r?\n/).flatMap((line, index) => {
-    const isIdentityLookup = identityLookupMethods.test(line);
-    const isRawGraphLookup = identityGraphNodeMethods.test(line);
-    const usesIdentityVariable = [...identityVariables].some((variable) => line.includes(`(${variable})`));
-    if (!(isIdentityLookup || isRawGraphLookup) || line.includes("fileIdentityKey(") || usesIdentityVariable) return [];
-    return [`${relativeFile}:${index + 1}: ${line.trim()}`];
-  });
-}
-
 describe("cross-platform path normalization", () => {
   it("treats Windows-style paths as absolute regardless of host OS", () => {
     const windowsDrivePath = "C:/repo/src/main.ts";
@@ -294,24 +266,6 @@ describe("cross-platform path normalization", () => {
       warningSpy.mockRestore();
       resetFileIdentityCaseSensitivityForTests(originalCaseSensitivity);
     }
-  });
-
-  it("guards identity-keyed source lookups mechanically", async () => {
-    const root = path.resolve(process.cwd(), "src");
-    const files = await sourceFiles(root);
-    const violations = (
-      await Promise.all(
-        files.map(async (file) => {
-          const source = await fsp.readFile(file, "utf8");
-          return findPathIdentityGuardViolations(path.relative(root, file).replace(/\\/g, "/"), source);
-        }),
-      )
-    ).flat();
-
-    expect(violations).toEqual([]);
-    expect(findPathIdentityGuardViolations("src/example.ts", "index.byFile.get(file);")).toEqual([
-      "src/example.ts:1: index.byFile.get(file);",
-    ]);
   });
 });
 

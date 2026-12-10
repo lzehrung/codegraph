@@ -97,12 +97,13 @@ function workflowBash(): string | undefined {
 }
 
 describe("certified release workflows", () => {
-  it("runs source checks once and fetches the history needed by the change record check", () => {
+  it("runs source checks once and fetches the history needed by the change record and path identity checks", () => {
     const gate = jobBlock(onDemandWorkflow, "static");
     const scripts = packageManifest.scripts ?? {};
     const staticChecks = [
       "npm run language-checks:check",
       "npm run graph-deps:check",
+      "npm run path-identity:check",
       "npm run security:production",
       "npm run changes:check",
       "npm run typecheck",
