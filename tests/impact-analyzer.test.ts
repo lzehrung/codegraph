@@ -20,7 +20,7 @@ import {
 } from "../src/util/paths.js";
 import type { Edge } from "../src/types.js";
 import type { FileChange, ImpactItem } from "../src/impact/types.js";
-import { goToSqlDefinition } from "../src/sql/navigation.js";
+import { goToSqlDefinition } from "../src/languages/sql/navigation.js";
 import { createTestIndex } from "./test-utils.js";
 import { makeTestProjectIndex } from "./helpers/narrow.js";
 

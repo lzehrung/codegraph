@@ -4,7 +4,7 @@ import {
   classifyTerraformDefinition,
   terraformDeclarationForNameNode,
   TERRAFORM_IDENTIFIER_PATTERN,
-} from "../../terraform/syntax.js";
+} from "../terraform/syntax.js";
 
 /** A quoted block label with no interpolation, capturing its text as `capture`. */
 function literalLabel(capture?: string): string {
@@ -46,7 +46,7 @@ const LOCALS_DECLARATION = `(config_file (body (block . (identifier) @kind (#eq?
  * Terraform (HCL) configuration. Symbols are top-level `variable`, `output`, `module`, `resource`,
  * and `data` blocks and `locals` attributes, named by their quoted label or attribute name. Inputs
  * (`variable`) and `output` values are a module's public interface. References and module calls
- * resolve in `src/terraform/`, not through generic imports or member access.
+ * resolve in `src/languages/terraform/`, not through generic imports or member access.
  */
 export const TERRAFORM_DEF: LanguageDefinition = {
   id: "terraform",
@@ -84,13 +84,13 @@ export const TERRAFORM_DEF: LanguageDefinition = {
       ${TWO_LABEL_DECLARATION}
       ${LOCALS_DECLARATION}
     `,
-    // Module calls bind no local names; `module.<name>` resolves in src/terraform/.
+    // Module calls bind no local names; `module.<name>` resolves in src/languages/terraform/.
     importBindings: "",
   },
   nodeTypes: {
     identifier: ["identifier"],
   },
-  // Terraform references resolve in src/terraform/, so generic cross-module and member passes skip it.
+  // Terraform references resolve in src/languages/terraform/, so generic cross-module and member passes skip it.
   supportsCrossModuleSymbols: false,
   classifyDefinition: classifyTerraformDefinition,
   isDeclarationName: (node) => terraformDeclarationForNameNode(node) !== null,

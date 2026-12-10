@@ -141,8 +141,12 @@ import {
   type SymbolDef,
   SymbolKind,
 } from "./types.js";
-import { findSqlReferences, goToSqlDefinition, sqlPositionIsProvenObjectOrRoutineMention } from "../sql/navigation.js";
-import { findScssReferences, goToScssDefinition } from "../scss/navigation.js";
+import {
+  findSqlReferences,
+  goToSqlDefinition,
+  sqlPositionIsProvenObjectOrRoutineMention,
+} from "../languages/sql/navigation.js";
+import { findScssReferences, goToScssDefinition } from "../languages/scss/navigation.js";
 import {
   scssBlockLocalExistenceUnproven,
   scssFactsForFile,
@@ -152,8 +156,8 @@ import {
   scssNearerEquivalentLocal,
   scssScopedCallableDynamicUnproven,
   scssScopedCallableReferences,
-} from "../scss/resolution.js";
-import { findTerraformReferences, goToTerraformDefinition } from "../terraform/navigation.js";
+} from "../languages/scss/resolution.js";
+import { findTerraformReferences, goToTerraformDefinition } from "../languages/terraform/navigation.js";
 import {
   phpImportAtPosition,
   resolveBareName,

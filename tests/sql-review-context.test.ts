@@ -2,7 +2,7 @@ import fs from "node:fs/promises";
 import path from "node:path";
 import { describe, expect, it, vi } from "vitest";
 import { buildReviewReport } from "../src/index.js";
-import { collectSqlReviewContext } from "../src/sql/index.js";
+import { collectSqlReviewContext } from "../src/languages/sql/index.js";
 import { mkTmpDir } from "./helpers/filesystem.js";
 
 async function rmTmpDir(root: string): Promise<void> {

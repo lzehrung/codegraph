@@ -55,7 +55,7 @@ import { resolveWorkerThreadCount } from "../util/worker-threads.js";
 import { runWithProbeCache } from "../util/fs-probe-cache.js";
 import { logWithLevel } from "../logging.js";
 import { collectGraph } from "../graph-builder.js";
-import { extractAngularJsFileFacts } from "../frameworks/angularjs.js";
+import { extractAngularJsFileFacts } from "../languages/frameworks/angularjs.js";
 import { collectAngularJsFrameworkEdges } from "../graphs/angularjs.js";
 import { EMPTY_PROJECT_EDGE_DIGEST, isProjectEdgeDigest, projectEdgeDigest } from "../graphs/project-edge-digest.js";
 import { collectEdgesForFile, type FileEdgeSource } from "../graph-edge-collector.js";
@@ -187,8 +187,8 @@ import {
 } from "./types.js";
 import { isUnsupportedParserInputError } from "../languages/file-prep.js";
 
-import { isSqlFilePath } from "../sql/classify-sql-file.js";
-import { buildSqlFactCache, sqlCorpusSignature, type SqlFactCache } from "../sql/source-graph.js";
+import { isSqlFilePath } from "../languages/sql/classify-sql-file.js";
+import { buildSqlFactCache, sqlCorpusSignature, type SqlFactCache } from "../languages/sql/source-graph.js";
 import { finalizeProjectIndex } from "./finalize.js";
 import { toManifestFileEntry, writeIndexManifestSnapshot } from "./build-manifest.js";
 import { GraphDeltaJournal } from "./graph-delta-journal.js";

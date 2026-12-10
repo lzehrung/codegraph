@@ -1,16 +1,16 @@
 import path from "node:path";
-import { getCompilationUnitPeers } from "../indexer/compilation-units.js";
+import { getCompilationUnitPeers } from "../../indexer/compilation-units.js";
 import {
   assertQuerySourceForIndex,
   ensureParsedContextForIndex,
   rethrowStaleQuerySource,
-} from "../indexer/parsed-cache.js";
-import type { ModuleIndex, ProjectIndex, SymbolDef } from "../indexer/types.js";
-import { supportForFileWithoutHeaderSample } from "../languages.js";
-import { isNativeRequiredUnavailableError } from "../native/runtime.js";
-import type { FileId, Range } from "../types.js";
-import { fileIdentityKey } from "../util/paths.js";
-import { terraformLocalModuleDirectory } from "../util/resolution/terraform.js";
+} from "../../indexer/parsed-cache.js";
+import type { ModuleIndex, ProjectIndex, SymbolDef } from "../../indexer/types.js";
+import { supportForFileWithoutHeaderSample } from "../../languages.js";
+import { isNativeRequiredUnavailableError } from "../../native/runtime.js";
+import type { FileId, Range } from "../../types.js";
+import { fileIdentityKey } from "../../util/paths.js";
+import { terraformLocalModuleDirectory } from "../../util/resolution/terraform.js";
 import {
   extractTerraformFacts,
   type TerraformDeclaration,
@@ -22,7 +22,7 @@ import {
   terraformOutputSelectionReadsOutput,
   type TerraformReferenceTarget,
 } from "./syntax.js";
-import { compareStrings } from "../util/strings.js";
+import { compareStrings } from "../../util/strings.js";
 
 /**
  * The one place that decides what a Terraform reference names. `goToDefinition`,

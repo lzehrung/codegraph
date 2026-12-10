@@ -1039,7 +1039,7 @@ export const SCOPE_NODE_ROWS: Record<string, ScopeNodeRow> = {
     moduleRootTypes: new Set(["program"]),
   },
   // Terraform declarations are order-independent across the module; references resolve in
-  // src/terraform/, so the scope walker registers no Terraform node shapes.
+  // src/languages/terraform/, so the scope walker registers no Terraform node shapes.
   terraform: {
     wholeScopeKinds: WHOLE_FILE_SCOPE,
   },

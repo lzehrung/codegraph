@@ -1,7 +1,7 @@
-import { createNavigationProvenance, okGoToResult } from "../indexer/navigation-provenance.js";
-import { buildIndexedCandidateCoverage } from "../indexer/navigation-references.js";
-import { rangeContains, sameDef } from "../indexer/reference-context.js";
-import { siteKey } from "../indexer/shared.js";
+import { createNavigationProvenance, okGoToResult } from "../../indexer/navigation-provenance.js";
+import { buildIndexedCandidateCoverage } from "../../indexer/navigation-references.js";
+import { rangeContains, sameDef } from "../../indexer/reference-context.js";
+import { siteKey } from "../../indexer/shared.js";
 import type {
   FindReferencesResult,
   GoToRequest,
@@ -9,9 +9,9 @@ import type {
   ProjectIndex,
   Reference,
   SymbolDef,
-} from "../indexer/types.js";
-import type { FileId, Range } from "../types.js";
-import { fileIdentityKey } from "../util/paths.js";
+} from "../../indexer/types.js";
+import type { FileId, Range } from "../../types.js";
+import { fileIdentityKey } from "../../util/paths.js";
 import {
   isTerraformFile,
   resolveTerraformTarget,
@@ -23,7 +23,7 @@ import {
   terraformModuleUseTargetsDefinition,
   terraformModuleFiles,
 } from "./resolution.js";
-import { compareStrings } from "../util/strings.js";
+import { compareStrings } from "../../util/strings.js";
 
 /**
  * Go-to-definition for a position in a Terraform file, or null for other languages. A position

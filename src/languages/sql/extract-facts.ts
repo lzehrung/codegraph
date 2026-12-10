@@ -1,5 +1,5 @@
-import { collectLineStartOffsets } from "../util/lines.js";
-import { normalizePath } from "../util/paths.js";
+import { collectLineStartOffsets } from "../../util/lines.js";
+import { normalizePath } from "../../util/paths.js";
 import { classifySqlFile } from "./classify-sql-file.js";
 import {
   atForward,
@@ -21,7 +21,7 @@ import {
 import { sqlObjectLookupKeys } from "./lookup.js";
 import { SQL_ROUTINE_DEFINITION_RE } from "./routine-mentions.js";
 import type { SqlFactKind, SqlFileRole, SqlStatementFact } from "./types.js";
-import { skipWhitespace } from "../util/text-scanning.js";
+import { skipWhitespace } from "../../util/text-scanning.js";
 
 export { maskSqlStringsAndComments, normalizeSqlObjectName, sqlObjectBaseName } from "./lex.js";
 

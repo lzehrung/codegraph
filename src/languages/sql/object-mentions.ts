@@ -11,7 +11,7 @@ import {
 } from "./lex.js";
 import { sqlObjectLookupKeys } from "./lookup.js";
 import { findSqlRoutineMentions, type SqlRoutineMention } from "./routine-mentions.js";
-import { skipWhitespace } from "../util/text-scanning.js";
+import { skipWhitespace } from "../../util/text-scanning.js";
 
 export type SqlNameSpan = { name: string; start: number; end: number };
 

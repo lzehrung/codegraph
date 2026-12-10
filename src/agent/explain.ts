@@ -33,9 +33,9 @@ import {
   AGENT_EXPLAIN_REVIEW_TASK_LIMIT,
 } from "../presentation/bounds.js";
 import { buildReviewReport } from "../review.js";
-import { isSqlFilePath } from "../sql/classify-sql-file.js";
-import { extractSqlFactsFromSource, sqlObjectBaseName } from "../sql/extract-facts.js";
-import type { SqlStatementFact } from "../sql/types.js";
+import { isSqlFilePath } from "../languages/sql/classify-sql-file.js";
+import { extractSqlFactsFromSource, sqlObjectBaseName } from "../languages/sql/extract-facts.js";
+import type { SqlStatementFact } from "../languages/sql/types.js";
 import type { Range } from "../types.js";
 import { fileIdentityKey, normalizePath } from "../util/paths.js";
 import { mapLimit } from "../util/concurrency.js";

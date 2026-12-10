@@ -3,13 +3,19 @@ import {
   assertQuerySourceForIndex,
   ensureParsedContextForIndex,
   rethrowStaleQuerySource,
-} from "../indexer/parsed-cache.js";
-import { sameDef } from "../indexer/reference-context.js";
-import { SymbolKind, type ModuleIndex, type ProjectIndex, type Reference, type SymbolDef } from "../indexer/types.js";
-import { supportForFileWithoutHeaderSample } from "../languages.js";
-import { isNativeRequiredUnavailableError } from "../native/runtime.js";
-import type { FileId, Range } from "../types.js";
-import { fileIdentityKey } from "../util/paths.js";
+} from "../../indexer/parsed-cache.js";
+import { sameDef } from "../../indexer/reference-context.js";
+import {
+  SymbolKind,
+  type ModuleIndex,
+  type ProjectIndex,
+  type Reference,
+  type SymbolDef,
+} from "../../indexer/types.js";
+import { supportForFileWithoutHeaderSample } from "../../languages.js";
+import { isNativeRequiredUnavailableError } from "../../native/runtime.js";
+import type { FileId, Range } from "../../types.js";
+import { fileIdentityKey } from "../../util/paths.js";
 import {
   dynamicFormOf,
   extractScssFacts,

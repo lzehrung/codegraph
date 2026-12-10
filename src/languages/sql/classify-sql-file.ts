@@ -1,5 +1,5 @@
 import path from "node:path";
-import { supportForFileWithoutHeaderSample, type LanguageExtensionMap } from "../languages.js";
+import { supportForFileWithoutHeaderSample, type LanguageExtensionMap } from "../../languages.js";
 import type { SqlFileRole } from "./types.js";
 
 const MIGRATION_NAME_RE = /^(?:\d{3,}|\d{14}|v\d+__)[\w.-]*\.sql$/i;

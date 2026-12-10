@@ -1,10 +1,10 @@
 import fsp from "node:fs/promises";
-import { languageExtensionPatterns, type LanguageExtensionMap } from "../languages.js";
-import { DEFAULT_PROJECT_PATTERNS, listProjectFiles } from "../util/project-files.js";
-import { normalizePath } from "../util/paths.js";
-import { mapLimit } from "../util/concurrency.js";
-import { pushAll } from "../util/collections.js";
-import { compareStrings } from "../util/strings.js";
+import { languageExtensionPatterns, type LanguageExtensionMap } from "../../languages.js";
+import { DEFAULT_PROJECT_PATTERNS, listProjectFiles } from "../../util/project-files.js";
+import { normalizePath } from "../../util/paths.js";
+import { mapLimit } from "../../util/concurrency.js";
+import { pushAll } from "../../util/collections.js";
+import { compareStrings } from "../../util/strings.js";
 import { isSqlFilePath } from "./classify-sql-file.js";
 import { extractSqlFactsFromSource } from "./extract-facts.js";
 import { normalizeSqlObjectName, sqlObjectLookupKey } from "./lex.js";

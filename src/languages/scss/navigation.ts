@@ -1,6 +1,6 @@
-import { buildIndexedCandidateCoverage } from "../indexer/navigation-references.js";
-import { createNavigationProvenance, okGoToResult } from "../indexer/navigation-provenance.js";
-import { siteKey } from "../indexer/shared.js";
+import { buildIndexedCandidateCoverage } from "../../indexer/navigation-references.js";
+import { createNavigationProvenance, okGoToResult } from "../../indexer/navigation-provenance.js";
+import { siteKey } from "../../indexer/shared.js";
 import type {
   FindReferencesResult,
   GoToRequest,
@@ -8,9 +8,9 @@ import type {
   ProjectIndex,
   Reference,
   SymbolDef,
-} from "../indexer/types.js";
-import type { FileId } from "../types.js";
-import { fileIdentityKey } from "../util/paths.js";
+} from "../../indexer/types.js";
+import type { FileId } from "../../types.js";
+import { fileIdentityKey } from "../../util/paths.js";
 import {
   isScssFile,
   resolveScssUse,
@@ -23,7 +23,7 @@ import {
   scssUseEditRange,
 } from "./resolution.js";
 import { scssOffsetAt, type ScssUse } from "./syntax.js";
-import { compareStrings } from "../util/strings.js";
+import { compareStrings } from "../../util/strings.js";
 
 /**
  * SCSS navigation for Sass module members. Same-file selectors and other symbols the module

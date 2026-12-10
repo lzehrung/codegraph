@@ -1,7 +1,7 @@
 import fsp from "node:fs/promises";
 import { createHash } from "node:crypto";
 import { isRubyLoadForm } from "../../util/specifiers.js";
-import { isAngularJsFileFacts } from "../../frameworks/angularjs.js";
+import { isAngularJsFileFacts } from "../../languages/frameworks/angularjs.js";
 import { brotliCompressSync, brotliDecompressSync, constants as zlibConstants } from "node:zlib";
 import path from "node:path";
 import type { Edge, EdgeTo, Graph } from "../../types.js";

@@ -16,8 +16,8 @@ import { type BuildOptions, type BuildReport, type CacheLocation, type ProjectIn
 import { summarizeAnalysis } from "../analysis-summary.js";
 import type { LanguageExtensionMap } from "../languages.js";
 import { updateGraphSqlite, writeGraphSqlite } from "../sqlite.js";
-import { isSqlFilePath } from "../sql/classify-sql-file.js";
-import { buildSqlArtifactGraphFromFiles } from "../sql/index.js";
+import { isSqlFilePath } from "../languages/sql/classify-sql-file.js";
+import { buildSqlArtifactGraphFromFiles } from "../languages/sql/index.js";
 import type { Edge, Graph } from "../types.js";
 import { normalizePath, resolveFilePathFromRoot } from "../util/paths.js";
 import { writeJsonAsLines, writeJsonFileInChunks } from "../util/json-chunks.js";

@@ -1,7 +1,7 @@
 import fsp from "node:fs/promises";
 
-import { createNavigationProvenance, okGoToResult } from "../indexer/navigation-provenance.js";
-import { buildIndexedCandidateCoverage } from "../indexer/navigation-references.js";
+import { createNavigationProvenance, okGoToResult } from "../../indexer/navigation-provenance.js";
+import { buildIndexedCandidateCoverage } from "../../indexer/navigation-references.js";
 import type {
   FindReferencesResult,
   GoToRequest,
@@ -9,10 +9,10 @@ import type {
   ProjectIndex,
   Reference,
   SymbolDef,
-} from "../indexer/types.js";
-import { SymbolKind } from "../indexer/types.js";
-import type { Range } from "../types.js";
-import { fileIdentityKey, normalizePath } from "../util/paths.js";
+} from "../../indexer/types.js";
+import { SymbolKind } from "../../indexer/types.js";
+import type { Range } from "../../types.js";
+import { fileIdentityKey, normalizePath } from "../../util/paths.js";
 import { isSqlFilePath } from "./classify-sql-file.js";
 import { extractSqlFactsFromSource } from "./extract-facts.js";
 import {
@@ -49,7 +49,7 @@ import {
 } from "./routine-mentions.js";
 import type { SqlChangedObject } from "./source-graph.js";
 import type { SqlStatementFact } from "./types.js";
-import { compareStrings } from "../util/strings.js";
+import { compareStrings } from "../../util/strings.js";
 
 type SqlStatementNavigationSlice = {
   text: string;

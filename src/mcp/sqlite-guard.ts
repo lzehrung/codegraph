@@ -1,4 +1,4 @@
-import { maskSqlStringsAndComments } from "../sql/lex.js";
+import { maskSqlStringsAndComments } from "../languages/sql/lex.js";
 
 export {
   DEFAULT_SQLITE_ROW_LIMIT,

@@ -1,6 +1,6 @@
-import type { Range } from "../types.js";
-import { collectLineStartOffsets, positionAtOffset } from "../util/lines.js";
-import { buildTriviaMask, skipScssEscape } from "../util/trivia.js";
+import type { Range } from "../../types.js";
+import { collectLineStartOffsets, positionAtOffset } from "../../util/lines.js";
+import { buildTriviaMask, skipScssEscape } from "../../util/trivia.js";
 
 /**
  * SCSS module facts read from source text.

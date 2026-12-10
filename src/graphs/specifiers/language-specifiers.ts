@@ -3,7 +3,7 @@ import { rustSpecifierForParsedImport } from "../../indexer/imports/text-import-
 import { pythonTypeCheckingContext } from "../../util/python-type-checking.js";
 import { isRustCfgTestStatement } from "../../util/rust-test-modules.js";
 import { cFamilyImportFormFromText, isRubyLoadForm } from "../../util/specifiers.js";
-import { collectSqlEdgesForFile } from "../../sql/source-graph.js";
+import { collectSqlEdgesForFile } from "../../languages/sql/source-graph.js";
 import { collectEmbeddedImportRanges } from "../../languages/embedded-imports.js";
 import type {
   SpecifierCollectionHooks,

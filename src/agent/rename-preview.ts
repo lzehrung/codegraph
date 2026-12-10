@@ -51,7 +51,7 @@ import {
   isTerraformReservedRename,
   terraformRenameCollisions,
   terraformScopedDataCaptures,
-} from "../terraform/resolution.js";
+} from "../languages/terraform/resolution.js";
 import {
   isScssFile,
   scssMemberForDefinition,
@@ -60,8 +60,8 @@ import {
   scssScopedCallableRenameSites,
   scssRenamedName,
   scssReplacementText,
-} from "../scss/resolution.js";
-import { sassCanonical } from "../scss/syntax.js";
+} from "../languages/scss/resolution.js";
+import { sassCanonical } from "../languages/scss/syntax.js";
 import { compareStrings } from "../util/strings.js";
 
 export type RenamePreviewRequest = {

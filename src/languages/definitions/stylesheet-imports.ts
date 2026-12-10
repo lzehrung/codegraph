@@ -1,5 +1,5 @@
 import type { ImpactDefinitionShapes, IdentifierValidation } from "../types.js";
-import { SCSS_IDENTIFIER_PATTERN } from "../../scss/syntax.js";
+import { SCSS_IDENTIFIER_PATTERN } from "../scss/syntax.js";
 
 export const STYLESHEET_IMPACT_DEFINITIONS: ImpactDefinitionShapes = {
   names: [
