@@ -3598,6 +3598,14 @@ async function resolveKeywordReceiverMember(
   const isTraitOwner = composedOwnerType
     ? (ref: KeywordClassRef): boolean => ref.container.type === composedOwnerType
     : undefined;
+  // A class inherits a member from its parents and composed owners before an interface it implements declares it
+  // (`MemberModel.isContractOwner`), so an interface's declaration does not end the walk while a class above may still
+  // declare the name. The hierarchy of an interface receiver holds only interfaces, which end it as before.
+  const contractOwnerTypes = memberPolicy.ownerResolution?.contractOwners?.nodeTypes;
+  const isContractOwner =
+    contractOwnerTypes && !contractOwnerTypes[current.container.type]
+      ? (ref: KeywordClassRef): boolean => !!contractOwnerTypes[ref.container.type]
+      : undefined;
   let composedLevel = false;
   let deferred: KeywordClassRef[] = [];
   let traitChain = 0;
@@ -3676,6 +3684,7 @@ async function resolveKeywordReceiverMember(
         }
       }
       membersByKey.set(key, matches);
+      const contractRef = !!isContractOwner?.(ref);
       for (const hit of matches) {
         if (walkRules) {
           const hitContext =
@@ -3711,7 +3720,9 @@ async function resolveKeywordReceiverMember(
           staticMembersAreNotInherited && hit.kind === SymbolKind.Function && scopeByMember.get(hit) === "static";
         if (inheritedStaticMethod) continue;
         visible.add(hit);
-        if ((!depth && !composedLevel) || !abstractTraitMembers?.has(hit)) nameFound = true;
+        // An abstract trait requirement or an interface's declaration leaves the name to a class that implements it.
+        const endsWalk = !contractRef && ((!depth && !composedLevel) || !abstractTraitMembers?.has(hit));
+        if (endsWalk) nameFound = true;
       }
       if (walkRules) await walkRules.afterOwnerMatches(ref, current, matches, visible, scopeByMember);
       if (nameFound && !spansHierarchy && !preloadHiddenNames) continue;
@@ -3805,6 +3816,7 @@ async function resolveKeywordReceiverMember(
         }
       : {}),
     ...(abstractTraitMembers ? { isAbstractTraitMember: (def: SymbolDef) => abstractTraitMembers.has(def) } : {}),
+    ...(isContractOwner ? { isContractOwner } : {}),
     supertypes: (ref) => parentsByKey.get(ownerKey(ref)) ?? [],
     name: (def) => def.localName,
     key: (def) => def.callable?.key ?? memberKey(def),
@@ -3849,6 +3861,33 @@ async function resolveKeywordReceiverMember(
     report.unprovenTrait = selected.status === "ambiguous" && !!selected.unprovenTrait;
   }
   return selected.status === "unique" ? selected.member : undefined;
+}
+
+/**
+ * The member that a call through the type `owner` declares selects for `name`: through the type itself (`$this->name()`
+ * in PHP), or with `fromParent` through its parent class (`parent::name()`). It runs the receiver lookup goto runs, and
+ * is undefined when that lookup selects no member or several.
+ */
+export async function selectTypeMember(
+  index: ProjectIndex,
+  owner: SymbolDef,
+  name: string,
+  fromParent: boolean,
+): Promise<SymbolDef | undefined> {
+  const ref = await keywordClassRefFromDef(index, owner);
+  if (!ref) return undefined;
+  return await resolveKeywordReceiverMember(
+    index,
+    ref.module,
+    ref.container,
+    name,
+    "any",
+    fromParent,
+    undefined,
+    owner,
+    undefined,
+    "call",
+  );
 }
 
 /** The parameter list of a Java, Kotlin, or C# method declaration. */

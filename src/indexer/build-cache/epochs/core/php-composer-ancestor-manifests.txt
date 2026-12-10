@@ -1,0 +1,1 @@
+PHP imports that the nearest composer.json does not map resolve through the PSR-4 and PSR-0 mappings of each composer.json above it, and module signatures record those manifests, so older caches hold external bindings for them.

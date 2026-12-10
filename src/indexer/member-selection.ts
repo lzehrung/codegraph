@@ -92,6 +92,12 @@ export type MemberModel<Owner, Member> = {
   isTraitOwner?(owner: Owner): boolean;
   /** An abstract PHP trait method requires an implementation from the class or its ancestors. */
   isAbstractTraitMember?(member: Member): boolean;
+  /**
+   * A PHP interface: it declares members for the classes that implement it and never supplies one, so a class reads a
+   * member from its own body, its composed owners, and its parent classes first. Selection reads such an owner only when
+   * no class or composed owner of the hierarchy declares the name.
+   */
+  isContractOwner?(owner: Owner): boolean;
   /** A PHP adaptation with no own declaration blocks only that name, including through subclasses. */
   unresolvedMember?(owner: Owner, name: string): boolean;
   /**
@@ -222,6 +228,7 @@ function hasNamedAncestor<Owner, Member>(
   model: MemberModel<Owner, Member>,
   options: MemberSelectionOptions,
   queryName: string,
+  skipped: ((owner: Owner) => boolean) | undefined,
 ): boolean {
   const seen = new Set(level.map((owner) => model.ownerKey(owner)));
   let parents = level.flatMap((owner) => model.supertypes(owner, false));
@@ -229,7 +236,7 @@ function hasNamedAncestor<Owner, Member>(
     const next: Owner[] = [];
     for (const owner of parents) {
       const key = model.ownerKey(owner);
-      if (seen.has(key)) continue;
+      if (seen.has(key) || skipped?.(owner)) continue;
       seen.add(key);
       for (const member of model.members(owner)) {
         if (
@@ -260,13 +267,33 @@ export function splitComposedOwners<Owner>(
   for (const owner of owners) (isComposed(owner) ? composed : inherited).push(owner);
   return { composed, inherited };
 }
-/** Level-order member lookup shared by navigation and the detailed call graph. */
+/**
+ * Level-order member lookup shared by navigation and the detailed call graph. Where the model marks contract owners
+ * (`isContractOwner`), the walk first skips them: a member that a class or composed owner of the hierarchy declares is
+ * the one the class inherits, at whatever depth. Only a name that none of them declares reads the contract owners, in
+ * the same level order as every other owner.
+ */
 export function selectMember<Owner, Member>(
   starts: readonly Owner[],
   model: MemberModel<Owner, Member>,
   options: MemberSelectionOptions,
 ): MemberSelection<Member> {
+  if (model.isContractOwner) {
+    const fromClasses = walkMembers(starts, model, options, (owner) => !!model.isContractOwner?.(owner));
+    if (fromClasses.named) return fromClasses;
+  }
+  return walkMembers(starts, model, options, undefined);
+}
+
+/** One level-order walk of `selectMember`, never entering a supertype that `skipped` names. */
+function walkMembers<Owner, Member>(
+  starts: readonly Owner[],
+  model: MemberModel<Owner, Member>,
+  options: MemberSelectionOptions,
+  skipped: ((owner: Owner) => boolean) | undefined,
+): MemberSelection<Member> {
   let level = options.startAtAncestor ? starts.flatMap((owner) => model.supertypes(owner, true)) : [...starts];
+  if (skipped && options.startAtAncestor) level = level.filter((owner) => !skipped(owner));
   const visited = new Set(starts.map((owner) => model.ownerKey(owner)));
   const overloadState: {
     subclasses: Map<string, Set<string>>;
@@ -339,7 +366,7 @@ export function selectMember<Owner, Member>(
         // the name too, which leaves the target open instead of proving the name hidden.
         const loneArityMismatch = options.keepUniqueArityMismatch && standsInAlone;
         if (loneArityMismatch) {
-          if (hasNamedAncestor(level, model, options, queryName)) return { status: "ambiguous", named: true };
+          if (hasNamedAncestor(level, model, options, queryName, skipped)) return { status: "ambiguous", named: true };
           return { status: "unique", named: true, member: standIns[0]! };
         }
         return { status: "ambiguous", named: true, inapplicable: true };
@@ -379,6 +406,7 @@ export function selectMember<Owner, Member>(
     for (const owner of level) {
       const child = model.ownerKey(owner);
       for (const parent of model.supertypes(owner, classOnly)) {
+        if (skipped?.(parent)) continue;
         const key = model.ownerKey(parent);
         if (overloadState) {
           const descendants = overloadState.subclasses.get(key) ?? new Set<string>();

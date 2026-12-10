@@ -471,6 +471,118 @@ export const phpCells: MatrixCell[] = [
     edge: { label: "instantiates", fromFile: "use.php", fromName: "consume" },
   },
   {
+    // The package's composer.json maps only `Lib\Cache\`, so the root composer.json above it maps `Lib\Support\Gadget`.
+    // The package's own `Gadget` shares the short name and is never the answer.
+    id: "php/construction-ancestor-psr4",
+    language: "php",
+    callForm: "construction",
+    files: {
+      "composer.json": JSON.stringify({ autoload: { "psr-4": { "Lib\\": "src/Lib/" } } }),
+      "src/Lib/Support/Gadget.php": "<?php\nnamespace Lib\\Support;\nclass Gadget {}\n",
+      "src/Lib/Cache/composer.json": JSON.stringify({ autoload: { "psr-4": { "Lib\\Cache\\": "" } } }),
+      "src/Lib/Cache/Gadget.php": "<?php\nnamespace Lib\\Cache;\nclass Gadget {}\n",
+      "src/Lib/Cache/Store.php":
+        "<?php\nnamespace Lib\\Cache;\nuse Lib\\Support\\Gadget;\nclass Store { public function make() { return new Gadget(); } }\n",
+    },
+    use: { file: "src/Lib/Cache/Store.php", line: 4, token: "Gadget" },
+    expected: { file: "src/Lib/Support/Gadget.php", line: 3, token: "Gadget" },
+    decoy: { file: "src/Lib/Cache/Gadget.php", line: 3, token: "Gadget" },
+    decoyKind: "type",
+    edge: { label: "instantiates", fromFile: "src/Lib/Cache/Store.php", fromName: "make" },
+  },
+  {
+    // Only the root composer.json above the package's own lists a classmap directory that holds `Legacy\OldThing`.
+    id: "php/construction-ancestor-classmap",
+    language: "php",
+    callForm: "construction",
+    files: {
+      "composer.json": JSON.stringify({ autoload: { classmap: ["legacy/"] } }),
+      "legacy/OldThing.php": "<?php\nnamespace Legacy;\nclass OldThing {}\n",
+      "src/Pkg/composer.json": JSON.stringify({ autoload: { "psr-4": { "Pkg\\": "" } } }),
+      "src/Pkg/OldThing.php": "<?php\nnamespace Pkg;\nclass OldThing {}\n",
+      "src/Pkg/Run.php":
+        "<?php\nnamespace Pkg;\nuse Legacy\\OldThing;\nclass Run { public function go() { return new OldThing(); } }\n",
+    },
+    use: { file: "src/Pkg/Run.php", line: 4, token: "OldThing" },
+    expected: { file: "legacy/OldThing.php", line: 3, token: "OldThing" },
+    decoy: { file: "src/Pkg/OldThing.php", line: 3, token: "OldThing" },
+    decoyKind: "type",
+    edge: { label: "instantiates", fromFile: "src/Pkg/Run.php", fromName: "go" },
+  },
+  {
+    // The static call reaches `Legacy\Helpers` through the root composer.json above the package's own, which maps it.
+    id: "php/static-receiver-ancestor-psr4",
+    language: "php",
+    callForm: "static-receiver",
+    files: {
+      "composer.json": JSON.stringify({ autoload: { "psr-4": { "Legacy\\": "legacy/" } } }),
+      "legacy/Helpers.php":
+        "<?php\nnamespace Legacy;\nclass Helpers { public static function make(): int { return 1; } }\n",
+      "src/Pkg/composer.json": JSON.stringify({ autoload: { "psr-4": { "Pkg\\": "" } } }),
+      "src/Pkg/Helpers.php":
+        "<?php\nnamespace Pkg;\nclass Helpers { public static function make(): int { return -1; } }\n",
+      "src/Pkg/Run.php":
+        "<?php\nnamespace Pkg;\nuse Legacy\\Helpers;\nclass Run { public function go(): int { return Helpers::make(); } }\n",
+    },
+    use: { file: "src/Pkg/Run.php", line: 4, token: "make" },
+    expected: { file: "legacy/Helpers.php", line: 3, token: "make" },
+    decoy: { file: "src/Pkg/Helpers.php", line: 3, token: "make" },
+    decoyKind: "callable",
+    edge: { label: "calls", fromFile: "src/Pkg/Run.php", fromName: "go" },
+  },
+  {
+    // The composer.json maps only `App\`, so the `use` of `Lib\Gadget` binds through the require.
+    id: "php/imported-alias-require-under-composer",
+    language: "php",
+    callForm: "imported-alias",
+    files: {
+      "composer.json": JSON.stringify({ autoload: { "psr-4": { "App\\": "src/" } } }),
+      "lib/Gadget.php": "<?php\nnamespace Lib;\nclass Gadget {}\n",
+      "other/Gadget.php": "<?php\nnamespace Other;\nclass Gadget {}\n",
+      "src/App.php":
+        '<?php\nnamespace App;\nrequire_once __DIR__ . "/../lib/Gadget.php";\nuse Lib\\Gadget as Alias;\nfunction consume() { return new Alias(); }\n',
+    },
+    use: { file: "src/App.php", line: 5, token: "Alias" },
+    expected: { file: "lib/Gadget.php", line: 3, token: "Gadget" },
+    decoy: { file: "other/Gadget.php", line: 3, token: "Gadget" },
+    decoyKind: "type",
+    edge: { label: "instantiates", fromFile: "src/App.php", fromName: "consume" },
+  },
+  {
+    id: "php/imported-function-require-under-composer",
+    language: "php",
+    callForm: "imported-alias",
+    files: {
+      "composer.json": JSON.stringify({ autoload: { "psr-4": { "App\\": "src/" } } }),
+      "lib/fns.php": "<?php\nnamespace Lib;\nfunction helper(): int { return 1; }\n",
+      "other/fns.php": "<?php\nnamespace Other;\nfunction helper(): int { return -1; }\n",
+      "src/App.php":
+        '<?php\nnamespace App;\nrequire_once __DIR__ . "/../lib/fns.php";\nuse function Lib\\helper;\nfunction run() { return helper(); }\n',
+    },
+    use: { file: "src/App.php", line: 5, token: "helper" },
+    expected: { file: "lib/fns.php", line: 3, token: "helper" },
+    decoy: { file: "other/fns.php", line: 3, token: "helper" },
+    decoyKind: "callable",
+    edge: { label: "calls", fromFile: "src/App.php", fromName: "run" },
+  },
+  {
+    // A constant read records no call or instantiation edge, so the cell checks goto and references alone.
+    id: "php/imported-const-require-under-composer",
+    language: "php",
+    callForm: "imported-alias",
+    files: {
+      "composer.json": JSON.stringify({ autoload: { "psr-4": { "App\\": "src/" } } }),
+      "lib/limits.php": "<?php\nnamespace Lib;\nconst LIMIT = 3;\n",
+      "other/limits.php": "<?php\nnamespace Other;\nconst LIMIT = 4;\n",
+      "src/App.php":
+        '<?php\nnamespace App;\nrequire_once __DIR__ . "/../lib/limits.php";\nuse const Lib\\LIMIT;\nfunction cap() { return LIMIT; }\n',
+    },
+    use: { file: "src/App.php", line: 5, token: "LIMIT" },
+    expected: { file: "lib/limits.php", line: 3, token: "LIMIT" },
+    decoy: { file: "other/limits.php", line: 3, token: "LIMIT" },
+    decoyKind: "callable",
+  },
+  {
     id: "php/case-folded-bare-call",
     language: "php",
     callForm: "bare-call",
@@ -609,6 +721,29 @@ export const phpCells: MatrixCell[] = [
     use: { file: "members.php", line: 6, token: "LaBeL" },
     expected: { file: "members.php", line: 2, token: "label" },
     decoy: { file: "members.php", line: 3, token: "label" },
+    decoyKind: "callable",
+    edge: { label: "calls", fromFile: "members.php", fromName: "run" },
+  },
+  {
+    id: "php/parent-member-beats-interface",
+    language: "php",
+    callForm: "inherited-member",
+    // `BaseJob` implements `Releasable` too, so the implementation lookup links its method and both keep complete
+    // references. A parent outside the interface leaves both partial (tests/languages/php.test.ts).
+    files: {
+      "members.php": [
+        "<?php",
+        "interface Releasable { public function release(): int; }",
+        "class BaseJob implements Releasable { public function release(): int { return 1; } }",
+        "class SiblingJob { public function release(): int { return -1; } }",
+        "class FakeJob extends BaseJob implements Releasable {",
+        "    public function run(): int { return $this->release(); }",
+        "}",
+      ].join("\n"),
+    },
+    use: { file: "members.php", line: 6, token: "release" },
+    expected: { file: "members.php", line: 3, token: "release" },
+    decoy: { file: "members.php", line: 2, token: "release" },
     decoyKind: "callable",
     edge: { label: "calls", fromFile: "members.php", fromName: "run" },
   },

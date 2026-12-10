@@ -44,12 +44,8 @@ import {
   phpTraitMethodIsAbstract,
   phpUnresolvedTraitMemberNames,
 } from "../../indexer/navigation-php.js";
-import { phpOwnerComposesUnprovenTrait } from "../../indexer/php-namespace-symbols.js";
-import {
-  cjsRequireValueBinding,
-  resolveImportTypeMember,
-  resolvePhpExportByImportType,
-} from "../../indexer/navigation-resolve.js";
+import { phpOwnerComposesUnprovenTrait, resolvePhpExplicitImport } from "../../indexer/php-namespace-symbols.js";
+import { cjsRequireValueBinding, resolveImportTypeMember } from "../../indexer/navigation-resolve.js";
 import { resolveEcmaPrivateName, selectMember } from "../../indexer/member-selection.js";
 import type { MemberCallEdge } from "../../indexer/member-lookup-policies/index.js";
 import type { GraphHooks, MemberLookupPolicy, OwnerHooks } from "../../indexer/member-lookup-policies/types.js";
@@ -1535,15 +1531,10 @@ export async function emitFunctionBodyEdges(
           if (qualified) recordDefEdge(context, fromId, qualified, "uses");
           return;
         }
+        // The import's target is the declaration goto and the other edges bind, a require included.
         const phpImport = findPhpImportAlias(context.moduleEntry.imports, name, importType);
-        if (!phpImport || typeof phpImport.resolved !== "string") return;
-        const resolved = resolvePhpExportByImportType(
-          context.index,
-          phpImport.resolved,
-          phpImport.imported,
-          importType,
-        );
-        if (resolved?.kind === "resolved") recordDefEdge(context, fromId, resolved.def, "uses");
+        const target = phpImport ? resolvePhpExplicitImport(context.index, phpImport, importType) : null;
+        if (target) recordDefEdge(context, fromId, target, "uses");
         return;
       }
       const nameKey = context.aliasKey(name);

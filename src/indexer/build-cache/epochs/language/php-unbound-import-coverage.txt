@@ -1,0 +1,1 @@
+Add a PHP reference hook that names the files whose unbound `use` spells a declaration's qualified name, which makes its reference coverage partial.

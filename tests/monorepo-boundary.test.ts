@@ -5,6 +5,7 @@ import { mkTmpDir } from "./helpers/filesystem.js";
 import { clearImportResolutionCaches, resolveImportSpecifier, resolvePythonModule } from "../src/util.js";
 import { fileIdentityKey } from "../src/util/paths.js";
 import { resolveCsharpNamespaceImportPaths } from "../src/util/resolution/csharp.js";
+import { recordFileProbes, type FileProbes } from "./helpers/file-probes.js";
 import {
   CSHARP_PACKAGE_MANIFEST_NAMES,
   JVM_PACKAGE_MANIFEST_NAMES,
@@ -310,6 +311,113 @@ describe("monorepo resolution boundaries", () => {
     const sameScope = await resolvePhpImportPath(root, secondConsumerA, "App\\Service");
     expect(posix(sameScope ?? "")).toBe(posix(serviceA));
     expect(posix(sameScope ?? "")).not.toBe(posix(serviceB));
+  });
+
+  it("tries each composer.json above the nearest one, nearest first, for a class the nearest does not map", async () => {
+    const root = await mkTmpDir("dg-mono-php-ancestor-");
+    const composer = (psr4: Record<string, string>): string => JSON.stringify({ autoload: { "psr-4": psr4 } });
+    // Laravel's layout: the root maps the whole tree, and each package's own composer.json maps only its namespace. The
+    // root also maps the Cache namespace to a legacy copy, which only files that no package manifest governs use.
+    await writeFile(
+      path.join(root, "composer.json"),
+      composer({ "Lib\\": "src/Lib/", "Lib\\Cache\\": "legacy/Cache/" }),
+    );
+    // A manifest between the package and the root that maps none of these names.
+    await writeFile(path.join(root, "src", "composer.json"), composer({ "Tools\\": "tools/" }));
+    await writeFile(path.join(root, "src", "Lib", "Cache", "composer.json"), composer({ "Lib\\Cache\\": "" }));
+    await writeFile(path.join(root, "src", "Lib", "Support", "composer.json"), composer({ "Lib\\Support\\": "" }));
+    const arr = path.join(root, "src", "Lib", "Support", "Arr.php");
+    const item = path.join(root, "src", "Lib", "Cache", "Item.php");
+    const legacyItem = path.join(root, "legacy", "Cache", "Item.php");
+    const store = path.join(root, "src", "Lib", "Cache", "Store.php");
+    const support = path.join(root, "src", "Lib", "Support", "Str.php");
+    const app = path.join(root, "app.php");
+    await writeFile(arr, "<?php\nnamespace Lib\\Support;\nclass Arr {}\n");
+    await writeFile(item, "<?php\nnamespace Lib\\Cache;\nclass Item {}\n");
+    await writeFile(legacyItem, "<?php\nnamespace Lib\\Cache;\nclass Item {}\n");
+    await writeFile(path.join(root, "tests", "PusherStub.php"), "<?php\nnamespace Pusher;\nclass Pusher {}\n");
+    for (const file of [store, support, app]) await writeFile(file, "<?php\n");
+
+    // A sibling package's class through the root manifest, past the one between that maps nothing.
+    expect(posix((await resolvePhpImportPath(root, store, "Lib\\Support\\Arr")) ?? "")).toBe(posix(arr));
+    // The nearest manifest still wins for a name it maps, though the root maps that name to the legacy copy.
+    expect(posix((await resolvePhpImportPath(root, store, "Lib\\Cache\\Item")) ?? "")).toBe(posix(item));
+    expect(posix((await resolvePhpImportPath(root, support, "Lib\\Cache\\Item")) ?? "")).toBe(posix(legacyItem));
+    expect(posix((await resolvePhpImportPath(root, app, "Lib\\Cache\\Item")) ?? "")).toBe(posix(legacyItem));
+    // No manifest maps the stub's namespace, so its declaration is not found through any of them.
+    expect(await resolvePhpImportPath(root, store, "Pusher\\Pusher")).toBeNull();
+    expect(await resolvePhpImportPath(root, store, "Lib\\Support\\Missing")).toBeNull();
+  });
+
+  it("takes a name from the nearest manifest above whose PSR-4 or PSR-0 path declares it", async () => {
+    const root = await mkTmpDir("dg-mono-php-ancestor-order-");
+    const autoload = (entries: Record<string, unknown>): string => JSON.stringify({ autoload: entries });
+    // The root and a manifest between it and the package both map `Shared\` and `Gone\`, each to its own directory.
+    await writeFile(
+      path.join(root, "composer.json"),
+      autoload({
+        "psr-4": { "Shared\\": "shared/", "Gone\\": "gone/", "Lib\\": "src/Lib/" },
+        "psr-0": { Old_: "legacy/" },
+      }),
+    );
+    await writeFile(
+      path.join(root, "src", "composer.json"),
+      autoload({ "psr-4": { "Shared\\": "shared/", "Gone\\": "gone/" } }),
+    );
+    await writeFile(path.join(root, "src", "Lib", "App", "composer.json"), autoload({ "psr-4": { "Lib\\App\\": "" } }));
+    const nearerThing = path.join(root, "src", "shared", "Thing.php");
+    const rootThing = path.join(root, "shared", "Thing.php");
+    const rootItem = path.join(root, "gone", "Item.php");
+    const relic = path.join(root, "legacy", "Relic.php");
+    const app = path.join(root, "src", "Lib", "App", "App.php");
+    await writeFile(nearerThing, "<?php\nnamespace Shared;\nclass Thing {}\n");
+    await writeFile(rootThing, "<?php\nnamespace Shared;\nclass Thing {}\n");
+    // The nearer manifest maps `Gone\` to a directory without the class.
+    await writeFile(path.join(root, "src", "gone", "Other.php"), "<?php\nnamespace Gone;\nclass Other {}\n");
+    await writeFile(rootItem, "<?php\nnamespace Gone;\nclass Item {}\n");
+    await writeFile(relic, "<?php\nnamespace Old_;\nclass Relic {}\n");
+    // The root's PSR-4 path for `Lib\Support\Renamed` holds a file that declares another class.
+    await writeFile(
+      path.join(root, "src", "Lib", "Support", "Renamed.php"),
+      "<?php\nnamespace Lib\\Support;\nclass Different {}\n",
+    );
+    await writeFile(app, "<?php\n");
+
+    // The manifest between the package and the root maps `Shared\Thing` to its own copy, which wins over the root's.
+    expect(posix((await resolvePhpImportPath(root, app, "Shared\\Thing")) ?? "")).toBe(posix(nearerThing));
+    // Its `Gone\` directory has no `Item`, so the root's answers.
+    expect(posix((await resolvePhpImportPath(root, app, "Gone\\Item")) ?? "")).toBe(posix(rootItem));
+    expect(posix((await resolvePhpImportPath(root, app, "Old_\\Relic")) ?? "")).toBe(posix(relic));
+    expect(await resolvePhpImportPath(root, app, "Lib\\Support\\Renamed")).toBeNull();
+  });
+
+  it("never reads a composer.json above the project root", async () => {
+    const outer = await mkTmpDir("dg-mono-php-outside-");
+    const root = path.join(outer, "project");
+    const autoload = (entries: Record<string, unknown>): string => JSON.stringify({ autoload: entries });
+    // A composer.json above the root maps `Shared\` to a class inside the project, which nothing in the project does.
+    await writeFile(path.join(outer, "composer.json"), autoload({ "psr-4": { "Shared\\": "project/shared/" } }));
+    const thing = path.join(root, "shared", "Thing.php");
+    const app = path.join(root, "pkg", "src", "App.php");
+    await writeFile(thing, "<?php\nnamespace Shared;\nclass Thing {}\n");
+    await writeFile(path.join(root, "pkg", "composer.json"), autoload({ "psr-4": { "P\\": "src/" } }));
+    await writeFile(app, "<?php\n");
+    // The probes of the manifest above the root, found by the unique name of the directory that holds it.
+    const aboveRoot = `/${path.basename(outer).toLowerCase()}/composer.json`;
+    const probesOfOuterManifest = (probes: FileProbes): string[] =>
+      probes.paths().filter((probed) => posix(probed).toLowerCase().endsWith(aboveRoot));
+
+    const probes = recordFileProbes();
+    try {
+      expect(await resolvePhpImportPath(root, app, "Shared\\Thing")).toBeNull();
+      expect(probesOfOuterManifest(probes)).toEqual([]);
+      // The same tree with the outer directory as its root reads that manifest, which maps the name.
+      clearImportResolutionCaches();
+      expect(posix((await resolvePhpImportPath(outer, app, "Shared\\Thing")) ?? "")).toBe(posix(thing));
+      expect(probesOfOuterManifest(probes).length).toBeGreaterThan(0);
+    } finally {
+      probes.stop();
+    }
   });
 
   it("binds a Python module to the nearest pyproject, not a same-named root or sibling", async () => {

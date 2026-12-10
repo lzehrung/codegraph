@@ -12,8 +12,9 @@ import {
 } from "../php-namespace-symbols.js";
 
 export const phpModule: ModuleIndexHooks = {
-  // A `use` resolves through the nearest composer.json's autoload mappings, or the symbols below it.
-  scopeManifests: [{ names: PHP_PACKAGE_MANIFEST_NAMES, readsContent: true }],
+  // A `use` resolves through the nearest composer.json's autoload mappings, or the symbols below it, and then through
+  // the PSR-4 and PSR-0 mappings of each composer.json above it.
+  scopeManifests: [{ names: PHP_PACKAGE_MANIFEST_NAMES, readsContent: true, readsManifestsAbove: true }],
   implicitImportersOfAddedFiles: composerAutoloadFileImporters,
   prepare(prepared, options, collectModule) {
     const attempt = attemptParsePreparedFileContext(prepared);

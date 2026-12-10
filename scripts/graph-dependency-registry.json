@@ -873,6 +873,20 @@
       "reason": "Not read by a detailed-graph unit: index build, module cache, or snapshot code, which runs before any detailed graph build."
     },
     {
+      "file": "src/indexer/inherited-contract-implementations.ts",
+      "kind": "per-index-cache",
+      "site": "const hierarchies = new WeakMap<ProjectIndex, Generation>();",
+      "key": "none",
+      "reason": "Not read by a detailed-graph unit: findReferences reference coverage, which no detailed-graph pass calls."
+    },
+    {
+      "file": "src/indexer/inherited-contract-implementations.ts",
+      "kind": "module-scan",
+      "site": "for (const module of index.byFile.values()) {",
+      "key": "none",
+      "reason": "Not read by a detailed-graph unit: findReferences reference coverage, which no detailed-graph pass calls."
+    },
+    {
       "file": "src/indexer/kotlin-call-compatibility.ts",
       "kind": "per-index-cache",
       "site": "const trailingLambdaCompatibility = new WeakMap<",
@@ -1788,6 +1802,13 @@
       "site": "const phpComposerAutoloadFileCache = new ProjectScanCache<Promise<Set<string>>>();",
       "key": "family:php",
       "reason": "Specifier resolution state (Composer autoload files) used while the index resolves imports, before any detailed graph build; the file edges it produced are read through file-edge keys, and a php unit that reaches it at graph time records the php language-wide key."
+    },
+    {
+      "file": "src/util/resolution/php-composer.ts",
+      "kind": "module-state",
+      "site": "const phpComposerAncestorCache = new ProjectScanCache<Promise<readonly PhpComposerManifest[]>>();",
+      "key": "family:php",
+      "reason": "Specifier resolution state (the composer.json files above a package's own) used while the index resolves imports, before any detailed graph build; the file edges it produced are read through file-edge keys, a PHP file's signature covers every composer.json above it, and a php unit that reaches it at graph time records the php language-wide key."
     },
     {
       "file": "src/util/resolution/php-module-facts-cache.ts",

@@ -354,6 +354,12 @@ export type ReceiverHooks = Readonly<{
 
 type OwnerMemberHidden = (useFile: string, member: SymbolDef, context: ParsedFileContext) => boolean;
 
+/** Owners of one kind, by their declaration node type in navigation and their node kind in the detailed graph. */
+type OwnerDeclarationKinds = Readonly<{
+  nodeTypes: Readonly<Record<string, true>>;
+  graphKinds: Readonly<Record<string, true>>;
+}>;
+
 /** Language-specific shared-owner, qualified-owner, and base lookup. */
 export type OwnerHooks = Readonly<{
   shared?: SharedOwnerRules;
@@ -367,10 +373,15 @@ export type OwnerHooks = Readonly<{
   parameterTypeScope?: "namespace-region";
   memberHidden?: OwnerMemberHidden;
   sharedMemberHidden?: OwnerMemberHidden;
-  nonInheritedStaticOwners?: Readonly<{
-    nodeTypes: Readonly<Record<string, true>>;
-    graphKinds: Readonly<Record<string, true>>;
-  }>;
+  nonInheritedStaticOwners?: OwnerDeclarationKinds;
+  /**
+   * Owners that declare members for the classes implementing them and never supply one (PHP interfaces). Member
+   * selection reads them only when no class or composed owner of the receiver's hierarchy declares the name, so a method
+   * a class inherits from its parent wins over the same method declared by an interface it implements. Reference
+   * coverage of that inherited method and of the interface's method stays partial
+   * (`inheritedContractImplementationFiles`): no rename links the two.
+   */
+  contractOwners?: OwnerDeclarationKinds;
   parts?: (args: {
     index: ProjectIndex;
     ownerFile: string;

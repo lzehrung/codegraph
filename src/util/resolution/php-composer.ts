@@ -1,6 +1,6 @@
 import fsp from "node:fs/promises";
 import path from "node:path";
-import { fileIdentityKey, normalizePath, stripBom } from "../paths.js";
+import { fileIdentityKey, isFilePathWithinRoot, normalizePath, stripBom } from "../paths.js";
 import { fileExists } from "../workspace.js";
 import { findFirstExistingResolutionCandidate } from "./find-first-existing.js";
 import { findNearestFile } from "./files.js";
@@ -20,8 +20,12 @@ export type PhpComposerConfig = {
   files: string[];
 };
 
+/** A composer.json file and its autoload configuration. */
+export type PhpComposerManifest = { path: string; config: PhpComposerConfig };
+
 const phpComposerConfigCache = new Map<string, Promise<PhpComposerConfig | null>>();
 const phpComposerAutoloadFileCache = new ProjectScanCache<Promise<Set<string>>>();
+const phpComposerAncestorCache = new ProjectScanCache<Promise<readonly PhpComposerManifest[]>>();
 
 type PhpComposerAutoloadRoot = {
   path: string;
@@ -131,6 +135,17 @@ function sortPhpComposerMappings(mappings: Map<string, string[]>): Array<[string
   return Array.from(mappings.entries()).sort((left, right) => right[0].length - left[0].length);
 }
 
+/** Whether a PSR-4 or PSR-0 prefix of `composerConfig` starts the class name `spec`, as either lookup requires. */
+export function phpComposerPrefixApplies(composerConfig: PhpComposerConfig, spec: string): boolean {
+  for (const prefix of composerConfig.psr4.keys()) {
+    if (spec.startsWith(prefix)) return true;
+  }
+  for (const prefix of composerConfig.psr0.keys()) {
+    if (spec.startsWith(prefix)) return true;
+  }
+  return false;
+}
+
 export async function resolvePhpPsr4MappedPath(spec: string, mappings: Map<string, string[]>): Promise<string | null> {
   const normalizedSpec = spec.replace(/^\\+/, "");
   const mappingEntries = sortPhpComposerMappings(mappings);
@@ -214,6 +229,36 @@ async function composerPathsAbove(projectRoot: string, file: string): Promise<st
     if (fileIdentityKey(composerDirectory) === rootKey) return composerPaths;
     directory = path.dirname(composerDirectory);
   }
+}
+
+/**
+ * The readable composer.json files above the directory of `composerPath`, the manifest that governs some file, up to
+ * `projectRoot`, nearest first, with their configurations. In a monorepo they map the packages that a package's own
+ * composer.json leaves out. A build reads them once per governing manifest, however many names it resolves below it.
+ */
+export function phpComposerAncestors(
+  projectRoot: string,
+  composerPath: string,
+): Promise<readonly PhpComposerManifest[]> {
+  const key = `${projectRoot}\0${composerPath}`;
+  let ancestors = phpComposerAncestorCache.get(key);
+  if (!ancestors) {
+    ancestors = loadPhpComposerAncestors(projectRoot, composerPath);
+    phpComposerAncestorCache.set(key, ancestors);
+  }
+  return ancestors;
+}
+
+async function loadPhpComposerAncestors(projectRoot: string, composerPath: string): Promise<PhpComposerManifest[]> {
+  const directory = path.dirname(path.resolve(composerPath));
+  const atRoot = fileIdentityKey(directory) === fileIdentityKey(path.resolve(projectRoot));
+  if (atRoot || !isFilePathWithinRoot(projectRoot, directory)) return [];
+  const manifests: PhpComposerManifest[] = [];
+  for (const ancestorPath of await composerPathsAbove(projectRoot, directory)) {
+    const config = await loadPhpComposerConfig(ancestorPath);
+    if (config) manifests.push({ path: ancestorPath, config });
+  }
+  return manifests;
 }
 
 /**
@@ -367,4 +412,5 @@ export function isPhpComposerClassmapExcluded(filePath: string, composerConfig: 
 export function clearPhpComposerResolutionCaches(): void {
   phpComposerConfigCache.clear();
   phpComposerAutoloadFileCache.clear();
+  phpComposerAncestorCache.clear();
 }

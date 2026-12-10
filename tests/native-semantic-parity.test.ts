@@ -4883,6 +4883,12 @@ nativeDescribe("PHP language accuracy native parity", () => {
     });
   });
 
+  it("keeps graph targets that only a composer.json above the nearest one maps across a native disk reload", async () => {
+    await withPhpFiles(PHP_NESTED_MANIFEST_FILES, async (index, _files, root) => {
+      await expectPhpNestedManifestGraph(index, root);
+    });
+  });
+
   it("retains namespaced, case-folded, parent, and trait targets after reopening disk cache", async () => {
     const root = await fsp.mkdtemp(path.join(os.tmpdir(), "cg-php-accuracy-native-"));
     tempDirs.push(root);
@@ -4983,6 +4989,7 @@ import {
   expectPhpConstantUnused,
 } from "./helpers/php-constant-fixture.js";
 import { withPhpFiles } from "./helpers/php-project-fixture.js";
+import { expectPhpNestedManifestGraph, PHP_NESTED_MANIFEST_FILES } from "./helpers/php-composer-scope-fixture.js";
 
 nativeDescribe("PHP adapted trait and abstract-requirement native parity", () => {
   it("agrees on cold and reopened constant reads, references, and unused exports", async () => {
