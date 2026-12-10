@@ -250,7 +250,7 @@ describe("shared MCP server lifecycle", () => {
       expect(status.exitCode).toBe(0);
       expect(parseJsonObject(status.stdout)).toMatchObject({
         status: "unreachable",
-        reason: "Server health endpoint did not prove its lifecycle identity within 3000ms.",
+        reason: "Server health endpoint did not prove its lifecycle identity within 15000ms.",
       });
     } finally {
       await writeRegistry(root, originalRegistry);
@@ -264,7 +264,7 @@ describe("shared MCP server lifecycle", () => {
         });
       });
     }
-  });
+  }, 60_000);
 
   it("uses a non-loopback bind only when --host explicitly supplies one", async () => {
     const root = await createTestRoot();

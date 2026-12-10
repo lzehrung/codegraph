@@ -6,7 +6,13 @@ import { delay } from "../util/concurrency.js";
 import { describeInstallerLease, withInstallerLeaseLock } from "../installer/locks.js";
 import { isPlainRecord } from "../util/guards.js";
 import { isFilePathWithinRoot, normalizePath } from "../util/paths.js";
-import { MCP_LIFECYCLE_HEALTH_TOKEN_ENV } from "../mcp/lifecycle-health.js";
+import {
+  MCP_LIFECYCLE_HEALTH_TOKEN_ENV,
+  createMcpLifecycleHealthChallenge,
+  createMcpLifecycleHealthToken,
+  matchesMcpLifecycleHealthProof,
+  readMcpLifecycleHealthToken,
+} from "../mcp/lifecycle-health.js";
 import type { ResolvedSharedOwnerOptions } from "../mcp/owner-identity.js";
 import { exitWithError, type CliOptionContext, type CliPositionalsContext, type CliRootContext } from "./context.js";
 import { getCliCommandUsage, parseOptionalBoundedIntegerOption } from "./options.js";
@@ -22,7 +28,9 @@ const DEFAULT_SERVER_START_TIMEOUT_MS = 15_000;
 const MAX_SERVER_START_TIMEOUT_MS = 24 * 60 * 60 * 1000;
 const SERVER_STOP_TIMEOUT_MS = 5_000;
 const SERVER_RETRY_DELAY_MS = 50;
-const SERVER_HEALTH_GRACE_TIMEOUT_MS = 3_000;
+// A registered owner that is still running can be busy for seconds under load, so it gets the startup budget to prove
+// its identity. An owner that has exited is reported stale at once and never waits for it.
+const SERVER_HEALTH_PROOF_TIMEOUT_MS = DEFAULT_SERVER_START_TIMEOUT_MS;
 const SERVER_HEALTH_REQUEST_TIMEOUT_MS = 1_000;
 const SERVER_HEALTH_RETRY_DELAY_MS = 250;
 const MAX_SERVER_START_DIAGNOSTICS_BYTES = 8 * 1024;
@@ -485,7 +493,12 @@ async function readServerStatus(root: string): Promise<ServerStatus> {
     };
   }
 
-  const health = await waitForServerHealth(registry.url, SERVER_HEALTH_GRACE_TIMEOUT_MS, lifecycleCredential.token);
+  const health = await waitForServerHealth(
+    registry.url,
+    registry.pid,
+    SERVER_HEALTH_PROOF_TIMEOUT_MS,
+    lifecycleCredential.token,
+  );
   if (!health) {
     if (getServerProcessState(registry.pid) === "missing") {
       return {
@@ -500,7 +513,7 @@ async function readServerStatus(root: string): Promise<ServerStatus> {
       status: "unreachable",
       requestedRoot: root,
       registry,
-      reason: `Server health endpoint did not prove its lifecycle identity within ${SERVER_HEALTH_GRACE_TIMEOUT_MS}ms.`,
+      reason: `Server health endpoint did not prove its lifecycle identity within ${SERVER_HEALTH_PROOF_TIMEOUT_MS}ms.`,
     };
   }
   if (!sameRoot(health.root, root)) {
@@ -588,12 +601,11 @@ async function spawnServerProcess(
     }
   }
 
-  const lifecycleHealth = await import("../mcp/lifecycle-health.js");
   const startupDiagnostics = await createServerStartupDiagnostics(root);
   try {
     const child = spawn(process.execPath, args, {
       detached: true,
-      env: { ...process.env, [lifecycleHealth.MCP_LIFECYCLE_HEALTH_TOKEN_ENV]: lifecycleCredential },
+      env: { ...process.env, [MCP_LIFECYCLE_HEALTH_TOKEN_ENV]: lifecycleCredential },
       stdio: ["ignore", "ignore", startupDiagnostics.fileDescriptor],
       windowsHide: true,
     });
@@ -763,6 +775,7 @@ async function waitForServerStop(url: string, pid: number, timeoutMs: number): P
 
 async function waitForServerHealth(
   serverUrl: string,
+  pid: number,
   timeoutMs: number,
   lifecycleCredential: string,
 ): Promise<ServerHealth | undefined> {
@@ -776,6 +789,8 @@ async function waitForServerHealth(
       lifecycleCredential,
     );
     if (health) return health;
+    // An owner that has exited can never answer, so the caller reports it stale now instead of at the deadline.
+    if (getServerProcessState(pid) === "missing") return undefined;
     const retryDelayMs = Math.min(SERVER_HEALTH_RETRY_DELAY_MS, deadline - Date.now());
     if (retryDelayMs <= 0) return undefined;
     await delay(retryDelayMs);
@@ -796,12 +811,7 @@ async function requestServerHealth(
     return undefined;
   }
 
-  let lifecycleHealth: typeof import("../mcp/lifecycle-health.js") | undefined;
-  let challenge: string | undefined;
-  if (lifecycleCredential) {
-    lifecycleHealth = await import("../mcp/lifecycle-health.js");
-    challenge = lifecycleHealth.createMcpLifecycleHealthChallenge();
-  }
+  const challenge = lifecycleCredential ? createMcpLifecycleHealthChallenge() : undefined;
   const requestOptions: RequestInit = { signal: AbortSignal.timeout(timeoutMs) };
   if (challenge) requestOptions.headers = { "x-codegraph-health-challenge": challenge };
 
@@ -813,8 +823,7 @@ async function requestServerHealth(
     if (
       lifecycleCredential &&
       challenge &&
-      lifecycleHealth &&
-      !lifecycleHealth.matchesMcpLifecycleHealthProof(body.lifecycleProof, lifecycleCredential, challenge, body)
+      !matchesMcpLifecycleHealthProof(body.lifecycleProof, lifecycleCredential, challenge, body)
     ) {
       return undefined;
     }
@@ -892,8 +901,7 @@ async function createServerLifecycleCredential(root: string): Promise<ServerLife
   const credentialPath = await resolveServerLifecycleCredentialPath(root, id, true);
   await assertRegularServerStateFile(credentialPath);
 
-  const lifecycleHealth = await import("../mcp/lifecycle-health.js");
-  const credential = lifecycleHealth.createMcpLifecycleHealthToken();
+  const credential = createMcpLifecycleHealthToken();
   const temporaryPath = credentialPath + "." + process.pid + "." + Date.now() + ".tmp";
   try {
     await fs.writeFile(temporaryPath, credential + "\n", {
@@ -925,10 +933,9 @@ async function readServerLifecycleCredential(
     throw error;
   }
 
-  const lifecycleHealth = await import("../mcp/lifecycle-health.js");
   const env: NodeJS.ProcessEnv = {};
-  env[lifecycleHealth.MCP_LIFECYCLE_HEALTH_TOKEN_ENV] = raw.trim();
-  const token = lifecycleHealth.readMcpLifecycleHealthToken(env);
+  env[MCP_LIFECYCLE_HEALTH_TOKEN_ENV] = raw.trim();
+  const token = readMcpLifecycleHealthToken(env);
   if (!token) return undefined;
   return { id: credentialId, token };
 }

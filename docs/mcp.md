@@ -18,7 +18,7 @@ codegraph mcp serve --root . --stdio
 - `serveCodegraphMcp` library calls remain in-process; `mcp serve --port` remains a directly managed HTTP server.
 - Owner startup/shutdown contention retries for 90 seconds, then returns a busy error with a retry instruction.
 - HTTP shutdown drains active responses, then closes idle keep-alive connections; health polling does not keep an owner alive.
-- Stdio and workspace calls revalidate their root aliases and captured owner's authenticated lifecycle identity after connection setup, immediately before dispatch. Changed aliases or replaced endpoints fail without replay.
+- Stdio and workspace calls revalidate their root aliases and captured owner's authenticated lifecycle identity after connection setup, immediately before dispatch. Changed aliases or replaced endpoints fail without replay. An owner that is still running but slow to answer gets up to 15 seconds to prove its identity, and one that has exited fails the call at once.
 
 ### Select multiple repositories
 
@@ -63,7 +63,7 @@ codegraph server stop --root /path/to/repo
 
 `server start` serializes lifecycle changes, launches `mcp serve`, waits for a same-root process and startup identity proved by a challenged `/health` response, then records the process at `.codegraph/server.json`. It defaults to `127.0.0.1:7331`; use `--host` explicitly for a non-loopback bind, `--replace` only to restart a live server for the same root, and `--startup-timeout-ms <1-86400000>` when the process needs more than the 15-second default to start answering `/health`. The index warmup runs in the background after that and does not count against the timeout.
 
-`server start --json` emits `status: "started"`, the registry fields, and `update`. `server status` retries challenged HTTP health checks and reports a verification remedy instead of removing metadata for an unreachable or identity-mismatched server. `server stop` removes only confirmed stale metadata or signals a Codegraph process whose proven health identity matches the registry.
+`server start --json` emits `status: "started"`, the registry fields, and `update`. `server status` retries challenged HTTP health checks for up to 15 seconds while the registered process is running, reports a process that has exited as stale at once, and reports a verification remedy instead of removing metadata for an unreachable or identity-mismatched server. `server stop` removes only confirmed stale metadata or signals a Codegraph process whose proven health identity matches the registry.
 
 The v2 registry contains process metadata and a non-secret credential ID; the secret stays in the per-user Codegraph state directory, outside the project and separate from package files and compiler cache data. A live v1 registry is never signaled, so stop its old process manually before a new start.
 
