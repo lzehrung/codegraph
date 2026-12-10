@@ -346,6 +346,7 @@ See the generated [fixture test matrix](./benchmarks/fixture-snapshot.md) for pe
 - Struct, union, and enum tags are a separate namespace from typedefs and ordinary names; a block-scope forward tag can hide an outer tag.
 - An unresolved intermediate include does not hide a separately resolved declaration from another included header.
 - An include of a header with an extension no C or C++ language claims (`#include "x.h++"`) names a file the index never lists, so a warm build does not re-resolve the include when that file is added or restored; a cold build resolves it. The same holds for any import of an unindexed file.
+- A C or C++ definition still has a `uses` edge to its own header prototype and to a same-named imported symbol, because the C-family declaration-name hook also drives scope construction.
 
 ## C++
 
@@ -364,6 +365,7 @@ See the generated [fixture test matrix](./benchmarks/fixture-snapshot.md) for pe
 - Parameter matching treats arrays and function types as pointers and drops top-level `const`/`volatile`; pointee qualifiers and references stay significant; opaque named types and unmodeled declarators stay as written.
 - Impact hints warn on arity mismatches that navigation omits; shadowed names and ambiguous overloads are excluded.
 - Qualified bases (`ns::Base`) resolve by full path; a missing one never falls back to an unqualified class.
+- A C or C++ definition still has a `uses` edge to its own header prototype and to a same-named imported symbol, because the C-family declaration-name hook also drives scope construction.
 
 ## C#
 

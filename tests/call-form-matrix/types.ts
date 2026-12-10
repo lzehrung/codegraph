@@ -140,6 +140,20 @@ export type MatrixEdge = {
   fromName: string;
 };
 
+/** An additional detailed-graph edge (present or absent) checked alongside `edge`. */
+export type MatrixExtraEdge = {
+  label: "calls" | "instantiates" | "uses";
+  fromFile: string;
+  fromName: string;
+  /** Optional node kind to disambiguate a declaration node from a same-named import node. */
+  fromKind?: string;
+  /** Explicit target; defaults to the cell's resolved `expected` target. */
+  toFile?: string;
+  toName?: string;
+  toKind?: string;
+  absent?: boolean;
+};
+
 export type GapClassification = "confident-wrong" | "common-code-miss" | "rare-form-miss";
 
 export const GAP_CLASSIFICATION_LABELS: Readonly<Record<GapClassification, string>> = {
@@ -172,6 +186,8 @@ export type MatrixCell = {
   decoyKind: DecoyKind;
   /** Set when the use site is a call, member call, or construction the detailed graph records. */
   edge?: MatrixEdge;
+  /** Additional present or absent detailed-graph edges checked on the fixture (e.g. `uses` inclusion/exclusion). */
+  extraEdges?: readonly MatrixExtraEdge[];
   /**
    * The decoy is a genuinely ambiguous candidate (ordinary code gives no proof it is excluded),
    * so `findReferences` coverage of it must stay partial rather than complete. Rare: most cells

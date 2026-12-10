@@ -5,6 +5,7 @@ import path from "node:path";
 import { describe, expect, it } from "vitest";
 import { createAgentSession } from "../../src/agent/session.js";
 import { listCandidateTestFiles } from "../../src/impact/context.js";
+import { collectImpactContext } from "../../src/impact/index.js";
 import { normalizePath } from "../../src/util/paths.js";
 import { runLanguageTests } from "./runner.js";
 import type { LanguageTestDefinition } from "./types.js";
@@ -2961,5 +2962,161 @@ describe("C++ template parameter scope", () => {
     } finally {
       await fs.rm(root, { recursive: true, force: true });
     }
+  });
+
+  describe("declaration-name operand uses", () => {
+    const headerSource = [
+      "struct Box {",
+      "  static int make(int a);",
+      "  static int make(int a, int b);",
+      "  int run(int a);",
+      "};",
+      "enum { count = 5 };",
+      "template <typename T> struct Wrapper { T value; };",
+      "",
+    ].join("\n");
+    const usesLines = [
+      '#include "api.hpp"',
+      "int Box::run(int a) { return make(a); }",
+      "int Box::make(int a) { return a; }",
+      "int Box::make(int a, int b) { return b; }",
+      "int elaborated() { struct Box *p = nullptr; return p != nullptr; }",
+      "int nonelaborated() { Box *p = nullptr; return p != nullptr; }",
+      "int bound() { int a[count]; return sizeof a; }",
+      "int param_bound(int p[count]) { return sizeof p; }",
+      "int local_shadow() { int count = 2; return count; }",
+      "int templatearg() { Wrapper<Box> value; return sizeof value; }",
+    ];
+    const decoySource = ["struct Box { int make(int a); };", "enum { count = 8 };", ""].join("\n");
+
+    async function withOperandFixture(
+      run: (ctx: { root: string; header: string; uses: string; decoy: string }) => Promise<void>,
+    ): Promise<void> {
+      const root = await fs.mkdtemp(path.join(os.tmpdir(), "cg-cpp-decl-name-operands-"));
+      const header = normalizePath(path.join(root, "api.hpp"));
+      const uses = normalizePath(path.join(root, "uses.cpp"));
+      const decoy = normalizePath(path.join(root, "decoy.cpp"));
+      try {
+        await fs.writeFile(header, headerSource, "utf8");
+        await fs.writeFile(uses, usesLines.join("\n") + "\n", "utf8");
+        await fs.writeFile(decoy, decoySource, "utf8");
+        await run({ root, header, uses, decoy });
+      } finally {
+        await fs.rm(root, { recursive: true, force: true });
+      }
+    }
+
+    it("keeps uses edges and impact users for C++ array bounds while excluding decoys", async () => {
+      await withOperandFixture(async ({ root, header, uses, decoy }) => {
+        for (const cache of ["off", "disk", "disk"] as const) {
+          const index = await buildProjectIndexIncremental(root, { cache });
+          const graph = await buildSymbolGraphDetailed(index);
+          const headerCount = index.byFile
+            .get(fileIdentityKey(header))!
+            .locals.find((local) => local.localName === "count")!;
+          const decoyCount = index.byFile
+            .get(fileIdentityKey(decoy))!
+            .locals.find((local) => local.localName === "count")!;
+
+          const usesFromTo = (targetId: string) =>
+            graph.edges
+              .filter((edge) => edge.label === "uses" && edge.to === targetId)
+              .map((edge) => graph.nodes.get(edge.from)?.name)
+              .sort();
+
+          expect(usesFromTo(defNodeId(headerCount))).toEqual(expect.arrayContaining(["bound", "param_bound"]));
+          expect(usesFromTo(defNodeId(decoyCount))).toEqual([]);
+
+          const countImpact = await collectImpactContext(index, [header], [defNodeId(headerCount)], 1);
+          expect(countImpact.symbolNeighbors.map((node) => node.name)).toEqual(
+            expect.arrayContaining(["bound", "param_bound"]),
+          );
+          const decoyCountImpact = await collectImpactContext(index, [decoy], [defNodeId(decoyCount)], 1);
+          expect(decoyCountImpact.symbolNeighbors.map((node) => node.name)).not.toContain("bound");
+          expect(decoyCountImpact.symbolNeighbors.map((node) => node.name)).not.toContain("param_bound");
+
+          const localShadowCol = usesLines[8]!.lastIndexOf("count") + 1;
+          const shadowResolved = await goToDefinition(index, { file: uses, line: 9, column: localShadowCol });
+          expect(shadowResolved.status).toBe("ok");
+          if (shadowResolved.status === "ok") {
+            expect(normalizePath(shadowResolved.definition.file)).toBe(uses);
+            expect(shadowResolved.definition.range.start.line).toBe(9);
+          }
+
+          const countRefs = await findReferences(index, {
+            file: header,
+            line: headerCount.range.start.line,
+            column: headerCount.range.start.column,
+          });
+          expect(countRefs.status).toBe("ok");
+          if (countRefs.status === "ok") {
+            const sites = countRefs.references.map((ref) => `${normalizePath(ref.file)}:${ref.range.start.line}`);
+            expect(sites).toContain(`${header}:6`);
+            expect(sites).not.toContain(`${uses}:9`);
+            expect(sites).not.toContain(`${decoy}:2`);
+          }
+        }
+      });
+    });
+
+    it("keeps uses edges and impact users for C++ out-of-line class qualifiers across overloads while excluding decoys", async () => {
+      await withOperandFixture(async ({ root, header, decoy }) => {
+        for (const cache of ["off", "disk", "disk"] as const) {
+          const index = await buildProjectIndexIncremental(root, { cache });
+          const graph = await buildSymbolGraphDetailed(index);
+          const headerBox = index.byFile
+            .get(fileIdentityKey(header))!
+            .locals.find((local) => local.localName === "Box")!;
+          const decoyBox = index.byFile.get(fileIdentityKey(decoy))!.locals.find((local) => local.localName === "Box")!;
+
+          const usesFromTo = (targetId: string) =>
+            graph.edges
+              .filter((edge) => edge.label === "uses" && edge.to === targetId)
+              .map((edge) => graph.nodes.get(edge.from)?.name)
+              .sort();
+
+          const boxUsers = usesFromTo(defNodeId(headerBox));
+          expect(boxUsers.filter((name) => name === "make")).toHaveLength(2);
+          expect(boxUsers).toContain("run");
+          expect(usesFromTo(defNodeId(decoyBox))).toEqual([]);
+
+          const boxImpact = await collectImpactContext(index, [header], [defNodeId(headerBox)], 1);
+          const boxImpactNames = boxImpact.symbolNeighbors.map((node) => node.name);
+          expect(boxImpactNames.filter((name) => name === "make")).toHaveLength(2);
+          expect(boxImpactNames).toContain("run");
+          const decoyBoxImpact = await collectImpactContext(index, [decoy], [defNodeId(decoyBox)], 1);
+          expect(decoyBoxImpact.symbolNeighbors.map((node) => node.name)).not.toContain("run");
+        }
+      });
+    });
+
+    it("keeps uses edges and impact users for C++ elaborated type specifiers while excluding decoys", async () => {
+      await withOperandFixture(async ({ root, header, decoy }) => {
+        for (const cache of ["off", "disk", "disk"] as const) {
+          const index = await buildProjectIndexIncremental(root, { cache });
+          const graph = await buildSymbolGraphDetailed(index);
+          const headerBox = index.byFile
+            .get(fileIdentityKey(header))!
+            .locals.find((local) => local.localName === "Box")!;
+          const decoyBox = index.byFile.get(fileIdentityKey(decoy))!.locals.find((local) => local.localName === "Box")!;
+
+          const usesFromTo = (targetId: string) =>
+            graph.edges
+              .filter((edge) => edge.label === "uses" && edge.to === targetId)
+              .map((edge) => graph.nodes.get(edge.from)?.name)
+              .sort();
+
+          expect(usesFromTo(defNodeId(headerBox))).toEqual(
+            expect.arrayContaining(["elaborated", "nonelaborated", "templatearg"]),
+          );
+          expect(usesFromTo(defNodeId(decoyBox))).toEqual([]);
+
+          const boxImpact = await collectImpactContext(index, [header], [defNodeId(headerBox)], 1);
+          expect(boxImpact.symbolNeighbors.map((node) => node.name)).toContain("elaborated");
+          const decoyBoxImpact = await collectImpactContext(index, [decoy], [defNodeId(decoyBox)], 1);
+          expect(decoyBoxImpact.symbolNeighbors.map((node) => node.name)).not.toContain("elaborated");
+        }
+      });
+    });
   });
 });

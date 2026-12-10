@@ -36,7 +36,7 @@ import {
 import { csharpQualifiedNameNode, findClosestScopeBinding } from "../../indexer/scope-lookup.js";
 import { bindsTypeParameter } from "../../indexer/type-parameters.js";
 import type { ScopeIndex } from "../../indexer/scope-types.js";
-import { csharpTypeOnlyName } from "../../indexer/scope-nodes.js";
+import { csharpTypeOnlyName, isDeclaredNameNode, scopeNodesFor } from "../../indexer/scope-nodes.js";
 import {
   findPhpImportAlias,
   inferPhpQualifiedReferenceImportType,
@@ -1379,6 +1379,7 @@ export async function emitFunctionBodyEdges(
   context: EdgePassContext,
   functionNodes: DetailedFunctionNode[],
 ): Promise<void> {
+  const scopeRow = scopeNodesFor(context.sup.id);
   const specialized = SPECIALIZED_EDGE_PASSES[context.sup.id];
   const memberNamePattern = context.memberNamePattern;
   const caseInsensitiveCallableNames = context.callableNameForm === "case-folded";
@@ -1506,7 +1507,7 @@ export async function emitFunctionBodyEdges(
 
     const recordAliasUse = (node: SyntaxNodeLike): void => {
       if (context.membersOnly || !isIdentifierType(context.sup, node.type)) return;
-      if (namespaceScopes && context.sup.isDeclarationName(node)) return;
+      if (!scopeRow.declarationNamesMayBeAliasUses && isDeclaredNameNode(context.sup, scopeRow, node)) return;
       const name = sliceText(node, context.source);
       if (phpAliasNames) {
         const parent = node.parent;

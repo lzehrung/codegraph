@@ -149,6 +149,7 @@ const SCOPE_NODE_LIST_FIELDS = [
 const SCOPE_NODE_SHAPE_FIELDS = new Set<string>([
   "acceptLocalCapture",
   "bindingRules",
+  "declarationNamesMayBeAliasUses",
   "declarationOutsideScope",
   "referenceNeedsVerification",
   "referenceVerificationRequiresParseError",

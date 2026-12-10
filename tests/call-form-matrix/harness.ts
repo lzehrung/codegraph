@@ -14,10 +14,13 @@
  *  - when a cell gives a `moved` variant, the answer follows the moved declaration.
  *
  * Both metamorphic checks above compare a richer snapshot than a bare goto label: the goto
- * target, the sorted `file:line:column` reference sites of the tracked declaration (duplicates kept), whether the cell's
- * own decoy wrongly shows up among them, and the sorted set of `calls`/`instantiates` edges from
- * the enclosing caller. A mutation that leaves goto unchanged but adds a stray edge to the decoy,
- * or drops/gains a reference site, still fails the comparison.
+ * target, the sorted `file:line:column` reference sites of both the tracked declaration and the
+ * cell's own decoy (duplicates kept), whether the decoy wrongly shows up among the tracked
+ * declaration's references, the sorted set of `calls`/`instantiates` edges from the enclosing
+ * caller, and every declared `extraEdges` present/absent assertion. The warm/cold check also
+ * compares `referenceCoverage.state` for both declarations, since warm and cold see the exact same
+ * project files. A mutation that leaves goto unchanged but adds a stray edge, drops/gains a
+ * reference site, or changes warm/cold coverage still fails the comparison.
  *
  * A cell marked `knownGap` runs through `it.fails`, so every assertion for it is expected to
  * fail today and the suite still flags the day it starts passing.
@@ -33,18 +36,20 @@ import {
   type ProjectIndex,
 } from "../../src/index.js";
 import { DECLARATION_RESOLVED_IMPORT_LANGUAGES } from "../../src/indexer/import-resolution-tables.js";
+import { defNodeId } from "../../src/graphs/symbol-graph.js";
 import { buildSymbolGraphDetailed, type DetailedSymbolGraph } from "../../src/graphs/symbol-graph-detailed.js";
 import { normalizePath } from "../../src/util/paths.js";
 import {
   assertConsumerAgreement,
   buildConsumerAgreementFixture,
   disposeConsumerAgreementFixture,
+  type ConsumerAgreementEdge,
   type ConsumerAgreementFixture,
   type ConsumerAgreementSite,
 } from "../helpers/consumer-agreement.js";
 import { mkTmpDir } from "../helpers/filesystem.js";
 import { elsewhereDecoyFiles } from "./decoys.js";
-import type { Language, MatrixCell, MovedVariant, TokenAddress } from "./types.js";
+import type { Language, MatrixCell, MatrixExtraEdge, MovedVariant, TokenAddress } from "./types.js";
 
 const LINE_COMMENT: Readonly<Record<Language, string>> = {
   ts: "//",
@@ -161,14 +166,33 @@ export async function runCellCore(cell: MatrixCell): Promise<void> {
       await assertConsumerAgreement(fixture, unresolved);
       return;
     }
+    const edges: ConsumerAgreementEdge[] = [];
+    if (cell.edge) {
+      edges.push({ label: cell.edge.label, from: { file: cell.edge.fromFile, name: cell.edge.fromName } });
+    }
+    for (const extra of cell.extraEdges ?? []) {
+      const from = extra.fromKind
+        ? { file: extra.fromFile, name: extra.fromName, kind: extra.fromKind }
+        : { file: extra.fromFile, name: extra.fromName };
+      let to: ConsumerAgreementEdge["to"];
+      if (extra.toFile && extra.toName) {
+        to = extra.toKind
+          ? { file: extra.toFile, name: extra.toName, kind: extra.toKind }
+          : { file: extra.toFile, name: extra.toName };
+      }
+      edges.push({
+        label: extra.label,
+        from,
+        ...(to ? { to } : {}),
+        ...(extra.absent ? { absent: true } : {}),
+      });
+    }
     const resolved: ConsumerAgreementSite = {
       ...site,
       expected: { file: cell.expected.file, line: cell.expected.line },
       requireCompleteCoverage: true,
       ...(cell.keywordUse ? { keywordReceiver: true } : {}),
-      ...(cell.edge
-        ? { edges: [{ label: cell.edge.label, from: { file: cell.edge.fromFile, name: cell.edge.fromName } }] }
-        : {}),
+      ...(edges.length ? { edges } : {}),
     };
     await assertConsumerAgreement(fixture, resolved);
     const decoyExcluded: ConsumerAgreementSite = {
@@ -189,21 +213,137 @@ export async function runCellCore(cell: MatrixCell): Promise<void> {
  * A comparable answer for one use site, richer than a bare goto label so a metamorphic check
  * catches a regression goto alone would miss:
  *  - `goto`: the resolved declaration, relative to the project root, or "not_found";
- *  - `referenceSites`: sorted `file:line:column` sites, duplicates kept, that `findReferences` reports for the tracked
- *    declaration (the cell's `expected`, or its `decoy` when `expected` is `not_found`);
- *  - `decoyInReferences`: whether the cell's own decoy declaration wrongly shows up among those
- *    sites -- a sign the decoy and the real declaration were conflated;
- *  - `callerEdges`: sorted `label->file#name@start` strings (start is the target's start index) for every `calls`/`instantiates` edge from
- *    the enclosing caller the cell names, or `null` when the cell has no `edge`. Capturing the
- *    whole set (not just whether one specific edge is present) catches a stray extra edge, such
- *    as a new edge to the decoy, that a presence check alone would not.
+ *  - `referenceSites` and `referenceCoverage`: sorted `file:line:column` sites (duplicates kept) and coverage state
+ *    that `findReferences` reports for the tracked declaration (`expected`, or `decoy` when `expected` is `not_found`);
+ *  - `decoyReferenceSites` and `decoyReferenceCoverage`: sorted `file:line:column` sites and coverage state that
+ *    `findReferences` reports for the cell's own decoy declaration (when distinct from the tracked declaration);
+ *  - `decoyInReferences`: whether the cell's own decoy declaration wrongly shows up among the tracked declaration's
+ *    reference sites -- a sign the decoy and the real declaration were conflated;
+ *  - `callerEdges`: sorted `label->file#name@start` strings (start is the target's start index) for every
+ *    `calls`/`instantiates` edge from the enclosing caller the cell names, or `null` when the cell has no `edge`;
+ *  - `extraEdgeStates`: presence of each declared `extraEdges` entry on the detailed graph, or `null` when the cell
+ *    declares none.
  */
 type AnswerSnapshot = {
   goto: string;
   referenceSites: readonly string[];
+  referenceCoverage: string | null;
+  decoyReferenceSites: readonly string[] | null;
+  decoyReferenceCoverage: string | null;
   decoyInReferences: boolean;
   callerEdges: readonly string[] | null;
+  extraEdgeStates: readonly string[] | null;
 };
+
+type ResolvedExtraEdge = {
+  label: MatrixExtraEdge["label"];
+  fromFile: string;
+  fromName: string;
+  fromKind?: string;
+  toFile?: string;
+  toName?: string;
+  toKind?: string;
+  absent?: boolean;
+};
+
+function findGraphNodeBySpec(
+  graph: DetailedSymbolGraph,
+  file: string,
+  name: string,
+  kind: string | undefined,
+  label: string,
+): DetailedSymbolGraph["nodes"] extends Map<string, infer Node> ? Node : never {
+  const targetFile = normalizePath(file);
+  const matches = [...graph.nodes.values()].filter(
+    (node) => node.name === name && normalizePath(node.file) === targetFile && (!kind || node.kind === kind),
+  );
+  if (matches.length !== 1) {
+    const kindNote = kind ? ` (${kind})` : "";
+    const foundKinds = matches.length ? ` (kinds: ${matches.map((node) => node.kind).join(", ")})` : "";
+    throw new Error(
+      `${label}: expected exactly one detailed-graph node named "${name}"${kindNote} in ${file}, found ${matches.length}${foundKinds}`,
+    );
+  }
+  return matches[0]!;
+}
+
+function resolveDefaultTargetNodeId(
+  graph: DetailedSymbolGraph,
+  goto: Awaited<ReturnType<typeof goToDefinition>>,
+): string | null {
+  if (goto.status !== "ok") return null;
+  const directId = defNodeId(goto.definition);
+  if (graph.nodes.has(directId)) return directId;
+  const targetFile = normalizePath(goto.definition.file);
+  const matches = [...graph.nodes.values()].filter(
+    (node) => node.name === goto.definition.localName && normalizePath(node.file) === targetFile,
+  );
+  return matches.length === 1 ? matches[0]!.id : null;
+}
+
+function resolveExtraEdges(
+  extraEdges: readonly MatrixExtraEdge[] | undefined,
+  resolvePath: (relative: string) => string,
+): ResolvedExtraEdge[] | undefined {
+  if (!extraEdges?.length) return undefined;
+  return extraEdges.map((extra) => ({
+    label: extra.label,
+    fromFile: resolvePath(extra.fromFile),
+    fromName: extra.fromName,
+    ...(extra.fromKind ? { fromKind: extra.fromKind } : {}),
+    ...(extra.toFile ? { toFile: resolvePath(extra.toFile) } : {}),
+    ...(extra.toName ? { toName: extra.toName } : {}),
+    ...(extra.toKind ? { toKind: extra.toKind } : {}),
+    ...(extra.absent ? { absent: true } : {}),
+  }));
+}
+
+function evaluateExtraEdges(args: {
+  graph: DetailedSymbolGraph;
+  goto: Awaited<ReturnType<typeof goToDefinition>>;
+  extraEdges: readonly ResolvedExtraEdge[];
+  relative: (file: string) => string;
+  assertMatches: boolean;
+  contextLabel: string;
+}): string[] {
+  const defaultTargetId = resolveDefaultTargetNodeId(args.graph, args.goto);
+  const states: string[] = [];
+  for (const extra of args.extraEdges) {
+    const fromNode = findGraphNodeBySpec(args.graph, extra.fromFile, extra.fromName, extra.fromKind, args.contextLabel);
+    let toId: string | null = defaultTargetId;
+    let toLabel =
+      args.goto.status === "ok"
+        ? `${args.relative(args.goto.definition.file)}#${args.goto.definition.localName}`
+        : "(none)";
+    if (extra.toFile && extra.toName) {
+      const toNode = findGraphNodeBySpec(args.graph, extra.toFile, extra.toName, extra.toKind, args.contextLabel);
+      toId = toNode.id;
+      toLabel = `${args.relative(extra.toFile)}#${extra.toName}`;
+    }
+    if (!toId) {
+      throw new Error(
+        `${args.contextLabel}: extra edge "${extra.label}" from ${extra.fromName} has no resolved target`,
+      );
+    }
+    const present = args.graph.edges.some(
+      (edge) => edge.from === fromNode.id && edge.to === toId && edge.label === extra.label,
+    );
+    const fromKindSuffix = extra.fromKind ? `(${extra.fromKind})` : "";
+    const edgeDesc = `${args.relative(extra.fromFile)}#${extra.fromName}${fromKindSuffix} -[${extra.label}]-> ${toLabel}`;
+    if (args.assertMatches) {
+      const fromEdges = args.graph.edges
+        .filter((edge) => edge.from === fromNode.id)
+        .map((edge) => `${edge.label ?? "(none)"}->${args.graph.nodes.get(edge.to)?.name ?? edge.to}`)
+        .join(", ");
+      const expectation = extra.absent ? `expected NO ${edgeDesc}` : `expected ${edgeDesc}`;
+      expect(present, `${args.contextLabel}: ${expectation}; edges from ${extra.fromName}: [${fromEdges}]`).toBe(
+        !extra.absent,
+      );
+    }
+    states.push(`${edgeDesc}=${present}`);
+  }
+  return states;
+}
 
 async function snapshotAnswer(args: {
   index: ProjectIndex;
@@ -216,9 +356,22 @@ async function snapshotAnswer(args: {
    * build's current file path (a declaring file may have been renamed by the mutation sequence). */
   declaration: { file: string; line: number; column: number };
   /** The cell's own same-named decoy, resolved to this build's current file path. */
-  decoySite: { file: string; line: number };
+  decoySite: { file: string; line: number; column?: number };
+  /** Whether to also snapshot exact references (and coverage when `includeCoverage` is true) for
+   * the decoy declaration (distinct from `declaration`). */
+  snapshotDecoyReferences?: boolean;
+  /** Whether to record `referenceCoverage.state` in the snapshot. Enabled for warm/cold parity
+   * (same files), omitted for unrelated-decoy noise checks where adding an unrelated file in
+   * another directory/namespace can legitimately widen project-level coverage to `partial`. */
+  includeCoverage?: boolean;
   /** The enclosing caller a `calls`/`instantiates` edge must originate from, when the cell names one. */
   caller?: { fromFile: string; fromName: string } | undefined;
+  /** Additional present/absent edges from `cell.extraEdges`, resolved to current file paths. */
+  extraEdges?: readonly ResolvedExtraEdge[] | undefined;
+  /** When true, assert every `extraEdges` expectation holds on `args.graph`. */
+  assertExtraEdges?: boolean;
+  /** Label for assertion messages when `assertExtraEdges` is set. */
+  contextLabel?: string;
 }): Promise<AnswerSnapshot> {
   const rootNorm = normalizePath(args.root).replace(/\/$/, "");
   const relative = (file: string) => {
@@ -244,8 +397,34 @@ async function snapshotAnswer(args: {
           )
           .sort()
       : [];
+  let referenceCoverage: string | null = null;
+  if (args.includeCoverage) {
+    referenceCoverage = refs.status === "ok" ? refs.referenceCoverage.state : refs.status;
+  }
   const decoyLine = `${relative(args.decoySite.file)}:${args.decoySite.line}:`;
   const decoyInReferences = referenceSites.some((site) => site.startsWith(decoyLine));
+
+  let decoyReferenceSites: readonly string[] | null = null;
+  let decoyReferenceCoverage: string | null = null;
+  if (args.snapshotDecoyReferences && args.decoySite.column !== undefined) {
+    const decoyRefs = await findReferences(args.index, {
+      file: args.decoySite.file,
+      line: args.decoySite.line,
+      column: args.decoySite.column,
+    });
+    decoyReferenceSites =
+      decoyRefs.status === "ok"
+        ? decoyRefs.references
+            .map(
+              (reference) =>
+                `${relative(reference.file)}:${reference.range.start.line}:${reference.range.start.column}`,
+            )
+            .sort()
+        : [];
+    if (args.includeCoverage) {
+      decoyReferenceCoverage = decoyRefs.status === "ok" ? decoyRefs.referenceCoverage.state : decoyRefs.status;
+    }
+  }
 
   let callerEdges: readonly string[] | null = null;
   const caller = args.caller;
@@ -271,10 +450,35 @@ async function snapshotAnswer(args: {
       .sort();
   }
 
-  return { goto: gotoLabel, referenceSites, decoyInReferences, callerEdges };
+  let extraEdgeStates: readonly string[] | null = null;
+  if (args.extraEdges?.length) {
+    extraEdgeStates = evaluateExtraEdges({
+      graph: args.graph,
+      goto,
+      extraEdges: args.extraEdges,
+      relative,
+      assertMatches: args.assertExtraEdges ?? false,
+      contextLabel: args.contextLabel ?? "extraEdges",
+    });
+  }
+
+  return {
+    goto: gotoLabel,
+    referenceSites,
+    referenceCoverage,
+    decoyReferenceSites,
+    decoyReferenceCoverage,
+    decoyInReferences,
+    callerEdges,
+    extraEdgeStates,
+  };
 }
 
-async function cellSnapshot(fixture: ConsumerAgreementFixture, cell: MatrixCell): Promise<AnswerSnapshot> {
+async function cellSnapshot(
+  fixture: ConsumerAgreementFixture,
+  cell: MatrixCell,
+  assertExtraEdges = false,
+): Promise<AnswerSnapshot> {
   const useFile = fixture.paths[cell.use.file]!;
   const useSource = fixture.sources[cell.use.file]!;
   const useColumn = columnAt(useSource, cell.use.line, cell.use.token, cell.use.occurrence ?? 1, `${cell.id} use`);
@@ -288,8 +492,17 @@ async function cellSnapshot(fixture: ConsumerAgreementFixture, cell: MatrixCell)
     trackedAddress.occurrence ?? 1,
     `${cell.id} tracked declaration`,
   );
+  const decoySource = fixture.sources[cell.decoy.file]!;
+  const decoyColumn = columnAt(
+    decoySource,
+    cell.decoy.line,
+    cell.decoy.token,
+    cell.decoy.occurrence ?? 1,
+    `${cell.id} decoy`,
+  );
 
   const caller = cell.edge ? { fromFile: fixture.paths[cell.edge.fromFile]!, fromName: cell.edge.fromName } : undefined;
+  const extraEdges = resolveExtraEdges(cell.extraEdges, (rel) => fixture.paths[rel]!);
 
   return snapshotAnswer({
     index: fixture.index,
@@ -299,8 +512,13 @@ async function cellSnapshot(fixture: ConsumerAgreementFixture, cell: MatrixCell)
     useLine: cell.use.line,
     useColumn,
     declaration: { file: fixture.paths[trackedAddress.file]!, line: trackedAddress.line, column: trackedColumn },
-    decoySite: { file: fixture.paths[cell.decoy.file]!, line: cell.decoy.line },
+    decoySite: { file: fixture.paths[cell.decoy.file]!, line: cell.decoy.line, column: decoyColumn },
+    snapshotDecoyReferences: cell.expected !== "not_found",
+    includeCoverage: false,
     caller,
+    extraEdges,
+    assertExtraEdges,
+    contextLabel: cell.id,
   });
 }
 
@@ -309,12 +527,12 @@ async function cellSnapshot(fixture: ConsumerAgreementFixture, cell: MatrixCell)
 export async function runUnrelatedDecoyMetamorphic(cell: MatrixCell): Promise<void> {
   const baseline = await buildConsumerAgreementFixture(fixturePrefix(cell, "base"), cell.files);
   try {
-    const before = await cellSnapshot(baseline, cell);
+    const before = await cellSnapshot(baseline, cell, true);
     const name = cell.expected === "not_found" ? cell.decoy.token : cell.expected.token;
     const decoyFiles = elsewhereDecoyFiles(cell.language, name, cell.decoyKind);
     const noisy = await buildConsumerAgreementFixture(fixturePrefix(cell, "noise"), { ...cell.files, ...decoyFiles });
     try {
-      const after = await cellSnapshot(noisy, cell);
+      const after = await cellSnapshot(noisy, cell, true);
       expect(after, `${cell.id}: an unrelated same-named decoy elsewhere must not change the answer`).toEqual(before);
     } finally {
       await disposeConsumerAgreementFixture(noisy);
@@ -353,14 +571,24 @@ export async function runWarmColdMetamorphic(cell: MatrixCell): Promise<void> {
       trackedAddress.occurrence ?? 1,
       `${cell.id} tracked declaration`,
     );
+    const decoySource = requireFile(cell.files, cell.decoy.file, `${cell.id} decoy`);
+    const decoyColumn = columnAt(
+      decoySource,
+      cell.decoy.line,
+      cell.decoy.token,
+      cell.decoy.occurrence ?? 1,
+      `${cell.id} decoy`,
+    );
     const useSource = requireFile(cell.files, cell.use.file, `${cell.id} use`);
     const useColumn = columnAt(useSource, cell.use.line, cell.use.token, cell.use.occurrence ?? 1, `${cell.id} use`);
 
     let warmIndex = await buildProjectIndex(root, DISK_BUILD);
 
     /** Snapshots the current on-disk state through both the just-rebuilt `warmIndex` and a fresh
-     * cold build, then asserts they agree. Called after every mutation below, so a divergence is
-     * caught at the step that introduced it instead of being masked by a later step. */
+     * cold build, asserts every declared `extraEdges` expectation on both graphs, and asserts
+     * their full snapshots (including reference sites and coverage states) agree. Called after
+     * every mutation below, so a divergence is caught at the step that introduced it instead of
+     * being masked by a later step. */
     const compareWarmToCold = async (step: string): Promise<void> => {
       const coldIndex = await buildProjectIndex(root, COLD_BUILD);
       const warmGraph = await buildSymbolGraphDetailed(warmIndex);
@@ -371,10 +599,11 @@ export async function runWarmColdMetamorphic(cell: MatrixCell): Promise<void> {
         line: trackedAddress.line,
         column: trackedColumn,
       };
-      const decoySite = { file: current.get(cell.decoy.file)!, line: cell.decoy.line };
+      const decoySite = { file: current.get(cell.decoy.file)!, line: cell.decoy.line, column: decoyColumn };
       const caller = cell.edge
         ? { fromFile: current.get(cell.edge.fromFile)!, fromName: cell.edge.fromName }
         : undefined;
+      const extraEdges = resolveExtraEdges(cell.extraEdges, (rel) => current.get(rel)!);
       const warmSnapshot = await snapshotAnswer({
         index: warmIndex,
         graph: warmGraph,
@@ -384,7 +613,12 @@ export async function runWarmColdMetamorphic(cell: MatrixCell): Promise<void> {
         useColumn,
         declaration,
         decoySite,
+        snapshotDecoyReferences: cell.expected !== "not_found",
+        includeCoverage: true,
         caller,
+        extraEdges,
+        assertExtraEdges: true,
+        contextLabel: `${cell.id} (warm after ${step})`,
       });
       const coldSnapshot = await snapshotAnswer({
         index: coldIndex,
@@ -395,7 +629,12 @@ export async function runWarmColdMetamorphic(cell: MatrixCell): Promise<void> {
         useColumn,
         declaration,
         decoySite,
+        snapshotDecoyReferences: cell.expected !== "not_found",
+        includeCoverage: true,
         caller,
+        extraEdges,
+        assertExtraEdges: true,
+        contextLabel: `${cell.id} (cold after ${step})`,
       });
       expect(warmSnapshot, `${cell.id}: warm disk-cache build must match a cold build after ${step}`).toEqual(
         coldSnapshot,
