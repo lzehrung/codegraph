@@ -280,7 +280,6 @@ function recordWorkerPoolError(report: WorkerPoolReport | undefined, error: Erro
 export async function setupWorkerPool(
   opts: BuildOptions | undefined,
   work: { fileCount: number; sourceBytes: number },
-  concurrency: number,
 ): Promise<WorkerPoolSetupResult> {
   const shouldUseWorkers = shouldEnableNativeWorkers(opts, work.fileCount);
   const report: WorkerPoolReport | undefined =
@@ -311,7 +310,6 @@ export async function setupWorkerPool(
       const initialThreads = nativeWorkerThreadLimit(ceiling, work.fileCount, opts);
       const poolOptions = {
         threads: initialThreads,
-        maxQueue: Math.max(concurrency, 2 * requestedThreads),
         ...(handoff ? { workerData: { nativeBinding: handoff } } : {}),
         onError: (error: Error) => recordWorkerPoolError(report, error),
         logLevel: opts?.logLevel,

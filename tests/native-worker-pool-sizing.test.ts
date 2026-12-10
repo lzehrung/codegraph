@@ -9,12 +9,16 @@ import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from "vitest
 
 import { buildProjectIndexFromFiles, buildProjectIndexIncremental, findReferences } from "../src/index.js";
 import {
+  emptyWorkerPoolSetup,
   NATIVE_WORKER_AUTO_FILE_THRESHOLD,
   nativeWorkerThreadLimit,
+  prepareFileContextForBuild,
   setupWorkerPool,
   shouldEnableNativeWorkers,
   teardownWorkerPool,
 } from "../src/indexer/build-workers.js";
+import type { PreparedFileContext } from "../src/indexer/parse-context.js";
+import { supportForFile } from "../src/languages.js";
 import { isNativeTreeSitterAvailable } from "../src/native/tree-sitter-native.js";
 import * as nativeWorkerPool from "../src/worker/native-worker-pool.js";
 import {
@@ -289,7 +293,7 @@ describe.runIf(isNativeTreeSitterAvailable())("native worker pool sizing", () =>
     { name: "automatic", useNativeWorkers: undefined, nativeThreads: undefined },
     { name: "forced", useNativeWorkers: true, nativeThreads: undefined },
     { name: "two explicit workers", useNativeWorkers: true, nativeThreads: 2 },
-  ])("keeps the $name queue large enough for 16 build tasks", async ({ useNativeWorkers, nativeThreads }) => {
+  ])("runs 16 build tasks through the $name pool without a failure", async ({ useNativeWorkers, nativeThreads }) => {
     const root = await makeProject(150);
     try {
       const report: BuildReport = { timings: {} };
@@ -479,7 +483,7 @@ describe.runIf(isNativeTreeSitterAvailable())("native worker pool shutdown", () 
     const root = await makeProject(1);
     const task: NativeExtractTask = { filePath: path.join(root, "file-0.ts"), languageId: "ts" };
     // Six workers is the ceiling for this work on an eight-CPU host, and the pool starts with four of them.
-    const setup = await setupWorkerPool({}, CHAIN_WORK, 12);
+    const setup = await setupWorkerPool({}, CHAIN_WORK);
     const pool = setup.pool;
     if (!pool) throw new Error("Expected native workers to start.");
     try {
@@ -528,7 +532,7 @@ describe.runIf(isNativeTreeSitterAvailable())("native worker pool errors", () =>
     const opened = trackWorkerPools();
     const root = await makeProject(1);
     const task: NativeExtractTask = { filePath: path.join(root, "file-0.ts"), languageId: "ts" };
-    const setup = await setupWorkerPool({ logLevel: "debug" }, CHAIN_WORK, 12);
+    const setup = await setupWorkerPool({ logLevel: "debug" }, CHAIN_WORK);
     const pool = setup.pool;
     if (!pool) throw new Error("Expected native workers to start.");
     const report: BuildReport = { timings: {} };
@@ -668,7 +672,7 @@ describe.runIf(isNativeTreeSitterAvailable())("native worker pool growth", () =>
     reportMainThreadUtilization(0.1);
     const opened = trackWorkerPools();
     const task: NativeExtractTask = { filePath: path.join(root, "file-0.ts"), languageId: "ts" };
-    const setup = await setupWorkerPool({}, CHAIN_WORK, 12);
+    const setup = await setupWorkerPool({}, CHAIN_WORK);
     const pool = setup.pool;
     if (!pool) throw new Error("Expected native workers to start.");
     try {
@@ -685,6 +689,58 @@ describe.runIf(isNativeTreeSitterAvailable())("native worker pool growth", () =>
       await pool.destroy();
     }
   });
+
+  /** What a build keeps of an extraction, without the syntax tree that only a worker hands over. */
+  function extractionOutcome(prepared: PreparedFileContext) {
+    const { file, source, nativeQueries, nativeFallbackReason, nativeError } = prepared;
+    return { file, source, nativeQueries, nativeFallbackReason, nativeError };
+  }
+
+  // A build submits more tasks than its file pipeline holds: PHP import proofs and project scans each read a file
+  // through the pool beside it. Piscina refused a task once the queue behind the workers was full, and the build then
+  // parsed that file itself, on a main thread that is busy already when the pool stays at four workers.
+  it.each([
+    { pool: "pool of four", utilization: 0.95, warmup: false, slots: [4] },
+    { pool: "grown pool", utilization: 0.1, warmup: true, slots: [4, 2] },
+  ])(
+    "queues a burst of extractions past what a $pool holds instead of parsing them on the main thread",
+    async ({ utilization, warmup, slots }) => {
+      vi.spyOn(os, "availableParallelism").mockReturnValue(8);
+      reportMainThreadUtilization(utilization);
+      const opened = trackWorkerPools();
+      const files = filesIn(root, CHAIN_FILES);
+      const support = supportForFile(files[0]!);
+      if (!support) throw new Error("Expected TypeScript support.");
+      const setup = await setupWorkerPool({}, CHAIN_WORK);
+      const pool = setup.pool;
+      if (!pool) throw new Error("Expected native workers to start.");
+      try {
+        if (warmup) {
+          // Thirty-seven tasks pass the warmup and the sampling window, so the burst opens the growth pool.
+          const task: NativeExtractTask = { filePath: files[0]!, languageId: "ts" };
+          for (const batch of [12, 1, 12, 12]) await Promise.all(Array.from({ length: batch }, () => pool.run(task)));
+        }
+        const completedBefore = opened.reduce((total, piscina) => total + piscina.completed, 0);
+
+        // Sixty-four at once, where a pool of four workers and its queue held sixteen.
+        const prepared = await Promise.all(
+          files.map((file) => prepareFileContextForBuild(file, support, {}, setup, undefined)),
+        );
+
+        expect(opened.map((piscina) => piscina.maxThreads)).toEqual(slots);
+        expect(setup.report).toMatchObject({ tasksSubmitted: CHAIN_FILES, tasksFailed: 0 });
+        expect(setup.report?.errors).toBeUndefined();
+        expect(opened.reduce((total, piscina) => total + piscina.completed, 0) - completedBefore).toBe(CHAIN_FILES);
+
+        const serial = await Promise.all(
+          files.map((file) => prepareFileContextForBuild(file, support, {}, emptyWorkerPoolSetup(), undefined)),
+        );
+        expect(prepared.map(extractionOutcome)).toEqual(serial.map(extractionOutcome));
+      } finally {
+        await pool.destroy();
+      }
+    },
+  );
 });
 
 describe.runIf(isNativeTreeSitterAvailable())("native worker pool starting size", () => {
@@ -701,7 +757,7 @@ describe.runIf(isNativeTreeSitterAvailable())("native worker pool starting size"
     { setting: "no setting", options: {}, slots: 4 },
   ])("starts $slots of 6 workers with $setting", async ({ options, slots }) => {
     vi.spyOn(os, "availableParallelism").mockReturnValue(8);
-    const setup = await setupWorkerPool(options, CHAIN_WORK, 12);
+    const setup = await setupWorkerPool(options, CHAIN_WORK);
     const report: BuildReport = { timings: {} };
     try {
       // The file pipeline is sized for the ceiling whatever the pool opens at first.
