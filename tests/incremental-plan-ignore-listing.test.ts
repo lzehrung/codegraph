@@ -56,6 +56,16 @@ afterEach(async () => {
 
 const SETTINGS = { threads: 1, logLevel: "silent" } as const;
 const OPTIONS: BuildOptions = { ...SETTINGS, cache: "disk" };
+const TRACKED_RECONCILIATION_COMMANDS = [
+  "check-ignore",
+  "config",
+  "diff",
+  "ls-files",
+  "ls-files",
+  "ls-files",
+  "rev-parse",
+  "rev-parse",
+];
 
 /** A committed Git project: files written after it are the ones Git lists as untracked. */
 async function committedProject(files: Record<string, string>): Promise<string> {
@@ -159,24 +169,22 @@ describe("an update that finds an indexed file hidden keeps the files the caller
     expect(listed(index, root)).toEqual(["main.ts"]);
   });
 
-  it("keeps the files a declared project scope names, and retires only the hidden files outside it", async () => {
+  it("keeps a hidden source only in the exact scope that names it", async () => {
     const root = await committedProject({ "main.ts": "export const main = 1;\n" });
     await writeFiles(root, { "a/x.ts": "export const x = 1;\n", "b/y.ts": "export const y = 1;\n" });
     await buildProjectIndexIncremental(root, OPTIONS);
-    // Both directories hide themselves. The scope names `a/x.ts`, so it stays beside the project that is listed again;
-    // `b/y.ts` is no file of the scope, so it goes.
+    // Both directories hide themselves. The caller's exact scope includes one hidden source but not the other.
     await writeFiles(root, { "a/.gitignore": "*\n", "b/.gitignore": "*\n" });
-    const report: BuildReport = { timings: {} };
 
     const index = await buildProjectIndexIncremental(root, {
       ...OPTIONS,
       files: [path.join(root, "main.ts"), path.join(root, "a/x.ts")],
       filesAreProjectScope: true,
-      report,
     });
 
-    expect(report.manifest?.reason).toBe("gitListingChanged");
     expect(listed(index, root)).toEqual(["a/x.ts", "main.ts"]);
+    const project = await buildProjectIndexIncremental(root, OPTIONS);
+    expect(listed(project, root)).toEqual(["main.ts"]);
   });
 
   it("answers as a cold build of a declared project scope does when the scope names a file outside discovery", async () => {
@@ -187,8 +195,7 @@ describe("an update that finds an indexed file hidden keeps the files the caller
     const index = await loadCurrentProjectIndex({ root, scope, options: { ...OPTIONS, report } });
     const cold = await loadCurrentProjectIndex({ root, scope, options: { ...SETTINGS, cache: "off" } });
 
-    // The unrelated directory hid itself, so the update listed the project again; the scope's file stayed beside it.
-    expect(report.manifest?.reason).toBe("gitListingChanged");
+    expect(report.manifest?.used).toBe(false);
     expect(listed(index, root)).toEqual(["main.ts", "manual/ref.ts"]);
     expect(listed(cold, root)).toEqual(["main.ts", "manual/ref.ts"]);
     const checked: CheckedBuild = { index, cold, extracted: 0 };
@@ -200,8 +207,7 @@ describe("an update that finds an indexed file hidden keeps the files the caller
       files: ["main.ts", "manual/ref.ts"],
     });
 
-    // A session that reopens the disk cache names no file. The transient file the scope kept is none of its files, and
-    // a cold build of the project does not list it either.
+    // Reopening the project does not inherit the exact scope's override.
     clearMemoryCache();
     const reopened = await createAgentSession({ root, buildOptions: OPTIONS }).loadProject();
     const sites = {
@@ -320,7 +326,7 @@ describe("a scan root that Git ignores", () => {
   });
 
   it.each([true, false])(
-    "plans from the manifest and Git once a session hashed the configuration (ignored: %s)",
+    "reconciles from the manifest only when Git covers the scan root (ignored: %s)",
     async (ignored) => {
       const root = await rootProject(ignored);
       await buildProjectIndexIncremental(root, OPTIONS);
@@ -329,7 +335,8 @@ describe("a scan root that Git ignores", () => {
 
       const plan = await resolveIncrementalFilePlan(root, OPTIONS, context);
 
-      expect(relative(root, plan?.files)).toEqual(["main.ts", "other.ts"]);
+      if (ignored) expect(plan).toBeNull();
+      else expect(relative(root, plan?.files)).toEqual(["main.ts", "other.ts"]);
     },
   );
 
@@ -389,9 +396,8 @@ describe("a scan root that Git ignores", () => {
         "rev-parse",
       ],
     },
-    // Nothing tells a fresh process why Git lists none of an ignored root's files, so a bare listing asks once: `rev-parse`
-    // and `check-ignore`, the two children that base does not start. This row must not grow.
-    { ignored: true, commands: ["check-ignore", "diff", "ls-files", "rev-parse"] },
+    // Git cannot list this scan root. The one config check and one filesystem listing replace the untrusted diff.
+    { ignored: true, commands: ["check-ignore", "config", "ls-files", "rev-parse", "rev-parse", "rev-parse"] },
   ])(
     "lists the files with the Git children of a bare listing (ignored: $ignored)",
     async ({ ignored, commands: expected }) => {
@@ -409,12 +415,11 @@ describe("a scan root that Git ignores", () => {
         expect(relative(root, files), method).toEqual(["main.ts", "other.ts"]);
         expect(commands, method).toEqual(expected);
       }
-      // The listing reads the plan, not a full scan: the manifest is right for an ignored root, and Git's answer says so.
-      if (ignored) expect(scan).not.toHaveBeenCalled();
+      expect(scan).toHaveBeenCalledTimes(ignored ? 2 : 0);
     },
   );
 
-  it("resolves the real path of an ignored root once in a bare listing", async () => {
+  it("bounds the realpath work of a bare listing below a Git-ignored scan root", async () => {
     const root = await rootProject(true);
     await buildProjectIndexIncremental(root, OPTIONS);
     const realpath = vi.spyOn(fsp, "realpath");
@@ -428,7 +433,7 @@ describe("a scan root that Git ignores", () => {
       const ofRoot = realpath.mock.calls.filter(
         ([target]) => typeof target === "string" && pathsModule.fileIdentityKey(target) === rootKey,
       );
-      expect(ofRoot, method).toHaveLength(1);
+      expect(ofRoot.length, method).toBeLessThanOrEqual(4);
     }
   });
 
@@ -469,17 +474,19 @@ describe("a discovery that scans the file system instead of taking Git's listing
     return { outer, root, options: { ...OPTIONS, discovery: { gitignoreRoot: outer } } };
   }
 
-  it("plans from the manifest and Git while it keeps the file that Git excludes", async () => {
+  it("does not trust a Git plan for a discovery that uses a different ignore root", async () => {
     const { root, options } = await overrideProject();
     const first = await buildProjectIndexIncremental(root, options);
     expect(listed(first, root)).toEqual(["excluded.ts", "main.ts"]);
 
     const plan = await resolveIncrementalFilePlan(root, options);
 
-    expect(relative(root, plan?.files)).toEqual(["excluded.ts", "main.ts"]);
+    expect(plan).toBeNull();
+    const session = createAgentSession({ root, buildOptions: options });
+    expect(relative(root, await session.listFiles?.())).toEqual(["excluded.ts", "main.ts"]);
   });
 
-  it("updates one edited file without listing the project again", async () => {
+  it("keeps unchanged signatures when a different ignore root requires discovery", async () => {
     const { root, options } = await overrideProject();
     await buildProjectIndexIncremental(root, options);
     await writeFiles(root, { "main.ts": "export function main() { return 12345; }\n" });
@@ -516,7 +523,7 @@ describe("a discovery that scans the file system instead of taking Git's listing
     await buildProjectIndexIncremental(root, { ...options, additionalFiles: [path.join(root, "hidden.ts")] });
     expect(relative(root, (await loadManifest(root, options))?.transientFiles)).toEqual(["hidden.ts"]);
     const planned = async (): Promise<string[]> =>
-      relative(root, (await resolveIncrementalFilePlan(root, options))?.files);
+      relative(root, await createAgentSession({ root, buildOptions: options }).listFiles?.());
 
     expect(await planned()).toEqual(["excluded.ts", "main.ts"]);
 
@@ -568,42 +575,134 @@ describe("planning the files of a warm project", () => {
     return root;
   }
 
-  it.each(["listFiles", "discoverFiles"] as const)(
-    "reads the changes and the listing Git reports, and nothing else, for %s",
-    async (method) => {
-      const root = await warmProject();
-      const session = createAgentSession({ root, buildOptions: OPTIONS });
-      let files: string[] = [];
+  it.each(["listFiles", "discoverFiles"] as const)("shares one verified Git listing for bare %s", async (method) => {
+    const root = await warmProject();
+    const session = createAgentSession({ root, buildOptions: OPTIONS });
+    const read = vi.spyOn(fsp, "readFile");
+    let files: string[] = [];
 
-      const commands = await gitCommandsOf(async () => {
-        files = (await session[method]?.()) ?? [];
-      });
+    const commands = await gitCommandsOf(async () => {
+      files = (await session[method]?.()) ?? [];
+    });
 
-      expect(commands).toEqual(["diff", "ls-files"]);
-      expect(relative(root, files)).toEqual(["main.ts", "src/util.ts"]);
-    },
-  );
+    expect(commands).toEqual(TRACKED_RECONCILIATION_COMMANDS);
+    expect(read.mock.calls.filter(([file]) => String(file).endsWith(".gitignore"))).toHaveLength(1);
+    expect(relative(root, files)).toEqual(["main.ts", "src/util.ts"]);
+  });
 
-  it("does not hash the configuration for a bare plan", async () => {
+  it("validates the configuration once for a bare plan", async () => {
     const root = await warmProject();
     const hashSpy = vi.spyOn(projectFilesModule, "collectConfigHashInputFiles");
 
     const plan = await resolveIncrementalFilePlan(root, OPTIONS);
 
     expect(relative(root, plan?.files)).toEqual(["main.ts", "src/util.ts"]);
-    expect(hashSpy).not.toHaveBeenCalled();
-  });
-
-  it("hashes the configuration once for the whole of a session load", async () => {
-    const root = await warmProject();
-    const hashSpy = vi.spyOn(projectFilesModule, "collectConfigHashInputFiles");
-
-    const snapshot = await createAgentSession({ root, buildOptions: OPTIONS }).loadProject({ symbolGraph: "skip" });
-
-    expect(relative(root, snapshot.files)).toEqual(["main.ts", "src/util.ts"]);
-    // The session, the plan it makes, and the update it runs share one hash.
     expect(hashSpy).toHaveBeenCalledTimes(1);
   });
+
+  it.each([
+    { layout: "repository", subdirectory: "", files: ["main.ts", "src/util.ts"] },
+    { layout: "package", subdirectory: "src", files: ["util.ts"] },
+  ])("polls a quiet path-only session at a $layout root without an ignore scan", async ({ subdirectory, files }) => {
+    const repository = await fsp.realpath(await committedProject(FILES));
+    const root = path.join(repository, subdirectory);
+    await buildProjectIndexIncremental(root, OPTIONS);
+    const session = createAgentSession({ root, buildOptions: OPTIONS });
+    expect(relative(root, await session.listFiles!())).toEqual(files);
+
+    const stat = vi.spyOn(fsp, "stat");
+    const lstat = vi.spyOn(fsp, "lstat");
+    const commands = await gitCommandsOf(async () => {
+      session.markChanged!();
+      expect(await session.checkFreshness!()).toEqual({ state: "fresh" });
+    });
+
+    expect.soft(commands).toEqual(["diff", "ls-files"]);
+    const ignoreProbes = [...stat.mock.calls, ...lstat.mock.calls]
+      .map(([file]) => normalizePath(String(file)))
+      .filter((file) => file.endsWith("/.gitignore"));
+    expect(ignoreProbes).toEqual([]);
+  });
+
+  it.each([
+    { ignore: ".git/info/exclude", pattern: "/src/util.ts\n" },
+    { ignore: ".gitignore", pattern: "/src/util.ts\n" },
+    { ignore: "src/.gitignore", pattern: "*\n" },
+  ])("keeps a path-only list after an edit to $ignore until the index loads", async ({ ignore, pattern }) => {
+    const root = await fsp.realpath(await committedProject(FILES));
+    await buildProjectIndexIncremental(root, OPTIONS);
+    const session = createAgentSession({ root, buildOptions: OPTIONS, freshness: { policy: "auto" } });
+    expect(relative(root, await session.listFiles!())).toEqual(["main.ts", "src/util.ts"]);
+
+    await writeFiles(root, { [ignore]: pattern });
+    session.markChanged!();
+    expect(await session.checkFreshness!()).toEqual({ state: "fresh" });
+    expect(relative(root, await session.listFiles!())).toEqual(["main.ts", "src/util.ts"]);
+    const snapshot = await session.loadProject({ symbolGraph: "skip" });
+    expect(relative(root, snapshot.files)).toEqual(["main.ts"]);
+    expect(relative(root, [...snapshot.fileLookup!.values()])).toEqual(["main.ts"]);
+  });
+
+  it("loads after a listing without repeating the manifest file existence pass", async () => {
+    const root = normalizePath(await fsp.realpath(await committedProject(FILES)));
+    await buildProjectIndexIncremental(root, OPTIONS);
+    const report: BuildReport = { timings: {} };
+    const session = createAgentSession({ root, buildOptions: { ...OPTIONS, report } });
+    expect(relative(root, await session.listFiles!())).toEqual(["main.ts", "src/util.ts"]);
+
+    const access = vi.spyOn(fsp, "access");
+    const commands = await gitCommandsOf(async () => {
+      expect(relative(root, (await session.loadProject({ symbolGraph: "skip" })).files)).toEqual([
+        "main.ts",
+        "src/util.ts",
+      ]);
+    });
+    expect(commands).toEqual(TRACKED_RECONCILIATION_COMMANDS);
+    const sourceProbes = relative(
+      root,
+      access.mock.calls.map(([file]) => String(file)),
+    );
+    for (const file of ["main.ts", "src/util.ts"]) {
+      expect(sourceProbes.filter((probe) => probe === file).length).toBeLessThanOrEqual(2);
+    }
+    expect(report.files?.parsed).toBe(0);
+  });
+
+  it("finds an unnamed source that appeared after the session listed files", async () => {
+    const root = await committedProject(FILES);
+    await buildProjectIndexIncremental(root, OPTIONS);
+    const session = createAgentSession({ root, buildOptions: OPTIONS });
+    expect(relative(root, await session.listFiles!())).toEqual(["main.ts", "src/util.ts"]);
+    await writeFiles(root, { "src/added.ts": "export const added = 1;\n" });
+
+    const snapshot = await session.loadProject({ symbolGraph: "skip" });
+    expect(relative(root, snapshot.files)).toEqual(["main.ts", "src/added.ts", "src/util.ts"]);
+    expect(relative(root, [...snapshot.fileLookup!.values()])).toContain("src/added.ts");
+  });
+
+  it.each(["check", "manual"] as const)(
+    "reuses one configuration check and Git listing on a %s session load",
+    async (policy) => {
+      const root = await committedProject(FILES);
+      await buildProjectIndexIncremental(root, OPTIONS);
+      const hashSpy = vi.spyOn(projectFilesModule, "collectConfigHashInputFiles");
+      const sourceSpy = vi.spyOn(projectFilesModule, "listProjectFilesWithGitCandidates");
+      const read = vi.spyOn(fsp, "readFile");
+      const report: BuildReport = { timings: {} };
+
+      const session = createAgentSession({ root, buildOptions: { ...OPTIONS, report }, freshness: { policy } });
+      const commands = await gitCommandsOf(async () => {
+        const snapshot = await session.loadProject({ symbolGraph: "skip" });
+        expect(relative(root, snapshot.files)).toEqual(["main.ts", "src/util.ts"]);
+      });
+
+      expect(commands).toEqual(TRACKED_RECONCILIATION_COMMANDS);
+      expect(hashSpy).toHaveBeenCalledTimes(1);
+      expect(read.mock.calls.filter(([file]) => String(file).endsWith(".gitignore"))).toHaveLength(1);
+      expect(sourceSpy).not.toHaveBeenCalled();
+      expect(report.files?.parsed).toBe(0);
+    },
+  );
 
   it("hashes once more only for a scope that the first hash does not cover", async () => {
     const root = await warmProject();
@@ -632,7 +731,7 @@ describe("a file whose extension the configuration maps", () => {
   }
 
   it.each(["listFiles", "discoverFiles"] as const)(
-    "reads the changes and the listing Git reports, and nothing else, for %s, with the file indexed",
+    "shares one verified Git listing for bare %s with a mapped file already indexed",
     async (method) => {
       const root = await indexedProject(".custom");
       const filter = vi.spyOn(projectFilesModule, "filterDiscoveredProjectFileCandidates");
@@ -642,7 +741,7 @@ describe("a file whose extension the configuration maps", () => {
         files = (await createAgentSession({ root, buildOptions: MAPPED })[method]?.()) ?? [];
       });
 
-      expect(commands).toEqual(["diff", "ls-files"]);
+      expect(commands).toEqual(TRACKED_RECONCILIATION_COMMANDS);
       expect(askedAbout(root, filter.mock.calls)).toEqual([]);
       expect(relative(root, files)).toEqual(["known.custom", "main.ts"]);
     },
@@ -865,28 +964,28 @@ describe("a file that a caller named and discovery did not list", () => {
     );
   });
 
-  describe("when discovery lists it after all", () => {
+  describe("when discovery already lists the named file", () => {
     const LISTED = [TARGET, "main.ts", "neighbor.ts", "other.ts"];
 
     /**
-     * A caller names a file that no manifest entry holds yet, so the manifest records it as transient though no rule
-     * hides it. The file is tracked, and edited since.
+     * The caller names a new file, but discovery lists it in its own right. It remains a project member without
+     * the override, including after a later edit.
      */
-    async function listedTransientProject(): Promise<string> {
+    async function listedProject(): Promise<string> {
       const root = await committedProject(FILES);
       await buildProjectIndexIncremental(root, OPTIONS);
       await writeFiles(root, { [TARGET]: TARGET_SOURCE });
       runGit(root, ["add", "-A"]);
       runGit(root, ["commit", "-qm", "add target"]);
       await buildProjectIndexIncremental(root, { ...OPTIONS, additionalFiles: [path.join(root, TARGET)] });
-      expect(relative(root, (await loadManifest(root, OPTIONS))?.transientFiles)).toEqual([TARGET]);
+      expect(relative(root, (await loadManifest(root, OPTIONS))?.transientFiles)).toEqual([]);
       await writeFiles(root, { [TARGET]: "export function area() { return 11; }\n" });
       clearMemoryCache();
       return root;
     }
 
     it("stays in an update that names no file", async () => {
-      const root = await listedTransientProject();
+      const root = await listedProject();
 
       const index = await buildProjectIndexIncremental(root, OPTIONS);
 
@@ -897,7 +996,7 @@ describe("a file that a caller named and discovery did not list", () => {
     });
 
     it("stays in the listings and in a manual session", async () => {
-      const root = await listedTransientProject();
+      const root = await listedProject();
 
       for (const method of ["listFiles", "discoverFiles"] as const) {
         const session = createAgentSession({ root, buildOptions: OPTIONS });
@@ -933,7 +1032,7 @@ describe("a file that a caller named and discovery did not list", () => {
     ]);
   });
 
-  it("asks discovery about no file when the manifest names no transient one, and reads two Git children", async () => {
+  it("does not check individual overrides when the manifest records none", async () => {
     const root = await committedProject({
       "main.ts": "export const main = 1;\n",
       "other.ts": "export const other = 2;\n",
@@ -948,7 +1047,7 @@ describe("a file that a caller named and discovery did not list", () => {
 
     expect(relative(root, files)).toEqual(["main.ts", "other.ts"]);
     expect(askedAbout(root, filter.mock.calls)).toEqual([]);
-    expect(commands).toEqual(["diff", "ls-files"]);
+    expect(commands).toEqual(TRACKED_RECONCILIATION_COMMANDS);
   });
 });
 
@@ -1129,10 +1228,10 @@ describe("the check for indexed files that left the listing", () => {
       return root;
     }
 
-    it("retires the old spelling in an update without asking whether discovery lists through Git", async () => {
+    it("retires the old spelling in an update without a full source listing", async () => {
       const root = await renamedProject();
       if (!root) return;
-      const asked = vi.spyOn(projectFilesModule, "discoveryListsThroughGit");
+      const asked = vi.spyOn(projectFilesModule, "listProjectFilesWithGitCandidates");
       const report: BuildReport = { timings: {} };
 
       const index = await buildProjectIndexIncremental(root, { ...OPTIONS, report });
@@ -1142,10 +1241,10 @@ describe("the check for indexed files that left the listing", () => {
       expect(listed(index, root)).toEqual(["dir/LOCAL.ts", "tracked.ts"]);
     });
 
-    it("retires the old spelling in a plan without asking whether discovery lists through Git", async () => {
+    it("retires the old spelling in a plan without a full source listing", async () => {
       const root = await renamedProject();
       if (!root) return;
-      const asked = vi.spyOn(projectFilesModule, "discoveryListsThroughGit");
+      const asked = vi.spyOn(projectFilesModule, "listProjectFilesWithGitCandidates");
 
       const plan = await resolveIncrementalFilePlan(root, OPTIONS);
 

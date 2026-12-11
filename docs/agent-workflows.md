@@ -218,9 +218,11 @@ Per-invocation CLI freshness and long-lived in-memory freshness are different pr
 
 The local review session refreshes manually with `refresh()` and records stale-snapshot metadata in `getStats()`. Navigation checks the requested file immediately and checks config or added/removed-file drift on the stale-check interval; impact calls add an interval-throttled tracked-file scan before computing the report.
 
-`createAgentSession()` freshness checks also compare the configuration and discovery identity used by indexing. Its `check` policy reports configuration drift while retaining the snapshot, `auto` refreshes within its normal bounds, and `manual` leaves refresh timing to the caller. This detects resolution, language, discovery, and ignore-rule changes even when source paths and bytes are unchanged.
+After `createAgentSession()` loads the index, freshness checks also compare the configuration and discovery identity used by indexing. Its `check` policy reports configuration drift while retaining the snapshot, `auto` refreshes within its normal bounds, and `manual` leaves refresh timing to the caller. This can detect resolution, language, discovery, and ignore-rule changes even when source paths and bytes are unchanged.
 
 They also compare the TypeScript config files that the index's resolution read or looked for: each config and every file it extends, including a package-style target and a target that is missing. Discovery lists only those that are project configs themselves (`tsconfig.json`), so the others are compared here. An edit, creation, or deletion of one of them is a changed file for `auto`: it counts once toward `maxAutoRefreshFiles`, whatever its spelling on a case-insensitive file system, and toward `maxAutoRefreshBytes` by its current size, or by its previous size when it is deleted. Each is compared with its size and modification time when the resolution read it, or with its absence when the resolution looked for it, so an edit or creation that lands while the index is being built is a change, not part of the snapshot.
+
+If a session only has a file list and a poll uses the disk index to check that list, the poll does not validate ignore rules. After you change an ignore rule, load the index or invalidate the session and list files again.
 
 With `useConfig: false`, freshness excludes `codegraph.config.json` from configuration identity; language config and ignore files stay tracked. Files explicitly included in discovery still follow normal file freshness checks.
 

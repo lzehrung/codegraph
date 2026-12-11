@@ -1248,7 +1248,7 @@ describe("CLI regressions", () => {
     }
   });
 
-  it("hotspots honors --limit and include roots, and reuses the disk index cache when present", async () => {
+  it("hotspots honors --limit and include roots without reusing the project index", async () => {
     const tmpDir = await fsp.mkdtemp(path.join(os.tmpdir(), "dg-cli-hotspots-"));
     const srcDir = path.join(tmpDir, "src");
     const testDir = path.join(tmpDir, "tests");
@@ -1299,8 +1299,7 @@ describe("CLI regressions", () => {
       score: number;
     }>;
     expect(hotspots).toEqual(coldHotspots);
-    expect(result.stderr).toContain("Index cache: manifest=");
-    expect(result.stderr).toContain("lastCommit=");
+    expect(result.stderr).not.toContain("Index cache: manifest=");
   });
 
   it("honors --cache-dir for index, goto, hotspots, and inspect instead of silently writing to the default location", async () => {
@@ -1565,10 +1564,8 @@ export function summarizeInvoices(rows: Array<{ amount: number; tax: number }>) 
     const warmResult = await runCliCommandDetailed(["inspect", "--json", "--root", tmpDir, srcDir, "--limit", "5"]);
     const warmReport = readReport(warmResult.stdout);
     expectScopedReport(warmReport);
-    expect(warmReport.indexCache?.manifestPath).toBe(
-      normalize(path.join(tmpDir, ".codegraph", "cache", "index-v1", "manifest.json")),
-    );
-    expect(warmResult.stderr).toContain("Index cache: manifest=");
+    expect(warmReport.indexCache).toBeUndefined();
+    expect(warmResult.stderr).not.toContain("Index cache: manifest=");
   });
 
   it("unresolved filters declared dependencies for scoped roots", async () => {

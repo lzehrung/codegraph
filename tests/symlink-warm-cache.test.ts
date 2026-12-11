@@ -578,7 +578,6 @@ describe("recorded symlinks", () => {
         trackedEntries: {},
         opts: { logLevel: "silent" },
         context: createProjectDiscoveryContext(root),
-        gitSignals: true,
         untrackedFiles: [],
       });
     const lstat = vi.spyOn(fsp, "lstat");
@@ -692,7 +691,6 @@ describe("the symlinks an update records", () => {
       trackedEntries: manifest?.files ?? {},
       opts: { logLevel: "silent" },
       context: createProjectDiscoveryContext(project.root),
-      gitSignals: true,
       untrackedFiles: [],
     });
     expect(plan.retiredFiles).toEqual([]);

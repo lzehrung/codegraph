@@ -8,6 +8,7 @@ import { brotliCompressSync, brotliDecompressSync, constants as zlibConstants } 
 import * as zlib from "node:zlib";
 import { spawnSync } from "node:child_process";
 import { pathToFileURL } from "node:url";
+import { createAgentSession } from "../src/agent/session.js";
 import {
   buildGraphDelta,
   buildProjectIndex,
@@ -2132,7 +2133,7 @@ describe("Cache invalidation and strict hashing", () => {
     }
   });
 
-  it("reuses unchanged project-scope file lists with reports without reparsing or rediscovering", async () => {
+  it("reuses an unchanged session index without reparsing or redoing metadata discovery", async () => {
     const root = await mkTmpDir("dg-incremental-project-scope-report-");
     const firstPath = path.join(root, "first.ts");
     const secondPath = path.join(root, "second.ts");
@@ -2145,13 +2146,8 @@ describe("Cache invalidation and strict hashing", () => {
     const prepSpy = vi.spyOn(filePrep, "prepareSourceInput");
     const discoverSpy = vi.spyOn(projectFilesModule, "discoverProjectFiles");
     try {
-      const incremental = await buildProjectIndexIncremental(root, {
-        cache: "disk",
-        threads: 2,
-        report,
-        files: [firstPath, secondPath],
-        filesAreProjectScope: true,
-      });
+      const session = createAgentSession({ root, buildOptions: { cache: "disk", threads: 2, report } });
+      const { index: incremental } = await session.loadProject({ symbolGraph: "skip" });
 
       expect(prepSpy).not.toHaveBeenCalled();
       expect(discoverSpy).not.toHaveBeenCalled();

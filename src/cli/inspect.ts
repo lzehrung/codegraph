@@ -5,6 +5,7 @@ import { findDuplicates, type DuplicateConfidence, type DuplicateGroup } from ".
 import { findDetailedCycles, getUnresolvedImports } from "../graphs/queries.js";
 import { getHotspots } from "../graphs/hotspots.js";
 import type { GraphBuildOptions } from "../graphs/types.js";
+import { buildDiscoveredProjectIndex } from "../indexer/build-index.js";
 import { loadCurrentProjectIndex } from "../indexer/load-current-index.js";
 import type { BuildOptions, CacheLocation } from "../indexer/types.js";
 import {
@@ -17,7 +18,11 @@ import { restrictGraphToIncludeRoots } from "../util/include-roots.js";
 import { supportForFile } from "../languages.js";
 import type { LanguageExtensionMap } from "../languages.js";
 import { normalizePath, toProjectDisplayPath } from "../util/paths.js";
-import type { ProjectFileDiscoveryOptions } from "../util/project-files.js";
+import {
+  createProjectDiscoveryContext,
+  type ProjectDiscoveryContext,
+  type ProjectFileDiscoveryOptions,
+} from "../util/project-files.js";
 import { parseCliCacheOptions, parsePositiveIntegerOption } from "./options.js";
 import { writeCliOutput } from "./pretty.js";
 import type { CommandReport } from "./context.js";
@@ -106,7 +111,7 @@ export type InspectCommandContext = {
   cacheLocation: CacheLocation | undefined;
   getOpt: (name: string) => string | undefined;
   hasFlag: (name: string) => boolean;
-  resolveFilesFromRoots: () => Promise<string[]>;
+  resolveFilesFromRoots: (discoveryContext?: ProjectDiscoveryContext) => Promise<string[]>;
   writeJSONLine: (value: unknown) => void;
   writeStdoutLine: (message: string) => void;
   writeStderrLine: (message: string) => void;
@@ -176,25 +181,41 @@ function inspectBuildOptions(context: InspectCommandContext): BuildOptions {
   };
 }
 
-async function loadScopedReportIndex(
-  projectRoot: string,
-  files: string[],
-  options: BuildOptions,
-  writeStderrLine: (message: string) => void,
-) {
-  // Cache metadata is reporting only: the shared loader owns freshness, so a cold run
-  // builds reusable state here instead of collecting a throwaway graph.
+async function loadReportIndex(context: InspectCommandContext, options: BuildOptions) {
+  const { projectRootFs: projectRoot, includeRootsAbs } = context;
+
+  // Positional roots and one-off CLI globs narrow the source list, not just the output graph.
+  const hasScanGlobs = context.getOpt("--include-glob") !== undefined || context.getOpt("--ignore-glob") !== undefined;
+  if (includeRootsAbs.length || hasScanGlobs) {
+    const resolveStart = performance.now();
+    const discoveryContext = createProjectDiscoveryContext(projectRoot);
+    const files = await context.resolveFilesFromRoots(discoveryContext);
+    if (context.commandReport) {
+      context.commandReport.timings.resolveFilesMs = Math.round(performance.now() - resolveStart);
+    }
+    const index = await loadCurrentProjectIndex({
+      root: projectRoot,
+      scope: { kind: "resolved-files", files },
+      options: { ...options, discoveryContext },
+    });
+    return { index, indexCache: null, files };
+  }
+
+  // Whole-project reports can reuse the project index. Use the build's accepted membership, not a second listing.
   const useDiskCache = (options.cache ?? "disk") === "disk";
   const indexCache = useDiskCache ? readIndexCacheMetadata(projectRoot, options.cacheDir, options.cacheLocation) : null;
-  if (indexCache) {
-    writeStderrLine(formatIndexCacheMetadata(indexCache));
-  }
-  const index = await loadCurrentProjectIndex({
-    root: projectRoot,
-    scope: { kind: "resolved-files", files },
-    options,
-  });
-  return { index, indexCache };
+  if (indexCache) context.writeStderrLine(formatIndexCacheMetadata(indexCache));
+  let files: string[] = [];
+  const index = await buildDiscoveredProjectIndex(
+    projectRoot,
+    { ...options, cache: options.cache ?? "disk" },
+    {
+      onSourceFiles: (accepted) => {
+        files = accepted;
+      },
+    },
+  );
+  return { index, indexCache, files };
 }
 
 function summarizeDuplicateSide(side: DuplicateGroup["primaryLeft"]): DuplicateOpportunitySide {
@@ -348,15 +369,13 @@ function formatInspectReport(report: InspectReport): string {
 }
 
 async function buildInspectReport(
-  projectRoot: string,
-  includeRoots: string[],
-  files: string[],
+  context: InspectCommandContext,
   options: BuildOptions,
   limit: number,
   includeDuplicates: boolean,
-  writeStderrLine: (message: string) => void,
 ): Promise<InspectReport> {
-  const { index, indexCache } = await loadScopedReportIndex(projectRoot, files, options, writeStderrLine);
+  const { projectRootFs: projectRoot, includeRootsAbs: includeRoots } = context;
+  const { index, indexCache, files } = await loadReportIndex(context, options);
   const graph = restrictGraphToIncludeRoots(index.graph, includeRoots, normalizePath);
   const hotspots = getHotspots(graph, { limit });
   const unresolved = getUnresolvedImports(graph, { projectRoot });
@@ -432,20 +451,7 @@ export async function handleInspectCommand(context: InspectCommandContext): Prom
   const commandStart = performance.now();
   const options = inspectBuildOptions(context);
   const limit = parsePositiveIntegerOption(context.getOpt("--limit"), "--limit", 20);
-  const resolveStart = performance.now();
-  const files = await context.resolveFilesFromRoots();
-  if (context.commandReport) {
-    context.commandReport.timings.resolveFilesMs = Math.round(performance.now() - resolveStart);
-  }
-  const report = await buildInspectReport(
-    context.projectRootFs,
-    context.includeRootsAbs,
-    files,
-    options,
-    limit,
-    context.hasFlag("--duplicates"),
-    context.writeStderrLine,
-  );
+  const report = await buildInspectReport(context, options, limit, context.hasFlag("--duplicates"));
   writeCliOutput(context, report, formatInspectReport);
   if (context.commandReport && context.writeCommandReport) {
     context.commandReport.timings.commandMs = Math.round(performance.now() - commandStart);
@@ -458,8 +464,7 @@ export async function handleHotspotsCommand(context: InspectCommandContext): Pro
   const json = context.hasFlag("--json");
   const options = inspectBuildOptions(context);
   const limit = parsePositiveIntegerOption(context.getOpt("--limit"), "--limit", 20);
-  const files = await context.resolveFilesFromRoots();
-  const { index } = await loadScopedReportIndex(context.projectRootFs, files, options, context.writeStderrLine);
+  const { index } = await loadReportIndex(context, options);
   const graph = restrictGraphToIncludeRoots(index.graph, context.includeRootsAbs, normalizePath);
   const hotspots = getHotspots(graph, { limit });
 

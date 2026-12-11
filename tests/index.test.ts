@@ -273,7 +273,7 @@ describe("Project Indexing", () => {
       });
 
       expect(report.timings.sourceDiscoveryMs).toBeUndefined();
-      expect(report.timings.metadataDiscoveryMs).toBeUndefined();
+      expect(report.timings.metadataDiscoveryMs).toBeTypeOf("number");
       expect(report.timings.filesystemScanMs).toBeUndefined();
     } finally {
       await fsp.rm(root, { recursive: true, force: true });

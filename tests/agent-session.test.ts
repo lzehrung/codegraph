@@ -174,7 +174,7 @@ describe("agent session", () => {
     // The build reports elapsed from this origin, so discovery time that runs before the
     // build is part of the duration the user sees rather than invisible.
     const root = await mkRepo();
-    const buildSpy = vi.spyOn(indexerBuild, "buildProjectIndexIncremental");
+    const buildSpy = vi.spyOn(indexerBuild, "buildDiscoveredProjectIndex");
     const beforeLoad = performance.now();
 
     await createAgentSession({
@@ -205,9 +205,9 @@ describe("agent session", () => {
     const root = await mkGitRepo();
     const missingFile = path.resolve(root, "util.ts");
     const coveredFiles = [path.resolve(root, "main.ts"), path.resolve(root, "schema.sql")];
-    const originalBuild = indexerBuild.buildProjectIndexIncremental;
+    const originalBuild = indexerBuild.buildDiscoveredProjectIndex;
     let buildFinished = false;
-    vi.spyOn(indexerBuild, "buildProjectIndexIncremental").mockImplementation(async (...args) => {
+    vi.spyOn(indexerBuild, "buildDiscoveredProjectIndex").mockImplementation(async (...args) => {
       const index = await originalBuild(...args);
       index.manifestEntries?.delete(missingFile.replace(/\\/g, "/"));
       buildFinished = true;
@@ -813,25 +813,21 @@ describe("agent session", () => {
 
   it("builds agent snapshots through incremental disk cache by default", async () => {
     const root = await mkRepo();
-    const buildSpy = vi.spyOn(indexerBuild, "buildProjectIndexIncremental");
+    const buildSpy = vi.spyOn(indexerBuild, "buildDiscoveredProjectIndex");
 
     const session = createAgentSession({ root });
-    await session.loadProject();
+    const snapshot = await session.loadProject();
 
     expect(buildSpy).toHaveBeenCalledTimes(1);
     const buildOptions = buildSpy.mock.calls[0]?.[1];
     expect(buildOptions?.cache).toBe("disk");
     expect(buildOptions?.keepParsed).toBe(true);
-    expect(buildOptions?.files?.map((file) => path.basename(file)).sort()).toEqual([
-      "main.ts",
-      "schema.sql",
-      "util.ts",
-    ]);
+    expect(snapshot.files.map((file) => path.basename(file)).sort()).toEqual(["main.ts", "schema.sql", "util.ts"]);
   });
 
   it("threads explicit build options into incremental agent indexing", async () => {
     const root = await mkRepo();
-    const buildSpy = vi.spyOn(indexerBuild, "buildProjectIndexIncremental");
+    const buildSpy = vi.spyOn(indexerBuild, "buildDiscoveredProjectIndex");
 
     const session = createAgentSession({
       root,
@@ -859,7 +855,7 @@ describe("agent session", () => {
       path.join(root, "codegraph.config.json"),
       JSON.stringify({ languages: { extensions: { ".CUSTOM": " ts " } } }),
     );
-    const buildSpy = vi.spyOn(indexerBuild, "buildProjectIndexIncremental");
+    const buildSpy = vi.spyOn(indexerBuild, "buildDiscoveredProjectIndex");
 
     const snapshot = await createAgentSession({ root }).loadProject({ symbolGraph: "skip" });
 
@@ -884,7 +880,7 @@ describe("agent session", () => {
       path.join(root, "codegraph.config.json"),
       JSON.stringify({ cache: { location: cacheLocation } }),
     );
-    const buildSpy = vi.spyOn(indexerBuild, "buildProjectIndexIncremental");
+    const buildSpy = vi.spyOn(indexerBuild, "buildDiscoveredProjectIndex");
 
     await createAgentSession({ root }).loadProject({ symbolGraph: "skip" });
 
@@ -899,7 +895,7 @@ describe("agent session", () => {
       path.join(root, "codegraph.config.json"),
       JSON.stringify({ cache: { location: configCacheLocation } }),
     );
-    const buildSpy = vi.spyOn(indexerBuild, "buildProjectIndexIncremental");
+    const buildSpy = vi.spyOn(indexerBuild, "buildDiscoveredProjectIndex");
 
     await createAgentSession({ root, buildOptions: { cacheLocation: explicitCacheLocation } }).loadProject({
       symbolGraph: "skip",
@@ -939,7 +935,7 @@ describe("agent session", () => {
       exportCache: new Map(),
       scopeCache: new Map(),
     };
-    const buildSpy = vi.spyOn(indexerBuild, "buildProjectIndexIncremental").mockResolvedValue(emptyIndex);
+    const buildSpy = vi.spyOn(indexerBuild, "buildDiscoveredProjectIndex").mockResolvedValue(emptyIndex);
 
     await createAgentSession({ root }).loadProject({ symbolGraph: "skip" });
     await createAgentSession({ root, buildOptions: { useNativeWorkers: false } }).loadProject({ symbolGraph: "skip" });
@@ -1002,7 +998,7 @@ describe("agent session", () => {
     const filePath = path.join(absoluteRoot, "src", "auth.ts");
     await fs.mkdir(path.dirname(filePath), { recursive: true });
     await fs.writeFile(filePath, "export function oldSymbol() { return 1; }\n", "utf8");
-    const buildSpy = vi.spyOn(indexerBuild, "buildProjectIndexIncremental");
+    const buildSpy = vi.spyOn(indexerBuild, "buildDiscoveredProjectIndex");
     const session = createAgentSession({ root: relativeRoot, useConfig: false, freshness: { policy: "check" } });
     const cached = await session.loadProject({ symbolGraph: "skip" });
     if (!session.checkFreshness) {
@@ -1151,7 +1147,7 @@ describe("agent session", () => {
     const afterFile = path.join(root, "after.ts");
     await fs.writeFile(beforeFile, "export const value = 1;\n", "utf8");
 
-    const buildSpy = vi.spyOn(indexerBuild, "buildProjectIndexIncremental");
+    const buildSpy = vi.spyOn(indexerBuild, "buildDiscoveredProjectIndex");
     const session = createAgentSession({ root, freshness: { policy: "auto" } });
 
     const initialFiles = await session.listFiles!();
@@ -1338,7 +1334,7 @@ describe("agent session", () => {
     const root = await mkTmpDir("cg-agent-session-delete-bytes-");
     const removedFile = path.join(root, "large.ts");
     await fs.writeFile(removedFile, `export const payload = "${"x".repeat(64)}";\n`, "utf8");
-    const buildSpy = vi.spyOn(indexerBuild, "buildProjectIndexIncremental");
+    const buildSpy = vi.spyOn(indexerBuild, "buildDiscoveredProjectIndex");
     const session = createAgentSession({ root, freshness: { policy: "auto", maxAutoRefreshBytes: 16 } });
     const cached = await session.loadProject({ symbolGraph: "skip" });
     if (!session.checkFreshness) {
@@ -1672,7 +1668,7 @@ describe("agent session", () => {
       const { session, snapshot, filePath } = await createLoadedSession(prefix);
       const hold = holdStatsOfMain(1);
       const [heldScan] = hold.scans;
-      const buildSpy = vi.spyOn(indexerBuild, "buildProjectIndexIncremental");
+      const buildSpy = vi.spyOn(indexerBuild, "buildDiscoveredProjectIndex");
       try {
         const detached = session.checkFreshness!();
         await heldScan?.statted.promise;

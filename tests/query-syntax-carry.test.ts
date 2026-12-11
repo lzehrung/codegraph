@@ -919,8 +919,8 @@ describe("query syntax views across index generations", () => {
     session.invalidate();
 
     // Another invalidate arrives while the next build runs, which detaches it.
-    const build = indexerBuild.buildProjectIndexIncremental;
-    const detaching = vi.spyOn(indexerBuild, "buildProjectIndexIncremental").mockImplementationOnce(async (...args) => {
+    const build = indexerBuild.buildDiscoveredProjectIndex;
+    const detaching = vi.spyOn(indexerBuild, "buildDiscoveredProjectIndex").mockImplementationOnce(async (...args) => {
       const built = await build(...args);
       session.invalidate();
       return built;

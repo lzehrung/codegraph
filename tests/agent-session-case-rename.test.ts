@@ -1,8 +1,12 @@
 import path from "node:path";
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { afterEach, describe, expect, it } from "vitest";
 import { createAgentSession } from "../src/agent/session.js";
-import { buildProjectIndex, buildProjectIndexIncremental, type ProjectIndex } from "../src/index.js";
-import * as incrementalPlan from "../src/indexer/incremental-plan.js";
+import {
+  buildProjectIndex,
+  buildProjectIndexFromFiles,
+  buildProjectIndexIncremental,
+  type ProjectIndex,
+} from "../src/index.js";
 import { normalizePath } from "../src/util/paths.js";
 import { createTempRootRegistry, fileSystemIgnoresCase } from "./helpers/filesystem.js";
 import {
@@ -19,7 +23,6 @@ import {
 const roots = createTempRootRegistry();
 
 afterEach(async () => {
-  vi.restoreAllMocks();
   await roots.cleanup();
 });
 
@@ -148,30 +151,24 @@ describe("an agent session with a disk cache and no Git", () => {
   });
 });
 
-describe("an incremental update of a declared project scope without Git", () => {
+describe("an exact project scope without Git", () => {
   const OPTIONS = { ...SETTINGS, cache: "disk", filesAreProjectScope: true } as const;
   const SCOPE = ["src/Util.ts", "src/case-user.ts", "src/other.ts", "src/other-user.ts"];
 
-  it("settles the file spellings only when the scope spells a tracked file another way", async () => {
+  it("keeps the caller's spelling after a case-only rename", async () => {
     const root = await roots.create("cg-case-rename-scope-");
     if (!(await fileSystemIgnoresCase(root))) return;
     await writeFiles(root, FILES);
     const scope = (names: readonly string[]): string[] => names.map((name) => path.join(root, name));
-    await buildProjectIndexIncremental(root, { ...OPTIONS, files: scope(SCOPE) });
 
-    const settle = vi.spyOn(incrementalPlan, "findRespelledTrackedFiles");
     const unchanged = await buildProjectIndexIncremental(root, { ...OPTIONS, files: scope(SCOPE) });
-    expect(settle).not.toHaveBeenCalled();
     expect(spellings(root, unchanged)).toContain("src/Util.ts");
 
     await moveFile(root, "src/Util.ts", "src/util.ts");
     const renamedScope = SCOPE.map((name) => (name === "src/Util.ts" ? "src/util.ts" : name));
     const renamed = await buildProjectIndexIncremental(root, { ...OPTIONS, files: scope(renamedScope) });
-    expect(settle).toHaveBeenCalled();
-    const cold = await buildProjectIndex(root, { ...SETTINGS, cache: "off" });
-    expect(spellings(root, renamed)).toEqual(spellings(root, cold));
-    expect(spellings(root, renamed)).toContain("src/util.ts");
-    expect(spellings(root, renamed)).not.toContain("src/Util.ts");
+    const cold = await buildProjectIndexFromFiles(root, scope(renamedScope), { ...SETTINGS, cache: "off" });
+    expect(spellings(root, renamed)).toEqual(renamedScope.toSorted());
     expect(bindings(renamed, root)).toEqual(bindings(cold, root));
   });
 });

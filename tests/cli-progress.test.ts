@@ -692,94 +692,100 @@ describe("CLI index progress", () => {
     }
   });
 
-  it.each(["inspect", "hotspots"] as const)(
-    "%s reuses a Git-backed child-root snapshot across unchanged checks",
-    async (command) => {
-      const root = await fsp.mkdtemp(path.join(os.tmpdir(), `codegraph-cli-${command}-child-snapshot-`));
-      const srcDir = path.join(root, "src");
-      const sourceFile = path.join(srcDir, "a.ts");
-      await fsp.mkdir(srcDir, { recursive: true });
-      await fsp.writeFile(sourceFile, "import { b } from './b';\nexport const a = b;\n", "utf8");
-      await fsp.writeFile(path.join(srcDir, "b.ts"), "export const b = 1;\n", "utf8");
-      await fsp.writeFile(
-        path.join(root, "outside.ts"),
-        "import { a } from './src/a';\nexport const outside = a;\n",
-        "utf8",
+  it.each([
+    ["inspect", "child"],
+    ["hotspots", "child"],
+    ["inspect", "--include-glob", "src/**"],
+    ["hotspots", "--include-glob", "src/**"],
+    ["inspect", "--ignore-glob", "outside.ts"],
+    ["hotspots", "--ignore-glob", "outside.ts"],
+  ] as const)("%s keeps a %s query separate from the shared project cache", async (command, scope, glob?) => {
+    const root = await fsp.mkdtemp(path.join(os.tmpdir(), `codegraph-cli-${command}-child-snapshot-`));
+    const srcDir = path.join(root, "src");
+    const sourceFile = path.join(srcDir, "a.ts");
+    await fsp.mkdir(srcDir, { recursive: true });
+    await fsp.writeFile(sourceFile, "import { b } from './b';\nexport const a = b;\n", "utf8");
+    await fsp.writeFile(path.join(srcDir, "b.ts"), "export const b = 1;\n", "utf8");
+    await fsp.writeFile(
+      path.join(root, "outside.ts"),
+      "import { a } from './src/a';\nexport const outside = a;\n",
+      "utf8",
+    );
+    runGit(root, ["init"]);
+    runGit(root, ["add", "."]);
+    runGit(root, ["commit", "-m", "initial"]);
+
+    const filters = scope === "child" ? [srcDir] : [scope, glob!];
+    const commandArgs = (cache: "off" | "disk", progress = false): string[] => [
+      command,
+      "--root",
+      root,
+      ...filters,
+      "--limit",
+      "10",
+      "--cache",
+      cache,
+      "--json",
+      ...(progress ? ["--progress"] : []),
+    ];
+    const cacheDir = path.join(root, ".codegraph", "cache", "index-v1");
+    const manifestPath = path.join(cacheDir, "manifest.json");
+    const readCache = async () =>
+      await Promise.all(
+        ["manifest.json", "project-index-snapshot.json"].map((file) => fsp.readFile(path.join(cacheDir, file), "utf8")),
       );
-      runGit(root, ["init"]);
-      runGit(root, ["add", "."]);
-      runGit(root, ["commit", "-m", "initial"]);
 
-      const commandArgs = (cache: "off" | "disk", progress: boolean): string[] => {
-        const args = [command, "--root", root, srcDir, "--limit", "10", "--cache", cache, "--json"];
-        if (progress) args.push("--progress");
-        return args;
-      };
-      const readScopedResult = (stdout: string): unknown => {
-        if (command === "hotspots") {
-          return JSON.parse(stdout) as Array<{ file: string; fanIn: number; fanOut: number; score: number }>;
-        }
-        const report = JSON.parse(stdout) as {
-          files: { total: number; byLanguage: Record<string, number> };
-          hotspots: Array<{ file: string; fanIn: number; fanOut: number; score: number }>;
-          unresolved: { total: number; top: Array<{ name: string; importerCount: number }> };
-          cycles: { total: number; top: Array<{ files: string[]; priorityScore: number; size: number }> };
-        };
-        return {
-          files: report.files,
-          hotspots: report.hotspots,
-          unresolved: report.unresolved,
-          cycles: report.cycles,
-        };
-      };
-      const expectSnapshotOnlyProgress = (stderr: string): void => {
-        expect(stderr).toContain("Checking project index");
-        expect(stderr).toContain("Checked project index");
-        expect(stderr).not.toContain("files processed");
-        expect(stderr).not.toContain("Updating project index");
-        expect(stderr).not.toContain("Building project index");
-      };
+    try {
+      await buildProjectIndex(root, { cache: "disk" });
+      const saved = await readCache();
+      const cold = await captureCli(commandArgs("off"));
 
-      try {
-        await buildProjectIndex(root, { cache: "disk" });
-        const cold = await captureCli(commandArgs("off", false));
-        await buildProjectIndex(root, { cache: "disk" });
+      const scopedReport = path.join(root, ".codegraph", "scoped-report.json");
+      const firstArgs = commandArgs("disk", true);
+      if (command === "inspect") firstArgs.push("--report-file", scopedReport);
+      const firstWarm = await captureCli(firstArgs, { progressPreparationDelayMs: 0 });
+      const secondWarm = await captureCli(commandArgs("disk", true), { progressPreparationDelayMs: 0 });
 
-        const firstWarm = await captureCli(commandArgs("disk", true), { progressPreparationDelayMs: 0 });
-        const secondWarm = await captureCli(commandArgs("disk", true), { progressPreparationDelayMs: 0 });
-        expectSnapshotOnlyProgress(firstWarm.stderr);
-        expectSnapshotOnlyProgress(secondWarm.stderr);
-
-        const coldScoped = readScopedResult(cold.stdout);
-        const warmScoped = readScopedResult(firstWarm.stdout);
-        expect(warmScoped).toEqual(coldScoped);
-        expect(readScopedResult(secondWarm.stdout)).toEqual(warmScoped);
-        const manifestPath = path.join(root, ".codegraph", "cache", "index-v1", "manifest.json");
-        const legacyManifest = JSON.parse(await fsp.readFile(manifestPath, "utf8")) as {
-          buildOptions?: { nativeRuntimeFingerprint?: string };
-        };
-        if (!legacyManifest.buildOptions) throw new Error("Expected persisted build options");
-        delete legacyManifest.buildOptions.nativeRuntimeFingerprint;
-        await fsp.writeFile(manifestPath, JSON.stringify(legacyManifest), "utf8");
-        const migrated = await captureCli(commandArgs("disk", true), { progressPreparationDelayMs: 0 });
-        expect(migrated.stderr).toContain("Building project index");
-        expect(migrated.stderr).toContain("Built project index");
-        expect(readScopedResult(migrated.stdout)).toEqual(warmScoped);
-
-        await fsp.writeFile(sourceFile, "export const a = 2;\n", "utf8");
-        const stale = await captureCli(commandArgs("disk", true), { progressPreparationDelayMs: 0 });
-        expect(stale.stderr).toContain("Updating project index");
-        expect(stale.stderr).toContain("Updated project index");
-        const staleScoped = readScopedResult(stale.stdout);
-        expect(staleScoped).not.toEqual(warmScoped);
-
-        const changedCold = await captureCli(commandArgs("off", false));
-        expect(staleScoped).toEqual(readScopedResult(changedCold.stdout));
-      } finally {
-        await fsp.rm(root, { recursive: true, force: true });
+      expect(await readCache()).toEqual(saved);
+      if (command === "inspect") {
+        expect(JSON.parse(await fsp.readFile(scopedReport, "utf8"))).toMatchObject({
+          index: { files: { total: 2, parsed: 2 } },
+        });
       }
-    },
-  );
+      expect(firstWarm.stdout).toBe(cold.stdout);
+      expect(secondWarm.stdout).toBe(firstWarm.stdout);
+      expect(firstWarm.stderr).toContain("[Progress] Building project index.");
+      expect(firstWarm.stderr).toContain("[Progress] Built project index: 2 files");
+      expect(firstWarm.stderr).not.toContain("Index cache: manifest=");
+      expect(firstWarm.stderr).not.toContain("Checked project index");
+      const reportFile = path.join(root, ".codegraph", "reopen.json");
+      const reloaded = await captureCli(["index", "--root", root, "--json", "--report-file", reportFile]);
+      expect(reloaded.exitCode).toBeUndefined();
+      expect(JSON.parse(await fsp.readFile(reportFile, "utf8"))).toMatchObject({
+        index: { files: { total: 3, parsed: 0 } },
+      });
+      if (scope !== "child") return;
+      const legacyManifest = JSON.parse(await fsp.readFile(manifestPath, "utf8")) as {
+        buildOptions?: { nativeRuntimeFingerprint?: string };
+      };
+      if (!legacyManifest.buildOptions) throw new Error("Expected persisted build options");
+      delete legacyManifest.buildOptions.nativeRuntimeFingerprint;
+      await fsp.writeFile(manifestPath, JSON.stringify(legacyManifest), "utf8");
+      const legacyCache = await readCache();
+      const reopened = await captureCli(commandArgs("disk", true), { progressPreparationDelayMs: 0 });
+      expect(reopened.stdout).toBe(firstWarm.stdout);
+
+      await fsp.writeFile(sourceFile, "export const a = 2;\n", "utf8");
+      const stale = await captureCli(commandArgs("disk", true), { progressPreparationDelayMs: 0 });
+      expect(await readCache()).toEqual(legacyCache);
+      expect(stale.stdout).not.toBe(firstWarm.stdout);
+
+      const changedCold = await captureCli(commandArgs("off"));
+      expect(stale.stdout).toBe(changedCold.stdout);
+    } finally {
+      await fsp.rm(root, { recursive: true, force: true });
+    }
+  });
 
   it("reports a warm cache check and a stale-index update", async () => {
     const root = await fsp.mkdtemp(path.join(os.tmpdir(), "codegraph-cli-update-progress-"));

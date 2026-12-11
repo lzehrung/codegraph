@@ -330,9 +330,6 @@ describe("scoped builds do not introduce source enumeration", () => {
 
     expect([...scoped.byFile.keys()]).toEqual([fileIdentityKey(normalize(file))]);
     expect(listSpy).not.toHaveBeenCalled();
-    // Config hashing still runs and still shares the same discovery context; it is the
-    // source-listing step this scope declaration must skip, not hashing itself.
-    expect(report.timings?.steps?.some((step) => step.name === "config-hash")).toBe(true);
   });
 
   it("does not enumerate project source files for an empty declared project scope", async () => {
@@ -351,6 +348,30 @@ describe("scoped builds do not introduce source enumeration", () => {
 
     expect(scoped.byFile.size).toBe(0);
     expect(listSpy).not.toHaveBeenCalled();
+  });
+
+  it("shares Git candidates between an exact scope's C# resolution and metadata discovery", async () => {
+    const root = await fsp.realpath(await makeRepo("cg-scoped-nested-resolution-"));
+    await createFiles(root, {
+      "app/App.csproj": "<Project />\n",
+      "app/Main.cs": "using Example;\npublic class Main { public Widget Value; }\n",
+      "app/Widget.cs": "namespace Example; public class Widget {}\n",
+      "other.cs": "namespace Unrelated; public class Widget {}\n",
+    });
+    git(root, ["add", "-A"]);
+    git(root, ["commit", "-m", "seed"]);
+    const tracked = vi.spyOn(gitModule, "listTrackedFiles");
+    const main = path.join(root, "app", "Main.cs");
+    const result = await buildProjectIndexIncremental(root, { files: [main], filesAreProjectScope: true });
+
+    expect([...result.byFile.keys()]).toEqual([fileIdentityKey(normalize(main))]);
+    expect(result.graph.edges).toContainEqual(
+      expect.objectContaining({
+        from: normalize(main),
+        to: { type: "file", path: normalize(path.join(root, "app", "Widget.cs")) },
+      }),
+    );
+    expect(tracked).toHaveBeenCalledTimes(1);
   });
 });
 

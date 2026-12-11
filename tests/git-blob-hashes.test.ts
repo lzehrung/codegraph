@@ -256,8 +256,13 @@ describe("getGitBlobHashes", () => {
       ).toHaveLength(1);
       expect(calls.filter((args) => args[0] === "diff")).toHaveLength(1);
       await fsp.writeFile(log, "");
-      expect(await resolveIncrementalFilePlan(root, options)).not.toBeNull();
-      expect((await gitCalls(log)).filter((args) => args[0] === "diff" || args[0] === "ls-files")).toHaveLength(2);
+      const plan = await resolveIncrementalFilePlan(root, options);
+      expect(plan?.files.map(fileIdentityKey)).toContain(fileIdentityKey(clean));
+      calls = await gitCalls(log);
+      expect(calls.filter((args) => args[0] === "hash-object")).toEqual([]);
+      expect(calls.filter((args) => args[0] === "ls-files" && (args.includes("-s") || args.includes("-m")))).toEqual(
+        [],
+      );
 
       await fsp.writeFile(clean, "export const changed = 2;\n");
       await fsp.writeFile(log, "");

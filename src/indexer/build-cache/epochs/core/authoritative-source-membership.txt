@@ -1,0 +1,1 @@
+Validate source membership and resolver visibility before reusing a project index or its resolved modules.

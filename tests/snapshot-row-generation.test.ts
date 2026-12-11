@@ -11,6 +11,7 @@ import {
   type BuildReport,
   type ProjectIndex,
 } from "../src/index.js";
+import { buildDiscoveredProjectIndex, discoverIndexSources } from "../src/indexer/build-index.js";
 import {
   clearMemoryCache,
   closeDiskCacheDatabase,
@@ -22,6 +23,7 @@ import { moduleSignatureFor } from "../src/indexer/build-cache/module-signature.
 import type { SnapshotComparableSignature } from "../src/indexer/build-cache/project-snapshot.js";
 import type { BuildOptions } from "../src/indexer/types.js";
 import { normalizePath } from "../src/util/paths.js";
+import { createProjectDiscoveryContext } from "../src/util/project-files.js";
 import { createTempRootRegistry } from "./helpers/filesystem.js";
 import { runGit } from "./helpers/git.js";
 import {
@@ -420,10 +422,16 @@ describe("a file list that spells one directory two ways", () => {
    * the snapshot: it serves the snapshot.
    */
   async function reopenUnchanged(root: string, listed: Record<string, string>): Promise<void> {
-    const files = Object.keys(SPELLING_FILES).map((file) => path.join(root, listed[file] ?? file));
+    const files = Object.keys(SPELLING_FILES).map((file) => normalizePath(path.join(root, listed[file] ?? file)));
     const build = async (): Promise<BuildReport> => {
       const report: BuildReport = { timings: {} };
-      await buildProjectIndexIncremental(root, { ...DISK, files, filesAreProjectScope: true, report });
+      const discoveryContext = createProjectDiscoveryContext(root);
+      const listing = await discoverIndexSources(root, DISK, discoveryContext);
+      await buildDiscoveredProjectIndex(
+        root,
+        { ...DISK, discoveryContext, report },
+        { sourceListing: { ...listing, files } },
+      );
       return report;
     };
     await build();

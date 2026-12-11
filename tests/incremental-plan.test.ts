@@ -2,7 +2,6 @@ import fs from "node:fs/promises";
 import path from "node:path";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import {
-  canUseIncrementalDiscoveryFastPath,
   addedResolutionStems,
   collectDeletedTrackedFileDependents,
   deletedImportTargetKeys,
@@ -16,7 +15,12 @@ import {
   resolveIncrementalFilePlan,
 } from "../src/indexer/incremental-plan.js";
 import type { ManifestFileEntry } from "../src/indexer/build-cache.js";
-import { buildProjectIndex, buildProjectIndexIncremental, buildGraphDelta } from "../src/indexer/build-index.js";
+import {
+  buildDiscoveredProjectIndex,
+  buildProjectIndex,
+  buildProjectIndexIncremental,
+  buildGraphDelta,
+} from "../src/indexer/build-index.js";
 import type { BuildOptions, BuildReport } from "../src/indexer/types.js";
 import type { Edge } from "../src/types.js";
 import { resolveSpecifierTargets } from "../src/util/resolution/specifier-targets.js";
@@ -79,14 +83,6 @@ describe("incremental-plan dependents", () => {
       ["/proj/ns/pkg/b.py"],
     );
     expect(importers).toEqual(new Set(["/proj/ns_user.py", "/proj/pkg_user.py"]));
-  });
-});
-
-describe("canUseIncrementalDiscoveryFastPath", () => {
-  it("requires a Git repo and no --cache-strict", () => {
-    expect(canUseIncrementalDiscoveryFastPath(true, undefined)).toBe(true);
-    expect(canUseIncrementalDiscoveryFastPath(false, undefined)).toBe(false);
-    expect(canUseIncrementalDiscoveryFastPath(true, true)).toBe(false);
   });
 });
 
@@ -431,15 +427,7 @@ describe("resolveIncrementalFileList", () => {
         const context = projectFilesModule.createProjectDiscoveryContext(root);
         const plan = await resolveIncrementalFilePlan(root, options, context);
         if (!plan) throw new Error("expected a reusable file plan");
-        return buildProjectIndexIncremental(root, {
-          ...options,
-          files: plan.files,
-          filesAreProjectScope: true,
-          discoveryContext: context,
-          reconciledManifestUpdatedAt: plan.manifestUpdatedAt,
-          reconciledWorkingTreeDiffFiles: plan.workingTreeDiffFiles,
-          reconciledUntrackedFiles: plan.untrackedFiles,
-        });
+        return buildDiscoveredProjectIndex(root, { ...options, discoveryContext: context }, { incrementalPlan: plan });
       };
       try {
         git(root, ["init", "-q"]);
@@ -567,15 +555,11 @@ describe("resolveIncrementalFileList", () => {
         expect(relative(plan.files)).toEqual(["src/main.ts", "src/nested/restored.ts"]);
         expect(relative(plan.workingTreeDiffFiles)).toEqual(["src/nested/restored.ts"]);
         expect(scanSpy).not.toHaveBeenCalled();
-        const incremental = await buildProjectIndexIncremental(scanRoot, {
-          ...options,
-          files: plan.files,
-          filesAreProjectScope: true,
-          discoveryContext: context,
-          reconciledManifestUpdatedAt: plan.manifestUpdatedAt,
-          reconciledWorkingTreeDiffFiles: plan.workingTreeDiffFiles,
-          reconciledUntrackedFiles: plan.untrackedFiles,
-        });
+        const incremental = await buildDiscoveredProjectIndex(
+          scanRoot,
+          { ...options, discoveryContext: context },
+          { incrementalPlan: plan },
+        );
         const cold = await buildProjectIndex(scanRoot, { ...options, cache: "off" });
         expect(relative(incremental.byFile.keys())).toEqual(relative(cold.byFile.keys()));
         expect(new Set(incremental.graph.edges)).toEqual(new Set(cold.graph.edges));
@@ -1051,9 +1035,14 @@ describe("incremental discovery parity", () => {
         expect(relativeFiles(await listUntrackedProjectFiles(scanRoot, options.discovery, true))).toEqual(
           includesLink ? ["linked.ts"] : [],
         );
-        expect(relativeFiles((await resolveIncrementalFileList(scanRoot, options)) ?? [])).toEqual(expected);
+        const checkPlan = async (): Promise<void> => {
+          const plan = await resolveIncrementalFileList(scanRoot, options);
+          if (origin === "override") expect(plan).toBeNull();
+          else expect(relativeFiles(plan ?? [])).toEqual(expected);
+        };
+        await checkPlan();
         git(root, ["add", "linked.ts"]);
-        expect(relativeFiles((await resolveIncrementalFileList(scanRoot, options)) ?? [])).toEqual(expected);
+        await checkPlan();
         const delta = await buildGraphDelta(scanRoot, { ...options, gitBase: "HEAD", gitHead: "WORKTREE" });
         expect(delta.changedFiles).toEqual(includesLink ? ["linked.ts"] : []);
         const incremental = await buildProjectIndexIncremental(scanRoot, options);
@@ -1090,14 +1079,16 @@ describe("incremental discovery parity", () => {
       await buildProjectIndex(root, options);
       const explicit = await buildProjectIndexIncremental(root, { ...options, files: [ignored] });
       expect(explicit.byFile.size).toBe(2);
-      await fs.writeFile(ignored, "export const ignored = 2;\n");
-      const updated = await buildProjectIndexIncremental(root, options);
-      expect(updated.byFile.size).toBe(2);
       const manifestPath = manifestPathFor(root);
       const manifest = JSON.parse(await fs.readFile(manifestPath, "utf8")) as {
         buildOptions: { coreAlgorithmEpoch: number };
+        transientFiles?: string[];
       };
+      await fs.writeFile(ignored, "export const ignored = 2;\n");
+      const updated = await buildProjectIndexIncremental(root, options);
+      expect(Array.from(updated.byFile.keys(), (file) => path.basename(file))).toEqual(["source.ts"]);
       manifest.buildOptions.coreAlgorithmEpoch = 0;
+      delete manifest.transientFiles;
       await fs.writeFile(manifestPath, JSON.stringify(manifest));
       expect(await resolveIncrementalFileList(root, options)).toBeNull();
       const repaired = await buildProjectIndexIncremental(root, options);

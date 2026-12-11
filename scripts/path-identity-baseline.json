@@ -1148,14 +1148,6 @@
     {
       "file": "src/indexer/build-index.ts",
       "rule": "raw-path-key",
-      "symbol": "buildProjectIndexIncrementalInProbeCache::<anonymous>",
-      "fingerprint": "05f2a5a77ede4b972fde79a6828e0e6e4dc17b170b9811367f2b033ff59d5165",
-      "expression": "additionalFileSet . has ( file )",
-      "count": 1
-    },
-    {
-      "file": "src/indexer/build-index.ts",
-      "rule": "raw-path-key",
       "symbol": "collectStaleCachedModules",
       "fingerprint": "063479a40ae91754373f3aa4db2e85842c179a2d61e0a3ee748b5af7333ee256",
       "expression": "manifestFiles [ file ]",
@@ -1380,14 +1372,6 @@
     {
       "file": "src/indexer/build-index.ts",
       "rule": "raw-path-key",
-      "symbol": "buildProjectIndexIncrementalInProbeCache",
-      "fingerprint": "4948c30e232b0bb789e2aebda40d922953203dcbfca8153db011ed4cd3723eba",
-      "expression": "deletedTrackedFiles . add ( file )",
-      "count": 1
-    },
-    {
-      "file": "src/indexer/build-index.ts",
-      "rule": "raw-path-key",
       "symbol": "buildIndexFromFileListInProbeCache::<anonymous>",
       "fingerprint": "4f3b835dca0829b36de2d71f0b3d173d1935351e2ab1c816e4a6d81f690d160f",
       "expression": "projectFileExtractions . delete ( file )",
@@ -1519,7 +1503,7 @@
       "symbol": "buildProjectIndexIncrementalInProbeCache",
       "fingerprint": "63c531f15fe74c50f30f3b740dd1f98ae9ed017407ea962a242d528c575a9d9d",
       "expression": "trackedEntries [ file ]",
-      "count": 2
+      "count": 1
     },
     {
       "file": "src/indexer/build-index.ts",
@@ -1775,14 +1759,6 @@
       "symbol": "mergeDeclaredContainers",
       "fingerprint": "98e0e45ce3da8a152e9bc3ebeb611c891f77c96b55b0695179b60a157e021096",
       "expression": "bucket . add ( normalized )",
-      "count": 1
-    },
-    {
-      "file": "src/indexer/build-index.ts",
-      "rule": "raw-path-key",
-      "symbol": "buildProjectIndexIncrementalInProbeCache::<anonymous>",
-      "fingerprint": "9cc2f73f510d024f3f40e7d1767e045561e22f361f2ee582ab70200845080d84",
-      "expression": "previousTransientFileSet . has ( file )",
       "count": 1
     },
     {
@@ -2071,14 +2047,6 @@
       "symbol": "collectStaleCachedModules::markImportersOfDeletedTargets",
       "fingerprint": "dcebc60b800bd3dc71f78d2d255af1cf99a72f1c8a4d3eae80eef4a69e02b5f2",
       "expression": "args . recoverJsonFiles . has ( file )",
-      "count": 1
-    },
-    {
-      "file": "src/indexer/build-index.ts",
-      "rule": "raw-path-key",
-      "symbol": "buildProjectIndexIncrementalInProbeCache",
-      "fingerprint": "de6e033ebe146bf3f82d4dbafb40ae426d8a036b9059cd76ad2eedb63aeedece",
-      "expression": "trackedFiles . delete ( file )",
       "count": 1
     },
     {
@@ -2596,14 +2564,6 @@
     {
       "file": "src/indexer/incremental-plan.ts",
       "rule": "raw-path-key",
-      "symbol": "findExcludedTransientFiles::<anonymous>",
-      "fingerprint": "66122daee0c37c8ca55ca2fa552b7353a73d567255237d50ba1847e9fba20efe",
-      "expression": "unlisted . has ( file )",
-      "count": 1
-    },
-    {
-      "file": "src/indexer/incremental-plan.ts",
-      "rule": "raw-path-key",
       "symbol": "findExistingFiles::<anonymous>",
       "fingerprint": "689f08155a20c55b71d329db7727b6c2135b6cd41fc1d38751d3b1a962b27fa2",
       "expression": "existingDirectories . has ( parentDirectory ( file ) )",
@@ -2831,14 +2791,6 @@
       "symbol": "filterIncrementalDiscoveryCandidates::<anonymous>",
       "fingerprint": "eff7481b9506f1a64093dfa1a2147c203bee69e080b66caa417b7e1269343383",
       "expression": "discoveredFiles . has ( file )",
-      "count": 1
-    },
-    {
-      "file": "src/indexer/incremental-plan.ts",
-      "rule": "raw-path-key",
-      "symbol": "findExcludedTransientFiles::<anonymous>",
-      "fingerprint": "f0672fda45d220aeedbf65a6b9351568226b1eb77e331e3026e0978b6fbd2a19",
-      "expression": "discovered . has ( file )",
       "count": 1
     },
     {

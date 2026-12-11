@@ -12,6 +12,7 @@ import {
 } from "../src/index.js";
 import * as edgeCollector from "../src/graph-edge-collector.js";
 import { clearMemoryCache, closeDiskCacheDatabase, type IndexManifest } from "../src/indexer/build-cache.js";
+import { loadCurrentProjectIndex } from "../src/indexer/load-current-index.js";
 import * as buildWorkers from "../src/indexer/build-workers.js";
 import { edgeKey, toRelativeEdge } from "../src/indexer/shared.js";
 import { normalizePath } from "../src/util/paths.js";
@@ -449,10 +450,8 @@ describe("Graph delta consumer oracle", () => {
           clearMemoryCache();
           const reloaded = await buildProjectIndexIncremental(root, { ...request, cache: "disk" });
           expect(sourceExports(root, reloaded)).toEqual(sourceExports(root, cold));
-          if (delta.requiresFullGraph) {
-            expect(delta).toMatchObject(RELOAD);
-            expect(edgesOf(root, reloaded)).toEqual(expected);
-          }
+          expect(edgesOf(root, reloaded)).toEqual(expected);
+          if (delta.requiresFullGraph) expect(delta).toMatchObject(RELOAD);
         }
         if (!delta.requiresFullGraph) expect(applyDelta(held, delta)).toEqual(expected);
         if (request.cache === "disk") held = expected;
@@ -460,6 +459,286 @@ describe("Graph delta consumer oracle", () => {
       },
     };
   }
+
+  async function expectSessionMembership(
+    root: string,
+    settings: BuildOptions,
+    sites: ProbeSites,
+    policy: "manual" | "check" = "manual",
+    session = createAgentSession({ root, buildOptions: settings, freshness: { policy } }),
+  ): Promise<ProbedAnswers> {
+    clearMemoryCache();
+    const actual = await session.loadProject();
+    const cold = await createAgentSession({
+      root,
+      buildOptions: { ...settings, cache: "off" },
+      freshness: { policy: "manual" },
+    }).loadProject();
+    const relative = (files: readonly string[]) => files.map((file) => normalizePath(path.relative(root, file))).sort();
+    expect(relative(actual.files)).toEqual(relative(cold.files));
+    expect(relative([...actual.fileLookup!.values()])).toEqual(relative(cold.files));
+    expect(edgesOf(root, actual.index)).toEqual(edgesOf(root, cold.index));
+    expect(sourceExports(root, actual.index)).toEqual(sourceExports(root, cold.index));
+    const answers = await probeAnswers(root, actual, sites);
+    expect(answers).toEqual(await probeAnswers(root, cold, sites));
+    return answers;
+  }
+
+  const moduleSites: ProbeSites = {
+    uses: [
+      { file: "main.cpp", line: 2, token: "area" },
+      { file: "neighbor.cpp", line: 2, token: "area" },
+    ],
+    declarations: ["dynamic/shapes.cppm", "other.cppm"].map((file) => ({ file, line: 2, token: "area" })),
+    rename: false,
+  };
+
+  it("follows resolver visibility with a retained transient module", async () => {
+    const target = "dynamic/shapes.cppm";
+    const ignore = "dynamic/.gitignore";
+    const root = await createProject({ ...MODULES, [ignore]: "*\n" }, "untracked");
+    const named = { additionalFiles: [path.join(root, target)] };
+    const caller = await follow(root, SETTINGS, named);
+    const sessionSettings = { ...SETTINGS, cacheDir: await roots.create("dg-membership-session-cache-") };
+    expect(caller.held()).toEqual(sorted([EXTERNAL_EDGE, NEIGHBOR_EDGE]));
+
+    for (const [change, visible] of [
+      [() => fsp.unlink(path.join(root, ignore)), true],
+      [() => writeFiles(root, { [ignore]: "*\n" }), false],
+      [() => writeFiles(root, { [ignore]: "*\n!shapes.cppm\n" }), true],
+    ] as const) {
+      await caller.step(change, named);
+      expect(caller.held()).toEqual(sorted([visible ? FILE_EDGE : EXTERNAL_EDGE, NEIGHBOR_EDGE]));
+      const answers = await expectSessionMembership(root, sessionSettings, moduleSites);
+      expect(answers.gotos).toEqual([visible ? "dynamic/shapes.cppm:2:12" : "not_found", "other.cppm:2:12"]);
+    }
+  });
+
+  it.each(["disk", "memory"] as const)("resolves a revealed caller-only module in a full %s build", async (cache) => {
+    const ignore = "dynamic/.gitignore";
+    const root = await createProject({ ...MODULES, [ignore]: "*\n" }, "untracked");
+    const settings = { ...SETTINGS, cache };
+    const named = { additionalFiles: [path.join(root, "dynamic/shapes.cppm")] };
+    const seed = await buildProjectIndexIncremental(root, { ...settings, ...named });
+    expect(edgesOf(root, seed)).toEqual(sorted([EXTERNAL_EDGE, NEIGHBOR_EDGE]));
+    await fsp.unlink(path.join(root, ignore));
+    if (cache === "disk") clearMemoryCache();
+    const warm =
+      cache === "disk"
+        ? await buildProjectIndex(root, settings)
+        : await buildProjectIndexIncremental(root, { ...settings, ...named });
+    const cold = await buildProjectIndex(root, { ...settings, cache: "off" });
+    expect(edgesOf(root, warm)).toEqual(sorted([FILE_EDGE, NEIGHBOR_EDGE]));
+    expect(edgesOf(root, warm)).toEqual(edgesOf(root, cold));
+    expect(sourceExports(root, warm)).toEqual(sourceExports(root, cold));
+    expect(await probeAnswers(root, await snapshotOf(root, warm), moduleSites)).toEqual(
+      await probeAnswers(root, await snapshotOf(root, cold), moduleSites),
+    );
+  });
+
+  it.each(
+    [".gitignore", ".git/info/exclude"].flatMap((ignore) =>
+      ["reveal-retained", "reveal-dropped", "hide-retained"].map((change) => ({ ignore, change })),
+    ),
+  )("rebuilds transient bindings after $ignore changes ($change)", async ({ ignore, change }) => {
+    const target = "dynamic/shapes.cppm";
+    const root = await createProject(MODULES, "tracked");
+    const named = { additionalFiles: [path.join(root, target)] };
+    const hide = change === "hide-retained";
+    const rule = `/${target}\n`;
+    if (!hide) await writeFiles(root, { [ignore]: rule });
+    const seed = await buildProjectIndexIncremental(root, { ...SETTINGS, ...named });
+    expect(edgesOf(root, seed)).toEqual(sorted([hide ? FILE_EDGE : EXTERNAL_EDGE, NEIGHBOR_EDGE]));
+
+    await writeFiles(root, { [ignore]: hide ? rule : "" });
+    const options = change === "reveal-dropped" ? SETTINGS : { ...SETTINGS, ...named };
+    const cold = await buildProjectIndexIncremental(root, { ...options, cache: "off" });
+    const expected = await probeAnswers(root, await snapshotOf(root, cold), moduleSites);
+    expect(expected.gotos).toEqual([hide ? "not_found" : "dynamic/shapes.cppm:2:12", "other.cppm:2:12"]);
+    expect(expected.references).toEqual([
+      {
+        coverage: "complete",
+        sites: hide ? ["dynamic/shapes.cppm:2:12"] : ["dynamic/shapes.cppm:2:12", "main.cpp:2:22", "main.cpp:2:31"],
+      },
+      { coverage: "complete", sites: ["neighbor.cpp:2:25", "other.cppm:2:12"] },
+    ]);
+
+    for (const reopen of [false, true]) {
+      closeDiskCacheDatabase(root, options);
+      clearMemoryCache();
+      const report: BuildReport = { timings: {} };
+      const warm = await buildProjectIndexIncremental(root, { ...options, report });
+      if (!reopen) expect(report.manifest?.reason).toBe("configChanged");
+      expect(edgesOf(root, warm)).toEqual(sorted([hide ? EXTERNAL_EDGE : FILE_EDGE, NEIGHBOR_EDGE]));
+      expect(await probeAnswers(root, await snapshotOf(root, warm), moduleSites)).toEqual(expected);
+    }
+    if (change === "reveal-dropped") {
+      expect(await expectSessionMembership(root, SETTINGS, moduleSites)).toEqual(expected);
+    }
+  });
+
+  it.each([
+    { discovery: "tracked", policy: "manual", cacheStrict: false, listBeforeEdit: false },
+    { discovery: "tracked", policy: "check", cacheStrict: false, listBeforeEdit: true },
+    { discovery: "untracked", policy: "check", cacheStrict: true, listBeforeEdit: false },
+    { discovery: "untracked", policy: "check", cacheStrict: false, listBeforeEdit: true },
+    { discovery: "untracked", policy: "check", cacheStrict: true, listBeforeEdit: true },
+  ] as const)(
+    "publishes accepted session membership ($discovery, $policy, strict: $cacheStrict, listed: $listBeforeEdit)",
+    async ({ discovery, policy, cacheStrict, listBeforeEdit }) => {
+      const root = await createProject(MODULES, discovery);
+      const settings = { ...SETTINGS, cacheStrict };
+      await expectSessionMembership(root, settings, moduleSites, policy);
+      const session = createAgentSession({ root, buildOptions: settings, freshness: { policy } });
+      if (listBeforeEdit) {
+        expect((await session.listFiles?.())?.map((file) => path.basename(file))).toContain("shapes.cppm");
+      }
+
+      const ignore = discovery === "tracked" ? ".git/info/exclude" : "dynamic/.gitignore";
+      await writeFiles(root, { [ignore]: discovery === "tracked" ? "/dynamic/shapes.cppm\n" : "*\n" });
+      const hidden = await expectSessionMembership(root, settings, moduleSites, policy, session);
+      expect(hidden.gotos).toEqual(["not_found", "other.cppm:2:12"]);
+      expect(hidden.references).toEqual([
+        "not_found",
+        { coverage: "complete", sites: ["neighbor.cpp:2:25", "other.cppm:2:12"] },
+      ]);
+      await writeFiles(root, { [ignore]: "!shapes.cppm\n" });
+      const revealed = await expectSessionMembership(root, settings, moduleSites, policy);
+      expect(revealed.gotos).toEqual(["dynamic/shapes.cppm:2:12", "other.cppm:2:12"]);
+    },
+  );
+
+  it.each([".git/info/exclude", ".gitignore"] as const)(
+    "lists tracked files after a bare %s change",
+    async (ignore) => {
+      const root = await createProject(MODULES, "tracked");
+      await buildProjectIndexIncremental(root, SETTINGS);
+      const relative = (files: readonly string[]) =>
+        files.map((file) => normalizePath(path.relative(root, file))).sort();
+      for (const [pattern, expected] of [
+        ["/dynamic/shapes.cppm\n", ["main.cpp", "neighbor.cpp", "other.cppm"]],
+        ["", ["dynamic/shapes.cppm", "main.cpp", "neighbor.cpp", "other.cppm"]],
+      ] as const) {
+        await writeFiles(root, { [ignore]: pattern });
+        const session = createAgentSession({ root, buildOptions: SETTINGS });
+        const cold = await createAgentSession({ root, buildOptions: { ...SETTINGS, cache: "off" } }).listFiles!();
+        expect(relative(await session.listFiles!())).toEqual(expected);
+        expect(relative(await session.discoverFiles!())).toEqual(relative(cold));
+      }
+    },
+  );
+
+  it("discovers an unnamed file and both of its edits below a Git-ignored scan root", async () => {
+    const outer = await createProject({ "README.md": "seed\n" }, "tracked");
+    const root = path.join(outer, "scope");
+    await writeFiles(outer, {
+      ".git/info/exclude": "/scope/\n",
+      "scope/main.ts": 'import { latest } from "./added";\nexport const value = latest();\n',
+      "scope/decoy.ts": "export function latest() { return 0; }\n",
+    });
+    const caller = await follow(root);
+    const sites: ProbeSites = {
+      uses: [{ file: "main.ts", line: 2, token: "latest" }],
+      declarations: ["added.ts", "decoy.ts"].map((file) => ({ file, line: 1, token: "latest" })),
+      rename: false,
+    };
+    expect(caller.held()).toEqual([{ from: "main.ts", to: { type: "external", name: "./added" }, raw: "./added" }]);
+    for (const [generation, marker] of ["first", "secondExport", "thirdLongerExport"].entries()) {
+      await caller.step(() =>
+        writeFiles(root, {
+          "added.ts": `export function latest() { return ${generation + 1}; }\nexport const ${marker} = true;\n`,
+        }),
+      );
+      expect(caller.held()).toEqual([{ from: "main.ts", to: { type: "file", path: "added.ts" }, raw: "./added" }]);
+      const answers = await expectSessionMembership(root, SETTINGS, sites);
+      expect(answers.gotos).toEqual(["added.ts:1:17"]);
+      expect(answers.references).toEqual([
+        { coverage: "complete", sites: ["added.ts:1:17", "main.ts:1:10", "main.ts:2:22"] },
+        { coverage: "complete", sites: ["decoy.ts:1:17"] },
+      ]);
+    }
+  });
+
+  it("reloads an AngularJS directive when a controller is revealed below a Git-ignored root", async () => {
+    const outer = await createProject({ "README.md": "seed\n" }, "tracked");
+    const root = path.join(outer, "scope");
+    await writeFiles(outer, {
+      ".git/info/exclude": "/scope/\n",
+      "scope/directive.ts":
+        "angular.module('admin').directive('card', function() { return { controller: 'UserCtrl' }; });\n",
+      "scope/controller.disabled": "angular.module('admin').controller('UserCtrl', function UserCtrl() {});\n",
+      "scope/decoy.ts": "import 'decoy';\n",
+    });
+    const caller = await follow(root);
+    const decoy: Edge = { from: "decoy.ts", to: { type: "external", name: "decoy" }, raw: "decoy" };
+    expect(caller.held()).toEqual(
+      sorted([{ from: "directive.ts", to: { type: "external", name: "UserCtrl" }, raw: "UserCtrl" }, decoy]),
+    );
+    const delta = await caller.step(() => moveFile(root, "controller.disabled", "controller.ts"));
+    expect(delta).toMatchObject(RELOAD);
+    expect(caller.held()).toEqual(
+      sorted([{ from: "directive.ts", to: { type: "file", path: "controller.ts" }, raw: "UserCtrl" }, decoy]),
+    );
+    await expectSessionMembership(root, SETTINGS, { uses: [], declarations: [], rename: false });
+  });
+
+  it.each(["missing", "warm"] as const)(
+    "keeps exact disk scopes separate from the %s project cache",
+    async (baseline) => {
+      const root = await createProject(
+        {
+          "probe/main.ts": 'import { extra } from "./extra";\nexport const use = extra();\n',
+          "probe/extra.ts": "export function extra() { return 1; }\n",
+          "near.ts": "export function extra() { return 2; }\n",
+        },
+        "tracked",
+      );
+      const sites: ProbeSites = {
+        uses: [{ file: "probe/main.ts", line: 2, token: "extra" }],
+        declarations: ["probe/extra.ts", "near.ts"].map((file) => ({ file, line: 1, token: "extra" })),
+        rename: false,
+      };
+      if (baseline === "warm") await buildProjectIndexIncremental(root, SETTINGS);
+      const saved = async (file: string) => {
+        try {
+          return await fsp.readFile(path.join(path.dirname(manifestPathFor(root)), file), "utf8");
+        } catch (error) {
+          if (error instanceof Error && "code" in error && error.code === "ENOENT") return undefined;
+          throw error;
+        }
+      };
+      const manifest = await saved("manifest.json");
+      const snapshot = await saved("project-index-snapshot.json");
+      const held = baseline === "warm" ? await coldEdges(root, SETTINGS) : [];
+      for (const files of [[], [path.join(root, "probe/main.ts")]]) {
+        clearMemoryCache();
+        const scope = { kind: "resolved-files", files } as const;
+        const actual = await loadCurrentProjectIndex({ root, scope, options: SETTINGS });
+        const cold = await loadCurrentProjectIndex({ root, scope, options: { ...SETTINGS, cache: "off" } });
+        const answers = await probeAnswers(root, await snapshotOf(root, actual), sites);
+        expect(answers).toEqual(await probeAnswers(root, await snapshotOf(root, cold), sites));
+        expect(answers.gotos).toEqual(["not_found"]);
+        expect(filesOf(root, actual)).toEqual(files.length ? ["probe/main.ts"] : []);
+        expect(edgesOf(root, actual)).toEqual(edgesOf(root, cold));
+        expect(sourceExports(root, actual)).toEqual(sourceExports(root, cold));
+        const delta = await buildGraphDelta(root, { ...SETTINGS, files, filesAreProjectScope: true });
+        if (delta.requiresFullGraph) expect(delta).toMatchObject(RELOAD);
+        else expect(applyDelta(held, delta)).toEqual(edgesOf(root, cold));
+        expect(await saved("manifest.json")).toBe(manifest);
+        expect(await saved("project-index-snapshot.json")).toBe(snapshot);
+      }
+      const report: BuildReport = { timings: {} };
+      const reopened = createAgentSession({
+        root,
+        buildOptions: { ...SETTINGS, report },
+        freshness: { policy: "manual" },
+      });
+      expect((await expectSessionMembership(root, SETTINGS, sites, "manual", reopened)).gotos).toEqual([
+        "probe/extra.ts:1:17",
+      ]);
+      if (baseline === "warm") expect(report.files?.parsed).toBe(0);
+    },
+  );
 
   const unchanged = (): Promise<void> => Promise.resolve();
   const fileEdge = (from: string, target: string, raw: string): Edge => ({

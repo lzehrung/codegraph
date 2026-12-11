@@ -355,8 +355,8 @@ describe("MCP cold start", () => {
     const root = await createProject("cg-mcp-ready-retry-");
     const started = Promise.withResolvers<void>();
     const release = Promise.withResolvers<void>();
-    const build = indexerBuild.buildProjectIndexIncremental;
-    const buildSpy = vi.spyOn(indexerBuild, "buildProjectIndexIncremental").mockImplementation(async (...args) => {
+    const build = indexerBuild.buildDiscoveredProjectIndex;
+    const buildSpy = vi.spyOn(indexerBuild, "buildDiscoveredProjectIndex").mockImplementation(async (...args) => {
       started.resolve();
       await release.promise;
       return await build(...args);
@@ -392,8 +392,8 @@ describe("MCP cold start", () => {
     const userProgress = vi.fn();
     const started = Promise.withResolvers<void>();
     const release = Promise.withResolvers<void>();
-    const build = indexerBuild.buildProjectIndexIncremental;
-    vi.spyOn(indexerBuild, "buildProjectIndexIncremental").mockImplementation(async (projectRoot, options) => {
+    const build = indexerBuild.buildDiscoveredProjectIndex;
+    vi.spyOn(indexerBuild, "buildDiscoveredProjectIndex").mockImplementation(async (projectRoot, options, plan) => {
       options?.onProgress?.({
         type: "progress",
         phase: "update",
@@ -405,7 +405,7 @@ describe("MCP cold start", () => {
       });
       started.resolve();
       await release.promise;
-      return await build(projectRoot, options);
+      return await build(projectRoot, options, plan);
     });
     const resources = createCodegraphMcpResources({
       root,
@@ -435,8 +435,8 @@ describe("MCP cold start", () => {
     const root = await createProject("cg-mcp-ready-shared-");
     const started = Promise.withResolvers<void>();
     const release = Promise.withResolvers<void>();
-    const build = indexerBuild.buildProjectIndexIncremental;
-    const buildSpy = vi.spyOn(indexerBuild, "buildProjectIndexIncremental").mockImplementation(async (...args) => {
+    const build = indexerBuild.buildDiscoveredProjectIndex;
+    const buildSpy = vi.spyOn(indexerBuild, "buildDiscoveredProjectIndex").mockImplementation(async (...args) => {
       started.resolve();
       await release.promise;
       return await build(...args);
@@ -960,9 +960,9 @@ describe("MCP calls and a session that is replaced while they wait", () => {
     const duplicatesGate = Promise.withResolvers<void>();
     const rebuildRequested = Promise.withResolvers<void>();
     const rebuildGate = Promise.withResolvers<void>();
-    const build = indexerBuild.buildProjectIndexIncremental;
+    const build = indexerBuild.buildDiscoveredProjectIndex;
     let builds = 0;
-    vi.spyOn(indexerBuild, "buildProjectIndexIncremental").mockImplementation(async (...args) => {
+    vi.spyOn(indexerBuild, "buildDiscoveredProjectIndex").mockImplementation(async (...args) => {
       builds += 1;
       events.push(`build:${builds}`);
       if (builds === 2) {
@@ -1122,7 +1122,7 @@ describe("MCP calls and a session that is replaced while they wait", () => {
       warmup: [],
       progress: createMcpBuildProgress(),
     });
-    const builds = vi.spyOn(indexerBuild, "buildProjectIndexIncremental");
+    const builds = vi.spyOn(indexerBuild, "buildDiscoveredProjectIndex");
     const prepare = duplicatesModule.prepareDuplicateAnalysis;
     // Every analysis ends with one more edit, which the file watcher of a server reports to the session as well.
     vi.spyOn(duplicatesModule, "prepareDuplicateAnalysis").mockImplementation(async (...args) => {
