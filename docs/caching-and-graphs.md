@@ -72,6 +72,7 @@ An update build (a `disk` build with the **full** check in [Cache by command](#c
 | An artifact's format version                                                                                                                                                                                                                                                                                       | Rebuilds that artifact.                                                                                                             |
 
 - Without Git, every update lists the project again and checks the signature of every file.
+- Adding the first source under a TypeScript config or deleting the last one does not by itself require the next update to rebuild the project. An edit to effective resolver inputs still invalidates affected cache data.
 - With Git and without `--cache-strict`, an update that finds no change in Git's diff, the untracked files, or the files reached through symlinks serves the [project snapshot](#project-snapshot-and-bloom-filters) without reading tracked files. [How it works](./how-it-works.md#cache-and-session-behavior) lists the changes that Git does not report and their limits.
 - With `--resolve-node-modules`, more than 4,096 `node_modules` directories or 10,000 installed package manifests make every update rebuild the manifest.
 

@@ -152,12 +152,7 @@ import {
   type MemoryJsonCandidates,
 } from "./build-cache/json-candidates.js";
 import { memoryCachedBloomFilter, rememberMemoryBloomFilter } from "./build-cache/module-cache.js";
-import {
-  computeResolverEnvironmentFingerprint,
-  emptyResolverConfigInputs,
-  recordAddedFileConfigInputs,
-  resolverConfigInputsOf,
-} from "./build-cache/resolver-environment.js";
+import { readResolverEnvironment, updateResolverConfigScope } from "./build-cache/resolver-environment.js";
 import {
   createScopeManifests,
   differsOnlyInScopeManifests,
@@ -2246,24 +2241,20 @@ async function buildIndexFromFileListInProbeCache(
   const languageExtensionsChanged = manifestOptionDiffs.includes("languageExtensions");
   const implementationChanged = manifestOptionDiffs.includes("implementation");
   const workspaceConfig = await loadWorkspaceConfig(projectRoot);
-  let resolverEnvironmentFingerprint: string | null | undefined;
-  let resolverEnvironmentMatchesManifest = true;
-  const resolverConfigInputs = emptyResolverConfigInputs();
-  if (cacheEnabled) {
-    resolverEnvironmentFingerprint = await computeResolverEnvironmentFingerprint(
-      projectRoot,
-      normalizedFiles,
-      opts ?? {},
-      workspaceConfig,
-      helperOpts?.discoveryContext,
-      resolverConfigInputs,
-    );
-    if (useManifest) {
-      resolverEnvironmentMatchesManifest =
-        resolverEnvironmentFingerprint !== null &&
-        manifest?.resolverEnvironmentFingerprint === resolverEnvironmentFingerprint;
-    }
-  }
+  const resolverEnvironment = cacheEnabled
+    ? await readResolverEnvironment(
+        projectRoot,
+        normalizedFiles,
+        opts ?? {},
+        workspaceConfig,
+        helperOpts?.discoveryContext,
+      )
+    : undefined;
+  const resolverEnvironmentFingerprint = resolverEnvironment?.fingerprint;
+  const resolverConfigInputs = resolverEnvironment?.configInputs;
+  const resolverEnvironmentMatchesManifest =
+    resolverEnvironmentFingerprint !== null &&
+    manifest?.resolverEnvironmentFingerprint === resolverEnvironmentFingerprint;
   if (timings && useManifest && !graphDelta) {
     timings.manifestMs = Math.round(performance.now() - manifestStart);
   }
@@ -3127,7 +3118,7 @@ async function buildIndexFromFileListInProbeCache(
       ...(helperOpts?.discoveryContext ? { discoveryContext: helperOpts.discoveryContext } : {}),
       buildReport: report,
       manifestEntries: indexManifestEntries,
-      resolverConfigInputs: resolverConfigInputsOf(resolverConfigInputs),
+      resolverConfigInputs,
     });
     if (timings) {
       const elapsed = Math.round(performance.now() - finalizeStartedAt);
@@ -3149,7 +3140,7 @@ async function buildIndexFromFileListInProbeCache(
             index,
             manifestEntries,
             projectRoot,
-            resolverConfigInputsOf(resolverConfigInputs)?.signature,
+            resolverConfigInputs?.signature,
           );
           return writeProjectIndexSnapshot(
             projectRoot,
@@ -3593,26 +3584,14 @@ async function buildProjectIndexIncrementalInProbeCache(
     recordConfigHashResult(manifestReport, currentConfigHashResult, opts?.logLevel);
     const configChanged = configHashChanged(manifest, currentConfigHashResult);
     const workspaceConfig = manifest ? await loadWorkspaceConfig(projectRoot) : undefined;
-    let resolverEnvironmentFingerprint: string | null | undefined;
-    let resolverEnvironmentMatchesManifest = true;
-    const resolverConfigInputs = emptyResolverConfigInputs();
-    if (manifest) {
-      resolverEnvironmentFingerprint = await computeResolverEnvironmentFingerprint(
-        projectRoot,
-        Object.keys(manifest.files),
-        opts,
-        workspaceConfig,
-        discoveryContext,
-        resolverConfigInputs,
-      );
-      resolverEnvironmentMatchesManifest =
-        resolverEnvironmentFingerprint !== null &&
-        manifest.resolverEnvironmentFingerprint === resolverEnvironmentFingerprint;
-    }
-    // The signature of the configs the manifest's files reach, which the previous build signed its snapshot with. The
-    // files an update adds can move the signature on (`recordAddedFileConfigInputs`); the snapshot that the update
-    // validates is the previous one, and it is checked against this one.
-    const manifestConfigSignature = resolverConfigInputsOf(resolverConfigInputs)?.signature;
+    const resolverEnvironment = manifest
+      ? await readResolverEnvironment(projectRoot, Object.keys(manifest.files), opts, workspaceConfig, discoveryContext)
+      : undefined;
+    const previousFingerprint = resolverEnvironment?.fingerprint;
+    const resolverEnvironmentMatchesManifest =
+      previousFingerprint !== null && manifest?.resolverEnvironmentFingerprint === previousFingerprint;
+    // Snapshot reads validate the previous generation, even when this update changes which configs have readers.
+    const manifestConfigSignature = resolverEnvironment?.configInputs?.signature;
     const previousJsonCandidates = validateJsonCandidates(manifest?.jsonCandidates);
     const requiresFullRebuild = optionDiffs.some(
       (diff) =>
@@ -3627,6 +3606,7 @@ async function buildProjectIndexIncrementalInProbeCache(
     const needsGraphProof = graphDelta && !isProjectEdgeDigest(manifest?.projectEdgesDigest);
     if (
       !manifest ||
+      !resolverEnvironment ||
       !previousJsonCandidates ||
       graphOptionsChanged ||
       configChanged ||
@@ -4086,6 +4066,9 @@ async function buildProjectIndexIncrementalInProbeCache(
     if (fileReport) fileReport.total = allFiles.size;
     const dependentFilesOfDeletedTracked = collectDeletedTrackedFileDependents(trackedEntries, deletedTrackedFiles);
     if (allFiles.size === 0) {
+      const { fingerprint } = deletedTrackedFiles.size
+        ? await updateResolverConfigScope(resolverEnvironment, projectRoot, [], deletedTrackedFiles, opts)
+        : resolverEnvironment;
       completeCheckProgress(0);
       const manifestWritten = await timeIndexBuildPhase({
         opts,
@@ -4100,7 +4083,7 @@ async function buildProjectIndexIncrementalInProbeCache(
             projectRoot,
             opts,
             graphOptions,
-            ...(resolverEnvironmentFingerprint ? { resolverEnvironmentFingerprint } : {}),
+            ...(fingerprint ? { resolverEnvironmentFingerprint: fingerprint } : {}),
             files: {},
             projectEdgesDigest: EMPTY_PROJECT_EDGE_DIGEST,
             timings,
@@ -4187,13 +4170,13 @@ async function buildProjectIndexIncrementalInProbeCache(
         opts,
         manifestEntryMap,
         report,
-        resolverConfigInputsOf(resolverConfigInputs)?.signature,
-        resolverEnvironmentFingerprint,
+        manifestConfigSignature,
+        previousFingerprint,
       );
       if (!snapshotLoad) return null;
 
       const snapshot = snapshotLoad.index;
-      const configInputs = resolverConfigInputsOf(resolverConfigInputs);
+      const configInputs = resolverEnvironment.configInputs;
       if (configInputs) snapshot.resolverConfigInputs = configInputs;
       // The early Git fast path does not stat tracked files. Its persisted mtime:size
       // values can therefore be stale after a byte-identical rewrite; lifecycle must
@@ -4334,11 +4317,11 @@ async function buildProjectIndexIncrementalInProbeCache(
       for (const file of deletedTrackedFiles) {
         if (isScopeManifest(file)) scopeManifestChanges.push({ file, presenceChanged: true });
       }
-      // The config inputs above began from the files the manifest lists. A file added below another directory resolves
-      // through that directory's own config, which the read set has to name before it is published and signed.
-      if (addedFiles.length) {
-        await recordAddedFileConfigInputs(resolverConfigInputs, projectRoot, addedFiles, opts);
-      }
+      // Publish the fingerprint and read set for the accepted listing, not the previous manifest's listing.
+      const { fingerprint: resolverEnvironmentFingerprint, configInputs: resolverConfigInputs } =
+        addedFiles.length || deletedTrackedFiles.size
+          ? await updateResolverConfigScope(resolverEnvironment, projectRoot, addedFiles, deletedTrackedFiles, opts)
+          : resolverEnvironment;
       const reverseDeps = buildTrackedFileReverseDependencies(trackedEntries);
       // Dependents rebuilt only because a file they depend on changed: their own source may be unchanged.
       const dependentsToPrime = new Set<string>();
@@ -4404,7 +4387,7 @@ async function buildProjectIndexIncrementalInProbeCache(
             opts,
             fileSignatures,
             report,
-            resolverEnvironmentFingerprint,
+            previousFingerprint,
             unsignedSnapshotImporters,
           )
         : null;
@@ -4420,7 +4403,7 @@ async function buildProjectIndexIncrementalInProbeCache(
             const key = fileIdentityKey(file);
             const sigInfo = fileSignatures.get(file)!;
             const reusable =
-              snapshotModules?.get(key) ??
+              snapshotModules?.modules.get(key) ??
               (cacheEnabled
                 ? tryLoadFromCache(
                     projectRoot,
@@ -4441,7 +4424,7 @@ async function buildProjectIndexIncrementalInProbeCache(
         }
         const sigInfo = fileSignatures.get(file)!;
         let cached: ModuleIndex | null = null;
-        const snapshotMod = snapshotModules?.get(fileIdentityKey(file));
+        const snapshotMod = snapshotModules?.modules.get(fileIdentityKey(file));
         if (snapshotMod) {
           cached = snapshotMod;
         } else if (cacheEnabled) {
@@ -5018,7 +5001,7 @@ async function buildProjectIndexIncrementalInProbeCache(
           }),
         ),
         buildReport: report,
-        resolverConfigInputs: resolverConfigInputsOf(resolverConfigInputs),
+        resolverConfigInputs,
       });
       await timeIndexBuildPhase({
         opts,
@@ -5034,8 +5017,9 @@ async function buildProjectIndexIncrementalInProbeCache(
             index,
             manifestEntries,
             projectRoot,
-            resolverConfigInputsOf(resolverConfigInputs)?.signature,
+            resolverConfigInputs?.signature,
           );
+          const rowKeyOf = snapshotModules?.rowKeyOf;
           return writeProjectIndexSnapshot(
             projectRoot,
             opts,
@@ -5043,6 +5027,13 @@ async function buildProjectIndexIncrementalInProbeCache(
             filesSignature,
             unlistedPythonBindings,
             resolverEnvironmentFingerprint,
+            rowKeyOf
+              ? (file) => {
+                  const key = fileIdentityKey(file);
+                  if (!extractedFiles.has(key)) return rowKeyOf(key);
+                  return undefined;
+                }
+              : undefined,
           );
         },
       });

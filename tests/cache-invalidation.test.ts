@@ -689,7 +689,7 @@ describe("Cache invalidation and strict hashing", () => {
         ],
       ]),
     );
-    expect(unchangedSnapshotModules?.has(fileIdentityKey(utilFile))).toBe(true);
+    expect(unchangedSnapshotModules?.modules.has(fileIdentityKey(utilFile))).toBe(true);
 
     // Simulate the reported collision directly (independent of filesystem mtime-write precision):
     // the OS reports the exact same `mtime:size` `sig` string as before, but the real content
@@ -705,7 +705,7 @@ describe("Cache invalidation and strict hashing", () => {
       { cache: "disk", cacheStrict: false },
       new Map([[fileIdentityKey(utilFile), collidingSignature]]),
     );
-    expect(snapshotModules?.has(fileIdentityKey(utilFile))).toBe(false);
+    expect(snapshotModules?.modules.has(fileIdentityKey(utilFile))).toBe(false);
 
     const persistedBloomFilters = await buildCache.tryLoadPersistedBloomFilters(root, {
       cache: "disk",
@@ -732,7 +732,7 @@ describe("Cache invalidation and strict hashing", () => {
       { cache: "disk", cacheStrict: false },
       new Map([[utilPath, currentSignature]]),
     );
-    expect(snapshotModules?.has(fileIdentityKey(utilFile))).toBe(true);
+    expect(snapshotModules?.modules.has(fileIdentityKey(utilFile))).toBe(true);
   });
 
   it("preserves content-hash cacheSig for changed files' manifestEntries after an incremental build", async () => {
@@ -3527,15 +3527,15 @@ describe("Cache invalidation and strict hashing", () => {
     try {
       const first = await buildCache.tryLoadProjectSnapshotModules(root, { cache: "disk" }, signatures);
       expect(() => {
-        first?.get(fileIdentityKey(filePath))?.locals.splice(0);
+        first?.modules.get(fileIdentityKey(filePath))?.locals.splice(0);
       }).toThrow(TypeError);
       const decompressCallsAfterFirst = decompressSpy.mock.calls.length;
       expect(decompressCallsAfterFirst).toBeGreaterThan(0);
       const second = await buildCache.tryLoadProjectSnapshotModules(root, { cache: "disk" }, signatures);
 
-      expect(second?.get(fileIdentityKey(filePath))?.locals.some((local) => local.localName === "moduleMemo")).toBe(
-        true,
-      );
+      expect(
+        second?.modules.get(fileIdentityKey(filePath))?.locals.some((local) => local.localName === "moduleMemo"),
+      ).toBe(true);
       expect(decompressSpy.mock.calls.length).toBe(decompressCallsAfterFirst);
       expect(cloneSpy).not.toHaveBeenCalled();
     } finally {
@@ -5180,7 +5180,7 @@ describe("Cache invalidation and strict hashing", () => {
   it("skips resolver environment fingerprinting when disk caching is off", async () => {
     const root = await mkTmpDir("dg-node-modules-no-cache-");
     const entryFile = path.join(root, "entry.ts");
-    const fingerprint = vi.spyOn(resolverEnvironment, "computeResolverEnvironmentFingerprint");
+    const fingerprint = vi.spyOn(resolverEnvironment, "readResolverEnvironment");
     try {
       await fsp.writeFile(entryFile, 'import { value } from "example-package";\nexport { value };\n', "utf8");
       await buildProjectIndex(root, { cache: "disk", threads: 1, graph: { resolveNodeModules: true } });
@@ -5199,7 +5199,7 @@ describe("Cache invalidation and strict hashing", () => {
   it("skips the incremental resolver scan before a missing-manifest fallback", async () => {
     const root = await mkTmpDir("dg-node-modules-missing-manifest-");
     const entryFile = path.join(root, "entry.ts");
-    const fingerprint = vi.spyOn(resolverEnvironment, "computeResolverEnvironmentFingerprint");
+    const fingerprint = vi.spyOn(resolverEnvironment, "readResolverEnvironment");
     try {
       await fsp.writeFile(entryFile, 'import { value } from "example-package";\nexport { value };\n', "utf8");
       await buildProjectIndex(root, { cache: "disk", threads: 1, graph: { resolveNodeModules: true } });
@@ -5222,13 +5222,8 @@ describe("Cache invalidation and strict hashing", () => {
     );
 
     await expect(
-      resolverEnvironment.computeResolverEnvironmentFingerprint(
-        root,
-        files,
-        { graph: { resolveNodeModules: true } },
-        undefined,
-      ),
-    ).resolves.toBeNull();
+      resolverEnvironment.readResolverEnvironment(root, files, { graph: { resolveNodeModules: true } }, undefined),
+    ).resolves.toMatchObject({ fingerprint: null });
   });
 
   it("bounds resolver fingerprint reads for oversized lockfiles", async () => {
@@ -5264,13 +5259,13 @@ describe("Cache invalidation and strict hashing", () => {
       await fsp.mkdir(path.join(root, "node_modules"), { recursive: true });
       await fsp.writeFile(lockPath, oversizedLock);
 
-      const first = await resolverEnvironment.computeResolverEnvironmentFingerprint(
+      const { fingerprint: first } = await resolverEnvironment.readResolverEnvironment(
         root,
         [],
         { graph: { resolveNodeModules: true } },
         undefined,
       );
-      const second = await resolverEnvironment.computeResolverEnvironmentFingerprint(
+      const { fingerprint: second } = await resolverEnvironment.readResolverEnvironment(
         root,
         [],
         { graph: { resolveNodeModules: true } },
@@ -5314,18 +5309,8 @@ describe("Cache invalidation and strict hashing", () => {
       await fsp.mkdir(path.join(root, "node_modules"), { recursive: true });
       await fsp.writeFile(lockPath, Buffer.alloc(bytes, 0x61));
 
-      await resolverEnvironment.computeResolverEnvironmentFingerprint(
-        root,
-        [],
-        { graph: { resolveNodeModules: true } },
-        undefined,
-      );
-      await resolverEnvironment.computeResolverEnvironmentFingerprint(
-        root,
-        [],
-        { graph: { resolveNodeModules: true } },
-        undefined,
-      );
+      await resolverEnvironment.readResolverEnvironment(root, [], { graph: { resolveNodeModules: true } }, undefined);
+      await resolverEnvironment.readResolverEnvironment(root, [], { graph: { resolveNodeModules: true } }, undefined);
 
       expect(readLengths).toEqual([bytes, bytes]);
     } finally {

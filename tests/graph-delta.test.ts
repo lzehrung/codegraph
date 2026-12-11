@@ -1106,6 +1106,22 @@ describe("Graph delta consumer oracle", () => {
     });
   });
 
+  it("reloads when a staged C++ module changes an importer outside the selected Git range", async () => {
+    const { "dynamic/shapes.cppm": module, ...sources } = MODULES;
+    const root = await createProject(sources, "tracked");
+    const caller = await follow(root);
+    expect(caller.held()).toEqual(sorted([EXTERNAL_EDGE, NEIGHBOR_EDGE]));
+    const delta = await caller.step(
+      async () => {
+        await writeFiles(root, { "dynamic/shapes.cppm": module });
+        runGit(root, ["add", "dynamic/shapes.cppm"]);
+      },
+      { gitBase: "HEAD", gitHead: "WORKTREE" },
+    );
+    expect(delta).toStrictEqual({ changedFiles: ["dynamic/shapes.cppm"], ...RELOAD });
+    expect(caller.held()).toEqual(sorted([FILE_EDGE, NEIGHBOR_EDGE]));
+  });
+
   it("patches a C++ module that goes from caller-only to discovered without editing its bytes", async () => {
     const root = await createProject({ ...MODULES, "dynamic/.gitignore": "*\n" }, "untracked");
     const caller = await follow(root, SETTINGS, { additionalFiles: [path.join(root, "dynamic/shapes.cppm")] });
@@ -1342,6 +1358,27 @@ describe("Graph delta consumer oracle", () => {
     expect(delta.removed).toContainEqual(edge);
     expect(delta.requiresFullGraph).toBeUndefined();
     expect(caller.held()).not.toContainEqual(edge);
+  });
+
+  it("patches a retained SQL reader when a discovery option hides and reveals its table", async () => {
+    const root = await createProject(
+      {
+        "schema/table.sql": "CREATE TABLE item (id INT);\n",
+        "query.sql": "CREATE VIEW all_items AS SELECT id FROM item;\n",
+      },
+      "no git",
+    );
+    const caller = await follow(root);
+    const edge = fileEdge("query.sql", "schema/table.sql", "sql:reads_from:item");
+    const changedFiles = ["query.sql", "schema/table.sql"];
+    expect(caller.held()).toContainEqual(edge);
+    expect(await caller.step(unchanged, { discovery: { ignoreGlobs: ["schema/**"] } })).toStrictEqual({
+      changedFiles,
+      added: [],
+      removed: [edge],
+    });
+    expect(caller.held()).not.toContainEqual(edge);
+    expect(await caller.step(unchanged)).toStrictEqual({ changedFiles, added: [edge], removed: [] });
   });
 
   it.for(["repository", "subdirectory"] as const)(

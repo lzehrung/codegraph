@@ -1,0 +1,1 @@
+Sign incremental resolver environments by current TypeScript config reach and keep the exact keys of reused snapshot rows.
