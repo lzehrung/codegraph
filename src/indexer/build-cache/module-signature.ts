@@ -10,6 +10,8 @@ import {
   type ScopeManifests,
 } from "./scope-manifests.js";
 
+const SCOPE_MANIFEST_KEY_TAG = withScopeManifestIdentity("", "");
+
 /**
  * The options and environment a module row's key records besides the file's content: the language extensions,
  * `resolveNodeModules`, the resolution hints, and the resolver fingerprint (`null` when the environment was too large
@@ -48,11 +50,18 @@ export function moduleSignatureEnvironment(
 }
 
 /**
- * A digest of `environment`. A project snapshot records it beside the module row keys it computed under `environment`,
- * and a load compares those keys with the rows only while its own environment has the same digest.
+ * A project snapshot records the digest of the environment that validated its rows. A load compares each row with
+ * its recorded key only while that environment matches.
  */
 export function moduleSignatureEnvironmentDigest(environment: ModuleSignatureEnvironment): string {
   return crypto.hash("sha256", JSON.stringify([environment.executionHash, environment.options ?? null]));
+}
+
+/** A reused row can keep its resolver-environment prefix only if its own scope manifests still match. */
+export function moduleSignatureMatchesScope(signature: string, scopeIdentity: string | undefined): boolean {
+  return scopeIdentity === undefined
+    ? !signature.includes(SCOPE_MANIFEST_KEY_TAG)
+    : signature.endsWith(withScopeManifestIdentity("", scopeIdentity));
 }
 
 /**

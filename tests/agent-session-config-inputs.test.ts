@@ -199,34 +199,30 @@ describe("a session that indexes the first source below a directory", () => {
 });
 
 describe("a session that takes the last source from below a config", () => {
-  // `src/client.ts` is the only source below `src/`. Deleting it leaves `src/tsconfig.json`, and the config that this
-  // extends, among the configs the session read, which costs a refresh at worst. Every step owes the answers of a cold
-  // build, and a read set that holds each config a cold build reads.
   it.each(SESSION_CASES)("answers like a cold build at every step ($name)", async (setup) => {
     const root = await createProject(NESTED_CONFIG_FILES, setup.git);
     const session = openSession(root, setup);
     try {
       const initial = await session.loadProject();
       await expectAliasAnswers(root, initial, "none", { client: null, label: "first load" });
-      await expectReadSet(root, initial.index, "equal", "first load");
+      await expectReadSet(root, initial.index, "first load");
 
       const added = await follow(session, setup.policy, () => writeFiles(root, { "src/client.ts": ALIAS_CLIENT }));
       await expectAliasAnswers(root, added, "one", { label: "client added" });
-      await expectReadSet(root, added.index, "equal", "client added");
+      await expectReadSet(root, added.index, "client added");
 
       const edited = await follow(session, setup.policy, () =>
         writeFiles(root, { "src/settings/base.json": aliasConfig("../..", "two") }),
       );
       await expectAliasAnswers(root, edited, "two", { label: "config edited while the client is there" });
-      await expectReadSet(root, edited.index, "equal", "config edited while the client is there");
+      await expectReadSet(root, edited.index, "config edited while the client is there");
 
       const deleted = await follow(session, setup.policy, () => fsp.rm(path.join(root, "src/client.ts")));
       await expectAliasAnswers(root, deleted, "none", { client: null, label: "client deleted" });
-      await expectReadSet(root, deleted.index, "contains", "client deleted");
+      await expectReadSet(root, deleted.index, "client deleted");
       await expectReopenedAnswers(root, setup, "none", { client: null, label: "client deleted, reopened" });
 
-      // The session may or may not still read the config that no surviving file reaches: either way, an edit to it
-      // changes no answer, and the client that comes back must find the config as it is now.
+      // An edit to a config the session no longer reads must not change any answer until its source comes back.
       await writeFiles(root, { "src/settings/base.json": aliasConfig("../..", "one") });
       await scanAfter(session, setup.policy);
       const unused = await session.loadProject();
@@ -234,11 +230,11 @@ describe("a session that takes the last source from below a config", () => {
         client: null,
         label: "config edited while no source is below it",
       });
-      await expectReadSet(root, unused.index, "contains", "config edited while no source is below it");
+      await expectReadSet(root, unused.index, "config edited while no source is below it");
 
       const restored = await follow(session, setup.policy, () => writeFiles(root, { "src/client.ts": ALIAS_CLIENT }));
       await expectAliasAnswers(root, restored, "one", { label: "client restored" });
-      await expectReadSet(root, restored.index, "equal", "client restored");
+      await expectReadSet(root, restored.index, "client restored");
       await expectReopenedAnswers(root, setup, "one", { label: "client restored, reopened" });
     } finally {
       session.invalidate();

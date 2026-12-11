@@ -907,42 +907,10 @@
     },
     {
       "file": "src/indexer/build-cache/resolver-environment.ts",
-      "rule": "path-case",
-      "symbol": "computeResolverEnvironmentFingerprint::<anonymous>",
-      "fingerprint": "28898fbff3de78dbacebf90465a1dc89e9d7261d1037cb980421994046489d95",
-      "expression": "file . toLowerCase ( )",
-      "count": 1
-    },
-    {
-      "file": "src/indexer/build-cache/resolver-environment.ts",
-      "rule": "raw-path-key",
-      "symbol": "computeResolverEnvironmentFingerprint",
-      "fingerprint": "1cb55b5f1623a7f7eec196aa13da6ea922e0a0f259e77d5e2444ef015f9383c4",
-      "expression": "effectiveConfigs . set ( configFile , JSON . stringify ( [ configFile , normalizedRelativePath ( projectRoot , config . baseUrl ) , config . paths ] ) , )",
-      "count": 1
-    },
-    {
-      "file": "src/indexer/build-cache/resolver-environment.ts",
       "rule": "raw-path-key",
       "symbol": "cargoManifestInputs",
       "fingerprint": "3006f6ed907a433bf2153a73d5940465e22d546064ee04105ea2b582368dd248",
       "expression": "visited . add ( directory )",
-      "count": 1
-    },
-    {
-      "file": "src/indexer/build-cache/resolver-environment.ts",
-      "rule": "raw-path-key",
-      "symbol": "recordAddedFileConfigInputs",
-      "fingerprint": "3ac0df40222ea25d8aae2cf732e199dfa9efe4ce9ca8b2a970e1b916dfddd747",
-      "expression": "new Set ( [ ... into . readFiles , ... into . absentFiles ] )",
-      "count": 1
-    },
-    {
-      "file": "src/indexer/build-cache/resolver-environment.ts",
-      "rule": "raw-path-key",
-      "symbol": "computeResolverEnvironmentFingerprint",
-      "fingerprint": "5a070463f1a0bd8d8e399ae031e82fd9da9e43b77a35882a78b8445bffc51144",
-      "expression": "effectiveConfigs . has ( configFile )",
       "count": 1
     },
     {
@@ -956,33 +924,9 @@
     {
       "file": "src/indexer/build-cache/resolver-environment.ts",
       "rule": "raw-path-key",
-      "symbol": "recordConfigInputs",
-      "fingerprint": "79e54abd523876642ccc9d53cc85935c79119bff920a1066c6590bfe1a7a82cc",
-      "expression": "absentFiles . add ( file )",
-      "count": 1
-    },
-    {
-      "file": "src/indexer/build-cache/resolver-environment.ts",
-      "rule": "raw-path-key",
       "symbol": "cargoManifestInputs",
       "fingerprint": "8d03baf1ab7b5f112a1a189ecd79e9f68716e26d46bc6cc404a7a557760bb54d",
       "expression": "visited . has ( directory )",
-      "count": 1
-    },
-    {
-      "file": "src/indexer/build-cache/resolver-environment.ts",
-      "rule": "raw-path-key",
-      "symbol": "recordAddedFileConfigInputs::<anonymous>::<anonymous>",
-      "fingerprint": "919ac66d02b372f368a8eb0ffa95c27d1ff0099c2a31b1ea7f8fd00ab7c18c29",
-      "expression": "recorded . has ( file )",
-      "count": 1
-    },
-    {
-      "file": "src/indexer/build-cache/resolver-environment.ts",
-      "rule": "raw-path-key",
-      "symbol": "recordConfigInputs::<anonymous>",
-      "fingerprint": "92b3711e719beff4a1832bd062ea33bb76d563c99406ca7314421b232d059abc",
-      "expression": "reads . set ( file , { digest : files . readDigests [ index ] ?? \"\" , signature : files . readSignatures [ index ] } )",
       "count": 1
     },
     {
@@ -996,25 +940,9 @@
     {
       "file": "src/indexer/build-cache/resolver-environment.ts",
       "rule": "raw-path-key",
-      "symbol": "resolutionConfigDirectories",
-      "fingerprint": "c20d9c645c2abf0c2405291a37a278f864937af96f0d60d866252f2cf54ab1da",
-      "expression": "directories . set ( path . dirname ( file ) , file )",
-      "count": 1
-    },
-    {
-      "file": "src/indexer/build-cache/resolver-environment.ts",
-      "rule": "raw-path-key",
       "symbol": "nodeModulesRootCandidates",
       "fingerprint": "f0fd4bc9a7b42ae629d273becf1d8c0d62782ab2b791e7e1cefce98e2d204fff",
       "expression": "candidates . add ( path . join ( projectRoot , \"node_modules\" ) )",
-      "count": 1
-    },
-    {
-      "file": "src/indexer/build-cache/resolver-environment.ts",
-      "rule": "raw-path-key",
-      "symbol": "recordConfigInputs::<anonymous>",
-      "fingerprint": "f3d33dc756598a6264d131af613919b1c42de040dbf487a7d83e2d96d4f4d43c",
-      "expression": "reads . has ( file )",
       "count": 1
     },
     {

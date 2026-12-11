@@ -223,15 +223,15 @@ export type CachedAnalysisSummary = {
 /**
  * The TypeScript config files a cached build's resolution read or looked for, as absolute paths in `normalizePath`
  * spelling: each governing config, every file it extends, and the `extends` targets that did not exist. A session that
- * cannot recompute the resolver environment (`computeResolverEnvironmentFingerprint`) compares these files' signatures
+ * cannot recompute the resolver environment (`readResolverEnvironment`) compares these files' signatures
  * to learn that an edit to any of them, whatever it extends, changed what the index resolved. `signature` digests the
  * read set (each read file's project-relative path and content, each absent file's path) so that a project snapshot is
- * signed by the configs it was resolved with; it is empty until the read set is recorded.
+ * signed by the configs it was resolved with.
  */
 export type ResolverConfigInputs = {
   readFiles: string[];
   absentFiles: string[];
-  /** The digest of the text read from each of `readFiles`, in the same order: what an update folds more configs into. */
+  /** The digest of the text read from each of `readFiles`, in the same order. */
   readDigests: string[];
   signature: string;
   /**

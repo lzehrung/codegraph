@@ -5,11 +5,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { createAgentSession, type AgentFreshnessPolicy } from "../src/agent/session.js";
 import { buildProjectIndex, buildProjectIndexIncremental } from "../src/index.js";
 import * as buildCache from "../src/indexer/build-cache.js";
-import {
-  computeResolverEnvironmentFingerprint,
-  emptyResolverConfigInputs,
-  recordAddedFileConfigInputs,
-} from "../src/indexer/build-cache/resolver-environment.js";
+import { readResolverEnvironment, updateResolverConfigScope } from "../src/indexer/build-cache/resolver-environment.js";
 import type { BuildReport, ProjectIndex } from "../src/indexer/types.js";
 import { clearResolutionCaches } from "../src/util.js";
 import * as tsconfig from "../src/util/resolution/tsconfig.js";
@@ -21,7 +17,6 @@ import {
   expectReadSet,
   json,
   type AliasTarget,
-  type ReadSetRelation,
 } from "./helpers/config-consumers.js";
 import { createTempRootRegistry } from "./helpers/filesystem.js";
 import { edges, moveFile, snapshotOf, writeFiles } from "./helpers/warm-builds.js";
@@ -273,24 +268,16 @@ describe("the config inputs that an update records for the files it added", () =
     const absolute = (names: readonly string[]): string[] => names.map((name) => path.join(root, name));
 
     clearResolutionCaches();
-    const folded = emptyResolverConfigInputs();
-    await computeResolverEnvironmentFingerprint(root, absolute(fold.known), options, undefined, undefined, folded);
-    const before = structuredClone(folded);
-    await recordAddedFileConfigInputs(folded, root, absolute(fold.added), options);
+    const environment = await readResolverEnvironment(root, absolute(fold.known), options, undefined);
+    const before = environment.configInputs?.signature;
+    await updateResolverConfigScope(environment, root, absolute(fold.added), new Set(), options);
 
     clearResolutionCaches();
-    const whole = emptyResolverConfigInputs();
-    await computeResolverEnvironmentFingerprint(
-      root,
-      absolute([...fold.known, ...fold.added]),
-      options,
-      undefined,
-      undefined,
-      whole,
-    );
+    const whole = await readResolverEnvironment(root, absolute([...fold.known, ...fold.added]), options, undefined);
 
-    expect(folded).toEqual(whole);
-    expect(folded.signature === before.signature).toBe(!fold.reaches);
+    expect(environment.configInputs).toEqual(whole.configInputs);
+    expect(environment.fingerprint).toBe(whole.fingerprint);
+    expect(environment.configInputs?.signature === before).toBe(!fold.reaches);
   });
 });
 
@@ -381,11 +368,6 @@ describe("the configs an update reads as sources are added, renamed, deleted and
   type Step = {
     name: string;
     change: (root: string) => Promise<void>;
-    /**
-     * `equal`, except for a step that takes the last source from below a config: that config may stay in what the update
-     * read, so only the configs of a cold build are owed.
-     */
-    reads: ReadSetRelation;
     client: string | null;
     target: AliasTarget;
   };
@@ -394,63 +376,55 @@ describe("the configs an update reads as sources are added, renamed, deleted and
     {
       name: "the first build, with the client below fresh/",
       change: async () => undefined,
-      reads: "equal",
       client: "fresh/client.ts",
       target: "one",
     },
     {
       name: "the client is renamed out of fresh/, where it is the only source, into a directory without a config",
       change: (root) => moveFile(root, "fresh/client.ts", "app/client.ts"),
-      reads: "contains",
       client: "app/client.ts",
       target: "two",
     },
     {
       name: "it is renamed back below fresh/",
       change: (root) => moveFile(root, "app/client.ts", "fresh/client.ts"),
-      reads: "equal",
       client: "fresh/client.ts",
       target: "one",
     },
     {
       name: "it is deleted, the only source below fresh/",
       change: (root) => fsp.rm(path.join(root, "fresh/client.ts")),
-      reads: "contains",
       client: null,
       target: "none",
     },
     {
       name: "it is added again, below src/",
       change: (root) => writeFiles(root, { "src/client.ts": ALIAS_CLIENT }),
-      reads: "equal",
       client: "src/client.ts",
       target: "two",
     },
     {
       name: "it is renamed into fresh/, whose config no file reached",
       change: (root) => moveFile(root, "src/client.ts", "fresh/client.ts"),
-      reads: "equal",
       client: "fresh/client.ts",
       target: "one",
     },
     {
       name: "it is renamed back below src/, leaving fresh/ without a source",
       change: (root) => moveFile(root, "fresh/client.ts", "src/client.ts"),
-      reads: "contains",
       client: "src/client.ts",
       target: "two",
     },
     {
       name: "the other source below src/ is deleted",
       change: (root) => fsp.rm(path.join(root, "src/keep.ts")),
-      reads: "equal",
       client: "src/client.ts",
       target: "two",
     },
-    { name: "nothing changes", change: async () => undefined, reads: "equal", client: "src/client.ts", target: "two" },
+    { name: "nothing changes", change: async () => undefined, client: "src/client.ts", target: "two" },
   ];
 
-  it("holds every config that a cold build reads, and answers like one, at every step", async () => {
+  it("keeps the same config inputs and answers as a cold build at every step", async () => {
     const root = await roots.create("cg-config-steps-");
     await writeFiles(root, FILES);
     for (const step of STEPS) {
@@ -460,12 +434,12 @@ describe("the configs an update reads as sources are added, renamed, deleted and
         client: step.client,
         label: step.name,
       });
-      await expectReadSet(root, index, step.reads, step.name);
+      await expectReadSet(root, index, step.name);
     }
   });
 });
 
-describe("an update that follows the deletion of the last source below a config", () => {
+describe("an update that adds or deletes the last source below a config", () => {
   const FILES: Record<string, string> = {
     ...ALIAS_SOURCES,
     "tsconfig.json": json({ extends: "./configs/root.json" }),
@@ -474,34 +448,49 @@ describe("an update that follows the deletion of the last source below a config"
     "src/settings/base.json": aliasConfig("../..", "one"),
   };
 
-  it("rebuilds every file once, and then reuses them", async () => {
+  it("reopens the snapshot without extracting its modules after first-source adds and last-source deletes", async () => {
     const root = await roots.create("cg-config-last-source-");
     await writeFiles(root, FILES);
     const update = async (label: string, target: AliasTarget, client: string | null): Promise<BuildReport> => {
       const report: BuildReport = { timings: {} };
       const index = await buildProjectIndexIncremental(root, { ...OPTIONS, report });
+      const memory = await buildProjectIndexIncremental(root, { ...SETTINGS, cache: "memory" });
+      const expected = edges(await buildProjectIndex(root, { ...SETTINGS, cache: "off" }), root);
+      expect(edges(index, root), label).toEqual(expected);
+      expect(edges(memory, root), label).toEqual(expected);
       await expectAliasAnswers(root, await snapshotOf(root, index), target, { client, label });
+      await expectReadSet(root, index, label);
       return report;
+    };
+    const expectReused = async (label: string, target: AliasTarget, client: string | null): Promise<void> => {
+      buildCache.closeDiskCacheDatabase(root, OPTIONS);
+      buildCache.clearMemoryCache();
+      const report = await update(label, target, client);
+      expect.soft(report.manifest?.reused, label).toBe(true);
+      expect.soft(report.files?.parsed ?? 0, label).toBe(0);
+      expect.soft(report.files?.cached, label).toBe(report.files?.total);
+      expect.soft(report.timings.steps?.some((step) => step.name === "snapshot-write") ?? false, label).toBe(false);
     };
 
     await update("first build", "none", null);
     await writeFiles(root, { "src/client.ts": ALIAS_CLIENT });
     expect((await update("client added", "one", "src/client.ts")).files?.parsed).toBe(1);
+    await expectReused("reopen after the add", "one", "src/client.ts");
+
+    // A later edit must still recognize modules not extracted in the membership update.
+    await writeFiles(root, { "other/client.ts": `${ALIAS_SOURCES["other/client.ts"]}// implementation-only edit\n` });
+    expect((await update("unrelated source edited", "one", "src/client.ts")).files?.parsed).toBe(1);
+    await expectReused("reopen after the unrelated edit", "one", "src/client.ts");
+
     await writeFiles(root, { "src/settings/base.json": aliasConfig("../..", "two") });
-    await update("config edited", "two", "src/client.ts");
+    const remapped = await update("config edited", "two", "src/client.ts");
+    expect(remapped.manifest?.reason).toBe("resolverEnvironmentChanged");
     await fsp.rm(path.join(root, "src/client.ts"));
     expect((await update("client deleted", "none", null)).files?.parsed).toBe(0);
+    await expectReused("reopen after the delete", "none", null);
 
-    // The manifest holds the configs of the files that update began from, the client's among them. The next update sees
-    // the survivors' configs, which differ, and builds every file again.
-    const rebuilt = await update("the update after the deletion", "none", null);
-    expect(rebuilt.manifest?.reason).toBe("resolverEnvironmentChanged");
-    expect(rebuilt.files?.cached).toBe(0);
-    expect(rebuilt.files?.parsed).toBe(rebuilt.files?.total);
-
-    const settled = await update("the update after that", "none", null);
-    expect(settled.manifest?.reused).toBe(true);
-    expect(settled.files?.parsed).toBe(0);
-    expect(settled.files?.cached).toBe(settled.files?.total);
+    await writeFiles(root, { "src/client.ts": ALIAS_CLIENT });
+    expect((await update("client restored", "two", "src/client.ts")).files?.parsed).toBe(1);
+    await expectReused("reopen after the restore", "two", "src/client.ts");
   });
 });

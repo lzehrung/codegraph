@@ -111,9 +111,6 @@ export async function expectAliasAnswers(
   expect(answers, label).toEqual(await probeAnswers(root, await coldSnapshot(root), probe));
 }
 
-/** How the configs an index read relate to the configs a cold build of the same tree reads. */
-export type ReadSetRelation = "equal" | "contains";
-
 /** The config files that `index`'s resolution read, as sorted project-relative paths, with the signature of that read set. */
 function readSetOf(root: string, index: ProjectIndex): { files: string[]; signature: string | undefined } {
   const inputs = index.resolverConfigInputs;
@@ -121,25 +118,9 @@ function readSetOf(root: string, index: ProjectIndex): { files: string[]; signat
   return { files, signature: inputs?.signature };
 }
 
-/**
- * Holds the configs that `index` read to those of a cold build of the tree as it is: the same files and signature
- * (`equal`), or at least every config the cold build reads (`contains`). An update that takes the last source from below
- * a config keeps that config among the ones it read, which costs a refresh at worst; one that misses a config the cold
- * build reads would answer from a stale config, so `contains` is the least that every step owes. `step` names the step
- * in a failure.
- */
-export async function expectReadSet(
-  root: string,
-  index: ProjectIndex,
-  relation: ReadSetRelation,
-  step: string,
-): Promise<void> {
+/** Holds the config read set to the inputs of a fresh build of the same project. */
+export async function expectReadSet(root: string, index: ProjectIndex, step: string): Promise<void> {
   const expected = readSetOf(root, await buildProjectIndex(root, { threads: 1, logLevel: "silent", cache: "memory" }));
   const actual = readSetOf(root, index);
-  if (relation === "equal") {
-    expect(actual.files, step).toEqual(expected.files);
-    expect(actual.signature, step).toBe(expected.signature);
-  } else {
-    expect(actual.files, step).toEqual(expect.arrayContaining(expected.files));
-  }
+  expect(actual, step).toEqual(expected);
 }

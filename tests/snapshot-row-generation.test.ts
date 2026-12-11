@@ -557,7 +557,9 @@ describe("an update that finds nothing changed", () => {
           undefined,
           resolverEnvironmentFingerprint,
         );
-        return Array.from(modules?.values() ?? [], (mod) => normalizePath(path.relative(root, mod.file))).sort();
+        return Array.from(modules?.modules.values() ?? [], (mod) =>
+          normalizePath(path.relative(root, mod.file)),
+        ).sort();
       } finally {
         closeDiskCacheDatabase(root, DISK);
       }

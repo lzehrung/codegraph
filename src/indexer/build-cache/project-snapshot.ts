@@ -55,6 +55,7 @@ import {
   moduleSignatureFor,
   moduleSignatureEnvironment,
   moduleSignatureEnvironmentDigest,
+  moduleSignatureMatchesScope,
   updateScopeManifests,
   type ModuleSignatureEnvironment,
 } from "./module-signature.js";
@@ -203,9 +204,8 @@ type ProjectIndexSnapshotPayload = {
    */
   unlistedPythonBindings?: string | null;
   /**
-   * The digest of the key environment the files' `rowKey`s were computed under (`moduleSignatureEnvironmentDigest`). A
-   * load serves a module row only while its own environment has this digest and the row's key is its file's `rowKey`.
-   * A snapshot written before row keys were recorded has neither, and so proves no row (see `generationRowKeys`).
+   * Digest of the resolver and options environment this snapshot accepted. A load must match it and each file's exact
+   * `rowKey`. An update can keep a row proved by the previous snapshot if it did not have to extract the file again.
    */
   rowKeyEnvironment?: string;
 };
@@ -866,6 +866,12 @@ export async function tryLoadWorkspaceManifestEdgesFromSnapshot(
  */
 export type SnapshotComparableSignature = Pick<FileSignature, "sig" | "gitSig"> & { cacheSig?: string | undefined };
 
+type LoadedProjectSnapshotModules = {
+  modules: Map<string, ModuleIndex>;
+  /** The exact key of a reused SQLite row, never a key for an embedded module. */
+  rowKeyOf: ((key: string) => string | undefined) | undefined;
+};
+
 /**
  * Load only modules and signatures from the last-written project snapshot. Path transforms avoid
  * cloning the graph and project metadata, while each returned module remains caller-owned.
@@ -882,7 +888,7 @@ export async function tryLoadProjectSnapshotModules(
   report?: BuildReport,
   resolverEnvironmentFingerprint?: string | null,
   unprovenImporters?: Set<string>,
-): Promise<Map<string, ModuleIndex> | null> {
+): Promise<LoadedProjectSnapshotModules | null> {
   if ((opts?.cache ?? "off") !== "disk") return null;
   try {
     const parsedSnapshot = await readParsedSnapshot(projectSnapshotPath(projectRoot, opts));
@@ -921,15 +927,16 @@ export async function tryLoadProjectSnapshotModules(
       Array.from(fileSignatures, ([file, signature]) => [fileIdentityKey(file), signature]),
     );
     const snapshotPath = projectSnapshotPath(projectRoot, opts);
+    const rowEnvironment = moduleSignatureEnvironment(opts, resolverEnvironmentFingerprint);
     const candidates = collectSnapshotModules(
       projectRoot,
       opts,
       payload,
       snapshotPath,
       parsedSnapshot.identity,
-      moduleSignatureEnvironment(opts, resolverEnvironmentFingerprint),
+      rowEnvironment,
     );
-    if (!candidates) return new Map();
+    if (!candidates) return { modules: new Map(), rowKeyOf: undefined };
     const modules = new Map<string, ModuleIndex>();
     const rowsWithoutProof = provesUnlistedPythonBindings(payload) ? undefined : unprovenImporters;
     const listed: ListedFiles = { entries: fileSignatures };
@@ -940,7 +947,19 @@ export async function tryLoadProjectSnapshotModules(
       modules.set(moduleKey, mod);
       if (rowsWithoutProof && !unlistedPythonTargets(mod, listed).next().done) rowsWithoutProof.add(moduleKey);
     }
-    return modules;
+    // In a thin snapshot, candidates other than its embedded modules came from verified SQLite rows.
+    const provedRows = modules.size && snapshotHydratesModulesFromDisk(payload.version);
+    const embedded =
+      provedRows && payload.modules.length
+        ? new Set(payload.modules.map((mod) => fileIdentityKey(mod.file)))
+        : undefined;
+    const rowKeyOf = provedRows
+      ? (key: string) => {
+          if (modules.has(key) && !embedded?.has(key)) return normalizedFileSignatures.get(key)?.rowKey;
+          return undefined;
+        }
+      : undefined;
+    return { modules, rowKeyOf };
   } catch (error) {
     if (!isMissingArtifactError(error)) {
       recordCacheCorruption(report, projectSnapshotPath(projectRoot, opts), String(error), opts?.logLevel);
@@ -1124,9 +1143,9 @@ function orderSnapshotModules(
 /**
  * The key each listed file's module row has in the snapshot's generation, by file identity key: the `rowKey` the
  * snapshot recorded when it was written (`snapshotRowKeyer`). A row under another key was written by a build that never
- * published its snapshot: one that stopped before its manifest, or one over a list of files. Keys recorded under another
- * key environment than the current `environment` prove no row, and neither does a snapshot written before row keys
- * were recorded. A load compares stored keys, so it computes no key and looks up no manifest of any file.
+ * published its snapshot: one that stopped before its manifest, or one over a list of files. The current build must
+ * validate the snapshot's environment before it can use any recorded key. Reading rows computes no module keys and
+ * looks up no scope manifests.
  */
 function generationRowKeys(
   payload: ProjectSnapshotModulesPayload,
@@ -1231,6 +1250,7 @@ function snapshotRowKeyer(
   opts: BuildOptions | undefined,
   entries: ReadonlyMap<string, SnapshotComparableSignature>,
   environment: ModuleSignatureEnvironment,
+  reusedRowKey: ((file: string) => string | undefined) | undefined,
 ): (file: string, signature: SnapshotFileSignature) => string | undefined {
   const scopeManifests = updateScopeManifests({
     projectRoot,
@@ -1242,16 +1262,19 @@ function snapshotRowKeyer(
   return (file, signature) => {
     const contentSignature = signature.gitSig ?? signature.cacheSig;
     if (contentSignature === undefined) return undefined;
-    return moduleSignatureFor(contentSignature, environment, scopeManifests.identity(file));
+    const scopeIdentity = scopeManifests.identity(file);
+    const reused = reusedRowKey?.(file);
+    // A manifest can have new content while keeping its stat. Do not sign the old scope for a later load.
+    if (reused !== undefined && moduleSignatureMatchesScope(reused, scopeIdentity)) return reused;
+    return moduleSignatureFor(contentSignature, environment, scopeIdentity);
   };
 }
 
 /**
  * Writes the project snapshot of `index`, signed by `filesSignature` and by `unlistedPythonBindings`, both from
  * `signProjectIndexSnapshot`. The snapshot records the digest, or null when there is none, so that a reader can tell it
- * from one written before the digest existed (see `provesUnlistedPythonBindings`). It also records the key of each
- * file's module row, under the key environment of `opts` and `resolverEnvironmentFingerprint`: pass the fingerprint the
- * build keyed its rows with.
+ * from one written before the digest existed (see `provesUnlistedPythonBindings`). It records the environment it
+ * validated and the key of each accepted row. Only rows without a proof from the last snapshot need a new key.
  */
 export async function writeProjectIndexSnapshot(
   projectRoot: string,
@@ -1260,6 +1283,7 @@ export async function writeProjectIndexSnapshot(
   filesSignature: string,
   unlistedPythonBindings: string | undefined,
   resolverEnvironmentFingerprint?: string | null,
+  reusedRowKey?: (file: string) => string | undefined,
 ): Promise<void> {
   const projectSnapshotIdentity = createProjectSnapshotIdentity(filesSignature, opts, index.csharpProjectUsings);
   const rowEnvironment = moduleSignatureEnvironment(opts, resolverEnvironmentFingerprint);
@@ -1267,7 +1291,7 @@ export async function writeProjectIndexSnapshot(
   const { keyed: fileSignatures, plain: sidecarFileSignatures } = serializeSnapshotFileSignatures(
     entries,
     projectRoot,
-    snapshotRowKeyer(projectRoot, opts, entries, rowEnvironment),
+    snapshotRowKeyer(projectRoot, opts, entries, rowEnvironment, reusedRowKey),
   );
   const serializedBloomFilters = index.bloomFilters
     ? serializeBloomFilterCache(

@@ -182,11 +182,6 @@ async function cargoManifestInputs(
     .sort((left, right) => compareStrings(left.path, right.path));
 }
 
-/** The inputs of a build that has not read a config yet. */
-export function emptyResolverConfigInputs(): ResolverConfigInputs {
-  return { readFiles: [], absentFiles: [], readDigests: [], signature: "" };
-}
-
 /** The signature of every read, in order, or undefined when any of them was made without one. */
 function completeSignatures(
   signatures: readonly (ConfigFileSignature | undefined)[],
@@ -199,169 +194,217 @@ function completeSignatures(
   return complete;
 }
 
-/**
- * Folds the config files of every loaded config into `into`: read and absent files, each once, in a fixed order, and
- * the signature of that read set (each read file's path and content digest, each absent file's path, all relative to
- * the project root), which stays the same until a config file is edited, added or removed. What `into` holds already
- * is one of the loads to fold (`recordedFiles`), so more configs join the set without a look at the files behind it.
- */
-function recordConfigInputs(
-  into: ResolverConfigInputs,
-  found: readonly TsconfigFilesRead[],
-  projectRoot: string,
-): void {
+type ConfigDirectory = { file: string; sources: number; reads?: TsconfigFilesRead };
+type ActiveConfig = { resolution: TsconfigResolution; directories: number };
+
+type ResolverEnvironmentSummary = {
+  fingerprint: string | null | undefined;
+  configInputs: ResolverConfigInputs | undefined;
+};
+
+type ResolverEnvironment = ResolverEnvironmentSummary & {
+  directories: Map<string, ConfigDirectory>;
+  configs: Map<TsconfigFilesRead, ActiveConfig>;
+  sharedInputs: crypto.Hash | null | undefined;
+};
+
+/** Records the read and absent files of the active configs, once each and in a fixed order. */
+function collectConfigInputs(configs: Iterable<ActiveConfig>, projectRoot: string): ResolverConfigInputs | undefined {
   const reads = new Map<string, { digest: string; signature: ConfigFileSignature | undefined }>();
   const absentFiles = new Set<string>();
-  for (const files of found) {
+  for (const { resolution } of configs) {
+    const { files } = resolution;
     files.readFiles.forEach((file, index) => {
+      // path-identity: spelling -- The config loader supplies the logical spelling of each read.
       if (reads.has(file)) return;
+      // path-identity: spelling -- Keep the logical spelling in the digest and the session's read set.
       reads.set(file, { digest: files.readDigests[index] ?? "", signature: files.readSignatures[index] });
     });
-    for (const file of files.absentFiles) absentFiles.add(file);
+    for (const file of files.absentFiles) {
+      // path-identity: spelling -- The config loader supplies the logical spelling of each failed lookup.
+      absentFiles.add(file);
+    }
   }
+  if (!reads.size && !absentFiles.size) return undefined;
   for (const file of reads.keys()) absentFiles.delete(file);
   const read = [...reads].sort(([left], [right]) => compareStrings(left, right));
   const absent = [...absentFiles].sort(compareStrings);
   const hash = crypto.createHash("sha256");
   for (const [file, { digest }] of read) hash.update(`read\0${normalizedRelativePath(projectRoot, file)}\0${digest}\n`);
   for (const file of absent) hash.update(`absent\0${normalizedRelativePath(projectRoot, file)}\n`);
-  into.readFiles = read.map(([file]) => file);
-  into.absentFiles = absent;
-  into.readDigests = read.map(([, { digest }]) => digest);
   const signatures = completeSignatures(read.map(([, { signature }]) => signature));
-  if (signatures) into.readSignatures = signatures;
-  else delete into.readSignatures;
-  into.signature = hash.digest("hex");
-}
-
-/** What `inputs` recorded, as the files of one load, so that it folds with the loads of more directories. */
-function recordedFiles(inputs: ResolverConfigInputs): TsconfigFilesRead {
   return {
-    readFiles: inputs.readFiles,
-    absentFiles: inputs.absentFiles,
-    readDigests: inputs.readDigests,
-    readSignatures: inputs.readSignatures ?? [],
+    readFiles: read.map(([file]) => file),
+    absentFiles: absent,
+    readDigests: read.map(([, { digest }]) => digest),
+    signature: hash.digest("hex"),
+    ...(signatures ? { readSignatures: signatures } : {}),
   };
 }
 
-/** `inputs` once a build has read a config file, so that an index of a project with no config carries nothing. */
-export function resolverConfigInputsOf(inputs: ResolverConfigInputs): ResolverConfigInputs | undefined {
-  return inputs.readFiles.length || inputs.absentFiles.length ? inputs : undefined;
-}
-
-/**
- * The directories of the `files` whose resolution reads a TypeScript config, each with one file in it: the nearest config
- * of a file depends on its directory alone.
- */
-function resolutionConfigDirectories(
-  files: Iterable<string>,
+/** The nearest TypeScript config depends on the file's directory, not its basename. */
+function resolutionConfigDirectory(
+  file: string,
   languageExtensions: BuildOptions["languageExtensions"],
-): Map<string, string> {
-  const directories = new Map<string, string>();
-  for (const file of files) {
-    const support = supportForFileWithoutHeaderSample(file, languageExtensions);
-    if (
-      support &&
-      (IMPORT_RESOLUTION_ROWS[support.id]?.resolutionConfig || graphOnlyLanguageSupportsImportAliases(support.id))
-    ) {
-      directories.set(path.dirname(file), file);
-    }
+): string | undefined {
+  const support = supportForFileWithoutHeaderSample(file, languageExtensions);
+  if (!support) return undefined;
+  if (IMPORT_RESOLUTION_ROWS[support.id]?.resolutionConfig || graphOnlyLanguageSupportsImportAliases(support.id)) {
+    return path.dirname(file);
   }
-  return directories;
+  return undefined;
 }
 
-/** What the resolution of each directory's representative file loaded; a config that an earlier load read is not read again. */
+function addConfigSource(
+  directories: Map<string, ConfigDirectory>,
+  file: string,
+  languageExtensions: BuildOptions["languageExtensions"],
+): ConfigDirectory | undefined {
+  const directory = resolutionConfigDirectory(file, languageExtensions);
+  if (directory === undefined) return;
+  // path-identity: spelling -- The source listing and its updates supply the logical directory spellings.
+  const entry = directories.get(directory);
+  if (entry) {
+    entry.sources++;
+    return;
+  }
+  const first = { file, sources: 1 };
+  // path-identity: spelling -- Resolve configurations from the logical source directory.
+  directories.set(directory, first);
+  return first;
+}
+
 async function loadDirectoryConfigs(
-  directories: ReadonlyMap<string, string>,
+  directories: Iterable<ConfigDirectory>,
+  configs: Map<TsconfigFilesRead, ActiveConfig>,
   projectRoot: string,
   opts: Pick<BuildOptions, "logLevel" | "recordConfigSignatures">,
-): Promise<TsconfigResolution[]> {
-  return await mapLimit(
-    [...directories.values()],
-    RESOLUTION_INPUT_CONCURRENCY,
-    async (file) =>
-      await loadTsconfigResolutionFor(file, projectRoot, opts.logLevel, opts.recordConfigSignatures === true),
+): Promise<boolean> {
+  const entries = [...directories];
+  const resolutions = await mapLimit(entries, RESOLUTION_INPUT_CONCURRENCY, (entry) =>
+    loadTsconfigResolutionFor(entry.file, projectRoot, opts.logLevel, opts.recordConfigSignatures ?? false),
   );
+  let added = false;
+  for (let i = 0; i < entries.length; i++) {
+    const resolution = resolutions[i]!;
+    const { files } = resolution;
+    if (!files.readFiles.length && !files.absentFiles.length && !resolution.inputs) continue;
+    entries[i]!.reads = files;
+    // Directory loads of the same config share one memoized read. Count it until its last directory is retired.
+    const existing = configs.get(files);
+    if (existing) {
+      existing.directories++;
+    } else {
+      configs.set(files, { resolution, directories: 1 });
+      added = true;
+    }
+  }
+  return added;
 }
 
-/**
- * Brings `into` up to date for the files a build added after it recorded the config inputs of the files it started from.
- * A file in a directory that none of those reached resolves through its own nearest config, and through every config
- * that one extends. When the added files reach a config that `into` does not name, the configs they reached join what
- * `into` holds, so that the read set, and the signature that a snapshot is signed by, are the ones a cold build, or the
- * next update, derives from the same files. The work is that of the added files and of the configs: no other file of
- * the project is visited again. An update that adds files below directories it already reached changes nothing.
- */
-export async function recordAddedFileConfigInputs(
-  into: ResolverConfigInputs,
+function summarizeResolverEnvironment(
   projectRoot: string,
-  addedFiles: readonly string[],
-  opts: Pick<BuildOptions, "languageExtensions" | "logLevel" | "recordConfigSignatures">,
-): Promise<void> {
-  const added = await loadDirectoryConfigs(
-    resolutionConfigDirectories(addedFiles, opts.languageExtensions),
-    projectRoot,
-    opts,
-  );
-  const recorded = new Set([...into.readFiles, ...into.absentFiles]);
-  const reachesUnrecordedConfig = added.some(({ files }) =>
-    [...files.readFiles, ...files.absentFiles].some((file) => !recorded.has(file)),
-  );
-  if (!reachesUnrecordedConfig) return;
-  recordConfigInputs(into, [recordedFiles(into), ...added.map((config) => config.files)], projectRoot);
-}
-
-/**
- * Fingerprints effective TypeScript and workspace resolution inputs once per cached build.
- * Installed-package inputs are included only when node_modules resolution is enabled.
- * A package tree beyond either bound returns null,
- * making callers re-resolve rather than spending unbounded time scanning installations.
- *
- * Fixed leading and trailing samples detect common in-place edits without retaining whole files;
- * a same-metadata edit outside both samples can still remain stale.
- *
- * `configInputs`, when given, receives the config files the TypeScript resolution read or looked for: each config
- * and every file it extends, found by loads the fingerprint makes anyway, and the signature of that read set. They are
- * recorded before the installed-package walk, so a tree too large to fingerprint (null) still leaves them. A caller
- * that cannot recompute the fingerprint (a session checking freshness, a snapshot signature) uses them instead.
- */
-export async function computeResolverEnvironmentFingerprint(
-  projectRoot: string,
-  files: readonly string[],
-  opts: Pick<BuildOptions, "graph" | "languageExtensions" | "logLevel" | "recordConfigSignatures">,
-  workspace: WorkspaceConfig | undefined,
-  discoveryContext?: ProjectDiscoveryContext,
-  configInputs?: ResolverConfigInputs,
-): Promise<string | null | undefined> {
-  const configs = await loadDirectoryConfigs(
-    resolutionConfigDirectories(files, opts.languageExtensions),
-    projectRoot,
-    opts,
-  );
-  if (configInputs)
-    recordConfigInputs(
-      configInputs,
-      configs.map((config) => config.files),
-      projectRoot,
-    );
-  const nodeModulesRoots = opts.graph?.resolveNodeModules
-    ? await activeNodeModulesRoots(projectRoot, files)
-    : undefined;
-  if (nodeModulesRoots === null) return null;
+  configs: ReadonlyMap<TsconfigFilesRead, ActiveConfig>,
+  sharedInputs: crypto.Hash | null | undefined,
+): ResolverEnvironmentSummary {
+  const configInputs = collectConfigInputs(configs.values(), projectRoot);
+  if (sharedInputs === null) return { configInputs, fingerprint: null };
   const effectiveConfigs = new Map<string, string>();
-  for (const { inputs: config } of configs) {
+  for (const { resolution } of configs.values()) {
+    const config = resolution.inputs;
     if (!config) continue;
     const configFile = normalizedRelativePath(projectRoot, config.configFile);
+    // path-identity: relative -- Deduplicate effective configs by the logical path used in the digest.
     if (effectiveConfigs.has(configFile)) continue;
+    // path-identity: relative -- The digest signs the config file and base URL relative to the project root.
     effectiveConfigs.set(
       configFile,
       JSON.stringify([configFile, normalizedRelativePath(projectRoot, config.baseUrl), config.paths]),
     );
   }
-  const hash = crypto.createHash("sha256");
+  if (!effectiveConfigs.size && !sharedInputs) return { configInputs, fingerprint: undefined };
+  const hash = sharedInputs?.copy() ?? crypto.createHash("sha256");
   for (const [, input] of [...effectiveConfigs].sort(([left], [right]) => compareStrings(left, right))) {
     hash.update(`tsconfig\0${input}\n`);
   }
+  return { configInputs, fingerprint: hash.digest("hex") };
+}
+
+/**
+ * Update the TypeScript part of the environment from the accepted source changes. Only a newly reached directory
+ * loads its config. Retained directories keep the inputs read during validation, including shared extends targets.
+ */
+export async function updateResolverConfigScope(
+  environment: ResolverEnvironment,
+  projectRoot: string,
+  addedFiles: readonly string[],
+  deletedFiles: ReadonlySet<string>,
+  opts: Pick<BuildOptions, "languageExtensions" | "logLevel" | "recordConfigSignatures">,
+): Promise<ResolverEnvironment> {
+  const { directories, configs, sharedInputs } = environment;
+  let added: ConfigDirectory[] | undefined;
+  for (const file of addedFiles) {
+    const entry = addConfigSource(directories, file, opts.languageExtensions);
+    if (entry) (added ??= []).push(entry);
+  }
+  const reachedNewConfig = added ? await loadDirectoryConfigs(added, configs, projectRoot, opts) : false;
+  let retiredConfig = false;
+  for (const file of deletedFiles) {
+    const directory = resolutionConfigDirectory(file, opts.languageExtensions);
+    if (directory === undefined) continue;
+    // path-identity: spelling -- Retire the file under the same logical spelling used by the manifest.
+    const entry = directories.get(directory);
+    if (!entry || --entry.sources) continue;
+    // path-identity: spelling -- No remaining file in this logical directory uses its config.
+    directories.delete(directory);
+    if (!entry.reads) continue;
+    const config = configs.get(entry.reads)!;
+    if (--config.directories) continue;
+    configs.delete(entry.reads);
+    retiredConfig = true;
+  }
+  if (retiredConfig || reachedNewConfig) {
+    Object.assign(environment, summarizeResolverEnvironment(projectRoot, configs, sharedInputs));
+  }
+  return environment;
+}
+
+/**
+ * Read and fingerprint the inputs of a cached build. Keep its TypeScript directory loads for an incremental update
+ * that changes which configs have readers. A package tree beyond either bound has no fingerprint, so callers
+ * re-resolve rather than spending unbounded time scanning installations.
+ */
+export async function readResolverEnvironment(
+  projectRoot: string,
+  files: readonly string[],
+  opts: Pick<BuildOptions, "graph" | "languageExtensions" | "logLevel" | "recordConfigSignatures">,
+  workspace: WorkspaceConfig | undefined,
+  discoveryContext?: ProjectDiscoveryContext,
+): Promise<ResolverEnvironment> {
+  const directories = new Map<string, ConfigDirectory>();
+  const configs = new Map<TsconfigFilesRead, ActiveConfig>();
+  for (const file of files) addConfigSource(directories, file, opts.languageExtensions);
+  await loadDirectoryConfigs(directories.values(), configs, projectRoot, opts);
+  const sharedInputs = await readSharedResolverInputs(projectRoot, files, opts, workspace, discoveryContext);
+  return { directories, configs, sharedInputs, ...summarizeResolverEnvironment(projectRoot, configs, sharedInputs) };
+}
+
+/**
+ * Hash the non-TypeScript inputs. Fixed leading and trailing samples detect common in-place edits without retaining
+ * whole files; a same-metadata edit outside both samples can still remain stale.
+ */
+async function readSharedResolverInputs(
+  projectRoot: string,
+  files: readonly string[],
+  opts: Pick<BuildOptions, "graph" | "languageExtensions">,
+  workspace: WorkspaceConfig | undefined,
+  discoveryContext: ProjectDiscoveryContext | undefined,
+): Promise<crypto.Hash | null | undefined> {
+  const nodeModulesRoots = opts.graph?.resolveNodeModules
+    ? await activeNodeModulesRoots(projectRoot, files)
+    : undefined;
+  if (nodeModulesRoots === null) return null;
+  const hash = crypto.createHash("sha256");
   const packages = [...(workspace?.packages.values() ?? [])].sort((left, right) =>
     compareStrings(left.name, right.name),
   );
@@ -383,12 +426,13 @@ export async function computeResolverEnvironmentFingerprint(
     opts.languageExtensions,
     discoveryContext?.readdirCache,
   );
-  const csharpProjects = csharpManifests.filter((file) => file.toLowerCase().endsWith(".csproj"));
+  const csharpProjects = csharpManifests.filter((file) => {
+    // path-identity: spelling -- This is a case-insensitive suffix check, not a path identity comparison.
+    return file.toLowerCase().endsWith(".csproj");
+  });
   for (const file of csharpProjects) hash.update(`csharp-project\0${normalizedRelativePath(projectRoot, file)}\n`);
   if (!nodeModulesRoots) {
-    return effectiveConfigs.size || packages.length || cargoInputs.length || csharpProjects.length
-      ? hash.digest("hex")
-      : undefined;
+    return packages.length || cargoInputs.length || csharpProjects.length ? hash : undefined;
   }
   const inputs: ResolutionInput[] = [];
   for (const name of PROJECT_RESOLUTION_INPUTS) {
@@ -409,5 +453,5 @@ export async function computeResolverEnvironmentFingerprint(
   for (const input of inputs) {
     hash.update(`${input.path}\0${input.mtimeMs}\0${input.size}\0${input.contentHash}\n`);
   }
-  return hash.digest("hex");
+  return hash;
 }
