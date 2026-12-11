@@ -15,6 +15,7 @@ import {
   DEFAULT_PROJECT_PATTERNS,
   createProjectDiscoveryContext,
   discoverProjectFilesWithGitCandidates,
+  getSharedGitCandidates,
   listProjectFilesWithGitCandidates,
   type GitCandidateSet,
   type ProjectDiscoveryContext,
@@ -222,10 +223,12 @@ import {
   isMissingGitRevisionError,
   listUntrackedProjectFiles,
   findIndexedFilesNoLongerListed,
+  findUndiscoveredFiles,
   collectGitManifestChangeCandidates,
   discoveredListing,
   gitWorktreeListing,
   findRespelledTrackedFiles,
+  findRetiredLinkedEntries,
   findStaleOrUnseenManifestFiles,
   listGitWorktreeSignals,
   provenMembership,
@@ -236,9 +239,8 @@ import {
   probePathSignatures,
   reconcileGitHiddenChanges,
   reconcileLinkedFiles,
-  reconcileListedFiles,
-  type FileListing,
   type GitWorktreeSignals,
+  type IncrementalFilePlan,
   type LinkedFilesPlan,
 } from "./incremental-plan.js";
 import {
@@ -419,32 +421,20 @@ function isConfinedFileReadError(error: unknown): boolean {
   );
 }
 
-type ListedSpellings = {
-  spellings: Map<string, string>;
-  /** Whether a listed file is spelled another way than the requested file that names it. */
-  respelled: boolean;
-};
-
 /**
  * The listed spelling of each requested file, keyed by `fileIdentityKey`. On a case-insensitive file system a requested
  * file that a listing holds under another spelling is that listed file, and the listing's spelling wins: the file keeps
- * one module, one position, and one spelling in a cold and an updated build. `respelled` tells that this happened
- * for a listed file, which the same pass sees without a second one.
+ * one module, one position, and one spelling in a cold and an updated build.
  */
-function findListedSpellings(listedFiles: Iterable<string>, requestedFiles: readonly string[]): ListedSpellings {
+function findListedSpellings(listedFiles: Iterable<string>, requestedFiles: readonly string[]): Map<string, string> {
   const spellings = new Map<string, string>();
-  let respelled = false;
-  if (!requestedFiles.length) return { spellings, respelled };
-  const requestedSpellings = new Map<string, string>();
-  for (const file of requestedFiles) requestedSpellings.set(fileIdentityKey(file), file);
+  if (!requestedFiles.length) return spellings;
+  const requestedKeys = new Set(requestedFiles.map(fileIdentityKey));
   for (const file of listedFiles) {
     const key = fileIdentityKey(file);
-    const requested = requestedSpellings.get(key);
-    if (requested === undefined) continue;
-    if (requested !== file) respelled = true;
-    if (!spellings.has(key)) spellings.set(key, file);
+    if (requestedKeys.has(key) && !spellings.has(key)) spellings.set(key, file);
   }
-  return { spellings, respelled };
+  return spellings;
 }
 
 /** A placeholder module. `parseErrorRanges` stays unset: no parser ran, so its parse state is unknown. */
@@ -1258,9 +1248,11 @@ type BuildIndexHelperOptions = {
   confineReads?: boolean;
   configHash?: { hash: string; error?: string };
   discoveryContext?: ProjectDiscoveryContext;
-  completeProjectScope?: boolean;
+  rebuildResolvedModules?: boolean;
+  onSourceFiles?: (files: string[], reachedLinks: boolean) => void;
   graphDelta?: GraphDeltaJournal;
   deltaSelection?: readonly string[];
+  sourceListing?: IndexSourceListing;
 };
 
 type IndexBuildRunState = {
@@ -1524,17 +1516,12 @@ type FullDiscoveryBuildHelpers = Pick<
   | "verifiedGitBlobs"
   | "graphDelta"
   | "deltaSelection"
+  | "rebuildResolvedModules"
+  | "onSourceFiles"
+  | "sourceListing"
 >;
 
 type FullDiscoveryBuildOptions = BuildOptions & Pick<IncrementalBuildOptions, "additionalFiles">;
-
-async function buildProjectIndexFromExport(
-  projectRoot: string,
-  opts?: FullDiscoveryBuildOptions,
-  helperOpts?: FullDiscoveryBuildHelpers,
-): Promise<ProjectIndex> {
-  return buildProjectIndexWithManifestOptions(projectRoot, opts, helperOpts);
-}
 
 /**
  * Cached modules to extract again because something they depend on changed.
@@ -2214,13 +2201,14 @@ async function buildIndexFromFileListInProbeCache(
   const shouldWriteManifest = manifestMode === "read-write";
   const graphDelta = helperOpts?.graphDelta;
   const projectFiles = helperOpts?.projectFiles;
-  const canRetireDeletedFiles = projectFiles !== undefined || !!helperOpts?.completeProjectScope;
+  const canRetireDeletedFiles = projectFiles !== undefined;
   initManifestReport(report, useManifest, false);
   const confinedRoot = helperOpts?.confineReads ? await fsp.realpath(projectRoot) : undefined;
   const [trustedSources, normalizedFiles] = [
     confinedRoot ? new Map<string, string>() : undefined,
     Array.from(new Set(normalizeIndexedFileInputs(projectRoot, rawFiles ?? [], "Index file"))),
   ] as const;
+  helperOpts?.onSourceFiles?.(normalizedFiles, !!helperOpts.symlinks?.length);
   if (!normalizedFiles.length && helperOpts?.warnNoFilesMessage) {
     logWithLevel(opts?.logLevel, "warn", helperOpts.warnNoFilesMessage);
   }
@@ -2232,6 +2220,28 @@ async function buildIndexFromFileListInProbeCache(
     manifest = graphDelta ? (graphDelta.baseline ?? null) : await loadManifest(projectRoot, opts, report);
   }
   const manifestFiles = sanitizeManifestEntriesForRoot(projectRoot, manifest?.files);
+  let rebuildResolvedModules = helperOpts?.rebuildResolvedModules;
+  if (!rebuildResolvedModules && shouldWriteManifest && manifest) {
+    const priorOverrides = manifest.transientFiles;
+    const nextOverrides = helperOpts?.transientFiles;
+    if (priorOverrides?.length || nextOverrides?.length) {
+      const previous = new Set(priorOverrides?.map(fileIdentityKey));
+      const current = new Set(nextOverrides?.map(fileIdentityKey));
+      // The same file can remain indexed but enter or leave the resolver's own discovery.
+      const revealed = normalizedFiles.some((file) => {
+        const key = fileIdentityKey(file);
+        return previous.has(key) && !current.has(key);
+      });
+      const hidden =
+        !revealed &&
+        current.size &&
+        Object.keys(manifestFiles).some((file) => {
+          const key = fileIdentityKey(file);
+          return current.has(key) && !previous.has(key);
+        });
+      rebuildResolvedModules = revealed || !!hidden;
+    }
+  }
   const manifestOptionDiffs = manifest ? diffBuildOptions(manifest.buildOptions, opts) : [];
   const languageExtensionsChanged = manifestOptionDiffs.includes("languageExtensions");
   const implementationChanged = manifestOptionDiffs.includes("implementation");
@@ -2259,7 +2269,7 @@ async function buildIndexFromFileListInProbeCache(
   }
   const edgeProbeConcurrency = buildConcurrency(opts);
   const staleCachedEdgeFiles = new Set<string>();
-  if (manifest) {
+  if (manifest && !rebuildResolvedModules) {
     const edgeTargetPaths: string[] = [];
     for (const entry of Object.values(manifestFiles)) {
       for (const edge of entry.edges) {
@@ -2275,6 +2285,7 @@ async function buildIndexFromFileListInProbeCache(
   }
   const cachedGraphEntries =
     manifest &&
+    !rebuildResolvedModules &&
     !languageExtensionsChanged &&
     !implementationChanged &&
     resolverEnvironmentMatchesManifest &&
@@ -2478,7 +2489,9 @@ async function buildIndexFromFileListInProbeCache(
           ? await moduleCacheSignatureForFile(file, sigInfo, opts, resolverEnvironmentFingerprint, scopeManifests)
           : sigInfo.cacheSig;
         const canReuseModuleCache =
-          cacheEnabled && (!graphOptions.resolveNodeModules || resolverEnvironmentFingerprint !== null);
+          cacheEnabled &&
+          !rebuildResolvedModules &&
+          (!graphOptions.resolveNodeModules || resolverEnvironmentFingerprint !== null);
         const { staleSig, ...loaded } = canReuseModuleCache
           ? loadModuleFromCache(projectRoot, file, cacheSig, opts, report, moduleCacheAvailable)
           : { mod: null, previouslyCached: false, staleMod: null, staleSig: null };
@@ -3002,7 +3015,7 @@ async function buildIndexFromFileListInProbeCache(
       const selectedFiles = helperOpts?.deltaSelection ?? [];
       const listed =
         selectedFiles.length && isFileIdentityCaseInsensitive()
-          ? findListedSpellings(fileSignatures.keys(), selectedFiles).spellings
+          ? findListedSpellings(fileSignatures.keys(), selectedFiles)
           : undefined;
       for (const file of selectedFiles) {
         const current = listed?.get(fileIdentityKey(file)) ?? file;
@@ -3166,6 +3179,56 @@ async function buildIndexFromFileListInProbeCache(
   }
 }
 
+/** The source listing and the discovery evidence a full build also uses for metadata and cache validation. */
+export type IndexSourceListing = {
+  files: string[];
+  symlinkDirectories: readonly string[];
+  links: readonly string[];
+  missingLinks: readonly string[];
+  watchedLinks: readonly string[];
+  gitCandidates?: GitCandidateSet | null;
+};
+
+export async function discoverIndexSources(
+  projectRoot: string,
+  opts: BuildOptions | undefined,
+  discoveryContext: ProjectDiscoveryContext | undefined,
+  onDiscoveryProgress?: (progress: { activity: string; current: number; total: number }) => void,
+  onDiscoveryTiming?: (step: { name: string; ms: number }) => void,
+): Promise<IndexSourceListing> {
+  let symlinkDirectories: readonly string[] = [];
+  let links: readonly string[] = [];
+  let missingLinks: readonly string[] = [];
+  let watchedLinks: readonly string[] = [];
+  let gitCandidates: GitCandidateSet | null | undefined;
+  const files = await listProjectFilesWithGitCandidates(projectRoot, projectPatternsForLanguageExtensions(opts), {
+    ...opts?.discovery,
+    ...(opts?.logLevel ? { logLevel: opts.logLevel } : {}),
+    ...(discoveryContext ? { discoveryContext } : {}),
+    ...(onDiscoveryProgress ? { onDiscoveryProgress } : {}),
+    ...(onDiscoveryTiming ? { onDiscoveryTiming } : {}),
+    onSymlinkDirectoriesDiscovered: (directories) => {
+      symlinkDirectories = directories;
+    },
+    onSymlinksDiscovered: (found, missing, watched) => {
+      links = found;
+      missingLinks = missing;
+      watchedLinks = watched;
+    },
+    onGitCandidatesDiscovered: (candidates) => {
+      gitCandidates = candidates;
+    },
+  });
+  return {
+    files,
+    symlinkDirectories,
+    links,
+    missingLinks,
+    watchedLinks,
+    ...(gitCandidates !== undefined ? { gitCandidates } : {}),
+  };
+}
+
 async function buildProjectIndexWithManifestOptions(
   projectRoot: string,
   opts?: FullDiscoveryBuildOptions,
@@ -3184,24 +3247,9 @@ async function buildProjectIndexWithManifestOptions(
       !helperOpts?.ignoreExistingManifest && !wantsMaxCorrectness && useDiskCache
         ? await loadManifest(projectRoot, opts)
         : null;
-    if (!helperOpts?.reportDiscoveryProgress && warmManifest?.symlinks === undefined) {
+    if (!helperOpts?.sourceListing && !helperOpts?.reportDiscoveryProgress && warmManifest?.symlinks === undefined) {
       emitIndexCheckStart(opts, "Discovering source files");
     }
-    // Every full listing screens the symlinks itself: a recorded list could not know of a link added or removed
-    // below the root. The directories it finds go to metadata discovery, which would otherwise screen them again,
-    // and the links to the manifest, for the updates that list changes without listing the project.
-    let discoveredSymlinkDirectories: string[] | undefined;
-    const onSymlinkDirectoriesDiscovered = (directories: readonly string[]) => {
-      discoveredSymlinkDirectories = Array.from(directories);
-    };
-    let discoveredSymlinks: string[] | undefined;
-    const onSymlinksDiscovered = (links: readonly string[], missing: readonly string[], watched: readonly string[]) => {
-      discoveredSymlinks = [...links, ...missing, ...watched];
-    };
-    let discoveredGitCandidates: GitCandidateSet | null | undefined;
-    const onGitCandidatesDiscovered = (candidates: GitCandidateSet | null) => {
-      discoveredGitCandidates = candidates;
-    };
     const onDiscoveryProgress = helperOpts?.reportDiscoveryProgress
       ? (progress: { activity: string; current: number; total: number }) =>
           emitIndexCheckActivity(opts, progress.activity, progress.current, progress.total)
@@ -3209,26 +3257,29 @@ async function buildProjectIndexWithManifestOptions(
     const onDiscoveryTiming = timings
       ? (step: { name: string; ms: number }) => recordBuildTimingStep(timings, step)
       : undefined;
-    // listProjectFiles() and discoverProjectFiles() run sequentially rather than in Promise.all to avoid duplicate
-    // full-tree probes. The Git candidate callback below reuses that same listing so metadata discovery does not
-    // spawn Git a second time.
-    if (helperOpts?.reportDiscoveryProgress) emitIndexCheckActivity(opts, "Discovering source files");
-    const sourceDiscoveryStart = performance.now();
-    const discoveredFiles = await listProjectFilesWithGitCandidates(
-      projectRoot,
-      projectPatternsForLanguageExtensions(opts),
-      {
-        ...opts?.discovery,
-        ...(opts?.logLevel ? { logLevel: opts.logLevel } : {}),
-        onSymlinkDirectoriesDiscovered,
-        onSymlinksDiscovered,
-        onGitCandidatesDiscovered,
-        ...(onDiscoveryProgress ? { onDiscoveryProgress } : {}),
-        ...(onDiscoveryTiming ? { onDiscoveryTiming } : {}),
-        ...(discoveryContext ? { discoveryContext } : {}),
-      },
-    );
-    if (timings) timings.sourceDiscoveryMs = Math.round(performance.now() - sourceDiscoveryStart);
+    // Share the source listing and its symlink screening with metadata discovery and, on a fallback, with the caller
+    // that already listed the project in this operation.
+    let sourceListing = helperOpts?.sourceListing;
+    if (!sourceListing) {
+      if (helperOpts?.reportDiscoveryProgress) emitIndexCheckActivity(opts, "Discovering source files");
+      const sourceDiscoveryStart = performance.now();
+      sourceListing = await discoverIndexSources(
+        projectRoot,
+        opts,
+        discoveryContext,
+        onDiscoveryProgress,
+        onDiscoveryTiming,
+      );
+      if (timings) timings.sourceDiscoveryMs = Math.round(performance.now() - sourceDiscoveryStart);
+    }
+    const {
+      files: discoveredFiles,
+      gitCandidates,
+      symlinkDirectories,
+      links,
+      missingLinks,
+      watchedLinks,
+    } = sourceListing;
     const additionalFileCandidates = await normalizeIndexedFileInputsWithinRoot(
       projectRoot,
       opts?.additionalFiles ?? [],
@@ -3236,7 +3287,7 @@ async function buildProjectIndexWithManifestOptions(
     );
     const additionalFileExistence = await probePathExistence(additionalFileCandidates, buildConcurrency(opts));
     const additionalFiles = additionalFileCandidates.filter((file) => additionalFileExistence.get(file));
-    const discoveredSpellings = findListedSpellings(discoveredFiles, additionalFiles).spellings;
+    const discoveredSpellings = findListedSpellings(discoveredFiles, additionalFiles);
     const transientFiles = additionalFiles.filter((file) => !discoveredSpellings.has(fileIdentityKey(file)));
     // Discovery lists files in path order; a file it did not find takes its place in that order.
     const files = transientFiles.length
@@ -3246,14 +3297,18 @@ async function buildProjectIndexWithManifestOptions(
     const metadataDiscoveryStart = performance.now();
     const projectFiles = await discoverProjectFilesWithGitCandidates(projectRoot, {
       ...(opts?.logLevel ? { logLevel: opts.logLevel } : {}),
-      ...(discoveredSymlinkDirectories !== undefined ? { knownSymlinkDirectories: discoveredSymlinkDirectories } : {}),
-      ...(discoveredGitCandidates !== undefined ? { knownGitCandidates: discoveredGitCandidates } : {}),
+      knownSymlinkDirectories: symlinkDirectories,
+      ...(gitCandidates !== undefined ? { knownGitCandidates: gitCandidates } : {}),
       ...(onDiscoveryProgress ? { onDiscoveryProgress } : {}),
       ...(onDiscoveryTiming ? { onDiscoveryTiming } : {}),
       ...(discoveryContext ? { discoveryContext } : {}),
     });
     if (timings) timings.metadataDiscoveryMs = Math.round(performance.now() - metadataDiscoveryStart);
-    return await buildIndexFromFileListShared(projectRoot, files, opts, {
+    // The disk manifest can prove a change in visibility even when all source bytes match. There is no corresponding
+    // memory record for caller-only files, so do not read or publish shared resolved rows for that build.
+    const indexOptions: BuildOptions | undefined =
+      opts?.cache === "memory" && transientFiles.length ? { ...opts, cache: "off" } : opts;
+    return await buildIndexFromFileListShared(projectRoot, files, indexOptions, {
       manifestMode: useDiskCache ? "read-write" : "off",
       warnNoFilesMessage: `Warning: No files found in project root: ${projectRoot}. Check codegraph.config.json globs and CLI --include-glob/--ignore-glob filters. Diagnostic: codegraph doctor`,
       ...(helperOpts?.ignoreExistingManifest ? { ignoreExistingManifest: true } : {}),
@@ -3262,10 +3317,12 @@ async function buildProjectIndexWithManifestOptions(
       ...(helperOpts?.configHash ? { configHash: helperOpts.configHash } : {}),
       ...(discoveryContext ? { discoveryContext } : {}),
       ...(helperOpts?.graphDelta ? { graphDelta: helperOpts.graphDelta } : {}),
+      ...(helperOpts?.rebuildResolvedModules ? { rebuildResolvedModules: true } : {}),
+      ...(helperOpts?.onSourceFiles ? { onSourceFiles: helperOpts.onSourceFiles } : {}),
       ...(helperOpts?.deltaSelection ? { deltaSelection: helperOpts.deltaSelection } : {}),
       projectFiles,
       transientFiles,
-      ...(discoveredSymlinks !== undefined ? { symlinks: discoveredSymlinks } : {}),
+      symlinks: [...links, ...missingLinks, ...watchedLinks],
     });
   } finally {
     if ((opts?.cache ?? "off") === "disk") {
@@ -3347,30 +3404,23 @@ export async function buildProjectIndexFromFiles(
 /**
  * Build exactly the file list a caller declared as the current project scope.
  *
- * Identical to {@link buildProjectIndexFromFiles} except that an empty list is a valid
- * query result (a scope whose filters matched nothing), not the missing-file-list operator
- * error that variant warns about. The manifest stays read-only either way, so a scoped
- * build never rewrites project-wide state.
+ * This is an isolated query, including when its scope is empty. Shared module rows and
+ * graph entries can depend on files outside the scope, and must not be reused or replaced.
  */
 async function buildDeclaredScopeIndex(
   projectRoot: string,
   scopeFiles: readonly string[],
-  opts?: BuildOptions,
-  helperOpts?: Pick<BuildIndexHelperOptions, "discoveryContext" | "graphDelta" | "deltaSelection">,
+  opts: BuildOptions,
+  helperOpts: Pick<BuildIndexHelperOptions, "graphDelta" | "deltaSelection"> & {
+    discoveryContext: ProjectDiscoveryContext;
+  },
 ): Promise<ProjectIndex> {
-  try {
-    const useDiskCache = (opts?.cache ?? "off") === "disk";
-    return await buildIndexFromFileListShared(projectRoot, [...scopeFiles], opts, {
-      manifestMode: useDiskCache ? "read-only" : "off",
-      completeProjectScope: true,
-      ...helperOpts,
-    });
-  } finally {
-    if ((opts?.cache ?? "off") === "disk") {
-      closeDiskCacheDatabase(projectRoot, opts);
-      closeDuplicateUnitCacheDatabase(projectRoot, opts);
-    }
-  }
+  const files = scopeFiles.length
+    ? await normalizeIndexedFileInputsWithinRoot(projectRoot, scopeFiles, "Index file")
+    : scopeFiles;
+  // The finalizer needs project metadata. Start its listing before a resolver can list a child root independently.
+  await getSharedGitCandidates(helperOpts.discoveryContext, path.resolve(projectRoot), opts.logLevel);
+  return await buildIndexFromFileListShared(projectRoot, files, { ...opts, cache: "off" }, helperOpts);
 }
 
 /**
@@ -3390,15 +3440,31 @@ export function buildProjectIndexIncremental(
   return runIncrementalIndexBuild(projectRoot, rawOpts);
 }
 
+/** Discovered membership from the same operation as the build, never a caller's exact query scope. */
+export type DiscoveredIndexPlan = {
+  incrementalPlan?: IncrementalFilePlan;
+  sourceListing?: IndexSourceListing;
+  onSourceFiles?: BuildIndexHelperOptions["onSourceFiles"];
+};
+
+export function buildDiscoveredProjectIndex(
+  projectRoot: string,
+  opts: IncrementalBuildOptions,
+  plan: DiscoveredIndexPlan,
+): Promise<ProjectIndex> {
+  return runWithRepositoryAnchorMemo(() => runIncrementalIndexBuild(projectRoot, opts, undefined, plan));
+}
+
 function runIncrementalIndexBuild(
   projectRoot: string,
   rawOpts?: IncrementalBuildOptions,
   graphDelta?: GraphDeltaJournal,
+  plan?: DiscoveredIndexPlan,
 ): Promise<ProjectIndex> {
   const discoveryContext = rawOpts?.discoveryContext ?? createProjectDiscoveryContext(projectRoot);
   return runWithProbeCache(() =>
     runWithProjectScanDiscovery(discoveryContext, () =>
-      buildProjectIndexIncrementalInProbeCache(projectRoot, discoveryContext, rawOpts, graphDelta),
+      buildProjectIndexIncrementalInProbeCache(projectRoot, discoveryContext, rawOpts, graphDelta, plan),
     ),
   );
 }
@@ -3408,6 +3474,7 @@ async function buildProjectIndexIncrementalInProbeCache(
   discoveryContext: ProjectDiscoveryContext,
   rawOpts?: IncrementalBuildOptions,
   graphDelta?: GraphDeltaJournal,
+  plan?: DiscoveredIndexPlan,
 ): Promise<ProjectIndex> {
   assertNativeRequiredAvailable();
   const opts: IncrementalBuildOptions = {
@@ -3476,22 +3543,19 @@ async function buildProjectIndexIncrementalInProbeCache(
     const deltaHelpers = graphDelta
       ? { graphDelta, deltaSelection: [...(deltaExplicitFiles ?? []), ...(deltaGitFiles ?? [])] }
       : undefined;
-    const declaredScope = opts?.filesAreProjectScope ? opts.files : undefined;
-    // A declared project scope is the whole truth for this build, including when it is
-    // empty: full discovery would silently widen a scoped query. Scoped builds go through
-    // the shared finalization path with a read-only manifest, so they never rewrite
-    // project-wide state.
-    if (declaredScope && !declaredScope.length) {
-      return await buildDeclaredScopeIndex(projectRoot, declaredScope, opts, { discoveryContext, ...deltaHelpers });
+    if (opts.filesAreProjectScope && opts.files) {
+      return await buildDeclaredScopeIndex(projectRoot, opts.files, opts, { discoveryContext, ...deltaHelpers });
     }
+    const discoveryHelpers = {
+      discoveryContext,
+      ...deltaHelpers,
+      ...(plan?.sourceListing ? { sourceListing: plan.sourceListing } : {}),
+      ...(plan?.onSourceFiles ? { onSourceFiles: plan.onSourceFiles } : {}),
+    };
     if (cacheMode !== "disk") {
-      if (declaredScope) {
-        return await buildDeclaredScopeIndex(projectRoot, declaredScope, opts, { discoveryContext, ...deltaHelpers });
-      }
-      return await buildProjectIndexFromExport(projectRoot, opts, {
+      return await buildProjectIndexWithManifestOptions(projectRoot, opts, {
+        ...discoveryHelpers,
         ignoreExistingManifest: true,
-        discoveryContext,
-        ...deltaHelpers,
       });
     }
     startCheckProgress();
@@ -3589,15 +3653,19 @@ async function buildProjectIndexIncrementalInProbeCache(
         if (reason) manifestReport.reason = reason;
         manifestReport.reused = false;
       }
-      return await buildProjectIndexFromExport(projectRoot, opts, {
+      return await buildProjectIndexWithManifestOptions(projectRoot, opts, {
+        ...discoveryHelpers,
         ignoreExistingManifest: true,
         reportDiscoveryProgress: true,
         configHash: currentConfigHashResult,
-        discoveryContext,
-        ...deltaHelpers,
+        ...(configChanged && (manifest?.transientFiles?.length || opts.additionalFiles?.length)
+          ? { rebuildResolvedModules: true }
+          : {}),
       });
     }
     const gitAvailable = await isGitRepo(projectRoot, discoveryContext.git);
+    const gitCoversDiscovery =
+      gitAvailable && (await canUseIncrementalDiscoveryFastPath(projectRoot, opts, discoveryContext));
     const hasExplicitGitRange = !!opts?.gitBase || !!opts?.gitHead;
     // Diff against the working tree, not just the last-indexed commit: a file that was
     // `git add`ed but never committed is neither a tracked manifest entry nor reported
@@ -3608,11 +3676,17 @@ async function buildProjectIndexIncrementalInProbeCache(
     // A graph delta's range selects report owners, not the set of worktree changes to validate.
     const shouldDiffAgainstWorkingTree =
       (!hasExplicitGitRange || !!graphDelta) && gitAvailable && !!manifest.lastCommit;
-    const canReuseReconciliation = opts?.reconciledManifestUpdatedAt === manifest.updatedAt;
+    const candidatePlan = plan?.incrementalPlan;
+    const reconciled =
+      gitCoversDiscovery &&
+      candidatePlan?.manifestUpdatedAt === manifest.updatedAt &&
+      candidatePlan.configHash === currentConfigHashResult.hash
+        ? candidatePlan
+        : undefined;
     let sourceDiscoveryMs = 0;
     let sourceDiscoveryPerformed = false;
     const measureSourceDiscovery = async <T>(operation: () => Promise<T>): Promise<T> => {
-      if (!discoveryTimings || opts?.filesAreProjectScope) return await operation();
+      if (!discoveryTimings || reconciled || plan?.sourceListing) return await operation();
       sourceDiscoveryPerformed = true;
       const start = performance.now();
       try {
@@ -3621,7 +3695,7 @@ async function buildProjectIndexIncrementalInProbeCache(
         sourceDiscoveryMs += performance.now() - start;
       }
     };
-    const reconciledWorkingTreeDiffFiles = canReuseReconciliation ? opts?.reconciledWorkingTreeDiffFiles : undefined;
+    const reconciledWorkingTreeDiffFiles = reconciled?.workingTreeDiffFiles;
     let manifestDiffFiles = reconciledWorkingTreeDiffFiles ?? [];
     let changedSubmodules: string[] = [];
     if (shouldDiffAgainstWorkingTree && reconciledWorkingTreeDiffFiles === undefined) {
@@ -3644,12 +3718,11 @@ async function buildProjectIndexIncrementalInProbeCache(
           manifestReport.reused = false;
         }
         logWithLevel(opts?.logLevel, "warn", "Warning: Manifest commit is no longer available; rebuilding full index.");
-        const rebuiltIndex = await buildProjectIndexFromExport(projectRoot, opts, {
+        const rebuiltIndex = await buildProjectIndexWithManifestOptions(projectRoot, opts, {
+          ...discoveryHelpers,
           ignoreExistingManifest: true,
           reportDiscoveryProgress: true,
           configHash: currentConfigHashResult,
-          discoveryContext,
-          ...deltaHelpers,
         });
         if (manifestReport) {
           manifestReport.reason = "staleGitCommit";
@@ -3673,13 +3746,12 @@ async function buildProjectIndexIncrementalInProbeCache(
           "warn",
           `Warning: Manifest verification failed (mismatches: ${mismatches}, missing: ${missing}). Rebuilding full index.`,
         );
-        return await buildProjectIndexFromExport(projectRoot, opts, {
+        return await buildProjectIndexWithManifestOptions(projectRoot, opts, {
+          ...discoveryHelpers,
           ignoreExistingManifest: true,
           ...(verifiedGitBlobs ? { verifiedGitBlobs } : {}),
           reportDiscoveryProgress: true,
           configHash: currentConfigHashResult,
-          discoveryContext,
-          ...deltaHelpers,
         });
       }
     }
@@ -3689,9 +3761,11 @@ async function buildProjectIndexIncrementalInProbeCache(
     let manifestRequiresSanitization =
       manifestFileKeys.length !== trackedEntryKeys.length ||
       manifestFileKeys.some((file) => !Object.hasOwn(trackedEntries, file));
-    const requestedExplicitFiles =
-      deltaExplicitFiles ??
-      (await normalizeIndexedFileInputsWithinRoot(projectRoot, opts?.files ?? [], "Incremental file"));
+    const fileInput = reconciled?.files ?? opts.files ?? [];
+    const inputFiles =
+      deltaExplicitFiles ?? (await normalizeIndexedFileInputsWithinRoot(projectRoot, fileInput, "Index file"));
+    const requestedExplicitFiles = reconciled ? [] : inputFiles;
+    const plannedFiles = reconciled ? inputFiles : undefined;
     const requestedAdditionalFiles = await normalizeIndexedFileInputsWithinRoot(
       projectRoot,
       opts?.additionalFiles ?? [],
@@ -3722,51 +3796,36 @@ async function buildProjectIndexIncrementalInProbeCache(
     let gitManifestCandidates: string[] = [];
     // Tracked files Git cannot compare with the worktree, and Git's spelling of each path.
     let worktreeSignals: GitWorktreeSignals | undefined;
-    // Without that cheap Git signal -- no repository at all, or `--cache-strict` asking for
-    // maximum certainty over speed -- the manifest file list cannot prove that no new file
-    // appeared, so rediscover the project instead of trusting it. Per-file signature checks
-    // below still keep unchanged files cached, so this costs one directory walk, not a
-    // full reparse. Callers that already resolved the complete scope (`filesAreProjectScope`)
-    // need no rescan.
-    let rediscoveredFiles: string[] = [];
-    // The full listing of a rediscovering update: a Git project's own listing says which indexed files it no longer holds.
-    let rediscoveredListing: FileListing | undefined;
-    let discoveredGitCandidates: GitCandidateSet | null | undefined;
-    // What a full listing reaches through symlinks, which Git's changes do not show (see `reconcileLinkedFiles`).
-    let linked: LinkedFilesPlan | undefined;
-    if (canUseIncrementalDiscoveryFastPath(gitAvailable, opts?.cacheStrict)) {
+    let sourceListing = plan?.sourceListing;
+    let linkedPlan: LinkedFilesPlan;
+    if (reconciled) {
+      untrackedFiles = reconciled.untrackedFiles;
+      linkedPlan = reconciled.linked;
+    } else if (gitCoversDiscovery && !sourceListing) {
       try {
-        const reconciledUntrackedFiles = canReuseReconciliation ? opts?.reconciledUntrackedFiles : undefined;
-        if (reconciledUntrackedFiles !== undefined) {
-          untrackedFiles = reconciledUntrackedFiles;
-        } else {
-          untrackedFiles = await measureSourceDiscovery(() =>
-            listUntrackedProjectFiles(
-              projectRoot,
-              opts?.discovery,
-              gitAvailable,
-              discoveryContext,
-              opts?.languageExtensions,
-              provenMembership(trackedEntries, previousTransientFileSet),
-            ),
-          );
-          worktreeSignals = await measureSourceDiscovery(() =>
-            listGitWorktreeSignals(projectRoot, opts?.discovery, discoveryContext),
-          );
-        }
-        if (!canReuseReconciliation || opts?.reconciledWorkingTreeDiffFiles === undefined) {
-          gitManifestCandidates = await measureSourceDiscovery(() =>
-            collectGitManifestChangeCandidates(projectRoot, trackedEntries, discoveryContext, manifest),
-          );
-        }
-        linked = await measureSourceDiscovery(() =>
+        untrackedFiles = await measureSourceDiscovery(() =>
+          listUntrackedProjectFiles(
+            projectRoot,
+            opts.discovery,
+            gitAvailable,
+            discoveryContext,
+            opts.languageExtensions,
+            provenMembership(trackedEntries, previousTransientFileSet),
+          ),
+        );
+        worktreeSignals = await measureSourceDiscovery(() =>
+          listGitWorktreeSignals(projectRoot, opts.discovery, discoveryContext),
+        );
+        gitManifestCandidates = await measureSourceDiscovery(() =>
+          collectGitManifestChangeCandidates(projectRoot, trackedEntries, discoveryContext, manifest),
+        );
+        linkedPlan = await measureSourceDiscovery(() =>
           reconcileLinkedFiles({
             projectRoot,
             manifest,
             trackedEntries,
             opts,
             context: discoveryContext,
-            gitSignals: true,
             untrackedFiles,
           }),
         );
@@ -3781,75 +3840,49 @@ async function buildProjectIndexIncrementalInProbeCache(
           "Warning: Failed to reconcile project files via Git; rebuilding full index.",
           error,
         );
-        return await buildProjectIndexFromExport(projectRoot, opts, {
+        return await buildProjectIndexWithManifestOptions(projectRoot, opts, {
+          ...discoveryHelpers,
           ignoreExistingManifest: true,
           ...(verifiedGitBlobs ? { verifiedGitBlobs } : {}),
           reportDiscoveryProgress: true,
           configHash: currentConfigHashResult,
-          discoveryContext,
-          ...deltaHelpers,
         });
       }
-    } else if (!opts?.filesAreProjectScope) {
-      let rediscoveredSymlinks: string[] = [];
-      let rediscoveredWatched: string[] = [];
-      rediscoveredFiles = await measureSourceDiscovery(() =>
-        listProjectFilesWithGitCandidates(projectRoot, projectPatternsForLanguageExtensions(opts), {
-          ...opts?.discovery,
-          ...(opts?.logLevel ? { logLevel: opts.logLevel } : {}),
-          onSymlinksDiscovered: (links, missing, watched) => {
-            rediscoveredSymlinks = [...links, ...missing];
-            rediscoveredWatched = [...watched];
-          },
-          onGitCandidatesDiscovered: (candidates) => {
-            discoveredGitCandidates = candidates;
-          },
-          ...(discoveryTimings
-            ? {
-                onDiscoveryTiming: (step: { name: string; ms: number }) =>
-                  recordBuildTimingStep(discoveryTimings, step),
-              }
-            : {}),
-          ...(discoveryContext ? { discoveryContext } : {}),
-        }),
-      );
-      rediscoveredListing = discoveredListing(rediscoveredFiles);
-      linked = await measureSourceDiscovery(() =>
-        reconcileListedFiles({
+    } else {
+      // Git may still have a commit and tracked diffs when its candidate listing does not cover the scan root.
+      // The complete listing then decides membership and every member needs a signature check.
+      sourceListing ??= await measureSourceDiscovery(() =>
+        discoverIndexSources(
           projectRoot,
-          manifest,
-          trackedEntries,
           opts,
-          context: discoveryContext,
-          gitAvailable,
-          listed: rediscoveredFiles,
-          links: rediscoveredSymlinks,
-          watched: rediscoveredWatched,
-        }),
+          discoveryContext,
+          undefined,
+          discoveryTimings ? (step) => recordBuildTimingStep(discoveryTimings, step) : undefined,
+        ),
       );
+      const { links, symlinkDirectories, files } = sourceListing;
+      let retiredFiles: string[] = [];
+      const hasOverrides = requestedExplicitFiles.length || requestedAdditionalFiles.length;
+      if (!hasOverrides && links.length > symlinkDirectories.length) {
+        // A link the listing did not crawl can lose all of its sources while its old paths still exist.
+        // Retire those rows as deletions, not as a visibility change that needs to rebuild resolved rows.
+        const crawled = new Set(symlinkDirectories.map(fileIdentityKey));
+        const uncrawled = links.filter((link) => !crawled.has(fileIdentityKey(link)));
+        retiredFiles = findRetiredLinkedEntries(trackedEntryKeys, uncrawled, files);
+      }
+      linkedPlan = {
+        files: [],
+        retiredFiles,
+        links: [...links, ...sourceListing.missingLinks, ...sourceListing.watchedLinks],
+      };
     }
-    // A declared project scope lists the project before this build, so it does not rediscover it; its symlinks are
-    // still screened, to record them and to retire the files that no symlink reaches any more.
-    linked ??= await measureSourceDiscovery(() =>
-      reconcileLinkedFiles({
-        projectRoot,
-        manifest,
-        trackedEntries,
-        opts,
-        context: discoveryContext,
-        gitSignals: false,
-        untrackedFiles: [],
-      }),
-    );
-    const linkedPlan: LinkedFilesPlan = linked;
+    const listedFiles = sourceListing?.files ?? plannedFiles;
+    const completeListing = listedFiles ? discoveredListing(listedFiles) : undefined;
     manifestDiffFiles = [...new Set([...manifestDiffFiles, ...gitManifestCandidates])];
     const { trackedFiles, deletedTrackedFiles, unsignedFiles } = await partitionTrackedManifestFiles(trackedEntries);
-    // A case-only rename leaves the manifest key spelled the old way on a case-insensitive file system, where an
-    // existence probe still finds the file. The authoritative spelling is Git's listing (a submodule's own listing
-    // inside a submodule), the rediscovered list, or the caller's declared project scope.
-    let retiredTrackedFiles = canReuseReconciliation ? (opts?.reconciledRetiredTrackedFiles ?? []) : [];
-    // Files Git cannot report on (changed submodules and flagged files) are verified by stat.
-    let hiddenChangeFiles = canReuseReconciliation ? (opts?.reconciledHiddenChangeFiles ?? []) : [];
+    // A case-only rename leaves a manifest key under the old spelling, where an existence probe still finds it.
+    let retiredTrackedFiles = reconciled?.retiredTrackedFiles ?? [];
+    let hiddenChangeFiles = reconciled?.hiddenChangeFiles ?? [];
     if (worktreeSignals) {
       const hidden = await measureSourceDiscovery(() =>
         reconcileGitHiddenChanges({
@@ -3869,61 +3902,59 @@ async function buildProjectIndexIncrementalInProbeCache(
       manifestDiffFiles = [
         ...new Set([...manifestDiffFiles.filter((file) => !hidden.droppedSpellings.has(file)), ...hidden.files]),
       ];
-    } else if (rediscoveredListing && rediscoveredFiles.length) {
+    } else if (sourceListing?.files.length && completeListing) {
       retiredTrackedFiles = findRespelledTrackedFiles(
         trackedEntries,
-        rediscoveredFiles,
-        rediscoveredListing.holds,
+        sourceListing.files,
+        completeListing.holds,
       ).retiredTrackedFiles;
     }
-    // A declared project scope lists the whole project as the file system spells it now. With no Git listing and no
-    // rediscovery beside it (a project without Git), it is the only source that says how a renamed file is spelled.
-    const listingSpellsFiles = !!worktreeSignals || !!(rediscoveredListing && rediscoveredFiles.length);
-    const declaredScopeSpellsFiles =
-      !!opts?.filesAreProjectScope && !canReuseReconciliation && !!requestedExplicitFiles.length && !listingSpellsFiles;
-    // An ignore file that no remaining candidate has above it hides files without changing the configuration hash, so
-    // the manifest cannot say which importers lost them: discover the project again, as for a changed configuration. An
-    // update that reuses a plan's reconciliation read no listing: the plan checked it. A file the listing spells another
-    // way (a case-only rename) is retired above, and is no file that the listing lost.
+    // A self-hiding ignore file may leave the config hash unchanged. A previous discovered source that still exists
+    // but is no longer listed can affect resolution even when the caller keeps indexing it as an override.
     const respelledFiles = new Set(retiredTrackedFiles);
-    let absenceListing: FileListing | undefined;
-    if (worktreeSignals) {
-      absenceListing = gitWorktreeListing(
-        worktreeSignals,
-        projectRoot,
-        opts?.discovery,
-        discoveryContext,
-        opts?.logLevel,
+    const absenceListing = worktreeSignals
+      ? gitWorktreeListing(worktreeSignals, projectRoot, opts.discovery, discoveryContext, opts.logLevel)
+      : undefined;
+    let filesNoLongerListed = false;
+    if (sourceListing && completeListing) {
+      const retiredLinkKeys = linkedPlan.retiredFiles.length
+        ? new Set(linkedPlan.retiredFiles.map(fileIdentityKey))
+        : undefined;
+      for (const file of trackedFiles) {
+        if (previousTransientFileSet.has(file) || respelledFiles.has(file) || completeListing.holds(file)) continue;
+        if (retiredLinkKeys?.has(fileIdentityKey(file))) continue;
+        filesNoLongerListed = true;
+        break;
+      }
+    } else {
+      const missing = await measureSourceDiscovery(() =>
+        findIndexedFilesNoLongerListed({
+          projectRoot,
+          unsignedFiles: respelledFiles.size
+            ? unsignedFiles.filter((file) => !respelledFiles.has(file))
+            : unsignedFiles,
+          listing: absenceListing,
+          manifest,
+        }),
       );
-    } else if (gitAvailable) {
-      absenceListing = rediscoveredListing;
+      filesNoLongerListed = !!missing.length;
     }
-    const filesNoLongerListed = await measureSourceDiscovery(() =>
-      findIndexedFilesNoLongerListed({
-        projectRoot,
-        unsignedFiles: respelledFiles.size ? unsignedFiles.filter((file) => !respelledFiles.has(file)) : unsignedFiles,
-        listing: absenceListing,
-        manifest,
-        requestedFiles: [...requestedExplicitFiles, ...requestedAdditionalFiles],
-      }),
-    );
-    if (filesNoLongerListed.length) {
+    if (filesNoLongerListed) {
       if (manifestReport) {
         manifestReport.reason = "gitListingChanged";
         manifestReport.reused = false;
       }
-      // A full listing does not hold the files the caller named, and a declared project scope names its files the same
-      // way: they stay beside it, so only the hidden files outside the caller's list leave the index.
-      return await buildProjectIndexFromExport(
+      return await buildProjectIndexWithManifestOptions(
         projectRoot,
         { ...opts, additionalFiles: [...requestedExplicitFiles, ...requestedAdditionalFiles] },
         {
+          ...discoveryHelpers,
+          ...(sourceListing ? { sourceListing } : {}),
           ignoreExistingManifest: true,
+          rebuildResolvedModules: true,
           ...(verifiedGitBlobs ? { verifiedGitBlobs } : {}),
           reportDiscoveryProgress: true,
           configHash: currentConfigHashResult,
-          discoveryContext,
-          ...deltaHelpers,
         },
       );
     }
@@ -3959,7 +3990,7 @@ async function buildProjectIndexIncrementalInProbeCache(
         ...requestedAdditionalFiles,
         ...manifestDiffFiles,
         ...gitFiles,
-        ...rediscoveredFiles,
+        ...(listedFiles ?? []),
       ].filter((file) => !untrackedSignatures.has(file)),
       buildConcurrency(opts),
     );
@@ -3971,63 +4002,73 @@ async function buildProjectIndexIncrementalInProbeCache(
     const listedForSpellings = (): string[] => [
       ...gitFiles.filter(existsInCandidateSnapshot),
       ...untrackedFiles.filter(existsInCandidateSnapshot),
-      ...rediscoveredFiles.filter(existsInCandidateSnapshot),
+      ...(listedFiles?.filter(existsInCandidateSnapshot) ?? []),
       ...linkedPlan.files,
       ...manifestDiffFiles.filter(existsInCandidateSnapshot),
       ...[...trackedFiles].filter((file) => !previousTransientFileSet.has(file)),
     ];
     // A requested file that a listing holds under another spelling is that listed file (`findListedSpellings`).
-    let listedSpellings: ListedSpellings = isFileIdentityCaseInsensitive()
-      ? findListedSpellings(listedForSpellings(), requestedForSpellings)
-      : { spellings: new Map<string, string>(), respelled: false };
-    // The pass above sees whether the scope spells a tracked file another way, so an update that renames nothing settles
-    // nothing: the settle reads every key and every path of the scope.
-    if (listedSpellings.respelled && declaredScopeSpellsFiles) {
-      const { retiredTrackedFiles: respelledKeys } = findRespelledTrackedFiles(
-        trackedEntries,
-        requestedExplicitFiles,
-        discoveredListing(requestedExplicitFiles).holds,
-      );
-      if (respelledKeys.length) {
-        for (const file of respelledKeys) retireTrackedFile(file);
-        listedSpellings = findListedSpellings(listedForSpellings(), requestedForSpellings);
-      }
-    }
+    const listedSpellings =
+      requestedForSpellings.length && isFileIdentityCaseInsensitive()
+        ? findListedSpellings(listedForSpellings(), requestedForSpellings)
+        : undefined;
     const respellListed = (files: readonly string[]): string[] =>
       files.map((file) => {
-        const listed = listedSpellings.spellings.get(fileIdentityKey(file));
+        const listed = listedSpellings?.get(fileIdentityKey(file));
         if (listed === undefined) return file;
         candidateExistence.set(listed, true);
         return listed;
       });
     const explicitFiles = respellListed(requestedExplicitFiles);
     const additionalFiles = respellListed(requestedAdditionalFiles);
-    const additionalFileSet = new Set(additionalFiles.filter(existsInCandidateSnapshot));
-    const transientFiles = [...additionalFileSet].filter(
-      (file) => previousTransientFileSet.has(file) || !Object.hasOwn(trackedEntries, file),
-    );
-    const retiredTransientFiles = previousTransientFiles.filter((file) => !additionalFileSet.has(file));
-
-    for (const file of retiredTransientFiles) {
-      trackedFiles.delete(file);
-      deletedTrackedFiles.add(file);
-      delete trackedEntries[file];
+    const overrides = [...explicitFiles, ...additionalFiles].filter(existsInCandidateSnapshot);
+    // path-identity: spelling -- Both collections name the same sanitized manifest entries.
+    const indexedTransients = previousTransientFiles.filter((file) => trackedFiles.has(file));
+    const visibilityCandidates = [...indexedTransients];
+    for (const file of overrides) {
+      if (!Object.hasOwn(trackedEntries, file)) visibilityCandidates.push(file);
     }
-    if (retiredTransientFiles.length) manifestRequiresSanitization = true;
+    let undiscovered: ReadonlySet<string> | undefined;
+    if (visibilityCandidates.length) {
+      if (completeListing) {
+        undiscovered = new Set(visibilityCandidates.filter((file) => !completeListing.holds(file)));
+      } else if (absenceListing) {
+        undiscovered = await findUndiscoveredFiles({
+          projectRoot,
+          files: visibilityCandidates,
+          listing: absenceListing,
+          symlinks: linkedPlan.links,
+          opts,
+          context: discoveryContext,
+        });
+      }
+    }
+    // path-identity: spelling -- The visibility check returns exactly the inputs it received.
+    const transientFiles = overrides.filter((file) => undiscovered?.has(file));
+    // path-identity: spelling -- Overrides use the listed spelling when it exists, otherwise the supplied spelling.
+    const retainedTransients = new Set(transientFiles);
+    let revealedTransient = false;
+    for (const file of indexedTransients) {
+      if (!undiscovered?.has(file)) {
+        revealedTransient = true;
+        continue;
+      }
+      if (!retainedTransients.has(file)) retireTrackedFile(file);
+    }
+    const files = listedFiles
+      ? sortProjectFiles([...listedFiles.filter(existsInCandidateSnapshot), ...overrides])
+      : sortProjectFiles([
+          ...trackedFiles,
+          ...overrides,
+          ...manifestDiffFiles.filter(existsInCandidateSnapshot),
+          ...gitFiles.filter(existsInCandidateSnapshot),
+          ...untrackedFiles.filter(existsInCandidateSnapshot),
+          ...linkedPlan.files,
+        ]);
+    // path-identity: spelling -- Reconciliation already selected one spelling per file.
+    const allFiles = new Set(files);
+    plan?.onSourceFiles?.(files.length === allFiles.size ? files : [...allFiles], !!linkedPlan.links.length);
     const fileReport = initFileReport(report);
-    if (fileReport) fileReport.total = trackedFiles.size;
-    const allFiles = new Set<string>(
-      sortProjectFiles([
-        ...trackedFiles,
-        ...explicitFiles.filter(existsInCandidateSnapshot),
-        ...additionalFiles.filter(existsInCandidateSnapshot),
-        ...manifestDiffFiles.filter(existsInCandidateSnapshot),
-        ...gitFiles.filter(existsInCandidateSnapshot),
-        ...untrackedFiles.filter(existsInCandidateSnapshot),
-        ...rediscoveredFiles.filter(existsInCandidateSnapshot),
-        ...linkedPlan.files,
-      ]),
-    );
     if (graphDelta) {
       for (const file of [...explicitFiles, ...gitFiles]) {
         if (allFiles.has(file) || graphDelta.baseline?.files[file]) graphDelta.selected.add(file);
@@ -4104,7 +4145,9 @@ async function buildProjectIndexIncrementalInProbeCache(
     // diff reports is checked whatever its stat says, so a touch there costs a signature pass but no rewrite.
     const staleSignatureFiles = new Set<string>();
     const statVerifiedFiles = new Set(hiddenChangeFiles);
-    if (!resolverEnvironmentMatchesManifest) {
+    // Discovery proved a formerly caller-only file is visible now. Its unchanged row is not evidence that
+    // importers still bind the same names: independent resolver scans may now find it, or find an ambiguity.
+    if (revealedTransient) {
       for (const file of allFiles) changedFiles.add(file);
     }
     const markAsChanged = (file: string): void => {
@@ -4128,8 +4171,7 @@ async function buildProjectIndexIncrementalInProbeCache(
     const explicitFileSet = new Set(explicitFiles);
     const explicitFilesCoverAllFiles =
       explicitFileSet.size === allFiles.size && [...allFiles].every((file) => explicitFileSet.has(file));
-    const explicitFilesAreChangeInputs = !opts?.filesAreProjectScope;
-    if (explicitFileSet.size && explicitFilesAreChangeInputs && (!explicitFilesCoverAllFiles || opts?.report)) {
+    if (explicitFileSet.size && (!explicitFilesCoverAllFiles || opts.report)) {
       explicitFileSet.forEach(markAsChanged);
     }
     dependentFilesOfDeletedTracked.forEach(markAsChanged);
@@ -4161,7 +4203,7 @@ async function buildProjectIndexIncrementalInProbeCache(
         const metadataDiscoveryStart = performance.now();
         snapshot.projectFiles = await discoverProjectFilesWithGitCandidates(projectRoot, {
           ...(opts?.logLevel ? { logLevel: opts.logLevel } : {}),
-          ...(discoveredGitCandidates !== undefined ? { knownGitCandidates: discoveredGitCandidates } : {}),
+          ...(sourceListing?.gitCandidates !== undefined ? { knownGitCandidates: sourceListing.gitCandidates } : {}),
           ...(discoveryContext ? { discoveryContext } : {}),
         });
         if (discoveryTimings)
@@ -4202,8 +4244,8 @@ async function buildProjectIndexIncrementalInProbeCache(
     );
     const hasStaleOrUnseenLinkedFile = !!staleLinkedFiles.length;
     const canSkipFileValidation =
-      gitAvailable &&
-      !opts?.cacheStrict &&
+      gitCoversDiscovery &&
+      !sourceListing &&
       !hasStaleOrUnseenUntrackedFile &&
       !hasStaleOrUnseenLinkedFile &&
       !additionalFiles.length &&
@@ -4961,7 +5003,7 @@ async function buildProjectIndexIncrementalInProbeCache(
         modules,
         parsedMap,
         bloomFilterCache,
-        ...(discoveredGitCandidates !== undefined ? { knownGitCandidates: discoveredGitCandidates } : {}),
+        ...(sourceListing?.gitCandidates !== undefined ? { knownGitCandidates: sourceListing.gitCandidates } : {}),
         ...(discoveryContext ? { discoveryContext } : {}),
         manifestEntries: projectIndexManifestEntries(
           // `manifestEntries` (a `ManifestFileEntry`) never carries `cacheSig` -- that field

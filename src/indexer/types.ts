@@ -346,20 +346,10 @@ export type IncrementalBuildOptions = BuildOptions & {
   files?: string[];
   /** @internal Union these files into full discovery without treating them as caller-selected changes. */
   additionalFiles?: string[];
-  /** @internal Treat `files` as the current project scope, not as caller-selected changed files. */
+  /** @internal Treat `files` as an isolated, exact source scope; do not use or change the shared project index. */
   filesAreProjectScope?: boolean;
   /** @internal Share facts with file planning in the same operation; never retain across calls. */
   discoveryContext?: ProjectDiscoveryContext;
-  /** @internal Manifest identity associated with precomputed reconciliation. */
-  reconciledManifestUpdatedAt?: number;
-  /** @internal Reuse working-tree reconciliation already performed for `files`. */
-  reconciledWorkingTreeDiffFiles?: string[];
-  /** @internal Reuse untracked-file reconciliation already performed for `files`. */
-  reconciledUntrackedFiles?: string[];
-  /** @internal Reuse the manifest paths retired for a case-only rename during reconciliation of `files`. */
-  reconciledRetiredTrackedFiles?: string[];
-  /** @internal Reuse the submodule and flagged files, verified by stat, that reconciliation of `files` found. */
-  reconciledHiddenChangeFiles?: string[];
   changedSince?: string;
   gitBase?: string;
   gitHead?: string;

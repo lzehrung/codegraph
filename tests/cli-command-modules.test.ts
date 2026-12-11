@@ -3072,6 +3072,12 @@ describe("CLI command modules", () => {
       expect(enabledDuplicates.enabled).toBe(true);
       expect(enabledDuplicates.minConfidence).toBe("high");
       expect(readJsonArray(enabledDuplicates.top)).toHaveLength(1);
+
+      await captureCli(["index", "--root", tempDir, "--json"]);
+      const warmResult = await captureCli(["inspect", "--root", tempDir, "--duplicates", "--limit", "1", "--json"]);
+      const warmReport = readJsonRecord(JSON.parse(warmResult.stdout));
+      expect(warmReport.files).toEqual({ total: 2, byLanguage: { ts: 2 } });
+      expect(warmReport.duplicates).toEqual(enabledDuplicates);
     } finally {
       await fsp.rm(tempDir, { recursive: true, force: true });
     }

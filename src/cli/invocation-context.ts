@@ -10,7 +10,7 @@ import {
   resolveFilePathFromRoot,
   toProjectDisplayPath,
 } from "../util/paths.js";
-import type { ProjectFileDiscoveryOptions } from "../util/project-files.js";
+import type { ProjectDiscoveryContext, ProjectFileDiscoveryOptions } from "../util/project-files.js";
 import { createCliProgressHandler, exitCli, getCwd, writeStderrLine } from "./context.js";
 import { parseCliCacheOptions, parseOptionalNonNegativeIntegerOption, type ParsedCliArgs } from "./options.js";
 import type { CliProgressPolicy } from "./progress.js";
@@ -113,7 +113,7 @@ export type CliProjectContext = CliBaseContext & {
     graphOptions: GraphBuildOptions | undefined,
   ) => ReturnType<typeof createCurrentProjectIndexLoader>;
   resolveFiles: () => Promise<string[]>;
-  resolveFilesFromRoots: () => Promise<string[]>;
+  resolveFilesFromRoots: (discoveryContext?: ProjectDiscoveryContext) => Promise<string[]>;
   listProjectFilesForScan: (scanRoot: string) => Promise<string[]>;
   resolveChangedFilesWithDeletes: () => Promise<{ existingFiles: string[]; deletedFiles: string[] } | null>;
 };
@@ -325,13 +325,18 @@ export async function loadCliProjectContext(base: CliBaseContext): Promise<CliPr
     scanRoot: string,
     patterns: string[] | undefined,
     options: ProjectFileDiscoveryOptions,
+    discoveryContext?: ProjectDiscoveryContext,
   ): Promise<string[]> => {
     const key = discoveryWalkCacheKey(scanRoot, patterns, options);
     let pending = discoveryWalkCache.get(key);
     if (!pending) {
       pending = (async () => {
         const { listProjectFilesWithGitCandidates } = await loadProjectFilesHelpers();
-        return await listProjectFilesWithGitCandidates(scanRoot, patterns, options);
+        return await listProjectFilesWithGitCandidates(
+          scanRoot,
+          patterns,
+          discoveryContext ? { ...options, discoveryContext } : options,
+        );
       })();
       discoveryWalkCache.set(key, pending);
     }
@@ -348,7 +353,7 @@ export async function loadCliProjectContext(base: CliBaseContext): Promise<CliPr
     return customPatterns.length ? [...(basePatterns ?? DEFAULT_PROJECT_PATTERNS), ...customPatterns] : basePatterns;
   };
 
-  const resolveFilesFromRoots = async (): Promise<string[]> => {
+  const resolveFilesFromRoots = async (discoveryContext?: ProjectDiscoveryContext): Promise<string[]> => {
     const patterns = await resolveDiscoveryPatterns();
     // When no CLI globs were supplied, diagnoseCliDiscoveryGlobs is a no-op, so skip the
     // historical diagnostic-only walk and list once. When globs are present, walk once
@@ -359,7 +364,7 @@ export async function loadCliProjectContext(base: CliBaseContext): Promise<CliPr
       gitignoreRoot: projectRootFs,
     };
     if (!includeRootsAbs.length) {
-      const files = await listDiscoveredProjectFiles(projectRootFs, patterns, walkOptions);
+      const files = await listDiscoveredProjectFiles(projectRootFs, patterns, walkOptions, discoveryContext);
       if (hasCliDiscoveryGlobs) {
         recordCliGlobDiagnostics(files, projectRootFs);
         flushCliGlobDiagnostics();
@@ -369,7 +374,7 @@ export async function loadCliProjectContext(base: CliBaseContext): Promise<CliPr
     }
     const all: string[][] = await Promise.all(
       includeRootsAbs.map(async (scanRoot) => {
-        const files = await listDiscoveredProjectFiles(scanRoot, patterns, walkOptions);
+        const files = await listDiscoveredProjectFiles(scanRoot, patterns, walkOptions, discoveryContext);
         if (hasCliDiscoveryGlobs) {
           recordCliGlobDiagnostics(files, scanRoot);
         }

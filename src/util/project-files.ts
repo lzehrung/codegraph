@@ -670,7 +670,7 @@ function rememberGitCandidates(
   state.gitCandidatesByRoot.set(key, Promise.resolve(candidates));
 }
 
-async function getSharedGitCandidates(
+export async function getSharedGitCandidates(
   context: ProjectDiscoveryContext | undefined,
   root: string,
   logLevel: LogLevel | undefined,
@@ -1372,9 +1372,8 @@ export function wantsGitIgnoreRules(
  * file that the listing lacks a file the discovery would lack. Any other discovery scans the file system with its own
  * `.gitignore` matcher, and lists the files that Git's exclude files hide or that lie below an ignored scan root.
  *
- * Git's answer for the root is the operation's own: `context` memoizes it for the configuration hash and for every
- * discovery, so an update or a session load that hashed the configuration asks Git nothing more. An operation that did
- * not (a bare file listing) asks once, and only once an indexed file is missing from the listing it already read.
+ * Git's answer for the root is the operation's own. Configuration hashing, file planning, and discovery share it
+ * through `context`, so checking coverage after hashing starts no more Git processes.
  */
 export async function discoveryListsThroughGit(
   context: ProjectDiscoveryContext,

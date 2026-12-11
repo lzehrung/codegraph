@@ -4465,8 +4465,8 @@ describe("MCP file watcher", () => {
       };
       return session;
     });
-    const build = indexerBuild.buildProjectIndexIncremental;
-    vi.spyOn(indexerBuild, "buildProjectIndexIncremental").mockImplementation(async (...args) => {
+    const build = indexerBuild.buildDiscoveredProjectIndex;
+    vi.spyOn(indexerBuild, "buildDiscoveredProjectIndex").mockImplementation(async (...args) => {
       if (held.armed) {
         started.resolve();
         await release.promise;
@@ -4766,8 +4766,8 @@ describe("MCP file watcher", () => {
     const { watchSpy, openHandles } = spyOnWatches();
     const buildStarted = Promise.withResolvers<void>();
     const releaseBuild = Promise.withResolvers<void>();
-    const build = indexerBuild.buildProjectIndexIncremental;
-    const buildSpy = vi.spyOn(indexerBuild, "buildProjectIndexIncremental").mockImplementationOnce(async (...args) => {
+    const build = indexerBuild.buildDiscoveredProjectIndex;
+    const buildSpy = vi.spyOn(indexerBuild, "buildDiscoveredProjectIndex").mockImplementationOnce(async (...args) => {
       buildStarted.resolve();
       await releaseBuild.promise;
       return await build(...args);

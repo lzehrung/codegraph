@@ -23,15 +23,7 @@ export type CurrentProjectIndexScope =
  */
 export type LoadCurrentProjectIndexOptions = Omit<
   IncrementalBuildOptions,
-  | "files"
-  | "additionalFiles"
-  | "filesAreProjectScope"
-  | "gitBase"
-  | "gitHead"
-  | "changedSince"
-  | "reconciledManifestUpdatedAt"
-  | "reconciledWorkingTreeDiffFiles"
-  | "reconciledUntrackedFiles"
+  "files" | "additionalFiles" | "filesAreProjectScope" | "gitBase" | "gitHead" | "changedSince"
 >;
 
 export type LoadCurrentProjectIndexRequest = {
@@ -50,9 +42,6 @@ const NON_CURRENT_STATE_OPTION_KEYS = [
   "gitBase",
   "gitHead",
   "changedSince",
-  "reconciledManifestUpdatedAt",
-  "reconciledWorkingTreeDiffFiles",
-  "reconciledUntrackedFiles",
 ] as const;
 
 /**

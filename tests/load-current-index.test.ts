@@ -80,7 +80,7 @@ describe("loadCurrentProjectIndex build options", () => {
     expect(options.additionalFiles).not.toBe(additionalFiles);
   });
 
-  it("strips change-range and reconciliation inputs forwarded by wider callers", () => {
+  it("strips change-range inputs forwarded by wider callers", () => {
     const wider = {
       cache: "disk" as const,
       keepParsed: true,
@@ -89,9 +89,6 @@ describe("loadCurrentProjectIndex build options", () => {
       gitBase: "HEAD~1",
       gitHead: "WORKTREE",
       changedSince: "3 days ago",
-      reconciledManifestUpdatedAt: 5,
-      reconciledWorkingTreeDiffFiles: ["/repo/src/a.ts"],
-      reconciledUntrackedFiles: ["/repo/src/new.ts"],
     };
     const options = currentProjectIndexBuildOptions({ kind: "project" }, wider);
     expect(options.keepParsed).toBe(true);
@@ -100,9 +97,6 @@ describe("loadCurrentProjectIndex build options", () => {
     expect(options.gitBase).toBeUndefined();
     expect(options.gitHead).toBeUndefined();
     expect(options.changedSince).toBeUndefined();
-    expect(options.reconciledManifestUpdatedAt).toBeUndefined();
-    expect(options.reconciledWorkingTreeDiffFiles).toBeUndefined();
-    expect(options.reconciledUntrackedFiles).toBeUndefined();
   });
 });
 
@@ -284,18 +278,10 @@ describe("loadCurrentProjectIndex freshness decisions", () => {
       scope: { kind: "resolved-files", files },
       options: { report: coldReport },
     });
-    // A cold disk load still discovers the whole project, because the manifest it writes
-    // describes the project, not one query's scope. Callers restrict their own output.
-    expect(fileNames(coldIndex)).toEqual(expect.arrayContaining(["a.ts", "b.ts"]));
-
-    const warmReport = newReport();
-    await loadCurrentProjectIndex({
-      root,
-      scope: { kind: "resolved-files", files },
-      options: { report: warmReport },
-    });
-    expect(warmReport.files?.parsed ?? 0).toBe(0);
-    expect(warmReport.manifest?.reused).toBe(true);
+    expect(fileNames(coldIndex)).toEqual(["a.ts", "b.ts"]);
+    expect(coldReport.manifest?.used).toBe(false);
+    const projectIndex = await loadProjectScope(root, newReport());
+    expect(fileNames(projectIndex)).toEqual(["a.ts", "b.ts", "c.ts"]);
   });
 
   it("indexes exactly the resolved scope when no manifest is written", async () => {

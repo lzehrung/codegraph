@@ -172,7 +172,7 @@ describe("agent search", () => {
 
   it("uses a file-list fast path for pure path searches", async () => {
     const root = await mkRepo();
-    const buildSpy = vi.spyOn(indexerBuild, "buildProjectIndexIncremental");
+    const buildSpy = vi.spyOn(indexerBuild, "buildDiscoveredProjectIndex");
 
     const response = await searchCodegraph({ root, query: "agent search", mode: "path", limit: 5 });
 
@@ -197,7 +197,7 @@ describe("agent search", () => {
     const extraFile = path.join(root, "extra.ts");
     await fs.writeFile(beforeFile, "export const value = 1;\n", "utf8");
 
-    const buildSpy = vi.spyOn(indexerBuild, "buildProjectIndexIncremental");
+    const buildSpy = vi.spyOn(indexerBuild, "buildDiscoveredProjectIndex");
     const session = createAgentSession({ root, freshness: { policy: "auto" } });
 
     const initial = await searchCodegraphWithSession(session, {
