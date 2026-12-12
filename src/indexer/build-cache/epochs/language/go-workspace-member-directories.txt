@@ -1,0 +1,1 @@
+Resolve Go workspace member directories for scope manifest signing and invalidation.

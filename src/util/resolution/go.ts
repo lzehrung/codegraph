@@ -59,32 +59,28 @@ async function parseGoMod(moduleRoot: string): Promise<GoModuleInfo | null> {
   };
 }
 
-async function parseGoWork(goWorkPath: string): Promise<string[]> {
-  const content = stripBom(await fsp.readFile(goWorkPath, "utf8"));
-  const lines = content.split(/\r?\n/);
+/** Resolve the `use` directories in order, relative to the workspace manifest that names them. */
+export function parseGoWorkModuleRoots(goWorkPath: string, source: string): string[] {
+  const workDir = path.dirname(goWorkPath);
   const modules: string[] = [];
   let inUseBlock = false;
-  for (const rawLine of lines) {
+  for (const rawLine of stripBom(source).split(/\r?\n/)) {
     const line = stripInlineComment(rawLine);
     if (!line) continue;
     if (line.startsWith("use (")) {
       inUseBlock = true;
       continue;
     }
-    if (inUseBlock) {
-      if (line.startsWith(")")) {
-        inUseBlock = false;
-        continue;
-      }
-      modules.push(unquote(line));
+    if (inUseBlock && line.startsWith(")")) {
+      inUseBlock = false;
       continue;
     }
-    const match = line.match(/^use\s+(.+)$/);
-    if (match) {
-      modules.push(unquote(match[1] ?? ""));
-    }
+    const use = inUseBlock ? line : line.match(/^use\s+(.+)$/)?.[1];
+    if (!use) continue;
+    const directory = unquote(use);
+    if (directory) modules.push(path.resolve(workDir, directory));
   }
-  return modules.filter(Boolean);
+  return modules;
 }
 
 export async function findGoPackageEntry(dirPath: string): Promise<string | null> {
@@ -141,11 +137,8 @@ export async function resolveGoImportPath(projectRoot: string, fromFile: string,
   const moduleInfos: GoModuleInfo[] = [];
 
   if (goWorkPath) {
-    const workDir = path.dirname(goWorkPath);
-    const useDirs = await parseGoWork(goWorkPath);
-    for (const useDir of useDirs) {
-      if (!useDir) continue;
-      const moduleRoot = path.resolve(workDir, useDir);
+    const source = await fsp.readFile(goWorkPath, "utf8");
+    for (const moduleRoot of parseGoWorkModuleRoots(goWorkPath, source)) {
       const modInfo = await parseGoMod(moduleRoot);
       if (modInfo) moduleInfos.push(modInfo);
     }

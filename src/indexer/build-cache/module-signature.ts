@@ -98,11 +98,13 @@ export function updateScopeManifests(args: {
   files: ReadonlySet<string>;
   signatureOf: (file: string) => string | undefined;
   languageExtensions: LanguageExtensionMap | undefined;
+  memberDirectoriesOf?: ScopeManifests["memberDirectoriesOf"] | undefined;
 }): ScopeManifests {
   return createScopeManifests({
     projectRoot: args.projectRoot,
     listed: listedManifestsProbing(args.files),
     signatureOf: args.signatureOf,
     languageExtensions: args.languageExtensions,
+    memberDirectoriesOf: args.memberDirectoriesOf,
   });
 }

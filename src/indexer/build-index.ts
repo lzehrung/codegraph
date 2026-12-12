@@ -2425,6 +2425,14 @@ async function buildIndexFromFileListInProbeCache(
     listed: listedManifestsAmong(scopeManifestFiles),
     signatureOf: (file) => fileSignatures.get(file)?.cacheSig,
     languageExtensions: opts?.languageExtensions,
+    ...(trustedSources
+      ? {
+          readManifestSource: (file: string) => {
+            // path-identity: spelling -- The confined reads and scope lookups use the same listed spellings.
+            return trustedSources.get(file);
+          },
+        }
+      : {}),
   });
   let sqlFactCachePromise: Promise<SqlFactCache> | undefined;
   const getSqlFactCache = (): Promise<SqlFactCache> => {
@@ -3142,14 +3150,10 @@ async function buildIndexFromFileListInProbeCache(
             projectRoot,
             resolverConfigInputs?.signature,
           );
-          return writeProjectIndexSnapshot(
-            projectRoot,
-            opts,
-            index,
-            filesSignature,
-            unlistedPythonBindings,
+          return writeProjectIndexSnapshot(projectRoot, opts, index, filesSignature, unlistedPythonBindings, {
             resolverEnvironmentFingerprint,
-          );
+            memberDirectoriesOf: scopeManifests.memberDirectoriesOf,
+          });
         },
       });
     }
@@ -5020,21 +5024,19 @@ async function buildProjectIndexIncrementalInProbeCache(
             resolverConfigInputs?.signature,
           );
           const rowKeyOf = snapshotModules?.rowKeyOf;
-          return writeProjectIndexSnapshot(
-            projectRoot,
-            opts,
-            index,
-            filesSignature,
-            unlistedPythonBindings,
+          return writeProjectIndexSnapshot(projectRoot, opts, index, filesSignature, unlistedPythonBindings, {
             resolverEnvironmentFingerprint,
-            rowKeyOf
-              ? (file) => {
-                  const key = fileIdentityKey(file);
-                  if (!extractedFiles.has(key)) return rowKeyOf(key);
-                  return undefined;
+            memberDirectoriesOf: scopeManifests.memberDirectoriesOf,
+            ...(rowKeyOf
+              ? {
+                  reusedRowKey: (file: string) => {
+                    const key = fileIdentityKey(file);
+                    if (!extractedFiles.has(key)) return rowKeyOf(key);
+                    return undefined;
+                  },
                 }
-              : undefined,
-          );
+              : {}),
+          });
         },
       });
       if (updateStartedAt !== undefined) {
