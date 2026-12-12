@@ -1,0 +1,1 @@
+Project snapshot identity includes scope-manifest digests from row keys so same-stat manifest remaps do not reuse stale detailed graphs.
