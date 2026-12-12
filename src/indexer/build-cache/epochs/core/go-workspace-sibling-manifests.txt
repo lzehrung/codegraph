@@ -1,0 +1,1 @@
+Include listed Go workspace members outside the workspace directory in the scope signature.

@@ -59,6 +59,7 @@ import {
   updateScopeManifests,
   type ModuleSignatureEnvironment,
 } from "./module-signature.js";
+import type { ScopeManifests } from "./scope-manifests.js";
 import { cacheRoot } from "./location.js";
 import { recordCacheCorruption } from "./reports.js";
 import type { ManifestFileEntry } from "./manifest.js";
@@ -1251,6 +1252,7 @@ function snapshotRowKeyer(
   entries: ReadonlyMap<string, SnapshotComparableSignature>,
   environment: ModuleSignatureEnvironment,
   reusedRowKey: ((file: string) => string | undefined) | undefined,
+  memberDirectoriesOf: ScopeManifests["memberDirectoriesOf"] | undefined,
 ): (file: string, signature: SnapshotFileSignature) => string | undefined {
   const scopeManifests = updateScopeManifests({
     projectRoot,
@@ -1258,6 +1260,7 @@ function snapshotRowKeyer(
     // path-identity: spelling -- A probing lookup reads a manifest's signature as the snapshot's listing spells it.
     signatureOf: (file) => entries.get(file)?.cacheSig || undefined,
     languageExtensions: opts?.languageExtensions,
+    memberDirectoriesOf,
   });
   return (file, signature) => {
     const contentSignature = signature.gitSig ?? signature.cacheSig;
@@ -1282,16 +1285,19 @@ export async function writeProjectIndexSnapshot(
   index: ProjectIndex,
   filesSignature: string,
   unlistedPythonBindings: string | undefined,
-  resolverEnvironmentFingerprint?: string | null,
-  reusedRowKey?: (file: string) => string | undefined,
+  options?: {
+    resolverEnvironmentFingerprint?: string | null | undefined;
+    reusedRowKey?: (file: string) => string | undefined;
+    memberDirectoriesOf?: ScopeManifests["memberDirectoriesOf"];
+  },
 ): Promise<void> {
   const projectSnapshotIdentity = createProjectSnapshotIdentity(filesSignature, opts, index.csharpProjectUsings);
-  const rowEnvironment = moduleSignatureEnvironment(opts, resolverEnvironmentFingerprint);
+  const rowEnvironment = moduleSignatureEnvironment(opts, options?.resolverEnvironmentFingerprint);
   const entries: NonNullable<ProjectIndex["manifestEntries"]> = index.manifestEntries ?? new Map();
   const { keyed: fileSignatures, plain: sidecarFileSignatures } = serializeSnapshotFileSignatures(
     entries,
     projectRoot,
-    snapshotRowKeyer(projectRoot, opts, entries, rowEnvironment, reusedRowKey),
+    snapshotRowKeyer(projectRoot, opts, entries, rowEnvironment, options?.reusedRowKey, options?.memberDirectoriesOf),
   );
   const serializedBloomFilters = index.bloomFilters
     ? serializeBloomFilterCache(

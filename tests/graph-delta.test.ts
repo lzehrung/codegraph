@@ -2770,6 +2770,40 @@ describe("Graph delta consumer oracle", () => {
       expect(caller.held()).toContainEqual(LIB_EDGE);
     });
 
+    it.each(["tracked", "no git"] as const)(
+      "patches or reloads a Go workspace when its sibling module changes, %s",
+      async (discovery) => {
+        const manifest = "shared/go.mod";
+        const importer = "ws/main.go";
+        const specifier = "example.com/shared/calc";
+        const definition = "shared/calc/add.go";
+        const content = goMod("example.com/shared");
+        const root = await createProject(
+          {
+            "ws/go.work": "go 1.21\n\nuse ../shared\n",
+            [importer]: `package main\n\nimport "${specifier}"\n\nfunc Run() int { return calc.Add() }\n`,
+            [manifest]: content,
+            [definition]: "package calc\n\nfunc Add() int { return 1 }\n",
+          },
+          discovery,
+        );
+        const caller = await follow(root);
+        const bound = fileEdge(importer, definition, specifier);
+        expect(caller.held()).toContainEqual(bound);
+
+        await caller.step(() => writeFiles(root, { [manifest]: goMod("example.com/renamed") }));
+        expect(caller.held()).toContainEqual(externalEdge(importer, specifier));
+        await caller.step(() => writeFiles(root, { [manifest]: content }));
+        expect(caller.held()).toContainEqual(bound);
+
+        const selection = { files: [path.join(root, manifest)] };
+        await caller.step(() => fsp.rm(path.join(root, manifest)), selection);
+        expect(caller.held()).toContainEqual(externalEdge(importer, specifier));
+        await caller.step(() => writeFiles(root, { [manifest]: content }), selection);
+        expect(caller.held()).toContainEqual(bound);
+      },
+    );
+
     it("reports edge changes only for go.mod files used by the workspace", async () => {
       const root = await createProject({ ...GO_FILES, "go.work": "go 1.21\n\nuse .\n" }, "tracked");
       const caller = await follow(root);

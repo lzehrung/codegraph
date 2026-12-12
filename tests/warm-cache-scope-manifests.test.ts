@@ -528,6 +528,88 @@ const FIXTURES: readonly Fixture[] = [
       { name: "delete the go.work", remove: ["go.work"], resolved: ["app", "tools"], untouched: [] },
     ],
   },
+  {
+    // A workspace that names a module outside its own directory. Editing that module's go.mod reaches the files the
+    // workspace governs, and nothing else: not the go.mod of an unlisted sibling, nor the files of a module outside it.
+    language: "Go workspace sibling",
+    files: {
+      "ws/go.work": "go 1.21\n\nuse (\n\t./app\n\t../shared\n)\n",
+      "ws/app/go.mod": goMod("example.com/app"),
+      "ws/app/main.go": 'package main\n\nimport "example.com/shared/calc"\n\nfunc main() { calc.Add() }\n',
+      "ws/app/util.go": "package main\n\nfunc helper() {}\n",
+      "shared/go.mod": goMod("example.com/shared"),
+      "shared/calc/add.go": "package calc\n\nfunc Add() {}\n",
+      "other/go.mod": goMod("example.com/other"),
+      "other/main.go": 'package main\n\nimport "example.com/other/calc"\n\nfunc main() { calc.Add() }\n',
+      "other/calc/add.go": "package calc\n\nfunc Add() {}\n",
+      "outside/go.mod": goMod("example.com/outside"),
+      "outside/main.go": 'package main\n\nimport "example.com/outside/calc"\n\nfunc main() { calc.Add() }\n',
+      "outside/calc/add.go": "package calc\n\nfunc Add() {}\n",
+    },
+    uses: {
+      shared: {
+        site: { file: "ws/app/main.go", line: 5, token: "Add" },
+        declaration: "shared/calc/add.go:3",
+        declarationSite: { file: "shared/calc/add.go", line: 3, token: "Add" },
+      },
+      other: {
+        site: { file: "other/main.go", line: 5, token: "Add" },
+        declaration: "other/calc/add.go:3",
+        declarationSite: { file: "other/calc/add.go", line: 3, token: "Add" },
+      },
+      outside: {
+        site: { file: "outside/main.go", line: 5, token: "Add" },
+        declaration: "outside/calc/add.go:3",
+        declarationSite: { file: "outside/calc/add.go", line: 3, token: "Add" },
+      },
+    },
+    seeded: ["shared", "other", "outside"],
+    reopensDatabase: true,
+    steps: [
+      {
+        name: "rename the sibling module the workspace names",
+        write: { "shared/go.mod": goMod("example.com/renamed") },
+        resolved: ["other", "outside"],
+        untouched: ["other/main.go", "other/calc/add.go", "outside/main.go", "outside/calc/add.go"],
+        extractedAgain: ["ws/app/main.go", "ws/app/util.go"],
+      },
+      {
+        name: "rename it back",
+        write: { "shared/go.mod": goMod("example.com/shared") },
+        resolved: ["shared", "other", "outside"],
+        untouched: ["other/main.go", "other/calc/add.go", "outside/main.go", "outside/calc/add.go"],
+        extractedAgain: ["ws/app/main.go", "ws/app/util.go"],
+      },
+      {
+        name: "rename the unlisted sibling module",
+        write: { "other/go.mod": goMod("example.com/renamed") },
+        resolved: ["shared", "outside"],
+        untouched: ["ws/app/main.go", "ws/app/util.go", "shared/calc/add.go", "outside/main.go", "outside/calc/add.go"],
+        extractedAgain: ["other/main.go"],
+      },
+      {
+        name: "rename it back",
+        write: { "other/go.mod": goMod("example.com/other") },
+        resolved: ["shared", "other", "outside"],
+        untouched: ["ws/app/main.go", "ws/app/util.go", "shared/calc/add.go", "outside/main.go", "outside/calc/add.go"],
+        extractedAgain: ["other/main.go"],
+      },
+      {
+        name: "delete the sibling's go.mod",
+        remove: ["shared/go.mod"],
+        resolved: ["other", "outside"],
+        untouched: ["other/main.go", "other/calc/add.go", "outside/main.go", "outside/calc/add.go"],
+        extractedAgain: ["ws/app/main.go", "ws/app/util.go"],
+      },
+      {
+        name: "restore it",
+        write: { "shared/go.mod": goMod("example.com/shared") },
+        resolved: ["shared", "other", "outside"],
+        untouched: ["other/main.go", "other/calc/add.go", "outside/main.go", "outside/calc/add.go"],
+        extractedAgain: ["ws/app/main.go", "ws/app/util.go"],
+      },
+    ],
+  },
 ];
 
 /** `warm`, recording into `extracted` the project-relative source files it extracts again. */
@@ -1026,6 +1108,79 @@ function rootComposerAnswers(bound: string): Partial<ConsumerAnswers> {
 const replacedLibrary = (target: string): string =>
   `${goMod("example.com/workspace")}\nrequire example.com/lib v0.0.0\nreplace example.com/lib => ../${target}\n`;
 
+const SIBLING_GO_MANIFEST = "shared/go.mod";
+const SECOND_SIBLING_GO_MANIFEST = "other/go.mod";
+const SIBLING_GO_TARGETS = ["shared/calc/add.go", "ws/app/calc/add.go", "other/calc/add.go"] as const;
+/** A go.work whose only `use` directory is `directory`, a sibling of the workspace directory. */
+const siblingGoWork = (directory: string): string => `go 1.21\n\nuse "${directory}" // sibling of the workspace\n`;
+const SIBLING_GO_CASES = (["git tracked", "no git"] as const).map<ConsumerCase>((discovery) => {
+  const [sibling, fallback, other] = SIBLING_GO_TARGETS;
+  const member = goMod("example.com/lib");
+  const saved = `${SIBLING_GO_MANIFEST}.old`;
+  const step = (
+    name: string,
+    selected: string | null,
+    change: Pick<ConsumerStep, "write" | "remove" | "move"> = {},
+  ) => ({
+    name,
+    ...change,
+    gotos: [selected === null ? "not_found" : `${selected}:3`],
+    expected: goCallAnswers(selected, SIBLING_GO_TARGETS),
+  });
+  return {
+    language: `Go sibling workspace member, ${discovery}`,
+    discovery,
+    reopensDatabase: true,
+    timeout: 120_000,
+    files: {
+      "ws/go.work": siblingGoWork("../shared"),
+      "ws/app/go.mod": member,
+      "ws/app/main.go":
+        'package main\n\nimport calc "example.com/lib/calc"\n\nfunc Run() int { return calc.Add(1, 2) }\n',
+      [SIBLING_GO_MANIFEST]: member,
+      [sibling]: goAdd(1),
+      [fallback]: goAdd(2),
+      [other]: goAdd(3),
+    },
+    probe: {
+      uses: [{ file: "ws/app/main.go", line: 5, token: "Add" }],
+      declarations: SIBLING_GO_TARGETS.map((file) => ({ file, line: 3, token: "Add" })),
+      rename: true,
+      newName: "Plus",
+      detail: true,
+    },
+    steps: [
+      step("seed", sibling),
+      step("rename the sibling module", null, { write: { [SIBLING_GO_MANIFEST]: goMod("example.com/workspace") } }),
+      step("edit the sibling module's replacement", other, {
+        write: { [SIBLING_GO_MANIFEST]: replacedLibrary("other") },
+      }),
+      step("restore the original module path", sibling, { write: { [SIBLING_GO_MANIFEST]: member } }),
+      step("delete the last workspace member's manifest", fallback, { remove: [SIBLING_GO_MANIFEST] }),
+      step("restore the workspace member's manifest", sibling, { write: { [SIBLING_GO_MANIFEST]: member } }),
+      step("rename the workspace member's manifest away", fallback, { move: [SIBLING_GO_MANIFEST, saved] }),
+      step("rename the workspace member's manifest back", sibling, { move: [saved, SIBLING_GO_MANIFEST] }),
+      // The workspace names another sibling, whose manifest the build did not sign until the switch. Every step is
+      // answered by a build that carries the earlier steps' state: a parse of the old go.work must not outlive its build.
+      step("list a second sibling module that no go.work names", sibling, {
+        write: { [SECOND_SIBLING_GO_MANIFEST]: member },
+      }),
+      step("switch the workspace to the second sibling", other, { write: { "ws/go.work": siblingGoWork("../other") } }),
+      step("rename the second sibling's module", null, {
+        write: { [SECOND_SIBLING_GO_MANIFEST]: goMod("example.com/workspace") },
+      }),
+      step("restore the second sibling's module", other, { write: { [SECOND_SIBLING_GO_MANIFEST]: member } }),
+      step("edit the first sibling, which the workspace no longer names", other, {
+        write: { [SIBLING_GO_MANIFEST]: goMod("example.com/workspace") },
+      }),
+      step("switch the workspace back to the first sibling", null, {
+        write: { "ws/go.work": siblingGoWork("../shared") },
+      }),
+      step("restore the first sibling's module", sibling, { write: { [SIBLING_GO_MANIFEST]: member } }),
+    ],
+  };
+});
+
 const NESTED_OLD = "deploy/old/Gadget.php";
 const NESTED_NEW = "deploy/new/Gadget.php";
 const NESTED_OWN = "nested/isolated/own/Gadget.php";
@@ -1324,6 +1479,7 @@ const CONSUMER_CASES: readonly ConsumerCase[] = [
       { name: "rename it back", move: ["ws/bravo/go.mod.old", "ws/bravo/go.mod"], gotos: ["ws/bravo/calc/add.go:3"] },
     ],
   },
+  ...SIBLING_GO_CASES,
   {
     // A static call into another Maven module, which only a project without app's build file reaches.
     language: "Java",
@@ -1914,106 +2070,207 @@ const MIXED_CASE_LISTS: readonly MixedCaseList[] = [
   },
 ];
 
+/** A file list that a full build of `project` lists, and what a build of it in `cache` answers after each step. */
+async function followsListedSteps(
+  cache: "memory" | "disk",
+  project: {
+    files: Record<string, string>;
+    listed: Set<string>;
+    probe: ProbeSites;
+    steps: readonly ListedStep[];
+  },
+): Promise<void> {
+  const root = await createProject(project.files, "no git");
+  const answers = async (options: BuildOptions): Promise<ConsumerAnswers> => {
+    const files = [...project.listed].map((file) => path.join(root, file));
+    const index = await buildProjectIndexFromFiles(root, files, { ...SETTINGS, ...options });
+    return await consumerAnswers(root, await snapshotOf(root, index), project.probe);
+  };
+  for (const step of project.steps) {
+    await writeFiles(root, step.write ?? {});
+    for (const file of step.remove ?? []) await fsp.rm(path.join(root, file));
+    if (step.move) await moveFile(root, ...step.move);
+    for (const file of step.unlist ?? []) project.listed.delete(file);
+    for (const file of step.list ?? []) project.listed.add(file);
+    const warm = await answers({ cache });
+    const cold = await answers({ cache: "off" });
+    expect(warm, step.name).toEqual(cold);
+    expect(warm.gotos.map(gotoLine), step.name).toEqual(step.gotos);
+    if (step.expected) expect(warm, step.name).toMatchObject(step.expected);
+    if (cache !== "disk") continue;
+    // A later process reads what the build wrote to the disk cache.
+    clearMemoryCache();
+    expect(await answers({ cache }), `${step.name}, in a later process`).toEqual(cold);
+  }
+}
+
 describe.skipIf(!CASE_INSENSITIVE_FILE_SYSTEM)("a full build of a file list that spells one directory two ways", () => {
   for (const mixed of MIXED_CASE_LISTS) {
     it.each(["memory", "disk"] as const)(
       `follows its manifests like a cold build (${mixed.language}, %s cache)`,
       async (cache) => {
-        const root = await createProject(mixed.files, "no git");
-        const listed = new Set(Object.keys(mixed.files).map((file) => mixed.respelled[file] ?? file));
-        const answers = async (options: BuildOptions): Promise<ConsumerAnswers> => {
-          const files = [...listed].map((file) => path.join(root, file));
-          const index = await buildProjectIndexFromFiles(root, files, { ...SETTINGS, ...options });
-          return await consumerAnswers(root, await snapshotOf(root, index), mixed.probe);
-        };
-        for (const step of mixed.steps) {
-          await writeFiles(root, step.write ?? {});
-          for (const file of step.remove ?? []) await fsp.rm(path.join(root, file));
-          if (step.move) await moveFile(root, ...step.move);
-          for (const file of step.unlist ?? []) listed.delete(file);
-          for (const file of step.list ?? []) listed.add(file);
-          const warm = await answers({ cache });
-          const cold = await answers({ cache: "off" });
-          expect(warm, step.name).toEqual(cold);
-          expect(warm.gotos.map(gotoLine), step.name).toEqual(step.gotos);
-          if (step.expected) expect(warm, step.name).toMatchObject(step.expected);
-          if (cache !== "disk") continue;
-          // A later process reads what the build wrote to the disk cache.
-          clearMemoryCache();
-          expect(await answers({ cache }), `${step.name}, in a later process`).toEqual(cold);
-        }
+        await followsListedSteps(cache, {
+          files: mixed.files,
+          listed: new Set(Object.keys(mixed.files).map((file) => mixed.respelled[file] ?? file)),
+          probe: mixed.probe,
+          steps: mixed.steps,
+        });
       },
     );
   }
 });
 
-/**
- * What consumers answer about the `Add` of each module below the workspace once it binds `ws/app/main.go`'s call to
- * `selected`'s, or to none. The call edge sits at the call expression, `calc.Add`, and a reference at the name.
- */
-function workspaceAnswers(selected: string | null): Partial<ConsumerAnswers> {
-  const use = "ws/app/main.go:5:30";
-  const modules = ["alpha", "bravo", "other"];
-  const sitesOf = (module: string): string[] =>
-    [`ws/${module}/calc/add.go:3:6`, ...(module === selected ? [use] : [])].sort();
+// The go.work text and the sibling go.mod come from the confined reads of the listed files, with no other spelling of
+// any path, so this runs on every file system.
+describe("a full build of a file list whose go.work names a sibling module", () => {
+  it.each(["memory", "disk"] as const)("follows the sibling's go.mod like a cold build (%s cache)", async (cache) => {
+    const consumer = consumerCase("Go sibling workspace member, no git");
+    const [sibling, fallback] = SIBLING_GO_TARGETS;
+    const member = goMod("example.com/lib");
+    const step = (
+      name: string,
+      selected: string | null,
+      change: Pick<ListedStep, "write" | "remove" | "list" | "unlist"> = {},
+    ): ListedStep => ({
+      name,
+      ...change,
+      gotos: [selected === null ? "not_found" : `${selected}:3`],
+      expected: goCallAnswers(selected, SIBLING_GO_TARGETS),
+    });
+    await followsListedSteps(cache, {
+      files: consumer.files,
+      listed: new Set(Object.keys(consumer.files)),
+      probe: consumer.probe,
+      steps: [
+        step("seed", sibling),
+        step("rename the sibling module", null, { write: { [SIBLING_GO_MANIFEST]: goMod("example.com/workspace") } }),
+        step("restore the original module path", sibling, { write: { [SIBLING_GO_MANIFEST]: member } }),
+        step("delete the sibling's go.mod", fallback, { remove: [SIBLING_GO_MANIFEST], unlist: [SIBLING_GO_MANIFEST] }),
+        step("restore it", sibling, { write: { [SIBLING_GO_MANIFEST]: member }, list: [SIBLING_GO_MANIFEST] }),
+      ],
+    });
+  });
+});
+
+/** The selected Go target of `ws/app/main.go`'s call, including reference and rename exclusions for other targets. */
+function goCallAnswers(selected: string | null, targets: readonly string[]): Partial<ConsumerAnswers> {
+  const sitesOf = (file: string): string[] =>
+    [`${file}:3:6`, ...(file === selected ? ["ws/app/main.go:5:30"] : [])].sort();
   return {
-    gotos: [selected === null ? "not_found" : `ws/${selected}/calc/add.go:3:6`],
-    references: modules.map((module) => ({ coverage: "complete", sites: sitesOf(module) })),
-    calls: selected === null ? [] : [`ws/app/main.go:Run -> ws/${selected}/calc/add.go:Add @ws/app/main.go:5:25`],
-    renames: modules.map((module) => ({ safe: true, sites: sitesOf(module), warnings: [] })),
+    gotos: [selected === null ? "not_found" : `${selected}:3:6`],
+    references: targets.map((file) => ({ coverage: "complete", sites: sitesOf(file) })),
+    calls: selected === null ? [] : [`ws/app/main.go:Run -> ${selected}:Add @ws/app/main.go:5:25`],
+    renames: targets.map((file) => ({ safe: true, sites: sitesOf(file), warnings: [] })),
   };
+}
+
+function workspaceAnswers(selected: string | null): Partial<ConsumerAnswers> {
+  return goCallAnswers(
+    selected === null ? null : `ws/${selected}/calc/add.go`,
+    ["alpha", "bravo", "other"].map((module) => `ws/${module}/calc/add.go`),
+  );
+}
+
+/** A change an agent session sees, the files it reports as changed, and the target the call binds afterward. */
+type SessionStep = {
+  name: string;
+  change: (root: string) => Promise<void>;
+  changedFiles: readonly string[];
+  selected: string | null;
+};
+
+/**
+ * One long-lived session that refreshes itself after each step: every answer equals a cold build's and a new
+ * session's, and carries the `selected` target of `answersFor`.
+ */
+async function followsInSession(
+  consumer: ConsumerCase,
+  seeded: string | null,
+  answersFor: (selected: string | null) => Partial<ConsumerAnswers>,
+  steps: readonly SessionStep[],
+): Promise<void> {
+  const root = await createProject(consumer.files, "git tracked");
+  const buildOptions: BuildOptions = { ...SETTINGS, cache: "disk" };
+  const session = createAgentSession({ root, buildOptions, freshness: { policy: "auto" } });
+  const expectAnswers = async (step: string, live: AgentProjectSnapshot, selected: string | null) => {
+    const answers = await consumerAnswers(root, live, consumer.probe);
+    expect(answers, step).toEqual(await consumerAnswers(root, await coldSnapshot(root), consumer.probe));
+    const reopened = await createAgentSession({ root, buildOptions }).loadProject();
+    expect(await consumerAnswers(root, reopened, consumer.probe), step).toEqual(answers);
+    expect(answers, step).toMatchObject(answersFor(selected));
+  };
+  await expectAnswers("seed", await session.loadProject(), seeded);
+  for (const step of steps) {
+    await step.change(root);
+    session.markChanged?.();
+    expect(await session.checkFreshness?.(), step.name).toEqual({
+      state: "refreshed",
+      changedFiles: step.changedFiles,
+    });
+    await expectAnswers(step.name, await session.loadProject(), step.selected);
+  }
 }
 
 describe("an agent session that refreshes itself", () => {
   it("follows a go.work that switches its module and back, like a cold build and a new session", async () => {
     const consumer = CONSUMER_CASES.find((candidate) => candidate.language === "Go");
     if (!consumer) throw new Error("No Go consumer case");
-    const root = await createProject(consumer.files, "git tracked");
-    const buildOptions: BuildOptions = { ...SETTINGS, cache: "disk" };
-    const session = createAgentSession({ root, buildOptions, freshness: { policy: "auto" } });
-    const expectAnswers = async (step: string, live: AgentProjectSnapshot, selected: string | null) => {
-      const answers = await consumerAnswers(root, live, consumer.probe);
-      expect(answers, step).toEqual(await consumerAnswers(root, await coldSnapshot(root), consumer.probe));
-      const reopened = await createAgentSession({ root, buildOptions }).loadProject();
-      expect(await consumerAnswers(root, reopened, consumer.probe), step).toEqual(answers);
-      expect(answers, step).toMatchObject(workspaceAnswers(selected));
-    };
-    await expectAnswers("seed", await session.loadProject(), "alpha");
-    const steps = [
+    await followsInSession(consumer, "alpha", workspaceAnswers, [
       {
         name: "switch the workspace from alpha to bravo",
-        change: () => writeFiles(root, { "ws/go.work": goWorkspace("bravo") }),
+        change: (root) => writeFiles(root, { "ws/go.work": goWorkspace("bravo") }),
         changedFiles: ["ws/go.work"],
         selected: "bravo",
       },
       {
         name: "rename bravo's go.mod away",
-        change: () => moveFile(root, "ws/bravo/go.mod", "ws/bravo/go.mod.old"),
+        change: (root) => moveFile(root, "ws/bravo/go.mod", "ws/bravo/go.mod.old"),
         changedFiles: ["ws/bravo/go.mod"],
         selected: null,
       },
       {
         name: "rename it back",
-        change: () => moveFile(root, "ws/bravo/go.mod.old", "ws/bravo/go.mod"),
+        change: (root) => moveFile(root, "ws/bravo/go.mod.old", "ws/bravo/go.mod"),
         changedFiles: ["ws/bravo/go.mod"],
         selected: "bravo",
       },
       {
         name: "switch the workspace back to alpha",
-        change: () => writeFiles(root, { "ws/go.work": goWorkspace("alpha") }),
+        change: (root) => writeFiles(root, { "ws/go.work": goWorkspace("alpha") }),
         changedFiles: ["ws/go.work"],
         selected: "alpha",
       },
-    ];
-    for (const step of steps) {
-      await step.change();
-      session.markChanged?.();
-      expect(await session.checkFreshness?.(), step.name).toEqual({
-        state: "refreshed",
-        changedFiles: step.changedFiles,
-      });
-      await expectAnswers(step.name, await session.loadProject(), step.selected);
-    }
+    ]);
+  });
+
+  it("follows a go.work that switches to another sibling module and edits that sibling, like a cold build", async () => {
+    const [sibling, , other] = SIBLING_GO_TARGETS;
+    const member = goMod("example.com/lib");
+    const edit = (name: string, selected: string | null, file: string, content: string): SessionStep => ({
+      name,
+      change: (root) => writeFiles(root, { [file]: content }),
+      changedFiles: [file],
+      selected,
+    });
+    await followsInSession(
+      consumerCase("Go sibling workspace member, git tracked"),
+      sibling,
+      (selected) => goCallAnswers(selected, SIBLING_GO_TARGETS),
+      [
+        edit("list a second sibling module that no go.work names", sibling, SECOND_SIBLING_GO_MANIFEST, member),
+        edit("switch the workspace to the second sibling", other, "ws/go.work", siblingGoWork("../other")),
+        edit("rename the second sibling's module", null, SECOND_SIBLING_GO_MANIFEST, goMod("example.com/workspace")),
+        edit("restore the second sibling's module", other, SECOND_SIBLING_GO_MANIFEST, member),
+        edit(
+          "edit the first sibling, which the workspace no longer names",
+          other,
+          SIBLING_GO_MANIFEST,
+          goMod("example.com/x"),
+        ),
+        edit("switch the workspace back to the first sibling", null, "ws/go.work", siblingGoWork("../shared")),
+        edit("restore the first sibling's module", sibling, SIBLING_GO_MANIFEST, member),
+      ],
+    );
   });
 });
 
@@ -2047,8 +2304,11 @@ describe("createScopeManifests", () => {
     "ws/tools/go.mod",
     "ws/unused/go.mod",
     "other/go.mod",
+    SIBLING_GO_MANIFEST,
   ].map(at);
   const WORKSPACE_FILES = ["ws/cmd/main.go", "ws/tools/t.go", "ws/unused/u.go"];
+  const workspaceSource = (file: string): string | undefined =>
+    file === at("ws/go.work") ? "go 1.21\n\nuse (\n\t.\n\t../shared\n)\n" : undefined;
 
   const FILES = [...SOURCES, ...MANIFESTS];
   /** How a full build and an update list the manifests among the files they list. */
@@ -2073,6 +2333,7 @@ describe("createScopeManifests", () => {
         projectRoot: root,
         listed: of(FILES.filter((file) => file !== options.unlisted)),
         signatureOf: (file) => options.signature?.(file) ?? "v1",
+        readManifestSource: workspaceSource,
       });
     const governed = (scope: ScopeManifests, file: string, presenceChanged = false): string[] =>
       relative(scope.governedFiles([{ file: at(file), presenceChanged }], SOURCES));
@@ -2103,6 +2364,42 @@ describe("createScopeManifests", () => {
       expect(identityAfterEdit("ws/unused/go.mod", "ws/cmd/main.go")).not.toBe(before.identity(at("ws/cmd/main.go")));
       expect(identityAfterEdit("other/go.mod", "other/x.go")).not.toBe(before.identity(at("other/x.go")));
       expect(identityAfterEdit("other/go.mod", "ws/cmd/main.go")).toBe(before.identity(at("ws/cmd/main.go")));
+    });
+
+    it("signs only listed sibling manifests in directories named by use", () => {
+      const importer = at("ws/cmd/main.go");
+      const sibling = at(SIBLING_GO_MANIFEST);
+      const signature = (file: string): string => (file === sibling ? "v2" : "v1");
+      const before = lookups().identity(importer);
+      const unlisted = lookups({ unlisted: sibling });
+      expect(lookups({ signature }).identity(importer)).not.toBe(before);
+      expect(unlisted.identity(importer)).not.toBe(before);
+      expect(lookups({ unlisted: sibling, signature }).identity(importer)).toBe(unlisted.identity(importer));
+      expect(governed(lookups(), SIBLING_GO_MANIFEST)).toEqual(WORKSPACE_FILES);
+      expect(governed(unlisted, SIBLING_GO_MANIFEST, true)).toEqual(WORKSPACE_FILES);
+    });
+
+    it("reads the go.work once, however many files and changed manifests ask what it names", () => {
+      let reads = 0;
+      const scope = createScopeManifests({
+        projectRoot: root,
+        listed: of(FILES),
+        signatureOf: () => "v1",
+        readManifestSource: (file) => {
+          reads += 1;
+          return workspaceSource(file);
+        },
+      });
+      for (const file of [...WORKSPACE_FILES, "other/x.go"]) {
+        scope.identity(at(file));
+        scope.identity(at(file));
+      }
+      expect(reads, "after signing").toBe(1);
+      for (const manifest of [SIBLING_GO_MANIFEST, "ws/tools/go.mod", "other/go.mod"]) {
+        expect(governed(scope, manifest)).not.toEqual([]);
+        expect(governed(scope, manifest, true)).not.toEqual([]);
+      }
+      expect(reads, "after deciding what each changed manifest governs").toBe(1);
     });
 
     it("re-extracts the files a changed manifest governs and no others", () => {
@@ -2142,7 +2439,12 @@ describe("createScopeManifests", () => {
       },
       byIdentity: probing.byIdentity,
     };
-    const scope = createScopeManifests({ projectRoot: root, listed, signatureOf: () => "v1" });
+    const scope = createScopeManifests({
+      projectRoot: root,
+      listed,
+      signatureOf: () => "v1",
+      readManifestSource: workspaceSource,
+    });
     for (const file of ["lib/main.php", "mod-a/src/A.java", "other/x.go"]) scope.identity(at(file));
     expect(listings).toBe(0);
     for (const file of WORKSPACE_FILES) scope.identity(at(file));

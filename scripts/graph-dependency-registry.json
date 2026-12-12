@@ -495,6 +495,13 @@
     },
     {
       "file": "src/indexer/build-cache/scope-manifests.ts",
+      "kind": "file-system",
+      "site": "return fs.readFileSync(file, \"utf8\");",
+      "key": "none",
+      "reason": "Reads only listed workspace manifests to sign module rows and invalidate the importers they govern, before any detailed graph build."
+    },
+    {
+      "file": "src/indexer/build-cache/scope-manifests.ts",
       "kind": "module-state",
       "site": "const governingByGroup = new Map<ScopeManifestGroup, Map<string, string | null>>();",
       "key": "none",
@@ -1687,7 +1694,7 @@
     {
       "file": "src/util/resolution/go.ts",
       "kind": "file-system",
-      "site": "const content = stripBom(await fsp.readFile(goWorkPath, \"utf8\"));",
+      "site": "const source = await fsp.readFile(goWorkPath, \"utf8\");",
       "key": "base",
       "reason": "Manifest reads during import resolution at index time (Cargo, Go, JVM, Composer, csproj); the manifests are part of the base identity, and the language's units record its language-wide key."
     },

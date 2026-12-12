@@ -1,4 +1,5 @@
 import crypto from "node:crypto";
+import fs from "node:fs";
 import path from "node:path";
 import { supportForFileWithoutHeaderSample, type LanguageExtensionMap } from "../../languages.js";
 import { fileIdentityKey, normalizePath } from "../../util/paths.js";
@@ -11,14 +12,19 @@ import type { ScopeManifestGroup } from "../language-hook-types.js";
  * build lists (`ListedManifests`). Each directory is looked up once per build, from a file's directory up to the project
  * root, with no file system call. A full build matches a manifest's directory by file identity among the manifests it
  * signs anyway. An update probes the paths a manifest could have, as it spells its files, and lists its manifests only
- * when one changed or when a group reads the manifests below the governing one, as a go.work reads go.mod files. A
- * manifest the build does not list (one that an include or ignore filter or an explicit file list leaves out) is not seen.
+ * when one changed or when a group reads member manifests, as a go.work reads go.mod files. A manifest the build does
+ * not list (one that an include or ignore filter or an explicit file list leaves out) is not seen.
  */
 export type ScopeManifests = {
   /** A digest of the manifests that govern `file`; undefined when its language reads none. */
   identity(file: string): string | undefined;
   /** The files among `files` that resolve differently once the manifests in `changes` were edited, added, or deleted. */
   governedFiles(changes: readonly ScopeManifestChange[], files: Iterable<string>): string[];
+  /** The referenced member directory keys, shared with the snapshot writer for this build only. */
+  memberDirectoriesOf: (
+    file: string,
+    parse: NonNullable<ScopeManifestGroup["referencedMemberDirectories"]>,
+  ) => ReadonlySet<string>;
 };
 
 /** A manifest whose own signature changed, or that was added or deleted (`presenceChanged`). */
@@ -177,6 +183,15 @@ function nearestManifestDirectories(listed: ListedManifests, rootKey: string) {
   };
 }
 
+function readListedManifest(file: string): string | undefined {
+  try {
+    return fs.readFileSync(file, "utf8");
+  } catch {
+    // A listed manifest can disappear before it is read.
+    return undefined;
+  }
+}
+
 /**
  * Lookups over `listed`, the scope manifests one build lists. Signing a file reads `listed` as it is; deciding what a
  * changed manifest governs, which only an update that changed one does, matches directories by identity, listing the
@@ -188,6 +203,8 @@ export function createScopeManifests(args: {
   listed: ListedManifests;
   signatureOf: (file: string) => string | undefined;
   languageExtensions?: LanguageExtensionMap | undefined;
+  readManifestSource?: (file: string) => string | undefined;
+  memberDirectoriesOf?: ScopeManifests["memberDirectoriesOf"] | undefined;
 }): ScopeManifests {
   const root = path.resolve(args.projectRoot);
   const rootKey = fileIdentityKey(root);
@@ -205,6 +222,40 @@ export function createScopeManifests(args: {
   const relativeTo = (file: string): string => normalizePath(path.relative(root, file));
   const contentOf = (file: string): string => `${relativeTo(file)}=${args.signatureOf(file) ?? "unsigned"}`;
 
+  // Only a candidate outside the governing directory needs the `use` list. Keep one parse of each listed
+  // workspace for this build's invalidation, module signatures, and snapshot row keys.
+  let directoriesByManifest: Map<string, ReadonlySet<string>> | undefined;
+  const memberDirectoriesOf: ScopeManifests["memberDirectoriesOf"] =
+    args.memberDirectoriesOf ??
+    ((file, parse) => {
+      directoriesByManifest ??= new Map();
+      // path-identity: spelling -- This memo reads the exact manifest spelling supplied by the listing.
+      const known = directoriesByManifest.get(file);
+      if (known !== undefined) return known;
+      const source = (args.readManifestSource ?? readListedManifest)(file);
+      const keys = new Set<string>();
+      if (source !== undefined) {
+        for (const directory of parse(file, source)) keys.add(fileIdentityKey(directory));
+      }
+      // path-identity: spelling -- Reuse only under the spelling that was read above.
+      directoriesByManifest.set(file, keys);
+      return keys;
+    });
+  const isReferencedMember = (
+    group: ScopeManifestGroup,
+    manifests: readonly string[],
+    directoryKey: string,
+  ): boolean => {
+    const parse = group.referencedMemberDirectories;
+    return (
+      !!parse &&
+      manifests.some((file) => {
+        // path-identity: file-key -- Both the set and the lookup use fileIdentityKey for directories.
+        return memberDirectoriesOf(file, parse).has(directoryKey);
+      })
+    );
+  };
+
   // The listed manifests by directory key, listed on first use.
   let manifestsByDirectory: Map<string, string[]> | undefined;
   const listedByDirectory = (): Map<string, string[]> => {
@@ -218,14 +269,18 @@ export function createScopeManifests(args: {
     }
     return manifestsByDirectory;
   };
-  const membersBelow = (group: ScopeManifestGroup, governing: string): string[] => {
+  const describeMembers = (group: ScopeManifestGroup, governing: string, manifests: readonly string[]): string[] => {
     const memberNames = group.readsManifestsBelow;
     if (!memberNames?.length) return [];
     const governingKey = fileIdentityKey(governing);
     const members: string[] = [];
     for (const [directoryKey, files] of listedByDirectory()) {
-      if (!keyIsAtOrBelow(directoryKey, governingKey)) continue;
-      for (const file of files) if (memberNames.includes(path.basename(file))) members.push(contentOf(file));
+      const below = keyIsAtOrBelow(directoryKey, governingKey);
+      for (const file of files) {
+        if (!memberNames.includes(path.basename(file))) continue;
+        if (!below && !isReferencedMember(group, manifests, directoryKey)) break;
+        members.push(contentOf(file));
+      }
     }
     return members.sort((left, right) => compareStrings(left, right));
   };
@@ -251,9 +306,10 @@ export function createScopeManifests(args: {
       return governingKey === rootKey ? "" : governingKey.slice(rootKey.length);
     }
     if (governing === null) return "-";
+    const manifests = listedIn(group, governing);
     return [
-      ...listedIn(group, governing).map(contentOf),
-      ...membersBelow(group, governing),
+      ...manifests.map(contentOf),
+      ...describeMembers(group, governing, manifests),
       ...manifestsAbove(group, governing),
     ].join("\n");
   };
@@ -339,12 +395,17 @@ export function createScopeManifests(args: {
         // A file below the changed manifest reads it as its own or as one above its own.
         if (!member && group.readsManifestsAbove) return keyIsAtOrBelow(directoryKey, changedKey);
         const governing = lookups.governingDirectory(group, directory);
-        const governingKey = governing === null ? null : fileIdentityKey(governing);
-        // A changed member counts for every file of the manifest that reads it, which sits at or above the member.
-        if (member) return governingKey !== null && keyIsAtOrBelow(changedKey, governingKey);
+        if (governing === null) return !member && keyIsAtOrBelow(directoryKey, changedKey);
+        const governingKey = fileIdentityKey(governing);
+        // The workspace reads members below it and members in directories it names.
+        if (member) {
+          return (
+            keyIsAtOrBelow(changedKey, governingKey) ||
+            isReferencedMember(group, lookups.listed.in(governing, group.names), changedKey)
+          );
+        }
         // The changed manifest governs, or governed, a file below it that no nearer manifest of the group governs.
-        if (!keyIsAtOrBelow(directoryKey, changedKey)) return false;
-        return governingKey === null || keyIsAtOrBelow(changedKey, governingKey);
+        return keyIsAtOrBelow(directoryKey, changedKey) && keyIsAtOrBelow(changedKey, governingKey);
       });
     };
     // The scopes each language's groups read, and the verdict for each directory, so a file costs one lookup.
@@ -371,5 +432,5 @@ export function createScopeManifests(args: {
     return governed;
   };
 
-  return { identity, governedFiles };
+  return { identity, governedFiles, memberDirectoriesOf };
 }
