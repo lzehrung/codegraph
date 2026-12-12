@@ -59,7 +59,7 @@ import {
   updateScopeManifests,
   type ModuleSignatureEnvironment,
 } from "./module-signature.js";
-import type { ScopeManifests } from "./scope-manifests.js";
+import { scopeManifestIdentityOf, type ScopeManifests } from "./scope-manifests.js";
 import { cacheRoot } from "./location.js";
 import { recordCacheCorruption } from "./reports.js";
 import type { ManifestFileEntry } from "./manifest.js";
@@ -327,10 +327,42 @@ export function projectSnapshotFilesSignature(
   if (unlistedPythonBindings) hash.update(`unlistedPython\0${unlistedPythonBindings}\0`);
   return hash.digest("hex");
 }
+/**
+ * A digest of the scope-manifest identities recorded on the snapshot's file rows (`rowKey`). Under `cacheStrict: false`
+ * without Git, a manifest rewrite that keeps its size and mtime leaves `filesSignature` unchanged even after the
+ * manifest's content hash forces governed modules to re-extract under a new scope digest. Including those scope digests
+ * in the snapshot identity keeps a saved detailed graph from matching the old bindings, while presence-only manifests
+ * and ungoverned manifest edits leave every file's scope digest unchanged.
+ */
+function snapshotScopeManifestsIdentity(
+  fileSignatures: Readonly<Record<string, SnapshotFileSignature>>,
+  projectRoot: string,
+): string {
+  const scoped: Array<readonly [file: string, scope: string]> = [];
+  for (const [file, signature] of Object.entries(fileSignatures)) {
+    if (signature.rowKey === undefined) continue;
+    const scope = scopeManifestIdentityOf(signature.rowKey);
+    if (scope === undefined) continue;
+    const relative = path.isAbsolute(file) ? cacheRelativePath(projectRoot, file) : file;
+    scoped.push([relative, scope]);
+  }
+  if (!scoped.length) return "";
+  scoped.sort(([left], [right]) => compareCodeUnits(left, right));
+  const hash = createHash("sha256");
+  for (const [file, scope] of scoped) {
+    hash.update(file);
+    hash.update("\0");
+    hash.update(scope);
+    hash.update("\0");
+  }
+  return hash.digest("hex");
+}
+
 export function createProjectSnapshotIdentity(
   filesSignature: string,
   opts: BuildOptions | undefined,
   csharpProjectUsings?: ProjectIndex["csharpProjectUsings"],
+  scopeManifestsIdentity = "",
 ): string {
   const hash = createHash("sha256");
   hash.update("project-index-snapshot-identity-v3");
@@ -339,6 +371,10 @@ export function createProjectSnapshotIdentity(
   hash.update("\0");
   hash.update(csharpProjectUsingFactsIdentity(csharpProjectUsings));
   hash.update("\0");
+  if (scopeManifestsIdentity) {
+    hash.update(scopeManifestsIdentity);
+    hash.update("\0");
+  }
   hash.update(JSON.stringify(normalizeGraphOptions(opts?.graph)));
   hash.update("\0");
   hash.update(getNativeRuntimeFingerprint());
@@ -794,7 +830,12 @@ export async function tryLoadProjectIndexSnapshot(
       referenceCandidates: buildReferenceCandidateIndex(modules),
       ...(opts?.cache ? { cacheMode: opts.cache, cacheRootDir: cacheRoot(projectRoot, opts) } : {}),
       manifestEntries: projectIndexManifestEntries(manifestEntries),
-      projectSnapshotIdentity: createProjectSnapshotIdentity(filesSignature, opts, csharpProjectUsings),
+      projectSnapshotIdentity: createProjectSnapshotIdentity(
+        filesSignature,
+        opts,
+        csharpProjectUsings,
+        snapshotScopeManifestsIdentity(payload.fileSignatures, projectRoot),
+      ),
     };
     return {
       index: {
@@ -1291,13 +1332,18 @@ export async function writeProjectIndexSnapshot(
     memberDirectoriesOf?: ScopeManifests["memberDirectoriesOf"];
   },
 ): Promise<void> {
-  const projectSnapshotIdentity = createProjectSnapshotIdentity(filesSignature, opts, index.csharpProjectUsings);
   const rowEnvironment = moduleSignatureEnvironment(opts, options?.resolverEnvironmentFingerprint);
   const entries: NonNullable<ProjectIndex["manifestEntries"]> = index.manifestEntries ?? new Map();
   const { keyed: fileSignatures, plain: sidecarFileSignatures } = serializeSnapshotFileSignatures(
     entries,
     projectRoot,
     snapshotRowKeyer(projectRoot, opts, entries, rowEnvironment, options?.reusedRowKey, options?.memberDirectoriesOf),
+  );
+  const projectSnapshotIdentity = createProjectSnapshotIdentity(
+    filesSignature,
+    opts,
+    index.csharpProjectUsings,
+    snapshotScopeManifestsIdentity(fileSignatures, projectRoot),
   );
   const serializedBloomFilters = index.bloomFilters
     ? serializeBloomFilterCache(

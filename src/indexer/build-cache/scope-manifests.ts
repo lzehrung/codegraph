@@ -59,6 +59,12 @@ function signatureWithoutScopeManifests(signature: string): string {
   return at < 0 ? signature : signature.slice(0, at);
 }
 
+/** The scope-manifest digest recorded on a module row key, or undefined when the file reads no scope manifest. */
+export function scopeManifestIdentityOf(signature: string): string | undefined {
+  const at = signature.indexOf(SIGNATURE_SEPARATOR);
+  return at < 0 ? undefined : signature.slice(at + SIGNATURE_SEPARATOR.length);
+}
+
 /**
  * Whether a cached module's signature differs from the current one only in the manifests that govern it. The file and
  * every other input are unchanged, so the module is extracted again without counting as a changed file.

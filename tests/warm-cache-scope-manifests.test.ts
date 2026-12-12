@@ -20,6 +20,7 @@ import {
   listedManifestsAmong,
   listedManifestsProbing,
   listedScopeManifests,
+  scopeManifestIdentityOf,
   withScopeManifestIdentity,
   type ListedManifests,
   type ScopeManifests,
@@ -2502,5 +2503,189 @@ describe("module signatures and scope manifests", () => {
     // A language that starts reading manifests keeps the rest of the signature.
     expect(differsOnlyInScopeManifests("content:execution", before)).toBe(true);
     expect(withScopeManifestIdentity("content:execution", undefined)).toBe("content:execution");
+    expect(scopeManifestIdentityOf(before)).toBe("manifests-1");
+    expect(scopeManifestIdentityOf("content:execution")).toBeUndefined();
   });
+});
+
+describe("same-stat root manifest remaps invalidate stale saved detailed graphs", () => {
+  it.each(["named update", "unnamed update", "direct reopen"] as const)(
+    "rebuilds the saved detailed graph after a same-stat root composer.json remap with cacheStrict: false (%s)",
+    async (mode) => {
+      const files = {
+        "composer.json": composer("Lib", "old/"),
+        "public/view.php": gadgetUse("Client"),
+        "old/Gadget.php": gadget("Lib", 1),
+        "new/Gadget.php": gadget("Lib", 2),
+        "isolated/composer.json": composer("Lib", "own/"),
+        "isolated/view.php": gadgetUse("Isolated"),
+        "isolated/own/Gadget.php": gadget("Lib", 3),
+      };
+      const root = await createProject(files, "no git");
+      for (const file of Object.keys(files)) await fsp.utimes(path.join(root, file), STAMP, STAMP);
+      const buildOptions: BuildOptions = { ...SETTINGS, cache: "disk", cacheStrict: false };
+      const probe: ProbeSites = {
+        uses: [ping("public/view.php", 4), newGadget("public/view.php"), ping("isolated/view.php", 4)],
+        declarations: [
+          ping("old/Gadget.php", 3),
+          ping("new/Gadget.php", 3),
+          gadgetClass("old/Gadget.php"),
+          gadgetClass("new/Gadget.php"),
+          ping("isolated/own/Gadget.php", 3),
+        ],
+        rename: true,
+        newName: "surfaceArea",
+        detail: true,
+      };
+
+      const seeded = await createAgentSession({ root, buildOptions }).loadProject();
+      const seededIdentity = seeded.index.projectSnapshotIdentity;
+      expect(seededIdentity).toBeDefined();
+      const seededAnswers = await consumerAnswers(root, seeded, probe);
+      expect(seededAnswers.calls).toContain("public/view.php:view -> old/Gadget.php:ping @public/view.php:4:39");
+      expect(seededAnswers.instantiates).toContain(
+        "public/view.php:create -> old/Gadget.php:Gadget @public/view.php:5:32",
+      );
+
+      const manifestPath = path.join(root, "composer.json");
+      const beforeStat = await fsp.stat(manifestPath);
+      await fsp.writeFile(manifestPath, composer("Lib", "new/"));
+      await fsp.utimes(manifestPath, STAMP, STAMP);
+      const afterStat = await fsp.stat(manifestPath);
+      expect(afterStat.size).toBe(beforeStat.size);
+      expect(afterStat.mtimeMs).toBe(beforeStat.mtimeMs);
+
+      if (mode === "named update") {
+        const updated = await buildProjectIndexIncremental(root, { ...buildOptions, files: [manifestPath] });
+        expect(updated.projectSnapshotIdentity).not.toBe(seededIdentity);
+      } else if (mode === "unnamed update") {
+        const updated = await buildProjectIndexIncremental(root, buildOptions);
+        expect(updated.projectSnapshotIdentity).not.toBe(seededIdentity);
+      }
+
+      clearMemoryCache();
+      closeDiskCacheDatabase(root);
+      const rebuilds = spyOnDetailedGraphBuilds();
+      const reopened = await createAgentSession({ root, buildOptions }).loadProject();
+      expect(rebuilds).toHaveBeenCalledTimes(1);
+      expect(reopened.index.projectSnapshotIdentity).not.toBe(seededIdentity);
+
+      const cold = await coldSnapshot(root);
+      const reopenedAnswers = await consumerAnswers(root, reopened, probe);
+      const coldAnswers = await consumerAnswers(root, cold, probe);
+      expect(reopenedAnswers).toEqual(coldAnswers);
+      expect(reopenedAnswers.calls).toContain("public/view.php:view -> new/Gadget.php:ping @public/view.php:4:39");
+      expect(reopenedAnswers.calls).not.toContain("public/view.php:view -> old/Gadget.php:ping @public/view.php:4:39");
+      expect(reopenedAnswers.instantiates).toContain(
+        "public/view.php:create -> new/Gadget.php:Gadget @public/view.php:5:32",
+      );
+      expect(reopenedAnswers.calls).toContain(
+        "isolated/view.php:view -> isolated/own/Gadget.php:ping @isolated/view.php:4:39",
+      );
+
+      // The next reopened session reuses the refreshed detailed graph sidecar.
+      clearMemoryCache();
+      closeDiskCacheDatabase(root);
+      rebuilds.mockClear();
+      const secondReopen = await createAgentSession({ root, buildOptions }).loadProject();
+      expect(rebuilds).not.toHaveBeenCalled();
+      expect(await consumerAnswers(root, secondReopen, probe)).toEqual(coldAnswers);
+    },
+  );
+
+  it("rebuilds the saved detailed graph after a same-stat root go.mod remap with cacheStrict: false", async () => {
+    const files = {
+      "go.mod": goMod("example.com/aaa"),
+      "main.go": 'package main\n\nimport "example.com/aaa/util"\n\nfunc main() { util.Run() }\n',
+      "util/run.go": "package util\n\nfunc Run() {}\n",
+    };
+    const root = await createProject(files, "no git");
+    for (const file of Object.keys(files)) await fsp.utimes(path.join(root, file), STAMP, STAMP);
+    const buildOptions: BuildOptions = { ...SETTINGS, cache: "disk", cacheStrict: false };
+
+    const seeded = await createAgentSession({ root, buildOptions }).loadProject();
+    expect(detailedEdges(root, seeded.symbolGraph, "calls")).toEqual(["main.go:main -> util/run.go:Run @main.go:5:15"]);
+
+    const goModPath = path.join(root, "go.mod");
+    const beforeStat = await fsp.stat(goModPath);
+    await fsp.writeFile(goModPath, goMod("example.com/bbb"));
+    await fsp.utimes(goModPath, STAMP, STAMP);
+    const afterStat = await fsp.stat(goModPath);
+    expect(afterStat.size).toBe(beforeStat.size);
+    expect(afterStat.mtimeMs).toBe(beforeStat.mtimeMs);
+
+    const updated = await buildProjectIndexIncremental(root, buildOptions);
+    expect(updated.projectSnapshotIdentity).not.toBe(seeded.index.projectSnapshotIdentity);
+
+    clearMemoryCache();
+    closeDiskCacheDatabase(root);
+    const rebuilds = spyOnDetailedGraphBuilds();
+    const reopened = await createAgentSession({ root, buildOptions }).loadProject();
+    expect(rebuilds).toHaveBeenCalledTimes(1);
+    const cold = await coldSnapshot(root);
+    expect(detailedEdges(root, reopened.symbolGraph, "calls")).toEqual(detailedEdges(root, cold.symbolGraph, "calls"));
+    expect(detailedEdges(root, reopened.symbolGraph, "calls")).toEqual([]);
+  });
+
+  it.each([
+    {
+      label: "same-stat Maven comment edit",
+      manifest: "app/pom.xml",
+      before: "<project><!-- old --></project>\n",
+      after: "<project><!-- new --></project>\n",
+      files: {
+        "app/Box.java": "class Box { static int ping() { return 1; } int use() { return ping(); } }\n",
+      },
+    },
+    {
+      label: "same-stat Gradle comment edit",
+      manifest: "app/build.gradle.kts",
+      before: 'plugins { kotlin("jvm") } // old\n',
+      after: 'plugins { kotlin("jvm") } // new\n',
+      files: {
+        "app/Main.kt": "fun ping(): Int = 1\nfun run(): Int = ping()\n",
+      },
+    },
+    {
+      label: "same-stat unused composer.json remap",
+      manifest: "unused/composer.json",
+      before: composer("Unused", "old/"),
+      after: composer("Unused", "new/"),
+      files: {
+        "composer.json": composer("Lib", "src/"),
+        "public/view.php": gadgetUse("Client"),
+        "src/Gadget.php": gadget("Lib", 1),
+      },
+    },
+  ])(
+    "keeps the saved detailed graph after a named $label that changes no governed bindings",
+    async ({ manifest, before, after, files }) => {
+      const allFiles = { ...files, [manifest]: before };
+      const root = await createProject(allFiles, "no git");
+      for (const file of Object.keys(allFiles)) await fsp.utimes(path.join(root, file), STAMP, STAMP);
+      const buildOptions: BuildOptions = { ...SETTINGS, cache: "disk", cacheStrict: false };
+
+      const seeded = await createAgentSession({ root, buildOptions }).loadProject();
+      const manifestPath = path.join(root, manifest);
+      const beforeStat = await fsp.stat(manifestPath);
+      await fsp.writeFile(manifestPath, after);
+      await fsp.utimes(manifestPath, STAMP, STAMP);
+      const afterStat = await fsp.stat(manifestPath);
+      expect(afterStat.size).toBe(beforeStat.size);
+      expect(afterStat.mtimeMs).toBe(beforeStat.mtimeMs);
+
+      const updated = await buildProjectIndexIncremental(root, { ...buildOptions, files: [manifestPath] });
+      expect(updated.projectSnapshotIdentity).toBe(seeded.index.projectSnapshotIdentity);
+
+      clearMemoryCache();
+      closeDiskCacheDatabase(root);
+      const rebuilds = spyOnDetailedGraphBuilds();
+      const reopened = await createAgentSession({ root, buildOptions }).loadProject();
+      expect(rebuilds).not.toHaveBeenCalled();
+      const cold = await coldSnapshot(root);
+      expect(detailedEdges(root, reopened.symbolGraph, "calls")).toEqual(
+        detailedEdges(root, cold.symbolGraph, "calls"),
+      );
+    },
+  );
 });
