@@ -51,6 +51,14 @@ function normalizeRustModuleSpecifier(spec: string): string {
   return withoutGroup.endsWith("::*") ? withoutGroup.slice(0, -"::*".length) : withoutGroup;
 }
 
+/** The edge spelling for a named Rust import whose module path omits its member. */
+export function rustMemberImportEdgeRaw(from: string, imported: string): string | undefined {
+  const separator = from.indexOf("::");
+  const root = separator < 0 ? from : from.slice(0, separator);
+  if (root === "crate" || root === "self" || root === "super") return `${from}::${imported}`;
+  return undefined;
+}
+
 async function firstExistingFile(candidates: string[]): Promise<string | null> {
   for (const candidate of candidates) {
     if (await fileExists(candidate)) {

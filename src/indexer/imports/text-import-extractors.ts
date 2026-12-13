@@ -6,7 +6,11 @@ import {
   type ParsedRustImportStatement,
 } from "../../languages/import-statement-parsers.js";
 import { isRustCfgTestStatement } from "../../util/rust-test-modules.js";
-import { extractRustModPathAttribute, rustGraphModuleSpecifier } from "../../util/resolution/rust.js";
+import {
+  extractRustModPathAttribute,
+  rustGraphModuleSpecifier,
+  rustMemberImportEdgeRaw,
+} from "../../util/resolution/rust.js";
 import type { ModuleSpecifier } from "../../util/specifiers.js";
 import { maskImportBindingTrivia } from "./binding-ranges.js";
 
@@ -110,11 +114,8 @@ export function rustSpecifierForParsedImport(
   if (parsed.kind !== "member") {
     return { spec: parsed.from, typeOnly: false };
   }
-  const root = parsed.from.split("::", 1)[0] ?? "";
-  if (root === "crate" || root === "self" || root === "super") {
-    return { spec: parsed.from, raw: `${parsed.from}::${parsed.imported}`, typeOnly: false };
-  }
-  return { spec: parsed.from, typeOnly: false };
+  const raw = rustMemberImportEdgeRaw(parsed.from, parsed.imported);
+  return { spec: parsed.from, ...(raw !== undefined ? { raw } : {}), typeOnly: false };
 }
 
 function extractRustImports(source: string, sink: TextImportSink): void {

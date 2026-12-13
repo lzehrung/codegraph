@@ -1092,14 +1092,6 @@
     {
       "file": "src/indexer/build-index.ts",
       "rule": "raw-path-key",
-      "symbol": "cachedModulesWithMissingTargets",
-      "fingerprint": "0acead6a06c80acd2b9bfb1e8f56f30c031abb364787b26e597bd74bcaa5aa3c",
-      "expression": "missing . add ( file )",
-      "count": 1
-    },
-    {
-      "file": "src/indexer/build-index.ts",
-      "rule": "raw-path-key",
       "symbol": "getBuildGitBlobHashes::<anonymous>",
       "fingerprint": "10609218696b08ad41d46f41a83d0dbf05cfd2bfad06cff777fadf7fd7a53be9",
       "expression": "verifiedGitBlobs . has ( file )",
@@ -1863,14 +1855,6 @@
       "symbol": "collectMissDeclaredContainers::<anonymous>",
       "fingerprint": "ba63e71c8f00e4009709edf8367fae3f67e5b48d55f7d3f22ed183e252e882a4",
       "expression": "confined ?. trustedSources ?. get ( file )",
-      "count": 1
-    },
-    {
-      "file": "src/indexer/build-index.ts",
-      "rule": "raw-path-key",
-      "symbol": "collectNoManifestDeletedFiles::<anonymous>",
-      "fingerprint": "bcd89bfd0e54564069a6b97fa0fba776499c397b84aef8e4040d3534d2bde2ff",
-      "expression": "missing . has ( candidate . file )",
       "count": 1
     },
     {

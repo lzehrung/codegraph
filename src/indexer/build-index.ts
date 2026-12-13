@@ -8,6 +8,7 @@ import {
   supportForFileWithoutHeaderSample,
   type LanguageSupport,
 } from "../languages.js";
+import { isUnmappedCHeader } from "../languages/extension-mapping.js";
 import { isJsTsLanguage } from "../languages/js-family.js";
 import { DECLARATION_RESOLVED_IMPORT_LANGUAGES } from "./import-resolution-tables.js";
 import { loadWorkspaceConfig, type WorkspaceConfig } from "../util/workspace.js";
@@ -40,12 +41,14 @@ import { loadTsconfigResolutionInputsFor } from "../util/resolution/tsconfig.js"
 import { resolveModuleSpecifierEdges } from "../graphs/edge-resolution.js";
 import { resolveSpecifierTargets } from "../util/resolution/specifier-targets.js";
 import { specifierTargetPolicyFor } from "../util/resolution/language-specifiers.js";
+import type { SpecifierTargetPolicy } from "../util/resolution/language-policy-types.js";
 import {
   fileIdentityKey,
   initializeFileIdentityCaseSensitivity,
   isFileIdentityCaseInsensitive,
   isFilePathWithinRoot,
   normalizePath,
+  pathExists,
   sortProjectFiles,
 } from "../util/paths.js";
 import { mapLimit } from "../util/concurrency.js";
@@ -604,6 +607,11 @@ function cachedModuleHasExternalImport(mod: ModuleIndex): boolean {
   return mod.imports.some((binding) => typeof binding.resolved !== "string");
 }
 
+type FileListRecheck = {
+  specifiers: Map<ModuleIndex, ReadonlySet<string>>;
+  languageExtensions: BuildOptions["languageExtensions"];
+};
+
 /**
  * Gives the C# namespace scan and the JVM package scan the facts a reused module holds, so they parse nothing for
  * that file. They come from the file's own tree and depend on no other file, so the module's matching signature
@@ -630,6 +638,47 @@ function primeReusedFileFacts(file: string, mod: ModuleIndex, opts: BuildOptions
   }
 }
 
+/** The files with a row in the disk cache of a build that uses it. */
+function diskCachedModuleRowFiles(projectRoot: string, opts: BuildOptions | undefined): string[] {
+  if ((opts?.cache ?? "off") !== "disk") return [];
+  const relativeFiles = listDiskCachedModuleFiles(projectRoot, opts);
+  if (!relativeFiles) return [];
+  const files: string[] = [];
+  for (const relative of relativeFiles) {
+    const file = normalizePath(path.resolve(projectRoot, relative));
+    // A cache row is persisted data. Ignore a row that names a path outside the project.
+    if (isFilePathWithinRoot(projectRoot, file)) files.push(file);
+  }
+  return files;
+}
+
+/** Cached spellings by file identity. Disk keys can retain multiple spellings of the same file. */
+type CachedModuleRowFiles = ReadonlyMap<string, string | readonly string[]>;
+
+function cachedModuleRowFiles(projectRoot: string, opts: BuildOptions | undefined): CachedModuleRowFiles {
+  const rows = new Map<string, string | string[]>();
+  for (const file of listMemoryCachedModuleFiles(projectRoot)) rows.set(fileIdentityKey(file), file);
+  for (const file of diskCachedModuleRowFiles(projectRoot, opts)) {
+    const key = fileIdentityKey(file);
+    const previous = rows.get(key);
+    if (!previous) rows.set(key, file);
+    else if (typeof previous !== "string") previous.push(file);
+    else if (previous !== file) rows.set(key, [previous, file]);
+  }
+  return rows;
+}
+
+type NoManifestDeletedRows = {
+  deleted: Array<{ file: string; languageId: string | undefined; mod: ModuleIndex | null }>;
+  rows: CachedModuleRowFiles;
+  listedKeys: ReadonlySet<string>;
+  /**
+   * Declaration-language groups that have a row the build omits and that still exists. A build over an explicit file
+   * list cannot re-resolve the importers it omits, so it keeps what a deleted declarer of such a group tells them.
+   */
+  omittedLiveGroups: ReadonlySet<string>;
+};
+
 /**
  * Files that have a cached row, are not in the build, and left the project.
  * A deleted file leaves no cache miss, so a later restoration could look like a hit instead of an addition.
@@ -647,47 +696,96 @@ async function collectNoManifestDeletedFiles(args: {
   concurrency: number;
   /** Whether the build lists the whole project (full discovery or a declared project scope). */
   listsWholeProject: boolean;
-}): Promise<Array<{ file: string; languageId: string | undefined; mod: ModuleIndex | null }>> {
+}): Promise<NoManifestDeletedRows> {
   const live = new Set(args.files.map(fileIdentityKey));
-  const rows = new Map<string, string>();
-  for (const file of listMemoryCachedModuleFiles(args.projectRoot)) rows.set(fileIdentityKey(file), file);
-  if ((args.opts?.cache ?? "off") === "disk") {
-    const diskFiles = listDiskCachedModuleFiles(args.projectRoot, args.opts);
-    if (diskFiles) {
-      for (const relative of diskFiles) {
-        const file = normalizePath(path.resolve(args.projectRoot, relative));
-        // A cache row is persisted data. Ignore a row that names a path outside the project.
-        if (!isFilePathWithinRoot(args.projectRoot, file)) continue;
-        if (!rows.has(fileIdentityKey(file))) rows.set(fileIdentityKey(file), file);
-      }
-    }
-  }
+  const rows = cachedModuleRowFiles(args.projectRoot, args.opts);
   const candidates: Array<{ file: string; languageId: string | undefined }> = [];
-  for (const [key, file] of rows) {
+  for (const [key, row] of rows) {
     if (live.has(key)) continue;
+    const file = typeof row === "string" ? row : row[0]!;
     const languageId = supportForFileWithoutHeaderSample(file, args.opts?.languageExtensions)?.id;
     const isDeclarationFile = languageId && DECLARATION_RESOLVED_IMPORT_LANGUAGES.has(languageId);
     if (!args.listsWholeProject && !isDeclarationFile) continue;
     candidates.push({ file, languageId });
   }
-  if (!candidates.length) return [];
+  const omittedLiveGroups = new Set<string>();
+  const result: NoManifestDeletedRows = { deleted: [], rows, listedKeys: live, omittedLiveGroups };
+  if (!candidates.length) return result;
   const withRow = (candidate: { file: string; languageId: string | undefined }) => ({
     file: candidate.file,
     languageId: candidate.languageId,
     mod: peekCachedModule(args.projectRoot, candidate.file, args.opts)?.mod ?? null,
   });
-  if (args.listsWholeProject) return candidates.map(withRow);
+  if (args.listsWholeProject) {
+    result.deleted = candidates.map(withRow);
+    return result;
+  }
   const missing = await findMissingFiles(
     candidates.map((candidate) => candidate.file),
     args.concurrency,
   );
-  return candidates.filter((candidate) => missing.has(candidate.file)).map(withRow);
+  for (const candidate of candidates) {
+    // path-identity: spelling -- The set holds the spellings of the candidates that were probed.
+    if (missing.has(candidate.file)) result.deleted.push(withRow(candidate));
+    else if (candidate.languageId) omittedLiveGroups.add(declarationLanguageGroup(candidate.languageId));
+  }
+  return result;
+}
+
+/** Selects stored rows to retire from the listing that already supplied the deletion candidates. */
+async function fileListRowsToRetire(
+  provenMissing: ReadonlySet<string>,
+  state: NoManifestDeletedRows,
+  languageExtensions: BuildOptions["languageExtensions"],
+): Promise<string[]> {
+  const retired: string[] = [];
+  const seen = new Set<string>();
+  let cppRows: string[] | undefined;
+  for (const file of provenMissing) {
+    const key = fileIdentityKey(file);
+    if (seen.has(key)) continue;
+    const row = state.rows.get(key);
+    if (!row) continue;
+    seen.add(key);
+    const languageId = supportForFileWithoutHeaderSample(file, languageExtensions)?.id;
+    const group =
+      languageId && DECLARATION_RESOLVED_IMPORT_LANGUAGES.has(languageId)
+        ? declarationLanguageGroup(languageId)
+        : undefined;
+    if (group && state.omittedLiveGroups.has(group)) continue;
+    const unneeded = group === "cpp" ? (cppRows ??= []) : retired;
+    if (typeof row === "string") unneeded.push(row);
+    else pushAll(unneeded, row);
+  }
+  if (!cppRows) return retired;
+
+  // A live unmapped header can need the deletion evidence. Check for one only when retiring a C++ row.
+  const extensions = normalizeLanguageExtensions(languageExtensions);
+  for (const [key, row] of state.rows) {
+    if (state.listedKeys.has(key)) continue;
+    const file = typeof row === "string" ? row : row[0]!;
+    if (isUnmappedCHeader(file, extensions) && (await pathExists(file))) return retired;
+  }
+  pushAll(retired, cppRows);
+  return retired;
 }
 
 /** The files among `files` that no longer exist. */
 async function findMissingFiles(files: readonly string[], concurrency: number): Promise<Set<string>> {
   const existence = await probePathExistence(files, concurrency);
   return new Set(files.filter((file) => !existence.get(file)));
+}
+
+/** Retires proven-missing rows when a manifest, not a row listing, supplied the deletion candidates. */
+function retireProvenMissingRows(projectRoot: string, files: readonly string[], opts: BuildOptions | undefined): void {
+  const missing = new Set(files.map(fileIdentityKey));
+  const isDisk = (opts?.cache ?? "off") === "disk";
+  const stored = isDisk ? diskCachedModuleRowFiles(projectRoot, opts) : listMemoryCachedModuleFiles(projectRoot);
+  removeModulesFromCache(
+    projectRoot,
+    stored.filter((file) => missing.has(fileIdentityKey(file))),
+    opts,
+  );
 }
 
 /** The signature a file's module is cached under; undefined when the build has no signature for the file. */
@@ -1534,6 +1632,11 @@ type FullDiscoveryBuildOptions = BuildOptions & Pick<IncrementalBuildOptions, "a
  * With a manifest, the manifest gives the previous files and edges.
  * Without one (a memory cache, or a disk cache that no manifest-writing build has seen),
  * the cached import bindings replace the edges.
+ *
+ * A build over an explicit file list omits files without deleting them, so it cannot retire the row of a file that
+ * left. It returns the files that its own existence probes proved missing (`provenMissing`), and its caller deletes
+ * their rows, so that a file that returns counts as an addition. A declaration file keeps its row while a live row of
+ * its language group is omitted: the importers that the build omits read the deletion from that row.
  */
 async function collectStaleCachedModules(args: {
   files: readonly string[];
@@ -1556,13 +1659,16 @@ async function collectStaleCachedModules(args: {
   concurrency: number;
   canRetireDeletedFiles: boolean;
   recoverJsonFiles: ReadonlySet<string>;
+  fileListRecheck?: FileListRecheck;
   confinedRoot?: string | undefined;
   trustedSources?: ReadonlyMap<string, string> | undefined;
-}): Promise<{ stale: Set<string>; deletedFiles: string[] }> {
+}): Promise<{ stale: Set<string>; deletedFiles: string[]; provenMissing: string[] }> {
   const { cachedModules, manifestFiles } = args;
-  if (!cachedModules.size && !args.canRetireDeletedFiles) return { stale: new Set<string>(), deletedFiles: [] };
-  const deletedRows = manifestFiles
-    ? []
+  if (!cachedModules.size && !args.canRetireDeletedFiles) {
+    return { stale: new Set<string>(), deletedFiles: [], provenMissing: [] };
+  }
+  const deletedState = manifestFiles
+    ? undefined
     : await collectNoManifestDeletedFiles({
         files: args.files,
         projectRoot: args.projectRoot,
@@ -1570,9 +1676,23 @@ async function collectStaleCachedModules(args: {
         concurrency: args.concurrency,
         listsWholeProject: args.canRetireDeletedFiles,
       });
+  const deletedRows = deletedState?.deleted ?? [];
   const deletedFiles = deletedRows.map(({ file }) => file);
-  if (!cachedModules.size) return { stale: new Set<string>(), deletedFiles };
-  const stale = await cachedModulesWithMissingTargets(cachedModules, args.concurrency, args.recoverJsonFiles);
+  if (!cachedModules.size) return { stale: new Set<string>(), deletedFiles, provenMissing: [] };
+  const { importers: stale, missingTargets } = await cachedModulesWithMissingTargets(
+    cachedModules,
+    args.concurrency,
+    args.recoverJsonFiles,
+    args.fileListRecheck,
+  );
+  // A build over an explicit file list proves a file missing with the probes it runs anyway: a cached target that no
+  // longer exists, a declaration row it omits, and a manifest file it omits. Its caller retires those rows.
+  const provenMissing = new Set<string>();
+  if (!args.canRetireDeletedFiles) {
+    for (const file of missingTargets) provenMissing.add(file);
+    // path-identity: spelling -- The row files keep their stored spelling; the caller compares them by file identity.
+    for (const file of deletedFiles) provenMissing.add(file);
+  }
   for (const [file, { mod }] of cachedModules) {
     if (mod.importLookupIncomplete) stale.add(file);
   }
@@ -1659,6 +1779,9 @@ async function collectStaleCachedModules(args: {
       ? new Set(missingFromBuild)
       : await findMissingFiles(missingFromBuild, args.concurrency);
     if (deleted.size) markImportersOfDeletedTargets(deleted);
+    if (!args.canRetireDeletedFiles) {
+      for (const file of deleted) provenMissing.add(file);
+    }
     changedOrAddedFiles = [...changed, ...added];
     for (const file of [
       ...changed,
@@ -1887,30 +2010,59 @@ async function collectStaleCachedModules(args: {
       if (changed[index]) stale.add(file);
     });
   }
-  return { stale, deletedFiles };
+  let rowsToRetire: string[] = [];
+  if (provenMissing.size) {
+    rowsToRetire = deletedState
+      ? await fileListRowsToRetire(provenMissing, deletedState, args.opts?.languageExtensions)
+      : [...provenMissing];
+  }
+  return { stale, deletedFiles, provenMissing: rowsToRetire };
 }
 
 /** Files a cached module depends on, including every JVM wildcard package file. */
-function cachedModuleTargets(mod: ModuleIndex, recoverRelativeJson = false): string[] {
+function cachedModuleTargets(
+  mod: ModuleIndex,
+  recoverRelativeJson = false,
+  fileListRecheck?: FileListRecheck,
+): string[] {
   const targets: string[] = [];
+  // The JSON recovery loop records its own final results below.
+  const recheck = !recoverRelativeJson && !mod.syntaxTreeUnavailableReason ? fileListRecheck : undefined;
+  let unresolved: Set<string> | undefined;
+  let rawForImportMember: SpecifierTargetPolicy["rawForImportMember"] | null;
   for (const binding of mod.imports) {
-    const recoverJsonTarget =
-      recoverRelativeJson &&
-      binding.from.startsWith(".") &&
-      typeof binding.resolved === "string" &&
-      binding.resolved.toLowerCase().endsWith(".json");
-    if (typeof binding.resolved === "string" && !recoverJsonTarget) targets.push(binding.resolved);
+    if (typeof binding.resolved === "string") {
+      const recoverJsonTarget =
+        recoverRelativeJson && binding.from.startsWith(".") && binding.resolved.toLowerCase().endsWith(".json");
+      if (!recoverJsonTarget) targets.push(binding.resolved);
+    } else if (recheck) {
+      const specifiers = (unresolved ??= new Set());
+      specifiers.add(binding.from);
+      if (binding.kind === "named") {
+        if (rawForImportMember === undefined) {
+          const support = supportForFileWithoutHeaderSample(mod.file, recheck.languageExtensions);
+          rawForImportMember = (support && specifierTargetPolicyFor(support.id).rawForImportMember) ?? null;
+        }
+        const raw = rawForImportMember?.(binding);
+        if (raw !== undefined) specifiers.add(raw);
+      }
+    }
     if (binding.kind !== "star" || !binding.jvmPackageFiles) continue;
     for (const file of binding.jvmPackageFiles) {
       if (file !== binding.resolved) targets.push(file);
     }
   }
   for (const entry of mod.exports) {
-    if (entry.type === "local" || !entry.moduleSpecifier || entry.fromModule === entry.moduleSpecifier) continue;
+    if (entry.type === "local" || !entry.moduleSpecifier) continue;
+    if (entry.fromModule === entry.moduleSpecifier) {
+      if (recheck) (unresolved ??= new Set()).add(entry.moduleSpecifier);
+      continue;
+    }
     const recoverJsonTarget =
       recoverRelativeJson && entry.moduleSpecifier.startsWith(".") && entry.fromModule.toLowerCase().endsWith(".json");
     if (!recoverJsonTarget) targets.push(entry.fromModule);
   }
+  if (unresolved) recheck?.specifiers.set(mod, unresolved);
   return targets;
 }
 
@@ -2096,6 +2248,7 @@ async function refreshCachedJsonResolutions(
   projectRoot: string,
   workspaceConfig: WorkspaceConfig | undefined,
   graphOptions: GraphBuildOptions,
+  fileListRecheck?: FileListRecheck,
 ): Promise<ModuleIndex> {
   const resolutions = new Map<string, Promise<string | { external: string }>>();
   const resolve = (specifier: string): Promise<string | { external: string }> => {
@@ -2109,56 +2262,76 @@ async function refreshCachedJsonResolutions(
     }
     return result;
   };
+  const recheck = mod.syntaxTreeUnavailableReason ? undefined : fileListRecheck;
+  let unresolved: Set<string> | undefined;
   let imports: ImportBinding[] | undefined;
   for (let index = 0; index < mod.imports.length; index++) {
     const binding = mod.imports[index]!;
-    // Component style imports use stylesheet resolution and cannot resolve to JSON.
-    if (binding.kind === "star") continue;
-    if (!relativeSpecifierCanImportJson(file, binding.from)) continue;
-    const resolved = await resolve(binding.from);
     const previous = binding.resolved;
-    const unchanged =
-      typeof resolved === "string"
-        ? previous === resolved
-        : typeof previous === "object" && previous.external === resolved.external;
-    if (unchanged) continue;
-    imports ??= mod.imports.slice();
-    imports[index] = { ...binding, resolved };
+    let resolved = previous;
+    // Component style imports use stylesheet resolution and cannot resolve to JSON.
+    if (binding.kind !== "star" && relativeSpecifierCanImportJson(file, binding.from)) {
+      resolved = await resolve(binding.from);
+      const unchanged =
+        typeof resolved === "string"
+          ? previous === resolved
+          : typeof previous === "object" && previous.external === resolved.external;
+      if (!unchanged) {
+        imports ??= mod.imports.slice();
+        imports[index] = { ...binding, resolved };
+      }
+    }
+    if (recheck && typeof resolved !== "string") (unresolved ??= new Set()).add(binding.from);
   }
   let exports: ModuleIndex["exports"] | undefined;
   for (let index = 0; index < mod.exports.length; index++) {
     const entry = mod.exports[index]!;
     if (entry.type === "local") continue;
     const specifier = entry.moduleSpecifier ?? entry.fromModule;
-    if (!relativeSpecifierCanImportJson(file, specifier)) continue;
-    const resolved = await resolve(specifier);
-    const fromModule =
-      typeof resolved === "string" && isFilePathWithinRoot(projectRoot, resolved) ? resolved : specifier;
-    if (entry.fromModule === fromModule && entry.moduleSpecifier === specifier) continue;
-    exports ??= mod.exports.slice();
-    exports[index] = { ...entry, fromModule, moduleSpecifier: specifier };
+    let fromModule = entry.fromModule;
+    let moduleSpecifier = entry.moduleSpecifier;
+    if (relativeSpecifierCanImportJson(file, specifier)) {
+      const resolved = await resolve(specifier);
+      fromModule = typeof resolved === "string" && isFilePathWithinRoot(projectRoot, resolved) ? resolved : specifier;
+      moduleSpecifier = specifier;
+      if (entry.fromModule !== fromModule || entry.moduleSpecifier !== moduleSpecifier) {
+        exports ??= mod.exports.slice();
+        exports[index] = { ...entry, fromModule, moduleSpecifier };
+      }
+    }
+    if (recheck && moduleSpecifier && fromModule === moduleSpecifier) (unresolved ??= new Set()).add(moduleSpecifier);
   }
-  if (!imports && !exports) return mod;
-  return { ...mod, ...(imports ? { imports } : {}), ...(exports ? { exports } : {}) };
+  const refreshed =
+    imports || exports ? { ...mod, ...(imports ? { imports } : {}), ...(exports ? { exports } : {}) } : mod;
+  if (unresolved) recheck?.specifiers.set(refreshed, unresolved);
+  return refreshed;
 }
 
-/** Cached modules with a resolved import or re-export target that no longer exists. */
+/**
+ * Cached modules with a resolved import or re-export target that no longer exists, and the targets that do not exist.
+ */
 async function cachedModulesWithMissingTargets(
   cachedModules: ReadonlyMap<string, { mod: ModuleIndex }>,
   concurrency: number,
   recoverJsonFiles: ReadonlySet<string>,
-): Promise<Set<string>> {
+  fileListRecheck?: FileListRecheck,
+): Promise<{ importers: Set<string>; missingTargets: Set<string> }> {
   const targetsByFile = new Map<string, string[]>();
   for (const [file, { mod }] of cachedModules) {
-    const targets = cachedModuleTargets(mod, recoverJsonFiles.has(file));
+    const targets = cachedModuleTargets(mod, recoverJsonFiles.has(file), fileListRecheck);
     if (targets.length) targetsByFile.set(file, targets);
   }
   const targetExistence = await probePathExistence([...new Set([...targetsByFile.values()].flat())], concurrency);
-  const missing = new Set<string>();
+  const importers = new Set<string>();
+  const missingTargets = new Set<string>();
   for (const [file, targets] of targetsByFile) {
-    if (targets.some((target) => !targetExistence.get(target))) missing.add(file);
+    const missing = targets.filter((target) => !targetExistence.get(target));
+    if (!missing.length) continue;
+    // path-identity: spelling -- The importers keep the spelling of the cached module map that they come from.
+    importers.add(file);
+    for (const target of missing) missingTargets.add(target);
   }
-  return missing;
+  return { importers, missingTargets };
 }
 
 /**
@@ -2561,6 +2734,18 @@ async function buildIndexFromFileListInProbeCache(
       ...(confinedRoot ? { confinedRoot, trustedSources } : {}),
     });
     let retiredDeletionFiles: string[] = [];
+    // The files a build over an explicit file list proved missing with probes it ran anyway.
+    let provenMissingFiles: string[] = [];
+    // A build that reads a manifest and will not write it must not store a module that disagrees with that manifest's
+    // edges: the next build that trusts the manifest would reuse the module and the stale edges together.
+    const rowsFollowManifest = !!manifest && !shouldWriteManifest;
+    // A returning file can be outside the list or already cached by another list. Record unresolved specifiers as
+    // part of the existing cache traversal, then check only the fresh edges the build collects anyway.
+    const fileListRecheck: FileListRecheck | undefined =
+      cacheEnabled && !canRetireDeletedFiles
+        ? { specifiers: new Map(), languageExtensions: opts?.languageExtensions }
+        : undefined;
+    const unvouchedRows = new Set<string>();
     // Set when a stale importer row could not be deleted. The build then keeps its previous disk
     // state (manifest, snapshot, deletion evidence), so the next build finds the same staleness.
     let staleRowRemovalFailed = false;
@@ -2599,7 +2784,11 @@ async function buildIndexFromFileListInProbeCache(
           ?.edges.some((edge) => relativeSpecifierCanImportJson(file, edge.raw));
         if (moduleMayImportJson || edgesMayImportJson) recoverJsonFiles.add(file);
       }
-      const { stale: staleCachedModules, deletedFiles: retiredDeletions } = await collectStaleCachedModules({
+      const {
+        stale: staleCachedModules,
+        deletedFiles: retiredDeletions,
+        provenMissing,
+      } = await collectStaleCachedModules({
         files: normalizedFiles,
         cachedModules,
         cacheMisses: cacheMissesByState,
@@ -2620,6 +2809,7 @@ async function buildIndexFromFileListInProbeCache(
         concurrency: conc,
         canRetireDeletedFiles,
         recoverJsonFiles,
+        ...(fileListRecheck ? { fileListRecheck } : {}),
         ...(confinedRoot ? { confinedRoot, trustedSources } : {}),
       });
       if (previousJsonCandidates) {
@@ -2628,12 +2818,20 @@ async function buildIndexFromFileListInProbeCache(
         }
       }
       retiredDeletionFiles = retiredDeletions;
+      provenMissingFiles = provenMissing;
       const recovered = await mapLimit(
         [...recoverJsonFiles].filter((file) => !staleCachedModules.has(file)),
         conc,
         async (file) => {
           const cached = cachedModules.get(file)!;
-          const mod = await refreshCachedJsonResolutions(file, cached.mod, projectRoot, workspaceConfig, graphOptions);
+          const mod = await refreshCachedJsonResolutions(
+            file,
+            cached.mod,
+            projectRoot,
+            workspaceConfig,
+            graphOptions,
+            fileListRecheck,
+          );
           cachedGraphEntries?.delete(file);
           if (mod === cached.mod) return undefined;
           const sig = await moduleCacheSignatureForFile(
@@ -2659,6 +2857,10 @@ async function buildIndexFromFileListInProbeCache(
         [...[...staleCachedModules].filter((file) => cachedModules.has(file)), ...recoveredJsonWrites.keys()],
         opts,
       );
+      if (rowsFollowManifest) {
+        for (const file of staleCachedModules) if (cachedModules.has(file)) unvouchedRows.add(file);
+        for (const file of recoveredJsonWrites.keys()) unvouchedRows.add(file);
+      }
       for (const file of staleCachedModules) {
         const probe = cacheProbes.get(file);
         if (probe && !("error" in probe)) {
@@ -2765,7 +2967,7 @@ async function buildIndexFromFileListInProbeCache(
         if ("error" in cacheProbe) throw cacheProbe.error;
         const { sigInfo } = cacheProbe;
         let mod = cacheProbe.mod;
-        const reusedModule = !!mod;
+        let reusedModule = !!mod;
         if (mod && fileReport) {
           fileReport.cached = (fileReport.cached ?? 0) + 1;
         }
@@ -2777,9 +2979,12 @@ async function buildIndexFromFileListInProbeCache(
         const sqlFactCache = shouldProvideSqlFactCache(file, sigInfo, cachedEdgesEntry)
           ? await getSqlFactCache()
           : undefined;
-        let edges: Edge[] = [];
-        if (mod && edgesCached) {
-          edges = await collectEdgesForFile(file, projectRoot, workspaceConfig, {
+        const collectEdges = (
+          graphContext?: FileEdgeSource,
+          onFileSpecifier?: (specifier: string) => void,
+        ): Promise<Edge[]> =>
+          collectEdgesForFile(file, projectRoot, workspaceConfig, {
+            ...(graphContext ? { parsed: graphContext } : {}),
             resolveNodeModules: !!graphOptions.resolveNodeModules,
             dynamicImportHeuristics: !!graphOptions.dynamicImportHeuristics,
             ...(opts?.languageExtensions ? { languageExtensions: opts.languageExtensions } : {}),
@@ -2793,7 +2998,10 @@ async function buildIndexFromFileListInProbeCache(
             allFiles: normalizedFiles,
             parsedFiles: parsedMap,
             ...(sqlFactCache ? { sqlFactCache } : {}),
+            ...(onFileSpecifier ? { onFileSpecifier } : {}),
           });
+        if (mod && edgesCached) {
+          const edges = await collectEdges();
           await restoreReusedBloomFilter(file, sigInfo, mod);
           if (
             previousJsonCandidates &&
@@ -2814,6 +3022,25 @@ async function buildIndexFromFileListInProbeCache(
         let cacheWrite = recoveredJsonWrites.get(file);
         const modulePolicy = indexLanguagePolicyFor(support.id).module;
         const matchPath = modulePolicy?.tsconfigPaths ? await loadMatchPathForFile(file) : undefined;
+        let edges: Edge[] | undefined;
+        if (mod) {
+          await restoreReusedBloomFilter(file, sigInfo, mod);
+          // Reuse the failed extraction even if the cached edge entry has to be recomputed.
+          if (mod.syntaxTreeUnavailableReason) graphContext = unprojectableEdgeSource(support);
+          const unresolved = fileListRecheck?.specifiers.get(mod);
+          let bindsUnresolvedImport = false;
+          const checkFileSpecifier = unresolved
+            ? (specifier: string) => {
+                bindsUnresolvedImport ||= unresolved.has(specifier);
+              }
+            : undefined;
+          edges = await collectEdges(graphContext, checkFileSpecifier);
+          if (bindsUnresolvedImport) {
+            mod = null;
+            reusedModule = false;
+            if (fileReport) fileReport.cached = Math.max(0, (fileReport.cached ?? 0) - 1);
+          }
+        }
         if (!mod) {
           const extraction = projectFileExtractions.get(file);
           projectFileExtractions.delete(file);
@@ -2844,27 +3071,8 @@ async function buildIndexFromFileListInProbeCache(
           mod = built.module;
           graphContext = built.graphContext;
           cacheWrite = built.cacheWrite;
-        } else {
-          await restoreReusedBloomFilter(file, sigInfo, mod);
-          // Reuse the failed extraction even if the cached edge entry has to be recomputed.
-          if (mod.syntaxTreeUnavailableReason) graphContext = unprojectableEdgeSource(support);
         }
-        edges = await collectEdgesForFile(file, projectRoot, workspaceConfig, {
-          ...(graphContext ? { parsed: graphContext } : {}),
-          resolveNodeModules: !!graphOptions.resolveNodeModules,
-          dynamicImportHeuristics: !!graphOptions.dynamicImportHeuristics,
-          ...(opts?.languageExtensions ? { languageExtensions: opts.languageExtensions } : {}),
-          ...(opts?.logLevel ? { logLevel: opts.logLevel } : {}),
-          ...(graphOptions.resolutionHints ? { resolutionHints: graphOptions.resolutionHints } : {}),
-          fileSignature: sigInfo,
-          ...(sqlCorpusSig ? { sqlCorpusSig } : {}),
-          ...(cachedEdgesEntry ? { cachedFileEdges: cachedEdgesEntry } : {}),
-          ...(manifest?.projectRoot ? { cachedFileEdgesProjectRoot: manifest.projectRoot } : {}),
-          ...(onFileEdges ? { onFileEdges } : {}),
-          allFiles: normalizedFiles,
-          parsedFiles: parsedMap,
-          ...(sqlFactCache ? { sqlFactCache } : {}),
-        });
+        edges ??= await collectEdges(graphContext);
         if (
           canReuseMemoryCandidates &&
           reusedModule &&
@@ -2917,7 +3125,8 @@ async function buildIndexFromFileListInProbeCache(
     for (const [file, mod, edges, cacheWrite] of fileResults) {
       modules.set(fileIdentityKey(file), mod);
       appendUniqueGraphEdges(edges);
-      if (cacheWrite) pendingCacheWrites.push(cacheWrite);
+      // path-identity: spelling -- The set holds the spellings of the build's own file list.
+      if (cacheWrite && !unvouchedRows.has(file)) pendingCacheWrites.push(cacheWrite);
     }
     const ordinaryEdgeCount = graph.edges.length;
     let jsonCandidates: JsonCandidateRecord[] | undefined;
@@ -2981,6 +3190,10 @@ async function buildIndexFromFileListInProbeCache(
     // A declared whole-project scope also covers every importer; arbitrary file lists cannot retire rows.
     if (!manifest && canRetireDeletedFiles && retiredDeletionFiles.length && !staleRowRemovalFailed) {
       removeModulesFromCache(projectRoot, retiredDeletionFiles, opts);
+    }
+    if (!canRetireDeletedFiles && provenMissingFiles.length && !staleRowRemovalFailed) {
+      if (manifest) retireProvenMissingRows(projectRoot, provenMissingFiles, opts);
+      else removeModulesFromCache(projectRoot, provenMissingFiles, opts);
     }
     const workspaceManifestEdges = await timeIndexBuildPhase({
       opts,

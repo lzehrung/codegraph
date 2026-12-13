@@ -165,6 +165,8 @@ export type SpecifierTargetPolicy = Readonly<{
   allowPartialResolution?: true;
   /** A language-owned boundary check for a resolved first-party file. */
   acceptsFile?: (file: string, metadata: SpecifierTargetMetadata) => boolean;
+  /** The edge spelling of a named import when it includes a member that the binding's module path omits. */
+  rawForImportMember?: (binding: Extract<ImportBinding, { kind: "named" }>) => string | undefined;
   resolve?:
     | "import"
     | ((

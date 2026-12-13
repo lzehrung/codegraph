@@ -115,6 +115,8 @@ type CollectEdgesOptions = {
   cachedFileEdgesProjectRoot?: string;
   languageExtensions?: LanguageExtensionMap;
   onFileEdges?: (file: string, entry: GraphCacheEntry) => void;
+  /** Reports each fresh file resolution before edges with the same target are collapsed. */
+  onFileSpecifier?: (specifier: string) => void;
   parsedFiles?: ReadonlyMap<string, ParsedFileContext>;
   report?: BuildReport;
   logLevel?: LogLevel;
@@ -311,15 +313,18 @@ async function resolveSpecifierEdges(
       targetPolicy,
     );
   });
+  const { onFileSpecifier } = opts;
 
   for (const resolvedEdge of await Promise.all(edgeResolutionTasks)) {
     if (!resolvedEdge) continue;
     for (const edgeEntry of resolvedEdge) {
       const { to, spec, raw, typeOnly, resolved, confidence, includeForm, nameOnly } = edgeEntry;
+      const spelling = raw ?? spec;
+      if (onFileSpecifier && to.type === "file") onFileSpecifier(spelling);
       edges.push({
         from: normalizedFile,
         to,
-        raw: raw ?? spec,
+        raw: spelling,
         ...(typeOnly !== undefined && { typeOnly }),
         ...(resolved !== undefined && { resolved }),
         ...(confidence !== undefined && { confidence }),

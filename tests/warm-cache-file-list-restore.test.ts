@@ -1,0 +1,1158 @@
+import fsp from "node:fs/promises";
+import path from "node:path";
+import { afterEach, describe, expect, it, vi } from "vitest";
+import {
+  buildProjectIndex,
+  buildProjectIndexFromFiles,
+  buildProjectIndexIncremental,
+  type BuildReport,
+  type ProjectIndex,
+} from "../src/index.js";
+import * as edgeCollector from "../src/graph-edge-collector.js";
+import * as buildCache from "../src/indexer/build-cache.js";
+import { clearMemoryCache, closeDiskCacheDatabase, peekCachedModule } from "../src/indexer/build-cache.js";
+import type { BuildOptions } from "../src/indexer/types.js";
+import { createTempRootRegistry } from "./helpers/filesystem.js";
+import { runGit } from "./helpers/git.js";
+import { isFilePathWithinRoot, normalizePath } from "../src/util/paths.js";
+import {
+  bindings,
+  edges,
+  moveFile,
+  probeAnswers,
+  snapshotOf,
+  writeFiles,
+  type ProbeSites,
+  type ProbedAnswers,
+} from "./helpers/warm-builds.js";
+
+// A build over an explicit file list omits files without deleting them, so it keeps a deleted file's cached row.
+// A file that returns then looks like an unchanged hit, and the importers that bound the file as missing keep that
+// binding. These tests delete, restore, edit and move a target between builds over file lists, in the memory cache,
+// the disk cache, and a disk cache another process reopens, with and without Git, and compare every consumer's answer
+// with a cold build of the same list.
+
+const roots = createTempRootRegistry();
+
+afterEach(async () => {
+  clearMemoryCache();
+  await roots.cleanup();
+});
+
+type CacheMode = "memory" | "disk" | "disk reopened";
+const CACHE_MODES: readonly CacheMode[] = ["memory", "disk", "disk reopened"];
+const MATRIX = CACHE_MODES.flatMap((mode) => [false, true].map((git) => ({ mode, git })));
+const DISK_MATRIX = MATRIX.filter(({ mode }) => mode !== "memory");
+
+const SETTINGS = { threads: 1, logLevel: "silent" } as const;
+
+type Fixture = { root: string; options: BuildOptions; mode: CacheMode };
+
+async function createFixture(
+  files: Record<string, string>,
+  { mode, git }: { mode: CacheMode; git: boolean },
+): Promise<Fixture> {
+  const root = await roots.create("cg-file-list-restore-");
+  await writeFiles(root, files);
+  if (git) {
+    runGit(root, ["init", "-q"]);
+    runGit(root, ["config", "core.autocrlf", "false"]);
+    runGit(root, ["add", "-A"]);
+    runGit(root, ["commit", "-qm", "base"]);
+  }
+  const cacheDir = await roots.create("cg-file-list-restore-cache-");
+  const options: BuildOptions =
+    mode === "memory" ? { ...SETTINGS, cache: "memory" } : { ...SETTINGS, cache: "disk", cacheDir };
+  return { root, options, mode };
+}
+
+/** What a process that reopens the disk cache starts with: the module rows on disk and nothing in memory. */
+function reopen(fixture: Fixture): void {
+  if (fixture.mode !== "disk reopened") return;
+  closeDiskCacheDatabase(fixture.root, fixture.options);
+  clearMemoryCache();
+}
+
+const absolute = (fixture: Fixture, files: readonly string[]): string[] =>
+  files.map((file) => path.join(fixture.root, file));
+
+async function listBuild(fixture: Fixture, files: readonly string[], report?: BuildReport): Promise<ProjectIndex> {
+  reopen(fixture);
+  const options = report ? { ...fixture.options, report } : fixture.options;
+  return await buildProjectIndexFromFiles(fixture.root, absolute(fixture, files), options);
+}
+
+/** Every edge of the detailed symbol graph, as `label from -> to`, sorted. */
+function detailedGraphEdges(root: string, snapshot: Awaited<ReturnType<typeof snapshotOf>>): string[] {
+  const relative = (file: string): string => normalizePath(path.relative(root, file));
+  const { nodes, edges: graphEdges } = snapshot.symbolGraph;
+  return graphEdges
+    .map((edge) => {
+      const from = nodes.get(edge.from);
+      const to = nodes.get(edge.to);
+      return `${edge.label} ${relative(from?.file ?? "")}::${from?.name} -> ${relative(to?.file ?? "")}::${to?.name}`;
+    })
+    .sort();
+}
+
+/**
+ * The answers of a warm build and of a cold build over the same list, which must be equal: every consumer's answer,
+ * each module's import bindings, the file graph, and every edge of the detailed graph. Returns the cold answers and the
+ * report of the warm build.
+ */
+async function checkList(
+  fixture: Fixture,
+  label: string,
+  files: readonly string[],
+  probe: ProbeSites,
+): Promise<{ answers: ProbedAnswers; report: BuildReport }> {
+  const report: BuildReport = { timings: {} };
+  const warm = await listBuild(fixture, files, report);
+  const cold = await buildProjectIndexFromFiles(fixture.root, absolute(fixture, files), { ...SETTINGS, cache: "off" });
+  const warmSnapshot = await snapshotOf(fixture.root, warm);
+  const coldSnapshot = await snapshotOf(fixture.root, cold);
+  const warmAnswers = await probeAnswers(fixture.root, warmSnapshot, probe);
+  const coldAnswers = await probeAnswers(fixture.root, coldSnapshot, probe);
+  expect(warmAnswers, label).toEqual(coldAnswers);
+  expect(bindings(warm, fixture.root), `${label}: bindings`).toEqual(bindings(cold, fixture.root));
+  expect(edges(warm, fixture.root), `${label}: file graph`).toEqual(edges(cold, fixture.root));
+  expect(detailedGraphEdges(fixture.root, warmSnapshot), `${label}: detailed graph`).toEqual(
+    detailedGraphEdges(fixture.root, coldSnapshot),
+  );
+  return { answers: coldAnswers, report };
+}
+
+/** How many modules an unchanged build over `files` reuses. Files that have no module row never count. */
+async function reusedModules(fixture: Fixture, files: readonly string[]): Promise<number> {
+  const report: BuildReport = { timings: {} };
+  await listBuild(fixture, files, report);
+  return report.files?.cached ?? 0;
+}
+
+/**
+ * How many modules the second of two unchanged builds over `files` reuses in a fixture of its own, so that this
+ * count does not change the cache of the build under test.
+ */
+async function steadyReuse(files: Record<string, string>, listed: readonly string[], mode: CacheMode): Promise<number> {
+  const baseline = await createFixture(files, { mode, git: false });
+  await listBuild(baseline, listed);
+  return await reusedModules(baseline, listed);
+}
+
+/** An unchanged build reuses as many modules as a fresh project does, so no importer is extracted again. */
+async function expectSteadyReuse(
+  fixture: Fixture,
+  label: string,
+  files: readonly string[],
+  steady: number,
+): Promise<void> {
+  expect(await reusedModules(fixture, files), label).toBe(steady);
+}
+
+const GREET = (value: number): string => `export function greet() { return ${value}; }\n`;
+const MAIN = 'import { greet } from "../pkg";\nexport function use() { return greet(); }\n';
+
+describe("a directory import after its target is deleted and restored", () => {
+  const FILES = { "src/main.ts": MAIN, "pkg/index.ts": GREET(1), "decoy/index.ts": GREET(99) };
+  const ALL = ["decoy/index.ts", "pkg/index.ts", "src/main.ts"];
+  const WITHOUT_TARGET = ["decoy/index.ts", "src/main.ts"];
+  const USE = { file: "src/main.ts", line: 2, token: "greet" };
+  const TARGET = { file: "pkg/index.ts", line: 1, token: "greet" };
+  const DECOY = { file: "decoy/index.ts", line: 1, token: "greet" };
+  const PRESENT: ProbeSites = { uses: [USE], declarations: [TARGET, DECOY], rename: true, newName: "repaint" };
+  const ABSENT: ProbeSites = { uses: [USE], declarations: [DECOY], rename: true, newName: "repaint" };
+
+  function expectTargetBound(answers: ProbedAnswers, label: string): void {
+    expect(answers.gotos, label).toEqual(["pkg/index.ts:1:17"]);
+    expect(answers.references[0], label).toEqual({
+      coverage: "complete",
+      sites: ["pkg/index.ts:1:17", "src/main.ts:1:10", "src/main.ts:2:32"],
+    });
+    // The same-named declaration keeps only its own site.
+    expect(answers.references[1], label).toEqual({ coverage: "complete", sites: ["decoy/index.ts:1:17"] });
+    expect(answers.calls, label).toEqual(["src/main.ts:use -> pkg/index.ts:greet @src/main.ts:2:32"]);
+    expect(answers.renames[0], label).toMatchObject({ safe: true });
+  }
+
+  function expectTargetMissing(answers: ProbedAnswers, label: string): void {
+    expect(answers.gotos, label).toEqual(["not_found"]);
+    expect(answers.references[0], label).toEqual({ coverage: "complete", sites: ["decoy/index.ts:1:17"] });
+    expect(answers.calls, label).toEqual([]);
+  }
+
+  it.each(MATRIX)("answers like a cold build at every step ($mode cache, Git $git)", async ({ mode, git }) => {
+    const fixture = await createFixture(FILES, { mode, git });
+    const target = path.join(fixture.root, "pkg/index.ts");
+    expectTargetBound((await checkList(fixture, "seed", ALL, PRESENT)).answers, "seed");
+    const steady = await steadyReuse(FILES, ALL, mode);
+    expect(steady).toBe(ALL.length);
+
+    await moveFile(fixture.root, "pkg/index.ts", "decoy/away.ts");
+    expectTargetMissing(
+      (await checkList(fixture, "moved away", [...WITHOUT_TARGET, "decoy/away.ts"], ABSENT)).answers,
+      "moved away",
+    );
+    await moveFile(fixture.root, "decoy/away.ts", "pkg/index.ts");
+    expectTargetBound((await checkList(fixture, "moved back", ALL, PRESENT)).answers, "moved back");
+    await expectSteadyReuse(fixture, "moved back, unchanged", ALL, steady);
+
+    await fsp.rm(target);
+    expectTargetMissing((await checkList(fixture, "deleted", WITHOUT_TARGET, ABSENT)).answers, "deleted");
+    await writeFiles(fixture.root, { "pkg/index.ts": GREET(1) });
+    expectTargetBound((await checkList(fixture, "restored", ALL, PRESENT)).answers, "restored");
+    await expectSteadyReuse(fixture, "restored, unchanged", ALL, steady);
+
+    await fsp.rm(target);
+    expectTargetMissing((await checkList(fixture, "deleted again", WITHOUT_TARGET, ABSENT)).answers, "deleted again");
+    await writeFiles(fixture.root, { "pkg/index.ts": GREET(100) });
+    expectTargetBound((await checkList(fixture, "restored edited", ALL, PRESENT)).answers, "restored edited");
+    await expectSteadyReuse(fixture, "restored edited, unchanged", ALL, steady);
+  });
+});
+
+describe("a forwarding barrel with a neighboring path import", () => {
+  const FILES = {
+    "barrel.ts":
+      'import { missing } from "./pkg";\nexport { greet } from "./pkg/index.js";\nexport { nested } from "./pkg/nested";\nexport const unbound = missing;\n',
+    "pkg/nested.ts": "export const nested = 1;\n",
+    "real-use.ts": 'import { greet } from "./barrel";\nexport function use() { return greet(); }\n',
+    "decoy.ts": GREET(99),
+    "decoy-use.ts": 'import { greet } from "./decoy";\nexport function other() { return greet(); }\n',
+  };
+  const TARGET = { file: "pkg/index.ts", line: 1, token: "greet" };
+  const DECOY = { file: "decoy.ts", line: 1, token: "greet" };
+  const PRESENT: ProbeSites = {
+    uses: [
+      { file: "real-use.ts", line: 2, token: "greet" },
+      { file: "decoy-use.ts", line: 2, token: "greet" },
+    ],
+    declarations: [TARGET, DECOY],
+    rename: true,
+    newName: "repaint",
+  };
+  const ABSENT: ProbeSites = { ...PRESENT, declarations: [DECOY] };
+
+  function expectBound(answers: ProbedAnswers, label: string): void {
+    expect(answers.gotos, label).toEqual(["pkg/index.ts:1:17", "decoy.ts:1:17"]);
+    expect(answers.references, label).toEqual([
+      { coverage: "complete", sites: ["barrel.ts:2:10", "pkg/index.ts:1:17", "real-use.ts:1:10", "real-use.ts:2:32"] },
+      { coverage: "complete", sites: ["decoy-use.ts:1:10", "decoy-use.ts:2:34", "decoy.ts:1:17"] },
+    ]);
+    expect(answers.calls, label).toEqual([
+      "decoy-use.ts:other -> decoy.ts:greet @decoy-use.ts:2:34",
+      "real-use.ts:use -> pkg/index.ts:greet @real-use.ts:2:32",
+    ]);
+    expect(answers.renames[0], label).toEqual({
+      safe: true,
+      sites: ["barrel.ts:2:10", "pkg/index.ts:1:17", "real-use.ts:1:10", "real-use.ts:2:32"],
+    });
+  }
+
+  it.each(CACHE_MODES)("reuses the barrel until its exact target returns (%s)", async (mode) => {
+    const fixture = await createFixture(FILES, { mode, git: false });
+    const withoutTarget = Object.keys(FILES);
+    const all = [...withoutTarget, TARGET.file];
+    expect((await checkList(fixture, "seed", withoutTarget, ABSENT)).answers.gotos).toEqual([
+      "not_found",
+      "decoy.ts:1:17",
+    ]);
+    await expectSteadyReuse(fixture, "unchanged", withoutTarget, withoutTarget.length);
+    await expectSteadyReuse(fixture, "unchanged again", withoutTarget, withoutTarget.length);
+
+    await writeFiles(fixture.root, { [TARGET.file]: GREET(1) });
+    await listBuild(fixture, [TARGET.file]);
+    expectBound((await checkList(fixture, "widened", all, PRESENT)).answers, "widened");
+
+    await fsp.rm(path.join(fixture.root, TARGET.file));
+    const deleted = await checkList(fixture, "deleted", withoutTarget, ABSENT);
+    expect(deleted.answers.gotos).toEqual(["not_found", "decoy.ts:1:17"]);
+    expect(deleted.answers.calls).toEqual(["decoy-use.ts:other -> decoy.ts:greet @decoy-use.ts:2:34"]);
+    await writeFiles(fixture.root, { [TARGET.file]: GREET(1) });
+    expectBound((await checkList(fixture, "restored", all, PRESENT)).answers, "restored");
+  });
+
+  const workCases = CACHE_MODES.flatMap((mode) => [
+    { mode, step: "unchanged", changed: false },
+    { mode, step: "one-file edit", changed: true },
+  ]);
+
+  it.each(workCases)("collects edges and probes paths once on a $step list ($mode)", async ({ mode, changed }) => {
+    async function measure(barrel: string) {
+      const fixture = await createFixture({ ...FILES, "barrel.ts": barrel }, { mode, git: false });
+      const listed = Object.keys(FILES);
+      await listBuild(fixture, listed);
+      if (changed) await writeFiles(fixture.root, { "decoy.ts": GREET(100) });
+
+      const readEdges = vi.spyOn(edgeCollector, "collectEdgesForFile");
+      const realpath = vi.spyOn(fsp, "realpath");
+      const stat = vi.spyOn(fsp, "stat");
+      const lstat = vi.spyOn(fsp, "lstat");
+      const access = vi.spyOn(fsp, "access");
+      const projectCalls = (calls: ReadonlyArray<readonly unknown[]>): number =>
+        calls.filter(([file]) => typeof file === "string" && isFilePathWithinRoot(fixture.root, file)).length;
+      try {
+        const report: BuildReport = { timings: {} };
+        await listBuild(fixture, listed, report);
+        return {
+          collected: readEdges.mock.calls.map(([file]) => normalizePath(path.relative(fixture.root, file))).sort(),
+          realpath: projectCalls(realpath.mock.calls),
+          stat: projectCalls(stat.mock.calls) + projectCalls(lstat.mock.calls),
+          access: projectCalls(access.mock.calls),
+          reused: report.files?.cached,
+        };
+      } finally {
+        for (const spy of [readEdges, realpath, stat, lstat, access]) spy.mockRestore();
+        closeDiskCacheDatabase(fixture.root, fixture.options);
+      }
+    }
+
+    // These specifiers probe the same paths. Only "./pkg" prefixes the resolving "./pkg/nested" edge.
+    const control = await measure(FILES["barrel.ts"].replace('"./pkg"', '"./pkg/."'));
+    const measured = await measure(FILES["barrel.ts"]);
+    expect(measured).toEqual(control);
+    expect(measured.collected).toEqual(Object.keys(FILES).sort());
+    expect(measured.reused).toBe(Object.keys(FILES).length - Number(changed));
+  });
+});
+
+it.each(CACHE_MODES)("does not probe omitted C headers on a one-file hit (%s)", async (mode) => {
+  const fixture = await createFixture(
+    {
+      "main.c": '#include "used.h"\nint main(void) { return value(); }\n',
+      "used.h": "int value(void);\n",
+      "unused.h": "int other(void);\n",
+    },
+    { mode, git: false },
+  );
+  await listBuild(fixture, ["main.c", "used.h", "unused.h"]);
+  const access = vi.spyOn(fsp, "access");
+  try {
+    const report: BuildReport = { timings: {} };
+    const index = await listBuild(fixture, ["main.c"], report);
+    expect(report.cache?.hits).toBe(1);
+    expect(edges(index, fixture.root)).toEqual(["main.c -> used.h"]);
+    const headerProbes = access.mock.calls
+      .map(([file]) => path.basename(String(file)))
+      .filter((file) => file.endsWith(".h"));
+    expect(headerProbes).toEqual(["used.h"]);
+  } finally {
+    access.mockRestore();
+    closeDiskCacheDatabase(fixture.root, fixture.options);
+  }
+});
+
+it.each(CACHE_MODES)("retires a deleted target without listing cache rows again (%s)", async (mode) => {
+  const fixture = await createFixture(
+    {
+      "main.ts": 'import { greet } from "./target.js";\nexport const value = greet();\n',
+      "target.ts": GREET(1),
+      "decoy.ts": GREET(99),
+    },
+    { mode, git: false },
+  );
+  const target = normalizePath(path.join(fixture.root, "target.ts"));
+  const decoy = normalizePath(path.join(fixture.root, "decoy.ts"));
+  await listBuild(fixture, ["main.ts", "target.ts", "decoy.ts"]);
+  await fsp.rm(target);
+
+  const listMemoryRows = vi.spyOn(buildCache, "listMemoryCachedModuleFiles");
+  const listDiskRows = vi.spyOn(buildCache, "listDiskCachedModuleFiles");
+  try {
+    const index = await listBuild(fixture, ["main.ts"]);
+    expect(edges(index, fixture.root)).toEqual(["main.ts -> external:./target.js"]);
+    expect(peekCachedModule(fixture.root, target, fixture.options)).toBeNull();
+    expect(peekCachedModule(fixture.root, decoy, fixture.options)).not.toBeNull();
+    expect(listMemoryRows).toHaveBeenCalledTimes(1);
+    expect(listDiskRows).toHaveBeenCalledTimes(mode === "memory" ? 0 : 1);
+  } finally {
+    listMemoryRows.mockRestore();
+    listDiskRows.mockRestore();
+    closeDiskCacheDatabase(fixture.root, fixture.options);
+  }
+});
+
+it.each(["disk", "disk reopened"] as const)("rebinds a non-JSON import beside a JSON binding (%s)", async (mode) => {
+  const importer = "src/main.ts";
+  const target = "pkg/index.ts";
+  const decoy = "decoy/index.ts";
+  const fixture = await createFixture(
+    {
+      [importer]:
+        'import data from "./data.json";\nimport { greet } from "../pkg/index.js";\nexport function use() { return greet() + data.value; }\n',
+      "src/data.json": '{"value":2}\n',
+      [target]: GREET(1),
+      [decoy]: GREET(99),
+    },
+    { mode, git: false },
+  );
+  const all = [importer, target, decoy];
+  const probe: ProbeSites = {
+    uses: [{ file: importer, line: 3, token: "greet" }],
+    declarations: [
+      { file: target, line: 1, token: "greet" },
+      { file: decoy, line: 1, token: "greet" },
+    ],
+    rename: true,
+    newName: "repaint",
+  };
+  await listBuild(fixture, all);
+  await fsp.rm(path.join(fixture.root, target));
+  const deleted = await checkList(fixture, "deleted", [importer, decoy], {
+    ...probe,
+    declarations: [probe.declarations[1]!],
+  });
+  expect(deleted.answers.gotos).toEqual(["not_found"]);
+
+  await writeFiles(fixture.root, { [target]: GREET(1) });
+  await listBuild(fixture, [target]);
+  const restored = await checkList(fixture, "target-only restore, then widened", all, probe);
+  expect(restored.report.cache).toMatchObject({ hits: 3, misses: 0 });
+  expect(restored.report.files?.cached).toBe(2);
+  expect(restored.answers.gotos).toEqual(["pkg/index.ts:1:17"]);
+  expect(restored.answers.references).toEqual([
+    { coverage: "complete", sites: ["pkg/index.ts:1:17", "src/main.ts:2:10", "src/main.ts:3:32"] },
+    { coverage: "complete", sites: ["decoy/index.ts:1:17"] },
+  ]);
+  expect(restored.answers.calls).toEqual(["src/main.ts:use -> pkg/index.ts:greet @src/main.ts:3:32"]);
+  expect(restored.answers.renames[0]).toEqual({
+    safe: true,
+    sites: ["pkg/index.ts:1:17", "src/main.ts:2:10", "src/main.ts:3:32"],
+  });
+});
+
+type Site = ProbeSites["uses"][number];
+
+type LanguageCase = {
+  name: string;
+  files: Record<string, string>;
+  /** The file that is deleted, restored, edited and moved. */
+  target: string;
+  /** Another path for the target, for the move. */
+  away: string;
+  original: string;
+  /** Source of the target that keeps its declaration. */
+  edited: string;
+  uses: Site[];
+  /** The declaration in `target`, then a same-named declaration in another file. */
+  declarations: [Site, Site];
+  newName: string;
+  /** Where go-to-definition lands while the target exists, and while it is absent. */
+  presentGoto: string;
+  absentGoto: string;
+  /** Where it lands while the target sits at `away`: a declaration language finds the declaration there. */
+  movedGoto?: string;
+};
+
+const LANGUAGE_CASES: readonly LanguageCase[] = [
+  {
+    name: "TypeScript",
+    files: {
+      "src/main.ts": 'import { greet } from "./lib";\nexport function use() { return greet(); }\n',
+      "src/lib.ts": GREET(1),
+      "src/decoy.ts": GREET(99),
+    },
+    target: "src/lib.ts",
+    away: "src/moved.ts",
+    original: GREET(1),
+    edited: GREET(100),
+    uses: [{ file: "src/main.ts", line: 2, token: "greet" }],
+    declarations: [
+      { file: "src/lib.ts", line: 1, token: "greet" },
+      { file: "src/decoy.ts", line: 1, token: "greet" },
+    ],
+    newName: "repaint",
+    presentGoto: "src/lib.ts:1:17",
+    absentGoto: "not_found",
+  },
+  {
+    name: "Python",
+    files: {
+      "main.py": "from pkg.mod import value\n\ndef use():\n    return value()\n",
+      "pkg/__init__.py": "",
+      "pkg/mod.py": "def value():\n    return 1\n",
+      "decoy/mod.py": "def value():\n    return 99\n",
+    },
+    target: "pkg/mod.py",
+    away: "decoy/moved.py",
+    original: "def value():\n    return 1\n",
+    edited: "def value():\n    return 100\n",
+    uses: [{ file: "main.py", line: 4, token: "value" }],
+    declarations: [
+      { file: "pkg/mod.py", line: 1, token: "value" },
+      { file: "decoy/mod.py", line: 1, token: "value" },
+    ],
+    newName: "repaint",
+    presentGoto: "pkg/mod.py:1:5",
+    absentGoto: "not_found",
+  },
+  {
+    name: "Go",
+    files: {
+      "go.mod": "module example.com/app\n\ngo 1.21\n",
+      "main.go": 'package main\n\nimport "example.com/app/lib"\n\nfunc main() { lib.Hello() }\n',
+      "lib/lib.go": "package lib\n\nfunc Hello() {}\n",
+      "decoy/lib.go": "package lib\n\nfunc Hello() {}\n",
+    },
+    target: "lib/lib.go",
+    away: "decoy/moved.go",
+    original: "package lib\n\nfunc Hello() {}\n",
+    edited: "package lib\n\nfunc Hello() { _ = 1 }\n",
+    uses: [{ file: "main.go", line: 5, token: "Hello" }],
+    declarations: [
+      { file: "lib/lib.go", line: 3, token: "Hello" },
+      { file: "decoy/lib.go", line: 3, token: "Hello" },
+    ],
+    newName: "Greet",
+    presentGoto: "lib/lib.go:3:6",
+    absentGoto: "not_found",
+  },
+  {
+    name: "Rust",
+    files: {
+      "Cargo.toml": '[package]\nname = "app"\nversion = "0.1.0"\nedition = "2021"\n',
+      "src/main.rs": "mod util;\nuse util::helper;\nfn main() { helper(); }\n",
+      "src/util.rs": "pub fn helper() {}\n",
+      "src/decoy.rs": "pub fn helper() {}\n",
+    },
+    target: "src/util.rs",
+    away: "src/moved.rs",
+    original: "pub fn helper() {}\n",
+    edited: "pub fn helper() { let _x = 1; }\n",
+    uses: [{ file: "src/main.rs", line: 3, token: "helper" }],
+    declarations: [
+      { file: "src/util.rs", line: 1, token: "helper" },
+      { file: "src/decoy.rs", line: 1, token: "helper" },
+    ],
+    newName: "assist",
+    presentGoto: "src/util.rs:1:8",
+    absentGoto: "not_found",
+  },
+  {
+    // `use super::Item` is the import `super`, and its edge is written `super::Item`.
+    name: "Rust super path",
+    files: {
+      "Cargo.toml": '[package]\nname = "app"\nversion = "0.1.0"\nedition = "2021"\n',
+      "src/lib.rs": "pub struct Item;\nmod child;\n",
+      "src/child.rs": "use super::Item;\npub fn make() -> Item { Item }\n",
+      "src/decoy.rs": "pub struct Item;\n",
+    },
+    target: "src/lib.rs",
+    away: "src/moved.rs",
+    original: "pub struct Item;\nmod child;\n",
+    edited: "pub struct Item;\nmod child;\n// edited\n",
+    uses: [{ file: "src/child.rs", line: 2, token: "Item" }],
+    declarations: [
+      { file: "src/lib.rs", line: 1, token: "Item" },
+      { file: "src/decoy.rs", line: 1, token: "Item" },
+    ],
+    newName: "Thing",
+    presentGoto: "src/lib.rs:1:12",
+    absentGoto: "not_found",
+  },
+  {
+    name: "Java",
+    files: {
+      "lib/Gadget.java": "package lib;\npublic class Gadget {}\n",
+      "app/Use.java": "package app;\nimport lib.Gadget;\nclass Use { Gadget value; }\n",
+      "other/Gadget.java": "package other;\npublic class Gadget {}\n",
+    },
+    target: "lib/Gadget.java",
+    away: "other/Moved.java",
+    original: "package lib;\npublic class Gadget {}\n",
+    edited: "package lib;\npublic class Gadget { int x; }\n",
+    uses: [{ file: "app/Use.java", line: 3, token: "Gadget" }],
+    declarations: [
+      { file: "lib/Gadget.java", line: 2, token: "Gadget" },
+      { file: "other/Gadget.java", line: 2, token: "Gadget" },
+    ],
+    newName: "Widget",
+    presentGoto: "lib/Gadget.java:2:14",
+    absentGoto: "not_found",
+    movedGoto: "other/Moved.java:2:14",
+  },
+  {
+    name: "C#",
+    files: {
+      "lib/Gadget.cs": "namespace Lib;\npublic class Gadget {}\n",
+      "app/Use.cs": "using Gadget = Lib.Gadget;\nclass Use { Gadget value; }\n",
+      "other/Gadget.cs": "namespace Other;\npublic class Gadget {}\n",
+    },
+    target: "lib/Gadget.cs",
+    away: "other/Moved.cs",
+    original: "namespace Lib;\npublic class Gadget {}\n",
+    edited: "namespace Lib;\npublic class Gadget { int x; }\n",
+    uses: [{ file: "app/Use.cs", line: 2, token: "Gadget" }],
+    declarations: [
+      { file: "lib/Gadget.cs", line: 2, token: "Gadget" },
+      { file: "other/Gadget.cs", line: 2, token: "Gadget" },
+    ],
+    newName: "Widget",
+    presentGoto: "lib/Gadget.cs:2:14",
+    absentGoto: "not_found",
+    movedGoto: "other/Moved.cs:2:14",
+  },
+  {
+    name: "PHP",
+    files: {
+      "lib/Gadget.php": "<?php\nnamespace Lib;\nclass Gadget {}\n",
+      "app/use.php":
+        "<?php\nnamespace App;\nuse Lib\\Gadget;\nfunction consume(Gadget $value): Gadget { return $value; }\n",
+      "other/Gadget.php": "<?php\nnamespace Other;\nclass Gadget {}\n",
+    },
+    target: "lib/Gadget.php",
+    away: "other/Moved.php",
+    original: "<?php\nnamespace Lib;\nclass Gadget {}\n",
+    edited: "<?php\nnamespace Lib;\nclass Gadget { public $x; }\n",
+    uses: [{ file: "app/use.php", line: 4, token: "Gadget" }],
+    declarations: [
+      { file: "lib/Gadget.php", line: 3, token: "Gadget" },
+      { file: "other/Gadget.php", line: 3, token: "Gadget" },
+    ],
+    newName: "Widget",
+    presentGoto: "lib/Gadget.php:3:7",
+    absentGoto: "not_found",
+    movedGoto: "other/Moved.php:3:7",
+  },
+];
+
+describe("a restored declaration binds its importers like a cold build, in every language", () => {
+  const MODES = [
+    { mode: "memory", git: false },
+    { mode: "disk reopened", git: true },
+  ] as const;
+
+  it.each(LANGUAGE_CASES.flatMap((language) => MODES.map((modes) => ({ language, ...modes }))))(
+    "$language.name ($mode cache, Git $git)",
+    async ({ language, mode, git }) => {
+      const fixture = await createFixture(language.files, { mode, git });
+      const all = Object.keys(language.files).sort();
+      const without = (...removed: string[]): string[] => all.filter((file) => !removed.includes(file));
+      const [targetSite, decoySite] = language.declarations;
+      const present: ProbeSites = {
+        uses: language.uses,
+        declarations: language.declarations,
+        rename: true,
+        newName: language.newName,
+      };
+      const absent: ProbeSites = { ...present, declarations: [decoySite] };
+      const consumers = language.uses.map((use) => use.file);
+      const expectPresent = (answers: ProbedAnswers, label: string): void => {
+        expect(answers.gotos, label).toEqual([language.presentGoto]);
+        const decoy = answers.references[1];
+        const decoySites = typeof decoy === "string" ? [] : decoy?.sites;
+        for (const consumer of consumers) {
+          expect(
+            decoySites?.some((site) => site.startsWith(`${consumer}:`)),
+            label,
+          ).toBe(false);
+        }
+        const target = answers.references[0];
+        const targetSites = typeof target === "string" ? [] : target?.sites;
+        for (const consumer of consumers) {
+          expect(
+            targetSites?.some((site) => site.startsWith(`${consumer}:`)),
+            label,
+          ).toBe(true);
+        }
+        expect(decoySite.file, label).not.toBe(targetSite.file);
+      };
+      const expectAbsent = (answers: ProbedAnswers, label: string, goto = language.absentGoto): void => {
+        expect(answers.gotos, label).toEqual([goto]);
+      };
+
+      expectPresent((await checkList(fixture, "seed", all, present)).answers, "seed");
+      const steady = await steadyReuse(language.files, all, mode);
+      await fsp.rm(path.join(fixture.root, language.target));
+      expectAbsent((await checkList(fixture, "deleted", without(language.target), absent)).answers, "deleted");
+      await writeFiles(fixture.root, { [language.target]: language.original });
+      expectPresent((await checkList(fixture, "restored", all, present)).answers, "restored");
+      await expectSteadyReuse(fixture, "restored, unchanged", all, steady);
+
+      await fsp.rm(path.join(fixture.root, language.target));
+      expectAbsent(
+        (await checkList(fixture, "deleted again", without(language.target), absent)).answers,
+        "deleted again",
+      );
+      await writeFiles(fixture.root, { [language.target]: language.edited });
+      expectPresent((await checkList(fixture, "restored edited", all, present)).answers, "restored edited");
+      await expectSteadyReuse(fixture, "restored edited, unchanged", all, steady);
+
+      await moveFile(fixture.root, language.target, language.away);
+      const moved = [...without(language.target), language.away];
+      const movedAnswers = (await checkList(fixture, "moved away", moved, absent)).answers;
+      expectAbsent(movedAnswers, "moved away", language.movedGoto ?? language.absentGoto);
+      await moveFile(fixture.root, language.away, language.target);
+      expectPresent((await checkList(fixture, "moved back", all, present)).answers, "moved back");
+    },
+  );
+});
+
+describe("a file-list build that reads the manifest of a whole-project build", () => {
+  const FILES = {
+    "src/main.ts":
+      'import { greet as callGreet } from "../pkg/index.js";\nexport function use() { return callGreet(); }\n',
+    "pkg/index.ts": GREET(1),
+    "decoy/index.ts": GREET(99),
+  };
+  const ALL = ["decoy/index.ts", "pkg/index.ts", "src/main.ts"];
+  const WITHOUT_TARGET = ["decoy/index.ts", "src/main.ts"];
+  const PRESENT: ProbeSites = {
+    uses: [{ file: "src/main.ts", line: 2, token: "callGreet" }],
+    declarations: [
+      { file: "pkg/index.ts", line: 1, token: "greet" },
+      { file: "decoy/index.ts", line: 1, token: "greet" },
+    ],
+    rename: true,
+    newName: "repaint",
+    detail: true,
+  };
+  const ABSENT: ProbeSites = { ...PRESENT, declarations: [PRESENT.declarations[1]!] };
+
+  function expectBound(answers: ProbedAnswers, label: string): void {
+    expect(answers.gotos, label).toEqual(["pkg/index.ts:1:17"]);
+    expect(answers.references, label).toEqual([
+      {
+        coverage: "complete",
+        sites: ["pkg/index.ts:1:17", "src/main.ts:1:10", "src/main.ts:1:19", "src/main.ts:2:32"],
+      },
+      { coverage: "complete", sites: ["decoy/index.ts:1:17"] },
+    ]);
+    expect(answers.calls, label).toEqual(["src/main.ts:use -> pkg/index.ts:greet @src/main.ts:2:32"]);
+    expect(answers.renames, label).toEqual([
+      { safe: true, sites: ["pkg/index.ts:1:17", "src/main.ts:1:10"], warnings: [] },
+      { safe: true, sites: ["decoy/index.ts:1:17"], warnings: [] },
+    ]);
+  }
+
+  /** A whole-project build writes the manifest that the file-list builds read, then leave as it was. */
+  async function wholeBuild(fixture: Fixture, label: string, build: "whole" | "update"): Promise<ProbedAnswers> {
+    reopen(fixture);
+    const warm =
+      build === "whole"
+        ? await buildProjectIndex(fixture.root, fixture.options)
+        : await buildProjectIndexIncremental(fixture.root, fixture.options);
+    const cold = await buildProjectIndex(fixture.root, { ...SETTINGS, cache: "off" });
+    const warmSnapshot = await snapshotOf(fixture.root, warm);
+    const coldSnapshot = await snapshotOf(fixture.root, cold);
+    const answers = await probeAnswers(fixture.root, warmSnapshot, PRESENT);
+    expect(answers, label).toEqual(await probeAnswers(fixture.root, coldSnapshot, PRESENT));
+    expect(bindings(warm, fixture.root), `${label}: bindings`).toEqual(bindings(cold, fixture.root));
+    expect(detailedGraphEdges(fixture.root, warmSnapshot), `${label}: detailed graph`).toEqual(
+      detailedGraphEdges(fixture.root, coldSnapshot),
+    );
+    return answers;
+  }
+
+  it.each(DISK_MATRIX)(
+    "follows the target through delete, restore and edit ($mode cache, Git $git)",
+    async ({ mode, git }) => {
+      const fixture = await createFixture(FILES, { mode, git });
+      await wholeBuild(fixture, "whole seed", "whole");
+      for (const [label, edited] of [
+        ["restored", GREET(1)],
+        ["restored edited", GREET(100)],
+      ] as const) {
+        await fsp.rm(path.join(fixture.root, "pkg/index.ts"));
+        const deleted = await checkList(fixture, `${label}: deleted`, WITHOUT_TARGET, ABSENT);
+        expect(deleted.answers.gotos, `${label}: deleted`).toEqual(["not_found"]);
+        await writeFiles(fixture.root, { "pkg/index.ts": edited });
+        const restored = await checkList(fixture, label, ALL, PRESENT);
+        expectBound(restored.answers, label);
+      }
+    },
+  );
+
+  it.each(DISK_MATRIX)(
+    "leaves a later whole-project build and update correct ($mode cache, Git $git)",
+    async ({ mode, git }) => {
+      const fixture = await createFixture(FILES, { mode, git });
+      await wholeBuild(fixture, "whole seed", "whole");
+      for (const build of ["whole", "update"] as const) {
+        await fsp.rm(path.join(fixture.root, "pkg/index.ts"));
+        await checkList(fixture, `${build}: deleted`, WITHOUT_TARGET, ABSENT);
+        await writeFiles(fixture.root, { "pkg/index.ts": GREET(100) });
+        const answers = await wholeBuild(fixture, `${build}: restored`, build);
+        expectBound(answers, `${build}: restored`);
+      }
+    },
+  );
+});
+
+describe("a deletion that no cached module imported", () => {
+  const FILES = { "pkg/index.ts": GREET(1), "decoy/index.ts": GREET(99) };
+  const USE = { file: "src/main.ts", line: 2, token: "greet" };
+  const TARGET = { file: "pkg/index.ts", line: 1, token: "greet" };
+  const DECOY = { file: "decoy/index.ts", line: 1, token: "greet" };
+  const PRESENT: ProbeSites = { uses: [USE], declarations: [TARGET, DECOY], rename: true, newName: "repaint" };
+  const ABSENT: ProbeSites = { ...PRESENT, declarations: [DECOY] };
+
+  it.each(CACHE_MODES)("rebinds a late importer when the restored file is already a cache hit (%s)", async (mode) => {
+    const fixture = await createFixture({ "pkg/index.ts": GREET(1) }, { mode, git: false });
+    await listBuild(fixture, ["pkg/index.ts"]);
+    await fsp.rm(path.join(fixture.root, "pkg/index.ts"));
+
+    // A list with only a new importer has no cached binding that points to the deleted file.
+    await writeFiles(fixture.root, { "src/main.ts": MAIN });
+    const deleted = await checkList(fixture, "deleted", ["src/main.ts"], {
+      uses: [USE],
+      declarations: [],
+      rename: false,
+    });
+    expect(deleted.answers.gotos).toEqual(["not_found"]);
+
+    await writeFiles(fixture.root, { "pkg/index.ts": GREET(1) });
+    const restored = await checkList(fixture, "restored", ["pkg/index.ts", "src/main.ts"], {
+      ...PRESENT,
+      declarations: [TARGET],
+    });
+    // The original target row survived, and the importer still matches its own signature.
+    expect(restored.report.cache).toMatchObject({ hits: 2, misses: 0 });
+    expect(restored.answers.gotos).toEqual(["pkg/index.ts:1:17"]);
+  });
+
+  it.each(MATRIX)(
+    "binds an importer added while the target was missing once the target returns ($mode cache, Git $git)",
+    async ({ mode, git }) => {
+      const fixture = await createFixture(FILES, { mode, git });
+      const target = path.join(fixture.root, "pkg/index.ts");
+      await checkList(fixture, "seed", ["decoy/index.ts", "pkg/index.ts"], { ...PRESENT, uses: [] });
+
+      // No module in the build imports the target, so nothing in it tells that the target is gone.
+      await fsp.rm(target);
+      await checkList(fixture, "deleted", ["decoy/index.ts"], { ...ABSENT, uses: [] });
+      await writeFiles(fixture.root, { "src/main.ts": MAIN });
+      const added = await checkList(fixture, "importer added", ["decoy/index.ts", "src/main.ts"], ABSENT);
+      expect(added.answers.gotos, "importer added").toEqual(["not_found"]);
+
+      await writeFiles(fixture.root, { "pkg/index.ts": GREET(1) });
+      const all = ["decoy/index.ts", "pkg/index.ts", "src/main.ts"];
+      const restored = await checkList(fixture, "restored", all, PRESENT);
+      expect(restored.answers.gotos, "restored").toEqual(["pkg/index.ts:1:17"]);
+      expect(restored.answers.references[1], "restored").toEqual({
+        coverage: "complete",
+        sites: ["decoy/index.ts:1:17"],
+      });
+
+      await fsp.rm(target);
+      await checkList(fixture, "deleted again", ["decoy/index.ts", "src/main.ts"], ABSENT);
+      await writeFiles(fixture.root, { "pkg/index.ts": GREET(100) });
+      const edited = await checkList(fixture, "restored edited", all, PRESENT);
+      expect(edited.answers.gotos, "restored edited").toEqual(["pkg/index.ts:1:17"]);
+    },
+  );
+});
+
+describe("file lists that omit the importers or the target", () => {
+  const FILES = {
+    "src/main.ts": MAIN,
+    "src/second.ts": 'import { greet } from "../pkg";\nexport function second() { return greet(); }\n',
+    "pkg/index.ts": GREET(1),
+    "decoy/index.ts": GREET(99),
+  };
+  const ALL = ["decoy/index.ts", "pkg/index.ts", "src/main.ts", "src/second.ts"];
+  const USES = [
+    { file: "src/main.ts", line: 2, token: "greet" },
+    { file: "src/second.ts", line: 2, token: "greet" },
+  ];
+  const TARGET = { file: "pkg/index.ts", line: 1, token: "greet" };
+  const DECOY = { file: "decoy/index.ts", line: 1, token: "greet" };
+  const PRESENT: ProbeSites = { uses: USES, declarations: [TARGET, DECOY], rename: true, newName: "repaint" };
+  const ABSENT: ProbeSites = { ...PRESENT, declarations: [DECOY] };
+  const BOUND = ["pkg/index.ts:1:17", "pkg/index.ts:1:17"];
+  const UNBOUND = ["not_found", "not_found"];
+
+  it.each(MATRIX)(
+    "binds an importer that a deletion build omitted once its build and the restore follow ($mode cache, Git $git)",
+    async ({ mode, git }) => {
+      const fixture = await createFixture(FILES, { mode, git });
+      expect((await checkList(fixture, "seed", ALL, PRESENT)).answers.gotos).toEqual(BOUND);
+
+      await fsp.rm(path.join(fixture.root, "pkg/index.ts"));
+      // The deletion build lists only the declarations: both importers keep the binding they have.
+      await checkList(fixture, "deleted, importers omitted", ["decoy/index.ts"], { ...ABSENT, uses: [] });
+      expect(
+        (
+          await checkList(fixture, "importers listed", ["decoy/index.ts", "src/main.ts"], {
+            ...ABSENT,
+            uses: [USES[0]!],
+          })
+        ).answers.gotos,
+      ).toEqual(["not_found"]);
+      await writeFiles(fixture.root, { "pkg/index.ts": GREET(1) });
+      expect((await checkList(fixture, "restored", ALL, PRESENT)).answers.gotos).toEqual(BOUND);
+    },
+  );
+
+  it.each(MATRIX)(
+    "binds importers that a restoring build omitted when a later build lists them ($mode cache, Git $git)",
+    async ({ mode, git }) => {
+      const fixture = await createFixture(FILES, { mode, git });
+      await checkList(fixture, "seed", ALL, PRESENT);
+      await fsp.rm(path.join(fixture.root, "pkg/index.ts"));
+      expect(
+        (await checkList(fixture, "deleted", ["decoy/index.ts", "src/main.ts", "src/second.ts"], ABSENT)).answers.gotos,
+      ).toEqual(UNBOUND);
+
+      // The build that brings the target back lists neither importer, so it cannot bind them.
+      await writeFiles(fixture.root, { "pkg/index.ts": GREET(1) });
+      await checkList(fixture, "target only", ["decoy/index.ts", "pkg/index.ts"], { ...PRESENT, uses: [] });
+      expect((await checkList(fixture, "widened", ALL, PRESENT)).answers.gotos).toEqual(BOUND);
+    },
+  );
+
+  it.each(MATRIX)(
+    "binds an importer to a file the list omits once it exists ($mode cache, Git $git)",
+    async ({ mode, git }) => {
+      const fixture = await createFixture(FILES, { mode, git });
+      const listed = ["src/main.ts"];
+      const probe: ProbeSites = { uses: [USES[0]!], declarations: [], rename: false };
+      expect((await checkList(fixture, "target exists", listed, probe)).answers.gotos).toEqual(["not_found"]);
+      await fsp.rm(path.join(fixture.root, "pkg/index.ts"));
+      await checkList(fixture, "target missing", listed, probe);
+      await writeFiles(fixture.root, { "pkg/index.ts": GREET(1) });
+      // A cold build resolves the import through the file system, so the target counts although the list omits it.
+      await checkList(fixture, "target returned, unlisted", listed, probe);
+    },
+  );
+});
+
+describe("a whole-project build after file-list builds that deleted the target", () => {
+  const FILES = { "src/main.ts": MAIN, "pkg/index.ts": GREET(1), "decoy/index.ts": GREET(99) };
+  const ALL = ["decoy/index.ts", "pkg/index.ts", "src/main.ts"];
+  const WITHOUT_TARGET = ["decoy/index.ts", "src/main.ts"];
+  const USE = { file: "src/main.ts", line: 2, token: "greet" };
+  const TARGET = { file: "pkg/index.ts", line: 1, token: "greet" };
+  const DECOY = { file: "decoy/index.ts", line: 1, token: "greet" };
+  const PRESENT: ProbeSites = { uses: [USE], declarations: [TARGET, DECOY], rename: true, newName: "repaint" };
+  const ABSENT: ProbeSites = { ...PRESENT, declarations: [DECOY] };
+
+  it.each(MATRIX)(
+    "binds the importer that a file-list build left unresolved ($mode cache, Git $git)",
+    async ({ mode, git }) => {
+      const fixture = await createFixture(FILES, { mode, git });
+      await checkList(fixture, "seed", ALL, PRESENT);
+      for (const build of ["whole", "update"] as const) {
+        await fsp.rm(path.join(fixture.root, "pkg/index.ts"));
+        await checkList(fixture, `${build}: deleted`, WITHOUT_TARGET, ABSENT);
+        await writeFiles(fixture.root, { "pkg/index.ts": GREET(100) });
+        reopen(fixture);
+        const warm =
+          build === "whole"
+            ? await buildProjectIndex(fixture.root, fixture.options)
+            : await buildProjectIndexIncremental(fixture.root, fixture.options);
+        const cold = await buildProjectIndex(fixture.root, { ...SETTINGS, cache: "off" });
+        const warmSnapshot = await snapshotOf(fixture.root, warm);
+        const coldSnapshot = await snapshotOf(fixture.root, cold);
+        const answers = await probeAnswers(fixture.root, warmSnapshot, PRESENT);
+        expect(answers, `${build}: restored`).toEqual(await probeAnswers(fixture.root, coldSnapshot, PRESENT));
+        expect(answers.gotos, `${build}: restored`).toEqual(["pkg/index.ts:1:17"]);
+        expect(bindings(warm, fixture.root), `${build}: bindings`).toEqual(bindings(cold, fixture.root));
+      }
+    },
+  );
+
+  it.each(MATRIX)(
+    "keeps the rows of live files that a file list omits ($mode cache, Git $git)",
+    async ({ mode, git }) => {
+      const fixture = await createFixture(FILES, { mode, git });
+      await listBuild(fixture, ALL);
+      const steady = await reusedModules(fixture, ALL);
+      // A build over one file omits the others without deleting them, so their rows stay.
+      await listBuild(fixture, ["src/main.ts"]);
+      expect(await reusedModules(fixture, ALL)).toBe(steady);
+    },
+  );
+});
+
+describe("declaration languages", () => {
+  it.each(CACHE_MODES)("keeps a deleted declarer's row for an omitted live C++ header (%s)", async (mode) => {
+    const files = {
+      "alpha.cpp": "export module shared;\nexport class Gadget {};\n",
+      "beta.cpp": "export module shared;\nexport class Gadget {};\n",
+      "main.h": "import shared;\nGadget value;\nnamespace App { class Hint {}; }\n",
+      "unrelated.ts": "export const value = 1;\n",
+    };
+    const fixture = await createFixture(files, { mode, git: false });
+    await listBuild(fixture, Object.keys(files));
+    const deleted = normalizePath(path.join(fixture.root, "beta.cpp"));
+    try {
+      await fsp.rm(deleted);
+      const scoped = ["alpha.cpp", "unrelated.ts"];
+      await listBuild(fixture, scoped);
+      reopen(fixture);
+      expect(peekCachedModule(fixture.root, deleted, fixture.options)).not.toBeNull();
+
+      await fsp.rm(path.join(fixture.root, "main.h"));
+      await listBuild(fixture, scoped);
+      reopen(fixture);
+      expect(peekCachedModule(fixture.root, deleted, fixture.options)).toBeNull();
+    } finally {
+      closeDiskCacheDatabase(fixture.root, fixture.options);
+    }
+  });
+
+  it.each(MATRIX)(
+    "binds a C++ module import to its declarers as they are deleted and restored ($mode cache, Git $git)",
+    async ({ mode, git }) => {
+      const files = {
+        "alpha.cpp": "export module shared;\nexport class Gadget {};\n",
+        "beta.cpp": "export module shared;\nexport class Gadget {};\n",
+        "main.cpp": "import shared;\nGadget value;\n",
+      };
+      const fixture = await createFixture(files, { mode, git });
+      const all = ["alpha.cpp", "beta.cpp", "main.cpp"];
+      const alpha = { file: "alpha.cpp", line: 2, token: "Gadget" };
+      const beta = { file: "beta.cpp", line: 2, token: "Gadget" };
+      const present: ProbeSites = {
+        uses: [{ file: "main.cpp", line: 2, token: "Gadget" }],
+        declarations: [alpha, beta],
+        rename: true,
+        newName: "Widget",
+      };
+      const absent: ProbeSites = { ...present, declarations: [alpha] };
+
+      // Two files declare the module, so the import stays ambiguous.
+      expect((await checkList(fixture, "seed", all, present)).answers.gotos).toEqual(["not_found"]);
+      for (const edited of [files["beta.cpp"], "export module shared;\nexport class Gadget { int x; };\n"]) {
+        await fsp.rm(path.join(fixture.root, "beta.cpp"));
+        const deleted = await checkList(fixture, "deleted", ["alpha.cpp", "main.cpp"], absent);
+        expect(deleted.answers.gotos, "deleted").toEqual(["alpha.cpp:2:14"]);
+        await writeFiles(fixture.root, { "beta.cpp": edited });
+        const restored = await checkList(fixture, "restored", all, present);
+        expect(restored.answers.gotos, "restored").toEqual(["not_found"]);
+      }
+    },
+  );
+
+  it.each(MATRIX.flatMap((matrix) => [true, false].map((omitsLiveFile) => ({ ...matrix, omitsLiveFile }))))(
+    "binds a Java import after its declarer returns ($mode cache, Git $git, a live Java file outside the lists: $omitsLiveFile)",
+    async ({ mode, git, omitsLiveFile }) => {
+      const files: Record<string, string> = {
+        "lib/Gadget.java": "package lib;\npublic class Gadget {}\n",
+        "app/Use.java": "package app;\nimport lib.Gadget;\nclass Use { Gadget value; }\n",
+        ...(omitsLiveFile ? { "extra/Extra.java": "package extra;\npublic class Extra {}\n" } : {}),
+      };
+      const fixture = await createFixture(files, { mode, git });
+      const probe: ProbeSites = {
+        uses: [{ file: "app/Use.java", line: 3, token: "Gadget" }],
+        declarations: [{ file: "lib/Gadget.java", line: 2, token: "Gadget" }],
+        rename: true,
+        newName: "Widget",
+      };
+      await checkList(fixture, "seed", Object.keys(files).sort(), probe);
+
+      await fsp.rm(path.join(fixture.root, "lib/Gadget.java"));
+      const deleted = await checkList(fixture, "deleted", ["app/Use.java"], { ...probe, declarations: [] });
+      expect(deleted.answers.gotos, "deleted").toEqual(["not_found"]);
+      await writeFiles(fixture.root, { "lib/Gadget.java": files["lib/Gadget.java"]! });
+      const restored = await checkList(fixture, "restored", ["app/Use.java", "lib/Gadget.java"], probe);
+      expect(restored.answers.gotos, "restored").toEqual(["lib/Gadget.java:2:14"]);
+      // A live Java file outside the lists can still hold importers that need the deletion, so the declarer keeps its
+      // row and the returning file is reused. Without one, the build deletes the row and the file counts as added.
+      expect(restored.report.files?.cached, "restored").toBe(omitsLiveFile ? 1 : 0);
+    },
+  );
+
+  const JVM_MEMBER_CASES: Array<{
+    language: string;
+    importer: string;
+    target: string;
+    decoy: string;
+    sources: Record<string, string>;
+    useLine: number;
+    useToken: string;
+    declarationLine: number;
+    targetSite: string;
+    decoySite: string;
+    references: string[];
+    renameSites: string[];
+    call: string;
+  }> = [
+    {
+      language: "Java static member",
+      importer: "app/Use.java",
+      target: "lib/Util.java",
+      decoy: "other/Util.java",
+      sources: {
+        "app/Use.java":
+          "package app;\nimport static lib.Util.helper;\nclass Use {\n  int value() { return helper(); }\n}\n",
+        "lib/Util.java": "package lib;\npublic class Util {\n  public static int helper() { return 1; }\n}\n",
+        "other/Util.java": "package other;\npublic class Util {\n  public static int helper() { return 99; }\n}\n",
+      },
+      useLine: 4,
+      useToken: "helper",
+      declarationLine: 3,
+      targetSite: "lib/Util.java:3:21",
+      decoySite: "other/Util.java:3:21",
+      references: ["app/Use.java:2:24", "app/Use.java:4:24", "lib/Util.java:3:21"],
+      renameSites: ["app/Use.java:2:24", "app/Use.java:4:24", "lib/Util.java:3:21"],
+      call: "app/Use.java:value -> lib/Util.java:helper @app/Use.java:4:24",
+    },
+    {
+      language: "Kotlin aliased function",
+      importer: "app/Use.kt",
+      target: "lib/Util.kt",
+      decoy: "other/Util.kt",
+      sources: {
+        "app/Use.kt": "package app\nimport lib.helper as selected\nfun use() = selected()\n",
+        "lib/Util.kt": "package lib\n\nfun helper() = 1\n",
+        "other/Util.kt": "package other\n\nfun helper() = 99\n",
+      },
+      useLine: 3,
+      useToken: "selected",
+      declarationLine: 3,
+      targetSite: "lib/Util.kt:3:5",
+      decoySite: "other/Util.kt:3:5",
+      references: ["app/Use.kt:2:12", "app/Use.kt:2:22", "app/Use.kt:3:13", "lib/Util.kt:3:5"],
+      renameSites: ["app/Use.kt:2:12", "lib/Util.kt:3:5"],
+      call: "app/Use.kt:use -> lib/Util.kt:helper @app/Use.kt:3:13",
+    },
+  ];
+
+  it.each(JVM_MEMBER_CASES.flatMap((member) => CACHE_MODES.map((mode) => ({ ...member, mode }))))(
+    "rebinds a $language import to an already cached declarer ($mode)",
+    async ({
+      mode,
+      importer,
+      target,
+      decoy,
+      sources,
+      useLine,
+      useToken,
+      declarationLine,
+      targetSite,
+      decoySite,
+      references,
+      renameSites,
+      call,
+    }) => {
+      const fixture = await createFixture(sources, { mode, git: false });
+      const all = [importer, target, decoy];
+      const probe: ProbeSites = {
+        uses: [{ file: importer, line: useLine, token: useToken }],
+        declarations: [
+          { file: target, line: declarationLine, token: "helper" },
+          { file: decoy, line: declarationLine, token: "helper" },
+        ],
+        rename: true,
+        newName: "assist",
+      };
+      await listBuild(fixture, all);
+      await fsp.rm(path.join(fixture.root, target));
+      // The live decoy stays outside the deletion list. Its language group keeps the declarer's row.
+      const deleted = await checkList(fixture, "deleted", [importer], { ...probe, declarations: [] });
+      expect(deleted.answers.gotos).toEqual(["not_found"]);
+      await writeFiles(fixture.root, { [target]: sources[target]! });
+      const restored = await checkList(fixture, "restored", all, probe);
+      expect(restored.report.cache).toMatchObject({ hits: 3, misses: 0 });
+      expect(restored.report.files?.cached).toBe(2);
+      expect(restored.answers.gotos).toEqual([targetSite]);
+      expect(restored.answers.references).toEqual([
+        { coverage: "complete", sites: references },
+        { coverage: "complete", sites: [decoySite] },
+      ]);
+      expect(restored.answers.calls).toEqual([call]);
+      expect(restored.answers.renames[0]).toEqual({ safe: true, sites: renameSites });
+    },
+  );
+});

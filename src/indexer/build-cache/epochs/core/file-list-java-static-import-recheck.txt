@@ -1,0 +1,1 @@
+Rebind a named Java static import when the file-list build resolves its exact edge spelling.

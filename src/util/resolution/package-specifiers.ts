@@ -1,7 +1,7 @@
 import { lookupJvmImport, resolveJvmPackageImportPaths } from "./jvm.js";
 import { resolveGoImportPath } from "./go.js";
 import { resolvePhpImportPath } from "./php.js";
-import { resolveRustImportPath } from "./rust.js";
+import { resolveRustImportPath, rustMemberImportEdgeRaw } from "./rust.js";
 import { resolvePythonModule } from "./python.js";
 import { resolveTerraformModuleSourcePaths } from "./terraform.js";
 import type { ImportSpecifierOptions, SpecifierTargetPolicy } from "./language-policy-types.js";
@@ -10,6 +10,8 @@ export const JAVA_SPECIFIER_POLICY: SpecifierTargetPolicy = {
   representativeBindingTarget: true,
   declarationImport: { languageId: "java", lookup: lookupJvmImport },
   packageImportFiles: resolveJvmPackageImportPaths,
+  rawForImportMember: ({ from, imported, jvmStaticWildcardName }) =>
+    jvmStaticWildcardName && from ? `${from}.${imported}` : undefined,
   resolve: "import",
 };
 
@@ -44,6 +46,7 @@ export const PHP_SPECIFIER_POLICY: SpecifierTargetPolicy = {
 };
 
 export const RUST_SPECIFIER_POLICY: SpecifierTargetPolicy = {
+  rawForImportMember: ({ from, imported }) => rustMemberImportEdgeRaw(from, imported),
   async resolveImport(root, file, spec, options, deps) {
     const statementStartIndex = options.statementStartIndex;
     const pathAttribute = statementStartIndex !== undefined ? options.pathAttribute : undefined;
