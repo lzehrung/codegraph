@@ -9,6 +9,17 @@ GitHub Releases remain the certified publish record. This file summarizes every 
 
 ## [Unreleased]
 
+## [3.6.1] - 2026-12-13
+
+### Fixed
+
+- Index updates now find new and edited files below a scan root that Git ignores. Exact file scopes no longer reuse or change the shared project index; scoped `inspect` and `hotspots` parse only the selected files on each run. Agent sessions report the files accepted by the index. A warm bare file listing checks current ignore rules, which can add six Git processes and a probe in each candidate directory.
+- Detailed symbol graphs no longer emit false `uses` edges when a declaration name matches an imported symbol of the same name across non-C-family source languages (including Rust, TypeScript, JavaScript, Python, PHP, Go, Java, Kotlin, Ruby, Swift, and Zig, in addition to C#). C and C++ keep their existing detailed-graph behavior because their declaration-name hook also drives scope construction.
+- A build over an explicit file list (`buildProjectIndexFromFiles`, and `index` or `graph` with `--changed-since` or `--git-base`) now follows a file that is deleted and later restored, moved away and back, or created while an importer stays in the list. Before, an unchanged importer could keep an unresolved import, so go-to-definition, references, and the detailed graph differed from a cold build. The build now deletes the cached row of a file it proves missing and extracts an importer again when a file edge matches its unresolved import or re-export, including Java named static imports. A build that reads but does not rewrite a manifest skips replacement rows for importers found stale before edge collection and for JSON import repairs; the project snapshot rejects rows with a different key.
+- Warm builds now refresh Go imports when a `go.work` names a sibling module and its listed `go.mod` is added, changed, or removed.
+- Adding the first source under a TypeScript config or deleting the last one no longer causes the next update to rebuild the project.
+- A warm build no longer reuses a saved detailed symbol graph after a `composer.json`, `go.mod` or other scope manifest changes while its size and modification time stay the same. The project snapshot identity now includes the scope-manifest row digests.
+
 ## [3.6.0] - 2026-12-10
 
 ### Changed
@@ -1172,7 +1183,8 @@ GitHub Releases remain the certified publish record. This file summarizes every 
 
 See the [GitHub Releases](https://github.com/lzehrung/codegraph/releases) page for certified package versions, native package counterparts, checksums, and standalone preview assets.
 
-[Unreleased]: https://github.com/lzehrung/codegraph/compare/v3.6.0...HEAD
+[Unreleased]: https://github.com/lzehrung/codegraph/compare/v3.6.1...HEAD
+[3.6.1]: https://github.com/lzehrung/codegraph/releases/tag/v3.6.1
 [3.6.0]: https://github.com/lzehrung/codegraph/releases/tag/v3.6.0
 [3.5.0]: https://github.com/lzehrung/codegraph/releases/tag/v3.5.0
 [3.4.0]: https://github.com/lzehrung/codegraph/releases/tag/v3.4.0
