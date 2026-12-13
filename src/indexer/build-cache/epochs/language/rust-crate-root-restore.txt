@@ -1,0 +1,1 @@
+A conventional Cargo library root can resolve Rust imports that do not name its file stem.

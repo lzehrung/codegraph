@@ -1,19 +1,30 @@
-import { mkdir, mkdtemp, realpath, rm, symlink, writeFile } from "node:fs/promises";
+import { mkdir, mkdtemp, realpath, rename, rm, symlink, unlink, writeFile } from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
 import { describe, expect, it } from "vitest";
 import { collectImportsForFile } from "../src/indexer/imports.js";
 import {
+  buildGraphDelta,
   buildProjectIndex,
   buildProjectIndexIncremental,
   buildSymbolGraphDetailed,
   findReferences,
   goToDefinition,
+  type BuildReport,
 } from "../src/index.js";
 import { fileIdentityKey } from "../src/util/paths.js";
 import { isSymlinkUnavailable } from "./helpers/filesystem.js";
-import { clearMemoryCache } from "../src/indexer/build-cache.js";
-import { coldSnapshot, probeAnswers, snapshotOf, type ProbedAnswers, type ProbeSites } from "./helpers/warm-builds.js";
+import { clearMemoryCache, closeDiskCacheDatabase } from "../src/indexer/build-cache.js";
+import { runGit } from "./helpers/git.js";
+import {
+  bindings,
+  coldSnapshot,
+  edges,
+  probeAnswers,
+  snapshotOf,
+  type ProbedAnswers,
+  type ProbeSites,
+} from "./helpers/warm-builds.js";
 
 /** File identity of an import target, or the external specifier when it did not resolve to a file. */
 function resolvedFileKey(resolved: string | { external: string } | undefined): string | undefined {
@@ -242,6 +253,238 @@ describe("Rust Cargo manifests are resolution inputs for the warm cache", () => 
       expect(await probeAnswers(real, await snapshotOf(real, missing), probe)).toEqual(unbound);
       expect(await probeAnswers(real, await coldSnapshot(real), probe)).toEqual(unbound);
     } finally {
+      await rm(root, { recursive: true, force: true });
+    }
+  });
+
+  const restoreCases = [false, true].flatMap((full) =>
+    (["memory", "disk"] as const).flatMap((cache) => [false, true].map((repository) => ({ cache, repository, full }))),
+  );
+
+  it.each(restoreCases)(
+    "restores Cargo crate root imports after deletion and rename ($cache, Git=$repository, full build=$full)",
+    async ({ cache, repository, full }) => {
+      const root = await realpath(await mkdtemp(path.join(os.tmpdir(), "cg-cargo-root-restore-")));
+      const options = { cache, logLevel: "silent", threads: 1 } as const;
+      const build = full ? buildProjectIndex : buildProjectIndexIncremental;
+      const lib = "a/src/lib.rs";
+      const file = path.join(root, lib);
+      const decoy = "b/src/decoy.rs";
+      const declarations = [lib, decoy];
+      const greeter = "pub fn greet() {}\n";
+      const reopen = (): void => {
+        if (cache !== "disk") return;
+        closeDiskCacheDatabase(root, options);
+        clearMemoryCache();
+      };
+      const check = async (step: string, present: boolean): Promise<void> => {
+        reopen();
+        const index = await build(root, options);
+        const cold = await coldSnapshot(root);
+        const probe = greetProbe(present ? declarations : [decoy]);
+        const answers = await probeAnswers(root, await snapshotOf(root, index), probe);
+        expect(answers, step).toEqual(await probeAnswers(root, cold, probe));
+        expect(answers, step).toEqual(greetAnswers(present ? declarations : [decoy], present ? lib : null));
+        expect(bindings(index, root), step).toEqual(bindings(cold.index, root));
+        expect(edges(index, root), step).toEqual(edges(cold.index, root));
+      };
+      try {
+        await writeFixture(root, {
+          "Cargo.toml": '[workspace]\nmembers = ["a", "b"]\nresolver = "2"\n',
+          "a/Cargo.toml": '[package]\nname = "greeter-library"\nversion = "0.1.0"\n',
+          [lib]: greeter,
+          "b/Cargo.toml":
+            '[package]\nname = "caller"\nversion = "0.1.0"\n[dependencies]\n' +
+            'crate_a = { package = "greeter-library", path = "../a" }\n',
+          [decoy]: greeter,
+          "b/src/main.rs": "use crate_a::greet;\nfn main() { greet(); }\nmod decoy;\n",
+        });
+        if (repository) {
+          runGit(root, ["init", "-q"]);
+          runGit(root, ["add", "Cargo.toml", "a", "b"]);
+          runGit(root, ["commit", "-qm", "base"]);
+        }
+        await check("seed", true);
+        await writeFile(file, `${greeter}// edited\n`);
+        await check("edited", true);
+        await unlink(file);
+        await check("deleted", false);
+        await writeFile(file, greeter);
+        await check("restored", true);
+        await check("restored and reopened", true);
+
+        const moved = path.join(root, "a", "src", "moved.rs");
+        await rename(file, moved);
+        await check("renamed away", false);
+        await rename(moved, file);
+        if (cache === "disk" && !full) {
+          reopen();
+          const delta = await buildGraphDelta(root, options);
+          expect(delta.added).toContainEqual({
+            from: "b/src/main.rs",
+            to: { type: "file", path: lib },
+            raw: "crate_a",
+          });
+          expect(delta.removed).toContainEqual({
+            from: "b/src/main.rs",
+            to: { type: "external", name: "crate_a" },
+            raw: "crate_a",
+          });
+        }
+        await check("renamed back", true);
+      } finally {
+        reopen();
+        clearMemoryCache();
+        await rm(root, { recursive: true, force: true });
+      }
+    },
+  );
+
+  it.each([
+    { target: "src/lib.rs", entryPoint: "", restores: true, standalone: false },
+    { target: "src/lib.rs", entryPoint: "", restores: true, standalone: true },
+    { target: "src/main.rs", entryPoint: "fn main() {}\n", restores: false, standalone: false },
+  ])("checks in-crate imports after restoring $target (standalone=$standalone)", async (fixture) => {
+    const { target, entryPoint, restores, standalone } = fixture;
+    // A relative root must stay on the same volume as the working directory on Windows.
+    const parent = standalone ? path.resolve(".vitest") : os.tmpdir();
+    if (standalone) await mkdir(parent, { recursive: true });
+    const root = await realpath(await mkdtemp(path.join(parent, "cg-cargo-in-crate-")));
+    const buildRoot = standalone ? path.relative(process.cwd(), root) : root;
+    const options = { cache: "memory", logLevel: "silent", threads: 1 } as const;
+    const source = `pub fn greet() {}\nmod child;\nmod peer;\n${entryPoint}`;
+    const decoy = "src/decoy.rs";
+    const probe: ProbeSites = {
+      uses: [
+        { file: "src/child.rs", line: 2, token: "greet" },
+        { file: "src/peer.rs", line: 2, token: "greet" },
+      ],
+      declarations: [target, decoy].map((file) => ({ file, line: 1, token: "greet" })),
+      rename: true,
+      newName: "salute",
+      detail: true,
+    };
+    const declaration = `${target}:1:8`;
+    const gotos = [declaration, declaration];
+    try {
+      const files: Record<string, string> = {
+        [target]: source,
+        "src/child.rs": "use super::greet;\npub fn run() { greet(); }\n",
+        "src/peer.rs": "use crate::greet;\npub fn run() { greet(); }\n",
+        [decoy]: "pub fn greet() {}\n",
+      };
+      if (!standalone) files["Cargo.toml"] = '[package]\nname = "app"\nversion = "0.1.0"\n';
+      await writeFixture(root, files);
+      const file = path.join(root, target);
+      const seed = await buildProjectIndexIncremental(buildRoot, options);
+      expect((await probeAnswers(root, await snapshotOf(root, seed), probe)).gotos).toEqual(gotos);
+      await unlink(file);
+      const deleted = await buildProjectIndexIncremental(buildRoot, options);
+      expect((await probeAnswers(root, await snapshotOf(root, deleted), { ...probe, declarations: [] })).gotos).toEqual(
+        ["not_found", "not_found"],
+      );
+
+      await writeFile(file, source);
+      const warm = await buildProjectIndexIncremental(buildRoot, options);
+      const cold = await coldSnapshot(root);
+      const expected = await probeAnswers(root, cold, probe);
+      expect(expected.gotos).toEqual(gotos);
+      expect(expected.references).toEqual([
+        {
+          coverage: "complete",
+          sites: [declaration, "src/child.rs:1:12", "src/child.rs:2:16", "src/peer.rs:1:12", "src/peer.rs:2:16"].sort(),
+        },
+        { coverage: "complete", sites: [`${decoy}:1:8`] },
+      ]);
+      if (restores) {
+        expect(await probeAnswers(root, await snapshotOf(root, warm), probe)).toEqual(expected);
+        expect(bindings(warm, root)).toEqual(bindings(cold.index, root));
+        expect(edges(warm, root)).toEqual(edges(cold.index, root));
+      } else {
+        // A restored binary root is not a library-root addition, so the importers can stay external.
+        expect((await probeAnswers(root, await snapshotOf(root, warm), probe)).gotos).toEqual([
+          "not_found",
+          "not_found",
+        ]);
+        expect(bindings(warm, root)).toMatchObject({
+          "src/child.rs": ["named greet <- super -> external:super"],
+          "src/peer.rs": ["named greet <- crate -> external:crate"],
+        });
+      }
+    } finally {
+      clearMemoryCache();
+      await rm(root, { recursive: true, force: true });
+    }
+  });
+
+  it("can leave importers external after restoring a library at a custom [lib].path", async () => {
+    const root = await realpath(await mkdtemp(path.join(os.tmpdir(), "cg-cargo-custom-root-")));
+    const options = { cache: "disk", logLevel: "silent", threads: 1 } as const;
+    const target = "a/src/core.rs";
+    const file = path.join(root, target);
+    const decoy = "b/src/decoy.rs";
+    const source = "pub fn greet() {}\n";
+    const probe = greetProbe([target, decoy]);
+    const reopen = (): void => {
+      closeDiskCacheDatabase(root, options);
+      clearMemoryCache();
+    };
+    try {
+      await writeFixture(root, {
+        "a/Cargo.toml": '[package]\nname = "crate_a"\nversion = "0.1.0"\n[lib]\npath = "src/core.rs"\n',
+        [target]: source,
+        "b/Cargo.toml": '[package]\nname = "caller"\nversion = "0.1.0"\n[dependencies]\ncrate_a = { path = "../a" }\n',
+        "b/src/main.rs": "use crate_a::greet;\nfn main() { greet(); }\nmod decoy;\n",
+        [decoy]: source,
+      });
+      const seed = await buildProjectIndexIncremental(root, options);
+      expect(await probeAnswers(root, await snapshotOf(root, seed), probe)).toEqual(
+        greetAnswers([target, decoy], target),
+      );
+      await unlink(file);
+      reopen();
+      const deleted = await buildProjectIndexIncremental(root, options);
+      expect(await probeAnswers(root, await snapshotOf(root, deleted), greetProbe([decoy]))).toEqual(
+        greetAnswers([decoy], null),
+      );
+      await writeFile(file, source);
+      reopen();
+      const warm = await buildProjectIndexIncremental(root, options);
+      expect((await probeAnswers(root, await snapshotOf(root, warm), probe)).gotos).toEqual(["not_found"]);
+      expect(bindings(warm, root)["b/src/main.rs"]).toContain("named greet <- crate_a -> external:crate_a");
+      expect(await probeAnswers(root, await coldSnapshot(root), probe)).toEqual(greetAnswers([target, decoy], target));
+    } finally {
+      reopen();
+      await rm(root, { recursive: true, force: true });
+    }
+  });
+
+  it.each([false, true])("extracts only the added files for an unreferenced src/lib.rs (Cargo=%s)", async (cargo) => {
+    const root = await realpath(await mkdtemp(path.join(os.tmpdir(), "cg-cargo-new-root-")));
+    const options = { cache: "disk", logLevel: "silent", threads: 1 } as const;
+    try {
+      await writeFixture(root, {
+        "app/Cargo.toml": '[package]\nname = "app"\nversion = "0.1.0"\n',
+        "app/src/lib.rs": "pub fn greet() {}\nmod child;\n",
+        "app/src/child.rs": "use crate::greet;\nuse std::collections::HashMap;\npub fn run() { greet(); }\n",
+      });
+      await buildProjectIndexIncremental(root, options);
+      await writeFixture(root, { "unreferenced/src/lib.rs": "pub fn greet() {}\n" });
+      if (cargo) {
+        await writeFixture(root, {
+          "unreferenced/Cargo.toml": '[package]\nname = "unreferenced"\nversion = "0.1.0"\n',
+        });
+      }
+      const report: BuildReport = { timings: {} };
+      const warm = await buildProjectIndexIncremental(root, { ...options, report });
+      const cold = await coldSnapshot(root);
+      expect(bindings(warm, root)["app/src/child.rs"]).toContain("named greet <- crate -> app/src/lib.rs");
+      expect(bindings(warm, root)).toEqual(bindings(cold.index, root));
+      expect(edges(warm, root)).toEqual(edges(cold.index, root));
+      expect(report.files?.parsed).toBe(cargo ? 2 : 1);
+    } finally {
+      closeDiskCacheDatabase(root, options);
+      clearMemoryCache();
       await rm(root, { recursive: true, force: true });
     }
   });

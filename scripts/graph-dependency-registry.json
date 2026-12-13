@@ -545,7 +545,7 @@
     {
       "file": "src/indexer/build-index.ts",
       "kind": "module-state",
-      "site": "const stemsByLanguage = new Map<string, ReadonlySet<string>>();",
+      "site": "const checksByLanguage = new Map<string, AddedResolution>();",
       "key": "none",
       "reason": "Not read by a detailed-graph unit: index build, module cache, or snapshot code, which runs before any detailed graph build."
     },
@@ -1613,6 +1613,13 @@
       "site": "entries = await fsp.readdir(directory, { withFileTypes: true });",
       "key": "base",
       "reason": "Manifest reads during import resolution at index time (Cargo, Go, JVM, Composer, csproj); the manifests are part of the base identity, and the language's units record its language-wide key."
+    },
+    {
+      "file": "src/util/resolution/cargo-targets.ts",
+      "kind": "module-state",
+      "site": "const dependencyMatches = new Map<string, Map<string, boolean>>();",
+      "key": "none",
+      "reason": "Reused only within the index build's added-file candidate check, not read by detailed graph units."
     },
     {
       "file": "src/util/resolution/cpp.ts",

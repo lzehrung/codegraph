@@ -1,4 +1,5 @@
 import { GO_IDENTIFIER_SOURCE, normalizeKotlinIdentifier, normalizeKotlinQualifiedName } from "../util/identifiers.js";
+import { rustAddedLibraryImportMatcher, type CargoManifestRead } from "../util/resolution/cargo-targets.js";
 import { scssPartialSpecifierStems } from "../util/resolution/scss-partials.js";
 
 /**
@@ -23,6 +24,10 @@ import { scssPartialSpecifierStems } from "../util/resolution/scss-partials.js";
  */
 export type ExternalSpecifierSeparator = "path" | "slash" | "dot" | "python" | "rust";
 
+export type AddedSpecifierMatcher = (
+  importer: string,
+) => ((specifier: string, unresolved: boolean) => boolean) | undefined;
+
 export type ExternalSpecifierResolutionData = {
   separator: ExternalSpecifierSeparator;
   /** Directory names an import can name: the parent only, or every ancestor. */
@@ -34,6 +39,12 @@ export type ExternalSpecifierResolutionData = {
   reResolveAnyAddedExtensions?: readonly string[];
   /** An added file stem may match any module segment, not only the last. */
   matchesModuleSegments?: boolean;
+  /** Additional specifier candidates that do not name any added file's stem. */
+  addedSpecifierMatcher?: (
+    projectRoot: string,
+    addedFiles: readonly string[],
+    manifests: readonly CargoManifestRead[],
+  ) => Promise<AddedSpecifierMatcher> | undefined;
 };
 
 /**
@@ -242,6 +253,7 @@ export const IMPORT_RESOLUTION_ROWS: Record<string, ImportResolutionRow> = {
     externalSpecifierResolution: {
       separator: "rust",
       matchesModuleSegments: true,
+      addedSpecifierMatcher: rustAddedLibraryImportMatcher,
     },
   },
   scss: { omittedReason: STYLESHEET_OMITTED, addedFileStems: scssPartialSpecifierStems },
