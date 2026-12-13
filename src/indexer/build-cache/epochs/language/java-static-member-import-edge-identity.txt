@@ -1,0 +1,1 @@
+Match Java named static bindings to graph edges using the imported member as well as its owner.

@@ -5,6 +5,7 @@ import { getAllLanguages, getLanguageById } from "./languages/registry.js";
 import { maskJsLikeCommentsAndStrings } from "./util/comments.js";
 import "./languages/all.js";
 import { compareStrings } from "./util/strings.js";
+import { mappedLanguageIdForFile } from "./languages/extension-mapping.js";
 
 export type IdentifierNodeType = string;
 
@@ -174,15 +175,8 @@ function mappedSupportForFile(
   extensionMap: LanguageExtensionMap | undefined,
 ): LanguageSupport | undefined {
   if (!extensionMap) return undefined;
-  const mappings = Object.entries(normalizeLanguageExtensions(extensionMap) ?? {}).sort(
-    (left, right) => right[0].length - left[0].length || compareStrings(left[0], right[0]),
-  );
-  const lowerFilename = filename.toLowerCase();
-  for (const [extension, languageId] of mappings) {
-    if (!lowerFilename.endsWith(extension)) continue;
-    return supportById(languageId);
-  }
-  return undefined;
+  const languageId = mappedLanguageIdForFile(filename, normalizeLanguageExtensions(extensionMap));
+  return languageId ? supportById(languageId) : undefined;
 }
 
 /**
