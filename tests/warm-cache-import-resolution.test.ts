@@ -24,9 +24,10 @@ import {
   tryLoadFromCache,
   writeToCache,
 } from "../src/indexer/build-cache/module-cache.js";
-import type { ProjectIndex } from "../src/indexer/types.js";
+import type { BuildOptions, ProjectIndex } from "../src/indexer/types.js";
 import { fileIdentityKey, normalizePath } from "../src/util/paths.js";
 import { columnOf, writeFixtureFiles } from "./languages/callable-consumer-fixtures.js";
+import { bindings, probeAnswers, snapshotOf, writeFiles, type ProbeSites } from "./helpers/warm-builds.js";
 import { isSymlinkUnavailable, mkTmpDir, tryCreateFileSymlink } from "./helpers/filesystem.js";
 import { csharpInheritedAliasCase } from "./helpers/csharp-inherited-alias-fixture.js";
 import { runGit as git } from "./helpers/git.js";
@@ -1420,6 +1421,144 @@ describe("warm module-cache builds never reuse import bindings resolved against 
     } finally {
       await fsp.rm(root, { recursive: true, force: true });
     }
+  });
+
+  // A scoped build keeps the cached rows of the files it omits. A reopened disk cache that lists those files again
+  // must answer every consumer like a cold build, not only bind the same imports.
+  describe("a reopened disk cache after scoped builds omit C++ module declarers and importers", () => {
+    const SCOPED_FILES = {
+      "alpha.cpp": "export module shared;\nexport int greet() { return 1; }\n",
+      "beta.cpp": "export module shared;\nexport int greet() { return 2; }\n",
+      "decoy.cpp": "export module other;\nexport int greet() { return 3; }\n",
+      "main.cpp": "import shared;\nint use() { return greet(); }\n",
+      "unrelated.ts": "export const unrelated = 1;\n",
+    };
+    const ALL = Object.keys(SCOPED_FILES);
+    const PROBE: ProbeSites = {
+      uses: [{ file: "main.cpp", line: 2, token: "greet" }],
+      declarations: [
+        { file: "alpha.cpp", line: 2, token: "greet" },
+        { file: "decoy.cpp", line: 2, token: "greet" },
+      ],
+      rename: true,
+      newName: "repaint",
+      detail: true,
+    };
+
+    /** A fixture with its disk cache seeded by a build over every file. */
+    async function seededFixture(): Promise<{ root: string; cacheDir: string; options: BuildOptions }> {
+      const root = await mkTmpDir("cg-scoped-declarer-");
+      const cacheDir = await mkTmpDir("cg-scoped-declarer-cache-");
+      await writeFiles(root, SCOPED_FILES);
+      const options: BuildOptions = { cache: "disk", cacheDir, threads: 1, logLevel: "silent" };
+      await buildProjectIndexFromFiles(
+        root,
+        ALL.map((file) => path.join(root, file)),
+        options,
+      );
+      return { root, cacheDir, options };
+    }
+
+    /** A scoped build in a process that reopens the disk cache. */
+    async function reopenedList(root: string, options: BuildOptions, files: readonly string[]): Promise<ProjectIndex> {
+      closeDiskCacheDatabase(root, options);
+      clearMemoryCache();
+      return await buildProjectIndexFromFiles(
+        root,
+        files.map((file) => path.join(root, file)),
+        options,
+      );
+    }
+
+    /** The answers of a reopened scoped build, which must equal those of a cold build over the same list. */
+    async function answersEqualCold(root: string, options: BuildOptions, files: readonly string[]) {
+      const warm = await snapshotOf(root, await reopenedList(root, options, files));
+      const cold = await snapshotOf(
+        root,
+        await buildProjectIndexFromFiles(
+          root,
+          files.map((file) => path.join(root, file)),
+          { ...options, cache: "off" },
+        ),
+      );
+      const answers = await probeAnswers(root, warm, PROBE);
+      expect(answers).toEqual(await probeAnswers(root, cold, PROBE));
+      expect(bindings(warm.index, root)).toEqual(bindings(cold.index, root));
+      return answers;
+    }
+
+    it.each([
+      { omitted: "both declarers", scoped: ["decoy.cpp", "main.cpp", "unrelated.ts"] },
+      { omitted: "every C++ file", scoped: ["unrelated.ts"] },
+    ])(
+      "keeps two live declarers ambiguous for every consumer when a scoped build omitted $omitted",
+      async ({ scoped }) => {
+        const { root, cacheDir, options } = await seededFixture();
+        try {
+          await reopenedList(root, options, scoped);
+          const answers = await answersEqualCold(root, options, ALL);
+
+          // The call is ambiguous between alpha.cpp and beta.cpp: no target, no edge, no claimed reference.
+          expect(answers.gotos).toEqual(["not_found"]);
+          expect(answers.calls).toEqual([]);
+          expect(answers.uses).toEqual([]);
+          const [alphaReferences, decoyReferences] = answers.references;
+          expect(alphaReferences).toEqual(expect.objectContaining({ sites: ["alpha.cpp:2:12"] }));
+          // The decoy keeps only its own declaration, and no rename of either declaration edits the other.
+          expect(decoyReferences).toEqual({ coverage: "complete", sites: ["decoy.cpp:2:12"] });
+          const [alphaRename, decoyRename] = answers.renames;
+          expect(alphaRename).toEqual(expect.objectContaining({ sites: ["alpha.cpp:2:12"] }));
+          expect(decoyRename).toEqual({ safe: true, sites: ["decoy.cpp:2:12"], warnings: [] });
+        } finally {
+          closeDiskCacheDatabase(root, options);
+          await fsp.rm(root, { recursive: true, force: true });
+          await fsp.rm(cacheDir, { recursive: true, force: true });
+        }
+      },
+    );
+
+    it.each([
+      { omitted: "the importer alone", scoped: ["alpha.cpp", "decoy.cpp", "unrelated.ts"] },
+      { omitted: "the surviving declarer", scoped: ["decoy.cpp", "main.cpp", "unrelated.ts"] },
+      { omitted: "every C++ file", scoped: ["unrelated.ts"] },
+    ])(
+      "resolves to the surviving declarer when a scoped build omitted $omitted after the other was deleted",
+      async ({ scoped }) => {
+        const { root, cacheDir, options } = await seededFixture();
+        try {
+          await fsp.rm(path.join(root, "beta.cpp"));
+          await reopenedList(root, options, scoped);
+          const answers = await answersEqualCold(
+            root,
+            options,
+            ALL.filter((file) => file !== "beta.cpp"),
+          );
+
+          expect(answers).toEqual({
+            gotos: ["alpha.cpp:2:12"],
+            references: [
+              { coverage: "complete", sites: ["alpha.cpp:2:12", "main.cpp:2:20"] },
+              { coverage: "complete", sites: ["decoy.cpp:2:12"] },
+            ],
+            calls: ["main.cpp:use -> alpha.cpp:greet @main.cpp:2:20"],
+            // The call is a C++ form the rename preview does not edit with proof, so it warns and stays out of `safe`.
+            renames: [
+              {
+                safe: false,
+                sites: ["alpha.cpp:2:12", "main.cpp:2:20"],
+                warnings: ["unsupported_syntax:main.cpp:2:20"],
+              },
+              { safe: true, sites: ["decoy.cpp:2:12"], warnings: [] },
+            ],
+            uses: ["main.cpp:use -> alpha.cpp:greet @"],
+          });
+        } finally {
+          closeDiskCacheDatabase(root, options);
+          await fsp.rm(root, { recursive: true, force: true });
+          await fsp.rm(cacheDir, { recursive: true, force: true });
+        }
+      },
+    );
   });
 
   // An unmapped `.h` file is C or C++ by its content. A header that imports a C++ module
