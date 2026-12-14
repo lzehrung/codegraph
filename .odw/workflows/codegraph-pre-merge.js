@@ -1992,7 +1992,7 @@ Lane ownership: each lane runs only its own probes and never repeats another lan
 - test-gaps: which affected guarantees no real consumer test pins.
 - performance: every timing and work-count measurement, including added work on ordinary updates.
 Goals is one text for all lanes: do only the parts this lane owns.
-Goal items: ${JSON.stringify(goalList)}. Report every item exactly once in goals: probed true, owner this lane, with evidence and artifact paths, when this lane exercised it; otherwise probed false with owner set to the lane that owns it. An instruction or constraint item counts as probed when your evidence shows that you followed it. A goal item that no lane probes fails the review.
+Goal items: ${JSON.stringify(goalList)}. Report every item exactly once in goals: probed true, owner this lane, with evidence and artifact paths, when this lane exercised it; otherwise probed false with owner set to the lane that owns it, never this lane. A skipped lane probes no item. An instruction or constraint item counts as probed when your evidence shows that you followed it. A goal item that no lane probes leaves the review not clean.
 ${focus}${fixesFocus(lane)}
 Return only the requested schema. status skipped needs a specific applicability reason; status complete needs observed evidence and artifact paths. Put every full comparison and command output in scratch artifacts, not committed files. Include concise evidence in the result.`;
 }
@@ -2070,8 +2070,9 @@ Classify EVERY record in the deterministic diffs, and EVERY added/removed detail
 Inspect other languages using shared modules touched by the diff: name-resolution, name-lookup-policies, member-selection, callable-identity, navigation-goto/references, edge-passes, receiver-calls. Probe their affected call forms and same-named decoys. In refactor mode ANY output difference is a finding, even an apparent improvement or conservative loss. Report every corpus checked and the number of edges and answers compared. A required comparison that could not be completed makes this lane incomplete.
 Do not write session, MCP, watcher, warm/cold, or reopened-cache scenario probes, even when the goals ask for them: the cache lane owns them. Do not look for missing tests: the test-gaps lane owns that.`;
 }
-// Every check a lane result must pass before it is used or saved for a later run.
-function laneProblem(lane, result) {
+// The checks a lane result must pass, except its goal accounting. A result that fails one of these cannot be used; a
+// result that fails only its goal accounting is normalized after the correction round (normalizeGoalAccounting).
+function laneResultProblem(lane, result) {
   if (!result) return `Review incomplete: ${lane}: agent failed`;
   if (result.status === "incomplete") return `Review incomplete: ${lane}: ${result.reason}`;
   if (result.lane !== lane) return "Review returned a mismatched lane";
@@ -2118,32 +2119,81 @@ function laneProblem(lane, result) {
     if (result.deterministicCandidates.some((entry) => entry.verdict === "explained" && !entry.explanation.trim()))
       return `Lane ${lane} marked a deterministic candidate explained without an explanation`;
   }
+  return "";
+}
+// What is wrong with one goal entry of a lane result, if anything.
+function goalEntryProblem(lane, result, entry) {
+  if (entry.probed && (entry.owner !== lane || !entry.evidence.trim() || !entry.artifacts.length))
+    return `Lane ${lane} marked ${entry.id} probed without its own evidence and artifacts`;
+  if (!entry.probed && entry.owner === lane) return `Lane ${lane} owns ${entry.id} but did not probe it`;
+  if (entry.probed && result.status === "skipped") return `Skipped lane ${lane} cannot probe ${entry.id}`;
+  return "";
+}
+// Every goal item exactly once: probed with the lane's own evidence and artifacts, or left to another lane.
+function goalAccountingProblem(lane, result) {
   const reportedGoals = result.goals.map((entry) => entry.id);
   if (reportedGoals.length !== goalList.length || new Set(reportedGoals).size !== goalList.length)
     return `Lane ${lane} must account for each goal item exactly once`;
   for (const entry of result.goals) {
-    if (entry.probed && (entry.owner !== lane || !entry.evidence.trim() || !entry.artifacts.length))
-      return `Lane ${lane} marked ${entry.id} probed without its own evidence and artifacts`;
-    if (!entry.probed && entry.owner === lane) return `Lane ${lane} owns ${entry.id} but did not probe it`;
-    if (entry.probed && result.status === "skipped") return `Skipped lane ${lane} cannot probe ${entry.id}`;
+    const problem = goalEntryProblem(lane, result, entry);
+    if (problem) return problem;
   }
   return "";
 }
-// Goal items are the sentences and clauses of goals, split at "." or ";" outside parentheses, and at line breaks.
+// Every check a lane result must pass before it is used or saved for a later run. Goal accounting comes last, so
+// runLane can tell a result whose only problem is its goal accounting from one that has any other problem.
+function laneProblem(lane, result) {
+  return laneResultProblem(lane, result) || goalAccountingProblem(lane, result);
+}
+// A lane took long to produce its findings, measurements, and classified counts, and a goal accounting mistake that the
+// correction round did not fix must not discard them. Normalizing keeps the result and counts each goal item that the
+// lane did not account for correctly as not probed by this lane: a claim without the lane's own evidence and artifacts,
+// a claim from a skipped lane, an item that the lane owns but did not probe, and an item reported zero or several
+// times. The review then lists an item that no lane probed as unprobed, and it is not clean. normalizedGoals notes each
+// normalized item for the report. A normalized result is never saved, so a resume reruns the lane.
+function normalizeGoalAccounting(lane, result) {
+  const normalizedGoals = [];
+  const goals = goalList.map((item) => {
+    const entries = result.goals.filter((entry) => entry.id === item.id);
+    if (entries.length !== 1) {
+      const reason = `Lane ${lane} must account for each goal item exactly once, but reported ${item.id} ${entries.length} times`;
+      normalizedGoals.push({ id: item.id, reason, claim: "" });
+      return { id: item.id, probed: false, owner: lane, evidence: "", artifacts: [] };
+    }
+    const [entry] = entries;
+    const reason = goalEntryProblem(lane, result, entry);
+    if (!reason) return entry;
+    normalizedGoals.push({ id: item.id, reason, claim: entry.probed ? entry.evidence : "" });
+    return { ...entry, probed: false, owner: lane };
+  });
+  return { ...result, goals, normalizedGoals };
+}
+// The check after runLane: a normalized lane passed every check but its goal accounting, which normalizing replaced.
+function finishedLaneProblem(lane, result) {
+  return result?.normalizedGoals ? laneResultProblem(lane, result) : laneProblem(lane, result);
+}
+function excerpt(text, limit = 200) {
+  const flat = text.replace(/\s+/g, " ").trim();
+  return flat.length > limit ? `${flat.slice(0, limit - 3)}...` : flat;
+}
+// Goal items are the lines of goals and, inside a line, its numbered clauses: "(1)", "1.", or "1)" at the start of the
+// line or after a colon, semicolon, or sentence end. Other sentences and clauses stay with their item, so a paragraph
+// of checks gives one item for each number, not one for each sentence. Ids follow the order of the items.
 function goalItems(text) {
+  // A number counts after the start of the line or after punctuation that ends a clause. The punctuation is part of the
+  // match, so the item starts at the number itself.
+  const numbered = /(^|[.;:!?]\s+)(?:\(\d+\)|\d+[.)])(?=\s)/g;
   const items = [];
-  let depth = 0;
-  let start = 0;
-  for (let index = 0; index < text.length; index++) {
-    const character = text[index];
-    if (character === "(") depth++;
-    if (character === ")") depth = Math.max(0, depth - 1);
-    const endsClause = depth === 0 && (character === "." || character === ";") && /\s/.test(text[index + 1] ?? " ");
-    if (!endsClause && character !== "\n") continue;
-    items.push(text.slice(start, index + 1));
-    start = index + 1;
+  for (const line of text.split("\n")) {
+    let start = 0;
+    for (const match of line.matchAll(numbered)) {
+      const index = match.index + match[1].length;
+      if (!line.slice(start, index).trim()) continue;
+      items.push(line.slice(start, index));
+      start = index;
+    }
+    items.push(line.slice(start));
   }
-  items.push(text.slice(start));
   return items
     .map((item) => item.trim())
     .filter((item) => /[A-Za-z0-9]/.test(item))
@@ -2199,13 +2249,18 @@ async function runLane(lane, focus) {
       `${prompt}
 Your previous result broke a workflow check: ${problem}
 Previous result: ${JSON.stringify(result)}
-Return the complete corrected result. Reuse the previous result's evidence and artifacts, and rerun only what the broken check needs. For a goal item, either probe it and give your own evidence and artifact paths, or set probed false with the lane that owns it as owner. Report each prior blocker you own exactly once, with evidence. Rule on each deterministic candidate you own exactly once, with evidence, a location, and an explanation when the verdict is explained. Keep every finding and measurement that was correct.`,
+Return the complete corrected result. Reuse the previous result's evidence and artifacts, and rerun only what the broken check needs. For a goal item, either probe it and give your own evidence and artifact paths, or set probed false with the lane that owns it as owner, never this lane. A skipped lane probes no goal item: set probed false for each such item. Report each prior blocker you own exactly once, with evidence. Rule on each deterministic candidate you own exactly once, with evidence, a location, and an explanation when the verdict is explained. Keep every finding and measurement that was correct.`,
       agentOptions(schema, `${lane} correction`),
     );
   }
   // Only a result that passes every check is saved, so resume never reuses an invalid one.
-  if (!laneProblem(lane, result)) saveResult(lane, result);
-  return result;
+  if (!laneProblem(lane, result)) {
+    saveResult(lane, result);
+    return result;
+  }
+  // A goal accounting mistake alone that survives the correction round normalizes the result, unsaved, instead of
+  // failing the review. Any other problem returns the result as it is, and the caller fails the review with it.
+  return laneResultProblem(lane, result) ? result : normalizeGoalAccounting(lane, result);
 }
 async function corpusState(directory) {
   const head = await runChild("git", ["-C", directory, "rev-parse", "HEAD"]);
@@ -2510,7 +2565,7 @@ if (deterministicFailure) throw new Error(deterministicFailure);
 if (persistedFailure) throw new Error(persistedFailure);
 // A failed correctness lane fails the review before timing starts; the finished lanes are already saved.
 for (let index = 0; index < correctnessLanes.length; index++) {
-  const problem = laneProblem(LANES[index], correctnessLanes[index]);
+  const problem = finishedLaneProblem(LANES[index], correctnessLanes[index]);
   if (problem) throw new Error(problem);
 }
 cost.beginPhase("Performance");
@@ -2546,24 +2601,29 @@ if (fixes && !timingInputsChanged && !ownedPriorBlockers(LANES[3]).length && !ow
     performanceLane = null;
   }
 }
-const performanceProblem = laneProblem(LANES[3], performanceLane);
+const performanceProblem = finishedLaneProblem(LANES[3], performanceLane);
 if (performanceProblem) throw new Error(performanceProblem);
 const lanes = [...correctnessLanes, performanceLane];
-// Every goal item needs a probe from its owner. Without one the review is incomplete, and the lanes named as owners
-// lose their saved results so that a rerun dispatches them again.
-const unprobedGoals = goalList.filter(
-  (item) => !lanes.some((lane) => lane.goals.some((entry) => entry.id === item.id && entry.probed)),
+// Every goal item needs a probe from one lane. An item that no lane probed leaves the review not clean, without failing
+// it: the report lists the item, and the lanes named as its owners lose their saved results so that a rerun with the
+// same scratch dispatches only them again.
+const unprobedGoals = goalList
+  .filter((item) => !lanes.some((lane) => lane.goals.some((entry) => entry.id === item.id && entry.probed)))
+  .map((item) => ({
+    ...item,
+    owners: [
+      ...new Set(
+        lanes.flatMap((lane) => lane.goals.filter((entry) => entry.id === item.id).map((entry) => entry.owner)),
+      ),
+    ],
+  }));
+if (resumable)
+  for (const owner of new Set(unprobedGoals.flatMap((goal) => goal.owners)))
+    fs.rmSync(savedResultFile(owner), { force: true });
+// The goal items that normalizing counted as not probed by the lane that broke their accounting.
+const goalAccounting = lanes.flatMap((lane) =>
+  (lane.normalizedGoals ?? []).map((note) => ({ lane: lane.lane, ...note })),
 );
-if (unprobedGoals.length) {
-  const ids = new Set(unprobedGoals.map((item) => item.id));
-  const owners = new Set(
-    lanes.flatMap((lane) => lane.goals.filter((entry) => ids.has(entry.id)).map((entry) => entry.owner)),
-  );
-  if (resumable) for (const owner of owners) fs.rmSync(savedResultFile(owner), { force: true });
-  throw new Error(
-    `Review incomplete: no lane probed ${unprobedGoals.map((item) => `${item.id} (${item.text})`).join("; ")}; owners named: ${[...owners].join(", ")}`,
-  );
-}
 const { edgeChanges, answerChanges } = lanes[0];
 const timings = lanes[3].timings;
 
@@ -2700,15 +2760,16 @@ if (fixes) {
     ),
   );
 }
-// A clean review has no blocker and no reproduced matrix candidate left without the caller's acceptance.
-const clean = !blockers.length && !needsAcceptance.length;
+// A clean review has no blocker, no reproduced matrix candidate left without the caller's acceptance, and no goal item
+// that no lane probed.
+const clean = !blockers.length && !needsAcceptance.length && !unprobedGoals.length;
 const unusedAcceptances = acceptedCosts.filter(
   (entry) => !accepted.some((finding) => finding.fingerprint === entry.fingerprint),
 );
 const report = [
   "# Codegraph pre-merge review",
   `- Range: ${base}...${head}; mode: ${mode}.`,
-  `- Outcome: ${clean ? "clean" : "not clean"}; confirmed blockers: ${blockers.length}; needs acceptance: ${needsAcceptance.length}; accepted costs: ${accepted.length}; preexisting follow-ups: ${preexisting.length}; minor: ${minor.length}; unconfirmed dropped: ${dropped}; duplicates merged: ${mergedDuplicates}.`,
+  `- Outcome: ${clean ? "clean" : "not clean"}; confirmed blockers: ${blockers.length}; needs acceptance: ${needsAcceptance.length}; unprobed goals: ${unprobedGoals.length}; accepted costs: ${accepted.length}; preexisting follow-ups: ${preexisting.length}; minor: ${minor.length}; unconfirmed dropped: ${dropped}; duplicates merged: ${mergedDuplicates}.`,
   ...fixesLines,
   `- Edges: +${edgeChanges.added} / -${edgeChanges.removed}; classes: ${JSON.stringify(edgeChanges.byClass)}.`,
   `- Answers: +${answerChanges.added} / -${answerChanges.removed}; classes: ${JSON.stringify(answerChanges.byClass)}.`,
@@ -2740,13 +2801,19 @@ const report = [
     goalList
       .map(
         (item) =>
-          `${item.id} by ${lanes
-            .filter((lane) => lane.goals.some((entry) => entry.id === item.id && entry.probed))
-            .map((lane) => lane.lane)
-            .join(", ")}`,
+          `${item.id} by ${
+            lanes
+              .filter((lane) => lane.goals.some((entry) => entry.id === item.id && entry.probed))
+              .map((lane) => lane.lane)
+              .join(", ") || "no lane"
+          }`,
       )
       .join("; ") || "no goals"
   }.`,
+  ...goalAccounting.map(
+    (note) =>
+      `- Goal accounting (${note.lane}): ${note.reason}; ${note.id} counts as not probed by ${note.lane}.${note.claim.trim() ? ` The lane claimed: ${excerpt(note.claim)}` : ""}`,
+  ),
   ...lanes.map(
     (lane) =>
       `- ${lane.lane}: ${lane.status}${reused.includes(lane.lane) ? " (reused)" : ""}. ${lane.reason} ${lane.evidence}`,
@@ -2774,6 +2841,10 @@ const report = [
   ...minor.map(
     (finding) => `- MINOR ${finding.location} (${finding.lanes.join(", ")}): ${finding.title}. ${finding.evidence}`,
   ),
+  ...unprobedGoals.map(
+    (goal) =>
+      `- UNPROBED GOAL ${goal.id} (${excerpt(goal.text)}): no lane probed it; owners named: ${goal.owners.join(", ")}.${resumable ? " Rerun with the same scratch to dispatch only those lanes." : ""}`,
+  ),
   ...needsAcceptance.map(
     (finding) =>
       `- NEEDS ACCEPTANCE ${finding.fingerprint} ${finding.severity} ${finding.location} (${finding.lane}): ${finding.title}.\n  Counts and call sites: ${finding.detail}\n  Reviewer ruling: ${finding.ownerVerdict}${finding.ownerExplanation.trim() ? `: ${finding.ownerExplanation}` : ""}${finding.verifyExplanation.trim() ? `; Verify explanation: ${finding.verifyExplanation}` : ""}\n  Repro: ${finding.repro}\n  Fix: ${finding.suggestedFix}`,
@@ -2791,7 +2862,7 @@ const report = [
   ...workTableLines(deterministic.work),
 ].join("\n");
 log(
-  `Review complete (${clean ? "clean" : "not clean"}): ${blockers.length} blockers, ${needsAcceptance.length} need acceptance, ${accepted.length} accepted, ${preexisting.length} preexisting, ${minor.length} minor; ${dropped} dropped; ${mergedDuplicates} duplicates merged`,
+  `Review complete (${clean ? "clean" : "not clean"}): ${blockers.length} blockers, ${needsAcceptance.length} need acceptance, ${unprobedGoals.length} unprobed goals, ${accepted.length} accepted, ${preexisting.length} preexisting, ${minor.length} minor; ${dropped} dropped; ${mergedDuplicates} duplicates merged`,
 );
 return {
   clean,
@@ -2799,6 +2870,8 @@ return {
   needsAcceptance,
   accepted,
   unusedAcceptances,
+  unprobedGoals,
+  goalAccounting,
   preexisting,
   minor,
   missedByPrior,
