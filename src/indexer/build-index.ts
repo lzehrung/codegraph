@@ -4,6 +4,7 @@ import path from "node:path";
 import { performance } from "node:perf_hooks";
 import {
   languageExtensionPatterns,
+  supportById,
   supportForFile,
   supportForFileWithoutHeaderSample,
   type LanguageSupport,
@@ -42,6 +43,7 @@ import { primeJvmFileFacts, resolveJvmPackageImportPaths, setJvmFileFactsReader 
 import { primePhpModuleImportNames, setPhpModuleImportNamesReader } from "../util/resolution/php-module-facts-cache.js";
 import { runWithProjectScanDiscovery } from "../util/resolution/project-symbols.js";
 import { loadTsconfigResolutionInputsFor } from "../util/resolution/tsconfig.js";
+import { isCppNamedModuleSpecifier } from "../util/resolution/cpp.js";
 import { resolveModuleSpecifierEdges } from "../graphs/edge-resolution.js";
 import { resolveSpecifierTargets } from "../util/resolution/specifier-targets.js";
 import { specifierTargetPolicyFor } from "../util/resolution/language-specifiers.js";
@@ -158,7 +160,11 @@ import {
   type JsonCandidateRecord,
   type MemoryJsonCandidates,
 } from "./build-cache/json-candidates.js";
-import { memoryCachedBloomFilter, rememberMemoryBloomFilter } from "./build-cache/module-cache.js";
+import {
+  FILE_LIST_MODULE_KEY_PREFIX,
+  memoryCachedBloomFilter,
+  rememberMemoryBloomFilter,
+} from "./build-cache/module-cache.js";
 import { readResolverEnvironment, updateResolverConfigScope } from "./build-cache/resolver-environment.js";
 import type { CargoManifestRead } from "../util/resolution/cargo-targets.js";
 import {
@@ -2482,6 +2488,9 @@ async function buildIndexFromFileListInProbeCache(
   const resolverEnvironmentMatchesManifest =
     resolverEnvironmentFingerprint !== null &&
     manifest?.resolverEnvironmentFingerprint === resolverEnvironmentFingerprint;
+  const rowsFollowManifest = !!manifest && !shouldWriteManifest;
+  // A list with other resolver inputs already collects fresh edges, so its rows can be cached separately.
+  const usesFileListRowKeys = rowsFollowManifest && !resolverEnvironmentMatchesManifest;
   if (timings && useManifest && !graphDelta) {
     timings.manifestMs = Math.round(performance.now() - manifestStart);
   }
@@ -2682,10 +2691,15 @@ async function buildIndexFromFileListInProbeCache(
         mod: ModuleIndex | null;
         previouslyCached: boolean;
         staleMod: ModuleIndex | null;
+        hasProjectRow: boolean;
         /** Only the manifests that govern the file changed since its row was written. */
         scopeManifestsChanged: boolean;
       }
     | { error: unknown };
+  const canReuseModuleCache =
+    cacheEnabled &&
+    !rebuildResolvedModules &&
+    (!graphOptions.resolveNodeModules || resolverEnvironmentFingerprint !== null);
   // Cache lookup determines the work a full build will actually parse. Complete that cheap phase
   // before starting Piscina, so a warm build does not bootstrap workers and partial hits bound
   // the pool to real parse misses rather than the input file list.
@@ -2714,15 +2728,16 @@ async function buildIndexFromFileListInProbeCache(
         const cacheSig = cacheEnabled
           ? await moduleCacheSignatureForFile(file, sigInfo, opts, resolverEnvironmentFingerprint, scopeManifests)
           : sigInfo.cacheSig;
-        const canReuseModuleCache =
-          cacheEnabled &&
-          !rebuildResolvedModules &&
-          (!graphOptions.resolveNodeModules || resolverEnvironmentFingerprint !== null);
-        const { staleSig, ...loaded } = canReuseModuleCache
-          ? loadModuleFromCache(projectRoot, file, cacheSig, opts, report, moduleCacheAvailable)
-          : { mod: null, previouslyCached: false, staleMod: null, staleSig: null };
-        const scopeManifestsChanged = staleSig !== null && differsOnlyInScopeManifests(staleSig, cacheSig);
-        return [file, { sigInfo, ...loaded, scopeManifestsChanged }] as const;
+        const { rowSig, ...loaded } = canReuseModuleCache
+          ? loadModuleFromCache(projectRoot, file, cacheSig, opts, report, moduleCacheAvailable, usesFileListRowKeys)
+          : { mod: null, previouslyCached: false, staleMod: null, rowSig: null };
+        const hasFileListRow = usesFileListRowKeys && rowSig !== null && rowSig.startsWith(FILE_LIST_MODULE_KEY_PREFIX);
+        const previousSignature =
+          !loaded.mod && hasFileListRow ? rowSig.slice(FILE_LIST_MODULE_KEY_PREFIX.length) : rowSig;
+        const scopeManifestsChanged =
+          !loaded.mod && previousSignature !== null && differsOnlyInScopeManifests(previousSignature, cacheSig);
+        const hasProjectRow = usesFileListRowKeys && rowSig !== null && !hasFileListRow;
+        return [file, { sigInfo, ...loaded, scopeManifestsChanged, hasProjectRow }] as const;
       } catch (error) {
         return [file, { error }] as const;
       } finally {
@@ -2790,9 +2805,6 @@ async function buildIndexFromFileListInProbeCache(
     let retiredDeletionFiles: string[] = [];
     // The files a build over an explicit file list proved missing with probes it ran anyway.
     let provenMissingFiles: string[] = [];
-    // A build that reads a manifest and will not write it must not store a module that disagrees with that manifest's
-    // edges: the next build that trusts the manifest would reuse the module and the stale edges together.
-    const rowsFollowManifest = !!manifest && !shouldWriteManifest;
     // A returning file can be outside the list or already cached by another list. Record unresolved specifiers as
     // part of the existing cache traversal, then check only the fresh edges the build collects anyway.
     const fileListRecheck: FileListRecheck | undefined =
@@ -3177,11 +3189,36 @@ async function buildIndexFromFileListInProbeCache(
       }
     };
     const pendingCacheWrites: PendingModuleCacheWrite[] = [];
+    let manifestSpellings: Map<string, string> | undefined;
     for (const [file, mod, edges, cacheWrite] of fileResults) {
-      modules.set(fileIdentityKey(file), mod);
+      const key = fileIdentityKey(file);
+      modules.set(key, mod);
       appendUniqueGraphEdges(edges);
       // path-identity: spelling -- The set holds the spellings of the build's own file list.
-      if (cacheWrite && !unvouchedRows.has(file)) pendingCacheWrites.push(cacheWrite);
+      if (!cacheWrite || unvouchedRows.has(file)) continue;
+      // An unchanged Git content identity belongs to the manifest even when its row is missing or the resolver
+      // fingerprint changed: a snapshot can keep older row keys. A confined list uses a different content hash for
+      // files without a Git identity, so it cannot replace those whole-project rows under their keys.
+      // path-identity: spelling -- Signatures use the spelling of the file list that supplied these results.
+      const gitSig = rowsFollowManifest ? fileSignatures.get(file)?.gitSig : undefined;
+      if (gitSig) {
+        // path-identity: spelling -- Try the listed spelling before comparing file identities.
+        let entry = manifestFiles[file];
+        if (!entry && isFileIdentityCaseInsensitive()) {
+          manifestSpellings ??= findListedSpellings(Object.keys(manifestFiles), normalizedFiles);
+          const spelling = manifestSpellings.get(key);
+          if (spelling !== undefined) entry = manifestFiles[spelling];
+        }
+        if (entry?.gitSig === gitSig) {
+          if (!usesFileListRowKeys || !canReuseModuleCache) continue;
+          // path-identity: spelling -- The cache probes use the spellings of this build's file list.
+          const probe = cacheProbes.get(file);
+          // A project row may still be published under an older resolver key. Do not replace it with a scoped row.
+          if (probe && "hasProjectRow" in probe && probe.hasProjectRow) continue;
+          cacheWrite.sig = FILE_LIST_MODULE_KEY_PREFIX + cacheWrite.sig;
+        }
+      }
+      pendingCacheWrites.push(cacheWrite);
     }
     const ordinaryEdgeCount = graph.edges.length;
     let jsonCandidates: JsonCandidateRecord[] | undefined;
@@ -4882,14 +4919,25 @@ async function buildProjectIndexIncrementalInProbeCache(
         changesByLanguage: ReadonlyMap<string, DeclarationNameChanges>,
       ): Promise<string[]> => {
         if (!changesByLanguage.size) return [];
+        const cppSupport = changesByLanguage.has("cpp") ? supportById("cpp") : undefined;
+        const extensions = cppSupport ? normalizeLanguageExtensions(opts?.languageExtensions) : undefined;
         const candidates = Array.from(collectSpecifierEdgeCandidates(trackedEntries, true));
         const rechecked = await mapLimit(candidates, conc, async (candidate) => {
           if (!allFiles.has(candidate) || changedFiles.has(candidate)) return false;
-          const support = supportForFileWithoutHeaderSample(candidate, opts?.languageExtensions);
+          const entry = trackedEntries[candidate]!;
+          // An unmapped header defaults to C without a source sample. A named module edge without an include form
+          // proves that this header was indexed as C++, so use its declaration policy without opening the file.
+          const hasNamedCppImport =
+            cppSupport &&
+            isUnmappedCHeader(candidate, extensions) &&
+            entry.edges.some((edge) => !edge.includeForm && isCppNamedModuleSpecifier(edge.raw));
+          const support = hasNamedCppImport
+            ? cppSupport
+            : supportForFileWithoutHeaderSample(candidate, opts?.languageExtensions);
           if (!support) return false;
           const changes = changesByLanguage.get(declarationLanguageGroup(support.id));
           if (!changes) return false;
-          const declarationSpecifiers = trackedEntries[candidate]?.declarationSpecifiers;
+          const declarationSpecifiers = entry.declarationSpecifiers;
           if (declarationSpecifiers && graphDeclarationSpecifiersChanged(declarationSpecifiers, support, changes)) {
             return true;
           }

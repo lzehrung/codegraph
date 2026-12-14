@@ -815,19 +815,22 @@ function rehydrateStaleModuleRow(
 
 /**
  * A module cache lookup. `previouslyCached` is true when the cache held any entry for the file; a miss then means the
- * file or an input of its signature changed. `staleMod` is that older entry, when it can be decoded, and `staleSig` the
- * signature it was written under, when its payload has the current format.
+ * file or an input of its signature changed. `staleMod` is that older entry, when it can be decoded. `rowSig` is the
+ * key of the current-format row, whether or not it matched the requested signature.
  */
 export type ModuleCacheLookup = {
   mod: ModuleIndex | null;
   previouslyCached: boolean;
   staleMod: ModuleIndex | null;
-  staleSig: string | null;
+  rowSig: string | null;
 };
 
-const MODULE_CACHE_MISS: ModuleCacheLookup = { mod: null, previouslyCached: false, staleMod: null, staleSig: null };
+const MODULE_CACHE_MISS: ModuleCacheLookup = { mod: null, previouslyCached: false, staleMod: null, rowSig: null };
 
-/** Load the cached module for `file` at `sig`. */
+/** A row keyed for a file list that cannot reuse the project's manifest edges. */
+export const FILE_LIST_MODULE_KEY_PREFIX = "file-list:";
+
+/** Load the row at `sig`. Accept the file-list namespace only when the caller cannot reuse manifest edges. */
 export function loadModuleFromCache(
   projectRoot: string,
   file: string,
@@ -835,6 +838,7 @@ export function loadModuleFromCache(
   opts?: BuildOptions,
   report?: BuildReport,
   diskCacheAvailable = true,
+  acceptFileListRows = false,
 ): ModuleCacheLookup {
   const mode = opts?.cache ?? "off";
   const cacheReport = initCacheReport(report, mode);
@@ -846,11 +850,11 @@ export function loadModuleFromCache(
       if (entry.sig === sig) {
         memoryCache.touch(entry);
         if (cacheEnabled && cacheReport) cacheReport.hits += 1;
-        return { mod: entry.mod, previouslyCached: true, staleMod: null, staleSig: null };
+        return { mod: entry.mod, previouslyCached: true, staleMod: null, rowSig: entry.sig };
       }
       memoryCache.delete(root, file);
       if (cacheEnabled && cacheReport) cacheReport.misses += 1;
-      return { mod: null, previouslyCached: true, staleMod: entry.mod, staleSig: entry.sig };
+      return { mod: null, previouslyCached: true, staleMod: entry.mod, rowSig: entry.sig };
     }
     if (cacheEnabled && cacheReport) cacheReport.misses += 1;
     return MODULE_CACHE_MISS;
@@ -868,33 +872,35 @@ export function loadModuleFromCache(
     }
     let previouslyCached = false;
     let staleMod: ModuleIndex | null = null;
-    let staleSig: string | null = null;
+    let rowSig: string | null = null;
     try {
       const cache = getDiskModuleCache(projectRoot, opts);
       const row = cache.load.get(cacheRelativePath(projectRoot, file)) as
         | { sig: string; version: number; payload: Uint8Array }
         | undefined;
       previouslyCached = !!row;
-      if (row && row.sig === sig && row.version === PARSED_CACHE_VERSION) {
-        const parsed: unknown = JSON.parse(brotliDecompressSync(row.payload).toString("utf8"));
-        if (isModuleIndex(parsed)) {
-          const rehydrated = rehydrateModulePaths(parsed, createStoredPathResolver(projectRoot));
-          if (cacheEnabled && cacheReport) cacheReport.hits += 1;
-          return { mod: rehydrated, previouslyCached: true, staleMod: null, staleSig: null };
+      if (row?.version === PARSED_CACHE_VERSION) {
+        rowSig = row.sig;
+        if (rowSig === sig || (acceptFileListRows && rowSig === FILE_LIST_MODULE_KEY_PREFIX + sig)) {
+          const parsed: unknown = JSON.parse(brotliDecompressSync(row.payload).toString("utf8"));
+          if (isModuleIndex(parsed)) {
+            const rehydrated = rehydrateModulePaths(parsed, createStoredPathResolver(projectRoot));
+            if (cacheEnabled && cacheReport) cacheReport.hits += 1;
+            return { mod: rehydrated, previouslyCached: true, staleMod: null, rowSig };
+          }
         }
       }
       if (row) {
         staleMod = rehydrateStaleModuleRow(projectRoot, row);
-        if (row.version === PARSED_CACHE_VERSION) staleSig = row.sig;
       }
     } catch (error) {
       if (isNodeSqliteUnavailableError(error)) {
         reportMissingNodeSqlite(opts?.logLevel, error);
-        return { mod: null, previouslyCached, staleMod, staleSig };
+        return { mod: null, previouslyCached, staleMod, rowSig };
       }
     }
     if (cacheEnabled && cacheReport) cacheReport.misses += 1;
-    return { mod: null, previouslyCached, staleMod, staleSig };
+    return { mod: null, previouslyCached, staleMod, rowSig };
   }
   return MODULE_CACHE_MISS;
 }
