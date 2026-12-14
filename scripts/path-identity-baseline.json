@@ -2826,22 +2826,6 @@
       "count": 1
     },
     {
-      "file": "src/indexer/navigation.ts",
-      "rule": "by-file-key",
-      "symbol": "cIncludeLinkedModules",
-      "fingerprint": "b636a3622e64ed05e42d1525e676c0ed20f49ac08074861016d0a987a966fc74",
-      "expression": "index . byFile . get ( key )",
-      "count": 1
-    },
-    {
-      "file": "src/indexer/navigation.ts",
-      "rule": "by-file-key",
-      "symbol": "cIncludeLinkedModules::<anonymous>",
-      "fingerprint": "bed62b6df27d49b1a57fac18b4717a7ee8b25d8f5216bb6a3a572e31ee6104d8",
-      "expression": "index . byFile . get ( key )",
-      "count": 1
-    },
-    {
       "file": "src/indexer/parsed-cache.ts",
       "rule": "parsed-key",
       "symbol": "queryViewsOf",

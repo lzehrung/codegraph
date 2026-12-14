@@ -47,12 +47,14 @@ import {
   CSHARP_STATIC_RECEIVER_SOURCES,
   JAVA_RECORD_SOURCES,
   eachIndexMode,
+  expectGoto,
   expectCsharpAttributeNames,
   expectCsharpRecordComponents,
   expectJavaRecordComponents,
   expectStaticReceiverEdges,
   withBatch3Fixture,
 } from "./helpers/csharp-java-batch3-fixture.js";
+import { headerCallableFixture } from "./helpers/header-callable-fixture.js";
 import {
   CSHARP_BATCH5_SOURCES,
   JAVA_BATCH5_SOURCES,
@@ -2559,6 +2561,16 @@ describe("Go to Definition", () => {
       } finally {
         await fsp.rm(root, { recursive: true, force: true });
       }
+    });
+
+    it("resolves header prototypes by arity and qualified owner, separate from a static decoy", async () => {
+      const { sources, prototype, call, otherCallables, decoy, decoyUse } = headerCallableFixture("cpp", "hpp");
+      await withBatch3Fixture("cg-cpp-header-call-goto-", sources, async (fixture) => {
+        const index = await buildProjectIndex(fixture.root, { cache: "off" });
+        await expectGoto(fixture, index, call, prototype);
+        for (const overload of otherCallables) await expectGoto(fixture, index, overload.call, overload.prototype);
+        await expectGoto(fixture, index, decoyUse, decoy);
+      });
     });
 
     it("uses default arguments from a C++ declaration separate from its definition", async () => {

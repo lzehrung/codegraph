@@ -1273,20 +1273,6 @@
       "reason": "Not read by a detailed-graph unit: findReferences candidate discovery."
     },
     {
-      "file": "src/indexer/navigation.ts",
-      "kind": "module-scan",
-      "site": "for (const moduleEntry of index.byFile.values()) {",
-      "key": "family:cfamily",
-      "reason": "Runs only while cIncludedBy fills its table with recording suspended; the accessor records the cfamily language key on every read."
-    },
-    {
-      "file": "src/indexer/navigation.ts",
-      "kind": "per-index-cache",
-      "site": "const cIncludedByCache = new WeakMap<ProjectIndex, Map<string, readonly string[]>>();",
-      "key": "family:cfamily",
-      "reason": "cIncludedBy records the cfamily language key on every read and fills the table with recording suspended."
-    },
-    {
       "file": "src/indexer/parsed-cache.ts",
       "kind": "file-system",
       "site": "source = await fsp.readFile(file, \"utf8\");",

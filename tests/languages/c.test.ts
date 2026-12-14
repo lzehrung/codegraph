@@ -947,6 +947,13 @@ describe("C function redeclarations", () => {
       });
       expect(nestedGoto.status).toBe("ok");
       if (nestedGoto.status === "ok") expect(nestedGoto.definition.file).toBe(definitionFile);
+      const graph = await buildSymbolGraphDetailed(index);
+      expect(
+        graph.edges
+          .filter((edge) => edge.label === "calls" && edge.site?.file === nestedFile)
+          .map((edge) => graph.nodes.get(edge.to)?.file),
+      ).toEqual([definitionFile]);
+
       for (const [target, expectedLines] of [
         [definitionFile, [2]],
         [decoyFile, []],
@@ -960,6 +967,32 @@ describe("C function redeclarations", () => {
             .map((reference) => reference.range.start.line),
         ).toEqual(expectedLines);
       }
+    } finally {
+      await rm(root, { recursive: true, force: true });
+    }
+  });
+
+  it("keeps C references unchanged for a definition that includes a C++-parsed header", async () => {
+    const root = await mkdtemp(path.join(os.tmpdir(), "cg-c-cpp-header-references-"));
+    try {
+      const file = normalizePath(path.join(root, "api.c"));
+      await Promise.all([
+        writeFile(path.join(root, "api.hpp"), "int area(int width);\n", "utf8"),
+        writeFile(
+          file,
+          '#include "api.hpp"\nint area(int width) { return width; }\nint use(void) { return area(1); }\n',
+          "utf8",
+        ),
+        writeFile(path.join(root, "client.c"), '#include "api.hpp"\nint client(void) { return area(2); }\n', "utf8"),
+      ]);
+      const index = await buildProjectIndex(root, { cache: "off" });
+      const refs = await findReferences(index, { file, line: 2, column: 5 });
+      if (refs.status !== "ok") throw new Error("Expected references to the C definition");
+      expect(refs.referenceCoverage).toEqual({ scope: "indexed_candidates", state: "complete" });
+      expect(refs.references.map((ref) => [path.basename(ref.file), ref.range.start.line])).toEqual([
+        ["api.c", 2],
+        ["api.c", 3],
+      ]);
     } finally {
       await rm(root, { recursive: true, force: true });
     }
