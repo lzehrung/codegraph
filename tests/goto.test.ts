@@ -2384,6 +2384,32 @@ describe("Go to Definition", () => {
       }
     });
 
+    it("leaves a call through a module that two files declare unresolved, and binds a module with one declarer", async () => {
+      const root = await fsp.mkdtemp(path.join(os.tmpdir(), "cg-cpp-module-goto-"));
+      try {
+        const alpha = path.join(root, "alpha.cpp").replace(/\\/g, "/");
+        const beta = path.join(root, "beta.cpp").replace(/\\/g, "/");
+        const decoy = path.join(root, "decoy.cpp").replace(/\\/g, "/");
+        const main = path.join(root, "main.cpp").replace(/\\/g, "/");
+        await fsp.writeFile(alpha, "export module shared;\nexport int greet() { return 1; }\n", "utf8");
+        await fsp.writeFile(beta, "export module shared;\nexport int greet() { return 2; }\n", "utf8");
+        await fsp.writeFile(decoy, "export module other;\nexport int greet() { return 3; }\n", "utf8");
+        await fsp.writeFile(main, "import shared;\nint use() { return greet(); }\n", "utf8");
+        const column = "int use() { return greet(); }".indexOf("greet") + 1;
+
+        // `import shared;` binds neither declarer, so the call may reach either `greet`, and the decoy's never.
+        const ambiguous = await createTestIndexFromFiles(root, [alpha, beta, decoy, main]);
+        expect((await goToDefinition(ambiguous, { file: main, line: 2, column })).status).toBe("not_found");
+
+        // With the second declarer deleted, the same import binds the one that is left.
+        await fsp.rm(beta);
+        const bound = await createTestIndexFromFiles(root, [alpha, decoy, main]);
+        await testGoToDefinition(bound, main, 2, column, alpha, 2);
+      } finally {
+        await fsp.rm(root, { recursive: true, force: true });
+      }
+    });
+
     it("resolves each C++ overload declaration name to its own callable", async () => {
       const root = await fsp.mkdtemp(path.join(os.tmpdir(), "cg-cpp-overload-decl-goto-"));
       try {

@@ -4,6 +4,7 @@ import os from "node:os";
 import path from "node:path";
 import { describe, expect, it } from "vitest";
 import { createAgentSession } from "../../src/agent/session.js";
+import { previewRenameInSnapshot } from "../../src/agent/rename-preview.js";
 import { listCandidateTestFiles } from "../../src/impact/context.js";
 import { collectImpactContext } from "../../src/impact/index.js";
 import { normalizePath } from "../../src/util/paths.js";
@@ -31,6 +32,7 @@ import {
   goToDefinitionById,
   listSymbols,
   queryWorkspaceSymbols,
+  symbolId,
 } from "../../src/index.js";
 import { createTestIndexFromFiles } from "../test-utils.js";
 import { fileIdentityKey } from "../../src/util/paths.js";
@@ -1823,6 +1825,48 @@ describe("C++20 modules", () => {
       const fromMain = index.graph.edges.filter((edge) => fileIdentityKey(edge.from) === fileIdentityKey(importing));
 
       expect(fromMain.map((edge) => edge.to)).toEqual([{ type: "external", name: "shared" }]);
+    } finally {
+      await fs.rm(root, { recursive: true, force: true });
+    }
+  });
+
+  it("reports the rename of a declaration of a module declared in two files unsafe, and a decoy's safe", async () => {
+    const root = await fs.mkdtemp(path.join(os.tmpdir(), "cg-cpp-modules-split-rename-"));
+    try {
+      const sources: Record<string, string> = {
+        "alpha.cpp": "export module shared;\nexport int greet() { return 1; }\n",
+        "beta.cpp": "export module shared;\nexport int greet() { return 2; }\n",
+        "decoy.cpp": "export module other;\nexport int greet() { return 3; }\n",
+        "main.cpp": "import shared;\nint use() { return greet(); }\n",
+      };
+      for (const [name, text] of Object.entries(sources)) await fs.writeFile(path.join(root, name), text, "utf8");
+      const snapshot = await createAgentSession({ root, buildOptions: { cache: "memory" } }).loadProject();
+      const column = "export int greet() { return 1; }".indexOf("greet") + 1;
+
+      const rename = async (name: string) => {
+        const found = await findReferences(snapshot.index, { file: path.join(root, name), line: 2, column });
+        if (found.status !== "ok") throw new Error(`${name}: ${found.reason}`);
+        const preview = await previewRenameInSnapshot(snapshot, {
+          root,
+          handle: symbolId(found.definition),
+          newName: "repaint",
+        });
+        return {
+          safe: preview.safe,
+          edits: preview.edits.map((edit) => edit.file),
+          unsafe: preview.unsafeSites.map((site) => `${site.reason}: ${site.provenance.reason}`),
+        };
+      };
+
+      // The call in `main.cpp` may reach either declaration, so the preview cannot prove a rename of one is complete.
+      for (const name of ["alpha.cpp", "beta.cpp"]) {
+        expect(await rename(name), name).toEqual({
+          safe: false,
+          edits: [name],
+          unsafe: ["unresolved_reference: Reference coverage is partial (unresolved_import)."],
+        });
+      }
+      expect(await rename("decoy.cpp")).toEqual({ safe: true, edits: ["decoy.cpp"], unsafe: [] });
     } finally {
       await fs.rm(root, { recursive: true, force: true });
     }

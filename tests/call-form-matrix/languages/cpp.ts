@@ -205,6 +205,29 @@ export const cppCells: MatrixCell[] = [
     },
   },
   {
+    id: "cpp/ambiguous-imported-module-export",
+    language: "cpp",
+    callForm: "imported-alias",
+    files: {
+      "alpha.cppm": ["export module shapes;", "export int area() { return 1; }", ""].join("\n"),
+      "beta.cppm": ["export module shapes;", "export int area() { return 2; }", ""].join("\n"),
+      "other.cppm": ["export module other;", "export int area() { return -1; }", ""].join("\n"),
+      "use.cpp": ["import shapes;", "int probe() {", "  return area();", "}", ""].join("\n"),
+    },
+    use: { file: "use.cpp", line: 3, token: "area" },
+    // Two files declare `shapes`, so `import shapes;` binds neither and the call may reach either `area`.
+    expected: "not_found",
+    decoy: { file: "alpha.cppm", line: 2, token: "area" },
+    decoyKind: "callable",
+    decoyAmbiguous: true,
+    edge: { label: "calls", fromFile: "use.cpp", fromName: "probe" },
+    // Neither declarer of `shapes`, nor the unrelated module with the same function name, receives the call.
+    extraEdges: [
+      { label: "calls", fromFile: "use.cpp", fromName: "probe", toFile: "beta.cppm", toName: "area", absent: true },
+      { label: "calls", fromFile: "use.cpp", fromName: "probe", toFile: "other.cppm", toName: "area", absent: true },
+    ],
+  },
+  {
     id: "cpp/overload-arity",
     language: "cpp",
     callForm: "overload-arity",

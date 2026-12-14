@@ -1498,16 +1498,21 @@ describe("warm module-cache builds never reuse import bindings resolved against 
           await reopenedList(root, options, scoped);
           const answers = await answersEqualCold(root, options, ALL);
 
-          // The call is ambiguous between alpha.cpp and beta.cpp: no target, no edge, no claimed reference.
+          // The call is ambiguous between alpha.cpp and beta.cpp: no target, no edge, no claimed reference. Neither
+          // declaration proves it is not the call's target, so their references are partial and a rename is unsafe.
           expect(answers.gotos).toEqual(["not_found"]);
           expect(answers.calls).toEqual([]);
           expect(answers.uses).toEqual([]);
           const [alphaReferences, decoyReferences] = answers.references;
-          expect(alphaReferences).toEqual(expect.objectContaining({ sites: ["alpha.cpp:2:12"] }));
+          expect(alphaReferences).toEqual({ coverage: "partial", sites: ["alpha.cpp:2:12"] });
           // The decoy keeps only its own declaration, and no rename of either declaration edits the other.
           expect(decoyReferences).toEqual({ coverage: "complete", sites: ["decoy.cpp:2:12"] });
           const [alphaRename, decoyRename] = answers.renames;
-          expect(alphaRename).toEqual(expect.objectContaining({ sites: ["alpha.cpp:2:12"] }));
+          expect(alphaRename).toEqual({
+            safe: false,
+            sites: ["alpha.cpp:2:12"],
+            warnings: ["unresolved_reference:alpha.cpp:2:12"],
+          });
           expect(decoyRename).toEqual({ safe: true, sites: ["decoy.cpp:2:12"], warnings: [] });
         } finally {
           closeDiskCacheDatabase(root, options);

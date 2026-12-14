@@ -1,0 +1,1 @@
+Add a C++ reference hook that names the files whose `import` of a module declared in several files binds nothing, which makes the reference coverage of the unit's exported declarations partial.

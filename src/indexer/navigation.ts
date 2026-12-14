@@ -2296,7 +2296,12 @@ async function findReferencesInternal(
   if (ownerRules?.contractOwners) {
     strategyUnavailableFiles.push(...(await inheritedContractImplementationFiles(index, definition, ownerRules)));
   }
-  const unboundImportFiles = await referenceRules.unboundImportFiles?.(index, definition, candidateFiles);
+  const unboundImportFiles = await referenceRules.unboundImportFiles?.(
+    index,
+    definition,
+    candidateFiles,
+    equivalentDefinitions,
+  );
   const referenceCoverage = buildIndexedCandidateCoverage({
     index,
     def: definition,

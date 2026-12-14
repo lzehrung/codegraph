@@ -212,14 +212,18 @@ export type ReferenceHooks = Readonly<{
    */
   scopedStylesheetNames?: true;
   /**
-   * The candidate files holding an import that spells the definition's own qualified name while the shared import rule
-   * binds it to nothing. A use that import names cannot be proven, so each file makes coverage partial with
-   * `unresolved_import`.
+   * The files holding an import that the shared import rule binds to nothing while it spells what the definition
+   * answers to: its own qualified name (PHP), or the module its file declares (C++ names a module that several files
+   * declare). A use that import names cannot be proven, so each file makes coverage partial with `unresolved_import`.
+   * `candidateFiles` is the scan's candidate list, which holds an importer that links a file; a language whose unbound
+   * import links none reads the importers from the index instead. `equivalentDefinitions` are the declarations that
+   * answer to the same name (a prototype beside its definition), which a reference to any of them also names.
    */
   unboundImportFiles?: (
     index: ProjectIndex,
     definition: SymbolDef,
     candidateFiles: readonly FileId[],
+    equivalentDefinitions: readonly SymbolDef[],
   ) => Promise<readonly FileId[]>;
   equivalentDefinitions?: (context: ReferencePlanContext) => Promise<readonly SymbolDef[] | undefined>;
   candidateFiles?: (context: ReferencePlanContext) => Promise<readonly FileId[] | undefined>;

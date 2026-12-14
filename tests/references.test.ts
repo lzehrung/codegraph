@@ -4299,6 +4299,48 @@ describe("Find References", () => {
       expectReferenceAt(result, namespaceFile, 4);
       expectReferenceAt(result, usageFile, 4);
     });
+
+    it("reports the references of a module that two files declare as partial, and of a static function or another module as complete", async () => {
+      const root = await fsp.mkdtemp(path.join(os.tmpdir(), "cg-cpp-module-refs-"));
+      try {
+        const sources: Record<string, string> = {
+          "alpha.cpp": "export module shared;\nexport int greet() { return 1; }\nstatic int helper() { return 3; }\n",
+          "beta.cpp": "export module shared;\nexport int greet() { return 2; }\n",
+          "decoy.cpp": "export module other;\nexport int greet() { return 4; }\n",
+          "main.cpp": "import shared;\nint use() { return greet(); }\n",
+        };
+        const paths: Record<string, string> = {};
+        for (const [name, text] of Object.entries(sources)) {
+          paths[name] = path.join(root, name).replace(/\\/g, "/");
+          await fsp.writeFile(paths[name], text, "utf8");
+        }
+        const index = await createTestIndexFromFiles(root, Object.values(paths));
+        const coverageOf = async (name: string, line: number, token: string) => {
+          const result = await indexer.findReferences(index, {
+            file: paths[name]!,
+            line,
+            column: sources[name]!.split("\n")[line - 1]!.indexOf(token) + 1,
+          });
+          if (result.status !== "ok") throw new Error(`${name}:${line} ${token}: ${result.reason}`);
+          return {
+            state: result.referenceCoverage.state,
+            reasons: result.referenceCoverage.reasons ?? [],
+            affected: (result.referenceCoverage.affectedFiles ?? []).map((file) => path.basename(file)),
+          };
+        };
+
+        // Neither declaration proves the call in `main.cpp` is not its own, so both are partial and name the importer.
+        const unproven = { state: "partial", reasons: ["unresolved_import"], affected: ["main.cpp"] };
+        expect(await coverageOf("alpha.cpp", 2, "greet")).toEqual(unproven);
+        expect(await coverageOf("beta.cpp", 2, "greet")).toEqual(unproven);
+        // A static function cannot be imported, and the decoy's module is not the one `main.cpp` imports.
+        const complete = { state: "complete", reasons: [], affected: [] };
+        expect(await coverageOf("alpha.cpp", 3, "helper")).toEqual(complete);
+        expect(await coverageOf("decoy.cpp", 2, "greet")).toEqual(complete);
+      } finally {
+        await fsp.rm(root, { recursive: true, force: true });
+      }
+    });
   });
 
   describe("Kotlin", () => {
