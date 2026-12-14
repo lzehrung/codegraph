@@ -30,7 +30,7 @@ This page lists the cache that each CLI command, MCP tool, and library entry poi
 - The CLI uses Git's change detection for tracked files and hashes files that have no Git signature by default.
 - `--cache-strict` and `--cache-verify` do not validate entries with `off`. `graph --cache-verify` still selects the index build path.
 - Disk mode keeps module rows, the search store, and duplicate units in SQLite through `node:sqlite`, which needs the Node.js version in [Installation](./installation.md#requirements). Without it, the run warns once and does not use those files.
-- A cache changes speed, not results: cold, `memory`, and `disk` builds give the same output in the same order ([How it works](./how-it-works.md#cache-and-session-behavior)).
+- Cold, `memory`, and `disk` builds normally give the same output in the same order. See [Library entry points](#library-entry-points) for an explicit file-list limitation.
 
 ## Cache location
 
@@ -159,6 +159,7 @@ All tools of one server share its session. The session uses `disk` by default an
 
 - `buildProjectIndex` lists the project on every call and checks module row keys. It never serves the project snapshot.
 - `buildProjectIndexIncremental` uses the manifest only with `disk`. `off` and `memory` run a full build; `memory` reuses rows that the process holds.
+- With `disk`, `buildProjectIndexFromFiles` can keep an unresolved file edge after an import target is renamed back if the list contains the importer but omits the target. Include the returned target in the list or use `cache: "off"`.
 - A current-state query with an exact source list indexes only that list, even if it is empty. It does not read or update the shared project index. Path imports can point to files outside the list, but navigation to an unindexed declaration can return `not_found`. Links based on indexed declarations, such as SQL table references and AngularJS dependency injection, see only the listed declarations.
 - When a path-only freshness poll uses the disk index to check a saved file list, it does not validate ignore rules. The first index load, including a load after `listFiles()`, checks current ignore rules.
 - `useBloomFilters: false` (library only) builds and stores no Bloom filters.

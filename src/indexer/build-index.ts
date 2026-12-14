@@ -782,9 +782,25 @@ async function fileListRowsToRetire(
 }
 
 /** The files among `files` that no longer exist. */
-async function findMissingFiles(files: readonly string[], concurrency: number): Promise<Set<string>> {
-  const existence = await probePathExistence(files, concurrency);
-  return new Set(files.filter((file) => !existence.get(file)));
+async function findMissingFiles(
+  files: readonly string[],
+  concurrency: number,
+  knownExistence?: ReadonlyMap<string, boolean>,
+): Promise<Set<string>> {
+  const unprobed = knownExistence?.size
+    ? files.filter((file) => {
+        // path-identity: spelling -- Reuse only a probe of the same manifest spelling.
+        return !knownExistence.has(file);
+      })
+    : files;
+  const existence = await probePathExistence(unprobed, concurrency);
+  return new Set(
+    files.filter((file) => {
+      // path-identity: spelling -- Manifest paths retain their exact spelling for existence probes.
+      const known = knownExistence?.get(file);
+      return !(known ?? existence.get(file));
+    }),
+  );
 }
 
 /** Retires proven-missing rows when a manifest, not a row listing, supplied the deletion candidates. */
@@ -1629,7 +1645,7 @@ type FullDiscoveryBuildHelpers = Pick<
 type FullDiscoveryBuildOptions = BuildOptions & Pick<IncrementalBuildOptions, "additionalFiles">;
 
 /**
- * Cached modules to extract again because something they depend on changed.
+ * Cached modules and file edges to rebuild because something they depend on changed.
  * A cached module is keyed by its own content, but its import bindings depend on other files.
  * A module is stale when:
  * - it changed;
@@ -1662,6 +1678,8 @@ async function collectStaleCachedModules(args: {
   /** Current signature of every file in the build. */
   signatures: ReadonlyMap<string, FileSignature>;
   manifestFiles: Record<string, ManifestFileEntry> | null;
+  cachedGraphEntries: ReadonlyMap<string, ManifestFileEntry> | undefined;
+  edgeTargetExistence: ReadonlyMap<string, boolean> | undefined;
   manifest: IndexManifest | null;
   projectRoot: string;
   workspaceConfig: WorkspaceConfig | undefined;
@@ -1676,8 +1694,29 @@ async function collectStaleCachedModules(args: {
   confinedRoot?: string | undefined;
   trustedSources?: ReadonlyMap<string, string> | undefined;
 }): Promise<{ stale: Set<string>; deletedFiles: string[]; provenMissing: string[] }> {
-  const { cachedModules, manifestFiles } = args;
-  if (!cachedModules.size && !args.canRetireDeletedFiles) {
+  const { cachedModules, manifestFiles, cachedGraphEntries } = args;
+  let hasCachedInputs = !!cachedModules.size;
+  if (!hasCachedInputs && manifestFiles && cachedGraphEntries?.size) {
+    // Without a module hit, only a listed addition can invalidate a still-reusable file edge.
+    let hasAddition = false;
+    let hasReusableEdges = false;
+    for (const [file, signature] of args.signatures) {
+      hasAddition ||= !Object.hasOwn(manifestFiles, file);
+      if (!hasReusableEdges) {
+        // path-identity: spelling -- Only this listed spelling can reuse the entry during edge collection.
+        const entry = cachedGraphEntries.get(file);
+        const recordsSpecifiers = entry?.edges.length || entry?.declarationSpecifiers?.length;
+        if (recordsSpecifiers) {
+          hasReusableEdges = manifestFileSignatureMatches(entry, signature, args.opts?.cacheStrict);
+        }
+      }
+      if (hasAddition && hasReusableEdges) {
+        hasCachedInputs = true;
+        break;
+      }
+    }
+  }
+  if (!hasCachedInputs && !args.canRetireDeletedFiles) {
     return { stale: new Set<string>(), deletedFiles: [], provenMissing: [] };
   }
   const deletedState = manifestFiles
@@ -1691,7 +1730,7 @@ async function collectStaleCachedModules(args: {
       });
   const deletedRows = deletedState?.deleted ?? [];
   const deletedFiles = deletedRows.map(({ file }) => file);
-  if (!cachedModules.size) return { stale: new Set<string>(), deletedFiles, provenMissing: [] };
+  if (!hasCachedInputs) return { stale: new Set<string>(), deletedFiles, provenMissing: [] };
   const { importers: stale, missingTargets } = await cachedModulesWithMissingTargets(
     cachedModules,
     args.concurrency,
@@ -1790,7 +1829,7 @@ async function collectStaleCachedModules(args: {
     // file list omits files without retiring them, so only its missing files are deleted.
     const deleted = args.canRetireDeletedFiles
       ? new Set(missingFromBuild)
-      : await findMissingFiles(missingFromBuild, args.concurrency);
+      : await findMissingFiles(missingFromBuild, args.concurrency, args.edgeTargetExistence);
     if (deleted.size) markImportersOfDeletedTargets(deleted);
     if (!args.canRetireDeletedFiles) {
       for (const file of deleted) provenMissing.add(file);
@@ -1816,11 +1855,23 @@ async function collectStaleCachedModules(args: {
         resolutionInputs,
         args.cargoManifests,
       );
-      const candidates = [...collectSpecifierEdgeCandidates(manifestFiles, true)].filter(
-        (file) => cachedModules.has(file) && !stale.has(file),
-      );
-      const changedResolution = await mapLimit(candidates, args.concurrency, async (candidate) =>
-        specifierResolutionChanged(
+      const mixesAdditionsWithChanges = added.length && added.length !== resolutionInputs.length;
+      const additionsResolution = mixesAdditionsWithChanges
+        ? addedResolutionByLanguage(args.projectRoot, added, args.cargoManifests)
+        : addedResolutionForLanguage;
+      const candidates = [...collectSpecifierEdgeCandidates(manifestFiles, true)].filter((file) => {
+        if (stale.has(file)) return false;
+        if (cachedModules.has(file)) return true;
+        // Without a module row, recheck reusable manifest edges only for paths added to the manifest's scope.
+        if (!added.length) return false;
+        // path-identity: spelling -- The edge collector reuses the manifest entry under this exact path.
+        if (!cachedGraphEntries?.has(file)) return false;
+        // path-identity: spelling -- Signatures use the current file list's spellings.
+        return args.signatures.has(file);
+      });
+      const changedResolution = await mapLimit(candidates, args.concurrency, async (candidate) => {
+        const checkOnlyAdditions = mixesAdditionsWithChanges && !cachedModules.has(candidate);
+        return specifierResolutionChanged(
           candidate,
           manifestFiles[candidate]!,
           args.projectRoot,
@@ -1828,11 +1879,11 @@ async function collectStaleCachedModules(args: {
           args.graphOptions,
           args.opts?.languageExtensions,
           args.loadMatchPathForFile,
-          resolutionInputs,
-          addedResolutionForLanguage,
+          checkOnlyAdditions ? added : resolutionInputs,
+          checkOnlyAdditions ? additionsResolution : addedResolutionForLanguage,
           loadTsconfigPaths,
-        ),
-      );
+        );
+      });
       candidates.forEach((candidate, index) => {
         if (changedResolution[index]) stale.add(candidate);
       });
@@ -1845,10 +1896,7 @@ async function collectStaleCachedModules(args: {
         const importersWithoutEdges = await importersOfAddedFilesWithoutEdges({
           importers: cachedImporters,
           addedFiles: added,
-          addedResolutionForLanguage:
-            resolutionInputs.length === added.length
-              ? addedResolutionForLanguage
-              : addedResolutionByLanguage(args.projectRoot, added, args.cargoManifests),
+          addedResolutionForLanguage: additionsResolution,
           loadTsconfigPaths,
           languageExtensions: args.opts?.languageExtensions,
           concurrency: args.concurrency,
@@ -2496,6 +2544,7 @@ async function buildIndexFromFileListInProbeCache(
   }
   const edgeProbeConcurrency = buildConcurrency(opts);
   const staleCachedEdgeFiles = new Set<string>();
+  let knownEdgeTargetExistence: ReadonlyMap<string, boolean> | undefined;
   if (manifest && !rebuildResolvedModules) {
     const edgeTargetPaths: string[] = [];
     for (const entry of Object.values(manifestFiles)) {
@@ -2504,6 +2553,7 @@ async function buildIndexFromFileListInProbeCache(
       }
     }
     const edgeTargetExistence = await probePathExistence(edgeTargetPaths, edgeProbeConcurrency);
+    knownEdgeTargetExistence = edgeTargetExistence;
     for (const [file, entry] of Object.entries(manifestFiles)) {
       if (entry.edges.some((edge) => edge.to.type === "file" && !edgeTargetExistence.get(edge.to.path))) {
         staleCachedEdgeFiles.add(file);
@@ -2867,6 +2917,8 @@ async function buildIndexFromFileListInProbeCache(
         ),
         cargoManifests: resolverEnvironment?.cargoManifests,
         manifestFiles: manifest ? manifestFiles : null,
+        cachedGraphEntries,
+        edgeTargetExistence: knownEdgeTargetExistence,
         manifest,
         projectRoot,
         workspaceConfig,
@@ -2930,8 +2982,8 @@ async function buildIndexFromFileListInProbeCache(
       }
       for (const file of staleCachedModules) {
         const probe = cacheProbes.get(file);
-        if (probe && !("error" in probe)) {
-          if (probe.mod && readsSyntaxTree(supportForFileWithoutHeaderSample(file, opts?.languageExtensions)?.id)) {
+        if (probe && !("error" in probe) && probe.mod) {
+          if (readsSyntaxTree(supportForFileWithoutHeaderSample(file, opts?.languageExtensions)?.id)) {
             lateProjectFactMisses.push(file);
           }
           cacheProbes.set(file, { ...probe, mod: null });

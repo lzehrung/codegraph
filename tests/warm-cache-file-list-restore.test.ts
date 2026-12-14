@@ -269,6 +269,89 @@ describe("a directory import after its target is deleted and restored", () => {
     },
   );
 
+  it.each(MATRIX)(
+    "keeps file edges current across repeated lists after a rename back ($mode cache, Git $git)",
+    async ({ mode, git }) => {
+      const fixture = await createFixture(FILES_WITH_PACKAGE, { mode, git });
+      const { root, options } = fixture;
+      const target = path.join(root, TARGET.file);
+      const moved = "pkg/moved.ts";
+      const all = [...ALL, PACKAGE_FILE];
+      const withoutTarget = [...WITHOUT_TARGET, PACKAGE_FILE];
+      const withMovedTarget = [...withoutTarget, moved];
+      const present = { ...PRESENT, detail: true };
+      const absent = { ...ABSENT, detail: true };
+      const movedProbe = { ...absent, declarations: [DECOY, { ...TARGET, file: moved }] };
+      const editedProbe = { ...present, declarations: [{ ...TARGET, token: "greetOther" }, DECOY] };
+      const restore = () => writeFiles(root, { [TARGET.file]: FILES["pkg/index.ts"] });
+      const checkProject = async (label: string, probe: ProbeSites, build = buildProjectIndexIncremental) => {
+        reopen(fixture);
+        const cold = await buildProjectIndex(root, { ...SETTINGS, cache: "off" });
+        return checkAnswers(root, label, await build(root, options), cold, probe);
+      };
+      const checkLists = async (label: string, files: readonly string[], probe: ProbeSites) => {
+        await checkList(fixture, `${label}:list-1`, files, probe);
+        return (await checkList(fixture, `${label}:list-2`, files, probe)).answers;
+      };
+
+      await checkProject("seed-whole", present, buildProjectIndex);
+      await fsp.rm(target);
+      await checkLists("delete", withoutTarget, absent);
+      await restore();
+      await checkProject("restore:incremental-first", present);
+
+      await fsp.rm(target);
+      await checkLists("delete2", withoutTarget, absent);
+      await restore();
+      await checkList(fixture, "restore2:list", all, present);
+      await checkProject("restore2:incremental", present);
+
+      await writeFiles(root, { [TARGET.file]: "export function greetOther() { return 1; }\n" });
+      await checkLists("edit", all, editedProbe);
+      await checkProject("edit:incremental", editedProbe);
+      await restore();
+      await checkList(fixture, "edit-restore:list", all, present);
+      await checkProject("edit-restore:incremental", present);
+
+      await moveFile(root, TARGET.file, moved);
+      expectTargetMissing(await checkLists("rename", withMovedTarget, movedProbe), "rename:list-2");
+      await checkProject("rename:incremental", movedProbe);
+      await moveFile(root, moved, TARGET.file);
+      const renamedBack = await checkLists("rename-back", all, present);
+      expectTargetBound(renamedBack, "rename-back:list-2");
+      expect(renamedBack.renames).toEqual([
+        { safe: true, sites: ["pkg/index.ts:1:17", "src/main.ts:1:10", "src/main.ts:2:32"], warnings: [] },
+        { safe: true, sites: ["decoy/index.ts:1:17"], warnings: [] },
+      ]);
+      await checkProject("rename-back:incremental", present);
+
+      await moveFile(root, TARGET.file, moved);
+      await checkLists("rename2", withMovedTarget, movedProbe);
+      await moveFile(root, moved, TARGET.file);
+      await checkProject("rename2-back:incremental-first", present);
+      await checkProject("final:whole", present, buildProjectIndex);
+    },
+  );
+
+  it("rechecks manifest rename-back edges in a two-file list with no module rows", async () => {
+    const fixture = await createFixture(FILES_WITH_PACKAGE, { mode: "disk reopened", git: true });
+    const { root, options } = fixture;
+    const moved = "pkg/moved.ts";
+    const scoped = [USE.file, TARGET.file];
+    await buildProjectIndex(root, options);
+    await moveFile(root, TARGET.file, moved);
+    reopen(fixture);
+    await buildProjectIndexIncremental(root, options);
+    await moveFile(root, moved, TARGET.file);
+    // Keep the manifest from the update, but leave neither file in the list with a module row.
+    expect(buildCache.removeModulesFromCache(root, absolute(fixture, scoped), options)).toBe(true);
+
+    const probe = { ...PRESENT, declarations: [TARGET] };
+    const { answers } = await checkList(fixture, "rename-back:scoped", scoped, probe);
+    expect(answers.gotos).toEqual(["pkg/index.ts:1:17"]);
+    expect(answers.calls).toEqual(["src/main.ts:use -> pkg/index.ts:greet @src/main.ts:2:32"]);
+  });
+
   it("protects a reopened snapshot row whose key predates the current resolver fingerprint", async () => {
     const fixture = await createFixture(FILES_WITH_PACKAGE, { mode: "disk reopened", git: true });
     const { root, options } = fixture;
@@ -791,6 +874,31 @@ describe("a restored declaration binds its importers like a cold build, in every
       expectAbsent(movedAnswers, "moved away", language.movedGoto ?? language.absentGoto);
       await moveFile(fixture.root, language.away, language.target);
       expectPresent((await checkList(fixture, "moved back", all, present)).answers, "moved back");
+    },
+  );
+
+  it.each(LANGUAGE_CASES.filter(({ name }) => ["Go", "Python", "Rust"].includes(name)))(
+    "$name keeps manifest rename-back edges current across two read-only lists",
+    async ({ files, target, away, uses, declarations, newName, presentGoto }) => {
+      const fixture = await createFixture(files, { mode: "disk reopened", git: true });
+      const { root, options } = fixture;
+      const all = Object.keys(files).sort();
+      const probe = { uses, declarations, rename: true, newName, detail: true };
+
+      await buildProjectIndex(root, options);
+      await moveFile(root, target, away);
+      reopen(fixture);
+      await buildProjectIndexIncremental(root, options);
+      await moveFile(root, away, target);
+
+      for (const attempt of [1, 2]) {
+        const label = `rename-back:list-${attempt}`;
+        const { answers } = await checkList(fixture, label, all, probe);
+        expect(answers.gotos, label).toEqual([presentGoto]);
+        expect(answers.references[1], label).toMatchObject({
+          sites: [expect.stringContaining(`${declarations[1].file}:`)],
+        });
+      }
     },
   );
 });
