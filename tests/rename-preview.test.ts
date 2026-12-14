@@ -46,6 +46,11 @@ import {
   JAVA_BATCH5_SOURCES,
 } from "./helpers/csharp-java-batch5-fixture.js";
 import { BATCH6_RENAME_ROWS, CSHARP_RENAME_BOUNDARY_SOURCES } from "./helpers/csharp-java-swift-batch6-fixture.js";
+import {
+  headerCallableFixture,
+  namespaceHeaderCallableSites,
+  namespaceHeaderCallableSources,
+} from "./helpers/header-callable-fixture.js";
 
 async function renameFixture() {
   const root = await mkTmpDir("cg-rename-preview-");
@@ -3389,6 +3394,61 @@ describe("rename preview", () => {
         return ["Patterns.java", position.line, position.column];
       }),
     );
+  });
+
+  it("renames the qualified C++ call that comes through an include, without touching unqualified overloads", async () => {
+    const { sources, otherCallables } = headerCallableFixture("cpp", "hpp");
+    const qualified = otherCallables[1]!;
+    const result = await renameInFixture(
+      sources,
+      { file: qualified.definition.file, name: "geom::area", ...placeOf(sources, qualified.definition) },
+      "renamedArea",
+    );
+    expect(editSites(result)).toEqual(
+      [qualified.call, qualified.definition, qualified.prototype].map((site) => {
+        const at = placeOf(sources, site);
+        return [site.file, at.line, at.column];
+      }),
+    );
+  });
+
+  it("renames a namespaced free function's inline and using sites in its header", async () => {
+    const sites = namespaceHeaderCallableSites;
+    const sources = namespaceHeaderCallableSources;
+    for (const [target, name] of [
+      [sites.definition, "impl::make"],
+      [sites.prototype, "api::make"],
+    ] as const) {
+      const result = await renameInFixture(
+        sources,
+        { file: target.file, name, ...placeOf(sources, target) },
+        "renamedMake",
+      );
+      expect(result.safe).toBe(true);
+      expect(editSites(result)).toEqual(
+        Object.values(sites).map((site) => {
+          const at = placeOf(sources, site);
+          return [site.file, at.line, at.column];
+        }),
+      );
+    }
+  });
+
+  it("keeps rename unsafe across a C-parsed header included by C++", async () => {
+    const { sources, prototype, definition } = headerCallableFixture("cpp", "h");
+    for (const [target, expectedReason] of [
+      [definition, "unresolved_reference"],
+      [prototype, "unsupported_syntax"],
+    ] as const) {
+      const result = await renameInFixture(
+        sources,
+        { file: target.file, line: target.line, name: "area" },
+        "renamedArea",
+      );
+      expect(result.safe).toBe(false);
+      expect(result.unsafeSites.map(({ reason }) => reason)).toContain(expectedReason);
+      expect(result.edits.some((edit) => edit.file === "local.cpp")).toBe(false);
+    }
   });
 });
 

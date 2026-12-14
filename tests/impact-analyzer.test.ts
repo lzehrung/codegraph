@@ -23,6 +23,7 @@ import type { FileChange, ImpactItem } from "../src/impact/types.js";
 import { goToSqlDefinition } from "../src/languages/sql/navigation.js";
 import { createTestIndex } from "./test-utils.js";
 import { makeTestProjectIndex } from "./helpers/narrow.js";
+import { withBatch3Fixture } from "./helpers/csharp-java-batch3-fixture.js";
 
 describe("Reference lookup cache", () => {
   it("scopes cached references by ProjectIndex instance", async () => {
@@ -392,6 +393,52 @@ describe("Impact Analyzer Edge Cases", () => {
         }
       },
     );
+
+    it("uses the included C++ header's default argument for a changed definition", async () => {
+      const sources = {
+        "api.hpp": "int helper(int a, int b = 0);\n",
+        "api.cpp": '#include "api.hpp"\nint helper(int a, int b) { return a + b; }\n',
+        "use.cpp": [
+          '#include "api.hpp"',
+          "int one() { return ::helper(1); }",
+          "int two() { return ::helper(1, 2); }",
+          "int shadow(int (*helper)(int)) { return helper(1); }",
+          "",
+        ].join("\n"),
+      };
+      await withBatch3Fixture("cg-impact-cpp-header-default-", sources, async ({ root }) => {
+        const index = await buildProjectIndex(root, { cache: "off" });
+        const result = await analyzeImpactFromDiff(root, index, {
+          provider: "raw",
+          diffText: [
+            "diff --git a/api.cpp b/api.cpp",
+            "--- a/api.cpp",
+            "+++ b/api.cpp",
+            "@@ -2,1 +2,1 @@",
+            "-int helper(int a) { return a; }",
+            "+int helper(int a, int b) { return a + b; }",
+            "",
+          ].join("\n"),
+          includeTests: true,
+        });
+        if ("files" in result) throw new Error("Expected full impact report");
+        const change = result.changedSymbols.find((symbol) => symbol.name === "helper");
+        expect(
+          change?.callCompatibility
+            ?.map((hint) => ({
+              file: hint.callsiteFile,
+              line: hint.callsiteRange.start.line,
+              status: hint.status,
+              count: hint.actual.argCount,
+              minArgs: hint.expected.minArgs,
+            }))
+            .sort((left, right) => left.line - right.line),
+        ).toEqual([
+          { file: "use.cpp", line: 2, status: "compatible", count: 1, minArgs: 1 },
+          { file: "use.cpp", line: 3, status: "compatible", count: 2, minArgs: 1 },
+        ]);
+      });
+    });
 
     it.each([
       {

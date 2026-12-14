@@ -14,7 +14,16 @@ import {
   withMemberSelectorFixture,
 } from "./helpers/member-selector-fixture.js";
 import { BATCH3_CASES } from "./helpers/header-parameter-fixture.js";
-import { eachIndexMode, withBatch3Fixture } from "./helpers/csharp-java-batch3-fixture.js";
+import {
+  eachIndexMode,
+  expectGoto,
+  expectReferences,
+  placeOf,
+  withBatch3Fixture,
+  type Place,
+  type Sources,
+} from "./helpers/csharp-java-batch3-fixture.js";
+import { headerCallableFixture, uncertainHeaderCallables } from "./helpers/header-callable-fixture.js";
 import {
   CSHARP_BATCH5_SOURCES,
   JAVA_BATCH5_SOURCES,
@@ -34,6 +43,9 @@ import fsp from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
 import { afterAll, describe, expect, it } from "vitest";
+import { previewRenameInSnapshot } from "../src/agent/rename-preview.js";
+import { createAgentSession, type AgentProjectSnapshot } from "../src/agent/session.js";
+import { workspaceSymbolsInSnapshot } from "../src/agent/workspace-symbols.js";
 import {
   buildProjectIndex,
   buildProjectIndexFromFiles,
@@ -126,7 +138,7 @@ import {
   csharpInstantiatedReceiverFixture,
   expectInstantiatedReceiverConsumers,
 } from "./helpers/csharp-instantiated-receiver-fixture.js";
-import { clearMemoryCache } from "../src/indexer/build-cache.js";
+import { clearMemoryCache, closeDiskCacheDatabase } from "../src/indexer/build-cache.js";
 import {
   CSHARP_NEARER_RECEIVER_CASES,
   csharpNearerReceiverFixture,
@@ -2377,6 +2389,180 @@ nativeDescribe("native semantic coverage", () => {
       ).toEqual(targetLine === 2 ? [6, 10] : [7, 11]);
     }
   });
+
+  async function previewHeaderCallableAt(snapshot: AgentProjectSnapshot, sources: Sources, target: Place) {
+    const at = placeOf(sources, target);
+    const { symbols } = await workspaceSymbolsInSnapshot(snapshot, { query: target.token });
+    const match = symbols.find(
+      ({ localName, location }) =>
+        localName === target.token &&
+        location.file === target.file &&
+        location.range.start.line === at.line &&
+        location.range.start.column === at.column,
+    );
+    if (!match) throw new Error(`Missing rename target ${target.file}:${at.line}:${at.column}`);
+    return await previewRenameInSnapshot(snapshot, { root: snapshot.root, handle: match.handle, newName: "renamed" });
+  }
+
+  const headerCallableCases = [
+    { language: "c", header: "h", phase: "cold", cache: "off" },
+    { language: "c", header: "h", phase: "warm memory", cache: "memory" },
+    { language: "c", header: "h", phase: "reopened disk", cache: "disk" },
+    { language: "cpp", header: "hpp", phase: "cold", cache: "off" },
+    { language: "cpp", header: "hpp", phase: "warm memory", cache: "memory" },
+    { language: "cpp", header: "hpp", phase: "reopened disk", cache: "disk" },
+  ] as const;
+  it.each(headerCallableCases)(
+    "keeps $language header callable references and rename edits together on $phase",
+    async ({ language, header, cache }) => {
+      const { sources, prototype, definition, call, control, controlUse, decoy, decoyUse, otherCallables } =
+        headerCallableFixture(language, header);
+      await withBatch3Fixture("cg-native-header-callable-", sources, async (fixture) => {
+        const { root } = fixture;
+        const buildOptions = { cache, threads: 1 } as const;
+        if (cache !== "off") {
+          await buildProjectIndex(root, buildOptions);
+          if (cache === "disk") {
+            clearMemoryCache();
+            closeDiskCacheDatabase(root, buildOptions);
+          }
+        }
+        const session = createAgentSession({ root, buildOptions });
+        try {
+          const snapshot = await session.loadProject();
+          if (cache === "memory") expect(snapshot.buildReport?.cache?.hits).toBe(Object.keys(sources).length);
+          if (cache === "disk") expect(snapshot.buildReport?.manifest?.reused).toBe(true);
+          const { index } = snapshot;
+          const expectEdits = async (target: Place, sites: readonly Place[]) => {
+            const preview = await previewHeaderCallableAt(snapshot, sources, target);
+            const expected = sites.map((site) => {
+              const at = placeOf(sources, site);
+              return `${site.file}:${at.line}:${at.column}`;
+            });
+            expect(
+              preview.edits.map(({ file, range }) => `${file}:${range.start.line}:${range.start.column}`).sort(),
+            ).toEqual(expected.sort());
+            return preview;
+          };
+          for (const row of [{ prototype, definition, call }, ...otherCallables]) {
+            const sites = [row.prototype, row.definition, row.call];
+            for (const target of [row.definition, row.prototype]) {
+              await expectReferences(fixture, index, target, sites, "complete");
+              await expectEdits(target, sites);
+            }
+          }
+          for (const [target, use] of [
+            [control, controlUse],
+            [decoy, decoyUse],
+          ] as const) {
+            await expectReferences(fixture, index, target, [target, use], "complete");
+            const preview = await expectEdits(target, [target, use]);
+            expect(preview.safe).toBe(true);
+          }
+        } finally {
+          session.invalidate();
+          if (cache === "disk") closeDiskCacheDatabase(root, buildOptions);
+        }
+      });
+    },
+  );
+
+  it.each(uncertainHeaderCallables)(
+    "reports partial C++ header callable references for $name without merging decoys",
+    async ({ sources, definition, affectedHeader }) => {
+      await withBatch3Fixture("cg-native-uncertain-header-callable-", sources, async (fixture) => {
+        const session = createAgentSession({ root: fixture.root, buildOptions: { cache: "off", threads: 1 } });
+        try {
+          const snapshot = await session.loadProject();
+          const at = placeOf(sources, definition);
+          const result = await findReferences(snapshot.index, { file: fixture.files[definition.file]!, ...at });
+          if (result.status !== "ok") throw new Error("Expected partial references to the source function");
+          expect(result.referenceCoverage).toEqual({
+            scope: "indexed_candidates",
+            state: "partial",
+            reasons: ["strategy_unavailable"],
+            affectedFiles: [fixture.files[affectedHeader]],
+          });
+          expect(
+            result.references.map((reference) => [path.basename(reference.file), reference.range.start.line]),
+          ).toEqual([[definition.file, at.line]]);
+          const preview = await previewHeaderCallableAt(snapshot, sources, definition);
+          expect(preview.safe).toBe(false);
+          expect(preview.unsafeSites.map(({ reason }) => reason)).toContain("unresolved_reference");
+          expect(preview.edits.map(({ file, range }) => [file, range.start.line])).toEqual([
+            [definition.file, at.line],
+          ]);
+        } finally {
+          session.invalidate();
+        }
+      });
+    },
+  );
+
+  it.each(["redecl-nested", "odr-nested"] as const)(
+    "keeps C++ header callable rename unsafe from each declaration in %s",
+    async (scenario) => {
+      const redeclaringHeader = scenario === "redecl-nested";
+      const header = { file: "api.hpp", line: 1, token: "area" };
+      const definition = { file: "api.cpp", line: 2, token: "area" };
+      const peer = { file: redeclaringHeader ? "forward.hpp" : "alternative.cpp", line: 2, token: "area" };
+      const call = { file: "main.cpp", line: 2, token: "area" };
+      const peerDeclaration = redeclaringHeader ? "int area(int width);" : "int area(int width) { return -width; }";
+      const sources = {
+        [header.file]: "int area(int width);\n",
+        [definition.file]: '#include "api.hpp"\nint area(int width) { return width; }\n',
+        [peer.file]: `#include "api.hpp"\n${peerDeclaration}\n`,
+        "bridge.hpp": `#include "${redeclaringHeader ? peer.file : header.file}"\n`,
+        [call.file]: '#include "bridge.hpp"\nint use() { return area(2); }\n',
+        "unrelated.hpp": "int area(int width);\n",
+      };
+      await withBatch3Fixture("cg-native-branching-header-callable-", sources, async (fixture) => {
+        const session = createAgentSession({ root: fixture.root, buildOptions: { cache: "off", threads: 1 } });
+        try {
+          const snapshot = await session.loadProject();
+          await expectGoto(fixture, snapshot.index, call, redeclaringHeader ? peer : header);
+          for (const { target, affected, sites } of [
+            { target: header, affected: [definition, peer], sites: [header, definition, peer, call] },
+            {
+              target: definition,
+              affected: [peer],
+              sites: redeclaringHeader ? [header, definition] : [header, definition, call],
+            },
+            { target: peer, affected: [definition], sites: [header, peer, call] },
+          ]) {
+            const at = placeOf(sources, target);
+            const refs = await findReferences(snapshot.index, { file: fixture.files[target.file]!, ...at });
+            if (refs.status !== "ok") throw new Error(`Expected partial references to ${target.file}`);
+            expect(refs.referenceCoverage).toEqual({
+              scope: "indexed_candidates",
+              state: "partial",
+              reasons: ["strategy_unavailable"],
+              affectedFiles: affected.map((site) => fixture.files[site.file]).sort(),
+            });
+            const expected = sites
+              .map((site) => {
+                const { line, column } = placeOf(sources, site);
+                return `${site.file}:${line}:${column}`;
+              })
+              .sort();
+            expect(
+              refs.references
+                .map(({ file, range }) => `${path.basename(file)}:${range.start.line}:${range.start.column}`)
+                .sort(),
+            ).toEqual(expected);
+            const preview = await previewHeaderCallableAt(snapshot, sources, target);
+            expect(preview.safe).toBe(false);
+            expect(preview.unsafeSites.map(({ reason }) => reason)).toContain("unresolved_reference");
+            expect(
+              preview.edits.map(({ file, range }) => `${file}:${range.start.line}:${range.start.column}`).sort(),
+            ).toEqual(expected);
+          }
+        } finally {
+          session.invalidate();
+        }
+      });
+    },
+  );
 
   it("keeps native C tag and typedef export identities distinct", async () => {
     const root = await fsp.mkdtemp(path.join(os.tmpdir(), "cg-native-c-tag-typedef-"));

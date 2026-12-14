@@ -361,7 +361,11 @@ See the generated [fixture test matrix](./benchmarks/fixture-snapshot.md) for pe
 - `export module foo;` is a class-kind symbol; a first-party `import foo;` resolves like `#include`; `import std;` stays external; a module declared twice is unresolved.
 - Module partitions are unsupported: `import :part;` and `import foo:part;` emit no import edge.
 - Header units resolve like the matching `#include`; a module name ending in a source extension is read as a file path.
-- A prototype and definition with one signature are one callable.
+- A free-function prototype and definition with one proven signature share references and rename edits when a resolved header include connects them. Static functions and unrelated scopes stay separate.
+- For a C++ declaration, a same-name, same-arity prototype across an include does not prove identity if signatures differ or the header and source parse as different languages. In that case `findReferences` reports `partial` and `previewRename` is unsafe.
+- Include-linked free-function templates and declarations with an explicit `extern "C"` linkage are not joined by signature alone; references stay `partial` and rename is unsafe.
+- When include-linked declarations have different views of the same signature, `findReferences` reports `partial` and `previewRename` is unsafe from either side of the include.
+- Qualified calls through a header include contribute the function-name token to `previewRename`, not the qualifier or include path.
 - Arity picks a candidate only when exactly one exact, default, or variadic candidate fits; overlapping candidates stay unresolved.
 - Parameter matching treats arrays and function types as pointers and drops top-level `const`/`volatile`; pointee qualifiers and references stay significant; opaque named types and unmodeled declarators stay as written.
 - Impact hints warn on arity mismatches that navigation omits; shadowed names and ambiguous overloads are excluded.

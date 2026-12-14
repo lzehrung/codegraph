@@ -561,11 +561,13 @@ describe("C++ classification and same-file navigation", () => {
       ].join("\n"),
       "b.cpp": [
         "static int run() { return 10; }",
+        "int use_local() { return run(); }",
         "static int local() { return 20; }",
         "namespace { int hidden() { return 30; } }",
         "namespace tools { namespace { int nested() { return 40; } } }",
         "namespace tools { static int scoped() { return 50; } }",
       ].join("\n"),
+      "main.cpp": '#include "api.hpp"\nint use_external() { return run(); }\n',
     };
     try {
       for (const [name, source] of Object.entries(sources)) {
@@ -584,6 +586,21 @@ describe("C++ classification and same-file navigation", () => {
       for (const name of ["local", "hidden", "nested", "scoped"] as const) {
         expect(key("a.cpp", name)).not.toBe(key("b.cpp", name));
       }
+      const refs = await findReferences(index, { file: path.join(root, "a.cpp"), line: 2, column: 5 });
+      if (refs.status !== "ok") throw new Error("Expected references to the external function");
+      expect(refs.referenceCoverage.state).toBe("complete");
+      expect(refs.references.map(({ file, range }) => `${path.basename(file)}:${range.start.line}`).sort()).toEqual([
+        "a.cpp:2",
+        "api.hpp:1",
+        "main.cpp:2",
+      ]);
+      const graph = await buildSymbolGraphDetailed(index);
+      expect(
+        graph.edges
+          .filter(({ label }) => label === "calls")
+          .map(({ from, to }) => `${graph.nodes.get(from)?.name}:${path.basename(graph.nodes.get(to)!.file)}`)
+          .sort(),
+      ).toEqual(["use_external:api.hpp", "use_local:b.cpp"]);
       closeDiskCacheDatabase(root, { cache: "disk" });
       await fs.cp(root, movedRoot, { recursive: true });
       const report: BuildReport = { timings: {} };

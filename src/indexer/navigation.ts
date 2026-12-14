@@ -25,7 +25,8 @@ import {
   withParsedFiles,
 } from "./parsed-cache.js";
 import { getCompilationUnitPeers, IMPLICIT_UNIT_LANGUAGES } from "./compilation-units.js";
-import { dependencyRecording, recordLanguageFamilyRead, withoutDependencyRecording } from "./dependency-recorder.js";
+import { dependencyRecording, recordLanguageFamilyRead } from "./dependency-recorder.js";
+import { candidateFilesImportingTarget } from "./reference-candidates.js";
 import { BloomFilter, isBloomIdentifierToken } from "../util/bloom-filter.js";
 import { normalizeKotlinIdentifier } from "../util/identifiers.js";
 import { getReverseNeighbors, graphAdjacencyFor } from "../graphs/adjacency.js";
@@ -186,7 +187,10 @@ const MAX_REFERENCE_NAMESPACE_PATHS = 64;
 function shouldPreserveImportAlias(binding: ImportBinding, definitionName: string): boolean {
   if (binding.kind === "default") return true;
   if (binding.kind !== "named") return false;
-  return !!binding.explicitAlias || binding.local !== definitionName;
+  if (binding.explicitAlias) return true;
+  // A header's synthesized `ns::name` spelling is not an alias for the name token.
+  if (binding.includeForm && binding.local.endsWith(`::${definitionName}`)) return false;
+  return binding.local !== definitionName;
 }
 
 /**
@@ -628,8 +632,8 @@ export async function findRenameReferences(
  * file's module.locals holds an exact identity match (same file, kind, localName, and full range
  * span), restoring metadata such as `isMember` — followed by every equivalent
  * declaration/definition that reference collection itself proves: same-scope prototype/definition
- * pairs (C and C++), C prototypes linked to definitions through an include, namespace-qualified
- * equivalents, the in-class declaration for out-of-line
+ * pairs (C and C++), free functions linked through an include, namespace-qualified equivalents,
+ * the in-class declaration for out-of-line
  * member definitions, and out-of-line definitions for in-class member declarations linked through
  * the export index. Matching stays conservative: candidates must already exist in the definition
  * file's scope bindings or the export index with a proven signature; no name-only or arity-only
@@ -1340,12 +1344,32 @@ async function findReferencesInternal(
   if (!definition.isMember && !scansReceiverReferences) {
     const candidateFileKeys = new Set(candidateFiles.map((file) => fileIdentityKey(file)));
     const adjacency = index.graphAdjacency ?? graphAdjacencyFor(index.graph);
-    const graphLinkedOrphans = new Map<string, FileId>();
+    const additionalCandidates = new Map<string, FileId>();
+    if (callableLinkMode === "qualified-owners" && alwaysVerifyFreeCallable) {
+      const definitionKey = fileIdentityKey(definitionFile);
+      const equivalentFiles = new Map<string, FileId>();
+      for (const equivalent of family.equivalents) {
+        const key = fileIdentityKey(equivalent.file);
+        if (key !== definitionKey) equivalentFiles.set(key, equivalent.file);
+      }
+      if (equivalentFiles.size) {
+        const seeds = [definitionFile, ...equivalentFiles.values()];
+        const reachable = reverseReachableModules(index, seeds, { throughImports: true });
+        // Goto also finds calls through nested includes and calls local to the other declaration's file.
+        // Neither necessarily has an import binding of the function itself.
+        for (const candidate of reachable.modules) {
+          const key = fileIdentityKey(candidate.file);
+          if (key === definitionKey) continue;
+          if (equivalentFiles.has(key)) unitPeerKeys.add(key);
+          if (!candidateFileKeys.has(key)) additionalCandidates.set(key, candidate.file);
+        }
+      }
+    }
     for (const candidate of [definition, ...equivalentDefinitions]) {
       for (const importer of getReverseNeighbors(adjacency, candidate.file)) {
         const key = fileIdentityKey(importer);
         if (key === fileIdentityKey(definitionFile) || candidateFileKeys.has(key)) continue;
-        graphLinkedOrphans.set(key, importer);
+        additionalCandidates.set(key, importer);
       }
     }
     // A star import can expose a namespace reexport rather than the member definition itself.
@@ -1356,7 +1380,7 @@ async function findReferencesInternal(
     for (const namespaceOwner of namespaceReexportOwners(index, namespaceTargetKeys)) {
       const namespaceOwnerKey = fileIdentityKey(namespaceOwner.file);
       if (namespaceOwnerKey !== fileIdentityKey(definitionFile) && !candidateFileKeys.has(namespaceOwnerKey)) {
-        graphLinkedOrphans.set(namespaceOwnerKey, namespaceOwner.file);
+        additionalCandidates.set(namespaceOwnerKey, namespaceOwner.file);
       }
       for (const importer of getReverseNeighbors(adjacency, namespaceOwner.file)) {
         const key = fileIdentityKey(importer);
@@ -1368,15 +1392,15 @@ async function findReferencesInternal(
             typeof candidate.resolved === "string" &&
             fileIdentityKey(candidate.resolved) === namespaceOwnerKey,
         );
-        if (importsNamespaceOwner) graphLinkedOrphans.set(key, importer);
+        if (importsNamespaceOwner) additionalCandidates.set(key, importer);
       }
     }
-    for (const [key, file] of graphLinkedOrphans) {
+    for (const [key, file] of additionalCandidates) {
       candidateFiles.push(file);
       candidateFileKeys.add(key);
       unitPeerKeys.add(key);
     }
-    if (graphLinkedOrphans.size) candidateFiles.sort((left, right) => compareStrings(left, right));
+    if (additionalCandidates.size) candidateFiles.sort((left, right) => compareStrings(left, right));
   }
 
   // Definition-language rules the candidate scan reads, selected once for the query.
@@ -2250,6 +2274,7 @@ async function findReferencesInternal(
       : await sharedOwnerMemberUnitComplete(index, definition);
   const strategyUnavailableFiles = [
     ...receiverProofUnavailableFiles.values(),
+    ...(family.unprovenIncludeFiles ?? []),
     ...(rubyReopen?.incomplete ? [definition.file] : []),
     ...(namespaceExportAliasUncertainty ? [definition.file] : []),
   ];
@@ -2422,118 +2447,178 @@ type CppEquivalentCallableFamily = {
   localBinding: Binding | undefined;
   /** Proven equivalent declarations/definitions, excluding definition itself. */
   equivalents: SymbolDef[];
+  /** Include-linked declarations that may match but lack a proven common identity. */
+  unprovenIncludeFiles?: FileId[];
 };
 
-/**
- * Reverse include edges for one index. Rebuilt only when the index object is
- * new, matching the WeakMap caches in navigation-references.ts. Every read records the C family's language key, and
- * the fill records nothing, so the unit that happens to read first is charged no more than the others.
- */
-const cIncludedByCache = new WeakMap<ProjectIndex, Map<string, readonly string[]>>();
-
-function cIncludedBy(index: ProjectIndex): Map<string, readonly string[]> {
-  if (dependencyRecording.enabled) recordLanguageFamilyRead(index, "cfamily");
-  const cached = cIncludedByCache.get(index);
-  if (cached) return cached;
-  const stored = withoutDependencyRecording(() => {
-    const includedBy = new Map<string, string[]>();
-    for (const moduleEntry of index.byFile.values()) {
-      const includerKey = fileIdentityKey(moduleEntry.file);
-      for (const imp of moduleEntry.imports) {
-        if (typeof imp.resolved !== "string") continue;
-        const includedKey = fileIdentityKey(imp.resolved);
-        const includers = includedBy.get(includedKey);
-        if (includers) includers.push(includerKey);
-        else includedBy.set(includedKey, [includerKey]);
-      }
-    }
-    return new Map<string, readonly string[]>(includedBy);
-  });
-  cIncludedByCache.set(index, stored);
-  return stored;
+function cFamilyIncludeTarget(binding: ImportBinding): FileId | undefined {
+  return binding.kind === "star" && binding.includeForm && typeof binding.resolved === "string"
+    ? binding.resolved
+    : undefined;
 }
 
 /** Indexed files linked to `startFile` by `#include` in either direction, excluding the file itself. */
-function cIncludeLinkedModules(index: ProjectIndex, startFile: string): ModuleIndex[] {
+function cIncludeLinkedModules(index: ProjectIndex, startFile: FileId): ReadonlySet<ModuleIndex> {
+  if (dependencyRecording.enabled) recordLanguageFamilyRead(index, "cfamily");
   const startKey = fileIdentityKey(startFile);
-  const includedBy = cIncludedBy(index);
-  const linked = new Set<string>();
-  const walk = (origin: string, neighbors: (key: string) => readonly string[]) => {
-    const pending = [origin];
-    const seen = new Set<string>([origin]);
+  const linked = new Set<ModuleIndex>();
+  // Follow each direction separately: sharing an include does not link two source files.
+  const walk = (reverse: boolean): void => {
+    const pending = [startKey];
+    const seen = new Set([startKey]);
+    const visit = (key: string, includes?: string): void => {
+      if (seen.has(key)) return;
+      // path-identity: file-key -- The walk passes fileIdentityKey values to visit.
+      const moduleEntry = index.byFile.get(key);
+      if (!moduleEntry) return;
+      if (
+        includes &&
+        !moduleEntry.imports.some((binding) => {
+          const target = cFamilyIncludeTarget(binding);
+          return target !== undefined && fileIdentityKey(target) === includes;
+        })
+      ) {
+        return;
+      }
+      seen.add(key);
+      linked.add(moduleEntry);
+      pending.push(key);
+    };
     while (pending.length) {
       const current = pending.pop()!;
-      for (const neighbor of neighbors(current)) {
-        if (seen.has(neighbor)) continue;
-        seen.add(neighbor);
-        linked.add(neighbor);
-        pending.push(neighbor);
+      if (reverse) {
+        for (const file of candidateFilesImportingTarget(index.referenceCandidates, current) ?? []) {
+          visit(fileIdentityKey(file), current);
+        }
+      } else {
+        // path-identity: file-key -- Pending contains fileIdentityKey values.
+        for (const binding of index.byFile.get(current)?.imports ?? []) {
+          const target = cFamilyIncludeTarget(binding);
+          if (target) visit(fileIdentityKey(target));
+        }
       }
     }
   };
-  walk(startKey, (key) => {
-    const moduleEntry = index.byFile.get(key);
-    if (!moduleEntry) return [];
-    const included: string[] = [];
-    for (const imp of moduleEntry.imports) {
-      if (typeof imp.resolved === "string") included.push(fileIdentityKey(imp.resolved));
+  walk(false);
+  walk(true);
+  return linked;
+}
+
+/** A one-directional include path can prove a pair without proving that both files see the same family. */
+function markUnprovenCppIncludeBranches(
+  index: ProjectIndex,
+  origin: ModuleIndex,
+  originLinks: ReadonlySet<ModuleIndex>,
+  joined: ReadonlySet<ModuleIndex>,
+  callableKey: string,
+  unproven: Set<ModuleIndex>,
+): void {
+  for (const moduleEntry of joined) {
+    if (moduleEntry === origin) continue;
+    const links = cIncludeLinkedModules(index, moduleEntry.file);
+    for (const linked of links) {
+      if (linked === origin || originLinks.has(linked)) continue;
+      if (linked.exports.some((entry) => entry.type === "local" && entry.target.callable?.key === callableKey)) {
+        unproven.add(linked);
+      }
     }
-    return included;
-  });
-  walk(startKey, (key) => includedBy.get(key) ?? []);
-  linked.delete(startKey);
-  const modules: ModuleIndex[] = [];
-  for (const key of linked) {
-    const moduleEntry = index.byFile.get(key);
-    if (moduleEntry) modules.push(moduleEntry);
+    // Even a shared header can see more than one of its independent includers sees.
+    for (const peer of joined) {
+      if (peer !== moduleEntry && !links.has(peer)) unproven.add(peer);
+    }
   }
-  return modules;
+}
+
+/** Specialization, language linkage, and module attachment are not encoded in a callable signature. */
+function cppPlainGlobalDeclaration(module: ModuleIndex, nameNode: SyntaxNodeLike): boolean {
+  if (module.declaredContainers?.length) return false;
+  for (let node = nameNode.parent; node; node = node.parent) {
+    if (node.type === "template_declaration" || node.type === "linkage_specification") return false;
+  }
+  return true;
 }
 
 /**
- * C prototype and definition of one signature, joined only when one file includes
- * the other. Two translation units that merely share an unrelated header stay apart,
- * and `static` functions are not exports so they never join the family. A linked file
- * that parses as another language than the definition's (a C++ header) joins nothing.
+ * Only an include-connected, externally visible function with a proven matching identity joins
+ * the family. A C-parsed header in a C++ unit does not prove language linkage.
  */
 async function cIncludeLinkedCallableEquivalents(
   index: ProjectIndex,
+  origin: ModuleIndex,
   def: SymbolDef,
-  languageId: string,
-): Promise<SymbolDef[]> {
-  if (def.kind !== SymbolKind.Function || def.cTag) return [];
-  const expected = def.callable?.signature;
-  if (!expected) return [];
-  const origin = index.byFile.get(fileIdentityKey(def.file));
-  const exported = origin?.exports.some(
-    (entry) => entry.type === "local" && sameDef(entry.target, def, index.languageExtensions),
+  parsed: ParsedFileContext,
+  nameNode: SyntaxNodeLike,
+  qualifiedOwners: boolean,
+): Promise<{ equivalents: SymbolDef[]; unproven: FileId[] } | undefined> {
+  const shape = def.callable;
+  if (def.kind !== SymbolKind.Function || def.cTag || !shape?.signature || shape.owner) return undefined;
+  // A global C++ signature key begins with the empty owner; internal linkage prepends the file.
+  if (qualifiedOwners && !shape.key.startsWith("\0")) return undefined;
+  const canonicalName = parsed.sup.normalizeIdentifier(def.localName);
+  const exported = origin.exports.some(
+    (entry) =>
+      entry.type === "local" &&
+      parsed.sup.normalizeIdentifier(entry.exportedAs) === canonicalName &&
+      sameDef(entry.target, def, index.languageExtensions),
   );
-  if (!exported) return [];
+  if (!exported) return undefined;
+  const plainOrigin = !qualifiedOwners || cppPlainGlobalDeclaration(origin, nameNode);
   const equivalents = new Map<string, SymbolDef>();
-  for (const moduleEntry of cIncludeLinkedModules(index, def.file)) {
-    const candidates: SymbolDef[] = [];
+  const unproven = new Set<ModuleIndex>();
+  let joined: Set<ModuleIndex> | undefined;
+  const originLinks = cIncludeLinkedModules(index, def.file);
+  for (const moduleEntry of originLinks) {
+    let candidateParsed: ParsedFileContext | undefined;
+    let uncertain = false;
+    let found = false;
     for (const entry of moduleEntry.exports) {
       if (entry.type !== "local") continue;
-      if (entry.exportedAs !== def.localName || entry.target.localName !== def.localName) continue;
-      if (entry.target.kind !== SymbolKind.Function || entry.target.cTag) continue;
-      candidates.push(entry.target);
-    }
-    if (!candidates.length) continue;
-    let candidateParsed: ParsedFileContext;
-    try {
-      candidateParsed = await ensureParsedContextForIndex(index, moduleEntry.file);
-    } catch (error) {
-      rethrowStaleQuerySource(error);
-      continue;
-    }
-    if (candidateParsed.sup.id !== languageId) continue;
-    for (const candidate of candidates) {
+      const candidate = entry.target;
+      const candidateShape = candidate.callable;
+      if (candidate.kind !== SymbolKind.Function || candidate.cTag || !candidateShape || candidateShape.owner) continue;
+      if (
+        parsed.sup.normalizeIdentifier(entry.exportedAs) !== canonicalName ||
+        parsed.sup.normalizeIdentifier(candidate.localName) !== canonicalName
+      ) {
+        continue;
+      }
+      const sameSignature = candidateShape.signature === shape.signature;
+      const possiblePrototypePair =
+        candidateShape.definition !== shape.definition && shape.arity?.maxArgs === candidateShape.arity?.maxArgs;
+      if (!sameSignature && !possiblePrototypePair) continue;
+      if (!candidateParsed) {
+        try {
+          candidateParsed = await ensureParsedContextForIndex(index, moduleEntry.file);
+        } catch (error) {
+          rethrowStaleQuerySource(error);
+          uncertain = qualifiedOwners;
+          break;
+        }
+      }
+      const candidateLinks = referenceRulesFor(candidateParsed.sup.id).callableEquivalence?.links;
+      if (!candidateLinks) continue;
+      if (candidateLinks === "qualified-owners" && !candidateShape.key.startsWith("\0")) continue;
+      const sameGrammar = candidateParsed.sup.id === parsed.sup.id;
+      if (!sameGrammar || !sameSignature) {
+        if (qualifiedOwners && possiblePrototypePair) uncertain = true;
+        continue;
+      }
+      if (qualifiedOwners) {
+        const candidateNameNode = syntaxNodeForDefinition(candidateParsed, candidate);
+        if (!plainOrigin || !cppPlainGlobalDeclaration(moduleEntry, candidateNameNode)) {
+          if (possiblePrototypePair) uncertain = true;
+          continue;
+        }
+      }
       if (sameDef(candidate, def, index.languageExtensions)) continue;
-      if (candidate.callable?.signature !== expected) continue;
       equivalents.set(referenceSiteKey(candidate.file, candidate.range), candidate);
+      found = true;
     }
+    if (found && qualifiedOwners) (joined ??= new Set([origin])).add(moduleEntry);
+    if (uncertain && !found) unproven.add(moduleEntry);
   }
-  return [...equivalents.values()];
+  if (joined) markUnprovenCppIncludeBranches(index, origin, originLinks, joined, shape.key, unproven);
+  return { equivalents: [...equivalents.values()], unproven: Array.from(unproven, (moduleEntry) => moduleEntry.file) };
 }
 
 /**
@@ -2593,6 +2678,7 @@ async function cppEquivalentCallableFamily(
         })
       : [];
   let equivalents: SymbolDef[];
+  let unprovenIncludeFiles: FileId[] | undefined;
   if (receiverOwner) {
     equivalents = await cppOutOfLineEquivalentDefinitions(
       index,
@@ -2603,22 +2689,33 @@ async function cppEquivalentCallableFamily(
     );
   } else if (definition.isMember && callableLinkMode === "qualified-owners") {
     equivalents = await cppInClassMemberEquivalentDefinitions(index, definition, context, definitionNameNode);
-  } else if (callableLinkMode === "qualified-owners") {
-    equivalents = [
-      ...sameFileFunctionEquivalentDefinitions,
-      ...cppNamespaceFunctionEquivalentDefinitions(index, definition, context, definitionNameNode),
-    ];
-  } else if (callableLinkMode === "includes" && definition.kind === SymbolKind.Function && !definition.cTag) {
-    const linked = await cIncludeLinkedCallableEquivalents(index, definition, context.sup.id);
-    const seen = new Set(sameFileFunctionEquivalentDefinitions.map((item) => referenceSiteKey(item.file, item.range)));
-    equivalents = [
-      ...sameFileFunctionEquivalentDefinitions,
-      ...linked.filter((item) => !seen.has(referenceSiteKey(item.file, item.range))),
-    ];
   } else {
+    const linked = callableLinkMode
+      ? await cIncludeLinkedCallableEquivalents(
+          index,
+          mod,
+          definition,
+          context,
+          definitionNameNode,
+          callableLinkMode === "qualified-owners",
+        )
+      : undefined;
     equivalents = sameFileFunctionEquivalentDefinitions;
+    if (linked?.equivalents.length) pushAll(equivalents, linked.equivalents);
+    if (linked?.unproven.length) unprovenIncludeFiles = linked.unproven;
+    if (callableLinkMode === "qualified-owners") {
+      pushAll(equivalents, cppNamespaceFunctionEquivalentDefinitions(index, definition, context, definitionNameNode));
+    }
   }
-  return { definition, referenceDef, definitionNameNode, receiverOwner, localBinding, equivalents };
+  return {
+    definition,
+    referenceDef,
+    definitionNameNode,
+    receiverOwner,
+    localBinding,
+    equivalents,
+    ...(unprovenIncludeFiles ? { unprovenIncludeFiles } : {}),
+  };
 }
 
 async function cppOutOfLineReceiverOwner(

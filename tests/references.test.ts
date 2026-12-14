@@ -16,6 +16,11 @@ import {
   withBatch3Fixture,
 } from "./helpers/csharp-java-batch3-fixture.js";
 import {
+  headerCallableFixture,
+  namespaceHeaderCallableSites,
+  namespaceHeaderCallableSources,
+} from "./helpers/header-callable-fixture.js";
+import {
   expectTypeScriptSplitMethods,
   typescriptSplitMethodSources,
 } from "./helpers/typescript-split-method-fixture.js";
@@ -6850,6 +6855,43 @@ describe("Find References: keyword receiver scope and coverage", () => {
     } finally {
       await fsp.rm(root, { recursive: true, force: true });
     }
+  });
+
+  it("finds both include-connected C++ declarations without merging overloads or a static decoy", async () => {
+    const { sources, prototype, definition, call, otherCallables, decoy, decoyUse } = headerCallableFixture(
+      "cpp",
+      "hpp",
+    );
+    const ownUse = { file: definition.file, line: 8, token: "area" };
+    const indirectUse = { file: "indirect.cpp", line: 2, token: "area" };
+    const files = {
+      ...sources,
+      [definition.file]: `${sources[definition.file]}int use_own() { return area(1); }\n`,
+      "bridge.hpp": '#include "shapes.hpp"\n',
+      [indirectUse.file]: '#include "bridge.hpp"\nint use_indirect() { return area(2); }\n',
+    };
+    await withBatch3Fixture("cg-cpp-header-call-refs-", files, async (fixture) => {
+      const index = await buildProjectIndex(fixture.root, { cache: "off" });
+      for (const target of [prototype, definition]) {
+        await expectReferences(fixture, index, target, [prototype, definition, call, ownUse, indirectUse], "complete");
+      }
+      for (const row of otherCallables) {
+        const sites = [row.prototype, row.definition, row.call];
+        await expectReferences(fixture, index, row.prototype, sites, "complete");
+        await expectReferences(fixture, index, row.definition, sites, "complete");
+      }
+      await expectReferences(fixture, index, decoy, [decoy, decoyUse], "complete");
+    });
+  });
+
+  it("finds a namespaced free function's inline and using sites in its header", async () => {
+    const sites = namespaceHeaderCallableSites;
+    await withBatch3Fixture("cg-cpp-namespace-inline-refs-", namespaceHeaderCallableSources, async (fixture) => {
+      const index = await buildProjectIndex(fixture.root, { cache: "off" });
+      for (const target of [sites.definition, sites.prototype]) {
+        await expectReferences(fixture, index, target, Object.values(sites), "complete");
+      }
+    });
   });
 
   it("omits invalid arity calls from unique C++ declaration references", async () => {
