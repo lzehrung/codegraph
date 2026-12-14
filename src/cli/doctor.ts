@@ -19,7 +19,7 @@ import {
 import { isPlainRecord } from "../util/guards.js";
 import type { NativeBindingOrigin } from "../native/contracts.js";
 import { captureCodegraphRuntimeIdentity, createInstalledVersionChecker } from "../runtime-identity.js";
-import { isOutsideRelativePath } from "../util/paths.js";
+import { directoryListingPath, isOutsideRelativePath } from "../util/paths.js";
 import { compareStrings } from "../util/strings.js";
 
 type IndexedArtifactReport = {
@@ -317,7 +317,7 @@ export function findStaleNpmRetirementPaths(packageRoot: string, limit = 20): st
 
   try {
     return fs
-      .readdirSync(scopeDirectory, { withFileTypes: true })
+      .readdirSync(directoryListingPath(scopeDirectory), { withFileTypes: true })
       .filter(
         (entry) => /^\.codegraph-[A-Za-z0-9_-]+$/.test(entry.name) && (entry.isDirectory() || entry.isSymbolicLink()),
       )

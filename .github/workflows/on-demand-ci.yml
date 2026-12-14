@@ -474,6 +474,7 @@ jobs:
           tests/disk-cache-concurrency.test.ts
           tests/graph-delta.test.ts
           tests/aliased-root-discovery.test.ts
+          tests/subst-drive-root.test.ts
 
       - name: Fixture cleanliness
         if: ${{ !cancelled() }}

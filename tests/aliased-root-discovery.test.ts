@@ -7,7 +7,7 @@ import { clearMemoryCache, closeDiskCacheDatabase, loadManifest } from "../src/i
 import type { BuildOptions } from "../src/indexer/types.js";
 import { listTrackedFiles, setGitExecutableForTests } from "../src/util/git.js";
 import { normalizePath } from "../src/util/paths.js";
-import { ALIAS_KINDS, canListRoot, createRootAliasRegistry, type AliasKind } from "./helpers/aliased-roots.js";
+import { ALIAS_KINDS, createRootAliasRegistry, type AliasKind } from "./helpers/aliased-roots.js";
 import {
   createTempRootRegistry,
   mkTmpDir,
@@ -278,12 +278,7 @@ describe("the Git children that a project root starts through an alias", () => {
     async (layout, context) => {
       const { root } = await createProject(layout);
       const optionsOf = (cacheDir: string) => ({ ...SETTINGS, cache: "disk", cacheDir }) as const;
-      // An update lists the project again when the configuration that it hashes changed or cannot be read. A root that
-      // this runtime cannot list (see `canListRoot`) has no readable configuration, so only a root that it can list is
-      // compared by the Git children it starts. Every root is compared by the files it lists.
-      const targets = [
-        { label: "real root", root, listable: true, options: optionsOf(await roots.create("cg-alias-cache-")) },
-      ];
+      const targets = [{ label: "real root", root, options: optionsOf(await roots.create("cg-alias-cache-")) }];
       // Git answers in the spelling of the directory it starts in, so each kind of alias that this machine makes counts.
       for (const kind of layout === "repository" ? ALIAS_KINDS : (["junction"] as const)) {
         const alias = await aliases.tryCreate(kind, root);
@@ -291,7 +286,6 @@ describe("the Git children that a project root starts through an alias", () => {
           targets.push({
             label: kind,
             root: alias.path,
-            listable: await canListRoot(alias.path),
             options: optionsOf(await roots.create("cg-alias-cache-")),
           });
         }
@@ -323,13 +317,13 @@ describe("the Git children that a project root starts through an alias", () => {
 
       for (const phase of phases) {
         await phase.before?.();
-        const seen: Array<{ label: string; listable: boolean; commands: string[]; files: string[] }> = [];
+        const seen: Array<{ label: string; commands: string[]; files: string[] }> = [];
         for (const target of targets) {
           let files: string[] = [];
           const commands = await gitCommandsOf(async () => {
             files = await phase.run(target);
           });
-          seen.push({ label: target.label, listable: target.listable, commands, files });
+          seen.push({ label: target.label, commands, files });
         }
         const [real, ...aliased] = seen;
         // Git hides `excluded.ts` and a scan lists it, so each root listed from Git's answer.
@@ -337,9 +331,7 @@ describe("the Git children that a project root starts through an alias", () => {
         expect(real!.commands, phase.name).toContain("ls-files");
         for (const alias of aliased) {
           expect(alias.files, `${phase.name} through a ${alias.label}`).toEqual(real!.files);
-          if (alias.listable) {
-            expect(alias.commands, `${phase.name} through a ${alias.label}`).toEqual(real!.commands);
-          }
+          expect(alias.commands, `${phase.name} through a ${alias.label}`).toEqual(real!.commands);
         }
       }
     },

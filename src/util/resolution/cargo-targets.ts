@@ -2,7 +2,13 @@ import type { Dirent } from "node:fs";
 import fsp from "node:fs/promises";
 import path from "node:path";
 import { parse as parseToml } from "smol-toml";
-import { fileIdentityKey, isPhysicalPathWithinRoot, readUtf8WithoutBom, stripBom } from "../paths.js";
+import {
+  directoryListingPath,
+  fileIdentityKey,
+  isPhysicalPathWithinRoot,
+  readUtf8WithoutBom,
+  stripBom,
+} from "../paths.js";
 
 type TomlTable = Record<string, unknown>;
 
@@ -193,7 +199,7 @@ async function addAutodiscoveredDirectory(
   probed.add(path.resolve(directory));
   let entries: Dirent[] = [];
   try {
-    entries = await fsp.readdir(directory, { withFileTypes: true });
+    entries = await fsp.readdir(directoryListingPath(directory), { withFileTypes: true });
   } catch {
     return;
   }

@@ -1,7 +1,7 @@
 import fs, { type Dirent } from "node:fs";
 import fsp from "node:fs/promises";
 import path from "node:path";
-import { fileIdentityKey, isFilePathWithinRoot } from "../paths.js";
+import { directoryListingPath, fileIdentityKey, isFilePathWithinRoot } from "../paths.js";
 import { fileExists } from "../workspace.js";
 import { probeKind } from "../fs-probe-cache.js";
 
@@ -107,7 +107,7 @@ async function findExtensionManifestInDir(
     const key = fileIdentityKey(dir);
     let listing = directoryListings?.get(key);
     if (!listing) {
-      listing = fsp.readdir(dir, { withFileTypes: true });
+      listing = fsp.readdir(directoryListingPath(dir), { withFileTypes: true });
       directoryListings?.set(key, listing);
     }
     entries = await listing;
@@ -241,7 +241,7 @@ function directoryHasManifestSync(dir: string, name: string): boolean {
   const suffix = name.slice(1).toLowerCase();
   let entries: Dirent[];
   try {
-    entries = fs.readdirSync(dir, { withFileTypes: true });
+    entries = fs.readdirSync(directoryListingPath(dir), { withFileTypes: true });
   } catch {
     return false;
   }

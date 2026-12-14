@@ -3,6 +3,7 @@ import path from "node:path";
 import picomatch from "picomatch";
 import { glob as crawlGlob } from "tinyglobby";
 import { mapLimit } from "./concurrency.js";
+import { directoryListingPath } from "./paths.js";
 
 /** Directory listings in flight at once during a symlink scan. */
 const SYMLINK_SCAN_CONCURRENCY = 64;
@@ -33,7 +34,7 @@ function nativeDirentReaddir(
   options: { withFileTypes: true },
   callback: (error: NodeJS.ErrnoException | null, entries: fs.Dirent[]) => void,
 ): void {
-  fs.readdir(directory, options, callback);
+  fs.readdir(directoryListingPath(directory), options, callback);
 }
 
 /**
@@ -66,8 +67,8 @@ function failureRecordingFilesystem(readdir: DirentReaddir): {
       });
       return;
     }
-    // Only the typed form is used by the crawler; any other form keeps native behavior.
-    fs.readdir(directory, (error, entries) => {
+    // Only the typed form is used by the crawler.
+    fs.readdir(typeof directory === "string" ? directoryListingPath(directory) : directory, (error, entries) => {
       record(error);
       callback(error, entries);
     });

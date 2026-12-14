@@ -10,6 +10,7 @@ import { isMissingPathError } from "./errors.js";
 import {
   createRootPathMapper,
   createRootPathRebaser,
+  directoryListingPath,
   fileIdentityKey,
   isCanonicalRelativePath,
   isFilePathWithinRoot,
@@ -551,12 +552,12 @@ async function readDirectoryWithFileTypes(
   directory: string,
   state: DiscoveryContext | undefined,
 ): Promise<fs.Dirent[]> {
-  if (!state) return fsp.readdir(directory, { withFileTypes: true });
+  if (!state) return fsp.readdir(directoryListingPath(directory), { withFileTypes: true });
   // A crawl names a directory with a trailing separator and a walk without one: both read the same listing.
   const key = fileIdentityKey(directory.replace(/[\\/]+$/, ""));
   const cached = state.readdirCache.get(key);
   if (cached) return cached;
-  const pending = fsp.readdir(directory, { withFileTypes: true });
+  const pending = fsp.readdir(directoryListingPath(directory), { withFileTypes: true });
   state.readdirCache.set(key, pending);
   return pending;
 }

@@ -1,6 +1,7 @@
 import fs from "node:fs";
 import path from "node:path";
 import { readStringRecord } from "../../util/guards.js";
+import { directoryListingPath } from "../../util/paths.js";
 
 export type DependencyManifest = {
   declaredPackages: Set<string>;
@@ -346,7 +347,7 @@ function addGemspecs(directory: string, declaredPackages: Set<string>): boolean 
   if (!directoryExists(directory)) return false;
   let found = false;
   try {
-    for (const dirent of fs.readdirSync(directory, { withFileTypes: true })) {
+    for (const dirent of fs.readdirSync(directoryListingPath(directory), { withFileTypes: true })) {
       if (!dirent.isFile() || !dirent.name.endsWith(".gemspec")) continue;
       found = addGemspecDependencies(path.join(directory, dirent.name), declaredPackages) || found;
     }
@@ -360,7 +361,7 @@ function addDotnetProjectFiles(directory: string, declaredPackages: Set<string>)
   if (!directoryExists(directory)) return false;
   let found = false;
   try {
-    for (const dirent of fs.readdirSync(directory, { withFileTypes: true })) {
+    for (const dirent of fs.readdirSync(directoryListingPath(directory), { withFileTypes: true })) {
       if (!dirent.isFile() || !/\.(?:csproj|fsproj|vbproj)$/i.test(dirent.name)) continue;
       found = addDotnetDependencies(path.join(directory, dirent.name), declaredPackages) || found;
     }

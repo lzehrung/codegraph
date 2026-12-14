@@ -7,7 +7,7 @@ import { attachSessionChangeWatch, verifyWatchedFileEvent } from "../agent/watch
 import { PROJECT_CACHE_DIRECTORY } from "../indexer/build-cache/location.js";
 import { isRelativePathInside } from "../util/discovery-path.js";
 import { errorMessage, isFileSystemErrorCode, isMissingPathError } from "../util/errors.js";
-import { fileIdentityKey, normalizePath } from "../util/paths.js";
+import { directoryListingPath, fileIdentityKey, normalizePath } from "../util/paths.js";
 import { DEFAULT_PROJECT_FILE_IGNORES } from "../util/project-files.js";
 import { DEFAULT_MCP_STDIO_IDLE_TIMEOUT_MS } from "./stdio-lifecycle.js";
 
@@ -451,7 +451,7 @@ export function startProjectWatcher(options: ProjectWatcherOptions): ProjectWatc
     if (!handles.has(directory)) return;
     let entries: fs.Dirent[];
     try {
-      entries = await fsp.readdir(directory, { withFileTypes: true });
+      entries = await fsp.readdir(directoryListingPath(directory), { withFileTypes: true });
     } catch {
       return;
     }

@@ -8,7 +8,7 @@ import { logWithLevel } from "../logging.js";
 import { mapLimit } from "../util/concurrency.js";
 import { isFileSystemErrorCode, isMissingPathError } from "../util/errors.js";
 import { createProjectDiscoveryContext, type ProjectDiscoveryContext } from "../util/project-files.js";
-import { isFilePathWithinRoot } from "../util/paths.js";
+import { directoryListingPath, isFilePathWithinRoot } from "../util/paths.js";
 import { normalizeGraphOptions, summarizeBuildOptions } from "../indexer/build-cache/options.js";
 import type { BuildOptions } from "../indexer/types.js";
 import type { AnalysisSummary } from "../analysis-summary.js";
@@ -654,7 +654,7 @@ async function readCodegraphDirEntries(dir: string): Promise<string[]> {
         `Refusing to traverse symbolic link as .codegraph lifecycle directory: ${dir}`,
       );
     }
-    return await fsp.readdir(dir);
+    return await fsp.readdir(directoryListingPath(dir));
   } catch (error) {
     if (error instanceof CodegraphLifecycleUserError) throw error;
     if (error instanceof Error && "code" in error && error.code === "ENOENT") return [];

@@ -3,7 +3,7 @@ import type { Dirent } from "node:fs";
 import fsp from "node:fs/promises";
 import path from "node:path";
 import { mapLimit } from "../../util/concurrency.js";
-import { isFilePathWithinRoot, isPhysicalPathWithinRoot } from "../../util/paths.js";
+import { directoryListingPath, isFilePathWithinRoot, isPhysicalPathWithinRoot } from "../../util/paths.js";
 import { supportForFileWithoutHeaderSample } from "../../languages.js";
 import { graphOnlyLanguageSupportsImportAliases } from "../../document-links.js";
 import {
@@ -125,7 +125,7 @@ async function activeNodeModulesRoots(projectRoot: string, files: readonly strin
 async function installedPackageManifests(projectRoot: string, root: string): Promise<ResolutionInput[] | null> {
   let entries: Dirent[];
   try {
-    entries = await fsp.readdir(root, { withFileTypes: true });
+    entries = await fsp.readdir(directoryListingPath(root), { withFileTypes: true });
   } catch {
     return [];
   }
@@ -135,7 +135,7 @@ async function installedPackageManifests(projectRoot: string, root: string): Pro
     const entryPath = path.join(root, entry.name);
     if (entry.name.startsWith("@")) {
       try {
-        const scopedEntries = await fsp.readdir(entryPath, { withFileTypes: true });
+        const scopedEntries = await fsp.readdir(directoryListingPath(entryPath), { withFileTypes: true });
         for (const scopedEntry of scopedEntries) {
           if (scopedEntry.isDirectory()) packageDirectories.push(path.join(entryPath, scopedEntry.name));
         }

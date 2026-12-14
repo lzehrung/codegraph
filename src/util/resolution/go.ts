@@ -2,7 +2,7 @@ import fs from "node:fs";
 import fsp from "node:fs/promises";
 import path from "node:path";
 import { unquote } from "../ast.js";
-import { stripBom } from "../paths.js";
+import { directoryListingPath, stripBom } from "../paths.js";
 import { fileExists } from "../workspace.js";
 import { findNearestFile } from "./files.js";
 import { compareStrings } from "../strings.js";
@@ -92,7 +92,7 @@ export async function findGoPackageEntry(dirPath: string): Promise<string | null
   }
   let entries: fs.Dirent[] = [];
   try {
-    entries = await fsp.readdir(dirPath, { withFileTypes: true });
+    entries = await fsp.readdir(directoryListingPath(dirPath), { withFileTypes: true });
   } catch {
     return null;
   }

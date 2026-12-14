@@ -65,7 +65,7 @@
     {
       "file": "src/graphs/external/manifests.ts",
       "kind": "file-system",
-      "site": "for (const dirent of fs.readdirSync(directory, { withFileTypes: true })) {",
+      "site": "for (const dirent of fs.readdirSync(directoryListingPath(directory), { withFileTypes: true })) {",
       "key": "none",
       "reason": "Not read by a detailed-graph unit: external package classification of the file graph.",
       "count": 2
@@ -468,7 +468,7 @@
     {
       "file": "src/indexer/build-cache/resolver-environment.ts",
       "kind": "file-system",
-      "site": "const scopedEntries = await fsp.readdir(entryPath, { withFileTypes: true });",
+      "site": "const scopedEntries = await fsp.readdir(directoryListingPath(entryPath), { withFileTypes: true });",
       "key": "none",
       "reason": "Not read by a detailed-graph unit: index build, module cache, or snapshot code, which runs before any detailed graph build."
     },
@@ -482,7 +482,7 @@
     {
       "file": "src/indexer/build-cache/resolver-environment.ts",
       "kind": "file-system",
-      "site": "entries = await fsp.readdir(root, { withFileTypes: true });",
+      "site": "entries = await fsp.readdir(directoryListingPath(root), { withFileTypes: true });",
       "key": "none",
       "reason": "Not read by a detailed-graph unit: index build, module cache, or snapshot code, which runs before any detailed graph build."
     },
@@ -791,7 +791,7 @@
     {
       "file": "src/indexer/dependency-values.ts",
       "kind": "file-system",
-      "site": "const entries = readdirSync(path, { withFileTypes: true })",
+      "site": "const entries = readdirSync(directoryListingPath(path), { withFileTypes: true })",
       "key": "none",
       "reason": "Value side of fs keys: DependencyValueReader.file re-reads what a probe saw."
     },
@@ -1610,7 +1610,7 @@
     {
       "file": "src/util/resolution/cargo-targets.ts",
       "kind": "file-system",
-      "site": "entries = await fsp.readdir(directory, { withFileTypes: true });",
+      "site": "entries = await fsp.readdir(directoryListingPath(directory), { withFileTypes: true });",
       "key": "base",
       "reason": "Manifest reads during import resolution at index time (Cargo, Go, JVM, Composer, csproj); the manifests are part of the base identity, and the language's units record its language-wide key."
     },
@@ -1673,14 +1673,14 @@
     {
       "file": "src/util/resolution/files.ts",
       "kind": "file-system",
-      "site": "entries = fs.readdirSync(dir, { withFileTypes: true });",
+      "site": "entries = fs.readdirSync(directoryListingPath(dir), { withFileTypes: true });",
       "key": "base",
       "reason": "Manifest probes (nearest project root): project manifests the index found are part of the base identity."
     },
     {
       "file": "src/util/resolution/files.ts",
       "kind": "file-system",
-      "site": "listing = fsp.readdir(dir, { withFileTypes: true });",
+      "site": "listing = fsp.readdir(directoryListingPath(dir), { withFileTypes: true });",
       "key": "base",
       "reason": "Manifest probes (nearest project root): project manifests the index found are part of the base identity."
     },
@@ -1722,7 +1722,7 @@
     {
       "file": "src/util/resolution/go.ts",
       "kind": "file-system",
-      "site": "entries = await fsp.readdir(dirPath, { withFileTypes: true });",
+      "site": "entries = await fsp.readdir(directoryListingPath(dirPath), { withFileTypes: true });",
       "key": "base",
       "reason": "Manifest reads during import resolution at index time (Cargo, Go, JVM, Composer, csproj); the manifests are part of the base identity, and the language's units record its language-wide key."
     },
@@ -1862,14 +1862,14 @@
     {
       "file": "src/util/resolution/python.ts",
       "kind": "file-system",
-      "site": "entries = await fsp.readdir(dirPath, { withFileTypes: true });",
+      "site": "entries = await fsp.readdir(directoryListingPath(dirPath), { withFileTypes: true });",
       "key": "fs",
       "reason": "Python module resolution at index time; at graph time only resolvePythonSubmoduleExact runs, and resolveImported records its probes (recordSubmoduleProbes)."
     },
     {
       "file": "src/util/resolution/python.ts",
       "kind": "file-system",
-      "site": "for (const entry of fs.readdirSync(directory, { withFileTypes: true })) {",
+      "site": "for (const entry of fs.readdirSync(directoryListingPath(directory), { withFileTypes: true })) {",
       "key": "fs",
       "reason": "Python module resolution at index time; at graph time only resolvePythonSubmoduleExact runs, and resolveImported records its probes (recordSubmoduleProbes)."
     },
@@ -1926,7 +1926,7 @@
     {
       "file": "src/util/resolution/rust.ts",
       "kind": "file-system",
-      "site": "entries = await fsp.readdir(dir, { withFileTypes: true });",
+      "site": "entries = await fsp.readdir(directoryListingPath(dir), { withFileTypes: true });",
       "key": "base",
       "reason": "Manifest reads during import resolution at index time (Cargo, Go, JVM, Composer, csproj); the manifests are part of the base identity, and the language's units record its language-wide key."
     },
@@ -1947,7 +1947,7 @@
     {
       "file": "src/util/resolution/terraform.ts",
       "kind": "file-system",
-      "site": "entries = await fsp.readdir(directory, { withFileTypes: true });",
+      "site": "entries = await fsp.readdir(directoryListingPath(directory), { withFileTypes: true });",
       "key": "none",
       "reason": "Not read by a detailed-graph unit: Terraform module resolution of the file graph."
     },

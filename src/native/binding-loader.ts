@@ -1,7 +1,7 @@
 import fs from "node:fs";
 import path from "node:path";
 
-import { normalizePath } from "../util/paths.js";
+import { directoryListingPath, normalizePath } from "../util/paths.js";
 import { errorMessage } from "../util/errors.js";
 
 import type { NativeBindingOrigin } from "./contracts.js";
@@ -87,7 +87,7 @@ export function findLocalNativeBinary(packageRoot: string): string | null {
   }
   const expectedName = `index.${suffix}.node`;
   try {
-    const entries = fs.readdirSync(packageRoot, { withFileTypes: true });
+    const entries = fs.readdirSync(directoryListingPath(packageRoot), { withFileTypes: true });
     const binary = entries.find((entry) => entry.isFile() && entry.name === expectedName);
     return binary ? path.join(packageRoot, binary.name) : null;
   } catch {

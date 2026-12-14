@@ -2,7 +2,7 @@ import { AsyncLocalStorage } from "node:async_hooks";
 import fs, { type Dirent } from "node:fs";
 import fsp from "node:fs/promises";
 import path from "node:path";
-import { isMissingPathError } from "./errors.js";
+import { directoryListingPath, isMissingPathError } from "./errors.js";
 
 /**
  * Answers the existence, type, and real-path questions of module resolution from one `readdir` per
@@ -46,7 +46,7 @@ export type FsProbeOps = {
 
 /** Looks each function up at call time, so a spy installed on `fs/promises` still sees every call. */
 const nodeOps: FsProbeOps = {
-  readdir: (directory) => fsp.readdir(directory, { withFileTypes: true }),
+  readdir: (directory) => fsp.readdir(directoryListingPath(directory), { withFileTypes: true }),
   stat: (target) => fsp.stat(target),
   lstat: (target) => fsp.lstat(target),
   realpath: (target) => fsp.realpath(target),

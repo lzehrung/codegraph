@@ -2,7 +2,7 @@ import fs, { type Dirent } from "node:fs";
 import fsp from "node:fs/promises";
 import path from "node:path";
 import { currentProbeCache, probeKind, type FsProbeCache } from "../fs-probe-cache.js";
-import { confineResolvedPath, isFilePathWithinRoot, normalizePath } from "../paths.js";
+import { confineResolvedPath, directoryListingPath, isFilePathWithinRoot, normalizePath } from "../paths.js";
 import { fileExists } from "../workspace.js";
 import { PYTHON_PACKAGE_MANIFEST_NAMES, resolveNearestManifestRoot } from "./files.js";
 
@@ -90,7 +90,7 @@ function listedKinds(directory: string, probes: PythonBuildProbes | undefined): 
   if (remembered !== undefined) return remembered;
   let kinds: Map<string, number> | null = new Map();
   try {
-    for (const entry of fs.readdirSync(directory, { withFileTypes: true })) {
+    for (const entry of fs.readdirSync(directoryListingPath(directory), { withFileTypes: true })) {
       const kind = (entry.isFile() ? LISTED_FILE : 0) | (entry.isDirectory() ? LISTED_DIRECTORY : 0);
       if (kind) kinds.set(entry.name, (kinds.get(entry.name) ?? 0) | kind);
     }
@@ -143,7 +143,7 @@ async function directoryContainsImportablePython(dirPath: string, seen: Set<stri
   seen.add(key);
   let entries: Dirent[];
   try {
-    entries = await fsp.readdir(dirPath, { withFileTypes: true });
+    entries = await fsp.readdir(directoryListingPath(dirPath), { withFileTypes: true });
   } catch {
     return false;
   }

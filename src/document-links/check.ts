@@ -2,7 +2,13 @@ import fsp from "node:fs/promises";
 import path from "node:path";
 import { extractMarkdownLinkOccurrences, type MarkdownLinkOccurrence } from "./markdown.js";
 import { supportForFileWithoutHeaderSample } from "../languages.js";
-import { isFilePathWithinRoot, normalizePath, toProjectDisplayPath, toProjectRelativePath } from "../util/paths.js";
+import {
+  directoryListingPath,
+  isFilePathWithinRoot,
+  normalizePath,
+  toProjectDisplayPath,
+  toProjectRelativePath,
+} from "../util/paths.js";
 import { listProjectFiles, type ProjectFileDiscoveryOptions } from "../util/project-files.js";
 import { isMissingPathError } from "../util/errors.js";
 import { compareStrings } from "../util/strings.js";
@@ -152,7 +158,7 @@ async function recoverDisplayFileCasing(file: string): Promise<string> {
   const dir = path.dirname(file);
   const base = path.basename(file);
   try {
-    const entries = await fsp.readdir(dir);
+    const entries = await fsp.readdir(directoryListingPath(dir));
     const match = entries.find((entry) => entry.toLowerCase() === base.toLowerCase());
     return match ? path.join(dir, match) : file;
   } catch {

@@ -1,7 +1,7 @@
 import fsp from "node:fs/promises";
 import path from "node:path";
 import { supportForFileWithoutHeaderSample, type LanguageExtensionMap } from "../../languages.js";
-import { confineResolvedPath, normalizePath } from "../paths.js";
+import { confineResolvedPath, directoryListingPath, normalizePath } from "../paths.js";
 import { compareStrings } from "../strings.js";
 
 /**
@@ -39,7 +39,7 @@ export async function resolveTerraformModuleSourcePaths(
   if (!directory) return [];
   let entries;
   try {
-    entries = await fsp.readdir(directory, { withFileTypes: true });
+    entries = await fsp.readdir(directoryListingPath(directory), { withFileTypes: true });
   } catch {
     return [];
   }

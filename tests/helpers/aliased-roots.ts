@@ -70,21 +70,6 @@ function shortPathOf(directory: string): string | undefined {
   return shortPath.toLowerCase() === directory.toLowerCase() ? undefined : shortPath;
 }
 
-/**
- * Whether this runtime can list `root`. Node.js 22.13 to 22.20 on Windows cannot list the root of a `subst` drive that
- * maps a directory of the system volume: it reads the root as `X:\\` and fails with ENOENT (nodejs/node#58970, fixed by
- * nodejs/node#59847 in Node.js 22.21). The configuration of a root that cannot be listed cannot be hashed, so every
- * update there counts it as changed and lists the project again.
- */
-export async function canListRoot(root: string): Promise<boolean> {
-  try {
-    await fsp.readdir(root);
-    return true;
-  } catch {
-    return false;
-  }
-}
-
 export function createRootAliasRegistry(): RootAliasRegistry {
   const releases: Array<() => void | Promise<void>> = [];
 
