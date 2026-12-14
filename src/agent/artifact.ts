@@ -12,7 +12,13 @@ import { errorMessage } from "../util/errors.js";
 import { isPlainRecord } from "../util/guards.js";
 import { writeJsonFileInChunks } from "../util/json-chunks.js";
 import { readJsonMembers } from "../util/json-members.js";
-import { fileIdentityKey, isFilePathWithinRoot, normalizePath, toProjectRelativePath } from "../util/paths.js";
+import {
+  directoryListingPath,
+  fileIdentityKey,
+  isFilePathWithinRoot,
+  normalizePath,
+  toProjectRelativePath,
+} from "../util/paths.js";
 import { isSqlFilePath } from "../languages/sql/classify-sql-file.js";
 import { formatAgentSqlHandle, formatAgentSymbolHandle } from "./handles.js";
 import { createAgentFileLookup, normalizeAgentFilePath } from "./normalize.js";
@@ -503,7 +509,7 @@ async function readJsonMembersIfPresent(
 
 async function readDirectoryIfPresent(outDir: string): Promise<string[]> {
   try {
-    return await fs.readdir(outDir);
+    return await fs.readdir(directoryListingPath(outDir));
   } catch (error) {
     if (isNodeError(error) && error.code === "ENOENT") return [];
     throw error;

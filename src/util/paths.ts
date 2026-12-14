@@ -18,6 +18,8 @@ export function normalizePath(p: string): string {
   return typeof p === "string" ? p.replace(/\\/g, "/") : "";
 }
 
+export { directoryListingPath } from "./errors.js";
+
 /**
  * Project files in listing order: ascending UTF-16 code units of the normalized path (the default string order, not a
  * locale order and not Git's UTF-8 byte order). Discovery, a full build, and an update all list files this way, so an

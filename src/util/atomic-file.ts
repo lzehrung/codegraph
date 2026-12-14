@@ -4,6 +4,7 @@ import fsp, { type FileHandle } from "node:fs/promises";
 import path from "node:path";
 import { delay } from "./concurrency.js";
 import { isMissingPathError } from "./errors.js";
+import { directoryListingPath } from "./paths.js";
 
 /** A writer that crashed before its rename leaves a temp file behind; a live writer's is always younger. */
 const STALE_TEMP_FILE_AGE_MS = 24 * 60 * 60 * 1_000;
@@ -335,7 +336,7 @@ export async function removeStaleTempFiles(
 ): Promise<void> {
   let entries: DirectoryEntry[];
   try {
-    entries = await fsp.readdir(directory, { withFileTypes: true });
+    entries = await fsp.readdir(directoryListingPath(directory), { withFileTypes: true });
   } catch {
     return;
   }

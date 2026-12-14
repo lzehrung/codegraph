@@ -9,7 +9,7 @@ import type { BuildOptions } from "../indexer/types.js";
 import { normalizeLanguageExtensions } from "../languages.js";
 import { currentNativeTargetSuffix, findLocalNativeBinary, readPlatformPackage } from "../native/binding-loader.js";
 import { getCodegraphPackageIdentity } from "../util/package-info.js";
-import { normalizePath } from "../util/paths.js";
+import { directoryListingPath, normalizePath } from "../util/paths.js";
 import { DEFAULT_MCP_INDEX_WAIT_MS } from "./runtime-limits.js";
 
 export type SharedOwnerOptions = {
@@ -202,7 +202,7 @@ export async function compiledRuntimeIdentity(packageRoot: string): Promise<stri
   const directories = [dist];
   for (let index = 0; index < directories.length; index += 1) {
     const directory = directories[index]!;
-    const entries = await fs.readdir(directory, { withFileTypes: true });
+    const entries = await fs.readdir(directoryListingPath(directory), { withFileTypes: true });
     entries.sort((left, right) => (left.name < right.name ? -1 : Number(left.name > right.name)));
     for (const entry of entries) {
       const file = path.join(directory, entry.name);

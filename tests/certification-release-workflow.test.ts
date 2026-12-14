@@ -652,6 +652,7 @@ describe("certified release workflows", () => {
       "tests/cache-modes.test.ts",
       "tests/disk-cache-sqlite.test.ts",
       "tests/disk-cache-concurrency.test.ts",
+      "tests/subst-drive-root.test.ts",
       "npm run fixtures:check-clean",
     ]) {
       expect(

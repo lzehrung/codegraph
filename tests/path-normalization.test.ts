@@ -15,6 +15,7 @@ import {
 import {
   createRootPathMapper,
   createRootPathRebaser,
+  directoryListingPath,
   fileIdentityKey,
   initializeFileIdentityCaseSensitivity,
   isCanonicalRelativePath,
@@ -26,6 +27,20 @@ import { createAgentFileLookup, resolveAgentSnapshotFile } from "../src/agent/no
 import { getDependencies, getShortestPath } from "../src/graphs/traversal.js";
 import { createGraphFileResolver, createImpactIncludeMatcher, normalizeImpactFilePath } from "../src/impact/path.js";
 import type { Graph } from "../src/types.js";
+
+describe("directory listing paths", () => {
+  it.each(["X:\\", "X:/", "x:/", "X://", "X:\\\\"])("handles a bare drive root %s only on Windows", (root) => {
+    expect(directoryListingPath(root)).toBe(process.platform === "win32" ? `${root[0]}:\\.` : root);
+  });
+
+  // "X:" names the current directory of drive X, not its root.
+  it.each(["X:", "X:\\dir", "X:dir", "\\\\?\\X:\\", "\\\\.\\X:\\", "X:\\.", "\\\\server\\share\\", "/", "/home/user"])(
+    "leaves %s unchanged",
+    (directory) => {
+      expect(directoryListingPath(directory)).toBe(directory);
+    },
+  );
+});
 
 describe("cross-platform path normalization", () => {
   it("treats Windows-style paths as absolute regardless of host OS", () => {

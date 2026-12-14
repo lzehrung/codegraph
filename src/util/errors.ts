@@ -21,3 +21,9 @@ export function isFileSystemErrorCode(error: unknown, code: string): boolean {
 export function isMissingPathError(error: unknown): error is NodeJS.ErrnoException {
   return isFileSystemErrorCode(error, "ENOENT") || isFileSystemErrorCode(error, "ENOTDIR");
 }
+
+/** OS argument for directory listings only: avoids a false ENOENT on Windows subst roots (nodejs/node#58970). */
+export function directoryListingPath(directory: string): string {
+  if (process.platform !== "win32" || !/^[A-Za-z]:[\\/]+$/u.test(directory)) return directory;
+  return `${directory[0]}:\\.`;
+}

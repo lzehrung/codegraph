@@ -2,6 +2,7 @@ import fsp from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
 import { getCodegraphPackageRoot, normalizePathForDisplay, pathExists } from "../util/package-info.js";
+import { directoryListingPath } from "../util/paths.js";
 import { writeCliOutput } from "./pretty.js";
 
 export type SkillInstallAgent = "agents" | "claude" | "codex" | "cursor" | "gemini" | "opencode" | "omp" | "kilo";
@@ -90,7 +91,7 @@ async function copyDirectoryRecursive(sourceDir: string, targetDir: string, over
     await fsp.rm(targetDir, { recursive: true, force: true });
   }
   await fsp.mkdir(targetDir, { recursive: true });
-  const entries = await fsp.readdir(sourceDir, { withFileTypes: true });
+  const entries = await fsp.readdir(directoryListingPath(sourceDir), { withFileTypes: true });
   for (const entry of entries) {
     const sourcePath = path.join(sourceDir, entry.name);
     const targetPath = path.join(targetDir, entry.name);

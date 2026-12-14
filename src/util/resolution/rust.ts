@@ -12,7 +12,13 @@ import {
 } from "../../languages/import-statement-parsers.js";
 import { XID_IDENTIFIER_SOURCE } from "../identifiers.js";
 import { lruMapGet, lruMapSet } from "../lru-map.js";
-import { fileIdentityKey, isOutsideRelativePath, isPhysicalPathWithinRoot, readUtf8WithoutBom } from "../paths.js";
+import {
+  directoryListingPath,
+  fileIdentityKey,
+  isOutsideRelativePath,
+  isPhysicalPathWithinRoot,
+  readUtf8WithoutBom,
+} from "../paths.js";
 import { fileExists } from "../workspace.js";
 import {
   rustCrateRootFiles,
@@ -655,7 +661,7 @@ async function getRustModuleTree(cargoRoot: string, projectRoot: string): Promis
 async function rustSourceFilesIn(dir: string): Promise<string[]> {
   let entries: Dirent[] = [];
   try {
-    entries = await fsp.readdir(dir, { withFileTypes: true });
+    entries = await fsp.readdir(directoryListingPath(dir), { withFileTypes: true });
   } catch {
     return [];
   }

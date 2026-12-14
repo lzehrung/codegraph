@@ -2,7 +2,7 @@ import fsp from "node:fs/promises";
 import path from "node:path";
 import { performance } from "node:perf_hooks";
 import { errorMessage, isFileSystemErrorCode } from "../util/errors.js";
-import { normalizePath } from "../util/paths.js";
+import { directoryListingPath, normalizePath } from "../util/paths.js";
 
 /** Discovery-only bounds, not limits on the selected project's index or source-file sizes. */
 export const MCP_ROOT_PREFLIGHT_LIMITS = Object.freeze({
@@ -197,7 +197,7 @@ export async function assertMcpRootScope(root: string, options: { allowParentRoo
       }
       if (current.pruned) continue;
 
-      const directory = await fsp.opendir(current.directory, { bufferSize: 32 });
+      const directory = await fsp.opendir(directoryListingPath(current.directory), { bufferSize: 32 });
       try {
         while (true) {
           assertTimeBudget(state);

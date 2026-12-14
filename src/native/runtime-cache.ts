@@ -2,7 +2,7 @@ import { createHash, randomBytes } from "node:crypto";
 import fs from "node:fs";
 import path from "node:path";
 
-import { isOutsideRelativePath } from "../util/paths.js";
+import { directoryListingPath, isOutsideRelativePath } from "../util/paths.js";
 import type { NativeBindingOrigin } from "./contracts.js";
 
 const CACHE_SCHEMA_VERSION = 1;
@@ -385,7 +385,7 @@ function readCacheIdentity(entryPath: string, sourcePath: string): NativeCacheId
 function latestCacheIdentityVerifiedAt(entryPath: string, now: number): number {
   let fileNames: string[];
   try {
-    fileNames = fs.readdirSync(entryPath);
+    fileNames = fs.readdirSync(directoryListingPath(entryPath));
   } catch {
     return Number.NaN;
   }
@@ -461,7 +461,7 @@ export function lookupNativeRuntimeCacheEntry(request: NativeCacheLookupRequest)
     const prefix = `${request.packageVersion}-`;
     let entryNames: string[];
     try {
-      entryNames = fs.readdirSync(targetPath);
+      entryNames = fs.readdirSync(directoryListingPath(targetPath));
     } catch {
       return null;
     }
@@ -672,7 +672,7 @@ function pruneAbandonedEntries(
 ): void {
   let entryNames: string[];
   try {
-    entryNames = fs.readdirSync(targetPath);
+    entryNames = fs.readdirSync(directoryListingPath(targetPath));
   } catch {
     return;
   }

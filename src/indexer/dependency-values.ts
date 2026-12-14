@@ -1,5 +1,6 @@
 import { createHash, type Hash } from "node:crypto";
 import { readdirSync, statSync } from "node:fs";
+import { directoryListingPath } from "../util/paths.js";
 import {
   ABSENT_DEPENDENCY_VALUE,
   dependencyFamilyOf,
@@ -84,7 +85,7 @@ export class DependencyValueReader {
     try {
       const stat = statSync(path);
       if (!stat.isDirectory()) return stat.isFile() ? "file" : "other";
-      const entries = readdirSync(path, { withFileTypes: true })
+      const entries = readdirSync(directoryListingPath(path), { withFileTypes: true })
         .map((entry) => `${entry.name}\0${entry.isDirectory() ? "d" : "f"}`)
         .sort();
       return `dir:${createHash("sha256").update(entries.join("\n")).digest("base64")}`;
