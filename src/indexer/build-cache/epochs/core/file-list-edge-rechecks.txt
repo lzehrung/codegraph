@@ -1,0 +1,1 @@
+Recheck cached file edges after additions even when their importer's module row has been removed.
