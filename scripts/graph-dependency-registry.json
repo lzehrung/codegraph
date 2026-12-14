@@ -684,6 +684,21 @@
       "reason": "Filled with recording suspended; getCompilationUnitPeers records the asking file's language key on every read, and every unit of these languages records it too (LANGUAGE_WIDE_KEY_FAMILIES in src/graphs/symbol-graph-detailed.ts)."
     },
     {
+      "file": "src/indexer/cpp-module-importers.ts",
+      "kind": "module-scan",
+      "site": "for (const moduleEntry of index.byFile.values()) {",
+      "key": "none",
+      "reason": "Not read by a detailed-graph unit: fills the importer table that findReferences coverage reads for a C++ module declared in two files.",
+      "count": 2
+    },
+    {
+      "file": "src/indexer/cpp-module-importers.ts",
+      "kind": "per-index-cache",
+      "site": "const unboundImportersByModule = new WeakMap<ProjectIndex, ReadonlyMap<string, readonly FileId[]>>();",
+      "key": "none",
+      "reason": "Not read by a detailed-graph unit: the importers of a C++ module declared in two files, read by findReferences coverage."
+    },
+    {
       "file": "src/indexer/csharp-global-usings.ts",
       "kind": "module-scan",
       "site": "for (const module of index.byFile.values()) {",

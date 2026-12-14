@@ -1292,15 +1292,17 @@ describe("declaration languages", () => {
       const restored = await buildProjectIndexIncremental(root, options);
       const ambiguous = await checkAnswers(root, "two declarers again", restored, cold, present);
       expect(ambiguous.gotos).toEqual(["not_found", "decoy.cpp:2:12"]);
+      // Neither declarer proves the header's `area()` call, so both keep partial references and an unsafe rename; the
+      // decoy module is imported by `neighbor.cpp` alone.
       expect(ambiguous.references).toEqual([
-        { coverage: "complete", sites: ["alpha.cpp:2:12"] },
-        { coverage: "complete", sites: ["beta.cpp:2:12"] },
+        { coverage: "partial", sites: ["alpha.cpp:2:12"] },
+        { coverage: "partial", sites: ["beta.cpp:2:12"] },
         { coverage: "complete", sites: ["decoy.cpp:2:12", "neighbor.cpp:2:24"] },
       ]);
       expect(ambiguous.calls).toEqual([decoyCall]);
       expect(ambiguous.renames.slice(0, 2)).toEqual([
-        { safe: true, sites: ["alpha.cpp:2:12"], warnings: [] },
-        { safe: true, sites: ["beta.cpp:2:12"], warnings: [] },
+        { safe: false, sites: ["alpha.cpp:2:12"], warnings: ["unresolved_reference:alpha.cpp:2:12"] },
+        { safe: false, sites: ["beta.cpp:2:12"], warnings: ["unresolved_reference:beta.cpp:2:12"] },
       ]);
     },
   );
