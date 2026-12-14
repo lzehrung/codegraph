@@ -1,0 +1,1 @@
+Invalidate rows published by read-only file lists under a project manifest key, and C++ header bindings kept after a module declaration returned.

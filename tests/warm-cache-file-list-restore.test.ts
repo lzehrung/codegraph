@@ -2,6 +2,7 @@ import fsp from "node:fs/promises";
 import path from "node:path";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import {
+  buildGraphDelta,
   buildProjectIndex,
   buildProjectIndexFromFiles,
   buildProjectIndexIncremental,
@@ -11,6 +12,7 @@ import {
 import * as edgeCollector from "../src/graph-edge-collector.js";
 import * as buildCache from "../src/indexer/build-cache.js";
 import { clearMemoryCache, closeDiskCacheDatabase, peekCachedModule } from "../src/indexer/build-cache.js";
+import { edgeKey, toRelativeEdge } from "../src/indexer/shared.js";
 import type { BuildOptions } from "../src/indexer/types.js";
 import { createTempRootRegistry } from "./helpers/filesystem.js";
 import { runGit } from "./helpers/git.js";
@@ -109,17 +111,43 @@ async function checkList(
   const report: BuildReport = { timings: {} };
   const warm = await listBuild(fixture, files, report);
   const cold = await buildProjectIndexFromFiles(fixture.root, absolute(fixture, files), { ...SETTINGS, cache: "off" });
-  const warmSnapshot = await snapshotOf(fixture.root, warm);
-  const coldSnapshot = await snapshotOf(fixture.root, cold);
-  const warmAnswers = await probeAnswers(fixture.root, warmSnapshot, probe);
-  const coldAnswers = await probeAnswers(fixture.root, coldSnapshot, probe);
+  return { answers: await checkAnswers(fixture.root, label, warm, cold, probe), report };
+}
+
+async function checkAnswers(
+  root: string,
+  label: string,
+  warm: ProjectIndex,
+  cold: ProjectIndex,
+  probe: ProbeSites,
+): Promise<ProbedAnswers> {
+  const warmSnapshot = await snapshotOf(root, warm);
+  const coldSnapshot = await snapshotOf(root, cold);
+  const warmAnswers = await probeAnswers(root, warmSnapshot, probe);
+  const coldAnswers = await probeAnswers(root, coldSnapshot, probe);
   expect(warmAnswers, label).toEqual(coldAnswers);
-  expect(bindings(warm, fixture.root), `${label}: bindings`).toEqual(bindings(cold, fixture.root));
-  expect(edges(warm, fixture.root), `${label}: file graph`).toEqual(edges(cold, fixture.root));
-  expect(detailedGraphEdges(fixture.root, warmSnapshot), `${label}: detailed graph`).toEqual(
-    detailedGraphEdges(fixture.root, coldSnapshot),
+  expect(bindings(warm, root), `${label}: bindings`).toEqual(bindings(cold, root));
+  expect(edges(warm, root), `${label}: file graph`).toEqual(edges(cold, root));
+  expect(detailedGraphEdges(root, warmSnapshot), `${label}: detailed graph`).toEqual(
+    detailedGraphEdges(root, coldSnapshot),
   );
-  return { answers: coldAnswers, report };
+  return coldAnswers;
+}
+
+async function checkDelta(fixture: Fixture, before: ProjectIndex, cold: ProjectIndex): Promise<void> {
+  reopen(fixture);
+  const { root, options } = fixture;
+  const delta = await buildGraphDelta(root, options);
+  expect(delta.requiresFullGraph).toBeUndefined();
+  const keys = (index: ProjectIndex) => index.graph.edges.map((edge) => edgeKey(toRelativeEdge(root, edge)));
+  const held = new Set(keys(before));
+  for (const edge of delta.removed) expect(held.delete(edgeKey(edge))).toBe(true);
+  for (const edge of delta.added) {
+    const key = edgeKey(edge);
+    expect(held.has(key)).toBe(false);
+    held.add(key);
+  }
+  expect(held).toEqual(new Set(keys(cold)));
 }
 
 /** How many modules an unchanged build over `files` reuses. Files that have no module row never count. */
@@ -161,6 +189,8 @@ describe("a directory import after its target is deleted and restored", () => {
   const DECOY = { file: "decoy/index.ts", line: 1, token: "greet" };
   const PRESENT: ProbeSites = { uses: [USE], declarations: [TARGET, DECOY], rename: true, newName: "repaint" };
   const ABSENT: ProbeSites = { uses: [USE], declarations: [DECOY], rename: true, newName: "repaint" };
+  const PACKAGE_FILE = "pkg/package.json";
+  const FILES_WITH_PACKAGE = { ...FILES, [PACKAGE_FILE]: '{"name":"pkg","main":"./index.ts"}\n' };
 
   function expectTargetBound(answers: ProbedAnswers, label: string): void {
     expect(answers.gotos, label).toEqual(["pkg/index.ts:1:17"]);
@@ -207,6 +237,84 @@ describe("a directory import after its target is deleted and restored", () => {
     await writeFiles(fixture.root, { "pkg/index.ts": GREET(100) });
     expectTargetBound((await checkList(fixture, "restored edited", ALL, PRESENT)).answers, "restored edited");
     await expectSteadyReuse(fixture, "restored edited, unchanged", ALL, steady);
+  });
+
+  it.each(MATRIX)(
+    "follows a restoration after two lists with the target missing ($mode cache, Git $git)",
+    async ({ mode, git }) => {
+      const fixture = await createFixture(FILES_WITH_PACKAGE, { mode, git });
+      const seed = await buildProjectIndex(fixture.root, fixture.options);
+      await fsp.rm(path.join(fixture.root, TARGET.file));
+      for (const label of ["deleted", "still deleted"]) {
+        expectTargetMissing(
+          (await checkList(fixture, label, [...WITHOUT_TARGET, PACKAGE_FILE], ABSENT)).answers,
+          label,
+        );
+      }
+
+      await writeFiles(fixture.root, { [TARGET.file]: FILES["pkg/index.ts"] });
+      const probe: ProbeSites = { ...PRESENT, detail: true };
+      const { answers } = await checkList(fixture, "restored", [...ALL, PACKAGE_FILE], probe);
+      expectTargetBound(answers, "restored");
+      expect(answers.renames).toEqual([
+        { safe: true, sites: ["pkg/index.ts:1:17", "src/main.ts:1:10", "src/main.ts:2:32"], warnings: [] },
+        { safe: true, sites: ["decoy/index.ts:1:17"], warnings: [] },
+      ]);
+
+      const cold = await buildProjectIndex(fixture.root, { ...SETTINGS, cache: "off" });
+      if (mode !== "memory") await checkDelta(fixture, seed, cold);
+      reopen(fixture);
+      const updated = await buildProjectIndexIncremental(fixture.root, fixture.options);
+      await checkAnswers(fixture.root, "reopened project", updated, cold, probe);
+    },
+  );
+
+  it("protects a reopened snapshot row whose key predates the current resolver fingerprint", async () => {
+    const fixture = await createFixture(FILES_WITH_PACKAGE, { mode: "disk reopened", git: true });
+    const { root, options } = fixture;
+    await buildProjectIndex(root, options);
+    // This new directory changes the project fingerprint but not the row that the snapshot kept for src/main.ts.
+    await writeFiles(root, {
+      "extra/tsconfig.json": '{"compilerOptions":{"baseUrl":".","paths":{"demo":["./other"]}}}\n',
+      "extra/other.ts": "export const other = 1;\n",
+    });
+    reopen(fixture);
+    await buildProjectIndexIncremental(root, options);
+    await fsp.rm(path.join(root, TARGET.file));
+    for (const label of ["deleted", "still deleted"]) {
+      expectTargetMissing((await checkList(fixture, label, [...WITHOUT_TARGET, PACKAGE_FILE], ABSENT)).answers, label);
+    }
+
+    await writeFiles(root, { [TARGET.file]: FILES["pkg/index.ts"] });
+    reopen(fixture);
+    const updated = await buildProjectIndexIncremental(root, options);
+    const cold = await buildProjectIndex(root, { ...SETTINGS, cache: "off" });
+    const answers = await checkAnswers(root, "restored before any new list", updated, cold, PRESENT);
+    expectTargetBound(answers, "restored before any new list");
+  });
+
+  it("keeps project rows reusable after a scoped and then a whole read-only list", async () => {
+    const files = {
+      ...FILES_WITH_PACKAGE,
+      "extra/tsconfig.json": '{"compilerOptions":{"baseUrl":".","paths":{"demo":["./other"]}}}\n',
+      "extra/other.ts": "export const other = 1;\n",
+    };
+    const fixture = await createFixture(files, { mode: "disk reopened", git: true });
+    const { root, options } = fixture;
+    await buildProjectIndex(root, options);
+    // Omitting the extra tsconfig makes the first list use a different resolver key from the project.
+    const scoped = await checkList(fixture, "scoped list", [...ALL, PACKAGE_FILE], PRESENT);
+    expectTargetBound(scoped.answers, "scoped list");
+    const whole = await checkList(fixture, "whole list", Object.keys(files), PRESENT);
+    expectTargetBound(whole.answers, "whole list");
+
+    await writeFiles(root, { "extra/other.ts": "export const other = 2;\n" });
+    reopen(fixture);
+    const report: BuildReport = { timings: {} };
+    const warm = await buildProjectIndexIncremental(root, { ...options, report });
+    const cold = await buildProjectIndex(root, { ...SETTINGS, cache: "off" });
+    expectTargetBound(await checkAnswers(root, "one-file update", warm, cold, PRESENT), "one-file update");
+    expect(report.files?.parsed).toBe(1);
   });
 });
 
@@ -1021,6 +1129,134 @@ describe("declaration languages", () => {
         const restored = await checkList(fixture, "restored", all, present);
         expect(restored.answers.gotos, "restored").toEqual(["not_found"]);
       }
+    },
+  );
+
+  it.each(MATRIX)(
+    "rechecks the named import of an unmapped C++ header on an incremental restore ($mode cache, Git $git)",
+    async ({ mode, git }) => {
+      const files = {
+        "alpha.cpp": "export module shared;\nexport int area() { return 1; }\n",
+        "beta.cpp": "export module shared;\nexport int area() { return 2; }\n",
+        "decoy.cpp": "export module other;\nexport int area() { return 99; }\n",
+        "main.h": "import shared;\nint use() { return area(); }\n",
+        "neighbor.cpp": "import other;\nint control() { return area(); }\n",
+      };
+      const fixture = await createFixture(files, { mode, git });
+      const { root, options } = fixture;
+      const use = { file: "main.h", line: 2, token: "area" };
+      const control = { file: "neighbor.cpp", line: 2, token: "area" };
+      const alpha = { file: "alpha.cpp", line: 2, token: "area" };
+      const beta = { file: "beta.cpp", line: 2, token: "area" };
+      const decoy = { file: "decoy.cpp", line: 2, token: "area" };
+      const present: ProbeSites = {
+        uses: [use, control],
+        declarations: [alpha, beta, decoy],
+        rename: true,
+        newName: "surfaceArea",
+        detail: true,
+      };
+      const absent = { ...present, declarations: [alpha, decoy] };
+      const all = Object.keys(files);
+      const decoyCall = "neighbor.cpp:control -> decoy.cpp:area @neighbor.cpp:2:24";
+      expect((await checkList(fixture, "seed", all, present)).answers.gotos).toEqual(["not_found", "decoy.cpp:2:12"]);
+
+      await fsp.rm(path.join(root, beta.file));
+      await listBuild(
+        fixture,
+        all.filter((file) => file !== beta.file && file !== use.file),
+      );
+      reopen(fixture);
+      const before = await buildProjectIndexIncremental(root, options);
+      const coldBefore = await buildProjectIndex(root, { ...SETTINGS, cache: "off" });
+      const bound = await checkAnswers(root, "one declarer", before, coldBefore, absent);
+      expect(bound.gotos).toEqual(["alpha.cpp:2:12", "decoy.cpp:2:12"]);
+      expect(bound.references).toEqual([
+        { coverage: "complete", sites: ["alpha.cpp:2:12", "main.h:2:20"] },
+        { coverage: "complete", sites: ["decoy.cpp:2:12", "neighbor.cpp:2:24"] },
+      ]);
+      expect(bound.calls).toEqual(["main.h:use -> alpha.cpp:area @main.h:2:20", decoyCall]);
+
+      await writeFiles(root, { [beta.file]: files["beta.cpp"] });
+      const cold = await buildProjectIndex(root, { ...SETTINGS, cache: "off" });
+      if (mode !== "memory") await checkDelta(fixture, before, cold);
+      reopen(fixture);
+      const restored = await buildProjectIndexIncremental(root, options);
+      const ambiguous = await checkAnswers(root, "two declarers again", restored, cold, present);
+      expect(ambiguous.gotos).toEqual(["not_found", "decoy.cpp:2:12"]);
+      expect(ambiguous.references).toEqual([
+        { coverage: "complete", sites: ["alpha.cpp:2:12"] },
+        { coverage: "complete", sites: ["beta.cpp:2:12"] },
+        { coverage: "complete", sites: ["decoy.cpp:2:12", "neighbor.cpp:2:24"] },
+      ]);
+      expect(ambiguous.calls).toEqual([decoyCall]);
+      expect(ambiguous.renames.slice(0, 2)).toEqual([
+        { safe: true, sites: ["alpha.cpp:2:12"], warnings: [] },
+        { safe: true, sites: ["beta.cpp:2:12"], warnings: [] },
+      ]);
+    },
+  );
+
+  it.each([false, true].flatMap((git) => ["restored", "added"].map((appearance) => ({ git, appearance }))))(
+    "binds an unmapped C++ header when the first module declarer is $appearance (disk reopened, Git $git)",
+    async ({ git, appearance }) => {
+      const alpha = { file: "alpha.cpp", line: 2, token: "area" };
+      const alphaSource = "export module shared;\nexport int area() { return 1; }\n";
+      const files = {
+        "decoy.cpp": "export module other;\nexport int area() { return 99; }\n",
+        "main.h": "import shared;\nint use() { return area(); }\n",
+        "neighbor.cpp": "import other;\nint control() { return area(); }\n",
+      };
+      const restoring = appearance === "restored";
+      const fixture = await createFixture(restoring ? { ...files, [alpha.file]: alphaSource } : files, {
+        mode: "disk reopened",
+        git,
+      });
+      const { root, options } = fixture;
+      const absent: ProbeSites = {
+        uses: [
+          { file: "main.h", line: 2, token: "area" },
+          { file: "neighbor.cpp", line: 2, token: "area" },
+        ],
+        declarations: [{ file: "decoy.cpp", line: 2, token: "area" }],
+        rename: true,
+      };
+      let before = await buildProjectIndex(root, options);
+      if (restoring) {
+        await fsp.rm(path.join(root, alpha.file));
+        // The list sees neither the deleted declarer nor the unchanged header.
+        await listBuild(fixture, ["decoy.cpp", "neighbor.cpp"]);
+        reopen(fixture);
+        before = await buildProjectIndexIncremental(root, options);
+      }
+      const coldBefore = await buildProjectIndex(root, { ...SETTINGS, cache: "off" });
+      const decoySites = ["decoy.cpp:2:12", "neighbor.cpp:2:24"];
+      const decoyCall = "neighbor.cpp:control -> decoy.cpp:area @neighbor.cpp:2:24";
+      expect(await checkAnswers(root, "no declarer", before, coldBefore, absent)).toEqual({
+        gotos: ["not_found", "decoy.cpp:2:12"],
+        references: [{ coverage: "complete", sites: decoySites }],
+        calls: [decoyCall],
+        renames: [{ safe: false, sites: decoySites }],
+      });
+
+      await writeFiles(root, { [alpha.file]: alphaSource });
+      reopen(fixture);
+      const warm = await buildProjectIndexIncremental(root, options);
+      const cold = await buildProjectIndex(root, { ...SETTINGS, cache: "off" });
+      const present = { ...absent, declarations: [alpha, ...absent.declarations] };
+      const alphaSites = ["alpha.cpp:2:12", "main.h:2:20"];
+      expect(await checkAnswers(root, "one declarer", warm, cold, present)).toEqual({
+        gotos: ["alpha.cpp:2:12", "decoy.cpp:2:12"],
+        references: [
+          { coverage: "complete", sites: alphaSites },
+          { coverage: "complete", sites: decoySites },
+        ],
+        calls: ["main.h:use -> alpha.cpp:area @main.h:2:20", decoyCall],
+        renames: [
+          { safe: false, sites: alphaSites },
+          { safe: false, sites: decoySites },
+        ],
+      });
     },
   );
 
