@@ -234,6 +234,7 @@ async function review() {
     !Array.isArray(result.preexisting) ||
     !Array.isArray(result.minor) ||
     !Array.isArray(result.needsAcceptance) ||
+    !Array.isArray(result.unprobedGoals) ||
     typeof result.report !== "string"
   ) {
     throw new Error("Pre-merge review did not return a complete result");
@@ -407,10 +408,15 @@ const residual = [
     (finding) =>
       `Needs acceptance ${finding.fingerprint}: ${finding.title} (reviewer ruling: ${finding.ownerVerdict}${finding.ownerExplanation.trim() ? `: ${finding.ownerExplanation}` : ""})`,
   ),
+  ...currentReview.unprobedGoals.map(
+    (goal) => `Unprobed goal ${goal.id}: no lane probed it (owners named: ${goal.owners.join(", ")})`,
+  ),
   ...gates.flatMap((result) => result.flakes.map((flake) => `Load flake: ${flake}`)),
 ];
-// A reproduced matrix candidate needs the host's acceptance (acceptedCosts) or a fix; blocked takes precedence.
+// A reproduced matrix candidate needs the host's acceptance (acceptedCosts) or a fix. A goal item that no lane probed
+// leaves the review incomplete, so the change is not ready. Blocked takes precedence.
 let status = currentReview.needsAcceptance.length ? "needs-acceptance" : "ready";
+if (currentReview.unprobedGoals.length) status = "incomplete";
 if (currentReview.blockers.length || notFixed.size) status = "blocked";
 if (reproduction.items.some((item) => !item.reproduced && item.triage !== "document-limit")) status = "blocked";
 if (gate?.status === "failed") {
