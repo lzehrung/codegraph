@@ -12,6 +12,7 @@ import {
   type TsconfigFilesRead,
   type TsconfigResolution,
 } from "../../util/resolution/tsconfig.js";
+import type { CargoManifestRead } from "../../util/resolution/cargo-targets.js";
 import type { WorkspaceConfig } from "../../util/workspace.js";
 import type { BuildOptions, ResolverConfigInputs } from "../types.js";
 import { csharpProjectUsingFiles } from "../../util/csharp-project-usings.js";
@@ -43,8 +44,7 @@ export function setResolverEnvironmentLimitsForTests(next?: Partial<typeof DEFAU
 const RESOLUTION_INPUT_SAMPLE_BYTES = 4 * 1024;
 const RESOLUTION_INPUT_CONCURRENCY = 16;
 
-type ResolutionInput = {
-  path: string;
+type ResolutionInput = CargoManifestRead & {
   mtimeMs: number;
   size: number;
   contentHash: string;
@@ -54,12 +54,13 @@ function normalizedRelativePath(projectRoot: string, target: string): string {
   return path.relative(projectRoot, target).replace(/\\/g, "/");
 }
 
-async function statInput(projectRoot: string, target: string): Promise<ResolutionInput | null> {
+async function statInput(projectRoot: string, target: string, keepSource = false): Promise<ResolutionInput | null> {
   try {
     const stat = await fsp.stat(target);
     if (!stat.isFile()) return null;
     const sampleBytes = Math.min(stat.size, RESOLUTION_INPUT_SAMPLE_BYTES);
     const hash = crypto.createHash("sha256");
+    let source: Buffer | undefined;
     if (sampleBytes) {
       const first = Buffer.allocUnsafe(sampleBytes);
       const handle = await fsp.open(target, "r");
@@ -70,6 +71,8 @@ async function statInput(projectRoot: string, target: string): Promise<Resolutio
           const last = Buffer.allocUnsafe(sampleBytes);
           const lastRead = await handle.read(last, 0, sampleBytes, stat.size - sampleBytes);
           hash.update(last.subarray(0, lastRead.bytesRead));
+        } else if (keepSource && firstRead.bytesRead === stat.size) {
+          source = first;
         }
       } finally {
         await handle.close();
@@ -80,6 +83,7 @@ async function statInput(projectRoot: string, target: string): Promise<Resolutio
       mtimeMs: stat.mtimeMs,
       size: stat.size,
       contentHash: hash.digest("hex"),
+      ...(source ? { source } : {}),
     };
   } catch {
     return null;
@@ -175,7 +179,7 @@ async function cargoManifestInputs(
     }
   }
   const inputs = await mapLimit([...manifests], RESOLUTION_INPUT_CONCURRENCY, async (manifest) =>
-    (await isPhysicalPathWithinRoot(projectRoot, manifest)) ? await statInput(projectRoot, manifest) : null,
+    (await isPhysicalPathWithinRoot(projectRoot, manifest)) ? await statInput(projectRoot, manifest, true) : null,
   );
   return inputs
     .filter((input): input is ResolutionInput => input !== null)
@@ -206,6 +210,7 @@ type ResolverEnvironment = ResolverEnvironmentSummary & {
   directories: Map<string, ConfigDirectory>;
   configs: Map<TsconfigFilesRead, ActiveConfig>;
   sharedInputs: crypto.Hash | null | undefined;
+  cargoManifests: readonly CargoManifestRead[];
 };
 
 /** Records the read and absent files of the active configs, once each and in a fixed order. */
@@ -385,13 +390,19 @@ export async function readResolverEnvironment(
   const configs = new Map<TsconfigFilesRead, ActiveConfig>();
   for (const file of files) addConfigSource(directories, file, opts.languageExtensions);
   await loadDirectoryConfigs(directories.values(), configs, projectRoot, opts);
-  const sharedInputs = await readSharedResolverInputs(projectRoot, files, opts, workspace, discoveryContext);
-  return { directories, configs, sharedInputs, ...summarizeResolverEnvironment(projectRoot, configs, sharedInputs) };
+  const inputs = await readSharedResolverInputs(projectRoot, files, opts, workspace, discoveryContext);
+  return {
+    directories,
+    configs,
+    ...inputs,
+    ...summarizeResolverEnvironment(projectRoot, configs, inputs.sharedInputs),
+  };
 }
 
 /**
- * Hash the non-TypeScript inputs. Fixed leading and trailing samples detect common in-place edits without retaining
- * whole files; a same-metadata edit outside both samples can still remain stale.
+ * Hash the non-TypeScript inputs. Fixed leading and trailing samples detect common in-place edits;
+ * a same-metadata edit outside both samples can still remain stale. Complete Cargo samples can
+ * also narrow the added-file recheck without reading those manifests again.
  */
 async function readSharedResolverInputs(
   projectRoot: string,
@@ -399,11 +410,11 @@ async function readSharedResolverInputs(
   opts: Pick<BuildOptions, "graph" | "languageExtensions">,
   workspace: WorkspaceConfig | undefined,
   discoveryContext: ProjectDiscoveryContext | undefined,
-): Promise<crypto.Hash | null | undefined> {
+): Promise<Pick<ResolverEnvironment, "sharedInputs" | "cargoManifests">> {
   const nodeModulesRoots = opts.graph?.resolveNodeModules
     ? await activeNodeModulesRoots(projectRoot, files)
     : undefined;
-  if (nodeModulesRoots === null) return null;
+  if (nodeModulesRoots === null) return { sharedInputs: null, cargoManifests: [] };
   const hash = crypto.createHash("sha256");
   const packages = [...(workspace?.packages.values() ?? [])].sort((left, right) =>
     compareStrings(left.name, right.name),
@@ -432,7 +443,8 @@ async function readSharedResolverInputs(
   });
   for (const file of csharpProjects) hash.update(`csharp-project\0${normalizedRelativePath(projectRoot, file)}\n`);
   if (!nodeModulesRoots) {
-    return packages.length || cargoInputs.length || csharpProjects.length ? hash : undefined;
+    const sharedInputs = packages.length || cargoInputs.length || csharpProjects.length ? hash : undefined;
+    return { sharedInputs, cargoManifests: cargoInputs };
   }
   const inputs: ResolutionInput[] = [];
   for (const name of PROJECT_RESOLUTION_INPUTS) {
@@ -445,7 +457,9 @@ async function readSharedResolverInputs(
       if (input) inputs.push(input);
     }
     const manifests = await installedPackageManifests(projectRoot, root);
-    if (!manifests || inputs.length + manifests.length > limits.packageManifests) return null;
+    if (!manifests || inputs.length + manifests.length > limits.packageManifests) {
+      return { sharedInputs: null, cargoManifests: cargoInputs };
+    }
     inputs.push(...manifests);
   }
   inputs.sort((left, right) => compareStrings(left.path, right.path));
@@ -453,5 +467,5 @@ async function readSharedResolverInputs(
   for (const input of inputs) {
     hash.update(`${input.path}\0${input.mtimeMs}\0${input.size}\0${input.contentHash}\n`);
   }
-  return hash;
+  return { sharedInputs: hash, cargoManifests: cargoInputs };
 }

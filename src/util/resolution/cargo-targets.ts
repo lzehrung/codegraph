@@ -2,9 +2,18 @@ import type { Dirent } from "node:fs";
 import fsp from "node:fs/promises";
 import path from "node:path";
 import { parse as parseToml } from "smol-toml";
-import { fileIdentityKey, isPhysicalPathWithinRoot, readUtf8WithoutBom } from "../paths.js";
+import { fileIdentityKey, isPhysicalPathWithinRoot, readUtf8WithoutBom, stripBom } from "../paths.js";
 
 type TomlTable = Record<string, unknown>;
+
+const DEFAULT_LIBRARY_PATH = path.join("src", "lib.rs");
+
+/** A project-relative Cargo manifest observed by the build's resolver fingerprint. */
+export type CargoManifestRead = {
+  path: string;
+  /** Complete bytes when a fingerprint sample covered the whole file. */
+  source?: Buffer;
+};
 
 const AUTO_DISCOVERY_GROUPS = [
   { flag: "autobins", directory: path.join("src", "bin") },
@@ -52,6 +61,23 @@ function packageName(parsed: TomlTable): string | undefined {
   return pkg ? tomlString(pkg, "name") : undefined;
 }
 
+function cargoIdentifier(name: string): string {
+  return name.replace(/-/gu, "_");
+}
+
+function libraryIdentifier(parsed: TomlTable): string | undefined {
+  const lib = isTomlTable(parsed.lib) ? parsed.lib : undefined;
+  const name = (lib ? tomlString(lib, "name") : undefined) ?? packageName(parsed);
+  return name && cargoIdentifier(name);
+}
+
+function libraryPath(parsed: TomlTable): string | undefined {
+  if (!isTomlTable(parsed.package)) return undefined;
+  const lib = isTomlTable(parsed.lib) ? parsed.lib : undefined;
+  if (!lib && !packageAutoFlag(parsed, "autolib")) return undefined;
+  return (lib ? tomlString(lib, "path") : undefined) ?? DEFAULT_LIBRARY_PATH;
+}
+
 function inferredNamedTargetDirectory(kind: "bin" | "example" | "test" | "bench"): string {
   if (kind === "bin") return path.join("src", "bin");
   if (kind === "example") return "examples";
@@ -90,6 +116,15 @@ function explicitTargetPaths(parsed: TomlTable): string[] {
   return paths;
 }
 
+function parseCargoSource(source: string): TomlTable | null {
+  try {
+    const parsed = parseToml(source);
+    return isTomlTable(parsed) ? parsed : null;
+  } catch {
+    return null;
+  }
+}
+
 /**
  * The Cargo.toml in `cargoRoot`, read only when the manifest file itself physically lies
  * inside `projectRoot`: a symlinked manifest from outside the project must not steer
@@ -99,9 +134,7 @@ async function parseCargoToml(cargoRoot: string, projectRoot: string): Promise<T
   const manifest = path.join(cargoRoot, "Cargo.toml");
   if (!(await isPhysicalPathWithinRoot(projectRoot, manifest))) return null;
   try {
-    const raw = await readUtf8WithoutBom(manifest);
-    const parsed = parseToml(raw);
-    return isTomlTable(parsed) ? parsed : null;
+    return parseCargoSource(await readUtf8WithoutBom(manifest));
   } catch {
     return null;
   }
@@ -131,10 +164,9 @@ export async function rustLibraryRootFile(
   probed?: Set<string>,
 ): Promise<string | undefined> {
   const manifest = parsed ?? (await parseCargoToml(cargoRoot, projectRoot));
-  if (!manifest || !isTomlTable(manifest.package)) return undefined;
-  const lib = isTomlTable(manifest.lib) ? manifest.lib : undefined;
-  if (!lib && !packageAutoFlag(manifest, "autolib")) return undefined;
-  const candidate = path.resolve(cargoRoot, (lib ? tomlString(lib, "path") : undefined) ?? "src/lib.rs");
+  const relative = manifest && libraryPath(manifest);
+  if (!relative) return undefined;
+  const candidate = path.resolve(cargoRoot, relative);
   probed?.add(candidate);
   return (await acceptCrateRoot(candidate, projectRoot)) ?? undefined;
 }
@@ -217,7 +249,7 @@ export async function rustCrateRootFiles(cargoRoot: string, projectRoot: string)
     }
   } else {
     await addCrateRoot(roots, probed, path.join(root, "build.rs"), projectRoot);
-    await addCrateRoot(roots, probed, path.join(root, "src", "lib.rs"), projectRoot);
+    await addCrateRoot(roots, probed, path.join(root, DEFAULT_LIBRARY_PATH), projectRoot);
     await addCrateRoot(roots, probed, path.join(root, "src", "main.rs"), projectRoot);
   }
 
@@ -229,7 +261,28 @@ export async function rustCrateRootFiles(cargoRoot: string, projectRoot: string)
   return { roots: [...roots], probed: [...probed] };
 }
 
-/** The library root reachable through the package name from one of its binary crate roots. */
+function isBinaryTarget(parsed: TomlTable, cargoRoot: string, from: string): boolean {
+  const pkgName = packageName(parsed);
+  if (!from.endsWith(".rs")) return false;
+  const fromKey = fileIdentityKey(from);
+  for (const bin of tomlTables(parsed.bin)) {
+    const explicitPath = tomlString(bin, "path");
+    const binName = tomlString(bin, "name");
+    let paths: string[] = [];
+    if (explicitPath) paths = [explicitPath];
+    else if (binName) paths = inferredNamedTargetPaths("bin", binName, pkgName);
+    if (paths.some((candidate) => fileIdentityKey(path.resolve(cargoRoot, candidate)) === fromKey)) return true;
+  }
+  if (!packageAutoFlag(parsed, "autobins")) return false;
+  if (fromKey === fileIdentityKey(path.join(cargoRoot, "src/main.rs"))) return true;
+  const binRelative = path.relative(path.join(cargoRoot, "src/bin"), from);
+  const parts = binRelative.split(path.sep);
+  return (
+    (parts.length === 1 && !!parts[0]?.endsWith(".rs")) || (parts.length === 2 && !!parts[0] && parts[1] === "main.rs")
+  );
+}
+
+/** The library root reachable by its crate identifier from one of its package's binary targets. */
 export async function rustOwnLibraryTarget(
   cargoRoot: string,
   projectRoot: string,
@@ -237,38 +290,9 @@ export async function rustOwnLibraryTarget(
   identifier: string,
 ): Promise<string | null> {
   const parsed = await parseCargoToml(cargoRoot, projectRoot);
-  if (!parsed || !isTomlTable(parsed.package)) return null;
-  const lib = isTomlTable(parsed.lib) ? parsed.lib : undefined;
-  const pkgName = packageName(parsed);
-  const name = (lib ? tomlString(lib, "name") : undefined) ?? pkgName;
-  if (!name || name.replace(/-/gu, "_") !== identifier) return null;
-
+  if (!parsed || !isTomlTable(parsed.package) || libraryIdentifier(parsed) !== identifier) return null;
   const from = path.resolve(fromFile);
-  const fromKey = fileIdentityKey(from);
-  let isBinary = false;
-  for (const bin of tomlTables(parsed.bin)) {
-    const explicitPath = tomlString(bin, "path");
-    const binName = tomlString(bin, "name");
-    let paths: string[] = [];
-    if (explicitPath) paths = [explicitPath];
-    else if (binName) paths = inferredNamedTargetPaths("bin", binName, pkgName);
-    if (paths.some((candidate) => fileIdentityKey(path.resolve(cargoRoot, candidate)) === fromKey)) {
-      isBinary = true;
-      break;
-    }
-  }
-  if (!isBinary && packageAutoFlag(parsed, "autobins")) {
-    if (fromKey === fileIdentityKey(path.join(cargoRoot, "src/main.rs"))) {
-      isBinary = true;
-    } else {
-      const binRelative = path.relative(path.join(cargoRoot, "src/bin"), from);
-      const parts = binRelative.split(path.sep);
-      isBinary =
-        (parts.length === 1 && !!parts[0]?.endsWith(".rs")) ||
-        (parts.length === 2 && !!parts[0] && parts[1] === "main.rs");
-    }
-  }
-  if (!isBinary || !(await acceptCrateRoot(from, projectRoot, true))) return null;
+  if (!isBinaryTarget(parsed, cargoRoot, from) || !(await acceptCrateRoot(from, projectRoot, true))) return null;
 
   return (await rustLibraryRootFile(cargoRoot, projectRoot, parsed)) ?? null;
 }
@@ -280,7 +304,7 @@ function dependencyEntries(parsed: TomlTable, crateIdentifier: string): TomlTabl
     const table = isTomlTable(parsed[key]) ? parsed[key] : undefined;
     if (!table) continue;
     for (const [depName, entry] of Object.entries(table)) {
-      if (depName.replace(/-/gu, "_") !== crateIdentifier || !isTomlTable(entry)) continue;
+      if (cargoIdentifier(depName) !== crateIdentifier || !isTomlTable(entry)) continue;
       matches.push(entry);
     }
   }
@@ -293,6 +317,18 @@ type PathDependency = {
   packageName?: string;
 };
 
+function pathDependencyEntry(entry: TomlTable): PathDependency | undefined {
+  const depPath = tomlString(entry, "path");
+  if (!depPath) return undefined;
+  const renamed = tomlString(entry, "package");
+  return renamed ? { depPath, packageName: renamed } : { depPath };
+}
+
+function dependencyNamesPackage(parsed: TomlTable, dependency: PathDependency, identifier: string): boolean {
+  const actual = packageName(parsed);
+  return !!actual && cargoIdentifier(actual) === cargoIdentifier(dependency.packageName ?? identifier);
+}
+
 /**
  * A `path`-only Cargo dependency declared under `[dependencies]`, `[dev-dependencies]`, or
  * `[build-dependencies]` (inline-table `name = { path = "..." }` or dotted-section
@@ -304,10 +340,8 @@ type PathDependency = {
  */
 function pathDependencySpec(parsed: TomlTable, crateIdentifier: string): PathDependency | undefined {
   for (const entry of dependencyEntries(parsed, crateIdentifier)) {
-    const depPath = tomlString(entry, "path");
-    if (!depPath) continue;
-    const renamed = tomlString(entry, "package");
-    return renamed ? { depPath, packageName: renamed } : { depPath };
+    const dependency = pathDependencyEntry(entry);
+    if (dependency) return dependency;
   }
   return undefined;
 }
@@ -319,6 +353,14 @@ function workspaceInheritanceRequested(parsed: TomlTable, crateIdentifier: strin
     if (typeof workspace === "boolean") return workspace;
   }
   return false;
+}
+
+function workspacePathDependency(workspace: TomlTable, identifier: string): PathDependency | undefined {
+  const table = isTomlTable(workspace.dependencies) ? workspace.dependencies : undefined;
+  for (const [name, entry] of Object.entries(table ?? {})) {
+    if (cargoIdentifier(name) === identifier && isTomlTable(entry)) return pathDependencyEntry(entry);
+  }
+  return undefined;
 }
 
 /**
@@ -339,15 +381,8 @@ async function workspaceInheritedDependencyPath(
     const parsed = await parseCargoToml(current, root);
     const workspace = parsed && isTomlTable(parsed.workspace) ? parsed.workspace : undefined;
     if (workspace) {
-      const table = isTomlTable(workspace.dependencies) ? workspace.dependencies : undefined;
-      for (const [depName, entry] of Object.entries(table ?? {})) {
-        if (depName.replace(/-/gu, "_") !== crateIdentifier || !isTomlTable(entry)) continue;
-        const depPath = tomlString(entry, "path");
-        if (!depPath) return null;
-        const renamed = tomlString(entry, "package");
-        return renamed ? { manifestDir: current, depPath, packageName: renamed } : { manifestDir: current, depPath };
-      }
-      return null;
+      const dependency = workspacePathDependency(workspace, crateIdentifier);
+      return dependency ? { manifestDir: current, ...dependency } : null;
     }
     const parent = path.dirname(current);
     if (parent === current) return null;
@@ -379,8 +414,101 @@ export async function rustPathDependencyLibraryRoot(
   const resolved = path.resolve(manifestDir, dependency.depPath);
   if (!(await isPhysicalPathWithinRoot(projectRoot, resolved))) return null;
   const dependencyManifest = await parseCargoToml(resolved, projectRoot);
-  const actualName = dependencyManifest ? packageName(dependencyManifest) : undefined;
-  const expectedName = dependency.packageName ?? crateIdentifier;
-  if (!actualName || actualName.replace(/-/gu, "_") !== expectedName.replace(/-/gu, "_")) return null;
-  return (await rustLibraryRootFile(resolved, projectRoot, dependencyManifest ?? undefined)) ?? null;
+  if (!dependencyManifest || !dependencyNamesPackage(dependencyManifest, dependency, crateIdentifier)) return null;
+  return (await rustLibraryRootFile(resolved, projectRoot, dependencyManifest)) ?? null;
+}
+
+type AddedLibraryMatcher = (importer: string) => ((specifier: string, unresolved: boolean) => boolean) | undefined;
+
+/** Recheck crate-relative imports and unresolved names of an added conventional library, not all Rust imports. */
+export function rustAddedLibraryImportMatcher(
+  projectRoot: string,
+  addedFiles: readonly string[],
+  reads: readonly CargoManifestRead[],
+): Promise<AddedLibraryMatcher> | undefined {
+  let libraries: Map<string, string> | undefined;
+  for (const file of addedFiles) {
+    const directory = path.dirname(path.dirname(file));
+    const key = fileIdentityKey(file);
+    if (key === fileIdentityKey(path.join(directory, DEFAULT_LIBRARY_PATH))) {
+      (libraries ??= new Map()).set(fileIdentityKey(directory), key);
+    }
+  }
+  if (libraries) return rustLibraryImportCandidates(path.resolve(projectRoot), libraries, reads);
+}
+
+async function rustLibraryImportCandidates(
+  projectRoot: string,
+  libraries: ReadonlyMap<string, string>,
+  reads: readonly CargoManifestRead[],
+): Promise<AddedLibraryMatcher> {
+  const manifests = new Map<string, TomlTable | null>();
+  for (const read of reads) {
+    const directory = path.dirname(path.resolve(projectRoot, read.path));
+    const parsed = read.source
+      ? parseCargoSource(stripBom(read.source.toString("utf8")))
+      : await parseCargoToml(directory, projectRoot);
+    manifests.set(fileIdentityKey(directory), parsed);
+  }
+  const rootKey = fileIdentityKey(projectRoot);
+  const knownAncestors = function* (directory: string): Generator<[string, TomlTable | null], void> {
+    for (let current = directory; ; current = path.dirname(current)) {
+      const key = fileIdentityKey(current);
+      const parsed = manifests.get(key);
+      if (parsed !== undefined) yield [current, parsed];
+      if (key === rootKey || path.dirname(current) === current) return;
+    }
+  };
+  const dependencyMatches = new Map<string, Map<string, boolean>>();
+  return (importer) => {
+    const nearest = knownAncestors(path.dirname(importer)).next().value;
+    const [directory, manifest] = nearest ?? [projectRoot, null];
+    const directoryKey = fileIdentityKey(directory);
+    const localLibrary = libraries.get(directoryKey);
+    if (!manifest && !localLibrary) return undefined;
+    const ownName = manifest && localLibrary ? libraryIdentifier(manifest) : undefined;
+    return (specifier, unresolved) => {
+      const start = specifier.startsWith("::") ? 2 : 0;
+      const end = specifier.indexOf("::", start);
+      const head = specifier.slice(start, end < 0 ? specifier.length : end).trim();
+      if (head === "crate" || head === "super") return !!localLibrary;
+      if (!head || !unresolved || !manifest) return false;
+      if (head === ownName) {
+        const relative = libraryPath(manifest);
+        const addedOwnLibrary = relative && fileIdentityKey(path.resolve(directory, relative)) === localLibrary;
+        if (addedOwnLibrary && isBinaryTarget(manifest, directory, path.resolve(importer))) return true;
+      }
+      let matches = dependencyMatches.get(directoryKey);
+      if (!matches) dependencyMatches.set(directoryKey, (matches = new Map()));
+      const known = matches.get(head);
+      if (known !== undefined) return known;
+      let dependencyDir = directory;
+      let dependency = pathDependencySpec(manifest, head);
+      if (!dependency && workspaceInheritanceRequested(manifest, head)) {
+        for (const [ancestor, parsed] of knownAncestors(directory)) {
+          if (!parsed || !isTomlTable(parsed.workspace)) continue;
+          dependencyDir = ancestor;
+          dependency = workspacePathDependency(parsed.workspace, head);
+          break;
+        }
+      }
+      const matchesLibrary = dependency !== undefined && dependencyHasAddedLibrary(dependencyDir, dependency, head);
+      matches.set(head, matchesLibrary);
+      return matchesLibrary;
+    };
+  };
+
+  function dependencyHasAddedLibrary(from: string, dependency: PathDependency, identifier: string): boolean {
+    const directory = path.resolve(from, dependency.depPath);
+    const key = fileIdentityKey(directory);
+    const added = libraries.get(key);
+    if (!added) return false;
+    const manifest = manifests.get(key);
+    // A crate with no previous Rust sources may not have been in the fingerprint. Its importer
+    // has a path to the added library; let ordinary resolution verify the new manifest and target.
+    if (manifest === undefined) return true;
+    if (!manifest || !dependencyNamesPackage(manifest, dependency, identifier)) return false;
+    const relative = libraryPath(manifest);
+    return !!relative && fileIdentityKey(path.resolve(directory, relative)) === added;
+  }
 }

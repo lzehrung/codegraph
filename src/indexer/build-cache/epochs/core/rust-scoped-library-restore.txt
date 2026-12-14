@@ -1,0 +1,1 @@
+Scope restored Rust library import rechecks to affected crate-relative paths and Cargo dependencies.

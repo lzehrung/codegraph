@@ -560,6 +560,7 @@ See the generated [fixture test matrix](./benchmarks/fixture-snapshot.md) for pe
 - Visibility is per-file with no crate lattice, so a sibling can resolve a `pub(super)` item rustc would reject.
 - `#[path]` targets must stay within `--root`; a missing target never falls back to a conventional sibling.
 - `#[path]` owners come from the module tree reachable from Cargo crate roots; a `[workspace]`-only `Cargo.toml` adds none.
+- Cached builds recheck affected Rust imports when a conventional Cargo library root (`src/lib.rs`) returns. Restoring a library at a nonconventional `[lib].path` or a binary root (`src/main.rs`) does not trigger that recheck; its importers can stay external until a full rebuild without the cache.
 - `super` is suppressed when two reachable modules share a `#[path]` target but disagree on the parent; files with no reachable declarer or a truncated tree use directory scanning.
 - Calls inside standard expression macros (`println!("{}", greet())`, `assert!`, `vec!`) are call edges; member or path calls in macro arguments are `not_found`.
 - `macro_rules!` bodies and custom macro input are raw tokens, so `name(...)` there is not a call site.

@@ -306,9 +306,10 @@ function directoryStem(directory: string): string {
  * Stems an added file can satisfy: its own name, the names the importer language's resolver also reaches it by
  * (a Sass partial `_c.scss` for `c`), and directories used by language-specific module imports.
  */
-export function addedResolutionStems(addedFiles: readonly string[], languageId = "default"): Set<string> {
+export function addedResolutionStems(addedFiles: readonly string[], languageId = "default"): ReadonlySet<string> {
   const rule = externalSpecifierResolutionRule(languageId);
-  const addedFileStems = IMPORT_RESOLUTION_ROWS[languageId]?.addedFileStems;
+  const row = IMPORT_RESOLUTION_ROWS[languageId];
+  const addedFileStems = row?.addedFileStems;
   const stems = new Set<string>();
   for (const file of addedFiles) {
     const base = path.basename(file);

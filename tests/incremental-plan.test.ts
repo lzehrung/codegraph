@@ -582,13 +582,13 @@ describe("added-file specifier stems", () => {
       "/proj/pkg/__init__.py",
       "/proj/widget/index.ts",
     ]);
-    expect(stems.has("util")).toBe(true);
-    expect(stems.has("lib")).toBe(true);
-    expect(stems.has("target")).toBe(true);
-    expect(stems.has("pkg")).toBe(true);
-    expect(stems.has("__init__")).toBe(true);
-    expect(stems.has("index")).toBe(true);
-    expect(stems.has("widget")).toBe(true);
+    expect(stems).toContain("util");
+    expect(stems).toContain("lib");
+    expect(stems).toContain("target");
+    expect(stems).toContain("pkg");
+    expect(stems).toContain("index");
+    expect(stems).toContain("__init__");
+    expect(stems).toContain("widget");
     expect(externalSpecifierMatchesAddedStem("app.util", "python", stems)).toBe(true);
     expect(externalSpecifierMatchesAddedStem("lib.h", "c", stems)).toBe(true);
     expect(externalSpecifierMatchesAddedStem("@alias/target", "ts", stems)).toBe(true);
@@ -631,11 +631,21 @@ describe("added-file specifier stems", () => {
     expect(externalSpecifierMatchesAddedStem("p.Item", "kotlin", kotlinStems)).toBe(true);
     expect(externalSpecifierMatchesAddedStem("crate::foo", "rust", rustStems)).toBe(true);
     expect(externalSpecifierMatchesAddedStem("crate::foo::Thing", "rust", rustStems)).toBe(true);
-    expect(goStems.has("thing")).toBe(true);
+    expect(goStems).toContain("thing");
     expect(externalSpecifierMatchesAddedStem("example.com/probe/thing", "go", goStems)).toBe(true);
     expect(externalSpecifierMatchesAddedStem("example.com/probe/other", "go", goStems)).toBe(false);
     expect(externalSpecifierMatchesAddedStem("P", "csharp", csharpStems, [], csharpFiles)).toBe(true);
     expect(externalSpecifierMatchesAddedStem("P", "csharp", csharpStems, [], ["/proj/p/Thing.ts"])).toBe(false);
+  });
+
+  it("leaves unrelated Rust and non-Rust specifiers to the ordinary stem rules", () => {
+    const files = ["/proj/package/src/lib.rs"];
+    const rustStems = addedResolutionStems(files, "rust");
+    expect(externalSpecifierMatchesAddedStem("crate::lib::Item", "rust", rustStems)).toBe(true);
+    expect(externalSpecifierMatchesAddedStem("other_crate::Item", "rust", rustStems)).toBe(false);
+    const tsStems = addedResolutionStems(files, "ts");
+    expect(externalSpecifierMatchesAddedStem("./lib.rs", "ts", tsStems)).toBe(true);
+    expect(externalSpecifierMatchesAddedStem("other_crate", "ts", tsStems)).toBe(false);
   });
 
   it("re-resolves declaration imports for added files under a configured language extension", () => {
@@ -654,8 +664,8 @@ describe("added-file specifier stems", () => {
 
   it("treats an SCSS directory index partial as the directory it loads", () => {
     const partial = addedResolutionStems(["/proj/lib/_index.scss"], "scss");
-    expect(partial.has("_index")).toBe(true);
-    expect(partial.has("lib")).toBe(true);
+    expect(partial).toContain("_index");
+    expect(partial).toContain("lib");
     expect(externalSpecifierMatchesAddedStem("lib", "scss", partial)).toBe(true);
     expect(externalSpecifierMatchesAddedStem("./lib", "scss", partial)).toBe(true);
     const index = addedResolutionStems(["/proj/lib/index.scss"], "scss");

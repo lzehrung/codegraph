@@ -10,7 +10,11 @@ import {
 } from "../languages.js";
 import { isUnmappedCHeader } from "../languages/extension-mapping.js";
 import { isJsTsLanguage } from "../languages/js-family.js";
-import { DECLARATION_RESOLVED_IMPORT_LANGUAGES } from "./import-resolution-tables.js";
+import {
+  DECLARATION_RESOLVED_IMPORT_LANGUAGES,
+  IMPORT_RESOLUTION_ROWS,
+  type AddedSpecifierMatcher,
+} from "./import-resolution-tables.js";
 import { loadWorkspaceConfig, type WorkspaceConfig } from "../util/workspace.js";
 import {
   DEFAULT_PROJECT_PATTERNS,
@@ -156,6 +160,7 @@ import {
 } from "./build-cache/json-candidates.js";
 import { memoryCachedBloomFilter, rememberMemoryBloomFilter } from "./build-cache/module-cache.js";
 import { readResolverEnvironment, updateResolverConfigScope } from "./build-cache/resolver-environment.js";
+import type { CargoManifestRead } from "../util/resolution/cargo-targets.js";
 import {
   createScopeManifests,
   differsOnlyInScopeManifests,
@@ -1180,14 +1185,14 @@ async function specifierResolutionChanged(
   languageExtensions: BuildOptions["languageExtensions"],
   loadMatchPath: (file: string) => Promise<MatchPathFn | undefined>,
   addedFiles: readonly string[],
-  addedStemsForLanguage: (languageId: string) => ReadonlySet<string>,
+  addedResolutionForLanguage: AddedResolutionForLanguage,
   loadTsconfigPaths: (file: string) => Promise<Record<string, readonly string[]> | undefined>,
 ): Promise<boolean> {
   const support = supportForFileWithoutHeaderSample(file, languageExtensions);
   if (!support) return false;
   // Declaration languages re-resolve through the extension rule in externalSpecifierMatchesAddedStem,
   // so no filename stems are needed here.
-  const addedStems = addedStemsForLanguage(support.id);
+  const { stems, matcher } = addedResolutionForLanguage(support.id);
   const addedFileLanguageId = (file: string): string | undefined =>
     supportForFileWithoutHeaderSample(file, languageExtensions)?.id;
   const specifierEdges = entry.edges;
@@ -1199,6 +1204,7 @@ async function specifierResolutionChanged(
   }
   const modulePolicy = indexLanguagePolicyFor(support.id).module;
   const usesTsconfigPaths = modulePolicy?.tsconfigPaths;
+  const matchesAddedSpecifier = matcher ? (await matcher)(file) : undefined;
 
   const matching: Edge[] = [];
   const needsAlias: Edge[] = [];
@@ -1207,13 +1213,13 @@ async function specifierResolutionChanged(
     const matchesAddedStem = externalSpecifierMatchesAddedStem(
       specifier,
       support.id,
-      addedStems,
+      stems,
       [],
       addedFiles,
       addedFileLanguageId,
       file,
     );
-    if (matchesAddedStem) {
+    if (matchesAddedStem || matchesAddedSpecifier?.(specifier, edge.to.type === "external")) {
       matching.push(edge);
       continue;
     }
@@ -1230,7 +1236,7 @@ async function specifierResolutionChanged(
           externalSpecifierMatchesAddedStem(
             edgeSpecifier(edge),
             support.id,
-            addedStems,
+            stems,
             mapped,
             addedFiles,
             addedFileLanguageId,
@@ -1654,6 +1660,7 @@ async function collectStaleCachedModules(args: {
   projectRoot: string;
   workspaceConfig: WorkspaceConfig | undefined;
   graphOptions: GraphBuildOptions;
+  cargoManifests: readonly CargoManifestRead[] | undefined;
   opts: BuildOptions | undefined;
   loadMatchPathForFile: (file: string) => Promise<MatchPathFn | undefined>;
   concurrency: number;
@@ -1798,7 +1805,11 @@ async function collectStaleCachedModules(args: {
     // Treat these files like added files.
     const resolutionInputs = [...added, ...[...changed, ...deleted].filter(canRestoreResolution)];
     if (resolutionInputs.length) {
-      const addedStemsForLanguage = addedStemsByLanguage(resolutionInputs);
+      const addedResolutionForLanguage = addedResolutionByLanguage(
+        args.projectRoot,
+        resolutionInputs,
+        args.cargoManifests,
+      );
       const candidates = [...collectSpecifierEdgeCandidates(manifestFiles, true)].filter(
         (file) => cachedModules.has(file) && !stale.has(file),
       );
@@ -1812,7 +1823,7 @@ async function collectStaleCachedModules(args: {
           args.opts?.languageExtensions,
           args.loadMatchPathForFile,
           resolutionInputs,
-          addedStemsForLanguage,
+          addedResolutionForLanguage,
           loadTsconfigPaths,
         ),
       );
@@ -1828,6 +1839,10 @@ async function collectStaleCachedModules(args: {
         const importersWithoutEdges = await importersOfAddedFilesWithoutEdges({
           importers: cachedImporters,
           addedFiles: added,
+          addedResolutionForLanguage:
+            resolutionInputs.length === added.length
+              ? addedResolutionForLanguage
+              : addedResolutionByLanguage(args.projectRoot, added, args.cargoManifests),
           loadTsconfigPaths,
           languageExtensions: args.opts?.languageExtensions,
           concurrency: args.concurrency,
@@ -1846,7 +1861,7 @@ async function collectStaleCachedModules(args: {
     changedOrAddedFiles = [...args.cacheMisses.changed, ...args.cacheMisses.added];
     const added = [...args.cacheMisses.added, ...args.cacheMisses.changed.filter(canRestoreResolution)];
     if (added.length) {
-      const addedStemsForLanguage = addedStemsByLanguage(added);
+      const addedResolutionForLanguage = addedResolutionByLanguage(args.projectRoot, added, args.cargoManifests);
       for (const [file, { mod }] of cachedModules) {
         if (stale.has(file)) continue;
         const addedCanSatisfy = await addedFileCanSatisfy({
@@ -1854,7 +1869,8 @@ async function collectStaleCachedModules(args: {
           specifiers: cachedModuleSpecifiers(mod),
           addedFiles: added,
           anyLanguageFile: true,
-          addedStemsForLanguage,
+          addedResolutionForLanguage,
+          cachedModule: mod,
           loadTsconfigPaths,
           languageExtensions: args.opts?.languageExtensions,
         });
@@ -2126,37 +2142,75 @@ async function addedFileCanSatisfy(args: {
   specifiers: readonly string[];
   addedFiles: readonly string[];
   anyLanguageFile: boolean;
-  addedStemsForLanguage: (languageId: string) => ReadonlySet<string>;
+  addedResolutionForLanguage: AddedResolutionForLanguage;
+  cachedModule?: ModuleIndex;
   loadTsconfigPaths: (file: string) => Promise<Record<string, readonly string[]> | undefined>;
   languageExtensions: BuildOptions["languageExtensions"];
 }): Promise<boolean> {
   const languageId = supportForFileWithoutHeaderSample(args.file, args.languageExtensions)?.id ?? "default";
-  const stems = args.addedStemsForLanguage(languageId);
+  const { stems, matcher } = args.addedResolutionForLanguage(languageId);
   const tsconfigPaths = indexLanguagePolicyFor(languageId).module?.tsconfigPaths
     ? await args.loadTsconfigPaths(args.file)
     : undefined;
   const addedFileLanguageId = (added: string): string | undefined =>
     supportForFileWithoutHeaderSample(added, args.languageExtensions)?.id;
-  return args.specifiers.some((specifier) =>
-    externalSpecifierMatchesAddedStem(
-      specifier,
-      languageId,
-      stems,
-      tsconfigPaths ? tsconfigAliasMappedTails(specifier, tsconfigPaths) : [],
-      args.anyLanguageFile ? args.addedFiles : [],
-      addedFileLanguageId,
-      args.file,
-    ),
-  );
+  if (
+    args.specifiers.some((specifier) =>
+      externalSpecifierMatchesAddedStem(
+        specifier,
+        languageId,
+        stems,
+        tsconfigPaths ? tsconfigAliasMappedTails(specifier, tsconfigPaths) : [],
+        args.anyLanguageFile ? args.addedFiles : [],
+        addedFileLanguageId,
+        args.file,
+      ),
+    )
+  ) {
+    return true;
+  }
+  if (!matcher || !args.specifiers.length) return false;
+  const matches = (await matcher)(args.file);
+  if (!matches) return false;
+  // Without manifest edges the specifier list mixes resolved and unresolved bindings. The language's
+  // matcher needs to distinguish them even though the ordinary stem check accepts both.
+  if (args.cachedModule) {
+    return (
+      args.cachedModule.imports.some((binding) => matches(binding.from, typeof binding.resolved !== "string")) ||
+      args.cachedModule.exports.some((entry) => {
+        if (entry.type === "local") return false;
+        const specifier = entry.moduleSpecifier ?? entry.fromModule;
+        return matches(specifier, entry.fromModule === specifier);
+      })
+    );
+  }
+  return args.specifiers.some((specifier) => matches(specifier, args.anyLanguageFile));
 }
 
-/** `addedResolutionStems` of `addedFiles` for each language, computed on first use. */
-function addedStemsByLanguage(addedFiles: readonly string[]): (languageId: string) => ReadonlySet<string> {
-  const stemsByLanguage = new Map<string, ReadonlySet<string>>();
+type AddedResolution = { stems: ReadonlySet<string>; matcher: Promise<AddedSpecifierMatcher> | undefined };
+type AddedResolutionForLanguage = (languageId: string) => AddedResolution;
+
+/** Stems and additional language-specific import candidates, computed on first use. */
+function addedResolutionByLanguage(
+  projectRoot: string,
+  addedFiles: readonly string[],
+  cargoManifests: readonly CargoManifestRead[] = [],
+): AddedResolutionForLanguage {
+  const checksByLanguage = new Map<string, AddedResolution>();
   return (languageId) => {
-    let stems = stemsByLanguage.get(languageId);
-    if (!stems) stemsByLanguage.set(languageId, (stems = addedResolutionStems(addedFiles, languageId)));
-    return stems;
+    let check = checksByLanguage.get(languageId);
+    if (!check) {
+      check = {
+        stems: addedResolutionStems(addedFiles, languageId),
+        matcher: IMPORT_RESOLUTION_ROWS[languageId]?.externalSpecifierResolution?.addedSpecifierMatcher?.(
+          projectRoot,
+          addedFiles,
+          cargoManifests,
+        ),
+      };
+      checksByLanguage.set(languageId, check);
+    }
+    return check;
   };
 }
 
@@ -2168,6 +2222,7 @@ function addedStemsByLanguage(addedFiles: readonly string[]): (languageId: strin
 async function importersOfAddedFilesWithoutEdges(args: {
   importers: Iterable<readonly [file: string, mod: ModuleIndex, edges: readonly Edge[]]>;
   addedFiles: readonly string[];
+  addedResolutionForLanguage: AddedResolutionForLanguage;
   loadTsconfigPaths: (file: string) => Promise<Record<string, readonly string[]> | undefined>;
   languageExtensions: BuildOptions["languageExtensions"];
   concurrency: number;
@@ -2181,14 +2236,13 @@ async function importersOfAddedFilesWithoutEdges(args: {
     if (specifiers.resolved.length || specifiers.unresolved.length) candidates.push({ file, specifiers });
   }
   if (!candidates.length) return [];
-  const addedStemsForLanguage = addedStemsByLanguage(args.addedFiles);
   const canSatisfy = (file: string, specifiers: readonly string[], anyLanguageFile: boolean): Promise<boolean> =>
     addedFileCanSatisfy({
       file,
       specifiers,
       addedFiles: args.addedFiles,
       anyLanguageFile,
-      addedStemsForLanguage,
+      addedResolutionForLanguage: args.addedResolutionForLanguage,
       loadTsconfigPaths: args.loadTsconfigPaths,
       languageExtensions: args.languageExtensions,
     });
@@ -2799,6 +2853,7 @@ async function buildIndexFromFileListInProbeCache(
             "error" in probe ? null : ([file, probe.sigInfo] as const),
           ).filter((entry): entry is readonly [string, FileSignature] => entry !== null),
         ),
+        cargoManifests: resolverEnvironment?.cargoManifests,
         manifestFiles: manifest ? manifestFiles : null,
         manifest,
         projectRoot,
@@ -4761,7 +4816,11 @@ async function buildProjectIndexIncrementalInProbeCache(
       // An added file can satisfy a specifier whose stem matches it. Edges that cannot round-trip (unstored resolution
       // kind, or a C/C++ include with no form) are reparsed. A specifier no edge records is read from the loaded module.
       if (addedFiles.length) {
-        const addedStemsForLanguage = addedStemsByLanguage(addedFiles);
+        const addedResolutionForLanguage = addedResolutionByLanguage(
+          projectRoot,
+          addedFiles,
+          resolverEnvironment.cargoManifests,
+        );
         const loadTsconfigPaths = (importer: string) =>
           loadTsconfigResolutionInputsFor(importer, projectRoot, opts?.logLevel).then((inputs) => inputs?.paths);
         const specifierEdgeCandidates = collectSpecifierEdgeCandidates(trackedEntries, true);
@@ -4780,7 +4839,7 @@ async function buildProjectIndexIncrementalInProbeCache(
               opts?.languageExtensions,
               loadMatchPathForFile,
               addedFiles,
-              addedStemsForLanguage,
+              addedResolutionForLanguage,
               loadTsconfigPaths,
             );
           });
@@ -4800,6 +4859,7 @@ async function buildProjectIndexIncrementalInProbeCache(
         const importersWithoutEdges = await importersOfAddedFilesWithoutEdges({
           importers: loadedImporters,
           addedFiles,
+          addedResolutionForLanguage,
           loadTsconfigPaths,
           languageExtensions: opts?.languageExtensions,
           concurrency: conc,
