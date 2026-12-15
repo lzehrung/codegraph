@@ -9,6 +9,24 @@ GitHub Releases remain the certified publish record. This file summarizes every 
 
 ## [Unreleased]
 
+## [3.7.0] - 2026-12-15
+
+### Fixed
+
+- Report `findReferences` as `partial` with `unresolved_import`, and `previewRename` as unsafe, for a C++ declaration that a module declared in two files exports, when a C++ file imports that module. A local, a parameter, a private member, and a declaration the module keeps to itself stay complete and safe to rename, and so does every declaration when only a file of another language spells the module. The import binds neither declarer, so the call stays unresolved, but its references were reported `complete` and the rename `safe`.
+- C++ rename previews no longer leave behind an include-linked function prototype or its qualified callers while reporting the rename as safe. References and rename edits cover both declarations when their identity is proven; uncertain matches make the preview unsafe.
+- C++ type rename previews now include proven `using` declarations, `using` alias targets, `typedef` targets, and qualified type names in the declaring file without changing distinct alias names. If an indirect include may hide a type use, the preview is unsafe rather than claiming all uses were found. Class rename previews are also unsafe when the class declares a constructor or destructor.
+- Keep import targets correct when two file-list builds run while a target is missing. Recheck imports in C++ headers when their first module declarer appears or a conflicting declarer returns.
+- Fixed stale file dependency edges after an imported file is renamed back, both in repeated builds from an explicit file list and in full-discovery disk-cache builds when the importer's cached module row is missing.
+- Report `findReferences` as `partial` with `unresolved_import`, and `previewRename` as unsafe, for a Java or Kotlin declaration whose name two or more files declare in one package, when a file imports that name or has a use of it, from the same package or through `import lib.*`, that resolves to no declaration. Those uses stayed unresolved while the references were reported `complete` and the rename `safe`; this covers Kotlin overloads and extensions and a class beside its same-named factory function. A file whose uses all bind (by receiver, by argument count, or through an explicit import of another package's name such as `import java.io.IOException`), a same-named declaration in another package, a name with one declarer, and a name nothing imports or uses stay complete and safe to rename.
+- Restore affected Rust imports in cached builds when a Cargo library's `src/lib.rs` returns, without rebuilding unrelated importers.
+- Fix file discovery, incremental indexing, and import resolution for projects opened at a Windows `subst` drive root on Node.js versions with a drive-root listing bug.
+
+### Internal
+
+- `codegraph-pre-merge` splits `goals` into items at line breaks and numbered clauses (`(1)`, `1.`) instead of at every sentence, so a paragraph of checks gives one item per check. A goal accounting mistake that a lane repeats after its correction round no longer fails the review: the lane keeps its findings and measurements, the item counts as not probed, the report lists it as an unprobed goal, the outcome is not clean, and a rerun with the same `scratch` runs only the lanes that own it. `codegraph-fix` reports the status `incomplete` while its review leaves a goal item unprobed.
+- Pin go-to-definition, references with coverage, call edges, and rename preview for a reopened disk cache after scoped file-list builds omit C++ module declarers or their importer.
+
 ## [3.6.1] - 2026-12-13
 
 ### Fixed
@@ -1183,7 +1201,8 @@ GitHub Releases remain the certified publish record. This file summarizes every 
 
 See the [GitHub Releases](https://github.com/lzehrung/codegraph/releases) page for certified package versions, native package counterparts, checksums, and standalone preview assets.
 
-[Unreleased]: https://github.com/lzehrung/codegraph/compare/v3.6.1...HEAD
+[Unreleased]: https://github.com/lzehrung/codegraph/compare/v3.7.0...HEAD
+[3.7.0]: https://github.com/lzehrung/codegraph/releases/tag/v3.7.0
 [3.6.1]: https://github.com/lzehrung/codegraph/releases/tag/v3.6.1
 [3.6.0]: https://github.com/lzehrung/codegraph/releases/tag/v3.6.0
 [3.5.0]: https://github.com/lzehrung/codegraph/releases/tag/v3.5.0
