@@ -22,6 +22,11 @@ import {
 import { phpTraitPropertyMayUseDefinition, provenClassifiedReceiverOmitsMember } from "./navigation-goto.js";
 import type { ParsedFileContext } from "./parse-context.js";
 import {
+  cppTypeMayNameOutOfLineOwnerMember,
+  cppTypeMayNameVisibleExport,
+  cppUsingDeclarationTarget,
+} from "./navigation-cpp.js";
+import {
   ensureParsedContextForIndex,
   assertIndexedOversizedSourceCurrent,
   readQuerySourceForIndexSync,
@@ -668,6 +673,29 @@ type ReferenceDefinitionResolver = (
   parsed: ParsedFileContext,
 ) => Promise<{ status: string; definition?: SymbolDef; provenance?: ResolutionProvenance; reason?: string }>;
 
+function scopedTypeSpellingNode(node: SyntaxNodeLike): SyntaxNodeLike {
+  const parent = node.parent;
+  if (parent?.type === "template_type" && parent.childForFieldName("name")?.id === node.id) return parent;
+  return node;
+}
+
+function qualifiedTypePathEndsWith(
+  path: SyntaxNodeLike,
+  pathType: string,
+  parsed: ParsedFileContext,
+  name: string,
+): boolean {
+  let terminal = path.childForFieldName("name");
+  while (terminal?.type === pathType) terminal = terminal.childForFieldName("name");
+  if (terminal?.type === "template_type") terminal = terminal.childForFieldName("name");
+  return !!terminal && parsed.sup.normalizeIdentifier(sliceText(terminal, parsed.source)) === name;
+}
+
+function outerQualifiedTypePath(path: SyntaxNodeLike, pathType: string): SyntaxNodeLike {
+  while (path.parent?.type === pathType) path = path.parent;
+  return path;
+}
+
 /** True when `range` is the property of a member-access expression, not a bare call. */
 export function isMemberAccessPropertyRange(parsed: ParsedFileContext, range: Range): boolean {
   const startIndex = range.start.index;
@@ -833,6 +861,10 @@ export async function collectVerifiedNamedNodeReferences(
   // Where names live in roles, a qualified constant read resolves at its last segment.
   const probesQualifiedConstants = !!policy.roleQualifiedImports;
   const skipsFunctionPointerFields = !!policy.functionPointerFields && expectedDef.kind === SymbolKind.Function;
+  const namesScopedType =
+    expectedNameNode.type === "type_identifier" &&
+    (expectedDef.kind === SymbolKind.Class || expectedDef.kind === SymbolKind.TypeAlias);
+  const scopedTypePath = namesScopedType ? policy.receiverResolution?.access?.scopedMemberType : undefined;
   let composesOwners: boolean | undefined;
   const phpExistingFunctionNames =
     phpCanonicalNames && expectedDef.kind === SymbolKind.Function
@@ -843,6 +875,9 @@ export async function collectVerifiedNamedNodeReferences(
     sameDef(definition, expectedDef, index.languageExtensions) ||
     equivalentDefinitions.some((equivalent) => sameDef(definition, equivalent, index.languageExtensions));
   const candidateFileKey = fileIdentityKey(fileId);
+  const scopedTypeModule = scopedTypePath ? index.byFile.get(candidateFileKey) : undefined;
+  const scopedTypeName = scopedTypeModule ? parsed.sup.normalizeIdentifier(symbolName) : undefined;
+  const sameScopedTypeFile = scopedTypeModule && candidateFileKey === fileIdentityKey(expectedDef.file);
   const equivalentDefinitionsInFile = equivalentDefinitions.filter(
     (equivalent) => fileIdentityKey(equivalent.file) === candidateFileKey,
   );
@@ -863,6 +898,7 @@ export async function collectVerifiedNamedNodeReferences(
   };
   let definitionVisible: boolean | undefined;
   const definitionVisibleHere = (): boolean => {
+    if (sameScopedTypeFile) return true;
     if (definitionVisible === undefined) {
       const closure = importClosure(index, fileId);
       definitionVisible = [expectedDef, ...equivalentDefinitions].some((definition) =>
@@ -879,6 +915,24 @@ export async function collectVerifiedNamedNodeReferences(
     }
     return definitionVisible;
   };
+  let scopedTypeScope: ScopeIndex | undefined;
+  let reportedScopedTypeGap = false;
+  const canNameScopedType =
+    scopedTypeModule && scopedTypeName !== undefined
+      ? (node: SyntaxNodeLike, typeScope?: SyntaxNodeLike): boolean => {
+          if (reportedScopedTypeGap || !definitionVisibleHere()) return false;
+          reportedScopedTypeGap = cppTypeMayNameVisibleExport(
+            index,
+            scopedTypeModule,
+            node,
+            parsed.source,
+            scopedTypeName,
+            matchesExpectedDefinition,
+            typeScope,
+          );
+          return reportedScopedTypeGap;
+        }
+      : undefined;
   let uncertaintyRelevant: boolean | undefined;
   const mayReferenceDefinition = (): boolean => {
     if (!policy.uncertaintyRelevant) return true;
@@ -926,16 +980,63 @@ export async function collectVerifiedNamedNodeReferences(
         continue;
       }
     }
+    const nameNode = scopedTypePath ? scopedTypeSpellingNode(node) : node;
+    const parent = scopedTypePath ? nameNode.parent : undefined;
+    const typePath = parent && parent.type === scopedTypePath ? parent : undefined;
+    const typeScope = typePath && typePath.childForFieldName("scope")?.id === nameNode.id ? typePath : undefined;
+    if ((typeScope || sameScopedTypeFile) && includeReference && !includeReference({ range })) continue;
+    const outerTypePath = typePath && scopedTypePath ? outerQualifiedTypePath(typePath, scopedTypePath) : undefined;
+    let ownerMemberTypeUse = false;
+    if (sameScopedTypeFile && scopedTypeModule) {
+      // The lexical scan already owns ordinary bare uses. A lexical type or using
+      // binding can prove additional sites without loading includes for unbound tokens.
+      const binding = !typePath
+        ? findClosestScopeBinding(
+            (scopedTypeScope ??= getCachedScope(index, fileId, scopedTypeModule, parsed)),
+            symbolName,
+            node,
+            parsed.sup,
+          )
+        : undefined;
+      const usingBinding = binding && cppUsingDeclarationTarget(binding, parsed.source);
+      const lexicalType = binding?.kind === "class" || binding?.kind === "type" || binding?.kind === "param";
+      const outOfLineDeclarator = outerTypePath?.parent?.type === "function_declarator";
+      const needsOwnerProof = !typePath && !usingBinding && !lexicalType;
+      ownerMemberTypeUse =
+        needsOwnerProof &&
+        !!expectedDef.isMember &&
+        (node.type === "type_identifier" || node.parent?.type === "call_expression") &&
+        cppTypeMayNameOutOfLineOwnerMember(node, expectedNameNode, parsed.source, parsed.sup);
+      if ((needsOwnerProof && !ownerMemberTypeUse) || outOfLineDeclarator) {
+        const potentialType = typeScope || (node.type === "type_identifier" && !parsed.sup.isDeclarationName?.(node));
+        if (potentialType && onReceiverProofUnavailable && canNameScopedType?.(node, typeScope)) {
+          onReceiverProofUnavailable(fileId);
+        }
+        continue;
+      }
+    }
     // A qualified constant read resolves at its last segment, the name PHP's namespace order decides.
     const probe = (probesQualifiedConstants ? phpQualifiedConstantProbe(node) : null) ?? range.start;
     const resolved = await resolveDefinition({ file: fileId, line: probe.line, column: probe.column }, parsed);
     if (resolved.status === "ok" && resolved.definition) {
-      if (matchesExpectedDefinition(resolved.definition)) {
+      // Positioned lookup can return the terminal symbol when the cursor is on its qualifier.
+      // Accept a type qualifier only if goto proved the scope name itself, not the terminal.
+      const provesTypeScope =
+        typeScope &&
+        outerTypePath &&
+        scopedTypePath &&
+        scopedTypeName !== undefined &&
+        (resolved.definition.kind === SymbolKind.Class || resolved.definition.kind === SymbolKind.TypeAlias) &&
+        parsed.sup.normalizeIdentifier(resolved.definition.localName) === scopedTypeName &&
+        !qualifiedTypePathEndsWith(outerTypePath, scopedTypePath, parsed, scopedTypeName);
+      if (matchesExpectedDefinition(resolved.definition) && (!typeScope || provesTypeScope)) {
         pushVerified({
           range,
           ...(exportFrom?.isExportFrom ? { via: { reexport: true } } : {}),
           ...(resolved.provenance ? { provenance: resolved.provenance } : {}),
         });
+      } else if (typeScope && !provesTypeScope && onReceiverProofUnavailable && canNameScopedType?.(node, typeScope)) {
+        onReceiverProofUnavailable(fileId);
       }
       continue;
     }
@@ -1010,11 +1111,13 @@ export async function collectVerifiedNamedNodeReferences(
           policyUnproven && policy.unprovenMembersRespectReceiverProof && isMemberAccessPropertyRange(parsed, range);
         const unprovenWithoutReceiverProof = policyUnproven && !memberNeedsReceiverProof;
         unproven =
+          ownerMemberTypeUse ||
           unprovenWithoutReceiverProof ||
           resolved.reason === UNRESOLVED_QUALIFIED_TYPE_REASON ||
           // Qualified C# bases are reachable without an import-closure edge.
           resolved.reason === AMBIGUOUS_CSHARP_ALIAS_MEMBER_REASON ||
           (isAmbiguousResolutionReason(resolved.reason) && definitionVisibleHere()) ||
+          !!canNameScopedType?.(node, typeScope) ||
           (await receiverProofUnavailable(
             index,
             fileId,
@@ -1615,9 +1718,7 @@ export function getCachedReferenceCandidateFiles(
   const exportingFileIds = filesExportingDefinition(index, def, exportedNames, rules, reach.modules);
   const exportingFiles = new Set(exportingFileIds.map((file) => fileIdentityKey(file)));
   for (const fileId of exportingFileIds) {
-    if (fileIdentityKey(fileId) !== definitionKey) {
-      candidates.set(fileIdentityKey(fileId), fileId);
-    }
+    if (fileIdentityKey(fileId) !== definitionKey) candidates.set(fileIdentityKey(fileId), fileId);
   }
   // An export lookup in a separate tag or ordinary namespace walks the includes of the file it starts from,
   // so every file that includes the definition's, directly or not, can answer for it.

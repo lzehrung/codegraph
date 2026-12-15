@@ -1,8 +1,9 @@
-import { supportForFileWithoutHeaderSample, type LanguageSupport } from "../languages.js";
+import { C_SUPPORT, supportForFileWithoutHeaderSample, type LanguageSupport } from "../languages.js";
 import type { SyntaxNodeLike, SyntaxTreeLike } from "../languages/types.js";
 import { receiverSyntaxDeps, cppQualifiedNameSegments } from "../graphs/symbol-graph-detailed/receiver-calls.js";
 import { cppOutOfLineOwnerPath } from "./member-lookup-policies/cpp-receiver.js";
 import { sliceText } from "../util/ast.js";
+import { isBloomIdentifierToken } from "../util/bloom-filter.js";
 import { fileIdentityKey } from "../util/paths.js";
 import type { FileId } from "../types.js";
 import { ensureParsedContextForIndex, rethrowStaleQuerySource } from "./parsed-cache.js";
@@ -15,6 +16,7 @@ import { getOrBuildScopeIndex } from "./navigation-local.js";
 import { fileScopeDefinitionCoversUse } from "./scope-nodes.js";
 import type { Binding } from "./scope-types.js";
 import { definitionIdentityKey } from "./reference-context.js";
+import { reverseReachableModules } from "./reference-query-index.js";
 import { SymbolKind, type ModuleIndex, type ProjectIndex, type SymbolDef } from "./types.js";
 import { toTreeSitterPosition } from "./shared.js";
 
@@ -349,6 +351,53 @@ function cppEnclosingNamespace(node: SyntaxNodeLike, source: string, fileKey: st
   const path: string[] = [];
   for (let index = nested.length - 1; index >= 0; index -= 1) path.push(...nested[index]!);
   return path;
+}
+
+/** A type name or qualifier may name an export even when positioned lookup does not prove it. */
+export function cppTypeMayNameVisibleExport(
+  index: ProjectIndex,
+  module: ModuleIndex,
+  node: SyntaxNodeLike,
+  source: string,
+  name: string,
+  matches: (definition: SymbolDef) => boolean,
+  typeScope?: SyntaxNodeLike,
+): boolean {
+  if (!typeScope && node.type !== "type_identifier") return false;
+  let outer = typeScope ? typeScope.parent : node.parent;
+  if (outer?.type === "template_type") outer = outer.parent;
+  for (; outer?.type === "qualified_identifier"; outer = outer.parent) {
+    const scope = outer.childForFieldName("scope");
+    if (!scope) return collectVisibleCppExportTargets(index, module, name).some(matches);
+    name = `${cppQualifiedNameSegments(scope, source).join("::")}::${name}`;
+  }
+  let qualifier = cppEnclosingNamespace(node, source, fileIdentityKey(module.file)).join("::");
+  while (qualifier) {
+    if (collectVisibleCppExportTargets(index, module, `${qualifier}::${name}`).some(matches)) return true;
+    qualifier = qualifier.slice(0, Math.max(0, qualifier.lastIndexOf("::")));
+  }
+  return collectVisibleCppExportTargets(index, module, name).some(matches);
+}
+
+/** Unscanned indirect includers can mention the type even when indexed imports cannot bind it. */
+export function* cppUnscannedTypeUseFiles(
+  index: ProjectIndex,
+  definitionFile: FileId,
+  scannedKeys: ReadonlySet<string>,
+  name: string,
+  languageId: string,
+): Iterable<FileId> {
+  if (!index.referenceCandidates) return;
+  const canProbeName = isBloomIdentifierToken(name);
+  for (const { file } of reverseReachableModules(index, [definitionFile], { throughImports: true }).modules) {
+    const key = fileIdentityKey(file);
+    if (scannedKeys.has(key)) continue;
+    const filter = index.bloomFilters?.get(key);
+    if (filter && canProbeName && !filter.mightContain(name)) continue;
+    const candidateLanguage = supportForFileWithoutHeaderSample(file, index.languageExtensions)?.id;
+    // An unmapped .h may be C++; do not sample its text just to report a possibility.
+    if (candidateLanguage === languageId || (candidateLanguage === C_SUPPORT.id && /\.h$/iu.test(file))) yield file;
+  }
 }
 
 function cppNamespaceIsPrefix(prefix: readonly string[], path: readonly string[]): boolean {
@@ -861,6 +910,25 @@ function sameCppPath(left: readonly string[], right: readonly string[]): boolean
   return left.length === right.length && left.every((segment, index) => segment === right[index]);
 }
 
+/** An out-of-line body can name a member type without a lexical binding for it. */
+export function cppTypeMayNameOutOfLineOwnerMember(
+  use: SyntaxNodeLike,
+  declaration: SyntaxNodeLike,
+  source: string,
+  support: LanguageSupport,
+): boolean {
+  const ownerPath = cppOutOfLineOwnerPath(use, source, support, receiverSyntaxDeps);
+  if (!ownerPath) return false;
+  let body = declaration.parent;
+  while (body && body.type !== "field_declaration_list") body = body.parent;
+  const owner = body?.parent;
+  return (
+    !!owner &&
+    CPP_MEMBER_CONTAINER_TYPES.has(owner.type) &&
+    sameCppPath(cppMemberContainerPath(owner, source), ownerPath)
+  );
+}
+
 async function resolveCppQualifiedMemberContainerUncached(
   index: ProjectIndex,
   sourceModule: ModuleIndex,
@@ -1002,6 +1070,26 @@ function cppDeclaredMemberName(declaration: SyntaxNodeLike, source: string): str
   const name = declarator?.childForFieldName("declarator");
   if (!name) return null;
   return cppQualifiedNameSegments(name, source).at(-1) ?? null;
+}
+
+/** Constructors and destructors are separate callables, not class-name reference edits. */
+export function cppClassDeclaresSpecialMember(
+  definition: SymbolDef,
+  tree: SyntaxTreeLike,
+  source: string,
+  support: LanguageSupport,
+): boolean {
+  const body = cppMemberContainerForDefinition(tree, definition)?.childForFieldName("body");
+  if (!body) return false;
+  const className = support.normalizeIdentifier(definition.localName);
+  const destructorName = `~${className}`;
+  for (const declaration of body.namedChildren) {
+    const declared = cppDeclaredMemberName(declaration, source);
+    if (!declared) continue;
+    const name = support.normalizeIdentifier(declared);
+    if (name === className || name === destructorName) return true;
+  }
+  return false;
 }
 
 /**

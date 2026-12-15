@@ -2352,6 +2352,7 @@ describe("Go to Definition", () => {
       const index = await createTestIndexFromFiles(samplePath, [usageFile, namespaceFile]);
 
       await testGoToDefinition(index, usageFile, 4, 12, namespaceFile, 4);
+      await testGoToDefinition(index, namespaceFile, 12, 16, namespaceFile, 4);
     });
 
     it("selects same-scope C++ overloads by call argument count", async () => {

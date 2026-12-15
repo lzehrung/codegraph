@@ -57,6 +57,7 @@ import {
   goToDefinition,
   listSymbols,
   SymbolKind,
+  symbolId,
   type ProjectIndex,
   type SqlFactKind,
 } from "../src/index.js";
@@ -2466,6 +2467,136 @@ nativeDescribe("native semantic coverage", () => {
       });
     },
   );
+
+  it.each(["off", "memory", "disk"] as const)("edits C++ type re-exports in rename (%s)", async (cache) => {
+    const header = "types.hpp";
+    const consumer = "consumer.cpp";
+    const sources = {
+      [header]: [
+        "#pragma once",
+        "namespace toolkit {",
+        "class Widget { public: static int weight(); struct Inner {}; };",
+        "struct Plain {};",
+        "enum class Mode { Ready };",
+        "using Number = int;",
+        "}",
+        "namespace decoy {",
+        "class Widget {};",
+        "using Other = toolkit::Widget;",
+        "}",
+        "namespace aliases {",
+        "using toolkit::Widget;",
+        "using W = toolkit::Widget;",
+        "typedef toolkit::Widget Legacy;",
+        "Widget inside;",
+        "using toolkit::Mode;",
+        "using Amount = toolkit::Number;",
+        "typedef toolkit::Number OldAmount;",
+        "}",
+        "namespace Echo { struct Echo {}; }",
+        "",
+      ].join("\n"),
+      [consumer]: [
+        '#include "types.hpp"',
+        "toolkit::Widget direct;",
+        "aliases::Widget imported;",
+        "aliases::W viaAlias;",
+        "aliases::Legacy viaTypedef;",
+        "decoy::Widget other;",
+        "toolkit::Plain plain;",
+        "void useLocal() {",
+        "  typedef toolkit::Plain Local;",
+        "  Local value;",
+        "}",
+        "aliases::Mode mode;",
+        "aliases::Amount amount;",
+        "aliases::OldAmount oldAmount;",
+        "using namespace toolkit;",
+        "int weight = Widget::weight();",
+        "Widget::Inner nested;",
+        "Mode ready = Mode::Ready;",
+        "int local() { using toolkit::Widget; return Widget::weight(); }",
+        "namespace aliasUse { using namespace aliases; int weight = W::weight(); }",
+        "Echo::Echo echo;",
+        "",
+      ].join("\n"),
+    };
+    const at = (file: string, line: number, token: string, nth = 1): Place => ({ file, line, token, nth });
+
+    await withBatch3Fixture("cg-native-cpp-type-reexport-", sources, async (fixture) => {
+      const { root } = fixture;
+      const buildOptions = { cache, threads: 1 } as const;
+      if (cache !== "off") {
+        await buildProjectIndex(root, buildOptions);
+        if (cache === "disk") {
+          clearMemoryCache();
+          closeDiskCacheDatabase(root, buildOptions);
+        }
+      }
+      const session = createAgentSession({ root, buildOptions });
+      try {
+        const snapshot = await session.loadProject();
+        if (cache === "memory") expect(snapshot.buildReport?.cache?.hits).toBe(2);
+        if (cache === "disk") expect(snapshot.buildReport?.manifest?.reused).toBe(true);
+        const { index } = snapshot;
+        const verify = async (target: Place, uses: Place[]) => {
+          const sites = [target, ...uses];
+          await expectReferences(fixture, index, target, sites, "complete");
+          for (const use of uses) await expectGoto(fixture, index, use, target);
+          const result = await goToDefinition(index, {
+            file: fixture.files[target.file]!,
+            ...placeOf(sources, target),
+          });
+          if (result.status !== "ok") throw new Error(`Expected C++ declaration of ${target.token}`);
+          const preview = await previewRenameInSnapshot(snapshot, {
+            root,
+            handle: symbolId(result.definition),
+            newName: `Renamed${target.token}`,
+          });
+          expect(preview.safe, target.token).toBe(true);
+          const expectedEdits = sites.map((site) => {
+            const { line, column } = placeOf(sources, site);
+            return `${site.file}:${line}:${column}`;
+          });
+          expect(
+            preview.edits.map(({ file, range }) => `${file}:${range.start.line}:${range.start.column}`).sort(),
+          ).toEqual(expectedEdits.sort());
+        };
+
+        await verify(at(header, 3, "Widget"), [
+          at(header, 10, "Widget"),
+          at(header, 13, "Widget"),
+          at(header, 14, "Widget"),
+          at(header, 15, "Widget"),
+          at(header, 16, "Widget"),
+          at(consumer, 2, "Widget"),
+          at(consumer, 3, "Widget"),
+          at(consumer, 16, "Widget"),
+          at(consumer, 17, "Widget"),
+          at(consumer, 19, "Widget", 1),
+          at(consumer, 19, "Widget", 2),
+        ]);
+        await verify(at(header, 9, "Widget"), [at(consumer, 6, "Widget")]);
+        await verify(at(header, 4, "Plain"), [at(consumer, 7, "Plain"), at(consumer, 9, "Plain")]);
+        await verify(at(consumer, 9, "Local"), [at(consumer, 10, "Local")]);
+        await verify(at(header, 5, "Mode"), [
+          at(header, 17, "Mode"),
+          at(consumer, 12, "Mode"),
+          at(consumer, 18, "Mode", 1),
+          at(consumer, 18, "Mode", 2),
+        ]);
+        await verify(at(header, 6, "Number"), [at(header, 18, "Number"), at(header, 19, "Number")]);
+        await verify(at(header, 14, "W"), [at(consumer, 4, "W"), at(consumer, 20, "W")]);
+        await verify(at(header, 21, "Echo", 2), [at(consumer, 21, "Echo", 2)]);
+        await expectGoto(fixture, index, at(consumer, 5, "Legacy"), at(header, 15, "Legacy"));
+        await expectGoto(fixture, index, at(consumer, 13, "Amount"), at(header, 18, "Amount"));
+        await expectGoto(fixture, index, at(consumer, 14, "OldAmount"), at(header, 19, "OldAmount"));
+      } finally {
+        session.invalidate();
+        if (cache === "disk") closeDiskCacheDatabase(root, buildOptions);
+      }
+    });
+  });
 
   it.each(uncertainHeaderCallables)(
     "reports partial C++ header callable references for $name without merging decoys",

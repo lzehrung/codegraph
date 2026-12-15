@@ -108,6 +108,7 @@ ref namespace-usage.cpp:4:19-4:25 variable "widget" -> namespace-usage.cpp:4:19-
 ref namespaces.hpp:11:11-11:18 class "aliases" -> namespaces.hpp:11:11-11:18 order=0
 ref namespaces.hpp:3:11-3:18 class "toolkit" -> namespaces.hpp:3:11-3:18 order=0
 ref namespaces.hpp:4:7-4:13 class "Widget" -> namespace-usage.cpp:4:12-4:18 order=0 via={"import":{"from":"./namespaces.hpp","imported":"toolkit::Widget","includeForm":"literal","kind":"named","local":"toolkit::Widget","resolved":"namespaces.hpp","typeOnly":false}} prov={"backend":"native","confidence":"medium","resolution":"import-star"}
+ref namespaces.hpp:4:7-4:13 class "Widget" -> namespaces.hpp:12:16-12:22 order=2 prov={"backend":"native","confidence":"high","resolution":"exact"}
 ref namespaces.hpp:4:7-4:13 class "Widget" -> namespaces.hpp:4:7-4:13 order=1
 ref namespaces.hpp:6:12-6:23 function "buildWidget" -> namespace-usage.cpp:5:19-5:30 order=0 via={"import":{"from":"./namespaces.hpp","imported":"toolkit::buildWidget","includeForm":"literal","kind":"named","local":"toolkit::buildWidget","resolved":"namespaces.hpp","typeOnly":false}} prov={"backend":"native","confidence":"high","resolution":"exact"}
 ref namespaces.hpp:6:12-6:23 function "buildWidget" -> namespaces.hpp:6:12-6:23 order=1
@@ -158,7 +159,7 @@ refs namespace-usage.cpp:3:5-3:23 function "build_widget_value" -> ok namespace-
 refs namespace-usage.cpp:4:19-4:25 variable "widget" -> ok namespace-usage.cpp:4:19-4:25 variable "widget" coverage=complete scope=indexed_candidates reasons=[] affected=[] count=1 prov={"backend":"native","confidence":"high","resolution":"exact"}
 refs namespaces.hpp:11:11-11:18 class "aliases" -> ok namespaces.hpp:11:11-11:18 class "aliases" coverage=complete scope=indexed_candidates reasons=[] affected=[] count=1 prov={"backend":"native","confidence":"high","resolution":"exact"}
 refs namespaces.hpp:3:11-3:18 class "toolkit" -> ok namespaces.hpp:3:11-3:18 class "toolkit" coverage=complete scope=indexed_candidates reasons=[] affected=[] count=1 prov={"backend":"native","confidence":"high","resolution":"exact"}
-refs namespaces.hpp:4:7-4:13 class "Widget" -> ok namespaces.hpp:4:7-4:13 class "Widget" coverage=complete scope=indexed_candidates reasons=[] affected=[] count=2 prov={"backend":"native","confidence":"high","resolution":"exact"}
+refs namespaces.hpp:4:7-4:13 class "Widget" -> ok namespaces.hpp:4:7-4:13 class "Widget" coverage=complete scope=indexed_candidates reasons=[] affected=[] count=3 prov={"backend":"native","confidence":"high","resolution":"exact"}
 refs namespaces.hpp:6:12-6:23 function "buildWidget" -> ok namespaces.hpp:6:12-6:23 function "buildWidget" coverage=complete scope=indexed_candidates reasons=[] affected=[] count=2 prov={"backend":"native","confidence":"high","resolution":"exact"}
 refs templates.hpp:13:5-13:11 variable "value_" -> ok templates.hpp:13:5-13:11 variable "value_" coverage=complete scope=indexed_candidates reasons=[] affected=[] count=3 prov={"backend":"native","confidence":"high","resolution":"exact"}
 refs templates.hpp:16:12-16:19 function "compute" -> ok templates.hpp:16:12-16:19 function "compute" coverage=complete scope=indexed_candidates reasons=[] affected=[] count=1 prov={"backend":"native","confidence":"high","resolution":"exact"}
