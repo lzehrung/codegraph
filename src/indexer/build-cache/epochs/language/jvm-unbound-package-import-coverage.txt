@@ -1,0 +1,1 @@
+Add a Java and Kotlin reference hook that names the files whose import of a name that several files declare in one package binds nothing, which makes the reference coverage of each declaration of that name partial.

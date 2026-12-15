@@ -1,0 +1,1 @@
+Make Java and Kotlin reference coverage partial for a name that several files of one package declare when another file of that package may use it without an import.

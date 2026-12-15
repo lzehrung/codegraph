@@ -4,18 +4,20 @@ import {
   buildBloomFilterFromSource,
   BloomFilterCache,
   JAVA_UNICODE_ESCAPE_BLOOM_TOKEN,
+  bloomFilterMayContainName,
   isBloomIdentifierToken,
 } from "../src/util/bloom-filter.js";
 import {
   CSHARP_SUPPORT,
   JAVA_SUPPORT,
   JS_SUPPORT,
+  KOTLIN_SUPPORT,
   PHP_SUPPORT,
   PY_SUPPORT,
   RUBY_SUPPORT,
   TS_SUPPORT,
 } from "../src/languages.js";
-import { BLOOM_FILTER_IDENTIFIER_SOURCE } from "../src/util/identifiers.js";
+import { BLOOM_FILTER_IDENTIFIER_SOURCE, UNPROBEABLE_IDENTIFIER_BLOOM_TOKEN } from "../src/util/identifiers.js";
 describe("BloomFilter", () => {
   test("should detect items that were added", () => {
     const filter = new BloomFilter();
@@ -424,5 +426,39 @@ describe("BloomFilterCache", () => {
 
     cache.clear();
     expect(cache.size()).toBe(0);
+  });
+});
+
+describe("bloomFilterMayContainName", () => {
+  const kotlinFilter = (): BloomFilter => buildBloomFilterFromSource("package p\nfun other() = 1\n", KOTLIN_SUPPORT);
+
+  test("rules out a file whose filter lacks the name", () => {
+    expect(bloomFilterMayContainName(kotlinFilter(), KOTLIN_SUPPORT, ["writeEnv"])).toBe(false);
+    expect(bloomFilterMayContainName(kotlinFilter(), KOTLIN_SUPPORT, ["other"])).toBe(true);
+  });
+
+  test("cannot rule out a file that has no filter", () => {
+    expect(bloomFilterMayContainName(undefined, KOTLIN_SUPPORT, ["writeEnv"])).toBe(true);
+  });
+
+  test("reads the Java escape marker only in a language that records it", () => {
+    // A filter sized for its identifiers answers a probe for any other token by chance, about 1% of the time.
+    const chance = kotlinFilter();
+    chance.add(JAVA_UNICODE_ESCAPE_BLOOM_TOKEN);
+    expect(bloomFilterMayContainName(chance, KOTLIN_SUPPORT, ["writeEnv"])).toBe(false);
+    // Java marks a source with an escape: \u0067reet can spell greet, so the file may hold it.
+    const escaped = buildBloomFilterFromSource("class A { int \\u0067reet; }", JAVA_SUPPORT);
+    expect(escaped.mightContain(JAVA_UNICODE_ESCAPE_BLOOM_TOKEN)).toBe(true);
+    expect(bloomFilterMayContainName(escaped, JAVA_SUPPORT, ["greet"])).toBe(true);
+    // A file of an unknown language may hold either marker.
+    expect(bloomFilterMayContainName(chance, undefined, ["writeEnv"])).toBe(true);
+  });
+
+  test("reads the unprobeable-identifier marker only in a language that records it", () => {
+    const chance = kotlinFilter();
+    chance.add(UNPROBEABLE_IDENTIFIER_BLOOM_TOKEN);
+    expect(bloomFilterMayContainName(chance, KOTLIN_SUPPORT, ["writeEnv"])).toBe(false);
+    expect(bloomFilterMayContainName(chance, CSHARP_SUPPORT, ["writeEnv"])).toBe(true);
+    expect(bloomFilterMayContainName(chance, undefined, ["writeEnv"])).toBe(true);
   });
 });

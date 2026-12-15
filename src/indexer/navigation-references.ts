@@ -7,8 +7,8 @@ import type { SyntaxNodeLike, SyntaxTreeLike } from "../languages/types.js";
 import type { FileId, Range } from "../types.js";
 import { fileIdentityKey, isOutsideRelativePath, normalizePath } from "../util/paths.js";
 import { sliceText, toRange } from "../util/ast.js";
-import { isBloomIdentifierToken } from "../util/bloom-filter.js";
-import { UNPROBEABLE_IDENTIFIER_BLOOM_TOKEN, normalizeKotlinIdentifier } from "../util/identifiers.js";
+import { bloomFilterMayContainName, isBloomIdentifierToken } from "../util/bloom-filter.js";
+import { normalizeKotlinIdentifier } from "../util/identifiers.js";
 import { resolveEcmaPrivateName } from "./member-selection.js";
 import { getMemberAccessParts, isMemberAccessNode, isReceiverNameNode } from "../util/member-access.js";
 import { MEMBER_ACCESS_ROWS } from "../util/member-access-tables.js";
@@ -840,6 +840,7 @@ export async function collectVerifiedNamedNodeReferences(
   candidateFilter?: ParameterReferenceScanFilter,
   candidateCallName?: string,
   candidateCallDigest?: Buffer,
+  occurrences?: Map<string, "bound" | "unresolved">,
 ): Promise<VerifiedNamedNodeReference[]> {
   const collected = await collectNamedNodeReferences(
     index,
@@ -853,6 +854,8 @@ export async function collectVerifiedNamedNodeReferences(
   if (!collected) return [];
   const { matched, parsed, nameEquivalenceUnavailable } = collected;
   const policy = memberLookupPolicyFor(parsed.sup.id);
+  // The language's rule for a use an import binds to another declaration, read only when the caller wants the results.
+  const useBoundByOtherImport = occurrences ? referenceRulesFor(parsed.sup.id).useBoundByOtherImport : undefined;
   if (await policy.hidesMemberFromFile?.(index, fileId, expectedDef, equivalentDefinitions.length > 0)) return [];
   if (nameEquivalenceUnavailable) markPhpNameEquivalenceGap(index, expectedDef);
   const phpCanonicalNames = policy.namespaceClassNames
@@ -944,8 +947,11 @@ export async function collectVerifiedNamedNodeReferences(
     );
     return uncertaintyRelevant;
   };
+  let complete = true;
+  let unresolved = false;
   for (const { range, node } of matched) {
     if (maxVerified !== undefined && maxVerified > 0 && verified.length >= maxVerified) {
+      complete = false;
       break;
     }
     if (isEquivalentDeclarationRange(range)) {
@@ -1042,6 +1048,7 @@ export async function collectVerifiedNamedNodeReferences(
     }
     if (resolved.reason === CSHARP_NAMESPACE_NAME_REASON) continue;
     if (policy.unprovenReferenceCandidate && !policy.unprovenReferenceCandidate(node, expectedNameNode)) continue;
+    if (!useBoundByOtherImport?.(index, fileId, expectedDef, resolved.reason)) unresolved = true;
     let recoveredByLanguageFallback = false;
     if (phpCanonicalNames && expectedDef.isMember) {
       const memberMatch = await phpCaseInsensitiveReceiverMemberMatch(index, fileId, node, parsed, expectedDef);
@@ -1130,6 +1137,12 @@ export async function collectVerifiedNamedNodeReferences(
       }
       if (unproven) onReceiverProofUnavailable(fileId);
     }
+  }
+  // A file read in full reports whether every same-named occurrence resolved; a language reads this to leave out a file
+  // whose uses all bound. A scan the collection limit stopped has nothing to report unless it already met an unresolved one.
+  if (occurrences) {
+    if (unresolved) occurrences.set(candidateFileKey, "unresolved");
+    else if (complete && occurrences.get(candidateFileKey) !== "unresolved") occurrences.set(candidateFileKey, "bound");
   }
   return verified;
 }
@@ -1653,18 +1666,7 @@ function unprojectableFileMayContainName(
   support: LanguageSupport | undefined,
   names: ReadonlySet<string>,
 ): boolean {
-  const filter = index.bloomFilters?.get(fileKey);
-  if (!filter) return true;
-  // Escaped or otherwise unprobeable identifier spellings can name the symbol even when the
-  // normalized name is absent from the filter. The markers are populated during indexing.
-  if (filter.mightContain(JAVA_UNICODE_ESCAPE_BLOOM_TOKEN)) return true;
-  if (filter.mightContain(UNPROBEABLE_IDENTIFIER_BLOOM_TOKEN)) return true;
-  for (const name of names) {
-    const normalized = support?.normalizeIdentifier(name) ?? name;
-    const probe = support?.bloomProbeName?.(normalized) ?? normalized;
-    if (!isBloomIdentifierToken(probe) || filter.mightContain(probe)) return true;
-  }
-  return false;
+  return bloomFilterMayContainName(index.bloomFilters?.get(fileKey), support, names);
 }
 
 export function getCachedReferenceCandidateFiles(

@@ -194,6 +194,44 @@ export function isBloomIdentifierToken(text: string): boolean {
 }
 
 /**
+ * What a language contributes to probing a filter for a name: how it spells identifiers in its files' filters, and which
+ * markers its files' filters can hold. A language that does not populate a marker never sets it, so probing it could only
+ * hit by chance.
+ */
+export type BloomProbeSupport = {
+  normalizeIdentifier(name: string): string;
+  bloomProbeName?(name: string): string;
+  /** Present for a language whose filter marks a source with a Unicode escape (Java). */
+  bloomSourceTokens?: unknown;
+  /** Whether the language's filter marks a source with an unprobeable identifier spelling (C#). */
+  bloomUnprobeableIdentifiers?: boolean;
+};
+
+/**
+ * Whether a file's filter admits that the file spells any of `names`. A missing filter and a name that is not a Bloom
+ * token cannot rule the file out, and neither can an escaped or otherwise unprobeable identifier spelling in the file
+ * (the indexer marks those in the filter of a language that records them); only a definite miss does. A file whose
+ * language is unknown may hold either marker.
+ */
+export function bloomFilterMayContainName(
+  filter: BloomFilter | undefined,
+  support: BloomProbeSupport | undefined,
+  names: Iterable<string>,
+): boolean {
+  if (!filter) return true;
+  if ((!support || support.bloomSourceTokens) && filter.mightContain(JAVA_UNICODE_ESCAPE_BLOOM_TOKEN)) return true;
+  if ((!support || support.bloomUnprobeableIdentifiers) && filter.mightContain(UNPROBEABLE_IDENTIFIER_BLOOM_TOKEN)) {
+    return true;
+  }
+  for (const name of names) {
+    const normalized = support?.normalizeIdentifier(name) ?? name;
+    const probe = support?.bloomProbeName?.(normalized) ?? normalized;
+    if (!isBloomIdentifierToken(probe) || filter.mightContain(probe)) return true;
+  }
+  return false;
+}
+
+/**
  * Build a bloom filter from source code with auto-sizing.
  * Extracts all identifiers and adds them to an optimally-sized filter.
  *

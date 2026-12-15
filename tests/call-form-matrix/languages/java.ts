@@ -683,5 +683,60 @@ export const javaCells: MatrixCell[] = [
     decoyKind: "callable",
     edge: { label: "calls", fromFile: "anon/Outer.java", fromName: "extra" },
   },
+  {
+    id: "java/ambiguous-imported-package-class",
+    language: "java",
+    callForm: "construction",
+    files: {
+      "lib/A.java": "package lib;\npublic class Gadget {}\n",
+      "lib/B.java": "package lib;\npublic class Gadget {}\n",
+      "other/D.java": "package other;\npublic class Gadget {}\n",
+      "app/Use.java": "package app;\nimport lib.Gadget;\nclass Use {\n  Object probe() { return new Gadget(); }\n}\n",
+      "app/Control.java":
+        "package app;\nimport other.Gadget;\nclass Control {\n  Object control() { return new Gadget(); }\n}\n",
+    },
+    use: { file: "app/Use.java", line: 4, token: "Gadget" },
+    // Two files declare `lib.Gadget`, so `import lib.Gadget;` binds neither and the construction may reach either.
+    expected: "not_found",
+    decoy: { file: "lib/A.java", line: 2, token: "Gadget" },
+    decoyKind: "type",
+    decoyAmbiguous: true,
+    edge: { label: "instantiates", fromFile: "app/Use.java", fromName: "probe" },
+    extraEdges: [
+      // Neither declarer of `lib.Gadget`, nor the same-named class of another package, receives the construction.
+      {
+        label: "instantiates",
+        fromFile: "app/Use.java",
+        fromName: "probe",
+        toFile: "lib/A.java",
+        toName: "Gadget",
+        absent: true,
+      },
+      {
+        label: "instantiates",
+        fromFile: "app/Use.java",
+        fromName: "probe",
+        toFile: "lib/B.java",
+        toName: "Gadget",
+        absent: true,
+      },
+      {
+        label: "instantiates",
+        fromFile: "app/Use.java",
+        fromName: "probe",
+        toFile: "other/D.java",
+        toName: "Gadget",
+        absent: true,
+      },
+      // The control imports the other package's class, which its construction does reach.
+      {
+        label: "instantiates",
+        fromFile: "app/Control.java",
+        fromName: "control",
+        toFile: "other/D.java",
+        toName: "Gadget",
+      },
+    ],
+  },
   typeParameterReceiverCell("java"),
 ];

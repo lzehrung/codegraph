@@ -808,5 +808,28 @@ export const kotlinCells: MatrixCell[] = [
     decoyAmbiguous: true,
     edge: { label: "calls", fromFile: "owner.kt", fromName: "viaBuildString" },
   },
+  {
+    id: "kotlin/ambiguous-imported-package-function",
+    language: "kotlin",
+    callForm: "imported-alias",
+    files: {
+      "lib/A.kt": "package lib\nfun area() = 1\n",
+      "lib/B.kt": "package lib\nfun area() = 2\n",
+      "other/D.kt": "package other\nfun area() = 3\n",
+      "app/Use.kt": "package app\nimport lib.area\nfun probe() = area()\n",
+    },
+    use: { file: "app/Use.kt", line: 3, token: "area" },
+    // Two files declare `lib.area`, so `import lib.area` binds neither and the call may reach either.
+    expected: "not_found",
+    decoy: { file: "lib/A.kt", line: 2, token: "area" },
+    decoyKind: "callable",
+    decoyAmbiguous: true,
+    edge: { label: "calls", fromFile: "app/Use.kt", fromName: "probe" },
+    // Neither declarer of `lib.area`, nor the function of another package, receives the call.
+    extraEdges: [
+      { label: "calls", fromFile: "app/Use.kt", fromName: "probe", toFile: "lib/B.kt", toName: "area", absent: true },
+      { label: "calls", fromFile: "app/Use.kt", fromName: "probe", toFile: "other/D.kt", toName: "area", absent: true },
+    ],
+  },
   typeParameterReceiverCell("kotlin"),
 ];

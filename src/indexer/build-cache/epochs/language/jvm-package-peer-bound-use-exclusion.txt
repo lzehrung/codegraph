@@ -1,0 +1,1 @@
+Leave a Java or Kotlin file out of the unbound-name references when the reference scan bound every use of the name in it.

@@ -1,0 +1,1 @@
+Leave a Java or Kotlin use out of the unbound-name references when an explicit import of another declaration binds its name.
