@@ -147,6 +147,14 @@ export type NamedNodeReferenceCollection = {
   nameEquivalenceUnavailable: boolean;
 };
 
+/**
+ * What the verified reference scan found about the occurrences of the definition's name in a file it read in full: every
+ * one resolved to a definition (`bound`, whether this one or another), or one resolved to none (`unresolved`). The key is
+ * `fileIdentityKey` of the file. A file the scan did not read in full (a collection limit, a tree that could not be
+ * built) has no entry.
+ */
+export type OccurrenceScanResults = ReadonlyMap<string, "bound" | "unresolved">;
+
 /** Additional equivalents, candidates, and coverage for a references query. */
 export type ReferenceHooks = Readonly<{
   /** Select the complete specialized visitor once, rather than dispatching on every identifier. */
@@ -213,18 +221,34 @@ export type ReferenceHooks = Readonly<{
   scopedStylesheetNames?: true;
   /**
    * The files holding an import that the shared import rule binds to nothing while it spells what the definition
-   * answers to: its own qualified name (PHP), or the module its file declares (C++ names a module that several files
-   * declare). A use that import names cannot be proven, so each file makes coverage partial with `unresolved_import`.
+   * answers to: its own qualified name (PHP; Java and Kotlin, where two files declare it in one package), or the
+   * module its file declares (C++ names a module that several files declare). A use that import names cannot be
+   * proven, so each file makes coverage partial with `unresolved_import`.
    * `candidateFiles` is the scan's candidate list, which holds an importer that links a file; a language whose unbound
    * import links none reads the importers from the index instead. `equivalentDefinitions` are the declarations that
    * answer to the same name (a prototype beside its definition), which a reference to any of them also names.
+   * `occurrences` is what the scan of the names in each candidate file it read in full found, so a language can leave
+   * out a file whose uses of the name all bound.
    */
   unboundImportFiles?: (
     index: ProjectIndex,
     definition: SymbolDef,
     candidateFiles: readonly FileId[],
     equivalentDefinitions: readonly SymbolDef[],
-  ) => Promise<readonly FileId[]>;
+    occurrences: OccurrenceScanResults,
+  ) => readonly FileId[] | Promise<readonly FileId[]>;
+  /**
+   * Whether an import binds the definition's name in `file` to another declaration, so a use of the name that no lookup
+   * step placed (`reason`) is that import's and never the definition's: Java and Kotlin let an explicit single-type import
+   * shadow the names of the file's own package, even when the index holds nothing the import names. The scan then leaves
+   * that use out of the unresolved files `occurrences` reports.
+   */
+  useBoundByOtherImport?: (
+    index: ProjectIndex,
+    file: FileId,
+    definition: SymbolDef,
+    reason: string | undefined,
+  ) => boolean;
   equivalentDefinitions?: (context: ReferencePlanContext) => Promise<readonly SymbolDef[] | undefined>;
   candidateFiles?: (context: ReferencePlanContext) => Promise<readonly FileId[] | undefined>;
   coverage?: (context: ReferencePlanContext, current: ReferenceCoverage) => ReferenceCoverage | undefined;

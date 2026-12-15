@@ -49,7 +49,7 @@ import { toModuleRef } from "./navigation-named-core.js";
 import { findClosestScopeBinding } from "./scope-lookup.js";
 import { typescriptCallableCandidatesInContainer } from "./ts-callables.js";
 import { headerParameterOwner, isExplicitMethodCall, scopeNodesFor } from "./scope-nodes.js";
-import { AMBIGUOUS_RECEIVER_MEMBER_REASON } from "./ambiguous-resolution.js";
+import { AMBIGUOUS_RECEIVER_MEMBER_REASON, UNPLACED_NAME_REASON } from "./ambiguous-resolution.js";
 import { resolveEcmaPrivateName } from "./member-selection.js";
 import {
   findRubyReopenedConstantParts,
@@ -531,7 +531,7 @@ async function goToDefinitionInternal(
 
   return {
     status: "not_found",
-    reason: "No matching local or imported definition",
+    reason: UNPLACED_NAME_REASON,
   };
 }
 
@@ -663,8 +663,7 @@ export async function recoverIncludedCallableStar(
   node: SyntaxNodeLike,
   source: string,
 ): Promise<GoToResult | null> {
-  const missReason =
-    referenceRulesFor(languageId).includedCallableMissReason ?? "No matching local or imported definition";
+  const missReason = referenceRulesFor(languageId).includedCallableMissReason ?? UNPLACED_NAME_REASON;
   const candidates: Array<{ imp: Extract<ImportBinding, { kind: "star" }>; def: SymbolDef }> = [];
   for (const imp of mod.imports) {
     if (isExpandedStarBinding(imp, mod.imports) || imp.kind !== "star") continue;
@@ -1225,6 +1224,8 @@ async function findReferencesInternal(
   const verifiesDefinitionFile = requiresSameFileVerifiedScan || scansScopedTypeReferences;
   let sameFileVerifiedScanExecuted = false;
   const receiverProofUnavailableFiles = new Map<string, FileId>();
+  // What the bare-name scan of each JVM candidate found about the occurrences of the name, for `unboundImportFiles`.
+  const occurrenceScan = new Map<string, "bound" | "unresolved">();
   if (memberPolicy.referenceFamilyUnproven?.(referenceDefinitionName)) {
     receiverProofUnavailableFiles.set(fileIdentityKey(definitionFile), definitionFile);
   }
@@ -2119,6 +2120,7 @@ async function findReferencesInternal(
         parameterFilter,
         parameterProbeName,
         parameterCallDigest,
+        occurrenceScan,
       );
       for (const { range, provenance, via } of ranges) {
         if (hasReachedCollectionLimit()) break;
@@ -2417,6 +2419,7 @@ async function findReferencesInternal(
     definition,
     candidateFiles,
     equivalentDefinitions,
+    occurrenceScan,
   );
   const referenceCoverage = buildIndexedCandidateCoverage({
     index,

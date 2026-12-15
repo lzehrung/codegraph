@@ -902,6 +902,20 @@
       "reason": "Not read by a detailed-graph unit: findReferences reference coverage, which no detailed-graph pass calls."
     },
     {
+      "file": "src/indexer/jvm-unbound-imports.ts",
+      "kind": "per-index-cache",
+      "site": "const declarerTables = new WeakMap<ProjectIndex, DeclarerTable>();",
+      "key": "none",
+      "reason": "Not read by a detailed-graph unit: findReferences reference coverage, which no detailed-graph pass calls."
+    },
+    {
+      "file": "src/indexer/jvm-unbound-imports.ts",
+      "kind": "module-scan",
+      "site": "for (const moduleEntry of index.byFile.values()) {",
+      "key": "none",
+      "reason": "Not read by a detailed-graph unit: fills the declarer table that findReferences coverage reads for a Java or Kotlin name two files declare."
+    },
+    {
       "file": "src/indexer/kotlin-call-compatibility.ts",
       "kind": "per-index-cache",
       "site": "const trailingLambdaCompatibility = new WeakMap<",

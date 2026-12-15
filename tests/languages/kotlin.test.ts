@@ -66,6 +66,8 @@ import {
   expectDuplicateRemovalMatchesColdBuilds,
   withDuplicateDeclarations,
 } from "../helpers/duplicate-declaration-import-fixture.js";
+import { createAgentSession } from "../../src/agent/session.js";
+import { answersAt, doubtedBy } from "../helpers/jvm-ambiguous-package.js";
 
 type TokenRange = {
   start: { line: number; column: number; index: number };
@@ -2276,6 +2278,48 @@ describe("Kotlin removed duplicate declarations", () => {
       });
     },
   );
+});
+
+describe("Kotlin names that two files of a package declare", () => {
+  // `Widget` is a class in one file and a factory function in another, as `SerialDescriptor` is in kotlinx.serialization.
+  // An import names both, so it binds neither.
+  it("reports a class beside its same-named factory function as partial and unsafe to rename, and a decoy as complete", async () => {
+    const root = await fsp.mkdtemp(path.join(os.tmpdir(), "cg-kotlin-class-factory-"));
+    try {
+      await writeFixtureFiles(root, {
+        "lib/Widget.kt": "package lib\nclass Widget\n",
+        "lib/Factory.kt": "package lib\nfun Widget(size: Int): Widget = Widget()\n",
+        "other/Widget.kt": "package other\nclass Widget(val n: Int)\n",
+        "app/Use.kt": "package app\nimport lib.Widget\nfun use(w: Widget): Widget = Widget(1)\n",
+        "app/Control.kt": "package app\nimport other.Widget\nfun control(w: Widget): Widget = Widget(2)\n",
+      });
+      const snapshot = await createAgentSession({ root, buildOptions: { cache: "memory" } }).loadProject();
+      const answers = await answersAt(root, snapshot, {
+        uses: {
+          call: { file: "app/Use.kt", line: 3, token: "Widget(1)" },
+          type: { file: "app/Use.kt", line: 3, token: "Widget" },
+          controlCall: { file: "app/Control.kt", line: 3, token: "Widget(2)" },
+        },
+        declarations: {
+          widgetClass: { file: "lib/Widget.kt", line: 2, token: "Widget" },
+          factory: { file: "lib/Factory.kt", line: 2, token: "Widget" },
+          decoy: { file: "other/Widget.kt", line: 2, token: "Widget" },
+        },
+        edges: true,
+      });
+      expect(answers.gotos).toEqual({ call: "not_found", type: "not_found", controlCall: "other/Widget.kt:2:7" });
+      expect(answers.declarations.widgetClass).toMatchObject({ coverage: doubtedBy("app/Use.kt"), safe: false });
+      expect(answers.declarations.factory).toMatchObject({ coverage: doubtedBy("app/Use.kt"), safe: false });
+      expect(answers.declarations.decoy).toMatchObject({ coverage: "complete", safe: true });
+      // The unresolved call draws no edge to either declaration; the factory's own body and the decoy's call keep theirs.
+      expect(answers.edges).toEqual([
+        "calls app/Control.kt:control -> other/Widget.kt:Widget @app/Control.kt:3:34",
+        "calls lib/Factory.kt:Widget -> lib/Factory.kt:Widget @lib/Factory.kt:2:33",
+      ]);
+    } finally {
+      await fsp.rm(root, { recursive: true, force: true });
+    }
+  });
 });
 
 describe("Kotlin restored declaration imports", () => {

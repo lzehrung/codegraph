@@ -50,7 +50,7 @@ class Box(
     }
 }
 
-// @def overload @coverage overload complete
+// @def overload @coverage overload partial
 fun overload(value: Int): String = value.toString()
 
 // @def overloadString=overload
