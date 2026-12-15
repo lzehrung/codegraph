@@ -1,12 +1,12 @@
 import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
-import { Piscina } from "piscina";
 import { findPackageRoot } from "../../util/package-info.js";
 import { prepareQueryIndexFile, type PreparedQueryIndexFile } from "./content.js";
 import { resolveQueryIndexSourcePath } from "./paths.js";
 import { piscinaWorkerExecArgv, resolveWorkerThreadCount } from "../../util/worker-threads.js";
 import { markWindowsProcessDrainRequired } from "../../util/windows-process-drain.js";
+import { DestroyTrackingPiscina, listenForPoolErrors } from "../../worker/piscina-pool-errors.js";
 import type { QueryIndexWorkerTask } from "./query-index-worker.js";
 
 const QUERY_INDEX_MAX_THREADS = 4;
@@ -79,7 +79,7 @@ export async function prepareQueryIndexFilesInWorker(
   }
 
   markWindowsProcessDrainRequired();
-  const pool = new Piscina({
+  const pool = new DestroyTrackingPiscina<QueryIndexWorkerTask, PreparedQueryIndexFile | null>({
     filename: workerPath,
     execArgv: piscinaWorkerExecArgv(),
     minThreads: 1,
@@ -87,15 +87,15 @@ export async function prepareQueryIndexFilesInWorker(
     maxQueue: Math.max(threads * 4, files.length),
     idleTimeout: 10_000,
   });
+  listenForPoolErrors(pool, "query-index");
   try {
     const prepared = await Promise.all(
-      files.map(
-        (file) =>
-          pool.run({
-            projectRoot,
-            relativePath: file.relativePath,
-            sourceIdentity: file.sourceIdentity,
-          } satisfies QueryIndexWorkerTask) as Promise<PreparedQueryIndexFile | null>,
+      files.map((file) =>
+        pool.run({
+          projectRoot,
+          relativePath: file.relativePath,
+          sourceIdentity: file.sourceIdentity,
+        } satisfies QueryIndexWorkerTask),
       ),
     );
     const usable = prepared.flatMap((file) => (file ? [file] : []));
