@@ -37,7 +37,9 @@ import {
   JAVA_ANNOTATION_COVERAGE_SOURCES,
   JAVA_SELECTOR_SCOPE_SOURCES,
 } from "./helpers/header-parameter-fixture.js";
-import { placeOf } from "./helpers/csharp-java-batch3-fixture.js";
+import { placeOf, withBatch3Fixture } from "./helpers/csharp-java-batch3-fixture.js";
+import { coldSnapshot } from "./helpers/warm-builds.js";
+import { symbolId } from "../src/index.js";
 import { closeDiskCacheDatabase } from "../src/indexer/build-cache.js";
 import {
   CSHARP_BATCH5_REVIEW_SOURCES,
@@ -3410,6 +3412,42 @@ describe("rename preview", () => {
         return [site.file, at.line, at.column];
       }),
     );
+  });
+
+  it.each([
+    { declaration: "Widget() {}", definition: "" },
+    { declaration: "~Widget() {}", definition: "" },
+    { declaration: "Widget();", definition: "inline toolkit::Widget::Widget() {}\n" },
+  ])("keeps C++ class rename unsafe with $declaration", async ({ declaration, definition }) => {
+    const sources = {
+      "types.hpp": [
+        `namespace toolkit { struct Widget { ${declaration} }; }`,
+        "namespace decoy { struct Widget {}; }",
+        "",
+      ].join("\n"),
+      "use.cpp": `#include "types.hpp"\n${definition}toolkit::Widget target;\ndecoy::Widget control;\n`,
+    };
+    await withBatch3Fixture("cg-cpp-special-member-rename-", sources, async (fixture) => {
+      const snapshot = await coldSnapshot(fixture.root);
+      const rename = async (line: number, newName: string) => {
+        const at = placeOf(sources, { file: "types.hpp", line, token: "Widget" });
+        const hit = await navigationModule.goToDefinition(snapshot.index, { file: fixture.files["types.hpp"]!, ...at });
+        if (hit.status !== "ok") throw new Error("Missing C++ class");
+        return previewRenameInSnapshot(snapshot, { root: fixture.root, handle: symbolId(hit.definition), newName });
+      };
+      const target = await rename(1, "RenamedWidget");
+      expect(target.safe).toBe(false);
+      expect(target.unsafeSites.map(({ reason }) => reason)).toContain("unresolved_reference");
+      expect(editSites(target)).toContainEqual(["types.hpp", 1, 28]);
+      const member = placeOf(sources, { file: "types.hpp", line: 1, token: "Widget", nth: 2 });
+      expect(editSites(target)).not.toContainEqual(["types.hpp", member.line, member.column]);
+      const control = await rename(2, "RenamedDecoy");
+      expect(control.safe).toBe(true);
+      expect(editSites(control)).toEqual([
+        ["types.hpp", 2, 26],
+        ["use.cpp", definition ? 4 : 3, 8],
+      ]);
+    });
   });
 
   it("renames a namespaced free function's inline and using sites in its header", async () => {

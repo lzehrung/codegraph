@@ -2,7 +2,7 @@
 #define EDGE_SCALE(value) ((value) * 2) // macros are preprocessor text; navigation may not resolve expansions
 namespace orbit {
 namespace detail {
-class Base { // @def baseType=Base
+class Base { // @def baseType=Base @coverage baseType partial
 public:
     int step(int amount); // @def step
     int step(double amount); // @def stepDouble=step
@@ -17,8 +17,8 @@ int ambiguous(int value = 0); // @def ambiguousDefault=ambiguous
 int only(int value); // @def singleArity=only
 }
 namespace model {
-using detail::Base;
-class Worker : public detail::Base { // @goto baseType=Base
+using detail::Base; // @ref baseType
+class Worker : public detail::Base { // @def workerType=Worker @goto baseType=Base @coverage workerType partial
 public:
     int run(int amount); // @def run
     int run(double amount); // @def runDouble=run

@@ -21,6 +21,14 @@ import { ProjectedSyntaxTree } from "../../src/native/projected-tree.js";
 import { getNativeQueryExecution, getNativeSyntaxTreeExecution } from "../../src/native/tree-sitter-native.js";
 import type { LanguageSupport } from "../../src/languages.js";
 import {
+  expectGoto,
+  expectReferences,
+  placeOf,
+  withBatch3Fixture,
+  type Place,
+} from "../helpers/csharp-java-batch3-fixture.js";
+import { coldSnapshot } from "../helpers/warm-builds.js";
+import {
   buildProjectIndex,
   type BuildReport,
   buildProjectIndexIncremental,
@@ -134,6 +142,7 @@ const definition: LanguageTestDefinition = {
           column: 7,
           references: [
             { file: "namespaces.hpp", line: 4 },
+            { file: "namespaces.hpp", line: 12 },
             { file: "namespace-usage.cpp", line: 4 },
           ],
         },
@@ -2371,6 +2380,291 @@ describe("C++ namespace aliases", () => {
       await fs.rm(root, { recursive: true, force: true });
     }
   });
+});
+
+it("keeps C++ type re-exports partial when uses in an included namespace cannot be bound", async () => {
+  await withBatch3Fixture(
+    "cg-cpp-type-reexports-",
+    {
+      "types.hpp": [
+        "namespace toolkit {",
+        "struct Widget { static int weight(); };",
+        "inline int read() { return Widget::weight(); }",
+        "using Self = toolkit::Widget;",
+        "}",
+        "",
+      ].join("\n"),
+      "decoy.hpp": "namespace decoy { struct Widget {}; }\n",
+      "aliases.hpp": '#include "types.hpp"\nnamespace aliases { using toolkit::Widget; }\n',
+      "bridge.hpp": '#include "types.hpp"\n',
+      "opaque.cpp": [
+        '#include "bridge.hpp"',
+        "using Indirect = toolkit::Widget;",
+        "typedef toolkit::Widget IndirectTypedef;",
+        "",
+      ].join("\n"),
+      "consumer.cpp": [
+        '#include "aliases.hpp"',
+        '#include "decoy.hpp"',
+        "aliases::Widget exported;",
+        "decoy::Widget other;",
+        "namespace aliases { Widget reopened; }",
+        "",
+      ].join("\n"),
+      "qualifier-reopened.cpp": [
+        '#include "aliases.hpp"',
+        "namespace aliases { int reopened() { return Widget::weight(); } }",
+        "",
+      ].join("\n"),
+      "qualifier-alias.cpp": [
+        '#include "aliases.hpp"',
+        "int qualified() { return aliases::Widget::weight(); }",
+        "",
+      ].join("\n"),
+      "direct.cpp": '#include "aliases.hpp"\ntoolkit::Widget direct;\n',
+    },
+    async (fixture) => {
+      const snapshot = await coldSnapshot(fixture.root);
+      const { index } = snapshot;
+      const at = (file: string, line: number): Place => ({ file, line, token: "Widget" });
+      const target = at("types.hpp", 2);
+      const decoy = at("decoy.hpp", 1);
+      const declaration = at("aliases.hpp", 2);
+      const qualified = at("consumer.cpp", 3);
+      const reopened = at("consumer.cpp", 5);
+      await expectGoto(fixture, index, declaration, target);
+      await expectGoto(fixture, index, qualified, target);
+      await expectGoto(fixture, index, reopened, "not_found");
+      await expectGoto(fixture, index, at("qualifier-reopened.cpp", 2), "not_found");
+      await expectGoto(fixture, index, at("qualifier-alias.cpp", 2), "not_found");
+      await expectGoto(fixture, index, at("direct.cpp", 2), "not_found");
+      const opaqueAlias = at("opaque.cpp", 2);
+      await expectGoto(fixture, index, opaqueAlias, "not_found");
+      const ownedSites = [target, at("types.hpp", 3), at("types.hpp", 4)];
+      await expectReferences(fixture, index, target, [...ownedSites, declaration, qualified], "partial");
+      await expectReferences(fixture, index, decoy, [decoy, at("consumer.cpp", 4)], "complete");
+      const targetRequest = { file: fixture.files[target.file]!, ...placeOf(fixture.sources, target) };
+      const references = await findReferences(index, targetRequest);
+      if (references.status !== "ok") throw new Error("Expected references to the toolkit type");
+      expect(references.referenceCoverage.affectedFiles?.map((file) => path.basename(file)).sort()).toEqual([
+        "consumer.cpp",
+        "direct.cpp",
+        "opaque.cpp",
+        "qualifier-alias.cpp",
+        "qualifier-reopened.cpp",
+      ]);
+      const hit = await goToDefinition(index, targetRequest);
+      if (hit.status !== "ok") throw new Error("Expected the toolkit type declaration");
+      const rename = await previewRenameInSnapshot(snapshot, {
+        root: fixture.root,
+        handle: symbolId(hit.definition),
+        newName: "RenamedWidget",
+      });
+      expect(rename.safe).toBe(false);
+      expect(rename.edits.map((edit) => `${edit.file}:${edit.range.start.line}`)).toEqual([
+        "aliases.hpp:2",
+        "consumer.cpp:3",
+        "types.hpp:2",
+        "types.hpp:3",
+        "types.hpp:4",
+      ]);
+    },
+  );
+});
+
+it("keeps unproven C++ type re-exports unsafe and renames proven inline namespace uses", async () => {
+  const lines = (...source: string[]) => `${source.join("\n")}\n`;
+  const at = (file: string, line: number, token = "Widget"): Place => ({ file, line, token });
+  const rows: {
+    name: string;
+    sources: Record<string, string>;
+    target: Place;
+    uses?: Place[];
+    coverage?: "partial";
+  }[] = [
+    {
+      name: "template",
+      sources: {
+        "types.hpp": lines(
+          "namespace toolkit { template <class T> class Box { public: using value_type = T; }; }",
+          "namespace aliases {",
+          "using toolkit::Box;",
+          "template <class T> using Boxed = toolkit::Box<T>;",
+          "typedef toolkit::Box<int> IntBox;",
+          "}",
+        ),
+        "use.cpp": lines(
+          '#include "types.hpp"',
+          "aliases::Boxed<int> a;",
+          "aliases::IntBox b;",
+          "toolkit::Box<long>::value_type c = 0;",
+        ),
+      },
+      target: at("types.hpp", 1, "Box"),
+    },
+    {
+      name: "chain",
+      sources: {
+        "types.hpp": "namespace toolkit { class Widget {}; }\n",
+        "first.hpp": lines('#include "types.hpp"', "namespace aliases { using toolkit::Widget; }"),
+        "next.hpp": lines('#include "first.hpp"', "namespace next { using aliases::Widget; }"),
+        "use.cpp": lines('#include "next.hpp"', "next::Widget direct;", "aliases::Widget other;"),
+      },
+      target: at("types.hpp", 1),
+    },
+    {
+      name: "forward",
+      sources: {
+        "forward.hpp": lines("namespace toolkit { class Widget; }", "namespace aliases { using toolkit::Widget; }"),
+        "types.hpp": lines('#include "forward.hpp"', "namespace toolkit { class Widget {}; }"),
+        "use.cpp": lines('#include "types.hpp"', "aliases::Widget viaForward;", "toolkit::Widget ordinary;"),
+      },
+      target: at("types.hpp", 2),
+    },
+    {
+      name: "macro",
+      sources: {
+        "types.hpp": "namespace toolkit { class Widget {}; }\n",
+        "use.cpp": lines(
+          '#include "types.hpp"',
+          "#define REEXPORT(T) namespace aliases { using toolkit::T; }",
+          "REEXPORT(Widget)",
+          "aliases::Widget viaMacro;",
+        ),
+      },
+      target: at("types.hpp", 1),
+    },
+    {
+      name: "class-scope",
+      sources: {
+        "types.hpp": lines(
+          "namespace toolkit {",
+          "struct Base { Base(int) {} void f() {} };",
+          "struct Derived : Base { using Base::Base; using Base::f; };",
+          "}",
+        ),
+        "use.cpp": lines(
+          '#include "types.hpp"',
+          "struct Local : toolkit::Base { using toolkit::Base::Base; };",
+          "Local a(1);",
+          "toolkit::Derived b(2);",
+        ),
+      },
+      target: at("types.hpp", 2, "Base"),
+    },
+    {
+      name: "member-typedef",
+      sources: {
+        "types.hpp": lines(
+          "struct Table {",
+          "  typedef int* iterator;",
+          "  iterator begin();",
+          "};",
+          "inline Table::iterator Table::begin() { return iterator(); }",
+          "namespace decoy { using iterator = char*; inline iterator f() { return iterator(); } }",
+        ),
+        "use.cpp": lines('#include "types.hpp"', "int f() { Table t; return t.begin() ? 0 : 1; }"),
+      },
+      target: at("types.hpp", 2, "iterator"),
+      uses: [
+        at("types.hpp", 3, "iterator"),
+        at("types.hpp", 5, "iterator"),
+        { ...at("types.hpp", 5, "iterator"), nth: 2 },
+      ],
+    },
+    {
+      name: "nested-class",
+      sources: {
+        "types.hpp": lines(
+          "struct List {",
+          "  struct Node { int v; };",
+          "  int first();",
+          "};",
+          "inline int List::first() { return Node{1}.v; }",
+          "namespace decoy { struct Node { int v; }; inline int f() { return Node{0}.v; } }",
+        ),
+        "use.cpp": lines('#include "types.hpp"', "int f() { List list; return list.first(); }"),
+      },
+      target: at("types.hpp", 2, "Node"),
+      uses: [],
+      coverage: "partial",
+    },
+    {
+      name: "member-using",
+      sources: {
+        "types.hpp": lines(
+          "struct Buffer {",
+          "  using size_type = unsigned long;",
+          "  size_type size() const;",
+          "};",
+          "inline Buffer::size_type Buffer::size() const { return static_cast<size_type>(0); }",
+          "namespace decoy { using size_type = int; inline size_type f() { return 0; } }",
+        ),
+        "use.cpp": lines('#include "types.hpp"', "int f() { Buffer buf; return static_cast<int>(buf.size()); }"),
+      },
+      target: at("types.hpp", 2, "size_type"),
+      uses: [at("types.hpp", 3, "size_type"), at("types.hpp", 5, "size_type")],
+      coverage: "partial",
+    },
+    {
+      name: "inline-namespace",
+      sources: {
+        "types.hpp": lines(
+          "namespace toolkit { inline namespace v1 { class Widget {}; } }",
+          "namespace aliases { using toolkit::Widget; using W = toolkit::v1::Widget; }",
+          "namespace decoy { class Widget {}; }",
+        ),
+        "use.cpp": lines(
+          '#include "types.hpp"',
+          "aliases::Widget a;",
+          "toolkit::Widget b;",
+          "toolkit::v1::Widget c;",
+          "aliases::W throughAlias;",
+          "decoy::Widget other;",
+        ),
+      },
+      target: at("types.hpp", 1),
+      uses: [
+        at("types.hpp", 2),
+        { ...at("types.hpp", 2), nth: 2 },
+        at("use.cpp", 2),
+        at("use.cpp", 3),
+        at("use.cpp", 4),
+      ],
+    },
+  ];
+  for (const { name, sources, target, uses, coverage = uses ? "complete" : "partial" } of rows) {
+    await withBatch3Fixture(`cg-cpp-rename-${name}-`, sources, async (fixture) => {
+      const snapshot = await coldSnapshot(fixture.root);
+      const request = { file: fixture.files[target.file]!, ...placeOf(sources, target) };
+      const references = await findReferences(snapshot.index, request);
+      if (references.status !== "ok") throw new Error(`Missing declaration references for ${name}`);
+      expect(references.referenceCoverage.state, name).toBe(coverage);
+      const hit = await goToDefinition(snapshot.index, request);
+      if (hit.status !== "ok") throw new Error(`Missing declaration for ${name}`);
+      const rename = await previewRenameInSnapshot(snapshot, {
+        root: fixture.root,
+        handle: symbolId(hit.definition),
+        newName: `Renamed${target.token}`,
+      });
+      expect(rename.safe, name).toBe(coverage === "complete");
+      if (!uses) return;
+      const exact = [target, ...uses]
+        .map((site) => {
+          const { line, column } = placeOf(sources, site);
+          return `${site.file}:${line}:${column}`;
+        })
+        .sort();
+      expect(
+        references.references
+          .map(({ file, range }) => `${path.basename(file)}:${range.start.line}:${range.start.column}`)
+          .sort(),
+      ).toEqual(exact);
+      expect(rename.edits.map(({ file, range }) => `${file}:${range.start.line}:${range.start.column}`).sort()).toEqual(
+        exact,
+      );
+    });
+  }
 });
 
 describe("C++ qualified base calls", () => {

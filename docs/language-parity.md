@@ -352,6 +352,16 @@ See the generated [fixture test matrix](./benchmarks/fixture-snapshot.md) for pe
 ## C++
 
 - Exports use qualified names (`tools::run`); namespace-level `using` and inline namespaces add aliases, function-local `using` does not.
+- `findReferences` and `previewRename` include proven type names in `using N::T;`, `using Alias = N::T;`, and `typedef N::T Alias;`. They follow same-spelled uses such as `aliases::T` when the existing lookup proves the target, but do not rename the distinct `Alias` name or its uses.
+- Proven type qualifiers such as `T` in `T::member` are references to the type, not to the member. Unproven qualifiers can make `findReferences` partial and `previewRename` unsafe when the type is visible without a directive.
+- C++ type alias chains are not followed. A file reached only through an indirect include can leave `findReferences` partial and `previewRename` unsafe if it may mention the type, even without an alias. Unproven type uses in reopened namespaces can also leave coverage partial.
+- Templates, forward declarations, macro-generated aliases, and class-scope `using` can also leave type renames unsafe when the declaration cannot be proven at every site.
+- `previewRename` reports C++ class renames as unsafe when the class declares a constructor or destructor; the preview does not edit those callable names.
+- `previewRename` can miss class-scope callable using-declarations such as `using Base::f;`.
+- `previewRename` can miss an out-of-line type qualifier visible only through `using namespace`.
+- `previewRename` can miss an intermediate nested type such as `Inner` in `N::Outer::Inner::member`.
+- `previewRename` can miss type names in macro bodies or expansions.
+- `previewRename` can miss a namespace type use when another function in the file declares a same-named local type.
 - A bare name that is not visible gives no result, reference, or edge.
 - Typedefs through pointer, array, and function declarators are indexed; pointer-to-member typedefs and macro-expanded typedef uses are not.
 - Declarations inside include guards, namespaces, and templates are exported; `static` and function-body declarations are not.

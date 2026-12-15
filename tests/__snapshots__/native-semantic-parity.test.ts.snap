@@ -750,6 +750,7 @@ exports[`native semantic coverage > keeps native semantics stable for representa
   "references": {
     "refs": [
       "namespace-usage.cpp:4",
+      "namespaces.hpp:12",
       "namespaces.hpp:4",
     ],
     "status": "ok",

@@ -15,6 +15,9 @@ import {
   placeOf,
   withBatch3Fixture,
 } from "./helpers/csharp-java-batch3-fixture.js";
+import { cppCells } from "./call-form-matrix/languages/cpp.js";
+import { coldSnapshot, snapshotOf } from "./helpers/warm-builds.js";
+import { previewRenameInSnapshot } from "../src/agent/rename-preview.js";
 import {
   headerCallableFixture,
   namespaceHeaderCallableSites,
@@ -47,6 +50,7 @@ import {
   buildProjectIndex,
   findReferences,
   goToDefinition,
+  symbolId,
   type FindReferencesResult,
   type ProjectIndex,
 } from "../src/index.js";
@@ -4295,8 +4299,9 @@ describe("Find References", () => {
       const namespaceFile = path.join(samplePath, "namespaces.hpp").replace(/\\/g, "/");
       const index = await createTestIndexFromFiles(samplePath, [usageFile, namespaceFile]);
 
-      const result = await testFindReferences(index, namespaceFile, 4, 7, 2);
+      const result = await testFindReferences(index, namespaceFile, 4, 7, 3);
       expectReferenceAt(result, namespaceFile, 4);
+      expectReferenceAt(result, namespaceFile, 12);
       expectReferenceAt(result, usageFile, 4);
     });
 
@@ -4340,6 +4345,305 @@ describe("Find References", () => {
       } finally {
         await fsp.rm(root, { recursive: true, force: true });
       }
+    });
+
+    it("includes C++ member typedef construction in an out-of-line body", async () => {
+      await withBatch3Fixture(
+        "cg-cpp-member-typedef-body-",
+        {
+          "table.hpp": [
+            "struct Table {",
+            "  typedef int* iterator;",
+            "  iterator begin();",
+            "};",
+            "inline Table::iterator Table::begin() { return iterator(); }",
+            "namespace decoy { using iterator = short*; inline iterator next() { return iterator(); } }",
+            "",
+          ].join("\n"),
+          "use.cpp": '#include "table.hpp"\nint main() { Table t; return t.begin() ? 0 : 1; }\n',
+        },
+        async (fixture) => {
+          const target = { file: "table.hpp", line: 2, token: "iterator" };
+          const index = await buildProjectIndex(fixture.root, { cache: "off", threads: 1 });
+          const body = { ...target, line: 5, nth: 2 };
+          await expectGoto(fixture, index, body, target);
+          await expectReferences(
+            fixture,
+            index,
+            target,
+            [target, { ...target, line: 3 }, { ...target, line: 5 }, body],
+            "complete",
+          );
+        },
+      );
+    });
+
+    it("keeps unproven C++ type qualifiers unsafe without editing the terminal member or a decoy", async () => {
+      const cell = cppCells.find(({ id }) => id === "cpp/static-receiver");
+      if (!cell) throw new Error("Missing C++ static receiver fixture");
+      await withBatch3Fixture(
+        "cg-cpp-unproven-qualifier-",
+        {
+          ...cell.files,
+          "widget.hpp": "namespace toolkit { struct Widget { int draw(); }; }\n",
+          "impl.cpp": '#include "widget.hpp"\nint toolkit::Widget::draw() { return 1; }\n',
+          "decoy.cpp": [
+            '#include "widget.hpp"',
+            "namespace decoy { struct Widget { static int draw(); }; }",
+            "int other = decoy::Widget::draw();",
+            "",
+          ].join("\n"),
+        },
+        async (fixture) => {
+          const snapshot = await coldSnapshot(fixture.root);
+          const { index } = snapshot;
+          await expectGoto(fixture, index, { ...cell.use, token: "Counter" }, cell.expected);
+          for (const [target, unresolved] of [
+            [{ file: "counter.hpp", line: 1, token: "Counter" }, "use.cpp"],
+            [{ file: "widget.hpp", line: 1, token: "Widget" }, "impl.cpp"],
+          ] as const) {
+            const request = { file: fixture.files[target.file]!, ...placeOf(fixture.sources, target) };
+            await expectReferences(fixture, index, target, [target], "partial");
+            const references = await findReferences(index, request);
+            if (references.status !== "ok") throw new Error(`Missing references for ${target.token}`);
+            expect(references.referenceCoverage.affectedFiles?.map((file) => path.basename(file))).toEqual([
+              unresolved,
+            ]);
+            const hit = await goToDefinition(index, request);
+            if (hit.status !== "ok") throw new Error(`Missing declaration for ${target.token}`);
+            const rename = await previewRenameInSnapshot(snapshot, {
+              root: fixture.root,
+              handle: symbolId(hit.definition),
+              newName: `Renamed${target.token}`,
+            });
+            expect(rename.safe).toBe(false);
+            expect(rename.edits.map((edit) => edit.file)).toEqual([target.file]);
+          }
+        },
+      );
+    });
+
+    it("keeps C++ plain transitive include uses unsafe without parsing their file", async () => {
+      await withBatch3Fixture(
+        "cg-cpp-indirect-type-use-",
+        {
+          "types.hpp": "namespace toolkit { struct Widget {}; }\n",
+          "bridge.hpp": '#include "types.hpp"\n',
+          "use.cpp": '#include "bridge.hpp"\ntoolkit::Widget value;\n',
+          "direct.cpp": '#include "types.hpp"\ntoolkit::Widget direct;\n',
+          "other.cpp": '#include "bridge.hpp"\nint unrelated = 0;\n',
+          "decoy.cpp": "namespace decoy { struct Widget {}; Widget value; }\n",
+        },
+        async (fixture) => {
+          const index = await buildProjectIndex(fixture.root, { cache: "off", threads: 1 });
+          const target = { file: "types.hpp", line: 1, token: "Widget" };
+          const refs = await findReferences(index, {
+            file: fixture.files[target.file]!,
+            ...placeOf(fixture.sources, target),
+          });
+          if (refs.status !== "ok") throw new Error("Missing C++ type references");
+          expect(refs.referenceCoverage.state).toBe("partial");
+          expect(refs.referenceCoverage.affectedFiles?.map((file) => path.basename(file))).toEqual(["use.cpp"]);
+          expect(refs.references.map(({ file }) => path.basename(file)).sort()).toEqual(["direct.cpp", "types.hpp"]);
+          const parsed = Object.entries(fixture.files)
+            .filter(([, file]) => cachedParsedContextForIndexSync(index, file))
+            .map(([name]) => name)
+            .sort();
+          expect(parsed).toEqual(["bridge.hpp", "direct.cpp", "types.hpp"]);
+          const rename = await previewRenameInSnapshot(await snapshotOf(fixture.root, index), {
+            root: fixture.root,
+            handle: symbolId(refs.definition),
+            newName: "RenamedWidget",
+          });
+          expect(rename.safe).toBe(false);
+          expect(rename.edits.map(({ file }) => file)).toEqual(["direct.cpp", "types.hpp"]);
+        },
+      );
+    });
+
+    it("bounds C++ type reference parsing to proven include candidates", async () => {
+      await withBatch3Fixture(
+        "cg-cpp-type-reference-work-",
+        {
+          "types.hpp": "namespace toolkit { struct Widget {}; }\n",
+          "direct.cpp": '#include "types.hpp"\ntoolkit::Widget direct;\n',
+          "bridge.hpp": '#include "types.hpp"\n',
+          "opaque.hpp": '#include "bridge.hpp"\nusing Alias = toolkit::Widget;\n',
+          "reexport.hpp": '#include "bridge.hpp"\nnamespace away { using toolkit::Widget; }\n',
+          "use.cpp": '#include "reexport.hpp"\naway::Widget value;\n',
+          "unrelated.hpp": '#include "bridge.hpp"\nnamespace decoy { struct Widget {}; Widget value; }\n',
+          "unrelated.c": '#include "bridge.hpp"\ntypedef struct Widget { int num; } Wrapper;\n',
+        },
+        async (fixture) => {
+          const index = await buildProjectIndex(fixture.root, { cache: "off", threads: 1 });
+          const target = { file: "types.hpp", line: 1, token: "Widget" };
+          const direct = { file: "direct.cpp", line: 2, token: "Widget" };
+          const references = await findReferences(index, {
+            file: fixture.files[target.file]!,
+            ...placeOf(fixture.sources, target),
+          });
+          if (references.status !== "ok") throw new Error("Missing C++ type references");
+          expect(
+            references.references.map(({ file, range }) => [path.basename(file), range.start.line, range.start.column]),
+          ).toEqual(
+            [direct, target].map((site) => {
+              const { line, column } = placeOf(fixture.sources, site);
+              return [site.file, line, column];
+            }),
+          );
+          expect(references.referenceCoverage.affectedFiles?.map((file) => path.basename(file))).toEqual([
+            "opaque.hpp",
+            "reexport.hpp",
+            "unrelated.hpp",
+            "use.cpp",
+          ]);
+          const parsed = Object.entries(fixture.files)
+            .filter(([, file]) => cachedParsedContextForIndexSync(index, file))
+            .map(([name]) => name)
+            .sort();
+          expect(parsed).toEqual(["bridge.hpp", "direct.cpp", "types.hpp"]);
+        },
+      );
+    });
+
+    it("keeps C++ indirect header aliases and typedefs unsafe without parsing them", async () => {
+      await withBatch3Fixture(
+        "cg-cpp-indirect-header-aliases-",
+        {
+          "types.h": "namespace toolkit { struct Widget {}; }\n",
+          "direct.cpp": '#include "types.h"\ntoolkit::Widget direct;\n',
+          "bridge.hpp": '#include "types.h"\n',
+          "alias.hpp": '#include "bridge.hpp"\nusing Alias = toolkit::Widget;\n',
+          "alias.h": '#include "bridge.hpp"\nusing OtherAlias = toolkit::Widget;\n',
+          "legacy.hpp": '#include "bridge.hpp"\ntypedef toolkit::Widget Legacy;\n',
+          "decoy.c": '#include "bridge.hpp"\ntypedef struct Widget { int value; } Decoy;\n',
+        },
+        async (fixture) => {
+          const index = await buildProjectIndex(fixture.root, { cache: "off", threads: 1 });
+          const target = { file: "types.h", line: 1, token: "Widget" };
+          const request = { file: fixture.files[target.file]!, ...placeOf(fixture.sources, target) };
+          const references = await findReferences(index, request);
+          if (references.status !== "ok") throw new Error("Missing C++ header type references");
+          expect(references.referenceCoverage.state).toBe("partial");
+          expect(references.referenceCoverage.affectedFiles?.map((file) => path.basename(file))).toEqual([
+            "alias.h",
+            "alias.hpp",
+            "legacy.hpp",
+          ]);
+          expect(references.references.map(({ file }) => path.basename(file)).sort()).toEqual([
+            "direct.cpp",
+            "types.h",
+          ]);
+          const parsed = Object.entries(fixture.files)
+            .filter(([, file]) => cachedParsedContextForIndexSync(index, file))
+            .map(([name]) => name)
+            .sort();
+          expect(parsed).toEqual(["bridge.hpp", "direct.cpp", "types.h"]);
+          const snapshot = await snapshotOf(fixture.root, index);
+          const rename = await previewRenameInSnapshot(snapshot, {
+            root: fixture.root,
+            handle: symbolId(references.definition),
+            newName: "RenamedWidget",
+          });
+          expect(rename.safe).toBe(false);
+          expect(rename.edits.map(({ file }) => file)).toEqual(["direct.cpp", "types.h"]);
+        },
+      );
+    });
+
+    it("renames same-file C++ qualified type uses without a using declaration", async () => {
+      await withBatch3Fixture(
+        "cg-cpp-qualified-self-use-",
+        {
+          "types.hpp": [
+            "namespace toolkit { struct Widget {}; }",
+            "namespace decoy { struct Widget {}; }",
+            "inline void build() { decoy::Widget wrong; toolkit::Widget right; }",
+            "",
+          ].join("\n"),
+          "use.cpp": '#include "types.hpp"\ntoolkit::Widget direct;\ndecoy::Widget other;\n',
+        },
+        async (fixture) => {
+          const snapshot = await coldSnapshot(fixture.root);
+          const declarations = ["toolkit", "decoy"].map((namespace, index) => ({
+            namespace,
+            target: { file: "types.hpp", line: index + 1, token: "Widget" },
+            uses: [
+              { file: "types.hpp", line: 3, token: "Widget", nth: 2 - index },
+              { file: "use.cpp", line: index + 2, token: "Widget" },
+            ],
+          }));
+          for (const { namespace, target, uses } of declarations) {
+            const sites = [target, ...uses];
+            await expectReferences(fixture, snapshot.index, target, sites, "complete");
+            const hit = await goToDefinition(snapshot.index, {
+              file: fixture.files[target.file]!,
+              ...placeOf(fixture.sources, target),
+            });
+            if (hit.status !== "ok") throw new Error(`Missing ${namespace} type`);
+            const rename = await previewRenameInSnapshot(snapshot, {
+              root: fixture.root,
+              handle: symbolId(hit.definition),
+              newName: "RenamedWidget",
+            });
+            expect(rename.safe).toBe(true);
+            expect(
+              rename.edits.map(({ file, range }) => `${file}:${range.start.line}:${range.start.column}`).sort(),
+            ).toEqual(
+              sites
+                .map((site) => {
+                  const { line, column } = placeOf(fixture.sources, site);
+                  return `${site.file}:${line}:${column}`;
+                })
+                .sort(),
+            );
+          }
+        },
+      );
+    });
+
+    it("renames C++ self-qualified static and enum qualifier uses in the declaring namespace", async () => {
+      const sources = {
+        "types.hpp": [
+          "namespace toolkit {",
+          "struct Widget { static int weight(); };",
+          "namespace decoy { struct Widget { static int weight(); }; }",
+          "inline int f() { return toolkit::Widget::weight() + decoy::Widget::weight(); }",
+          "enum class Color { Red };",
+          "inline Color color = toolkit::Color::Red;",
+          "}",
+          "",
+        ].join("\n"),
+        "use.cpp": '#include "types.hpp"\nint main() { return 0; }\n',
+      };
+      await withBatch3Fixture("cg-cpp-self-qualified-owners-", sources, async (fixture) => {
+        const snapshot = await coldSnapshot(fixture.root);
+        for (const [token, line, useLine, useOrdinals] of [
+          ["Widget", 2, 4, [1]],
+          ["Color", 5, 6, [1, 2]],
+        ] as const) {
+          const target = { file: "types.hpp", line, token };
+          const sites = [target, ...useOrdinals.map((nth) => ({ ...target, line: useLine, nth }))];
+          await expectReferences(fixture, snapshot.index, target, sites, "complete");
+          const hit = await goToDefinition(snapshot.index, {
+            file: fixture.files[target.file]!,
+            ...placeOf(sources, target),
+          });
+          if (hit.status !== "ok") throw new Error(`Missing ${token} type`);
+          const rename = await previewRenameInSnapshot(snapshot, {
+            root: fixture.root,
+            handle: symbolId(hit.definition),
+            newName: `Renamed${token}`,
+          });
+          expect(rename.safe).toBe(true);
+          expect(rename.edits.map(({ file, range }) => [file, range.start.line, range.start.column])).toEqual(
+            sites.map((site) => {
+              const { line, column } = placeOf(sources, site);
+              return [site.file, line, column];
+            }),
+          );
+        }
+      });
     });
   });
 
