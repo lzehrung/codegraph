@@ -200,6 +200,8 @@ export type MatrixCell = {
   partialCoverageReason?: ReferenceCoverageReason;
   /** A variant of the project with the declaration moved; the answer must follow it. */
   moved?: MovedVariant;
+  /** This target moves only when the fixture also updates its path-based imports. */
+  renameRequiresUpdatedImports?: true;
   /**
    * The use token is a keyword, such as Ruby's bare `super`, not a name. References of the
    * declaration do not list a keyword, so the cell checks that they exclude it.

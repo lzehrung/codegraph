@@ -24,6 +24,7 @@ import {
   type Sources,
 } from "./helpers/csharp-java-batch3-fixture.js";
 import { headerCallableFixture, uncertainHeaderCallables } from "./helpers/header-callable-fixture.js";
+import { cFamilyHeaders, elaboratedTagFixture } from "./helpers/c-family-elaborated-tags.js";
 import {
   CSHARP_BATCH5_SOURCES,
   JAVA_BATCH5_SOURCES,
@@ -44,6 +45,7 @@ import os from "node:os";
 import path from "node:path";
 import { afterAll, describe, expect, it } from "vitest";
 import { previewRenameInSnapshot } from "../src/agent/rename-preview.js";
+import { formatAgentSymbolHandle } from "../src/agent/handles.js";
 import { createAgentSession, type AgentProjectSnapshot } from "../src/agent/session.js";
 import { workspaceSymbolsInSnapshot } from "../src/agent/workspace-symbols.js";
 import {
@@ -2450,11 +2452,12 @@ nativeDescribe("native semantic coverage", () => {
             ).toEqual(expected.sort());
             return preview;
           };
-          for (const row of [{ prototype, definition, call }, ...otherCallables]) {
+          for (const row of [{ prototype, definition, call, safeRename: false }, ...otherCallables]) {
             const sites = [row.prototype, row.definition, row.call];
             for (const target of [row.definition, row.prototype]) {
               await expectReferences(fixture, index, target, sites, "complete");
-              await expectEdits(target, sites);
+              const preview = await expectEdits(target, sites);
+              expect(preview.safe).toBe(row.safeRename);
             }
           }
           for (const [target, use] of [
@@ -2472,6 +2475,71 @@ nativeDescribe("native semantic coverage", () => {
       });
     },
   );
+
+  it.each(cFamilyHeaders)(
+    "keeps $language elaborated tags out of value rename edits in both orders",
+    async ({ language, extension }) => {
+      const { sources, sites } = elaboratedTagFixture(language, extension);
+      await withBatch3Fixture("cg-native-tag-rename-", sources, async ({ root }) => {
+        const session = createAgentSession({ root, buildOptions: { cache: "off", threads: 1 } });
+        const snapshot = await session.loadProject();
+        for (const { value } of sites) {
+          const at = placeOf(sources, value);
+          const handle = formatAgentSymbolHandle({ ...at, file: value.file, name: value.token });
+          const preview = await previewRenameInSnapshot(snapshot, { root, handle, newName: "renamed_value" });
+          expect(preview.safe).toBe(true);
+          expect(preview.edits.map(({ file, range }) => `${file}:${range.start.line}:${range.start.column}`)).toEqual([
+            `${value.file}:${at.line}:${at.column}`,
+          ]);
+        }
+      });
+    },
+  );
+
+  it.each([
+    {
+      order: "Windows first",
+      condition: ["#ifdef WIN", "#define CJSON_CDECL __cdecl", "#else", "#define CJSON_CDECL", "#endif"],
+    },
+    {
+      order: "Windows second",
+      condition: ["#ifndef WIN", "#define CJSON_CDECL", "#else", "#define CJSON_CDECL __cdecl", "#endif"],
+    },
+  ])("does not pick a conditional CJSON_CDECL macro at a recovered callback ($order)", async ({ condition }) => {
+    const file = "hooks.h";
+    const token = "CJSON_CDECL";
+    const sources = {
+      [file]: [
+        ...condition,
+        "typedef struct Hooks {",
+        "  void *(CJSON_CDECL *malloc_fn)(size_t sz);",
+        "  void (CJSON_CDECL *free_fn)(void *ptr);",
+        "} Hooks;",
+        "",
+      ].join("\n"),
+    };
+    await withBatch3Fixture("cg-native-cjson-cdecl-", sources, async (fixture) => {
+      const { root } = fixture;
+      const session = createAgentSession({ root, buildOptions: { cache: "off", threads: 1 } });
+      const snapshot = await session.loadProject();
+      for (const line of [7, 8]) {
+        const result = await goToDefinition(snapshot.index, {
+          file: fixture.files[file]!,
+          ...placeOf(sources, { file, line, token }),
+        });
+        if (result.status === "ok") expect([2, 4]).not.toContain(result.definition.range.start.line);
+      }
+      for (const line of [2, 4]) {
+        const definition = { file, line, token };
+        await expectReferences(fixture, snapshot.index, definition, [definition], "partial");
+        const preview = await previewHeaderCallableAt(snapshot, sources, definition);
+        expect(preview.safe).toBe(false);
+        expect(preview.edits.map(({ file, range }) => [file, range.start.line, range.start.column])).toEqual([
+          [file, line, 9],
+        ]);
+      }
+    });
+  });
 
   it.each(["off", "memory", "disk"] as const)("edits C++ type re-exports in rename (%s)", async (cache) => {
     const header = "types.hpp";

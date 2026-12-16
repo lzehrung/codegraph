@@ -16,10 +16,12 @@ import type {
   GoToResult,
   ImportBinding,
   ModuleIndex,
+  ParseErrorRange,
   ProjectIndex,
   Reference,
   ResolvedExport,
   SymbolDef,
+  SymbolKind,
 } from "../types.js";
 import type { SharedOwnerRules } from "./owner-identity-types.js";
 import type { ImplicitReceiverRules, MemberUseSyntax } from "./receiver-syntax-types.js";
@@ -477,6 +479,12 @@ export type GraphHooks = Readonly<{
   singleSuperclass?: Readonly<{ declarationType: string; heritageType: string; clauseType: string }>;
   /** Declaration-only grammar shapes, selected before the graph's syntax traversal. */
   declarationShapes?: Readonly<{
+    /** Exact declaration-name proof for the detailed graph's resolved alias uses. */
+    isAliasDeclarationName?: (
+      node: SyntaxNodeLike,
+      errors: readonly ParseErrorRange[] | undefined,
+      targetKind: SymbolKind,
+    ) => boolean;
     splitMethodName?: (node: SyntaxNodeLike) => SyntaxNodeLike | undefined;
     propertyAccessors?: Readonly<{
       declarationType: string;

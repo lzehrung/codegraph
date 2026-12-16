@@ -356,7 +356,8 @@ See the generated [fixture test matrix](./benchmarks/fixture-snapshot.md) for pe
 - A tag defined inside another struct in a parameter list is not reliably scoped. `previewRename` can miss or conflate uses of that tag and a same-named outer tag.
 - An unresolved intermediate include does not hide a separately resolved declaration from another included header.
 - An include of a header with an extension no C or C++ language claims (`#include "x.h++"`) names a file the index never lists, so a warm build does not re-resolve the include when that file is added or restored; a cold build resolves it. The same holds for any import of an unindexed file.
-- A C or C++ definition still has a `uses` edge to its own header prototype and to a same-named imported symbol, because the C-family declaration-name hook also drives scope construction.
+- The detailed symbol graph omits `uses` edges from proven declaration names, including a function definition's name when its prototype is in a header. A declaration name that matches an imported variable or macro keeps its `uses` edge. Array bounds, initializers, and other operands still count as uses. A later read of a same-named local can still produce an edge to the import.
+- A recovered declaration or function signature keeps its `uses` edges. An error in the function body does not affect the proof of its name.
 
 ## C++
 
@@ -393,7 +394,8 @@ See the generated [fixture test matrix](./benchmarks/fixture-snapshot.md) for pe
 - Parameter matching treats arrays and function types as pointers and drops top-level `const`/`volatile`; pointee qualifiers and references stay significant; opaque named types and unmodeled declarators stay as written.
 - Impact hints warn on arity mismatches that navigation omits; shadowed names and ambiguous overloads are excluded.
 - Qualified bases (`ns::Base`) resolve by full path; a missing one never falls back to an unqualified class.
-- A C or C++ definition still has a `uses` edge to its own header prototype and to a same-named imported symbol, because the C-family declaration-name hook also drives scope construction.
+- The detailed symbol graph omits `uses` edges from proven declaration names, including local names that match a callable module export. A declaration name that matches an imported variable or macro keeps its `uses` edge. Owner qualifiers, elaborated type uses, and friend references still count as uses. A later read of a same-named local can still produce an edge to the import.
+- A recovered declaration or function signature keeps its `uses` edges. This preserves base initializer uses when the parser recovers part of a constructor declaration.
 
 ## C#
 

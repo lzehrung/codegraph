@@ -18,9 +18,7 @@ symbol translation-units/api.c::Token@import:ordinary -[Token]-> translation-uni
 symbol translation-units/api.c::Token@import:tag -[Token]-> translation-units/api.h::Token@23:8
 symbol translation-units/api.c::implementation_use@19:5 -[calls]-> translation-units/api.c::local_tool@15:12 site=20:12
 symbol translation-units/api.c::public_value@7:5 -[calls]-> translation-units/api.c::private_helper@3:12 site=8:12
-symbol translation-units/api.c::public_value@7:5 -[uses]-> translation-units/api.h::public_value@21:12
 symbol translation-units/api.c::public_value@import:ordinary -[public_value]-> translation-units/api.h::public_value@21:12
-symbol translation-units/api.c::shared_name@11:5 -[uses]-> translation-units/api.h::shared_name@22:5
 symbol translation-units/api.c::shared_name@import:ordinary -[shared_name]-> translation-units/api.h::shared_name@22:5
 symbol translation-units/consumer.c::Comparator@import:ordinary -[Comparator]-> translation-units/api.h::Comparator@19:15
 symbol translation-units/consumer.c::DECOY_DONE@import:ordinary -[DECOY_DONE]-> translation-units/api.h::DECOY_DONE@28:9

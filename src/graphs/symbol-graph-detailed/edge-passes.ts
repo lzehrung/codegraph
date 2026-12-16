@@ -1384,6 +1384,7 @@ export async function emitFunctionBodyEdges(
   functionNodes: DetailedFunctionNode[],
 ): Promise<void> {
   const scopeRow = scopeNodesFor(context.sup.id);
+  const isAliasDeclarationName = context.policy?.graph?.declarationShapes?.isAliasDeclarationName;
   const specialized = SPECIALIZED_EDGE_PASSES[context.sup.id];
   const memberNamePattern = context.memberNamePattern;
   const caseInsensitiveCallableNames = context.callableNameForm === "case-folded";
@@ -1512,7 +1513,7 @@ export async function emitFunctionBodyEdges(
 
     const recordAliasUse = (node: SyntaxNodeLike): void => {
       if (context.membersOnly || !isIdentifierType(context.sup, node.type)) return;
-      if (!scopeRow.declarationNamesMayBeAliasUses && isDeclaredNameNode(context.sup, scopeRow, node)) return;
+      if (!isAliasDeclarationName && isDeclaredNameNode(context.sup, scopeRow, node)) return;
       const name = sliceText(node, context.source);
       if (phpAliasNames) {
         const parent = node.parent;
@@ -1628,6 +1629,7 @@ export async function emitFunctionBodyEdges(
         }
       }
       if (!target) return;
+      if (isAliasDeclarationName?.(node, context.moduleEntry.parseErrorRanges, target.kind)) return;
       seenAliases.add(nameKey);
       recordDefEdge(context, fromId, target, "uses");
     };

@@ -52,9 +52,11 @@ import {
   expectCsharpRecordComponents,
   expectJavaRecordComponents,
   expectStaticReceiverEdges,
+  placeOf,
   withBatch3Fixture,
 } from "./helpers/csharp-java-batch3-fixture.js";
 import { headerCallableFixture } from "./helpers/header-callable-fixture.js";
+import { cFamilyHeaders, elaboratedTagFixture } from "./helpers/c-family-elaborated-tags.js";
 import {
   CSHARP_BATCH5_SOURCES,
   JAVA_BATCH5_SOURCES,
@@ -2334,6 +2336,26 @@ describe("Go to Definition", () => {
         await fsp.rm(root, { recursive: true, force: true });
       }
     });
+
+    it.each(cFamilyHeaders)(
+      "never opens a same-spelled value at a $language elaborated tag",
+      async ({ language, extension }) => {
+        const { sources, sites, headerUse, visible } = elaboratedTagFixture(language, extension);
+        await withBatch3Fixture("cg-c-family-tag-goto-", sources, async (fixture) => {
+          const index = await buildProjectIndex(fixture.root, { cache: "off" });
+          await expectGoto(fixture, index, headerUse, visible);
+          for (const { value, type, visibleTag } of sites) {
+            await expectGoto(fixture, index, value, value);
+            if (language === "c" && visibleTag) await expectGoto(fixture, index, type, visible);
+            const result = await goToDefinition(index, { file: fixture.files[type.file]!, ...placeOf(sources, type) });
+            if (result.status === "ok") {
+              expect(result.definition.kind).toBe("class");
+              if (!visibleTag) expect(result.definition.file).toBe(fixture.files[type.file]);
+            }
+          }
+        });
+      },
+    );
   });
 
   describe("C++", () => {

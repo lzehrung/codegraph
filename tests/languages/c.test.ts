@@ -25,6 +25,7 @@ import type { ExportEntry } from "../../src/indexer/types.js";
 import { getNativeQueryExecution } from "../../src/native/tree-sitter-native.js";
 
 import { fileIdentityKey, normalizePath } from "../../src/util/paths.js";
+import { buildConsumerAgreementFixture, disposeConsumerAgreementFixture } from "../helpers/consumer-agreement.js";
 import { runLanguageTests } from "./runner.js";
 import type { LanguageTestDefinition } from "./types.js";
 
@@ -1449,10 +1450,11 @@ describe("C tag and typedef namespaces", () => {
     }
   });
 
-  it("keeps detailed-graph uses edges and impact users for C array bounds while excluding decoys", async () => {
+  it("keeps C array-bound users and omits the definition-to-prototype use", async () => {
     const root = await mkdtemp(path.join(os.tmpdir(), "cg-c-array-bounds-"));
     const header = normalizePath(path.join(root, "api.h"));
     const uses = normalizePath(path.join(root, "uses.c"));
+    const caller = normalizePath(path.join(root, "caller.c"));
     const decoy = normalizePath(path.join(root, "decoy.c"));
     const headerSource = ["enum { count = 5 };", "int linked(int a);", "int callee(int a);", ""].join("\n");
     const usesLines = [
@@ -1461,11 +1463,15 @@ describe("C tag and typedef namespaces", () => {
       "int bound(void) { int buffer[count]; return sizeof buffer; }",
       "int parameter_bound(int (*p)[count]) { return sizeof *p; }",
       "int local_shadow(void) { int count = 2; return count; }",
+      "int second_decl(void) { int *unused, count; return 0; }",
+      "int second_bound(void) { int *unused, arr[/* size */ count]; return sizeof arr; }",
+      "int abstract_bound(void) { return sizeof(int (*)(int [count])); }",
     ];
     const decoySource = ["enum { count = 8 };", "static int linked(int a) { return 0; }", ""].join("\n");
     try {
       await writeFile(header, headerSource, "utf8");
       await writeFile(uses, usesLines.join("\n") + "\n", "utf8");
+      await writeFile(caller, '#include "api.h"\nint external_user(void) { return linked(2); }\n', "utf8");
       await writeFile(decoy, decoySource, "utf8");
 
       for (const cache of ["off", "disk", "disk"] as const) {
@@ -1486,14 +1492,28 @@ describe("C tag and typedef namespaces", () => {
             .filter((edge) => edge.label === "uses" && edge.to === targetId)
             .map((edge) => graph.nodes.get(edge.from)?.name)
             .sort();
-        expect(usesEdgesTo(defNodeId(headerCount))).toEqual(expect.arrayContaining(["bound", "parameter_bound"]));
+        expect(usesEdgesTo(defNodeId(headerCount))).toEqual(
+          expect.arrayContaining(["bound", "parameter_bound", "second_bound", "abstract_bound", "second_decl"]),
+        );
         expect(usesEdgesTo(defNodeId(decoyCount))).toEqual([]);
-        // C opts out of skipping declaration names in `recordAliasUse`, keeping the definition-to-prototype edge.
-        expect(usesEdgesTo(defNodeId(headerLinked))).toContain("linked");
+        expect(usesEdgesTo(defNodeId(headerLinked))).toEqual(["external_user"]);
+
+        const linkedImpact = await collectImpactContext(index, [header], [defNodeId(headerLinked)], 1);
+        expect(
+          linkedImpact.symbolNeighbors
+            .map(({ file, name, kind, relationship }) => [file, name, kind, relationship])
+            .sort(),
+        ).toEqual(
+          [
+            [caller, "external_user", "function", "usedBy"],
+            [caller, "linked", "import", "usedBy"],
+            [uses, "linked", "import", "usedBy"],
+          ].sort(),
+        );
 
         const impact = await collectImpactContext(index, [header], [defNodeId(headerCount)], 1);
         expect(impact.symbolNeighbors.map((node) => node.name)).toEqual(
-          expect.arrayContaining(["bound", "parameter_bound"]),
+          expect.arrayContaining(["bound", "parameter_bound", "second_bound", "abstract_bound", "second_decl"]),
         );
         const decoyImpact = await collectImpactContext(index, [decoy], [defNodeId(decoyCount)], 1);
         expect(decoyImpact.symbolNeighbors.map((node) => node.name)).not.toContain("bound");
@@ -1522,6 +1542,156 @@ describe("C tag and typedef namespaces", () => {
       }
     } finally {
       await rm(root, { recursive: true, force: true });
+    }
+  });
+
+  it.each([
+    { header: "api.h", source: "forms.c", decoy: "decoy.c" },
+    { header: "api.hpp", source: "forms.cpp", decoy: "decoy.cpp" },
+  ])("separates declaration names from operands and macro aliases in $source", async ({ header, source, decoy }) => {
+    const declarations =
+      "int a(void), b(void), A(void), cb(void), p(void), k(void), Local(void);\n" +
+      "enum { W = 1, Z = 2, V = 0, Width = 2 };\n";
+    const macros = "#define DIRECT 1\n#define APPLY(x) (x)\n#define FORMAL 1\n";
+    const fixture = await buildConsumerAgreementFixture("cg-c-family-names-", {
+      [header]: `${declarations}${macros}typedef int Fn;\nint target(int);\n`,
+      [decoy]: `${declarations}${macros}typedef int Fn;\nstatic int target(int x) { return x; }\n`,
+      [source]: [
+        `#include "${header}"`,
+        "int named_bits(void) { struct Local { unsigned a:W, b:Z; }; return 0; }",
+        "int recovered_width(void) { struct Local { unsigned : /* note */ Width; }; return 0; }",
+        "int enumerator(void) { enum Local { A = V }; return 0; }",
+        "int callback(void) { int (*cb)(int p) = target; typedef int (*Fn)(int k); return 0; }",
+        "int forward(void) { struct Local; return 0; }",
+        "int ordinary(void) { return Local(); }",
+        "int macro_use(void) { return DIRECT; }",
+        "int macros(void) {",
+        "#undef DIRECT",
+        "#define DIRECT 2",
+        "#undef APPLY",
+        "#define APPLY(FORMAL) ((FORMAL) + 2)",
+        "  return 0;",
+        "}",
+        "",
+      ].join("\n"),
+    });
+    try {
+      const { graph, paths } = fixture;
+      const uses = graph.edges.flatMap((edge) => {
+        if (edge.label !== "uses") return [];
+        const from = graph.nodes.get(edge.from);
+        const to = graph.nodes.get(edge.to);
+        if (from?.file !== paths[source] || to?.file !== paths[header]) return [];
+        return [`${from.name} -> ${to.name}`];
+      });
+      expect(uses.sort()).toEqual([
+        "callback -> target",
+        "enumerator -> V",
+        "macro_use -> DIRECT",
+        "macros -> APPLY",
+        "macros -> DIRECT",
+        "macros -> FORMAL",
+        "named_bits -> W",
+        "named_bits -> Z",
+        "ordinary -> Local",
+        "recovered_width -> Width",
+      ]);
+      expect(graph.edges.some((edge) => edge.label === "uses" && graph.nodes.get(edge.to)?.file === paths[decoy])).toBe(
+        false,
+      );
+    } finally {
+      await disposeConsumerAgreementFixture(fixture);
+    }
+  });
+
+  it("does not use header functions at C K&R parameter names", async () => {
+    const fixture = await buildConsumerAgreementFixture("cg-c-kr-names-", {
+      "api.h": "int a(void);\nint b(void);\n",
+      "use.c": '#include "api.h"\nint old(a, b) int a; long b; { return 0; }\nint read(void) { return a() + b(); }\n',
+    });
+    try {
+      const { graph } = fixture;
+      expect(
+        graph.edges
+          .filter((edge) => edge.label === "uses")
+          .map((edge) => [graph.nodes.get(edge.from)?.name, graph.nodes.get(edge.to)?.name])
+          .sort(),
+      ).toEqual([
+        ["read", "a"],
+        ["read", "b"],
+      ]);
+    } finally {
+      await disposeConsumerAgreementFixture(fixture);
+    }
+  });
+
+  it("keeps C function declaration macros distinct from the declared function name", async () => {
+    const fixture = await buildConsumerAgreementFixture("cg-c-declaration-macro-", {
+      "api.h": "#define CJSON_PUBLIC(type) type\n#define DECLARE(name) name\nCJSON_PUBLIC(int) wrapped(void);\n",
+      "use.c": [
+        '#include "api.h"',
+        "CJSON_PUBLIC(int) wrapped(void) { return 0; }",
+        "int macro_prototype(void) { int DECLARE(expanded)(int arg); return 0; }",
+        "",
+      ].join("\n"),
+    });
+    try {
+      const { graph } = fixture;
+      const uses = graph.edges
+        .filter((edge) => edge.label === "uses")
+        .map((edge) => [graph.nodes.get(edge.from)?.name, graph.nodes.get(edge.to)?.name])
+        .sort();
+      expect(uses).toEqual([
+        ["macro_prototype", "DECLARE"],
+        ["wrapped", "CJSON_PUBLIC"],
+      ]);
+    } finally {
+      await disposeConsumerAgreementFixture(fixture);
+    }
+  });
+
+  it.each([
+    { header: "api.h", source: "forms.c" },
+    { header: "api.hpp", source: "forms.cpp" },
+  ])("keeps real macro uses at declarator-shaped names in $source", async ({ header, source }) => {
+    const fixture = await buildConsumerAgreementFixture("cg-c-family-macro-use-", {
+      [header]: [
+        "#define DECLARE(name) name",
+        "#define LOCAL local",
+        "#define FUNCTION(args) expanded(args)",
+        "extern int imported_value;",
+        "int ordinary(int value);",
+        "",
+      ].join("\n"),
+      [source]: [
+        `#include "${header}"`,
+        "int uses_macro(void) { int DECLARE(local); return 0; }",
+        "int object_like(void) { int LOCAL = 0; return 0; }",
+        "int FUNCTION(int value) { return value; }",
+        "int ordinary(int value) { return value; }",
+        "int real_call(void) { return ordinary(1); }",
+        "int shadows_variable(void) { int imported_value = 1; return 0; }",
+        "",
+      ].join("\n"),
+    });
+    try {
+      const { graph, paths } = fixture;
+      const uses = graph.edges.flatMap((edge) => {
+        if (edge.label !== "uses") return [];
+        const from = graph.nodes.get(edge.from);
+        const to = graph.nodes.get(edge.to);
+        if (from?.file !== paths[source] || to?.file !== paths[header]) return [];
+        return [`${from.name} -> ${to.name}`];
+      });
+      expect(uses.sort()).toEqual([
+        "FUNCTION -> FUNCTION",
+        "object_like -> LOCAL",
+        "real_call -> ordinary",
+        "shadows_variable -> imported_value",
+        "uses_macro -> DECLARE",
+      ]);
+    } finally {
+      await disposeConsumerAgreementFixture(fixture);
     }
   });
 });
