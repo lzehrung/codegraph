@@ -86,6 +86,14 @@ function matchesStatSignature(sig: string, signature: string): boolean {
   return sig === signature || sig.startsWith(`${signature}:`);
 }
 
+function mappedPathObservation(
+  observations: ReadonlyMap<string, string | null> | undefined,
+  file: string,
+): string | null | undefined {
+  // path-identity: spelling -- Reuse the probe only for the exact path that Git listed.
+  return observations?.get(file);
+}
+
 /**
  * The stat signature (`${mtimeMs}:${size}`) of each unique path, read once with bounded concurrency; a path that cannot
  * be read maps to null. One stat tells a caller that holds a manifest whether a path exists and whether it still
@@ -94,9 +102,12 @@ function matchesStatSignature(sig: string, signature: string): boolean {
 export async function probePathSignatures(
   paths: readonly string[],
   concurrency: number = PATH_EXISTS_PROBE_CONCURRENCY,
+  presentMapped?: ReadonlyMap<string, string | null>,
 ): Promise<Map<string, string | null>> {
   const uniquePaths = Array.from(new Set(paths));
   const results = await mapLimit(uniquePaths, concurrency, async (filePath) => {
+    const observed = mappedPathObservation(presentMapped, filePath);
+    if (observed) return [filePath, observed] as const;
     try {
       return [filePath, statSignature(await fsp.stat(filePath))] as const;
     } catch {
@@ -668,15 +679,21 @@ function findProvenMappedFiles(
   return new Set(untracked.filter((file) => isProven(file) && !matchesDefaults(file)));
 }
 
+type UntrackedProjectListing = {
+  files: string[];
+  /** The lstat signatures of accepted regular files. Null means a link passed discovery, not a target signature. */
+  presentMapped?: ReadonlyMap<string, string | null>;
+  rejectedMapped?: readonly string[];
+};
+
 /**
  * List new, untracked files that Git sees but the manifest does not yet know about,
  * filtered to the same discovery patterns/ignores a full scan would apply. That includes the extensions
  * `languageExtensions` maps to a language: a file with one that this listing dropped would never reach an update, so a
- * file that an ignore rule stopped hiding would stay out of the index. A path that `isProven` holds (see
- * `provenMembership`) and that only such an extension makes eligible is not screened again: the manifest holds it, and
- * the listing without mapped extensions never paid for a screening. It stays in the listing, as every untracked file
- * does: an update compares its stat with the manifest's, the only way to see that an untracked file changed. A path
- * that is new, or that the manifest holds although discovery did not list it, is screened with the mapped extensions.
+ * file that an ignore rule stopped hiding would stay out of the index. A mapped-only path that `isProven` holds
+ * skips screening only while it is a regular file. A link can now point outside the root or at an ignored target,
+ * so discovery checks it alongside new and transient candidates. The lstat replaces the candidate probe for a
+ * regular file; an accepted file link still needs its target signature during an index update.
  *
  * Modified and deleted tracked files are detected via Git diffs, manifest/blob reconciliation and per-file
  * signature checks. A file that was just created and never committed or staged has none of those signals.
@@ -695,8 +712,9 @@ export async function listUntrackedProjectFiles(
   discoveryContext?: ProjectDiscoveryContext,
   languageExtensions?: LanguageExtensionMap,
   isProven?: (file: string) => boolean,
-): Promise<string[]> {
-  if (!gitAvailable) return [];
+  concurrency = PATH_EXISTS_PROBE_CONCURRENCY,
+): Promise<UntrackedProjectListing> {
+  if (!gitAvailable) return { files: [] };
   const context = discoveryContext ?? createProjectDiscoveryContext(projectRoot);
   // The same Git child also names the tracked files Git cannot compare; see `listGitWorktreeSignals`.
   const { untracked } = await listUntrackedAndFlaggedFiles(projectRoot, {
@@ -706,10 +724,49 @@ export async function listUntrackedProjectFiles(
   const patterns = discoveryPatterns(languageExtensions);
   const screening = { ...discovery, discoveryContext: context };
   const proven = findProvenMappedFiles(projectRoot, discovery, untracked, languageExtensions, isProven);
-  if (!proven.size) return filterDiscoveredProjectFileCandidates(projectRoot, untracked, patterns, screening);
-  const unproven = untracked.filter((file) => !proven.has(file));
-  const screened = new Set(await filterDiscoveredProjectFileCandidates(projectRoot, unproven, patterns, screening));
-  return untracked.filter((file) => proven.has(file) || screened.has(file));
+  if (!proven.size) {
+    return { files: await filterDiscoveredProjectFileCandidates(projectRoot, untracked, patterns, screening) };
+  }
+  const probes = await mapLimit([...proven], concurrency, async (file) => {
+    try {
+      const stat = await fsp.lstat(file);
+      if (stat.isFile()) return [file, statSignature(stat)] as const;
+      if (stat.isSymbolicLink()) return [file, undefined] as const;
+    } catch {
+      // Without a readable entry this path cannot keep its membership.
+    }
+    return [file, null] as const;
+  });
+  const presentMapped = new Map<string, string | null>();
+  let links: Set<string> | undefined;
+  for (const [file, signature] of probes) {
+    if (signature === undefined) {
+      // path-identity: spelling -- The link was probed under its listed spelling.
+      (links ??= new Set()).add(file);
+    } else if (signature !== null) {
+      // path-identity: spelling -- Keep the stat signature with the spelling that was probed.
+      presentMapped.set(file, signature);
+    }
+  }
+  const unproven = untracked.filter((file) => {
+    if (!proven.has(file)) return true;
+    // path-identity: spelling -- Match the link evidence to the same listed spelling.
+    return links?.has(file) ?? false;
+  });
+  const screened = new Set(
+    await filterDiscoveredProjectFileCandidates(projectRoot, unproven, patterns, {
+      ...screening,
+      ...(links ? { knownFileLinks: links } : {}),
+    }),
+  );
+  if (links) {
+    for (const file of links) if (screened.has(file)) presentMapped.set(file, null);
+  }
+  return {
+    files: untracked.filter((file) => mappedPathObservation(presentMapped, file) !== undefined || screened.has(file)),
+    presentMapped,
+    rejectedMapped: [...proven].filter((file) => mappedPathObservation(presentMapped, file) === undefined),
+  };
 }
 
 /** What a full listing reaches through symlinks, against what the manifest indexed. */
@@ -853,6 +910,7 @@ export async function reconcileLinkedFiles(args: {
   context: ProjectDiscoveryContext;
   /** The untracked files the update's discovery accepted. */
   untrackedFiles: readonly string[];
+  rejectedMapped?: readonly string[] | undefined;
 }): Promise<LinkedFilesPlan> {
   const listing = await listUntrackedAndFlaggedFiles(args.projectRoot, {
     respectGitignore: args.opts?.discovery?.useGitignore !== false,
@@ -866,6 +924,7 @@ export async function reconcileLinkedFiles(args: {
     accepted: args.untrackedFiles,
     trackedEntries: args.trackedEntries,
   });
+  if (args.rejectedMapped?.length) rejected.push(...args.rejectedMapped);
   if (candidates && !candidates.length) return { ...NO_LINKED_FILES, retiredFiles: rejected };
   let links: readonly string[] = [];
   let missing: readonly string[] = [];
@@ -1401,6 +1460,8 @@ export type IncrementalFilePlan = {
   configHash: string | undefined;
   workingTreeDiffFiles: string[];
   untrackedFiles: string[];
+  /** Candidate probes from this plan, for an index update in the same discovery operation. */
+  presentMapped?: ReadonlyMap<string, string | null>;
   /** Manifest paths retired because Git now spells their file differently (a case-only rename). */
   retiredTrackedFiles: string[];
   /** The part of `workingTreeDiffFiles` Git cannot report on: submodule and flagged files, verified by stat. */
@@ -1474,7 +1535,7 @@ export async function resolveIncrementalFilePlan(
     if (candidatesResult.status === "rejected") throw candidatesResult.reason;
     if (signalsResult.status === "rejected") throw signalsResult.reason;
     const diff = diffResult.value;
-    const untrackedFiles = untrackedResult.value;
+    const { files: untrackedFiles, presentMapped, rejectedMapped } = untrackedResult.value;
     const manifestCandidates = candidatesResult.value;
     const signals = signalsResult.value;
     const hidden = await reconcileGitHiddenChanges({
@@ -1520,8 +1581,6 @@ export async function resolveIncrementalFilePlan(
     );
     const workingTreeDiffFiles = withoutFiles([...new Set([...gitDiffFiles, ...hidden.files])], excludedTransient);
 
-    const candidatePaths = [...workingTreeDiffFiles, ...untrackedFiles];
-    const existence = candidatePaths.length ? await probePathExistence(candidatePaths) : new Map<string, boolean>();
     // Git lists neither the files below a symlinked directory nor a link's changed target: a full listing's own
     // reading of the symlinks supplies them, and names the manifest files that no symlink reaches any more.
     const linked = await reconcileLinkedFiles({
@@ -1531,22 +1590,38 @@ export async function resolveIncrementalFilePlan(
       opts,
       context,
       untrackedFiles,
+      rejectedMapped,
     });
     // A retired file can still be a diff candidate that exists: its link now points outside the root.
     const retiredLinked = new Set(linked.retiredFiles);
     for (const file of retiredLinked) trackedFiles.delete(file);
     const files = new Set<string>(trackedFiles);
-    for (const file of workingTreeDiffFiles) if (existence.get(file) && !retiredLinked.has(file)) files.add(file);
-    for (const file of untrackedFiles) if (existence.get(file) && !retiredLinked.has(file)) files.add(file);
+    const diffFiles = withoutFiles(workingTreeDiffFiles, retiredLinked);
+    const acceptedUntracked = withoutFiles(untrackedFiles, retiredLinked);
+    const candidatePaths = [...diffFiles, ...acceptedUntracked];
+    const existence = candidatePaths.length
+      ? await probePathExistence(
+          presentMapped?.size
+            ? candidatePaths.filter((file) => mappedPathObservation(presentMapped, file) === undefined)
+            : candidatePaths,
+        )
+      : new Map<string, boolean>();
+    const exists = (file: string): boolean => {
+      // path-identity: spelling -- Both candidate probes return paths under the spelling they received.
+      return existence.get(file) ?? mappedPathObservation(presentMapped, file) !== undefined;
+    };
+    for (const file of diffFiles) if (exists(file)) files.add(file);
+    for (const file of acceptedUntracked) if (exists(file)) files.add(file);
     for (const file of linked.files) files.add(file);
     return {
       files: Array.from(files).sort(),
       manifestUpdatedAt: manifest.updatedAt,
       configHash: configHash?.hash,
-      workingTreeDiffFiles,
-      untrackedFiles,
+      workingTreeDiffFiles: diffFiles,
+      untrackedFiles: acceptedUntracked,
+      ...(presentMapped ? { presentMapped } : {}),
       retiredTrackedFiles: hidden.retiredTrackedFiles,
-      hiddenChangeFiles: withoutFiles(hidden.files, excludedTransient),
+      hiddenChangeFiles: withoutFiles(withoutFiles(hidden.files, excludedTransient), retiredLinked),
       linked,
     };
   } catch {

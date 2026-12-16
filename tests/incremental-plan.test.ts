@@ -104,7 +104,7 @@ describe("listUntrackedProjectFiles", () => {
       await fs.writeFile(path.join(root, "fresh.ts"), "export const fresh = 1;\n", "utf8");
       await fs.writeFile(path.join(root, "notes.txt"), "not a project file pattern\n", "utf8");
 
-      const files = await listUntrackedProjectFiles(root, undefined, true);
+      const { files } = await listUntrackedProjectFiles(root, undefined, true);
       const normalized = files.map((file) => file.replace(/\\/g, "/"));
       expect(normalized).toContain(`${root.replace(/\\/g, "/")}/fresh.ts`);
       expect(normalized.some((file) => file.endsWith("/notes.txt"))).toBe(false);
@@ -125,10 +125,10 @@ describe("listUntrackedProjectFiles", () => {
       git(root, ["commit", "-m", "base"]);
 
       await fs.writeFile(path.join(root, "fresh.custom"), "export const fresh = 1;\n", "utf8");
-      const listed = async (languageExtensions?: Record<string, string>): Promise<string[]> =>
-        (await listUntrackedProjectFiles(root, undefined, true, undefined, languageExtensions)).map((file) =>
-          normalizePath(path.relative(root, file)),
-        );
+      const listed = async (languageExtensions?: Record<string, string>): Promise<string[]> => {
+        const { files } = await listUntrackedProjectFiles(root, undefined, true, undefined, languageExtensions);
+        return files.map((file) => normalizePath(path.relative(root, file)));
+      };
 
       expect(await listed()).toEqual([]);
       expect(await listed({ ".other": "ts" })).toEqual([]);
@@ -163,7 +163,7 @@ describe("listUntrackedProjectFiles", () => {
       const relative = (files: readonly string[]): string[] =>
         files.map((file) => normalizePath(path.relative(root, file))).sort();
 
-      const files = await listUntrackedProjectFiles(root, undefined, true, undefined, { ".custom": "ts" }, proven);
+      const { files } = await listUntrackedProjectFiles(root, undefined, true, undefined, { ".custom": "ts" }, proven);
 
       // A transient entry proves nothing: discovery did not list the file when it was indexed. A file with a built-in
       // extension was screened before, and stays screened. A proven file stays in the list without a screening: an update
@@ -178,7 +178,8 @@ describe("listUntrackedProjectFiles", () => {
   it("returns an empty list when Git is unavailable", async () => {
     const root = await mkTmpDir("codegraph-untracked-project-files-disabled-");
     try {
-      expect(await listUntrackedProjectFiles(root, undefined, false)).toEqual([]);
+      const { files } = await listUntrackedProjectFiles(root, undefined, false);
+      expect(files).toEqual([]);
     } finally {
       await fs.rm(root, { recursive: true, force: true });
     }
@@ -197,10 +198,10 @@ describe("listUntrackedProjectFiles", () => {
 
       await fs.writeFile(path.join(root, "ignored.ts"), "export const ignored = 1;\n", "utf8");
 
-      const respectingGitignore = await listUntrackedProjectFiles(root, undefined, true);
+      const { files: respectingGitignore } = await listUntrackedProjectFiles(root, undefined, true);
       expect(respectingGitignore.some((file) => file.endsWith("/ignored.ts"))).toBe(false);
 
-      const includingGitignored = await listUntrackedProjectFiles(root, { useGitignore: false }, true);
+      const { files: includingGitignored } = await listUntrackedProjectFiles(root, { useGitignore: false }, true);
       const normalized = includingGitignored.map((file) => file.replace(/\\/g, "/"));
       expect(normalized.some((file) => file.endsWith("/ignored.ts"))).toBe(true);
     } finally {
@@ -229,7 +230,7 @@ describe("listUntrackedProjectFiles", () => {
         throw error;
       }
 
-      const files = await listUntrackedProjectFiles(root, undefined, true);
+      const { files } = await listUntrackedProjectFiles(root, undefined, true);
       const normalized = files.map((file) => file.replace(/\\/g, "/"));
       expect(normalized.some((file) => file.endsWith("/linked-secret.ts"))).toBe(false);
     } finally {
@@ -1042,9 +1043,8 @@ describe("incremental discovery parity", () => {
         ];
         const relativeFiles = (files: Iterable<string>): string[] =>
           Array.from(files, (file) => path.relative(scanRoot, file).replace(/\\/g, "/")).sort();
-        expect(relativeFiles(await listUntrackedProjectFiles(scanRoot, options.discovery, true))).toEqual(
-          includesLink ? ["linked.ts"] : [],
-        );
+        const { files: untracked } = await listUntrackedProjectFiles(scanRoot, options.discovery, true);
+        expect(relativeFiles(untracked)).toEqual(includesLink ? ["linked.ts"] : []);
         const checkPlan = async (): Promise<void> => {
           const plan = await resolveIncrementalFileList(scanRoot, options);
           if (origin === "override") expect(plan).toBeNull();

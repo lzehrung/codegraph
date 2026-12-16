@@ -74,6 +74,7 @@ An update build (a `disk` build with the **full** check in [Cache by command](#c
 - Without Git, every update lists the project again and checks the signature of every file.
 - Adding the first source under a TypeScript config or deleting the last one does not by itself require the next update to rebuild the project. An edit to effective resolver inputs still invalidates affected cache data.
 - With Git and without `--cache-strict`, an update that finds no change in Git's diff, the untracked files, or the files reached through symlinks serves the [project snapshot](#project-snapshot-and-bloom-filters) without reading tracked files. [How it works](./how-it-works.md#cache-and-session-behavior) lists the changes that Git does not report and their limits.
+- A Git update checks an untracked file again if its mapped extension made it part of the project and the file became a symbolic link. The link must still meet the discovery rules at both its listed path and its target.
 - With `--resolve-node-modules`, more than 4,096 `node_modules` directories or 10,000 installed package manifests make every update rebuild the manifest.
 
 ## Cache by command
@@ -160,6 +161,7 @@ All tools of one server share its session. The session uses `disk` by default an
 - `buildProjectIndex` lists the project on every call and checks module row keys. It never serves the project snapshot.
 - `buildProjectIndexIncremental` uses the manifest only with `disk`. `off` and `memory` run a full build; `memory` reuses rows that the process holds.
 - With `disk`, `buildProjectIndexFromFiles` can keep an unresolved file edge after an import target is renamed back if the list contains the importer but omits the target. Include the returned target in the list or use `cache: "off"`.
+- Outside Git, a C# file that a root `.gitignore` rule hides can still satisfy a `using` in a nested project. A warm build can keep a stale `using` target, or miss a new one, after that file's namespace changes or the file is deleted, renamed, or restored. Run a full build with `cache: "off"` to get the current answer.
 - A current-state query with an exact source list indexes only that list, even if it is empty. It does not read or update the shared project index. Path imports can point to files outside the list, but navigation to an unindexed declaration can return `not_found`. Links based on indexed declarations, such as SQL table references and AngularJS dependency injection, see only the listed declarations.
 - When a path-only freshness poll uses the disk index to check a saved file list, it does not validate ignore rules. The first index load, including a load after `listFiles()`, checks current ignore rules.
 - `useBloomFilters: false` (library only) builds and stores no Bloom filters.

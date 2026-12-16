@@ -1,0 +1,1 @@
+Recheck file membership when a previously listed mapped untracked file becomes a symbolic link.

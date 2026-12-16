@@ -236,6 +236,8 @@ type InternalProjectFileDiscoveryOptions = ProjectFileDiscoveryOptions &
      */
     linkedOnly?: { candidates?: readonly string[] };
     discoveryContext?: ProjectDiscoveryContext;
+    /** File links the caller already identified with lstat. */
+    knownFileLinks?: ReadonlySet<string>;
   };
 
 type ProjectMetadataPublicOptions = Pick<
@@ -1671,6 +1673,7 @@ export async function filterDiscoveredProjectFileCandidates(
   if (!gitCandidates) {
     // Filesystem discovery does not follow file symlinks; safe directory links are crawled separately.
     const regularFiles = await mapLimitSemaphore(indexableCandidates, REALPATH_FILTER_CONCURRENCY, async (file) => {
+      if (options?.knownFileLinks?.has(file)) return null;
       try {
         return (await fsp.lstat(file)).isFile() ? file : null;
       } catch {
