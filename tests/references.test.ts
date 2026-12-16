@@ -207,6 +207,21 @@ import {
   expectKotlinReceiverReview,
   KOTLIN_RECEIVER_REVIEW_SOURCES,
 } from "./helpers/kotlin-receiver-review-fixture.js";
+import {
+  expectInheritedMethodSafety,
+  INHERITED_METHOD_LANGUAGES,
+  INHERITED_METHOD_SOURCES,
+} from "./helpers/inherited-method-rename-fixture.js";
+
+it.each(INHERITED_METHOD_LANGUAGES)(
+  "reports partial %s inherited method references without adding sites",
+  async (language) => {
+    await withBatch3Fixture("cg-inherited-method-refs-", INHERITED_METHOD_SOURCES[language], async (fixture) => {
+      const index = await buildProjectIndex(fixture.root, { cache: "off", threads: 1 });
+      await expectInheritedMethodSafety(fixture, index, language);
+    });
+  },
+);
 
 describe("declaration header reference namespaces", () => {
   it.each(["ts", "tsx"] as const)(

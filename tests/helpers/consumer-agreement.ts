@@ -8,6 +8,7 @@
  *    stay unresolved, returns `not_found`).
  *  - When resolved, `findReferences` from that declaration includes the site. Callers that set
  *    `requireCompleteCoverage` also require `referenceCoverage.state: "complete"`.
+ *    `partialCoverageReason` instead tests a specific coverage limit without weakening the site check.
  *    `keywordReceiver` is the exception: `self`, `static`, `this`, and `$this` are not name
  *    references to the class. Goto and edges stay, the class's references omit the keyword,
  *    and coverage is `complete`.
@@ -30,6 +31,7 @@ import { expect } from "vitest";
 import { buildProjectIndex, findReferences, goToDefinition, type ProjectIndex } from "../../src/index.js";
 import { defNodeId } from "../../src/graphs/symbol-graph.js";
 import { buildSymbolGraphDetailed, type DetailedSymbolGraph } from "../../src/graphs/symbol-graph-detailed.js";
+import type { ReferenceCoverage, ReferenceCoverageReason } from "../../src/indexer/types.js";
 import { normalizePath } from "../../src/util/paths.js";
 import { mkTmpDir } from "./filesystem.js";
 
@@ -143,6 +145,8 @@ export type ConsumerAgreementSite = {
   token: string;
   /** Which occurrence of `token` on the line, 1-based. Defaults to the first. */
   occurrence?: number;
+  /** A known coverage limit of the declaration, independent of whether it binds this site. */
+  partialCoverageReason?: ReferenceCoverageReason | undefined;
 } & (
   | {
       /** The declaration this site must resolve to. */
@@ -173,8 +177,8 @@ export type ConsumerAgreementSite = {
       sameNameDeclaration?: DeclarationAddress;
       /**
        * The unresolved site cannot be a reference of `sameNameDeclaration` (the receiver was
-       * classified, visibility rejects it, or another binding was proven). Coverage must be
-       * `complete`. The comment at the call site says why.
+       * classified, visibility rejects it, or another binding was proven). Unless a separate
+       * `partialCoverageReason` is expected, coverage must be `complete`.
        */
       provablyNotAReference?: boolean;
       /** Usually an absent edge: a call that stays unresolved must not be recorded. */
@@ -184,8 +188,8 @@ export type ConsumerAgreementSite = {
       /** Same-named declaration this site must not resolve to. */
       mustNotMatch: DeclarationAddress;
       /**
-       * The site cannot be a reference of `mustNotMatch`. Coverage of that declaration must be
-       * `complete`. When omitted, coverage must not be `complete`.
+       * The site cannot be a reference of `mustNotMatch`. Unless a separate coverage limit is
+       * expected, this requires `complete` coverage. When omitted, coverage must not be `complete`.
        */
       provablyNotAReference?: boolean;
       /** When set, this edge from the enclosing node to `mustNotMatch` must be absent. */
@@ -270,6 +274,10 @@ async function referencesFromDeclaration(
   });
 }
 
+function expectPartialCoverage(coverage: ReferenceCoverage, reason: ReferenceCoverageReason, label: string): void {
+  expect(coverage, label).toMatchObject({ state: "partial", reasons: [reason] });
+}
+
 function expectDeclarationExcludesSite(
   refs: Awaited<ReturnType<typeof findReferences>>,
   declaration: DeclarationAddress,
@@ -277,6 +285,7 @@ function expectDeclarationExcludesSite(
   siteLine: number,
   siteLabel: string,
   provablyNotAReference: boolean | undefined,
+  partialCoverageReason: ReferenceCoverageReason | undefined,
 ): void {
   const declLabel = `${declaration.file}:${declaration.line}`;
   expect(refs.status, `findReferences(${declLabel})`).toBe("ok");
@@ -285,6 +294,10 @@ function expectDeclarationExcludesSite(
     referenceListsSite(refs.references, siteFile, siteLine),
     `findReferences(${declLabel}) must not include ${siteLabel}`,
   ).toBe(false);
+  if (partialCoverageReason) {
+    expectPartialCoverage(refs.referenceCoverage, partialCoverageReason, `findReferences(${declLabel}) coverage`);
+    return;
+  }
   const complete = refs.referenceCoverage.state === "complete";
   if (provablyNotAReference) {
     expect(
@@ -323,7 +336,15 @@ export async function assertConsumerAgreement(
       );
     }
     const refs = await referencesFromDeclaration(fixture, declaration);
-    expectDeclarationExcludesSite(refs, declaration, file, site.line, label, site.provablyNotAReference);
+    expectDeclarationExcludesSite(
+      refs,
+      declaration,
+      file,
+      site.line,
+      label,
+      site.provablyNotAReference,
+      site.partialCoverageReason,
+    );
     if (site.absentEdge && refs.status === "ok") {
       const toNode = nodeForDefinition(fixture, refs.definition);
       assertEdges(fixture, label, [{ label: site.absentEdge.label, from: site.absentEdge.from, absent: true }], {
@@ -339,7 +360,15 @@ export async function assertConsumerAgreement(
     expect(goto.status, `goToDefinition(${label})`).toBe("not_found");
     if (site.sameNameDeclaration) {
       const refs = await referencesFromDeclaration(fixture, site.sameNameDeclaration);
-      expectDeclarationExcludesSite(refs, site.sameNameDeclaration, file, site.line, label, site.provablyNotAReference);
+      expectDeclarationExcludesSite(
+        refs,
+        site.sameNameDeclaration,
+        file,
+        site.line,
+        label,
+        site.provablyNotAReference,
+        site.partialCoverageReason,
+      );
       if (site.edges && refs.status === "ok") {
         const toNode = nodeForDefinition(fixture, refs.definition);
         assertEdges(fixture, label, site.edges, {
@@ -379,7 +408,13 @@ export async function assertConsumerAgreement(
       } else {
         expect(listed, `findReferences(${site.expected.file}:${site.expected.line}) must include ${label}`).toBe(true);
       }
-      if (!site.keywordReceiver && site.requireCompleteCoverage) {
+      if (site.partialCoverageReason) {
+        expectPartialCoverage(
+          refs.referenceCoverage,
+          site.partialCoverageReason,
+          `findReferences(${site.expected.file}:${site.expected.line}) coverage`,
+        );
+      } else if (!site.keywordReceiver && site.requireCompleteCoverage) {
         expect(
           refs.referenceCoverage.state,
           `findReferences(${site.expected.file}:${site.expected.line}) coverage ${JSON.stringify(refs.referenceCoverage)}`,

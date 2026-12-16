@@ -110,6 +110,20 @@ export type ExportEntry =
       typeOnly?: boolean;
     };
 
+/** Simple spelling, or the terminal and qualified spellings of a named base. */
+export type WrittenBase = string | [simple: string, qualified: string];
+
+export type InheritedMethodOwnerFact = {
+  name?: string;
+  /** A direct default export that is not in the ordinary export table. */
+  defaultExport?: boolean;
+  bases?: WrittenBase[];
+  /** Name offsets of methods in this module's locals. */
+  methods?: number[];
+  /** Function-valued object keys that have no local symbol. */
+  objectMethods?: string[];
+};
+
 export type ModuleIndex = {
   file: FileId;
   exports: ExportEntry[];
@@ -117,6 +131,8 @@ export type ModuleIndex = {
   locals: SymbolDef[];
   /** Own-file AngularJS registrations and references; project-wide targets are derived at graph assembly time. */
   angularJsFacts?: AngularJsFileFacts;
+  /** Own-file method owners and their written base names; combined across modules only for reference coverage. */
+  inheritedMethodOwners?: InheritedMethodOwnerFact[];
   /** Set only when a syntax tree and supported docstring syntax checked this module. */
   docstringsChecked?: boolean;
   /**

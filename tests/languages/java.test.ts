@@ -943,6 +943,62 @@ describe("Java imports with a same-named package", () => {
     }
   });
 });
+it("keeps a Java interface method partial when an anonymous class implements it through a child interface", async () => {
+  await withBatch3Fixture(
+    "cg-java-anonymous-implementation-",
+    {
+      "Contract.java": "package fixture;\ninterface Contract<T> { void work(); }\n",
+      "Child.java": "package fixture;\ninterface Child extends Contract<String> {}\n",
+      "Use.java": [
+        "package fixture;",
+        "class Use { Child field = new fixture.Child() { public void work() {} }; }",
+        "class Decoy { void work() {} }",
+      ].join("\n"),
+    },
+    async ({ root, files }) => {
+      const index = await buildProjectIndex(root, { cache: "off" });
+      const refs = await findReferences(index, { file: files["Contract.java"]!, line: 2, column: 30 });
+      expect(refs.status).toBe("ok");
+      if (refs.status === "ok") {
+        expect(refs.referenceCoverage.reasons).toContain("strategy_unavailable");
+        expect(refs.references.map((ref) => ref.file)).toEqual([files["Contract.java"]]);
+      }
+    },
+  );
+});
+
+it("keeps Java overrides partial when an inherited nested type can shadow an explicit import", async () => {
+  const sources = {
+    "a/Holder.java": [
+      "package a;",
+      "public class Holder {",
+      "    public static class Base { public void work() {} }",
+      "}",
+      "class Base {}",
+    ].join("\n"),
+    "b/Container.java": [
+      "package b;",
+      "import a.Holder;",
+      "import c.Base;",
+      "public class Container extends Holder {",
+      "    public static class Child extends Base { @Override public void work() {} }",
+      "}",
+    ].join("\n"),
+    "c/Base.java": "package c;\npublic class Base { public void unrelated() {} }\n",
+  };
+  await withBatch3Fixture("cg-java-nested-base-homonym-", sources, async ({ root, files }) => {
+    const index = await buildProjectIndex(root, { cache: "off" });
+    const file = "a/Holder.java";
+    const column = columnOf(sources[file].split("\n"), 3, "work");
+    const refs = await findReferences(index, { file: files[file]!, line: 3, column });
+    expect(refs.status).toBe("ok");
+    if (refs.status !== "ok") return;
+    expect(refs.referenceCoverage.state).toBe("partial");
+    expect(refs.referenceCoverage.reasons).toContain("strategy_unavailable");
+    expect(refs.referenceCoverage.affectedFiles).toContain(files["b/Container.java"]);
+  });
+});
+
 describe("Java inherited package access", () => {
   it("does not inherit package-private methods across packages or hide a named static import", async () => {
     const root = await mkdtemp(path.join(os.tmpdir(), "cg-java-inherited-package-"));

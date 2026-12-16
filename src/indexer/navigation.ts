@@ -108,6 +108,7 @@ import {
 import { extractEnclosingBlock, extractLineContext, rangeContains, sameDef } from "./reference-context.js";
 import { DEFAULT_REF_CONTEXT_LINES } from "./shared.js";
 import { inheritedContractImplementationFiles } from "./inherited-contract-implementations.js";
+import { unlinkedInheritedMethodFile } from "./inherited-method-coverage.js";
 import { fileBindingIsUnshadowed, type ScopeIndex } from "./scope.js";
 import { type FileId, type Range } from "../types.js";
 import { loadNearestTsconfigFor, resolveImportSpecifier } from "../util/resolution.js";
@@ -606,6 +607,11 @@ type FindReferencesOptions = {
   maxReferences?: number;
 };
 
+type FindRenameReferencesOptions = FindReferencesOptions & {
+  /** Exact declarations that the same preview already plans to edit. */
+  includesInheritedDeclaration?: (definition: SymbolDef) => boolean;
+};
+
 export async function findReferences(
   index: ProjectIndex,
   req: FindReferencesRequest,
@@ -626,9 +632,9 @@ export async function findUsageReferences(
 export async function findRenameReferences(
   index: ProjectIndex,
   def: SymbolDef,
-  opts?: FindReferencesOptions,
+  opts?: FindRenameReferencesOptions,
 ): Promise<FindReferencesResult> {
-  return findReferencesInternal(index, { def }, opts, "rename");
+  return findReferencesInternal(index, { def }, opts, "rename", opts?.includesInheritedDeclaration);
 }
 
 /**
@@ -784,6 +790,7 @@ async function findReferencesInternal(
   req: FindReferencesRequest,
   opts: FindReferencesOptions | undefined,
   collectionMode: "all" | "usages" | "rename",
+  includesInheritedDeclaration?: (definition: SymbolDef) => boolean,
 ): Promise<FindReferencesResult> {
   assertQuerySourceForIndex(index, "def" in req ? req.def.file : req.file);
   let def: SymbolDef | null = null;
@@ -2413,6 +2420,17 @@ async function findReferencesInternal(
   const ownerRules = memberPolicy.ownerResolution;
   if (ownerRules?.contractOwners) {
     strategyUnavailableFiles.push(...(await inheritedContractImplementationFiles(index, definition, ownerRules)));
+  }
+  if (ownerRules?.inheritedMethodFamily) {
+    const file = unlinkedInheritedMethodFile(
+      index,
+      definition,
+      mod.inheritedMethodOwners,
+      ownerRules.inheritedMethodFamily,
+      parsedContext.sup.normalizeIdentifier,
+      includesInheritedDeclaration,
+    );
+    if (file) strategyUnavailableFiles.push(file);
   }
   const unboundImportFiles = await referenceRules.unboundImportFiles?.(
     index,

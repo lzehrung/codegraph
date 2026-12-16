@@ -28,6 +28,7 @@ import { columnOf, writeFixtureFiles } from "./callable-consumer-fixtures.js";
 import { fileIdentityKey } from "../../src/util/paths.js";
 import { runLanguageTests } from "./runner.js";
 import type { LanguageTestDefinition } from "./types.js";
+import { placeOf, withBatch3Fixture } from "../helpers/csharp-java-batch3-fixture.js";
 
 const definition: LanguageTestDefinition = {
   id: "typescript",
@@ -214,6 +215,44 @@ describe("TypeScript declaration-only symbols", () => {
       }
     } finally {
       await rm(root, { recursive: true, force: true });
+    }
+  });
+});
+
+it("keeps TypeScript methods partial for object literals with a visible return or parameter type", async () => {
+  const sources = {
+    "Api.ts": [
+      "export interface Returned { returned(): void; }",
+      "export interface Passed { passed(): void; }",
+      "export interface Keyed { keyed(): void; }",
+      "export interface Decoy { untyped(): void; }",
+    ].join("\n"),
+    "Use.ts": [
+      'import type { Returned, Passed, Keyed } from "./Api";',
+      "export function make(): Returned { return { returned() {} }; }",
+      "function consume(input: Passed) { return input; }",
+      "export const x = consume({ passed() {} });",
+      "export const y = { keyed: () => {} } satisfies Keyed;",
+      "export const z = { untyped() {} };",
+    ].join("\n"),
+  };
+  await withBatch3Fixture("cg-ts-explicit-object-type-", sources, async ({ root, files }) => {
+    const index = await buildProjectIndex(root, { cache: "off" });
+    for (const token of ["returned", "passed", "keyed", "untyped"]) {
+      const at = placeOf(sources, { file: "Api.ts", token });
+      const refs = await findReferences(index, { file: files["Api.ts"]!, ...at });
+      expect(refs.status, token).toBe("ok");
+      if (refs.status !== "ok") continue;
+      if (token === "untyped") {
+        expect(refs.referenceCoverage.state, token).toBe("complete");
+      } else {
+        expect(refs.referenceCoverage.state, token).toBe("partial");
+        expect(refs.referenceCoverage.reasons, token).toContain("strategy_unavailable");
+      }
+      expect(
+        refs.references.map((ref) => ref.file),
+        token,
+      ).toEqual([files["Api.ts"]]);
     }
   });
 });

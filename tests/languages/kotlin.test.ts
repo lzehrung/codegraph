@@ -36,6 +36,7 @@ import {
   expectKotlinReceiverReview,
   KOTLIN_RECEIVER_REVIEW_SOURCES,
 } from "../helpers/kotlin-receiver-review-fixture.js";
+import { placeOf, withBatch3Fixture } from "../helpers/csharp-java-batch3-fixture.js";
 import { KOTLIN_UNREAD_TAIL_LINE } from "../helpers/kotlin-unread-tail-fixture.js";
 import { describeTypeParameterReceiverRows } from "../helpers/type-parameter-receiver-fixture.js";
 import {
@@ -67,6 +68,7 @@ import {
   withDuplicateDeclarations,
 } from "../helpers/duplicate-declaration-import-fixture.js";
 import { createAgentSession } from "../../src/agent/session.js";
+import { previewRenameInSnapshot } from "../../src/agent/rename-preview.js";
 import { answersAt, doubtedBy } from "../helpers/jvm-ambiguous-package.js";
 
 type TokenRange = {
@@ -223,6 +225,58 @@ const definition: LanguageTestDefinition = {
 };
 
 runLanguageTests(definition);
+
+it("keeps Kotlin methods partial when a Kotlin object inherits its interface implementation", async () => {
+  const sources = {
+    "Api.kt": "package fixture\ninterface Contract { fun work() }\nopen class Base { fun work() {} }\n",
+    "Use.kt": "package fixture\nfun make() = object : Base(), Contract {}\nclass Decoy { fun work() {} }\n",
+  };
+  await withBatch3Fixture("cg-kotlin-anonymous-inherited-implementation-", sources, async ({ root, files }) => {
+    const index = await buildProjectIndex(root, { cache: "off" });
+    for (const line of [2, 3]) {
+      const at = placeOf(sources, { file: "Api.kt", token: "work", line });
+      const refs = await findReferences(index, { file: files["Api.kt"]!, ...at });
+      expect(refs.status).toBe("ok");
+      if (refs.status === "ok") expect(refs.referenceCoverage.reasons).toContain("strategy_unavailable");
+    }
+    const decoy = placeOf(sources, { file: "Use.kt", token: "work" });
+    const refs = await findReferences(index, { file: files["Use.kt"]!, ...decoy });
+    expect(refs.status).toBe("ok");
+    if (refs.status === "ok") expect(refs.referenceCoverage.state).toBe("complete");
+  });
+});
+
+it.each(["import missing.Base", "import model.*"])(
+  "keeps a possible Kotlin override unsafe when '%s' cannot prove the base",
+  async (importLine) => {
+    const sources = {
+      "model/Base.kt": "package model\nopen class Base { open fun work() {} }\n",
+      "consumer/Base.kt": "package consumer\nprivate open class Base { fun other() {} }\n",
+      "consumer/Worker.kt": `package consumer\n${importLine}\nclass Worker : Base() { override fun work() {} }\n`,
+    };
+    await withBatch3Fixture("cg-kotlin-unproven-base-", sources, async ({ root, files }) => {
+      const session = createAgentSession({ root, buildOptions: { cache: "off", threads: 1 } });
+      try {
+        const snapshot = await session.loadProject();
+        const file = "model/Base.kt";
+        const at = placeOf(sources, { file, token: "work" });
+        const refs = await findReferences(snapshot.index, { file: files[file]!, ...at });
+        expect(refs.status).toBe("ok");
+        if (refs.status !== "ok") return;
+        expect(refs.referenceCoverage.state).toBe("partial");
+        expect(refs.referenceCoverage.reasons).toContain("strategy_unavailable");
+        const result = await previewRenameInSnapshot(snapshot, {
+          root,
+          handle: defNodeId(refs.definition),
+          newName: "renamed",
+        });
+        expect(result.safe).toBe(false);
+      } finally {
+        session.invalidate();
+      }
+    });
+  },
+);
 
 describe("Kotlin accessor and receiver type identities", () => {
   it("agrees across navigation, references, and detailed calls without property or factory decoys", async () => {

@@ -67,6 +67,11 @@ import * as nativeRuntime from "../src/native/tree-sitter-native.js";
 import { findImplementations } from "../src/indexer/type-hierarchy.js";
 import { KOTLIN_UNICODE_FILES, KOTLIN_UNICODE_LINES, KOTLIN_UNICODE_NAMES } from "./helpers/kotlin-unicode-fixture.js";
 import { INTERFACE_INHERITANCE_FIXTURES, expectInterfaceInheritance } from "./helpers/interface-inheritance-fixture.js";
+import {
+  expectInheritedMethodSafety,
+  INHERITED_METHOD_LANGUAGES,
+  INHERITED_METHOD_SOURCES,
+} from "./helpers/inherited-method-rename-fixture.js";
 import { QUALIFIED_BASE_FIXTURES, expectQualifiedBases } from "./helpers/qualified-base-fixture.js";
 import { PYTHON_DOTTED_IMPORT_FILES, expectPythonDottedImports } from "./helpers/python-dotted-import-fixture.js";
 import {
@@ -81,7 +86,7 @@ import {
   KOTLIN_QUOTED_SCOPE_FILES,
   KOTLIN_QUOTED_SCOPE_LINES,
 } from "./helpers/kotlin-quoted-fixture.js";
-import { fileIdentityKey } from "../src/util/paths.js";
+import { fileIdentityKey, normalizePath } from "../src/util/paths.js";
 import { columnOf, writeFixtureFiles } from "./languages/callable-consumer-fixtures.js";
 import {
   expectSwiftAccuracyGoto,
@@ -4346,6 +4351,199 @@ nativeDescribe("native semantic coverage", () => {
       expect(call.definition.file, phase).toBe(paths["Models.swift"]);
       expect(call.definition.range.start.line, phase).toBe(3);
     }
+  });
+
+  it.each(INHERITED_METHOD_LANGUAGES)(
+    "keeps %s inherited method rename safety in cold, warm memory, and reopened disk builds",
+    async (language) => {
+      await withBatch3Fixture("cg-inherited-method-rename-", INHERITED_METHOD_SOURCES[language], async (fixture) => {
+        const { root } = fixture;
+        const options = { threads: 1, cacheDir: path.join(root, ".codegraph") };
+        try {
+          for (const cache of ["off", "memory", "memory", "disk", "disk"] as const) {
+            if (cache === "disk") {
+              clearMemoryCache();
+              closeDiskCacheDatabase(root, options);
+            }
+            const session = createAgentSession({
+              root,
+              freshness: { policy: "manual" },
+              buildOptions: { ...options, cache },
+            });
+            try {
+              const snapshot = await session.loadProject();
+              await expectInheritedMethodSafety(fixture, snapshot.index, language, snapshot);
+            } finally {
+              session.invalidate();
+            }
+          }
+        } finally {
+          closeDiskCacheDatabase(root, options);
+        }
+      });
+    },
+  );
+
+  it("drops and restores an inherited method link across source edits and reopened caches", async () => {
+    const sources = INHERITED_METHOD_SOURCES.ts;
+    await withBatch3Fixture("cg-inherited-method-cache-edits-", sources, async ({ root, files }) => {
+      const cacheOptions = { cacheDir: path.join(root, ".codegraph"), threads: 1 };
+      const file = files["Child.ts"]!;
+      const moved = path.join(root, "Moved.ts");
+      const base = files["Base.ts"]!;
+      const target = placeOf(sources, { file: "Base.ts", token: "inherited" });
+      const check = async (linked: boolean) => {
+        for (const cache of ["off", "memory", "disk", "disk"] as const) {
+          if (cache === "disk") closeDiskCacheDatabase(root, cacheOptions);
+          const index = await buildProjectIndex(root, { ...cacheOptions, cache });
+          const refs = await findReferences(index, { file: base, ...target });
+          expect(refs.status).toBe("ok");
+          if (refs.status === "ok") {
+            expect(refs.referenceCoverage.state).toBe(linked ? "partial" : "complete");
+          }
+        }
+      };
+      try {
+        await check(true);
+        await fsp.writeFile(file, sources["Child.ts"].replace(" implements Inherited", ""));
+        await check(false);
+        await fsp.writeFile(file, sources["Child.ts"]);
+        await check(true);
+        await fsp.rename(file, moved);
+        await check(true);
+        await fsp.rm(moved);
+        await check(false);
+        await fsp.writeFile(file, sources["Child.ts"]);
+        await check(true);
+      } finally {
+        closeDiskCacheDatabase(root, cacheOptions);
+      }
+    });
+  });
+
+  it("updates a direct default interface link when its export changes", async () => {
+    const sources = {
+      "Api.ts": "export default interface Service { run(): void }\n",
+      "Child.ts": 'import type Api from "./Api";\nexport class Child implements Api { run() {} }\n',
+    };
+    await withBatch3Fixture("cg-default-interface-cache-", sources, async ({ root, files }) => {
+      const options = { cacheDir: path.join(root, ".codegraph"), threads: 1 };
+      const apiFile = files["Api.ts"]!;
+      const childFile = files["Child.ts"]!;
+      const child = placeOf(sources, { file: "Child.ts", token: "run" });
+      const withoutDefault = sources["Api.ts"].replace("default ", "");
+      try {
+        for (const [source, linked] of [
+          [sources["Api.ts"], true],
+          [withoutDefault, false],
+          [sources["Api.ts"], true],
+        ] as const) {
+          await fsp.writeFile(apiFile, source);
+          const api = placeOf({ ...sources, "Api.ts": source }, { file: "Api.ts", token: "run" });
+          for (const cache of ["off", "memory", "memory", "disk", "disk"] as const) {
+            if (cache === "disk") closeDiskCacheDatabase(root, options);
+            const session = createAgentSession({
+              root,
+              freshness: { policy: "manual" },
+              buildOptions: { ...options, cache },
+            });
+            try {
+              const snapshot = await session.loadProject();
+              for (const [position, partial] of [
+                [{ file: apiFile, ...api }, linked],
+                [{ file: childFile, ...child }, true],
+              ] as const) {
+                const refs = await findReferences(snapshot.index, position);
+                expect(refs.status).toBe("ok");
+                if (refs.status !== "ok") continue;
+                expect(refs.referenceCoverage.state).toBe(partial ? "partial" : "complete");
+                const rename = await previewRenameInSnapshot(snapshot, {
+                  root,
+                  handle: defNodeId(refs.definition),
+                  newName: "renamedRun",
+                });
+                expect(rename.safe).toBe(!partial);
+              }
+            } finally {
+              session.invalidate();
+            }
+          }
+        }
+      } finally {
+        closeDiskCacheDatabase(root, options);
+      }
+    });
+  });
+
+  it("updates Java method safety after a cross-file base edit and override or anonymous implementer edits", async () => {
+    const sources = {
+      "a/Base.java": "package a;\npublic class Base { public void work() {} }\n",
+      "b/Base.java": "package b;\npublic class Base { public void work() {} }\n",
+      "app/Child.java": [
+        "package app;",
+        "import a.Base;",
+        "class Child extends Base { @Override public void work() {} }",
+      ].join("\n"),
+      "app/Api.java": "package app;\ninterface Api { void run(); }\n",
+    };
+    await withBatch3Fixture("cg-java-inherited-method-edits-", sources, async ({ root, files }) => {
+      const options = { cacheDir: path.join(root, ".codegraph"), threads: 1 };
+      const baseFile = files["a/Base.java"]!;
+      const childFile = files["app/Child.java"]!;
+      const anonymous = path.join(root, "app", "Use.java");
+      const decoy = placeOf(sources, { file: "b/Base.java", token: "work" });
+      const contract = placeOf(sources, { file: "app/Api.java", token: "run" });
+      let baseSource = sources["a/Base.java"];
+      const check = async (real: boolean, fallback: boolean, hasAnonymous: boolean) => {
+        const base = placeOf({ ...sources, "a/Base.java": baseSource }, { file: "a/Base.java", token: "work" });
+        for (const [phase, cache] of [
+          ["cold", "off"],
+          ["memory", "memory"],
+          ["warm memory", "memory"],
+          ["disk", "disk"],
+          ["reopened disk", "disk"],
+        ] as const) {
+          if (phase === "reopened disk") closeDiskCacheDatabase(root, options);
+          const index = await buildProjectIndex(root, { ...options, cache });
+          for (const [position, affected] of [
+            [{ file: baseFile, ...base }, real ? childFile : undefined],
+            [{ file: files["b/Base.java"]!, ...decoy }, fallback ? childFile : undefined],
+            [{ file: files["app/Api.java"]!, ...contract }, hasAnonymous ? anonymous : undefined],
+          ] as const) {
+            const refs = await findReferences(index, position);
+            const label = `${position.file} in ${phase}`;
+            expect(refs.status, label).toBe("ok");
+            if (refs.status !== "ok") continue;
+            const expected = affected
+              ? { state: "partial", reasons: ["strategy_unavailable"], affectedFiles: [normalizePath(affected)] }
+              : { state: "complete" };
+            expect(refs.referenceCoverage, label).toEqual({ scope: "indexed_candidates", ...expected });
+          }
+        }
+      };
+      try {
+        await check(true, false, false);
+        await fsp.writeFile(childFile, sources["app/Child.java"].replace(" @Override public void work() {} ", ""));
+        await check(false, false, false);
+        await fsp.writeFile(childFile, sources["app/Child.java"]);
+        await check(true, false, false);
+        baseSource = sources["a/Base.java"].replace("public class Base", "class Root");
+        await fsp.writeFile(baseFile, baseSource);
+        await check(false, true, false);
+        baseSource = sources["a/Base.java"];
+        await fsp.writeFile(baseFile, baseSource);
+        await check(true, false, false);
+        await fsp.writeFile(
+          anonymous,
+          "package app;\nclass Use { Api value = new Api() { @Override public void run() {} }; }\n",
+        );
+        await check(true, false, true);
+        await fsp.rm(anonymous);
+        await check(true, false, false);
+      } finally {
+        closeDiskCacheDatabase(root, options);
+      }
+    });
   });
 
   it.each(INTERFACE_INHERITANCE_FIXTURES)(

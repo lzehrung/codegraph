@@ -148,7 +148,7 @@ export async function runCellCore(cell: MatrixCell): Promise<void> {
 
   const fixture = await buildConsumerAgreementFixture(fixturePrefix(cell, "cell"), cell.files);
   try {
-    const site = addressSite(cell.use);
+    const site = { ...addressSite(cell.use), partialCoverageReason: cell.partialCoverageReason };
     if (cell.expected === "not_found") {
       const unresolved: ConsumerAgreementSite = {
         ...site,
@@ -190,7 +190,7 @@ export async function runCellCore(cell: MatrixCell): Promise<void> {
     const resolved: ConsumerAgreementSite = {
       ...site,
       expected: { file: cell.expected.file, line: cell.expected.line },
-      requireCompleteCoverage: true,
+      requireCompleteCoverage: !cell.partialCoverageReason,
       ...(cell.keywordUse ? { keywordReceiver: true } : {}),
       ...(edges.length ? { edges } : {}),
     };

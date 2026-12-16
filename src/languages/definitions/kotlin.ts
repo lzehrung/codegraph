@@ -94,6 +94,8 @@ export const KOTLIN_DEF: LanguageDefinition = {
       (class_declaration name: (identifier) @name)
       (object_declaration name: (identifier) @name)
       (function_declaration name: (identifier) @name)
+      (object_literal (delegation_specifiers) @anonymous_member_bases)
+      (companion_object (delegation_specifiers) @anonymous_member_bases)
       (property_declaration (variable_declaration (identifier) @name))
       (type_alias type: (identifier) @name)
       (enum_entry (identifier) @name)

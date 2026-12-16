@@ -216,6 +216,18 @@ import {
   expectKotlinReceiverReview,
   KOTLIN_RECEIVER_REVIEW_SOURCES,
 } from "./helpers/kotlin-receiver-review-fixture.js";
+import {
+  expectInheritedMethodGoto,
+  INHERITED_METHOD_LANGUAGES,
+  INHERITED_METHOD_SOURCES,
+} from "./helpers/inherited-method-rename-fixture.js";
+
+it.each(INHERITED_METHOD_LANGUAGES)("keeps %s unique and unrelated uses on their own method", async (language) => {
+  await withBatch3Fixture("cg-inherited-method-goto-", INHERITED_METHOD_SOURCES[language], async (fixture) => {
+    const index = await buildProjectIndex(fixture.root, { cache: "off", threads: 1 });
+    await expectInheritedMethodGoto(fixture, index, language);
+  });
+});
 
 describe("Go to Definition", () => {
   it.each(BATCH6_CASES)("resolves $language $name without same-name decoys", async ({ sources, check }) => {

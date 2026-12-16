@@ -45,6 +45,8 @@ export const kotlinCells: MatrixCell[] = [
     expected: { file: "desc/Desc.kt", line: 3, token: "elementName" },
     decoy: { file: "desc/Descs.kt", line: 3, token: "elementName" },
     decoyKind: "callable",
+    // Desc's extension receiver call binds to the contract, but Impl's override shares its name.
+    partialCoverageReason: "strategy_unavailable",
     edge: { label: "calls", fromFile: "user/User.kt", fromName: "describe" },
   },
   {

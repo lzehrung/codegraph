@@ -1,0 +1,1 @@
+Persist Kotlin companion object base clauses and method owners for reference coverage.

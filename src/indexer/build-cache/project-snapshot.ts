@@ -25,6 +25,7 @@ import { SymbolKind } from "../types.js";
 import { callableIdentityWithFile, isCallableIdentity } from "../callable-identity.js";
 import { isCsharpNamespaceFacts } from "../../util/csharp-tree.js";
 import { isJvmFileFacts } from "../../util/jvm-tree.js";
+import { isOptionalInheritedMethodFacts } from "../inherited-method-facts.js";
 import type {
   BackendReport,
   BuildOptions,
@@ -1726,6 +1727,7 @@ function isModuleIndex(value: unknown): value is ModuleIndex {
     moduleIndex.exports.every(isExportEntry) &&
     (moduleIndex.csharpNamespaceFacts === undefined || isCsharpNamespaceFacts(moduleIndex.csharpNamespaceFacts)) &&
     (moduleIndex.jvmFacts === undefined || isJvmFileFacts(moduleIndex.jvmFacts)) &&
+    isOptionalInheritedMethodFacts(moduleIndex.inheritedMethodOwners) &&
     (moduleIndex.phpDeclarationNames === undefined ||
       (Array.isArray(moduleIndex.phpDeclarationNames) &&
         moduleIndex.phpDeclarationNames.every((name) => typeof name === "string"))) &&

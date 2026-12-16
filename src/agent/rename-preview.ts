@@ -217,22 +217,6 @@ export async function previewRenameInSnapshot(
   const newName = isScssFile(snapshot.index, resolved.def.file)
     ? scssRenamedName(resolved.def.localName, request.newName)
     : request.newName;
-  const semanticReferences: Reference[] = [];
-  let referenceFailure: string | undefined;
-  try {
-    const referenceResult = await findRenameReferences(snapshot.index, resolved.def, {
-      maxReferences: maxEdits + 1,
-    });
-    if (referenceResult.status === "ok") {
-      semanticReferences.push(...referenceResult.references);
-      referenceFailure = incompleteReferenceCoverageReason(referenceResult.referenceCoverage);
-    } else {
-      referenceFailure = referenceResult.reason;
-    }
-  } catch (error: unknown) {
-    rethrowStaleQuerySource(error);
-    referenceFailure = errorMessage(error);
-  }
   const semanticDefinitions = new Map<string, SymbolDef>([[resolved.id, resolved.def]]);
   const targetSupport = supportForFileWithoutHeaderSample(resolved.def.file, snapshot.index.languageExtensions);
   const targetLanguage = targetSupport?.id ?? "";
@@ -248,22 +232,6 @@ export async function previewRenameInSnapshot(
   let missingImplementationDefinitions = 0;
   let implementationAmbiguityReason: string | undefined = unprovenLinkage?.ambiguityReason;
   const implementationUnsafeSites: RenameUnsafeSite[] = [];
-  const addMemberReferences = async (memberDef: SymbolDef): Promise<void> => {
-    try {
-      const memberReferences = await findRenameReferences(snapshot.index, memberDef, {
-        maxReferences: maxEdits + 1,
-      });
-      if (memberReferences.status === "ok") {
-        semanticReferences.push(...memberReferences.references);
-        referenceFailure ??= incompleteReferenceCoverageReason(memberReferences.referenceCoverage);
-      } else {
-        referenceFailure ??= memberReferences.reason;
-      }
-    } catch (error: unknown) {
-      rethrowStaleQuerySource(error);
-      referenceFailure ??= errorMessage(error);
-    }
-  };
   if (implementationResult.status === "ok") {
     const lookup = buildSymbolLookup(snapshot);
     for (const unresolved of implementationResult.unresolved) {
@@ -319,11 +287,34 @@ export async function previewRenameInSnapshot(
         continue;
       }
       semanticDefinitions.set(implementation.symbolId, memberDef);
-      await addMemberReferences(memberDef);
     }
   } else if (/\b(?:ambiguous|overload)\b/i.test(implementationResult.reason)) {
     implementationAmbiguityReason = implementationResult.reason;
   }
+  const semanticReferences: Reference[] = [];
+  let referenceFailure: string | undefined;
+  const referenceOptions = {
+    maxReferences: maxEdits + 1,
+    // A rename can cover more declarations than a reference walk of one method can.
+    ...(semanticDefinitions.size > 1
+      ? { includesInheritedDeclaration: (definition: SymbolDef) => semanticDefinitions.has(defNodeId(definition)) }
+      : {}),
+  };
+  const addMemberReferences = async (memberDef: SymbolDef): Promise<void> => {
+    try {
+      const memberReferences = await findRenameReferences(snapshot.index, memberDef, referenceOptions);
+      if (memberReferences.status === "ok") {
+        semanticReferences.push(...memberReferences.references);
+        referenceFailure ??= incompleteReferenceCoverageReason(memberReferences.referenceCoverage);
+      } else {
+        referenceFailure ??= memberReferences.reason;
+      }
+    } catch (error: unknown) {
+      rethrowStaleQuerySource(error);
+      referenceFailure ??= errorMessage(error);
+    }
+  };
+  for (const definition of semanticDefinitions.values()) await addMemberReferences(definition);
   // A language can require other declarations to share the target's name (the witnesses of a Swift protocol property).
   const companions = await memberLookupPolicyFor(targetLanguage).renameCompanions?.({
     index: snapshot.index,
