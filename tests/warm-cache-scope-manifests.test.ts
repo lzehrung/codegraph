@@ -14,20 +14,18 @@ import {
 import { clearMemoryCache, closeDiskCacheDatabase } from "../src/indexer/build-cache.js";
 import * as scopeManifestModule from "../src/indexer/build-cache/scope-manifests.js";
 import {
-  createScopeManifests,
+  createScopeInputs,
   differsOnlyInScopeManifests,
   isScopeManifest,
-  listedManifestsAmong,
-  listedManifestsProbing,
-  listedScopeManifests,
+  listIndexManifestFiles,
   scopeManifestIdentityOf,
   withScopeManifestIdentity,
-  type ListedManifests,
-  type ScopeManifests,
+  type ScopeInputs,
 } from "../src/indexer/build-cache/scope-manifests.js";
 import * as buildWorkers from "../src/indexer/build-workers.js";
 import type { BuildOptions } from "../src/indexer/types.js";
 import {
+  createPathContext,
   isFileIdentityCaseInsensitive,
   normalizePath,
   resetFileIdentityCaseSensitivityForTests,
@@ -838,42 +836,6 @@ describe("an update that names a manifest", () => {
 describe("an update that changes no manifest", () => {
   const EDIT = { "util/a.go": "package util\n\nfunc Run() {}\n\nfunc B() {}\n" };
 
-  // A memory-cache update has no manifest to plan from: like a full build, it signs every file and lists the manifests.
-  // A PHP file is signed with the composer.json files above its own too, found as its own is.
-  const SOURCE_EDITS = [
-    { language: "Go", edit: EDIT },
-    {
-      language: "PHP manifests above the governing one",
-      edit: { "src/Lib/Cache/Item.php": "<?php\nnamespace Lib\\Cache;\nclass Item { public $size = 0; }\n" },
-    },
-  ];
-  for (const { language, edit } of SOURCE_EDITS) {
-    it.each([DISK_UPDATE, SESSION_UPDATE])(
-      `lists no manifest among the project's files (${language}, $name)`,
-      async (warm) => {
-        const root = await createProject(fixtureOf(language).files, "git tracked");
-        await warm.build(root, { timings: {} });
-        await writeFiles(root, edit);
-        const probing = scopeManifestModule.listedManifestsProbing;
-        let listings = 0;
-        const lookups = vi.spyOn(scopeManifestModule, "listedManifestsProbing").mockImplementation((files) => {
-          const listed = probing(files);
-          return {
-            ...listed,
-            all: () => {
-              listings += 1;
-              return listed.all();
-            },
-          };
-        });
-        await warm.build(root, { timings: {} });
-        // The update signs its modules with these lookups, and so does the snapshot that checks the rows it serves.
-        expect(lookups).toHaveBeenCalled();
-        expect(listings).toBe(0);
-      },
-    );
-  }
-
   it("checks only the names of the changed and deleted files", async () => {
     const root = await createProject(fixtureOf("Go").files, "git tracked");
     await DISK_UPDATE.build(root, { timings: {} });
@@ -883,13 +845,6 @@ describe("an update that changes no manifest", () => {
     await DISK_UPDATE.build(root, { timings: {} });
     const checked = checks.mock.calls.map(([file]) => normalizePath(path.relative(root, file)));
     expect(checked.sort()).toEqual(["tools/inner/i.go", "util/a.go"]);
-  });
-
-  it("lists the manifests once in a full build with a cache, which signs them before any module", async () => {
-    const root = await createProject(fixtureOf("Go").files, "git tracked");
-    const listing = vi.spyOn(scopeManifestModule, "listedScopeManifests");
-    await MEMORY_FULL.build(root, { timings: {} });
-    expect(listing).toHaveBeenCalledTimes(1);
   });
 });
 
@@ -2275,8 +2230,9 @@ describe("an agent session that refreshes itself", () => {
   });
 });
 
-describe("createScopeManifests", () => {
+describe("createScopeInputs", () => {
   const root = path.resolve("/virtual/project");
+  const paths = createPathContext(root);
   const at = (relative: string): string => normalizePath(path.join(root, relative));
   const SOURCES = [
     "lib/main.php",
@@ -2312,11 +2268,6 @@ describe("createScopeManifests", () => {
     file === at("ws/go.work") ? "go 1.21\n\nuse (\n\t.\n\t../shared\n)\n" : undefined;
 
   const FILES = [...SOURCES, ...MANIFESTS];
-  /** How a full build and an update list the manifests among the files they list. */
-  const LISTINGS = [
-    { build: "full build", of: (files: readonly string[]) => listedManifestsAmong(listedScopeManifests(files)) },
-    { build: "update", of: (files: readonly string[]) => listedManifestsProbing(new Set(files)) },
-  ];
   const relative = (files: readonly string[]): string[] =>
     files.map((file) => normalizePath(path.relative(root, file))).sort();
 
@@ -2324,19 +2275,19 @@ describe("createScopeManifests", () => {
     const names = ["composer.json", "pom.xml", "build.gradle.kts", "settings.gradle.kts", "go.work", "go.mod"];
     expect(names.filter((name) => isScopeManifest(`/project/${name}`))).toEqual(names);
     const files = ["/project/package.json", "/project/go.sum", "/project/a.php", "/project/lib/pom.xml"];
-    expect(listedScopeManifests(files)).toEqual(["/project/lib/pom.xml"]);
+    expect(listIndexManifestFiles(files).scope).toEqual(["/project/lib/pom.xml"]);
   });
 
-  describe.each(LISTINGS)("over the manifests a $build lists", ({ of }) => {
+  describe("over the listed manifests", () => {
     /** Lookups over every source and manifest but `unlisted`, each manifest signed by `signature`. */
-    const lookups = (options: { signature?: (file: string) => string; unlisted?: string } = {}): ScopeManifests =>
-      createScopeManifests({
-        projectRoot: root,
-        listed: of(FILES.filter((file) => file !== options.unlisted)),
+    const lookups = (options: { signature?: (file: string) => string; unlisted?: string } = {}): ScopeInputs =>
+      createScopeInputs({
+        paths,
+        listedManifests: () => listIndexManifestFiles(FILES.filter((file) => file !== options.unlisted)).scope,
         signatureOf: (file) => options.signature?.(file) ?? "v1",
         readManifestSource: workspaceSource,
       });
-    const governed = (scope: ScopeManifests, file: string, presenceChanged = false): string[] =>
+    const governed = (scope: ScopeInputs, file: string, presenceChanged = false): string[] =>
       relative(scope.governedFiles([{ file: at(file), presenceChanged }], SOURCES));
 
     it("records the governing manifest's contents only for languages that read them", () => {
@@ -2382,9 +2333,9 @@ describe("createScopeManifests", () => {
 
     it("reads the go.work once, however many files and changed manifests ask what it names", () => {
       let reads = 0;
-      const scope = createScopeManifests({
-        projectRoot: root,
-        listed: of(FILES),
+      const scope = createScopeInputs({
+        paths,
+        listedManifests: () => MANIFESTS,
         signatureOf: () => "v1",
         readManifestSource: (file) => {
           reads += 1;
@@ -2429,61 +2380,28 @@ describe("createScopeManifests", () => {
     });
   });
 
-  it("lists an update's manifests only to sign a file below a go.work or to find what a changed manifest governs", () => {
-    const probing = listedManifestsProbing(new Set(FILES));
-    let listings = 0;
-    const listed: ListedManifests = {
-      in: (directory, names) => probing.in(directory, names),
-      all: () => {
-        listings += 1;
-        return probing.all();
-      },
-      byIdentity: probing.byIdentity,
-    };
-    const scope = createScopeManifests({
-      projectRoot: root,
-      listed,
-      signatureOf: () => "v1",
-      readManifestSource: workspaceSource,
-    });
-    for (const file of ["lib/main.php", "mod-a/src/A.java", "other/x.go"]) scope.identity(at(file));
-    expect(listings).toBe(0);
-    for (const file of WORKSPACE_FILES) scope.identity(at(file));
-    expect(listings).toBe(1);
-    expect(relative(scope.governedFiles([{ file: at("lib/composer.json"), presenceChanged: false }], SOURCES))).toEqual(
-      ["lib/main.php", "lib/sub/inner.php"],
-    );
-    expect(listings).toBe(2);
-    // Both requests read one listing of the update's files.
-    expect(probing.all()).toBe(probing.all());
-  });
-
-  // On a case-insensitive file system a list can spell one directory two ways. An update finds a file's manifests by the
-  // paths its list spells, so each spelling answers for itself. The snapshot that checks the update's rows signs the
-  // same files in another order, and must expect the keys the update wrote.
-  it("signs a file by the spelling of its list, whichever file is signed first", () => {
+  it("uses directory identity but signs the listed spelling and exact manifest basename", () => {
     const caseInsensitive = isFileIdentityCaseInsensitive();
     resetFileIdentityCaseSensitivityForTests(true);
     try {
-      const manifest = at("Nested/composer.json");
-      const alike = at("Nested/read.php");
-      const respelled = at("NESTED/old/Gadget.php");
-      const files = [manifest, alike, respelled];
-      const signedBy = (listed: ListedManifests, order: readonly string[]): Map<string, string | undefined> => {
-        const scope = createScopeManifests({ projectRoot: root, listed, signatureOf: () => "v1" });
-        return new Map(order.map((file) => [file, scope.identity(file)]));
+      const manifest = at("NESTED/composer.json");
+      const first = at("Nested/read.php");
+      const second = at("NESTED/old/Gadget.php");
+      const decoys = [at("Nested/Composer.json"), at("NESTED-decoy/composer.json")];
+      const signed = (files: readonly string[], sources = [first, second]) => {
+        const scope = createScopeInputs({
+          paths,
+          listedManifests: () => listIndexManifestFiles(files).scope,
+          signatureOf: () => "v1",
+        });
+        return sources.map((file) => scope.identity(file));
       };
-      const update = (order: readonly string[]) => signedBy(listedManifestsProbing(new Set(files)), order);
-      const alikeFirst = update([alike, respelled]);
-      const respelledFirst = update([respelled, alike]);
-      expect(respelledFirst.get(alike)).toBe(alikeFirst.get(alike));
-      expect(respelledFirst.get(respelled)).toBe(alikeFirst.get(respelled));
-      // The manifest governs the file its list spells beside it, and no file that the list spells another way.
-      expect(alikeFirst.get(alike)).not.toBe(alikeFirst.get(respelled));
-      // A full build matches directories by file identity, so it finds the manifest for both.
-      const full = signedBy(listedManifestsAmong(listedScopeManifests(files)), [alike, respelled]);
-      expect(full.get(respelled)).toBe(full.get(alike));
-      expect(full.get(alike)).toBe(alikeFirst.get(alike));
+      const withManifest = signed([manifest, ...decoys]);
+      expect(withManifest[0]).toBe(withManifest[1]);
+      expect(signed([manifest], [second, first])).toEqual(withManifest);
+      expect(signed(decoys)).toEqual(signed([]));
+      expect(signed(decoys)).not.toEqual(withManifest);
+      expect(signed([at("Nested/composer.json")])).not.toEqual(withManifest);
     } finally {
       resetFileIdentityCaseSensitivityForTests(caseInsensitive);
     }

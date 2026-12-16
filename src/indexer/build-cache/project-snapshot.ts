@@ -13,6 +13,7 @@ import { summarizeAnalysis } from "../../analysis-summary.js";
 import type { AnalysisSummary } from "../../analysis-summary.js";
 import {
   assertFilePathWithinRoot,
+  createPathContext,
   fileIdentityKey,
   isFilePathWithinRoot,
   normalizePath,
@@ -57,10 +58,14 @@ import {
   moduleSignatureEnvironment,
   moduleSignatureEnvironmentDigest,
   moduleSignatureMatchesScope,
-  updateScopeManifests,
   type ModuleSignatureEnvironment,
 } from "./module-signature.js";
-import { scopeManifestIdentityOf, type ScopeManifests } from "./scope-manifests.js";
+import {
+  createScopeInputs,
+  listIndexManifestFiles,
+  scopeManifestIdentityOf,
+  type ScopeInputs,
+} from "./scope-manifests.js";
 import { cacheRoot } from "./location.js";
 import { recordCacheCorruption } from "./reports.js";
 import type { ManifestFileEntry } from "./manifest.js";
@@ -1282,32 +1287,18 @@ function snapshotSignatureMatches(
 }
 
 /**
- * The key a listed file's module row has in the generation of the snapshot being written: the key an update computes
- * for the file at the signature the snapshot records (`moduleSignatureFor`), under the writing build's `environment`.
- * The snapshot's own listing and signatures (`entries`) stand in for an update's, and its scope manifests are found as
- * an update finds them (`updateScopeManifests`), so a list that spells a directory two ways gets the keys the update
- * wrote. A file whose signature records no content signature has no key.
+ * The module row key in the generation being written. Use the scope inputs that signed the build's modules, so the
+ * reader can match that key without reinterpreting the file list. A file with no content signature has no row key.
  */
 function snapshotRowKeyer(
-  projectRoot: string,
-  opts: BuildOptions | undefined,
-  entries: ReadonlyMap<string, SnapshotComparableSignature>,
+  scopeInputs: ScopeInputs,
   environment: ModuleSignatureEnvironment,
   reusedRowKey: ((file: string) => string | undefined) | undefined,
-  memberDirectoriesOf: ScopeManifests["memberDirectoriesOf"] | undefined,
 ): (file: string, signature: SnapshotFileSignature) => string | undefined {
-  const scopeManifests = updateScopeManifests({
-    projectRoot,
-    files: new Set(entries.keys()),
-    // path-identity: spelling -- A probing lookup reads a manifest's signature as the snapshot's listing spells it.
-    signatureOf: (file) => entries.get(file)?.cacheSig || undefined,
-    languageExtensions: opts?.languageExtensions,
-    memberDirectoriesOf,
-  });
   return (file, signature) => {
     const contentSignature = signature.gitSig ?? signature.cacheSig;
     if (contentSignature === undefined) return undefined;
-    const scopeIdentity = scopeManifests.identity(file);
+    const scopeIdentity = scopeInputs.identity(file);
     const reused = reusedRowKey?.(file);
     // A manifest can have new content while keeping its stat. Do not sign the old scope for a later load.
     if (reused !== undefined && moduleSignatureMatchesScope(reused, scopeIdentity)) return reused;
@@ -1330,15 +1321,24 @@ export async function writeProjectIndexSnapshot(
   options?: {
     resolverEnvironmentFingerprint?: string | null | undefined;
     reusedRowKey?: (file: string) => string | undefined;
-    memberDirectoriesOf?: ScopeManifests["memberDirectoriesOf"];
+    scopeInputs?: ScopeInputs;
   },
 ): Promise<void> {
   const rowEnvironment = moduleSignatureEnvironment(opts, options?.resolverEnvironmentFingerprint);
   const entries: NonNullable<ProjectIndex["manifestEntries"]> = index.manifestEntries ?? new Map();
+  const scopeInputs =
+    options?.scopeInputs ??
+    createScopeInputs({
+      paths: createPathContext(projectRoot),
+      listedManifests: () => listIndexManifestFiles(entries.keys()).scope,
+      // path-identity: spelling -- Look up the snapshot signature under the listed spelling.
+      signatureOf: (file) => entries.get(file)?.cacheSig || undefined,
+      languageExtensions: opts?.languageExtensions,
+    });
   const { keyed: fileSignatures, plain: sidecarFileSignatures } = serializeSnapshotFileSignatures(
     entries,
     projectRoot,
-    snapshotRowKeyer(projectRoot, opts, entries, rowEnvironment, options?.reusedRowKey, options?.memberDirectoriesOf),
+    snapshotRowKeyer(scopeInputs, rowEnvironment, options?.reusedRowKey),
   );
   const projectSnapshotIdentity = createProjectSnapshotIdentity(
     filesSignature,

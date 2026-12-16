@@ -1,0 +1,1 @@
+Sign scope rows with the same listed manifests in full builds, updates and project snapshots.

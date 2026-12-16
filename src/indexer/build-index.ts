@@ -167,19 +167,15 @@ import {
 import { readResolverEnvironment, updateResolverConfigScope } from "./build-cache/resolver-environment.js";
 import type { CargoManifestRead } from "../util/resolution/cargo-targets.js";
 import {
-  createScopeManifests,
+  createScopeInputs,
   differsOnlyInScopeManifests,
   isScopeManifest,
-  listedManifestsAmong,
-  listedScopeManifests,
+  listIndexManifestFiles,
+  type IndexManifestFiles,
   type ScopeManifestChange,
-  type ScopeManifests,
+  type ScopeInputs,
 } from "./build-cache/scope-manifests.js";
-import {
-  moduleSignatureEnvironment,
-  moduleSignatureFor,
-  updateScopeManifests,
-} from "./build-cache/module-signature.js";
+import { moduleSignatureEnvironment, moduleSignatureFor } from "./build-cache/module-signature.js";
 import { cacheRoot, repositoryAnchorMemoActive, runWithRepositoryAnchorMemo } from "./build-cache/location.js";
 import {
   type BuildOptions,
@@ -294,7 +290,7 @@ type IndexedFileBuildArgs = {
   cacheEnabled: boolean;
   resolverEnvironmentFingerprint?: string | null;
   /** The manifests governing each file, which its module signature records. */
-  scopeManifests?: ScopeManifests;
+  scopeManifests?: ScopeInputs;
   confinedRoot?: string;
   trustedSource?: string | undefined;
   /** Index JavaScript and TypeScript files through module records; without it every file is indexed as before them. */
@@ -1318,7 +1314,7 @@ async function moduleCacheSignatureForFile(
   sigInfo: FileSignature,
   opts?: BuildOptions,
   resolverEnvironmentFingerprint?: string | null,
-  scopeManifests?: ScopeManifests,
+  scopeManifests?: ScopeInputs,
 ): Promise<string> {
   return moduleSignatureFor(
     await contentSignatureForFile(file, sigInfo),
@@ -2688,7 +2684,8 @@ async function buildIndexFromFileListInProbeCache(
     .sort((left, right) => compareStrings(left, right));
   // A module signature records the manifests that govern its file, so they are signed before the first one. A build
   // without a cache computes no module signature.
-  const scopeManifestFiles = cacheEnabled ? listedScopeManifests(normalizedFiles) : [];
+  const listedManifests = cacheEnabled ? listIndexManifestFiles(normalizedFiles) : undefined;
+  const scopeManifestFiles = listedManifests?.scope ?? [];
   const fileSignatures = await prepareFileSignatures({
     projectRoot,
     files: [...sqlFiles, ...scopeManifestFiles],
@@ -2699,10 +2696,9 @@ async function buildIndexFromFileListInProbeCache(
     ...(confinedRoot ? { confinedRoot, trustedSources } : {}),
   });
   const sqlCorpusSig = sqlCorpusSignature(sqlFiles, fileSignatures);
-  const scopeManifests = createScopeManifests({
-    projectRoot,
-    // A lookup matches a listed manifest's directory by file identity and signs it under the spelling listed here.
-    listed: listedManifestsAmong(scopeManifestFiles),
+  const scopeManifests = createScopeInputs({
+    paths,
+    listedManifests: () => scopeManifestFiles,
     signatureOf: (file) => fileSignatures.get(file)?.cacheSig,
     languageExtensions: opts?.languageExtensions,
     ...(trustedSources
@@ -3344,7 +3340,7 @@ async function buildIndexFromFileListInProbeCache(
       fn: () =>
         collectWorkspaceManifestDependencyEdges(
           projectRoot,
-          normalizedFiles.filter((file) => path.basename(file) === "package.json"),
+          listedManifests?.workspace ?? normalizedFiles.filter((file) => path.basename(file) === "package.json"),
           opts?.discovery,
           opts?.logLevel,
         ),
@@ -3503,7 +3499,7 @@ async function buildIndexFromFileListInProbeCache(
           );
           return writeProjectIndexSnapshot(projectRoot, opts, index, filesSignature, unlistedPythonBindings, {
             resolverEnvironmentFingerprint,
-            memberDirectoriesOf: scopeManifests.memberDirectoriesOf,
+            scopeInputs: scopeManifests,
           });
         },
       });
@@ -4655,11 +4651,12 @@ async function buildProjectIndexIncrementalInProbeCache(
         signatureStrict: opts?.cacheStrict,
         concurrency: conc,
       });
-      // Signing probes the paths a manifest could have, as this update spells its files; deciding what a changed
-      // manifest governs lists the manifests among them. The project snapshot checks its rows with the same lookups.
-      const scopeManifests = updateScopeManifests({
-        projectRoot,
-        files: allFiles,
+      // Share the existing workspace-manifest pass with scope signing. An unchanged snapshot need not list either.
+      let listedManifests: IndexManifestFiles | undefined;
+      const getListedManifests = () => (listedManifests ??= listIndexManifestFiles(allFiles));
+      const scopeManifests = createScopeInputs({
+        paths,
+        listedManifests: () => getListedManifests().scope,
         signatureOf: (file) => fileSignatures.get(file)?.cacheSig,
         languageExtensions: opts?.languageExtensions,
       });
@@ -5230,7 +5227,7 @@ async function buildProjectIndexIncrementalInProbeCache(
         edgeSources.set(key, unprojectableEdgeSource(support));
       }
       const allFilesList = Array.from(allFiles);
-      const workspaceManifestFiles = allFilesList.filter((file) => path.basename(file) === "package.json");
+      const workspaceManifestFiles = getListedManifests().workspace;
       const workspaceManifestsChanged = [...changedFiles, ...deletedTrackedFiles].some(
         (file) => path.basename(file) === "package.json",
       );
@@ -5413,7 +5410,7 @@ async function buildProjectIndexIncrementalInProbeCache(
           const rowKeyOf = snapshotModules?.rowKeyOf;
           return writeProjectIndexSnapshot(projectRoot, opts, index, filesSignature, unlistedPythonBindings, {
             resolverEnvironmentFingerprint,
-            memberDirectoriesOf: scopeManifests.memberDirectoriesOf,
+            scopeInputs: scopeManifests,
             ...(rowKeyOf
               ? {
                   reusedRowKey: (file: string) => {
