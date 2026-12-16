@@ -20,11 +20,11 @@ import {
 import {
   assertFilePathWithinRoot,
   createRootPathMapper,
-  fileIdentityKey,
   isCanonicalRelativePath,
   isFilePathWithinRoot,
   normalizePath,
-  toProjectRelativePath,
+  type FileKey,
+  type PathContext,
 } from "../../util/paths.js";
 import { assertRealPathCandidateWithinRoot } from "../../util/confined-file.js";
 import { isFileSystemErrorCode, isMissingPathError } from "../../util/errors.js";
@@ -208,11 +208,12 @@ function manifestPathMaps(
 
 export function normalizeIndexedFileInputs(
   projectRoot: string,
+  paths: PathContext,
   files: readonly string[],
   label: string,
   realProjectRoot?: string,
 ): string[] {
-  const filesByIdentity = new Map<string, string>();
+  const filesByIdentity = new Map<FileKey, string>();
   for (const input of files) {
     if (!input) continue;
     let inputRoot = projectRoot;
@@ -221,23 +222,23 @@ export function normalizeIndexedFileInputs(
     }
     const file = assertFilePathWithinRoot(inputRoot, input, label);
     const relativeFile =
-      toProjectRelativePath(projectRoot, file) ??
-      (realProjectRoot ? toProjectRelativePath(realProjectRoot, file) : null);
+      paths.relative(file, projectRoot) ?? (realProjectRoot ? paths.relative(file, realProjectRoot) : null);
     let canonicalFile = file;
     if (relativeFile !== null) {
       canonicalFile = normalizePath(path.resolve(projectRoot, relativeFile));
     }
-    filesByIdentity.set(fileIdentityKey(canonicalFile), canonicalFile);
+    filesByIdentity.set(paths.fileKey(canonicalFile), canonicalFile);
   }
   return [...filesByIdentity.values()];
 }
 export async function normalizeIndexedFileInputsWithinRoot(
   projectRoot: string,
+  paths: PathContext,
   files: readonly string[],
   label: string,
 ): Promise<string[]> {
-  const realRoot = await fsp.realpath(projectRoot);
-  const normalized = normalizeIndexedFileInputs(projectRoot, files, label, realRoot);
+  const realRoot = await paths.physical(projectRoot);
+  const normalized = normalizeIndexedFileInputs(projectRoot, paths, files, label, realRoot);
   await Promise.all(
     normalized.map(async (file) => {
       try {

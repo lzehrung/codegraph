@@ -34,6 +34,11 @@ const sharedOperations = new Map([
   ["assertFilePathWithinRoot", "absolute"],
   ["toProjectRelativePath", "relative"],
   ["toProjectDisplayPath", "path"],
+  ["fileKey", "identity"],
+  ["logical", "absolute"],
+  ["physical", "absolute"],
+  ["resolvePhysicalPath", "absolute"],
+  ["relative", "relative"],
 ]);
 const cacheWrappers = new Map([
   ["lruMapGet", "src/util/lru-map.ts"],

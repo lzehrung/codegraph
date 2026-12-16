@@ -277,13 +277,6 @@
       "count": 2
     },
     {
-      "file": "src/indexer/build-cache/manifest.ts",
-      "kind": "file-system",
-      "site": "const realRoot = await fsp.realpath(projectRoot);",
-      "key": "none",
-      "reason": "Not read by a detailed-graph unit: index build, module cache, or snapshot code, which runs before any detailed graph build."
-    },
-    {
       "file": "src/indexer/build-cache/module-cache.ts",
       "kind": "file-system",
       "site": "const buffer = await fsp.readFile(file);",
@@ -518,13 +511,6 @@
       "file": "src/indexer/build-index.ts",
       "kind": "file-system",
       "site": ": await fsp.readFile(file, \"utf8\");",
-      "key": "none",
-      "reason": "Not read by a detailed-graph unit: index build, module cache, or snapshot code, which runs before any detailed graph build."
-    },
-    {
-      "file": "src/indexer/build-index.ts",
-      "kind": "file-system",
-      "site": "const confinedRoot = helperOpts?.confineReads ? await fsp.realpath(projectRoot) : undefined;",
       "key": "none",
       "reason": "Not read by a detailed-graph unit: index build, module cache, or snapshot code, which runs before any detailed graph build."
     },
