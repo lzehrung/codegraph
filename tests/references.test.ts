@@ -4438,7 +4438,7 @@ describe("Find References", () => {
       );
     });
 
-    it("keeps a C++ nested type and a shadowed namespace type partial only for the files with an unplaced qualifier", async () => {
+    it("keeps nested qualifiers partial and names the namespace type outside a local class's function", async () => {
       await withBatch3Fixture(
         "cg-cpp-qualifier-gaps-",
         {
@@ -4476,13 +4476,15 @@ describe("Find References", () => {
           const cases = [
             // The qualifier of `Inner::make` is no export and no lookup places it; `plain.cpp` never spells it.
             { target: inner, uses: [{ ...inner, nth: 2 }], coverage: "partial", affected: ["nested.cpp"] },
-            // `g` names the namespace type with a qualifier that lookup answers with the local `Widget`'s member.
-            // `legit.cpp` sees its local type in every use, so it adds no doubt.
+            // `g` and `h` see the namespace type. `f` and `legit.cpp` see their local types instead.
             {
               target: { file: "types.hpp", line: 3, token: "Widget" },
-              uses: [{ file: "shadow.cpp", line: 5, token: "Widget" }],
-              coverage: "partial",
-              affected: ["shadow.cpp"],
+              uses: [
+                { file: "shadow.cpp", line: 4, token: "Widget" },
+                { file: "shadow.cpp", line: 5, token: "Widget" },
+              ],
+              coverage: "complete",
+              affected: [],
             },
             {
               target: { file: "types.hpp", line: 4, token: "Gadget" },

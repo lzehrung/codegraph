@@ -22,9 +22,13 @@ import {
 import { phpTraitPropertyMayUseDefinition, provenClassifiedReceiverOmitsMember } from "./navigation-goto.js";
 import type { ParsedFileContext } from "./parse-context.js";
 import {
+  cppBlockUsingMayNameType,
+  cppClassUsingMayNameMember,
   cppClassOwnerPath,
   cppDeclaringScope,
   cppIncludesDeclareUnexportedType,
+  cppIsNamespaceDeclarationName,
+  cppNamespaceUseNeedsPositionedProof,
   cppQualifiedCalleeName,
   cppQualifierNamesVisibleExport,
   cppQualifierOwnerDeclaresType,
@@ -870,10 +874,13 @@ export async function collectVerifiedNamedNodeReferences(
   // Where names live in roles, a qualified constant read resolves at its last segment.
   const probesQualifiedConstants = !!policy.roleQualifiedImports;
   const skipsFunctionPointerFields = !!policy.functionPointerFields && expectedDef.kind === SymbolKind.Function;
+  const scopedMemberPath = policy.receiverResolution?.access?.scopedMemberType;
   const namesScopedType =
     expectedNameNode.type === "type_identifier" &&
     (expectedDef.kind === SymbolKind.Class || expectedDef.kind === SymbolKind.TypeAlias);
-  const scopedTypePath = namesScopedType ? policy.receiverResolution?.access?.scopedMemberType : undefined;
+  const namesScopedNamespace = !!scopedMemberPath && cppIsNamespaceDeclarationName(expectedNameNode);
+  const scopedTypePath = namesScopedType || namesScopedNamespace ? scopedMemberPath : undefined;
+  const cppCallableOwner = scopedMemberPath ? expectedDef.callable?.owner : undefined;
   let composesOwners: boolean | undefined;
   const phpExistingFunctionNames =
     phpCanonicalNames && expectedDef.kind === SymbolKind.Function
@@ -884,9 +891,12 @@ export async function collectVerifiedNamedNodeReferences(
     sameDef(definition, expectedDef, index.languageExtensions) ||
     equivalentDefinitions.some((equivalent) => sameDef(definition, equivalent, index.languageExtensions));
   const candidateFileKey = fileIdentityKey(fileId);
-  const scopedTypeModule = scopedTypePath ? index.byFile.get(candidateFileKey) : undefined;
+  const candidateModule = scopedTypePath || cppCallableOwner ? index.byFile.get(candidateFileKey) : undefined;
+  const scopedTypeModule = scopedTypePath ? candidateModule : undefined;
   const scopedTypeName = scopedTypeModule ? parsed.sup.normalizeIdentifier(symbolName) : undefined;
-  const sameScopedTypeFile = scopedTypeModule && candidateFileKey === fileIdentityKey(expectedDef.file);
+  const sameScopedDefinitionFile = scopedTypeModule && candidateFileKey === fileIdentityKey(expectedDef.file);
+  const sameScopedTypeFile = sameScopedDefinitionFile && namesScopedType;
+  const sameScopedNamespaceFile = sameScopedDefinitionFile && namesScopedNamespace;
   const equivalentDefinitionsInFile = equivalentDefinitions.filter(
     (equivalent) => fileIdentityKey(equivalent.file) === candidateFileKey,
   );
@@ -907,7 +917,7 @@ export async function collectVerifiedNamedNodeReferences(
   };
   let definitionVisible: boolean | undefined;
   const definitionVisibleHere = (): boolean => {
-    if (sameScopedTypeFile) return true;
+    if (sameScopedDefinitionFile) return true;
     if (definitionVisible === undefined) {
       const closure = importClosure(index, fileId);
       definitionVisible = [expectedDef, ...equivalentDefinitions].some((definition) =>
@@ -939,10 +949,9 @@ export async function collectVerifiedNamedNodeReferences(
     const owner = answer.status === "ok" ? answer.definition?.callable?.owner : undefined;
     return owner !== undefined && owner.includes("::") && owner !== targetPath;
   };
-  // A nested type is no export, so no qualified export name finds a qualifier that spells it. A function-body type of
-  // this name leaves a qualifier outside its body unplaced, since qualified member lookup can answer it with a member of
-  // that local type. Existing lookup places a qualifier on another type when the use sees a type or template parameter
-  // of that name, when the spelled path names another export, or when the call it qualifies lands in another class.
+  // No export names a nested type. A function-local type can also share an unplaced qualifier's spelling with a
+  // namespace type. An in-scope type or template parameter, another export, or a call proven to be in another
+  // class can rule the queried type out.
   const qualifierMayNameUnplacedType = async (
     module: ModuleIndex,
     node: SyntaxNodeLike,
@@ -984,6 +993,7 @@ export async function collectVerifiedNamedNodeReferences(
     scopedTypeModule && scopedTypeName !== undefined
       ? async (node: SyntaxNodeLike, typeScope?: SyntaxNodeLike): Promise<boolean> => {
           if (reportedScopedTypeGap || !definitionVisibleHere()) return false;
+          if (namesScopedNamespace && !typeScope) return false;
           reportedScopedTypeGap =
             cppTypeMayNameVisibleExport(
               index,
@@ -994,7 +1004,17 @@ export async function collectVerifiedNamedNodeReferences(
               matchesExpectedDefinition,
               typeScope,
             ) ||
-            (!!typeScope && (await qualifierMayNameUnplacedType(scopedTypeModule, node, typeScope)));
+            (namesScopedType &&
+              ((!!typeScope && (await qualifierMayNameUnplacedType(scopedTypeModule, node, typeScope))) ||
+                cppBlockUsingMayNameType(
+                  index,
+                  scopedTypeModule,
+                  node,
+                  parsed.source,
+                  scopedTypeName,
+                  matchesExpectedDefinition,
+                  typeScope,
+                )));
           return reportedScopedTypeGap;
         }
       : undefined;
@@ -1053,6 +1073,14 @@ export async function collectVerifiedNamedNodeReferences(
     const typePath = parent && parent.type === scopedTypePath ? parent : undefined;
     const typeScope = typePath && typePath.childForFieldName("scope")?.id === nameNode.id ? typePath : undefined;
     if ((typeScope || sameScopedTypeFile) && includeReference && !includeReference({ range })) continue;
+    if (sameScopedNamespaceFile && !cppNamespaceUseNeedsPositionedProof(nameNode)) {
+      // The lexical scan already kept proven first segments. An unplaced one can still
+      // name this namespace; retain the existing export doubt without a positioned lookup.
+      if (typeScope && onReceiverProofUnavailable && (await canNameScopedType?.(node, typeScope))) {
+        onReceiverProofUnavailable(fileId);
+      }
+      continue;
+    }
     const outerTypePath = typePath && scopedTypePath ? outerQualifiedTypePath(typePath, scopedTypePath) : undefined;
     let ownerMemberTypeUse = false;
     if (sameScopedTypeFile && scopedTypeModule) {
@@ -1086,6 +1114,18 @@ export async function collectVerifiedNamedNodeReferences(
     // A qualified constant read resolves at its last segment, the name PHP's namespace order decides.
     const probe = (probesQualifiedConstants ? phpQualifiedConstantProbe(node) : null) ?? range.start;
     const resolved = await resolveDefinition({ file: fileId, line: probe.line, column: probe.column }, parsed);
+    if (
+      cppCallableOwner &&
+      candidateModule &&
+      onReceiverProofUnavailable &&
+      cppClassUsingMayNameMember(candidateModule, node, parsed.source, cppCallableOwner)
+    ) {
+      const found = resolved.status === "ok" && resolved.definition;
+      if ((!found || !matchesExpectedDefinition(found)) && definitionVisibleHere()) {
+        onReceiverProofUnavailable(fileId);
+        continue;
+      }
+    }
     if (resolved.status === "ok" && resolved.definition) {
       // Positioned lookup can return the terminal symbol when the cursor is on its qualifier.
       // Accept a type qualifier only if goto proved the scope name itself, not the terminal.

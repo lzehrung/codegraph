@@ -10,7 +10,11 @@ import {
   isSwiftCrossFileHiddenSharedOwnerMember,
   isSwiftFileHiddenSharedOwnerMember,
 } from "../../indexer/declaration-visibility.js";
-import { resolveCppQualifiedMemberContainer } from "../../indexer/navigation-cpp.js";
+import {
+  cppLocalQualifiedMemberContainer,
+  cppQualifiedCalleeName,
+  resolveCppQualifiedMemberContainer,
+} from "../../indexer/navigation-cpp.js";
 import {
   cppQualifiedOwnerHasImplicitThis,
   csharpAliasAt,
@@ -1493,6 +1497,7 @@ export async function emitFunctionBodyEdges(
       access: ReceiverCallAccess;
       target: SymbolDef | null;
       ownerPath: string[];
+      localOwner?: SymbolDef;
     }> = [];
     const nestedFunctions = new Set(
       functionNodes
@@ -1675,7 +1680,7 @@ export async function emitFunctionBodyEdges(
       node: SyntaxNodeLike,
       access: ReceiverCallAccess,
       forcedMemberScope?: ReceiverMemberScope,
-      proof?: ReceiverBinding,
+      proof?: ReceiverBinding | { kind: "exact-owner"; definition: SymbolDef; memberScope: ReceiverMemberScope },
     ): void => {
       const memberName = invokedMemberName(context.sup, access.property, context.source);
       if (!memberName) return;
@@ -1706,8 +1711,11 @@ export async function emitFunctionBodyEdges(
       const argumentCount = supportsReceiverMemberOverloads(context.sup.id)
         ? getCallArgumentCount({ languageId: context.sup.id, source: context.source, call: node })
         : null;
-      if (binding.kind === "named-type") {
-        const typeDef = resolveNamedType(context, binding.typeName, binding.typeNode);
+      if (binding.kind === "named-type" || binding.kind === "exact-owner") {
+        const typeDef =
+          binding.kind === "exact-owner"
+            ? binding.definition
+            : resolveNamedType(context, binding.typeName, binding.typeNode);
         if (!typeDef) return;
         context.unit.addReceiverCall({
           callerId: fromId,
@@ -1953,6 +1961,32 @@ export async function emitFunctionBodyEdges(
         return;
       }
       if (!callee) return;
+      if (callee.type === context.scopePathType) {
+        // A nested C++ path's name field is another path, not the member token that receiverCallAccess needs.
+        const receiver = callee.childForFieldName("scope");
+        const property = receiver ? cppQualifiedCalleeName(callee) : null;
+        if (receiver && property) {
+          const ownerPath = cppQualifiedNameSegments(callee, context.source).slice(0, -1);
+          const localOwner = cppLocalQualifiedMemberContainer(
+            context.moduleEntry,
+            callee,
+            ownerPath,
+            context.scopeIndex,
+            context,
+          );
+          if (localOwner === null) return;
+          if (localOwner) {
+            qualifiedCppCalls.push({
+              node,
+              access: { accessNode: callee, receiver, property },
+              target: null,
+              ownerPath,
+              localOwner,
+            });
+            return;
+          }
+        }
+      }
       // A name whose lookup waits on an async member step (implicit `this`/`self`, C++ out-of-line
       // owners, included C/C++ declarations) settles after the walk exactly as navigation does.
       const phpNamespaceCall = roleQualifiedImports && isPhpQualifiedReferenceNode(callee);
@@ -2046,14 +2080,26 @@ export async function emitFunctionBodyEdges(
       recordDefEdge(context, fromId, target, "uses");
     }
     for (const call of qualifiedCppCalls) {
-      const owner = call.ownerPath.length
-        ? await resolveCppQualifiedMemberContainer(
-            context.index,
-            context.moduleEntry,
-            call.ownerPath,
-            context.loadParsedFile,
-          )
-        : null;
+      const localOwner =
+        call.localOwner ??
+        cppLocalQualifiedMemberContainer(
+          context.moduleEntry,
+          call.access.accessNode,
+          call.ownerPath,
+          context.scopeIndex,
+          context,
+        );
+      if (localOwner === null) continue;
+      const owner =
+        localOwner ??
+        (call.ownerPath.length
+          ? await resolveCppQualifiedMemberContainer(
+              context.index,
+              context.moduleEntry,
+              call.ownerPath,
+              context.loadParsedFile,
+            )
+          : null);
       if (!owner) {
         // A namespace (or no) qualifier names the free function directly.
         if (call.target) recordDefEdge(context, fromId, call.target, "calls", call.access.property);
@@ -2067,11 +2113,19 @@ export async function emitFunctionBodyEdges(
         context.sup,
         owner,
       );
-      if (implicitThis && call.target) {
+      if (implicitThis && call.target && !localOwner) {
         recordDefEdge(context, fromId, call.target, "calls", call.access.property);
       } else {
         // Without an implicit `this` of the owner, `Owner::member()` can only name a static member.
-        recordReceiverCall(call.node, call.access, implicitThis ? "any" : "static");
+        const memberScope = implicitThis ? "any" : "static";
+        // A positioned local owner already proves the container. The same path can name a different
+        // file-wide type, so do not ask the unpositioned receiver lookup to select it again.
+        recordReceiverCall(
+          call.node,
+          call.access,
+          memberScope,
+          localOwner ? { kind: "exact-owner", definition: localOwner, memberScope } : undefined,
+        );
       }
     }
   }

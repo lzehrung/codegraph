@@ -2665,8 +2665,7 @@ it("keeps unproven C++ type re-exports and qualifiers unsafe and renames proven 
         ),
       },
       target: at("types.hpp", 1),
-      uses: [at("use.cpp", 5)],
-      coverage: "partial",
+      uses: [at("use.cpp", 4), at("use.cpp", 5)],
     },
     {
       name: "local-type-seen-by-every-use",

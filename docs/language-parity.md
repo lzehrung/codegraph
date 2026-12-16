@@ -353,6 +353,7 @@ See the generated [fixture test matrix](./benchmarks/fixture-snapshot.md) for pe
 
 - C has no methods on types, so a struct function-pointer call emits no receiver edge. It is the one source language outside `receiverAwareLanguages`.
 - Struct, union, and enum tags are a separate namespace from typedefs and ordinary names; a block-scope forward tag can hide an outer tag.
+- A tag defined inside another struct in a parameter list is not reliably scoped. `previewRename` can miss or conflate uses of that tag and a same-named outer tag.
 - An unresolved intermediate include does not hide a separately resolved declaration from another included header.
 - An include of a header with an extension no C or C++ language claims (`#include "x.h++"`) names a file the index never lists, so a warm build does not re-resolve the include when that file is added or restored; a cold build resolves it. The same holds for any import of an unindexed file.
 - A C or C++ definition still has a `uses` edge to its own header prototype and to a same-named imported symbol, because the C-family declaration-name hook also drives scope construction.
@@ -361,15 +362,16 @@ See the generated [fixture test matrix](./benchmarks/fixture-snapshot.md) for pe
 
 - Exports use qualified names (`tools::run`); namespace-level `using` and inline namespaces add aliases, function-local `using` does not.
 - `findReferences` and `previewRename` include proven type names in `using N::T;`, `using Alias = N::T;`, and `typedef N::T Alias;`. They follow same-spelled uses such as `aliases::T` when the existing lookup proves the target, but do not rename the distinct `Alias` name or its uses.
-- Proven type qualifiers such as `T` in `T::member` are references to the type, not to the member. Unproven qualifiers can make `findReferences` partial and `previewRename` unsafe when the type is visible without a directive.
+- Proven qualifiers such as `T` in `T::member` are references to the type, not to the member. If lookup does not place a namespace segment in `outer::inner::member` or `using namespace outer::inner`, or a type that a block `using namespace` can supply, `findReferences` reports `partial` and `previewRename` is unsafe.
+- `findReferences` can miss an unqualified function or variable made visible only by a block `using namespace`, or an unplaced namespace name at the end of a using-directive. `previewRename` can still mark the incomplete edits safe.
 - C++ type alias chains are not followed. A file reached only through an indirect include can leave `findReferences` partial and `previewRename` unsafe if it may mention the type, even without an alias. Unproven type uses in reopened namespaces can also leave coverage partial.
 - Templates, forward declarations, macro-generated aliases, and class-scope `using` can also leave type renames unsafe when the declaration cannot be proven at every site.
 - `previewRename` reports C++ class renames as unsafe when the class declares a constructor or destructor; the preview does not edit those callable names.
-- `previewRename` can miss class-scope callable using-declarations such as `using Base::f;`.
-- `previewRename` can miss an out-of-line type qualifier visible only through `using namespace`.
+- A class-scope using-declaration such as `using Base::f;` can leave the member's `findReferences` partial and `previewRename` unsafe when lookup cannot prove the member at the declaration.
+- A type qualifier on an out-of-line definition that is visible only through a file-scope `using namespace` can still be missing from `previewRename`.
 - `goToDefinition` does not place a qualifier that spells a nested type, such as `Inner` in `N::Outer::Inner::member`. Each file that sees the type and spells it so makes `findReferences` `partial` and `previewRename` unsafe, an out-of-line member definition included. A qualifier that existing lookup places on another type stays out: a type or template parameter of that name that the use sees, a path that names another indexed export, an owner that declares its own member of that name (`noise::Other::Mode::Fast`), or a call that lands in a class with another qualified path (`noise::Other::Inner::make()`). A bare name inside a class body or an out-of-line member function can reach an inherited member type, so it stays unproven.
-- `previewRename` can miss type names in macro bodies or expansions.
-- A type declared in a function body is not exported, and its members take the bare class name as owner. When a file or an included header declares one with the name of a namespace type, a qualifier outside that function can resolve to such a member (`Widget::weight()` beside `using namespace`). Each file with such a qualifier makes `findReferences` of the namespace type `partial` and `previewRename` unsafe. A use inside the function sees the local type and stays proven. A qualifier that names another export (`noise::Widget::unrelated()` for a namespace `noise::Widget`) or sees a template parameter of that name is no use of the type.
+- `goToDefinition` does not look inside macro replacement lists. `previewRename` can miss namespace or type names in the list or its expansion.
+- A type declared inside a function is not exported and cannot supply qualified member targets outside its lexical scope, even when the declaration is in an included header. `goToDefinition` can still resolve a visible namespace type when an unrelated function declares a local class of the same name.
 - A bare name that is not visible gives no result, reference, or edge.
 - Typedefs through pointer, array, and function declarators are indexed; pointer-to-member typedefs and macro-expanded typedef uses are not.
 - Declarations inside include guards, namespaces, and templates are exported; `static` and function-body declarations are not.

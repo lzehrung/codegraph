@@ -1,0 +1,1 @@
+Keep function-local C++ class owners out of qualified lookups outside their lexical scope.

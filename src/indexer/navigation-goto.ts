@@ -164,7 +164,11 @@ import {
 } from "./ambiguous-resolution.js";
 import { fileBindingIsUnshadowed, type Binding, type ScopeIndex } from "./scope.js";
 import { scopeNodesFor } from "./scope-nodes.js";
-import { resolveCppQualifiedMemberContainer, cppFunctionHasImplicitThis } from "./navigation-cpp.js";
+import {
+  cppFunctionHasImplicitThis,
+  cppLocalQualifiedMemberContainer,
+  resolveCppQualifiedMemberContainer,
+} from "./navigation-cpp.js";
 import { okGoToResult } from "./navigation-provenance.js";
 import {
   findPhpImportAlias,
@@ -2383,7 +2387,9 @@ export async function resolveMemberAccessDefinition(params: {
       if (outermost.parent?.type === "function_declarator") return null;
       const qualified = cppQualifiedNameSegments(outermost, source);
       const ownerPath = qualified.slice(0, -1);
-      const owner = await resolveCppQualifiedMemberContainer(index, mod, ownerPath);
+      const localOwner = cppLocalQualifiedMemberContainer(mod, outermost, ownerPath, ensureScopeIndex(), params);
+      if (localOwner === null) return { status: "not_found", reason: "No matching C++ local member owner" };
+      const owner = localOwner ?? (await resolveCppQualifiedMemberContainer(index, mod, ownerPath));
       if (owner) {
         const knownArgumentCount =
           getCallArgumentCount({ languageId: sup.id, source, call: memberNode.parent ?? memberNode }) ?? undefined;

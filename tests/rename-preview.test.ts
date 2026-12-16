@@ -3497,11 +3497,12 @@ describe("rename preview", () => {
         "use.cpp": '#include "types.hpp"\nint target = toolkit::Widget::Inner::make();\n',
       },
       target: { file: "types.hpp", line: 1, token: "Inner" },
+      safe: false,
       // The lexical use inside the class body is proven; the qualifier in `use.cpp` is not, and the decoy stays out.
       proven: [{ file: "types.hpp", line: 1, token: "Inner", nth: 2 }],
     },
     {
-      form: "a namespace type that a function-local type of the same name hides from another function's qualifier",
+      form: "a namespace type beside a function-local type of the same name",
       sources: {
         "types.hpp": [
           "namespace toolkit { struct Widget { static int weight(); }; }",
@@ -3519,10 +3520,14 @@ describe("rename preview", () => {
         ].join("\n"),
       },
       target: { file: "types.hpp", line: 1, token: "Widget" },
-      // `h` names the namespace type through a bare type use that lookup proves; `f` sees the local type; `k` is the decoy.
-      proven: [{ file: "use.cpp", line: 5, token: "Widget" }],
+      safe: true,
+      // `g` and `h` name the namespace type; `f` sees the local type; `k` sees the decoy.
+      proven: [
+        { file: "use.cpp", line: 4, token: "Widget" },
+        { file: "use.cpp", line: 5, token: "Widget" },
+      ],
     },
-  ])("keeps a C++ rename of $form unsafe and edits only the proven sites", async ({ sources, target, proven }) => {
+  ])("edits only the proven C++ rename sites for $form", async ({ sources, target, proven, safe }) => {
     await withBatch3Fixture("cg-cpp-qualifier-gap-rename-", sources, async (fixture) => {
       const snapshot = await coldSnapshot(fixture.root);
       const hit = await navigationModule.goToDefinition(snapshot.index, {
@@ -3535,8 +3540,8 @@ describe("rename preview", () => {
         handle: symbolId(hit.definition),
         newName: `Renamed${target.token}`,
       });
-      expect(rename.safe).toBe(false);
-      expect(rename.unsafeSites.map(({ reason }) => reason)).toContain("unresolved_reference");
+      expect(rename.safe).toBe(safe);
+      if (!safe) expect(rename.unsafeSites.map(({ reason }) => reason)).toContain("unresolved_reference");
       const sites = [target, ...proven].map((site) => {
         const { line, column } = placeOf(sources, site);
         return [site.file, line, column];
