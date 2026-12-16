@@ -255,7 +255,7 @@ jobs:
         shell: bash
         run: |
           docker run --rm --volume "$PWD:/work:ro" --workdir /work \
-            node:24.10.0-bookworm-slim@sha256:b8d2197aff9129d16c801a3e3e1b2a873c4946480f5a310f38056df2268c38d9 sh -ec '
+            mirror.gcr.io/library/node:24.10.0-bookworm-slim@sha256:b8d2197aff9129d16c801a3e3e1b2a873c4946480f5a310f38056df2268c38d9 sh -ec '
               apt-get update && apt-get install -y --no-install-recommends qemu-user=1:7.2+dfsg-7+deb12u18+b3
               qemu-x86_64 -cpu SandyBridge /usr/local/bin/node \
                 scripts/native-cpu-smoke.cjs packages/codegraph-native/index.linux-x64-gnu.node'

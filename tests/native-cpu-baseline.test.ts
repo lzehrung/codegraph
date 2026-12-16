@@ -315,7 +315,8 @@ describe("native x86-64 CPU baseline guard", () => {
 
   it("pins the PR CPU smoke image and QEMU binary version and exercises the HCL scanner", () => {
     const workflow = fs.readFileSync(".github/workflows/on-demand-ci.yml", "utf8");
-    expect(workflow).toMatch(/node:24\.10\.0-bookworm-slim@sha256:[\da-f]{64}/u);
+    // Docker Hub mirror on Google Container Registry: hosted runners can fail anonymous Docker Hub pulls.
+    expect(workflow).toMatch(/mirror\.gcr\.io\/library\/node:24\.10\.0-bookworm-slim@sha256:[\da-f]{64}/u);
     expect(workflow).toContain("qemu-user=1:7.2+dfsg-7+deb12u18+b3");
     const smoke = fs.readFileSync("scripts/native-cpu-smoke.cjs", "utf8");
     expect(smoke).toContain('"terraform"');
