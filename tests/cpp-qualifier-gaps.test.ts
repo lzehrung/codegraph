@@ -2,7 +2,7 @@ import fsp from "node:fs/promises";
 import path from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
 import type { AgentProjectSnapshot } from "../src/agent/session.js";
-import { buildProjectIndexIncremental } from "../src/index.js";
+import { buildProjectIndexIncremental, findReferences, goToDefinition } from "../src/index.js";
 import { clearMemoryCache, closeDiskCacheDatabase } from "../src/indexer/build-cache.js";
 import type { BuildOptions } from "../src/indexer/types.js";
 import { UNDOUBTED, coverageAt } from "./helpers/cpp-ambiguous-module.js";
@@ -11,6 +11,8 @@ import {
   WARM_BUILDS,
   coldSnapshot,
   probeAnswers,
+  requestAt,
+  siteOf,
   snapshotOf,
   warmMatchingCold,
   writeFiles,
@@ -41,9 +43,8 @@ const safe = (...sites: string[]) => ({ safe: true, sites });
 const unsafe = (...sites: string[]) => ({ safe: false, sites });
 
 /**
- * `toolkit::Widget` is visible through `using namespace toolkit;`. A function-local `Widget` with a static `weight` makes
- * lookup of `Widget::weight()` in another function answer with the local member, which says nothing about the namespace
- * type. `only_shadow.cpp` sees its local type in every use, so it never doubts the namespace type.
+ * `toolkit::Widget` is visible through `using namespace toolkit;`. Only the function that declares its own
+ * `Widget` sees that local class; `Widget::weight()` in another function still spells the namespace type.
  */
 const SHADOW_TYPES = [
   "#pragma once",
@@ -107,13 +108,12 @@ const SHADOW: Sequence = {
       change: async (root) => await writeFiles(root, { "shadowed.cpp": SHADOW_LOCAL }),
       declarations: [WIDGET, GADGET],
       expected: {
-        // The qualifier in `g` is unplaced, so only the sites that lookup proves stay, and the unrelated type is untouched.
         references: [
-          partial("plain.cpp:3:9", "plain.cpp:4:1", "shadowed.cpp:5:11", "types.hpp:3:8"),
+          complete("plain.cpp:3:9", "plain.cpp:4:1", "shadowed.cpp:4:18", "shadowed.cpp:5:11", "types.hpp:3:8"),
           complete("shadowed.cpp:6:18", "types.hpp:4:8"),
         ],
         renames: [
-          unsafe("plain.cpp:3:9", "plain.cpp:4:1", "shadowed.cpp:5:11", "types.hpp:3:8"),
+          safe("plain.cpp:3:9", "plain.cpp:4:1", "shadowed.cpp:4:18", "shadowed.cpp:5:11", "types.hpp:3:8"),
           safe("shadowed.cpp:6:18", "types.hpp:4:8"),
         ],
       },
@@ -282,8 +282,8 @@ const UNRELATED_OWNER: Sequence = {
 };
 
 /**
- * `noise::Widget` is a namespace, so the call through it names no `toolkit::Widget` even while a local `Widget` in an
- * included header makes every other bare qualifier doubtful. `unplaced.cpp` has such a qualifier.
+ * `noise::Widget` is a namespace, so the call through it names no `toolkit::Widget`. The function-local type in
+ * the included header also stays separate from the namespace type named through a using directive.
  */
 const WIDGET_TYPE = { file: "types.hpp", line: 3, token: "Widget" };
 const HEADER_LOCAL_WIDGET = { file: "helper.hpp", line: 2, token: "Widget" };
@@ -339,7 +339,10 @@ const UNRELATED_NAMESPACE: Sequence = {
           ].join("\n"),
         }),
       declarations: [WIDGET_TYPE],
-      expected: { references: [partial(...WIDGET_SITES)], renames: [unsafe(...WIDGET_SITES)] },
+      expected: {
+        references: [complete("types.hpp:3:8", "unplaced.cpp:4:18", "use.cpp:4:11")],
+        renames: [safe("types.hpp:3:8", "unplaced.cpp:4:18", "use.cpp:4:11")],
+      },
     },
     {
       name: "that file is deleted",
@@ -414,15 +417,15 @@ describe.each([
 });
 
 describe("the files that make a C++ type qualifier unproven", () => {
-  it("names the one file whose function-local type leaves a qualifier outside its body unplaced", async () => {
+  it("does not count a function-local class's qualifier as a use of the namespace type", async () => {
     const root = await roots.create("cg-cpp-local-shadow-files-");
     await writeFiles(root, { ...SHADOW_FILES, "shadowed.cpp": SHADOW_LOCAL });
     const snapshot = await coldSnapshot(root);
-    // `only_shadow.cpp` and `plain.cpp` hold no unplaced qualifier, so neither doubts the type.
-    expect(await coverageAt(root, snapshot, WIDGET)).toEqual({
-      state: "partial",
-      reasons: ["strategy_unavailable"],
-      affected: ["shadowed.cpp"],
+    expect(await answersOf(root, snapshot, [WIDGET])).toEqual({
+      references: [
+        complete("plain.cpp:3:9", "plain.cpp:4:1", "shadowed.cpp:4:18", "shadowed.cpp:5:11", "types.hpp:3:8"),
+      ],
+      renames: [safe("plain.cpp:3:9", "plain.cpp:4:1", "shadowed.cpp:4:18", "shadowed.cpp:5:11", "types.hpp:3:8")],
     });
     expect(await coverageAt(root, snapshot, GADGET)).toEqual(UNDOUBTED);
   });
@@ -442,7 +445,7 @@ describe("the files that make a C++ type qualifier unproven", () => {
     });
   });
 
-  it("covers a local type that a block, a lambda, a member function, or an included header declares", async () => {
+  it("does not leak local types out of blocks, lambdas, member functions, or included headers", async () => {
     const body = "{ struct Widget { static int weight() { return 0; } }; return Widget::weight(); }";
     const forms: Record<string, Record<string, string>> = {
       block: {
@@ -486,14 +489,28 @@ describe("the files that make a C++ type qualifier unproven", () => {
       const root = await roots.create("cg-cpp-local-shadow-forms-");
       await writeFiles(root, { "types.hpp": SHADOW_TYPES, ...files });
       const snapshot = await coldSnapshot(root);
-      expect(await coverageAt(root, snapshot, WIDGET), name).toEqual({
-        state: "partial",
-        reasons: ["strategy_unavailable"],
-        affected: ["use.cpp"],
-      });
+      if (name === "included header") {
+        // This file only sees the namespace type through the header's own include.
+        expect(await coverageAt(root, snapshot, WIDGET), name).toEqual({
+          state: "partial",
+          reasons: ["strategy_unavailable"],
+          affected: ["use.cpp"],
+        });
+        expect(await answersOf(root, snapshot, [WIDGET]), name).toEqual({
+          references: [partial("types.hpp:3:8")],
+          renames: [unsafe("types.hpp:3:8")],
+        });
+        continue;
+      }
+      let line = 4;
+      if (name === "block") line = 3;
+      if (name === "member function") line = 5;
+      const occurrence = name === "block" ? 3 : 1;
+      const { column } = await requestAt(root, { file: "use.cpp", line, token: "Widget", occurrence });
+      expect(await coverageAt(root, snapshot, WIDGET), name).toEqual(UNDOUBTED);
       expect(await answersOf(root, snapshot, [WIDGET]), name).toEqual({
-        references: [partial("types.hpp:3:8")],
-        renames: [unsafe("types.hpp:3:8")],
+        references: [complete("types.hpp:3:8", `use.cpp:${line}:${column}`)],
+        renames: [safe("types.hpp:3:8", `use.cpp:${line}:${column}`)],
       });
     }
   });
@@ -868,5 +885,443 @@ describe("the files that make a C++ type qualifier unproven", () => {
     const { references, renames } = await answersOf(root, snapshot, [target]);
     expect(references).toEqual([complete("use.c:3:22", "widget.h:2:8")]);
     expect(renames).toMatchObject([{ sites: ["use.c:3:22", "widget.h:2:8"] }]);
+  });
+});
+
+describe("C-family qualifiers with same-named decoys", () => {
+  it("does not report a namespace reopening as an unproved reference to itself", async () => {
+    const root = await roots.create("cg-cpp-namespace-definition-only-");
+    await writeFiles(root, {
+      "a.hpp": "namespace api { struct A; }\n",
+      "b.hpp": "namespace api { struct B; }\n",
+      "main.hpp": '#include "a.hpp"\n#include "b.hpp"\nnamespace api { struct C; }\n',
+    });
+    const snapshot = await coldSnapshot(root);
+    const target = { file: "main.hpp", line: 3, token: "api" };
+    expect(await coverageAt(root, snapshot, target)).toEqual(UNDOUBTED);
+    expect(await answersOf(root, snapshot, [target])).toEqual({
+      references: [complete("main.hpp:3:11")],
+      renames: [safe("main.hpp:3:11")],
+    });
+  });
+
+  it("does not call an incomplete namespace rename safe when a longer qualifier spells the namespace", async () => {
+    const root = await roots.create("cg-cpp-namespace-segments-");
+    await writeFiles(root, {
+      "types.hpp": [
+        "#pragma once",
+        "namespace outer { namespace inner { struct Widget { static int weight() { return 1; } }; } }",
+        "namespace noise { namespace inner {} }",
+        "",
+      ].join("\n"),
+      "use.cpp": [
+        '#include "types.hpp"',
+        "using namespace outer::inner;",
+        "int f() { return outer::inner::Widget::weight(); }",
+        "",
+      ].join("\n"),
+      "proven.cpp": '#include "types.hpp"\nusing namespace outer;\n',
+      "decoy.cpp": '#include "types.hpp"\nvoid f() { using namespace noise::inner; }\n',
+    });
+    const snapshot = await coldSnapshot(root);
+    const outer = { file: "types.hpp", line: 2, token: "outer" };
+    const inner = { file: "types.hpp", line: 2, token: "inner" };
+    const decoy = { file: "types.hpp", line: 3, token: "inner" };
+    const gap = { state: "partial", reasons: ["strategy_unavailable"], affected: ["use.cpp"] };
+    expect(await coverageAt(root, snapshot, outer)).toEqual(gap);
+    expect(await coverageAt(root, snapshot, inner)).toEqual(gap);
+    expect(await coverageAt(root, snapshot, decoy)).toEqual(UNDOUBTED);
+    expect(await answersOf(root, snapshot, [outer, inner, decoy])).toEqual({
+      references: [
+        partial("proven.cpp:2:17", "types.hpp:2:11"),
+        partial("types.hpp:2:29", "use.cpp:2:24"),
+        complete("decoy.cpp:2:35", "types.hpp:3:29"),
+      ],
+      renames: [
+        unsafe("proven.cpp:2:17", "types.hpp:2:11"),
+        unsafe("types.hpp:2:29", "use.cpp:2:24"),
+        safe("decoy.cpp:2:35", "types.hpp:3:29"),
+      ],
+    });
+  });
+
+  it("marks the type and the unplaced namespace prefix in a block using directive, not a sibling namespace's type", async () => {
+    const root = await roots.create("cg-cpp-block-using-qualifiers-");
+    await writeFiles(root, {
+      "types.hpp": [
+        "#pragma once",
+        "namespace outer { namespace inner { struct Widget { static int weight() { return 1; } }; } }",
+        "namespace noise { namespace inner { struct Widget {}; } }",
+        "",
+      ].join("\n"),
+      "use.cpp": [
+        '#include "types.hpp"',
+        "int f() { using namespace outer::inner; Widget w; return Widget::weight() + sizeof(w); }",
+        "noise::inner::Widget other;",
+        "",
+      ].join("\n"),
+    });
+    const snapshot = await coldSnapshot(root);
+    const outer = { file: "types.hpp", line: 2, token: "outer" };
+    const widget = { file: "types.hpp", line: 2, token: "Widget" };
+    const decoy = { file: "types.hpp", line: 3, token: "Widget" };
+    const gap = { state: "partial", reasons: ["strategy_unavailable"], affected: ["use.cpp"] };
+    expect(await coverageAt(root, snapshot, outer)).toEqual(gap);
+    expect(await coverageAt(root, snapshot, widget)).toEqual(gap);
+    expect(await coverageAt(root, snapshot, decoy)).toEqual(UNDOUBTED);
+    expect(await answersOf(root, snapshot, [outer, widget, decoy])).toEqual({
+      references: [partial("types.hpp:2:11"), partial("types.hpp:2:44"), complete("types.hpp:3:44", "use.cpp:3:15")],
+      renames: [unsafe("types.hpp:2:11"), unsafe("types.hpp:2:44"), safe("types.hpp:3:44", "use.cpp:3:15")],
+    });
+  });
+
+  it.each([
+    {
+      form: "a relative namespace",
+      symbol: "Widget",
+      use: "namespace outer { int f() { using namespace inner; Widget w; return sizeof(w); } }",
+    },
+    {
+      form: "an explicitly global namespace",
+      symbol: "Widget",
+      use: "namespace noise { int f() { using namespace ::outer::inner; Widget w; return sizeof(w); } }",
+    },
+    {
+      form: "a type used only as a qualifier",
+      symbol: "Widget",
+      use: "int f() { using namespace outer::inner; return Widget::weight(); }",
+    },
+    {
+      form: "a template type",
+      symbol: "Box",
+      use: "int f() { using namespace outer::inner; Box<int> b; return sizeof(b); }",
+    },
+    {
+      form: "a directive in a sibling function",
+      symbol: "Widget",
+      use: [
+        "int f() { using namespace outer::inner; return 0; }",
+        "int g() { using namespace noise::outer::inner; Widget w; return sizeof(w); }",
+      ].join("\n"),
+      decoyUsed: true,
+    },
+  ])("limits block using-directive coverage for $form", async ({ symbol, use, decoyUsed }) => {
+    const root = await roots.create("cg-cpp-block-using-forms-");
+    const declaration = `struct ${symbol} { static int weight() { return 1; } };`;
+    const type = symbol === "Box" ? `template <class T> ${declaration}` : declaration;
+    await writeFiles(root, {
+      "types.hpp": [
+        "#pragma once",
+        `namespace outer { namespace inner { ${type} } }`,
+        `namespace noise { namespace outer { namespace inner { ${type} } } }`,
+        "",
+      ].join("\n"),
+      "use.cpp": `#include "types.hpp"\n${use}\n`,
+    });
+    const snapshot = await coldSnapshot(root);
+    const target = { file: "types.hpp", line: 2, token: symbol };
+    const decoy = { ...target, line: 3 };
+    const affected = decoyUsed ? decoy : target;
+    const excluded = decoyUsed ? target : decoy;
+    const affectedPosition = await requestAt(root, affected);
+    const excludedPosition = await requestAt(root, excluded);
+    const affectedSite = `types.hpp:${affected.line}:${affectedPosition.column}`;
+    const excludedSite = `types.hpp:${excluded.line}:${excludedPosition.column}`;
+    expect(await coverageAt(root, snapshot, affected)).toEqual({
+      state: "partial",
+      reasons: ["strategy_unavailable"],
+      affected: ["use.cpp"],
+    });
+    expect(await coverageAt(root, snapshot, excluded)).toEqual(UNDOUBTED);
+    expect(await answersOf(root, snapshot, [affected, excluded])).toEqual({
+      references: [partial(affectedSite), complete(excludedSite)],
+      renames: [unsafe(affectedSite), safe(excludedSite)],
+    });
+  });
+
+  it("does not omit a class-scope using declaration when deciding whether its base member can be renamed", async () => {
+    const root = await roots.create("cg-cpp-class-using-qualifiers-");
+    await writeFiles(root, {
+      "types.hpp": [
+        "#pragma once",
+        '#include "decoy.hpp"',
+        "namespace lib {",
+        "struct Base { Base(int) {} void f() {} };",
+        "struct Derived : Base { using Base::Base; using Base::f; };",
+        "}",
+        "",
+      ].join("\n"),
+      "use.cpp": '#include "types.hpp"\nlib::Derived d(1);\nvoid g() { d.f(); noise::Base n; n.f(); }\n',
+      "decoy.hpp": "#pragma once\nnamespace noise { struct Base { void f() {} }; }\n",
+    });
+    const snapshot = await coldSnapshot(root);
+    const target = { file: "types.hpp", line: 4, token: "f" };
+    const decoy = { file: "decoy.hpp", line: 2, token: "f" };
+    expect(await coverageAt(root, snapshot, target)).toEqual({
+      state: "partial",
+      reasons: ["strategy_unavailable"],
+      affected: ["types.hpp"],
+    });
+    expect(await coverageAt(root, snapshot, decoy)).toEqual(UNDOUBTED);
+    expect(await answersOf(root, snapshot, [target, decoy])).toEqual({
+      references: [partial("types.hpp:4:33", "use.cpp:3:14"), complete("decoy.hpp:2:38", "use.cpp:3:36")],
+      renames: [unsafe("types.hpp:4:33", "use.cpp:3:14"), safe("decoy.hpp:2:38", "use.cpp:3:36")],
+    });
+  });
+
+  it.each(["same file", "included header"])(
+    "does not let a local class bind another function's qualifier (%s)",
+    async (placement) => {
+      const root = await roots.create("cg-cpp-qualified-local-scope-");
+      const local =
+        "inline int local() { struct Widget { static int weight() { return 2; } }; return Widget::weight(); }";
+      const inHeader = placement === "included header";
+      const localFile = inHeader ? "local.hpp" : "use.cpp";
+      await writeFiles(root, {
+        "types.hpp": "#pragma once\nnamespace toolkit { struct Widget { static int weight() { return 1; } }; }\n",
+        ...(inHeader ? { "local.hpp": `${local}\n` } : {}),
+        "use.cpp": [
+          '#include "types.hpp"',
+          inHeader ? '#include "local.hpp"' : local,
+          "using namespace toolkit;",
+          "int outside() { return Widget::weight(); }",
+          "",
+        ].join("\n"),
+      });
+      const snapshot = await coldSnapshot(root);
+      const localLine = inHeader ? 1 : 2;
+      const outside = { file: "use.cpp", line: 4 };
+      const answers = await probeAnswers(root, snapshot, {
+        uses: [
+          { ...outside, token: "Widget" },
+          { ...outside, token: "weight" },
+          { file: localFile, line: localLine, token: "Widget", occurrence: 2 },
+          { file: localFile, line: localLine, token: "weight", occurrence: 2 },
+        ],
+        declarations: [{ file: "types.hpp", line: 2, token: "Widget" }],
+        rename: true,
+        newName: "Renamed",
+      });
+      expect(answers.gotos).toEqual([
+        "types.hpp:2:28",
+        "not_found",
+        `${localFile}:${localLine}:29`,
+        `${localFile}:${localLine}:49`,
+      ]);
+      expect(answers.calls).toEqual([`${localFile}:local -> ${localFile}:weight @${localFile}:${localLine}:90`]);
+      expect(answers.references).toEqual([complete("types.hpp:2:28", "use.cpp:4:24")]);
+      expect(answers.renames).toEqual([safe("types.hpp:2:28", "use.cpp:4:24")]);
+    },
+  );
+
+  it.each([
+    { outside: "Widget", use: "use.cpp:3:26", edge: "use.cpp:3:26" },
+    { outside: "::Widget", use: "use.cpp:3:28", edge: "use.cpp:3:18" },
+  ])("keeps local and global member edits separate with $outside outside", async ({ outside, use, edge }) => {
+    const root = await roots.create("cg-cpp-local-and-global-qualifiers-");
+    await writeFiles(root, {
+      "types.hpp": "#pragma once\nstruct Widget { static int weight() { return 1; } };\n",
+      "use.cpp": [
+        '#include "types.hpp"',
+        "int f() { struct Widget { static int weight() { return 2; } }; return Widget::weight(); }",
+        `int g() { return ${outside}::weight(); }`,
+        "",
+      ].join("\n"),
+    });
+    const answers = await probeAnswers(root, await coldSnapshot(root), {
+      uses: [
+        { file: "use.cpp", line: 2, token: "Widget", occurrence: 2 },
+        { file: "use.cpp", line: 2, token: "weight", occurrence: 2 },
+        { file: "use.cpp", line: 3, token: "weight" },
+      ],
+      declarations: [
+        { file: "use.cpp", line: 2, token: "Widget" },
+        { file: "use.cpp", line: 2, token: "weight" },
+        { file: "types.hpp", line: 2, token: "weight" },
+      ],
+      rename: true,
+    });
+    expect(answers.gotos).toEqual(["use.cpp:2:18", "use.cpp:2:38", "types.hpp:2:28"]);
+    expect(answers.calls).toEqual([
+      "use.cpp:f -> use.cpp:weight @use.cpp:2:79",
+      `use.cpp:g -> types.hpp:weight @${edge}`,
+    ]);
+    expect(answers.references).toEqual([
+      complete("use.cpp:2:18", "use.cpp:2:71"),
+      complete("use.cpp:2:38", "use.cpp:2:79"),
+      complete("types.hpp:2:28", use),
+    ]);
+    expect(answers.renames).toEqual([
+      safe("use.cpp:2:18", "use.cpp:2:71"),
+      safe("use.cpp:2:38", "use.cpp:2:79"),
+      safe("types.hpp:2:28", use),
+    ]);
+  });
+
+  it("keeps inline member function local-class calls and edits separate from a global class", async () => {
+    const root = await roots.create("cg-cpp-inline-member-local-class-");
+    await writeFiles(root, {
+      "types.hpp": "#pragma once\nstruct Widget { static int weight() { return 1; } };\n",
+      "use.cpp": [
+        '#include "types.hpp"',
+        "struct Host { int run() { struct Widget { static int weight() { return 0; } }; return Widget::weight(); } };",
+        "int g() { return Widget::weight(); }",
+        "",
+      ].join("\n"),
+    });
+    const answers = await probeAnswers(root, await coldSnapshot(root), {
+      uses: [
+        { file: "use.cpp", line: 2, token: "weight", occurrence: 2 },
+        { file: "use.cpp", line: 3, token: "weight" },
+      ],
+      declarations: [
+        { file: "use.cpp", line: 2, token: "weight" },
+        { file: "types.hpp", line: 2, token: "weight" },
+      ],
+      rename: true,
+    });
+    expect(answers.gotos).toEqual(["use.cpp:2:54", "types.hpp:2:28"]);
+    expect(answers.calls).toEqual([
+      "use.cpp:g -> types.hpp:weight @use.cpp:3:26",
+      "use.cpp:run -> use.cpp:weight @use.cpp:2:95",
+    ]);
+    expect(answers.references).toEqual([
+      complete("use.cpp:2:54", "use.cpp:2:95"),
+      complete("types.hpp:2:28", "use.cpp:3:26"),
+    ]);
+    expect(answers.renames).toEqual([safe("use.cpp:2:54", "use.cpp:2:95"), safe("types.hpp:2:28", "use.cpp:3:26")]);
+  });
+
+  it("keeps a nested class in a visible local owner separate from a namespaced decoy", async () => {
+    const root = await roots.create("cg-cpp-nested-local-owner-");
+    await writeFiles(root, {
+      "decoy.hpp": "namespace noise { struct Outer { struct Inner { static int make() { return 2; } }; }; }\n",
+      "use.cpp": [
+        '#include "decoy.hpp"',
+        "int probe() {",
+        "  struct Outer { struct Inner { static int make() { return 1; } }; };",
+        "  return Outer::Inner::make() + noise::Outer::Inner::make();",
+        "}",
+        "",
+      ].join("\n"),
+    });
+    const decoy = { file: "decoy.hpp", line: 1, token: "make" };
+    const { column: decoyColumn } = await requestAt(root, decoy);
+    const call = { file: "use.cpp", line: 4, token: "make" };
+    const answers = await probeAnswers(root, await coldSnapshot(root), {
+      uses: [call, { ...call, occurrence: 2 }],
+      declarations: [{ ...call, line: 3 }],
+      rename: true,
+    });
+    expect(answers.gotos).toEqual(["use.cpp:3:44", `decoy.hpp:1:${decoyColumn}`]);
+    expect(answers.references).toEqual([complete("use.cpp:3:44", "use.cpp:4:24")]);
+    expect(answers.renames).toEqual([safe("use.cpp:3:44", "use.cpp:4:24")]);
+  });
+
+  it("does not claim goto proof for a qualified type in an opaque macro replacement list", async () => {
+    const root = await roots.create("cg-cpp-opaque-macro-type-");
+    await writeFiles(root, {
+      "types.hpp": "namespace toolkit { struct Widget {}; }\nnamespace noise { struct Widget {}; }\n",
+      "use.cpp": '#include "types.hpp"\n#define TYPE toolkit::Widget\nTYPE value;\nnoise::Widget other;\n',
+    });
+    const answers = await probeAnswers(root, await coldSnapshot(root), {
+      uses: [{ file: "use.cpp", line: 2, token: "Widget" }],
+      declarations: [
+        { file: "types.hpp", line: 1, token: "Widget" },
+        { file: "types.hpp", line: 2, token: "Widget" },
+      ],
+      rename: true,
+    });
+    expect(answers.gotos).toEqual(["not_found"]);
+    expect(answers.references).toEqual([complete("types.hpp:1:28"), complete("types.hpp:2:26", "use.cpp:4:8")]);
+  });
+
+  it("keeps out-of-line type qualifiers supplied only by a file-scope directive unplaced", async () => {
+    const root = await roots.create("cg-cpp-out-of-line-using-type-");
+    await writeFiles(root, {
+      "types.hpp": [
+        "#pragma once",
+        "namespace toolkit { struct Widget { int size() const; static Widget make(); }; }",
+        "namespace decoy { struct Widget {}; }",
+        "",
+      ].join("\n"),
+      "use.cpp": [
+        '#include "types.hpp"',
+        "using namespace toolkit;",
+        "int Widget::size() const { return 0; }",
+        "Widget Widget::make() { return Widget{}; }",
+        "decoy::Widget other;",
+        "",
+      ].join("\n"),
+    });
+    const target = { file: "types.hpp", line: 2, token: "Widget" };
+    const { references } = await answersOf(root, await coldSnapshot(root), [
+      target,
+      { file: "types.hpp", line: 3, token: "Widget" },
+    ]);
+    expect(references).toEqual([
+      complete("types.hpp:2:28", "types.hpp:2:62", "use.cpp:4:1"),
+      complete("types.hpp:3:26", "use.cpp:5:8"),
+    ]);
+  });
+
+  it("keeps parser-recovered callable sites separate from namespace coverage", async () => {
+    const root = await roots.create("cg-cpp-recovered-qualified-type-");
+    await writeFiles(root, {
+      "barrier.cpp": [
+        "#define API_EXPORT",
+        "#define API_INLINE inline",
+        "namespace api {",
+        "class API_EXPORT Barrier final {",
+        "public:",
+        "  enum class Type { kNone };",
+        "  struct Params {};",
+        "};",
+        "template <Barrier::Type type>",
+        "API_INLINE Barrier::Type set(Barrier::Params&) {",
+        "  if constexpr (type == Barrier::Type::kNone)",
+        "    return Barrier::Type::kNone;",
+        "  return type;",
+        "}",
+        "}",
+        "namespace noise { struct Barrier {}; Barrier decoy; }",
+        "",
+      ].join("\n"),
+    });
+    const { index } = await coldSnapshot(root);
+    const use = await requestAt(root, { file: "barrier.cpp", line: 11, token: "Barrier" });
+    const hit = await goToDefinition(index, use);
+    if (hit.status !== "ok") throw new Error("Expected the parser-recovered definition");
+    const refs = await findReferences(index, { def: hit.definition });
+    if (refs.status !== "ok") throw new Error("Expected references for the parser-recovered definition");
+    expect(refs.referenceCoverage).toMatchObject({ state: "partial", reasons: ["parse_error"] });
+    expect(refs.references.map(({ file, range }) => siteOf(root, file, range)).sort()).toEqual([
+      "barrier.cpp:10:12",
+      "barrier.cpp:10:30",
+      "barrier.cpp:11:25",
+      "barrier.cpp:12:12",
+    ]);
+  });
+
+  it("keeps the current C answers for an inline tag inside a function parameter's struct", async () => {
+    const root = await roots.create("cg-c-nested-prototype-tag-");
+    await writeFiles(root, {
+      "use.c": [
+        "struct Tag { int outside; };",
+        "int f(struct Payload { struct Tag { int inside; } nested; } *p, struct Tag *v) { return p->nested.inside + v->inside; }",
+        "int g(struct Tag *v) { return v->outside; }",
+        "",
+      ].join("\n"),
+    });
+    const answers = await probeAnswers(root, await coldSnapshot(root), {
+      uses: [
+        { file: "use.c", line: 2, token: "Tag", occurrence: 2 },
+        { file: "use.c", line: 3, token: "Tag" },
+      ],
+      declarations: [{ file: "use.c", line: 1, token: "Tag" }],
+      rename: true,
+    });
+    expect(answers.gotos).toEqual(["use.c:2:31", "use.c:1:8"]);
+    expect(answers.renames).toEqual([safe("use.c:1:8", "use.c:3:14")]);
   });
 });

@@ -9,6 +9,7 @@ import {
 import { receiverSyntaxDeps } from "../../graphs/symbol-graph-detailed/receiver-calls.js";
 import { cppOutOfLineOwnerPath } from "../member-lookup-policies/cpp-receiver.js";
 import {
+  cppLocalQualifiedMemberContainer,
   cppQualifiedNameThroughVisiblePrefix,
   cppStarImportClosure,
   cppUsingDeclarationTarget,
@@ -72,8 +73,9 @@ function lookupCppQualifiedName(use: BareNameUse, qualifiedName: string): GoToRe
     mod,
     qualifiedName,
     node,
-    parsed.source,
+    parsed,
     loadParsed(use),
+    use.cppIncludeOffsets,
   );
   if (staticMember !== undefined) {
     if (!staticMember) return { status: "not_found", reason: AMBIGUOUS_CPP_OVERLOAD_REASON };
@@ -86,6 +88,17 @@ function lookupCppQualifiedName(use: BareNameUse, qualifiedName: string): GoToRe
 export function resolveCppQualifiedName(use: BareNameUse): GoToResult | undefined {
   const { name } = use;
   if (!name.includes("::")) return undefined;
+  const path = use.node.parent;
+  if (
+    path?.type === "qualified_identifier" &&
+    path.parent?.type !== "qualified_identifier" &&
+    path.childForFieldName("scope")?.id === use.node.id
+  ) {
+    // At the first qualifier, an in-scope local class wins over the file-wide member lookup.
+    const local = cppLocalQualifiedMemberContainer(use.mod, path, undefined, use.scopeIndex, use.parsed);
+    if (local) return okGoToResult(use.index, local, { resolution: "exact", confidence: "high" });
+    if (local === null) return { status: "not_found", reason: "No matching C++ local member owner" };
+  }
   const rewritten = cppQualifiedNameThroughVisiblePrefix(
     use.index,
     use.mod,
@@ -94,6 +107,7 @@ export function resolveCppQualifiedName(use: BareNameUse): GoToResult | undefine
     use.parsed.source,
     use.parsed.tree,
     loadParsed(use),
+    use.cppIncludeOffsets,
   );
   if (rewritten === null) return { status: "not_found", reason: AMBIGUOUS_CPP_NAMESPACE_ALIAS_REASON };
   if (rewritten !== undefined) {
@@ -159,7 +173,15 @@ export const cppLookupPolicy: NameLookupPolicy = {
       if (!visible) return { status: "not_found", reason: AMBIGUOUS_CPP_OVERLOAD_REASON };
       return okGoToResult(index, visible, { resolution: "exact", confidence: "high" });
     }
-    const directed = resolveCppUsingDirectiveName(index, mod, name, node, parsed.source, loadParsed(use));
+    const directed = resolveCppUsingDirectiveName(
+      index,
+      mod,
+      name,
+      node,
+      parsed,
+      loadParsed(use),
+      use.cppIncludeOffsets,
+    );
     if (directed === undefined) return undefined;
     if (!directed) return { status: "not_found", reason: AMBIGUOUS_CPP_USING_DIRECTIVE_REASON };
     return okGoToResult(index, directed, { resolution: "import", confidence: "high" });

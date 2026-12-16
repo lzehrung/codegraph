@@ -1,0 +1,1 @@
+Prefer the visible C++ local class at a qualified name before file-wide lookup.

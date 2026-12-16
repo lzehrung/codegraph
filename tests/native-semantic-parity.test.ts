@@ -2604,7 +2604,7 @@ nativeDescribe("native semantic coverage", () => {
   });
 
   it.each(["off", "memory", "disk"] as const)(
-    "keeps C++ nested type qualifiers and local type shadows unsafe in rename (%s)",
+    "keeps C++ nested qualifiers partial and names the namespace type outside a local class's function (%s)",
     async (cache) => {
       const sources = {
         "types.hpp": [
@@ -2628,14 +2628,17 @@ nativeDescribe("native semantic coverage", () => {
         ].join("\n"),
       };
       const inner: Place = { file: "types.hpp", line: 5, token: "Inner" };
-      // The qualifier in `g` and the one in `nested.cpp` are unplaced; the sites each declaration lists are proven.
+      // The qualifier in `nested.cpp` is unplaced. The qualifier in `g` names the namespace type, not the local type in `f`.
       const rows = [
         { target: inner, uses: [{ ...inner, nth: 2 }], coverage: "partial", affected: ["nested.cpp"] },
         {
           target: { file: "types.hpp", line: 3, token: "Widget" },
-          uses: [{ file: "shadow.cpp", line: 5, token: "Widget" }],
-          coverage: "partial",
-          affected: ["shadow.cpp"],
+          uses: [
+            { file: "shadow.cpp", line: 4, token: "Widget" },
+            { file: "shadow.cpp", line: 5, token: "Widget" },
+          ],
+          coverage: "complete",
+          affected: [],
         },
         {
           target: { file: "types.hpp", line: 4, token: "Gadget" },
@@ -2660,6 +2663,7 @@ nativeDescribe("native semantic coverage", () => {
           const snapshot = await session.loadProject();
           if (cache === "memory") expect(snapshot.buildReport?.cache?.hits).toBe(3);
           if (cache === "disk") expect(snapshot.buildReport?.manifest?.reused).toBe(true);
+          await expectGoto(fixture, snapshot.index, { file: "shadow.cpp", line: 4, token: "Widget" }, rows[1].target);
           for (const { target, uses, coverage, affected } of rows) {
             await expectReferences(fixture, snapshot.index, target, [target, ...uses], coverage);
             const request = { file: fixture.files[target.file]!, ...placeOf(sources, target) };

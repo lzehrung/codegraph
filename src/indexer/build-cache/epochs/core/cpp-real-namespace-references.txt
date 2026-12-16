@@ -1,0 +1,1 @@
+Keep recovered C++ callable names out of namespace-only reference handling.

@@ -3,7 +3,7 @@ import { withCsharpGlobalUsings } from "./csharp-global-usings.js";
 import { MEMBER_LOOKUP_POLICIES, memberLookupPolicyFor } from "./member-lookup-policies/index.js";
 import type { AccessTraversalRules } from "./member-lookup-policies/types.js";
 import { referenceRulesFor } from "./name-lookup-policies/reference-rules.js";
-import type { ReferenceHooks } from "./name-resolution-types.js";
+import type { CppIncludeOffsetMemo, ReferenceHooks } from "./name-resolution-types.js";
 import path from "node:path";
 import { supportForFileWithoutHeaderSample, type LanguageExtensionMap, type LanguageSupport } from "../languages.js";
 import { isUnsupportedParserInputError } from "../languages/file-prep.js";
@@ -132,6 +132,7 @@ import {
 import { cppEquivalentCallableBindings } from "./cpp-callables.js";
 import type { Binding } from "./scope-types.js";
 import {
+  cppIsNamespaceDeclarationName,
   cppUnscannedTypeUseFiles,
   resolveCppExportedCallables,
   resolveCppQualifiedMemberContainer,
@@ -246,6 +247,7 @@ async function goToDefinitionInternal(
   req: GoToRequest,
   parsedContext?: ParsedFileContext,
   propagateProjectionLimit = false,
+  cppIncludeOffsets?: CppIncludeOffsetMemo,
 ): Promise<GoToResult> {
   const { file, line, column } = req;
   const indexed = index.byFile.get(fileIdentityKey(file));
@@ -458,7 +460,17 @@ async function goToDefinitionInternal(
       const files = createLoadingParsedFileProvider(index, { file, parsed: context });
       const qualifiedName = cppQualifiedNameSegments(memberAccessNode, source).join("::");
       const qualified = await withParsedFiles(files, () =>
-        resolveCppQualifiedName({ index, mod, file, parsed: context, scopeIndex, files, node, name: qualifiedName }),
+        resolveCppQualifiedName({
+          index,
+          mod,
+          file,
+          parsed: context,
+          scopeIndex,
+          files,
+          cppIncludeOffsets,
+          node,
+          name: qualifiedName,
+        }),
       );
       if (qualified) return qualified;
     }
@@ -506,6 +518,7 @@ async function goToDefinitionInternal(
       parsed: context,
       scopeIndex,
       files,
+      cppIncludeOffsets,
       node,
       name,
       ...(phpImportType ? { phpImportType } : {}),
@@ -1111,6 +1124,15 @@ async function findReferencesInternal(
   }
   // Qualified C++ type names can reach an export without sharing its lexical scope.
   const scopedMemberType = accessRules?.scopedMemberType;
+  let cppIncludeOffsets: CppIncludeOffsetMemo | undefined;
+  const resolveCandidateDefinition = (params: GoToRequest, parsed: ParsedFileContext) =>
+    goToDefinitionInternal(
+      index,
+      params,
+      parsed,
+      false,
+      scopedMemberType ? (cppIncludeOffsets ??= new WeakMap()) : undefined,
+    );
   const scansScopedTypeReferences =
     !!scopedMemberType &&
     referenceDefinitionName.type === "type_identifier" &&
@@ -1228,7 +1250,8 @@ async function findReferencesInternal(
     scansNamespaceReferences ||
     bindingNeedsVerifiedScan ||
     receiverProofNeedsVerifiedScan;
-  const verifiesDefinitionFile = requiresSameFileVerifiedScan || scansScopedTypeReferences;
+  const verifiesScopedNamespace = !!scopedMemberType && cppIsNamespaceDeclarationName(referenceDefinitionName);
+  const verifiesDefinitionFile = requiresSameFileVerifiedScan || scansScopedTypeReferences || verifiesScopedNamespace;
   let sameFileVerifiedScanExecuted = false;
   const receiverProofUnavailableFiles = new Map<string, FileId>();
   // What the bare-name scan of each JVM candidate found about the occurrences of the name, for `unboundImportFiles`.
@@ -1290,6 +1313,7 @@ async function findReferencesInternal(
                 parsed: parsedContext,
                 scopeIndex,
                 files,
+                cppIncludeOffsets: (cppIncludeOffsets ??= new WeakMap()),
                 node,
                 name: qualifiedName,
               }),
@@ -1319,7 +1343,7 @@ async function findReferencesInternal(
       referenceDef.localName,
       referenceDef,
       referenceDefinitionName,
-      (params, parsed) => goToDefinition(index, params, parsed),
+      resolveCandidateDefinition,
       remainingCollectionSlots(),
       verifiedReferenceFilter(definitionFile),
       (unavailableFile) => receiverProofUnavailableFiles.set(fileIdentityKey(unavailableFile), unavailableFile),
@@ -1338,9 +1362,9 @@ async function findReferencesInternal(
       referenceDef.localName,
       referenceDef,
       referenceDefinitionName,
-      (params, parsed) => goToDefinition(index, params, parsed),
+      resolveCandidateDefinition,
       remainingCollectionSlots(),
-      scansScopedTypeReferences
+      scansScopedTypeReferences || verifiesScopedNamespace
         ? (reference) => !seenRefs.has(referenceSiteKey(definitionFile, reference.range)) && filter(reference)
         : filter,
       (unavailableFile) => receiverProofUnavailableFiles.set(fileIdentityKey(unavailableFile), unavailableFile),
@@ -1620,7 +1644,7 @@ async function findReferencesInternal(
           entry.sourceSpecifier,
           definition,
           referenceDefinitionName,
-          (params, parsed) => goToDefinition(index, params, parsed),
+          resolveCandidateDefinition,
           remainingReferences,
           verifiedReferenceFilter(fileId),
           (unavailableFile) => receiverProofUnavailableFiles.set(fileIdentityKey(unavailableFile), unavailableFile),
@@ -1656,7 +1680,7 @@ async function findReferencesInternal(
               exportedName,
               definition,
               referenceDefinitionName,
-              (params, parsed) => goToDefinition(index, params, parsed),
+              resolveCandidateDefinition,
               remainingCollectionSlots(),
               verifiedReferenceFilter(fileId),
               (unavailableFile) => receiverProofUnavailableFiles.set(fileIdentityKey(unavailableFile), unavailableFile),
@@ -1727,7 +1751,7 @@ async function findReferencesInternal(
             imp.local,
             definition,
             referenceDefinitionName,
-            (params, parsed) => goToDefinition(index, params, parsed),
+            resolveCandidateDefinition,
             remainingCollectionSlots(),
             verifiedReferenceFilter(fileId),
             (unavailableFile) => receiverProofUnavailableFiles.set(fileIdentityKey(unavailableFile), unavailableFile),
@@ -1853,7 +1877,7 @@ async function findReferencesInternal(
               scanName,
               definition,
               referenceDefinitionName,
-              (params, parsed) => goToDefinition(index, params, parsed),
+              resolveCandidateDefinition,
               remainingReferences,
               verifiedReferenceFilter(fileId),
               (unavailableFile) => receiverProofUnavailableFiles.set(fileIdentityKey(unavailableFile), unavailableFile),
@@ -2025,7 +2049,7 @@ async function findReferencesInternal(
                 exportedName,
                 definition,
                 referenceDefinitionName,
-                (params, parsed) => goToDefinition(index, params, parsed),
+                resolveCandidateDefinition,
                 remainingReferences,
                 verifiedReferenceFilter(fileId),
                 (unavailableFile) =>
@@ -2069,7 +2093,7 @@ async function findReferencesInternal(
               scanName,
               definition,
               referenceDefinitionName,
-              (params, parsed) => goToDefinition(index, params, parsed),
+              resolveCandidateDefinition,
               remainingReferences,
               verifiedReferenceFilter(fileId),
               (unavailableFile) => receiverProofUnavailableFiles.set(fileIdentityKey(unavailableFile), unavailableFile),
@@ -2119,7 +2143,7 @@ async function findReferencesInternal(
         referenceDef.localName,
         definition,
         referenceDefinitionName,
-        (params, parsed) => goToDefinition(index, params, parsed),
+        resolveCandidateDefinition,
         remainingCollectionSlots(),
         verifiedReferenceFilter(fileId),
         (unavailableFile) => receiverProofUnavailableFiles.set(fileIdentityKey(unavailableFile), unavailableFile),
@@ -2176,7 +2200,7 @@ async function findReferencesInternal(
         referenceDef.localName,
         referenceDef,
         referenceDefinitionName,
-        (params, parsed) => goToDefinition(index, params, parsed),
+        resolveCandidateDefinition,
         remainingReferences,
         verifiedReferenceFilter(fileId),
         (unavailableFile) => receiverProofUnavailableFiles.set(fileIdentityKey(unavailableFile), unavailableFile),
@@ -2227,7 +2251,7 @@ async function findReferencesInternal(
         referenceDef.localName,
         referenceDef,
         referenceDefinitionName,
-        (params, parsed) => goToDefinition(index, params, parsed),
+        resolveCandidateDefinition,
         remainingReferences,
         verifiedReferenceFilter(fileId),
         (unavailableFile) => receiverProofUnavailableFiles.set(fileIdentityKey(unavailableFile), unavailableFile),

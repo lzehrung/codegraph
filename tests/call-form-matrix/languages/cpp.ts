@@ -98,12 +98,25 @@ export const cppCells: MatrixCell[] = [
     callForm: "static-receiver",
     files: {
       "counter.hpp": ["class Counter {", "public:", "  static int zero() { return 0; }", "};", ""].join("\n"),
-      "decoy.hpp": ["class Gauge {", "public:", "  static int zero() { return -1; }", "};", ""].join("\n"),
-      "use.cpp": ['#include "counter.hpp"', "int makeCounter() {", "  return Counter::zero();", "}", ""].join("\n"),
+      "decoy.hpp": [
+        "inline int localCounter() {",
+        "  struct Counter { static int zero() { return -1; } };",
+        "  return Counter::zero();",
+        "}",
+        "",
+      ].join("\n"),
+      "use.cpp": [
+        '#include "counter.hpp"',
+        '#include "decoy.hpp"',
+        "int makeCounter() {",
+        "  return Counter::zero();",
+        "}",
+        "",
+      ].join("\n"),
     },
-    use: { file: "use.cpp", line: 3, token: "zero" },
+    use: { file: "use.cpp", line: 4, token: "zero" },
     expected: { file: "counter.hpp", line: 3, token: "zero" },
-    decoy: { file: "decoy.hpp", line: 3, token: "zero" },
+    decoy: { file: "decoy.hpp", line: 2, token: "zero" },
     decoyKind: "callable",
     edge: { label: "calls", fromFile: "use.cpp", fromName: "makeCounter" },
   },
@@ -140,6 +153,34 @@ export const cppCells: MatrixCell[] = [
     decoyKind: "callable",
     edge: { label: "calls", fromFile: "use.cpp", fromName: "callNested" },
   },
+  ...(["other-owner", "same-owner-path", "if-block"] as const).map((variant): MatrixCell => {
+    const inBlock = variant === "if-block";
+    const decoyOwner = variant === "other-owner" ? "Other" : "Outer";
+    return {
+      id: `cpp/nested-local-static-${variant}`,
+      language: "cpp",
+      callForm: "static-receiver",
+      files: {
+        "decoy.hpp": `struct ${decoyOwner} { struct Inner { static int make() { return -1; } }; };\n`,
+        "use.cpp": [
+          '#include "decoy.hpp"',
+          "int callLocal(bool enabled) {",
+          inBlock ? "  if (enabled) {" : "",
+          "    struct Outer { struct Inner { static int make() { return 1; } }; };",
+          "    return Outer::Inner::make();",
+          inBlock ? "  }" : "",
+          "  return 0;",
+          "}",
+          "",
+        ].join("\n"),
+      },
+      use: { file: "use.cpp", line: 5, token: "make" },
+      expected: { file: "use.cpp", line: 4, token: "make" },
+      decoy: { file: "decoy.hpp", line: 1, token: "make" },
+      decoyKind: "callable",
+      edge: { label: "calls", fromFile: "use.cpp", fromName: "callLocal" },
+    };
+  }),
   {
     id: "cpp/construction",
     language: "cpp",

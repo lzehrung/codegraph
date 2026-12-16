@@ -83,6 +83,9 @@ export function definitionWithoutDeferredSteps(resolution: NameResolution | null
   return current?.status === "ok" ? current.definition : null;
 }
 
+/** Include positions depend on the index and the use tree. Do not carry them to another query. */
+export type CppIncludeOffsetMemo = WeakMap<SyntaxTreeLike, ReadonlyMap<string, number>>;
+
 export type BareNameUse = {
   index: ProjectIndex;
   mod: ModuleIndex;
@@ -90,6 +93,7 @@ export type BareNameUse = {
   parsed: ParsedFileContext;
   scopeIndex: ScopeIndex;
   files: ParsedFileProvider;
+  cppIncludeOffsets?: CppIncludeOffsetMemo | undefined;
   node: SyntaxNodeLike;
   name: string;
   /** PHP import role at the use, when the caller knows it. */

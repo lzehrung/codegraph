@@ -15,13 +15,27 @@ import {
 } from "./cpp-callables.js";
 import { getOrBuildScopeIndex } from "./navigation-local.js";
 import { fileScopeDefinitionCoversUse } from "./scope-nodes.js";
-import type { Binding } from "./scope-types.js";
+import { findClosestScopeBinding } from "./scope-lookup.js";
+import type { Binding, ScopeIndex } from "./scope-types.js";
+import type { CppIncludeOffsetMemo } from "./name-resolution-types.js";
 import { definitionIdentityKey } from "./reference-context.js";
 import { reverseReachableModules } from "./reference-query-index.js";
 import { SymbolKind, type ModuleIndex, type ProjectIndex, type SymbolDef } from "./types.js";
 import { toTreeSitterPosition } from "./shared.js";
 
 const CPP_MEMBER_CONTAINER_TYPES = new Set(["class_specifier", "struct_specifier", "union_specifier"]);
+const CPP_FUNCTION_SCOPES: Readonly<Record<string, true>> = {
+  function_definition: true,
+  lambda_expression: true,
+};
+
+function cppTypeIsFunctionLocal(container: SyntaxNodeLike): boolean {
+  for (let scope = container.parent; scope; scope = scope.parent) {
+    if (CPP_FUNCTION_SCOPES[scope.type]) return true;
+  }
+  return false;
+}
+
 export type CppParsedFile = { source: string; tree: SyntaxTreeLike; sup?: LanguageSupport };
 type CppParsedFileLoader = (file: string) => Promise<CppParsedFile | null>;
 
@@ -384,6 +398,15 @@ function* cppSpelledTypeNames(
   yield name;
 }
 
+/** A recovered callable can also have a namespace_identifier token; only a namespace declares this name. */
+export function cppIsNamespaceDeclarationName(node: SyntaxNodeLike): boolean {
+  if (node.type !== "namespace_identifier") return false;
+  let name = node;
+  while (name.parent?.type === "nested_namespace_specifier") name = name.parent;
+  const declaration = name.parent;
+  return declaration?.type === "namespace_definition" && declaration.childForFieldName("name")?.id === name.id;
+}
+
 /** A type name or qualifier may name an export even when positioned lookup does not prove it. */
 export function cppTypeMayNameVisibleExport(
   index: ProjectIndex,
@@ -544,9 +567,8 @@ export function cppQualifiedCalleeName(typeScope: SyntaxNodeLike): SyntaxNodeLik
 }
 
 /**
- * A type the index records as a local but no export publishes is declared in a function body. It gives its members the
- * bare class name as owner, so qualified member lookup can answer a qualifier that does not see it with one of them,
- * and that answer does not prove the qualifier is not another type of the same name.
+ * A type that the index records but does not export can share a qualifier's spelling with a namespace type.
+ * A failed qualified lookup does not prove which type that spelling names.
  */
 export function cppIncludesDeclareUnexportedType(
   index: ProjectIndex,
@@ -598,7 +620,7 @@ function cppNamespaceIsPrefix(prefix: readonly string[], path: readonly string[]
   return true;
 }
 
-function cppUsingDirectiveFromNode(node: SyntaxNodeLike, source: string, fileKey: string): CppUsingDirective | null {
+function cppUsingDirectiveTarget(node: SyntaxNodeLike): SyntaxNodeLike | null {
   if (node.type !== "using_declaration") return null;
   let hasNamespaceKeyword = false;
   let target: SyntaxNodeLike | null = null;
@@ -612,7 +634,24 @@ function cppUsingDirectiveFromNode(node: SyntaxNodeLike, source: string, fileKey
       }
     }
   }
-  if (!hasNamespaceKeyword || !target || !cppUsingDirectiveIsFileOrNamespaceScope(node)) return null;
+  return hasNamespaceKeyword ? target : null;
+}
+
+/** The extra namespace scan verifies later path segments and names in block using-directives. */
+export function cppNamespaceUseNeedsPositionedProof(node: SyntaxNodeLike): boolean {
+  let name = node;
+  let parent = name.parent;
+  while (parent?.type === "qualified_identifier") {
+    if (parent.childForFieldName("name")?.id === name.id && parent.childForFieldName("scope")) return true;
+    name = parent;
+    parent = parent.parent;
+  }
+  return parent?.parent?.type === "compound_statement" && cppUsingDirectiveTarget(parent)?.id === name.id;
+}
+
+function cppUsingDirectiveFromNode(node: SyntaxNodeLike, source: string, fileKey: string): CppUsingDirective | null {
+  const target = cppUsingDirectiveTarget(node);
+  if (!target || !cppUsingDirectiveIsFileOrNamespaceScope(node)) return null;
   const namespacePath =
     target.type === "identifier" || target.type === "namespace_identifier" || target.type === "type_identifier"
       ? [target.text.trim()]
@@ -624,6 +663,68 @@ function cppUsingDirectiveFromNode(node: SyntaxNodeLike, source: string, fileKey
     namespacePath,
     enclosing: cppEnclosingNamespace(node, source, fileKey),
   };
+}
+
+/** A block using-directive can nominate a bare type name; it is not a positioned binding. */
+export function cppBlockUsingMayNameType(
+  index: ProjectIndex,
+  module: ModuleIndex,
+  node: SyntaxNodeLike,
+  source: string,
+  name: string,
+  matches: (definition: SymbolDef) => boolean,
+  typeScope: SyntaxNodeLike | undefined,
+): boolean {
+  if (typeScope) {
+    if (!cppTypeScopeIsBare(typeScope)) return false;
+  } else {
+    if (node.type !== "type_identifier") return false;
+    const spelling = node.parent?.type === "template_type" ? node.parent : node;
+    if (spelling.parent?.type === "qualified_identifier") return false;
+  }
+  for (let scope = node.parent; scope; scope = scope.parent) {
+    if (scope.type !== "compound_statement") continue;
+    for (const directive of scope.namedChildren) {
+      if (directive.startIndex >= node.startIndex) break;
+      const target = cppUsingDirectiveTarget(directive);
+      if (!target) continue;
+      const nominated = cppQualifiedNameSegments(target, source);
+      if (!nominated.length) continue;
+      const qualifiedName = `${nominated.join("::")}::${name}`;
+      if (collectVisibleCppExportTargets(index, module, qualifiedName).some(matches)) return true;
+      if (target.child(0)?.type === "::") continue;
+      const enclosing = cppEnclosingNamespace(directive, source, fileIdentityKey(module.file));
+      while (enclosing.length) {
+        if (collectVisibleCppExportTargets(index, module, `${enclosing.join("::")}::${qualifiedName}`).some(matches)) {
+          return true;
+        }
+        enclosing.pop();
+      }
+    }
+  }
+  return false;
+}
+
+/** `using Base::f` in a class can name an instance member that positioned static lookup does not place. */
+export function cppClassUsingMayNameMember(
+  module: ModuleIndex,
+  node: SyntaxNodeLike,
+  source: string,
+  owner: string,
+): boolean {
+  const path = node.parent;
+  if (path?.type !== "qualified_identifier" || path.childForFieldName("name")?.id !== node.id) return false;
+  const scope = path.childForFieldName("scope");
+  if (!scope) return false;
+  let qualified = path;
+  while (qualified.parent?.type === "qualified_identifier") qualified = qualified.parent;
+  const directive = qualified.parent;
+  if (directive?.type !== "using_declaration" || directive.parent?.type !== "field_declaration_list") return false;
+  const name = cppQualifiedNameSegments(scope, source).join("::");
+  for (const spelled of cppSpelledTypeNames(module, scope, source, name, path)) {
+    if (spelled === owner) return true;
+  }
+  return false;
 }
 
 function collectCppUsingDirectives(
@@ -712,10 +813,11 @@ function cppIncludeSpec(pathNode: SyntaxNodeLike): { text: string; form: "litera
 function cppIncludeEntryOffsets(
   index: ProjectIndex,
   sourceModule: ModuleIndex,
-  node: SyntaxNodeLike,
+  tree: SyntaxTreeLike,
+  memo: CppIncludeOffsetMemo | undefined,
 ): ReadonlyMap<string, number> {
-  let root = node;
-  while (root.parent) root = root.parent;
+  const cached = memo?.get(tree);
+  if (cached) return cached;
   const offsets = new Map<string, number>();
   const visit = (current: SyntaxNodeLike): void => {
     if (current.type === "preproc_include") {
@@ -737,7 +839,8 @@ function cppIncludeEntryOffsets(
     }
     for (const child of current.namedChildren) visit(child);
   };
-  visit(root);
+  visit(tree.rootNode);
+  memo?.set(tree, offsets);
   return offsets;
 }
 
@@ -903,6 +1006,7 @@ export function cppQualifiedNameThroughVisiblePrefix(
   source: string,
   tree: SyntaxTreeLike,
   loadParsedFile: (file: string) => CppParsedFile | null,
+  includeOffsets?: CppIncludeOffsetMemo,
 ): string | null | undefined {
   if (!name.includes("::")) return undefined;
   let qualifiedNode = node;
@@ -929,7 +1033,7 @@ export function cppQualifiedNameThroughVisiblePrefix(
     if (fileKey === useFileKey) continue;
     const parsed = loadParsedFile(moduleEntry.file);
     if (!parsed?.tree) continue;
-    entryOffsets ??= cppIncludeEntryOffsets(index, sourceModule, node);
+    entryOffsets ??= cppIncludeEntryOffsets(index, sourceModule, tree, includeOffsets);
     const entry = entryOffsets.get(fileKey);
     files.push({
       module: moduleEntry,
@@ -1003,8 +1107,9 @@ export function resolveCppUsingDirectiveName(
   sourceModule: ModuleIndex,
   name: string,
   node: SyntaxNodeLike,
-  source: string,
+  { source, tree }: CppParsedFile,
   loadParsedFile: (file: string) => CppParsedFile | null,
+  includeOffsets?: CppIncludeOffsetMemo,
 ): SymbolDef | null | undefined {
   if (!name || name.includes("::")) return undefined;
   const useFileKey = fileIdentityKey(sourceModule.file);
@@ -1021,7 +1126,7 @@ export function resolveCppUsingDirectiveName(
     if (!cppNamespaceIsPrefix(directive.enclosing, useNamespace)) return false;
     if (directive.fileKey === useFileKey) return directive.startIndex < node.startIndex;
     // A header's directive is in scope only after the `#include` that brings it in.
-    entryOffsets ??= cppIncludeEntryOffsets(index, sourceModule, node);
+    entryOffsets ??= cppIncludeEntryOffsets(index, sourceModule, tree, includeOffsets);
     const entry = entryOffsets.get(directive.fileKey);
     if (entry === undefined) {
       unordered.push(directive);
@@ -1078,10 +1183,47 @@ function cppMemberContainerForDefinition(tree: SyntaxTreeLike, def: SymbolDef): 
   return null;
 }
 
-function cppMemberContainerPath(container: SyntaxNodeLike, source: string): string[] {
+/** With no path, select the lexical root itself. Null means that root hides any file-wide path. */
+export function cppLocalQualifiedMemberContainer(
+  module: ModuleIndex,
+  qualified: SyntaxNodeLike,
+  ownerPath: readonly string[] | undefined,
+  scope: ScopeIndex,
+  { source, tree, sup }: { source: string; tree: SyntaxTreeLike; sup: LanguageSupport },
+): SymbolDef | null | undefined {
+  const qualifier = qualified.childForFieldName("scope");
+  if (!qualifier) return undefined;
+  const binding = findClosestScopeBinding(scope, qualifier.text, qualifier, sup);
+  const container = binding?.node?.parent;
+  if (binding?.kind !== "class" || !container || !CPP_MEMBER_CONTAINER_TYPES.has(container.type)) return undefined;
+  if (!cppTypeIsFunctionLocal(container)) return undefined;
+  if (!ownerPath || ownerPath.length === 1) {
+    const start = binding.def?.start.index;
+    return (
+      module.locals.find((candidate) => candidate.kind === SymbolKind.Class && candidate.range.start.index === start) ??
+      null
+    );
+  }
+  const name = ownerPath.at(-1);
+  let match: SymbolDef | null = null;
+  for (const candidate of module.locals) {
+    if (candidate.kind !== SymbolKind.Class || candidate.localName !== name) continue;
+    const start = candidate.range.start.index;
+    if (start === undefined || start <= container.startIndex || start >= container.endIndex) continue;
+    const nested = cppMemberContainerForDefinition(tree, candidate);
+    if (!nested?.childForFieldName("body")) continue;
+    if (!sameCppPath(cppMemberContainerPath(nested, source, container), ownerPath)) continue;
+    if (match) return null;
+    match = candidate;
+  }
+  return match;
+}
+
+function cppMemberContainerPath(container: SyntaxNodeLike, source: string, root?: SyntaxNodeLike): string[] {
   const nested: string[][] = [];
   let current: SyntaxNodeLike | null = container;
   while (current) {
+    if (root && CPP_FUNCTION_SCOPES[current.type]) return [];
     if (CPP_MEMBER_CONTAINER_TYPES.has(current.type) || current.type === "namespace_definition") {
       const name = current.childForFieldName("name");
       if (name) {
@@ -1089,6 +1231,7 @@ function cppMemberContainerPath(container: SyntaxNodeLike, source: string): stri
         if (segments.length) nested.push(segments);
       }
     }
+    if (root && receiverSyntaxDeps.sameSyntaxNode(current, root)) break;
     current = current.parent;
   }
   const path: string[] = [];
@@ -1163,7 +1306,8 @@ async function resolveCppQualifiedMemberContainerUncached(
       }
       if (!parsed) continue;
       const container = cppMemberContainerForDefinition(parsed.tree, candidate);
-      if (!container || !sameCppPath(cppMemberContainerPath(container, parsed.source), ownerPath)) continue;
+      if (!container || cppTypeIsFunctionLocal(container)) continue;
+      if (!sameCppPath(cppMemberContainerPath(container, parsed.source), ownerPath)) continue;
       matches.push({ def: candidate, complete: !!container.childForFieldName("body") });
     }
   }
@@ -1203,8 +1347,9 @@ export function resolveCppVisibleStaticCallableName(
   sourceModule: ModuleIndex,
   qualifiedName: string,
   node: SyntaxNodeLike,
-  source: string,
+  { source, tree }: CppParsedFile,
   loadParsedFile: (file: string) => CppParsedFile | null,
+  includeOffsets?: CppIncludeOffsetMemo,
 ): SymbolDef | null | undefined {
   const separator = qualifiedName.lastIndexOf("::");
   if (separator < 0) return undefined;
@@ -1222,7 +1367,7 @@ export function resolveCppVisibleStaticCallableName(
       if (def.kind !== SymbolKind.Function || def.localName !== member || def.callable?.owner !== owner) continue;
       if (fileKey !== useFileKey) {
         if (includeVisible === undefined) {
-          entryOffsets ??= cppIncludeEntryOffsets(index, sourceModule, node);
+          entryOffsets ??= cppIncludeEntryOffsets(index, sourceModule, tree, includeOffsets);
           const entry = entryOffsets.get(fileKey);
           includeVisible = entry !== undefined && entry < node.startIndex;
         }
@@ -1244,7 +1389,8 @@ export function resolveCppVisibleStaticCallableName(
       }
       if (!staticMember) continue;
       while (current && !CPP_MEMBER_CONTAINER_TYPES.has(current.type)) current = current.parent;
-      if (current && sameCppPath(cppMemberContainerPath(current, parsed.source), ownerPath)) defs.push(def);
+      if (!current || cppTypeIsFunctionLocal(current)) continue;
+      if (sameCppPath(cppMemberContainerPath(current, parsed.source), ownerPath)) defs.push(def);
     }
   }
   if (!defs.length) return undefined;

@@ -2799,6 +2799,32 @@ describe("Go to Definition", () => {
       }
     });
 
+    it("does not resolve a qualified name through a local class in an included header", async () => {
+      const root = await fsp.mkdtemp(path.join(os.tmpdir(), "cg-cpp-qualified-local-type-"));
+      try {
+        const types = path.join(root, "types.hpp").replace(/\\/g, "/");
+        const local = path.join(root, "local.hpp").replace(/\\/g, "/");
+        const file = path.join(root, "probe.cpp").replace(/\\/g, "/");
+        await fsp.writeFile(types, "namespace api {\nstruct Widget { static int get(); };\n}\n", "utf8");
+        await fsp.writeFile(local, "inline void f() { struct Widget { static int get() { return 1; } }; }\n", "utf8");
+        const lines = [
+          '#include "types.hpp"',
+          '#include "local.hpp"',
+          "using namespace api;",
+          "int g() { return Widget::get(); }",
+        ];
+        await fsp.writeFile(file, lines.join("\n"), "utf8");
+        const index = await createTestIndexFromFiles(root, [types, local, file]);
+        const answer = await goToDefinition(index, { file, line: 4, column: lines[3]!.indexOf("Widget") + 1 });
+        expect(answer).toMatchObject({
+          status: "ok",
+          definition: { file: types, localName: "Widget", range: { start: { line: 2 } } },
+        });
+      } finally {
+        await fsp.rm(root, { recursive: true, force: true });
+      }
+    });
+
     it("returns safely for an incomplete C++ base clause", async () => {
       const root = await fsp.mkdtemp(path.join(os.tmpdir(), "cg-cpp-incomplete-base-goto-"));
       try {
