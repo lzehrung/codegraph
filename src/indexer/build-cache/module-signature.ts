@@ -1,14 +1,9 @@
 import crypto from "node:crypto";
-import { normalizeLanguageExtensions, type LanguageExtensionMap } from "../../languages.js";
+import { normalizeLanguageExtensions } from "../../languages.js";
 import type { BuildOptions } from "../types.js";
 import { moduleExecutionHash } from "./module-cache.js";
 import { normalizeGraphOptions } from "./options.js";
-import {
-  createScopeManifests,
-  listedManifestsProbing,
-  withScopeManifestIdentity,
-  type ScopeManifests,
-} from "./scope-manifests.js";
+import { withScopeManifestIdentity } from "./scope-manifests.js";
 
 const SCOPE_MANIFEST_KEY_TAG = withScopeManifestIdentity("", "");
 
@@ -83,28 +78,4 @@ export function moduleSignatureFor(
   // object that `createHash` builds. The digest is the same as hashing `baseSignature` and then the options, because
   // `baseSignature` ends in a hex digest, so no character pair can join across the boundary.
   return withScopeManifestIdentity(crypto.hash("sha1", baseSignature + environment.options), scopeManifestIdentity);
-}
-
-/**
- * The scope manifests an update signs its modules with. A file's manifests are found by probing the paths they could
- * have, as `files` spell them, and no manifest is listed among the project's files unless one changed (see
- * `listedManifestsProbing`). A project snapshot records the key of each file's row with the same lookups over its own
- * files, so the key an update wrote for a file is the key the snapshot records, however `files` spell a directory: a
- * list that spells one directory two ways gets a different key from the lookups of a full build, which match
- * directories by file identity. `signatureOf` gives the content signature of a manifest, as `files` spell it.
- */
-export function updateScopeManifests(args: {
-  projectRoot: string;
-  files: ReadonlySet<string>;
-  signatureOf: (file: string) => string | undefined;
-  languageExtensions: LanguageExtensionMap | undefined;
-  memberDirectoriesOf?: ScopeManifests["memberDirectoriesOf"] | undefined;
-}): ScopeManifests {
-  return createScopeManifests({
-    projectRoot: args.projectRoot,
-    listed: listedManifestsProbing(args.files),
-    signatureOf: args.signatureOf,
-    languageExtensions: args.languageExtensions,
-    memberDirectoriesOf: args.memberDirectoriesOf,
-  });
 }
