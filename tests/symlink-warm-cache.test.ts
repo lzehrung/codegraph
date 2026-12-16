@@ -6,6 +6,7 @@ import { isDeepStrictEqual } from "node:util";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { createAgentSession } from "../src/agent/session.js";
 import {
+  buildGraphDelta,
   buildProjectIndex,
   buildProjectIndexIncremental,
   buildSymbolGraph,
@@ -14,12 +15,15 @@ import {
   type ProjectIndex,
 } from "../src/index.js";
 import { cacheRoot, clearMemoryCache, closeDiskCacheDatabase, loadManifest } from "../src/indexer/build-cache.js";
-import { reconcileLinkedFiles } from "../src/indexer/incremental-plan.js";
+import { reconcileLinkedFiles, resolveIncrementalFilePlan } from "../src/indexer/incremental-plan.js";
+import { edgeKey, toRelativeEdge } from "../src/indexer/shared.js";
 import type { IncrementalBuildOptions } from "../src/indexer/types.js";
 import { normalizePath } from "../src/util/paths.js";
 import { createProjectDiscoveryContext } from "../src/util/project-files.js";
+import type { Edge } from "../src/types.js";
 import { createTempRootRegistry, isSymlinkUnavailable } from "./helpers/filesystem.js";
 import { runGit } from "./helpers/git.js";
+import { bindings, probeAnswers, snapshotOf, writeFiles } from "./helpers/warm-builds.js";
 
 const roots = createTempRootRegistry();
 const diskCaches: Array<{ root: string; cacheDir: string }> = [];
@@ -623,6 +627,149 @@ describe("updates that list the whole project", () => {
       const cold = modulesOf(project, await buildProjectIndex(project.root, buildOptions(project, "off")));
       expect(cold).not.toContain(file);
       expect(modulesOf(project, await buildProjectIndexIncremental(project.root, strict))).toEqual(cold);
+    },
+  );
+
+  links.each(["direct update", "session", "graph delta"] as const)(
+    "rechecks a previously listed mapped file that becomes a link (%s)",
+    async (consumer) => {
+      const root = await roots.create("cg-links-mapped-");
+      const outside = await roots.create("cg-links-mapped-outside-");
+      const file = "known.custom";
+      const link = path.join(root, file);
+      const source = "export function area() { return 1; }\n";
+      const other = source.replace("area", "size");
+      const settings = {
+        cache: "disk",
+        threads: 1,
+        logLevel: "silent",
+        languageExtensions: { ".custom": "ts" },
+      } as const;
+      const fromGitDiff = consumer === "graph delta";
+      await writeFiles(root, {
+        ".gitignore": "/hidden.txt\n",
+        "main.ts": 'import { area } from "./known.custom";\nexport const result = area();\n',
+        "decoy.ts": source,
+        "safe.txt": source,
+        "retarget.txt": other.replace("return 1", "return 22"),
+        "hidden.txt": other,
+        ...(fromGitDiff ? { [file]: source } : {}),
+      });
+      await writeFiles(outside, { "outside.txt": other });
+      runGit(root, ["init", "-q"]);
+      runGit(root, ["add", "-A"]);
+      runGit(root, ["commit", "-qm", "seed"]);
+      if (!fromGitDiff) await writeFiles(root, { [file]: source });
+      const mtime = new Date("2024-01-01T00:00:00Z");
+      for (const target of [
+        link,
+        path.join(root, "safe.txt"),
+        path.join(root, "retarget.txt"),
+        path.join(root, "hidden.txt"),
+        path.join(outside, "outside.txt"),
+      ]) {
+        await fsp.utimes(target, mtime, mtime);
+      }
+      const initial = await buildProjectIndexIncremental(root, settings);
+      // A previously tracked name can be both a worktree diff candidate and listed as untracked.
+      if (fromGitDiff) runGit(root, ["rm", "--cached", "--", file]);
+      const relativeEdges = (index: ProjectIndex): Map<string, Edge> =>
+        new Map(
+          index.graph.edges.map((edge) => {
+            const relative = toRelativeEdge(root, edge);
+            return [edgeKey(relative), relative];
+          }),
+        );
+      let held = relativeEdges(initial);
+      const listed = (index: ProjectIndex) =>
+        relativePaths(
+          root,
+          [...index.byFile.values()].map((mod) => mod.file),
+        ).sort();
+      const setLink = async (target: string) => {
+        await fsp.unlink(link);
+        await fsp.symlink(target, link, "file");
+      };
+      const check = async (included: boolean, declaration: "area" | "size" = "area") => {
+        const cold = await buildProjectIndex(root, { ...settings, cache: "off" });
+        const files = listed(cold);
+        expect(files).toEqual(included ? ["decoy.ts", file, "main.ts"] : ["decoy.ts", "main.ts"]);
+        clearMemoryCache();
+        const plan = await resolveIncrementalFilePlan(root, settings);
+        const session = createAgentSession({ root, buildOptions: settings, freshness: { policy: "manual" } });
+        const sessionFiles = await session.listFiles!();
+        let index: ProjectIndex;
+        if (consumer === "session") {
+          index = (await createAgentSession({ root, buildOptions: settings }).loadProject()).index;
+        } else if (consumer === "graph delta") {
+          const delta = await buildGraphDelta(root, settings);
+          const targetEdges = relativeEdges(cold);
+          if (delta.requiresFullGraph) {
+            expect(delta).toMatchObject({ added: [], removed: [] });
+          } else {
+            for (const edge of delta.removed) expect(held.delete(edgeKey(edge))).toBe(true);
+            for (const edge of delta.added) {
+              const key = edgeKey(edge);
+              expect(held.has(key)).toBe(false);
+              held.set(key, edge);
+            }
+            expect(held).toEqual(targetEdges);
+          }
+          held = targetEdges;
+          index = (await createAgentSession({ root, buildOptions: settings }).loadProject()).index;
+        } else {
+          index = await buildProjectIndexIncremental(root, settings);
+        }
+        expect(listed(index)).toEqual(files);
+        expect(plan && relativePaths(root, plan.files).sort()).toEqual(files);
+        expect(plan && relativePaths(root, plan.untrackedFiles)).toEqual(included ? [file] : []);
+        if (!included) expect(relativePaths(root, plan?.workingTreeDiffFiles ?? [])).not.toContain(file);
+        expect(relativePaths(root, sessionFiles).sort()).toEqual(files);
+        expect(bindings(index, root)).toEqual(bindings(cold, root));
+        expect(index.graph.edges).toEqual(cold.graph.edges);
+        const sites = {
+          uses: [{ file: "main.ts", line: 2, token: "area" }],
+          declarations: [
+            { file: "decoy.ts", line: 1, token: "area" },
+            ...(included ? [{ file, line: 1, token: declaration }] : []),
+          ],
+          rename: true,
+          newName: "measure",
+          detail: true,
+        };
+        const actual = await snapshotOf(root, index);
+        const expected = await snapshotOf(root, cold);
+        expect(actual.symbolGraph.nodes).toEqual(expected.symbolGraph.nodes);
+        expect(actual.symbolGraph.edges).toEqual(expected.symbolGraph.edges);
+        const answers = await probeAnswers(root, actual, sites);
+        expect(answers).toEqual(await probeAnswers(root, expected, sites));
+        expect(answers.gotos).toEqual([included && declaration === "area" ? `${file}:1:17` : "not_found"]);
+        expect(answers.references[0]).toMatchObject({ sites: ["decoy.ts:1:17"] });
+      };
+
+      await check(true);
+      await writeFiles(root, { [file]: source.replace("return 1", "return 22") });
+      await check(true);
+      await fsp.utimes(link, mtime, mtime);
+      await check(true);
+      await setLink(path.join(root, "safe.txt"));
+      await check(true);
+      await setLink(path.join(root, "retarget.txt"));
+      await check(true, "size");
+      // The ignored and outside targets have the same mtime and size as the safe one.
+      const hidden = path.join(root, "hidden.txt");
+      const external = path.join(outside, "outside.txt");
+      const rejectedTargets = consumer === "direct update" ? [external, hidden] : [hidden, external];
+      rejectedTargets.push(path.join(root, "missing.txt"));
+      for (const target of rejectedTargets) {
+        await setLink(path.join(root, "safe.txt"));
+        await check(true);
+        await setLink(target);
+        await check(false);
+      }
+      await fsp.unlink(link);
+      await writeFiles(root, { [file]: source });
+      await check(true);
     },
   );
 

@@ -760,10 +760,16 @@ describe("a file whose extension the configuration maps", () => {
   it("lists an indexed file among the untracked files of a plan, so that an update compares its stat", async () => {
     const root = await indexedProject(".custom");
 
+    const access = vi.spyOn(fsp, "access");
+    const lstat = vi.spyOn(fsp, "lstat");
+    const known = normalizePath(path.join(root, "known.custom"));
     const plan = await resolveIncrementalFilePlan(root, MAPPED);
 
     expect(relative(root, plan?.untrackedFiles)).toEqual(["known.custom"]);
     expect(relative(root, plan?.files)).toEqual(["known.custom", "main.ts"]);
+    // The lstat replaces the candidate access. The earlier access checks every manifest file.
+    expect(access.mock.calls.filter(([file]) => normalizePath(String(file)) === known)).toHaveLength(1);
+    expect(lstat.mock.calls.filter(([file]) => normalizePath(String(file)) === known)).toHaveLength(1);
   });
 
   it("parses an indexed file that an edit changed, and no other file", async () => {
@@ -776,19 +782,20 @@ describe("a file whose extension the configuration maps", () => {
     expect(report.files?.parsed).toBe(1);
   });
 
-  it("asks the file system twice about an indexed file: the manifest's existence check, and one stat for the rest", async () => {
+  it("uses the regular-file probe as the mapped file's stat during an update", async () => {
     const root = await indexedProject(".custom");
     const stat = vi.spyOn(fsp, "stat");
+    const lstat = vi.spyOn(fsp, "lstat");
     const access = vi.spyOn(fsp, "access");
     const askedAbout = (calls: ReadonlyArray<readonly unknown[]>): number =>
       calls.filter(([file]) => String(file).endsWith("known.custom")).length;
 
     await buildProjectIndexIncremental(root, MAPPED);
 
-    // Every manifest file gets the existence check. The one stat tells the update that the untracked file still exists
-    // and that it still matches the manifest: an existence check and a later stat would be two requests.
+    // Every manifest file gets the existence check; the lstat replaces the stat that follows links.
     expect(askedAbout(access.mock.calls)).toBe(1);
-    expect(askedAbout(stat.mock.calls)).toBe(1);
+    expect(askedAbout(lstat.mock.calls)).toBe(1);
+    expect(askedAbout(stat.mock.calls)).toBe(0);
   });
 
   it("asks discovery about a new file and no indexed one, and lists both as a cold build does", async () => {

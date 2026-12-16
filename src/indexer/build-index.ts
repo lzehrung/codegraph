@@ -4133,7 +4133,9 @@ async function buildProjectIndexIncrementalInProbeCache(
     // themselves. A failure here cannot be treated as "no untracked files": that would
     // silently produce an incomplete index, so it falls back to a full rebuild instead,
     // the same way a stale manifest commit does above.
+    const conc = buildConcurrency(opts);
     let untrackedFiles: string[] = [];
+    let presentMapped = reconciled?.presentMapped;
     let gitManifestCandidates: string[] = [];
     // Tracked files Git cannot compare with the worktree, and Git's spelling of each path.
     let worktreeSignals: GitWorktreeSignals | undefined;
@@ -4144,7 +4146,7 @@ async function buildProjectIndexIncrementalInProbeCache(
       linkedPlan = reconciled.linked;
     } else if (gitCoversDiscovery && !sourceListing) {
       try {
-        untrackedFiles = await measureSourceDiscovery(() =>
+        const untracked = await measureSourceDiscovery(() =>
           listUntrackedProjectFiles(
             projectRoot,
             opts.discovery,
@@ -4152,8 +4154,11 @@ async function buildProjectIndexIncrementalInProbeCache(
             discoveryContext,
             opts.languageExtensions,
             provenMembership(trackedEntries, previousTransientFileSet),
+            conc,
           ),
         );
+        untrackedFiles = untracked.files;
+        presentMapped = untracked.presentMapped;
         worktreeSignals = await measureSourceDiscovery(() =>
           listGitWorktreeSignals(projectRoot, opts.discovery, discoveryContext),
         );
@@ -4168,6 +4173,7 @@ async function buildProjectIndexIncrementalInProbeCache(
             opts,
             context: discoveryContext,
             untrackedFiles,
+            rejectedMapped: untracked.rejectedMapped,
           }),
         );
       } catch (error) {
@@ -4306,6 +4312,15 @@ async function buildProjectIndexIncrementalInProbeCache(
       manifestRequiresSanitization = true;
     };
     for (const file of [...retiredTrackedFiles, ...linkedPlan.retiredFiles]) retireTrackedFile(file);
+    if (linkedPlan.retiredFiles.length) {
+      // path-identity: spelling -- Record the indexed spellings that reconciliation retired.
+      const retired = new Set(linkedPlan.retiredFiles);
+      // path-identity: spelling -- Each rejection names the indexed spelling, also used by the candidate lists.
+      const notRetired = (file: string): boolean => !retired.has(file);
+      manifestDiffFiles = manifestDiffFiles.filter(notRetired);
+      gitFiles = gitFiles.filter(notRetired);
+      untrackedFiles = untrackedFiles.filter(notRetired);
+    }
     // A transient file stays a diff candidate only while discovery lists it: Git's diff names an edited one whether a
     // rule still hides it or not.
     const projectCandidates = new Set(
@@ -4323,8 +4338,8 @@ async function buildProjectIndexIncrementalInProbeCache(
     if (discoveryTimings && sourceDiscoveryPerformed) {
       discoveryTimings.sourceDiscoveryMs = Math.round(sourceDiscoveryMs);
     }
-    // One stat of each untracked file answers whether it exists and, below, whether it still matches the manifest.
-    const untrackedSignatures = await probePathSignatures(untrackedFiles, buildConcurrency(opts));
+    // The mapped-file lstat already answered this for regular files. Use a target stat for accepted links.
+    const untrackedSignatures = await probePathSignatures(untrackedFiles, conc, presentMapped);
     const candidateExistence = await probePathExistence(
       [
         ...requestedExplicitFiles,
@@ -4333,7 +4348,7 @@ async function buildProjectIndexIncrementalInProbeCache(
         ...gitFiles,
         ...(listedFiles ?? []),
       ].filter((file) => !untrackedSignatures.has(file)),
-      buildConcurrency(opts),
+      conc,
     );
     for (const [file, signature] of untrackedSignatures) candidateExistence.set(file, signature !== null);
     // A file the listing reached through a symlink resolved when it was listed.
@@ -4613,7 +4628,6 @@ async function buildProjectIndexIncrementalInProbeCache(
       }
       return matchPath;
     };
-    const conc = buildConcurrency(opts);
     // Created below, once the changed-file set is known. Building it here would spawn a full
     // pool before the signature pass and the unchanged-snapshot early return, so a warm
     // no-change run paid for threads that never received a task.

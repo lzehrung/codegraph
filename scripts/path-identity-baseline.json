@@ -2468,26 +2468,10 @@
     {
       "file": "src/indexer/incremental-plan.ts",
       "rule": "raw-path-key",
-      "symbol": "resolveIncrementalFilePlan",
-      "fingerprint": "633511f0c0b4e6e88a8b80ba959272b29854838326a8b8deefbdb538b76b2d65",
-      "expression": "existence . get ( file )",
-      "count": 2
-    },
-    {
-      "file": "src/indexer/incremental-plan.ts",
-      "rule": "raw-path-key",
       "symbol": "findExistingFiles::<anonymous>",
       "fingerprint": "689f08155a20c55b71d329db7727b6c2135b6cd41fc1d38751d3b1a962b27fa2",
       "expression": "existingDirectories . has ( parentDirectory ( file ) )",
       "count": 1
-    },
-    {
-      "file": "src/indexer/incremental-plan.ts",
-      "rule": "raw-path-key",
-      "symbol": "resolveIncrementalFilePlan",
-      "fingerprint": "6a3327c42097e872d8b34dc37ddc8a603811019961ebc0e927648db7afa782b3",
-      "expression": "retiredLinked . has ( file )",
-      "count": 2
     },
     {
       "file": "src/indexer/incremental-plan.ts",
@@ -2671,7 +2655,7 @@
       "symbol": "listUntrackedProjectFiles::<anonymous>",
       "fingerprint": "e161c004c7efebe09011a17fe52a8fc41b7eb9397bf6e0cdf25e7b87bcc8b0c4",
       "expression": "proven . has ( file )",
-      "count": 2
+      "count": 1
     },
     {
       "file": "src/indexer/incremental-plan.ts",

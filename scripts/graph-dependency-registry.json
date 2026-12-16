@@ -888,6 +888,13 @@
       "reason": "Not read by a detailed-graph unit: index build, module cache, or snapshot code, which runs before any detailed graph build."
     },
     {
+      "file": "src/indexer/incremental-plan.ts",
+      "kind": "file-system",
+      "site": "const stat = await fsp.lstat(file);",
+      "key": "none",
+      "reason": "Checks membership during incremental discovery, before any detailed graph unit runs."
+    },
+    {
       "file": "src/indexer/inherited-contract-implementations.ts",
       "kind": "per-index-cache",
       "site": "const hierarchies = new WeakMap<ProjectIndex, Generation>();",

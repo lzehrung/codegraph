@@ -2351,7 +2351,7 @@ describe("Graph delta consumer oracle", () => {
     });
 
     it.each([".custom", ".ts"] as const)(
-      "uses only the update's existence and stat checks for an indexed untracked caller (%s)",
+      "uses only the update's existence and metadata checks for an indexed untracked caller (%s)",
       async (extension) => {
         const root = await createProject({ "main.ts": "export const main = 1;\n" }, "tracked");
         const caller = `known${extension}`;
@@ -2360,6 +2360,7 @@ describe("Graph delta consumer oracle", () => {
         clearMemoryCache();
         const access = vi.spyOn(fsp, "access");
         const stat = vi.spyOn(fsp, "stat");
+        const lstat = vi.spyOn(fsp, "lstat");
         const askedAbout = (calls: ReadonlyArray<readonly unknown[]>): number =>
           calls.filter(([file]) => String(file).endsWith(caller)).length;
 
@@ -2368,10 +2369,11 @@ describe("Graph delta consumer oracle", () => {
 
           // The delta must not repeat a discovery/signature pass that the update already made.
           expect(askedAbout(access.mock.calls)).toBe(1);
-          expect(askedAbout(stat.mock.calls)).toBe(1);
+          expect(askedAbout(stat.mock.calls) + askedAbout(lstat.mock.calls)).toBe(1);
         } finally {
           access.mockRestore();
           stat.mockRestore();
+          lstat.mockRestore();
         }
       },
     );
