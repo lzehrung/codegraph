@@ -13,6 +13,7 @@ import {
   toProjectRelativePath,
 } from "../src/util.js";
 import {
+  createPathContext,
   createRootPathMapper,
   createRootPathRebaser,
   directoryListingPath,
@@ -27,6 +28,8 @@ import { createAgentFileLookup, resolveAgentSnapshotFile } from "../src/agent/no
 import { getDependencies, getShortestPath } from "../src/graphs/traversal.js";
 import { createGraphFileResolver, createImpactIncludeMatcher, normalizeImpactFilePath } from "../src/impact/path.js";
 import type { Graph } from "../src/types.js";
+import { createRootAliasRegistry } from "./helpers/aliased-roots.js";
+import { mkTmpDir } from "./helpers/filesystem.js";
 
 describe("directory listing paths", () => {
   it.each(["X:\\", "X:/", "x:/", "X://", "X:\\\\"])("handles a bare drive root %s only on Windows", (root) => {
@@ -280,6 +283,69 @@ describe("cross-platform path normalization", () => {
       statSpy.mockRestore();
       warningSpy.mockRestore();
       resetFileIdentityCaseSensitivityForTests(originalCaseSensitivity);
+    }
+  });
+});
+
+describe("operation path context", () => {
+  it("distinguishes the root sentinel, a scoped member, and paths outside the scope", () => {
+    const paths = createPathContext("/workspace/Project");
+    expect(paths.relative(paths.logical("."))).toBe("");
+    expect(paths.relative(paths.logical("src/Feature.ts"), paths.logical("src"))).toBe("Feature.ts");
+    expect(paths.relative(paths.logical("..helpers/Feature.ts"))).toBe("..helpers/Feature.ts");
+
+    const sibling = paths.logical("/workspace/Project-sibling/Feature.ts");
+    const outside = paths.logical("../elsewhere/Feature.ts");
+    for (const file of [sibling, outside]) {
+      expect(paths.relative(file)).toBeNull();
+      expect(paths.display(file)).toBe(file);
+    }
+  });
+
+  it.each([true, false])("preserves spelling and legacy keys with case-insensitive mode %s", (caseInsensitive) => {
+    const originalCaseSensitivity = isFileIdentityCaseInsensitive();
+    try {
+      resetFileIdentityCaseSensitivityForTests(caseInsensitive);
+      const paths = createPathContext("C:/Repo");
+      const listed = paths.logical("Src/Feature.ts");
+      const variant = paths.logical("c:/repo/src/feature.ts");
+      expect(paths.display(listed)).toBe("Src/Feature.ts");
+      expect(paths.display(variant)).toBe("src/feature.ts");
+
+      expect(paths.fileKey(listed)).toBe(fileIdentityKey(listed));
+      expect(paths.fileKey(variant)).toBe(fileIdentityKey(variant));
+      expect(paths.fileKey(listed) === paths.fileKey(variant)).toBe(caseInsensitive);
+      expect(paths.fileKey(listed)).not.toBe(paths.fileKey(paths.logical("Src/Other.ts")));
+
+      const relative = paths.relative(listed)!;
+      expect(paths.memberKey(relative)).toBe(caseInsensitive ? "src/feature.ts" : "Src/Feature.ts");
+      expect(paths.caseInsensitive).toBe(caseInsensitive);
+    } finally {
+      resetFileIdentityCaseSensitivityForTests(originalCaseSensitivity);
+    }
+  });
+
+  it("keeps alias spelling separate from a verified physical path", async (test) => {
+    const root = await mkTmpDir("cg-path-context-");
+    const aliases = createRootAliasRegistry();
+    try {
+      const alias = await aliases.create("junction", root, test);
+      const file = path.join(root, "Feature.ts");
+      await fsp.writeFile(file, "export const feature = 1;\n", "utf8");
+      const paths = createPathContext(alias);
+      const logical = paths.logical("Feature.ts");
+      const physical = await paths.physical(logical);
+
+      expect(paths.logicalRoot).toBe(normalizePath(alias));
+      expect(logical).toBe(normalizePath(path.join(alias, "Feature.ts")));
+      expect(paths.relative(logical)).toBe("Feature.ts");
+      expect(physical).toBe(await fsp.realpath(file));
+      expect(paths.relative(physical)).toBe(toProjectRelativePath(alias, physical));
+      expect(paths.fileKey(logical)).not.toBe(fileIdentityKey(physical));
+      await expect(paths.physical(paths.logical("missing.ts"))).rejects.toMatchObject({ code: "ENOENT" });
+    } finally {
+      await aliases.release();
+      await fsp.rm(root, { recursive: true, force: true });
     }
   });
 });

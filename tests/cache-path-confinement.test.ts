@@ -26,7 +26,7 @@ import { cacheRoot, resolveCacheLocation } from "../src/indexer/build-cache/loca
 import { isNativeTreeSitterAvailable } from "../src/native/tree-sitter-native.js";
 import { mkTmpDir } from "./helpers/filesystem.js";
 import { SymbolKind } from "../src/indexer/types.js";
-import { fileIdentityKey, normalizePath } from "../src/util/paths.js";
+import { createPathContext, fileIdentityKey, normalizePath } from "../src/util/paths.js";
 
 const nativeDescribe = isNativeTreeSitterAvailable() ? describe : describe.skip;
 
@@ -642,7 +642,9 @@ describe("indexed file inputs below a regular file", () => {
     const file = path.join(root, "README.md");
     await fsp.writeFile(file, "readme\n", "utf8");
     const nested = path.join(file, "gone.ts");
-    await expect(normalizeIndexedFileInputsWithinRoot(root, [nested], "files")).resolves.toHaveLength(1);
+    await expect(
+      normalizeIndexedFileInputsWithinRoot(root, createPathContext(root), [nested], "files"),
+    ).resolves.toHaveLength(1);
   });
 
   it("tolerates ENOTDIR from stat and realpath on every platform", async () => {
@@ -667,7 +669,9 @@ describe("indexed file inputs below a regular file", () => {
           ? Promise.reject(notADirectory(target))
           : originalRealpath(target, ...rest)) as typeof fsp.realpath);
     try {
-      await expect(normalizeIndexedFileInputsWithinRoot(root, [nested], "files")).resolves.toHaveLength(1);
+      await expect(
+        normalizeIndexedFileInputsWithinRoot(root, createPathContext(root), [nested], "files"),
+      ).resolves.toHaveLength(1);
     } finally {
       statSpy.mockRestore();
       realpathSpy.mockRestore();

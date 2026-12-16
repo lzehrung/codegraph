@@ -5,6 +5,15 @@ import path from "node:path";
 import { errorMessage, isMissingPathError } from "./errors.js";
 import type { probeRealpath } from "./fs-probe-cache.js";
 
+declare const pathKind: unique symbol;
+type PathOf<Kind extends string> = string & { readonly [pathKind]: Kind };
+
+export type LogicalPath = PathOf<"logical">;
+export type PhysicalPath = PathOf<"physical">;
+export type FileKey = PathOf<"file-key">;
+export type RelativeSpelling = PathOf<"relative-spelling">;
+export type RelativeKey = PathOf<"relative-key">;
+
 export async function pathExists(filePath: string): Promise<boolean> {
   try {
     await fsp.access(filePath);
@@ -414,6 +423,52 @@ function sameWindowsDirectoryIdentity(left: BigIntStats, right: BigIntStats): bo
 export function toProjectDisplayPath(projectRoot: string | undefined, filePath: string): string {
   if (!projectRoot) return normalizePath(filePath);
   return toProjectRelativePath(projectRoot, filePath) ?? normalizePath(filePath);
+}
+
+/** Resolve an exact filesystem spelling without caching the result or changing filesystem errors. */
+export function resolvePhysicalPath(filePath: string): Promise<PhysicalPath> {
+  return fsp.realpath(filePath) as Promise<PhysicalPath>;
+}
+
+class OperationPaths {
+  readonly logicalRoot: LogicalPath;
+  readonly physical = resolvePhysicalPath;
+  readonly initializeIdentity = initializeFileIdentityCaseSensitivity;
+  readonly fileKey = fileIdentityKey as (filePath: string) => FileKey;
+
+  /** A lookup key within the scope that produced `relative`, not a persisted spelling. */
+  memberKey(relative: RelativeSpelling): RelativeKey {
+    return fileIdentityKey(relative) as RelativeKey;
+  }
+
+  constructor(projectRoot: string) {
+    this.logicalRoot = normalizePath(resolveComparableProjectRoot(projectRoot)) as LogicalPath;
+  }
+
+  get caseInsensitive(): boolean {
+    return isFileIdentityCaseInsensitive();
+  }
+
+  logical(filePath: string): LogicalPath {
+    return normalizePath(resolveFilePathFromRoot(this.logicalRoot, filePath)) as LogicalPath;
+  }
+
+  display(filePath: LogicalPath): string {
+    return toProjectDisplayPath(this.logicalRoot, filePath);
+  }
+
+  /** The scope's spelling: an empty string for its root and `null` outside it. */
+  relative(filePath: string, scope: string = this.logicalRoot): RelativeSpelling | null {
+    return toProjectRelativePath(scope, filePath) as RelativeSpelling | null;
+  }
+}
+
+/** One operation's path domains. Case mode and path conversion keep the legacy helper rules. */
+export type PathContext = Readonly<OperationPaths>;
+
+/** Creating a context does not probe the filesystem or freeze the case mode. */
+export function createPathContext(projectRoot: string): PathContext {
+  return new OperationPaths(projectRoot);
 }
 
 /**

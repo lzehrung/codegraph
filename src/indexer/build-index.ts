@@ -51,7 +51,6 @@ import type { SpecifierTargetPolicy } from "../util/resolution/language-policy-t
 import {
   fileIdentityKey,
   initializeFileIdentityCaseSensitivity,
-  isFileIdentityCaseInsensitive,
   isFilePathWithinRoot,
   normalizePath,
   pathExists,
@@ -1368,7 +1367,7 @@ type BuildIndexHelperOptions = {
   symlinks?: string[];
   confineReads?: boolean;
   configHash?: { hash: string; error?: string };
-  discoveryContext?: ProjectDiscoveryContext;
+  discoveryContext: ProjectDiscoveryContext;
   rebuildResolvedModules?: boolean;
   onSourceFiles?: (files: string[], reachedLinks: boolean) => void;
   graphDelta?: GraphDeltaJournal;
@@ -2449,11 +2448,11 @@ async function cachedModulesWithMissingTargets(
 function buildIndexFromFileListShared(
   projectRoot: string,
   rawFiles: readonly string[],
-  opts?: BuildOptions,
-  helperOpts?: BuildIndexHelperOptions,
+  opts: BuildOptions | undefined,
+  helperOpts: BuildIndexHelperOptions,
 ): Promise<ProjectIndex> {
   return runWithProbeCache(() =>
-    runWithProjectScanDiscovery(helperOpts?.discoveryContext, () =>
+    runWithProjectScanDiscovery(helperOpts.discoveryContext, () =>
       buildIndexFromFileListInProbeCache(projectRoot, rawFiles, opts, helperOpts),
     ),
   );
@@ -2462,44 +2461,45 @@ function buildIndexFromFileListShared(
 async function buildIndexFromFileListInProbeCache(
   projectRoot: string,
   rawFiles: readonly string[],
-  opts?: BuildOptions,
-  helperOpts?: BuildIndexHelperOptions,
+  opts: BuildOptions | undefined,
+  helperOpts: BuildIndexHelperOptions,
 ): Promise<ProjectIndex> {
   assertNativeRequiredAvailable();
   clearResolutionCaches();
-  await initializeFileIdentityCaseSensitivity(projectRoot);
+  const { discoveryContext } = helperOpts;
+  const { paths } = discoveryContext;
+  await paths.initializeIdentity(projectRoot);
   const { normalizedProjectRoot, report, timings, totalStart, cacheEnabled, graphOptions } = createIndexBuildRunState(
     projectRoot,
     opts,
   );
-  const manifestMode: ManifestMode = helperOpts?.manifestMode ?? "off";
+  const manifestMode: ManifestMode = helperOpts.manifestMode ?? "off";
   const useManifest = manifestMode !== "off";
   const shouldWriteManifest = manifestMode === "read-write";
-  const graphDelta = helperOpts?.graphDelta;
-  const projectFiles = helperOpts?.projectFiles;
+  const { graphDelta, projectFiles } = helperOpts;
   const canRetireDeletedFiles = projectFiles !== undefined;
   initManifestReport(report, useManifest, false);
-  const confinedRoot = helperOpts?.confineReads ? await fsp.realpath(projectRoot) : undefined;
+  const confinedRoot = helperOpts.confineReads ? await paths.physical(projectRoot) : undefined;
   const [trustedSources, normalizedFiles] = [
     confinedRoot ? new Map<string, string>() : undefined,
-    Array.from(new Set(normalizeIndexedFileInputs(projectRoot, rawFiles ?? [], "Index file"))),
+    Array.from(new Set(normalizeIndexedFileInputs(projectRoot, paths, rawFiles ?? [], "Index file"))),
   ] as const;
-  helperOpts?.onSourceFiles?.(normalizedFiles, !!helperOpts.symlinks?.length);
-  if (!normalizedFiles.length && helperOpts?.warnNoFilesMessage) {
+  helperOpts.onSourceFiles?.(normalizedFiles, !!helperOpts.symlinks?.length);
+  if (!normalizedFiles.length && helperOpts.warnNoFilesMessage) {
     logWithLevel(opts?.logLevel, "warn", helperOpts.warnNoFilesMessage);
   }
   const fileReport = initFileReport(report);
   if (fileReport) fileReport.total = normalizedFiles.length;
   const manifestStart = performance.now();
   let manifest: Readonly<IndexManifest> | null = null;
-  if (useManifest && !helperOpts?.ignoreExistingManifest) {
+  if (useManifest && !helperOpts.ignoreExistingManifest) {
     manifest = graphDelta ? (graphDelta.baseline ?? null) : await loadManifest(projectRoot, opts, report);
   }
   const manifestFiles = sanitizeManifestEntriesForRoot(projectRoot, manifest?.files);
-  let rebuildResolvedModules = helperOpts?.rebuildResolvedModules;
+  let rebuildResolvedModules = helperOpts.rebuildResolvedModules;
   if (!rebuildResolvedModules && shouldWriteManifest && manifest) {
     const priorOverrides = manifest.transientFiles;
-    const nextOverrides = helperOpts?.transientFiles;
+    const nextOverrides = helperOpts.transientFiles;
     if (priorOverrides?.length || nextOverrides?.length) {
       const previous = new Set(priorOverrides?.map(fileIdentityKey));
       const current = new Set(nextOverrides?.map(fileIdentityKey));
@@ -2523,13 +2523,7 @@ async function buildIndexFromFileListInProbeCache(
   const implementationChanged = manifestOptionDiffs.includes("implementation");
   const workspaceConfig = await loadWorkspaceConfig(projectRoot);
   const resolverEnvironment = cacheEnabled
-    ? await readResolverEnvironment(
-        projectRoot,
-        normalizedFiles,
-        opts ?? {},
-        workspaceConfig,
-        helperOpts?.discoveryContext,
-      )
+    ? await readResolverEnvironment(projectRoot, normalizedFiles, opts ?? {}, workspaceConfig, discoveryContext)
     : undefined;
   const resolverEnvironmentFingerprint = resolverEnvironment?.fingerprint;
   const resolverConfigInputs = resolverEnvironment?.configInputs;
@@ -2580,13 +2574,13 @@ async function buildIndexFromFileListInProbeCache(
     : new Map<string, ProjectIndexManifestEntry>();
   const modules = new Map<FileId, ModuleIndex>();
   const moduleCacheAvailable = opts?.cache !== "disk" || diskModuleCacheExists(projectRoot, opts);
-  const shouldReportFileCacheCheck = Boolean(helperOpts?.reportDiscoveryProgress);
+  const shouldReportFileCacheCheck = Boolean(helperOpts.reportDiscoveryProgress);
   const reportFileCacheCheck = shouldReportFileCacheCheck
     ? createCountedCheckProgress(opts, "Checking file cache", normalizedFiles.length)
     : () => undefined;
   const cacheProbeStart = performance.now();
   const evictionSerialAtStart = memoryCacheEvictionSerial();
-  const gitAvailable = await isGitRepo(projectRoot, helperOpts?.discoveryContext?.git);
+  const gitAvailable = await isGitRepo(projectRoot, discoveryContext.git);
   const needsPersistentSignatures = cacheEnabled || useManifest || !!graphDelta?.baseline;
   const useGitSignatures = gitAvailable && needsPersistentSignatures;
   // Verification must read the same Git content on rebuild, even when Git reports the file unchanged.
@@ -2600,7 +2594,7 @@ async function buildIndexFromFileListInProbeCache(
           ...(opts?.logLevel ? { logLevel: opts.logLevel } : {}),
           ...(hashGitContent ? { strict: true } : {}),
         },
-        helperOpts?.verifiedGitBlobs,
+        helperOpts.verifiedGitBlobs,
       )
     : new Map<string, string>();
   const signatureStrict = needsPersistentSignatures ? opts?.cacheStrict : false;
@@ -3256,7 +3250,7 @@ async function buildIndexFromFileListInProbeCache(
       if (gitSig) {
         // path-identity: spelling -- Try the listed spelling before comparing file identities.
         let entry = manifestFiles[file];
-        if (!entry && isFileIdentityCaseInsensitive()) {
+        if (!entry && paths.caseInsensitive) {
           manifestSpellings ??= findListedSpellings(Object.keys(manifestFiles), normalizedFiles);
           const spelling = manifestSpellings.get(key);
           if (spelling !== undefined) entry = manifestFiles[spelling];
@@ -3368,9 +3362,9 @@ async function buildIndexFromFileListInProbeCache(
         : undefined;
     if (graphDelta) {
       const baseline = graphDelta.baseline;
-      const selectedFiles = helperOpts?.deltaSelection ?? [];
+      const selectedFiles = helperOpts.deltaSelection ?? [];
       const listed =
-        selectedFiles.length && isFileIdentityCaseInsensitive()
+        selectedFiles.length && paths.caseInsensitive
           ? findListedSpellings(fileSignatures.keys(), selectedFiles)
           : undefined;
       for (const file of selectedFiles) {
@@ -3444,10 +3438,10 @@ async function buildIndexFromFileListInProbeCache(
             manifestReport: report?.manifest,
             declaredContainers: declaredContainerIndexFromModules(modules.values()),
             ...(jsonCandidates ? { jsonCandidates } : {}),
-            ...(helperOpts?.configHash ? { configHash: helperOpts.configHash } : {}),
-            ...(helperOpts?.discoveryContext ? { discoveryContext: helperOpts.discoveryContext } : {}),
-            ...(helperOpts?.transientFiles !== undefined ? { transientFiles: helperOpts.transientFiles } : {}),
-            ...(helperOpts?.symlinks !== undefined ? { symlinks: helperOpts.symlinks } : {}),
+            ...(helperOpts.configHash ? { configHash: helperOpts.configHash } : {}),
+            discoveryContext,
+            ...(helperOpts.transientFiles !== undefined ? { transientFiles: helperOpts.transientFiles } : {}),
+            ...(helperOpts.symlinks !== undefined ? { symlinks: helperOpts.symlinks } : {}),
           }),
       });
       if (!manifestWritten && graphDelta && (graphDelta.baseline || manifestEntries.size)) {
@@ -3480,7 +3474,7 @@ async function buildIndexFromFileListInProbeCache(
       parsedMap,
       bloomFilterCache,
       ...(projectFiles !== undefined ? { projectFiles } : {}),
-      ...(helperOpts?.discoveryContext ? { discoveryContext: helperOpts.discoveryContext } : {}),
+      discoveryContext,
       buildReport: report,
       manifestEntries: indexManifestEntries,
       resolverConfigInputs,
@@ -3583,26 +3577,26 @@ export async function discoverIndexSources(
 
 async function buildProjectIndexWithManifestOptions(
   projectRoot: string,
-  opts?: FullDiscoveryBuildOptions,
-  helperOpts?: FullDiscoveryBuildHelpers,
+  opts: FullDiscoveryBuildOptions | undefined,
+  helperOpts: FullDiscoveryBuildHelpers,
 ): Promise<ProjectIndex> {
   assertNativeRequiredAvailable();
   const timings = opts?.report ? (opts.report.timings ??= {}) : undefined;
-  const discoveryContext = helperOpts?.discoveryContext;
-  await initializeFileIdentityCaseSensitivity(projectRoot);
+  const { discoveryContext } = helperOpts;
+  await discoveryContext.paths.initializeIdentity(projectRoot);
   try {
     const useDiskCache = (opts?.cache ?? "off") === "disk";
     // A warm disk project is checked quietly, and its manifest records the symlinks of an earlier listing. Strict and
     // verifying builds, and builds without such a manifest, announce discovery.
     const wantsMaxCorrectness = !!opts?.cacheStrict || !!opts?.cacheVerify;
     const warmManifest =
-      !helperOpts?.ignoreExistingManifest && !wantsMaxCorrectness && useDiskCache
+      !helperOpts.ignoreExistingManifest && !wantsMaxCorrectness && useDiskCache
         ? await loadManifest(projectRoot, opts)
         : null;
-    if (!helperOpts?.sourceListing && !helperOpts?.reportDiscoveryProgress && warmManifest?.symlinks === undefined) {
+    if (!helperOpts.sourceListing && !helperOpts.reportDiscoveryProgress && warmManifest?.symlinks === undefined) {
       emitIndexCheckStart(opts, "Discovering source files");
     }
-    const onDiscoveryProgress = helperOpts?.reportDiscoveryProgress
+    const onDiscoveryProgress = helperOpts.reportDiscoveryProgress
       ? (progress: { activity: string; current: number; total: number }) =>
           emitIndexCheckActivity(opts, progress.activity, progress.current, progress.total)
       : undefined;
@@ -3611,9 +3605,9 @@ async function buildProjectIndexWithManifestOptions(
       : undefined;
     // Share the source listing and its symlink screening with metadata discovery and, on a fallback, with the caller
     // that already listed the project in this operation.
-    let sourceListing = helperOpts?.sourceListing;
+    let sourceListing = helperOpts.sourceListing;
     if (!sourceListing) {
-      if (helperOpts?.reportDiscoveryProgress) emitIndexCheckActivity(opts, "Discovering source files");
+      if (helperOpts.reportDiscoveryProgress) emitIndexCheckActivity(opts, "Discovering source files");
       const sourceDiscoveryStart = performance.now();
       sourceListing = await discoverIndexSources(
         projectRoot,
@@ -3634,6 +3628,7 @@ async function buildProjectIndexWithManifestOptions(
     } = sourceListing;
     const additionalFileCandidates = await normalizeIndexedFileInputsWithinRoot(
       projectRoot,
+      discoveryContext.paths,
       opts?.additionalFiles ?? [],
       "Additional index file",
     );
@@ -3645,7 +3640,7 @@ async function buildProjectIndexWithManifestOptions(
     const files = transientFiles.length
       ? sortProjectFiles(new Set([...discoveredFiles, ...transientFiles]))
       : discoveredFiles;
-    if (helperOpts?.reportDiscoveryProgress) emitIndexCheckActivity(opts, "Discovering project metadata");
+    if (helperOpts.reportDiscoveryProgress) emitIndexCheckActivity(opts, "Discovering project metadata");
     const metadataDiscoveryStart = performance.now();
     const projectFiles = await discoverProjectFilesWithGitCandidates(projectRoot, {
       ...(opts?.logLevel ? { logLevel: opts.logLevel } : {}),
@@ -3653,7 +3648,7 @@ async function buildProjectIndexWithManifestOptions(
       ...(gitCandidates !== undefined ? { knownGitCandidates: gitCandidates } : {}),
       ...(onDiscoveryProgress ? { onDiscoveryProgress } : {}),
       ...(onDiscoveryTiming ? { onDiscoveryTiming } : {}),
-      ...(discoveryContext ? { discoveryContext } : {}),
+      discoveryContext,
     });
     if (timings) timings.metadataDiscoveryMs = Math.round(performance.now() - metadataDiscoveryStart);
     // The disk manifest can prove a change in visibility even when all source bytes match. There is no corresponding
@@ -3663,15 +3658,15 @@ async function buildProjectIndexWithManifestOptions(
     return await buildIndexFromFileListShared(projectRoot, files, indexOptions, {
       manifestMode: useDiskCache ? "read-write" : "off",
       warnNoFilesMessage: `Warning: No files found in project root: ${projectRoot}. Check codegraph.config.json globs and CLI --include-glob/--ignore-glob filters. Diagnostic: codegraph doctor`,
-      ...(helperOpts?.ignoreExistingManifest ? { ignoreExistingManifest: true } : {}),
-      ...(helperOpts?.verifiedGitBlobs ? { verifiedGitBlobs: helperOpts.verifiedGitBlobs } : {}),
-      ...(helperOpts?.reportDiscoveryProgress ? { reportDiscoveryProgress: true } : {}),
-      ...(helperOpts?.configHash ? { configHash: helperOpts.configHash } : {}),
-      ...(discoveryContext ? { discoveryContext } : {}),
-      ...(helperOpts?.graphDelta ? { graphDelta: helperOpts.graphDelta } : {}),
-      ...(helperOpts?.rebuildResolvedModules ? { rebuildResolvedModules: true } : {}),
-      ...(helperOpts?.onSourceFiles ? { onSourceFiles: helperOpts.onSourceFiles } : {}),
-      ...(helperOpts?.deltaSelection ? { deltaSelection: helperOpts.deltaSelection } : {}),
+      ...(helperOpts.ignoreExistingManifest ? { ignoreExistingManifest: true } : {}),
+      ...(helperOpts.verifiedGitBlobs ? { verifiedGitBlobs: helperOpts.verifiedGitBlobs } : {}),
+      ...(helperOpts.reportDiscoveryProgress ? { reportDiscoveryProgress: true } : {}),
+      ...(helperOpts.configHash ? { configHash: helperOpts.configHash } : {}),
+      discoveryContext,
+      ...(helperOpts.graphDelta ? { graphDelta: helperOpts.graphDelta } : {}),
+      ...(helperOpts.rebuildResolvedModules ? { rebuildResolvedModules: true } : {}),
+      ...(helperOpts.onSourceFiles ? { onSourceFiles: helperOpts.onSourceFiles } : {}),
+      ...(helperOpts.deltaSelection ? { deltaSelection: helperOpts.deltaSelection } : {}),
       projectFiles,
       transientFiles,
       symlinks: [...links, ...missingLinks, ...watchedLinks],
@@ -3737,13 +3732,19 @@ export async function buildProjectIndexFromFiles(
   resetTransientBuildTimings(timings);
   try {
     const useDiskCache = (opts?.cache ?? "off") === "disk";
-    const normalizedInputFiles = await normalizeIndexedFileInputsWithinRoot(projectRoot, inputFiles, "Index file");
+    const discoveryContext = createProjectDiscoveryContext(projectRoot);
+    const normalizedInputFiles = await normalizeIndexedFileInputsWithinRoot(
+      projectRoot,
+      discoveryContext.paths,
+      inputFiles,
+      "Index file",
+    );
 
     return await buildIndexFromFileListShared(projectRoot, normalizedInputFiles, opts, {
       manifestMode: useDiskCache ? "read-only" : "off",
       warnNoFilesMessage: `Warning: No files provided for indexing in ${projectRoot}. Check the explicit file list and include/ignore filters. Diagnostic: codegraph doctor`,
       confineReads: true,
-      discoveryContext: createProjectDiscoveryContext(projectRoot),
+      discoveryContext,
     });
   } finally {
     if ((opts?.cache ?? "off") === "disk") {
@@ -3763,15 +3764,14 @@ async function buildDeclaredScopeIndex(
   projectRoot: string,
   scopeFiles: readonly string[],
   opts: BuildOptions,
-  helperOpts: Pick<BuildIndexHelperOptions, "graphDelta" | "deltaSelection"> & {
-    discoveryContext: ProjectDiscoveryContext;
-  },
+  helperOpts: Pick<BuildIndexHelperOptions, "graphDelta" | "deltaSelection" | "discoveryContext">,
 ): Promise<ProjectIndex> {
+  const { discoveryContext } = helperOpts;
   const files = scopeFiles.length
-    ? await normalizeIndexedFileInputsWithinRoot(projectRoot, scopeFiles, "Index file")
+    ? await normalizeIndexedFileInputsWithinRoot(projectRoot, discoveryContext.paths, scopeFiles, "Index file")
     : scopeFiles;
   // The finalizer needs project metadata. Start its listing before a resolver can list a child root independently.
-  await getSharedGitCandidates(helperOpts.discoveryContext, path.resolve(projectRoot), opts.logLevel);
+  await getSharedGitCandidates(discoveryContext, path.resolve(projectRoot), opts.logLevel);
   return await buildIndexFromFileListShared(projectRoot, files, { ...opts, cache: "off" }, helperOpts);
 }
 
@@ -3839,9 +3839,8 @@ async function buildProjectIndexIncrementalInProbeCache(
     discoveryTimings.manifestMs = graphDelta.baselineReadMs;
     recordBuildTimingStep(discoveryTimings, { name: "load-manifest", ms: graphDelta.baselineReadMs });
   }
-  await recordTimedBuildStep(discoveryTimings, "file-identity", () =>
-    initializeFileIdentityCaseSensitivity(projectRoot),
-  );
+  const { paths } = discoveryContext;
+  await recordTimedBuildStep(discoveryTimings, "file-identity", () => paths.initializeIdentity(projectRoot));
   await recordTimedBuildStep(discoveryTimings, "clear-resolution-caches", () => {
     clearResolutionCaches();
   });
@@ -3882,7 +3881,7 @@ async function buildProjectIndexIncrementalInProbeCache(
     // second discovery or signature pass to guess which files' outgoing edges were replaced.
     const deltaExplicitFiles =
       graphDelta && opts.files?.length
-        ? await normalizeIndexedFileInputsWithinRoot(projectRoot, opts.files, "Graph delta file")
+        ? await normalizeIndexedFileInputsWithinRoot(projectRoot, paths, opts.files, "Graph delta file")
         : undefined;
     const deltaGitFiles =
       graphDelta?.selection === "range"
@@ -4104,11 +4103,12 @@ async function buildProjectIndexIncrementalInProbeCache(
       manifestFileKeys.some((file) => !Object.hasOwn(trackedEntries, file));
     const fileInput = reconciled?.files ?? opts.files ?? [];
     const inputFiles =
-      deltaExplicitFiles ?? (await normalizeIndexedFileInputsWithinRoot(projectRoot, fileInput, "Index file"));
+      deltaExplicitFiles ?? (await normalizeIndexedFileInputsWithinRoot(projectRoot, paths, fileInput, "Index file"));
     const requestedExplicitFiles = reconciled ? [] : inputFiles;
     const plannedFiles = reconciled ? inputFiles : undefined;
     const requestedAdditionalFiles = await normalizeIndexedFileInputsWithinRoot(
       projectRoot,
+      paths,
       opts?.additionalFiles ?? [],
       "Additional index file",
     );
@@ -4365,7 +4365,7 @@ async function buildProjectIndexIncrementalInProbeCache(
     ];
     // A requested file that a listing holds under another spelling is that listed file (`findListedSpellings`).
     const listedSpellings =
-      requestedForSpellings.length && isFileIdentityCaseInsensitive()
+      requestedForSpellings.length && paths.caseInsensitive
         ? findListedSpellings(listedForSpellings(), requestedForSpellings)
         : undefined;
     const respellListed = (files: readonly string[]): string[] =>

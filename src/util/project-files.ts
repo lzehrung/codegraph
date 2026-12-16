@@ -8,6 +8,7 @@ import { logWithLevel, type LogLevel } from "../logging.js";
 import { compareStrings, stringifyUnknown } from "./strings.js";
 import { isMissingPathError } from "./errors.js";
 import {
+  createPathContext,
   createRootPathMapper,
   createRootPathRebaser,
   directoryListingPath,
@@ -15,7 +16,10 @@ import {
   isCanonicalRelativePath,
   isFilePathWithinRoot,
   normalizePath,
+  resolvePhysicalPath,
   sortProjectFiles,
+  type PathContext,
+  type PhysicalPath,
 } from "./paths.js";
 import { isRelativePathInside, matchesDiscoveryGlob } from "./discovery-path.js";
 
@@ -178,9 +182,8 @@ export type ConfigHashResult = {
 };
 
 /**
- * Per-operation discovery cache. {@link createProjectDiscoveryContext} allocates empty
- * maps only; the first caller to need a fact fills it. Distinct contexts never share
- * filesystem or Git work, so successive operations stay fresh without invalidation.
+ * Per-operation discovery cache. Creating it does not start filesystem or Git work.
+ * Source, metadata, and child listings share its path context and discovery results.
  */
 export type ProjectDiscoveryContext = DiscoveryContext;
 
@@ -275,7 +278,7 @@ type SafeSymlinkDirectoryCrawlOptions = {
 
 type RootSafePath = {
   path: string;
-  realPath: string;
+  realPath: PhysicalPath;
 };
 
 function createPathCheckProgressReporter(
@@ -514,6 +517,7 @@ type FileTextResult = { ok: true; text: string } | { ok: false; error: unknown }
 
 class DiscoveryContext {
   readonly projectRoot: string;
+  readonly paths: PathContext;
   readonly git: GitDiscoveryCache;
   readonly gitCandidatesByRoot = new Map<string, Promise<GitCandidateSet | null>>();
   readonly ignoreIndexByKey = new Map<string, Promise<GitignoreIndex>>();
@@ -530,6 +534,7 @@ class DiscoveryContext {
 
   constructor(projectRoot: string) {
     this.projectRoot = projectRoot;
+    this.paths = createPathContext(projectRoot);
     this.git = createGitDiscoveryCache();
     this.globReaddir = (directory, _options, callback) => {
       readDirectoryWithFileTypes(directory, this).then(
@@ -658,8 +663,8 @@ function sharedGitignoreIndex(
  */
 function rootEntryKey(context: DiscoveryContext, root: string): string {
   const spelling = normalizePath(path.resolve(root));
-  const identity = fileIdentityKey(spelling);
-  return identity === fileIdentityKey(path.resolve(context.projectRoot)) ? identity : spelling;
+  const identity = context.paths.fileKey(spelling);
+  return identity === context.paths.fileKey(path.resolve(context.projectRoot)) ? identity : spelling;
 }
 
 function rememberGitCandidates(
@@ -831,8 +836,8 @@ async function deriveNestedGitCandidates(
   const [nestedStat, projectStat, realNestedRoot, realProjectRoot] = await Promise.all([
     fsp.stat(nestedRoot),
     fsp.stat(projectRoot),
-    fsp.realpath(nestedRoot),
-    fsp.realpath(projectRoot),
+    context.paths.physical(nestedRoot),
+    context.paths.physical(projectRoot),
   ]);
   // Git's search for a repository stops at a file system boundary.
   if (nestedStat.dev !== projectStat.dev) return undefined;
@@ -969,7 +974,7 @@ async function loadGitignoreIndexForRootAliases(
   state?: DiscoveryContext,
 ): Promise<GitignoreIndex> {
   const roots = [projectRoot];
-  const realRoot = await fsp.realpath(projectRoot);
+  const realRoot = await resolvePhysicalPath(projectRoot);
   if (normalizePath(realRoot) !== normalizePath(projectRoot)) {
     roots.push(realRoot);
   }
@@ -1237,7 +1242,7 @@ async function listGitCandidateFiles(
   let gitListStart: number | undefined;
   let gitIgnoreStart: number | undefined;
   try {
-    const realRoot = normalizePath(physicalRoot ?? (await fsp.realpath(root)));
+    const realRoot = normalizePath(physicalRoot ?? (await resolvePhysicalPath(root)));
     const aliased = fileIdentityKey(realRoot) !== fileIdentityKey(root);
     const toGitPath = aliased ? createRootPathRebaser(root, realRoot) : undefined;
     const toLogicalPath = aliased ? createRootPathRebaser(realRoot, root) : undefined;
@@ -1251,7 +1256,7 @@ async function listGitCandidateFiles(
       gitRepositoryRoot = toGitPath(reportedRepositoryRoot);
       const scopeInRepository = createRootPathMapper(gitRepositoryRoot).toRelative(realRoot);
       if (scopeInRepository !== "." && !isCanonicalRelativePath(scopeInRepository)) {
-        gitRepositoryRoot = normalizePath(await fsp.realpath(gitRepositoryRoot));
+        gitRepositoryRoot = normalizePath(await resolvePhysicalPath(gitRepositoryRoot));
         const resolvedScope = createRootPathMapper(gitRepositoryRoot).toRelative(realRoot);
         if (resolvedScope !== "." && !isCanonicalRelativePath(resolvedScope)) return null;
       }
@@ -1272,7 +1277,7 @@ async function listGitCandidateFiles(
     const submoduleRoots = await Promise.all(
       stageSpecial.gitlinks.map(async (directory) => ({
         gitPath: listedThroughAlias ? toGitPath(directory) : directory,
-        physicalPath: normalizePath(await fsp.realpath(directory).catch(() => directory)),
+        physicalPath: normalizePath(await resolvePhysicalPath(directory).catch(() => directory)),
       })),
     );
     const submoduleUntracked = await Promise.all(
@@ -1471,8 +1476,8 @@ async function listProjectFilesInternal(
     : fastGlobIgnoreGlobs;
 
   try {
-    const realRoot = await fsp.realpath(root);
     const discovery = options?.discoveryContext ?? createProjectDiscoveryContext(root);
+    const realRoot = await discovery.paths.physical(root);
     const { gitCandidates, gitignoreIndex } = await loadDiscoveryIgnoreState(root, realRoot, options, discovery);
     const toGitPath = gitCandidates?.toGitPath;
     // Git returns a candidate set, not a filtered result: the pattern, include,
@@ -1663,8 +1668,8 @@ export async function filterDiscoveredProjectFileCandidates(
   const matchesDiscovery = createDiscoveredFileMatcher(root, globRoot, patterns, options);
   const matchingCandidates = candidatePaths.filter(matchesDiscovery);
   if (!matchingCandidates.length) return [];
-  const realRoot = await fsp.realpath(root);
   const discovery = options?.discoveryContext ?? createProjectDiscoveryContext(root);
+  const realRoot = await discovery.paths.physical(root);
   const { gitCandidates, gitignoreIndex } = await loadDiscoveryIgnoreState(root, realRoot, options, discovery);
   const toGitPath = gitCandidates?.toGitPath;
   let indexableCandidates = matchingCandidates.filter(
@@ -1715,7 +1720,7 @@ async function screenSymlinkCandidate(root: string, linkPath: string, realRoot: 
   }
   if (!stats.isSymbolicLink()) return stats.isDirectory() ? "directory" : "not-a-link";
   try {
-    const [realPath, targetStats] = await Promise.all([fsp.realpath(linkPath), fsp.stat(linkPath)]);
+    const [realPath, targetStats] = await Promise.all([resolvePhysicalPath(linkPath), fsp.stat(linkPath)]);
     if (!targetStats.isDirectory()) return "link";
     if (!isFilePathWithinRoot(realRoot, realPath)) return "link";
     return normalizePath(realPath) === normalizePath(realRoot) ? "link" : "safe-directory";
@@ -1871,7 +1876,7 @@ async function filterRealPathsWithinRootEntries(
   const reportPathCheck = createPathCheckProgressReporter(paths.length, onPathCheckProgress);
   const filtered = await mapLimitSemaphore(paths, REALPATH_FILTER_CONCURRENCY, async (filePath) => {
     try {
-      const realPath = await fsp.realpath(filePath);
+      const realPath = await resolvePhysicalPath(filePath);
       return isFilePathWithinRoot(realRoot, realPath) ? { path: filePath, realPath } : null;
     } catch {
       return null;
@@ -1948,7 +1953,8 @@ async function discoverProjectFilesInternal(
 ): Promise<ProjectFileInfo[]> {
   const root = await ensureDirectoryReadable(projectRoot, "Project root");
   try {
-    const realRoot = await fsp.realpath(root);
+    const discovery = options?.discoveryContext ?? createProjectDiscoveryContext(root);
+    const realRoot = await discovery.paths.physical(root);
     const projectFileDefinitionMatchers = PROJECT_FILE_DEFINITIONS.map((definition) =>
       definition.patterns.map((pattern) =>
         pattern.includes("*") || pattern.includes("?")
@@ -1963,7 +1969,6 @@ async function discoverProjectFilesInternal(
         return matcher ? matcher.test(fileName) : pattern === fileName;
       });
     };
-    const discovery = options?.discoveryContext ?? createProjectDiscoveryContext(root);
     let gitCandidates: GitCandidateSet | null;
     if (options?.knownGitCandidates !== undefined) {
       gitCandidates = options.knownGitCandidates;
@@ -2238,7 +2243,7 @@ export async function collectConfigHashInputFiles(
     return { files: Array.from(files).sort() };
   }
 
-  const realRoot = normalizePath(await fsp.realpath(root));
+  const realRoot = normalizePath(await state.paths.physical(root));
   const gitRootCandidate = (await isGitRepo(root, gitCache)) ? root : realRoot;
   if (!(await isGitRepo(gitRootCandidate, gitCache))) {
     await addGitignoreFilesForRoots(files, [root], state, new Set());

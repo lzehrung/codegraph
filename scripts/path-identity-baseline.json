@@ -467,14 +467,6 @@
     },
     {
       "file": "src/indexer/build-cache/manifest.ts",
-      "rule": "direct-realpath",
-      "symbol": "normalizeIndexedFileInputsWithinRoot",
-      "fingerprint": "686f3aaef095f4bdbb9c798ecb143325f31d5163cd73efac42fcac782928df27",
-      "expression": "fsp . realpath ( projectRoot )",
-      "count": 1
-    },
-    {
-      "file": "src/indexer/build-cache/manifest.ts",
       "rule": "path-case",
       "symbol": "hashConfigInputs",
       "fingerprint": "a6ff5c7646a59fc302e58f82568cee033fff1fb5d3bcd23ac972b5b430f46529",
@@ -1039,14 +1031,6 @@
       "symbol": "listedManifestsProbing::in",
       "fingerprint": "fd74c164cad2c78c99e0a89a9dee8f6efd4f194f8afdb70d89ae0be2f53c656e",
       "expression": "files . has ( candidate )",
-      "count": 1
-    },
-    {
-      "file": "src/indexer/build-index.ts",
-      "rule": "direct-realpath",
-      "symbol": "buildIndexFromFileListInProbeCache",
-      "fingerprint": "8473f5a8defdc599b33a02d5692e224e6d40cfd8a157209d732c7c68f94dd3f7",
-      "expression": "fsp . realpath ( projectRoot )",
       "count": 1
     },
     {
@@ -3759,102 +3743,6 @@
       "symbol": "isIgnoredByGitignore",
       "fingerprint": "8988f73ae05d5dd000b5313e209d6ffa220c48d7c2b997c9e42d6dfffa4d0844",
       "expression": "parent === current",
-      "count": 1
-    },
-    {
-      "file": "src/util/project-files.ts",
-      "rule": "direct-realpath",
-      "symbol": "deriveNestedGitCandidates",
-      "fingerprint": "02c31ef505f477ccc5cad9342fd8782af47c8b33f7ec8a4da1917ac962221894",
-      "expression": "fsp . realpath ( projectRoot )",
-      "count": 1
-    },
-    {
-      "file": "src/util/project-files.ts",
-      "rule": "direct-realpath",
-      "symbol": "listProjectFilesInternal",
-      "fingerprint": "086bbe2be1e9a211a4ac2394db00d58361e0558724f5850c01c3799d0369bda3",
-      "expression": "fsp . realpath ( root )",
-      "count": 1
-    },
-    {
-      "file": "src/util/project-files.ts",
-      "rule": "direct-realpath",
-      "symbol": "listGitCandidateFiles",
-      "fingerprint": "0e4031b3e0cdc7d89648e03cb61bb570e553682422883f51676d104d55e223db",
-      "expression": "fsp . realpath ( gitRepositoryRoot )",
-      "count": 1
-    },
-    {
-      "file": "src/util/project-files.ts",
-      "rule": "direct-realpath",
-      "symbol": "loadGitignoreIndexForRootAliases",
-      "fingerprint": "12c933f966c95cfbb3d8ac8a11eadd783563f29a0494e2b2cb13cba60e6494f4",
-      "expression": "fsp . realpath ( projectRoot )",
-      "count": 1
-    },
-    {
-      "file": "src/util/project-files.ts",
-      "rule": "direct-realpath",
-      "symbol": "filterDiscoveredProjectFileCandidates",
-      "fingerprint": "50b71322b548ce64e6990c9575272ad382a234d0c9c33d0188e08a95bc941339",
-      "expression": "fsp . realpath ( root )",
-      "count": 1
-    },
-    {
-      "file": "src/util/project-files.ts",
-      "rule": "direct-realpath",
-      "symbol": "screenSymlinkCandidate",
-      "fingerprint": "68a6821390e314434a9b7e6ff3bccab9e6af5a91a16f52aa38b795e8e4384fda",
-      "expression": "fsp . realpath ( linkPath )",
-      "count": 1
-    },
-    {
-      "file": "src/util/project-files.ts",
-      "rule": "direct-realpath",
-      "symbol": "deriveNestedGitCandidates",
-      "fingerprint": "6cd6706b7eccf0d7b90af89fc25657c7f39a8ada9d5cf9081522c5cb46097f12",
-      "expression": "fsp . realpath ( nestedRoot )",
-      "count": 1
-    },
-    {
-      "file": "src/util/project-files.ts",
-      "rule": "direct-realpath",
-      "symbol": "discoverProjectFilesInternal",
-      "fingerprint": "8b48920264e485c3623b3ffc6fc616daa698b7f244a0f8ca51aff6ef7f29099b",
-      "expression": "fsp . realpath ( root )",
-      "count": 1
-    },
-    {
-      "file": "src/util/project-files.ts",
-      "rule": "direct-realpath",
-      "symbol": "listGitCandidateFiles",
-      "fingerprint": "cedda367629641ffd444c7daa95bb274d5fb97e9caf49c3510347eec780c1160",
-      "expression": "fsp . realpath ( root )",
-      "count": 1
-    },
-    {
-      "file": "src/util/project-files.ts",
-      "rule": "direct-realpath",
-      "symbol": "filterRealPathsWithinRootEntries::<anonymous>",
-      "fingerprint": "e687b56b9886658727cb5d691baabf18bd9b6d8ac46667f487277f11ee122de4",
-      "expression": "fsp . realpath ( filePath )",
-      "count": 1
-    },
-    {
-      "file": "src/util/project-files.ts",
-      "rule": "direct-realpath",
-      "symbol": "collectConfigHashInputFiles",
-      "fingerprint": "fc57e9632372cff8ef9b10045736d40a1b866b7805eaa373aa1e9231a63219f0",
-      "expression": "fsp . realpath ( root )",
-      "count": 1
-    },
-    {
-      "file": "src/util/project-files.ts",
-      "rule": "direct-realpath",
-      "symbol": "listGitCandidateFiles::<anonymous>",
-      "fingerprint": "fd348adbef32fb64fcd40c5cc39ce13800b2f192e2e74b91a31ee0a1c2669175",
-      "expression": "fsp . realpath ( directory )",
       "count": 1
     },
     {
