@@ -35,7 +35,7 @@ type Generation = {
 };
 
 /** One lazily built structure per index; rebuilt when the index object's module table changed under it. */
-function perIndexCache<T>(build: (index: ProjectIndex) => T): (index: ProjectIndex) => T {
+export function perIndexCache<T>(build: (index: ProjectIndex) => T): (index: ProjectIndex) => T {
   const cache = new WeakMap<ProjectIndex, { generation: Generation; value: T }>();
   return (index) => {
     // Each table aggregates every module, so a detailed-graph unit that reads one depends on all of them. The read

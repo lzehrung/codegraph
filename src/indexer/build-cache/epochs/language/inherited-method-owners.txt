@@ -1,0 +1,1 @@
+Extract inherited method owner facts from existing Java, Kotlin, TypeScript, and TSX declaration captures.

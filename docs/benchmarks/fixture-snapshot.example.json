@@ -1,9 +1,9 @@
 {
   "schemaVersion": 2,
-  "generatedAt": "2026-12-16T01:10:08.130Z",
+  "generatedAt": "2026-12-16T04:11:57.918Z",
   "source": "tests/languages/*.test.ts via vitest",
   "nodeVersion": "v22.23.4",
-  "numTotalTests": 1655,
+  "numTotalTests": 1661,
   "numFailedTests": 0,
   "languages": [
     {
@@ -110,8 +110,8 @@
       "files": [
         "tests/languages/java.test.ts"
       ],
-      "tests": 85,
-      "passed": 85,
+      "tests": 87,
+      "passed": 87,
       "failed": 0,
       "skipped": 0,
       "status": "passing"
@@ -132,8 +132,8 @@
       "files": [
         "tests/languages/kotlin.test.ts"
       ],
-      "tests": 85,
-      "passed": 85,
+      "tests": 88,
+      "passed": 88,
       "failed": 0,
       "skipped": 0,
       "status": "passing"
@@ -297,8 +297,8 @@
       "files": [
         "tests/languages/typescript.test.ts"
       ],
-      "tests": 27,
-      "passed": 27,
+      "tests": 28,
+      "passed": 28,
       "failed": 0,
       "skipped": 0,
       "status": "passing"

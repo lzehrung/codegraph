@@ -994,7 +994,17 @@ describe("TypeScript and JavaScript navigation", () => {
             expect(referenceSites(refs)).toEqual(
               [3, callLine, callLine + 1, callLine + 2].map((line) => `${fileName}:${line}`),
             );
-            if (refs.status === "ok") expect(refs.referenceCoverage.state).toBe("complete");
+            if (refs.status === "ok") {
+              // The split redeclaration's references do not cover the base method's name.
+              if (owner === "interface A extends B {") {
+                expect(refs.referenceCoverage).toMatchObject({
+                  state: "partial",
+                  reasons: ["strategy_unavailable"],
+                });
+              } else {
+                expect(refs.referenceCoverage.state).toBe("complete");
+              }
+            }
             const inherited = await findReferences(index, { file, line: 1, column: columnOf(source, 1, "m") });
             expect(referenceSites(inherited)).toEqual([`${fileName}:1`]);
             const graph = await buildSymbolGraphDetailed(index);

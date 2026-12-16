@@ -6,6 +6,7 @@ import type { Edge, FileId } from "../types.js";
 import type { PreparedFileContextWithWorkerBloomFilter } from "./build-file-types.js";
 import type { PublicSurfaceHooks } from "./public-surface-types.js";
 import type { BuildOptions, ExportEntry, ImportBinding, ModuleIndex, SymbolDef } from "./types.js";
+import type { InheritedMethodSyntax } from "./inherited-method-facts.js";
 
 /**
  * One nearest-manifest lookup that a language's import resolution makes from each file's directory: the nearest
@@ -127,6 +128,7 @@ export type DeclarationHooks = Readonly<{
   nominalArity?: (declaration: SyntaxNodeLike) => number;
   tagRole?: (name: SyntaxNodeLike) => SymbolDef["cTag"];
   extensionOwner?: (name: SyntaxNodeLike) => SyntaxNodeLike | null;
+  inheritedMethods?: InheritedMethodSyntax;
   /** Declaration kinds and owner syntax whose membership is stored on indexed definitions. */
   ownerFacts?: {
     ownerTypes: ReadonlySet<string>;

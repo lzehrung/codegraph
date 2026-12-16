@@ -24,6 +24,8 @@ export const tsCells: MatrixCell[] = [
     expected: { file: "split.ts", line: 3, token: "m" },
     decoy: { file: "split.ts", line: 1, token: "m" },
     decoyKind: "callable",
+    // The split declaration redeclares the base member's name, but the call has just one target.
+    partialCoverageReason: "strategy_unavailable",
     edge: { label: "calls", fromFile: "split.ts", fromName: "run" },
   },
   ...[
@@ -49,6 +51,8 @@ export const tsCells: MatrixCell[] = [
       expected: { file: "types.ts", line: 3, token: "m" },
       decoy: { file: "types.ts", line: 1, token: "m" },
       decoyKind: "callable",
+      // Modifiers do not link the two interface declarations for reference coverage.
+      partialCoverageReason: "strategy_unavailable",
       edge: { label: "calls", fromFile: "use.ts", fromName: "run" },
     }),
   ),
@@ -348,6 +352,8 @@ export const tsCells: MatrixCell[] = [
     expected: { file: "shapes.ts", line: 2, token: "run" },
     decoy: { file: "shapes.ts", line: 5, token: "run" },
     decoyKind: "callable",
+    // The static member cannot receive this instance call but shares its name for rename coverage.
+    partialCoverageReason: "strategy_unavailable",
     edge: { label: "calls", fromFile: "use.ts", fromName: "callDerived" },
   },
   {

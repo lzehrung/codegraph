@@ -432,6 +432,8 @@ export const javaCells: MatrixCell[] = [
     expected: { file: "grand/GrandBase.java", line: 4, token: "hit" },
     decoy: { file: "grand/Base.java", line: 4, token: "hit" },
     decoyKind: "callable",
+    // The different-arity ancestor overload still shares the name for rename coverage.
+    partialCoverageReason: "strategy_unavailable",
     edge: { label: "calls", fromFile: "grand/Derived.java", fromName: "callHit" },
   },
   {

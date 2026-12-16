@@ -909,6 +909,20 @@
       "reason": "Not read by a detailed-graph unit: findReferences reference coverage, which no detailed-graph pass calls."
     },
     {
+      "file": "src/indexer/inherited-method-coverage.ts",
+      "kind": "module-scan",
+      "site": "for (const module of index.byFile.values()) {",
+      "key": "none",
+      "reason": "Not read by a detailed-graph unit: findReferences reference coverage."
+    },
+    {
+      "file": "src/indexer/inherited-method-coverage.ts",
+      "kind": "per-index-cache",
+      "site": "const inheritedMethodFamilies = perIndexCache((index): Map<string, Family> => {",
+      "key": "family:*",
+      "reason": "perIndexCache records the all-modules key; the table combines each module's own facts."
+    },
+    {
       "file": "src/indexer/jvm-unbound-imports.ts",
       "kind": "per-index-cache",
       "site": "const declarerTables = new WeakMap<ProjectIndex, DeclarerTable>();",

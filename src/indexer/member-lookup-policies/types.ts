@@ -382,6 +382,10 @@ export type OwnerHooks = Readonly<{
    * (`inheritedContractImplementationFiles`): no rename links the two.
    */
   contractOwners?: OwnerDeclarationKinds;
+  /** Methods whose names in an indexed inheritance family are not linked by reference collection. */
+  inheritedMethodFamily?: "jvm" | "typescript";
+  /** Packages that can supply an unqualified base without an explicit import. */
+  inheritedMethodDefaultPackages?: ReadonlySet<string>;
   parts?: (args: {
     index: ProjectIndex;
     ownerFile: string;

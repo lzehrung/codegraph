@@ -24,6 +24,8 @@ export const tsxCells: MatrixCell[] = [
     expected: { file: "split.tsx", line: 3, token: "m" },
     decoy: { file: "split.tsx", line: 1, token: "m" },
     decoyKind: "callable",
+    // The split declaration redeclares the base member's name, but the call has just one target.
+    partialCoverageReason: "strategy_unavailable",
     edge: { label: "calls", fromFile: "split.tsx", fromName: "run" },
   },
   ...[
@@ -49,6 +51,8 @@ export const tsxCells: MatrixCell[] = [
       expected: { file: "types.tsx", line: 3, token: "m" },
       decoy: { file: "types.tsx", line: 1, token: "m" },
       decoyKind: "callable",
+      // Modifiers do not link the two interface declarations for reference coverage.
+      partialCoverageReason: "strategy_unavailable",
       edge: { label: "calls", fromFile: "use.tsx", fromName: "run" },
     }),
   ),

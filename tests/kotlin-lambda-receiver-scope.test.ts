@@ -1,4 +1,5 @@
 import { afterAll, beforeAll, describe, it } from "vitest";
+import type { ReferenceCoverageReason } from "../src/indexer/types.js";
 import {
   assertConsumerAgreement,
   buildConsumerAgreementFixture,
@@ -261,13 +262,21 @@ afterAll(async () => {
 });
 
 /** The call tagged `tag` in `file`, made by `caller`, binds to `expected` and not to `decoy`. */
-async function expectCall(file: string, source: string, tag: string, caller: string, expected: Target, decoy: Target) {
-  const site = { file, line: lineOf(source, `"${tag}"`), token: expected.token };
+async function expectCall(
+  file: string,
+  source: string,
+  tag: string,
+  caller: string,
+  expected: Target,
+  decoy: Target,
+  partialCoverageReason?: ReferenceCoverageReason,
+) {
+  const site = { file, line: lineOf(source, `"${tag}"`), token: expected.token, partialCoverageReason };
   const edge = { label: "calls", from: { file, name: caller } };
   await assertConsumerAgreement(fixture, {
     ...site,
     expected: { file: expected.file, line: expected.line },
-    requireCompleteCoverage: true,
+    requireCompleteCoverage: !partialCoverageReason,
     edges: [edge],
   });
   await assertConsumerAgreement(fixture, {
@@ -310,7 +319,8 @@ describe("a receiver member the call cannot reach is passed over", () => {
   });
 
   it("viaOwnKind: a protected member binds from inside the class that owns it", async () => {
-    await expectCall("app/Vis.kt", VIS, "viaOwnKind", "viaOwnKind", CHILD_HOOK, PARENT_HOOK);
+    // Child overrides the protected hook, so neither declaration's references cover the whole chain.
+    await expectCall("app/Vis.kt", VIS, "viaOwnKind", "viaOwnKind", CHILD_HOOK, PARENT_HOOK, "strategy_unavailable");
   });
 
   it("viaInternal: an internal member of another file stays unproven, as no module is modeled", async () => {

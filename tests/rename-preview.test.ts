@@ -292,7 +292,7 @@ describe("rename preview", () => {
 
   describe.each(["ts", "tsx"] as const)("split generic method rename in %s", (extension) => {
     it.each(["m", "m?", "readonly m", "readonly m?"])(
-      "safely renames %s and cross-file calls, not its inherited decoy",
+      "lists exact edits for %s and keeps rename unsafe when the base member is unlinked",
       async (name) => {
         const root = await mkTmpDir("cg-rename-split-method-");
         try {
@@ -323,9 +323,17 @@ describe("rename preview", () => {
             );
             if (!target) throw new Error("Missing split-method rename target");
             const result = await previewRenameInSnapshot(snapshot, { root, handle: target.handle, newName: "renamed" });
-            expect(result.safe).toBe(true);
+            // The split signature redeclares a base method, but the preview edits only one declaration.
+            expect(result.safe).toBe(false);
             expect(result.conflicts).toEqual([]);
-            expect(result.unsafeSites).toEqual([]);
+            expect(result.unsafeSites).toEqual([
+              expect.objectContaining({
+                reason: "unresolved_reference",
+                provenance: expect.objectContaining({
+                  reason: "Reference coverage is partial (strategy_unavailable).",
+                }),
+              }),
+            ]);
             const expected = [[types, declaration, "m", "renamed"]];
             if (declaration === 3) expected.push([use, 3, "m", "renamed"], [use, 4, "m", "renamed"]);
             expect(result.edits.map((edit) => [edit.file, edit.range.start.line, edit.oldText, edit.newText])).toEqual(
@@ -372,14 +380,15 @@ describe("rename preview", () => {
           );
           if (!target) throw new Error("Missing class split-method rename target");
           const result = await previewRenameInSnapshot(snapshot, { root, handle: target.handle, newName: "renamed" });
-          // The fork's missing-name recovery keeps reference coverage partial, so
-          // even correct known edits cannot establish a safe, complete rename.
+          // The split class method has a parse error and an unlinked same-name base member.
           expect(result.safe).toBe(false);
           expect(result.conflicts).toEqual([]);
           expect(result.unsafeSites).toContainEqual(
             expect.objectContaining({
               reason: "unresolved_reference",
-              provenance: expect.objectContaining({ reason: "Reference coverage is partial (parse_error)." }),
+              provenance: expect.objectContaining({
+                reason: "Reference coverage is partial (parse_error, strategy_unavailable).",
+              }),
             }),
           );
           expect(result.edits.map((edit) => [edit.file, edit.range.start.line, edit.oldText, edit.newText])).toEqual([
@@ -1407,6 +1416,32 @@ describe("rename preview", () => {
       1, 2,
     ]);
     expect(result.edits.some((edit) => edit.range.start.line === 3)).toBe(false);
+    expect(await typeErrorsAfter(root, result.edits)).toEqual([]);
+  });
+
+  it("keeps a rename unsafe when a proven implementation does not cover an anonymous implementation", async () => {
+    const result = await renameInFixture(
+      {
+        "service.ts": [
+          "export interface Service { run(): void }",
+          "export class Worker implements Service { run(): void {} }",
+          "export const another: Service = { run() {} };",
+        ].join("\n"),
+      },
+      { file: "service.ts", line: 1, name: "run" },
+      "execute",
+    );
+    expect(result.safe).toBe(false);
+    expect(result.unsafeSites).toContainEqual(
+      expect.objectContaining({
+        reason: "unresolved_reference",
+        provenance: expect.objectContaining({ reason: expect.stringContaining("strategy_unavailable") }),
+      }),
+    );
+    expect(result.edits.map(({ kind, range }) => [kind, range.start.line])).toEqual([
+      ["definition", 1],
+      ["definition", 2],
+    ]);
   });
 
   it("rejects an interface member rename that collides in an implementation", async () => {
@@ -3488,6 +3523,43 @@ describe("rename preview", () => {
       expect(result.edits.some((edit) => edit.file === "local.cpp")).toBe(false);
     }
   });
+});
+
+it.each([
+  { scenario: "no override", member: "", anonymous: false },
+  { scenario: "a named override", member: "@Override public void shared() {}", anonymous: false },
+  { scenario: "an anonymous override", member: "", anonymous: true },
+])("distinguishes alternatives to one Java base slot with $scenario", async ({ member, anonymous }) => {
+  const sources = {
+    "a/Base.java": "package a;\npublic class Base { public void shared() {} }\n",
+    "b/Base.java": "package b;\npublic class Base { public void shared() {} }\n",
+    "app/Child.java": `package app;\nimport a.*;\npublic class Child extends Base { ${member} }\n`,
+    ...(anonymous
+      ? {
+          "app/Use.java":
+            "package app;\nclass Use { Child value = new Child() { @Override public void shared() {} }; }\n",
+        }
+      : {}),
+  };
+  const targets = ["a/Base.java", "b/Base.java"];
+  if (member) targets.push("app/Child.java");
+  if (anonymous) targets.push("app/Use.java");
+  for (const file of targets) {
+    const result = await renameInFixture(sources, { file, name: "shared" }, "renamedShared");
+    expect(result.safe, file).toBe(!member && !anonymous);
+    if (member || anonymous) {
+      expect(result.unsafeSites, file).toContainEqual(
+        expect.objectContaining({
+          provenance: expect.objectContaining({ reason: expect.stringContaining("strategy_unavailable") }),
+        }),
+      );
+    } else {
+      expect(
+        result.edits.map(({ file: edited, kind }) => [edited, kind]),
+        file,
+      ).toEqual([[file, "definition"]]);
+    }
+  }
 });
 
 it("keeps inherited decoy rename unsafe through an ancestor's adapted PHP trait use after cache reload", async () => {

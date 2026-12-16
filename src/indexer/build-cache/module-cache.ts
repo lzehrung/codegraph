@@ -32,6 +32,7 @@ import type { BuildOptions, BuildReport, ExportEntry, ModuleIndex, ParseErrorRan
 import { callableIdentityWithFile, isCallableIdentity } from "../callable-identity.js";
 import { isCsharpNamespaceFacts } from "../../util/csharp-tree.js";
 import { isJvmFileFacts } from "../../util/jvm-tree.js";
+import { isOptionalInheritedMethodFacts } from "../inherited-method-facts.js";
 import { syntaxProjectionLimitDetail } from "../parse-context.js";
 import type { Pos, Range } from "../../types.js";
 import {
@@ -492,6 +493,7 @@ function isModuleIndex(value: unknown): value is ModuleIndex {
     angularJsFacts?: unknown;
     csharpNamespaceFacts?: unknown;
     jvmFacts?: unknown;
+    inheritedMethodOwners?: unknown;
     phpDeclarationNames?: unknown;
     importLookupIncomplete?: unknown;
     docstringsChecked?: unknown;
@@ -519,6 +521,7 @@ function isModuleIndex(value: unknown): value is ModuleIndex {
     mod.locals.every(hasValidCallableSymbol) &&
     (mod.csharpNamespaceFacts === undefined || isCsharpNamespaceFacts(mod.csharpNamespaceFacts)) &&
     (mod.jvmFacts === undefined || isJvmFileFacts(mod.jvmFacts)) &&
+    isOptionalInheritedMethodFacts(mod.inheritedMethodOwners) &&
     (mod.phpDeclarationNames === undefined ||
       (Array.isArray(mod.phpDeclarationNames) &&
         mod.phpDeclarationNames.every((name: unknown) => typeof name === "string"))) &&

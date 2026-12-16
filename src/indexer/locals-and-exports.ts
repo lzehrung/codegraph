@@ -34,6 +34,7 @@ import type { Range } from "../types.js";
 
 import { ECMASCRIPT_IDENTIFIER_SOURCE, XID_IDENTIFIER_SOURCE } from "../util/identifiers.js";
 import { isExportedDeclaration } from "./declaration-visibility.js";
+import { InheritedMethodFactCollector } from "./inherited-method-facts.js";
 
 /**
  * Matches one `exportScopeBlockers` entry against an ancestor node. A plain entry compares the
@@ -574,6 +575,9 @@ export function collectLocalsAndExportsFromSource(
   const callableDeclarationParameters = callableIdentityPolicy.declarationParameters;
   const declarationPolicy = indexLanguagePolicyFor(support.id).declarations;
   const ownerFacts = declarationPolicy?.ownerFacts;
+  const inheritedMethods = declarationPolicy?.inheritedMethods
+    ? new InheritedMethodFactCollector(declarationPolicy.inheritedMethods, support)
+    : undefined;
   const qualifyExport = declarationPolicy?.qualifiedExportName;
   const alternateExportName = declarationPolicy?.alternateExportName;
   const normalizeDocstringLine = (line: string) => line.replace(/^\s*(?:\/\/\/?\s?|#\s?)/, "").replace(/^\s*\*\s?/, "");
@@ -742,6 +746,7 @@ export function collectLocalsAndExportsFromSource(
     if (docstring) base.docstring = docstring;
     if (lineSpan) base.lineSpan = lineSpan;
     if (typeof complexity === "number") base.complexity = complexity;
+    if (node) inheritedMethods?.definition(node, base);
     return base;
   };
 
@@ -875,6 +880,12 @@ export function collectLocalsAndExportsFromSource(
       const enrichmentTree = ensureTree();
       for (const match of nativeQueries.locals) {
         for (const capture of match.captures) {
+          if (inheritedMethods && capture.name === "anonymous_member_bases") {
+            const range = rangeFromNativeCapture(capture, ensureByteIndexMap());
+            const owner = enrichmentTree?.rootNode.descendantForIndex(range.start.index!, range.end.index!).parent;
+            if (owner) inheritedMethods.anonymous(owner);
+            continue;
+          }
           if (capture.name === "accessor") {
             const nativeRange = rangeFromNativeCapture(capture, ensureByteIndexMap());
             // The capture is the name token of the call that generates the members.
@@ -1003,6 +1014,7 @@ export function collectLocalsAndExportsFromSource(
         pushLocal(sliceText(name, source), SymbolKind.Variable, toRange(name), name);
       }
     }
+    if (node.type === "pair") inheritedMethods?.objectMethod(node);
     for (const child of node.namedChildren) {
       supplementMethodLocalsFromSyntaxTree(child);
     }
@@ -1568,11 +1580,13 @@ export function collectLocalsAndExportsFromSource(
     }
   }
   callableIdentityPolicy.completeLocals?.(file, locals);
+  const inheritedMethodOwners = inheritedMethods?.finish(locals, tree);
   return {
     file,
     exports: dedupeExportEntries(callableIdentityPolicy.completeExports?.(exports) ?? exports, declarationPolicy),
     imports,
     locals,
+    ...(inheritedMethodOwners ? { inheritedMethodOwners } : {}),
     ...(tree && support.capturesDocstrings ? { docstringsChecked: true } : {}),
   };
 }

@@ -8,6 +8,8 @@
  * and `buildSymbolGraphDetailed`, plus three metamorphic checks.
  */
 
+import type { ReferenceCoverageReason } from "../../src/indexer/types.js";
+
 /** Internal language ids, matching `getLanguageById` in `src/languages.ts`. */
 export type Language =
   | "ts"
@@ -194,6 +196,8 @@ export type MatrixCell = {
    * resolve the decoy away by a proven fact (an import, a classified receiver, a visibility rule).
    */
   decoyAmbiguous?: boolean;
+  /** A coverage limit on both declarations even when the call and decoy exclusion are proven. */
+  partialCoverageReason?: ReferenceCoverageReason;
   /** A variant of the project with the declaration moved; the answer must follow it. */
   moved?: MovedVariant;
   /**

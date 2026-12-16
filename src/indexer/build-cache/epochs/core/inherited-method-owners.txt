@@ -1,0 +1,1 @@
+Persist each module's declared method owners and written base names for reference coverage.

@@ -1,6 +1,7 @@
 import type { DeclarationHooks, ModuleIndexHooks } from "../language-hook-types.js";
 import { typescriptSplitMethodName } from "../ts-callables.js";
 import { SymbolKind, type SymbolDef } from "../types.js";
+import { typescriptInheritedMethodSyntax } from "./typescript-inherited-methods.js";
 
 function mergeTypeScriptNamespaceDeclarations(items: SymbolDef[]): SymbolDef[] {
   const byName = new Map<string, SymbolDef[]>();
@@ -33,6 +34,7 @@ function mergeTypeScriptNamespaceDeclarations(items: SymbolDef[]): SymbolDef[] {
 }
 
 export const typescriptDeclarations: DeclarationHooks = {
+  inheritedMethods: typescriptInheritedMethodSyntax,
   mergeLocals: mergeTypeScriptNamespaceDeclarations,
   splitMethodName: typescriptSplitMethodName,
 };

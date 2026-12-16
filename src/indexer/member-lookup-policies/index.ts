@@ -37,6 +37,22 @@ export type {
 } from "./types.js";
 
 const NO_POLICY: MemberLookupPolicy = {};
+const JAVA_DEFAULT_BASE_PACKAGES = new Set(["java.lang"]);
+// A project can have common and target-specific Kotlin source without declaring its compiler target here.
+const KOTLIN_DEFAULT_BASE_PACKAGES = new Set([
+  ...JAVA_DEFAULT_BASE_PACKAGES,
+  "kotlin",
+  "kotlin.annotation",
+  "kotlin.collections",
+  "kotlin.comparisons",
+  "kotlin.io",
+  "kotlin.js",
+  "kotlin.jvm",
+  "kotlin.math",
+  "kotlin.ranges",
+  "kotlin.sequences",
+  "kotlin.text",
+]);
 
 export const MEMBER_LOOKUP_POLICIES: Readonly<Record<string, MemberLookupPolicy>> = {
   c: { graph: graphRulesFor("c"), functionPointerFields: true },
@@ -67,6 +83,8 @@ export const MEMBER_LOOKUP_POLICIES: Readonly<Record<string, MemberLookupPolicy>
     receiverResolution: kotlinReceiverHooks,
     ownerResolution: {
       ...kotlinOwnerSyntax,
+      inheritedMethodFamily: "jvm",
+      inheritedMethodDefaultPackages: KOTLIN_DEFAULT_BASE_PACKAGES,
       lookup: { hierarchy: true },
       memberHidden: jvmCrossFileMemberHidden,
       qualified: jvmQualifiedOwner("kotlin"),
@@ -86,6 +104,8 @@ export const MEMBER_LOOKUP_POLICIES: Readonly<Record<string, MemberLookupPolicy>
       },
     },
     ownerResolution: {
+      inheritedMethodFamily: "jvm",
+      inheritedMethodDefaultPackages: JAVA_DEFAULT_BASE_PACKAGES,
       lookup: { hierarchy: true, directFallback: true },
       memberHidden: jvmCrossFileMemberHidden,
       qualified: jvmQualifiedOwner("java"),
