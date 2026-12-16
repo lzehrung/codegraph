@@ -325,6 +325,8 @@ function jvmCertaintyAffectsBinding(
   changes: DeclarationNameChanges,
 ): boolean {
   if (!isJvmLanguage(support.id)) return false;
+  const hasIncompleteBinding = (binding.kind === "named" || binding.kind === "star") && binding.jvmPackageIncomplete;
+  if (changes.unknownRemoval && hasIncompleteBinding) return true;
   if (changes.uncertainAnyPackage) return true;
   if (!changes.uncertainPackages.size) return false;
   const specifier = normalizeDeclarationImportName(binding.from, support);

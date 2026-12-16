@@ -383,6 +383,7 @@ async function rewriteProjectSnapshot(root: string, index: ProjectIndex): Promis
     index,
     filesSignature,
     unlistedPythonBindings,
+    { publicationId: manifest.publicationId! },
   );
 }
 
@@ -678,6 +679,7 @@ describe("Cache invalidation and strict hashing", () => {
     const unchangedSnapshotModules = await buildCache.tryLoadProjectSnapshotModules(
       root,
       { cache: "disk", cacheStrict: false },
+      await readManifest(root),
       new Map<string, SnapshotComparableSignature>([
         [
           fileIdentityKey(utilFile),
@@ -703,6 +705,7 @@ describe("Cache invalidation and strict hashing", () => {
     const snapshotModules = await buildCache.tryLoadProjectSnapshotModules(
       root,
       { cache: "disk", cacheStrict: false },
+      await readManifest(root),
       new Map([[fileIdentityKey(utilFile), collidingSignature]]),
     );
     expect(snapshotModules?.modules.has(fileIdentityKey(utilFile))).toBe(false);
@@ -730,6 +733,7 @@ describe("Cache invalidation and strict hashing", () => {
     const snapshotModules = await buildCache.tryLoadProjectSnapshotModules(
       root,
       { cache: "disk", cacheStrict: false },
+      await readManifest(root),
       new Map([[utilPath, currentSignature]]),
     );
     expect(snapshotModules?.modules.has(fileIdentityKey(utilFile))).toBe(true);
@@ -896,11 +900,7 @@ describe("Cache invalidation and strict hashing", () => {
     snapshot.modules = snapshot.modules.filter((module) => module.file !== "data.json");
     snapshot.graph.edges.push({ from: "entry.ts", to: { type: "file", path: "stale.ts" }, raw: "./stale" });
     await writeProjectSnapshot(snapshotPath, snapshot);
-    const stale = await buildCache.tryLoadProjectIndexSnapshot(
-      root,
-      { cache: "disk" },
-      new Map(Object.entries(stored.files)),
-    );
+    const stale = await buildCache.tryLoadProjectIndexSnapshot(root, { cache: "disk" }, stored);
     expect(stale).not.toBeNull();
     expect(stale?.index.byFile.has(fileIdentityKey(dataPath))).toBe(false);
     stored.buildOptions = { ...stored.buildOptions, coreAlgorithmEpoch: 172 };
@@ -1287,8 +1287,7 @@ describe("Cache invalidation and strict hashing", () => {
     snapshot.projectRoot = normalize(otherRoot);
     await writeProjectSnapshot(snapshotPath, snapshot);
 
-    const entries = new Map(Object.entries(manifest.files));
-    expect(await buildCache.tryLoadProjectIndexSnapshot(root, { cache: "disk" }, entries)).not.toBeNull();
+    expect(await buildCache.tryLoadProjectIndexSnapshot(root, { cache: "disk" }, manifest)).not.toBeNull();
 
     const rebuilt = await buildProjectIndexIncremental(root, { threads: 2, cache: "disk" });
     const rewritten = await readProjectSnapshot(snapshotPath);
@@ -2205,7 +2204,7 @@ describe("Cache invalidation and strict hashing", () => {
       const loaded = await buildCache.tryLoadProjectIndexSnapshot(
         root,
         { cache: "disk", logLevel: "debug" },
-        new Map(Object.entries(manifest.files).map(([file, entry]) => [path.join(root, file), entry])),
+        manifest,
         report,
       );
 
@@ -2237,7 +2236,7 @@ describe("Cache invalidation and strict hashing", () => {
       const loaded = await buildCache.tryLoadProjectIndexSnapshot(
         root,
         { cache: "disk", logLevel: "debug" },
-        new Map(Object.entries(manifest.files).map(([file, entry]) => [path.join(root, file), entry])),
+        manifest,
         report,
       );
 
@@ -3470,7 +3469,6 @@ describe("Cache invalidation and strict hashing", () => {
     await fsp.writeFile(path.join(root, "main.ts"), "export const value = 1;\n", "utf8");
     await buildProjectIndex(root, { cache: "disk", threads: 1 });
     const manifest = await readManifest(root);
-    const entries = new Map(Object.entries(manifest.files));
     const snapshotPath = projectSnapshotPathFor(root);
     const snapshotBytes = await fsp.readFile(snapshotPath);
     await fsp.writeFile(snapshotPath, Buffer.concat([snapshotBytes, Buffer.from("\n")]));
@@ -3481,18 +3479,18 @@ describe("Cache invalidation and strict hashing", () => {
       return await originalReadFile(...args);
     });
 
-    const first = await buildCache.tryLoadProjectIndexSnapshot(root, { cache: "disk" }, entries);
+    const first = await buildCache.tryLoadProjectIndexSnapshot(root, { cache: "disk" }, manifest);
     const firstModule = first?.index.byFile.get(fileIdentityKey(normalize(path.join(root, "main.ts"))));
     if (!firstModule) throw new Error("Expected cached module.");
     expect(() => {
       firstModule.locals.length = 0;
     }).toThrow(TypeError);
-    const second = await buildCache.tryLoadProjectIndexSnapshot(root, { cache: "disk" }, entries);
+    const second = await buildCache.tryLoadProjectIndexSnapshot(root, { cache: "disk" }, manifest);
     const beforeRewrite = await fsp.stat(snapshotPath);
     const unchangedBytes = (await originalReadFile(snapshotPath)) as Buffer;
     await fsp.writeFile(snapshotPath, unchangedBytes);
     await fsp.utimes(snapshotPath, beforeRewrite.atime, beforeRewrite.mtime);
-    const third = await buildCache.tryLoadProjectIndexSnapshot(root, { cache: "disk" }, entries);
+    const third = await buildCache.tryLoadProjectIndexSnapshot(root, { cache: "disk" }, manifest);
     readSpy.mockRestore();
 
     expect(
@@ -3525,13 +3523,13 @@ describe("Cache invalidation and strict hashing", () => {
     decompressSpy.mockClear();
     const cloneSpy = vi.spyOn(globalThis, "structuredClone");
     try {
-      const first = await buildCache.tryLoadProjectSnapshotModules(root, { cache: "disk" }, signatures);
+      const first = await buildCache.tryLoadProjectSnapshotModules(root, { cache: "disk" }, manifest, signatures);
       expect(() => {
         first?.modules.get(fileIdentityKey(filePath))?.locals.splice(0);
       }).toThrow(TypeError);
       const decompressCallsAfterFirst = decompressSpy.mock.calls.length;
       expect(decompressCallsAfterFirst).toBeGreaterThan(0);
-      const second = await buildCache.tryLoadProjectSnapshotModules(root, { cache: "disk" }, signatures);
+      const second = await buildCache.tryLoadProjectSnapshotModules(root, { cache: "disk" }, manifest, signatures);
 
       expect(
         second?.modules.get(fileIdentityKey(filePath))?.locals.some((local) => local.localName === "moduleMemo"),
@@ -5080,7 +5078,6 @@ describe("Cache invalidation and strict hashing", () => {
     await fsp.writeFile(path.join(root, "entry.ts"), "export const entry = 1;\n", "utf8");
     await buildProjectIndex(root, { cache: "disk", threads: 1 });
     const manifest = await readManifest(root);
-    const entries = new Map(Object.entries(manifest.files));
 
     const snapshotPath = projectSnapshotPathFor(root);
     const snapshot = (await readProjectSnapshot(snapshotPath)) as Record<string, unknown> & {
@@ -5097,7 +5094,7 @@ describe("Cache invalidation and strict hashing", () => {
     // Previously, iterating the missing `fileSignatures` field during v4 migration threw and
     // was swallowed by the outer try/catch, forcing a cache miss even when the rest of the
     // migrated payload (fingerprints, files signature, graph) was otherwise still compatible.
-    const loaded = await buildCache.tryLoadProjectIndexSnapshot(root, { cache: "disk" }, entries);
+    const loaded = await buildCache.tryLoadProjectIndexSnapshot(root, { cache: "disk" }, manifest);
     expect(loaded).not.toBeNull();
     expect(loaded?.index.byFile.has(fileIdentityKey(normalize(path.join(root, "entry.ts"))))).toBe(true);
 

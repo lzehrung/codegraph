@@ -8,8 +8,8 @@ import { indexLanguagePolicyFor, SCOPE_MANIFEST_GROUPS } from "../index-language
 import type { ScopeManifestGroup } from "../language-hook-types.js";
 
 /**
- * One build's listed scope manifests and their content signatures. Builds and the snapshot writer use the same
- * descriptions. An absent manifest, and a listed manifest with no signature, make different descriptions.
+ * One build's listed scope manifests and their content signatures. The build records these descriptions in its row
+ * keys. An absent manifest, and a listed manifest with no signature, make different descriptions.
  */
 export type ScopeInputs = {
   /** A digest of the manifests that govern `file`; undefined when its language reads none. */

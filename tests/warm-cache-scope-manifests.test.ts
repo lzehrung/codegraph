@@ -807,6 +807,44 @@ describe("an update that names a manifest", () => {
     },
   );
 
+  it.each(["memory", "disk", "reopened disk"] as const)(
+    "recovers a same-stat nested go.mod remap on the next build (%s)",
+    async (mode) => {
+      const files = {
+        "mod/go.mod": goMod("example.com/aaa"),
+        "mod/main.go": 'package main\n\nimport "example.com/aaa/util"\n\nfunc main() { util.Run() }\n',
+        "mod/util/run.go": "package util\n\nfunc Run() {}\n",
+        "decoy/run.go": "package decoy\n\nfunc Run() {}\n",
+      };
+      const root = await createProject(files, "no git");
+      for (const file of Object.keys(files)) await fsp.utimes(path.join(root, file), STAMP, STAMP);
+      const probe: ProbeSites = {
+        uses: [{ file: "mod/main.go", line: 5, token: "Run" }],
+        declarations: ["mod/util/run.go", "decoy/run.go"].map((file) => ({ file, line: 3, token: "Run" })),
+        rename: true,
+        detail: true,
+      };
+      const options = { ...SETTINGS, cache: mode === "memory" ? "memory" : "disk", cacheStrict: false } as const;
+      const seed = await buildProjectIndexIncremental(root, options);
+      const before = await consumerAnswers(root, await snapshotOf(root, seed), probe);
+      expect(before.gotos.map(gotoLine)).toEqual(["mod/util/run.go:3"]);
+
+      const manifest = path.join(root, "mod/go.mod");
+      await fsp.writeFile(manifest, goMod("example.com/bbb"));
+      await fsp.utimes(manifest, STAMP, STAMP);
+      await buildProjectIndexIncremental(root, { ...options, files: [manifest] });
+      if (mode === "reopened disk") {
+        clearMemoryCache();
+        closeDiskCacheDatabase(root, options);
+      }
+
+      const warm = await buildProjectIndexIncremental(root, options);
+      const cold = await consumerAnswers(root, await coldSnapshot(root), probe);
+      expect(cold.gotos).not.toEqual(before.gotos);
+      expect(await consumerAnswers(root, await snapshotOf(root, warm), probe)).toEqual(cold);
+    },
+  );
+
   // Naming a build file whose signature did not change moves nothing, so the detailed graph that a session saved
   // beside the index stays valid: a later session reads it rather than building it again.
   it.each([

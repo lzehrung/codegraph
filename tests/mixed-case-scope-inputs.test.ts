@@ -333,7 +333,7 @@ describe.each(FIXTURES)("$name with mixed-case Git paths", (fixture) => {
         const reopened = await tryLoadProjectIndexSnapshot(
           root,
           options,
-          new Map(Object.entries(manifest.files)),
+          manifest,
           undefined,
           index.resolverConfigInputs?.signature,
           manifest.resolverEnvironmentFingerprint,

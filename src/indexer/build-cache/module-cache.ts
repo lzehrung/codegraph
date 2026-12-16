@@ -817,9 +817,8 @@ function rehydrateStaleModuleRow(
 }
 
 /**
- * A module cache lookup. `previouslyCached` is true when the cache held any entry for the file; a miss then means the
- * file or an input of its signature changed. `staleMod` is that older entry, when it can be decoded. `rowSig` is the
- * key of the current-format row, whether or not it matched the requested signature.
+ * A module cache lookup. A miss can return `staleMod` for declaration history only if the caller's authority covers
+ * that row. `rowSig` still reports an occupied current-format slot, so a scoped build can protect a project row.
  */
 export type ModuleCacheLookup = {
   mod: ModuleIndex | null;
@@ -830,10 +829,50 @@ export type ModuleCacheLookup = {
 
 const MODULE_CACHE_MISS: ModuleCacheLookup = { mod: null, previouslyCached: false, staleMod: null, rowSig: null };
 
-/** A row keyed for a file list that cannot reuse the project's manifest edges. */
-export const FILE_LIST_MODULE_KEY_PREFIX = "file-list:";
+/** A row written by an explicit file list, never by a project publication. */
+export const FILE_LIST_MODULE_KEY_PREFIX = "file-list-v2:";
 
-/** Load the row at `sig`. Accept the file-list namespace only when the caller cannot reuse manifest edges. */
+// 128 random bits in base64url, followed by a separator not in that alphabet.
+const ROW_OWNER_LENGTH = 22;
+const ROW_OWNER_SEPARATOR = "|";
+
+export function newModulePublicationId(): string {
+  return crypto.randomBytes(16).toString("base64url");
+}
+
+export function publishedModuleRowKey(owner: string, signature: string): string {
+  return `${owner}${ROW_OWNER_SEPARATOR}${signature}`;
+}
+
+export function moduleRowOwner(key: string): string | undefined {
+  if (key[ROW_OWNER_LENGTH] !== ROW_OWNER_SEPARATOR) return undefined;
+  return key.slice(0, ROW_OWNER_LENGTH);
+}
+
+export function moduleRowHasOwner(key: string, owner: string | null | undefined): boolean {
+  return owner?.length === ROW_OWNER_LENGTH && key[ROW_OWNER_LENGTH] === ROW_OWNER_SEPARATOR && key.startsWith(owner);
+}
+
+/** Strips storage provenance when comparing the content, options, and scope parts of a key. */
+export function unownedModuleRowKey(key: string): string {
+  if (key.startsWith(FILE_LIST_MODULE_KEY_PREFIX)) return key.slice(FILE_LIST_MODULE_KEY_PREFIX.length);
+  if (key[ROW_OWNER_LENGTH] === ROW_OWNER_SEPARATOR) return key.slice(ROW_OWNER_LENGTH + 1);
+  return key;
+}
+
+function diskRowMatchesAuthority(
+  sig: string,
+  rowOwner: string | null | undefined,
+  acceptFileListRows: boolean,
+): boolean {
+  return (
+    rowOwner === undefined ||
+    moduleRowHasOwner(sig, rowOwner) ||
+    (acceptFileListRows && sig.startsWith(FILE_LIST_MODULE_KEY_PREFIX))
+  );
+}
+
+/** Builds pass a published owner (or null for none); direct exact-key reads omit the owner. */
 export function loadModuleFromCache(
   projectRoot: string,
   file: string,
@@ -841,6 +880,7 @@ export function loadModuleFromCache(
   opts?: BuildOptions,
   report?: BuildReport,
   diskCacheAvailable = true,
+  rowOwner?: string | null,
   acceptFileListRows = false,
 ): ModuleCacheLookup {
   const mode = opts?.cache ?? "off";
@@ -881,10 +921,14 @@ export function loadModuleFromCache(
       const row = cache.load.get(cacheRelativePath(projectRoot, file)) as
         | { sig: string; version: number; payload: Uint8Array }
         | undefined;
-      previouslyCached = !!row;
-      if (row?.version === PARSED_CACHE_VERSION) {
-        rowSig = row.sig;
-        if (rowSig === sig || (acceptFileListRows && rowSig === FILE_LIST_MODULE_KEY_PREFIX + sig)) {
+      if (row?.version === PARSED_CACHE_VERSION) rowSig = row.sig;
+      if (row && diskRowMatchesAuthority(row.sig, rowOwner, acceptFileListRows)) {
+        previouslyCached = true;
+        const matches = rowOwner === undefined ? rowSig === sig : rowSig !== null && rowSig.endsWith(sig);
+        const prefixLength = row.sig.startsWith(FILE_LIST_MODULE_KEY_PREFIX)
+          ? FILE_LIST_MODULE_KEY_PREFIX.length
+          : ROW_OWNER_LENGTH + 1;
+        if (matches && (rowOwner === undefined || row.sig.length === sig.length + prefixLength)) {
           const parsed: unknown = JSON.parse(brotliDecompressSync(row.payload).toString("utf8"));
           if (isModuleIndex(parsed)) {
             const rehydrated = rehydrateModulePaths(parsed, createStoredPathResolver(projectRoot));
@@ -892,8 +936,6 @@ export function loadModuleFromCache(
             return { mod: rehydrated, previouslyCached: true, staleMod: null, rowSig };
           }
         }
-      }
-      if (row) {
         staleMod = rehydrateStaleModuleRow(projectRoot, row);
       }
     } catch (error) {
@@ -914,13 +956,15 @@ export function listMemoryCachedModuleFiles(projectRoot: string): string[] {
 }
 
 /**
- * The cached row for `file` at any signature.
- * Unlike `loadModuleFromCache`, it does not delete the row and does not count a hit or miss.
+ * The cached row for `file` at any content signature. A build restricts disk history to its manifest's owner or to
+ * prior file-list rows. Unlike `loadModuleFromCache`, this does not delete a row or count a hit or miss.
  */
 export function peekCachedModule(
   projectRoot: string,
   file: string,
   opts?: BuildOptions,
+  rowOwner?: string | null,
+  acceptFileListRows = false,
 ): { sig: string; mod: ModuleIndex } | null {
   const mode = opts?.cache ?? "off";
   if (mode === "memory") {
@@ -933,7 +977,9 @@ export function peekCachedModule(
     const row = cache.load.get(cacheRelativePath(projectRoot, file)) as
       | { sig: string; version: number; payload: Uint8Array }
       | undefined;
-    if (!row || row.version !== PARSED_CACHE_VERSION) return null;
+    if (row?.version !== PARSED_CACHE_VERSION || !diskRowMatchesAuthority(row.sig, rowOwner, acceptFileListRows)) {
+      return null;
+    }
     const mod = rehydrateStaleModuleRow(projectRoot, row);
     return mod ? { sig: row.sig, mod } : null;
   } catch {
@@ -981,13 +1027,14 @@ export function rememberMemoryBloomFilter(
   if (entry?.mod === mod) entry.bloom = snapshotBloom(filter);
 }
 
+/** Returns false when the disk write did not commit. */
 export function writeModulesToCache(
   projectRoot: string,
   writes: readonly PendingModuleCacheWrite[],
   opts?: BuildOptions,
   bloomFilters?: BloomFilterCache,
-): void {
-  if (!writes.length) return;
+): boolean {
+  if (!writes.length) return true;
   const mode = opts?.cache ?? "off";
   if (mode === "memory") {
     const root = normalizePath(projectRoot);
@@ -1007,7 +1054,7 @@ export function writeModulesToCache(
     if (!isNodeSqliteUsable()) {
       const error = nodeSqliteUnavailableError() ?? new Error("node:sqlite is unavailable");
       reportMissingNodeSqlite(opts?.logLevel, error);
-      return;
+      return false;
     }
     try {
       const cache = getDiskModuleCache(projectRoot, opts);
@@ -1031,11 +1078,13 @@ export function writeModulesToCache(
     } catch (error) {
       if (isNodeSqliteUnavailableError(error)) {
         reportMissingNodeSqlite(opts?.logLevel, error);
-        return;
+        return false;
       }
       logWithLevel(opts?.logLevel, "warn", "Warning: Failed to write to cache:", error);
+      return false;
     }
   }
+  return true;
 }
 
 export function writeToCache(

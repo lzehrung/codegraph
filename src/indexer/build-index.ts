@@ -135,7 +135,6 @@ import {
   peekCachedModule,
   removeModulesFromCache,
   settleMemoryCacheEvictions,
-  tryLoadFromCache,
   tryLoadPersistedBloomFilters,
   tryLoadProjectIndexSnapshot,
   tryLoadProjectSnapshotModules,
@@ -162,8 +161,13 @@ import {
 import {
   FILE_LIST_MODULE_KEY_PREFIX,
   memoryCachedBloomFilter,
+  moduleRowOwner,
+  newModulePublicationId,
+  publishedModuleRowKey,
   rememberMemoryBloomFilter,
+  unownedModuleRowKey,
 } from "./build-cache/module-cache.js";
+import { unlistedPythonBindingCheck } from "./build-cache/project-snapshot.js";
 import { readResolverEnvironment, updateResolverConfigScope } from "./build-cache/resolver-environment.js";
 import type { CargoManifestRead } from "../util/resolution/cargo-targets.js";
 import {
@@ -171,6 +175,7 @@ import {
   differsOnlyInScopeManifests,
   isScopeManifest,
   listIndexManifestFiles,
+  scopeManifestIdentityOf,
   type IndexManifestFiles,
   type ScopeManifestChange,
   type ScopeInputs,
@@ -702,6 +707,8 @@ async function collectNoManifestDeletedFiles(args: {
   concurrency: number;
   /** Whether the build lists the whole project (full discovery or a declared project scope). */
   listsWholeProject: boolean;
+  publishedFiles: Readonly<Record<string, ManifestFileEntry>> | undefined;
+  acceptsListRows: boolean;
 }): Promise<NoManifestDeletedRows> {
   const live = new Set(args.files.map(fileIdentityKey));
   const rows = cachedModuleRowFiles(args.projectRoot, args.opts);
@@ -720,7 +727,15 @@ async function collectNoManifestDeletedFiles(args: {
   const withRow = (candidate: { file: string; languageId: string | undefined }) => ({
     file: candidate.file,
     languageId: candidate.languageId,
-    mod: peekCachedModule(args.projectRoot, candidate.file, args.opts)?.mod ?? null,
+    mod:
+      peekCachedModule(
+        args.projectRoot,
+        candidate.file,
+        args.opts,
+        // path-identity: spelling -- History is read from the slot of this stored spelling.
+        args.publishedFiles?.[candidate.file]?.rowOwner ?? null,
+        args.acceptsListRows,
+      )?.mod ?? null,
   });
   if (args.listsWholeProject) {
     result.deleted = candidates.map(withRow);
@@ -1355,6 +1370,8 @@ type BuildIndexHelperOptions = {
   manifestMode?: ManifestMode;
   warnNoFilesMessage?: string;
   ignoreExistingManifest?: boolean;
+  /** Even when edges cannot be reused, this manifest still proves ownership of previously published rows. */
+  publicationManifest?: Readonly<IndexManifest> | null;
   /** Strict worktree hashes from verification in this build, not Git's staged blobs. */
   verifiedGitBlobs?: Map<string, string>;
   reportDiscoveryProgress?: boolean;
@@ -1626,6 +1643,7 @@ async function getBuildGitBlobHashes(
 type FullDiscoveryBuildHelpers = Pick<
   BuildIndexHelperOptions,
   | "ignoreExistingManifest"
+  | "publicationManifest"
   | "reportDiscoveryProgress"
   | "configHash"
   | "discoveryContext"
@@ -1676,6 +1694,8 @@ async function collectStaleCachedModules(args: {
   cachedGraphEntries: ReadonlyMap<string, ManifestFileEntry> | undefined;
   edgeTargetExistence: ReadonlyMap<string, boolean> | undefined;
   manifest: IndexManifest | null;
+  publishedFiles: Readonly<Record<string, ManifestFileEntry>> | undefined;
+  acceptsListRows: boolean;
   projectRoot: string;
   workspaceConfig: WorkspaceConfig | undefined;
   graphOptions: GraphBuildOptions;
@@ -1722,6 +1742,8 @@ async function collectStaleCachedModules(args: {
         opts: args.opts,
         concurrency: args.concurrency,
         listsWholeProject: args.canRetireDeletedFiles,
+        publishedFiles: args.publishedFiles,
+        acceptsListRows: args.acceptsListRows,
       });
   const deletedRows = deletedState?.deleted ?? [];
   const deletedFiles = deletedRows.map(({ file }) => file);
@@ -2487,10 +2509,12 @@ async function buildIndexFromFileListInProbeCache(
   const fileReport = initFileReport(report);
   if (fileReport) fileReport.total = normalizedFiles.length;
   const manifestStart = performance.now();
-  let manifest: Readonly<IndexManifest> | null = null;
-  if (useManifest && !helperOpts.ignoreExistingManifest) {
-    manifest = graphDelta ? (graphDelta.baseline ?? null) : await loadManifest(projectRoot, opts, report);
+  let publicationManifest = helperOpts.publicationManifest;
+  if (useManifest && publicationManifest === undefined) {
+    publicationManifest = graphDelta ? (graphDelta.baseline ?? null) : await loadManifest(projectRoot, opts, report);
   }
+  const manifest = helperOpts.ignoreExistingManifest ? null : (publicationManifest ?? null);
+  const publishedFiles = publicationManifest?.publicationId ? publicationManifest.files : undefined;
   const manifestFiles = sanitizeManifestEntriesForRoot(projectRoot, manifest?.files);
   let rebuildResolvedModules = helperOpts.rebuildResolvedModules;
   if (!rebuildResolvedModules && shouldWriteManifest && manifest) {
@@ -2529,6 +2553,7 @@ async function buildIndexFromFileListInProbeCache(
   const rowsFollowManifest = !!manifest && !shouldWriteManifest;
   // A list with other resolver inputs already collects fresh edges, so its rows can be cached separately.
   const usesFileListRowKeys = rowsFollowManifest && !resolverEnvironmentMatchesManifest;
+  const acceptsListRows = opts?.cache === "disk" && !shouldWriteManifest;
   if (timings && useManifest && !graphDelta) {
     timings.manifestMs = Math.round(performance.now() - manifestStart);
   }
@@ -2562,6 +2587,8 @@ async function buildIndexFromFileListInProbeCache(
         )
       : undefined;
   const manifestEntries = shouldWriteManifest ? new Map<string, ManifestFileEntry>() : undefined;
+  const publicationId = shouldWriteManifest ? newModulePublicationId() : undefined;
+  const rowKeys = manifestEntries ? new Map<string, string>() : undefined;
   if (report?.manifest) {
     report.manifest.reused = !!cachedGraphEntries;
   }
@@ -2731,6 +2758,7 @@ async function buildIndexFromFileListInProbeCache(
         mod: ModuleIndex | null;
         previouslyCached: boolean;
         staleMod: ModuleIndex | null;
+        rowSig: string | null;
         hasProjectRow: boolean;
         /** Only the manifests that govern the file changed since its row was written. */
         scopeManifestsChanged: boolean;
@@ -2768,16 +2796,36 @@ async function buildIndexFromFileListInProbeCache(
         const cacheSig = cacheEnabled
           ? await moduleCacheSignatureForFile(file, sigInfo, opts, resolverEnvironmentFingerprint, scopeManifests)
           : sigInfo.cacheSig;
+        // path-identity: spelling -- The SQLite slot and the manifest entry use the file's listed spelling.
+        const rowOwner = publishedFiles?.[file]?.rowOwner;
         const { rowSig, ...loaded } = canReuseModuleCache
-          ? loadModuleFromCache(projectRoot, file, cacheSig, opts, report, moduleCacheAvailable, usesFileListRowKeys)
+          ? loadModuleFromCache(
+              projectRoot,
+              file,
+              cacheSig,
+              opts,
+              report,
+              moduleCacheAvailable,
+              rowOwner ?? null,
+              acceptsListRows,
+            )
           : { mod: null, previouslyCached: false, staleMod: null, rowSig: null };
-        const hasFileListRow = usesFileListRowKeys && rowSig !== null && rowSig.startsWith(FILE_LIST_MODULE_KEY_PREFIX);
-        const previousSignature =
-          !loaded.mod && hasFileListRow ? rowSig.slice(FILE_LIST_MODULE_KEY_PREFIX.length) : rowSig;
+        const hasListRow = acceptsListRows && rowSig !== null && rowSig.startsWith(FILE_LIST_MODULE_KEY_PREFIX);
+        // path-identity: spelling -- Cached edges use the spelling that selected the row.
+        if (hasListRow && loaded.mod) cachedGraphEntries?.delete(file);
         const scopeManifestsChanged =
-          !loaded.mod && previousSignature !== null && differsOnlyInScopeManifests(previousSignature, cacheSig);
-        const hasProjectRow = usesFileListRowKeys && rowSig !== null && !hasFileListRow;
-        return [file, { sigInfo, ...loaded, scopeManifestsChanged, hasProjectRow }] as const;
+          !!loaded.staleMod && rowSig !== null && differsOnlyInScopeManifests(unownedModuleRowKey(rowSig), cacheSig);
+        return [
+          file,
+          {
+            sigInfo,
+            ...loaded,
+            previouslyCached: loaded.previouslyCached || !!rowOwner,
+            rowSig,
+            scopeManifestsChanged,
+            hasProjectRow: usesFileListRowKeys && rowSig !== null && !hasListRow,
+          },
+        ] as const;
       } catch (error) {
         return [file, { error }] as const;
       } finally {
@@ -2910,6 +2958,8 @@ async function buildIndexFromFileListInProbeCache(
         cachedGraphEntries,
         edgeTargetExistence: knownEdgeTargetExistence,
         manifest,
+        publishedFiles,
+        acceptsListRows,
         projectRoot,
         workspaceConfig,
         graphOptions,
@@ -3236,8 +3286,18 @@ async function buildIndexFromFileListInProbeCache(
       const key = fileIdentityKey(file);
       modules.set(key, mod);
       appendUniqueGraphEdges(edges);
+      if (!cacheWrite) {
+        if (rowKeys) {
+          // path-identity: spelling -- The probes and results use the build's own listed spellings.
+          const probe = cacheProbes.get(file);
+          if (probe && "mod" in probe && probe.mod === mod && probe.rowSig !== null) {
+            rowKeys.set(key, probe.rowSig);
+          }
+        }
+        continue;
+      }
       // path-identity: spelling -- The set holds the spellings of the build's own file list.
-      if (!cacheWrite || unvouchedRows.has(file)) continue;
+      if (unvouchedRows.has(file)) continue;
       // An unchanged Git content identity belongs to the manifest even when its row is missing or the resolver
       // fingerprint changed: a snapshot can keep older row keys. A confined list uses a different content hash for
       // files without a Git identity, so it cannot replace those whole-project rows under their keys.
@@ -3257,8 +3317,13 @@ async function buildIndexFromFileListInProbeCache(
           const probe = cacheProbes.get(file);
           // A project row may still be published under an older resolver key. Do not replace it with a scoped row.
           if (probe && "hasProjectRow" in probe && probe.hasProjectRow) continue;
-          cacheWrite.sig = FILE_LIST_MODULE_KEY_PREFIX + cacheWrite.sig;
         }
+      }
+      if (publicationId) {
+        cacheWrite.sig = publishedModuleRowKey(publicationId, cacheWrite.sig);
+        rowKeys?.set(key, cacheWrite.sig);
+      } else if (acceptsListRows) {
+        cacheWrite.sig = FILE_LIST_MODULE_KEY_PREFIX + cacheWrite.sig;
       }
       pendingCacheWrites.push(cacheWrite);
     }
@@ -3288,9 +3353,10 @@ async function buildIndexFromFileListInProbeCache(
         concurrency: conc,
       });
     }
+    let moduleRowsWritten = true;
     if (pendingCacheWrites.length) {
       if (opts?.cache === "disk") {
-        await timeIndexBuildPhase({
+        moduleRowsWritten = await timeIndexBuildPhase({
           opts,
           timings,
           buildStartedAt,
@@ -3304,6 +3370,7 @@ async function buildIndexFromFileListInProbeCache(
         writeModulesToCache(projectRoot, pendingCacheWrites, opts, bloomFilterCache);
       }
     }
+    const preserveCacheBaseline = staleRowRemovalFailed || !moduleRowsWritten;
     if (jsonCandidates && (opts?.cache === "memory" || !shouldWriteManifest)) {
       setMemoryJsonCandidates(
         projectRoot,
@@ -3322,10 +3389,10 @@ async function buildIndexFromFileListInProbeCache(
     }
     // Retire confirmed-deleted rows so restored files count as additions and re-resolve their importers.
     // A declared whole-project scope also covers every importer; arbitrary file lists cannot retire rows.
-    if (!manifest && canRetireDeletedFiles && retiredDeletionFiles.length && !staleRowRemovalFailed) {
+    if (!manifest && canRetireDeletedFiles && retiredDeletionFiles.length && !preserveCacheBaseline) {
       removeModulesFromCache(projectRoot, retiredDeletionFiles, opts);
     }
-    if (!canRetireDeletedFiles && provenMissingFiles.length && !staleRowRemovalFailed) {
+    if (!canRetireDeletedFiles && provenMissingFiles.length && !preserveCacheBaseline) {
       if (manifest) retireProvenMissingRows(projectRoot, provenMissingFiles, opts);
       else removeModulesFromCache(projectRoot, provenMissingFiles, opts);
     }
@@ -3408,13 +3475,18 @@ async function buildIndexFromFileListInProbeCache(
       }
       // The next incremental build reads each file's public surface to decide which importers to extract again.
       for (const [file, entry] of manifestEntries) {
-        const mod = modules.get(fileIdentityKey(file));
+        const key = fileIdentityKey(file);
+        const mod = modules.get(key);
         const surface = mod ? publicSurfaceSignature(file, mod, projectRoot, opts?.languageExtensions) : undefined;
-        if (surface !== undefined) manifestEntries.set(file, { ...entry, surface });
+        const rowKey = rowKeys?.get(key);
+        const rowOwner = rowKey === undefined ? undefined : moduleRowOwner(rowKey);
+        if (surface !== undefined) entry.surface = surface;
+        if (rowOwner !== undefined) entry.rowOwner = rowOwner;
       }
     }
-    if (manifestEntries && !staleRowRemovalFailed) {
-      const manifestWritten = await timeIndexBuildPhase({
+    let manifestWritten = false;
+    if (manifestEntries && publicationId && !preserveCacheBaseline) {
+      manifestWritten = await timeIndexBuildPhase({
         opts,
         timings,
         buildStartedAt,
@@ -3429,6 +3501,7 @@ async function buildIndexFromFileListInProbeCache(
             graphOptions,
             ...(resolverEnvironmentFingerprint ? { resolverEnvironmentFingerprint } : {}),
             files: manifestEntries,
+            publicationId,
             projectEdgesDigest,
             timings,
             manifestReport: report?.manifest,
@@ -3481,7 +3554,7 @@ async function buildIndexFromFileListInProbeCache(
       const finalizeMs = discoveredInsideFinalize ? Math.max(0, elapsed - discoveryMs) : elapsed;
       recordBuildTimingStep(timings, { name: "finalize", ms: finalizeMs });
     }
-    if (manifestEntries && !staleRowRemovalFailed) {
+    if (manifestEntries && publicationId && manifestWritten) {
       await timeIndexBuildPhase({
         opts,
         timings,
@@ -3498,8 +3571,9 @@ async function buildIndexFromFileListInProbeCache(
             resolverConfigInputs?.signature,
           );
           return writeProjectIndexSnapshot(projectRoot, opts, index, filesSignature, unlistedPythonBindings, {
+            publicationId,
             resolverEnvironmentFingerprint,
-            scopeInputs: scopeManifests,
+            ...(rowKeys ? { rowKeys } : {}),
           });
         },
       });
@@ -3655,6 +3729,7 @@ async function buildProjectIndexWithManifestOptions(
       manifestMode: useDiskCache ? "read-write" : "off",
       warnNoFilesMessage: `Warning: No files found in project root: ${projectRoot}. Check codegraph.config.json globs and CLI --include-glob/--ignore-glob filters. Diagnostic: codegraph doctor`,
       ...(helperOpts.ignoreExistingManifest ? { ignoreExistingManifest: true } : {}),
+      ...(helperOpts.publicationManifest !== undefined ? { publicationManifest: helperOpts.publicationManifest } : {}),
       ...(helperOpts.verifiedGitBlobs ? { verifiedGitBlobs: helperOpts.verifiedGitBlobs } : {}),
       ...(helperOpts.reportDiscoveryProgress ? { reportDiscoveryProgress: true } : {}),
       ...(helperOpts.configHash ? { configHash: helperOpts.configHash } : {}),
@@ -3992,6 +4067,7 @@ async function buildProjectIndexIncrementalInProbeCache(
       return await buildProjectIndexWithManifestOptions(projectRoot, opts, {
         ...discoveryHelpers,
         ignoreExistingManifest: true,
+        publicationManifest: manifest,
         reportDiscoveryProgress: true,
         configHash: currentConfigHashResult,
         ...(configChanged && (manifest?.transientFiles?.length || opts.additionalFiles?.length)
@@ -4057,6 +4133,7 @@ async function buildProjectIndexIncrementalInProbeCache(
         const rebuiltIndex = await buildProjectIndexWithManifestOptions(projectRoot, opts, {
           ...discoveryHelpers,
           ignoreExistingManifest: true,
+          publicationManifest: manifest,
           reportDiscoveryProgress: true,
           configHash: currentConfigHashResult,
         });
@@ -4085,6 +4162,7 @@ async function buildProjectIndexIncrementalInProbeCache(
         return await buildProjectIndexWithManifestOptions(projectRoot, opts, {
           ...discoveryHelpers,
           ignoreExistingManifest: true,
+          publicationManifest: manifest,
           ...(verifiedGitBlobs ? { verifiedGitBlobs } : {}),
           reportDiscoveryProgress: true,
           configHash: currentConfigHashResult,
@@ -4186,6 +4264,7 @@ async function buildProjectIndexIncrementalInProbeCache(
         return await buildProjectIndexWithManifestOptions(projectRoot, opts, {
           ...discoveryHelpers,
           ignoreExistingManifest: true,
+          publicationManifest: manifest,
           ...(verifiedGitBlobs ? { verifiedGitBlobs } : {}),
           reportDiscoveryProgress: true,
           configHash: currentConfigHashResult,
@@ -4294,6 +4373,7 @@ async function buildProjectIndexIncrementalInProbeCache(
           ...discoveryHelpers,
           ...(sourceListing ? { sourceListing } : {}),
           ignoreExistingManifest: true,
+          publicationManifest: manifest,
           rebuildResolvedModules: true,
           ...(verifiedGitBlobs ? { verifiedGitBlobs } : {}),
           reportDiscoveryProgress: true,
@@ -4457,6 +4537,7 @@ async function buildProjectIndexIncrementalInProbeCache(
             graphOptions,
             ...(fingerprint ? { resolverEnvironmentFingerprint: fingerprint } : {}),
             files: {},
+            publicationId: newModulePublicationId(),
             projectEdgesDigest: EMPTY_PROJECT_EDGE_DIGEST,
             timings,
             manifestReport,
@@ -4536,11 +4617,10 @@ async function buildProjectIndexIncrementalInProbeCache(
       if (changedFiles.size || staleSignatureFiles.size || deletedTrackedFiles.size || manifestRequiresSanitization) {
         return null;
       }
-      const manifestEntryMap = new Map(Object.entries(trackedEntries));
       const snapshotLoad = await tryLoadProjectIndexSnapshot(
         projectRoot,
         opts,
-        manifestEntryMap,
+        manifest,
         report,
         manifestConfigSignature,
         previousFingerprint,
@@ -4750,22 +4830,21 @@ async function buildProjectIndexIncrementalInProbeCache(
         completeCheckProgress(allFiles.size);
         return unchangedSnapshot;
       }
-      // Python importers whose snapshot row binds an unlisted file that the snapshot never signed (see
-      // `tryLoadProjectSnapshotModules`).
-      const unsignedSnapshotImporters = new Set<string>();
-      const snapshotModules = cacheEnabled
-        ? await tryLoadProjectSnapshotModules(
-            projectRoot,
-            opts,
-            fileSignatures,
-            report,
-            previousFingerprint,
-            unsignedSnapshotImporters,
-          )
-        : null;
+      const publicationId = newModulePublicationId();
+      const rowKeys = new Map<string, string>();
+      const snapshotModules = await tryLoadProjectSnapshotModules(
+        projectRoot,
+        opts,
+        manifest,
+        fileSignatures,
+        report,
+        previousFingerprint,
+      );
+      const bindsUnlistedPython = unlistedPythonBindingCheck(fileSignatures);
       const persistedBloomFilters = bloomFilterCache
         ? await tryLoadPersistedBloomFilters(projectRoot, opts, report)
         : null;
+      const publishedFiles = manifest.publicationId ? manifest.files : undefined;
       for (const file of allFiles) {
         if (changedFiles.has(file)) {
           const dependentLanguage = dependentsToPrime.has(file)
@@ -4777,7 +4856,7 @@ async function buildProjectIndexIncrementalInProbeCache(
             const reusable =
               snapshotModules?.modules.get(key) ??
               (cacheEnabled
-                ? tryLoadFromCache(
+                ? loadModuleFromCache(
                     projectRoot,
                     file,
                     await moduleCacheSignatureForFile(
@@ -4788,18 +4867,21 @@ async function buildProjectIndexIncrementalInProbeCache(
                       scopeManifests,
                     ),
                     opts,
-                  )
+                    undefined,
+                    true,
+                    publishedFiles?.[file]?.rowOwner ?? null,
+                  ).mod
                 : null);
             if (reusable) primeReusedFileFacts(file, reusable, opts);
           }
           continue;
         }
         const sigInfo = fileSignatures.get(file)!;
-        let cached: ModuleIndex | null = null;
-        const snapshotMod = snapshotModules?.modules.get(fileIdentityKey(file));
-        if (snapshotMod) {
-          cached = snapshotMod;
-        } else if (cacheEnabled) {
+        const key = fileIdentityKey(file);
+        const snapshotMod = snapshotModules?.modules.get(key);
+        let cached: ModuleIndex | null | undefined = snapshotMod;
+        let rowKey = snapshotModules?.rowKeyOf?.(key);
+        if (!cached && cacheEnabled) {
           const cacheSig = await moduleCacheSignatureForFile(
             file,
             sigInfo,
@@ -4807,17 +4889,27 @@ async function buildProjectIndexIncrementalInProbeCache(
             resolverEnvironmentFingerprint,
             scopeManifests,
           );
-          cached = tryLoadFromCache(projectRoot, file, cacheSig, opts, report);
+          const lookup = loadModuleFromCache(
+            projectRoot,
+            file,
+            cacheSig,
+            opts,
+            report,
+            true,
+            publishedFiles?.[file]?.rowOwner ?? null,
+          );
+          cached = lookup.mod;
+          if (cached) rowKey = lookup.rowSig ?? undefined;
         }
-        if (cached && (cached.importLookupIncomplete || unsignedSnapshotImporters.has(fileIdentityKey(file)))) {
-          // See collectStaleCachedModules: extract this importer again. Its own file facts stay valid, so the
-          // project scan reads them from the cached module instead of parsing the file. An importer of an unlisted
-          // Python module that no snapshot signed binds what a cold build binds, and no stale row.
+        const unprovedPythonBinding = cached && !snapshotMod && bindsUnlistedPython(cached);
+        if (cached && (cached.importLookupIncomplete || unprovedPythonBinding)) {
+          // Its own facts still match the source. Bindings without proof must be collected again.
           primeReusedFileFacts(file, cached, opts);
           changedFiles.add(file);
         } else if (cached) {
           if (fileReport) fileReport.cached = (fileReport.cached ?? 0) + 1;
-          modules.set(fileIdentityKey(file), cached);
+          modules.set(key, cached);
+          if (rowKey !== undefined) rowKeys.set(key, rowKey);
           primeReusedFileFacts(file, cached, opts);
           if (bloomFilterCache) {
             const persistedFilter = persistedBloomFilters?.get(file, sigInfo);
@@ -4844,7 +4936,8 @@ async function buildProjectIndexIncrementalInProbeCache(
         if (!support || !DECLARATION_RESOLVED_IMPORT_LANGUAGES.has(support.id)) continue;
         const key = fileIdentityKey(file);
         if (retiredModules.has(key)) continue;
-        const previous = peekCachedModule(projectRoot, file, opts);
+        // path-identity: spelling -- Declarations must belong to the manifest that selected this file.
+        const previous = peekCachedModule(projectRoot, file, opts, publishedFiles?.[file]?.rowOwner ?? null);
         if (previous) retiredModules.set(key, previous.mod);
       }
       // A deleted declarer leaves no fresh module. Its last cached module names what its importers can no longer
@@ -4853,7 +4946,8 @@ async function buildProjectIndexIncrementalInProbeCache(
       for (const file of deletedTrackedFiles) {
         const support = supportForFileWithoutHeaderSample(file, opts?.languageExtensions);
         if (!support || !DECLARATION_RESOLVED_IMPORT_LANGUAGES.has(support.id)) continue;
-        const previous = peekCachedModule(projectRoot, file, opts);
+        // Read the deleted entry from the original, unpruned manifest.
+        const previous = peekCachedModule(projectRoot, file, opts, publishedFiles?.[file]?.rowOwner ?? null);
         recordDeclarationNameChanges(
           deletedDeclarationNames,
           support,
@@ -4891,7 +4985,9 @@ async function buildProjectIndexIncrementalInProbeCache(
       });
       const reparseCachedFile = (candidate: string): void => {
         const key = fileIdentityKey(candidate);
-        if (modules.has(key)) {
+        const loaded = modules.get(key);
+        if (loaded) {
+          retiredModules.set(key, loaded);
           modules.delete(key);
           if (fileReport) {
             fileReport.cached = Math.max(0, (fileReport.cached ?? 0) - 1);
@@ -5079,6 +5175,7 @@ async function buildProjectIndexIncrementalInProbeCache(
       // build that only deletes files still resolves the imports that file left ambiguous.
       let pendingNameChanges = deletedDeclarationNames;
       let moduleCollectionFailed = false;
+      let moduleRowsWritten = true;
       while (wave.length || pendingNameChanges.size) {
         const parseStart = performance.now();
         const unpreparedProjectFiles = wave.filter((file) => !projectFileExtractions.has(file));
@@ -5156,13 +5253,24 @@ async function buildProjectIndexIncrementalInProbeCache(
           if (surface !== undefined) freshSurfaces.set(key, surface);
           const support = supportForFileWithoutHeaderSample(file, opts?.languageExtensions);
           if (support && DECLARATION_RESOLVED_IMPORT_LANGUAGES.has(support.id)) {
-            const changes = declarationNameChanges(retiredModules.get(key), mod, support, projectRoot);
+            const previous = retiredModules.get(key);
+            // path-identity: spelling -- A replacement of a listed file may also remove old declarations.
+            if (!previous && manifest.files[file]) {
+              recordDeclarationNameChanges(nameChanges, support, deletedDeclarationNameChanges(undefined, support));
+            }
+            const changes = declarationNameChanges(previous, mod, support, projectRoot);
             if (changes) recordDeclarationNameChanges(nameChanges, support, changes);
           }
-          if (cacheWrite) pendingIncrementalCacheWrites.push(cacheWrite);
+          if (cacheWrite) {
+            cacheWrite.sig = publishedModuleRowKey(publicationId, cacheWrite.sig);
+            rowKeys.set(key, cacheWrite.sig);
+            pendingIncrementalCacheWrites.push(cacheWrite);
+          } else {
+            rowKeys.delete(key);
+          }
         }
-        if (pendingIncrementalCacheWrites.length) {
-          writeModulesToCache(projectRoot, pendingIncrementalCacheWrites, opts);
+        if (moduleRowsWritten && pendingIncrementalCacheWrites.length) {
+          moduleRowsWritten = writeModulesToCache(projectRoot, pendingIncrementalCacheWrites, opts);
         }
         parseMs += performance.now() - parseStart;
         const recheckedImporters = await collectRecheckedDeclarationImporters(nameChanges);
@@ -5236,7 +5344,7 @@ async function buildProjectIndexIncrementalInProbeCache(
           ? await tryLoadWorkspaceManifestEdgesFromSnapshot(
               projectRoot,
               opts,
-              new Map(Object.entries(manifest.files)),
+              manifest,
               report,
               manifestConfigSignature,
             )
@@ -5302,11 +5410,23 @@ async function buildProjectIndexIncrementalInProbeCache(
       // entry from the stat signatures computed above before declaring lifecycle
       // signatures fresh. The next build reads each entry's public surface to decide which importers to extract again:
       // an extracted file takes its new one, and a file that never recorded one gets it from its loaded module.
+      let deferSnapshot = false;
+      const checkRetainedScopes = snapshotModules?.sameStatScopeChange;
       for (const [file, entry] of manifestEntries) {
         const signature = fileSignatures.get(file);
         if (!signature) continue;
-        const { gitSig: _previousGitSig, surface: retainedSurface, ...entryWithoutGitSig } = entry;
+        const {
+          gitSig: _previousGitSig,
+          surface: retainedSurface,
+          rowOwner: _previousOwner,
+          ...entryWithoutGitSig
+        } = entry;
         const key = fileIdentityKey(file);
+        const rowKey = rowKeys.get(key);
+        const rowOwner = rowKey === undefined ? undefined : moduleRowOwner(rowKey);
+        if (checkRetainedScopes && !deferSnapshot && rowKey !== undefined && rowOwner !== publicationId) {
+          deferSnapshot = scopeManifestIdentityOf(rowKey) !== scopeManifests.identity(file);
+        }
         let surface = freshSurfaces.get(key);
         if (surface === undefined && publicSurfaceKind(file, opts?.languageExtensions) === "api") {
           const loaded = modules.get(key);
@@ -5314,55 +5434,61 @@ async function buildProjectIndexIncrementalInProbeCache(
             retainedSurface ??
             (loaded ? publicSurfaceSignature(file, loaded, projectRoot, opts?.languageExtensions) : undefined);
         }
+        // path-identity: spelling -- The manifest keeps the build listing's spelling.
         manifestEntries.set(file, {
           ...entryWithoutGitSig,
           sig: signature.sig,
           ...(signature.gitSig ? { gitSig: signature.gitSig } : {}),
           ...(surface !== undefined ? { surface } : {}),
+          ...(rowOwner !== undefined ? { rowOwner } : {}),
         });
       }
-      const jsonFiles: Array<{ file: string; module: ModuleIndex; edges: readonly Edge[] }> = [];
-      for (const file of filesList) {
-        const module = modules.get(fileIdentityKey(file));
-        if (module) jsonFiles.push({ file, module, edges: manifestEntries.get(file)?.edges ?? [] });
+      let manifestWritten = false;
+      if (moduleRowsWritten) {
+        const jsonFiles: Array<{ file: string; module: ModuleIndex; edges: readonly Edge[] }> = [];
+        for (const file of filesList) {
+          const module = modules.get(fileIdentityKey(file));
+          if (module) jsonFiles.push({ file, module, edges: manifestEntries.get(file)?.edges ?? [] });
+        }
+        const jsonCandidates = await updateJsonCandidates({
+          projectRoot,
+          previous: previousJsonCandidates,
+          signatures: jsonCandidateCheck.signatures,
+          replacedFiles: new Set([...filesList, ...deletedTrackedFiles]),
+          files: jsonFiles,
+          languageExtensions: opts?.languageExtensions,
+          indexedFiles: modules,
+          concurrency: conc,
+        });
+        manifestWritten = await timeIndexBuildPhase({
+          opts,
+          timings,
+          buildStartedAt: updateStartedAt,
+          stepName: "index-manifest",
+          activity: "Writing index manifest",
+          current: allFiles.size,
+          total: allFiles.size,
+          mode: "update",
+          fn: () =>
+            writeIndexManifestSnapshot({
+              projectRoot,
+              opts,
+              graphOptions,
+              ...(resolverEnvironmentFingerprint ? { resolverEnvironmentFingerprint } : {}),
+              files: manifestEntries,
+              publicationId,
+              projectEdgesDigest: writtenProjectDigest,
+              timings,
+              manifestReport,
+              transientFiles,
+              declaredContainers,
+              jsonCandidates,
+              configHash: currentConfigHashResult,
+              discoveryContext,
+              symlinks: linkedPlan.links,
+            }),
+        });
       }
-      const jsonCandidates = await updateJsonCandidates({
-        projectRoot,
-        previous: previousJsonCandidates,
-        signatures: jsonCandidateCheck.signatures,
-        replacedFiles: new Set([...filesList, ...deletedTrackedFiles]),
-        files: jsonFiles,
-        languageExtensions: opts?.languageExtensions,
-        indexedFiles: modules,
-        concurrency: conc,
-      });
-      const manifestWritten = await timeIndexBuildPhase({
-        opts,
-        timings,
-        buildStartedAt: updateStartedAt,
-        stepName: "index-manifest",
-        activity: "Writing index manifest",
-        current: allFiles.size,
-        total: allFiles.size,
-        mode: "update",
-        fn: () =>
-          writeIndexManifestSnapshot({
-            projectRoot,
-            opts,
-            graphOptions,
-            ...(resolverEnvironmentFingerprint ? { resolverEnvironmentFingerprint } : {}),
-            files: manifestEntries,
-            projectEdgesDigest: writtenProjectDigest,
-            timings,
-            manifestReport,
-            transientFiles,
-            declaredContainers,
-            jsonCandidates,
-            configHash: currentConfigHashResult,
-            discoveryContext,
-            symlinks: linkedPlan.links,
-          }),
-      });
       if (graphDelta && !manifestWritten) graphDelta.publication = { kind: "unknown" };
       const index = await finalizeProjectIndex({
         projectRoot,
@@ -5391,38 +5517,33 @@ async function buildProjectIndexIncrementalInProbeCache(
         buildReport: report,
         resolverConfigInputs,
       });
-      await timeIndexBuildPhase({
-        opts,
-        timings,
-        buildStartedAt: updateStartedAt,
-        stepName: "snapshot-write",
-        activity: "Writing project snapshot",
-        current: allFiles.size,
-        total: allFiles.size,
-        mode: "update",
-        fn: () => {
-          const { filesSignature, unlistedPythonBindings } = signProjectIndexSnapshot(
-            index,
-            manifestEntries,
-            projectRoot,
-            resolverConfigInputs?.signature,
-          );
-          const rowKeyOf = snapshotModules?.rowKeyOf;
-          return writeProjectIndexSnapshot(projectRoot, opts, index, filesSignature, unlistedPythonBindings, {
-            resolverEnvironmentFingerprint,
-            scopeInputs: scopeManifests,
-            ...(rowKeyOf
-              ? {
-                  reusedRowKey: (file: string) => {
-                    const key = fileIdentityKey(file);
-                    if (!extractedFiles.has(key)) return rowKeyOf(key);
-                    return undefined;
-                  },
-                }
-              : {}),
-          });
-        },
-      });
+      // A non-strict update can retain rows from before a same-stat scope edit. Do not publish a snapshot of those
+      // rows: the next build will check their ordinary keys against the current scope.
+      if (manifestWritten && !deferSnapshot) {
+        await timeIndexBuildPhase({
+          opts,
+          timings,
+          buildStartedAt: updateStartedAt,
+          stepName: "snapshot-write",
+          activity: "Writing project snapshot",
+          current: allFiles.size,
+          total: allFiles.size,
+          mode: "update",
+          fn: () => {
+            const { filesSignature, unlistedPythonBindings } = signProjectIndexSnapshot(
+              index,
+              manifestEntries,
+              projectRoot,
+              resolverConfigInputs?.signature,
+            );
+            return writeProjectIndexSnapshot(projectRoot, opts, index, filesSignature, unlistedPythonBindings, {
+              publicationId,
+              rowKeys,
+              resolverEnvironmentFingerprint,
+            });
+          },
+        });
+      }
       if (updateStartedAt !== undefined) {
         emitIndexLifecycleProgress(opts, "complete", "update", index.byFile.size, performance.now() - updateStartedAt);
       } else {

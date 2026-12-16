@@ -5,13 +5,9 @@ import { moduleExecutionHash } from "./module-cache.js";
 import { normalizeGraphOptions } from "./options.js";
 import { withScopeManifestIdentity } from "./scope-manifests.js";
 
-const SCOPE_MANIFEST_KEY_TAG = withScopeManifestIdentity("", "");
-
 /**
  * The options and environment a module row's key records besides the file's content: the language extensions,
- * `resolveNodeModules`, the resolution hints, and the resolver fingerprint (`null` when the environment was too large
- * to fingerprint), with the execution hash of the process. Create it once for a build, or for a project snapshot write
- * that keys every row.
+ * `resolveNodeModules`, the resolution hints, and the resolver fingerprint (`null` when it could not be computed).
  */
 export type ModuleSignatureEnvironment = {
   /** The options' canonical text, hashed into each key; undefined when none applies, so the key stays readable. */
@@ -52,19 +48,12 @@ export function moduleSignatureEnvironmentDigest(environment: ModuleSignatureEnv
   return crypto.hash("sha256", JSON.stringify([environment.executionHash, environment.options ?? null]));
 }
 
-/** A reused row can keep its resolver-environment prefix only if its own scope manifests still match. */
-export function moduleSignatureMatchesScope(signature: string, scopeIdentity: string | undefined): boolean {
-  return scopeIdentity === undefined
-    ? !signature.includes(SCOPE_MANIFEST_KEY_TAG)
-    : signature.endsWith(withScopeManifestIdentity("", scopeIdentity));
-}
-
 /**
  * The key a module is cached under: its `contentSignature` (`contentSignatureForFile`), the execution hash, and the
- * `environment`, then the identity of the manifests that govern the file (`ScopeManifests.identity`).
+ * `environment`, then the identity of the manifests that govern the file (`ScopeInputs.identity`).
  *
  * The options are combined through a hash rather than raw concatenation: the disk cache stores this string in a SQLite
- * TEXT column, and node:sqlite's DatabaseSync silently truncates TEXT bind parameters at embedded NUL bytes, so a raw
+ * TEXT column, and node:sqlite truncates TEXT bindings at embedded NUL bytes, so a raw
  * separator character risks the stored and freshly computed keys never matching (a permanent cache miss).
  */
 export function moduleSignatureFor(
@@ -74,8 +63,6 @@ export function moduleSignatureFor(
 ): string {
   const baseSignature = `${contentSignature}:${environment.executionHash}`;
   if (environment.options === undefined) return withScopeManifestIdentity(baseSignature, scopeManifestIdentity);
-  // One shot: a project snapshot write computes this key for every listed file, and `crypto.hash` skips the stream
-  // object that `createHash` builds. The digest is the same as hashing `baseSignature` and then the options, because
-  // `baseSignature` ends in a hex digest, so no character pair can join across the boundary.
+  // baseSignature ends in a hex digest, so concatenating it with the options is unambiguous.
   return withScopeManifestIdentity(crypto.hash("sha1", baseSignature + environment.options), scopeManifestIdentity);
 }

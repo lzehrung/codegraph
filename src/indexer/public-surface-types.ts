@@ -13,7 +13,7 @@ export type DeclarationNameChanges = {
   uncertainPackages: Set<string>;
   /** A JVM file with an unknown package changed completeness. */
   uncertainAnyPackage: boolean;
-  /** A deleted file had no cached declarations. */
+  /** A deleted or replaced file had no proved previous declarations. */
   unknownRemoval: boolean;
 };
 

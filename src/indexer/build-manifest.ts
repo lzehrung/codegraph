@@ -78,6 +78,7 @@ export async function writeIndexManifestSnapshot(args: {
   opts: BuildOptions | undefined;
   graphOptions: GraphBuildOptions;
   files: Map<string, ManifestFileEntry> | Record<string, ManifestFileEntry>;
+  publicationId: string;
   projectEdgesDigest: string | undefined;
   timings: BuildReport["timings"] | undefined;
   manifestReport: ManifestReport | undefined;
@@ -155,6 +156,7 @@ export async function writeIndexManifestSnapshot(args: {
     version: MANIFEST_VERSION,
     projectRoot: path.resolve(args.projectRoot).replace(/\\/g, "/"),
     updatedAt: Date.now(),
+    publicationId: args.publicationId,
     ...(lastCommit ? { lastCommit } : {}),
     ...(gitDirtyFiles !== undefined
       ? { gitDirtyFiles: gitDirtyFiles.map((file) => cacheRelativePath(args.projectRoot, file)) }

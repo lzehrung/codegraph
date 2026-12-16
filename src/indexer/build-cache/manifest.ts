@@ -103,12 +103,17 @@ export async function collectWorkspaceManifestDependencyEdges(
 }
 
 export const MANIFEST_VERSION = 5;
-export type ManifestFileEntry = GraphCacheEntry;
+export type ManifestFileEntry = GraphCacheEntry & {
+  /** The publication expected to own the module row. A failed write can leave that row absent. */
+  rowOwner?: string;
+};
 
 export type IndexManifest = {
   version: number;
   projectRoot: string;
   updatedAt: number;
+  /** Identifies the snapshot published for this manifest, not the graph's semantic identity. */
+  publicationId?: string;
   /** Commit or tree used as the diff base; an unborn repository records Git's empty tree. */
   lastCommit?: string;
   /**

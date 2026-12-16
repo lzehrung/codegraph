@@ -6,6 +6,8 @@ import { afterEach, describe, expect, it } from "vitest";
 import { buildProjectIndex, buildProjectIndexIncremental } from "../src/index.js";
 import { clearMemoryCache, closeDiskCacheDatabase } from "../src/indexer/build-cache.js";
 import { cacheRoot } from "../src/indexer/build-cache/location.js";
+import type { IndexManifest } from "../src/indexer/build-cache/manifest.js";
+import { moduleRowHasOwner, unownedModuleRowKey } from "../src/indexer/build-cache/module-cache.js";
 import type { IncrementalBuildOptions } from "../src/indexer/types.js";
 import { sortProjectFiles } from "../src/util/paths.js";
 import { createTempRootRegistry } from "./helpers/filesystem.js";
@@ -25,10 +27,11 @@ const EDITED_FILE = path.join("astro", "util.ts");
 type Project = { root: string; cacheDir: string };
 
 type CacheArtifacts = {
-  /** The manifest text with its write clock removed: the one field that differs between two writes of one tree. */
+  publicationId: string;
+  /** Ordered manifest JSON without the write clock or publication IDs. */
   manifest: string;
   manifestKeys: { files: string[] };
-  snapshotFile: Buffer;
+  snapshotText: string;
   /**
    * The snapshot without its analysis summary and report. Those record how this build ran (how many files it parsed
    * natively against how many a cache served), so an update and a cold build of one tree differ there, in content.
@@ -66,18 +69,40 @@ async function readArtifacts(project: Project): Promise<CacheArtifacts> {
   const manifestText = await fsp.readFile(path.join(dir, "manifest.json"), "utf8");
   const snapshotFile = await fsp.readFile(path.join(dir, "project-index-snapshot.json"));
   const bloomFile = await fsp.readFile(path.join(dir, "bloom-filters.json"));
-  const manifest = JSON.parse(manifestText) as { files: Record<string, unknown> };
+  const manifest = JSON.parse(manifestText) as IndexManifest;
   const snapshot = JSON.parse(brotliDecompressSync(snapshotFile).toString("utf8")) as {
-    fileSignatures: Record<string, unknown>;
+    publicationId?: string;
+    fileSignatures: Record<string, { rowKey?: string }>;
     bloomFilters: Record<string, unknown>;
     analysis?: unknown;
     analysisReport?: unknown;
   };
+  const publicationId = manifest.publicationId;
+  if (!publicationId) throw new Error("Expected a published manifest.");
+  expect(snapshot.publicationId).toBe(publicationId);
+  for (const [file, signature] of Object.entries(snapshot.fileSignatures)) {
+    const owner = manifest.files[file]?.rowOwner;
+    const { rowKey } = signature;
+    if (rowKey === undefined) {
+      expect(owner, file).toBeUndefined();
+      continue;
+    }
+    expect(moduleRowHasOwner(rowKey, owner), file).toBe(true);
+    signature.rowKey = unownedModuleRowKey(rowKey);
+  }
+  // Independent publications have different IDs. Keep every ordered field, but normalize the ownership values.
+  manifest.publicationId = "";
+  snapshot.publicationId = "";
+  manifest.updatedAt = 0;
+  for (const entry of Object.values(manifest.files)) {
+    if (entry.rowOwner !== undefined) entry.rowOwner = "";
+  }
   const { analysis: _analysis, analysisReport: _analysisReport, ...body } = snapshot;
   return {
-    manifest: manifestText.replace(/"updatedAt":\d+/u, '"updatedAt":0'),
+    publicationId,
+    manifest: JSON.stringify(manifest),
     manifestKeys: { files: Object.keys(manifest.files) },
-    snapshotFile,
+    snapshotText: JSON.stringify(snapshot),
     snapshotBody: JSON.stringify(body),
     bloomFile,
     snapshotKeys: {
@@ -96,14 +121,15 @@ function expectListingOrder(artifacts: CacheArtifacts): void {
   expect(bloomFilters).toEqual(sortProjectFiles(bloomFilters));
 }
 
-/** `wholeFiles`: also the snapshot file byte for byte, which only two builds that ran alike can match. */
+/** `wholeFiles`: also compare the full decoded snapshot, including the analysis reports of two like builds. */
 function expectIdentical(actual: CacheArtifacts, expected: CacheArtifacts, wholeFiles: boolean): void {
   expect(actual.manifestKeys.files).toEqual(expected.manifestKeys.files);
   expect(actual.snapshotKeys.fileSignatures).toEqual(expected.snapshotKeys.fileSignatures);
   expect(actual.snapshotKeys.bloomFilters).toEqual(expected.snapshotKeys.bloomFilters);
   expect(actual.manifest).toBe(expected.manifest);
   expect(actual.snapshotBody).toBe(expected.snapshotBody);
-  if (wholeFiles) expect(actual.snapshotFile.equals(expected.snapshotFile)).toBe(true);
+  expect(actual.publicationId).not.toBe(expected.publicationId);
+  if (wholeFiles) expect(actual.snapshotText).toBe(expected.snapshotText);
   expect(actual.bloomFile.equals(expected.bloomFile)).toBe(true);
 }
 

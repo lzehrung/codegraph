@@ -175,7 +175,7 @@ describe("thin project snapshot", () => {
 
     const manifest = await loadManifest(root, { cache: "disk" });
     if (!manifest) throw new Error("Expected manifest for v10 snapshot load.");
-    const loaded = await tryLoadProjectIndexSnapshot(root, { cache: "disk" }, new Map(Object.entries(manifest.files)));
+    const loaded = await tryLoadProjectIndexSnapshot(root, { cache: "disk" }, manifest);
     expect(loaded).not.toBeNull();
     expect(loaded?.index.byFile.size).toBe(index.byFile.size);
     expect(
@@ -203,7 +203,7 @@ describe("thin project snapshot", () => {
     );
     const manifest = await loadManifest(root, { cache: "disk" });
     if (!manifest) throw new Error("Expected manifest after the disk build.");
-    const loaded = await tryLoadProjectIndexSnapshot(root, { cache: "disk" }, new Map(Object.entries(manifest.files)));
+    const loaded = await tryLoadProjectIndexSnapshot(root, { cache: "disk" }, manifest);
     expect(loaded).toBeNull();
   });
 
@@ -264,7 +264,7 @@ describe("thin project snapshot", () => {
     );
     const manifest = await loadManifest(root, { cache: "disk" });
     if (!manifest) throw new Error("Expected manifest after the disk build.");
-    const loaded = await tryLoadProjectIndexSnapshot(root, { cache: "disk" }, new Map(Object.entries(manifest.files)));
+    const loaded = await tryLoadProjectIndexSnapshot(root, { cache: "disk" }, manifest);
     expect(loaded).toBeNull();
   });
 
@@ -295,6 +295,7 @@ describe("thin project snapshot", () => {
     const root = await roots.create("cg-snapshot-parser-degraded-");
     await fsp.writeFile(path.join(root, "lib.py"), "def helper():\n    return 1\n", "utf8");
     await fsp.writeFile(path.join(root, "consumer.py"), "# treeless\nfrom lib import *\n", "utf8");
+    await fsp.writeFile(path.join(root, "neighbor.ts"), "export const neighbor = 1;\n", "utf8");
     failNativeTreeReconstructionFor("treeless");
     await buildProjectIndex(root, { cache: "disk", threads: 1 });
     __resetNativeTreeSitterBindingForTests();
@@ -307,7 +308,7 @@ describe("thin project snapshot", () => {
     // The snapshot load expands the star import into a copy of the importer, which must keep both markers.
     const manifest = await loadManifest(root, { cache: "disk" });
     if (!manifest) throw new Error("Expected manifest after the disk build.");
-    const loaded = await tryLoadProjectIndexSnapshot(root, { cache: "disk" }, new Map(Object.entries(manifest.files)));
+    const loaded = await tryLoadProjectIndexSnapshot(root, { cache: "disk" }, manifest);
     closeDiskCacheDatabase(root, { cache: "disk" });
     if (!loaded) throw new Error("Expected the snapshot to load.");
     const consumer = loaded.index.byFile.get(fileIdentityKey(normalizePath(path.join(root, "consumer.py"))));
@@ -316,9 +317,16 @@ describe("thin project snapshot", () => {
     expect(consumer?.imports.some((binding) => binding.kind === "named" && binding.local === "helper")).toBe(true);
     expect(lib?.parserDegraded).toBeUndefined();
 
-    // The snapshot embeds the degraded importer as extracted, so a later load expands it against the current target.
-    const embedded = (await readSnapshot(root)).modules.find((module) => module.file === "consumer.py");
-    expect(embedded?.imports).toEqual([expect.objectContaining({ kind: "star", from: "lib" })]);
+    // An unrelated update must keep the row of the degraded importer. A later full build reads it again.
+    await fsp.writeFile(path.join(root, "neighbor.ts"), "export const neighbor = 2;\n", "utf8");
+    await buildProjectIndexIncremental(root, { cache: "disk", threads: 1 });
+    const report: BuildReport = { timings: {} };
+    const full = await buildProjectIndex(root, { cache: "disk", threads: 1, report });
+    expect(report.cache?.misses).toBe(0);
+    expect(full.byFile.get(fileIdentityKey(normalizePath(path.join(root, "consumer.py"))))).toMatchObject({
+      nativeOutcome: "used",
+      parserDegraded: true,
+    });
     await fsp.writeFile(path.join(root, "lib.py"), "def other():\n    return 2\n", "utf8");
     const reloaded = await buildProjectIndexIncremental(root, { cache: "disk", threads: 1 });
     const consumerKey = fileIdentityKey(normalizePath(path.join(root, "consumer.py")));
@@ -346,7 +354,7 @@ describe("thin project snapshot", () => {
     );
     const manifest = await loadManifest(root, { cache: "disk" });
     if (!manifest) throw new Error("Expected manifest after the disk build.");
-    const loaded = await tryLoadProjectIndexSnapshot(root, { cache: "disk" }, new Map(Object.entries(manifest.files)));
+    const loaded = await tryLoadProjectIndexSnapshot(root, { cache: "disk" }, manifest);
     expect(loaded).toBeNull();
   });
 
@@ -459,7 +467,7 @@ describe("thin project snapshot", () => {
 
     const manifest = await loadManifest(root, { cache: "disk" });
     if (!manifest) throw new Error("Expected manifest after star-import hydrate.");
-    const loaded = await tryLoadProjectIndexSnapshot(root, { cache: "disk" }, new Map(Object.entries(manifest.files)));
+    const loaded = await tryLoadProjectIndexSnapshot(root, { cache: "disk" }, manifest);
     closeDiskCacheDatabase(root, { cache: "disk" });
     expect(loaded).not.toBeNull();
     if (!loaded) return;

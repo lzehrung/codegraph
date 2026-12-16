@@ -15,8 +15,8 @@ vi.mock("../src/indexer/build-cache/module-cache.js", async (importOriginal) => 
   return {
     ...actual,
     writeModulesToCache: (...args: Parameters<typeof actual.writeModulesToCache>) => {
-      if (control.dropWrites) return;
-      actual.writeModulesToCache(...args);
+      if (control.dropWrites) return false;
+      return actual.writeModulesToCache(...args);
     },
     removeModulesFromCache: (...args: Parameters<typeof actual.removeModulesFromCache>) => {
       if (control.failRemovals) return false;
