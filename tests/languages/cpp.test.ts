@@ -2472,7 +2472,7 @@ it("keeps C++ type re-exports partial when uses in an included namespace cannot 
   );
 });
 
-it("keeps unproven C++ type re-exports unsafe and renames proven inline namespace uses", async () => {
+it("keeps unproven C++ type re-exports and qualifiers unsafe and renames proven uses", async () => {
   const lines = (...source: string[]) => `${source.join("\n")}\n`;
   const at = (file: string, line: number, token = "Widget"): Place => ({ file, line, token });
   const rows: {
@@ -2631,6 +2631,65 @@ it("keeps unproven C++ type re-exports unsafe and renames proven inline namespac
         at("use.cpp", 3),
         at("use.cpp", 4),
       ],
+    },
+    {
+      name: "nested-qualifier",
+      sources: {
+        "types.hpp": lines("namespace toolkit { struct Widget { struct Inner { static int make(); }; }; }"),
+        "use.cpp": lines('#include "types.hpp"', "int a = toolkit::Widget::Inner::make();"),
+      },
+      target: at("types.hpp", 1, "Inner"),
+      uses: [],
+      coverage: "partial",
+    },
+    {
+      name: "nested-enum-qualifier",
+      sources: {
+        "types.hpp": lines("struct Widget { enum class Mode { Fast, Slow }; };"),
+        "use.cpp": lines('#include "types.hpp"', "int a = static_cast<int>(Widget::Mode::Fast);"),
+      },
+      target: at("types.hpp", 1, "Mode"),
+      uses: [],
+      coverage: "partial",
+    },
+    {
+      name: "local-type-shadow",
+      sources: {
+        "types.hpp": lines("namespace toolkit { struct Widget { static int weight(); }; }"),
+        "use.cpp": lines(
+          '#include "types.hpp"',
+          "using namespace toolkit;",
+          "int f() { struct Widget { static int weight() { return 0; } }; return Widget::weight(); }",
+          "int g() { return Widget::weight(); }",
+          "int h() { Widget w; return sizeof(w); }",
+        ),
+      },
+      target: at("types.hpp", 1),
+      uses: [at("use.cpp", 5)],
+      coverage: "partial",
+    },
+    {
+      name: "local-type-seen-by-every-use",
+      sources: {
+        "types.hpp": lines("namespace toolkit { struct Widget { static int weight(); }; }"),
+        "use.cpp": lines(
+          '#include "types.hpp"',
+          "using namespace toolkit;",
+          "int f() { struct Widget { static int weight() { return 0; } }; return Widget::weight(); }",
+          "int h() { Widget w; return sizeof(w); }",
+        ),
+      },
+      target: at("types.hpp", 1),
+      uses: [at("use.cpp", 4)],
+    },
+    {
+      name: "qualifier-through-directive",
+      sources: {
+        "types.hpp": lines("namespace toolkit { struct Widget { static int weight(); struct Inner {}; }; }"),
+        "use.cpp": lines('#include "types.hpp"', "using namespace toolkit;", "int a = Widget::weight();", "Widget w;"),
+      },
+      target: at("types.hpp", 1),
+      uses: [at("use.cpp", 3), at("use.cpp", 4)],
     },
   ];
   for (const { name, sources, target, uses, coverage = uses ? "complete" : "partial" } of rows) {

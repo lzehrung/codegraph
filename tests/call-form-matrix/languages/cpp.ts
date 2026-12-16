@@ -108,6 +108,39 @@ export const cppCells: MatrixCell[] = [
     edge: { label: "calls", fromFile: "use.cpp", fromName: "makeCounter" },
   },
   {
+    // The qualifier names a nested type no export publishes, and a decoy class of the same names sits in another namespace.
+    id: "cpp/nested-static-receiver",
+    language: "cpp",
+    callForm: "static-receiver",
+    files: {
+      "types.hpp": [
+        "namespace toolkit { struct Widget {",
+        "  struct Inner { static int make() { return 1; } };",
+        "}; }",
+        "",
+      ].join("\n"),
+      "decoy.hpp": [
+        "namespace decoy { struct Widget {",
+        "  struct Inner { static int make() { return -1; } };",
+        "}; }",
+        "",
+      ].join("\n"),
+      "use.cpp": [
+        '#include "types.hpp"',
+        '#include "decoy.hpp"',
+        "int callNested() {",
+        "  return toolkit::Widget::Inner::make();",
+        "}",
+        "",
+      ].join("\n"),
+    },
+    use: { file: "use.cpp", line: 4, token: "make" },
+    expected: { file: "types.hpp", line: 2, token: "make" },
+    decoy: { file: "decoy.hpp", line: 2, token: "make" },
+    decoyKind: "callable",
+    edge: { label: "calls", fromFile: "use.cpp", fromName: "callNested" },
+  },
+  {
     id: "cpp/construction",
     language: "cpp",
     callForm: "construction",

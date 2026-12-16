@@ -22,6 +22,12 @@ import {
 import { phpTraitPropertyMayUseDefinition, provenClassifiedReceiverOmitsMember } from "./navigation-goto.js";
 import type { ParsedFileContext } from "./parse-context.js";
 import {
+  cppClassOwnerPath,
+  cppDeclaringScope,
+  cppIncludesDeclareUnexportedType,
+  cppQualifiedCalleeName,
+  cppQualifierNamesVisibleExport,
+  cppQualifierOwnerDeclaresType,
   cppTypeMayNameOutOfLineOwnerMember,
   cppTypeMayNameVisibleExport,
   cppUsingDeclarationTarget,
@@ -919,20 +925,76 @@ export async function collectVerifiedNamedNodeReferences(
     return definitionVisible;
   };
   let scopedTypeScope: ScopeIndex | undefined;
+  let unexportedTypeInIncludes: boolean | undefined;
   let reportedScopedTypeGap = false;
+  // The qualified call `A::B::f()` lands on a member of a class that has a qualified path of its own, so the path
+  // before `f` names that class. A function-local class carries its bare name as owner, which is the answer that cannot
+  // tell two classes of one name apart, so only a qualified owner proves anything.
+  const qualifierCallsOtherClass = async (typeScope: SyntaxNodeLike): Promise<boolean> => {
+    const targetPath = cppClassOwnerPath(expectedNameNode);
+    const callee = targetPath === undefined ? null : cppQualifiedCalleeName(typeScope);
+    if (!callee) return false;
+    const at = toRange(callee).start;
+    const answer = await resolveDefinition({ file: fileId, line: at.line, column: at.column }, parsed);
+    const owner = answer.status === "ok" ? answer.definition?.callable?.owner : undefined;
+    return owner !== undefined && owner.includes("::") && owner !== targetPath;
+  };
+  // A nested type is no export, so no qualified export name finds a qualifier that spells it. A function-body type of
+  // this name leaves a qualifier outside its body unplaced, since qualified member lookup can answer it with a member of
+  // that local type. Existing lookup places a qualifier on another type when the use sees a type or template parameter
+  // of that name, when the spelled path names another export, or when the call it qualifies lands in another class.
+  const qualifierMayNameUnplacedType = async (
+    module: ModuleIndex,
+    node: SyntaxNodeLike,
+    typeScope: SyntaxNodeLike,
+  ): Promise<boolean> => {
+    if (!expectedDef.isMember) {
+      unexportedTypeInIncludes ??= cppIncludesDeclareUnexportedType(index, module, symbolName, parsed.sup);
+      if (!unexportedTypeInIncludes) return false;
+    }
+    const seen = findClosestScopeBinding(
+      (scopedTypeScope ??= getCachedScope(index, fileId, module, parsed)),
+      symbolName,
+      node,
+      parsed.sup,
+    );
+    const seenLexicalType = seen?.kind === "class" || seen?.kind === "type" || seen?.kind === "param";
+    if (seen && seenLexicalType && !cppUsingDeclarationTarget(seen, parsed.source)) return false;
+    if (cppQualifierNamesVisibleExport(index, module, node, parsed.source, symbolName, parsed.sup, typeScope)) {
+      return false;
+    }
+    const declaring = cppDeclaringScope(expectedNameNode);
+    if (
+      await cppQualifierOwnerDeclaresType(
+        index,
+        module,
+        node,
+        parsed.source,
+        symbolName,
+        typeScope,
+        declaring,
+        expectedDef.file,
+      )
+    ) {
+      return false;
+    }
+    return !(await qualifierCallsOtherClass(typeScope));
+  };
   const canNameScopedType =
     scopedTypeModule && scopedTypeName !== undefined
-      ? (node: SyntaxNodeLike, typeScope?: SyntaxNodeLike): boolean => {
+      ? async (node: SyntaxNodeLike, typeScope?: SyntaxNodeLike): Promise<boolean> => {
           if (reportedScopedTypeGap || !definitionVisibleHere()) return false;
-          reportedScopedTypeGap = cppTypeMayNameVisibleExport(
-            index,
-            scopedTypeModule,
-            node,
-            parsed.source,
-            scopedTypeName,
-            matchesExpectedDefinition,
-            typeScope,
-          );
+          reportedScopedTypeGap =
+            cppTypeMayNameVisibleExport(
+              index,
+              scopedTypeModule,
+              node,
+              parsed.source,
+              scopedTypeName,
+              matchesExpectedDefinition,
+              typeScope,
+            ) ||
+            (!!typeScope && (await qualifierMayNameUnplacedType(scopedTypeModule, node, typeScope)));
           return reportedScopedTypeGap;
         }
       : undefined;
@@ -1015,7 +1077,7 @@ export async function collectVerifiedNamedNodeReferences(
         cppTypeMayNameOutOfLineOwnerMember(node, expectedNameNode, parsed.source, parsed.sup);
       if ((needsOwnerProof && !ownerMemberTypeUse) || outOfLineDeclarator) {
         const potentialType = typeScope || (node.type === "type_identifier" && !parsed.sup.isDeclarationName?.(node));
-        if (potentialType && onReceiverProofUnavailable && canNameScopedType?.(node, typeScope)) {
+        if (potentialType && onReceiverProofUnavailable && (await canNameScopedType?.(node, typeScope))) {
           onReceiverProofUnavailable(fileId);
         }
         continue;
@@ -1041,7 +1103,12 @@ export async function collectVerifiedNamedNodeReferences(
           ...(exportFrom?.isExportFrom ? { via: { reexport: true } } : {}),
           ...(resolved.provenance ? { provenance: resolved.provenance } : {}),
         });
-      } else if (typeScope && !provesTypeScope && onReceiverProofUnavailable && canNameScopedType?.(node, typeScope)) {
+      } else if (
+        typeScope &&
+        !provesTypeScope &&
+        onReceiverProofUnavailable &&
+        (await canNameScopedType?.(node, typeScope))
+      ) {
         onReceiverProofUnavailable(fileId);
       }
       continue;
@@ -1124,7 +1191,7 @@ export async function collectVerifiedNamedNodeReferences(
           // Qualified C# bases are reachable without an import-closure edge.
           resolved.reason === AMBIGUOUS_CSHARP_ALIAS_MEMBER_REASON ||
           (isAmbiguousResolutionReason(resolved.reason) && definitionVisibleHere()) ||
-          !!canNameScopedType?.(node, typeScope) ||
+          (await canNameScopedType?.(node, typeScope)) ||
           (await receiverProofUnavailable(
             index,
             fileId,
