@@ -8,6 +8,7 @@ import { fileIdentityKey } from "../util/paths.js";
 import type { FileId } from "../types.js";
 import { ensureParsedContextForIndex, rethrowStaleQuerySource } from "./parsed-cache.js";
 import {
+  cppCallableOwnerPath,
   cppEquivalentCallableBindings,
   cppSelectCallableByCallArity,
   cppSelectCallableBinding,
@@ -353,6 +354,36 @@ function cppEnclosingNamespace(node: SyntaxNodeLike, source: string, fileKey: st
   return path;
 }
 
+/**
+ * Each export name that a type name or qualifier at `node` can spell, the nearest enclosing namespace first. A path
+ * that starts with `::` spells one name.
+ */
+function* cppSpelledTypeNames(
+  module: ModuleIndex,
+  node: SyntaxNodeLike,
+  source: string,
+  name: string,
+  typeScope?: SyntaxNodeLike,
+): Iterable<string> {
+  if (!typeScope && node.type !== "type_identifier") return;
+  let outer = typeScope ? typeScope.parent : node.parent;
+  if (outer?.type === "template_type") outer = outer.parent;
+  for (; outer?.type === "qualified_identifier"; outer = outer.parent) {
+    const scope = outer.childForFieldName("scope");
+    if (!scope) {
+      yield name;
+      return;
+    }
+    name = `${cppQualifiedNameSegments(scope, source).join("::")}::${name}`;
+  }
+  let qualifier = cppEnclosingNamespace(node, source, fileIdentityKey(module.file)).join("::");
+  while (qualifier) {
+    yield `${qualifier}::${name}`;
+    qualifier = qualifier.slice(0, Math.max(0, qualifier.lastIndexOf("::")));
+  }
+  yield name;
+}
+
 /** A type name or qualifier may name an export even when positioned lookup does not prove it. */
 export function cppTypeMayNameVisibleExport(
   index: ProjectIndex,
@@ -363,20 +394,179 @@ export function cppTypeMayNameVisibleExport(
   matches: (definition: SymbolDef) => boolean,
   typeScope?: SyntaxNodeLike,
 ): boolean {
-  if (!typeScope && node.type !== "type_identifier") return false;
-  let outer = typeScope ? typeScope.parent : node.parent;
+  for (const spelled of cppSpelledTypeNames(module, node, source, name, typeScope)) {
+    if (collectVisibleCppExportTargets(index, module, spelled).some(matches)) return true;
+  }
+  return false;
+}
+
+/**
+ * Whether an unqualified name at `node` can find a member type through a class before any namespace-scope name: inside a
+ * class body, or in a member function defined outside its class.
+ */
+function cppNameSeesClassScope(node: SyntaxNodeLike, source: string, support: LanguageSupport): boolean {
+  for (let current = node.parent; current; current = current.parent) {
+    if (CPP_MEMBER_CONTAINER_TYPES.has(current.type)) return true;
+  }
+  return !!cppOutOfLineOwnerPath(node, source, support, receiverSyntaxDeps);
+}
+
+/** Whether a qualified path has no scope before the type name, as in `Inner::make()` against `A::Inner::make()`. */
+function cppTypeScopeIsBare(typeScope: SyntaxNodeLike): boolean {
+  let outer = typeScope.parent;
   if (outer?.type === "template_type") outer = outer.parent;
-  for (; outer?.type === "qualified_identifier"; outer = outer.parent) {
-    const scope = outer.childForFieldName("scope");
-    if (!scope) return collectVisibleCppExportTargets(index, module, name).some(matches);
-    name = `${cppQualifiedNameSegments(scope, source).join("::")}::${name}`;
+  return outer?.type !== "qualified_identifier";
+}
+
+/**
+ * Whether the qualifier `name` that `typeScope` spells names an indexed export. Callers ask this after the renamed type
+ * failed to match, so the export is another entity. A bare name inside a class scope can find a member type first, so
+ * it names no export here.
+ */
+export function cppQualifierNamesVisibleExport(
+  index: ProjectIndex,
+  module: ModuleIndex,
+  node: SyntaxNodeLike,
+  source: string,
+  name: string,
+  support: LanguageSupport,
+  typeScope: SyntaxNodeLike,
+): boolean {
+  if (cppTypeScopeIsBare(typeScope) && cppNameSeesClassScope(node, source, support)) return false;
+  for (const spelled of cppSpelledTypeNames(module, node, source, name, typeScope)) {
+    if (collectVisibleCppExportTargets(index, module, spelled).length) return true;
   }
-  let qualifier = cppEnclosingNamespace(node, source, fileIdentityKey(module.file)).join("::");
-  while (qualifier) {
-    if (collectVisibleCppExportTargets(index, module, `${qualifier}::${name}`).some(matches)) return true;
-    qualifier = qualifier.slice(0, Math.max(0, qualifier.lastIndexOf("::")));
+  return false;
+}
+
+const CPP_TYPE_SPECIFIERS = new Set([...CPP_MEMBER_CONTAINER_TYPES, "enum_specifier"]);
+
+/** Whether `item`, a declaration in a class or namespace body, declares a type named `name`. */
+function cppItemDeclaresType(item: SyntaxNodeLike, name: string): boolean {
+  if (item.type === "alias_declaration") return item.childForFieldName("name")?.text === name;
+  const holdsSpecifier = item.type === "field_declaration" || item.type === "declaration";
+  const specifier = holdsSpecifier ? item.childForFieldName("type") : item;
+  return !!specifier && CPP_TYPE_SPECIFIERS.has(specifier.type) && specifier.childForFieldName("name")?.text === name;
+}
+
+/** The class, struct, union or namespace that `def` names, found from its name position. */
+function cppScopeNodeForDefinition(tree: SyntaxTreeLike, def: SymbolDef): SyntaxNodeLike | null {
+  const position = toTreeSitterPosition(def.range.start);
+  let current: SyntaxNodeLike | null = tree.rootNode.descendantForPosition(position, position);
+  for (; current; current = current.parent) {
+    if (!CPP_MEMBER_CONTAINER_TYPES.has(current.type) && current.type !== "namespace_definition") continue;
+    const nameNode = current.childForFieldName("name");
+    if (nameNode?.startPosition.row === position.row && nameNode.startPosition.column === position.column) {
+      return current;
+    }
   }
-  return collectVisibleCppExportTargets(index, module, name).some(matches);
+  return null;
+}
+
+/** The scope that declares a type: its `::` path, and where the name of the enclosing class sits when a class declares it. */
+export type CppDeclaringScope = { path: string; className?: { row: number; column: number } };
+
+export function cppDeclaringScope(declarationName: SyntaxNodeLike): CppDeclaringScope {
+  const path = cppCallableOwnerPath(declarationName);
+  let current: SyntaxNodeLike | null = declarationName.parent;
+  const introducesClass = !!current && CPP_MEMBER_CONTAINER_TYPES.has(current.type);
+  const scopePath = introducesClass ? path.slice(0, Math.max(0, path.lastIndexOf("::"))) : path;
+  if (introducesClass) current = current?.parent ?? null;
+  for (; current && current.type !== "namespace_definition"; current = current.parent) {
+    if (!CPP_MEMBER_CONTAINER_TYPES.has(current.type)) continue;
+    const className = current.childForFieldName("name")?.startPosition;
+    return className ? { path: scopePath, className } : { path: scopePath };
+  }
+  return { path: scopePath };
+}
+
+/** Whether `def` is the class that `declaring` names, however the path to it was spelled. */
+function cppDefinitionIsDeclaringClass(def: SymbolDef, declaringFile: FileId, declaring: CppDeclaringScope): boolean {
+  if (!declaring.className || fileIdentityKey(def.file) !== fileIdentityKey(declaringFile)) return false;
+  const at = toTreeSitterPosition(def.range.start);
+  return at.row === declaring.className.row && at.column === declaring.className.column;
+}
+
+/**
+ * Whether the owner that a qualified type path spells is an indexed class or namespace that declares a member type
+ * named `name` itself. A class finds its own member before an inherited one and a namespace its own before one it
+ * nominates, so the path names that member, unless the owner is the scope that declares the renamed type. A using
+ * declaration or an alias can reach that scope under another spelling, so each owner definition is compared too.
+ */
+export async function cppQualifierOwnerDeclaresType(
+  index: ProjectIndex,
+  module: ModuleIndex,
+  node: SyntaxNodeLike,
+  source: string,
+  name: string,
+  typeScope: SyntaxNodeLike,
+  declaring: CppDeclaringScope,
+  declaringFile: FileId,
+): Promise<boolean> {
+  if (cppTypeScopeIsBare(typeScope)) return false;
+  for (const spelled of cppSpelledTypeNames(module, node, source, name, typeScope)) {
+    const separator = spelled.lastIndexOf("::");
+    if (separator < 0) continue;
+    const owner = spelled.slice(0, separator);
+    if (owner === declaring.path) return false;
+    const owners = collectVisibleCppExportTargets(index, module, owner);
+    if (!owners.length) continue;
+    for (const def of owners) {
+      if (cppDefinitionIsDeclaringClass(def, declaringFile, declaring)) return false;
+      const parsed = await ensureParsedContextForIndex(index, def.file).catch((error: unknown) => {
+        rethrowStaleQuerySource(error);
+        return null;
+      });
+      const body = parsed ? cppScopeNodeForDefinition(parsed.tree, def)?.childForFieldName("body") : null;
+      if (!body?.namedChildren.some((item) => cppItemDeclaresType(item, name))) return false;
+    }
+    return true;
+  }
+  return false;
+}
+
+/** The `::` path of the class, struct or union that a declaration name introduces. Its member functions carry it as owner. */
+export function cppClassOwnerPath(declarationName: SyntaxNodeLike): string | undefined {
+  const specifier = declarationName.parent;
+  if (!specifier || !CPP_MEMBER_CONTAINER_TYPES.has(specifier.type)) return undefined;
+  return cppCallableOwnerPath(declarationName);
+}
+
+/** The function that a qualified path calls when the whole path is the callee of a call: `make` in `A::B::make()`. */
+export function cppQualifiedCalleeName(typeScope: SyntaxNodeLike): SyntaxNodeLike | null {
+  let path = typeScope;
+  while (path.parent?.type === "qualified_identifier") path = path.parent;
+  const call = path.parent;
+  if (call?.type !== "call_expression" || call.childForFieldName("function")?.id !== path.id) return null;
+  let name: SyntaxNodeLike | null = path;
+  while (name?.type === "qualified_identifier") name = name.childForFieldName("name");
+  return name?.type === "identifier" ? name : null;
+}
+
+/**
+ * A type the index records as a local but no export publishes is declared in a function body. It gives its members the
+ * bare class name as owner, so qualified member lookup can answer a qualifier that does not see it with one of them,
+ * and that answer does not prove the qualifier is not another type of the same name.
+ */
+export function cppIncludesDeclareUnexportedType(
+  index: ProjectIndex,
+  module: ModuleIndex,
+  name: string,
+  support: LanguageSupport,
+): boolean {
+  const canonical = support.normalizeIdentifier(name);
+  return cppStarImportClosure(index, module).some((entry) =>
+    entry.locals.some(
+      (local) =>
+        !local.isMember &&
+        (local.kind === SymbolKind.Class || local.kind === SymbolKind.TypeAlias) &&
+        support.normalizeIdentifier(local.localName) === canonical &&
+        !entry.exports.some(
+          (published) =>
+            published.type === "local" && definitionIdentityKey(published.target) === definitionIdentityKey(local),
+        ),
+    ),
+  );
 }
 
 /** Unscanned indirect includers can mention the type even when indexed imports cannot bind it. */

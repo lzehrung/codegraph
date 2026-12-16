@@ -3485,6 +3485,66 @@ describe("rename preview", () => {
     });
   });
 
+  it.each([
+    {
+      form: "a nested type that a qualified path names between two qualifiers",
+      sources: {
+        "types.hpp": [
+          "namespace toolkit { struct Widget { struct Inner { static int make(); }; Inner pick(); }; }",
+          "namespace decoy { struct Widget { struct Inner { static int make(); }; Inner pick(); }; }",
+          "",
+        ].join("\n"),
+        "use.cpp": '#include "types.hpp"\nint target = toolkit::Widget::Inner::make();\n',
+      },
+      target: { file: "types.hpp", line: 1, token: "Inner" },
+      // The lexical use inside the class body is proven; the qualifier in `use.cpp` is not, and the decoy stays out.
+      proven: [{ file: "types.hpp", line: 1, token: "Inner", nth: 2 }],
+    },
+    {
+      form: "a namespace type that a function-local type of the same name hides from another function's qualifier",
+      sources: {
+        "types.hpp": [
+          "namespace toolkit { struct Widget { static int weight(); }; }",
+          "namespace decoy { struct Widget { static int weight(); }; }",
+          "",
+        ].join("\n"),
+        "use.cpp": [
+          '#include "types.hpp"',
+          "using namespace toolkit;",
+          "int f() { struct Widget { static int weight() { return 0; } }; return Widget::weight(); }",
+          "int g() { return Widget::weight(); }",
+          "int h() { Widget w; return sizeof(w); }",
+          "int k() { decoy::Widget d; return sizeof(d); }",
+          "",
+        ].join("\n"),
+      },
+      target: { file: "types.hpp", line: 1, token: "Widget" },
+      // `h` names the namespace type through a bare type use that lookup proves; `f` sees the local type; `k` is the decoy.
+      proven: [{ file: "use.cpp", line: 5, token: "Widget" }],
+    },
+  ])("keeps a C++ rename of $form unsafe and edits only the proven sites", async ({ sources, target, proven }) => {
+    await withBatch3Fixture("cg-cpp-qualifier-gap-rename-", sources, async (fixture) => {
+      const snapshot = await coldSnapshot(fixture.root);
+      const hit = await navigationModule.goToDefinition(snapshot.index, {
+        file: fixture.files[target.file]!,
+        ...placeOf(sources, target),
+      });
+      if (hit.status !== "ok") throw new Error(`Missing declaration of ${target.token}`);
+      const rename = await previewRenameInSnapshot(snapshot, {
+        root: fixture.root,
+        handle: symbolId(hit.definition),
+        newName: `Renamed${target.token}`,
+      });
+      expect(rename.safe).toBe(false);
+      expect(rename.unsafeSites.map(({ reason }) => reason)).toContain("unresolved_reference");
+      const sites = [target, ...proven].map((site) => {
+        const { line, column } = placeOf(sources, site);
+        return [site.file, line, column];
+      });
+      expect(editSites(rename).sort()).toEqual(sites.sort());
+    });
+  });
+
   it("renames a namespaced free function's inline and using sites in its header", async () => {
     const sites = namespaceHeaderCallableSites;
     const sources = namespaceHeaderCallableSources;

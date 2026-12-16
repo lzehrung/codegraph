@@ -2603,6 +2603,94 @@ nativeDescribe("native semantic coverage", () => {
     });
   });
 
+  it.each(["off", "memory", "disk"] as const)(
+    "keeps C++ nested type qualifiers and local type shadows unsafe in rename (%s)",
+    async (cache) => {
+      const sources = {
+        "types.hpp": [
+          "#pragma once",
+          "namespace toolkit {",
+          "struct Widget { static int weight(); };",
+          "struct Gadget { static int make(); };",
+          "struct Holder { struct Inner { static int make(); }; Inner pick(); };",
+          "}",
+          "",
+        ].join("\n"),
+        "nested.cpp": '#include "types.hpp"\nint a = toolkit::Holder::Inner::make();\n',
+        "shadow.cpp": [
+          '#include "types.hpp"',
+          "using namespace toolkit;",
+          "int f() { struct Widget { static int weight() { return 0; } }; return Widget::weight(); }",
+          "int g() { return Widget::weight(); }",
+          "int h() { Widget w; return sizeof(w); }",
+          "int k() { return Gadget::make(); }",
+          "",
+        ].join("\n"),
+      };
+      const inner: Place = { file: "types.hpp", line: 5, token: "Inner" };
+      // The qualifier in `g` and the one in `nested.cpp` are unplaced; the sites each declaration lists are proven.
+      const rows = [
+        { target: inner, uses: [{ ...inner, nth: 2 }], coverage: "partial", affected: ["nested.cpp"] },
+        {
+          target: { file: "types.hpp", line: 3, token: "Widget" },
+          uses: [{ file: "shadow.cpp", line: 5, token: "Widget" }],
+          coverage: "partial",
+          affected: ["shadow.cpp"],
+        },
+        {
+          target: { file: "types.hpp", line: 4, token: "Gadget" },
+          uses: [{ file: "shadow.cpp", line: 6, token: "Gadget" }],
+          coverage: "complete",
+          affected: [],
+        },
+      ] as const;
+
+      await withBatch3Fixture("cg-native-cpp-qualifier-gaps-", sources, async (fixture) => {
+        const { root } = fixture;
+        const buildOptions = { cache, threads: 1 } as const;
+        if (cache !== "off") {
+          await buildProjectIndex(root, buildOptions);
+          if (cache === "disk") {
+            clearMemoryCache();
+            closeDiskCacheDatabase(root, buildOptions);
+          }
+        }
+        const session = createAgentSession({ root, buildOptions });
+        try {
+          const snapshot = await session.loadProject();
+          if (cache === "memory") expect(snapshot.buildReport?.cache?.hits).toBe(3);
+          if (cache === "disk") expect(snapshot.buildReport?.manifest?.reused).toBe(true);
+          for (const { target, uses, coverage, affected } of rows) {
+            await expectReferences(fixture, snapshot.index, target, [target, ...uses], coverage);
+            const request = { file: fixture.files[target.file]!, ...placeOf(sources, target) };
+            const references = await findReferences(snapshot.index, request);
+            if (references.status !== "ok") throw new Error(`Expected references to ${target.token}`);
+            expect(references.referenceCoverage.affectedFiles?.map((file) => path.basename(file)) ?? []).toEqual(
+              affected,
+            );
+            const preview = await previewRenameInSnapshot(snapshot, {
+              root,
+              handle: symbolId(references.definition),
+              newName: `Renamed${target.token}`,
+            });
+            expect(preview.safe, target.token).toBe(coverage === "complete");
+            const sites = [target, ...uses].map((site) => {
+              const { line, column } = placeOf(sources, site);
+              return `${site.file}:${line}:${column}`;
+            });
+            expect(
+              preview.edits.map(({ file, range }) => `${file}:${range.start.line}:${range.start.column}`).sort(),
+              target.token,
+            ).toEqual(sites.sort());
+          }
+        } finally {
+          session.invalidate();
+          if (cache === "disk") closeDiskCacheDatabase(root, buildOptions);
+        }
+      });
+    },
+  );
+
   it.each(uncertainHeaderCallables)(
     "reports partial C++ header callable references for $name without merging decoys",
     async ({ sources, definition, affectedHeader }) => {

@@ -4438,6 +4438,88 @@ describe("Find References", () => {
       );
     });
 
+    it("keeps a C++ nested type and a shadowed namespace type partial only for the files with an unplaced qualifier", async () => {
+      await withBatch3Fixture(
+        "cg-cpp-qualifier-gaps-",
+        {
+          "types.hpp": [
+            "#pragma once",
+            "namespace toolkit {",
+            "struct Widget { static int weight(); };",
+            "struct Gadget { static int make(); };",
+            "struct Holder { struct Inner { static int make(); }; Inner pick(); };",
+            "}",
+            "",
+          ].join("\n"),
+          "nested.cpp": '#include "types.hpp"\nint a = toolkit::Holder::Inner::make();\n',
+          "plain.cpp": '#include "types.hpp"\ntoolkit::Holder holder;\n',
+          "shadow.cpp": [
+            '#include "types.hpp"',
+            "using namespace toolkit;",
+            "int f() { struct Widget { static int weight() { return 0; } }; return Widget::weight(); }",
+            "int g() { return Widget::weight(); }",
+            "int h() { Widget w; return sizeof(w); }",
+            "int k() { return Gadget::make(); }",
+            "",
+          ].join("\n"),
+          "legit.cpp": [
+            '#include "types.hpp"',
+            "using namespace toolkit;",
+            "int f() { struct Widget { static int weight() { return 0; } }; return Widget::weight(); }",
+            "",
+          ].join("\n"),
+        },
+        async (fixture) => {
+          const snapshot = await coldSnapshot(fixture.root);
+          const { index } = snapshot;
+          const inner = { file: "types.hpp", line: 5, token: "Inner" };
+          const cases = [
+            // The qualifier of `Inner::make` is no export and no lookup places it; `plain.cpp` never spells it.
+            { target: inner, uses: [{ ...inner, nth: 2 }], coverage: "partial", affected: ["nested.cpp"] },
+            // `g` names the namespace type with a qualifier that lookup answers with the local `Widget`'s member.
+            // `legit.cpp` sees its local type in every use, so it adds no doubt.
+            {
+              target: { file: "types.hpp", line: 3, token: "Widget" },
+              uses: [{ file: "shadow.cpp", line: 5, token: "Widget" }],
+              coverage: "partial",
+              affected: ["shadow.cpp"],
+            },
+            {
+              target: { file: "types.hpp", line: 4, token: "Gadget" },
+              uses: [{ file: "shadow.cpp", line: 6, token: "Gadget" }],
+              coverage: "complete",
+              affected: [],
+            },
+          ] as const;
+          for (const { target, uses, coverage, affected } of cases) {
+            await expectReferences(fixture, index, target, [target, ...uses], coverage);
+            const request = { file: fixture.files[target.file]!, ...placeOf(fixture.sources, target) };
+            const references = await findReferences(index, request);
+            if (references.status !== "ok") throw new Error(`Missing references for ${target.token}`);
+            expect(references.referenceCoverage.affectedFiles?.map((file) => path.basename(file)) ?? []).toEqual(
+              affected,
+            );
+            const hit = await goToDefinition(index, request);
+            if (hit.status !== "ok") throw new Error(`Missing declaration for ${target.token}`);
+            const rename = await previewRenameInSnapshot(snapshot, {
+              root: fixture.root,
+              handle: symbolId(hit.definition),
+              newName: `Renamed${target.token}`,
+            });
+            expect(rename.safe, target.token).toBe(coverage === "complete");
+            const sites = [target, ...uses].map((site) => {
+              const { line, column } = placeOf(fixture.sources, site);
+              return `${site.file}:${line}:${column}`;
+            });
+            expect(
+              rename.edits.map(({ file, range }) => `${file}:${range.start.line}:${range.start.column}`).sort(),
+              target.token,
+            ).toEqual(sites.sort());
+          }
+        },
+      );
+    });
+
     it("keeps C++ plain transitive include uses unsafe without parsing their file", async () => {
       await withBatch3Fixture(
         "cg-cpp-indirect-type-use-",
