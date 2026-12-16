@@ -23,6 +23,7 @@ import {
   namespaceHeaderCallableSites,
   namespaceHeaderCallableSources,
 } from "./helpers/header-callable-fixture.js";
+import { cFamilyHeaders, elaboratedTagFixture } from "./helpers/c-family-elaborated-tags.js";
 import {
   expectTypeScriptSplitMethods,
   typescriptSplitMethodSources,
@@ -7328,6 +7329,18 @@ describe("Find References: keyword receiver scope and coverage", () => {
       await expectReferences(fixture, index, decoy, [decoy, decoyUse], "complete");
     });
   });
+
+  it.each(cFamilyHeaders)(
+    "leaves elaborated tags out of $language value references regardless of declaration order",
+    async ({ language, extension }) => {
+      const { sources, sites, decoy } = elaboratedTagFixture(language, extension);
+      await withBatch3Fixture("cg-c-family-tag-refs-", sources, async (fixture) => {
+        const index = await buildProjectIndex(fixture.root, { cache: "off" });
+        for (const { value } of sites) await expectReferences(fixture, index, value, [value], "complete");
+        await expectReferences(fixture, index, decoy, [decoy], "complete");
+      });
+    },
+  );
 
   it("finds a namespaced free function's inline and using sites in its header", async () => {
     const sites = namespaceHeaderCallableSites;

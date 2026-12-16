@@ -1,4 +1,5 @@
 import type { Range } from "../types.js";
+import type { SyntaxNodeLike } from "../languages/types.js";
 
 /** Node-like interface for AST nodes with position info */
 interface NodeLike {
@@ -10,6 +11,16 @@ interface NodeLike {
 
 export function containsNode(container: NodeLike, node: NodeLike): boolean {
   return container.startIndex <= node.startIndex && container.endIndex >= node.endIndex;
+}
+
+/** True when `node` is any child stored under `field`, including a repeated field name. */
+export function fieldIncludesNode(parent: SyntaxNodeLike, field: string, node: SyntaxNodeLike): boolean {
+  if (parent.childForFieldNameAt) {
+    const child = parent.childForFieldNameAt(field, node.startIndex);
+    return !!child && child.endIndex === node.endIndex;
+  }
+  const selector = parent.childForFieldName(field);
+  return !!selector && selector.startIndex === node.startIndex && selector.endIndex === node.endIndex;
 }
 
 /** The topmost ancestor of a node, or the node itself when it has no parent. */

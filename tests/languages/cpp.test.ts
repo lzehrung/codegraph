@@ -27,7 +27,7 @@ import {
   withBatch3Fixture,
   type Place,
 } from "../helpers/csharp-java-batch3-fixture.js";
-import { coldSnapshot } from "../helpers/warm-builds.js";
+import { coldSnapshot, probeAnswers, type Site } from "../helpers/warm-builds.js";
 import {
   buildProjectIndex,
   type BuildReport,
@@ -3399,6 +3399,10 @@ describe("C++ template parameter scope", () => {
       "int param_bound(int p[count]) { return sizeof p; }",
       "int local_shadow() { int count = 2; return count; }",
       "int templatearg() { Wrapper<Box> value; return sizeof value; }",
+      "int sizeof_elaborated() { return sizeof(struct Box); }",
+      "int template_elaborated() { Wrapper<struct Box> local; return sizeof local; }",
+      "int second_decl() { int *unused, count; return 0; }",
+      "int second_bound() { int *unused, arr[/* size */ count]; return sizeof arr; }",
     ];
     const decoySource = ["struct Box { int make(int a); };", "enum { count = 8 };", ""].join("\n");
 
@@ -3413,6 +3417,12 @@ describe("C++ template parameter scope", () => {
         await fs.writeFile(header, headerSource, "utf8");
         await fs.writeFile(uses, usesLines.join("\n") + "\n", "utf8");
         await fs.writeFile(decoy, decoySource, "utf8");
+        await fs.writeFile(
+          path.join(root, "tag-uses.cpp"),
+          '#include "api.hpp"\nint local_forward() { struct Box; return 0; }\n' +
+            "int local_definition() { struct Box { int member; }; return 0; }\n",
+          "utf8",
+        );
         await run({ root, header, uses, decoy });
       } finally {
         await fs.rm(root, { recursive: true, force: true });
@@ -3437,7 +3447,9 @@ describe("C++ template parameter scope", () => {
               .map((edge) => graph.nodes.get(edge.from)?.name)
               .sort();
 
-          expect(usesFromTo(defNodeId(headerCount))).toEqual(expect.arrayContaining(["bound", "param_bound"]));
+          expect(usesFromTo(defNodeId(headerCount))).toEqual(
+            expect.arrayContaining(["bound", "param_bound", "second_bound", "second_decl"]),
+          );
           expect(usesFromTo(defNodeId(decoyCount))).toEqual([]);
 
           const countImpact = await collectImpactContext(index, [header], [defNodeId(headerCount)], 1);
@@ -3491,6 +3503,10 @@ describe("C++ template parameter scope", () => {
           const boxUsers = usesFromTo(defNodeId(headerBox));
           expect(boxUsers.filter((name) => name === "make")).toHaveLength(2);
           expect(boxUsers).toContain("run");
+          const boxOwnerEdges = graph.edges
+            .filter((edge) => edge.label === "member_of" && edge.to === defNodeId(headerBox))
+            .map((edge) => graph.nodes.get(edge.from)?.name);
+          expect(boxOwnerEdges.sort()).toEqual(["make", "make", "run"]);
           expect(usesFromTo(defNodeId(decoyBox))).toEqual([]);
 
           const boxImpact = await collectImpactContext(index, [header], [defNodeId(headerBox)], 1);
@@ -3503,7 +3519,7 @@ describe("C++ template parameter scope", () => {
       });
     });
 
-    it("keeps uses edges and impact users for C++ elaborated type specifiers while excluding decoys", async () => {
+    it("retains elaborated type uses and omits standalone tag names from the C++ graph", async () => {
       await withOperandFixture(async ({ root, header, decoy }) => {
         for (const cache of ["off", "disk", "disk"] as const) {
           const index = await buildProjectIndexIncremental(root, { cache });
@@ -3520,8 +3536,16 @@ describe("C++ template parameter scope", () => {
               .sort();
 
           expect(usesFromTo(defNodeId(headerBox))).toEqual(
-            expect.arrayContaining(["elaborated", "nonelaborated", "templatearg"]),
+            expect.arrayContaining([
+              "elaborated",
+              "nonelaborated",
+              "templatearg",
+              "sizeof_elaborated",
+              "template_elaborated",
+            ]),
           );
+          expect(usesFromTo(defNodeId(headerBox))).not.toContain("local_forward");
+          expect(usesFromTo(defNodeId(headerBox))).not.toContain("local_definition");
           expect(usesFromTo(defNodeId(decoyBox))).toEqual([]);
 
           const boxImpact = await collectImpactContext(index, [header], [defNodeId(headerBox)], 1);
@@ -3529,6 +3553,151 @@ describe("C++ template parameter scope", () => {
           const decoyBoxImpact = await collectImpactContext(index, [decoy], [defNodeId(decoyBox)], 1);
           expect(decoyBoxImpact.symbolNeighbors.map((node) => node.name)).not.toContain("elaborated");
         }
+      });
+    });
+
+    it("distinguishes C++ member-pointer names from their owner and operand", async () => {
+      const sources = {
+        "api.hpp": "struct Box { int value; };\nextern int ptr;\nint target();\n",
+        "decoy.cpp": "static int ptr;\n",
+        "uses.cpp": [
+          '#include "api.hpp"',
+          "int assign(Box obj) { int Box::*ptr; ptr = &Box::value; return obj.*ptr; }",
+          "int init(Box obj) { int Box::*ptr = &Box::value; return obj.*ptr; }",
+          "int declaration() { int Box::*ptr; return 0; }",
+          "int initializer() { int Box::*ptr = &Box::value; return 0; }",
+          "int grouped() { int (Box::*ptr)(int n); return 0; }",
+          "int external() { return ptr; }",
+          "int operand() { auto which = &Box::value; return 0; }",
+          "int nonvariable() { int Box::*target = &Box::value; return 0; }",
+          "",
+        ].join("\n"),
+      };
+      const local = (line: number, occurrence = 1): Site => ({ file: "uses.cpp", line, token: "ptr", occurrence });
+      await withBatch3Fixture("cg-cpp-member-pointer-", sources, async ({ root }) => {
+        const snapshot = await coldSnapshot(root);
+        const header = { file: "api.hpp", line: 2, token: "ptr" };
+        const decoy = { file: "decoy.cpp", line: 1, token: "ptr" };
+        const answers = await probeAnswers(root, snapshot, {
+          uses: [local(2), local(2, 2), local(2, 3), local(3), local(3, 2), local(7)],
+          declarations: [header, decoy],
+          rename: true,
+          detail: true,
+        });
+        const site = (where: Site) => {
+          const at = placeOf(sources, { ...where, nth: where.occurrence ?? 1 });
+          return `${where.file}:${at.line}:${at.column}`;
+        };
+        expect(answers.gotos).toEqual([local(2), local(2), local(2), local(3), local(3), header].map(site));
+        const headerSites = [header, local(7)].map(site).sort();
+        const decoySites = [site(decoy)];
+        expect(answers.references).toEqual([
+          { coverage: "complete", sites: headerSites },
+          { coverage: "complete", sites: decoySites },
+        ]);
+        expect(answers.renames).toEqual([
+          expect.objectContaining({ safe: false, sites: headerSites }),
+          expect.objectContaining({ safe: true, sites: decoySites }),
+        ]);
+        for (const caller of ["declaration", "initializer", "grouped"]) {
+          expect(answers.uses).toContain(`uses.cpp:${caller} -> api.hpp:Box @`);
+          expect(answers.uses).toContain(`uses.cpp:${caller} -> api.hpp:ptr @`);
+        }
+        expect(answers.uses).toContain("uses.cpp:nonvariable -> api.hpp:Box @");
+        expect(answers.uses).not.toContain("uses.cpp:nonvariable -> api.hpp:target @");
+        expect(answers.uses).toContain("uses.cpp:operand -> api.hpp:Box @");
+        expect(answers.uses).toContain("uses.cpp:external -> api.hpp:ptr @");
+        expect(answers.uses?.some((edge) => edge.includes(" -> decoy.cpp:ptr @"))).toBe(false);
+      });
+    });
+
+    it("keeps friend targets, structured-binding operands, and defaults while dropping binders", async () => {
+      const sources = {
+        "api.hpp": [
+          "struct Box { static int member(int p); };",
+          "class Friend {};",
+          "int friendly(int p);",
+          "struct Pair { int left; int right; };",
+          "extern Pair src;",
+          "struct Range { const Pair *begin() const; const Pair *end() const; };",
+          "extern Range items;",
+          "int a(), b(), u(), v(), p();",
+          "enum { Default = 0 };",
+          "",
+        ].join("\n"),
+        "uses.cpp": [
+          '#include "api.hpp"',
+          "int friends() {",
+          "  struct Local { friend class Friend; friend int Box::member(int p); friend int ::friendly(int p); };",
+          "  return 0;",
+          "}",
+          "int decompose() { auto& [a, b] = src; return 0; }",
+          "int loop() { for (auto [u, v] : items) {} return 0; }",
+          "int optional(int p = Default) { return 0; }",
+          "int other_scopes() { if (int a = Default) {} try {} catch (int b) {} return 0; }",
+          "",
+        ].join("\n"),
+      };
+      await withBatch3Fixture("cg-cpp-friend-binder-", sources, async ({ root }) => {
+        const snapshot = await coldSnapshot(root);
+        const { symbolGraph: graph } = snapshot;
+        const uses = graph.edges.flatMap((edge) => {
+          if (edge.label !== "uses") return [];
+          const from = graph.nodes.get(edge.from);
+          const to = graph.nodes.get(edge.to);
+          if (!from || !to || !to.file.endsWith("/api.hpp")) return [];
+          return [`${from.name} -> ${to.name}`];
+        });
+        expect(uses.sort()).toEqual([
+          "decompose -> src",
+          "friends -> Box",
+          "friends -> Friend",
+          "friends -> friendly",
+          "loop -> items",
+          "optional -> Default",
+          "other_scopes -> Default",
+        ]);
+      });
+    });
+
+    it("keeps recovered constructor initializer uses without retaining a clean signature's name", async () => {
+      const sources = {
+        "handles.hpp": [
+          "#define V8_INLINE inline",
+          "struct DirectHandleBase {};",
+          "struct IndirectHandleBase {};",
+          "enum { Width = 1 };",
+          "int stable();",
+          "",
+        ].join("\n"),
+        "local.hpp": [
+          '#include "handles.hpp"',
+          "#ifdef DIRECT_HANDLE",
+          "template <typename T> struct LocalBase : DirectHandleBase {",
+          "  template <typename S>",
+          "  V8_INLINE LocalBase(const LocalBase<S>& other) : DirectHandleBase(other) {}",
+          "};",
+          "#else",
+          "template <typename T> struct LocalBase : IndirectHandleBase {",
+          "  template <typename S>",
+          "  V8_INLINE LocalBase(const LocalBase<S>& other) : IndirectHandleBase(other) {}",
+          "};",
+          "#endif",
+          "int stable() { struct Bits { unsigned : /* note */ Width; }; return 0; }",
+          "",
+        ].join("\n"),
+      };
+      await withBatch3Fixture("cg-cpp-recovered-base-initializer-", sources, async ({ root, files }) => {
+        const { symbolGraph: graph } = await coldSnapshot(root);
+        const targets = graph.edges.flatMap((edge) => {
+          if (edge.label !== "uses" || graph.nodes.get(edge.from)?.file !== files["local.hpp"]) return [];
+          const target = graph.nodes.get(edge.to);
+          return target?.file === files["handles.hpp"] ? [target.name] : [];
+        });
+        expect(targets).toContain("DirectHandleBase");
+        expect(targets).toContain("IndirectHandleBase");
+        expect(targets).toContain("Width");
+        expect(targets).not.toContain("stable");
       });
     });
   });

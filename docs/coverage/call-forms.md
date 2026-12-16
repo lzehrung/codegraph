@@ -66,7 +66,7 @@ Each entry is a language/call-form pair the table above marks "Omitted", with th
 | PHP        | 47    | 0          |
 | Go         | 9     | 0          |
 | Java       | 18    | 0          |
-| C          | 1     | 0          |
+| C          | 2     | 0          |
 | C++        | 21    | 0          |
 | C#         | 166   | 0          |
 | Kotlin     | 37    | 0          |
@@ -75,7 +75,7 @@ Each entry is a language/call-form pair the table above marks "Omitted", with th
 | Swift      | 38    | 0          |
 | Zig        | 7     | 0          |
 
-Total: 469 cells across 15 languages, 0 known gaps.
+Total: 470 cells across 15 languages, 0 known gaps.
 
 ## Moved-declaration coverage
 
@@ -90,7 +90,7 @@ The moved-declaration metamorphic check only runs for a cell that sets a `moved`
 | PHP        | `php/qualified-call`                                                     |
 | Go         | `go/qualified-call`                                                      |
 | Java       | `java/typed-local-receiver`                                              |
-| C          | none                                                                     |
+| C          | `c/header-declaration-name`                                              |
 | C++        | `cpp/bare-call`, `cpp/imported-module-export`                            |
 | C#         | `csharp/qualified-call`                                                  |
 | Kotlin     | `kotlin/typed-local-receiver`, `kotlin/super-call-secondary-constructor` |
@@ -99,7 +99,7 @@ The moved-declaration metamorphic check only runs for a cell that sets a `moved`
 | Swift      | `swift/typed-local-receiver`                                             |
 | Zig        | `zig/qualified-call`                                                     |
 
-14 of 15 languages run the moved-declaration check.
+15 of 15 languages run the moved-declaration check.
 
 ## Known gaps
 

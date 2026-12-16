@@ -668,7 +668,7 @@ export async function runWarmColdMetamorphic(cell: MatrixCell): Promise<void> {
 
     // Rename the declaring file, only where the language resolves by declaration, not path (see the top-of-file
     // comment): renaming a path-resolved import's target would break the import itself.
-    if (DECLARATION_RESOLVED_IMPORT_LANGUAGES.has(cell.language)) {
+    if (DECLARATION_RESOLVED_IMPORT_LANGUAGES.has(cell.language) && !cell.renameRequiresUpdatedImports) {
       const renamed = declaringAbsolute.replace(/(\.[^./\\]+)$/, "-renamed$1");
       await fsp.rename(declaringAbsolute, renamed);
       current.set(declaringRelative, renamed);

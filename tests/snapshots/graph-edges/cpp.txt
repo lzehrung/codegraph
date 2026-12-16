@@ -14,7 +14,6 @@ symbol main.cpp::main@4:5 -[uses]-> helpers.hpp::helperFromHelpers@3:5
 symbol main.cpp::main@4:5 -[uses]-> utils.hpp::UtilityClass@3:8
 symbol main.cpp::main@4:5 -[uses]-> utils.hpp::helperFunction@7:5
 symbol module-import.cpp::foo@import -[foo]-> module-import.cpp::foo@1:15
-symbol module-import.cpp::useModule@4:5 -[uses]-> module-import.cpp::useModule@4:5
 symbol module-import.cpp::useModule@import -[useModule]-> module-import.cpp::useModule@4:5
 symbol namespace-usage.cpp::aliases::Widget@import -[aliases::Widget]-> namespaces.hpp::Widget@4:7
 symbol namespace-usage.cpp::aliases@import -[aliases]-> namespaces.hpp::aliases@11:11

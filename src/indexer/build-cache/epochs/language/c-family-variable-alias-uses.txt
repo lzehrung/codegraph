@@ -1,0 +1,1 @@
+C and C++ graph policies keep variable aliases eligible because macros share their indexed kind.

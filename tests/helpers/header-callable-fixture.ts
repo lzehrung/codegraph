@@ -23,7 +23,7 @@ export function headerCallableFixture(language: "c" | "cpp", extension: "h" | "h
   const controlUse = { file: source, line: 4, token: "control" };
   const decoy = { file: local, line: 1, token: "area" };
   const decoyUse = { file: local, line: 2, token: "area" };
-  const otherCallables: { prototype: Place; definition: Place; call: Place }[] = [];
+  const otherCallables: { prototype: Place; definition: Place; call: Place; safeRename: boolean }[] = [];
   if (extension === "hpp") {
     files[header]!.push(
       "int area(int width, int height);",
@@ -49,16 +49,19 @@ export function headerCallableFixture(language: "c" | "cpp", extension: "h" | "h
         prototype: { file: header, line: 2, token: "area" },
         definition: { file: source, line: 5, token: "area" },
         call: { file: consumer, line: 3, token: "area" },
+        safeRename: false,
       },
       {
         prototype: { file: header, line: 3, token: "area" },
         definition: { file: source, line: 6, token: "area" },
         call: { file: consumer, line: 4, token: "area" },
+        safeRename: true,
       },
       {
         prototype: { file: header, line: 4, token: "scale" },
         definition: { file: source, line: 7, token: "scale" },
         call: { file: consumer, line: 5, token: "scale" },
+        safeRename: false,
       },
     );
   }

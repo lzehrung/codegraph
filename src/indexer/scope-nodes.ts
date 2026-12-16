@@ -17,6 +17,7 @@
 import type { SyntaxNodeLike } from "../languages/types.js";
 
 import type { Range } from "../types.js";
+import { fieldIncludesNode } from "../util/ast.js";
 import { isSwiftExtensionTypeName, isSwiftPatternLabel, isSwiftQualifiedExtensionSuffix } from "../util/swift-tree.js";
 import { isCsharpMemberDesignator } from "../util/csharp-designators.js";
 import { isJavaAnnotationElementName, isJavaSwitchLabelName } from "../util/java-designators.js";
@@ -51,13 +52,6 @@ export type ScopeNodeRow = {
   parameterParents?: ReadonlySet<string>;
   /** Same-scope binding behavior; absent uses the generic binding rules. */
   bindingRules?: ScopeBindingRules;
-  /**
-   * When true, detailed-graph `recordAliasUse` does not filter out identifiers that
-   * `isDeclarationName` marks as declaration names. C and C++ share `isDeclarationName` with scope
-   * construction, where declarator and tag-specifier rules also cover operands such as array
-   * bounds, out-of-line class qualifiers, and elaborated type specifiers.
-   */
-  declarationNamesMayBeAliasUses?: boolean;
   /** Reject a language-specific nonbinding name in native captures and destructuring patterns. */
   acceptLocalCapture?: (name: SyntaxNodeLike) => boolean;
   /** A declaration in this scope's outer-evaluated expression belongs in the enclosing scope instead. */
@@ -668,7 +662,6 @@ const TYPESCRIPT_SCOPE_NODES: ScopeNodeRow = {
 };
 
 const C_SCOPE_NODES: ScopeNodeRow = {
-  declarationNamesMayBeAliasUses: true,
   parameterParents: new Set(["parameter_declaration"]),
   functionNameTypes: new Set(["function_definition"]),
   typeNameTypes: new Set(["enum_specifier"]),
@@ -1189,16 +1182,6 @@ export function isNonLexicalValueUse(row: ScopeNodeRow, useNode: SyntaxNodeLike)
   const receiverField = row.memberSelectorReceiverFields?.[parent.type];
   if (receiverField && !parent.childForFieldName(receiverField)) return false;
   return fieldIncludesNode(parent, field, useNode);
-}
-
-/** True when `node` is any child stored under `field`, including a repeated field name. */
-function fieldIncludesNode(parent: SyntaxNodeLike, field: string, node: SyntaxNodeLike): boolean {
-  if (parent.childForFieldNameAt) {
-    const child = parent.childForFieldNameAt(field, node.startIndex);
-    return !!child && child.endIndex === node.endIndex;
-  }
-  const selector = parent.childForFieldName(field);
-  return !!selector && selector.startIndex === node.startIndex && selector.endIndex === node.endIndex;
 }
 
 /** Namespace qualifier fields apply to every nonterminal segment of a qualified path. */

@@ -1,38 +1,70 @@
 /** C++ call-form cells (docs/plans/2026-09-28-unified-name-resolution.md, Step 1). */
-import type { CallFormOmission, MatrixCell } from "../types.js";
+import type { CallFormOmission, MatrixCell, MatrixExtraEdge } from "../types.js";
 import { typeParameterReceiverCell } from "../../helpers/type-parameter-receiver-fixture.js";
 
 /** Every call form has a cell; nothing is omitted. */
 export const cppOmissions: readonly CallFormOmission[] = [];
+
+const headerFiles = (header: string) => ({
+  [header]: "int add(int a, int b);\nint recur(int n);\n",
+  "calc.cpp": `#include "${header}"
+int add(int a, int b) { return a + b; }
+int recur(int n) { return n ? recur(n - 1) : 0; }
+`,
+  "decoy.cpp": "static int add(int a, int b) { return -1; }\n",
+  "use.cpp": `#include "${header}"
+int sumPair() { return add(1, 2); }
+int idle(int add) { return 0; }
+int local() { int *p, add; return 0; }
+int prototype() { int add(int, int); return 0; }
+auto take() { int add(int, int); return &add; }
+`,
+});
+
+const moduleUse = "import shapes;\nint probe() { return area(); }\nint unused() { int area; return 0; }\n";
 
 export const cppCells: MatrixCell[] = [
   {
     id: "cpp/bare-call",
     language: "cpp",
     callForm: "bare-call",
-    files: {
-      "calc.hpp": ["int add(int a, int b);", ""].join("\n"),
-      "calc.cpp": ['#include "calc.hpp"', "int add(int a, int b) { return a + b; }", ""].join("\n"),
-      "decoy.cpp": ["int add(int a, int b) { return -1; }", ""].join("\n"),
-      "use.cpp": ['#include "calc.hpp"', "int sumPair() {", "  return add(1, 2);", "}", ""].join("\n"),
-    },
-    use: { file: "use.cpp", line: 3, token: "add" },
+    files: headerFiles("calc.hpp"),
+    use: { file: "use.cpp", line: 2, token: "add" },
     expected: { file: "calc.hpp", line: 1, token: "add" },
     decoy: { file: "decoy.cpp", line: 1, token: "add" },
     decoyKind: "callable",
     edge: { label: "calls", fromFile: "use.cpp", fromName: "sumPair" },
-    // Moved: calc.hpp relocates under lib/, and both includes update to match -- C++ needs an
-    // explicit #include to see a cross-file name at all (`import-resolution-tables.ts`), so an
-    // #include path that no longer matches the header's location would stop seeing it.
-    moved: {
-      files: {
-        "lib/calc.hpp": ["int add(int a, int b);", ""].join("\n"),
-        "calc.cpp": ['#include "lib/calc.hpp"', "int add(int a, int b) { return a + b; }", ""].join("\n"),
-        "decoy.cpp": ["int add(int a, int b) { return -1; }", ""].join("\n"),
-        "use.cpp": ['#include "lib/calc.hpp"', "int sumPair() {", "  return add(1, 2);", "}", ""].join("\n"),
+    extraEdges: [
+      { label: "uses", fromFile: "use.cpp", fromName: "sumPair", fromKind: "function" },
+      { label: "uses", fromFile: "use.cpp", fromName: "take", fromKind: "function" },
+      {
+        label: "uses",
+        fromFile: "calc.cpp",
+        fromName: "recur",
+        fromKind: "function",
+        toFile: "calc.hpp",
+        toName: "recur",
+        toKind: "function",
       },
-      expected: { file: "lib/calc.hpp", line: 1, token: "add" },
-    },
+      ...[
+        { fromFile: "calc.cpp", fromName: "add" },
+        ...["idle", "local", "prototype"].map((fromName) => ({ fromFile: "use.cpp", fromName })),
+      ].map((from) => ({ ...from, label: "uses", fromKind: "function", absent: true }) as const),
+      ...[
+        { fromFile: "calc.cpp", fromName: "add" },
+        ...["sumPair", "idle", "local", "prototype", "take"].map((fromName) => ({ fromFile: "use.cpp", fromName })),
+      ].map<MatrixExtraEdge>((from) => ({
+        ...from,
+        label: "uses",
+        fromKind: "function",
+        toFile: "decoy.cpp",
+        toName: "add",
+        toKind: "function",
+        absent: true,
+      })),
+    ],
+    moved: { files: headerFiles("lib/calc.hpp"), expected: { file: "lib/calc.hpp", line: 1, token: "add" } },
+    renameRequiresUpdatedImports: true,
   },
   {
     id: "cpp/qualified-call",
@@ -261,19 +293,36 @@ export const cppCells: MatrixCell[] = [
     files: {
       "shapes.cppm": ["export module shapes;", "export int area() { return 1; }", ""].join("\n"),
       "other.cppm": ["export module other;", "export int area() { return -1; }", ""].join("\n"),
-      "use.cpp": ["import shapes;", "int probe() {", "  return area();", "}", ""].join("\n"),
+      "use.cpp": moduleUse,
     },
-    use: { file: "use.cpp", line: 3, token: "area" },
+    use: { file: "use.cpp", line: 2, token: "area" },
     expected: { file: "shapes.cppm", line: 2, token: "area" },
     decoy: { file: "other.cppm", line: 2, token: "area" },
     decoyKind: "callable",
     edge: { label: "calls", fromFile: "use.cpp", fromName: "probe" },
+    extraEdges: [
+      { label: "uses", fromFile: "use.cpp", fromName: "probe", fromKind: "function" },
+      { label: "uses", fromFile: "use.cpp", fromName: "unused", fromKind: "function", absent: true },
+      ...["probe", "unused"].map(
+        (fromName) =>
+          ({
+            label: "uses",
+            fromFile: "use.cpp",
+            fromName,
+            fromKind: "function",
+            toFile: "other.cppm",
+            toName: "area",
+            toKind: "function",
+            absent: true,
+          }) as const,
+      ),
+    ],
     // Moved: a named module is found by its declared name, so its file can live anywhere.
     moved: {
       files: {
         "lib/shapes.cppm": ["export module shapes;", "export int area() { return 1; }", ""].join("\n"),
         "other.cppm": ["export module other;", "export int area() { return -1; }", ""].join("\n"),
-        "use.cpp": ["import shapes;", "int probe() {", "  return area();", "}", ""].join("\n"),
+        "use.cpp": moduleUse,
       },
       expected: { file: "lib/shapes.cppm", line: 2, token: "area" },
     },
