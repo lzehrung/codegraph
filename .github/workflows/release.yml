@@ -446,7 +446,7 @@ jobs:
         if: ${{ matrix.alpine }}
         shell: bash
         run: >-
-          docker run --rm -e HOME=/tmp -v "$PWD:/workspace" -w /workspace node:24-alpine
+          docker run --rm -e HOME=/tmp -v "$PWD:/workspace" -w /workspace mirror.gcr.io/library/node:24-alpine
           node ./scripts/certification/run-package-smoke.mjs
           --manifest temp/release-candidates/release-candidate-manifest.json
           --target ${{ matrix.target }}
@@ -533,7 +533,7 @@ jobs:
         if: ${{ matrix.alpine }}
         shell: bash
         run: >-
-          docker run --rm -e HOME=/tmp -v "$PWD:/workspace" -w /workspace node:24-alpine
+          docker run --rm -e HOME=/tmp -v "$PWD:/workspace" -w /workspace mirror.gcr.io/library/node:24-alpine
           node ./scripts/onboarding/run-funnel-smoke.mjs
           --channel package
           --root /workspace
