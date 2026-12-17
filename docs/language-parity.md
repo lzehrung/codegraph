@@ -126,6 +126,8 @@ See the generated [fixture test matrix](./benchmarks/fixture-snapshot.md) for pe
 - Type-qualified calls such as `Util.Two(1, 2)` pick a static overload by argument count in Java and C#; a method group or an ambiguous count stays unresolved.
 - `refs` reports named and default import tokens, not namespace or side-effect imports.
 - A use before a later declaration in the same scope is a reference only where the language makes it visible: functions, classes, methods, Python function-local assignment, JavaScript `let`/`const`.
+- Python `goToDefinition` on the name of a function, method, or class opens that declaration, with or without decorators. Reads in the body still use their lexical bindings, including locals and parameters with the same name as the declaration.
+- Python named imports of public functions and classes declared directly in a module, with or without decorators, prefer the module binding over a same-named function local or class member. When such a collision affects an `@overload` set with an implementation, the import resolves to the implementation rather than a signature.
 
 #### Receivers
 

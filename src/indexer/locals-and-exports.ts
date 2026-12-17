@@ -1070,6 +1070,7 @@ export function collectLocalsAndExportsFromSource(
       exports.some((entry) => entry.type === "local" && entry.exportedAs === "default");
     // A second `module.exports = X` makes the required value depend on control flow.
     let cjsModuleValueSeen = false;
+    let capturedExportTargets: Map<SymbolDef, SymbolDef> | undefined;
 
     const excludedCaptures: NativeCapture[] = [];
     for (const match of matches) {
@@ -1078,15 +1079,18 @@ export function collectLocalsAndExportsFromSource(
       }
     }
 
+    const isInBlockedExportScope = (name: SyntaxNodeLike | null | undefined): boolean => {
+      for (let current = name?.parent; current; current = current.parent) {
+        const ancestor = current;
+        if (support.exportScopeBlockers.some((blocker) => matchesExportScopeBlocker(ancestor, blocker))) return true;
+      }
+      return false;
+    };
+
     // Native scope captures preserve C/C++ exclusions without an enrichment tree.
     const isOutsideModuleScope = (capture: NativeCapture | undefined): boolean => {
       if (!capture || !support.exportScopeBlockers.length) return false;
-      let current = nodeForCapture(capture)?.parent ?? undefined;
-      while (current) {
-        const ancestor = current;
-        if (support.exportScopeBlockers.some((blocker) => matchesExportScopeBlocker(ancestor, blocker))) return true;
-        current = ancestor.parent ?? undefined;
-      }
+      if (isInBlockedExportScope(nodeForCapture(capture))) return true;
       return excludedCaptures.some(
         (scope) => capture.start.index >= scope.start.index && capture.end.index <= scope.end.index,
       );
@@ -1134,13 +1138,38 @@ export function collectLocalsAndExportsFromSource(
         if (declarationCapture) {
           const nameText = declarationCapture.text;
           const local = locals.find((def) => def.localName === nameText);
-          if (local && !nameText.startsWith(explicitExportList.privatePrefix)) {
-            exports.push({
-              type: "local",
-              exportedAs: nameText,
-              target: local,
-            });
+          if (!local || nameText.startsWith(explicitExportList.privatePrefix)) continue;
+          if (exportNameNode && treeForEnrichment && local.range.start.index !== exportNameNode.startIndex) {
+            const previous = capturedExportTargets?.get(local);
+            if (previous || explicitExportList.preferCapturedDeclaration?.(exportNameNode)) {
+              const { start, end } = local.range;
+              const blocked =
+                previous ||
+                local.isMember ||
+                (start.index !== undefined &&
+                  end.index !== undefined &&
+                  isInBlockedExportScope(treeForEnrichment.rootNode.descendantForIndex(start.index, end.index)));
+              if (blocked) {
+                const exactIndex = seenLocals.get(
+                  `${nameText}:${exportNameNode.startIndex}:${exportNameNode.endIndex}`,
+                );
+                const captured = exactIndex === undefined ? undefined : locals[exactIndex];
+                // Repeated direct bindings replace one another, including an implementation after overload stubs.
+                if (
+                  captured &&
+                  !captured.isMember &&
+                  (!previous || exportNameNode.startIndex > previous.range.start.index!)
+                ) {
+                  (capturedExportTargets ??= new Map()).set(local, captured);
+                }
+              }
+            }
           }
+          exports.push({
+            type: "local",
+            exportedAs: nameText,
+            target: local,
+          });
           continue;
         }
       }
@@ -1481,6 +1510,14 @@ export function collectLocalsAndExportsFromSource(
           });
         }
         continue;
+      }
+    }
+    if (capturedExportTargets) {
+      // Replace every copy of a displaced binding, including any earlier explicit export-list entry.
+      for (const entry of exports) {
+        if (entry.type !== "local") continue;
+        const captured = capturedExportTargets.get(entry.target);
+        if (captured) entry.target = captured;
       }
     }
   };

@@ -1,0 +1,1 @@
+Resolve every indexed Python function and class name token to its own declaration before lexical lookup.

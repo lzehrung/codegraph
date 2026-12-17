@@ -40,6 +40,24 @@ import {
   expectCsharpGlobalUsingReferences,
   withCsharpGlobalUsingFixture,
 } from "./helpers/csharp-global-using-fixture.js";
+import {
+  PYTHON_DECORATED_CASES,
+  PYTHON_DECORATED_EXPORT_SOURCES,
+  PYTHON_DECORATED_LOCAL_READS,
+  PYTHON_DECORATED_SOURCES,
+} from "./helpers/python-decorated-definition-fixture.js";
+import {
+  expectPythonModuleExports,
+  PYTHON_MODULE_EXPORT_CASES,
+  PYTHON_MODULE_EXPORT_SOURCES,
+} from "./helpers/python-module-export-fixture.js";
+import {
+  expectPythonPlainConsumers,
+  expectPythonPlainDeclaration,
+  PYTHON_PLAIN_DECLARATION_CASES,
+  PYTHON_PLAIN_DECLARATION_SOURCES,
+} from "./helpers/python-plain-declaration-fixture.js";
+import { coldSnapshot, probeAnswers, snapshotOf, type ProbeSites } from "./helpers/warm-builds.js";
 import fsp from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
@@ -4770,6 +4788,186 @@ nativeDescribe("native semantic coverage", () => {
       }
     },
   );
+
+  it("keeps decorated Python declaration targets, references, rename edits, and calls after cache reloads", async () => {
+    await withBatch3Fixture("cg-native-python-decorated-", PYTHON_DECORATED_SOURCES, async ({ root, sources }) => {
+      const options = { cacheDir: path.join(root, ".codegraph"), threads: 1 };
+      const toSite = ({ file, line, token, nth }: Place) => ({
+        file,
+        line: line!,
+        token,
+        ...(nth ? { occurrence: nth } : {}),
+      });
+      const toLocation = (site: Place): string => {
+        const { line, column } = placeOf(sources, site);
+        return `${site.file}:${line}:${column}`;
+      };
+      const declarations = PYTHON_DECORATED_CASES.map(({ declaration }) => toSite(declaration));
+      const locations = PYTHON_DECORATED_CASES.map(({ declaration, uses }) =>
+        [declaration, ...uses].map(toLocation).sort(),
+      );
+      const probe: ProbeSites = {
+        declarations,
+        uses: [
+          ...PYTHON_DECORATED_CASES.flatMap(({ declaration, uses }) => [declaration, ...uses].map(toSite)),
+          ...PYTHON_DECORATED_LOCAL_READS.map(({ use }) => toSite(use)),
+        ],
+        rename: true,
+      };
+      const expectedGotos = [
+        ...PYTHON_DECORATED_CASES.flatMap(({ declaration, uses }) =>
+          [declaration, ...uses].map(() => toLocation(declaration)),
+        ),
+        ...PYTHON_DECORATED_LOCAL_READS.map(({ target }) => toLocation(target)),
+      ];
+      try {
+        const cold = await buildProjectIndex(root, { ...options, cache: "off" });
+        const expected = await probeAnswers(root, await snapshotOf(root, cold), probe);
+        expect(expected.gotos).toEqual(expectedGotos);
+        expect(expected.renames.map((rename) => (typeof rename === "string" ? rename : rename.sites))).toEqual(
+          locations,
+        );
+        await buildProjectIndex(root, { ...options, cache: "memory" });
+        await buildProjectIndex(root, { ...options, cache: "disk" });
+        for (const [phase, cache] of [
+          ["warm memory", "memory"],
+          ["warm disk", "disk"],
+          ["reopened disk", "disk"],
+        ] as const) {
+          if (phase === "reopened disk") closeDiskCacheDatabase(root, options);
+          const index = await buildProjectIndex(root, { ...options, cache });
+          expect(await probeAnswers(root, await snapshotOf(root, index), probe), phase).toEqual(expected);
+        }
+      } finally {
+        closeDiskCacheDatabase(root, options);
+      }
+    });
+  });
+
+  it("keeps undecorated Python declarations and body bindings distinct after cache reloads", async () => {
+    await withBatch3Fixture("cg-native-python-plain-", PYTHON_PLAIN_DECLARATION_SOURCES, async (fixture) => {
+      const { root } = fixture;
+      const options = { cacheDir: path.join(root, ".codegraph"), threads: 1 };
+      try {
+        for (const [phase, cache] of [
+          ["cold", "off"],
+          ["initial memory", "memory"],
+          ["warm memory", "memory"],
+          ["initial disk", "disk"],
+          ["warm disk", "disk"],
+          ["reopened disk", "disk"],
+        ] as const) {
+          if (phase === "reopened disk") closeDiskCacheDatabase(root, options);
+          const index = await buildProjectIndex(root, { ...options, cache });
+          for (const scenario of PYTHON_PLAIN_DECLARATION_CASES) {
+            await expectPythonPlainDeclaration(fixture, index, scenario);
+          }
+          await expectPythonPlainConsumers(fixture, index);
+        }
+      } finally {
+        closeDiskCacheDatabase(root, options);
+      }
+    });
+  });
+
+  it.each(["memory", "disk"] as const)("rebuilds decorated Python module exports through %s updates", async (cache) => {
+    await withBatch3Fixture("cg-native-python-decorated-exports-", PYTHON_DECORATED_EXPORT_SOURCES, async (fixture) => {
+      const { root, files, sources } = fixture;
+      const api = files["api.py"]!;
+      const moved = path.join(root, "moved.py");
+      const options = { cacheDir: path.join(root, ".codegraph"), threads: 1 };
+      const original = sources["api.py"]!;
+      const edited = original.replace("render = 'local'", "render = 'another local value'");
+      const check = async (phase: string, present: boolean, reopen = false) => {
+        const probe: ProbeSites = {
+          uses: [
+            { file: "use.py", line: 5, token: "Card" },
+            { file: "use.py", line: 6, token: "render" },
+            { file: "use.py", line: 6, token: "endpoint" },
+          ],
+          declarations: present
+            ? PYTHON_DECORATED_CASES.map(({ declaration }) => ({
+                file: declaration.file,
+                line: declaration.line!,
+                token: declaration.token,
+              }))
+            : [],
+          rename: present,
+        };
+        const cold = await probeAnswers(root, await coldSnapshot(root, options), probe);
+        expect(cold.gotos, phase).toEqual(
+          present ? ["api.py:26:7", "api.py:21:5", "api.py:30:9"] : ["not_found", "not_found", "not_found"],
+        );
+        const updated = reopen
+          ? await buildProjectIndex(root, { ...options, cache })
+          : await buildProjectIndexIncremental(root, { ...options, cache });
+        expect(await probeAnswers(root, await snapshotOf(root, updated), probe), phase).toEqual(cold);
+      };
+      try {
+        await check("initial", true);
+        await fsp.writeFile(api, edited);
+        await check("edited", true);
+        await fsp.rename(api, moved);
+        await check("moved away", false);
+        await fsp.rename(moved, api);
+        await check("renamed back", true);
+        await fsp.rm(api);
+        await check("deleted", false);
+        await fsp.writeFile(api, original);
+        await check("restored", true);
+        if (cache === "disk") {
+          closeDiskCacheDatabase(root, options);
+          await check("reopened disk", true, true);
+        }
+      } finally {
+        closeDiskCacheDatabase(root, options);
+      }
+    });
+  });
+
+  it.each(["memory", "disk"] as const)("keeps Python module export collisions correct with %s cache", async (cache) => {
+    await withBatch3Fixture("cg-native-python-module-exports-", PYTHON_MODULE_EXPORT_SOURCES, async (fixture) => {
+      const { root, files, sources } = fixture;
+      const options = { cacheDir: path.join(root, ".codegraph"), threads: 1 };
+      const api = files["api.py"]!;
+      const moved = path.join(root, "moved.py");
+      const original = sources["api.py"]!;
+      const check = async () => {
+        await expectPythonModuleExports(fixture, await buildProjectIndex(root, { ...options, cache: "off" }));
+        await expectPythonModuleExports(fixture, await buildProjectIndexIncremental(root, { ...options, cache }));
+      };
+      const expectMissing = async () => {
+        const probe: ProbeSites = {
+          uses: PYTHON_MODULE_EXPORT_CASES.map(({ call }) => call),
+          declarations: [],
+          rename: false,
+        };
+        const cold = await probeAnswers(root, await coldSnapshot(root, options), probe);
+        expect(cold.gotos).toEqual(probe.uses.map(() => "not_found"));
+        const updated = await buildProjectIndexIncremental(root, { ...options, cache });
+        expect(await probeAnswers(root, await snapshotOf(root, updated), probe)).toEqual(cold);
+      };
+      try {
+        await check();
+        await fsp.writeFile(api, original.replace("over = 'local'", "over = 'still local'"));
+        await check();
+        await fsp.rename(api, moved);
+        await expectMissing();
+        await fsp.rename(moved, api);
+        await check();
+        await fsp.rm(api);
+        await expectMissing();
+        await fsp.writeFile(api, original);
+        await check();
+        if (cache === "disk") {
+          closeDiskCacheDatabase(root, options);
+          await expectPythonModuleExports(fixture, await buildProjectIndex(root, { ...options, cache }));
+        }
+      } finally {
+        closeDiskCacheDatabase(root, options);
+      }
+    });
+  });
 
   it("keeps Python dotted import packages identical across a native disk-cache reload", async () => {
     const root = await fsp.mkdtemp(path.join(os.tmpdir(), "cg-native-python-dotted-import-"));

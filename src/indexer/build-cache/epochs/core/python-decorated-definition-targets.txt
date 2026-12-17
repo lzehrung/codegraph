@@ -1,0 +1,1 @@
+Resolve Python decorated declaration names by their exact indexed range before lexical lookup.

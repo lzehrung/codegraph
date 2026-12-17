@@ -1,0 +1,1 @@
+Python name lookup preserves the identity of undecorated function and class declarations at their name tokens.

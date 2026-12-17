@@ -1,0 +1,1 @@
+Keep reindexed Python module exports on direct declarations instead of same-named nested bindings.

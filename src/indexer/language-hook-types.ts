@@ -108,6 +108,8 @@ export type DeclarationHooks = Readonly<{
     methodCapture: string;
     itemCapture: string;
     declarationCapture: string;
+    /** Start an export correction when a module declaration's name first matched a nested binding. */
+    preferCapturedDeclaration?: (name: SyntaxNodeLike) => boolean;
     targetName: string;
     additiveMethods: ReadonlySet<string>;
     privatePrefix: string;
