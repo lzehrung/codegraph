@@ -65,6 +65,15 @@ export const pythonDeclarations: DeclarationHooks = {
     methodCapture: "method",
     itemCapture: "all_item",
     declarationCapture: "name",
+    preferCapturedDeclaration: (name) => {
+      const declaration = name.parent;
+      if (declaration?.type !== "function_definition" && declaration?.type !== "class_definition") return false;
+      const container = declaration.parent;
+      return (
+        container?.type === "module" ||
+        (container?.type === "decorated_definition" && container.parent?.type === "module")
+      );
+    },
     targetName: "__all__",
     additiveMethods: new Set(["extend", "append"]),
     privatePrefix: "_",

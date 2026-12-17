@@ -1,0 +1,1 @@
+Recognize both decorated and undecorated direct Python module declarations when correcting export targets.

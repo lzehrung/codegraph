@@ -1,0 +1,1 @@
+Python export extraction prefers a direct decorated module declaration over an out-of-scope local.

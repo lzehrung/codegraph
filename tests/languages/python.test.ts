@@ -23,6 +23,16 @@ import { collectModuleSpecifiersFromSource } from "../../src/graphs/specifiers.j
 import { exportedNameOf } from "../helpers/narrow.js";
 import { PYTHON_DOTTED_IMPORT_FILES, expectPythonDottedImports } from "../helpers/python-dotted-import-fixture.js";
 import { writeFixtureFiles } from "./callable-consumer-fixtures.js";
+import { expectGoto, expectReferences, placeOf, withBatch3Fixture } from "../helpers/csharp-java-batch3-fixture.js";
+import {
+  expectPythonDecoratedCalls,
+  PYTHON_DECORATED_CASES,
+  PYTHON_DECORATED_EXPORT_SOURCES,
+  PYTHON_DECORATED_SOURCES,
+} from "../helpers/python-decorated-definition-fixture.js";
+import { expectPythonModuleExports, PYTHON_MODULE_EXPORT_SOURCES } from "../helpers/python-module-export-fixture.js";
+import { previewRenameInSnapshot } from "../../src/agent/rename-preview.js";
+import { snapshotOf } from "../helpers/warm-builds.js";
 
 const definition: LanguageTestDefinition = {
   id: "python",
@@ -102,6 +112,61 @@ const definition: LanguageTestDefinition = {
 };
 
 runLanguageTests(definition);
+
+it("links calls to decorated Python declarations, not same-named variables", async () => {
+  await withBatch3Fixture("cg-python-decorated-calls-", PYTHON_DECORATED_SOURCES, async (fixture) => {
+    const index = await buildProjectIndex(fixture.root, { cache: "off" });
+    expectPythonDecoratedCalls(fixture, index, await buildSymbolGraphDetailed(index));
+  });
+});
+
+it("imports Python module declarations instead of same-named nested bindings", async () => {
+  await withBatch3Fixture("cg-python-decorated-exports-", PYTHON_DECORATED_EXPORT_SOURCES, async (fixture) => {
+    const { root, sources } = fixture;
+    const index = await buildProjectIndex(root, { cache: "off" });
+    const snapshot = await snapshotOf(root, index);
+    for (const { declaration, uses } of PYTHON_DECORATED_CASES) {
+      for (const use of uses) await expectGoto(fixture, index, use, declaration);
+      const wanted = [declaration, ...uses];
+      await expectReferences(fixture, index, declaration, wanted, "complete");
+      const definition = await goToDefinition(index, {
+        file: fixture.files[declaration.file]!,
+        ...placeOf(sources, declaration),
+      });
+      if (definition.status !== "ok") throw new Error(`Missing declaration for ${declaration.token}`);
+      const rename = await previewRenameInSnapshot(snapshot, {
+        root,
+        handle: symbolId(definition.definition),
+        newName: `renamed_${declaration.token}`,
+      });
+      expect(
+        rename.edits.map(({ file, range }) => `${file}:${range.start.line}:${range.start.column}`).sort(),
+        declaration.token,
+      ).toEqual(
+        wanted
+          .map((site) => {
+            const { line, column } = placeOf(sources, site);
+            return `${site.file}:${line}:${column}`;
+          })
+          .sort(),
+      );
+    }
+    expectPythonDecoratedCalls(fixture, index, snapshot.symbolGraph);
+
+    // An earlier export list must not keep the nested binding after the decorated declaration is seen.
+    const api = sources["api.py"]!.replace("\n\n", '\n__all__ = ["Card", "render"]\n');
+    await fsp.writeFile(fixture.files["api.py"]!, api);
+    const listed = await buildProjectIndex(root, { cache: "off" });
+    for (const { declaration, uses } of PYTHON_DECORATED_CASES) {
+      for (const use of uses) {
+        if (use.file === "use.py") await expectGoto(fixture, listed, use, declaration);
+      }
+    }
+  });
+  await withBatch3Fixture("cg-python-module-exports-", PYTHON_MODULE_EXPORT_SOURCES, async (fixture) => {
+    await expectPythonModuleExports(fixture, await buildProjectIndex(fixture.root, { cache: "off" }));
+  });
+});
 
 describe("Python package __all__ alias import tokens", () => {
   it("returns imported and local declaration tokens for the re-exported alias", async () => {

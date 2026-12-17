@@ -78,8 +78,19 @@ const typescriptLookupPolicy: NameLookupPolicy = {
   },
 };
 
-/** Python: a module object is not callable. */
+/** Python declarations and module calls. */
 const pythonLookupPolicy: NameLookupPolicy = {
+  beforeLexical({ index, mod, node }) {
+    const declaration = node.parent;
+    if (declaration?.type !== "function_definition" && declaration?.type !== "class_definition") return undefined;
+    if (declaration.childForFieldName("name")?.id !== node.id) return undefined;
+    // A declaration's name is not a read of a same-named binding in its body.
+    const own = mod.locals.find(
+      (local) => local.range.start.index === node.startIndex && local.range.end.index === node.endIndex,
+    );
+    if (own) return okGoToResult(index, own, { resolution: "exact", confidence: "high" });
+    return { status: "not_found", reason: "No indexed definition for this Python declaration" };
+  },
   afterCrossModule({ use }, resolved) {
     if (use.node.parent?.type !== "call" || resolved?.status !== "ok") return undefined;
     if (resolved.provenance?.resolution !== "namespace") return undefined;

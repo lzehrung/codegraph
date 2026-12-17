@@ -32,6 +32,8 @@ import {
   expectCsharpGlobalUsingReferences,
   withCsharpGlobalUsingFixture,
 } from "./helpers/csharp-global-using-fixture.js";
+import { PYTHON_DECORATED_CASES, PYTHON_DECORATED_SOURCES } from "./helpers/python-decorated-definition-fixture.js";
+import { PYTHON_MODULE_EXPORT_CASES, PYTHON_MODULE_EXPORT_SOURCES } from "./helpers/python-module-export-fixture.js";
 import { describe, it, expect, vi } from "vitest";
 import path from "node:path";
 import os from "node:os";
@@ -3463,6 +3465,29 @@ describe("Find References", () => {
   });
 
   describe("Python", () => {
+    it.each(PYTHON_DECORATED_CASES)("finds only the $declaration.token declaration and its uses", async (scenario) => {
+      await withBatch3Fixture("cg-python-decorated-refs-", PYTHON_DECORATED_SOURCES, async (fixture) => {
+        const index = await buildProjectIndex(fixture.root, { cache: "off" });
+        await expectReferences(
+          fixture,
+          index,
+          scenario.declaration,
+          [scenario.declaration, ...scenario.uses],
+          "complete",
+        );
+      });
+    });
+
+    it.each(PYTHON_MODULE_EXPORT_CASES)(
+      "finds only the Python module export $declaration.token and its imported uses",
+      async ({ declaration, imported, call }) => {
+        await withBatch3Fixture("cg-python-module-export-refs-", PYTHON_MODULE_EXPORT_SOURCES, async (fixture) => {
+          const index = await buildProjectIndex(fixture.root, { cache: "off" });
+          await expectReferences(fixture, index, declaration, [declaration, imported, call], "complete");
+        });
+      },
+    );
+
     it("should find all references to exported function", async () => {
       const index = await createTestIndex("python");
       const samplePath = path.resolve(process.cwd(), "tests", "samples", "python");

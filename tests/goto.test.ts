@@ -17,6 +17,17 @@ import {
   expectCsharpGlobalUsingNavigation,
   withCsharpGlobalUsingFixture,
 } from "./helpers/csharp-global-using-fixture.js";
+import {
+  PYTHON_DECORATED_CASES,
+  PYTHON_DECORATED_LOCAL_READS,
+  PYTHON_DECORATED_SOURCES,
+} from "./helpers/python-decorated-definition-fixture.js";
+import { PYTHON_MODULE_EXPORT_CASES, PYTHON_MODULE_EXPORT_SOURCES } from "./helpers/python-module-export-fixture.js";
+import {
+  expectPythonPlainDeclaration,
+  PYTHON_PLAIN_DECLARATION_CASES,
+  PYTHON_PLAIN_DECLARATION_SOURCES,
+} from "./helpers/python-plain-declaration-fixture.js";
 import { describe, it, expect, vi } from "vitest";
 import {
   CSHARP_BINDER_SOURCES,
@@ -1195,6 +1206,45 @@ describe("Go to Definition", () => {
   });
 
   describe("Python", () => {
+    it.each(PYTHON_DECORATED_CASES)("resolves the decorated $declaration.token name and uses", async (scenario) => {
+      await withBatch3Fixture("cg-python-decorated-goto-", PYTHON_DECORATED_SOURCES, async (fixture) => {
+        const index = await buildProjectIndex(fixture.root, { cache: "off" });
+        for (const site of [scenario.declaration, ...scenario.uses]) {
+          await expectGoto(fixture, index, site, scenario.declaration);
+        }
+      });
+    });
+
+    it("keeps same-named local and parameter reads separate from decorated definitions", async () => {
+      await withBatch3Fixture("cg-python-decorated-locals-", PYTHON_DECORATED_SOURCES, async (fixture) => {
+        const index = await buildProjectIndex(fixture.root, { cache: "off" });
+        for (const { use, target } of PYTHON_DECORATED_LOCAL_READS) {
+          await expectGoto(fixture, index, use, target);
+        }
+      });
+    });
+
+    it.each(PYTHON_PLAIN_DECLARATION_CASES)(
+      "resolves the undecorated $declaration.token name and uses",
+      async (scenario) => {
+        await withBatch3Fixture("cg-python-plain-goto-", PYTHON_PLAIN_DECLARATION_SOURCES, async (fixture) => {
+          const index = await buildProjectIndex(fixture.root, { cache: "off" });
+          await expectPythonPlainDeclaration(fixture, index, scenario);
+        });
+      },
+    );
+
+    it.each(PYTHON_MODULE_EXPORT_CASES)(
+      "resolves the Python module export $declaration.token instead of nested names",
+      async ({ declaration, imported, call }) => {
+        await withBatch3Fixture("cg-python-module-export-goto-", PYTHON_MODULE_EXPORT_SOURCES, async (fixture) => {
+          const index = await buildProjectIndex(fixture.root, { cache: "off" });
+          await expectGoto(fixture, index, imported, declaration);
+          await expectGoto(fixture, index, call, declaration);
+        });
+      },
+    );
+
     it("should find definition of imported function", async () => {
       const index = await createTestIndex("python");
       const samplePath = path.resolve(process.cwd(), "tests", "samples", "python");

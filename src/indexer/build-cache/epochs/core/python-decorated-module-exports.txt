@@ -1,0 +1,1 @@
+Keep Python decorated module exports on their captured declaration when an earlier local is inside a function.
