@@ -160,6 +160,7 @@ import {
   UNINDEXED_PHP_TRAIT_REASON,
   INAPPLICABLE_RECEIVER_MEMBER_REASON,
   UNPROVEN_CSHARP_ALIAS_MEMBER_REASON,
+  RECEIVER_CYCLE_REASON,
   UNRESOLVED_QUALIFIED_TYPE_REASON,
 } from "./ambiguous-resolution.js";
 import { fileBindingIsUnshadowed, type Binding, type ScopeIndex } from "./scope.js";
@@ -1720,7 +1721,7 @@ async function typeFileMember(
   return reachable.length === 1 ? reachable[0] : undefined;
 }
 
-export async function resolveMemberAccessDefinition(params: {
+type MemberAccessDefinitionParams = {
   index: ProjectIndex;
   mod: ModuleIndex;
   node: SyntaxNodeLike;
@@ -1734,7 +1735,23 @@ export async function resolveMemberAccessDefinition(params: {
   /** A preselected member-name restriction; null means the language has none. */
   memberNamePattern?: RegExp | null;
   pythonReceiverResolutionCache?: PythonReceiverResolutionCache;
-}): Promise<GoToResult | null> {
+};
+
+/**
+ * The definition a member access names. A receiver chain that reaches an expression whose resolution is still under way
+ * (a Go local whose declared type its own name qualifies) proves nothing, so the access stays unresolved with a reason
+ * that leaves the references it may name partial. Callers pass no `chainCycle`; the outer call reads it back.
+ */
+export async function resolveMemberAccessDefinition(
+  params: MemberAccessDefinitionParams,
+  chainCycle?: { reached: boolean },
+): Promise<GoToResult | null> {
+  if (!chainCycle) {
+    const reached = { reached: false };
+    const result = await resolveMemberAccessDefinition(params, reached);
+    return reached.reached ? { status: "not_found", reason: RECEIVER_CYCLE_REASON } : result;
+  }
+  const cycle = chainCycle;
   const {
     index,
     mod,
@@ -1878,7 +1895,22 @@ export async function resolveMemberAccessDefinition(params: {
   const typeFileMembers = !!traversal?.typeFileMembers;
   const scopedNameTypes = traversal?.scopedNameTypes;
 
+  // A chain that reaches an expression whose resolution is still under way would recurse without end.
+  const resolvingExpressions = new Set<string>();
   const resolveExpression = async (expr: SyntaxNodeLike): Promise<ResolvedExport | null> => {
+    const key = `${expr.startIndex}:${expr.endIndex}:${expr.type}`;
+    if (resolvingExpressions.has(key)) {
+      cycle.reached = true;
+      return null;
+    }
+    resolvingExpressions.add(key);
+    try {
+      return await resolveExpressionStep(expr);
+    } finally {
+      resolvingExpressions.delete(key);
+    }
+  };
+  const resolveExpressionStep = async (expr: SyntaxNodeLike): Promise<ResolvedExport | null> => {
     if (typeNameType && expr.type === typeNameType) {
       const resolution = await resolveJvmTypeName(index, mod, { source, tree, sup }, ensureScopeIndex(), expr);
       const definition = definitionWithoutDeferredSteps(resolution);

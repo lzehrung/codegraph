@@ -63,6 +63,11 @@ export const UNINDEXED_PHP_TRAIT_REASON = "A composed PHP trait is not indexed a
  * (an external type, an unresolved callee, an overload set), so the receiver may declare the name before the enclosing type.
  */
 export const UNPROVEN_KOTLIN_LAMBDA_RECEIVER_REASON = "Kotlin lambda receiver may declare this member";
+/**
+ * A receiver chain reached an expression whose resolution was still under way, such as a Go local whose declared type
+ * its own name qualifies (`var bytes bytes.Buffer`). The chain proves no target, so the use may name any candidate.
+ */
+export const RECEIVER_CYCLE_REASON = "Receiver chain reaches an expression still being resolved";
 /** A Ruby lambda parameter can shadow a local that the scope index otherwise selects. */
 export const UNPROVEN_RUBY_LAMBDA_PARAMETER_REASON = "Ruby lambda parameter may shadow this local";
 /**
@@ -93,6 +98,7 @@ const AMBIGUOUS_RESOLUTION_REASONS: ReadonlySet<string> = new Set([
   AMBIGUOUS_CSHARP_ATTRIBUTE_REASON,
   UNPROVEN_RUBY_LAMBDA_PARAMETER_REASON,
   UNPROVEN_KOTLIN_LAMBDA_RECEIVER_REASON,
+  RECEIVER_CYCLE_REASON,
 ]);
 
 export function isAmbiguousResolutionReason(reason: string | undefined): boolean {

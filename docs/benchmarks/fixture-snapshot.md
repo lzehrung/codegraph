@@ -6,9 +6,9 @@ Scope: this counts only the dedicated per-language smoke files, not a language's
 
 Regenerate with `npm run bench:fixtures`. Verify it is current with `npm run bench:fixtures:check`.
 
-Generated: 2026-12-17T02:50:45.649Z (Node v22.23.4)
+Generated: 2026-12-17T05:33:29.981Z (Node v22.23.4)
 
-Total across the 29 language suites: 1672 tests, 0 failed.
+Total across the 29 language suites: 1673 tests, 0 failed.
 The tests/languages run also executed 123 tests in cross-language files that are not attributed to a language: `tests/languages/callable-consumer-matrix.test.ts`, `tests/languages/chunk-sfc.test.ts`, `tests/languages/cpp-module-incremental.test.ts`, `tests/languages/graph-captures.test.ts`, `tests/languages/import-from-captures.test.ts`, `tests/languages/query-hygiene.test.ts`.
 
 | Language         | Status  | Tests | Test file(s)                         |
@@ -19,7 +19,7 @@ The tests/languages run also executed 123 tests in cross-language files that are
 | C#               | passing | 397   | `tests/languages/csharp.test.ts`     |
 | C++              | passing | 108   | `tests/languages/cpp.test.ts`        |
 | CSS              | passing | 7     | `tests/languages/css.test.ts`        |
-| Go               | passing | 29    | `tests/languages/go.test.ts`         |
+| Go               | passing | 30    | `tests/languages/go.test.ts`         |
 | Handlebars       | passing | 3     | `tests/languages/hbs.test.ts`        |
 | HTML             | passing | 8     | `tests/languages/html.test.ts`       |
 | Java             | passing | 87    | `tests/languages/java.test.ts`       |
