@@ -1,9 +1,9 @@
 {
   "schemaVersion": 2,
-  "generatedAt": "2026-12-17T05:33:29.981Z",
+  "generatedAt": "2026-12-17T23:46:43.732Z",
   "source": "tests/languages/*.test.ts via vitest",
   "nodeVersion": "v22.23.4",
-  "numTotalTests": 1673,
+  "numTotalTests": 1680,
   "numFailedTests": 0,
   "languages": [
     {
@@ -44,8 +44,8 @@
       "files": [
         "tests/languages/csharp.test.ts"
       ],
-      "tests": 397,
-      "passed": 397,
+      "tests": 398,
+      "passed": 398,
       "failed": 0,
       "skipped": 0,
       "status": "passing"
@@ -110,8 +110,8 @@
       "files": [
         "tests/languages/java.test.ts"
       ],
-      "tests": 87,
-      "passed": 87,
+      "tests": 88,
+      "passed": 88,
       "failed": 0,
       "skipped": 0,
       "status": "passing"
@@ -132,8 +132,8 @@
       "files": [
         "tests/languages/kotlin.test.ts"
       ],
-      "tests": 88,
-      "passed": 88,
+      "tests": 89,
+      "passed": 89,
       "failed": 0,
       "skipped": 0,
       "status": "passing"
@@ -176,8 +176,8 @@
       "files": [
         "tests/languages/php.test.ts"
       ],
-      "tests": 196,
-      "passed": 196,
+      "tests": 197,
+      "passed": 197,
       "failed": 0,
       "skipped": 0,
       "status": "passing"
@@ -187,8 +187,8 @@
       "files": [
         "tests/languages/python.test.ts"
       ],
-      "tests": 83,
-      "passed": 83,
+      "tests": 84,
+      "passed": 84,
       "failed": 0,
       "skipped": 0,
       "status": "passing"
@@ -231,8 +231,8 @@
       "files": [
         "tests/languages/scss.test.ts"
       ],
-      "tests": 146,
-      "passed": 146,
+      "tests": 147,
+      "passed": 147,
       "failed": 0,
       "skipped": 0,
       "status": "passing"
@@ -264,8 +264,8 @@
       "files": [
         "tests/languages/swift.test.ts"
       ],
-      "tests": 39,
-      "passed": 39,
+      "tests": 40,
+      "passed": 40,
       "failed": 0,
       "skipped": 0,
       "status": "passing"

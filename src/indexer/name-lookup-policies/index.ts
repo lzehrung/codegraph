@@ -3,6 +3,7 @@
  * New lookup rules belong in a policy here, never in a consumer (go-to-definition, references,
  * or the detailed graph), so every consumer answers the same way.
  */
+import { NON_LEXICAL_SELECTOR_REASON } from "../ambiguous-resolution.js";
 import { getCallArgumentCount } from "../../languages/callable-arity.js";
 import { rustTokenTreeNameFollowsSeparator } from "../../util/member-access.js";
 import { fileIdentityKey } from "../../util/paths.js";
@@ -81,6 +82,9 @@ const typescriptLookupPolicy: NameLookupPolicy = {
 /** Python declarations and module calls. */
 const pythonLookupPolicy: NameLookupPolicy = {
   beforeLexical({ index, mod, node }) {
+    if (scopeNodesFor("python").nonLexicalUse?.(node)) {
+      return { status: "not_found", reason: NON_LEXICAL_SELECTOR_REASON };
+    }
     const declaration = node.parent;
     if (declaration?.type !== "function_definition" && declaration?.type !== "class_definition") return undefined;
     if (declaration.childForFieldName("name")?.id !== node.id) return undefined;

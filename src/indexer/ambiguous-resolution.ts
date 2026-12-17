@@ -12,6 +12,8 @@ export const AMBIGUOUS_CPP_USING_DIRECTIVE_REASON = "No unique C++ using-directi
 export const UNRESOLVED_QUALIFIED_TYPE_REASON = "Unresolved qualified type";
 /** No lookup step placed a bare name: nothing in scope, imported, or in the file's unit binds it. */
 export const UNPLACED_NAME_REASON = "No matching local or imported definition";
+/** A selector or argument label cannot name a same-spelled lexical binding. */
+export const NON_LEXICAL_SELECTOR_REASON = "A selector or argument label does not name a lexical value";
 /** A proven namespace is not a reference to a same-spelled type or member. */
 export const CSHARP_NAMESPACE_NAME_REASON = "C# name denotes a namespace, not an indexed symbol";
 /**

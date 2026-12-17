@@ -446,7 +446,7 @@ export const CALLABLE_ARITY_LANGUAGE_PROFILES: Record<CallableArityLanguageId, C
   kotlin: {
     ...GENERIC_PROFILE,
     graphDeclarationParameters: { positionalParameterChildType: "parameter" },
-    parameterNodeTypes: ["parameter"],
+    parameterNodeTypes: ["parameter", "class_parameter"],
     modifierNodeTypes: ["parameter_modifiers", "parameter_modifier"],
     // Named arguments and a trailing lambda can skip defaults before a required parameter.
     keywordParameterPattern: /:/,
@@ -1245,6 +1245,19 @@ export function getCallableArity(args: {
   const kind = kindFor(profile, args.declaration, enumeration.parameters);
   return arityOfParameters(profile, enumeration.parameters, enumeration.hasRest, args.binding ?? "bound", kind);
 }
+/** Count explicit slots in a parameter list already selected by a language's declaration policy. */
+export function getParameterListArity(args: {
+  languageId: string;
+  source: string;
+  list: SyntaxNodeLike;
+}): CallableArity | null {
+  const profile = getCallableArityProfile(args.languageId);
+  if (!profile) return null;
+  const enumeration = enumerateListParameters(profile, args.list, args.source);
+  if (!enumeration) return null;
+  return arityOfParameters(profile, enumeration.parameters, enumeration.hasRest, "bound", "function");
+}
+
 /** Compute the receiver kind and both call-form ranges in one parameter scan. */
 export function getCallableDeclarationFacts(args: {
   languageId: string;

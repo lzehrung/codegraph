@@ -1,5 +1,6 @@
 import { buildIndexedCandidateCoverage } from "../../indexer/navigation-references.js";
 import { createNavigationProvenance, okGoToResult } from "../../indexer/navigation-provenance.js";
+import { ensureParsedContextForIndex } from "../../indexer/parsed-cache.js";
 import { siteKey } from "../../indexer/shared.js";
 import type {
   FindReferencesResult,
@@ -10,6 +11,7 @@ import type {
   SymbolDef,
 } from "../../indexer/types.js";
 import type { FileId } from "../../types.js";
+import type { SyntaxNodeLike } from "../types.js";
 import { fileIdentityKey } from "../../util/paths.js";
 import {
   isScssFile,
@@ -22,7 +24,7 @@ import {
   scssUseAt,
   scssUseEditRange,
 } from "./resolution.js";
-import { scssOffsetAt, type ScssUse } from "./syntax.js";
+import { sassCanonical, scssOffsetAt, type ScssFileFacts, type ScssUse } from "./syntax.js";
 import { compareStrings } from "../../util/strings.js";
 
 /**
@@ -34,6 +36,24 @@ type FindScssReferencesOptions = {
   includeDefinition: boolean;
   maxReferences?: number;
 };
+
+export const UNPROVEN_SCSS_LOCAL_READ_REASON = "SCSS local use occurs in unparsed syntax";
+
+/**
+ * Do not treat a recovered variable token as a read if the Sass facts did not find a use there.
+ * The grammar can place a keyword label where it would put a variable expression.
+ */
+function isUnprovenLocalRead(node: SyntaxNodeLike, facts: ScssFileFacts, offset: number): boolean {
+  if (node.type !== "variable") return false;
+  const canonical = sassCanonical(node.text);
+  let inScope = false;
+  for (const local of facts.locals) {
+    if (local.canonical !== canonical) continue;
+    if (local.range.start.index === node.startIndex) return false;
+    if (local.from <= offset && offset < local.to) inScope = true;
+  }
+  return inScope;
+}
 
 /** A name that only a module can supply: a miss there never falls back to the generic walker. */
 function isModuleSite(use: ScssUse): boolean {
@@ -62,6 +82,16 @@ export async function goToScssDefinition(index: ProjectIndex, req: GoToRequest):
       )
     ) {
       return { status: "not_found", reason: "An interpolated placeholder name has no static target" };
+    }
+    if (facts.locals.length) {
+      const errors = index.byFile.get(fileIdentityKey(req.file))?.parseErrorRanges;
+      if (errors?.some((range) => range.startIndex <= offset && offset < range.endIndex)) {
+        const { tree } = await ensureParsedContextForIndex(index, req.file);
+        const node = tree.rootNode.descendantForIndex(offset, offset);
+        if (isUnprovenLocalRead(node, facts, offset)) {
+          return { status: "not_found", reason: UNPROVEN_SCSS_LOCAL_READ_REASON };
+        }
+      }
     }
     return null;
   }

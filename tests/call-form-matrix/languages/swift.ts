@@ -1,6 +1,7 @@
 /** Swift call-form cells (docs/plans/2026-09-28-unified-name-resolution.md, Step 1). */
 import type { CallFormOmission, MatrixCell } from "../types.js";
 import { typeParameterReceiverCell } from "../../helpers/type-parameter-receiver-fixture.js";
+import { KEYWORD_ARGUMENT_FIXTURES } from "../../helpers/keyword-argument-fixture.js";
 
 /** Every call form has a cell; nothing is omitted. */
 export const swiftOmissions: readonly CallFormOmission[] = [];
@@ -45,6 +46,16 @@ const privateOverloadFiles = {
 };
 
 export const swiftCells: MatrixCell[] = [
+  {
+    id: "swift/named-argument-label",
+    language: "swift",
+    callForm: "bare-call",
+    files: KEYWORD_ARGUMENT_FIXTURES.swift.files,
+    use: KEYWORD_ARGUMENT_FIXTURES.swift.labels[1]!,
+    expected: "not_found",
+    decoy: KEYWORD_ARGUMENT_FIXTURES.swift.imported.declaration,
+    decoyKind: "type",
+  },
   {
     id: "swift/bare-call",
     language: "swift",

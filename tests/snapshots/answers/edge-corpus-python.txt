@@ -140,7 +140,7 @@ goto scopes/scope.py:33:12 "inner" -> ok scopes/scope.py:26:9-26:14 function "in
 goto scopes/scope.py:35:2 "track" -> ok scopes/scope.py:5:5-5:10 function "track" prov={"backend":"native","confidence":"high","resolution":"exact"}
 goto scopes/scope.py:36:5 "decorated" -> ok scopes/scope.py:36:5-36:14 function "decorated" prov={"backend":"native","confidence":"high","resolution":"exact"}
 goto scopes/scope.py:37:12 "outer" -> ok scopes/scope.py:20:5-20:10 function "outer" prov={"backend":"native","confidence":"high","resolution":"exact"}
-goto scopes/scope.py:37:21 "flag" -> not_found "No matching local or imported definition"
+goto scopes/scope.py:37:21 "flag" -> not_found "A selector or argument label does not name a lexical value"
 goto scopes/scope.py:39:7 "Service" -> ok scopes/scope.py:39:7-39:14 class "Service" prov={"backend":"native","confidence":"high","resolution":"exact"}
 goto scopes/scope.py:41:13 "self" -> ok scopes/scope.py:41:13-41:17 variable "self" prov={"backend":"native","confidence":"high","resolution":"exact"}
 goto scopes/scope.py:41:9 "run" -> ok scopes/scope.py:41:9-41:12 function "run" prov={"backend":"native","confidence":"high","resolution":"exact"}

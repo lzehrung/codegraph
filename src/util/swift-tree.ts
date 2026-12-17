@@ -106,6 +106,12 @@ export function isSwiftSubscriptAccess(call: SyntaxNodeLike): boolean {
   return args?.child(0)?.type === "[";
 }
 
+/** Parenthesized, subscript, and selector arguments wrap their labels; trailing closures do not. */
+export function isSwiftCallArgumentLabel(node: SyntaxNodeLike): boolean {
+  const parentType = node.parent?.type;
+  return parentType === "value_argument_label" || (parentType === "call_suffix" && node.type === "simple_identifier");
+}
+
 /** The callee of a Swift call, not of a subscript access. */
 export function isSwiftCallee(node: SyntaxNodeLike): boolean {
   const call = node.parent;
@@ -257,7 +263,7 @@ function appendTrailingClosureLabels(suffix: SyntaxNodeLike | undefined, labels:
   if (!suffix) return;
   let pendingLabel: string | null = null;
   for (const child of suffix.namedChildren) {
-    if (child.type === "simple_identifier") {
+    if (isSwiftCallArgumentLabel(child)) {
       pendingLabel = normalizeSwiftIdentifier(child.text);
     } else if (child.type === "lambda_literal") {
       labels.push(pendingLabel ?? SWIFT_TRAILING_CLOSURE_LABEL);

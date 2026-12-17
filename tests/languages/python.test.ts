@@ -33,6 +33,11 @@ import {
 import { expectPythonModuleExports, PYTHON_MODULE_EXPORT_SOURCES } from "../helpers/python-module-export-fixture.js";
 import { previewRenameInSnapshot } from "../../src/agent/rename-preview.js";
 import { snapshotOf } from "../helpers/warm-builds.js";
+import {
+  expectKeywordArgumentConsumers,
+  KEYWORD_ARGUMENT_FIXTURES,
+  withKeywordArgumentProject,
+} from "../helpers/keyword-argument-fixture.js";
 
 const definition: LanguageTestDefinition = {
   id: "python",
@@ -112,6 +117,13 @@ const definition: LanguageTestDefinition = {
 };
 
 runLanguageTests(definition);
+
+it("keeps Python keyword labels out of local rename edits, including beside dictionary and unpacked values", async () => {
+  const fixture = KEYWORD_ARGUMENT_FIXTURES.python;
+  await withKeywordArgumentProject(fixture, async (root) => {
+    await expectKeywordArgumentConsumers(root, await buildProjectIndex(root, { cache: "off" }), fixture);
+  });
+});
 
 it("links calls to decorated Python declarations, not same-named variables", async () => {
   await withBatch3Fixture("cg-python-decorated-calls-", PYTHON_DECORATED_SOURCES, async (fixture) => {

@@ -37,10 +37,10 @@ goto navigation/app/Use.kt:17:5 "use" -> ok navigation/app/Use.kt:17:5-17:8 func
 goto navigation/app/Use.kt:18:18 "makeRecord" -> ok navigation/model/Records.kt:26:5-26:10 function "build" via={"exportedName":"build","importedFrom":"navigation/model/Records.kt"} prov={"backend":"native","confidence":"high","resolution":"import"}
 goto navigation/app/Use.kt:18:9 "record" -> ok navigation/app/Use.kt:18:9-18:15 variable "record" prov={"backend":"native","confidence":"high","resolution":"exact"}
 goto navigation/app/Use.kt:19:17 "Entry" -> ok navigation/model/Records.kt:5:12-5:18 class "Record" via={"exportedName":"Record","importedFrom":"navigation/model/Records.kt"} prov={"backend":"native","confidence":"high","resolution":"import"}
-goto navigation/app/Use.kt:19:23 "name" -> not_found "No matching local or imported definition"
+goto navigation/app/Use.kt:19:23 "name" -> not_found "A selector or argument label does not name a lexical value"
 goto navigation/app/Use.kt:19:30 "record" -> ok navigation/app/Use.kt:18:9-18:15 variable "record" prov={"backend":"native","confidence":"high","resolution":"exact"}
 goto navigation/app/Use.kt:19:37 "name" -> not_found "No matching receiver member definition"
-goto navigation/app/Use.kt:19:43 "rank" -> not_found "No matching local or imported definition"
+goto navigation/app/Use.kt:19:43 "rank" -> not_found "A selector or argument label does not name a lexical value"
 goto navigation/app/Use.kt:19:9 "named" -> ok navigation/app/Use.kt:19:9-19:14 variable "named" prov={"backend":"native","confidence":"high","resolution":"exact"}
 goto navigation/app/Use.kt:1:16 "app" -> not_found "No matching local or imported definition"
 goto navigation/app/Use.kt:1:9 "sample" -> not_found "No matching local or imported definition"
@@ -80,12 +80,12 @@ goto navigation/app/Use.kt:30:9 "intOverload" -> ok navigation/app/Use.kt:30:9-3
 goto navigation/app/Use.kt:31:26 "overload" -> not_found "No matching local or imported definition"
 goto navigation/app/Use.kt:31:9 "stringOverload" -> ok navigation/app/Use.kt:31:9-31:23 variable "stringOverload" prov={"backend":"native","confidence":"high","resolution":"exact"}
 goto navigation/app/Use.kt:32:23 "defaulted" -> ok navigation/model/Records.kt:60:5-60:14 function "defaulted" via={"exportedName":"defaulted","importedFrom":"navigation/model/Records.kt"} prov={"backend":"native","confidence":"high","resolution":"import"}
-goto navigation/app/Use.kt:32:33 "value" -> not_found "No matching local or imported definition"
+goto navigation/app/Use.kt:32:33 "value" -> not_found "A selector or argument label does not name a lexical value"
 goto navigation/app/Use.kt:32:9 "withDefault" -> ok navigation/app/Use.kt:32:9-32:20 variable "withDefault" prov={"backend":"native","confidence":"high","resolution":"exact"}
 goto navigation/app/Use.kt:33:16 "PairBox" -> ok navigation/model/Records.kt:63:12-63:19 class "PairBox" via={"exportedName":"PairBox","importedFrom":"navigation/model/Records.kt"} prov={"backend":"native","confidence":"high","resolution":"import"}
-goto navigation/app/Use.kt:33:24 "left" -> not_found "No matching local or imported definition"
+goto navigation/app/Use.kt:33:24 "left" -> not_found "A selector or argument label does not name a lexical value"
 goto navigation/app/Use.kt:33:31 "label" -> ok navigation/app/Use.kt:20:9-20:14 variable "label" prov={"backend":"native","confidence":"high","resolution":"exact"}
-goto navigation/app/Use.kt:33:38 "right" -> not_found "No matching local or imported definition"
+goto navigation/app/Use.kt:33:38 "right" -> not_found "A selector or argument label does not name a lexical value"
 goto navigation/app/Use.kt:33:46 "compact" -> ok navigation/app/Use.kt:22:9-22:16 variable "compact" prov={"backend":"native","confidence":"high","resolution":"exact"}
 goto navigation/app/Use.kt:33:9 "pair" -> ok navigation/app/Use.kt:33:9-33:13 variable "pair" prov={"backend":"native","confidence":"high","resolution":"exact"}
 goto navigation/app/Use.kt:34:21 "PairBox" -> ok navigation/model/Records.kt:63:12-63:19 class "PairBox" via={"exportedName":"PairBox","importedFrom":"navigation/model/Records.kt"} prov={"backend":"native","confidence":"high","resolution":"import"}

@@ -1,0 +1,1 @@
+Version reference coverage when a recursive Python call names a reassigned parameter.

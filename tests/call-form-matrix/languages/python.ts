@@ -4,6 +4,7 @@
  */
 import type { CallFormOmission, MatrixCell } from "../types.js";
 import { typeParameterReceiverCell } from "../../helpers/type-parameter-receiver-fixture.js";
+import { KEYWORD_ARGUMENT_FIXTURES } from "../../helpers/keyword-argument-fixture.js";
 
 export const pythonOmissions: readonly CallFormOmission[] = [
   {
@@ -15,6 +16,36 @@ export const pythonOmissions: readonly CallFormOmission[] = [
 ];
 
 export const pythonCells: MatrixCell[] = [
+  {
+    id: "python/keyword-argument-label",
+    language: "python",
+    callForm: "bare-call",
+    files: KEYWORD_ARGUMENT_FIXTURES.python.files,
+    use: KEYWORD_ARGUMENT_FIXTURES.python.labels[1]!,
+    expected: "not_found",
+    decoy: KEYWORD_ARGUMENT_FIXTURES.python.imported.declaration,
+    decoyKind: "callable",
+  },
+  {
+    id: "python/recursive-keyword-argument-label",
+    language: "python",
+    callForm: "bare-call",
+    files: KEYWORD_ARGUMENT_FIXTURES.python.files,
+    use: { file: "main.py", line: 27, token: "acc" },
+    expected: { file: "main.py", line: 23, token: "acc" },
+    decoy: { file: "main.py", line: 3, token: "acc" },
+    decoyKind: "callable",
+  },
+  {
+    id: "python/self-keyword-argument-label",
+    language: "python",
+    callForm: "self-member-call",
+    files: KEYWORD_ARGUMENT_FIXTURES.python.files,
+    use: { file: "main.py", line: 32, token: "dest", occurrence: 3 },
+    expected: { file: "main.py", line: 30, token: "dest" },
+    decoy: { file: "main.py", line: 3, token: "dest" },
+    decoyKind: "callable",
+  },
   {
     id: "python/bare-call",
     language: "python",

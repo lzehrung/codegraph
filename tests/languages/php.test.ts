@@ -112,6 +112,11 @@ import {
   buildConsumerAgreementFixture,
   disposeConsumerAgreementFixture,
 } from "../helpers/consumer-agreement.js";
+import {
+  expectKeywordArgumentConsumers,
+  KEYWORD_ARGUMENT_FIXTURES,
+  withKeywordArgumentProject,
+} from "../helpers/keyword-argument-fixture.js";
 
 const definition: LanguageTestDefinition = {
   id: "php",
@@ -690,6 +695,13 @@ const definition: LanguageTestDefinition = {
 };
 
 runLanguageTests(definition);
+
+it("keeps PHP call and attribute argument labels out of imported constant rename edits", async () => {
+  const fixture = KEYWORD_ARGUMENT_FIXTURES.php;
+  await withKeywordArgumentProject(fixture, async (root) => {
+    await expectKeywordArgumentConsumers(root, await buildProjectIndex(root, { cache: "off" }), fixture);
+  });
+});
 
 describe("PHP-only index work", () => {
   it.each([false, true])("keeps TypeScript consumers unchanged with PHP present: %s", async (includePhp) => {

@@ -22,7 +22,7 @@ import {
   resolvePhpSameScopeRoleDefinition,
 } from "../php-namespace-symbols.js";
 import { scopeNodesFor } from "../scope-nodes.js";
-import { AMBIGUOUS_PHP_CONSTANT_REASON } from "../ambiguous-resolution.js";
+import { AMBIGUOUS_PHP_CONSTANT_REASON, NON_LEXICAL_SELECTOR_REASON } from "../ambiguous-resolution.js";
 import type { SymbolDef } from "../types.js";
 import type { BareNameUse, NameLookupPolicy, NameResolution } from "../name-resolution-types.js";
 
@@ -69,7 +69,11 @@ export const phpLookupPolicy: NameLookupPolicy = {
 
   beforeLexical(use, lookupName) {
     const { index, mod, file, node, name, scopeIndex, parsed } = use;
-    const variableTypes = scopeNodesFor("php").assignmentIdentifierTypes;
+    const row = scopeNodesFor("php");
+    if (row.nonLexicalUse?.(node)) {
+      return { status: "not_found", reason: NON_LEXICAL_SELECTOR_REASON };
+    }
+    const variableTypes = row.assignmentIdentifierTypes;
     if (variableTypes?.has(node.type) || (node.parent && variableTypes?.has(node.parent.type))) {
       const variable = findClosestBinding(scopeIndex, file, lookupName, node, parsed.sup, parsed.source, parsed.tree);
       if (!variable) return { status: "not_found", reason: "No matching PHP variable definition" };

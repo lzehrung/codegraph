@@ -1,5 +1,6 @@
 import { BATCH3_CASES } from "../helpers/header-parameter-fixture.js";
 import { withBatch3Fixture } from "../helpers/csharp-java-batch3-fixture.js";
+import { DESIGNATOR_USES_FIXTURES, expectDesignatorUses } from "../helpers/designator-uses-fixture.js";
 import { csharpImportsForName, withCsharpGlobalUsings } from "../../src/indexer/csharp-global-usings.js";
 import * as localsAndExports from "../../src/indexer/locals-and-exports.js";
 import { getCachedReferenceCandidateFiles } from "../../src/indexer/navigation-references.js";
@@ -199,6 +200,13 @@ const definition: LanguageTestDefinition = {
 };
 
 runLanguageTests(definition);
+
+it("does not use a same-named C# alias at named arguments or initializer designators", async () => {
+  const fixture = DESIGNATOR_USES_FIXTURES.csharp;
+  await withBatch3Fixture("cg-csharp-designator-uses-", fixture.sources, async (project) => {
+    await expectDesignatorUses(project, await buildProjectIndex(project.root, { cache: "off" }), fixture);
+  });
+});
 
 describe("C# Unicode symbol ranges (C11)", () => {
   it("publishes a UTF-16 string index for a method name preceded by multibyte text", async () => {

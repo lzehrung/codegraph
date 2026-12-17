@@ -10,6 +10,11 @@ import {
   withMemberSelectorFixture,
 } from "./helpers/member-selector-fixture.js";
 import {
+  expectKeywordArgumentGoto,
+  KEYWORD_ARGUMENT_FIXTURES,
+  withKeywordArgumentProject,
+} from "./helpers/keyword-argument-fixture.js";
+import {
   expectTypeScriptSplitMethods,
   typescriptSplitMethodSources,
 } from "./helpers/typescript-split-method-fixture.js";
@@ -286,6 +291,15 @@ describe("Go to Definition", () => {
       await expectMemberSelectorGoto(index, fixture, file);
     });
   });
+
+  it.each(Object.values(KEYWORD_ARGUMENT_FIXTURES))(
+    "does not navigate from a $language label to a lexical name",
+    async (fixture) => {
+      await withKeywordArgumentProject(fixture, async (root) => {
+        await expectKeywordArgumentGoto(root, await buildProjectIndex(root, { cache: "off" }), fixture);
+      });
+    },
+  );
 
   it.each(["ts", "tsx"] as const)(
     "resolves cross-file %s split methods ahead of inherited decoys",

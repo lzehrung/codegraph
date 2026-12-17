@@ -3,6 +3,7 @@
  * below states why one form has no cell.
  */
 import type { CallFormOmission, MatrixCell } from "../types.js";
+import { KEYWORD_ARGUMENT_FIXTURES } from "../../helpers/keyword-argument-fixture.js";
 
 export const phpOmissions: readonly CallFormOmission[] = [
   {
@@ -14,6 +15,16 @@ export const phpOmissions: readonly CallFormOmission[] = [
 ];
 
 export const phpCells: MatrixCell[] = [
+  {
+    id: "php/named-argument-label",
+    language: "php",
+    callForm: "bare-call",
+    files: KEYWORD_ARGUMENT_FIXTURES.php.files,
+    use: KEYWORD_ARGUMENT_FIXTURES.php.labels[1]!,
+    expected: "not_found",
+    decoy: KEYWORD_ARGUMENT_FIXTURES.php.imported.declaration,
+    decoyKind: "callable",
+  },
   {
     id: "php/bare-call",
     language: "php",

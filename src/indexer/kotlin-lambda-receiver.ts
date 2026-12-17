@@ -30,7 +30,14 @@
  */
 import { getCallArgumentCount } from "../languages/callable-arity.js";
 import type { SyntaxNodeLike } from "../languages/types.js";
-import { kotlinExtensionReceiverType } from "../languages/kotlin-graph.js";
+import {
+  kotlinArgumentLabel,
+  kotlinConstructorParameterLists,
+  kotlinEnclosingLambdas,
+  kotlinEnclosingReceiverScopes,
+  kotlinExtensionReceiverType,
+  kotlinIsClassBody,
+} from "../languages/kotlin-graph.js";
 import {
   memberContainerDef,
   nearestMemberContainer,
@@ -132,9 +139,6 @@ const NO_VERDICT: LambdaReceiverVerdict = { status: "none" };
 /** What a receiver gives a call: its member, or a property of the name that its type may make callable. */
 type CalledMember = ReceiverTypeMember | { status: "maybe-invoked" };
 const MAYBE_INVOKED_MEMBER: CalledMember = { status: "maybe-invoked" };
-
-/** A class body ends the lambdas that sit between a call and its enclosing type's members. */
-const CLASS_BODY_TYPES: Readonly<Record<string, true>> = { class_body: true, enum_class_body: true };
 
 /** Type syntax that can follow a parameter name. */
 const TYPE_NODE_TYPES: Readonly<Record<string, true>> = {
@@ -243,61 +247,13 @@ const PLAIN_CONTEXT: LambdaContext = { kind: "plain" };
 const UNPROVEN_CONTEXT: LambdaContext = { kind: "unproven" };
 
 /**
- * The lambdas between `node` and the class body (or file) whose members it reaches, innermost first. Their receivers
- * outrank those members; a lambda outside that class body ranks below them.
- */
-export function enclosingLambdas(node: SyntaxNodeLike): SyntaxNodeLike[] {
-  const lambdas: SyntaxNodeLike[] = [];
-  for (let current = node.parent; current; current = current.parent) {
-    if (CLASS_BODY_TYPES[current.type]) break;
-    if (current.type === "lambda_literal") lambdas.push(current);
-  }
-  return lambdas;
-}
-
-/**
- * The children of each receiver-carrying declaration whose expressions run with that receiver in scope: an extension
- * function's body and parameter defaults, an anonymous function's body, and an extension property's accessors (the
- * only parts of a property that run code).
- */
-const RECEIVER_SCOPE_PARTS: Readonly<Record<string, Readonly<Record<string, true>>>> = {
-  function_declaration: { function_body: true, function_value_parameters: true },
-  anonymous_function: { function_body: true },
-  property_declaration: { getter: true, setter: true },
-};
-
-/** Whether `part`, a child of the declaration `owner`, runs with the receiver `owner` declares in scope. */
-function extensionReceiverReaches(owner: SyntaxNodeLike, part: SyntaxNodeLike): boolean {
-  if (!Object.hasOwn(RECEIVER_SCOPE_PARTS, owner.type)) return false;
-  if (!RECEIVER_SCOPE_PARTS[owner.type]?.[part.type]) return false;
-  return !!kotlinExtensionReceiverType(owner);
-}
-
-/**
- * Implicit receivers between a use and its enclosing class, innermost first: the lambdas that may carry one, and the
- * extension function, extension property, or anonymous function with a receiver whose receiver is `this` there. An
- * extension receiver is in scope in the function body and parameter defaults or a property accessor, not in the rest of
- * its declaration header.
- */
-export function enclosingReceiverScopes(node: SyntaxNodeLike): SyntaxNodeLike[] {
-  const receivers: SyntaxNodeLike[] = [];
-  let child = node;
-  for (let current = node.parent; current; child = current, current = current.parent) {
-    if (CLASS_BODY_TYPES[current.type]) break;
-    if (current.type === "lambda_literal") receivers.push(current);
-    else if (extensionReceiverReaches(current, child)) receivers.push(current);
-  }
-  return receivers;
-}
-
-/**
  * Whether `node` is the callee of a bare call that a lambda's or extension's implicit receiver may claim before the
  * lexical binding: a receiverless call under a lambda or extension body.
  */
 export function kotlinCalleeUnderImplicitReceiver(node: SyntaxNodeLike): boolean {
   const isBareCallee =
     implicitSelfCallee(RECEIVER_SYNTAX.policy?.receiverResolution?.implicit?.call, node.parent ?? node)?.id === node.id;
-  return isBareCallee && !!enclosingReceiverScopes(node).length;
+  return isBareCallee && !!kotlinEnclosingReceiverScopes(node).length;
 }
 
 function calleeShape(expression: SyntaxNodeLike | undefined): Pick<LambdaArgument, "callee" | "receiverExpression"> {
@@ -320,15 +276,9 @@ function trailingLambdaContext(wrapper: SyntaxNodeLike): LambdaContext {
   return { kind: "argument", argument: { ...shape, argumentList, call, slot: { kind: "trailing" } } };
 }
 
-/** The name of a `name = value` argument. */
-function argumentLabel(valueArgument: SyntaxNodeLike): SyntaxNodeLike | null {
-  const [first, second] = valueArgument.namedChildren;
-  return first?.type === "identifier" && second ? first : null;
-}
-
 function placesByPosition(valueArgument: SyntaxNodeLike): boolean {
   const spread = valueArgument.namedChildren.some((child) => child.type === "spread_expression");
-  return !spread && !argumentLabel(valueArgument);
+  return !spread && !kotlinArgumentLabel(valueArgument);
 }
 
 /** `build(1, { })` and `build(block = { })`. */
@@ -338,7 +288,7 @@ function argumentLambdaContext(valueArgument: SyntaxNodeLike): LambdaContext {
   if (list?.type !== "value_arguments" || call?.type !== "call_expression") return PLAIN_CONTEXT;
   const siblings = list.namedChildren.filter((child) => child.type === "value_argument");
   const position = siblings.findIndex((child) => child.startIndex === valueArgument.startIndex);
-  const label = argumentLabel(valueArgument);
+  const label = kotlinArgumentLabel(valueArgument);
   let slot: ArgumentSlot = { kind: "positional", index: position };
   if (label) slot = { kind: "named", name: normalizeKotlinIdentifier(label.text) };
   else if (position < 0 || !siblings.slice(0, position).every(placesByPosition)) slot = { kind: "unplaced" };
@@ -595,21 +545,6 @@ async function receiverOfParameterList(
   return parameter.type ? receiverOfDeclaredType(env, site, parameter.type) : UNPROVEN;
 }
 
-/** Every constructor's parameter list: the primary one and each secondary one. */
-function constructorParameterLists(classNode: SyntaxNodeLike): SyntaxNodeLike[] {
-  const lists: SyntaxNodeLike[] = [];
-  const primary = classNode.namedChildren.find((child) => child.type === "primary_constructor");
-  const primaryList = primary?.namedChildren.find((child) => child.type === "class_parameters");
-  if (primaryList) lists.push(primaryList);
-  const body = classNode.namedChildren.find((child) => child.type === "class_body");
-  for (const member of body?.namedChildren ?? []) {
-    if (member.type !== "secondary_constructor") continue;
-    const list = member.namedChildren.find((child) => child.type === "function_value_parameters");
-    if (list) lists.push(list);
-  }
-  return lists;
-}
-
 function sameDefinition(left: SymbolDef, right: SymbolDef): boolean {
   return (
     fileIdentityKey(left.file) === fileIdentityKey(right.file) && left.range.start.index === right.range.start.index
@@ -639,7 +574,7 @@ async function receiverOfConstructors(
   slot: ArgumentSlot,
 ): Promise<LambdaReceiver | null> {
   const outcomes: LambdaReceiver[] = [];
-  for (const list of constructorParameterLists(classNode)) {
+  for (const list of kotlinConstructorParameterLists(classNode)) {
     const outcome = await receiverOfParameterList(env, site, list, slot);
     if (outcome) outcomes.push(outcome);
   }
@@ -679,7 +614,7 @@ async function declarationInScope(
   const { index, site } = env;
   const sameFile = fileIdentityKey(def.file) === fileIdentityKey(site.mod.file);
   const body = node.parent;
-  if (body && CLASS_BODY_TYPES[body.type]) {
+  if (body && kotlinIsClassBody(body)) {
     const use = argument.callee ?? argument.call;
     if (argument.receiverExpression) {
       const receiver = await receiverOfExpression(env, argument.receiverExpression);
@@ -936,7 +871,7 @@ async function projectDeclaresMemberInvokeExtension(env: LambdaReceiverEnvironme
     const declaration = await declarationOf(env.index, def);
     if (!declaration) return true;
     const { node } = declaration;
-    const inClassBody = !!node.parent && !!CLASS_BODY_TYPES[node.parent.type];
+    const inClassBody = kotlinIsClassBody(node.parent);
     if (inClassBody && extensionReceiverType(node)) return true;
   }
   return false;
@@ -1161,7 +1096,7 @@ export async function kotlinLambdaReceiverVerdict(
   use: { node: SyntaxNodeLike; name: string; receivers?: readonly SyntaxNodeLike[] },
 ): Promise<LambdaReceiverVerdict> {
   const name = normalizeKotlinIdentifier(use.name);
-  for (const scope of use.receivers ?? enclosingReceiverScopes(use.node)) {
+  for (const scope of use.receivers ?? kotlinEnclosingReceiverScopes(use.node)) {
     const receiver = await receiverOfScope(env, scope);
     if (receiver.kind === "none") continue;
     if (receiver.kind === "unproven") {
@@ -1213,7 +1148,9 @@ export async function kotlinLambdaReceiverVerdict(
 
 /** A Kotlin `this` that may not be the enclosing type's: inside a lambda that may have a receiver, or labeled. */
 export function kotlinThisNeedsScopeProof(node: SyntaxNodeLike): boolean {
-  return node.type === "this_expression" && (!!node.namedChildren.length || !!enclosingReceiverScopes(node).length);
+  return (
+    node.type === "this_expression" && (!!node.namedChildren.length || !!kotlinEnclosingReceiverScopes(node).length)
+  );
 }
 
 const NO_MEMBER_REASON = "No matching receiver member definition";
@@ -1232,7 +1169,7 @@ async function innermostReceiver(
   env: LambdaReceiverEnvironment,
   access: SyntaxNodeLike,
 ): Promise<LambdaReceiver | "enclosing"> {
-  for (const scope of enclosingReceiverScopes(access)) {
+  for (const scope of kotlinEnclosingReceiverScopes(access)) {
     const receiver = await receiverOfScope(env, scope);
     if (receiver.kind !== "none") return receiver;
   }
@@ -1280,7 +1217,7 @@ async function labeledReceiver(
   access: SyntaxNodeLike,
   label: string,
 ): Promise<LambdaReceiver> {
-  const lambda = enclosingLambdas(access).find((candidate) => lambdaIsLabeled(candidate, label));
+  const lambda = kotlinEnclosingLambdas(access).find((candidate) => lambdaIsLabeled(candidate, label));
   if (lambda) return receiverOfLambda(env, lambda);
   for (let container = nearestMemberContainer(access); container; container = nearestMemberContainer(container)) {
     const name = container.childForFieldName("name");
