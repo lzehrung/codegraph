@@ -1,0 +1,1 @@
+Discard disk publications that could have advanced after a module row transaction failed.

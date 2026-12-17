@@ -5,6 +5,7 @@ import { DatabaseSync } from "node:sqlite";
 import { brotliCompressSync, brotliDecompressSync } from "node:zlib";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import {
+  buildGraphDelta,
   buildProjectIndex,
   buildProjectIndexFromFiles,
   buildProjectIndexIncremental,
@@ -16,11 +17,14 @@ import {
   clearMemoryCache,
   closeDiskCacheDatabase,
   fileSignature,
+  loadManifest,
   tryLoadProjectSnapshotModules,
 } from "../src/indexer/build-cache.js";
+import { getDiskModuleCache } from "../src/indexer/build-cache/module-cache.js";
 import * as moduleSignatureModule from "../src/indexer/build-cache/module-signature.js";
 import { moduleSignatureFor } from "../src/indexer/build-cache/module-signature.js";
 import type { SnapshotComparableSignature } from "../src/indexer/build-cache/project-snapshot.js";
+import { edgeKey, toRelativeEdge } from "../src/util/graph-edges.js";
 import type { BuildOptions } from "../src/indexer/types.js";
 import { normalizePath } from "../src/util/paths.js";
 import { createProjectDiscoveryContext } from "../src/util/project-files.js";
@@ -28,12 +32,17 @@ import { createTempRootRegistry } from "./helpers/filesystem.js";
 import { runGit } from "./helpers/git.js";
 import {
   bindings,
+  coldSnapshot,
   definitionLocation,
   edges,
   moveFile,
+  probeAnswers,
   referenceSummary,
+  snapshotOf,
   warmMatchingCold,
   writeFiles,
+  type ProbedAnswers,
+  type ProbeSites,
   type Site,
 } from "./helpers/warm-builds.js";
 
@@ -68,6 +77,26 @@ function rowSignature(root: string, file: string): string | undefined {
     return row?.sig;
   } finally {
     db.close();
+  }
+}
+
+async function withLockedModuleRows(root: string, build: () => Promise<ProjectIndex>): Promise<ProjectIndex> {
+  // Hold a real SQLite writer lock but fail the cache write immediately rather than waiting out the busy timeout.
+  getDiskModuleCache(root, DISK).db.pragma("busy_timeout = 0");
+  const db = new DatabaseSync(path.join(cacheDir(root), "index-cache.sqlite"));
+  const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+  try {
+    db.exec("BEGIN IMMEDIATE");
+    const index = await build();
+    expect(warn).toHaveBeenCalledWith(
+      "Warning: Failed to write to cache:",
+      expect.objectContaining({ message: "database is locked" }),
+    );
+    return index;
+  } finally {
+    warn.mockRestore();
+    db.close();
+    closeDiskCacheDatabase(root, DISK);
   }
 }
 
@@ -285,6 +314,310 @@ describe("module rows that belong to another generation than the project snapsho
     );
     expect(declarations(index, root)["export.ts"]).toEqual(["original"]);
   });
+});
+
+describe("recovery of published answers", () => {
+  async function recover(root: string, sites: ProbeSites): Promise<ProbedAnswers> {
+    const manifest = await loadManifest(root, DISK);
+    if (!manifest) throw new Error("Expected the last complete manifest");
+    const applied = new Set(
+      Object.values(manifest.files).flatMap((entry) => entry.edges.map((edge) => edgeKey(toRelativeEdge(root, edge)))),
+    );
+    const delta = await buildGraphDelta(root, DISK);
+    expect(delta.requiresFullGraph).toBeUndefined();
+    for (const edge of delta.removed) expect(applied.delete(edgeKey(edge))).toBe(true);
+    for (const edge of delta.added) {
+      const key = edgeKey(edge);
+      expect(applied.has(key)).toBe(false);
+      applied.add(key);
+    }
+    const cold = await coldSnapshot(root);
+    expect([...applied].sort()).toEqual(cold.fileGraph.edges.map((edge) => edgeKey(toRelativeEdge(root, edge))).sort());
+    const expected = await probeAnswers(root, cold, sites);
+    for (const opening of [1, 2]) {
+      const warm = await buildProjectIndexIncremental(root, DISK);
+      expect(bindings(warm, root), `bindings on open ${opening}`).toEqual(bindings(cold.index, root));
+      expect(await probeAnswers(root, await snapshotOf(root, warm), sites), `answers on open ${opening}`).toEqual(
+        expected,
+      );
+      await reopen(root);
+    }
+    return expected;
+  }
+
+  const declare = (n: number): string => `export function area() { return ${n}; }\n`;
+  const call = (specifier: string): string =>
+    `import { area as circleArea } from "${specifier}";\nexport function calculate() { return circleArea(); }\n`;
+
+  it.each([false, true])("does not use the stopped update's same-content importer (reopen: %s)", async (reopened) => {
+    const root = await seededProject(
+      { "use.ts": call("./lib"), "lib/index.ts": declare(1), "decoy.ts": declare(2), "witness.ts": call("./decoy") },
+      { git: false },
+    );
+    await buildProjectIndexIncremental(root, DISK);
+    await stopAfterRows(root, { "lib.ts": declare(3), "witness.ts": call("./lib") }, { git: false });
+    await fsp.rm(path.join(root, "lib.ts"));
+    if (reopened) await reopen(root);
+    await recover(root, {
+      uses: ["use.ts", "witness.ts"].map((file) => ({ file, line: 2, token: "circleArea" })),
+      declarations: ["lib/index.ts", "decoy.ts"].map((file) => ({ file, line: 1, token: "area" })),
+      rename: true,
+      detail: true,
+    });
+  });
+
+  it.each([
+    { reader: "same process", reopened: false },
+    { reader: "reopened", reopened: true },
+  ])("keeps the previous publication when an update row write fails ($reader)", async ({ reopened }) => {
+    const root = await seededProject(
+      { "use.ts": call("./lib"), "lib/index.ts": declare(1), "decoy.ts": declare(2), "witness.ts": call("./decoy") },
+      { git: false },
+    );
+    await buildProjectIndexIncremental(root, DISK);
+    const manifestPath = path.join(cacheDir(root), "manifest.json");
+    const snapshotPath = path.join(cacheDir(root), "project-index-snapshot.json");
+    const [manifest, snapshot] = await Promise.all([fsp.readFile(manifestPath), fsp.readFile(snapshotPath)]);
+
+    await writeSources(root, { "lib.ts": declare(3) }, true);
+    const failed = await withLockedModuleRows(root, () =>
+      buildProjectIndexIncremental(root, { ...DISK, logLevel: "warn" }),
+    );
+    expect(edges(failed, root)).toEqual(["use.ts -> lib.ts", "witness.ts -> decoy.ts"]);
+    expect(rowSignature(root, "lib.ts")).toBeUndefined();
+    expect((await fsp.readFile(manifestPath)).equals(manifest), "published manifest").toBe(true);
+    expect((await fsp.readFile(snapshotPath)).equals(snapshot), "published snapshot").toBe(true);
+
+    if (reopened) await reopen(root);
+    const report: BuildReport = { timings: {} };
+    const warm = await snapshotOf(root, await diskUpdate(root, report));
+    const cold = await coldSnapshot(root);
+    const sites: ProbeSites = {
+      uses: ["use.ts", "witness.ts"].map((file) => ({ file, line: 2, token: "circleArea" })),
+      declarations: ["lib.ts", "lib/index.ts", "decoy.ts"].map((file) => ({ file, line: 1, token: "area" })),
+      rename: true,
+      detail: true,
+    };
+    const expected = await probeAnswers(root, cold, sites);
+    expect(expected.gotos).toEqual([expect.stringMatching(/^lib\.ts:1:/), expect.stringMatching(/^decoy\.ts:1:/)]);
+    expect(report.files?.parsed).toBeGreaterThanOrEqual(2);
+    expect(edges(warm.index, root)).toEqual(edges(cold.index, root));
+    expect(warm.symbolGraph.nodes).toEqual(cold.symbolGraph.nodes);
+    expect(warm.symbolGraph.edges).toEqual(cold.symbolGraph.edges);
+    expect(await probeAnswers(root, warm, sites)).toEqual(expected);
+  });
+
+  it("keeps the previous publication when a full build row write fails", async () => {
+    const root = await seededProject({ "decoy.ts": declare(1) }, { git: false });
+    const manifestPath = path.join(cacheDir(root), "manifest.json");
+    const snapshotPath = path.join(cacheDir(root), "project-index-snapshot.json");
+    const [manifest, snapshot] = await Promise.all([fsp.readFile(manifestPath), fsp.readFile(snapshotPath)]);
+
+    await writeSources(root, { "witness.ts": call("./decoy") }, true);
+    const failed = await withLockedModuleRows(root, () => buildProjectIndex(root, { ...DISK, logLevel: "warn" }));
+    expect(edges(failed, root)).toEqual(["witness.ts -> decoy.ts"]);
+    expect(rowSignature(root, "witness.ts")).toBeUndefined();
+    expect((await fsp.readFile(manifestPath)).equals(manifest), "published manifest").toBe(true);
+    expect((await fsp.readFile(snapshotPath)).equals(snapshot), "published snapshot").toBe(true);
+  });
+
+  it.each<{
+    manifest: string;
+    before: string;
+    after: string;
+    files: Record<string, string>;
+    editedEdge: string;
+    restoredEdge: string;
+  }>([
+    {
+      manifest: "go.mod",
+      before: "module example.com/m\n\ngo 1.21\n",
+      after: "module example.com/x\n\ngo 1.21\n",
+      files: {
+        "a/a.go": "package a\n\nfunc F() int { return 1 }\n",
+        "main.go": 'package main\n\nimport "example.com/m/a"\n\nfunc main() { a.F() }\n',
+      },
+      editedEdge: "main.go -> external:example.com/m/a",
+      restoredEdge: "main.go -> a/a.go",
+    },
+    {
+      manifest: "composer.json",
+      before: '{ "autoload": { "psr-4": { "App\\\\": "src/" } } }\n',
+      after: '{ "autoload": { "psr-4": { "App\\\\": "lib/" } } }\n',
+      files: {
+        "src/Gadget.php": "<?php\nnamespace App;\n\nclass Gadget {}\n",
+        "lib/Gadget.php": "<?php\nnamespace App;\n\nclass Gadget {}\n",
+        "use.php": "<?php\nuse App\\Gadget;\n\n$g = new Gadget();\n",
+      },
+      editedEdge: "use.php -> lib/Gadget.php",
+      restoredEdge: "use.php -> src/Gadget.php",
+    },
+  ])("does not keep unpublished file edges after reverting $manifest", async (fixture) => {
+    const { manifest, before, after, files, editedEdge, restoredEdge } = fixture;
+    const root = await seededProject({ ...files, [manifest]: before }, { git: false });
+    await writeSources(root, { [manifest]: after }, false);
+    const failed = await withLockedModuleRows(root, () =>
+      buildProjectIndexIncremental(root, { ...DISK, logLevel: "warn" }),
+    );
+    expect(edges(failed, root)).toContain(editedEdge);
+
+    await writeSources(root, { [manifest]: before }, true);
+    await reopen(root);
+    const { index } = await matchingCold(diskBuild, root);
+    expect(edges(index, root)).toContain(restoredEdge);
+  });
+
+  it("keeps the published snapshot and requires a reload when the manifest write fails", async () => {
+    const root = await seededProject({ "use.ts": call("./lib"), "lib/index.ts": declare(1) }, { git: false });
+    const manifestPath = path.join(cacheDir(root), "manifest.json");
+    const snapshotPath = path.join(cacheDir(root), "project-index-snapshot.json");
+    const [manifest, snapshot] = await Promise.all([fsp.readFile(manifestPath), fsp.readFile(snapshotPath)]);
+    await writeSources(root, { "lib.ts": declare(2) }, true);
+    const rename = fsp.rename;
+    const replacement = vi.spyOn(fsp, "rename").mockImplementation((from, to) => {
+      if (path.resolve(String(to)) === path.resolve(manifestPath)) {
+        return Promise.reject(new Error("Manifest replacement failed"));
+      }
+      return rename(from, to);
+    });
+    try {
+      expect(await buildGraphDelta(root, DISK)).toMatchObject({ requiresFullGraph: true, added: [], removed: [] });
+    } finally {
+      replacement.mockRestore();
+    }
+    expect((await fsp.readFile(manifestPath)).equals(manifest)).toBe(true);
+    expect((await fsp.readFile(snapshotPath)).equals(snapshot)).toBe(true);
+    await fsp.rm(path.join(root, "lib.ts"));
+    await reopen(root);
+    await recover(root, {
+      uses: [{ file: "use.ts", line: 2, token: "circleArea" }],
+      declarations: [{ file: "lib/index.ts", line: 1, token: "area" }],
+      rename: true,
+      detail: true,
+    });
+  });
+
+  it("recovers an importer of an ignored Python module after a stopped update", async () => {
+    const user = "from pkg import hidden\nfrom pkg import other\nhidden.run()\nother.run()\n";
+    const other = "def run():\n    return 1\n";
+    const root = await seededProject(
+      {
+        ".gitignore": "pkg/hidden.py\n",
+        "pkg/__init__.py": "",
+        "pkg/hidden.py": "def run():\n    return 9\n",
+        "pkg/other.py": other,
+        "decoy.py": "def run():\n    return 3\n",
+        "user.py": user,
+      },
+      { git: false },
+    );
+    const initial = bindings(await buildProjectIndexIncremental(root, DISK), root);
+    expect(initial["user.py"]).toContainEqual(expect.stringMatching(/ -> pkg\/hidden\.py$/));
+    expect(initial).not.toHaveProperty(["pkg/hidden.py"]);
+
+    await stopAfterRows(
+      root,
+      { "pkg/other.py": "def run():\n    return 2\n", "user.py": user.replace("other.run()", "other.run( )") },
+      { git: false },
+    );
+    await writeSources(root, { "pkg/other.py": other, "user.py": user }, true);
+    await fsp.rm(path.join(root, "pkg/hidden.py"));
+    await reopen(root);
+    const answers = await recover(root, {
+      uses: [3, 4].map((line) => ({ file: "user.py", line, token: "run" })),
+      declarations: ["pkg/other.py", "decoy.py"].map((file) => ({ file, line: 1, token: "run" })),
+      newName: "start",
+      rename: true,
+      detail: true,
+    });
+    expect(answers.gotos).toEqual(["not_found", expect.stringMatching(/^pkg\/other\.py:1:/)]);
+    expect(answers.references[0]).toMatchObject({ sites: expect.arrayContaining(["user.py:4:7"]) });
+    expect(answers.references[1]).toEqual({ coverage: "complete", sites: ["decoy.py:1:5"] });
+  });
+
+  it("recovers a Go module import after a stopped update and go.mod revert", async () => {
+    const goMod = "module example.com/m\n\ngo 1.21\n";
+    const root = await seededProject(
+      {
+        "go.mod": goMod,
+        "main.go": 'package main\n\nimport "example.com/m/a"\n\nfunc main() { a.F() }\n',
+        "a/a.go": "package a\n\nfunc F() int { return 1 }\n",
+        "decoy/a.go": "package a\n\nfunc F() int { return 2 }\n",
+      },
+      { git: false },
+    );
+    await stopAfterRows(root, { "go.mod": "module example.com/other\n\ngo 1.21\n" }, { git: false, rows: ["main.go"] });
+    await writeSources(root, { "go.mod": goMod }, true);
+    await reopen(root);
+    const answers = await recover(root, {
+      uses: [{ file: "main.go", line: 5, token: "F" }],
+      declarations: ["a/a.go", "decoy/a.go"].map((file) => ({ file, line: 3, token: "F" })),
+      newName: "ReadValue",
+      rename: true,
+      detail: true,
+    });
+    expect(answers.gotos).toEqual([expect.stringMatching(/^a\/a\.go:3:/)]);
+    expect(answers.references[0]).toMatchObject({ sites: expect.arrayContaining(["main.go:5:17"]) });
+    expect(answers.references[1]).toEqual({ coverage: "complete", sites: ["decoy/a.go:3:6"] });
+  });
+
+  const DECLARERS = [
+    {
+      ext: "cs",
+      declare: (name: string, scope: string) => `namespace ${scope};\npublic class ${name} {}\n`,
+      use: "using Pick = N.Point;\nclass Use { Pick Make() => new Pick(); }\n",
+      line: 2,
+      token: "Pick",
+    },
+    {
+      ext: "java",
+      declare: (name: string, scope: string) => `package ${scope};\npublic class ${name} {}\n`,
+      use: "package app;\nimport n.Point;\nclass Use { Point make() { return new Point(); } }\n",
+      line: 3,
+      token: "Point",
+    },
+    {
+      ext: "kt",
+      declare: (name: string, scope: string) => `package ${scope}\nclass ${name}\n`,
+      use: "package app\nimport n.Point\nfun use() = Point()\n",
+      line: 3,
+      token: "Point",
+    },
+  ];
+  it.each(DECLARERS.flatMap((fixture) => [false, true].map((scoped) => ({ ...fixture, scoped }))))(
+    "recovers deleted declaration history in .$ext (scoped overwrite: $scoped)",
+    async ({ ext, declare, use, line, token, scoped }) => {
+      const from = `app/Use.${ext}`;
+      const first = `a/First.${ext}`;
+      const renamed = `b/Second.${ext}`;
+      const decoy = `other/Decoy.${ext}`;
+      const namespace = ext === "cs" ? "N" : "n";
+      const root = await seededProject(
+        {
+          [from]: use,
+          [first]: declare("Point", namespace),
+          [renamed]: declare("Point", namespace),
+          [decoy]: declare("Point", "other"),
+        },
+        { git: false },
+      );
+      if (scoped) {
+        await writeSources(root, { [renamed]: declare("Wrong", namespace) }, true);
+        await buildProjectIndexFromFiles(root, [path.join(root, renamed)], DISK);
+      } else {
+        await stopAfterRows(root, { [renamed]: declare("Wrong", namespace) }, { git: false });
+      }
+      await fsp.rm(path.join(root, renamed));
+      await reopen(root);
+      await recover(root, {
+        uses: [{ file: from, line, token }],
+        declarations: [first, decoy].map((file) => ({ file, line: 2, token: "Point" })),
+        newName: "NewPoint",
+        rename: true,
+        detail: true,
+      });
+    },
+  );
 });
 
 /**
@@ -524,8 +857,6 @@ describe("an update that finds nothing changed", () => {
       rowKeyEnvironment?: string;
       fileSignatures: Record<string, { rowKey?: string }>;
     };
-    expect(snapshot.rowKeyEnvironment).toEqual(expect.any(String));
-    expect(Object.values(snapshot.fileSignatures).every((signature) => !!signature.rowKey)).toBe(true);
     delete snapshot.rowKeyEnvironment;
     for (const signature of Object.values(snapshot.fileSignatures)) delete signature.rowKey;
     await fsp.writeFile(snapshotFile, brotliCompressSync(JSON.stringify(snapshot)));
@@ -547,12 +878,15 @@ describe("an update that finds nothing changed", () => {
       const file = normalizePath(path.join(root, name));
       signatures.set(file, await fileSignature(file, undefined, undefined, { forceContentHash: true }));
     }
+    const manifest = await loadManifest(root, DISK);
+    if (!manifest) throw new Error("Missing manifest for the snapshot");
     // A direct load leaves the module cache database open, as a build would until its end.
     const served = async (resolverEnvironmentFingerprint: string | undefined): Promise<string[]> => {
       try {
         const modules = await tryLoadProjectSnapshotModules(
           root,
           DISK,
+          manifest,
           signatures,
           undefined,
           resolverEnvironmentFingerprint,

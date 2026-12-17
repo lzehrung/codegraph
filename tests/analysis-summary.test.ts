@@ -170,9 +170,7 @@ describe("analysis summary", () => {
     const cold = await build(root);
     expect(cold.analysis).toMatchObject({ backend: "native", nativeFilesUsed: 2, nativeFilesFellBack: 0 });
 
-    // Without a manifest or project snapshot the next build is served by the module cache alone, as when two
-    // sessions index one project at once and the later one finds the earlier one's parsed modules.
-    await fsp.rm(path.join(cacheDir(root), "manifest.json"));
+    // Remove the snapshot to exercise module rows directly, keeping the manifest that proves their owners.
     await fsp.rm(path.join(cacheDir(root), "project-index-snapshot.json"));
     const cached = await build(root);
 
@@ -299,8 +297,7 @@ describe("analysis summary", () => {
     expect(degradedRename.safe).toBe(false);
     expect(degradedRename.unsafeSites.map((site) => site.reason)).toEqual(["parse_degraded"]);
 
-    // With neither the manifest nor the project snapshot, the module cache alone serves the build.
-    await fsp.rm(path.join(cacheDir(root), "manifest.json"));
+    // Remove only the snapshot, so the manifest can still prove the stored degraded module.
     await fsp.rm(path.join(cacheDir(root), "project-index-snapshot.json"));
     const moduleCacheOnly = await build(root);
     expect(moduleCacheOnly.report.cache?.hits).toBeGreaterThan(0);
@@ -461,8 +458,7 @@ describe("analysis summary", () => {
     expect(degradedRename.safe).toBe(false);
     expect(degradedRename.unsafeSites.map((site) => site.reason)).toContain("parse_degraded");
 
-    // With neither the manifest nor the project snapshot, the module cache alone serves the build.
-    await fsp.rm(path.join(cacheDir(root), "manifest.json"));
+    // Keep the manifest's owner proof when loading the module without a snapshot.
     await fsp.rm(path.join(cacheDir(root), "project-index-snapshot.json"));
     const moduleCacheOnly = await build(root, quiet);
     expect(moduleCacheOnly.report.cache?.hits).toBeGreaterThan(0);
@@ -534,8 +530,7 @@ describe("analysis summary", () => {
       expect(incompleteRename.safe).toBe(false);
       expect(incompleteRename.unsafeSites.map((site) => site.reason)).toContain("parse_degraded");
 
-      // With neither the manifest nor the project snapshot, the module cache alone serves the build.
-      await fsp.rm(path.join(cacheDir(root), "manifest.json"));
+      // Keep the manifest's owner proof for both kinds of incomplete module.
       await fsp.rm(path.join(cacheDir(root), "project-index-snapshot.json"));
       const moduleCacheOnly = await build(root, quiet);
       expect(moduleCacheOnly.report.cache?.hits).toBeGreaterThan(0);

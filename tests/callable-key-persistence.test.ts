@@ -6,6 +6,7 @@ import { describe, expect, it } from "vitest";
 import { buildSymbolGraphDetailed } from "../src/graphs/symbol-graph-detailed.js";
 import { buildProjectIndex, buildProjectIndexIncremental, goToDefinition, type BuildReport } from "../src/index.js";
 import { writeProjectIndexSnapshot } from "../src/indexer/build-cache/project-snapshot.js";
+import { loadManifest } from "../src/indexer/build-cache/manifest.js";
 import { closeDiskCacheDatabase } from "../src/indexer/build-cache/module-cache.js";
 import { mkTmpDir } from "./helpers/filesystem.js";
 import { fileIdentityKey } from "../src/util/paths.js";
@@ -49,7 +50,11 @@ describe("portable callable identities", () => {
       expect(new Set(rows.filter((row) => row.file !== "caller.ts").map((row) => row.key)).size).toBe(2);
       expect(rows.some((row) => row.key.includes(root.replace(/\\/g, "/")))).toBe(false);
 
-      await writeProjectIndexSnapshot(root, { cache: "memory" }, index, "fixture", undefined);
+      const manifest = await loadManifest(root, { cache: "disk" });
+      if (!manifest?.publicationId) throw new Error("Missing publication for embedded snapshot");
+      await writeProjectIndexSnapshot(root, { cache: "memory" }, index, "fixture", null, {
+        publicationId: manifest.publicationId,
+      });
       const snapshotFile = path.join(root, ".codegraph", "cache", "index-v1", "project-index-snapshot.json");
       const snapshot = JSON.parse(brotliDecompressSync(await fs.readFile(snapshotFile)).toString("utf8")) as {
         modules: Array<{ locals: Array<{ file: string; callable?: { key: string } }> }>;

@@ -756,14 +756,6 @@
     {
       "file": "src/indexer/build-cache/project-snapshot.ts",
       "rule": "raw-path-key",
-      "symbol": "collectSnapshotModules",
-      "fingerprint": "4fbf73928d2dc502920632e79eec2ffc75a9eab2371f5e9fbd4d5dd8d7963f73",
-      "expression": "setBoundedSnapshotCache ( hydratedSnapshotModulesCache , snapshotPath , { identity , root : projectRoot , rowEnvironment : rowEnvironment . options , modules , ",
-      "count": 1
-    },
-    {
-      "file": "src/indexer/build-cache/project-snapshot.ts",
-      "rule": "raw-path-key",
       "symbol": "writeProjectIndexSnapshot",
       "fingerprint": "630083225df75b0ce72ae3160a13be985d187fdd9637b95ca46064afae7f5afd",
       "expression": "setBoundedSnapshotCache ( parsedSnapshotCache , bloomPath , { identity : bloomIdentity , compressed : bloomCompressed , payload : bloomPayload , } )",
@@ -1156,14 +1148,6 @@
     {
       "file": "src/indexer/build-index.ts",
       "rule": "raw-path-key",
-      "symbol": "buildProjectIndexIncrementalInProbeCache",
-      "fingerprint": "40c579e704e86c17dcf19e3b3d6ef1d6f7a99b9ade9013cc2878a0610eabded5",
-      "expression": "manifestEntries . set ( file , { ... entryWithoutGitSig , sig : signature . sig , ... ( signature . gitSig ? { gitSig : signature . gitSig } : { } ) , ... ( sur",
-      "count": 1
-    },
-    {
-      "file": "src/indexer/build-index.ts",
-      "rule": "raw-path-key",
       "symbol": "collectStaleCachedModules",
       "fingerprint": "46888856e6bcb68ff4ce784766a276326e09137f96f16658bee4b5a16b6031f7",
       "expression": "stale . has ( file )",
@@ -1479,14 +1463,6 @@
       "symbol": "buildIndexFromFileListInProbeCache",
       "fingerprint": "854749bab126d75c18d11d07f0d23b1618cdd9d2f76dcb5d9b0dd4b9f601723a",
       "expression": "previousModules . set ( file , probe . staleMod )",
-      "count": 1
-    },
-    {
-      "file": "src/indexer/build-index.ts",
-      "rule": "raw-path-key",
-      "symbol": "buildIndexFromFileListInProbeCache",
-      "fingerprint": "864c2a521324dce9668eb4aacb7a62ede3cc347f0fea3b4fe6e45e13384ce52e",
-      "expression": "manifestEntries . set ( file , { ... entry , surface } )",
       "count": 1
     },
     {

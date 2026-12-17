@@ -387,11 +387,7 @@ describe("persisted cache rehydration is confined to the project root", () => {
     const manifest = await loadManifest(root, { cache: "disk" });
     if (!manifest) throw new Error("Expected manifest for persisted snapshot.");
 
-    const snapshot = await tryLoadProjectIndexSnapshot(
-      root,
-      { cache: "disk", threads: 1 },
-      new Map(Object.entries(manifest.files)),
-    );
+    const snapshot = await tryLoadProjectIndexSnapshot(root, { cache: "disk", threads: 1 }, manifest);
     const barrel = [...(snapshot?.index.byFile.values() ?? [])].find((module) => module.file.endsWith("barrel.ts"));
     const reexport = barrel?.exports.find((entry) => entry.type === "reexport");
 
@@ -514,11 +510,7 @@ describe("persisted cache paths follow the root of each load", () => {
   async function loadSnapshotIndex(root: string): Promise<ProjectIndex | undefined> {
     const manifest = await loadManifest(root, { cache: "disk" });
     if (!manifest) throw new Error(`Expected the persisted manifest of ${root}.`);
-    const snapshot = await tryLoadProjectIndexSnapshot(
-      root,
-      { cache: "disk", threads: 1 },
-      new Map(Object.entries(manifest.files)),
-    );
+    const snapshot = await tryLoadProjectIndexSnapshot(root, { cache: "disk", threads: 1 }, manifest);
     return snapshot?.index;
   }
 

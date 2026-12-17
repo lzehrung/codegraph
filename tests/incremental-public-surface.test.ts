@@ -944,6 +944,23 @@ describe("declaration name changes and import recheck decisions", () => {
     }
   });
 
+  it.each(
+    [
+      { language: "kotlin", file: "/p/lib/Gadget.kt", whenIncomplete: "reextract" },
+      { language: "java", file: "/p/lib/Gadget.java", whenIncomplete: "reextract" },
+      { language: "csharp", file: "/p/lib/Gadget.cs", whenIncomplete: "none" },
+    ].flatMap((fixture) => (["named", "star"] as const).map((kind) => ({ ...fixture, kind }))),
+  )("checks package certainty after unknown removal for a resolved $language $kind import", (fixture) => {
+    const { language, file, whenIncomplete, kind } = fixture;
+    const lang = support(language);
+    const unknown = changes([], [], { unknownRemoval: true });
+    const binding = kind === "star" ? star("lib", file) : named("lib.Gadget", "Gadget", file);
+    const incomplete = { ...binding, jvmPackageIncomplete: true };
+    const complete = { ...binding, jvmPackageIncomplete: false };
+    expect(declarationImportRecheck(incomplete, lang, unknown)).toBe(whenIncomplete);
+    expect(declarationImportRecheck(complete, lang, unknown)).toBe("none");
+  });
+
   it("extracts a resolved binding again only for an added declaration of its exact name", () => {
     const kotlin = support("kotlin");
     const resolved = named("lib.Gadget", "Gadget", "/p/First.kt");

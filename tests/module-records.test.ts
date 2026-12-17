@@ -13,6 +13,8 @@ import {
   type ProjectIndex,
 } from "../src/index.js";
 import { cacheRoot } from "../src/indexer/build-cache/location.js";
+import type { IndexManifest } from "../src/indexer/build-cache/manifest.js";
+import { moduleRowOwner, unownedModuleRowKey } from "../src/indexer/build-cache/module-cache.js";
 import { fileIdentityKey } from "../src/util/paths.js";
 import * as nativeWorkerPool from "../src/worker/native-worker-pool.js";
 import * as moduleRecords from "../src/indexer/module-record.js";
@@ -162,22 +164,34 @@ describe("module records", () => {
             const rows = db
               .prepare("SELECT file, sig, version, payload FROM module_cache ORDER BY file")
               .all() as Array<{ file: string; sig: string; version: number; payload: Uint8Array }>;
-            const modules = rows.map(({ file, sig, version, payload }) => ({
-              file,
-              sig,
-              version,
-              module: JSON.parse(brotliDecompressSync(payload).toString("utf8")) as unknown,
-            }));
-            const manifest = JSON.parse(fs.readFileSync(path.join(location, "manifest.json"), "utf8")) as {
-              files: Record<string, unknown>;
-            };
-            return { modules, manifestFiles: manifest.files };
+            const { publicationId, files: manifestFiles } = JSON.parse(
+              fs.readFileSync(path.join(location, "manifest.json"), "utf8"),
+            ) as Pick<IndexManifest, "publicationId" | "files">;
+            if (!publicationId) throw new Error("Expected a published manifest.");
+            const modules = rows.map(({ file, sig, version, payload }) => {
+              expect(moduleRowOwner(sig), file).toBe(publicationId);
+              return {
+                file,
+                sig: unownedModuleRowKey(sig),
+                version,
+                module: JSON.parse(brotliDecompressSync(payload).toString("utf8")) as unknown,
+              };
+            });
+            const rowFiles = new Set(rows.map(({ file }) => file));
+            const filesWithFacts = Object.entries(manifestFiles).map(([file, { rowOwner, ...entry }]) => {
+              const hasRow = rowFiles.has(file);
+              expect(rowOwner, file).toBe(hasRow ? publicationId : undefined);
+              return [file, { ...entry, hasRow }];
+            });
+            return { publicationId, modules, manifestFiles: Object.fromEntries(filesWithFacts) };
           } finally {
             db.close();
           }
         };
-        const workerDisk = diskContents(workerCacheDir);
-        const mainDisk = diskContents(mainCacheDir);
+        const { publicationId: workerPublication, ...workerDisk } = diskContents(workerCacheDir);
+        const { publicationId: mainPublication, ...mainDisk } = diskContents(mainCacheDir);
+        // Separate builds publish different row owners but must store the same keys and semantic data.
+        expect(workerPublication).not.toBe(mainPublication);
         expect(workerDisk.modules.length).toBeGreaterThan(0);
         expect(Object.keys(workerDisk.manifestFiles)).toHaveLength(files.length);
         expect(workerDisk).toEqual(mainDisk);

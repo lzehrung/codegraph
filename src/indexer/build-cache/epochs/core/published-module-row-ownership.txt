@@ -1,0 +1,1 @@
+Tie disk module rows to their manifest publication and distinguish signed-empty Python bindings from unsigned snapshots.

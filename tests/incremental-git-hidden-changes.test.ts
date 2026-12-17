@@ -1444,7 +1444,9 @@ describe("file signatures of text that is not valid UTF-8", () => {
   ]);
 
   async function createInvalidRepo(): Promise<{ root: string; file: string; blob: string }> {
-    const root = await createRepo({ "main.ts": "export const main = 1;\n" });
+    const root = await createRepo({
+      "main.ts": 'import { value } from "./bad";\nexport function run() { return value; }\n',
+    });
     const file = path.join(root, "bad.ts");
     await fsp.writeFile(file, INVALID);
     runGit(root, ["add", "bad.ts"]);
@@ -1465,15 +1467,28 @@ describe("file signatures of text that is not valid UTF-8", () => {
     expect(fromStat.gitSig).toBe(`${blob}:${INVALID.length}`);
   });
 
-  it("lets an explicit-file build and an incremental build reuse each other's cached modules", async () => {
+  it("rebuilds an unpublished file-list row and reuses it once the project publishes it", async () => {
     const { root, file } = await createInvalidRepo();
+    const main = path.join(root, "main.ts");
     const options = { cache: "disk", threads: 1, logLevel: "silent" } as const;
     try {
       await buildProjectIndexFromFiles(root, [file], options);
       const report: BuildReport = { timings: {} };
-      await buildProjectIndexIncremental(root, { ...options, report });
-      // `bad.ts` comes from the cache the explicit-file build wrote, and `main.ts` is the only miss.
-      expect(report.cache).toMatchObject({ hits: 1, misses: 1 });
+      const rebuilt = await buildProjectIndexIncremental(root, { ...options, report });
+      // The file-list build did not publish a manifest, so both sources require extraction.
+      expect(report).toMatchObject({ cache: { hits: 0, misses: 2 }, backend: { native: { filesUsed: 2 } } });
+      expect(rebuilt.graph.edges).toContainEqual(
+        expect.objectContaining({ from: normalizePath(main), to: { type: "file", path: normalizePath(file) } }),
+      );
+      await expectMatchesCold(root, rebuilt, main);
+
+      const reopenedReport: BuildReport = { timings: {} };
+      clearMemoryCache();
+      const reopened = await buildProjectIndex(root, { ...options, report: reopenedReport });
+      // The project published both rows, and the raw Git byte size still matches after reopening.
+      expect(reopenedReport).toMatchObject({ cache: { hits: 2, misses: 0 }, backend: { native: { filesUsed: 0 } } });
+      expect(new Set(reopened.graph.edges)).toEqual(new Set(rebuilt.graph.edges));
+      expect(await navigation(reopened, main)).toEqual(await navigation(rebuilt, main));
     } finally {
       closeDiskCacheDatabase(root, options);
     }

@@ -398,7 +398,7 @@
     {
       "file": "src/indexer/build-cache/project-snapshot.ts",
       "kind": "module-scan",
-      "site": "const modules = Array.from(index.byFile.values(), unexpandedModule);",
+      "site": "for (const [key, mod] of index.byFile) {",
       "key": "none",
       "reason": "Not read by a detailed-graph unit: index build, module cache, or snapshot code, which runs before any detailed graph build."
     },

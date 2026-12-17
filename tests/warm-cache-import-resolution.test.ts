@@ -2484,6 +2484,20 @@ describe("tracked file restoration matches cold builds", () => {
     }
   });
 
+  async function reopenPublishedIndex(
+    root: string,
+    options: BuildOptions,
+    build: typeof buildProjectIndex,
+  ): Promise<ProjectIndex> {
+    closeDiskCacheDatabase(root, options);
+    clearMemoryCache();
+    const report: BuildReport = { timings: {} };
+    const index = await build(root, { ...options, report });
+    // The file counters describe this build; a reused snapshot can report the backend that created it.
+    expectNoReprocessedFiles(report);
+    return index;
+  }
+
   const missingJsonRecordModes = cacheModes.flatMap((mode) => {
     const states = mode.cache === "disk" ? (["missing", "invalid"] as const) : (["missing"] as const);
     return states.flatMap((state) =>
@@ -2494,10 +2508,12 @@ describe("tracked file restoration matches cold builds", () => {
   });
 
   it.each(missingJsonRecordModes)(
-    "recovers $state JSON candidate records without extracting cached modules ($cache, $api, $change, $extension)",
+    "recovers $state JSON candidate records ($cache, $api, $change, $extension)",
     async ({ cache, api, state, change, extension }) => {
       const root = await mkTmpDir("cg-json-missing-record-");
       const options = { cache, threads: 1, useNativeWorkers: false, logLevel: "silent" as const };
+      const build = api === "full" ? buildProjectIndex : buildProjectIndexIncremental;
+      const lostPublication = cache === "disk" && state === "missing";
       const main = path.join(root, "main.ts");
       const barrel = path.join(root, "barrel.ts");
       const client = path.join(root, "client.ts");
@@ -2538,7 +2554,7 @@ describe("tracked file restoration matches cold builds", () => {
           clearMemoryCache();
           const directory = path.join(root, ".codegraph", "cache", "index-v1");
           const manifest = path.join(directory, "manifest.json");
-          if (state === "missing") {
+          if (lostPublication) {
             await fsp.rm(manifest);
             await fsp.rm(path.join(directory, "project-index-snapshot.json"));
           } else {
@@ -2558,14 +2574,19 @@ describe("tracked file restoration matches cold builds", () => {
         }
         const report: BuildReport = { timings: {} };
         const prep = vi.spyOn(filePrep, "prepareSourceInput");
-        const warm =
-          api === "full"
-            ? await buildProjectIndex(root, { ...options, report })
-            : await buildProjectIndexIncremental(root, { ...options, report });
+        const warm = await build(root, { ...options, report });
         const preparedFiles = prep.mock.calls.map(([file]) => fileIdentityKey(file));
         prep.mockRestore();
-        expect(report.cache?.hits).toBe(files.length);
-        expect(report.backend?.native.filesUsed).toBe(0);
+        if (lostPublication) {
+          // No publication proves these source rows, so the build extracts each one again.
+          expect(report).toMatchObject({
+            cache: { hits: 0, misses: files.length },
+            backend: { native: { filesUsed: files.length } },
+          });
+        } else {
+          expect(report.cache?.hits).toBe(files.length);
+          expect(report.backend?.native.filesUsed).toBe(0);
+        }
         for (const file of files) {
           const graphCacheRetained = cache === "disk" && api === "full" && state === "invalid" && file === unrelated;
           expect(preparedFiles.filter((prepared) => prepared === fileIdentityKey(file))).toHaveLength(
@@ -2574,19 +2595,22 @@ describe("tracked file restoration matches cold builds", () => {
         }
         expect(initialBinding?.resolved).toEqual(oldTarget);
         const cold = await buildProjectIndex(root, { ...options, cache: "off" });
+        const coldEdges = graphEdges(cold);
+        const coldDetailedEdges = await detailedEdges(cold);
+        const coldExport = await goToDefinition(cold, exported);
+        const coldReferences = await findReferences(cold, definition);
         expect([...warm.byFile.keys()].sort()).toEqual([...cold.byFile.keys()].sort());
-        expect(graphEdges(warm)).toEqual(graphEdges(cold));
-        expect(await detailedEdges(warm)).toEqual(await detailedEdges(cold));
+        expect(graphEdges(warm)).toEqual(coldEdges);
+        expect(await detailedEdges(warm)).toEqual(coldDetailedEdges);
         const goto = await goToDefinition(warm, request);
         expect(goto).toEqual(await goToDefinition(cold, request));
         expect(goto.status).toBe(change === "add" ? "ok" : "not_found");
-        expect(await goToDefinition(warm, exported)).toEqual(await goToDefinition(cold, exported));
-        expect(await findReferences(warm, definition)).toEqual(await findReferences(cold, definition));
+        expect(await goToDefinition(warm, exported)).toEqual(coldExport);
+        expect(await findReferences(warm, definition)).toEqual(coldReferences);
         const sideTargets = edgeTargets(warm, side);
         expect(sideTargets).toContain(change === "add" ? `file:${normalizePath(watched)}` : "external:./watched.json");
-        const next =
-          api === "full" ? await buildProjectIndex(root, options) : await buildProjectIndexIncremental(root, options);
-        expect(graphEdges(next)).toEqual(graphEdges(cold));
+        const next = cache === "disk" ? await reopenPublishedIndex(root, options, build) : await build(root, options);
+        expect(graphEdges(next)).toEqual(coldEdges);
         expect(await goToDefinition(next, request)).toEqual(goto);
         if (cache === "disk") {
           closeDiskCacheDatabase(root, options);
@@ -2598,15 +2622,25 @@ describe("tracked file restoration matches cold builds", () => {
           jsonCandidateCache.clearMemoryJsonCandidates();
         }
         const persistedReport: BuildReport = { timings: {} };
-        const persisted =
-          api === "full"
-            ? await buildProjectIndex(root, { ...options, report: persistedReport })
-            : await buildProjectIndexIncremental(root, { ...options, report: persistedReport });
-        expect(persistedReport.cache?.hits).toBe(files.length);
-        expect(persistedReport.backend?.native.filesUsed).toBe(0);
-        expect(graphEdges(persisted)).toEqual(graphEdges(cold));
+        const persisted = await build(root, { ...options, report: persistedReport });
+        if (cache === "disk") {
+          // Deleting both artifacts forces a rebuild even though the JSON and source files did not change.
+          expect(persistedReport).toMatchObject({
+            cache: { hits: 0, misses: files.length },
+            backend: { native: { filesUsed: files.length } },
+          });
+          expect(await detailedEdges(persisted)).toEqual(coldDetailedEdges);
+          expect(await findReferences(persisted, definition)).toEqual(coldReferences);
+          const proved = await reopenPublishedIndex(root, options, build);
+          expect(graphEdges(proved)).toEqual(coldEdges);
+          expect(await goToDefinition(proved, request)).toEqual(goto);
+        } else {
+          expect(persistedReport.cache?.hits).toBe(files.length);
+          expect(persistedReport.backend?.native.filesUsed).toBe(0);
+        }
+        expect(graphEdges(persisted)).toEqual(coldEdges);
         expect(await goToDefinition(persisted, request)).toEqual(goto);
-        expect(await goToDefinition(persisted, exported)).toEqual(await goToDefinition(cold, exported));
+        expect(await goToDefinition(persisted, exported)).toEqual(coldExport);
       } finally {
         vi.restoreAllMocks();
         closeDiskCacheDatabase(root, options);
@@ -2624,6 +2658,7 @@ describe("tracked file restoration matches cold builds", () => {
     async ({ framework, cache, api }) => {
       const root = await mkTmpDir("cg-json-component-recovery-");
       const options = { cache, threads: 1, useNativeWorkers: false, logLevel: "silent" as const };
+      const build = api === "full" ? buildProjectIndex : buildProjectIndexIncremental;
       const component = path.join(root, `component.${framework}`);
       const style = path.join(root, "data.css");
       const data = path.join(root, "data.json");
@@ -2655,22 +2690,30 @@ describe("tracked file restoration matches cold builds", () => {
         }
         await fsp.writeFile(data, "{}\n");
         const report: BuildReport = { timings: {} };
-        const warm =
-          api === "full"
-            ? await buildProjectIndex(root, { ...options, report })
-            : await buildProjectIndexIncremental(root, { ...options, report });
-        expect(report.backend?.native.filesUsed).toBe(0);
+        const warm = await build(root, { ...options, report });
+        if (cache === "disk") {
+          // The component and stylesheet rows have no publication proof after both artifacts are removed.
+          expect(report.backend?.native.filesUsed).toBe(2);
+        } else {
+          expect(report.backend?.native.filesUsed).toBe(0);
+        }
         const cold = await buildProjectIndex(root, { ...options, cache: "off" });
+        const coldEdges = edges(cold);
         expect(warm.byFile.get(fileIdentityKey(component))?.imports).toEqual(
           cold.byFile.get(fileIdentityKey(component))?.imports,
         );
-        expect(edges(warm)).toEqual(edges(cold));
+        expect(edges(warm)).toEqual(coldEdges);
         expect(edgeTargets(warm, component)).toContain(`file:${normalizePath(style)}`);
         expect(edgeTargets(warm, component)).toContain(`file:${normalizePath(data)}`);
         const goto = await goToDefinition(warm, request);
         expect(goto).toEqual(await goToDefinition(cold, request));
         expect(goto.status).toBe("ok");
         expect(await findReferences(warm, definition)).toEqual(await findReferences(cold, definition));
+        if (cache === "disk") {
+          const proved = await reopenPublishedIndex(root, options, build);
+          expect(edges(proved)).toEqual(coldEdges);
+          expect(await goToDefinition(proved, request)).toEqual(goto);
+        }
       } finally {
         closeDiskCacheDatabase(root, options);
         clearMemoryCache();
@@ -2691,10 +2734,12 @@ describe("tracked file restoration matches cold builds", () => {
     async ({ cache, api, trigger }) => {
       const root = await mkTmpDir("cg-component-style-recovery-");
       const options = { cache, threads: 1, useNativeWorkers: false, logLevel: "silent" as const };
+      const build = api === "full" ? buildProjectIndex : buildProjectIndexIncremental;
       const shadowed = path.join(root, "shadowed.ts");
       const stylesheet = path.join(root, "shadowed.css");
       const componentFiles: string[] = [];
       const shadowedSource = "export const color = 1;\n";
+      const svelteScript = "export const c = color;";
       const definition = { file: shadowed, line: 1, column: columnOf(shadowedSource.split("\n"), 1, "color") };
       try {
         await fsp.writeFile(shadowed, shadowedSource);
@@ -2703,8 +2748,7 @@ describe("tracked file restoration matches cold builds", () => {
         for (const framework of ["vue", "svelte"] as const) {
           for (const language of ["css", "scss", "less"] as const) {
             const file = path.join(root, `${framework}-${language}.${framework}`);
-            const script =
-              framework === "vue" ? "export default { data() { return { c: color }; } };" : "export const c = color;";
+            const script = framework === "vue" ? "export default { data() { return { c: color }; } };" : svelteScript;
             const styleTag = language === "css" ? "<style>" : `<style lang="${language}">`;
             const source = [
               "<script>",
@@ -2747,10 +2791,7 @@ describe("tracked file restoration matches cold builds", () => {
           warm = await buildProjectIndexFromFiles(root, scope, { ...options, report });
           cold = await buildProjectIndexFromFiles(root, scope, { ...options, cache: "off" });
         } else {
-          warm =
-            api === "full"
-              ? await buildProjectIndex(root, { ...options, report })
-              : await buildProjectIndexIncremental(root, { ...options, report });
+          warm = await build(root, { ...options, report });
           cold = await buildProjectIndex(root, { ...options, cache: "off" });
         }
         if (api === "scoped") {
@@ -2758,6 +2799,9 @@ describe("tracked file restoration matches cold builds", () => {
           expect(report.cache?.hits).toBe(1);
           expect(report.cache?.misses).toBe(scope.length - 1);
           expect(report.backend?.native.filesUsed).toBe(scope.length - 1);
+        } else if (trigger === "missing") {
+          // With no publication left, all listed source rows must be rebuilt.
+          expect(report.backend?.native.filesUsed).toBe(scope.length);
         } else {
           expect(report.backend?.native.filesUsed).toBe(0);
         }
@@ -2788,6 +2832,20 @@ describe("tracked file restoration matches cold builds", () => {
         expect(references.references.some((reference) => componentKeys.has(fileIdentityKey(reference.file)))).toBe(
           false,
         );
+        if (trigger === "missing") {
+          const use = {
+            file: path.join(root, "svelte-css.svelte"),
+            line: 3,
+            column: svelteScript.indexOf("color") + 1,
+          };
+          const coldGoto = await goToDefinition(cold, use);
+          expect(coldGoto.status).toBe("not_found");
+          expect(await goToDefinition(warm, use)).toEqual(coldGoto);
+          expect(new Set(warm.graph.edges)).toEqual(new Set(cold.graph.edges));
+          const proved = await reopenPublishedIndex(root, options, build);
+          expect(new Set(proved.graph.edges)).toEqual(new Set(cold.graph.edges));
+          expect(await goToDefinition(proved, use)).toEqual(coldGoto);
+        }
       } finally {
         closeDiskCacheDatabase(root, options);
         clearMemoryCache();

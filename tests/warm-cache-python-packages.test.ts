@@ -12,12 +12,14 @@ import {
   type ProjectIndex,
 } from "../src/index.js";
 import {
+  createProjectSnapshotIdentity,
   projectSnapshotFilesSignature,
   signProjectIndexSnapshot,
 } from "../src/indexer/build-cache/project-snapshot.js";
 import {
   DETAILED_SYMBOL_GRAPH_SNAPSHOT_FILENAME,
   detailedSymbolGraphSnapshotPath,
+  writeDetailedSymbolGraphSnapshot,
 } from "../src/indexer/build-cache/detailed-graph-snapshot.js";
 import { loadManifest } from "../src/indexer/build-cache/manifest.js";
 import { normalizePath } from "../src/util/paths.js";
@@ -558,30 +560,32 @@ describe("the detailed graph a disk session serves for a Python module no listin
     expect((await fsp.readFile(graphSnapshot)).equals(earlierGraph)).toBe(false);
   });
 
-  // The ignored module that `user.py` binds is, in turn, still there, gone, or never there when an older build's snapshot
-  // is opened. The older snapshot proves nothing about it, so no row of it is read as saying what is there now.
-  const OLDER_SNAPSHOT_MODULES = [
-    { name: "an ignored module that is still there", hidden: "kept", kind: "namespaceImport" },
-    { name: "an ignored module that was deleted after the snapshot was written", hidden: "deleted", kind: "import" },
-    { name: "an ignored module that was never there", hidden: "never", kind: "import" },
-  ] as const;
-
-  it.each(OLDER_SNAPSHOT_MODULES)(
+  it.each([
+    { name: "an ignored module that is still there", hidden: "kept", sidecar: true, kind: "namespaceImport" },
+    { name: "an ignored module that was deleted", hidden: "deleted", sidecar: true, kind: "import" },
+    { name: "an ignored module that was never there", hidden: "never", sidecar: true, kind: "import" },
+    { name: "a missing detailed graph", hidden: "deleted", sidecar: false, kind: "import" },
+  ] as const)(
     "binds what a cold build binds when an older build wrote the snapshot: $name",
-    async ({ hidden, kind }) => {
+    async ({ hidden, kind, sidecar }) => {
       const root = await roots.create("cg-py-older-snapshot-bound-");
       await writeFiles(root, MODULE_FILES);
-      const initial = await loadOnce(root);
-      expect(hiddenKind(initial)).toEqual(["hidden:import"]);
+      if (hidden !== "never") await writeFiles(root, { "pkg/hidden.py": "def run():\n    return 1\n" });
+      const written = await loadOnce(root);
+      expect(hiddenKind(written)).toEqual([hidden === "never" ? "hidden:import" : "hidden:namespaceImport"]);
+      await rewriteAsOlderBuild(root, written.index);
 
-      let written = initial.index;
-      if (hidden !== "never") {
-        await writeFiles(root, { "pkg/hidden.py": "def run():\n    return 1\n" });
-        await dropIndexKeepingGraphSnapshot(initial);
-        written = await buildProjectIndexIncremental(root, MODULE_OPTIONS);
-        expect(bindings(written, root)["user.py"]?.[0]).toBe("namespace hidden <- pkg -> pkg/hidden.py");
-      }
-      await rewriteAsOlderBuild(root, written);
+      // Both artifacts came from the same old binding and use the same unsigned identity.
+      const manifest = await loadManifest(root, MODULE_OPTIONS);
+      if (!manifest) throw new Error("Missing manifest for legacy snapshot");
+      const unsigned = projectSnapshotFilesSignature(new Map(Object.entries(manifest.files)), root);
+      await writeDetailedSymbolGraphSnapshot(
+        root,
+        MODULE_OPTIONS,
+        { ...written.index, projectSnapshotIdentity: createProjectSnapshotIdentity(unsigned, MODULE_OPTIONS) },
+        written.symbolGraph,
+      );
+      if (!sidecar) await fsp.rm(detailedSymbolGraphSnapshotPath(root, MODULE_OPTIONS));
       if (hidden === "deleted") await fsp.rm(path.join(root, "pkg", "hidden.py"));
 
       const cold = await coldSnapshot(root);
@@ -632,15 +636,15 @@ describe("the project snapshot of a Python project", () => {
     "user.py": "from pkg import hidden\nfrom pkg import other\n",
   };
 
-  it("is signed by its files alone when its imports bind listed files and namespace package directories", async () => {
+  it("signs that no unlisted files are bound through imports", async () => {
     const root = await roots.create("cg-py-signing-listed-");
     await writeFiles(root, NAMESPACE_FILES);
     const index = await buildProjectIndex(root, { ...SETTINGS, cache: "memory" });
     const entries = index.manifestEntries ?? new Map();
     expect(entries.size).toBe(Object.keys(NAMESPACE_FILES).length);
     const signed = signProjectIndexSnapshot(index, entries, root, undefined);
-    expect(signed.unlistedPythonBindings).toBeUndefined();
-    expect(signed.filesSignature).toBe(projectSnapshotFilesSignature(entries, root));
+    expect(signed.unlistedPythonBindings).toBeNull();
+    expect(signed.filesSignature).not.toBe(projectSnapshotFilesSignature(entries, root));
   });
 
   it("is signed by the ignored Python file an import binds", async () => {

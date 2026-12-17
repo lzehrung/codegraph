@@ -1,0 +1,1 @@
+Reject snapshots published with reused row scope keys that describe an earlier same-stat scope manifest.

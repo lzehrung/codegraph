@@ -1171,12 +1171,9 @@ describe("disk cache uses sqlite backend", () => {
     expect(seeded.version).toBe(version);
     expect(((seeded.graph as { nodes: string[] }).nodes ?? []).every((node) => path.isAbsolute(node))).toBe(true);
 
-    const manifest = JSON.parse(await fsp.readFile(manifestPath(root), "utf8")) as IndexManifest;
-    const loaded = await buildCache.tryLoadProjectIndexSnapshot(
-      root,
-      { cache: "disk" },
-      new Map(Object.entries(manifest.files).map(([file, entry]) => [absoluteProjectPath(root, file), entry])),
-    );
+    const manifest = await buildCache.loadManifest(root, { cache: "disk" });
+    if (!manifest) throw new Error("Missing manifest for the migrated snapshot");
+    const loaded = await buildCache.tryLoadProjectIndexSnapshot(root, { cache: "disk" }, manifest);
     expect(loaded).not.toBeNull();
     expect(
       loaded?.index.byFile
