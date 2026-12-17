@@ -331,6 +331,7 @@ See the generated [fixture test matrix](./benchmarks/fixture-snapshot.md) for pe
 - Blank range identifiers and type names such as `int` are not indexed.
 - Cross-package access resolves only exported (capitalized) names, via `pkg.Name` or an imported-type receiver (`v := pkg.T{}; v.Method()`).
 - A receiver from `GoBox{}`, `&GoBox{}`, or `var b GoBox` resolves; interface-typed and factory-assigned receivers emit no edge.
+- A local or parameter named like the package of its own type (`var bytes bytes.Buffer`, `func(bug bug.Bug)`) still binds that qualifier, so the qualifier, the type, and member uses through the local stay `not_found`; references that such a use may name are partial.
 
 ## Java
 

@@ -8,6 +8,8 @@ import { columnOf, writeFixtureFiles } from "./callable-consumer-fixtures.js";
 import { runLanguageTests } from "./runner.js";
 import type { LanguageTestDefinition } from "./types.js";
 import { describeTypeParameterReceiverRows } from "../helpers/type-parameter-receiver-fixture.js";
+import { coldSnapshot, probeAnswers, requestAt } from "../helpers/warm-builds.js";
+import { RECEIVER_CYCLE_REASON } from "../../src/indexer/ambiguous-resolution.js";
 import { expectUnicodeSymbolRangeIdentity } from "./unicode-symbol-range.js";
 
 const definition: LanguageTestDefinition = {
@@ -493,6 +495,110 @@ describe("Go same-package peer visibility", () => {
       await rm(root, { recursive: true, force: true });
     }
   });
+});
+
+describe("Go receiver chains through a declaration's own type", () => {
+  // `var bytes bytes.Buffer` and `func(bug bug.Bug)` bind the qualifier to the declaration itself, so the declared type
+  // leads back to the declaration. Each lookup must end unresolved and leave the references it may name partial.
+  it("ends the chain unresolved and keeps references partial", async () => {
+    const root = await mkdtemp(path.join(os.tmpdir(), "cg-go-receiver-cycle-"));
+    const shadow = [
+      "package sample",
+      "",
+      "import (",
+      '\t"bytes"',
+      "",
+      '\t"example.test/sample/bug"',
+      ")",
+      "",
+      "type Bug struct{}",
+      "",
+      "func (Bug) Report() {}",
+      "",
+      "func local() string {",
+      "\tvar bytes bytes.Buffer",
+      "\treturn bytes.String()",
+      "}",
+      "",
+      "func callback() {",
+      "\tbug.Handle(func(bug bug.Bug) {",
+      "\t\tbug.Report()",
+      "\t})",
+      "}",
+      "",
+    ];
+    const imported = [
+      "package bug",
+      "",
+      "type Bug struct{}",
+      "",
+      "func (Bug) Report() {}",
+      "",
+      "func Handle(f func(Bug)) { f(Bug{}) }",
+      "",
+    ];
+    // A package-level variable typed through its own name does not compile; it must still end.
+    const packageLevel = [
+      "package pkg",
+      "",
+      'import "bytes"',
+      "",
+      "var bytes bytes.Buffer",
+      "",
+      "func read() string { return bytes.String() }",
+      "",
+    ];
+    try {
+      await writeFixtureFiles(root, {
+        "go.mod": "module example.test/sample\n\ngo 1.22\n",
+        "shadow.go": shadow.join("\n"),
+        "bug/bug.go": imported.join("\n"),
+        "pkg/pkg.go": packageLevel.join("\n"),
+      });
+      const index = await buildProjectIndex(root, { cache: "off" });
+      const site = (file: string, line: number, token: string, occurrence = 1) => ({ file, line, token, occurrence });
+      const answerAt = async (file: string, line: number, token: string, occurrence = 1) => {
+        const answer = await goToDefinition(index, await requestAt(root, site(file, line, token, occurrence)));
+        if (answer.status !== "ok") return answer.reason;
+        const { file: target, range } = answer.definition;
+        return `${normalizePath(path.relative(root, target))}:${range.start.line}:${range.start.column}`;
+      };
+      const cut = [
+        site("shadow.go", 14, "bytes", 2),
+        site("shadow.go", 14, "Buffer"),
+        site("shadow.go", 15, "bytes"),
+        site("shadow.go", 15, "String"),
+        site("shadow.go", 19, "bug", 3),
+        site("shadow.go", 19, "Bug"),
+        site("shadow.go", 20, "bug"),
+        site("shadow.go", 20, "Report"),
+        site("pkg/pkg.go", 5, "bytes", 2),
+        site("pkg/pkg.go", 5, "Buffer"),
+        site("pkg/pkg.go", 7, "bytes"),
+        site("pkg/pkg.go", 7, "String"),
+      ];
+      for (const use of cut) {
+        const label = `${use.file}:${use.line} ${use.token}`;
+        expect(await answerAt(use.file, use.line, use.token, use.occurrence), label).toBe(RECEIVER_CYCLE_REASON);
+      }
+      expect(await answerAt("shadow.go", 14, "bytes")).toBe("shadow.go:14:6");
+      expect(await answerAt("shadow.go", 19, "bug", 2)).toBe("shadow.go:19:18");
+      expect(await answerAt("shadow.go", 19, "Handle")).toBe("bug/bug.go:7:6");
+      expect(await answerAt("shadow.go", 19, "bug")).toBe("No matching local or imported definition");
+
+      // `bug.Report()` reaches the imported method only through the cut chain, so its references cannot be complete.
+      const answers = await probeAnswers(root, await coldSnapshot(root), {
+        uses: [],
+        declarations: [site("bug/bug.go", 5, "Report")],
+        rename: true,
+      });
+      const coverage = answers.references.map((answer) => (typeof answer === "string" ? answer : answer.coverage));
+      expect(coverage).toEqual(["partial"]);
+      expect(answers.renames.map((answer) => (typeof answer === "string" ? answer : answer.safe))).toEqual([false]);
+    } finally {
+      await rm(root, { recursive: true, force: true });
+    }
+  }, 20_000);
 });
 
 describeTypeParameterReceiverRows("go", "Go type parameter beside a same-named type");
