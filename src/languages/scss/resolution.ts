@@ -8,6 +8,7 @@ import { sameDef } from "../../indexer/reference-context.js";
 import {
   SymbolKind,
   type ModuleIndex,
+  type ParseErrorRange,
   type ProjectIndex,
   type Reference,
   type SymbolDef,
@@ -892,10 +893,11 @@ function resolveCoveringCallable(current: ModuleModel, use: ScssUse): ScssResolu
   return { status: "ok", def, prefix: "", access: "own", filters: [] };
 }
 
-function coveringLocals(current: ModuleModel, use: ScssUse): ScssLocalBinding[] {
-  if (use.kind !== "variable") return [];
-  const bindings = current.localsByName.get(use.canonical) ?? [];
-  return bindings.filter((local) => use.nameStart >= local.from && use.nameStart < local.to);
+function coveringLocal(current: ModuleModel, use: ScssUse): ScssLocalBinding | undefined {
+  if (use.kind !== "variable") return undefined;
+  return current.localsByName
+    .get(use.canonical)
+    ?.findLast((local) => use.nameStart >= local.from && use.nameStart < local.to);
 }
 
 function resolveLoadName(model: ProjectModel, current: ModuleModel, use: ScssUse): ScssResolution {
@@ -1124,9 +1126,8 @@ async function hasUnprovenDynamic(index: ProjectIndex, file: ModuleModel): Promi
 function resolveUnnamespaced(model: ProjectModel, current: ModuleModel, use: ScssUse): ScssResolution {
   const covered = resolveCoveringCallable(current, use);
   if (covered) return covered;
-  const covering = coveringLocals(current, use);
-  if (covering.length) {
-    const nearest = covering[covering.length - 1]!;
+  const nearest = coveringLocal(current, use);
+  if (nearest) {
     // The generic scope walker compares names exactly. Let it answer only when it can prove this
     // binding, not a same-spelled outer module member behind an equivalent -/_ local.
     const indexed =
@@ -1327,6 +1328,33 @@ export function scssLocalSpellingGap(facts: ScssFileFacts, def: SymbolDef): bool
       use.nameStart >= local.from &&
       use.nameStart < local.to,
   );
+}
+
+/** A Sass value read in a recovered expression may be absent from the generic scope walk. */
+export async function scssLocalReadMissingInRecovery(
+  index: ProjectIndex,
+  def: SymbolDef,
+  errors: readonly ParseErrorRange[],
+  references: readonly Reference[],
+): Promise<boolean> {
+  const nameStart = def.range.start.index;
+  if (nameStart === undefined) return false;
+  const fileKey = fileIdentityKey(def.file);
+  const current = (await projectModel(index)).files.get(fileKey);
+  const canonical = sassCanonical(def.localName);
+  if (!current?.localsByName.get(canonical)?.some((local) => local.range.start.index === nameStart)) return false;
+  for (const use of current.facts.uses) {
+    if (use.kind !== "variable" || use.namespace !== null || use.loadIndex !== null || use.canonical !== canonical) {
+      continue;
+    }
+    if (!errors.some((error) => error.startIndex < use.nameEnd && use.nameStart < error.endIndex)) continue;
+    if (coveringLocal(current, use)?.range.start.index !== nameStart) continue;
+    const reported = references.some(
+      (ref) => ref.range.start.index === use.nameStart && fileIdentityKey(ref.file) === fileKey,
+    );
+    if (!reported) return true;
+  }
+  return false;
 }
 
 /**

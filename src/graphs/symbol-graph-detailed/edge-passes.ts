@@ -1530,7 +1530,7 @@ export async function emitFunctionBodyEdges(
         const importType = inferPhpQualifiedReferenceImportType(node) ?? "const";
         const aliasName = importType === "const" ? name : folded;
         const seenKey = `${importType}:${aliasName}`;
-        if (seenAliases.has(seenKey)) return;
+        if (seenAliases.has(seenKey) || scopeRow.nonLexicalUse?.(node)) return;
         seenAliases.add(seenKey);
         // Resolve the whole path once, never one of its segments as a stand-alone alias.
         if (qualifiedPath) {
@@ -1582,7 +1582,7 @@ export async function emitFunctionBodyEdges(
         if (qualified) recordDefEdge(context, fromId, qualified, "uses");
         return;
       }
-      if (seenAliases.has(nameKey)) return;
+      if (seenAliases.has(nameKey) || (tableDef && scopeRow.nonLexicalUse?.(node))) return;
       if (tableDef && namespaceScopes && csharpTypeOnlyName(node, true)) {
         const target = context.resolveIdentifier(name, node);
         if (target && declaresMembers(target)) {
@@ -1604,7 +1604,12 @@ export async function emitFunctionBodyEdges(
         tableDef && context.aliasTableAnswers(name, node, positionedResolution) ? tableDef : null;
       if (!target) {
         const modFile = context.aliasToTargetModule.get(nameKey);
-        if (modFile && context.aliasTableAnswers(name, node) && context.moduleAliasIsUnshadowed(name, node)) {
+        if (
+          modFile &&
+          !scopeRow.nonLexicalUse?.(node) &&
+          context.aliasTableAnswers(name, node) &&
+          context.moduleAliasIsUnshadowed(name, node)
+        ) {
           let exportedName: string | null = null;
           const parent = node.parent;
           if (

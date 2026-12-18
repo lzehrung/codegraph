@@ -159,6 +159,32 @@ export type NamedNodeReferenceCollection = {
  */
 export type OccurrenceScanResults = ReadonlyMap<string, "bound" | "unresolved">;
 
+export type SameFileParameterLabelLookup = {
+  /** Positioned declaration lookup: null if unproven, undefined if it identifies another file. */
+  owner(name: SyntaxNodeLike): Promise<SyntaxNodeLike | null | undefined>;
+  enclosingMemberOwner(node: SyntaxNodeLike): SyntaxNodeLike | null;
+  receiverTypeNode(node: SyntaxNodeLike): SyntaxNodeLike | null;
+  hasBinding(name: SyntaxNodeLike): boolean;
+  hasClassNamed(name: string): boolean;
+};
+
+type ParameterLabelTarget = SyntaxNodeLike | null | undefined;
+
+/** A nonlexical label that could name a parameter declared in this file. */
+export type SameFileParameterLabel = {
+  couldName(owner: SyntaxNodeLike): boolean;
+  /** Return the parameter token, null for an unproven candidate, or undefined for an unrelated label. */
+  select(lookup: SameFileParameterLabelLookup): ParameterLabelTarget | Promise<ParameterLabelTarget>;
+};
+
+/** The syntax of a language's same-file label candidates and the declarations they can name. */
+export type SameFileParameterLabels = {
+  ownerOfParameter(name: SyntaxNodeLike): SyntaxNodeLike | undefined;
+  /** The original parameter when assignments use a later declaration site for the same binding. */
+  reboundParameter?(binding: Binding): SyntaxNodeLike | undefined;
+  callAt(label: SyntaxNodeLike, parsed: ParsedFileContext): SameFileParameterLabel | undefined;
+};
+
 /** Additional equivalents, candidates, and coverage for a references query. */
 export type ReferenceHooks = Readonly<{
   /** Select the complete specialized visitor once, rather than dispatching on every identifier. */
@@ -171,6 +197,7 @@ export type ReferenceHooks = Readonly<{
     collection: NamedNodeReferenceCollection,
     rangeKey: (range: Range) => string,
   ) => (node: SyntaxNodeLike) => void;
+  sameFileParameterLabels?: SameFileParameterLabels;
   /** A namespace-wide spelling scan and its candidate-file partition. */
   globalNameStrategy?: "php_qualified_name";
   /** Imported candidate names may use another language's quoted identifier syntax. */

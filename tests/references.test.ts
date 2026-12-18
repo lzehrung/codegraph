@@ -17,6 +17,11 @@ import {
 } from "./helpers/csharp-java-batch3-fixture.js";
 import { cppCells } from "./call-form-matrix/languages/cpp.js";
 import { coldSnapshot, snapshotOf } from "./helpers/warm-builds.js";
+import {
+  expectKeywordArgumentReferences,
+  KEYWORD_ARGUMENT_FIXTURES,
+  withKeywordArgumentProject,
+} from "./helpers/keyword-argument-fixture.js";
 import { previewRenameInSnapshot } from "../src/agent/rename-preview.js";
 import {
   headerCallableFixture,
@@ -624,6 +629,15 @@ describe("Find References", () => {
     async (fixture) => {
       await withMemberSelectorFixture(fixture, async (index, file) => {
         await expectMemberSelectorReferences(index, fixture, file);
+      });
+    },
+  );
+
+  it.each(Object.values(KEYWORD_ARGUMENT_FIXTURES))(
+    "excludes $language labels from complete references without dropping values",
+    async (fixture) => {
+      await withKeywordArgumentProject(fixture, async (root) => {
+        await expectKeywordArgumentReferences(root, await buildProjectIndex(root, { cache: "off" }), fixture);
       });
     },
   );

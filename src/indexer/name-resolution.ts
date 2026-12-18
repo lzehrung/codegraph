@@ -29,6 +29,7 @@ import {
   AMBIGUOUS_CSHARP_ALIAS_MEMBER_REASON,
   AMBIGUOUS_CSHARP_ATTRIBUTE_REASON,
   AMBIGUOUS_IMPLICIT_MEMBER_REASON,
+  NON_LEXICAL_SELECTOR_REASON,
   UNPROVEN_CSHARP_ALIAS_MEMBER_REASON,
   UNPROVEN_CSHARP_HEADER_PARAMETER_REASON,
   UNPROVEN_KOTLIN_LAMBDA_RECEIVER_REASON,
@@ -208,7 +209,7 @@ export function resolveBareName(
   let found = findClosestScopeBinding(scopeIndex, lookupName, node, sup, jvmTypeOnly);
   const row = scopeNodesFor(sup.id);
   if (rejectsLexicalBindingAtSelector(row, found, node)) {
-    return { status: "not_found", reason: "A selector or argument label does not name a lexical value" };
+    return { status: "not_found", reason: NON_LEXICAL_SELECTOR_REASON };
   }
   // A binding the language never reads at this use gives way to the earlier one declared in the same scope.
   while (found && policy.ignoresBinding?.(use, found)) found = found.earlierSameScope ?? null;

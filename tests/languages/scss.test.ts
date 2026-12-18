@@ -6,6 +6,7 @@ import { collectModuleSpecifiersFromSource } from "../../src/graphs.js";
 import { collectImportsForFile } from "../../src/indexer/imports.js";
 import {
   buildProjectIndex,
+  buildProjectIndexIncremental,
   collectGraph,
   collectLocalsAndExportsFromSource,
   findReferences,
@@ -17,9 +18,11 @@ import { resolveModuleSpecifierEdges } from "../../src/graphs/edge-resolution.js
 import { resolveSpecifierTargets } from "../../src/util/resolution/specifier-targets.js";
 import { isNativeTreeSitterAvailable, runNativeLanguageQueries } from "../../src/native/tree-sitter-native.js";
 import { extractScssFacts } from "../../src/languages/scss/syntax.js";
-import { previewRenameWithSession } from "../../src/agent/rename-preview.js";
+import { previewRenameInSnapshot, previewRenameWithSession } from "../../src/agent/rename-preview.js";
 import { createAgentSession } from "../../src/agent/session.js";
 import { workspaceSymbolsWithSession } from "../../src/agent/workspace-symbols.js";
+import { clearMemoryCache, closeDiskCacheDatabase } from "../../src/indexer/build-cache.js";
+import { siteOf, snapshotOf } from "../helpers/warm-builds.js";
 import { runLanguageTests } from "./runner.js";
 import type { LanguageTestDefinition } from "./types.js";
 
@@ -4410,6 +4413,93 @@ describe("SCSS module navigation: nested callables, legacy call, comments, and e
           "_vars.scss:4",
           "main.scss:2",
         ]);
+      },
+    );
+  });
+
+  it("keeps rename unsafe when SCSS recovery misreads a keyword label or misses its value", async () => {
+    await withScssProject(
+      {
+        "local.scss": [
+          "@function g($dest: 0) { @return $dest; }",
+          "@function f($rows) {",
+          "  $dest: $rows;",
+          "  $positional: g($dest);",
+          "  @return g($dest: $dest);",
+          "}",
+          "",
+        ].join("\n"),
+        "value.scss": [
+          "@function g($other: 0) { @return $other; }",
+          "@function f($rows) {",
+          "  $dest: $rows;",
+          "  $positional: g($dest);",
+          "  @return g($other: $dest);",
+          "}",
+          "",
+        ].join("\n"),
+        "declaration.scss": [
+          "@function g($dest: 0) { @return $dest; }",
+          "@mixin f($rows) {",
+          "  $dest: $rows;",
+          "  $positional: g($dest);",
+          "  width: g($dest: $dest);",
+          "}",
+          "",
+        ].join("\n"),
+        "module.scss": [
+          "$target: 7;",
+          "@function take($target: 0) { @return $target; }",
+          ".a { width: take($target: $target); }",
+          "",
+        ].join("\n"),
+      },
+      async (cold) => {
+        const check = async (project: ScssProject): Promise<void> => {
+          expect(await scssGoto(project, "local.scss", "$dest: $dest")).toBe("not_found");
+          expect(await scssGoto(project, "declaration.scss", "$dest: $dest")).toBe("not_found");
+          const snapshot = await snapshotOf(project.root, project.index);
+          for (const file of ["local.scss", "value.scss", "declaration.scss"]) {
+            expect(await scssGoto(project, file, "g($dest);", 0, 2)).toBe(`${file}:3`);
+            const local = await scssRefs(project, file, "$dest: $rows");
+            expect(local.sites).toEqual([`${file}:3`, `${file}:4`]);
+            expect(local.coverage.state).toBe("partial");
+            const preview = await previewRenameInSnapshot(snapshot, {
+              root: project.root,
+              handle: `${file}:3:3`,
+              newName: "distance",
+            });
+            expect(preview.safe).toBe(false);
+            expect(preview.edits.map((edit) => [edit.file, edit.range.start.line, edit.range.start.column])).toEqual([
+              [file, 3, 3],
+              [file, 4, 18],
+            ]);
+          }
+          const module = await findReferences(project.index, project.position("module.scss", "$target: 7"));
+          expect(module.status).toBe("ok");
+          if (module.status !== "ok") return;
+          expect(module.references.map(({ file, range }) => siteOf(project.root, file, range))).toEqual([
+            "module.scss:1:1",
+            "module.scss:3:27",
+          ]);
+          expect(module.referenceCoverage.state).toBe("complete");
+        };
+        await check(cold);
+        const { root } = cold;
+        for (const cache of ["memory", "disk"] as const) {
+          try {
+            const options = { cache, threads: 1 };
+            await buildProjectIndex(root, options);
+            await check({ ...cold, index: await buildProjectIndexIncremental(root, options) });
+            if (cache === "disk") {
+              clearMemoryCache();
+              closeDiskCacheDatabase(root);
+              await check({ ...cold, index: await buildProjectIndex(root, options) });
+            }
+          } finally {
+            closeDiskCacheDatabase(root);
+          }
+        }
       },
     );
   });

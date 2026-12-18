@@ -3,7 +3,7 @@ import { withCsharpGlobalUsings } from "./csharp-global-usings.js";
 import { MEMBER_LOOKUP_POLICIES, memberLookupPolicyFor } from "./member-lookup-policies/index.js";
 import type { AccessTraversalRules } from "./member-lookup-policies/types.js";
 import { referenceRulesFor } from "./name-lookup-policies/reference-rules.js";
-import type { CppIncludeOffsetMemo, ReferenceHooks } from "./name-resolution-types.js";
+import type { CppIncludeOffsetMemo, ReferenceHooks, SameFileParameterLabelLookup } from "./name-resolution-types.js";
 import path from "node:path";
 import { supportForFileWithoutHeaderSample, type LanguageExtensionMap, type LanguageSupport } from "../languages.js";
 import { isUnsupportedParserInputError } from "../languages/file-prep.js";
@@ -32,11 +32,16 @@ import { BloomFilter, isBloomIdentifierToken } from "../util/bloom-filter.js";
 import { normalizeKotlinIdentifier } from "../util/identifiers.js";
 import { getReverseNeighbors, graphAdjacencyFor } from "../graphs/adjacency.js";
 import { MEMBER_ACCESS_ROWS, memberSyntaxNamesFreeFunction } from "../util/member-access-tables.js";
-import { receiverSyntaxDeps } from "../graphs/symbol-graph-detailed/receiver-calls.js";
+import {
+  nearestMemberContainer,
+  receiverConstructorExpression,
+  receiverSyntaxDeps,
+} from "../graphs/symbol-graph-detailed/receiver-calls.js";
 import {
   findCsharpPartialTypeEquivalents,
   innermostNamespaceImport,
   isCsharpAliasQualifier,
+  memberAcceptsCallAt,
   resolveMemberAccessDefinition,
   resolvePhpObjectCreationTarget,
   resolveRubySuperDefinition,
@@ -49,7 +54,11 @@ import { toModuleRef } from "./navigation-named-core.js";
 import { findClosestScopeBinding } from "./scope-lookup.js";
 import { typescriptCallableCandidatesInContainer } from "./ts-callables.js";
 import { headerParameterOwner, isExplicitMethodCall, scopeNodesFor } from "./scope-nodes.js";
-import { AMBIGUOUS_RECEIVER_MEMBER_REASON, UNPLACED_NAME_REASON } from "./ambiguous-resolution.js";
+import {
+  AMBIGUOUS_RECEIVER_MEMBER_REASON,
+  NON_LEXICAL_SELECTOR_REASON,
+  UNPLACED_NAME_REASON,
+} from "./ambiguous-resolution.js";
 import { resolveEcmaPrivateName } from "./member-selection.js";
 import {
   findRubyReopenedConstantParts,
@@ -73,6 +82,7 @@ import {
   markNameEquivalenceGap,
   cppCanonicalStructuralExport,
   describeReferenceStrategies,
+  collectSameFileParameterLabels,
   collectVerifiedNamedNodeReferences,
   isMemberAccessPropertyRange,
   type VerifiedNamedNodeReference,
@@ -155,11 +165,16 @@ import {
   goToSqlDefinition,
   sqlPositionIsProvenObjectOrRoutineMention,
 } from "../languages/sql/navigation.js";
-import { findScssReferences, goToScssDefinition } from "../languages/scss/navigation.js";
+import {
+  findScssReferences,
+  goToScssDefinition,
+  UNPROVEN_SCSS_LOCAL_READ_REASON,
+} from "../languages/scss/navigation.js";
 import {
   scssBlockLocalExistenceUnproven,
   scssFactsForFile,
   scssFlowLocalUnproven,
+  scssLocalReadMissingInRecovery,
   scssLocalSpellingGap,
   scssMemberForDefinition,
   scssNearerEquivalentLocal,
@@ -387,6 +402,17 @@ async function goToDefinitionInternal(
     const resolved = await goToDefinition(index, { file, line: calleeLine, column: calleeColumn }, context);
     return resolved.status === "ok" ? resolved.definition : null;
   };
+  const labelPolicy = referenceRulesFor(sup.id).sameFileParameterLabels;
+  if (labelPolicy && scopeNodesFor(sup.id).nonLexicalUse?.(node)) {
+    const call = labelPolicy.callAt(node, context);
+    const parameter = call && (await call.select(parameterLabelLookup(index, mod, context)));
+    if (parameter) {
+      const at = toRange(parameter).start;
+      return goToDefinitionInternal(index, { file, line: at.line, column: at.column }, context);
+    }
+    return { status: "not_found", reason: NON_LEXICAL_SELECTOR_REASON };
+  }
+
   if (sup.supportsCrossModuleSymbols) {
     let memberAccessNode: SyntaxNodeLike | null = null;
     if (node.parent && isMemberAccessNode(sup, node.parent)) {
@@ -546,6 +572,42 @@ async function goToDefinitionInternal(
   return {
     status: "not_found",
     reason: UNPLACED_NAME_REASON,
+  };
+}
+
+/** Reuse positioned lookup to name the same-file declaration that a label policy can check. */
+function parameterLabelLookup(
+  index: ProjectIndex,
+  mod: ModuleIndex,
+  parsed: ParsedFileContext,
+): SameFileParameterLabelLookup {
+  const { file } = mod;
+  const { source, tree, sup } = parsed;
+  const scope = () => getOrBuildScopeIndex(index, file, source, sup, mod, tree);
+  return {
+    async owner(name) {
+      const { line, column } = toRange(name).start;
+      const result = await goToDefinitionInternal(index, { file, line, column }, parsed);
+      if (result.status !== "ok") return null;
+      const { definition } = result;
+      if (definition.kind === SymbolKind.Function && !memberAcceptsCallAt(index, definition, name, source, sup.id)) {
+        return null;
+      }
+      if (fileIdentityKey(definition.file) !== fileIdentityKey(file)) return undefined;
+      const { start, end } = definition.range;
+      if (start.index === undefined || end.index === undefined) return null;
+      return tree.rootNode.descendantForIndex(start.index, end.index).parent;
+    },
+    enclosingMemberOwner: nearestMemberContainer,
+    receiverTypeNode(node) {
+      const syntax = { policy: memberLookupPolicyFor(sup.id), access: MEMBER_ACCESS_ROWS[sup.id] };
+      return receiverConstructorExpression(node, source, sup, syntax);
+    },
+    hasBinding: (name) => !!findClosestScopeBinding(scope(), sliceText(name, source), name, sup),
+    hasClassNamed(name) {
+      const candidates = scope().bindings.get(name);
+      return !!candidates?.some((binding) => binding.kind === "class");
+    },
   };
 }
 
@@ -2314,6 +2376,23 @@ async function findReferencesInternal(
     }
   }
 
+  const parameterLabels = referenceRules.sameFileParameterLabels;
+  const localParameterLabelUnproven =
+    !!parameterLabels &&
+    definition.kind === SymbolKind.Variable &&
+    !hasReachedCollectionLimit() &&
+    (await collectSameFileParameterLabels(
+      index,
+      definitionFile,
+      parsedContext,
+      referenceDefinitionName,
+      localBinding,
+      parameterLabels,
+      parameterLabelLookup(index, mod, parsedContext),
+      (range) => pushRef({ file: definitionFile, range }),
+      hasReachedCollectionLimit,
+    ));
+
   // A scoped mixin or function is not a module member. The scope walker misses function calls
   // (`function_name` is not an identifier) and treats `-` and `_` as different spellings, and a
   // later include outside the block can attach to the nested mixin. Bare same-kind calls and
@@ -2361,6 +2440,7 @@ async function findReferencesInternal(
   // shadow and the generic walker keeps them. A nearer binding with the same Sass name and a
   // different `-`/`_` spelling owns the read; the exact-name walk would keep it on this declaration.
   let scssNearerSpellingDropped = false;
+  let scssLocalReadUnproven = false;
   if (
     referenceRules.scopedStylesheetNames &&
     definition.localName.startsWith("$") &&
@@ -2380,6 +2460,10 @@ async function findReferencesInternal(
         column: ref.range.start.column,
       });
       if (resolved?.status === "ok") continue;
+      if (resolved?.status === "not_found" && resolved.reason === UNPROVEN_SCSS_LOCAL_READ_REASON) {
+        scssLocalReadUnproven = true;
+        continue;
+      }
       if (
         facts &&
         fileIdentityKey(ref.file) === definitionKey &&
@@ -2407,6 +2491,7 @@ async function findReferencesInternal(
     ...(family.unprovenIncludeFiles ?? []),
     ...(rubyReopen?.incomplete ? [definition.file] : []),
     ...(namespaceExportAliasUncertainty ? [definition.file] : []),
+    ...(localParameterLabelUnproven ? [definition.file] : []),
   ];
   if (scopedTypeScannedKeys && scopedTypeName !== undefined) {
     for (const file of cppUnscannedTypeUseFiles(
@@ -2434,6 +2519,13 @@ async function findReferencesInternal(
     }
     if (await scssFlowLocalUnproven(index, definition)) strategyUnavailableFiles.push(definition.file);
     if (await scssBlockLocalExistenceUnproven(index, definition)) strategyUnavailableFiles.push(definition.file);
+    const parseErrors = mod.parseErrorRanges;
+    if (
+      scssLocalReadUnproven ||
+      (parseErrors?.length && (await scssLocalReadMissingInRecovery(index, definition, parseErrors, refs)))
+    ) {
+      strategyUnavailableFiles.push(definition.file);
+    }
   }
   if (accessRules?.classAttributeMembers && pythonPropertyAccessorNeedsPartialCoverage(parsedContext, definition)) {
     strategyUnavailableFiles.push(definition.file);

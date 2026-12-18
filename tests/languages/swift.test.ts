@@ -30,6 +30,11 @@ import type { LanguageTestDefinition } from "./types.js";
 import { expectUnicodeSymbolRangeIdentity } from "./unicode-symbol-range.js";
 import { eachIndexMode, withBatch3Fixture } from "../helpers/csharp-java-batch3-fixture.js";
 import { expectSwiftBatch6, SWIFT_BATCH6_SOURCES } from "../helpers/csharp-java-swift-batch6-fixture.js";
+import {
+  expectKeywordArgumentConsumers,
+  KEYWORD_ARGUMENT_FIXTURES,
+  withKeywordArgumentProject,
+} from "../helpers/keyword-argument-fixture.js";
 
 const definition: LanguageTestDefinition = {
   id: "swift",
@@ -121,6 +126,13 @@ const definition: LanguageTestDefinition = {
 };
 
 runLanguageTests(definition);
+
+it("keeps Swift call, subscript, and trailing closure labels separate from a same-named type", async () => {
+  const fixture = KEYWORD_ARGUMENT_FIXTURES.swift;
+  await withKeywordArgumentProject(fixture, async (root) => {
+    await expectKeywordArgumentConsumers(root, await buildProjectIndex(root, { cache: "off" }), fixture);
+  });
+});
 
 describe("Swift quoted member references", () => {
   it("includes a backtick keyword receiver use and excludes another owner's member", async () => {

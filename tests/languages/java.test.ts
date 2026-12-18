@@ -1,5 +1,6 @@
 import { BATCH3_CASES } from "../helpers/header-parameter-fixture.js";
 import { withBatch3Fixture } from "../helpers/csharp-java-batch3-fixture.js";
+import { DESIGNATOR_USES_FIXTURES, expectDesignatorUses } from "../helpers/designator-uses-fixture.js";
 import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
 import { describeTypeParameterReceiverRows } from "../helpers/type-parameter-receiver-fixture.js";
 import os from "node:os";
@@ -341,6 +342,13 @@ const definition: LanguageTestDefinition = {
 };
 
 runLanguageTests(definition);
+
+it("does not use a same-named static import at Java annotation element labels", async () => {
+  const fixture = DESIGNATOR_USES_FIXTURES.java;
+  await withBatch3Fixture("cg-java-annotation-uses-", fixture.sources, async (project) => {
+    await expectDesignatorUses(project, await buildProjectIndex(project.root, { cache: "off" }), fixture);
+  });
+});
 
 describe("Java formal parameters", () => {
   it("indexes method, constructor, spread, and record parameters as locals", async () => {

@@ -17,8 +17,14 @@
 import type { SyntaxNodeLike } from "../languages/types.js";
 
 import type { Range } from "../types.js";
+import { kotlinArgumentLabel } from "../languages/kotlin-graph.js";
 import { fieldIncludesNode } from "../util/ast.js";
-import { isSwiftExtensionTypeName, isSwiftPatternLabel, isSwiftQualifiedExtensionSuffix } from "../util/swift-tree.js";
+import {
+  isSwiftCallArgumentLabel,
+  isSwiftExtensionTypeName,
+  isSwiftPatternLabel,
+  isSwiftQualifiedExtensionSuffix,
+} from "../util/swift-tree.js";
 import { isCsharpMemberDesignator } from "../util/csharp-designators.js";
 import { isJavaAnnotationElementName, isJavaSwitchLabelName } from "../util/java-designators.js";
 import { csharpTypeArgumentArity } from "../util/csharp-tree.js";
@@ -705,6 +711,7 @@ export const SCOPE_NODE_ROWS: Record<string, ScopeNodeRow> = {
       iterableField: "right",
     },
     nonLexicalMemberPropertyTypes: new Set(["attribute"]),
+    nonLexicalUse: (node) => node.parent?.type === "keyword_argument" && fieldIncludesNode(node.parent, "name", node),
   },
   php: {
     bindingRules: {
@@ -725,6 +732,7 @@ export const SCOPE_NODE_ROWS: Record<string, ScopeNodeRow> = {
     variableDeclarationTypes: new Set(["assignment_expression", "const_declaration"]),
     assignmentDeclarationTypes: new Set(["assignment_expression"]),
     assignmentIdentifierTypes: new Set(["variable_name"]),
+    nonLexicalUse: (node) => node.parent?.type === "argument" && fieldIncludesNode(node.parent, "name", node),
     memberFunctionTypes: new Set(["method_declaration"]),
     memberContainerTypes: new Set([
       "class_declaration",
@@ -945,6 +953,10 @@ export const SCOPE_NODE_ROWS: Record<string, ScopeNodeRow> = {
     },
   },
   kotlin: {
+    nonLexicalUse: (node) => {
+      const label = node.parent && kotlinArgumentLabel(node.parent);
+      return !!label && label.startIndex === node.startIndex;
+    },
     typeOnlyParentTypes: new Set(["user_type"]),
     parameterParents: new Set(["parameter", "class_parameter", "lambda_parameters"]),
     functionNameTypes: new Set(["function_declaration"]),
@@ -978,7 +990,8 @@ export const SCOPE_NODE_ROWS: Record<string, ScopeNodeRow> = {
     childSkipNameTypes: new Set(["identifier", "type_identifier"]),
     wholeScopeKinds: WHOLE_FILE_SCOPE,
     wholeScopeDeclarationTypes: new Set(["function_declaration", "class_declaration"]),
-    memberSelectorParentTypes: new Set(["navigation_suffix", "value_argument_label"]),
+    nonLexicalUse: isSwiftCallArgumentLabel,
+    memberSelectorParentTypes: new Set(["navigation_suffix"]),
     memberSelectorFields: { tuple_expression: "name", tuple_type_item: "name" },
     memberSelectorAt: isSwiftPatternLabel,
   },

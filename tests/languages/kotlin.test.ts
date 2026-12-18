@@ -40,6 +40,11 @@ import { placeOf, withBatch3Fixture } from "../helpers/csharp-java-batch3-fixtur
 import { KOTLIN_UNREAD_TAIL_LINE } from "../helpers/kotlin-unread-tail-fixture.js";
 import { describeTypeParameterReceiverRows } from "../helpers/type-parameter-receiver-fixture.js";
 import {
+  expectKeywordArgumentConsumers,
+  KEYWORD_ARGUMENT_FIXTURES,
+  withKeywordArgumentProject,
+} from "../helpers/keyword-argument-fixture.js";
+import {
   JVM_QUALIFIED_REVIEW_CASES,
   JVM_VALUE_SHADOW_CASES,
   KOTLIN_QUALIFIED_TYPE_SOURCES,
@@ -225,6 +230,13 @@ const definition: LanguageTestDefinition = {
 };
 
 runLanguageTests(definition);
+
+it("keeps Kotlin named argument labels out of rename edits even before comments", async () => {
+  const fixture = KEYWORD_ARGUMENT_FIXTURES.kotlin;
+  await withKeywordArgumentProject(fixture, async (root) => {
+    await expectKeywordArgumentConsumers(root, await buildProjectIndex(root, { cache: "off" }), fixture);
+  });
+});
 
 it("keeps Kotlin methods partial when a Kotlin object inherits its interface implementation", async () => {
   const sources = {

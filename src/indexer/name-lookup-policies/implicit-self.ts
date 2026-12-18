@@ -7,6 +7,7 @@
 import {
   AMBIGUOUS_STAR_IMPORT_REASON,
   CSHARP_NAMESPACE_NAME_REASON,
+  NON_LEXICAL_SELECTOR_REASON,
   UNPROVEN_CSHARP_MEMBER_DESIGNATOR_REASON,
   UNPROVEN_JAVA_ANNOTATION_ELEMENT_REASON,
   UNRESOLVED_QUALIFIED_TYPE_REASON,
@@ -57,7 +58,7 @@ import {
   findDeclarationNameNode,
 } from "../navigation-local.js";
 import { csharpQualifiedNameNode, findClosestScopeBinding } from "../scope-lookup.js";
-import { enclosingReceiverScopes } from "../kotlin-lambda-receiver.js";
+import { kotlinEnclosingReceiverScopes } from "../../languages/kotlin-graph.js";
 import { csharpUsingStaticFiles, withCsharpUsingStatic } from "./csharp-using-static.js";
 import { csharpHeaderParameterUse } from "./csharp-header-parameters.js";
 import { javaPatternVariableFallback, javaRecordComponentUse } from "./java-record-components.js";
@@ -73,6 +74,7 @@ import {
 } from "../name-resolution-types.js";
 import { SymbolKind, type GoToResult, type SymbolDef } from "../types.js";
 import {
+  isSwiftCallArgumentLabel,
   isSwiftExtensionTypeName,
   isSwiftQualifiedExtensionSuffix,
   isSwiftQualifiedTypeSuffix,
@@ -81,7 +83,7 @@ import {
 } from "../../util/swift-tree.js";
 import { fileBindingIsUnshadowed } from "../scope.js";
 import type { Binding } from "../scope-types.js";
-import { csharpTypeOnlyName } from "../scope-nodes.js";
+import { csharpTypeOnlyName, scopeNodesFor } from "../scope-nodes.js";
 import { swiftFreeCallableLookup } from "./swift-callable.js";
 
 const implicitSelf = (state: NameLookupState, fallback: NameResolution | null): NameResolution => ({
@@ -174,6 +176,9 @@ function extensionOwnerTypeOnly(resolved: GoToResult | null): GoToResult | null 
 export const swiftLookupPolicy: NameLookupPolicy = {
   beforeLexical(use, _lookupName, resolveName) {
     const { node, parsed } = use;
+    if (isSwiftCallArgumentLabel(node)) {
+      return { status: "not_found", reason: NON_LEXICAL_SELECTOR_REASON };
+    }
     if (isSwiftQualifiedTypeSuffix(node)) {
       const unproven: NameResolution = { status: "not_found", reason: UNRESOLVED_QUALIFIED_TYPE_REASON };
       const segments = swiftQualifiedTypeSegments(node);
@@ -512,6 +517,11 @@ function bindsBelowLambdaReceivers({ closestBinding }: NameLookupState): boolean
  */
 export const kotlinLookupPolicy: NameLookupPolicy = {
   ...jvmLookupPolicy,
+  beforeLexical({ node }) {
+    if (scopeNodesFor("kotlin").nonLexicalUse?.(node)) {
+      return { status: "not_found", reason: NON_LEXICAL_SELECTOR_REASON };
+    }
+  },
   // A Kotlin local holding a function is callable; callable references are not plain value reads.
   ignoresBinding(use, binding) {
     if (namesCallee(use)) return false;
@@ -532,7 +542,7 @@ export const kotlinLookupPolicy: NameLookupPolicy = {
   },
   wrapRest(state, rest) {
     if (!isImplicitSelfCall(state) || !bindsBelowLambdaReceivers(state)) return rest();
-    const receivers = enclosingReceiverScopes(state.use.node);
+    const receivers = kotlinEnclosingReceiverScopes(state.use.node);
     if (!receivers.length) return rest();
     const resolution = rest();
     // A class or alias name is a constructor call, which no receiver's member can be.

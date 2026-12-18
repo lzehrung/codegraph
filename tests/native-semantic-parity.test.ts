@@ -58,11 +58,17 @@ import {
   PYTHON_PLAIN_DECLARATION_SOURCES,
 } from "./helpers/python-plain-declaration-fixture.js";
 import { coldSnapshot, probeAnswers, snapshotOf, type ProbeSites } from "./helpers/warm-builds.js";
+import {
+  expectKeywordArgumentCacheTransitions,
+  KEYWORD_ARGUMENT_FIXTURES,
+} from "./helpers/keyword-argument-fixture.js";
+import { DESIGNATOR_USES_FIXTURES, expectDesignatorUses } from "./helpers/designator-uses-fixture.js";
 import fsp from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
 import { afterAll, describe, expect, it } from "vitest";
 import { previewRenameInSnapshot } from "../src/agent/rename-preview.js";
+import type { BuildReport } from "../src/indexer/types.js";
 import { formatAgentSymbolHandle } from "../src/agent/handles.js";
 import { createAgentSession, type AgentProjectSnapshot } from "../src/agent/session.js";
 import { workspaceSymbolsInSnapshot } from "../src/agent/workspace-symbols.js";
@@ -1148,6 +1154,36 @@ nativeDescribe("native semantic coverage", () => {
     "keeps $language member selector answers cold-equivalent after edits, renames, deletes, and restores",
     async (fixture) => {
       await expectMemberSelectorCacheTransitions(fixture);
+    },
+  );
+
+  it.each(Object.values(KEYWORD_ARGUMENT_FIXTURES))(
+    "keeps $language argument-label answers identical in cold, warm memory, and reopened disk builds",
+    async (fixture) => {
+      await expectKeywordArgumentCacheTransitions(fixture);
+    },
+  );
+
+  it.each(Object.values(DESIGNATOR_USES_FIXTURES))(
+    "excludes $language designator uses of decoys in cold, memory, and reopened disk builds",
+    async (fixture) => {
+      await withBatch3Fixture("cg-designator-uses-", fixture.sources, async (project) => {
+        const { root } = project;
+        const options = { threads: 1, logLevel: "silent" } as const;
+        try {
+          for (const cache of ["off", "memory", "disk"] as const) {
+            await expectDesignatorUses(project, await buildProjectIndex(root, { ...options, cache }), fixture);
+          }
+          clearMemoryCache();
+          closeDiskCacheDatabase(root);
+          const report: BuildReport = { timings: {} };
+          const reopened = await buildProjectIndex(root, { ...options, cache: "disk", report });
+          expect(report.files).toMatchObject({ cached: reopened.byFile.size });
+          await expectDesignatorUses(project, reopened, fixture);
+        } finally {
+          closeDiskCacheDatabase(root);
+        }
+      });
     },
   );
 

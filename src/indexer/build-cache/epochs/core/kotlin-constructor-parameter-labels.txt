@@ -1,0 +1,1 @@
+Resolve labels of proven Kotlin constructors and data class copy methods before reporting reference coverage.

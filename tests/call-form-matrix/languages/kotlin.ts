@@ -7,6 +7,7 @@ import {
 import { KOTLIN_QUOTED_SCOPE_FILES, KOTLIN_QUOTED_SCOPE_SOURCES } from "../../helpers/kotlin-quoted-fixture.js";
 import { KOTLIN_UNREAD_TAIL_LINE } from "../../helpers/kotlin-unread-tail-fixture.js";
 import { typeParameterReceiverCell } from "../../helpers/type-parameter-receiver-fixture.js";
+import { KEYWORD_ARGUMENT_FIXTURES } from "../../helpers/keyword-argument-fixture.js";
 import { KOTLIN_EXTENSION_RECEIVER_SOURCES } from "../../helpers/kotlin-extension-receiver-fixture.js";
 import { KOTLIN_RECEIVER_REVIEW_SOURCES } from "../../helpers/kotlin-receiver-review-fixture.js";
 
@@ -14,6 +15,56 @@ import { KOTLIN_RECEIVER_REVIEW_SOURCES } from "../../helpers/kotlin-receiver-re
 export const kotlinOmissions: readonly CallFormOmission[] = [];
 
 export const kotlinCells: MatrixCell[] = [
+  {
+    id: "kotlin/named-argument-label",
+    language: "kotlin",
+    callForm: "bare-call",
+    files: KEYWORD_ARGUMENT_FIXTURES.kotlin.files,
+    use: KEYWORD_ARGUMENT_FIXTURES.kotlin.labels[1]!,
+    expected: "not_found",
+    decoy: KEYWORD_ARGUMENT_FIXTURES.kotlin.imported.declaration,
+    decoyKind: "callable",
+  },
+  {
+    id: "kotlin/recursive-named-argument-label",
+    language: "kotlin",
+    callForm: "bare-call",
+    files: KEYWORD_ARGUMENT_FIXTURES.kotlin.files,
+    use: { file: "Main.kt", line: 32, token: "dest" },
+    expected: { file: "Main.kt", line: 29, token: "dest" },
+    decoy: { file: "Main.kt", line: 5, token: "dest" },
+    decoyKind: "callable",
+  },
+  {
+    id: "kotlin/annotation-named-argument-label",
+    language: "kotlin",
+    callForm: "construction",
+    files: KEYWORD_ARGUMENT_FIXTURES.kotlin.files,
+    use: { file: "Main.kt", line: 26, token: "marker" },
+    expected: { file: "Main.kt", line: 25, token: "marker" },
+    decoy: { file: "defs/Defs.kt", line: 4, token: "marker" },
+    decoyKind: "callable",
+  },
+  {
+    id: "kotlin/delegated-constructor-named-argument-label",
+    language: "kotlin",
+    callForm: "construction",
+    files: KEYWORD_ARGUMENT_FIXTURES.kotlin.files,
+    use: { file: "Main.kt", line: 18, token: "tick" },
+    expected: { file: "Main.kt", line: 17, token: "tick" },
+    decoy: { file: "defs/Defs.kt", line: 4, token: "tick" },
+    decoyKind: "callable",
+  },
+  {
+    id: "kotlin/data-class-copy-named-argument-label",
+    language: "kotlin",
+    callForm: "self-member-call",
+    files: KEYWORD_ARGUMENT_FIXTURES.kotlin.files,
+    use: { file: "Main.kt", line: 22, token: "amount" },
+    expected: { file: "Main.kt", line: 21, token: "amount" },
+    decoy: { file: "defs/Defs.kt", line: 4, token: "amount" },
+    decoyKind: "callable",
+  },
   {
     id: "kotlin/extension-receiver-call",
     language: "kotlin",

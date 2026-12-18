@@ -113,7 +113,14 @@ import { JAVA_UNICODE_ESCAPE_BLOOM_TOKEN } from "../util/bloom-filter.js";
 import { compareStrings } from "../util/strings.js";
 import { isJvmLanguage } from "../util/syntax-tree.js";
 import { referenceRulesFor } from "./name-lookup-policies/reference-rules.js";
-import type { NamedNodeReferenceCollection, ReferenceHooks } from "./name-resolution-types.js";
+import type {
+  NamedNodeReferenceCollection,
+  ReferenceHooks,
+  SameFileParameterLabel,
+  SameFileParameterLabelLookup,
+  SameFileParameterLabels,
+} from "./name-resolution-types.js";
+import { scopeNodesFor } from "./scope-nodes.js";
 
 const EXPORT_FROM_PATTERN = new RegExp(String.raw`\bexport\s+(?:type\s+)?\{([^}]*)\}\s*from\s*(["'])([^"']+)\2`, "gu");
 const NAMESPACE_EXPORT_PATTERN = new RegExp(
@@ -524,6 +531,43 @@ function matchesPhpFallbackDefinition(
 }
 
 const NO_IDENTIFIER_NODES: readonly SyntaxNodeLike[] = [];
+
+/** Check only the existing identifier candidates for this parameter's name, never the caller's lexical binding. */
+export async function collectSameFileParameterLabels(
+  index: ProjectIndex,
+  file: FileId,
+  parsed: ParsedFileContext,
+  definitionName: SyntaxNodeLike,
+  binding: Binding | undefined,
+  policy: SameFileParameterLabels,
+  lookup: SameFileParameterLabelLookup,
+  addReference: (range: Range) => void,
+  limitReached: () => boolean,
+): Promise<boolean> {
+  const reboundParameter = binding && policy.reboundParameter?.(binding);
+  const parameter = reboundParameter ?? definitionName;
+  const owner = policy.ownerOfParameter(parameter);
+  if (!owner) return false;
+  const isLabel = scopeNodesFor(parsed.sup.id).nonLexicalUse;
+  const name = parsed.sup.normalizeIdentifier(parameter.text);
+  let pending: Array<{ label: SyntaxNodeLike; call: SameFileParameterLabel }> | undefined;
+  visitNamedNodeSpellings(index, file, parsed, name, undefined, (label) => {
+    if (!isLabel?.(label)) return;
+    const call = policy.callAt(label, parsed);
+    if (call?.couldName(owner)) (pending ??= []).push({ label, call });
+  });
+  let unproven = false;
+  for (const { label, call } of pending ?? []) {
+    if (limitReached()) break;
+    const target = await call.select(lookup);
+    if (target === null) unproven = true;
+    if (target?.startIndex !== parameter.startIndex) continue;
+    addReference(toRange(label));
+    // The scope occurrences for a reassignment omit the parameter declaration.
+    if (reboundParameter) unproven = true;
+  }
+  return unproven;
+}
 
 /** Build a repeated lookup's table during its candidate walk, without another pass over the requested bucket. */
 function visitNamedNodeSpellings(
