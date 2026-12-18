@@ -74,7 +74,7 @@ type PreflightState = {
   projects: string[];
 };
 
-class McpRootScopeError extends Error {
+export class McpRootScopeError extends Error {
   constructor(
     readonly code: RootScopeCode,
     message: string,

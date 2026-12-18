@@ -22,7 +22,9 @@ codegraph mcp serve --root . --stdio
 
 ### Select multiple repositories
 
-Before loading project configuration or starting analysis, MCP checks non-Git roots for independent Git repositories. Multiple repositories require a selected `--root` or an explicit workspace:
+Before loading project configuration or starting analysis, `codegraph mcp serve` checks non-Git roots for independent Git repositories and requires a project selection when scope cannot be established. An unscoped stdio or HTTP server still initializes and lists the usual tools, but every tool call returns the scope error logged at startup. It does not start an owner, watcher, or index, and writes no project cache.
+
+Restart with `--root <project>` to select one project, `--workspace <config>` to select multiple projects over stdio, or `--allow-parent-root` to explicitly allow whole-root indexing. For example, to serve multiple repositories:
 
 ```bash
 codegraph mcp serve --root /path/to/workspace --workspace workspace.json

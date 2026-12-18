@@ -1,11 +1,12 @@
-import type { CodegraphMcpWarmupMode } from "../mcp/server.js";
+import type { CodegraphMcpHttpServerInfo, CodegraphMcpWarmupMode } from "../mcp/server.js";
 import { MAX_MCP_INDEX_WAIT_MS } from "../mcp/runtime-limits.js";
 import { MCP_HELP_TEXT } from "./help.js";
 import { parseOptionalBoundedIntegerOption } from "./options.js";
 import type { BuildOptions } from "../indexer/types.js";
-import { assertMcpRootScope } from "../mcp/root-preflight.js";
+import { readMcpLifecycleHealthToken } from "../mcp/lifecycle-health.js";
+import { assertMcpRootScope, McpRootScopeError } from "../mcp/root-preflight.js";
 import { serveWorkspaceMcp } from "../mcp/workspace.js";
-import { serveSharedStdioMcp } from "../mcp/shared-stdio.js";
+import { serveSharedStdioMcp, serveUnscopedStdioMcp } from "../mcp/shared-stdio.js";
 import {
   exitWithError,
   type CliOptionContext,
@@ -70,8 +71,34 @@ export async function handleMcpServeCommand(context: McpServeCommandContext): Pr
     context.writeStderrLine("--workspace uses stdio and selected repository owners; omit --port and --artifact.");
     context.exit(2);
   }
+  const httpOptions =
+    port === undefined
+      ? undefined
+      : {
+          port,
+          ...(host !== undefined ? { host } : {}),
+          onHttpListen: ({ url }: CodegraphMcpHttpServerInfo) => {
+            context.writeStderrLine(`Codegraph MCP HTTP server listening at ${url}`);
+          },
+        };
   if (workspace === undefined) {
-    await assertMcpRootScope(context.root, { allowParentRoot: context.hasFlag("--allow-parent-root") });
+    try {
+      await assertMcpRootScope(context.root, { allowParentRoot: context.hasFlag("--allow-parent-root") });
+    } catch (error) {
+      if (!(error instanceof McpRootScopeError)) throw error;
+      // The private HTTP child of `server start` must fail rather than register an unscoped server.
+      if (httpOptions && readMcpLifecycleHealthToken()) throw error;
+
+      context.writeStderrLine(error.message);
+      if (httpOptions) {
+        // Keep the HTTP server and index implementation out of stdio bridges.
+        const { serveUnscopedHttpMcp } = await import("../mcp/http-transport.js");
+        await serveUnscopedHttpMcp({ root: context.root, ...httpOptions }, error.message);
+      } else {
+        await serveUnscopedStdioMcp(error.message, idleTimeoutMs);
+      }
+      return;
+    }
   }
   const buildOptions =
     workspace === undefined && context.projectBuildOptions
@@ -104,7 +131,7 @@ export async function handleMcpServeCommand(context: McpServeCommandContext): Pr
     });
     return;
   }
-  if (port === undefined) {
+  if (httpOptions === undefined) {
     await serveSharedStdioMcp({
       ...ownerOptions,
       ...(idleTimeoutMs !== undefined ? { idleTimeoutMs } : {}),
@@ -115,12 +142,8 @@ export async function handleMcpServeCommand(context: McpServeCommandContext): Pr
   const { serveCodegraphMcp } = await import("../mcp/server.js");
   await serveCodegraphMcp({
     ...ownerOptions,
-    port,
-    ...(host !== undefined ? { host } : {}),
+    ...httpOptions,
     ...(buildOptions !== undefined ? { buildOptions } : {}),
-    onHttpListen: (info) => {
-      context.writeStderrLine(`Codegraph MCP HTTP server listening at ${info.url}`);
-    },
   });
 }
 

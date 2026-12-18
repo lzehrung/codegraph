@@ -455,6 +455,7 @@ Ownership:
   Disconnecting stdio closes only that bridge. An inactive automatic owner exits after 30 minutes.
   Different configuration, security options or runtime code require explicit server stop and reconnect, not duplicate indexes.
   Non-Git roots containing multiple independent repositories require --workspace or a selected --root before analysis starts.
+  If root preflight rejects scope, mcp serve stays connected and lists its tools, but tool calls return the scope error.
   Workspace search/workspace_symbols fan out to at most two projects per call; other tools require project or qualified handles.
   Preflight bounds discovery, not project index size; scope-unknown errors never mean a complete partial index.
 
