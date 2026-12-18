@@ -9,6 +9,35 @@ GitHub Releases remain the certified publish record. This file summarizes every 
 
 ## [Unreleased]
 
+## [3.8.0] - 2026-12-18
+
+### Fixed
+
+- Remove false `uses` edges from C and C++ declaration names to imported functions and types. Keep edges to imported variables and macros.
+- Recover correct navigation and graph results after an interrupted disk cache update or a failed module-row write. Do not use older Python graph snapshots that lack proof of bindings to ignored files. If a non-strict update reuses bindings from before a scope manifest changed without a new file signature, defer the snapshot so the next build checks those bindings. If both the manifest and snapshot are lost, the next project build extracts the files again instead of using the cached rows.
+- Report incomplete C++ references for unproven namespace qualifiers, types named through a block using-directive, and members named through a class-scope using-declaration. Rename previews for those targets are unsafe. A local class no longer supplies qualified member targets outside its scope.
+- C++ `previewRename` no longer reports a type rename as safe when it cannot place a qualifier that names the type: a nested type between two qualifiers (`Inner` in `N::Outer::Inner::member`), or a namespace type used in a function when another function in the file or an included header declares a local type of the same name. `findReferences` is `partial` and `previewRename` is unsafe for those files, and the proven sites stay in the preview. A qualifier that lookup places on another type stays out: a decoy class or namespace that declares its own member of the same name, a type or template parameter that the use sees, and a qualified call that lands in a class with another path. Unrelated types, unique namespace types, and C answers are unchanged.
+- Fix go-to-definition in Go that did not end, or used memory until the process stopped, at a local or parameter named like the package of its own type (`var bytes bytes.Buffer`, `func(bug bug.Bug)`) and at member uses through it. Such a site now reports `not_found`. References that such a use may name report partial coverage, so a rename preview through it is unsafe.
+- Report partial reference coverage when a Java, Kotlin, TypeScript, or TSX method shares a name with a method in its inheritance chain. This includes named and anonymous implementations and methods inherited to implement an interface. A rename preview is unsafe when it cannot edit all related declarations.
+- Python, Kotlin, PHP, and Swift named argument labels no longer read same-named caller locals or imports; proven recursive labels and same-file Kotlin constructor, annotation, and data-class `copy` labels keep their parameter references. Rename previews are unsafe for unproven Kotlin parameter labels or when a Python reassignment would leave the original parameter name unchanged. Java annotation element names and C# named arguments and initializer designators no longer create graph uses of unrelated imports or aliases. SCSS rename previews are unsafe when parser recovery cannot prove a local read at a named argument.
+- Fix cache reuse when a file and its governing manifest use a different letter case for the same directory.
+- A query-index or raw-query worker pool that a stopped batch or a cancelled query destroyed no longer ends the process when a worker result arrives after the destroy. The two pools now handle that late result as the native worker pool does.
+- In Git updates, check untracked files with mapped extensions again when they become symbolic links, so ignored, missing, or out-of-project targets do not remain in the index.
+- Go to definition on the name of a Python function, method, or class opens that declaration, with or without decorators. A local or parameter with the same name still resolves inside the body. Imports of public module functions and classes no longer resolve to a local or method with the same name.
+- Python `goToDefinition` and `findReferences` now recognize loop, comprehension, starred and list targets, including names nested inside tuple targets. Comprehensions bind their own loop variables, but evaluate the first iterable and bind assignment expressions outside that scope; `global` and `nonlocal` still assign the outer name. Rebinding a variable or parameter keeps its reads and writes in one reference group, including module and class-body rebindings, `del`, proven imports, and proven recursive keyword labels; unproven uses still make rename unsafe. Module attributes, `from` imports, star imports and `__all__` reach module-level declarations rather than function locals or class members, and module path segments do not count as loop variable references.
+- Python references and rename previews keep PEP 695 type parameters in generic headers and aliases separate from same-named locals. A file that could not be parsed no longer makes reference coverage partial just because it mentions an unrelated name imported by a module that also forwards the target.
+
+### Documentation
+
+- The language parity notes state five more conservative limits: a JVM member call on a foreign receiver beside a twice-declared package name, a member that both a parent class and an implemented interface declare, a PHP static call through a classmap-only class, and two C++ named-module import forms.
+
+### Internal
+
+- CI and release jobs pull their Node container images from the Docker Hub mirror on Google Container Registry, with the same pinned digest, because hosted runners failed anonymous Docker Hub pulls.
+- Contributor guidance runs the full `npm run check:pr` gate once per change on the final rebased head, measures performance once, runs one `codegraph-pre-merge` review per change, and verifies fix rounds from the reviewer's repros and the answer ledger instead of a new review.
+- Pin a bounded CPython standard-library corpus and add `npm run answers:ledger` to classify changed snapshot answers with isolated queries and a Python scope oracle.
+- Share a typed path context across index builds and file listings without changing path spelling or lookup keys.
+
 ## [3.7.0] - 2026-12-15
 
 ### Fixed
@@ -1201,7 +1230,8 @@ GitHub Releases remain the certified publish record. This file summarizes every 
 
 See the [GitHub Releases](https://github.com/lzehrung/codegraph/releases) page for certified package versions, native package counterparts, checksums, and standalone preview assets.
 
-[Unreleased]: https://github.com/lzehrung/codegraph/compare/v3.7.0...HEAD
+[Unreleased]: https://github.com/lzehrung/codegraph/compare/v3.8.0...HEAD
+[3.8.0]: https://github.com/lzehrung/codegraph/releases/tag/v3.8.0
 [3.7.0]: https://github.com/lzehrung/codegraph/releases/tag/v3.7.0
 [3.6.1]: https://github.com/lzehrung/codegraph/releases/tag/v3.6.1
 [3.6.0]: https://github.com/lzehrung/codegraph/releases/tag/v3.6.0
