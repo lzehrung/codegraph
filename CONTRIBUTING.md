@@ -45,7 +45,15 @@ The script pushes with a lease, requires complete green CI on the exact pushed h
 `release.yml` to be idle, and pins the squash merge to that SHA. If a merge conflict requires another
 rebase, the new head needs its own gate and CI. Use `--help` for the polling deadlines, `--dry-run` to
 print the plan without writes or network, or `--who-holds` to inspect the lock's holder record. A dead
-holder is reported, never replaced automatically.
+holder is reported, never replaced automatically. A lock file with no holder record (for example one
+created by `flock`) is reported as belonging to another lock tool and is never taken.
+
+Run every other heavy local job (builds, test suites, reviews, benchmarks) under the same lock with
+`npm run heavy -- <command> [args...]` (or `node scripts/maintainer/heavy-lock.mjs -- <command> [args...]`),
+passing the same `--lock` or `CODEGRAPH_MERGE_LOCK` that `merge:pr` uses. It waits for the lock
+(`--wait-seconds`, default 14400), passes stdio and the exit code through, forwards `SIGINT`/`SIGTERM`
+to the command, and always releases the lock. Do not use `flock` on the same path: the two
+protocols cannot exclude each other. `npm run heavy -- --who-holds` reports the holder.
 
 ## Inline language checks
 

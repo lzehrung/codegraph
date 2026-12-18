@@ -17,6 +17,20 @@ function isAlive(pid) {
   }
 }
 
+// A lock file without a holder record belongs to another tool (flock leaves an empty file).
+function parseHolder(source, file) {
+  let holder;
+  try {
+    holder = JSON.parse(source);
+  } catch {
+    holder = undefined;
+  }
+  if (holder && typeof holder === "object" && !Array.isArray(holder)) return holder;
+  throw new Error(
+    `${file} exists without a Codegraph holder record (another lock tool, such as flock, may use it); use a different --lock path or remove it after checking that nothing holds it.`,
+  );
+}
+
 export function inspectLock(lock) {
   for (const file of [`${lock}.holder.json`, lock]) {
     let source;
@@ -26,10 +40,17 @@ export function inspectLock(lock) {
       if (error.code === "ENOENT") continue;
       throw error;
     }
-    const holder = JSON.parse(source);
+    const holder = parseHolder(source, file);
     return { state: describeHolder(holder, os.hostname(), isAlive), holder };
   }
   return { state: "free" };
+}
+
+// Prints the holder as JSON and returns the exit code for --who-holds (1 for a stale holder).
+export function reportLock(lock, write = console.log) {
+  const holder = inspectLock(lock);
+  write(JSON.stringify({ lock, ...holder }, null, 2));
+  return holder.state === "stale" ? 1 : 0;
 }
 
 function tryLock(lock) {
@@ -119,6 +140,30 @@ function stopChild(child) {
   } catch (error) {
     if (error.code !== "ESRCH") child.kill("SIGKILL");
   }
+}
+
+// Runs a command with the caller's stdio and resolves with its exit status or terminating signal.
+// An abort forwards the abort reason's `signal` (default SIGTERM) and waits for the child to exit.
+export function runPassthrough(command, args, { signal, env }) {
+  signal.throwIfAborted();
+  const [executable, argv] = invocation(command, args, env);
+  return new Promise((resolve, reject) => {
+    const child = spawn(executable, argv, { env, windowsHide: true, stdio: "inherit" });
+    const abort = () => {
+      if (process.platform === "win32") stopChild(child);
+      else child.kill(signal.reason?.signal ?? "SIGTERM");
+    };
+    signal.addEventListener("abort", abort, { once: true });
+    child.once("error", (error) => {
+      signal.removeEventListener("abort", abort);
+      reject(error);
+    });
+    child.once("close", (status, terminatedBy) => {
+      signal.removeEventListener("abort", abort);
+      if (signal.aborted) reject(signal.reason);
+      else resolve({ status, signal: terminatedBy });
+    });
+  });
 }
 
 export async function runCommand(command, args, { cwd, signal, env, log }) {
