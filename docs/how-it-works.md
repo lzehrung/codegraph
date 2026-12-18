@@ -96,7 +96,7 @@ An unresolved import slot may require verifying every occurrence of the requeste
 
 Query-time syntax uses two per-index least-recently-used caches:
 
-- Compact source, native columns, query facts, and byte-offset maps have a 4 GiB estimated budget.
+- Compact source, native columns, and byte-offset maps have a 4 GiB estimated budget.
 - Projected tree views, scope indexes, and identifier-spelling tables share a 2 GiB estimated budget. Eviction drops spelling tables first, then tree views with their scope indexes; retained compact data can reconstruct a view without another native parse.
   After a budget-pressure view eviction, the index admits no new spelling tables (a new index resets this), and it also skips a table when the first walk's size bound exceeds the remaining budget.
 - At most 32,768 syntax entries are retained. Concurrent requests share an in-flight parse. A refresh of a `createAgentSession()`, MCP, or `createCodeReviewSession()` session hands the new index the compact data and source fingerprints of files whose path, language, and content signature are unchanged and whose source was proven to be the indexed content (a build-time tree, or a read whose Git blob, of uniformly CRLF text when converted, or strict SHA-1 matches the index signature), and their scope indexes, with the trees that hold them, while their imports (after star expansion and C# global usings) are unchanged too; other incremental indexes start with fresh query caches.

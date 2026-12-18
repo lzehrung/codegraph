@@ -5,7 +5,7 @@ import { isMissingPathError } from "../util/errors.js";
 import { fileIdentityKey } from "../util/paths.js";
 import { logWithLevel, type LogLevel } from "../logging.js";
 import { detectSFCFramework } from "../languages/sfc.js";
-import type { NativeMatch, NativeSyntaxTree } from "../native/contracts.js";
+import type { NativeSyntaxTree } from "../native/contracts.js";
 import { ProjectedSyntaxTree } from "../native/projected-tree.js";
 import type { ByteToStringIndexMap } from "../native/byte-index.js";
 import type { SyntaxNodeLike, SyntaxTreeLike } from "../languages/types.js";
@@ -68,6 +68,10 @@ export function retainedParsedCache(
     if (!oldest) break;
     parsedMap.delete(oldest);
   }
+  // Indexing and file-edge collection are done. Queries need the tree, not the extraction captures.
+  for (const parsed of parsedMap.values()) {
+    if (parsed.nativeQueries) delete parsed.nativeQueries;
+  }
   return parsedMap;
 }
 
@@ -86,7 +90,6 @@ type CompactSyntaxContext = {
   sup: ParsedFileContext["sup"];
   columns: NativeSyntaxTree;
   byteIndexMap: ByteToStringIndexMap;
-  nativeQueries: ParsedFileContext["nativeQueries"];
   embeddedBlocks: ParsedFileContext["embeddedBlocks"];
   bytes: number;
   nativeBufferBytes: number;
@@ -511,34 +514,12 @@ function nativeColumnHeapBytes(columns: NativeSyntaxTree): number {
   return bytes;
 }
 
-function nativeMatchBytes(matches: readonly NativeMatch[]): number {
-  let bytes = 0;
-  for (const match of matches) {
-    bytes += 64;
-    for (const capture of match.captures) {
-      bytes += 128 + stringBytes(capture.name) + stringBytes(capture.text) + stringBytes(capture.nodeType);
-    }
-  }
-  return bytes;
-}
-
-function nativeQueryBytes(parsed: ParsedFileContext): number {
-  const results = parsed.nativeQueries;
-  if (!results) return 0;
-  return (
-    nativeMatchBytes(results.imports) +
-    nativeMatchBytes(results.exports) +
-    nativeMatchBytes(results.locals) +
-    nativeMatchBytes(results.importBindings)
-  );
-}
-
 function compactContextFor(parsed: ParsedFileContext): CompactSyntaxContext | undefined {
   if (!(parsed.tree instanceof ProjectedSyntaxTree)) return undefined;
   const sourceBytes = stringBytes(parsed.source);
   const nativeBufferBytes = nativeColumnBufferBytes(parsed.tree.columns);
   const positionMapBytes = byteIndexMapBytes(parsed.tree.byteIndexMap);
-  let compactHeapBytes = nativeColumnHeapBytes(parsed.tree.columns) + nativeQueryBytes(parsed) + 128;
+  let compactHeapBytes = nativeColumnHeapBytes(parsed.tree.columns) + 128;
   if (parsed.embeddedBlocks) {
     for (const block of parsed.embeddedBlocks) compactHeapBytes += 160 + stringBytes(block.source);
   }
@@ -547,7 +528,6 @@ function compactContextFor(parsed: ParsedFileContext): CompactSyntaxContext | un
     sup: parsed.sup,
     columns: parsed.tree.columns,
     byteIndexMap: parsed.tree.byteIndexMap,
-    nativeQueries: parsed.nativeQueries,
     embeddedBlocks: parsed.embeddedBlocks,
     bytes: sourceBytes + nativeBufferBytes + positionMapBytes + compactHeapBytes,
     nativeBufferBytes,
@@ -686,7 +666,6 @@ function retainCompactContext(cache: QuerySyntaxCache, entry: CachedParsedContex
     entry.compact.columns === tree.columns &&
     entry.compact.byteIndexMap === tree.byteIndexMap &&
     entry.compact.source === parsed.source &&
-    entry.compact.nativeQueries === parsed.nativeQueries &&
     entry.compact.embeddedBlocks === parsed.embeddedBlocks
   ) {
     return;
@@ -754,7 +733,6 @@ function parsedContextFromCompact(compact: CompactSyntaxContext): ParsedFileCont
     tree: new ProjectedSyntaxTree(compact.source, compact.columns, compact.byteIndexMap),
     sup: compact.sup,
   };
-  if (compact.nativeQueries !== undefined) parsed.nativeQueries = compact.nativeQueries;
   if (compact.embeddedBlocks) parsed.embeddedBlocks = compact.embeddedBlocks;
   return parsed;
 }
