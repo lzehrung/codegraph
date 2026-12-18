@@ -42,7 +42,9 @@ Results are not universal latency claims; compare the same root, revision, query
 
 ## Paired source-family performance
 
-[`paired.md`](./paired.md) documents `npm run bench:paired`: eight operations in separate processes, alternating base/head order, pinned thread limits, and a noise-aware regression verdict. The pinned real-project manifest covers each source-language family and reuses the accuracy corpus pins where available.
+[`paired.md`](./paired.md) documents `npm run bench:paired`: nine operations in separate processes, alternating base/head order, pinned thread limits, and a noise-aware regression verdict. The pinned real-project manifest covers each source-language family and reuses the accuracy corpus pins where available.
+
+[`answer-ledger.md`](./answer-ledger.md) documents `npm run answers:ledger`, which checks changed snapshot targets with `goToDefinition`, `findReferences`, and `previewRename`.
 
 ## Fixture test matrix
 
