@@ -5,15 +5,15 @@ file app/commented.py language=python identifiers=0 declarations=0 syntax=availa
 file app/main.py language=python identifiers=19 declarations=3 syntax=available
 file pkg_ns/submod/helper.py language=python identifiers=1 declarations=1 syntax=available
 file pkg_ns/submod/util.py language=python identifiers=1 declarations=1 syntax=available
-goto app/main.py:1:13 "submod" -> not_found "No matching local or imported definition"
+goto app/main.py:1:13 "submod" -> not_found "A selector or argument label does not name a lexical value"
 goto app/main.py:1:27 "util" -> ok pkg_ns/submod/util.py:1:5-1:12 function "do_work" via={"exportedName":"util"} prov={"backend":"native","confidence":"medium","resolution":"namespace"}
-goto app/main.py:1:6 "pkg_ns" -> not_found "No matching local or imported definition"
+goto app/main.py:1:6 "pkg_ns" -> not_found "A selector or argument label does not name a lexical value"
 goto app/main.py:2:15 "submod" -> not_found "No matching local or imported definition"
 goto app/main.py:2:22 "util" -> ok pkg_ns/submod/util.py:1:5-1:12 function "do_work" via={"exportedName":"util"} prov={"backend":"native","confidence":"medium","resolution":"namespace"}
 goto app/main.py:2:30 "u" -> ok pkg_ns/submod/util.py:1:5-1:12 function "do_work" via={"exportedName":"u"} prov={"backend":"native","confidence":"medium","resolution":"namespace"}
 goto app/main.py:2:8 "pkg_ns" -> not_found "No matching local or imported definition"
 goto app/main.py:3:20 "submod" -> not_found "No matching local or imported definition"
-goto app/main.py:3:6 "pkg_ns" -> not_found "No matching local or imported definition"
+goto app/main.py:3:6 "pkg_ns" -> not_found "A selector or argument label does not name a lexical value"
 goto app/main.py:5:1 "val" -> ok app/main.py:5:1-5:4 variable "val" prov={"backend":"native","confidence":"high","resolution":"exact"}
 goto app/main.py:5:12 "do_work" -> ok pkg_ns/submod/util.py:1:5-1:12 function "do_work" via={"exportedName":"do_work"} prov={"backend":"native","confidence":"medium","resolution":"member-access"}
 goto app/main.py:5:7 "util" -> ok pkg_ns/submod/util.py:1:5-1:12 function "do_work" via={"exportedName":"util"} prov={"backend":"native","confidence":"medium","resolution":"namespace"}

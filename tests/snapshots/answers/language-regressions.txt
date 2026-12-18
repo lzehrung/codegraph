@@ -39,7 +39,7 @@ goto python/match_bindings.py:5:14 "v" -> ok python/match_bindings.py:5:14-5:15 
 goto python/match_bindings.py:5:19 "w" -> ok python/match_bindings.py:5:19-5:20 variable "w" prov={"backend":"native","confidence":"high","resolution":"exact"}
 goto python/match_bindings.py:6:20 "w" -> ok python/match_bindings.py:5:19-5:20 variable "w" prov={"backend":"native","confidence":"high","resolution":"exact"}
 goto python/stub_consumer.py:1:19 "stub_function" -> ok python/stubs.pyi:5:5-5:18 function "stub_function" via={"exportedName":"stub_function","importedFrom":"python/stubs.pyi"} prov={"backend":"native","confidence":"high","resolution":"import"}
-goto python/stub_consumer.py:1:6 "stubs" -> not_found "No matching local or imported definition"
+goto python/stub_consumer.py:1:6 "stubs" -> not_found "A selector or argument label does not name a lexical value"
 goto python/stub_consumer.py:4:1 "result" -> ok python/stub_consumer.py:4:1-4:7 variable "result" prov={"backend":"native","confidence":"high","resolution":"exact"}
 goto python/stub_consumer.py:4:10 "stub_function" -> ok python/stubs.pyi:5:5-5:18 function "stub_function" via={"exportedName":"stub_function","importedFrom":"python/stubs.pyi"} prov={"backend":"native","confidence":"high","resolution":"import"}
 goto python/stubs.pyi:1:7 "StubType" -> ok python/stubs.pyi:1:7-1:15 class "StubType" prov={"backend":"native","confidence":"high","resolution":"exact"}

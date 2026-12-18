@@ -271,10 +271,11 @@ export function getCachedScope(
 ): ScopeIndex {
   // One builder for the shared scope cache: it reuses the module's indexed callables.
   const scopeIndex = getOrBuildScopeIndex(index, fileId, parsedCtx.source, parsedCtx.sup, moduleIndex, parsedCtx.tree);
-  if (filteredScopeOccurrences.has(scopeIndex)) return scopeIndex;
-  filteredScopeOccurrences.add(scopeIndex);
   // Where names live in roles, a scope occurrence names only a binding of its own role.
   const roleScopedNames = !!MEMBER_LOOKUP_POLICIES[parsedCtx.sup.id]?.roleQualifiedImports;
+  if (!roleScopedNames && !parsedCtx.sup.supportsExportFromReferences) return scopeIndex;
+  if (filteredScopeOccurrences.has(scopeIndex)) return scopeIndex;
+  filteredScopeOccurrences.add(scopeIndex);
   const keepOccurrence = (binding: Binding, occurrence: Range): boolean => {
     if (exportFromIdentifier(index, fileId, occurrence, parsedCtx)?.isExportFrom) return false;
     if (!roleScopedNames || !binding.def || occurrence.start.index === binding.def.start.index) return true;
@@ -556,14 +557,16 @@ export async function collectSameFileParameterLabels(
     const call = policy.callAt(label, parsed);
     if (call?.couldName(owner)) (pending ??= []).push({ label, call });
   });
-  let unproven = false;
+  // A merged rebinding exposes a rename through the later declaration. This same-file search cannot
+  // prove all callers' keyword arguments, so even a proven recursive label does not make it safe.
+  let unproven = reboundParameter !== undefined && binding?.kind === "param";
   for (const { label, call } of pending ?? []) {
     if (limitReached()) break;
     const target = await call.select(lookup);
     if (target === null) unproven = true;
     if (target?.startIndex !== parameter.startIndex) continue;
     addReference(toRange(label));
-    // The scope occurrences for a reassignment omit the parameter declaration.
+    // An unmerged reassignment's scope occurrences can omit the formal declaration.
     if (reboundParameter) unproven = true;
   }
   return unproven;
@@ -1943,7 +1946,16 @@ export function getCachedReferenceCandidateFiles(
     for (const file of exportingFileIds) {
       const moduleIndex = index.byFile.get(fileIdentityKey(file));
       if (!moduleIndex || fileIdentityKey(file) === definitionKey) continue;
-      for (const name of moduleExportProbeNames(index, moduleIndex, exportedNames)) names.add(name);
+      for (const name of moduleExportProbeNames(index, moduleIndex, exportedNames)) {
+        if (rules.unprojectableExportProbes === "reachable" && !names.has(name)) {
+          // A module that forwards the target can also forward unrelated names. Probe unresolved names
+          // conservatively, but do not let a proven unrelated import make a degraded file a candidate.
+          const hit = resolveExport(index, file, name, { allowLocalFallback: false });
+          if (hit?.kind === "resolved" && !sameDef(hit.def, def, index.languageExtensions)) continue;
+          if (hit?.kind === "namespace" && !exportingFiles.has(fileIdentityKey(hit.file))) continue;
+        }
+        names.add(name);
+      }
     }
     const modules = referenceModuleTable(index);
     for (const entry of unprojectable) {

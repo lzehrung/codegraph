@@ -237,8 +237,6 @@ symbol py-module-binding-call/main.py::use@8:5 -[uses]-> py-module-binding-call/
 symbol py-shadowed-scope/class_scope.py::run@4:9 -[member_of]-> py-shadowed-scope/class_scope.py::Box@1:7
 symbol py-shadowed-scope/module_scope.py::run@4:5 -[calls]-> py-shadowed-scope/module_scope.py::helper@1:1 site=5:12
 symbol py-star-import-blocked/main.py::Thing@import -[Thing]-> py-star-import-blocked/published.py::Thing@1:7
-symbol py-star-import-blocked/main.py::hit@import -[hit]-> py-star-import-blocked/published.py::hit@2:9
-symbol py-star-import-blocked/main.py::run@5:5 -[uses]-> py-star-import-blocked/published.py::hit@2:9
 symbol py-star-import-blocked/published.py::hit@2:9 -[member_of]-> py-star-import-blocked/published.py::Thing@1:7
 symbol rust-macro-calls/src/lib.rs::run@11:8 -[calls]-> rust-macro-calls/src/lib.rs::greet@7:8 site=12:19
 symbol rust-macro-comment-separators/src/lib.rs::bump@4:23 -[member_of]-> rust-macro-comment-separators/src/lib.rs::Counter@3:12

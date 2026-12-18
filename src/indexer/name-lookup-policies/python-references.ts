@@ -28,6 +28,7 @@ export const pythonReferenceHooks: ReferenceHooks = {
   sameFileParameterLabels: {
     ownerOfParameter: pythonKeywordParameterOwner,
     reboundParameter(binding) {
+      if (binding.kind === "param" && binding.mergedDeclarations) return binding.node;
       const earlier = binding.earlierSameScope;
       if (binding.kind === "local" && earlier?.kind === "param") return earlier.node;
     },
@@ -72,4 +73,5 @@ export const pythonReferenceHooks: ReferenceHooks = {
       }
     },
   },
+  unprojectableExportProbes: "reachable",
 };

@@ -57,7 +57,7 @@ import {
   type SymbolDef,
   SymbolKind,
 } from "./types.js";
-import { importNamePolicyFor } from "./name-lookup-policies/imports.js";
+import { importNamePolicyFor, isModuleNameCandidate } from "./name-lookup-policies/imports.js";
 import { selectFunctionOverloadByArity } from "./name-lookup-policies/jvm-imports.js";
 import { IMPORT_RESOLUTION_ROWS } from "./import-resolution-tables.js";
 import { isJvmLanguage } from "../util/syntax-tree.js";
@@ -590,6 +590,7 @@ export function resolveExport(
     for (const target of names.localExports.get(canonicalName) ?? []) {
       if (
         matchesOptions(target, namespace) &&
+        isModuleNameCandidate(target, languageId) &&
         // Nested types resolve through their owner, not as bare namespace names.
         (!filtersUseNamespace ||
           (!target.isMember &&
@@ -714,6 +715,9 @@ export function resolveExport(
       allowCurrentLocalFallback && (filtersUseNamespace || !shouldSkipVisibilityLocalFallback(index, moduleEntry));
     if (canUseLocalFallback) {
       for (const local of names.locals.get(canonicalName) ?? []) {
+        // A declaration inside a function, lambda or comprehension is no name of the module, nor is a class member
+        // where the language says so.
+        if (!isModuleNameCandidate(local, languageId)) continue;
         if (
           filtersUseNamespace &&
           (local.isMember ||

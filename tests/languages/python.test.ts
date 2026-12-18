@@ -30,7 +30,12 @@ import {
   PYTHON_DECORATED_EXPORT_SOURCES,
   PYTHON_DECORATED_SOURCES,
 } from "../helpers/python-decorated-definition-fixture.js";
-import { expectPythonModuleExports, PYTHON_MODULE_EXPORT_SOURCES } from "../helpers/python-module-export-fixture.js";
+import {
+  expectPythonModuleExports,
+  PYTHON_MODULE_EXPORT_SOURCES,
+  PYTHON_MODULE_REBIND_SOURCES,
+  pythonModuleRebindSites,
+} from "../helpers/python-module-export-fixture.js";
 import { previewRenameInSnapshot } from "../../src/agent/rename-preview.js";
 import { snapshotOf } from "../helpers/warm-builds.js";
 import {
@@ -177,6 +182,16 @@ it("imports Python module declarations instead of same-named nested bindings", a
   });
   await withBatch3Fixture("cg-python-module-exports-", PYTHON_MODULE_EXPORT_SOURCES, async (fixture) => {
     await expectPythonModuleExports(fixture, await buildProjectIndex(fixture.root, { cache: "off" }));
+  });
+});
+
+it("keeps a module rebinding linked to explicit global writes and imported uses", async () => {
+  const { declaration, loop, globalWrite, importedRead, sites } = pythonModuleRebindSites();
+  await withBatch3Fixture("cg-python-module-rebind-language-", PYTHON_MODULE_REBIND_SOURCES, async (fixture) => {
+    const index = await buildProjectIndex(fixture.root, { cache: "off" });
+    await expectGoto(fixture, index, globalWrite, loop);
+    await expectGoto(fixture, index, importedRead, declaration);
+    await expectReferences(fixture, index, loop, sites, "complete");
   });
 });
 

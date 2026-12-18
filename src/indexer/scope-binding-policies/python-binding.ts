@@ -1,3 +1,6 @@
+import type { SyntaxNodeLike } from "../../languages/types.js";
+import { PYTHON_COMPREHENSION_TYPES } from "../../util/python-comprehension.js";
+import { pythonScopeDirective } from "../../util/python-targets.js";
 import type { ImportBinding } from "../import-types.js";
 import type { Binding, ScopeBindingRules } from "../scope-types.js";
 
@@ -44,3 +47,28 @@ export const effectivePythonModuleScopeBinding: NonNullable<ScopeBindingRules["e
   if (effective?.kind === "explicit") return importSource ?? null;
   return null;
 };
+
+export const pythonGlobalDirectiveBody: NonNullable<ScopeBindingRules["moduleNameDirectiveBody"]> = (scope, name) => {
+  if (scope.node.type !== "function_definition") return undefined;
+  const body = scope.node.childForFieldName("body");
+  if (body && pythonScopeDirective(body, name)?.parent?.type === "global_statement") return body;
+};
+
+/** An unaliased import binds its first segment; a `from` module specifier does not bind any of its names. */
+export function pythonNonBindingImportPathName(name: SyntaxNodeLike): boolean {
+  const dotted = name.parent;
+  if (dotted?.type !== "dotted_name") return false;
+  const parent = dotted.parent;
+  if (parent?.type === "import_statement") return name.startIndex !== dotted.startIndex;
+  const moduleName = parent?.type === "relative_import" ? parent : dotted;
+  const statement = moduleName.parent;
+  return (
+    statement?.type === "import_from_statement" &&
+    statement.childForFieldName("module_name")?.startIndex === moduleName.startIndex
+  );
+}
+
+/** An assignment expression (`(name := value)`) binds in the function around a comprehension, not in the comprehension. */
+export function pythonWalrusDeclarationOutsideComprehension(name: SyntaxNodeLike, scope: SyntaxNodeLike): boolean {
+  return name.parent?.type === "named_expression" && PYTHON_COMPREHENSION_TYPES.includes(scope.type);
+}

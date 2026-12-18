@@ -569,6 +569,7 @@ function hasValidCallableSymbol(value: unknown): boolean {
     jvmStaticMember?: unknown;
     swiftExtensionOwner?: unknown;
     typeParameter?: unknown;
+    functionScoped?: unknown;
     csharpGenericArity?: unknown;
   };
   const callableValid =
@@ -586,7 +587,8 @@ function hasValidCallableSymbol(value: unknown): boolean {
       (typeof symbol.csharpGenericArity === "number" &&
         Number.isSafeInteger(symbol.csharpGenericArity) &&
         symbol.csharpGenericArity > 0)) &&
-    (symbol.typeParameter === undefined || typeof symbol.typeParameter === "boolean")
+    (symbol.typeParameter === undefined || typeof symbol.typeParameter === "boolean") &&
+    (symbol.functionScoped === undefined || typeof symbol.functionScoped === "boolean")
   );
 }
 

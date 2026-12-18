@@ -1,0 +1,1 @@
+Index the names of a Python loop, comprehension or nested target list as locals, so each is a symbol that a handle and a rename can name.

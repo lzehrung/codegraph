@@ -1,0 +1,1 @@
+Python declaration hooks leave a loop, starred or list target of a name a global or nonlocal statement lists undeclared, and the locals query keeps no symbol for it.

@@ -52,6 +52,12 @@ function pythonModuleLookupUsesRuntimeBindings(scope: Scope | undefined, node: S
   return false;
 }
 
+/** The ordered declarations of a single variable in the module namespace. */
+export function reboundModuleVariable(index: ScopeIndex, name: string): Binding | undefined {
+  const binding = index.allScopes[0]?.map.get(name);
+  if (binding?.kind === "local" && binding.earlierSameScope?.occurrences === binding.occurrences) return binding;
+}
+
 export function findClosestScopeBinding(
   scopeIndex: ScopeIndex,
   bindingName: string,
@@ -84,6 +90,10 @@ export function findClosestScopeBinding(
   const typeArity = bindingRules?.typeArgumentArity?.(currentNode) ?? 0;
   const rejectsTypeArity = bindingRules?.rejectsTypeArity;
   const effectiveModuleBinding = bindingRules?.effectiveModuleBinding;
+  const moduleNameDirectiveBody =
+    bindingRules?.moduleNameDirectiveBody && reboundModuleVariable(scopeIndex, normalizedName)
+      ? bindingRules.moduleNameDirectiveBody
+      : undefined;
   const pythonModuleLookupAtRuntime =
     !!row.moduleBindingsAtFunctionRuntime && pythonModuleLookupUsesRuntimeBindings(currentScope, currentNode);
   // A gate between the use and a scope hides that scope's local variables.
@@ -96,6 +106,15 @@ export function findClosestScopeBinding(
     }
     if (!scopeAllowsUse(row, currentScope, currentNode)) {
       currentScope = currentScope.parent;
+      continue;
+    }
+    const directiveBody = moduleNameDirectiveBody?.(currentScope, normalizedName);
+    if (
+      directiveBody &&
+      currentNode.startIndex >= directiveBody.startIndex &&
+      currentNode.endIndex <= directiveBody.endIndex
+    ) {
+      currentScope = scopeIndex.allScopes[0];
       continue;
     }
     let binding: Binding | undefined = currentScope.map.get(normalizedName);

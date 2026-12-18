@@ -16,7 +16,7 @@ file scopes/rebinding.py language=python identifiers=9 declarations=1 syntax=ava
 file scopes/scope.py language=python identifiers=59 declarations=19 syntax=available
 goto imports/pkg/__init__.py:1:21 "public_value" -> ok imports/pkg/source.py:3:5-3:17 function "public_value" via={"exportedName":"public_value","importedFrom":"imports/pkg/source.py"} prov={"backend":"native","confidence":"high","resolution":"import"}
 goto imports/pkg/__init__.py:1:37 "exported_value" -> ok imports/pkg/source.py:3:5-3:17 function "public_value" via={"exportedName":"public_value","importedFrom":"imports/pkg/source.py"} prov={"backend":"native","confidence":"high","resolution":"import"}
-goto imports/pkg/__init__.py:1:7 "source" -> not_found "No matching local or imported definition"
+goto imports/pkg/__init__.py:1:7 "source" -> not_found "A selector or argument label does not name a lexical value"
 goto imports/pkg/__init__.py:2:1 "__all__" -> ok imports/pkg/__init__.py:2:1-2:8 variable "__all__" prov={"backend":"native","confidence":"high","resolution":"exact"}
 goto imports/pkg/child.py:2:5 "value" -> ok imports/pkg/child.py:2:5-2:10 function "value" prov={"backend":"native","confidence":"high","resolution":"exact"}
 goto imports/pkg/exported_value.py:2:5 "exported_value" -> ok imports/pkg/exported_value.py:2:5-2:19 function "exported_value" prov={"backend":"native","confidence":"high","resolution":"exact"}
@@ -34,30 +34,30 @@ goto imports/pkg/sub/consumer.py:12:5 "second" -> ok imports/pkg/sub/consumer.py
 goto imports/pkg/sub/consumer.py:13:12 "first" -> ok imports/pkg/sub/consumer.py:11:5-11:10 variable "first" prov={"backend":"native","confidence":"high","resolution":"exact"}
 goto imports/pkg/sub/consumer.py:13:20 "second" -> ok imports/pkg/sub/consumer.py:12:5-12:11 variable "second" prov={"backend":"native","confidence":"high","resolution":"exact"}
 goto imports/pkg/sub/consumer.py:13:29 "exported_value" -> ok imports/pkg/source.py:3:5-3:17 function "public_value" via={"exportedName":"exported_value","importedFrom":"imports/pkg/__init__.py"} prov={"backend":"native","confidence":"high","resolution":"import"}
-goto imports/pkg/sub/consumer.py:15:17 "source" -> not_found "No matching local or imported definition"
+goto imports/pkg/sub/consumer.py:15:17 "source" -> not_found "A selector or argument label does not name a lexical value"
 goto imports/pkg/sub/consumer.py:15:31 "public_value" -> ok imports/pkg/source.py:3:5-3:17 function "public_value" via={"exportedName":"public_value","importedFrom":"imports/pkg/source.py"} prov={"backend":"native","confidence":"high","resolution":"import"}
 goto imports/pkg/sub/consumer.py:15:47 "inline_value" -> ok imports/pkg/source.py:3:5-3:17 function "public_value" via={"exportedName":"public_value","importedFrom":"imports/pkg/source.py"} prov={"backend":"native","confidence":"high","resolution":"import"}
 goto imports/pkg/sub/consumer.py:17:5 "use_inline_suite" -> ok imports/pkg/sub/consumer.py:17:5-17:21 function "use_inline_suite" prov={"backend":"native","confidence":"high","resolution":"exact"}
 goto imports/pkg/sub/consumer.py:18:12 "inline_value" -> ok imports/pkg/source.py:3:5-3:17 function "public_value" via={"exportedName":"public_value","importedFrom":"imports/pkg/source.py"} prov={"backend":"native","confidence":"high","resolution":"import"}
 goto imports/pkg/sub/consumer.py:1:22 "public_value" -> ok imports/pkg/source.py:3:5-3:17 function "public_value" via={"exportedName":"public_value","importedFrom":"imports/pkg/source.py"} prov={"backend":"native","confidence":"high","resolution":"import"}
 goto imports/pkg/sub/consumer.py:1:38 "relative_value" -> ok imports/pkg/source.py:3:5-3:17 function "public_value" via={"exportedName":"public_value","importedFrom":"imports/pkg/source.py"} prov={"backend":"native","confidence":"high","resolution":"import"}
-goto imports/pkg/sub/consumer.py:1:8 "source" -> not_found "No matching local or imported definition"
+goto imports/pkg/sub/consumer.py:1:8 "source" -> not_found "A selector or argument label does not name a lexical value"
 goto imports/pkg/sub/consumer.py:20:4 "TYPE_CHECKING" -> not_found "No matching local or imported definition"
-goto imports/pkg/sub/consumer.py:21:24 "models" -> not_found "No matching local or imported definition"
+goto imports/pkg/sub/consumer.py:21:24 "models" -> not_found "A selector or argument label does not name a lexical value"
 goto imports/pkg/sub/consumer.py:21:38 "User" -> ok imports/pkg/models.py:2:7-2:11 class "User" via={"exportedName":"User","importedFrom":"imports/pkg/models.py"} prov={"backend":"native","confidence":"high","resolution":"import"}
 goto imports/pkg/sub/consumer.py:21:46 "nested_user" -> ok imports/pkg/models.py:2:7-2:11 class "User" via={"exportedName":"User","importedFrom":"imports/pkg/models.py"} prov={"backend":"native","confidence":"high","resolution":"import"}
 goto imports/pkg/sub/consumer.py:21:8 "enabled" -> not_found "No matching local or imported definition"
-goto imports/pkg/sub/consumer.py:24:23 "models" -> not_found "No matching local or imported definition"
+goto imports/pkg/sub/consumer.py:24:23 "models" -> not_found "A selector or argument label does not name a lexical value"
 goto imports/pkg/sub/consumer.py:24:37 "User" -> ok imports/pkg/models.py:2:7-2:11 class "User" via={"exportedName":"User","importedFrom":"imports/pkg/models.py"} prov={"backend":"native","confidence":"high","resolution":"import"}
 goto imports/pkg/sub/consumer.py:24:45 "match_user" -> ok imports/pkg/models.py:2:7-2:11 class "User" via={"exportedName":"User","importedFrom":"imports/pkg/models.py"} prov={"backend":"native","confidence":"high","resolution":"import"}
-goto imports/pkg/sub/consumer.py:24:64 "source" -> not_found "No matching local or imported definition"
+goto imports/pkg/sub/consumer.py:24:64 "source" -> not_found "A selector or argument label does not name a lexical value"
 goto imports/pkg/sub/consumer.py:24:78 "private_value" -> ok imports/pkg/source.py:7:5-7:18 function "private_value" via={"exportedName":"private_value","importedFrom":"imports/pkg/source.py"} prov={"backend":"native","confidence":"high","resolution":"import"}
 goto imports/pkg/sub/consumer.py:24:95 "match_private" -> ok imports/pkg/source.py:7:5-7:18 function "private_value" via={"exportedName":"private_value","importedFrom":"imports/pkg/source.py"} prov={"backend":"native","confidence":"high","resolution":"import"}
-goto imports/pkg/sub/consumer.py:26:8 "models" -> not_found "No matching local or imported definition"
+goto imports/pkg/sub/consumer.py:26:8 "models" -> not_found "A selector or argument label does not name a lexical value"
 goto imports/pkg/sub/consumer.py:27:12 "User" -> ok imports/pkg/models.py:2:7-2:11 class "User" via={"exportedName":"User","importedFrom":"imports/pkg/models.py"} prov={"backend":"native","confidence":"high","resolution":"import"}
 goto imports/pkg/sub/consumer.py:27:20 "continued_user" -> ok imports/pkg/models.py:2:7-2:11 class "User" via={"exportedName":"User","importedFrom":"imports/pkg/models.py"} prov={"backend":"native","confidence":"high","resolution":"import"}
 goto imports/pkg/sub/consumer.py:29:4 "TYPE_CHECKING" -> not_found "No matching local or imported definition"
-goto imports/pkg/sub/consumer.py:2:8 "source" -> not_found "No matching local or imported definition"
+goto imports/pkg/sub/consumer.py:2:8 "source" -> not_found "A selector or argument label does not name a lexical value"
 goto imports/pkg/sub/consumer.py:30:12 "pkg" -> not_found "No matching local or imported definition"
 goto imports/pkg/sub/consumer.py:30:16 "source" -> not_found "No matching local or imported definition"
 goto imports/pkg/sub/consumer.py:30:26 "source_module" -> not_found "No matching local or imported definition"
@@ -71,21 +71,21 @@ goto imports/pkg/sub/consumer.py:35:22 "User" -> ok imports/pkg/models.py:2:7-2:
 goto imports/pkg/sub/consumer.py:35:30 "first_user" -> ok imports/pkg/models.py:2:7-2:11 class "User" via={"exportedName":"User","importedFrom":"imports/pkg/models.py"} prov={"backend":"native","confidence":"high","resolution":"import"}
 goto imports/pkg/sub/consumer.py:35:42 "User" -> ok imports/pkg/models.py:2:7-2:11 class "User" via={"exportedName":"User","importedFrom":"imports/pkg/models.py"} prov={"backend":"native","confidence":"high","resolution":"import"}
 goto imports/pkg/sub/consumer.py:35:50 "second_user" -> ok imports/pkg/models.py:2:7-2:11 class "User" via={"exportedName":"User","importedFrom":"imports/pkg/models.py"} prov={"backend":"native","confidence":"high","resolution":"import"}
-goto imports/pkg/sub/consumer.py:35:8 "models" -> not_found "No matching local or imported definition"
+goto imports/pkg/sub/consumer.py:35:8 "models" -> not_found "A selector or argument label does not name a lexical value"
 goto imports/pkg/sub/consumer.py:37:5 "use_second_user" -> ok imports/pkg/sub/consumer.py:37:5-37:20 function "use_second_user" prov={"backend":"native","confidence":"high","resolution":"exact"}
 goto imports/pkg/sub/consumer.py:38:12 "second_user" -> ok imports/pkg/models.py:2:7-2:11 class "User" via={"exportedName":"User","importedFrom":"imports/pkg/models.py"} prov={"backend":"native","confidence":"high","resolution":"import"}
 goto imports/pkg/sub/consumer.py:3:16 "exported_value" -> ok imports/pkg/source.py:3:5-3:17 function "public_value" via={"exportedName":"exported_value","importedFrom":"imports/pkg/__init__.py"} prov={"backend":"native","confidence":"high","resolution":"import"}
 goto imports/pkg/sub/consumer.py:4:20 "TYPE_CHECKING" -> not_found "No matching local or imported definition"
-goto imports/pkg/sub/consumer.py:4:6 "typing" -> not_found "No matching local or imported definition"
+goto imports/pkg/sub/consumer.py:4:6 "typing" -> not_found "A selector or argument label does not name a lexical value"
 goto imports/pkg/sub/consumer.py:6:4 "TYPE_CHECKING" -> not_found "No matching local or imported definition"
-goto imports/pkg/sub/consumer.py:7:12 "models" -> not_found "No matching local or imported definition"
+goto imports/pkg/sub/consumer.py:7:12 "models" -> not_found "A selector or argument label does not name a lexical value"
 goto imports/pkg/sub/consumer.py:7:26 "User" -> ok imports/pkg/models.py:2:7-2:11 class "User" via={"exportedName":"User","importedFrom":"imports/pkg/models.py"} prov={"backend":"native","confidence":"high","resolution":"import"}
 goto imports/pkg/sub/consumer.py:9:16 "User" -> ok imports/pkg/sub/consumer.py:9:16-9:20 variable "User" prov={"backend":"native","confidence":"high","resolution":"exact"}
 goto imports/pkg/sub/consumer.py:9:5 "use" -> ok imports/pkg/sub/consumer.py:9:5-9:8 function "use" prov={"backend":"native","confidence":"high","resolution":"exact"}
 goto imports/pkg/sub/consumer.py:9:9 "value" -> ok imports/pkg/sub/consumer.py:9:9-9:14 variable "value" prov={"backend":"native","confidence":"high","resolution":"exact"}
 goto imports/pkg/sub/same_name_alias.py:1:22 "public_value" -> not_found "No matching local or imported definition"
 goto imports/pkg/sub/same_name_alias.py:1:38 "public_value" -> ok imports/pkg/source.py:3:5-3:17 function "public_value" via={"exportedName":"public_value","importedFrom":"imports/pkg/source.py"} prov={"backend":"native","confidence":"high","resolution":"import"}
-goto imports/pkg/sub/same_name_alias.py:1:8 "source" -> not_found "No matching local or imported definition"
+goto imports/pkg/sub/same_name_alias.py:1:8 "source" -> not_found "A selector or argument label does not name a lexical value"
 goto imports/pkg/sub/same_name_alias.py:3:5 "use_same_name_alias" -> ok imports/pkg/sub/same_name_alias.py:3:5-3:24 function "use_same_name_alias" prov={"backend":"native","confidence":"high","resolution":"exact"}
 goto imports/pkg/sub/same_name_alias.py:4:12 "public_value" -> ok imports/pkg/source.py:3:5-3:17 function "public_value" via={"exportedName":"public_value","importedFrom":"imports/pkg/source.py"} prov={"backend":"native","confidence":"high","resolution":"import"}
 goto imports/pkg/sub/unimported_child.py:1:8 "pkg" -> not_found "No matching local or imported definition"

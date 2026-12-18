@@ -1,0 +1,1 @@
+Preserve declaration order and shared variable references for Python module and class rebindings.

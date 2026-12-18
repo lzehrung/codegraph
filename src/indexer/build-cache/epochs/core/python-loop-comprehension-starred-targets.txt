@@ -1,0 +1,1 @@
+Index Python loop variables, comprehension variables and starred target names as declarations, and give each comprehension its own scope.

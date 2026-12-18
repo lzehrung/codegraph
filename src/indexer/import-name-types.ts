@@ -52,6 +52,8 @@ export type StarImportDeps = Readonly<{
 export type StarExpansionRules = Readonly<{
   localFallback?: "exports-only";
   excludeMembers?: true;
+  /** A declaration inside a function, lambda, or comprehension is no name a star import brings in. */
+  excludeFunctionScoped?: true;
   namespaceKinds?: Readonly<Partial<Record<SymbolDef["kind"], true>>>;
   classifierKinds?: Readonly<Partial<Record<SymbolDef["kind"], true>>>;
   normalizeTypeName?: (name: string) => string;
@@ -103,5 +105,7 @@ export type ImportNameRules = Readonly<{
   selectOverload?: (candidates: readonly SymbolDef[], argumentCount: number) => SymbolDef | null;
   exportStars?: "last-wins";
   starExpansion?: StarExpansionRules;
+  /** Which locals of a module a lookup by name falls back to when the module exports nothing by that name. */
+  moduleLocals?: Readonly<{ excludeMembers?: true }>;
   star?: StarImportRules;
 }>;

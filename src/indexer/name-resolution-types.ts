@@ -180,7 +180,7 @@ export type SameFileParameterLabel = {
 /** The syntax of a language's same-file label candidates and the declarations they can name. */
 export type SameFileParameterLabels = {
   ownerOfParameter(name: SyntaxNodeLike): SyntaxNodeLike | undefined;
-  /** The original parameter when assignments use a later declaration site for the same binding. */
+  /** The original parameter when a later declaration rebinds it. */
   reboundParameter?(binding: Binding): SyntaxNodeLike | undefined;
   callAt(label: SyntaxNodeLike, parsed: ParsedFileContext): SameFileParameterLabel | undefined;
 };
@@ -207,6 +207,8 @@ export type ReferenceHooks = Readonly<{
   exportedNameSeparator?: string;
   unprobeableNameScan?: "always" | "non-token";
   parseErrorCoverage?: "ignore";
+  /** A known re-export of an unrelated symbol or namespace cannot seed a degraded-file name probe. */
+  unprojectableExportProbes?: "reachable";
   callableVerification?: "all" | "overloads" | "binding-collisions";
   callableEquivalence?: Readonly<{
     links: "includes" | "qualified-owners";

@@ -801,6 +801,7 @@ C symbol lookup keeps tag and ordinary identifier namespaces separate:
 - `SymbolDef.jvmStaticMember` is `true` for a Java member declared `static`, or a nested type that is implicitly static. Only these members are bound by `import static`.
 - `SymbolDef.javaProtectedMember` is `true` for a Java `protected` member. A subclass in another package inherits it, but a static import from another package does not bind it.
 - `SymbolDef.typeParameter` is `true` for a generic type parameter (`<T>`, `[T any]`) that an index records as a symbol. It declares no members, so member lookup never selects it as a type.
+- `SymbolDef.functionScoped` is `true` for a declaration inside a function, lambda, or comprehension scope. It is no name of its module, so export lists, `__all__`, member paths, and the local fallback of `resolveExport` skip it, and so does the star import of a Python file; the star import of another language keeps its own rule. The field is absent for every other declaration.
 - `SymbolDef.cTag` records `"declaration"`, `"forward"`, or `"reference"` for C tags. A bodyless tag use can introduce an incomplete tag when no visible tag exists. A file-scope forward declaration reuses an included tag; a block-scope forward declaration can hide an outer tag.
 - Expanded named C imports retain `ImportBinding.cNamespace`. Symbol lists and compact and detailed symbol graphs keep separate import identities for tag and ordinary namespaces.
 

@@ -61,7 +61,9 @@ function symbolsForStarImport(
     return localExports;
   const visible: StarImportSymbol[] = [];
   for (const local of target.locals) {
-    if (local.localName.startsWith("_") || (rules?.excludeMembers && local.isMember)) continue;
+    if (local.localName.startsWith("_")) continue;
+    if (rules?.excludeFunctionScoped && local.functionScoped) continue;
+    if (rules?.excludeMembers && local.isMember) continue;
     visible.push({ name: local.localName, symbol: local });
   }
   return visible;

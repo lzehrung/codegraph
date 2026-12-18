@@ -1,0 +1,1 @@
+Group Python namespace rebindings and verify directed global writes without splitting the module variable.

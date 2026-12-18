@@ -1,0 +1,1 @@
+A Python decorator edge starts at the decorated function, never at a variable of the same name that comes first in the file.

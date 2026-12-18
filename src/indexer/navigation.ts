@@ -51,7 +51,7 @@ import {
 import { isPythonReceiverAttributeAssignmentName } from "../languages/definitions/python.js";
 import { findClosestBinding, findDeclarationNameNode, getOrBuildScopeIndex } from "./navigation-local.js";
 import { toModuleRef } from "./navigation-named-core.js";
-import { findClosestScopeBinding } from "./scope-lookup.js";
+import { findClosestScopeBinding, reboundModuleVariable } from "./scope-lookup.js";
 import { typescriptCallableCandidatesInContainer } from "./ts-callables.js";
 import { headerParameterOwner, isExplicitMethodCall, scopeNodesFor } from "./scope-nodes.js";
 import {
@@ -1061,6 +1061,7 @@ async function findReferencesInternal(
   const localBinding = family.localBinding;
   const referenceDefinitionName = family.definitionNameNode ?? syntaxNodeForDefinition(parsedContext, definition);
   pushRef({ file: definitionFile, range: definition.range });
+  if (family.firstDeclaration) pushRef({ file: definitionFile, range: family.firstDeclaration });
   const canHavePrivateMember = isJsTsLanguage(parsedContext.sup.id) && definition.isMember;
   const definitionStart = definition.range.start.index;
   let privateNameNode: SyntaxNodeLike | null = null;
@@ -1303,6 +1304,7 @@ async function findReferencesInternal(
     requiresOverloadVerifiedScan ||
     requiresRuntimeBindingVerifiedScan ||
     requiresHeaderParameterVerifiedScan ||
+    family.verifiesGlobalWrites ||
     localBinding?.occurrencesComplete === false;
   const receiverProofNeedsVerifiedScan = extensionNeedsReceiverProof || callableBindingCollision;
   const requiresSameFileVerifiedScan =
@@ -1581,6 +1583,11 @@ async function findReferencesInternal(
 
   // Definition-language rules the candidate scan reads, selected once for the query.
   const packageSubmodules = !!referenceRules.packageSubmodules;
+  const reboundNamespaceVariable =
+    !definition.isMember &&
+    definition.kind === SymbolKind.Variable &&
+    family.equivalents.length > 0 &&
+    !!scopeNodesFor(parsedContext.sup.id).bindingRules?.localRedeclarations;
   const namespaceImportDirectories = !!referenceRules.namespaceImportDirectories;
   const jvmDefinition = isJvmLanguage(parsedContext.sup.id);
   for (const fileId of candidateFiles) {
@@ -1904,7 +1911,12 @@ async function findReferencesInternal(
                 { file: fileId, line: range.start.line, column: range.start.column },
                 parsed,
               );
-              if (proof.status !== "ok" || !matchesReferenceDefinition(proof.definition)) continue;
+              if (proof.status !== "ok") {
+                // Several loop targets can bind the module name without publishing an unambiguous export.
+                if (reboundNamespaceVariable && !hit) receiverProofUnavailableFiles.set(fileKey, fileId);
+                continue;
+              }
+              if (!matchesReferenceDefinition(proof.definition)) continue;
             }
             pushRef({
               file: fileId,
@@ -2080,6 +2092,15 @@ async function findReferencesInternal(
             continue;
           }
           if (!matchesDef) {
+            if (
+              reboundNamespaceVariable &&
+              !hit &&
+              imp.kind === "named" &&
+              fileIdentityKey(targetFile) === fileIdentityKey(definitionFile) &&
+              parsedContext.sup.normalizeIdentifier(imp.imported) === localBinding?.canonicalName
+            ) {
+              receiverProofUnavailableFiles.set(fileKey, fileId);
+            }
             // The requested export slot itself does not exist at all (as opposed to existing
             // and structurally naming a different, already-proven definition): the binding may
             // still be a whole-module handle onto this exact file under a shape resolution does
@@ -2701,6 +2722,10 @@ type CppEquivalentCallableFamily = {
   receiverOwner: SymbolDef | null;
   /** Definition-file scope binding at the definition site, when that scope registers one. */
   localBinding: Binding | undefined;
+  /** First declaration of the variable whose binding merged this later declaration, when the definition is one. */
+  firstDeclaration?: Range;
+  /** The scope's ordinary occurrence list does not model directed writes to the rebound module variable. */
+  verifiesGlobalWrites?: boolean;
   /** Proven equivalent declarations/definitions, excluding definition itself. */
   equivalents: SymbolDef[];
   /** Include-linked declarations that may match but lack a proven common identity. */
@@ -2911,9 +2936,42 @@ async function cppEquivalentCallableFamily(
   const normalizedLocalName = context.sup.normalizeIdentifier(referenceDef.localName);
   const scope = getCachedScope(index, definition.file, mod, context);
   const localBindings = scope.bindings.get(normalizedLocalName) ?? [];
-  const localBinding = localBindings.find(
+  const declaredBinding = localBindings.find(
     (binding) => binding.def && binding.def.start.index === definition.range.start.index,
   );
+  // A later declaration the scope merged into an earlier binding (a Python assignment, loop or starred target that
+  // rebinds the name) is an occurrence of it: it answers for the whole variable, and the first declaration is an
+  // equivalent site.
+  const mergedOwner = declaredBinding
+    ? undefined
+    : localBindings.find((binding) =>
+        binding.mergedDeclarations?.some((range) => range.start.index === definition.range.start.index),
+      );
+  const bindingRules = scopeNodesFor(context.sup.id).bindingRules;
+  const moduleNameDirectiveBody = bindingRules?.moduleNameDirectiveBody;
+  const rebound = moduleNameDirectiveBody && reboundModuleVariable(scope, normalizedLocalName);
+  const verifiesGlobalWrites =
+    !!rebound && scope.allScopes.some((candidate) => moduleNameDirectiveBody?.(candidate, normalizedLocalName));
+  let localBinding = declaredBinding ?? mergedOwner;
+  if (rebound && verifiesGlobalWrites) {
+    const atDefinition = findClosestScopeBinding(scope, referenceDef.localName, definitionNameNode, context.sup);
+    if (atDefinition?.occurrences === rebound.occurrences) localBinding = atDefinition;
+  }
+  let variableRebindings: SymbolDef[] | undefined;
+  if (localBinding?.kind === "local" && bindingRules?.localRedeclarations) {
+    for (const binding of localBindings) {
+      if (binding.occurrences !== localBinding.occurrences || !binding.def) continue;
+      const range = binding.def;
+      if (range.start.index === definition.range.start.index) continue;
+      const local = mod.locals.find(
+        (candidate) =>
+          candidate.kind === SymbolKind.Variable &&
+          candidate.range.start.index === range.start.index &&
+          candidate.range.end.index === range.end.index,
+      );
+      if (local) (variableRebindings ??= []).push(local);
+    }
+  }
   let sameFileFunctionBindings: readonly Binding[] = localBindings;
   if (callableLinkMode === "qualified-owners") {
     sameFileFunctionBindings = localBinding ? cppEquivalentCallableBindings(localBinding) : [];
@@ -2969,7 +3027,9 @@ async function cppEquivalentCallableFamily(
     definitionNameNode,
     receiverOwner,
     localBinding,
-    equivalents,
+    ...(mergedOwner?.def ? { firstDeclaration: mergedOwner.def } : {}),
+    ...(verifiesGlobalWrites ? { verifiesGlobalWrites } : {}),
+    equivalents: variableRebindings ?? equivalents,
     ...(unprovenIncludeFiles ? { unprovenIncludeFiles } : {}),
   };
 }

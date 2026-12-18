@@ -2,6 +2,7 @@ import { expect } from "vitest";
 import { defNodeId } from "../../src/graphs/symbol-graph.js";
 import { fileIdentityKey } from "../../src/util/paths.js";
 import { placeOf, type Batch3Fixture, type Place } from "./csharp-java-batch3-fixture.js";
+import { markedSource } from "./marked-source.js";
 import { probeAnswers, snapshotOf } from "./warm-builds.js";
 import type { ProjectIndex } from "../../src/indexer/types.js";
 
@@ -93,4 +94,48 @@ export async function expectPythonModuleExports(fixture: Batch3Fixture, index: P
     .filter((edge) => edge.label === "calls" && graph.nodes.get(edge.from)?.name === "outside")
     .map((edge) => edge.to);
   expect(actual.sort()).toEqual(expected.sort());
+}
+
+export const PYTHON_MODULE_REBIND = markedSource("m.py", [
+  "c = 1  # assignment",
+  "for c in (2,):  # loop target",
+  "    seen = c  # loop read",
+  "",
+  "def update():",
+  "    c = 100  # enclosing local",
+  "    def mutate():",
+  "        global c  # global directive",
+  "        c = c + 3  # global assignment",
+  "        c += 1  # global augmented write",
+  "        return c  # global return",
+  "    return mutate() if c == 100 else c  # enclosing reads",
+]);
+export const PYTHON_MODULE_REBIND_USER = markedSource("use.py", [
+  "import m",
+  "print(m.c, m.update(), m.c)  # importing reads",
+]);
+export const PYTHON_MODULE_REBIND_SOURCES = {
+  [PYTHON_MODULE_REBIND.name]: PYTHON_MODULE_REBIND.text,
+  [PYTHON_MODULE_REBIND_USER.name]: PYTHON_MODULE_REBIND_USER.text,
+};
+
+export function pythonModuleRebindSites() {
+  const module = PYTHON_MODULE_REBIND;
+  const declaration = module.at("c", "# assignment");
+  const loop = module.at("c", "# loop target");
+  const globalWrite = module.at("c", "# global assignment");
+  const importedRead = PYTHON_MODULE_REBIND_USER.at("c", "# importing reads");
+  const sites = [
+    declaration,
+    loop,
+    module.at("c", "# loop read"),
+    module.at("c", "# global directive"),
+    globalWrite,
+    module.at("c", "# global assignment", 2),
+    module.at("c", "# global augmented write"),
+    module.at("c", "# global return"),
+    importedRead,
+    PYTHON_MODULE_REBIND_USER.at("c", "# importing reads", 2),
+  ];
+  return { declaration, loop, globalWrite, importedRead, sites };
 }

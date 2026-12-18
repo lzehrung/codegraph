@@ -1,0 +1,1 @@
+A use in a Python comprehension's first iterable no longer defers to the comprehension scope, so a class variable it reads keeps the occurrence.
