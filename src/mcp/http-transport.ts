@@ -18,6 +18,7 @@ import {
   isAllowedHostHeader,
   listenOnHttpServer,
   readJsonRequestBody,
+  waitForHttpServerClose,
   writeJsonResponse,
   writeJsonRpcError,
   type AllowedHostHeaderRules,
@@ -27,6 +28,7 @@ import { captureCodegraphRuntimeIdentity, createInstalledVersionChecker } from "
 import {
   createCodegraphMcpResources,
   type CodegraphMcpHttpServerInfo,
+  type CodegraphMcpResources,
   type CodegraphMcpServerOptions,
 } from "./handlers.js";
 import {
@@ -34,6 +36,7 @@ import {
   createCodegraphMcpProtocolFactory,
   DEFAULT_MCP_TOOL_CONCURRENCY,
   DEFAULT_MCP_TOOL_TIMEOUT_MS,
+  type McpProtocolFactory,
 } from "./protocol.js";
 import {
   closeLegacyMcpSessions,
@@ -43,6 +46,7 @@ import {
   handleLegacyMcpHttpPost,
   type LegacyMcpSessionStore,
 } from "./legacy-sessions.js";
+import { createUnscopedMcpProtocolServer } from "./unscoped.js";
 
 export type CodegraphMcpHttpServer = CodegraphMcpHttpServerInfo & {
   server: HttpServer;
@@ -64,8 +68,24 @@ function assertMcpHttpBodyTimeout(value: number): number {
 const MCP_HTTP_PATH = "/mcp";
 const MAX_MCP_HTTP_BODY_BYTES = 1_000_000;
 type OriginValidator = (request: IncomingMessage, response: ServerResponse) => boolean;
-export async function startCodegraphMcpHttpServer(
-  options: CodegraphMcpServerOptions & { port: number; sharedOwnerIdentity?: string },
+type McpHttpServerOptions = CodegraphMcpServerOptions & { port: number; sharedOwnerIdentity?: string };
+
+export async function startCodegraphMcpHttpServer(options: McpHttpServerOptions): Promise<CodegraphMcpHttpServer> {
+  return await startMcpHttpServer(options);
+}
+
+export async function serveUnscopedHttpMcp(
+  options: Pick<CodegraphMcpServerOptions, "root" | "host" | "onHttpListen"> & { port: number },
+  message: string,
+): Promise<void> {
+  const started = await startMcpHttpServer(options, message);
+  options.onHttpListen?.({ host: started.host, port: started.port, url: started.url });
+  await waitForHttpServerClose(started.server);
+}
+
+async function startMcpHttpServer(
+  options: McpHttpServerOptions,
+  unscopedMessage?: string,
 ): Promise<CodegraphMcpHttpServer> {
   const httpBodyTimeoutMs = assertMcpHttpBodyTimeout(
     options.httpBodyTimeoutMs === undefined ? DEFAULT_MCP_HTTP_BODY_TIMEOUT_MS : options.httpBodyTimeoutMs,
@@ -75,21 +95,29 @@ export async function startCodegraphMcpHttpServer(
   const mcpToolTimeoutMs = assertMcpToolTimeout(configuredMcpToolTimeout);
   const host = options.host ?? "127.0.0.1",
     lifecycleHealth = await import("./lifecycle-health.js");
-  const { handlers, session, closeWatcher, startWarmup, buildsSettled } = createCodegraphMcpResources(options);
   const runtimeIdentity = options.runtimeIdentity ?? captureCodegraphRuntimeIdentity(getCurrentNativeBindingOrigin());
   const installedVersionChecker = createInstalledVersionChecker(runtimeIdentity, { warn: () => {} });
-  const protocolFactory = createCodegraphMcpProtocolFactory(
-    handlers,
-    runtimeIdentity,
-    options.mcpToolConcurrency ?? DEFAULT_MCP_TOOL_CONCURRENCY,
-    mcpToolTimeoutMs,
-  );
+  let resources: CodegraphMcpResources | undefined;
+  let protocolFactory: McpProtocolFactory | undefined;
+  let createProtocolServer: () => Server;
+  if (unscopedMessage === undefined) {
+    resources = createCodegraphMcpResources(options);
+    protocolFactory = createCodegraphMcpProtocolFactory(
+      resources.handlers,
+      runtimeIdentity,
+      options.mcpToolConcurrency ?? DEFAULT_MCP_TOOL_CONCURRENCY,
+      mcpToolTimeoutMs,
+    );
+    createProtocolServer = protocolFactory.create;
+  } else {
+    createProtocolServer = () => createUnscopedMcpProtocolServer(runtimeIdentity.runningVersion, unscopedMessage);
+  }
   const sessionStore = createLegacyMcpSessionStore({
     idleMs: options.httpSessionIdleMs ?? DEFAULT_MCP_HTTP_SESSION_IDLE_MS,
     maxCount: options.httpSessionMaxCount ?? DEFAULT_MCP_HTTP_SESSION_MAX_COUNT,
     evictionIntervalMs: options.httpSessionEvictionIntervalMs ?? DEFAULT_MCP_HTTP_SESSION_EVICTION_INTERVAL_MS,
   });
-  const modernHandler = createMcpHandler(protocolFactory.create, {
+  const modernHandler = createMcpHandler(createProtocolServer, {
     legacy: "reject",
     onerror: (error) => {
       console.error(`[codegraph] MCP HTTP error: ${error.message}`);
@@ -106,18 +134,20 @@ export async function startCodegraphMcpHttpServer(
   let closeResourcesPromise: Promise<void> | undefined;
   const closeResources = (): Promise<void> => {
     closeResourcesPromise ??= (async () => {
-      protocolFactory.stop();
+      protocolFactory?.stop();
       sessionStore.stop();
-      const watcherClosed = closeWatcher();
+      const watcherClosed = resources?.closeWatcher();
       try {
         await closeMcpResources(sessionStore.sessions, modernHandler.close);
       } finally {
-        await protocolFactory.drain();
-        // The startup warmup, a build that a tool call started, a background rebuild, or a read of the file list writes
-        // to the session until it ends, so the session is released after them.
-        await watcherClosed;
-        await buildsSettled();
-        session.invalidate();
+        if (resources) {
+          await protocolFactory?.drain();
+          // The startup warmup, a build that a tool call started, a background rebuild, or a read of the file list
+          // writes to the session until it ends, so the session is released after them.
+          await watcherClosed;
+          await resources.buildsSettled();
+          resources.session.invalidate();
+        }
       }
     })();
     return closeResourcesPromise;
@@ -136,7 +166,7 @@ export async function startCodegraphMcpHttpServer(
       () => allowedHostHeaders,
       validateOrigin,
       modernNodeHandler,
-      protocolFactory.create,
+      createProtocolServer,
       httpBodyTimeoutMs,
       (request: IncomingMessage) => {
         const health = {
@@ -180,7 +210,7 @@ export async function startCodegraphMcpHttpServer(
   if (options.sharedOwnerIdentity !== undefined) sharedOwnerUrl = url;
   allowedHostHeaders = buildAllowedHostHeaders(host, actualPort);
   // The server answers requests now, so `initialize` and `tools/list` never wait for the build that starts here.
-  startWarmup();
+  resources?.startWarmup();
 
   return {
     server,

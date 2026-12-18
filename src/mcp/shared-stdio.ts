@@ -14,10 +14,23 @@ import {
   type SharedOwnerConnection,
   type SharedOwnerOptions,
 } from "./shared-owner.js";
-import { awaitStdioMcpLifecycle } from "./stdio-lifecycle.js";
+import { awaitStdioMcpLifecycle, DEFAULT_MCP_STDIO_IDLE_TIMEOUT_MS } from "./stdio-lifecycle.js";
 import { DEFAULT_MCP_TOOL_CONCURRENCY } from "./runtime-limits.js";
 import { listCodegraphMcpTools } from "./tools.js";
 import { rebaseMcpResponseRoots } from "./response-envelopes.js";
+import { createUnscopedMcpProtocolServer } from "./unscoped.js";
+
+export async function serveUnscopedStdioMcp(
+  message: string,
+  idleTimeoutMs = DEFAULT_MCP_STDIO_IDLE_TIMEOUT_MS,
+): Promise<void> {
+  const handle = serveStdio(() => createUnscopedMcpProtocolServer(getCodegraphVersion(), message), {
+    transport: createCodegraphMcpStdioTransport(process.stdin, process.stdout),
+    legacy: "serve",
+    onerror: (error) => console.error(`[codegraph] MCP stdio bridge: ${error.message}`),
+  });
+  await awaitStdioMcpLifecycle(handle, { idleTimeoutMs });
+}
 
 /** A stdio connection owns protocol state, never the project's index or watcher. */
 export async function serveSharedStdioMcp(

@@ -1218,6 +1218,18 @@ describe("shared MCP server lifecycle", () => {
     expect(performance.now() - startedAt).toBeLessThan(900);
   });
 
+  it("fails server start rather than registering an HTTP server with a rejected root", async () => {
+    const root = await createTestRoot();
+    await fs.mkdir(path.join(root, "alpha", ".git"), { recursive: true });
+    await fs.mkdir(path.join(root, "beta", ".git"), { recursive: true });
+
+    const result = await runCli(["server", "start", "--root", root, "--port", String(await reservePort())]);
+
+    expect(result.exitCode).toBe(1);
+    expect(result.stderr).toContain("MCP project selection required");
+    await expect(fs.stat(path.join(root, ".codegraph", "server.json"))).rejects.toMatchObject({ code: "ENOENT" });
+  });
+
   it("rejects an ephemeral server port before it starts", async () => {
     const root = await createTestRoot();
 
