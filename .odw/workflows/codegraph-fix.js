@@ -24,7 +24,8 @@ export const meta = {
 
 // args: { task, baseline, mode?, base?, oracle?,
 //         pinnedCorpusDir, maxRounds?, fullGate?, corpora?, scratch?, cacheDir?, cacheMaxBytes?, snapshotJobs?,
-//         acceptedCosts?, models?: { implement?, review? }, adapters?: { implement?, review? } }
+//         acceptedCosts?, extraCorpusSampleSize?, extraCorpusSeed?, laneBudgetSeconds?, performance?,
+//         models?: { implement?, review? }, adapters?: { implement?, review? } }
 const TEXT = { type: "string" };
 const TEXTS = { type: "array", items: TEXT };
 const COMMAND = {
@@ -220,8 +221,17 @@ async function review() {
     // A directory of its own keeps the review's saved lane results apart from the fix agents' scratch files.
     scratch: `${reproduction.scratch}/review`,
   };
-  // The review validates these snapshot cache and acceptance settings.
-  for (const name of ["cacheDir", "cacheMaxBytes", "snapshotJobs", "acceptedCosts"])
+  // The review validates these settings.
+  for (const name of [
+    "cacheDir",
+    "cacheMaxBytes",
+    "snapshotJobs",
+    "acceptedCosts",
+    "extraCorpusSampleSize",
+    "extraCorpusSeed",
+    "laneBudgetSeconds",
+    "performance",
+  ])
     if (input[name] !== undefined) reviewArgs[name] = input[name];
   if (input.models?.review !== undefined)
     reviewArgs.models = { review: requiredText(input.models.review, "models.review") };
@@ -235,6 +245,7 @@ async function review() {
     !Array.isArray(result.minor) ||
     !Array.isArray(result.needsAcceptance) ||
     !Array.isArray(result.unprobedGoals) ||
+    !Array.isArray(result.incompleteLanes) ||
     typeof result.report !== "string"
   ) {
     throw new Error("Pre-merge review did not return a complete result");
@@ -365,7 +376,8 @@ while (correctable(currentReview).length && rounds < maxRounds) {
     const stillBlocked = correctable(currentReview).some(
       (remaining) => remaining.title === finding.title && remaining.lane === finding.lane,
     );
-    if (!stillBlocked) fixedCandidates.push(finding.title);
+    const laneIncomplete = currentReview.incompleteLanes.some((lane) => lane.lane === finding.lane);
+    if (!stillBlocked && !laneIncomplete) fixedCandidates.push(finding.title);
   }
 }
 
@@ -411,12 +423,13 @@ const residual = [
   ...currentReview.unprobedGoals.map(
     (goal) => `Unprobed goal ${goal.id}: no lane probed it (owners named: ${goal.owners.join(", ")})`,
   ),
+  ...currentReview.incompleteLanes.map((lane) => `Incomplete review lane ${lane.lane}: ${lane.reason}`),
   ...gates.flatMap((result) => result.flakes.map((flake) => `Load flake: ${flake}`)),
 ];
-// A reproduced matrix candidate needs the host's acceptance (acceptedCosts) or a fix. A goal item that no lane probed
-// leaves the review incomplete, so the change is not ready. Blocked takes precedence.
+// A reproduced matrix candidate needs the host's acceptance (acceptedCosts) or a fix. A budget-limited lane or
+// unprobed goal leaves the review incomplete, so the change is not ready. Blocked takes precedence.
 let status = currentReview.needsAcceptance.length ? "needs-acceptance" : "ready";
-if (currentReview.unprobedGoals.length) status = "incomplete";
+if (currentReview.unprobedGoals.length || currentReview.incompleteLanes.length) status = "incomplete";
 if (currentReview.blockers.length || notFixed.size) status = "blocked";
 if (reproduction.items.some((item) => !item.reproduced && item.triage !== "document-limit")) status = "blocked";
 if (gate?.status === "failed") {
