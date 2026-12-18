@@ -3,9 +3,9 @@ import { registerLanguage } from "../registry.js";
 import { isNameFieldOnParent, nodeTypeIn } from "./shared.js";
 import { PYTHON_COMPREHENSION_TYPES } from "../../util/python-comprehension.js";
 import {
-  isListedByScopeDirective,
   isLoopStarredOrListTarget,
   normalizePythonIdentifier,
+  pythonTargetDirective,
 } from "../../util/python-targets.js";
 
 function isTypeAliasLeftName(node: SyntaxNodeLike): boolean {
@@ -25,11 +25,6 @@ function isTypeAliasLeftName(node: SyntaxNodeLike): boolean {
     );
   }
   return false;
-}
-
-/** A loop, starred or list target declares its name, unless a `global` or `nonlocal` statement of its function lists it. */
-function declaresTargetName(node: SyntaxNodeLike): boolean {
-  return isLoopStarredOrListTarget(node) && !isListedByScopeDirective(node);
 }
 
 function isPythonImplicitReceiverName(name: string): boolean {
@@ -250,7 +245,7 @@ export const PYTHON_DEF: LanguageDefinition = {
       parentType === "tuple_pattern" ||
       parentType === "type" ||
       parentType === "generic_type" ||
-      declaresTargetName(node)
+      isLoopStarredOrListTarget(node)
     );
   },
   isDeclarationName: (node) => {
@@ -263,18 +258,22 @@ export const PYTHON_DEF: LanguageDefinition = {
       (parent.parent?.type === "keyword_pattern" || parent.parent?.type === "case_pattern")
     )
       return true;
-    if (t === "as_pattern_target") return true;
     if (t === "as_pattern") return parent?.childForFieldName("alias") == null;
     if (t === "splat_pattern") return true;
-    if (t === "named_expression") return isNameFieldOnParent(node, ["named_expression"]);
-    if (t === "pattern_list" || t === "tuple_pattern") return true;
-    if (isLoopStarredOrListTarget(node)) return !isListedByScopeDirective(node);
+    if (t === "named_expression") {
+      return isNameFieldOnParent(node, ["named_expression"]) && !pythonTargetDirective(node);
+    }
+    if (t === "as_pattern_target" || t === "pattern_list" || t === "tuple_pattern" || isLoopStarredOrListTarget(node)) {
+      return !pythonTargetDirective(node);
+    }
     // `assignment` exposes the target via the `left` field; a bare-identifier
     // initializer (`x = y`) makes `y` a direct namedChild too, so field
     // identity is required to avoid classifying the right-hand read as a
     // declaration.
     if (isPythonReceiverAttributeAssignmentName(node)) return true;
-    if (t === "assignment") return parent?.childForFieldName("left")?.id === node.id;
+    if (t === "assignment") {
+      return parent?.childForFieldName("left")?.id === node.id && !pythonTargetDirective(node);
+    }
     // `aliased_import` (`import foo as bar`) exposes the imported path via
     // `name` and the local binding via `alias`; only `alias` declares a name.
     if (t === "aliased_import") return parent?.childForFieldName("alias")?.id === node.id;

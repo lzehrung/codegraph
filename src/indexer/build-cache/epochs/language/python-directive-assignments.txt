@@ -1,0 +1,1 @@
+Python declaration hooks treat listed assignment, unpacking, alias and walrus targets as uses of the outer binding.

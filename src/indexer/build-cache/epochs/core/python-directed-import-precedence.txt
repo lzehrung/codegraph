@@ -1,0 +1,1 @@
+A Python global directive keeps the module binding selected by ordinary lookup, including a conditional import.

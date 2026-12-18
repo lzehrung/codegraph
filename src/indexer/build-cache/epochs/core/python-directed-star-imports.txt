@@ -1,0 +1,1 @@
+A Python star import prevents a directed-only assignment from becoming a provisional module declaration.

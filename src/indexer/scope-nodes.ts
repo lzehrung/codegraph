@@ -52,12 +52,12 @@ import { isCppTemplateArgumentName } from "./scope-binding-policies/cpp-binding.
 import { csharpQualifiedScopeBinding, wrongCsharpTypeArity } from "./scope-binding-policies/csharp-binding.js";
 import {
   effectivePythonModuleScopeBinding,
-  pythonGlobalDirectiveBody,
+  pythonGlobalDirective,
   pythonNonBindingImportPathName,
   pythonWalrusDeclarationOutsideComprehension,
 } from "./scope-binding-policies/python-binding.js";
 import { PYTHON_COMPREHENSION_TYPES } from "../util/python-comprehension.js";
-import { isListedByScopeDirective, isLoopStarredOrListTarget } from "../util/python-targets.js";
+import { pythonTargetDirective } from "../util/python-targets.js";
 import { phpPromotedVariablesInClass } from "./scope-binding-policies/php-binding.js";
 
 export type ScopeNodeRow = {
@@ -702,7 +702,7 @@ export const SCOPE_NODE_ROWS: Record<string, ScopeNodeRow> = {
     bindingRules: {
       effectiveModuleBinding: effectivePythonModuleScopeBinding,
       localRedeclarations: "shared-occurrences",
-      moduleNameDirectiveBody: pythonGlobalDirectiveBody,
+      moduleNameDirective: pythonGlobalDirective,
       nonLexicalUse: pythonTypeParameterInHeader,
     },
     parameterParents: new Set(["parameter", "lambda_parameters"]),
@@ -734,7 +734,7 @@ export const SCOPE_NODE_ROWS: Record<string, ScopeNodeRow> = {
       // The parameter walk can reach the name in a plain typed parameter's annotation. It is not a value parameter.
       if (pythonTypeParameterInHeader(name)) return false;
       // A target listed in `global` or `nonlocal` assigns an outer variable and declares no local.
-      return !isLoopStarredOrListTarget(name) || !isListedByScopeDirective(name);
+      return !pythonTargetDirective(name);
     },
   },
   php: {

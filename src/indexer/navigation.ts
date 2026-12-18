@@ -51,7 +51,7 @@ import {
 import { isPythonReceiverAttributeAssignmentName } from "../languages/definitions/python.js";
 import { findClosestBinding, findDeclarationNameNode, getOrBuildScopeIndex } from "./navigation-local.js";
 import { toModuleRef } from "./navigation-named-core.js";
-import { findClosestScopeBinding, reboundModuleVariable } from "./scope-lookup.js";
+import { findClosestScopeBinding, moduleBindingWithCompetitors } from "./scope-lookup.js";
 import { typescriptCallableCandidatesInContainer } from "./ts-callables.js";
 import { headerParameterOwner, isExplicitMethodCall, scopeNodesFor } from "./scope-nodes.js";
 import {
@@ -1583,11 +1583,14 @@ async function findReferencesInternal(
 
   // Definition-language rules the candidate scan reads, selected once for the query.
   const packageSubmodules = !!referenceRules.packageSubmodules;
-  const reboundNamespaceVariable =
-    !definition.isMember &&
-    definition.kind === SymbolKind.Variable &&
-    family.equivalents.length > 0 &&
-    !!scopeNodesFor(parsedContext.sup.id).bindingRules?.localRedeclarations;
+  const scopeBindingRules = scopeNodesFor(parsedContext.sup.id).bindingRules;
+  const checksVariableImports = !definition.isMember && definition.kind === SymbolKind.Variable;
+  const reboundModuleVariable = !!scopeBindingRules?.localRedeclarations && family.equivalents.length > 0;
+  const initializedThroughDirective =
+    definition.functionScoped &&
+    family.definitionNameNode &&
+    scopeBindingRules?.moduleNameDirective?.writesName(family.definitionNameNode);
+  const unprovenNamespaceVariable = checksVariableImports && (reboundModuleVariable || initializedThroughDirective);
   const namespaceImportDirectories = !!referenceRules.namespaceImportDirectories;
   const jvmDefinition = isJvmLanguage(parsedContext.sup.id);
   for (const fileId of candidateFiles) {
@@ -1912,8 +1915,8 @@ async function findReferencesInternal(
                 parsed,
               );
               if (proof.status !== "ok") {
-                // Several loop targets can bind the module name without publishing an unambiguous export.
-                if (reboundNamespaceVariable && !hit) receiverProofUnavailableFiles.set(fileKey, fileId);
+                // A loop or directed write can bind a module name without publishing an unambiguous export.
+                if (unprovenNamespaceVariable && !hit) receiverProofUnavailableFiles.set(fileKey, fileId);
                 continue;
               }
               if (!matchesReferenceDefinition(proof.definition)) continue;
@@ -1926,6 +1929,13 @@ async function findReferencesInternal(
           }
         } else if (imp.kind === "star") {
           const result = resolveImported(index, imp, exportedName, exportOptions);
+          if (
+            initializedThroughDirective &&
+            !result &&
+            fileIdentityKey(targetFile) === fileIdentityKey(definitionFile)
+          ) {
+            receiverProofUnavailableFiles.set(fileKey, fileId);
+          }
           const matchesDef = !!result && !("namespace" in result) && matchesReferenceDefinition(result);
           const matchesStructural = cppCanonicalStructuralExport(
             index,
@@ -2093,7 +2103,7 @@ async function findReferencesInternal(
           }
           if (!matchesDef) {
             if (
-              reboundNamespaceVariable &&
+              unprovenNamespaceVariable &&
               !hit &&
               imp.kind === "named" &&
               fileIdentityKey(targetFile) === fileIdentityKey(definitionFile) &&
@@ -2724,7 +2734,7 @@ type CppEquivalentCallableFamily = {
   localBinding: Binding | undefined;
   /** First declaration of the variable whose binding merged this later declaration, when the definition is one. */
   firstDeclaration?: Range;
-  /** The scope's ordinary occurrence list does not model directed writes to the rebound module variable. */
+  /** The scope's ordinary occurrence list does not route directed writes past other scopes. */
   verifiesGlobalWrites?: boolean;
   /** Proven equivalent declarations/definitions, excluding definition itself. */
   equivalents: SymbolDef[];
@@ -2948,14 +2958,14 @@ async function cppEquivalentCallableFamily(
         binding.mergedDeclarations?.some((range) => range.start.index === definition.range.start.index),
       );
   const bindingRules = scopeNodesFor(context.sup.id).bindingRules;
-  const moduleNameDirectiveBody = bindingRules?.moduleNameDirectiveBody;
-  const rebound = moduleNameDirectiveBody && reboundModuleVariable(scope, normalizedLocalName);
+  const moduleNameDirectiveBody = bindingRules?.moduleNameDirective?.body;
+  const moduleBinding = moduleNameDirectiveBody && moduleBindingWithCompetitors(scope, normalizedLocalName);
   const verifiesGlobalWrites =
-    !!rebound && scope.allScopes.some((candidate) => moduleNameDirectiveBody?.(candidate, normalizedLocalName));
+    !!moduleBinding && scope.allScopes.some((candidate) => moduleNameDirectiveBody?.(candidate, normalizedLocalName));
   let localBinding = declaredBinding ?? mergedOwner;
-  if (rebound && verifiesGlobalWrites) {
+  if (moduleBinding && verifiesGlobalWrites) {
     const atDefinition = findClosestScopeBinding(scope, referenceDef.localName, definitionNameNode, context.sup);
-    if (atDefinition?.occurrences === rebound.occurrences) localBinding = atDefinition;
+    if (atDefinition?.occurrences === moduleBinding.occurrences) localBinding = atDefinition;
   }
   let variableRebindings: SymbolDef[] | undefined;
   if (localBinding?.kind === "local" && bindingRules?.localRedeclarations) {

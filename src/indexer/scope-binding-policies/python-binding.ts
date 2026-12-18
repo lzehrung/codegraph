@@ -1,6 +1,6 @@
 import type { SyntaxNodeLike } from "../../languages/types.js";
 import { PYTHON_COMPREHENSION_TYPES } from "../../util/python-comprehension.js";
-import { pythonScopeDirective } from "../../util/python-targets.js";
+import { pythonScopeDirective, pythonTargetDirective } from "../../util/python-targets.js";
 import type { ImportBinding } from "../import-types.js";
 import type { Binding, ScopeBindingRules } from "../scope-types.js";
 
@@ -48,10 +48,16 @@ export const effectivePythonModuleScopeBinding: NonNullable<ScopeBindingRules["e
   return null;
 };
 
-export const pythonGlobalDirectiveBody: NonNullable<ScopeBindingRules["moduleNameDirectiveBody"]> = (scope, name) => {
-  if (scope.node.type !== "function_definition") return undefined;
-  const body = scope.node.childForFieldName("body");
-  if (body && pythonScopeDirective(body, name)?.parent?.type === "global_statement") return body;
+const GLOBAL_STATEMENT = "global_statement";
+
+export const pythonGlobalDirective: NonNullable<ScopeBindingRules["moduleNameDirective"]> = {
+  statementType: GLOBAL_STATEMENT,
+  body(scope, name) {
+    if (scope.node.type !== "function_definition") return undefined;
+    const body = scope.node.childForFieldName("body");
+    if (body && pythonScopeDirective(body, name)?.parent?.type === GLOBAL_STATEMENT) return body;
+  },
+  writesName: (name) => pythonTargetDirective(name)?.type === GLOBAL_STATEMENT,
 };
 
 /** An unaliased import binds its first segment; a `from` module specifier does not bind any of its names. */
