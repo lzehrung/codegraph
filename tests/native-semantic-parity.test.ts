@@ -50,6 +50,9 @@ import {
   expectPythonModuleExports,
   PYTHON_MODULE_EXPORT_CASES,
   PYTHON_MODULE_EXPORT_SOURCES,
+  PYTHON_MODULE_REBIND,
+  PYTHON_MODULE_REBIND_SOURCES,
+  pythonModuleRebindSites,
 } from "./helpers/python-module-export-fixture.js";
 import {
   expectPythonPlainConsumers,
@@ -5001,6 +5004,60 @@ nativeDescribe("native semantic coverage", () => {
         if (cache === "disk") {
           closeDiskCacheDatabase(root, options);
           await expectPythonModuleExports(fixture, await buildProjectIndex(root, { ...options, cache }));
+        }
+      } finally {
+        closeDiskCacheDatabase(root, options);
+      }
+    });
+  });
+
+  it.each(["memory", "disk"] as const)("keeps Python namespace rebindings correct with %s cache", async (cache) => {
+    await withBatch3Fixture("cg-native-python-module-rebind-", PYTHON_MODULE_REBIND_SOURCES, async (fixture) => {
+      const { root, files } = fixture;
+      const { declaration, loop, globalWrite, importedRead, sites } = pythonModuleRebindSites();
+      const module = files[PYTHON_MODULE_REBIND.name]!;
+      const moved = path.join(root, "moved.py");
+      const original = PYTHON_MODULE_REBIND.text;
+      const augmentedLine = PYTHON_MODULE_REBIND.at("c", "# global augmented write").line;
+      const editedSites = sites.filter(
+        (site) => site.file !== PYTHON_MODULE_REBIND.name || site.line !== augmentedLine,
+      );
+      const options = { cacheDir: path.join(root, ".codegraph"), threads: 1 };
+      const buildWarm = () => buildProjectIndexIncremental(root, { ...options, cache });
+      const check = async (index: ProjectIndex, expected = sites) => {
+        await expectGoto(fixture, index, importedRead, declaration);
+        await expectGoto(fixture, index, globalWrite, loop);
+        await expectReferences(fixture, index, loop, expected, "complete");
+      };
+      const checkBoth = async (expected = sites) => {
+        await check(await buildProjectIndex(root, { ...options, cache: "off" }), expected);
+        await check(await buildWarm(), expected);
+      };
+      const checkMissing = async () => {
+        await expectGoto(
+          fixture,
+          await buildProjectIndex(root, { ...options, cache: "off" }),
+          importedRead,
+          "not_found",
+        );
+        await expectGoto(fixture, await buildWarm(), importedRead, "not_found");
+      };
+      try {
+        await checkBoth();
+        await fsp.writeFile(module, original.replace("c += 1  # global augmented write", "pass"));
+        await checkBoth(editedSites);
+        await fsp.rename(module, moved);
+        await checkMissing();
+        await fsp.rename(moved, module);
+        await checkBoth(editedSites);
+        await fsp.rm(module);
+        await checkMissing();
+        await fsp.writeFile(module, original);
+        await checkBoth();
+        if (cache === "disk") {
+          closeDiskCacheDatabase(root, options);
+          clearMemoryCache();
+          await check(await buildWarm());
         }
       } finally {
         closeDiskCacheDatabase(root, options);

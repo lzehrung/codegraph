@@ -20,6 +20,7 @@ type Target = {
   declaration: Site;
   reads: readonly Site[];
   importedAt?: Site;
+  renameFrom?: Site;
   renameSafe?: boolean;
   partial?: true;
 };
@@ -277,8 +278,9 @@ export const KEYWORD_ARGUMENT_FIXTURES: Record<Fixture["language"], Fixture> = {
         partial: true,
       },
       {
-        declaration: { file: "main.py", line: 42, token: "acc" },
+        declaration: { file: "main.py", line: 41, token: "acc" },
         reads: [
+          { file: "main.py", line: 42, token: "acc" },
           { file: "main.py", line: 42, token: "acc", occurrence: 2 },
           { file: "main.py", line: 43, token: "acc", occurrence: 2 },
           { file: "main.py", line: 44, token: "acc" },
@@ -286,6 +288,7 @@ export const KEYWORD_ARGUMENT_FIXTURES: Record<Fixture["language"], Fixture> = {
           { file: "main.py", line: 44, token: "acc", occurrence: 3 },
         ],
         partial: true,
+        renameFrom: { file: "main.py", line: 42, token: "acc" },
         renameSafe: false,
       },
     ],
@@ -581,7 +584,8 @@ async function expectKeywordArgumentRename(snapshot: AgentProjectSnapshot, fixtu
   const { root, index } = snapshot;
   for (const target of targetsOf(fixture)) {
     if (target.renameSafe === undefined) continue;
-    const answer = await goToDefinition(index, await requestAt(root, target.declaration));
+    const request = await requestAt(root, target.renameFrom ?? target.declaration);
+    const answer = target.renameFrom ? await findReferences(index, request) : await goToDefinition(index, request);
     expect(answer.status).toBe("ok");
     if (answer.status !== "ok") return;
     const preview = await previewRenameInSnapshot(snapshot, {
@@ -777,6 +781,7 @@ export async function expectKeywordArgumentCacheTransitions(fixture: Fixture): P
         declaration: movedSite(target.declaration),
         reads: target.reads.map(movedSite),
         ...(target.importedAt ? { importedAt: movedSite(target.importedAt) } : {}),
+        ...(target.renameFrom ? { renameFrom: movedSite(target.renameFrom) } : {}),
       });
       const { [fixture.file]: _source, ...otherFiles } = fixture.files;
       await check(

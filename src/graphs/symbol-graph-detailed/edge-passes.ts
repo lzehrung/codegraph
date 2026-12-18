@@ -59,7 +59,8 @@ import { effectiveExplicitBinding } from "../../indexer/star-import-precedence.j
 import { isSwiftExtensionContainer } from "../../indexer/member-lookup-policies/swift-owner.js";
 import { selectCsharpPartialRepresentative } from "../../indexer/member-lookup-policies/csharp-owner.js";
 import { kotlinMayNameClassBare } from "../../indexer/member-lookup-policies/kotlin-owner.js";
-import type { LanguageSupport } from "../../languages.js";
+import { supportForFileWithoutHeaderSample, type LanguageSupport } from "../../languages.js";
+import { isModuleNameCandidate } from "../../indexer/name-lookup-policies/imports.js";
 import { isJsTsLanguage } from "../../languages/js-family.js";
 import {
   getCallArgumentCount,
@@ -425,7 +426,10 @@ export function emitPythonDecoratorEdges(context: EdgePassContext, rootNode: Syn
         const nameNode = fn?.childForFieldName("name");
         if (!nameNode) continue;
         const name = sliceText(nameNode, context.source);
-        const def = context.moduleEntry.locals.find((local) => local.localName === name);
+        // A decorated function is a function: an earlier variable of the same name (a loop variable) is not it.
+        const def = context.moduleEntry.locals.find(
+          (local) => local.kind === SymbolKind.Function && local.localName === name,
+        );
         if (!def) continue;
         const fromId = ensureNode(context, def);
         const expr =
@@ -436,7 +440,9 @@ export function emitPythonDecoratorEdges(context: EdgePassContext, rootNode: Syn
       const nameNode = node.childForFieldName("name");
       if (nameNode) {
         const name = sliceText(nameNode, context.source);
-        const def = context.moduleEntry.locals.find((local) => local.localName === name);
+        const def = context.moduleEntry.locals.find(
+          (local) => local.kind === SymbolKind.Function && local.localName === name,
+        );
         if (def) {
           const fromId = ensureNode(context, def);
           let prev = node.previousSibling;
@@ -1628,7 +1634,11 @@ export async function emitFunctionBodyEdges(
             target = context.resolveExportFrom(modFile, exportedName);
             if (!target && (!memberNamePattern || memberNamePattern.test(exportedName))) {
               const targetModule = context.index.byFile.get(fileIdentityKey(modFile));
-              target = (targetModule?.locals ?? []).find((local) => local.localName === exportedName) ?? null;
+              const targetLanguageId = supportForFileWithoutHeaderSample(modFile, context.index.languageExtensions)?.id;
+              target =
+                (targetModule?.locals ?? []).find(
+                  (local) => local.localName === exportedName && isModuleNameCandidate(local, targetLanguageId),
+                ) ?? null;
             }
           }
         }

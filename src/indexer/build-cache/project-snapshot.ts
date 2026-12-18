@@ -1757,6 +1757,7 @@ function isSymbolDef(value: unknown): value is SymbolDef {
     (symbol.csharpGenericArity === undefined ||
       (Number.isSafeInteger(symbol.csharpGenericArity) && symbol.csharpGenericArity > 0)) &&
     isOptionalBoolean(symbol.typeParameter) &&
+    isOptionalBoolean(symbol.functionScoped) &&
     (symbol.docstring === undefined || typeof symbol.docstring === "string") &&
     (symbol.lineSpan === undefined || typeof symbol.lineSpan === "number") &&
     (symbol.complexity === undefined || typeof symbol.complexity === "number")

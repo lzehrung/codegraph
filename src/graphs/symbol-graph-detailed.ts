@@ -38,6 +38,7 @@ import { cppEquivalentCallableBindings } from "../indexer/cpp-callables.js";
 import { cjsRequireValueBinding, resolveExport } from "../indexer/navigation-resolve.js";
 import { typescriptOverloadImplementationAcceptsCount } from "../indexer/ts-callables.js";
 import { isJsTsLanguage } from "../languages/js-family.js";
+import { isModuleNameCandidate } from "../indexer/name-lookup-policies/imports.js";
 import { isExportedDeclaration, languageHasDeclarationVisibility } from "../indexer/declaration-visibility.js";
 import { getPackageDeclarationName } from "../indexer/compilation-units.js";
 
@@ -509,7 +510,10 @@ async function buildDetailedGraph(
     const lastName = names[0];
     const memberNamePattern = memberSupport?.exportedNamePattern;
     if (memberNamePattern && (!lastName || !memberNamePattern.test(lastName))) return null;
-    return moduleEntry?.locals.find((entry) => entry.localName === lastName) ?? null;
+    return (
+      moduleEntry?.locals.find((entry) => entry.localName === lastName && isModuleNameCandidate(entry, languageId)) ??
+      null
+    );
   };
 
   const resolveExportFrom = (file: string, exportedName: string): SymbolDef | null =>

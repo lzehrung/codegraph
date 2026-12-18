@@ -1,0 +1,1 @@
+Distinguish Python module paths from the names that import statements bind.

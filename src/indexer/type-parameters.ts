@@ -1,6 +1,7 @@
 import type { LanguageSupport } from "../languages.js";
 import type { SyntaxNodeLike } from "../languages/types.js";
 import { sliceText } from "../util/ast.js";
+import { normalizePythonIdentifier } from "../util/python-targets.js";
 
 /** Type-parameter list nodes across the TypeScript, Java, Rust, Swift, C#, Kotlin, Go, and C++ grammars. */
 const TYPE_PARAMETER_LIST_TYPES: Readonly<Record<string, true>> = {
@@ -98,12 +99,45 @@ function goReceiverNameNodes(method: SyntaxNodeLike): SyntaxNodeLike[] {
 }
 
 /** Python PEP 695 `[T, T: I, *Ts, **P]`: the list is one `type_parameter` node whose `type` children name the parameters. */
-function pythonListNameNodes(list: SyntaxNodeLike): SyntaxNodeLike[] {
-  return list.namedChildren.flatMap((entry) => {
-    let name: SyntaxNodeLike | undefined = entry.namedChildren[0];
-    if (name?.type === "constrained_type") name = name.namedChildren[0]?.namedChildren[0];
-    else if (name?.type === "splat_type") name = name.namedChildren[0];
-    return name?.type === "identifier" ? [name] : [];
+function pythonListEntryName(entry: SyntaxNodeLike): SyntaxNodeLike | undefined {
+  let name: SyntaxNodeLike | undefined = entry.namedChildren[0];
+  if (name?.type === "constrained_type") name = name.namedChildren[0]?.namedChildren[0];
+  else if (name?.type === "splat_type") name = name.namedChildren[0];
+  return name?.type === "identifier" ? name : undefined;
+}
+
+const PYTHON_HEADER_TYPE_WRAPPERS: Readonly<Record<string, true>> = {
+  type: true,
+  type_parameter: true,
+  generic_type: true,
+  constrained_type: true,
+  splat_type: true,
+  typed_parameter: true,
+  typed_default_parameter: true,
+  parameters: true,
+};
+
+/** Skip a type parameter's declaration and bare type names in its header or alias, without opening a scope for it. */
+export function pythonTypeParameterInHeader(node: SyntaxNodeLike): boolean {
+  let owner = node.parent;
+  if (owner?.type !== "type" && owner?.type !== "splat_type") return false;
+  while (owner && PYTHON_HEADER_TYPE_WRAPPERS[owner.type]) owner = owner.parent;
+
+  let list: SyntaxNodeLike | null | undefined;
+  if (owner?.type === "class_definition" || owner?.type === "function_definition") {
+    list = owner.childForFieldName("type_parameters");
+  } else if (owner?.type === "type_alias_statement") {
+    const declaration = owner.childForFieldName("left")?.namedChildren[0];
+    if (declaration?.type === "generic_type") {
+      list = declaration.namedChildren.find((child) => child.type === "type_parameter");
+    }
+  }
+  if (list?.type !== "type_parameter") return false;
+  const name = normalizePythonIdentifier(node.text);
+  return list.namedChildren.some((entry) => {
+    if (entry.type !== "type") return false;
+    const declared = pythonListEntryName(entry);
+    return !!declared && normalizePythonIdentifier(declared.text) === name;
   });
 }
 
@@ -118,7 +152,10 @@ function declarationNameNodes(declaration: SyntaxNodeLike, use: SyntaxNodeLike):
     // A declaration's parameter list precedes everything inside it, so later siblings cannot hold it.
     if (child.startIndex > use.startIndex) break;
     if (isPythonTypeParameterList(child)) {
-      names.push(...pythonListNameNodes(child));
+      for (const entry of child.namedChildren) {
+        const name = pythonListEntryName(entry);
+        if (name) names.push(name);
+      }
       continue;
     }
     if (!TYPE_PARAMETER_LIST_TYPES[child.type]) continue;

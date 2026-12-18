@@ -47,10 +47,17 @@ import { csharpAttributeParameterCoversUse } from "./name-lookup-policies/csharp
 import { blocksCsharpJavaSelectorBinding } from "./name-lookup-policies/csharp-java-selectors.js";
 import { SymbolKind, type ParseErrorRange } from "./types.js";
 import type { Binding, Scope, ScopeBindingRules, ScopeIndex } from "./scope-types.js";
-import { isRecoveredTypeParameterName } from "./type-parameters.js";
+import { isRecoveredTypeParameterName, pythonTypeParameterInHeader } from "./type-parameters.js";
 import { isCppTemplateArgumentName } from "./scope-binding-policies/cpp-binding.js";
 import { csharpQualifiedScopeBinding, wrongCsharpTypeArity } from "./scope-binding-policies/csharp-binding.js";
-import { effectivePythonModuleScopeBinding } from "./scope-binding-policies/python-binding.js";
+import {
+  effectivePythonModuleScopeBinding,
+  pythonGlobalDirectiveBody,
+  pythonNonBindingImportPathName,
+  pythonWalrusDeclarationOutsideComprehension,
+} from "./scope-binding-policies/python-binding.js";
+import { PYTHON_COMPREHENSION_TYPES } from "../util/python-comprehension.js";
+import { isListedByScopeDirective, isLoopStarredOrListTarget } from "../util/python-targets.js";
 import { phpPromotedVariablesInClass } from "./scope-binding-policies/php-binding.js";
 
 export type ScopeNodeRow = {
@@ -60,7 +67,10 @@ export type ScopeNodeRow = {
   bindingRules?: ScopeBindingRules;
   /** Reject a language-specific nonbinding name in native captures and destructuring patterns. */
   acceptLocalCapture?: (name: SyntaxNodeLike) => boolean;
-  /** A declaration in this scope's outer-evaluated expression belongs in the enclosing scope instead. */
+  /**
+   * A declaration in this scope's outer-evaluated expression, or one the language binds outside the scope (a Python
+   * assignment expression in a comprehension), belongs in the enclosing scope instead.
+   */
   declarationOutsideScope?: (name: SyntaxNodeLike, scope: SyntaxNodeLike) => boolean;
   /** A declaration that covers a specific earlier use without covering the whole scope. */
   bindingCoversBeforeDeclaration?: (
@@ -689,7 +699,12 @@ export const SCOPE_NODE_ROWS: Record<string, ScopeNodeRow> = {
   ts: TYPESCRIPT_SCOPE_NODES,
   tsx: TYPESCRIPT_SCOPE_NODES,
   python: {
-    bindingRules: { effectiveModuleBinding: effectivePythonModuleScopeBinding },
+    bindingRules: {
+      effectiveModuleBinding: effectivePythonModuleScopeBinding,
+      localRedeclarations: "shared-occurrences",
+      moduleNameDirectiveBody: pythonGlobalDirectiveBody,
+      nonLexicalUse: pythonTypeParameterInHeader,
+    },
     parameterParents: new Set(["parameter", "lambda_parameters"]),
     destructuringTypeFieldTypes: new Set(["default_parameter", "typed_default_parameter"]),
     functionNameTypes: new Set(["function_definition"]),
@@ -706,12 +721,21 @@ export const SCOPE_NODE_ROWS: Record<string, ScopeNodeRow> = {
     variableScopeBoundaryTypes: new Set(["class_definition"]),
     classScopeBoundaryTypes: new Set(["function_definition", "lambda", "class_definition"]),
     classScopeComprehension: {
-      types: new Set(["list_comprehension", "set_comprehension", "dictionary_comprehension", "generator_expression"]),
+      types: new Set(PYTHON_COMPREHENSION_TYPES),
       firstClauseType: "for_in_clause",
       iterableField: "right",
     },
     nonLexicalMemberPropertyTypes: new Set(["attribute"]),
-    nonLexicalUse: (node) => node.parent?.type === "keyword_argument" && fieldIncludesNode(node.parent, "name", node),
+    nonLexicalUse: (node) =>
+      (node.parent?.type === "keyword_argument" && fieldIncludesNode(node.parent, "name", node)) ||
+      pythonNonBindingImportPathName(node),
+    declarationOutsideScope: pythonWalrusDeclarationOutsideComprehension,
+    acceptLocalCapture: (name) => {
+      // The parameter walk can reach the name in a plain typed parameter's annotation. It is not a value parameter.
+      if (pythonTypeParameterInHeader(name)) return false;
+      // A target listed in `global` or `nonlocal` assigns an outer variable and declares no local.
+      return !isLoopStarredOrListTarget(name) || !isListedByScopeDirective(name);
+    },
   },
   php: {
     bindingRules: {
@@ -1227,6 +1251,17 @@ export function rejectsLexicalBindingAtSelector(
   return row.memberSelectorRejectsBinding?.(binding) ?? true;
 }
 
+/** Whether `use` lies in the first iterable of `comprehension`, the one expression it evaluates outside itself. */
+function isInFirstIterable(
+  spec: NonNullable<ScopeNodeRow["classScopeComprehension"]>,
+  comprehension: SyntaxNodeLike,
+  use: SyntaxNodeLike,
+): boolean {
+  const firstClause = comprehension.namedChildren.find((child) => child.type === spec.firstClauseType);
+  const iterable = firstClause?.childForFieldName(spec.iterableField);
+  return !!iterable && use.startIndex >= iterable.startIndex && use.endIndex <= iterable.endIndex;
+}
+
 /** Python defaults use enclosing scopes; class bodies are not closures for nested runtime scopes. */
 export function scopeAllowsUse(row: ScopeNodeRow, scope: Scope, use: SyntaxNodeLike): boolean {
   const scopeType = scope.node.type;
@@ -1264,16 +1299,16 @@ export function scopeAllowsUse(row: ScopeNodeRow, scope: Scope, use: SyntaxNodeL
       }
     }
   }
+  const comprehension = row.classScopeComprehension;
+  // A comprehension reads its first iterable where it stands, outside the loop variables it binds.
+  if (comprehension && scope.kind === "function" && comprehension.types.has(scopeType)) {
+    if (isInFirstIterable(comprehension, scope.node, use)) return false;
+  }
   const boundaries = row.classScopeBoundaryTypes;
   if (!boundaries || !scope.node.parent || !row.variableScopeBoundaryTypes?.has(scope.node.parent.type)) return true;
-  const comprehension = row.classScopeComprehension;
   for (let current = use.parent; current; current = current.parent) {
     if (current.startIndex === scope.node.startIndex && current.endIndex === scope.node.endIndex) break;
-    if (comprehension?.types.has(current.type)) {
-      const firstClause = current.namedChildren.find((child) => child.type === comprehension.firstClauseType);
-      const iterable = firstClause?.childForFieldName(comprehension.iterableField);
-      if (!iterable || use.startIndex < iterable.startIndex || use.endIndex > iterable.endIndex) return false;
-    }
+    if (comprehension?.types.has(current.type) && !isInFirstIterable(comprehension, current, use)) return false;
     if (boundaries.has(current.type)) {
       const body = current.childForFieldName("body");
       if (body && use.startIndex >= body.startIndex && use.endIndex <= body.endIndex) return false;

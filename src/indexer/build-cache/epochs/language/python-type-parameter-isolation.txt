@@ -1,0 +1,1 @@
+Python scope and name lookup exclude PEP 695 parameter names in generic headers and type aliases from value lookups.

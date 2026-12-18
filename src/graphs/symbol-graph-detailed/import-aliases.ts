@@ -21,6 +21,7 @@ import { supportForFileWithoutHeaderSample } from "../../languages.js";
 import { isJsTsLanguage } from "../../languages/js-family.js";
 import { fileIdentityKey, normalizePath } from "../../util/paths.js";
 import { isPythonDottedImportBinding, pythonImportedModuleFiles } from "../../indexer/python-dotted-imports.js";
+import { isModuleNameCandidate } from "../../indexer/name-lookup-policies/imports.js";
 import { graphImportRulesFor } from "../../indexer/name-lookup-policies/reference-rules.js";
 
 export type ImportAliasMaps = {
@@ -188,7 +189,10 @@ export function buildImportAliasMaps(
         }
         return;
       }
-      const localFallback = targetModule.locals.find((local) => local.localName === imp.imported);
+      const targetLanguageId = supportForFileWithoutHeaderSample(targetFile, index.languageExtensions)?.id;
+      const localFallback = targetModule.locals.find(
+        (local) => local.localName === imp.imported && isModuleNameCandidate(local, targetLanguageId),
+      );
       const fallbackResolved: ResolvedExport | null = localFallback
         ? {
             kind: "resolved",

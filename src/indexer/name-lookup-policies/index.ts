@@ -13,6 +13,7 @@ import { rustGenericReturnTypeParameter, scopeNodesFor } from "../scope-nodes.js
 import { typescriptOverloadImplementationAcceptsCount } from "../ts-callables.js";
 import { type ModuleIndex, type SymbolDef, SymbolKind } from "../types.js";
 import type { NameLookupPolicy } from "../name-resolution-types.js";
+import { pythonTypeParameterInHeader } from "../type-parameters.js";
 import { cLookupPolicy, cppLookupPolicy } from "./c-family.js";
 import { csharpLookupPolicy, javaLookupPolicy, kotlinLookupPolicy, swiftLookupPolicy } from "./implicit-self.js";
 import { phpLookupPolicy } from "./php.js";
@@ -84,6 +85,9 @@ const pythonLookupPolicy: NameLookupPolicy = {
   beforeLexical({ index, mod, node }) {
     if (scopeNodesFor("python").nonLexicalUse?.(node)) {
       return { status: "not_found", reason: NON_LEXICAL_SELECTOR_REASON };
+    }
+    if (pythonTypeParameterInHeader(node)) {
+      return { status: "not_found", reason: "No indexed definition for this Python type parameter" };
     }
     const declaration = node.parent;
     if (declaration?.type !== "function_definition" && declaration?.type !== "class_definition") return undefined;

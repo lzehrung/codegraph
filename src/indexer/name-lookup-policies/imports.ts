@@ -1,4 +1,5 @@
 import type { ImportNameRules } from "../import-name-types.js";
+import type { SymbolDef } from "../types.js";
 import { resolvePythonSubmoduleExact } from "../../util/resolution/python.js";
 import { CSHARP_IMPORT_NAME_RULES } from "./csharp-imports.js";
 import { JAVA_IMPORT_NAME_RULES, KOTLIN_IMPORT_NAME_RULES } from "./jvm-imports.js";
@@ -19,8 +20,19 @@ const RULES: Readonly<Record<string, ImportNameRules>> = {
     exportStars: "last-wins",
     submoduleMechanism: "python",
     resolveSubmodule: resolvePythonSubmoduleExact,
+    moduleLocals: { excludeMembers: true },
+    starExpansion: { excludeFunctionScoped: true, excludeMembers: true },
   },
 };
+
+/**
+ * Whether a lookup of a module's names may fall back to one of its locals. A declaration inside a function, lambda or
+ * comprehension is no name of its module, and neither is a class member where the language's policy says so.
+ */
+export function isModuleNameCandidate(local: SymbolDef, languageId: string | undefined): boolean {
+  if (local.functionScoped) return false;
+  return !(local.isMember && importNamePolicyFor(languageId).moduleLocals?.excludeMembers);
+}
 
 export function importNamePolicyFor(languageId: string | undefined): ImportNameRules {
   return languageId ? (RULES[languageId] ?? NO_RULES) : NO_RULES;

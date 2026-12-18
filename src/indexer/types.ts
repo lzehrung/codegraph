@@ -62,6 +62,12 @@ export type SymbolDef = {
   swiftExtensionOwner?: boolean;
   /** Generic type parameter (`<T>`, `[T any]`): it names a type variable and declares no members. */
   typeParameter?: boolean;
+  /**
+   * Declared inside a function, lambda or comprehension scope, so it is no module-level declaration and no import,
+   * export or member path names it. A language whose star expansion rules set `excludeFunctionScoped` (Python)
+   * also keeps it out of its star imports. Set only when true.
+   */
+  functionScoped?: boolean;
   docstring?: string;
   lineSpan?: number;
   complexity?: number;

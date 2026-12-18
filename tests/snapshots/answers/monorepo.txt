@@ -65,13 +65,13 @@ goto packages/pkg-ts-consumer/src/index.ts:5:31 "localUtil" -> ok packages/pkg-t
 goto packages/pkg-ts-consumer/src/util.ts:1:17 "localUtil" -> ok packages/pkg-ts-consumer/src/util.ts:1:17-1:26 function "localUtil" prov={"backend":"native","confidence":"high","resolution":"exact"}
 goto packages/py-app/__init__.py:2:20 "helper_function" -> ok packages/py-app/utils.py:1:5-1:20 function "helper_function" via={"exportedName":"helper_function","importedFrom":"packages/py-app/utils.py"} prov={"backend":"native","confidence":"high","resolution":"import"}
 goto packages/py-app/__init__.py:2:37 "Utility" -> ok packages/py-app/utils.py:5:7-5:14 class "Utility" via={"exportedName":"Utility","importedFrom":"packages/py-app/utils.py"} prov={"backend":"native","confidence":"high","resolution":"import"}
-goto packages/py-app/__init__.py:2:7 "utils" -> not_found "No matching local or imported definition"
+goto packages/py-app/__init__.py:2:7 "utils" -> not_found "A selector or argument label does not name a lexical value"
 goto packages/py-app/__init__.py:4:1 "__all__" -> ok packages/py-app/__init__.py:4:1-4:8 variable "__all__" prov={"backend":"native","confidence":"high","resolution":"exact"}
 goto packages/py-app/main.py:10:11 "main" -> ok packages/py-app/main.py:4:5-4:9 function "main" prov={"backend":"native","confidence":"high","resolution":"exact"}
 goto packages/py-app/main.py:10:5 "print" -> not_found "No matching local or imported definition"
 goto packages/py-app/main.py:1:20 "helper_function" -> ok packages/py-app/utils.py:1:5-1:20 function "helper_function" via={"exportedName":"helper_function","importedFrom":"packages/py-app/utils.py"} prov={"backend":"native","confidence":"high","resolution":"import"}
 goto packages/py-app/main.py:1:37 "Utility" -> ok packages/py-app/utils.py:5:7-5:14 class "Utility" via={"exportedName":"Utility","importedFrom":"packages/py-app/utils.py"} prov={"backend":"native","confidence":"high","resolution":"import"}
-goto packages/py-app/main.py:1:7 "utils" -> not_found "No matching local or imported definition"
+goto packages/py-app/main.py:1:7 "utils" -> not_found "A selector or argument label does not name a lexical value"
 goto packages/py-app/main.py:4:5 "main" -> ok packages/py-app/main.py:4:5-4:9 function "main" prov={"backend":"native","confidence":"high","resolution":"exact"}
 goto packages/py-app/main.py:5:5 "u" -> ok packages/py-app/main.py:5:5-5:6 variable "u" prov={"backend":"native","confidence":"high","resolution":"exact"}
 goto packages/py-app/main.py:5:9 "Utility" -> ok packages/py-app/utils.py:5:7-5:14 class "Utility" via={"exportedName":"Utility","importedFrom":"packages/py-app/utils.py"} prov={"backend":"native","confidence":"high","resolution":"import"}

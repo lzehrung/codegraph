@@ -61,8 +61,9 @@ export const PYTHON_PLAIN_DECLARATION_CASES: readonly PlainDeclarationCase[] = [
     declaration: { file: "main.py", line: 5, token: "iterate" },
     call: { file: "main.py", line: 27, token: "iterate" },
     localRead: { file: "main.py", line: 8, token: "iterate" },
-    localBinding: { file: "main.py", line: 7, token: "iterate" },
-    localWrite: { file: "main.py", line: 6, token: "iterate" },
+    // The loop target is the first binding of the local; the reassignment below it is a write.
+    localBinding: { file: "main.py", line: 6, token: "iterate" },
+    localWrite: { file: "main.py", line: 7, token: "iterate" },
   },
   {
     declaration: { file: "main.py", line: 12, token: "inner" },

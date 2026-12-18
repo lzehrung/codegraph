@@ -1,0 +1,1 @@
+Python declaration hooks name loop, comprehension and starred targets, and a comprehension creates its own function scope.

@@ -1,0 +1,1 @@
+A declaration inside a function, lambda or comprehension scope carries a function-scoped fact, so a module name, export, member path or Python star import never resolves to it.

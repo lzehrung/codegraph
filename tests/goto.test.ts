@@ -27,7 +27,12 @@ import {
   PYTHON_DECORATED_LOCAL_READS,
   PYTHON_DECORATED_SOURCES,
 } from "./helpers/python-decorated-definition-fixture.js";
-import { PYTHON_MODULE_EXPORT_CASES, PYTHON_MODULE_EXPORT_SOURCES } from "./helpers/python-module-export-fixture.js";
+import {
+  PYTHON_MODULE_EXPORT_CASES,
+  PYTHON_MODULE_EXPORT_SOURCES,
+  PYTHON_MODULE_REBIND_SOURCES,
+  pythonModuleRebindSites,
+} from "./helpers/python-module-export-fixture.js";
 import {
   expectPythonPlainDeclaration,
   PYTHON_PLAIN_DECLARATION_CASES,
@@ -1258,6 +1263,15 @@ describe("Go to Definition", () => {
         });
       },
     );
+
+    it("resolves a Python module variable from a nested global write and a qualified import", async () => {
+      const { declaration, loop, globalWrite, importedRead } = pythonModuleRebindSites();
+      await withBatch3Fixture("cg-python-module-rebind-goto-", PYTHON_MODULE_REBIND_SOURCES, async (fixture) => {
+        const index = await buildProjectIndex(fixture.root, { cache: "off" });
+        await expectGoto(fixture, index, globalWrite, loop);
+        await expectGoto(fixture, index, importedRead, declaration);
+      });
+    });
 
     it("should find definition of imported function", async () => {
       const index = await createTestIndex("python");

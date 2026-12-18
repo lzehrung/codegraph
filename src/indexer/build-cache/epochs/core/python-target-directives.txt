@@ -1,0 +1,1 @@
+A Python loop, starred or list target of a name a global or nonlocal statement lists declares no local.

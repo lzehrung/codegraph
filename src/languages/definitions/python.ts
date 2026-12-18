@@ -1,7 +1,12 @@
 import type { LanguageDefinition, SyntaxNodeLike } from "../types.js";
 import { registerLanguage } from "../registry.js";
 import { isNameFieldOnParent, nodeTypeIn } from "./shared.js";
-import { hasNonAsciiCodePoint } from "../../util/identifiers.js";
+import { PYTHON_COMPREHENSION_TYPES } from "../../util/python-comprehension.js";
+import {
+  isListedByScopeDirective,
+  isLoopStarredOrListTarget,
+  normalizePythonIdentifier,
+} from "../../util/python-targets.js";
 
 function isTypeAliasLeftName(node: SyntaxNodeLike): boolean {
   const parent = node.parent;
@@ -20,6 +25,11 @@ function isTypeAliasLeftName(node: SyntaxNodeLike): boolean {
     );
   }
   return false;
+}
+
+/** A loop, starred or list target declares its name, unless a `global` or `nonlocal` statement of its function lists it. */
+function declaresTargetName(node: SyntaxNodeLike): boolean {
+  return isLoopStarredOrListTarget(node) && !isListedByScopeDirective(node);
 }
 
 function isPythonImplicitReceiverName(name: string): boolean {
@@ -160,7 +170,7 @@ export const PYTHON_DEF: LanguageDefinition = {
       (module (decorated_definition (function_definition name: (identifier) @name)))
       (module (decorated_definition (class_definition name: (identifier) @name)))
       (module (expression_statement (assignment left: (identifier) @name)))
-      (module (expression_statement (assignment left: [(pattern_list (identifier) @name) (tuple_pattern (identifier) @name)])))
+      (module (expression_statement (assignment left: [(pattern_list [(identifier) @name (list_splat_pattern (identifier) @name)]) (tuple_pattern [(identifier) @name (list_splat_pattern (identifier) @name)]) (list_pattern [(identifier) @name (list_splat_pattern (identifier) @name)])])))
       (module (expression_statement (named_expression name: (identifier) @name)))
       (module (type_alias_statement left: (type [(identifier) @name (generic_type (identifier) @name)])))
       (class_definition body: (block (function_definition name: (identifier) @name)))
@@ -168,7 +178,7 @@ export const PYTHON_DEF: LanguageDefinition = {
       (class_definition body: (block (decorated_definition (function_definition name: (identifier) @name))))
       (class_definition body: (block (decorated_definition (class_definition name: (identifier) @name))))
       (class_definition body: (block (expression_statement (assignment left: (identifier) @name))))
-      (class_definition body: (block (expression_statement (assignment left: [(pattern_list (identifier) @name) (tuple_pattern (identifier) @name)]))))
+      (class_definition body: (block (expression_statement (assignment left: [(pattern_list [(identifier) @name (list_splat_pattern (identifier) @name)]) (tuple_pattern [(identifier) @name (list_splat_pattern (identifier) @name)]) (list_pattern [(identifier) @name (list_splat_pattern (identifier) @name)])]))))
       (class_definition body: (block (expression_statement (named_expression name: (identifier) @name))))
       (class_definition body: (block (type_alias_statement left: (type [(identifier) @name (generic_type (identifier) @name)]))))
     `,
@@ -176,7 +186,13 @@ export const PYTHON_DEF: LanguageDefinition = {
       (function_definition name: (identifier) @name)
       (class_definition name: (identifier) @name)
       (assignment left: (identifier) @name)
-      (assignment left: [(pattern_list (identifier) @name) (tuple_pattern (identifier) @name)])
+      ;; A loop variable: \`for item in rows\` and the \`for item in rows\` clause of a comprehension.
+      (for_statement left: (identifier) @name)
+      (for_in_clause left: (identifier) @name)
+      ;; The names of a target list, at any depth: an assignment, a loop or a comprehension binds them all.
+      (pattern_list [(identifier) @name (list_splat_pattern (identifier) @name)])
+      (tuple_pattern [(identifier) @name (list_splat_pattern (identifier) @name)])
+      (list_pattern [(identifier) @name (list_splat_pattern (identifier) @name)])
       ;; Instance / class attributes declared as \`self.x = ...\` or \`cls.x = ...\`.
       ((assignment
         left: (attribute object: (identifier) @receiver attribute: (identifier) @name)
@@ -233,7 +249,8 @@ export const PYTHON_DEF: LanguageDefinition = {
       parentType === "pattern_list" ||
       parentType === "tuple_pattern" ||
       parentType === "type" ||
-      parentType === "generic_type"
+      parentType === "generic_type" ||
+      declaresTargetName(node)
     );
   },
   isDeclarationName: (node) => {
@@ -251,6 +268,7 @@ export const PYTHON_DEF: LanguageDefinition = {
     if (t === "splat_pattern") return true;
     if (t === "named_expression") return isNameFieldOnParent(node, ["named_expression"]);
     if (t === "pattern_list" || t === "tuple_pattern") return true;
+    if (isLoopStarredOrListTarget(node)) return !isListedByScopeDirective(node);
     // `assignment` exposes the target via the `left` field; a bare-identifier
     // initializer (`x = y`) makes `y` a direct namedChild too, so field
     // identity is required to avoid classifying the right-hand read as a
@@ -264,10 +282,11 @@ export const PYTHON_DEF: LanguageDefinition = {
     return !!t && ["function_definition", "class_definition"].includes(t);
   },
   createsBlockScope: nodeTypeIn(["module", "block"]),
-  createsFunctionScope: nodeTypeIn(["function_definition", "lambda"]),
+  // A comprehension binds its loop variables in a scope of its own, as a nested function does.
+  createsFunctionScope: nodeTypeIn(["function_definition", "lambda", ...PYTHON_COMPREHENSION_TYPES]),
   supportsCrossModuleSymbols: true,
   // A function body and a class body are both `block`, so only the function form blocks exports.
   exportScopeBlockers: ["function_definition>block"],
-  normalizeIdentifier: (name) => (hasNonAsciiCodePoint(name) ? name.normalize("NFKC") : name),
+  normalizeIdentifier: normalizePythonIdentifier,
 };
 registerLanguage(PYTHON_DEF);

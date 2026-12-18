@@ -478,20 +478,21 @@ export function buildScopeIndexFromSource(
     // Pattern walks can register one name node twice. A second pass with a different kind is the
     // real classification (`module` is pre-registered as a class, then as a type) and replaces it.
     if (sameSpan && existing?.kind === kind) return;
-    // A second local in a whole-scope scope is the same binding (Python assignments). Keep the
-    // first declaration and record the later one as an occurrence so an earlier use does not get
-    // attached only to the textually last declaration.
-    if (
-      !sameSpan &&
-      existing &&
-      kind === "local" &&
-      existing.kind === "local" &&
-      !tagRole &&
-      !!row.variableTargetScopeKinds &&
-      row.wholeScopeKinds?.has(target.kind)
-    ) {
-      if (binding.def) existing.occurrences.push(binding.def);
-      return;
+    if (!sameSpan && existing && kind === "local" && !tagRole) {
+      // Function-local bindings cover the whole function, so keep the first declaration.
+      const rebindsEarlierName = existing.kind === "local" || existing.kind === "param";
+      if (rebindsEarlierName && row.variableTargetScopeKinds && row.wholeScopeKinds?.has(target.kind)) {
+        if (binding.def) {
+          existing.occurrences.push(binding.def);
+          (existing.mergedDeclarations ??= []).push(binding.def);
+        }
+        return;
+      }
+      // Module and class names keep their declaration positions for ordered lookup, but accesses to the same
+      // variable belong to one group, regardless of which declaration a use reaches.
+      if (existing.kind === "local" && bindingRules?.localRedeclarations === "shared-occurrences") {
+        binding.occurrences = existing.occurrences;
+      }
     }
     // Preserving an overload as an extra binding must not hide it from earlier C++ uses.
     if (
@@ -550,13 +551,14 @@ export function buildScopeIndexFromSource(
   // type parameter: Go struct fields are accessed through a receiver from
   // anywhere in the file, unlike a type parameter, which is scoped to its own
   // declaration.
-  const variableDeclarationScope = (): Scope => {
+  const variableDeclarationScope = (nameNode: SyntaxNodeLike): Scope => {
     const current = stack[stack.length - 1] ?? rootScope;
     const targetKinds = row.variableTargetScopeKinds;
     if (!targetKinds) return current;
     const boundary = row.variableScopeBoundaryTypes;
     for (let index = stack.length - 1; index >= 0; index -= 1) {
       const scope = stack[index]!;
+      if (row.declarationOutsideScope?.(nameNode, scope.node)) continue;
       if (boundary) {
         const parentType = scope.node.parent?.type;
         if (boundary.has(scope.node.type) || (parentType !== undefined && boundary.has(parentType))) return scope;
@@ -567,7 +569,7 @@ export function buildScopeIndexFromSource(
   };
 
   const addVariableDecl = (nameNode: SyntaxNodeLike, kind: BindingKind): void => {
-    addBinding(variableDeclarationScope(), nameNode, kind);
+    addBinding(variableDeclarationScope(nameNode), nameNode, kind);
   };
 
   const addDeclSkippingTypeScope = (nameNode: SyntaxNodeLike, kind: BindingKind): void => {
@@ -1028,6 +1030,14 @@ export function buildScopeIndexFromSource(
     return false;
   };
 
+  /** Whether a scope between `scope` and `receiver` holds `binding` (a Python def or class name lives in its block). */
+  const scopeBetweenOwnsBinding = (scope: Scope, receiver: Scope, canonical: string, binding: Binding): boolean => {
+    for (let between = scope.parent; between && between !== receiver; between = between.parent) {
+      if (scopeOwnsBinding(between, canonical, binding)) return true;
+    }
+    return false;
+  };
+
   const deferToScope = (
     canonical: string,
     binding: Binding | undefined,
@@ -1036,6 +1046,8 @@ export function buildScopeIndexFromSource(
     if (row.variableTargetScopeKinds) {
       for (let index = stack.length - 1; index >= 0; index -= 1) {
         const scope = stack[index]!;
+        // A comprehension's first iterable is read outside it: the scope neither owns nor shadows the use.
+        if (!scopeAllowsUse(row, scope, useNode)) continue;
         if (
           !binding &&
           row.moduleBindingsAtFunctionRuntime &&
@@ -1085,7 +1097,7 @@ export function buildScopeIndexFromSource(
   const moduleBindingAtFunctionRuntime = (useNode: SyntaxNodeLike): boolean => {
     if (!row.moduleBindingsAtFunctionRuntime) return false;
     for (let current = useNode.parent; current; current = current.parent) {
-      if (!support.createsFunctionScope(current)) continue;
+      if (!support.createsFunctionScope(current) || row.classScopeComprehension?.types.has(current.type)) continue;
       const body = current.childForFieldName("body");
       if (body && useNode.startIndex >= body.startIndex && useNode.endIndex <= body.endIndex) return true;
     }
@@ -1189,7 +1201,12 @@ export function buildScopeIndexFromSource(
         }
         continue;
       }
-      if (receiver && !scopeOwnsBinding(scope, canonical, binding)) {
+      // A scope the receiver search skipped can hold the binding; no binding the receiver gains can cover that use.
+      if (
+        receiver &&
+        !scopeOwnsBinding(scope, canonical, binding) &&
+        !scopeBetweenOwnsBinding(scope, receiver, canonical, binding)
+      ) {
         if (skipsGate || scopeIsLocalGate(scope)) gateCrossedUses.add(id);
         queueUse(receiver, id);
         continue;

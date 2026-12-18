@@ -1,0 +1,1 @@
+A Python export list names module-level declarations, so a class member of an export name never stands for it.

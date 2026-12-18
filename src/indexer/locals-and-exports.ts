@@ -47,6 +47,31 @@ function matchesExportScopeBlocker(node: SyntaxNodeLike, blocker: string): boole
   return node.type === blocker.slice(separator + 1) && node.parent?.type === blocker.slice(0, separator);
 }
 
+/** Whether `name` lies inside the node that `scope` holds in `field`. */
+function nameWithinField(scope: SyntaxNodeLike, field: string, name: SyntaxNodeLike): boolean {
+  const part = scope.childForFieldName(field);
+  return !!part && part.startIndex <= name.startIndex && name.endIndex <= part.endIndex;
+}
+
+/**
+ * Whether a declaration sits inside a function, lambda or comprehension scope. A function's name, and in C-family
+ * syntax its declarator, declare it in the scope around it, and a declaration that the language binds outside a scope
+ * (a Python assignment expression in a comprehension) skips that scope.
+ */
+function isFunctionScopedDeclaration(
+  support: LanguageSupport,
+  name: SyntaxNodeLike,
+  declarationOutsideScope: ((name: SyntaxNodeLike, scope: SyntaxNodeLike) => boolean) | undefined,
+): boolean {
+  for (let scope = name.parent; scope; scope = scope.parent) {
+    if (!support.createsFunctionScope(scope)) continue;
+    if (nameWithinField(scope, "name", name) || nameWithinField(scope, "declarator", name)) continue;
+    if (declarationOutsideScope?.(name, scope)) continue;
+    return true;
+  }
+  return false;
+}
+
 const JS_FALLBACK_DECLARATION_PATTERN = new RegExp(
   String.raw`\bexport\s+(?:const|let|var|function|class)\s+(${ECMASCRIPT_IDENTIFIER_SOURCE})`,
   "gu",
@@ -667,6 +692,8 @@ export function collectLocalsAndExportsFromSource(
     end: positionForIndex(end),
   });
 
+  const declarationOutsideScope = scopeNodesFor(support.id).declarationOutsideScope;
+
   const buildSymbolDef = (
     localName: string,
     kind: SymbolKind,
@@ -743,6 +770,7 @@ export function collectLocalsAndExportsFromSource(
     }
     if (node && declarationPolicy?.extensionOwner?.(node)) base.swiftExtensionOwner = true;
     if (kind === SymbolKind.TypeAlias && node && isTypeParameterName(support.id, node)) base.typeParameter = true;
+    if (node && isFunctionScopedDeclaration(support, node, declarationOutsideScope)) base.functionScoped = true;
     if (docstring) base.docstring = docstring;
     if (lineSpan) base.lineSpan = lineSpan;
     if (typeof complexity === "number") base.complexity = complexity;
@@ -1518,6 +1546,21 @@ export function collectLocalsAndExportsFromSource(
         if (entry.type !== "local") continue;
         const captured = capturedExportTargets.get(entry.target);
         if (captured) entry.target = captured;
+      }
+    }
+    if (explicitExportList) {
+      // A function-scoped local that no declaration of the module displaced names no export, and neither does a class
+      // member an export list names. The first module-level local of that name is the export, and there is none when
+      // the module declares the name nowhere else.
+      const isNoModuleDeclaration = (def: SymbolDef): boolean => !!def.functionScoped || !!def.isMember;
+      for (let at = exports.length - 1; at >= 0; at -= 1) {
+        const entry = exports[at]!;
+        if (entry.type !== "local") continue;
+        const displaced = entry.target.functionScoped || (hasExplicitExportList && entry.target.isMember);
+        if (!displaced) continue;
+        const exported = locals.find((def) => def.localName === entry.exportedAs && !isNoModuleDeclaration(def));
+        if (exported) entry.target = exported;
+        else exports.splice(at, 1);
       }
     }
   };

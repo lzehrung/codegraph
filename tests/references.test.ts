@@ -38,7 +38,12 @@ import {
   withCsharpGlobalUsingFixture,
 } from "./helpers/csharp-global-using-fixture.js";
 import { PYTHON_DECORATED_CASES, PYTHON_DECORATED_SOURCES } from "./helpers/python-decorated-definition-fixture.js";
-import { PYTHON_MODULE_EXPORT_CASES, PYTHON_MODULE_EXPORT_SOURCES } from "./helpers/python-module-export-fixture.js";
+import {
+  PYTHON_MODULE_EXPORT_CASES,
+  PYTHON_MODULE_EXPORT_SOURCES,
+  PYTHON_MODULE_REBIND_SOURCES,
+  pythonModuleRebindSites,
+} from "./helpers/python-module-export-fixture.js";
 import { describe, it, expect, vi } from "vitest";
 import path from "node:path";
 import os from "node:os";
@@ -548,6 +553,48 @@ describe("Find References", () => {
     } finally {
       await fsp.rm(root, { recursive: true, force: true });
     }
+  });
+
+  it("probes degraded Python files for reachable export names, not names of unrelated imports", async () => {
+    const nested = `nested = ${"[".repeat(600)}0${"]".repeat(600)}\n`;
+    const sources = {
+      "library.py": "default_repeat = 5\n\ndef main():\n    repeat = default_repeat\n    return repeat\n",
+      "carrier.py": [
+        "import library",
+        "import helpers",
+        "from helpers import item as other",
+        "class Example:",
+        "    def library(self): pass",
+      ].join("\n"),
+      "helpers.py": "item = 1\n",
+      "quiet.py": `from carrier import helpers, other\n${nested}`,
+    };
+    await withBatch3Fixture("cg-py-projection-exports-", sources, async (fixture) => {
+      const options = { cache: "off", threads: 1, useNativeWorkers: false } as const;
+      const index = await buildProjectIndex(fixture.root, options);
+      const moduleDefault = { file: "library.py", token: "default_repeat", line: 1 };
+      const local = { file: "library.py", token: "repeat", line: 4 };
+      expect(index.byFile.get(fileIdentityKey(fixture.files["quiet.py"]!))?.syntaxTreeUnavailableReason).toContain(
+        "projection exceeded",
+      );
+      await expectReferences(fixture, index, moduleDefault, [moduleDefault, { ...moduleDefault, line: 4 }], "complete");
+      await expectReferences(fixture, index, local, [local, { ...local, line: 5 }], "complete");
+
+      const added = await writeFixtureFiles(fixture.root, {
+        "forward.py": "from library import default_repeat as limit\n",
+        "consumer.py": `from forward import limit\nprint(limit)\n${nested}`,
+      });
+      const withAlias = await buildProjectIndex(fixture.root, options);
+      const references = await findReferences(withAlias, { file: fixture.files["library.py"]!, line: 1, column: 1 });
+      expect(references).toMatchObject({
+        status: "ok",
+        referenceCoverage: {
+          state: "partial",
+          reasons: ["parser_degraded"],
+          affectedFiles: [added["consumer.py"]],
+        },
+      });
+    });
   });
 
   it.each([
@@ -3501,6 +3548,15 @@ describe("Find References", () => {
         });
       },
     );
+
+    it("finds the same Python module rebindings from the loop and the importing reader", async () => {
+      const { loop, importedRead, sites } = pythonModuleRebindSites();
+      await withBatch3Fixture("cg-python-module-rebind-refs-", PYTHON_MODULE_REBIND_SOURCES, async (fixture) => {
+        const index = await buildProjectIndex(fixture.root, { cache: "off" });
+        await expectReferences(fixture, index, loop, sites, "complete");
+        await expectReferences(fixture, index, importedRead, sites, "complete");
+      });
+    });
 
     it("should find all references to exported function", async () => {
       const index = await createTestIndex("python");

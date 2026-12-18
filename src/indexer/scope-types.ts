@@ -7,6 +7,10 @@ import type { CallableIdentity } from "../languages/callable-arity.js";
 /** Special same-scope binding behavior; absent fields preserve the generic scope walk. */
 export type ScopeBindingRules = Readonly<{
   functionRedeclarations?: "latest" | "shared-occurrences" | "overload-group" | "signature-group";
+  /** Point-of-declaration variable rebindings keep their positions but share one reference group. */
+  localRedeclarations?: "shared-occurrences";
+  /** A directive in this body sends uses of a rebound name straight to the module. */
+  moduleNameDirectiveBody?: (scope: Scope, canonicalName: string) => SyntaxNodeLike | undefined;
   usesTagNamespace?: boolean;
   qualifiedFunctionNames?: boolean;
   variablePrefix?: string;
@@ -101,6 +105,11 @@ export type Binding = {
    * lookup walks the chain so an earlier same-scope binding stays addressable.
    */
   earlierSameScope?: Binding;
+  /**
+   * Later declarations the scope merged into this binding (a Python assignment, loop or starred target that rebinds
+   * the name). Each is an occurrence of this binding and answers for the whole variable.
+   */
+  mergedDeclarations?: Range[];
   /**
    * The binding covers every use in its scope, including text that precedes the
    * declaration. Recorded when the binding is registered so a later lookup can

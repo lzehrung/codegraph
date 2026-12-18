@@ -675,7 +675,7 @@ goto kotlin-unrelated-member-over-package/q/Other.kt:1:9 "q" -> not_found "No ma
 goto kotlin-unrelated-member-over-package/q/Other.kt:3:12 "Int" -> not_found "No matching local or imported definition"
 goto kotlin-unrelated-member-over-package/q/Other.kt:3:5 "hit" -> ok kotlin-unrelated-member-over-package/q/Other.kt:3:5-3:8 function "hit" prov={"backend":"native","confidence":"high","resolution":"exact"}
 goto py-module-binding-call/main.py:1:17 "name" -> ok py-module-binding-call/pkg/name.py:1:5-1:9 function "name" via={"exportedName":"name"} prov={"backend":"native","confidence":"medium","resolution":"namespace"}
-goto py-module-binding-call/main.py:1:6 "pkg" -> not_found "No matching local or imported definition"
+goto py-module-binding-call/main.py:1:6 "pkg" -> not_found "A selector or argument label does not name a lexical value"
 goto py-module-binding-call/main.py:4:5 "run" -> ok py-module-binding-call/main.py:4:5-4:8 function "run" prov={"backend":"native","confidence":"high","resolution":"exact"}
 goto py-module-binding-call/main.py:5:12 "name" -> not_found "No callable definition for a Python module binding"
 goto py-module-binding-call/main.py:8:5 "use" -> ok py-module-binding-call/main.py:8:5-8:8 function "use" prov={"backend":"native","confidence":"high","resolution":"exact"}
@@ -691,9 +691,9 @@ goto py-shadowed-scope/class_scope.py:5:16 "helper" -> not_found "No matching lo
 goto py-shadowed-scope/module_scope.py:1:1 "helper" -> ok py-shadowed-scope/module_scope.py:1:1-1:7 variable "helper" prov={"backend":"native","confidence":"high","resolution":"exact"}
 goto py-shadowed-scope/module_scope.py:4:5 "run" -> ok py-shadowed-scope/module_scope.py:4:5-4:8 function "run" prov={"backend":"native","confidence":"high","resolution":"exact"}
 goto py-shadowed-scope/module_scope.py:5:12 "helper" -> ok py-shadowed-scope/module_scope.py:1:1-1:7 variable "helper" prov={"backend":"native","confidence":"high","resolution":"exact"}
-goto py-star-import-blocked/main.py:1:6 "published" -> not_found "No matching local or imported definition"
+goto py-star-import-blocked/main.py:1:6 "published" -> not_found "A selector or argument label does not name a lexical value"
 goto py-star-import-blocked/main.py:2:21 "Thing" -> not_found "No matching local or imported definition"
-goto py-star-import-blocked/main.py:2:6 "missing" -> not_found "No matching local or imported definition"
+goto py-star-import-blocked/main.py:2:6 "missing" -> not_found "A selector or argument label does not name a lexical value"
 goto py-star-import-blocked/main.py:5:5 "run" -> ok py-star-import-blocked/main.py:5:5-5:8 function "run" prov={"backend":"native","confidence":"high","resolution":"exact"}
 goto py-star-import-blocked/main.py:6:12 "Thing" -> not_found "No matching local or imported definition"
 goto py-star-import-blocked/main.py:6:20 "hit" -> not_found "No matching receiver member definition"
