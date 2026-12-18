@@ -24,6 +24,29 @@
   On a manual run, set `coverage_workers` to change the default of two workers per shard.
 - Docs-only pull requests still check formatting and change records but skip builds and tests.
 
+## Maintainer merges
+
+From a clean feature worktree with GitHub CLI authenticated for `origin`, run
+`npm run merge:pr -- <branch> "<title>" <pr-body-file>`. Use `--worktree`, `--lock`, and `--log-dir`
+or `CODEGRAPH_MERGE_WORKTREE`, `CODEGRAPH_MERGE_LOCK`, and `CODEGRAPH_MERGE_LOG_DIR`. Paths are relative
+to the invocation directory. The worktree defaults to the current directory; the lock and logs default
+to `codegraph-merge-pr.lock` and `codegraph-merge-pr-logs` in the OS temporary directory. Keep the lock
+and logs outside the checkout, and use one shared lock path for maintainer merges on the same host.
+`CODEGRAPH_MERGE_CARGO_DIR` sets the parent of the shared and per-worktree Cargo targets (default:
+`codegraph-merge-pr-cargo` in the OS temporary directory).
+
+The command takes main's copy only for generated fixture-matrix conflicts, regenerates fixture docs,
+call-form docs and graph snapshots, then runs `npm run check:pr` on the resulting head under the lock.
+Answer snapshots are checked, not overwritten. `--finish` asserts the existing head already passed
+the gate; it still checks the change record and fixtures. An environment exception must be named with
+`--accept-env-failure 'tests/file.test.ts::full test title::error text'`; the default is none.
+
+The script pushes with a lease, requires complete green CI on the exact pushed head, waits for
+`release.yml` to be idle, and pins the squash merge to that SHA. If a merge conflict requires another
+rebase, the new head needs its own gate and CI. Use `--help` for the polling deadlines, `--dry-run` to
+print the plan without writes or network, or `--who-holds` to inspect the lock's holder record. A dead
+holder is reported, never replaced automatically.
+
 ## Inline language checks
 
 `npm run language-checks:check` runs before tests in both local gates and in CI. It compares
@@ -110,7 +133,7 @@ Verification order for a change that needs a review:
 1. The implementer runs the targeted tests and `npm run check:fixtures`, and times the change only when no review will run.
 2. One `codegraph-pre-merge` review. It reads the deterministic snapshots and the answer ledger and measures performance once.
 3. Each fix round is verified by rerunning the reviewer's repros and `npm run answers:ledger` against base. A second review runs only when the round changes answers outside its findings or adds a new mechanism.
-4. The merge gate: `npm run check:pr` on the final rebased head, then green CI on that exact head.
+4. The [maintainer merge script](#maintainer-merges) runs `npm run check:pr` on the final rebased head, then waits for green CI on that exact head.
 
 - Install Open Dynamic Workflows (ODW, 0.4.0 or later) and a tools-enabled agent adapter. For example, an `omp` adapter entry must allow shell/file tools; ODW's built-in tools-disabled `omp` entry is not sufficient. Pass your tools-enabled configuration with `--config <tools-config.json>` and choose `--adapter omp`, or use another tools-enabled adapter.
 - Run the Node-based ODW CLI on Codegraph's supported Node version (22.16 or later).
