@@ -41,6 +41,18 @@
     "comment": "#"
   },
   {
+    "family": "python",
+    "id": "cpython",
+    "url": "https://github.com/python/cpython.git",
+    "commit": "627894459a84be3488a1789919679c997056a03c",
+    "include": [
+      "Lib/{json,logging,concurrent,importlib,email,asyncio,unittest}/**/*.py",
+      "Lib/{argparse,dataclasses,typing,os,random,codecs,textwrap,timeit}.py"
+    ],
+    "touchExtension": ".py",
+    "comment": "#"
+  },
+  {
     "family": "ruby",
     "id": "rubocop",
     "url": "https://github.com/rubocop/rubocop.git",

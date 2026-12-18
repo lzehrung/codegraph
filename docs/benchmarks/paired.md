@@ -1,6 +1,6 @@
 # Paired source-family benchmark
 
-`npm run bench:paired` compares two already-built checkouts in separate Node processes. It adapts the accuracy batches' paired benchmark and measures nine operations, with base/head order reversed on every round. The default is six rounds for balanced run order, one project per source-language family, and `threads: 1` / `nativeThreads: 1` for both versions.
+`npm run bench:paired` compares two already-built checkouts in separate Node processes. It adapts the accuracy batches' paired benchmark and measures nine operations, with base/head order reversed on every round. The default is six rounds for balanced run order, all pinned projects, and `threads: 1` / `nativeThreads: 1` for both versions.
 
 ## Inputs and command
 
@@ -13,7 +13,9 @@ npm run bench:paired -- /checkouts/base /checkouts/head \
   --corpus-dir /data/corpora --output /data/results/paired.json
 ```
 
-The corpus directory contains `hono`, `humanizer`, `okio`, `cjson`, `flask`, `rubocop`, `guzzle`, `gin`, `ripgrep`, `Kingfisher`, and `zls`. To run a smaller comparison, pass `--families ecmascript,dotnet` (also available: `jvm,c-cpp,python,ruby,php,go,rust,swift,zig`). A `--corpus-map paths.json` can supply an object mapping corpus IDs to existing checkout paths instead of relocating them; unspecified IDs use `--corpus-dir`.
+The corpus directory contains `hono`, `humanizer`, `okio`, `cjson`, `flask`, `cpython`, `rubocop`, `guzzle`, `gin`, `ripgrep`, `Kingfisher`, and `zls`. Create missing checkouts with `node scripts/benchmarks/create-pinned-corpora.mjs /data/corpora`. To run a smaller comparison, pass `--families ecmascript,dotnet` (also available: `jvm,c-cpp,python,ruby,php,go,rust,swift,zig`). A `--corpus-map paths.json` can map corpus IDs to existing checkout paths; unspecified IDs use `--corpus-dir`.
+
+The `python` family includes Flask and CPython v3.13.11. CPython indexes only the listed standard-library packages and top-level modules in `Lib`, not the full standard library or interpreter.
 
 - `--rounds N`: at least five paired rounds; default 6. Prefer an even count to balance which version runs first.
 - `--operations search-index,search`: time only the listed operations, in the order of the table below; default all nine.

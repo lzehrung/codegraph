@@ -340,11 +340,11 @@ describe("paired real-project benchmark statistics", () => {
     expect(readCheckoutProvenance(root).dirty).toBe(false);
   });
 
-  it("pins exactly one real project per source family, reusing the accuracy pins", () => {
+  it("covers every source family and preserves each reused accuracy pin", () => {
     type Corpus = { id: string; family?: string; accuracyId?: string; url?: string; commit?: string };
     const corpora = JSON.parse(fs.readFileSync(path.resolve("scripts/benchmarks/corpus.json"), "utf8")) as Corpus[];
     const accuracy = JSON.parse(fs.readFileSync(path.resolve("scripts/accuracy/corpus.json"), "utf8")) as Corpus[];
-    expect(corpora.map((entry) => entry.family).sort()).toEqual(
+    expect([...new Set(corpora.map((entry) => entry.family))].sort()).toEqual(
       ["ecmascript", "dotnet", "jvm", "c-cpp", "python", "ruby", "php", "go", "rust", "swift", "zig"].sort(),
     );
     expect(new Set(corpora.map((entry) => entry.id)).size).toBe(corpora.length);
@@ -352,7 +352,7 @@ describe("paired real-project benchmark statistics", () => {
     for (const entry of resolved) {
       expect(entry.url).toMatch(/^https:\/\/github\.com\/.+/);
       expect(entry.commit).toMatch(/^[0-9a-f]{40}$/);
-      const original = corpora.find((candidate) => candidate.family === entry.family);
+      const original = corpora.find((candidate) => candidate.id === entry.id);
       if (!original?.accuracyId) continue;
       const pin = accuracy.find((candidate) => candidate.id === original.accuracyId);
       if (!pin) throw new Error(`Missing accuracy pin ${original.accuracyId}.`);
