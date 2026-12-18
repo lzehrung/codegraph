@@ -56,6 +56,7 @@
     "check": "npm run check:static && npm run build && npm run test:native && npm run test:coverage && npm run check:fixtures",
     "check:pr": "npm run check:static && npm run build && npm run test:native:required && node ./scripts/test-related.mjs && npm run check:fixtures",
     "merge:pr": "node ./scripts/maintainer/merge-pr.mjs",
+    "heavy": "node ./scripts/maintainer/heavy-lock.mjs",
     "check:static": "npm run language-checks:check && npm run graph-deps:check && npm run path-identity:check && npm run security:production && npm run changes:check && npm run typecheck && npm run lint && npm run format:check",
     "check:fixtures": "npm run fixtures:check-clean && npm run bench:fixtures:check && npm run graph:snapshot:check && npm run answers:snapshot:check",
     "build": "npm run clean && npm run generate:cache-epochs && node ./scripts/build-native-if-available.mjs && tsc -p tsconfig.json && node ./scripts/bundle-cli.mjs && node ./scripts/stage-core-package.mjs",

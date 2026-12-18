@@ -1,9 +1,12 @@
+import { spawn, spawnSync } from "node:child_process";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
+import { fileURLToPath } from "node:url";
 import { afterEach, describe, expect, it } from "vitest";
-import { FIXTURE_DOCS, classifyConflict, parseMergeArgs } from "../scripts/maintainer/merge-pr-lib.mjs";
+import { FIXTURE_DOCS, classifyConflict, parseHeavyArgs, parseMergeArgs } from "../scripts/maintainer/merge-pr-lib.mjs";
 import { inspectLock, withHeavyLock } from "../scripts/maintainer/merge-pr-runtime.mjs";
+import { runHeavy } from "../scripts/maintainer/heavy-lock.mjs";
 import { mergePr } from "../scripts/maintainer/merge-pr.mjs";
 
 const branch = "tools/error-message";
@@ -561,5 +564,208 @@ describe("heavy lock", () => {
     ).rejects.toThrow(/stale lock holder/i);
     expect(fs.readFileSync(options.lock, "utf8")).toBe(record);
     expect(fs.readFileSync(`${options.lock}.holder.json`, "utf8")).toBe(record);
+  });
+});
+
+const heavyScript = fileURLToPath(new URL("../scripts/maintainer/heavy-lock.mjs", import.meta.url));
+const mergeScript = fileURLToPath(new URL("../scripts/maintainer/merge-pr.mjs", import.meta.url));
+const foreignLock = /exists without a Codegraph holder record \(another lock tool, such as flock, may use it\)/;
+
+async function until(condition: () => boolean, what: string) {
+  const deadline = Date.now() + 15_000;
+  while (!condition()) {
+    if (Date.now() > deadline) throw new Error(`Timed out waiting for ${what}`);
+    await new Promise((resolve) => setTimeout(resolve, 20));
+  }
+}
+
+function isRunning(pid: number) {
+  try {
+    process.kill(pid, 0);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+// Records its start (and whether a.done already exists), then exits with `code` once `<name>.go` appears.
+function childProgram(dir: string, name: string, code: number) {
+  return `
+    const fs = require("node:fs");
+    const path = require("node:path");
+    const file = (suffix) => path.join(${JSON.stringify(dir)}, ${JSON.stringify(name)} + suffix);
+    fs.writeFileSync(file(".pid"), String(process.pid));
+    fs.writeFileSync(file(".started"), String(fs.existsSync(path.join(${JSON.stringify(dir)}, "a.done"))));
+    setTimeout(() => process.exit(99), 60000);
+    const poll = () => {
+      if (!fs.existsSync(file(".go"))) return setTimeout(poll, 20);
+      fs.writeFileSync(file(".done"), "");
+      process.exit(${code});
+    };
+    poll();
+  `;
+}
+
+function startRunner(lock: string, program: string, ...flags: string[]) {
+  const child = spawn(
+    process.execPath,
+    [heavyScript, "--lock", lock, "--poll-seconds", "1", ...flags, "--", "node", "-e", program],
+    { stdio: ["ignore", "pipe", "pipe"], windowsHide: true },
+  );
+  let stderr = "";
+  child.stderr.setEncoding("utf8").on("data", (chunk: string) => (stderr += chunk));
+  child.stdout.resume();
+  const exit = new Promise<{ code: number | null; signal: NodeJS.Signals | null }>((resolve) =>
+    child.once("close", (code, signal) => resolve({ code, signal })),
+  );
+  return {
+    pid: child.pid ?? 0,
+    exit,
+    signal: (name: NodeJS.Signals) => child.kill(name),
+    get stderr() {
+      return stderr;
+    },
+  };
+}
+
+describe("heavy lock runner", () => {
+  it("holds the lock while its command runs, makes a second runner wait, and passes the exit code through", async () => {
+    const dir = tempDir();
+    const lock = path.join(dir, "heavy.lock");
+    const marker = (name: string) => path.join(dir, name);
+    const a = startRunner(lock, childProgram(dir, "a", 7));
+    await until(() => fs.existsSync(marker("a.started")), "the first command to start");
+    const held = inspectLock(lock);
+    expect(held).toMatchObject({ state: "held", holder: { pid: a.pid, host: os.hostname() } });
+    expect(JSON.stringify(held)).toContain("heavy-lock.mjs");
+
+    const b = startRunner(lock, childProgram(dir, "b", 0));
+    await until(() => b.stderr.includes("Waiting for heavy lock"), "the second runner to wait");
+    expect(fs.existsSync(marker("b.started"))).toBe(false);
+    expect(inspectLock(lock)).toMatchObject({ holder: { pid: a.pid } });
+
+    fs.writeFileSync(marker("a.go"), "");
+    expect(await a.exit).toEqual({ code: 7, signal: null });
+    await until(() => fs.existsSync(marker("b.started")), "the second command to start");
+    expect(fs.readFileSync(marker("b.started"), "utf8")).toBe("true");
+    expect(inspectLock(lock)).toMatchObject({ holder: { pid: b.pid } });
+    fs.writeFileSync(marker("b.go"), "");
+    expect(await b.exit).toEqual({ code: 0, signal: null });
+
+    expect(inspectLock(lock)).toEqual({ state: "free" });
+    expect(fs.existsSync(lock)).toBe(false);
+    expect(fs.existsSync(`${lock}.holder.json`)).toBe(false);
+  }, 30_000);
+
+  it("releases the lock after a command that cannot start", async () => {
+    const dir = tempDir();
+    const lock = path.join(dir, "heavy.lock");
+    const child = spawnSync(process.execPath, [heavyScript, "--lock", lock, "--", "codegraph-no-such-command"], {
+      encoding: "utf8",
+      windowsHide: true,
+    });
+    expect(child.status).toBe(1);
+    expect(child.stderr).toMatch(/ENOENT/);
+    expect(inspectLock(lock)).toEqual({ state: "free" });
+    expect(fs.existsSync(`${lock}.holder.json`)).toBe(false);
+  });
+
+  it("stops its command and releases the lock when interrupted", async () => {
+    const dir = tempDir();
+    const options = parseHeavyArgs(
+      ["--lock", path.join(dir, "heavy.lock"), "--", "node", "-e", childProgram(dir, "a", 0)],
+      {},
+      dir,
+      dir,
+    );
+    if (options.mode !== "run") throw new Error("Expected a run");
+    const interrupt = new AbortController();
+    const running = runHeavy(options, { signal: interrupt.signal, notify: () => {}, env: process.env });
+    await until(() => fs.existsSync(path.join(dir, "a.started")), "the command to start");
+    expect(inspectLock(options.lock)).toMatchObject({ state: "held" });
+    interrupt.abort(Object.assign(new Error("Interrupted (SIGTERM)."), { signal: "SIGTERM" }));
+    await expect(running).rejects.toThrow("Interrupted (SIGTERM).");
+    expect(isRunning(Number(fs.readFileSync(path.join(dir, "a.pid"), "utf8")))).toBe(false);
+    expect(inspectLock(options.lock)).toEqual({ state: "free" });
+    expect(fs.existsSync(`${options.lock}.holder.json`)).toBe(false);
+  }, 30_000);
+
+  // Node on Windows ends a process that receives SIGINT or SIGTERM from another process without
+  // running handlers, so real signal delivery is only observable on POSIX.
+  it.skipIf(process.platform === "win32").each([
+    ["SIGINT", 130],
+    ["SIGTERM", 143],
+  ] as const)(
+    "forwards %s to its command and releases the lock",
+    async (name, code) => {
+      const dir = tempDir();
+      const lock = path.join(dir, "heavy.lock");
+      const runner = startRunner(lock, childProgram(dir, "a", 0));
+      await until(() => fs.existsSync(path.join(dir, "a.started")), "the command to start");
+      runner.signal(name);
+      expect(await runner.exit).toEqual({ code, signal: null });
+      expect(isRunning(Number(fs.readFileSync(path.join(dir, "a.pid"), "utf8")))).toBe(false);
+      expect(inspectLock(lock)).toEqual({ state: "free" });
+      expect(fs.existsSync(`${lock}.holder.json`)).toBe(false);
+    },
+    30_000,
+  );
+
+  it("separates runner options from the command it runs", () => {
+    const root = tempDir();
+    const lock = path.join(root, "chosen.lock");
+    const parse = (...args: string[]) => parseHeavyArgs(args, { CODEGRAPH_MERGE_LOCK: "env.lock" }, root, root);
+    expect(parse("--lock", "chosen.lock", "--wait-seconds", "5", "--", "node", "--version")).toMatchObject({
+      mode: "run",
+      lock,
+      lockWait: 5000,
+      command: "node",
+      args: ["--version"],
+    });
+    expect(parse("npm", "run", "build", "--", "--lock", "x")).toMatchObject({
+      lock: path.join(root, "env.lock"),
+      command: "npm",
+      args: ["run", "build", "--", "--lock", "x"],
+    });
+    expect(parse("--lock=chosen.lock", "git", "--help")).toMatchObject({ lock, command: "git", args: ["--help"] });
+    expect(parse("--who-holds", "--lock", "chosen.lock")).toEqual({ mode: "who-holds", lock });
+    expect(() => parse("--who-holds", "node")).toThrow(/only --lock/);
+    expect(() => parse("--lock", "chosen.lock")).toThrow(/Provide a command/);
+    expect(() => parse("--poll-seconds", "0", "node")).toThrow(/poll-seconds/);
+  });
+});
+
+describe("lock file without a holder record", () => {
+  it.each([
+    ["empty", ""],
+    ["not JSON", "flock\n"],
+    ["JSON without a record", "null"],
+  ])("is reported and left untouched by the merge flow and both --who-holds commands (%s)", async (_label, content) => {
+    const run = fixture();
+    const { lock } = run.options;
+    fs.writeFileSync(lock, content);
+
+    expect(() => inspectLock(lock)).toThrow(foreignLock);
+    await expect(run.execute()).rejects.toThrow(foreignLock);
+    expect(run.count("git fetch")).toBe(0);
+    expect(run.uploads).toEqual([]);
+    for (const script of [heavyScript, mergeScript]) {
+      const holds = spawnSync(process.execPath, [script, "--who-holds", "--lock", lock], {
+        encoding: "utf8",
+        windowsHide: true,
+      });
+      expect(holds.status).toBe(1);
+      expect(holds.stderr).toMatch(foreignLock);
+      expect(holds.stderr).toContain(lock);
+      expect(holds.stderr).not.toMatch(/JSON input|Unexpected token/);
+    }
+    const heavy = spawnSync(process.execPath, [heavyScript, "--lock", lock, "--", "node", "-e", "process.exit(0)"], {
+      encoding: "utf8",
+      windowsHide: true,
+    });
+    expect(heavy.status).toBe(1);
+    expect(heavy.stderr).toMatch(foreignLock);
+    expect(fs.readFileSync(lock, "utf8")).toBe(content);
+    expect(fs.existsSync(`${lock}.holder.json`)).toBe(false);
   });
 });

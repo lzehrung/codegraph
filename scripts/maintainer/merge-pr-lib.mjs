@@ -28,7 +28,78 @@ export const USAGE = `Usage: npm run merge:pr -- <branch> <title> <pr-body-file>
   --who-holds                Report who owns the heavy lock (including stale holders)
   --help, -h                 Show this help`;
 
+export const HEAVY_USAGE = `Usage: npm run heavy -- [options] <command> [args...]
+       node scripts/maintainer/heavy-lock.mjs [options] -- <command> [args...]
+       node scripts/maintainer/heavy-lock.mjs --who-holds [--lock <path>]
+
+Runs one command under the heavy lock that npm run merge:pr uses. Do not use flock on the same lock path.
+
+  --lock <path>               Heavy lock (CODEGRAPH_MERGE_LOCK, default: OS temp/codegraph-merge-pr.lock)
+  --wait-seconds <n>          Heavy lock deadline (default: 14400)
+  --poll-seconds <n>          Poll interval (default: 2; must be positive)
+  --who-holds                 Report who owns the heavy lock (including stale holders)
+  --help, -h                  Show this help`;
+
 const TEST_PATH = /^tests\/(?:[\w.-]+\/)*[\w.-]+\.test\.ts$/;
+
+function milliseconds(values, flag, fallback, minimum = 0) {
+  const value = values[flag] ?? String(fallback);
+  const seconds = Number(value);
+  if (!/^\d+$/.test(value) || !Number.isSafeInteger(seconds * 1000) || seconds < minimum) {
+    throw new Error(`--${flag} requires integer seconds (at least ${minimum}).`);
+  }
+  return seconds * 1000;
+}
+
+function lockPath(values, env, cwd, temp) {
+  return path.resolve(cwd, values.lock ?? env.CODEGRAPH_MERGE_LOCK ?? path.join(temp, "codegraph-merge-pr.lock"));
+}
+
+const HEAVY_VALUE_OPTIONS = new Set(["--lock", "--wait-seconds", "--poll-seconds"]);
+
+// Options end at "--" or at the first argument that is neither an option nor an option value, so
+// both "npm run heavy -- --lock x -- cmd" and "npm run heavy -- cmd" (npm drops the first "--") work.
+function splitHeavyArgs(args) {
+  let index = 0;
+  while (index < args.length) {
+    const arg = args[index];
+    if (arg === "--") return [args.slice(0, index), args.slice(index + 1)];
+    if (!arg.startsWith("-")) break;
+    index += HEAVY_VALUE_OPTIONS.has(arg) ? 2 : 1;
+  }
+  return [args.slice(0, index), args.slice(index)];
+}
+
+export function parseHeavyArgs(args, env = process.env, cwd = process.cwd(), temp = os.tmpdir()) {
+  const [optionArgs, [command, ...commandArgs]] = splitHeavyArgs(args);
+  const { values } = parseArgs({
+    args: optionArgs,
+    options: {
+      help: { type: "boolean", short: "h" },
+      "who-holds": { type: "boolean" },
+      lock: { type: "string" },
+      "wait-seconds": { type: "string" },
+      "poll-seconds": { type: "string" },
+    },
+  });
+  if (values.help) return { mode: "help" };
+  const lock = lockPath(values, env, cwd, temp);
+  if (values["who-holds"]) {
+    if (command !== undefined || Object.keys(values).some((key) => key !== "who-holds" && key !== "lock")) {
+      throw new Error("--who-holds accepts only --lock.");
+    }
+    return { mode: "who-holds", lock };
+  }
+  if (!command?.trim()) throw new Error("Provide a command to run, for example: npm run heavy -- npm run build.");
+  return {
+    mode: "run",
+    lock,
+    lockWait: milliseconds(values, "wait-seconds", 14400),
+    poll: milliseconds(values, "poll-seconds", 2, 1),
+    command,
+    args: commandArgs,
+  };
+}
 
 function testFile(file) {
   return TEST_PATH.test(file) && !file.split("/").includes("..");
@@ -54,7 +125,7 @@ export function parseMergeArgs(args, env = process.env, cwd = process.cwd(), tem
     },
   });
   if (values.help) return { mode: "help" };
-  const lock = path.resolve(cwd, values.lock ?? env.CODEGRAPH_MERGE_LOCK ?? path.join(temp, "codegraph-merge-pr.lock"));
+  const lock = lockPath(values, env, cwd, temp);
   if (values["who-holds"]) {
     if (positionals.length || Object.keys(values).some((key) => key !== "who-holds" && key !== "lock")) {
       throw new Error("--who-holds accepts only --lock.");
@@ -67,14 +138,6 @@ export function parseMergeArgs(args, env = process.env, cwd = process.cwd(), tem
   }
   if (branch === "main" || branch.startsWith("-")) throw new Error(`Refusing to publish branch ${branch}.`);
 
-  function milliseconds(flag, fallback, minimum = 0) {
-    const value = values[flag] ?? String(fallback);
-    const seconds = Number(value);
-    if (!/^\d+$/.test(value) || !Number.isSafeInteger(seconds * 1000) || seconds < minimum) {
-      throw new Error(`--${flag} requires integer seconds (at least ${minimum}).`);
-    }
-    return seconds * 1000;
-  }
   const accepted = (values["accept-env-failure"] ?? []).map((value) => {
     const [file, test, ...message] = value.split("::");
     const error = message.join("::").trim();
@@ -95,10 +158,10 @@ export function parseMergeArgs(args, env = process.env, cwd = process.cwd(), tem
       values["log-dir"] ?? env.CODEGRAPH_MERGE_LOG_DIR ?? path.join(temp, "codegraph-merge-pr-logs"),
     ),
     cargoDir: path.resolve(cwd, env.CODEGRAPH_MERGE_CARGO_DIR ?? path.join(temp, "codegraph-merge-pr-cargo")),
-    ciWait: milliseconds("ci-wait-seconds", 9000),
-    releaseWait: milliseconds("release-wait-seconds", 14400),
-    lockWait: milliseconds("lock-wait-seconds", 14400),
-    poll: milliseconds("poll-seconds", 30, 1),
+    ciWait: milliseconds(values, "ci-wait-seconds", 9000),
+    releaseWait: milliseconds(values, "release-wait-seconds", 14400),
+    lockWait: milliseconds(values, "lock-wait-seconds", 14400),
+    poll: milliseconds(values, "poll-seconds", 30, 1),
     accepted,
     dryRun: values["dry-run"] ?? false,
     finish: values.finish ?? false,

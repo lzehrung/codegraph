@@ -16,7 +16,7 @@ import {
   parseMergeArgs,
   releaseWindowClear,
 } from "./merge-pr-lib.mjs";
-import { inspectLock, runCommand, withHeavyLock } from "./merge-pr-runtime.mjs";
+import { reportLock, runCommand, withHeavyLock } from "./merge-pr-runtime.mjs";
 
 const MAIN = "origin/main";
 const VITEST = "node_modules/vitest/vitest.mjs";
@@ -407,9 +407,7 @@ async function main() {
     return;
   }
   if (options.mode === "who-holds") {
-    const holder = inspectLock(options.lock);
-    console.log(JSON.stringify({ lock: options.lock, ...holder }, null, 2));
-    if (holder.state === "stale") process.exitCode = 1;
+    process.exitCode = reportLock(options.lock);
     return;
   }
   const interrupt = new AbortController();
