@@ -2685,12 +2685,16 @@ describe("PHP path-proof native extraction reuse", () => {
         useNativeWorkers: true,
         nativeThreads: 1,
         threads: 1,
+        keepParsed: true,
         report,
       });
       const phpFileCount = Object.keys(fixture.files).filter((name) => name.endsWith(".php")).length;
       expect(report.workerPool?.enabled).toBe(true);
       expect(report.workerPool?.tasksFailed).toBe(0);
       expect(report.workerPool?.tasksSubmitted).toBe(phpFileCount);
+      const retained = workers.parsed?.get(fileIdentityKey(files["Use.php"]!));
+      expect(retained?.sup.id).toBe("php");
+      expect(retained?.nativeQueries).toBeUndefined();
       expect(declarationImportTargets(workers, files["Use.php"]!)).toEqual([
         `file:${fileIdentityKey(files[fixture.owner]!)}`,
       ]);

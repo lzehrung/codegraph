@@ -638,7 +638,9 @@ describe("bounded query syntax retention", () => {
     try {
       await fsp.writeFile(file, source, "utf8");
       const index = await buildProjectIndex(root, { cache: "off", keepParsed: true, useNativeWorkers: false });
-      expect(index.parsed?.has(fileIdentityKey(file))).toBe(true);
+      const retained = index.parsed?.get(fileIdentityKey(file));
+      expect(retained?.source).toBe(source);
+      expect(retained?.nativeQueries).toBeUndefined();
       const usage = { file, line: 3, column: source.split("\n")[2]!.indexOf("alpha") + 1 };
       const before = await goToDefinition(index, usage);
       expect(before.status).toBe("ok");
