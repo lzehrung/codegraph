@@ -46,7 +46,7 @@
 - Keep each surface role-specific: help and tool descriptions give the selection rule; CLI/API docs give the contract; skills give command order. Avoid repeating tutorials across surfaces.
 - Distinguish library/session-only features from CLI/config features explicitly. If a capability exists only in exported library APIs, docs and types must say so, and CLI/config surfaces must not imply support they do not implement.
 - When changing MCP notification, transport, or progress behavior, verify both the protocol seam and the serving seam users actually hit (HTTP/stdio); do not assume protocol-level behavior survives a transport wrapper unchanged.
-- Before opening a PR, run `npm run check:pr`. Run the full `npm run check` before a release or for a wide change. During iteration, use the narrowest meaningful test command: targeted Vitest suites for localized changes, `npm run test:fast` for broader TypeScript changes, `npm run test:integration` for CLI/report/output contracts, and `npm run test:native` when touching `packages/codegraph-native`.
+- Run `npm run check:pr` once per change, on the final rebased head before merging. Run the full `npm run check` before a release or for a wide change. During iteration and after each fix round, run only the narrowest meaningful tests and `npm run check:fixtures`: targeted Vitest suites for localized changes, `npm run test:fast` for broader TypeScript changes, `npm run test:integration` for CLI/report/output contracts, and `npm run test:native` when touching `packages/codegraph-native`.
 - Installation guidance must use `@lzehrung/codegraph` and the `@lzehrung` GitHub Packages registry. Keep detailed install docs in `docs/installation.md`.
 - Any persistent storage schema change (e.g. SQLite tables/columns/indexes) MUST include a migration path for existing on-disk data. If using `CREATE TABLE IF NOT EXISTS`, you must also `ALTER TABLE` / backfill as needed (or introduce explicit schema versioning) and add a regression test that starts from an older schema to prove upgrades work.
 - DO NOT use curly quote variants or other non-standard characters humans would not type with a standard QWERTY keyboard.
@@ -220,7 +220,9 @@ using syntax and facts proven from source. It must not emulate the full language
   lookup reports paired, interleaved base and head medians (at least five alternating rounds) on a
   large real project: cold build, no-change update, one-file update, and graph build. A head that
   is consistently slower beyond run-to-run noise blocks the change, like a wrong answer. Incremental
-  work must grow with the changed files, not with project size.
+  work must grow with the changed files, not with project size. Measure once per change: in the
+  review's performance lane, or by the implementer when the change has no review. Time nothing
+  while another heavy job runs, and do not time changes that touch none of these paths.
 - Before extracting an archive, validate its verified location, entry paths, and entry types.
   Reject links and special files before extraction. Report a missing executable as an environment
   failure, not invalid input.
@@ -231,6 +233,14 @@ using syntax and facts proven from source. It must not emulate the full language
   `mode: "refactor"` for behavior-preserving refactors. Docs-only, test-only, CI, release-tooling,
   and lockfile changes need `npm run check:pr` and a diff read, not that workflow. Maintain the
   workflow like code: fix its defects and cost, and add a check to it when it misses a real defect.
-- After resolving review feedback, run the focused regression and require a fresh clean review
-  plus green CI after any rebase before merging. Do not treat a prior review as current after
-  the branch changes.
+- Measure each answer change once and reuse the result. The answer and graph snapshots (fixtures and
+  pinned corpora) are the record of what changed; the answer ledger (`npm run answers:ledger`)
+  reruns and classifies only the changed targets. Workers, review lanes and maintainers read these
+  results; they do not enumerate answers again or build ad hoc copies of a corpus.
+- Run one `codegraph-pre-merge` review per change. Verify a fix round by rerunning the reviewer's
+  repros and the answer ledger against base on the fixed head. Run a second review only when the fix
+  round changes answers outside the findings it fixes, or adds a new mechanism.
+- A rebase needs the merge gate (`npm run check:pr`) and green CI on the exact head, not a new
+  review, unless the rebased head's snapshots or ledger differ from the reviewed head outside
+  generated documentation. Build one baseline checkout per base commit and reuse it; never rebuild
+  a checkout that a running job reads.

@@ -11,10 +11,12 @@
 
 ## Local checks and CI
 
-- Run `npm run check:pr` before opening a pull request. It runs the static checks, builds the project,
+- Run `npm run check:pr` once, on the final rebased head before merging. It runs the static checks, builds the project,
   runs the native-required tests, runs Vitest tests related to your changes, and checks fixtures and
   snapshots. The related run includes changed test files and local edits since the merge base with
   `origin/main`. If that ref is missing or stale, run `git fetch origin main`.
+- During iteration and after each fix round, run only the tests for the files you change and
+  `npm run check:fixtures`. The merge gate runs the related tests once.
 - Run `npm run check` before a release or for a wide change. It runs the full local gate, including
   Rust tests and unsharded JavaScript coverage.
 - CI runs the Linux coverage suite in six shards of two workers each and checks coverage on the
@@ -102,6 +104,13 @@ Fragment and epoch directories ignore dotfiles such as `.DS_Store` and `.gitkeep
 dot-prefixed names ending in `.md` or `.txt`.
 
 ## Agent workflows (ODW)
+
+Verification order for a change that needs a review:
+
+1. The implementer runs the targeted tests and `npm run check:fixtures`, and times the change only when no review will run.
+2. One `codegraph-pre-merge` review. It reads the deterministic snapshots and the answer ledger and measures performance once.
+3. Each fix round is verified by rerunning the reviewer's repros and `npm run answers:ledger` against base. A second review runs only when the round changes answers outside its findings or adds a new mechanism.
+4. The merge gate: `npm run check:pr` on the final rebased head, then green CI on that exact head.
 
 - Install Open Dynamic Workflows (ODW, 0.4.0 or later) and a tools-enabled agent adapter. For example, an `omp` adapter entry must allow shell/file tools; ODW's built-in tools-disabled `omp` entry is not sufficient. Pass your tools-enabled configuration with `--config <tools-config.json>` and choose `--adapter omp`, or use another tools-enabled adapter.
 - Run the Node-based ODW CLI on Codegraph's supported Node version (22.16 or later).

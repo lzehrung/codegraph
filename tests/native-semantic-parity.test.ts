@@ -1162,6 +1162,9 @@ nativeDescribe("native semantic coverage", () => {
     async (fixture) => {
       await expectKeywordArgumentCacheTransitions(fixture);
     },
+    // About 30 consumer passes per language. A timed-out case keeps running and clears the shared memory cache,
+    // which fails the next case's cache assertion, so the limit must cover a loaded machine.
+    120_000,
   );
 
   it.each(Object.values(DESIGNATOR_USES_FIXTURES))(
