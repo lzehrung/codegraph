@@ -64,8 +64,8 @@ export type SymbolDef = {
   typeParameter?: boolean;
   /**
    * Declared inside a function, lambda or comprehension scope, so it is no module-level declaration and no import,
-   * export or member path names it. A language whose star expansion rules set `excludeFunctionScoped` (Python)
-   * also keeps it out of its star imports. Set only when true.
+   * export or member path names it. The same visibility restriction applies to a Python module variable whose only
+   * declaration is a directed write in a function. Set only when true.
    */
   functionScoped?: boolean;
   docstring?: string;

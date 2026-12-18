@@ -1,0 +1,1 @@
+Python assignment, unpacking, alias and walrus targets declared global or nonlocal no longer index as function locals.

@@ -9,8 +9,12 @@ export type ScopeBindingRules = Readonly<{
   functionRedeclarations?: "latest" | "shared-occurrences" | "overload-group" | "signature-group";
   /** Point-of-declaration variable rebindings keep their positions but share one reference group. */
   localRedeclarations?: "shared-occurrences";
-  /** A directive in this body sends uses of a rebound name straight to the module. */
-  moduleNameDirectiveBody?: (scope: Scope, canonicalName: string) => SyntaxNodeLike | undefined;
+  /** A directive sends uses of the name straight to the module. Its writes can anchor a name only bound there. */
+  moduleNameDirective?: {
+    statementType: string;
+    body: (scope: Scope, canonicalName: string) => SyntaxNodeLike | undefined;
+    writesName: (name: SyntaxNodeLike) => boolean;
+  };
   usesTagNamespace?: boolean;
   qualifiedFunctionNames?: boolean;
   variablePrefix?: string;

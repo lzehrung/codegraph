@@ -52,10 +52,10 @@ function pythonModuleLookupUsesRuntimeBindings(scope: Scope | undefined, node: S
   return false;
 }
 
-/** The ordered declarations of a single variable in the module namespace. */
-export function reboundModuleVariable(index: ScopeIndex, name: string): Binding | undefined {
-  const binding = index.allScopes[0]?.map.get(name);
-  if (binding?.kind === "local" && binding.earlierSameScope?.occurrences === binding.occurrences) return binding;
+/** A module binding needs directive lookup if another binding of the same name can answer. */
+export function moduleBindingWithCompetitors(index: ScopeIndex, name: string): Binding | undefined {
+  const bindings = index.bindings.get(name);
+  if (bindings && bindings.length > 1) return index.allScopes[0]?.map.get(name);
 }
 
 export function findClosestScopeBinding(
@@ -90,10 +90,9 @@ export function findClosestScopeBinding(
   const typeArity = bindingRules?.typeArgumentArity?.(currentNode) ?? 0;
   const rejectsTypeArity = bindingRules?.rejectsTypeArity;
   const effectiveModuleBinding = bindingRules?.effectiveModuleBinding;
+  const moduleDirective = bindingRules?.moduleNameDirective;
   const moduleNameDirectiveBody =
-    bindingRules?.moduleNameDirectiveBody && reboundModuleVariable(scopeIndex, normalizedName)
-      ? bindingRules.moduleNameDirectiveBody
-      : undefined;
+    moduleDirective && moduleBindingWithCompetitors(scopeIndex, normalizedName) ? moduleDirective.body : undefined;
   const pythonModuleLookupAtRuntime =
     !!row.moduleBindingsAtFunctionRuntime && pythonModuleLookupUsesRuntimeBindings(currentScope, currentNode);
   // A gate between the use and a scope hides that scope's local variables.

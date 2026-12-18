@@ -3,6 +3,14 @@ import { hasNonAsciiCodePoint } from "./identifiers.js";
 
 const TARGET_LIST_TYPES: ReadonlySet<string> = new Set(["pattern_list", "tuple_pattern", "list_pattern"]);
 
+/** Owners of write targets that can assign a name declared outside the function. */
+const DIRECTIVE_TARGET_OWNERS: Readonly<Record<string, true>> = {
+  assignment: true,
+  as_pattern_target: true,
+  for_statement: true,
+  named_expression: true,
+};
+
 const SCOPE_DIRECTIVE_TYPES: ReadonlySet<string> = new Set(["global_statement", "nonlocal_statement"]);
 
 /** Statements that hold other statements of one function body. A nested `def` or class opens a scope of its own. */
@@ -54,11 +62,13 @@ function targetOwner(name: SyntaxNodeLike): SyntaxNodeLike | null {
   return current;
 }
 
-/** The function whose body holds `node`, or null where a class body or the module does. */
-function enclosingFunction(node: SyntaxNodeLike): SyntaxNodeLike | null {
-  for (let current = node.parent; current; current = current.parent) {
-    if (current.type === "function_definition") return current;
-    if (current.type === "class_definition") return null;
+/** The function body that executes the target. A default expression runs outside the function it declares. */
+function enclosingFunctionBody(node: SyntaxNodeLike): SyntaxNodeLike | null {
+  for (let child = node, current = node.parent; current; child = current, current = current.parent) {
+    const type = current.type;
+    if (type !== "function_definition" && type !== "lambda" && type !== "class_definition") continue;
+    const body = current.childForFieldName("body");
+    if (body?.id === child.id) return type === "function_definition" ? body : null;
   }
   return null;
 }
@@ -86,25 +96,28 @@ function collectScopeDirectives(
 
 const directivesByBody = new WeakMap<SyntaxNodeLike, ReadonlyMap<string, SyntaxNodeLike> | null>();
 
-/** A directive controls a name throughout its own body, including a containing statement's nested blocks. */
-export function pythonScopeDirective(body: SyntaxNodeLike, canonicalName: string): SyntaxNodeLike | undefined {
+function scopeDirectives(body: SyntaxNodeLike): ReadonlyMap<string, SyntaxNodeLike> | null {
   let directives = directivesByBody.get(body);
   if (directives === undefined) {
     directives = collectScopeDirectives(body) ?? null;
     directivesByBody.set(body, directives);
   }
-  return directives?.get(canonicalName);
+  return directives;
+}
+
+/** A directive controls a name throughout its own body, including a containing statement's nested blocks. */
+export function pythonScopeDirective(body: SyntaxNodeLike, canonicalName: string): SyntaxNodeLike | undefined {
+  return scopeDirectives(body)?.get(canonicalName);
 }
 
 /**
- * Whether the function around a target lists its name in a `global` or `nonlocal` statement before it. The target then
- * assigns the variable outside the function and declares no local. A comprehension variable is local to its
- * comprehension, whatever the function around it lists.
+ * A captured declaration target listed by `global` or `nonlocal` writes the outer variable and declares no local.
+ * Comprehension loop targets have a separate scope, unlike assignment expressions inside a comprehension.
  */
-export function isListedByScopeDirective(name: SyntaxNodeLike): boolean {
+export function pythonTargetDirective(name: SyntaxNodeLike): SyntaxNodeLike | undefined {
   const owner = targetOwner(name);
-  if (!owner || owner.type === "for_in_clause") return false;
-  const body = enclosingFunction(owner)?.childForFieldName("body");
-  const listed = body && pythonScopeDirective(body, normalizePythonIdentifier(name.text));
-  return !!listed && listed.startIndex < name.startIndex;
+  if (!owner || !DIRECTIVE_TARGET_OWNERS[owner.type]) return undefined;
+  const body = enclosingFunctionBody(owner);
+  const listed = body && scopeDirectives(body)?.get(normalizePythonIdentifier(name.text));
+  if (listed && listed.startIndex < name.startIndex) return listed.parent ?? undefined;
 }

@@ -822,6 +822,7 @@ export function collectLocalsAndExportsFromSource(
 
   const locals: SymbolDef[] = [];
   const seenLocals = new Map<string, number>();
+  let moduleNames: Set<string> | undefined;
   const toKind = (s: string): SymbolKind => {
     if (s === "function") return SymbolKind.Function;
     if (s === "method") return SymbolKind.Function;
@@ -855,7 +856,11 @@ export function collectLocalsAndExportsFromSource(
       return;
     }
     seenLocals.set(key, locals.length);
-    locals.push(buildSymbolDef(localName, kind, range, node, callable));
+    const def = buildSymbolDef(localName, kind, range, node, callable);
+    locals.push(def);
+    if (moduleNames && !def.functionScoped && !def.isMember) {
+      moduleNames.add(support.normalizeIdentifier(localName));
+    }
   };
 
   const symbolKindForDeclarationNode = (node: SyntaxNodeLike): SymbolKind => {
@@ -900,12 +905,34 @@ export function collectLocalsAndExportsFromSource(
     if (!nativeQueries) return false;
     if (!support.usesQueryDrivenLocals) return false;
     let capturedLocals = false;
-    const acceptLocalCapture = scopeNodesFor(support.id).acceptLocalCapture;
+    const scopeRow = scopeNodesFor(support.id);
+    const acceptLocalCapture = scopeRow.acceptLocalCapture;
+    const moduleDirective = scopeRow.bindingRules?.moduleNameDirective;
     try {
       // Lazily get the tree only for enrichment (classification + docstrings).
       // If the tree was already provided or the language benefits from it, use
       // it. Otherwise native captures still succeed without tree enrichment.
       const enrichmentTree = ensureTree();
+      if (moduleDirective && enrichmentTree) {
+        const mayHaveDirective =
+          !(enrichmentTree instanceof ProjectedSyntaxTree) ||
+          enrichmentTree.columns.kinds.includes(moduleDirective.statementType);
+        if (mayHaveDirective) {
+          moduleNames = new Set<string>();
+          for (const binding of imports) {
+            // A star import can provide the name even inside a module-level suite. Leave that decision to lookup.
+            if (binding.kind === "star") {
+              moduleNames = undefined;
+              break;
+            }
+            if (!binding.moduleLevel) continue;
+            const name = binding.kind === "namespace" ? binding.localNS : binding.local;
+            moduleNames.add(support.normalizeIdentifier(name));
+          }
+        }
+      }
+      // Keep at most one provisional anchor for each name assigned only through a module directive.
+      let directedWrites: Map<string, { spelling: string; range: Range; node: SyntaxNodeLike }> | undefined;
       for (const match of nativeQueries.locals) {
         for (const capture of match.captures) {
           if (inheritedMethods && capture.name === "anonymous_member_bases") {
@@ -929,7 +956,19 @@ export function collectLocalsAndExportsFromSource(
           const node =
             enrichmentTree?.rootNode.descendantForIndex(nativeRange.start.index ?? 0, nativeRange.end.index ?? 0) ??
             undefined;
-          if (node && acceptLocalCapture && !acceptLocalCapture(node)) continue;
+          if (node && acceptLocalCapture && !acceptLocalCapture(node)) {
+            if (moduleNames && moduleDirective?.writesName(node)) {
+              const name = support.normalizeIdentifier(capture.text);
+              if (!moduleNames.has(name)) {
+                directedWrites ??= new Map();
+                const earlier = directedWrites.get(name);
+                if (!earlier || nativeRange.start.index! < earlier.range.start.index!) {
+                  directedWrites.set(name, { spelling: capture.text, range: nativeRange, node });
+                }
+              }
+            }
+            continue;
+          }
           if (capture.name === "declarator") {
             const namedNode = declaratorNameNode(node);
             if (namedNode) {
@@ -959,6 +998,14 @@ export function collectLocalsAndExportsFromSource(
           } else {
             pushLocal(capture.text, classifyLocalCapture(node), nativeRange, node);
           }
+          capturedLocals = true;
+        }
+      }
+      if (directedWrites) {
+        for (const [name, write] of directedWrites) {
+          if (moduleNames?.has(name)) continue;
+          // Keep external visibility unchanged; lexical scope reconstruction installs this anchor in the module.
+          pushLocal(write.spelling, SymbolKind.Variable, write.range, write.node);
           capturedLocals = true;
         }
       }

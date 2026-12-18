@@ -164,6 +164,8 @@ export function buildScopeIndexFromSource(
   const normalizeIdentifier = support.normalizeIdentifier;
   const row = scopeNodesFor(support.id);
   const bindingRules = row.bindingRules;
+  const moduleDirective = bindingRules?.moduleNameDirective;
+  let directedModuleNames: Set<string> | undefined;
   const receiverProperty = bindingRules?.receiverProperty;
   const implicitReceiverName = bindingRules?.implicitReceiverName;
   const variablePrefix = bindingRules?.variablePrefix ?? "";
@@ -900,7 +902,7 @@ export function buildScopeIndexFromSource(
         // `y = x` names both identifiers. Only the left-hand side declares; the right-hand side
         // is a use and must not become a same-scope binding that hides the real declaration.
         if (left && (left.startIndex !== child.startIndex || left.endIndex !== child.endIndex)) continue;
-        addBindingToScope(child, "local");
+        if (!row.acceptLocalCapture || row.acceptLocalCapture(child)) addBindingToScope(child, "local");
       } else if (row.patternBindingTypes?.has(node.type)) {
         const pattern = node.childForFieldName("pattern") || node.childForFieldName("name");
         if (pattern) addPatternDecls(pattern, "local", addBindingToScope);
@@ -1240,6 +1242,17 @@ export function buildScopeIndexFromSource(
   const walk = (node: SyntaxNodeLike) => {
     if (node.startIndex === node.endIndex) return;
     const nodeType = node.type;
+    if (moduleDirective?.statementType === nodeType && opts?.locals) {
+      for (const child of node.namedChildren) {
+        if (!idSet.has(child.type)) continue;
+        const name = normalizeIdentifier(sliceText(child, source));
+        const inDirectiveBody = stack.some((scope) => {
+          const body = moduleDirective.body(scope, name);
+          return body && node.startIndex >= body.startIndex && node.endIndex <= body.endIndex;
+        });
+        if (inDirectiveBody) (directedModuleNames ??= new Set()).add(name);
+      }
+    }
     const parentType = node.parent?.type;
     const isIdentifierNode = idSet.has(nodeType);
     let scopedFunctionName: { node: SyntaxNodeLike; qualifiedKey: string } | null = null;
@@ -1584,6 +1597,38 @@ export function buildScopeIndexFromSource(
   collectHoistedDeclarations(tree.rootNode);
   attachPendingNames(rootScope);
   walk(tree.rootNode);
+  if (directedModuleNames && moduleDirective && opts?.locals) {
+    for (const name of directedModuleNames) {
+      // Keep the same binding as ordinary module lookup, including imports in a conditional suite.
+      if (rootScope.map.has(name)) continue;
+      // The existing captures include declarations in module-level compound statements. A retained directed
+      // write is the anchor only if no ordinary module binding was captured.
+      const candidate = opts.locals.find((local) => {
+        if (local.isMember || normalizeIdentifier(local.localName) !== name) return false;
+        if (!local.functionScoped) return true;
+        const node = tree.rootNode.descendantForIndex(local.range.start.index!, local.range.end.index!);
+        return moduleDirective.writesName(node);
+      });
+      if (!candidate) continue;
+      const start = candidate.range.start.index!;
+      let blockBinding: Binding | undefined;
+      if (!candidate.functionScoped) {
+        for (const scope of allScopes) {
+          let binding = scope.map.get(name);
+          while (binding && binding.def?.start.index !== start) binding = binding.earlierSameScope;
+          if (!binding) continue;
+          blockBinding = binding;
+          break;
+        }
+      }
+      if (blockBinding) {
+        rootScope.map.set(name, blockBinding);
+      } else {
+        const node = tree.rootNode.descendantForIndex(start, candidate.range.end.index!);
+        addBinding(rootScope, node, declarationKindToBindingKind(candidate.kind));
+      }
+    }
+  }
   closeScope(rootScope);
   for (const collisions of cppFunctionCollisionGroups) prepareCppCallableBindings(collisions);
   const cppQualifiedCallableBindings = new Map<string, Binding[]>();
