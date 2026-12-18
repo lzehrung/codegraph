@@ -11,6 +11,12 @@ import { describeTypeParameterReceiverRows } from "../helpers/type-parameter-rec
 import { coldSnapshot, probeAnswers, requestAt } from "../helpers/warm-builds.js";
 import { RECEIVER_CYCLE_REASON } from "../../src/indexer/ambiguous-resolution.js";
 import { expectUnicodeSymbolRangeIdentity } from "./unicode-symbol-range.js";
+import { eachIndexMode, withBatch3Fixture } from "../helpers/csharp-java-batch3-fixture.js";
+import {
+  GO_PACKAGE_QUALIFIER_SOURCES,
+  expectGoPackageQualifierRenameAndGraph,
+} from "../helpers/go-package-qualifier-fixture.js";
+import { GO_TYPE_REFERENCE_SOURCES, expectGoResultTypeRenameAndGraph } from "../helpers/go-type-reference-fixture.js";
 
 const definition: LanguageTestDefinition = {
   id: "go",
@@ -318,6 +324,22 @@ describe("Go Unicode symbol ranges (C11)", () => {
   });
 });
 
+describe("Go import qualifiers", () => {
+  it("keeps Go import qualifier misses out of rename edits and detailed edges", async () => {
+    await withBatch3Fixture("cg-go-qualifier-", GO_PACKAGE_QUALIFIER_SOURCES, (fixture) =>
+      eachIndexMode(fixture, (index) => expectGoPackageQualifierRenameAndGraph(fixture, index)),
+    );
+  });
+});
+
+describe("Go result types", () => {
+  it("renames Go result types and keeps their detailed edges on the right declarations", async () => {
+    await withBatch3Fixture("cg-go-results-", GO_TYPE_REFERENCE_SOURCES, (fixture) =>
+      eachIndexMode(fixture, (index) => expectGoResultTypeRenameAndGraph(fixture, index)),
+    );
+  });
+});
+
 describe("Go same-package peer visibility", () => {
   it("resolves cross-file methods and promoted embedded methods only within the Go package", async () => {
     const root = await mkdtemp(path.join(os.tmpdir(), "cg-go-embedded-peers-"));
@@ -498,9 +520,8 @@ describe("Go same-package peer visibility", () => {
 });
 
 describe("Go receiver chains through a declaration's own type", () => {
-  // `var bytes bytes.Buffer` and `func(bug bug.Bug)` bind the qualifier to the declaration itself, so the declared type
-  // leads back to the declaration. Each lookup must end unresolved and leave the references it may name partial.
-  it("ends the chain unresolved and keeps references partial", async () => {
+  // The legacy variable lookup can lead back to its own declaration, but a parameter's type still sees the import.
+  it("cuts recursive Go receiver chains without hiding an import in a parameter type", async () => {
     const root = await mkdtemp(path.join(os.tmpdir(), "cg-go-receiver-cycle-"));
     const shadow = [
       "package sample",
@@ -568,10 +589,6 @@ describe("Go receiver chains through a declaration's own type", () => {
         site("shadow.go", 14, "Buffer"),
         site("shadow.go", 15, "bytes"),
         site("shadow.go", 15, "String"),
-        site("shadow.go", 19, "bug", 3),
-        site("shadow.go", 19, "Bug"),
-        site("shadow.go", 20, "bug"),
-        site("shadow.go", 20, "Report"),
         site("pkg/pkg.go", 5, "bytes", 2),
         site("pkg/pkg.go", 5, "Buffer"),
         site("pkg/pkg.go", 7, "bytes"),
@@ -585,16 +602,19 @@ describe("Go receiver chains through a declaration's own type", () => {
       expect(await answerAt("shadow.go", 19, "bug", 2)).toBe("shadow.go:19:18");
       expect(await answerAt("shadow.go", 19, "Handle")).toBe("bug/bug.go:7:6");
       expect(await answerAt("shadow.go", 19, "bug")).toBe("No matching local or imported definition");
+      expect(await answerAt("shadow.go", 19, "Bug")).toBe("bug/bug.go:3:6");
+      expect(await answerAt("shadow.go", 20, "bug")).toBe("shadow.go:19:18");
+      expect(await answerAt("shadow.go", 20, "Report")).toBe("bug/bug.go:5:12");
 
-      // `bug.Report()` reaches the imported method only through the cut chain, so its references cannot be complete.
+      // The parameter now proves which Report the call names, including for rename.
       const answers = await probeAnswers(root, await coldSnapshot(root), {
         uses: [],
         declarations: [site("bug/bug.go", 5, "Report")],
         rename: true,
       });
       const coverage = answers.references.map((answer) => (typeof answer === "string" ? answer : answer.coverage));
-      expect(coverage).toEqual(["partial"]);
-      expect(answers.renames.map((answer) => (typeof answer === "string" ? answer : answer.safe))).toEqual([false]);
+      expect(coverage).toEqual(["complete"]);
+      expect(answers.renames.map((answer) => (typeof answer === "string" ? answer : answer.safe))).toEqual([true]);
     } finally {
       await rm(root, { recursive: true, force: true });
     }

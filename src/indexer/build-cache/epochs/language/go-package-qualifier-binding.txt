@@ -1,0 +1,1 @@
+Go name and scope policies distinguish import qualifiers and member names from bare names.

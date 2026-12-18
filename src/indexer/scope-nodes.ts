@@ -45,11 +45,16 @@ import {
 import { javaPatternBindingVisibleAt, javaPatternVariableName } from "../util/java-patterns.js";
 import { csharpAttributeParameterCoversUse } from "./name-lookup-policies/csharp-attribute-parameters.js";
 import { blocksCsharpJavaSelectorBinding } from "./name-lookup-policies/csharp-java-selectors.js";
-import { SymbolKind, type ParseErrorRange } from "./types.js";
+import { SymbolKind, type ImportBinding, type ParseErrorRange } from "./types.js";
 import type { Binding, Scope, ScopeBindingRules, ScopeIndex } from "./scope-types.js";
-import { isRecoveredTypeParameterName, pythonTypeParameterInHeader } from "./type-parameters.js";
+import { goReceiverNameNodes, isRecoveredTypeParameterName, pythonTypeParameterInHeader } from "./type-parameters.js";
 import { isCppTemplateArgumentName } from "./scope-binding-policies/cpp-binding.js";
 import { csharpQualifiedScopeBinding, wrongCsharpTypeArity } from "./scope-binding-policies/csharp-binding.js";
+import {
+  goFieldBindingHiddenAt,
+  goParameterBindingVisibleAt,
+  goSelectorNeedsImportProof,
+} from "./scope-binding-policies/go-binding.js";
 import {
   effectivePythonModuleScopeBinding,
   pythonGlobalDirective,
@@ -137,6 +142,8 @@ export type ScopeNodeRow = {
    * (TypeScript).
    */
   typeParameterListField?: string;
+  /** A function receiver's syntax can declare type parameters without a separate parameter list. */
+  receiverTypeParameterNames?: (declaration: SyntaxNodeLike) => readonly SyntaxNodeLike[] | undefined;
   /** Declaration types whose generic type parameters can shadow a bare function return type. */
   returnTypeParameterOwnerTypes?: ReadonlySet<string>;
   /**
@@ -308,7 +315,12 @@ export type ScopeNodeRow = {
   /** A syntactic member or argument designator cannot be an occurrence of a lexical binding. */
   nonLexicalUse?: (node: SyntaxNodeLike) => boolean;
   /** Occurrences whose target needs the shared name resolver rather than lexical scope alone. */
-  referenceNeedsVerification?: (node: SyntaxNodeLike, errors?: readonly ParseErrorRange[]) => boolean;
+  referenceNeedsVerification?: (
+    node: SyntaxNodeLike,
+    errors: readonly ParseErrorRange[] | undefined,
+    imports: readonly ImportBinding[],
+    normalizeIdentifier: (name: string) => string,
+  ) => boolean;
   /** Skip the verification hook in files with no parse errors. */
   referenceVerificationRequiresParseError?: true;
 };
@@ -776,10 +788,19 @@ export const SCOPE_NODE_ROWS: Record<string, ScopeNodeRow> = {
   },
   go: {
     parameterParents: new Set(["parameter_declaration"]),
+    conditionalBindingParents: new Set([
+      "parameter_declaration",
+      "variadic_parameter_declaration",
+      "type_elem",
+      "type_arguments",
+    ]),
+    patternBindingVisibleAt: goParameterBindingVisibleAt,
     functionNameTypes: new Set(["function_declaration", "method_declaration", "func_literal"]),
     typeNameTypes: new Set(["type_spec"]),
     typeScopeTypes: new Set(["type_spec"]),
     typeParameterTypes: new Set(["type_parameter_declaration"]),
+    typeParameterListField: "type_parameters",
+    receiverTypeParameterNames: goReceiverNameNodes,
     variableDeclarationTypes: new Set([
       "field_declaration",
       "var_declaration",
@@ -790,7 +811,11 @@ export const SCOPE_NODE_ROWS: Record<string, ScopeNodeRow> = {
     shortVariableDeclarationTypes: new Set(["short_var_declaration"]),
     destructuringTypeFieldTypes: new Set(["parameter_declaration", "variadic_parameter_declaration"]),
     memberFunctionTypes: new Set(["method_declaration"]),
-    childSkipNameTypes: new Set(["identifier", "type_identifier"]),
+    // A bare result is a direct type_identifier child of the function, so it must still be walked.
+    childSkipNameTypes: new Set(["identifier"]),
+    referenceNeedsVerification: (node, _errors, imports, normalizeIdentifier) =>
+      goSelectorNeedsImportProof(node, imports, normalizeIdentifier),
+    namespaceHidesBinding: (_row, binding, use) => goFieldBindingHiddenAt(binding, use),
     wholeScopeKinds: WHOLE_FILE_SCOPE,
   },
   java: {

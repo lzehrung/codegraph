@@ -86,6 +86,7 @@ import {
 import {
   AMBIGUOUS_CSHARP_ALIAS_MEMBER_REASON,
   CSHARP_NAMESPACE_NAME_REASON,
+  EXTERNAL_PACKAGE_SELECTOR_REASON,
   isAmbiguousResolutionReason,
   UNINDEXED_PHP_TRAIT_REASON,
   UNRESOLVED_QUALIFIED_TYPE_REASON,
@@ -1200,7 +1201,9 @@ export async function collectVerifiedNamedNodeReferences(
       }
       continue;
     }
-    if (resolved.reason === CSHARP_NAMESPACE_NAME_REASON) continue;
+    if (resolved.reason === CSHARP_NAMESPACE_NAME_REASON || resolved.reason === EXTERNAL_PACKAGE_SELECTOR_REASON) {
+      continue;
+    }
     if (policy.unprovenReferenceCandidate && !policy.unprovenReferenceCandidate(node, expectedNameNode)) continue;
     if (!useBoundByOtherImport?.(index, fileId, expectedDef, resolved.reason)) unresolved = true;
     let recoveredByLanguageFallback = false;

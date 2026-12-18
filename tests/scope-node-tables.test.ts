@@ -170,6 +170,7 @@ const SCOPE_NODE_SHAPE_FIELDS = new Set<string>([
   "nonLexicalUse",
   "declarationPatternName",
   "patternBindingVisibleAt",
+  "receiverTypeParameterNames",
   "bindingCoversBeforeDeclaration",
   "typeOnlyName",
   "typeParameterListField",

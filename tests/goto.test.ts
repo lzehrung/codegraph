@@ -77,6 +77,8 @@ import {
   withBatch3Fixture,
 } from "./helpers/csharp-java-batch3-fixture.js";
 import { headerCallableFixture } from "./helpers/header-callable-fixture.js";
+import { GO_PACKAGE_QUALIFIER_SOURCES, expectGoPackageQualifierGoto } from "./helpers/go-package-qualifier-fixture.js";
+import { GO_TYPE_REFERENCE_SOURCES, expectGoResultTypeGoto } from "./helpers/go-type-reference-fixture.js";
 import { cFamilyHeaders, elaboratedTagFixture } from "./helpers/c-family-elaborated-tags.js";
 import {
   CSHARP_BATCH5_SOURCES,
@@ -2140,6 +2142,18 @@ describe("Go to Definition", () => {
   });
 
   describe("Go", () => {
+    it("does not navigate from a Go import qualifier or selector to an unrelated local", async () => {
+      await withBatch3Fixture("cg-go-qualifier-", GO_PACKAGE_QUALIFIER_SOURCES, (fixture) =>
+        eachIndexMode(fixture, (index) => expectGoPackageQualifierGoto(fixture, index)),
+      );
+    });
+
+    it("resolves Go result types past same-named parameters and fields", async () => {
+      await withBatch3Fixture("cg-go-results-", GO_TYPE_REFERENCE_SOURCES, (fixture) =>
+        eachIndexMode(fixture, (index) => expectGoResultTypeGoto(fixture, index)),
+      );
+    });
+
     it("should find definition of imported function", async () => {
       const index = await createTestIndex("go");
       const samplePath = path.resolve(process.cwd(), "tests", "samples", "go");

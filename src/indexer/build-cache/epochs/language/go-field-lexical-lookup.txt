@@ -1,0 +1,1 @@
+Go scope and name lookup separate struct fields and function-type parameter declarations from bare uses.

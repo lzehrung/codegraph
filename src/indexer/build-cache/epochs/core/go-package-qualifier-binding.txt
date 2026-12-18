@@ -1,0 +1,1 @@
+Go package qualifier and selector lookup no longer uses a same-spelled lexical fallback.

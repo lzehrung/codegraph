@@ -3,13 +3,24 @@
  * New lookup rules belong in a policy here, never in a consumer (go-to-definition, references,
  * or the detailed graph), so every consumer answers the same way.
  */
-import { NON_LEXICAL_SELECTOR_REASON } from "../ambiguous-resolution.js";
+import {
+  EXTERNAL_PACKAGE_SELECTOR_REASON,
+  NON_LEXICAL_SELECTOR_REASON,
+  UNPLACED_NAME_REASON,
+} from "../ambiguous-resolution.js";
 import { getCallArgumentCount } from "../../languages/callable-arity.js";
+import { sliceText } from "../../util/ast.js";
 import { rustTokenTreeNameFollowsSeparator } from "../../util/member-access.js";
 import { fileIdentityKey } from "../../util/paths.js";
 import { okGoToResult } from "../navigation-provenance.js";
 import { resolveImported } from "../navigation-resolve.js";
 import { rustGenericReturnTypeParameter, scopeNodesFor } from "../scope-nodes.js";
+import {
+  goQualifierSyntax,
+  goSelectorQualifier,
+  isGoFunctionTypeParameterName,
+} from "../scope-binding-policies/go-binding.js";
+import { findClosestScopeBinding } from "../scope-lookup.js";
 import { typescriptOverloadImplementationAcceptsCount } from "../ts-callables.js";
 import { type ModuleIndex, type SymbolDef, SymbolKind } from "../types.js";
 import type { NameLookupPolicy } from "../name-resolution-types.js";
@@ -121,10 +132,38 @@ const rustLookupPolicy: NameLookupPolicy = {
   },
 };
 
-/** Go package aliases yield to closer local bindings. */
+/** Go package aliases yield to locals, but neither an alias nor a selector suffix reads a bare package name. */
 const goLookupPolicy: NameLookupPolicy = {
-  moduleAliasIsUnshadowed: ({ use, closestBinding }) =>
-    !closestBinding || use.scopeIndex.allScopes[0]?.map.get(closestBinding.canonicalName) === closestBinding,
+  beforeLexical({ node, parsed, scopeIndex }) {
+    // No lexical lookup here: navigation can still return the declaration at this exact position.
+    if (isGoFunctionTypeParameterName(node)) return null;
+    const qualifier = goSelectorQualifier(node);
+    if (!qualifier) return undefined;
+    const binding = findClosestScopeBinding(scopeIndex, sliceText(qualifier, parsed.source), qualifier, parsed.sup);
+    const namespace = binding?.import;
+    if (namespace?.kind === "namespace") {
+      const reason = typeof namespace.resolved === "string" ? UNPLACED_NAME_REASON : EXTERNAL_PACKAGE_SELECTOR_REASON;
+      return { status: "not_found", reason };
+    }
+    if (node.type === "type_identifier") return { status: "not_found", reason: UNPLACED_NAME_REASON };
+  },
+  fromClosestBinding({ use, closestBinding }) {
+    if (!goQualifierSyntax(use.node)) return undefined;
+    const binding = closestBinding?.import;
+    if (binding?.kind === "namespace" && typeof binding.resolved !== "string") {
+      return { status: "not_found", reason: UNPLACED_NAME_REASON };
+    }
+    if (use.node.type === "package_identifier" && binding?.kind !== "namespace") {
+      return { status: "not_found", reason: UNPLACED_NAME_REASON };
+    }
+  },
+  afterCrossModule({ use, closestBinding }, resolved) {
+    if (closestBinding?.import?.kind !== "namespace" || !goQualifierSyntax(use.node)) return undefined;
+    if (resolved?.status !== "ok" || resolved.provenance?.resolution !== "namespace") {
+      return { status: "not_found", reason: UNPLACED_NAME_REASON };
+    }
+  },
+  moduleAliasIsUnshadowed: ({ closestBinding }) => !closestBinding || closestBinding.import?.kind === "namespace",
 };
 /** A Zig declaration initialized from an imported member names the source symbol. */
 const zigLookupPolicy: NameLookupPolicy = {

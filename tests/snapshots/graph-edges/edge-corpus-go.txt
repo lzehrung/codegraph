@@ -4,6 +4,8 @@ file resolution/app/alias.go -> resolution/widget/calls.go raw=example.com/edge/
 file resolution/app/blank.go -> resolution/side/effect.go raw=example.com/edge/side
 file resolution/app/dot.go -> resolution/widget/calls.go raw=example.com/edge/widget
 file resolution/app/shadow.go -> resolution/widget/calls.go raw=example.com/edge/widget
+symbol function-types/map.go::newNode@11:6 -[calls]-> function-types/map.go::release@13:2 site=15:2
+symbol function-types/map.go::newNode@11:6 -[instantiates]-> function-types/map.go::mapNode@5:6 site=16:9
 symbol resolution/app/alias.go::kit@import -[fromPeer]-> resolution/widget/calls.go::fromPeer@4:6
 symbol resolution/app/alias.go::useAlias@5:6 -[calls]-> resolution/widget/methods.go::Pointer@9:19 site=9:15
 symbol resolution/app/alias.go::useAlias@5:6 -[calls]-> resolution/widget/methods.go::Run@19:18 site=13:27

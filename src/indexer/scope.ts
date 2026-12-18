@@ -688,6 +688,11 @@ export function buildScopeIndexFromSource(
     return !row.typeParameterListField || !!typeParameterList(declaration);
   };
 
+  const declareTypeParameter = (name: SyntaxNodeLike): void => {
+    addDecl(name, "type");
+    preRegisteredNameSpans.add(nameSpanKey(name));
+  };
+
   /**
    * Declares a declaration's type parameters as the scope it opens begins. A function's parameters are read before its
    * type-parameter list is walked, and a constraint can name a parameter that comes after it.
@@ -696,10 +701,7 @@ export function buildScopeIndexFromSource(
     const list = typeParameterList(declaration);
     for (const parameter of list?.namedChildren ?? []) {
       if (!row.typeParameterTypes?.has(parameter.type)) continue;
-      for (const name of declaredNameNodes(parameter)) {
-        addDecl(name, "type");
-        preRegisteredNameSpans.add(nameSpanKey(name));
-      }
+      for (const name of declaredNameNodes(parameter)) declareTypeParameter(name);
     }
   };
 
@@ -1155,7 +1157,7 @@ export function buildScopeIndexFromSource(
   const attachOccurrence = (binding: Binding, useNode: SyntaxNodeLike): void => {
     if (rejectsLexicalBindingAtSelector(row, binding, useNode)) return;
     if (row.nonLexicalUse?.(useNode)) return;
-    if (referenceNeedsVerification?.(useNode, errorRanges)) {
+    if (referenceNeedsVerification?.(useNode, errorRanges, imports, normalizeIdentifier)) {
       binding.occurrencesComplete = false;
       return;
     }
@@ -1383,6 +1385,10 @@ export function buildScopeIndexFromSource(
       }
 
       declareTypeParameters(node);
+      const receiverTypeParameters = row.receiverTypeParameterNames?.(node);
+      if (receiverTypeParameters) {
+        for (const name of receiverTypeParameters) declareTypeParameter(name);
+      }
       const params = node.childForFieldName("parameters");
       if (params) addPatternDecls(params, "param");
       collectHoistedDeclarations(node);

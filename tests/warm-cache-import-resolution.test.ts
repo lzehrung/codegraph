@@ -27,7 +27,14 @@ import {
 import type { BuildOptions, ProjectIndex } from "../src/indexer/types.js";
 import { fileIdentityKey, normalizePath } from "../src/util/paths.js";
 import { columnOf, writeFixtureFiles } from "./languages/callable-consumer-fixtures.js";
-import { bindings, probeAnswers, snapshotOf, writeFiles, type ProbeSites } from "./helpers/warm-builds.js";
+import {
+  bindings,
+  detailedEdges,
+  probeAnswers,
+  snapshotOf,
+  writeFiles,
+  type ProbeSites,
+} from "./helpers/warm-builds.js";
 import { isSymlinkUnavailable, mkTmpDir, tryCreateFileSymlink } from "./helpers/filesystem.js";
 import { csharpInheritedAliasCase } from "./helpers/csharp-inherited-alias-fixture.js";
 import { runGit as git } from "./helpers/git.js";
@@ -909,6 +916,102 @@ describe("warm disk-cache build reacts when a file starts or stops resolving an 
       expect(edgeTargets(warm, main)).toEqual(edgeTargets(initial, main));
     } finally {
       await fsp.rm(root, { recursive: true, force: true });
+    }
+  });
+});
+
+describe("Go import qualifier cache transitions", () => {
+  it.each(["memory", "disk"] as const)("matches cold after qualifier edits (%s)", async (cache) => {
+    const scratch = await mkTmpDir("cg-go-qualifier-edit-");
+    const root = path.join(scratch, "project");
+    const settings = { threads: 1, logLevel: "silent" } as const;
+    const options = { ...settings, cache, cacheDir: path.join(scratch, "cache") };
+    const app = "app/app.go";
+    const api = "api/api.go";
+    const apiPath = path.join(root, api);
+    const parkedApiPath = `${apiPath}.bak`;
+    const external = 'import "bytes"';
+    const project = 'import bytes "example.com/qualifier/api"';
+    const body = [
+      "func Buffer() int { return 1 }",
+      "func Use() bytes.Buffer { return bytes.Buffer{} }",
+      "func F() int { return Buffer() }",
+      "",
+    ].join("\n");
+    const steps = [
+      { name: "external", imported: external },
+      { name: "retarget to project", imported: project },
+      { name: "remove import", imported: "" },
+      { name: "restore external import", imported: external },
+      { name: "retarget again", imported: project },
+      { name: "move project package away", imported: project, move: "away" },
+      { name: "move project package back", imported: project, move: "back" },
+    ] as const;
+
+    try {
+      await writeFiles(root, {
+        "go.mod": "module example.com/qualifier\n\ngo 1.22\n",
+        [app]: `package app\n${external}\n${body}`,
+        [api]: "package api\ntype Buffer struct{}\n",
+      });
+      let apiPresent = true;
+      for (const [stepIndex, step] of steps.entries()) {
+        if ("move" in step) {
+          apiPresent = step.move === "back";
+          if (apiPresent) await fsp.rename(parkedApiPath, apiPath);
+          else await fsp.rename(apiPath, parkedApiPath);
+        } else if (stepIndex) {
+          await fsp.writeFile(path.join(root, app), `package app\n${step.imported}\n${body}`, "utf8");
+        }
+
+        const probe: ProbeSites = {
+          uses: [
+            { file: app, line: 4, token: "Buffer" },
+            { file: app, line: 4, token: "Buffer", occurrence: 2 },
+          ],
+          declarations: [{ file: app, line: 3, token: "Buffer" }],
+          rename: false,
+          detail: true,
+        };
+        if (apiPresent) probe.declarations.push({ file: api, line: 2, token: "Buffer" });
+
+        const answers = async (index: ProjectIndex) => {
+          const snapshot = await snapshotOf(root, index);
+          return {
+            ...(await probeAnswers(root, snapshot, probe)),
+            instantiations: detailedEdges(root, snapshot.symbolGraph, "instantiates"),
+          };
+        };
+        const cold = await answers(await buildProjectIndex(root, { ...settings, cache: "off" }));
+        const resolves = step.imported === project && apiPresent;
+        const target = resolves ? `${api}:2:6` : "not_found";
+        expect(cold.gotos, step.name).toEqual([target, target]);
+        const local = { coverage: step.imported ? "complete" : "partial", sites: [`${app}:3:6`, `${app}:5:23`] };
+        const indexed = {
+          coverage: "complete",
+          sites: resolves ? [`${api}:2:6`, `${app}:4:18`, `${app}:4:40`] : [`${api}:2:6`],
+        };
+        expect(cold.references, step.name).toEqual(apiPresent ? [local, indexed] : [local]);
+        const use = `${app}:Use -> `;
+        expect(
+          cold.uses?.filter((edge) => edge.startsWith(use)),
+          step.name,
+        ).toEqual(resolves ? [`${use}${api}:Buffer @`] : []);
+        expect(
+          cold.instantiations.filter((edge) => edge.startsWith(use)),
+          step.name,
+        ).toEqual(resolves ? [`${use}${api}:Buffer @${app}:4:34`] : []);
+
+        expect(await answers(await buildProjectIndexIncremental(root, options)), step.name).toEqual(cold);
+        if (cache === "disk") {
+          closeDiskCacheDatabase(root, options);
+          clearMemoryCache();
+          expect(await answers(await buildProjectIndex(root, options)), `${step.name}: reopened`).toEqual(cold);
+        }
+      }
+    } finally {
+      if (cache === "disk") closeDiskCacheDatabase(root, options);
+      await fsp.rm(scratch, { recursive: true, force: true });
     }
   });
 });
