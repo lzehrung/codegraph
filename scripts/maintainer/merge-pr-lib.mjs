@@ -1,0 +1,191 @@
+import os from "node:os";
+import path from "node:path";
+import { parseArgs } from "node:util";
+
+export const FIXTURE_DOCS = ["docs/benchmarks/fixture-snapshot.example.json", "docs/benchmarks/fixture-snapshot.md"];
+export const COVERAGE_DOC = "docs/coverage/js.md";
+export const FIXTURE_CHECKS = [
+  "fixtures:check-clean",
+  "bench:fixtures:check",
+  "graph:snapshot:check",
+  "answers:snapshot:check",
+];
+
+export const USAGE = `Usage: npm run merge:pr -- <branch> <title> <pr-body-file> [options]
+       node scripts/maintainer/merge-pr.mjs --who-holds [--lock <path>]
+
+  --worktree <path>           Checkout root (CODEGRAPH_MERGE_WORKTREE, default: current directory)
+  --lock <path>               Heavy lock (CODEGRAPH_MERGE_LOCK, default: OS temp/codegraph-merge-pr.lock)
+  --log-dir <path>            Log parent (CODEGRAPH_MERGE_LOG_DIR, default: OS temp/codegraph-merge-pr-logs)
+  --ci-wait-seconds <n>       CI deadline (default: 9000)
+  --release-wait-seconds <n>  Release deadline (default: 14400)
+  --lock-wait-seconds <n>     Heavy lock deadline (default: 14400)
+  --poll-seconds <n>          Poll interval (default: 30; must be positive)
+  --accept-env-failure <file::test::error text>
+                             Allow this exact test title and matching error text; repeatable, none by default
+  --finish                   Resume the existing head; assert it already passed check:pr
+  --dry-run                  Validate local inputs and print the plan without fetching or changing anything
+  --who-holds                Report who owns the heavy lock (including stale holders)
+  --help, -h                 Show this help`;
+
+const TEST_PATH = /^tests\/(?:[\w.-]+\/)*[\w.-]+\.test\.ts$/;
+
+function testFile(file) {
+  return TEST_PATH.test(file) && !file.split("/").includes("..");
+}
+
+export function parseMergeArgs(args, env = process.env, cwd = process.cwd(), temp = os.tmpdir()) {
+  const { values, positionals } = parseArgs({
+    args,
+    allowPositionals: true,
+    options: {
+      help: { type: "boolean", short: "h" },
+      "who-holds": { type: "boolean" },
+      "dry-run": { type: "boolean" },
+      finish: { type: "boolean" },
+      worktree: { type: "string" },
+      lock: { type: "string" },
+      "log-dir": { type: "string" },
+      "ci-wait-seconds": { type: "string" },
+      "release-wait-seconds": { type: "string" },
+      "lock-wait-seconds": { type: "string" },
+      "poll-seconds": { type: "string" },
+      "accept-env-failure": { type: "string", multiple: true },
+    },
+  });
+  if (values.help) return { mode: "help" };
+  const lock = path.resolve(cwd, values.lock ?? env.CODEGRAPH_MERGE_LOCK ?? path.join(temp, "codegraph-merge-pr.lock"));
+  if (values["who-holds"]) {
+    if (positionals.length || Object.keys(values).some((key) => key !== "who-holds" && key !== "lock")) {
+      throw new Error("--who-holds accepts only --lock.");
+    }
+    return { mode: "who-holds", lock };
+  }
+  const [branch, title, body] = positionals;
+  if (positionals.length !== 3 || !branch.trim() || !title.trim() || !body.trim()) {
+    throw new Error("Provide a branch, title, and PR body file.");
+  }
+  if (branch === "main" || branch.startsWith("-")) throw new Error(`Refusing to publish branch ${branch}.`);
+
+  function milliseconds(flag, fallback, minimum = 0) {
+    const value = values[flag] ?? String(fallback);
+    const seconds = Number(value);
+    if (!/^\d+$/.test(value) || !Number.isSafeInteger(seconds * 1000) || seconds < minimum) {
+      throw new Error(`--${flag} requires integer seconds (at least ${minimum}).`);
+    }
+    return seconds * 1000;
+  }
+  const accepted = (values["accept-env-failure"] ?? []).map((value) => {
+    const [file, test, ...message] = value.split("::");
+    const error = message.join("::").trim();
+    if (!testFile(file) || !test?.trim() || !error)
+      throw new Error("Expected --accept-env-failure file::test::error text.");
+    return { file, test: test.trim(), error };
+  });
+
+  return {
+    mode: "merge",
+    branch,
+    title,
+    body: path.resolve(cwd, body),
+    worktree: path.resolve(cwd, values.worktree ?? env.CODEGRAPH_MERGE_WORKTREE ?? cwd),
+    lock,
+    logDir: path.resolve(
+      cwd,
+      values["log-dir"] ?? env.CODEGRAPH_MERGE_LOG_DIR ?? path.join(temp, "codegraph-merge-pr-logs"),
+    ),
+    cargoDir: path.resolve(cwd, env.CODEGRAPH_MERGE_CARGO_DIR ?? path.join(temp, "codegraph-merge-pr-cargo")),
+    ciWait: milliseconds("ci-wait-seconds", 9000),
+    releaseWait: milliseconds("release-wait-seconds", 14400),
+    lockWait: milliseconds("lock-wait-seconds", 14400),
+    poll: milliseconds("poll-seconds", 30, 1),
+    accepted,
+    dryRun: values["dry-run"] ?? false,
+    finish: values.finish ?? false,
+  };
+}
+
+export function classifyConflict({ status, stdout, stderr }, unmerged = [], rebasing = false) {
+  const diagnostic = /^(?:CONFLICT\b|error:|fatal:)/m.test(`${stdout}\n${stderr}`);
+  if (status === 0 && !diagnostic) return "ok";
+  if (diagnostic && rebasing && unmerged.length && unmerged.every((file) => FIXTURE_DOCS.includes(file))) {
+    return "generated";
+  }
+  return "manual";
+}
+
+export function evaluateCi({ headRefOid, statusCheckRollup }, expectedHead) {
+  if (headRefOid !== expectedHead) return "different head";
+  if (!statusCheckRollup?.length) return "no checks";
+  if (statusCheckRollup.some((check) => check.status !== "COMPLETED")) return "running checks";
+  if (statusCheckRollup.some((check) => check.conclusion !== "SUCCESS" && check.conclusion !== "SKIPPED")) {
+    return "failed checks";
+  }
+  return "ready";
+}
+
+export function releaseWindowClear(statuses) {
+  return statuses.every((status) => status === "completed");
+}
+
+export function lockHolder(pid, command, host, startTime) {
+  return { pid, command, host, startTime: startTime.toISOString() };
+}
+
+export function describeHolder(holder, host, isAlive) {
+  const { pid, command, host: ownerHost, startTime } = holder;
+  if (!Number.isSafeInteger(pid) || pid <= 0 || !command || !ownerHost || !Number.isFinite(Date.parse(startTime))) {
+    throw new Error("Invalid lock holder record; inspect it before removing the lock.");
+  }
+  return ownerHost === host && !isAlive(pid) ? "stale" : "held";
+}
+
+// A failed static/build/fixture step is not a Vitest failure. Identify the last test invocation,
+// so partial recovery can run the remaining steps without repeating the full gate.
+export function gateFailures(log, worktree) {
+  const stage = [...log.matchAll(/^> \S+@\S+ ([\w:-]+)[ \t]*\r?$/gm)].at(-1);
+  if (stage?.[1] === "bench:fixtures:check") return { fixtureMatrix: true, native: false, files: new Map() };
+  if (stage?.[1] !== "test:native:required") return null;
+  const runs = [...log.slice(stage.index).matchAll(/^[ \t]*RUN[ \t]+v\d+\./gm)];
+  if (!runs.length || runs.length > 2) return null;
+  const last = log.slice(stage.index + runs.at(-1).index);
+  const summary = last.search(/^[ \t]*Test Files\b/m);
+  if (summary < 0) return null;
+  const failures = last.slice(0, summary);
+  const matches = [...failures.matchAll(/^[ \t]*FAIL[ \t]+([^\r\n]+?)(?: > ([^\r\n]+))?[ \t]*\r?$/gm)];
+  const files = new Map();
+  for (const [index, match] of matches.entries()) {
+    const [, file, test] = match;
+    if (!testFile(file)) return null;
+    const end = matches[index + 1]?.index ?? failures.length;
+    const entry = {
+      test,
+      output: failures.slice(match.index + match[0].length, end).split(/\r?\n[^\r\n]*Unhandled Errors?\b/)[0],
+    };
+    if (!files.has(file)) files.set(file, []);
+    files.get(file).push(entry);
+  }
+
+  const unhandled = /Unhandled Errors?\b/.test(failures);
+  const workers = [
+    ...failures.matchAll(/^[ \t]*Error: \[vitest-pool\]: Failed to start [\w-]+ worker for test files (.+)\.\r?$/gm),
+  ];
+  const errorCount = Number(last.slice(summary).match(/^[ \t]*Errors[ \t]+(\d+) errors?\b/m)?.[1] ?? 0);
+  if (errorCount !== workers.length || (unhandled && !workers.length)) return null;
+  for (const [, names] of workers) {
+    for (const name of names.split(", ")) {
+      const file = (path.isAbsolute(name) ? path.relative(worktree, name) : name).replaceAll("\\", "/");
+      if (!testFile(file)) return null;
+      if (!files.has(file)) files.set(file, []);
+      files.get(file).push({ test: undefined, output: "" });
+    }
+  }
+  if (!files.size) return null;
+  return { fixtureMatrix: false, native: runs.length === 1, files };
+}
+
+export function acceptedFailure(file, failures, accepted) {
+  return failures.every(({ test, output }) =>
+    accepted.some((rule) => file === rule.file && test === rule.test && output.includes(rule.error)),
+  );
+}
