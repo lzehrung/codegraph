@@ -18,8 +18,8 @@
 - Run `npm run test:affected -- --dry-run` to see each selected test file and its reason. The selector
   includes changed tests, users of changed test helpers, and direct imports of changed files. It
   follows one more import edge within `src/` without going through public barrels. It also selects
-  language suites, a fixed set of tests for shared indexing, graph, resolution, and native code, and
-  the graph delta test for scope changes.
+  language suites, a fixed set of tests (including the edge corpus) for shared indexing, graph,
+  resolution, and native code, and the graph delta test for scope changes.
 - Native changes select all native-required suites. When an affected run selects any native-required
   suite, it checks that the addon loads and runs the suite in native-required mode. Changes to the
   native package, dependency fields in `package.json`, `package-lock.json`, Vitest config, or a helper

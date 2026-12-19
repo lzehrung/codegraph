@@ -139,6 +139,7 @@ describe("affected Vitest selection", () => {
         "tests/scope-node-tables.test.ts",
         "tests/source-structure.test.ts",
         "tests/cross-consumer-agreement.test.ts",
+        "tests/edge-corpus.test.ts",
       ];
       const sources = Object.fromEntries([...consumers, otherTest].map((test) => [test, ""]));
       expect([...select([file], sources).selected]).toEqual(consumers.map((test) => [test, `consumer core: ${file}`]));
