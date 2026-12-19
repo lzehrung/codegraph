@@ -2589,6 +2589,10 @@ export async function resolveMemberAccessDefinition(
               classLevelReceiver,
             );
           }
+          if (!memberDef) {
+            const unreadable = await targetPolicy.ownerResolution?.unreadableReceiverPackage?.(index, objDef);
+            if (unreadable) return { status: "not_found", reason: unreadable };
+          }
           const memberContext =
             memberDef && fileIdentityKey(memberDef.file) !== fileIdentityKey(objDef.file)
               ? await ensureParsedContextForIndex(index, memberDef.file)

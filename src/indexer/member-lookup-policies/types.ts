@@ -446,6 +446,12 @@ export type OwnerHooks = Readonly<{
     knownArgumentCount: number | undefined,
     deps: MemberLookupDeps,
   ) => SymbolDef | undefined | Promise<SymbolDef | undefined>;
+  /**
+   * The reason a member of the receiver type `receiverDef` cannot be ruled out, when a file of the type's package has
+   * no syntax tree: a member that `receiverMembers` did not prove may be declared there, such as a Go method on the
+   * outer type that hides a promoted member. A use of such a member is `not_found`, never a same-named bare name.
+   */
+  unreadableReceiverPackage?: (index: ProjectIndex, receiverDef: SymbolDef) => Promise<string | undefined>;
 }>;
 
 /** Existing graph-pass state used by language-specific graph additions. */

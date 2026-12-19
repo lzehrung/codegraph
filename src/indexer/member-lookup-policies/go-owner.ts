@@ -11,7 +11,7 @@ import { fileIdentityKey } from "../../util/paths.js";
 import { getCompilationUnitPeers } from "../compilation-units.js";
 import { selectMember, type MemberModel } from "../member-selection.js";
 import type { ParsedFileContext } from "../parse-context.js";
-import { ensureParsedContextForIndex } from "../parsed-cache.js";
+import { tryEnsureParsedContextForIndex } from "../parsed-cache.js";
 import { definitionIdentityKey } from "../reference-context.js";
 import { findLocalsWithinNode, RECEIVER_HIERARCHY_DEPTH } from "../shared.js";
 import type { ModuleIndex, ProjectIndex, SymbolDef } from "../types.js";
@@ -89,8 +89,10 @@ function goMethodsNamedOnType(
   const visit = (node: SyntaxNodeLike): void => {
     if (node.type === "method_declaration") {
       const receiverType = goMethodReceiverTypeName(node, targetContext.source, targetContext.sup);
-      if (receiverType && normalizeIdentifier(receiverType) === normalizeIdentifier(typeName)) {
-        for (const local of findLocalsWithinNode(locals, member, node, normalizeIdentifier)) {
+      const nameNode = node.childForFieldName("name");
+      if (nameNode && receiverType && normalizeIdentifier(receiverType) === normalizeIdentifier(typeName)) {
+        // The method's own name, never a same-named local declared in its body.
+        for (const local of findLocalsWithinNode(locals, member, nameNode, normalizeIdentifier)) {
           if (!matches.includes(local)) matches.push(local);
         }
       }
@@ -102,15 +104,32 @@ function goMethodsNamedOnType(
   return matches;
 }
 
-/** One file of a Go package, with its parsed syntax; a peer file of another language declares no Go member. */
-async function goPackageFile(
-  index: ProjectIndex,
-  file: string,
-): Promise<{ module: ModuleIndex; context: ParsedFileContext } | null> {
+const UNREADABLE_PACKAGE_REASON = "Syntax tree unavailable for a file of the receiver's package";
+
+/** One file of a Go package that the lookup can read, with its parsed syntax. */
+type GoPackageFile = { module: ModuleIndex; context: ParsedFileContext };
+
+/**
+ * One file of a Go package, with its parsed syntax; a peer file of another language declares no Go member. A file
+ * whose syntax tree is unavailable (over the projection limit) is `"unreadable"`: it declares no member this lookup
+ * can see, so it is skipped, as the reference scan skips it and reports it in the coverage.
+ */
+async function goPackageFile(index: ProjectIndex, file: string): Promise<GoPackageFile | "unreadable" | null> {
   const module = index.byFile.get(fileIdentityKey(file));
   if (!module) return null;
-  const context = await ensureParsedContextForIndex(index, file);
+  const context = await tryEnsureParsedContextForIndex(index, file);
+  if (!context) return "unreadable";
   return context.sup.id === "go" ? { module, context } : null;
+}
+
+/** Why a member of the Go type `receiverDef` cannot be ruled out: a file of its package has no syntax tree. */
+export async function goUnreadableReceiverPackage(
+  index: ProjectIndex,
+  receiverDef: SymbolDef,
+): Promise<string | undefined> {
+  const peers = getCompilationUnitPeers(index, receiverDef.file).files;
+  const files = await Promise.all([...peers].map((file) => goPackageFile(index, file)));
+  return files.includes("unreadable") ? UNREADABLE_PACKAGE_REASON : undefined;
 }
 
 /** The method or embedded member `member` of the Go type `receiverDef`, across the files of its package. */
@@ -127,7 +146,8 @@ export const selectGoReceiverMember: NonNullable<OwnerHooks["receiverMembers"]> 
   const normalizeIdentifier = receiverContext.sup.normalizeIdentifier;
   const peers = getCompilationUnitPeers(index, receiverDef.file).files;
   const files = await Promise.all([...peers].map((file) => goPackageFile(index, file)));
-  const contexts = files.filter((file) => file !== null);
+  const contexts = files.filter((file) => file !== null && file !== "unreadable");
+  const skippedUnreadable = files.includes("unreadable");
   const members = new Map<string, SymbolDef[]>();
   const embedded = new Map<string, string[]>();
   const seen = new Set<string>();
@@ -176,5 +196,10 @@ export const selectGoReceiverMember: NonNullable<OwnerHooks["receiverMembers"]> 
     useFile: receiverDef.file,
     keepUniqueArityMismatch: true,
   });
-  return selected.status === "unique" ? selected.member : undefined;
+  if (selected.status !== "unique") return undefined;
+  // Go lets a method declared on the type hide a promoted one. An unreadable file may declare that method, so a member
+  // found only through embedding is not proven; one declared on the type itself cannot have a same-named rival.
+  const declaredOnType = members.get(receiverDef.localName)?.includes(selected.member);
+  if (skippedUnreadable && !declaredOnType) return undefined;
+  return selected.member;
 };

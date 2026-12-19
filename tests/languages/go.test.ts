@@ -3,15 +3,23 @@ import os from "node:os";
 import path from "node:path";
 import { describe, expect, it } from "vitest";
 import { buildProjectIndex, buildSymbolGraphDetailed, findReferences, goToDefinition } from "../../src/index.js";
-import { normalizePath } from "../../src/util/paths.js";
+import { fileIdentityKey, normalizePath } from "../../src/util/paths.js";
 import { columnOf, writeFixtureFiles } from "./callable-consumer-fixtures.js";
 import { runLanguageTests } from "./runner.js";
 import type { LanguageTestDefinition } from "./types.js";
 import { describeTypeParameterReceiverRows } from "../helpers/type-parameter-receiver-fixture.js";
-import { coldSnapshot, probeAnswers, requestAt } from "../helpers/warm-builds.js";
+import {
+  WARM_BUILDS,
+  coldSnapshot,
+  probeAnswers,
+  requestAt,
+  snapshotOf,
+  warmMatchingCold,
+  writeFiles,
+} from "../helpers/warm-builds.js";
 import { RECEIVER_CYCLE_REASON } from "../../src/indexer/ambiguous-resolution.js";
 import { expectUnicodeSymbolRangeIdentity } from "./unicode-symbol-range.js";
-import { eachIndexMode, withBatch3Fixture } from "../helpers/csharp-java-batch3-fixture.js";
+import { eachIndexMode, expectGoto, placeOf, withBatch3Fixture } from "../helpers/csharp-java-batch3-fixture.js";
 import {
   GO_PACKAGE_QUALIFIER_SOURCES,
   expectGoPackageQualifierRenameAndGraph,
@@ -622,3 +630,223 @@ describe("Go receiver chains through a declaration's own type", () => {
 });
 
 describeTypeParameterReceiverRows("go", "Go type parameter beside a same-named type");
+
+describe("Go package with a file over the syntax projection limit", () => {
+  // A generated file deeper than the projection depth limit has no syntax tree; the node limit raises the same error.
+  const nested = `${"(".repeat(700)}1${")".repeat(700)}`;
+  const sources = {
+    "go.mod": "module example.com/unreadable\n\ngo 1.22\n",
+    "p/a.go": [
+      "package p",
+      "",
+      "type Base struct{ Count int }",
+      "",
+      "func (b *Base) Inherited() int { return b.Count }",
+      "",
+      "type Widget struct {",
+      "\tBase",
+      "\tName string",
+      "}",
+      "",
+      "func (w *Widget) Run() int { return w.Count + 1 }",
+      "",
+      "func Helper() int { return 1 }",
+      "",
+    ].join("\n"),
+    "p/b.go": [
+      "package p",
+      "",
+      "func Use(w *Widget) int {",
+      "\treturn w.Run() + w.Inherited() + Generated + Helper()",
+      "}",
+      "",
+      "func UseBase(b *Base) int { return b.Inherited() }",
+      "",
+    ].join("\n"),
+    "p/big.go": `package p\n\nvar Generated = ${nested}\n`,
+    "q/c.go": [
+      "package q",
+      "",
+      'import "example.com/unreadable/p"',
+      "",
+      "func Other(w *p.Widget) int { return w.Run() + w.Inherited() + p.Helper() }",
+      "",
+    ].join("\n"),
+    "r/d.go": [
+      "package r",
+      "",
+      "type Other struct{}",
+      "",
+      "func (o *Other) Run() int { return 2 }",
+      "",
+      "func UseOther(o *Other) int { return o.Run() }",
+      "",
+    ].join("\n"),
+  };
+  const place = (file: string, token: string, line: number, nth?: number) => ({
+    file,
+    token,
+    line,
+    ...(nth ? { nth } : {}),
+  });
+  const run = place("p/a.go", "Run", 12);
+  const inherited = place("p/a.go", "Inherited", 5);
+
+  it("answers every site of the readable files, skips the unreadable file and reports it", async () => {
+    await withBatch3Fixture("cg-go-unreadable-peer-", sources, (fixture) =>
+      eachIndexMode(fixture, async (index) => {
+        const big = fileIdentityKey(fixture.files["p/big.go"]!);
+        // The receiver members come from the readable files of the package; a package qualifier reads the same package.
+        await expectGoto(fixture, index, place("p/b.go", "Run", 4), run);
+        // A promoted method is not proven while the unreadable file may hide it with a method of Widget.
+        await expectGoto(fixture, index, place("p/b.go", "Inherited", 4), "not_found");
+        await expectGoto(fixture, index, place("p/b.go", "Helper", 4), place("p/a.go", "Helper", 14));
+        await expectGoto(fixture, index, place("q/c.go", "Helper", 5), place("p/a.go", "Helper", 14));
+        await expectGoto(fixture, index, place("r/d.go", "Run", 7), place("r/d.go", "Run", 5));
+        // A name that only the unreadable file declares stays unresolved instead of failing the lookup.
+        await expectGoto(fixture, index, place("p/b.go", "Generated", 4), "not_found");
+
+        const at = placeOf(fixture.sources, run);
+        const result = await findReferences(index, { file: fixture.files["p/a.go"]!, ...at });
+        expect(result.status).toBe("ok");
+        if (result.status !== "ok") return;
+        expect(result.referenceCoverage.state).toBe("partial");
+        expect(result.referenceCoverage.reasons).toContain("parser_degraded");
+        expect((result.referenceCoverage.affectedFiles ?? []).map(fileIdentityKey)).toContain(big);
+        expect(result.references.map((reference) => fileIdentityKey(reference.file))).not.toContain(big);
+        const sites = result.references.map(
+          (reference) => `${path.basename(reference.file)}:${reference.range.start.line}`,
+        );
+        expect(sites).toEqual(expect.arrayContaining(["a.go:12", "b.go:4"]));
+        expect(sites).not.toContain("d.go:5");
+        expect(sites).not.toContain("d.go:7");
+
+        const snapshot = await snapshotOf(fixture.root, index);
+        const { renames } = await probeAnswers(fixture.root, snapshot, {
+          uses: [],
+          declarations: [run, inherited],
+          rename: true,
+          newName: "Renamed",
+        });
+        // Both stay unsafe. The edits keep the proven direct uses and leave out the promoted `w.Inherited()` (4:21).
+        expect(renames).toEqual([
+          { safe: false, sites: ["p/a.go:12:18", "p/b.go:4:11"] },
+          { safe: false, sites: ["p/a.go:5:16", "p/b.go:7:38"] },
+        ]);
+      }),
+    );
+  });
+});
+
+describe("Go package whose large file changes", () => {
+  const nested = `${"(".repeat(700)}1${")".repeat(700)}`;
+  const files = {
+    "go.mod": "module example.com/lifecycle\n\ngo 1.22\n",
+    "p/a.go": [
+      "package p",
+      "",
+      "type Widget struct{}",
+      "",
+      "func (w *Widget) Run() int { return 1 }",
+      "",
+      "func Helper() int { return 1 }",
+      "",
+    ].join("\n"),
+    "p/b.go": "package p\n\nfunc Use(w *Widget) int { return w.Run() + w.Hidden() + Helper() }\n",
+  };
+  const large = `package p\n\nvar Generated = ${nested}\n`;
+  const small = "package p\n\nfunc (w *Widget) Hidden() int { return 2 }\n";
+  const sites = {
+    uses: [
+      { file: "p/b.go", line: 3, token: "Run" },
+      { file: "p/b.go", line: 3, token: "Hidden" },
+    ],
+    declarations: [
+      { file: "p/a.go", line: 7, token: "Helper" },
+      { file: "p/a.go", line: 5, token: "Run" },
+    ],
+    rename: true,
+    newName: "Renamed",
+    detail: true,
+  };
+  const steps = [
+    { name: "large", change: (root: string) => writeFiles(root, { "p/big.go": large }), readable: false },
+    { name: "small", change: (root: string) => writeFiles(root, { "p/big.go": small }), readable: true },
+    { name: "large again", change: (root: string) => writeFiles(root, { "p/big.go": large }), readable: false },
+    { name: "deleted", change: (root: string) => rm(path.join(root, "p/big.go")), readable: true },
+    { name: "restored", change: (root: string) => writeFiles(root, { "p/big.go": large }), readable: false },
+  ];
+
+  it.each(WARM_BUILDS)("answers like a cold build as the large file changes ($name)", async (warm) => {
+    const root = await mkdtemp(path.join(os.tmpdir(), "cg-go-large-lifecycle-"));
+    try {
+      await writeFiles(root, files);
+      for (const step of steps) {
+        await step.change(root);
+        const { index } = await warmMatchingCold(warm, root);
+        const answers = await probeAnswers(root, await snapshotOf(root, index), sites);
+        expect(answers, step.name).toEqual(await probeAnswers(root, await coldSnapshot(root), sites));
+        const helper = await findReferences(index, await requestAt(root, sites.declarations[0]!));
+        expect(helper.status, step.name).toBe("ok");
+        if (helper.status !== "ok") continue;
+        const reasons = helper.referenceCoverage.reasons ?? [];
+        expect(reasons.includes("parser_degraded"), step.name).toBe(!step.readable);
+        expect(answers.gotos[0], step.name).toBe("p/a.go:5:18");
+      }
+    } finally {
+      await rm(root, { recursive: true, force: true });
+    }
+  });
+});
+
+describe("Go promoted method beside a file over the syntax projection limit", () => {
+  const nested = `${"(".repeat(700)}1${")".repeat(700)}`;
+  const common = {
+    "go.mod": "module example.com/promoted\n\ngo 1.22\n",
+    "p/a.go": [
+      "package p",
+      "",
+      "type Base struct{}",
+      "",
+      "func (b *Base) Run() int { return 1 }",
+      "",
+      "type W struct{ Base }",
+      "",
+      "func (w *W) Direct() int { return 2 }",
+      "",
+    ].join("\n"),
+    "p/b.go": "package p\n\nfunc Use(w *W) int { return w.Run() + w.Direct() }\n",
+  };
+  // The unreadable file may declare W.Run, which hides the Base.Run that W promotes.
+  const hiding = { ...common, "p/big.go": `package p\n\nfunc (w *W) Run() int { return ${nested} }\n` };
+  const baseRun = { file: "p/a.go", token: "Run", line: 5 };
+  const direct = { file: "p/a.go", token: "Direct", line: 9 };
+
+  it("does not return the promoted method while an unreadable file may hide it", async () => {
+    await withBatch3Fixture("cg-go-promoted-unreadable-", hiding, (fixture) =>
+      eachIndexMode(fixture, async (index) => {
+        await expectGoto(fixture, index, { file: "p/b.go", token: "Run", line: 3 }, "not_found");
+        // A method declared on the type itself in a readable file has no same-named rival.
+        await expectGoto(fixture, index, { file: "p/b.go", token: "Direct", line: 3 }, direct);
+        const at = placeOf(fixture.sources, baseRun);
+        const result = await findReferences(index, { file: fixture.files["p/a.go"]!, ...at });
+        expect(result.status).toBe("ok");
+        if (result.status !== "ok") return;
+        expect(result.referenceCoverage.state).toBe("partial");
+        expect(result.referenceCoverage.reasons).toContain("parser_degraded");
+        expect(
+          result.references.map((reference) => `${path.basename(reference.file)}:${reference.range.start.line}`),
+        ).not.toContain("b.go:3");
+      }),
+    );
+  });
+
+  it("returns the promoted method when every file of the package is readable", async () => {
+    await withBatch3Fixture("cg-go-promoted-readable-", common, (fixture) =>
+      eachIndexMode(fixture, async (index) => {
+        await expectGoto(fixture, index, { file: "p/b.go", token: "Run", line: 3 }, baseRun);
+        await expectGoto(fixture, index, { file: "p/b.go", token: "Direct", line: 3 }, direct);
+      }),
+    );
+  });
+});
