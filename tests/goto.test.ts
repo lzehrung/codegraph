@@ -38,6 +38,7 @@ import {
   PYTHON_PLAIN_DECLARATION_CASES,
   PYTHON_PLAIN_DECLARATION_SOURCES,
 } from "./helpers/python-plain-declaration-fixture.js";
+import { PYTHON_FORWARD_GOTOS, PYTHON_FORWARD_SOURCES } from "./helpers/python-forward-closure-fixture.js";
 import { describe, it, expect, vi } from "vitest";
 import {
   CSHARP_BINDER_SOURCES,
@@ -1265,6 +1266,13 @@ describe("Go to Definition", () => {
         });
       },
     );
+
+    it("goes to a later enclosing Python def, not the module or intervening class binding", async () => {
+      await withBatch3Fixture("cg-python-closure-goto-", PYTHON_FORWARD_SOURCES, async (fixture) => {
+        const index = await buildProjectIndex(fixture.root, { cache: "off" });
+        for (const { use, target } of PYTHON_FORWARD_GOTOS) await expectGoto(fixture, index, use, target);
+      });
+    });
 
     it("resolves a Python module variable from a nested global write and a qualified import", async () => {
       const { declaration, loop, globalWrite, importedRead } = pythonModuleRebindSites();

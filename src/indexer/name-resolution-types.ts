@@ -209,6 +209,14 @@ export type ReferenceHooks = Readonly<{
   parseErrorCoverage?: "ignore";
   /** A known re-export of an unrelated symbol or namespace cannot seed a degraded-file name probe. */
   unprojectableExportProbes?: "reachable";
+  /** Rechecking a lexical binding with unproven occurrence ownership cannot certify coverage. */
+  partialOnUnprovenBinding?: true;
+  /** A proven named import may bind a use whose lexical ownership is unproven. */
+  unprovenNamedImportReferences?: (
+    binding: Extract<ImportBinding, { kind: "named" }>,
+    parsed: ParsedFileContext,
+    scope: ScopeIndex,
+  ) => boolean;
   callableVerification?: "all" | "overloads" | "binding-collisions";
   callableEquivalence?: Readonly<{
     links: "includes" | "qualified-owners";

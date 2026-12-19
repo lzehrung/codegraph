@@ -73,41 +73,97 @@ function enclosingFunctionBody(node: SyntaxNodeLike): SyntaxNodeLike | null {
   return null;
 }
 
-/** The statements of one body, excluding nested declarations and expressions. */
-function collectScopeDirectives(
-  holder: SyntaxNodeLike,
-  names?: Map<string, SyntaxNodeLike>,
-): Map<string, SyntaxNodeLike> | undefined {
+type BodyStatements = {
+  directives?: Map<string, SyntaxNodeLike>;
+  /** A direct def's name, or null for a competing write. Ordinary locals already have scope bindings. */
+  bindings?: Map<string, SyntaxNodeLike | null>;
+};
+
+function addStatementBinding(statements: BodyStatements, name: SyntaxNodeLike | null, directDef = false): void {
+  if (name?.type !== "identifier") return;
+  const bindings = (statements.bindings ??= new Map());
+  const key = normalizePythonIdentifier(name.text);
+  bindings.set(key, directDef && !bindings.has(key) ? name : null);
+}
+
+function addTargetBindings(statements: BodyStatements, target: SyntaxNodeLike): void {
+  if (target.type === "identifier") {
+    addStatementBinding(statements, target);
+  } else if (
+    target.type === "expression_list" ||
+    target.type === "parenthesized_expression" ||
+    target.type === "tuple" ||
+    target.type === "list"
+  ) {
+    for (const child of target.namedChildren) addTargetBindings(statements, child);
+  }
+}
+
+/** One statement walk for directives and bindings that the ordinary scope maps do not fully model. */
+function collectBodyStatements(holder: SyntaxNodeLike, statements: BodyStatements, direct: boolean): void {
   for (const child of holder.namedChildren) {
     const type = child.type;
     if (SCOPE_DIRECTIVE_TYPES.has(type)) {
       for (const name of child.namedChildren) {
         if (name.type !== "identifier") continue;
         const canonicalName = normalizePythonIdentifier(name.text);
-        names ??= new Map();
-        if (!names.has(canonicalName)) names.set(canonicalName, name);
+        const directives = (statements.directives ??= new Map());
+        if (!directives.has(canonicalName)) directives.set(canonicalName, name);
       }
     } else if (STATEMENT_HOLDER_TYPES.has(type)) {
-      names = collectScopeDirectives(child, names);
+      collectBodyStatements(child, statements, false);
+    } else if (type === "import_statement" || type === "import_from_statement") {
+      const source = child.childForFieldName("module_name");
+      for (const entry of child.namedChildren) {
+        if (entry.startIndex === source?.startIndex) continue;
+        const name =
+          entry.type === "aliased_import" ? entry.childForFieldName("alias") : (entry.namedChildren[0] ?? null);
+        addStatementBinding(statements, name);
+      }
+    } else if (type === "delete_statement") {
+      for (const target of child.namedChildren) addTargetBindings(statements, target);
+    } else if (type === "expression_statement") {
+      const expression = child.child(0);
+      if (expression?.type === "augmented_assignment") {
+        const target = expression.childForFieldName("left");
+        if (target) addTargetBindings(statements, target);
+      }
+    } else if (type === "type_alias_statement") {
+      const left = child.childForFieldName("left")?.child(0);
+      addStatementBinding(statements, left?.type === "generic_type" ? left.child(0) : (left ?? null));
+    } else {
+      const declaration = type === "decorated_definition" ? child.childForFieldName("definition") : child;
+      if (declaration?.type === "function_definition" || declaration?.type === "class_definition") {
+        addStatementBinding(
+          statements,
+          declaration.childForFieldName("name"),
+          direct && declaration.type === "function_definition",
+        );
+      }
     }
   }
-  return names;
 }
 
-const directivesByBody = new WeakMap<SyntaxNodeLike, ReadonlyMap<string, SyntaxNodeLike> | null>();
+const statementsByBody = new WeakMap<SyntaxNodeLike, BodyStatements>();
 
-function scopeDirectives(body: SyntaxNodeLike): ReadonlyMap<string, SyntaxNodeLike> | null {
-  let directives = directivesByBody.get(body);
-  if (directives === undefined) {
-    directives = collectScopeDirectives(body) ?? null;
-    directivesByBody.set(body, directives);
+function scopeStatements(body: SyntaxNodeLike): BodyStatements {
+  let statements = statementsByBody.get(body);
+  if (!statements) {
+    statements = {};
+    collectBodyStatements(body, statements, true);
+    statementsByBody.set(body, statements);
   }
-  return directives;
+  return statements;
 }
 
 /** A directive controls a name throughout its own body, including a containing statement's nested blocks. */
 export function pythonScopeDirective(body: SyntaxNodeLike, canonicalName: string): SyntaxNodeLike | undefined {
-  return scopeDirectives(body)?.get(canonicalName);
+  return scopeStatements(body).directives?.get(canonicalName);
+}
+
+/** Undefined for no statement binding; null for one that cannot prove a single direct def. */
+export function pythonStatementBinding(body: SyntaxNodeLike, canonicalName: string): SyntaxNodeLike | null | undefined {
+  return scopeStatements(body).bindings?.get(canonicalName);
 }
 
 /**
@@ -118,6 +174,6 @@ export function pythonTargetDirective(name: SyntaxNodeLike): SyntaxNodeLike | un
   const owner = targetOwner(name);
   if (!owner || !DIRECTIVE_TARGET_OWNERS[owner.type]) return undefined;
   const body = enclosingFunctionBody(owner);
-  const listed = body && scopeDirectives(body)?.get(normalizePythonIdentifier(name.text));
+  const listed = body && pythonScopeDirective(body, normalizePythonIdentifier(name.text));
   if (listed && listed.startIndex < name.startIndex) return listed.parent ?? undefined;
 }

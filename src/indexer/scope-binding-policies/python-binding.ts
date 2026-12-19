@@ -1,8 +1,94 @@
 import type { SyntaxNodeLike } from "../../languages/types.js";
 import { PYTHON_COMPREHENSION_TYPES } from "../../util/python-comprehension.js";
-import { pythonScopeDirective, pythonTargetDirective } from "../../util/python-targets.js";
+import { pythonScopeDirective, pythonStatementBinding, pythonTargetDirective } from "../../util/python-targets.js";
 import type { ImportBinding } from "../import-types.js";
-import type { Binding, ScopeBindingRules } from "../scope-types.js";
+import type { Binding, BindingBeforeDeclaration, Scope, ScopeBindingRules } from "../scope-types.js";
+
+const FUNCTION_DEFINITION = "function_definition";
+const CLASS_DEFINITION = "class_definition";
+const GLOBAL_STATEMENT = "global_statement";
+const NONLOCAL_STATEMENT = "nonlocal_statement";
+
+function markUnproven(binding: Binding | undefined): void {
+  for (let candidate = binding; candidate; candidate = candidate.earlierSameScope) {
+    candidate.occurrencesComplete = false;
+  }
+}
+
+/** Marks the existing bindings in the function and its statement blocks, without changing the fallback lookup. */
+function markClosureCompetitors(
+  scopes: readonly Scope[],
+  owner: Scope,
+  name: string,
+  directive: string | undefined,
+): void {
+  for (const scope of scopes) {
+    const binding = scope.map.get(name);
+    if (!binding) continue;
+    let enclosing: Scope | undefined = scope;
+    while (enclosing && enclosing !== owner) {
+      if (enclosing.kind !== "block" || enclosing.node.parent?.type === CLASS_DEFINITION) break;
+      enclosing = enclosing.parent;
+    }
+    if (enclosing === owner) markUnproven(binding);
+  }
+  if (directive === GLOBAL_STATEMENT) markUnproven(scopes[0]?.map.get(name));
+  if (directive === NONLOCAL_STATEMENT) {
+    for (let scope = owner.parent; scope && scope.kind !== "module"; scope = scope.parent) {
+      if (scope.node.parent?.type === CLASS_DEFINITION) continue;
+      const binding = scope.map.get(name);
+      if (!binding) continue;
+      markUnproven(binding);
+      break;
+    }
+  }
+}
+
+/** A direct function suite holds its `def` bindings separately from the function's variables and parameters. */
+export function pythonDeferredBindingScope(scope: Scope): boolean {
+  return scope.kind === "block" && scope.parent?.node.type === FUNCTION_DEFINITION;
+}
+
+/** A nested function body reads the enclosing cell when called, not when its `def` executes. */
+export const pythonClosureBindingBeforeDeclaration: BindingBeforeDeclaration = (binding, use, scope, collecting) => {
+  const enclosing = scope.parent;
+  const name = binding.canonicalName;
+  if (
+    binding.kind !== "function" ||
+    !binding.node ||
+    name === undefined ||
+    scope.kind !== "block" ||
+    enclosing?.node.type !== FUNCTION_DEFINITION
+  ) {
+    return false;
+  }
+
+  let deferred = false;
+  for (let node = use.parent; node && node.startIndex > enclosing.node.startIndex; node = node.parent) {
+    if (node.type !== FUNCTION_DEFINITION && node.type !== "lambda" && node.type !== CLASS_DEFINITION) continue;
+    const body = node.childForFieldName("body");
+    if (!body || use.startIndex < body.startIndex || use.endIndex > body.endIndex) continue;
+    if (node.type === CLASS_DEFINITION) {
+      if (!deferred) return false;
+      continue;
+    }
+    if (node.type === FUNCTION_DEFINITION) {
+      // A global or a name bound by a nearer function does not read the enclosing cell.
+      if (pythonScopeDirective(body, name)?.parent?.type === GLOBAL_STATEMENT) return false;
+      if (pythonStatementBinding(body, name) !== undefined) return false;
+    }
+    deferred = true;
+  }
+  if (!deferred) return false;
+  const outerBody = enclosing.node.childForFieldName("body");
+  if (!outerBody) return false;
+  const directive = pythonScopeDirective(outerBody, name)?.parent?.type;
+  const onlyBinding =
+    !directive && scope.map.get(name) === binding && !binding.earlierSameScope && !enclosing.map.has(name);
+  if (onlyBinding && pythonStatementBinding(outerBody, name)?.startIndex === binding.node.startIndex) return true;
+  if (collecting) markClosureCompetitors(collecting, enclosing, name, directive);
+  return false;
+};
 
 /** Python module names follow execution order, or the completed module inside a function body. */
 export const effectivePythonModuleScopeBinding: NonNullable<ScopeBindingRules["effectiveModuleBinding"]> = (
@@ -48,12 +134,10 @@ export const effectivePythonModuleScopeBinding: NonNullable<ScopeBindingRules["e
   return null;
 };
 
-const GLOBAL_STATEMENT = "global_statement";
-
 export const pythonGlobalDirective: NonNullable<ScopeBindingRules["moduleNameDirective"]> = {
   statementType: GLOBAL_STATEMENT,
   body(scope, name) {
-    if (scope.node.type !== "function_definition") return undefined;
+    if (scope.node.type !== FUNCTION_DEFINITION) return undefined;
     const body = scope.node.childForFieldName("body");
     if (body && pythonScopeDirective(body, name)?.parent?.type === GLOBAL_STATEMENT) return body;
   },

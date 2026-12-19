@@ -6,9 +6,9 @@ Scope: this counts only the dedicated per-language smoke files, not a language's
 
 Regenerate with `npm run bench:fixtures`. Verify it is current with `npm run bench:fixtures:check`.
 
-Generated: 2026-12-19T05:51:04.265Z (Node v22.23.4)
+Generated: 2026-12-19T06:36:48.247Z (Node v22.23.4)
 
-Total across the 29 language suites: 1690 tests, 0 failed.
+Total across the 29 language suites: 1697 tests, 0 failed.
 The tests/languages run also executed 123 tests in cross-language files that are not attributed to a language: `tests/languages/callable-consumer-matrix.test.ts`, `tests/languages/chunk-sfc.test.ts`, `tests/languages/cpp-module-incremental.test.ts`, `tests/languages/graph-captures.test.ts`, `tests/languages/import-from-captures.test.ts`, `tests/languages/query-hygiene.test.ts`.
 
 | Language         | Status  | Tests | Test file(s)                         |
@@ -29,7 +29,7 @@ The tests/languages run also executed 123 tests in cross-language files that are
 | Markdown         | passing | 16    | `tests/languages/markdown.test.ts`   |
 | MDX              | passing | 5     | `tests/languages/mdx.test.ts`        |
 | PHP              | passing | 197   | `tests/languages/php.test.ts`        |
-| Python           | passing | 85    | `tests/languages/python.test.ts`     |
+| Python           | passing | 92    | `tests/languages/python.test.ts`     |
 | reStructuredText | passing | 4     | `tests/languages/rst.test.ts`        |
 | Ruby             | passing | 48    | `tests/languages/ruby.test.ts`       |
 | Rust             | passing | 89    | `tests/languages/rust.test.ts`       |

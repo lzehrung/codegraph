@@ -74,6 +74,12 @@ import {
 } from "./helpers/python-plain-declaration-fixture.js";
 import { coldSnapshot, probeAnswers, snapshotOf, type ProbeSites } from "./helpers/warm-builds.js";
 import {
+  EARLY_CALLS,
+  expectPythonForwardClosure,
+  PYTHON_FORWARD_PROBE,
+  PYTHON_FORWARD_SOURCES,
+} from "./helpers/python-forward-closure-fixture.js";
+import {
   expectKeywordArgumentCacheTransitions,
   KEYWORD_ARGUMENT_FIXTURES,
 } from "./helpers/keyword-argument-fixture.js";
@@ -5037,6 +5043,91 @@ nativeDescribe("native semantic coverage", () => {
           closeDiskCacheDatabase(root, options);
           await expectPythonModuleExports(fixture, await buildProjectIndex(root, { ...options, cache }));
         }
+      } finally {
+        closeDiskCacheDatabase(root, options);
+      }
+    });
+  });
+
+  it.each(["memory", "disk"] as const)("keeps Python forward closure bindings correct with %s cache", async (cache) => {
+    await withBatch3Fixture("cg-native-python-forward-", PYTHON_FORWARD_SOURCES, async ({ root, files }) => {
+      const options = { cache, cacheDir: path.join(root, ".codegraph"), threads: 1, logLevel: "silent" } as const;
+      const source = files[EARLY_CALLS.name]!;
+      const moved = path.join(root, "moved.py");
+      const check = async (probe: ProbeSites) => {
+        const coldBuild = await coldSnapshot(root, options);
+        const cold = await probeAnswers(root, coldBuild, probe);
+        const coldEdges = coldBuild.symbolGraph.edges.map((edge) => JSON.stringify(edge)).sort();
+        const compare = async (snapshot: AgentProjectSnapshot) => {
+          expect(await probeAnswers(root, snapshot, probe)).toEqual(cold);
+          expect(snapshot.symbolGraph.edges.map((edge) => JSON.stringify(edge)).sort()).toEqual(coldEdges);
+        };
+        const warm = await snapshotOf(root, await buildProjectIndexIncremental(root, options));
+        await compare(warm);
+        if (cache === "disk") {
+          closeDiskCacheDatabase(root, options);
+          clearMemoryCache();
+          await compare(await snapshotOf(root, await buildProjectIndexIncremental(root, options)));
+        }
+        return { cold, warm };
+      };
+      try {
+        await expectPythonForwardClosure(root, (await check(PYTHON_FORWARD_PROBE)).warm);
+
+        const fallback = PYTHON_FORWARD_PROBE.declarations[1]!;
+        const forwardOnly = { ...PYTHON_FORWARD_PROBE, uses: PYTHON_FORWARD_PROBE.uses.slice(0, 3) };
+        const later = forwardOnly.declarations[0]!;
+        // Add a competing binding without changing the forward call or declaration positions.
+        await fsp.writeFile(source, EARLY_CALLS.text.replace("    return later  # factory result", "    later = int"));
+        const competing = await check({ ...forwardOnly, declarations: [later] });
+        expect(competing.cold.references).toMatchObject([{ coverage: "partial" }]);
+        expect(competing.cold.renames).toMatchObject([{ safe: false }]);
+        const competingLine = EARLY_CALLS.at("later", "# factory result").line!;
+        expect(competing.cold.gotos).toEqual(Array(3).fill(`factory.py:${competingLine}:5`));
+        const locals = competing.warm.index.byFile.get(fileIdentityKey(source))!.locals;
+        const target = locals.find((d) => d.localName === "later" && d.range.start.line === competingLine)!;
+        const calls = competing.warm.symbolGraph.edges.filter(
+          (edge) => edge.label === "calls" && edge.site?.range.start.line === 7 && edge.site.range.start.column === 16,
+        );
+        expect(calls.map(({ to }) => to)).toEqual([defNodeId(target)]);
+
+        // Remove the later def's binding without removing its callers; the imported binding takes over.
+        await fsp.writeFile(
+          source,
+          EARLY_CALLS.text
+            .replace("def later():", "def other():")
+            .replace("        nonlocal later", "        global later"),
+        );
+        const withoutDef = await check({ ...forwardOnly, declarations: [fallback] });
+        expect(withoutDef.cold.gotos).toEqual(Array(3).fill("fallback.py:1:5"));
+        expect(withoutDef.cold.references).toMatchObject([{ coverage: "complete" }]);
+        expect(withoutDef.cold.calls).toContain("factory.py:first -> fallback.py:later @factory.py:7:16");
+
+        // Reintroduce the binding on a new line, so an old range cannot masquerade as the restored declaration.
+        const retargeted = EARLY_CALLS.text.replace("    def later():", "\n    def later():");
+        await fsp.writeFile(source, retargeted);
+        const retargetedProbe = { ...forwardOnly, declarations: [{ ...later, line: later.line + 1 }] };
+        const retarget = await check(retargetedProbe);
+        expect(retarget.cold.gotos).toEqual(Array(3).fill(`factory.py:${later.line + 1}:9`));
+        expect(retarget.cold.calls).toContain("factory.py:first -> factory.py:later @factory.py:7:16");
+
+        await fsp.rename(source, moved);
+        const inMovedFile = (site: typeof later) => ({ ...site, file: "moved.py" });
+        const movedProbe = {
+          ...retargetedProbe,
+          uses: retargetedProbe.uses.map(inMovedFile),
+          declarations: retargetedProbe.declarations.map(inMovedFile),
+        };
+        expect((await check(movedProbe)).cold.gotos).toEqual(Array(3).fill(`moved.py:${later.line + 1}:9`));
+
+        await fsp.rename(moved, source);
+        await check(retargetedProbe);
+        await fsp.rm(source);
+        const deleted = await check({ ...forwardOnly, uses: [], declarations: [fallback] });
+        expect(deleted.cold.references).toEqual([{ coverage: "complete", sites: ["fallback.py:1:5"] }]);
+        expect(deleted.cold.calls).toEqual([]);
+        await fsp.writeFile(source, EARLY_CALLS.text);
+        await expectPythonForwardClosure(root, (await check(PYTHON_FORWARD_PROBE)).warm);
       } finally {
         closeDiskCacheDatabase(root, options);
       }

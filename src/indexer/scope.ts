@@ -1096,7 +1096,8 @@ export function buildScopeIndexFromSource(
     !!row.variableTargetScopeKinds?.has(scope.kind) ||
     !!row.laterLocalBlocksOuterKinds?.has(scope.kind) ||
     !!row.wholeScopeDeclarationTypes?.size ||
-    (scope.kind === "module" && !!row.moduleBindingsAtFunctionRuntime);
+    (scope.kind === "module" && !!row.moduleBindingsAtFunctionRuntime) ||
+    !!row.deferredBindingScope?.(scope);
 
   const moduleBindingAtFunctionRuntime = (useNode: SyntaxNodeLike): boolean => {
     if (!row.moduleBindingsAtFunctionRuntime) return false;
@@ -1141,7 +1142,7 @@ export function buildScopeIndexFromSource(
         while (
           binding &&
           (bindingHiddenFromUse(row, binding, useNode, methodCall, typeOnly, crossedGate, normalizeIdentifier) ||
-            (!atModuleRuntime && !bindingCoversUse(row, scope.kind, binding, useStart, useNode, support)))
+            (!atModuleRuntime && !bindingCoversUse(row, scope, binding, useStart, useNode, support, allScopes)))
         ) {
           binding = binding.earlierSameScope;
         }

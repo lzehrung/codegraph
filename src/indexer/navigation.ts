@@ -1300,12 +1300,16 @@ async function findReferencesInternal(
   // model), which scope occurrences cannot reproduce: goto decides each one.
   const requiresHeaderParameterVerifiedScan =
     !!localBinding?.node && !!headerParameterOwner(parsedContext.sup.id, localBinding.node);
+  const unprovenBinding = localBinding?.occurrencesComplete === false;
+  const partialScopeBinding = referenceRules.partialOnUnprovenBinding && unprovenBinding;
+  // A language that reports unresolved lexical ownership keeps the baseline's known sites; a broader
+  // rescan cannot choose among the candidates and can misread a competing declaration as a use.
   const bindingNeedsVerifiedScan =
     requiresOverloadVerifiedScan ||
     requiresRuntimeBindingVerifiedScan ||
     requiresHeaderParameterVerifiedScan ||
     family.verifiesGlobalWrites ||
-    localBinding?.occurrencesComplete === false;
+    (unprovenBinding && !partialScopeBinding);
   const receiverProofNeedsVerifiedScan = extensionNeedsReceiverProof || callableBindingCollision;
   const requiresSameFileVerifiedScan =
     privateName ||
@@ -1324,13 +1328,7 @@ async function findReferencesInternal(
     receiverProofUnavailableFiles.set(fileIdentityKey(definitionFile), definitionFile);
   }
   let memberCallOccurrencesNeedVerification = false;
-  if (
-    localBinding &&
-    localBinding.occurrencesComplete !== false &&
-    !requiresSameFileVerifiedScan &&
-    !scansReceiverReferences &&
-    !requiresOverloadVerifiedScan
-  ) {
+  if (localBinding && !requiresSameFileVerifiedScan && !scansReceiverReferences && !requiresOverloadVerifiedScan) {
     const verifyMemberCalls = memberSyntaxNamesFreeFunction(parsedContext.sup.id);
     const qualifiedConstantPaths = !!accessRules?.constantPaths;
     const implicitReceiverCalls = !!receiverRules?.lambdaReceiverThis;
@@ -1632,6 +1630,29 @@ async function findReferencesInternal(
       return scopeIndex;
     };
 
+    const unprovenImportReferences = referenceRules.unprovenNamedImportReferences;
+    const noteUnprovenNamedImport =
+      unprovenImportReferences &&
+      (async (imp: ImportBinding): Promise<void> => {
+        if (imp.kind !== "named" || !imp.localRange) return;
+        const name = parsedContext.sup.normalizeIdentifier(imp.local);
+        if (
+          !module.locals.some(
+            (local) =>
+              local.functionScoped &&
+              local.kind === SymbolKind.Function &&
+              parsedContext.sup.normalizeIdentifier(local.localName) === name,
+          )
+        ) {
+          return;
+        }
+        const parsed = await ensureCandidateParsed();
+        const scope = await ensureScope();
+        if (parsed && scope && unprovenImportReferences(imp, parsed, scope)) {
+          receiverProofUnavailableFiles.set(fileKey, fileId);
+        }
+      });
+
     const scannedNamespaceMemberRoots = new Set<string>();
     let scannedUnresolvedImportNames: Set<string> | undefined;
     let scannedPreservedAliasNames: Set<string> | undefined;
@@ -1838,6 +1859,7 @@ async function findReferencesInternal(
             });
           }
         }
+        if (noteUnprovenNamedImport) await noteUnprovenNamedImport(imp);
         continue;
       }
       const cjsTargetModule =
@@ -2201,6 +2223,7 @@ async function findReferencesInternal(
                 ...(provenance ? { provenance } : {}),
               });
             }
+            if (attributedByProof && noteUnprovenNamedImport) await noteUnprovenNamedImport(imp);
             continue;
           }
           const parsed = await ensureCandidateParsed();
@@ -2523,6 +2546,7 @@ async function findReferencesInternal(
     ...(rubyReopen?.incomplete ? [definition.file] : []),
     ...(namespaceExportAliasUncertainty ? [definition.file] : []),
     ...(localParameterLabelUnproven ? [definition.file] : []),
+    ...(partialScopeBinding ? [definition.file] : []),
   ];
   if (scopedTypeScannedKeys && scopedTypeName !== undefined) {
     for (const file of cppUnscannedTypeUseFiles(

@@ -133,7 +133,7 @@ export function findClosestScopeBinding(
           const atModuleRuntime = pythonModuleLookupAtRuntime && currentScope.kind === "module";
           if (
             atModuleRuntime ||
-            bindingCoversUse(row, currentScope.kind, binding, currentNode.startIndex, currentNode, support)
+            bindingCoversUse(row, currentScope, binding, currentNode.startIndex, currentNode, support)
           ) {
             break;
           }
