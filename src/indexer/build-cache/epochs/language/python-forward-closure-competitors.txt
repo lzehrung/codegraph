@@ -1,0 +1,1 @@
+Require the later Python def to be the only unconditional binding of a forward closure name.

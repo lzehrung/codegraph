@@ -46,7 +46,7 @@ import { javaPatternBindingVisibleAt, javaPatternVariableName } from "../util/ja
 import { csharpAttributeParameterCoversUse } from "./name-lookup-policies/csharp-attribute-parameters.js";
 import { blocksCsharpJavaSelectorBinding } from "./name-lookup-policies/csharp-java-selectors.js";
 import { SymbolKind, type ImportBinding, type ParseErrorRange } from "./types.js";
-import type { Binding, Scope, ScopeBindingRules, ScopeIndex } from "./scope-types.js";
+import type { Binding, BindingBeforeDeclaration, Scope, ScopeBindingRules, ScopeIndex } from "./scope-types.js";
 import { goReceiverNameNodes, isRecoveredTypeParameterName, pythonTypeParameterInHeader } from "./type-parameters.js";
 import { isCppTemplateArgumentName } from "./scope-binding-policies/cpp-binding.js";
 import { csharpQualifiedScopeBinding, wrongCsharpTypeArity } from "./scope-binding-policies/csharp-binding.js";
@@ -57,6 +57,8 @@ import {
 } from "./scope-binding-policies/go-binding.js";
 import {
   effectivePythonModuleScopeBinding,
+  pythonClosureBindingBeforeDeclaration,
+  pythonDeferredBindingScope,
   pythonGlobalDirective,
   pythonNonBindingImportPathName,
   pythonWalrusDeclarationOutsideComprehension,
@@ -77,11 +79,10 @@ export type ScopeNodeRow = {
    * assignment expression in a comprehension), belongs in the enclosing scope instead.
    */
   declarationOutsideScope?: (name: SyntaxNodeLike, scope: SyntaxNodeLike) => boolean;
-  /** A declaration that covers a specific earlier use without covering the whole scope. */
-  bindingCoversBeforeDeclaration?: (
-    binding: { kind?: Binding["kind"]; node?: SyntaxNodeLike },
-    use: SyntaxNodeLike,
-  ) => boolean;
+  /** A declaration can cover an earlier use even though it does not cover the whole scope. */
+  bindingCoversBeforeDeclaration?: BindingBeforeDeclaration;
+  /** A scope that can gain a binding for a use queued by an inner scope. */
+  deferredBindingScope?: (scope: Scope) => boolean;
   /** Node types whose `name` field is registered in the enclosing scope before the body scope is pushed. */
   functionNameTypes?: ReadonlySet<string>;
   /**
@@ -592,7 +593,7 @@ export function bindingHiddenFromUse(
 }
 
 /**
- * Whether `binding` in a scope of `scopeKind` names a use at `useStartIndex`.
+ * Whether `binding` in `scope` names a use at `useStartIndex`.
  * Whole-scope bindings name every use in the scope. Every other binding names only uses at
  * or after its declaration. Python also rejects a function's own eager default before its
  * name is bound; other declaration-type coverage is recorded when the binding is registered.
@@ -601,31 +602,26 @@ export function bindingHiddenFromUse(
  */
 export function bindingCoversUse(
   row: ScopeNodeRow,
-  scopeKind: Scope["kind"],
-  binding: {
-    def?: Range;
-    coversEnclosingScope?: boolean;
-    kind?: Binding["kind"];
-    node?: SyntaxNodeLike;
-    generatedOwner?: SyntaxNodeLike;
-  },
+  scope: Pick<Scope, "kind" | "parent" | "map">,
+  binding: Partial<Binding>,
   useStartIndex: number,
   useNode: SyntaxNodeLike | undefined,
   support: {
     generatedMemberVisibleAt?: (owner: SyntaxNodeLike, use: SyntaxNodeLike) => boolean;
     methodVisibleAt?: (declaration: SyntaxNodeLike, use: SyntaxNodeLike) => boolean;
   },
+  collectingScopes?: readonly Scope[],
 ): boolean {
   const pythonFunction = row.moduleBindingsAtFunctionRuntime && binding.kind === "function";
   if (pythonFunction && useNode && pythonFunctionPendingInDefault(binding.def?.start.index, useNode)) return false;
   const owner = binding.generatedOwner;
   if (owner && !(useNode && support.generatedMemberVisibleAt?.(owner, useNode))) return false;
   if (methodHiddenFrom(binding, useNode, support)) return false;
-  if (binding.coversEnclosingScope || row.wholeScopeKinds?.has(scopeKind)) return true;
+  if (binding.coversEnclosingScope || row.wholeScopeKinds?.has(scope.kind)) return true;
   const defIndex = binding.def?.start.index;
   if (defIndex === undefined) return true;
   if (defIndex <= useStartIndex) return true;
-  return !!useNode && !!row.bindingCoversBeforeDeclaration?.(binding, useNode);
+  return !!useNode && !!row.bindingCoversBeforeDeclaration?.(binding, useNode, scope, collectingScopes);
 }
 
 const ECMASCRIPT_SCOPE_NODES: ScopeNodeRow = {
@@ -728,6 +724,8 @@ export const SCOPE_NODE_ROWS: Record<string, ScopeNodeRow> = {
     childSkipNameTypes: new Set(["identifier", "parameters"]),
     moduleRootTypes: new Set(["module"]),
     wholeScopeKinds: new Set(["function"]),
+    bindingCoversBeforeDeclaration: pythonClosureBindingBeforeDeclaration,
+    deferredBindingScope: pythonDeferredBindingScope,
     moduleBindingsAtFunctionRuntime: true,
     variableTargetScopeKinds: new Set(["function"]),
     variableScopeBoundaryTypes: new Set(["class_definition"]),

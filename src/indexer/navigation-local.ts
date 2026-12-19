@@ -193,7 +193,7 @@ export function laterLocalShadowsUse(
     )
       return true;
     let binding = scope.map.get(canonicalName);
-    while (binding && !bindingCoversUse(row, scope.kind, binding, currentNode.startIndex, currentNode, support)) {
+    while (binding && !bindingCoversUse(row, scope, binding, currentNode.startIndex, currentNode, support)) {
       binding = binding.earlierSameScope;
     }
     if (binding) return false;

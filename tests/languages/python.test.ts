@@ -18,6 +18,7 @@ import { expectFileInIndex, findSymbolsByName } from "../test-utils.js";
 import { buildSymbolGraphDetailed, collectGraph, findReferences, goToDefinition } from "../../src/index.js";
 import { PY_SUPPORT } from "../../src/languages.js";
 import { fileIdentityKey } from "../../src/util/paths.js";
+import { defNodeId } from "../../src/graphs/symbol-graph.js";
 import { getUnresolvedImports } from "../../src/graphs/unresolved.js";
 import { collectModuleSpecifiersFromSource } from "../../src/graphs/specifiers.js";
 import { exportedNameOf } from "../helpers/narrow.js";
@@ -36,8 +37,17 @@ import {
   PYTHON_MODULE_REBIND_SOURCES,
   pythonModuleRebindSites,
 } from "../helpers/python-module-export-fixture.js";
+import {
+  EARLY_CALLS,
+  expectPythonForwardClosure,
+  PYTHON_FORWARD_DECLARATION,
+  PYTHON_FORWARD_REFERENCES,
+  PYTHON_FORWARD_SOURCES,
+} from "../helpers/python-forward-closure-fixture.js";
 import { previewRenameInSnapshot } from "../../src/agent/rename-preview.js";
-import { snapshotOf } from "../helpers/warm-builds.js";
+import { probeAnswers, snapshotOf } from "../helpers/warm-builds.js";
+import { markedSource } from "../helpers/marked-source.js";
+import { placeKeys } from "../helpers/rename-edits.js";
 import {
   expectKeywordArgumentConsumers,
   KEYWORD_ARGUMENT_FIXTURES,
@@ -134,6 +144,195 @@ it("links calls to decorated Python declarations, not same-named variables", asy
   await withBatch3Fixture("cg-python-decorated-calls-", PYTHON_DECORATED_SOURCES, async (fixture) => {
     const index = await buildProjectIndex(fixture.root, { cache: "off" });
     expectPythonDecoratedCalls(fixture, index, await buildSymbolGraphDetailed(index));
+  });
+});
+
+it("resolves calls to a later sibling def from nested Python functions", async () => {
+  await withBatch3Fixture("cg-python-forward-closure-", PYTHON_FORWARD_SOURCES, async ({ root }) => {
+    const index = await buildProjectIndex(root, { cache: "off" });
+    await expectPythonForwardClosure(root, await snapshotOf(root, index));
+  });
+});
+
+it("keeps an unrelated Python star import out of forward closure references", async () => {
+  const { "factory.py": factory, "fallback.py": fallback } = PYTHON_FORWARD_SOURCES;
+  const sources = {
+    "factory.py": factory!.replace("from fallback import later", "from fallback import *"),
+    "fallback/__init__.py": fallback!,
+  };
+  await withBatch3Fixture("cg-python-star-forward-", sources, async (fixture) => {
+    const index = await buildProjectIndex(fixture.root, { cache: "off" });
+    await expectReferences(fixture, index, PYTHON_FORWARD_DECLARATION, PYTHON_FORWARD_REFERENCES, "complete");
+    await expectGoto(fixture, index, EARLY_CALLS.at("later", "# import use"), {
+      file: "fallback/__init__.py",
+      token: "later",
+      line: 1,
+    });
+  });
+});
+
+it("does not certify a Python forward closure call to a rebound def", async () => {
+  const sources = {
+    "closures.py": [
+      "from fallback import later",
+      "",
+      "def factory():",
+      "    def first():",
+      "        return later()",
+      "    def later():",
+      "        return 1",
+      "    def later():",
+      "        return 2",
+      "    return first",
+      "",
+    ].join("\n"),
+    "fallback.py": "def later():\n    return -1\n",
+  };
+  await withBatch3Fixture("cg-python-ambiguous-forward-", sources, async (fixture) => {
+    const { root, files } = fixture;
+    const use = { file: "closures.py", line: 5, token: "later" };
+    const index = await buildProjectIndex(root, { cache: "off" });
+    await expectGoto(fixture, index, use, { file: "fallback.py", line: 1, token: "later" });
+    const snapshot = await snapshotOf(root, index);
+    for (const line of [6, 8]) {
+      const declaration = { file: "closures.py", line, token: "later" };
+      await expectReferences(fixture, index, declaration, [declaration], "partial");
+      const handle = await goToDefinition(index, { file: files["closures.py"]!, ...placeOf(sources, declaration) });
+      if (handle.status !== "ok") throw new Error(`Missing declaration on line ${line}`);
+      const rename = await previewRenameInSnapshot(snapshot, {
+        root,
+        handle: symbolId(handle.definition),
+        newName: "renamed_later",
+      });
+      expect(rename.safe).toBe(false);
+      expect(rename.edits.map(({ file, range }) => `${file}:${range.start.line}:${range.start.column}`).sort()).toEqual(
+        placeKeys(sources, [declaration]),
+      );
+    }
+    const caller = index.byFile
+      .get(fileIdentityKey(files["closures.py"]!))!
+      .locals.find((d) => d.localName === "first")!;
+    const fallback = index.byFile
+      .get(fileIdentityKey(files["fallback.py"]!))!
+      .locals.find((d) => d.localName === "later")!;
+    const calls = snapshot.symbolGraph.edges.filter((edge) => edge.label === "calls");
+    expect(calls.map(({ from, to, site }) => [from, to, site?.range.start.line])).toEqual([
+      [defNodeId(caller), defNodeId(fallback), 5],
+    ]);
+  });
+});
+
+it("does not give eager Python reads the later closure declaration", async () => {
+  const source = markedSource("eager.py", [
+    "from fallback import later",
+    "def factory():",
+    "    direct = later()  # immediate",
+    "    eager = [x for x in later()]  # first iterable",
+    "    @later  # decorator",
+    "    def reader(value=later):  # default",
+    "        return value",
+    "    class Namespace:",
+    "        value = later()  # class body",
+    "    def later():  # declaration",
+    "        return 1",
+    "    return later  # bound",
+  ]);
+  const sources = { [source.name]: source.text, "fallback.py": PYTHON_FORWARD_SOURCES["fallback.py"]! };
+  await withBatch3Fixture("cg-python-eager-closure-", sources, async ({ root }) => {
+    const index = await buildProjectIndex(root, { cache: "off" });
+    const wanted = placeKeys(sources, [source.at("later", "# declaration"), source.at("later", "# bound")]);
+    const answers = await probeAnswers(root, await snapshotOf(root, index), {
+      uses: [
+        source.site("later", "# immediate"),
+        source.site("later", "# first iterable"),
+        { file: source.name, line: 5, token: "later" },
+        source.site("later", "# default"),
+        source.site("later", "# class body"),
+      ],
+      declarations: [source.site("later", "# declaration")],
+      rename: true,
+    });
+    // These reads did not bind the later declaration on main; this change does not repair their old fallback.
+    expect(answers.gotos).toEqual(Array(5).fill("fallback.py:1:5"));
+    expect(answers.references).toEqual([{ coverage: "complete", sites: wanted }]);
+    expect(answers.renames).toEqual([{ safe: true, sites: wanted }]);
+    expect(answers.calls.filter((edge) => edge.includes("-> eager.py:later @"))).toEqual([]);
+  });
+});
+
+it.each([
+  {
+    kind: "assignment",
+    prelude: ["def wrap(f):", "    return f"],
+    rebind: "    later = wrap(later)  # rebound",
+    definitionSites: ["competitor.py:6:9", "competitor.py:8:18"],
+    otherSites: ["competitor.py:5:16", "competitor.py:8:5"],
+    target: "competitor.py:8:5",
+    edgeTarget: 8,
+  },
+  {
+    kind: "import",
+    prelude: ["# No module-level binding", ""],
+    rebind: "    from fallback import later  # rebound",
+    definitionSites: ["competitor.py:6:9", "competitor.py:8:26"],
+    otherSites: ["competitor.py:8:26", "fallback.py:1:5"],
+    target: "not_found",
+    edgeTarget: undefined,
+  },
+  {
+    kind: "conditional def",
+    prelude: ["# No module-level binding", ""],
+    rebind: "    if flag:\n        def later():  # rebound\n            return 2",
+    definitionSites: ["competitor.py:6:9"],
+    otherSites: ["competitor.py:9:13"],
+    target: "not_found",
+    edgeTarget: undefined,
+  },
+])("keeps both sides of a Python closure $kind rebinding unsafe to rename", async (example) => {
+  const source = markedSource("competitor.py", [
+    ...example.prelude,
+    "def factory(flag=False):",
+    "    def first():",
+    "        return later()  # forward",
+    "    def later():  # declaration",
+    "        return 1",
+    ...example.rebind.split("\n"),
+    "    return first",
+  ]);
+  const sources = { [source.name]: source.text, "fallback.py": PYTHON_FORWARD_SOURCES["fallback.py"]! };
+  await withBatch3Fixture("cg-python-competing-closure-", sources, async ({ root, files }) => {
+    const index = await buildProjectIndex(root, { cache: "off" });
+    const other =
+      example.kind === "import" ? { file: "fallback.py", line: 1, token: "later" } : source.site("later", "# rebound");
+    const snapshot = await snapshotOf(root, index);
+    const use = source.site("later", "# forward");
+    const answers = await probeAnswers(root, snapshot, {
+      uses: [use],
+      declarations: [source.site("later", "# declaration"), other],
+      rename: true,
+      detail: true,
+    });
+    expect(answers.gotos).toEqual([example.target]);
+    const wanted = [example.definitionSites, example.otherSites];
+    expect(answers.references).toEqual(wanted.map((sites) => ({ coverage: "partial", sites })));
+    expect(answers.renames).toMatchObject(
+      wanted.map((sites) => ({
+        safe: false,
+        sites,
+        warnings: expect.arrayContaining([expect.stringMatching(/^unresolved_reference:/u)]),
+      })),
+    );
+    const locals = index.byFile.get(fileIdentityKey(files[source.name]!))!.locals;
+    const caller = locals.find((d) => d.localName === "first")!;
+    const calls = snapshot.symbolGraph.edges
+      .filter((edge) => edge.label === "calls" && edge.site?.range.start.line === use.line)
+      .map(({ from, to }) => [from, to]);
+    if (example.edgeTarget) {
+      const target = locals.find((d) => d.range.start.line === example.edgeTarget)!;
+      expect(calls).toEqual([[defNodeId(caller), defNodeId(target)]]);
+    } else {
+      expect(calls).toEqual([]);
+    }
   });
 });
 

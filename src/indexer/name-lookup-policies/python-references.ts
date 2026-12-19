@@ -24,6 +24,31 @@ function pythonKeywordParameterOwner(name: SyntaxNodeLike): SyntaxNodeLike | und
 
 export const pythonReferenceHooks: ReferenceHooks = {
   namespaceBindingScope: "effective-import",
+  partialOnUnprovenBinding: true,
+  unprovenNamedImportReferences(imp, { tree, sup }, scope) {
+    const at = imp.localRange?.start.index;
+    if (at === undefined) return false;
+    const name = sup.normalizeIdentifier(imp.local);
+    const bindings = scope.bindings.get(name);
+    if (!bindings) return false;
+    if (imp.moduleLevel) {
+      return bindings.some((binding) => binding.import === imp && binding.occurrencesComplete === false);
+    }
+    const token = tree.rootNode.descendantForIndex(at, at);
+    for (let owner = token.parent; owner; owner = owner.parent) {
+      if (owner.type === "class_definition") return false;
+      if (owner.type !== "function_definition") continue;
+      const body = owner.childForFieldName("body");
+      if (!body) return false;
+      return bindings.some((binding) => {
+        if (binding.kind !== "function" || binding.occurrencesComplete !== false) return false;
+        const def = binding.node?.parent;
+        const statement = def?.parent?.type === "decorated_definition" ? def.parent : def;
+        return statement?.parent?.startIndex === body.startIndex;
+      });
+    }
+    return false;
+  },
   packageSubmodules: true,
   sameFileParameterLabels: {
     ownerOfParameter: pythonKeywordParameterOwner,

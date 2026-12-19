@@ -49,6 +49,11 @@ import {
   PYTHON_MODULE_REBIND_SOURCES,
   pythonModuleRebindSites,
 } from "./helpers/python-module-export-fixture.js";
+import {
+  PYTHON_FORWARD_DECLARATION,
+  PYTHON_FORWARD_REFERENCES,
+  PYTHON_FORWARD_SOURCES,
+} from "./helpers/python-forward-closure-fixture.js";
 import { describe, it, expect, vi } from "vitest";
 import path from "node:path";
 import os from "node:os";
@@ -3553,6 +3558,13 @@ describe("Find References", () => {
         });
       },
     );
+
+    it("counts forward closure calls before claiming complete Python references", async () => {
+      await withBatch3Fixture("cg-python-closure-refs-", PYTHON_FORWARD_SOURCES, async (fixture) => {
+        const index = await buildProjectIndex(fixture.root, { cache: "off" });
+        await expectReferences(fixture, index, PYTHON_FORWARD_DECLARATION, PYTHON_FORWARD_REFERENCES, "complete");
+      });
+    });
 
     it("finds the same Python module rebindings from the loop and the importing reader", async () => {
       const { loop, importedRead, sites } = pythonModuleRebindSites();

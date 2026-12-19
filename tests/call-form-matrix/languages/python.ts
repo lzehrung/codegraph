@@ -5,6 +5,7 @@
 import type { CallFormOmission, MatrixCell } from "../types.js";
 import { typeParameterReceiverCell } from "../../helpers/type-parameter-receiver-fixture.js";
 import { KEYWORD_ARGUMENT_FIXTURES } from "../../helpers/keyword-argument-fixture.js";
+import { EARLY_CALLS, PYTHON_FORWARD_SOURCES } from "../../helpers/python-forward-closure-fixture.js";
 
 export const pythonOmissions: readonly CallFormOmission[] = [
   {
@@ -101,6 +102,17 @@ export const pythonCells: MatrixCell[] = [
       },
       expected: { file: "lib/calc.py", line: 1, token: "add" },
     },
+  },
+  {
+    id: "python/bare-call-forward-closure",
+    language: "python",
+    callForm: "bare-call",
+    files: PYTHON_FORWARD_SOURCES,
+    use: { file: EARLY_CALLS.name, line: EARLY_CALLS.at("later", "# forward").line!, token: "later" },
+    expected: { file: EARLY_CALLS.name, line: EARLY_CALLS.at("later", "# nested declaration").line!, token: "later" },
+    decoy: { file: "fallback.py", line: 1, token: "later" },
+    decoyKind: "callable",
+    edge: { label: "calls", fromFile: EARLY_CALLS.name, fromName: "first" },
   },
   {
     id: "python/bare-call-after-global-write",

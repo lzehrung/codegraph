@@ -88,6 +88,14 @@ export type BindingKind =
 
 export type ScopeImportBinding = ImportBinding;
 
+/** A binding can cover an earlier use. The occurrence walk also records any uncertain candidates. */
+export type BindingBeforeDeclaration = (
+  binding: Partial<Pick<Binding, "kind" | "node" | "canonicalName" | "earlierSameScope">>,
+  use: SyntaxNodeLike,
+  scope: Pick<Scope, "kind" | "parent" | "map">,
+  collectingScopes?: readonly Scope[],
+) => boolean;
+
 export type Binding = {
   /** Exact identifier spelling from source, for display and persisted identities. */
   name: string;
