@@ -1879,7 +1879,7 @@ nativeDescribe("receiver method call edge language parity", () => {
     expect(callsiteTexts(graph, bShared[0]!, runA, files)).toBeNull();
   });
 
-  it("leaves an unproven Go receiver call unresolved", async () => {
+  it("targets the Go interface method and leaves a factory result receiver unresolved", async () => {
     const files: Record<string, string> = {
       "unproven.go": [
         "package unproven",
@@ -1893,14 +1893,17 @@ nativeDescribe("receiver method call edge language parity", () => {
     };
     const graph = await buildFixture("cg-receiver-go-unproven-", files);
     const helper = membersOwnedBy(graph, "GoBox", "GoHelper");
+    const requirement = membersOwnedBy(graph, "Face", "GoHelper");
     expect(helper).toHaveLength(1);
+    expect(requirement).toHaveLength(1);
     const makeBox = nodeIn(graph, "unproven.go", "makeBox");
     const callFactory = nodeIn(graph, "unproven.go", "CallFactory");
     const callIface = nodeIn(graph, "unproven.go", "CallIface");
     expect(callsiteTexts(graph, helper[0]!, callFactory, files)).toBeNull();
     expect(callsiteTexts(graph, helper[0]!, callIface, files)).toBeNull();
+    expect(callsiteTexts(graph, requirement[0]!, callIface, files)).toEqual(["GoHelper"]);
     expect(callsiteTexts(graph, makeBox, callFactory, files)).toEqual(["makeBox"]);
-    expect(outgoingCallCount(graph, callIface)).toBe(0);
+    expect(outgoingCallCount(graph, callFactory)).toBe(1);
   });
 
   it("emits no receiver calls edges for C struct-field function pointer calls", async () => {

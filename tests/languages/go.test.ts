@@ -25,6 +25,10 @@ import {
   expectGoPackageQualifierRenameAndGraph,
 } from "../helpers/go-package-qualifier-fixture.js";
 import { GO_TYPE_REFERENCE_SOURCES, expectGoResultTypeRenameAndGraph } from "../helpers/go-type-reference-fixture.js";
+import {
+  GO_INTERFACE_METHOD_SOURCES,
+  expectGoInterfaceMethodRenameAndGraph,
+} from "../helpers/go-interface-method-fixture.js";
 
 const definition: LanguageTestDefinition = {
   id: "go",
@@ -94,6 +98,7 @@ const definition: LanguageTestDefinition = {
           file: "contracts.go",
           symbols: [
             { name: "Runner", kind: "type" },
+            { name: "Run", kind: "function" },
             { name: "Service", kind: "type" },
             { name: "T", kind: "type" },
             { name: "Value", kind: "variable" },
@@ -123,6 +128,7 @@ const definition: LanguageTestDefinition = {
           file: "interfaces.go",
           symbols: [
             { name: "ValueReader", kind: "type" },
+            { name: "GetValue", kind: "function" },
             { name: "useValueReader", kind: "function" },
             { name: "input", kind: "variable" },
           ],
@@ -329,6 +335,14 @@ describe("Go Unicode symbol ranges (C11)", () => {
       source: "package widget\n\n// café ☕ prüfung\n/* über */ func créer() int {\n\treturn 1\n}\n",
       symbolName: "créer",
     });
+  });
+});
+
+describe("Go interface method declarations", () => {
+  it("keeps call edges on declared owners and does not rename implicit implementations", async () => {
+    await withBatch3Fixture("cg-go-interface-graph-", GO_INTERFACE_METHOD_SOURCES, (fixture) =>
+      eachIndexMode(fixture, (index) => expectGoInterfaceMethodRenameAndGraph(fixture, index)),
+    );
   });
 });
 

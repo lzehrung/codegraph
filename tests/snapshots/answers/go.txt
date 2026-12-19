@@ -7,11 +7,11 @@ file .regressions/unicode_nfd_consumer.go language=go identifiers=5 declarations
 file .regressions/unicodepkg.go language=go identifiers=3 declarations=1 syntax=available
 file aliased-imports.go language=go identifiers=10 declarations=1 syntax=available
 file aliased-types.go language=go identifiers=15 declarations=2 syntax=available
-file contracts.go language=go identifiers=20 declarations=7 syntax=available
+file contracts.go language=go identifiers=20 declarations=8 syntax=available
 file dot-imports.go language=go identifiers=7 declarations=2 syntax=available
 file embedding.go language=go identifiers=36 declarations=10 syntax=available
 file helpers.go language=go identifiers=5 declarations=2 syntax=available
-file interfaces.go language=go identifiers=11 declarations=3 syntax=available
+file interfaces.go language=go identifiers=11 declarations=4 syntax=available
 file main.go language=go identifiers=30 declarations=4 syntax=available
 file range-variables.go language=go identifiers=18 declarations=6 syntax=available
 file utils.go language=go identifiers=33 declarations=12 syntax=available
@@ -69,7 +69,7 @@ goto contracts.go:12:27 "value" -> ok contracts.go:11:26-11:31 variable "value" 
 goto contracts.go:12:9 "Service" -> ok contracts.go:7:6-7:13 type "Service" prov={"backend":"native","confidence":"high","resolution":"exact"}
 goto contracts.go:1:9 "main" -> ok main.go:8:6-8:10 function "main" via={"exportedName":"main"} prov={"backend":"native","confidence":"high","resolution":"exact"}
 goto contracts.go:3:6 "Runner" -> ok contracts.go:3:6-3:12 type "Runner" prov={"backend":"native","confidence":"high","resolution":"exact"}
-goto contracts.go:4:2 "Run" -> not_found "No matching local or imported definition"
+goto contracts.go:4:2 "Run" -> ok contracts.go:4:2-4:5 function "Run" prov={"backend":"native","confidence":"high","resolution":"exact"}
 goto contracts.go:4:8 "string" -> not_found "No matching local or imported definition"
 goto contracts.go:7:14 "T" -> ok contracts.go:7:14-7:15 type "T" prov={"backend":"native","confidence":"high","resolution":"exact"}
 goto contracts.go:7:16 "any" -> not_found "No matching local or imported definition"
@@ -87,7 +87,7 @@ goto embedding.go:11:6 "EmbeddingOuter" -> ok embedding.go:11:6-11:20 type "Embe
 goto embedding.go:12:2 "EmbeddedInner" -> ok embedding.go:3:6-3:19 type "EmbeddedInner" prov={"backend":"native","confidence":"high","resolution":"exact"}
 goto embedding.go:13:2 "Extra" -> ok embedding.go:13:2-13:7 variable "Extra" prov={"backend":"native","confidence":"high","resolution":"exact"}
 goto embedding.go:13:8 "int" -> not_found "No matching local or imported definition"
-goto embedding.go:16:25 "ValueReceiverMethod" -> ok embedding.go:16:25-16:44 function "ValueReceiverMethod" via={"exportedName":"ValueReceiverMethod"} prov={"backend":"native","confidence":"high","resolution":"exact"}
+goto embedding.go:16:25 "ValueReceiverMethod" -> ok embedding.go:16:25-16:44 function "ValueReceiverMethod" prov={"backend":"native","confidence":"high","resolution":"exact"}
 goto embedding.go:16:47 "int" -> not_found "No matching local or imported definition"
 goto embedding.go:16:7 "o" -> ok embedding.go:16:7-16:8 variable "o" prov={"backend":"native","confidence":"high","resolution":"exact"}
 goto embedding.go:16:9 "EmbeddingOuter" -> ok embedding.go:11:6-11:20 type "EmbeddingOuter" prov={"backend":"native","confidence":"high","resolution":"exact"}
@@ -113,7 +113,7 @@ goto embedding.go:24:9 "o" -> ok embedding.go:21:2-21:3 variable "o" prov={"back
 goto embedding.go:3:6 "EmbeddedInner" -> ok embedding.go:3:6-3:19 type "EmbeddedInner" prov={"backend":"native","confidence":"high","resolution":"exact"}
 goto embedding.go:4:2 "Name" -> ok embedding.go:4:2-4:6 variable "Name" prov={"backend":"native","confidence":"high","resolution":"exact"}
 goto embedding.go:4:7 "string" -> not_found "No matching local or imported definition"
-goto embedding.go:7:24 "GetName" -> ok embedding.go:7:24-7:31 function "GetName" via={"exportedName":"GetName"} prov={"backend":"native","confidence":"high","resolution":"exact"}
+goto embedding.go:7:24 "GetName" -> ok embedding.go:7:24-7:31 function "GetName" prov={"backend":"native","confidence":"high","resolution":"exact"}
 goto embedding.go:7:34 "string" -> not_found "No matching local or imported definition"
 goto embedding.go:7:7 "i" -> ok embedding.go:7:7-7:8 variable "i" prov={"backend":"native","confidence":"high","resolution":"exact"}
 goto embedding.go:7:9 "EmbeddedInner" -> ok embedding.go:3:6-3:19 type "EmbeddedInner" prov={"backend":"native","confidence":"high","resolution":"exact"}
@@ -129,7 +129,7 @@ goto interfaces.go:1:9 "main" -> ok main.go:8:6-8:10 function "main" via={"expor
 goto interfaces.go:3:8 "utilpkg" -> not_found "No matching local or imported definition"
 goto interfaces.go:5:6 "ValueReader" -> ok interfaces.go:5:6-5:17 type "ValueReader" prov={"backend":"native","confidence":"high","resolution":"exact"}
 goto interfaces.go:6:14 "int" -> not_found "No matching local or imported definition"
-goto interfaces.go:6:3 "GetValue" -> not_found "No matching local or imported definition"
+goto interfaces.go:6:3 "GetValue" -> ok interfaces.go:6:3-6:11 function "GetValue" prov={"backend":"native","confidence":"high","resolution":"exact"}
 goto interfaces.go:9:21 "input" -> ok interfaces.go:9:21-9:26 variable "input" prov={"backend":"native","confidence":"high","resolution":"exact"}
 goto interfaces.go:9:28 "utilpkg" -> not_found "No matching local or imported definition"
 goto interfaces.go:9:36 "UtilityClass" -> ok utils.go:9:6-9:18 type "UtilityClass" via={"exportedName":"UtilityClass"} prov={"backend":"native","confidence":"medium","resolution":"member-access"}
@@ -193,14 +193,14 @@ goto utils.go:14:11 "UtilityClass" -> ok utils.go:9:6-9:18 type "UtilityClass" p
 goto utils.go:14:24 "value" -> ok utils.go:13:22-13:27 variable "value" prov={"backend":"native","confidence":"high","resolution":"exact"}
 goto utils.go:14:31 "value" -> ok utils.go:13:22-13:27 variable "value" prov={"backend":"native","confidence":"high","resolution":"exact"}
 goto utils.go:17:10 "UtilityClass" -> ok utils.go:9:6-9:18 type "UtilityClass" prov={"backend":"native","confidence":"high","resolution":"exact"}
-goto utils.go:17:24 "GetValue" -> ok utils.go:17:24-17:32 function "GetValue" via={"exportedName":"GetValue"} prov={"backend":"native","confidence":"high","resolution":"exact"}
+goto utils.go:17:24 "GetValue" -> ok utils.go:17:24-17:32 function "GetValue" prov={"backend":"native","confidence":"high","resolution":"exact"}
 goto utils.go:17:35 "int" -> not_found "No matching local or imported definition"
 goto utils.go:17:7 "u" -> ok utils.go:17:7-17:8 variable "u" prov={"backend":"native","confidence":"high","resolution":"exact"}
 goto utils.go:18:10 "u" -> not_found "No matching local or imported definition"
 goto utils.go:18:12 "value" -> ok utils.go:10:3-10:8 variable "value" via={"exportedName":"value"} prov={"backend":"native","confidence":"medium","resolution":"member-access"}
 goto utils.go:1:9 "utils" -> not_found "No matching local or imported definition"
 goto utils.go:21:10 "UtilityClass" -> ok utils.go:9:6-9:18 type "UtilityClass" prov={"backend":"native","confidence":"high","resolution":"exact"}
-goto utils.go:21:24 "SetValue" -> ok utils.go:21:24-21:32 function "SetValue" via={"exportedName":"SetValue"} prov={"backend":"native","confidence":"high","resolution":"exact"}
+goto utils.go:21:24 "SetValue" -> ok utils.go:21:24-21:32 function "SetValue" prov={"backend":"native","confidence":"high","resolution":"exact"}
 goto utils.go:21:33 "value" -> ok utils.go:21:33-21:38 variable "value" prov={"backend":"native","confidence":"high","resolution":"exact"}
 goto utils.go:21:39 "int" -> not_found "No matching local or imported definition"
 goto utils.go:21:7 "u" -> ok utils.go:21:7-21:8 variable "u" prov={"backend":"native","confidence":"high","resolution":"exact"}
@@ -216,7 +216,7 @@ goto utils.go:28:18 "HelperFromHelpers" -> ok helpers.go:3:6-3:23 function "Help
 goto utils.go:5:23 "string" -> not_found "No matching local or imported definition"
 goto utils.go:5:6 "HelperFunction" -> ok utils.go:5:6-5:20 function "HelperFunction" prov={"backend":"native","confidence":"high","resolution":"exact"}
 goto utils.go:9:6 "UtilityClass" -> ok utils.go:9:6-9:18 type "UtilityClass" prov={"backend":"native","confidence":"high","resolution":"exact"}
-project tests/samples/go files=14 goto=201 declarations=53 referenceTargets=53
+project tests/samples/go files=14 goto=201 declarations=55 referenceTargets=55
 ref .regressions/unicode_consumer.go:5:6-5:10 function "main" -> .regressions/unicode_consumer.go:1:9-1:13 order=0
 ref .regressions/unicode_consumer.go:5:6-5:10 function "main" -> .regressions/unicode_consumer.go:5:6-5:10 order=1
 ref .regressions/unicode_negative_pkg/def.go:3:6-3:10 function "Caf\u{e9}" -> .regressions/unicode_negative_pkg/def.go:3:6-3:10 order=0
@@ -237,12 +237,13 @@ ref contracts.go:11:26-11:31 variable "value" -> contracts.go:11:26-11:31 order=
 ref contracts.go:11:26-11:31 variable "value" -> contracts.go:12:27-12:32 order=1
 ref contracts.go:11:6-11:18 function "BuildService" -> contracts.go:11:6-11:18 order=0
 ref contracts.go:3:6-3:12 type "Runner" -> contracts.go:3:6-3:12 order=0
+ref contracts.go:4:2-4:5 function "Run" -> contracts.go:4:2-4:5 order=0
 ref contracts.go:7:14-7:15 type "T" -> contracts.go:7:14-7:15 order=0
 ref contracts.go:7:14-7:15 type "T" -> contracts.go:8:8-8:9 order=1
 ref contracts.go:7:6-7:13 type "Service" -> contracts.go:11:35-11:42 order=1
 ref contracts.go:7:6-7:13 type "Service" -> contracts.go:12:9-12:16 order=2
 ref contracts.go:7:6-7:13 type "Service" -> contracts.go:7:6-7:13 order=0
-ref contracts.go:8:2-8:7 variable "Value" -> contracts.go:12:20-12:25 order=1
+ref contracts.go:8:2-8:7 variable "Value" -> contracts.go:12:20-12:25 order=1 prov={"backend":"native","confidence":"high","resolution":"exact"}
 ref contracts.go:8:2-8:7 variable "Value" -> contracts.go:8:2-8:7 order=0
 ref dot-imports.go:8:6-8:22 function "dotImportExample" -> dot-imports.go:8:6-8:22 order=0
 ref dot-imports.go:9:3-9:11 variable "instance" -> dot-imports.go:10:11-10:19 order=1
@@ -252,7 +253,7 @@ ref embedding.go:11:6-11:20 type "EmbeddingOuter" -> embedding.go:16:9-16:23 ord
 ref embedding.go:11:6-11:20 type "EmbeddingOuter" -> embedding.go:21:7-21:21 order=2
 ref embedding.go:13:2-13:7 variable "Extra" -> embedding.go:13:2-13:7 order=0
 ref embedding.go:13:2-13:7 variable "Extra" -> embedding.go:17:11-17:16 order=1 prov={"backend":"native","confidence":"medium","resolution":"member-access"}
-ref embedding.go:13:2-13:7 variable "Extra" -> embedding.go:21:63-21:68 order=2
+ref embedding.go:13:2-13:7 variable "Extra" -> embedding.go:21:63-21:68 order=2 prov={"backend":"native","confidence":"high","resolution":"exact"}
 ref embedding.go:16:25-16:44 function "ValueReceiverMethod" -> embedding.go:16:25-16:44 order=0
 ref embedding.go:16:25-16:44 function "ValueReceiverMethod" -> embedding.go:24:11-24:30 order=1 prov={"backend":"native","confidence":"medium","resolution":"member-access"}
 ref embedding.go:16:7-16:8 variable "o" -> embedding.go:16:7-16:8 order=0
@@ -266,7 +267,7 @@ ref embedding.go:3:6-3:19 type "EmbeddedInner" -> embedding.go:21:22-21:35 order
 ref embedding.go:3:6-3:19 type "EmbeddedInner" -> embedding.go:21:37-21:50 order=4
 ref embedding.go:3:6-3:19 type "EmbeddedInner" -> embedding.go:3:6-3:19 order=0
 ref embedding.go:3:6-3:19 type "EmbeddedInner" -> embedding.go:7:9-7:22 order=1
-ref embedding.go:4:2-4:6 variable "Name" -> embedding.go:21:51-21:55 order=2
+ref embedding.go:4:2-4:6 variable "Name" -> embedding.go:21:51-21:55 order=2 prov={"backend":"native","confidence":"high","resolution":"exact"}
 ref embedding.go:4:2-4:6 variable "Name" -> embedding.go:22:8-22:12 order=3 prov={"backend":"native","confidence":"high","resolution":"exact"}
 ref embedding.go:4:2-4:6 variable "Name" -> embedding.go:4:2-4:6 order=0
 ref embedding.go:4:2-4:6 variable "Name" -> embedding.go:8:11-8:15 order=1 prov={"backend":"native","confidence":"medium","resolution":"member-access"}
@@ -282,6 +283,7 @@ ref helpers.go:7:6-7:19 function "AnotherHelper" -> helpers.go:7:6-7:19 order=0
 ref helpers.go:7:6-7:19 function "AnotherHelper" -> main.go:18:22-18:35 order=1 via={"import":{"from":"./helpers","kind":"namespace","localNS":"helpers","resolved":"helpers.go"},"namespaceMember":"AnotherHelper"}
 ref interfaces.go:5:6-5:17 type "ValueReader" -> interfaces.go:5:6-5:17 order=0
 ref interfaces.go:5:6-5:17 type "ValueReader" -> interfaces.go:9:50-9:61 order=1
+ref interfaces.go:6:3-6:11 function "GetValue" -> interfaces.go:6:3-6:11 order=0
 ref interfaces.go:9:21-9:26 variable "input" -> interfaces.go:10:10-10:15 order=1
 ref interfaces.go:9:21-9:26 variable "input" -> interfaces.go:9:21-9:26 order=0
 ref interfaces.go:9:6-9:20 function "useValueReader" -> interfaces.go:9:6-9:20 order=0
@@ -360,24 +362,26 @@ refs contracts.go:11:19-11:20 type "T" -> ok contracts.go:11:19-11:20 type "T" c
 refs contracts.go:11:26-11:31 variable "value" -> ok contracts.go:11:26-11:31 variable "value" coverage=complete scope=indexed_candidates reasons=[] affected=[] count=2 prov={"backend":"native","confidence":"high","resolution":"exact"}
 refs contracts.go:11:6-11:18 function "BuildService" -> ok contracts.go:11:6-11:18 function "BuildService" coverage=complete scope=indexed_candidates reasons=[] affected=[] count=1 prov={"backend":"native","confidence":"high","resolution":"exact"}
 refs contracts.go:3:6-3:12 type "Runner" -> ok contracts.go:3:6-3:12 type "Runner" coverage=complete scope=indexed_candidates reasons=[] affected=[] count=1 prov={"backend":"native","confidence":"high","resolution":"exact"}
+refs contracts.go:4:2-4:5 function "Run" -> ok contracts.go:4:2-4:5 function "Run" coverage=partial scope=indexed_candidates reasons=["strategy_unavailable"] affected=["contracts.go"] count=1 prov={"backend":"native","confidence":"high","resolution":"exact"}
 refs contracts.go:7:14-7:15 type "T" -> ok contracts.go:7:14-7:15 type "T" coverage=complete scope=indexed_candidates reasons=[] affected=[] count=2 prov={"backend":"native","confidence":"high","resolution":"exact"}
 refs contracts.go:7:6-7:13 type "Service" -> ok contracts.go:7:6-7:13 type "Service" coverage=complete scope=indexed_candidates reasons=[] affected=[] count=3 prov={"backend":"native","confidence":"high","resolution":"exact"}
-refs contracts.go:8:2-8:7 variable "Value" -> ok contracts.go:8:2-8:7 variable "Value" coverage=complete scope=indexed_candidates reasons=[] affected=[] count=2 prov={"backend":"native","confidence":"high","resolution":"exact"}
+refs contracts.go:8:2-8:7 variable "Value" -> ok contracts.go:8:2-8:7 variable "Value" coverage=partial scope=indexed_candidates reasons=["strategy_unavailable"] affected=["contracts.go"] count=2 prov={"backend":"native","confidence":"high","resolution":"exact"}
 refs dot-imports.go:8:6-8:22 function "dotImportExample" -> ok dot-imports.go:8:6-8:22 function "dotImportExample" coverage=complete scope=indexed_candidates reasons=[] affected=[] count=1 prov={"backend":"native","confidence":"high","resolution":"exact"}
 refs dot-imports.go:9:3-9:11 variable "instance" -> ok dot-imports.go:9:3-9:11 variable "instance" coverage=complete scope=indexed_candidates reasons=[] affected=[] count=2 prov={"backend":"native","confidence":"high","resolution":"exact"}
 refs embedding.go:11:6-11:20 type "EmbeddingOuter" -> ok embedding.go:11:6-11:20 type "EmbeddingOuter" coverage=complete scope=indexed_candidates reasons=[] affected=[] count=3 prov={"backend":"native","confidence":"high","resolution":"exact"}
-refs embedding.go:13:2-13:7 variable "Extra" -> ok embedding.go:13:2-13:7 variable "Extra" coverage=complete scope=indexed_candidates reasons=[] affected=[] count=3 prov={"backend":"native","confidence":"high","resolution":"exact"}
+refs embedding.go:13:2-13:7 variable "Extra" -> ok embedding.go:13:2-13:7 variable "Extra" coverage=partial scope=indexed_candidates reasons=["strategy_unavailable"] affected=["embedding.go"] count=3 prov={"backend":"native","confidence":"high","resolution":"exact"}
 refs embedding.go:16:25-16:44 function "ValueReceiverMethod" -> ok embedding.go:16:25-16:44 function "ValueReceiverMethod" coverage=complete scope=indexed_candidates reasons=[] affected=[] count=2 prov={"backend":"native","confidence":"high","resolution":"exact"}
 refs embedding.go:16:7-16:8 variable "o" -> ok embedding.go:16:7-16:8 variable "o" coverage=complete scope=indexed_candidates reasons=[] affected=[] count=1 prov={"backend":"native","confidence":"high","resolution":"exact"}
 refs embedding.go:20:6-20:18 function "useEmbedding" -> ok embedding.go:20:6-20:18 function "useEmbedding" coverage=complete scope=indexed_candidates reasons=[] affected=[] count=1 prov={"backend":"native","confidence":"high","resolution":"exact"}
 refs embedding.go:21:2-21:3 variable "o" -> ok embedding.go:21:2-21:3 variable "o" coverage=complete scope=indexed_candidates reasons=[] affected=[] count=4 prov={"backend":"native","confidence":"high","resolution":"exact"}
 refs embedding.go:3:6-3:19 type "EmbeddedInner" -> ok embedding.go:3:6-3:19 type "EmbeddedInner" coverage=complete scope=indexed_candidates reasons=[] affected=[] count=5 prov={"backend":"native","confidence":"high","resolution":"exact"}
-refs embedding.go:4:2-4:6 variable "Name" -> ok embedding.go:4:2-4:6 variable "Name" coverage=complete scope=indexed_candidates reasons=[] affected=[] count=4 prov={"backend":"native","confidence":"high","resolution":"exact"}
+refs embedding.go:4:2-4:6 variable "Name" -> ok embedding.go:4:2-4:6 variable "Name" coverage=partial scope=indexed_candidates reasons=["strategy_unavailable"] affected=["embedding.go"] count=4 prov={"backend":"native","confidence":"high","resolution":"exact"}
 refs embedding.go:7:24-7:31 function "GetName" -> ok embedding.go:7:24-7:31 function "GetName" coverage=complete scope=indexed_candidates reasons=[] affected=[] count=2 prov={"backend":"native","confidence":"high","resolution":"exact"}
 refs embedding.go:7:7-7:8 variable "i" -> ok embedding.go:7:7-7:8 variable "i" coverage=complete scope=indexed_candidates reasons=[] affected=[] count=1 prov={"backend":"native","confidence":"high","resolution":"exact"}
 refs helpers.go:3:6-3:23 function "HelperFromHelpers" -> ok helpers.go:3:6-3:23 function "HelperFromHelpers" coverage=complete scope=indexed_candidates reasons=[] affected=[] count=5 prov={"backend":"native","confidence":"high","resolution":"exact"}
 refs helpers.go:7:6-7:19 function "AnotherHelper" -> ok helpers.go:7:6-7:19 function "AnotherHelper" coverage=complete scope=indexed_candidates reasons=[] affected=[] count=2 prov={"backend":"native","confidence":"high","resolution":"exact"}
 refs interfaces.go:5:6-5:17 type "ValueReader" -> ok interfaces.go:5:6-5:17 type "ValueReader" coverage=complete scope=indexed_candidates reasons=[] affected=[] count=2 prov={"backend":"native","confidence":"high","resolution":"exact"}
+refs interfaces.go:6:3-6:11 function "GetValue" -> ok interfaces.go:6:3-6:11 function "GetValue" coverage=partial scope=indexed_candidates reasons=["strategy_unavailable"] affected=["dot-imports.go","interfaces.go","main.go"] count=1 prov={"backend":"native","confidence":"high","resolution":"exact"}
 refs interfaces.go:9:21-9:26 variable "input" -> ok interfaces.go:9:21-9:26 variable "input" coverage=complete scope=indexed_candidates reasons=[] affected=[] count=2 prov={"backend":"native","confidence":"high","resolution":"exact"}
 refs interfaces.go:9:6-9:20 function "useValueReader" -> ok interfaces.go:9:6-9:20 function "useValueReader" coverage=complete scope=indexed_candidates reasons=[] affected=[] count=1 prov={"backend":"native","confidence":"high","resolution":"exact"}
 refs main.go:10:3-10:4 variable "u" -> ok main.go:10:3-10:4 variable "u" coverage=complete scope=indexed_candidates reasons=[] affected=[] count=2 prov={"backend":"native","confidence":"high","resolution":"exact"}
@@ -390,7 +394,7 @@ refs range-variables.go:4:2-4:7 variable "total" -> ok range-variables.go:4:2-4:
 refs range-variables.go:5:6-5:7 variable "i" -> ok range-variables.go:5:6-5:7 variable "i" coverage=complete scope=indexed_candidates reasons=[] affected=[] count=2 prov={"backend":"native","confidence":"high","resolution":"exact"}
 refs range-variables.go:5:9-5:10 variable "v" -> ok range-variables.go:5:9-5:10 variable "v" coverage=complete scope=indexed_candidates reasons=[] affected=[] count=2 prov={"backend":"native","confidence":"high","resolution":"exact"}
 refs range-variables.go:8:9-8:10 variable "v" -> ok range-variables.go:8:9-8:10 variable "v" coverage=complete scope=indexed_candidates reasons=[] affected=[] count=2 prov={"backend":"native","confidence":"high","resolution":"exact"}
-refs utils.go:10:3-10:8 variable "value" -> ok utils.go:10:3-10:8 variable "value" coverage=complete scope=indexed_candidates reasons=[] affected=[] count=3 prov={"backend":"native","confidence":"high","resolution":"exact"}
+refs utils.go:10:3-10:8 variable "value" -> ok utils.go:10:3-10:8 variable "value" coverage=partial scope=indexed_candidates reasons=["strategy_unavailable"] affected=["utils.go"] count=3 prov={"backend":"native","confidence":"high","resolution":"exact"}
 refs utils.go:13:22-13:27 variable "value" -> ok utils.go:13:22-13:27 variable "value" coverage=complete scope=indexed_candidates reasons=[] affected=[] count=3 prov={"backend":"native","confidence":"high","resolution":"exact"}
 refs utils.go:13:6-13:21 function "NewUtilityClass" -> ok utils.go:13:6-13:21 function "NewUtilityClass" coverage=complete scope=indexed_candidates reasons=[] affected=[] count=3 prov={"backend":"native","confidence":"high","resolution":"exact"}
 refs utils.go:17:24-17:32 function "GetValue" -> ok utils.go:17:24-17:32 function "GetValue" coverage=partial scope=indexed_candidates reasons=["strategy_unavailable"] affected=["dot-imports.go","main.go"] count=3 prov={"backend":"native","confidence":"high","resolution":"exact"}

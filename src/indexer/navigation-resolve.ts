@@ -284,7 +284,7 @@ function resolveImplicitUnitExport(
   namespace: ResolveExportOptions["cNamespace"],
   useIndex?: number,
   qualification?: string,
-): SymbolDef | null {
+): SymbolDef | "ambiguous" | null {
   // Only the implicit compilation-unit languages have bare-name unit visibility. C and C++
   // keep their include-scope tag precedence and PHP its case-folded namespaces; the unit
   // lookup must not preempt those established fallbacks.
@@ -322,6 +322,8 @@ function resolveImplicitUnitExport(
     }
   }
   const unique = namespaceLookup?.coalesce(index, matches) ?? matches;
+  // A Go import picks a representative file for a package, not a build-tag variant of the type.
+  if (imports.rejectAmbiguousUnitTypes && unique.length > 1 && unique.some(declaresMemberKind)) return "ambiguous";
   return unique.length === 1 ? (unique[0] ?? null) : null;
 }
 
@@ -581,6 +583,7 @@ export function resolveExport(
       referenceIndex,
       qualification,
     );
+    if (implicitUnitExport === "ambiguous") return remember(implicitUnitExport);
     if (implicitUnitExport) {
       const result: ResolvedExport = { kind: "resolved", def: implicitUnitExport };
       return remember(result);

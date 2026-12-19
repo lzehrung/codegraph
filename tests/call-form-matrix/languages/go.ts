@@ -290,5 +290,26 @@ export const goCells: MatrixCell[] = [
     decoyKind: "callable",
     edge: { label: "calls", fromFile: "scope.go", fromName: "nested" },
   },
+  {
+    id: "go/typed-interface-receiver",
+    language: "go",
+    callForm: "typed-local-receiver",
+    files: {
+      "iface.go": "package main\ntype Runner interface {\n    Run() int\n}\n",
+      "widget.go": "package main\ntype Widget struct{}\nfunc (Widget) Run() int { return 1 }\n",
+      "use.go": [
+        "package main",
+        "func read(r Runner) int { return r.Run() }",
+        "func unproven(makeWidget func() Widget) int { return makeWidget().Run() }",
+        "",
+      ].join("\n"),
+    },
+    use: { file: "use.go", line: 2, token: "Run", occurrence: 2 },
+    expected: { file: "iface.go", line: 3, token: "Run" },
+    decoy: { file: "widget.go", line: 3, token: "Run" },
+    decoyKind: "callable",
+    edge: { label: "calls", fromFile: "use.go", fromName: "read" },
+    partialCoverageReason: "strategy_unavailable",
+  },
   typeParameterReceiverCell("go"),
 ];

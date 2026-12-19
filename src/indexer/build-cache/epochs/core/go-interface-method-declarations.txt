@@ -1,0 +1,1 @@
+Index Go interface method declarations and keep their ownership separate from concrete methods.

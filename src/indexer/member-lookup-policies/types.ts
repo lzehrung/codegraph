@@ -669,6 +669,13 @@ export type MemberLookupPolicy = {
   ): boolean;
   /** Whether the lookup's `reason` for an unplaced `node` leaves a reference possible. */
   unprovenReference?(node: SyntaxNodeLike, reason: string | undefined, definitionName: SyntaxNodeLike): boolean;
+  /** For a syntax-only receiver member, bound the receiver scan and identify sites that still lack receiver proof. */
+  syntaxOnlyReceiverReferences?(definitionName: SyntaxNodeLike):
+    | {
+        candidateFileKeys(index: ProjectIndex, definition: SymbolDef, support: LanguageSupport): ReadonlySet<string>;
+        unprovenUse: (node: SyntaxNodeLike) => boolean;
+      }
+    | undefined;
   /** An unproven reference family can only make the definition's own reference coverage partial. */
   referenceFamilyUnproven?(definitionNameNode: SyntaxNodeLike): boolean;
   /** Apply receiver exclusions before retaining an unresolved member reference marked by this policy. */

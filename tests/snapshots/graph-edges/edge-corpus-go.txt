@@ -38,3 +38,4 @@ symbol resolution/widget/methods.go::useInsidePackage@28:6 -[instantiates]-> res
 symbol resolution/widget/methods.go::useInsidePackage@28:6 -[instantiates]-> resolution/widget/types.go::Outer@15:6 site=31:11
 symbol resolution/widget/methods.go::whisper@24:18 -[member_of]-> resolution/widget/types.go::Counter@4:6
 symbol resolution/widget/types.go::Outer@15:6 -[implements]-> resolution/widget/types.go::Inner@10:6 site=16:2
+symbol resolution/widget/types.go::Run@22:2 -[member_of]-> resolution/widget/types.go::Runner@21:6

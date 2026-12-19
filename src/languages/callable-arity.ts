@@ -96,6 +96,7 @@ export const CALLABLE_DECLARATION_NODE_TYPES: Record<string, true> = {
   method: true,
   method_declaration: true,
   method_definition: true,
+  method_elem: true,
   protocol_function_declaration: true,
   singleton_method: true,
   variable_declarator: true,

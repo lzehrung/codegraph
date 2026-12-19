@@ -1077,6 +1077,7 @@ export async function collectVerifiedNamedNodeReferences(
     );
     return uncertaintyRelevant;
   };
+  const unprovenReferenceSyntax = policy.syntaxOnlyReceiverReferences?.(expectedNameNode)?.unprovenUse;
   let complete = true;
   let unresolved = false;
   for (const { range, node } of matched) {
@@ -1158,6 +1159,10 @@ export async function collectVerifiedNamedNodeReferences(
         }
         continue;
       }
+    }
+    if (unprovenReferenceSyntax?.(node)) {
+      unresolved = true;
+      onReceiverProofUnavailable?.(fileId);
     }
     // A qualified constant read resolves at its last segment, the name PHP's namespace order decides.
     const probe = (probesQualifiedConstants ? phpQualifiedConstantProbe(node) : null) ?? range.start;

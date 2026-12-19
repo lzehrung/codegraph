@@ -102,6 +102,8 @@ export type ImportNameRules = Readonly<{
     coalesce: (index: ProjectIndex, candidates: SymbolDef[]) => SymbolDef[];
   }>;
   includedAmbiguity?: "continue";
+  /** A representative package file cannot select one of several type declarations in that package. */
+  rejectAmbiguousUnitTypes?: true;
   selectOverload?: (candidates: readonly SymbolDef[], argumentCount: number) => SymbolDef | null;
   exportStars?: "last-wins";
   starExpansion?: StarExpansionRules;

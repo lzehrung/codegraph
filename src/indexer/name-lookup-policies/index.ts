@@ -16,6 +16,8 @@ import { okGoToResult } from "../navigation-provenance.js";
 import { resolveImported } from "../navigation-resolve.js";
 import { rustGenericReturnTypeParameter, scopeNodesFor } from "../scope-nodes.js";
 import {
+  goAnonymousFieldUnprovenAtKey,
+  goAnonymousStructFieldOwner,
   goQualifierSyntax,
   goSelectorQualifier,
   isGoFunctionTypeParameterName,
@@ -134,8 +136,23 @@ const rustLookupPolicy: NameLookupPolicy = {
 
 /** Go package aliases yield to locals, but neither an alias nor a selector suffix reads a bare package name. */
 const goLookupPolicy: NameLookupPolicy = {
-  beforeLexical({ node, parsed, scopeIndex }) {
-    // No lexical lookup here: navigation can still return the declaration at this exact position.
+  beforeLexical({ index, file, node, parsed, scopeIndex }, lookupName) {
+    // These names declare themselves, not a same-named local or package member.
+    if (parsed.sup.isDeclarationSpelling?.(node)) {
+      if (goAnonymousStructFieldOwner(node)) {
+        // Unlike an indexed field, an anonymous struct's field has only a scope binding at its declaration.
+        const bindings = scopeIndex.bindings.get(parsed.sup.normalizeIdentifier(lookupName));
+        const own = bindings?.find((binding) => binding.def?.start.index === node.startIndex);
+        if (own?.def) {
+          return okGoToResult(
+            index,
+            { file, localName: own.name, kind: SymbolKind.Variable, range: own.def },
+            { resolution: "exact", confidence: "high" },
+          );
+        }
+      }
+      return null;
+    }
     if (isGoFunctionTypeParameterName(node)) return null;
     const qualifier = goSelectorQualifier(node);
     if (!qualifier) return undefined;
@@ -154,6 +171,12 @@ const goLookupPolicy: NameLookupPolicy = {
       return { status: "not_found", reason: UNPLACED_NAME_REASON };
     }
     if (use.node.type === "package_identifier" && binding?.kind !== "namespace") {
+      return { status: "not_found", reason: UNPLACED_NAME_REASON };
+    }
+  },
+  onLocal({ use: { node }, closestBinding }) {
+    const declaration = closestBinding?.node;
+    if (declaration && goAnonymousFieldUnprovenAtKey(declaration, node)) {
       return { status: "not_found", reason: UNPLACED_NAME_REASON };
     }
   },

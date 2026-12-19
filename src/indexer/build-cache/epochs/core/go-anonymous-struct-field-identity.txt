@@ -1,0 +1,1 @@
+Restore exact Go anonymous struct field declarations and leave unrelated literal keys unbound.

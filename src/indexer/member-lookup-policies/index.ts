@@ -12,7 +12,13 @@ import { javaImplicitReceiverRules, javaMemberUseSyntax } from "./java-receiver.
 import { kotlinReceiverHooks } from "./kotlin-receiver.js";
 import { cppQualifiedOwner } from "./cpp-receiver.js";
 import { goReceiverSyntax } from "./go-receiver.js";
-import { goUnreadableReceiverPackage, selectGoReceiverMember } from "./go-owner.js";
+import {
+  goFieldReferenceSyntax,
+  goInterfaceRenameCompanions,
+  goInterfaceRenameLinkageUnproven,
+  goUnreadableReceiverPackage,
+  selectGoReceiverMember,
+} from "./go-owner.js";
 import { jvmCrossFileMemberHidden, jvmQualifiedOwner } from "./jvm-owner.js";
 import { javascriptOwnerResolution, typescriptOwnerResolution } from "./typescript-owner.js";
 import { pythonQualifiedOwner } from "./python-owner.js";
@@ -75,6 +81,11 @@ export const MEMBER_LOOKUP_POLICIES: Readonly<Record<string, MemberLookupPolicy>
       receiverMembers: selectGoReceiverMember,
       unreadableReceiverPackage: goUnreadableReceiverPackage,
     },
+    // We do not follow implicit satisfaction or unproven embedded interface methods.
+    referenceFamilyUnproven: (name) => name.parent?.type === "method_elem",
+    syntaxOnlyReceiverReferences: goFieldReferenceSyntax,
+    renameLinkageUnproven: goInterfaceRenameLinkageUnproven,
+    renameCompanions: goInterfaceRenameCompanions,
     graph: graphRulesFor("go"),
   },
   js: { separateMemberScopes: true, ownerResolution: javascriptOwnerResolution },

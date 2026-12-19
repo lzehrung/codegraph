@@ -93,6 +93,7 @@ export function collectDetailedDeclarations(
     "generator_function_declaration",
     "function_definition",
     "method_declaration",
+    "method_elem",
     "method_definition",
     "method_signature",
     "abstract_method_signature",
