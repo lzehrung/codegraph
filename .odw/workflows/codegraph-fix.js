@@ -226,6 +226,8 @@ async function review() {
     "cacheDir",
     "cacheMaxBytes",
     "snapshotJobs",
+    "heavyLock",
+    "priorSnapshots",
     "acceptedCosts",
     "extraCorpusSampleSize",
     "extraCorpusSeed",
