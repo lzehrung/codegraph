@@ -1059,8 +1059,10 @@ describe("a file that a caller named and discovery did not list", () => {
 });
 
 describe("the check for indexed files that left the listing", () => {
+  // A full scan still exceeds the 20-lookup budget without hundreds of fixture writes.
+  const TRACKED_FILES = 32;
   const FILES: Record<string, string> = {};
-  for (let index = 0; index < 300; index += 1)
+  for (let index = 0; index < TRACKED_FILES; index += 1)
     FILES[`src/file${index}.ts`] = `export const value${index} = ${index};\n`;
 
   /** The calls to `fileIdentityKey` that functions named `caller...` make while `run` runs, and what `run` returns. */
@@ -1096,7 +1098,7 @@ describe("the check for indexed files that left the listing", () => {
     );
 
     expect(relative(root, plan?.files)).toContain("scratch.ts");
-    // One lookup of the file, never one per Git candidate (301).
+    // One lookup of the file, never one per Git candidate.
     expect(calls).toBeLessThan(20);
   });
 
@@ -1313,7 +1315,7 @@ describe("the check for indexed files that left the listing", () => {
     class RecordingSet<T> extends RealSet<T> {
       constructor(values?: Iterable<T> | null) {
         super(values);
-        if (Array.isArray(values) && values.length >= 300) sources.push(values);
+        if (Array.isArray(values) && values.length >= TRACKED_FILES) sources.push(values);
       }
     }
     vi.stubGlobal("Set", RecordingSet);

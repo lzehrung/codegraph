@@ -22,6 +22,10 @@ import { reportClearStale, reportLock, runCommand, withHeavyLock } from "./merge
 const MAIN = "origin/main";
 const VITEST = "node_modules/vitest/vitest.mjs";
 const MATRIX_REPORT = ".vitest/fixture-matrix-report.json";
+const CALL_FORM_DOC = "docs/coverage/call-forms.md";
+const GRAPH_SNAPSHOTS = "tests/snapshots/graph-edges";
+const GENERATED_PATHS = [...FIXTURE_DOCS, CALL_FORM_DOC, GRAPH_SNAPSHOTS];
+const REGENERATED_CHECKS = new Set(["bench:fixtures:check", "graph:snapshot:check"]);
 const HISTORY_ATTEMPTS = 3;
 
 function output(result) {
@@ -45,7 +49,8 @@ function dryRunPlan(options) {
       ? [`Under the heavy lock, run ${FIXTURE_CHECKS.join(", ")}.`]
       : [
           "Under the heavy lock, format changed files and docs, build, regenerate the fixture matrix, call-form docs and graph snapshots, and amend the commit.",
-          `Run npm run check:pr once on that head under the heavy lock (includes ${FIXTURE_CHECKS.join(", ")}).`,
+          "Run the PR gate under the heavy lock: static checks, affected tests, fixture cleanliness and answer snapshots.",
+          "Reuse the build, fixture matrix and graph snapshots only for the verified regenerated head.",
         ]),
     "Require a clean worktree; release the heavy lock; push the verified SHA with its explicit lease.",
     "Create or update the PR with the supplied title and body; mark an existing draft ready.",
@@ -171,30 +176,60 @@ export async function mergePr(options, { signal, run = runCommand, notify = cons
       "docs",
       ...changed,
     ]);
+    await git("restore", "--worktree", "--", COVERAGE_DOC);
+    await git("add", "-u");
+    const builtTree = (await git("write-tree")).trim();
     await loggedStep("build", "npm", ["run", "build"]);
     for (let attempt = 0; attempt < 2; attempt += 1) {
       clearMatrixReport();
       const result = await logged("bench:fixtures", "npm", ["run", "bench:fixtures"]);
       if (result.status === 0) {
         const matrix = JSON.parse(fs.readFileSync(path.join(worktree, FIXTURE_DOCS[0]), "utf8"));
-        if (matrix.numTotalTests > 0 && matrix.numFailedTests === 0 && matrix.unattributed.failed === 0) break;
+        const report = JSON.parse(fs.readFileSync(path.join(worktree, MATRIX_REPORT), "utf8"));
+        if (
+          report.success &&
+          matrix.numTotalTests > 0 &&
+          matrix.numFailedTests === 0 &&
+          matrix.unattributed.failed === 0
+        )
+          break;
         if (attempt === 1) throw new Error(`Fixture matrix has failing or missing tests (${result.file}).`);
       } else if (attempt === 1) {
         throw logError("bench:fixtures", result);
       }
     }
+    await git("add", "-A", "--", ...FIXTURE_DOCS);
     await loggedStep("call-forms", "node", [VITEST, "run", "tests/call-form-matrix.report.test.ts", "--maxWorkers=1"], {
       UPDATE_CALL_FORM_REPORT: "1",
     });
+    await git("add", "-A", "--", CALL_FORM_DOC);
     await loggedStep("graph:snapshot", "npm", ["run", "graph:snapshot"]);
+    await git("add", "-A", "--", GRAPH_SNAPSHOTS);
     await git("restore", "--worktree", "--", COVERAGE_DOC);
-    await git("add", "-A", "--", "tests/snapshots", "docs");
-    if (!(await diffQuiet("HEAD"))) await git("commit", "--quiet", "--all", "--amend", "--no-edit");
+
+    // The generators may change their outputs, but not the formatted inputs used by the build.
+    if (!(await diffQuiet(builtTree, "--", ".", ...GENERATED_PATHS.map((file) => `:(exclude)${file}`)))) {
+      throw new Error("Build inputs changed during regeneration.");
+    }
+    const generatedTree = (await git("write-tree")).trim();
+    if (!(await diffQuiet("--cached", "HEAD"))) await git("commit", "--quiet", "--amend", "--no-edit");
+    const head = await currentHead();
+    if ((await git("rev-parse", `${head}^{tree}`)).trim() !== generatedTree) {
+      throw new Error("Committed tree differs from the regenerated output.");
+    }
     await requireClean();
+    return head;
   }
 
-  async function fixtureChecks() {
+  async function canReuseRegeneration(head) {
+    if (!head || head !== (await currentHead())) return false;
+    await requireClean();
+    return true;
+  }
+
+  async function fixtureChecks(generatedHead) {
     for (const name of FIXTURE_CHECKS) {
+      if (REGENERATED_CHECKS.has(name) && (await canReuseRegeneration(generatedHead))) continue;
       if (name === "bench:fixtures:check") clearMatrixReport();
       let result = await logged(name, "npm", ["run", name]);
       if (result.status !== 0 && name === "bench:fixtures:check") {
@@ -203,29 +238,31 @@ export async function mergePr(options, { signal, run = runCommand, notify = cons
       }
       if (result.status !== 0) throw logError(name, result);
     }
-    await git("restore", "--worktree", "--", ...FIXTURE_DOCS, COVERAGE_DOC);
+    await git("restore", "--worktree", "--", COVERAGE_DOC);
   }
 
-  async function gate() {
-    clearMatrixReport();
-    const result = await logged("check:pr", "npm", ["run", "check:pr"]);
+  async function gate(generatedHead) {
+    await loggedStep("check:static", "npm", ["run", "check:static"]);
+    if (!(await canReuseRegeneration(generatedHead))) await loggedStep("build", "npm", ["run", "build"]);
+    const result = await logged("test:affected", "npm", ["run", "test:affected"]);
     await git("restore", "--worktree", "--", COVERAGE_DOC);
-    if (result.status === 0) return;
-    const failures = gateFailures(fs.readFileSync(result.file, "utf8"), worktree);
-    if (!failures) throw logError("check:pr", result);
-    for (const [file, problems] of failures) {
-      if (acceptedFailure(file, problems, options.accepted)) {
-        notify(`Accepted environment failure: ${file} (${problems.map(({ test }) => test).join(", ")})`);
-      } else {
-        await loggedStep(
-          "isolated-test",
-          "node",
-          [VITEST, "run", file, "--maxWorkers=2"],
-          nativeRequiredSuites.includes(file) ? nativeRequiredEnv : {},
-        );
+    if (result.status !== 0) {
+      const failures = gateFailures(fs.readFileSync(result.file, "utf8"), worktree);
+      if (!failures) throw logError("test:affected", result);
+      for (const [file, problems] of failures) {
+        if (acceptedFailure(file, problems, options.accepted)) {
+          notify(`Accepted environment failure: ${file} (${problems.map(({ test }) => test).join(", ")})`);
+        } else {
+          await loggedStep(
+            "isolated-test",
+            "node",
+            [VITEST, "run", file, "--maxWorkers=2"],
+            nativeRequiredSuites.includes(file) ? nativeRequiredEnv : {},
+          );
+        }
       }
     }
-    await fixtureChecks();
+    await fixtureChecks(generatedHead);
   }
 
   async function findOrUpdatePr(number) {
@@ -378,10 +415,10 @@ export async function mergePr(options, { signal, run = runCommand, notify = cons
           : createHash("sha256").update(fs.realpathSync(worktree)).digest("hex");
         env.CARGO_TARGET_DIR = path.join(options.cargoDir, cargoKey);
         env.CARGO_BUILD_JOBS = "4";
-        if (!finish) await regenerate();
-        const checkedHead = await currentHead();
+        const generatedHead = finish ? undefined : await regenerate();
+        const checkedHead = generatedHead ?? (await currentHead());
         if (finish) await fixtureChecks();
-        else await gate();
+        else await gate(generatedHead);
         await requireClean();
         if (checkedHead !== (await currentHead())) throw new Error("The checked head changed during verification.");
         return checkedHead;

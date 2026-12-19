@@ -4,7 +4,13 @@ import os from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { afterEach, describe, expect, it } from "vitest";
-import { FIXTURE_DOCS, classifyConflict, parseHeavyArgs, parseMergeArgs } from "../scripts/maintainer/merge-pr-lib.mjs";
+import {
+  FIXTURE_CHECKS,
+  FIXTURE_DOCS,
+  classifyConflict,
+  parseHeavyArgs,
+  parseMergeArgs,
+} from "../scripts/maintainer/merge-pr-lib.mjs";
 import { clearStaleLock, inspectLock, withHeavyLock } from "../scripts/maintainer/merge-pr-runtime.mjs";
 import { runHeavy } from "../scripts/maintainer/heavy-lock.mjs";
 import { mergePr } from "../scripts/maintainer/merge-pr.mjs";
@@ -71,9 +77,15 @@ type FakeState = {
   finishBaseMoved?: boolean;
   fragment?: string;
   matrixFailed?: boolean;
+  matrixSuiteFailed?: boolean;
+  committedTreeChanged?: boolean;
+  inputsChanged?: boolean;
+  staticFails?: boolean;
   gateLog?: string;
   isolatedFails?: boolean;
   dirty?: "initial" | "gate";
+  changedFixtureDuringAnswers?: boolean;
+  changedDuringStatic?: boolean;
   changedDuringGate?: boolean;
   pushRejected?: boolean;
   checks?: Check[];
@@ -94,7 +106,9 @@ function fixture(state: FakeState = {}, ...flags: string[]) {
   let head = original;
   let remote = priorRemote;
   let amended = false;
+  let treeWrites = 0;
   let dirty = state.dirty === "initial";
+  let changedFixtureDoc = false;
   let merged = false;
   let pushes = 0;
   let gated = 0;
@@ -116,8 +130,11 @@ function fixture(state: FakeState = {}, ...flags: string[]) {
       case "rev-parse": {
         if (args[1] === "--show-prefix") return result();
         if (args[1] === "--git-path") return result(args[2]);
+        if (args[1].endsWith("^{tree}")) return result(state.committedTreeChanged ? original : generated);
         return result(args[1] === "HEAD" ? head : main);
       }
+      case "write-tree":
+        return result(++treeWrites % 2 ? rebased : generated);
       case "check-ref-format":
       case "fetch":
       case "reset":
@@ -127,6 +144,7 @@ function fixture(state: FakeState = {}, ...flags: string[]) {
       case "symbolic-ref":
         return result(`refs/heads/${branch}\n`);
       case "status":
+        if (changedFixtureDoc) return result(` M ${FIXTURE_DOCS[0]}\0`);
         return result(dirty ? " M unrelated.txt\0" : "");
       case "ls-remote":
         return result(`${remote}\trefs/heads/${branch}\n`);
@@ -142,6 +160,7 @@ function fixture(state: FakeState = {}, ...flags: string[]) {
         if (args.includes("--diff-filter=U")) return result(pendingConflicts.join("\0"));
         if (args.includes("--name-only")) return result("src/feature.ts\0");
         if (args.includes("packages/codegraph-native")) return result();
+        if (args.some((arg) => arg.startsWith(":(exclude)"))) return result("", state.inputsChanged ? 1 : 0);
         return result("", 1);
       case "rebase":
         if (!args.includes("--continue")) {
@@ -160,6 +179,7 @@ function fixture(state: FakeState = {}, ...flags: string[]) {
           mainCopied = args.slice(args.indexOf("--") + 1);
           pendingConflicts = pendingConflicts.filter((name) => !mainCopied.includes(name));
         }
+        if (args.includes("--worktree") && args.includes(FIXTURE_DOCS[0])) changedFixtureDoc = false;
         return result();
       case "push": {
         const destination = `refs/heads/${branch}`;
@@ -240,8 +260,19 @@ function fixture(state: FakeState = {}, ...flags: string[]) {
         unattributed: { failed: 0 },
       };
       fs.writeFileSync(file, JSON.stringify(matrix));
+      const report = path.join(root, ".vitest", "fixture-matrix-report.json");
+      fs.mkdirSync(path.dirname(report), { recursive: true });
+      fs.writeFileSync(report, JSON.stringify({ success: !state.matrixSuiteFailed }));
     }
-    if (args[1] === "check:pr") {
+    if (args[1] === "check:static") {
+      if (state.changedDuringStatic) head = original;
+      if (state.staticFails) {
+        if (!runOptions.log) throw new Error("Expected static check log path");
+        fs.writeFileSync(runOptions.log, "error TS2307\n");
+        return result("", 1);
+      }
+    }
+    if (args[1] === "test:affected") {
       gated += 1;
       expect(inspectLock(options.lock)).toMatchObject({ state: "held", holder: { pid: process.pid } });
       if (state.dirty === "gate") dirty = true;
@@ -252,6 +283,7 @@ function fixture(state: FakeState = {}, ...flags: string[]) {
         return result("", 1);
       }
     }
+    if (args[1] === "answers:snapshot:check" && state.changedFixtureDuringAnswers) changedFixtureDoc = true;
     if (args[2] === "tests/example.test.ts" && state.isolatedFails) {
       if (!runOptions.log) throw new Error("Expected isolated test log path");
       fs.writeFileSync(runOptions.log, "Error: missing local prerequisite\n");
@@ -329,6 +361,13 @@ describe("maintainer merge guards", () => {
     expect(run.mainCopied).toEqual([FIXTURE_DOCS[1]]);
     expect(run.amended).toBe(true);
     expect(run.gated).toBe(1);
+    expect(run.count("npm run build")).toBe(1);
+    expect(run.count("npm run bench:fixtures")).toBe(1);
+    expect(run.count("npm run bench:fixtures:check")).toBe(0);
+    expect(run.count("npm run graph:snapshot")).toBe(1);
+    expect(run.count("npm run graph:snapshot:check")).toBe(0);
+    expect(run.count("npm run fixtures:check-clean")).toBe(1);
+    expect(run.count("npm run answers:snapshot:check")).toBe(1);
     expect(run.uploads).toEqual([generated]);
     expect(run.merged).toBe(true);
     expect(run.count("gh pr ready 7")).toBe(1);
@@ -346,13 +385,16 @@ describe("maintainer merge guards", () => {
     },
   );
 
-  it("retries but never commits a fixture matrix with failed suites", async () => {
-    const run = fixture({ matrixFailed: true });
-    await expect(run.execute()).rejects.toThrow(/matrix has failing/i);
-    expect(run.count("npm run bench:fixtures")).toBe(2);
-    expect(run.amended).toBe(false);
-    expect(run.uploads).toEqual([]);
-  });
+  it.each([{ matrixFailed: true }, { matrixSuiteFailed: true }])(
+    "retries but never commits a fixture matrix with failed tests or suites: %j",
+    async (state) => {
+      const run = fixture(state);
+      await expect(run.execute()).rejects.toThrow(/matrix has failing/i);
+      expect(run.count("npm run bench:fixtures")).toBe(2);
+      expect(run.amended).toBe(false);
+      expect(run.uploads).toEqual([]);
+    },
+  );
 
   it("requires a change record even if the branch checker exits zero with a skip notice", async () => {
     const run = fixture({ fragment: "::notice::Skipping change records on a release commit.\n" });
@@ -361,10 +403,34 @@ describe("maintainer merge guards", () => {
     expect(run.uploads).toEqual([]);
   });
 
-  it("does not publish after a failed non-test gate step", async () => {
-    const run = fixture({ gateLog: "> @lzehrung/codegraph@3.8.0 build\nerror TS2307\n" });
-    await expect(run.execute()).rejects.toThrow(/check:pr failed/);
-    expect(run.gated).toBe(1);
+  it("does not reach tests or publish after a failed static check", async () => {
+    const run = fixture({ staticFails: true });
+    await expect(run.execute()).rejects.toThrow(/check:static failed/);
+    expect(run.gated).toBe(0);
+    expect(run.uploads).toEqual([]);
+  });
+
+  it.each([
+    { state: { committedTreeChanged: true }, error: /committed tree differs from the regenerated output/i },
+    { state: { inputsChanged: true }, error: /build inputs changed during regeneration/i },
+  ])("refuses to reuse regeneration when $error", async ({ state, error }) => {
+    const run = fixture(state);
+    await expect(run.execute()).rejects.toThrow(error);
+    expect(run.gated).toBe(0);
+    expect(run.uploads).toEqual([]);
+  });
+
+  it("rejects generated fixture drift instead of restoring it after checks", async () => {
+    const run = fixture({ changedFixtureDuringAnswers: true });
+    await expect(run.execute()).rejects.toThrow(/dirty/);
+    expect(run.uploads).toEqual([]);
+  });
+
+  it("does not reuse a build or fixture results when a static check moves HEAD", async () => {
+    const run = fixture({ changedDuringStatic: true });
+    await expect(run.execute()).rejects.toThrow(/head changed during verification/);
+    expect(run.count("npm run build")).toBe(2);
+    for (const step of FIXTURE_CHECKS) expect(run.count(`npm run ${step}`)).toBe(1);
     expect(run.uploads).toEqual([]);
   });
 
@@ -399,7 +465,7 @@ describe("maintainer merge guards", () => {
     expect(transient.merged).toBe(true);
     const gateError = "--- Unhandled Errors ---\nError: production build unavailable\n";
     const unhandled = fixture({ gateLog: gatePrefix + gateFailure + gateError + gateSummary });
-    await expect(unhandled.execute()).rejects.toThrow(/check:pr failed/);
+    await expect(unhandled.execute()).rejects.toThrow(/test:affected failed/);
     expect(unhandled.uploads).toEqual([]);
   });
 
@@ -493,7 +559,7 @@ describe("maintainer merge guards", () => {
     await run.execute();
     expect(run.uploads).toEqual([original]);
     expect(run.gated).toBe(0);
-    expect(run.count("npm run answers:snapshot:check")).toBe(1);
+    for (const step of FIXTURE_CHECKS) expect(run.count(`npm run ${step}`)).toBe(1);
     expect(run.merged).toBe(true);
     const moved = fixture({ finishBaseMoved: true }, "--finish");
     await expect(moved.execute()).rejects.toThrow(/current origin\/main/);

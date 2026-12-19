@@ -41,7 +41,7 @@ import {
   detailedEdges,
   moveFile,
   probeAnswers,
-  referenceSummary,
+  requestAt,
   snapshotOf,
   warmBuildsWith,
   warmMatchingCold,
@@ -136,6 +136,7 @@ type Fixture = {
   steps: readonly Step[];
   /** Each listing also checks a disk update that reopens the cache database before every build. */
   reopensDatabase?: true;
+  gitTrackedTimeout?: number;
 };
 
 function composer(prefix: string, directory: string): string {
@@ -259,6 +260,8 @@ const FIXTURES: readonly Fixture[] = [
     },
     seeded: ["sibling", "own", "queue"],
     reopensDatabase: true,
+    // Ten paired builds in a Git repository can exceed 30 s on a loaded Windows runner.
+    gitTrackedTimeout: 120_000,
     steps: [
       {
         name: "point the root psr-4 prefix at a missing directory",
@@ -627,24 +630,24 @@ function observed(warm: WarmBuild, root: string, extracted: Set<string>): WarmBu
   };
 }
 
-/** Whether a reference to the declaration of `use` sits on the line of its use, equal in the warm and cold index. */
+/** Compare coverage and every reference line with one query per index, then check for the use's line. */
 async function referencesUseLine(checked: CheckedBuild, root: string, use: Use): Promise<boolean> {
-  const lines = (await fsp.readFile(path.join(root, use.declarationSite.file), "utf8")).split("\n");
-  const request = {
-    file: path.join(root, use.declarationSite.file),
-    line: use.declarationSite.line,
-    column: columnOf(lines, use.declarationSite.line, use.declarationSite.token),
-  };
-  const lineOf = async (index: ProjectIndex): Promise<string[]> => {
+  const request = await requestAt(root, use.declarationSite);
+  const collect = async (index: ProjectIndex) => {
     const result = await findReferences(index, request);
-    if (result.status !== "ok") return [];
-    return result.references.map(
-      (reference) => `${normalizePath(path.relative(root, reference.file))}:${reference.range.start.line}`,
-    );
+    if (result.status !== "ok") return undefined;
+    return {
+      coverage: result.referenceCoverage.state,
+      lines: result.references.map(
+        (reference) => `${normalizePath(path.relative(root, reference.file))}:${reference.range.start.line}`,
+      ),
+    };
   };
-  const warm = await lineOf(checked.index);
-  expect(warm, `references of ${use.declaration}`).toEqual(await lineOf(checked.cold));
-  return warm.includes(`${use.site.file}:${use.site.line}`);
+  const warm = await collect(checked.index);
+  const cold = await collect(checked.cold);
+  expect(warm?.coverage, `reference coverage of ${use.declaration}`).toBe(cold?.coverage);
+  expect(warm?.lines, `references of ${use.declaration}`).toEqual(cold?.lines);
+  return warm?.lines.includes(`${use.site.file}:${use.site.line}`) ?? false;
 }
 
 /** Every use resolves as a cold build resolves it, to its declaration exactly when the step lists it. */
@@ -655,7 +658,6 @@ async function expectUses(warm: WarmBuild, root: string, fixture: Fixture, step:
     const resolved = step.resolved.includes(name);
     const definition = await definitionLocation(checked, root, use.site);
     expect(definition, `${step.name}: go-to-definition of ${name}`).toBe(resolved ? use.declaration : undefined);
-    await referenceSummary(checked, root, use.declarationSite);
     expect(await referencesUseLine(checked, root, use), `${step.name}: references of ${name}`).toBe(resolved);
   }
   return extracted;
@@ -666,27 +668,33 @@ describe("warm builds re-resolve the files below a manifest that changes, like a
     describe(fixture.language, () => {
       for (const { discovery, builds } of RUNS) {
         const checked = fixture.reopensDatabase ? [...builds, REOPENED_DISK_UPDATE] : builds;
-        it.each(checked)(`follows edited, added, and deleted manifests, ${discovery} ($name)`, async (warm) => {
-          const root = await createProject(fixture.files, discovery);
-          await expectUses(warm, root, fixture, { name: "seed", resolved: fixture.seeded, untouched: [] });
-          let previous = fixture.seeded;
-          for (const step of fixture.steps) {
-            await writeFiles(root, step.write ?? {});
-            for (const file of step.remove ?? []) await fsp.rm(path.join(root, file));
-            const extracted = await expectUses(warm, root, fixture, step);
-            for (const [name, use] of Object.entries(fixture.uses)) {
-              if (previous.includes(name) === step.resolved.includes(name)) continue;
-              expect(extracted.has(use.site.file), `${step.name}: ${use.site.file} is extracted again`).toBe(true);
+        const name = `follows edited, added, and deleted manifests, ${discovery} ($name)`;
+        const timeout = discovery === "git tracked" ? fixture.gitTrackedTimeout : undefined;
+        it.each(checked)(
+          name,
+          async (warm) => {
+            const root = await createProject(fixture.files, discovery);
+            await expectUses(warm, root, fixture, { name: "seed", resolved: fixture.seeded, untouched: [] });
+            let previous = fixture.seeded;
+            for (const step of fixture.steps) {
+              await writeFiles(root, step.write ?? {});
+              for (const file of step.remove ?? []) await fsp.rm(path.join(root, file));
+              const extracted = await expectUses(warm, root, fixture, step);
+              for (const [name, use] of Object.entries(fixture.uses)) {
+                if (previous.includes(name) === step.resolved.includes(name)) continue;
+                expect(extracted.has(use.site.file), `${step.name}: ${use.site.file} is extracted again`).toBe(true);
+              }
+              for (const file of step.untouched) {
+                expect(extracted.has(file), `${step.name}: ${file} is not extracted again`).toBe(false);
+              }
+              for (const file of step.extractedAgain ?? []) {
+                expect(extracted.has(file), `${step.name}: ${file} is extracted again`).toBe(true);
+              }
+              previous = step.resolved;
             }
-            for (const file of step.untouched) {
-              expect(extracted.has(file), `${step.name}: ${file} is not extracted again`).toBe(false);
-            }
-            for (const file of step.extractedAgain ?? []) {
-              expect(extracted.has(file), `${step.name}: ${file} is extracted again`).toBe(true);
-            }
-            previous = step.resolved;
-          }
-        });
+          },
+          timeout,
+        );
       }
     });
   }

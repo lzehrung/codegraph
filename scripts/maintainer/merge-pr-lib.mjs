@@ -220,11 +220,9 @@ export function describeHolder(holder, host, isAlive) {
   return ownerHost === host && !isAlive(pid) ? "stale" : "held";
 }
 
-// A failed static/build/fixture step is not a Vitest failure. Identify the last test invocation,
-// so partial recovery can run the remaining steps without repeating the full gate.
+// Only retry identifiable failures from the affected Vitest run.
 export function gateFailures(log, worktree) {
   const stage = [...log.matchAll(/^> \S+@\S+ ([\w:-]+)[ \t]*\r?$/gm)].at(-1);
-  if (stage?.[1] === "bench:fixtures:check") return new Map();
   if (stage?.[1] !== "test:affected") return null;
   const run = /^[ \t]*RUN[ \t]+v\d+\./m.exec(log.slice(stage.index));
   if (!run) return null;
