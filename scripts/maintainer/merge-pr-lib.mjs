@@ -27,7 +27,7 @@ export const USAGE = `Usage: npm run merge:pr -- <branch> <title> <pr-body-file>
   --finish                   Resume the existing head; assert it already passed check:pr
   --dry-run                  Validate local inputs and print the plan without fetching or changing anything
   --who-holds                Report who owns the heavy lock (including stale holders)
-  --clear-stale              Remove a stale lock (holder on this host, PID dead, no live process with its command line)
+  --clear-stale              Remove a stale lock (holder on this host, runner and recorded command dead; older records: no live process with its command line)
   --help, -h                 Show this help`;
 
 export const HEAVY_USAGE = `Usage: npm run heavy -- [options] <command> [args...]
@@ -41,7 +41,7 @@ Runs one command under the heavy lock that npm run merge:pr uses. Do not use flo
   --wait-seconds <n>          Heavy lock deadline (default: 14400)
   --poll-seconds <n>          Poll interval (default: 2; must be positive)
   --who-holds                 Report who owns the heavy lock (including stale holders)
-  --clear-stale               Remove a stale lock (holder on this host, PID dead, no live process with its command line)
+  --clear-stale               Remove a stale lock (holder on this host, runner and recorded command dead; older records: no live process with its command line)
   --help, -h                  Show this help`;
 
 const TEST_PATH = /^tests\/(?:[\w.-]+\/)*[\w.-]+\.test\.ts$/;

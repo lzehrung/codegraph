@@ -59,7 +59,7 @@ The script pushes with a lease, requires complete green CI on the exact pushed h
 `release.yml` to be idle, and pins the squash merge to that SHA. If a merge conflict requires another
 rebase, the new head needs its own gate and CI. Use `--help` for the polling deadlines, `--dry-run` to
 print the plan without writes or network, or `--who-holds` to inspect the lock's holder record. A dead
-holder is reported, never replaced automatically. A lock file with no holder record (for example one
+merge runner (no recorded command) is reported, never replaced automatically. A lock file with no holder record (for example one
 created by `flock`) is reported as belonging to another lock tool and is never taken.
 
 Run other heavy local jobs (builds, test suites, benchmarks) under the same lock with
@@ -68,7 +68,13 @@ passing the same `--lock` or `CODEGRAPH_MERGE_LOCK` that `merge:pr` uses. It wai
 (`--wait-seconds`, default 14400), passes stdio and the exit code through, forwards `SIGINT`/`SIGTERM`
 to the command, and always releases the lock. Do not use `flock` on the same path: the two
 protocols cannot exclude each other. `npm run heavy -- --who-holds` reports the holder.
-`--clear-stale` (on either script) removes a stale lock only when its holder is on this host, its PID is dead and no live process has its command line; otherwise it refuses and says why. Waiters still refuse a stale holder.
+`npm run heavy` records the PID and start time of the command it starts in the holder record. A waiter
+(and `--clear-stale`) takes over a holder automatically, printing one line that names it, only when the holder is on this host,
+the runner PID is dead and the recorded command PID is dead too (or alive with a different start time, so a reused PID
+does not count). Descendants of the command are not checked. Anything unverifiable is refused with the reason: another host,
+a record without a command (an older runner, or `merge:pr`), a failed process lookup. Cancelling a job that wraps
+`npm run heavy` therefore no longer needs a manual `--clear-stale`. `--clear-stale` removes a stale lock without a recorded command
+only when no live process has the holder's command line.
 
 ## Inline language checks
 
