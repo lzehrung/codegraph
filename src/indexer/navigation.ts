@@ -1073,7 +1073,9 @@ async function findReferencesInternal(
       ? resolveEcmaPrivateName(privateNameNode, mod.locals)
       : null;
   const privateName = privateResolution !== null;
-  const receiverMemberDefinition = isReceiverMemberDefinition(definition, parsedContext, !!family.receiverOwner);
+  const syntaxOnlyReceiver = memberPolicy.syntaxOnlyReceiverReferences?.(referenceDefinitionName);
+  const receiverMemberDefinition =
+    !!syntaxOnlyReceiver || isReceiverMemberDefinition(definition, parsedContext, !!family.receiverOwner);
   const csharpPartialEquivalents =
     memberPolicy.ownerResolution?.shared?.declarationsAreEquivalent &&
     !definition.isMember &&
@@ -2331,7 +2333,10 @@ async function findReferencesInternal(
   // The receiver scan visits the index's modules in sorted order and stops at the collection limit, so the files it
   // visited are a prefix of that table; coverage counts them without listing them.
   let receiverScannedFileCount = 0;
+  let boundedReceiverScannedFiles: FileId[] | undefined;
   if (scansReceiverReferences) {
+    const receiverFileKeys = syntaxOnlyReceiver?.candidateFileKeys(index, referenceDef, parsedContext.sup);
+    const receiverDeclarationKey = receiverFileKeys && fileIdentityKey(definitionFile);
     // A Swift name that splits into Bloom tokens (including quoted names with spaces) needs a full scan.
     const nonTokenNameRequiresFullScan =
       unprobeableNameScan === "non-token" &&
@@ -2341,7 +2346,13 @@ async function findReferencesInternal(
     const canonicalNames = new Map<LanguageSupport | undefined, string>();
     for (const entry of referenceModuleTable(index).entries) {
       if (hasReachedCollectionLimit()) break;
-      receiverScannedFileCount += 1;
+      if (receiverFileKeys) {
+        if (!receiverFileKeys.has(entry.key)) continue;
+        // The bare-name candidate pass already verified other unit peers with the same name and declaration.
+        if (entry.key !== receiverDeclarationKey && unitPeerKeys.has(entry.key)) continue;
+      } else {
+        receiverScannedFileCount += 1;
+      }
       const fileId = entry.file;
       if (scansNamedArgumentReferences && entry.support?.id !== parsedContext.sup.id) continue;
       const filter = index.bloomFilters?.get(entry.key);
@@ -2360,6 +2371,7 @@ async function findReferencesInternal(
         const canUseFilter = !mayHaveUnprobeableName || isBloomIdentifierToken(canonicalName);
         if (canUseFilter && !filter.mightContain(canonicalName)) continue;
       }
+      if (receiverFileKeys) (boundedReceiverScannedFiles ??= []).push(fileId);
       const remainingReferences = remainingCollectionSlots();
       const ranges = await collectVerifiedNamedNodeReferences(
         index,
@@ -2533,7 +2545,7 @@ async function findReferencesInternal(
 
   await attachReferenceContext(index, refs, opts);
 
-  const scannedFiles = [definitionFile, ...candidateFiles];
+  const scannedFiles = [definitionFile, ...candidateFiles, ...(boundedReceiverScannedFiles ?? [])];
   // Top-level implicit-unit names and C# partial / Swift shared-owner members are both bounded
   // by the source-unit relation; an unproven boundary leaves their reference set partial.
   const implicitUnitComplete =

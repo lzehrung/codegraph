@@ -800,7 +800,7 @@ export const SCOPE_NODE_ROWS: Record<string, ScopeNodeRow> = {
       "type_arguments",
     ]),
     patternBindingVisibleAt: goParameterBindingVisibleAt,
-    functionNameTypes: new Set(["function_declaration", "method_declaration", "func_literal"]),
+    functionNameTypes: new Set(["function_declaration", "method_declaration", "method_elem", "func_literal"]),
     typeNameTypes: new Set(["type_spec"]),
     typeScopeTypes: new Set(["type_spec"]),
     typeParameterTypes: new Set(["type_parameter_declaration"]),
@@ -815,7 +815,7 @@ export const SCOPE_NODE_ROWS: Record<string, ScopeNodeRow> = {
     variableDeclaratorTypes: new Set(["var_spec", "const_spec"]),
     shortVariableDeclarationTypes: new Set(["short_var_declaration"]),
     destructuringTypeFieldTypes: new Set(["parameter_declaration", "variadic_parameter_declaration"]),
-    memberFunctionTypes: new Set(["method_declaration"]),
+    memberFunctionTypes: new Set(["method_declaration", "method_elem"]),
     // A bare result is a direct type_identifier child of the function, so it must still be walked.
     childSkipNameTypes: new Set(["identifier"]),
     referenceNeedsVerification: (node, _errors, imports, normalizeIdentifier) =>

@@ -1,0 +1,1 @@
+Use the field's own Go scope binding at an anonymous struct declaration, not one selected by spelling.

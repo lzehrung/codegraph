@@ -1,0 +1,1 @@
+Recognize Go interface method names as declarations and keep implicit satisfaction outside exact reference and rename results.

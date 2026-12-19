@@ -41,6 +41,7 @@ import {
 import { PYTHON_FORWARD_GOTOS, PYTHON_FORWARD_SOURCES } from "./helpers/python-forward-closure-fixture.js";
 import { pythonConditionalClosure, PYTHON_CONDITIONAL_CLOSURES } from "./helpers/python-conditional-closure-fixture.js";
 import { describe, it, expect, vi } from "vitest";
+import { GO_INTERFACE_METHOD_SOURCES, expectGoInterfaceMethodGoto } from "./helpers/go-interface-method-fixture.js";
 import {
   CSHARP_BINDER_SOURCES,
   CSHARP_COLOR_COLOR_SOURCES,
@@ -2160,6 +2161,12 @@ describe("Go to Definition", () => {
   });
 
   describe("Go", () => {
+    it("navigates Go interface method calls and declarations to the proven owner only", async () => {
+      await withBatch3Fixture("cg-go-interface-goto-", GO_INTERFACE_METHOD_SOURCES, (fixture) =>
+        eachIndexMode(fixture, (index) => expectGoInterfaceMethodGoto(fixture, index)),
+      );
+    });
+
     it("does not navigate from a Go import qualifier or selector to an unrelated local", async () => {
       await withBatch3Fixture("cg-go-qualifier-", GO_PACKAGE_QUALIFIER_SOURCES, (fixture) =>
         eachIndexMode(fixture, (index) => expectGoPackageQualifierGoto(fixture, index)),

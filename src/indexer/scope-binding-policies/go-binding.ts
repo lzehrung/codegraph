@@ -42,10 +42,61 @@ export function goFieldBindingHiddenAt(binding: Pick<Binding, "node">, use: Synt
     return false;
   }
   // Keep the existing lookup for literal key slots, which may be field designators rather than bare values.
-  const element = use.type === "identifier" ? use.parent : null;
-  if (element?.type !== "literal_element") return true;
+  return !goLiteralKey(use);
+}
+
+function goLiteralKey(node: SyntaxNodeLike): SyntaxNodeLike | null {
+  const element = node.type === "identifier" ? node.parent : null;
+  if (element?.type !== "literal_element") return null;
   const pair = element.parent;
-  return pair?.type !== "keyed_element" || pair.childForFieldName("key")?.startIndex !== element.startIndex;
+  if (pair?.type !== "keyed_element" || pair.childForFieldName("key")?.startIndex !== element.startIndex) return null;
+  return pair;
+}
+
+function goPotentialLiteralFieldType(node: SyntaxNodeLike): SyntaxNodeLike | "elided" | null {
+  const literal = goLiteralKey(node)?.parent?.parent;
+  // A nested literal may elide its type. An explicit map, slice or array takes expression keys, not field names.
+  if (literal?.type === "literal_element") return "elided";
+  const type = literal?.childForFieldName("type");
+  switch (type?.type) {
+    case "type_identifier":
+    case "qualified_type":
+    case "generic_type":
+    case "struct_type":
+      return type;
+    default:
+      return null;
+  }
+}
+
+/** Bare-name lookup (including a successful result) does not prove the field owner of a literal key. */
+export function goPotentialLiteralFieldKey(node: SyntaxNodeLike): boolean {
+  return !!goPotentialLiteralFieldType(node);
+}
+
+function goStructFieldOwner(declaration: SyntaxNodeLike): SyntaxNodeLike | null {
+  if (declaration.type !== "field_identifier") return null;
+  const field = declaration.parent;
+  const owner = field?.type === "field_declaration" ? field.parent?.parent : undefined;
+  return owner?.type === "struct_type" ? owner : null;
+}
+
+export function goDeclaresStructField(declaration: SyntaxNodeLike): boolean {
+  return !!goStructFieldOwner(declaration);
+}
+
+/** Fields outside a direct type specification are available from scope, not the indexed locals query. */
+export function goAnonymousStructFieldOwner(declaration: SyntaxNodeLike): SyntaxNodeLike | null {
+  const owner = goStructFieldOwner(declaration);
+  return owner && owner.parent?.type !== "type_spec" ? owner : null;
+}
+
+/** A same-spelled key cannot name a synthetic field by lexical proximity alone. */
+export function goAnonymousFieldUnprovenAtKey(declaration: SyntaxNodeLike, use: SyntaxNodeLike): boolean {
+  const owner = goAnonymousStructFieldOwner(declaration);
+  if (!owner) return false;
+  const type = goPotentialLiteralFieldType(use);
+  return type === "elided" || (!!type && type.startIndex !== owner.startIndex);
 }
 
 /** A function type's parameter names declare its signature, not a use of an enclosing binding. */

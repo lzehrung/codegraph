@@ -1,6 +1,13 @@
-import type { LanguageDefinition } from "../types.js";
+import type { LanguageDefinition, SyntaxNodeLike } from "../types.js";
 import { registerLanguage } from "../registry.js";
 import { classifyByParentType, isNameFieldOnParent, matchesParentTypePairs, nodeTypeIn } from "./shared.js";
+
+const METHOD_DECLARATIONS = ["method_declaration", "method_elem"];
+const NAMED_DECLARATIONS = ["function_declaration", "type_spec", ...METHOD_DECLARATIONS];
+
+function isFieldDeclarationName(node: SyntaxNodeLike): boolean {
+  return node.type === "field_identifier" && node.parent?.type === "field_declaration";
+}
 
 export const GO_DEF: LanguageDefinition = {
   id: "go",
@@ -54,6 +61,7 @@ export const GO_DEF: LanguageDefinition = {
     locals: `
       (function_declaration name: (identifier) @name)
       (method_declaration name: (field_identifier) @name)
+      (method_elem name: (field_identifier) @name)
       (type_spec name: (type_identifier) @name)
       (parameter_declaration name: (identifier) @name)
       (variadic_parameter_declaration name: (identifier) @name)
@@ -82,13 +90,18 @@ export const GO_DEF: LanguageDefinition = {
   classifyDefinition: classifyByParentType({
     function_declaration: "function",
     method_declaration: "function",
+    method_elem: "function",
     type_spec: { kind: "type", nameField: "name" },
     type_parameter_declaration: "type",
   }),
-  createsFunctionScope: nodeTypeIn(["function_declaration", "method_declaration", "func_literal"]),
+  createsFunctionScope: nodeTypeIn(["function_declaration", "func_literal", ...METHOD_DECLARATIONS]),
   createsBlockScope: nodeTypeIn(["block", "for_statement"]),
+  isDeclarationSpelling: (node) =>
+    isFieldDeclarationName(node) ||
+    (node.type === "field_identifier" && isNameFieldOnParent(node, METHOD_DECLARATIONS)),
   isDeclarationName: (node) =>
-    isNameFieldOnParent(node, ["function_declaration", "method_declaration", "type_spec"]) ||
+    isFieldDeclarationName(node) ||
+    isNameFieldOnParent(node, NAMED_DECLARATIONS) ||
     matchesParentTypePairs(node, [
       ["var_spec", "identifier"],
       ["const_spec", "identifier"],
@@ -96,7 +109,6 @@ export const GO_DEF: LanguageDefinition = {
       // Only parameter *names* — never type-position identifiers (e.g. builtin `int` or type param `T`).
       ["parameter_declaration", "identifier"],
       ["variadic_parameter_declaration", "identifier"],
-      ["field_declaration", "field_identifier"],
     ]) ||
     (node.parent?.type === "expression_list" &&
       node.parent.parent?.type === "short_var_declaration" &&
@@ -106,7 +118,7 @@ export const GO_DEF: LanguageDefinition = {
       node.type === "identifier" &&
       node.text !== "_"),
   scopeDeclarationNames: (node) =>
-    (node.type === "field_identifier" && node.parent?.type === "field_declaration") ||
+    isFieldDeclarationName(node) ||
     (node.type === "identifier" &&
       node.parent?.type === "expression_list" &&
       node.parent.parent?.type === "range_clause"),

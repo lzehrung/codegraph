@@ -5937,6 +5937,7 @@ const NESTED_MEMBER_LOCAL_CONTAINERS = new Set([
   "function_definition",
   "function_item",
   "interface_declaration",
+  "interface_type",
   "method",
   "method_declaration",
   "method_definition",
@@ -6058,7 +6059,8 @@ function directLocalsWithinNode(
     let isDeclarationParent = true;
     while (current && current !== container) {
       const isDirectBody =
-        (current.type === "statement_block" || current.type === "block") && current.parent === container;
+        (current.type === "statement_block" || current.type === "block" || current.type === "interface_type") &&
+        current.parent === container;
       // A transparent container (Kotlin's `companion object`) donates its body's members to its
       // own enclosing class; the grammar never lets one nest under any other declaration, so its
       // body never counts as evidence of a foreign nested class here.

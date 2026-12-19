@@ -789,6 +789,8 @@ A successful `FindReferencesResult` always includes `referenceCoverage`. `comple
 
 The result keeps the definition site as a reference. Import declarations are also references. `Reference.via.importBinding` is `imported` for the source-side name and `local` for a distinct alias or default binding. The root and `indexer` entry points export `ImportBindingRole`, `ReferenceCoverage`, and `ReferenceCoverageReason`.
 
+For Go, an interface method and a same-named concrete method have separate references. `findReferences` includes calls on receivers proven to have the interface type, but reports `partial`: neither reference lookup nor `previewRename` proves which types satisfy the interface.
+
 Implicit candidates also include same-directory package/namespace peers used by `goToDefinition`, plus C# partial and Swift extension members with the same full owner identity. This source-unit relation is not compiler build-target inference. Incomplete unit membership reports `strategy_unavailable`; proven results remain available. See [language parity](./language-parity.md#navigation-and-references) for the directory and visibility limits.
 
 `resolveExport` accepts an optional `referenceIndex` for implicit C# lookup at a UTF-16 use-site offset in the initial file. `goToDefinition` supplies it automatically so one namespace block cannot make a type visible in another block.

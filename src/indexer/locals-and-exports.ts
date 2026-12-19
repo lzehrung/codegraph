@@ -160,6 +160,7 @@ const MEMBER_CONTAINER_NODE_TYPES: Record<string, true> = {
   union_specifier: true,
   class: true,
   interface_declaration: true,
+  interface_type: true,
   impl_item: true,
   trait_item: true,
   trait_declaration: true,
@@ -181,6 +182,7 @@ const CALLABLE_DECLARATION_NODE_TYPES: Record<string, true> = {
   function_item: true,
   method_definition: true,
   method_declaration: true,
+  method_elem: true,
   method: true,
   singleton_method: true,
   // Swift: a protocol requirement, an initializer, and a subscript own their parameters and locals like a function.

@@ -11,6 +11,11 @@ const RULES: Readonly<Record<string, ImportNameRules>> = {
   c: { includedAmbiguity: "continue" },
   csharp: CSHARP_IMPORT_NAME_RULES,
   css: STYLESHEET_RULES,
+  go: {
+    rejectAmbiguousUnitTypes: true,
+    moduleLocals: { excludeMembers: true },
+    starExpansion: { excludeMembers: true },
+  },
   less: STYLESHEET_RULES,
   scss: STYLESHEET_RULES,
   java: JAVA_IMPORT_NAME_RULES,

@@ -1,7 +1,16 @@
 import { describe, expect, it } from "vitest";
-import type { ProjectIndex } from "../src/index.js";
-import { eachIndexMode, withBatch3Fixture, type Batch3Fixture } from "./helpers/csharp-java-batch3-fixture.js";
-import { detailedEdges, probeAnswers, snapshotOf, type ProbedAnswers, type Site } from "./helpers/warm-builds.js";
+import { previewRenameInSnapshot } from "../src/agent/rename-preview.js";
+import { buildProjectIndex, findReferences, symbolId, type ProjectIndex } from "../src/index.js";
+import { closeDiskCacheDatabase } from "../src/indexer/build-cache.js";
+import { eachIndexMode, placeOf, withBatch3Fixture, type Batch3Fixture } from "./helpers/csharp-java-batch3-fixture.js";
+import {
+  detailedEdges,
+  probeAnswers,
+  siteOf,
+  snapshotOf,
+  type ProbedAnswers,
+  type Site,
+} from "./helpers/warm-builds.js";
 
 /** A file deeper than the syntax projection depth limit has no syntax tree, as one over the node limit has none. */
 const NESTED = `${"(".repeat(700)}1${")".repeat(700)}`;
@@ -26,6 +35,73 @@ async function answers(
   const probed = await probeAnswers(fixture.root, snapshot, { uses, declarations, rename, newName: "Renamed" });
   return { ...probed, callTargets: detailedEdges(fixture.root, snapshot.symbolGraph, "calls") };
 }
+
+describe("Go method renames beside an unreadable package file", () => {
+  const targets = "p/targets.go";
+  const uses = "p/uses.go";
+  const sources = {
+    [MODULE]: "module example.com/renames\n\ngo 1.22\n",
+    "p/types.go": "package p\ntype Widget struct{}\n",
+    [targets]: "package p\nfunc (*Widget) Run() int { return 1 }\ntype Reader interface{ Read() int }\n",
+    [uses]:
+      "package p\nfunc UseWidget(w *Widget) int { return w.Run() }\nfunc UseReader(r Reader) int { return r.Read() }\n",
+    // Neither method name occurs in this file. Its Bloom filter cannot rule out an unreadable declaration.
+    [SKIPPED]: `package p\nvar Generated = ${NESTED}\n`,
+  };
+
+  it.each([true, false])(
+    "keeps concrete and interface method renames unsafe (Bloom filters: %s)",
+    async (useBloomFilters) => {
+      await withBatch3Fixture("cg-go-rename-skipped-", sources, async ({ root, files }) => {
+        const options = { useBloomFilters, threads: 1, logLevel: "silent" } as const;
+        const check = async (index: ProjectIndex): Promise<void> => {
+          const snapshot = await snapshotOf(root, index);
+          for (const [line, token] of [
+            [2, "Run"],
+            [3, "Read"],
+          ] as const) {
+            const declaration = placeOf(sources, { file: targets, line, token });
+            const use = placeOf(sources, { file: uses, line, token });
+            const refs = await findReferences(index, { file: files[targets]!, ...declaration });
+            expect(refs.status, token).toBe("ok");
+            if (refs.status !== "ok") continue;
+            expect(refs.referenceCoverage).toMatchObject({
+              state: "partial",
+              reasons: expect.arrayContaining(["parser_degraded"]),
+              affectedFiles: expect.arrayContaining([files[SKIPPED]]),
+            });
+            expect(refs.references.map((ref) => siteOf(root, ref.file, ref.range)).sort()).toEqual([
+              `${targets}:${line}:${declaration.column}`,
+              `${uses}:${line}:${use.column}`,
+            ]);
+            const preview = await previewRenameInSnapshot(snapshot, {
+              root,
+              handle: symbolId(refs.definition),
+              newName: "Renamed",
+            });
+            expect(preview.safe, token).toBe(false);
+            expect(preview.unsafeSites).toContainEqual(
+              expect.objectContaining({
+                reason: "ambiguous_target",
+                provenance: expect.objectContaining({ reason: expect.stringContaining("Go interface satisfaction") }),
+              }),
+            );
+          }
+        };
+
+        const diskOptions = { ...options, cache: "disk" } as const;
+        try {
+          await check(await buildProjectIndex(root, { ...options, cache: "memory" }));
+          await check(await buildProjectIndex(root, diskOptions));
+          closeDiskCacheDatabase(root, diskOptions);
+          await check(await buildProjectIndex(root, diskOptions));
+        } finally {
+          closeDiskCacheDatabase(root, diskOptions);
+        }
+      });
+    },
+  );
+});
 
 describe("Go direct members are never locals of a method body", () => {
   const sources = {

@@ -534,8 +534,11 @@ export async function emitMemberOwnershipEdges(
       fn.def,
     );
     const arityNode = outOfLineDeclaration?.node ?? fn.node;
-    markMemberArity(context, definitionId, arityNode);
-    if (memberId !== definitionId) markMemberArity(context, memberId, arityNode);
+    // Keep call arity below, but do not give a Go interface requirement an implementation identity based on arity.
+    if (arityNode.type !== "method_elem") {
+      markMemberArity(context, definitionId, arityNode);
+      if (memberId !== definitionId) markMemberArity(context, memberId, arityNode);
+    }
     const memberScope = memberScopeForDefinition(context, fn, owner.cppOutOfLine, outOfLineDeclaration);
     const outOfLineMember = outOfLineDeclaration ? memberDef : undefined;
     const arityRange = mergeCallableDeclarations
@@ -667,9 +670,19 @@ async function memberOwner(
 ): Promise<MemberOwner | null> {
   if (!isClassMemberFunction(fn)) return null;
   const ownerSyntax = context.memberOwnerSyntax;
-  if (ownerSyntax === "receiver-parameter" && fn.node.type === "method_declaration") {
-    const def = goMethodReceiverTypeDef(context, fn.node);
-    return def ? { def, container: null, cppOutOfLine: false } : null;
+  if (ownerSyntax === "receiver-parameter") {
+    if (fn.node.type === "method_declaration") {
+      const def = goMethodReceiverTypeDef(context, fn.node);
+      return def ? { def, container: null, cppOutOfLine: false } : null;
+    }
+    if (fn.node.type === "method_elem") {
+      const body = fn.node.parent;
+      const container = body?.parent;
+      // An interface nested in a signature or struct field does not belong to the enclosing named type.
+      if (body?.type !== "interface_type" || container?.type !== "type_spec") return null;
+      const def = memberContainerDef(context.moduleEntry, container);
+      return def ? { def, container, cppOutOfLine: false } : null;
+    }
   }
   const owners = classNodes
     .filter(

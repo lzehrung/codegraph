@@ -36,6 +36,13 @@ import {
   expectGoResultTypeReferences,
   expectGoResultTypeRenameAndGraph,
 } from "./helpers/go-type-reference-fixture.js";
+import {
+  GO_INTERFACE_METHOD_SOURCES,
+  expectGoInterfaceMethodCacheTransitions,
+  expectGoInterfaceMethodGoto,
+  expectGoInterfaceMethodReferences,
+  expectGoInterfaceMethodRenameAndGraph,
+} from "./helpers/go-interface-method-fixture.js";
 import { cFamilyHeaders, elaboratedTagFixture } from "./helpers/c-family-elaborated-tags.js";
 import {
   CSHARP_BATCH5_SOURCES,
@@ -1133,6 +1140,20 @@ async function createCppCallableRedeclarationCase(): Promise<SemanticExpectation
 }
 
 nativeDescribe("native semantic coverage", () => {
+  it("keeps native Go interface declarations, calls, references, and rename separate", async () => {
+    await withBatch3Fixture("cg-native-go-interface-method-", GO_INTERFACE_METHOD_SOURCES, (fixture) =>
+      eachIndexMode(fixture, async (index) => {
+        await expectGoInterfaceMethodReferences(fixture, index);
+        await expectGoInterfaceMethodGoto(fixture, index);
+        await expectGoInterfaceMethodRenameAndGraph(fixture, index);
+      }),
+    );
+  });
+
+  it.each(["memory", "disk"] as const)("retargets native Go interface calls across %s cache edits", async (cache) => {
+    await expectGoInterfaceMethodCacheTransitions(cache);
+  });
+
   it("keeps native Go result types in complete references and rename edits", async () => {
     await withBatch3Fixture("cg-native-go-results-", GO_TYPE_REFERENCE_SOURCES, (fixture) =>
       eachIndexMode(fixture, async (index) => {

@@ -45,6 +45,7 @@ const FUNCTION_SCOPE_CANDIDATES = [
   "method",
   "method_declaration",
   "method_definition",
+  "method_elem",
   "operator_declaration",
   "singleton_method",
   "subscript_declaration",
