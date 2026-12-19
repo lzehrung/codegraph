@@ -6,6 +6,7 @@ import { loadAnswerApi } from "./answer-snapshot-lib.mjs";
 const OPERATIONS = ["goto", "refs", "rename"];
 export const TARGETS_PER_BATCH = Math.floor(250 / OPERATIONS.length);
 const RENAME_PROBE = "codegraph_review_probe_rename";
+export const SNAPSHOT_DECLARATION_ABSENT = "Snapshot declaration is absent.";
 
 function workerProcess(settings, timeoutMs) {
   const child = fork(new URL(import.meta.url), ["--worker"], {
@@ -202,7 +203,7 @@ async function setup({ dist, project, cacheDir }) {
       };
     }
     const exact = target.declaration ? await exactDeclaration(target, request) : undefined;
-    if (target.declaration && !exact) return { status: "not_found", reason: "Snapshot declaration is absent." };
+    if (target.declaration && !exact) return { status: "not_found", reason: SNAPSHOT_DECLARATION_ABSENT };
     if (operation === "refs") {
       refs = await api.findReferences(index, exact ? { def: exact } : request);
       if (refs.status !== "ok") return normalize(refs);

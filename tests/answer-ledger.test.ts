@@ -16,12 +16,11 @@ const roots = createTempRootRegistry();
 afterEach(() => roots.cleanup());
 const dist = path.resolve("dist");
 
-function runLedger(out: string, args: string[]) {
-  execFileSync(
-    process.execPath,
-    ["scripts/answer-ledger.mjs", "--base-dist", dist, "--head-dist", dist, "--out", out, ...args],
-    { encoding: "utf8", windowsHide: true },
-  );
+function runLedger(out: string, args: string[], script = "scripts/answer-ledger.mjs") {
+  execFileSync(process.execPath, [script, "--base-dist", dist, "--head-dist", dist, "--out", out, ...args], {
+    encoding: "utf8",
+    windowsHide: true,
+  });
   return JSON.parse(fs.readFileSync(path.join(out, "ledger.json"), "utf8"));
 }
 
@@ -235,6 +234,283 @@ describe("answer ledger classification", () => {
 const python = spawnSync("python3", ["--version"], { encoding: "utf8", windowsHide: true });
 
 const noPython = python.error && "code" in python.error && python.error.code === "ENOENT";
+
+type Anchor = [line: number, column: number];
+type FakeDefinition = Site & { localName: string; kind: string };
+type FakeBuild = { dist: string; answers: string };
+
+function fakeDefinition(anchor: Anchor, name: string, kind: string): FakeDefinition {
+  const { file, range } = site(...anchor);
+  range.end.column = range.start.column + name.length;
+  return { file, range, localName: name, kind };
+}
+
+async function fakeSnapshotReplay(source: string) {
+  const checkout = await roots.create("cg-ledger-fixture-");
+  const scratch = await roots.create("cg-ledger-replay-");
+  const project = path.join(checkout, "tests", "samples", "python");
+  fs.mkdirSync(project, { recursive: true });
+  fs.mkdirSync(path.join(checkout, "tests", "edge-corpus"));
+  fs.writeFileSync(path.join(project, "main.py"), source);
+  for (const file of [
+    "answer-ledger.mjs",
+    "answer-ledger-classify.mjs",
+    "answer-ledger-lib.mjs",
+    "answer-ledger-python.py",
+    "answer-ledger-worker.mjs",
+    "answer-snapshot-lib.mjs",
+    "benchmarks/paired-benchmark-lib.mjs",
+    "snapshot-paths-lib.mjs",
+  ]) {
+    const target = path.join(checkout, "scripts", file);
+    fs.mkdirSync(path.dirname(target), { recursive: true });
+    fs.copyFileSync(path.resolve("scripts", file), target);
+  }
+  const script = path.join(checkout, "scripts", "answer-ledger.mjs");
+  const cache = path.join(scratch, "cache");
+
+  function build(
+    label: string,
+    definitions: FakeDefinition[],
+    bindings: Record<string, string>,
+    references: Record<string, Anchor[]>,
+    snapshot: string,
+    language = "python",
+  ): FakeBuild {
+    const answers = path.join(scratch, label, "answers");
+    const dist = path.join(scratch, label, "dist");
+    fs.mkdirSync(answers, { recursive: true });
+    fs.mkdirSync(dist, { recursive: true });
+    fs.writeFileSync(path.join(answers, "python.txt"), snapshot);
+    fs.writeFileSync(path.join(dist, "package.json"), '{"type":"module"}');
+    fs.writeFileSync(
+      path.join(dist, "index.js"),
+      `
+const position = ({ line, column }) => line + ":" + column;
+const definitions = ${JSON.stringify(definitions)};
+const byPosition = new Map(definitions.map((def) => [position(def.range.start), def]));
+const bindings = ${JSON.stringify(bindings)};
+const references = ${JSON.stringify(references)};
+const identity = (file) => file;
+export const isNativeTreeSitterAvailable = () => true;
+export const isUnsupportedParserInputError = () => false;
+export const isSyntaxProjectionLimitError = () => false;
+export const supportForFile = () => ({ id: ${JSON.stringify(language)} });
+export const fileIdentityKey = identity;
+export const resolveFilePathFromRoot = (_root, file) => file;
+export const resolveAgentSnapshotFile = (_snapshot, file) => file;
+export const toProjectRelativePath = (_root, file) => file;
+export const symbolId = (def) => position(def.range.start);
+export const createAgentSession = () => ({
+  loadProject: async () => ({
+    index: { byFile: new Map([["main.py", { locals: definitions }]]) },
+  }),
+});
+export function goToDefinition(_index, request) {
+  const key = position(request);
+  const definition = byPosition.get(bindings[key] ?? key);
+  return definition ? { status: "ok", definition } : { status: "not_found" };
+}
+function sites(def) {
+  return references[symbolId(def)].map(([line, column]) => ({
+    file: def.file,
+    range: { start: { line, column }, end: { line, column: column + def.localName.length } },
+  }));
+}
+export function findReferences(index, request) {
+  const definition = request.def ?? goToDefinition(index, request).definition;
+  if (!definition) return { status: "not_found" };
+  return { status: "ok", definition, referenceCoverage: { state: "complete" }, references: sites(definition) };
+}
+export function previewRenameInSnapshot(_snapshot, { handle, newName }) {
+  const def = byPosition.get(handle);
+  return {
+    target: { ...def, location: def },
+    safe: true,
+    edits: sites(def).map((site) => ({ ...site, oldText: def.localName, newText: newName })),
+  };
+}
+`,
+    );
+    for (const file of [
+      "agent.js",
+      "agent/normalize.js",
+      "indexer/parsed-cache.js",
+      "indexer/parse-context.js",
+      "languages/file-prep.js",
+      "util/paths.js",
+    ]) {
+      const target = path.join(dist, file);
+      fs.mkdirSync(path.dirname(target), { recursive: true });
+      fs.writeFileSync(target, `export * from "${file.includes("/") ? ".." : "."}/index.js";\n`);
+    }
+    return { dist, answers };
+  }
+
+  function replay(label: string, before: FakeBuild, after: FakeBuild) {
+    return runLedger(
+      path.join(scratch, label),
+      [
+        "--base-dist",
+        before.dist,
+        "--head-dist",
+        after.dist,
+        "--base-answers",
+        before.answers,
+        "--head-answers",
+        after.answers,
+        "--cache-dir",
+        cache,
+      ],
+      script,
+    );
+  }
+
+  return { build, replay };
+}
+
+it.skipIf(noPython)(
+  "replays a removed declaration at its position on both builds",
+  async () => {
+    const { build, replay } = await fakeSnapshotReplay(
+      "x = 0\n\ndef f():\n    global x; x = 1\n    return x\n\ndef g():\n    x = 2\n",
+    );
+    const global = fakeDefinition([1, 1], "x", "variable");
+    const removed = fakeDefinition([4, 15], "x", "variable");
+    const decoy = fakeDefinition([8, 5], "x", "variable");
+    const atOldWrite: Anchor[] = [
+      [4, 15],
+      [5, 12],
+    ];
+    const decoySites: Anchor[] = [[8, 5]];
+    const removedRecord = 'refs main.py:4:15-4:16 variable "x" -> ok count=2';
+    const base = build(
+      "base",
+      [global, removed, decoy],
+      {},
+      { "1:1": [[1, 1]], "4:15": atOldWrite, "8:5": decoySites },
+      sorted(removedRecord),
+    );
+    const head = build(
+      "head",
+      [global, decoy],
+      { "4:15": "1:1" },
+      { "1:1": [[1, 1], ...atOldWrite], "8:5": decoySites },
+      sorted(),
+    );
+    const fix = replay("fix", base, head);
+    const oldSites = atOldWrite.map((anchor) => site(...anchor));
+    const newSites = [site(1), ...oldSites];
+    const oldTarget = { range: removed.range };
+    const newTarget = { range: global.range };
+    expect(fix.targets).toMatchObject([
+      {
+        target: { line: 4, column: 15, declaration: { name: "x" } },
+        classification: { class: "fix", rule: "python-positional-declaration-resolves-binding" },
+        base: {
+          refs: { definition: oldTarget, sites: oldSites },
+          rename: { definition: oldTarget, edits: oldSites },
+        },
+        head: {
+          refs: { definition: newTarget, sites: newSites },
+          rename: { definition: newTarget, edits: newSites },
+        },
+        exactDeclaration: {
+          base: { refs: { definition: oldTarget }, rename: { definition: oldTarget } },
+          head: { refs: { status: "not_found" }, rename: { status: "not_found" } },
+        },
+      },
+    ]);
+
+    const wrong = build("wrong", [global, decoy], { "4:15": "8:5" }, { "1:1": [[1, 1]], "8:5": decoySites }, sorted());
+    expect(replay("regression", base, wrong).targets).toMatchObject([
+      {
+        classification: { class: "regression" },
+        head: { refs: { status: "ok", sites: [site(8, 5)] }, rename: { status: "ok" } },
+      },
+    ]);
+
+    const unknown = build(
+      "unknown",
+      [global, decoy],
+      { "4:15": "1:1" },
+      { "1:1": [[1, 1], ...atOldWrite], "8:5": decoySites },
+      sorted(),
+      "typescript",
+    );
+    expect(replay("unclear", base, unknown).targets).toMatchObject([
+      {
+        classification: { class: "unclear" },
+        head: { refs: { status: "ok" }, rename: { status: "ok" } },
+      },
+    ]);
+  },
+  30_000,
+);
+
+it.skipIf(noPython)(
+  "classifies a closure retarget separately from either definition's reference changes",
+  async () => {
+    const { build, replay } = await fakeSnapshotReplay(
+      "def helper():\n    return 0\n\ndef outer():\n    class C:\n        value = helper()\n        def m(self):\n            return helper()\n    def helper():\n        return 1\n    return C\n",
+    );
+    const decoy = fakeDefinition([1, 5], "helper", "function");
+    const closure = fakeDefinition([9, 9], "helper", "function");
+    const eager: Anchor = [6, 17];
+    const deferred: Anchor = [8, 20];
+    const decoySites: Anchor[] = [[1, 5], eager];
+    const closureSites: Anchor[] = [deferred, [9, 9]];
+    const go = 'goto main.py:8:20 "helper" -> ok';
+    const decoyRefs = 'refs main.py:1:5-1:11 function "helper" -> ok count=';
+    const closureRefs = 'refs main.py:9:9-9:15 function "helper" -> ok count=';
+    const base = build(
+      "base",
+      [decoy, closure],
+      { "6:17": "1:5", "8:20": "1:5" },
+      { "1:5": [...decoySites, deferred], "9:9": [[9, 9]] },
+      sorted(`${go} main.py:1:5-1:11 function "helper"`, `${decoyRefs}3`, `${closureRefs}1`),
+    );
+    const head = build(
+      "head",
+      [decoy, closure],
+      { "6:17": "1:5", "8:20": "9:9" },
+      { "1:5": decoySites, "9:9": closureSites },
+      sorted(`${go} main.py:9:9-9:15 function "helper"`, `${decoyRefs}2`, `${closureRefs}2`),
+    );
+    function referenceSites(anchors: Anchor[]) {
+      return anchors.map(([line, column]) => ({
+        file: "main.py",
+        range: { start: { line, column }, end: { line, column: column + "helper".length } },
+      }));
+    }
+    const result = replay("fix", base, head);
+    expect(result.targets).toMatchObject([
+      {
+        target: { file: "main.py", line: 8, column: 20 },
+        classification: { class: "fix", rule: "python-use-retargets-to-correct-binding" },
+        base: { refs: { sites: referenceSites([...decoySites, deferred]) } },
+        head: { refs: { sites: referenceSites(closureSites) } },
+      },
+      {
+        target: { line: 1, declaration: { name: "helper" } },
+        classification: { class: "fix", rule: "python-refs-removes-wrong-site" },
+        head: { refs: { sites: referenceSites(decoySites) } },
+      },
+      {
+        target: { line: 9, declaration: { name: "helper" } },
+        classification: { class: "fix", rule: "python-refs-adds-correct-site" },
+        head: { refs: { sites: referenceSites(closureSites) } },
+      },
+    ]);
+    const regression = replay("regression", head, base);
+    expect(regression.targets[0]).toMatchObject({
+      target: { file: "main.py", line: 8, column: 20 },
+      classification: { class: "regression", rule: "python-use-retargets-to-wrong-binding" },
+      oracle: { base: { goto: "right" }, head: { goto: "wrong" } },
+    });
+  },
+  30_000,
+);
 
 it.skipIf(noPython)("checks Python loop, comprehension, global, nonlocal, and keyword scopes", async () => {
   const directory = await roots.create("cg-ledger-oracle-");
