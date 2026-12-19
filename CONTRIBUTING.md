@@ -16,10 +16,10 @@
   tracked and untracked changes since the merge base with `origin/main`. If that ref is missing or
   stale, run `git fetch origin main`.
 - Run `npm run test:affected -- --dry-run` to see each selected test file and its reason. The selector
-  includes changed tests, users of changed test helpers, and direct imports of changed files. It
-  follows one more import edge within `src/` without going through public barrels. It also selects
-  language suites, a fixed set of tests (including the edge corpus) for shared indexing, graph,
-  resolution, and native code, and the graph delta test for scope changes.
+  includes changed tests, users of changed test helpers, and tests that directly import changed
+  files. It does not follow imports through unchanged source modules. It also selects language
+  suites, a fixed set of tests (including the edge corpus) for shared indexing, graph, resolution,
+  and native code, and the graph delta test for scope changes.
 - Native changes select all native-required suites. When an affected run selects any native-required
   suite, it checks that the addon loads and runs the suite in native-required mode. Changes to the
   native package, dependency fields in `package.json`, `package-lock.json`, Vitest config, or a helper
@@ -44,10 +44,15 @@ and logs outside the checkout, and use one shared lock path for maintainer merge
 `CODEGRAPH_MERGE_CARGO_DIR` sets the parent of the shared and per-worktree Cargo targets (default:
 `codegraph-merge-pr-cargo` in the OS temporary directory).
 
-The command takes main's copy only for generated fixture-matrix conflicts, regenerates fixture docs,
-call-form docs and graph snapshots, then runs `npm run check:pr` on the resulting head under the lock.
-Answer snapshots are checked, not overwritten. `--finish` asserts the existing head already passed
-the gate; it still checks the change record and fixtures. An environment exception must be named with
+The command takes main's copy only for generated fixture-matrix conflicts, builds the project, and
+regenerates fixture docs, call-form docs, and graph snapshots under the lock. It checks that the
+build inputs did not change and the committed files match the generated output. On that head it
+runs static checks, affected tests, `fixtures:check-clean`, and `answers:snapshot:check` without
+repeating the build, fixture matrix run, or graph snapshot generation.
+
+`npm run check:pr` still runs every check when invoked directly. `--finish` asserts the existing
+head already passed the gate; it still checks the change record and runs every fixture check. An
+environment exception must be named with
 `--accept-env-failure 'tests/file.test.ts::full test title::error text'`; the default is none.
 
 The script pushes with a lease, requires complete green CI on the exact pushed head, waits for
@@ -151,7 +156,7 @@ Verification order for a change that needs a review:
 1. The implementer runs the targeted tests and `npm run check:fixtures`, and times the change only when no review will run.
 2. One `codegraph-pre-merge` review. It reads the deterministic snapshots and the answer ledger and measures performance once.
 3. Each fix round is verified by rerunning the reviewer's repros and `npm run answers:ledger` against base. A second review runs only when the round changes answers outside its findings or adds a new mechanism.
-4. The [maintainer merge script](#maintainer-merges) runs `npm run check:pr` on the final rebased head, then waits for green CI on that exact head.
+4. The [maintainer merge script](#maintainer-merges) runs the PR gate on the final rebased head, then waits for green CI on that exact head.
 
 - Install Open Dynamic Workflows (ODW, 0.4.0 or later) and a tools-enabled agent adapter. For example, an `omp` adapter entry must allow shell/file tools; ODW's built-in tools-disabled `omp` entry is not sufficient. Pass your tools-enabled configuration with `--config <tools-config.json>` and choose `--adapter omp`, or use another tools-enabled adapter.
 - Run the Node-based ODW CLI on Codegraph's supported Node version (22.16 or later).

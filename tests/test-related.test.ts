@@ -57,7 +57,7 @@ describe("affected Vitest selection", () => {
     expect(selected.get(otherTest)).toContain(`shared test helper: ${helper}`);
   });
 
-  it("includes only one src hop after direct imports", () => {
+  it("selects a direct import of a deleted source file, not imports through unchanged modules", () => {
     const leaf = "src/feature/leaf.ts";
     const { selected } = select([leaf], {
       "tests/direct.test.ts": 'import type { Item } from "@/feature/leaf.js";',
@@ -69,10 +69,7 @@ describe("affected Vitest selection", () => {
       "src/middle.ts": 'import "./near.js";',
       // The diff can contain a deleted file, which remains an import target.
     });
-    expect([...selected]).toEqual([
-      ["tests/direct.test.ts", `direct import: ${leaf}`],
-      ["tests/one.test.ts", `source import via src/near.ts: ${leaf}`],
-    ]);
+    expect([...selected]).toEqual([["tests/direct.test.ts", `direct import: ${leaf}`]]);
   });
 
   it.each(["index", "agent", "indexer", "graphs", "languages", "mcp", "impact/index"])(

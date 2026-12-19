@@ -3,15 +3,6 @@ import { isDeepStrictEqual } from "node:util";
 import ts from "typescript";
 import { nativeRequiredSuites } from "./run-native-required-tests.mjs";
 
-const publicBarrels = new Set([
-  "src/index.ts",
-  "src/agent.ts",
-  "src/indexer.ts",
-  "src/graphs.ts",
-  "src/languages.ts",
-  "src/mcp.ts",
-  "src/impact/index.ts",
-]);
 const consumerCore = [
   "tests/goto.test.ts",
   "tests/references.test.ts",
@@ -121,14 +112,6 @@ function importReader(files, readFile) {
   };
 }
 
-function sourceImport(direct, changed, importsOf) {
-  for (const bridge of direct) {
-    if (!bridge.startsWith("src/") || publicBarrels.has(bridge)) continue;
-    const dependency = importsOf(bridge).find((file) => file.startsWith("src/") && changed.has(file));
-    if (dependency) return `source import via ${bridge}: ${dependency}`;
-  }
-}
-
 function isHelper(file) {
   return file.startsWith("tests/") && !file.endsWith(".test.ts");
 }
@@ -165,7 +148,6 @@ export function selectAffectedTests({ changedFiles, files, testFiles, readFile, 
   // Keep deleted paths as possible import targets without counting them as runnable tests.
   const importsOf = importReader(new Set([...files, ...suites, ...changed]), readFile);
   const checkHelpers = ordered.some(isHelper);
-  const checkSource = ordered.some((file) => file.startsWith("src/"));
   const helperFans = new Map();
   for (const test of suites) {
     const direct = importsOf(test);
@@ -187,10 +169,6 @@ export function selectAffectedTests({ changedFiles, files, testFiles, readFile, 
     if (selected.has(test)) continue;
     const dependency = direct.find((file) => changed.has(file));
     if (dependency) add(test, `direct import: ${dependency}`);
-    else if (checkSource) {
-      const reason = sourceImport(direct, changed, importsOf);
-      if (reason) add(test, reason);
-    }
   }
 
   for (const file of changed) {

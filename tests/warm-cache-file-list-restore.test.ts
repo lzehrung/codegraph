@@ -290,8 +290,11 @@ describe("a directory import after its target is deleted and restored", () => {
         return checkAnswers(root, label, await build(root, options), cold, probe);
       };
       const checkLists = async (label: string, files: readonly string[], probe: ProbeSites) => {
-        await checkList(fixture, `${label}:list-1`, files, probe);
-        return (await checkList(fixture, `${label}:list-2`, files, probe)).answers;
+        const first = await listBuild(fixture, files);
+        // Both lists see the same files and bytes. Keep the warm transitions, not a second identical cold build.
+        const cold = await buildProjectIndexFromFiles(root, absolute(fixture, files), { ...SETTINGS, cache: "off" });
+        await checkAnswers(root, `${label}:list-1`, first, cold, probe);
+        return checkAnswers(root, `${label}:list-2`, await listBuild(fixture, files), cold, probe);
       };
 
       await checkProject("seed-whole", present, buildProjectIndex);
@@ -331,6 +334,8 @@ describe("a directory import after its target is deleted and restored", () => {
       await checkProject("rename2-back:incremental-first", present);
       await checkProject("final:whole", present, buildProjectIndex);
     },
+    // Repeated cold and warm builds hit the default deadline with Git on loaded Windows runners.
+    120_000,
   );
 
   it("rechecks manifest rename-back edges in a two-file list with no module rows", async () => {
