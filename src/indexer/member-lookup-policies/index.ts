@@ -12,7 +12,7 @@ import { javaImplicitReceiverRules, javaMemberUseSyntax } from "./java-receiver.
 import { kotlinReceiverHooks } from "./kotlin-receiver.js";
 import { cppQualifiedOwner } from "./cpp-receiver.js";
 import { goReceiverSyntax } from "./go-receiver.js";
-import { selectGoReceiverMember } from "./go-owner.js";
+import { goUnreadableReceiverPackage, selectGoReceiverMember } from "./go-owner.js";
 import { jvmCrossFileMemberHidden, jvmQualifiedOwner } from "./jvm-owner.js";
 import { javascriptOwnerResolution, typescriptOwnerResolution } from "./typescript-owner.js";
 import { pythonQualifiedOwner } from "./python-owner.js";
@@ -71,7 +71,10 @@ export const MEMBER_LOOKUP_POLICIES: Readonly<Record<string, MemberLookupPolicy>
       construction: { namedPeerTypes: true },
       access: { embeddedFieldTypes: true },
     },
-    ownerResolution: { receiverMembers: selectGoReceiverMember },
+    ownerResolution: {
+      receiverMembers: selectGoReceiverMember,
+      unreadableReceiverPackage: goUnreadableReceiverPackage,
+    },
     graph: graphRulesFor("go"),
   },
   js: { separateMemberScopes: true, ownerResolution: javascriptOwnerResolution },
