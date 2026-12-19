@@ -54,7 +54,12 @@ function normalizedRelativePath(projectRoot: string, target: string): string {
   return path.relative(projectRoot, target).replace(/\\/g, "/");
 }
 
-async function statInput(projectRoot: string, target: string, keepSource = false): Promise<ResolutionInput | null> {
+/**
+ * Stat a resolution input and hash its content. An input that is not a manifest hashes a leading and a trailing
+ * sample. A `manifest` is one that a resolver parses (a Cargo manifest): it hashes the whole file, so an edit anywhere
+ * in it changes the digest, and keeps the bytes when they fit in one sample.
+ */
+async function statInput(projectRoot: string, target: string, manifest = false): Promise<ResolutionInput | null> {
   try {
     const stat = await fsp.stat(target);
     if (!stat.isFile()) return null;
@@ -68,10 +73,16 @@ async function statInput(projectRoot: string, target: string, keepSource = false
         const firstRead = await handle.read(first, 0, sampleBytes, 0);
         hash.update(first.subarray(0, firstRead.bytesRead));
         if (stat.size > sampleBytes) {
-          const last = Buffer.allocUnsafe(sampleBytes);
-          const lastRead = await handle.read(last, 0, sampleBytes, stat.size - sampleBytes);
-          hash.update(last.subarray(0, lastRead.bytesRead));
-        } else if (keepSource && firstRead.bytesRead === stat.size) {
+          if (manifest) {
+            const remainder = Buffer.allocUnsafe(stat.size - firstRead.bytesRead);
+            const remainderRead = await handle.read(remainder, 0, remainder.length, firstRead.bytesRead);
+            hash.update(remainder.subarray(0, remainderRead.bytesRead));
+          } else {
+            const last = Buffer.allocUnsafe(sampleBytes);
+            const lastRead = await handle.read(last, 0, sampleBytes, stat.size - sampleBytes);
+            hash.update(last.subarray(0, lastRead.bytesRead));
+          }
+        } else if (manifest && firstRead.bytesRead === stat.size) {
           source = first;
         }
       } finally {
@@ -400,9 +411,10 @@ export async function readResolverEnvironment(
 }
 
 /**
- * Hash the non-TypeScript inputs. Fixed leading and trailing samples detect common in-place edits;
- * a same-metadata edit outside both samples can still remain stale. Complete Cargo samples can
- * also narrow the added-file recheck without reading those manifests again.
+ * Hash the non-TypeScript inputs. Cargo manifests are hashed in full, and one that fits in a sample also narrows the
+ * added-file recheck without being read again. Other inputs (the project's lockfiles and installed package manifests)
+ * hash fixed leading and trailing samples that detect common in-place edits; a same-metadata edit outside both
+ * samples can still remain stale.
  */
 async function readSharedResolverInputs(
   projectRoot: string,
