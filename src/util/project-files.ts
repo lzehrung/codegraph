@@ -1593,15 +1593,20 @@ async function listProjectFilesInternal(
       indexableCandidates.push(filePath);
     }
     const rootSafeFiles = await filterRealPathsWithinRootEntries(indexableCandidates, realRoot, reportSourcePathChecks);
-    const discoveredFiles = rootSafeFiles
-      .filter(
-        ({ path: filePath, realPath }) =>
-          // The real path only differs when the entry was reached through a symlink, so
-          // testing it again for every ordinary file doubled the matcher work for nothing.
-          normalizePath(realPath) === (toGitPath?.(filePath) ?? filePath) ||
-          !isIgnoredByGitignore(realPath, gitignoreIndex),
-      )
-      .map(({ path: filePath }) => filePath);
+    const reachedThroughLinks: RootSafePath[] = [];
+    const notIgnored = rootSafeFiles.filter((entry) => {
+      const { path: filePath, realPath } = entry;
+      // The real path only differs when the entry was reached through a symlink, so
+      // testing it again for every ordinary file doubled the matcher work for nothing.
+      if (normalizePath(realPath) === (toGitPath?.(filePath) ?? filePath)) return true;
+      // Only Git names a link to a directory as a file. A scan sees the entry kinds.
+      if (gitCandidates && !isBelowRealRoot(root, realRoot, filePath, realPath)) reachedThroughLinks.push(entry);
+      return !isIgnoredByGitignore(realPath, gitignoreIndex);
+    });
+    const directoryLinks = await directoryEntries(reachedThroughLinks);
+    const discoveredFiles = (
+      directoryLinks.size ? notIgnored.filter((entry) => !directoryLinks.has(entry)) : notIgnored
+    ).map(({ path: filePath }) => filePath);
     // Git lists files sorted, while a scan lists them in crawl order, which differs from run to run. One order
     // keeps the same files in the same order whichever found them.
     return sortProjectFiles(discoveredFiles);
@@ -1688,13 +1693,18 @@ export async function filterDiscoveredProjectFileCandidates(
     indexableCandidates = regularFiles.filter((file): file is string => file !== null);
   }
   const rootSafeFiles = await filterRealPathsWithinRootEntries(indexableCandidates, realRoot);
-  return rootSafeFiles
-    .filter(
-      ({ path: filePath, realPath }) =>
-        normalizePath(realPath) === (toGitPath?.(filePath) ?? filePath) ||
-        !isIgnoredByGitignore(realPath, gitignoreIndex),
-    )
-    .map(({ path: filePath }) => filePath);
+  const reachedThroughLinks: RootSafePath[] = [];
+  const notIgnored = rootSafeFiles.filter((entry) => {
+    const { path: filePath, realPath } = entry;
+    if (normalizePath(realPath) === (toGitPath?.(filePath) ?? filePath)) return true;
+    // Only Git names a link to a directory as a file. A scan sees the entry kinds.
+    if (gitCandidates && !isBelowRealRoot(root, realRoot, filePath, realPath)) reachedThroughLinks.push(entry);
+    return !isIgnoredByGitignore(realPath, gitignoreIndex);
+  });
+  const directoryLinks = await directoryEntries(reachedThroughLinks);
+  return (directoryLinks.size ? notIgnored.filter((entry) => !directoryLinks.has(entry)) : notIgnored).map(
+    ({ path: filePath }) => filePath,
+  );
 }
 
 type SymlinkScreening = "outside" | "missing" | "unreadable" | "not-a-link" | "directory" | "link" | "safe-directory";
@@ -1866,6 +1876,35 @@ async function listEntriesFromSafeSymlinkDirectories(
     }
   }
   return [...filesByPath.values()];
+}
+
+/**
+ * Whether `realPath` is where `filePath` sits below the physical root. A root reached through an alias (a junction, a
+ * substituted drive) makes every real path differ from the listed one, so only a path that leaves the root's own
+ * layout was reached through a link inside it.
+ */
+function isBelowRealRoot(root: string, realRoot: string, filePath: string, realPath: string): boolean {
+  // path-identity: physical -- Both sides are verified physical paths of the same listing, spelled by one realpath call.
+  return normalizePath(realPath) === normalizePath(path.join(realRoot, path.relative(root, filePath)));
+}
+
+/**
+ * The entries of a Git listing that resolve to a directory. Git lists a link to a directory as one file, but its
+ * target is a crawl root (`resolveSafeSymlinkDirectories`), so nothing indexes it as a source file: a link to a
+ * directory leaves the listing, and a link that returns to a file joins it, like any other removed or added path.
+ * The caller passes only the entries it already found reached through a symlink, so an ordinary file costs no stat.
+ */
+async function directoryEntries(reached: RootSafePath[]): Promise<ReadonlySet<RootSafePath>> {
+  const directories = new Set<RootSafePath>();
+  if (!reached.length) return directories;
+  await mapLimitSemaphore(reached, REALPATH_FILTER_CONCURRENCY, async (entry) => {
+    try {
+      if ((await fsp.stat(entry.realPath)).isDirectory()) directories.add(entry);
+    } catch {
+      // A target that cannot be read stays listed, as it did before this check.
+    }
+  });
+  return directories;
 }
 
 async function filterRealPathsWithinRootEntries(

@@ -1,0 +1,1 @@
+A link to a directory is no longer indexed as a source file, so a cache that kept its importer unresolved or bound to it is recomputed.

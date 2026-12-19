@@ -371,6 +371,7 @@ export function createProjectSnapshotIdentity(
   opts: BuildOptions | undefined,
   csharpProjectUsings?: ProjectIndex["csharpProjectUsings"],
   scopeManifestsIdentity = "",
+  resolverEnvironmentFingerprint?: string | null,
 ): string {
   const hash = createHash("sha256");
   hash.update("project-index-snapshot-identity-v3");
@@ -381,6 +382,15 @@ export function createProjectSnapshotIdentity(
   hash.update("\0");
   if (scopeManifestsIdentity) {
     hash.update(scopeManifestsIdentity);
+    hash.update("\0");
+  }
+  // A manifest edit that keeps every file's signature (same size, restored mtime) still changes how files resolve, and
+  // the fingerprint covers each such input. Without it, a detailed graph saved under the edited resolution would match
+  // the restored bytes.
+  if (resolverEnvironmentFingerprint) {
+    hash.update("resolver");
+    hash.update("\0");
+    hash.update(resolverEnvironmentFingerprint);
     hash.update("\0");
   }
   hash.update(JSON.stringify(normalizeGraphOptions(opts?.graph)));
@@ -855,6 +865,7 @@ export async function tryLoadProjectIndexSnapshot(
         opts,
         csharpProjectUsings,
         snapshotScopeManifestsIdentity(payload.fileSignatures, projectRoot),
+        resolverEnvironmentFingerprint,
       ),
     };
     return {
@@ -1340,6 +1351,7 @@ export async function writeProjectIndexSnapshot(
     opts,
     index.csharpProjectUsings,
     snapshotScopeManifestsIdentity(fileSignatures, projectRoot),
+    options.resolverEnvironmentFingerprint,
   );
   const serializedBloomFilters = index.bloomFilters
     ? serializeBloomFilterCache(
