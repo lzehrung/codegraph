@@ -75,6 +75,94 @@ export function liveCommandLines() {
   return lines.filter((line) => typeof line === "string" && line.trim());
 }
 
+// A holder's child counts as the same process only when its start time is this close to the recorded spawn time.
+// The record is taken just before the spawn, and ps reports whole seconds.
+const CHILD_START_TOLERANCE_MS = 3000;
+
+// Start time (epoch milliseconds) of a live process. A failure propagates: the caller must treat it as unverifiable.
+export function processStartTime(pid) {
+  const windows = process.platform === "win32";
+  const [command, args] = windows
+    ? [
+        "powershell.exe",
+        [
+          "-NoProfile",
+          "-NonInteractive",
+          "-Command",
+          `(Get-Process -Id ${pid} -ErrorAction Stop).StartTime.ToUniversalTime().ToString('o')`,
+        ],
+      ]
+    : ["ps", ["-o", "lstart=", "-p", String(pid)]];
+  const result = spawnSync(command, args, {
+    encoding: "utf8",
+    windowsHide: true,
+    env: { ...process.env, LC_ALL: "C" },
+  });
+  if (result.error) throw result.error;
+  if (result.status !== 0) throw new Error(`${command} failed (${result.status}): ${result.stderr.trim()}`);
+  const time = Date.parse(result.stdout.trim());
+  if (!Number.isFinite(time)) throw new Error(`Could not read the start time of PID ${pid}.`);
+  return time;
+}
+
+// Decides from a stale holder (same host, runner PID dead) whether the command it started is provably gone too.
+// Anything unverifiable answers no: a record without a child (older runner), an invalid child record, a failed
+// liveness or start time lookup.
+function childGone(holder, { alive = isAlive, startTime = processStartTime } = {}) {
+  const { child } = holder;
+  if (child === undefined) {
+    return {
+      gone: false,
+      why: "its record names no child command (older runner), so a surviving child cannot be ruled out",
+    };
+  }
+  const recorded = Date.parse(child?.startTime);
+  if (!child || !Number.isSafeInteger(child.pid) || child.pid <= 0 || !Number.isFinite(recorded)) {
+    return { gone: false, why: "its child record is invalid" };
+  }
+  try {
+    if (!alive(child.pid)) return { gone: true };
+    // The PID may have been reused by an unrelated process: compare start times.
+    if (Math.abs(startTime(child.pid) - recorded) > CHILD_START_TOLERANCE_MS) return { gone: true };
+  } catch (error) {
+    return { gone: false, why: `its child PID ${child.pid} could not be checked (${error.message})` };
+  }
+  return { gone: false, why: `its child PID ${child.pid} is still running` };
+}
+
+const holderId = (holder) => `${holder.host}|${holder.pid}|${holder.startTime}`;
+
+// Removes one record file only when it still belongs to the stale holder: a competing waiter may already have
+// replaced it with its own. The file is moved aside first so that only one remover can win, then put back when
+// it turns out to be someone else's. Returns whether the stale record was removed.
+function removeIfHolder(file, holder) {
+  const moved = `${file}.${randomUUID()}.stale`;
+  try {
+    fs.renameSync(file, moved);
+  } catch (error) {
+    if (error.code === "ENOENT") return true;
+    throw error;
+  }
+  try {
+    let current;
+    try {
+      current = JSON.parse(fs.readFileSync(moved, "utf8"));
+    } catch {
+      current = undefined;
+    }
+    if (current && holderId(current) === holderId(holder)) return true;
+    fs.linkSync(moved, file);
+    return false;
+  } finally {
+    fs.unlinkSync(moved);
+  }
+}
+
+// The sidecar goes first: a new holder cannot publish its own before the lock itself is gone.
+function removeHolderRecords(lock, holder) {
+  return removeIfHolder(`${lock}.holder.json`, holder) && removeIfHolder(lock, holder);
+}
+
 // The holder records its argv as space-joined JSON strings, while the process list shows the
 // operating system's own quoting. Compare the plain arguments with whitespace and quotes removed.
 function holderArguments(command) {
@@ -86,23 +174,33 @@ function plainCommandLine(text) {
 }
 
 // Removes the lock and its holder record only when the holder is provably gone: it ran on this host, its PID is
-// dead, and no live process still has its command line (a surviving process may be the job it started).
-export function clearStaleLock(lock, { alive = isAlive, commandLines = liveCommandLines } = {}) {
+// dead, and either its child command (recorded by the runner) is dead too or, for an older record without a child,
+// no live process still has its command line (a surviving process may be the job it started).
+export function clearStaleLock(
+  lock,
+  { alive = isAlive, commandLines = liveCommandLines, startTime = processStartTime } = {},
+) {
   const { state, holder } = inspectLock(lock, alive);
   if (state === "free") return { cleared: false, reason: `Heavy lock ${lock} is not held; nothing to clear.` };
   if (state === "held") {
     const where = holder.host === os.hostname() ? "a live process" : `host ${holder.host}`;
     return { cleared: false, reason: `Refusing to clear ${lock}: held by ${where}: ${JSON.stringify(holder)}.` };
   }
-  const expected = plainCommandLine(holderArguments(holder.command).join(" "));
-  if (commandLines().some((line) => plainCommandLine(line) === expected)) {
-    return {
-      cleared: false,
-      reason: `Refusing to clear ${lock}: PID ${holder.pid} is dead but a live process still has its command line: ${holder.command}.`,
-    };
+  if (holder.child !== undefined) {
+    const { gone, why } = childGone(holder, { alive, startTime });
+    if (!gone) return { cleared: false, reason: `Refusing to clear ${lock}: PID ${holder.pid} is dead but ${why}.` };
+  } else {
+    const expected = plainCommandLine(holderArguments(holder.command).join(" "));
+    if (commandLines().some((line) => plainCommandLine(line) === expected)) {
+      return {
+        cleared: false,
+        reason: `Refusing to clear ${lock}: PID ${holder.pid} is dead but a live process still has its command line: ${holder.command}.`,
+      };
+    }
   }
-  fs.rmSync(`${lock}.holder.json`, { force: true });
-  fs.rmSync(lock, { force: true });
+  if (!removeHolderRecords(lock, holder)) {
+    return { cleared: false, reason: `Refusing to clear ${lock}: it changed hands while it was being cleared.` };
+  }
   return { cleared: true, reason: `Cleared stale heavy lock ${lock}: ${JSON.stringify(holder)}.` };
 }
 
@@ -129,7 +227,7 @@ function tryLock(lock) {
     try {
       fs.linkSync(pending, lock);
     } catch (error) {
-      if (error.code === "EEXIST") return false;
+      if (error.code === "EEXIST") return undefined;
       throw error;
     }
     try {
@@ -138,26 +236,54 @@ function tryLock(lock) {
       fs.unlinkSync(lock);
       throw error;
     }
-    return true;
+    return holder;
   } finally {
     fs.unlinkSync(pending);
   }
 }
 
-export async function withHeavyLock({ lock, lockWait, poll }, action, signal, notify) {
+// Adds the started command to the holder record, replacing the lock and its sidecar atomically (never removing
+// the lock itself), so that a waiter can tell a dead runner whose command is gone from one whose command lives.
+function recordChild(lock, holder, child) {
+  const sidecar = `${lock}.holder.json`;
+  const text = `${JSON.stringify({ ...holder, child: { pid: child.pid, startTime: child.startTime.toISOString() } }, null, 2)}\n`;
+  const forLock = `${lock}.${randomUUID()}.tmp`;
+  const forSidecar = `${lock}.${randomUUID()}.tmp`;
+  fs.writeFileSync(forLock, text, { flag: "wx" });
+  fs.writeFileSync(forSidecar, text, { flag: "wx" });
+  // Waiters read the sidecar first, so it is replaced first.
+  fs.renameSync(forSidecar, sidecar);
+  fs.renameSync(forLock, lock);
+}
+
+// Runs `action` while holding the lock. A holder that ran on this host whose runner and recorded child command are
+// both gone is taken over (announced through `notify`); every other stale holder is refused. `action` receives
+// `{ recordChild }` to record the command it starts as { pid, startTime }.
+export async function withHeavyLock({ lock, lockWait, poll }, action, signal, notify, probes) {
   fs.mkdirSync(path.dirname(lock), { recursive: true });
   const deadline = Date.now() + lockWait;
   let previous;
+  let held;
   for (;;) {
     signal.throwIfAborted();
-    const { state, holder } = inspectLock(lock);
+    const { state, holder } = inspectLock(lock, probes?.alive);
     if (state === "stale") {
-      throw new Error(
-        `Stale lock holder at ${lock}: ${JSON.stringify(holder)}. Verify it, then run --clear-stale or remove the stale lock and its holder record manually.`,
-      );
+      const { gone, why } = childGone(holder, probes);
+      if (!gone) {
+        throw new Error(
+          `Stale lock holder at ${lock}: ${JSON.stringify(holder)}; ${why}. Verify it, then run --clear-stale or remove the stale lock and its holder record manually.`,
+        );
+      }
+      if (removeHolderRecords(lock, holder)) {
+        notify(`Took over heavy lock ${lock} from a dead holder (runner and command gone): ${JSON.stringify(holder)}`);
+      }
+      continue;
     }
-    if (state === "free" && tryLock(lock)) break;
-    if (state === "free") continue;
+    if (state === "free") {
+      held = tryLock(lock);
+      if (held) break;
+      continue;
+    }
     const description = JSON.stringify(holder);
     if (description !== previous) notify(`Waiting for heavy lock ${lock}: ${description}`);
     previous = description;
@@ -166,7 +292,7 @@ export async function withHeavyLock({ lock, lockWait, poll }, action, signal, no
     await delay(Math.min(poll, remaining), undefined, { signal });
   }
   try {
-    return await action();
+    return await action({ recordChild: (child) => recordChild(lock, held, child) });
   } finally {
     fs.unlinkSync(`${lock}.holder.json`);
     fs.unlinkSync(lock);
@@ -204,11 +330,22 @@ function stopChild(child) {
 
 // Runs a command with the caller's stdio and resolves with its exit status or terminating signal.
 // An abort forwards the abort reason's `signal` (default SIGTERM) and waits for the child to exit.
-export function runPassthrough(command, args, { signal, env }) {
+// `onSpawn({ pid, startTime })` runs once the child has started; if it throws, the child is stopped.
+export function runPassthrough(command, args, { signal, env, onSpawn }) {
   signal.throwIfAborted();
   const [executable, argv] = invocation(command, args, env);
   return new Promise((resolve, reject) => {
+    const startTime = new Date();
     const child = spawn(executable, argv, { env, windowsHide: true, stdio: "inherit" });
+    if (child.pid !== undefined && onSpawn) {
+      try {
+        onSpawn({ pid: child.pid, startTime });
+      } catch (error) {
+        stopChild(child);
+        reject(error);
+        return;
+      }
+    }
     const abort = () => {
       if (process.platform === "win32") stopChild(child);
       else child.kill(signal.reason?.signal ?? "SIGTERM");

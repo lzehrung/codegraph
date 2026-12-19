@@ -11,7 +11,12 @@ import {
   parseHeavyArgs,
   parseMergeArgs,
 } from "../scripts/maintainer/merge-pr-lib.mjs";
-import { clearStaleLock, inspectLock, withHeavyLock } from "../scripts/maintainer/merge-pr-runtime.mjs";
+import {
+  clearStaleLock,
+  inspectLock,
+  processStartTime,
+  withHeavyLock,
+} from "../scripts/maintainer/merge-pr-runtime.mjs";
 import { runHeavy } from "../scripts/maintainer/heavy-lock.mjs";
 import { mergePr } from "../scripts/maintainer/merge-pr.mjs";
 
@@ -641,6 +646,283 @@ describe("heavy lock", () => {
     ).rejects.toThrow(/stale lock holder/i);
     expect(fs.readFileSync(options.lock, "utf8")).toBe(record);
     expect(fs.readFileSync(`${options.lock}.holder.json`, "utf8")).toBe(record);
+  });
+});
+
+describe("stale holder takeover", () => {
+  const RUNNER = 2 ** 31 - 1;
+  const CHILD = 2 ** 31 - 2;
+  const spawned = Date.parse("2026-12-19T10:00:00.000Z");
+
+  function writeHolder(lock: string, overrides: Record<string, unknown> = {}) {
+    const holder = {
+      pid: RUNNER,
+      host: os.hostname(),
+      command: '"node" "heavy-lock.mjs" "--" "npm" "run" "build"',
+      startTime: new Date(spawned - 1000).toISOString(),
+      child: { pid: CHILD, startTime: new Date(spawned).toISOString() },
+      ...overrides,
+    };
+    const record = JSON.stringify(holder);
+    fs.writeFileSync(lock, record);
+    fs.linkSync(lock, `${lock}.holder.json`);
+    return { holder, record };
+  }
+
+  interface Probes {
+    alive: (pid: number) => boolean;
+    startTime: (pid: number) => number;
+  }
+
+  // Fake process table: PIDs in `running` are alive, and report the start time given for them.
+  function table(running: Record<number, number>): Probes {
+    return {
+      alive: (pid: number) => pid in running,
+      startTime: (pid: number) => {
+        if (!(pid in running)) throw new Error(`PID ${pid} is not running`);
+        return running[pid];
+      },
+    };
+  }
+
+  async function acquire(lock: string, probes: Probes) {
+    const options = { ...optionsFor(path.dirname(lock)), lock };
+    const notes: string[] = [];
+    let entered = false;
+    const run = withHeavyLock(
+      options,
+      () => {
+        entered = true;
+        expect(inspectLock(lock, (pid) => pid === process.pid || probes.alive(pid))).toMatchObject({
+          state: "held",
+          holder: { pid: process.pid },
+        });
+        return "ran";
+      },
+      new AbortController().signal,
+      (line: string) => notes.push(line),
+      probes,
+    );
+    return { run, notes, entered: () => entered };
+  }
+
+  function untouched(lock: string, record: string) {
+    expect(fs.readFileSync(lock, "utf8")).toBe(record);
+    expect(fs.readFileSync(`${lock}.holder.json`, "utf8")).toBe(record);
+  }
+
+  it("takes over when the runner and its child are both dead, and says whose lock it took", async () => {
+    const lock = path.join(tempDir(), "heavy.lock");
+    const { holder } = writeHolder(lock);
+    const { run, notes, entered } = await acquire(lock, table({ [process.pid]: 0 }));
+    await expect(run).resolves.toBe("ran");
+    expect(entered()).toBe(true);
+    expect(notes).toHaveLength(1);
+    expect(notes[0]).toContain("Took over heavy lock");
+    expect(notes[0]).toContain(JSON.stringify(holder));
+    expect(inspectLock(lock)).toEqual({ state: "free" });
+  });
+
+  it("refuses while the child of a dead runner is still running", async () => {
+    const lock = path.join(tempDir(), "heavy.lock");
+    const { record } = writeHolder(lock);
+    const { run, entered } = await acquire(lock, table({ [CHILD]: spawned + 40 }));
+    await expect(run).rejects.toThrow(new RegExp(`stale lock holder.*child PID ${CHILD} is still running`, "is"));
+    expect(entered()).toBe(false);
+    untouched(lock, record);
+  });
+
+  it("takes over when the child PID is alive but was started at another time (PID reuse)", async () => {
+    const lock = path.join(tempDir(), "heavy.lock");
+    writeHolder(lock);
+    const { run } = await acquire(lock, table({ [CHILD]: spawned + 60_000 }));
+    await expect(run).resolves.toBe("ran");
+    const earlier = path.join(tempDir(), "heavy.lock");
+    writeHolder(earlier);
+    await expect((await acquire(earlier, table({ [CHILD]: spawned - 60_000 }))).run).resolves.toBe("ran");
+  });
+
+  it("treats a child started within the clock tolerance of the record as the same process", async () => {
+    const lock = path.join(tempDir(), "heavy.lock");
+    const { record } = writeHolder(lock);
+    const { run } = await acquire(lock, table({ [CHILD]: spawned - 1500 }));
+    await expect(run).rejects.toThrow(/still running/);
+    untouched(lock, record);
+  });
+
+  it("refuses a holder on another host even when every process is gone", async () => {
+    const lock = path.join(tempDir(), "heavy.lock");
+    const { record } = writeHolder(lock, { host: `other-${os.hostname()}` });
+    const { run, entered } = await acquire(lock, table({ [process.pid]: 0 }));
+    await expect(run).rejects.toThrow(/timed out/i);
+    expect(entered()).toBe(false);
+    untouched(lock, record);
+  });
+
+  it("keeps waiting while the runner is alive even when its child is gone", async () => {
+    const lock = path.join(tempDir(), "heavy.lock");
+    const { record } = writeHolder(lock);
+    const { run, entered } = await acquire(lock, table({ [RUNNER]: 0 }));
+    await expect(run).rejects.toThrow(/timed out/i);
+    expect(entered()).toBe(false);
+    untouched(lock, record);
+  });
+
+  it("refuses a record from an older runner that names no child", async () => {
+    const lock = path.join(tempDir(), "heavy.lock");
+    const { record } = writeHolder(lock, { child: undefined });
+    const { run, entered } = await acquire(lock, table({ [process.pid]: 0 }));
+    await expect(run).rejects.toThrow(/stale lock holder.*names no child/is);
+    expect(entered()).toBe(false);
+    untouched(lock, record);
+  });
+
+  it.each([
+    ["a null child", null],
+    ["a child without a PID", { startTime: new Date(spawned).toISOString() }],
+    ["a child without a start time", { pid: CHILD }],
+  ])("refuses %s", async (_label, child) => {
+    const lock = path.join(tempDir(), "heavy.lock");
+    const { record } = writeHolder(lock, { child });
+    const { run } = await acquire(lock, table({ [process.pid]: 0 }));
+    await expect(run).rejects.toThrow(/child record is invalid/);
+    untouched(lock, record);
+  });
+
+  it("refuses when a live child's start time cannot be read", async () => {
+    const lock = path.join(tempDir(), "heavy.lock");
+    const { record } = writeHolder(lock);
+    const probes = {
+      alive: (pid: number) => pid === CHILD,
+      startTime: () => {
+        throw new Error("access denied");
+      },
+    };
+    const { run } = await acquire(lock, probes);
+    await expect(run).rejects.toThrow(/could not be checked \(access denied\)/);
+    untouched(lock, record);
+  });
+
+  it("refuses when the liveness check itself fails", async () => {
+    const lock = path.join(tempDir(), "heavy.lock");
+    const { record } = writeHolder(lock);
+    const probes = {
+      alive: (pid: number) => {
+        if (pid === CHILD) throw new Error("EACCES");
+        return false;
+      },
+      startTime: () => spawned,
+    };
+    const { run } = await acquire(lock, probes);
+    await expect(run).rejects.toThrow(/could not be checked \(EACCES\)/);
+    untouched(lock, record);
+  });
+
+  it("does not remove a lock that a competing waiter took over while the child was being checked", async () => {
+    const lock = path.join(tempDir(), "heavy.lock");
+    writeHolder(lock);
+    const rival = {
+      pid: process.pid,
+      host: os.hostname(),
+      command: '"node" "rival"',
+      startTime: new Date().toISOString(),
+    };
+    const replacement = JSON.stringify(rival);
+    const probes = {
+      alive: (pid: number) => {
+        if (pid !== CHILD) return pid === process.pid;
+        // The rival replaces the stale holder after this waiter has read it.
+        fs.unlinkSync(`${lock}.holder.json`);
+        fs.unlinkSync(lock);
+        fs.writeFileSync(lock, replacement);
+        fs.linkSync(lock, `${lock}.holder.json`);
+        return false;
+      },
+      startTime: () => spawned,
+    };
+    const { run, entered } = await acquire(lock, probes);
+    await expect(run).rejects.toThrow(/timed out/i);
+    expect(entered()).toBe(false);
+    untouched(lock, replacement);
+  });
+
+  describe("--clear-stale", () => {
+    const never = () => {
+      throw new Error("The process list must not be read");
+    };
+    const clear = (lock: string, probes: Probes) => clearStaleLock(lock, { ...probes, commandLines: never });
+
+    it("clears a record whose child is gone without reading the process list", () => {
+      const lock = path.join(tempDir(), "heavy.lock");
+      writeHolder(lock);
+      expect(clear(lock, table({})).cleared).toBe(true);
+      expect(inspectLock(lock)).toEqual({ state: "free" });
+    });
+
+    it("clears a record whose child PID was reused by another process", () => {
+      const lock = path.join(tempDir(), "heavy.lock");
+      writeHolder(lock);
+      expect(clear(lock, table({ [CHILD]: spawned + 60_000 })).cleared).toBe(true);
+    });
+
+    it("refuses a record whose child is still running", () => {
+      const lock = path.join(tempDir(), "heavy.lock");
+      const { record } = writeHolder(lock);
+      const result = clear(lock, table({ [CHILD]: spawned }));
+      expect(result.cleared).toBe(false);
+      expect(result.reason).toMatch(new RegExp(`child PID ${CHILD} is still running`));
+      untouched(lock, record);
+    });
+
+    it("refuses a record on another host and a record whose runner is alive", () => {
+      const lock = path.join(tempDir(), "heavy.lock");
+      const { record } = writeHolder(lock, { host: `other-${os.hostname()}` });
+      expect(clear(lock, table({})).reason).toMatch(/held by host other-/);
+      untouched(lock, record);
+      const alive = path.join(tempDir(), "heavy.lock");
+      writeHolder(alive);
+      expect(clear(alive, table({ [RUNNER]: 0 })).reason).toMatch(/held by a live process/);
+    });
+  });
+
+  describe("with real processes", () => {
+    it("records the child that the runner started, with its start time", async () => {
+      const dir = tempDir();
+      const lock = path.join(dir, "heavy.lock");
+      const options = parseHeavyArgs(["--lock", lock, "--", "node", "-e", childProgram(dir, "a", 0)], {}, dir, dir);
+      if (options.mode !== "run") throw new Error("Expected a run");
+      const before = Date.now();
+      const running = runHeavy(options, {
+        signal: new AbortController().signal,
+        notify: () => {},
+        env: process.env,
+      });
+      await until(() => fs.existsSync(path.join(dir, "a.started")), "the command to start");
+      const childPid = Number(fs.readFileSync(path.join(dir, "a.pid"), "utf8"));
+      const { holder } = inspectLock(lock);
+      expect(holder).toMatchObject({ pid: process.pid, child: { pid: childPid } });
+      expect(JSON.parse(fs.readFileSync(lock, "utf8"))).toEqual(holder);
+      const started = Date.parse(holder.child.startTime);
+      expect(started).toBeGreaterThanOrEqual(before);
+      expect(started).toBeLessThanOrEqual(Date.now());
+      fs.writeFileSync(path.join(dir, "a.go"), "");
+      await expect(running).resolves.toBe(0);
+      expect(inspectLock(lock)).toEqual({ state: "free" });
+    }, 30_000);
+
+    it("reads the real start time of a running process within the recorded tolerance", () => {
+      const before = Date.now();
+      const child = spawn(process.execPath, ["-e", "setTimeout(() => {}, 60000)"], {
+        stdio: "ignore",
+        windowsHide: true,
+      });
+      try {
+        const started = processStartTime(child.pid ?? 0);
+        expect(Math.abs(started - before)).toBeLessThan(3000);
+      } finally {
+        child.kill();
+      }
+    }, 60_000);
   });
 });
 
