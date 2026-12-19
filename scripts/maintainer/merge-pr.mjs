@@ -16,7 +16,7 @@ import {
   parseMergeArgs,
   releaseWindowClear,
 } from "./merge-pr-lib.mjs";
-import { reportLock, runCommand, withHeavyLock } from "./merge-pr-runtime.mjs";
+import { reportClearStale, reportLock, runCommand, withHeavyLock } from "./merge-pr-runtime.mjs";
 
 const MAIN = "origin/main";
 const VITEST = "node_modules/vitest/vitest.mjs";
@@ -408,6 +408,10 @@ async function main() {
   }
   if (options.mode === "who-holds") {
     process.exitCode = reportLock(options.lock);
+    return;
+  }
+  if (options.mode === "clear-stale") {
+    process.exitCode = reportClearStale(options.lock);
     return;
   }
   const interrupt = new AbortController();

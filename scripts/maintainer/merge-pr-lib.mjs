@@ -13,6 +13,7 @@ export const FIXTURE_CHECKS = [
 
 export const USAGE = `Usage: npm run merge:pr -- <branch> <title> <pr-body-file> [options]
        node scripts/maintainer/merge-pr.mjs --who-holds [--lock <path>]
+       node scripts/maintainer/merge-pr.mjs --clear-stale [--lock <path>]
 
   --worktree <path>           Checkout root (CODEGRAPH_MERGE_WORKTREE, default: current directory)
   --lock <path>               Heavy lock (CODEGRAPH_MERGE_LOCK, default: OS temp/codegraph-merge-pr.lock)
@@ -26,11 +27,13 @@ export const USAGE = `Usage: npm run merge:pr -- <branch> <title> <pr-body-file>
   --finish                   Resume the existing head; assert it already passed check:pr
   --dry-run                  Validate local inputs and print the plan without fetching or changing anything
   --who-holds                Report who owns the heavy lock (including stale holders)
+  --clear-stale              Remove a stale lock (holder on this host, PID dead, no live process with its command line)
   --help, -h                 Show this help`;
 
 export const HEAVY_USAGE = `Usage: npm run heavy -- [options] <command> [args...]
        node scripts/maintainer/heavy-lock.mjs [options] -- <command> [args...]
        node scripts/maintainer/heavy-lock.mjs --who-holds [--lock <path>]
+       node scripts/maintainer/heavy-lock.mjs --clear-stale [--lock <path>]
 
 Runs one command under the heavy lock that npm run merge:pr uses. Do not use flock on the same lock path.
 
@@ -38,6 +41,7 @@ Runs one command under the heavy lock that npm run merge:pr uses. Do not use flo
   --wait-seconds <n>          Heavy lock deadline (default: 14400)
   --poll-seconds <n>          Poll interval (default: 2; must be positive)
   --who-holds                 Report who owns the heavy lock (including stale holders)
+  --clear-stale               Remove a stale lock (holder on this host, PID dead, no live process with its command line)
   --help, -h                  Show this help`;
 
 const TEST_PATH = /^tests\/(?:[\w.-]+\/)*[\w.-]+\.test\.ts$/;
@@ -53,6 +57,13 @@ function milliseconds(values, flag, fallback, minimum = 0) {
 
 function lockPath(values, env, cwd, temp) {
   return path.resolve(cwd, values.lock ?? env.CODEGRAPH_MERGE_LOCK ?? path.join(temp, "codegraph-merge-pr.lock"));
+}
+
+// --who-holds and --clear-stale act on the lock alone.
+function requireLockOnly(values, mode, extraArguments) {
+  if (extraArguments || Object.keys(values).some((key) => key !== mode && key !== "lock")) {
+    throw new Error(`--${mode} accepts only --lock.`);
+  }
 }
 
 const HEAVY_VALUE_OPTIONS = new Set(["--lock", "--wait-seconds", "--poll-seconds"]);
@@ -77,6 +88,7 @@ export function parseHeavyArgs(args, env = process.env, cwd = process.cwd(), tem
     options: {
       help: { type: "boolean", short: "h" },
       "who-holds": { type: "boolean" },
+      "clear-stale": { type: "boolean" },
       lock: { type: "string" },
       "wait-seconds": { type: "string" },
       "poll-seconds": { type: "string" },
@@ -85,10 +97,12 @@ export function parseHeavyArgs(args, env = process.env, cwd = process.cwd(), tem
   if (values.help) return { mode: "help" };
   const lock = lockPath(values, env, cwd, temp);
   if (values["who-holds"]) {
-    if (command !== undefined || Object.keys(values).some((key) => key !== "who-holds" && key !== "lock")) {
-      throw new Error("--who-holds accepts only --lock.");
-    }
+    requireLockOnly(values, "who-holds", command !== undefined);
     return { mode: "who-holds", lock };
+  }
+  if (values["clear-stale"]) {
+    requireLockOnly(values, "clear-stale", command !== undefined);
+    return { mode: "clear-stale", lock };
   }
   if (!command?.trim()) throw new Error("Provide a command to run, for example: npm run heavy -- npm run build.");
   return {
@@ -112,6 +126,7 @@ export function parseMergeArgs(args, env = process.env, cwd = process.cwd(), tem
     options: {
       help: { type: "boolean", short: "h" },
       "who-holds": { type: "boolean" },
+      "clear-stale": { type: "boolean" },
       "dry-run": { type: "boolean" },
       finish: { type: "boolean" },
       worktree: { type: "string" },
@@ -127,10 +142,12 @@ export function parseMergeArgs(args, env = process.env, cwd = process.cwd(), tem
   if (values.help) return { mode: "help" };
   const lock = lockPath(values, env, cwd, temp);
   if (values["who-holds"]) {
-    if (positionals.length || Object.keys(values).some((key) => key !== "who-holds" && key !== "lock")) {
-      throw new Error("--who-holds accepts only --lock.");
-    }
+    requireLockOnly(values, "who-holds", positionals.length > 0);
     return { mode: "who-holds", lock };
+  }
+  if (values["clear-stale"]) {
+    requireLockOnly(values, "clear-stale", positionals.length > 0);
+    return { mode: "clear-stale", lock };
   }
   const [branch, title, body] = positionals;
   if (positionals.length !== 3 || !branch.trim() || !title.trim() || !body.trim()) {

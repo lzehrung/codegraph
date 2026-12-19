@@ -31,7 +31,7 @@ function parseHolder(source, file) {
   );
 }
 
-export function inspectLock(lock) {
+export function inspectLock(lock, alive = isAlive) {
   for (const file of [`${lock}.holder.json`, lock]) {
     let source;
     try {
@@ -41,7 +41,7 @@ export function inspectLock(lock) {
       throw error;
     }
     const holder = parseHolder(source, file);
-    return { state: describeHolder(holder, os.hostname(), isAlive), holder };
+    return { state: describeHolder(holder, os.hostname(), alive), holder };
   }
   return { state: "free" };
 }
@@ -51,6 +51,66 @@ export function reportLock(lock, write = console.log) {
   const holder = inspectLock(lock);
   write(JSON.stringify({ lock, ...holder }, null, 2));
   return holder.state === "stale" ? 1 : 0;
+}
+
+// Command lines of every live process, one string per process. A failure to list them propagates:
+// without the list the absence of a surviving process cannot be shown.
+export function liveCommandLines() {
+  const windows = process.platform === "win32";
+  const [command, args] = windows
+    ? [
+        "powershell.exe",
+        [
+          "-NoProfile",
+          "-NonInteractive",
+          "-Command",
+          "[Console]::OutputEncoding = [Text.Encoding]::UTF8; ConvertTo-Json -Compress -InputObject @(Get-CimInstance Win32_Process | ForEach-Object { $_.CommandLine })",
+        ],
+      ]
+    : ["ps", ["-eo", "args="]];
+  const result = spawnSync(command, args, { encoding: "utf8", windowsHide: true, maxBuffer: 256 * 1024 * 1024 });
+  if (result.error) throw result.error;
+  if (result.status !== 0) throw new Error(`${command} failed (${result.status}): ${result.stderr.trim()}`);
+  const lines = windows ? JSON.parse(result.stdout) : result.stdout.split("\n");
+  return lines.filter((line) => typeof line === "string" && line.trim());
+}
+
+// The holder records its argv as space-joined JSON strings, while the process list shows the
+// operating system's own quoting. Compare the plain arguments with whitespace and quotes removed.
+function holderArguments(command) {
+  return (command.match(/"(?:[^"\\]|\\.)*"/g) ?? []).map((token) => JSON.parse(token));
+}
+
+function plainCommandLine(text) {
+  return text.replaceAll('"', "").replace(/\s+/g, " ").trim();
+}
+
+// Removes the lock and its holder record only when the holder is provably gone: it ran on this host, its PID is
+// dead, and no live process still has its command line (a surviving process may be the job it started).
+export function clearStaleLock(lock, { alive = isAlive, commandLines = liveCommandLines } = {}) {
+  const { state, holder } = inspectLock(lock, alive);
+  if (state === "free") return { cleared: false, reason: `Heavy lock ${lock} is not held; nothing to clear.` };
+  if (state === "held") {
+    const where = holder.host === os.hostname() ? "a live process" : `host ${holder.host}`;
+    return { cleared: false, reason: `Refusing to clear ${lock}: held by ${where}: ${JSON.stringify(holder)}.` };
+  }
+  const expected = plainCommandLine(holderArguments(holder.command).join(" "));
+  if (commandLines().some((line) => plainCommandLine(line) === expected)) {
+    return {
+      cleared: false,
+      reason: `Refusing to clear ${lock}: PID ${holder.pid} is dead but a live process still has its command line: ${holder.command}.`,
+    };
+  }
+  fs.rmSync(`${lock}.holder.json`, { force: true });
+  fs.rmSync(lock, { force: true });
+  return { cleared: true, reason: `Cleared stale heavy lock ${lock}: ${JSON.stringify(holder)}.` };
+}
+
+// Prints the outcome for --clear-stale and returns the exit code (1 when the lock was left in place).
+export function reportClearStale(lock, write = console.log, deps) {
+  const { cleared, reason } = clearStaleLock(lock, deps);
+  write(reason);
+  return cleared ? 0 : 1;
 }
 
 function tryLock(lock) {
@@ -93,7 +153,7 @@ export async function withHeavyLock({ lock, lockWait, poll }, action, signal, no
     const { state, holder } = inspectLock(lock);
     if (state === "stale") {
       throw new Error(
-        `Stale lock holder at ${lock}: ${JSON.stringify(holder)}. Verify and remove the stale lock and its holder record manually.`,
+        `Stale lock holder at ${lock}: ${JSON.stringify(holder)}. Verify it, then run --clear-stale or remove the stale lock and its holder record manually.`,
       );
     }
     if (state === "free" && tryLock(lock)) break;
