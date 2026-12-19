@@ -49,6 +49,37 @@ class Scope:
         return None
 
 
+class Statement:
+    __slots__ = ("suite", "parent", "order", "kind", "target_reads")
+
+    def __init__(self, node, suite, parent, order):
+        self.suite = suite
+        self.parent = parent
+        self.order = order
+        self.kind = type(node)
+        self.target_reads = False
+
+    def reaching_order(self, read_path, completes):
+        current = self
+        while (read := read_path.get(current.suite)) is None:
+            current = current.parent
+        if current.order < read.order:
+            return current.order, completes and current is self
+        if current is read:
+            if current is self and (not completes or current.target_reads):
+                return current.order, False  # A store may precede another target's evaluation.
+            if current is not self and current.kind is not ast.If:
+                return current.order, False  # Other clauses may execute before the read.
+        # A completed store is not visible in its own statement (e.g. the RHS).
+        # A later statement or the other branch of an if may reach a read on the next iteration.
+        loop = current if current is read else current.parent
+        while loop:
+            if loop.kind in (ast.For, ast.AsyncFor, ast.While):
+                return loop.order, False
+            loop = loop.parent
+        return None
+
+
 class Analysis:
     def __init__(self, source, tree):
         self.lines = source.split("\n")
@@ -56,6 +87,9 @@ class Analysis:
                        if token.type == tokenize.NAME]
         self.token_starts = [token.start for token in self.tokens]
         self.occurrences = {}
+        self.flow = {}
+        self.statement = None
+        self.statement_order = 0
         self.keywords = set()
         self.keyword_calls = {}
         self.direct_parameters = {}
@@ -109,11 +143,45 @@ class Analysis:
             previous = token.string
         return found
 
-    def record(self, scope, name, role, site):
+    def record(self, scope, name, role, site, *, completes=False, execution=None):
         if role not in ("load", "directive"):
             scope.binders.add(name)
         if site:
             self.occurrences[site] = scope, name, role
+            self.flow[site] = execution or scope, self.statement, completes
+
+    def reaching_stores(self, origin, binding, role):
+        if role != "load" or binding is None or binding[0].kind != "function":
+            return None
+        group = self.groups[binding]
+        stores = [site for site, kind in group.items() if kind not in ("load", "directive")]
+        if len(stores) < 2:
+            return None
+        scope, statement, _ = self.flow[origin]
+        if scope is not binding[0]:
+            return set(stores), None  # The cell's state at the read is unknown.
+        read_path = {}
+        while statement:
+            read_path[statement.suite] = statement
+            statement = statement.parent
+
+        possible = set()
+        orders = {}
+        cutoff, latest = 0, None
+        for site in stores:
+            execution, statement, completes = self.flow[site]
+            if execution is not scope:
+                possible.add(site)  # A nonlocal write can happen through a call.
+                continue
+            reach = (0, True) if group[site] == "parameter" else statement.reaching_order(read_path, completes)
+            if reach is None:
+                continue
+            order, dominates = reach
+            if dominates and order >= cutoff:
+                cutoff, latest = order, site
+            orders[site] = order
+        possible.update(site for site, order in orders.items() if order >= cutoff)
+        return possible, latest if len(possible) == 1 else None
 
     def type_parameters(self, params):
         bindings = {}
@@ -148,16 +216,33 @@ class Analysis:
             if value is not None:
                 self.visit(value, outer)
 
-    def visit(self, node, scope):
+    def visit_suite(self, body, scope, *, new_scope=False):
+        suite = object()
+        previous = self.statement
+        parent = None if new_scope else previous
+        for node in body:
+            self.statement_order += 1
+            self.statement = Statement(node, suite, parent, self.statement_order)
+            self.visit(node, scope)
+        self.statement = previous
+
+    def visit(self, node, scope, *, completes=False):
         if isinstance(node, ast.Name):
             role = "load" if isinstance(node.ctx, ast.Load) else "store"
-            self.record(scope, node.id, role, self.start(node))
+            self.record(scope, node.id, role, self.start(node), completes=completes)
+            return
+        if completes and isinstance(node, (ast.Attribute, ast.Subscript)):
+            self.statement.target_reads = True
+        if completes and isinstance(node, (ast.Tuple, ast.List, ast.Starred)):
+            for child in ast.iter_child_nodes(node):
+                if isinstance(child, ast.expr):
+                    self.visit(child, scope, completes=True)
             return
         if isinstance(node, ast.NamedExpr):
             owner = scope
             while owner.kind == "comprehension":
                 owner = owner.parent
-            self.visit(node.target, owner)
+            self.record(owner, node.target.id, "store", self.start(node.target), execution=scope)
             self.visit(node.value, scope)
             return
         if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef)):
@@ -166,13 +251,14 @@ class Analysis:
             params = getattr(node, "type_params", ())
             parameters = self.type_parameters(params)
             if isinstance(node, ast.ClassDef):
-                self.record(scope, node.name, "definition", self.name_site(node, node.name, after="class"))
+                self.record(scope, node.name, "definition", self.name_site(node, node.name, after="class"),
+                            completes=True)
                 inner = Scope("class", scope, params)
                 for expression in [*node.bases, *node.keywords]:
                     self.visit_annotation(expression, scope, parameters)
             else:
                 site = self.name_site(node, node.name, after="def")
-                self.record(scope, node.name, "definition", site)
+                self.record(scope, node.name, "definition", site, completes=True)
                 if site and not node.decorator_list:
                     self.direct_parameters[site] = {
                         arg.arg: self.start(arg) for arg in [*node.args.args, *node.args.kwonlyargs]
@@ -181,8 +267,7 @@ class Analysis:
                 self.arguments(node.args, scope, inner, parameters)
                 if node.returns:
                     self.visit_annotation(node.returns, scope, parameters)
-            for statement in node.body:
-                self.visit(statement, inner)
+            self.visit_suite(node.body, inner, new_scope=True)
             return
         if isinstance(node, ast.Lambda):
             inner = Scope("function", scope)
@@ -215,7 +300,7 @@ class Analysis:
                     continue
                 name = alias.asname or alias.name.split(".")[0]
                 site = self.name_site(alias, name, after="as") if alias.asname else self.start(alias)
-                self.record(scope, name, "import", site)
+                self.record(scope, name, "import", site, completes=True)
                 if isinstance(node, ast.Import) and site:
                     self.module_imports[site] = (alias.name, bool(alias.asname))
                     for token in self.name_tokens(alias):
@@ -244,13 +329,26 @@ class Analysis:
             if site:
                 self.attributes[site] = node
         if hasattr(ast, "TypeAlias") and isinstance(node, ast.TypeAlias):
-            self.visit(node.name, scope)
+            self.visit(node.name, scope, completes=True)
             parameters = self.type_parameters(node.type_params)
             if parameters:
                 self.visit_annotation(node.value, scope, parameters)
             return  # Other names in its value use a separate annotation scope.
-        for child in ast.iter_child_nodes(node):
-            self.visit(child, scope)
+        for field, value in ast.iter_fields(node):
+            completes_store = (
+                field in ("target", "targets")
+                and isinstance(node, (ast.Assign, ast.AugAssign, ast.AnnAssign))
+                and node.value is not None
+            )
+            if isinstance(value, ast.AST):
+                self.visit(value, scope, completes=completes_store)
+            elif isinstance(value, list) and value:
+                if isinstance(value[0], ast.stmt):
+                    self.visit_suite(value, scope)
+                else:
+                    for child in value:
+                        if isinstance(child, ast.AST):
+                            self.visit(child, scope, completes=completes_store)
 
 
 def loc(file, site):
@@ -312,7 +410,7 @@ def keyword_parameter(analysis, origin):
 def verdicts(query, analysis, analyze):
     file, *origin = query["origin"]
     origin = tuple(origin)
-    binding, _ = analysis.occurrences.get(origin, (None, None))
+    binding, role = analysis.occurrences.get(origin, (None, None))
     type_binding = analysis.type_bindings.get(origin)
     formal = keyword_parameter(analysis, origin)
     module_path = origin in analysis.module_paths
@@ -321,6 +419,7 @@ def verdicts(query, analysis, analyze):
     if binding is None and not (type_binding or module_path or attribute or origin in analysis.keywords):
         return {"status": "unmapped", "reason": "No Python lexical binding at the target position."}
     group = analysis.groups.get(binding, {})
+    read_stores = analysis.reaching_stores(origin, binding, role)
     scope = binding[0] if binding else None
     expected = {site for site, role in group.items() if role != "directive"}
     parameter = "parameter" in group.values()
@@ -371,8 +470,10 @@ def verdicts(query, analysis, analyze):
         return {"correct": sorted(correct), "wrong": sorted(wrong),
                 "missing": sorted(loc(file, site) for site in expected - present)}
 
-    def goto(value):
+    def goto(value, stores=None):
         if not value:
+            if stores is not None:
+                return "withheld"
             return "missing" if scope or type_binding or formal or module_path or receiver else "unknown"
         site = value["site"]
         exact = type_binding or formal
@@ -392,7 +493,15 @@ def verdicts(query, analysis, analyze):
         verdict = judge(site)
         if verdict == "right":
             # A use is not a definition, even if it reads the correct binding.
-            return "wrong" if group[tuple(site[1:])] == "load" else "right"
+            if group[tuple(site[1:])] == "load":
+                return "wrong"
+            if stores is not None:
+                possible, proven = stores
+                coords = tuple(site[1:])
+                if coords == proven:
+                    return "right"
+                return "ambiguous" if coords in possible else "wrong"
+            return "right"
         if verdict == "unknown" and origin in analysis.keywords and site[0] == file:
             candidate, _ = analysis.occurrences.get(tuple(site[1:]), (None, None))
             if candidate and candidate[0].kind in ("function", "comprehension"):
@@ -401,7 +510,7 @@ def verdicts(query, analysis, analyze):
         return verdict
 
     def side(answer):
-        return {"goto": goto(answer["goto"]) if "goto" in answer else "unknown",
+        return {"goto": goto(answer["goto"], read_stores) if "goto" in answer else "unknown",
                 "refsTarget": goto(answer["refsTarget"]) if "refsTarget" in answer else "unknown",
                 "renameTarget": goto(answer["renameTarget"]) if "renameTarget" in answer else "unknown",
                 "refs": sites(answer["refs"]), "rename": sites(answer["rename"])}

@@ -512,6 +512,193 @@ it.skipIf(noPython)(
   30_000,
 );
 
+it.skipIf(noPython)(
+  "classifies eager, conditional, and deferred Python stores in snapshot replays",
+  async () => {
+    const { build, replay } = await fakeSnapshotReplay(
+      [
+        "def outer(flag):",
+        "    def helper():",
+        "        return 0",
+        "    helper = wrap(helper)",
+        "    helper()",
+        "    if flag:",
+        "        helper = replace(helper)",
+        "    helper()",
+        "    def inner():",
+        "        return helper()",
+        "    return inner",
+        "",
+      ].join("\n"),
+    );
+    const declaration = fakeDefinition([2, 9], "helper", "function");
+    const assignment = fakeDefinition([4, 5], "helper", "variable");
+    const conditional = fakeDefinition([7, 9], "helper", "variable");
+    const definitions = [declaration, assignment, conditional];
+    const origins: Anchor[] = [
+      [4, 19],
+      [5, 5],
+      [8, 5],
+      [10, 16],
+    ];
+    const sites: Anchor[] = [...origins, [2, 9], [4, 5], [7, 9], [7, 26]];
+    function snapshot(label: string, answers: (FakeDefinition | null)[]) {
+      const bindings: Record<string, string> = {};
+      const lines = origins.map((origin, index) => {
+        const use = origin.join(":");
+        const answer = answers[index];
+        if (!answer) return `goto main.py:${use} "helper" -> not_found "unproven store"`;
+        const { start, end } = answer.range;
+        bindings[use] = `${start.line}:${start.column}`;
+        return `goto main.py:${use} "helper" -> ok main.py:${bindings[use]}-${end.line}:${end.column} ${answer.kind} "helper"`;
+      });
+      return build(label, definitions, bindings, { "2:9": sites, "4:5": sites, "7:9": sites }, sorted(...lines));
+    }
+    function targets(label: string, before: FakeBuild, after: FakeBuild) {
+      const result: { targets: { target: { line: number } }[] } = replay(label, before, after);
+      return result.targets.sort((a, b) => a.target.line - b.target.line);
+    }
+    const base = snapshot("latest", [declaration, assignment, assignment, assignment]);
+    const head = snapshot("retargeted", [assignment, declaration, conditional, declaration]);
+    const withheld = snapshot("withheld", [declaration, null, null, null]);
+    expect(targets("retarget", base, head)).toMatchObject([
+      {
+        target: { line: 4, column: 19 },
+        oracle: { base: { goto: "right" }, head: { goto: "wrong" } },
+        classification: { class: "regression", rule: "python-use-retargets-to-wrong-binding" },
+      },
+      {
+        target: { line: 5, column: 5 },
+        oracle: { base: { goto: "right" }, head: { goto: "wrong", refsTarget: "right" } },
+        classification: { class: "regression", rule: "python-use-retargets-to-wrong-binding" },
+      },
+      {
+        target: { line: 8, column: 5 },
+        oracle: { base: { goto: "ambiguous" }, head: { goto: "ambiguous" } },
+        classification: { class: "unclear", rule: "python-unproven-use-retarget" },
+      },
+      {
+        target: { line: 10, column: 16 },
+        oracle: { base: { goto: "ambiguous" }, head: { goto: "ambiguous" } },
+        classification: { class: "unclear", rule: "python-unproven-use-retarget" },
+      },
+    ]);
+    expect(targets("fix", head, base)[1]).toMatchObject({
+      target: { line: 5, column: 5 },
+      oracle: { base: { goto: "wrong" }, head: { goto: "right" } },
+      classification: { class: "fix", rule: "python-use-retargets-to-correct-binding" },
+    });
+    expect(targets("withhold", base, withheld)).toMatchObject(
+      [5, 8, 10].map((line) => ({
+        target: { line },
+        head: { goto: { status: "not_found" } },
+        classification: { class: "conservative-loss", rule: "python-withholds-multi-store-goto" },
+      })),
+    );
+    expect(targets("guess", withheld, base)).toMatchObject([
+      { target: { line: 5 }, classification: { class: "fix", rule: "python-resolves-correct-goto" } },
+      { target: { line: 8 }, classification: { class: "unclear", rule: "python-unproven-reaching-store" } },
+      { target: { line: 10 }, classification: { class: "unclear", rule: "python-unproven-reaching-store" } },
+    ]);
+  },
+  30_000,
+);
+
+function pythonGotoRow(directory: string, [line, column]: Anchor, prior: Anchor, next: Anchor | null) {
+  const rest = answer({ lines: [], state: "partial", safe: false });
+  return {
+    project: { directory },
+    target: { file: "main.py", line, column },
+    base: { ...rest, goto: { ...rest.goto, definition: site(...prior) } },
+    head: {
+      ...rest,
+      goto: next ? { ...rest.goto, definition: site(...next) } : { status: "not_found", language: "python" },
+    },
+    different: true,
+    oracle: undefined,
+  };
+}
+
+it.skipIf(noPython)("limits Python store order to reaching suites", async () => {
+  const directory = await roots.create("cg-ledger-oracle-flow-");
+  const source = [
+    "def f(flag, value):",
+    "    value = 1",
+    "    if flag:",
+    "        value = 2",
+    "        use(value)",
+    "    else:",
+    "        use(value)",
+    "    value = 3",
+    "    use(value)",
+    "    while flag:",
+    "        use(value)",
+    "        value = 4",
+    "    try:",
+    "        value = 5",
+    "    finally:",
+    "        use(value)",
+    "    with flag:",
+    "        value = 6",
+    "    use(value)",
+    "    reader = lambda: value",
+    "    readers = [value for _ in flag]",
+    "    value = 7",
+    "    readers = [element for element in source(value)]",
+    "def g(value):",
+    "    use(value)",
+    "    value, items[value] = 8, 9",
+    "    use(value)",
+    "",
+  ];
+  fs.writeFileSync(path.join(directory, "main.py"), source.join("\n"));
+  const cases = [
+    { line: 5, prior: [2, 5], next: [4, 9], verdicts: ["wrong", "right"] },
+    { line: 7, prior: [4, 9], next: [2, 5], verdicts: ["wrong", "right"] },
+    { line: 9, prior: [4, 9], next: [8, 5], verdicts: ["wrong", "right"] },
+    { line: 11, prior: [8, 5], next: [12, 9], verdicts: ["ambiguous", "ambiguous"] },
+    { line: 16, prior: [8, 5], next: [14, 9], verdicts: ["ambiguous", "ambiguous"] },
+    { line: 19, prior: [14, 9], next: [18, 9], verdicts: ["ambiguous", "ambiguous"] },
+    { line: 20, prior: [8, 5], next: [22, 5], verdicts: ["ambiguous", "ambiguous"] },
+    { line: 21, prior: [8, 5], next: [22, 5], verdicts: ["ambiguous", "ambiguous"] },
+    { line: 23, prior: [18, 9], next: [22, 5], verdicts: ["wrong", "right"] },
+    { line: 25, prior: [24, 7], next: [26, 5], verdicts: ["right", "wrong"] },
+    { line: 26, prior: [24, 7], next: [26, 5], verdicts: ["ambiguous", "ambiguous"] },
+    { line: 27, prior: [24, 7], next: [26, 5], verdicts: ["wrong", "right"] },
+  ] satisfies { line: number; prior: Anchor; next: Anchor; verdicts: [string, string] }[];
+  const rows = cases.map(({ line, prior, next }) =>
+    pythonGotoRow(directory, [line, source[line - 1].lastIndexOf("value") + 1], prior, next),
+  );
+  collectOracleEvidence(rows);
+  for (const [index, { line, verdicts }] of cases.entries()) {
+    const [base, head] = verdicts;
+    expect(rows[index].oracle, `line ${line}`).toMatchObject({
+      status: "ok",
+      base: { goto: base },
+      head: { goto: head },
+    });
+  }
+});
+
+it.skipIf(noPython)("keeps single-store, class-body, and module lookup in the Python oracle", async () => {
+  const directory = await roots.create("cg-ledger-oracle-flow-scope-");
+  fs.writeFileSync(
+    path.join(directory, "main.py"),
+    "item = 1\nitem = 2\nuse(item)\nclass C:\n    item = 3\n    item = 4\n    use(item)\ndef f(single):\n    use(single)\n",
+  );
+  const module = pythonGotoRow(directory, [3, 5], [1, 1], [2, 1]);
+  const classBody = pythonGotoRow(directory, [7, 9], [5, 5], [6, 5]);
+  const single = pythonGotoRow(directory, [9, 9], [8, 7], null);
+  collectOracleEvidence([module, classBody, single]);
+  expect(module.oracle).toMatchObject({ base: { goto: "right" }, head: { goto: "right" } });
+  expect(classBody.oracle).toMatchObject({ status: "unmapped" });
+  expect(single.oracle).toMatchObject({ base: { goto: "right" }, head: { goto: "missing" } });
+  expect(classifyAnswerPair(single.base, single.head, single.oracle)).toEqual({
+    class: "regression",
+    rule: "python-loses-correct-goto",
+  });
+});
+
 it.skipIf(noPython)("checks Python loop, comprehension, global, nonlocal, and keyword scopes", async () => {
   const directory = await roots.create("cg-ledger-oracle-");
   const source = [
