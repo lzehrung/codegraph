@@ -44,6 +44,11 @@ import {
   PYTHON_FORWARD_REFERENCES,
   PYTHON_FORWARD_SOURCES,
 } from "../helpers/python-forward-closure-fixture.js";
+import {
+  expectPythonConditionalClosure,
+  pythonConditionalClosure,
+  PYTHON_CONDITIONAL_CLOSURES,
+} from "../helpers/python-conditional-closure-fixture.js";
 import { previewRenameInSnapshot } from "../../src/agent/rename-preview.js";
 import { probeAnswers, snapshotOf } from "../helpers/warm-builds.js";
 import { markedSource } from "../helpers/marked-source.js";
@@ -154,6 +159,116 @@ it("resolves calls to a later sibling def from nested Python functions", async (
   });
 });
 
+it.each(PYTHON_CONDITIONAL_CLOSURES)("keeps a nested Python read out of its $shape decoy", async (example) => {
+  const fixture = pythonConditionalClosure(example);
+  await withBatch3Fixture("cg-python-conditional-closure-", fixture.sources, async ({ root }) => {
+    const index = await buildProjectIndex(root, { cache: "off" });
+    await expectPythonConditionalClosure(root, await snapshotOf(root, index), fixture, example.keepsAssignment);
+  });
+});
+
+it("keeps both the outer Python import and an except import unsafe to rename", async () => {
+  const source = markedSource("closures.py", [
+    "from fallback import helper  # outer import",
+    "def factory(flag):",
+    "    def reader():",
+    "        return helper  # deferred use",
+    "    try:",
+    "        if flag:",
+    "            raise ValueError()",
+    "        def helper():  # enclosing def",
+    "            return 1",
+    "    except ValueError:",
+    "        from alternate import helper  # except binding",
+    "    return reader",
+    "def other():",
+    "    from unrelated import helper  # unrelated import",
+    "    return helper  # unrelated use",
+    '__all__ = ["factory", "other"]',
+    "",
+  ]);
+  const sources = {
+    [source.name]: source.text,
+    "fallback.py": "def helper():\n    return 0\n",
+    "alternate.py": "def helper():\n    return 2\n",
+    "unrelated.py": "def helper():\n    return 3\n",
+  };
+  await withBatch3Fixture("cg-python-except-import-closure-", sources, async ({ root }) => {
+    const index = await buildProjectIndex(root, { cache: "off" });
+    const use = source.site("helper", "# deferred use");
+    const declarations = [
+      { file: "fallback.py", line: 1, token: "helper" },
+      source.site("helper", "# enclosing def"),
+      { file: "alternate.py", line: 1, token: "helper" },
+      { file: "unrelated.py", line: 1, token: "helper" },
+    ];
+    const expectedSites = [
+      [declarations[0]!, source.at("helper", "# outer import")],
+      [declarations[1]!],
+      [declarations[2]!, source.at("helper", "# except binding")],
+    ].map((sites) => placeKeys(sources, sites));
+    const answers = await probeAnswers(root, await snapshotOf(root, index), {
+      uses: [use],
+      declarations,
+      rename: true,
+      detail: true,
+    });
+    expect(answers.gotos).toEqual(["not_found"]);
+    expect(answers.references.slice(0, 3)).toEqual(expectedSites.map((sites) => ({ coverage: "partial", sites })));
+    expect(answers.renames.slice(0, 3)).toMatchObject(
+      expectedSites.map((sites) => ({
+        safe: false,
+        sites,
+        warnings: expect.arrayContaining([expect.stringMatching(/^unresolved_reference:/u)]),
+      })),
+    );
+    const unrelatedSites = placeKeys(sources, [
+      declarations[3]!,
+      source.at("helper", "# unrelated import"),
+      source.at("helper", "# unrelated use"),
+    ]);
+    expect(answers.references[3]).toEqual({ coverage: "complete", sites: unrelatedSites });
+    expect(answers.renames[3]).toMatchObject({ safe: true, sites: unrelatedSites });
+    const blocked = placeKeys(sources, [use])[0]!;
+    expect(answers.uses?.filter((edge) => edge.endsWith(` @${blocked}`))).toEqual([]);
+  });
+});
+
+it("keeps defaults, globals, parameters, and locals out of a Python conditional closure", async () => {
+  const source = markedSource("closures.py", [
+    "from fallback import helper",
+    "def factory(flag, callback=lambda: helper()):  # default lambda",
+    "    def parent():",
+    "        def reader():",
+    "            return helper()  # deeper read",
+    "        return reader",
+    "    def from_global():",
+    "        global helper",
+    "        return helper()  # global read",
+    "    def from_param(helper):  # parameter",
+    "        return helper()  # parameter read",
+    "    def from_local():",
+    "        helper = int  # local",
+    "        return helper()  # local read",
+    "    if flag:",
+    "        def helper():",
+    "            return 1",
+    "    return parent, from_global, from_param, from_local",
+    '__all__ = ["factory"]',
+    "",
+  ]);
+  const sources = { [source.name]: source.text, "fallback.py": "def helper():\n    return 0\n" };
+  await withBatch3Fixture("cg-python-closure-boundaries-", sources, async (fixture) => {
+    const index = await buildProjectIndex(fixture.root, { cache: "off" });
+    const moduleBinding = { file: "fallback.py", line: 1, token: "helper" };
+    await expectGoto(fixture, index, source.at("helper", "# deeper read"), "not_found");
+    await expectGoto(fixture, index, source.at("helper", "# default lambda"), moduleBinding);
+    await expectGoto(fixture, index, source.at("helper", "# global read"), moduleBinding);
+    await expectGoto(fixture, index, source.at("helper", "# parameter read"), source.at("helper", "# parameter"));
+    await expectGoto(fixture, index, source.at("helper", "# local read"), source.at("helper", "# local"));
+  });
+});
+
 it("keeps an unrelated Python star import out of forward closure references", async () => {
   const { "factory.py": factory, "fallback.py": fallback } = PYTHON_FORWARD_SOURCES;
   const sources = {
@@ -192,7 +307,15 @@ it("does not certify a Python forward closure call to a rebound def", async () =
     const { root, files } = fixture;
     const use = { file: "closures.py", line: 5, token: "later" };
     const index = await buildProjectIndex(root, { cache: "off" });
-    await expectGoto(fixture, index, use, { file: "fallback.py", line: 1, token: "later" });
+    await expectGoto(fixture, index, use, "not_found");
+    const fallback = { file: "fallback.py", line: 1, token: "later" };
+    await expectReferences(
+      fixture,
+      index,
+      fallback,
+      [fallback, { file: "closures.py", line: 1, token: "later" }],
+      "partial",
+    );
     const snapshot = await snapshotOf(root, index);
     for (const line of [6, 8]) {
       const declaration = { file: "closures.py", line, token: "later" };
@@ -209,16 +332,8 @@ it("does not certify a Python forward closure call to a rebound def", async () =
         placeKeys(sources, [declaration]),
       );
     }
-    const caller = index.byFile
-      .get(fileIdentityKey(files["closures.py"]!))!
-      .locals.find((d) => d.localName === "first")!;
-    const fallback = index.byFile
-      .get(fileIdentityKey(files["fallback.py"]!))!
-      .locals.find((d) => d.localName === "later")!;
     const calls = snapshot.symbolGraph.edges.filter((edge) => edge.label === "calls");
-    expect(calls.map(({ from, to, site }) => [from, to, site?.range.start.line])).toEqual([
-      [defNodeId(caller), defNodeId(fallback), 5],
-    ]);
+    expect(calls).toEqual([]);
   });
 });
 

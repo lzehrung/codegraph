@@ -63,7 +63,7 @@ function targetOwner(name: SyntaxNodeLike): SyntaxNodeLike | null {
 }
 
 /** The function body that executes the target. A default expression runs outside the function it declares. */
-function enclosingFunctionBody(node: SyntaxNodeLike): SyntaxNodeLike | null {
+export function enclosingFunctionBody(node: SyntaxNodeLike): SyntaxNodeLike | null {
   for (let child = node, current = node.parent; current; child = current, current = current.parent) {
     const type = current.type;
     if (type !== "function_definition" && type !== "lambda" && type !== "class_definition") continue;
@@ -73,17 +73,29 @@ function enclosingFunctionBody(node: SyntaxNodeLike): SyntaxNodeLike | null {
   return null;
 }
 
+/** One direct def's name, a def that does not prove a unique target, or another kind of binding. */
+type StatementBinding = SyntaxNodeLike | "unproven-def" | null;
+
 type BodyStatements = {
   directives?: Map<string, SyntaxNodeLike>;
-  /** A direct def's name, or null for a competing write. Ordinary locals already have scope bindings. */
-  bindings?: Map<string, SyntaxNodeLike | null>;
+  /** Ordinary locals already have scope bindings. */
+  bindings?: Map<string, StatementBinding>;
 };
 
-function addStatementBinding(statements: BodyStatements, name: SyntaxNodeLike | null, directDef = false): void {
+function addStatementBinding(
+  statements: BodyStatements,
+  name: SyntaxNodeLike | null,
+  def?: "direct" | "conditional",
+): void {
   if (name?.type !== "identifier") return;
   const bindings = (statements.bindings ??= new Map());
   const key = normalizePythonIdentifier(name.text);
-  bindings.set(key, directDef && !bindings.has(key) ? name : null);
+  const previous = bindings.get(key);
+  if (def === "direct" && previous === undefined) {
+    bindings.set(key, name);
+  } else {
+    bindings.set(key, def || previous ? "unproven-def" : null);
+  }
 }
 
 function addTargetBindings(statements: BodyStatements, target: SyntaxNodeLike): void {
@@ -133,12 +145,10 @@ function collectBodyStatements(holder: SyntaxNodeLike, statements: BodyStatement
       addStatementBinding(statements, left?.type === "generic_type" ? left.child(0) : (left ?? null));
     } else {
       const declaration = type === "decorated_definition" ? child.childForFieldName("definition") : child;
-      if (declaration?.type === "function_definition" || declaration?.type === "class_definition") {
-        addStatementBinding(
-          statements,
-          declaration.childForFieldName("name"),
-          direct && declaration.type === "function_definition",
-        );
+      if (declaration?.type === "function_definition") {
+        addStatementBinding(statements, declaration.childForFieldName("name"), direct ? "direct" : "conditional");
+      } else if (declaration?.type === "class_definition") {
+        addStatementBinding(statements, declaration.childForFieldName("name"));
       }
     }
   }
@@ -161,8 +171,8 @@ export function pythonScopeDirective(body: SyntaxNodeLike, canonicalName: string
   return scopeStatements(body).directives?.get(canonicalName);
 }
 
-/** Undefined for no statement binding; null for one that cannot prove a single direct def. */
-export function pythonStatementBinding(body: SyntaxNodeLike, canonicalName: string): SyntaxNodeLike | null | undefined {
+/** Undefined for no recorded statement binding. */
+export function pythonStatementBinding(body: SyntaxNodeLike, canonicalName: string): StatementBinding | undefined {
   return scopeStatements(body).bindings?.get(canonicalName);
 }
 

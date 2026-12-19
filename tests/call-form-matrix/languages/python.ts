@@ -6,6 +6,12 @@ import type { CallFormOmission, MatrixCell } from "../types.js";
 import { typeParameterReceiverCell } from "../../helpers/type-parameter-receiver-fixture.js";
 import { KEYWORD_ARGUMENT_FIXTURES } from "../../helpers/keyword-argument-fixture.js";
 import { EARLY_CALLS, PYTHON_FORWARD_SOURCES } from "../../helpers/python-forward-closure-fixture.js";
+import {
+  pythonConditionalClosure,
+  PYTHON_CONDITIONAL_CLOSURES,
+} from "../../helpers/python-conditional-closure-fixture.js";
+
+const conditionalClosure = pythonConditionalClosure(PYTHON_CONDITIONAL_CLOSURES[0]!);
 
 export const pythonOmissions: readonly CallFormOmission[] = [
   {
@@ -113,6 +119,27 @@ export const pythonCells: MatrixCell[] = [
     decoy: { file: "fallback.py", line: 1, token: "later" },
     decoyKind: "callable",
     edge: { label: "calls", fromFile: EARLY_CALLS.name, fromName: "first" },
+  },
+  {
+    id: "python/bare-call-conditional-closure",
+    language: "python",
+    callForm: "bare-call",
+    files: conditionalClosure.sources,
+    use: conditionalClosure.use,
+    expected: "not_found",
+    decoy: conditionalClosure.decoy,
+    decoyKind: "callable",
+    decoyAmbiguous: true,
+    extraEdges: [
+      {
+        label: "calls",
+        fromFile: "closures.py",
+        fromName: "reader",
+        toFile: "fallback.py",
+        toName: "helper",
+        absent: true,
+      },
+    ],
   },
   {
     id: "python/bare-call-after-global-write",

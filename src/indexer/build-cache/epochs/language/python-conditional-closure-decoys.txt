@@ -1,0 +1,1 @@
+Report uncertain Python closure bindings without resolving to a same-named outer fallback.

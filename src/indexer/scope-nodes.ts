@@ -46,7 +46,14 @@ import { javaPatternBindingVisibleAt, javaPatternVariableName } from "../util/ja
 import { csharpAttributeParameterCoversUse } from "./name-lookup-policies/csharp-attribute-parameters.js";
 import { blocksCsharpJavaSelectorBinding } from "./name-lookup-policies/csharp-java-selectors.js";
 import { SymbolKind, type ImportBinding, type ParseErrorRange } from "./types.js";
-import type { Binding, BindingBeforeDeclaration, Scope, ScopeBindingRules, ScopeIndex } from "./scope-types.js";
+import type {
+  Binding,
+  BindingBeforeDeclaration,
+  DeferredBindings,
+  Scope,
+  ScopeBindingRules,
+  ScopeIndex,
+} from "./scope-types.js";
 import { goReceiverNameNodes, isRecoveredTypeParameterName, pythonTypeParameterInHeader } from "./type-parameters.js";
 import { isCppTemplateArgumentName } from "./scope-binding-policies/cpp-binding.js";
 import { csharpQualifiedScopeBinding, wrongCsharpTypeArity } from "./scope-binding-policies/csharp-binding.js";
@@ -58,7 +65,7 @@ import {
 import {
   effectivePythonModuleScopeBinding,
   pythonClosureBindingBeforeDeclaration,
-  pythonDeferredBindingScope,
+  pythonDeferredBindings,
   pythonGlobalDirective,
   pythonNonBindingImportPathName,
   pythonWalrusDeclarationOutsideComprehension,
@@ -81,8 +88,8 @@ export type ScopeNodeRow = {
   declarationOutsideScope?: (name: SyntaxNodeLike, scope: SyntaxNodeLike) => boolean;
   /** A declaration can cover an earlier use even though it does not cover the whole scope. */
   bindingCoversBeforeDeclaration?: BindingBeforeDeclaration;
-  /** A scope that can gain a binding for a use queued by an inner scope. */
-  deferredBindingScope?: (scope: Scope) => boolean;
+  /** A queued use's declaration can be deferred, or present without a proven target. */
+  deferredBindings?: DeferredBindings;
   /** Node types whose `name` field is registered in the enclosing scope before the body scope is pushed. */
   functionNameTypes?: ReadonlySet<string>;
   /**
@@ -725,7 +732,7 @@ export const SCOPE_NODE_ROWS: Record<string, ScopeNodeRow> = {
     moduleRootTypes: new Set(["module"]),
     wholeScopeKinds: new Set(["function"]),
     bindingCoversBeforeDeclaration: pythonClosureBindingBeforeDeclaration,
-    deferredBindingScope: pythonDeferredBindingScope,
+    deferredBindings: pythonDeferredBindings,
     moduleBindingsAtFunctionRuntime: true,
     variableTargetScopeKinds: new Set(["function"]),
     variableScopeBoundaryTypes: new Set(["class_definition"]),

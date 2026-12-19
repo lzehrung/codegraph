@@ -80,6 +80,11 @@ import {
   PYTHON_FORWARD_SOURCES,
 } from "./helpers/python-forward-closure-fixture.js";
 import {
+  expectPythonConditionalClosure,
+  pythonConditionalClosure,
+  PYTHON_CONDITIONAL_CLOSURES,
+} from "./helpers/python-conditional-closure-fixture.js";
+import {
   expectKeywordArgumentCacheTransitions,
   KEYWORD_ARGUMENT_FIXTURES,
 } from "./helpers/keyword-argument-fixture.js";
@@ -5131,6 +5136,58 @@ nativeDescribe("native semantic coverage", () => {
       } finally {
         closeDiskCacheDatabase(root, options);
       }
+    });
+  });
+
+  describe.each(["memory", "disk"] as const)("Python conditional closure %s cache", (cache) => {
+    it.each(PYTHON_CONDITIONAL_CLOSURES)("agrees after changing the $shape binding", async (example) => {
+      const absent = pythonConditionalClosure(example, "absent");
+      await withBatch3Fixture("cg-native-python-conditional-", absent.sources, async ({ root }) => {
+        const options = { cache, cacheDir: path.join(root, ".codegraph"), threads: 1, logLevel: "silent" } as const;
+        const build = async () => snapshotOf(root, await buildProjectIndexIncremental(root, options));
+        const compare = async <T>(probe: (snapshot: AgentProjectSnapshot) => Promise<T>) => {
+          const cold = await probe(await coldSnapshot(root, options));
+          expect(await probe(await build())).toEqual(cold);
+          if (cache === "disk") {
+            closeDiskCacheDatabase(root, options);
+            clearMemoryCache();
+            expect(await probe(await build())).toEqual(cold);
+          }
+          return cold;
+        };
+        try {
+          for (const name of ["absent", "helper", "replacement", "helper", "absent"] as const) {
+            const fixture = pythonConditionalClosure(example, name);
+            await fsp.writeFile(path.join(root, fixture.use.file), fixture.sources[fixture.use.file]!);
+            await compare((snapshot) =>
+              expectPythonConditionalClosure(root, snapshot, fixture, example.keepsAssignment),
+            );
+          }
+          if (example === PYTHON_CONDITIONAL_CLOSURES[0]) {
+            const bound = pythonConditionalClosure(example);
+            const moved = pythonConditionalClosure(example, "helper", "moved.py");
+            const file = path.join(root, bound.use.file);
+            const destination = path.join(root, moved.use.file);
+            await fsp.writeFile(file, bound.sources[bound.use.file]!);
+            await compare((snapshot) => expectPythonConditionalClosure(root, snapshot, bound));
+            await fsp.rename(file, destination);
+            await compare((snapshot) => expectPythonConditionalClosure(root, snapshot, moved));
+            await fsp.rename(destination, file);
+            await compare((snapshot) => expectPythonConditionalClosure(root, snapshot, bound));
+            await fsp.rm(file);
+            const deleted = await compare((snapshot) =>
+              probeAnswers(root, snapshot, { uses: [], declarations: [bound.decoy], rename: true }),
+            );
+            expect(deleted.references).toEqual([{ coverage: "complete", sites: ["fallback.py:1:5"] }]);
+            expect(deleted.renames).toEqual([{ safe: true, sites: ["fallback.py:1:5"] }]);
+            expect(deleted.calls).toEqual([]);
+            await fsp.writeFile(file, bound.sources[bound.use.file]!);
+            await compare((snapshot) => expectPythonConditionalClosure(root, snapshot, bound));
+          }
+        } finally {
+          closeDiskCacheDatabase(root, options);
+        }
+      });
     });
   });
 

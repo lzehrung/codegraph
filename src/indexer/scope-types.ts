@@ -96,6 +96,13 @@ export type BindingBeforeDeclaration = (
   collectingScopes?: readonly Scope[],
 ) => boolean;
 
+/** A deferred read may wait for an enclosing declaration without being able to select it. */
+export type DeferredBindings = {
+  canGain: (scope: Scope) => boolean;
+  unprovenAt: (scope: Scope, canonicalName: string, use: SyntaxNodeLike) => boolean;
+  markUnproven: (scopes: readonly Scope[], owner: Scope, canonicalName: string) => void;
+};
+
 export type Binding = {
   /** Exact identifier spelling from source, for display and persisted identities. */
   name: string;
@@ -108,7 +115,7 @@ export type Binding = {
   /** This binding needs the language's conditional-visibility check. */
   conditionalVisibility?: true;
   occurrences: Range[];
-  /** False when same-scope overloads or redeclarations prevent exact occurrence ownership. */
+  /** False when competing bindings prevent exact occurrence ownership. */
   occurrencesComplete?: boolean;
   /** Same-scope function declarations that collide by name and need semantic disambiguation. */
   sameScopeFunctionBindings?: Binding[];

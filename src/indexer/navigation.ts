@@ -1634,7 +1634,7 @@ async function findReferencesInternal(
     const noteUnprovenNamedImport =
       unprovenImportReferences &&
       (async (imp: ImportBinding): Promise<void> => {
-        if (imp.kind !== "named" || !imp.localRange) return;
+        if (imp.kind !== "named") return;
         const name = parsedContext.sup.normalizeIdentifier(imp.local);
         if (
           !module.locals.some(

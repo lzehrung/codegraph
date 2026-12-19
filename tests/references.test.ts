@@ -54,6 +54,7 @@ import {
   PYTHON_FORWARD_REFERENCES,
   PYTHON_FORWARD_SOURCES,
 } from "./helpers/python-forward-closure-fixture.js";
+import { pythonConditionalClosure, PYTHON_CONDITIONAL_CLOSURES } from "./helpers/python-conditional-closure-fixture.js";
 import { describe, it, expect, vi } from "vitest";
 import path from "node:path";
 import os from "node:os";
@@ -3563,6 +3564,15 @@ describe("Find References", () => {
       await withBatch3Fixture("cg-python-closure-refs-", PYTHON_FORWARD_SOURCES, async (fixture) => {
         const index = await buildProjectIndex(fixture.root, { cache: "off" });
         await expectReferences(fixture, index, PYTHON_FORWARD_DECLARATION, PYTHON_FORWARD_REFERENCES, "complete");
+      });
+    });
+
+    it("keeps the real import sites but reports partial Python references for an ambiguous closure", async () => {
+      const { sources, decoy, decoySites, candidates } = pythonConditionalClosure(PYTHON_CONDITIONAL_CLOSURES[0]!);
+      await withBatch3Fixture("cg-python-conditional-refs-", sources, async (fixture) => {
+        const index = await buildProjectIndex(fixture.root, { cache: "off" });
+        await expectReferences(fixture, index, decoy, decoySites, "partial");
+        for (const candidate of candidates) await expectReferences(fixture, index, candidate, [candidate], "partial");
       });
     });
 

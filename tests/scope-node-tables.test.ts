@@ -172,7 +172,7 @@ const SCOPE_NODE_SHAPE_FIELDS = new Set<string>([
   "patternBindingVisibleAt",
   "receiverTypeParameterNames",
   "bindingCoversBeforeDeclaration",
-  "deferredBindingScope",
+  "deferredBindings",
   "typeOnlyName",
   "typeParameterListField",
   "moduleBindingsAtFunctionRuntime",

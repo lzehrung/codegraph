@@ -258,6 +258,9 @@ export function buildScopeIndexFromSource(
    * when one of those names is still ahead, so the queue stays the forward references.
    */
   const tracksLexicalNames = !!(row.hoistedFunctionTypes || row.hoistedVariableDeclarationTypes);
+  const deferredBindings = row.deferredBindings;
+  // Mark candidates once the whole file has closed, including later module declarations.
+  let unprovenDeferredNames: Map<Scope, Set<string>> | undefined;
   const canDeferForward =
     !tracksLexicalNames &&
     (!!row.wholeScopeKinds?.size ||
@@ -1097,7 +1100,7 @@ export function buildScopeIndexFromSource(
     !!row.laterLocalBlocksOuterKinds?.has(scope.kind) ||
     !!row.wholeScopeDeclarationTypes?.size ||
     (scope.kind === "module" && !!row.moduleBindingsAtFunctionRuntime) ||
-    !!row.deferredBindingScope?.(scope);
+    !!deferredBindings?.canGain(scope);
 
   const moduleBindingAtFunctionRuntime = (useNode: SyntaxNodeLike): boolean => {
     if (!row.moduleBindingsAtFunctionRuntime) return false;
@@ -1197,7 +1200,16 @@ export function buildScopeIndexFromSource(
       if (!useNode) continue;
       const receiverPropertyUse = !!receiverProperty && isImplicitReceiverPropertyName(useNode);
       const canonical = canonicalUseName(sliceText(useNode, source), useNode);
+      const unproven = deferredBindings?.unprovenAt(scope, canonical, useNode);
+      if (unproven) {
+        const byScope = (unprovenDeferredNames ??= new Map());
+        let names = byScope.get(scope);
+        if (!names) byScope.set(scope, (names = new Set()));
+        names.add(canonical);
+        if (!scope.map.has(canonical)) continue;
+      }
       const binding = lookupCovering(scope, useNode, canonical, receiverPropertyUse, gateCrossedUses.has(id));
+      if (unproven && (!binding || !scopeOwnsBinding(scope, canonical, binding))) continue;
       if (!binding) {
         if (laterLocalBlocksOuterUse(row, scope, canonical, useNode.startIndex, normalizeIdentifier, useNode)) continue;
         if (receiver) {
@@ -1637,6 +1649,11 @@ export function buildScopeIndexFromSource(
     }
   }
   closeScope(rootScope);
+  if (unprovenDeferredNames && deferredBindings) {
+    for (const [owner, names] of unprovenDeferredNames) {
+      for (const name of names) deferredBindings.markUnproven(allScopes, owner, name);
+    }
+  }
   for (const collisions of cppFunctionCollisionGroups) prepareCppCallableBindings(collisions);
   const cppQualifiedCallableBindings = new Map<string, Binding[]>();
   for (const [key, memberBindings] of cppQualifiedMemberBindings) {
