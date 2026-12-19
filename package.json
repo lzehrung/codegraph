@@ -54,7 +54,7 @@
   "scripts": {
     "clean": "node -e \"import('node:fs').then(({ rmSync }) => rmSync('dist', { recursive: true, force: true }))\"",
     "check": "npm run check:static && npm run build && npm run test:native && npm run test:coverage && npm run check:fixtures",
-    "check:pr": "npm run check:static && npm run build && npm run test:native:required && node ./scripts/test-related.mjs && npm run check:fixtures",
+    "check:pr": "npm run check:static && npm run build && npm run test:affected && npm run check:fixtures",
     "merge:pr": "node ./scripts/maintainer/merge-pr.mjs",
     "heavy": "node ./scripts/maintainer/heavy-lock.mjs",
     "check:static": "npm run language-checks:check && npm run graph-deps:check && npm run path-identity:check && npm run security:production && npm run changes:check && npm run typecheck && npm run lint && npm run format:check",
@@ -90,6 +90,7 @@
     "test:native": "npm run test:native:rust && npm run test:native:required",
     "test:native:rust": "cargo test --manifest-path packages/codegraph-native/Cargo.toml",
     "test:native:required": "node ./scripts/run-native-required-tests.mjs",
+    "test:affected": "node ./scripts/test-related.mjs",
     "bench:native": "node ./scripts/bench-native.mjs",
     "bench:native:smoke": "node ./scripts/bench-native.mjs --runs 3 --fixtures typescript,python,go,rust,mixed --workloads full --temperatures cold",
     "bench:native:full": "node ./scripts/bench-native.mjs --runs 1 --fixtures typescript,python,go,rust,mixed --workloads full,graph --temperatures cold",
