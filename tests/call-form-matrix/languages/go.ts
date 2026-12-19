@@ -102,6 +102,27 @@ export const goCells: MatrixCell[] = [
     },
   },
   {
+    id: "go/external-qualified-construction",
+    language: "go",
+    callForm: "construction",
+    files: {
+      "main.go": [
+        "package main",
+        "",
+        'import "bytes"',
+        "",
+        "func Buffer() int { return 1 }",
+        "func Use() { _ = bytes.Buffer{} }",
+        "",
+      ].join("\n"),
+    },
+    use: { file: "main.go", line: 6, token: "Buffer" },
+    expected: "not_found",
+    decoy: { file: "main.go", line: 5, token: "Buffer" },
+    decoyKind: "callable",
+    edge: { label: "instantiates", fromFile: "main.go", fromName: "Use" },
+  },
+  {
     id: "go/construction",
     language: "go",
     callForm: "construction",

@@ -24,6 +24,18 @@ import {
   type Sources,
 } from "./helpers/csharp-java-batch3-fixture.js";
 import { headerCallableFixture, uncertainHeaderCallables } from "./helpers/header-callable-fixture.js";
+import {
+  GO_PACKAGE_QUALIFIER_SOURCES,
+  expectGoPackageQualifierGoto,
+  expectGoPackageQualifierReferences,
+  expectGoPackageQualifierRenameAndGraph,
+} from "./helpers/go-package-qualifier-fixture.js";
+import {
+  GO_TYPE_REFERENCE_SOURCES,
+  expectGoResultTypeGoto,
+  expectGoResultTypeReferences,
+  expectGoResultTypeRenameAndGraph,
+} from "./helpers/go-type-reference-fixture.js";
 import { cFamilyHeaders, elaboratedTagFixture } from "./helpers/c-family-elaborated-tags.js";
 import {
   CSHARP_BATCH5_SOURCES,
@@ -1110,6 +1122,26 @@ async function createCppCallableRedeclarationCase(): Promise<SemanticExpectation
 }
 
 nativeDescribe("native semantic coverage", () => {
+  it("keeps native Go result types in complete references and rename edits", async () => {
+    await withBatch3Fixture("cg-native-go-results-", GO_TYPE_REFERENCE_SOURCES, (fixture) =>
+      eachIndexMode(fixture, async (index) => {
+        await expectGoResultTypeReferences(fixture, index);
+        await expectGoResultTypeGoto(fixture, index);
+        await expectGoResultTypeRenameAndGraph(fixture, index);
+      }),
+    );
+  });
+
+  it("keeps native Go import qualifier answers independent of local decoys", async () => {
+    await withBatch3Fixture("cg-native-go-qualifier-", GO_PACKAGE_QUALIFIER_SOURCES, (fixture) =>
+      eachIndexMode(fixture, async (index) => {
+        await expectGoPackageQualifierGoto(fixture, index);
+        await expectGoPackageQualifierReferences(fixture, index);
+        await expectGoPackageQualifierRenameAndGraph(fixture, index);
+      }),
+    );
+  });
+
   it("keeps Rust namespace collisions consistent through native consumers and disk reloads", async () => {
     await withMemberSelectorFixture(RUST_NAMESPACE_COLLISION_FIXTURE, async (index, file, session, root) => {
       await expectMemberSelectorGoto(index, RUST_NAMESPACE_COLLISION_FIXTURE, file);

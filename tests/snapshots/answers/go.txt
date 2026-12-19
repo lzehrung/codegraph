@@ -230,8 +230,9 @@ ref aliased-types.go:9:7-9:13 variable "direct" -> aliased-types.go:10:3-10:9 or
 ref aliased-types.go:9:7-9:13 variable "direct" -> aliased-types.go:11:11-11:17 order=2
 ref aliased-types.go:9:7-9:13 variable "direct" -> aliased-types.go:9:7-9:13 order=0
 ref contracts.go:11:19-11:20 type "T" -> contracts.go:11:19-11:20 order=0
-ref contracts.go:11:19-11:20 type "T" -> contracts.go:11:43-11:44 order=1
-ref contracts.go:11:19-11:20 type "T" -> contracts.go:12:17-12:18 order=2
+ref contracts.go:11:19-11:20 type "T" -> contracts.go:11:32-11:33 order=1
+ref contracts.go:11:19-11:20 type "T" -> contracts.go:11:43-11:44 order=2
+ref contracts.go:11:19-11:20 type "T" -> contracts.go:12:17-12:18 order=3
 ref contracts.go:11:26-11:31 variable "value" -> contracts.go:11:26-11:31 order=0
 ref contracts.go:11:26-11:31 variable "value" -> contracts.go:12:27-12:32 order=1
 ref contracts.go:11:6-11:18 function "BuildService" -> contracts.go:11:6-11:18 order=0
@@ -280,6 +281,7 @@ ref helpers.go:3:6-3:23 function "HelperFromHelpers" -> utils.go:28:18-28:35 ord
 ref helpers.go:7:6-7:19 function "AnotherHelper" -> helpers.go:7:6-7:19 order=0
 ref helpers.go:7:6-7:19 function "AnotherHelper" -> main.go:18:22-18:35 order=1 via={"import":{"from":"./helpers","kind":"namespace","localNS":"helpers","resolved":"helpers.go"},"namespaceMember":"AnotherHelper"}
 ref interfaces.go:5:6-5:17 type "ValueReader" -> interfaces.go:5:6-5:17 order=0
+ref interfaces.go:5:6-5:17 type "ValueReader" -> interfaces.go:9:50-9:61 order=1
 ref interfaces.go:9:21-9:26 variable "input" -> interfaces.go:10:10-10:15 order=1
 ref interfaces.go:9:21-9:26 variable "input" -> interfaces.go:9:21-9:26 order=0
 ref interfaces.go:9:6-9:20 function "useValueReader" -> interfaces.go:9:6-9:20 order=0
@@ -354,7 +356,7 @@ refs .regressions/unicodepkg.go:3:6-3:11 function "Cr\u{e9}er" -> ok .regression
 refs aliased-imports.go:8:6-8:18 function "aliasExample" -> ok aliased-imports.go:8:6-8:18 function "aliasExample" coverage=complete scope=indexed_candidates reasons=[] affected=[] count=1 prov={"backend":"native","confidence":"high","resolution":"exact"}
 refs aliased-types.go:8:6-8:22 function "aliasTypeExample" -> ok aliased-types.go:8:6-8:22 function "aliasTypeExample" coverage=complete scope=indexed_candidates reasons=[] affected=[] count=1 prov={"backend":"native","confidence":"high","resolution":"exact"}
 refs aliased-types.go:9:7-9:13 variable "direct" -> ok aliased-types.go:9:7-9:13 variable "direct" coverage=complete scope=indexed_candidates reasons=[] affected=[] count=3 prov={"backend":"native","confidence":"high","resolution":"exact"}
-refs contracts.go:11:19-11:20 type "T" -> ok contracts.go:11:19-11:20 type "T" coverage=complete scope=indexed_candidates reasons=[] affected=[] count=3 prov={"backend":"native","confidence":"high","resolution":"exact"}
+refs contracts.go:11:19-11:20 type "T" -> ok contracts.go:11:19-11:20 type "T" coverage=complete scope=indexed_candidates reasons=[] affected=[] count=4 prov={"backend":"native","confidence":"high","resolution":"exact"}
 refs contracts.go:11:26-11:31 variable "value" -> ok contracts.go:11:26-11:31 variable "value" coverage=complete scope=indexed_candidates reasons=[] affected=[] count=2 prov={"backend":"native","confidence":"high","resolution":"exact"}
 refs contracts.go:11:6-11:18 function "BuildService" -> ok contracts.go:11:6-11:18 function "BuildService" coverage=complete scope=indexed_candidates reasons=[] affected=[] count=1 prov={"backend":"native","confidence":"high","resolution":"exact"}
 refs contracts.go:3:6-3:12 type "Runner" -> ok contracts.go:3:6-3:12 type "Runner" coverage=complete scope=indexed_candidates reasons=[] affected=[] count=1 prov={"backend":"native","confidence":"high","resolution":"exact"}
@@ -375,7 +377,7 @@ refs embedding.go:7:24-7:31 function "GetName" -> ok embedding.go:7:24-7:31 func
 refs embedding.go:7:7-7:8 variable "i" -> ok embedding.go:7:7-7:8 variable "i" coverage=complete scope=indexed_candidates reasons=[] affected=[] count=1 prov={"backend":"native","confidence":"high","resolution":"exact"}
 refs helpers.go:3:6-3:23 function "HelperFromHelpers" -> ok helpers.go:3:6-3:23 function "HelperFromHelpers" coverage=complete scope=indexed_candidates reasons=[] affected=[] count=5 prov={"backend":"native","confidence":"high","resolution":"exact"}
 refs helpers.go:7:6-7:19 function "AnotherHelper" -> ok helpers.go:7:6-7:19 function "AnotherHelper" coverage=complete scope=indexed_candidates reasons=[] affected=[] count=2 prov={"backend":"native","confidence":"high","resolution":"exact"}
-refs interfaces.go:5:6-5:17 type "ValueReader" -> ok interfaces.go:5:6-5:17 type "ValueReader" coverage=complete scope=indexed_candidates reasons=[] affected=[] count=1 prov={"backend":"native","confidence":"high","resolution":"exact"}
+refs interfaces.go:5:6-5:17 type "ValueReader" -> ok interfaces.go:5:6-5:17 type "ValueReader" coverage=complete scope=indexed_candidates reasons=[] affected=[] count=2 prov={"backend":"native","confidence":"high","resolution":"exact"}
 refs interfaces.go:9:21-9:26 variable "input" -> ok interfaces.go:9:21-9:26 variable "input" coverage=complete scope=indexed_candidates reasons=[] affected=[] count=2 prov={"backend":"native","confidence":"high","resolution":"exact"}
 refs interfaces.go:9:6-9:20 function "useValueReader" -> ok interfaces.go:9:6-9:20 function "useValueReader" coverage=complete scope=indexed_candidates reasons=[] affected=[] count=1 prov={"backend":"native","confidence":"high","resolution":"exact"}
 refs main.go:10:3-10:4 variable "u" -> ok main.go:10:3-10:4 variable "u" coverage=complete scope=indexed_candidates reasons=[] affected=[] count=2 prov={"backend":"native","confidence":"high","resolution":"exact"}

@@ -1,0 +1,1 @@
+Go bare names exclude struct fields and function-type parameter names stay declaration-only.

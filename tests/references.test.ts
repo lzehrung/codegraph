@@ -18,6 +18,11 @@ import {
 import { cppCells } from "./call-form-matrix/languages/cpp.js";
 import { coldSnapshot, snapshotOf } from "./helpers/warm-builds.js";
 import {
+  GO_PACKAGE_QUALIFIER_SOURCES,
+  expectGoPackageQualifierReferences,
+} from "./helpers/go-package-qualifier-fixture.js";
+import { GO_TYPE_REFERENCE_SOURCES, expectGoResultTypeReferences } from "./helpers/go-type-reference-fixture.js";
+import {
   expectKeywordArgumentReferences,
   KEYWORD_ARGUMENT_FIXTURES,
   withKeywordArgumentProject,
@@ -4083,6 +4088,39 @@ describe("Find References", () => {
   });
 
   describe("Go", () => {
+    it("excludes Go import qualifiers and selectors from same-named local references", async () => {
+      await withBatch3Fixture("cg-go-qualifier-", GO_PACKAGE_QUALIFIER_SOURCES, (fixture) =>
+        eachIndexMode(fixture, (index) => expectGoPackageQualifierReferences(fixture, index)),
+      );
+    });
+
+    it("includes Go result types in exact references without claiming the decoys", async () => {
+      await withBatch3Fixture("cg-go-results-", GO_TYPE_REFERENCE_SOURCES, (fixture) =>
+        eachIndexMode(fixture, (index) => expectGoResultTypeReferences(fixture, index)),
+      );
+    });
+
+    it("leaves Go result type coverage partial for a malformed candidate signature", async () => {
+      await withBatch3Fixture(
+        "cg-go-unproven-result-",
+        {
+          "types.go": "package p\ntype Widget struct{}\n",
+          "broken.go": "package p\nfunc Read() (Widget, {\n",
+        },
+        (fixture) =>
+          eachIndexMode(fixture, async (index) => {
+            const result = await findReferences(index, { file: fixture.files["types.go"]!, line: 2, column: 6 });
+            expect(result.status).toBe("ok");
+            if (result.status !== "ok") return;
+            expect(result.referenceCoverage).toMatchObject({
+              state: "partial",
+              reasons: expect.arrayContaining(["parse_error"]),
+              affectedFiles: expect.arrayContaining([fixture.files["broken.go"]]),
+            });
+          }),
+      );
+    });
+
     it("should find all references to exported function", async () => {
       const index = await createTestIndex("go");
       const samplePath = path.resolve(process.cwd(), "tests", "samples", "go");

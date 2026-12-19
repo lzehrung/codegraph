@@ -84,18 +84,23 @@ export function isRecoveredTypeParameterName(node: SyntaxNodeLike, typeParameter
 }
 
 /** Go receiver type parameters: the type arguments of `func (b Box[T]) M()` declare `T`. */
-function goReceiverNameNodes(method: SyntaxNodeLike): SyntaxNodeLike[] {
+export function goReceiverNameNodes(method: SyntaxNodeLike): SyntaxNodeLike[] | undefined {
+  if (method.type !== "method_declaration") return undefined;
   const receiver = method.childForFieldName("receiver");
   const parameter = receiver?.namedChildren.find((child) => child.type === "parameter_declaration");
   let type = parameter?.childForFieldName("type") ?? null;
   while (type && (type.type === "pointer_type" || type.type === "parenthesized_type")) {
     type = type.namedChildren[0] ?? null;
   }
-  if (type?.type !== "generic_type") return [];
+  if (type?.type !== "generic_type") return undefined;
   const argumentList = type.namedChildren.find((child) => child.type === "type_arguments");
-  return (argumentList?.namedChildren ?? [])
-    .map((element) => (element.type === "type_elem" ? element.namedChildren[0] : element))
-    .filter((name): name is SyntaxNodeLike => !!name && name.type === "type_identifier");
+  if (!argumentList) return undefined;
+  let names: SyntaxNodeLike[] | undefined;
+  for (const element of argumentList.namedChildren) {
+    const name = element.type === "type_elem" ? element.namedChildren[0] : element;
+    if (name?.type === "type_identifier") (names ??= []).push(name);
+  }
+  return names;
 }
 
 /** Python PEP 695 `[T, T: I, *Ts, **P]`: the list is one `type_parameter` node whose `type` children name the parameters. */
@@ -161,7 +166,10 @@ function declarationNameNodes(declaration: SyntaxNodeLike, use: SyntaxNodeLike):
     if (!TYPE_PARAMETER_LIST_TYPES[child.type]) continue;
     for (const parameter of child.namedChildren) names.push(...declaredNameNodes(parameter));
   }
-  if (declaration.type === "method_declaration") names.push(...goReceiverNameNodes(declaration));
+  if (declaration.type === "method_declaration") {
+    const receiverParameters = goReceiverNameNodes(declaration);
+    if (receiverParameters) names.push(...receiverParameters);
+  }
   return names;
 }
 

@@ -16,6 +16,8 @@ export const UNPLACED_NAME_REASON = "No matching local or imported definition";
 export const NON_LEXICAL_SELECTOR_REASON = "A selector or argument label does not name a lexical value";
 /** A proven namespace is not a reference to a same-spelled type or member. */
 export const CSHARP_NAMESPACE_NAME_REASON = "C# name denotes a namespace, not an indexed symbol";
+/** The import proves that the selected name is not declared in the index. */
+export const EXTERNAL_PACKAGE_SELECTOR_REASON = "Selector belongs to an external import";
 /**
  * A project base or partial type cannot be inspected, so an enclosing member may hide a using alias.
  */

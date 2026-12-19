@@ -1,0 +1,1 @@
+Go signature type names are retained as references and bind through the correct lexical scope.

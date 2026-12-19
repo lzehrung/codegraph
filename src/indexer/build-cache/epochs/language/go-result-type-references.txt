@@ -1,0 +1,1 @@
+Go scope policies retain result type uses and distinguish signature parameters, fields, and receiver type parameters.
