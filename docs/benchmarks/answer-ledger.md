@@ -18,7 +18,11 @@ Keep output and cache directories outside inputs and checkouts. Query results ar
 
 Read `ledger.json` for base and head answers, batch and solo evidence, and classification rules. `summary.md` lists counts by rule, query failures, and every regression in full. A failed query does not discard proof from another query, but the report still records the failure. A missing site reported by only one build is a candidate regression if the other build claims that its references are complete or its rename is safe.
 
-The report counts equivalent semantic answers separately from raw differences. It lists changes to metadata and Python declaration anchors when the oracle proves the same binding and the reference and edit sites stay the same. A snapshot change that does not reproduce stays unclear.
+If a snapshot declaration exists in only one build, the ledger automatically replays `findReferences` and `previewRename` at its position in both builds. The row records those positional answers as `base` and `head` and keeps the exact queries under `exactDeclaration`. The oracle classifies whether the head still resolves the binding; without proof the row stays unclear.
+
+When `goToDefinition` at a use moves to another declaration, the ledger classifies the new target, not the differences between the two declarations' reference or rename sets. It compares those sets on each declaration's own row. Without oracle evidence for the new target, the retarget stays unclear.
+
+The report counts equivalent semantic answers separately from raw differences. It lists metadata changes and changes to Python anchors that the oracle proves refer to the same binding. A snapshot change that does not reproduce stays unclear.
 
 The Python oracle uses `python3` on `PATH` and the standard `ast` module. It checks lexical scope, generic headers, and direct module imports where syntax proves the binding. It does not follow import chains or infer dynamic attributes or runtime dispatch. If Python is missing or cannot analyze the source, the ledger gives the reason and uses only language-independent rules.
 

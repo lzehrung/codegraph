@@ -4,7 +4,7 @@ import { parseArgs } from "node:util";
 import { isDeepStrictEqual } from "node:util";
 import { answerCacheKey, distIdentity, ledgerInputs, targetCache } from "./answer-ledger-lib.mjs";
 import { classifyAnswerPair, collectOracleEvidence, queryFailed } from "./answer-ledger-classify.mjs";
-import { probeBatch, TARGETS_PER_BATCH } from "./answer-ledger-worker.mjs";
+import { probeBatch, SNAPSHOT_DECLARATION_ABSENT, TARGETS_PER_BATCH } from "./answer-ledger-worker.mjs";
 
 const USAGE = `Usage:
   npm run answers:ledger -- --base-dist DIR --head-dist DIR --out DIR --base-answers DIR --head-answers DIR [--corpus-dir DIR] [--sample N]
@@ -137,6 +137,38 @@ async function probeSide(entries, side, phase, build, options, cache, stats) {
 
 function timedOut(answer) {
   return Object.values(answer).some(({ status }) => status === "timeout");
+}
+
+function exactLookupMiss(answer) {
+  return answer.status === "not_found" && answer.reason === SNAPSHOT_DECLARATION_ABSENT;
+}
+
+async function replayAbsentDeclarations(entries, probe) {
+  const positions = new Map();
+  for (const entry of entries) {
+    if (!entry.target.declaration) continue;
+    const {
+      target: { file, line, column },
+      project,
+      revision,
+      base: { solo: before },
+      head: { solo: after },
+    } = entry;
+    const beforeAbsent = exactLookupMiss(before.refs) || exactLookupMiss(before.rename);
+    const afterAbsent = exactLookupMiss(after.refs) || exactLookupMiss(after.rename);
+    const beforePresent = before.refs.status === "ok" || before.rename.status === "ok";
+    const afterPresent = after.refs.status === "ok" || after.rename.status === "ok";
+    if (!(beforeAbsent && afterPresent) && !(afterAbsent && beforePresent)) continue;
+
+    const key = JSON.stringify([project.label, file, line, column]);
+    let replay = positions.get(key);
+    if (!replay) {
+      replay = { target: { file, line, column }, project, revision };
+      positions.set(key, replay);
+    }
+    entry.positionalReplay = replay;
+  }
+  if (positions.size) await probe([...positions.values()], "solo");
 }
 
 function summarize(rows, stats) {
@@ -277,24 +309,29 @@ async function run(options) {
     if (entry.solo) needsSolo.push(entry);
   }
   await probe(needsSolo, "solo");
-  const rows = entries.map(({ project, revision, target, selection, solo, base, head }) => {
-    const a = solo ? base.solo : base.batch;
-    const b = solo ? head.solo : head.batch;
+  await replayAbsentDeclarations(needsSolo, probe);
+  const rows = entries.map(({ project, revision, target, selection, solo, base, head, positionalReplay }) => {
+    const a = positionalReplay?.base.solo ?? (solo ? base.solo : base.batch);
+    const b = positionalReplay?.head.solo ?? (solo ? head.solo : head.batch);
     return {
       project,
       revision,
       target,
       selection,
       solo,
-      different: !isDeepStrictEqual(a, b),
+      different: Boolean(positionalReplay) || !isDeepStrictEqual(a, b),
       base: a,
       head: b,
       batch: { base: base.batch, head: head.batch },
+      ...(positionalReplay ? { exactDeclaration: { base: base.solo, head: head.solo } } : {}),
     };
   });
   collectOracleEvidence(rows);
   for (const row of rows) {
-    const verdict = classifyAnswerPair(row.base, row.head, row.oracle);
+    const verdict = classifyAnswerPair(row.base, row.head, row.oracle, {
+      target: row.target,
+      positionalReplay: Boolean(row.exactDeclaration),
+    });
     if (verdict?.equivalence) {
       row.equivalence = verdict.equivalence;
       row.different = false;

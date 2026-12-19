@@ -149,8 +149,47 @@ function lexicalReanchor(before, after, oracle) {
   );
 }
 
-export function classifyAnswerPair(before, after, oracle) {
+function useRetargeted(before, after, target) {
+  if (!target || target.declaration || before.goto.status !== "ok" || after.goto.status !== "ok") return false;
+  const a = before.goto.definition;
+  const b = after.goto.definition;
+  if (isDeepStrictEqual(a, b)) return false;
+  const atOrigin = ({ file, range: { start } }) =>
+    file === target.file && start.line === target.line && start.column === target.column;
+  return !atOrigin(a) && !atOrigin(b);
+}
+
+function unprovenChange(oracle, rule) {
+  if (oracle?.status === "unavailable") return result("unclear", "python-oracle-unavailable");
+  if (oracle?.status === "unmapped") return result("unclear", "python-lexical-anchor-unmapped");
+  if (oracle?.status === "ok") return result("unclear", rule);
+  return result("unclear", "no-proven-direction");
+}
+
+export function classifyAnswerPair(before, after, oracle, { target, positionalReplay = false } = {}) {
   const failed = OPERATIONS.filter((operation) => !comparable(before, after, operation));
+  if (positionalReplay) {
+    if (oracle?.status === "ok") {
+      const verdicts = [oracle.head.goto, oracle.head.refsTarget, oracle.head.renameTarget];
+      if (verdicts.includes("wrong") || verdicts.includes("missing"))
+        return result("regression", "python-positional-declaration-loses-binding");
+      if (verdicts.every((verdict) => verdict === "right"))
+        return result("fix", "python-positional-declaration-resolves-binding");
+    }
+    if (failed.length) return result("unclear", `${failed.join("-")}-query-failed`);
+    return unprovenChange(oracle, "python-unproven-positional-declaration");
+  }
+  // A use retarget compares bindings, not the site sets of two different definitions.
+  if (useRetargeted(before, after, target)) {
+    if (oracle?.status === "ok") {
+      if (oracle.head.goto === "wrong") return result("regression", "python-use-retargets-to-wrong-binding");
+      if (oracle.head.goto === "right") {
+        if (oracle.base.goto === "right") return { equivalence: "python-use-retarget-same-binding" };
+        return result("fix", "python-use-retargets-to-correct-binding");
+      }
+    }
+    return unprovenChange(oracle, "python-unproven-use-retarget");
+  }
   if (isDeepStrictEqual(before, after)) {
     return failed.length ? result("unclear", `${failed.join("-")}-query-failed`) : undefined;
   }
@@ -164,10 +203,7 @@ export function classifyAnswerPair(before, after, oracle) {
   if (failuresUnchanged && metadataOnly(before, after)) return { equivalence: "metadata-only" };
   if (failed.length) return result("unclear", `${failed.join("-")}-query-failed`);
   if (lexicalReanchor(before, after, oracle)) return { equivalence: "python-lexical-reanchor-sites-kept" };
-  if (oracle?.status === "unavailable") return result("unclear", "python-oracle-unavailable");
-  if (oracle?.status === "unmapped") return result("unclear", "python-lexical-anchor-unmapped");
-  if (oracle?.status === "ok") return result("unclear", "python-unproven-site-change");
-  return result("unclear", "no-proven-direction");
+  return unprovenChange(oracle, "python-unproven-site-change");
 }
 
 function oracleLocations(answer) {
