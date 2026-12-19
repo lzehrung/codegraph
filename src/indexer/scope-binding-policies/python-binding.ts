@@ -2,16 +2,16 @@ import type { SyntaxNodeLike } from "../../languages/types.js";
 import { PYTHON_COMPREHENSION_TYPES } from "../../util/python-comprehension.js";
 import { pythonScopeDirective, pythonStatementBinding, pythonTargetDirective } from "../../util/python-targets.js";
 import type { ImportBinding } from "../import-types.js";
-import type { Binding, BindingBeforeDeclaration, Scope, ScopeBindingRules } from "../scope-types.js";
+import type { Binding, BindingBeforeDeclaration, DeferredBindings, Scope, ScopeBindingRules } from "../scope-types.js";
 
 const FUNCTION_DEFINITION = "function_definition";
 const CLASS_DEFINITION = "class_definition";
 const GLOBAL_STATEMENT = "global_statement";
 const NONLOCAL_STATEMENT = "nonlocal_statement";
 
-function markUnproven(binding: Binding | undefined): void {
+function markUnproven(binding: Binding | undefined, includeImports = true): void {
   for (let candidate = binding; candidate; candidate = candidate.earlierSameScope) {
-    candidate.occurrencesComplete = false;
+    if (includeImports || !candidate.import) candidate.occurrencesComplete = false;
   }
 }
 
@@ -44,27 +44,10 @@ function markClosureCompetitors(
   }
 }
 
-/** A direct function suite holds its `def` bindings separately from the function's variables and parameters. */
-export function pythonDeferredBindingScope(scope: Scope): boolean {
-  return scope.kind === "block" && scope.parent?.node.type === FUNCTION_DEFINITION;
-}
-
 /** A nested function body reads the enclosing cell when called, not when its `def` executes. */
-export const pythonClosureBindingBeforeDeclaration: BindingBeforeDeclaration = (binding, use, scope, collecting) => {
-  const enclosing = scope.parent;
-  const name = binding.canonicalName;
-  if (
-    binding.kind !== "function" ||
-    !binding.node ||
-    name === undefined ||
-    scope.kind !== "block" ||
-    enclosing?.node.type !== FUNCTION_DEFINITION
-  ) {
-    return false;
-  }
-
+function readsEnclosingCell(use: SyntaxNodeLike, enclosing: SyntaxNodeLike, name: string): boolean {
   let deferred = false;
-  for (let node = use.parent; node && node.startIndex > enclosing.node.startIndex; node = node.parent) {
+  for (let node = use.parent; node && node.startIndex > enclosing.startIndex; node = node.parent) {
     if (node.type !== FUNCTION_DEFINITION && node.type !== "lambda" && node.type !== CLASS_DEFINITION) continue;
     const body = node.childForFieldName("body");
     if (!body || use.startIndex < body.startIndex || use.endIndex > body.endIndex) continue;
@@ -79,13 +62,57 @@ export const pythonClosureBindingBeforeDeclaration: BindingBeforeDeclaration = (
     }
     deferred = true;
   }
-  if (!deferred) return false;
+  return deferred;
+}
+
+export const pythonDeferredBindings: DeferredBindings = {
+  canGain(scope) {
+    // A direct suite holds its defs separately from the function's variables and parameters.
+    return scope.kind === "block" && scope.parent?.node.type === FUNCTION_DEFINITION;
+  },
+  unprovenAt(scope, name, use) {
+    if (scope.kind !== "function" || scope.node.type !== FUNCTION_DEFINITION) return false;
+    const body = scope.node.childForFieldName("body");
+    // A compound suite can bind the cell even when none of its block scopes contains the read.
+    if (!body || use.startIndex < body.startIndex || use.endIndex > body.endIndex) return false;
+    if (pythonStatementBinding(body, name) !== "unproven-def") return false;
+    return !pythonScopeDirective(body, name) && readsEnclosingCell(use, scope.node, name);
+  },
+  markUnproven(scopes, owner, name) {
+    markClosureCompetitors(scopes, owner, name, undefined);
+    for (let scope = owner.parent; scope; scope = scope.parent) {
+      if (scope.node.parent?.type === CLASS_DEFINITION) continue;
+      const binding = scope.map.get(name);
+      if (!binding) continue;
+      // Import entries share one synthetic scope. The reference policy checks their lexical owners.
+      markUnproven(binding, false);
+      break;
+    }
+  },
+};
+
+export const pythonClosureBindingBeforeDeclaration: BindingBeforeDeclaration = (binding, use, scope, collecting) => {
+  const enclosing = scope.parent;
+  const name = binding.canonicalName;
+  if (
+    binding.kind !== "function" ||
+    !binding.node ||
+    name === undefined ||
+    scope.kind !== "block" ||
+    enclosing?.node.type !== FUNCTION_DEFINITION ||
+    !readsEnclosingCell(use, enclosing.node, name)
+  ) {
+    return false;
+  }
   const outerBody = enclosing.node.childForFieldName("body");
   if (!outerBody) return false;
   const directive = pythonScopeDirective(outerBody, name)?.parent?.type;
   const onlyBinding =
     !directive && scope.map.get(name) === binding && !binding.earlierSameScope && !enclosing.map.has(name);
-  if (onlyBinding && pythonStatementBinding(outerBody, name)?.startIndex === binding.node.startIndex) return true;
+  if (onlyBinding) {
+    const statement = pythonStatementBinding(outerBody, name);
+    if (statement && statement !== "unproven-def" && statement.startIndex === binding.node.startIndex) return true;
+  }
   if (collecting) markClosureCompetitors(collecting, enclosing, name, directive);
   return false;
 };

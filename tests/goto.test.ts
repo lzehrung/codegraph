@@ -39,6 +39,7 @@ import {
   PYTHON_PLAIN_DECLARATION_SOURCES,
 } from "./helpers/python-plain-declaration-fixture.js";
 import { PYTHON_FORWARD_GOTOS, PYTHON_FORWARD_SOURCES } from "./helpers/python-forward-closure-fixture.js";
+import { pythonConditionalClosure, PYTHON_CONDITIONAL_CLOSURES } from "./helpers/python-conditional-closure-fixture.js";
 import { describe, it, expect, vi } from "vitest";
 import {
   CSHARP_BINDER_SOURCES,
@@ -1271,6 +1272,15 @@ describe("Go to Definition", () => {
       await withBatch3Fixture("cg-python-closure-goto-", PYTHON_FORWARD_SOURCES, async (fixture) => {
         const index = await buildProjectIndex(fixture.root, { cache: "off" });
         for (const { use, target } of PYTHON_FORWARD_GOTOS) await expectGoto(fixture, index, use, target);
+      });
+    });
+
+    it("does not go to a Python import from a reader of a conditional cell", async () => {
+      const { sources, use, controlUse, decoy } = pythonConditionalClosure(PYTHON_CONDITIONAL_CLOSURES[0]!);
+      await withBatch3Fixture("cg-python-conditional-goto-", sources, async (fixture) => {
+        const index = await buildProjectIndex(fixture.root, { cache: "off" });
+        await expectGoto(fixture, index, use, "not_found");
+        await expectGoto(fixture, index, controlUse, decoy);
       });
     });
 

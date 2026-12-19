@@ -1,4 +1,5 @@
 import type { SyntaxNodeLike } from "../../languages/types.js";
+import { enclosingFunctionBody, pythonScopeDirective, pythonStatementBinding } from "../../util/python-targets.js";
 import type { ReferenceHooks } from "../name-resolution-types.js";
 
 function pythonParameterName(parameter: SyntaxNodeLike): SyntaxNodeLike | null {
@@ -26,28 +27,40 @@ export const pythonReferenceHooks: ReferenceHooks = {
   namespaceBindingScope: "effective-import",
   partialOnUnprovenBinding: true,
   unprovenNamedImportReferences(imp, { tree, sup }, scope) {
-    const at = imp.localRange?.start.index;
-    if (at === undefined) return false;
     const name = sup.normalizeIdentifier(imp.local);
     const bindings = scope.bindings.get(name);
     if (!bindings) return false;
-    if (imp.moduleLevel) {
-      return bindings.some((binding) => binding.import === imp && binding.occurrencesComplete === false);
+    // A wildcard expansion has no source token of its own but can still be the fallback binding.
+    if (bindings.some((binding) => binding.import === imp && binding.occurrencesComplete === false)) return true;
+    const at = imp.localRange?.start.index;
+    let body: SyntaxNodeLike = tree.rootNode;
+    if (!imp.moduleLevel && at !== undefined) {
+      const token = tree.rootNode.descendantForIndex(at, at);
+      for (let owner = token.parent; owner; owner = owner.parent) {
+        if (owner.type === "class_definition") return false;
+        if (owner.type !== "function_definition") continue;
+        const suite = owner.childForFieldName("body");
+        if (!suite) return false;
+        body = suite;
+        break;
+      }
     }
-    const token = tree.rootNode.descendantForIndex(at, at);
-    for (let owner = token.parent; owner; owner = owner.parent) {
-      if (owner.type === "class_definition") return false;
-      if (owner.type !== "function_definition") continue;
-      const body = owner.childForFieldName("body");
-      if (!body) return false;
-      return bindings.some((binding) => {
-        if (binding.kind !== "function" || binding.occurrencesComplete !== false) return false;
-        const def = binding.node?.parent;
-        const statement = def?.parent?.type === "decorated_definition" ? def.parent : def;
-        return statement?.parent?.startIndex === body.startIndex;
-      });
-    }
-    return false;
+    return bindings.some((binding) => {
+      if (binding.kind !== "function" || binding.occurrencesComplete !== false) return false;
+      const def = binding.node?.parent;
+      if (!def) return false;
+      const statement = def.parent?.type === "decorated_definition" ? def.parent : def;
+      if (body.type === "block" && statement.parent?.startIndex === body.startIndex) return true;
+      // Another import of this spelling can replace the scope map entry. Use the marked
+      // declaration's lexical owner to check this import, including a module fallback.
+      if (statement.startIndex < body.startIndex || statement.endIndex > body.endIndex) return false;
+      const ownerBody = enclosingFunctionBody(statement);
+      return (
+        !!ownerBody &&
+        pythonStatementBinding(ownerBody, name) === "unproven-def" &&
+        !pythonScopeDirective(ownerBody, name)
+      );
+    });
   },
   packageSubmodules: true,
   sameFileParameterLabels: {

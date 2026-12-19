@@ -1,0 +1,1 @@
+Do not persist Python call or use edges from a conditional closure read to an outer fallback binding.

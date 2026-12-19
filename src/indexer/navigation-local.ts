@@ -197,6 +197,7 @@ export function laterLocalShadowsUse(
       binding = binding.earlierSameScope;
     }
     if (binding) return false;
+    if (row.deferredBindings?.unprovenAt(scope, canonicalName, currentNode)) return true;
     scope = scope.parent;
   }
   return false;

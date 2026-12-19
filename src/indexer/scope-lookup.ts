@@ -154,17 +154,18 @@ export function findClosestScopeBinding(
       continue;
     }
     if (binding) return binding;
-    const blockedByLaterValue =
+    const blockedByLocal =
       !typeOnly &&
-      laterLocalBlocksOuterUse(
+      (laterLocalBlocksOuterUse(
         row,
         currentScope,
         normalizedName,
         currentNode.startIndex,
         support.normalizeIdentifier,
         currentNode,
-      );
-    if (blockedByLaterValue) return null;
+      ) ||
+        row.deferredBindings?.unprovenAt(currentScope, normalizedName, currentNode));
+    if (blockedByLocal) return null;
     if (scopeIsLocalGate(currentScope)) crossedGate = true;
     currentScope = currentScope.parent;
   }
