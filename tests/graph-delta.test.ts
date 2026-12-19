@@ -803,7 +803,8 @@ describe("Graph delta consumer oracle", () => {
         });
         expect(caller.held()).toEqual(sorted([installedPackage, pathModule, bareHint, control]));
       }
-    });
+      // Tracked discovery runs Git at every step (about 7 s here, with the module warm-up), so keep loaded-runner headroom.
+    }, 120_000);
 
     it("patches a TS importer across edits, unimported adds, delete/restore and rename/back", async () => {
       const source = (specifier: string): string =>
@@ -880,7 +881,8 @@ describe("Graph delta consumer oracle", () => {
       });
       expect(caller.held()).toEqual(sorted([UTIL_EDGE, decoy]));
       await checkAnswers();
-    });
+      // Tracked discovery runs Git at every step: 17 s on Windows CI, past the 30 s default on a loaded runner.
+    }, 120_000);
 
     it("patches the old owner when a discovery option hides or shows it", async () => {
       const root = await createProject(MODULES, discovery);
@@ -1068,7 +1070,8 @@ describe("Graph delta consumer oracle", () => {
         added: [],
         removed: [alpha],
       });
-    });
+      // Tracked discovery runs Git at every step (about 5 s here), so keep loaded-runner headroom.
+    }, 120_000);
 
     it("removes each retired display spelling of a mapped case-only rename", async ({ skip }) => {
       const root = await createProject({ "UI.custom": TS_MAIN, "util.ts": TS_UTIL }, discovery);

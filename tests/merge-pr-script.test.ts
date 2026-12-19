@@ -5,7 +5,7 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { afterEach, describe, expect, it } from "vitest";
 import { FIXTURE_DOCS, classifyConflict, parseHeavyArgs, parseMergeArgs } from "../scripts/maintainer/merge-pr-lib.mjs";
-import { inspectLock, withHeavyLock } from "../scripts/maintainer/merge-pr-runtime.mjs";
+import { clearStaleLock, inspectLock, withHeavyLock } from "../scripts/maintainer/merge-pr-runtime.mjs";
 import { runHeavy } from "../scripts/maintainer/heavy-lock.mjs";
 import { mergePr } from "../scripts/maintainer/merge-pr.mjs";
 
@@ -768,4 +768,170 @@ describe("lock file without a holder record", () => {
     expect(fs.readFileSync(lock, "utf8")).toBe(content);
     expect(fs.existsSync(`${lock}.holder.json`)).toBe(false);
   });
+});
+
+describe("--clear-stale", () => {
+  const runner = [
+    "C:\\Program Files\\nodejs\\node.exe",
+    "E:\\repo\\scripts\\maintainer\\heavy-lock.mjs",
+    "--lock",
+    "E:\\tmp\\a b.lock",
+    "--",
+    "npm",
+    "run",
+    "build",
+  ];
+  // Same encoding as the holder record written by withHeavyLock.
+  const recorded = runner.map((arg) => JSON.stringify(arg)).join(" ");
+  // The same process as the operating system lists it: only arguments with spaces are quoted.
+  const listed = `"${runner[0]}" ${runner[1]} --lock "${runner[3]}" -- npm run build`;
+  const unrelated = [
+    "node E:\\repo\\scripts\\maintainer\\heavy-lock.mjs --lock E:\\tmp\\a.lock -- npm run test",
+    "ps -eo args=",
+  ];
+
+  function writeHolder(lock: string, overrides: Record<string, unknown> = {}) {
+    const holder = {
+      pid: 2 ** 31 - 1,
+      host: os.hostname(),
+      command: recorded,
+      startTime: new Date().toISOString(),
+      ...overrides,
+    };
+    fs.writeFileSync(lock, JSON.stringify(holder));
+    fs.linkSync(lock, `${lock}.holder.json`);
+    return holder;
+  }
+  const present = (lock: string) => [fs.existsSync(lock), fs.existsSync(`${lock}.holder.json`)];
+  const never = () => {
+    throw new Error("The process list must not be read");
+  };
+
+  it("removes the lock and its holder record when the holder is dead and nothing runs its command line", () => {
+    const lock = path.join(tempDir(), "heavy.lock");
+    writeHolder(lock);
+    const result = clearStaleLock(lock, { alive: () => false, commandLines: () => unrelated });
+    expect(result.cleared).toBe(true);
+    expect(result.reason).toContain(lock);
+    expect(present(lock)).toEqual([false, false]);
+    expect(inspectLock(lock)).toEqual({ state: "free" });
+  });
+
+  it("removes a lock whose holder record sidecar is already gone", () => {
+    const lock = path.join(tempDir(), "heavy.lock");
+    writeHolder(lock);
+    fs.unlinkSync(`${lock}.holder.json`);
+    expect(clearStaleLock(lock, { alive: () => false, commandLines: () => [] }).cleared).toBe(true);
+    expect(present(lock)).toEqual([false, false]);
+  });
+
+  it("refuses when the holder is dead but a live process still has its command line", () => {
+    const lock = path.join(tempDir(), "heavy.lock");
+    const holder = writeHolder(lock);
+    const record = fs.readFileSync(lock, "utf8");
+    const result = clearStaleLock(lock, { alive: () => false, commandLines: () => [...unrelated, listed] });
+    expect(result.cleared).toBe(false);
+    expect(result.reason).toMatch(/still has its command line/);
+    expect(present(lock)).toEqual([true, true]);
+    expect(fs.readFileSync(lock, "utf8")).toBe(record);
+    expect(inspectLock(lock, () => false)).toEqual({ state: "stale", holder });
+  });
+
+  it("refuses a holder on another host without reading the process list", () => {
+    const lock = path.join(tempDir(), "heavy.lock");
+    writeHolder(lock, { host: `other-${os.hostname()}` });
+    const result = clearStaleLock(lock, { alive: () => false, commandLines: never });
+    expect(result.cleared).toBe(false);
+    expect(result.reason).toMatch(/held by host other-/);
+    expect(present(lock)).toEqual([true, true]);
+  });
+
+  it("refuses a live holder without reading the process list", () => {
+    const lock = path.join(tempDir(), "heavy.lock");
+    writeHolder(lock, { pid: process.pid });
+    const result = clearStaleLock(lock, { alive: () => true, commandLines: never });
+    expect(result.cleared).toBe(false);
+    expect(result.reason).toMatch(/held by a live process/);
+    expect(present(lock)).toEqual([true, true]);
+  });
+
+  it("has nothing to clear when the lock is free", () => {
+    const lock = path.join(tempDir(), "heavy.lock");
+    expect(clearStaleLock(lock, { alive: () => false, commandLines: never }).cleared).toBe(false);
+  });
+
+  it.each([
+    ["empty", ""],
+    ["not JSON", "flock\n"],
+    ["JSON without a record", "null"],
+  ])("refuses a lock file without a holder record and leaves it alone (%s)", (_label, content) => {
+    const lock = path.join(tempDir(), "heavy.lock");
+    fs.writeFileSync(lock, content);
+    expect(() => clearStaleLock(lock, { alive: () => false, commandLines: () => [] })).toThrow(foreignLock);
+    expect(fs.readFileSync(lock, "utf8")).toBe(content);
+    expect(fs.existsSync(`${lock}.holder.json`)).toBe(false);
+  });
+
+  it("is accepted alone with --lock by both commands", () => {
+    const root = tempDir();
+    const lock = path.join(root, "chosen.lock");
+    expect(parseHeavyArgs(["--clear-stale", "--lock", "chosen.lock"], {}, root, root)).toEqual({
+      mode: "clear-stale",
+      lock,
+    });
+    expect(parseMergeArgs(["--clear-stale", "--lock", "chosen.lock"], {}, root, root)).toEqual({
+      mode: "clear-stale",
+      lock,
+    });
+    expect(() => parseHeavyArgs(["--clear-stale", "node"], {}, root, root)).toThrow(
+      /--clear-stale accepts only --lock/,
+    );
+    expect(() => parseHeavyArgs(["--clear-stale", "--who-holds"], {}, root, root)).toThrow(/accepts only --lock/);
+    expect(() => parseMergeArgs(["--clear-stale", "--finish"], {}, root, root)).toThrow(
+      /--clear-stale accepts only --lock/,
+    );
+    expect(() => parseMergeArgs(["--clear-stale", "branch", "t", "b.md"], {}, root, root)).toThrow(
+      /accepts only --lock/,
+    );
+  });
+
+  it("sees a surviving process through the real process list", () => {
+    const lock = path.join(tempDir(), "heavy.lock");
+    const args = ["-e", "setTimeout(() => {}, 60000)", `codegraph-surviving-job-${process.pid}`];
+    const child = spawn(process.execPath, args, { stdio: "ignore", windowsHide: true });
+    try {
+      writeHolder(lock, { command: [process.execPath, ...args].map((arg) => JSON.stringify(arg)).join(" ") });
+      const result = clearStaleLock(lock, { alive: () => false });
+      expect(result.cleared).toBe(false);
+      expect(result.reason).toMatch(/still has its command line/);
+      expect(present(lock)).toEqual([true, true]);
+    } finally {
+      child.kill();
+    }
+  }, 60_000);
+
+  // Uses the real process list (ps, or PowerShell on Windows) and a PID no process has.
+  it.each([heavyScript, mergeScript])(
+    "clears a dead holder and refuses a live one from the command line of %s",
+    (script) => {
+      const lock = path.join(tempDir(), "heavy.lock");
+      const run = () =>
+        spawnSync(process.execPath, [script, "--clear-stale", "--lock", lock], {
+          encoding: "utf8",
+          windowsHide: true,
+        });
+      writeHolder(lock, { command: `"node" "codegraph-test-no-such-holder-${process.pid}"` });
+      const cleared = run();
+      expect(cleared.status).toBe(0);
+      expect(cleared.stdout).toMatch(/Cleared stale heavy lock/);
+      expect(present(lock)).toEqual([false, false]);
+
+      writeHolder(lock, { pid: process.pid });
+      const refused = run();
+      expect(refused.status).toBe(1);
+      expect(refused.stdout).toMatch(/held by a live process/);
+      expect(present(lock)).toEqual([true, true]);
+    },
+    60_000,
+  );
 });

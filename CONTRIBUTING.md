@@ -54,6 +54,7 @@ passing the same `--lock` or `CODEGRAPH_MERGE_LOCK` that `merge:pr` uses. It wai
 (`--wait-seconds`, default 14400), passes stdio and the exit code through, forwards `SIGINT`/`SIGTERM`
 to the command, and always releases the lock. Do not use `flock` on the same path: the two
 protocols cannot exclude each other. `npm run heavy -- --who-holds` reports the holder.
+`--clear-stale` (on either script) removes a stale lock only when its holder is on this host, its PID is dead and no live process has its command line; otherwise it refuses and says why. Waiters still refuse a stale holder.
 
 ## Inline language checks
 

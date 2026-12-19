@@ -2,7 +2,7 @@
 import os from "node:os";
 import { pathToFileURL } from "node:url";
 import { HEAVY_USAGE, parseHeavyArgs } from "./merge-pr-lib.mjs";
-import { reportLock, runPassthrough, withHeavyLock } from "./merge-pr-runtime.mjs";
+import { reportClearStale, reportLock, runPassthrough, withHeavyLock } from "./merge-pr-runtime.mjs";
 
 // Runs one command under the lock protocol of npm run merge:pr and resolves with its exit code.
 // Rejects, after releasing the lock, when the lock cannot be taken or the run is interrupted.
@@ -24,6 +24,10 @@ async function main() {
   }
   if (options.mode === "who-holds") {
     process.exitCode = reportLock(options.lock);
+    return;
+  }
+  if (options.mode === "clear-stale") {
+    process.exitCode = reportClearStale(options.lock);
     return;
   }
   const interrupt = new AbortController();
