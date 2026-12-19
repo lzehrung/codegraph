@@ -224,11 +224,11 @@ export function describeHolder(holder, host, isAlive) {
 // so partial recovery can run the remaining steps without repeating the full gate.
 export function gateFailures(log, worktree) {
   const stage = [...log.matchAll(/^> \S+@\S+ ([\w:-]+)[ \t]*\r?$/gm)].at(-1);
-  if (stage?.[1] === "bench:fixtures:check") return { fixtureMatrix: true, native: false, files: new Map() };
-  if (stage?.[1] !== "test:native:required") return null;
-  const runs = [...log.slice(stage.index).matchAll(/^[ \t]*RUN[ \t]+v\d+\./gm)];
-  if (!runs.length || runs.length > 2) return null;
-  const last = log.slice(stage.index + runs.at(-1).index);
+  if (stage?.[1] === "bench:fixtures:check") return new Map();
+  if (stage?.[1] !== "test:affected") return null;
+  const run = /^[ \t]*RUN[ \t]+v\d+\./m.exec(log.slice(stage.index));
+  if (!run) return null;
+  const last = log.slice(stage.index + run.index);
   const summary = last.search(/^[ \t]*Test Files\b/m);
   if (summary < 0) return null;
   const failures = last.slice(0, summary);
@@ -260,8 +260,7 @@ export function gateFailures(log, worktree) {
       files.get(file).push({ test: undefined, output: "" });
     }
   }
-  if (!files.size) return null;
-  return { fixtureMatrix: false, native: runs.length === 1, files };
+  return files.size ? files : null;
 }
 
 export function acceptedFailure(file, failures, accepted) {

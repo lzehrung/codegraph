@@ -4,6 +4,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { setTimeout as delay } from "node:timers/promises";
 import { pathToFileURL } from "node:url";
+import { nativeRequiredEnv, nativeRequiredSuites } from "../run-native-required-tests.mjs";
 import {
   COVERAGE_DOC,
   FIXTURE_CHECKS,
@@ -212,7 +213,7 @@ export async function mergePr(options, { signal, run = runCommand, notify = cons
     if (result.status === 0) return;
     const failures = gateFailures(fs.readFileSync(result.file, "utf8"), worktree);
     if (!failures) throw logError("check:pr", result);
-    for (const [file, problems] of failures.files) {
+    for (const [file, problems] of failures) {
       if (acceptedFailure(file, problems, options.accepted)) {
         notify(`Accepted environment failure: ${file} (${problems.map(({ test }) => test).join(", ")})`);
       } else {
@@ -220,11 +221,10 @@ export async function mergePr(options, { signal, run = runCommand, notify = cons
           "isolated-test",
           "node",
           [VITEST, "run", file, "--maxWorkers=2"],
-          failures.native ? { CODEGRAPH_NATIVE_REQUIRED: "1" } : {},
+          nativeRequiredSuites.includes(file) ? nativeRequiredEnv : {},
         );
       }
     }
-    if (failures.native) await loggedStep("related-tests", "node", ["scripts/test-related.mjs"]);
     await fixtureChecks();
   }
 

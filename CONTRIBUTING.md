@@ -11,12 +11,21 @@
 
 ## Local checks and CI
 
-- Run `npm run check:pr` once, on the final rebased head before merging. It runs the static checks, builds the project,
-  runs the native-required tests, runs Vitest tests related to your changes, and checks fixtures and
-  snapshots. The related run includes changed test files and local edits since the merge base with
-  `origin/main`. If that ref is missing or stale, run `git fetch origin main`.
+- Run `npm run check:pr` once, on the final rebased head before merging. It runs static checks, builds
+  the project, runs affected Vitest tests, and checks fixtures and snapshots. The test step includes
+  tracked and untracked changes since the merge base with `origin/main`. If that ref is missing or
+  stale, run `git fetch origin main`.
+- Run `npm run test:affected -- --dry-run` to see each selected test file and its reason. The selector
+  includes changed tests, users of changed test helpers, and direct imports of changed files. It
+  follows one more import edge within `src/` without going through public barrels. It also selects
+  language suites, a fixed set of tests for shared indexing, graph, resolution, and native code, and
+  the graph delta test for scope changes.
+- Native changes select all native-required suites. When an affected run selects any native-required
+  suite, it checks that the addon loads and runs the suite in native-required mode. Changes to the
+  native package, dependency fields in `package.json`, `package-lock.json`, Vitest config, or a helper
+  used by more than half the tests select the full Vitest suite.
 - During iteration and after each fix round, run only the tests for the files you change and
-  `npm run check:fixtures`. The merge gate runs the related tests once.
+  `npm run check:fixtures`.
 - Run `npm run check` before a release or for a wide change. It runs the full local gate, including
   Rust tests and unsharded JavaScript coverage.
 - CI runs the Linux coverage suite in six shards of two workers each and checks coverage on the

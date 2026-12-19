@@ -46,7 +46,7 @@
 - Keep each surface role-specific: help and tool descriptions give the selection rule; CLI/API docs give the contract; skills give command order. Avoid repeating tutorials across surfaces.
 - Distinguish library/session-only features from CLI/config features explicitly. If a capability exists only in exported library APIs, docs and types must say so, and CLI/config surfaces must not imply support they do not implement.
 - When changing MCP notification, transport, or progress behavior, verify both the protocol seam and the serving seam users actually hit (HTTP/stdio); do not assume protocol-level behavior survives a transport wrapper unchanged.
-- Run `npm run check:pr` once per change, on the final rebased head before merging. Run the full `npm run check` before a release or for a wide change. During iteration and after each fix round, run only the narrowest meaningful tests and `npm run check:fixtures`: targeted Vitest suites for localized changes, `npm run test:fast` for broader TypeScript changes, `npm run test:integration` for CLI/report/output contracts, and `npm run test:native` when touching `packages/codegraph-native`.
+- Run `npm run check:pr` once per change, on the final rebased head before merging. It runs `npm run test:affected` instead of the full Vitest suite unless the selector requests a full run. Run the full `npm run check` before a release or for a wide change. During iteration and after each fix round, run only the narrowest meaningful tests and `npm run check:fixtures`: targeted Vitest suites for localized changes, `npm run test:fast` for broader TypeScript changes, `npm run test:integration` for CLI/report/output contracts, and `npm run test:native` when touching `packages/codegraph-native`.
 - Installation guidance must use `@lzehrung/codegraph` and the `@lzehrung` GitHub Packages registry. Keep detailed install docs in `docs/installation.md`.
 - Any persistent storage schema change (e.g. SQLite tables/columns/indexes) MUST include a migration path for existing on-disk data. If using `CREATE TABLE IF NOT EXISTS`, you must also `ALTER TABLE` / backfill as needed (or introduce explicit schema versioning) and add a regression test that starts from an older schema to prove upgrades work.
 - DO NOT use curly quote variants or other non-standard characters humans would not type with a standard QWERTY keyboard.
@@ -172,8 +172,9 @@ using syntax and facts proven from source. It must not emulate the full language
   rare form. Use the conservative answer and add the form to the language's sample/edge corpus.
 - Check semantics against the language's reference implementation (compiler, interpreter, or
   database) where one exists.
-- Both local gates run the native-required JavaScript tests. `npm run test:fast` alone skips these
-  suites and is not a PR gate.
+- The full local gate runs all native-required JavaScript tests. `npm run check:pr` runs selected
+  native suites in native-required mode and selects them all for changes to the native code, package,
+  or runner. `npm run test:fast` alone skips native-required coverage and is not a PR gate.
 
 ## Path, Cache, and Review Safety
 

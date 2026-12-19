@@ -1,10 +1,11 @@
 import { spawnSync } from "node:child_process";
 import path from "node:path";
-import { fileURLToPath } from "node:url";
+import { fileURLToPath, pathToFileURL } from "node:url";
 import { inspectDistForTests } from "./ensure-dist-for-tests-lib.mjs";
 
 const rootDir = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
-const nativeRequiredSuites = [
+export const nativeRequiredEnv = { CODEGRAPH_NATIVE_REQUIRED: "1" };
+export const nativeRequiredSuites = [
   "tests/native-parse-tree.test.ts",
   "tests/native-semantic-parity.test.ts",
   "tests/native-parser-ownership.test.ts",
@@ -36,25 +37,25 @@ function run(command, args, extraEnv) {
   return result.status ?? 1;
 }
 
-const distState = inspectDistForTests(rootDir);
-if (distState.needsBuild) {
-  const buildStatus = run("npm", ["run", "build"]);
-  if (buildStatus) {
-    process.exit(buildStatus);
-  }
-}
-
-const availability = await import("../dist/native/tree-sitter-native.js");
-if (!availability.isNativeTreeSitterAvailable()) {
+export async function requireNativeForTests() {
+  const availability = await import("../dist/native/tree-sitter-native.js");
+  if (availability.isNativeTreeSitterAvailable()) return;
   const loadError = availability.getNativeTreeSitterLoadError();
-  console.error("[codegraph] Native-required tests need @lzehrung/codegraph-native to load successfully.");
-  if (loadError) {
-    console.error(`[codegraph] Native load error: ${loadError.message}`);
-  }
-  process.exit(1);
+  const detail = loadError ? `\nNative load error: ${loadError.message}` : "";
+  throw new Error(`Native-required tests need @lzehrung/codegraph-native to load successfully.${detail}`);
 }
 
-console.error(`[codegraph] Running ${nativeRequiredSuites.length} native-required JS test suites.`);
-// Native is proven available above, so suites gated on it must run rather than
-// self-skip: a skipped parity case reads as coverage while asserting nothing.
-process.exit(run("npx", ["vitest", "run", ...nativeRequiredSuites], { CODEGRAPH_NATIVE_REQUIRED: "1" }));
+async function runNativeRequiredTests() {
+  if (inspectDistForTests(rootDir).needsBuild) {
+    const buildStatus = run("npm", ["run", "build"]);
+    if (buildStatus) return buildStatus;
+  }
+  await requireNativeForTests();
+
+  console.error(`[codegraph] Running ${nativeRequiredSuites.length} native-required JS test suites.`);
+  return run("npx", ["vitest", "run", ...nativeRequiredSuites], nativeRequiredEnv);
+}
+
+if (process.argv[1] && pathToFileURL(process.argv[1]).href === import.meta.url) {
+  process.exitCode = await runNativeRequiredTests();
+}

@@ -21,9 +21,7 @@ const completed = [
   { status: "COMPLETED", conclusion: "SKIPPED" },
 ];
 const fragment = "Branch change record: changes/unreleased/example.md (added); compared with origin/main.\n";
-const gatePrefix = `> @lzehrung/codegraph@3.8.0 test:native:required
- RUN  v4.1.0
- Test Files 15 passed (15)
+const gatePrefix = `> @lzehrung/codegraph@3.8.0 test:affected
  RUN  v4.1.0
 `;
 const gateFailure = `FAIL  tests/example.test.ts > owner > explicit restart
@@ -106,6 +104,7 @@ function fixture(state: FakeState = {}, ...flags: string[]) {
   let pendingConflicts: string[] = [];
   let mainCopied: string[] = [];
   const attempted: string[] = [];
+  const isolatedNative: (string | undefined)[] = [];
   const uploads: string[] = [];
   const notifications: string[] = [];
   const result = (stdout = "", status = 0, stderr = "") => ({ stdout, stderr, status });
@@ -224,8 +223,11 @@ function fixture(state: FakeState = {}, ...flags: string[]) {
     }
   }
 
-  async function run(command: string, args: string[], runOptions: { log?: string }) {
+  async function run(command: string, args: string[], runOptions: { log?: string; env?: NodeJS.ProcessEnv }) {
     attempted.push([command, ...args].join(" "));
+    if (args[0] === "node_modules/vitest/vitest.mjs" && args[2] === "tests/duplicates.test.ts") {
+      isolatedNative.push(runOptions.env?.CODEGRAPH_NATIVE_REQUIRED);
+    }
     if (command === "git") return git(args);
     if (command === "gh") return gh(args);
     if (args[0] === "scripts/check-changes.mjs") return result(state.fragment ?? fragment);
@@ -269,6 +271,7 @@ function fixture(state: FakeState = {}, ...flags: string[]) {
     count,
     uploads,
     notifications,
+    isolatedNative,
     get merged() {
       return merged;
     },
@@ -398,6 +401,14 @@ describe("maintainer merge guards", () => {
     const unhandled = fixture({ gateLog: gatePrefix + gateFailure + gateError + gateSummary });
     await expect(unhandled.execute()).rejects.toThrow(/check:pr failed/);
     expect(unhandled.uploads).toEqual([]);
+  });
+
+  it("preserves native-required mode when retrying a selected native suite", async () => {
+    const gateLog = gatePrefix + gateFailure.replace("tests/example.test.ts", "tests/duplicates.test.ts") + gateSummary;
+    const run = fixture({ gateLog });
+    await run.execute();
+    expect(run.isolatedNative).toEqual(["1"]);
+    expect(run.merged).toBe(true);
   });
 
   it.each(["initial", "gate"] as const)("stops without pushing when the %s worktree is dirty", async (dirty) => {
