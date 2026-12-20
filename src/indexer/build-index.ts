@@ -65,6 +65,8 @@ import { compareStrings } from "../util/strings.js";
 import { readConfinedUtf8File, readConfinedUtf8FileWithSize } from "../util/confined-file.js";
 import { resolveWorkerThreadCount } from "../util/worker-threads.js";
 import { runWithProbeCache } from "../util/fs-probe-cache.js";
+import { pythonPackagingInputs, setPythonResolutionFiles } from "../util/resolution/python.js";
+import { PYTHON_MANIFEST } from "../util/resolution/python-source-layout.js";
 import { logWithLevel } from "../logging.js";
 import { collectGraph } from "../graph-builder.js";
 import { extractAngularJsFileFacts } from "../languages/frameworks/angularjs.js";
@@ -1230,6 +1232,7 @@ async function specifierResolutionChanged(
   // Declaration languages re-resolve through the extension rule in externalSpecifierMatchesAddedStem,
   // so no filename stems are needed here.
   const { stems, matcher, linkedTarget } = addedResolutionForLanguage(support.id);
+  if (!addedFiles.length && !stems.size && !matcher && !linkedTarget) return false;
   const addedFileLanguageId = (file: string): string | undefined =>
     supportForFileWithoutHeaderSample(file, languageExtensions)?.id;
   const specifierEdges = entry.edges;
@@ -1303,7 +1306,8 @@ async function specifierResolutionChanged(
   // Stylesheet, document, and other unstored per-occurrence inputs cannot be
   // re-resolved from the edge. The caller only reaches this on an add.
   if (!PRECISE_SPECIFIER_RESOLUTION_LANGUAGES[support.id]) return true;
-  if (modulePolicy?.specifierNeedsSource && matching.some(modulePolicy.specifierNeedsSource)) return true;
+  const needsSource = modulePolicy?.specifierNeedsSource;
+  if (needsSource && matching.some((edge) => needsSource(edge, projectRoot))) return true;
 
   const matchPath = usesTsconfigPaths ? await loadMatchPath(file) : undefined;
   const groups = new Map<string, Edge[]>();
@@ -1886,23 +1890,27 @@ async function collectStaleCachedModules(args: {
     // A changed or deleted declaration-language file can change which files declare a namespace
     // or package that an importer names. A deleted duplicate can resolve an ambiguous import.
     // Treat these files like added files.
+    const removedPaths = [...deleted].filter((file) =>
+      rechecksDeletedSpecifierPath(file, args.opts?.languageExtensions),
+    );
     const resolutionInputs = [...added, ...[...changed, ...deleted].filter(canRestoreResolution)];
-    if (resolutionInputs.length || args.unlistedLinks.length) {
+    if (resolutionInputs.length || args.unlistedLinks.length || removedPaths.length) {
       const addedResolutionForLanguage = addedResolutionByLanguage(
         args.projectRoot,
         resolutionInputs,
         args.cargoManifests,
         args.unlistedLinks,
+        removedPaths,
       );
       const mixesAdditionsWithChanges = added.length && added.length !== resolutionInputs.length;
       const additionsResolution = mixesAdditionsWithChanges
-        ? addedResolutionByLanguage(args.projectRoot, added, args.cargoManifests, args.unlistedLinks)
+        ? addedResolutionByLanguage(args.projectRoot, added, args.cargoManifests, args.unlistedLinks, removedPaths)
         : addedResolutionForLanguage;
       const candidates = [...collectSpecifierEdgeCandidates(manifestFiles, true)].filter((file) => {
         if (stale.has(file)) return false;
         if (cachedModules.has(file)) return true;
         // Without a module row, only new resolution paths can invalidate a reusable edge.
-        if (!added.length && !args.unlistedLinks.length) return false;
+        if (!added.length && !args.unlistedLinks.length && !removedPaths.length) return false;
         // path-identity: spelling -- The edge collector reuses the manifest entry under this exact path.
         if (!cachedGraphEntries?.has(file)) return false;
         // path-identity: spelling -- Signatures use the current file list's spellings.
@@ -1927,7 +1935,7 @@ async function collectStaleCachedModules(args: {
         if (changedResolution[index]) stale.add(candidate);
       });
       for (const importer of collectPythonPackageImporters(manifestFiles, added)) stale.add(importer);
-      if (added.length) {
+      if (added.length || removedPaths.length) {
         const cachedImporters: Array<readonly [string, ModuleIndex, readonly Edge[]]> = [];
         for (const [file, { mod }] of cachedModules) {
           if (!stale.has(file)) cachedImporters.push([file, mod, manifestFiles[file]?.edges ?? []]);
@@ -1941,6 +1949,8 @@ async function collectStaleCachedModules(args: {
           concurrency: args.concurrency,
         });
         for (const importer of importersWithoutEdges) stale.add(importer);
+      }
+      if (added.length) {
         const implicitImporters = await implicitImportersOfAddedFiles({
           projectRoot: args.projectRoot,
           addedFiles: added,
@@ -1953,8 +1963,17 @@ async function collectStaleCachedModules(args: {
   } else {
     changedOrAddedFiles = [...args.cacheMisses.changed, ...args.cacheMisses.added];
     const added = [...args.cacheMisses.added, ...args.cacheMisses.changed.filter(canRestoreResolution)];
-    if (added.length) {
-      const addedResolutionForLanguage = addedResolutionByLanguage(args.projectRoot, added, args.cargoManifests);
+    const removedPaths = deletedFiles.filter((file) =>
+      rechecksDeletedSpecifierPath(file, args.opts?.languageExtensions),
+    );
+    if (added.length || removedPaths.length) {
+      const addedResolutionForLanguage = addedResolutionByLanguage(
+        args.projectRoot,
+        added,
+        args.cargoManifests,
+        [],
+        removedPaths,
+      );
       for (const [file, { mod }] of cachedModules) {
         if (stale.has(file)) continue;
         const addedCanSatisfy = await addedFileCanSatisfy({
@@ -1969,6 +1988,8 @@ async function collectStaleCachedModules(args: {
         });
         if (addedCanSatisfy) stale.add(file);
       }
+    }
+    if (added.length) {
       // `from . import mod` targets `__init__.py`, so no specifier names an added `mod.py`.
       // Find these importers through their cached targets.
       const packageImporters = pythonImportersOfPackages(
@@ -2357,12 +2378,18 @@ function changedUnlistedResolutionLinks(
   return changed.length ? changed.map(createRootPathMapper(projectRoot).toAbsolute) : changed;
 }
 
+function rechecksDeletedSpecifierPath(file: string, languageExtensions: BuildOptions["languageExtensions"]): boolean {
+  const support = supportForFileWithoutHeaderSample(file, languageExtensions);
+  return !!(support && IMPORT_RESOLUTION_ROWS[support.id]?.externalSpecifierResolution?.recheckDeletedPaths);
+}
+
 /** Stems and additional language-specific import candidates, computed on first use. */
 function addedResolutionByLanguage(
   projectRoot: string,
   addedFiles: readonly string[],
   cargoManifests: readonly CargoManifestRead[] = [],
   unlistedLinks: readonly string[] = [],
+  removedPaths: readonly string[] = [],
 ): AddedResolutionForLanguage {
   const checksByLanguage = new Map<string, AddedResolution>();
   const linkedTarget = unlistedLinks.length ? linkedPathMatcher(unlistedLinks) : undefined;
@@ -2370,13 +2397,12 @@ function addedResolutionByLanguage(
   return (languageId) => {
     let check = checksByLanguage.get(languageId);
     if (!check) {
+      const policy = IMPORT_RESOLUTION_ROWS[languageId]?.externalSpecifierResolution;
+      const matcherPaths =
+        removedPaths.length && policy?.recheckDeletedPaths ? [...addedFiles, ...removedPaths] : addedFiles;
       check = {
         stems: addedResolutionStems(candidatePaths, languageId),
-        matcher: IMPORT_RESOLUTION_ROWS[languageId]?.externalSpecifierResolution?.addedSpecifierMatcher?.(
-          projectRoot,
-          addedFiles,
-          cargoManifests,
-        ),
+        matcher: policy?.addedSpecifierMatcher?.(projectRoot, matcherPaths, cargoManifests),
         linkedTarget,
       };
       checksByLanguage.set(languageId, check);
@@ -2627,6 +2653,7 @@ async function buildIndexFromFileListInProbeCache(
     confinedRoot ? new Map<string, string>() : undefined,
     Array.from(new Set(normalizeIndexedFileInputs(projectRoot, paths, rawFiles ?? [], "Index file"))),
   ] as const;
+  setPythonResolutionFiles(normalizedFiles);
   helperOpts.onSourceFiles?.(normalizedFiles, !!helperOpts.symlinks?.length);
   if (!normalizedFiles.length && helperOpts.warnNoFilesMessage) {
     logWithLevel(opts?.logLevel, "warn", helperOpts.warnNoFilesMessage);
@@ -2672,6 +2699,7 @@ async function buildIndexFromFileListInProbeCache(
     : undefined;
   const resolverEnvironmentFingerprint = resolverEnvironment?.fingerprint;
   const resolverConfigInputs = resolverEnvironment?.configInputs;
+  const pythonPackagingDigest = resolverEnvironment?.pythonPackagingDigest ?? pythonPackagingInputs(projectRoot).digest;
   const resolverEnvironmentMatchesManifest =
     resolverEnvironmentFingerprint !== null &&
     manifest?.resolverEnvironmentFingerprint === resolverEnvironmentFingerprint;
@@ -3692,6 +3720,7 @@ async function buildIndexFromFileListInProbeCache(
       buildReport: report,
       manifestEntries: indexManifestEntries,
       resolverConfigInputs,
+      pythonPackagingDigest,
     });
     if (timings) {
       const elapsed = Math.round(performance.now() - finalizeStartedAt);
@@ -4645,6 +4674,24 @@ async function buildProjectIndexIncrementalInProbeCache(
         ]);
     // path-identity: spelling -- Reconciliation already selected one spelling per file.
     const allFiles = new Set(files);
+    if (resolverEnvironment.hasPythonSourceLayout) {
+      const boundaryChanged =
+        files.some((file) => {
+          if (path.basename(file) !== PYTHON_MANIFEST) return false;
+          // path-identity: spelling -- Check the manifest row under its reconciled listing spelling.
+          return !trackedEntries[file];
+        }) || [...deletedTrackedFiles].some((file) => path.basename(file) === PYTHON_MANIFEST);
+      if (boundaryChanged) {
+        return await buildProjectIndexWithManifestOptions(projectRoot, opts, {
+          ...discoveryHelpers,
+          ...(sourceListing ? { sourceListing } : {}),
+          ignoreExistingManifest: true,
+          publicationManifest: manifest,
+          configHash: currentConfigHashResult,
+        });
+      }
+    }
+    setPythonResolutionFiles(allFiles);
     const observedLinks = sourceListing ?? linkedPlan.observed;
     const listedLinkFiles = sourceListing?.gitCandidates ? sourceListing.files : undefined;
     const unlistedSymlinkTargets = recordUnlistedSymlinkTargets(
@@ -4728,6 +4775,9 @@ async function buildProjectIndexIncrementalInProbeCache(
         exportCache: new Map(),
         scopeCache: new Map(),
         parsed: new Map(),
+        ...(resolverEnvironment.pythonPackagingDigest
+          ? { pythonPackagingDigest: resolverEnvironment.pythonPackagingDigest }
+          : {}),
       };
     }
     const changedFiles = new Set<string>();
@@ -4837,6 +4887,8 @@ async function buildProjectIndexIncrementalInProbeCache(
       const snapshot = snapshotLoad.index;
       const configInputs = resolverEnvironment.configInputs;
       if (configInputs) snapshot.resolverConfigInputs = configInputs;
+      if (resolverEnvironment.pythonPackagingDigest)
+        snapshot.pythonPackagingDigest = resolverEnvironment.pythonPackagingDigest;
       // The early Git fast path does not stat tracked files. Its persisted mtime:size
       // values can therefore be stale after a byte-identical rewrite; lifecycle must
       // re-stat until the validated path below replaces every signature.
@@ -5206,17 +5258,26 @@ async function buildProjectIndexIncrementalInProbeCache(
           }
         }
       }
-      // An added source or unlisted link can change a specifier's target even when the importer did not change.
+      // A changed path can move a specifier's target even when the importer did not change.
+      const removedPaths = [...deletedTrackedFiles].filter((file) =>
+        rechecksDeletedSpecifierPath(file, opts.languageExtensions),
+      );
       const addedResolutionForLanguage =
-        addedFiles.length || changedUnlistedLinks.length
-          ? addedResolutionByLanguage(projectRoot, addedFiles, resolverEnvironment.cargoManifests, changedUnlistedLinks)
+        addedFiles.length || changedUnlistedLinks.length || removedPaths.length
+          ? addedResolutionByLanguage(
+              projectRoot,
+              addedFiles,
+              resolverEnvironment.cargoManifests,
+              changedUnlistedLinks,
+              removedPaths,
+            )
           : undefined;
       if (addedResolutionForLanguage) {
         for (const importer of await recheckSpecifierEdges(addedFiles, addedResolutionForLanguage)) {
           reparseCachedFile(importer);
         }
       }
-      if (addedFiles.length && addedResolutionForLanguage) {
+      if (addedResolutionForLanguage && (addedFiles.length || removedPaths.length)) {
         for (const importer of collectPythonPackageImporters(trackedEntries, addedFiles)) {
           if (allFiles.has(importer) && !changedFiles.has(importer)) reparseCachedFile(importer);
         }
@@ -5235,14 +5296,16 @@ async function buildProjectIndexIncrementalInProbeCache(
           concurrency: conc,
         });
         for (const importer of importersWithoutEdges) reparseCachedFile(importer);
-        const implicitImporters = await implicitImportersOfAddedFiles({
-          projectRoot,
-          addedFiles,
-          importers: () => loadedImporters.map(([file]) => file),
-          languageExtensions: opts?.languageExtensions,
-        });
-        for (const importer of implicitImporters) {
-          if (!changedFiles.has(importer)) reparseCachedFile(importer);
+        if (addedFiles.length) {
+          const implicitImporters = await implicitImportersOfAddedFiles({
+            projectRoot,
+            addedFiles,
+            importers: () => loadedImporters.map(([file]) => file),
+            languageExtensions: opts?.languageExtensions,
+          });
+          for (const importer of implicitImporters) {
+            if (!changedFiles.has(importer)) reparseCachedFile(importer);
+          }
         }
       }
       // Declaration imports resolve through the files that declare their names. A body edit changes no names and
@@ -5691,6 +5754,7 @@ async function buildProjectIndexIncrementalInProbeCache(
         ),
         buildReport: report,
         resolverConfigInputs,
+        pythonPackagingDigest: resolverEnvironment.pythonPackagingDigest,
       });
       // A non-strict update can retain rows from before a same-stat scope edit. Do not publish a snapshot of those
       // rows: the next build will check their ordinary keys against the current scope.

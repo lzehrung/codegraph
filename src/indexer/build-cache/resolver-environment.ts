@@ -12,6 +12,8 @@ import {
   type TsconfigFilesRead,
   type TsconfigResolution,
 } from "../../util/resolution/tsconfig.js";
+import { pythonPackagingInputs } from "../../util/resolution/python.js";
+import { PYTHON_MANIFEST } from "../../util/resolution/python-source-layout.js";
 import type { CargoManifestRead } from "../../util/resolution/cargo-targets.js";
 import type { WorkspaceConfig } from "../../util/workspace.js";
 import type { BuildOptions, ResolverConfigInputs } from "../types.js";
@@ -56,7 +58,7 @@ function normalizedRelativePath(projectRoot: string, target: string): string {
 
 /**
  * Stat a resolution input and hash its content. An input that is not a manifest hashes a leading and a trailing
- * sample. A `manifest` is one that a resolver parses (a Cargo manifest): it hashes the whole file, so an edit anywhere
+ * sample. A `manifest` is one that a resolver reads: it hashes the whole file, so an edit anywhere
  * in it changes the digest, and keeps the bytes when they fit in one sample.
  */
 async function statInput(projectRoot: string, target: string, manifest = false): Promise<ResolutionInput | null> {
@@ -222,6 +224,8 @@ type ResolverEnvironment = ResolverEnvironmentSummary & {
   configs: Map<TsconfigFilesRead, ActiveConfig>;
   sharedInputs: crypto.Hash | null | undefined;
   cargoManifests: readonly CargoManifestRead[];
+  pythonPackagingDigest: string | undefined;
+  hasPythonSourceLayout: boolean;
 };
 
 /** Records the read and absent files of the active configs, once each and in a fixed order. */
@@ -411,10 +415,10 @@ export async function readResolverEnvironment(
 }
 
 /**
- * Hash the non-TypeScript inputs. Cargo manifests are hashed in full, and one that fits in a sample also narrows the
- * added-file recheck without being read again. Other inputs (the project's lockfiles and installed package manifests)
- * hash fixed leading and trailing samples that detect common in-place edits; a same-metadata edit outside both
- * samples can still remain stale.
+ * Hash the non-TypeScript inputs. Ancestor resolution manifests are hashed in full. A Cargo.toml
+ * that fits in a sample also narrows the added-file recheck without being read again. Other inputs
+ * (project lockfiles and installed package manifests) hash fixed leading and trailing samples;
+ * a same-metadata edit outside both samples can still remain stale.
  */
 async function readSharedResolverInputs(
   projectRoot: string,
@@ -422,11 +426,16 @@ async function readSharedResolverInputs(
   opts: Pick<BuildOptions, "graph" | "languageExtensions">,
   workspace: WorkspaceConfig | undefined,
   discoveryContext: ProjectDiscoveryContext | undefined,
-): Promise<Pick<ResolverEnvironment, "sharedInputs" | "cargoManifests">> {
+): Promise<
+  Pick<ResolverEnvironment, "sharedInputs" | "cargoManifests" | "pythonPackagingDigest" | "hasPythonSourceLayout">
+> {
+  const { digest: pythonPackagingDigest, layout } = pythonPackagingInputs(projectRoot);
+  const hasPythonSourceLayout = !!layout;
+  const pythonInputs = { pythonPackagingDigest, hasPythonSourceLayout };
   const nodeModulesRoots = opts.graph?.resolveNodeModules
     ? await activeNodeModulesRoots(projectRoot, files)
     : undefined;
-  if (nodeModulesRoots === null) return { sharedInputs: null, cargoManifests: [] };
+  if (nodeModulesRoots === null) return { ...pythonInputs, sharedInputs: null, cargoManifests: [] };
   const hash = crypto.createHash("sha256");
   const packages = [...(workspace?.packages.values() ?? [])].sort((left, right) =>
     compareStrings(left.name, right.name),
@@ -435,6 +444,16 @@ async function readSharedResolverInputs(
     hash.update(
       `workspace\0${JSON.stringify([pkg.name, normalizedRelativePath(projectRoot, pkg.path), pkg.main, pkg.exports])}\n`,
     );
+  }
+  if (pythonPackagingDigest) hash.update(`python-root\0${pythonPackagingDigest}\n`);
+  if (layout) {
+    // For nested pyprojects, only membership matters. Their contents never select a source root.
+    const boundaries = files
+      .filter((file) => path.basename(file) === PYTHON_MANIFEST)
+      .map((file) => normalizedRelativePath(projectRoot, file))
+      .filter((file) => file !== PYTHON_MANIFEST)
+      .sort(compareStrings);
+    for (const file of boundaries) hash.update(`python-boundary\0${file}\n`);
   }
   // Rust `use` resolution reads each crate's Cargo.toml and the ancestor workspace manifest for
   // path and `workspace = true` dependencies, so those files are resolution inputs too.
@@ -455,8 +474,9 @@ async function readSharedResolverInputs(
   });
   for (const file of csharpProjects) hash.update(`csharp-project\0${normalizedRelativePath(projectRoot, file)}\n`);
   if (!nodeModulesRoots) {
-    const sharedInputs = packages.length || cargoInputs.length || csharpProjects.length ? hash : undefined;
-    return { sharedInputs, cargoManifests: cargoInputs };
+    const sharedInputs =
+      packages.length || cargoInputs.length || csharpProjects.length || pythonPackagingDigest ? hash : undefined;
+    return { ...pythonInputs, sharedInputs, cargoManifests: cargoInputs };
   }
   const inputs: ResolutionInput[] = [];
   for (const name of PROJECT_RESOLUTION_INPUTS) {
@@ -470,7 +490,7 @@ async function readSharedResolverInputs(
     }
     const manifests = await installedPackageManifests(projectRoot, root);
     if (!manifests || inputs.length + manifests.length > limits.packageManifests) {
-      return { sharedInputs: null, cargoManifests: cargoInputs };
+      return { ...pythonInputs, sharedInputs: null, cargoManifests: cargoInputs };
     }
     inputs.push(...manifests);
   }
@@ -479,5 +499,5 @@ async function readSharedResolverInputs(
   for (const input of inputs) {
     hash.update(`${input.path}\0${input.mtimeMs}\0${input.size}\0${input.contentHash}\n`);
   }
-  return { sharedInputs: hash, cargoManifests: cargoInputs };
+  return { ...pythonInputs, sharedInputs: hash, cargoManifests: cargoInputs };
 }

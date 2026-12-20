@@ -1,16 +1,19 @@
 import fsp from "node:fs/promises";
 import path from "node:path";
 import { brotliCompressSync, brotliDecompressSync } from "node:zlib";
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { createAgentSession, type AgentProjectSnapshot } from "../src/agent/session.js";
+import { createCodeReviewSession } from "../src/session.js";
 import {
   buildProjectIndex,
   buildProjectIndexIncremental,
+  collectGraph,
   goToDefinition,
   type BuildReport,
   type ImportBinding,
   type ProjectIndex,
 } from "../src/index.js";
+import { clearMemoryCache, closeDiskCacheDatabase } from "../src/indexer/build-cache.js";
 import {
   createProjectSnapshotIdentity,
   projectSnapshotFilesSignature,
@@ -24,7 +27,18 @@ import {
 import { loadManifest } from "../src/indexer/build-cache/manifest.js";
 import { normalizePath } from "../src/util/paths.js";
 import { createTempRootRegistry } from "./helpers/filesystem.js";
-import { coldSnapshot, probeAnswers, type ProbeSites } from "./helpers/warm-builds.js";
+import {
+  PYTHON_SRC_CHILD,
+  PYTHON_SRC_CHILD_BOUNDARY,
+  PYTHON_SRC_CHILD_FILES,
+  PYTHON_SRC_CHILD_USES,
+  PYTHON_SRC_DECLARATION,
+  PYTHON_SRC_DIRECT,
+  PYTHON_SRC_FLIT,
+  PYTHON_SRC_USE,
+  PYTHON_SRC_LAYOUT_FILES,
+} from "./helpers/python-src-layout-fixture.js";
+import { coldSnapshot, probeAnswers, requestAt, snapshotOf, type ProbeSites } from "./helpers/warm-builds.js";
 import { columnOf } from "./languages/callable-consumer-fixtures.js";
 
 const roots = createTempRootRegistry();
@@ -93,7 +107,7 @@ function bindings(index: ProjectIndex, root: string): Record<string, string[]> {
   return byFile;
 }
 
-function edges(index: ProjectIndex, root: string): string[] {
+function edges(index: Pick<ProjectIndex, "graph">, root: string): string[] {
   const relative = (file: string): string => normalizePath(path.relative(root, file));
   return index.graph.edges
     .map((edge) => {
@@ -130,6 +144,300 @@ async function definitionFile(
   expect(answer).toEqual(await goToDefinition(checked.cold, request));
   return answer.status === "ok" ? normalizePath(path.relative(root, answer.definition.file)) : undefined;
 }
+
+describe("warm Python source root bindings", () => {
+  const from = PYTHON_SRC_DECLARATION.file;
+  const other = "lib/widget/core.py";
+  const finderManifest = (dir: string) =>
+    `# ${"a".repeat(4_200)}\n[tool.setuptools.packages.find]\nwhere = ["${dir}"]\n# ${"b".repeat(4_200)}\n`;
+  const use = PYTHON_SRC_DIRECT;
+
+  it.each(WARM_BUILDS)("matches cold through manifest and package changes ($name)", async (warm) => {
+    const root = await roots.create("cg-py-src-warm-");
+    const files: Record<string, string> = {
+      ...PYTHON_SRC_LAYOUT_FILES,
+      "lib/widget/__init__.py": PYTHON_SRC_LAYOUT_FILES["src/widget/__init__.py"],
+      [other]: "def invoke():\n    return 2\n",
+    };
+    delete files["pyproject.toml"];
+    await writeFiles(root, files);
+    const probe: ProbeSites = {
+      uses: [use],
+      declarations: [PYTHON_SRC_DECLARATION, { ...PYTHON_SRC_DECLARATION, file: other }],
+      rename: false,
+    };
+    const options = { ...SETTINGS, cache: "disk" } as const;
+    const manifest = path.join(root, "pyproject.toml");
+
+    async function check(expected: string | undefined): Promise<void> {
+      const checked = await warmMatchingCold(warm, root);
+      expect(await definitionFile(checked, root, use.file, use.line, use.token)).toBe(expected);
+      const cold = await probeAnswers(root, await snapshotOf(root, checked.cold), probe);
+      expect(await probeAnswers(root, await snapshotOf(root, checked.index), probe)).toEqual(cold);
+      expect(cold.calls.filter((edge) => edge.startsWith("tests/use.py:exercise -> "))).toHaveLength(expected ? 2 : 0);
+      if (warm.name.startsWith("disk")) {
+        closeDiskCacheDatabase(root, options);
+        clearMemoryCache();
+        const reopened = await warm.build(root, { timings: {} });
+        expect(await probeAnswers(root, await snapshotOf(root, reopened), probe)).toEqual(cold);
+        closeDiskCacheDatabase(root, options);
+      }
+    }
+
+    try {
+      await check(undefined);
+      await fsp.writeFile(manifest, finderManifest("src"));
+      const fixedTime = 1_735_696_984;
+      await fsp.utimes(manifest, fixedTime, fixedTime);
+      await check(from);
+      const before = await fsp.stat(manifest, { bigint: true });
+      await fsp.writeFile(manifest, finderManifest("lib"));
+      await fsp.utimes(manifest, fixedTime, fixedTime);
+      const after = await fsp.stat(manifest, { bigint: true });
+      expect([after.size, after.mtimeNs]).toEqual([before.size, before.mtimeNs]);
+      await check(undefined);
+      await fsp.rm(manifest);
+      await check(undefined);
+      await fsp.writeFile(manifest, finderManifest("src"));
+      await check(from);
+
+      await writeFiles(root, { "widget.py": "def invoke():\n    return 3\n" });
+      await check(undefined);
+      await fsp.rm(path.join(root, "widget.py"));
+      await check(from);
+
+      const initializer = path.join(root, "src/widget/__init__.py");
+      const moved = path.join(root, "src/widget/initializer.py");
+      await fsp.rename(initializer, moved);
+      await check(undefined);
+      await fsp.rename(moved, initializer);
+      await check(from);
+
+      const boundary = path.join(root, "src/widget/pyproject.toml");
+      await fsp.writeFile(boundary, '[project]\nname = "other"\n');
+      await check(undefined);
+      await fsp.rm(boundary);
+      await check(from);
+    } finally {
+      closeDiskCacheDatabase(root, options);
+    }
+  });
+
+  it.each(WARM_BUILDS)("tracks a deep nested boundary without entering it ($name)", async (warm) => {
+    const root = await roots.create("cg-py-src-deep-boundary-");
+    const boundary = path.join(root, "src/widget/feature/pyproject.toml");
+    const backup = path.join(root, "src/widget/feature/old.toml");
+    const options = { ...SETTINGS, cache: "disk" } as const;
+    const probe: ProbeSites = {
+      uses: [...PYTHON_SRC_CHILD_USES, PYTHON_SRC_USE],
+      declarations: [{ file: PYTHON_SRC_CHILD, line: 1, token: "invoke" }],
+      rename: true,
+    };
+    await writeFiles(root, PYTHON_SRC_CHILD_FILES);
+    try {
+      async function check(blocked: boolean): Promise<void> {
+        const checked = await warmMatchingCold(warm, root);
+        const cold = await probeAnswers(root, await snapshotOf(root, checked.cold), probe);
+        expect(cold.gotos).toEqual([
+          blocked ? "not_found" : `${PYTHON_SRC_CHILD}:1:5`,
+          blocked ? "not_found" : `${PYTHON_SRC_CHILD}:1:5`,
+          `${from}:1:5`,
+        ]);
+        expect(await probeAnswers(root, await snapshotOf(root, checked.index), probe)).toEqual(cold);
+        if (warm.name.startsWith("disk")) {
+          closeDiskCacheDatabase(root, options);
+          clearMemoryCache();
+          const reopened = await warm.build(root, { timings: {} });
+          expect(await probeAnswers(root, await snapshotOf(root, reopened), probe)).toEqual(cold);
+        }
+      }
+      await check(false);
+      await writeFiles(root, PYTHON_SRC_CHILD_BOUNDARY);
+      await check(true);
+      await fsp.rename(boundary, backup);
+      await check(false);
+      await fsp.rename(backup, boundary);
+      await check(true);
+      await fsp.rm(boundary);
+      await check(false);
+    } finally {
+      closeDiskCacheDatabase(root, options);
+    }
+  });
+
+  it("does not let an ignored file change the package selected by cold or warm resolution", async () => {
+    const root = await roots.create("cg-py-src-ignored-shadow-");
+    await writeFiles(root, { ...PYTHON_SRC_LAYOUT_FILES, ".gitignore": "/widget.py\n" });
+    const warm = WARM_BUILDS[1]!;
+    try {
+      await warm.build(root, { timings: {} });
+      await writeFiles(root, { "widget.py": "def invoke():\n    return 3\n" });
+      closeDiskCacheDatabase(root, { cache: "disk" });
+      clearMemoryCache();
+      const checked = await warmMatchingCold(warm, root);
+      expect(await definitionFile(checked, root, use.file, use.line, use.token)).toBe(from);
+      expect(edges(checked.index, root)).toContain("tests/use.py -> src/widget/__init__.py");
+    } finally {
+      closeDiskCacheDatabase(root, { cache: "disk" });
+    }
+  });
+
+  it("keeps exact alias edits and graph targets, then refuses to rename either package candidate", async () => {
+    const root = await roots.create("cg-py-src-rename-");
+    const disk = { ...SETTINGS, cache: "disk" } as const;
+    const flat = "widget/core.py";
+    const common = {
+      ...PYTHON_SRC_LAYOUT_FILES,
+      "src/widget/__init__.py": "",
+      "tests/use.py":
+        "import widget\n\ndef exercise():\n    from widget.core import invoke as direct\n    return direct()\n",
+      "tests/plain.py": "def plain():\n    from widget.core import invoke\n    return invoke()\n",
+      "tests/alias.py": "def aliased():\n    from widget.core import invoke as direct\n    return direct()\n",
+    };
+    await writeFiles(root, common);
+    const probe: ProbeSites = {
+      uses: [
+        { file: "tests/plain.py", line: 3, token: "invoke" },
+        { file: "tests/alias.py", line: 3, token: "direct" },
+      ],
+      declarations: [PYTHON_SRC_DECLARATION],
+      rename: true,
+    };
+    const readAnswers = async (index: ProjectIndex, sites: ProbeSites) =>
+      await probeAnswers(root, await snapshotOf(root, index), sites);
+    try {
+      const first = await buildProjectIndexIncremental(root, disk);
+      const exact = await readAnswers(first, probe);
+      expect(exact.renames[0]).toMatchObject({ safe: true });
+      const rename = exact.renames[0];
+      if (typeof rename !== "object") throw new Error("Missing packaged rename");
+      expect(rename.sites.filter((site) => /tests\/(?:alias|plain)/u.test(site))).toEqual([
+        "tests/alias.py:2:29",
+        "tests/plain.py:2:29",
+        "tests/plain.py:3:12",
+      ]);
+      const refs = exact.references[0];
+      if (typeof refs !== "object") throw new Error("Missing packaged references");
+      expect(refs.coverage).toBe("complete");
+      expect(refs.sites.filter((site) => /tests\/(?:alias|plain)/u.test(site))).toEqual([
+        "tests/alias.py:2:29",
+        "tests/alias.py:2:39",
+        "tests/alias.py:3:12",
+        "tests/plain.py:2:29",
+        "tests/plain.py:3:12",
+      ]);
+      const fileEdges = [
+        "examples/tutorial/run.py -> external:widget",
+        "tests/alias.py -> src/widget/core.py",
+        "tests/plain.py -> src/widget/core.py",
+        "tests/use.py -> src/widget/__init__.py",
+        "tests/use.py -> src/widget/core.py",
+      ];
+      const standalone = await collectGraph(root, [...first.graph.nodes], SETTINGS);
+      expect(edges(first, root)).toEqual(fileEdges);
+      expect(edges({ graph: standalone }, root)).toEqual(fileEdges);
+      closeDiskCacheDatabase(root, disk);
+      clearMemoryCache();
+      expect(await readAnswers(await buildProjectIndexIncremental(root, disk), probe)).toEqual(exact);
+
+      await writeFiles(root, { "widget/__init__.py": "", [flat]: "def invoke():\n    return 3\n" });
+      const conflict = { ...probe, declarations: [PYTHON_SRC_DECLARATION, { ...PYTHON_SRC_DECLARATION, file: flat }] };
+      const coldIndex = await buildProjectIndex(root, { ...SETTINGS, cache: "off" });
+      const ambiguous = await readAnswers(coldIndex, conflict);
+      expect(ambiguous.gotos).toEqual(["not_found", "not_found"]);
+      expect(ambiguous.calls).toEqual([]);
+      expect(ambiguous.references).toEqual([
+        { coverage: "partial", sites: [`${from}:1:5`] },
+        { coverage: "partial", sites: [`${flat}:1:5`] },
+      ]);
+      expect(ambiguous.renames).toEqual([
+        expect.objectContaining({ safe: false, sites: [`${from}:1:5`] }),
+        expect.objectContaining({ safe: false, sites: [`${flat}:1:5`] }),
+      ]);
+      expect(edges(coldIndex, root)).toContain("tests/use.py -> external:widget");
+      expect(await readAnswers(await buildProjectIndexIncremental(root, disk), conflict)).toEqual(ambiguous);
+      closeDiskCacheDatabase(root, disk);
+      clearMemoryCache();
+      expect(await readAnswers(await buildProjectIndexIncremental(root, disk), conflict)).toEqual(ambiguous);
+    } finally {
+      closeDiskCacheDatabase(root, disk);
+    }
+  });
+
+  it("rechecks a same-stat root manifest in agent and review sessions", async () => {
+    const root = await roots.create("cg-py-src-session-manifest-");
+    const disk = { ...SETTINGS, cache: "disk" } as const;
+    const manifest = path.join(root, "pyproject.toml");
+    await writeFiles(root, PYTHON_SRC_LAYOUT_FILES);
+    const fixedTime = 1_735_696_984;
+    await fsp.utimes(manifest, fixedTime, fixedTime);
+    const req = await requestAt(root, use);
+    const agent = createAgentSession({ root, useConfig: false, buildOptions: disk, freshness: { policy: "auto" } });
+    vi.useFakeTimers({ toFake: ["Date"] });
+    try {
+      const review = await createCodeReviewSession({ root, buildOptions: disk });
+      try {
+        expect((await review.goToDefinition(req)).status).toBe("ok");
+        const initial = await agent.loadProject({ symbolGraph: "skip" });
+        expect((await goToDefinition(initial.index, req)).status).toBe("ok");
+        const before = await fsp.stat(manifest, { bigint: true });
+        await fsp.writeFile(manifest, PYTHON_SRC_FLIT.replace('name = "widget"', 'name = "otherx"'));
+        await fsp.utimes(manifest, fixedTime, fixedTime);
+        const after = await fsp.stat(manifest, { bigint: true });
+        expect([after.size, after.mtimeNs]).toEqual([before.size, before.mtimeNs]);
+        vi.setSystemTime(Date.now() + 5_001);
+        expect(await agent.checkFreshness?.()).toMatchObject({ state: "refreshed", changedFiles: ["pyproject.toml"] });
+        const current = await agent.loadProject({ symbolGraph: "skip" });
+        expect((await goToDefinition(current.index, req)).status).toBe("not_found");
+        expect((await review.goToDefinition(req)).status).toBe("not_found");
+      } finally {
+        review.dispose();
+      }
+    } finally {
+      vi.useRealTimers();
+      agent.invalidate();
+      closeDiskCacheDatabase(root, disk);
+    }
+  });
+
+  it("keeps the existing lookup when only a nested project declares a source root", async () => {
+    const root = await roots.create("cg-py-src-nested-session-");
+    const disk = { ...SETTINGS, cache: "disk" } as const;
+    const nested = "src/standalone";
+    const importer = `${nested}/use.py`;
+    const manifest = `${nested}/pyproject.toml`;
+    await writeFiles(root, {
+      "src/widget/__init__.py": "",
+      [from]: "def invoke():\n    return 1\n",
+      [`${nested}/src/widget/__init__.py`]: "",
+      [`${nested}/src/widget/core.py`]: "def invoke():\n    return 2\n",
+      [manifest]: PYTHON_SRC_FLIT,
+      [importer]: "from widget.core import invoke\ndef run():\n    return invoke()\n",
+    });
+    const req = await requestAt(root, { file: importer, line: 3, token: "invoke" });
+    const agent = createAgentSession({ root, useConfig: false, buildOptions: disk, freshness: { policy: "auto" } });
+    try {
+      for (const removed of [false, true]) {
+        if (removed) {
+          await fsp.rm(path.join(root, manifest));
+          agent.markChanged?.();
+          await agent.checkFreshness?.();
+        }
+        const warm = await agent.loadProject({ symbolGraph: "skip" });
+        const cold = await buildProjectIndex(root, { ...SETTINGS, cache: "off" });
+        for (const index of [cold, warm.index]) {
+          const result = await goToDefinition(index, req);
+          expect(result.status).toBe("ok");
+          if (result.status !== "ok") throw new Error("Missing ordinary Python import");
+          expect(normalizePath(result.definition.file)).toBe(normalizePath(path.join(root, from)));
+        }
+      }
+    } finally {
+      agent.invalidate();
+      closeDiskCacheDatabase(root, disk);
+    }
+  });
+});
 
 describe("warm builds rebind a Python `from pkg import name` like a cold build", () => {
   it.each(WARM_BUILDS)(

@@ -41,7 +41,7 @@ export type ModuleIndexHooks = Readonly<{
   /** Per-file declarations that imports can name independently of a file stem. */
   declaredContainers?: (source: string) => string[];
   /** Whether an occurrence must be re-extracted because its stored edge lacks resolution inputs. */
-  specifierNeedsSource?: (edge: Edge) => boolean;
+  specifierNeedsSource?: (edge: Edge, projectRoot: string) => boolean;
   /**
    * The cached `importers` of the language that an added file of the language joins without a specifier or edge
    * naming it, such as a file a manifest imports into every source it governs. A warm build extracts them again.

@@ -297,6 +297,8 @@ export type ProjectIndex = {
   projectSnapshotIdentity?: string;
   /** Internal: the config files the resolver environment read, set by builds that cache (see `ResolverConfigInputs`). */
   resolverConfigInputs?: ResolverConfigInputs;
+  /** Internal: the content identity of the root Python packaging input this build read. */
+  pythonPackagingDigest?: string;
 };
 
 /**

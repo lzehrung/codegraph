@@ -587,6 +587,13 @@
     {
       "file": "src/indexer/build-index.ts",
       "kind": "per-index-cache",
+      "site": "snapshot.pythonPackagingDigest = resolverEnvironment.pythonPackagingDigest;",
+      "key": "none",
+      "reason": "The Python packaging digest describes the build to session freshness checks; detailed graph units read the already resolved bindings."
+    },
+    {
+      "file": "src/indexer/build-index.ts",
+      "kind": "per-index-cache",
       "site": "snapshot.projectFiles = await discoverProjectFilesWithGitCandidates(projectRoot, {",
       "key": "none",
       "reason": "Not read by a detailed-graph unit: index build, module cache, or snapshot code, which runs before any detailed graph build."
@@ -1875,6 +1882,27 @@
       "reason": "Specifier resolution state (PHP import lookups and project symbol index) used while the index resolves imports, before any detailed graph build; the file edges it produced are read through file-edge keys, and a php unit that reaches it at graph time records the php language-wide key."
     },
     {
+      "file": "src/util/resolution/python-source-layout.ts",
+      "kind": "file-system",
+      "site": "if (!lstatSync(file, { throwIfNoEntry: false })?.isFile()) return undefined;",
+      "key": "none",
+      "reason": "Root packaging inputs are checked at build time and by sessions, not read by detailed graph units."
+    },
+    {
+      "file": "src/util/resolution/python-source-layout.ts",
+      "kind": "file-system",
+      "site": "const bytes = readFileSync(file);",
+      "key": "none",
+      "reason": "Root packaging inputs are checked at build time and by sessions, not read by detailed graph units."
+    },
+    {
+      "file": "src/util/resolution/python-source-layout.ts",
+      "kind": "file-system",
+      "site": "lstatSync(path.join(root, name), { throwIfNoEntry: false }),",
+      "key": "none",
+      "reason": "Root packaging inputs are checked at build time and by sessions, not read by detailed graph units."
+    },
+    {
       "file": "src/util/resolution/python.ts",
       "kind": "file-system",
       "site": "const st = await fsp.stat(full);",
@@ -1905,16 +1933,16 @@
     {
       "file": "src/util/resolution/python.ts",
       "kind": "module-state",
-      "site": "const pythonBuildProbes = new WeakMap<FsProbeCache, PythonBuildProbes>();",
+      "site": "const pythonBuildStates = new WeakMap<FsProbeCache, PythonBuildState>();",
       "key": "fs",
       "reason": "Python module resolution at index time; at graph time only resolvePythonSubmoduleExact runs, and resolveImported records its probes (recordSubmoduleProbes)."
     },
     {
       "file": "src/util/resolution/python.ts",
       "kind": "module-state",
-      "site": "const resolvePythonModuleCache = new Map<string, FileId | { external: string }>();",
-      "key": "fs",
-      "reason": "Python module resolution at index time; at graph time only resolvePythonSubmoduleExact runs, and resolveImported records its probes (recordSubmoduleProbes)."
+      "site": "const resolvePythonModuleCache = new Map<string, PythonResolution>();",
+      "key": "none",
+      "reason": "The standalone Python module resolver's cache is never consulted by a detailed graph unit."
     },
     {
       "file": "src/util/resolution/rust.ts",

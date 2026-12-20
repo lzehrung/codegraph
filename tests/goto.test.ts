@@ -246,6 +246,17 @@ import {
   KOTLIN_TYPE_VALUE_TYPE_LINES,
 } from "./helpers/scope-binding-read-fixtures.js";
 import { PYTHON_DOTTED_IMPORT_FILES } from "./helpers/python-dotted-import-fixture.js";
+import {
+  PYTHON_SRC_CHILD,
+  PYTHON_SRC_CHILD_BOUNDARY,
+  PYTHON_SRC_CHILD_FILES,
+  PYTHON_SRC_CHILD_USES,
+  PYTHON_SRC_DIRECT,
+  PYTHON_SRC_LAYOUT_FILES,
+  PYTHON_SRC_NESTED,
+  PYTHON_SRC_USE,
+} from "./helpers/python-src-layout-fixture.js";
+import { requestAt } from "./helpers/warm-builds.js";
 import { QUALIFIED_BASE_FIXTURES, positionOf } from "./helpers/qualified-base-fixture.js";
 import {
   expectKotlinReceiverReview,
@@ -8182,6 +8193,48 @@ describe("members inherited through a child interface", () => {
 describe("Kotlin super calls through a class with only secondary constructors", () => {
   it("resolves super.run() in go-to-definition and the detailed graph, never reaching a same-named decoy base", async () => {
     await expectKotlinSecondaryConstructorSuperCalls();
+  });
+});
+
+describe("Python packaged source roots", () => {
+  it("navigates a package re-export and a dotted import, but not an independent project's dependency", async () => {
+    const root = await fsp.mkdtemp(path.join(os.tmpdir(), "cg-python-src-goto-"));
+    try {
+      await writeFixtureFiles(root, PYTHON_SRC_LAYOUT_FILES);
+      const index = await buildProjectIndex(root, { cache: "off" });
+      for (const site of [PYTHON_SRC_USE, PYTHON_SRC_DIRECT]) {
+        const result = await goToDefinition(index, await requestAt(root, site));
+        expect(result.status).toBe("ok");
+        if (result.status !== "ok") throw new Error(`Missing ${site.token}`);
+        expect(result.definition).toMatchObject({ localName: "invoke", range: { start: { line: 1, column: 5 } } });
+        expect(fileIdentityKey(result.definition.file)).toBe(fileIdentityKey(path.join(root, "src/widget/core.py")));
+      }
+      expect((await goToDefinition(index, await requestAt(root, PYTHON_SRC_NESTED))).status).toBe("not_found");
+    } finally {
+      await fsp.rm(root, { recursive: true, force: true });
+    }
+  });
+
+  it("prefers a packaged child over a sibling module but does not enter a nested project", async () => {
+    const root = await fsp.mkdtemp(path.join(os.tmpdir(), "cg-python-src-child-"));
+    try {
+      await writeFixtureFiles(root, PYTHON_SRC_CHILD_FILES);
+      const before = await buildProjectIndex(root, { cache: "off" });
+      for (const site of PYTHON_SRC_CHILD_USES) {
+        const result = await goToDefinition(before, await requestAt(root, site));
+        expect(result.status).toBe("ok");
+        if (result.status !== "ok") throw new Error("Missing packaged child");
+        expect(fileIdentityKey(result.definition.file)).toBe(fileIdentityKey(path.join(root, PYTHON_SRC_CHILD)));
+      }
+      await writeFixtureFiles(root, PYTHON_SRC_CHILD_BOUNDARY);
+      const after = await buildProjectIndex(root, { cache: "off" });
+      for (const site of PYTHON_SRC_CHILD_USES) {
+        expect((await goToDefinition(after, await requestAt(root, site))).status).toBe("not_found");
+      }
+      expect((await goToDefinition(after, await requestAt(root, PYTHON_SRC_USE))).status).toBe("ok");
+    } finally {
+      await fsp.rm(root, { recursive: true, force: true });
+    }
   });
 });
 

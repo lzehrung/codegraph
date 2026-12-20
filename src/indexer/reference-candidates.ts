@@ -23,6 +23,7 @@ export function buildReferenceCandidateIndex(modules: ReadonlyMap<FileId, Module
         // An unaliased Python `import a.b.c` also loads and names the packages `a` and `a.b`.
         for (const packageFile of pythonDottedImportPackageCandidates(imp)) recordTarget(packageFile);
       }
+      for (const targetFile of imp.pythonAmbiguousFiles ?? []) recordTarget(targetFile);
     }
   }
   return { byTargetFile };

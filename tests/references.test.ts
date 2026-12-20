@@ -16,7 +16,7 @@ import {
   withBatch3Fixture,
 } from "./helpers/csharp-java-batch3-fixture.js";
 import { cppCells } from "./call-form-matrix/languages/cpp.js";
-import { coldSnapshot, snapshotOf } from "./helpers/warm-builds.js";
+import { coldSnapshot, requestAt, siteOf, snapshotOf } from "./helpers/warm-builds.js";
 import {
   GO_PACKAGE_QUALIFIER_SOURCES,
   expectGoPackageQualifierReferences,
@@ -243,6 +243,13 @@ import {
   KOTLIN_TYPE_VALUE_TYPE_LINES,
 } from "./helpers/scope-binding-read-fixtures.js";
 import { PYTHON_DOTTED_IMPORT_FILES } from "./helpers/python-dotted-import-fixture.js";
+import {
+  PYTHON_SRC_DECLARATION,
+  PYTHON_SRC_DIRECT,
+  PYTHON_SRC_LAYOUT_FILES,
+  PYTHON_SRC_NESTED,
+  PYTHON_SRC_USE,
+} from "./helpers/python-src-layout-fixture.js";
 import { QUALIFIED_BASE_FIXTURES, positionOf } from "./helpers/qualified-base-fixture.js";
 import {
   expectKotlinReceiverReview,
@@ -10811,6 +10818,53 @@ describe("references to members inherited through a child interface", () => {
 describe("references to a Kotlin base member called through a class with only secondary constructors", () => {
   it("includes every super call, complete, and excludes a same-named decoy base", async () => {
     await expectKotlinSecondaryConstructorSuperReferences();
+  });
+});
+
+describe("Python packaged source root references", () => {
+  it("collects calls through a re-export and a dotted import without claiming a nested project's call", async () => {
+    const root = await fsp.mkdtemp(path.join(os.tmpdir(), "cg-python-src-refs-"));
+    try {
+      await writeFixtureFiles(root, PYTHON_SRC_LAYOUT_FILES);
+      const index = await buildProjectIndex(root, { cache: "off" });
+      const refs = await findReferences(index, await requestAt(root, PYTHON_SRC_DECLARATION));
+      expect(refs.status).toBe("ok");
+      if (refs.status !== "ok") throw new Error("Missing references for the packaged declaration");
+      const sites = refs.references.map((ref) => siteOf(root, ref.file, ref.range));
+      for (const site of [PYTHON_SRC_USE, PYTHON_SRC_DIRECT]) {
+        const { column } = await requestAt(root, site);
+        expect(sites).toContain(`${site.file}:${site.line}:${column}`);
+      }
+      expect(sites).not.toContainEqual(expect.stringContaining(PYTHON_SRC_NESTED.file));
+      expect(refs.referenceCoverage.state).toBe("complete");
+    } finally {
+      await fsp.rm(root, { recursive: true, force: true });
+    }
+  });
+
+  it("keeps outside uses incomplete for both indexed candidates of a conflicting import", async () => {
+    const root = await fsp.mkdtemp(path.join(os.tmpdir(), "cg-python-src-conflicting-references-"));
+    try {
+      await writeFixtureFiles(root, {
+        ...PYTHON_SRC_LAYOUT_FILES,
+        "widget/__init__.py": "from .core import invoke as invoke\n",
+        "widget/core.py": "def invoke():\n    return 3\n",
+      });
+      const index = await buildProjectIndex(root, { cache: "off" });
+      for (const file of [PYTHON_SRC_DECLARATION.file, "widget/core.py"]) {
+        const result = await findReferences(index, await requestAt(root, { ...PYTHON_SRC_DECLARATION, file }));
+        expect(result.status).toBe("ok");
+        if (result.status !== "ok") throw new Error("Missing conflict candidate");
+        expect(result.referenceCoverage).toMatchObject({
+          state: "partial",
+          reasons: ["unresolved_import"],
+          affectedFiles: [expect.stringContaining("/tests/use.py")],
+        });
+        expect(result.references.map((ref) => siteOf(root, ref.file, ref.range))).not.toContain("tests/use.py:4:30");
+      }
+    } finally {
+      await fsp.rm(root, { recursive: true, force: true });
+    }
   });
 });
 

@@ -11,6 +11,11 @@ import {
   PYTHON_CONDITIONAL_CLOSURES,
 } from "../../helpers/python-conditional-closure-fixture.js";
 import { pythonReboundClosure } from "../../helpers/python-rebound-closure-fixture.js";
+import {
+  PYTHON_SRC_DECLARATION,
+  PYTHON_SRC_LAYOUT_FILES,
+  PYTHON_SRC_USE,
+} from "../../helpers/python-src-layout-fixture.js";
 
 const conditionalClosure = pythonConditionalClosure(PYTHON_CONDITIONAL_CLOSURES[0]!);
 const reboundClosure = pythonReboundClosure("wrapped", true);
@@ -26,6 +31,17 @@ export const pythonOmissions: readonly CallFormOmission[] = [
 ];
 
 export const pythonCells: MatrixCell[] = [
+  {
+    id: "python/packaged-source-root",
+    language: "python",
+    callForm: "qualified-call",
+    files: PYTHON_SRC_LAYOUT_FILES,
+    use: PYTHON_SRC_USE,
+    expected: PYTHON_SRC_DECLARATION,
+    decoy: { file: "elsewhere.py", line: 1, token: "invoke" },
+    decoyKind: "callable",
+    edge: { label: "calls", fromFile: "tests/use.py", fromName: "exercise" },
+  },
   {
     id: "python/keyword-argument-label",
     language: "python",

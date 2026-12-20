@@ -10,7 +10,7 @@ import { PYTHON_IDENTIFIER_SOURCE } from "../../util/identifiers.js";
 import { fileIdentityKey } from "../../util/paths.js";
 import { mapLimit } from "../../util/concurrency.js";
 import { resolveSpecifierTargets } from "../../util/resolution/specifier-targets.js";
-import { resolvePythonSubmoduleExact } from "../../util/resolution/python.js";
+import { resolvePackagedPythonChild, resolvePythonSubmoduleExact } from "../../util/resolution/python.js";
 import { utf8ByteOffsetToStringIndex } from "../../util/rust-test-modules.js";
 import { pythonTypeCheckingContext, startsPythonCompoundHeader } from "../../util/python-type-checking.js";
 import { buildScopeIndexFromSource } from "../scope.js";
@@ -31,13 +31,13 @@ async function resolvePythonImportTarget(
   projectRoot: string,
   fromFile: string,
   moduleSpec: string,
-): Promise<ResolvedImportTarget> {
-  const targets = await resolveSpecifierTargets(fromFile, moduleSpec, "python", {
-    projectRoot,
-  });
-  const resolvedFile = targets.files[0];
-  if (targets.files.length === 1 && resolvedFile) return resolvedFile;
-  return { external: targets.externalName };
+): Promise<{ resolved: ResolvedImportTarget; pythonAmbiguousFiles?: string[]; pythonPackaged?: true }> {
+  const targets = await resolveSpecifierTargets(fromFile, moduleSpec, "python", { projectRoot });
+  return {
+    resolved: targets.files[0] ?? { external: targets.externalName },
+    ...(targets.pythonAmbiguousFiles ? { pythonAmbiguousFiles: targets.pythonAmbiguousFiles } : {}),
+    ...(targets.pythonPackaged ? { pythonPackaged: true } : {}),
+  };
 }
 
 async function pushStarImport(
@@ -47,11 +47,16 @@ async function pushStarImport(
   typeOnly: boolean,
   statementStartIndex?: number,
 ): Promise<void> {
-  const resolved = await resolvePythonImportTarget(context.projectRoot, context.file, moduleSpec);
+  const { resolved, pythonAmbiguousFiles } = await resolvePythonImportTarget(
+    context.projectRoot,
+    context.file,
+    moduleSpec,
+  );
   context.pushBinding({
     kind: "star",
     from: moduleSpec,
     resolved,
+    ...(pythonAmbiguousFiles ? { pythonAmbiguousFiles } : {}),
     mechanism: "python",
     moduleLevel,
     ...(statementStartIndex !== undefined ? { pythonStatementStartIndex: statementStartIndex } : {}),
@@ -174,7 +179,7 @@ async function pythonPackageMayBindAttribute(
   for (const statement of initializer.imports) {
     if (localDefinition !== undefined && statement.startIndex < localDefinition) continue;
     if (statement.kind === "from") {
-      const target = await resolvePythonImportTarget(context.projectRoot, resolved, statement.specifier);
+      const { resolved: target } = await resolvePythonImportTarget(context.projectRoot, resolved, statement.specifier);
       const targetKey = typeof target === "string" ? fileIdentityKey(target) : undefined;
       const loadsSubmodule = targetKey === submoduleKey;
       if (loadsSubmodule) attribute = false;
@@ -186,7 +191,7 @@ async function pythonPackageMayBindAttribute(
     }
     for (const { name: dotted, local } of statement.items) {
       if (!dotted) continue;
-      const target = await resolvePythonImportTarget(context.projectRoot, resolved, dotted);
+      const { resolved: target } = await resolvePythonImportTarget(context.projectRoot, resolved, dotted);
       if (typeof target === "string" && fileIdentityKey(target) === submoduleKey) attribute = false;
       else if (local === imported) attribute = true;
     }
@@ -250,7 +255,7 @@ export async function pythonPackageInitializerReaders(
   }
   const resolvesToInitializer = await mapLimit(submoduleImporters, concurrency, async ({ file, specifiers }) => {
     for (const specifier of specifiers) {
-      const target = await resolvePythonImportTarget(projectRoot, file, specifier);
+      const { resolved: target } = await resolvePythonImportTarget(projectRoot, file, specifier);
       if (typeof target === "string" && initializers.has(fileIdentityKey(target))) return true;
     }
     return false;
@@ -270,8 +275,17 @@ async function pushNamedImport(
   explicitAlias: boolean,
   typeOnly: boolean,
 ): Promise<void> {
-  const resolved = await resolvePythonImportTarget(context.projectRoot, context.file, moduleSpec);
-  const submodule = resolvePythonSubmoduleExact(resolved, imported);
+  const { resolved, pythonPackaged, pythonAmbiguousFiles } = await resolvePythonImportTarget(
+    context.projectRoot,
+    context.file,
+    moduleSpec,
+  );
+  let submodule: string | undefined;
+  if (typeof resolved === "string") {
+    submodule = pythonPackaged
+      ? await resolvePackagedPythonChild(context.projectRoot, resolved, imported)
+      : resolvePythonSubmoduleExact(resolved, imported);
+  }
   if (submodule && !(await pythonPackageMayBindAttribute(context, resolved, imported, submodule))) {
     context.pushBinding({
       kind: "namespace",
@@ -293,6 +307,8 @@ async function pushNamedImport(
     from: moduleSpec,
     ...(explicitAlias ? { explicitAlias: true } : {}),
     resolved,
+    ...(pythonPackaged ? { pythonPackaged } : {}),
+    ...(pythonAmbiguousFiles ? { pythonAmbiguousFiles } : {}),
     mechanism: "python",
     moduleLevel,
     ...(typeOnly ? { typeOnly: true } : {}),
@@ -307,7 +323,7 @@ async function pushDefaultImport(
   explicitAlias: boolean,
   typeOnly: boolean,
 ): Promise<void> {
-  const resolved = await resolvePythonImportTarget(context.projectRoot, context.file, dotted);
+  const { resolved, pythonAmbiguousFiles } = await resolvePythonImportTarget(context.projectRoot, context.file, dotted);
   context.pushBinding({
     kind: "namespace",
     localNS: local,
@@ -315,6 +331,7 @@ async function pushDefaultImport(
     ...(explicitAlias ? { explicitAlias: true } : {}),
     resolved,
     mechanism: "python",
+    ...(pythonAmbiguousFiles ? { pythonAmbiguousFiles } : {}),
     moduleLevel,
     ...(typeOnly ? { typeOnly: true } : {}),
   });

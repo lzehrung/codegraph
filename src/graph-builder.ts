@@ -2,6 +2,8 @@ import { isUnsupportedParserInputError } from "./languages/file-prep.js";
 import type { Edge, Graph } from "./types.js";
 import { loadWorkspaceConfig } from "./util/workspace.js";
 import { fileIdentityKey, normalizePath, normalizeResolutionHints } from "./util/paths.js";
+import { currentProbeCache, runWithProbeCache } from "./util/fs-probe-cache.js";
+import { setPythonResolutionFiles } from "./util/resolution/python.js";
 import { mapLimit } from "./util/concurrency.js";
 import { appendToArrayMap, pushAll } from "./util/collections.js";
 import { logWithLevel } from "./logging.js";
@@ -83,9 +85,11 @@ export async function collectGraph(
     angularJsModules?: Iterable<Pick<ModuleIndex, "file" | "angularJsFacts">>;
   },
 ): Promise<Graph> {
+  if (!currentProbeCache()) return runWithProbeCache(() => collectGraph(projectRoot, files, opts));
   assertNativeRequiredAvailable();
   const normalizedFiles = files.map(normalizePath);
-  const normalizedAllFiles = (opts?.allFiles ?? files).map(normalizePath);
+  const normalizedAllFiles = opts?.allFiles ? opts.allFiles.map(normalizePath) : normalizedFiles;
+  setPythonResolutionFiles(normalizedAllFiles);
   const isSqlFile = (file: string): boolean => isSqlFilePath(file, opts?.languageExtensions);
   const hasExplicitReplace = !!opts?.replaceFiles;
   const requestedReplaceSet = hasExplicitReplace

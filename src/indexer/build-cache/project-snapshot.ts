@@ -444,6 +444,7 @@ function transformModule(
     imports: module.imports.map((binding) => ({
       ...binding,
       ...(typeof binding.resolved === "string" ? { resolved: mapPath(binding.resolved) } : {}),
+      ...(binding.pythonAmbiguousFiles ? { pythonAmbiguousFiles: binding.pythonAmbiguousFiles.map(mapPath) } : {}),
       ...(binding.kind === "star" && binding.jvmPackageFiles
         ? { jvmPackageFiles: binding.jvmPackageFiles.map(mapPath) }
         : {}),
@@ -1782,6 +1783,9 @@ function isImportBinding(value: unknown): value is ImportBinding {
   if (
     typeof binding.from !== "string" ||
     !isResolvedImportTarget(binding.resolved) ||
+    (binding.pythonAmbiguousFiles !== undefined &&
+      (!Array.isArray(binding.pythonAmbiguousFiles) ||
+        !binding.pythonAmbiguousFiles.every((file) => typeof file === "string"))) ||
     !isOptionalBoolean(binding.typeOnly) ||
     (binding.csharpGlobal !== undefined && !isCsharpProjectUsing(binding.csharpGlobal)) ||
     !isImportMechanism(binding.mechanism) ||
@@ -1809,6 +1813,7 @@ function isImportBinding(value: unknown): value is ImportBinding {
       isOptionalBoolean(binding.explicitAlias) &&
       isOptionalRange(binding.importedRange) &&
       isOptionalRange(binding.localRange) &&
+      (binding.pythonPackaged === undefined || binding.pythonPackaged === true) &&
       (binding.jvmTypeOwnerStartIndex === undefined || typeof binding.jvmTypeOwnerStartIndex === "number") &&
       (binding.jvmStaticWildcardName === undefined || typeof binding.jvmStaticWildcardName === "string") &&
       isOptionalBoolean(binding.jvmSamePackage) &&

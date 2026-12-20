@@ -2,7 +2,7 @@ import { lookupJvmImport, resolveJvmPackageImportPaths } from "./jvm.js";
 import { resolveGoImportPath } from "./go.js";
 import { resolvePhpImportPath } from "./php.js";
 import { resolveRustImportPath, rustMemberImportEdgeRaw } from "./rust.js";
-import { resolvePythonModule } from "./python.js";
+import { resolvePythonModuleDetails } from "./python.js";
 import { resolveTerraformModuleSourcePaths } from "./terraform.js";
 import type { ImportSpecifierOptions, SpecifierTargetPolicy } from "./language-policy-types.js";
 
@@ -98,8 +98,14 @@ export const PYTHON_SPECIFIER_POLICY: SpecifierTargetPolicy = {
     const match = specifier.match(/^(\.+)(.*)$/);
     const relDots = match ? (match[1] ?? "").length : 0;
     const moduleName = match ? match[2] || null : specifier;
-    const resolved = await resolvePythonModule(metadata.projectRoot, file, moduleName, relDots);
-    return { files: typeof resolved === "string" ? [resolved] : [], externalName: specifier };
+    const resolved = await resolvePythonModuleDetails(metadata.projectRoot, file, moduleName, relDots);
+    if (typeof resolved === "string") return { files: [resolved], externalName: specifier };
+    if ("file" in resolved) return { files: [resolved.file], externalName: specifier, pythonPackaged: true };
+    return {
+      files: [],
+      externalName: specifier,
+      ...(resolved.candidates ? { pythonAmbiguousFiles: resolved.candidates } : {}),
+    };
   },
 };
 

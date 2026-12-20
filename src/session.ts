@@ -29,6 +29,7 @@ import { getSessionPreset, mergePreset, type PresetName } from "./presets.js";
 import { hasDiscoveryOptions, loadCodegraphConfig, mergeDiscoveryOptions, mergeGraphOptions } from "./config.js";
 import { isOutsideRelativePath, normalizePath, resolveFilePathWithinRoot } from "./util/paths.js";
 import { listProjectFiles } from "./util/project-files.js";
+import { readPythonRootManifest } from "./util/resolution/python-source-layout.js";
 
 export type SessionOptions = {
   /** Project root directory */
@@ -414,22 +415,18 @@ export class CodeReviewSession implements ICodeReviewSession {
     this.lastRefreshReason = reason;
   }
 
+  private configurationChanged(): boolean {
+    return (
+      this.statSignature(this.configFilePath()) !== this.configSignature ||
+      readPythonRootManifest(this.root)?.digest !== this.index?.pythonPackagingDigest
+    );
+  }
+
   private refreshNeededFromTrackedFiles(): SessionStaleReason | undefined {
-    if (!this.trackedFileSignatures.size) {
-      const configSignature = this.statSignature(this.configFilePath());
-      if (configSignature !== this.configSignature) {
-        return "config_changed";
-      }
-      return undefined;
-    }
     for (const [file, signature] of this.trackedFileSignatures) {
       if (this.statSignature(file) !== signature) {
         return "tracked_files_changed";
       }
-    }
-    const configSignature = this.statSignature(this.configFilePath());
-    if (configSignature !== this.configSignature) {
-      return "config_changed";
     }
     return undefined;
   }
@@ -449,8 +446,7 @@ export class CodeReviewSession implements ICodeReviewSession {
     if (!options.force && now - this.lastPassiveStaleCheckAt < CodeReviewSession.STALE_CHECK_INTERVAL_MS) return;
     this.lastPassiveStaleCheckAt = now;
 
-    const configSignature = this.statSignature(this.configFilePath());
-    if (configSignature !== this.configSignature) {
+    if (this.configurationChanged()) {
       this.staleReason = "config_changed";
       this.forceFullRefreshOnNextStaleCheck = false;
       return;
@@ -494,19 +490,18 @@ export class CodeReviewSession implements ICodeReviewSession {
       }
     }
 
-    if (!navigationProjectDriftDue && !impactProjectDriftDue) return;
     if (navigationProjectDriftDue) {
       this.lastStaleCheckAt = now;
     }
     if (impactProjectDriftDue) {
       this.lastImpactProjectDriftCheckAt = now;
     }
-    const configSignature = this.statSignature(this.configFilePath());
-    if (configSignature !== this.configSignature) {
+    if (this.configurationChanged()) {
       this.staleReason = "config_changed";
       this.forceFullRefreshOnNextStaleCheck = false;
       return;
     }
+    if (!navigationProjectDriftDue && !impactProjectDriftDue) return;
     const projectFilesChanged = this.projectDirectoriesChanged();
     this.staleReason = projectFilesChanged ? "tracked_files_changed" : undefined;
     this.forceFullRefreshOnNextStaleCheck = projectFilesChanged;

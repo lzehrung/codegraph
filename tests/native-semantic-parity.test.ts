@@ -85,7 +85,7 @@ import {
   PYTHON_PLAIN_DECLARATION_CASES,
   PYTHON_PLAIN_DECLARATION_SOURCES,
 } from "./helpers/python-plain-declaration-fixture.js";
-import { coldSnapshot, probeAnswers, snapshotOf, type ProbeSites } from "./helpers/warm-builds.js";
+import { coldSnapshot, detailedEdges, probeAnswers, snapshotOf, type ProbeSites } from "./helpers/warm-builds.js";
 import {
   EARLY_CALLS,
   expectPythonForwardClosure,
@@ -144,6 +144,11 @@ import {
 } from "./helpers/inherited-method-rename-fixture.js";
 import { QUALIFIED_BASE_FIXTURES, expectQualifiedBases } from "./helpers/qualified-base-fixture.js";
 import { PYTHON_DOTTED_IMPORT_FILES, expectPythonDottedImports } from "./helpers/python-dotted-import-fixture.js";
+import {
+  PYTHON_SRC_CHILD_BOUNDARY,
+  PYTHON_SRC_CHILD_FILES,
+  PYTHON_SRC_LAYOUT_FILES,
+} from "./helpers/python-src-layout-fixture.js";
 import {
   KOTLIN_SECONDARY_CONSTRUCTOR_FILES,
   expectKotlinSecondaryConstructorHierarchy,
@@ -5346,6 +5351,41 @@ nativeDescribe("native semantic coverage", () => {
       }
     });
   });
+
+  it("gives only the packaged declaration the native call edges for source-root imports", async () => {
+    const root = await fsp.mkdtemp(path.join(os.tmpdir(), "cg-native-python-src-layout-"));
+    tempDirs.push(root);
+    await writeFixtureFiles(root, PYTHON_SRC_LAYOUT_FILES);
+    const index = await buildProjectIndex(root, { cache: "off" });
+    const graph = await buildSymbolGraphDetailed(index);
+    expect(detailedEdges(root, graph, "calls")).toEqual([
+      "tests/use.py:exercise -> src/widget/core.py:invoke @tests/use.py:4:12",
+      "tests/use.py:exercise -> src/widget/core.py:invoke @tests/use.py:4:30",
+    ]);
+  });
+
+  it.each([false, true])(
+    "uses the regular packaged child for native calls unless it owns a project (%s)",
+    async (nested) => {
+      const root = await fsp.mkdtemp(path.join(os.tmpdir(), "cg-native-python-src-child-"));
+      tempDirs.push(root);
+      await writeFixtureFiles(
+        root,
+        nested ? { ...PYTHON_SRC_CHILD_FILES, ...PYTHON_SRC_CHILD_BOUNDARY } : PYTHON_SRC_CHILD_FILES,
+      );
+      const index = await buildProjectIndex(root, { cache: "off" });
+      const graph = await buildSymbolGraphDetailed(index);
+      const calls = detailedEdges(root, graph, "calls").filter((edge) => edge.startsWith("tests/feature.py:"));
+      expect(calls).toEqual(
+        nested
+          ? []
+          : [
+              "tests/feature.py:direct -> src/widget/feature/__init__.py:invoke @tests/feature.py:4:12",
+              "tests/feature.py:through_package -> src/widget/feature/__init__.py:invoke @tests/feature.py:6:12",
+            ],
+      );
+    },
+  );
 
   it("keeps Python dotted import packages identical across a native disk-cache reload", async () => {
     const root = await fsp.mkdtemp(path.join(os.tmpdir(), "cg-native-python-dotted-import-"));

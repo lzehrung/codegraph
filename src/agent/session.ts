@@ -52,6 +52,11 @@ import {
 import { prepareDuplicateAnalysis, type DuplicatePreparedAnalysis } from "../duplicates.js";
 import { isMissingPathError } from "../util/errors.js";
 import type { ConfigFileSignature } from "../util/resolution/tsconfig.js";
+import {
+  PYTHON_LEGACY_SETUP,
+  PYTHON_MANIFEST,
+  readPythonRootManifest,
+} from "../util/resolution/python-source-layout.js";
 
 export type AgentProjectSnapshot = {
   root: string;
@@ -609,6 +614,9 @@ export async function withRequestSession<T>(
   }
 }
 export function createAgentSession(options: AgentSessionOptions): AgentSession {
+  const pythonManifestFile = normalizePath(path.resolve(options.root, PYTHON_MANIFEST));
+  const pythonManifestKey = fileIdentityKey(pythonManifestFile);
+  const pythonInputFiles = [pythonManifestFile, ...PYTHON_LEGACY_SETUP.map((name) => path.join(options.root, name))];
   let cachedFilePlan: Promise<AgentSessionFilePlan> | undefined;
   let cachedFiles: Promise<string[]> | undefined;
   let cachedBase: Promise<AgentProjectBaseSnapshot> | undefined;
@@ -1069,6 +1077,9 @@ export function createAgentSession(options: AgentSessionOptions): AgentSession {
       if (!(await configInputsUnchanged(unwatched))) return false;
       if (vouchingSuspensions || pendingEventChecks.size || !watchVouches(watch)) return false;
     }
+    if (cachedBaseIndex && pythonInputFiles.some((file) => !watch.reportsChangesTo(file))) {
+      if (readPythonRootManifest(options.root)?.digest !== cachedBaseIndex.pythonPackagingDigest) return false;
+    }
     vouchedAnswers += 1;
     return true;
   };
@@ -1089,7 +1100,8 @@ export function createAgentSession(options: AgentSessionOptions): AgentSession {
     const resolvedFile = normalizePath(path.resolve(file));
     const recorded = signatures.get(resolvedFile);
     if (!recorded) return false;
-    if (cachedConfigurationInputs?.has(fileIdentityKey(resolvedFile))) return false;
+    const key = fileIdentityKey(resolvedFile);
+    if (key === pythonManifestKey || cachedConfigurationInputs?.has(key)) return false;
     const check: Promise<void> = (async () => {
       const unchanged = await fileKeepsSignature(resolvedFile, recorded);
       // A rebuild replaced the signatures while the stat ran: the comparison no longer speaks for the snapshot.
@@ -1132,6 +1144,7 @@ export function createAgentSession(options: AgentSessionOptions): AgentSession {
       const signatures = cachedFileSignatures;
       if (!signatures) return { state: "fresh" };
       const configInputs = cachedConfigInputSignatures;
+      const indexedPython = cachedBaseIndex;
       // File-only sessions have no indexed configuration baseline. Poll their source signatures without rehashing
       // ignore rules; an index load or update validates the full discovery configuration.
       const indexedConfiguration = cachedConfigurationIdentity;
@@ -1157,6 +1170,12 @@ export function createAgentSession(options: AgentSessionOptions): AgentSession {
         collectAgentFileSignatures(currentFilePlan.files),
         changedConfigInputs(configInputs),
       ]);
+      if (indexedPython) {
+        const current = readPythonRootManifest(options.root);
+        if (current?.digest !== indexedPython.pythonPackagingDigest) {
+          configChanges.push({ file: pythonManifestFile, bytes: current?.size ?? 0 });
+        }
+      }
       // `invalidate` dropped that baseline, or a rebuild replaced it, while the files were read. The stats may predate
       // the replacement and report it as changed. This scan then changes nothing: it neither invalidates the newer
       // snapshot nor caches, and what its caller loads next was built after the scan began.
