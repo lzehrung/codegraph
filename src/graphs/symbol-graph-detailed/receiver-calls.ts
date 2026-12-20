@@ -1783,6 +1783,7 @@ export function emitReceiverCallEdges(
   phpAbstractTraitMembers?: ReadonlySet<string>,
   phpAdaptedTraitMembers?: ReadonlyMap<string, ReadonlySet<string>>,
   phpUnprovenTraitOwners?: ReadonlySet<string>,
+  allowsPromotion?: (ownerId: string) => boolean,
 ): SymbolGraph["edges"][number][] {
   if (!candidates.length) return [];
 
@@ -1971,7 +1972,9 @@ export function emitReceiverCallEdges(
       lookup.status === "unique" ? "resolved" : lookup.status;
     if (lookup.status === "unique") {
       const memberId = canonicalMemberId(lookup.member, nodeAliases);
-      if (acceptsCallTarget && !acceptsCallTarget(memberId, candidate)) {
+      const promotionUnproven =
+        allowsPromotion && ownerByMember.get(lookup.member) !== owner && !allowsPromotion(owner);
+      if (promotionUnproven || (acceptsCallTarget && !acceptsCallTarget(memberId, candidate))) {
         receiverDisposition = "ambiguous";
         if (existingTargets.size) rejectedCallSites.add(siteKey);
       } else {

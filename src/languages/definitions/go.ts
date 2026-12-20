@@ -3,7 +3,9 @@ import { registerLanguage } from "../registry.js";
 import { classifyByParentType, isNameFieldOnParent, matchesParentTypePairs, nodeTypeIn } from "./shared.js";
 
 const METHOD_DECLARATIONS = ["method_declaration", "method_elem"];
-const NAMED_DECLARATIONS = ["function_declaration", "type_spec", ...METHOD_DECLARATIONS];
+const NAMED_DECLARATIONS = ["function_declaration", "type_spec", "type_alias", ...METHOD_DECLARATIONS];
+// Forwarding aliases can be build-tag alternatives to nominal types. Do not add unproven owners to package lookup.
+const COLLECTION_ALIAS_NAME = "(type_alias name: (type_identifier) @name type: [(array_type) (slice_type) (map_type)])";
 
 function isFieldDeclarationName(node: SyntaxNodeLike): boolean {
   return node.type === "field_identifier" && node.parent?.type === "field_declaration";
@@ -54,7 +56,7 @@ export const GO_DEF: LanguageDefinition = {
     exports: `
       (function_declaration name: (identifier) @name)
       (method_declaration name: (field_identifier) @name)
-      (source_file (type_declaration (type_spec name: (type_identifier) @name)))
+      (source_file (type_declaration [(type_spec name: (type_identifier) @name) ${COLLECTION_ALIAS_NAME}]))
       (source_file (const_declaration (const_spec (identifier) @name)))
       (source_file (var_declaration (var_spec (identifier) @name)))
     `,
@@ -63,6 +65,7 @@ export const GO_DEF: LanguageDefinition = {
       (method_declaration name: (field_identifier) @name)
       (method_elem name: (field_identifier) @name)
       (type_spec name: (type_identifier) @name)
+      ${COLLECTION_ALIAS_NAME}
       (parameter_declaration name: (identifier) @name)
       (variadic_parameter_declaration name: (identifier) @name)
       (type_parameter_declaration name: (identifier) @name)
@@ -92,6 +95,7 @@ export const GO_DEF: LanguageDefinition = {
     method_declaration: "function",
     method_elem: "function",
     type_spec: { kind: "type", nameField: "name" },
+    type_alias: { kind: "type", nameField: "name" },
     type_parameter_declaration: "type",
   }),
   createsFunctionScope: nodeTypeIn(["function_declaration", "func_literal", ...METHOD_DECLARATIONS]),

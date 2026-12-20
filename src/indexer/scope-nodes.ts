@@ -59,6 +59,7 @@ import { isCppTemplateArgumentName } from "./scope-binding-policies/cpp-binding.
 import { csharpQualifiedScopeBinding, wrongCsharpTypeArity } from "./scope-binding-policies/csharp-binding.js";
 import {
   goFieldBindingHiddenAt,
+  goPotentialLiteralFieldKey,
   goParameterBindingVisibleAt,
   goSelectorNeedsImportProof,
 } from "./scope-binding-policies/go-binding.js";
@@ -801,8 +802,8 @@ export const SCOPE_NODE_ROWS: Record<string, ScopeNodeRow> = {
     ]),
     patternBindingVisibleAt: goParameterBindingVisibleAt,
     functionNameTypes: new Set(["function_declaration", "method_declaration", "method_elem", "func_literal"]),
-    typeNameTypes: new Set(["type_spec"]),
-    typeScopeTypes: new Set(["type_spec"]),
+    typeNameTypes: new Set(["type_spec", "type_alias"]),
+    typeScopeTypes: new Set(["type_spec", "type_alias"]),
     typeParameterTypes: new Set(["type_parameter_declaration"]),
     typeParameterListField: "type_parameters",
     receiverTypeParameterNames: goReceiverNameNodes,
@@ -819,7 +820,7 @@ export const SCOPE_NODE_ROWS: Record<string, ScopeNodeRow> = {
     // A bare result is a direct type_identifier child of the function, so it must still be walked.
     childSkipNameTypes: new Set(["identifier"]),
     referenceNeedsVerification: (node, _errors, imports, normalizeIdentifier) =>
-      goSelectorNeedsImportProof(node, imports, normalizeIdentifier),
+      goPotentialLiteralFieldKey(node) || goSelectorNeedsImportProof(node, imports, normalizeIdentifier),
     namespaceHidesBinding: (_row, binding, use) => goFieldBindingHiddenAt(binding, use),
     wholeScopeKinds: WHOLE_FILE_SCOPE,
   },

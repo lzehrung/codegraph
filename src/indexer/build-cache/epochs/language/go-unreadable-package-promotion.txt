@@ -1,0 +1,1 @@
+Share unreadable Go receiver-package checks with detailed call edges.

@@ -43,6 +43,7 @@ import { pythonConditionalClosure, PYTHON_CONDITIONAL_CLOSURES } from "./helpers
 import { pythonReboundClosure } from "./helpers/python-rebound-closure-fixture.js";
 import { describe, it, expect, vi } from "vitest";
 import { GO_INTERFACE_METHOD_SOURCES, expectGoInterfaceMethodGoto } from "./helpers/go-interface-method-fixture.js";
+import { GO_PROMOTED_CALL, GO_PROMOTION_UNREADABLE_SOURCES } from "./helpers/go-promotion-readability-fixture.js";
 import {
   CSHARP_BINDER_SOURCES,
   CSHARP_COLOR_COLOR_SOURCES,
@@ -83,6 +84,7 @@ import {
 import { headerCallableFixture } from "./helpers/header-callable-fixture.js";
 import { GO_PACKAGE_QUALIFIER_SOURCES, expectGoPackageQualifierGoto } from "./helpers/go-package-qualifier-fixture.js";
 import { GO_TYPE_REFERENCE_SOURCES, expectGoResultTypeGoto } from "./helpers/go-type-reference-fixture.js";
+import { GO_LITERAL_KEY_SOURCES, expectGoLiteralKeyGoto } from "./helpers/go-literal-key-fixture.js";
 import { cFamilyHeaders, elaboratedTagFixture } from "./helpers/c-family-elaborated-tags.js";
 import {
   CSHARP_BATCH5_SOURCES,
@@ -2203,6 +2205,12 @@ describe("Go to Definition", () => {
       );
     });
 
+    it("navigates explicit and elided Go composite literal keys to the named type's fields", async () => {
+      await withBatch3Fixture("cg-go-key-goto-", GO_LITERAL_KEY_SOURCES, (fixture) =>
+        eachIndexMode(fixture, (index) => expectGoLiteralKeyGoto(fixture, index)),
+      );
+    });
+
     it("should find definition of imported function", async () => {
       const index = await createTestIndex("go");
       const samplePath = path.resolve(process.cwd(), "tests", "samples", "go");
@@ -2210,6 +2218,12 @@ describe("Go to Definition", () => {
       const utilsFile = path.join(samplePath, "utils.go").replace(/\\/g, "/");
 
       await testGoToDefinition(index, mainFile, 9, 9, utilsFile, 5);
+    });
+
+    it("does not navigate to a Go promoted method beside an unreadable peer", async () => {
+      await withBatch3Fixture("cg-go-promotion-goto-", GO_PROMOTION_UNREADABLE_SOURCES, (fixture) =>
+        eachIndexMode(fixture, (index) => expectGoto(fixture, index, GO_PROMOTED_CALL, "not_found")),
+      );
     });
 
     it("should find definition of imported struct type", async () => {

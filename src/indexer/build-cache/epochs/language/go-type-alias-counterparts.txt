@@ -1,0 +1,1 @@
+Recognize same-package Go type alias counterparts without treating them as references.

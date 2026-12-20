@@ -36,6 +36,7 @@ import {
   expectGoResultTypeReferences,
   expectGoResultTypeRenameAndGraph,
 } from "./helpers/go-type-reference-fixture.js";
+import { expectGoLiteralKeyCacheTransitions } from "./helpers/go-literal-key-fixture.js";
 import {
   GO_INTERFACE_METHOD_SOURCES,
   expectGoInterfaceMethodCacheTransitions,
@@ -43,6 +44,7 @@ import {
   expectGoInterfaceMethodReferences,
   expectGoInterfaceMethodRenameAndGraph,
 } from "./helpers/go-interface-method-fixture.js";
+import { expectGoPromotionReadabilityTransitions } from "./helpers/go-promotion-readability-fixture.js";
 import { cFamilyHeaders, elaboratedTagFixture } from "./helpers/c-family-elaborated-tags.js";
 import {
   CSHARP_BATCH5_SOURCES,
@@ -1169,6 +1171,13 @@ nativeDescribe("native semantic coverage", () => {
     );
   });
 
+  it.each(["memory", "disk"] as const)(
+    "does not guess native Go promoted calls across %s cache edits",
+    async (cache) => {
+      await expectGoPromotionReadabilityTransitions(cache);
+    },
+  );
+
   it("keeps native Go import qualifier answers independent of local decoys", async () => {
     await withBatch3Fixture("cg-native-go-qualifier-", GO_PACKAGE_QUALIFIER_SOURCES, (fixture) =>
       eachIndexMode(fixture, async (index) => {
@@ -1177,6 +1186,10 @@ nativeDescribe("native semantic coverage", () => {
         await expectGoPackageQualifierRenameAndGraph(fixture, index);
       }),
     );
+  });
+
+  it.each(["memory", "disk"] as const)("retargets native Go literal keys across %s cache edits", async (cache) => {
+    await expectGoLiteralKeyCacheTransitions(cache);
   });
 
   it("keeps Rust namespace collisions consistent through native consumers and disk reloads", async () => {

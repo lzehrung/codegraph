@@ -26,7 +26,7 @@ func (c Counter) whisper() int {
 }
 
 func useInsidePackage() int {
-	value := Counter{Label: "n"}
+	value := Counter{Label: "n"} // @ref Label @goto Label
 	ptr := &Counter{}
 	outer := Outer{Inner: Inner{Name: "p"}}
 	total := ptr.Pointer()

@@ -1,0 +1,1 @@
+Keep Go type references partial when a package alias can name a build alternative.

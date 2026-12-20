@@ -939,6 +939,18 @@ export async function collectVerifiedNamedNodeReferences(
     sameDef(definition, expectedDef, index.languageExtensions) ||
     equivalentDefinitions.some((equivalent) => sameDef(definition, equivalent, index.languageExtensions));
   const candidateFileKey = fileIdentityKey(fileId);
+  const isLexicalReference = (node: SyntaxNodeLike): boolean => {
+    if (candidateFileKey !== fileIdentityKey(expectedDef.file)) return false;
+    const module = index.byFile.get(candidateFileKey);
+    if (!module) return false;
+    const binding = findClosestScopeBinding(
+      getCachedScope(index, fileId, module, parsed),
+      sliceText(node, parsed.source),
+      node,
+      parsed.sup,
+    );
+    return binding?.def?.start.index === expectedNameNode.startIndex;
+  };
   const candidateModule = scopedTypePath || cppCallableOwner ? index.byFile.get(candidateFileKey) : undefined;
   const scopedTypeModule = scopedTypePath ? candidateModule : undefined;
   const scopedTypeName = scopedTypeModule ? parsed.sup.normalizeIdentifier(symbolName) : undefined;
@@ -1077,7 +1089,6 @@ export async function collectVerifiedNamedNodeReferences(
     );
     return uncertaintyRelevant;
   };
-  const unprovenReferenceSyntax = policy.syntaxOnlyReceiverReferences?.(expectedNameNode)?.unprovenUse;
   let complete = true;
   let unresolved = false;
   for (const { range, node } of matched) {
@@ -1087,6 +1098,13 @@ export async function collectVerifiedNamedNodeReferences(
     }
     if (isEquivalentDeclarationRange(range)) {
       pushVerified({ range });
+      continue;
+    }
+    if (
+      onReceiverProofUnavailable &&
+      policy.unprovenDeclarationCounterpart?.(index, fileId, node, expectedDef, expectedNameNode)
+    ) {
+      onReceiverProofUnavailable(fileId);
       continue;
     }
     if (skipsFunctionPointerFields) {
@@ -1160,10 +1178,6 @@ export async function collectVerifiedNamedNodeReferences(
         continue;
       }
     }
-    if (unprovenReferenceSyntax?.(node)) {
-      unresolved = true;
-      onReceiverProofUnavailable?.(fileId);
-    }
     // A qualified constant read resolves at its last segment, the name PHP's namespace order decides.
     const probe = (probesQualifiedConstants ? phpQualifiedConstantProbe(node) : null) ?? range.start;
     const resolved = await resolveDefinition({ file: fileId, line: probe.line, column: probe.column }, parsed);
@@ -1209,7 +1223,12 @@ export async function collectVerifiedNamedNodeReferences(
     if (resolved.reason === CSHARP_NAMESPACE_NAME_REASON || resolved.reason === EXTERNAL_PACKAGE_SELECTOR_REASON) {
       continue;
     }
-    if (policy.unprovenReferenceCandidate && !policy.unprovenReferenceCandidate(node, expectedNameNode)) continue;
+    if (
+      policy.unprovenReferenceCandidate &&
+      !policy.unprovenReferenceCandidate(node, expectedNameNode, isLexicalReference)
+    ) {
+      continue;
+    }
     if (!useBoundByOtherImport?.(index, fileId, expectedDef, resolved.reason)) unresolved = true;
     let recoveredByLanguageFallback = false;
     if (phpCanonicalNames && expectedDef.isMember) {

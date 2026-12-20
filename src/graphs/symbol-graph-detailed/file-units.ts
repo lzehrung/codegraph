@@ -186,7 +186,7 @@ export class DetailedGraphAssembly {
   generatedMemberIds: Set<string> | undefined;
   replacedByGeneratedMemberIds: Set<string> | undefined;
   readonly pythonMemberAccessResolvers = new Map<string, PythonMemberAccessResolver>();
-  skippedSyntaxTreeFiles = 0;
+  skippedSyntaxTreeFiles?: Set<string>;
 
   constructor(
     private readonly maxEdges: number,
@@ -320,7 +320,7 @@ export class DetailedGraphAssembly {
     if (unit.pythonMemberAccessResolver) {
       this.pythonMemberAccessResolvers.set(unit.fileKey, unit.pythonMemberAccessResolver);
     }
-    if (unit.skippedSyntaxTree) this.skippedSyntaxTreeFiles += 1;
+    if (unit.skippedSyntaxTree) (this.skippedSyntaxTreeFiles ??= new Set()).add(unit.fileKey);
     if (unit.failure) {
       logWithLevel(
         this.logLevel,

@@ -23,9 +23,15 @@ import {
 } from "./helpers/go-package-qualifier-fixture.js";
 import { GO_TYPE_REFERENCE_SOURCES, expectGoResultTypeReferences } from "./helpers/go-type-reference-fixture.js";
 import {
+  GO_LITERAL_KEY_SOURCES,
+  expectGoLiteralKeyReferences,
+  expectUnprovenGoLiteralKeys,
+} from "./helpers/go-literal-key-fixture.js";
+import {
   GO_INTERFACE_METHOD_SOURCES,
   expectGoInterfaceMethodReferences,
 } from "./helpers/go-interface-method-fixture.js";
+import { GO_PROMOTED_METHOD, GO_PROMOTION_UNREADABLE_SOURCES } from "./helpers/go-promotion-readability-fixture.js";
 import {
   expectKeywordArgumentReferences,
   KEYWORD_ARGUMENT_FIXTURES,
@@ -77,7 +83,6 @@ import { findRenameReferences, findUsageReferences } from "../src/indexer/naviga
 import { memberLookupDeps } from "../src/indexer/navigation-goto.js";
 import {
   buildProjectIndex,
-  buildProjectIndexIncremental,
   findReferences,
   goToDefinition,
   symbolId,
@@ -4135,6 +4140,14 @@ describe("Find References", () => {
   });
 
   describe("Go", () => {
+    it("leaves Go promoted references partial beside an unreadable peer", async () => {
+      await withBatch3Fixture("cg-go-promotion-refs-", GO_PROMOTION_UNREADABLE_SOURCES, (fixture) =>
+        eachIndexMode(fixture, (index) =>
+          expectReferences(fixture, index, GO_PROMOTED_METHOD, [GO_PROMOTED_METHOD], "partial"),
+        ),
+      );
+    });
+
     it("keeps Go interface method declarations out of concrete method references", async () => {
       await withBatch3Fixture("cg-go-interface-refs-", GO_INTERFACE_METHOD_SOURCES, (fixture) =>
         eachIndexMode(fixture, (index) => expectGoInterfaceMethodReferences(fixture, index)),
@@ -4165,13 +4178,14 @@ describe("Find References", () => {
         const check = async (index: ProjectIndex) => {
           for (const site of sites) {
             await expectGoto(fixture, index, site, declaration);
-            await expectReferences(fixture, index, site, sites, "partial");
+            await expectReferences(fixture, index, site, sites, "complete");
           }
           const named = { file, line: 3, token: "Pos" };
-          await expectGoto(fixture, index, named, named);
-          for (const line of [6, 7, 8]) {
-            await expectGoto(fixture, index, { file, line, token: "Pos" }, "not_found");
-          }
+          await expectReferences(fixture, index, named, [named], "complete");
+          const foreign = { file: "foreign/types.go", line: 2, token: "Pos" };
+          const keys = [6, 7, 8].map((line) => ({ file, line, token: "Pos" }));
+          for (const key of keys) await expectGoto(fixture, index, key, foreign);
+          await expectReferences(fixture, index, foreign, [foreign, ...keys], "complete");
         };
         try {
           await check(await buildProjectIndex(fixture.root, { ...options, cache: "memory" }));
@@ -4184,107 +4198,15 @@ describe("Find References", () => {
       });
     });
 
-    it.each([
-      { cache: "memory", withInterface: true },
-      { cache: "disk", withInterface: true },
-      { cache: "memory", withInterface: false },
-      { cache: "disk", withInterface: false },
-    ] as const)(
-      "keeps Go field renames unsafe for literal keys ($cache, interface call: $withInterface)",
-      async ({ cache, withInterface }) => {
-        const model = "model/types.go";
-        const foreign = "foreign/types.go";
-        const uses = "model/uses.go";
-        const nested = "client/nested.go";
-        const keyed = {
-          "model/keyed.go": "package model\nfunc Keyed(Pos int) Diagnostic { return Diagnostic{Pos: Pos} }\n",
-          "model/pointer.go": "package model\nvar Pointer = &Diagnostic{Pos: 2}\n",
-          [nested]:
-            'package client\nimport "example.com/literalkeys/model"\nvar Nested = []model.Diagnostic{{Pos: 3}}\n',
-        };
-        const positional = Object.fromEntries(
-          Object.entries(keyed).map(([file, source]) => [file, source.replace(/Pos: (\w+)\}/u, "$1, 0}")]),
-        );
-        const sources = {
-          ...positional,
-          "go.mod": "module example.com/literalkeys\n\ngo 1.22\n",
-          [model]: "package model\ntype Diagnostic struct{ Pos, End int }\ntype Decoy struct{ Pos int }\n",
-          [foreign]: "package foreign\ntype Decoy struct{ Pos int }\n",
-          [uses]: [
-            "package model",
-            withInterface ? "type Range interface{ Pos() int }" : "",
-            withInterface ? "func FromInterface(r Range) int { return r.Pos() }" : "",
-            "func FromDiagnostic(d Diagnostic) int { return d.Pos }",
-            "func Map(Pos int) map[int]int { return map[int]int{Pos: 1} }",
-            "",
-          ].join("\n"),
-        };
-        await withBatch3Fixture("cg-go-literal-keys-", sources, async (fixture) => {
-          const { root, files } = fixture;
-          const options = { cache, threads: 1, logLevel: "silent" } as const;
-          const allKeys = Object.keys(keyed);
-          const check = async (index: ProjectIndex, keys: readonly string[]) => {
-            const candidateKeyFiles = keys.map((file) => fileIdentityKey(files[file]!)).sort();
-            const snapshot = await snapshotOf(root, index);
-            for (const [file, line, hasDirectUse] of [
-              [model, 2, true],
-              [model, 3, false],
-              [foreign, 2, false],
-            ] as const) {
-              const keyFiles = file === foreign ? [] : candidateKeyFiles;
-              const declaration = { file, token: "Pos", line };
-              await expectGoto(fixture, index, declaration, declaration);
-              const position = placeOf(sources, declaration);
-              const refs = await findReferences(index, { file: files[file]!, ...position });
-              expect(refs.status).toBe("ok");
-              if (refs.status !== "ok") continue;
-              const sites = refs.references
-                .map((ref) => [fileIdentityKey(ref.file), ref.range.start.line] as const)
-                .sort();
-              const expected: Array<readonly [string, number]> = [[fileIdentityKey(files[file]!), line]];
-              if (hasDirectUse) expected.push([fileIdentityKey(files[uses]!), 4]);
-              expect(sites).toEqual(expected.sort());
-              if (keyFiles.length) {
-                expect(refs.referenceCoverage.state).toBe("partial");
-                expect(refs.referenceCoverage.reasons).toContain("strategy_unavailable");
-                expect(refs.referenceCoverage.affectedFiles?.map(fileIdentityKey).sort()).toEqual(keyFiles);
-              } else {
-                expect(refs.referenceCoverage.state).toBe("complete");
-              }
-              const preview = await previewRenameInSnapshot(snapshot, {
-                root,
-                handle: symbolId(refs.definition),
-                newName: "Start",
-              });
-              expect(preview.safe).toBe(!keyFiles.length);
-              const edits = preview.edits
-                .map((edit) => [fileIdentityKey(path.resolve(root, edit.file)), edit.range.start.line] as const)
-                .sort();
-              expect(edits).toEqual(expected);
-            }
-          };
-          try {
-            await check(await buildProjectIndex(root, options), []);
-            await fsp.writeFile(files[nested]!, keyed[nested]);
-            await check(await buildProjectIndexIncremental(root, options), [nested]);
-            for (const [file, source] of Object.entries(keyed)) await fsp.writeFile(files[file]!, source);
-            await check(await buildProjectIndex(root, { ...options, cache: "off" }), allKeys);
-            await check(await buildProjectIndexIncremental(root, options), allKeys);
-            if (cache === "disk") {
-              closeDiskCacheDatabase(root, options);
-              await check(await buildProjectIndex(root, options), allKeys);
-            }
-            for (const [file, source] of Object.entries(keyed)) {
-              await fsp.writeFile(files[file]!, source.replace("Pos:", "End:"));
-            }
-            await check(await buildProjectIndexIncremental(root, options), []);
-          } finally {
-            clearMemoryCache();
-            closeDiskCacheDatabase(root, options);
-          }
-        });
-      },
-    );
+    it("keeps proven Go literal field references complete and excludes decoy bindings", async () => {
+      await withBatch3Fixture("cg-go-key-refs-", GO_LITERAL_KEY_SOURCES, (fixture) =>
+        eachIndexMode(fixture, (index) => expectGoLiteralKeyReferences(fixture, index)),
+      );
+    });
+
+    it("keeps Go field renames unsafe for unproven literal types", async () => {
+      await expectUnprovenGoLiteralKeys();
+    });
 
     it("excludes Go import qualifiers and selectors from same-named local references", async () => {
       await withBatch3Fixture("cg-go-qualifier-", GO_PACKAGE_QUALIFIER_SOURCES, (fixture) =>

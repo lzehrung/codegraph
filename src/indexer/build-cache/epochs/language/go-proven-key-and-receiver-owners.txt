@@ -1,0 +1,1 @@
+Recognize Go type aliases and resolve composite literal keys and constructed receivers from their declarations.
