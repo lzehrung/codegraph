@@ -44,7 +44,8 @@ and logs outside the checkout, and use one shared lock path for maintainer merge
 `CODEGRAPH_MERGE_CARGO_DIR` sets the parent of the shared and per-worktree Cargo targets (default:
 `codegraph-merge-pr-cargo` in the OS temporary directory).
 
-The command takes main's copy only for generated fixture-matrix conflicts, builds the project, and
+The command takes main's copy only when every rebase conflict is in an output it regenerates (fixture
+docs, call-form docs, graph snapshots; never answer snapshots), builds the project, and
 regenerates fixture docs, call-form docs, and graph snapshots under the lock. It checks that the
 build inputs did not change and the committed files match the generated output. On that head it
 runs static checks, affected tests, `fixtures:check-clean`, and `answers:snapshot:check` without

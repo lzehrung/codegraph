@@ -4,6 +4,14 @@ import { parseArgs } from "node:util";
 
 export const FIXTURE_DOCS = ["docs/benchmarks/fixture-snapshot.example.json", "docs/benchmarks/fixture-snapshot.md"];
 export const COVERAGE_DOC = "docs/coverage/js.md";
+export const CALL_FORM_DOC = "docs/coverage/call-forms.md";
+export const GRAPH_SNAPSHOTS = "tests/snapshots/graph-edges";
+
+// Outputs the merge gate regenerates after a rebase, so a conflict in them can take main's copy. Answer snapshots
+// are only checked, never regenerated, so their conflicts stay manual.
+function regenerated(file) {
+  return FIXTURE_DOCS.includes(file) || file === CALL_FORM_DOC || file.startsWith(`${GRAPH_SNAPSHOTS}/`);
+}
 export const FIXTURE_CHECKS = [
   "fixtures:check-clean",
   "bench:fixtures:check",
@@ -188,7 +196,7 @@ export function parseMergeArgs(args, env = process.env, cwd = process.cwd(), tem
 export function classifyConflict({ status, stdout, stderr }, unmerged = [], rebasing = false) {
   const diagnostic = /^(?:CONFLICT\b|error:|fatal:)/m.test(`${stdout}\n${stderr}`);
   if (status === 0 && !diagnostic) return "ok";
-  if (diagnostic && rebasing && unmerged.length && unmerged.every((file) => FIXTURE_DOCS.includes(file))) {
+  if (diagnostic && rebasing && unmerged.length && unmerged.every(regenerated)) {
     return "generated";
   }
   return "manual";

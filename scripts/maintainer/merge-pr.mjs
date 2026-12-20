@@ -6,9 +6,11 @@ import { setTimeout as delay } from "node:timers/promises";
 import { pathToFileURL } from "node:url";
 import { nativeRequiredEnv, nativeRequiredSuites } from "../run-native-required-tests.mjs";
 import {
+  CALL_FORM_DOC,
   COVERAGE_DOC,
   FIXTURE_CHECKS,
   FIXTURE_DOCS,
+  GRAPH_SNAPSHOTS,
   USAGE,
   acceptedFailure,
   classifyConflict,
@@ -22,8 +24,6 @@ import { reportClearStale, reportLock, runCommand, withHeavyLock } from "./merge
 const MAIN = "origin/main";
 const VITEST = "node_modules/vitest/vitest.mjs";
 const MATRIX_REPORT = ".vitest/fixture-matrix-report.json";
-const CALL_FORM_DOC = "docs/coverage/call-forms.md";
-const GRAPH_SNAPSHOTS = "tests/snapshots/graph-edges";
 const GENERATED_PATHS = [...FIXTURE_DOCS, CALL_FORM_DOC, GRAPH_SNAPSHOTS];
 const REGENERATED_CHECKS = new Set(["bench:fixtures:check", "graph:snapshot:check"]);
 const HISTORY_ATTEMPTS = 3;
