@@ -152,6 +152,90 @@ describe("affected Vitest selection", () => {
     expect(select(["src/indexer/file-discovery.ts"], sources).selected.size).toBe(0);
   });
 
+  describe("language-named suites that reach language code through the public entry point", () => {
+    const swiftSuite = "tests/swift-call-shapes.test.ts";
+    const csharpSuite = "tests/csharp-discard-recovery.test.ts";
+    const sources = {
+      [swiftSuite]: 'import { buildProjectIndex } from "@lzehrung/codegraph";',
+      [csharpSuite]: 'import { buildProjectIndex } from "@lzehrung/codegraph";',
+      "tests/swift.test.ts": "",
+      "tests/go-workspace-resolution.test.ts": "",
+      "tests/c-family-declaration-use.test.ts": "",
+      "tests/jvm-tree.test.ts": "",
+      "tests/kotlin-lambda-receiver.test.ts": "",
+      "tests/python-forms.test.ts": "",
+      "tests/ts-paths-workspace.test.ts": "",
+      "tests/typescript-javascript-navigation.test.ts": "",
+      "tests/swiftness.test.ts": "",
+      "tests/gopher-cache.test.ts": "",
+      "tests/call-forms.test.ts": "",
+      "tests/package-swift.test.ts": "",
+      [otherTest]: "",
+    };
+    const names = (changed: string[]) => [...select(changed, sources).selected.keys()].sort();
+
+    it("selects the suites named for a language when its definition changes", () => {
+      expect([...select(["src/languages/definitions/swift.ts"], sources).selected]).toEqual([
+        [swiftSuite, "language test (swift): src/languages/definitions/swift.ts"],
+        ["tests/swift.test.ts", "language test (swift): src/languages/definitions/swift.ts"],
+      ]);
+    });
+
+    it("selects the suites named for a language when its scope policy changes", () => {
+      const policy = "src/indexer/scope-binding-policies/csharp-binding.ts";
+      expect([...select([policy], sources).selected]).toEqual([[csharpSuite, `language test (csharp): ${policy}`]]);
+    });
+
+    it("selects every language's suites for a shared scope file", () => {
+      const scope = "src/indexer/scope-nodes.ts";
+      const { selected } = select([scope], sources);
+      expect(selected.get(swiftSuite)).toBe(`language test (swift): ${scope}`);
+      expect(selected.get(csharpSuite)).toBe(`language test (csharp): ${scope}`);
+      expect(names([scope])).toEqual([
+        "tests/c-family-declaration-use.test.ts",
+        csharpSuite,
+        "tests/go-workspace-resolution.test.ts",
+        "tests/jvm-tree.test.ts",
+        "tests/kotlin-lambda-receiver.test.ts",
+        "tests/python-forms.test.ts",
+        swiftSuite,
+        "tests/swift.test.ts",
+        "tests/ts-paths-workspace.test.ts",
+        "tests/typescript-javascript-navigation.test.ts",
+      ]);
+    });
+
+    it("keeps a language's change away from other languages' suites", () => {
+      expect(names(["src/languages/definitions/go.ts"])).toEqual(["tests/go-workspace-resolution.test.ts"]);
+      expect(names(["src/util/resolution/go.ts"])).toEqual(["tests/go-workspace-resolution.test.ts"]);
+      expect(names(["src/indexer/scope-binding-policies/go-binding.ts"])).toEqual([
+        "tests/go-workspace-resolution.test.ts",
+      ]);
+    });
+
+    it("keeps a change in another shared indexer file away from every language suite", () => {
+      expect(names(["src/indexer/file-discovery.ts"])).toEqual([]);
+    });
+
+    it("does not select language suites for documentation or for a test-only change", () => {
+      expect(names(["docs/language-parity.md", "README.md", "src/languages/README.md"])).toEqual([]);
+      expect(names(["tests/fixtures/swift/sample.swift"])).toEqual([]);
+    });
+
+    it("selects suites named for an alias of the changed language", () => {
+      expect(names(["src/languages/definitions/java.ts"])).toEqual(["tests/jvm-tree.test.ts"]);
+      expect(names(["src/languages/definitions/kotlin.ts"])).toEqual([
+        "tests/jvm-tree.test.ts",
+        "tests/kotlin-lambda-receiver.test.ts",
+      ]);
+      expect(names(["src/languages/definitions/js-family.ts"])).toEqual([
+        "tests/ts-paths-workspace.test.ts",
+        "tests/typescript-javascript-navigation.test.ts",
+      ]);
+      expect(names(["src/languages/definitions/c.ts"])).toEqual(["tests/c-family-declaration-use.test.ts"]);
+    });
+  });
+
   it.each(["src/native/runtime.ts", "scripts/run-native-required-tests.mjs"])(
     "selects native-required suites but not unrelated tests for %s",
     (file) => {

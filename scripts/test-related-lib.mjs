@@ -55,11 +55,16 @@ const languages = [
   ["typescript", "ts", "js-family", "ecmascript"],
   ["vue", null],
   ["zig", "zig"],
-].map(([language, matrix, ...aliases]) => ({
-  language,
-  matrix,
-  matches: new RegExp(`(?:^|[/_.-])(?:${[language, matrix, ...aliases].filter(Boolean).join("|")})(?=$|[/_.-])`),
-}));
+].map(([language, matrix, ...aliases]) => {
+  const tokens = [language, matrix, ...aliases].filter(Boolean).join("|");
+  return {
+    language,
+    matrix,
+    matches: new RegExp(`(?:^|[/_.-])(?:${tokens})(?=$|[/_.-])`),
+    // A top-level suite named for the language or an alias: tests/<token>.test.ts or tests/<token>-*.test.ts.
+    suite: new RegExp(`^tests/(?:${tokens})(?:-[^/]*)?\\.test\\.ts$`),
+  };
+});
 
 const extensions = [".mjs", ".js", ".mts", ".ts", ".jsx", ".tsx", ".json"];
 const tsSubstitutions = new Map([
@@ -171,18 +176,27 @@ export function selectAffectedTests({ changedFiles, files, testFiles, readFile, 
     if (dependency) add(test, `direct import: ${dependency}`);
   }
 
+  // Suites reach language code through the public entry point, so an import scan cannot find them.
+  const addLanguageSuites = ({ language, suite }, reason) => {
+    for (const test of suites) if (suite.test(test)) add(test, `language test (${language}): ${reason}`);
+  };
   for (const file of changed) {
     if (!/^(?:src|tests)\//.test(file)) continue;
     const stem = file.slice(0, file.length - path.posix.extname(file).length);
-    for (const { language, matrix, matches } of languages) {
+    for (const entry of languages) {
+      const { language, matrix, matches } = entry;
       if (!matches.test(stem)) continue;
       const reason = `${language} language: ${file}`;
       add(`tests/languages/${language}.test.ts`, reason);
       if (matrix) add(`tests/call-form-matrix.${matrix}.test.ts`, reason);
+      if (file.startsWith("src/")) addLanguageSuites(entry, file);
     }
   }
   const coreChange = ordered.find((file) => /^src\/(?:indexer|graphs|util\/resolution|native)\//.test(file));
   if (coreChange) for (const test of consumerCore) add(test, `consumer core: ${coreChange}`);
+  // The scope tables serve every language, and language suites reach them only through the public entry point.
+  const sharedScopeChange = ordered.find((file) => /^src\/indexer\/scope(?:-[a-z]+)?\.ts$/.test(file));
+  if (sharedScopeChange) for (const entry of languages) addLanguageSuites(entry, sharedScopeChange);
   // The delta mutation oracle reaches shared scope code through the public API.
   const scopeChange = ordered.find((file) => /^src\/indexer\/scope[.-]/.test(file));
   if (scopeChange) add("tests/graph-delta.test.ts", `scope delta oracle: ${scopeChange}`);
