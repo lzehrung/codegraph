@@ -1,0 +1,1 @@
+Validate cached specifier edges against changes to recorded unlisted symlink targets.

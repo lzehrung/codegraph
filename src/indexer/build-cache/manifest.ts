@@ -16,6 +16,7 @@ import {
   type DiscoveryWorkCallbacks,
   type ProjectDiscoveryContext,
   type ProjectFileDiscoveryOptions,
+  type SymlinkTarget,
 } from "../../util/project-files.js";
 import {
   assertFilePathWithinRoot,
@@ -168,6 +169,11 @@ export type IndexManifest = {
    * list the project) is unknown, which an update settles by listing the project again.
    */
   symlinks?: string[];
+  /**
+   * Targets of the recorded symlinks that discovery did not list or crawl. Both spellings are project-relative.
+   * An empty record proves none. Older manifests have no target observations and recheck their links once.
+   */
+  unlistedSymlinkTargets?: Record<string, SymlinkTarget>;
 };
 
 export function transformManifestEntries(
@@ -301,6 +307,21 @@ function resolveRecordedRelativePaths(projectRoot: string, stored: unknown): str
     resolved.push(toAbsolute(value));
   }
   return resolved;
+}
+
+function validateUnlistedSymlinkTargets(stored: IndexManifest["unlistedSymlinkTargets"]) {
+  if (!stored || typeof stored !== "object" || Array.isArray(stored)) return undefined;
+  for (const [link, target] of Object.entries(stored)) {
+    if (!isCanonicalRelativePath(link)) return undefined;
+    if (target === null) continue;
+    if (!target || typeof target !== "object" || (target.kind !== "directory" && target.kind !== "file")) {
+      return undefined;
+    }
+    if (typeof target.path !== "string" || (target.path !== "." && !isCanonicalRelativePath(target.path))) {
+      return undefined;
+    }
+  }
+  return stored;
 }
 
 /**
@@ -469,6 +490,7 @@ export async function loadManifest(
       gitDirtySubmodules: storedGitDirtySubmodules,
       gitFlaggedFiles: storedGitFlaggedFiles,
       symlinks: storedSymlinks,
+      unlistedSymlinkTargets: storedUnlistedSymlinkTargets,
       ...parsedWithoutDerivedPaths
     } = parsed;
     // A recorded path list is usable only when every entry stays inside the project root.
@@ -481,6 +503,7 @@ export async function loadManifest(
     const gitDirtySubmodules = sanitizeRecordedPaths(storedGitDirtySubmodules);
     const gitFlaggedFiles = resolveRecordedRelativePaths(projectRoot, storedGitFlaggedFiles);
     const symlinks = resolveRecordedRelativePaths(projectRoot, storedSymlinks);
+    const unlistedSymlinkTargets = validateUnlistedSymlinkTargets(storedUnlistedSymlinkTargets);
     const declaredContainers = resolveManifestDeclaredContainers(
       projectRoot,
       parsed.projectRoot,
@@ -493,6 +516,7 @@ export async function loadManifest(
       files: transformManifestEntries(projectRoot, relativeFiles, false),
       transientFiles: sanitizeManifestTransientFilesForRoot(projectRoot, parsed.projectRoot, parsed.transientFiles),
       ...(symlinks !== undefined ? { symlinks } : {}),
+      ...(unlistedSymlinkTargets !== undefined ? { unlistedSymlinkTargets } : {}),
       ...(declaredContainers !== undefined ? { declaredContainers } : {}),
       ...(gitDirtyFiles !== undefined ? { gitDirtyFiles } : {}),
       ...(gitDirtySubmodules !== undefined ? { gitDirtySubmodules } : {}),

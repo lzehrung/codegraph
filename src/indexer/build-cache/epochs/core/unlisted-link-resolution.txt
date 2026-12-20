@@ -1,0 +1,1 @@
+Recheck cached specifier bindings through unlisted links and keep Git directory-link discovery consistent across builds.

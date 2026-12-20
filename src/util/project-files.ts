@@ -224,20 +224,34 @@ function emitDiscoveryTiming(
   record?.({ name, ms: Math.round(performance.now() - startedAt) });
 }
 
+/** A link's resolved path relative to the physical project root, or null if it has no usable target there. */
+export type SymlinkTarget = { kind: "file" | "directory"; path: string } | null;
+
+type SymlinkDiscoveryCallback = (
+  links: ReadonlyMap<string, SymlinkTarget>,
+  missing: readonly string[],
+  watched: readonly string[],
+) => void;
+
 type InternalProjectFileDiscoveryOptions = ProjectFileDiscoveryOptions &
   DiscoveryWorkCallbacks & {
     onGitCandidatesDiscovered?: (candidates: GitCandidateSet | null) => void;
     /**
-     * Receives each screened symlink, then the screened paths where a symlink may return: those with nothing at them
-     * (`missing`) and those that hold a directory or could not be read (`watched`).
+     * Receives observed symlinks and their resolved targets, then the screened paths where a symlink may return:
+     * those with nothing at them (`missing`) and those that hold a directory or could not be read (`watched`).
      */
-    onSymlinksDiscovered?: (links: readonly string[], missing: readonly string[], watched: readonly string[]) => void;
+    onSymlinksDiscovered?: SymlinkDiscoveryCallback;
     /**
      * List only what a full listing reaches through symlinks: the files below each safe symlinked directory and the
      * symlinks that are files themselves. `candidates` names the paths to screen; without it, the paths a full listing
-     * screens.
+     * screens. `screenOnly` paths may retire a link path but do not supply source files. `gitListedFiles` are Git's
+     * extra source entries below those candidates, not additional crawl roots.
      */
-    linkedOnly?: { candidates?: readonly string[] };
+    linkedOnly?: {
+      candidates?: readonly string[];
+      screenOnly?: ReadonlySet<string>;
+      gitListedFiles?: readonly string[];
+    };
     discoveryContext?: ProjectDiscoveryContext;
     /** File links the caller already identified with lstat. */
     knownFileLinks?: ReadonlySet<string>;
@@ -269,9 +283,11 @@ type SafeSymlinkDirectoryCrawlOptions = {
   markDirectories?: boolean;
   knownSymlinkDirectories?: readonly string[];
   candidatePaths?: readonly string[];
+  candidateKinds?: ReadonlyMap<string, SymlinkCandidateKind>;
+  gitDirectoryCandidates?: readonly string[];
   resolvedSafeSymlinkDirectories?: readonly string[];
   onSymlinkDirectoriesDiscovered?: (directories: readonly string[], mode: SymlinkProbeMode) => void;
-  onSymlinksDiscovered?: (links: readonly string[], missing: readonly string[], watched: readonly string[]) => void;
+  onSymlinksDiscovered?: SymlinkDiscoveryCallback;
   onPathCheckProgress?: (current: number, total: number) => void;
   globReaddir?: DirentReaddir;
 };
@@ -1359,7 +1375,28 @@ export async function listProjectFilesWithGitCandidates(
   patterns = DEFAULT_PROJECT_PATTERNS,
   options?: InternalProjectFileDiscoveryOptions,
 ): Promise<string[]> {
-  return await listProjectFilesInternal(projectRoot, patterns, options);
+  const linkedOnly = options?.linkedOnly;
+  const candidates = linkedOnly?.candidates;
+  const onlyRemovedCandidates = candidates?.length && linkedOnly?.screenOnly?.size === candidates.length;
+  if (!onlyRemovedCandidates || linkedOnly?.gitListedFiles?.length) {
+    return await listProjectFilesInternal(projectRoot, patterns, options);
+  }
+
+  // A Win32 tracked-file deletion can be a junction replacement. Use the same lstat for that check and
+  // for absence; an ordinary deletion has no linked sources to list and needs no root stat or realpath.
+  const root = path.resolve(projectRoot);
+  const kinds = await mapLimitSemaphore([...candidates], REALPATH_FILTER_CONCURRENCY, (file) =>
+    probeSymlinkCandidate(root, file),
+  );
+  if (kinds.includes("link")) {
+    const candidateKinds = new Map(candidates.map((file, index) => [file, kinds[index]!]));
+    return await listProjectFilesInternal(projectRoot, patterns, options, candidateKinds);
+  }
+  const missing = candidates.filter((_, index) => kinds[index] === "missing");
+  const watched = candidates.filter((_, index) => kinds[index] === "directory" || kinds[index] === "unreadable");
+  options?.onSymlinksDiscovered?.(new Map(), missing, watched);
+  options?.onSymlinkDirectoriesDiscovered?.([], "git-candidates");
+  return [];
 }
 
 /**
@@ -1448,6 +1485,7 @@ async function listProjectFilesInternal(
   projectRoot: string,
   patterns = DEFAULT_PROJECT_PATTERNS,
   options?: InternalProjectFileDiscoveryOptions,
+  candidateKinds?: ReadonlyMap<string, SymlinkCandidateKind>,
 ): Promise<string[]> {
   const root = await ensureDirectoryReadable(projectRoot, "Project root");
   const globRoot = options?.globRoot ? await ensureDirectoryReadable(options.globRoot, "Glob root") : root;
@@ -1485,11 +1523,15 @@ async function listProjectFilesInternal(
     const linkedOnly = options?.linkedOnly;
     // The paths whose symlinks are screened: the caller's for a linked-only listing, otherwise Git's candidates.
     const screenedPaths = linkedOnly?.candidates ?? gitCandidates?.symlinkCandidatePaths;
+    const onSymlinksDiscovered = options?.onSymlinksDiscovered;
+    let screened: Pick<ScreenedSymlinks, "links" | "missing" | "watched"> | undefined;
     let files: string[];
     if (linkedOnly) {
       // A symlink that is a file is an ordinary candidate of a Git listing, so it meets the filters below as in a full
       // listing; a filesystem scan lists no file symlink.
-      files = gitCandidates ? [...(screenedPaths ?? [])] : [];
+      const { screenOnly, gitListedFiles } = linkedOnly;
+      const fileCandidates = screenOnly ? screenedPaths?.filter((file) => !screenOnly.has(file)) : screenedPaths;
+      files = gitCandidates ? [...(fileCandidates ?? []), ...(gitListedFiles ?? [])] : [];
     } else if (gitCandidates) {
       files = gitCandidates.files;
     } else {
@@ -1531,16 +1573,26 @@ async function listProjectFilesInternal(
       ? (current: number, total: number) =>
           options.onDiscoveryProgress?.({ activity: "Checking source file paths", current, total })
       : undefined;
-    const symlinkOptions = {
+    const symlinkOptions: SafeSymlinkDirectoryCrawlOptions = {
       globRoot,
       ...(screenedPaths ? { candidatePaths: screenedPaths } : {}),
+      ...(candidateKinds ? { candidateKinds } : {}),
+      ...(linkedOnly?.candidates && gitCandidates
+        ? { gitDirectoryCandidates: gitCandidates.symlinkCandidatePaths }
+        : {}),
       ...(options?.knownSymlinkDirectories !== undefined && !linkedOnly
         ? { knownSymlinkDirectories: options.knownSymlinkDirectories }
         : {}),
       ...(options?.onSymlinkDirectoriesDiscovered
         ? { onSymlinkDirectoriesDiscovered: options.onSymlinkDirectoriesDiscovered }
         : {}),
-      ...(options?.onSymlinksDiscovered ? { onSymlinksDiscovered: options.onSymlinksDiscovered } : {}),
+      ...(onSymlinksDiscovered
+        ? {
+            onSymlinksDiscovered: (links, missing, watched) => {
+              screened = { links, missing, watched };
+            },
+          }
+        : {}),
       ...(reportSourceSymlinkChecks ? { onPathCheckProgress: reportSourceSymlinkChecks } : {}),
       ...globReaddirField(discovery),
     };
@@ -1604,6 +1656,22 @@ async function listProjectFilesInternal(
       return !isIgnoredByGitignore(realPath, gitignoreIndex);
     });
     const directoryLinks = await directoryEntries(reachedThroughLinks);
+    if (screened) {
+      // A stale regular-file mode can hide a directory link from Git's crawl candidates. It still affects
+      // resolution through the filesystem, even though the listing omits what it reaches.
+      let links = screened.links;
+      if (directoryLinks.size) {
+        const allLinks = new Map(links);
+        const toRelative = createRootPathMapper(realRoot).toRelative;
+        for (const entry of directoryLinks) {
+          if (!allLinks.has(entry.path)) {
+            allLinks.set(entry.path, symlinkTarget("directory", toRelative(entry.realPath)));
+          }
+        }
+        links = allLinks;
+      }
+      onSymlinksDiscovered?.(links, screened.missing, screened.watched);
+    }
     const discoveredFiles = (
       directoryLinks.size ? notIgnored.filter((entry) => !directoryLinks.has(entry)) : notIgnored
     ).map(({ path: filePath }) => filePath);
@@ -1707,35 +1775,53 @@ export async function filterDiscoveredProjectFileCandidates(
   );
 }
 
-type SymlinkScreening = "outside" | "missing" | "unreadable" | "not-a-link" | "directory" | "link" | "safe-directory";
+type SymlinkCandidateKind = "outside" | "missing" | "unreadable" | "not-a-link" | "directory" | "link";
+type SymlinkScreening = Exclude<SymlinkCandidateKind, "link"> | { target: SymlinkTarget; safeDirectory: boolean };
 
-/**
- * What `linkPath` is: a symlink, and when it is, whether it is a directory symlink that is safe to crawl for project
- * files. A link whose target is missing, is not a directory, or resolves outside the root is a `link` that is not
- * safe: it can become safe when its target changes, which no Git listing reports.
- *
- * `lstat` runs before `realpath` and `stat` so a candidate that is not a symlink costs
- * one syscall rather than three. That matters for callers screening a broad candidate
- * list, where nearly every entry is an ordinary file, and costs nothing for callers
- * passing entries a walk already identified as links.
- */
-async function screenSymlinkCandidate(root: string, linkPath: string, realRoot: string): Promise<SymlinkScreening> {
+const UNRESOLVED_SYMLINK = { target: null, safeDirectory: false };
+
+function symlinkTarget(kind: NonNullable<SymlinkTarget>["kind"], relative: string): SymlinkTarget {
+  return relative === "." || isCanonicalRelativePath(relative) ? { kind, path: relative } : null;
+}
+
+async function probeSymlinkCandidate(root: string, linkPath: string): Promise<SymlinkCandidateKind> {
   if (!isRelativePathInside(path.relative(root, linkPath))) return "outside";
-  let stats: fs.Stats;
   try {
-    stats = await fsp.lstat(linkPath);
+    const stats = await fsp.lstat(linkPath);
+    if (stats.isSymbolicLink()) return "link";
+    return stats.isDirectory() ? "directory" : "not-a-link";
   } catch (error) {
     // A path that cannot be read is neither a link nor gone, so nothing below it is retired.
     return isMissingPathError(error) ? "missing" : "unreadable";
   }
-  if (!stats.isSymbolicLink()) return stats.isDirectory() ? "directory" : "not-a-link";
+}
+
+/**
+ * What `linkPath` is: a symlink, and when it is, whether it is a directory symlink that is safe to crawl for project
+ * files. A link whose target is missing, is not a directory, or resolves outside the root is still observed: it
+ * can become safe when its target changes, which no Git listing reports.
+ *
+ * The initial lstat lets us avoid resolving or following a candidate that is not a symlink.
+ */
+async function screenSymlinkCandidate(
+  root: string,
+  linkPath: string,
+  realRoot: string,
+  targetRelative: (target: string) => string,
+  probedKind?: SymlinkCandidateKind,
+): Promise<SymlinkScreening> {
+  const kind = probedKind ?? (await probeSymlinkCandidate(root, linkPath));
+  if (kind !== "link") return kind;
   try {
     const [realPath, targetStats] = await Promise.all([resolvePhysicalPath(linkPath), fsp.stat(linkPath)]);
-    if (!targetStats.isDirectory()) return "link";
-    if (!isFilePathWithinRoot(realRoot, realPath)) return "link";
-    return normalizePath(realPath) === normalizePath(realRoot) ? "link" : "safe-directory";
+    const directory = targetStats.isDirectory();
+    if (!directory && !targetStats.isFile()) return UNRESOLVED_SYMLINK;
+    const relativeTargetPath = targetRelative(realPath);
+    const safeDirectory = directory && relativeTargetPath !== "." && isFilePathWithinRoot(realRoot, realPath);
+    const target = symlinkTarget(directory ? "directory" : "file", relativeTargetPath);
+    return { target, safeDirectory };
   } catch {
-    return "link";
+    return UNRESOLVED_SYMLINK;
   }
 }
 
@@ -1743,11 +1829,11 @@ type ScreenedSymlinks = {
   /** The directory symlinks that are safe to crawl. */
   safeDirectories: string[];
   /** Every screened path that is a symlink, safe or not. */
-  links: string[];
+  links: ReadonlyMap<string, SymlinkTarget>;
   /** Every screened path where nothing exists: a symlink that returns there is a link again. */
-  missing: string[];
+  missing: readonly string[];
   /** Every screened path that holds a directory or could not be read: a symlink may return there. */
-  watched: string[];
+  watched: readonly string[];
 };
 
 async function screenSymlinkCandidates(
@@ -1755,23 +1841,34 @@ async function screenSymlinkCandidates(
   realRoot: string,
   paths: readonly string[],
   onPathCheckProgress: ((current: number, total: number) => void) | undefined,
+  candidateKinds?: ReadonlyMap<string, SymlinkCandidateKind>,
 ): Promise<ScreenedSymlinks> {
   const reportPathCheck = createPathCheckProgressReporter(paths.length, onPathCheckProgress);
+  let toRelative: ((target: string) => string) | undefined;
+  const targetRelative = (target: string): string => (toRelative ??= createRootPathMapper(realRoot).toRelative)(target);
   const screened = await mapLimitSemaphore(Array.from(paths), REALPATH_FILTER_CONCURRENCY, async (linkPath) => {
     try {
-      return { linkPath, screening: await screenSymlinkCandidate(root, linkPath, realRoot) };
+      const kind = candidateKinds?.get(linkPath);
+      return { linkPath, screening: await screenSymlinkCandidate(root, linkPath, realRoot, targetRelative, kind) };
     } finally {
       reportPathCheck();
     }
   });
-  const pathsScreenedAs = (...screenings: SymlinkScreening[]): string[] =>
-    screened.filter(({ screening }) => screenings.includes(screening)).map(({ linkPath }) => linkPath);
-  return {
-    safeDirectories: pathsScreenedAs("safe-directory"),
-    links: pathsScreenedAs("link", "safe-directory"),
-    missing: pathsScreenedAs("missing"),
-    watched: pathsScreenedAs("directory", "unreadable"),
-  };
+  const safeDirectories: string[] = [];
+  const links = new Map<string, SymlinkTarget>();
+  const missing: string[] = [];
+  const watched: string[] = [];
+  for (const { linkPath, screening } of screened) {
+    if (typeof screening === "object") {
+      links.set(linkPath, screening.target);
+      if (screening.safeDirectory) safeDirectories.push(linkPath);
+    } else if (screening === "missing") {
+      missing.push(linkPath);
+    } else if (screening === "directory" || screening === "unreadable") {
+      watched.push(linkPath);
+    }
+  }
+  return { safeDirectories, links, missing, watched };
 }
 
 /**
@@ -1814,10 +1911,23 @@ async function resolveSafeSymlinkDirectories(
       if (ignoreMatchers.some((matcher) => matcher(relativePath))) return false;
       return true;
     });
-    const discovered = await screenSymlinkCandidates(root, realRoot, candidatePaths, options.onPathCheckProgress);
+    const discovered = await screenSymlinkCandidates(
+      root,
+      realRoot,
+      candidatePaths,
+      options.onPathCheckProgress,
+      options.candidateKinds,
+    );
     options.onSymlinksDiscovered?.(discovered.links, discovered.missing, discovered.watched);
-    options.onSymlinkDirectoriesDiscovered?.(discovered.safeDirectories, "git-candidates");
-    return discovered.safeDirectories;
+    let directories = discovered.safeDirectories;
+    if (directories.length && options.gitDirectoryCandidates) {
+      // Worktree diffs can report a symlink while Git still lists the path as a regular file. Screen it to retire
+      // that file, but crawl only the same directory links that a full listing would.
+      const candidates = new Set(options.gitDirectoryCandidates.map(fileIdentityKey));
+      directories = directories.filter((directory) => candidates.has(fileIdentityKey(directory)));
+    }
+    options.onSymlinkDirectoriesDiscovered?.(directories, "git-candidates");
+    return directories;
   }
   const discovered = await screenSymlinkCandidates(
     root,

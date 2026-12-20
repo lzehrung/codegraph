@@ -3612,14 +3612,6 @@
     {
       "file": "src/util/project-files.ts",
       "rule": "absolute-equality",
-      "symbol": "screenSymlinkCandidate",
-      "fingerprint": "00e00aa965a5b8ddbaf19a2d141f738f40ecf1a66d9aa810f7b34e8f4272dc1a",
-      "expression": "normalizePath ( realPath ) === normalizePath ( realRoot )",
-      "count": 1
-    },
-    {
-      "file": "src/util/project-files.ts",
-      "rule": "absolute-equality",
       "symbol": "isIgnoredByGitignore",
       "fingerprint": "8988f73ae05d5dd000b5313e209d6ffa220c48d7c2b997c9e42d6dfffa4d0844",
       "expression": "parent === current",

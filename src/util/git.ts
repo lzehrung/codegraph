@@ -37,10 +37,14 @@ export type GitWorktreeListing = {
 };
 
 /**
- * Changed paths of one diff, with the submodule (gitlink) paths among them and the paths that are symlinks after the
- * change. Modes identify both, so the `--name-only` form reports neither.
+ * Changed paths of one diff, including submodules and paths to screen as possible links. Windows Git
+ * can report a regular file replaced by a junction as a removal instead of a symlink type change.
  */
-export type GitChangedEntries = { files: string[]; gitlinks: string[]; symlinks: string[] };
+export type GitChangedEntries = {
+  files: string[];
+  gitlinks: string[];
+  symlinkCandidates: ReadonlyMap<string, "symlink" | "removed">;
+};
 
 /** Git facts shared only by callers in the same discovery operation. */
 export type GitDiscoveryCache = {
@@ -810,7 +814,7 @@ function parseNameOnlyDiffEntries(projectRoot: string, stdout: string): GitChang
     const abs = rel ? toAbsolute(rel) : "";
     if (abs) files.add(abs);
   }
-  return { files: Array.from(files), gitlinks: [], symlinks: [] };
+  return { files: Array.from(files), gitlinks: [], symlinkCandidates: new Map() };
 }
 
 /**
@@ -821,7 +825,7 @@ function parseRawDiffEntries(projectRoot: string, stdout: string): GitChangedEnt
   const fields = stdout.split("\0");
   const files = new Set<string>();
   const gitlinks = new Set<string>();
-  const symlinks = new Set<string>();
+  const symlinkCandidates = new Map<string, "symlink" | "removed">();
   const toAbsolute = createGitListedPathResolver(projectRoot);
   for (let index = 0; index < fields.length; index += 1) {
     const meta = fields[index];
@@ -834,9 +838,10 @@ function parseRawDiffEntries(projectRoot: string, stdout: string): GitChangedEnt
     if (!abs) continue;
     files.add(abs);
     if (sourceMode === GIT_GITLINK_MODE || destinationMode === GIT_GITLINK_MODE) gitlinks.add(abs);
-    if (destinationMode === GIT_SYMLINK_MODE) symlinks.add(abs);
+    if (destinationMode === GIT_SYMLINK_MODE) symlinkCandidates.set(abs, "symlink");
+    else if (destinationMode === "000000" && process.platform === "win32") symlinkCandidates.set(abs, "removed");
   }
-  return { files: Array.from(files), gitlinks: Array.from(gitlinks), symlinks: Array.from(symlinks) };
+  return { files: Array.from(files), gitlinks: Array.from(gitlinks), symlinkCandidates };
 }
 
 async function listChangedFileEntriesUncached(
@@ -865,7 +870,7 @@ async function listChangedFileEntriesUncached(
   } else if (opts.changedSince) {
     args.push("--end-of-options", assertSafeRevision(opts.changedSince, "changedSince"));
   } else {
-    return { files: [], gitlinks: [], symlinks: [] };
+    return { files: [], gitlinks: [], symlinkCandidates: new Map() };
   }
   // A rename reports only its destination; dirty history must also retain the deleted source.
   if (opts.includeRenameSources) {

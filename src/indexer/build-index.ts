@@ -26,6 +26,7 @@ import {
   type GitCandidateSet,
   type ProjectDiscoveryContext,
   type ProjectFileInfo,
+  type SymlinkTarget,
 } from "../util/project-files.js";
 import { isGitRepo, getGitBlobHashes, listChangedFileEntries, listChangedFiles } from "../util/git.js";
 import {
@@ -49,6 +50,7 @@ import { resolveSpecifierTargets } from "../util/resolution/specifier-targets.js
 import { specifierTargetPolicyFor } from "../util/resolution/language-specifiers.js";
 import type { SpecifierTargetPolicy } from "../util/resolution/language-policy-types.js";
 import {
+  createRootPathMapper,
   fileIdentityKey,
   initializeFileIdentityCaseSensitivity,
   isFilePathWithinRoot,
@@ -56,6 +58,7 @@ import {
   pathExists,
   sortProjectFiles,
 } from "../util/paths.js";
+import { stripSpecifierFragmentAndQuery } from "../util/specifiers.js";
 import { mapLimit } from "../util/concurrency.js";
 import { pushAll } from "../util/collections.js";
 import { compareStrings } from "../util/strings.js";
@@ -239,6 +242,7 @@ import {
   findRespelledTrackedFiles,
   findRetiredLinkedEntries,
   findStaleOrUnseenManifestFiles,
+  linkedPathMatcher,
   listGitWorktreeSignals,
   provenMembership,
   manifestFileSignatureMatches,
@@ -620,6 +624,7 @@ function cachedModuleHasExternalImport(mod: ModuleIndex): boolean {
 
 type FileListRecheck = {
   specifiers: Map<ModuleIndex, ReadonlySet<string>>;
+  linkedTarget?: (file: string) => boolean;
   languageExtensions: BuildOptions["languageExtensions"];
 };
 
@@ -1224,7 +1229,7 @@ async function specifierResolutionChanged(
   if (!support) return false;
   // Declaration languages re-resolve through the extension rule in externalSpecifierMatchesAddedStem,
   // so no filename stems are needed here.
-  const { stems, matcher } = addedResolutionForLanguage(support.id);
+  const { stems, matcher, linkedTarget } = addedResolutionForLanguage(support.id);
   const addedFileLanguageId = (file: string): string | undefined =>
     supportForFileWithoutHeaderSample(file, languageExtensions)?.id;
   const specifierEdges = entry.edges;
@@ -1256,6 +1261,21 @@ async function specifierResolutionChanged(
       continue;
     }
     const relative = specifier.startsWith(".") || specifier.startsWith("/") || /^[A-Za-z]:[\\/]/.test(specifier);
+    if (linkedTarget) {
+      const wasReachedThroughLink = edge.to.type === "file" && linkedTarget(edge.to.path);
+      const pathSpecifier = relative ? stripSpecifierFragmentAndQuery(specifier) : undefined;
+      const mayReachThroughLink =
+        pathSpecifier &&
+        linkedTarget(
+          pathSpecifier.startsWith("/")
+            ? path.join(projectRoot, pathSpecifier)
+            : path.resolve(path.dirname(file), pathSpecifier),
+        );
+      if (wasReachedThroughLink || mayReachThroughLink) {
+        matching.push(edge);
+        continue;
+      }
+    }
     if (usesTsconfigPaths && specifier && !relative) needsAlias.push(edge);
   }
   if (needsAlias.length) {
@@ -1705,6 +1725,7 @@ async function collectStaleCachedModules(args: {
   concurrency: number;
   canRetireDeletedFiles: boolean;
   recoverJsonFiles: ReadonlySet<string>;
+  unlistedLinks: readonly string[];
   fileListRecheck?: FileListRecheck;
   confinedRoot?: string | undefined;
   trustedSources?: ReadonlyMap<string, string> | undefined;
@@ -1712,8 +1733,8 @@ async function collectStaleCachedModules(args: {
   const { cachedModules, manifestFiles, cachedGraphEntries } = args;
   let hasCachedInputs = !!cachedModules.size;
   if (!hasCachedInputs && manifestFiles && cachedGraphEntries?.size) {
-    // Without a module hit, only a listed addition can invalidate a still-reusable file edge.
-    let hasAddition = false;
+    // Without a module hit, only a new resolution candidate can invalidate a still-reusable file edge.
+    let hasAddition = !!args.unlistedLinks.length;
     let hasReusableEdges = false;
     for (const [file, signature] of args.signatures) {
       hasAddition ||= !Object.hasOwn(manifestFiles, file);
@@ -1866,21 +1887,22 @@ async function collectStaleCachedModules(args: {
     // or package that an importer names. A deleted duplicate can resolve an ambiguous import.
     // Treat these files like added files.
     const resolutionInputs = [...added, ...[...changed, ...deleted].filter(canRestoreResolution)];
-    if (resolutionInputs.length) {
+    if (resolutionInputs.length || args.unlistedLinks.length) {
       const addedResolutionForLanguage = addedResolutionByLanguage(
         args.projectRoot,
         resolutionInputs,
         args.cargoManifests,
+        args.unlistedLinks,
       );
       const mixesAdditionsWithChanges = added.length && added.length !== resolutionInputs.length;
       const additionsResolution = mixesAdditionsWithChanges
-        ? addedResolutionByLanguage(args.projectRoot, added, args.cargoManifests)
+        ? addedResolutionByLanguage(args.projectRoot, added, args.cargoManifests, args.unlistedLinks)
         : addedResolutionForLanguage;
       const candidates = [...collectSpecifierEdgeCandidates(manifestFiles, true)].filter((file) => {
         if (stale.has(file)) return false;
         if (cachedModules.has(file)) return true;
-        // Without a module row, recheck reusable manifest edges only for paths added to the manifest's scope.
-        if (!added.length) return false;
+        // Without a module row, only new resolution paths can invalidate a reusable edge.
+        if (!added.length && !args.unlistedLinks.length) return false;
         // path-identity: spelling -- The edge collector reuses the manifest entry under this exact path.
         if (!cachedGraphEntries?.has(file)) return false;
         // path-identity: spelling -- Signatures use the current file list's spellings.
@@ -2258,26 +2280,104 @@ async function addedFileCanSatisfy(args: {
   return args.specifiers.some((specifier) => matches(specifier, args.anyLanguageFile));
 }
 
-type AddedResolution = { stems: ReadonlySet<string>; matcher: Promise<AddedSpecifierMatcher> | undefined };
+type AddedResolution = {
+  stems: ReadonlySet<string>;
+  matcher: Promise<AddedSpecifierMatcher> | undefined;
+  linkedTarget: ((file: string) => boolean) | undefined;
+};
 type AddedResolutionForLanguage = (languageId: string) => AddedResolution;
+
+/** A scan never lists a file symlink. A Git listing can also omit links it did not follow. */
+function recordUnlistedSymlinkTargets(
+  projectRoot: string,
+  listing: LinkedFilesPlan["observed"],
+  files?: Iterable<string>,
+): Record<string, SymlinkTarget> {
+  if (!listing?.links.size) return {};
+  const accounted = new Set(listing.symlinkDirectories.map(fileIdentityKey));
+  const uncrawled: string[] = [];
+  for (const link of listing.links.keys()) {
+    const key = fileIdentityKey(link);
+    if (accounted.has(key)) continue;
+    accounted.add(key);
+    uncrawled.push(link);
+  }
+  if (!uncrawled.length) return {};
+  const listed = files ? findListedSpellings(files, uncrawled) : undefined;
+  const toRelative = createRootPathMapper(projectRoot).toRelative;
+  return Object.fromEntries(
+    uncrawled
+      .filter((link) => !listed?.has(fileIdentityKey(link)))
+      .map((link) => [toRelative(link), listing.links.get(link)!]),
+  );
+}
+
+function sameSymlinkTarget(before: SymlinkTarget, after: SymlinkTarget): boolean {
+  if (!before || !after) return before === after;
+  return before.kind === after.kind && fileIdentityKey(before.path) === fileIdentityKey(after.path);
+}
+
+/** A link outside the listing can change resolution without changing the indexed source signatures. */
+function changedUnlistedResolutionLinks(
+  projectRoot: string,
+  current: Readonly<Record<string, SymlinkTarget>>,
+  observed: ReadonlyMap<string, SymlinkTarget> | undefined,
+  previous: IndexManifest | null,
+): string[] {
+  const stored = previous?.unlistedSymlinkTargets;
+  if (!stored) {
+    const changed = Object.keys(current);
+    if (changed.length) {
+      const toAbsolute = createRootPathMapper(projectRoot).toAbsolute;
+      for (let index = 0; index < changed.length; index++) changed[index] = toAbsolute(changed[index]!);
+    }
+    if (previous?.symlinks?.length) {
+      // Legacy manifests knew that a path was screened, not what it reached. Recheck their old candidates once.
+      const seen = new Set(Array.from(observed?.keys() ?? [], fileIdentityKey));
+      for (const link of previous.symlinks) {
+        if (!seen.has(fileIdentityKey(link))) changed.push(link);
+      }
+    }
+    return changed;
+  }
+  const storedEntries = Object.entries(stored);
+  const currentEntries = Object.entries(current);
+  if (!storedEntries.length && !currentEntries.length) return [];
+  const previousByKey = new Map(storedEntries.map(([link, target]) => [fileIdentityKey(link), { link, target }]));
+  const changed: string[] = [];
+  for (const [link, target] of currentEntries) {
+    const key = fileIdentityKey(link);
+    const prior = previousByKey.get(key);
+    if (!prior || !sameSymlinkTarget(prior.target, target)) {
+      changed.push(link);
+    }
+    previousByKey.delete(key);
+  }
+  for (const { link } of previousByKey.values()) changed.push(link);
+  return changed.length ? changed.map(createRootPathMapper(projectRoot).toAbsolute) : changed;
+}
 
 /** Stems and additional language-specific import candidates, computed on first use. */
 function addedResolutionByLanguage(
   projectRoot: string,
   addedFiles: readonly string[],
   cargoManifests: readonly CargoManifestRead[] = [],
+  unlistedLinks: readonly string[] = [],
 ): AddedResolutionForLanguage {
   const checksByLanguage = new Map<string, AddedResolution>();
+  const linkedTarget = unlistedLinks.length ? linkedPathMatcher(unlistedLinks) : undefined;
+  const candidatePaths = unlistedLinks.length ? [...addedFiles, ...unlistedLinks] : addedFiles;
   return (languageId) => {
     let check = checksByLanguage.get(languageId);
     if (!check) {
       check = {
-        stems: addedResolutionStems(addedFiles, languageId),
+        stems: addedResolutionStems(candidatePaths, languageId),
         matcher: IMPORT_RESOLUTION_ROWS[languageId]?.externalSpecifierResolution?.addedSpecifierMatcher?.(
           projectRoot,
           addedFiles,
           cargoManifests,
         ),
+        linkedTarget,
       };
       checksByLanguage.set(languageId, check);
     }
@@ -2430,6 +2530,31 @@ async function refreshCachedJsonResolutions(
     imports || exports ? { ...mod, ...(imports ? { imports } : {}), ...(exports ? { exports } : {}) } : mod;
   if (unresolved) recheck?.specifiers.set(refreshed, unresolved);
   return refreshed;
+}
+
+/** File edges were just read from disk; a reused module cannot keep a target the same specifier lost. */
+function cachedLinkedBindingChanged(
+  mod: ModuleIndex,
+  edges: readonly Edge[],
+  linkedTarget: (file: string) => boolean,
+): boolean {
+  const changed = (specifier: string, target: string): boolean => {
+    if (!linkedTarget(target)) return false;
+    const previous = fileIdentityKey(target);
+    return edges.some(
+      (edge) =>
+        edgeSpecifier(edge) === specifier && (edge.to.type !== "file" || fileIdentityKey(edge.to.path) !== previous),
+    );
+  };
+  return (
+    mod.imports.some((binding) => typeof binding.resolved === "string" && changed(binding.from, binding.resolved)) ||
+    mod.exports.some(
+      (entry) =>
+        entry.type !== "local" &&
+        entry.moduleSpecifier !== undefined &&
+        changed(entry.moduleSpecifier, entry.fromModule),
+    )
+  );
 }
 
 /**
@@ -2893,11 +3018,28 @@ async function buildIndexFromFileListInProbeCache(
     let retiredDeletionFiles: string[] = [];
     // The files a build over an explicit file list proved missing with probes it ran anyway.
     let provenMissingFiles: string[] = [];
-    // A returning file can be outside the list or already cached by another list. Record unresolved specifiers as
-    // part of the existing cache traversal, then check only the fresh edges the build collects anyway.
+    const sourceListing = helperOpts.sourceListing;
+    const unlistedSymlinkTargets =
+      cacheEnabled && sourceListing
+        ? recordUnlistedSymlinkTargets(
+            projectRoot,
+            sourceListing,
+            sourceListing.gitCandidates ? normalizedFiles : undefined,
+          )
+        : undefined;
+    const unlistedLinks = unlistedSymlinkTargets
+      ? changedUnlistedResolutionLinks(projectRoot, unlistedSymlinkTargets, sourceListing?.links, manifest)
+      : [];
+    const linkedTarget = unlistedLinks.length ? linkedPathMatcher(unlistedLinks) : undefined;
+    // Check unresolved bindings against the fresh edges the build collects anyway. A returning target can be
+    // outside an explicit file list or reached through a link that whole-project discovery did not list.
     const fileListRecheck: FileListRecheck | undefined =
-      cacheEnabled && !canRetireDeletedFiles
-        ? { specifiers: new Map(), languageExtensions: opts?.languageExtensions }
+      cacheEnabled && (!canRetireDeletedFiles || unlistedLinks.length)
+        ? {
+            specifiers: new Map(),
+            languageExtensions: opts?.languageExtensions,
+            ...(linkedTarget ? { linkedTarget } : {}),
+          }
         : undefined;
     const unvouchedRows = new Set<string>();
     // Set when a stale importer row could not be deleted. The build then keeps its previous disk
@@ -2968,6 +3110,7 @@ async function buildIndexFromFileListInProbeCache(
         concurrency: conc,
         canRetireDeletedFiles,
         recoverJsonFiles,
+        unlistedLinks,
         ...(fileListRecheck ? { fileListRecheck } : {}),
         ...(confinedRoot ? { confinedRoot, trustedSources } : {}),
       });
@@ -3194,7 +3337,8 @@ async function buildIndexFromFileListInProbeCache(
               }
             : undefined;
           edges = await collectEdges(graphContext, checkFileSpecifier);
-          if (bindsUnresolvedImport) {
+          const linkedTarget = fileListRecheck?.linkedTarget;
+          if (bindsUnresolvedImport || (linkedTarget && cachedLinkedBindingChanged(mod, edges, linkedTarget))) {
             mod = null;
             reusedModule = false;
             if (fileReport) fileReport.cached = Math.max(0, (fileReport.cached ?? 0) - 1);
@@ -3511,6 +3655,7 @@ async function buildIndexFromFileListInProbeCache(
             discoveryContext,
             ...(helperOpts.transientFiles !== undefined ? { transientFiles: helperOpts.transientFiles } : {}),
             ...(helperOpts.symlinks !== undefined ? { symlinks: helperOpts.symlinks } : {}),
+            ...(unlistedSymlinkTargets !== undefined ? { unlistedSymlinkTargets } : {}),
           }),
       });
       if (!manifestWritten && graphDelta && (graphDelta.baseline || manifestEntries.size)) {
@@ -3599,7 +3744,7 @@ async function buildIndexFromFileListInProbeCache(
 export type IndexSourceListing = {
   files: string[];
   symlinkDirectories: readonly string[];
-  links: readonly string[];
+  links: ReadonlyMap<string, SymlinkTarget>;
   missingLinks: readonly string[];
   watchedLinks: readonly string[];
   gitCandidates?: GitCandidateSet | null;
@@ -3613,7 +3758,7 @@ export async function discoverIndexSources(
   onDiscoveryTiming?: (step: { name: string; ms: number }) => void,
 ): Promise<IndexSourceListing> {
   let symlinkDirectories: readonly string[] = [];
-  let links: readonly string[] = [];
+  let links: ReadonlyMap<string, SymlinkTarget> = new Map();
   let missingLinks: readonly string[] = [];
   let watchedLinks: readonly string[] = [];
   let gitCandidates: GitCandidateSet | null | undefined;
@@ -3740,7 +3885,8 @@ async function buildProjectIndexWithManifestOptions(
       ...(helperOpts.deltaSelection ? { deltaSelection: helperOpts.deltaSelection } : {}),
       projectFiles,
       transientFiles,
-      symlinks: [...links, ...missingLinks, ...watchedLinks],
+      symlinks: [...links.keys(), ...missingLinks, ...watchedLinks],
+      sourceListing,
     });
   } finally {
     if ((opts?.cache ?? "off") === "disk") {
@@ -4285,17 +4431,17 @@ async function buildProjectIndexIncrementalInProbeCache(
       const { links, symlinkDirectories, files } = sourceListing;
       let retiredFiles: string[] = [];
       const hasOverrides = requestedExplicitFiles.length || requestedAdditionalFiles.length;
-      if (!hasOverrides && links.length > symlinkDirectories.length) {
+      if (!hasOverrides && links.size > symlinkDirectories.length) {
         // A link the listing did not crawl can lose all of its sources while its old paths still exist.
         // Retire those rows as deletions, not as a visibility change that needs to rebuild resolved rows.
         const crawled = new Set(symlinkDirectories.map(fileIdentityKey));
-        const uncrawled = links.filter((link) => !crawled.has(fileIdentityKey(link)));
+        const uncrawled = [...links.keys()].filter((link) => !crawled.has(fileIdentityKey(link)));
         retiredFiles = findRetiredLinkedEntries(trackedEntryKeys, uncrawled, files);
       }
       linkedPlan = {
         files: [],
         retiredFiles,
-        links: [...links, ...sourceListing.missingLinks, ...sourceListing.watchedLinks],
+        links: [...links.keys(), ...sourceListing.missingLinks, ...sourceListing.watchedLinks],
       };
     }
     const listedFiles = sourceListing?.files ?? plannedFiles;
@@ -4499,6 +4645,19 @@ async function buildProjectIndexIncrementalInProbeCache(
         ]);
     // path-identity: spelling -- Reconciliation already selected one spelling per file.
     const allFiles = new Set(files);
+    const observedLinks = sourceListing ?? linkedPlan.observed;
+    const listedLinkFiles = sourceListing?.gitCandidates ? sourceListing.files : undefined;
+    const unlistedSymlinkTargets = recordUnlistedSymlinkTargets(
+      projectRoot,
+      observedLinks,
+      sourceListing ? listedLinkFiles : linkedPlan.files,
+    );
+    const changedUnlistedLinks = changedUnlistedResolutionLinks(
+      projectRoot,
+      unlistedSymlinkTargets,
+      observedLinks?.links,
+      manifest,
+    );
     plan?.onSourceFiles?.(files.length === allFiles.size ? files : [...allFiles], !!linkedPlan.links.length);
     const fileReport = initFileReport(report);
     if (graphDelta) {
@@ -4548,6 +4707,7 @@ async function buildProjectIndexIncrementalInProbeCache(
             configHash: currentConfigHashResult,
             discoveryContext,
             symlinks: linkedPlan.links,
+            unlistedSymlinkTargets,
           }),
       });
       if (graphDelta && manifestWritten) {
@@ -4613,8 +4773,55 @@ async function buildProjectIndexIncrementalInProbeCache(
     dependentFilesOfDeletedTracked.forEach(markAsChanged);
     if (fileReport) fileReport.changed = changedFiles.size;
 
+    const tsconfigMatchPathByDirectory = new Map<string, Promise<MatchPathFn | undefined>>();
+    const loadMatchPathForFile = (file: string): Promise<MatchPathFn | undefined> => {
+      const directory = path.dirname(file);
+      let matchPath = tsconfigMatchPathByDirectory.get(directory);
+      if (!matchPath) {
+        matchPath = loadNearestTsconfigFor(file, projectRoot, opts?.logLevel).then((tsconfig) => tsconfig.matchPath);
+        tsconfigMatchPathByDirectory.set(directory, matchPath);
+      }
+      return matchPath;
+    };
+    const loadTsconfigPaths = (importer: string) =>
+      loadTsconfigResolutionInputsFor(importer, projectRoot, opts?.logLevel).then((inputs) => inputs?.paths);
+    const recheckSpecifierEdges = async (
+      addedFiles: readonly string[],
+      addedResolutionForLanguage: AddedResolutionForLanguage,
+    ): Promise<string[]> => {
+      const candidates = Array.from(collectSpecifierEdgeCandidates(trackedEntries, true));
+      const stale = await mapLimit(candidates, conc, async (file) => {
+        // path-identity: spelling -- A file can reuse edges only under the spelling selected by reconciliation.
+        if (!allFiles.has(file)) return false;
+        // path-identity: spelling -- Pending work uses the same reconciled spelling.
+        if (changedFiles.has(file)) return false;
+        // path-identity: spelling -- The candidate came from this manifest entry.
+        const entry = trackedEntries[file]!;
+        return specifierResolutionChanged(
+          file,
+          entry,
+          projectRoot,
+          workspaceConfig,
+          graphOptions,
+          opts.languageExtensions,
+          loadMatchPathForFile,
+          addedFiles,
+          addedResolutionForLanguage,
+          loadTsconfigPaths,
+        );
+      });
+      return candidates.filter((_, index) => stale[index]);
+    };
+
     const reuseUnchangedSnapshot = async (): Promise<ProjectIndex | null> => {
-      if (changedFiles.size || staleSignatureFiles.size || deletedTrackedFiles.size || manifestRequiresSanitization) {
+      // Publish new target observations even when no specifier changes, so the next update can skip the recheck.
+      if (
+        changedFiles.size ||
+        staleSignatureFiles.size ||
+        deletedTrackedFiles.size ||
+        manifestRequiresSanitization ||
+        changedUnlistedLinks.length
+      ) {
         return null;
       }
       const snapshotLoad = await tryLoadProjectIndexSnapshot(
@@ -4694,16 +4901,6 @@ async function buildProjectIndexIncrementalInProbeCache(
       }
     }
 
-    const tsconfigMatchPathByDirectory = new Map<string, Promise<MatchPathFn | undefined>>();
-    const loadMatchPathForFile = (file: string): Promise<MatchPathFn | undefined> => {
-      const directory = path.dirname(file);
-      let matchPath = tsconfigMatchPathByDirectory.get(directory);
-      if (!matchPath) {
-        matchPath = loadNearestTsconfigFor(file, projectRoot, opts?.logLevel).then((tsconfig) => tsconfig.matchPath);
-        tsconfigMatchPathByDirectory.set(directory, matchPath);
-      }
-      return matchPath;
-    };
     // Created below, once the changed-file set is known. Building it here would spawn a full
     // pool before the signature pass and the unchanged-snapshot early return, so a warm
     // no-change run paid for threads that never received a task.
@@ -5009,40 +5206,17 @@ async function buildProjectIndexIncrementalInProbeCache(
           }
         }
       }
-      // An added file can satisfy a specifier whose stem matches it. Edges that cannot round-trip (unstored resolution
-      // kind, or a C/C++ include with no form) are reparsed. A specifier no edge records is read from the loaded module.
-      if (addedFiles.length) {
-        const addedResolutionForLanguage = addedResolutionByLanguage(
-          projectRoot,
-          addedFiles,
-          resolverEnvironment.cargoManifests,
-        );
-        const loadTsconfigPaths = (importer: string) =>
-          loadTsconfigResolutionInputsFor(importer, projectRoot, opts?.logLevel).then((inputs) => inputs?.paths);
-        const specifierEdgeCandidates = collectSpecifierEdgeCandidates(trackedEntries, true);
-        if (specifierEdgeCandidates.size) {
-          const candidateFiles = Array.from(specifierEdgeCandidates);
-          const staleResolutions = await mapLimit(candidateFiles, conc, async (candidate) => {
-            if (!allFiles.has(candidate) || changedFiles.has(candidate)) return false;
-            const entry = trackedEntries[candidate];
-            if (!entry) return false;
-            return specifierResolutionChanged(
-              candidate,
-              entry,
-              projectRoot,
-              workspaceConfig,
-              graphOptions,
-              opts?.languageExtensions,
-              loadMatchPathForFile,
-              addedFiles,
-              addedResolutionForLanguage,
-              loadTsconfigPaths,
-            );
-          });
-          for (let index = 0; index < candidateFiles.length; index += 1) {
-            if (staleResolutions[index]) reparseCachedFile(candidateFiles[index]!);
-          }
+      // An added source or unlisted link can change a specifier's target even when the importer did not change.
+      const addedResolutionForLanguage =
+        addedFiles.length || changedUnlistedLinks.length
+          ? addedResolutionByLanguage(projectRoot, addedFiles, resolverEnvironment.cargoManifests, changedUnlistedLinks)
+          : undefined;
+      if (addedResolutionForLanguage) {
+        for (const importer of await recheckSpecifierEdges(addedFiles, addedResolutionForLanguage)) {
+          reparseCachedFile(importer);
         }
+      }
+      if (addedFiles.length && addedResolutionForLanguage) {
         for (const importer of collectPythonPackageImporters(trackedEntries, addedFiles)) {
           if (allFiles.has(importer) && !changedFiles.has(importer)) reparseCachedFile(importer);
         }
@@ -5486,6 +5660,7 @@ async function buildProjectIndexIncrementalInProbeCache(
               configHash: currentConfigHashResult,
               discoveryContext,
               symlinks: linkedPlan.links,
+              unlistedSymlinkTargets,
             }),
         });
       }
