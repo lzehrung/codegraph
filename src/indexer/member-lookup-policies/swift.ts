@@ -609,8 +609,8 @@ export const swiftMemberLookupPolicy: MemberLookupPolicy = {
           if (fitsUse(def)) someFit = true;
           else someMiss = true;
         }
-        // A pattern, condition, or closure parameter binds a local the scope model does not declare, and a local
-        // hides every member of its name: a bare read one of them may bind has no kind to prefer.
+        // A pattern or condition binds a local the scope model does not declare. A bare read one of them may
+        // bind does not select a member kind.
         const bareReadMayBeLocal = (): boolean =>
           isSwiftBareName(node) && swiftNameMayBeRebound(node, normalize(member), normalize);
         const hiddenByLocal = someFit && someMiss && use === "value" && bareReadMayBeLocal();

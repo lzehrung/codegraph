@@ -17,6 +17,12 @@ file reexports-clean/consumer.ts -> reexports-clean/facade.ts raw=./facade
 file reexports-clean/facade.ts -> reexports-clean/source.ts raw=./source
 file syntax/ambient.d.ts -> external:virtual-plugin type-only raw=virtual-plugin
 file syntax/consumer.ts -> external:virtual-plugin raw=virtual-plugin
+symbol closure-parameter-shadow/calls.ts::asyncOwner@11:16 -[calls]-> closure-parameter-shadow/calls.ts::callback@12:9 site=15:9
+symbol closure-parameter-shadow/calls.ts::asyncOwner@11:16 -[calls]-> closure-parameter-shadow/calls.ts::hit@1:10 site=16:3
+symbol closure-parameter-shadow/calls.ts::callback@12:9 -[calls]-> closure-parameter-shadow/calls.ts::hit@12:65 site=13:5
+symbol closure-parameter-shadow/calls.ts::callback@4:9 -[calls]-> closure-parameter-shadow/calls.ts::hit@4:50 site=5:5
+symbol closure-parameter-shadow/calls.ts::owner@3:10 -[calls]-> closure-parameter-shadow/calls.ts::callback@4:9 site=7:3
+symbol closure-parameter-shadow/calls.ts::owner@3:10 -[calls]-> closure-parameter-shadow/calls.ts::hit@1:10 site=8:3
 symbol commonjs-namespace/decoy-use.js::decoyRun@2:10 -[calls]-> commonjs-namespace/decoy.js::helper@1:27 site=2:30
 symbol commonjs-namespace/decoy-use.js::decoyRun@2:10 -[uses]-> commonjs-namespace/decoy.js::helper@1:27
 symbol commonjs-namespace/decoy-use.js::util@import -[helper]-> commonjs-namespace/decoy.js::helper@1:27

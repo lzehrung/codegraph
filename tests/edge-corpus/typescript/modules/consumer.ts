@@ -11,6 +11,7 @@ const starred = starValue; // @ref starValue
 const namespaced = nested.namespaceValue; // @ref namespaceValue
 const namespaceGoto = nested.namespaceValue; // @goto namespaceValue
 const widget = new Widget(); // @ref Widget @goto Widget
-const decoyText = "original"; // @not-ref original
-const decoyForms = [`original`, /original/]; // @not-ref original
+// @not-ref-block original
+const decoyText = "original",
+  decoyForms = [`original`, /original/];
 const decoyComment = 0; // original appears only in this comment

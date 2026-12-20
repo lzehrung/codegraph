@@ -1,5 +1,6 @@
 /** C# call-form cells (docs/plans/2026-09-28-unified-name-resolution.md, Step 1). */
 import type { CallFormOmission, MatrixCell } from "../types.js";
+import { closureParameterShadowCell } from "../../helpers/closure-parameter-shadow-fixture.js";
 import {
   CSHARP_ALIAS_BOUNDARIES,
   csharpAliasBoundaryFixture,
@@ -80,6 +81,7 @@ const staticReceiverFiles = (useFile: string): Record<string, string> => ({
 const partialGenericRoot = csharpPartialGenericRootFixture();
 
 export const csharpCells: MatrixCell[] = [
+  closureParameterShadowCell("csharp"),
   {
     id: "csharp/receiver-and-selector-same-name",
     language: "csharp",

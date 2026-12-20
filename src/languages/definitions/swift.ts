@@ -153,6 +153,7 @@ export const SWIFT_DEF: LanguageDefinition = {
       (typealias_declaration name: (type_identifier) @name)
       (property_declaration name: (pattern bound_identifier: (simple_identifier) @name))
       (parameter name: (simple_identifier) @name)
+      (lambda_parameter name: (simple_identifier) @name)
       (protocol_function_declaration name: (simple_identifier) @name)
       (protocol_property_declaration name: (pattern bound_identifier: (simple_identifier) @name))
       (associatedtype_declaration name: (type_identifier) @name)
@@ -209,6 +210,7 @@ export const SWIFT_DEF: LanguageDefinition = {
         "typealias_declaration",
         "associatedtype_declaration",
         "parameter",
+        "lambda_parameter",
         "protocol_function_declaration",
         "protocol_property_declaration",
       ])
@@ -235,6 +237,7 @@ export const SWIFT_DEF: LanguageDefinition = {
     "init_declaration",
     "deinit_declaration",
     "subscript_declaration",
+    "lambda_literal",
   ]),
   createsBlockScope: nodeTypeIn([
     "function_body",

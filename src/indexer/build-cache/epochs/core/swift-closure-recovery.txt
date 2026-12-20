@@ -1,0 +1,1 @@
+Reject recovered Swift closure parameters when the syntax does not prove a binding.

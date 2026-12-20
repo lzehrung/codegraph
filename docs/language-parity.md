@@ -201,6 +201,7 @@ See the generated [fixture test matrix](./benchmarks/fixture-snapshot.md) for pe
 - Several same-name members on one type are dropped unless argument count picks one; an ambiguous inheritance level emits nothing.
 - Go-to-definition and the detailed graph agree on call sites, except module top-level calls and computed or parenthesized callees (`(a ?? b)()`, `(f)()`).
 - A callback resolving to a parameter or local may have no edge; a literal-valued binding never gets one.
+- Rust, Swift, C#, JavaScript, TypeScript, and TSX calls through closure parameters bind to the parameters in `goToDefinition` and `findReferences`. The detailed graph does not give those calls to a same-named enclosing function or method. For an indexed closure parameter, `previewRename` edits that parameter and its uses, not the enclosing declaration.
 - A call the only candidate cannot accept by argument count still navigates to it; the graph records no edge.
 - Call hierarchy follows only resolved `calls` edges between indexed callables; ambiguous or unproven bindings emit no edge.
 - Not claimed: overload, virtual, trait, or interface dispatch, function pointers, macros, reflection, dynamic sends, name-only guesses; `includeHeuristic` adds no edges.

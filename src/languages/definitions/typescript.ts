@@ -15,6 +15,7 @@ import {
   ECMASCRIPT_REFERENCE_BLOCK_PRIORITIES,
   ecmaReferenceSpelling,
   ecmaScriptFunctionFieldBlock,
+  isEcmaScriptSingleArrowParameter,
   isEcmaScriptTypeOnlyStatement,
 } from "./js-family.js";
 
@@ -220,6 +221,7 @@ const BASE_HELPERS = {
     const parentType = parent?.type;
     if (!parent || !parentType) return false;
     if (parentType === "variable_declarator") return parent.childForFieldName("name")?.id === node.id;
+    if (parentType === "arrow_function") return isEcmaScriptSingleArrowParameter(node);
     if (parentType === "public_field_definition" || parentType === "enum_assignment") {
       const name = parent.childForFieldName("name") ?? parent.childForFieldName("property");
       return name?.id === node.id;

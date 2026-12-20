@@ -86,8 +86,6 @@ export type ReceiverCallCandidate = {
    * a node id, or `null` when it proved none. Absent when the unit left the call to the global phase.
    */
   pythonInstanceTarget?: string | null;
-  /** Free function to use only if a Swift receiver has no matching member. */
-  fallbackTargetId?: string | undefined;
   /** Receiver names a class context (e.g. `self` inside Ruby `Struct.new`), so generated instance members stay hidden. */
   hideGeneratedMembers?: boolean;
 };
@@ -114,17 +112,6 @@ const MEMBER_OVERLOAD_LANGUAGE_IDS: Record<string, true> = {
   ts: true,
   tsx: true,
 };
-
-/** Bare calls inside members can target a proven member even without an explicit receiver. */
-const IMPLICIT_SELF_MEMBER_CALL_LANGUAGES: Record<string, true> = {
-  csharp: true,
-  swift: true,
-};
-
-/** Whether a bare, receiver-less call inside a member function may target `this`/an inherited member. */
-export function supportsImplicitSelfMemberCalls(languageId: string): boolean {
-  return !!IMPLICIT_SELF_MEMBER_CALL_LANGUAGES[languageId];
-}
 
 /** Whether member lookup uses call arity to select or reject same-name declarations. */
 export function supportsReceiverMemberOverloads(languageId: string): boolean {
@@ -1996,12 +1983,8 @@ export function emitReceiverCallEdges(
     } else if (lookup.status === "ambiguous" && existingTargets.size) {
       rejectedCallSites.add(siteKey);
     }
-    if (receiverDisposition === "none") {
-      if (candidate.fallbackTargetId && !existingTargets.size) {
-        recordEdge(candidate.callerId, candidate.fallbackTargetId, "calls", candidate.site);
-      } else if (existingTargets.size) {
-        rejectedCallSites.add(siteKey);
-      }
+    if (receiverDisposition === "none" && existingTargets.size) {
+      rejectedCallSites.add(siteKey);
     }
   }
   const removed: SymbolGraph["edges"][number][] = [];

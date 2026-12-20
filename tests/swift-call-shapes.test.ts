@@ -1196,13 +1196,14 @@ describe("Swift binders that shadow a property and a method", () => {
   // The 1-based line of the first row that declares `needle`, so rows can be added without renumbering the test.
   const lineOf = (needle: string): number => rows.findIndex((row) => row.includes(needle)) + 1;
 
-  it("leaves every binder form and its reads unresolved while a plain read names the property", async () => {
+  it("keeps unmodeled binders unresolved and resolves closure parameters and plain property reads", async () => {
     await withFixture("cg-swift-binder-forms-", { "Gen.swift": rows }, async (fixture, root) => {
       const at = (line: number, token: string, occurrence = 0) => siteOf(fixture, "Gen.swift", line, token, occurrence);
       const propertyLine = lineOf("var arguments: [String] = []");
       const methodLine = lineOf("func arguments(for");
       const takeLine = lineOf("func take");
       const failLine = lineOf("func fail");
+      const closureLine = lineOf("func closure(");
       const readLine = lineOf("func property()");
       const soloLine = lineOf("struct Solo") + 1;
       const binderCallers = {
@@ -1211,16 +1212,23 @@ describe("Swift binders that shadow a property and a method", () => {
         mutated: ["ifVar", "varTuple", "whileVar"],
       };
       await eachIndexPass(root, async (index) => {
-        // A tuple, for-tuple, `var` condition, `let` condition, `guard`, `for`, closure, `case`, and `catch` binding
-        // is a local the scope model does not declare: neither its binder nor a read of it names a member.
+        // Neither an unmodeled local binder nor a read of it names a member.
         const binderLines = Object.values(binderCallers)
           .flat()
-          .concat("closure", "catchLet")
+          .concat("catchLet")
           .map((caller) => lineOf(`func ${caller}(`));
         for (const line of binderLines) {
           await expectUnresolved(index, at(line, "arguments"));
           await expectUnresolved(index, at(line, "arguments", 1));
         }
+        // A typed closure parameter has its own binding, not the same-named property or method.
+        const parameter = at(closureLine, "arguments");
+        const read = at(closureLine, "arguments", 1);
+        await expectGoto(index, parameter, parameter);
+        await expectGoto(index, read, parameter);
+        expect(await referenceSpots(index, parameter)).toEqual(
+          [parameter, read].map(({ line, column }) => `Gen.swift:${line}:${column}`),
+        );
         await expectGoto(index, at(readLine, "arguments"), at(propertyLine, "arguments"));
         // No binder form leaks into the property's or the method's references; the property stays partially covered.
         expect(await referenceAnswer(index, at(propertyLine, "arguments"))).toEqual({
@@ -1240,7 +1248,6 @@ describe("Swift binders that shadow a property and a method", () => {
           await expectCalls(index, graph, file, caller, [at(failLine, "fail"), at(takeLine, "take")]);
         }
         // The closure calls `take` and its own local `g`, never the property or the method named by its binder.
-        const closureLine = lineOf("func closure(");
         await expectCalls(index, graph, file, "closure", [at(takeLine, "take"), at(closureLine, "g")]);
         for (const caller of [...binderCallers.mutated, "property"]) await expectCalls(index, graph, file, caller, []);
       });
@@ -2057,15 +2064,19 @@ describe("Swift protocol property requirements", () => {
         await expectUnresolved(index, at(2, "title"));
         await expectUnresolved(index, at(3, "send"));
         await expectUnresolved(index, at(4, "title"));
-        // A condition, closure, pattern, or loop binding and a generic parameter are locals the requirement never names.
+        // Unmodeled condition, pattern, loop, and generic bindings do not name a protocol requirement.
         await expectUnresolved(index, at(5, "title", 1));
-        await expectUnresolved(index, at(6, "title", 1));
-        await expectUnresolved(index, at(7, "count", 1));
         await expectUnresolved(index, at(8, "count", 1));
         await expectUnresolved(index, at(9, "title", 1));
         await expectUnresolved(index, at(10, "Element", 1));
-        // A function parameter is its own declaration.
+        // Typed and inferred closure parameters, like function parameters, bind their own reads.
+        await expectGoto(index, at(6, "title", 1), at(6, "title"));
+        await expectGoto(index, at(7, "count", 1), at(7, "count"));
         await expectGoto(index, at(11, "title", 1), at(11, "title"));
+        for (const name of ["title", "count"]) {
+          const requirement = siteOf(fixture, "Proto.swift", 1, name);
+          expect(await referenceSpots(index, requirement)).toEqual([`Proto.swift:1:${requirement.column}`]);
+        }
       });
     });
   });

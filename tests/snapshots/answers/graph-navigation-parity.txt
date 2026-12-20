@@ -86,7 +86,7 @@ file swift-module-qualified-call/Elsewhere.swift language=swift identifiers=10 d
 file swift-module-qualified-call/Helpers.swift language=swift identifiers=2 declarations=1 syntax=available
 file swift-module-qualified-call/Utils.swift language=swift identifiers=9 declarations=4 syntax=available
 file swift-module-qualified-call/main.swift language=swift identifiers=18 declarations=4 syntax=available
-file swift-overload/over.swift language=swift identifiers=41 declarations=13 syntax=available
+file swift-overload/over.swift language=swift identifiers=41 declarations=14 syntax=available
 file swift-type-instance-call/Box.swift language=swift identifiers=9 declarations=5 syntax=available
 file swift-type-instance-call/other/Box.swift language=swift identifiers=3 declarations=3 syntax=available
 file ts-ambiguous/calls.ts language=ts identifiers=11 declarations=7 syntax=available
@@ -855,8 +855,8 @@ goto swift-overload/over.swift:7:30 "pick" -> not_found "No matching Swift membe
 goto swift-overload/over.swift:8:10 "trailing" -> ok swift-overload/over.swift:8:10-8:18 function "trailing" prov={"backend":"native","confidence":"high","resolution":"exact"}
 goto swift-overload/over.swift:8:24 "Int" -> not_found "No matching local or imported definition"
 goto swift-overload/over.swift:8:35 "pick" -> not_found "No matching Swift member definition"
-goto swift-overload/over.swift:8:45 "x" -> not_found "No matching local or imported definition"
-goto swift-overload/over.swift:8:50 "x" -> not_found "No matching local or imported definition"
+goto swift-overload/over.swift:8:45 "x" -> ok swift-overload/over.swift:8:45-8:46 variable "x" prov={"backend":"native","confidence":"high","resolution":"exact"}
+goto swift-overload/over.swift:8:50 "x" -> ok swift-overload/over.swift:8:45-8:46 variable "x" prov={"backend":"native","confidence":"high","resolution":"exact"}
 goto swift-type-instance-call/Box.swift:1:7 "Box" -> ok swift-type-instance-call/Box.swift:1:7-1:10 class "Box" prov={"backend":"native","confidence":"high","resolution":"exact"}
 goto swift-type-instance-call/Box.swift:2:17 "staticHelper" -> ok swift-type-instance-call/Box.swift:2:17-2:29 function "staticHelper" prov={"backend":"native","confidence":"high","resolution":"exact"}
 goto swift-type-instance-call/Box.swift:3:10 "instanceHelper" -> ok swift-type-instance-call/Box.swift:3:10-3:24 function "instanceHelper" prov={"backend":"native","confidence":"high","resolution":"exact"}
@@ -1202,7 +1202,7 @@ goto zig-bare-member/self.zig:1:7 "Self" -> ok zig-bare-member/self.zig:1:7-1:11
 goto zig-bare-member/self.zig:2:12 "helper" -> ok zig-bare-member/self.zig:2:12-2:18 function "helper" prov={"backend":"native","confidence":"high","resolution":"exact"}
 goto zig-bare-member/self.zig:3:12 "caller" -> ok zig-bare-member/self.zig:3:12-3:18 function "caller" prov={"backend":"native","confidence":"high","resolution":"exact"}
 goto zig-bare-member/self.zig:3:28 "helper" -> not_found "No matching local or imported definition"
-project tests/samples/graph-navigation-parity files=118 goto=1083 declarations=491 referenceTargets=500
+project tests/samples/graph-navigation-parity files=118 goto=1083 declarations=492 referenceTargets=501
 ref arity-receiver/Box.cs:1:18-1:24 function "Target" -> arity-receiver/Box.cs:1:18-1:24 order=0
 ref arity-receiver/Box.cs:1:18-1:24 function "Target" -> arity-receiver/Box.cs:1:61-1:67 order=1 prov={"backend":"native","confidence":"medium","resolution":"member-access"}
 ref arity-receiver/Box.cs:1:18-1:24 function "Target" -> arity-receiver/Box.cs:1:95-1:101 order=2 prov={"backend":"native","confidence":"medium","resolution":"member-access"}
@@ -1807,6 +1807,8 @@ ref swift-overload/over.swift:5:27-5:36 variable "transform" -> swift-overload/o
 ref swift-overload/over.swift:6:10-6:14 function "zero" -> swift-overload/over.swift:6:10-6:14 order=0
 ref swift-overload/over.swift:7:10-7:13 function "two" -> swift-overload/over.swift:7:10-7:13 order=0
 ref swift-overload/over.swift:8:10-8:18 function "trailing" -> swift-overload/over.swift:8:10-8:18 order=0
+ref swift-overload/over.swift:8:45-8:46 variable "x" -> swift-overload/over.swift:8:45-8:46 order=0
+ref swift-overload/over.swift:8:45-8:46 variable "x" -> swift-overload/over.swift:8:50-8:51 order=1
 ref swift-type-instance-call/Box.swift:1:7-1:10 class "Box" -> swift-type-instance-call/Box.swift:1:7-1:10 order=0
 ref swift-type-instance-call/Box.swift:1:7-1:10 class "Box" -> swift-type-instance-call/Box.swift:4:21-4:24 order=1
 ref swift-type-instance-call/Box.swift:1:7-1:10 class "Box" -> swift-type-instance-call/Box.swift:5:24-5:27 order=2
@@ -2428,6 +2430,7 @@ refs swift-overload/over.swift:5:27-5:36 variable "transform" -> ok swift-overlo
 refs swift-overload/over.swift:6:10-6:14 function "zero" -> ok swift-overload/over.swift:6:10-6:14 function "zero" coverage=partial scope=indexed_candidates reasons=["strategy_unavailable"] affected=[] count=1 prov={"backend":"native","confidence":"high","resolution":"exact"}
 refs swift-overload/over.swift:7:10-7:13 function "two" -> ok swift-overload/over.swift:7:10-7:13 function "two" coverage=partial scope=indexed_candidates reasons=["strategy_unavailable"] affected=[] count=1 prov={"backend":"native","confidence":"high","resolution":"exact"}
 refs swift-overload/over.swift:8:10-8:18 function "trailing" -> ok swift-overload/over.swift:8:10-8:18 function "trailing" coverage=partial scope=indexed_candidates reasons=["strategy_unavailable"] affected=[] count=1 prov={"backend":"native","confidence":"high","resolution":"exact"}
+refs swift-overload/over.swift:8:45-8:46 variable "x" -> ok swift-overload/over.swift:8:45-8:46 variable "x" coverage=partial scope=indexed_candidates reasons=["strategy_unavailable"] affected=[] count=2 prov={"backend":"native","confidence":"high","resolution":"exact"}
 refs swift-type-instance-call/Box.swift:1:7-1:10 class "Box" -> ok swift-type-instance-call/Box.swift:1:7-1:10 class "Box" coverage=partial scope=indexed_candidates reasons=["strategy_unavailable"] affected=[] count=3 prov={"backend":"native","confidence":"high","resolution":"exact"}
 refs swift-type-instance-call/Box.swift:2:17-2:29 function "staticHelper" -> ok swift-type-instance-call/Box.swift:2:17-2:29 function "staticHelper" coverage=partial scope=indexed_candidates reasons=["strategy_unavailable"] affected=[] count=2 prov={"backend":"native","confidence":"high","resolution":"exact"}
 refs swift-type-instance-call/Box.swift:3:10-3:24 function "instanceHelper" -> ok swift-type-instance-call/Box.swift:3:10-3:24 function "instanceHelper" coverage=partial scope=indexed_candidates reasons=["strategy_unavailable"] affected=[] count=1 prov={"backend":"native","confidence":"high","resolution":"exact"}

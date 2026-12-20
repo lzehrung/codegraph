@@ -3,6 +3,7 @@
  * `jsOmissions` below states why one form has no cell.
  */
 import type { CallFormOmission, MatrixCell } from "../types.js";
+import { closureParameterShadowCell } from "../../helpers/closure-parameter-shadow-fixture.js";
 
 export const jsOmissions: readonly CallFormOmission[] = [
   {
@@ -14,6 +15,7 @@ export const jsOmissions: readonly CallFormOmission[] = [
 ];
 
 export const jsCells: MatrixCell[] = [
+  closureParameterShadowCell("js"),
   {
     id: "js/private-self-member-call",
     language: "js",

@@ -3,6 +3,7 @@
  * below states why two forms have no cell.
  */
 import type { CallFormOmission, MatrixCell } from "../types.js";
+import { closureParameterShadowCell } from "../../helpers/closure-parameter-shadow-fixture.js";
 import { typeParameterReceiverCell } from "../../helpers/type-parameter-receiver-fixture.js";
 
 export const rustOmissions: readonly CallFormOmission[] = [
@@ -21,6 +22,7 @@ export const rustOmissions: readonly CallFormOmission[] = [
 ];
 
 export const rustCells: MatrixCell[] = [
+  closureParameterShadowCell("rust"),
   {
     id: "rust/bare-call",
     language: "rust",

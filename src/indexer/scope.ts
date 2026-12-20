@@ -1354,6 +1354,7 @@ export function buildScopeIndexFromSource(
 
     let pushed = false;
     let pushedScopeCount = 0;
+    let boundParameters: SyntaxNodeLike | null = null;
     const namespacePathStart = cppNamespacePath.length;
     const cppNamespaceName =
       bindingRules?.qualifiedFunctionNames && nodeType === "namespace_definition"
@@ -1410,8 +1411,10 @@ export function buildScopeIndexFromSource(
       if (receiverTypeParameters) {
         for (const name of receiverTypeParameters) declareTypeParameter(name);
       }
-      const params = node.childForFieldName("parameters");
-      if (params) addPatternDecls(params, "param");
+      const alternateField = row.alternateParameterField;
+      boundParameters =
+        node.childForFieldName("parameters") ?? (alternateField ? node.childForFieldName(alternateField) : null);
+      if (boundParameters) addPatternDecls(boundParameters, "param");
       collectHoistedDeclarations(node);
       attachPendingNames(scope);
     } else if (support.createsBlockScope(node) || createsMemberScope) {
@@ -1429,6 +1432,7 @@ export function buildScopeIndexFromSource(
         pushedScopeCount = 1;
         const blockParams = node.childForFieldName("parameters");
         if (blockParams && (blockParams.type === "block_parameters" || blockParams.type === "lambda_parameters")) {
+          boundParameters = blockParams;
           addPatternDecls(blockParams, "param");
         }
       }
@@ -1513,6 +1517,7 @@ export function buildScopeIndexFromSource(
     if (
       declarationName &&
       scopeDeclarationNames(node) &&
+      (!row.acceptLocalCapture || row.acceptLocalCapture(node)) &&
       !isScopedEnumeratorName(node) &&
       !preRegisteredNameSpans.has(nameSpanKey(node))
     ) {
@@ -1559,20 +1564,17 @@ export function buildScopeIndexFromSource(
       for (const variable of promotedBindings.collect(node, source)) addBinding(target, variable, "local");
     }
 
-    const params = pushed ? node.childForFieldName("parameters") : null;
     for (const child of node.namedChildren) {
       if (pushed) {
-        const skipsFunctionParameters = params?.id === child.id && support.createsFunctionScope(node);
-        const skipsBlockParameters =
-          (child.type === "block_parameters" || child.type === "lambda_parameters") &&
-          support.createsBlockScope(node) &&
-          params?.startIndex === child.startIndex &&
-          params.endIndex === child.endIndex;
+        const skipsBoundParameters =
+          boundParameters &&
+          boundParameters.startIndex === child.startIndex &&
+          boundParameters.endIndex === child.endIndex;
         const skipsNameOrParameters =
           (row.functionNameTypes?.has(nodeType) || row.classNameTypes?.has(nodeType)) &&
           row.childSkipNameTypes?.has(child.type);
         const skipsCppNamespaceName = createsCppNamespaceScope && node.childForFieldName("name")?.id === child.id;
-        if (skipsFunctionParameters || skipsBlockParameters || skipsNameOrParameters || skipsCppNamespaceName) {
+        if (skipsBoundParameters || skipsNameOrParameters || skipsCppNamespaceName) {
           continue;
         }
       }

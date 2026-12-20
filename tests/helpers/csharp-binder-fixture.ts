@@ -88,7 +88,7 @@ export type CsharpBinder = {
 };
 
 export const CSHARP_BINDERS: readonly CsharpBinder[] = [
-  { declaration: [11, 37], uses: [[11, 49]], unindexed: true },
+  { declaration: [11, 37], uses: [[11, 49]] },
   { declaration: [15, 10], uses: [[16, 12]], unindexed: true },
   { declaration: [19, 10], uses: [[20, 12]], unindexed: true },
   { declaration: [23, 10], uses: [[24, 12]] },

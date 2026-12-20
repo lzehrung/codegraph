@@ -21,6 +21,19 @@ file crate/src/nested/mod.rs -> crate/src/nested/child.rs raw=child
 file invalid-path-dependency/src/lib.rs -> invalid-path-dependency/src/crate_a.rs raw=crate_a
 file package-self-resolution/src/lib.rs -> package-self-resolution/src/item.rs raw=item
 file package-self-resolution/src/main.rs -> package-self-resolution/src/item.rs raw=edge_package::item
+symbol closure-parameter-shadow/calls.rs::modifiers@32:4 -[calls]-> closure-parameter-shadow/calls.rs::hit@1:4 site=44:5
+symbol closure-parameter-shadow/calls.rs::modifiers@32:4 -[calls]-> closure-parameter-shadow/calls.rs::hit@33:19 site=34:9
+symbol closure-parameter-shadow/calls.rs::modifiers@32:4 -[calls]-> closure-parameter-shadow/calls.rs::hit@36:15 site=37:9
+symbol closure-parameter-shadow/calls.rs::modifiers@32:4 -[calls]-> closure-parameter-shadow/calls.rs::hit@39:18 site=40:9
+symbol closure-parameter-shadow/calls.rs::modifiers@32:4 -[calls]-> closure-parameter-shadow/calls.rs::hit@39:18 site=42:9
+symbol closure-parameter-shadow/calls.rs::owner@3:4 -[calls]-> closure-parameter-shadow/calls.rs::callback@4:9 site=7:5
+symbol closure-parameter-shadow/calls.rs::owner@3:4 -[calls]-> closure-parameter-shadow/calls.rs::hit@1:4 site=8:5
+symbol closure-parameter-shadow/calls.rs::owner@3:4 -[calls]-> closure-parameter-shadow/calls.rs::hit@4:31 site=5:9
+symbol closure-parameter-shadow/calls.rs::patterns@11:4 -[calls]-> closure-parameter-shadow/calls.rs::callback@12:9 site=18:5
+symbol closure-parameter-shadow/calls.rs::patterns@11:4 -[calls]-> closure-parameter-shadow/calls.rs::hit@12:22 site=14:13
+symbol closure-parameter-shadow/calls.rs::patterns@11:4 -[calls]-> closure-parameter-shadow/calls.rs::nested@13:13 site=16:9
+symbol closure-parameter-shadow/calls.rs::type_positions@23:4 -[calls]-> closure-parameter-shadow/calls.rs::callback@24:9 site=29:5
+symbol closure-parameter-shadow/calls.rs::type_positions@23:4 -[instantiates]-> closure-parameter-shadow/calls.rs::Action@21:8 site=29:14
 symbol crate/src/api.rs::Ring@import -[Circle]-> crate/src/shapes.rs::Circle@2:12
 symbol crate/src/api.rs::mul@import -[mul]-> crate/src/calc.rs::mul@7:8
 symbol crate/src/api.rs::renamed_add@import -[add]-> crate/src/calc.rs::add@2:8

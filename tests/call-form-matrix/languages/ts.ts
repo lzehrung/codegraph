@@ -1,11 +1,13 @@
 /** TypeScript call-form cells (docs/plans/2026-09-28-unified-name-resolution.md, Step 1). */
 import type { CallFormOmission, MatrixCell } from "../types.js";
+import { closureParameterShadowCell } from "../../helpers/closure-parameter-shadow-fixture.js";
 import { typeParameterReceiverCell } from "../../helpers/type-parameter-receiver-fixture.js";
 
 /** Every call form has a cell; nothing is omitted. */
 export const tsOmissions: readonly CallFormOmission[] = [];
 
 export const tsCells: MatrixCell[] = [
+  closureParameterShadowCell("ts"),
   {
     id: "ts/split-generic-method-shadowing",
     language: "ts",

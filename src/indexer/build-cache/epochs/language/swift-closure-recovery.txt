@@ -1,0 +1,1 @@
+Guard Swift closure parameter captures against wildcards and error ancestry.
