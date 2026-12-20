@@ -120,8 +120,8 @@ export const CLI_COMMAND_TABLE: Readonly<Record<string, CliCommandEntry>> = {
   doctor: {
     stage: "base",
     run: async (ctx) => {
-      const { buildDoctorReport, formatDoctorSummary } = await import("./doctor.js");
-      const report = buildDoctorReport(ctx.parsed.positionals.at(-1));
+      const { buildDoctorCommandReport, formatDoctorSummary } = await import("./doctor.js");
+      const report = await buildDoctorCommandReport(ctx.projectRootFs, ctx.parsed.positionals.at(-1));
       writeCliOutput({ hasFlag: ctx.hasFlag, writeJSONLine, writeStdoutLine }, report, formatDoctorSummary);
       if (!report.native.available) exitCli(1);
     },

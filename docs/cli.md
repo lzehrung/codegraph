@@ -195,6 +195,7 @@ Config validation can perform Git discovery first and share its results with lat
 - [Caching and graphs](./caching-and-graphs.md#cache-location) gives the disk cache location and the migration of an earlier `.codegraph-cache/` directory.
 - A tracked manifest is left tracked and the ignore policy is unchanged. Non-Git projects remain supported without creating `.gitignore`, and directory or symlink `.gitignore` paths fail before manifest creation with guidance to replace the path or opt out.
 - `status` reports whether lifecycle metadata exists, last sync time, then/current file counts, per-file content drift (files changed even when counts match, e.g. edits in place or N files swapped for N others), config/build-option drift, analysis label, and the suggested next command. Use `--json` for `schemaVersion: 1`.
+- `status` also reports the installed CLI `version`, with an `updateNotice` when a newer release is available. See [Doctor and skill commands](#doctor-and-skill-commands) for update checks and opt-outs.
 - `sync` refreshes the manifest after edits and requires an initialized project unless `--init` is passed. `sync --init` performs the same ignore preparation and accepts `--no-update-gitignore`; ordinary `sync` never changes ignore policy.
 - Initializing JSON results add an optional `gitignore` object with `.gitignore` path and `added`, `already-ignored`, `tracked`, `not-git`, or `disabled` status. The lifecycle manifest schema remains unchanged.
 - `uninit` removes the manifest and leaves any root `.gitignore` rule. It keeps `.codegraph/cache/`, `server.json`, and `server.log`, even with `--force`, and refuses unknown `.codegraph/` entries unless `--force` is passed.
@@ -876,6 +877,9 @@ codegraph version --json
 # Inspect package identity plus backend and runtime state
 codegraph doctor
 
+# Check for version drift with an MCP owner or server for another project
+codegraph doctor --root /path/to/repo
+
 # Inspect one explicit graph or index artifact path
 codegraph doctor ./.codegraph/cache/index-v1
 
@@ -916,6 +920,12 @@ codegraph skill doctor
 `doctor.native.origin` reports `workspace`, `package`, or `cache`, plus normalized source and loaded paths when known. Cache origins include the target, package version, cache key, SHA-256, and `updateSafeForCurrentProcess`; a package fallback retains `cacheError` instead of treating cache preparation failure as native unavailability.
 
 `doctor.native.update` reports bounded, normalized `staleRetirementPaths`, `runningVersion`, `installedVersion`, `restartRequired`, and an optional reason. Doctor never deletes retirement paths, cache entries, or running processes.
+
+`codegraph doctor` and `codegraph status` check the public npm registry for a newer stable 3.x release. A notice gives the upgrade command for the install channel. In JSON, the optional `updateNotice` contains `latestVersion`, `channel`, and `upgradeCommand`; the check does not change the exit code.
+
+Codegraph caches successful checks in the user cache directory for 24 hours. A registry request has a 1.5-second timeout; an offline or failed check shows no notice. Set `CODEGRAPH_NO_UPDATE_CHECK=1` to turn off checks and notices. They are also off when `CI` is set or when tests run; `codegraph mcp serve` never checks the registry.
+
+`codegraph doctor` checks the managed MCP registry for `--root` (default: the current directory). If the registry lists another version for a running PID, the optional JSON `mcpVersionDrift` reports `cliVersion`, `serverVersion`, and `kind` (`shared-owner` or `server`). Use `codegraph server status` to verify the process before restarting it. This local check does not require the npm registry, and unregistered servers are not detected.
 
 After installing or updating codegraph, restart or reload each MCP client so it launches the current package and tool catalog. If behavior still looks stale, run `codegraph doctor --json` from the same shell or configured executable path, compare running and installed identity, then use MCP `refresh_index` only for repository snapshot freshness.
 

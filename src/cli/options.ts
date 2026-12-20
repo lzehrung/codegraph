@@ -267,10 +267,10 @@ const CLI_COMMAND_SCHEMAS = new Map<string, CliCommandSchema>([
   ],
   [
     "doctor",
-    commandSchema(["--json", "--pretty"], [], {
+    commandSchema(["--json", "--pretty"], ["--root"], {
       kind: "max",
       max: 1,
-      usage: "Usage: codegraph doctor [artifact-path] [--json | --pretty]",
+      usage: "Usage: codegraph doctor [artifact-path] [--root <path>] [--json | --pretty]",
     }),
   ],
   [

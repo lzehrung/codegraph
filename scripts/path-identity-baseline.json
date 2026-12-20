@@ -171,42 +171,10 @@
     },
     {
       "file": "src/cli/server.ts",
-      "rule": "absolute-equality",
-      "symbol": "sameRoot",
-      "fingerprint": "87b9c86ea9104a2b931e5bea44b44ee21c88947fac6b916aa31628ed0edb4d6d",
-      "expression": "normalizeServerRoot ( left ) === normalizeServerRoot ( right )",
-      "count": 1
-    },
-    {
-      "file": "src/cli/server.ts",
-      "rule": "direct-realpath",
-      "symbol": "resolveServerStateDirectory",
-      "fingerprint": "3c68808f47e37a3c55d2f68b8d9c3b3240bd79e514a812a9a92d6636be0d7a9a",
-      "expression": "fs . realpath ( registryDirectory )",
-      "count": 2
-    },
-    {
-      "file": "src/cli/server.ts",
       "rule": "direct-realpath",
       "symbol": "resolveServerLifecycleCredentialPath",
       "fingerprint": "cbde9c4887b5c6f75bbde882cb11967f56e113867ef63b42e4169977f46ecff6",
       "expression": "fs . realpath ( credentialDirectory )",
-      "count": 1
-    },
-    {
-      "file": "src/cli/server.ts",
-      "rule": "direct-realpath",
-      "symbol": "resolveServerRoot",
-      "fingerprint": "f3c58a3f159b7ffa358115dd39377d9f2384ac5963984033f93fbb87f221f297",
-      "expression": "fs . realpath ( path . resolve ( root ) )",
-      "count": 1
-    },
-    {
-      "file": "src/cli/server.ts",
-      "rule": "path-case",
-      "symbol": "normalizeServerRoot",
-      "fingerprint": "ca8a0f0f3ac88211c1b9d1ccf48d0d87183edaf96652a3f22f0048a41af668ed",
-      "expression": "resolved . toLowerCase ( )",
       "count": 1
     },
     {

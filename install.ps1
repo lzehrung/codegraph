@@ -477,8 +477,14 @@ if (origin.packageName !== nativePackage.name || origin.packageVersion !== nativ
     throw "Bundled Codegraph returned an unsafe version: $InstalledVersion"
   }
   Invoke-StandaloneBundleVerification $Bundle "-" $InstalledVersion
-  $DoctorJsonLines = & $Node $Cli doctor --json
-  if ($LASTEXITCODE -ne 0) { throw "Bundled codegraph doctor failed." }
+  $PreviousNoUpdateCheck = $env:CODEGRAPH_NO_UPDATE_CHECK
+  try {
+    $env:CODEGRAPH_NO_UPDATE_CHECK = "1"
+    $DoctorJsonLines = & $Node $Cli doctor --json
+    if ($LASTEXITCODE -ne 0) { throw "Bundled codegraph doctor failed." }
+  } finally {
+    $env:CODEGRAPH_NO_UPDATE_CHECK = $PreviousNoUpdateCheck
+  }
   Invoke-StandaloneDoctorVerification ($DoctorJsonLines -join "`n")
 
   $VersionRoot = Join-Path $InstallBase $InstalledVersion

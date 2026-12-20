@@ -418,7 +418,7 @@ case "$INSTALLED_VERSION" in
   ''|*[!0-9A-Za-z._-]*) echo "Bundled Codegraph returned an unsafe version: $INSTALLED_VERSION" >&2; exit 1 ;;
 esac
 verify_standalone_bundle "$BUNDLE" "$INSTALLED_VERSION" ""
-"$BUNDLE/node" "$BUNDLE/dist/cli.js" doctor --json > "$TMP_ROOT/doctor.json"
+CODEGRAPH_NO_UPDATE_CHECK=1 "$BUNDLE/node" "$BUNDLE/dist/cli.js" doctor --json > "$TMP_ROOT/doctor.json"
 verify_native_doctor
 VERSION_ROOT="$INSTALL_BASE/$INSTALLED_VERSION"
 mkdir -p "$INSTALL_BASE"

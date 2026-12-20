@@ -66,3 +66,19 @@ export function getCodegraphPackageIdentity(): CodegraphPackageIdentity {
     packageRoot: normalizePathForDisplay(packageRoot),
   };
 }
+
+export type CodegraphUpdateNotice = {
+  latestVersion: string;
+  channel: "npm-global" | "npx" | "standalone" | "source";
+  upgradeCommand: string;
+};
+
+export function isCodegraphUpdateCheckEnabled(env: NodeJS.ProcessEnv = process.env): boolean {
+  if (env.CI !== undefined || env.CODEGRAPH_NO_UPDATE_CHECK === "1") return false;
+  return env.NODE_ENV !== "test" && env.VITEST === undefined;
+}
+
+export function formatUpdateNotice(notice: CodegraphUpdateNotice): string {
+  const location = notice.channel === "source" ? " in the Codegraph checkout" : "";
+  return `Update available: Codegraph ${notice.latestVersion}. Run${location}: ${notice.upgradeCommand}`;
+}

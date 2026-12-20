@@ -15,7 +15,7 @@ import { isAnalysisComplete } from "../analysis-summary.js";
 import { errorMessage } from "../util/errors.js";
 import { isPlainRecord } from "../util/guards.js";
 import { fileIdentityKey, isFilePathWithinRoot } from "../util/paths.js";
-import { getCodegraphVersion } from "../util/package-info.js";
+import { getCodegraphPackageIdentity, getCodegraphVersion } from "../util/package-info.js";
 import { mapLimit } from "../util/concurrency.js";
 import { assertMcpRootScope } from "./root-preflight.js";
 import { mapMcpResponseEnvelopes, rebaseMcpResponseRoots } from "./response-envelopes.js";
@@ -29,6 +29,7 @@ import { awaitStdioMcpLifecycle, DEFAULT_MCP_STDIO_IDLE_TIMEOUT_MS } from "./std
 import { createCodegraphMcpStdioTransport } from "./stdio-transport.js";
 import { DEFAULT_MCP_TOOL_CONCURRENCY } from "./runtime-limits.js";
 import { listCodegraphMcpTools, MCP_TOOL_REGISTRY } from "./tools.js";
+import { readMcpServerInfo } from "./server-info.js";
 import {
   loadWorkspaceMcpConfig,
   type WorkspaceMcpConfig,
@@ -693,11 +694,10 @@ export async function serveWorkspaceMcp(options: {
     }
   };
 
+  const { version, packageRoot } = getCodegraphPackageIdentity();
+  const serverInfo = readMcpServerInfo("codegraph-workspace", version, packageRoot);
   const createProtocolServer = (): Server => {
-    const server = new Server(
-      { name: "codegraph-workspace", version: getCodegraphVersion() },
-      { capabilities: { tools: {} } },
-    );
+    const server = new Server(serverInfo, { capabilities: { tools: {} } });
     server.setRequestHandler("tools/list", () => ({ tools: listWorkspaceTools() }));
     server.setNotificationHandler("notifications/cancelled", (notification) => {
       const requestId = notification.params.requestId;

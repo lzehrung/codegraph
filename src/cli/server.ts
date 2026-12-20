@@ -17,10 +17,22 @@ import type { ResolvedSharedOwnerOptions } from "../mcp/owner-identity.js";
 import { exitWithError, type CliOptionContext, type CliPositionalsContext, type CliRootContext } from "./context.js";
 import { getCliCommandUsage, parseOptionalBoundedIntegerOption } from "./options.js";
 import { writeCliOutput } from "./pretty.js";
+import {
+  getServerProcessState,
+  isMissingFileError,
+  isMissingProcessError,
+  normalizeServerRoot,
+  readRegistry,
+  resolveRegistryPath,
+  resolveServerRoot,
+  resolveServerStatePath,
+  sameRoot,
+  SERVER_REGISTRY_SCHEMA_VERSION,
+  type CodegraphServerRegistry,
+} from "./server-registry.js";
 
 type ServerCommand = "start" | "status" | "stop";
 
-const SERVER_REGISTRY_SCHEMA_VERSION = 2;
 const SERVER_HEALTH_SCHEMA_VERSION = 1;
 const DEFAULT_SERVER_HOST = "127.0.0.1";
 const DEFAULT_SERVER_PORT = 7331;
@@ -115,10 +127,6 @@ type ServerStatus =
       health?: ServerHealth;
       reason?: string;
     };
-type RegistryReadResult =
-  | { status: "found"; registry: CodegraphServerRegistry }
-  | { status: "missing" }
-  | { status: "invalid" };
 type SpawnedServerProcess = {
   child: ChildProcess;
   startupDiagnostics: ServerStartupDiagnostics;
@@ -127,30 +135,6 @@ type ServerStartupDiagnostics = {
   read: () => Promise<string>;
   dispose: () => Promise<void>;
 };
-
-type LegacyCodegraphServerRegistry = {
-  schemaVersion: 1;
-  pid: number;
-  url: string;
-  root: string;
-  startedAt: string;
-  version: string;
-  credentialId?: undefined;
-  ownerIdentity?: undefined;
-};
-
-export type CodegraphServerRegistry =
-  | LegacyCodegraphServerRegistry
-  | {
-      schemaVersion: 2;
-      pid: number;
-      url: string;
-      root: string;
-      startedAt: string;
-      version: string;
-      credentialId: string;
-      ownerIdentity?: string;
-    };
 
 type ServerLifecycleCredential = {
   id: string;
@@ -857,44 +841,6 @@ function isServerHealth(value: unknown): value is ServerHealth {
   );
 }
 
-async function readRegistry(registryPath: string): Promise<RegistryReadResult> {
-  let raw: string;
-  try {
-    const stats = await fs.lstat(registryPath);
-    if (!stats.isFile() || stats.isSymbolicLink()) return { status: "invalid" };
-    raw = await fs.readFile(registryPath, "utf8");
-  } catch (error) {
-    return isMissingFileError(error) ? { status: "missing" } : { status: "invalid" };
-  }
-  try {
-    const parsed: unknown = JSON.parse(raw);
-    return isServerRegistry(parsed) ? { status: "found", registry: parsed } : { status: "invalid" };
-  } catch {
-    return { status: "invalid" };
-  }
-}
-
-function isServerRegistry(value: unknown): value is CodegraphServerRegistry {
-  if (!isPlainRecord(value)) return false;
-  const isCommonRegistry =
-    typeof value.pid === "number" &&
-    Number.isSafeInteger(value.pid) &&
-    value.pid > 0 &&
-    typeof value.url === "string" &&
-    typeof value.root === "string" &&
-    typeof value.startedAt === "string" &&
-    typeof value.version === "string";
-  if (!isCommonRegistry) return false;
-  if (value.schemaVersion === 1) return value.credentialId === undefined && value.ownerIdentity === undefined;
-  return (
-    value.schemaVersion === SERVER_REGISTRY_SCHEMA_VERSION &&
-    typeof value.credentialId === "string" &&
-    /^[a-f0-9-]{36}$/.test(value.credentialId) &&
-    (value.ownerIdentity === undefined ||
-      (typeof value.ownerIdentity === "string" && /^[a-f0-9]{64}$/.test(value.ownerIdentity)))
-  );
-}
-
 async function createServerLifecycleCredential(root: string): Promise<ServerLifecycleCredential> {
   const crypto = await import("node:crypto");
   const id = crypto.randomUUID();
@@ -1003,43 +949,6 @@ async function removeRegistry(root: string, credentialId: string | undefined): P
   if (credentialId) await removeServerLifecycleCredential(root, credentialId);
 }
 
-async function resolveRegistryPath(root: string, createDirectory: boolean): Promise<string | undefined> {
-  return resolveServerStatePath(root, "server.json", createDirectory);
-}
-
-async function resolveServerStatePath(
-  root: string,
-  fileName: string,
-  createDirectory: boolean,
-): Promise<string | undefined> {
-  const directory = await resolveServerStateDirectory(root, createDirectory);
-  if (!directory) return undefined;
-  return path.join(directory, fileName);
-}
-
-async function resolveServerStateDirectory(root: string, createDirectory: boolean): Promise<string | undefined> {
-  const registryDirectory = path.join(root, ".codegraph");
-  let realDirectory: string;
-  try {
-    realDirectory = await fs.realpath(registryDirectory);
-  } catch (error) {
-    if (!isMissingFileError(error)) throw error;
-    if (!createDirectory) return undefined;
-    await fs.mkdir(registryDirectory, { recursive: true });
-    realDirectory = await fs.realpath(registryDirectory);
-  }
-  if (!isFilePathWithinRoot(root, realDirectory) || sameRoot(root, realDirectory)) {
-    throw new Error(
-      `Codegraph server registry directory resolves outside project root: ${normalizePath(realDirectory)}`,
-    );
-  }
-  const stats = await fs.stat(realDirectory);
-  if (!stats.isDirectory()) {
-    throw new Error(`Codegraph server registry path is not a directory: ${normalizePath(realDirectory)}`);
-  }
-  return realDirectory;
-}
-
 async function assertRegularServerStateFile(filePath: string): Promise<void> {
   try {
     const stats = await fs.lstat(filePath);
@@ -1072,47 +981,9 @@ async function withServerLifecycleLock<T>(root: string, operation: () => Promise
   }
 }
 
-async function resolveServerRoot(root: string): Promise<string> {
-  return normalizePath(await fs.realpath(path.resolve(root)));
-}
-
-function sameRoot(left: string, right: string): boolean {
-  return normalizeServerRoot(left) === normalizeServerRoot(right);
-}
-
-function normalizeServerRoot(root: string): string {
-  const resolved = normalizePath(path.resolve(root));
-  return process.platform === "win32" ? resolved.toLowerCase() : resolved;
-}
-
 function serverUrl(host: string, port: number): string {
   const formattedHost = host.includes(":") && !host.startsWith("[") ? `[${host}]` : host;
   return `http://${formattedHost}:${port}/mcp`;
-}
-
-function isMissingFileError(error: unknown): boolean {
-  return error instanceof Error && "code" in error && error.code === "ENOENT";
-}
-
-type ServerProcessState = "running" | "missing" | "unknown";
-
-function getServerProcessState(pid: number): ServerProcessState {
-  try {
-    process.kill(pid, 0);
-    return "running";
-  } catch (error) {
-    if (isMissingProcessError(error)) return "missing";
-    if (isPermissionProcessError(error)) return "unknown";
-    throw error;
-  }
-}
-
-function isMissingProcessError(error: unknown): boolean {
-  return error instanceof Error && "code" in error && error.code === "ESRCH";
-}
-
-function isPermissionProcessError(error: unknown): boolean {
-  return error instanceof Error && "code" in error && error.code === "EPERM";
 }
 
 export type SharedOwnerConnection = {
