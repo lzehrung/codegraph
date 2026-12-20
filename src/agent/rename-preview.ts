@@ -293,8 +293,12 @@ export async function previewRenameInSnapshot(
   }
   const semanticReferences: Reference[] = [];
   let referenceFailure: string | undefined;
+  let referenceCounterparts: SymbolDef[] | undefined;
   const referenceOptions = {
     maxReferences: maxEdits + 1,
+    includeCounterpart(definition: SymbolDef) {
+      (referenceCounterparts ??= []).push(definition);
+    },
     // A rename can cover more declarations than a reference walk of one method can.
     ...(semanticDefinitions.size > 1
       ? { includesInheritedDeclaration: (definition: SymbolDef) => semanticDefinitions.has(defNodeId(definition)) }
@@ -356,6 +360,7 @@ export async function previewRenameInSnapshot(
     semanticDefinitions.set(defNodeId(companion), companion);
     await addMemberReferences(companion);
   }
+  for (const counterpart of referenceCounterparts ?? []) semanticDefinitions.set(defNodeId(counterpart), counterpart);
   if (companions?.unprovenReason) implementationAmbiguityReason ??= companions.unprovenReason;
   omittedImplementations += missingImplementationDefinitions;
   const edits: RenameEdit[] = [];

@@ -1,0 +1,1 @@
+Check reverse imports for package-qualified Go embedding before claiming complete field references.

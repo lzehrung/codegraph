@@ -674,11 +674,23 @@ export type MemberLookupPolicy = {
   /** For a syntax-only receiver member, bound the receiver scan. */
   syntaxOnlyReceiverReferences?(definitionName: SyntaxNodeLike):
     | {
-        candidateFileKeys(index: ProjectIndex, definition: SymbolDef, support: LanguageSupport): ReadonlySet<string>;
+        candidates(
+          index: ProjectIndex,
+          definition: SymbolDef,
+          definitionName: SyntaxNodeLike,
+          support: LanguageSupport,
+        ): { keys: ReadonlySet<string>; findUnprovenFile?(): Promise<FileId | undefined> };
       }
     | undefined;
   /** An unproven reference family can only make the definition's own reference coverage partial. */
   referenceFamilyUnproven?(definitionNameNode: SyntaxNodeLike): boolean;
+  /** An alternate declaration of the same name whose uses and rename edits belong to this declaration. */
+  referenceDeclarationCounterpart?(
+    index: ProjectIndex,
+    definition: SymbolDef,
+    definitionName: SyntaxNodeLike,
+    context: ParsedFileContext,
+  ): Promise<SymbolDef | undefined> | undefined;
   /** A same-spelled declaration might need a rename edit but is not a proven reference. */
   unprovenDeclarationCounterpart?(
     index: ProjectIndex,

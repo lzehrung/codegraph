@@ -685,6 +685,8 @@ type FindReferencesOptions = {
 type FindRenameReferencesOptions = FindReferencesOptions & {
   /** Exact declarations that the same preview already plans to edit. */
   includesInheritedDeclaration?: (definition: SymbolDef) => boolean;
+  /** A reference group adds this declaration to the same preview without rescanning its uses. */
+  includeCounterpart?: (definition: SymbolDef) => void;
 };
 
 export async function findReferences(
@@ -709,7 +711,7 @@ export async function findRenameReferences(
   def: SymbolDef,
   opts?: FindRenameReferencesOptions,
 ): Promise<FindReferencesResult> {
-  return findReferencesInternal(index, { def }, opts, "rename", opts?.includesInheritedDeclaration);
+  return findReferencesInternal(index, { def }, opts, "rename");
 }
 
 /**
@@ -863,9 +865,8 @@ export async function canonicalizePythonReceiverAttributeDefinition(
 async function findReferencesInternal(
   index: ProjectIndex,
   req: FindReferencesRequest,
-  opts: FindReferencesOptions | undefined,
+  opts: FindRenameReferencesOptions | undefined,
   collectionMode: "all" | "usages" | "rename",
-  includesInheritedDeclaration?: (definition: SymbolDef) => boolean,
 ): Promise<FindReferencesResult> {
   assertQuerySourceForIndex(index, "def" in req ? req.def.file : req.file);
   let def: SymbolDef | null = null;
@@ -976,10 +977,12 @@ async function findReferencesInternal(
 
   const definitionFile = def.file;
   const definitionSiteKey = referenceSiteKey(definitionFile, def.range);
+  let counterpartSiteKey: string | undefined;
   const explicitNamespaceMemberAliasFiles = new Set<string>();
   const includeReference = (ref: Reference): boolean => {
     if (collectionMode === "all") return true;
-    if (ref.via?.reexport || referenceSiteKey(ref.file, ref.range) === definitionSiteKey) return false;
+    const site = referenceSiteKey(ref.file, ref.range);
+    if (ref.via?.reexport || site === definitionSiteKey || site === counterpartSiteKey) return false;
     if (collectionMode === "usages") return ref.via?.importBinding === undefined;
     if (ref.via?.namespaceMember) {
       const hasExplicitAlias = namespaceBindingHasExplicitAlias(ref.via.import);
@@ -995,7 +998,10 @@ async function findReferencesInternal(
   const verifiedReferenceFilter = (fileId: string): ((reference: VerifiedNamedNodeReference) => boolean) => {
     // Already-collected sites must not consume the bounded scan's lookahead slot.
     if (collectionMode === "all") return (reference) => !seenRefs.has(referenceSiteKey(fileId, reference.range));
-    return (reference) => !reference.via?.reexport && referenceSiteKey(fileId, reference.range) !== definitionSiteKey;
+    return (reference) => {
+      const site = referenceSiteKey(fileId, reference.range);
+      return !reference.via?.reexport && site !== definitionSiteKey && site !== counterpartSiteKey;
+    };
   };
   let parsedContext: ParsedFileContext;
   try {
@@ -1085,10 +1091,22 @@ async function findReferencesInternal(
       ? await findCsharpPartialTypeEquivalents(index, definition)
       : [];
   const rubyReopen = referenceRules.reopenedTypes ? findRubyReopenedConstantParts(index, definition) : undefined;
+  const counterpartLookup = memberPolicy.referenceDeclarationCounterpart?.(
+    index,
+    definition,
+    referenceDefinitionName,
+    parsedContext,
+  );
+  const counterpart = counterpartLookup && (await counterpartLookup);
+  if (counterpart && collectionMode !== "all") {
+    counterpartSiteKey = referenceSiteKey(counterpart.file, counterpart.range);
+    if (collectionMode === "rename") opts?.includeCounterpart?.(counterpart);
+  }
   const equivalentDefinitions = [
     ...family.equivalents,
     ...csharpPartialEquivalents,
     ...(rubyReopen?.parts ?? []),
+    ...(counterpart ? [counterpart] : []),
     ...generatedPeerDefinitions(mod, definition, parsedContext.sup),
     ...(privateResolution?.status === "resolved"
       ? privateResolution.definitions.filter((candidate) => !sameDef(candidate, definition, index.languageExtensions))
@@ -2334,8 +2352,11 @@ async function findReferencesInternal(
   // visited are a prefix of that table; coverage counts them without listing them.
   let receiverScannedFileCount = 0;
   let boundedReceiverScannedFiles: FileId[] | undefined;
+  const receiverCandidates = scansReceiverReferences
+    ? syntaxOnlyReceiver?.candidates(index, referenceDef, referenceDefinitionName, parsedContext.sup)
+    : undefined;
   if (scansReceiverReferences) {
-    const receiverFileKeys = syntaxOnlyReceiver?.candidateFileKeys(index, referenceDef, parsedContext.sup);
+    const receiverFileKeys = receiverCandidates?.keys;
     const receiverDeclarationKey = receiverFileKeys && fileIdentityKey(definitionFile);
     // A Swift name that splits into Bloom tokens (including quoted names with spaces) needs a full scan.
     const nonTokenNameRequiresFullScan =
@@ -2611,7 +2632,7 @@ async function findReferencesInternal(
       mod.inheritedMethodOwners,
       ownerRules.inheritedMethodFamily,
       parsedContext.sup.normalizeIdentifier,
-      includesInheritedDeclaration,
+      collectionMode === "rename" ? opts?.includesInheritedDeclaration : undefined,
     );
     if (file) strategyUnavailableFiles.push(file);
   }
@@ -2622,7 +2643,7 @@ async function findReferencesInternal(
     equivalentDefinitions,
     occurrenceScan,
   );
-  const referenceCoverage = buildIndexedCandidateCoverage({
+  let referenceCoverage = buildIndexedCandidateCoverage({
     index,
     def: definition,
     languageId: parsedContext.sup.id,
@@ -2648,6 +2669,19 @@ async function findReferencesInternal(
     strategyUnavailableFiles,
     ...(unboundImportFiles ? { unboundImportFiles } : {}),
   });
+  // A bounded receiver strategy may prove a gap beyond its candidates. Only look for it when
+  // it would change completeness; the ordinary scan has already populated the query parse cache.
+  if (referenceCoverage.state === "complete" && receiverCandidates?.findUnprovenFile) {
+    const file = await receiverCandidates.findUnprovenFile();
+    if (file) {
+      referenceCoverage = {
+        scope: "indexed_candidates",
+        state: "partial",
+        reasons: ["strategy_unavailable"],
+        affectedFiles: [file],
+      };
+    }
+  }
 
   return {
     status: "ok",

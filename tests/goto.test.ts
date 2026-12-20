@@ -85,6 +85,10 @@ import { headerCallableFixture } from "./helpers/header-callable-fixture.js";
 import { GO_PACKAGE_QUALIFIER_SOURCES, expectGoPackageQualifierGoto } from "./helpers/go-package-qualifier-fixture.js";
 import { GO_TYPE_REFERENCE_SOURCES, expectGoResultTypeGoto } from "./helpers/go-type-reference-fixture.js";
 import { GO_LITERAL_KEY_SOURCES, expectGoLiteralKeyGoto } from "./helpers/go-literal-key-fixture.js";
+import {
+  GO_CROSS_PACKAGE_PROMOTION_SOURCES,
+  expectGoCrossPackagePromotionGoto,
+} from "./helpers/go-cross-package-promotion-fixture.js";
 import { cFamilyHeaders, elaboratedTagFixture } from "./helpers/c-family-elaborated-tags.js";
 import {
   CSHARP_BATCH5_SOURCES,
@@ -2208,6 +2212,12 @@ describe("Go to Definition", () => {
     it("navigates explicit and elided Go composite literal keys to the named type's fields", async () => {
       await withBatch3Fixture("cg-go-key-goto-", GO_LITERAL_KEY_SOURCES, (fixture) =>
         eachIndexMode(fixture, (index) => expectGoLiteralKeyGoto(fixture, index)),
+      );
+    });
+
+    it("does not guess a Go selector or literal key through a package-qualified embed", async () => {
+      await withBatch3Fixture("cg-go-qualified-promotion-goto-", GO_CROSS_PACKAGE_PROMOTION_SOURCES, (fixture) =>
+        eachIndexMode(fixture, (index) => expectGoCrossPackagePromotionGoto(fixture, index)),
       );
     });
 

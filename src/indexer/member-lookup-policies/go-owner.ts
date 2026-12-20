@@ -83,7 +83,12 @@ export const goInterfaceRenameCompanions: NonNullable<MemberLookupPolicy["rename
   }
 };
 
-function goFieldReferenceFileKeys(index: ProjectIndex, definition: SymbolDef, support: LanguageSupport): Set<string> {
+function goFieldReferenceCandidates(
+  index: ProjectIndex,
+  definition: SymbolDef,
+  definitionName: SyntaxNodeLike,
+  support: LanguageSupport,
+) {
   const peers = getCompilationUnitPeers(index, definition.file).files;
   const keys = new Set<string>();
   const exported = support.exportedNamePattern?.test(definition.localName);
@@ -95,11 +100,43 @@ function goFieldReferenceFileKeys(index: ProjectIndex, definition: SymbolDef, su
     const uses = candidateFilesImportingTarget(imports, peer);
     for (const use of uses ?? []) keys.add(fileIdentityKey(use));
   }
-  return keys;
+  if (!exported || keys.size === peers.size) return { keys };
+  return {
+    keys,
+    findUnprovenFile: () => goUnprovenPromotionFile(index, definition, definitionName, support, peers, keys),
+  };
+}
+
+async function goUnprovenPromotionFile(
+  index: ProjectIndex,
+  definition: SymbolDef,
+  definitionName: SyntaxNodeLike,
+  support: LanguageSupport,
+  peers: ReadonlySet<string>,
+  keys: ReadonlySet<string>,
+): Promise<string | undefined> {
+  const spec = definitionName.parent?.parent?.parent?.parent;
+  const owner = spec?.type === "type_spec" ? spec.childForFieldName("name") : null;
+  if (!owner || !goPackageTypeSpec(owner) || !support.exportedNamePattern?.test(owner.text)) return;
+  const spellings = [owner.text];
+  const member = [definition.localName];
+  // Only existing import candidates can directly embed this package's type by a qualified name.
+  for (const key of keys) {
+    // path-identity: file-key -- The reference candidates already use file identity keys.
+    const module = index.byFile.get(key);
+    // path-identity: spelling -- Both sides use the indexed module spelling.
+    if (!module || peers.has(module.file)) continue;
+    if (!module.locals.some((def) => def.kind === SymbolKind.TypeAlias && !def.functionScoped)) continue;
+    if (!bloomFilterMayContainName(index.bloomFilters?.get(key), support, spellings)) continue;
+    const context = await tryEnsureParsedContextForIndex(index, module.file);
+    if (!context || !goEmbedsImportedType(module, context, peers, owner.text)) continue;
+    const unprovenFile = goUncheckedPromotionFile(index, module.file, support, member);
+    if (unprovenFile) return unprovenFile;
+  }
 }
 
 const GO_FIELD_REFERENCES = {
-  candidateFileKeys: goFieldReferenceFileKeys,
+  candidates: goFieldReferenceCandidates,
 };
 
 export const goFieldReferenceSyntax: NonNullable<MemberLookupPolicy["syntaxOnlyReceiverReferences"]> = (name) =>
@@ -113,7 +150,73 @@ function goPackageTypeSpec(name: SyntaxNodeLike): SyntaxNodeLike | null {
   return spec.childForFieldName("name")?.id === name.id ? spec : null;
 }
 
-/** A same-package alias can supply the same public name in another build, not a use of this declaration. */
+type GoBuildTag = { name: string; negated: boolean };
+
+/** Only an exact, single leading //go:build literal proves a complementary alternative. */
+function goSingleBuildTag(root: SyntaxNodeLike): GoBuildTag | undefined {
+  let tag: GoBuildTag | undefined;
+  for (let offset = 0, child = root.child(0); child; child = root.child(++offset)) {
+    if (child.type === "package_clause") return tag;
+    if (child.type !== "comment") return;
+    const text = child.text.replace(/\r$/u, "");
+    if (/^\/\/[ \t]*\+build\b/u.test(text)) return;
+    if (!text.startsWith("//go:build")) continue;
+    if (tag) return;
+    const match = /^\/\/go:build (!?)([\w.]+)$/u.exec(text);
+    if (!match?.[2]) return;
+    tag = { name: match[2], negated: !!match[1] };
+  }
+}
+
+async function goOppositeTypeCounterpart(
+  index: ProjectIndex,
+  definition: SymbolDef,
+  declarationType: string,
+  tag: GoBuildTag,
+  context: ParsedFileContext,
+): Promise<SymbolDef | undefined> {
+  const name = context.sup.normalizeIdentifier(definition.localName);
+  const spellings = [definition.localName];
+  const declarationKey = fileIdentityKey(definition.file);
+  let counterpart: SymbolDef | undefined;
+  for (const file of getCompilationUnitPeers(index, definition.file).files) {
+    const key = fileIdentityKey(file);
+    const module = index.byFile.get(key);
+    if (!module || module.syntaxTreeUnavailableReason) return;
+    if (!bloomFilterMayContainName(index.bloomFilters?.get(key), context.sup, spellings)) continue;
+    const parsed = key === declarationKey ? context : await tryEnsureParsedContextForIndex(index, file);
+    if (!parsed) return;
+    // Forwarding aliases bind in the file's scope even when they are not indexed exports or symbol handles.
+    const scope = getOrBuildScopeIndex(index, file, parsed.source, parsed.sup, module, parsed.tree);
+    for (const binding of scope.bindings.get(name) ?? []) {
+      const declaration = binding.node && goPackageTypeSpec(binding.node);
+      if (!declaration || !binding.def) continue;
+      if (key === declarationKey && binding.def.start.index === definition.range.start.index) continue;
+      // Two opposite literals cannot prove a group with a third declaration. Require a nominal type
+      // to anchor qualified uses rather than pairing two aliases.
+      const aliasesOnly = declaration.type === "type_alias" && declarationType === "type_alias";
+      if (counterpart || key === declarationKey || aliasesOnly) return;
+      const opposite = goSingleBuildTag(parsed.tree.rootNode);
+      if (opposite?.name !== tag.name || opposite.negated === tag.negated) return;
+      counterpart = { file, localName: binding.name, kind: SymbolKind.TypeAlias, range: binding.def };
+    }
+  }
+  return counterpart;
+}
+
+export const goBuildTagTypeCounterpart: NonNullable<MemberLookupPolicy["referenceDeclarationCounterpart"]> = (
+  index,
+  definition,
+  definitionName,
+  context,
+) => {
+  const spec = goPackageTypeSpec(definitionName);
+  if (!spec) return;
+  const tag = goSingleBuildTag(context.tree.rootNode);
+  if (tag) return goOppositeTypeCounterpart(index, definition, spec.type, tag, context);
+};
+
+/** A same-package declaration can supply this type name in another build without being a use of it. */
 export const goUnprovenPackageTypeCounterpart: NonNullable<MemberLookupPolicy["unprovenDeclarationCounterpart"]> = (
   index,
   file,
@@ -121,10 +224,7 @@ export const goUnprovenPackageTypeCounterpart: NonNullable<MemberLookupPolicy["u
   definition,
   definitionName,
 ) => {
-  const candidate = goPackageTypeSpec(node);
-  if (!candidate) return false;
-  const declared = goPackageTypeSpec(definitionName);
-  if (!declared || (candidate.type !== "type_alias" && declared.type !== "type_alias")) return false;
+  if (!goPackageTypeSpec(node) || !goPackageTypeSpec(definitionName)) return false;
   if (fileIdentityKey(file) === fileIdentityKey(definition.file)) return false;
   // path-identity: spelling -- the reference candidate and the peer set use indexed file spellings.
   return getCompilationUnitPeers(index, definition.file).files.has(file);
@@ -376,6 +476,65 @@ function goEmbeddedStructNames(typeNode: SyntaxNodeLike, targetContext: ParsedFi
     if (named) names.push(sliceText(named, targetContext.source));
   }
   return names;
+}
+
+function goEmbedsImportedType(
+  module: ModuleIndex,
+  context: ParsedFileContext,
+  declaringPackage: ReadonlySet<string>,
+  typeName: string,
+): boolean {
+  const normalize = context.sup.normalizeIdentifier;
+  const name = normalize(typeName);
+  for (const def of module.locals) {
+    if (def.kind !== SymbolKind.TypeAlias || def.functionScoped) continue;
+    const spec = goTypeDeclarationNode(def, context);
+    if (spec?.parent?.parent?.type !== "source_file") continue;
+    const body = spec.childForFieldName("type");
+    if (body?.type !== "struct_type") continue;
+    for (const type of goEmbeddedStructTypes(body)) {
+      const head = type.type === "generic_type" ? type.childForFieldName("type") : type;
+      if (head?.type !== "qualified_type") continue;
+      const embedded = head.childForFieldName("name");
+      if (!embedded || normalize(embedded.text) !== name) continue;
+      const qualifier = head.childForFieldName("package");
+      if (!qualifier) continue;
+      const namespace = normalize(qualifier.text);
+      if (
+        module.imports.some(
+          (binding) =>
+            binding.kind === "namespace" &&
+            normalize(binding.localNS) === namespace &&
+            typeof binding.resolved === "string" &&
+            declaringPackage.has(binding.resolved),
+        )
+      ) {
+        return true;
+      }
+    }
+  }
+  return false;
+}
+
+function goUncheckedPromotionFile(
+  index: ProjectIndex,
+  embeddingFile: string,
+  support: LanguageSupport,
+  member: readonly string[],
+): string | undefined {
+  const peers = getCompilationUnitPeers(index, embeddingFile).files;
+  let uncheckedImporter: string | undefined;
+  for (const peer of peers) {
+    for (const importer of candidateFilesImportingTarget(index.referenceCandidates, peer) ?? []) {
+      if (bloomFilterMayContainName(index.bloomFilters?.get(fileIdentityKey(importer)), support, member)) {
+        return importer;
+      }
+      // Even without a use here, the importing package can expose the promoted member to its own importers.
+      uncheckedImporter ??= importer;
+    }
+    if (bloomFilterMayContainName(index.bloomFilters?.get(fileIdentityKey(peer)), support, member)) return peer;
+  }
+  return uncheckedImporter;
 }
 
 /** Only a single, local type name embeds a package interface through this lookup, not a union or approximation. */

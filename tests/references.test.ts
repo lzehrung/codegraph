@@ -25,8 +25,14 @@ import { GO_TYPE_REFERENCE_SOURCES, expectGoResultTypeReferences } from "./helpe
 import {
   GO_LITERAL_KEY_SOURCES,
   expectGoLiteralKeyReferences,
+  expectUnprovenGoBuildTagCounterparts,
   expectUnprovenGoLiteralKeys,
 } from "./helpers/go-literal-key-fixture.js";
+import {
+  GO_CROSS_PACKAGE_PROMOTION_SOURCES,
+  expectGoCrossPackagePromotionReferences,
+  expectGoFieldSkipsOwnerOnlyImporters,
+} from "./helpers/go-cross-package-promotion-fixture.js";
 import {
   GO_INTERFACE_METHOD_SOURCES,
   expectGoInterfaceMethodReferences,
@@ -4148,6 +4154,16 @@ describe("Find References", () => {
       );
     });
 
+    it("leaves cross-package Go promotion partial without claiming unrelated fields", async () => {
+      await withBatch3Fixture("cg-go-qualified-promotion-refs-", GO_CROSS_PACKAGE_PROMOTION_SOURCES, (fixture) =>
+        eachIndexMode(fixture, (index) => expectGoCrossPackagePromotionReferences(fixture, index)),
+      );
+    });
+
+    it("does not parse Go owner-only importers when the field's references are already partial", async () => {
+      await expectGoFieldSkipsOwnerOnlyImporters();
+    });
+
     it("keeps Go interface method declarations out of concrete method references", async () => {
       await withBatch3Fixture("cg-go-interface-refs-", GO_INTERFACE_METHOD_SOURCES, (fixture) =>
         eachIndexMode(fixture, (index) => expectGoInterfaceMethodReferences(fixture, index)),
@@ -4198,10 +4214,14 @@ describe("Find References", () => {
       });
     });
 
-    it("keeps proven Go literal field references complete and excludes decoy bindings", async () => {
+    it("keeps Go literal field and complementary type references complete without claiming decoys", async () => {
       await withBatch3Fixture("cg-go-key-refs-", GO_LITERAL_KEY_SOURCES, (fixture) =>
         eachIndexMode(fixture, (index) => expectGoLiteralKeyReferences(fixture, index)),
       );
+    });
+
+    it("keeps Go counterparts unsafe when their build constraints do not prove an exact pair", async () => {
+      await expectUnprovenGoBuildTagCounterparts();
     });
 
     it("keeps Go field renames unsafe for unproven literal types", async () => {

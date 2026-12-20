@@ -28,6 +28,11 @@ import {
 import { GO_TYPE_REFERENCE_SOURCES, expectGoResultTypeRenameAndGraph } from "../helpers/go-type-reference-fixture.js";
 import { GO_LITERAL_KEY_SOURCES, expectGoLiteralKeyRename } from "../helpers/go-literal-key-fixture.js";
 import {
+  GO_CROSS_PACKAGE_PROMOTION_SOURCES,
+  expectGoCrossPackagePromotionBoundaries,
+  expectGoCrossPackagePromotionRename,
+} from "../helpers/go-cross-package-promotion-fixture.js";
+import {
   GO_INTERFACE_METHOD_SOURCES,
   expectGoInterfaceMethodRenameAndGraph,
 } from "../helpers/go-interface-method-fixture.js";
@@ -754,10 +759,14 @@ describe("Go package with a file over the syntax projection limit", () => {
   });
 });
 
-it("renames the named Go struct's literal keys, not same-spelled values or other fields", async () => {
+it("renames proven Go field uses and keeps cross-package Go promotion unsafe", async () => {
   await withBatch3Fixture("cg-go-key-rename-", GO_LITERAL_KEY_SOURCES, (fixture) =>
     eachIndexMode(fixture, (index) => expectGoLiteralKeyRename(fixture, index)),
   );
+  await withBatch3Fixture("cg-go-qualified-promotion-rename-", GO_CROSS_PACKAGE_PROMOTION_SOURCES, (fixture) =>
+    eachIndexMode(fixture, (index) => expectGoCrossPackagePromotionRename(fixture, index)),
+  );
+  await expectGoCrossPackagePromotionBoundaries();
 });
 
 describe("Go package whose large file changes", () => {

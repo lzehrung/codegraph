@@ -1,0 +1,1 @@
+Group a Go type with its package alias under opposite exact build tags for references and rename.

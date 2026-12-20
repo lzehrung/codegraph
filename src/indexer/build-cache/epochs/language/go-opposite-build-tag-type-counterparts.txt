@@ -1,0 +1,1 @@
+Prove a Go type and alias are alternatives only from complementary single leading build directives.

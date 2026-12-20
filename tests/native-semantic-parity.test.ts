@@ -36,7 +36,11 @@ import {
   expectGoResultTypeReferences,
   expectGoResultTypeRenameAndGraph,
 } from "./helpers/go-type-reference-fixture.js";
-import { expectGoLiteralKeyCacheTransitions } from "./helpers/go-literal-key-fixture.js";
+import {
+  expectGoBuildTagCacheTransitions,
+  expectGoLiteralKeyCacheTransitions,
+} from "./helpers/go-literal-key-fixture.js";
+import { expectGoCrossPackagePromotionCacheTransitions } from "./helpers/go-cross-package-promotion-fixture.js";
 import {
   GO_INTERFACE_METHOD_SOURCES,
   expectGoInterfaceMethodCacheTransitions,
@@ -1190,6 +1194,14 @@ nativeDescribe("native semantic coverage", () => {
 
   it.each(["memory", "disk"] as const)("retargets native Go literal keys across %s cache edits", async (cache) => {
     await expectGoLiteralKeyCacheTransitions(cache);
+  });
+
+  it.each(["memory", "disk"] as const)("tracks cross-package Go promotion across %s cache edits", async (cache) => {
+    await expectGoCrossPackagePromotionCacheTransitions(cache);
+  });
+
+  it.each(["memory", "disk"] as const)("proves Go build-tag counterparts across %s cache edits", async (cache) => {
+    await expectGoBuildTagCacheTransitions(cache);
   });
 
   it("keeps Rust namespace collisions consistent through native consumers and disk reloads", async () => {
