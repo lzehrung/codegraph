@@ -361,6 +361,19 @@ describe("maintainer merge guards", () => {
     expect(rebase("", "unexpected command failure", 1)).toBe("manual");
   });
 
+  it("takes main's copy only when every conflicted file is an output the gate regenerates", () => {
+    const conflict = { status: 1, stdout: "CONFLICT (content): Merge conflict\n", stderr: "" };
+    const classify = (...files: string[]) => classifyConflict(conflict, files, true);
+    expect(classify(...FIXTURE_DOCS)).toBe("generated");
+    expect(classify("docs/coverage/call-forms.md")).toBe("generated");
+    expect(classify("tests/snapshots/graph-edges/edge-corpus-go.txt", FIXTURE_DOCS[0])).toBe("generated");
+    // Answer snapshots are only checked, and a source conflict always needs a person.
+    expect(classify("tests/snapshots/answers/hono.txt")).toBe("manual");
+    expect(classify("docs/coverage/call-forms.md", "src/indexer/scope.ts")).toBe("manual");
+    expect(classify("tests/snapshots/graph-edges-old.txt")).toBe("manual");
+    expect(classifyConflict(conflict, ["docs/coverage/call-forms.md"], false)).toBe("manual");
+  });
+
   it("regenerates and commits after a generated-only conflict, then gates and merges the resulting SHA", async () => {
     const run = fixture({ conflicts: [FIXTURE_DOCS[1]], draft: true });
     await run.execute();
