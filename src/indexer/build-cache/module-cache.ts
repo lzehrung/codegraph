@@ -493,6 +493,7 @@ function isModuleIndex(value: unknown): value is ModuleIndex {
     angularJsFacts?: unknown;
     csharpNamespaceFacts?: unknown;
     jvmFacts?: unknown;
+    goBuildTag?: unknown;
     inheritedMethodOwners?: unknown;
     phpDeclarationNames?: unknown;
     importLookupIncomplete?: unknown;
@@ -521,6 +522,7 @@ function isModuleIndex(value: unknown): value is ModuleIndex {
     mod.locals.every(hasValidCallableSymbol) &&
     (mod.csharpNamespaceFacts === undefined || isCsharpNamespaceFacts(mod.csharpNamespaceFacts)) &&
     (mod.jvmFacts === undefined || isJvmFileFacts(mod.jvmFacts)) &&
+    (mod.goBuildTag === undefined || typeof mod.goBuildTag === "string") &&
     isOptionalInheritedMethodFacts(mod.inheritedMethodOwners) &&
     (mod.phpDeclarationNames === undefined ||
       (Array.isArray(mod.phpDeclarationNames) &&

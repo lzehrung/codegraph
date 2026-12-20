@@ -72,15 +72,17 @@ function digestOf(records: readonly string[]): string {
   return hash.digest("base64");
 }
 
-/** The sidecar body a write would store for `graph`, by digest; the format's refusal is a value too. */
+/** The sidecar payload and graph metadata, by digest; the format's refusal is a value too. */
 function payloadDigest(index: ProjectIndex, graph: DetailedSymbolGraph): string {
   try {
-    const { body, nodeKeyOrders } = encodeDetailedSymbolGraphPayload({
+    const { body, nodeKeyOrders, callablePairs } = encodeDetailedSymbolGraphPayload({
       projectRoot: index.projectRoot ?? ".",
       projectSnapshotIdentity: "",
       graph,
     });
-    return createHash("sha256").update(body).update(JSON.stringify(nodeKeyOrders)).digest("base64");
+    const digest = createHash("sha256").update(body).update(JSON.stringify(nodeKeyOrders));
+    if (callablePairs) digest.update(JSON.stringify(callablePairs));
+    return digest.digest("base64");
   } catch (error) {
     if (error instanceof UnpersistableGraphError) return `unpersistable: ${error.message}`;
     throw error;

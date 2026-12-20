@@ -1880,7 +1880,10 @@ export function emitReceiverCallEdges(
       : {}),
     ...(phpUnprovenTraitOwners?.size ? { composesUnprovenTrait: (id: string) => phpUnprovenTraitOwners.has(id) } : {}),
     name: (id) => graph.nodes.get(id)?.name ?? graph.nodes.get(canonicalMemberId(id, nodeAliases))?.name ?? "",
-    key: (id) => facts.get(id)?.key ?? canonicalMemberId(id, nodeAliases),
+    key: (id) =>
+      graph.nodes.get(id)?.callableAlternatives?.representative ??
+      facts.get(id)?.key ??
+      canonicalMemberId(id, nodeAliases),
     callable: (id) => (graph.nodes.get(id)?.kind === "function" ? facts.get(id) : undefined),
     invocationArity: (id) => kotlinPropertyArities.get(canonicalMemberId(id, nodeAliases)),
     ...(acceptsCallShape
@@ -1971,7 +1974,9 @@ export function emitReceiverCallEdges(
     let receiverDisposition: "none" | "resolved" | "ambiguous" =
       lookup.status === "unique" ? "resolved" : lookup.status;
     if (lookup.status === "unique") {
-      const memberId = canonicalMemberId(lookup.member, nodeAliases);
+      const memberId =
+        graph.nodes.get(lookup.member)?.callableAlternatives?.representative ??
+        canonicalMemberId(lookup.member, nodeAliases);
       const promotionUnproven =
         allowsPromotion && ownerByMember.get(lookup.member) !== owner && !allowsPromotion(owner);
       if (promotionUnproven || (acceptsCallTarget && !acceptsCallTarget(memberId, candidate))) {

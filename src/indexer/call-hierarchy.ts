@@ -176,6 +176,12 @@ function getCallHierarchyIndex(graph: SymbolGraph): CallHierarchyIndex {
     relationship.sites.sort(compareCallsites);
     appendRelationship(outgoingByCaller, relationship.caller, relationship);
     appendRelationship(incomingByCallee, relationship.callee, relationship);
+    const alternatives = graph.nodes.get(relationship.callee)?.callableAlternatives;
+    if (alternatives) {
+      const counterpart =
+        relationship.callee === alternatives.representative ? alternatives.alternate : alternatives.representative;
+      appendRelationship(incomingByCallee, counterpart, relationship);
+    }
   }
   for (const relationships of outgoingByCaller.values()) {
     relationships.sort((left, right) => compareCallRelationships(graph, left, right));

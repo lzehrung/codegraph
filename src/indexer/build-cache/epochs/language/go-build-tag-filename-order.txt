@@ -1,0 +1,1 @@
+Go callable lookup uses case-sensitive lexical filenames to choose a representative of an exact tag pair.

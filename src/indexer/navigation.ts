@@ -1091,22 +1091,22 @@ async function findReferencesInternal(
       ? await findCsharpPartialTypeEquivalents(index, definition)
       : [];
   const rubyReopen = referenceRules.reopenedTypes ? findRubyReopenedConstantParts(index, definition) : undefined;
-  const counterpartLookup = memberPolicy.referenceDeclarationCounterpart?.(
+  const counterpart = await memberPolicy.referenceDeclarationCounterpart?.(
     index,
     definition,
     referenceDefinitionName,
     parsedContext,
   );
-  const counterpart = counterpartLookup && (await counterpartLookup);
-  if (counterpart && collectionMode !== "all") {
-    counterpartSiteKey = referenceSiteKey(counterpart.file, counterpart.range);
-    if (collectionMode === "rename") opts?.includeCounterpart?.(counterpart);
+  const counterpartDefinition = counterpart?.definition;
+  if (counterpartDefinition && collectionMode !== "all") {
+    counterpartSiteKey = referenceSiteKey(counterpartDefinition.file, counterpartDefinition.range);
+    if (collectionMode === "rename") opts?.includeCounterpart?.(counterpartDefinition);
   }
   const equivalentDefinitions = [
     ...family.equivalents,
     ...csharpPartialEquivalents,
     ...(rubyReopen?.parts ?? []),
-    ...(counterpart ? [counterpart] : []),
+    ...(counterpartDefinition ? [counterpartDefinition] : []),
     ...generatedPeerDefinitions(mod, definition, parsedContext.sup),
     ...(privateResolution?.status === "resolved"
       ? privateResolution.definitions.filter((candidate) => !sameDef(candidate, definition, index.languageExtensions))
@@ -1347,6 +1347,8 @@ async function findReferencesInternal(
   if (memberPolicy.referenceFamilyUnproven?.(referenceDefinitionName)) {
     receiverProofUnavailableFiles.set(fileIdentityKey(definitionFile), definitionFile);
   }
+  const unprovenCounterpart = counterpart?.unprovenFile;
+  if (unprovenCounterpart) receiverProofUnavailableFiles.set(fileIdentityKey(unprovenCounterpart), unprovenCounterpart);
   let memberCallOccurrencesNeedVerification = false;
   if (localBinding && !requiresSameFileVerifiedScan && !scansReceiverReferences && !requiresOverloadVerifiedScan) {
     const verifyMemberCalls = memberSyntaxNamesFreeFunction(parsedContext.sup.id);

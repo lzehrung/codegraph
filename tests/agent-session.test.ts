@@ -10,7 +10,7 @@ import {
   encodeDetailedSymbolGraphSnapshot,
   type DetailedSidecarColumns,
 } from "../src/indexer/build-cache/detailed-graph-snapshot.js";
-import { buildProjectIndexIncremental, type BuildReport } from "../src/index.js";
+import { buildProjectIndexIncremental, queryCallHierarchy, type BuildReport } from "../src/index.js";
 import {
   AGENT_FRESHNESS_CHECK_INTERVAL_MS,
   type AgentFreshnessResult,
@@ -24,7 +24,7 @@ import { spyOnDetailedGraphBuilds } from "./helpers/detailed-graph-builds.js";
 import * as baseSymbolGraphBuild from "../src/graphs/symbol-graph.js";
 import type { SymbolGraph } from "../src/graphs/symbol-graph.js";
 import * as indexerBuild from "../src/indexer/build-index.js";
-import { createProjectSnapshotIdentity } from "../src/indexer/build-cache.js";
+import { clearMemoryCache, closeDiskCacheDatabase, createProjectSnapshotIdentity } from "../src/indexer/build-cache.js";
 import type { ProjectIndex } from "../src/indexer/types.js";
 import type { ProgressUpdate } from "../src/types.js";
 import * as projectFilesModule from "../src/util/project-files.js";
@@ -637,6 +637,39 @@ describe("agent session", () => {
     expect(reportedCorruptions(warm)).toBeUndefined();
     expect(warm.symbolGraph.edges.some((edge) => edge.label === "detailed-extra-edge")).toBe(true);
     expect(warm.symbolGraph.nodes.size).toBe(cold.symbolGraph.nodes.size);
+  });
+
+  it("loads Go callable alternatives from disk without rebuilding the graph", async () => {
+    const root = await mkTmpDir("cg-agent-session-go-alternatives-");
+    await Promise.all([
+      fs.writeFile(path.join(root, "a.go"), "//go:build tiny\n\npackage sample\nfunc run() {}\n"),
+      fs.writeFile(path.join(root, "b.go"), "//go:build !tiny\n\npackage sample\nfunc run() {}\n"),
+      fs.writeFile(path.join(root, "use.go"), "package sample\nfunc use() { run() }\n"),
+    ]);
+    const buildOptions = { cache: "disk", threads: 1, logLevel: "silent" } as const;
+    try {
+      const cold = await createAgentSession({ root, buildOptions: { ...buildOptions, cache: "off" } }).loadProject();
+      const target = [...cold.symbolGraph.nodes.values()].find(
+        (node) => node.name === "run" && path.basename(node.file) === "b.go",
+      );
+      if (!target) throw new Error("expected the alternate Go declaration");
+      const coldCallers = queryCallHierarchy(cold.symbolGraph, target.id, "incoming");
+      if (coldCallers.status !== "ok") throw new Error(coldCallers.reason);
+      expect(coldCallers.entries.map(({ symbolId }) => cold.symbolGraph.nodes.get(symbolId)?.name)).toEqual(["use"]);
+
+      await createAgentSession({ root, buildOptions }).loadProject();
+      clearMemoryCache();
+      closeDiskCacheDatabase(root, buildOptions);
+      const symbolGraphSpy = spyOnDetailedGraphBuilds();
+
+      const reopened = await createAgentSession({ root, buildOptions }).loadProject();
+
+      expect(symbolGraphSpy).not.toHaveBeenCalled();
+      expect(reopened.symbolGraph).toEqual(cold.symbolGraph);
+      expect(queryCallHierarchy(reopened.symbolGraph, target.id, "incoming")).toEqual(coldCallers);
+    } finally {
+      closeDiskCacheDatabase(root, buildOptions);
+    }
   });
 
   it("rejects a sidecar whose columns refer outside the graph or the project", async () => {

@@ -49,7 +49,8 @@ import { recordCacheCorruption } from "./reports.js";
 // A same-named type in another namespace is not the alias target.
 // v28: JVM type-on-demand imports only bind direct nested classifiers.
 // v29: binary column sidecar (`detailed-symbol-graph.bin`) replaces the JSON text one; the graph is unchanged.
-export const DETAILED_SYMBOL_GRAPH_SNAPSHOT_VERSION = 29;
+// v30: preserve paired callable declarations when a session reloads the graph.
+export const DETAILED_SYMBOL_GRAPH_SNAPSHOT_VERSION = 30;
 export const DETAILED_SYMBOL_GRAPH_SNAPSHOT_FILENAME = "detailed-symbol-graph.bin";
 /** The text sidecar of versions 28 and older. Nothing reads it; the next successful write removes it. */
 const LEGACY_JSON_SIDECAR_FILENAME = "detailed-symbol-graph.json";
@@ -122,11 +123,13 @@ const NODE_KEY_ORDER = [
   "implementationTarget",
   "memberArity",
   "callable",
+  "callableAlternatives",
 ] as const;
 const EDGE_KEY_ORDER = ["from", "to", "label", "site"] as const;
 const SITE_KEY_ORDER = ["file", "range"] as const;
 const RANGE_KEY_ORDER = ["start", "end"] as const;
 const POSITION_KEY_ORDER = ["line", "column", "index"] as const;
+const CALLABLE_ALTERNATIVE_KEY_ORDER = ["representative", "alternate"] as const;
 
 /** How a node id relates to its file and name; the tail is what follows `file::name::`. */
 const ID_NUMERIC_TAIL = 0;
@@ -146,6 +149,9 @@ type SidecarCounts = {
   aliases: number;
 };
 
+type CallablePair = [representative: number, alternate: number];
+type CallableAlternatives = NonNullable<SymbolNode["callableAlternatives"]>;
+
 export type DetailedSidecarHeader = {
   version: number;
   /** Provenance only: the sidecar holds project-relative paths, so it loads under any root. */
@@ -160,6 +166,8 @@ export type DetailedSidecarHeader = {
   illFormedStrings: Array<[number, string]>;
   /** Property orders of nodes that do not list their properties in canonical order; a node refers by position + 1. */
   nodeKeyOrders: string[][];
+  /** Sparse pairs of node positions, so graphs without alternatives need no additional per-node storage. */
+  callablePairs?: CallablePair[];
   bodyBytes: number;
 };
 
@@ -365,6 +373,22 @@ function isNodeKeyOrderList(value: unknown): value is string[][] {
   );
 }
 
+function isCallablePairList(value: unknown, nodeCount: number): value is CallablePair[] {
+  return (
+    Array.isArray(value) &&
+    value.length * 2 <= nodeCount &&
+    value.every(
+      (pair) =>
+        Array.isArray(pair) &&
+        pair.length === 2 &&
+        isCount(pair[0]) &&
+        pair[0] < nodeCount &&
+        isCount(pair[1]) &&
+        pair[1] < nodeCount,
+    )
+  );
+}
+
 function isSidecarHeader(value: unknown): value is DetailedSidecarHeader {
   if (!isPlainRecord(value) || value.version !== DETAILED_SYMBOL_GRAPH_SNAPSHOT_VERSION) return false;
   const counts = value.counts;
@@ -387,7 +411,8 @@ function isSidecarHeader(value: unknown): value is DetailedSidecarHeader {
     isCount(value.bodyBytes) &&
     isIllFormedList(value.illFormedFiles) &&
     isIllFormedList(value.illFormedStrings) &&
-    isNodeKeyOrderList(value.nodeKeyOrders)
+    isNodeKeyOrderList(value.nodeKeyOrders) &&
+    (value.callablePairs === undefined || isCallablePairList(value.callablePairs, counts.nodes))
   );
 }
 
@@ -589,11 +614,22 @@ function encodeColumns(input: DetailedSymbolGraphSidecarInput) {
   const strings = new StringTableWriter();
   const keyOrders = new Map<string, number>();
   const nodeIndexById = new Map<string, number>();
+  let alternatives: CallableAlternatives[] | undefined;
 
   let nodeNumber = 0;
   for (const node of graph.nodes.values()) {
     encodeNode(node, nodeNumber, columns, files, strings, keyOrders);
     nodeIndexById.set(node.id, nodeNumber);
+    const pair = node.callableAlternatives;
+    if (pair !== undefined) {
+      const counterpart = callableCounterpartId(node.id, pair);
+      // path-identity: spelling -- Alternatives store exact node ids in this graph.
+      const other = graph.nodes.get(counterpart)?.callableAlternatives;
+      if (other?.representative !== pair.representative || other.alternate !== pair.alternate) {
+        throw new UnpersistableGraphError("A callable names an alternative that does not share its pair.");
+      }
+      if (node.id === pair.representative) (alternatives ??= []).push(pair);
+    }
     nodeNumber += 1;
   }
   if (nodeIndexById.size !== counts.nodes) throw new UnpersistableGraphError("The graph holds two nodes with one id.");
@@ -639,7 +675,30 @@ function encodeColumns(input: DetailedSymbolGraphSidecarInput) {
     columns.aliasCanonical[aliasNumber] = canonical;
     aliasNumber += 1;
   }
-  return { counts, columns, files, strings, keyOrders };
+  const callablePairs = alternatives?.map(({ representative, alternate }): CallablePair => {
+    const left = nodeIndexById.get(representative);
+    const right = nodeIndexById.get(alternate);
+    if (left === undefined || right === undefined) {
+      throw new UnpersistableGraphError("A callable pair refers to a missing node.");
+    }
+    return [left, right];
+  });
+  return { counts, columns, files, strings, keyOrders, callablePairs };
+}
+
+function callableCounterpartId(id: string, pair: CallableAlternatives): string {
+  if (
+    !isPlainRecord(pair) ||
+    !keysFollow(pair, CALLABLE_ALTERNATIVE_KEY_ORDER) ||
+    typeof pair.representative !== "string" ||
+    typeof pair.alternate !== "string" ||
+    pair.representative === pair.alternate
+  ) {
+    throw new UnpersistableGraphError("A callable has an invalid pair of alternatives.");
+  }
+  if (id === pair.representative) return pair.alternate;
+  if (id === pair.alternate) return pair.representative;
+  throw new UnpersistableGraphError("A callable does not occur in its pair of alternatives.");
 }
 
 function encodeNode(
@@ -821,6 +880,7 @@ export type DetailedSymbolGraphPayload = {
   illFormedFiles: Array<[number, string]>;
   illFormedStrings: Array<[number, string]>;
   nodeKeyOrders: string[][];
+  callablePairs?: CallablePair[];
 };
 
 /**
@@ -829,7 +889,7 @@ export type DetailedSymbolGraphPayload = {
  */
 export function encodeDetailedSymbolGraphPayload(input: DetailedSymbolGraphSidecarInput): DetailedSymbolGraphPayload {
   if (!LITTLE_ENDIAN_HOST) throw new UnpersistableGraphError("The sidecar columns are little-endian.");
-  const { counts: recordCounts, columns, files, strings, keyOrders } = encodeColumns(input);
+  const { counts: recordCounts, columns, files, strings, keyOrders, callablePairs } = encodeColumns(input);
   const fileTable = files.strings.finish();
   const stringTable = strings.finish();
   const counts: SidecarCounts = { ...recordCounts, files: files.strings.size, strings: strings.size };
@@ -851,6 +911,7 @@ export function encodeDetailedSymbolGraphPayload(input: DetailedSymbolGraphSidec
     illFormedFiles: files.strings.illFormed,
     illFormedStrings: strings.illFormed,
     nodeKeyOrders: [...keyOrders.keys()].map((order) => order.split(",")),
+    ...(callablePairs ? { callablePairs } : {}),
   };
 }
 
@@ -869,6 +930,7 @@ export async function encodeDetailedSymbolGraphSnapshot(input: DetailedSymbolGra
       illFormedFiles: payload.illFormedFiles,
       illFormedStrings: payload.illFormedStrings,
       nodeKeyOrders: payload.nodeKeyOrders,
+      ...(payload.callablePairs ? { callablePairs: payload.callablePairs } : {}),
       bodyBytes: 0,
     },
     payload.body,
@@ -971,37 +1033,22 @@ function materializeGraph(
 
   const nodes = new Map<string, SymbolNode>();
   const ids = new Array<string>(counts.nodes);
+  const paired = decodeCallablePairs(header.callablePairs, columns, files, stringTable);
   for (let position = 0; position < counts.nodes; position += 1) {
-    const file = files[columns.nodeFile[position]!];
-    if (file === undefined) throw new SidecarRejection("a node refers to a missing file");
-    const name = requireText(stringTable, columns.nodeName[position]!, "a node name");
-    let id: string;
-    switch (columns.nodeIdMode[position]) {
-      case ID_NUMERIC_TAIL:
-        id = `${file}::${name}::${columns.nodeIdTail[position]!}`;
-        break;
-      case ID_TEXT_TAIL:
-        id = `${file}::${name}::${requireText(stringTable, columns.nodeIdTail[position]!, "a node id")}`;
-        break;
-      case ID_REST_TEXT:
-        id = `${file}${requireText(stringTable, columns.nodeIdTail[position]!, "a node id")}`;
-        break;
-      default:
-        throw new SidecarRejection("a node has an unknown id form");
-    }
-    const kind = NODE_KINDS[columns.nodeKind[position]!];
-    if (kind === undefined) throw new SidecarRejection("a node has an unknown kind");
+    const pair = paired?.get(position);
+    const core = pair?.core ?? decodeNodeCore(position, columns, files, stringTable);
     const node = columns.nodeKeyOrder[position]
       ? nodeInKeyOrder(
           header.nodeKeyOrders[columns.nodeKeyOrder[position]! - 1],
-          { id, file, name, kind },
+          core,
           position,
           columns,
           stringTable,
+          pair?.alternatives,
         )
-      : canonicalNode({ id, file, name, kind }, position, columns, stringTable);
-    nodes.set(id, node);
-    ids[position] = id;
+      : canonicalNode(core, position, columns, stringTable, pair?.alternatives);
+    nodes.set(core.id, node);
+    ids[position] = core.id;
   }
   if (nodes.size !== counts.nodes) throw new SidecarRejection("detailed symbol graph holds duplicate node ids");
 
@@ -1040,6 +1087,56 @@ function materializeGraph(
 }
 
 type NodeCore = Pick<SymbolNode, "id" | "file" | "name" | "kind">;
+type PairedNode = { core: NodeCore; alternatives: CallableAlternatives };
+
+function decodeCallablePairs(
+  pairs: readonly CallablePair[] | undefined,
+  columns: DetailedSidecarColumns,
+  files: readonly string[],
+  strings: readonly string[],
+): Map<number, PairedNode> | undefined {
+  if (!pairs?.length) return;
+  const nodes = new Map<number, PairedNode>();
+  for (const [left, right] of pairs) {
+    if (left === right || nodes.has(left) || nodes.has(right)) {
+      throw new SidecarRejection("a node occurs more than once in callable pairs");
+    }
+    const representative = decodeNodeCore(left, columns, files, strings);
+    const alternate = decodeNodeCore(right, columns, files, strings);
+    const alternatives = { representative: representative.id, alternate: alternate.id };
+    nodes.set(left, { core: representative, alternatives });
+    nodes.set(right, { core: alternate, alternatives });
+  }
+  return nodes;
+}
+
+function decodeNodeCore(
+  position: number,
+  columns: DetailedSidecarColumns,
+  files: readonly string[],
+  strings: readonly string[],
+): NodeCore {
+  const file = files[columns.nodeFile[position]!];
+  if (file === undefined) throw new SidecarRejection("a node refers to a missing file");
+  const name = requireText(strings, columns.nodeName[position]!, "a node name");
+  let id: string;
+  switch (columns.nodeIdMode[position]) {
+    case ID_NUMERIC_TAIL:
+      id = `${file}::${name}::${columns.nodeIdTail[position]!}`;
+      break;
+    case ID_TEXT_TAIL:
+      id = `${file}::${name}::${requireText(strings, columns.nodeIdTail[position]!, "a node id")}`;
+      break;
+    case ID_REST_TEXT:
+      id = `${file}${requireText(strings, columns.nodeIdTail[position]!, "a node id")}`;
+      break;
+    default:
+      throw new SidecarRejection("a node has an unknown id form");
+  }
+  const kind = NODE_KINDS[columns.nodeKind[position]!];
+  if (kind === undefined) throw new SidecarRejection("a node has an unknown kind");
+  return { id, file, name, kind };
+}
 
 /** The optional properties of a node, set in canonical order after its four required ones. */
 function canonicalNode(
@@ -1047,6 +1144,7 @@ function canonicalNode(
   position: number,
   columns: DetailedSidecarColumns,
   strings: readonly string[],
+  alternatives: CallableAlternatives | undefined,
 ): SymbolNode {
   const node: SymbolNode = { id: core.id, file: core.file, name: core.name, kind: core.kind };
   const docstring = columns.nodeDocstring[position]!;
@@ -1065,6 +1163,7 @@ function canonicalNode(
   const memberArity = columns.nodeMemberArity[position]!;
   if (memberArity !== ABSENT) node.memberArity = memberArity;
   if (flags & FLAG_CALLABLE) node.callable = true;
+  if (alternatives) node.callableAlternatives = alternatives;
   return node;
 }
 
@@ -1089,9 +1188,10 @@ function nodeInKeyOrder(
   position: number,
   columns: DetailedSidecarColumns,
   strings: readonly string[],
+  alternatives: CallableAlternatives | undefined,
 ): SymbolNode {
   if (!keys) throw new SidecarRejection("a node refers to a missing property order");
-  const canonical = canonicalNode(core, position, columns, strings);
+  const canonical = canonicalNode(core, position, columns, strings, alternatives);
   const values: Record<string, unknown> = {};
   for (const key of keys) {
     const value: unknown = (canonical as Record<string, unknown>)[key];

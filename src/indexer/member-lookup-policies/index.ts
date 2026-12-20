@@ -15,7 +15,8 @@ import { goReceiverSyntax } from "./go-receiver.js";
 import {
   GO_LITERAL_FIELD_UNPROVEN,
   GO_LITERAL_FIELD_UNINDEXED,
-  goBuildTagTypeCounterpart,
+  goBuildTagDeclarationCounterpart,
+  goCallableDeclarationPairs,
   goFieldReferenceSyntax,
   goInterfaceRenameCompanions,
   goInterfaceRenameLinkageUnproven,
@@ -88,7 +89,8 @@ export const MEMBER_LOOKUP_POLICIES: Readonly<Record<string, MemberLookupPolicy>
     },
     // We do not follow implicit satisfaction or unproven embedded interface methods.
     referenceFamilyUnproven: (name) => name.parent?.type === "method_elem",
-    referenceDeclarationCounterpart: goBuildTagTypeCounterpart,
+    referenceDeclarationCounterpart: goBuildTagDeclarationCounterpart,
+    callableDeclarationPairs: goCallableDeclarationPairs,
     unprovenDeclarationCounterpart: goUnprovenPackageTypeCounterpart,
     syntaxOnlyReceiverReferences: goFieldReferenceSyntax,
     unprovenReferenceCandidate: goUnprovenReferenceCandidate,

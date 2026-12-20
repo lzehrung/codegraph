@@ -7,7 +7,7 @@ import type { SyntaxNodeLike } from "../languages/types.js";
 import type { FileId } from "../types.js";
 import type { ScopeNodeRow } from "./scope-nodes.js";
 import type { ScopeIndex } from "./scope-types.js";
-import type { GoToResult, ImportBinding, ModuleIndex, ProjectIndex } from "./types.js";
+import type { GoToResult, ImportBinding, ModuleIndex, ProjectIndex, SymbolDef } from "./types.js";
 
 /** The use a named lookup answers: its name node, the file source, and whether the use names a type. */
 export type NamedImportCallSite = { node: SyntaxNodeLike; source: string; typeOnly?: boolean };
@@ -47,6 +47,8 @@ export type NamedImportRules = Readonly<{
    * namespace-aware export lookup.
    */
   splitExportNamespaces?: true;
+  /** Whether the same-file export shortcut may answer this use before package lookup. */
+  directExportIsVisible?: (definition: SymbolDef, use: SyntaxNodeLike | undefined) => boolean;
   /** Only a name qualified with this separator reads the export lookup; another name resolves through imports. */
   exportLookupSeparator?: string;
   /** The export lookup reads the use position, so directives and namespace regions apply from where they appear. */

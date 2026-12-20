@@ -162,6 +162,8 @@ export type ModuleIndex = {
    * file could not be projected. Absent when neither produced facts.
    */
   jvmFacts?: JvmFileFacts;
+  /** Go only: this file's single leading build tag, including a leading `!` when negated. */
+  goBuildTag?: string;
   /** PHP only: own-file qualified declarations and namespace prefixes, plus an identity marking incomplete facts. */
   phpDeclarationNames?: string[];
   /** Outermost Tree-sitter ERROR/MISSING ranges. */

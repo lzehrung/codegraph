@@ -86,6 +86,10 @@ import { GO_PACKAGE_QUALIFIER_SOURCES, expectGoPackageQualifierGoto } from "./he
 import { GO_TYPE_REFERENCE_SOURCES, expectGoResultTypeGoto } from "./helpers/go-type-reference-fixture.js";
 import { GO_LITERAL_KEY_SOURCES, expectGoLiteralKeyGoto } from "./helpers/go-literal-key-fixture.js";
 import {
+  GO_BUILD_TAG_CALLABLE_SOURCES,
+  expectGoBuildTagCallableGoto,
+} from "./helpers/go-build-tag-callable-fixture.js";
+import {
   GO_CROSS_PACKAGE_PROMOTION_SOURCES,
   expectGoCrossPackagePromotionGoto,
 } from "./helpers/go-cross-package-promotion-fixture.js";
@@ -2223,6 +2227,12 @@ describe("Go to Definition", () => {
     it("navigates explicit and elided Go composite literal keys to the named type's fields", async () => {
       await withBatch3Fixture("cg-go-key-goto-", GO_LITERAL_KEY_SOURCES, (fixture) =>
         eachIndexMode(fixture, (index) => expectGoLiteralKeyGoto(fixture, index)),
+      );
+    });
+
+    it("navigates Go callable alternatives without selecting an active build", async () => {
+      await withBatch3Fixture("cg-go-callable-goto-", GO_BUILD_TAG_CALLABLE_SOURCES, (fixture) =>
+        eachIndexMode(fixture, (index) => expectGoBuildTagCallableGoto(fixture, index)),
       );
     });
 

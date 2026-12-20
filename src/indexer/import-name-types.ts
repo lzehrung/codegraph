@@ -104,6 +104,13 @@ export type ImportNameRules = Readonly<{
   includedAmbiguity?: "continue";
   /** A representative package file cannot select one of several type declarations in that package. */
   rejectAmbiguousUnitTypes?: true;
+  /** Resolve or reject competing compilation-unit declarations before the file-local export fallback. */
+  selectUnitExport?: (
+    index: ProjectIndex,
+    candidates: readonly SymbolDef[],
+    peers: ReadonlySet<FileId>,
+    complete: boolean,
+  ) => SymbolDef | "ambiguous" | undefined;
   selectOverload?: (candidates: readonly SymbolDef[], argumentCount: number) => SymbolDef | null;
   exportStars?: "last-wins";
   starExpansion?: StarExpansionRules;

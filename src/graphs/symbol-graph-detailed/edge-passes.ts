@@ -10,6 +10,7 @@ import {
   isSwiftCrossFileHiddenSharedOwnerMember,
   isSwiftFileHiddenSharedOwnerMember,
 } from "../../indexer/declaration-visibility.js";
+import { goMethodReceiverName } from "../../indexer/go-build-tags.js";
 import {
   cppLocalQualifiedMemberContainer,
   cppQualifiedCalleeName,
@@ -752,31 +753,10 @@ async function cppOutOfLineMemberDeclaration(
 
 /** Receiver type of `func (b *T) M()` / `func (b T) M()`, unwrapped through pointers. */
 function goMethodReceiverTypeDef(context: EdgePassContext, methodNode: SyntaxNodeLike): SymbolDef | null {
-  const receiver = methodNode.childForFieldName("receiver");
-  const parameter =
-    receiver?.namedChildren.find((child) => child.type === "parameter_declaration") ?? receiver?.namedChildren[0];
-  const typeNode = parameter?.childForFieldName("type");
-  const namedType = typeNode ? unwrapGoNamedType(typeNode) : null;
+  const namedType = goMethodReceiverName(methodNode);
   if (!namedType) return null;
   const target = context.resolveIdentifier(sliceText(namedType, context.source), namedType);
   return target && declaresMembers(target) ? target : null;
-}
-
-/** Base type identifier of a Go receiver type, or null if it is not a named type. */
-function unwrapGoNamedType(node: SyntaxNodeLike): SyntaxNodeLike | null {
-  let current: SyntaxNodeLike | null = node;
-  while (current) {
-    if (current.type === "parenthesized_type" || current.type === "pointer_type") {
-      current = current.namedChildren[0] ?? null;
-      continue;
-    }
-    if (current.type === "generic_type") {
-      current = current.childForFieldName("type") ?? current.namedChildren[0] ?? null;
-      continue;
-    }
-    break;
-  }
-  return current?.type === "type_identifier" ? current : null;
 }
 
 /** Type-like defs only, so a PHP `use function` alias cannot steal `Example::m()`. */

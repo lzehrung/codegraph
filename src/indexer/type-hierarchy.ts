@@ -170,7 +170,11 @@ export function findImplementations(
     targetNode.memberArity === undefined
       ? sameNameMembers
       : sameNameMembers.filter((id) => graph.nodes.get(id)?.memberArity === targetNode.memberArity);
-  if (sameIdentityMembers.length > 1) {
+  const alternatives = targetNode.callableAlternatives;
+  const competingMember = sameIdentityMembers.some(
+    (id) => id !== targetId && id !== alternatives?.representative && id !== alternatives?.alternate,
+  );
+  if (competingMember) {
     return {
       status: "unsupported_target",
       reason: "Member implementation lookup is ambiguous because compatible overload identity is unavailable.",

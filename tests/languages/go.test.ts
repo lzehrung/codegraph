@@ -28,6 +28,10 @@ import {
 import { GO_TYPE_REFERENCE_SOURCES, expectGoResultTypeRenameAndGraph } from "../helpers/go-type-reference-fixture.js";
 import { GO_LITERAL_KEY_SOURCES, expectGoLiteralKeyRename } from "../helpers/go-literal-key-fixture.js";
 import {
+  GO_BUILD_TAG_CALLABLE_SOURCES,
+  expectGoBuildTagCallableRenameAndCallers,
+} from "../helpers/go-build-tag-callable-fixture.js";
+import {
   GO_CROSS_PACKAGE_PROMOTION_SOURCES,
   expectGoCrossPackagePromotionBoundaries,
   expectGoCrossPackagePromotionRename,
@@ -365,6 +369,14 @@ describe("Go result types", () => {
   it("renames Go result types and keeps their detailed edges on the right declarations", async () => {
     await withBatch3Fixture("cg-go-results-", GO_TYPE_REFERENCE_SOURCES, (fixture) =>
       eachIndexMode(fixture, (index) => expectGoResultTypeRenameAndGraph(fixture, index)),
+    );
+  });
+});
+
+describe("Go build-tagged callables", () => {
+  it("renames both declarations and reports their callers without decoy edges", async () => {
+    await withBatch3Fixture("cg-go-callable-consumers-", GO_BUILD_TAG_CALLABLE_SOURCES, (fixture) =>
+      eachIndexMode(fixture, (index) => expectGoBuildTagCallableRenameAndCallers(fixture, index)),
     );
   });
 });

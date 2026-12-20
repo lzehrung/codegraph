@@ -9,9 +9,11 @@ import type { SyntaxNodeLike } from "../../languages/types.js";
 import { sliceText } from "../../util/ast.js";
 import { bloomFilterMayContainName } from "../../util/bloom-filter.js";
 import { fileIdentityKey } from "../../util/paths.js";
-import { getCompilationUnitPeers } from "../compilation-units.js";
+import { getCompilationUnitPeers, type CompilationUnitPeers } from "../compilation-units.js";
+import { goBuildTagsOppose, goCallableBuildTagPair, isGoPackageFunction } from "../go-build-tags.js";
 import type { BareNameUse } from "../name-resolution-types.js";
 import { getOrBuildScopeIndex } from "../navigation-local.js";
+import { moduleLocalDefinitionsNamed } from "../navigation-resolve.js";
 import { selectMember, type MemberModel } from "../member-selection.js";
 import { okGoToResult } from "../navigation-provenance.js";
 import type { ParsedFileContext } from "../parse-context.js";
@@ -21,7 +23,7 @@ import { definitionIdentityKey } from "../reference-context.js";
 import { referenceModuleTable } from "../reference-query-index.js";
 import { goDeclaresStructField, goElidedLiteralContainer } from "../scope-binding-policies/go-binding.js";
 import { findClosestScopeBinding } from "../scope-lookup.js";
-import { findLocalsWithinNode, RECEIVER_HIERARCHY_DEPTH } from "../shared.js";
+import { RECEIVER_HIERARCHY_DEPTH } from "../shared.js";
 import { declaredNameNodes } from "../type-parameters.js";
 import { SymbolKind, type GoToResult, type ModuleIndex, type ProjectIndex, type SymbolDef } from "../types.js";
 import type { MemberLookupDeps, MemberLookupPolicy, OwnerHooks } from "./types.js";
@@ -150,29 +152,11 @@ function goPackageTypeSpec(name: SyntaxNodeLike): SyntaxNodeLike | null {
   return spec.childForFieldName("name")?.id === name.id ? spec : null;
 }
 
-type GoBuildTag = { name: string; negated: boolean };
-
-/** Only an exact, single leading //go:build literal proves a complementary alternative. */
-function goSingleBuildTag(root: SyntaxNodeLike): GoBuildTag | undefined {
-  let tag: GoBuildTag | undefined;
-  for (let offset = 0, child = root.child(0); child; child = root.child(++offset)) {
-    if (child.type === "package_clause") return tag;
-    if (child.type !== "comment") return;
-    const text = child.text.replace(/\r$/u, "");
-    if (/^\/\/[ \t]*\+build\b/u.test(text)) return;
-    if (!text.startsWith("//go:build")) continue;
-    if (tag) return;
-    const match = /^\/\/go:build (!?)([\w.]+)$/u.exec(text);
-    if (!match?.[2]) return;
-    tag = { name: match[2], negated: !!match[1] };
-  }
-}
-
 async function goOppositeTypeCounterpart(
   index: ProjectIndex,
   definition: SymbolDef,
   declarationType: string,
-  tag: GoBuildTag,
+  tag: string,
   context: ParsedFileContext,
 ): Promise<SymbolDef | undefined> {
   const name = context.sup.normalizeIdentifier(definition.localName);
@@ -196,24 +180,27 @@ async function goOppositeTypeCounterpart(
       // to anchor qualified uses rather than pairing two aliases.
       const aliasesOnly = declaration.type === "type_alias" && declarationType === "type_alias";
       if (counterpart || key === declarationKey || aliasesOnly) return;
-      const opposite = goSingleBuildTag(parsed.tree.rootNode);
-      if (opposite?.name !== tag.name || opposite.negated === tag.negated) return;
+      if (!goBuildTagsOppose(tag, module.goBuildTag)) return;
       counterpart = { file, localName: binding.name, kind: SymbolKind.TypeAlias, range: binding.def };
     }
   }
   return counterpart;
 }
 
-export const goBuildTagTypeCounterpart: NonNullable<MemberLookupPolicy["referenceDeclarationCounterpart"]> = (
+export const goBuildTagDeclarationCounterpart: NonNullable<MemberLookupPolicy["referenceDeclarationCounterpart"]> = (
   index,
   definition,
   definitionName,
   context,
 ) => {
   const spec = goPackageTypeSpec(definitionName);
-  if (!spec) return;
-  const tag = goSingleBuildTag(context.tree.rootNode);
-  if (tag) return goOppositeTypeCounterpart(index, definition, spec.type, tag, context);
+  if (!spec) return goCallableCounterpart(index, definition, context.sup.normalizeIdentifier);
+  const tag = index.byFile.get(fileIdentityKey(definition.file))?.goBuildTag;
+  if (tag) {
+    return goOppositeTypeCounterpart(index, definition, spec.type, tag, context).then((counterpart) =>
+      counterpart ? { definition: counterpart } : undefined,
+    );
+  }
 };
 
 /** A same-package declaration can supply this type name in another build without being a use of it. */
@@ -228,6 +215,69 @@ export const goUnprovenPackageTypeCounterpart: NonNullable<MemberLookupPolicy["u
   if (fileIdentityKey(file) === fileIdentityKey(definition.file)) return false;
   // path-identity: spelling -- the reference candidate and the peer set use indexed file spellings.
   return getCompilationUnitPeers(index, definition.file).files.has(file);
+};
+
+/** The package owns free functions; a concrete Go method belongs to its named receiver instead. */
+function goCallableOwner(definition: SymbolDef): string | undefined {
+  if (isGoPackageFunction(definition)) return "";
+  if (definition.callable?.kind === "instance-method" && definition.callable.owner) return definition.callable.owner;
+}
+
+function goCallableCounterpart(
+  index: ProjectIndex,
+  definition: SymbolDef,
+  normalize: LanguageSupport["normalizeIdentifier"],
+  knownPeers?: CompilationUnitPeers,
+): { definition?: SymbolDef; unprovenFile?: string } | undefined {
+  const declaringOwner = goCallableOwner(definition);
+  if (declaringOwner === undefined) return;
+  const peers = knownPeers ?? getCompilationUnitPeers(index, definition.file);
+  const owner = normalize(declaringOwner);
+  const ownKey = fileIdentityKey(definition.file);
+  let other: SymbolDef | undefined;
+  let unreadable: string | undefined;
+  for (const file of peers.files) {
+    const fileKey = fileIdentityKey(file);
+    if (index.byFile.get(fileKey)?.syntaxTreeUnavailableReason) unreadable ??= file;
+    for (const candidate of moduleLocalDefinitionsNamed(index, file, definition.localName)) {
+      if (fileKey === ownKey && candidate.range.start.index === definition.range.start.index) continue;
+      const candidateOwner = goCallableOwner(candidate);
+      if (candidateOwner === undefined || normalize(candidateOwner) !== owner) continue;
+      if (other) return { unprovenFile: other.file };
+      other = candidate;
+    }
+  }
+  if (!other) return;
+  if (!peers.complete || unreadable || !goCallableBuildTagPair(index, [definition, other])) {
+    return { unprovenFile: unreadable ?? other.file };
+  }
+  return { definition: other };
+}
+
+export const goCallableDeclarationPairs: NonNullable<MemberLookupPolicy["callableDeclarationPairs"]> = (
+  index,
+  module,
+  support,
+) => {
+  const tag = module.goBuildTag;
+  if (!tag) return;
+  const peers = getCompilationUnitPeers(index, module.file);
+  if (!peers.complete) return;
+  let hasOpposite = false;
+  for (const file of peers.files) {
+    const candidate = index.byFile.get(fileIdentityKey(file));
+    if (candidate?.syntaxTreeUnavailableReason) return;
+    hasOpposite ||= goBuildTagsOppose(tag, candidate?.goBuildTag);
+  }
+  if (!hasOpposite) return;
+  let pairs: Array<readonly [SymbolDef, SymbolDef]> | undefined;
+  for (const definition of module.locals) {
+    const counterpart = goCallableCounterpart(index, definition, support.normalizeIdentifier, peers)?.definition;
+    if (!counterpart) continue;
+    const pair = goCallableBuildTagPair(index, [definition, counterpart]);
+    if (pair?.[0] === definition) (pairs ??= []).push(pair);
+  }
+  return pairs;
 };
 
 export const GO_LITERAL_FIELD_UNPROVEN = "Go composite literal key has no proven field owner";
@@ -422,17 +472,6 @@ export async function resolveGoLiteralField(
   return canBePromoted ? { status: "not_found", reason: GO_LITERAL_FIELD_UNINDEXED } : noField;
 }
 
-function goMethodReceiverTypeName(methodNode: SyntaxNodeLike, source: string, sup: LanguageSupport): string | null {
-  const receiver = methodNode.childForFieldName("receiver");
-  if (!receiver) return null;
-  const parameter =
-    receiver.namedChildren.find((child) => child.type === "parameter_declaration") ?? receiver.namedChildren[0] ?? null;
-  const typeNode = parameter?.childForFieldName("type") ?? null;
-  if (!typeNode) return null;
-  const named = unwrapNamedType(typeNode, sup);
-  return named ? sliceText(named, source) : null;
-}
-
 function goTypeSpecNamed(
   root: SyntaxNodeLike,
   typeName: string,
@@ -551,32 +590,6 @@ function goEmbeddedMethodOwnerNames(spec: SyntaxNodeLike, context: ParsedFileCon
   return names;
 }
 
-function goMethodsNamedOnType(
-  locals: readonly SymbolDef[],
-  member: string,
-  typeName: string,
-  targetContext: ParsedFileContext,
-  normalizeIdentifier: (name: string) => string,
-): SymbolDef[] {
-  const matches: SymbolDef[] = [];
-  const visit = (node: SyntaxNodeLike): void => {
-    if (node.type === "method_declaration") {
-      const receiverType = goMethodReceiverTypeName(node, targetContext.source, targetContext.sup);
-      const nameNode = node.childForFieldName("name");
-      if (nameNode && receiverType && normalizeIdentifier(receiverType) === normalizeIdentifier(typeName)) {
-        // The method's own name, never a same-named local declared in its body.
-        for (const local of findLocalsWithinNode(locals, member, nameNode, normalizeIdentifier)) {
-          if (!matches.includes(local)) matches.push(local);
-        }
-      }
-      return;
-    }
-    for (const child of node.namedChildren) visit(child);
-  };
-  visit(targetContext.tree.rootNode);
-  return matches;
-}
-
 const UNREADABLE_PACKAGE_REASON = "Syntax tree unavailable for a file of the receiver's package";
 
 /** One file of a Go package that the lookup can read, with its parsed syntax. */
@@ -634,8 +647,8 @@ export const selectGoReceiverMember: NonNullable<OwnerHooks["receiverMembers"]> 
   const spec = goTypeDeclarationNode(receiverDef, receiverContext);
   if (spec && spec.parent?.parent?.type !== "source_file") return undefined;
   const normalizeIdentifier = receiverContext.sup.normalizeIdentifier;
-  const peers = getCompilationUnitPeers(index, receiverDef.file).files;
-  const files = await Promise.all([...peers].map((file) => goPackageFile(index, file)));
+  const peers = getCompilationUnitPeers(index, receiverDef.file);
+  const files = await Promise.all([...peers.files].map((file) => goPackageFile(index, file)));
   const contexts = files.filter((file) => file !== null && file !== "unreadable");
   const skippedUnreadable = files.includes("unreadable");
   const members = new Map<string, SymbolDef[]>();
@@ -647,11 +660,17 @@ export const selectGoReceiverMember: NonNullable<OwnerHooks["receiverMembers"]> 
     for (const typeName of level) {
       if (seen.has(typeName)) continue;
       seen.add(typeName);
+      const receiverName = normalizeIdentifier(typeName);
       const matches: SymbolDef[] = [];
       const bases: string[] = [];
       for (const { module, context } of contexts) {
         const normalize = context.sup.normalizeIdentifier;
-        matches.push(...goMethodsNamedOnType(module.locals, member, typeName, context, normalize));
+        for (const candidate of moduleLocalDefinitionsNamed(index, module.file, member)) {
+          const callable = candidate.callable;
+          if (callable?.kind === "instance-method" && normalize(callable.owner) === receiverName) {
+            matches.push(candidate);
+          }
+        }
         const spec = goTypeSpecNamed(context.tree.rootNode, typeName, context.source, normalize);
         if (!spec) continue;
         matches.push(
@@ -664,7 +683,10 @@ export const selectGoReceiverMember: NonNullable<OwnerHooks["receiverMembers"]> 
           if (!seen.has(base) && !next.includes(base)) next.push(base);
         }
       }
-      members.set(typeName, matches);
+      const allConcreteMethods =
+        matches.length === 2 && matches.every((def) => def.callable?.kind === "instance-method");
+      const pair = peers.complete && !skippedUnreadable && allConcreteMethods && goCallableBuildTagPair(index, matches);
+      members.set(typeName, pair ? [pair[0]] : matches);
       embedded.set(typeName, bases);
     }
     level = next;

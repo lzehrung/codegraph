@@ -45,6 +45,7 @@ import { swiftGraphImportHooks, swiftReferenceHooks } from "./swift-references.j
 import { typescriptReferenceHooks } from "./typescript-references.js";
 import { cNamedImportStage, cppNamedImportStage } from "../name-import-stages/c-family.js";
 import { csharpNamedImportStage } from "../name-import-stages/csharp.js";
+import { namedImportStageFor } from "../name-import-stages/index.js";
 import { kotlinNamedImportStage } from "../name-import-stages/kotlin.js";
 import { pythonNamedImportStage } from "../name-import-stages/python.js";
 
@@ -137,6 +138,7 @@ const rustLookupPolicy: NameLookupPolicy = {
 
 /** Go package aliases yield to locals, but neither an alias nor a selector suffix reads a bare package name. */
 const goLookupPolicy: NameLookupPolicy = {
+  namedImports: namedImportStageFor("go"),
   beforeLexical({ index, file, node, parsed, scopeIndex }, lookupName) {
     // These names declare themselves, not a same-named local or package member.
     if (parsed.sup.isDeclarationSpelling?.(node)) {
@@ -165,6 +167,7 @@ const goLookupPolicy: NameLookupPolicy = {
     }
     if (node.type === "type_identifier") return { status: "not_found", reason: UNPLACED_NAME_REASON };
   },
+  ignoresBinding: (_use, binding) => binding.callable?.kind === "instance-method",
   fromClosestBinding({ use, closestBinding }) {
     if (!goQualifierSyntax(use.node)) return undefined;
     const binding = closestBinding?.import;
