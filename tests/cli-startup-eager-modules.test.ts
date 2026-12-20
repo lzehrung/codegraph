@@ -39,7 +39,17 @@ process.on("exit", () => {
     const result = spawnSync(process.execPath, ["--import", pathToFileURL(preloadPath).href, cliPath, ...args], {
       windowsHide: true,
       encoding: "utf8",
-      env: { ...process.env, NODE_OPTIONS: "" },
+      env: {
+        ...process.env,
+        NODE_OPTIONS: "",
+        HOME: dir,
+        USERPROFILE: dir,
+        APPDATA: dir,
+        LOCALAPPDATA: dir,
+        XDG_CONFIG_HOME: dir,
+        CODEX_HOME: "",
+        CODEGRAPH_NO_UPDATE_CHECK: "1",
+      },
     });
     const stderr = result.stderr ?? "";
     const match = /MODULE_COUNT=(\d+)/.exec(stderr);
@@ -137,7 +147,12 @@ describe("CLI startup eager module loading", () => {
     expect(doctor.stdout).toContain('"package"');
     // Doctor inspects the native addon, which legitimately registers the Windows teardown drain,
     // but not the document-link extractors.
-    expect(doctor.count).toBeLessThan(33);
+    // The new marker probe is a lightweight path lookup, not the installer or its parsers.
+    const markerProbe = doctor.modules.filter((url) => modulePathEndsWith(url, "/installer/skill-paths.js"));
+    expect(markerProbe).toHaveLength(1);
+    expect(doctor.count - markerProbe.length).toBeLessThan(33);
+    expect(doctor.modules.some((url) => modulePathEndsWith(url, "/installer/registry.js"))).toBe(false);
+    expect(doctor.modules.some((url) => modulePathEndsWith(url, "/installer/refresh-config.js"))).toBe(false);
     // Shared scalar string helpers must not pull AST or collection utilities into doctor startup.
     expect(doctor.modules.some((url) => modulePathEndsWith(url, "/util/strings.js"))).toBe(true);
     expect(doctor.modules.some((url) => modulePathEndsWith(url, "/util/ast.js"))).toBe(false);

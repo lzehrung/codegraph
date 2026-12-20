@@ -384,6 +384,8 @@ codegraph install --print-config codex
 
 Interactive confirmation defaults to no, and noninteractive writes require `--yes`. The installer writes only codegraph-owned marker blocks, marker files, bundled skill payloads, or exact installer-owned MCP entries; `codegraph uninstall --target <ids> --yes` removes only those owned entries. A pre-existing `SKILL.md` is overwritten only when a Codegraph ownership marker and known payload match, or when `--force` is passed.
 
+After upgrading, run `codegraph install --refresh` to see owned field changes and `codegraph install --refresh --yes` to apply them. An edited installer field blocks refreshing its config file; other files can still be refreshed. Keep the custom entry and merge the `--print-config <target>` snippet manually, or restore the original installer fields and rerun the preview.
+
 Restart or reload configured clients after applying changes. The installer prints restart and first-query guidance but does not claim an MCP connection until a handshake occurs.
 
 ## Client Configuration Examples
@@ -498,16 +500,19 @@ Gemini CLI uses `mcpServers` in `settings.json`:
 
 ### OpenCode
 
-OpenCode uses the `mcp` object in `opencode.json`:
+OpenCode 2 uses `mcp.servers` in `opencode.json`. The local command runs from the workspace by default; `codemode: false` exposes Codegraph tools directly. `codegraph install --refresh --target opencode` previews migration from the old installer entry at `mcp.codegraph` without changing other servers.
 
 ```json
 {
   "$schema": "https://opencode.ai/config.json",
   "mcp": {
-    "codegraph": {
-      "type": "local",
-      "enabled": true,
-      "command": ["codegraph", "mcp", "serve", "--root", ".", "--stdio"]
+    "servers": {
+      "codegraph": {
+        "type": "local",
+        "command": ["codegraph", "mcp", "serve", "--root", ".", "--stdio"],
+        "disabled": false,
+        "codemode": false
+      }
     }
   }
 }

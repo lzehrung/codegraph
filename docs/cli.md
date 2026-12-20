@@ -376,6 +376,8 @@ codegraph install --target codex,claude --yes
 codegraph install --target codex --yes --force
 codegraph install --all --dry-run
 codegraph install --all --yes
+codegraph install --refresh
+codegraph install --refresh --target codex,claude --yes
 codegraph install --print-config codex
 codegraph uninstall --target codex --yes
 codegraph install --help
@@ -603,7 +605,8 @@ For SQL, prefer handles or schema-qualified names when basenames may be ambiguou
 - With neither `--yes` nor `--dry-run`, an interactive install detects targets, prints proposed actions and paths, and accepts only `y` or `yes`; blank input, EOF, interrupt, and every other answer decline without writing.
 - `--all` selects the complete catalog in listed order without detection. It is install-only and conflicts with target selection, `--detect`, and `--print-config`.
 - Noninteractive writes require `--yes`. Use `--detect` to list discovered targets, `--dry-run` to preview actions, or `--print-config <target>` to print a copyable MCP snippet without writing. JSON selection, confirmation, and collision failures return one structured stdout document without a stack trace. Pre-existing user-owned `SKILL.md` files are not overwritten unless the install ownership marker and known payload match, or `--force` is passed.
-- Compatible canonical JSON MCP entries, the generic stdio form that omits only `type`, and equivalent unmarked Codex tables are preserved byte-for-byte. Kilo JSONC updates preserve comments and unrelated settings. Divergent codegraph entries are reported together as secret-free collisions without writing config; uninstall recognizes only strict installer-owned entries.
+- `install --refresh` previews changes to installed MCP entries and skills without prompting or writing. Use `--target <ids>` to limit the preview and `--yes` to apply it. The per-file plan shows unchanged, update with an installer-field diff, skipped with a remedy, or not installed. `--refresh` cannot be combined with `--all`, `--detect`, `--force`, or `--print-config`.
+- Compatible canonical JSON MCP entries, the generic stdio form that omits only `type`, and equivalent unmarked Codex tables are preserved byte-for-byte during install. OpenCode and Kilo JSONC edits preserve comments and unrelated settings. Divergent codegraph entries are reported together as secret-free collisions without writing config; uninstall recognizes only strict installer-owned entries.
 - If no target is detected, output lists supported targets, checked paths, and copyable `--all` preview/apply commands; JSON includes `installed: false` and `reason: "no-targets-detected"`.
 - After a confirmed install, codegraph verifies owned state, reports bounded doctor health, and prints restart/reload plus first-query guidance. It does not claim the client connected.
 - `uninstall` follows the same preview/confirmation rules and removes only codegraph-owned marker blocks, marker files, exact bundled skill payloads, or exact installer-owned MCP entries.

@@ -403,7 +403,7 @@ describe("CLI command modules", () => {
     expect(PACKET_HELP_TEXT).not.toContain("CLI orient returns file handles");
   });
 
-  test("install and uninstall help document --json/--pretty and install documents --force", async () => {
+  test("documents installer output, refresh, and skill collision recovery", async () => {
     for (const command of ["install", "uninstall"]) {
       const result = await captureCli([command, "--help"]);
 
@@ -412,10 +412,13 @@ describe("CLI command modules", () => {
       expect(result.stdout, command).toContain(`Usage: codegraph ${command}`);
       expect(result.stdout, command).toContain("--json");
       expect(result.stdout, command).toContain("--pretty");
+      if (command === "install") {
+        expect(result.stdout).toMatch(/re-run with --force/i);
+        expect(result.stdout).toMatch(/--refresh previews .* Use --yes to apply/);
+      } else {
+        expect(result.stdout).not.toContain("--refresh");
+      }
     }
-    const installHelp = await captureCli(["install", "--help"]);
-    expect(installHelp.stdout).toContain("--force");
-    expect(installHelp.stdout).toMatch(/re-run with --force/i);
   });
 
   test("top-level help documents human defaults and JSON opt-in", async () => {

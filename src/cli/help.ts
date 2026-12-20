@@ -97,6 +97,7 @@ Examples:
   codegraph install --all --dry-run
   codegraph install --all --yes
   codegraph install --target codex,claude --yes
+  codegraph install --refresh
   codegraph install --print-config codex
   codegraph uninstall --target codex --yes
   codegraph inspect ./src --limit 20
@@ -167,7 +168,7 @@ Options:
 
 export const INSTALL_HELP_TEXT = `codegraph install - Configure Codegraph for supported agent clients
 
-Usage: codegraph install [target] [--target <codex,claude,cursor,gemini,opencode,omp,kilo,agents> | --all] [--yes | --dry-run] [--force] [--json | --pretty] [--print-config <target>] [--detect]
+Usage: codegraph install [target] [--target <codex,claude,cursor,gemini,opencode,omp,kilo,agents> | --all] [--yes | --dry-run] [--refresh | --force] [--json | --pretty] [--print-config <target>] [--detect]
 
 Targets:
   codex, claude, cursor, gemini, opencode, omp, kilo, agents
@@ -175,7 +176,9 @@ Targets:
 
 Safety:
   Interactive terminals preview changes and ask for confirmation. Noninteractive writes require --yes; use --dry-run to preview changed files or --print-config <target> to print the MCP snippet.
-  --force overwrites conflicting skill or config files the installer refuses to clobber by default; collision errors tell you to re-run with --force.
+  --refresh previews updates to installed MCP entries and skills. Use --yes to apply only safe changes; no new clients are configured.
+  --refresh cannot be combined with --all, --detect, --force, or --print-config.
+  --force overwrites conflicting skill files; those collisions tell you to re-run with --force.
   --all cannot be combined with a target, --detect, or --print-config.
 `;
 

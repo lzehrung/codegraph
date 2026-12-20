@@ -481,13 +481,13 @@ const CLI_COMMAND_SCHEMAS = new Map<string, CliCommandSchema>([
   [
     "install",
     commandSchema(
-      ["--all", "--detect", "--dry-run", "--force", "--json", "--pretty", "--yes"],
+      ["--all", "--detect", "--dry-run", "--force", "--json", "--pretty", "--refresh", "--yes"],
       ["--print-config", "--target"],
       {
         kind: "max",
         max: 1,
         usage:
-          "Usage: codegraph install [target] [--target <ids> | --all] [--detect] [--yes | --dry-run] [--force] [--json | --pretty] [--print-config <target>]",
+          "Usage: codegraph install [target] [--target <ids> | --all] [--detect] [--yes | --dry-run] [--refresh | --force] [--json | --pretty] [--print-config <target>]",
       },
     ),
   ],

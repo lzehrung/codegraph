@@ -95,6 +95,10 @@ codegraph install --all --yes
 
 Use `--target codex,claude` to select clients. Interactive installation detects clients and defaults to no; noninteractive writes require `--yes`. Restart or reload configured clients after installation. See [MCP setup](./mcp.md) and [agent workflows](./agent-workflows.md) for configuration and usage.
 
+After a package upgrade, run `codegraph install --refresh` to preview updates to previously installed integrations, then `codegraph install --refresh --yes` to apply them. Refresh does not add clients or recreate missing files. It skips modified installer fields and skills and keeps unrelated settings, additional environment variables, and appended launch arguments. `codegraph doctor` recommends a refresh when it finds outdated content that can be updated safely.
+
+Refresh requires a marker from `codegraph install`. Older markers can identify known MCP entries, but a skill without a recorded checksum is left for you to update manually.
+
 `codegraph install` and `codegraph uninstall` hold a kernel lock whose persistent anchor lives under `installer-locks` in the per-user Codegraph state directory; uninstall keeps the anchors so concurrent waiters share one lock identity, and they are safe to delete when no Codegraph command is running. Installers with different state directories, or that cannot open an anchor (`NODE_DEBUG=codegraph` reports this on stderr), coordinate only through renewable leases, with the stale-observer window described for [lifecycle locks](./cli.md#shared-mcp-http-server). The native addon must support kernel locks; update or rebuild it if the command reports that lock support is missing.
 
 ## Next steps

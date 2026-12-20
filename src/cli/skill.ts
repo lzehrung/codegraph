@@ -1,11 +1,9 @@
 import fsp from "node:fs/promises";
-import os from "node:os";
 import path from "node:path";
+import { getSkillTargetDirForAgent, type SkillInstallAgent } from "../installer/skill-paths.js";
 import { getCodegraphPackageRoot, normalizePathForDisplay, pathExists } from "../util/package-info.js";
 import { directoryListingPath } from "../util/paths.js";
 import { writeCliOutput } from "./pretty.js";
-
-export type SkillInstallAgent = "agents" | "claude" | "codex" | "cursor" | "gemini" | "opencode" | "omp" | "kilo";
 
 type SkillDoctorReport = {
   packageRoot: string;
@@ -25,40 +23,6 @@ type SkillDoctorReport = {
 function getBundledSkillDir(packageRoot: string): string | null {
   const candidate = path.join(packageRoot, "codegraph-skill", "codegraph");
   return pathExists(path.join(candidate, "SKILL.md")) ? candidate : null;
-}
-
-export function getSkillTargetDirForAgent(
-  agent: SkillInstallAgent,
-  homeDir = os.homedir(),
-  env: Record<string, string | undefined> = process.env,
-): string {
-  if (agent === "agents") {
-    return path.join(homeDir, ".agents", "skills", "codegraph");
-  }
-  if (agent === "claude") {
-    return path.join(homeDir, ".claude", "skills", "codegraph");
-  }
-  if (agent === "cursor") {
-    return path.join(homeDir, ".cursor", "skills", "codegraph");
-  }
-  if (agent === "gemini") {
-    return path.join(homeDir, ".gemini", "skills", "codegraph");
-  }
-  if (agent === "opencode") {
-    const configHome = env.XDG_CONFIG_HOME?.trim() || path.join(homeDir, ".config");
-    return path.join(configHome, "opencode", "skills", "codegraph");
-  }
-  if (agent === "omp") {
-    return path.join(homeDir, ".omp", "agent", "managed-skills", "codegraph");
-  }
-  if (agent === "kilo") {
-    return path.join(homeDir, ".kilocode", "skills", "codegraph");
-  }
-  const codexHome = env.CODEX_HOME?.trim();
-  if (codexHome) {
-    return path.join(codexHome, "skills", "codegraph");
-  }
-  return path.join(homeDir, ".codex", "skills", "codegraph");
 }
 
 function parseSkillInstallAgent(value: string | undefined): SkillInstallAgent | undefined {
