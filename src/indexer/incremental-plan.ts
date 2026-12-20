@@ -42,6 +42,7 @@ import {
   DEFAULT_PROJECT_PATTERNS,
   type ProjectFileDiscoveryOptions,
   type ProjectDiscoveryContext,
+  type SymlinkTarget,
 } from "../util/project-files.js";
 
 export type IncrementalGitDiffOptions = {
@@ -780,26 +781,30 @@ export type LinkedFilesPlan = {
    * paths recorded before.
    */
   links: string[];
+  /** Current link observations, before the manifest record retains paths that are no longer links. */
+  observed?: { links: ReadonlyMap<string, SymlinkTarget>; symlinkDirectories: readonly string[] };
 };
 
 const NO_LINKED_FILES: LinkedFilesPlan = { files: [], retiredFiles: [], links: [] };
 
-/**
- * The manifest entries below, or equal to, any of `links`: the files a symlinked directory reached, and a symlink that
- * is indexed as a file. Paths compare by identity key. Without links it costs nothing; with them, one lookup per path
- * segment of each entry.
- */
-export function findLinkedManifestEntries(entries: Iterable<string>, links: Iterable<string>): string[] {
+/** Matches a link itself and the paths below it, by file identity. */
+export function linkedPathMatcher(links: Iterable<string>): ((file: string) => boolean) | undefined {
   const linkKeys = new Set<string>();
   for (const link of links) linkKeys.add(fileIdentityKey(link));
-  if (!linkKeys.size) return [];
-  const isLinked = (key: string): boolean => {
+  if (!linkKeys.size) return undefined;
+  return (file) => {
+    const key = fileIdentityKey(file);
     for (let end = key.length; end > 0; end = key.lastIndexOf("/", end - 1)) {
       if (linkKeys.has(key.slice(0, end))) return true;
     }
     return false;
   };
-  return Array.from(entries).filter((entry) => isLinked(fileIdentityKey(entry)));
+}
+
+/** The manifest entries a link reaches or is. With no links, the caller need not visit the entries. */
+export function findLinkedManifestEntries(entries: Iterable<string>, links: Iterable<string>): string[] {
+  const isLinked = linkedPathMatcher(links);
+  return isLinked ? Array.from(entries).filter(isLinked) : [];
 }
 
 /** The manifest entries a symlink reached or was (`findLinkedManifestEntries`) that `listed` does not hold. */
@@ -815,18 +820,16 @@ export function findRetiredLinkedEntries(
 }
 
 /**
- * The paths to screen for symlinks that the manifest's record cannot be trusted to hold: the recorded paths, the paths
- * Git's diff since the manifest's commit reports as symlinks, and the paths whose name a directory link can bear
- * (`couldBeDirectorySymlink`) among the diff's and the untracked listing's. Undefined when Git's signals cannot name
- * every such path (no record, no diff base, or a changed submodule, whose files its own listing names): the caller
- * screens the paths a full listing screens.
+ * The paths to screen for symlinks: recorded links, Git's symlink and possible junction changes, and paths whose
+ * names a directory link can bear (`couldBeDirectorySymlink`). Without sufficient Git evidence, screen the paths
+ * a full listing screens.
  */
 async function findSymlinkCandidates(args: {
   projectRoot: string;
   manifest: Pick<IndexManifest, "lastCommit" | "symlinks">;
   untracked: readonly string[];
   context: ProjectDiscoveryContext;
-}): Promise<string[] | undefined> {
+}): Promise<{ paths: string[]; possibleJunctions?: ReadonlySet<string> } | undefined> {
   const { manifest } = args;
   if (!manifest.symlinks || !manifest.lastCommit) return undefined;
   const changed = await listChangedFileEntries(args.projectRoot, {
@@ -837,14 +840,23 @@ async function findSymlinkCandidates(args: {
     discoveryCache: args.context.git,
   });
   if (changed.gitlinks.length) return undefined;
-  return Array.from(
-    new Set([
-      ...manifest.symlinks,
-      ...changed.symlinks,
-      ...changed.files.filter(couldBeDirectorySymlink),
-      ...args.untracked.filter(couldBeDirectorySymlink),
-    ]),
-  );
+  const watched = new Set([
+    ...manifest.symlinks,
+    ...changed.files.filter(couldBeDirectorySymlink),
+    ...args.untracked.filter(couldBeDirectorySymlink),
+  ]);
+  const paths = Array.from(watched);
+  let possibleJunctions: Set<string> | undefined;
+  for (const [file, kind] of changed.symlinkCandidates) {
+    // path-identity: spelling -- These candidates retain the spellings reported by Git and the manifest.
+    if (watched.has(file)) continue;
+    paths.push(file);
+    if (kind === "removed") {
+      // path-identity: spelling -- The screen reports back this same candidate spelling.
+      (possibleJunctions ??= new Set()).add(file);
+    }
+  }
+  return { paths, ...(possibleJunctions ? { possibleJunctions } : {}) };
 }
 
 /**
@@ -925,10 +937,17 @@ export async function reconcileLinkedFiles(args: {
     trackedEntries: args.trackedEntries,
   });
   if (args.rejectedMapped?.length) rejected.push(...args.rejectedMapped);
-  if (candidates && !candidates.length) return { ...NO_LINKED_FILES, retiredFiles: rejected };
-  let links: readonly string[] = [];
+  if (candidates && !candidates.paths.length) return { ...NO_LINKED_FILES, retiredFiles: rejected };
+  // Git may list junction descendants itself. Keep the ones that pass the same target checks as the full listing.
+  const gitListedFiles =
+    candidates && args.untrackedFiles.length
+      ? findLinkedManifestEntries(args.untrackedFiles, candidates.paths)
+      : undefined;
+  const possibleJunctions = candidates?.possibleJunctions;
+  let links: ReadonlyMap<string, SymlinkTarget> | undefined;
   let missing: readonly string[] = [];
   let watched: readonly string[] = [];
+  let symlinkDirectories: readonly string[] = [];
   const files = await listProjectFilesWithGitCandidates(
     args.projectRoot,
     discoveryPatterns(args.opts?.languageExtensions),
@@ -936,7 +955,17 @@ export async function reconcileLinkedFiles(args: {
       ...args.opts?.discovery,
       ...(args.opts?.logLevel ? { logLevel: args.opts.logLevel } : {}),
       discoveryContext: args.context,
-      linkedOnly: candidates ? { candidates } : {},
+      linkedOnly: candidates
+        ? {
+            candidates: candidates.paths,
+            // A removed spelling can still open a regular file renamed by case alone.
+            ...(possibleJunctions ? { screenOnly: possibleJunctions } : {}),
+            ...(gitListedFiles?.length ? { gitListedFiles } : {}),
+          }
+        : {},
+      onSymlinkDirectoriesDiscovered: (directories) => {
+        symlinkDirectories = directories;
+      },
       onSymlinksDiscovered: (screenedLinks, screenedMissing, screenedWatched) => {
         links = screenedLinks;
         missing = screenedMissing;
@@ -946,15 +975,23 @@ export async function reconcileLinkedFiles(args: {
   );
   // A file below a path that holds a link, or nothing, and that the listing does not reach is gone. A path that holds
   // anything else is ordinary, and Git reports its files.
-  const screened = [...links, ...missing];
+  const screened = [...(links?.keys() ?? []), ...missing];
   const unreached = findRetiredLinkedEntries(Object.keys(args.trackedEntries), screened, files);
+  // Keep actual links, but don't turn ordinary removals screened for a junction into watched symlink paths.
+  const absent = [...missing, ...watched];
   const record = nextSymlinkRecord({
-    links,
-    absent: [...missing, ...watched],
+    links: links ? [...links.keys()] : [],
+    // path-identity: spelling -- Absence is reported under the spelling sent to the screen.
+    absent: possibleJunctions ? absent.filter((file) => !possibleJunctions.has(file)) : absent,
     recorded: args.manifest.symlinks ?? [],
     tracked: listing.trackedPaths,
   });
-  return { files, retiredFiles: Array.from(new Set([...unreached, ...rejected])), links: record };
+  return {
+    files,
+    retiredFiles: Array.from(new Set([...unreached, ...rejected])),
+    links: record,
+    ...(links?.size ? { observed: { links, symlinkDirectories } } : {}),
+  };
 }
 
 /** What lists the project now, as far as it can say that an indexed file left it. */

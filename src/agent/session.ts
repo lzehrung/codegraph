@@ -287,7 +287,7 @@ async function resolveAgentSessionFilePlan(
     onDiscoveryProgress,
   );
   const { files } = sourceListing;
-  let reachesLinkedFiles = sourceListing.links.length > 0;
+  let reachesLinkedFiles = !!sourceListing.links.size;
   if (watched && !reachesLinkedFiles) reachesLinkedFiles = await listsFilesThroughDirectoryLink(options.root, files);
   return {
     files,

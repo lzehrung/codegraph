@@ -86,6 +86,8 @@ export async function writeIndexManifestSnapshot(args: {
   transientFiles?: string[];
   /** Absolute paths of the symlinks, and of the missing candidates, a listing screened; see `IndexManifest.symlinks`. */
   symlinks?: string[];
+  /** Resolver inputs not represented in the manifest's file list, already project-relative. */
+  unlistedSymlinkTargets?: IndexManifest["unlistedSymlinkTargets"];
   declaredContainers?: Map<string, readonly string[]> | Record<string, readonly string[]>;
   jsonCandidates?: JsonCandidateRecord[];
   resolverEnvironmentFingerprint?: string;
@@ -183,6 +185,7 @@ export async function writeIndexManifestSnapshot(args: {
     ...(args.symlinks !== undefined
       ? { symlinks: sortProjectFiles(new Set(args.symlinks.map(createRootPathMapper(args.projectRoot).toRelative))) }
       : {}),
+    ...(args.unlistedSymlinkTargets !== undefined ? { unlistedSymlinkTargets: args.unlistedSymlinkTargets } : {}),
   };
   recordManifestTimingStep(args.timings, "manifest-transform", transformStartedAt);
   const manifestWriteStartedAt = performance.now();

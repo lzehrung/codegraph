@@ -18,12 +18,12 @@ import { cacheRoot, clearMemoryCache, closeDiskCacheDatabase, loadManifest } fro
 import { reconcileLinkedFiles, resolveIncrementalFilePlan } from "../src/indexer/incremental-plan.js";
 import { edgeKey, toRelativeEdge } from "../src/indexer/shared.js";
 import type { IncrementalBuildOptions } from "../src/indexer/types.js";
-import { normalizePath } from "../src/util/paths.js";
+import { fileIdentityKey, normalizePath } from "../src/util/paths.js";
 import { createProjectDiscoveryContext } from "../src/util/project-files.js";
 import type { Edge } from "../src/types.js";
 import { createTempRootRegistry, isSymlinkUnavailable } from "./helpers/filesystem.js";
 import { runGit } from "./helpers/git.js";
-import { bindings, probeAnswers, snapshotOf, writeFiles } from "./helpers/warm-builds.js";
+import { bindings, edges, probeAnswers, snapshotOf, writeFiles } from "./helpers/warm-builds.js";
 
 const roots = createTempRootRegistry();
 const diskCaches: Array<{ root: string; cacheDir: string }> = [];
@@ -606,6 +606,189 @@ const modulesOf = (project: Project, index: ProjectIndex): string[] =>
     [...index.byFile.values()].map((mod) => mod.file),
   );
 
+describe.each<Discovery>(["scan", "git"])("unlisted link transitions under %s discovery", (discovery) => {
+  const links = it.skipIf(!SYMLINKS_AVAILABLE);
+  const modes = ["memory", "disk", "disk reopened"] as const;
+
+  links.each(modes)("rebinds a file link as it is added, replaced and restored (%s)", async (mode) => {
+    await checkLinkTransitions(discovery, mode, "file");
+  });
+  if (discovery === "scan") {
+    links.each(modes)("rebinds a barrel re-export through a file link (%s)", async (mode) => {
+      await checkLinkTransitions(discovery, mode, "file", "barrel");
+    });
+  }
+
+  links.each(modes)("does not crawl a directory link that Git still lists as a regular file (%s)", async (mode) => {
+    await checkLinkTransitions(discovery, mode, "directory");
+  });
+  if (discovery === "git" && process.platform === "win32") {
+    links.each(modes)("drops the old file entry when Git lists the contents of a junction (%s)", async (mode) => {
+      await checkLinkTransitions(discovery, mode, "junction");
+    });
+  }
+});
+
+async function checkLinkTransitions(
+  discovery: Discovery,
+  mode: "memory" | "disk" | "disk reopened",
+  linkKind: "file" | "directory" | "junction",
+  importForm: "direct" | "barrel" = "direct",
+): Promise<void> {
+  const root = await roots.create("cg-link-transition-");
+  const cacheDir = await roots.create("cg-link-transition-cache-");
+  const cache = mode === "memory" ? mode : "disk";
+  const options = { cache, cacheDir, threads: 1, logLevel: "silent" } as const;
+  if (cache === "disk") diskCaches.push({ root, cacheDir });
+  const directory = linkKind !== "file";
+  const linkName = "feature.ts";
+  const linkPath = path.join(root, linkName);
+  const child = `${linkName}/inner.ts`;
+  const targets = directory ? ["real/inner.ts", "other/inner.ts"] : ["real.txt", "other.txt"];
+  const source = "export function area() { return 1; }\n";
+  const viaBarrel = importForm === "barrel";
+  const importers = [{ file: "main.ts", specifier: viaBarrel ? "./barrel.ts" : "./feature.ts" }];
+  if (!viaBarrel && !directory && discovery === "scan") {
+    // Keep the forms in separate files: rechecking the explicit path must not refresh the other two by accident.
+    importers.push(
+      { file: "extensionless.ts", specifier: "./feature" },
+      { file: "js-extension.ts", specifier: "./feature.js" },
+    );
+  }
+  const sources = directory
+    ? {
+        "main.ts":
+          'import { area } from "./feature.ts";\nimport { area as nested } from "./feature.ts/inner";\nexport function run() { return area() + nested(); }\n',
+      }
+    : Object.fromEntries(
+        importers.map(({ file, specifier }) => [
+          file,
+          `import { area } from "${specifier}";\nexport function run() { return area(); }\n`,
+        ]),
+      );
+  await writeFiles(root, {
+    ...sources,
+    ...(viaBarrel ? { "barrel.ts": 'export { area } from "./feature.ts";\n' } : {}),
+    "decoy/feature.ts": source.replace("1", "99"),
+    [targets[0]!]: source,
+    [targets[1]!]: source.replace("area", "size").replace("1", "12345"),
+    ...(directory ? { [linkName]: source } : {}),
+  });
+  if (discovery === "git") {
+    runGit(root, ["init", "-q"]);
+    runGit(root, ["config", "core.symlinks", "true"]);
+    runGit(root, ["add", "-A"]);
+    runGit(root, ["-c", "commit.gpgSign=false", "commit", "-qm", "seed"]);
+    if (directory) expect(runGit(root, ["ls-files", "--stage", "--", linkName])).toMatch(/^100644 /u);
+  }
+
+  const barrelPath = path.join(root, "barrel.ts");
+  const setLink = async (target: string) => {
+    if (linkKind === "junction") {
+      await fsp.symlink(path.join(root, target), linkPath, "junction");
+    } else {
+      await fsp.symlink(target, linkPath, directory ? "dir" : "file");
+    }
+  };
+  const check = async (
+    label: string,
+    expectedLink: { file?: boolean; child?: boolean; listed?: string | undefined; hasArea?: boolean } = {},
+  ) => {
+    const { hasArea = true } = expectedLink;
+    const cold = await buildProjectIndex(root, { ...options, cache: "off" });
+    if (mode === "disk reopened") {
+      closeDiskCacheDatabase(root, options);
+      clearMemoryCache();
+    }
+    const warm = await buildProjectIndexIncremental(root, options);
+    const listed = [...cold.byFile.values()]
+      .map((mod) => normalizePath(path.relative(root, mod.file)))
+      .filter((file) => file === linkName || file.startsWith(`${linkName}/`));
+    expect(listed, label).toEqual(expectedLink.listed ? [expectedLink.listed] : []);
+    const expectedEdges = importers.map(({ file, specifier }) => {
+      if (viaBarrel) return `${file} -> barrel.ts`;
+      return `${file} -> ${expectedLink.file ? linkName : `external:${specifier}`}`;
+    });
+    if (directory) expectedEdges.push(`main.ts -> ${expectedLink.child ? child : "external:./feature.ts/inner"}`);
+    if (viaBarrel) expectedEdges.push(`barrel.ts -> ${expectedLink.file ? linkName : "external:./feature.ts"}`);
+    expect(edges(cold, root), label).toEqual(expectedEdges.sort());
+    expect(bindings(warm, root), label).toEqual(bindings(cold, root));
+    if (viaBarrel) {
+      const reExport = (index: ProjectIndex) =>
+        index.byFile.get(fileIdentityKey(barrelPath))?.exports.find((entry) => entry.type === "reexport");
+      const coldExport = reExport(cold);
+      expect(coldExport, label).toMatchObject({
+        exportedAs: "area",
+        moduleSpecifier: "./feature.ts",
+        fromModule: expectedLink.file ? normalizePath(linkPath) : "./feature.ts",
+      });
+      expect(reExport(warm), label).toEqual(coldExport);
+    }
+    expect(warm.graph.edges, label).toEqual(cold.graph.edges);
+    const expected = await snapshotOf(root, cold);
+    const actual = await snapshotOf(root, warm);
+    expect(actual.files, label).toEqual(expected.files);
+    expect(actual.symbolGraph.edges, label).toEqual(expected.symbolGraph.edges);
+    const sites = {
+      uses: directory
+        ? [
+            { file: "main.ts", line: 3, token: "area" },
+            { file: "main.ts", line: 3, token: "nested" },
+          ]
+        : importers.map(({ file }) => ({ file, line: 2, token: "area" })),
+      declarations: [{ file: "decoy/feature.ts", line: 1, token: "area" }],
+      rename: false,
+      detail: true,
+    };
+    const answers = await probeAnswers(root, expected, sites);
+    const area = (file: string) => (hasArea && expectedLink.listed === file ? `${file}:1:17` : "not_found");
+    expect(answers.gotos, label).toEqual(
+      directory ? [area(linkName), area(child)] : importers.map(() => area(linkName)),
+    );
+    expect(answers.references[0], label).toMatchObject({ sites: ["decoy/feature.ts:1:17"] });
+    expect(await probeAnswers(root, actual, sites), label).toEqual(answers);
+  };
+  const directoryListed = discovery === "scan" || linkKind === "junction";
+  const linked = directory
+    ? { child: true, listed: directoryListed ? child : undefined }
+    : { file: true, listed: discovery === "git" ? linkName : undefined };
+  const regular = { file: true, listed: linkName };
+
+  await check("seed", directory ? regular : undefined);
+  if (directory) await fsp.unlink(linkPath);
+  await setLink(directory ? "real" : "real.txt");
+  await check("link added", linked);
+  await fsp.unlink(linkPath);
+  await setLink(directory ? "other" : "other.txt");
+  await check("link retargeted", { ...linked, hasArea: false });
+  if (!directory && discovery === "scan") {
+    const outside = await roots.create("cg-link-transition-outside-");
+    await writeFiles(outside, { "outside.ts": source });
+    await fsp.unlink(linkPath);
+    await setLink(path.join(outside, "outside.ts"));
+    await check("link retargeted outside the root");
+    await fsp.unlink(linkPath);
+    await setLink("real.txt");
+    await check("link retargeted inside the root", linked);
+  }
+  await fsp.unlink(linkPath);
+  await check("link deleted");
+  await setLink(directory ? "real" : "real.txt");
+  await check("link restored", linked);
+  await fsp.unlink(linkPath);
+  await writeFiles(root, { [linkName]: source });
+  await check("regular", regular);
+  await fsp.unlink(linkPath);
+  await check("regular deleted");
+  await setLink(directory ? "real" : "real.txt");
+  await check("link restored after deletion", linked);
+  if (discovery === "git" && linkKind === "directory") {
+    runGit(root, ["add", "--", linkName]);
+    expect(runGit(root, ["ls-files", "--stage", "--", linkName])).toMatch(/^120000 /u);
+    await check("directory link staged", { child: true, listed: child });
+  }
+}
+
 type Replacement = "untracked" | "tracked";
 type Rewrite = "strict update" | "full build";
 
@@ -799,6 +982,33 @@ describe("updates that list the whole project", () => {
 describe("the symlinks an update records", () => {
   const links = it.skipIf(!SYMLINKS_AVAILABLE);
 
+  it.skipIf(process.platform !== "win32")("leaves an ordinary tracked deletion out of the symlink record", async () => {
+    const root = await roots.create("cg-links-regular-deletion-");
+    const cacheDir = await roots.create("cg-links-regular-deletion-cache-");
+    diskCaches.push({ root, cacheDir });
+    const options: IncrementalBuildOptions = { cache: "disk", cacheDir, threads: 1, logLevel: "silent" };
+    await writeFiles(root, {
+      "src/main.ts": 'import { a } from "./a";\nexport const result = a;\n',
+      "src/a.ts": "export const a = 1;\n",
+      "src/b.ts": "export const b = 2;\n",
+    });
+    runGit(root, ["init", "-q"]);
+    runGit(root, ["add", "-A"]);
+    runGit(root, ["-c", "commit.gpgSign=false", "commit", "-qm", "seed"]);
+    await buildProjectIndex(root, options);
+    const initialManifest = await loadManifest(root, options);
+    expect(initialManifest?.symlinks).toEqual([]);
+    await fsp.unlink(path.join(root, "src/b.ts"));
+    for (let update = 0; update < 2; update++) {
+      const index = await buildProjectIndexIncremental(root, options);
+      expect(relativePaths(root, index.byFile.keys()).sort()).toEqual(["src/a.ts", "src/main.ts"]);
+      expect(edges(index, root)).toEqual(["src/main.ts -> src/a.ts"]);
+      const manifest = await loadManifest(root, options);
+      expect(manifest?.symlinks).toEqual(initialManifest?.symlinks);
+      expect(manifest?.unlistedSymlinkTargets).toEqual(initialManifest?.unlistedSymlinkTargets);
+    }
+  });
+
   links("stops recording an untracked link that is gone and keeps a tracked one", async () => {
     const project = await createProject("git");
     const options = buildOptions(project, "disk");
@@ -846,6 +1056,35 @@ describe("the symlinks an update records", () => {
 });
 
 describe("a manifest from an earlier version", () => {
+  it.skipIf(!SYMLINKS_AVAILABLE)("rechecks an unlisted link with no legacy target observation", async () => {
+    const root = await roots.create("cg-links-legacy-target-");
+    const cacheDir = await roots.create("cg-links-legacy-target-cache-");
+    diskCaches.push({ root, cacheDir });
+    const options: IncrementalBuildOptions = { cache: "disk", cacheDir, threads: 1, logLevel: "silent" };
+    await writeFiles(root, { "main.ts": 'import { area } from "./feature.ts";\nexport const result = area();\n' });
+    await fsp.symlink("target.txt", path.join(root, "feature.ts"), "file");
+    const seed = await buildProjectIndex(root, options);
+    expect(edges(seed, root)).toEqual(["main.ts -> external:./feature.ts"]);
+
+    const manifestPath = path.join(cacheRoot(root, options), "manifest.json");
+    const stored = JSON.parse(await fsp.readFile(manifestPath, "utf8")) as Record<string, unknown>;
+    delete stored.unlistedSymlinkTargets;
+    await fsp.writeFile(manifestPath, JSON.stringify(stored), "utf8");
+    await writeFiles(root, { "target.txt": "export function area() { return 1; }\n" });
+    clearMemoryCache();
+
+    const report: BuildReport = { timings: {} };
+    const warm = await buildProjectIndexIncremental(root, { ...options, report });
+    const cold = await buildProjectIndex(root, { ...options, cache: "off" });
+    expect(report.manifest?.reused).toBe(true);
+    expect(edges(warm, root)).toEqual(["main.ts -> feature.ts"]);
+    expect(warm.graph.edges).toEqual(cold.graph.edges);
+    expect(bindings(warm, root)).toEqual(bindings(cold, root));
+    expect((await loadManifest(root, options))?.unlistedSymlinkTargets).toEqual({
+      "feature.ts": { kind: "file", path: "target.txt" },
+    });
+  });
+
   it("loses the symlinked-directory hint when it is loaded", async () => {
     const root = await roots.create("cg-links-legacy-");
     const cacheDir = await roots.create("cg-links-legacy-cache-");
