@@ -72,6 +72,11 @@ function pythonRule(before, after, oracle) {
   const { base, head } = oracle;
   const comparesGoto = comparable(before, after, "goto");
   if (comparesGoto) {
+    // These are changes at a use; its reference and rename sets depend on the chosen target.
+    if (head.goto === "withheld" && before.goto.status === "ok" && after.goto.status === "not_found")
+      return result("conservative-loss", "python-withholds-multi-store-goto");
+    if (head.goto === "ambiguous" && !isDeepStrictEqual(before.goto.definition, after.goto.definition))
+      return result("unclear", "python-unproven-reaching-store");
     if (base.goto === "right" && ["wrong", "missing"].includes(head.goto))
       return result("regression", "python-loses-correct-goto");
     if (head.goto === "wrong" && base.goto !== "wrong") return result("regression", "python-adds-wrong-goto");
@@ -93,7 +98,7 @@ function pythonRule(before, after, oracle) {
   }
   if (comparesGoto) {
     if (base.goto === "wrong" && head.goto === "missing") return result("fix", "python-removes-wrong-goto");
-    if (head.goto === "right" && ["missing", "wrong"].includes(base.goto))
+    if (head.goto === "right" && ["missing", "wrong", "withheld"].includes(base.goto))
       return result("fix", "python-resolves-correct-goto");
   }
   for (const operation of ["refs", "rename"]) {

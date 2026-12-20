@@ -26,4 +26,10 @@ The report counts equivalent semantic answers separately from raw differences. I
 
 The Python oracle uses `python3` on `PATH` and the standard `ast` module. It checks lexical scope, generic headers, and direct module imports where syntax proves the binding. It does not follow import chains or infer dynamic attributes or runtime dispatch. If Python is missing or cannot analyze the source, the ledger gives the reason and uses only language-independent rules.
 
+For a function-local name with several stores, `goToDefinition` at a read checks statement order. A completed store in the same suite, or in an enclosing suite before entry, rules out older stores. An assignment takes effect after its right-hand side. If another store could reach the read through a compound statement or a loop iteration, a single possible target stays unclear.
+
+A read of the cell in a nested function, lambda, or comprehension can see any store. If the target changes to one of these possible stores, the result stays unclear. When a build replaces a target for a multi-store read with `not_found`, the ledger reports `conservative-loss`, not a regression.
+
+This check does not execute code or evaluate conditions. It does not prove exact exception paths, expression order, or when a call makes a `nonlocal` store. It does not change single-store, module, or class-body lookup, or which sites count as references or rename edits.
+
 Review unclear results. A successful run means the reports were written, not that the change is clean.
