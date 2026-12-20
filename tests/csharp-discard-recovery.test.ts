@@ -3,6 +3,7 @@ import { formatAgentSymbolHandle } from "../src/agent/handles.js";
 import { previewRenameWithSession } from "../src/agent/rename-preview.js";
 import { createAgentSession } from "../src/agent/session.js";
 import { buildSymbolGraphDetailed, findReferences, goToDefinition, type ProjectIndex } from "../src/index.js";
+import { defNodeId } from "../src/graphs/symbol-graph.js";
 import { fileIdentityKey } from "../src/util/paths.js";
 import { eachIndexMode, withBatch3Fixture, type Batch3Fixture } from "./helpers/csharp-java-batch3-fixture.js";
 import {
@@ -72,6 +73,11 @@ describe("C# discards and recovered names", () => {
       filename: "DiscardShapes.cs",
       source: CSHARP_DISCARD_REVIEW_SOURCE,
       sites: CSHARP_DISCARD_FIELD_SITES,
+      // A single `_ =>` declares a parameter, unlike repeated `_` parameters.
+      binders: [
+        [10, 41],
+        [13, 20],
+      ] as const,
       nonreferences: CSHARP_DISCARD_NONREFERENCES,
     },
     {
@@ -79,6 +85,7 @@ describe("C# discards and recovered names", () => {
       filename: "Discards.cs",
       source: CSHARP_NESTED_DISCARD_SOURCE,
       sites: CSHARP_NESTED_DISCARD_FIELD_SITES,
+      binders: [[11, 36]] as const,
       nonreferences: [
         [7, 28],
         [8, 30],
@@ -86,7 +93,7 @@ describe("C# discards and recovered names", () => {
         [9, 49],
       ] as const,
     },
-  ])("excludes Roslyn discard designations: $name", async ({ filename, source, sites, nonreferences }) => {
+  ])("excludes Roslyn discard designations: $name", async ({ filename, source, sites, binders, nonreferences }) => {
     await withBatch3Fixture("cg-csharp-discard-review-", { [filename]: source }, async (fixture) => {
       const file = fixture.files[filename]!;
       const definition = sites[0]!;
@@ -100,8 +107,17 @@ describe("C# discards and recovered names", () => {
             false,
           );
         }
+        const underscoreDefs = captured.filter((local) => local.localName === "_");
+        expect(underscoreDefs.map(({ range }) => key([range.start.line, range.start.column])).sort()).toEqual(
+          [definition, ...binders].map(key).sort(),
+        );
         const graph = await buildSymbolGraphDetailed(index);
-        expect([...graph.nodes.values()].filter((node) => node.name === "_")).toHaveLength(2);
+        expect(
+          [...graph.nodes.values()]
+            .filter((node) => node.name === "_")
+            .map((node) => node.id)
+            .sort(),
+        ).toEqual(underscoreDefs.map(defNodeId).sort());
         for (const [line, column] of nonreferences) {
           expect(
             graph.edges.some((edge) => edge.site?.range.start.line === line && edge.site.range.start.column === column),

@@ -81,6 +81,12 @@ export function isEcmaScriptVariableDeclaratorName(node: SyntaxNodeLike): boolea
   return isNameFieldOnParent(node, ["variable_declarator"]);
 }
 
+/** An unparenthesized arrow parameter uses `parameter`, not `parameters`. */
+export function isEcmaScriptSingleArrowParameter(node: SyntaxNodeLike): boolean {
+  const parent = node.parent;
+  return parent?.type === "arrow_function" && parent.childForFieldName("parameter")?.id === node.id;
+}
+
 /** A class field's declared name; the grammar spells the field `name` or `property`. */
 export function isEcmaScriptFieldDefinitionName(node: SyntaxNodeLike, parentType: string): boolean {
   return isNameOrPropertyFieldOnParent(node, [parentType]);

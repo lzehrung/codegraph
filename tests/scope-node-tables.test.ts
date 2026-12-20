@@ -25,6 +25,7 @@ import { CSHARP_SCOPE_READ_FILES, KOTLIN_TYPE_PARAMETER_FILES } from "./helpers/
 const FUNCTION_SCOPE_CANDIDATES = [
   "anonymous_function",
   "arrow_function",
+  "closure_expression",
   "constructor_declaration",
   "conversion_operator_declaration",
   "deinit_declaration",
@@ -149,6 +150,7 @@ const SCOPE_NODE_LIST_FIELDS = [
 /** Row fields that hold behavior or a call/declaration shape rather than a bare node-type list. */
 const SCOPE_NODE_SHAPE_FIELDS = new Set<string>([
   "acceptLocalCapture",
+  "alternateParameterField",
   "bindingRules",
   "declarationOutsideScope",
   "referenceNeedsVerification",

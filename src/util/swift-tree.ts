@@ -137,13 +137,12 @@ const TYPE_BODY_TYPES: Readonly<Record<string, true>> = {
 };
 
 /**
- * A name the scope model does not declare: a `case`, `catch`, `for`, or tuple pattern, an `if`/`guard`/`while`
- * condition, or a closure parameter. A `let`/`var` declaration and a function parameter are declared by it.
+ * A name the scope model does not declare: a `case`, `catch`, `for`, or tuple pattern, or an `if`/`guard`/`while`
+ * condition. A `let`/`var` declaration and function and closure parameters are declared by it.
  */
 function isUndeclaredBinder(identifier: SyntaxNodeLike): boolean {
   const parent = identifier.parent;
   if (!parent) return false;
-  if (parent.type === "lambda_parameter") return parent.childForFieldName("name")?.id === identifier.id;
   if (parent.type !== "pattern") return identifier.previousSibling?.type === "value_binding_pattern";
   if (parent.childForFieldName("bound_identifier")?.id === identifier.id) {
     const declaration = parent.parent?.type;

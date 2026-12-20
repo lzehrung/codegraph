@@ -108,6 +108,15 @@ export const RUST_DEF: LanguageDefinition = {
       (macro_definition name: (identifier) @name)
       (let_declaration pattern: (identifier) @name)
       (parameter pattern: (identifier) @name)
+      (closure_parameters [
+        (identifier) @name
+        (reference_pattern (identifier) @name)
+        (tuple_pattern (identifier) @name)
+        (parameter pattern: [
+          (reference_pattern (identifier) @name)
+          (tuple_pattern (identifier) @name)
+        ])
+      ])
     `,
     importBindings: `
       (mod_item name: (identifier) @from) @stmt
@@ -141,7 +150,7 @@ export const RUST_DEF: LanguageDefinition = {
     struct_item: "class",
     trait_item: "class",
   }),
-  createsFunctionScope: nodeTypeIn(["function_item"]),
+  createsFunctionScope: nodeTypeIn(["function_item", "closure_expression"]),
   createsBlockScope: nodeTypeIn(["block"]),
   isDeclarationName: (node) =>
     isNameFieldOnParent(node, [
@@ -156,7 +165,9 @@ export const RUST_DEF: LanguageDefinition = {
       "const_item",
       "static_item",
       "macro_definition",
-    ]) || isNameFieldOnParent(node, ["let_declaration", "parameter"], "pattern"),
+    ]) ||
+    isNameFieldOnParent(node, ["let_declaration", "parameter"], "pattern") ||
+    (node.type === "identifier" && node.parent?.type === "closure_parameters"),
   normalizeIdentifier: (name) => (hasNonAsciiCodePoint(name) ? name.normalize("NFC") : name),
 };
 registerLanguage(RUST_DEF);

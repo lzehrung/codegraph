@@ -1,5 +1,6 @@
 /** Swift call-form cells (docs/plans/2026-09-28-unified-name-resolution.md, Step 1). */
 import type { CallFormOmission, MatrixCell } from "../types.js";
+import { closureParameterShadowCell } from "../../helpers/closure-parameter-shadow-fixture.js";
 import { typeParameterReceiverCell } from "../../helpers/type-parameter-receiver-fixture.js";
 import { KEYWORD_ARGUMENT_FIXTURES } from "../../helpers/keyword-argument-fixture.js";
 
@@ -46,6 +47,7 @@ const privateOverloadFiles = {
 };
 
 export const swiftCells: MatrixCell[] = [
+  closureParameterShadowCell("swift"),
   {
     id: "swift/named-argument-label",
     language: "swift",

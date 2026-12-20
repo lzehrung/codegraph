@@ -16,6 +16,7 @@ import {
   ecmaReferenceSpelling,
   ecmaScriptFunctionFieldBlock,
   isEcmaScriptFieldDefinitionName,
+  isEcmaScriptSingleArrowParameter,
   isEcmaScriptTypeOnlyStatement,
   isEcmaScriptVariableDeclaratorName,
 } from "./js-family.js";
@@ -185,6 +186,7 @@ export const JAVASCRIPT_DEF: LanguageDefinition = {
   isDeclarationName: (node) =>
     isEcmaScriptVariableDeclaratorName(node) ||
     isEcmaScriptFieldDefinitionName(node, "field_definition") ||
+    isEcmaScriptSingleArrowParameter(node) ||
     // `function` is the JS grammar's function-expression node; the TS grammar spells it
     // `function_expression` instead.
     hasParentType(node, [...ECMASCRIPT_DECLARATION_NAME_PARENTS, "function"]),

@@ -239,8 +239,8 @@ function recordLocalCallableAliases(
 }
 
 /**
- * The indexed symbol a definition names (with its member metadata), or null for a parameter or
- * block local, which has no graph node.
+ * The indexed symbol a definition names (with its member metadata), or null when the lexical
+ * definition has no graph node.
  */
 function indexedSymbolFor(index: ProjectIndex, def: SymbolDef): SymbolDef | null {
   const module = index.byFile.get(fileIdentityKey(def.file));
@@ -1288,8 +1288,7 @@ async function runFilePasses(inputs: FileUnitInputs, moduleEntry: ModuleIndex, u
       ...(phpImport ? { phpImport } : {}),
     };
   };
-  // The graph has nodes only for indexed symbols; a parameter or function-local binding
-  // that navigation resolves has no node, so it gets no edge.
+  // A lexical target still wins if its language does not index that parameter or local.
   const indexedOrNull = (definition: SymbolDef | null): SymbolDef | null =>
     definition ? indexedSymbolFor(index, definition) : null;
   const resolveName = (
@@ -1297,10 +1296,15 @@ async function runFilePasses(inputs: FileUnitInputs, moduleEntry: ModuleIndex, u
     node: SyntaxNodeLike,
     skipKotlinQualifiedExpression = false,
   ): NameResolution | null => resolveBareName(bareNameUse(name, node), false, skipKotlinQualifiedExpression);
-  const resolveIdentifier = (name: string, node: SyntaxNodeLike): SymbolDef | null => {
+  const resolveIdentifier = (
+    name: string,
+    node: SyntaxNodeLike,
+    resolution?: NameResolution | null,
+  ): SymbolDef | null => {
     const enclosing = hiddenAliasUses?.get(node.startIndex);
     if (enclosing) return indexedOrNull(enclosing.status === "member" ? enclosing.member : null);
-    return indexedOrNull(definitionWithoutDeferredSteps(resolveName(name, node)));
+    const answer = resolution === undefined ? resolveName(name, node) : resolution;
+    return indexedOrNull(definitionWithoutDeferredSteps(answer));
   };
   // A lambda's receiver comes from its callee's declaration, resolved as go-to-definition resolves that callee.
   // Receivers proven for this file's lambdas are shared by every call the walk settles in it.

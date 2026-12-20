@@ -1,0 +1,1 @@
+Capture Rust closure, Swift closure, and C# anonymous function parameter names in local queries.

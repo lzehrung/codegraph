@@ -35,6 +35,15 @@ file declarations/GlobalUsings.cs -> declarations/GlobalUsings.cs raw=Edge.Globa
 file declarations/QualifiedConsumer.cs -> declarations/Core.cs raw=Edge.Core.Helpers
 file declarations/RepoShadow.cs -> declarations/RepoShadow.cs raw=Decoy
 file declarations/StaticImport.cs -> declarations/StaticScope.cs raw=Edge.Core.ScopeMix
+symbol closure-parameter-shadow/Calls.cs::hit@2:16 -[member_of]-> closure-parameter-shadow/Calls.cs::Calls@1:7
+symbol closure-parameter-shadow/Calls.cs::owner@3:17 -[calls]-> closure-parameter-shadow/Calls.cs::anonymousCallback@10:49 site=15:9
+symbol closure-parameter-shadow/Calls.cs::owner@3:17 -[calls]-> closure-parameter-shadow/Calls.cs::hit@10:100 site=11:20
+symbol closure-parameter-shadow/Calls.cs::owner@3:17 -[calls]-> closure-parameter-shadow/Calls.cs::hit@2:16 site=16:9
+symbol closure-parameter-shadow/Calls.cs::owner@3:17 -[calls]-> closure-parameter-shadow/Calls.cs::hit@4:68 site=5:20
+symbol closure-parameter-shadow/Calls.cs::owner@3:17 -[calls]-> closure-parameter-shadow/Calls.cs::hit@7:88 site=8:20
+symbol closure-parameter-shadow/Calls.cs::owner@3:17 -[calls]-> closure-parameter-shadow/Calls.cs::implicitCallback@4:49 site=13:9
+symbol closure-parameter-shadow/Calls.cs::owner@3:17 -[calls]-> closure-parameter-shadow/Calls.cs::typedCallback@7:49 site=14:9
+symbol closure-parameter-shadow/Calls.cs::owner@3:17 -[member_of]-> closure-parameter-shadow/Calls.cs::Calls@1:7
 symbol declarations/AliasComments.cs::Use@7:24 -[member_of]-> declarations/AliasComments.cs::AliasComments@5:18
 symbol declarations/AliasScopes.cs::AliasQualified@10:25 -[member_of]-> declarations/AliasScopes.cs::FirstConsumer@6:18
 symbol declarations/AliasScopes.cs::Direct@22:19 -[member_of]-> declarations/AliasScopes.cs::SecondConsumer@20:18

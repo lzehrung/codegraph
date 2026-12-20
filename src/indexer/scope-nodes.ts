@@ -78,9 +78,11 @@ import { phpPromotedVariablesInClass } from "./scope-binding-policies/php-bindin
 export type ScopeNodeRow = {
   /** Ancestor node types that mark an identifier as a parameter rather than a declaration. */
   parameterParents?: ReadonlySet<string>;
+  /** Field that holds a function's parameter when the grammar does not use `parameters`. */
+  alternateParameterField?: string;
   /** Same-scope binding behavior; absent uses the generic binding rules. */
   bindingRules?: ScopeBindingRules;
-  /** Reject a language-specific nonbinding name in native captures and destructuring patterns. */
+  /** Reject a language-specific nonbinding name in native captures and lexical declarations. */
   acceptLocalCapture?: (name: SyntaxNodeLike) => boolean;
   /**
    * A declaration in this scope's outer-evaluated expression, or one the language binds outside the scope (a Python
@@ -428,6 +430,12 @@ function rustNamespaceHidesBinding(
 ): boolean {
   if (!use.parent) return false;
   if (use.type === "type_identifier") {
+    if (binding.kind === "param") {
+      // A closure binds values, not the types in its signature or body.
+      for (let parent = binding.node?.parent; parent && parent.type !== "parameters"; parent = parent.parent) {
+        if (parent.type === "closure_parameters") return true;
+      }
+    }
     const parent = use.parent;
     const recordName = parent.type === "struct_expression" && fieldIncludesNode(parent, "name", use);
     const bareReturn = parent.type === "function_item" && fieldIncludesNode(parent, "return_type", use);
@@ -633,6 +641,7 @@ export function bindingCoversUse(
 }
 
 const ECMASCRIPT_SCOPE_NODES: ScopeNodeRow = {
+  alternateParameterField: "parameter",
   functionNameTypes: new Set(["function_declaration", "generator_function_declaration", "method_definition"]),
   classNameTypes: new Set(["class_declaration", "class"]),
   variableDeclarationTypes: new Set(["variable_declaration", "lexical_declaration"]),
@@ -942,7 +951,7 @@ export const SCOPE_NODE_ROWS: Record<string, ScopeNodeRow> = {
     laterLocalBlocksOuterKinds: new Set(["function", "block"]),
   },
   rust: {
-    parameterParents: new Set(["parameter"]),
+    parameterParents: new Set(["parameter", "closure_parameters"]),
     functionNameTypes: new Set(["function_item"]),
     classNameTypes: new Set(["struct_item", "mod_item"]),
     typeNameTypes: new Set(["trait_item", "enum_item"]),
@@ -1032,8 +1041,19 @@ export const SCOPE_NODE_ROWS: Record<string, ScopeNodeRow> = {
       classNameExclusion: { field: "declaration_kind", keyword: "extension" },
       nonLexicalUse: isSwiftQualifiedExtensionSuffix,
     },
+    acceptLocalCapture: (name) => {
+      if (name.parent?.type !== "lambda_parameter") return true;
+      if (name.text === "_") return false;
+      // Error recovery can misread a declaration's modifier and keyword as a closure header.
+      for (let parent = name.parent.parent; parent; parent = parent.parent) {
+        if (parent.type === "ERROR") return false;
+      }
+      return true;
+    },
     typeOnlyName: isSwiftExtensionTypeName,
-    parameterParents: new Set(["parameter"]),
+    namespaceHidesBinding: (_row, binding, use) =>
+      use.type === "type_identifier" && binding.kind === "param" && binding.node?.parent?.type === "lambda_parameter",
+    parameterParents: new Set(["parameter", "lambda_parameter"]),
     functionNameTypes: new Set(["function_declaration"]),
     classNameTypes: new Set(["class_declaration"]),
     enumMemberTypes: new Set(["enum_entry"]),

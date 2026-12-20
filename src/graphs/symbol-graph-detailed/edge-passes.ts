@@ -125,11 +125,9 @@ import {
   kotlinExtensionReceiverTypeNode,
   memberContainerDef,
   nearestMemberContainer,
-  nodeInStaticMemberContext,
   receiverSyntaxDeps,
   receiverCallAccess,
   rustImplSelfTypeNode,
-  supportsImplicitSelfMemberCalls,
   supportsReceiverMemberOverloads,
   type ReceiverCallAccess,
   type MemberArityRange,
@@ -183,7 +181,7 @@ type EdgePassContext = ReceiverSyntaxContext & {
   aliasKey: (name: string) => string;
   /** Whether the two alias tables above, built for the whole file, answer for `name` at `node`. */
   aliasTableAnswers: (name: string, node: SyntaxNodeLike, positionedResolution?: NameResolution | null) => boolean;
-  resolveIdentifier: (name: string, node: SyntaxNodeLike) => SymbolDef | null;
+  resolveIdentifier: (name: string, node: SyntaxNodeLike, resolution?: NameResolution | null) => SymbolDef | null;
   /** The shared lookup's raw answer, including steps deferred to async member lookup. */
   resolveName: (name: string, node: SyntaxNodeLike, skipKotlinQualifiedExpression?: boolean) => NameResolution | null;
   /** Runs deferred steps with the graph's rules; returns an indexed target or null. */
@@ -296,7 +294,13 @@ function tryResolveChain(context: EdgePassContext, node: SyntaxNodeLike, fromId?
 }
 
 /** Records an edge for a resolvable target node. Returns whether a target was resolved. */
-function tryResolveNode(context: EdgePassContext, node: SyntaxNodeLike, fromId: string, label: string): boolean {
+function tryResolveNode(
+  context: EdgePassContext,
+  node: SyntaxNodeLike,
+  fromId: string,
+  label: string,
+  resolution?: NameResolution | null,
+): boolean {
   const scopePathType = context.scopePathType;
   if (scopePathType && node.type === scopePathType) {
     const name = cppQualifiedNameSegments(node, context.source).join("::");
@@ -313,7 +317,7 @@ function tryResolveNode(context: EdgePassContext, node: SyntaxNodeLike, fromId: 
     context.namedNodeTypes?.[node.type]
   ) {
     const name = sliceText(node, context.source);
-    const target = context.resolveIdentifier(name, node);
+    const target = context.resolveIdentifier(name, node, resolution);
     if (target) {
       // A member that needs a receiver (Zig `Self.helper()`) is never the call of an unqualified identifier, even
       // inside its own struct.
@@ -1812,48 +1816,6 @@ export async function emitFunctionBodyEdges(
     };
 
     /**
-     * A bare call inside a member function carries no receiver syntax, but in
-     * languages where that implicitly targets `this` it can still name an
-     * inherited member. Deferred like `recordReceiverCall`'s own-type/supertype
-     * candidates so cross-file base-type members resolve once every module's
-     * `member_of` and hierarchy edges are known.
-     */
-    const recordImplicitSelfMemberCall = (
-      node: SyntaxNodeLike,
-      callee: SyntaxNodeLike,
-      fallbackDef: SymbolDef | null = null,
-    ): void => {
-      if (!supportsImplicitSelfMemberCalls(context.sup.id) || !isIdentifierType(context.sup, callee.type)) return;
-      const container = nearestMemberContainer(fn.node);
-      const containerName = container?.childForFieldName("name");
-      const ownerDef = containerName
-        ? context.moduleEntry.locals.find(
-            (local) => local.range.start.index === containerName.startIndex && declaresMembers(local),
-          )
-        : undefined;
-      if (!ownerDef) return;
-      const memberName = sliceText(callee, context.source);
-      if (!memberName) return;
-      const argumentCount = supportsReceiverMemberOverloads(context.sup.id)
-        ? getCallArgumentCount({ languageId: context.sup.id, source: context.source, call: node })
-        : null;
-      context.unit.addReceiverCall({
-        callerId: fromId,
-        ownerId: ensureNode(context, ownerDef),
-        viaSupertypes: false,
-        memberName,
-        argumentCount,
-        site: { file: context.moduleEntry.file, range: toRange(callee) },
-        ...(trailingLambdaCalls && kotlinHasTrailingLambda(callee) ? { kotlinTrailingLambda: true } : {}),
-        // A static caller can only reach a static bare member; an instance caller
-        // may bare-call either, matching C#'s unqualified invocation rules.
-        memberScope: nodeInStaticMemberContext(fn.node, context.source) ? "static" : "any",
-        caseInsensitiveMemberName: caseInsensitiveCallableNames,
-        fallbackTargetId: fallbackDef ? ensureNode(context, fallbackDef) : undefined,
-      });
-    };
-
-    /**
      * Records the `calls` edge for one call node. A call with a receiver is resolved
      * only through its import chain or its receiver's type: matching the bare member
      * name against module locals and import aliases would attribute `$this->helper()`
@@ -2000,15 +1962,17 @@ export async function emitFunctionBodyEdges(
       // A name whose lookup waits on an async member step (implicit `this`/`self`, C++ out-of-line
       // owners, included C/C++ declarations) settles after the walk exactly as navigation does.
       const phpNamespaceCall = roleQualifiedImports && isPhpQualifiedReferenceNode(callee);
+      let resolution: NameResolution | null | undefined;
       if (!phpNamespaceCall && isIdentifierType(context.sup, callee.type)) {
         const name = sliceText(callee, context.source);
-        const resolution = context.resolveName(name, callee);
+        resolution = context.resolveName(name, callee);
         if (resolution?.status === "deferred") {
           deferredCalls.push({ callee, name, resolution });
           return;
         }
       }
-      if (!tryResolveNode(context, callee, fromId, "calls")) recordImplicitSelfMemberCall(node, callee);
+      // A lexical target without a graph node (such as a delegate parameter) is not an unresolved member call.
+      tryResolveNode(context, callee, fromId, "calls", resolution);
     };
 
     const visitNode = specialized?.nodeVisitor?.(context, fn, fromId);
