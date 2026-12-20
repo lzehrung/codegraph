@@ -1,0 +1,1 @@
+Do not persist a promoted Go call edge when a skipped package file can hide the embedded method.

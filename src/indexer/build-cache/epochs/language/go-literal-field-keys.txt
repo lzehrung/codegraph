@@ -1,0 +1,1 @@
+Verify Go literal keys against their named type and preserve uncertainty for unindexed embedded and promoted fields.

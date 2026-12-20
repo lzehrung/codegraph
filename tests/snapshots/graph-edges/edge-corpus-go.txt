@@ -37,5 +37,7 @@ symbol resolution/widget/methods.go::useInsidePackage@28:6 -[instantiates]-> res
 symbol resolution/widget/methods.go::useInsidePackage@28:6 -[instantiates]-> resolution/widget/types.go::Inner@10:6 site=31:24
 symbol resolution/widget/methods.go::useInsidePackage@28:6 -[instantiates]-> resolution/widget/types.go::Outer@15:6 site=31:11
 symbol resolution/widget/methods.go::whisper@24:18 -[member_of]-> resolution/widget/types.go::Counter@4:6
+symbol resolution/widget/promoted_literal.go::application@9:6 -[implements]-> resolution/widget/promoted_literal.go::RemoteFlags@5:6 site=9:26
+symbol resolution/widget/promoted_literal.go::newApplication@11:6 -[instantiates]-> resolution/widget/promoted_literal.go::application@9:6 site=12:10
 symbol resolution/widget/types.go::Outer@15:6 -[implements]-> resolution/widget/types.go::Inner@10:6 site=16:2
 symbol resolution/widget/types.go::Run@22:2 -[member_of]-> resolution/widget/types.go::Runner@21:6

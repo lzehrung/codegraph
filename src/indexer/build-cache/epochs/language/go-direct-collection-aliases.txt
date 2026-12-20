@@ -1,0 +1,1 @@
+Limit Go alias name captures to slice, array, and map declarations.

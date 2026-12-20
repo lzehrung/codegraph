@@ -793,6 +793,15 @@ async function buildDetailedGraph(
       )
     : undefined;
   debug?.enterStage("receiverEdges");
+  let promotionByFile: Map<string, boolean> | undefined;
+  const scopedGraph = !!unitInputs.optionFileKeys || scopeMode === "imported";
+  const skippedSyntaxTreeFiles = assembly.skippedSyntaxTreeFiles;
+  const isUnreadable = (file: string): boolean => {
+    const key = fileIdentityKey(file);
+    if (skippedSyntaxTreeFiles?.has(key)) return true;
+    // A file outside the scoped units may have been skipped when building the index.
+    return scopedGraph && !!index.byFile.get(key)?.syntaxTreeUnavailableReason;
+  };
   const removedReceiverEdges = emitReceiverCallEdges(
     { nodes, edges },
     callableReceiverCalls,
@@ -846,6 +855,20 @@ async function buildDetailedGraph(
     phpAbstractTraitMembers,
     phpAdaptedTraitMembers,
     phpUnprovenTraitOwners,
+    skippedSyntaxTreeFiles || scopedGraph
+      ? (ownerId) => {
+          const owner = nodes.get(ownerId);
+          if (!owner) return true;
+          const key = fileIdentityKey(owner.file);
+          const cached = promotionByFile?.get(key);
+          if (cached !== undefined) return cached;
+          const unreadable = memberPoliciesByFile.get(key)?.ownerResolution?.unreadableReceiverPackage;
+          if (!unreadable) return true;
+          const allowed = !unreadable(index, owner.file, isUnreadable);
+          (promotionByFile ??= new Map()).set(key, allowed);
+          return allowed;
+        }
+      : undefined,
   );
   assembly.forgetRemovedEdges(removedReceiverEdges);
   debug?.enterStage("aliasReconciliation");
@@ -895,11 +918,11 @@ async function buildDetailedGraph(
   debug?.enterStage("implementations");
   emitMemberImplementationEdges({ nodes, edges }, recordEdge);
 
-  if (assembly.skippedSyntaxTreeFiles > 0) {
+  if (skippedSyntaxTreeFiles) {
     logWithLevel(
       opts?.logLevel,
       "warn",
-      `Warning: Skipped detailed symbol edges for ${assembly.skippedSyntaxTreeFiles} file(s) because no syntax-tree backend was available.`,
+      `Warning: Skipped detailed symbol edges for ${skippedSyntaxTreeFiles.size} file(s) because no syntax-tree backend was available.`,
     );
   }
 

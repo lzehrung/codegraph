@@ -21,6 +21,7 @@ import {
 } from "../util/member-access.js";
 import { isJvmLanguage, type JvmLanguageId } from "../util/syntax-tree.js";
 import { MEMBER_ACCESS_ROWS } from "../util/member-access-tables.js";
+import { resolveGoLiteralField } from "./member-lookup-policies/go-owner.js";
 import { memberLookupPolicyFor } from "./member-lookup-policies/index.js";
 import { swiftShorthandContextType } from "./swift-enum.js";
 import { fileIdentityKey } from "../util/paths.js";
@@ -52,6 +53,7 @@ import {
   resolveCppOutOfLineImplicitMember,
   resolveImplicitSelfMember,
   resolveJvmQualifiedPath,
+  resolveMemberAccessDefinition,
   resolveSwiftNestedTypePath,
   memberLookupDeps,
 } from "./navigation-goto.js";
@@ -517,6 +519,37 @@ export async function settleNameResolution(
           return okGoToResult(index, result.member, { resolution: "member-access", confidence: "high" });
         }
       }
+    } else if (request.kind === "go-literal-key") {
+      const settled = await resolveGoLiteralField(
+        use,
+        request.type,
+        ({ mod, file, parsed }, scopeIndex, owner, qualified) => {
+          if (qualified) {
+            return resolveMemberAccessDefinition({
+              index,
+              mod,
+              node: owner,
+              ...parsed,
+              scopeIndex,
+              resolveJvmTypeName,
+            });
+          }
+          const ownerUse = {
+            ...use,
+            mod,
+            file,
+            parsed,
+            scopeIndex,
+            node: owner,
+            name: sliceText(owner, parsed.source),
+          };
+          return settleNameResolution(ownerUse, resolveBareName(ownerUse), options);
+        },
+        memberLookupDeps,
+      );
+      if (settled) return settled;
+      current = request.valueFallback();
+      continue;
     } else if (request.kind === "swift-enum-case") {
       const member = await settleSwiftEnumCase(use, options);
       if (member) return okGoToResult(index, member, { resolution: "member-access", confidence: "medium" });

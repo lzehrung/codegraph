@@ -13,12 +13,16 @@ import { kotlinReceiverHooks } from "./kotlin-receiver.js";
 import { cppQualifiedOwner } from "./cpp-receiver.js";
 import { goReceiverSyntax } from "./go-receiver.js";
 import {
+  GO_LITERAL_FIELD_UNPROVEN,
+  GO_LITERAL_FIELD_UNINDEXED,
   goFieldReferenceSyntax,
   goInterfaceRenameCompanions,
   goInterfaceRenameLinkageUnproven,
   goUnreadableReceiverPackage,
+  goUnprovenPackageTypeCounterpart,
   selectGoReceiverMember,
 } from "./go-owner.js";
+import { goDeclaresStructField, goUnprovenReferenceCandidate } from "../scope-binding-policies/go-binding.js";
 import { jvmCrossFileMemberHidden, jvmQualifiedOwner } from "./jvm-owner.js";
 import { javascriptOwnerResolution, typescriptOwnerResolution } from "./typescript-owner.js";
 import { pythonQualifiedOwner } from "./python-owner.js";
@@ -83,7 +87,17 @@ export const MEMBER_LOOKUP_POLICIES: Readonly<Record<string, MemberLookupPolicy>
     },
     // We do not follow implicit satisfaction or unproven embedded interface methods.
     referenceFamilyUnproven: (name) => name.parent?.type === "method_elem",
+    unprovenDeclarationCounterpart: goUnprovenPackageTypeCounterpart,
     syntaxOnlyReceiverReferences: goFieldReferenceSyntax,
+    unprovenReferenceCandidate: goUnprovenReferenceCandidate,
+    unprovenReference: (_node, reason, declaration) => {
+      const typeName = declaration.type === "type_identifier";
+      if (reason === GO_LITERAL_FIELD_UNINDEXED) return typeName || goDeclaresStructField(declaration);
+      return (
+        reason === GO_LITERAL_FIELD_UNPROVEN &&
+        (typeName || declaration.type === "identifier" || goDeclaresStructField(declaration))
+      );
+    },
     renameLinkageUnproven: goInterfaceRenameLinkageUnproven,
     renameCompanions: goInterfaceRenameCompanions,
     graph: graphRulesFor("go"),

@@ -277,7 +277,7 @@ export type ReceiverConstructionRules = Readonly<{
   scopePathTypes?: true;
   /** The type resolves through the namespace symbol table before any other lookup. */
   namespaceSymbolTypes?: true;
-  /** A type no local declares resolves through the file's named lookup, which reaches the package's other files. */
+  /** Bind a simple type name at its use first, then consult the file's package-aware named lookup. */
   namedPeerTypes?: true;
   /** A type no local declares resolves as a constant that a `require` made visible. */
   visibleConstantTypes?: true;
@@ -447,11 +447,13 @@ export type OwnerHooks = Readonly<{
     deps: MemberLookupDeps,
   ) => SymbolDef | undefined | Promise<SymbolDef | undefined>;
   /**
-   * The reason a member of the receiver type `receiverDef` cannot be ruled out, when a file of the type's package has
-   * no syntax tree: a member that `receiverMembers` did not prove may be declared there, such as a Go method on the
-   * outer type that hides a promoted member. A use of such a member is `not_found`, never a same-named bare name.
+   * Why a member in the receiver file's package cannot be ruled out: a peer has no syntax tree. The unread file may
+   * declare a method on the outer type that hides a promoted member. Neither navigation nor the graph guesses it.
    */
-  unreadableReceiverPackage?: (index: ProjectIndex, receiverDef: SymbolDef) => Promise<string | undefined>;
+  unreadableReceiverPackage?: {
+    (index: ProjectIndex, receiverFile: FileId): Promise<string | undefined>;
+    (index: ProjectIndex, receiverFile: FileId, isUnreadable: (file: FileId) => boolean): string | undefined;
+  };
 }>;
 
 /** Existing graph-pass state used by language-specific graph additions. */
@@ -669,19 +671,30 @@ export type MemberLookupPolicy = {
   ): boolean;
   /** Whether the lookup's `reason` for an unplaced `node` leaves a reference possible. */
   unprovenReference?(node: SyntaxNodeLike, reason: string | undefined, definitionName: SyntaxNodeLike): boolean;
-  /** For a syntax-only receiver member, bound the receiver scan and identify sites that still lack receiver proof. */
+  /** For a syntax-only receiver member, bound the receiver scan. */
   syntaxOnlyReceiverReferences?(definitionName: SyntaxNodeLike):
     | {
         candidateFileKeys(index: ProjectIndex, definition: SymbolDef, support: LanguageSupport): ReadonlySet<string>;
-        unprovenUse: (node: SyntaxNodeLike) => boolean;
       }
     | undefined;
   /** An unproven reference family can only make the definition's own reference coverage partial. */
   referenceFamilyUnproven?(definitionNameNode: SyntaxNodeLike): boolean;
+  /** A same-spelled declaration might need a rename edit but is not a proven reference. */
+  unprovenDeclarationCounterpart?(
+    index: ProjectIndex,
+    file: FileId,
+    node: SyntaxNodeLike,
+    definition: SymbolDef,
+    definitionName: SyntaxNodeLike,
+  ): boolean;
   /** Apply receiver exclusions before retaining an unresolved member reference marked by this policy. */
   unprovenMembersRespectReceiverProof?: boolean;
-  /** Whether an unplaced use's syntax can name the target at all, using the query's owned declaration token. */
-  unprovenReferenceCandidate?(node: SyntaxNodeLike, definitionName: SyntaxNodeLike): boolean;
+  /** Whether an unplaced use can name the target, with positioned lexical proof available on demand. */
+  unprovenReferenceCandidate?(
+    node: SyntaxNodeLike,
+    definitionName: SyntaxNodeLike,
+    isLexicalReference: (node: SyntaxNodeLike) => boolean,
+  ): boolean;
   /**
    * A function's name inside a struct field declaration names a function-pointer field, not the function, so a
    * reference scan of a free function skips it.

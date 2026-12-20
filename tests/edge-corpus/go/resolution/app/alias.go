@@ -3,7 +3,7 @@ package app
 import kit "example.com/edge/widget"
 
 func useAlias() int {
-	value := kit.Counter{Label: "edge"} // @ref Counter
+	value := kit.Counter{Label: "edge"} // @ref Counter @ref Label @goto Label
 	total := value.Value()               // @ref Value
 	ptr := &kit.Counter{}
 	total += ptr.Pointer()               // @ref Pointer

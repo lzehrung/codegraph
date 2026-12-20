@@ -226,6 +226,23 @@ export const goCells: MatrixCell[] = [
     edge: { label: "calls", fromFile: "use.go", fromName: "callDerived" },
   },
   {
+    id: "go/inherited-member-unreadable-peer",
+    language: "go",
+    callForm: "inherited-member",
+    files: {
+      "go.mod": "module example.com/promotion\n\ngo 1.22\n",
+      "base.go": "package p\ntype Base struct{}\nfunc (Base) Run() int { return 1 }\n",
+      "use.go": "package p\ntype Derived struct{ Base }\nfunc Call(d Derived) int { return d.Run() }\n",
+      "generated.go": `package p\nvar Generated = ${"(".repeat(700)}1${")".repeat(700)}\n`,
+    },
+    use: { file: "use.go", line: 3, token: "Run" },
+    expected: "not_found",
+    decoy: { file: "base.go", line: 3, token: "Run" },
+    decoyKind: "callable",
+    decoyAmbiguous: true,
+    edge: { label: "calls", fromFile: "use.go", fromName: "Call" },
+  },
+  {
     id: "go/super-call",
     language: "go",
     callForm: "super-call",

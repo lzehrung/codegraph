@@ -11,6 +11,7 @@ import { describeTypeParameterReceiverRows } from "../helpers/type-parameter-rec
 import {
   WARM_BUILDS,
   coldSnapshot,
+  detailedEdges,
   probeAnswers,
   requestAt,
   snapshotOf,
@@ -25,6 +26,7 @@ import {
   expectGoPackageQualifierRenameAndGraph,
 } from "../helpers/go-package-qualifier-fixture.js";
 import { GO_TYPE_REFERENCE_SOURCES, expectGoResultTypeRenameAndGraph } from "../helpers/go-type-reference-fixture.js";
+import { GO_LITERAL_KEY_SOURCES, expectGoLiteralKeyRename } from "../helpers/go-literal-key-fixture.js";
 import {
   GO_INTERFACE_METHOD_SOURCES,
   expectGoInterfaceMethodRenameAndGraph,
@@ -752,6 +754,12 @@ describe("Go package with a file over the syntax projection limit", () => {
   });
 });
 
+it("renames the named Go struct's literal keys, not same-spelled values or other fields", async () => {
+  await withBatch3Fixture("cg-go-key-rename-", GO_LITERAL_KEY_SOURCES, (fixture) =>
+    eachIndexMode(fixture, (index) => expectGoLiteralKeyRename(fixture, index)),
+  );
+});
+
 describe("Go package whose large file changes", () => {
   const nested = `${"(".repeat(700)}1${")".repeat(700)}`;
   const files = {
@@ -851,6 +859,8 @@ describe("Go promoted method beside a file over the syntax projection limit", ()
         expect(
           result.references.map((reference) => `${path.basename(reference.file)}:${reference.range.start.line}`),
         ).not.toContain("b.go:3");
+        const graph = await buildSymbolGraphDetailed(index);
+        expect(detailedEdges(fixture.root, graph, "calls")).toEqual(["p/b.go:Use -> p/a.go:Direct @p/b.go:3:41"]);
       }),
     );
   });
@@ -860,6 +870,11 @@ describe("Go promoted method beside a file over the syntax projection limit", ()
       eachIndexMode(fixture, async (index) => {
         await expectGoto(fixture, index, { file: "p/b.go", token: "Run", line: 3 }, baseRun);
         await expectGoto(fixture, index, { file: "p/b.go", token: "Direct", line: 3 }, direct);
+        const graph = await buildSymbolGraphDetailed(index);
+        expect(detailedEdges(fixture.root, graph, "calls")).toEqual([
+          "p/b.go:Use -> p/a.go:Direct @p/b.go:3:41",
+          "p/b.go:Use -> p/a.go:Run @p/b.go:3:31",
+        ]);
       }),
     );
   });

@@ -1,0 +1,1 @@
+Resolve direct fields of named Go literals and keep coverage partial for keys without indexed field declarations.

@@ -53,7 +53,7 @@ function goLiteralKey(node: SyntaxNodeLike): SyntaxNodeLike | null {
   return pair;
 }
 
-function goPotentialLiteralFieldType(node: SyntaxNodeLike): SyntaxNodeLike | "elided" | null {
+export function goPotentialLiteralFieldType(node: SyntaxNodeLike): SyntaxNodeLike | "elided" | null {
   const literal = goLiteralKey(node)?.parent?.parent;
   // A nested literal may elide its type. An explicit map, slice or array takes expression keys, not field names.
   if (literal?.type === "literal_element") return "elided";
@@ -69,9 +69,35 @@ function goPotentialLiteralFieldType(node: SyntaxNodeLike): SyntaxNodeLike | "el
   }
 }
 
-/** Bare-name lookup (including a successful result) does not prove the field owner of a literal key. */
+/** Only a directly enclosing, explicitly typed collection can prove the inner literal's type. */
+export function goElidedLiteralContainer(node: SyntaxNodeLike): { type: SyntaxNodeLike; key: boolean } | null {
+  const element = goLiteralKey(node)?.parent?.parent;
+  if (element?.type !== "literal_element") return null;
+  const pair = element.parent?.type === "keyed_element" ? element.parent : null;
+  const body = pair ? pair.parent : element.parent;
+  const outer = body?.type === "literal_value" ? body.parent : null;
+  if (outer?.type !== "composite_literal") return null;
+  const type = outer.childForFieldName("type");
+  return type ? { type, key: pair?.childForFieldName("key")?.id === element.id } : null;
+}
+
+/** A lexical occurrence alone cannot distinguish a struct field from a map or array key. */
 export function goPotentialLiteralFieldKey(node: SyntaxNodeLike): boolean {
   return !!goPotentialLiteralFieldType(node);
+}
+
+/** A selector suffix or a key in another lexical scope cannot name the queried local value. */
+export function goUnprovenReferenceCandidate(
+  use: SyntaxNodeLike,
+  declaration: SyntaxNodeLike,
+  isLexicalReference: (node: SyntaxNodeLike) => boolean,
+): boolean {
+  if (declaration.type !== "identifier") return true;
+  for (let owner = declaration.parent; owner; owner = owner.parent) {
+    const parameter = owner.type === "parameter_declaration" || owner.type === "variadic_parameter_declaration";
+    if (parameter || owner.type === "block") return use.type === "identifier" && isLexicalReference(use);
+  }
+  return true;
 }
 
 function goStructFieldOwner(declaration: SyntaxNodeLike): SyntaxNodeLike | null {

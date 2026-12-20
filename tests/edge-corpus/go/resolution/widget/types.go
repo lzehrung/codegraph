@@ -2,11 +2,11 @@ package widget
 
 // @def Counter @coverage Counter complete
 type Counter struct {
-	Label  string // @def Label @coverage Label partial
+	Label  string // @def Label @coverage Label complete
 	secret int    // @def secret
 }
 
-// @def Inner
+// @def Inner @coverage Inner complete
 type Inner struct {
 	Name string // @def Name
 }

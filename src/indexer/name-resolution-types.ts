@@ -40,6 +40,8 @@ export type DeferredNameRequest =
       ownerDeclarationType?: string;
       memberDeclarationType?: string;
     }
+  /** A Go composite literal's type decides whether its key is a field or a value expression. */
+  | { kind: "go-literal-key"; type: SyntaxNodeLike | "elided"; valueFallback: () => NameResolution | null }
   /**
    * A C# header parameter (a record's positional parameter or a primary-constructor parameter) read in a member body
    * binds after a member of another `partial` part or a project base class of the same name. `owner` is the declaration

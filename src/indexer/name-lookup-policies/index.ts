@@ -18,6 +18,7 @@ import { rustGenericReturnTypeParameter, scopeNodesFor } from "../scope-nodes.js
 import {
   goAnonymousFieldUnprovenAtKey,
   goAnonymousStructFieldOwner,
+  goPotentialLiteralFieldType,
   goQualifierSyntax,
   goSelectorQualifier,
   isGoFunctionTypeParameterName,
@@ -173,6 +174,11 @@ const goLookupPolicy: NameLookupPolicy = {
     if (use.node.type === "package_identifier" && binding?.kind !== "namespace") {
       return { status: "not_found", reason: UNPLACED_NAME_REASON };
     }
+  },
+  wrapRest({ use }, rest) {
+    const type = goPotentialLiteralFieldType(use.node);
+    if (!type || (type !== "elided" && type.type === "struct_type")) return rest();
+    return { status: "deferred", request: { kind: "go-literal-key", type, valueFallback: rest }, fallback: null };
   },
   onLocal({ use: { node }, closestBinding }) {
     const declaration = closestBinding?.node;

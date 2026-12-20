@@ -1,6 +1,12 @@
 import { describe, expect, it } from "vitest";
 import { previewRenameInSnapshot } from "../src/agent/rename-preview.js";
-import { buildProjectIndex, findReferences, symbolId, type ProjectIndex } from "../src/index.js";
+import {
+  buildProjectIndex,
+  buildSymbolGraphDetailed,
+  findReferences,
+  symbolId,
+  type ProjectIndex,
+} from "../src/index.js";
 import { closeDiskCacheDatabase } from "../src/indexer/build-cache.js";
 import { eachIndexMode, placeOf, withBatch3Fixture, type Batch3Fixture } from "./helpers/csharp-java-batch3-fixture.js";
 import {
@@ -269,8 +275,14 @@ describe("Go promoted method through two embedding levels beside an unreadable f
         expect(result.callTargets).toContainEqual(
           expect.stringContaining("p/use.go:CallWidget -> p/methods.go:Direct @p/use.go:2:"),
         );
+        expect(result.callTargets).toContain("p/use.go:CallCore -> p/methods.go:Run @p/use.go:3:39");
+        expect(result.callTargets).not.toContain("p/use.go:CallWidget -> p/methods.go:Run @p/use.go:2:43");
         expect(result.callTargets.filter((edge) => edge.includes("r/decoy.go:Run -"))).toEqual([]);
         expect(result.callTargets).not.toContainEqual(expect.stringContaining("CallWidget -> r/decoy.go"));
+        const files = new Set(Object.values(fixture.files));
+        files.delete(fixture.files[SKIPPED]!);
+        const scoped = await buildSymbolGraphDetailed(index, { files, logLevel: "silent" });
+        expect(detailedEdges(fixture.root, scoped, "calls")).toEqual(result.callTargets);
       }),
     );
   });
@@ -285,6 +297,7 @@ describe("Go promoted method through two embedding levels beside an unreadable f
           coverage: "partial",
           sites: [coreRunAt, "p/use.go:2:43", "p/use.go:3:39"],
         });
+        expect(result.callTargets).toContain("p/use.go:CallWidget -> p/methods.go:Run @p/use.go:2:43");
       }),
     );
   });

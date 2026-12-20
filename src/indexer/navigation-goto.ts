@@ -2152,7 +2152,7 @@ export async function resolveMemberAccessDefinition(
             );
             if (receiver && declaresMembers(receiver.def)) {
               const context = await ensureParsedContextForIndex(index, receiver.def.file);
-              const embedded = goEmbeddedTypeNames(receiver.def.localName, context, context.sup.normalizeIdentifier);
+              const embedded = goEmbeddedTypeNames(receiver.def, context);
               if (embedded.includes(memberName)) {
                 const ownerModule = index.byFile.get(fileIdentityKey(receiver.def.file));
                 const named = ownerModule
@@ -2590,7 +2590,7 @@ export async function resolveMemberAccessDefinition(
             );
           }
           if (!memberDef) {
-            const unreadable = await targetPolicy.ownerResolution?.unreadableReceiverPackage?.(index, objDef);
+            const unreadable = await targetPolicy.ownerResolution?.unreadableReceiverPackage?.(index, objDef.file);
             if (unreadable) return { status: "not_found", reason: unreadable };
           }
           const memberContext =
@@ -5479,17 +5479,24 @@ async function resolveReceiverDefinition(
     }
     const typeName = sliceText(constructor, source);
     if (bindsTypeParameter(typeName, constructor, source, sup)) return null;
+    if (construction?.namedPeerTypes && isReceiverNameNode(sup, constructor.type)) {
+      // A block-local type hides a package type of the same name. Resolve at the receiver's type spelling.
+      const scopeIndex = getScopeIndex();
+      const binding = findClosestScopeBinding(scopeIndex, typeName, constructor, sup);
+      if (binding && !binding.import) {
+        const exact = definitionForBinding(binding, mod.file, constructor, sup, source, tree);
+        return exact && declaresMembers(exact) ? { def: exact, memberScope: "any" } : null;
+      }
+      const named = genericNamedImportStage(index, mod, mod.file, sup, typeName, undefined, constructor.startIndex);
+      const peer = named?.status === "ok" ? asMemberContainer(index, named.definition) : undefined;
+      return peer ? { def: peer, memberScope: "any" } : null;
+    }
     const typedLocals = memberDeclaringLocals(mod, typeName, sup.normalizeIdentifier);
     if (typedLocals.length === 1) {
       return {
         def: typedLocals[0]!,
         memberScope: hasStaticMemberDistinction(sup.id) ? "instance" : "any",
       };
-    }
-    if (construction?.namedPeerTypes) {
-      const named = genericNamedImportStage(index, mod, mod.file, sup, typeName, undefined, constructor.startIndex);
-      const peer = named?.status === "ok" ? asMemberContainer(index, named.definition) : undefined;
-      if (peer) return { def: peer, memberScope: "any" };
     }
     const typeNameKey = syntax.policy?.typeNameKey;
     if (typeNameKey) {
