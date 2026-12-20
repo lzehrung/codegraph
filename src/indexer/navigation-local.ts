@@ -196,8 +196,9 @@ export function laterLocalShadowsUse(
     while (binding && !bindingCoversUse(row, scope, binding, currentNode.startIndex, currentNode, support)) {
       binding = binding.earlierSameScope;
     }
+    const deferred = row.deferredBindings?.unprovenAt(scope, canonicalName, currentNode, !!binding);
+    if (deferred) return typeof deferred !== "object";
     if (binding) return false;
-    if (row.deferredBindings?.unprovenAt(scope, canonicalName, currentNode)) return true;
     scope = scope.parent;
   }
   return false;

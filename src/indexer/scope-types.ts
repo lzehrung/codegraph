@@ -98,9 +98,16 @@ export type BindingBeforeDeclaration = (
 
 /** A deferred read may wait for an enclosing declaration without being able to select it. */
 export type DeferredBindings = {
-  canGain: (scope: Scope) => boolean;
-  unprovenAt: (scope: Scope, canonicalName: string, use: SyntaxNodeLike) => boolean;
-  markUnproven: (scopes: readonly Scope[], owner: Scope, canonicalName: string) => void;
+  /** Whether the scope can gain deferred declarations, optionally checking a particular declaration. */
+  canGain: (scope: Scope, declaration?: SyntaxNodeLike) => boolean;
+  /** Reject the binding or fallback, or return a proven use's binding when its references are still incomplete. */
+  unprovenAt: (
+    scope: Scope,
+    canonicalName: string,
+    use: SyntaxNodeLike,
+    hasBinding?: boolean,
+  ) => Binding | "binding" | "fallback" | undefined;
+  markUnproven: (scopes: readonly Scope[], scope: Scope, canonicalName: string) => void;
 };
 
 export type Binding = {

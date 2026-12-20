@@ -25,6 +25,8 @@ export interface SyntaxNodeLike {
    * Uses the ordered child positions without allocating when no child matches.
    */
   childForFieldNameAt?(fieldName: string, startIndex: number): SyntaxNodeLike | null;
+  /** Find the smallest named descendant containing a UTF-16 range in this subtree. */
+  descendantForIndex?(startIndex: number, endIndex: number): SyntaxNodeLike;
 }
 
 export interface SyntaxTreeLike {

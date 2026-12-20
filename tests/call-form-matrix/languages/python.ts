@@ -10,8 +10,11 @@ import {
   pythonConditionalClosure,
   PYTHON_CONDITIONAL_CLOSURES,
 } from "../../helpers/python-conditional-closure-fixture.js";
+import { pythonReboundClosure } from "../../helpers/python-rebound-closure-fixture.js";
 
 const conditionalClosure = pythonConditionalClosure(PYTHON_CONDITIONAL_CLOSURES[0]!);
+const reboundClosure = pythonReboundClosure("wrapped", true);
+const eagerReboundClosure = pythonReboundClosure("wrapped", true, { reader: "eager" });
 
 export const pythonOmissions: readonly CallFormOmission[] = [
   {
@@ -140,6 +143,30 @@ export const pythonCells: MatrixCell[] = [
         absent: true,
       },
     ],
+  },
+  {
+    id: "python/bare-call-rebound-closure",
+    language: "python",
+    callForm: "bare-call",
+    files: reboundClosure.sources,
+    use: reboundClosure.use,
+    expected: "not_found",
+    decoy: reboundClosure.decoy,
+    decoyKind: "callable",
+    edge: { label: "calls", fromFile: reboundClosure.reader.file, fromName: "reader" },
+  },
+  {
+    id: "python/bare-call-eager-after-rebound-def",
+    language: "python",
+    callForm: "bare-call",
+    files: eagerReboundClosure.sources,
+    use: eagerReboundClosure.use,
+    expected: eagerReboundClosure.assignment!,
+    decoy: eagerReboundClosure.def,
+    decoyKind: "callable",
+    partialCoverageReason: "strategy_unavailable",
+    // The RHS legitimately calls the def. The closure fixture checks both callsites separately.
+    extraEdges: [{ label: "calls", fromFile: eagerReboundClosure.owner.file, fromName: "factory" }],
   },
   {
     id: "python/bare-call-after-global-write",

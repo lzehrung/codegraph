@@ -1,0 +1,1 @@
+Recompute Python graph units for eager reads after a nested function name is reassigned.
