@@ -19,7 +19,11 @@
   includes changed tests, users of changed test helpers, and tests that directly import changed
   files. It does not follow imports through unchanged source modules. It also selects language
   suites, a fixed set of tests (including the edge corpus) for shared indexing, graph, resolution,
-  and native code, and the graph delta test for scope changes.
+  and native code, and the graph delta test for scope changes. A changed language-owned source file
+  (for example `src/languages/definitions/swift.ts` or `src/indexer/scope-binding-policies/csharp-binding.ts`)
+  also selects the top-level suites named for that language or its alias (`tests/swift-*.test.ts`,
+  `tests/jvm-*.test.ts` for Java and Kotlin). A changed shared scope file (`src/indexer/scope*.ts`)
+  selects these suites for every language.
 - Native changes select all native-required suites. When an affected run selects any native-required
   suite, it checks that the addon loads and runs the suite in native-required mode. Changes to the
   native package, dependency fields in `package.json`, `package-lock.json`, Vitest config, or a helper
