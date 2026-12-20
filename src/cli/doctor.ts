@@ -2,6 +2,7 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { formatScalar } from "./pretty.js";
+import { hasInstalledClientMarker, type SkillInstallAgent } from "../installer/skill-paths.js";
 import { resolveCacheLocation } from "../indexer/build-cache/location.js";
 import {
   isNativeTreeSitterAvailable,
@@ -48,6 +49,7 @@ export type DoctorReport = {
   package: CodegraphPackageIdentity;
   updateNotice?: CodegraphUpdateNotice;
   mcpVersionDrift?: RegisteredMcpVersionDrift;
+  installerRefresh?: { targets: SkillInstallAgent[]; command: "codegraph install --refresh" };
   native: {
     available: boolean;
     loadError?: string;
@@ -241,6 +243,10 @@ export function formatDoctorSummary(report: DoctorReport): string {
       `MCP version drift: the project registry reports ${service} ${serverVersion}; the CLI is ${cliVersion}. Check codegraph server status before restarting.`,
     );
   }
+  if (report.installerRefresh) {
+    const { targets, command } = report.installerRefresh;
+    lines.push(`Agent integration updates available for ${targets.join(", ")}. Preview with ${command}.`);
+  }
 
   const cache = asRecord(report.cache);
   pushSection(
@@ -427,8 +433,22 @@ export async function buildDoctorCommandReport(root: string, indexPath?: string)
         readRegisteredMcpVersionDrift(root, runningVersion),
       )
     : undefined;
-  const [updateNotice, mcpVersionDrift] = await Promise.all([releaseCheck, registryCheck]);
+  const installerCheck = hasInstalledClientMarker()
+    ? import("../installer/registry.js")
+        .then(({ refreshCodegraphTargets }) => refreshCodegraphTargets())
+        .then(({ changes }) => [
+          ...new Set(changes.filter((change) => change.action === "update").map(({ target }) => target)),
+        ])
+    : undefined;
+  const [updateNotice, mcpVersionDrift, refreshTargets] = await Promise.all([
+    releaseCheck,
+    registryCheck,
+    installerCheck,
+  ]);
   if (updateNotice) report.updateNotice = updateNotice;
   if (mcpVersionDrift) report.mcpVersionDrift = mcpVersionDrift;
+  if (refreshTargets?.length) {
+    report.installerRefresh = { targets: refreshTargets, command: "codegraph install --refresh" };
+  }
   return report;
 }

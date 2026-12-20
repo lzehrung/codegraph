@@ -5,12 +5,14 @@ import {
   parseInstallTargetId,
   parseInstallTargetIds,
   printInstallConfig,
+  refreshCodegraphTargets,
   uninstallCodegraphTargets,
   InstallerCollisionError,
   type InstallChange,
   type InstallResult,
   type InstallTargetId,
   type TargetDetection,
+  type RefreshResult,
   type UninstallResult,
 } from "../installer/registry.js";
 import { writeCliOutput } from "./pretty.js";
@@ -53,6 +55,19 @@ function formatDetectedTargets(targetIds: InstallTargetId[], detections: TargetD
 }
 
 export async function handleInstallerCommand(context: InstallerCommandContext): Promise<void> {
+  if (context.hasFlag("--refresh")) {
+    const conflicts = ["--all", "--detect", "--force"].filter((flag) => context.hasFlag(flag));
+    if (context.getOpt("--print-config") !== undefined) conflicts.push("--print-config");
+    if (conflicts.length) failUsage(context, `--refresh cannot be combined with ${conflicts.join(", ")}.`);
+    const targetIds = parseInstallerTargets(context);
+    const result = await refreshCodegraphTargets({
+      ...(targetIds ? { targetIds } : {}),
+      yes: context.hasFlag("--yes"),
+      dryRun: context.hasFlag("--dry-run"),
+    });
+    writeCliOutput(context, result, formatRefreshOutput);
+    return;
+  }
   const installingAll = context.command === "install" && context.hasFlag("--all");
   if (installingAll) assertAllIsExclusive(context);
   const printConfigTarget = context.getOpt("--print-config");
@@ -229,6 +244,31 @@ function completionGuidance(
   }
   guidance.push('Terminal first query: codegraph explore "Where should I start in this repository?" --root .');
   return guidance;
+}
+
+function formatRefreshOutput(output: RefreshResult): string {
+  if (!output.targets.length) return "No supported agent target was detected; nothing to refresh.";
+  const heading = output.dryRun ? "Previewed refresh" : "Completed refresh";
+  const lines = [`${heading} for ${output.targets.length} target(s).`];
+  let hasUpdates = false;
+  for (const change of output.changes) {
+    const action = change.action === "not-installed" ? "not installed" : change.action;
+    lines.push(`${change.target}: ${action} ${change.path}`);
+    if (change.action === "update") {
+      hasUpdates = true;
+      for (const { field, before, after } of change.diff) {
+        lines.push(`  ${field}: ${JSON.stringify(before) ?? "(absent)"} -> ${JSON.stringify(after) ?? "(absent)"}`);
+      }
+    } else if (change.action === "skipped") {
+      lines.push(`  ${change.fields.join(", ")}: ${change.remedy}`);
+    }
+  }
+  if (hasUpdates && output.dryRun) {
+    lines.push(`Apply: codegraph install --refresh --target ${output.targets.join(",")} --yes`);
+  } else if (hasUpdates) {
+    lines.push("Restart or reload affected agent clients.");
+  }
+  return lines.join("\n");
 }
 
 function formatInstallerOutput(output: InstallerOutput): string {

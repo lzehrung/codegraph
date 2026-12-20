@@ -1376,9 +1376,17 @@ describe("agent installer workflow", () => {
     await installCodegraphTargets({ homeDir, env, targetIds: ["opencode"], yes: true });
 
     const installedConfig = JSON.parse(await readFile(configPath)) as {
-      mcp?: { codegraph?: { command?: string[] }; other?: { command?: string[] } };
+      mcp?: {
+        servers?: { codegraph?: { command?: string[]; disabled?: boolean; codemode?: boolean } };
+        other?: { command?: string[] };
+      };
     };
-    expect(installedConfig.mcp?.codegraph?.command).toEqual(["codegraph", "mcp", "serve", "--root", ".", "--stdio"]);
+    expect(installedConfig.mcp?.servers?.codegraph).toEqual({
+      type: "local",
+      command: ["codegraph", "mcp", "serve", "--root", ".", "--stdio"],
+      disabled: false,
+      codemode: false,
+    });
     expect(installedConfig.mcp?.other?.command).toEqual(["other-tool"]);
     expect(await readFile(markerPath)).toContain("OpenCode");
     await expect(fsp.stat(homeMarkerPath)).rejects.toMatchObject({ code: "ENOENT" });
@@ -1386,10 +1394,10 @@ describe("agent installer workflow", () => {
     await uninstallCodegraphTargets({ homeDir, env, targetIds: ["opencode"], yes: true });
 
     const remainingConfig = JSON.parse(await readFile(configPath)) as {
-      mcp?: { codegraph?: { command?: string[] }; other?: { command?: string[] } };
+      mcp?: { servers?: { codegraph?: unknown }; other?: { command?: string[] } };
     };
     expect(remainingConfig.mcp?.other?.command).toEqual(["other-tool"]);
-    expect(remainingConfig.mcp?.codegraph).toBeUndefined();
+    expect(remainingConfig.mcp?.servers?.codegraph).toBeUndefined();
     await expect(fsp.stat(markerPath)).rejects.toMatchObject({ code: "ENOENT" });
     await expect(fsp.stat(homeMarkerPath)).rejects.toMatchObject({ code: "ENOENT" });
   });
@@ -1408,9 +1416,16 @@ describe("agent installer workflow", () => {
       await installCodegraphTargets({ homeDir, env, targetIds: ["opencode"], yes: true });
 
       const installedConfig = JSON.parse(await readFile(expectedConfigPath)) as {
-        mcp?: { codegraph?: { command?: string[] } };
+        mcp?: { servers?: { codegraph?: { command?: string[] } } };
       };
-      expect(installedConfig.mcp?.codegraph?.command).toEqual(["codegraph", "mcp", "serve", "--root", ".", "--stdio"]);
+      expect(installedConfig.mcp?.servers?.codegraph?.command).toEqual([
+        "codegraph",
+        "mcp",
+        "serve",
+        "--root",
+        ".",
+        "--stdio",
+      ]);
       await expect(fsp.stat(path.join(relativeConfigDir, "opencode.json"))).rejects.toMatchObject({ code: "ENOENT" });
 
       await uninstallCodegraphTargets({ homeDir, env, targetIds: ["opencode"], yes: true });

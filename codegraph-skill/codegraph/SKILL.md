@@ -120,7 +120,7 @@ Filename results are suggestions only.
 - If MCP startup or transport fails, do not keep retrying that server. Run `codegraph doctor` to check the required native addon, then use the CLI if it is available. Doctor separates loaded grammars from graph-only languages.
 - `codegraph doctor` and `codegraph status` show the installed version and may show an upgrade command. Set `CODEGRAPH_NO_UPDATE_CHECK=1` to turn off checks and notices; they are also off when `CI` is set or when tests run. Use `codegraph doctor --root <project>` to check for a version mismatch with a registered MCP owner or server.
 - First CLI queries may build an index; progress goes to stderr. Use `codegraph orient --report` to diagnose index costs.
-- After a Codegraph update, restart or reload the owning MCP client. `refresh_index` refreshes project state, not running tool code; a tool error that says the codegraph package changed on disk means the same restart is due.
+- After a Codegraph update, preview integration changes with `codegraph install --refresh`; use `--yes` only to apply safe updates. Restart or reload the owning MCP client. `refresh_index` refreshes project state, not running tool code; a tool error that says the codegraph package changed on disk means the same restart is due.
 - CLI exit `1` can mean findings, no target, or a runtime failure: read the output. Exit `2` means invalid usage or input.
 - Preview setup with `codegraph install --dry-run`. Do not overwrite user config, delete reported cache paths, or stop unrelated processes automatically.
 

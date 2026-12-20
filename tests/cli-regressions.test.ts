@@ -5,7 +5,7 @@ import fsp from "node:fs/promises";
 import { pathToFileURL } from "node:url";
 import { textGrep } from "../src/index.js";
 import { isCliDiscoveryRelativePathInside } from "../src/cli.js";
-import { getSkillTargetDirForAgent, type SkillInstallAgent } from "../src/cli/skill.js";
+import { getSkillTargetDirForAgent, type SkillInstallAgent } from "../src/installer/skill-paths.js";
 import packageJson from "../package.json" with { type: "json" };
 import { runGit as git } from "./helpers/git.js";
 import { captureCli, runCliOrThrow, runTsxScriptOrThrow } from "./helpers/cli.js";

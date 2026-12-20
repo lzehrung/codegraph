@@ -4,7 +4,7 @@ import os from "node:os";
 import path from "node:path";
 import { applyEdits, modify, parse as parseJsonc, type ParseError } from "jsonc-parser";
 import { parse as parseToml } from "smol-toml";
-import { getSkillTargetDirForAgent, type SkillInstallAgent } from "../cli/skill.js";
+import { getSkillTargetDirForAgent, INSTALL_MARKER_FILENAME, type SkillInstallAgent } from "./skill-paths.js";
 import { getCodegraphPackageRoot, normalizePathForDisplay, pathExists } from "../util/package-info.js";
 import { isFileSystemErrorCode } from "../util/errors.js";
 import { isPlainRecord } from "../util/guards.js";
@@ -15,6 +15,18 @@ import {
   withInstallerLeaseLock,
   withInstallerTransactionLocks,
 } from "./locks.js";
+import {
+  differingFields,
+  jsoncFormattingOptions,
+  OPENCODE_ENTRY,
+  OPENCODE_LEGACY_ENTRY,
+  planJsonConfigRefresh,
+  skipEditedFields,
+  type ConfigForm,
+  type ConfigRefresh,
+  type ConfigValue,
+  type OwnedFieldDiff,
+} from "./refresh-config.js";
 
 export type InstallTargetId = SkillInstallAgent;
 
@@ -47,6 +59,22 @@ export type InstallChange = {
   action: "create" | "update" | "delete" | "unchanged";
   path: string;
   dryRun: boolean;
+};
+
+type RefreshOutcome =
+  | { action: "unchanged" | "not-installed" }
+  | { action: "update"; diff: OwnedFieldDiff[] }
+  | { action: "skipped"; fields: string[]; remedy: string };
+
+export type RefreshChange = Omit<InstallChange, "action"> & RefreshOutcome;
+
+type RecordedConfig = { path: string; form: string };
+type InstallMarker = { skillSha?: string; config?: RecordedConfig | null };
+
+export type RefreshResult = {
+  dryRun: boolean;
+  targets: InstallTargetId[];
+  changes: RefreshChange[];
 };
 
 export type InstallerCollisionKind = "user-owned-codegraph-entry" | "user-owned-codegraph-table" | "user-owned-skill";
@@ -267,6 +295,22 @@ export async function uninstallCodegraphTargets(options: UninstallOptions = {}):
   );
 }
 
+export async function refreshCodegraphTargets(options: Omit<InstallOptions, "force"> = {}): Promise<RefreshResult> {
+  const settings = installerSettings(options);
+  const dryRun = options.dryRun || !options.yes;
+  const refresh = async (): Promise<RefreshResult> => {
+    const targets = await resolveRequestedTargets(options);
+    const definitions = targets.map((target) => definitionForTarget(target.id));
+    const { files, changes } = await prepareRefreshPlan(definitions, settings, dryRun);
+    if (!dryRun && files.length) {
+      await applyInstallPlan(files, settings, { verifyInstalledConfig: false, checkSnapshots: true });
+    }
+    return { dryRun, targets: targets.map((target) => target.id), changes };
+  };
+  if (dryRun) return await refresh();
+  return await withInstallerTransactionLocks(settings, refresh);
+}
+
 function createInstallTarget(definition: TargetDefinition): InstallTarget {
   return {
     id: definition.id,
@@ -341,7 +385,7 @@ async function installDefinitions(
   const force = options.force ?? false;
   const install = async (): Promise<InstallResult> => {
     const plan = await prepareInstallPlan(definitions, settings, dryRun, force);
-    if (!dryRun) await applyInstallPlan(plan, settings);
+    if (!dryRun) await applyInstallPlan(plan.files, settings);
     return {
       installed: plan.changes.some((change) => change.action === "create" || change.action === "update"),
       verified: !dryRun,
@@ -361,13 +405,14 @@ async function prepareInstallPlan(
   force: boolean,
 ): Promise<InstallPlan> {
   const bundledSkill = await fsp.readFile(bundledSkillFilePath());
+  const bundledSkillSha = skillContentSha256(bundledSkill);
   const files: PlannedInstallFile[] = [];
   const conflicts: InstallerCollision[] = [];
   for (const definition of definitions) {
     const skillTargetDir = getSkillTargetDirForAgent(definition.id, settings.homeDir, settings.env);
     const skillRoot = skillInstallRoot(definition, settings);
     const skillPath = path.join(skillTargetDir, "SKILL.md");
-    const markerPath = path.join(skillTargetDir, "CODEGRAPH_INSTALLED");
+    const markerPath = path.join(skillTargetDir, INSTALL_MARKER_FILENAME);
     const skillSnapshot = await snapshotInstallFile(skillPath, skillRoot);
     const markerSnapshot = await snapshotInstallFile(markerPath, skillRoot);
     const skillCollision = findSkillCollision(
@@ -387,33 +432,224 @@ async function prepareInstallPlan(
       createPlannedInstallFile(definition, "skill", skillPath, skillRoot, bundledSkill, skillSnapshot, dryRun),
     );
 
-    const markerContent = Buffer.from(renderInstallMarker(definition, bundledSkill), "utf8");
+    let recordedConfig: RecordedConfig | null = null;
+    let configFile: PlannedInstallFile | undefined;
+    if (definition.configPath) {
+      const configPath = definition.configPath(settings);
+      const configRoot = configInstallRoot(definition, settings);
+      const configSnapshot = await snapshotInstallFile(configPath, configRoot);
+      const existing = configSnapshot.bytes?.toString("utf8") ?? null;
+      const collision = findConfigCollision(definition, configPath, existing);
+      if (collision) {
+        conflicts.push(collision);
+        continue;
+      }
+      const next = renderConfigWithCodegraph(definition, existing, configPath);
+      recordedConfig = recordInstalledConfig(definition, configPath, existing, next, markerSnapshot.bytes);
+      configFile = createPlannedInstallFile(
+        definition,
+        "config",
+        configPath,
+        configRoot,
+        Buffer.from(next),
+        configSnapshot,
+        dryRun,
+      );
+    }
+    const markerContent = Buffer.from(renderInstallMarker(definition, bundledSkillSha, recordedConfig));
     addPlannedInstallFile(
       files,
       createPlannedInstallFile(definition, "marker", markerPath, skillRoot, markerContent, markerSnapshot, dryRun),
     );
-
-    if (definition.kind === "skill-only") continue;
-    const configPath = requireConfigPath(definition, settings);
-    const configRoot = configInstallRoot(definition, settings);
-    const configSnapshot = await snapshotInstallFile(configPath, configRoot);
-    const existingConfig = configSnapshot.bytes?.toString("utf8") ?? null;
-    const collision = findConfigCollision(definition, configPath, existingConfig);
-    if (collision) {
-      conflicts.push(collision);
-      continue;
-    }
-    const configContent = Buffer.from(renderConfigWithCodegraph(definition, existingConfig, configPath), "utf8");
-    addPlannedInstallFile(
-      files,
-      createPlannedInstallFile(definition, "config", configPath, configRoot, configContent, configSnapshot, dryRun),
-    );
+    if (configFile) addPlannedInstallFile(files, configFile);
   }
   if (conflicts.length) throw new InstallerCollisionError(conflicts);
   return {
     files,
     changes: files.map((file) => file.change),
   };
+}
+
+async function prepareRefreshPlan(
+  definitions: readonly TargetDefinition[],
+  settings: InstallerSettings,
+  dryRun: boolean,
+): Promise<{ files: PlannedInstallFile[]; changes: RefreshChange[] }> {
+  const files: PlannedInstallFile[] = [];
+  const changes: RefreshChange[] = [];
+  if (!definitions.length) return { files, changes };
+  const bundledSkill = await fsp.readFile(bundledSkillFilePath());
+  const desiredSha = skillContentSha256(bundledSkill);
+  for (const definition of definitions) {
+    const skillTargetDir = getSkillTargetDirForAgent(definition.id, settings.homeDir, settings.env);
+    const skillRoot = skillInstallRoot(definition, settings);
+    const skillPath = path.join(skillTargetDir, "SKILL.md");
+    const markerPath = path.join(skillTargetDir, INSTALL_MARKER_FILENAME);
+    const configPath = definition.configPath?.(settings);
+    const changeAt = (filePath: string) => ({ target: definition.id, path: normalizePathForDisplay(filePath), dryRun });
+    const markerSnapshot = await refreshFileSnapshot(markerPath, skillRoot);
+    if ("action" in markerSnapshot) {
+      changes.push({ ...changeAt(markerPath), ...markerSnapshot });
+      changes.push({ ...changeAt(skillPath), action: "not-installed" });
+      if (configPath) changes.push({ ...changeAt(configPath), action: "not-installed" });
+      continue;
+    }
+    const marker = readRefreshMarker(definition, markerSnapshot.bytes);
+    if (!marker) {
+      changes.push({ ...changeAt(skillPath), action: "not-installed" });
+      if (configPath) changes.push({ ...changeAt(configPath), action: "not-installed" });
+      if (markerSnapshot.bytes) {
+        changes.push({
+          ...changeAt(markerPath),
+          action: "skipped",
+          fields: ["ownership marker"],
+          remedy: "Restore the original ownership marker, or manage this client configuration manually.",
+        });
+      }
+      continue;
+    }
+    const skillSnapshot = await refreshFileSnapshot(skillPath, skillRoot);
+    const skill =
+      "action" in skillSnapshot ? skillSnapshot : planSkillRefresh(skillSnapshot.bytes, marker.skillSha, desiredSha);
+    changes.push({ ...changeAt(skillPath), ...skill });
+    if (skill.action === "update" && !("action" in skillSnapshot)) {
+      addPlannedInstallFile(
+        files,
+        createPlannedInstallFile(definition, "skill", skillPath, skillRoot, bundledSkill, skillSnapshot, dryRun),
+      );
+    }
+
+    let nextConfig = marker.config;
+    let refreshedConfig = false;
+    if (configPath) {
+      const configRoot = configInstallRoot(definition, settings);
+      const configSnapshot = await refreshFileSnapshot(configPath, configRoot);
+      if ("action" in configSnapshot) {
+        changes.push({ ...changeAt(configPath), ...configSnapshot });
+      } else {
+        const config = planConfigRefresh(definition, configPath, configSnapshot.bytes, marker);
+        if (config.action === "update") {
+          const file = createPlannedInstallFile(
+            definition,
+            "config",
+            configPath,
+            configRoot,
+            Buffer.from(config.content),
+            configSnapshot,
+            dryRun,
+          );
+          addPlannedInstallFile(files, file);
+          changes.push({ ...changeAt(configPath), action: config.action, diff: config.diff });
+          nextConfig = { path: normalizePathForDisplay(configPath), form: config.form };
+          refreshedConfig = true;
+        } else if (config.action === "unchanged") {
+          changes.push({ ...changeAt(configPath), action: config.action });
+          nextConfig ??= { path: normalizePathForDisplay(configPath), form: config.form };
+        } else {
+          changes.push({ ...changeAt(configPath), ...config });
+        }
+      }
+    }
+    if (skill.action === "update" || refreshedConfig) {
+      const skillSha = skill.action === "update" ? desiredSha : marker.skillSha;
+      const content = Buffer.from(renderInstallMarker(definition, skillSha, nextConfig));
+      addPlannedInstallFile(
+        files,
+        createPlannedInstallFile(definition, "marker", markerPath, skillRoot, content, markerSnapshot, dryRun),
+      );
+      const diff: OwnedFieldDiff[] = [];
+      if (skill.action === "update") diff.push(...skill.diff);
+      if (nextConfig && nextConfig.form !== marker.config?.form) {
+        const before = marker.config?.form;
+        diff.push({ field: "mcpConfig.form", ...(before ? { before } : {}), after: nextConfig.form });
+      }
+      changes.push({ ...changeAt(markerPath), action: "update", diff });
+    } else {
+      changes.push({ ...changeAt(markerPath), action: "unchanged" });
+    }
+  }
+  return { files, changes };
+}
+
+async function refreshFileSnapshot(
+  filePath: string,
+  root: string,
+): Promise<InstallFileSnapshot | Extract<RefreshOutcome, { action: "skipped" }>> {
+  try {
+    return await snapshotInstallFile(filePath, root);
+  } catch {
+    return {
+      action: "skipped",
+      fields: ["file"],
+      remedy: "Use a readable regular file inside the configured client directory and retry.",
+    };
+  }
+}
+
+function planSkillRefresh(bytes: Buffer | null, before: string | undefined, after: string): RefreshOutcome {
+  if (!bytes) return { action: "not-installed" };
+  if (before && before === skillContentSha256(bytes)) {
+    if (before === after) return { action: "unchanged" };
+    return { action: "update", diff: [{ field: "skillSha256", before, after }] };
+  }
+  return {
+    action: "skipped",
+    fields: ["SKILL.md"],
+    remedy: before
+      ? "Merge the bundled skill manually, or restore the original installed skill and retry."
+      : "This older marker lacks a skill checksum. Back up the skill and merge the bundled skill manually.",
+  };
+}
+
+function planConfigRefresh(
+  definition: TargetDefinition,
+  configPath: string,
+  bytes: Buffer | null,
+  marker: InstallMarker,
+): ConfigRefresh {
+  if (!bytes || marker.config === null) return { action: "not-installed" };
+  if (marker.config && !sameInstallPath(marker.config.path, configPath)) return { action: "not-installed" };
+  const source = bytes.toString("utf8");
+  try {
+    if (definition.kind === "toml-block") {
+      if (!inspectCodexTomlOwnership(source, configPath)) return { action: "not-installed" };
+      const parsed = parseToml(source);
+      const actual = readRecordProperty(parsed, "mcp_servers").codegraph;
+      const fields = differingFields(actual, CODEX_CONFIG_FORM);
+      if (fields.length) return skipEditedFields(fields);
+      return { action: "unchanged", form: CODEX_CONFIG_FORM.id };
+    }
+    const current = jsonConfigForm(definition);
+    const previous = legacyJsonForm(definition);
+    const forms = previous ? [previous, current] : [current];
+    let candidates = forms;
+    if (marker.config) {
+      const formId = marker.config.form;
+      candidates = forms.filter((form) => form.id === formId);
+      if (!candidates.length) {
+        return {
+          action: "skipped",
+          fields: [current.entry.join(".")],
+          remedy:
+            "The recorded installer form is not recognized. Use the version that installed it or merge it manually.",
+        };
+      }
+    } else if (definition.kind === "json-opencode-mcp" && previous) {
+      // The old marker predates the nested OpenCode layout; it cannot own a nested entry.
+      candidates = [previous];
+    }
+    return planJsonConfigRefresh(source, current, candidates, usesJsonc(definition));
+  } catch (error) {
+    return {
+      action: "skipped",
+      fields: ["MCP configuration"],
+      // Parser errors can include values from unrelated settings.
+      remedy:
+        error instanceof Error && error.message.startsWith("Remove duplicate ")
+          ? error.message
+          : "Fix the client configuration before retrying; use --print-config to see the current snippet.",
+    };
+  }
 }
 
 function skillInstallRoot(definition: TargetDefinition, settings: InstallerSettings): string {
@@ -472,12 +708,13 @@ function sameInstallPath(left: string, right: string): boolean {
 }
 
 async function applyInstallPlan(
-  plan: InstallPlan,
+  files: readonly PlannedInstallFile[],
   settings: InstallerSettings,
-  verifyInstalledConfig = true,
+  { verifyInstalledConfig = true, checkSnapshots = false } = {},
 ): Promise<void> {
+  const applied: PlannedInstallFile[] = [];
   try {
-    for (const file of plan.files) {
+    for (const file of files) {
       if (file.change.action === "unchanged") continue;
       if (file.content === null) {
         await removePlannedInstallFile(file.path, file.root);
@@ -486,12 +723,14 @@ async function applyInstallPlan(
           mode: file.snapshot.mode ?? 0o600,
           root: file.root,
           kernelPath: installerKernelLockPath(settings, `${file.path}.codegraph-lock`),
+          ...(checkSnapshots ? { expected: file.snapshot } : {}),
         });
       }
+      applied.push(file);
     }
-    await verifyInstallPlan(plan, verifyInstalledConfig);
+    await verifyInstallPlan(files, verifyInstalledConfig);
   } catch (error) {
-    const rollbackFailures = await rollbackInstallPlan(plan, settings);
+    const rollbackFailures = await rollbackInstallPlan(checkSnapshots ? applied : files, settings, checkSnapshots);
     if (rollbackFailures.length) {
       const details = rollbackFailures
         .map(
@@ -510,9 +749,13 @@ type InstallRollbackFailure = {
   error: unknown;
 };
 
-async function rollbackInstallPlan(plan: InstallPlan, settings: InstallerSettings): Promise<InstallRollbackFailure[]> {
+async function rollbackInstallPlan(
+  files: readonly PlannedInstallFile[],
+  settings: InstallerSettings,
+  checkSnapshots: boolean,
+): Promise<InstallRollbackFailure[]> {
   const failures: InstallRollbackFailure[] = [];
-  for (const file of [...plan.files].reverse()) {
+  for (const file of [...files].reverse()) {
     try {
       if (file.snapshot.bytes === null) {
         await removePlannedInstallFile(file.path, file.root);
@@ -522,6 +765,7 @@ async function rollbackInstallPlan(plan: InstallPlan, settings: InstallerSetting
         mode: file.snapshot.mode ?? 0o600,
         root: file.root,
         kernelPath: installerKernelLockPath(settings, `${file.path}.codegraph-lock`),
+        ...(checkSnapshots ? { expected: { bytes: file.content, mode: file.snapshot.mode } } : {}),
       });
     } catch (error) {
       failures.push({ file, error });
@@ -535,8 +779,8 @@ async function removePlannedInstallFile(filePath: string, root: string): Promise
   await fsp.rm(filePath, { force: true });
 }
 
-async function verifyInstallPlan(plan: InstallPlan, verifyInstalledConfig: boolean): Promise<void> {
-  for (const file of plan.files) {
+async function verifyInstallPlan(files: readonly PlannedInstallFile[], verifyInstalledConfig: boolean): Promise<void> {
+  for (const file of files) {
     const actual = await snapshotInstallFile(file.path, file.root);
     if (file.content === null) {
       if (actual.bytes !== null) {
@@ -572,7 +816,7 @@ async function uninstallDefinitions(
   const dryRun = options.dryRun ?? false;
   const uninstall = async (): Promise<UninstallResult> => {
     const plan = await prepareUninstallPlan(definitions, settings, dryRun);
-    if (!dryRun) await applyInstallPlan(plan, settings, false);
+    if (!dryRun) await applyInstallPlan(plan.files, settings, { verifyInstalledConfig: false });
     return {
       uninstalled: plan.changes.some(
         (plannedChange) => plannedChange.action === "delete" || plannedChange.action === "update",
@@ -596,7 +840,7 @@ async function prepareUninstallPlan(
     const skillTargetDir = getSkillTargetDirForAgent(definition.id, settings.homeDir, settings.env);
     const skillRoot = skillInstallRoot(definition, settings);
     const skillPath = path.join(skillTargetDir, "SKILL.md");
-    const markerPath = path.join(skillTargetDir, "CODEGRAPH_INSTALLED");
+    const markerPath = path.join(skillTargetDir, INSTALL_MARKER_FILENAME);
     const skillSnapshot = await snapshotInstallFile(skillPath, skillRoot);
     const markerSnapshot = await snapshotInstallFile(markerPath, skillRoot);
     const removeOwnedSkill = isInstallerOwnedSkill(markerSnapshot.bytes, skillSnapshot.bytes);
@@ -631,9 +875,11 @@ async function prepareUninstallPlan(
     const configRoot = configInstallRoot(definition, settings);
     const configSnapshot = await snapshotInstallFile(configPath, configRoot);
     let configContent = configSnapshot.bytes;
-    if (configSnapshot.bytes !== null) {
+    const recorded = readRefreshMarker(definition, markerSnapshot.bytes)?.config;
+    const unownedConfig = recorded === null || (recorded && !sameInstallPath(recorded.path, configPath));
+    if (configSnapshot.bytes !== null && !unownedConfig) {
       const existing = configSnapshot.bytes.toString("utf8");
-      const next = removeCodegraphConfig(definition, existing, configPath);
+      const next = removeCodegraphConfig(definition, existing, configPath, recorded?.form);
       if (next !== existing) configContent = next.trim() ? Buffer.from(next, "utf8") : null;
     }
     addPlannedInstallFile(
@@ -651,12 +897,75 @@ function skillContentSha256(bytes: Buffer): string {
   return createHash("sha256").update(bytes).digest("hex");
 }
 
-function renderInstallMarker(definition: TargetDefinition, bundledSkill: Buffer): string {
-  return (
-    `Installed by codegraph install for ${definition.label}.\n` +
-    `skillSha256=${skillContentSha256(bundledSkill)}\n` +
-    `Run codegraph install --target ${definition.id} --yes --force to refresh bundled skill files.\n`
-  );
+function renderInstallMarker(
+  definition: TargetDefinition,
+  skillSha: string | undefined,
+  config: RecordedConfig | null | undefined,
+): string {
+  const lines = [`Installed by codegraph install for ${definition.label}.`];
+  if (skillSha) lines.push(`skillSha256=${skillSha}`);
+  if (config !== undefined) lines.push(`mcpConfigV1=${JSON.stringify(config)}`);
+  lines.push(refreshMarkerGuidance(definition));
+  return `${lines.join("\n")}\n`;
+}
+
+function refreshMarkerGuidance(definition: TargetDefinition): string {
+  return `Run codegraph install --refresh --target ${definition.id} to preview updates.`;
+}
+
+function readRefreshMarker(definition: TargetDefinition, bytes: Buffer | null): InstallMarker | undefined {
+  if (!bytes) return undefined;
+  const lines = bytes.toString("utf8").trimEnd().split(/\r?\n/u);
+  if (lines.shift() !== `Installed by codegraph install for ${definition.label}.`) return undefined;
+  const guidance = lines.pop();
+  const oldGuidance = `Run codegraph install --target ${definition.id} --yes --force to refresh bundled skill files.`;
+  const earliestGuidance = `Run codegraph skill install --agent ${definition.id} --force to refresh bundled skill files.`;
+  if (guidance !== refreshMarkerGuidance(definition) && guidance !== oldGuidance && guidance !== earliestGuidance) {
+    return undefined;
+  }
+  const hash = /^skillSha256=([a-f0-9]{64})$/u.exec(lines[0] ?? "")?.[1];
+  if (hash) lines.shift();
+  const marker: InstallMarker = hash ? { skillSha: hash } : {};
+  if (!lines.length) return marker;
+  if (lines.length !== 1 || !lines[0]?.startsWith("mcpConfigV1=")) return undefined;
+  try {
+    const record = lines[0].slice("mcpConfigV1=".length);
+    const parsed = JSON.parse(record) as unknown;
+    if (parsed === null) return { ...marker, config: null };
+    if (isPlainRecord(parsed) && typeof parsed.path === "string" && typeof parsed.form === "string") {
+      const config = { path: parsed.path, form: parsed.form };
+      if (JSON.stringify(config) === record) return { ...marker, config };
+    }
+  } catch {
+    // Invalid provenance is not ownership evidence.
+  }
+  return undefined;
+}
+
+function recordInstalledConfig(
+  definition: TargetDefinition,
+  configPath: string,
+  existing: string | null,
+  next: string,
+  markerBytes: Buffer | null,
+): RecordedConfig | null {
+  const displayPath = normalizePathForDisplay(configPath);
+  if (definition.kind === "toml-block") {
+    return inspectCodexTomlOwnership(next, configPath) ? { path: displayPath, form: CODEX_CONFIG_FORM.id } : null;
+  }
+  const form = jsonConfigForm(definition);
+  if (next !== existing) return { path: displayPath, form: form.id };
+  const marker = readRefreshMarker(definition, markerBytes);
+  if (!marker) return null;
+  if (marker.config !== undefined) return marker.config;
+  const parsed = parseTargetConfig(definition, existing, configPath);
+  const previous = legacyJsonForm(definition);
+  if (previous && jsonValueEquals(jsonServerAt(parsed, previous.entry), previous.fields)) {
+    return { path: displayPath, form: previous.id };
+  }
+  if (definition.kind === "json-opencode-mcp") return null;
+  if (jsonValueEquals(jsonServerAt(parsed, form.entry), form.fields)) return { path: displayPath, form: form.id };
+  return null;
 }
 
 function isValidInstallMarker(markerBytes: Buffer): boolean {
@@ -711,9 +1020,10 @@ function findConfigCollision(
   }
   if (existing === null) return undefined;
   const parsed = parseTargetConfig(definition, existing, configPath);
-  const property = mcpConfigProperty(definition);
-  const existingServer = readRecordProperty(parsed, property).codegraph;
-  if (existingServer === undefined || isInstallCompatibleJsonServer(definition, existingServer)) return undefined;
+  const entry = installJsonEntry(definition, parsed);
+  if (!entry.ambiguous && (entry.value === undefined || isInstallCompatibleJsonServer(definition, entry))) {
+    return undefined;
+  }
   return {
     target: definition.id,
     path: normalizePathForDisplay(configPath),
@@ -727,8 +1037,8 @@ function configContainsInstallerServer(definition: TargetDefinition, config: str
   }
   if (definition.kind === "skill-only") return true;
   const parsed = parseTargetConfig(definition, config, configPath);
-  const property = mcpConfigProperty(definition);
-  return isInstallCompatibleJsonServer(definition, readRecordProperty(parsed, property).codegraph);
+  const entry = installJsonEntry(definition, parsed);
+  return !entry.ambiguous && isInstallCompatibleJsonServer(definition, entry);
 }
 
 function renderConfigWithCodegraph(definition: TargetDefinition, existing: string | null, configPath: string): string {
@@ -737,33 +1047,42 @@ function renderConfigWithCodegraph(definition: TargetDefinition, existing: strin
     return upsertMarkedTomlBlock(existing ?? "", codexTomlSnippet(), configPath);
   }
   const parsed = parseTargetConfig(definition, existing, configPath);
-  const property = mcpConfigProperty(definition);
-  const servers = readRecordProperty(parsed, property);
+  const configured = installJsonEntry(definition, parsed);
   if (
-    isInstallCompatibleJsonServer(definition, servers.codegraph) &&
-    !isLegacyCursorJsonServer(definition, servers.codegraph)
+    isInstallCompatibleJsonServer(definition, configured) &&
+    !isLegacyCursorJsonServer(definition, configured.value)
   ) {
     return existing ?? renderJsonConfig(parsed);
   }
-  if (definition.kind === "json-kilo-mcp") {
-    return modifyJsoncConfig(existing, [property, "codegraph"], codegraphJsonServer(definition));
-  }
+  const entry = jsonConfigForm(definition).entry;
+  if (usesJsonc(definition)) return modifyJsoncConfig(existing, entry, codegraphJsonServer(definition));
+  const [property] = entry;
+  const servers = readRecordProperty(parsed, property!);
   servers.codegraph = codegraphJsonServer(definition);
-  parsed[property] = servers;
+  parsed[property!] = servers;
   return renderJsonConfig(parsed);
 }
 
-function removeCodegraphConfig(definition: TargetDefinition, existing: string, configPath: string): string {
+function removeCodegraphConfig(
+  definition: TargetDefinition,
+  existing: string,
+  configPath: string,
+  recordedForm: string | undefined,
+): string {
   if (definition.kind === "toml-block") {
     return removeMarkedTomlBlock(existing, configPath);
   }
   const parsed = parseTargetConfig(definition, existing, configPath);
-  const property = mcpConfigProperty(definition);
+  const entry = installJsonEntry(definition, parsed);
+  if (entry.ambiguous || !isInstallerOwnedJsonServer(definition, entry, recordedForm)) return existing;
+  if (definition.kind === "json-opencode-mcp") {
+    if (existing === modifyJsoncConfig(null, entry.path, entry.value)) return "";
+    return modifyJsoncConfig(existing, entry.path, undefined);
+  }
+  const property = entry.path[0]!;
   const servers = readRecordProperty(parsed, property);
-  const server = servers.codegraph;
-  if (!isInstallerOwnedJsonServer(definition, server)) return existing;
-  if (definition.kind === "json-kilo-mcp") {
-    const targetPath = Object.keys(servers).length === 1 ? [property] : [property, "codegraph"];
+  if (usesJsonc(definition)) {
+    const targetPath = Object.keys(servers).length === 1 ? [property] : entry.path;
     return modifyJsoncConfig(existing, targetPath, undefined);
   }
   delete servers.codegraph;
@@ -780,16 +1099,70 @@ function printTargetConfig(definition: TargetDefinition, _options: PrintConfigOp
   if (definition.kind === "skill-only") {
     return `codegraph skill install --agent ${definition.id}\n`;
   }
-  return renderJsonConfig({ [mcpConfigProperty(definition)]: { codegraph: codegraphJsonServer(definition) } });
+  const form = jsonConfigForm(definition);
+  return renderJsonConfig(form.entry.reduceRight<JsonRecord>((value, key) => ({ [key]: value }), form.fields));
 }
 
-function mcpConfigProperty(definition: TargetDefinition): "mcp" | "mcpServers" {
-  if (definition.kind === "json-opencode-mcp" || definition.kind === "json-kilo-mcp") return "mcp";
-  return "mcpServers";
+const MCP_SERVERS_ENTRY = ["mcpServers", "codegraph"] as const;
+const KILO_ENTRY = ["mcp", "codegraph"] as const;
+
+function jsonConfigForm(definition: TargetDefinition, legacy = false): ConfigForm {
+  let entry: readonly string[] = MCP_SERVERS_ENTRY;
+  let id = `${definition.id}-stdio-v1`;
+  if (definition.kind === "json-opencode-mcp") {
+    entry = legacy ? OPENCODE_LEGACY_ENTRY : OPENCODE_ENTRY;
+    id = legacy ? "opencode-local-v1" : "opencode-local-v2";
+  } else if (definition.kind === "json-kilo-mcp") {
+    entry = KILO_ENTRY;
+  } else if (definition.id === "cursor" && !legacy) {
+    id = "cursor-stdio-v2";
+  }
+  return { id, entry, fields: codegraphJsonServer(definition, legacy) };
 }
+
+function legacyJsonForm(definition: TargetDefinition): ConfigForm | undefined {
+  if (definition.kind === "json-opencode-mcp" || definition.id === "cursor") return jsonConfigForm(definition, true);
+  return undefined;
+}
+
+function jsonServerAt(config: JsonRecord, entry: readonly string[]): unknown {
+  let parent = config;
+  for (const key of entry.slice(0, -1)) parent = readRecordProperty(parent, key);
+  return parent[entry.at(-1)!];
+}
+
+type JsonInstallEntry = { path: readonly string[]; value: unknown; ambiguous: boolean };
+
+function installJsonEntry(definition: TargetDefinition, parsed: JsonRecord): JsonInstallEntry {
+  const path = jsonConfigForm(definition).entry;
+  const value = jsonServerAt(parsed, path);
+  if (definition.kind !== "json-opencode-mcp") return { path, value, ambiguous: false };
+  const oldValue = jsonServerAt(parsed, OPENCODE_LEGACY_ENTRY);
+  if (oldValue === undefined) {
+    const servers = readRecordProperty(readRecordProperty(parsed, "mcp"), "servers");
+    return { path, value, ambiguous: Object.values(servers).some((server) => !isPlainRecord(server)) };
+  }
+  return { path: OPENCODE_LEGACY_ENTRY, value: oldValue, ambiguous: value !== undefined };
+}
+
+const CODEX_CONFIG_FORM: ConfigForm = {
+  id: "codex-stdio-v1",
+  entry: ["mcp_servers", "codegraph"],
+  fields: {
+    command: "codegraph",
+    args: ["mcp", "serve", "--root", ".", "--stdio"],
+    startup_timeout_ms: 20_000,
+  },
+};
 
 function codexTomlSnippet(): string {
-  return '[mcp_servers.codegraph]\ncommand = "codegraph"\nargs = ["mcp", "serve", "--root", ".", "--stdio"]\nstartup_timeout_ms = 20000\n';
+  const fields = Object.entries(CODEX_CONFIG_FORM.fields).map(([key, value]) => {
+    const literal = Array.isArray(value)
+      ? `[${value.map((item) => JSON.stringify(item)).join(", ")}]`
+      : JSON.stringify(value);
+    return `${key} = ${literal}`;
+  });
+  return `[${CODEX_CONFIG_FORM.entry.join(".")}]\n${fields.join("\n")}\n`;
 }
 
 function upsertMarkedTomlBlock(existing: string, snippet: string, configPath: string): string {
@@ -922,19 +1295,19 @@ function isInstallCompatibleCodexTomlTable(config: string): boolean {
     if (mcpServers === undefined) return false;
     const codegraph = readRecordProperty(mcpServers, "codegraph");
     if (codegraph === undefined) return false;
-    return jsonValueEquals(codegraph, {
-      command: "codegraph",
-      args: ["mcp", "serve", "--root", ".", "--stdio"],
-      startup_timeout_ms: 20_000,
-    });
+    return jsonValueEquals(codegraph, CODEX_CONFIG_FORM.fields);
   } catch {
     return false;
   }
 }
 
 function parseTargetConfig(definition: TargetDefinition, existing: string | null, configPath: string): JsonRecord {
-  if (definition.kind === "json-kilo-mcp") return parseConfigJsonc(existing, configPath);
+  if (usesJsonc(definition)) return parseConfigJsonc(existing, configPath);
   return parseConfigJson(existing, configPath);
+}
+
+function usesJsonc(definition: TargetDefinition): boolean {
+  return definition.kind === "json-opencode-mcp" || definition.kind === "json-kilo-mcp";
 }
 
 function parseConfigJsonc(existing: string | null, configPath: string): JsonRecord {
@@ -950,26 +1323,12 @@ function parseConfigJsonc(existing: string | null, configPath: string): JsonReco
   throw new Error(`${normalizePathForDisplay(configPath)} must contain a JSON object.`);
 }
 
-function modifyJsoncConfig(existing: string | null, targetPath: string[], value: unknown): string {
+function modifyJsoncConfig(existing: string | null, targetPath: readonly string[], value: unknown): string {
   const source = existing?.trim() ? existing : "{}";
   const formattingOptions = jsoncFormattingOptions(source);
-  const edits = modify(source, targetPath, value, { formattingOptions });
+  const edits = modify(source, [...targetPath], value, { formattingOptions });
   const updated = applyEdits(source, edits);
   return updated.endsWith(formattingOptions.eol) ? updated : `${updated}${formattingOptions.eol}`;
-}
-
-function jsoncFormattingOptions(source: string): { insertSpaces: boolean; tabSize: number; eol: string } {
-  const eol = source.includes("\r\n") ? "\r\n" : "\n";
-  const indentation = source.match(/\r?\n([ \t]+)\S/u)?.[1];
-  let insertSpaces = true;
-  let tabSize = 2;
-  if (indentation?.startsWith("\t")) {
-    insertSpaces = false;
-    tabSize = 1;
-  } else if (indentation) {
-    tabSize = indentation.length;
-  }
-  return { insertSpaces, tabSize, eol };
 }
 
 function parseConfigJson(existing: string | null, configPath: string): JsonRecord {
@@ -1001,16 +1360,12 @@ function renderJsonConfig(record: JsonRecord): string {
 }
 
 // Cursor expands ${workspaceFolder} per workspace; a global "." would depend on the process cwd.
-function codegraphJsonServer(
-  definition: TargetDefinition,
-  root = definition.id === "cursor" ? "${workspaceFolder}" : ".",
-): JsonRecord {
+function codegraphJsonServer(definition: TargetDefinition, legacy = false): Record<string, ConfigValue> {
+  const root = definition.id === "cursor" && !legacy ? "${workspaceFolder}" : ".";
   if (definition.kind === "json-opencode-mcp") {
-    return {
-      type: "local",
-      enabled: true,
-      command: ["codegraph", "mcp", "serve", "--root", root, "--stdio"],
-    };
+    const command = ["codegraph", "mcp", "serve", "--root", root, "--stdio"];
+    if (legacy) return { type: "local", enabled: true, command };
+    return { type: "local", command, disabled: false, codemode: false };
   }
   if (definition.kind === "json-kilo-mcp") {
     return {
@@ -1031,8 +1386,9 @@ function codegraphJsonServer(
   };
 }
 
-function isInstallCompatibleJsonServer(definition: TargetDefinition, value: unknown): boolean {
-  if (isInstallerOwnedJsonServer(definition, value)) return true;
+function isInstallCompatibleJsonServer(definition: TargetDefinition, entry: JsonInstallEntry): boolean {
+  if (isInstallerOwnedJsonServer(definition, entry)) return true;
+  const { value } = entry;
   const usesMcpServers = definition.kind === "json-mcp-servers" || definition.kind === "json-mcp-servers-no-type";
   if (!usesMcpServers || !isPlainRecord(value)) return false;
   const withoutType = {
@@ -1043,14 +1399,23 @@ function isInstallCompatibleJsonServer(definition: TargetDefinition, value: unkn
   return jsonValueEquals(value, withoutType) || jsonValueEquals(value, withType);
 }
 
-function isInstallerOwnedJsonServer(definition: TargetDefinition, value: unknown): boolean {
-  if (jsonValueEquals(value, codegraphJsonServer(definition))) return true;
-  return isLegacyCursorJsonServer(definition, value);
+function isInstallerOwnedJsonServer(
+  definition: TargetDefinition,
+  entry: JsonInstallEntry,
+  recordedForm?: string,
+): boolean {
+  const current = jsonConfigForm(definition);
+  if ((!recordedForm || recordedForm === current.id) && entry.path === current.entry) {
+    if (jsonValueEquals(entry.value, current.fields)) return true;
+  }
+  const previous = legacyJsonForm(definition);
+  if (!previous || (recordedForm && recordedForm !== previous.id)) return false;
+  return entry.path === previous.entry && jsonValueEquals(entry.value, previous.fields);
 }
 
 // Cursor configs written before `${workspaceFolder}` used `--root .`; the installer still owns them.
 function isLegacyCursorJsonServer(definition: TargetDefinition, value: unknown): boolean {
-  return definition.id === "cursor" && jsonValueEquals(value, codegraphJsonServer(definition, "."));
+  return definition.id === "cursor" && jsonValueEquals(value, codegraphJsonServer(definition, true));
 }
 
 function jsonValueEquals(left: unknown, right: unknown): boolean {
@@ -1181,7 +1546,7 @@ function change(
 async function writeTextFileAtomic(
   filePath: string,
   content: string | Uint8Array,
-  options: { mode?: number; root?: string; kernelPath?: string } = {},
+  options: { mode?: number; root?: string; kernelPath?: string; expected?: InstallFileSnapshot } = {},
 ): Promise<void> {
   if (options.root === undefined) await assertNoSymbolicLinkAtPath(filePath);
   else await assertNoSymbolicLinksWithinRoot(filePath, options.root);
@@ -1207,6 +1572,16 @@ async function writeTextFileAtomic(
         }
         await fsp.writeFile(temporaryPath, content, { encoding: "utf8", flag: "wx", mode });
         await fsp.chmod(temporaryPath, mode);
+        if (options.expected && options.root) {
+          const actual = await snapshotInstallFile(filePath, options.root);
+          const expected = options.expected;
+          const sameBytes = expected.bytes ? actual.bytes?.equals(expected.bytes) : actual.bytes === null;
+          if (!sameBytes || actual.mode !== expected.mode) {
+            throw new Error(
+              `Config changed during refresh at ${normalizePathForDisplay(filePath)}. Preview the refresh again.`,
+            );
+          }
+        }
         await renameTemporaryFile(temporaryPath, filePath);
       } catch (error) {
         if (isFileSystemErrorCode(error, "EACCES") || isFileSystemErrorCode(error, "EPERM")) {
