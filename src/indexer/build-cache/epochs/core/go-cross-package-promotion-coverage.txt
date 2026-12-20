@@ -1,0 +1,1 @@
+Keep Go field reference coverage partial when a qualified embed exposes an unchecked promotion path.

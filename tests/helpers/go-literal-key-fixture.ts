@@ -10,6 +10,7 @@ import {
   type ProjectIndex,
 } from "../../src/index.js";
 import { clearMemoryCache, closeDiskCacheDatabase } from "../../src/indexer/build-cache.js";
+import { findUsageReferences } from "../../src/indexer/navigation.js";
 import {
   expectGoto,
   expectReferences,
@@ -33,6 +34,7 @@ const TYPE_ALIAS = "model/type-alias.go";
 const FORWARD_USE = "client/forwarded.go";
 const TAG_MODEL = "tags/types.go";
 const TAG_ALIASES = "tags/aliases.go";
+const TAG_PEER = "tags/peer.go";
 const TAG_CLIENT = "taguse/use.go";
 const TAG_DECOY = "tagdecoy/types.go";
 
@@ -115,6 +117,10 @@ export const GO_LITERAL_KEY_SOURCES = {
     "type Pass struct{}",
     "func (Pass) Visit() int { return 1 }",
     "type Diagnostic struct{ Where int }",
+    "type TaggedList []int",
+    "var Before TaggedList",
+    "type TaggedStruct struct{ Before int }",
+    "var BeforeStruct TaggedStruct",
     "",
   ].join("\n"),
   [TAG_ALIASES]: [
@@ -127,8 +133,15 @@ export const GO_LITERAL_KEY_SOURCES = {
     "  Pass = tagdecoy.Pass",
     "  Diagnostic = tagdecoy.Diagnostic",
     ")",
+    "var FromAlias *Analyzer",
+    "type TaggedList = []int",
+    "var After TaggedList",
+    "type TaggedStruct struct{ After int }",
+    "var AfterStruct TaggedStruct",
     "",
-  ].join("\n"),
+  ].join("\r\n"),
+  [TAG_PEER]:
+    "package tags\nvar Shared *Analyzer\nfunc Shadow[Analyzer any](value Analyzer) Analyzer { return value }\n",
   [TAG_DECOY]: [
     "package tagdecoy",
     "type Analyzer struct{ Mode int }",
@@ -144,6 +157,7 @@ export const GO_LITERAL_KEY_SOURCES = {
     "var A = tags.Analyzer{Mode: 1}",
     "func Use(p tags.Pass) int { return p.Visit() }",
     "var D = tags.Diagnostic{Where: 1}",
+    "var S tags.TaggedStruct",
     "",
   ].join("\n"),
 };
@@ -154,6 +168,43 @@ const at = (file: string, line: number, token = "Label", nth?: number): Place =>
   token,
   ...(nth ? { nth } : {}),
 });
+const nominalTagPair = {
+  nominal: at(TAG_MODEL, 10, "TaggedStruct"),
+  counterpart: at(TAG_ALIASES, 13, "TaggedStruct"),
+  nominalUses: [at(TAG_MODEL, 11, "TaggedStruct"), at(TAG_CLIENT, 6, "TaggedStruct")],
+  counterpartUses: [at(TAG_ALIASES, 14, "TaggedStruct")],
+  renameFromCounterpart: true,
+};
+const tagPairs = [
+  {
+    nominal: at(TAG_MODEL, 4, "Analyzer"),
+    counterpart: at(TAG_ALIASES, 6, "Analyzer"),
+    nominalUses: [at(TAG_CLIENT, 3, "Analyzer"), at(TAG_PEER, 2, "Analyzer")],
+    counterpartUses: [at(TAG_ALIASES, 10, "Analyzer")],
+  },
+  {
+    nominal: at(TAG_MODEL, 5, "Pass"),
+    counterpart: at(TAG_ALIASES, 7, "Pass"),
+    nominalUses: [at(TAG_MODEL, 6, "Pass"), at(TAG_CLIENT, 4, "Pass")],
+    counterpartUses: [],
+  },
+  {
+    nominal: at(TAG_MODEL, 7, "Diagnostic"),
+    counterpart: at(TAG_ALIASES, 8, "Diagnostic"),
+    nominalUses: [at(TAG_CLIENT, 5, "Diagnostic")],
+    counterpartUses: [],
+  },
+  {
+    nominal: at(TAG_MODEL, 8, "TaggedList"),
+    counterpart: at(TAG_ALIASES, 11, "TaggedList"),
+    nominalUses: [at(TAG_MODEL, 9, "TaggedList")],
+    counterpartUses: [at(TAG_ALIASES, 12, "TaggedList")],
+    // Direct collection aliases have indexed handles, unlike a forwarding alias such as Analyzer.
+    renameFromCounterpart: true,
+  },
+  nominalTagPair,
+] as const;
+
 const field = at(MODEL, 2);
 const end = at(MODEL, 2, "End");
 const decoy = at(MODEL, 3);
@@ -190,9 +241,6 @@ const known = [
   [at(SHADOW, 3), [at(SHADOW, 4), at(SHADOW, 6), at(SHADOW, 6, "Label", 2)]],
   [at(SHADOW, 8), [at(SHADOW, 9), at(SHADOW, 10)]],
   [at(MODEL, 13, "Diagnostics"), [at(CLIENT, 9, "Diagnostics")]],
-  [at(TAG_MODEL, 4, "Analyzer"), [at(TAG_CLIENT, 3, "Analyzer")], "partial"],
-  [at(TAG_MODEL, 5, "Pass"), [at(TAG_MODEL, 6, "Pass"), at(TAG_CLIENT, 4, "Pass")], "partial"],
-  [at(TAG_MODEL, 7, "Diagnostic"), [at(TAG_CLIENT, 5, "Diagnostic")], "partial"],
   [at(TAG_DECOY, 2, "Analyzer"), [at(TAG_DECOY, 6, "Analyzer"), at(TAG_ALIASES, 6, "Analyzer", 2)]],
   [
     at(MODEL, 2, "Diagnostic"),
@@ -222,21 +270,57 @@ export async function expectGoLiteralKeyGoto(fixture: Batch3Fixture, index: Proj
   for (const [definition, uses] of known) {
     for (const use of uses) await expectGoto(fixture, index, use, definition);
   }
+  for (const pair of tagPairs) {
+    for (const use of pair.nominalUses) {
+      const ambiguous = pair === nominalTagPair && use.file === TAG_CLIENT;
+      await expectGoto(fixture, index, use, ambiguous ? "not_found" : pair.nominal);
+    }
+    for (const use of pair.counterpartUses) await expectGoto(fixture, index, use, pair.counterpart);
+  }
 }
 
 export async function expectGoLiteralKeyReferences(fixture: Batch3Fixture, index: ProjectIndex): Promise<void> {
-  for (const [definition, uses, coverage = "complete"] of known) {
-    await expectReferences(fixture, index, definition, [definition, ...uses], coverage);
+  for (const [definition, uses] of known) {
+    await expectReferences(fixture, index, definition, [definition, ...uses], "complete");
   }
+  for (const { nominal, counterpart, nominalUses, counterpartUses } of tagPairs) {
+    const sites = [nominal, counterpart, ...nominalUses, ...counterpartUses];
+    await expectReferences(fixture, index, nominal, sites, "complete");
+    await expectReferences(fixture, index, counterpart, sites, "complete");
+  }
+  const { nominal, nominalUses, counterpartUses } = tagPairs[0];
+  const usages = await findUsageReferences(index, {
+    file: fixture.files[nominal.file]!,
+    ...placeOf(fixture.sources, nominal),
+  });
+  if (usages.status !== "ok") throw new Error("Expected uses of the build-tagged type");
+  expect(usages.referenceCoverage.state).toBe("complete");
+  expect(usages.references.map(({ file, range }) => siteOf(fixture.root, file, range)).sort()).toEqual(
+    [...nominalUses, ...counterpartUses]
+      .map((use) => {
+        const { line, column } = placeOf(fixture.sources, use);
+        return `${use.file}:${line}:${column}`;
+      })
+      .sort(),
+  );
 }
 
 export async function expectGoLiteralKeyRename(fixture: Batch3Fixture, index: ProjectIndex): Promise<void> {
   const { root } = fixture;
   const snapshot = await snapshotOf(root, index);
-  for (const [declaration, uses, coverage = "complete"] of known) {
+  const cases = [
+    ...known.map(([origin, uses]) => ({ origin, declarations: [origin], uses })),
+    ...tagPairs.flatMap((pair) => {
+      const { nominal, counterpart, nominalUses, counterpartUses } = pair;
+      const group = { declarations: [nominal, counterpart], uses: [...nominalUses, ...counterpartUses] };
+      const origins = "renameFromCounterpart" in pair ? [nominal, counterpart] : [nominal];
+      return origins.map((origin) => ({ origin, ...group }));
+    }),
+  ];
+  for (const { origin, declarations, uses } of cases) {
     const definition = await findReferences(index, {
-      file: fixture.files[declaration.file]!,
-      ...placeOf(fixture.sources, declaration),
+      file: fixture.files[origin.file]!,
+      ...placeOf(fixture.sources, origin),
     });
     expect(definition.status).toBe("ok");
     if (definition.status !== "ok") continue;
@@ -245,11 +329,11 @@ export async function expectGoLiteralKeyRename(fixture: Batch3Fixture, index: Pr
       handle: symbolId(definition.definition),
       newName: "Renamed",
     });
-    const sites = [declaration, ...uses].map((use) => {
+    const sites = [...declarations, ...uses].map((use) => {
       const { line, column } = placeOf(fixture.sources, use);
       return { site: `${use.file}:${line}:${column}`, text: use.token };
     });
-    expect(renamed.safe).toBe(coverage === "complete");
+    expect(renamed.safe).toBe(true);
     expect(
       renamed.edits.map((edit) => ({
         site: `${edit.file}:${edit.range.start.line}:${edit.range.start.column}`,
@@ -257,6 +341,15 @@ export async function expectGoLiteralKeyRename(fixture: Batch3Fixture, index: Pr
       })),
     ).toEqual(expect.arrayContaining(sites));
     expect(renamed.edits).toHaveLength(sites.length);
+    if (declarations.length > 1) {
+      const declarationSites = sites.slice(0, declarations.length).map(({ site }) => site);
+      expect(
+        renamed.edits
+          .filter(({ kind }) => kind === "definition")
+          .map((edit) => `${edit.file}:${edit.range.start.line}:${edit.range.start.column}`)
+          .sort(),
+      ).toEqual(declarationSites.sort());
+    }
   }
   const { line, column } = placeOf(fixture.sources, at(TAG_CLIENT, 4, "Visit"));
   expect(
@@ -415,6 +508,136 @@ export async function expectGoLiteralKeyCacheTransitions(cache: "memory" | "disk
       await check(undefined);
       await writeFile(file, original);
       await check(field);
+    } finally {
+      closeDiskCacheDatabase(root, options);
+      clearMemoryCache();
+    }
+  });
+}
+
+const tagSources = {
+  "go.mod": GO_LITERAL_KEY_SOURCES["go.mod"],
+  [TAG_MODEL]: GO_LITERAL_KEY_SOURCES[TAG_MODEL],
+  [TAG_ALIASES]: GO_LITERAL_KEY_SOURCES[TAG_ALIASES],
+  [TAG_PEER]: GO_LITERAL_KEY_SOURCES[TAG_PEER],
+  [TAG_DECOY]: GO_LITERAL_KEY_SOURCES[TAG_DECOY],
+  [TAG_CLIENT]: GO_LITERAL_KEY_SOURCES[TAG_CLIENT],
+};
+
+export async function expectUnprovenGoBuildTagCounterparts(): Promise<void> {
+  const { [TAG_MODEL]: modelSource, ...sources } = tagSources;
+  const { counterpart, nominalUses, counterpartUses } = tagPairs[0];
+  for (const [file, constraint] of [
+    [TAG_MODEL, "//go:build !go1.28 && windows"],
+    [TAG_MODEL, "//go:build !go1.28 || !go1.28"],
+    [TAG_MODEL, "//go:build (!go1.28)"],
+    [TAG_MODEL, "//go:build !!go1.28"],
+    ["tags/types_windows.go", ""],
+    [TAG_MODEL, ""],
+    [TAG_MODEL, "//go:build !go1.28\n// +build !go1.28"],
+    [TAG_MODEL, "//go:build !go1.28\n//go:build windows"],
+    [TAG_MODEL, "//go:build go1.28"],
+  ] as const) {
+    const contents = { ...sources, [file]: modelSource.replace("//go:build !go1.28", constraint) };
+    await withBatch3Fixture("cg-go-tag-unproven-", contents, async (fixture) => {
+      const { root } = fixture;
+      const index = await buildProjectIndex(root, { cache: "off", threads: 1, logLevel: "silent" });
+      const snapshot = await snapshotOf(root, index);
+      for (const [declaration, uses] of [
+        [{ file, token: "Analyzer" }, nominalUses],
+        [counterpart, counterpartUses],
+      ] as const) {
+        await expectReferences(fixture, index, declaration, [declaration, ...uses], "partial");
+        if (declaration === counterpart) continue;
+        const refs = await findReferences(index, {
+          file: fixture.files[declaration.file]!,
+          ...placeOf(contents, declaration),
+        });
+        if (refs.status !== "ok") throw new Error("Expected a type declaration");
+        const preview = await previewRenameInSnapshot(snapshot, {
+          root,
+          handle: symbolId(refs.definition),
+          newName: "Validator",
+        });
+        expect(preview.safe, constraint || file).toBe(false);
+        expect(
+          preview.edits.map((edit) => `${edit.file}:${edit.range.start.line}:${edit.range.start.column}`).sort(),
+        ).toEqual(
+          [declaration, ...uses]
+            .map((site) => {
+              const { line, column } = placeOf(contents, site);
+              return `${site.file}:${line}:${column}`;
+            })
+            .sort(),
+        );
+      }
+      for (const declarationFile of [file, nominalTagPair.counterpart.file]) {
+        const refs = await findReferences(index, {
+          file: fixture.files[declarationFile]!,
+          ...placeOf(contents, { file: declarationFile, token: "TaggedStruct" }),
+        });
+        if (refs.status !== "ok") throw new Error("Expected the nominal build variant");
+        expect(refs.referenceCoverage.state, constraint || file).toBe("partial");
+        const preview = await previewRenameInSnapshot(snapshot, {
+          root,
+          handle: symbolId(refs.definition),
+          newName: "Validator",
+        });
+        expect(preview.safe, constraint || file).toBe(false);
+        expect(preview.edits.filter(({ kind }) => kind === "definition").map((edit) => edit.file)).toEqual([
+          declarationFile,
+        ]);
+      }
+    });
+  }
+}
+
+export async function expectGoBuildTagCacheTransitions(cache: "memory" | "disk"): Promise<void> {
+  await withBatch3Fixture("cg-go-build-tag-warm-", tagSources, async ({ root, files }) => {
+    const options = { cache, threads: 1, logLevel: "silent" } as const;
+    const nominals: Site[] = [
+      { file: TAG_MODEL, line: 8, token: "TaggedList" },
+      { file: TAG_MODEL, line: 10, token: "TaggedStruct" },
+    ];
+    const counterparts: Site[] = [
+      { file: TAG_ALIASES, line: 11, token: "TaggedList" },
+      { file: TAG_ALIASES, line: 13, token: "TaggedStruct" },
+    ];
+    const file = files[TAG_ALIASES]!;
+    const original = tagSources[TAG_ALIASES];
+    const check = async (state: "complete" | "partial", hasCounterparts = true) => {
+      const declarations = hasCounterparts ? [...nominals, ...counterparts] : nominals;
+      const collect = async (index: ProjectIndex) =>
+        probeAnswers(root, await snapshotOf(root, index), {
+          uses: [],
+          declarations,
+          rename: true,
+          newName: "Validator",
+          detail: true,
+        });
+      const warm = await collect(await buildProjectIndexIncremental(root, options));
+      const cold = await collect(await buildProjectIndex(root, { ...options, cache: "off" }));
+      expect(warm).toEqual(cold);
+      if (cache === "disk") {
+        closeDiskCacheDatabase(root, options);
+        expect(await collect(await buildProjectIndex(root, options))).toEqual(cold);
+      }
+      expect(warm.references).toMatchObject(declarations.map(() => ({ coverage: state })));
+      const safe = state === "complete";
+      expect(warm.renames).toMatchObject(declarations.map(() => ({ safe })));
+    };
+    try {
+      await check("complete");
+      await writeFile(file, original.replace("go1.28", "go1.29"));
+      await check("partial");
+      await rename(file, `${file}.moved`);
+      await check("complete", false);
+      await rename(`${file}.moved`, file);
+      await check("partial");
+      await rm(file);
+      await check("complete", false);
+      await writeFile(file, original);
+      await check("complete");
     } finally {
       closeDiskCacheDatabase(root, options);
       clearMemoryCache();

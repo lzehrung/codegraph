@@ -1,0 +1,1 @@
+Accept exact Go build tags with CRLF and prove a rename group for two nominal types.

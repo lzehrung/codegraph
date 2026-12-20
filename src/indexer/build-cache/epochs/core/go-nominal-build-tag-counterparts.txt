@@ -1,0 +1,1 @@
+Group opposite-tag nominal Go declarations and keep unproven build variants unsafe to rename.

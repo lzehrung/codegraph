@@ -1,0 +1,1 @@
+Defer qualified Go embedding checks until after the ordinary field reference scan.
