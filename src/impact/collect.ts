@@ -121,7 +121,7 @@ export async function collectImpactAnalysis(
   index: ProjectIndex,
   options: ImpactOptions,
 ): Promise<CollectedImpactAnalysis> {
-  const diff = await getDiff(options);
+  const diff = await getDiff(options, projectRoot);
   const { ignoreGlobs = [] } = options;
   const isIgnored = createImpactIgnoreMatcher(projectRoot, ignoreGlobs);
   const normalizedDiff = normalizeImpactDiffFiles(projectRoot, diff.files, isIgnored);

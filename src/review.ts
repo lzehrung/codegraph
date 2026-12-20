@@ -1,4 +1,4 @@
-import { checkMarkdownLinksInFiles } from "./document-links/check.js";
+import { checkMarkdownLinksInIndex } from "./document-links/check.js";
 import { performance } from "node:perf_hooks";
 import {
   findDuplicateContextsWithPreparedAnalysis,
@@ -351,7 +351,7 @@ export async function buildReviewReport(
   });
 
   const projectFiles = index.projectFiles ?? (await discoverProjectFiles(projectRoot));
-  const markdownLinks = await checkMarkdownLinksInFiles(projectRoot, index.byFile.keys());
+  const markdownLinks = await checkMarkdownLinksInIndex(projectRoot, index);
   const sqlContext = await collectReviewSqlContext({ projectRoot, index, changedFileList });
   const report = assembleReviewReport({
     appliedOptions,

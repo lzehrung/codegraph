@@ -262,7 +262,7 @@ export async function* analyzeImpactStreaming(
       total: 4,
     };
 
-    const diff = await getDiff(impactOptions);
+    const diff = await getDiff(impactOptions, projectRoot);
     const { ignoreGlobs = [] } = impactOptions;
     const isIgnored = createImpactIgnoreMatcher(projectRoot, ignoreGlobs);
     const normalizedDiff = normalizeImpactDiffFiles(projectRoot, diff.files, isIgnored);

@@ -1,6 +1,7 @@
 import fsp from "node:fs/promises";
 import path from "node:path";
 import { extractMarkdownLinkOccurrences, type MarkdownLinkOccurrence } from "./markdown.js";
+import type { ProjectIndex } from "../indexer/types.js";
 import { supportForFileWithoutHeaderSample } from "../languages.js";
 import {
   directoryListingPath,
@@ -61,6 +62,20 @@ export async function checkMarkdownLinks(
 ): Promise<MarkdownLinkCheckResult> {
   const root = path.resolve(projectRoot);
   return await checkMarkdownLinksInFiles(root, await listProjectFiles(root, undefined, discovery));
+}
+
+/**
+ * Checks the Markdown files of an index. It reads the file of each module: the keys of `byFile` are file identity
+ * keys, lowercased on a case-insensitive volume, and would put lowercased directory names in the findings.
+ */
+export async function checkMarkdownLinksInIndex(
+  projectRoot: string,
+  index: Pick<ProjectIndex, "byFile">,
+): Promise<MarkdownLinkCheckResult> {
+  return await checkMarkdownLinksInFiles(
+    projectRoot,
+    Array.from(index.byFile.values(), (module) => module.file),
+  );
 }
 
 export async function checkMarkdownLinksInFiles(

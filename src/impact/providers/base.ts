@@ -16,8 +16,15 @@ export interface DiffProvider {
   getDiff(opts: DiffProviderOptions): Promise<Diff>;
 }
 
-export async function getDiff(opts: DiffProviderOptions): Promise<Diff> {
+/**
+ * The diff that `opts` selects. A `git` diff runs in `opts.cwd`, then in `projectRoot` when the caller knows the
+ * project, and only otherwise in the working directory of the process.
+ */
+export async function getDiff(opts: DiffProviderOptions, projectRoot?: string): Promise<Diff> {
   const provider = createProvider(opts.provider);
+  if (opts.provider === "git" && projectRoot) {
+    return await provider.getDiff({ ...opts, cwd: opts.cwd || projectRoot });
+  }
   return await provider.getDiff(opts);
 }
 

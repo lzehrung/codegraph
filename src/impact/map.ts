@@ -37,6 +37,11 @@ export function changedSymbolToDef(symbol: ChangedSymbol): SymbolDef {
   };
 }
 
+/** `functionScoped: true` for a local or parameter and nothing for any other declaration, as on `SymbolDef`. */
+function functionScopedFact(symbolDef: SymbolDef): Pick<ChangedSymbol, "functionScoped"> {
+  return symbolDef.functionScoped ? { functionScoped: true } : {};
+}
+
 export async function locateChangedSymbols(
   index: ProjectIndex,
   file: FileId,
@@ -163,6 +168,7 @@ export async function locateChangedSymbolsWithLines(
       name: entry.symbolDef.localName,
       kind: entry.symbolDef.kind,
       exported: isProjectSymbolExported(index, file, entry.symbolDef),
+      ...functionScopedFact(entry.symbolDef),
       range: entry.symbolDef.range,
       typeOnly: entry.typeOnly,
       changedLines: [...entry.lines].sort((a, b) => a - b),
