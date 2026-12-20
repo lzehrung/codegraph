@@ -9,6 +9,50 @@ GitHub Releases remain the certified publish record. This file summarizes every 
 
 ## [Unreleased]
 
+## [3.9.0] - 2026-12-20
+
+### Changed
+
+- Agent sessions and MCP servers use less memory after a build. They retain the same syntax views without the extraction captures that indexing has already used.
+
+### Fixed
+
+- Keep warm and cold index builds consistent when an import resolves through a file symlink that discovery without Git does not list, or when a Git-tracked file becomes a directory link.
+- Fix warm builds and updates answering from a stale Rust crate graph after a same-size edit inside a Cargo manifest larger than 8 KiB. The resolver fingerprint hashed only the first and last 4 KiB of each `Cargo.toml`, so a same-length change in between (a renamed path dependency or a retargeted `[lib].path`, with the modification time restored) left importers bound to the old crate until another input changed. Each `Cargo.toml` is now hashed in full, so every warm build matches a cold build; a project whose manifests are all under 4 KiB sees no change.
+- Fix an importer that stayed unresolved after a mapped path, such as `known.custom` under a `languages.extensions` mapping, pointed at a directory and then back at a file or a regular file again. Git lists a link to a directory as one file, so discovery kept it in the index as an empty module and the update that followed never checked the importers of an unresolved specifier; every warm update, session and reopened disk cache then disagreed with a cold build until the importer changed. A link to a directory is no longer listed as a source file by full builds or updates, so it leaves and rejoins the listing like any other removed or added path, and full builds with a module cache no longer keep an import bound to it.
+- Go interface method declarations no longer appear as references to concrete methods with the same name. Go-to-definition, references, and the detailed call graph identify the interface declaration when the receiver's type is known. A receiver stays unresolved when multiple build-tag variants declare its package type. Rename previews warn when a method may be required for implicit interface satisfaction or a struct field may be named by an unresolved literal key.
+- Go-to-definition, references, and rename previews now include directly declared fields and embedded type names in keyed Go literals, including one level of elision when a collection proves the struct type. Direct collection aliases such as `type Rows = []Row` are included in symbol lookup and detailed graphs. Unproven field owners and competing same-package type aliases keep rename previews unsafe. The detailed graph no longer reports a promoted Go method call when a skipped file in the receiver's package could hide it.
+- Fix `findReferences`, `goToDefinition` and rename preview throwing on Go code when a file of the same package exceeds the syntax tree node or depth limit (for example a generated `manifest.go`). That file is now skipped when looking up methods and embedded members, the other files of the package keep their answers, and references report `partial` coverage with `parser_degraded` and the skipped file in `affectedFiles`. A method or field that Go promotes from an embedded type is not returned while the skipped file could hide it with a method of the outer type. A local variable inside a method body is no longer taken for a method of its receiver type.
+- Go field references now stay partial, and rename previews unsafe, when a package-qualified embed can expose unchecked promoted selectors or literal keys. Same-named Go package types and aliases can be renamed together when opposite single build tags prove they are alternatives, including files with CRLF line endings.
+- Keep unresolved Go package qualifiers and selectors from pointing at same-named declarations in the current package. Include proven Go result types in references and rename previews without confusing them with same-named parameters or fields. Function-type parameter declarations and bare identifiers no longer resolve to same-named struct fields.
+- Keep `codegraph mcp serve` connected when its root cannot be safely scoped. Stdio and HTTP clients can initialize and list tools, and each tool call explains how to select or explicitly allow a root without starting analysis.
+- A nested Python function no longer points to a same-named import or module declaration when an enclosing conditional `def` binds the name. References report partial coverage and rename previews are unsafe when the closure's target cannot be proven.
+- Python assignments, unpacking, `with` and `except` aliases, walrus targets, and `del` now stay on the variable named by `global` or `nonlocal`, so go-to-definition and rename previews do not split it into two variables. If a `global` write is the only way a variable is initialized, its first binding in source order serves as the declaration within that module.
+- Resolve Python closure calls to a later sibling function, including mutually recursive functions. Include the forward calls in reference results and rename previews, and report partial coverage when competing bindings make the target uncertain.
+- Python closure reads no longer jump to a nested function definition when an assignment also binds that name in the enclosing function. Eager reads after the assignment use the local variable when the write is proven, and the wrapper input still reads the original definition. References to either declaration are partial and rename previews are unsafe; the decorator form still has a single binding.
+- Fix a saved detailed symbol graph and query index being reused after a manifest edit that keeps every file's size and modification time, for example a Cargo `[lib].path` or path-dependency change that is later restored. The project snapshot identity now includes the resolver fingerprint, so a graph saved under one resolution no longer matches the same bytes under another and a fresh-process session load rebuilds it. A session that already holds an index still compares file sizes and modification times only, so it does not notice such an edit until another file changes or `--cache-strict` is used.
+
+### Documentation
+
+- Document why a cached import can stay unresolved when a Git-ignored file or file symlink appears, even though an uncached build resolves the import.
+
+### Internal
+
+- The local affected-test selection runs the edge corpus for shared indexing, graph, resolution and native changes, because those changes can move another language's corpus markers.
+- Run only affected Vitest suites in `npm run check:pr` unless a shared test input needs a full run. Use `npm run test:affected -- --dry-run` to see why each suite was selected. CI retains full test coverage.
+- Keep the affected-test selector focused on direct imports and explicit consumer suites, reuse freshly generated artifacts in the maintainer merge gate, and reduce Git-heavy regression test setup.
+- Make waiters for the heavy lock take it in arrival order through ticket files next to the lock, so a short job queued early is no longer starved by newer jobs that happen to poll first, and list the queue in `--who-holds`.
+- Add `npm run heavy -- <command>` to run any heavy local job under the same lock as `npm run merge:pr`, and report a lock file without a Codegraph holder record (such as one left by `flock`) instead of failing to parse it.
+- Have `npm run heavy` record the command it starts, and let a waiter or `--clear-stale` take over a heavy lock automatically when its runner and that command are provably gone on this host, so cancelling a job no longer leaves a stale holder to clear by hand.
+- Replay missing snapshot declarations by position on both builds and judge retargeted uses without comparing reference sets across declarations.
+- Classify Python `goToDefinition` changes by the stores that can reach a function-local read. Report ambiguous targets as unclear and withheld multi-store targets as conservative losses.
+- Add `--clear-stale` to `npm run heavy` and `npm run merge:pr`, which removes a stale heavy lock and its holder record only when the holder ran on this host, its PID is dead and no live process has its command line, and give the slowest Git-tracked graph-delta mutation oracle tests a loaded-runner timeout.
+- Add a portable maintainer command that gates a rebased pull request, waits for CI on the exact pushed head, and prevents merges during an active release workflow.
+- The maintainer merge command also takes main's copy for rebase conflicts in the call-form coverage doc and graph snapshots, which it regenerates, instead of stopping for manual resolution. Answer snapshot conflicts still stop.
+- Limit the pre-merge review lock to fresh snapshots, answer ledgers, and paired timings. Reuse matching review evidence, and skip timing when neither the work counts nor core hot paths change.
+- Use answer ledgers and snapshot diffs for pre-merge reviews. Limit probes on extra corpora and keep partial findings when a review lane runs out of time. Run performance checks when source, package, or benchmark files change.
+- `codegraph-pre-merge` review lanes may create a symlink or junction for a link fixture inside their own scratch directory, pointing only inside that directory, and remove each link before deleting its directory. Links to checkouts, `node_modules`, the baseline or corpora stay forbidden.
+
 ## [3.8.0] - 2026-12-18
 
 ### Fixed
@@ -1230,7 +1274,8 @@ GitHub Releases remain the certified publish record. This file summarizes every 
 
 See the [GitHub Releases](https://github.com/lzehrung/codegraph/releases) page for certified package versions, native package counterparts, checksums, and standalone preview assets.
 
-[Unreleased]: https://github.com/lzehrung/codegraph/compare/v3.8.0...HEAD
+[Unreleased]: https://github.com/lzehrung/codegraph/compare/v3.9.0...HEAD
+[3.9.0]: https://github.com/lzehrung/codegraph/releases/tag/v3.9.0
 [3.8.0]: https://github.com/lzehrung/codegraph/releases/tag/v3.8.0
 [3.7.0]: https://github.com/lzehrung/codegraph/releases/tag/v3.7.0
 [3.6.1]: https://github.com/lzehrung/codegraph/releases/tag/v3.6.1
