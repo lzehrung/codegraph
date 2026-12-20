@@ -76,6 +76,13 @@ a record without a command (an older runner, or `merge:pr`), a failed process lo
 `npm run heavy` therefore no longer needs a manual `--clear-stale`. `--clear-stale` removes a stale lock without a recorded command
 only when no live process has the holder's command line.
 
+Waiters take the lock in arrival order. Each writes a ticket (a holder record) into `<lock>.queue/` and may take the
+lock only while no live ticket sorts before its own, so a job that polls less often is no longer overtaken by newer ones.
+A ticket is dropped when its waiter is provably gone (same host and PID dead, or the PID belongs to a process started
+after the ticket was written); a ticket from another host, or one that cannot be checked, keeps blocking and is
+printed. A ticket is removed when its waiter acquires the lock, times out or is interrupted. `--who-holds` lists the
+queue in order after the holder.
+
 ## Inline language checks
 
 `npm run language-checks:check` runs before tests in both local gates and in CI. It compares
