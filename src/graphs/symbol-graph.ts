@@ -47,6 +47,8 @@ export type SymbolNode = {
   memberArity?: number;
   /** The detailed pass proved this binding holds a function (e.g. `const f = () => 1`). */
   callable?: true;
+  /** Alternate declarations of one callable name; each keeps its own body and outgoing edges. */
+  callableAlternatives?: Readonly<{ representative: string; alternate: string }>;
 };
 
 export type SymbolEdge = {

@@ -272,9 +272,8 @@ function sameResolvedExport(index: ProjectIndex, left: ResolvedExport, right: Re
  * name top-level declarations of their package, namespace, or module without an import;
  * candidates come from the same proven unit relation used for reference-candidate discovery
  * (`getCompilationUnitPeers`), never from a project-wide name scan. A name matching more than
- * one unit declaration is ambiguous and stays unresolved, except proven-equivalent C# `partial`
- * type parts, which collapse to one representative before uniqueness is judged. Members are
- * excluded because they resolve through receiver/owner identity rather than as bare unit names.
+ * one unit declaration is ambiguous and stays unresolved unless the language proves the matches are
+ * equivalent. Members are excluded because they resolve by receiver/owner identity, not as bare unit names.
  */
 function resolveImplicitUnitExport(
   index: ProjectIndex,
@@ -322,6 +321,10 @@ function resolveImplicitUnitExport(
     }
   }
   const unique = namespaceLookup?.coalesce(index, matches) ?? matches;
+  if (unique.length > 1) {
+    const selected = imports.selectUnitExport?.(index, unique, peers.files, peers.complete);
+    if (selected) return selected;
+  }
   // A Go import picks a representative file for a package, not a build-tag variant of the type.
   if (imports.rejectAmbiguousUnitTypes && unique.length > 1 && unique.some(declaresMemberKind)) return "ambiguous";
   return unique.length === 1 ? (unique[0] ?? null) : null;

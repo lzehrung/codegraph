@@ -76,6 +76,7 @@ describe("detailed symbol graph sidecar", () => {
     const project = await indexedProject({ "a.ts": "export const a = 1;\n", "b.ts": "export const b = 2;\n" });
     const a = project.file("a.ts");
     const b = project.file("b.ts");
+    const callableAlternatives = { representative: `${a}::paired::1`, alternate: `${b}::paired::2` };
     const nodes: SymbolNode[] = [
       {
         id: `${a}::alpha::0`,
@@ -111,6 +112,8 @@ describe("detailed symbol graph sidecar", () => {
       { name: "kappa", id: `${b}::kappa::3`, file: b, kind: "table" },
       // Text that UTF-8 cannot hold: a lone surrogate.
       { id: `${b}::lone\ud800::5`, file: b, name: "lone\ud800", kind: "module", docstring: "lone \udc00 surrogate" },
+      { id: callableAlternatives.alternate, file: b, name: "paired", callableAlternatives, kind: "function" },
+      { id: callableAlternatives.representative, file: a, name: "paired", kind: "function", callableAlternatives },
     ];
     const id = (name: string): string => nodes.find((node) => node.name === name)!.id;
     const edges: SymbolEdge[] = [

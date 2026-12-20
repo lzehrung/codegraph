@@ -1738,6 +1738,7 @@ function isModuleIndex(value: unknown): value is ModuleIndex {
     moduleIndex.exports.every(isExportEntry) &&
     (moduleIndex.csharpNamespaceFacts === undefined || isCsharpNamespaceFacts(moduleIndex.csharpNamespaceFacts)) &&
     (moduleIndex.jvmFacts === undefined || isJvmFileFacts(moduleIndex.jvmFacts)) &&
+    (moduleIndex.goBuildTag === undefined || typeof moduleIndex.goBuildTag === "string") &&
     isOptionalInheritedMethodFacts(moduleIndex.inheritedMethodOwners) &&
     (moduleIndex.phpDeclarationNames === undefined ||
       (Array.isArray(moduleIndex.phpDeclarationNames) &&

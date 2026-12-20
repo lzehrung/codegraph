@@ -684,13 +684,16 @@ export type MemberLookupPolicy = {
     | undefined;
   /** An unproven reference family can only make the definition's own reference coverage partial. */
   referenceFamilyUnproven?(definitionNameNode: SyntaxNodeLike): boolean;
-  /** An alternate declaration of the same name whose uses and rename edits belong to this declaration. */
+  /** An alternate declaration that shares this name, or an unproven declaration that prevents complete coverage. */
   referenceDeclarationCounterpart?(
     index: ProjectIndex,
     definition: SymbolDef,
     definitionName: SyntaxNodeLike,
     context: ParsedFileContext,
-  ): Promise<SymbolDef | undefined> | undefined;
+  ):
+    | Promise<{ definition?: SymbolDef; unprovenFile?: FileId } | undefined>
+    | { definition?: SymbolDef; unprovenFile?: FileId }
+    | undefined;
   /** A same-spelled declaration might need a rename edit but is not a proven reference. */
   unprovenDeclarationCounterpart?(
     index: ProjectIndex,
@@ -699,6 +702,12 @@ export type MemberLookupPolicy = {
     definition: SymbolDef,
     definitionName: SyntaxNodeLike,
   ): boolean;
+  /** Callables that are alternatives for one name; the first is the representative in call edges. */
+  callableDeclarationPairs?(
+    index: ProjectIndex,
+    module: ModuleIndex,
+    support: LanguageSupport,
+  ): Iterable<readonly [representative: SymbolDef, alternate: SymbolDef]> | undefined;
   /** Apply receiver exclusions before retaining an unresolved member reference marked by this policy. */
   unprovenMembersRespectReceiverProof?: boolean;
   /** Whether an unplaced use can name the target, with positioned lexical proof available on demand. */

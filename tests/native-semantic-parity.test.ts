@@ -40,6 +40,7 @@ import {
   expectGoBuildTagCacheTransitions,
   expectGoLiteralKeyCacheTransitions,
 } from "./helpers/go-literal-key-fixture.js";
+import { expectGoBuildTagCallableCacheTransitions } from "./helpers/go-build-tag-callable-fixture.js";
 import { expectGoCrossPackagePromotionCacheTransitions } from "./helpers/go-cross-package-promotion-fixture.js";
 import {
   GO_INTERFACE_METHOD_SOURCES,
@@ -1207,6 +1208,10 @@ nativeDescribe("native semantic coverage", () => {
 
   it.each(["memory", "disk"] as const)("proves Go build-tag counterparts across %s cache edits", async (cache) => {
     await expectGoBuildTagCacheTransitions(cache);
+  });
+
+  it.each(["memory", "disk"] as const)("tracks Go callable alternatives across %s cache edits", async (cache) => {
+    await expectGoBuildTagCallableCacheTransitions(cache);
   });
 
   it("keeps Rust namespace collisions consistent through native consumers and disk reloads", async () => {

@@ -554,6 +554,41 @@ nativeDescribe("type hierarchy language parity", () => {
     }
   });
 
+  it("does not treat Go build-tag method alternatives as competing implementations", async () => {
+    const root = await mkTmpDir("cg-hierarchy-go-tagged-methods-");
+    roots.push(root);
+    await Promise.all([
+      fs.writeFile(path.join(root, "a.go"), "//go:build fast\n\npackage pick\nfunc (*T) Run() int { return 1 }\n"),
+      fs.writeFile(path.join(root, "b.go"), "//go:build !fast\n\npackage pick\nfunc (*T) Run() int { return 2 }\n"),
+      fs.writeFile(
+        path.join(root, "t.go"),
+        "package pick\ntype Runner interface{ Run() int }\ntype T struct{ Runner }\n",
+      ),
+    ]);
+    const implementations = async () => {
+      const index = await buildProjectIndex(root, { cache: "off", threads: 1 });
+      const graph = await buildSymbolGraphDetailed(index);
+      return ["a.go", "b.go"].map((file) => {
+        const target = [...graph.nodes.values()].find(
+          (node) => node.name === "Run" && path.basename(node.file) === file,
+        );
+        if (!target) throw new Error(`expected the Run method in ${file}`);
+        return findImplementations(index, graph, target.id);
+      });
+    };
+
+    expect(await implementations()).toMatchObject([
+      { status: "ok", implementations: [] },
+      { status: "ok", implementations: [] },
+    ]);
+
+    await fs.writeFile(path.join(root, "c.go"), "package pick\nfunc (*T) Run() int { return 3 }\n");
+    expect(await implementations()).toMatchObject([
+      { status: "unsupported_target", reason: expect.stringContaining("ambiguous") },
+      { status: "unsupported_target", reason: expect.stringContaining("ambiguous") },
+    ]);
+  });
+
   it("classifies imported Swift extension protocol conformance without inheriting a decoy", async () => {
     const root = await mkTmpDir("cg-hierarchy-swift-extension-");
     roots.push(root);

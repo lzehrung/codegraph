@@ -1,0 +1,1 @@
+Go language policies extract build tags and resolve exact callable alternatives for lookup, references, and calls.

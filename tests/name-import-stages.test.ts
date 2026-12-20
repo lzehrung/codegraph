@@ -15,7 +15,7 @@ describe("named/import stages", () => {
     const specialized = ["c", "cpp", "csharp", "kotlin", "python"].map(namedImportStageFor);
     expect(new Set(specialized).size).toBe(specialized.length);
     expect(specialized).not.toContain(genericNamedImportStage);
-    for (const languageId of ["ts", "tsx", "js", "java", "rust", "go", "ruby", "php", "swift", "zig", "unknown"]) {
+    for (const languageId of ["ts", "tsx", "js", "java", "rust", "ruby", "php", "swift", "zig", "unknown"]) {
       expect(namedImportStageFor(languageId), languageId).toBe(genericNamedImportStage);
     }
   });

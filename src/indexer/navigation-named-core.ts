@@ -193,7 +193,7 @@ export function namedImportStage(rules: NamedImportRules): NamedImportStage {
     // `use` and a same-named local item are a compile error, so the order changes nothing there.
     const deferCompilationUnitPeers = precedence === "explicit-beats-star";
     if (!skipsExportLookup) {
-      if (directExport) {
+      if (directExport && (rules.directExportIsVisible?.(directExport, callSite?.node) ?? true)) {
         hit = { kind: "resolved", def: directExport };
       } else if (!deferCompilationUnitPeers) {
         hit = resolveExport(index, file, name, {

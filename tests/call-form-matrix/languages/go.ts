@@ -4,6 +4,7 @@
  */
 import type { CallFormOmission, MatrixCell } from "../types.js";
 import { typeParameterReceiverCell } from "../../helpers/type-parameter-receiver-fixture.js";
+import { GO_BUILD_TAG_CALLABLE_SOURCES } from "../../helpers/go-build-tag-callable-fixture.js";
 
 export const goOmissions: readonly CallFormOmission[] = [
   {
@@ -54,6 +55,17 @@ export const goCells: MatrixCell[] = [
     edge: { label: "calls", fromFile: "calc.go", fromName: "sumPair" },
   },
   {
+    id: "go/build-tagged-bare-call",
+    language: "go",
+    callForm: "bare-call",
+    files: GO_BUILD_TAG_CALLABLE_SOURCES,
+    use: { file: "binding/use.go", line: 5, token: "Validate" },
+    expected: { file: "binding/binding.go", line: 7, token: "Validate" },
+    decoy: { file: "outside/outside.go", line: 3, token: "Validate" },
+    decoyKind: "callable",
+    edge: { label: "calls", fromFile: "binding/use.go", fromName: "Run" },
+  },
+  {
     id: "go/qualified-call",
     language: "go",
     callForm: "qualified-call",
@@ -100,6 +112,17 @@ export const goCells: MatrixCell[] = [
       },
       expected: { file: "calc/implementation.go", line: 3, token: "Add" },
     },
+  },
+  {
+    id: "go/build-tagged-qualified-call",
+    language: "go",
+    callForm: "qualified-call",
+    files: GO_BUILD_TAG_CALLABLE_SOURCES,
+    use: { file: "binding/external_test.go", line: 4, token: "Validate", occurrence: 2 },
+    expected: { file: "binding/binding.go", line: 7, token: "Validate" },
+    decoy: { file: "outside/outside.go", line: 3, token: "Validate" },
+    decoyKind: "callable",
+    edge: { label: "calls", fromFile: "binding/external_test.go", fromName: "RunTest" },
   },
   {
     id: "go/external-qualified-construction",
@@ -189,6 +212,17 @@ export const goCells: MatrixCell[] = [
     decoy: { file: "widget2.go", line: 5, token: "Run" },
     decoyKind: "callable",
     edge: { label: "calls", fromFile: "use.go", fromName: "callWithLocal" },
+  },
+  {
+    id: "go/build-tagged-typed-receiver",
+    language: "go",
+    callForm: "typed-local-receiver",
+    files: GO_BUILD_TAG_CALLABLE_SOURCES,
+    use: { file: "binding/use.go", line: 5, token: "Check" },
+    expected: { file: "binding/binding.go", line: 8, token: "Check" },
+    decoy: { file: "binding/use.go", line: 4, token: "Check" },
+    decoyKind: "callable",
+    edge: { label: "calls", fromFile: "binding/use.go", fromName: "Run" },
   },
   {
     id: "go/inherited-member",

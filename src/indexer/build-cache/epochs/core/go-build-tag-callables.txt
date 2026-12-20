@@ -1,0 +1,1 @@
+Go modules persist their exact leading build tag and concrete receiver names; callable lookup groups proven alternatives.

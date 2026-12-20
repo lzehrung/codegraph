@@ -421,10 +421,14 @@ async function buildDetailedGraph(
   // table needs that table before the synchronous walks below read it.
   const memberPoliciesByFile = new Map<string, MemberLookupPolicy>();
   let hasPhpModules = false;
+  let callableDeclarationPairs: Array<readonly [SymbolDef, SymbolDef]> | undefined;
   for (const moduleEntry of index.byFile.values()) {
-    const memberPolicy = memberLookupPolicyFor(supportForIndexedFile(moduleEntry.file)?.id ?? "");
+    const support = supportForIndexedFile(moduleEntry.file);
+    const memberPolicy = memberLookupPolicyFor(support?.id ?? "");
     memberPoliciesByFile.set(fileIdentityKey(moduleEntry.file), memberPolicy);
     if (memberPolicy.namespaceClassNames) hasPhpModules = true;
+    const pairs = support && memberPolicy.callableDeclarationPairs?.(index, moduleEntry, support);
+    if (pairs) for (const pair of pairs) (callableDeclarationPairs ??= []).push(pair);
   }
   if (hasPhpModules) await ensurePhpNamespaceSymbolIndex(index);
   debug?.enterStage("base");
@@ -602,6 +606,18 @@ async function buildDetailedGraph(
       if (!unit) continue;
       assembly.replay(unit);
       hooks?.replayed.push(unit);
+    }
+  }
+  if (callableDeclarationPairs) {
+    for (const [first, second] of callableDeclarationPairs) {
+      const representative = defNodeId(first);
+      const alternate = defNodeId(second);
+      const left = nodes.get(representative);
+      const right = nodes.get(alternate);
+      if (!left || !right) continue;
+      const alternatives = { representative, alternate };
+      left.callableAlternatives = alternatives;
+      right.callableAlternatives = alternatives;
     }
   }
   const {

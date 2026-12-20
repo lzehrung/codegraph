@@ -29,6 +29,12 @@ import {
   expectUnprovenGoLiteralKeys,
 } from "./helpers/go-literal-key-fixture.js";
 import {
+  GO_BUILD_TAG_CALLABLE_SOURCES,
+  expectGoBuildTagCallableReferences,
+  expectGoPairedMethodWithUnprovenUse,
+  expectUnprovenGoCallableCounterparts,
+} from "./helpers/go-build-tag-callable-fixture.js";
+import {
   GO_CROSS_PACKAGE_PROMOTION_SOURCES,
   expectGoCrossPackagePromotionReferences,
   expectGoFieldSkipsOwnerOnlyImporters,
@@ -4229,6 +4235,20 @@ describe("Find References", () => {
 
     it("keeps Go counterparts unsafe when their build constraints do not prove an exact pair", async () => {
       await expectUnprovenGoBuildTagCounterparts();
+    });
+
+    it("includes both Go callable alternatives and every proven use", async () => {
+      await withBatch3Fixture("cg-go-callable-refs-", GO_BUILD_TAG_CALLABLE_SOURCES, (fixture) =>
+        eachIndexMode(fixture, (index) => expectGoBuildTagCallableReferences(fixture, index)),
+      );
+    });
+
+    it("keeps Go duplicate callables unsafe without a proven pair", async () => {
+      await expectUnprovenGoCallableCounterparts();
+    });
+
+    it("keeps Go paired methods unsafe when a use has no proven receiver", async () => {
+      await expectGoPairedMethodWithUnprovenUse();
     });
 
     it("keeps Go field renames unsafe for unproven literal types", async () => {

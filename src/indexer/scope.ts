@@ -171,8 +171,6 @@ export function buildScopeIndexFromSource(
   const variablePrefix = bindingRules?.variablePrefix ?? "";
   const promotedBindings = bindingRules?.promotedBindings;
   const callableIdentityPolicy = callableIdentityPolicyFor(support.id);
-  const callableKeyShape = callableIdentityPolicy.keyShape;
-  const callableDeclarationParameters = callableIdentityPolicy.declarationParameters;
   const indexedCallables = opts?.locals ? new Map<string, SymbolDef["callable"]>() : undefined;
   if (indexedCallables && opts?.locals) {
     for (const local of opts.locals) {
@@ -192,8 +190,7 @@ export function buildScopeIndexFromSource(
         indexedCallables?.get(`${nameNode.startIndex}:${nameNode.endIndex}`) ??
         callableIdentityForDeclaration(
           { file, name, range: def, languageId: support.id, source, node: nameNode },
-          callableKeyShape,
-          callableDeclarationParameters,
+          callableIdentityPolicy,
         );
     }
     const heldModuleSpecifier = kind === "local" && jsTs ? heldModuleSpecifierForDeclaration(nameNode) : undefined;

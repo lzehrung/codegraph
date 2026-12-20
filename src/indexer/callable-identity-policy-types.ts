@@ -1,4 +1,4 @@
-import type { SwiftCallableParameter } from "../languages/callable-arity.js";
+import type { CallableIdentity, SwiftCallableParameter } from "../languages/callable-arity.js";
 import type { SyntaxNodeLike } from "../languages/types.js";
 import type { Range } from "../types.js";
 import type { ExportEntry, SymbolDef } from "./types.js";
@@ -23,4 +23,6 @@ export type CallableIdentityPolicy = Readonly<{
   keyShape?: "file-name" | "qualified-signature" | "file-owner-name";
   /** Additional declaration parameter facts, when the language records them. */
   declarationParameters?: (declaration: SyntaxNodeLike) => SwiftCallableParameter[] | null;
+  /** Syntactic owner and invocation kind when a callable declares its receiver separately. */
+  declarationReceiver?: (declaration: SyntaxNodeLike) => Pick<CallableIdentity, "owner" | "kind"> | undefined;
 }>;

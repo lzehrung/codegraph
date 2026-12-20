@@ -598,8 +598,6 @@ export function collectLocalsAndExportsFromSource(
     opts?.nativeQueries === undefined ? getNativeQueryExecution(source, support).results : opts.nativeQueries;
   if (!nativeQueries) return { file, exports: [], imports, locals: [] };
   const callableIdentityPolicy = callableIdentityPolicyFor(support.id);
-  const callableKeyShape = callableIdentityPolicy.keyShape;
-  const callableDeclarationParameters = callableIdentityPolicy.declarationParameters;
   const declarationPolicy = indexLanguagePolicyFor(support.id).declarations;
   const ownerFacts = declarationPolicy?.ownerFacts;
   const inheritedMethods = declarationPolicy?.inheritedMethods
@@ -735,8 +733,7 @@ export function collectLocalsAndExportsFromSource(
                   source,
                   ...(node ? { node } : {}),
                 },
-                callableKeyShape,
-                callableDeclarationParameters,
+                callableIdentityPolicy,
               ),
           }
         : {}),
@@ -1061,8 +1058,7 @@ export function collectLocalsAndExportsFromSource(
           source,
           node,
         },
-        callableKeyShape,
-        callableDeclarationParameters,
+        callableIdentityPolicy,
       );
       // Type-body modifiers are syntactic only in TypeScript; even `static m`
       // remains an instance MethodSignature. Class modifiers retain their scope.
@@ -1703,8 +1699,7 @@ export function collectLocalsAndExportsFromSource(
           source,
           ...(node ? { node } : {}),
         },
-        callableKeyShape,
-        callableDeclarationParameters,
+        callableIdentityPolicy,
       );
     }
   }
