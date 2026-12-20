@@ -26,7 +26,7 @@ export const USAGE = `Usage: npm run merge:pr -- <branch> <title> <pr-body-file>
                              Allow this exact test title and matching error text; repeatable, none by default
   --finish                   Resume the existing head; assert it already passed check:pr
   --dry-run                  Validate local inputs and print the plan without fetching or changing anything
-  --who-holds                Report who owns the heavy lock (including stale holders)
+  --who-holds                Report who owns the heavy lock (including stale holders) and who waits for it, in order
   --clear-stale              Remove a stale lock (holder on this host, runner and recorded command dead; older records: no live process with its command line)
   --help, -h                 Show this help`;
 
@@ -40,7 +40,7 @@ Runs one command under the heavy lock that npm run merge:pr uses. Do not use flo
   --lock <path>               Heavy lock (CODEGRAPH_MERGE_LOCK, default: OS temp/codegraph-merge-pr.lock)
   --wait-seconds <n>          Heavy lock deadline (default: 14400)
   --poll-seconds <n>          Poll interval (default: 2; must be positive)
-  --who-holds                 Report who owns the heavy lock (including stale holders)
+  --who-holds                 Report who owns the heavy lock (including stale holders) and who waits for it, in order
   --clear-stale               Remove a stale lock (holder on this host, runner and recorded command dead; older records: no live process with its command line)
   --help, -h                  Show this help`;
 

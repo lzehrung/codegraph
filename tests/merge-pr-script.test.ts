@@ -15,6 +15,7 @@ import {
   clearStaleLock,
   inspectLock,
   processStartTime,
+  reportLock,
   withHeavyLock,
 } from "../scripts/maintainer/merge-pr-runtime.mjs";
 import { runHeavy } from "../scripts/maintainer/heavy-lock.mjs";
@@ -923,6 +924,194 @@ describe("stale holder takeover", () => {
         child.kill();
       }
     }, 60_000);
+  });
+});
+
+describe("heavy lock queue", () => {
+  const GONE = 2 ** 31 - 1;
+  const CHILD = 2 ** 31 - 2;
+  const noop = () => {};
+  const never = new AbortController().signal;
+  // Only this process is alive, and it started long ago.
+  const probes = { alive: (pid: number) => pid === process.pid, startTime: () => 0 };
+
+  const queueOf = (lock: string) => (fs.existsSync(`${lock}.queue`) ? fs.readdirSync(`${lock}.queue`) : []);
+
+  function writeTicket(lock: string, name: string, overrides: Record<string, unknown> = {}) {
+    fs.mkdirSync(`${lock}.queue`, { recursive: true });
+    const ticket = {
+      pid: GONE,
+      host: os.hostname(),
+      command: '"node" "heavy-lock.mjs" "--" "npm" "run" "build"',
+      startTime: new Date().toISOString(),
+      ...overrides,
+    };
+    fs.writeFileSync(path.join(`${lock}.queue`, `${name}.json`), JSON.stringify(ticket));
+    return ticket;
+  }
+
+  // Takes the lock and keeps it until `release()`.
+  function holdLock(lock: string) {
+    const { promise, resolve: release } = Promise.withResolvers<void>();
+    const run = withHeavyLock({ lock, lockWait: 0, poll: 10 }, () => promise, never, noop, probes);
+    expect(inspectLock(lock, probes.alive).state).toBe("held");
+    return { release, run };
+  }
+
+  function waiter(lock: string, poll: number, lockWait: number, signal = never, notify: (line: string) => void = noop) {
+    return withHeavyLock({ lock, lockWait, poll }, () => "ran", signal, notify, probes);
+  }
+
+  it("hands the lock to waiters in arrival order, even when a later one polls more often", async () => {
+    const lock = path.join(tempDir(), "heavy.lock");
+    const holder = holdLock(lock);
+    const order: string[] = [];
+    const arrive = (name: string, poll: number) =>
+      withHeavyLock(
+        { lock, lockWait: 20_000, poll },
+        () => {
+          order.push(name);
+        },
+        never,
+        noop,
+        probes,
+      );
+    const waiting = [arrive("A", 60), arrive("B", 30), arrive("C", 2)];
+    expect(queueOf(lock)).toHaveLength(3);
+    expect(queueOf(lock)).toEqual([...queueOf(lock)].sort());
+    holder.release();
+    await holder.run;
+    await Promise.all(waiting);
+    expect(order).toEqual(["A", "B", "C"]);
+    expect(queueOf(lock)).toEqual([]);
+    expect(inspectLock(lock)).toEqual({ state: "free" });
+  });
+
+  it("waits behind a live waiter that arrived earlier although the lock is free", async () => {
+    const lock = path.join(tempDir(), "heavy.lock");
+    writeTicket(lock, "0000000000000001-early", { pid: process.pid });
+    const notes: string[] = [];
+    await expect(waiter(lock, 10, 0, never, (line) => notes.push(line))).rejects.toThrow(/timed out/i);
+    expect(notes.join("\n")).toContain("queued behind 1 waiter(s)");
+    expect(queueOf(lock)).toEqual(["0000000000000001-early.json"]);
+  });
+
+  it("drops the ticket of a waiter that died on this host and takes the lock", async () => {
+    const lock = path.join(tempDir(), "heavy.lock");
+    writeTicket(lock, "0000000000000001-dead");
+    await expect(waiter(lock, 10, 0)).resolves.toBe("ran");
+    expect(queueOf(lock)).toEqual([]);
+  });
+
+  it("drops a ticket whose PID now belongs to a process that started after the ticket was written", async () => {
+    const lock = path.join(tempDir(), "heavy.lock");
+    writeTicket(lock, "0000000000000001-reused", { pid: CHILD });
+    const reused = { alive: () => true, startTime: () => Date.now() + 60_000 };
+    await expect(withHeavyLock({ lock, lockWait: 0, poll: 10 }, () => "ran", never, noop, reused)).resolves.toBe("ran");
+    expect(queueOf(lock)).toEqual([]);
+  });
+
+  it("keeps a ticket from another host and reports who blocks", async () => {
+    const lock = path.join(tempDir(), "heavy.lock");
+    const ticket = writeTicket(lock, "0000000000000001-remote", { host: `other-${os.hostname()}` });
+    const notes: string[] = [];
+    await expect(waiter(lock, 10, 0, never, (line) => notes.push(line))).rejects.toThrow(/timed out/i);
+    expect(notes).toHaveLength(1);
+    expect(notes[0]).toContain(JSON.stringify(ticket));
+    expect(queueOf(lock)).toEqual(["0000000000000001-remote.json"]);
+  });
+
+  it("keeps a ticket whose process cannot be checked", async () => {
+    const lock = path.join(tempDir(), "heavy.lock");
+    writeTicket(lock, "0000000000000001-unknown", { pid: CHILD });
+    const unreadable = {
+      alive: () => true,
+      startTime: () => {
+        throw new Error("access denied");
+      },
+    };
+    await expect(withHeavyLock({ lock, lockWait: 0, poll: 10 }, () => "ran", never, noop, unreadable)).rejects.toThrow(
+      /timed out/i,
+    );
+    expect(queueOf(lock)).toEqual(["0000000000000001-unknown.json"]);
+  });
+
+  it("refuses a malformed ticket by name and leaves it in place", async () => {
+    const lock = path.join(tempDir(), "heavy.lock");
+    fs.mkdirSync(`${lock}.queue`);
+    fs.writeFileSync(path.join(`${lock}.queue`, "0000000000000001-bad.json"), "not json");
+    await expect(waiter(lock, 10, 0)).rejects.toThrow(/0000000000000001-bad\.json is not a valid queue ticket/);
+    expect(queueOf(lock)).toEqual(["0000000000000001-bad.json"]);
+  });
+
+  it("removes its ticket when aborted and when it times out", async () => {
+    const lock = path.join(tempDir(), "heavy.lock");
+    const holder = holdLock(lock);
+    const controller = new AbortController();
+    const aborted = waiter(lock, 10, 20_000, controller.signal);
+    const expired = waiter(lock, 10, 400);
+    await until(() => queueOf(lock).length === 2, "both tickets");
+    controller.abort(new Error("Interrupted"));
+    await expect(aborted).rejects.toThrow(/aborted/i);
+    await expect(expired).rejects.toThrow(/timed out/i);
+    expect(queueOf(lock)).toEqual([]);
+    holder.release();
+    await holder.run;
+  });
+
+  describe("with a stale holder", () => {
+    function writeStaleHolder(lock: string) {
+      const started = Date.parse("2026-12-19T10:00:00.000Z");
+      const record = JSON.stringify({
+        pid: GONE,
+        host: os.hostname(),
+        command: '"node" "heavy-lock.mjs" "--" "npm" "run" "build"',
+        startTime: new Date(started - 1000).toISOString(),
+        child: { pid: CHILD, startTime: new Date(started).toISOString() },
+      });
+      fs.writeFileSync(lock, record);
+      fs.linkSync(lock, `${lock}.holder.json`);
+    }
+
+    it("takes the lock over and runs when the queue holds only later waiters", async () => {
+      const lock = path.join(tempDir(), "heavy.lock");
+      writeStaleHolder(lock);
+      writeTicket(lock, "9999999999999999-later", { host: `other-${os.hostname()}` });
+      const notes: string[] = [];
+      await expect(waiter(lock, 10, 0, never, (line) => notes.push(line))).resolves.toBe("ran");
+      expect(notes).toHaveLength(1);
+      expect(notes[0]).toContain("Took over heavy lock");
+      expect(queueOf(lock)).toEqual(["9999999999999999-later.json"]);
+      expect(inspectLock(lock)).toEqual({ state: "free" });
+    });
+
+    it("clears the stale holder but still waits for a waiter that is ahead", async () => {
+      const lock = path.join(tempDir(), "heavy.lock");
+      writeStaleHolder(lock);
+      writeTicket(lock, "0000000000000001-ahead", { host: `other-${os.hostname()}` });
+      const notes: string[] = [];
+      await expect(waiter(lock, 10, 0, never, (line) => notes.push(line))).rejects.toThrow(/timed out/i);
+      expect(notes[0]).toContain("Took over heavy lock");
+      expect(notes[1]).toContain("queued behind 1 waiter(s)");
+      expect(inspectLock(lock)).toEqual({ state: "free" });
+      expect(queueOf(lock)).toEqual(["0000000000000001-ahead.json"]);
+    });
+  });
+
+  it("lists the queue in order with --who-holds", () => {
+    const lock = path.join(tempDir(), "heavy.lock");
+    const second = writeTicket(lock, "0000000000000002-second", { pid: process.pid });
+    const first = writeTicket(lock, "0000000000000001-first");
+    const lines: string[] = [];
+    expect(reportLock(lock, (line: string) => lines.push(line))).toBe(0);
+    expect(JSON.parse(lines[0])).toEqual({
+      lock,
+      state: "free",
+      queue: [
+        { ...first, state: "stale" },
+        { ...second, state: "waiting" },
+      ],
+    });
   });
 });
 

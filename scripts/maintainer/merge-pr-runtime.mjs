@@ -46,10 +46,16 @@ export function inspectLock(lock, alive = isAlive) {
   return { state: "free" };
 }
 
-// Prints the holder as JSON and returns the exit code for --who-holds (1 for a stale holder).
+// Prints the holder and the queue of waiters (first in line first) as JSON and returns the exit code for
+// --who-holds (1 for a stale holder).
 export function reportLock(lock, write = console.log) {
   const holder = inspectLock(lock);
-  write(JSON.stringify({ lock, ...holder }, null, 2));
+  const host = os.hostname();
+  const queue = readQueue(lock).map(({ holder: ticket }) => ({
+    ...ticket,
+    state: describeHolder(ticket, host, isAlive) === "stale" ? "stale" : "waiting",
+  }));
+  write(JSON.stringify({ lock, ...holder, queue }, null, 2));
   return holder.state === "stale" ? 1 : 0;
 }
 
@@ -211,15 +217,14 @@ export function reportClearStale(lock, write = console.log, deps) {
   return cleared ? 0 : 1;
 }
 
+function currentRecord() {
+  return lockHolder(process.pid, process.argv.map((arg) => JSON.stringify(arg)).join(" "), os.hostname(), new Date());
+}
+
 function tryLock(lock) {
   const sidecar = `${lock}.holder.json`;
   const pending = `${lock}.${randomUUID()}.tmp`;
-  const holder = lockHolder(
-    process.pid,
-    process.argv.map((arg) => JSON.stringify(arg)).join(" "),
-    os.hostname(),
-    new Date(),
-  );
+  const holder = currentRecord();
   fs.writeFileSync(pending, `${JSON.stringify(holder, null, 2)}\n`, { flag: "wx" });
   try {
     // Publish a complete record atomically, with no interval in which an existing lock has no PID.
@@ -242,6 +247,105 @@ function tryLock(lock) {
   }
 }
 
+// Waiters take the lock in arrival order. Each writes a ticket (a holder record) to `<lock>.queue/` and may take
+// the lock only while no live ticket sorts before its own. Names are zero-padded epoch milliseconds (never going
+// backwards within a process), the PID and a random suffix, so plain string order is arrival order.
+const queueDir = (lock) => `${lock}.queue`;
+let lastStamp = 0;
+
+function ticketName() {
+  lastStamp = Math.max(Date.now(), lastStamp + 1);
+  return `${String(lastStamp).padStart(16, "0")}-${String(process.pid).padStart(10, "0")}-${randomUUID().slice(0, 8)}.json`;
+}
+
+function removeTicket(file) {
+  try {
+    fs.unlinkSync(file);
+  } catch (error) {
+    if (error.code !== "ENOENT") throw error;
+  }
+}
+
+function enqueue(lock) {
+  const dir = queueDir(lock);
+  fs.mkdirSync(dir, { recursive: true });
+  const name = ticketName();
+  const file = path.join(dir, name);
+  // Written aside and renamed in, so that a reader never sees a partial ticket.
+  const pending = `${lock}.${randomUUID()}.tmp`;
+  fs.writeFileSync(pending, `${JSON.stringify(currentRecord(), null, 2)}\n`, { flag: "wx" });
+  try {
+    fs.renameSync(pending, file);
+  } catch (error) {
+    fs.unlinkSync(pending);
+    throw error;
+  }
+  return { name, file };
+}
+
+function parseTicket(source, file) {
+  try {
+    const ticket = JSON.parse(source);
+    describeHolder(ticket, os.hostname(), () => true);
+    return ticket;
+  } catch {
+    throw new Error(`${file} is not a valid queue ticket; remove it after checking that its waiter is gone.`);
+  }
+}
+
+// The tickets of `lock` in queue order.
+export function readQueue(lock) {
+  const dir = queueDir(lock);
+  let names;
+  try {
+    names = fs.readdirSync(dir);
+  } catch (error) {
+    if (error.code === "ENOENT") return [];
+    throw error;
+  }
+  const entries = [];
+  for (const name of names.filter((entry) => entry.endsWith(".json")).sort()) {
+    const file = path.join(dir, name);
+    let source;
+    try {
+      source = fs.readFileSync(file, "utf8");
+    } catch (error) {
+      if (error.code === "ENOENT") continue;
+      throw error;
+    }
+    entries.push({ name, file, holder: parseTicket(source, file) });
+  }
+  return entries;
+}
+
+// A ticket is dropped only when its waiter is provably gone: it ran on this host and its PID is dead, or the PID
+// belongs to a process that started after the ticket was written (a reused PID). Another host, or a failed
+// lookup, keeps the ticket. `verified` remembers tickets whose live PID already matched, so the start time of a
+// waiting process is read once.
+function ticketGone({ name, holder }, { alive = isAlive, startTime = processStartTime } = {}, verified) {
+  if (holder.host !== os.hostname()) return false;
+  try {
+    if (!alive(holder.pid)) return true;
+    if (verified.has(name)) return false;
+    if (startTime(holder.pid) - Date.parse(holder.startTime) > CHILD_START_TOLERANCE_MS) return true;
+    verified.add(name);
+    return false;
+  } catch {
+    return false;
+  }
+}
+
+// The live tickets that sort before `mine`; dead ones are removed on the way.
+function ticketsAhead(lock, mine, probes, verified) {
+  const ahead = [];
+  for (const entry of readQueue(lock)) {
+    if (entry.name >= mine) break;
+    if (ticketGone(entry, probes, verified)) removeTicket(entry.file);
+    else ahead.push(entry);
+  }
+  return ahead;
+}
+
 // Adds the started command to the holder record, replacing the lock and its sidecar atomically (never removing
 // the lock itself), so that a waiter can tell a dead runner whose command is gone from one whose command lives.
 function recordChild(lock, holder, child) {
@@ -256,40 +360,55 @@ function recordChild(lock, holder, child) {
   fs.renameSync(forLock, lock);
 }
 
-// Runs `action` while holding the lock. A holder that ran on this host whose runner and recorded child command are
-// both gone is taken over (announced through `notify`); every other stale holder is refused. `action` receives
-// `{ recordChild }` to record the command it starts as { pid, startTime }.
+// Runs `action` while holding the lock. Waiters take it in arrival order (see the queue above). A holder that ran
+// on this host whose runner and recorded child command are both gone is taken over (announced through `notify`);
+// every other stale holder is refused. `action` receives `{ recordChild }` to record the command it starts as
+// { pid, startTime }.
 export async function withHeavyLock({ lock, lockWait, poll }, action, signal, notify, probes) {
   fs.mkdirSync(path.dirname(lock), { recursive: true });
   const deadline = Date.now() + lockWait;
+  const ticket = enqueue(lock);
+  const verified = new Set();
   let previous;
   let held;
-  for (;;) {
-    signal.throwIfAborted();
-    const { state, holder } = inspectLock(lock, probes?.alive);
-    if (state === "stale") {
-      const { gone, why } = childGone(holder, probes);
-      if (!gone) {
-        throw new Error(
-          `Stale lock holder at ${lock}: ${JSON.stringify(holder)}; ${why}. Verify it, then run --clear-stale or remove the stale lock and its holder record manually.`,
-        );
+  try {
+    for (;;) {
+      signal.throwIfAborted();
+      const { state, holder } = inspectLock(lock, probes?.alive);
+      if (state === "stale") {
+        const { gone, why } = childGone(holder, probes);
+        if (!gone) {
+          throw new Error(
+            `Stale lock holder at ${lock}: ${JSON.stringify(holder)}; ${why}. Verify it, then run --clear-stale or remove the stale lock and its holder record manually.`,
+          );
+        }
+        if (removeHolderRecords(lock, holder)) {
+          notify(
+            `Took over heavy lock ${lock} from a dead holder (runner and command gone): ${JSON.stringify(holder)}`,
+          );
+        }
+        continue;
       }
-      if (removeHolderRecords(lock, holder)) {
-        notify(`Took over heavy lock ${lock} from a dead holder (runner and command gone): ${JSON.stringify(holder)}`);
+      const ahead = ticketsAhead(lock, ticket.name, probes, verified);
+      if (state === "free" && ahead.length === 0) {
+        held = tryLock(lock);
+        if (held) break;
+        continue;
       }
-      continue;
+      const parts = [];
+      if (state === "held") parts.push(JSON.stringify(holder));
+      if (ahead.length > 0) {
+        parts.push(`queued behind ${ahead.length} waiter(s), first in line: ${JSON.stringify(ahead[0].holder)}`);
+      }
+      const description = parts.join("; ");
+      if (description !== previous) notify(`Waiting for heavy lock ${lock}: ${description}`);
+      previous = description;
+      const remaining = deadline - Date.now();
+      if (remaining <= 0) throw new Error(`Timed out waiting for heavy lock ${lock}.`);
+      await delay(Math.min(poll, remaining), undefined, { signal });
     }
-    if (state === "free") {
-      held = tryLock(lock);
-      if (held) break;
-      continue;
-    }
-    const description = JSON.stringify(holder);
-    if (description !== previous) notify(`Waiting for heavy lock ${lock}: ${description}`);
-    previous = description;
-    const remaining = deadline - Date.now();
-    if (remaining <= 0) throw new Error(`Timed out waiting for heavy lock ${lock}.`);
-    await delay(Math.min(poll, remaining), undefined, { signal });
+  } finally {
+    removeTicket(ticket.file);
   }
   try {
     return await action({ recordChild: (child) => recordChild(lock, held, child) });
