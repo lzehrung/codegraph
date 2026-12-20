@@ -789,6 +789,75 @@ async function checkLinkTransitions(
   }
 }
 
+describe.each([
+  { name: "regular file", symlink: false, nested: false },
+  { name: "file symlink", symlink: true, nested: false },
+  { name: "file below a self-hidden .gitignore", symlink: false, nested: true },
+])("Git-ignored $name", ({ symlink, nested }) => {
+  it.skipIf(symlink && !SYMLINKS_AVAILABLE).each(["memory", "disk", "disk reopened"] as const)(
+    "can leave a formerly unresolved import external (%s)",
+    async (mode) => {
+      const root = await roots.create("cg-ignored-target-");
+      const cacheDir = await roots.create("cg-ignored-target-cache-");
+      const cache = mode === "memory" ? mode : "disk";
+      const options = { cache, cacheDir, threads: 1, logLevel: "silent" } as const;
+      if (cache === "disk") diskCaches.push({ root, cacheDir });
+      const handler = nested ? "generated/handler.ts" : "handler.ts";
+      const specifier = nested ? "./generated/handler" : "./handler";
+      const source = "export function action() { return 1; }\n";
+      await writeFiles(root, {
+        ".gitignore": nested ? "/.codegraph/\n" : "/.codegraph/\n/handler.ts\n",
+        ...(nested ? { "generated/.gitignore": "/.gitignore\n/handler.ts\n" } : {}),
+        "main.ts": `import { action } from "${specifier}";\nimport { action as control } from "./decoy/handler";\nexport function run() { return action() + control(); }\n`,
+        "decoy/handler.ts": "export function action() { return 99; }\n",
+        ...(symlink ? { "target.txt": source } : {}),
+      });
+      runGit(root, ["init", "-q"]);
+      runGit(root, ["add", "-A"]);
+      runGit(root, ["-c", "commit.gpgSign=false", "commit", "-qm", "seed"]);
+
+      const external = `external:${specifier}`;
+      const expectTargets = (index: ProjectIndex, binding: string, target: string): void => {
+        // The ignored target may appear in the file graph without being an indexed module.
+        expect(bindings(index, root)).toEqual({
+          "decoy/handler.ts": [],
+          "main.ts": [
+            `named action <- ${specifier} -> ${binding}`,
+            "named control <- ./decoy/handler -> decoy/handler.ts",
+          ],
+        });
+        expect(edges(index, root)).toEqual(["main.ts -> decoy/handler.ts", `main.ts -> ${target}`]);
+      };
+      expectTargets(await buildProjectIndexIncremental(root, options), external, external);
+      if (symlink) await fsp.symlink("target.txt", path.join(root, handler), "file");
+      else await writeFiles(root, { [handler]: source });
+      if (mode === "disk reopened") {
+        closeDiskCacheDatabase(root, options);
+        clearMemoryCache();
+      }
+
+      // Known cache limit: creating an ignored target does not invalidate an unresolved binding.
+      // Rebuild with cache: "off" or clear the cache for the current answer.
+      const warm = await buildProjectIndexIncremental(root, options);
+      expectTargets(warm, external, cache === "memory" ? handler : external);
+      const cold = await buildProjectIndex(root, { ...options, cache: "off" });
+      expectTargets(cold, handler, handler);
+      for (const index of [warm, cold]) {
+        const answers = await probeAnswers(root, await snapshotOf(root, index), {
+          uses: [
+            { file: "main.ts", line: 3, token: "action" },
+            { file: "main.ts", line: 3, token: "control" },
+          ],
+          declarations: [],
+          rename: false,
+        });
+        expect(answers.gotos).toEqual(["not_found", "decoy/handler.ts:1:17"]);
+        expect(answers.calls).toEqual(["main.ts:run -> decoy/handler.ts:action @main.ts:3:43"]);
+      }
+    },
+  );
+});
+
 type Replacement = "untracked" | "tracked";
 type Rewrite = "strict update" | "full build";
 
