@@ -77,6 +77,7 @@ An update build (a `disk` build with the **full** check in [Cache by command](#c
 - A Git update checks an untracked file again if its mapped extension made it part of the project and the file became a symbolic link. The link must still meet the discovery rules at both its listed path and its target.
 - Without Git, source discovery does not list file symlinks. An import can still resolve through a link the scan finds, but `goto` cannot navigate to a declaration in an unlisted file.
 - With Git, a directory link that Git still lists as an ordinary file is not crawled unless its name is a directory-link candidate (for example, an extensionless name). Imports can still resolve to unlisted files below it, and files Git lists below a Windows junction can be indexed.
+- A cold build can resolve a relative import to a Git-ignored regular file or file symlink without indexing it. This includes a target hidden by a nested `.gitignore` that ignores itself. If the target was missing when the cache was built, a `memory` build can keep the binding external despite a fresh file edge, and a `disk` update can keep both external even after reopening. Edit the importer or use `cache: "off"` for the current answer.
 - With `--resolve-node-modules`, more than 4,096 `node_modules` directories or 10,000 installed package manifests make every update rebuild the manifest.
 
 ## Cache by command
