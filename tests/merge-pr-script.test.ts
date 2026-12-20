@@ -3,7 +3,7 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import {
   FIXTURE_CHECKS,
   FIXTURE_DOCS,
@@ -660,6 +660,48 @@ describe("heavy lock", () => {
     ).rejects.toThrow(/stale lock holder/i);
     expect(fs.readFileSync(options.lock, "utf8")).toBe(record);
     expect(fs.readFileSync(`${options.lock}.holder.json`, "utf8")).toBe(record);
+  });
+
+  it("retries a lock record read that fails with a transient sharing violation", () => {
+    const options = optionsFor(tempDir());
+    const holder = {
+      pid: process.pid,
+      host: os.hostname(),
+      command: "npm run build",
+      startTime: new Date().toISOString(),
+    };
+    fs.writeFileSync(`${options.lock}.holder.json`, JSON.stringify(holder));
+    const realRead = fs.readFileSync;
+    let failures = 0;
+    const spy = vi.spyOn(fs, "readFileSync").mockImplementation(((
+      file: fs.PathOrFileDescriptor,
+      ...rest: unknown[]
+    ) => {
+      if (String(file).endsWith(".holder.json") && failures < 3) {
+        failures += 1;
+        throw Object.assign(new Error("EPERM: operation not permitted"), { code: failures === 2 ? "EBUSY" : "EPERM" });
+      }
+      return Reflect.apply(realRead, fs, [file, ...rest]);
+    }) as typeof fs.readFileSync);
+    try {
+      expect(inspectLock(options.lock)).toEqual({ state: "held", holder });
+      expect(failures).toBe(3);
+    } finally {
+      spy.mockRestore();
+    }
+  });
+
+  it("still reports a lock record that stays unreadable", () => {
+    const options = optionsFor(tempDir());
+    fs.writeFileSync(`${options.lock}.holder.json`, "{}");
+    const spy = vi.spyOn(fs, "readFileSync").mockImplementation(() => {
+      throw Object.assign(new Error("EACCES: permission denied"), { code: "EACCES" });
+    });
+    try {
+      expect(() => inspectLock(options.lock)).toThrow(/EACCES/);
+    } finally {
+      spy.mockRestore();
+    }
   });
 });
 

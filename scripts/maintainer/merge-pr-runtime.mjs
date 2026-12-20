@@ -17,6 +17,32 @@ function isAlive(pid) {
   }
 }
 
+const TRANSIENT_FS_CODES = new Set(["EPERM", "EBUSY", "EACCES"]);
+const sleeper = new Int32Array(new SharedArrayBuffer(4));
+
+// On Windows, another process that reads or replaces a lock record at the same moment makes open and rename fail
+// with a sharing violation (EPERM, EBUSY, or EACCES). Retry briefly before treating the error as real.
+function withTransientRetry(action) {
+  for (let attempt = 1; ; attempt += 1) {
+    try {
+      return action();
+    } catch (error) {
+      if (!TRANSIENT_FS_CODES.has(error.code) || attempt >= 10) throw error;
+      Atomics.wait(sleeper, 0, 0, 20 * attempt);
+    }
+  }
+}
+
+// The text of a lock record, or undefined when it does not exist.
+function readRecord(file) {
+  try {
+    return withTransientRetry(() => fs.readFileSync(file, "utf8"));
+  } catch (error) {
+    if (error.code === "ENOENT") return undefined;
+    throw error;
+  }
+}
+
 // A lock file without a holder record belongs to another tool (flock leaves an empty file).
 function parseHolder(source, file) {
   let holder;
@@ -33,13 +59,8 @@ function parseHolder(source, file) {
 
 export function inspectLock(lock, alive = isAlive) {
   for (const file of [`${lock}.holder.json`, lock]) {
-    let source;
-    try {
-      source = fs.readFileSync(file, "utf8");
-    } catch (error) {
-      if (error.code === "ENOENT") continue;
-      throw error;
-    }
+    const source = readRecord(file);
+    if (source === undefined) continue;
     const holder = parseHolder(source, file);
     return { state: describeHolder(holder, os.hostname(), alive), holder };
   }
@@ -144,7 +165,7 @@ const holderId = (holder) => `${holder.host}|${holder.pid}|${holder.startTime}`;
 function removeIfHolder(file, holder) {
   const moved = `${file}.${randomUUID()}.stale`;
   try {
-    fs.renameSync(file, moved);
+    withTransientRetry(() => fs.renameSync(file, moved));
   } catch (error) {
     if (error.code === "ENOENT") return true;
     throw error;
@@ -306,13 +327,8 @@ export function readQueue(lock) {
   const entries = [];
   for (const name of names.filter((entry) => entry.endsWith(".json")).sort()) {
     const file = path.join(dir, name);
-    let source;
-    try {
-      source = fs.readFileSync(file, "utf8");
-    } catch (error) {
-      if (error.code === "ENOENT") continue;
-      throw error;
-    }
+    const source = readRecord(file);
+    if (source === undefined) continue;
     entries.push({ name, file, holder: parseTicket(source, file) });
   }
   return entries;
