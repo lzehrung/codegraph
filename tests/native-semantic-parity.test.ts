@@ -92,6 +92,11 @@ import {
   PYTHON_CONDITIONAL_CLOSURES,
 } from "./helpers/python-conditional-closure-fixture.js";
 import {
+  expectPythonReboundClosure,
+  pythonReboundClosure,
+  type ReboundClosureFixture,
+} from "./helpers/python-rebound-closure-fixture.js";
+import {
   expectKeywordArgumentCacheTransitions,
   KEYWORD_ARGUMENT_FIXTURES,
 } from "./helpers/keyword-argument-fixture.js";
@@ -5105,17 +5110,12 @@ nativeDescribe("native semantic coverage", () => {
         const later = forwardOnly.declarations[0]!;
         // Add a competing binding without changing the forward call or declaration positions.
         await fsp.writeFile(source, EARLY_CALLS.text.replace("    return later  # factory result", "    later = int"));
-        const competing = await check({ ...forwardOnly, declarations: [later] });
-        expect(competing.cold.references).toMatchObject([{ coverage: "partial" }]);
-        expect(competing.cold.renames).toMatchObject([{ safe: false }]);
         const competingLine = EARLY_CALLS.at("later", "# factory result").line!;
-        expect(competing.cold.gotos).toEqual(Array(3).fill(`factory.py:${competingLine}:5`));
-        const locals = competing.warm.index.byFile.get(fileIdentityKey(source))!.locals;
-        const target = locals.find((d) => d.localName === "later" && d.range.start.line === competingLine)!;
-        const calls = competing.warm.symbolGraph.edges.filter(
-          (edge) => edge.label === "calls" && edge.site?.range.start.line === 7 && edge.site.range.start.column === 16,
-        );
-        expect(calls.map(({ to }) => to)).toEqual([defNodeId(target)]);
+        const competing = await check({ ...forwardOnly, declarations: [later, { ...later, line: competingLine }] });
+        expect(competing.cold.references).toMatchObject([{ coverage: "partial" }, { coverage: "partial" }]);
+        expect(competing.cold.renames).toMatchObject([{ safe: false }, { safe: false }]);
+        expect(competing.cold.gotos).toEqual(["not_found", "not_found", "not_found"]);
+        expect(competing.cold.calls.filter((edge) => edge.endsWith("@factory.py:7:16"))).toEqual([]);
 
         // Remove the later def's binding without removing its callers; the imported binding takes over.
         await fsp.writeFile(
@@ -5209,6 +5209,62 @@ nativeDescribe("native semantic coverage", () => {
           closeDiskCacheDatabase(root, options);
         }
       });
+    });
+  });
+
+  it.each(["memory", "disk"] as const)("keeps Python rebound closure answers correct with %s cache", async (cache) => {
+    const decorated = pythonReboundClosure("decorated", false);
+    await withBatch3Fixture("cg-native-python-rebound-", decorated.sources, async ({ root }) => {
+      const options = { cache, cacheDir: path.join(root, ".codegraph"), threads: 1, logLevel: "silent" } as const;
+      const build = async () => snapshotOf(root, await buildProjectIndexIncremental(root, options));
+      const compare = async <T>(probe: (snapshot: AgentProjectSnapshot) => Promise<T>) => {
+        const cold = await probe(await coldSnapshot(root, options));
+        expect(await probe(await build())).toEqual(cold);
+        if (cache === "disk") {
+          closeDiskCacheDatabase(root, options);
+          clearMemoryCache();
+          expect(await probe(await build())).toEqual(cold);
+        }
+        return cold;
+      };
+
+      const file = path.join(root, decorated.use.file);
+      const check = async (fixture: ReboundClosureFixture) =>
+        compare((snapshot) => expectPythonReboundClosure(root, snapshot, fixture));
+
+      try {
+        await check(decorated);
+        const method = pythonReboundClosure("wrapped", true);
+        for (const fixture of [
+          pythonReboundClosure("wrapped", false),
+          pythonReboundClosure("retargeted", false),
+          pythonReboundClosure("before", false),
+          pythonReboundClosure("wrapped", true, { reader: "eager" }),
+          pythonReboundClosure("retargeted", true, { reader: "eager" }),
+          method,
+        ]) {
+          await fsp.writeFile(file, fixture.sources[fixture.use.file]!);
+          await check(fixture);
+        }
+
+        const moved = pythonReboundClosure("wrapped", true, { file: "moved.py" });
+        const destination = path.join(root, moved.use.file);
+        await fsp.rename(file, destination);
+        await check(moved);
+        await fsp.rename(destination, file);
+        await check(method);
+        await fsp.rm(file);
+        const deleted = await compare((snapshot) =>
+          probeAnswers(root, snapshot, { uses: [], declarations: [method.decoy], rename: true }),
+        );
+        expect(deleted.references).toEqual([{ coverage: "complete", sites: ["fallback.py:1:5"] }]);
+        expect(deleted.renames).toEqual([{ safe: true, sites: ["fallback.py:1:5"] }]);
+        expect(deleted.calls).toEqual([]);
+        await fsp.writeFile(file, method.sources[method.use.file]!);
+        await check(method);
+      } finally {
+        closeDiskCacheDatabase(root, options);
+      }
     });
   });
 

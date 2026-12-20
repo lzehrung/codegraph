@@ -1,0 +1,1 @@
+Do not resolve a Python closure read to either of two competing bindings in its enclosing function.

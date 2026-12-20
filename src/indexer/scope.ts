@@ -1008,16 +1008,18 @@ export function buildScopeIndexFromSource(
     for (const child of scopeNode.namedChildren) visit(child);
   };
 
-  const isMemberFunction = (node: SyntaxNodeLike): boolean => {
+  const isMemberFunction = (node: SyntaxNodeLike, declaration: SyntaxNodeLike): boolean => {
     if (row.memberFunctionTypes?.has(node.type)) {
       return true;
     }
-    let current = node.parent;
-    while (current) {
-      if (row.memberContainerTypes?.has(current.type)) {
-        return true;
+    const containers = row.memberContainerTypes;
+    if (!containers) return false;
+    const enclosing = stack[stack.length - 1];
+    for (let current = node.parent; current; current = current.parent) {
+      if (containers.has(current.type)) {
+        // A method's suite may own an unambiguous direct def without making it a class member.
+        return !enclosing || !deferredBindings?.canGain(enclosing, declaration);
       }
-      current = current.parent;
     }
     return false;
   };
@@ -1062,7 +1064,12 @@ export function buildScopeIndexFromSource(
         ) {
           return undefined;
         }
-        if (binding && scopeOwnsBinding(scope, canonical, binding)) return undefined;
+        if (binding && scopeOwnsBinding(scope, canonical, binding)) {
+          // Eager uses of a rebound def also need the deferred policy and its coverage accounting.
+          if (binding.kind === "function" && deferredBindings?.unprovenAt(scope, canonical, useNode, true))
+            return scope;
+          return undefined;
+        }
         if (row.variableTargetScopeKinds.has(scope.kind)) return scope;
       }
     }
@@ -1206,7 +1213,11 @@ export function buildScopeIndexFromSource(
         let names = byScope.get(scope);
         if (!names) byScope.set(scope, (names = new Set()));
         names.add(canonical);
-        if (!scope.map.has(canonical)) continue;
+        if (typeof unproven === "object") {
+          attachOccurrence(unproven, useNode);
+          continue;
+        }
+        if (unproven === "binding" || !scope.map.has(canonical)) continue;
       }
       const binding = lookupCovering(scope, useNode, canonical, receiverPropertyUse, gateCrossedUses.has(id));
       if (unproven && (!binding || !scopeOwnsBinding(scope, canonical, binding))) continue;
@@ -1278,7 +1289,7 @@ export function buildScopeIndexFromSource(
     // self-only visibility, which the language's `scopeDeclarationNames` hook handles instead.
     if (row.functionNameTypes?.has(nodeType)) {
       const name = declaredNameNode(node, row);
-      if (name && (support.membersAreImplicitlyInScope || !isMemberFunction(node))) {
+      if (name && (support.membersAreImplicitlyInScope || !isMemberFunction(node, name))) {
         // The declarator chain that carries a C-family function name also carries its parameter
         // list, so the child walk must still descend into it. Remember the exact name node instead
         // and skip only that node below, which keeps one binding per function without hiding

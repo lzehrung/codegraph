@@ -59,6 +59,7 @@ import {
   PYTHON_FORWARD_SOURCES,
 } from "./helpers/python-forward-closure-fixture.js";
 import { pythonConditionalClosure, PYTHON_CONDITIONAL_CLOSURES } from "./helpers/python-conditional-closure-fixture.js";
+import { pythonReboundClosure } from "./helpers/python-rebound-closure-fixture.js";
 import { describe, it, expect, vi } from "vitest";
 import path from "node:path";
 import os from "node:os";
@@ -3578,6 +3579,25 @@ describe("Find References", () => {
         const index = await buildProjectIndex(fixture.root, { cache: "off" });
         await expectReferences(fixture, index, decoy, decoySites, "partial");
         for (const candidate of candidates) await expectReferences(fixture, index, candidate, [candidate], "partial");
+      });
+    });
+
+    it("reports partial Python references for both sites that bind a wrapped closure name", async () => {
+      const { sources, def, assignment, rhs, decoy, importSite, controlUse } = pythonReboundClosure("wrapped", false);
+      await withBatch3Fixture("cg-python-rebound-refs-", sources, async (fixture) => {
+        const index = await buildProjectIndex(fixture.root, { cache: "off" });
+        await expectReferences(fixture, index, def, [def, { ...rhs!, nth: rhs!.occurrence ?? 1 }], "partial");
+        await expectReferences(fixture, index, assignment!, [assignment!], "partial");
+        await expectReferences(fixture, index, decoy, [decoy, importSite, controlUse], "complete");
+      });
+    });
+
+    it("keeps an eager Python read on its assignment and the RHS on the def, with partial coverage", async () => {
+      const { sources, def, assignment, rhs, use } = pythonReboundClosure("wrapped", false, { reader: "eager" });
+      await withBatch3Fixture("cg-python-eager-refs-", sources, async (fixture) => {
+        const index = await buildProjectIndex(fixture.root, { cache: "off" });
+        await expectReferences(fixture, index, def, [def, { ...rhs!, nth: rhs!.occurrence ?? 1 }], "partial");
+        await expectReferences(fixture, index, assignment!, [assignment!, use], "partial");
       });
     });
 

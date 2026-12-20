@@ -153,18 +153,21 @@ export function findClosestScopeBinding(
       currentScope = currentScope.parent;
       continue;
     }
+    const deferred = typeOnly
+      ? undefined
+      : row.deferredBindings?.unprovenAt(currentScope, normalizedName, currentNode, !!binding);
+    if (deferred) return typeof deferred === "object" ? deferred : null;
     if (binding) return binding;
     const blockedByLocal =
       !typeOnly &&
-      (laterLocalBlocksOuterUse(
+      laterLocalBlocksOuterUse(
         row,
         currentScope,
         normalizedName,
         currentNode.startIndex,
         support.normalizeIdentifier,
         currentNode,
-      ) ||
-        row.deferredBindings?.unprovenAt(currentScope, normalizedName, currentNode));
+      );
     if (blockedByLocal) return null;
     if (scopeIsLocalGate(currentScope)) crossedGate = true;
     currentScope = currentScope.parent;

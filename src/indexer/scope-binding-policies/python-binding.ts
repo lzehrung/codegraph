@@ -1,6 +1,12 @@
 import type { SyntaxNodeLike } from "../../languages/types.js";
 import { PYTHON_COMPREHENSION_TYPES } from "../../util/python-comprehension.js";
-import { pythonScopeDirective, pythonStatementBinding, pythonTargetDirective } from "../../util/python-targets.js";
+import {
+  enclosingFunctionBody,
+  normalizePythonIdentifier,
+  pythonScopeDirective,
+  pythonStatementBinding,
+  pythonTargetDirective,
+} from "../../util/python-targets.js";
 import type { ImportBinding } from "../import-types.js";
 import type { Binding, BindingBeforeDeclaration, DeferredBindings, Scope, ScopeBindingRules } from "../scope-types.js";
 
@@ -65,22 +71,99 @@ function readsEnclosingCell(use: SyntaxNodeLike, enclosing: SyntaxNodeLike, name
   return deferred;
 }
 
+/** A direct suite holds its defs separately from the function's variables and parameters. */
+function directFunctionBodyOwner(scope: Scope): Scope | undefined {
+  if (scope.kind === "block" && scope.parent?.node.type === FUNCTION_DEFINITION) return scope.parent;
+}
+
+function hasSingleDirectDef(suite: SyntaxNodeLike, name: string, declaration: SyntaxNodeLike): boolean {
+  const statement = pythonStatementBinding(suite, name);
+  return !!statement && statement !== "unproven-def" && statement.startIndex === declaration.startIndex;
+}
+
+/** A direct assignment is finished only after its RHS, and dominates later eager reads in its suite. */
+function eagerAssignment(
+  target: SyntaxNodeLike,
+  use: SyntaxNodeLike,
+  defStart: number,
+): "ordered" | "unproven" | undefined {
+  const assignment = target.parent;
+  if (assignment?.type !== "assignment") return;
+  if (assignment.childForFieldName("left")?.startIndex !== target.startIndex) return;
+  if (target.startIndex === use.startIndex) return "ordered";
+  if (target.startIndex <= defStart || use.startIndex < assignment.endIndex) return;
+  if (!assignment.childForFieldName("right")) return;
+  const statement = assignment.parent;
+  const suite = statement?.type === "expression_statement" ? statement.parent : null;
+  if (suite?.type === "block") {
+    for (let current = use.parent; current && current.startIndex >= suite.startIndex; current = current.parent) {
+      if (current.type === "block" && current.startIndex === suite.startIndex) return "ordered";
+      // The generator may run after another write. This does not prove its call-time value.
+      if (current.type === "generator_expression") break;
+    }
+  }
+  return "unproven";
+}
+
+/** The first local and its merged writes are existing anchors for the same variable. */
+function eagerRebinding(
+  suite: SyntaxNodeLike,
+  local: Binding,
+  use: SyntaxNodeLike,
+  defStart: number,
+): Binding | "binding" | undefined {
+  if (!local.node || enclosingFunctionBody(use)?.startIndex !== suite.startIndex) return;
+  const first = eagerAssignment(local.node, use, defStart);
+  if (first === "ordered") return local;
+  let unproven = first === "unproven";
+  for (const range of local.mergedDeclarations ?? []) {
+    const start = range.start.index;
+    const end = range.end.index;
+    if (start === undefined || end === undefined || start <= defStart || start > use.startIndex) continue;
+    const target = suite.descendantForIndex?.(start, end);
+    if (!target) return "binding";
+    const order = eagerAssignment(target, use, defStart);
+    if (order === "ordered") return local;
+    if (order === "unproven") unproven = true;
+  }
+  if (unproven) return "binding";
+}
+
 export const pythonDeferredBindings: DeferredBindings = {
-  canGain(scope) {
-    // A direct suite holds its defs separately from the function's variables and parameters.
-    return scope.kind === "block" && scope.parent?.node.type === FUNCTION_DEFINITION;
+  canGain(scope, declaration) {
+    if (!directFunctionBodyOwner(scope)) return false;
+    if (!declaration) return true;
+    // Leave competing definitions and names bound outside this suite on the existing lookup path.
+    const name = normalizePythonIdentifier(declaration.text);
+    return hasSingleDirectDef(scope.node, name, declaration) && !pythonScopeDirective(scope.node, name);
   },
-  unprovenAt(scope, name, use) {
-    if (scope.kind !== "function" || scope.node.type !== FUNCTION_DEFINITION) return false;
+  unprovenAt(scope, name, use, hasBinding) {
+    const owner = directFunctionBodyOwner(scope);
+    if (owner) {
+      const def = scope.map.get(name);
+      if (def?.kind !== "function" || !def.node) return;
+      const local = owner.map.get(name);
+      if (local?.kind !== "local") return;
+      if (pythonScopeDirective(scope.node, name)) return;
+      // Source order cannot select the value a closure reads. An eager read can use an already executed write.
+      if (readsEnclosingCell(use, owner.node, name)) return "binding";
+      // An import, deletion, or another def can also intervene; keep the existing answer in those cases.
+      if (!hasSingleDirectDef(scope.node, name, def.node)) return;
+      return eagerRebinding(scope.node, local, use, def.node.startIndex);
+    }
+    if (hasBinding || scope.kind !== "function" || scope.node.type !== FUNCTION_DEFINITION) return;
     const body = scope.node.childForFieldName("body");
     // A compound suite can bind the cell even when none of its block scopes contains the read.
-    if (!body || use.startIndex < body.startIndex || use.endIndex > body.endIndex) return false;
-    if (pythonStatementBinding(body, name) !== "unproven-def") return false;
-    return !pythonScopeDirective(body, name) && readsEnclosingCell(use, scope.node, name);
+    if (!body || use.startIndex < body.startIndex || use.endIndex > body.endIndex) return;
+    if (pythonStatementBinding(body, name) !== "unproven-def") return;
+    if (!pythonScopeDirective(body, name) && readsEnclosingCell(use, scope.node, name)) return "fallback";
   },
-  markUnproven(scopes, owner, name) {
-    markClosureCompetitors(scopes, owner, name, undefined);
-    for (let scope = owner.parent; scope; scope = scope.parent) {
+  markUnproven(scopes, at, name) {
+    const owner = directFunctionBodyOwner(at);
+    markClosureCompetitors(scopes, owner ?? at, name, undefined);
+    // The competing direct bindings prove that the read has no module or enclosing-function fallback.
+    if (owner) return;
+    for (let scope = at.parent; scope; scope = scope.parent) {
       if (scope.node.parent?.type === CLASS_DEFINITION) continue;
       const binding = scope.map.get(name);
       if (!binding) continue;
@@ -109,10 +192,7 @@ export const pythonClosureBindingBeforeDeclaration: BindingBeforeDeclaration = (
   const directive = pythonScopeDirective(outerBody, name)?.parent?.type;
   const onlyBinding =
     !directive && scope.map.get(name) === binding && !binding.earlierSameScope && !enclosing.map.has(name);
-  if (onlyBinding) {
-    const statement = pythonStatementBinding(outerBody, name);
-    if (statement && statement !== "unproven-def" && statement.startIndex === binding.node.startIndex) return true;
-  }
+  if (onlyBinding && hasSingleDirectDef(outerBody, name, binding.node)) return true;
   if (collecting) markClosureCompetitors(collecting, enclosing, name, directive);
   return false;
 };

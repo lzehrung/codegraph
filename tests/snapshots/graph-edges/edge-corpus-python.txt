@@ -9,6 +9,8 @@ file imports/pkg/sub/consumer.py -> imports/pkg/source.py raw=..source
 file imports/pkg/sub/consumer.py -> imports/pkg/source.py type-only raw=pkg.source
 file imports/pkg/sub/same_name_alias.py -> imports/pkg/source.py raw=..source
 file imports/pkg/sub/unimported_child.py -> imports/pkg/__init__.py raw=pkg
+file scopes/closure_limits.py -> external:contextlib raw=contextlib
+file scopes/closure_limits.py -> scopes/closure_fallback.py raw=closure_fallback
 file scopes/rebinding.py -> scopes/api.py raw=api
 symbol imports/pkg/__init__.py::exported_value@import -[public_value]-> imports/pkg/source.py::public_value@3:5
 symbol imports/pkg/sub/consumer.py::User@import -[User]-> imports/pkg/models.py::User@2:7
@@ -41,6 +43,18 @@ symbol imports/pkg/sub/same_name_alias.py::public_value@import -[public_value]->
 symbol imports/pkg/sub/same_name_alias.py::use_same_name_alias@3:5 -[calls]-> imports/pkg/source.py::public_value@3:5 site=4:12
 symbol imports/pkg/sub/same_name_alias.py::use_same_name_alias@3:5 -[uses]-> imports/pkg/source.py::public_value@3:5
 symbol imports/pkg/sub/unimported_child.py::pkg@import -[exported_value]-> imports/pkg/source.py::public_value@3:5
+symbol scopes/closure_limits.py::factory@49:9 -[calls]-> scopes/closure_limits.py::wrap@4:5 site=56:24
+symbol scopes/closure_limits.py::factory_global@31:5 -[calls]-> scopes/closure_limits.py::wrap@4:5 site=38:21
+symbol scopes/closure_limits.py::factory_import@18:5 -[calls]-> scopes/closure_limits.py::helper@19:9 site=25:12
+symbol scopes/closure_limits.py::factory_import@18:5 -[calls]-> scopes/closure_limits.py::wrap@4:5 site=22:14
+symbol scopes/closure_limits.py::factory_import@18:5 -[uses]-> scopes/closure_fallback.py::helper@1:5
+symbol scopes/closure_limits.py::helper@import -[helper]-> scopes/closure_fallback.py::helper@1:5
+symbol scopes/closure_limits.py::reader@40:9 -[calls]-> scopes/closure_limits.py::global_helper@35:9 site=41:16
+symbol scopes/closure_limits.py::reader@58:13 -[calls]-> scopes/closure_limits.py::outer_helper@53:13 site=59:20
+symbol scopes/closure_limits.py::run@67:9 -[calls]-> scopes/closure_limits.py::reader@72:13 site=75:17
+symbol scopes/closure_limits.py::run@67:9 -[calls]-> scopes/closure_limits.py::reader@72:13 site=82:27
+symbol scopes/closure_limits.py::run@67:9 -[member_of]-> scopes/closure_limits.py::DeletionAndRedefinition@66:7
+symbol scopes/closure_limits.py::run@9:9 -[member_of]-> scopes/closure_limits.py::CompoundSuite@8:7
 symbol scopes/rebinding.py::api@import -[run]-> scopes/api.py::run@2:5
 symbol scopes/scope.py::ShadowedSuperChild@53:7 -[extends]-> scopes/scope.py::ShadowedSuperBase@48:7 site=53:26
 symbol scopes/scope.py::__init__@11:9 -[member_of]-> scopes/scope.py::Counter@8:7

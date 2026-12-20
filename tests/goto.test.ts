@@ -40,6 +40,7 @@ import {
 } from "./helpers/python-plain-declaration-fixture.js";
 import { PYTHON_FORWARD_GOTOS, PYTHON_FORWARD_SOURCES } from "./helpers/python-forward-closure-fixture.js";
 import { pythonConditionalClosure, PYTHON_CONDITIONAL_CLOSURES } from "./helpers/python-conditional-closure-fixture.js";
+import { pythonReboundClosure } from "./helpers/python-rebound-closure-fixture.js";
 import { describe, it, expect, vi } from "vitest";
 import { GO_INTERFACE_METHOD_SOURCES, expectGoInterfaceMethodGoto } from "./helpers/go-interface-method-fixture.js";
 import {
@@ -1281,6 +1282,29 @@ describe("Go to Definition", () => {
       await withBatch3Fixture("cg-python-conditional-goto-", sources, async (fixture) => {
         const index = await buildProjectIndex(fixture.root, { cache: "off" });
         await expectGoto(fixture, index, use, "not_found");
+        await expectGoto(fixture, index, controlUse, decoy);
+      });
+    });
+
+    it("leaves a Python method's rebound closure call unresolved but finds its eager wrapper input", async () => {
+      const { sources, def, rhs, use, controlUse, decoy } = pythonReboundClosure("wrapped", true);
+      await withBatch3Fixture("cg-python-rebound-goto-", sources, async (fixture) => {
+        const index = await buildProjectIndex(fixture.root, { cache: "off" });
+        await expectGoto(fixture, index, use, "not_found");
+        await expectGoto(fixture, index, { ...rhs!, nth: rhs!.occurrence ?? 1 }, def);
+        await expectGoto(fixture, index, controlUse, decoy);
+      });
+    });
+
+    it("goes to an executed Python assignment, not its original nested def or the import decoy", async () => {
+      const { sources, def, assignment, rhs, use, controlUse, decoy } = pythonReboundClosure("wrapped", true, {
+        reader: "eager",
+      });
+      await withBatch3Fixture("cg-python-eager-goto-", sources, async (fixture) => {
+        const index = await buildProjectIndex(fixture.root, { cache: "off" });
+        await expectGoto(fixture, index, use, assignment!);
+        await expectGoto(fixture, index, assignment!, assignment!);
+        await expectGoto(fixture, index, { ...rhs!, nth: rhs!.occurrence ?? 1 }, def);
         await expectGoto(fixture, index, controlUse, decoy);
       });
     });

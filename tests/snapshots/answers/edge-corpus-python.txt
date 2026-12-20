@@ -11,6 +11,8 @@ file imports/pkg/sub/consumer.py language=python identifiers=59 declarations=7 s
 file imports/pkg/sub/same_name_alias.py language=python identifiers=5 declarations=1 syntax=available
 file imports/pkg/sub/unimported_child.py language=python identifiers=5 declarations=1 syntax=available
 file scopes/api.py language=python identifiers=1 declarations=1 syntax=available
+file scopes/closure_fallback.py language=python identifiers=1 declarations=1 syntax=available
+file scopes/closure_limits.py language=python identifiers=55 declarations=22 syntax=available
 file scopes/docstrings.py language=python identifiers=3 declarations=1 syntax=available
 file scopes/rebinding.py language=python identifiers=9 declarations=1 syntax=available
 file scopes/scope.py language=python identifiers=59 declarations=19 syntax=available
@@ -94,6 +96,62 @@ goto imports/pkg/sub/unimported_child.py:4:12 "pkg" -> not_found "No matching lo
 goto imports/pkg/sub/unimported_child.py:4:16 "child" -> not_found "No matching receiver member definition"
 goto imports/pkg/sub/unimported_child.py:4:22 "value" -> not_found "No matching receiver member definition"
 goto scopes/api.py:2:5 "run" -> ok scopes/api.py:2:5-2:8 function "run" prov={"backend":"native","confidence":"high","resolution":"exact"}
+goto scopes/closure_fallback.py:1:5 "helper" -> ok scopes/closure_fallback.py:1:5-1:11 function "helper" prov={"backend":"native","confidence":"high","resolution":"exact"}
+goto scopes/closure_limits.py:10:12 "flag" -> ok scopes/closure_limits.py:9:19-9:23 variable "flag" prov={"backend":"native","confidence":"high","resolution":"exact"}
+goto scopes/closure_limits.py:11:17 "nested" -> ok scopes/closure_limits.py:11:17-11:23 function "nested" prov={"backend":"native","confidence":"high","resolution":"exact"}
+goto scopes/closure_limits.py:14:20 "nested" -> not_found "No matching local or imported definition"
+goto scopes/closure_limits.py:18:5 "factory_import" -> ok scopes/closure_limits.py:18:5-18:19 function "factory_import" prov={"backend":"native","confidence":"high","resolution":"exact"}
+goto scopes/closure_limits.py:19:9 "helper" -> ok scopes/closure_limits.py:19:9-19:15 function "helper" prov={"backend":"native","confidence":"high","resolution":"exact"}
+goto scopes/closure_limits.py:1:24 "nullcontext" -> not_found "No matching local or imported definition"
+goto scopes/closure_limits.py:1:6 "contextlib" -> not_found "A selector or argument label does not name a lexical value"
+goto scopes/closure_limits.py:22:14 "wrap" -> ok scopes/closure_limits.py:4:5-4:9 function "wrap" prov={"backend":"native","confidence":"high","resolution":"exact"}
+goto scopes/closure_limits.py:22:19 "helper" -> ok scopes/closure_limits.py:19:9-19:15 function "helper" prov={"backend":"native","confidence":"high","resolution":"exact"}
+goto scopes/closure_limits.py:22:5 "helper" -> ok scopes/closure_limits.py:19:9-19:15 function "helper" prov={"backend":"native","confidence":"high","resolution":"exact"}
+goto scopes/closure_limits.py:23:10 "closure_fallback" -> not_found "A selector or argument label does not name a lexical value"
+goto scopes/closure_limits.py:23:34 "helper" -> ok scopes/closure_limits.py:19:9-19:15 function "helper" prov={"backend":"native","confidence":"high","resolution":"exact"}
+goto scopes/closure_limits.py:25:12 "helper" -> ok scopes/closure_limits.py:19:9-19:15 function "helper" prov={"backend":"native","confidence":"high","resolution":"exact"}
+goto scopes/closure_limits.py:28:1 "global_helper" -> ok scopes/closure_limits.py:28:1-28:14 variable "global_helper" prov={"backend":"native","confidence":"high","resolution":"exact"}
+goto scopes/closure_limits.py:31:5 "factory_global" -> ok scopes/closure_limits.py:31:5-31:19 function "factory_global" prov={"backend":"native","confidence":"high","resolution":"exact"}
+goto scopes/closure_limits.py:32:12 "global_helper" -> ok scopes/closure_limits.py:28:1-28:14 variable "global_helper" prov={"backend":"native","confidence":"high","resolution":"exact"}
+goto scopes/closure_limits.py:35:9 "global_helper" -> ok scopes/closure_limits.py:35:9-35:22 function "global_helper" prov={"backend":"native","confidence":"high","resolution":"exact"}
+goto scopes/closure_limits.py:38:21 "wrap" -> ok scopes/closure_limits.py:4:5-4:9 function "wrap" prov={"backend":"native","confidence":"high","resolution":"exact"}
+goto scopes/closure_limits.py:38:26 "global_helper" -> ok scopes/closure_limits.py:35:9-35:22 function "global_helper" prov={"backend":"native","confidence":"high","resolution":"exact"}
+goto scopes/closure_limits.py:38:5 "global_helper" -> ok scopes/closure_limits.py:35:9-35:22 function "global_helper" prov={"backend":"native","confidence":"high","resolution":"exact"}
+goto scopes/closure_limits.py:40:9 "reader" -> ok scopes/closure_limits.py:40:9-40:15 function "reader" prov={"backend":"native","confidence":"high","resolution":"exact"}
+goto scopes/closure_limits.py:41:16 "global_helper" -> ok scopes/closure_limits.py:35:9-35:22 function "global_helper" prov={"backend":"native","confidence":"high","resolution":"exact"}
+goto scopes/closure_limits.py:43:12 "reader" -> ok scopes/closure_limits.py:40:9-40:15 function "reader" prov={"backend":"native","confidence":"high","resolution":"exact"}
+goto scopes/closure_limits.py:46:5 "enclosing" -> ok scopes/closure_limits.py:46:5-46:14 function "enclosing" prov={"backend":"native","confidence":"high","resolution":"exact"}
+goto scopes/closure_limits.py:47:5 "outer_helper" -> ok scopes/closure_limits.py:47:5-47:17 variable "outer_helper" prov={"backend":"native","confidence":"high","resolution":"exact"}
+goto scopes/closure_limits.py:49:9 "factory" -> ok scopes/closure_limits.py:49:9-49:16 function "factory" prov={"backend":"native","confidence":"high","resolution":"exact"}
+goto scopes/closure_limits.py:4:10 "f" -> ok scopes/closure_limits.py:4:10-4:11 variable "f" prov={"backend":"native","confidence":"high","resolution":"exact"}
+goto scopes/closure_limits.py:4:5 "wrap" -> ok scopes/closure_limits.py:4:5-4:9 function "wrap" prov={"backend":"native","confidence":"high","resolution":"exact"}
+goto scopes/closure_limits.py:50:18 "outer_helper" -> ok scopes/closure_limits.py:47:5-47:17 variable "outer_helper" prov={"backend":"native","confidence":"high","resolution":"exact"}
+goto scopes/closure_limits.py:53:13 "outer_helper" -> ok scopes/closure_limits.py:53:13-53:25 function "outer_helper" prov={"backend":"native","confidence":"high","resolution":"exact"}
+goto scopes/closure_limits.py:56:24 "wrap" -> ok scopes/closure_limits.py:4:5-4:9 function "wrap" prov={"backend":"native","confidence":"high","resolution":"exact"}
+goto scopes/closure_limits.py:56:29 "outer_helper" -> ok scopes/closure_limits.py:53:13-53:25 function "outer_helper" prov={"backend":"native","confidence":"high","resolution":"exact"}
+goto scopes/closure_limits.py:56:9 "outer_helper" -> ok scopes/closure_limits.py:53:13-53:25 function "outer_helper" prov={"backend":"native","confidence":"high","resolution":"exact"}
+goto scopes/closure_limits.py:58:13 "reader" -> ok scopes/closure_limits.py:58:13-58:19 function "reader" prov={"backend":"native","confidence":"high","resolution":"exact"}
+goto scopes/closure_limits.py:59:20 "outer_helper" -> ok scopes/closure_limits.py:53:13-53:25 function "outer_helper" prov={"backend":"native","confidence":"high","resolution":"exact"}
+goto scopes/closure_limits.py:5:21 "f" -> ok scopes/closure_limits.py:4:10-4:11 variable "f" prov={"backend":"native","confidence":"high","resolution":"exact"}
+goto scopes/closure_limits.py:61:16 "reader" -> ok scopes/closure_limits.py:58:13-58:19 function "reader" prov={"backend":"native","confidence":"high","resolution":"exact"}
+goto scopes/closure_limits.py:63:12 "factory" -> ok scopes/closure_limits.py:49:9-49:16 function "factory" prov={"backend":"native","confidence":"high","resolution":"exact"}
+goto scopes/closure_limits.py:66:7 "DeletionAndRedefinition" -> ok scopes/closure_limits.py:66:7-66:30 class "DeletionAndRedefinition" prov={"backend":"native","confidence":"high","resolution":"exact"}
+goto scopes/closure_limits.py:67:13 "self" -> ok scopes/closure_limits.py:67:13-67:17 variable "self" prov={"backend":"native","confidence":"high","resolution":"exact"}
+goto scopes/closure_limits.py:67:9 "run" -> ok scopes/closure_limits.py:67:9-67:12 function "run" prov={"backend":"native","confidence":"high","resolution":"exact"}
+goto scopes/closure_limits.py:69:13 "target" -> ok scopes/closure_limits.py:69:13-69:19 function "target" prov={"backend":"native","confidence":"high","resolution":"exact"}
+goto scopes/closure_limits.py:72:13 "reader" -> ok scopes/closure_limits.py:72:13-72:19 function "reader" prov={"backend":"native","confidence":"high","resolution":"exact"}
+goto scopes/closure_limits.py:73:20 "target" -> not_found "Local is not in scope before its declaration"
+goto scopes/closure_limits.py:75:17 "reader" -> ok scopes/closure_limits.py:72:13-72:19 function "reader" prov={"backend":"native","confidence":"high","resolution":"exact"}
+goto scopes/closure_limits.py:75:9 "first" -> ok scopes/closure_limits.py:75:9-75:14 variable "first" prov={"backend":"native","confidence":"high","resolution":"exact"}
+goto scopes/closure_limits.py:76:14 "nullcontext" -> not_found "No matching local or imported definition"
+goto scopes/closure_limits.py:77:17 "target" -> not_found "No matching local or imported definition"
+goto scopes/closure_limits.py:79:17 "target" -> ok scopes/closure_limits.py:79:17-79:23 function "target" prov={"backend":"native","confidence":"high","resolution":"exact"}
+goto scopes/closure_limits.py:82:20 "first" -> ok scopes/closure_limits.py:75:9-75:14 variable "first" prov={"backend":"native","confidence":"high","resolution":"exact"}
+goto scopes/closure_limits.py:82:27 "reader" -> ok scopes/closure_limits.py:72:13-72:19 function "reader" prov={"backend":"native","confidence":"high","resolution":"exact"}
+goto scopes/closure_limits.py:8:7 "CompoundSuite" -> ok scopes/closure_limits.py:8:7-8:20 class "CompoundSuite" prov={"backend":"native","confidence":"high","resolution":"exact"}
+goto scopes/closure_limits.py:9:13 "self" -> ok scopes/closure_limits.py:9:13-9:17 variable "self" prov={"backend":"native","confidence":"high","resolution":"exact"}
+goto scopes/closure_limits.py:9:19 "flag" -> ok scopes/closure_limits.py:9:19-9:23 variable "flag" prov={"backend":"native","confidence":"high","resolution":"exact"}
+goto scopes/closure_limits.py:9:9 "run" -> ok scopes/closure_limits.py:9:9-9:12 function "run" prov={"backend":"native","confidence":"high","resolution":"exact"}
 goto scopes/docstrings.py:1:5 "label" -> ok scopes/docstrings.py:1:5-1:10 function "label" prov={"backend":"native","confidence":"high","resolution":"exact"}
 goto scopes/docstrings.py:2:5 "score" -> ok scopes/docstrings.py:2:5-2:10 variable "score" prov={"backend":"native","confidence":"high","resolution":"exact"}
 goto scopes/docstrings.py:5:21 "score" -> ok scopes/docstrings.py:2:5-2:10 variable "score" prov={"backend":"native","confidence":"high","resolution":"exact"}
@@ -166,7 +224,7 @@ goto scopes/scope.py:6:12 "function" -> ok scopes/scope.py:5:11-5:19 variable "f
 goto scopes/scope.py:8:7 "Counter" -> ok scopes/scope.py:8:7-8:14 class "Counter" prov={"backend":"native","confidence":"high","resolution":"exact"}
 goto scopes/scope.py:9:5 "count" -> ok scopes/scope.py:9:5-9:10 variable "count" prov={"backend":"native","confidence":"high","resolution":"exact"}
 project tests/edge-corpus/python/imports files=9 goto=79 declarations=16 referenceTargets=18
-project tests/edge-corpus/python/scopes files=4 goto=72 declarations=22 referenceTargets=34
+project tests/edge-corpus/python/scopes files=6 goto=128 declarations=45 referenceTargets=61
 ref imports/pkg/__init__.py:2:1-2:8 variable "__all__" -> imports/pkg/__init__.py:2:1-2:8 order=0
 ref imports/pkg/child.py:2:5-2:10 function "value" -> imports/pkg/child.py:2:5-2:10 order=0
 ref imports/pkg/exported_value.py:2:5-2:19 function "exported_value" -> imports/pkg/exported_value.py:2:5-2:19 order=0
@@ -221,6 +279,56 @@ ref imports/pkg/sub/unimported_child.py:3:5-3:15 function "read_child" -> import
 ref scopes/api.py:2:5-2:8 function "run" -> scopes/api.py:2:5-2:8 order=0
 ref scopes/api.py:2:5-2:8 function "run" -> scopes/rebinding.py:3:5-3:8 order=1 via={"import":{"from":"api","kind":"namespace","localNS":"api","mechanism":"python","moduleLevel":true,"resolved":"scopes/api.py"},"namespaceMember":"run"}
 ref scopes/api.py:2:5-2:8 function "run" -> scopes/rebinding.py:4:5-4:8 order=2 via={"import":{"from":"api","kind":"namespace","localNS":"api","mechanism":"python","moduleLevel":true,"resolved":"scopes/api.py"},"namespaceMember":"run"}
+ref scopes/closure_fallback.py:1:5-1:11 function "helper" -> scopes/closure_fallback.py:1:5-1:11 order=0
+ref scopes/closure_fallback.py:1:5-1:11 function "helper" -> scopes/closure_limits.py:23:34-23:40 order=1 via={"import":{"from":"closure_fallback","imported":"helper","importedRange":"23:34-23:40@507:513","kind":"named","local":"helper","localRange":"23:34-23:40@507:513","mechanism":"python","moduleLevel":false,"resolved":"scopes/closure_fallback.py"},"importBinding":"imported"}
+ref scopes/closure_limits.py:11:17-11:23 function "nested" -> scopes/closure_limits.py:11:17-11:23 order=0
+ref scopes/closure_limits.py:18:5-18:19 function "factory_import" -> scopes/closure_limits.py:18:5-18:19 order=0
+ref scopes/closure_limits.py:19:9-19:15 function "helper" -> scopes/closure_limits.py:19:9-19:15 order=0
+ref scopes/closure_limits.py:19:9-19:15 function "helper" -> scopes/closure_limits.py:22:19-22:25 order=1
+ref scopes/closure_limits.py:19:9-19:15 function "helper" -> scopes/closure_limits.py:23:34-23:40 order=2
+ref scopes/closure_limits.py:19:9-19:15 function "helper" -> scopes/closure_limits.py:25:12-25:18 order=3
+ref scopes/closure_limits.py:22:5-22:11 variable "helper" -> scopes/closure_limits.py:22:5-22:11 order=0
+ref scopes/closure_limits.py:28:1-28:14 variable "global_helper" -> scopes/closure_limits.py:28:1-28:14 order=0
+ref scopes/closure_limits.py:28:1-28:14 variable "global_helper" -> scopes/closure_limits.py:32:12-32:25 order=1 prov={"backend":"native","confidence":"high","resolution":"exact"}
+ref scopes/closure_limits.py:31:5-31:19 function "factory_global" -> scopes/closure_limits.py:31:5-31:19 order=0
+ref scopes/closure_limits.py:35:9-35:22 function "global_helper" -> scopes/closure_limits.py:35:9-35:22 order=0
+ref scopes/closure_limits.py:35:9-35:22 function "global_helper" -> scopes/closure_limits.py:38:26-38:39 order=2 prov={"backend":"native","confidence":"high","resolution":"exact"}
+ref scopes/closure_limits.py:35:9-35:22 function "global_helper" -> scopes/closure_limits.py:38:5-38:18 order=1 prov={"backend":"native","confidence":"high","resolution":"exact"}
+ref scopes/closure_limits.py:35:9-35:22 function "global_helper" -> scopes/closure_limits.py:41:16-41:29 order=3 prov={"backend":"native","confidence":"high","resolution":"exact"}
+ref scopes/closure_limits.py:40:9-40:15 function "reader" -> scopes/closure_limits.py:40:9-40:15 order=0
+ref scopes/closure_limits.py:40:9-40:15 function "reader" -> scopes/closure_limits.py:43:12-43:18 order=1
+ref scopes/closure_limits.py:46:5-46:14 function "enclosing" -> scopes/closure_limits.py:46:5-46:14 order=0
+ref scopes/closure_limits.py:47:5-47:17 variable "outer_helper" -> scopes/closure_limits.py:47:5-47:17 order=0
+ref scopes/closure_limits.py:47:5-47:17 variable "outer_helper" -> scopes/closure_limits.py:50:18-50:30 order=1
+ref scopes/closure_limits.py:49:9-49:16 function "factory" -> scopes/closure_limits.py:49:9-49:16 order=0
+ref scopes/closure_limits.py:49:9-49:16 function "factory" -> scopes/closure_limits.py:63:12-63:19 order=1
+ref scopes/closure_limits.py:4:10-4:11 variable "f" -> scopes/closure_limits.py:4:10-4:11 order=0
+ref scopes/closure_limits.py:4:10-4:11 variable "f" -> scopes/closure_limits.py:5:21-5:22 order=1
+ref scopes/closure_limits.py:4:5-4:9 function "wrap" -> scopes/closure_limits.py:22:14-22:18 order=1
+ref scopes/closure_limits.py:4:5-4:9 function "wrap" -> scopes/closure_limits.py:38:21-38:25 order=2
+ref scopes/closure_limits.py:4:5-4:9 function "wrap" -> scopes/closure_limits.py:4:5-4:9 order=0
+ref scopes/closure_limits.py:4:5-4:9 function "wrap" -> scopes/closure_limits.py:56:24-56:28 order=3
+ref scopes/closure_limits.py:53:13-53:25 function "outer_helper" -> scopes/closure_limits.py:53:13-53:25 order=0
+ref scopes/closure_limits.py:53:13-53:25 function "outer_helper" -> scopes/closure_limits.py:56:29-56:41 order=2
+ref scopes/closure_limits.py:53:13-53:25 function "outer_helper" -> scopes/closure_limits.py:56:9-56:21 order=1
+ref scopes/closure_limits.py:53:13-53:25 function "outer_helper" -> scopes/closure_limits.py:59:20-59:32 order=3
+ref scopes/closure_limits.py:58:13-58:19 function "reader" -> scopes/closure_limits.py:58:13-58:19 order=0
+ref scopes/closure_limits.py:58:13-58:19 function "reader" -> scopes/closure_limits.py:61:16-61:22 order=1
+ref scopes/closure_limits.py:66:7-66:30 class "DeletionAndRedefinition" -> scopes/closure_limits.py:66:7-66:30 order=0
+ref scopes/closure_limits.py:67:13-67:17 variable "self" -> scopes/closure_limits.py:67:13-67:17 order=0
+ref scopes/closure_limits.py:67:9-67:12 function "run" -> scopes/closure_limits.py:67:9-67:12 order=0
+ref scopes/closure_limits.py:69:13-69:19 function "target" -> scopes/closure_limits.py:69:13-69:19 order=0
+ref scopes/closure_limits.py:72:13-72:19 function "reader" -> scopes/closure_limits.py:72:13-72:19 order=0
+ref scopes/closure_limits.py:72:13-72:19 function "reader" -> scopes/closure_limits.py:75:17-75:23 order=1
+ref scopes/closure_limits.py:72:13-72:19 function "reader" -> scopes/closure_limits.py:82:27-82:33 order=2
+ref scopes/closure_limits.py:75:9-75:14 variable "first" -> scopes/closure_limits.py:75:9-75:14 order=0
+ref scopes/closure_limits.py:75:9-75:14 variable "first" -> scopes/closure_limits.py:82:20-82:25 order=1
+ref scopes/closure_limits.py:79:17-79:23 function "target" -> scopes/closure_limits.py:79:17-79:23 order=0
+ref scopes/closure_limits.py:8:7-8:20 class "CompoundSuite" -> scopes/closure_limits.py:8:7-8:20 order=0
+ref scopes/closure_limits.py:9:13-9:17 variable "self" -> scopes/closure_limits.py:9:13-9:17 order=0
+ref scopes/closure_limits.py:9:19-9:23 variable "flag" -> scopes/closure_limits.py:10:12-10:16 order=1
+ref scopes/closure_limits.py:9:19-9:23 variable "flag" -> scopes/closure_limits.py:9:19-9:23 order=0
+ref scopes/closure_limits.py:9:9-9:12 function "run" -> scopes/closure_limits.py:9:9-9:12 order=0
 ref scopes/docstrings.py:1:5-1:10 function "label" -> scopes/docstrings.py:1:5-1:10 order=0
 ref scopes/docstrings.py:2:5-2:10 variable "score" -> scopes/docstrings.py:2:5-2:10 order=0
 ref scopes/docstrings.py:2:5-2:10 variable "score" -> scopes/docstrings.py:5:21-5:26 order=1
@@ -302,6 +410,33 @@ refs imports/pkg/sub/consumer.py:9:9-9:14 variable "value" -> ok imports/pkg/sub
 refs imports/pkg/sub/same_name_alias.py:3:5-3:24 function "use_same_name_alias" -> ok imports/pkg/sub/same_name_alias.py:3:5-3:24 function "use_same_name_alias" coverage=complete scope=indexed_candidates reasons=[] affected=[] count=1 prov={"backend":"native","confidence":"high","resolution":"exact"}
 refs imports/pkg/sub/unimported_child.py:3:5-3:15 function "read_child" -> ok imports/pkg/sub/unimported_child.py:3:5-3:15 function "read_child" coverage=complete scope=indexed_candidates reasons=[] affected=[] count=1 prov={"backend":"native","confidence":"high","resolution":"exact"}
 refs scopes/api.py:2:5-2:8 function "run" -> ok scopes/api.py:2:5-2:8 function "run" coverage=complete scope=indexed_candidates reasons=[] affected=[] count=3 prov={"backend":"native","confidence":"high","resolution":"exact"}
+refs scopes/closure_fallback.py:1:5-1:11 function "helper" -> ok scopes/closure_fallback.py:1:5-1:11 function "helper" coverage=complete scope=indexed_candidates reasons=[] affected=[] count=2 prov={"backend":"native","confidence":"high","resolution":"exact"}
+refs scopes/closure_limits.py:11:17-11:23 function "nested" -> ok scopes/closure_limits.py:11:17-11:23 function "nested" coverage=complete scope=indexed_candidates reasons=[] affected=[] count=1 prov={"backend":"native","confidence":"high","resolution":"exact"}
+refs scopes/closure_limits.py:18:5-18:19 function "factory_import" -> ok scopes/closure_limits.py:18:5-18:19 function "factory_import" coverage=complete scope=indexed_candidates reasons=[] affected=[] count=1 prov={"backend":"native","confidence":"high","resolution":"exact"}
+refs scopes/closure_limits.py:19:9-19:15 function "helper" -> ok scopes/closure_limits.py:19:9-19:15 function "helper" coverage=complete scope=indexed_candidates reasons=[] affected=[] count=4 prov={"backend":"native","confidence":"high","resolution":"exact"}
+refs scopes/closure_limits.py:22:5-22:11 variable "helper" -> ok scopes/closure_limits.py:22:5-22:11 variable "helper" coverage=complete scope=indexed_candidates reasons=[] affected=[] count=1 prov={"backend":"native","confidence":"high","resolution":"exact"}
+refs scopes/closure_limits.py:28:1-28:14 variable "global_helper" -> ok scopes/closure_limits.py:28:1-28:14 variable "global_helper" coverage=complete scope=indexed_candidates reasons=[] affected=[] count=2 prov={"backend":"native","confidence":"high","resolution":"exact"}
+refs scopes/closure_limits.py:31:5-31:19 function "factory_global" -> ok scopes/closure_limits.py:31:5-31:19 function "factory_global" coverage=complete scope=indexed_candidates reasons=[] affected=[] count=1 prov={"backend":"native","confidence":"high","resolution":"exact"}
+refs scopes/closure_limits.py:35:9-35:22 function "global_helper" -> ok scopes/closure_limits.py:35:9-35:22 function "global_helper" coverage=complete scope=indexed_candidates reasons=[] affected=[] count=4 prov={"backend":"native","confidence":"high","resolution":"exact"}
+refs scopes/closure_limits.py:40:9-40:15 function "reader" -> ok scopes/closure_limits.py:40:9-40:15 function "reader" coverage=complete scope=indexed_candidates reasons=[] affected=[] count=2 prov={"backend":"native","confidence":"high","resolution":"exact"}
+refs scopes/closure_limits.py:46:5-46:14 function "enclosing" -> ok scopes/closure_limits.py:46:5-46:14 function "enclosing" coverage=complete scope=indexed_candidates reasons=[] affected=[] count=1 prov={"backend":"native","confidence":"high","resolution":"exact"}
+refs scopes/closure_limits.py:47:5-47:17 variable "outer_helper" -> ok scopes/closure_limits.py:47:5-47:17 variable "outer_helper" coverage=complete scope=indexed_candidates reasons=[] affected=[] count=2 prov={"backend":"native","confidence":"high","resolution":"exact"}
+refs scopes/closure_limits.py:49:9-49:16 function "factory" -> ok scopes/closure_limits.py:49:9-49:16 function "factory" coverage=complete scope=indexed_candidates reasons=[] affected=[] count=2 prov={"backend":"native","confidence":"high","resolution":"exact"}
+refs scopes/closure_limits.py:4:10-4:11 variable "f" -> ok scopes/closure_limits.py:4:10-4:11 variable "f" coverage=complete scope=indexed_candidates reasons=[] affected=[] count=2 prov={"backend":"native","confidence":"high","resolution":"exact"}
+refs scopes/closure_limits.py:4:5-4:9 function "wrap" -> ok scopes/closure_limits.py:4:5-4:9 function "wrap" coverage=complete scope=indexed_candidates reasons=[] affected=[] count=4 prov={"backend":"native","confidence":"high","resolution":"exact"}
+refs scopes/closure_limits.py:53:13-53:25 function "outer_helper" -> ok scopes/closure_limits.py:53:13-53:25 function "outer_helper" coverage=complete scope=indexed_candidates reasons=[] affected=[] count=4 prov={"backend":"native","confidence":"high","resolution":"exact"}
+refs scopes/closure_limits.py:58:13-58:19 function "reader" -> ok scopes/closure_limits.py:58:13-58:19 function "reader" coverage=complete scope=indexed_candidates reasons=[] affected=[] count=2 prov={"backend":"native","confidence":"high","resolution":"exact"}
+refs scopes/closure_limits.py:66:7-66:30 class "DeletionAndRedefinition" -> ok scopes/closure_limits.py:66:7-66:30 class "DeletionAndRedefinition" coverage=complete scope=indexed_candidates reasons=[] affected=[] count=1 prov={"backend":"native","confidence":"high","resolution":"exact"}
+refs scopes/closure_limits.py:67:13-67:17 variable "self" -> ok scopes/closure_limits.py:67:13-67:17 variable "self" coverage=complete scope=indexed_candidates reasons=[] affected=[] count=1 prov={"backend":"native","confidence":"high","resolution":"exact"}
+refs scopes/closure_limits.py:67:9-67:12 function "run" -> ok scopes/closure_limits.py:67:9-67:12 function "run" coverage=partial scope=indexed_candidates reasons=["strategy_unavailable"] affected=["scopes/rebinding.py"] count=1 prov={"backend":"native","confidence":"high","resolution":"exact"}
+refs scopes/closure_limits.py:69:13-69:19 function "target" -> ok scopes/closure_limits.py:69:13-69:19 function "target" coverage=complete scope=indexed_candidates reasons=[] affected=[] count=1 prov={"backend":"native","confidence":"high","resolution":"exact"}
+refs scopes/closure_limits.py:72:13-72:19 function "reader" -> ok scopes/closure_limits.py:72:13-72:19 function "reader" coverage=complete scope=indexed_candidates reasons=[] affected=[] count=3 prov={"backend":"native","confidence":"high","resolution":"exact"}
+refs scopes/closure_limits.py:75:9-75:14 variable "first" -> ok scopes/closure_limits.py:75:9-75:14 variable "first" coverage=complete scope=indexed_candidates reasons=[] affected=[] count=2 prov={"backend":"native","confidence":"high","resolution":"exact"}
+refs scopes/closure_limits.py:79:17-79:23 function "target" -> ok scopes/closure_limits.py:79:17-79:23 function "target" coverage=complete scope=indexed_candidates reasons=[] affected=[] count=1 prov={"backend":"native","confidence":"high","resolution":"exact"}
+refs scopes/closure_limits.py:8:7-8:20 class "CompoundSuite" -> ok scopes/closure_limits.py:8:7-8:20 class "CompoundSuite" coverage=complete scope=indexed_candidates reasons=[] affected=[] count=1 prov={"backend":"native","confidence":"high","resolution":"exact"}
+refs scopes/closure_limits.py:9:13-9:17 variable "self" -> ok scopes/closure_limits.py:9:13-9:17 variable "self" coverage=complete scope=indexed_candidates reasons=[] affected=[] count=1 prov={"backend":"native","confidence":"high","resolution":"exact"}
+refs scopes/closure_limits.py:9:19-9:23 variable "flag" -> ok scopes/closure_limits.py:9:19-9:23 variable "flag" coverage=complete scope=indexed_candidates reasons=[] affected=[] count=2 prov={"backend":"native","confidence":"high","resolution":"exact"}
+refs scopes/closure_limits.py:9:9-9:12 function "run" -> ok scopes/closure_limits.py:9:9-9:12 function "run" coverage=partial scope=indexed_candidates reasons=["strategy_unavailable"] affected=["scopes/rebinding.py"] count=1 prov={"backend":"native","confidence":"high","resolution":"exact"}
 refs scopes/docstrings.py:1:5-1:10 function "label" -> ok scopes/docstrings.py:1:5-1:10 function "label" coverage=complete scope=indexed_candidates reasons=[] affected=[] count=1 prov={"backend":"native","confidence":"high","resolution":"exact"}
 refs scopes/docstrings.py:2:5-2:10 variable "score" -> ok scopes/docstrings.py:2:5-2:10 variable "score" coverage=complete scope=indexed_candidates reasons=[] affected=[] count=2 prov={"backend":"native","confidence":"high","resolution":"exact"}
 refs scopes/rebinding.py:6:1-6:4 variable "api" -> ok scopes/rebinding.py:6:1-6:4 variable "api" coverage=complete scope=indexed_candidates reasons=[] affected=[] count=2 prov={"backend":"native","confidence":"high","resolution":"exact"}

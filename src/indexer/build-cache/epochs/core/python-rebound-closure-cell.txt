@@ -1,0 +1,1 @@
+Recompute Python graph units when a deferred read cannot select between a direct def and a rebinding assignment.
