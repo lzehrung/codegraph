@@ -1,5 +1,6 @@
 import { GO_IDENTIFIER_SOURCE, normalizeKotlinIdentifier, normalizeKotlinQualifiedName } from "../util/identifiers.js";
 import { rustAddedLibraryImportMatcher, type CargoManifestRead } from "../util/resolution/cargo-targets.js";
+import { pythonChangedModuleMatcher } from "../util/resolution/python.js";
 import { scssPartialSpecifierStems } from "../util/resolution/scss-partials.js";
 
 /**
@@ -39,6 +40,8 @@ export type ExternalSpecifierResolutionData = {
   reResolveAnyAddedExtensions?: readonly string[];
   /** An added file stem may match any module segment, not only the last. */
   matchesModuleSegments?: boolean;
+  /** A removed path can change resolution without being a previous target, for example by removing a conflict. */
+  recheckDeletedPaths?: true;
   /** Additional specifier candidates that do not name any added file's stem. */
   addedSpecifierMatcher?: (
     projectRoot: string,
@@ -236,6 +239,8 @@ export const IMPORT_RESOLUTION_ROWS: Record<string, ImportResolutionRow> = {
     externalSpecifierResolution: {
       separator: "python",
       importNamesDirectory: "ancestors",
+      recheckDeletedPaths: true,
+      addedSpecifierMatcher: (_projectRoot, paths) => pythonChangedModuleMatcher(paths),
     },
   },
   rst: { omittedReason: "reStructuredText document format; embedded code blocks parse as their own language." },

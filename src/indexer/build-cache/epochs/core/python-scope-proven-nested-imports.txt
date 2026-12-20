@@ -1,0 +1,1 @@
+Keep ordinary parent-anchor lookups inside a nested project only when a proven root package would cross its boundary.

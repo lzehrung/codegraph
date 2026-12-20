@@ -1341,7 +1341,12 @@ export function resolveImported(
 
   // A named `from pkg import child` may load child as a submodule. A plain
   // namespace import of pkg cannot gain child solely because child.py exists.
-  if (importRules.resolveSubmodule && imp.kind === "named" && imp.mechanism === importRules.submoduleMechanism) {
+  if (
+    importRules.resolveSubmodule &&
+    imp.kind === "named" &&
+    !imp.pythonPackaged &&
+    imp.mechanism === importRules.submoduleMechanism
+  ) {
     if (dependencyRecording.enabled) recordSubmoduleProbes(targetFile, exportedName);
     const submodule = importRules.resolveSubmodule(targetFile, exportedName);
     if (submodule) return { namespace: submodule };

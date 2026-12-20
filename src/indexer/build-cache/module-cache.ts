@@ -704,6 +704,7 @@ function persistedModulePaths(projectRoot: string, module: ModuleIndex): ModuleI
     imports: module.imports.map((binding) => ({
       ...binding,
       ...(typeof binding.resolved === "string" ? { resolved: transform(binding.resolved) } : {}),
+      ...(binding.pythonAmbiguousFiles ? { pythonAmbiguousFiles: binding.pythonAmbiguousFiles.map(transform) } : {}),
       ...(binding.kind === "star" && binding.jvmPackageFiles
         ? { jvmPackageFiles: binding.jvmPackageFiles.map(transform) }
         : {}),
@@ -732,6 +733,8 @@ function rehydrateModulePaths(module: ModuleIndex, resolveStoredPath: StoredPath
   }
   for (const binding of module.imports) {
     if (typeof binding.resolved === "string") binding.resolved = resolveStoredPath(binding.resolved);
+    if (binding.pythonAmbiguousFiles)
+      binding.pythonAmbiguousFiles = binding.pythonAmbiguousFiles.map(resolveStoredPath);
     if (binding.kind === "star" && binding.jvmPackageFiles)
       binding.jvmPackageFiles = binding.jvmPackageFiles.map(resolveStoredPath);
   }

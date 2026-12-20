@@ -9,7 +9,7 @@ import { javaModule, kotlinModule } from "./jvm-index.js";
 import { kotlinPublicSurface } from "./kotlin-index.js";
 import { phpDeclarations, phpPublicSurface } from "./php-index.js";
 import { phpModule } from "./php-preparation-index.js";
-import { pythonDeclarations, pythonPublicSurface } from "./python-index.js";
+import { pythonDeclarations, pythonModule, pythonPublicSurface } from "./python-index.js";
 import { rubyDeclarations } from "./ruby-export-index.js";
 import { rustPublicSurface } from "./rust-index.js";
 import { sqlModule } from "./sql-index.js";
@@ -33,7 +33,7 @@ const POLICIES: Readonly<Record<string, IndexLanguagePolicy>> = {
     publicSurface: kotlinPublicSurface,
   },
   php: { module: phpModule, declarations: phpDeclarations, publicSurface: phpPublicSurface },
-  python: { declarations: pythonDeclarations, publicSurface: pythonPublicSurface },
+  python: { module: pythonModule, declarations: pythonDeclarations, publicSurface: pythonPublicSurface },
   ruby: { declarations: rubyDeclarations },
   rust: { publicSurface: rustPublicSurface },
   sql: { module: sqlModule },

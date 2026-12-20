@@ -23,6 +23,13 @@ import { collectModuleSpecifiersFromSource } from "../../src/graphs/specifiers.j
 import { exportedNameOf } from "../helpers/narrow.js";
 import { PYTHON_DOTTED_IMPORT_FILES, expectPythonDottedImports } from "../helpers/python-dotted-import-fixture.js";
 import { writeFixtureFiles } from "./callable-consumer-fixtures.js";
+import {
+  PYTHON_SRC_DIRECT,
+  PYTHON_SRC_FLIT,
+  PYTHON_SRC_LAYOUT_FILES,
+  PYTHON_SRC_USE,
+} from "../helpers/python-src-layout-fixture.js";
+import { probeAnswers, requestAt, snapshotOf } from "../helpers/warm-builds.js";
 import { expectGoto, expectReferences, placeOf, withBatch3Fixture } from "../helpers/csharp-java-batch3-fixture.js";
 import {
   expectPythonDecoratedCalls,
@@ -54,7 +61,6 @@ import {
   PYTHON_REBOUND_CLOSURES,
 } from "../helpers/python-rebound-closure-fixture.js";
 import { previewRenameInSnapshot } from "../../src/agent/rename-preview.js";
-import { probeAnswers, snapshotOf } from "../helpers/warm-builds.js";
 import { markedSource } from "../helpers/marked-source.js";
 import { placeKeys } from "../helpers/rename-edits.js";
 import {
@@ -701,6 +707,192 @@ describe("Python case pattern qualified values", () => {
       await fsp.rm(root, { recursive: true, force: true });
     }
   });
+});
+
+describe("Python packaged source root policy", () => {
+  const variants = [
+    ["Flit module", PYTHON_SRC_FLIT],
+    ["setuptools finder", '[tool.setuptools.packages.find]\nwhere = ["src"]\n'],
+    ["setuptools explicit packages", '[tool.setuptools]\npackage-dir = {"" = "src"}\npackages = ["widget"]\n'],
+    [
+      "Hatch wheel",
+      '[build-system]\nbuild-backend = "hatchling.build"\n[tool.hatch.build.targets.wheel]\npackages = ["src/widget"]\n',
+    ],
+    [
+      "Poetry package",
+      '[build-system]\nbuild-backend = "poetry.core.masonry.api"\n' +
+        '[tool.poetry]\npackages = [{include = "widget", from = "src"}]\n',
+    ],
+    [
+      "PDM package-dir",
+      '[build-system]\nbuild-backend = "pdm.backend"\n[tool.pdm.build]\npackage-dir = "src"\nincludes = ["src/widget"]\n',
+    ],
+  ] as const;
+  const neighbor = "src/widget_extra/core.py";
+  const neighborUse = { file: "tests/neighbor.py", line: 3, token: "invoke" };
+
+  it.each(variants)("navigates explicitly packaged imports using %s", async (backend, manifest) => {
+    const root = await fsp.mkdtemp(path.join(os.tmpdir(), "cg-py-src-policy-"));
+    try {
+      await writeFixtureFiles(root, {
+        ...PYTHON_SRC_LAYOUT_FILES,
+        "pyproject.toml": manifest,
+        "src/widget_extra/__init__.py": "",
+        [neighbor]: "def invoke():\n    return 3\n",
+        [neighborUse.file]: "from widget_extra.core import invoke\ndef other():\n    return invoke()\n",
+      });
+      const index = await buildProjectIndex(root, { cache: "off" });
+      for (const site of [PYTHON_SRC_USE, PYTHON_SRC_DIRECT]) {
+        const result = await goToDefinition(index, await requestAt(root, site));
+        expect(result.status).toBe("ok");
+        if (result.status !== "ok") throw new Error(`No declaration for ${site.token}`);
+        expect(fileIdentityKey(result.definition.file)).toBe(fileIdentityKey(path.join(root, "src/widget/core.py")));
+      }
+      const answers = await probeAnswers(root, await snapshotOf(root, index), {
+        uses: [neighborUse],
+        declarations: [{ file: neighbor, line: 1, token: "invoke" }],
+        rename: false,
+      });
+      if (backend === "setuptools finder") {
+        expect(answers.gotos).toEqual([`${neighbor}:1:5`]);
+        expect(answers.calls).toContain(`tests/neighbor.py:other -> ${neighbor}:invoke @tests/neighbor.py:3:12`);
+      } else {
+        expect(answers.gotos).toEqual(["not_found"]);
+        expect(answers.references).toEqual([{ coverage: "complete", sites: [`${neighbor}:1:5`] }]);
+        expect(answers.calls.some((edge) => edge.includes(`${neighbor}:invoke`))).toBe(false);
+      }
+    } finally {
+      await fsp.rm(root, { recursive: true, force: true });
+    }
+  });
+
+  it("binds a single-file Flit module but not a same-named callable in another module", async () => {
+    const root = await fsp.mkdtemp(path.join(os.tmpdir(), "cg-python-src-flit-module-"));
+    try {
+      await writeFixtureFiles(root, {
+        "pyproject.toml": PYTHON_SRC_FLIT,
+        "src/widget.py": "def invoke():\n    return 1\n",
+        "src/neighbor.py": "def invoke():\n    return 2\n",
+        "use.py":
+          "from widget import invoke\nfrom neighbor import invoke as other\n\ndef run():\n    return invoke() + other()\n",
+      });
+      const index = await buildProjectIndex(root, { cache: "off" });
+      const answers = await probeAnswers(root, await snapshotOf(root, index), {
+        uses: ["invoke", "other"].map((token) => ({ file: "use.py", line: 5, token })),
+        declarations: [{ file: "src/widget.py", line: 1, token: "invoke" }],
+        rename: false,
+      });
+      expect(answers.gotos).toEqual(["src/widget.py:1:5", "not_found"]);
+      expect(answers.calls).toEqual(["use.py:run -> src/widget.py:invoke @use.py:5:12"]);
+    } finally {
+      await fsp.rm(root, { recursive: true, force: true });
+    }
+  });
+
+  it("preserves an existing relative namespace import without proving the absolute import", async () => {
+    const root = await fsp.mkdtemp(path.join(os.tmpdir(), "cg-python-src-relative-namespace-"));
+    const target = "src/widget/support/impl.py";
+    const internal = "src/widget/internal.py";
+    try {
+      await writeFixtureFiles(root, {
+        "pyproject.toml": PYTHON_SRC_FLIT,
+        "src/widget/__init__.py": "",
+        [target]: "def invoke():\n    return 1\n",
+        [internal]: "from .support.impl import invoke\ndef internal():\n    return invoke()\n",
+        "outside.py": "from widget.support.impl import invoke\ndef outside():\n    return invoke()\n",
+      });
+      const index = await buildProjectIndex(root, { cache: "off" });
+      const answers = await probeAnswers(root, await snapshotOf(root, index), {
+        uses: [internal, "outside.py"].map((file) => ({ file, line: 3, token: "invoke" })),
+        declarations: [{ file: target, line: 1, token: "invoke" }],
+        rename: false,
+      });
+      expect(answers.gotos).toEqual([`${target}:1:5`, "not_found"]);
+      expect(answers.references).toMatchObject([{ sites: [`${internal}:1:27`, `${internal}:3:12`, `${target}:1:5`] }]);
+      expect(answers.calls).toEqual([`${internal}:internal -> ${target}:invoke @${internal}:3:12`]);
+    } finally {
+      await fsp.rm(root, { recursive: true, force: true });
+    }
+  });
+
+  it.each([
+    ["flat module", { "widget.py": "def invoke():\n    return 0\n" }],
+    [
+      "unlisted setuptools package",
+      { "pyproject.toml": '[tool.setuptools]\npackage-dir = {"" = "src"}\npackages = ["widget_extra"]\n' },
+    ],
+    [
+      "setuptools package-dir without a package list",
+      { "pyproject.toml": '[tool.setuptools]\npackage-dir = {"" = "src"}\n' },
+    ],
+    [
+      "setuptools finder with a namespace override",
+      { "pyproject.toml": '[tool.setuptools.packages.find]\nwhere = ["src"]\nnamespaces = false\n' },
+    ],
+    [
+      "setuptools finder with an exclude override",
+      { "pyproject.toml": '[tool.setuptools.packages.find]\nwhere = ["src"]\nexclude = ["widget"]\n' },
+    ],
+    ["legacy setup alongside the source layout", { "setup.cfg": "[options]\npackages = widget_extra\n" }],
+    [
+      "Poetry group dependency collision",
+      {
+        "pyproject.toml": `${variants[4][1]}[tool.poetry.group.test.dependencies]\nWidget = "^1"\n`,
+      },
+    ],
+    ["stdlib name", { "pyproject.toml": PYTHON_SRC_FLIT.replace('"widget"', '"json"') }],
+    [
+      "declared dependency collision",
+      {
+        "pyproject.toml": PYTHON_SRC_FLIT.replace(
+          'version = "1.0.0"',
+          'version = "1.0.0"\ndependencies = ["Widget>=1"]',
+        ),
+      },
+    ],
+    ["distribution name only", { "pyproject.toml": '[project]\nname = "widget"\n[tool.ruff]\nsrc = ["src"]\n' }],
+    ["namespace package", { "src/widget/__init__.py": null }],
+    ["separately configured source package", { "src/widget/pyproject.toml": '[project]\nname = "other"\n' }],
+  ] as const)("does not guess a target for a %s", async (scenario, changes) => {
+    const root = await fsp.mkdtemp(path.join(os.tmpdir(), "cg-py-src-conflict-"));
+    try {
+      const files = Object.fromEntries(
+        Object.entries({ ...PYTHON_SRC_LAYOUT_FILES, ...changes }).filter(
+          (entry): entry is [string, string] => entry[1] !== null,
+        ),
+      );
+      if (scenario === "stdlib name") {
+        files["tests/use.py"] = PYTHON_SRC_LAYOUT_FILES["tests/use.py"].replaceAll("widget", "json");
+        files["src/json/__init__.py"] = PYTHON_SRC_LAYOUT_FILES["src/widget/__init__.py"];
+        files["src/json/core.py"] = PYTHON_SRC_LAYOUT_FILES["src/widget/core.py"];
+      }
+      await writeFixtureFiles(root, files);
+      const index = await buildProjectIndex(root, { cache: "off" });
+      for (const site of [PYTHON_SRC_USE, PYTHON_SRC_DIRECT]) {
+        expect((await goToDefinition(index, await requestAt(root, site))).status).toBe("not_found");
+      }
+    } finally {
+      await fsp.rm(root, { recursive: true, force: true });
+    }
+  });
+});
+
+it("does not reach a packaged sibling from a separate project under the source root", async () => {
+  const root = await fsp.mkdtemp(path.join(os.tmpdir(), "cg-py-src-nested-boundary-"));
+  try {
+    const nested = "src/standalone/run.py";
+    await writeFixtureFiles(root, {
+      ...PYTHON_SRC_LAYOUT_FILES,
+      "src/standalone/pyproject.toml": '[project]\nname = "standalone"\ndependencies = ["widget"]\n',
+      [nested]: PYTHON_SRC_LAYOUT_FILES["examples/tutorial/run.py"],
+    });
+    const index = await buildProjectIndex(root, { cache: "off" });
+    expect((await goToDefinition(index, await requestAt(root, PYTHON_SRC_DIRECT))).status).toBe("ok");
+    const site = { file: nested, line: 3, token: "invoke" };
+    expect((await goToDefinition(index, await requestAt(root, site))).status).toBe("not_found");
+  } finally {
+    await fsp.rm(root, { recursive: true, force: true });
+  }
 });
 
 describe("Python local imports", () => {

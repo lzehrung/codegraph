@@ -38,6 +38,10 @@ export type SpecifierTargets = {
   files: string[];
   /** Name for an external edge or binding. Unused when `files` is non-empty. */
   externalName: string;
+  /** Python search-path alternatives for coverage only; they never produce an edge or a definition. */
+  pythonAmbiguousFiles?: string[];
+  /** The target used the configured source layout; children must obey its package restrictions. */
+  pythonPackaged?: true;
   /** True only when the JVM wildcard matched a package rather than a type. */
   jvmPackageMatched?: true;
   /**

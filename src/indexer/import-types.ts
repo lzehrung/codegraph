@@ -3,7 +3,11 @@ import type { FileId, Range } from "../types.js";
 import type { CFamilyIncludeForm, RubyLoadForm } from "../util/specifiers.js";
 
 /** Per-file provenance; effective project-wide C# bindings are never persisted in another module. */
-export type ImportBinding = LanguageImportBinding & { csharpGlobal?: CsharpProjectUsing };
+export type ImportBinding = LanguageImportBinding & {
+  csharpGlobal?: CsharpProjectUsing;
+  /** Unselected Python search-path alternatives, for reference coverage only. */
+  pythonAmbiguousFiles?: string[];
+};
 
 type LanguageImportBinding =
   | {
@@ -46,6 +50,8 @@ type LanguageImportBinding =
       phpImportType?: "class" | "function" | "const";
       /** Namespace retained when a C include expands tags and ordinary names. */
       cNamespace?: "tag" | "ordinary";
+      /** Submodule selection already checked the configured package boundary and membership. */
+      pythonPackaged?: true;
       resolved?: FileId | { external: string };
       typeOnly?: boolean;
       mechanism?: "es" | "cjs" | "python" | "php";

@@ -4,14 +4,29 @@ import path from "node:path";
 import { currentProbeCache, probeKind, type FsProbeCache } from "../fs-probe-cache.js";
 import { confineResolvedPath, directoryListingPath, isFilePathWithinRoot, normalizePath } from "../paths.js";
 import { fileExists } from "../workspace.js";
+import { listProjectFiles } from "../project-files.js";
+import { normalizePythonIdentifier } from "../python-targets.js";
 import { PYTHON_PACKAGE_MANIFEST_NAMES, resolveNearestManifestRoot } from "./files.js";
+import {
+  PYTHON_MANIFEST,
+  parsePythonSourceLayout,
+  readPythonRootManifest,
+  type PythonSourceLayout,
+} from "./python-source-layout.js";
 
 type FileId = string;
 
-const resolvePythonModuleCache = new Map<string, FileId | { external: string }>();
+type PythonResolution = string | { file: string } | { external: string; candidates?: string[] };
+type PackagingInputs = {
+  digest?: string;
+  layout?: PythonSourceLayout;
+};
+
+const resolvePythonModuleCache = new Map<string, PythonResolution>();
 
 const LISTED_FILE = 1;
 const LISTED_DIRECTORY = 2;
+const LISTED_LINK = 4;
 
 /**
  * What one index build reads while it resolves Python imports, kept as long as the build's probe cache snapshot (a
@@ -19,7 +34,6 @@ const LISTED_DIRECTORY = 2;
  * computation gives for the same inputs and spelling; outside a build every call reads the file system.
  */
 type PythonBuildProbes = {
-  readonly id: number;
   /** `statSync(path).isDirectory()`, or `null` where `statSync` throws. */
   readonly directories: Map<string, boolean | null>;
   /** The `LISTED_*` kinds `readdirSync` reports under each entry name, or `null` where the listing throws. */
@@ -31,28 +45,41 @@ type PythonBuildProbes = {
   /** The topmost directory with `__init__.py` up to the manifest root, by importer directory and manifest root. */
   readonly anchors: Map<string, Promise<string>>;
   /** Module resolutions, by root, importer directory, and specifier. */
-  readonly modules: Map<string, Promise<FileId | { external: string }>>;
+  readonly modules: Map<string, Promise<PythonResolution>>;
 };
 
-const pythonBuildProbes = new WeakMap<FsProbeCache, PythonBuildProbes>();
+type PythonBuildState = {
+  readonly id: number;
+  probes?: PythonBuildProbes;
+  packaging?: PackagingInputs;
+  listedFiles?: readonly string[] | ReadonlySet<string>;
+  acceptedPaths?: ReadonlySet<string>;
+};
 
-function currentPythonBuildProbes(): PythonBuildProbes | undefined {
+const pythonBuildStates = new WeakMap<FsProbeCache, PythonBuildState>();
+
+function currentPythonBuildState(): PythonBuildState | undefined {
   const probes = currentProbeCache();
   if (!probes) return undefined;
-  let state = pythonBuildProbes.get(probes);
+  let state = pythonBuildStates.get(probes);
   if (state?.id !== probes.id) {
-    state = {
-      id: probes.id,
-      directories: new Map(),
-      listings: new Map(),
-      candidates: new Map(),
-      packageRoots: new Map(),
-      anchors: new Map(),
-      modules: new Map(),
-    };
-    pythonBuildProbes.set(probes, state);
+    state = { id: probes.id };
+    pythonBuildStates.set(probes, state);
   }
   return state;
+}
+
+function currentPythonBuildProbes(): PythonBuildProbes | undefined {
+  const state = currentPythonBuildState();
+  if (!state) return undefined;
+  return (state.probes ??= {
+    directories: new Map(),
+    listings: new Map(),
+    candidates: new Map(),
+    packageRoots: new Map(),
+    anchors: new Map(),
+    modules: new Map(),
+  });
 }
 
 /** What `compute` gives for `key`, computed once per build; outside a build (no `memo`) every call computes. */
@@ -91,7 +118,10 @@ function listedKinds(directory: string, probes: PythonBuildProbes | undefined): 
   let kinds: Map<string, number> | null = new Map();
   try {
     for (const entry of fs.readdirSync(directoryListingPath(directory), { withFileTypes: true })) {
-      const kind = (entry.isFile() ? LISTED_FILE : 0) | (entry.isDirectory() ? LISTED_DIRECTORY : 0);
+      const kind =
+        (entry.isFile() ? LISTED_FILE : 0) |
+        (entry.isDirectory() ? LISTED_DIRECTORY : 0) |
+        (entry.isSymbolicLink() ? LISTED_LINK : 0);
       if (kind) kinds.set(entry.name, (kinds.get(entry.name) ?? 0) | kind);
     }
   } catch {
@@ -220,16 +250,199 @@ function pythonFileCandidates(basePath: string): string[] {
   ];
 }
 
+/** The accepted index listing decides which files can prove a package, conflict, or nested boundary. */
+export function setPythonResolutionFiles(files: readonly string[] | ReadonlySet<string>): void {
+  const state = currentPythonBuildState();
+  if (state && !state.listedFiles) state.listedFiles = files;
+}
+
+/** Share the content read between fingerprinting and the Python resolver in this build. */
+export function pythonPackagingInputs(root: string): PackagingInputs {
+  const state = currentPythonBuildState();
+  if (state?.packaging) return state.packaging;
+  const manifest = readPythonRootManifest(root);
+  const layout = manifest?.source === undefined ? null : parsePythonSourceLayout(manifest.source);
+  const inputs: PackagingInputs = {
+    ...(manifest ? { digest: manifest.digest } : {}),
+    ...(layout ? { layout } : {}),
+  };
+  if (state) state.packaging = inputs;
+  return inputs;
+}
+
+async function acceptedPythonPaths(root: string): Promise<ReadonlySet<string>> {
+  const state = currentPythonBuildState();
+  if (state?.acceptedPaths) return state.acceptedPaths;
+  const listed = state?.listedFiles;
+  const paths = listed && "has" in listed ? listed : new Set(listed ?? (await listProjectFiles(root)));
+  if (state) state.acceptedPaths = paths;
+  return paths;
+}
+
+/** The walk is bounded by the path the import names, not the number of files in the subtree. */
+function hasPythonBoundary(stop: string, directory: string, files: ReadonlySet<string>): boolean {
+  while (directory !== stop && isFilePathWithinRoot(stop, directory)) {
+    if (files.has(`${directory}/${PYTHON_MANIFEST}`)) return true;
+    const parent = path.posix.dirname(directory);
+    if (parent === directory) break;
+    directory = parent;
+  }
+  return false;
+}
+
+function regularInitializer(directory: string, files: ReadonlySet<string>): string | undefined {
+  const candidate = `${directory}/__init__.py`;
+  return files.has(candidate) ? candidate : undefined;
+}
+
+/** A regular child shadows a sibling module. Null means denied; undefined means the layout does not prove a target. */
+function packagedChild(
+  directory: string,
+  qualified: string,
+  files: ReadonlySet<string>,
+  layout?: PythonSourceLayout,
+): string | null | undefined {
+  const initializer = regularInitializer(directory, files);
+  if (!initializer) {
+    const module = `${directory}.py`;
+    if (files.has(module)) return module;
+  }
+  if (layout && (!layout.includesPackage(qualified) || files.has(`${directory}/${PYTHON_MANIFEST}`))) {
+    return null;
+  }
+  return initializer;
+}
+
+/** Read an absolute child's target with the same constraints used to resolve a dotted packaged import. */
+export async function resolvePackagedPythonChild(
+  root: string,
+  initializer: string,
+  imported: string,
+): Promise<string | undefined> {
+  if (path.posix.basename(initializer) !== "__init__.py") return undefined;
+  const { layout } = pythonPackagingInputs(root);
+  if (!layout) return undefined;
+  const base = path.posix.dirname(initializer);
+  const source = path.posix.join(normalizePath(path.resolve(root)), "src");
+  const packageName = path.posix.relative(source, base).replaceAll("/", ".");
+  const target = packagedChild(
+    `${base}/${imported}`,
+    `${packageName}.${imported}`,
+    await acceptedPythonPaths(root),
+    layout,
+  );
+  return target ? ((await confineResolvedPath(root, target)) ?? undefined) : undefined;
+}
+
+function packagedDescendant(
+  rootTarget: string,
+  name: string,
+  parts: readonly string[],
+  files: ReadonlySet<string>,
+  layout?: PythonSourceLayout,
+  relative = false,
+): string | null | undefined {
+  if (parts.length === 1) return rootTarget;
+  let target: string | null | undefined = rootTarget;
+  let directory = path.posix.dirname(rootTarget);
+  let needsRelativeLookup = false;
+  for (let index = 1; index < parts.length; index++) {
+    if (target && path.posix.basename(target) !== "__init__.py") return null;
+    const part = normalizePythonIdentifier(parts[index]!);
+    name += `.${part}`;
+    directory = `${directory}/${part}`;
+    target = packagedChild(directory, name, files, layout);
+    if (target === null || (!relative && !target)) return target;
+    if (!target) needsRelativeLookup = true;
+  }
+  // A relative import can already find a module through a namespace. Do not use that as layout evidence.
+  return needsRelativeLookup ? undefined : target;
+}
+
+async function resolvePackagedPythonModule(
+  root: string,
+  directory: string,
+  specifier: string,
+  dots: number,
+  parts: readonly string[],
+): Promise<PythonResolution | null | undefined> {
+  const { layout } = pythonPackagingInputs(root);
+  if (!layout) return undefined;
+  const logicalRoot = normalizePath(path.resolve(root));
+  const source = path.posix.join(logicalRoot, "src");
+  let targetParts = parts;
+  if (dots) {
+    // path-identity: spelling -- Strip the logical source prefix without changing the Python path's spelling.
+    if (!directory.startsWith(`${source}/`)) return undefined;
+    const importerParts = directory.slice(source.length + 1).split("/");
+    if (!layout.includesPackage(importerParts[0]!) || dots > importerParts.length) return undefined;
+    targetParts = [...importerParts.slice(0, importerParts.length - dots + 1), ...parts];
+  }
+  const first = targetParts[0];
+  if (!first) return undefined;
+  const name = normalizePythonIdentifier(first);
+  if (!layout.includesPackage(name)) return undefined;
+  const files = await acceptedPythonPaths(root);
+  const packageDir = `${source}/${name}`;
+  const initializer = regularInitializer(packageDir, files);
+  const module = `${packageDir}.py`;
+  // Only Flit's declared single-file module may stand in for a source package.
+  const top = initializer ?? (layout.module === name && files.has(module) ? module : undefined);
+  if (!top) return undefined;
+  // A proven root package must not leak into an independent project through the ordinary parent anchor.
+  if (hasPythonBoundary(logicalRoot, directory, files)) return dots ? undefined : null;
+  if (hasPythonBoundary(logicalRoot, packageDir, files)) return { external: specifier };
+  const target = packagedDescendant(top, name, targetParts, files, layout, dots > 0);
+  if (dots) {
+    if (target === undefined) return undefined;
+    const confined = await confineResolvedPath(root, target);
+    return confined ? { file: confined } : { external: specifier };
+  }
+
+  const flatDirectory = path.posix.join(logicalRoot, name);
+  const flatModule = `${flatDirectory}.py`;
+  const flatStub = `${flatDirectory}.pyi`;
+  const flatStubInitializer = `${flatDirectory}/__init__.pyi`;
+  const flatRuntimeInitializer = regularInitializer(flatDirectory, files);
+  // Competing source paths must be part of the accepted listing.
+  const flat = flatRuntimeInitializer ?? [flatModule, flatStubInitializer, flatStub].find((file) => files.has(file));
+  if (flat || layout.hasNameClash(name)) {
+    const candidates = new Set<string>([top]);
+    if (target) candidates.add(target);
+    if (flat) {
+      // Include the flat spelling the old lookup could have selected, even when it is a stub.
+      candidates.add(flat);
+      const flatTarget = packagedDescendant(flat, name, targetParts, files);
+      if (flatTarget) candidates.add(flatTarget);
+    }
+    return { external: specifier, candidates: [...candidates] };
+  }
+  const confined = await confineResolvedPath(root, target);
+  return confined ? { file: confined } : { external: specifier };
+}
+
 export async function resolvePythonModule(
   projectRoot: string,
   fromFile: string,
   moduleName: string | null,
   importDotCount: number,
 ): Promise<FileId | { external: string }> {
+  const target = await resolvePythonModuleDetails(projectRoot, fromFile, moduleName, importDotCount);
+  if (typeof target === "string") return target;
+  if ("file" in target) return target.file;
+  return { external: target.external };
+}
+
+export async function resolvePythonModuleDetails(
+  projectRoot: string,
+  fromFile: string,
+  moduleName: string | null,
+  importDotCount: number,
+): Promise<PythonResolution> {
   const cacheKey = pythonResolutionCacheKey(projectRoot, fromFile, moduleName, importDotCount);
-  const cached = resolvePythonModuleCache.get(cacheKey);
-  if (cached) return cached;
   const probes = currentPythonBuildProbes();
+  const cached = probes ? undefined : resolvePythonModuleCache.get(cacheKey);
+  if (cached) return cached;
   // The importer reaches a resolution only through these two spellings of its directory, so a build shares each one
   // between the files of a directory.
   const resolvedDirectory = fromFile ? path.dirname(path.resolve(fromFile)) : "";
@@ -239,7 +452,7 @@ export async function resolvePythonModule(
     () =>
       resolvePythonModuleFromDirectory(projectRoot, fromFile, resolvedDirectory, moduleName, importDotCount, probes),
   );
-  resolvePythonModuleCache.set(cacheKey, resolved);
+  if (!probes) resolvePythonModuleCache.set(cacheKey, resolved);
   return resolved;
 }
 
@@ -250,7 +463,17 @@ async function resolvePythonModuleFromDirectory(
   moduleName: string | null,
   importDotCount: number,
   probes: PythonBuildProbes | undefined,
-): Promise<FileId | { external: string }> {
+): Promise<PythonResolution> {
+  const parts = (moduleName ? moduleName.split(".") : []).filter(Boolean);
+  const specifier = ".".repeat(importDotCount) + (moduleName ?? "");
+  const packaged = await resolvePackagedPythonModule(
+    projectRoot,
+    normalizePath(resolvedDirectory),
+    specifier,
+    importDotCount,
+    parts,
+  );
+  if (packaged) return packaged;
   const fromDir = path.dirname(fromFile);
   const packageRoot = await rememberInBuild(probes?.packageRoots, `${projectRoot}\0${resolvedDirectory}`, () =>
     resolveNearestManifestRoot(projectRoot, fromFile, PYTHON_PACKAGE_MANIFEST_NAMES),
@@ -266,7 +489,6 @@ async function resolvePythonModuleFromDirectory(
     startDir = packageRoot;
   }
 
-  const parts = (moduleName ? moduleName.split(".") : []).filter(Boolean);
   const relPath = parts.length ? path.join(...parts) : "";
 
   const candidates: string[] = [];
@@ -292,16 +514,37 @@ async function resolvePythonModuleFromDirectory(
     }
 
     const moduleParts = moduleName.split(".");
-    const parentPath = path.join(path.dirname(anchor), ...moduleParts);
-    const anchorPath = path.join(anchor, ...moduleParts);
-    const anchorCandidates = [...pythonFileCandidates(parentPath), ...pythonFileCandidates(anchorPath)];
+    const parent = path.dirname(anchor);
+    const anchorCandidates = pythonFileCandidates(path.join(anchor, ...moduleParts));
+    if (packaged !== null || isFilePathWithinRoot(packageRoot, parent)) {
+      anchorCandidates.unshift(...pythonFileCandidates(path.join(parent, ...moduleParts)));
+    }
     const anchored = await firstPythonModule(projectRoot, anchorCandidates, probes);
     if (anchored) return anchored;
   }
 
-  return {
-    external: ".".repeat(importDotCount) + (moduleName ?? ""),
-  } as const;
+  return { external: specifier };
+}
+
+/**
+ * A module or package initializer can change a dotted import through any of its prefixes.
+ * A leaf added to or removed from a sibling directory does not change the prefix itself.
+ */
+export function pythonChangedModuleMatcher(
+  files: readonly string[],
+): Promise<() => (specifier: string) => boolean> | undefined {
+  const names = new Set<string>();
+  for (const file of files) {
+    const extension = path.extname(file);
+    if (extension !== ".py" && extension !== ".pyi") continue;
+    const stem = path.basename(file, extension);
+    const name = stem === "__init__" ? path.basename(path.dirname(file)) : stem;
+    names.add(normalizePythonIdentifier(name));
+  }
+  if (!names.size) return undefined;
+  const matches = (specifier: string): boolean =>
+    !specifier.startsWith(".") && specifier.split(".").some((part) => names.has(normalizePythonIdentifier(part)));
+  return Promise.resolve(() => matches);
 }
 
 export function clearPythonResolutionCache(): void {

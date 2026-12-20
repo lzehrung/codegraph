@@ -1,11 +1,17 @@
 import path from "node:path";
 import { replaceContents } from "../../util/collections.js";
+import { pythonPackagingInputs } from "../../util/resolution/python.js";
 import { resolvedImportFile } from "../imports/context.js";
-import type { DeclarationHooks } from "../language-hook-types.js";
+import type { DeclarationHooks, ModuleIndexHooks } from "../language-hook-types.js";
 import type { PublicSurfaceHooks } from "../public-surface-types.js";
 import type { ExportEntry, ImportBinding } from "../types.js";
 
 const PACKAGE_INIT = /^__init__\.pyi?$/iu;
+
+export const pythonModule: ModuleIndexHooks = {
+  // A file edge can remain external while the import's coverage-only alternatives change.
+  specifierNeedsSource: (edge, root) => edge.to.type === "external" && !!pythonPackagingInputs(root).layout,
+};
 
 function completePythonExports(
   imports: readonly ImportBinding[],

@@ -5,7 +5,7 @@ import { isJsTsLanguage } from "../languages/js-family.js";
 import { detectSFCFramework } from "../languages/sfc.js";
 import type { SyntaxNodeLike, SyntaxTreeLike } from "../languages/types.js";
 import type { FileId, Range } from "../types.js";
-import { fileIdentityKey, isOutsideRelativePath, normalizePath } from "../util/paths.js";
+import { fileIdentityKey, isFilePathWithinRoot, isOutsideRelativePath, normalizePath } from "../util/paths.js";
 import { sliceText, toRange } from "../util/ast.js";
 import { bloomFilterMayContainName, isBloomIdentifierToken } from "../util/bloom-filter.js";
 import { normalizeKotlinIdentifier } from "../util/identifiers.js";
@@ -1542,6 +1542,31 @@ function importTargetCanReferenceDefinition(
   return exportedNames.some((exportedName) => resolvesToDefinition(exportedName));
 }
 
+function ambiguousPackageContains(imp: ImportBinding, file: string): boolean {
+  return !!imp.pythonAmbiguousFiles?.some((target) => {
+    const initializer = path.posix.basename(target);
+    return (
+      (initializer === "__init__.py" || initializer === "__init__.pyi") &&
+      isFilePathWithinRoot(path.posix.dirname(target), file)
+    );
+  });
+}
+
+function ambiguousImportMayReach(
+  index: ProjectIndex,
+  imp: ImportBinding,
+  def: SymbolDef,
+  exportedNames: readonly string[],
+  languageId: string,
+  rules: ReferenceHooks,
+): boolean {
+  if (ambiguousPackageContains(imp, def.file)) return true;
+  return !!imp.pythonAmbiguousFiles?.some((target) => {
+    const alternative = { ...imp, resolved: target };
+    return importTargetCanReferenceDefinition(index, alternative, target, def, exportedNames, languageId, rules);
+  });
+}
+
 /** The export names a module can answer for `exportedNames`: those names, the names it re-exports, and its `export *` targets'. */
 export function moduleExportProbeNames(
   index: ProjectIndex,
@@ -1698,7 +1723,12 @@ function pythonParentPackageImporters(index: ProjectIndex, definitionFile: strin
     const key = fileIdentityKey(moduleIndex.file);
     if (seen.has(key)) return;
     seen.add(key);
-    if (pythonParentPackageNamespacePaths(moduleIndex, definitionFile).length) importers.push(moduleIndex);
+    if (
+      pythonParentPackageNamespacePaths(moduleIndex, definitionFile).length ||
+      moduleIndex.imports.some((imp) => ambiguousPackageContains(imp, definitionFile))
+    ) {
+      importers.push(moduleIndex);
+    }
   };
   if (!importerIndex) {
     for (const moduleIndex of index.byFile.values()) visit(moduleIndex);
@@ -1754,6 +1784,7 @@ function importersReachingDefinition(search: ImporterSearch): Map<string, string
     importsExportingFile(moduleIndex) ||
     moduleIndex.imports.some(
       (imp) =>
+        ambiguousImportMayReach(index, imp, def, exportedNames, languageId, rules) ||
         (namespaceImportDirectories && csharpNamespaceImportTargetsDefinition(index, imp, def)) ||
         (typeof imp.resolved === "string" &&
           importCanReferenceDefinition(index, imp, def, exportedNames, languageId, rules)),
@@ -1771,6 +1802,7 @@ function importersReachingDefinition(search: ImporterSearch): Map<string, string
     moduleIndex.imports.some(
       (imp) =>
         (namespaceImportDirectories && csharpNamespaceImportTargetsDefinition(index, imp, def)) ||
+        ambiguousImportMayReach(index, imp, def, exportedNames, languageId, rules) ||
         ((imp.kind === "star" ||
           imp.kind === "namespace" ||
           (imp.kind === "named" && (imp.mechanism === "python" || isJsTsLanguage(languageId)))) &&
@@ -2219,6 +2251,7 @@ function isUnresolvedIndexedImport(
   languageId: string,
   rules: ReferenceHooks,
 ): boolean {
+  if (ambiguousImportMayReach(index, imp, def, exportedNames, languageId, rules)) return true;
   if (typeof imp.resolved !== "string") return false;
   let importedName: string;
   if (imp.kind === "named") importedName = imp.imported;

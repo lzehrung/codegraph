@@ -1,0 +1,1 @@
+Resolve ordinary and relative Python imports as before when the root source layout cannot prove a target.

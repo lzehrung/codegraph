@@ -1,0 +1,1 @@
+Recheck absolute Python package prefixes when a module or package initializer is added or removed.
