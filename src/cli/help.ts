@@ -741,10 +741,12 @@ ${SHARED_INDEX_OPTIONS_HELP}
 
 export const DOCTOR_HELP_TEXT = `codegraph doctor - Inspect backend/runtime state and local graph artifacts
 
-Usage: codegraph doctor [artifact-path] [--json | --pretty]
+Usage: codegraph doctor [artifact-path] [--root <path>] [--json | --pretty]
 
 Output:
-  Reports Node/runtime health, required native addon status (exits non-zero when it cannot load), and local artifact presence.
+  Reports installed version, available updates, required native addon status, and local artifact presence.
+  Checks the MCP server registry in --root (default: the current directory) for version drift.
+  Exits non-zero when the native addon cannot load.
 `;
 
 export const CHUNK_HELP_TEXT = `codegraph chunk - Chunk a file for embeddings

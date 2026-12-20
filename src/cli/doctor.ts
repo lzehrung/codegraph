@@ -11,16 +11,20 @@ import {
 } from "../native/tree-sitter-native.js";
 import { GRAPH_ONLY_LANGUAGE_IDS } from "../document-links/language-ids.js";
 import {
+  formatUpdateNotice,
   getCodegraphPackageIdentity,
+  isCodegraphUpdateCheckEnabled,
   normalizePathForDisplay,
   pathExists,
   type CodegraphPackageIdentity,
+  type CodegraphUpdateNotice,
 } from "../util/package-info.js";
 import { isPlainRecord } from "../util/guards.js";
 import type { NativeBindingOrigin } from "../native/contracts.js";
 import { captureCodegraphRuntimeIdentity, createInstalledVersionChecker } from "../runtime-identity.js";
 import { directoryListingPath, isOutsideRelativePath } from "../util/paths.js";
 import { compareStrings } from "../util/strings.js";
+import type { RegisteredMcpVersionDrift } from "./server-registry.js";
 
 type IndexedArtifactReport = {
   type: "jsonGraph" | "sqliteGraph" | "diskCache" | "artifactBundle" | "unknown";
@@ -42,6 +46,8 @@ export type DoctorNativeUpdateReport = {
 };
 export type DoctorReport = {
   package: CodegraphPackageIdentity;
+  updateNotice?: CodegraphUpdateNotice;
+  mcpVersionDrift?: RegisteredMcpVersionDrift;
   native: {
     available: boolean;
     loadError?: string;
@@ -221,15 +227,20 @@ function pushNestedSection(body: string[], title: string, nestedBody: readonly s
 export function formatDoctorSummary(report: DoctorReport): string {
   const lines: string[] = [];
   const pkg = asRecord(report.package);
-  pushSection(
-    lines,
-    "Package",
-    formatLabeledFields([
-      ["Name", readField(pkg, "name")],
-      ["Version", readField(pkg, "version")],
-      ["Package root", readField(pkg, "packageRoot")],
-    ]),
-  );
+  const packageBody = formatLabeledFields([
+    ["Name", readField(pkg, "name")],
+    ["Version", readField(pkg, "version")],
+    ["Package root", readField(pkg, "packageRoot")],
+  ]);
+  if (report.updateNotice) packageBody.push(formatUpdateNotice(report.updateNotice));
+  pushSection(lines, "Package", packageBody);
+  if (report.mcpVersionDrift) {
+    const { kind, cliVersion, serverVersion } = report.mcpVersionDrift;
+    const service = kind === "shared-owner" ? "MCP shared owner" : "MCP server";
+    lines.push(
+      `MCP version drift: the project registry reports ${service} ${serverVersion}; the CLI is ${cliVersion}. Check codegraph server status before restarting.`,
+    );
+  }
 
   const cache = asRecord(report.cache);
   pushSection(
@@ -364,14 +375,14 @@ function readEffectiveCacheLocation(root: string): string | undefined {
   return readCacheLocationField(path.join(root, "codegraph.config.json")) ?? readUserCacheLocation();
 }
 
-export function buildDoctorReport(indexPath?: string): DoctorReport {
+export function buildDoctorReport(indexPath?: string, root = process.cwd()): DoctorReport {
   const packageIdentity = getCodegraphPackageIdentity();
   const loadError = getNativeTreeSitterLoadError();
   const origin = getNativeBindingOrigin();
   const runtimeIdentity = captureCodegraphRuntimeIdentity(origin);
   const update = createInstalledVersionChecker(runtimeIdentity, { warn: () => undefined }).check(true);
-  const cacheLocation = readEffectiveCacheLocation(process.cwd());
-  const cacheResolution = resolveCacheLocation(process.cwd(), cacheLocation ? { cacheLocation } : undefined);
+  const cacheLocation = readEffectiveCacheLocation(root);
+  const cacheResolution = resolveCacheLocation(root, cacheLocation ? { cacheLocation } : undefined);
   return {
     package: packageIdentity,
     cache: {
@@ -402,4 +413,22 @@ export function buildDoctorReport(indexPath?: string): DoctorReport {
     },
     ...(indexPath ? { indexArtifact: buildIndexedArtifactReport(indexPath) } : {}),
   };
+}
+
+export async function buildDoctorCommandReport(root: string, indexPath?: string): Promise<DoctorReport> {
+  const report = buildDoctorReport(indexPath, root);
+  const runningVersion = report.native.update?.runningVersion ?? report.package.version;
+  // Select optional diagnostic modules at runtime to preserve the lightweight doctor startup path.
+  const releaseCheck = isCodegraphUpdateCheckEnabled()
+    ? import("../update-notice.js").then(({ checkForUpdate }) => checkForUpdate(report.package))
+    : undefined;
+  const registryCheck = pathExists(path.join(root, ".codegraph", "server.json"))
+    ? import("./server-registry.js").then(({ readRegisteredMcpVersionDrift }) =>
+        readRegisteredMcpVersionDrift(root, runningVersion),
+      )
+    : undefined;
+  const [updateNotice, mcpVersionDrift] = await Promise.all([releaseCheck, registryCheck]);
+  if (updateNotice) report.updateNotice = updateNotice;
+  if (mcpVersionDrift) report.mcpVersionDrift = mcpVersionDrift;
+  return report;
 }

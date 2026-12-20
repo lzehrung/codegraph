@@ -19,6 +19,7 @@ codegraph mcp serve --root . --stdio
 - Owner startup/shutdown contention retries for 90 seconds, then returns a busy error with a retry instruction.
 - HTTP shutdown drains active responses, then closes idle keep-alive connections; health polling does not keep an owner alive.
 - Stdio and workspace calls revalidate their root aliases and captured owner's authenticated lifecycle identity after connection setup, immediately before dispatch. Changed aliases or replaced endpoints fail without replay. An owner that is still running but slow to answer gets up to 15 seconds to prove its identity, and one that has exited fails the call at once.
+- `codegraph mcp serve` does not check the npm registry. At startup, it can read a fresh upgrade notice that `codegraph doctor` or `codegraph status` cached. It reports that notice in the server `description`.
 
 ### Select multiple repositories
 

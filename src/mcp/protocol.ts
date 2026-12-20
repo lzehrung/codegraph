@@ -27,6 +27,7 @@ import { mcpCancellationError } from "./cancellation.js";
 import { McpIndexBuildingError } from "./index-readiness.js";
 import { getLegacyRequestAbortSignal } from "./legacy-sessions.js";
 import { describeMcpRuntimeError } from "./stale-install.js";
+import { readMcpServerInfo } from "./server-info.js";
 
 export const DEFAULT_MCP_TOOL_TIMEOUT_MS = 5 * 60 * 1000;
 const MAX_MCP_TOOL_TIMEOUT_MS = 2_147_483_647;
@@ -113,16 +114,9 @@ export function createCodegraphMcpProtocolServerWithTracker(
   mcpToolTimeoutMs: number,
   toolOperations: McpToolOperationTracker,
   toolConcurrency: McpToolConcurrencyTracker,
+  serverInfo = readMcpServerInfo("codegraph", runtimeIdentity.runningVersion, runtimeIdentity.packageRoot),
 ): Server {
-  const server = new Server(
-    {
-      name: "codegraph",
-      version: runtimeIdentity.runningVersion,
-    },
-    {
-      capabilities: { tools: {}, logging: {} },
-    },
-  );
+  const server = new Server(serverInfo, { capabilities: { tools: {}, logging: {} } });
   const activeToolCalls = new Map<string | number, McpToolAbort>();
   server.setNotificationHandler("notifications/cancelled", (notification) => {
     const requestId = notification.params.requestId;
@@ -240,6 +234,7 @@ export function createCodegraphMcpProtocolFactory(
   const toolCallState = { firstToolCallPending: true };
   const toolOperations = createMcpToolOperationTracker();
   const timeout = assertMcpToolTimeout(mcpToolTimeoutMs);
+  const serverInfo = readMcpServerInfo("codegraph", runtimeIdentity.runningVersion, runtimeIdentity.packageRoot);
   return {
     create: () =>
       createCodegraphMcpProtocolServerWithTracker(
@@ -250,6 +245,7 @@ export function createCodegraphMcpProtocolFactory(
         timeout,
         toolOperations,
         toolConcurrency,
+        serverInfo,
       ),
     stop: () => toolOperations.stop(),
     drain: () => toolOperations.drain(),

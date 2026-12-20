@@ -258,7 +258,7 @@ function runStandaloneSmokeCommand(node, cli, args, root) {
     windowsHide: true,
     cwd: root,
     encoding: "utf8",
-    env: { ...process.env, PATH: "" },
+    env: { ...process.env, PATH: "", CODEGRAPH_NO_UPDATE_CHECK: "1" },
   });
   if (result.error || result.status !== 0) {
     const details = result.stderr || result.stdout || result.error?.message || "no output";

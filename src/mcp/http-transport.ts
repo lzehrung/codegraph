@@ -47,6 +47,7 @@ import {
   type LegacyMcpSessionStore,
 } from "./legacy-sessions.js";
 import { createUnscopedMcpProtocolServer } from "./unscoped.js";
+import { readMcpServerInfo } from "./server-info.js";
 
 export type CodegraphMcpHttpServer = CodegraphMcpHttpServerInfo & {
   server: HttpServer;
@@ -110,7 +111,8 @@ async function startMcpHttpServer(
     );
     createProtocolServer = protocolFactory.create;
   } else {
-    createProtocolServer = () => createUnscopedMcpProtocolServer(runtimeIdentity.runningVersion, unscopedMessage);
+    const serverInfo = readMcpServerInfo("codegraph", runtimeIdentity.runningVersion, runtimeIdentity.packageRoot);
+    createProtocolServer = () => createUnscopedMcpProtocolServer(serverInfo, unscopedMessage);
   }
   const sessionStore = createLegacyMcpSessionStore({
     idleMs: options.httpSessionIdleMs ?? DEFAULT_MCP_HTTP_SESSION_IDLE_MS,

@@ -20,6 +20,8 @@ Public npm installs need no GitHub authentication, token, or registry mapping. I
 
 To update, run `npm install -g @lzehrung/codegraph@latest`, stop each shared owner with `codegraph server stop --root /path/to/repo`, then restart MCP clients and run `codegraph doctor`.
 
+`codegraph doctor` and `codegraph status` show an upgrade command when a newer stable 3.x is available for a global npm, `npx`, standalone, or source install. Only those commands check the public npm registry for updates, and they reuse a per-user cache for 24 hours. Set `CODEGRAPH_NO_UPDATE_CHECK=1` to turn off version checks and notices; they are also off when `CI` is set or when tests run.
+
 ## Install the standalone preview
 
 Use this when Node.js or npm is unavailable.

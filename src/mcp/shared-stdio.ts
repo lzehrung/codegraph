@@ -3,7 +3,7 @@ import path from "node:path";
 import { Client, LOG_LEVEL_META_KEY, StreamableHTTPClientTransport } from "@modelcontextprotocol/client";
 import { ProtocolError, Server, type CallToolResult } from "@modelcontextprotocol/server";
 import { serveStdio } from "@modelcontextprotocol/server/stdio";
-import { getCodegraphVersion } from "../util/package-info.js";
+import { getCodegraphPackageIdentity } from "../util/package-info.js";
 import { errorMessage } from "../util/errors.js";
 import { fileIdentityKey, normalizePath } from "../util/paths.js";
 import { isPlainRecord } from "../util/guards.js";
@@ -19,12 +19,15 @@ import { DEFAULT_MCP_TOOL_CONCURRENCY } from "./runtime-limits.js";
 import { listCodegraphMcpTools } from "./tools.js";
 import { rebaseMcpResponseRoots } from "./response-envelopes.js";
 import { createUnscopedMcpProtocolServer } from "./unscoped.js";
+import { readMcpServerInfo } from "./server-info.js";
 
 export async function serveUnscopedStdioMcp(
   message: string,
   idleTimeoutMs = DEFAULT_MCP_STDIO_IDLE_TIMEOUT_MS,
 ): Promise<void> {
-  const handle = serveStdio(() => createUnscopedMcpProtocolServer(getCodegraphVersion(), message), {
+  const { version, packageRoot } = getCodegraphPackageIdentity();
+  const serverInfo = readMcpServerInfo("codegraph", version, packageRoot);
+  const handle = serveStdio(() => createUnscopedMcpProtocolServer(serverInfo, message), {
     transport: createCodegraphMcpStdioTransport(process.stdin, process.stdout),
     legacy: "serve",
     onerror: (error) => console.error(`[codegraph] MCP stdio bridge: ${error.message}`),
@@ -36,7 +39,8 @@ export async function serveUnscopedStdioMcp(
 export async function serveSharedStdioMcp(
   options: SharedOwnerOptions & { idleTimeoutMs?: number | undefined },
 ): Promise<void> {
-  const version = getCodegraphVersion();
+  const { version, packageRoot } = getCodegraphPackageIdentity();
+  const serverInfo = readMcpServerInfo("codegraph", version, packageRoot);
   const logicalRoot = normalizePath(path.resolve(options.root));
   const physicalRoot = normalizePath(await fs.realpath(logicalRoot));
   const assertLogicalRoot = async (): Promise<void> => {
@@ -66,7 +70,7 @@ export async function serveSharedStdioMcp(
   };
   const handle = serveStdio(
     () => {
-      const server = new Server({ name: "codegraph", version }, { capabilities: { tools: {}, logging: {} } });
+      const server = new Server(serverInfo, { capabilities: { tools: {}, logging: {} } });
       server.setRequestHandler("tools/list", () => ({ tools: listCodegraphMcpTools() }));
       server.setNotificationHandler("notifications/cancelled", (notification) => {
         const requestId = notification.params.requestId;

@@ -9,6 +9,9 @@ import {
   type CodegraphLifecycleSyncResult,
   type CodegraphLifecycleUninitResult,
 } from "../lifecycle/manifest.js";
+import { checkForUpdate } from "../update-notice.js";
+import { formatUpdateNotice, getCodegraphPackageIdentity, type CodegraphUpdateNotice } from "../util/package-info.js";
+import { writeCliOutput } from "./pretty.js";
 
 export type LifecycleCommandContext = {
   command: "init" | "status" | "sync" | "uninit";
@@ -18,6 +21,11 @@ export type LifecycleCommandContext = {
   hasFlag: (name: string) => boolean;
   writeJSONLine: (value: unknown) => void;
   writeStdoutLine: (message: string) => void;
+};
+
+type StatusReport = CodegraphLifecycleStatus & {
+  version: string;
+  updateNotice?: CodegraphUpdateNotice;
 };
 
 export async function handleLifecycleCommand(context: LifecycleCommandContext): Promise<void> {
@@ -52,15 +60,20 @@ export async function handleLifecycleCommand(context: LifecycleCommandContext): 
     return;
   }
 
-  const result = await getCodegraphLifecycleStatus(context.root, {
-    ...(context.buildOptions ? { buildOptions: context.buildOptions } : {}),
-  });
-  writeLifecycleResult(context, result, formatStatus(result));
+  const identity = getCodegraphPackageIdentity();
+  const [status, updateNotice] = await Promise.all([
+    getCodegraphLifecycleStatus(context.root, {
+      ...(context.buildOptions ? { buildOptions: context.buildOptions } : {}),
+    }),
+    checkForUpdate(identity),
+  ]);
+  const result: StatusReport = { ...status, version: identity.version, ...(updateNotice ? { updateNotice } : {}) };
+  writeCliOutput(context, result, formatStatus);
 }
 
 function writeLifecycleResult(
   context: LifecycleCommandContext,
-  value: CodegraphLifecycleStatus | CodegraphLifecycleSyncResult | CodegraphLifecycleUninitResult,
+  value: CodegraphLifecycleSyncResult | CodegraphLifecycleUninitResult,
   pretty: string,
 ): void {
   if (context.hasFlag("--json")) {
@@ -93,10 +106,17 @@ function formatUninitResult(result: CodegraphLifecycleUninitResult, purge: boole
   return `Removed Codegraph lifecycle state at ${result.root}.`;
 }
 
-function formatStatus(status: CodegraphLifecycleStatus): string {
-  if (!status.initialized) {
-    return `Codegraph is not initialized at ${status.root}. Next: ${status.suggestedNextCommand}`;
-  }
+function formatStatus(status: StatusReport): string {
+  const summary = status.initialized
+    ? formatInitializedStatus(status)
+    : `Codegraph is not initialized at ${status.root}. Next: ${status.suggestedNextCommand}`;
+  const version = `Version: ${status.version}`;
+  return status.updateNotice
+    ? `${summary}\n${version}\n${formatUpdateNotice(status.updateNotice)}`
+    : `${summary}\n${version}`;
+}
+
+function formatInitializedStatus(status: CodegraphLifecycleStatus): string {
   const fileCount = status.fileCount ? `${status.fileCount.then} then, ${status.fileCount.current} current` : "unknown";
   const filesChanged = status.filesChanged ? "yes" : "no";
   const configChanged = status.configChanged ? "yes" : "no";
