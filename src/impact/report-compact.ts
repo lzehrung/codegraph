@@ -128,6 +128,9 @@ function compactChangedSymbol(symbol: ChangedSymbol, file: number): CompactImpac
     exported: symbol.exported,
     range: symbol.range,
   };
+  if (symbol.functionScoped) {
+    compact.functionScoped = true;
+  }
   if (symbol.typeOnly !== undefined) {
     compact.typeOnly = symbol.typeOnly;
   }

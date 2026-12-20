@@ -2,7 +2,9 @@ import { afterEach, describe, expect, it } from "vitest";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
+import { analyzeImpactFromDiff, analyzeImpactStreaming, type ImpactStreamChunk } from "../src/impact/index.js";
 import { getDiff } from "../src/impact/providers/base.js";
+import { buildProjectIndex } from "../src/index.js";
 import { runGit as git } from "./helpers/git.js";
 
 const gitRepoRoots: string[] = [];
@@ -148,5 +150,78 @@ export function extra() {
     await expect(getDiff({ provider: "git", cwd: missingCwd, base: "HEAD", head: "WORKTREE" })).rejects.toThrow(
       /Git diff failed:.*ENOENT/,
     );
+  });
+});
+
+describe("Impact: git provider working directory", () => {
+  const rangeOptions = { provider: "git" as const, base: "HEAD~1", head: "HEAD" };
+
+  function createProjectAndSiblingRepos(): { project: string; sibling: string } {
+    const project = createGitRepo();
+    writeFile(project, "src/lib.ts", "export function changedFn(value: number): number {\n  return value + 1;\n}\n");
+    commitAll(project, "initial");
+    writeFile(project, "src/lib.ts", "export function changedFn(value: number): number {\n  return value + 2;\n}\n");
+    commitAll(project, "change the function body");
+
+    // A second repository in which `HEAD~1..HEAD` also resolves, like the checkout a tool is started from.
+    const sibling = createGitRepo();
+    writeFile(sibling, "docs/unrelated.md", "# one\n");
+    commitAll(sibling, "initial");
+    writeFile(sibling, "docs/unrelated.md", "# two\n");
+    commitAll(sibling, "change the document");
+    return { project, sibling };
+  }
+
+  async function inDirectory<T>(directory: string, run: () => Promise<T>): Promise<T> {
+    const previous = process.cwd();
+    process.chdir(directory);
+    try {
+      return await run();
+    } finally {
+      process.chdir(previous);
+    }
+  }
+
+  async function collectStream(stream: AsyncGenerator<ImpactStreamChunk>): Promise<ImpactStreamChunk[]> {
+    const chunks: ImpactStreamChunk[] = [];
+    for await (const chunk of stream) chunks.push(chunk);
+    return chunks;
+  }
+
+  it("diffs the project root in batch analysis when cwd is omitted and the process runs in another repository", async () => {
+    const { project, sibling } = createProjectAndSiblingRepos();
+    const index = await buildProjectIndex(project, { cache: "off" });
+
+    const report = await inDirectory(sibling, () => analyzeImpactFromDiff(project, index, rangeOptions));
+
+    expect(report.changedFiles.map((file) => file.file)).toEqual(["src/lib.ts"]);
+    expect(report.changedSymbols.map((symbol) => symbol.name)).toContain("changedFn");
+  });
+
+  it("diffs the project root in streaming analysis when cwd is omitted and the process runs in another repository", async () => {
+    const { project, sibling } = createProjectAndSiblingRepos();
+    const index = await buildProjectIndex(project, { cache: "off" });
+
+    const chunks = await inDirectory(sibling, () =>
+      collectStream(analyzeImpactStreaming(project, index, { ...rangeOptions, streamSummary: "light" })),
+    );
+
+    expect(chunks.filter((chunk) => chunk.type === "error")).toEqual([]);
+    const changedNames = chunks.flatMap((chunk) => (chunk.type === "changedSymbol" ? [chunk.symbol.name] : []));
+    expect(changedNames).toContain("changedFn");
+    const complete = chunks.find((chunk) => chunk.type === "complete");
+    expect(complete?.type === "complete" ? complete.report.changedFiles.map((file) => file.file) : []).toEqual([
+      "src/lib.ts",
+    ]);
+  });
+
+  it("still diffs the directory named by an explicit cwd", async () => {
+    const { project, sibling } = createProjectAndSiblingRepos();
+    const index = await buildProjectIndex(project, { cache: "off" });
+
+    const report = await analyzeImpactFromDiff(project, index, { ...rangeOptions, cwd: sibling });
+
+    expect(report.changedFiles.map((file) => file.file)).toEqual(["docs/unrelated.md"]);
+    expect(report.changedSymbols.map((symbol) => symbol.name)).not.toContain("changedFn");
   });
 });

@@ -1,4 +1,4 @@
-import { checkMarkdownLinksInFiles } from "../document-links/check.js";
+import { checkMarkdownLinksInIndex } from "../document-links/check.js";
 import type { FileId } from "../types.js";
 import path from "node:path";
 import { mapChangedFiles } from "./report-shared.js";
@@ -48,9 +48,7 @@ export async function buildImpactReport(
   const surfaceArea = buildSurfaceArea(index, normalizedDiffFiles, impactedItems);
   const projectFiles = index.projectFiles ?? (await discoverProjectFiles(projectRoot));
   const analysis = summarizeAnalysis({ index, report: options.buildReport ?? index.buildReport });
-  const markdownLinks = normalizedDiffFiles.length
-    ? await checkMarkdownLinksInFiles(projectRoot, index.byFile.keys())
-    : undefined;
+  const markdownLinks = normalizedDiffFiles.length ? await checkMarkdownLinksInIndex(projectRoot, index) : undefined;
 
   // Build changedFiles summary
   const changedFiles = mapChangedFiles(normalizedDiffFiles, displayFile);

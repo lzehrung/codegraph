@@ -766,6 +766,8 @@ if (res.status === "ok") {
 }
 ```
 
+`ProjectIndex.byFile` and `modules` are keyed by file identity. On a case-insensitive volume (Windows, and macOS by default) a key is the lowercased absolute path, so it finds a file and never spells its path. Read paths from `ModuleIndex.file` and `SymbolDef.file`, which keep the case of the file on disk. Report paths such as `changedSymbols[].file` and `markdownLinks.failures[].file` are project-relative and keep the case of the path, so they compare equal to paths from Git.
+
 Find references with the same index:
 
 ```ts
@@ -1062,6 +1064,16 @@ for (const item of report.impacted.slice(0, 5)) {
   console.log(`${item.file}: ${item.symbols.join(", ")} (${(item.severity * 100).toFixed(1)}% severity)`);
 }
 ```
+
+With `provider: "git"`, `git diff` runs in the `projectRoot` argument; set `cwd` to run it in a different directory. The working directory of the process never selects the repository. This applies to `analyzeImpactFromDiff()`, `analyzeImpactStreaming()`, `tool_impactJSON()`, and the session methods `analyzeImpact()` and `analyzeImpactStream()`.
+
+### Changed Symbol Fields
+
+Each `changedSymbols[]` entry of `analyzeImpactFromDiff()`, each `changedSymbol` chunk of `analyzeImpactStreaming()`, and the compact report (CLI `--compact`, MCP `impact`) names one changed declaration:
+
+- `range` is the identifier of the declaration.
+- `exported` is `true` when the module exports the declaration.
+- `functionScoped` is `true` only for a local or a parameter of a function, lambda, or comprehension. Only code inside that scope can name it, so skip it when you look up references. A module-level declaration that is not exported, and a member of a type, do not carry it. It mirrors `SymbolDef.functionScoped`; the index does not mark C and C++ parameters.
 
 ### Call Compatibility Hints
 

@@ -31,7 +31,16 @@ export type Diff = {
 
 // Provider options
 export type DiffProviderOptions =
-  | { provider: "git"; base: string; head: string; cwd?: string }
+  | {
+      provider: "git";
+      base: string;
+      head: string;
+      /**
+       * Directory that `git diff` runs in. Impact analysis defaults it to its `projectRoot` argument, never to the
+       * working directory of the process.
+       */
+      cwd?: string;
+    }
   | {
       provider: "github";
       repo: string;
@@ -50,6 +59,12 @@ export type ChangedSymbol = {
   name: string;
   kind: SymbolDef["kind"];
   exported: boolean;
+  /**
+   * Set to `true` only for a local or a parameter of a function, lambda, or comprehension, which only code inside that
+   * scope can name. It is `SymbolDef.functionScoped` of the declaration, so a caller that looks up references can
+   * skip such a symbol. The index does not mark C and C++ parameters.
+   */
+  functionScoped?: boolean;
   range: Range;
   typeOnly?: boolean;
   /** Which specific lines (in the new file) changed within this symbol's range (sorted, unique). */
@@ -386,6 +401,7 @@ export type CompactImpactReport = {
     name: string;
     kind: ChangedSymbol["kind"];
     exported: boolean;
+    functionScoped?: boolean;
     range: Range;
     typeOnly?: boolean;
     changedLines?: readonly number[];
