@@ -286,3 +286,52 @@ Every artifact lives in the [cache directory](#cache-location). SQLite files run
 - `refresh_index` drops the snapshot, the search store handle, and the cached responses, but keeps the detailed graph parts. `warmup: "base"` rebuilds the index at once and `"symbols"` also the detailed graph; the default `"off"` leaves the rebuild to the next call. It deletes no cache file: the rebuild checks them.
 - Startup warmup and the shared stdio owner are in [Session lifecycle](./mcp.md#session-lifecycle). Session choice is in [Agent workflows](./agent-workflows.md#session-management).
 - One-shot CLI commands keep no session between runs: each run checks the disk cache again.
+
+## Contributor notes
+
+Internal rules moved from [How it works](./how-it-works.md) so the user guide stays concise.
+
+### What Git does not report
+
+With Git and default cache validation, a clean diff skips reading tracked files. Because `git diff` omits some changes, updates explicitly verify these cases against the manifest:
+
+- **Flagged files (`assume-unchanged` / `skip-worktree`):** Tracked files marked with these flags do not appear in diffs. Updates verify currently flagged and previously recorded flagged files by `mtime:size` (or existence when absent).
+- **Submodules:** A diff shows only one gitlink per submodule. Updates inspect changed submodules and any submodule previously recorded as dirty.
+- **Line endings:** With `core.autocrlf` or `text`/`eol` attributes, Git reports an EOL-only edit as clean. Signatures include raw byte size, so any signature check catches it. A clean update does not stat tracked files, so an EOL-only edit waits for the next change or cold build.
+- **Case-only renames:** On case-insensitive filesystems, updates check manifest keys and diffs against Git's listed spelling. One file never holds two spellings (such as `Foo.ts` and `foo.ts`).
+- **Symlinks:** Git misses files inside symlinked directories and some target changes. Updates screen recorded and changed links, keep safe in-root targets, and exclude links to directories from source files.
+
+Known limits of incremental change detection:
+
+- A flag set inside a submodule's own index is not seen.
+- An EOL-only rewrite of an otherwise unchanged file waits for the next edit or a cold build.
+- Many absent flagged files inside an existing directory cost one existence probe each per update.
+- Git tracks a committed Windows junction as a directory. Retargeting it outside the root appears only on a cold build.
+- Retargeting a symlink to a directory whose same-named files share the old `mtime:size` waits for a signature check or `--cache-strict`.
+- Index builds are not atomic filesystem snapshots. If files change during a build, repeat the update.
+
+Use `--cache off` (`cache: "off"`) for a cold build without these limits, or `--cache-strict` (`cacheStrict: true`) to re-hash content and rediscover every file.
+
+### When an importer is extracted again
+
+A cached module is keyed by its own content, but its imports depend on other files. A warm build extracts a module again when:
+
+- The module itself changed.
+- A resolved import or re-export target was deleted or disappeared.
+- A newly added file could match one of its specifiers (by stem, filename, directory `index`, or Sass partial).
+- Its public surface changed (for direct importers, and transitively along re-export chains). The public surface covers exported names, kinds, and re-export sources; body, parameter, and position edits re-extract only the edited file.
+- It uses declaration-based imports (C#, Java, Kotlin, PHP, C++, or Rust) and a file it depends on changed.
+- It is a Python file importing from a package where a submodule was added or removed, or `pkg/__init__.py` changed.
+- A governing `go.mod`, `go.work`, `composer.json`, or Maven/Gradle build file changed, was added, or was deleted (subject to discovery and `cacheStrict`).
+
+Star-import bindings expand fresh from each target's current exports on every build, so unchanged importers see new star exports without re-extraction. Stale importer rows are deleted before re-extraction so failed writes cannot leave outdated rows behind.
+
+For C#, Java, and Kotlin, builds gather namespace and package facts before resolving imports. C# scan candidates enforce an 8 MiB limit; oversized candidates leave alias and static-using lookups partial.
+
+### Implementation notes
+
+- **Deterministic ordering:** Files, modules, and graph edges are always ordered by path in UTF-16 code-unit order, so cold, memory, and disk builds match.
+- **Windows native cache:** Installed packages on Windows copy the verified `.node` file to `%LOCALAPPDATA%\codegraph\native-cache\v1` so upgrades do not overwrite mapped binaries. Local workspace builds bypass this cache.
+- **Query-time syntax cache:** Syntax trees live in a bounded in-memory LRU cache. A small fingerprint per queried file prevents mixed snapshots; if a file changes or disappears after eviction, the query fails and asks for a rebuild.
+- **Framework graph-time edges:** AngularJS `angular.module(...)` registrations, controllers, dependency-injection names, and `templateUrl` paths are stored per file and linked as heuristic edges during graph assembly so cold and warm builds match.
+- **Dynamic-import adapters:** Opt-in dynamic-import heuristics live in shared adapters behind `extractDynamicImportSpecifiers(...)` and never execute source code.
