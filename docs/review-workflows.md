@@ -11,7 +11,7 @@ Maintainer reference for the Open Dynamic Workflows (ODW) that implement and rev
 ## What each workflow does
 
 - `codegraph-fix` reproduces every task item on the baseline, triages scope, implements in place, builds and runs focused verification, creates one local commit, then amends it for confirmed introduced review blockers. `maxRounds` defaults to 3; `fullGate: true` adds the final `npm run check` and at most one extra real-failure correction.
-- `codegraph-pre-merge` is read-only and requires built head and baseline checkouts. The regression lane reads fixture answers, pinned answers (including CPython), graph-edge diffs, and the [answer ledger](docs/benchmarks/answer-ledger.md) under `<scratch>/deterministic/`. The workflow runs `npm run answers:ledger` for changed answer targets; the lane investigates regression and unclear rows and probes only affected forms the snapshots do not cover. A missing or failed snapshot or ledger fails the review and is reported as a comparison not executed, never as no changes.
+- `codegraph-pre-merge` is read-only and requires built head and baseline checkouts. The regression lane reads fixture answers, pinned answers (including CPython), graph-edge diffs, and the [answer ledger](benchmarks/answer-ledger.md) under `<scratch>/deterministic/`. The workflow runs `npm run answers:ledger` for changed answer targets; the lane investigates regression and unclear rows and probes only affected forms the snapshots do not cover. A missing or failed snapshot or ledger fails the review and is reported as a comparison not executed, never as no changes.
 
 ## Corpora, jobs and lane budgets
 
