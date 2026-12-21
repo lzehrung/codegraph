@@ -24,7 +24,7 @@ import {
   type SymbolNodeKind,
 } from "../symbol-graph.js";
 import type { MemberArityRange, ReceiverCallCandidate } from "./receiver-calls.js";
-import type { ReceiverMemberScope } from "./receiver-types.js";
+import type { ReceiverMemberScope, ReceiverProperty } from "./receiver-types.js";
 
 /**
  * Per-file units of the detailed symbol graph build.
@@ -77,6 +77,7 @@ export type FileUnit = {
   receiverCalls?: ReceiverCallCandidate[];
   receiverMemberScopes?: Map<string, ReceiverMemberScope>;
   receiverMemberArities?: Map<string, MemberArityRange>;
+  receiverProperties?: Map<string, ReceiverProperty>;
   sharedOwnerAnchors?: Map<string, string>;
   sharedOwnerAccessibleMembers?: Map<string, Set<string>>;
   fileHiddenMemberIds?: Set<string>;
@@ -184,6 +185,7 @@ export class DetailedGraphAssembly {
   readonly receiverMemberScopes = new Map<string, ReceiverMemberScope>();
   /** Accepted argument-count range for arity-selected members, keyed by graph node id. */
   readonly receiverMemberArities = new Map<string, MemberArityRange>();
+  readonly receiverProperties = new Map<string, ReceiverProperty>();
   /** Swift extension / C# partial owner def id mapped to the coalesced type identity. */
   readonly sharedOwnerAnchors = new Map<string, string>();
   /** Visible members a constrained Swift owner can use without donating them to its nominal type. */
@@ -347,6 +349,7 @@ export class DetailedGraphAssembly {
     if (unit.receiverCalls) for (const candidate of unit.receiverCalls) this.receiverCalls.push(candidate);
     mergeMap(this.receiverMemberScopes, unit.receiverMemberScopes);
     mergeMap(this.receiverMemberArities, unit.receiverMemberArities);
+    mergeMap(this.receiverProperties, unit.receiverProperties);
     mergeMap(this.sharedOwnerAnchors, unit.sharedOwnerAnchors);
     if (unit.sharedOwnerAccessibleMembers) {
       for (const [ownerId, memberIds] of unit.sharedOwnerAccessibleMembers) {
@@ -504,6 +507,10 @@ export class FileUnitWriter {
 
   setReceiverMemberArity(id: string, arity: MemberArityRange): void {
     (this.unit().receiverMemberArities ??= new Map()).set(id, arity);
+  }
+
+  setReceiverProperty(id: string, property: ReceiverProperty): void {
+    (this.unit().receiverProperties ??= new Map()).set(id, property);
   }
 
   setSharedOwnerAnchor(ownerId: string, anchorId: string): void {

@@ -61,6 +61,10 @@ import {
   typescriptSplitMethodSources,
 } from "./helpers/typescript-split-method-fixture.js";
 import {
+  TYPESCRIPT_MEMBER_CALL_CASES,
+  TYPESCRIPT_MEMBER_CALL_SOURCES,
+} from "./helpers/typescript-member-calls-fixture.js";
+import {
   expectCsharpGlobalUsingReferences,
   withCsharpGlobalUsingFixture,
 } from "./helpers/csharp-global-using-fixture.js";
@@ -291,6 +295,23 @@ describe("declaration header reference namespaces", () => {
       }
     },
   );
+
+  it("keeps TypeScript references to generic base methods, class fields, and interface methods separate", async () => {
+    await withBatch3Fixture("cg-ts-member-call-refs-", TYPESCRIPT_MEMBER_CALL_SOURCES, async (fixture) => {
+      const index = await createTestIndexFromFiles(fixture.root, Object.values(fixture.files));
+      const [inherited, decoy, concrete, contract, module, inheritedLocal] = TYPESCRIPT_MEMBER_CALL_CASES;
+      await expectReferences(
+        fixture,
+        index,
+        inherited.target,
+        [inherited.target, inherited.use, inheritedLocal.use],
+        "complete",
+      );
+      await expectReferences(fixture, index, decoy.target, [decoy.target, decoy.use], "complete");
+      await expectReferences(fixture, index, concrete.target, [concrete.target, concrete.use, module.use], "complete");
+      await expectReferences(fixture, index, contract.target, [contract.target, contract.use], "complete");
+    });
+  });
 
   it("excludes Kotlin accessor decoys and keeps factory-named receiver references", async () => {
     const root = await fsp.mkdtemp(path.join(os.tmpdir(), "cg-kotlin-receiver-review-refs-"));

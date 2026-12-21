@@ -61,6 +61,10 @@ import {
   typescriptSplitMethodSources,
 } from "./helpers/typescript-split-method-fixture.js";
 import {
+  TYPESCRIPT_MEMBER_CALL_CASES,
+  TYPESCRIPT_MEMBER_CALL_SOURCES,
+} from "./helpers/typescript-member-calls-fixture.js";
+import {
   expectCsharpGlobalUsingGraph,
   expectCsharpGlobalUsingNavigation,
   expectCsharpGlobalUsingReferences,
@@ -1336,6 +1340,156 @@ nativeDescribe("native semantic coverage", () => {
       }
     },
   );
+
+  it("keeps TypeScript member call targets current in memory, disk, and reopened detailed graphs", async () => {
+    await withBatch3Fixture("cg-ts-member-call-cache-", TYPESCRIPT_MEMBER_CALL_SOURCES, async ({ root, files }) => {
+      const cacheOptions = { cacheDir: path.join(root, ".codegraph"), threads: 1, logLevel: "silent" } as const;
+      const session = (cache: "off" | "memory" | "disk") =>
+        createAgentSession({ root, freshness: { policy: "manual" }, buildOptions: { ...cacheOptions, cache } });
+      const memory = session("memory");
+      const disk = session("disk");
+      const child = files["child.ts"]!;
+      const router = files["router.ts"]!;
+      const handler = files["handler.ts"]!;
+      const moved = path.join(root, "moved.ts");
+      const childSource = TYPESCRIPT_MEMBER_CALL_SOURCES["child.ts"];
+      const routerSource = TYPESCRIPT_MEMBER_CALL_SOURCES["router.ts"];
+      const handlerSource = TYPESCRIPT_MEMBER_CALL_SOURCES["handler.ts"];
+      const [inherited, decoy, concrete, contract, , inheritedLocal] = TYPESCRIPT_MEMBER_CALL_CASES;
+      const site = (use: (typeof TYPESCRIPT_MEMBER_CALL_CASES)[number]["use"]) =>
+        `${use.file}:${use.line}:${placeOf(TYPESCRIPT_MEMBER_CALL_SOURCES, use).column}`;
+      const check = async (
+        baseFile: "base.ts" | "decoy.ts" | undefined,
+        field: "callable" | "unproven" | "missing",
+      ) => {
+        const probe: ProbeSites = {
+          uses: TYPESCRIPT_MEMBER_CALL_CASES.map(({ use }) => use),
+          declarations: [
+            inherited.target,
+            decoy.target,
+            contract.target,
+            ...(field === "missing" ? [] : [concrete.target]),
+          ],
+          rename: false,
+        };
+        const cold = await session("off").loadProject();
+        const expected = await probeAnswers(root, cold, probe);
+        const baseResult = baseFile ?? "not_found";
+        expect(expected.gotos[0]?.split(":")[0]).toBe(baseResult);
+        expect(expected.gotos[5]?.split(":")[0]).toBe(baseResult);
+        expect(expected.gotos[2]?.split(":")[0]).toBe(field === "missing" ? "not_found" : "router.ts");
+        expect(expected.calls).toEqual([
+          ...(field === "callable" ? [`use.ts:concrete -> router.ts:match @${site(concrete.use)}`] : []),
+          `use.ts:decoy -> decoy.ts:mount @${site(decoy.use)}`,
+          ...(baseFile
+            ? [
+                `use.ts:inherited -> ${baseFile}:mount @${site(inherited.use)}`,
+                `use.ts:inheritedLocal -> ${baseFile}:mount @${site(inheritedLocal.use)}`,
+              ]
+            : []),
+          `use.ts:throughInterface -> contract.ts:match @${site(contract.use)}`,
+        ]);
+        memory.invalidate();
+        disk.invalidate();
+        const reopened = async () => {
+          closeDiskCacheDatabase(root, cacheOptions);
+          return await session("disk").loadProject();
+        };
+        for (const snapshot of [await memory.loadProject(), await disk.loadProject(), await reopened()]) {
+          for (const module of snapshot.index.byFile.values()) expect(module.nativeOutcome, module.file).toBe("used");
+          expect(await probeAnswers(root, snapshot, probe)).toEqual(expected);
+          expect(snapshot.symbolGraph.edges).toEqual(cold.symbolGraph.edges);
+          expect(snapshot.symbolGraph.callerContextCalls).toEqual(cold.symbolGraph.callerContextCalls);
+        }
+      };
+      try {
+        await check("base.ts", "callable");
+        await fsp.writeFile(child, childSource.replace("Base<Other>", "Base<Other | string>"));
+        await check("base.ts", "callable");
+        await fsp.writeFile(child, childSource.replace("extends Base<Other> ", ""));
+        await check(undefined, "callable");
+        await fsp.writeFile(child, childSource);
+        await check("base.ts", "callable");
+        await fsp.writeFile(child, childSource.replace("Base<Other>", "Other"));
+        await check("decoy.ts", "callable");
+        await fsp.writeFile(router, routerSource.replace("typeof route<T> = route", "typeof inactive = inactive"));
+        await check("decoy.ts", "unproven");
+        await fsp.writeFile(router, routerSource);
+        await check("decoy.ts", "callable");
+        await fsp.writeFile(handler, handlerSource.replace(/export function route[^\n]*/, "export const route = 0;"));
+        await check("decoy.ts", "unproven");
+        await fsp.writeFile(handler, handlerSource);
+        await check("decoy.ts", "callable");
+        await fsp.rename(router, moved);
+        await check("decoy.ts", "missing");
+        await fsp.rename(moved, router);
+        await check("decoy.ts", "callable");
+        await fsp.rm(router);
+        await check("decoy.ts", "missing");
+        await fsp.writeFile(router, routerSource);
+        await fsp.writeFile(child, childSource);
+        await check("base.ts", "callable");
+      } finally {
+        closeDiskCacheDatabase(root, cacheOptions);
+      }
+    });
+  });
+
+  it("keeps a JavaScript callable-field target independent of TypeScript callers", async () => {
+    const sources = {
+      "api.ts": "export interface Router { match(): number; }",
+      "model.ts": [
+        'import type { Router } from "./api";',
+        "function match() { return 1; }",
+        "export class Concrete implements Router { match: typeof match = match; }",
+      ].join("\n"),
+      "caller.js": [
+        'import { Concrete } from "./model";',
+        "export function jsCall() { return new Concrete().match(); }",
+      ].join("\n"),
+    };
+    await withBatch3Fixture("cg-js-ts-field-cache-", sources, async ({ root }) => {
+      const cacheOptions = { cacheDir: path.join(root, ".codegraph"), threads: 1, logLevel: "silent" } as const;
+      const session = (cache: "off" | "memory" | "disk") =>
+        createAgentSession({ root, freshness: { policy: "manual" }, buildOptions: { ...cacheOptions, cache } });
+      const memory = session("memory");
+      const disk = session("disk");
+      const added = path.join(root, "unrelated-caller.ts");
+      const use = { file: "caller.js", line: 2, token: "match" };
+      const field = { file: "model.ts", line: 3, token: "match" };
+      const probe: ProbeSites = {
+        uses: [use],
+        declarations: [field, { file: "api.ts", line: 1, token: "match" }],
+        rename: false,
+      };
+      const check = async () => {
+        const cold = await probeAnswers(root, await session("off").loadProject(), probe);
+        expect(cold.gotos).toEqual([`${field.file}:${field.line}:${placeOf(sources, field).column}`]);
+        expect(cold.calls.filter((call) => call.startsWith("caller.js:"))).toEqual([
+          `caller.js:jsCall -> model.ts:match @caller.js:2:${placeOf(sources, use).column}`,
+        ]);
+        memory.invalidate();
+        disk.invalidate();
+        for (const current of [memory, disk]) {
+          expect(await probeAnswers(root, await current.loadProject(), probe)).toEqual(cold);
+        }
+        closeDiskCacheDatabase(root, cacheOptions);
+        expect(await probeAnswers(root, await session("disk").loadProject(), probe)).toEqual(cold);
+      };
+      try {
+        await check();
+        await fsp.writeFile(
+          added,
+          'import { Concrete } from "./model";\nexport function tsCall() { return new Concrete().match(); }\n',
+        );
+        await check();
+        await fsp.rm(added);
+        await check();
+      } finally {
+        closeDiskCacheDatabase(root, cacheOptions);
+      }
+    });
+  });
 
   it("keeps native semantics stable for representative language fixtures", async () => {
     const cases: SemanticExpectation[] = [

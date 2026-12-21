@@ -8,6 +8,7 @@ import {
   type ReceiverCallCandidate,
 } from "../src/graphs/symbol-graph-detailed/receiver-calls.js";
 import type { ReceiverMemberScope } from "../src/graphs/symbol-graph-detailed/receiver-types.js";
+import { defNodeId } from "../src/graphs/symbol-graph.js";
 import type { SymbolGraph, SymbolNode } from "../src/graphs/symbol-graph.js";
 import { findCallHierarchy } from "../src/indexer/call-hierarchy.js";
 import { buildProjectIndex } from "../src/indexer/build-index.js";
@@ -372,6 +373,53 @@ nativeDescribe("receiver method call edges", () => {
     const helper = nodeIn(graph, "base.ts", "helper");
     const run = nodeIn(graph, "derived.ts", "run");
     expect(callsiteTexts(graph, helper, run, files)).toEqual(["helper"]);
+  });
+
+  it("selects TypeScript callable fields by instance and static scope, never through instance super", async () => {
+    const fixture = await buildConsumerAgreementFixture("cg-ts-callable-field-scopes-", {
+      "api.ts": "export interface Router { match(value: string): string; }",
+      "router.ts": [
+        'import type { Router } from "./api";',
+        "function route<T>(value: T): T { return value; }",
+        "export class Plain implements Router {",
+        "  match: typeof route<string> = route;",
+        "  static match: typeof route<string> = route;",
+        "  static onlyStatic: typeof route<string> = route;",
+        "  onlyInstance: typeof route<string> = route;",
+        "}",
+        "export class Sub extends Plain {",
+        '  viaSuper() { return super.match("super"); }',
+        '  viaThis() { return this.match("this"); }',
+        "}",
+      ].join("\n"),
+      "use.ts": [
+        'import { Plain, Sub } from "./router";',
+        'export function inherited() { return new Sub().match("inherited"); }',
+        'export function viaClass() { return Plain.match("static"); }',
+        'export function wrongInstance() { return new Plain().onlyStatic("instance"); }',
+        'export function wrongClass() { return Plain.onlyInstance("static"); }',
+      ].join("\n"),
+    });
+    try {
+      const router = fixture.index.byFile.get(fileIdentityKey(fixture.paths["router.ts"]!));
+      const fieldId = (line: number) => {
+        const field = router?.locals.find((def) => def.localName === "match" && def.range.start.line === line);
+        if (!field) throw new Error(`Expected a match field on line ${line}`);
+        return defNodeId(field);
+      };
+      const { graph } = fixture;
+      const calls = graph.edges
+        .filter((edge) => edge.label === "calls")
+        .map((edge) => [graph.nodes.get(edge.from)?.name, edge.to, edge.site?.range.start.line])
+        .sort();
+      expect(calls).toEqual([
+        ["inherited", fieldId(4), 2],
+        ["viaClass", fieldId(5), 3],
+        ["viaThis", fieldId(4), 11],
+      ]);
+    } finally {
+      await disposeConsumerAgreementFixture(fixture);
+    }
   });
 
   it("keeps TypeScript derived-name hiding when only a base overload accepts the call", async () => {

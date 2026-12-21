@@ -1,0 +1,1 @@
+Detailed graphs keep generic TypeScript superclass edges and select callable class fields before implemented interface methods.

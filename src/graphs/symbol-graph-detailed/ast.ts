@@ -2,7 +2,7 @@ import type { LanguageSupport } from "../../languages.js";
 import { generatedMembersIn } from "../../languages/generated-members.js";
 import type { GraphParameterShapes } from "../../languages/callable-arity.js";
 import type { SyntaxNodeLike } from "../../languages/types.js";
-import type { SymbolDef } from "../../indexer/types.js";
+import { SymbolKind, type SymbolDef } from "../../indexer/types.js";
 import { graphRulesFor } from "../../indexer/member-lookup-policies/graph-rules.js";
 import { scopeNodesFor } from "../../indexer/scope-nodes.js";
 import { sliceText, unquote } from "../../util/ast.js";
@@ -44,9 +44,17 @@ type UnownedCallSite = {
   recordsOwnCall: boolean;
 };
 
+type ReferencedField = {
+  def: SymbolDef;
+  owner: SymbolDef;
+  declaration: SyntaxNodeLike;
+  initializer: SyntaxNodeLike;
+};
+
 export type DetailedDeclarationPassResult = {
   functionNodes: DetailedFunctionNode[];
   classNodes: DetailedClassNode[];
+  referencedFields: ReferencedField[] | undefined;
   constStringOf: Map<string, string>;
   namedBodies: ReadonlySet<SyntaxNodeLike>;
   unownedCallSites: UnownedCallSite[] | undefined;
@@ -136,6 +144,7 @@ export function collectDetailedDeclarations(
   const constStringOf = new Map<string, string>();
   const namedBodies = new Set<SyntaxNodeLike>();
   let unownedCallSites: UnownedCallSite[] | undefined;
+  let referencedFields: ReferencedField[] | undefined;
   const comprehensionTypes = callerContextRules ? scopeNodesFor(sup.id).classScopeComprehension?.types : undefined;
   const addFunction = (fn: DetailedFunctionNode): void => {
     functionNodes.push(fn);
@@ -221,6 +230,7 @@ export function collectDetailedDeclarations(
 
   const declarationShapes = graphRulesFor(sup.id).declarationShapes;
   const splitMethodName = declarationShapes?.splitMethodName;
+  const fieldInitializerMatchesTypeQuery = declarationShapes?.fieldInitializerMatchesTypeQuery;
   const propertyAccessors = declarationShapes?.propertyAccessors;
   const accessorDeclarationType = propertyAccessors?.declarationType;
   const accessorReceiverType = propertyAccessors?.receiverType;
@@ -313,6 +323,13 @@ export function collectDetailedDeclarations(
           const name = sliceText(nameNode, source);
           const def = findDefinitionAt(name, nameNode);
           if (def) addFunction({ name, node: valueNode, def });
+        } else if (fieldInitializerMatchesTypeQuery?.(node, valueNode, sup.normalizeIdentifier)) {
+          const def = findDefinitionAt(sliceText(nameNode, source), nameNode);
+          const ownerName = node.parent?.parent?.childForFieldName("name");
+          const owner = ownerName && findDefinitionAt(sliceText(ownerName, source), ownerName);
+          if (def?.kind === SymbolKind.Variable && def.isMember && owner?.kind === SymbolKind.Class) {
+            (referencedFields ??= []).push({ def, owner, declaration: node, initializer: valueNode });
+          }
         }
       }
     } else if (type === "assignment_expression") {
@@ -398,7 +415,7 @@ export function collectDetailedDeclarations(
   };
 
   walk(rootNode, callerContextRules ? rootNode : undefined);
-  return { functionNodes, classNodes, constStringOf, namedBodies, unownedCallSites };
+  return { functionNodes, classNodes, referencedFields, constStringOf, namedBodies, unownedCallSites };
 }
 
 export function findFirstNodeByType(node: SyntaxNodeLike, type: string): SyntaxNodeLike | null {

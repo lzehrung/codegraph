@@ -10,7 +10,7 @@ import { findCommentEnd } from "../../impact/call-compatibility/text-scanner.js"
 import { selectMember, type MemberModel, type MemberSelection } from "../../indexer/member-selection.js";
 import { SymbolKind, type ModuleIndex, type SymbolDef } from "../../indexer/types.js";
 import { GO_SUPPORT, type LanguageSupport } from "../../languages.js";
-import type { CallableArity, CallableIdentity } from "../../languages/callable-arity.js";
+import type { CallableIdentity } from "../../languages/callable-arity.js";
 import { isJsTsLanguage } from "../../languages/js-family.js";
 import type { SyntaxNodeLike, SyntaxTreeLike } from "../../languages/types.js";
 import { rootNodeOf, sliceText } from "../../util/ast.js";
@@ -36,7 +36,13 @@ import {
 import type { SymbolGraph } from "../symbol-graph.js";
 import { kotlinExtensionReceiverType } from "../../languages/kotlin-graph.js";
 import { declarationMemberArity, findFirstNodeByType, isIdentifierType, PARAMETER_LIST_NODE_TYPES } from "./ast.js";
-import type { CallResultBinding, CallResultEvidence, ReceiverBinding, ReceiverMemberScope } from "./receiver-types.js";
+import type {
+  CallResultBinding,
+  CallResultEvidence,
+  ReceiverBinding,
+  ReceiverMemberScope,
+  ReceiverProperty,
+} from "./receiver-types.js";
 
 const GO_MEMBER_NAME_PATTERN = GO_SUPPORT.exportedNamePattern;
 
@@ -1835,8 +1841,7 @@ export function emitReceiverCallEdges(
   memberScopes: ReadonlyMap<string, ReceiverMemberScope> = new Map(),
   nodeAliases: ReadonlyMap<string, string> = new Map(),
   memberArities: ReadonlyMap<string, MemberArityRange> = new Map(),
-  kotlinPropertyArities: ReadonlyMap<string, CallableArity | null> = new Map(),
-  kotlinPropertyMembers: ReadonlyMap<string, ReadonlySet<string>> = new Map(),
+  receiverProperties: ReadonlyMap<string, ReceiverProperty> = new Map(),
   ownerAnchors: ReadonlyMap<string, string> = new Map(),
   accessibleMembers: ReadonlyMap<string, ReadonlySet<string>> = new Map(),
   fileHiddenMemberIds: ReadonlySet<string> = new Set(),
@@ -1895,8 +1900,8 @@ export function emitReceiverCallEdges(
   for (const [ownerId, memberIds] of accessibleMembers) {
     for (const memberId of memberIds) pushUnique(membersByOwner, ownerId, memberId);
   }
-  for (const [ownerId, memberIds] of kotlinPropertyMembers) {
-    for (const memberId of memberIds) pushUnique(membersByOwner, ownerId, memberId);
+  for (const [memberId, property] of receiverProperties) {
+    pushUnique(membersByOwner, property.ownerId, memberId);
   }
 
   let activeCandidate: ReceiverCallCandidate;
@@ -1950,7 +1955,7 @@ export function emitReceiverCallEdges(
       facts.get(id)?.key ??
       canonicalMemberId(id, nodeAliases),
     callable: (id) => (graph.nodes.get(id)?.kind === "function" ? facts.get(id) : undefined),
-    invocationArity: (id) => kotlinPropertyArities.get(canonicalMemberId(id, nodeAliases)),
+    invocationArity: (id) => receiverProperties.get(canonicalMemberId(id, nodeAliases))?.invocationArity,
     ...(acceptsCallShape
       ? { acceptsCall: (id: string) => acceptsCallShape(canonicalMemberId(id, nodeAliases), activeCandidate) }
       : {}),
@@ -1958,8 +1963,7 @@ export function emitReceiverCallEdges(
     visible: (id, useFile) => {
       const canonicalId = canonicalMemberId(id, nodeAliases);
       const node = graph.nodes.get(id) ?? graph.nodes.get(canonicalId);
-      if (!node || (node.kind !== "function" && !node.callable && !kotlinPropertyArities.has(canonicalId)))
-        return false;
+      if (!node || (node.kind !== "function" && !node.callable && !receiverProperties.has(canonicalId))) return false;
       if (isReceiverMemberVisible && !isReceiverMemberVisible(canonicalId, useFile, activeCandidate)) return false;
       if (
         (fileHiddenMemberIds.has(id) || fileHiddenMemberIds.has(canonicalId)) &&

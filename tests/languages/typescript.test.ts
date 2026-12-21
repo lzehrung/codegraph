@@ -2,6 +2,10 @@ import {
   expectTypeScriptSplitMethods,
   typescriptSplitMethodSources,
 } from "../helpers/typescript-split-method-fixture.js";
+import {
+  TYPESCRIPT_MEMBER_CALL_CASES,
+  TYPESCRIPT_MEMBER_CALL_SOURCES,
+} from "../helpers/typescript-member-calls-fixture.js";
 import { mkdtemp, rm, writeFile } from "node:fs/promises";
 import { describeTypeParameterReceiverRows } from "../helpers/type-parameter-receiver-fixture.js";
 import os from "node:os";
@@ -16,6 +20,7 @@ import {
   listSymbols,
 } from "../../src/index.js";
 import type { SymbolGraph } from "../../src/graphs/symbol-graph.js";
+import { defNodeId } from "../../src/graphs/symbol-graph.js";
 import { findImplementations } from "../../src/indexer/type-hierarchy.js";
 import { chunkFile } from "../../src/chunking/chunk-file.js";
 import { LANG_CONFIGS } from "../../src/bootstrap/tree-sitter-languages.js";
@@ -851,6 +856,41 @@ describe("TypeScript interface inheritance", () => {
     } finally {
       await rm(root, { recursive: true, force: true });
     }
+  });
+
+  it("records TypeScript generic superclass and callable field edges without targeting same-name decoys", async () => {
+    await withBatch3Fixture("cg-ts-member-call-edges-", TYPESCRIPT_MEMBER_CALL_SOURCES, async ({ root, files }) => {
+      const index = await buildProjectIndex(root, { cache: "off", threads: 1 });
+      const graph = await buildSymbolGraphDetailed(index);
+      expect(relationsOf(graph)).toEqual([
+        "Child:extends:Base",
+        "Child:implements:Ready",
+        "Concrete:implements:Router",
+      ]);
+      for (const { use, target } of TYPESCRIPT_MEMBER_CALL_CASES) {
+        const module = index.byFile.get(fileIdentityKey(files[target.file]!));
+        const declaration = module?.locals.find(
+          (def) => def.localName === target.token && def.range.start.line === target.line,
+        );
+        if (!declaration) throw new Error(`Expected the declaration at ${target.file}:${target.line}`);
+        const named = graph.edges
+          .filter(
+            (edge) =>
+              edge.label === "calls" && edge.site?.file === files[use.file] && edge.site?.range.start.line === use.line,
+          )
+          .map((edge) => edge.to);
+        const contexts = (graph.callerContextCalls ?? [])
+          .filter((edge) => edge.origin.file === files[use.file] && edge.range.start.line === use.line)
+          .map((edge) => edge.to);
+        if (use.line === 10) {
+          expect(contexts).toEqual([defNodeId(declaration)]);
+          expect(named).toEqual([]);
+        } else {
+          expect(named).toEqual([defNodeId(declaration)]);
+          expect(contexts).toEqual([]);
+        }
+      }
+    });
   });
 
   it("keeps a qualified type argument in a heritage clause from making the inherited members' references partial", async () => {

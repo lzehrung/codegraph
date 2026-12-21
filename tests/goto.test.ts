@@ -19,6 +19,10 @@ import {
   typescriptSplitMethodSources,
 } from "./helpers/typescript-split-method-fixture.js";
 import {
+  TYPESCRIPT_MEMBER_CALL_CASES,
+  TYPESCRIPT_MEMBER_CALL_SOURCES,
+} from "./helpers/typescript-member-calls-fixture.js";
+import {
   expectCsharpGlobalUsingNavigation,
   withCsharpGlobalUsingFixture,
 } from "./helpers/csharp-global-using-fixture.js";
@@ -346,6 +350,13 @@ describe("Go to Definition", () => {
       }
     },
   );
+
+  it("opens TypeScript members on the constructed owner before same-name decoys", async () => {
+    await withBatch3Fixture("cg-ts-member-call-goto-", TYPESCRIPT_MEMBER_CALL_SOURCES, async (fixture) => {
+      const index = await createTestIndexFromFiles(fixture.root, Object.values(fixture.files));
+      for (const { use, target } of TYPESCRIPT_MEMBER_CALL_CASES) await expectGoto(fixture, index, use, target);
+    });
+  });
 
   it("separates Kotlin accessor call targets and factory-named receiver types", async () => {
     const root = await fsp.mkdtemp(path.join(os.tmpdir(), "cg-kotlin-receiver-review-goto-"));

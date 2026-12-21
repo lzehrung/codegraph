@@ -1,0 +1,1 @@
+TypeScript graph syntax recognizes generic superclass clauses and fields initialized from the function named by their type query.

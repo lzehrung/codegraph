@@ -2,6 +2,7 @@
 import type { CallFormOmission, MatrixCell } from "../types.js";
 import { closureParameterShadowCell } from "../../helpers/closure-parameter-shadow-fixture.js";
 import { typeParameterReceiverCell } from "../../helpers/type-parameter-receiver-fixture.js";
+import { TYPESCRIPT_MEMBER_CALL_SOURCES } from "../../helpers/typescript-member-calls-fixture.js";
 
 /** Every call form has a cell; nothing is omitted. */
 export const tsOmissions: readonly CallFormOmission[] = [];
@@ -317,32 +318,23 @@ export const tsCells: MatrixCell[] = [
     id: "ts/inherited-member",
     language: "ts",
     callForm: "inherited-member",
-    files: {
-      "shapes.ts": [
-        "export class Base {",
-        "  run(): number {",
-        "    return 1;",
-        "  }",
-        "}",
-        "",
-        "export class Derived extends Base {}",
-        "",
-      ].join("\n"),
-      "decoy.ts": ["export class Decoy {", "  run(): number {", "    return -1;", "  }", "}", ""].join("\n"),
-      "use.ts": [
-        'import { Derived } from "./shapes";',
-        "export function callDerived(): number {",
-        "  const d = new Derived();",
-        "  return d.run();",
-        "}",
-        "",
-      ].join("\n"),
-    },
-    use: { file: "use.ts", line: 4, token: "run" },
-    expected: { file: "shapes.ts", line: 2, token: "run" },
-    decoy: { file: "decoy.ts", line: 2, token: "run" },
+    files: TYPESCRIPT_MEMBER_CALL_SOURCES,
+    use: { file: "use.ts", line: 5, token: "mount" },
+    expected: { file: "base.ts", line: 1, token: "mount" },
+    decoy: { file: "decoy.ts", line: 1, token: "mount" },
     decoyKind: "callable",
-    edge: { label: "calls", fromFile: "use.ts", fromName: "callDerived" },
+    edge: { label: "calls", fromFile: "use.ts", fromName: "inherited" },
+  },
+  {
+    id: "ts/constructed-callable-field",
+    language: "ts",
+    callForm: "typed-local-receiver",
+    files: TYPESCRIPT_MEMBER_CALL_SOURCES,
+    use: { file: "use.ts", line: 7, token: "match" },
+    expected: { file: "router.ts", line: 4, token: "match" },
+    decoy: { file: "contract.ts", line: 1, token: "match" },
+    decoyKind: "callable",
+    edge: { label: "calls", fromFile: "use.ts", fromName: "concrete" },
   },
   {
     id: "ts/inherited-member-static-shadow",
