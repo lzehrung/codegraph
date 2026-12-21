@@ -157,6 +157,8 @@ const SCOPE_NODE_SHAPE_FIELDS = new Set<string>([
   "referenceVerificationRequiresParseError",
   "destructuringTypeFieldBindingTypes",
   "outerEvaluatedFields",
+  "statementDeclarations",
+  "unprovenNameReads",
   "memberSelectorFields",
   "memberSelectorAt",
   "memberSelectorReceiverFields",

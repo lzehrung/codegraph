@@ -152,6 +152,13 @@ export type Binding = {
   import?: ScopeImportBinding;
 };
 
+/** The scope walker's name lookup: the nearest binding of `name` visible at `node` that `accept` allows. */
+export type ScopeLookup = (
+  name: string,
+  node?: SyntaxNodeLike,
+  accept?: (binding: Binding) => boolean,
+) => Binding | undefined;
+
 export type Scope = {
   kind: "module" | "function" | "block" | "member" | "type";
   map: Map<string, Binding>;

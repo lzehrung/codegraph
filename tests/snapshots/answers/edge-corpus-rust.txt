@@ -21,6 +21,7 @@ file invalid-path-dependency/Cargo.toml language=unsupported identifiers=0 decla
 file invalid-path-dependency/orphan/src/lib.rs language=rust identifiers=1 declarations=1 syntax=available
 file invalid-path-dependency/src/crate_a.rs language=rust identifiers=1 declarations=1 syntax=available
 file invalid-path-dependency/src/lib.rs language=rust identifiers=4 declarations=1 syntax=available
+file macro-name-captures/lib.rs language=rust identifiers=16 declarations=8 syntax=available
 file package-self-resolution/Cargo.toml language=unsupported identifiers=0 declarations=0 syntax=unsupported UnsupportedParserInputError "Unsupported file extension: package-self-resolution/Cargo.toml"
 file package-self-resolution/src/item.rs language=rust identifiers=1 declarations=1 syntax=available
 file package-self-resolution/src/lib.rs language=rust identifiers=6 declarations=2 syntax=available
@@ -251,6 +252,22 @@ goto invalid-path-dependency/src/lib.rs:1:9 "crate_a" -> ok invalid-path-depende
 goto invalid-path-dependency/src/lib.rs:3:8 "use_local_item" -> ok invalid-path-dependency/src/lib.rs:3:8-3:22 function "use_local_item" prov={"backend":"native","confidence":"high","resolution":"exact"}
 goto invalid-path-dependency/src/lib.rs:4:14 "item" -> not_found "No matching local or imported definition"
 goto invalid-path-dependency/src/lib.rs:4:5 "crate_a" -> ok invalid-path-dependency/src/lib.rs:1:9-1:16 class "crate_a" prov={"backend":"native","confidence":"high","resolution":"exact"}
+goto macro-name-captures/lib.rs:10:10 "len" -> not_found "No matching receiver member definition"
+goto macro-name-captures/lib.rs:10:5 "dest" -> ok macro-name-captures/lib.rs:9:16-9:20 variable "dest" prov={"backend":"native","confidence":"high","resolution":"exact"}
+goto macro-name-captures/lib.rs:13:12 "TOTAL" -> ok macro-name-captures/lib.rs:13:12-13:17 variable "TOTAL" prov={"backend":"native","confidence":"high","resolution":"exact"}
+goto macro-name-captures/lib.rs:15:8 "mutate" -> ok macro-name-captures/lib.rs:15:8-15:14 function "mutate" prov={"backend":"native","confidence":"high","resolution":"exact"}
+goto macro-name-captures/lib.rs:16:22 "TOTAL" -> ok macro-name-captures/lib.rs:13:12-13:17 variable "TOTAL" prov={"backend":"native","confidence":"high","resolution":"exact"}
+goto macro-name-captures/lib.rs:16:5 "assert" -> not_found "No matching local or imported definition"
+goto macro-name-captures/lib.rs:1:17 "dest" -> ok macro-name-captures/lib.rs:1:17-1:21 variable "dest" prov={"backend":"native","confidence":"high","resolution":"exact"}
+goto macro-name-captures/lib.rs:1:32 "String" -> not_found "No matching local or imported definition"
+goto macro-name-captures/lib.rs:1:8 "captured" -> ok macro-name-captures/lib.rs:1:8-1:16 function "captured" prov={"backend":"native","confidence":"high","resolution":"exact"}
+goto macro-name-captures/lib.rs:2:5 "format" -> not_found "No matching local or imported definition"
+goto macro-name-captures/lib.rs:5:16 "dest" -> ok macro-name-captures/lib.rs:5:16-5:20 variable "dest" prov={"backend":"native","confidence":"high","resolution":"exact"}
+goto macro-name-captures/lib.rs:5:8 "labeled" -> ok macro-name-captures/lib.rs:5:8-5:15 function "labeled" prov={"backend":"native","confidence":"high","resolution":"exact"}
+goto macro-name-captures/lib.rs:6:12 "dest" -> ok macro-name-captures/lib.rs:5:16-5:20 variable "dest" prov={"backend":"native","confidence":"high","resolution":"exact"}
+goto macro-name-captures/lib.rs:6:5 "event" -> not_found "No matching local or imported definition"
+goto macro-name-captures/lib.rs:9:16 "dest" -> ok macro-name-captures/lib.rs:9:16-9:20 variable "dest" prov={"backend":"native","confidence":"high","resolution":"exact"}
+goto macro-name-captures/lib.rs:9:8 "control" -> ok macro-name-captures/lib.rs:9:8-9:15 function "control" prov={"backend":"native","confidence":"high","resolution":"exact"}
 goto package-self-resolution/src/item.rs:1:8 "value" -> ok package-self-resolution/src/item.rs:1:8-1:13 function "value" prov={"backend":"native","confidence":"high","resolution":"exact"}
 goto package-self-resolution/src/lib.rs:1:9 "item" -> ok package-self-resolution/src/lib.rs:1:9-1:13 class "item" prov={"backend":"native","confidence":"high","resolution":"exact"}
 goto package-self-resolution/src/lib.rs:3:8 "root_value" -> ok package-self-resolution/src/lib.rs:3:8-3:18 function "root_value" prov={"backend":"native","confidence":"high","resolution":"exact"}
@@ -268,6 +285,7 @@ project tests/edge-corpus/rust/closure-parameter-shadow files=1 goto=38 declarat
 project tests/edge-corpus/rust/crate files=11 goto=178 declarations=56 referenceTargets=66
 project tests/edge-corpus/rust/custom-lib-path files=4 goto=4 declarations=2 referenceTargets=2
 project tests/edge-corpus/rust/invalid-path-dependency files=4 goto=6 declarations=3 referenceTargets=4
+project tests/edge-corpus/rust/macro-name-captures files=1 goto=16 declarations=8 referenceTargets=8
 project tests/edge-corpus/rust/package-self-resolution files=4 goto=13 declarations=5 referenceTargets=6
 ref closure-parameter-shadow/calls.rs:11:4-11:12 function "patterns" -> closure-parameter-shadow/calls.rs:11:4-11:12 order=0
 ref closure-parameter-shadow/calls.rs:12:22-12:25 variable "hit" -> closure-parameter-shadow/calls.rs:12:22-12:25 order=0
@@ -457,6 +475,17 @@ ref invalid-path-dependency/src/crate_a.rs:1:8-1:12 function "item" -> invalid-p
 ref invalid-path-dependency/src/lib.rs:1:9-1:16 class "crate_a" -> invalid-path-dependency/src/lib.rs:1:9-1:16 order=0
 ref invalid-path-dependency/src/lib.rs:1:9-1:16 class "crate_a" -> invalid-path-dependency/src/lib.rs:4:5-4:12 order=1
 ref invalid-path-dependency/src/lib.rs:3:8-3:22 function "use_local_item" -> invalid-path-dependency/src/lib.rs:3:8-3:22 order=0
+ref macro-name-captures/lib.rs:13:12-13:17 variable "TOTAL" -> macro-name-captures/lib.rs:13:12-13:17 order=0
+ref macro-name-captures/lib.rs:13:12-13:17 variable "TOTAL" -> macro-name-captures/lib.rs:16:22-16:27 order=1
+ref macro-name-captures/lib.rs:15:8-15:14 function "mutate" -> macro-name-captures/lib.rs:15:8-15:14 order=0
+ref macro-name-captures/lib.rs:1:17-1:21 variable "dest" -> macro-name-captures/lib.rs:1:17-1:21 order=0
+ref macro-name-captures/lib.rs:1:8-1:16 function "captured" -> macro-name-captures/lib.rs:1:8-1:16 order=0
+ref macro-name-captures/lib.rs:5:16-5:20 variable "dest" -> macro-name-captures/lib.rs:5:16-5:20 order=0
+ref macro-name-captures/lib.rs:5:16-5:20 variable "dest" -> macro-name-captures/lib.rs:6:12-6:16 order=1
+ref macro-name-captures/lib.rs:5:8-5:15 function "labeled" -> macro-name-captures/lib.rs:5:8-5:15 order=0
+ref macro-name-captures/lib.rs:9:16-9:20 variable "dest" -> macro-name-captures/lib.rs:10:5-10:9 order=1
+ref macro-name-captures/lib.rs:9:16-9:20 variable "dest" -> macro-name-captures/lib.rs:9:16-9:20 order=0
+ref macro-name-captures/lib.rs:9:8-9:15 function "control" -> macro-name-captures/lib.rs:9:8-9:15 order=0
 ref package-self-resolution/src/item.rs:1:8-1:13 function "value" -> package-self-resolution/src/item.rs:1:8-1:13 order=0
 ref package-self-resolution/src/item.rs:1:8-1:13 function "value" -> package-self-resolution/src/main.rs:1:25-1:30 order=1 via={"import":{"from":"edge_package::item","imported":"value","importedRange":"1:25-1:30@24:29","kind":"named","local":"value","localRange":"1:25-1:30@24:29","resolved":"package-self-resolution/src/item.rs","typeOnly":false},"importBinding":"imported"}
 ref package-self-resolution/src/item.rs:1:8-1:13 function "value" -> package-self-resolution/src/main.rs:4:18-4:23 order=2 via={"import":{"from":"edge_package::item","imported":"value","importedRange":"1:25-1:30@24:29","kind":"named","local":"value","localRange":"1:25-1:30@24:29","resolved":"package-self-resolution/src/item.rs","typeOnly":false}} prov={"backend":"native","confidence":"high","resolution":"import"}
@@ -555,6 +584,14 @@ refs invalid-path-dependency/orphan/src/lib.rs:1:8-1:12 function "item" -> ok in
 refs invalid-path-dependency/src/crate_a.rs:1:8-1:12 function "item" -> ok invalid-path-dependency/src/crate_a.rs:1:8-1:12 function "item" coverage=complete scope=indexed_candidates reasons=[] affected=[] count=1 prov={"backend":"native","confidence":"high","resolution":"exact"}
 refs invalid-path-dependency/src/lib.rs:1:9-1:16 class "crate_a" -> ok invalid-path-dependency/src/lib.rs:1:9-1:16 class "crate_a" coverage=complete scope=indexed_candidates reasons=[] affected=[] count=2 prov={"backend":"native","confidence":"high","resolution":"exact"}
 refs invalid-path-dependency/src/lib.rs:3:8-3:22 function "use_local_item" -> ok invalid-path-dependency/src/lib.rs:3:8-3:22 function "use_local_item" coverage=complete scope=indexed_candidates reasons=[] affected=[] count=1 prov={"backend":"native","confidence":"high","resolution":"exact"}
+refs macro-name-captures/lib.rs:13:12-13:17 variable "TOTAL" -> ok macro-name-captures/lib.rs:13:12-13:17 variable "TOTAL" coverage=complete scope=indexed_candidates reasons=[] affected=[] count=2 prov={"backend":"native","confidence":"high","resolution":"exact"}
+refs macro-name-captures/lib.rs:15:8-15:14 function "mutate" -> ok macro-name-captures/lib.rs:15:8-15:14 function "mutate" coverage=complete scope=indexed_candidates reasons=[] affected=[] count=1 prov={"backend":"native","confidence":"high","resolution":"exact"}
+refs macro-name-captures/lib.rs:1:17-1:21 variable "dest" -> ok macro-name-captures/lib.rs:1:17-1:21 variable "dest" coverage=partial scope=indexed_candidates reasons=["strategy_unavailable"] affected=["macro-name-captures/lib.rs"] count=1 prov={"backend":"native","confidence":"high","resolution":"exact"}
+refs macro-name-captures/lib.rs:1:8-1:16 function "captured" -> ok macro-name-captures/lib.rs:1:8-1:16 function "captured" coverage=complete scope=indexed_candidates reasons=[] affected=[] count=1 prov={"backend":"native","confidence":"high","resolution":"exact"}
+refs macro-name-captures/lib.rs:5:16-5:20 variable "dest" -> ok macro-name-captures/lib.rs:5:16-5:20 variable "dest" coverage=partial scope=indexed_candidates reasons=["strategy_unavailable"] affected=["macro-name-captures/lib.rs"] count=2 prov={"backend":"native","confidence":"high","resolution":"exact"}
+refs macro-name-captures/lib.rs:5:8-5:15 function "labeled" -> ok macro-name-captures/lib.rs:5:8-5:15 function "labeled" coverage=complete scope=indexed_candidates reasons=[] affected=[] count=1 prov={"backend":"native","confidence":"high","resolution":"exact"}
+refs macro-name-captures/lib.rs:9:16-9:20 variable "dest" -> ok macro-name-captures/lib.rs:9:16-9:20 variable "dest" coverage=complete scope=indexed_candidates reasons=[] affected=[] count=2 prov={"backend":"native","confidence":"high","resolution":"exact"}
+refs macro-name-captures/lib.rs:9:8-9:15 function "control" -> ok macro-name-captures/lib.rs:9:8-9:15 function "control" coverage=complete scope=indexed_candidates reasons=[] affected=[] count=1 prov={"backend":"native","confidence":"high","resolution":"exact"}
 refs package-self-resolution/src/item.rs:1:8-1:13 function "value" -> ok package-self-resolution/src/item.rs:1:8-1:13 function "value" coverage=complete scope=indexed_candidates reasons=[] affected=[] count=3 prov={"backend":"native","confidence":"high","resolution":"exact"}
 refs package-self-resolution/src/lib.rs:1:9-1:13 class "item" -> ok package-self-resolution/src/lib.rs:1:9-1:13 class "item" coverage=complete scope=indexed_candidates reasons=[] affected=[] count=2 prov={"backend":"native","confidence":"high","resolution":"exact"}
 refs package-self-resolution/src/lib.rs:3:8-3:18 function "root_value" -> ok package-self-resolution/src/lib.rs:3:8-3:18 function "root_value" coverage=complete scope=indexed_candidates reasons=[] affected=[] count=1 prov={"backend":"native","confidence":"high","resolution":"exact"}

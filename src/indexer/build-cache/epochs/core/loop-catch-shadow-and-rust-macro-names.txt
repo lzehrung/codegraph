@@ -1,0 +1,1 @@
+Catch parameters and the variables of for-in and for-of loops bind in their own block, and a Rust local or parameter that a macro may name keeps partial references.
