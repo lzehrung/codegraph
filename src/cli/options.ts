@@ -705,13 +705,13 @@ const CLI_COMMAND_SCHEMAS = new Map<string, CliCommandSchema>([
   [
     "callers",
     commandSchema(
-      [...SHARED_BUILD_FLAGS, ...JSON_OUTPUT_FLAGS, "--include-heuristic"],
+      [...SHARED_BUILD_FLAGS, ...JSON_OUTPUT_FLAGS, "--include-heuristic", "--no-caller-contexts"],
       [...SHARED_BUILD_OPTIONS, "--depth", "--limit"],
       {
         kind: "max",
         max: 1,
         usage:
-          "Usage: codegraph callers <symbol-target> [--root <path>] [--depth <1-15>] [--limit <0-500>] [--include-heuristic] [--json | --pretty]",
+          "Usage: codegraph callers <symbol-target> [--root <path>] [--depth <1-15>] [--limit <0-500>] [--include-heuristic] [--no-caller-contexts] [--json | --pretty]",
       },
     ),
   ],

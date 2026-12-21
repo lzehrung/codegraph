@@ -293,9 +293,9 @@ ${SHARED_INDEX_OPTIONS_HELP}
 
 export const CALLERS_HELP_TEXT = `codegraph callers - Find proven semantic callers
 
-Usage: codegraph callers <symbol-target> [--root <path>] [--depth <1-15>] [--limit <0-500>] [--include-heuristic] [--json | --pretty]
+Usage: codegraph callers <symbol-target> [--root <path>] [--depth <1-15>] [--limit <0-500>] [--include-heuristic] [--no-caller-contexts] [--json | --pretty]
 
-Returns grouped caller symbols and exact project-relative callsites from resolved calls edges. --include-heuristic is accepted for forward compatibility, but current results remain limited to proven semantic edges.
+Returns grouped caller symbols and exact project-relative callsites from resolved calls edges. Also reports direct calls from module scope or anonymous bodies outside named callers; use --no-caller-contexts to omit them. --include-heuristic is accepted for forward compatibility, but current results remain limited to proven semantic edges.
 
 ${SHARED_INDEX_OPTIONS_HELP}
 `;

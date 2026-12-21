@@ -55,11 +55,12 @@ async function persist(project: Project, graph: SymbolGraph): Promise<SymbolGrap
 }
 
 /** JSON text lists properties in order, so equal text is equal values in equal property order. */
-function describeGraph(graph: SymbolGraph): { nodes: string; edges: string; aliases: string } {
+function describeGraph(graph: SymbolGraph): { nodes: string; edges: string; aliases: string; contextCalls: string } {
   const aliases: unknown = Object.getOwnPropertyDescriptor(graph, "nodeAliases")?.value;
   return {
     nodes: JSON.stringify([...graph.nodes]),
     edges: JSON.stringify(graph.edges),
+    contextCalls: JSON.stringify(graph.callerContextCalls ?? []),
     aliases: JSON.stringify(aliases instanceof Map ? [...aliases] : []),
   };
 }
@@ -136,17 +137,12 @@ describe("detailed symbol graph sidecar", () => {
   });
 
   it("rebases a sidecar onto the root that loads it", async () => {
-    const source = await indexedProject({ "dir/a.ts": "export const a = 1;\n" });
-    const target = await indexedProject({ "dir/a.ts": "export const a = 1;\n" });
-    const sourceFile = source.file("dir/a.ts");
+    const files = { "dir/a.ts": "export function a() { return 1; }\n[0].map(() => a());\n" };
+    const source = await indexedProject(files);
+    const target = await indexedProject(files);
     const targetFile = target.file("dir/a.ts");
-    const node: SymbolNode = { id: `${sourceFile}::a::0`, file: sourceFile, name: "a", kind: "variable" };
-    await buildCache.writeDetailedSymbolGraphSnapshot(
-      source.root,
-      { cache: "disk" },
-      source.index,
-      graphOf([node], []),
-    );
+    const graph = await buildSymbolGraphDetailed(source.index);
+    await buildCache.writeDetailedSymbolGraphSnapshot(source.root, { cache: "disk" }, source.index, graph);
     // The same project content and cache identity under another root: the sidecar moves with the project.
     await patchDetailedSidecarHeader(detailedSidecarPath(source.root), {
       projectSnapshotIdentity: target.index.projectSnapshotIdentity,
@@ -156,9 +152,12 @@ describe("detailed symbol graph sidecar", () => {
 
     const loaded = await buildCache.tryLoadDetailedSymbolGraphSnapshot(target.root, { cache: "disk" }, target.index);
 
-    expect([...(loaded?.nodes ?? [])]).toEqual([
-      [`${targetFile}::a::0`, { id: `${targetFile}::a::0`, file: targetFile, name: "a", kind: "variable" }],
-    ]);
+    const caller = loaded?.callerContextCalls?.[0];
+    expect(caller).toMatchObject({
+      origin: { kind: "anonymous", syntax: "arrow", file: targetFile, range: { start: { line: 2, column: 9 } } },
+      range: { start: { line: 2, column: 15 }, end: { line: 2, column: 16 } },
+    });
+    expect(loaded?.nodes.get(caller?.to ?? "")).toMatchObject({ file: targetFile, name: "a", kind: "function" });
   });
 
   it("round-trips text larger than one buffer chunk", async () => {

@@ -58,9 +58,26 @@ export type SymbolEdge = {
   site?: { file: FileId; range: Range };
 };
 
+/** Executable source scopes without a caller symbol. These are not symbol graph nodes. */
+export type CallerContextOrigin = { file: FileId; range: Range } & (
+  | { kind: "module" }
+  | { kind: "anonymous"; syntax: CallerContextSyntax; enclosingId?: string }
+);
+
+export const CALLER_CONTEXT_SYNTAX = ["arrow", "function", "lambda", "block", "closure"] as const;
+export type CallerContextSyntax = (typeof CALLER_CONTEXT_SYNTAX)[number];
+
+export type CallerContextCall = {
+  origin: CallerContextOrigin;
+  to: string;
+  /** The callee token, in the origin's file. */
+  range: Range;
+};
+
 export type SymbolGraph = {
   nodes: Map<string, SymbolNode>;
   edges: SymbolEdge[];
+  callerContextCalls?: CallerContextCall[];
 };
 
 export type BuildSymbolGraphOptions = {

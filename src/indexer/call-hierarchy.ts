@@ -1,4 +1,4 @@
-import type { SymbolGraph, SymbolNode } from "../graphs/symbol-graph.js";
+import type { CallerContextOrigin, SymbolGraph, SymbolNode } from "../graphs/symbol-graph.js";
 import type { FileId, Range } from "../types.js";
 import { boundedNonNegativeIntegerOption } from "../presentation/bounds.js";
 import { compareCodeUnits } from "../util/collections.js";
@@ -41,6 +41,7 @@ type CallRelationship = {
 type CallHierarchyIndex = {
   outgoingByCaller: Map<string, CallRelationship[]>;
   incomingByCallee: Map<string, CallRelationship[]>;
+  callerContexts?: Map<string, Map<CallerContextOrigin, Range[]>>;
 };
 
 type PendingNode = {
@@ -62,6 +63,56 @@ const MAX_CALL_HIERARCHY_LIMIT = 500;
 const DEFAULT_CALLSITE_LIMIT = 50;
 /** Deepest transitive caller or callee level `findCallHierarchy` visits; the CLI and MCP bounds come from here. */
 export const MAX_CALL_HIERARCHY_DEPTH = 15;
+
+export const CALLER_CONTEXT_LIMITS = { callerContexts: 100, callsitesPerCallerContext: 50 } as const;
+
+type CallerContextMatch = { origin: CallerContextOrigin; callsites: readonly Range[] };
+
+/** Direct source contexts are deliberately separate from named call traversal and its output limits. */
+export function findCallerContexts(graph: SymbolGraph, targetId: string) {
+  const callsitesByOrigin = getCallerContextIndex(graph)?.get(callerContextTargetId(graph, targetId));
+  const ordered = Array.from(callsitesByOrigin ?? []).sort(
+    ([left], [right]) => compareCodeUnits(left.file, right.file) || compareRanges(left.range, right.range),
+  );
+  const matches: CallerContextMatch[] = [];
+  let omittedCallsites = 0;
+  for (let position = 0; position < Math.min(ordered.length, CALLER_CONTEXT_LIMITS.callerContexts); position += 1) {
+    const [origin, callsites] = ordered[position]!;
+    callsites.sort(compareRanges);
+    const limit = CALLER_CONTEXT_LIMITS.callsitesPerCallerContext;
+    omittedCallsites += Math.max(0, callsites.length - limit);
+    matches.push({ origin, callsites: callsites.length > limit ? callsites.slice(0, limit) : callsites });
+  }
+  return {
+    matches,
+    omittedCounts: {
+      callerContexts: ordered.length - matches.length,
+      callerContextCallsites: omittedCallsites,
+    },
+  };
+}
+
+/** Either callable alternative has the same incoming view of one proven pair. */
+function callerContextTargetId(graph: SymbolGraph, id: string): string {
+  return graph.nodes.get(id)?.callableAlternatives?.representative ?? id;
+}
+
+function getCallerContextIndex(graph: SymbolGraph) {
+  if (!graph.callerContextCalls?.length) return undefined;
+  const index = getCallHierarchyIndex(graph);
+  if (index.callerContexts) return index.callerContexts;
+  const byTarget = new Map<string, Map<CallerContextOrigin, Range[]>>();
+  for (const { to, origin, range } of graph.callerContextCalls) {
+    const target = callerContextTargetId(graph, to);
+    let groups = byTarget.get(target);
+    if (!groups) byTarget.set(target, (groups = new Map()));
+    const callsites = groups.get(origin);
+    if (callsites) callsites.push(range);
+    else groups.set(origin, [range]);
+  }
+  index.callerContexts = byTarget;
+  return byTarget;
+}
 
 export function findCallHierarchy(
   graph: SymbolGraph,
@@ -226,11 +277,14 @@ function compareNodes(left: SymbolNode | undefined, right: SymbolNode | undefine
 }
 
 function compareCallsites(left: CallHierarchySite, right: CallHierarchySite): number {
+  return compareCodeUnits(left.file, right.file) || compareRanges(left.range, right.range);
+}
+
+function compareRanges(left: Range, right: Range): number {
   return (
-    compareCodeUnits(left.file, right.file) ||
-    left.range.start.line - right.range.start.line ||
-    left.range.start.column - right.range.start.column ||
-    (left.range.start.index ?? 0) - (right.range.start.index ?? 0)
+    left.start.line - right.start.line ||
+    left.start.column - right.start.column ||
+    (left.start.index ?? 0) - (right.start.index ?? 0)
   );
 }
 

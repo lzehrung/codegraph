@@ -299,6 +299,10 @@ Call `calls` with flat fields `direction` (`"callers"` or `"callees"`), `handle`
 
 Both directions reuse the server session and freshness gate. Responses group exact project-relative callsites under each related symbol, sort deterministically, and report separate symbol, callsite, and unresolved-site omissions.
 
+Incoming results also include `callerContexts`: direct calls from module scope or an anonymous body outside any named caller. Each context gives `kind`, `file`, `range`, `callsites`, and `provenance`; an anonymous context adds `syntax` and may include an `enclosingHandle` for context only. These are not symbol handles or transitive links. `includeCallerContexts: false` omits this field and its independent limits and counts.
+
+Up to 100 contexts and 50 sites per reported context are returned, independently of `limit`. `omittedCounts.callerContexts` counts unlisted scopes and `omittedCounts.callerContextCallsites` counts extra sites in the listed scopes.
+
 Only resolved semantic `calls` edges are currently returned. `includeHeuristic` is accepted for forward compatibility but does not enable guessed dynamic dispatch; imports, arbitrary references, and file dependency edges remain outside call hierarchy.
 
 ### Type hierarchy and implementations

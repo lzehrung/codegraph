@@ -9,11 +9,20 @@ import type { ProjectIndex, SymbolDef } from "../../indexer/types.js";
 import type { LogLevel } from "../../logging.js";
 import { logWithLevel } from "../../logging.js";
 import type { SyntaxNodeLike } from "../../languages/types.js";
-import { detachedString } from "../../util/ast.js";
+import { detachedString, toRange } from "../../util/ast.js";
 import { replaceContents } from "../../util/collections.js";
 import { foldPhpIdentifierCase } from "../../util/identifiers.js";
 import { fileIdentityKey } from "../../util/paths.js";
-import { defNodeId, nodeForDef, type SymbolEdge, type SymbolNode, type SymbolNodeKind } from "../symbol-graph.js";
+import {
+  defNodeId,
+  nodeForDef,
+  type CallerContextCall,
+  type CallerContextOrigin,
+  type CallerContextSyntax,
+  type SymbolEdge,
+  type SymbolNode,
+  type SymbolNodeKind,
+} from "../symbol-graph.js";
 import type { MemberArityRange, ReceiverCallCandidate } from "./receiver-calls.js";
 import type { ReceiverMemberScope } from "./receiver-types.js";
 
@@ -30,6 +39,12 @@ import type { ReceiverMemberScope } from "./receiver-types.js";
  */
 
 type EdgeSite = NonNullable<SymbolEdge["site"]>;
+
+const CALLER_CONTEXT_PREFIX = "\0caller-context:";
+
+function isCallerContextId(id: string): boolean {
+  return id.startsWith(CALLER_CONTEXT_PREFIX);
+}
 
 export type PythonMemberAccessResolver = (node: SyntaxNodeLike) => Promise<SymbolDef | null>;
 
@@ -57,6 +72,8 @@ export type FileUnit = {
   edgeTo: string[];
   edgeLabel: Array<string | undefined>;
   edgeSite: Array<EdgeSite | undefined>;
+  /** Syntax-only scopes keyed by file identity and span; the corresponding calls use the ordinary edge log. */
+  callerContexts?: Map<string, CallerContextOrigin>;
   receiverCalls?: ReceiverCallCandidate[];
   receiverMemberScopes?: Map<string, ReceiverMemberScope>;
   receiverMemberArities?: Map<string, MemberArityRange>;
@@ -158,6 +175,7 @@ export class DetailedGraphAssembly {
   private readonly added = new Set<string>();
   private edgeCount = 0;
   omittedEdges = 0;
+  private callerContexts: Map<string, CallerContextOrigin> | undefined;
   /** Nodes that replayed units added; every other node is the base graph's. */
   private readonly unitNodeIds = new Set<string>();
   /** Receiver calls whose target needs the completed graph; resolved after every module. */
@@ -214,10 +232,12 @@ export class DetailedGraphAssembly {
    * limit, where the edge counts as omitted.
    */
   readonly recordEdge = (fromId: string, toId: string, label?: string, site?: EdgeSite): boolean => {
+    const callerContext = isCallerContextId(fromId);
+    if (callerContext && (label !== "calls" || !site)) return false;
     const key = detailedEdgeKey(fromId, toId, label, site);
     if (this.added.has(key)) return true;
     this.added.add(key);
-    if (this.edgeCount >= this.maxEdges) {
+    if (!callerContext && this.edgeCount >= this.maxEdges) {
       this.omittedEdges += 1;
       return false;
     }
@@ -227,22 +247,60 @@ export class DetailedGraphAssembly {
       ...(label ? { label } : {}),
       ...(site ? { site } : {}),
     });
-    this.edgeCount += 1;
+    if (!callerContext) this.edgeCount += 1;
     return true;
   };
 
   /** Forgets edges the global phase removed from {@link edges}, for the edge limit and for dedup. */
   forgetRemovedEdges(removed: readonly SymbolEdge[]): void {
-    this.edgeCount -= removed.length;
-    for (const edge of removed) this.added.delete(detailedEdgeKey(edge.from, edge.to, edge.label, edge.site));
+    for (const edge of removed) {
+      if (!isCallerContextId(edge.from)) this.edgeCount -= 1;
+      this.added.delete(detailedEdgeKey(edge.from, edge.to, edge.label, edge.site));
+    }
   }
 
   /** Replaces every edge with `replacement`, which then alone counts toward the edge limit and dedup. */
   replaceEdges(replacement: SymbolEdge[]): void {
     replaceContents(this.edges, replacement);
     this.added.clear();
-    for (const edge of this.edges) this.added.add(detailedEdgeKey(edge.from, edge.to, edge.label, edge.site));
-    this.edgeCount = this.edges.length;
+    this.edgeCount = 0;
+    for (const edge of this.edges) {
+      this.added.add(detailedEdgeKey(edge.from, edge.to, edge.label, edge.site));
+      if (!isCallerContextId(edge.from)) this.edgeCount += 1;
+    }
+  }
+
+  /**
+   * Separate context sites from symbol-to-symbol edges after both have passed the same receiver and alias
+   * reconciliation. Contexts neither consume the symbol edge budget nor introduce synthetic graph nodes.
+   */
+  takeCallerContextCalls(): CallerContextCall[] | undefined {
+    const scopes = this.callerContexts;
+    if (!scopes) return undefined;
+    let calls: CallerContextCall[] | undefined;
+    let write = 0;
+    for (const edge of this.edges) {
+      let origin = scopes.get(edge.from);
+      if (!origin) {
+        this.edges[write++] = edge;
+        continue;
+      }
+      const target = this.nodes.get(edge.to);
+      if (edge.site && (target?.kind === "function" || target?.callable)) {
+        if (origin.kind === "anonymous" && origin.enclosingId) {
+          const enclosingId = this.nodeAliases.get(origin.enclosingId) ?? origin.enclosingId;
+          const visibleId = this.nodes.has(enclosingId) ? enclosingId : undefined;
+          if (visibleId !== origin.enclosingId) {
+            origin = { kind: "anonymous", syntax: origin.syntax, file: origin.file, range: origin.range };
+            if (visibleId) origin.enclosingId = visibleId;
+            scopes.set(edge.from, origin);
+          }
+        }
+        (calls ??= []).push({ origin, to: edge.to, range: edge.site.range });
+      }
+    }
+    this.edges.length = write;
+    return calls;
   }
 
   /** Whether the base graph holds node `id`. */
@@ -281,6 +339,7 @@ export class DetailedGraphAssembly {
         if (node) Object.assign(node, patch);
       }
     }
+    if (unit.callerContexts) mergeMap((this.callerContexts ??= new Map()), unit.callerContexts);
     const { edgeFrom, edgeTo, edgeLabel, edgeSite } = unit;
     for (let position = 0; position < edgeFrom.length; position += 1) {
       this.recordEdge(edgeFrom[position]!, edgeTo[position]!, edgeLabel[position], edgeSite[position]);
@@ -412,6 +471,20 @@ export class FileUnitWriter {
     unit.edgeTo.push(toId);
     unit.edgeLabel.push(label);
     unit.edgeSite.push(site);
+  }
+
+  callerContextId(node: SyntaxNodeLike, syntax?: CallerContextSyntax, enclosingId?: string): string {
+    const unit = this.unit();
+    const id = `${CALLER_CONTEXT_PREFIX}${unit.fileKey}:${node.startIndex}:${node.endIndex}:${syntax ?? "module"}`;
+    const contexts = (unit.callerContexts ??= new Map());
+    if (!contexts.has(id)) {
+      const location = { file: unit.file, range: toRange(node) };
+      const origin: CallerContextOrigin = syntax
+        ? { kind: "anonymous", ...location, syntax, ...(enclosingId ? { enclosingId } : {}) }
+        : { kind: "module", ...location };
+      contexts.set(id, origin);
+    }
+    return id;
   }
 
   addReceiverCall(candidate: ReceiverCallCandidate): void {

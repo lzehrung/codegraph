@@ -164,6 +164,9 @@ describe("call hierarchy CLI receiver method calls", () => {
         "export class Caller {",
         "  plain(): number { const l = new Lib(); return l.target(); }",
         "}",
+        "const l = new Lib();",
+        "l.target();",
+        "[1].map(() => l.target());",
       ].join("\n"),
     );
   });
@@ -188,7 +191,40 @@ describe("call hierarchy CLI receiver method calls", () => {
           callsites: [{ file: "caller.ts", range: { start: { line: 3 } } }],
         },
       ],
+      callerContexts: [
+        {
+          kind: "module",
+          file: "caller.ts",
+          range: { start: { line: 1 } },
+          callsites: [{ file: "caller.ts", range: { start: { line: 6, column: 3 } } }],
+        },
+        {
+          kind: "anonymous",
+          syntax: "arrow",
+          file: "caller.ts",
+          range: { start: { line: 7, column: 9 } },
+          callsites: [{ file: "caller.ts", range: { start: { line: 7, column: 17 } } }],
+        },
+      ],
     });
+  });
+
+  it("prints source contexts after named callers and omits them on request", async () => {
+    const args = ["callers", "lib.ts::target", "--root", methodRoot, "--cache", "off"];
+    const pretty = await captureCli(args);
+    expect(pretty.exitCode).toBeUndefined();
+    expect(pretty.stdout).toContain(
+      "caller.ts:3:51-3:57\nCaller contexts: 2\ncaller.ts [module scope]\n   caller.ts:6:3-6:9\n" +
+        "<anonymous> [arrow] caller.ts:7:9\n   caller.ts:7:17-7:23",
+    );
+    const disabled = await captureCli([...args, "--no-caller-contexts", "--json"]);
+    expect(disabled.exitCode).toBeUndefined();
+    const result: unknown = JSON.parse(disabled.stdout);
+    expect(result).not.toHaveProperty("callerContexts");
+    if (!isPlainRecord(result)) throw new Error("Callers response was invalid");
+    expect(result.entries).toMatchObject([{ symbol: { name: "plain" } }]);
+    expect(result.limits).toEqual({ symbols: 100, callsitesPerSymbol: 50 });
+    expect(result.omittedCounts).toEqual({ symbols: 0, callsites: 0, unresolvedSites: 0 });
   });
 });
 

@@ -31,6 +31,7 @@ function usage() {
     "Per project it records the file-level import graph (`index.graph.edges`) and the detailed",
     "symbol graph (`buildSymbolGraphDetailed`). No edge kind is dropped: the graphs have no separate",
     "`contains` edges, so `member_of` is the one structure edge, and it is recorded like the rest.",
+    "Direct calls from non-symbol scopes have their own `context` records.",
     "Characters outside printable ASCII are written as \\u{hex}, so each file is plain ASCII.",
     "",
     "Options:",
@@ -206,6 +207,15 @@ function symbolEdgeLine(edge, graph, positions, place) {
   return line;
 }
 
+function contextCallLine(call, graph, positions, place) {
+  const { origin, to, range } = call;
+  const { start, end } = origin.range;
+  const scope = `${place(origin.file)}@${start.line}:${start.column}-${end.line}:${end.column}`;
+  const kind = origin.kind === "anonymous" ? `anonymous:${origin.syntax}` : origin.kind;
+  const target = describeSymbolNode(to, graph, positions, place);
+  return `context ${kind} ${scope} -[calls]-> ${target} site=${range.start.line}:${range.start.column}`;
+}
+
 async function indexProjectRecords(codegraph, project, seenLanguages) {
   const index = await codegraph.buildProjectIndex(project.directory, BUILD_OPTIONS);
   for (const file of index.byFile.keys()) {
@@ -219,6 +229,7 @@ async function indexProjectRecords(codegraph, project, seenLanguages) {
   const graph = await codegraph.buildSymbolGraphDetailed(index);
   const positions = symbolPositions(index, codegraph.defNodeId);
   for (const edge of graph.edges) records.push(symbolEdgeLine(edge, graph, positions, place));
+  for (const call of graph.callerContextCalls ?? []) records.push(contextCallLine(call, graph, positions, place));
   return records;
 }
 

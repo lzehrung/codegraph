@@ -931,6 +931,7 @@ describe("package metadata", () => {
           "CallHierarchyEntry",
           "CallHierarchyRequest",
           "CallHierarchyResponse",
+          "CallerContextEntry",
           "CodegraphArtifactBuildRequest",
           "CodegraphArtifactBuildResult",
           "DEFAULT_FILE_VIEW_BYTES",

@@ -617,7 +617,7 @@
       "kind": "module-state",
       "site": "const CALL_HIERARCHY_CACHE = new WeakMap<SymbolGraph, CallHierarchyIndex>();",
       "key": "none",
-      "reason": "Not read by a detailed-graph unit: call hierarchy over a finished symbol graph."
+      "reason": "Not read by a detailed-graph unit: named adjacency and source-context groups are query views over a finished symbol graph. The file units record their own module and syntax keys plus the shared call resolver's dependencies for either origin."
     },
     {
       "file": "src/indexer/compilation-units.ts",

@@ -1,5 +1,13 @@
-import { findCallHierarchy, type CallHierarchyDirection, type CallHierarchyMatch } from "../indexer/call-hierarchy.js";
+import type { CallerContextSyntax } from "../graphs/symbol-graph.js";
+import {
+  CALLER_CONTEXT_LIMITS,
+  findCallerContexts,
+  findCallHierarchy,
+  type CallHierarchyDirection,
+  type CallHierarchyMatch,
+} from "../indexer/call-hierarchy.js";
 import type { BuildOptions } from "../indexer/types.js";
+import { formatAgentSymbolHandle } from "./handles.js";
 import { normalizeAgentFilePath } from "./normalize.js";
 import type { SemanticLocation, SemanticProvenance, SemanticResponseEnvelope, SemanticSymbol } from "./semantic.js";
 import { semanticProvenance } from "./semantic.js";
@@ -7,7 +15,6 @@ import { requireSemanticSymbol, semanticSymbolFromDef } from "./semantic-symbols
 import {
   checkSessionFreshness,
   createRequestSession,
-  type AgentFreshnessResult,
   type AgentProjectSnapshot,
   type AgentSession,
 } from "./session.js";
@@ -19,6 +26,8 @@ export type CallHierarchyRequest = {
   depth?: number;
   limit?: number;
   includeHeuristic?: boolean;
+  /** Incoming only. Defaults to true. */
+  includeCallerContexts?: boolean;
   buildOptions?: BuildOptions;
 };
 
@@ -29,10 +38,17 @@ export type CallHierarchyEntry = {
   provenance: SemanticProvenance;
 };
 
+export type CallerContextEntry = SemanticLocation & {
+  callsites: SemanticLocation[];
+  provenance: SemanticProvenance;
+} & ({ kind: "module" } | { kind: "anonymous"; syntax: CallerContextSyntax; enclosingHandle?: string });
+
 export type CallHierarchyResponse = SemanticResponseEnvelope & {
   target: SemanticSymbol;
   direction: CallHierarchyDirection;
   entries: CallHierarchyEntry[];
+  /** Direct callsites outside named callers; never traversed as part of the named hierarchy. */
+  callerContexts?: CallerContextEntry[];
 };
 
 export async function findCallers(request: CallHierarchyRequest): Promise<CallHierarchyResponse> {
@@ -74,16 +90,51 @@ async function runCallHierarchy(
   const lookup = buildSymbolLookup(snapshot);
   const provenance = semanticProvenance(snapshot);
   const entries = callHierarchyEntries(snapshot, lookup, result.entries, provenance);
+  const contexts =
+    direction === "incoming" && (request.includeCallerContexts ?? true)
+      ? findCallerContexts(snapshot.symbolGraph, resolved.id)
+      : undefined;
+  const callerContexts = contexts?.matches.map(({ origin, callsites }): CallerContextEntry => {
+    const file = normalizeAgentFilePath(snapshot.root, origin.file);
+    const location = { file, range: origin.range, callsites: callsites.map((range) => ({ file, range })), provenance };
+    if (origin.kind === "module") return { kind: "module", ...location };
+    const enclosing = origin.enclosingId ? lookup.defById.get(origin.enclosingId) : undefined;
+    const enclosingHandle = enclosing
+      ? formatAgentSymbolHandle({
+          file: normalizeAgentFilePath(snapshot.root, enclosing.file),
+          name: enclosing.localName,
+          line: enclosing.range.start.line,
+          column: enclosing.range.start.column,
+        })
+      : undefined;
+    return {
+      kind: "anonymous",
+      ...location,
+      syntax: origin.syntax,
+      ...(enclosingHandle ? { enclosingHandle } : {}),
+    };
+  });
 
   return {
-    ...callResponseEnvelope(snapshot, freshness, result.limit, result.callsiteLimit, {
+    schemaVersion: 1,
+    root: snapshot.root,
+    analysis: snapshot.analysis,
+    freshness,
+    limits: {
+      symbols: result.limit,
+      callsitesPerSymbol: result.callsiteLimit,
+      ...(contexts ? CALLER_CONTEXT_LIMITS : {}),
+    },
+    omittedCounts: {
       symbols: result.omittedSymbols,
       callsites: result.omittedCallsites,
       unresolvedSites: result.unresolvedEdges,
-    }),
+      ...contexts?.omittedCounts,
+    },
     target: semanticSymbolFromDef(snapshot, resolved.def),
     direction,
     entries,
+    ...(callerContexts ? { callerContexts } : {}),
   };
 }
 
@@ -108,21 +159,4 @@ export function callHierarchyEntries(
       },
     ];
   });
-}
-
-function callResponseEnvelope(
-  snapshot: AgentProjectSnapshot,
-  freshness: AgentFreshnessResult,
-  symbolLimit: number,
-  callsiteLimit: number,
-  omittedCounts: Record<string, number>,
-): SemanticResponseEnvelope {
-  return {
-    schemaVersion: 1,
-    root: snapshot.root,
-    analysis: snapshot.analysis,
-    freshness,
-    limits: { symbols: symbolLimit, callsitesPerSymbol: callsiteLimit },
-    omittedCounts,
-  };
 }
