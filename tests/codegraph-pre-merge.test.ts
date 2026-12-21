@@ -1,12 +1,14 @@
 import { execFileSync, spawn as spawnNative, type SpawnOptions } from "node:child_process";
 import { EventEmitter } from "node:events";
 import fs from "node:fs";
+import { createRequire } from "node:module";
 import path from "node:path";
 import { PassThrough } from "node:stream";
 import { fileURLToPath } from "node:url";
 import { compileFunction } from "node:vm";
 import { afterEach, expect, it } from "vitest";
 import { createTempRootRegistry } from "./helpers/filesystem.js";
+import { runGit } from "./helpers/git.js";
 
 const roots = createTempRootRegistry();
 afterEach(() => roots.cleanup());
@@ -34,13 +36,14 @@ type Workflow = (
 type WorkflowClock = { new (milliseconds: number): Date; now(): number };
 
 function loadWorkflow(name: string, localProcess: object, clock: WorkflowClock = Date) {
-  const filename = path.join(workflowDirectory, `${name}.js`);
+  const filename = path.resolve(workflowDirectory, `${name}.js`);
   const text = fs.readFileSync(filename, "utf8");
   // ODW strips the meta export and wraps the whole body with its injected primitives. Only the OS boundaries
   // and clock are replaced here; the workflow's scheduler, cache, diffs, prompts, and report all execute.
   const factory = compileFunction(
     `return async function (agent, parallel, pipeline, phase, log, args, budget, workflow) {
 ${text.replace(/^export (?=const meta)/, "")}
+//# sourceURL=${filename}
 };`,
     ["process", "Date"],
     { filename },
@@ -124,6 +127,8 @@ async function reviewHarness(options: ReviewOptions = {}) {
   const lockRuns: string[] = [];
   let now = Date.parse("2026-01-01T12:00:00Z");
   let currentHead = headCommit;
+  let currentTree = "1".repeat(40);
+  let dirtyHead = false;
   class Clock extends Date {
     static override now() {
       return now;
@@ -243,9 +248,11 @@ console.log(JSON.stringify({ ms, holder: holder.pid, input: fs.readFileSync(proj
       const [, directory, verb, option, ref] = argv;
       if (verb === "--version") return { stdout: "git version 2.47.0" };
       if (verb === "config") return { code: 1 };
-      if (verb === "status") return {};
+      if (verb === "status") return { stdout: directory === source && dirtyHead ? "?? new.ts\n" : "" };
       if (verb === "diff") return { stdout: `${files.join("\0")}\0` };
       if (option === "--path-format=absolute") return { stdout: path.join(directory, ".git") };
+      if (verb === "rev-parse" && option === "--show-prefix")
+        return { stdout: `\n${directory === baseline ? "2".repeat(40) : currentTree}\n` };
       if (verb === "rev-parse")
         return { stdout: directory === baseline || ref === "base^{commit}" ? baseCommit : currentHead };
     }
@@ -384,18 +391,13 @@ console.log(JSON.stringify({ ms, holder: holder.pid, input: fs.readFileSync(proj
       if (name === "node:child_process") return { spawn };
       if (name === "node:module") {
         return {
-          createRequire: () =>
-            Object.assign(
-              () => ({
-                discoverAnswerRoots: () => [{ name: "python" }],
-                discoverPinnedAnswerRoots: () => pinned,
-              }),
-              {
-                resolve() {
-                  throw new Error("Fake builds have no installed native package");
-                },
-              },
-            ),
+          createRequire(filename: string) {
+            if (path.basename(filename) === "review-evidence-cache.mjs") return createRequire(filename);
+            return () => ({
+              discoverAnswerRoots: () => [{ name: "python" }],
+              discoverPinnedAnswerRoots: () => pinned,
+            });
+          },
         };
       }
       return process.getBuiltinModule(name);
@@ -535,9 +537,12 @@ console.log(JSON.stringify({ ms, holder: holder.pid, input: fs.readFileSync(proj
     lockRuns,
     logs,
     ledgerContents,
-    advanceHead() {
+    advanceHead({ sameTree = false } = {}) {
       currentHead = "d".repeat(40);
-      write(path.join(source, "dist", "index.js"), "// new head build\n");
+      if (!sameTree) currentTree = "3".repeat(40);
+    },
+    setDirty(dirty: boolean) {
+      dirtyHead = dirty;
     },
     repinCpython() {
       const project = pinned.find(({ name }) => name === "cpython")?.projects[0];
@@ -855,6 +860,20 @@ it("reuses snapshots and changed-answer reports with different scratch and job c
   expect(harness.logs).toContainEqual(expect.stringContaining("pinned-answers base hit, head hit"));
 });
 
+it("reuses head evidence after the commit changes without changing its tree or build", async () => {
+  const harness = await reviewHarness({ changedAnswers: true });
+  const first = await harness.run();
+  harness.advanceHead({ sameTree: true });
+  harness.commands.length = 0;
+  const result = await harness.run({ scratch: path.join(harness.root, "rebased") });
+  expect(result.snapshots.cache.entries["pinned-answers"].head).toMatchObject({
+    key: first.snapshots.cache.entries["pinned-answers"].head.key,
+    status: "hit",
+  });
+  expect(result.snapshots.ledgers.map(({ cache }) => cache)).toEqual(["hit", "hit"]);
+  expect(harness.commands).toEqual([]);
+});
+
 function snapshotBuilds(commands: { name: string; args: string[] }[]) {
   return commands.flatMap(({ name, args }) => {
     const flag = args.indexOf("--dist");
@@ -868,8 +887,11 @@ it("builds only head when a different head changes an unrelated script", async (
     harness.commands
       .filter(({ name }) => name === "answer-snapshot-corpora.mjs")
       .map(({ args }) => args[args.indexOf("--jobs") + 1]);
+  const ledgerCommands = () => harness.commands.filter(({ name }) => name === "answer-ledger.mjs");
+  const ledgerJobs = () => ledgerCommands().map(({ args }) => args[args.indexOf("--jobs") + 1]);
   const first = await harness.run();
   expect(pinnedJobCounts()).toEqual(["2", "2"]);
+  expect(ledgerJobs()).toEqual(["2", "2"]);
   harness.advanceHead();
   write(path.join(harness.source, "scripts", "graph-dependency-registry.json"), '{"different":true}\n');
   harness.commands.length = 0;
@@ -893,28 +915,68 @@ it("builds only head when a different head changes an unrelated script", async (
     ["graph-edge-snapshot.mjs", headDist],
   ]);
   expect(pinnedJobCounts()).toEqual(["4"]);
+  expect(ledgerJobs()).toEqual(["4", "4"]);
+  for (const { args } of ledgerCommands()) {
+    expect(args).toEqual(expect.arrayContaining(["--cache-dir", path.join(harness.root, "cache", "answer-ledger")]));
+  }
   expect(second.answerChanges).toEqual(first.answerChanges);
   expect(second.snapshots.ledgers.map(({ cache }) => cache)).toEqual(["stored", "stored"]);
 });
 
-it("recomputes just the base snapshots when the baseline dist bytes change", async () => {
+it.each(["base", "head"] as const)("recomputes just the %s snapshots when its dist bytes change", async (side) => {
   const harness = await reviewHarness();
   const first = await harness.run();
-  const baseDist = path.join(harness.baseline, "dist");
-  write(path.join(baseDist, "index.js"), "// rebuilt baseline\n");
+  const dist = path.join(side === "base" ? harness.baseline : harness.source, "dist");
+  write(path.join(dist, "index.js"), "// rebuilt dist\n");
   harness.commands.length = 0;
   const second = await harness.run();
   for (const [kind, sides] of Object.entries(first.snapshots.cache.entries)) {
     const current = second.snapshots.cache.entries[kind];
-    expect(current.base.status).toBe("stored");
-    expect(current.base.key).not.toBe(sides.base.key);
-    expect(current.head).toMatchObject({ status: "hit", key: sides.head.key });
+    const other = side === "base" ? "head" : "base";
+    expect(current[side].status).toBe("stored");
+    expect(current[side].key).not.toBe(sides[side].key);
+    expect(current[other]).toMatchObject({ status: "hit", key: sides[other].key });
   }
   expect(snapshotBuilds(harness.commands).sort()).toEqual([
-    ["answer-snapshot-corpora.mjs", baseDist],
-    ["answer-snapshot.mjs", baseDist],
-    ["graph-edge-snapshot.mjs", baseDist],
+    ["answer-snapshot-corpora.mjs", dist],
+    ["answer-snapshot.mjs", dist],
+    ["graph-edge-snapshot.mjs", dist],
   ]);
+});
+
+it("recomputes instead of storing snapshots and reports when head is dirty", async () => {
+  const harness = await reviewHarness({ changedAnswers: true });
+  const clean = await harness.run();
+  harness.setDirty(true);
+  harness.commands.length = 0;
+  const dirty = await harness.run();
+  expect(dirty.snapshots.cache.entries["pinned-answers"].head).toMatchObject({ status: "uncached", key: null });
+  expect(dirty.snapshots.ledgers.map(({ cache }) => cache)).toEqual(["uncached", "uncached"]);
+  const headDist = path.join(harness.source, "dist");
+  expect(snapshotBuilds(harness.commands)).toContainEqual(["answer-snapshot-corpora.mjs", headDist]);
+  harness.commands.length = 0;
+  await harness.run();
+  expect(snapshotBuilds(harness.commands)).toContainEqual(["answer-snapshot-corpora.mjs", headDist]);
+  harness.setDirty(false);
+  const restored = await harness.run();
+  expect(restored.snapshots.cache.entries["pinned-answers"].head).toMatchObject({
+    status: "hit",
+    key: clean.snapshots.cache.entries["pinned-answers"].head.key,
+  });
+});
+
+it("does not reuse head evidence without a known build fingerprint", async () => {
+  const harness = await reviewHarness();
+  const first = await harness.run();
+  const dist = path.join(harness.source, "dist");
+  fs.symlinkSync(harness.extra, path.join(dist, "external"), process.platform === "win32" ? "junction" : "dir");
+  harness.commands.length = 0;
+  const result = await harness.run();
+  expect(result.snapshots.cache.entries["pinned-answers"]).toMatchObject({
+    base: { status: "hit", key: first.snapshots.cache.entries["pinned-answers"].base.key },
+    head: { status: "uncached", key: null },
+  });
+  expect(snapshotBuilds(harness.commands)).toContainEqual(["answer-snapshot-corpora.mjs", dist]);
 });
 
 it("recomputes pinned answers for a new corpus revision with unchanged files", async () => {
@@ -932,51 +994,50 @@ it("recomputes pinned answers for a new corpus revision with unchanged files", a
   ]);
 });
 
-it("invalidates only the affected baseline snapshot when a producer changes in a new head commit", async () => {
+it("invalidates only the affected snapshots when a producer input changes with the same build and tree", async () => {
   const harness = await reviewHarness();
   const first = await harness.run();
-  harness.advanceHead();
   write(path.join(harness.source, "scripts", "graph-edge-snapshot.mjs"), "// Graph record generator revision two\n");
   harness.commands.length = 0;
   const second = await harness.run();
-  const baseline = path.join(harness.baseline, "dist");
-  expect(snapshotBuilds(harness.commands).filter(([, dist]) => dist === baseline)).toEqual([
-    ["graph-edge-snapshot.mjs", baseline],
+  expect(snapshotBuilds(harness.commands).sort()).toEqual([
+    ["graph-edge-snapshot.mjs", path.join(harness.baseline, "dist")],
+    ["graph-edge-snapshot.mjs", path.join(harness.source, "dist")],
   ]);
   expect(second.snapshots.cache.entries["graph-edges"].base.key).not.toBe(
     first.snapshots.cache.entries["graph-edges"].base.key,
   );
 });
 
-it.each(["partial-manifest", "valid-but-incomplete-file-set", "modified-record"] as const)(
-  "ignores the %s baseline snapshot and rebuilds only that side",
-  async (damage) => {
-    const harness = await reviewHarness({ changedAnswers: true });
-    const first = await harness.run();
-    const pinned = first.snapshots.comparisons.find(({ kind }) => kind === "pinned-answers");
-    if (!pinned) throw new Error("The first run did not produce pinned evidence");
-    const manifest = path.join(path.dirname(pinned.base), "entry.json");
-    const corpus = path.join(pinned.base, "cpython.txt");
-    if (damage === "partial-manifest") write(manifest, '{"format":');
-    else if (damage === "valid-but-incomplete-file-set") {
-      fs.rmSync(corpus);
-      const record = json<{ files: { name: string; bytes: number }[]; bytes: number }>(
-        fs.readFileSync(manifest, "utf8"),
-      );
-      record.files = record.files.filter(({ name }) => name !== "cpython.txt");
-      record.bytes = record.files.reduce((bytes, file) => bytes + file.bytes, 0);
-      write(manifest, JSON.stringify(record));
-    } else {
-      write(corpus, fs.readFileSync(corpus, "utf8").replace("-> ok", "-> no"));
-    }
-    harness.commands.length = 0;
-    const second = await harness.run();
-    expect(snapshotBuilds(harness.commands)).toEqual([
-      ["answer-snapshot-corpora.mjs", path.join(harness.baseline, "dist")],
-    ]);
-    expect(second.answerChanges).toEqual(first.answerChanges);
-  },
-);
+it.each([
+  { side: "base", damage: "partial-manifest" },
+  { side: "base", damage: "valid-but-incomplete-file-set" },
+  { side: "base", damage: "modified-record" },
+  { side: "head", damage: "modified-record" },
+] as const)("ignores the $damage $side snapshot and rebuilds only that side", async ({ side, damage }) => {
+  const harness = await reviewHarness({ changedAnswers: true });
+  const first = await harness.run();
+  const pinned = first.snapshots.comparisons.find(({ kind }) => kind === "pinned-answers");
+  if (!pinned) throw new Error("The first run did not produce pinned evidence");
+  const manifest = path.join(path.dirname(pinned[side]), "entry.json");
+  const corpus = path.join(pinned[side], "cpython.txt");
+  if (damage === "partial-manifest") write(manifest, '{"format":');
+  else if (damage === "valid-but-incomplete-file-set") {
+    fs.rmSync(corpus);
+    const record = json<{ files: { name: string; bytes: number }[]; bytes: number }>(fs.readFileSync(manifest, "utf8"));
+    record.files = record.files.filter(({ name }) => name !== "cpython.txt");
+    record.bytes = record.files.reduce((bytes, file) => bytes + file.bytes, 0);
+    write(manifest, JSON.stringify(record));
+  } else {
+    write(corpus, fs.readFileSync(corpus, "utf8").replace("main.py", "modx.py"));
+  }
+  harness.commands.length = 0;
+  const second = await harness.run();
+  expect(snapshotBuilds(harness.commands)).toEqual([
+    ["answer-snapshot-corpora.mjs", path.join(side === "base" ? harness.baseline : harness.source, "dist")],
+  ]);
+  expect(second.answerChanges).toEqual(first.answerChanges);
+});
 
 it("does not rebuild a baseline snapshot published while the next review waits for the lock", async () => {
   let publish = () => {};
@@ -1007,7 +1068,7 @@ it("reclassifies changed answers after a ledger script edit without recomputing 
   expect(second.snapshots.ledgers.map(({ key }) => key)).not.toEqual(first.snapshots.ledgers.map(({ key }) => key));
 });
 
-it("reuses the base ledger observations with another head and replays a partial cache record", async () => {
+it("reuses ledger observations across worktrees and processes and repairs a partial cache record", async () => {
   const root = await roots.create("codegraph-replay-cache-");
   const scriptDir = fileURLToPath(new URL("../scripts/", import.meta.url));
   const checkout = path.join(root, "runner");
@@ -1018,6 +1079,7 @@ it("reuses the base ledger observations with another head and replays a partial 
     "answer-snapshot-lib.mjs",
     "benchmarks/paired-benchmark-lib.mjs",
     "snapshot-paths-lib.mjs",
+    "review-evidence-cache.mjs",
   ]) {
     write(path.join(checkout, "scripts", relative), fs.readFileSync(path.join(scriptDir, relative), "utf8"));
   }
@@ -1039,10 +1101,18 @@ export async function probeBatch({ dist }, targets, _timeout, onAnswer) {
   const cacheDir = path.join(root, "cache");
   write(path.join(project, "main.ts"), "export const x = 1;\n");
   write(targets, JSON.stringify([{ file: "main.ts", line: 1, column: 14 }]));
-  const baseDist = path.join(root, "base", "dist");
-  write(path.join(baseDist, "index.js"), "base answer");
+  const baseCheckout = path.join(root, "base");
+  const otherBaseCheckout = path.join(root, "other-base");
+  write(path.join(baseCheckout, ".gitignore"), "/dist/\n");
+  runGit(baseCheckout, ["init"]);
+  runGit(baseCheckout, ["add", ".gitignore"]);
+  runGit(baseCheckout, ["commit", "-m", "base inputs"]);
+  runGit(baseCheckout, ["worktree", "add", "--detach", otherBaseCheckout]);
+  const baseDist = path.join(baseCheckout, "dist");
+  const otherBaseDist = path.join(otherBaseCheckout, "dist");
+  for (const dist of [baseDist, otherBaseDist]) write(path.join(dist, "index.js"), "base answer");
 
-  function replay(head: string) {
+  function replay(head: string, baseline = baseDist) {
     const headDist = path.join(root, head, "dist");
     const out = path.join(root, "out");
     write(path.join(headDist, "index.js"), head);
@@ -1051,7 +1121,7 @@ export async function probeBatch({ dist }, targets, _timeout, onAnswer) {
       [
         path.join(checkout, "scripts", "answer-ledger.mjs"),
         "--base-dist",
-        baseDist,
+        baseline,
         "--head-dist",
         headDist,
         "--root",
@@ -1072,7 +1142,7 @@ export async function probeBatch({ dist }, targets, _timeout, onAnswer) {
   }
 
   const first = replay("first head");
-  const second = replay("second head");
+  const second = replay("second head", otherBaseDist);
   const hit = { hits: 1, queried: 0 };
   const queried = { hits: 0, queried: 1 };
   expect(first.summary.cache.base).toEqual({ batch: queried, solo: queried });
@@ -1089,6 +1159,10 @@ export async function probeBatch({ dist }, targets, _timeout, onAnswer) {
   const repaired = replay("second head");
   expect(repaired.summary.cache).toEqual({ base: { batch: queried, solo: hit }, head: { batch: hit, solo: hit } });
   expect(repaired.targets).toEqual(second.targets);
+  write(path.join(otherBaseCheckout, "dirty.ts"), "let dirty = 1;\n");
+  const dirty = replay("second head", otherBaseDist);
+  expect(dirty.summary.cache.base).toEqual({ batch: queried, solo: queried });
+  expect(dirty.targets).toEqual(second.targets);
 });
 
 it("imports standalone worker reports using keys obtained without running a review or building snapshots", async () => {

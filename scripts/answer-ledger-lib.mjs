@@ -1,7 +1,6 @@
 import { createHash, randomUUID } from "node:crypto";
 import { spawnSync } from "node:child_process";
 import fs from "node:fs";
-import { createRequire } from "node:module";
 import os from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
@@ -11,6 +10,7 @@ import {
   discoverPinnedAnswerRoots,
   pinnedAnswerManifest,
 } from "./answer-snapshot-lib.mjs";
+import { buildIdentity, identityKey, reviewInputs } from "./review-evidence-cache.mjs";
 
 const POSITION = String.raw`(.+?):(\d+):(\d+)`;
 const QUOTED = String.raw`("(?:[^"\\]|\\.)*")`;
@@ -157,51 +157,14 @@ function compare(a, b) {
   return Number(a > b);
 }
 
-function nativeInputs(dist, checkout) {
-  const nativePackage = "@lzehrung/codegraph-native";
-  const target = `${process.platform}-${process.arch}`;
-  const abis = { linux: ["-gnu", "-musl"], win32: ["-msvc"] }[process.platform] ?? [""];
-  const require = createRequire(path.join(dist, "index.js"));
-  const directories = [
-    path.join(checkout, "packages", "codegraph-native"),
-    ...[nativePackage, ...abis.map((abi) => `${nativePackage}-${target}${abi}`)].map((name) => {
-      try {
-        return path.dirname(require.resolve(name));
-      } catch (error) {
-        if (error.code === "MODULE_NOT_FOUND") return "";
-        throw error;
-      }
-    }),
-  ];
-  const fingerprints = new Map();
-  return directories.map((directory) => {
-    if (!directory || !fs.existsSync(directory)) return "absent";
-    const root = fs.realpathSync(directory);
-    if (!fingerprints.has(root)) {
-      const names = fs.readdirSync(root).filter((name) => /(?:\.node|\.c?js|\.json)$/.test(name));
-      fingerprints.set(
-        root,
-        names.sort().map((name) => [name, fileDigest(path.join(root, name))]),
-      );
-    }
-    return fingerprints.get(root);
-  });
-}
-
-export function distIdentity(dist) {
+export async function distIdentity(dist) {
   if (!fs.existsSync(path.join(dist, "index.js"))) throw new Error(`Build the dist directory first: ${dist}`);
   const checkout = path.dirname(dist);
-  const git = gitOutput(checkout, ["rev-parse", "--show-prefix", "HEAD"])?.split(/\r?\n/);
-  const commit = git?.[0] === "" ? git[1] : null;
-  return digest(
-    JSON.stringify([
-      commit,
-      treeDigest(dist),
-      nativeInputs(dist, checkout),
-      fileDigest(path.join(checkout, "node_modules", ".package-lock.json")),
-      fileDigest(path.join(checkout, "package.json")),
-    ]),
-  );
+  // Explicit probes also support standalone builds outside Git. A Git checkout needs a clean tree.
+  const git = gitOutput(checkout, ["rev-parse", "--is-inside-work-tree"]);
+  const tree = git === "true" ? await reviewInputs(checkout).checkoutTree(checkout) : "standalone";
+  if (!tree) return null;
+  return identityKey({ tree, build: await buildIdentity(checkout, dist) });
 }
 
 const CACHE_FORMAT = 3;
@@ -279,7 +242,7 @@ function validateTarget(target) {
   return target;
 }
 
-function snapshotNames(directory) {
+export function snapshotNames(directory) {
   return fs
     .readdirSync(directory, { withFileTypes: true })
     .filter((entry) => entry.isFile() && entry.name.endsWith(".txt"))
@@ -287,18 +250,21 @@ function snapshotNames(directory) {
     .sort();
 }
 
+export function ledgerSnapshotRoots(corpusDir, names) {
+  if (!corpusDir) return discoverAnswerRoots().filter((entry) => names.includes(entry.name));
+  return discoverPinnedAnswerRoots(
+    corpusDir,
+    "",
+    pinnedAnswerManifest().filter((entry) => names.includes(entry.id)),
+  );
+}
+
 function snapshotSelections(options) {
   const names = snapshotNames(options.baseAnswers);
   if (!names.length || JSON.stringify(names) !== JSON.stringify(snapshotNames(options.headAnswers))) {
     throw new Error("Snapshot directories must have the same nonempty set of .txt files.");
   }
-  const roots = options.corpusDir
-    ? discoverPinnedAnswerRoots(
-        options.corpusDir,
-        "",
-        pinnedAnswerManifest().filter((entry) => names.includes(entry.id)),
-      )
-    : discoverAnswerRoots().filter((entry) => names.includes(entry.name));
+  const roots = ledgerSnapshotRoots(options.corpusDir, names);
   const byName = new Map(roots.map((root) => [root.name, root]));
   const selections = [];
   const sample = [];
@@ -356,6 +322,11 @@ export function ledgerInputs(options) {
     assertAnswerScratchDirectory(directory, protectedDirectories, options.baseDist);
     if (options.baseDist !== options.headDist)
       assertAnswerScratchDirectory(directory, protectedDirectories, options.headDist);
+  }
+  if (options.reviewCacheDir) {
+    const roots = inputs.projects.map(({ directory }) => directory);
+    for (const dist of [options.baseDist, options.headDist])
+      assertAnswerScratchDirectory(options.reviewCacheDir, [...roots, options.out], dist);
   }
   const revisions = new Map();
   for (const entry of inputs.selections) {

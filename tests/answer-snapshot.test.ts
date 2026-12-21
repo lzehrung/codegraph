@@ -1,5 +1,7 @@
+import { execFileSync } from "node:child_process";
 import fs from "node:fs";
 import path from "node:path";
+import { pathToFileURL } from "node:url";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import {
   answerProjectRecords,
@@ -15,6 +17,7 @@ import type { AnswerProject } from "../scripts/answer-snapshot-lib.mjs";
 import { createTempRootRegistry, isSymlinkUnavailable } from "./helpers/filesystem.js";
 import { runGit } from "./helpers/git.js";
 import { absoluteSnapshotPathPatterns } from "../scripts/snapshot-paths-lib.mjs";
+import { evidenceCache, identityKey, LEDGER_FILES, workerEvidence } from "../scripts/review-evidence-cache.mjs";
 
 const roots = createTempRootRegistry();
 const api = await loadAnswerApi();
@@ -448,6 +451,124 @@ describe("cross-language answer snapshots", () => {
     expect(help).toContain("per selected pinned corpus");
     expect(help).not.toContain("per samples project");
   });
+
+  it("publishes worker snapshots and only publishes ledgers for the verified pair of inputs", async () => {
+    const { corpusDir, manifest } = await pinnedProject();
+    const checkout = await roots.create("cg-snapshot-producer-");
+    const scratch = await roots.create("cg-snapshot-cache-");
+    const cacheDir = path.join(scratch, "cache");
+    const baseline = path.join(scratch, "baseline");
+    const scripts = [
+      "answer-snapshot-corpora.mjs",
+      "answer-snapshot-lib.mjs",
+      "benchmarks/paired-benchmark-lib.mjs",
+      "snapshot-paths-lib.mjs",
+      "review-evidence-cache.mjs",
+      "answer-ledger.mjs",
+      "answer-ledger-lib.mjs",
+      "answer-ledger-classify.mjs",
+      "answer-ledger-worker.mjs",
+      "answer-ledger-python.py",
+    ];
+    function write(relative: string, text: string, root = checkout) {
+      const file = path.join(root, relative);
+      fs.mkdirSync(path.dirname(file), { recursive: true });
+      fs.writeFileSync(file, text);
+    }
+    for (const file of scripts) write(`scripts/${file}`, fs.readFileSync(path.resolve("scripts", file), "utf8"));
+    write("scripts/benchmarks/corpus.json", JSON.stringify(manifest));
+    write("scripts/accuracy/corpus.json", "[]");
+    write(".gitignore", "/dist/\n");
+    runGit(checkout, ["init"]);
+    runGit(checkout, ["add", "."]);
+    runGit(checkout, ["commit", "-m", "snapshot producer inputs"]);
+    runGit(checkout, ["worktree", "add", "--detach", baseline]);
+    const rootEntries = discoverPinnedAnswerRoots(corpusDir, "", manifest);
+    const kind = "pinned-answers";
+    const snapshotFiles = ["tiny.txt"];
+    const cache = evidenceCache(cacheDir);
+    const snapshots: Record<string, string> = {};
+    const args: string[] = [];
+    for (const [side, root] of [
+      ["base", baseline],
+      ["head", checkout],
+    ]) {
+      const dist = path.join(root, "dist");
+      const output = path.join(scratch, `${side}-answers`);
+      write("dist/package.json", '{"type":"module"}', root);
+      for (const file of [
+        "index.js",
+        "indexer/parsed-cache.js",
+        "languages/file-prep.js",
+        "indexer/parse-context.js",
+        "agent.js",
+        "util/paths.js",
+        "agent/normalize.js",
+      ]) {
+        const module = JSON.stringify(pathToFileURL(path.join(snapshotDist, file)).href);
+        write(`dist/${file}`, `// ${side}\nexport * from ${module};\n`, root);
+      }
+      execFileSync(
+        process.execPath,
+        [
+          path.join(checkout, "scripts/answer-snapshot-corpora.mjs"),
+          "--dist",
+          dist,
+          "--dir",
+          output,
+          "--corpus-dir",
+          corpusDir,
+          "--cache-dir",
+          cacheDir,
+        ],
+        { cwd: checkout, windowsHide: true },
+      );
+      const key = identityKey(await workerEvidence(checkout, rootEntries).snapshot(kind, dist));
+      if (!key) throw new Error("Expected a clean, fingerprinted build");
+      snapshots[side] = key;
+      const entry = await cache.readEntry(kind, key, snapshotFiles);
+      if (!entry.output) throw new Error(`The ${side} snapshot was not published: ${entry.reason}`);
+      const record = fs.readFileSync(path.join(entry.output, "tiny.txt"), "utf8");
+      expect(record).toContain('goto tracked.ts:2:1 "value" -> ok tracked.ts:1:14');
+      expect(record).toEqual(fs.readFileSync(path.join(output, "tiny.txt"), "utf8"));
+      args.push(`--${side}-dist`, dist, `--${side}-answers`, output);
+    }
+    function replay() {
+      return execFileSync(
+        process.execPath,
+        [
+          path.join(checkout, "scripts/answer-ledger.mjs"),
+          ...args,
+          "--corpus-dir",
+          corpusDir,
+          "--out",
+          path.join(scratch, "report"),
+          "--review-cache-dir",
+          cacheDir,
+        ],
+        { cwd: checkout, windowsHide: true, encoding: "utf8" },
+      );
+    }
+    const inputs = await workerEvidence(checkout, rootEntries).ledger(kind, snapshots);
+    const key = identityKey(inputs);
+    if (!key) throw new Error("Expected a reviewable pair of snapshots");
+    // The forged input has the same snapshot name, and the ledger can still run on it.
+    const headAnswer = path.join(scratch, "head-answers", "tiny.txt");
+    const expected = fs.readFileSync(headAnswer, "utf8");
+    fs.writeFileSync(
+      headAnswer,
+      expected.replace(/^goto tracked.ts:2:1 .+$/mu, 'goto tracked.ts:2:1 "value" -> not_found "edited snapshot"'),
+    );
+    expect(replay()).toContain("1 targets");
+    expect((await cache.readEntry(inputs.kind, key, LEDGER_FILES)).status).toBe("miss");
+    fs.writeFileSync(headAnswer, expected);
+    replay();
+    const ledger = await cache.readEntry(inputs.kind, key, LEDGER_FILES);
+    expect(ledger.status).toBe("hit");
+    expect(fs.readFileSync(path.join(ledger.output ?? "", "ledger.json"), "utf8")).toEqual(
+      fs.readFileSync(path.join(scratch, "report", "ledger.json"), "utf8"),
+    );
+  }, 30_000);
 
   describe("--jobs", () => {
     const lines = (log: { mock: { calls: unknown[][] } }) =>
