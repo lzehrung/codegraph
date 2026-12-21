@@ -164,7 +164,7 @@ type EdgePassContext = ReceiverSyntaxContext & {
   memberVisibility: GraphHooks["memberVisibility"];
   ignoredBaseSpecifierTypes: GraphHooks["ignoredBaseSpecifierTypes"];
   preservedBaseSpecifierTypes: GraphHooks["preservedBaseSpecifierTypes"];
-  singleSuperclass: GraphHooks["singleSuperclass"];
+  invalidClassHeritage: GraphHooks["invalidClassHeritage"];
   callableNameForm: GraphHooks["callableNameForm"];
   scopePathType: GraphHooks["scopePathType"];
   membersNeedReceiver: GraphHooks["membersNeedReceiver"];
@@ -2605,9 +2605,7 @@ export async function emitClassInheritanceEdges(
 ): Promise<void> {
   const rules = MEMBER_ACCESS_ROWS[context.sup.id]?.receiverAncestry;
   if (!rules) return;
-  const singleSuperclassDeclaration = context.singleSuperclass?.declarationType;
-  const singleSuperclassHeritage = context.singleSuperclass?.heritageType;
-  const singleSuperclassClause = context.singleSuperclass?.clauseType;
+  const invalidClassHeritage = context.invalidClassHeritage;
   const ownerRules = context.policy?.ownerResolution;
   // Owners composed into a class body (traits) adapt or hide members, and an unproven one hides them all.
   const composesOwners = !!ownerRules?.composedOwnerType;
@@ -2644,12 +2642,8 @@ export async function emitClassInheritanceEdges(
       }
     }
 
-    if (singleSuperclassDeclaration && cls.node.type === singleSuperclassDeclaration) {
-      const heritage = cls.node.namedChildren.find((child) => child.type === singleSuperclassHeritage);
-      const superclass = heritage?.namedChildren.find((child) => child.type === singleSuperclassClause);
-      // TypeScript classes have one superclass. Invalid multi-base syntax proves neither target.
-      if (superclass && superclass.namedChildren.length > 1) continue;
-    }
+    // A class with invalid multiple-superclass syntax proves no inheritance.
+    if (invalidClassHeritage?.(cls.node)) continue;
     for (const rule of rules.clauses) {
       const clauses = ownClauseNodes(cls.node, rule);
       for (const clause of clauses) {

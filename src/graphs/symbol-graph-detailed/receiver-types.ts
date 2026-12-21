@@ -1,3 +1,4 @@
+import type { CallableArity } from "../../languages/callable-arity.js";
 import type { SyntaxNodeLike } from "../../languages/types.js";
 
 export type ReceiverMemberScope = "any" | "instance" | "static";
@@ -18,6 +19,12 @@ export type CallResultEvidence = {
   /** The local's own written type must agree with a call assigned to it. */
   declared?: { name: SyntaxNodeLike; type: SyntaxNodeLike };
 };
+
+/** Receiver lookup sees the property even when its ability to accept a call is not proven. */
+export type ReceiverProperty = Readonly<{
+  ownerId: string;
+  invocationArity: CallableArity | null | undefined;
+}>;
 
 export type ReceiverBinding =
   | { kind: "own-type"; memberScope: ReceiverMemberScope }

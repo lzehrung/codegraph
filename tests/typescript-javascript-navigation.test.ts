@@ -1264,9 +1264,9 @@ describe("TypeScript and JavaScript navigation", () => {
 
   it("does not attribute invalid multiple-superclass receiver calls", async () => {
     const source = [
-      "class Left { helper(): number { return 1; } }",
+      "class Left<T> { helper(): number { return 1; } }",
       "class Right { helper(): number { return 2; } }",
-      "class Ambiguous extends Left, Right {",
+      "class Ambiguous extends Left<number>, Right {",
       "  throughThis(): number { return this.helper(); }",
       "  throughSuper(): number { return super.helper(); }",
       "}",

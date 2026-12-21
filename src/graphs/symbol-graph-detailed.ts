@@ -80,7 +80,7 @@ import {
   tryEnsureParsedContextForIndex,
 } from "../indexer/parsed-cache.js";
 
-import { getCallableArityProfile, type CallableArity, type CallableIdentity } from "../languages/callable-arity.js";
+import { getCallableArityProfile, type CallableIdentity } from "../languages/callable-arity.js";
 import {
   SymbolKind,
   type ModuleIndex,
@@ -630,6 +630,7 @@ async function buildDetailedGraph(
     receiverCalls,
     receiverMemberScopes,
     receiverMemberArities,
+    receiverProperties,
     sharedOwnerAnchors,
     sharedOwnerAccessibleMembers,
     fileHiddenMemberIds,
@@ -643,17 +644,12 @@ async function buildDetailedGraph(
     recordEdge,
   } = assembly;
   debug?.enterStage("kotlinProperties");
-  const kotlinPropertyArities = new Map<string, CallableArity | null>();
-  const kotlinPropertyMembers = new Map<string, Set<string>>();
-  // Receiver calls in a file whose language invokes properties may name a property that holds a function.
-  const kotlinCallNames = new Set(
-    receiverCalls
-      .filter(
-        (candidate) =>
-          !!memberPoliciesByFile.get(fileIdentityKey(candidate.site.file))?.receiverResolution?.callablePropertyArity,
-      )
-      .map((candidate) => candidate.memberName),
-  );
+  // Kotlin proves callable properties from their syntax for names that its receiver calls use.
+  const kotlinCallNames = new Set<string>();
+  for (const candidate of receiverCalls) {
+    const policy = memberPoliciesByFile.get(fileIdentityKey(candidate.site.file));
+    if (policy?.receiverResolution?.callablePropertyArity) kotlinCallNames.add(candidate.memberName);
+  }
   if (kotlinCallNames.size) {
     for (const module of index.byFile.values()) {
       const propertyArity = memberPoliciesByFile.get(fileIdentityKey(module.file))?.receiverResolution
@@ -665,8 +661,8 @@ async function buildDetailedGraph(
         const start = def.range.start.index;
         if (!parsed || start === undefined) continue;
         const nameNode = parsed.tree.rootNode.descendantForIndex(start, start);
-        const arity = propertyArity(nameNode);
-        if (arity === undefined) continue;
+        const invocationArity = propertyArity(nameNode);
+        if (invocationArity === undefined) continue;
         const container = nearestMemberContainer(nameNode);
         if (!container || !isDirectKeywordMemberDeclaration(nameNode, container)) continue;
         const ownerName =
@@ -675,12 +671,9 @@ async function buildDetailedGraph(
           (local) => local.kind === SymbolKind.Class && local.range.start.index === ownerName?.startIndex,
         );
         if (!owner) continue;
-        const ownerId = defNodeId(owner);
-        const members = kotlinPropertyMembers.get(ownerId) ?? new Set<string>();
-        members.add(defNodeId(def));
-        kotlinPropertyMembers.set(ownerId, members);
-        kotlinPropertyArities.set(defNodeId(def), arity);
-        if (!isExportedDeclaration(parsed.sup.id, nameNode)) fileHiddenMemberIds.add(defNodeId(def));
+        const id = defNodeId(def);
+        receiverProperties.set(id, { ownerId: defNodeId(owner), invocationArity });
+        if (!isExportedDeclaration(parsed.sup.id, nameNode)) fileHiddenMemberIds.add(id);
         callableNames.note(def.localName);
       }
     }
@@ -832,12 +825,17 @@ async function buildDetailedGraph(
     receiverMemberScopes,
     nodeAliases,
     receiverMemberArities,
-    kotlinPropertyArities,
-    kotlinPropertyMembers,
+    receiverProperties,
     sharedOwnerAnchors,
     sharedOwnerAccessibleMembers,
     fileHiddenMemberIds,
     (targetId, candidate) => {
+      const property = receiverProperties.get(targetId);
+      if (property) {
+        if (property.invocationArity === undefined) return false;
+        // An instance field lives on the object, not on the parent prototype reached by super.
+        if (candidate.viaSupertypes && receiverMemberScopes.get(targetId) === "instance") return false;
+      }
       if (pythonReceiverTargets.has(candidate) && pythonReceiverTargets.get(candidate) !== targetId) {
         return false;
       }
@@ -1400,7 +1398,7 @@ async function runFilePasses(inputs: FileUnitInputs, moduleEntry: ModuleIndex, u
     memberVisibility: graphRules.memberVisibility,
     ignoredBaseSpecifierTypes: graphRules.ignoredBaseSpecifierTypes,
     preservedBaseSpecifierTypes: graphRules.preservedBaseSpecifierTypes,
-    singleSuperclass: graphRules.singleSuperclass,
+    invalidClassHeritage: graphRules.invalidClassHeritage,
     callableNameForm: graphRules.callableNameForm,
     scopePathType: graphRules.scopePathType,
     membersNeedReceiver: graphRules.membersNeedReceiver,
@@ -1495,6 +1493,21 @@ async function runFilePasses(inputs: FileUnitInputs, moduleEntry: ModuleIndex, u
   await emitFunctionBodyEdges(edgePassContext, declarations);
   debug?.lap("functionBodies");
   await emitMemberOwnershipEdges(edgePassContext, functionNodes, classNodes);
+  if (declarations.referencedFields) {
+    for (const field of declarations.referencedFields) {
+      const id = unit.ensureNode(field.def);
+      // The owning unit's lexical lookup records the initializer's binding dependencies, not its callers.
+      const target = resolveIdentifier(field.initializer.text, field.initializer);
+      const invocationArity = target?.kind === SymbolKind.Function ? (target.callable?.arity ?? null) : undefined;
+      if (invocationArity !== undefined) {
+        unit.markProvenCallable(id);
+        unit.noteCallableName(field.def.localName);
+      }
+      unit.setReceiverProperty(id, { ownerId: unit.ensureNode(field.owner), invocationArity });
+      unit.setReceiverMemberScope(id, declarationNodeIsStatic(field.declaration, src) ? "static" : "instance");
+      if (!isExportedDeclaration(sup.id, field.declaration)) unit.addFileHiddenMember(id);
+    }
+  }
   debug?.lap("ownership");
   await emitClassInheritanceEdges(edgePassContext, classNodes);
   debug?.lap("inheritance");

@@ -488,7 +488,7 @@ export type GraphHooks = Readonly<{
   memberVisibility?: "file-hidden" | "not-exported";
   ignoredBaseSpecifierTypes?: Readonly<Record<string, true>>;
   preservedBaseSpecifierTypes?: Readonly<Record<string, true>>;
-  singleSuperclass?: Readonly<{ declarationType: string; heritageType: string; clauseType: string }>;
+  invalidClassHeritage?: (declaration: SyntaxNodeLike) => boolean;
   /** Declaration-only grammar shapes, selected before the graph's syntax traversal. */
   declarationShapes?: Readonly<{
     /** Exact declaration-name proof for the detailed graph's resolved alias uses. */
@@ -498,6 +498,12 @@ export type GraphHooks = Readonly<{
       targetKind: SymbolKind,
     ) => boolean;
     splitMethodName?: (node: SyntaxNodeLike) => SyntaxNodeLike | undefined;
+    /** A field initialized from the same bare name as its declared type query. */
+    fieldInitializerMatchesTypeQuery?: (
+      field: SyntaxNodeLike,
+      value: SyntaxNodeLike,
+      normalizeIdentifier: LanguageSupport["normalizeIdentifier"],
+    ) => boolean;
     propertyAccessors?: Readonly<{
       declarationType: string;
       receiverType: (node: SyntaxNodeLike) => SyntaxNodeLike | null;
