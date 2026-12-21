@@ -56,6 +56,7 @@ describe("call hierarchy MCP tools", () => {
       "depth",
       "direction",
       "handle",
+      "includeCallerContexts",
       "includeHeuristic",
       "limit",
     ]);

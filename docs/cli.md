@@ -318,6 +318,10 @@ Line-and-column navigation remains primary: use `<file>:<line>:<column>` with `g
 
 `callers` and `callees` accept one portable function or callable-member handle from `symbols`. Depth defaults to 1 and caps at 15; the symbol limit defaults to 100 and caps at 500, while callsites are grouped under each related symbol and bounded separately. A deep request visits each symbol once, nearest level first, and reports the symbols beyond `--limit` as omitted symbols in text output and `omittedCounts.symbols` in JSON.
 
+By default, `callers` also lists direct calls from file/module initializers and anonymous bodies outside named callers. JSON puts them in `callerContexts` with the scope kind, project-relative `file`, scope `range`, exact `callsites`, and `provenance`. Anonymous contexts also give their `syntax` and may name an `enclosingHandle` for context, not as the caller.
+
+These scopes are not declarations or transitive links. They have separate limits of 100 contexts and 50 callsites per reported context, with `omittedCounts.callerContexts` and `omittedCounts.callerContextCallsites`. `--limit` bounds named callers only; `--no-caller-contexts` omits the additional field, limits, and counts.
+
 Pretty symbol and callsite rows are the default. `--json` reports exact project-relative callsites, provenance, freshness, and separate symbol, callsite, and unresolved-site omissions; `--include-heuristic` is accepted, but current results remain limited to resolved semantic `calls` edges rather than guessed dynamic calls, file dependencies, imports, or references.
 
 Receiver method calls are reported like free-function calls when the receiver is proven (`this`, `$this`, `self`, `cls`, a class-qualified name, a constructed local, a Go value or pointer receiver, or `super`/`base`/`parent` on a class `extends` ancestor). Unproven receivers emit no edge. See [language parity](./language-parity.md).

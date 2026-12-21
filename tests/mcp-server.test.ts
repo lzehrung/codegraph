@@ -1098,10 +1098,16 @@ describe("codegraph MCP handlers", () => {
     const root = await fs.mkdtemp(path.join(os.tmpdir(), "cg-mcp-calls-depth-"));
     await fs.writeFile(
       path.join(root, "chain.ts"),
-      ["export function a(): number { return b(); }", "export function b(): number { return 1; }", ""].join("\n"),
+      [
+        "export function a(): number { return b(); }",
+        "export function b(): number { return 1; }",
+        "b();",
+        "[0].map(() => b());",
+        "",
+      ].join("\n"),
       "utf8",
     );
-    const httpServer = await startCodegraphMcpHttpServer({ root, port: 0 });
+    const httpServer = await startCodegraphMcpHttpServer({ root, host: "127.0.0.1", port: 0 });
 
     try {
       const initialize = await postMcpJson(httpServer.url, {
@@ -1161,6 +1167,41 @@ describe("codegraph MCP handlers", () => {
         direction: "outgoing",
         entries: [{ symbol: { name: "b" }, depth: 1 }],
       });
+      expect(readToolJsonResult(atLimit.payload)).not.toHaveProperty("callerContexts");
+
+      const callers = async (id: number, options: { includeCallerContexts?: boolean } = {}) => {
+        const response = await postMcpJson(
+          httpServer.url,
+          {
+            jsonrpc: "2.0",
+            id,
+            method: "tools/call",
+            params: {
+              name: "calls",
+              arguments: { handle: "chain.ts::b", direction: "callers", ...options },
+            },
+          },
+          sessionId ?? undefined,
+        );
+        return readToolJsonResult(response.payload);
+      };
+      const incoming = await callers(5);
+      expect(incoming).toMatchObject({
+        entries: [{ symbol: { name: "a" } }],
+        callerContexts: [
+          { kind: "module", callsites: [{ file: "chain.ts", range: { start: { line: 3, column: 1 } } }] },
+          {
+            kind: "anonymous",
+            syntax: "arrow",
+            callsites: [{ file: "chain.ts", range: { start: { line: 4, column: 15 } } }],
+          },
+        ],
+      });
+      const disabled = await callers(6, { includeCallerContexts: false });
+      expect(disabled).not.toHaveProperty("callerContexts");
+      expect(disabled.entries).toEqual(incoming.entries);
+      expect(disabled.limits).toEqual({ symbols: 25, callsitesPerSymbol: 50 });
+      expect(disabled.omittedCounts).toEqual({ symbols: 0, callsites: 0, unresolvedSites: 0 });
     } finally {
       await httpServer.close();
       await fs.rm(root, { recursive: true, force: true });

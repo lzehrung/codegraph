@@ -107,9 +107,17 @@ import { localExportsNamed } from "../../indexer/reference-query-index.js";
 import { resolveRustImportPath } from "../../util/resolution/rust.js";
 import { fileIdentityKey } from "../../util/paths.js";
 import { defNodeId, type SymbolGraph } from "../symbol-graph.js";
-import type { DetailedClassNode, DetailedFunctionNode } from "./ast.js";
+import {
+  declarationMemberArity,
+  DETAILED_CALL_NODE_TYPES,
+  findFirstNodeByType,
+  isIdentifierType,
+  type CallerContextSyntaxRules,
+  type DetailedClassNode,
+  type DetailedDeclarationPassResult,
+  type DetailedFunctionNode,
+} from "./ast.js";
 import type { FileUnitWriter } from "./file-units.js";
-import { declarationMemberArity, findFirstNodeByType, isIdentifierType } from "./ast.js";
 import {
   CALL_ARGUMENT_NODE_TYPES,
   classifyReceiver,
@@ -1122,7 +1130,7 @@ function recordRubyCall(
   context: EdgePassContext,
   node: SyntaxNodeLike,
   fromId: string,
-  resolveCallTarget: (node: SyntaxNodeLike, callee: SyntaxNodeLike | null) => void,
+  resolveCallTarget: (node: SyntaxNodeLike, callee: SyntaxNodeLike | null, fromId: string) => void,
 ): boolean | undefined {
   if (node.type !== "call") return undefined;
   const methodNode = node.childForFieldName("method");
@@ -1144,12 +1152,12 @@ function recordRubyCall(
   if (methodNode) {
     // `c0&mask` is an operator on the local `c0` that the parser took for a call.
     if (!receiverNode && rubyIsOperatorOnLocal(methodNode, context.source)) return true;
-    resolveCallTarget(node, methodNode);
+    resolveCallTarget(node, methodNode, fromId);
     return true;
   }
   const callee = getCallTarget(node);
   if (callee?.type === "super") return true;
-  resolveCallTarget(node, callee);
+  resolveCallTarget(node, callee, fromId);
   return true;
 }
 
@@ -1271,10 +1279,10 @@ function recordRubyBareCall(context: EdgePassContext, node: SyntaxNodeLike, from
  * with another `self` (`mock_app do ... end`) a call that depends on `self` names nothing this file shows, so only the
  * calls on a constant, a local, or another call are walked on and recorded.
  */
-function rubyNodeVisitor(context: EdgePassContext, fn: DetailedFunctionNode, fromId: string): NodeVisitor {
+function rubyNodeVisitor(context: EdgePassContext, fn?: DetailedFunctionNode): NodeVisitor {
   // Where the outermost block that may rebind `self` ends, while the walk, which goes in source order, is inside it.
   let reboundEnd = -1;
-  return (node) => {
+  return (node, fromId) => {
     const type = node.type;
     if (reboundEnd >= 0 && node.startIndex >= reboundEnd) reboundEnd = -1;
     const rebound = reboundEnd >= 0;
@@ -1287,22 +1295,16 @@ function rubyNodeVisitor(context: EdgePassContext, fn: DetailedFunctionNode, fro
       return undefined;
     }
     if (type === "super") {
-      if (!rebound) recordRubySuper(context, fn, node, fromId);
+      if (!rebound && fn) recordRubySuper(context, fn, node, fromId);
       return true;
     }
     return rebound && type === "call" && rubyCallDependsOnSelf(node) ? true : undefined;
   };
 }
 
-type NodeVisitor = (node: SyntaxNodeLike) => boolean | undefined;
+type NodeVisitor = (node: SyntaxNodeLike, fromId: string) => boolean | undefined;
 
-type SpecializedEdgePassRow = {
-  /**
-   * The child of `parent` for which the walk records no call of its own while it still walks into it: the receiver of a
-   * Ruby call is resolved with the call it belongs to, so the calls of a chain (`a.b.c(d)`) resolve once, and the
-   * arguments and blocks inside the chain still record their own.
-   */
-  ownCallSkippedChild?: (parent: SyntaxNodeLike) => SyntaxNodeLike | null;
+type SpecializedEdgePassRow = CallerContextSyntaxRules & {
   /**
    * Whether a call through a receiver can reach no target, so the receiver is not proven: Ruby has no method of that
    * name in the project, and a deferred candidate for a name no function carries is dropped after the walk anyway.
@@ -1311,11 +1313,11 @@ type SpecializedEdgePassRow = {
   beforeModule?: (context: EdgePassContext, rootNode: SyntaxNodeLike) => void;
   afterModule?: (context: EdgePassContext, rootNode: SyntaxNodeLike) => void | Promise<void>;
   /**
-   * Called once for each function body, so a language can keep state while it walks. The visitor it returns sees every
-   * node of the body before its children; a boolean result decides whether the children record calls of their own,
-   * `undefined` leaves that to the common walker.
+   * Called per named body or per file's unowned sites, so a language can keep state in source order.
+   * The visitor sees the current origin; a boolean result decides whether children record their own calls.
+   * An undefined result leaves that decision to the common walker.
    */
-  nodeVisitor?: (context: EdgePassContext, fn: DetailedFunctionNode, fromId: string) => NodeVisitor;
+  nodeVisitor?: (context: EdgePassContext, fn?: DetailedFunctionNode) => NodeVisitor;
   onReceiverCall?: (
     context: EdgePassContext,
     access: ReceiverCallAccess,
@@ -1327,7 +1329,7 @@ type SpecializedEdgePassRow = {
     context: EdgePassContext,
     node: SyntaxNodeLike,
     fromId: string,
-    resolveCallTarget: (node: SyntaxNodeLike, callee: SyntaxNodeLike | null) => void,
+    resolveCallTarget: (node: SyntaxNodeLike, callee: SyntaxNodeLike | null, fromId: string) => void,
   ) => boolean | undefined;
 };
 
@@ -1335,10 +1337,11 @@ type SpecializedEdgePassRow = {
 export const SPECIALIZED_EDGE_PASSES: Readonly<Record<string, SpecializedEdgePassRow>> = {
   python: { beforeModule: emitPythonDecoratorEdges },
   rust: {
+    unownedCallVisitorTypes: new Set(["token_tree"]),
     afterModule: emitRustImplEdges,
     onReceiverCall: rustCrateRootCall,
-    nodeVisitor(context, _fn, fromId) {
-      return (node) => {
+    nodeVisitor(context) {
+      return (node, fromId) => {
         if (node.type === "token_tree") recordRustMacroArgumentCalls(context, node, fromId);
         return undefined;
       };
@@ -1354,6 +1357,12 @@ export const SPECIALIZED_EDGE_PASSES: Readonly<Record<string, SpecializedEdgePas
     onCall: recordGoBuiltinConstruction,
   },
   ruby: {
+    additionalCallerScope(node) {
+      if (node.type !== "block" && node.type !== "do_block") return undefined;
+      // A lambda's block belongs to the lambda scope, which includes the parameters.
+      return node.parent?.type === "lambda" ? undefined : "block";
+    },
+    unownedCallVisitorTypes: new Set(["identifier", "block", "do_block"]),
     afterModule: recordCrossFileBareCalls,
     ownCallSkippedChild(parent) {
       return parent.type === "call" ? parent.childForFieldName("receiver") : null;
@@ -1373,6 +1382,7 @@ export const SPECIALIZED_EDGE_PASSES: Readonly<Record<string, SpecializedEdgePas
     },
   },
   zig: {
+    additionalCallerScope: (node) => (node.type === "test_declaration" ? "block" : undefined),
     onReceiverCall(context, access, fromId, _hasLexicalBinding, call) {
       return (
         context.optionalMemberTypes.has(access.receiver.type) &&
@@ -1384,7 +1394,7 @@ export const SPECIALIZED_EDGE_PASSES: Readonly<Record<string, SpecializedEdgePas
 
 export async function emitFunctionBodyEdges(
   context: EdgePassContext,
-  functionNodes: DetailedFunctionNode[],
+  { functionNodes, namedBodies, unownedCallSites }: DetailedDeclarationPassResult,
 ): Promise<void> {
   const scopeRow = scopeNodesFor(context.sup.id);
   const isAliasDeclarationName = context.policy?.graph?.declarationShapes?.isAliasDeclarationName;
@@ -1432,17 +1442,6 @@ export async function emitFunctionBodyEdges(
   const dottedReceiverCalls: Array<{ fromId: string; access: ReceiverCallAccess }> = [];
   // An arrow field declared later becomes known callable when its own body is visited.
   const pendingPrivateCalls: Array<{ fromId: string; member: SymbolDef; access: ReceiverCallAccess }> = [];
-  const callNodeTypes = new Set<string>([
-    "call_expression",
-    "call",
-    "method_invocation",
-    "invocation_expression",
-    // PHP models plain calls and receiver calls as three distinct call nodes.
-    "function_call_expression",
-    "member_call_expression",
-    "nullsafe_member_call_expression",
-    "scoped_call_expression",
-  ]);
   const newNodeTypes: Record<string, true> = {
     new_expression: true,
     object_creation_expression: true,
@@ -1477,19 +1476,18 @@ export async function emitFunctionBodyEdges(
     return !memberContainerDef(context.moduleEntry, container);
   };
 
-  for (const fn of functionNodes) {
-    const fromId = ensureNode(context, fn.def);
-    const provenKind = context.unit.nodeKind(fromId);
-    // Function-valued bindings (`const helper = () => 1`) keep their `variable` kind;
-    // the callable metadata records that this binding was proven to hold a function.
-    if (provenKind && provenKind !== "function" && provesCallableBinding(context, fn)) {
-      context.unit.markProvenCallable(fromId);
-      context.unit.noteCallableName(fn.name, caseInsensitiveCallableNames, normalizeCallableName);
-    }
+  // Named bodies retain their existing resolution order, then the unowned call syntax is replayed.
+  for (let position = 0; position <= functionNodes.length; position += 1) {
+    const fn = functionNodes[position];
+    if (!fn && !unownedCallSites) break;
+    const root = fn?.node ?? context.tree.rootNode;
+    const rootId = fn ? ensureNode(context, fn.def) : undefined;
+    let receiverScopeStart: number | undefined;
     const seenAliases = new Set<string>();
     // Calls whose target needs an async member lookup (C++ out-of-line owner members, included
     // C/C++ declarations of one callable); settled after the walk.
-    const deferredCalls: Array<{ callee: SyntaxNodeLike; name: string; resolution: NameResolution }> = [];
+    const deferredCalls: Array<{ fromId: string; callee: SyntaxNodeLike; name: string; resolution: NameResolution }> =
+      [];
     const deferredAliasUses: Array<{
       node: SyntaxNodeLike;
       name: string;
@@ -1497,24 +1495,15 @@ export async function emitFunctionBodyEdges(
       target: SymbolDef;
     }> = [];
     const qualifiedCppCalls: Array<{
+      fromId: string;
       node: SyntaxNodeLike;
       access: ReceiverCallAccess;
       target: SymbolDef | null;
       ownerPath: string[];
       localOwner?: SymbolDef;
     }> = [];
-    const nestedFunctions = new Set(
-      functionNodes
-        .filter(
-          (candidate) =>
-            candidate.node !== fn.node &&
-            candidate.node.startIndex >= fn.node.startIndex &&
-            candidate.node.endIndex <= fn.node.endIndex,
-        )
-        .map((candidate) => candidate.node),
-    );
 
-    const recordAliasUse = (node: SyntaxNodeLike): void => {
+    const recordAliasUse = (node: SyntaxNodeLike, fromId: string): void => {
       if (context.membersOnly || !isIdentifierType(context.sup, node.type)) return;
       if (!isAliasDeclarationName && isDeclaredNameNode(context.sup, scopeRow, node)) return;
       const name = sliceText(node, context.source);
@@ -1646,7 +1635,7 @@ export async function emitFunctionBodyEdges(
       recordDefEdge(context, fromId, target, "uses");
     };
 
-    const recordMemberUse = (node: SyntaxNodeLike): void => {
+    const recordMemberUse = (node: SyntaxNodeLike, fromId: string): void => {
       if (!context.optionalMemberTypes.has(node.type)) return;
       const targetDef = context.resolveMemberChainTarget(node);
       if (targetDef) {
@@ -1691,6 +1680,7 @@ export async function emitFunctionBodyEdges(
      * becomes a deferred candidate.
      */
     const recordReceiverCall = (
+      fromId: string,
       node: SyntaxNodeLike,
       access: ReceiverCallAccess,
       forcedMemberScope?: ReceiverMemberScope,
@@ -1706,7 +1696,7 @@ export async function emitFunctionBodyEdges(
           access.receiver,
           context.source,
           receiverProofs,
-          fn.node.startIndex,
+          (receiverScopeStart ??= root.startIndex),
           access.accessNode,
           hasLexicalBinding,
           classifyImport,
@@ -1751,7 +1741,7 @@ export async function emitFunctionBodyEdges(
       const hideGenerated = !!context.sup.selfIsInstanceAt && !context.sup.selfIsInstanceAt(access.property);
       if (binding.kind === "own-type") {
         const normalizedMemberName = normalizeCallableName ? normalizeCallableName(memberName) : memberName;
-        const container = nearestMemberContainer(fn.node);
+        const container = nearestMemberContainer(fn?.node ?? access.accessNode);
         const rawDeclared = container
           ? lexicalMembers(container).filter((candidate) => {
               if (hideGenerated && isGeneratedMember(context.sup, context.tree, candidate.def)) return false;
@@ -1821,7 +1811,7 @@ export async function emitFunctionBodyEdges(
      * name against module locals and import aliases would attribute `$this->helper()`
      * to an unrelated imported `helper`.
      */
-    const resolveCallTarget = (node: SyntaxNodeLike, callee: SyntaxNodeLike | null): void => {
+    const resolveCallTarget = (node: SyntaxNodeLike, callee: SyntaxNodeLike | null, fromId: string): void => {
       const access = receiverCallAccess(context.sup, node, callee);
       if (access) {
         if (dottedCallsUseMemberLookup) {
@@ -1856,6 +1846,7 @@ export async function emitFunctionBodyEdges(
           // Whether the owner is a class, and whether the caller has an implicit `this` of that class,
           // needs the exact qualified path, so the decision waits until the function body is walked.
           qualifiedCppCalls.push({
+            fromId,
             node,
             access,
             target: qualifiedTarget,
@@ -1870,7 +1861,7 @@ export async function emitFunctionBodyEdges(
           access.receiver,
           context.source,
           receiverProofs,
-          fn.node.startIndex,
+          (receiverScopeStart ??= root.startIndex),
           access.accessNode,
           hasLexicalBinding,
           classifyImport,
@@ -1902,7 +1893,7 @@ export async function emitFunctionBodyEdges(
             dottedReceiverCalls.push({ fromId, access });
             return;
           }
-          recordReceiverCall(node, access, undefined, receiverProof);
+          recordReceiverCall(fromId, node, access, undefined, receiverProof);
           return;
         }
         if (tryResolveChain(context, access.accessNode, fromId, "calls")) return;
@@ -1929,7 +1920,7 @@ export async function emitFunctionBodyEdges(
           dottedReceiverCalls.push({ fromId, access });
           return;
         }
-        recordReceiverCall(node, access, undefined, receiverProof);
+        recordReceiverCall(fromId, node, access, undefined, receiverProof);
         return;
       }
       if (!callee) return;
@@ -1949,6 +1940,7 @@ export async function emitFunctionBodyEdges(
           if (localOwner === null) return;
           if (localOwner) {
             qualifiedCppCalls.push({
+              fromId,
               node,
               access: { accessNode: callee, receiver, property },
               target: null,
@@ -1967,7 +1959,7 @@ export async function emitFunctionBodyEdges(
         const name = sliceText(callee, context.source);
         resolution = context.resolveName(name, callee);
         if (resolution?.status === "deferred") {
-          deferredCalls.push({ callee, name, resolution });
+          deferredCalls.push({ fromId, callee, name, resolution });
           return;
         }
       }
@@ -1975,17 +1967,17 @@ export async function emitFunctionBodyEdges(
       tryResolveNode(context, callee, fromId, "calls", resolution);
     };
 
-    const visitNode = specialized?.nodeVisitor?.(context, fn, fromId);
+    const visitNode = specialized?.nodeVisitor?.(context, fn);
 
-    const recordCallOrInstantiation = (node: SyntaxNodeLike): boolean => {
-      const nodeResult = visitNode?.(node);
+    const recordCallOrInstantiation = (node: SyntaxNodeLike, fromId: string): boolean => {
+      const nodeResult = visitNode?.(node, fromId);
       if (nodeResult !== undefined) return nodeResult;
-      if (callNodeTypes.has(node.type)) {
+      if (DETAILED_CALL_NODE_TYPES.has(node.type)) {
         const callResult = specialized?.onCall?.(context, node, fromId, resolveCallTarget);
         if (callResult !== undefined) return callResult;
-        resolveCallTarget(node, getCallTarget(node));
+        resolveCallTarget(node, getCallTarget(node), fromId);
       }
-      if (newNodeTypes[node.type]) {
+      if (fn && newNodeTypes[node.type]) {
         const keyword = context.policy?.receiverResolution?.syntax?.keywordConstruction?.(
           node,
           context.source,
@@ -2019,31 +2011,58 @@ export async function emitFunctionBodyEdges(
       return true;
     };
 
-    // The receiver of a Ruby call is resolved with its call, but a bare name there is still a read of a method.
-    const recordSkippedOwnCall = (node: SyntaxNodeLike): boolean => visitNode?.(node) ?? true;
-
-    const walkFunctionBody = (node: SyntaxNodeLike, allowCallProcessing: boolean, recordOwnCall = true): void => {
-      if (node !== fn.node && nestedFunctions.has(node)) return;
-      recordAliasUse(node);
-      recordMemberUse(node);
-      let allowChildCallProcessing = false;
-      if (allowCallProcessing) {
-        allowChildCallProcessing = recordOwnCall ? recordCallOrInstantiation(node) : recordSkippedOwnCall(node);
+    if (fn) {
+      const fromId = rootId!;
+      const provenKind = context.unit.nodeKind(fromId);
+      // Function-valued bindings keep their `variable` kind and receive a separate callable proof.
+      if (provenKind && provenKind !== "function" && provesCallableBinding(context, fn)) {
+        context.unit.markProvenCallable(fromId);
+        context.unit.noteCallableName(fn.name, caseInsensitiveCallableNames, normalizeCallableName);
       }
-      const skippedChild = specialized?.ownCallSkippedChild?.(node) ?? null;
-      for (const child of node.namedChildren ?? []) {
-        const recordsOwnCall =
-          !skippedChild || skippedChild.startIndex !== child.startIndex || skippedChild.endIndex !== child.endIndex;
-        walkFunctionBody(child, allowChildCallProcessing, recordsOwnCall);
+      const walkFunctionBody = (node: SyntaxNodeLike, allowCallProcessing: boolean, recordsOwnCall = true): void => {
+        if (node !== root && namedBodies.has(node)) return;
+        recordAliasUse(node, fromId);
+        recordMemberUse(node, fromId);
+        const childCalls =
+          allowCallProcessing &&
+          (recordsOwnCall ? recordCallOrInstantiation(node, fromId) : (visitNode?.(node, fromId) ?? true));
+        const skipped = specialized?.ownCallSkippedChild?.(node);
+        for (const child of node.namedChildren) {
+          walkFunctionBody(
+            child,
+            childCalls,
+            !skipped || skipped.startIndex !== child.startIndex || skipped.endIndex !== child.endIndex,
+          );
+        }
+      };
+      walkFunctionBody(root, true);
+    } else if (unownedCallSites) {
+      const scopeIds = new Map<SyntaxNodeLike, string>();
+      // A call hook that takes responsibility for a subtree suppresses descendant sites in source order.
+      let suppressedUntil = 0;
+      for (const { node, scope, syntax, recordsOwnCall } of unownedCallSites) {
+        if (suppressedUntil) {
+          if (node.startIndex < suppressedUntil) continue;
+          suppressedUntil = 0;
+        }
+        let fromId = scopeIds.get(scope);
+        if (fromId === undefined) {
+          const container = syntax ? nearestMemberContainer(scope) : null;
+          const enclosing = container ? memberContainerDef(context.moduleEntry, container) : null;
+          fromId = context.unit.callerContextId(scope, syntax, enclosing ? defNodeId(enclosing) : undefined);
+          scopeIds.set(scope, fromId);
+        }
+        const childCalls = recordsOwnCall
+          ? recordCallOrInstantiation(node, fromId)
+          : (visitNode?.(node, fromId) ?? true);
+        if (!childCalls) suppressedUntil = node.endIndex;
       }
-    };
-
-    walkFunctionBody(fn.node, true);
+    }
     for (const call of deferredCalls) {
       const target = await context.settleName(call.name, call.callee, call.resolution);
       // A deferred `Foo()` that settles on a type is construction where calling a type constructs it.
       const label = context.typeCallsInstantiate && target && declaresMembers(target) ? "instantiates" : "calls";
-      if (target) recordDefEdge(context, fromId, target, label, call.callee);
+      if (target) recordDefEdge(context, call.fromId, target, label, call.callee);
     }
     for (const use of deferredAliasUses) {
       const nameKey = context.aliasKey(use.name);
@@ -2051,7 +2070,7 @@ export async function emitFunctionBodyEdges(
       const target = await context.settleName(use.name, use.node, use.resolution);
       if (!target || defNodeId(target) !== defNodeId(use.target)) continue;
       seenAliases.add(nameKey);
-      recordDefEdge(context, fromId, target, "uses");
+      recordDefEdge(context, rootId!, target, "uses");
     }
     for (const call of qualifiedCppCalls) {
       const localOwner =
@@ -2076,7 +2095,7 @@ export async function emitFunctionBodyEdges(
           : null);
       if (!owner) {
         // A namespace (or no) qualifier names the free function directly.
-        if (call.target) recordDefEdge(context, fromId, call.target, "calls", call.access.property);
+        if (call.target) recordDefEdge(context, call.fromId, call.target, "calls", call.access.property);
         continue;
       }
       const implicitThis = await cppQualifiedOwnerHasImplicitThis(
@@ -2088,13 +2107,14 @@ export async function emitFunctionBodyEdges(
         owner,
       );
       if (implicitThis && call.target && !localOwner) {
-        recordDefEdge(context, fromId, call.target, "calls", call.access.property);
+        recordDefEdge(context, call.fromId, call.target, "calls", call.access.property);
       } else {
         // Without an implicit `this` of the owner, `Owner::member()` can only name a static member.
         const memberScope = implicitThis ? "any" : "static";
         // A positioned local owner already proves the container. The same path can name a different
         // file-wide type, so do not ask the unpositioned receiver lookup to select it again.
         recordReceiverCall(
+          call.fromId,
           call.node,
           call.access,
           memberScope,

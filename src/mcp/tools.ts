@@ -90,6 +90,10 @@ function callHierarchyInputSchema(): Tool["inputSchema"] {
         default: DEFAULT_CALL_HIERARCHY_LIMIT,
       },
       includeHeuristic: booleanProperty,
+      includeCallerContexts: {
+        type: "boolean",
+        description: "Include direct module and anonymous callers (default on).",
+      },
     },
     ["handle", "direction"],
   );
@@ -241,7 +245,7 @@ export const MCP_TOOL_REGISTRY: McpToolDefinition[] = [
   {
     name: "calls",
     description:
-      "Find proven semantic callers or callees and exact grouped callsites for a portable symbol handle. Use refs for every symbol reference and file_deps for file-level dependencies.",
+      "Find proven semantic callers or callees and exact grouped callsites for a portable symbol handle. Incoming results include direct source contexts unless disabled. Use refs for every symbol reference and file_deps for file-level dependencies.",
     inputSchema: callHierarchyInputSchema(),
     dispatch: { handler: "calls" },
   },
@@ -427,6 +431,7 @@ export const MCP_TOOL_REGISTRY: McpToolDefinition[] = [
           default: DEFAULT_CALL_HIERARCHY_LIMIT,
         },
         includeHeuristic: booleanProperty,
+        includeCallerContexts: booleanProperty,
       },
       ["handle"],
     ),

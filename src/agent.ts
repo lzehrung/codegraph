@@ -97,7 +97,12 @@ export type {
   TypeHierarchyResponse,
 } from "./agent/type-hierarchy.js";
 export { findCallees, findCalleesWithSession, findCallers, findCallersWithSession } from "./agent/call-hierarchy.js";
-export type { CallHierarchyEntry, CallHierarchyRequest, CallHierarchyResponse } from "./agent/call-hierarchy.js";
+export type {
+  CallerContextEntry,
+  CallHierarchyEntry,
+  CallHierarchyRequest,
+  CallHierarchyResponse,
+} from "./agent/call-hierarchy.js";
 export { previewRename, previewRenameInSnapshot, previewRenameWithSession } from "./agent/rename-preview.js";
 export type {
   RenameCandidateTest,

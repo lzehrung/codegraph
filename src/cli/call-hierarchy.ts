@@ -52,6 +52,7 @@ export async function handleCallHierarchyCommand(
       depth,
       limit,
       includeHeuristic: context.hasFlag("--include-heuristic"),
+      includeCallerContexts: !context.hasFlag("--no-caller-contexts"),
     };
     const response = command === "callers" ? await findCallers(request) : await findCallees(request);
     if (context.hasFlag("--json")) {
@@ -71,9 +72,23 @@ function formatCallHierarchyResponse(response: CallHierarchyResponse): string {
     lines.push(`${entry.depth}. ${formatSemanticSymbol(entry.symbol)}`);
     for (const callsite of entry.callsites) lines.push(`   ${formatCallsite(callsite)}`);
   }
+  if (response.callerContexts?.length) {
+    lines.push(`Caller contexts: ${response.callerContexts.length}`);
+    for (const context of response.callerContexts) {
+      const { file, range } = context;
+      lines.push(
+        context.kind === "module"
+          ? `${file} [module scope]`
+          : `<anonymous> [${context.syntax}] ${file}:${range.start.line}:${range.start.column}`,
+      );
+      for (const callsite of context.callsites) lines.push(`   ${formatCallsite(callsite)}`);
+    }
+  }
   appendOmitted(lines, "symbols", response.omittedCounts.symbols);
   appendOmitted(lines, "callsites", response.omittedCounts.callsites);
   appendOmitted(lines, "unresolved sites", response.omittedCounts.unresolvedSites);
+  appendOmitted(lines, "caller contexts", response.omittedCounts.callerContexts);
+  appendOmitted(lines, "caller context callsites", response.omittedCounts.callerContextCallsites);
   return lines.join("\n");
 }
 

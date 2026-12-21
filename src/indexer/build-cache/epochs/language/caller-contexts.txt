@@ -1,0 +1,1 @@
+Specialized call visitors retain their language proof rules when forwarding calls from unowned syntax scopes.

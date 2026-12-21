@@ -199,12 +199,14 @@ See the generated [fixture test matrix](./benchmarks/fixture-snapshot.md) for pe
 - Receiver type proof belongs to its syntax site, not just its enclosing function and name; a shadowing block, closure, or parameter cannot reuse another binding's proof.
 - An unproven receiver emits no edge outside lexical ECMAScript private-name calls: structural types, non-constructor assignments (`auto b = Box::make()`), generic type parameters, unbound globals (`Math.max()`).
 - Several same-name members on one type are dropped unless argument count picks one; an ambiguous inheritance level emits nothing.
-- Go-to-definition and the detailed graph agree on call sites, except module top-level calls and computed or parenthesized callees (`(a ?? b)()`, `(f)()`).
+- Go-to-definition and the detailed graph share target resolution. Computed or parenthesized callees (`(a ?? b)()`, `(f)()`) may still lack a call edge.
 - A callback resolving to a parameter or local may have no edge; a literal-valued binding never gets one.
 - Rust, Swift, C#, JavaScript, TypeScript, and TSX calls through closure parameters bind to the parameters in `goToDefinition` and `findReferences`. The detailed graph does not give those calls to a same-named enclosing function or method. For an indexed closure parameter, `previewRename` edits that parameter and its uses, not the enclosing declaration.
 - A call the only candidate cannot accept by argument count still navigates to it; the graph records no edge.
-- Call hierarchy follows only resolved `calls` edges between indexed callables; ambiguous or unproven bindings emit no edge.
+- Named call hierarchy follows resolved `calls` edges between indexed callables. Incoming `callerContexts` also reports direct calls from file/module initializers or unowned anonymous executable scopes. Calls already attributed to a named body stay there, and callback registration implies no invocation edge.
 - Not claimed: overload, virtual, trait, or interface dispatch, function pointers, macros, reflection, dynamic sends, name-only guesses; `includeHeuristic` adds no edges.
+- Caller contexts cover JavaScript, TypeScript, TSX, Python, PHP, Go, Java, C/C++, C#, Kotlin, Ruby, Rust, Swift, Zig, and supported Vue/Svelte scripts. C and Zig have no anonymous callable literals in their supported syntax; Zig `test` bodies have anonymous block contexts.
+- SQL, Terraform, stylesheets, markup, and documents have no executable detailed passes for caller contexts.
 - Call-compatibility hints compare changed arity with resolved callsites (`callCompatibility`); they are not type checking, overload resolution, dispatch, macro expansion, or data-flow inference.
 - Same-file overload sets are skipped; member callsites count only through proven receivers; unknown spread lengths give no hint.
 

@@ -3,12 +3,15 @@ import fsp from "node:fs/promises";
 import path from "node:path";
 import { promisify } from "node:util";
 import { brotliCompress, brotliDecompress, constants as zlibConstants } from "node:zlib";
-import type {
-  SymbolEdge,
-  SymbolGraph,
-  SymbolNode,
-  SymbolNodeKind,
-  SymbolVisibility,
+import {
+  CALLER_CONTEXT_SYNTAX,
+  type CallerContextCall,
+  type CallerContextOrigin,
+  type SymbolEdge,
+  type SymbolGraph,
+  type SymbolNode,
+  type SymbolNodeKind,
+  type SymbolVisibility,
 } from "../../graphs/symbol-graph.js";
 import type { Pos, Range } from "../../types.js";
 import { startSnapshotLoadTimer, startSnapshotWriteTimer } from "../../graphs/detailed-graph-debug.js";
@@ -50,7 +53,8 @@ import { recordCacheCorruption } from "./reports.js";
 // v28: JVM type-on-demand imports only bind direct nested classifiers.
 // v29: binary column sidecar (`detailed-symbol-graph.bin`) replaces the JSON text one; the graph is unchanged.
 // v30: preserve paired callable declarations when a session reloads the graph.
-export const DETAILED_SYMBOL_GRAPH_SNAPSHOT_VERSION = 30;
+// v31: non-symbol caller scopes and their resolved callsites use separate columns.
+export const DETAILED_SYMBOL_GRAPH_SNAPSHOT_VERSION = 31;
 export const DETAILED_SYMBOL_GRAPH_SNAPSHOT_FILENAME = "detailed-symbol-graph.bin";
 /** The text sidecar of versions 28 and older. Nothing reads it; the next successful write removes it. */
 const LEGACY_JSON_SIDECAR_FILENAME = "detailed-symbol-graph.json";
@@ -147,6 +151,8 @@ type SidecarCounts = {
   edges: number;
   sites: number;
   aliases: number;
+  callerScopes: number;
+  callerCalls: number;
 };
 
 type CallablePair = [representative: number, alternate: number];
@@ -171,7 +177,7 @@ export type DetailedSidecarHeader = {
   bodyBytes: number;
 };
 
-type RecordCounts = Pick<SidecarCounts, "nodes" | "edges" | "sites" | "aliases">;
+type RecordCounts = Omit<SidecarCounts, "files" | "strings">;
 
 type RecordColumns = {
   nodeFile: Uint32Array;
@@ -201,6 +207,12 @@ type RecordColumns = {
   aliasFile: Uint32Array;
   aliasRest: Uint32Array;
   aliasCanonical: Uint32Array;
+  callerScopeSite: Uint32Array;
+  callerScopeSyntax: Uint8Array;
+  callerScopeEnclosing: Uint32Array;
+  callerCallScope: Uint32Array;
+  callerCallTo: Uint32Array;
+  callerCallSite: Uint32Array;
 };
 
 type TableColumns = {
@@ -279,7 +291,7 @@ class SectionCursor {
 }
 
 function layoutRecordColumns(cursor: SectionCursor, counts: RecordCounts): RecordColumns {
-  const { nodes, edges, sites, aliases } = counts;
+  const { nodes, edges, sites, aliases, callerScopes, callerCalls } = counts;
   return {
     nodeFile: cursor.u32(nodes),
     nodeName: cursor.u32(nodes),
@@ -308,6 +320,12 @@ function layoutRecordColumns(cursor: SectionCursor, counts: RecordCounts): Recor
     aliasFile: cursor.u32(aliases),
     aliasRest: cursor.u32(aliases),
     aliasCanonical: cursor.u32(aliases),
+    callerScopeSite: cursor.u32(callerScopes),
+    callerScopeSyntax: cursor.u8(callerScopes),
+    callerScopeEnclosing: cursor.u32(callerScopes),
+    callerCallScope: cursor.u32(callerCalls),
+    callerCallTo: cursor.u32(callerCalls),
+    callerCallSite: cursor.u32(callerCalls),
   };
 }
 
@@ -405,7 +423,11 @@ function isSidecarHeader(value: unknown): value is DetailedSidecarHeader {
     isCount(counts.edges) &&
     isCount(counts.sites) &&
     isCount(counts.aliases) &&
-    counts.sites <= counts.edges &&
+    isCount(counts.callerScopes) &&
+    isCount(counts.callerCalls) &&
+    counts.callerScopes <= counts.callerCalls &&
+    counts.sites >= counts.callerScopes + counts.callerCalls &&
+    counts.sites <= counts.edges + counts.callerScopes + counts.callerCalls &&
     isCount(value.fileBlobBytes) &&
     isCount(value.stringBlobBytes) &&
     isCount(value.bodyBytes) &&
@@ -603,11 +625,22 @@ function encodeColumns(input: DetailedSymbolGraphSidecarInput) {
   const aliases = (graph as CanonicalizedSymbolGraph).nodeAliases ?? NO_ALIASES;
   let siteCount = 0;
   for (const edge of graph.edges) if (edge.site !== undefined) siteCount += 1;
+  const callers = graph.callerContextCalls;
+  const scopes = callers?.length ? new Map<CallerContextOrigin, number>() : undefined;
+  if (scopes && callers) {
+    for (const { origin } of callers) {
+      if (!scopes.has(origin)) scopes.set(origin, scopes.size);
+    }
+  }
+  const callerScopes = scopes?.size ?? 0;
+  const callerCalls = callers?.length ?? 0;
   const counts: RecordCounts = {
     nodes: graph.nodes.size,
     edges: graph.edges.length,
-    sites: siteCount,
+    sites: siteCount + callerScopes + callerCalls,
     aliases: aliases.size,
+    callerScopes,
+    callerCalls,
   };
   const columns = layoutRecordColumns(new SectionCursor({ kind: "fresh" }), counts);
   const files = new FileTableWriter(paths, input.indexedFiles);
@@ -674,6 +707,30 @@ function encodeColumns(input: DetailedSymbolGraphSidecarInput) {
     columns.aliasRest[aliasNumber] = strings.add(separator < 0 ? "" : aliasId.slice(separator));
     columns.aliasCanonical[aliasNumber] = canonical;
     aliasNumber += 1;
+  }
+
+  if (scopes && callers) {
+    for (const [origin, scopeNumber] of scopes) {
+      const syntax = origin.kind === "anonymous" ? CALLER_CONTEXT_SYNTAX.indexOf(origin.syntax) + 1 : 0;
+      const enclosingId = origin.kind === "anonymous" ? origin.enclosingId : undefined;
+      const enclosing = enclosingId ? nodeIndexById.get(enclosingId) : ABSENT;
+      if (enclosing === undefined || (origin.kind === "anonymous" && !syntax)) {
+        throw new UnpersistableGraphError("A caller scope has an unknown syntax or enclosing symbol.");
+      }
+      encodeSite({ file: origin.file, range: origin.range }, siteNumber, columns, files);
+      columns.callerScopeSite[scopeNumber] = siteNumber++;
+      columns.callerScopeSyntax[scopeNumber] = syntax;
+      columns.callerScopeEnclosing[scopeNumber] = enclosing;
+    }
+    for (let position = 0; position < callers.length; position += 1) {
+      const call = callers[position]!;
+      const target = nodeIndexById.get(call.to);
+      if (target === undefined) throw new UnpersistableGraphError("A caller scope calls a missing node.");
+      encodeSite({ file: call.origin.file, range: call.range }, siteNumber, columns, files);
+      columns.callerCallSite[position] = siteNumber++;
+      columns.callerCallScope[position] = scopes.get(call.origin)!;
+      columns.callerCallTo[position] = target;
+    }
   }
   const callablePairs = alternatives?.map(({ representative, alternate }): CallablePair => {
     const left = nodeIndexById.get(representative);
@@ -1066,6 +1123,35 @@ function materializeGraph(
   }
 
   const graph: SymbolGraph = { nodes, edges };
+  if (counts.callerCalls) {
+    const scopes: CallerContextOrigin[] = [];
+    for (let position = 0; position < counts.callerScopes; position += 1) {
+      const location = decodeSite(columns.callerScopeSite[position]!, columns, files);
+      const code = columns.callerScopeSyntax[position]!;
+      const enclosing = columns.callerScopeEnclosing[position]!;
+      if (!code && enclosing === ABSENT) {
+        scopes.push({ kind: "module", ...location });
+        continue;
+      }
+      const syntax = CALLER_CONTEXT_SYNTAX[code - 1];
+      const enclosingId = ids[enclosing];
+      if (!syntax || (enclosing !== ABSENT && !enclosingId)) {
+        throw new SidecarRejection("a caller scope has unknown syntax or refers to a missing enclosing node");
+      }
+      scopes.push({ kind: "anonymous", ...location, syntax, ...(enclosingId ? { enclosingId } : {}) });
+    }
+    const callerContextCalls: CallerContextCall[] = [];
+    for (let position = 0; position < counts.callerCalls; position += 1) {
+      const origin = scopes[columns.callerCallScope[position]!];
+      const to = ids[columns.callerCallTo[position]!];
+      const { file, range } = decodeSite(columns.callerCallSite[position]!, columns, files);
+      if (!origin || !to || file !== origin.file) {
+        throw new SidecarRejection("a caller scope call refers to a missing scope or target, or a different file");
+      }
+      callerContextCalls.push({ origin, to, range });
+    }
+    graph.callerContextCalls = callerContextCalls;
+  }
   if (counts.aliases) {
     const aliases = new Map<string, string>();
     for (let position = 0; position < counts.aliases; position += 1) {

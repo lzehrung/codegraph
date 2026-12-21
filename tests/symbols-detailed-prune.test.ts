@@ -34,6 +34,35 @@ describe("Symbols-detailed pruning flags", () => {
     expect(usesCount).toBeLessThanOrEqual(cap);
   });
 
+  it("keeps source caller contexts outside the symbol edge budget", async () => {
+    const root = await fs.mkdtemp(path.join(os.tmpdir(), "codegraph-context-edge-budget-"));
+    const file = path.join(root, "calls.ts");
+    const contextLines = ["hit();", "[0].map(() => hit());"];
+    const namedLines = ["export function a() { hit(); }", "export function b() { a(); }", ""];
+    const build = async (moduleLines: string[]) => {
+      await createFile(file, ["export function hit() {}", ...moduleLines, ...namedLines].join("\n"));
+      const index = await buildProjectIndex(root, { cache: "off" });
+      return await buildSymbolGraphDetailed(index, { maxEdges: 1 });
+    };
+    try {
+      const withContexts = await build(contextLines);
+      const withoutContexts = await build(contextLines.map((line) => " ".repeat(line.length)));
+
+      expect(withContexts.edges).toEqual(withoutContexts.edges);
+      expect(withContexts.edges).toMatchObject([{ label: "calls", site: { range: { start: { line: 4 } } } }]);
+      expect(withContexts.truncated).toBe(true);
+      expect(withContexts.limits).toEqual({ edges: 1 });
+      expect(withContexts.omittedCounts).toEqual(withoutContexts.omittedCounts);
+      expect(withContexts.callerContextCalls?.map(({ origin, range }) => [origin.kind, range.start.line])).toEqual([
+        ["module", 2],
+        ["anonymous", 3],
+      ]);
+      expect(withoutContexts.callerContextCalls).toBeUndefined();
+    } finally {
+      await fs.rm(root, { recursive: true, force: true });
+    }
+  });
+
   it("membersOnly omits direct alias uses edges", async () => {
     const root = path.resolve(process.cwd(), "tests", "samples", "javascript");
     const index = await buildProjectIndex(root);

@@ -217,6 +217,7 @@ type CodegraphMcpHandlerDefinitions = {
     depth?: number | undefined;
     limit?: number | undefined;
     includeHeuristic?: boolean | undefined;
+    includeCallerContexts?: boolean | undefined;
   }) => Promise<CallHierarchyResponse>;
   type_hierarchy: (request: {
     direction: "supertypes" | "subtypes";
@@ -242,6 +243,7 @@ type CodegraphMcpHandlerDefinitions = {
     depth?: number | undefined;
     limit?: number | undefined;
     includeHeuristic?: boolean | undefined;
+    includeCallerContexts?: boolean | undefined;
   }) => Promise<CallHierarchyResponse>;
   callees: (request: {
     handle: string;
@@ -917,6 +919,7 @@ function createCodegraphMcpHandlersForSession(
     depth?: number | undefined;
     limit?: number | undefined;
     includeHeuristic?: boolean | undefined;
+    includeCallerContexts?: boolean | undefined;
   }): Promise<CallHierarchyResponse> => {
     const findCalls = request.direction === "callers" ? findCallersWithSession : findCalleesWithSession;
     return await findCalls(session, {
@@ -925,6 +928,7 @@ function createCodegraphMcpHandlersForSession(
       ...(request.depth !== undefined ? { depth: request.depth } : {}),
       limit: boundedLimit(request.limit, DEFAULT_CALL_HIERARCHY_LIMIT, MAX_CALL_HIERARCHY_LIMIT),
       ...(request.includeHeuristic !== undefined ? { includeHeuristic: request.includeHeuristic } : {}),
+      ...(request.includeCallerContexts !== undefined ? { includeCallerContexts: request.includeCallerContexts } : {}),
     });
   };
   const typeHierarchy = async (request: {

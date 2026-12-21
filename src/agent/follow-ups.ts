@@ -36,7 +36,11 @@ export function formatAgentFollowUpAsCli(followUp: AgentFollowUp): string {
     case "calls": {
       const handle = stringArgument(args, "handle");
       const direction = args.direction === "callees" ? "callees" : "callers";
-      return appendJson(`codegraph ${direction}${handle === undefined ? "" : ` ${quoteShellArg(handle)}`}`, args);
+      const option = direction === "callers" && args.includeCallerContexts === false ? " --no-caller-contexts" : "";
+      return appendJson(
+        `codegraph ${direction}${handle === undefined ? "" : ` ${quoteShellArg(handle)}`}${option}`,
+        args,
+      );
     }
     case "type_hierarchy": {
       const handle = stringArgument(args, "handle");

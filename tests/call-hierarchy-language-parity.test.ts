@@ -1,6 +1,7 @@
 import fs from "node:fs/promises";
 import path from "node:path";
 import { afterAll, describe, expect, it } from "vitest";
+import { createAgentSession, findCallersWithSession } from "../src/agent.js";
 import { buildSymbolGraphDetailed } from "../src/graphs/symbol-graph-detailed.js";
 import { findCallHierarchy } from "../src/indexer/call-hierarchy.js";
 import { buildProjectIndex } from "../src/indexer/build-index.js";
@@ -191,6 +192,316 @@ nativeDescribe("call hierarchy language parity", () => {
       if (result.status !== "ok") continue;
       const relation = result.entries.find((entry) => entry.symbolId === callee!.id);
       expect(relation, `${expected.caller} must not resolve an over-arity ${expected.callee}`).toBeUndefined();
+    }
+  });
+});
+
+type ContextCase = {
+  language: string;
+  file: string;
+  target: string;
+  otherFiles?: Record<string, string>;
+  source: string[];
+  moduleSites: number[];
+  anonymous: Array<{ syntax: string; scopeLine: number; sites: number[] }>;
+  named: number[];
+  enclosing?: string;
+};
+
+const contextCases: ContextCase[] = [
+  ...["ts", "js"].map((ext) => ({
+    language: ext === "ts" ? "TypeScript" : "JavaScript",
+    file: `calls.${ext}`,
+    target: `target.${ext}::hit`,
+    otherFiles: {
+      [`target.${ext}`]: "export function hit(x) { return x; }\n",
+      [`decoy.${ext}`]: "export function hit(x) { return x + 1; }\n",
+    },
+    source: [
+      'import { hit } from "./target";',
+      'import { hit as other } from "./decoy";',
+      "hit(0);",
+      "[1].map(() => {",
+      "  hit(1);",
+      "  [2].map(function () { hit(2); });",
+      "  other(3);",
+      "});",
+      "[1].map((hit = other) => hit(4));",
+      "function named() {",
+      "  hit(5);",
+      "  [1].map(() => hit(6));",
+      "}",
+      "[1].map(() => { { const hit = other; hit(7); } });",
+      "class Caller {",
+      "  value = hit(8);",
+      "  static { hit(9); other(10); }",
+      "}",
+    ],
+    moduleSites: [3, 16, 17],
+    anonymous: [
+      { syntax: "arrow", scopeLine: 4, sites: [5] },
+      { syntax: "function", scopeLine: 6, sites: [6] },
+    ],
+    named: [11, 12],
+  })),
+  {
+    language: "TypeScript with a syntax error",
+    file: "calls.ts",
+    target: "target.ts::hit",
+    otherFiles: {
+      "target.ts": "export function hit(x: number) { return x; }\n",
+      "decoy.ts": "export function hit(x: number) { return -x; }\n",
+    },
+    source: [
+      'import { hit } from "./target";',
+      'import { hit as other } from "./decoy";',
+      "hit(0);",
+      "const broken = (;",
+      "[1].map(() => { hit(1); other(2); });",
+      "export function named() { hit(3); }",
+    ],
+    moduleSites: [3],
+    anonymous: [{ syntax: "arrow", scopeLine: 5, sites: [5] }],
+    named: [6],
+  },
+  {
+    language: "Python",
+    file: "calls.py",
+    target: "target.py::hit",
+    otherFiles: { "target.py": "def hit(x): return x\n", "decoy.py": "def hit(x): return -x\n" },
+    source: [
+      "from target import hit",
+      "from decoy import hit as other",
+      "hit(0)",
+      "value = (lambda: (hit(1), other(2)))",
+      "def named():",
+      "    return hit(3)",
+      "(lambda hit: hit(4))(other)",
+      "[hit(5) for hit in [other]]",
+      "class Caller:",
+      "    value = hit(6)",
+      "    more = [hit(i) for i in [7]]",
+      "    wrong = other(8)",
+    ],
+    moduleSites: [3, 10, 11],
+    anonymous: [{ syntax: "lambda", scopeLine: 4, sites: [4] }],
+    named: [6],
+  },
+  {
+    language: "Go",
+    file: "calls.go",
+    target: "target.go::Hit",
+    otherFiles: {
+      "go.mod": "module example.test/calls\n\ngo 1.23\n",
+      "target.go": "package calls\nfunc Hit(x int) int { return x }\n",
+      "decoy/target.go": "package decoy\nfunc Hit(x int) int { return -x }\n",
+    },
+    source: [
+      "package calls",
+      'import "example.test/calls/decoy"',
+      "var value = Hit(0)",
+      "var callback = func() int { return Hit(decoy.Hit(1)) }",
+      "func named() int { return Hit(2) }",
+      "var paramShadow = func(Hit func(int) int) int { return Hit(3) }",
+      "var localShadow = func() int { Hit := decoy.Hit; return Hit(4) }",
+    ],
+    moduleSites: [3],
+    anonymous: [{ syntax: "function", scopeLine: 4, sites: [4] }],
+    named: [5],
+  },
+  {
+    language: "Java",
+    file: "Caller.java",
+    target: "lib/Target.java::hit",
+    otherFiles: {
+      "lib/Target.java": "package lib; public class Target { public static int hit(int x) { return x; } }\n",
+      "lib/Decoy.java": "package lib; public class Decoy { public static int hit(int x) { return -x; } }\n",
+    },
+    source: [
+      "import java.util.function.IntSupplier; import lib.Target; import lib.Decoy;",
+      "class Caller {",
+      "  static int value = Target.hit(0);",
+      "  static IntSupplier good = () -> Target.hit(1);",
+      "  static IntSupplier wrongOwner = () -> Decoy.hit(1);",
+      "  static IntSupplier wrongArity = () -> Target.hit(1, 2);",
+      "  static int named() { return Target.hit(2); }",
+      "}",
+    ],
+    moduleSites: [3],
+    anonymous: [{ syntax: "lambda", scopeLine: 4, sites: [4] }],
+    named: [7],
+    enclosing: "symbol:Caller.java:Caller:2:7",
+  },
+  {
+    language: "Ruby",
+    file: "calls.rb",
+    target: "calls.rb::hit",
+    otherFiles: { "decoy.rb": "class Decoy\n  def self.hit(x); -x; end\nend\n" },
+    source: [
+      "require_relative 'decoy'",
+      "def hit(x); x; end",
+      "hit(0)",
+      "[1].each { hit(1); Decoy.hit(2) }",
+      "Decoy.instance_eval { hit(9); Decoy.hit(10) }",
+      "callback = -> { hit(3) }",
+      "def named; hit(4); end",
+    ],
+    moduleSites: [3],
+    anonymous: [
+      { syntax: "block", scopeLine: 4, sites: [4] },
+      { syntax: "lambda", scopeLine: 6, sites: [6] },
+    ],
+    named: [7],
+  },
+  {
+    language: "PHP",
+    file: "calls.php",
+    target: "calls.php::hit",
+    source: [
+      "<?php",
+      "function hit(int $x): int { return $x; }",
+      "$value = hit(0);",
+      "$one = fn() => hit(1);",
+      "$two = function () { return hit(2); };",
+      "function named(): int { return hit(3); }",
+    ],
+    moduleSites: [3],
+    anonymous: [
+      { syntax: "arrow", scopeLine: 4, sites: [4] },
+      { syntax: "function", scopeLine: 5, sites: [5] },
+    ],
+    named: [6],
+  },
+  {
+    language: "C#",
+    file: "Calls.cs",
+    target: "symbol:Calls.cs:hit:2:14",
+    source: [
+      "class Calls {",
+      "  static int hit(int x) { return x; }",
+      "  static int value = hit(0);",
+      "  static System.Func<int> callback = () => hit(1);",
+      "  static System.Func<int> anonymous = delegate() { return hit(2); };",
+      "  static System.Func<System.Func<int, int>, int> shadow = hit => hit(3);",
+      "  static System.Func<System.Func<int, int>, int> other = delegate(System.Func<int, int> hit) { return hit(4); };",
+      "  static int named() { return hit(5); }",
+      "}",
+    ],
+    moduleSites: [3],
+    anonymous: [
+      { syntax: "lambda", scopeLine: 4, sites: [4] },
+      { syntax: "function", scopeLine: 5, sites: [5] },
+    ],
+    named: [8],
+  },
+  {
+    language: "Rust",
+    file: "calls.rs",
+    target: "symbol:calls.rs:hit:1:10",
+    source: [
+      "const fn hit(x: i32) -> i32 { x }",
+      "const VALUE: i32 = hit(0);",
+      "const CALLBACK: fn() -> i32 = || hit(1);",
+      "const SHADOW: fn(fn(i32) -> i32) -> i32 = |hit| hit(2);",
+      "fn named() -> i32 { hit(3) }",
+    ],
+    moduleSites: [2],
+    anonymous: [{ syntax: "closure", scopeLine: 3, sites: [3] }],
+    named: [5],
+  },
+  {
+    language: "Swift",
+    file: "Calls.swift",
+    target: "symbol:Calls.swift:hit:1:6",
+    source: [
+      "func hit(_ x: Int) -> Int { x }",
+      "let value = hit(0)",
+      "let callback = { hit(1) }",
+      "let shadow = { (hit: (Int) -> Int) in hit(2) }",
+      "func named() -> Int { return hit(3) }",
+    ],
+    moduleSites: [2],
+    anonymous: [{ syntax: "lambda", scopeLine: 3, sites: [3] }],
+    named: [5],
+  },
+  {
+    language: "Zig",
+    file: "calls.zig",
+    target: "calls.zig::hit",
+    source: [
+      "fn hit() i32 { return 1; }",
+      "const value = hit();",
+      'test "caller block" { _ = hit(); }',
+      "fn named() i32 { return hit(); }",
+    ],
+    moduleSites: [2],
+    anonymous: [{ syntax: "block", scopeLine: 3, sites: [3] }],
+    named: [4],
+  },
+];
+
+nativeDescribe("direct caller contexts", () => {
+  it("omits unowned calls whose enclosing syntax is under parser recovery", async () => {
+    const root = await mkTmpDir("cg-caller-context-recovery-");
+    roots.push(root);
+    await fs.writeFile(path.join(root, "Lib.swift"), "func helper() -> Int { 1 }\n");
+    await fs.writeFile(
+      path.join(root, "Calls.swift"),
+      ["let good = helper()", "func broken( { helper()", "let shadow = { (helper: () -> Int) in helper() }", ""].join(
+        "\n",
+      ),
+    );
+    const session = createAgentSession({ root, buildOptions: { cache: "off" }, freshness: { policy: "manual" } });
+    const response = await findCallersWithSession(session, { root, handle: "Lib.swift::helper" });
+    expect(
+      response.callerContexts?.map(({ kind, file, callsites }) => [
+        kind,
+        file,
+        callsites.map((site) => site.range.start.line),
+      ]),
+    ).toEqual([["module", "Calls.swift", [1]]]);
+  });
+
+  it.each(contextCases)("separates source origins from named callers in $language", async (fixture) => {
+    const root = await mkTmpDir("cg-caller-context-parity-");
+    roots.push(root);
+    const files = { ...fixture.otherFiles, [fixture.file]: fixture.source.join("\n") + "\n" };
+    for (const [file, text] of Object.entries(files)) {
+      const absolute = path.join(root, file);
+      await fs.mkdir(path.dirname(absolute), { recursive: true });
+      await fs.writeFile(absolute, text);
+    }
+    const session = createAgentSession({ root, buildOptions: { cache: "off" }, freshness: { policy: "manual" } });
+    const response = await findCallersWithSession(session, { root, handle: fixture.target, depth: 2 });
+    expect(
+      response.entries.map(({ symbol, callsites }) => [symbol.localName, callsites.map((s) => s.range.start.line)]),
+    ).toEqual([["named", fixture.named]]);
+    expect(
+      response.callerContexts?.map((entry) => [entry.kind, entry.file, entry.callsites.map((s) => s.range.start.line)]),
+    ).toEqual([
+      ["module", fixture.file, fixture.moduleSites],
+      ...fixture.anonymous.map(({ sites }) => ["anonymous", fixture.file, sites]),
+    ]);
+    expect(
+      response.callerContexts?.slice(1).map((entry) => ({
+        syntax: entry.kind === "anonymous" ? entry.syntax : undefined,
+        scopeLine: entry.range.start.line,
+        sites: entry.callsites.map((site) => site.range.start.line),
+      })),
+    ).toEqual(fixture.anonymous);
+    for (const entry of response.callerContexts ?? []) {
+      expect(entry.provenance).toEqual(response.entries[0]?.provenance);
+      expect(entry).not.toHaveProperty("handle");
+      expect(entry).not.toHaveProperty("symbol");
+      for (const site of entry.callsites) {
+        const line = fixture.source[site.range.start.line - 1]!;
+        expect(line.slice(site.range.start.column - 1, site.range.end.column - 1)).toBe(response.target.localName);
+      }
+    }
+    if (fixture.enclosing) {
+      const anonymous = response.callerContexts?.[1];
+      if (anonymous?.kind !== "anonymous" || !anonymous.enclosingHandle) throw new Error("Missing enclosing handle");
+      expect(anonymous.enclosingHandle).toBe(fixture.enclosing);
     }
   });
 });

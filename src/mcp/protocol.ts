@@ -329,8 +329,9 @@ export async function callMcpTool(
       return await handlers.refactor_plan(parseMcpToolInput(refactorPlanSchema, input, name), signal);
     case "calls":
       if (tool.dispatch.direction) {
+        const schema = tool.dispatch.direction === "callers" ? callerHierarchySchema : callHierarchySchema;
         return await handlers.calls(
-          { ...parseMcpToolInput(callHierarchySchema, input, name), direction: tool.dispatch.direction },
+          { ...parseMcpToolInput(schema, input, name), direction: tool.dispatch.direction },
           signal,
         );
       }
@@ -597,7 +598,8 @@ const callHierarchySchema = z
     includeHeuristic: z.boolean().optional(),
   })
   .strict();
-const callsSchema = callHierarchySchema
+const callerHierarchySchema = callHierarchySchema.extend({ includeCallerContexts: z.boolean().optional() }).strict();
+const callsSchema = callerHierarchySchema
   .extend({
     direction: z.enum(["callers", "callees"]),
   })

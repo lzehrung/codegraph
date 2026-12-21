@@ -91,7 +91,7 @@ import { foldPhpIdentifierCase } from "../util/identifiers.js";
 import { isQualifiedTypeSuffix } from "../util/member-access.js";
 import { isJvmLanguage } from "../util/syntax-tree.js";
 import { assembleBaseGraph, defNodeId, type SymbolGraph } from "./symbol-graph.js";
-import { collectDetailedDeclarations } from "./symbol-graph-detailed/ast.js";
+import { collectDetailedDeclarations, type CallerContextSyntaxRules } from "./symbol-graph-detailed/ast.js";
 import {
   emitClassInheritanceEdges,
   emitFunctionBodyEdges,
@@ -931,6 +931,7 @@ async function buildDetailedGraph(
     }
     assembly.replaceEdges(reconciledEdges);
   }
+  const callerContextCalls = assembly.takeCallerContextCalls();
   debug?.enterStage("implementations");
   emitMemberImplementationEdges({ nodes, edges }, recordEdge);
 
@@ -945,6 +946,7 @@ async function buildDetailedGraph(
   const graph: DetailedSymbolGraph = {
     nodes,
     edges,
+    ...(callerContextCalls ? { callerContextCalls } : {}),
     ...(configuredMaxEdges !== undefined
       ? {
           truncated: assembly.omittedEdges > 0,
@@ -1093,6 +1095,8 @@ async function runFileUnit(
   return unit.finish();
 }
 
+const COMMON_CALLER_CONTEXT_SYNTAX: CallerContextSyntaxRules = {};
+
 async function runFilePasses(inputs: FileUnitInputs, moduleEntry: ModuleIndex, unit: FileUnitWriter): Promise<void> {
   const { index, debug, loadParsedFile } = inputs;
   const file = moduleEntry.file;
@@ -1163,13 +1167,17 @@ async function runFilePasses(inputs: FileUnitInputs, moduleEntry: ModuleIndex, u
     }
   }
   debug?.lap("aliases");
-  const { functionNodes, classNodes, constStringOf } = collectDetailedDeclarations(
+  const specialized = SPECIALIZED_EDGE_PASSES[sup.id];
+  const callerContextRules = inputs.membersOnly ? undefined : (specialized ?? COMMON_CALLER_CONTEXT_SYNTAX);
+  const declarations = collectDetailedDeclarations(
     tree.rootNode,
     sup,
     src,
     moduleEntry.locals,
     scopeIndex.hasGeneratedMembers,
+    callerContextRules,
   );
+  const { functionNodes, classNodes, constStringOf } = declarations;
   if (sup.generatedMembers && scopeIndex.hasGeneratedMembers) {
     const latestGeneratedByContainerAndName = new Map<string, number>();
     const containerByNode = new Map<(typeof functionNodes)[number], number>();
@@ -1475,15 +1483,15 @@ async function runFilePasses(inputs: FileUnitInputs, moduleEntry: ModuleIndex, u
     parsedFiles: resolutionFiles,
   };
   if (classAttributeMembers) unit.setPythonMemberAccessResolver(edgePassContext.resolveMemberAccessTarget);
-  SPECIALIZED_EDGE_PASSES[sup.id]?.beforeModule?.(edgePassContext, tree.rootNode);
+  specialized?.beforeModule?.(edgePassContext, tree.rootNode);
   debug?.lap("beforeModule");
-  await emitFunctionBodyEdges(edgePassContext, functionNodes);
+  await emitFunctionBodyEdges(edgePassContext, declarations);
   debug?.lap("functionBodies");
   await emitMemberOwnershipEdges(edgePassContext, functionNodes, classNodes);
   debug?.lap("ownership");
   await emitClassInheritanceEdges(edgePassContext, classNodes);
   debug?.lap("inheritance");
-  await SPECIALIZED_EDGE_PASSES[sup.id]?.afterModule?.(edgePassContext, tree.rootNode);
+  await specialized?.afterModule?.(edgePassContext, tree.rootNode);
   debug?.lap("afterModule");
   if (classAttributeMembers)
     await resolvePythonInstanceReceivers(unit, edgePassContext.resolveMemberAccessTarget, tree);

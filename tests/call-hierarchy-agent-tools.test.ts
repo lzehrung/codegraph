@@ -25,6 +25,8 @@ beforeAll(async () => {
       "  return 2;",
       "}",
       "export function outer(): number { return middle(); }",
+      "leaf();",
+      "[0].map(() => leaf());",
     ].join("\n"),
   );
   const session = createAgentSession({ root, buildOptions: { cache: "off" }, freshness: { policy: "manual" } });
@@ -57,6 +59,21 @@ describe("call hierarchy agent tools", () => {
       ["middle", 1, 2],
     ]);
     expect(callers.entries[1]?.callsites.map((site) => site.file)).toEqual(["calls.ts", "calls.ts"]);
+    const { callerContexts, ...namedCallers } = callers;
+    expect(callerContexts?.map((entry) => [entry.kind, entry.callsites[0]?.range.start.line])).toEqual([
+      ["module", 10],
+      ["anonymous", 11],
+    ]);
+    const disabled = await tool_findCallers(
+      root,
+      { handle: leafHandle, includeCallerContexts: false },
+      { session: counted.session },
+    );
+    expect(disabled).toStrictEqual({
+      ...namedCallers,
+      limits: { symbols: 100, callsitesPerSymbol: 50 },
+      omittedCounts: { symbols: 0, callsites: 0, unresolvedSites: 0 },
+    });
     expect(callees.entries.map((entry) => [entry.symbol.name, entry.depth])).toEqual([
       ["middle", 1],
       ["inner", 2],
