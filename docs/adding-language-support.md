@@ -1,93 +1,97 @@
 # Adding language support
 
-Checklist for landing a new first-class source language without drifting from repo conventions.
+Follow this checklist in order when adding or changing a supported language. For semantic accuracy, parsing, and epoch rules, follow [AGENTS.md](../AGENTS.md) instead of repeating them here.
 
-## 1. Define the support surface first
+## 1. Define scope and grammar census
 
-- Decide whether the language is source-language parity or graph-first only.
-- List the exact syntax and resolution forms you will claim in `docs/language-parity.md` and `docs/scenario-catalog.md`.
-- If any limitation is intentional, document it before implementation and cover it with an explicit regression test.
+- Choose full source-language support or graph-only support.
+- Check how the Tree-sitter grammar parses target syntax forms (ERROR and MISSING census) before writing rules. Run `npm run census:edge-corpus` for existing edge corpora.
+- List claimed syntax forms and intentional limits in `docs/language-parity.md` and `docs/scenario-catalog.md`.
 
-## 2. Wire registration and discovery
+## 2. Add fixtures and edge corpus
 
-- Add the language definition in `src/languages/definitions/<language>.ts`.
-- Register it from `src/languages/all.ts`.
-- Export support from `src/languages.ts` when the public support surface expects it.
-- Confirm `src/bootstrap/tree-sitter-languages.ts` derives the intended chunking config for the new language.
-- Add the file extension to discovery patterns in `src/util/project-files.ts` (`DEFAULT_PROJECT_PATTERNS`) and any language-specific resolution helpers under `src/util/`.
-- Update CLI help in `src/cli.ts` when a command accepts a language override and cannot derive it from the registered chunking configs.
+- Add edge-corpus scenarios under `tests/edge-corpus/<language>/` first, including the rare forms you will not support (markers in [tests/edge-corpus/README.md](../tests/edge-corpus/README.md)).
+- Add realistic sample files under `tests/samples/<language>/`.
+- Add or extend `tests/languages/<language>.test.ts` with inclusion and exclusion cases (including a same-named decoy).
+- For syntax permutations, extend `tests/import-binding-regressions.test.ts` or `tests/resolution.test.ts`.
+- Update `tests/project-file-discovery.test.ts` if file discovery patterns change.
 
-## 3. Wire the native runtime path
+## 3. Wire registration and native grammar
 
-- Add the native grammar dependency in `packages/codegraph-native/Cargo.toml`.
-- Register the native language id in `packages/codegraph-native/src/languages.rs` (the registry); `packages/codegraph-native/src/lib.rs` only delegates. Add smoke coverage alongside that registration.
-- Rebuild the native addon before trusting any native parity failures.
-- Use native captures for source-language imports. Add statement-text parsing only to interpret a proven native capture or to support graph-only document and stylesheet formats; do not add regex recovery for missing or failed native queries.
+- Add the grammar dependency in `packages/codegraph-native/Cargo.toml` and update `packages/codegraph-native/Cargo.lock`.
+- Register the language ID in `packages/codegraph-native/src/languages.rs` (`lib.rs` only delegates) and add a smoke test.
+- Add `src/languages/definitions/<language>.ts` and register it in `src/languages/all.ts`.
+- Export support from `src/languages.ts` when needed on the public surface.
+- Add file extensions to `DEFAULT_PROJECT_PATTERNS` in `src/util/project-files.ts`.
+- Confirm `src/bootstrap/tree-sitter-languages.ts` derives the chunking config.
+- Update CLI help in `src/cli/help.ts`, `src/cli/chunk.ts`, or `src/cli/options.ts` only if a language override cannot derive from registered configs.
+- Rebuild the native addon and project before running parity tests:
 
-## 4. Implement the language definition cleanly
+```bash
+npm run build:native
+npm run build
+```
 
-- Define chunk blocks, split points, comments, and node-type hints in the language definition.
-- Add import, export, local, and import-binding queries that match the real grammar node names. Import-bearing queries use the shared capture vocabulary in `src/languages/graph-captures.ts`: required `@stmt` plus path-bearing `@from`, with optional `@alias`, `@wild`, `@iname`, `@def`, `@ns`, and `@type_kw`. An unknown capture name is a typecheck error. Probe the pinned grammar for the node shapes you match; a query that compiles and matches nothing yields an empty graph rather than an error.
-- Implement `classifyDefinition`, `isDeclarationName`, and scope helpers so symbol indexing and navigation stay consistent with other source languages. Reuse the shared hook bodies in `src/languages/definitions/shared.ts`, `js-family.ts`, and `c-family.ts` before writing new ones.
-- Cross-language capability data belongs in the table keyed by language id that sits with its subsystem, not in a `LanguageDefinition` field and not in an inlined branch. Reserve `LanguageDefinition` for hooks that need real per-language code.
-- Current subsystem tables include `src/util/trivia-tables.ts`, `src/util/member-access-tables.ts`, `src/util/dynamic-import-tables.ts`, `src/indexer/scope-nodes.ts`, `src/indexer/declaration-visibility.ts`, `src/indexer/import-resolution-tables.ts`, `src/indexer/imports/import-binding-tables.ts`, `src/languages/callable-arity.ts`, and `src/document-links/html-forms.ts`. Add a reasoned omission row when the subsystem requires complete language coverage.
-- Set `membersAreImplicitlyInScope: true` only when the language runtime resolves a bare member name inside a type body. It defaults to false, so a language whose members need a receiver requires no entry.
-- When changing a function-valued language behavior hook, add a uniquely named `.txt` record with a one-line reason under `src/indexer/build-cache/epochs/language/`. Changes to scope construction, resolution, classification, export visibility, or other cached facts also add a record under `epochs/core/`. Never edit or reuse an existing entry; `npm run build` generates equality tokens from the sorted filename sets, so bundled CLI and library builds share cache identities without reading hook source text or entry files at runtime.
-- Prefer shared pipeline hooks over language-specific branches. Add a language-specific branch only when the grammar shape actually requires it, and say which grammar limitation forces it.
-- After parsing, pass `ParsedFileContext.sup` or its language id to consumers. Do not infer the language again from the extension: `.h` files can be C or C++, and custom extension mappings must remain effective.
+## 4. Write queries
 
-## 5. Implement import binding and resolution
+- Add `imports`, `exports`, `locals`, and `importBindings` Tree-sitter queries in the language definition, matching real grammar node names.
+- Use the capture vocabulary in `src/languages/graph-captures.ts` (`@stmt` and `@from` required; optional `@alias`, `@wild`, `@iname`, `@def`, `@ns`, `@type_kw`).
+- Reuse helpers in `src/languages/definitions/shared.ts`, `js-family.ts`, and `c-family.ts` before adding new code.
+- Keep cross-language data in subsystem tables, not inline language-ID checks:
+  - `src/util/trivia-tables.ts`
+  - `src/util/member-access-tables.ts`
+  - `src/util/dynamic-import-tables.ts`
+  - `src/indexer/scope-nodes.ts`
+  - `src/indexer/declaration-visibility.ts`
+  - `src/indexer/import-resolution-tables.ts`
+  - `src/indexer/imports/import-binding-tables.ts`
+  - `src/languages/callable-arity.ts`
+  - `src/document-links/html-forms.ts`
+- Set `membersAreImplicitlyInScope: true` only when bare member names resolve inside a type body.
+- Pass `ParsedFileContext.sup` or its language ID after parsing; do not re-infer language from the file extension (`.h` can be C or C++).
 
-- Add statement-level parsing helpers in `src/languages/import-statement-parsers.ts` when the query captures a whole statement instead of normalized binding captures.
-- Extend the relevant `src/indexer/` module behind the `src/indexer.ts` facade so import bindings normalize into the shared `ImportBinding` model.
-- Extend `src/graphs.ts` only where graph and specifier extraction need language-specific recovery.
-- Extend `src/util.ts` for language-specific module resolution, package metadata parsing, and caches.
-- Keep dynamic or ambiguous cases conservative. Prefer `external` or `not_found` over false-positive navigation.
-- Put bare-name lookup rules (which declaration a name at a use refers to) in a `NameLookupPolicy` in `src/indexer/name-lookup-policies/`, registered by language id. The shared skeleton in `src/indexer/name-resolution.ts` runs the hooks in a fixed order for go-to-definition, references, and the detailed graph. Do not add a lookup rule to one consumer: the graph and navigation must answer the same way, and `tests/graph-navigation-parity.test.ts` checks that they do.
-- Put member lookup rules (hierarchy walk, use kind, call edges, reference collection) in a `MemberLookupPolicy` in `src/indexer/member-lookup-policies/`, registered by language id. A policy imports no navigation module and receives the helpers it needs through `MemberLookupDeps`.
-- When a runtime loader call can be statically mapped through the existing source module resolver, add a bounded adapter and path-fold profile in `src/util/dynamic-import-tables.ts`. The shared runner in `src/util/specifiers.ts` executes the registered adapter. The adapter must avoid executing source, mask comments and strings, mark candidates as heuristic, and ignore computed values it cannot prove. Do not route reflection or runtime plugin APIs through this path unless they have a proven source-file mapping.
-- If the language allows more than one package or namespace surface in a single file, model the symbol index per package/namespace entry instead of assuming one file maps to one package.
-- Store each externally visible name in `ExportEntry.exportedAs` and the declaration's short name in `target.localName`. Represent visible aliases as separate entries. Do not add a second lookup-name field that every consumer must interpret.
+## 5. Wire policies, hooks, and resolution
 
-### Sort vs expand
+- Add `classifyDefinition`, `isDeclarationName`, and scope helpers in the language definition.
+- Add statement parsers in `src/languages/import-statement-parsers.ts` only when a query captures whole statements.
+- Put bare-name lookup rules in `src/indexer/name-lookup-policies/` (called by shared `src/indexer/name-resolution.ts`).
+- Put member lookup rules in `src/indexer/member-lookup-policies/` (using `MemberLookupDeps`, no navigation imports).
+- Normalize import bindings into `ImportBinding` behind `src/indexer.ts`. Store external names in `ExportEntry.exportedAs` and short names in `target.localName`.
+- Extend `src/graphs.ts` or `src/util.ts` only where resolution needs it. For wildcard imports, expand to multiple edges; for single-target picks, sort deterministically.
+- For statically provable dynamic loaders, add an adapter in `src/util/dynamic-import-tables.ts` (run by `src/util/specifiers.ts`).
+- If a language allows multiple packages or namespaces per file, index per package or namespace entry.
+- Add cache epoch records under `src/indexer/build-cache/epochs/core/` and, for behavior-hook changes, `epochs/language/`. See [AGENTS.md](../AGENTS.md#path-cache-and-review-safety).
 
-- If a resolver is choosing among multiple candidate files for a named symbol, deterministic sorting is usually enough.
-- If a resolver is handling a package-wide or wildcard import that semantically depends on multiple files, expand it to multiple graph edges instead of picking the first candidate.
-- When you keep a single-target fallback, add stable ordering before any `candidates[0]` or equivalent first-match pick.
-- When you expand to multiple graph edges, add fixtures that prove the behavior across more than one file in the imported package.
+## 6. Run shared semantic and native tests
 
-## 6. Add fixture coverage in layers
+Add coverage in:
 
-- Add or extend `tests/languages/<language>.test.ts`.
-- Add realistic fixtures under `tests/samples/<language>/`.
-- Cover syntax permutations in focused tests such as `tests/import-binding-regressions.test.ts` or `tests/resolution.test.ts` when shared suites would hide the exact regression.
-- For a dynamic import adapter, cover enabled and disabled graph builds, direct and aliased forms, comments and strings, computed values, heuristic provenance, and any embedded script format that reuses the adapter.
-- Update `tests/project-file-discovery.test.ts` if project-file discovery changes.
+- `tests/goto.test.ts`
+- `tests/references.test.ts`
+- `tests/native-semantic-parity.test.ts`
+- `tests/native-parser-ownership.test.ts`
+- `tests/graph-navigation-parity.test.ts` (verifies navigation and detailed graph agree)
 
-## 7. Update shared semantic and native suites
+Verify `sourceTooLarge` skips, `queryFailure` reports, missing-addon errors, and cold vs warm cache parity. Run:
 
-- Add shared go-to-definition coverage in `tests/goto.test.ts`.
-- Add shared references coverage in `tests/references.test.ts`.
-- Add native semantic coverage in `tests/native-semantic-parity.test.ts`.
-- Add native parser ownership coverage in `tests/native-parser-ownership.test.ts` when the language uses the native runtime.
-- Cover missing-addon errors, `sourceTooLarge` skips, and `queryFailure` reports where the new language changes those paths. Graph-only formats need their own dependency-edge tests.
-- Use one fixture to check that extraction, `goToDefinition`, `findReferences`, and `buildSymbolGraphDetailed` agree on symbol identity. Include a same-spelled declaration that must not match, plus cold and persisted-cache results when derived data changes.
-- Check the native grammar's actual child fields and tokens before writing a language rule. Named-child walks omit operators; a valid parse can still classify a declaration as a different construct.
-- For a shared type declared across files, include every enclosing type's generic arity in its owner identity. Check access modifiers on both members and enclosing declarations before cross-file navigation or graph edges; keep legal same-file uses. Test a same-named owner that must stay separate.
+```bash
+npx vitest run tests/languages/<language>.test.ts
+npx vitest run tests/goto.test.ts tests/references.test.ts tests/native-semantic-parity.test.ts tests/native-parser-ownership.test.ts tests/graph-navigation-parity.test.ts
+npm run graph:snapshot
+npm run answers:snapshot
+```
 
-## 8. Update public docs in the same change
+The maintainer merge runs `npm run check:pr` on the final head; see [CONTRIBUTING.md](../CONTRIBUTING.md#local-checks-and-ci).
 
-- Update `docs/language-parity.md`.
-- Update `docs/scenario-catalog.md`.
-- Update `README.md` when supported-language lists or capability summaries changed.
-- Update `codegraph-skill/codegraph/SKILL.md` when the repo's agent-facing capability surface changed.
+Review every diff in `tests/snapshots/graph-edges/` and `tests/snapshots/answers/`. Classify answer changes against base and head before committing.
 
-## 9. Verify the real support claim
+## 7. Update documentation
 
-- Run the focused language suite.
-- Run the shared semantic suites.
-- Run the native parity and native-only ownership suites if the language uses the native runtime.
-- Run `npm run graph:snapshot` and review the `tests/snapshots/graph-edges` diff; every added, removed, or changed edge must be intended.
-- Run `npm run answers:snapshot` and classify every `tests/snapshots/answers` change against base/head evidence; verify with `npm run answers:snapshot:check`. Check goto targets and metadata, references and returned order, and coverage reasons as well as edges.
-- Run `npm run build` after grammar and runtime changes.
-- Do not claim support until the docs, fixtures, and verification output all agree.
+Update in the same change:
+
+- `docs/language-parity.md`
+- `docs/scenario-catalog.md`
+- `README.md` (supported language lists)
+- `codegraph-skill/codegraph/SKILL.md` (if agent-facing capabilities changed)
+
+Do not claim support until docs, fixtures, and checks agree.
