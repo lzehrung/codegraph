@@ -9,6 +9,37 @@ GitHub Releases remain the certified publish record. This file summarizes every 
 
 ## [Unreleased]
 
+## [3.10.0] - 2026-12-21
+
+### Added
+
+- `callers`, MCP `calls`, and `findCallers` now report proven direct calls from module scope and anonymous callbacks outside named callers. These source contexts have separate limits and leave the named caller list unchanged. Use `--no-caller-contexts` in the CLI or `includeCallerContexts: false` in MCP and the library to omit them.
+- Each changed symbol in impact output (`analyzeImpactFromDiff`, `analyzeImpactStreaming`, `codegraph impact --json`, and MCP `impact`) now has `functionScoped: true` when it is a local or a parameter of a function, lambda, or comprehension. A caller can skip those symbols when it looks up references. Module-level declarations and type members do not carry the field.
+- Preview updates to installed MCP entries and bundled skills with `codegraph install --refresh`; pass `--yes` to apply them without overwriting custom settings. This includes migrating older Cursor roots and OpenCode server entries, and `codegraph doctor` now points out integrations that can be refreshed.
+- `codegraph doctor` and `codegraph status` report the installed version and suggest how to install a newer 3.x release. `codegraph doctor` also reports when the project's registered MCP owner or server uses a different version.
+
+### Fixed
+
+- Calls through closure parameters no longer count as calls to same-named functions or methods in Rust, Swift, C#, JavaScript, TypeScript, and TSX. Navigation resolves the call to the parameter, references to the outer declaration exclude it, and rename previews keep the two bindings separate.
+- Resolve member calls on Go, TypeScript, and TSX locals from a resolved function or method's explicit return type. Go also uses the matching position of a written result list.
+- Group Go functions and methods declared under exact opposite build tags for references, rename previews, and callers. Duplicate declarations without a proven pair now keep reference coverage partial and rename previews unsafe.
+- Library impact analysis (`analyzeImpactFromDiff`, `analyzeImpactStreaming`, and the session and agent wrappers) now runs `git diff` in its `projectRoot` argument when the `git` provider has no `cwd`. Before, it ran in the working directory of the process. A caller that started in another repository got the diff of that repository and an empty impact.
+- A call through a JavaScript, TypeScript, or TSX `catch` parameter or `for-in` or `for-of` variable (a loop body without braces too) no longer counts as a call of a same-named import or function. Navigation resolves the call to the variable, references and rename previews of the import leave the block out, and calls outside it still reach the import. A Rust local or parameter that a macro invocation in its scope spells as `name =` or as a `{name}` format capture now keeps `findReferences` partial and its rename preview unsafe, because the macro is not expanded. No reference is added or dropped. A capture inside the initializer of a `let` names the binding that the `let` shadows, and a function, type, constant, or static of that spelling stays complete.
+- Resolve same-project Python imports from `src` when the root `pyproject.toml` explicitly selects the package, including Flask-style layouts. Nested projects and unsupported layouts do not supply a target, and a competing import keeps references partial and rename unsafe.
+- The `markdownLinks` result of impact and review reports now keeps the case of directory names on Windows and macOS. Before, it printed `docs/Guide.md` for `Docs/Guide.md`, because it read the lowercased index keys, so its paths did not match the changed files or the result of `codegraph links`.
+- The TypeScript and TSX call graph now finds methods inherited from generic base classes. Calls through a concrete receiver target its function-valued field when the field names the same function in its `typeof` annotation and initializer, rather than the interface method.
+
+### Documentation
+
+- The OpenCode section of `docs/mcp.md` now states that `codegraph install --target opencode` writes the `mcp.servers` entry and that `codegraph install --print-config opencode` prints it.
+- The MCP server, agent workflow and how-it-works guides are shorter and written for users: setup and common tasks come first, Codegraph-specific terms are explained or replaced, and contributor-only cache details moved to a "Contributor notes" section of the caching guide. The MCP guide no longer suggests `explore` as a first step, the agent workflow guide no longer describes a nonexistent `native` wrapper option, and the library guide states that `mcpToolConcurrency` is shared by all sessions of one server.
+
+### Internal
+
+- The maintainer heavy lock retries a holder or queue record read, and a stale-record rename, that fails with a brief Windows sharing violation (EPERM, EBUSY, EACCES), instead of failing the waiting job.
+- Reuse baseline snapshots and answer ledger queries across reviews with different heads. Rebuild evidence when its inputs change or its cache entry is incomplete.
+- The affected-test selector (`npm run test:affected`) now also selects the top-level suites named for a language (`tests/<language>-*.test.ts`) when a source file of that language changes, and for every language when a shared scope file changes. These suites reach language code only through the public entry point, so import scanning missed them.
+
 ## [3.9.0] - 2026-12-20
 
 ### Changed
@@ -1274,7 +1305,8 @@ GitHub Releases remain the certified publish record. This file summarizes every 
 
 See the [GitHub Releases](https://github.com/lzehrung/codegraph/releases) page for certified package versions, native package counterparts, checksums, and standalone preview assets.
 
-[Unreleased]: https://github.com/lzehrung/codegraph/compare/v3.9.0...HEAD
+[Unreleased]: https://github.com/lzehrung/codegraph/compare/v3.10.0...HEAD
+[3.10.0]: https://github.com/lzehrung/codegraph/releases/tag/v3.10.0
 [3.9.0]: https://github.com/lzehrung/codegraph/releases/tag/v3.9.0
 [3.8.0]: https://github.com/lzehrung/codegraph/releases/tag/v3.8.0
 [3.7.0]: https://github.com/lzehrung/codegraph/releases/tag/v3.7.0
