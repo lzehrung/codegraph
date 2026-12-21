@@ -60,6 +60,14 @@ See the generated [fixture test matrix](./benchmarks/fixture-snapshot.md) for pe
 - For exported JavaScript-family definitions, files containing `import`, `require`, or `export` tokens are also candidates because an unparsed import or re-export may use another name. Tree-based go-to-definition still throws for other native parse failures and files over the native byte limit.
 - After a stat change, a query checks the source once: unchanged content retains the recorded failure, while changed content requires a rebuild. Rebuilding after a size or mtime change recomputes the failure; use `--cache-strict` to detect same-size edits whose mtime was restored. The limits are unchanged.
 
+### Receivers from written return types
+
+- Go, TypeScript, and TSX: `goToDefinition`, `findReferences`, and `buildSymbolGraphDetailed` can use a callee's written return type to find a member call on a local. The callee must resolve at its call site. The return type must name one type in the callee's own scope, and an interface only supplies members declared by that interface or its bases.
+- Go uses the matching position of a written result list when the assignment has the same number of slots. This includes `:=` and `var` declarations, and `=` when the written result agrees with the local's written type or comes from the same proven call and slot. A different source does not prove a new type.
+- When Go groups two build-tagged callees, both written results must name the same type or two variants of a proven type pair. Different results leave the receiver unresolved and its references partial.
+- TypeScript and TSX use a return annotation on a function, a method, or an arrow bound directly to a `const`. Inferred results, generic results and type parameters, unions and intersections, indirect function values, and calls on unproven receivers do not prove a type. A call used directly as a receiver, such as `New().Use()`, is not covered.
+- Java, C#, Kotlin, Rust, Swift, and C++ do not yet use a callee's written result type to prove these receivers.
+
 ### Chunking
 
 - `chunkFile()` and `codegraph chunk` partition the file: every byte belongs to exactly one chunk. They cut a chunk for each declaration the language's chunk query captures, with its `export`, decorators or attributes, and the comments that start their own line directly before it. A comment set apart by a blank line is not part of the declaration; consecutive comments outside every declaration form one `comment` chunk, and a comment or code that starts on the line where a chunk ends joins that chunk.

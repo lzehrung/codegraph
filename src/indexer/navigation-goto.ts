@@ -112,7 +112,11 @@ import { cppOutOfLineOwnerPath } from "./member-lookup-policies/cpp-receiver.js"
 import { goEmbeddedTypeNames } from "./member-lookup-policies/go-owner.js";
 import { pythonClassRefFromDef } from "./member-lookup-policies/python-owner.js";
 import { followSwiftAlias, swiftNestedType } from "./member-lookup-policies/swift-type-names.js";
-import type { ReceiverBinding, ReceiverMemberScope } from "../graphs/symbol-graph-detailed/receiver-types.js";
+import type {
+  CallResultEvidence,
+  ReceiverBinding,
+  ReceiverMemberScope,
+} from "../graphs/symbol-graph-detailed/receiver-types.js";
 import { getCallArgumentCount, memberLookupBinding, type CallableArity } from "../languages/callable-arity.js";
 import {
   csharpNamespaceAt,
@@ -1730,6 +1734,7 @@ type MemberAccessDefinitionParams = {
   sup: LanguageSupport;
   scopeIndex?: ScopeIndex;
   resolveLexicalBinding?: (expression: SyntaxNodeLike) => SymbolDef | null;
+  resolveDeclaredReturn?: (result: CallResultEvidence) => Promise<SymbolDef | null>;
   resolveJvmTypeName: JvmTypeNameResolver;
   loadParsedFile?: PythonParsedFileLoader;
   /** A preselected member-name restriction; null means the language has none. */
@@ -1761,6 +1766,7 @@ export async function resolveMemberAccessDefinition(
     sup,
     scopeIndex: ownedScopeIndex,
     resolveLexicalBinding,
+    resolveDeclaredReturn,
     resolveJvmTypeName,
     loadParsedFile,
     pythonReceiverResolutionCache,
@@ -1770,7 +1776,7 @@ export async function resolveMemberAccessDefinition(
     selectedMemberNamePattern === undefined ? sup.exportedNamePattern : selectedMemberNamePattern;
   const lookupPolicy = MEMBER_LOOKUP_POLICIES[sup.id];
   const access = MEMBER_ACCESS_ROWS[sup.id];
-  const syntax: ReceiverSyntaxContext = { policy: lookupPolicy, access };
+  const syntax: ReceiverSyntaxContext = { policy: lookupPolicy, access, skipDeclaredReturn: !resolveDeclaredReturn };
   const traversal = lookupPolicy?.receiverResolution?.access;
   const jvmLanguage = isJvmLanguage(sup.id);
   const ensureScopeIndex = (): ScopeIndex =>
@@ -2460,20 +2466,26 @@ export async function resolveMemberAccessDefinition(
           })
         : null;
     }
-    const receiver = await resolveReceiverDefinition(
-      index,
-      obj,
-      source,
-      sup,
-      syntax,
-      resolveExpression,
-      mod,
-      ensureScopeIndex,
-      receiverProof,
-      resolvedReceiver,
-      hiddenReceiverType,
-      tree,
-    );
+    let receiver: ResolvedReceiverDefinition | null;
+    if (receiverProof?.kind === "declared-return" && resolveDeclaredReturn) {
+      const def = await resolveDeclaredReturn(receiverProof.result);
+      receiver = def ? { def, memberScope: receiverProof.memberScope } : null;
+    } else {
+      receiver = await resolveReceiverDefinition(
+        index,
+        obj,
+        source,
+        sup,
+        syntax,
+        resolveExpression,
+        mod,
+        ensureScopeIndex,
+        receiverProof,
+        resolvedReceiver,
+        hiddenReceiverType,
+        tree,
+      );
+    }
 
     if (receiver) {
       const objDef = receiver.def;
@@ -6016,12 +6028,13 @@ function matchesReceiverMemberName(
 
 function findDirectLocalsWithinNode(
   locals: readonly SymbolDef[],
-  member: string,
+  member: string | undefined,
   container: SyntaxNodeLike,
   targetContext: ParsedFileContext,
   normalizeIdentifier: (name: string) => string,
   predicate?: (local: SymbolDef) => boolean,
 ): SymbolDef[] {
+  if (member === undefined) return directLocalsWithinNode(locals, container, targetContext, () => true, predicate);
   const normalizedMember = normalizeIdentifier(member);
   const compareNames = memberLookupPolicyFor(targetContext.sup.id).compareMemberNames;
   return directLocalsWithinNode(

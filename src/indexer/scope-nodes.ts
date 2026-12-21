@@ -177,6 +177,8 @@ export type ScopeNodeRow = {
   variableDeclarationTypes?: ReadonlySet<string>;
   /** Child node types that carry the declared name inside a variable declaration. */
   variableDeclaratorTypes?: ReadonlySet<string>;
+  /** All names in a declarator that does not bind just its first `name` child. */
+  variableDeclaratorNames?: (node: SyntaxNodeLike) => readonly SyntaxNodeLike[] | undefined;
   /** Variable-declaration node types that also register bare identifier children. */
   assignmentDeclarationTypes?: ReadonlySet<string>;
   /** Child node types registered directly inside an `assignmentDeclarationTypes` node. */
@@ -823,6 +825,12 @@ export const SCOPE_NODE_ROWS: Record<string, ScopeNodeRow> = {
       "short_var_declaration",
     ]),
     variableDeclaratorTypes: new Set(["var_spec", "const_spec"]),
+    variableDeclaratorNames: (node) =>
+      node.type === "var_spec"
+        ? node.namedChildren.filter(
+            (name) => name.type === "identifier" && name.text !== "_" && fieldIncludesNode(node, "name", name),
+          )
+        : undefined,
     shortVariableDeclarationTypes: new Set(["short_var_declaration"]),
     destructuringTypeFieldTypes: new Set(["parameter_declaration", "variadic_parameter_declaration"]),
     memberFunctionTypes: new Set(["method_declaration", "method_elem"]),

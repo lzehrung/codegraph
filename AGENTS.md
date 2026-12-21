@@ -116,7 +116,10 @@ using syntax and facts proven from source. It must not emulate the full language
 - When proof is missing, return `not_found`, leave the call ambiguous, or report `partial`
   coverage with a reason. A miss is acceptable. A wrong answer is not.
 - Out of scope. Document the limit instead of implementing it:
-  - Expression type inference, such as C# `value.M()` extension dispatch or method return types.
+  - Expression type inference, such as C# `value.M()` extension dispatch, inferred return types,
+    and generic or union result types. A local typed by the written return annotation of a
+    callee that goto resolves (a single nominal type, or the matching position of a written
+    result list) is in scope.
   - Overload ranking beyond arity, generic constraint solving, and logical equivalence of
     constraints.
   - Build-system membership (`.csproj`, Maven/Gradle, SwiftPM), macro or preprocessor expansion,

@@ -1,0 +1,1 @@
+Resolve local receiver owners from proven callees' written result types.

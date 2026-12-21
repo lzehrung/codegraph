@@ -892,6 +892,11 @@ export function buildScopeIndexFromSource(
     }
     for (const child of node.namedChildren) {
       if (row.variableDeclaratorTypes?.has(child.type)) {
+        const names = row.variableDeclaratorNames?.(child);
+        if (names) {
+          for (const name of names) addPatternDecls(name, "local", addBindingToScope);
+          continue;
+        }
         const name = child.childForFieldName("name");
         const value = child.childForFieldName("value");
         if (name) {

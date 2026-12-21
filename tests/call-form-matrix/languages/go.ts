@@ -225,6 +225,27 @@ export const goCells: MatrixCell[] = [
     edge: { label: "calls", fromFile: "binding/use.go", fromName: "Run" },
   },
   {
+    id: "go/written-result-receiver",
+    language: "go",
+    callForm: "typed-local-receiver",
+    files: {
+      "types.go": [
+        "package widget",
+        "type Box struct{}",
+        "func (*Box) Run() {}",
+        "type Decoy struct{}",
+        "func (*Decoy) Run() {}",
+      ].join("\n"),
+      "factory.go": "package widget\nfunc makePair() (decoy *Decoy, box *Box) { return }\n",
+      "use.go": "package widget\nfunc run() {\n\t_, box := makePair()\n\tbox.Run()\n}\n",
+    },
+    use: { file: "use.go", line: 4, token: "Run" },
+    expected: { file: "types.go", line: 3, token: "Run" },
+    decoy: { file: "types.go", line: 5, token: "Run" },
+    decoyKind: "callable",
+    edge: { label: "calls", fromFile: "use.go", fromName: "run" },
+  },
+  {
     id: "go/inherited-member",
     language: "go",
     callForm: "inherited-member",

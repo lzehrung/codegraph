@@ -1,6 +1,7 @@
 import { filterEarlierReplacedMembers, isGeneratedMember } from "../../languages/generated-members.js";
 import type { NameResolution } from "../../indexer/name-resolution-types.js";
 import type { ParsedFileProvider } from "../../indexer/parsed-cache.js";
+import type { ParsedFileContext } from "../../indexer/parse-context.js";
 import type { ReceiverSyntaxContext } from "../../indexer/member-lookup-policies/types.js";
 import { SymbolKind, type ModuleIndex, type ProjectIndex, type SymbolDef } from "../../indexer/types.js";
 
@@ -38,6 +39,7 @@ import {
   supportsDeclaredFieldChains,
   type SharedOwnerContainer,
 } from "../../indexer/navigation-goto.js";
+import type { DeclaredReturnResolver } from "../../indexer/navigation.js";
 import { csharpQualifiedNameNode, findClosestScopeBinding } from "../../indexer/scope-lookup.js";
 import { bindsTypeParameter } from "../../indexer/type-parameters.js";
 import type { ScopeIndex } from "../../indexer/scope-types.js";
@@ -199,6 +201,7 @@ type EdgePassContext = ReceiverSyntaxContext & {
   resolveExportFrom: (file: string, exportedName: string) => SymbolDef | null;
   resolveMemberChainTarget: (chainNode: SyntaxNodeLike) => SymbolDef | null;
   resolveMemberAccessTarget: (node: SyntaxNodeLike) => Promise<SymbolDef | null>;
+  resolveDeclaredReturn: DeclaredReturnResolver;
   /** Whether a C++ definition declares a class, struct, or union (not a namespace). */
   cppDeclaresClass: (def: SymbolDef) => boolean;
   /**
@@ -208,7 +211,7 @@ type EdgePassContext = ReceiverSyntaxContext & {
    */
   sharedOwnerPeers: Map<string, Promise<SharedOwnerPeer[]>>;
   /** Loads syntax needed to recover declaration metadata for cross-file member definitions. */
-  loadParsedFile: (file: string) => Promise<{ source: string; tree: SyntaxTreeLike } | null>;
+  loadParsedFile: (file: string) => Promise<ParsedFileContext | null>;
   /** Whether some function of the project that is not a member of a type has exactly this name. */
   mayNameFreeFunction: (name: string) => boolean;
   /** Files the shared name lookup reads synchronously for this module, such as `using static` targets. */
@@ -1452,6 +1455,8 @@ export async function emitFunctionBodyEdges(
   };
   // Receiver typing and lexical member lookup are initialized only for receiver calls.
   const receiverProofs = new Map<string, ReceiverProof>();
+  // Several member calls can read the same local result. All such reads share this unit's recorded dependencies.
+  let returnOwners: Map<string, SymbolDef | null> | undefined;
   const hasLexicalBinding = (callee: SyntaxNodeLike): boolean =>
     !!findClosestScopeBinding(context.scopeIndex, sliceText(callee, context.source), callee, context.sup);
   let membersByContainer: Map<number, DetailedFunctionNode[]> | undefined;
@@ -1707,7 +1712,7 @@ export async function emitFunctionBodyEdges(
         classAttributeMembers &&
         ((binding.kind === "own-type" && sliceText(access.receiver, context.source) === "self") ||
           (binding.kind === "named-type" && binding.proof !== "static-type"));
-      if (binding.kind === "module-import" || binding.kind === "unknown") return;
+      if (binding.kind === "module-import" || binding.kind === "unknown" || binding.kind === "declared-return") return;
 
       const site = { file: context.moduleEntry.file, range: toRange(access.property) };
       // Shared call-count facts treat unproven spread expansions as unknown (null),
@@ -1868,6 +1873,27 @@ export async function emitFunctionBodyEdges(
           context.scopeIndex,
           context.tree,
         );
+        if (receiverProof.kind === "declared-return") {
+          (deferredSpecializedCalls ??= []).push(async () => {
+            const { result } = receiverProof;
+            const { callee, position } = result.binding;
+            const key = `${callee.startIndex}:${position}`;
+            returnOwners ??= new Map();
+            let definition = returnOwners.get(key);
+            if (definition === undefined) {
+              definition = await context.resolveDeclaredReturn(context.moduleEntry.file, context, result);
+              returnOwners.set(key, definition);
+            }
+            if (definition) {
+              recordReceiverCall(fromId, node, access, undefined, {
+                kind: "exact-owner",
+                definition,
+                memberScope: receiverProof.memberScope,
+              });
+            }
+          });
+          return;
+        }
         if (recordImportTypeCall(context, access, fromId, receiverProof)) return;
         if (supportsDeclaredFieldChains(context.sup.id) && isMemberAccessNode(context.sup, access.receiver)) {
           dottedReceiverCalls.push({ fromId, access });

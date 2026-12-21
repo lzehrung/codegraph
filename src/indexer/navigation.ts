@@ -22,11 +22,17 @@ import {
   ensureParsedContextForIndex,
   assertIndexedOversizedSourceCurrent,
   rethrowStaleQuerySource,
+  tryEnsureParsedContextForIndex,
   withParsedFiles,
   type LoadingParsedFileProvider,
 } from "./parsed-cache.js";
 import { getCompilationUnitPeers, IMPLICIT_UNIT_LANGUAGES } from "./compilation-units.js";
-import { dependencyRecording, recordLanguageFamilyRead } from "./dependency-recorder.js";
+import {
+  computeMemoEntryAsync,
+  dependencyRecording,
+  linkMemoEntry,
+  recordLanguageFamilyRead,
+} from "./dependency-recorder.js";
 import { candidateFilesImportingTarget } from "./reference-candidates.js";
 import { BloomFilter, isBloomIdentifierToken } from "../util/bloom-filter.js";
 import { normalizeKotlinIdentifier } from "../util/identifiers.js";
@@ -40,6 +46,7 @@ import {
 import {
   findCsharpPartialTypeEquivalents,
   innermostNamespaceImport,
+  nameNodeForDef,
   isCsharpAliasQualifier,
   memberAcceptsCallAt,
   resolveMemberAccessDefinition,
@@ -48,6 +55,8 @@ import {
   sharedOwnerMemberUnitComplete,
   supportsReceiverMemberNavigation,
 } from "./navigation-goto.js";
+import type { CallResultEvidence } from "../graphs/symbol-graph-detailed/receiver-types.js";
+import { bindsTypeParameter } from "./type-parameters.js";
 import { isPythonReceiverAttributeAssignmentName } from "../languages/definitions/python.js";
 import { findClosestBinding, findDeclarationNameNode, getOrBuildScopeIndex } from "./navigation-local.js";
 import { toModuleRef } from "./navigation-named-core.js";
@@ -115,7 +124,13 @@ import {
   reverseReachableModules,
   csharpGlobalUsingImporters,
 } from "./reference-query-index.js";
-import { extractEnclosingBlock, extractLineContext, rangeContains, sameDef } from "./reference-context.js";
+import {
+  definitionIdentityKey,
+  extractEnclosingBlock,
+  extractLineContext,
+  rangeContains,
+  sameDef,
+} from "./reference-context.js";
 import { DEFAULT_REF_CONTEXT_LINES } from "./shared.js";
 import { inheritedContractImplementationFiles } from "./inherited-contract-implementations.js";
 import { unlinkedInheritedMethodFile } from "./inherited-method-coverage.js";
@@ -257,12 +272,205 @@ export function goToDefinition(
   return goToDefinitionInternal(index, req, parsedContext);
 }
 
+type WrittenReturnOwner = { definition: SymbolDef; pointer: boolean; alternateCallee?: SymbolDef };
+
+type GraphReturnReads = {
+  loadParsedFile: (file: FileId) => Promise<ParsedFileContext | null>;
+  memo?: Map<string, Promise<WrittenReturnOwner | null>>;
+};
+
+export type DeclaredReturnResolver = (
+  file: FileId,
+  parsed: ParsedFileContext,
+  evidence: CallResultEvidence,
+) => Promise<SymbolDef | null>;
+
+/** Keep declaration proofs within one graph build. Each caller still proves its own callee and local binding. */
+export function createDeclaredReturnResolver(
+  index: ProjectIndex,
+  loadParsedFile: GraphReturnReads["loadParsedFile"],
+): DeclaredReturnResolver {
+  const reads: GraphReturnReads = { loadParsedFile };
+  return (file, parsed, evidence) => resolveDeclaredReturnOwner(index, file, parsed, evidence, reads);
+}
+
+function lookupReturnName(
+  index: ProjectIndex,
+  file: FileId,
+  context: ParsedFileContext,
+  node: SyntaxNodeLike,
+): Promise<GoToResult> {
+  const { line, column } = toRange(node).start;
+  return goToDefinitionInternal(index, { file, line, column }, context, false, undefined, false);
+}
+
+/** Prove a call result using the same positioned lookup as goto, without recursively typing another call result. */
+async function resolveDeclaredReturnOwner(
+  index: ProjectIndex,
+  file: FileId,
+  parsed: ParsedFileContext,
+  evidence: CallResultEvidence,
+  reads?: GraphReturnReads,
+): Promise<SymbolDef | null> {
+  const { binding } = evidence;
+  const callee = await lookupReturnName(index, file, parsed, binding.callee);
+  if (callee.status !== "ok") return null;
+  const definition = callee.definition;
+  if (!memberAcceptsCallAt(index, definition, binding.callee, parsed.source, parsed.sup.id)) return null;
+  for (let prior = evidence.previous; prior; prior = prior.previous) {
+    const resolved = await lookupReturnName(index, file, parsed, prior.binding.callee);
+    if (resolved.status !== "ok" || !sameDef(resolved.definition, definition)) return null;
+    if (!memberAcceptsCallAt(index, definition, prior.binding.callee, parsed.source, parsed.sup.id)) return null;
+  }
+
+  const owner = reads
+    ? await memoizedWrittenReturnOwner(index, file, parsed, definition, binding, reads)
+    : await readWrittenReturnOwner(index, file, parsed, definition, binding);
+  if (!owner) return null;
+  if (owner.alternateCallee) {
+    for (let call: CallResultEvidence | undefined = evidence; call; call = call.previous) {
+      if (!memberAcceptsCallAt(index, owner.alternateCallee, call.binding.callee, parsed.source, parsed.sup.id)) {
+        return null;
+      }
+    }
+  }
+  if (evidence.declared) {
+    const localRules = memberLookupPolicyFor(parsed.sup.id).receiverResolution?.syntax?.declaredReturn;
+    const declared = localRules?.nominalType(evidence.declared.type);
+    if (!declared || !!declared.pointer !== owner.pointer) return null;
+    const resolved = await lookupReturnName(index, file, parsed, declared.name);
+    if (resolved.status !== "ok") return null;
+    if (!sameDef(resolved.definition, owner.definition, index.languageExtensions)) return null;
+  }
+  return owner.definition;
+}
+
+function memoizedWrittenReturnOwner(
+  index: ProjectIndex,
+  file: FileId,
+  parsed: ParsedFileContext,
+  definition: SymbolDef,
+  binding: CallResultEvidence["binding"],
+  reads: GraphReturnReads,
+): Promise<WrittenReturnOwner | null> {
+  const memo = (reads.memo ??= new Map());
+  // The position and arity select a Go result slot. TypeScript distinguishes a method call from a bare name.
+  const key = `${definitionIdentityKey(definition)}\0${binding.position}\0${binding.count}\0${binding.callee.type}`;
+  const hit = memo.get(key);
+  if (hit) {
+    linkMemoEntry(index, memo, key);
+    return hit;
+  }
+  const owner = computeMemoEntryAsync(index, memo, key, () =>
+    readWrittenReturnOwner(index, file, parsed, definition, binding, reads.loadParsedFile).catch((error: unknown) => {
+      memo.delete(key);
+      throw error;
+    }),
+  );
+  memo.set(key, owner);
+  return owner;
+}
+
+async function readWrittenReturnOwner(
+  index: ProjectIndex,
+  file: FileId,
+  parsed: ParsedFileContext,
+  definition: SymbolDef,
+  binding: CallResultEvidence["binding"],
+  loadParsedFile?: GraphReturnReads["loadParsedFile"],
+): Promise<WrittenReturnOwner | null> {
+  // A graph memo records syntax reads even when its first caller is in the declaration's own file.
+  const useKey = loadParsedFile ? undefined : fileIdentityKey(file);
+  const load =
+    loadParsedFile ??
+    ((target) => {
+      if (fileIdentityKey(target) === useKey) return Promise.resolve(parsed);
+      return tryEnsureParsedContextForIndex(index, target);
+    });
+  const context = await load(definition.file);
+  if (!context) return null;
+  const declarationName = nameNodeForDef(context, definition);
+  if (!declarationName) return null;
+  const owner = await readWrittenReturnAnnotation(index, definition, binding, context, declarationName, load);
+  if (!owner) return null;
+  const policy = memberLookupPolicyFor(context.sup.id);
+  if (!policy.declarationCounterpart) return owner;
+  const counterpart = await policy.declarationCounterpart(index, definition, declarationName, context, "tagged-only");
+  if (counterpart?.unprovenFile) return null;
+  const alternate = counterpart?.definition;
+  if (!alternate) return owner;
+  const alternateContext = await load(alternate.file);
+  const alternateName = alternateContext && nameNodeForDef(alternateContext, alternate);
+  if (!alternateContext || !alternateName) return null;
+  const other = await readWrittenReturnAnnotation(index, alternate, binding, alternateContext, alternateName, load);
+  if (!other || other.pointer !== owner.pointer) return null;
+  if (!sameDef(owner.definition, other.definition, index.languageExtensions)) {
+    const ownerContext = await load(owner.definition.file);
+    const ownerName = ownerContext && nameNodeForDef(ownerContext, owner.definition);
+    if (!ownerContext || !ownerName) return null;
+    const pair = await memberLookupPolicyFor(ownerContext.sup.id).declarationCounterpart?.(
+      index,
+      owner.definition,
+      ownerName,
+      ownerContext,
+      "tagged-only",
+    );
+    if (!pair?.definition || !sameDef(pair.definition, other.definition, index.languageExtensions)) return null;
+  }
+  return { ...owner, alternateCallee: alternate };
+}
+
+async function readWrittenReturnAnnotation(
+  index: ProjectIndex,
+  definition: SymbolDef,
+  binding: CallResultEvidence["binding"],
+  ownerParsed: ParsedFileContext,
+  declarationName: SyntaxNodeLike,
+  load: GraphReturnReads["loadParsedFile"],
+): Promise<WrittenReturnOwner | null> {
+  const fileKey = fileIdentityKey(definition.file);
+  const { source, sup, tree } = ownerParsed;
+  const rules = memberLookupPolicyFor(sup.id).receiverResolution?.syntax?.declaredReturn;
+  if (!rules) return null;
+  const written = rules.type(declarationName, binding);
+  const type = written && rules.nominalType(written);
+  if (!type) return null;
+  const { name, qualifier, pointer } = type;
+  if (bindsTypeParameter((qualifier ?? name).text, qualifier ?? name, source, sup)) return null;
+
+  let owner: SymbolDef | null;
+  if (qualifier) {
+    const module = index.byFile.get(fileKey);
+    if (!module) return null;
+    const scope = getOrBuildScopeIndex(index, definition.file, source, sup, module, tree);
+    const imported = findClosestScopeBinding(scope, qualifier.text, qualifier, sup)?.import;
+    if (imported?.kind !== "namespace" || typeof imported.resolved !== "string") return null;
+    const resolved = resolveExport(index, imported.resolved, name.text, { allowLocalFallback: false });
+    owner = resolved?.kind === "resolved" ? resolved.def : null;
+  } else {
+    const resolved = await lookupReturnName(index, definition.file, ownerParsed, name);
+    owner = resolved.status === "ok" ? resolved.definition : null;
+  }
+  if (!owner || owner.typeParameter) return null;
+  if (owner.kind === SymbolKind.Class || (!pointer && owner.kind === SymbolKind.Interface)) {
+    return { definition: owner, pointer: !!pointer };
+  }
+  if (owner.kind === SymbolKind.TypeAlias && rules.acceptsOwner) {
+    const typeKey = fileIdentityKey(owner.file);
+    const typeParsed = typeKey === fileKey ? ownerParsed : await load(owner.file);
+    const typeName = typeParsed && nameNodeForDef(typeParsed, owner);
+    if (typeName && rules.acceptsOwner(typeName, !!pointer)) return { definition: owner, pointer: !!pointer };
+  }
+  return null;
+}
+
 async function goToDefinitionInternal(
   index: ProjectIndex,
   req: GoToRequest,
   parsedContext?: ParsedFileContext,
   propagateProjectionLimit = false,
   cppIncludeOffsets?: CppIncludeOffsetMemo,
+  useDeclaredReturn = true,
 ): Promise<GoToResult> {
   const { file, line, column } = req;
   const indexed = index.byFile.get(fileIdentityKey(file));
@@ -460,6 +668,12 @@ async function goToDefinitionInternal(
         tree,
         sup,
         resolveJvmTypeName,
+        ...(useDeclaredReturn && receiverRules?.syntax?.declaredReturn
+          ? {
+              resolveDeclaredReturn: (result: CallResultEvidence) =>
+                resolveDeclaredReturnOwner(index, file, context, result),
+            }
+          : {}),
         ...(scopeIndex
           ? {
               scopeIndex,
@@ -1091,7 +1305,7 @@ async function findReferencesInternal(
       ? await findCsharpPartialTypeEquivalents(index, definition)
       : [];
   const rubyReopen = referenceRules.reopenedTypes ? findRubyReopenedConstantParts(index, definition) : undefined;
-  const counterpart = await memberPolicy.referenceDeclarationCounterpart?.(
+  const counterpart = await memberPolicy.declarationCounterpart?.(
     index,
     definition,
     referenceDefinitionName,
@@ -1215,6 +1429,8 @@ async function findReferencesInternal(
       parsed,
       false,
       scopedMemberType ? (cppIncludeOffsets ??= new WeakMap()) : undefined,
+      // A call-result receiver can name a member, not an unrelated free function's declaration.
+      receiverMemberDefinition || definition.isMember,
     );
   const scansScopedTypeReferences =
     !!scopedMemberType &&

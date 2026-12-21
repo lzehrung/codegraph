@@ -25,7 +25,11 @@ import {
 } from "../indexer/name-resolution.js";
 import { definitionWithoutDeferredSteps } from "../indexer/name-resolution-types.js";
 import { kotlinThisMemberResult, type LambdaReceiverCache } from "../indexer/kotlin-lambda-receiver.js";
-import { recoverIncludedCallableStar } from "../indexer/navigation.js";
+import {
+  createDeclaredReturnResolver,
+  recoverIncludedCallableStar,
+  type DeclaredReturnResolver,
+} from "../indexer/navigation.js";
 import { isGeneratedMember } from "../languages/generated-members.js";
 import { isUnsupportedParserInputError } from "../languages/file-prep.js";
 import { supportForFileWithoutHeaderSample, type LanguageSupport } from "../languages.js";
@@ -319,6 +323,7 @@ type FileUnitInputs = {
   resolveMemberPathFromModule: (startFile: string, names: string[]) => SymbolDef | null;
   ownershipParsedContexts: Map<string, Promise<ParsedFileContext | null>>;
   loadParsedFile: (file: string) => Promise<ParsedFileContext | null>;
+  resolveDeclaredReturn: DeclaredReturnResolver;
   sharedOwnerPeers: Map<string, Promise<SharedOwnerPeer[]>>;
   mayNameFreeFunction: (name: string) => boolean;
   /** Created by the first Python member lookup and shared by every later one. */
@@ -575,6 +580,7 @@ async function buildDetailedGraph(
     resolveMemberPathFromModule,
     ownershipParsedContexts,
     loadParsedFile,
+    resolveDeclaredReturn: createDeclaredReturnResolver(index, loadParsedFile),
     sharedOwnerPeers: new Map(),
     mayNameFreeFunction: (name: string): boolean => callableNames.freeFunctionNamed(name),
     pythonReceiverResolutionCache: undefined,
@@ -1480,6 +1486,7 @@ async function runFilePasses(inputs: FileUnitInputs, moduleEntry: ModuleIndex, u
     sharedOwnerPeers: inputs.sharedOwnerPeers,
     mayNameFreeFunction: inputs.mayNameFreeFunction,
     loadParsedFile,
+    resolveDeclaredReturn: inputs.resolveDeclaredReturn,
     parsedFiles: resolutionFiles,
   };
   if (classAttributeMembers) unit.setPythonMemberAccessResolver(edgePassContext.resolveMemberAccessTarget);

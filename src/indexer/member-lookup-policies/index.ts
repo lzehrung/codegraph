@@ -27,6 +27,7 @@ import {
 import { goDeclaresStructField, goUnprovenReferenceCandidate } from "../scope-binding-policies/go-binding.js";
 import { jvmCrossFileMemberHidden, jvmQualifiedOwner } from "./jvm-owner.js";
 import { javascriptOwnerResolution, typescriptOwnerResolution } from "./typescript-owner.js";
+import { typescriptReceiverSyntax } from "./typescript-receiver.js";
 import { pythonQualifiedOwner } from "./python-owner.js";
 import { kotlinExtensionMember, kotlinOwnerSyntax } from "./kotlin-owner.js";
 import { selectRustReceiverMember } from "./rust-owner.js";
@@ -89,7 +90,7 @@ export const MEMBER_LOOKUP_POLICIES: Readonly<Record<string, MemberLookupPolicy>
     },
     // We do not follow implicit satisfaction or unproven embedded interface methods.
     referenceFamilyUnproven: (name) => name.parent?.type === "method_elem",
-    referenceDeclarationCounterpart: goBuildTagDeclarationCounterpart,
+    declarationCounterpart: goBuildTagDeclarationCounterpart,
     callableDeclarationPairs: goCallableDeclarationPairs,
     unprovenDeclarationCounterpart: goUnprovenPackageTypeCounterpart,
     syntaxOnlyReceiverReferences: goFieldReferenceSyntax,
@@ -107,8 +108,18 @@ export const MEMBER_LOOKUP_POLICIES: Readonly<Record<string, MemberLookupPolicy>
     graph: graphRulesFor("go"),
   },
   js: { separateMemberScopes: true, ownerResolution: javascriptOwnerResolution },
-  ts: { separateMemberScopes: true, ownerResolution: typescriptOwnerResolution, graph: graphRulesFor("ts") },
-  tsx: { separateMemberScopes: true, ownerResolution: typescriptOwnerResolution, graph: graphRulesFor("tsx") },
+  ts: {
+    separateMemberScopes: true,
+    receiverResolution: { syntax: typescriptReceiverSyntax },
+    ownerResolution: typescriptOwnerResolution,
+    graph: graphRulesFor("ts"),
+  },
+  tsx: {
+    separateMemberScopes: true,
+    receiverResolution: { syntax: typescriptReceiverSyntax },
+    ownerResolution: typescriptOwnerResolution,
+    graph: graphRulesFor("tsx"),
+  },
   kotlin: {
     separateMemberScopes: true,
     selection: { inheritOverloads: true, callSite: true },
