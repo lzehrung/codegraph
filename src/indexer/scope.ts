@@ -591,7 +591,7 @@ export function buildScopeIndexFromSource(
     addBinding(target, nameNode, kind);
   };
 
-  const lookup = (name: string, node?: SyntaxNodeLike): Binding | undefined => {
+  const lookup = (name: string, node?: SyntaxNodeLike, accept?: (binding: Binding) => boolean): Binding | undefined => {
     const normalizedName = node ? scopeIdentifierKey(row, name, node, normalizeIdentifier) : normalizeIdentifier(name);
     const canonicalName =
       bindingRules?.usesTagNamespace && node && cTagRole(node) ? cScopeName(normalizedName, "tag") : normalizedName;
@@ -613,7 +613,8 @@ export function buildScopeIndexFromSource(
         }
       }
       while (hit) {
-        if (!bindingHiddenFromUse(row, hit, node, methodCall, typeOnly, crossedGate, normalizeIdentifier)) break;
+        const hidden = bindingHiddenFromUse(row, hit, node, methodCall, typeOnly, crossedGate, normalizeIdentifier);
+        if (!hidden && (!accept || accept(hit))) break;
         hit = hit.earlierSameScope;
       }
       if (hit) return hit;
@@ -634,7 +635,8 @@ export function buildScopeIndexFromSource(
       }
     }
     while (root) {
-      if (!bindingHiddenFromUse(row, root, node, methodCall, typeOnly, crossedGate, normalizeIdentifier)) break;
+      const hidden = bindingHiddenFromUse(row, root, node, methodCall, typeOnly, crossedGate, normalizeIdentifier);
+      if (!hidden && (!accept || accept(root))) break;
       root = root.earlierSameScope;
     }
     return root;
@@ -917,6 +919,14 @@ export function buildScopeIndexFromSource(
     }
   };
 
+  /** Declares the patterns a statement binds as locals: in the scope it just opened, or hoisted into its function. */
+  const declareStatementPatterns = (node: SyntaxNodeLike, hoisting: boolean): void => {
+    const patterns = row.statementDeclarations?.(node, hoisting);
+    if (!patterns) return;
+    const addBindingToScope = hoisting ? addHoistedDecl : addDecl;
+    for (const pattern of patterns) addPatternDecls(pattern, "local", addBindingToScope);
+  };
+
   const rememberPatternNames = (pattern: SyntaxNodeLike, names: Set<string>): void => {
     if (idSet.has(pattern.type)) {
       names.add(normalizeIdentifier(sliceText(pattern, source)));
@@ -978,6 +988,7 @@ export function buildScopeIndexFromSource(
         }
         return;
       }
+      declareStatementPatterns(node, true);
       // A declaration that opens only a type scope names its type parameters there; its own name, and anything its body
       // declares, still belong to the scope being collected.
       if (node !== scopeNode && !row.moduleRootTypes?.has(node.type) && support.createsBlockScope(node)) {
@@ -1440,6 +1451,7 @@ export function buildScopeIndexFromSource(
           boundParameters = blockParams;
           addPatternDecls(blockParams, "param");
         }
+        declareStatementPatterns(node, false);
       }
     } else if (row.localOnlyScopeTypes?.has(nodeType)) {
       // A Ruby class, module, or `class << self` body starts its own local scope.
@@ -1563,6 +1575,11 @@ export function buildScopeIndexFromSource(
         }
       }
     }
+
+    // A macro's tokens can name a binding without an occurrence that proves it (a `name =` label, a format string's
+    // `{name}`): the binding keeps its occurrences, and they are incomplete.
+    const unproven = row.unprovenNameReads?.(node, lookup);
+    if (unproven) for (const binding of unproven) binding.occurrencesComplete = false;
 
     if (promotedBindings?.containerTypes.has(nodeType)) {
       const target = stack[stack.length - 1] ?? rootScope;

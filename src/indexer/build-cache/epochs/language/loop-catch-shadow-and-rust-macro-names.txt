@@ -1,0 +1,1 @@
+Revised JavaScript and TypeScript block scope hooks for catch clauses and for-in statements, and the Rust scope row hook for names in macro tokens.

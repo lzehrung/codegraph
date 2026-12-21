@@ -53,6 +53,7 @@ import type {
   Scope,
   ScopeBindingRules,
   ScopeIndex,
+  ScopeLookup,
 } from "./scope-types.js";
 import { goReceiverNameNodes, isRecoveredTypeParameterName, pythonTypeParameterInHeader } from "./type-parameters.js";
 import { isCppTemplateArgumentName } from "./scope-binding-policies/cpp-binding.js";
@@ -73,6 +74,8 @@ import {
 } from "./scope-binding-policies/python-binding.js";
 import { PYTHON_COMPREHENSION_TYPES } from "../util/python-comprehension.js";
 import { pythonTargetDirective } from "../util/python-targets.js";
+import { ecmaScriptStatementDeclarations } from "./scope-binding-policies/ecmascript-binding.js";
+import { rustUnprovenNameReads } from "./scope-binding-policies/rust-binding.js";
 import { phpPromotedVariablesInClass } from "./scope-binding-policies/php-binding.js";
 
 export type ScopeNodeRow = {
@@ -187,6 +190,12 @@ export type ScopeNodeRow = {
   patternBindingTypes?: ReadonlySet<string>;
   /** Node types whose left-hand side is a pattern (`:=` style declarations). */
   shortVariableDeclarationTypes?: ReadonlySet<string>;
+  /**
+   * The patterns a statement declares as locals of the scope it opens (`hoisting` false) or of the function around it
+   * (`hoisting` true, ECMAScript `for (var x of xs)`): a `catch` parameter or the left side of `for (const x of xs)`. A
+   * statement that declares any in its own scope must create a block scope.
+   */
+  statementDeclarations?: (node: SyntaxNodeLike, hoisting: boolean) => readonly SyntaxNodeLike[] | undefined;
   /** Explicit unqualified calls use the method namespace, not same-named local variables. */
   explicitMethodCallTypes?: ReadonlySet<string>;
   /** A command-call shape whose method token is proven to read a local instead (Ruby operands). */
@@ -336,6 +345,12 @@ export type ScopeNodeRow = {
   ) => boolean;
   /** Skip the verification hook in files with no parse errors. */
   referenceVerificationRequiresParseError?: true;
+  /**
+   * The bindings a node may name without an identifier occurrence that proves the use: a Rust macro's `name =` label
+   * or the `{name}` of a string in its tokens. Each keeps its occurrences incomplete; no occurrence is added or removed.
+   * `lookup` finds the binding of a spelled name where the node stands, optionally among those `accept` allows.
+   */
+  unprovenNameReads?: (node: SyntaxNodeLike, lookup: ScopeLookup) => readonly Binding[] | undefined;
 };
 
 const C_MEMBER_BINDING_NAME_TYPES: Readonly<Record<string, true>> = { field_identifier: true };
@@ -658,6 +673,7 @@ const ECMASCRIPT_SCOPE_NODES: ScopeNodeRow = {
   patternDefaultValueFields: { assignment_pattern: "right", object_assignment_pattern: "right" },
   hoistedFunctionTypes: new Set(["function_declaration", "generator_function_declaration"]),
   hoistedVariableDeclarationTypes: new Set(["variable_declaration"]),
+  statementDeclarations: ecmaScriptStatementDeclarations,
   wholeScopeKinds: WHOLE_LEXICAL_SCOPE,
   requireCall: {
     callTypes: new Set(["call_expression"]),
@@ -986,6 +1002,8 @@ export const SCOPE_NODE_ROWS: Record<string, ScopeNodeRow> = {
     namespaceHidesBinding: rustNamespaceHidesBinding,
     wholeScopeKinds: WHOLE_FILE_SCOPE,
     wholeScopeDeclarationTypes: RUST_ITEM_DECLARATION_TYPES,
+    // A macro's tokens are not parsed: a `name =` label and a `{name}` capture may name a variable in scope.
+    unprovenNameReads: rustUnprovenNameReads,
   },
   c: {
     ...C_SCOPE_NODES,

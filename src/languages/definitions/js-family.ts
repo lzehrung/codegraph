@@ -60,12 +60,15 @@ export const ECMASCRIPT_DECLARATION_NAME_PARENTS = [
   "function_expression",
 ] as const;
 
+/** Statements and bodies that open a scope. `catch` and `for ... in/of` hold the names their header declares. */
 export const ECMASCRIPT_BLOCK_SCOPE_TYPES = [
   "program",
   "statement_block",
   "block",
   "class_body",
   "class_static_block",
+  "catch_clause",
+  "for_in_statement",
 ] as const;
 
 export const ECMASCRIPT_FUNCTION_SCOPE_TYPES = [

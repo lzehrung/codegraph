@@ -13,6 +13,10 @@ file commonjs/widget-ts-consumer.ts language=ts identifiers=4 declarations=1 syn
 file commonjs/widget-ts.ts language=ts identifiers=6 declarations=2 syntax=available
 file commonjs/widget.js language=js identifiers=6 declarations=2 syntax=available
 file forward-call-signature-asi/forward.ts language=ts identifiers=13 declarations=2 syntax=available
+file loop-catch-shadow-js/lib.js language=js identifiers=1 declarations=1 syntax=available
+file loop-catch-shadow-js/use.js language=js identifiers=15 declarations=7 syntax=available
+file loop-catch-shadow/lib.ts language=ts identifiers=1 declarations=1 syntax=available
+file loop-catch-shadow/use.ts language=ts identifiers=22 declarations=9 syntax=available
 file modules/barrel.ts language=ts identifiers=3 declarations=0 syntax=available
 file modules/consumer.ts language=ts identifiers=28 declarations=10 syntax=available
 file modules/error-consumer.ts language=ts identifiers=9 declarations=4 syntax=available
@@ -112,6 +116,45 @@ goto forward-call-signature-asi/forward.ts:4:4 "T2" -> ok forward-call-signature
 goto forward-call-signature-asi/forward.ts:7:14 "T" -> ok forward-call-signature-asi/forward.ts:7:14-7:15 type "T" prov={"backend":"native","confidence":"high","resolution":"exact"}
 goto forward-call-signature-asi/forward.ts:7:19 "T" -> ok forward-call-signature-asi/forward.ts:7:14-7:15 type "T" prov={"backend":"native","confidence":"high","resolution":"exact"}
 goto forward-call-signature-asi/forward.ts:7:6 "Forward" -> ok forward-call-signature-asi/forward.ts:7:6-7:13 type "Forward" prov={"backend":"native","confidence":"high","resolution":"exact"}
+goto loop-catch-shadow-js/lib.js:1:17 "helper" -> ok loop-catch-shadow-js/lib.js:1:17-1:23 function "helper" prov={"backend":"native","confidence":"high","resolution":"exact"}
+goto loop-catch-shadow-js/use.js:10:5 "helper" -> ok loop-catch-shadow-js/use.js:9:12-9:18 variable "helper" prov={"backend":"native","confidence":"high","resolution":"exact"}
+goto loop-catch-shadow-js/use.js:12:14 "helper" -> ok loop-catch-shadow-js/use.js:12:14-12:20 variable "helper" prov={"backend":"native","confidence":"high","resolution":"exact"}
+goto loop-catch-shadow-js/use.js:12:24 "fns" -> ok loop-catch-shadow-js/use.js:2:7-2:10 variable "fns" prov={"backend":"native","confidence":"high","resolution":"exact"}
+goto loop-catch-shadow-js/use.js:13:5 "helper" -> ok loop-catch-shadow-js/use.js:12:14-12:20 variable "helper" prov={"backend":"native","confidence":"high","resolution":"exact"}
+goto loop-catch-shadow-js/use.js:15:14 "helper" -> ok loop-catch-shadow-js/use.js:15:14-15:20 variable "helper" prov={"backend":"native","confidence":"high","resolution":"exact"}
+goto loop-catch-shadow-js/use.js:15:24 "registry" -> ok loop-catch-shadow-js/use.js:3:7-3:15 variable "registry" prov={"backend":"native","confidence":"high","resolution":"exact"}
+goto loop-catch-shadow-js/use.js:16:5 "helper" -> ok loop-catch-shadow-js/use.js:15:14-15:20 variable "helper" prov={"backend":"native","confidence":"high","resolution":"exact"}
+goto loop-catch-shadow-js/use.js:1:10 "helper" -> ok loop-catch-shadow-js/lib.js:1:17-1:23 function "helper" via={"exportedName":"helper","importedFrom":"loop-catch-shadow-js/lib.js"} prov={"backend":"native","confidence":"high","resolution":"import"}
+goto loop-catch-shadow-js/use.js:20:17 "plain" -> ok loop-catch-shadow-js/use.js:20:17-20:22 function "plain" prov={"backend":"native","confidence":"high","resolution":"exact"}
+goto loop-catch-shadow-js/use.js:21:10 "helper" -> ok loop-catch-shadow-js/lib.js:1:17-1:23 function "helper" via={"exportedName":"helper","importedFrom":"loop-catch-shadow-js/lib.js"} prov={"backend":"native","confidence":"high","resolution":"import"}
+goto loop-catch-shadow-js/use.js:2:7 "fns" -> ok loop-catch-shadow-js/use.js:2:7-2:10 variable "fns" prov={"backend":"native","confidence":"high","resolution":"exact"}
+goto loop-catch-shadow-js/use.js:3:7 "registry" -> ok loop-catch-shadow-js/use.js:3:7-3:15 variable "registry" prov={"backend":"native","confidence":"high","resolution":"exact"}
+goto loop-catch-shadow-js/use.js:6:17 "shadowed" -> ok loop-catch-shadow-js/use.js:6:17-6:25 function "shadowed" prov={"backend":"native","confidence":"high","resolution":"exact"}
+goto loop-catch-shadow-js/use.js:8:5 "fns" -> ok loop-catch-shadow-js/use.js:2:7-2:10 variable "fns" prov={"backend":"native","confidence":"high","resolution":"exact"}
+goto loop-catch-shadow-js/use.js:9:12 "helper" -> ok loop-catch-shadow-js/use.js:9:12-9:18 variable "helper" prov={"backend":"native","confidence":"high","resolution":"exact"}
+goto loop-catch-shadow/lib.ts:1:17 "helper" -> ok loop-catch-shadow/lib.ts:1:17-1:23 function "helper" prov={"backend":"native","confidence":"high","resolution":"exact"}
+goto loop-catch-shadow/use.ts:10:12 "helper" -> ok loop-catch-shadow/use.ts:10:12-10:18 variable "helper" prov={"backend":"native","confidence":"high","resolution":"exact"}
+goto loop-catch-shadow/use.ts:11:5 "helper" -> ok loop-catch-shadow/use.ts:10:12-10:18 variable "helper" prov={"backend":"native","confidence":"high","resolution":"exact"}
+goto loop-catch-shadow/use.ts:13:14 "helper" -> ok loop-catch-shadow/use.ts:13:14-13:20 variable "helper" prov={"backend":"native","confidence":"high","resolution":"exact"}
+goto loop-catch-shadow/use.ts:13:24 "fns" -> ok loop-catch-shadow/use.ts:2:15-2:18 variable "fns" prov={"backend":"native","confidence":"high","resolution":"exact"}
+goto loop-catch-shadow/use.ts:14:5 "helper" -> ok loop-catch-shadow/use.ts:13:14-13:20 variable "helper" prov={"backend":"native","confidence":"high","resolution":"exact"}
+goto loop-catch-shadow/use.ts:16:16 "helper" -> ok loop-catch-shadow/use.ts:16:16-16:22 variable "helper" prov={"backend":"native","confidence":"high","resolution":"exact"}
+goto loop-catch-shadow/use.ts:16:28 "items" -> ok loop-catch-shadow/use.ts:3:15-3:20 variable "items" prov={"backend":"native","confidence":"high","resolution":"exact"}
+goto loop-catch-shadow/use.ts:17:5 "helper" -> ok loop-catch-shadow/use.ts:16:16-16:22 variable "helper" prov={"backend":"native","confidence":"high","resolution":"exact"}
+goto loop-catch-shadow/use.ts:19:14 "helper" -> ok loop-catch-shadow/use.ts:19:14-19:20 variable "helper" prov={"backend":"native","confidence":"high","resolution":"exact"}
+goto loop-catch-shadow/use.ts:19:24 "registry" -> ok loop-catch-shadow/use.ts:4:15-4:23 variable "registry" prov={"backend":"native","confidence":"high","resolution":"exact"}
+goto loop-catch-shadow/use.ts:1:10 "helper" -> ok loop-catch-shadow/lib.ts:1:17-1:23 function "helper" via={"exportedName":"helper","importedFrom":"loop-catch-shadow/lib.ts"} prov={"backend":"native","confidence":"high","resolution":"import"}
+goto loop-catch-shadow/use.ts:20:5 "helper" -> ok loop-catch-shadow/use.ts:19:14-19:20 variable "helper" prov={"backend":"native","confidence":"high","resolution":"exact"}
+goto loop-catch-shadow/use.ts:24:17 "plain" -> ok loop-catch-shadow/use.ts:24:17-24:22 function "plain" prov={"backend":"native","confidence":"high","resolution":"exact"}
+goto loop-catch-shadow/use.ts:25:10 "helper" -> ok loop-catch-shadow/lib.ts:1:17-1:23 function "helper" via={"exportedName":"helper","importedFrom":"loop-catch-shadow/lib.ts"} prov={"backend":"native","confidence":"high","resolution":"import"}
+goto loop-catch-shadow/use.ts:2:15 "fns" -> ok loop-catch-shadow/use.ts:2:15-2:18 variable "fns" prov={"backend":"native","confidence":"high","resolution":"exact"}
+goto loop-catch-shadow/use.ts:2:20 "Array" -> not_found "No matching local or imported definition"
+goto loop-catch-shadow/use.ts:3:15 "items" -> ok loop-catch-shadow/use.ts:3:15-3:20 variable "items" prov={"backend":"native","confidence":"high","resolution":"exact"}
+goto loop-catch-shadow/use.ts:3:22 "Array" -> not_found "No matching local or imported definition"
+goto loop-catch-shadow/use.ts:3:30 "helper" -> ok loop-catch-shadow/use.ts:3:15-3:20 variable "items" prov={"backend":"native","confidence":"high","resolution":"exact"}
+goto loop-catch-shadow/use.ts:4:15 "registry" -> ok loop-catch-shadow/use.ts:4:15-4:23 variable "registry" prov={"backend":"native","confidence":"high","resolution":"exact"}
+goto loop-catch-shadow/use.ts:7:17 "shadowed" -> ok loop-catch-shadow/use.ts:7:17-7:25 function "shadowed" prov={"backend":"native","confidence":"high","resolution":"exact"}
+goto loop-catch-shadow/use.ts:9:5 "fns" -> ok loop-catch-shadow/use.ts:2:15-2:18 variable "fns" prov={"backend":"native","confidence":"high","resolution":"exact"}
 goto modules/barrel.ts:1:10 "original" -> ok modules/source.ts:2:14-2:22 variable "original" via={"exportedName":"original","importedFrom":"modules/source.ts"} prov={"backend":"native","confidence":"high","resolution":"import"}
 goto modules/barrel.ts:1:22 "alias" -> ok modules/source.ts:2:14-2:22 variable "original" via={"exportedName":"alias"} prov={"backend":"native","confidence":"high","resolution":"exact"}
 goto modules/barrel.ts:3:13 "nested" -> ok modules/extra.ts:2:14-2:23 variable "starValue" via={"exportedName":"nested"} prov={"backend":"native","confidence":"medium","resolution":"namespace"}
@@ -305,6 +348,8 @@ project tests/edge-corpus/typescript/closure-parameter-shadow files=1 goto=17 de
 project tests/edge-corpus/typescript/commonjs files=6 goto=30 declarations=8 referenceTargets=8
 project tests/edge-corpus/typescript/commonjs-namespace files=4 goto=17 declarations=4 referenceTargets=4
 project tests/edge-corpus/typescript/forward-call-signature-asi files=1 goto=13 declarations=2 referenceTargets=6
+project tests/edge-corpus/typescript/loop-catch-shadow files=2 goto=23 declarations=10 referenceTargets=10
+project tests/edge-corpus/typescript/loop-catch-shadow-js files=2 goto=16 declarations=8 referenceTargets=8
 project tests/edge-corpus/typescript/modules files=8 goto=52 declarations=20 referenceTargets=21
 project tests/edge-corpus/typescript/private-names files=3 goto=33 declarations=22 referenceTargets=22
 project tests/edge-corpus/typescript/reexports-clean files=3 goto=4 declarations=2 referenceTargets=2
@@ -364,6 +409,42 @@ ref forward-call-signature-asi/forward.ts:7:6-7:13 type "Forward" -> forward-cal
 ref forward-call-signature-asi/forward.ts:7:6-7:13 type "Forward" -> forward-call-signature-asi/forward.ts:3:11-3:18 order=1
 ref forward-call-signature-asi/forward.ts:7:6-7:13 type "Forward" -> forward-call-signature-asi/forward.ts:4:11-4:18 order=2
 ref forward-call-signature-asi/forward.ts:7:6-7:13 type "Forward" -> forward-call-signature-asi/forward.ts:7:6-7:13 order=3
+ref loop-catch-shadow-js/lib.js:1:17-1:23 function "helper" -> loop-catch-shadow-js/lib.js:1:17-1:23 order=0
+ref loop-catch-shadow-js/lib.js:1:17-1:23 function "helper" -> loop-catch-shadow-js/use.js:1:10-1:16 order=1 via={"import":{"from":"./lib.js","imported":"helper","importedRange":"1:10-1:16@9:15","kind":"named","local":"helper","localRange":"1:10-1:16@9:15","resolved":"loop-catch-shadow-js/lib.js","typeOnly":false},"importBinding":"imported"}
+ref loop-catch-shadow-js/lib.js:1:17-1:23 function "helper" -> loop-catch-shadow-js/use.js:21:10-21:16 order=2 via={"import":{"from":"./lib.js","imported":"helper","importedRange":"1:10-1:16@9:15","kind":"named","local":"helper","localRange":"1:10-1:16@9:15","resolved":"loop-catch-shadow-js/lib.js","typeOnly":false}} prov={"backend":"native","confidence":"high","resolution":"import"}
+ref loop-catch-shadow-js/use.js:12:14-12:20 variable "helper" -> loop-catch-shadow-js/use.js:12:14-12:20 order=0
+ref loop-catch-shadow-js/use.js:12:14-12:20 variable "helper" -> loop-catch-shadow-js/use.js:13:5-13:11 order=1
+ref loop-catch-shadow-js/use.js:15:14-15:20 variable "helper" -> loop-catch-shadow-js/use.js:15:14-15:20 order=0
+ref loop-catch-shadow-js/use.js:15:14-15:20 variable "helper" -> loop-catch-shadow-js/use.js:16:5-16:11 order=1
+ref loop-catch-shadow-js/use.js:20:17-20:22 function "plain" -> loop-catch-shadow-js/use.js:20:17-20:22 order=0
+ref loop-catch-shadow-js/use.js:2:7-2:10 variable "fns" -> loop-catch-shadow-js/use.js:12:24-12:27 order=2
+ref loop-catch-shadow-js/use.js:2:7-2:10 variable "fns" -> loop-catch-shadow-js/use.js:2:7-2:10 order=0
+ref loop-catch-shadow-js/use.js:2:7-2:10 variable "fns" -> loop-catch-shadow-js/use.js:8:5-8:8 order=1
+ref loop-catch-shadow-js/use.js:3:7-3:15 variable "registry" -> loop-catch-shadow-js/use.js:15:24-15:32 order=1
+ref loop-catch-shadow-js/use.js:3:7-3:15 variable "registry" -> loop-catch-shadow-js/use.js:3:7-3:15 order=0
+ref loop-catch-shadow-js/use.js:6:17-6:25 function "shadowed" -> loop-catch-shadow-js/use.js:6:17-6:25 order=0
+ref loop-catch-shadow-js/use.js:9:12-9:18 variable "helper" -> loop-catch-shadow-js/use.js:10:5-10:11 order=1
+ref loop-catch-shadow-js/use.js:9:12-9:18 variable "helper" -> loop-catch-shadow-js/use.js:9:12-9:18 order=0
+ref loop-catch-shadow/lib.ts:1:17-1:23 function "helper" -> loop-catch-shadow/lib.ts:1:17-1:23 order=0
+ref loop-catch-shadow/lib.ts:1:17-1:23 function "helper" -> loop-catch-shadow/use.ts:1:10-1:16 order=1 via={"import":{"from":"./lib","imported":"helper","importedRange":"1:10-1:16@9:15","kind":"named","local":"helper","localRange":"1:10-1:16@9:15","resolved":"loop-catch-shadow/lib.ts","typeOnly":false},"importBinding":"imported"}
+ref loop-catch-shadow/lib.ts:1:17-1:23 function "helper" -> loop-catch-shadow/use.ts:25:10-25:16 order=2 via={"import":{"from":"./lib","imported":"helper","importedRange":"1:10-1:16@9:15","kind":"named","local":"helper","localRange":"1:10-1:16@9:15","resolved":"loop-catch-shadow/lib.ts","typeOnly":false}} prov={"backend":"native","confidence":"high","resolution":"import"}
+ref loop-catch-shadow/use.ts:10:12-10:18 variable "helper" -> loop-catch-shadow/use.ts:10:12-10:18 order=0
+ref loop-catch-shadow/use.ts:10:12-10:18 variable "helper" -> loop-catch-shadow/use.ts:11:5-11:11 order=1
+ref loop-catch-shadow/use.ts:13:14-13:20 variable "helper" -> loop-catch-shadow/use.ts:13:14-13:20 order=0
+ref loop-catch-shadow/use.ts:13:14-13:20 variable "helper" -> loop-catch-shadow/use.ts:14:5-14:11 order=1
+ref loop-catch-shadow/use.ts:16:16-16:22 variable "helper" -> loop-catch-shadow/use.ts:16:16-16:22 order=0
+ref loop-catch-shadow/use.ts:16:16-16:22 variable "helper" -> loop-catch-shadow/use.ts:17:5-17:11 order=1
+ref loop-catch-shadow/use.ts:19:14-19:20 variable "helper" -> loop-catch-shadow/use.ts:19:14-19:20 order=0
+ref loop-catch-shadow/use.ts:19:14-19:20 variable "helper" -> loop-catch-shadow/use.ts:20:5-20:11 order=1
+ref loop-catch-shadow/use.ts:24:17-24:22 function "plain" -> loop-catch-shadow/use.ts:24:17-24:22 order=0
+ref loop-catch-shadow/use.ts:2:15-2:18 variable "fns" -> loop-catch-shadow/use.ts:13:24-13:27 order=2
+ref loop-catch-shadow/use.ts:2:15-2:18 variable "fns" -> loop-catch-shadow/use.ts:2:15-2:18 order=0
+ref loop-catch-shadow/use.ts:2:15-2:18 variable "fns" -> loop-catch-shadow/use.ts:9:5-9:8 order=1
+ref loop-catch-shadow/use.ts:3:15-3:20 variable "items" -> loop-catch-shadow/use.ts:16:28-16:33 order=1
+ref loop-catch-shadow/use.ts:3:15-3:20 variable "items" -> loop-catch-shadow/use.ts:3:15-3:20 order=0
+ref loop-catch-shadow/use.ts:4:15-4:23 variable "registry" -> loop-catch-shadow/use.ts:19:24-19:32 order=1
+ref loop-catch-shadow/use.ts:4:15-4:23 variable "registry" -> loop-catch-shadow/use.ts:4:15-4:23 order=0
+ref loop-catch-shadow/use.ts:7:17-7:25 function "shadowed" -> loop-catch-shadow/use.ts:7:17-7:25 order=0
 ref modules/consumer.ts:10:7-10:14 variable "starred" -> modules/consumer.ts:10:7-10:14 order=0
 ref modules/consumer.ts:11:7-11:17 variable "namespaced" -> modules/consumer.ts:11:7-11:17 order=0
 ref modules/consumer.ts:12:7-12:20 variable "namespaceGoto" -> modules/consumer.ts:12:7-12:20 order=0
@@ -556,6 +637,24 @@ refs forward-call-signature-asi/forward.ts:3:4-3:6 type "T1" -> ok forward-call-
 refs forward-call-signature-asi/forward.ts:4:4-4:6 type "T2" -> ok forward-call-signature-asi/forward.ts:4:4-4:6 type "T2" coverage=complete scope=indexed_candidates reasons=[] affected=[] count=2 prov={"backend":"native","confidence":"high","resolution":"exact"}
 refs forward-call-signature-asi/forward.ts:7:14-7:15 type "T" -> ok forward-call-signature-asi/forward.ts:7:14-7:15 type "T" coverage=complete scope=indexed_candidates reasons=[] affected=[] count=2 prov={"backend":"native","confidence":"high","resolution":"exact"}
 refs forward-call-signature-asi/forward.ts:7:6-7:13 type "Forward" -> ok forward-call-signature-asi/forward.ts:7:6-7:13 type "Forward" coverage=complete scope=indexed_candidates reasons=[] affected=[] count=4 prov={"backend":"native","confidence":"high","resolution":"exact"}
+refs loop-catch-shadow-js/lib.js:1:17-1:23 function "helper" -> ok loop-catch-shadow-js/lib.js:1:17-1:23 function "helper" coverage=complete scope=indexed_candidates reasons=[] affected=[] count=3 prov={"backend":"native","confidence":"high","resolution":"exact"}
+refs loop-catch-shadow-js/use.js:12:14-12:20 variable "helper" -> ok loop-catch-shadow-js/use.js:12:14-12:20 variable "helper" coverage=complete scope=indexed_candidates reasons=[] affected=[] count=2 prov={"backend":"native","confidence":"high","resolution":"exact"}
+refs loop-catch-shadow-js/use.js:15:14-15:20 variable "helper" -> ok loop-catch-shadow-js/use.js:15:14-15:20 variable "helper" coverage=complete scope=indexed_candidates reasons=[] affected=[] count=2 prov={"backend":"native","confidence":"high","resolution":"exact"}
+refs loop-catch-shadow-js/use.js:20:17-20:22 function "plain" -> ok loop-catch-shadow-js/use.js:20:17-20:22 function "plain" coverage=complete scope=indexed_candidates reasons=[] affected=[] count=1 prov={"backend":"native","confidence":"high","resolution":"exact"}
+refs loop-catch-shadow-js/use.js:2:7-2:10 variable "fns" -> ok loop-catch-shadow-js/use.js:2:7-2:10 variable "fns" coverage=complete scope=indexed_candidates reasons=[] affected=[] count=3 prov={"backend":"native","confidence":"high","resolution":"exact"}
+refs loop-catch-shadow-js/use.js:3:7-3:15 variable "registry" -> ok loop-catch-shadow-js/use.js:3:7-3:15 variable "registry" coverage=complete scope=indexed_candidates reasons=[] affected=[] count=2 prov={"backend":"native","confidence":"high","resolution":"exact"}
+refs loop-catch-shadow-js/use.js:6:17-6:25 function "shadowed" -> ok loop-catch-shadow-js/use.js:6:17-6:25 function "shadowed" coverage=complete scope=indexed_candidates reasons=[] affected=[] count=1 prov={"backend":"native","confidence":"high","resolution":"exact"}
+refs loop-catch-shadow-js/use.js:9:12-9:18 variable "helper" -> ok loop-catch-shadow-js/use.js:9:12-9:18 variable "helper" coverage=complete scope=indexed_candidates reasons=[] affected=[] count=2 prov={"backend":"native","confidence":"high","resolution":"exact"}
+refs loop-catch-shadow/lib.ts:1:17-1:23 function "helper" -> ok loop-catch-shadow/lib.ts:1:17-1:23 function "helper" coverage=complete scope=indexed_candidates reasons=[] affected=[] count=3 prov={"backend":"native","confidence":"high","resolution":"exact"}
+refs loop-catch-shadow/use.ts:10:12-10:18 variable "helper" -> ok loop-catch-shadow/use.ts:10:12-10:18 variable "helper" coverage=complete scope=indexed_candidates reasons=[] affected=[] count=2 prov={"backend":"native","confidence":"high","resolution":"exact"}
+refs loop-catch-shadow/use.ts:13:14-13:20 variable "helper" -> ok loop-catch-shadow/use.ts:13:14-13:20 variable "helper" coverage=complete scope=indexed_candidates reasons=[] affected=[] count=2 prov={"backend":"native","confidence":"high","resolution":"exact"}
+refs loop-catch-shadow/use.ts:16:16-16:22 variable "helper" -> ok loop-catch-shadow/use.ts:16:16-16:22 variable "helper" coverage=complete scope=indexed_candidates reasons=[] affected=[] count=2 prov={"backend":"native","confidence":"high","resolution":"exact"}
+refs loop-catch-shadow/use.ts:19:14-19:20 variable "helper" -> ok loop-catch-shadow/use.ts:19:14-19:20 variable "helper" coverage=complete scope=indexed_candidates reasons=[] affected=[] count=2 prov={"backend":"native","confidence":"high","resolution":"exact"}
+refs loop-catch-shadow/use.ts:24:17-24:22 function "plain" -> ok loop-catch-shadow/use.ts:24:17-24:22 function "plain" coverage=complete scope=indexed_candidates reasons=[] affected=[] count=1 prov={"backend":"native","confidence":"high","resolution":"exact"}
+refs loop-catch-shadow/use.ts:2:15-2:18 variable "fns" -> ok loop-catch-shadow/use.ts:2:15-2:18 variable "fns" coverage=complete scope=indexed_candidates reasons=[] affected=[] count=3 prov={"backend":"native","confidence":"high","resolution":"exact"}
+refs loop-catch-shadow/use.ts:3:15-3:20 variable "items" -> ok loop-catch-shadow/use.ts:3:15-3:20 variable "items" coverage=complete scope=indexed_candidates reasons=[] affected=[] count=2 prov={"backend":"native","confidence":"high","resolution":"exact"}
+refs loop-catch-shadow/use.ts:4:15-4:23 variable "registry" -> ok loop-catch-shadow/use.ts:4:15-4:23 variable "registry" coverage=complete scope=indexed_candidates reasons=[] affected=[] count=2 prov={"backend":"native","confidence":"high","resolution":"exact"}
+refs loop-catch-shadow/use.ts:7:17-7:25 function "shadowed" -> ok loop-catch-shadow/use.ts:7:17-7:25 function "shadowed" coverage=complete scope=indexed_candidates reasons=[] affected=[] count=1 prov={"backend":"native","confidence":"high","resolution":"exact"}
 refs modules/consumer.ts:10:7-10:14 variable "starred" -> ok modules/consumer.ts:10:7-10:14 variable "starred" coverage=complete scope=indexed_candidates reasons=[] affected=[] count=1 prov={"backend":"native","confidence":"high","resolution":"exact"}
 refs modules/consumer.ts:11:7-11:17 variable "namespaced" -> ok modules/consumer.ts:11:7-11:17 variable "namespaced" coverage=complete scope=indexed_candidates reasons=[] affected=[] count=1 prov={"backend":"native","confidence":"high","resolution":"exact"}
 refs modules/consumer.ts:12:7-12:20 variable "namespaceGoto" -> ok modules/consumer.ts:12:7-12:20 variable "namespaceGoto" coverage=complete scope=indexed_candidates reasons=[] affected=[] count=1 prov={"backend":"native","confidence":"high","resolution":"exact"}

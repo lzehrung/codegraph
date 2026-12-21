@@ -4,6 +4,7 @@
  */
 import type { CallFormOmission, MatrixCell } from "../types.js";
 import { closureParameterShadowCell } from "../../helpers/closure-parameter-shadow-fixture.js";
+import { loopCatchShadowCells } from "../../helpers/loop-catch-shadow-fixture.js";
 
 export const jsOmissions: readonly CallFormOmission[] = [
   {
@@ -16,6 +17,7 @@ export const jsOmissions: readonly CallFormOmission[] = [
 
 export const jsCells: MatrixCell[] = [
   closureParameterShadowCell("js"),
+  ...loopCatchShadowCells("js"),
   {
     id: "js/private-self-member-call",
     language: "js",

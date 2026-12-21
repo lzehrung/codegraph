@@ -11,6 +11,8 @@ file commonjs-namespace/decoy-use.js -> commonjs-namespace/decoy.js raw=./decoy
 file commonjs-namespace/use.js -> commonjs-namespace/util.js raw=./util
 file commonjs/values-consumer.js -> commonjs/values.js raw=./values
 file commonjs/widget-consumer.js -> commonjs/widget.js raw=./widget
+file loop-catch-shadow-js/use.js -> loop-catch-shadow-js/lib.js raw=./lib.js
+file loop-catch-shadow/use.ts -> loop-catch-shadow/lib.ts raw=./lib
 file modules/barrel.ts -> modules/extra.ts raw=./extra
 file modules/barrel.ts -> modules/source.ts raw=./source
 file modules/consumer.ts -> modules/barrel.ts raw=./barrel
@@ -43,6 +45,21 @@ symbol commonjs/widget-ts.ts::create@2:12 -[instantiates]-> commonjs/widget-ts.t
 symbol commonjs/widget-ts.ts::create@2:12 -[member_of]-> commonjs/widget-ts.ts::WidgetTs@1:7
 symbol commonjs/widget.js::create@3:10 -[instantiates]-> commonjs/widget.js::Widget@2:7 site=3:32
 symbol commonjs/widget.js::create@3:10 -[member_of]-> commonjs/widget.js::Widget@2:7
+symbol loop-catch-shadow-js/use.js::helper@import -[helper]-> loop-catch-shadow-js/lib.js::helper@1:17
+symbol loop-catch-shadow-js/use.js::plain@20:17 -[calls]-> loop-catch-shadow-js/lib.js::helper@1:17 site=21:10
+symbol loop-catch-shadow-js/use.js::plain@20:17 -[uses]-> loop-catch-shadow-js/lib.js::helper@1:17
+symbol loop-catch-shadow-js/use.js::shadowed@6:17 -[calls]-> loop-catch-shadow-js/use.js::helper@12:14 site=13:5
+symbol loop-catch-shadow-js/use.js::shadowed@6:17 -[calls]-> loop-catch-shadow-js/use.js::helper@15:14 site=16:5
+symbol loop-catch-shadow-js/use.js::shadowed@6:17 -[calls]-> loop-catch-shadow-js/use.js::helper@9:12 site=10:5
+symbol loop-catch-shadow-js/use.js::shadowed@6:17 -[uses]-> loop-catch-shadow-js/lib.js::helper@1:17
+symbol loop-catch-shadow/use.ts::helper@import -[helper]-> loop-catch-shadow/lib.ts::helper@1:17
+symbol loop-catch-shadow/use.ts::plain@24:17 -[calls]-> loop-catch-shadow/lib.ts::helper@1:17 site=25:10
+symbol loop-catch-shadow/use.ts::plain@24:17 -[uses]-> loop-catch-shadow/lib.ts::helper@1:17
+symbol loop-catch-shadow/use.ts::shadowed@7:17 -[calls]-> loop-catch-shadow/use.ts::helper@10:12 site=11:5
+symbol loop-catch-shadow/use.ts::shadowed@7:17 -[calls]-> loop-catch-shadow/use.ts::helper@13:14 site=14:5
+symbol loop-catch-shadow/use.ts::shadowed@7:17 -[calls]-> loop-catch-shadow/use.ts::helper@16:16 site=17:5
+symbol loop-catch-shadow/use.ts::shadowed@7:17 -[calls]-> loop-catch-shadow/use.ts::helper@19:14 site=20:5
+symbol loop-catch-shadow/use.ts::shadowed@7:17 -[uses]-> loop-catch-shadow/lib.ts::helper@1:17
 symbol modules/consumer.ts::Widget@import -[default]-> modules/source.ts::Widget@4:22
 symbol modules/consumer.ts::facadeVisible@import -[visible]-> modules/source.ts::original@2:14
 symbol modules/consumer.ts::localAlias@import -[alias]-> modules/source.ts::original@2:14
