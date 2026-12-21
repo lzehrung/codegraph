@@ -1,16 +1,38 @@
 import fs from "node:fs";
+import os from "node:os";
 import path from "node:path";
 import { parseArgs } from "node:util";
 import { isDeepStrictEqual } from "node:util";
-import { answerCacheKey, distIdentity, ledgerInputs, targetCache } from "./answer-ledger-lib.mjs";
+import { fileURLToPath } from "node:url";
+import {
+  answerCacheKey,
+  distIdentity,
+  ledgerInputs,
+  ledgerSnapshotRoots,
+  snapshotNames,
+  targetCache,
+} from "./answer-ledger-lib.mjs";
 import { classifyAnswerPair, collectOracleEvidence, queryFailed } from "./answer-ledger-classify.mjs";
 import { probeBatch, SNAPSHOT_DECLARATION_ABSENT, TARGETS_PER_BATCH } from "./answer-ledger-worker.mjs";
+import {
+  evidenceCache,
+  evidencePublication,
+  identityKey,
+  ledgerCacheProblem,
+  LEDGER_FILES,
+  matchesFiles,
+  workerEvidence,
+} from "./review-evidence-cache.mjs";
+
+const source = path.resolve(fileURLToPath(new URL("..", import.meta.url)));
+const DEFAULT_TIMEOUT_SECONDS = 30;
 
 const USAGE = `Usage:
   npm run answers:ledger -- --base-dist DIR --head-dist DIR --out DIR --base-answers DIR --head-answers DIR [--corpus-dir DIR] [--sample N]
   npm run answers:ledger -- --base-dist DIR --head-dist DIR --out DIR --root DIR --targets FILE
 
-  --cache-dir DIR   Reuse query results across runs (default: OUT/cache)
+  --cache-dir DIR   Reuse queries (default: OUT/cache, or REVIEW_CACHE_DIR/answer-ledger)
+  --review-cache-dir DIR  Publish reports for verified review snapshots
   --jobs N          Maximum simultaneous child processes (default: 1)
   --timeout SECONDS Time limit per API query (default: 30)
   --targets FILE    JSON array of {file, line, column} positions; paths relative to --root, coordinates 1-based
@@ -35,6 +57,7 @@ function optionsFor(argv) {
     "root",
     "targets",
     "cache-dir",
+    "review-cache-dir",
   ];
   const { values } = parseArgs({
     args: argv,
@@ -42,15 +65,16 @@ function optionsFor(argv) {
       ...Object.fromEntries(keys.map((key) => [key, { type: "string" }])),
       sample: { type: "string", default: "0" },
       jobs: { type: "string", default: "1" },
-      timeout: { type: "string", default: "30" },
+      timeout: { type: "string", default: String(DEFAULT_TIMEOUT_SECONDS) },
       help: { type: "boolean", short: "h" },
     },
   });
   if (values.help) return undefined;
-  const [baseDist, headDist, out, baseAnswers, headAnswers, corpusDir, root, targets, cacheDir] = keys.map((key) => {
-    if (values[key] !== undefined && !values[key].trim()) throw new Error(`--${key} requires a path.`);
-    return values[key] === undefined ? undefined : path.resolve(values[key]);
-  });
+  const [baseDist, headDist, out, baseAnswers, headAnswers, corpusDir, root, targets, cacheDir, reviewCacheDir] =
+    keys.map((key) => {
+      if (values[key] !== undefined && !values[key].trim()) throw new Error(`--${key} requires a path.`);
+      return values[key] === undefined ? undefined : path.resolve(values[key]);
+    });
   if (!baseDist || !headDist || !out) throw new Error("--base-dist, --head-dist and --out are required.");
   const sample = integer(values.sample, "sample", 0);
   const explicit = root || targets;
@@ -69,7 +93,8 @@ function optionsFor(argv) {
     root,
     targets,
     sample,
-    cacheDir: cacheDir ?? path.join(out, "cache"),
+    cacheDir: cacheDir ?? (reviewCacheDir ? path.join(reviewCacheDir, "answer-ledger") : path.join(out, "cache")),
+    reviewCacheDir,
     jobs: integer(values.jobs, "jobs", 1),
     timeoutMs: 1000 * integer(values.timeout, "timeout", 1, 2_147_483),
   };
@@ -95,9 +120,9 @@ async function probeSide(entries, side, phase, build, options, cache, stats) {
   const pending = new Map();
   let count = 0;
   for (const entry of entries) {
-    const key = answerCacheKey(build.id, entry.revision, entry.target, options.timeoutMs);
+    const key = build.id && answerCacheKey(build.id, entry.revision, entry.target, options.timeoutMs);
     const answers = (entry[side] ??= {});
-    answers[phase] ??= cache.read(key);
+    if (key) answers[phase] ??= cache.read(key);
     if (answers[phase]) {
       stats[side][phase].hits += 1;
       continue;
@@ -108,12 +133,13 @@ async function probeSide(entries, side, phase, build, options, cache, stats) {
   }
   if (!count) return;
   console.log(`${side} ${phase}: probing ${count} targets`);
+  const started = performance.now();
   let completed = 0;
   const width = phase === "solo" ? 1 : TARGETS_PER_BATCH;
   const jobs = [];
   const warmups = [];
   for (const [project, items] of pending) {
-    const cacheDir = path.join(options.cacheDir, "indexes", build.id, items[0].revision);
+    const cacheDir = build.id ? path.join(options.cacheDir, "indexes", build.id, items[0].revision) : build.scratch;
     for (let start = 0; start < items.length; start += width) {
       const job = { settings: { dist: build.dist, project, cacheDir }, items: items.slice(start, start + width) };
       // Fill the stock project/graph disk cache before launching more batches for the same build and corpus.
@@ -125,7 +151,7 @@ async function probeSide(entries, side, phase, build, options, cache, stats) {
     await probeBatch(settings, [...byTarget.keys()], options.timeoutMs, (target, answers) => {
       const entry = byTarget.get(target);
       entry.answers[phase] = answers;
-      if (!Object.values(answers).some(queryFailed)) cache.write(entry.key, answers);
+      if (entry.key && !Object.values(answers).some(queryFailed)) cache.write(entry.key, answers);
       stats[side][phase].queried += 1;
       completed += 1;
       if (completed % 250 === 0 || completed === count) console.log(`${side} ${phase}: ${completed}/${count} targets`);
@@ -133,6 +159,7 @@ async function probeSide(entries, side, phase, build, options, cache, stats) {
   }
   await runJobs(warmups, options.jobs, run);
   await runJobs(jobs, options.jobs, run);
+  console.log(`${side} ${phase} elapsed: ${((performance.now() - started) / 1000).toFixed(2)}s`);
 }
 
 function timedOut(answer) {
@@ -277,15 +304,35 @@ function markdown(ledger) {
   return `${lines.join("\n")}\n`;
 }
 
-async function run(options) {
-  const started = performance.now();
-  const entries = ledgerInputs(options);
-  const base = { dist: options.baseDist, id: distIdentity(options.baseDist) };
-  const head = {
-    dist: options.headDist,
-    id: options.headDist === options.baseDist ? base.id : distIdentity(options.headDist),
-  };
-  const sharedBuild = base.id === head.id;
+async function reviewPublication(options) {
+  if (!options.reviewCacheDir || options.root || options.sample || options.timeoutMs !== 1000 * DEFAULT_TIMEOUT_SECONDS)
+    return undefined;
+  const cache = evidenceCache(options.reviewCacheDir);
+  const kind = options.corpusDir ? "pinned-answers" : "fixture-answers";
+  return evidencePublication(options.reviewCacheDir, async () => {
+    const names = snapshotNames(options.baseAnswers);
+    const roots = ledgerSnapshotRoots(options.corpusDir, names);
+    const expected = roots.map(({ name }) => `${name}.txt`).sort();
+    const evidence = workerEvidence(source, options.corpusDir ? roots : undefined);
+    const snapshots = {};
+    for (const [side, directory, dist] of [
+      ["base", options.baseAnswers, options.baseDist],
+      ["head", options.headAnswers, options.headDist],
+    ]) {
+      const key = identityKey(await evidence.snapshot(kind, dist));
+      if (!key) return null;
+      const cached = await cache.readEntry(kind, key, expected);
+      // A caller can supply arbitrary snapshot directories. Only a pair recorded by the producers
+      // can publish a review report; the per-target cache still serves other ledger runs.
+      if (cached.status !== "hit" || !(await matchesFiles(directory, cached.entry.files))) return null;
+      snapshots[side] = key;
+    }
+    return evidence.ledger(kind, snapshots);
+  });
+}
+
+async function replay(options, entries, base, head) {
+  const sharedBuild = base === head || (base.id !== null && base.id === head.id);
   const caches = Object.fromEntries(
     ["batch", "solo"].map((phase) => [phase, targetCache(path.join(options.cacheDir, "targets", phase))]),
   );
@@ -348,10 +395,30 @@ async function run(options) {
     project: project.label,
     ...(row.solo ? { batch } : {}),
   }));
-  const ledger = { schemaVersion: 1, builds: { base: base.id, head: head.id }, sharedBuild, summary, targets };
+  return { schemaVersion: 1, builds: { base: base.id, head: head.id }, sharedBuild, summary, targets };
+}
+
+async function run(options) {
+  const started = performance.now();
+  const entries = ledgerInputs(options);
+  const base = { dist: options.baseDist, id: await distIdentity(options.baseDist) };
+  const head =
+    options.headDist === options.baseDist ? base : { dist: options.headDist, id: await distIdentity(options.headDist) };
+  const publish = await reviewPublication(options);
+  const scratch = base.id && head.id ? undefined : fs.mkdtempSync(path.join(os.tmpdir(), "cg-ledger-"));
+  if (!base.id) base.scratch = path.join(scratch, "base");
+  if (!head.id && head !== base) head.scratch = path.join(scratch, "head");
+  let ledger;
+  try {
+    ledger = await replay(options, entries, base, head);
+  } finally {
+    if (scratch) fs.rmSync(scratch, { recursive: true, force: true, maxRetries: 3 });
+  }
   fs.mkdirSync(options.out, { recursive: true });
   fs.writeFileSync(path.join(options.out, "ledger.json"), `${JSON.stringify(ledger)}\n`);
   fs.writeFileSync(path.join(options.out, "summary.md"), markdown(ledger));
+  if (publish && !ledgerCacheProblem(ledger)) await publish(options.out, LEDGER_FILES);
+  const { summary } = ledger;
   console.log(
     `${summary.targets} targets; ${summary.counts.differing} differences (${summary.counts.fix} fix, ${summary.counts.regression} regression, ${summary.counts["conservative-loss"]} conservative-loss, ${summary.counts.unclear} unclear). Elapsed: ${((performance.now() - started) / 1000).toFixed(2)}s.`,
   );

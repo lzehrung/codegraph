@@ -138,7 +138,7 @@ describe("answer ledger inputs", () => {
       headDist: buildDist,
     };
     const [{ revision, target }] = ledgerInputs(options);
-    const build = distIdentity(buildDist);
+    const build = await distIdentity(buildDist);
     const cache = targetCache(options.cacheDir);
     const key = answerCacheKey(build, revision, target, 30_000);
     const value = { batch: answer() };
@@ -146,7 +146,7 @@ describe("answer ledger inputs", () => {
     expect(cache.read(key)).toEqual(value);
     expect(cache.read(answerCacheKey(build, revision, target, 10_000))).toBeUndefined();
     fs.writeFileSync(program, "export const version = 2;\n");
-    expect(cache.read(answerCacheKey(distIdentity(buildDist), revision, target, 30_000))).toBeUndefined();
+    expect(cache.read(answerCacheKey(await distIdentity(buildDist), revision, target, 30_000))).toBeUndefined();
     fs.writeFileSync(source, "x = 2\n");
     const [edited] = ledgerInputs(options);
     expect(cache.read(answerCacheKey(build, edited.revision, target, 30_000))).toBeUndefined();
@@ -260,6 +260,7 @@ async function fakeSnapshotReplay(source: string) {
     "answer-ledger-worker.mjs",
     "answer-snapshot-lib.mjs",
     "benchmarks/paired-benchmark-lib.mjs",
+    "review-evidence-cache.mjs",
     "snapshot-paths-lib.mjs",
   ]) {
     const target = path.join(checkout, "scripts", file);

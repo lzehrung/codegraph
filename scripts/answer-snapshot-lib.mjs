@@ -5,6 +5,7 @@ import path from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { resolveCorpusPins } from "./benchmarks/paired-benchmark-lib.mjs";
 import { absoluteSnapshotPathPatterns } from "./snapshot-paths-lib.mjs";
+import { evidencePublication, workerEvidence } from "./review-evidence-cache.mjs";
 
 /**
  * @typedef {object} AnswerProject
@@ -397,6 +398,7 @@ function parseArgs(argv, pinned) {
   const options = {
     directory: pinned ? "" : DEFAULT_DIR,
     dist: path.join(rootDir, "dist"),
+    cacheDir: "",
     explicitDirectory: false,
     corpusDir: "",
     families: "",
@@ -404,7 +406,7 @@ function parseArgs(argv, pinned) {
     check: false,
     help: false,
   };
-  const values = { "--dir": "directory", "--dist": "dist" };
+  const values = { "--dir": "directory", "--dist": "dist", "--cache-dir": "cacheDir" };
   if (pinned) Object.assign(values, { "--corpus-dir": "corpusDir", "--families": "families", "--jobs": "jobs" });
   for (let index = 0; index < argv.length; index += 1) {
     const arg = argv[index];
@@ -486,7 +488,7 @@ export function assertAnswerScratchDirectory(directory, projectDirectories, dist
   const output = realOutputPath(directory);
   const protectedDirectories = [rootDir, path.resolve(distDirectory, ".."), ...projectDirectories];
   for (const protectedDirectory of protectedDirectories) {
-    const base = fs.realpathSync(protectedDirectory);
+    const base = realOutputPath(protectedDirectory);
     if (contained(base, output) || contained(output, base))
       throw new Error("Pinned answer snapshots require a scratch --dir outside Codegraph and every indexed corpus.");
   }
@@ -595,6 +597,7 @@ export async function runAnswerSnapshots(argv, pinned = false, manifest = undefi
         "  --check          Compare without writing; report the first answer differences",
         `  --dir <path>     ${pinned ? "Required external scratch output; never committed" : `Snapshot output (default: ${DEFAULT_DIR}); explicit paths resolve against cwd`}`,
         "  --dist <path>    Read an already-built dist directory (for base/head comparisons); never rebuilds it",
+        "  --cache-dir <path> Publish verified outputs to the shared review cache",
         ...(pinned
           ? [
               "  --jobs <n>       Index up to n corpora at once in child processes (default 1); output and failures match --jobs 1",
@@ -624,6 +627,17 @@ export async function runAnswerSnapshots(argv, pinned = false, manifest = undefi
       roots.flatMap((root) => root.projects.map((project) => project.directory)),
       distDirectory,
     );
+  let publish;
+  if (options.cacheDir) {
+    const cacheDir = path.resolve(options.cacheDir);
+    const projects = roots.flatMap((root) => root.projects.map((project) => project.directory));
+    assertAnswerScratchDirectory(cacheDir, [...projects, directory], distDirectory);
+    const kind = pinned ? "pinned-answers" : "fixture-answers";
+    publish = await evidencePublication(cacheDir, () => {
+      const current = pinned ? discoverPinnedAnswerRoots(options.corpusDir, options.families, manifest) : undefined;
+      return workerEvidence(rootDir, current).snapshot(kind, distDirectory);
+    });
+  }
   const count = roots.reduce((total, root) => total + root.projects.length, 0);
   console.log(`Indexing ${count} answer projects in ${roots.length} snapshot files...`);
   const command = pinned ? "npm run answers:snapshot:corpora" : REGENERATE;
@@ -646,6 +660,7 @@ export async function runAnswerSnapshots(argv, pinned = false, manifest = undefi
     regenerate += ` -- ${regenerateArguments.map((argument) => quoted(argument.split(path.sep).join("/"))).join(" ")}`;
   }
   updateAnswerSnapshots(snapshots, directory, options.check, regenerate);
+  await publish?.(directory, [...snapshots.keys()].sort());
   console.log(
     `Answer snapshot elapsed: ${((performance.now() - started) / 1000).toFixed(2)}s (index, answers, compare/write).`,
   );

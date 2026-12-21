@@ -3,6 +3,8 @@ import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { absoluteSnapshotPathPatterns } from "./snapshot-paths-lib.mjs";
+import { assertAnswerScratchDirectory } from "./answer-snapshot-lib.mjs";
+import { evidencePublication, workerEvidence } from "./review-evidence-cache.mjs";
 
 const rootDir = path.resolve(fileURLToPath(new URL("..", import.meta.url)));
 const SAMPLES_DIR = "tests/samples";
@@ -37,6 +39,7 @@ function usage() {
     "Options:",
     `  --dir <path>  Snapshot directory (default: ${DEFAULT_SNAPSHOT_DIR})`,
     "  --dist <path> Read an already-built dist directory (for base/head comparisons); never rebuilds it",
+    "  --cache-dir <path> Publish verified outputs to the shared review cache",
     "  --check       Verify the committed snapshot is current; do not write",
     "  --help, -h    Show this help",
   ].join("\n");
@@ -49,7 +52,13 @@ function readValue(argv, index, flag) {
 }
 
 function parseArgs(argv) {
-  const options = { snapshotDir: DEFAULT_SNAPSHOT_DIR, dist: undefined, check: false, help: false };
+  const options = {
+    snapshotDir: DEFAULT_SNAPSHOT_DIR,
+    dist: undefined,
+    cacheDir: undefined,
+    check: false,
+    help: false,
+  };
   let index = 0;
   while (index < argv.length) {
     const arg = argv[index];
@@ -61,6 +70,9 @@ function parseArgs(argv) {
       index += 2;
     } else if (arg === "--dist") {
       options.dist = readValue(argv, index, arg);
+      index += 2;
+    } else if (arg === "--cache-dir") {
+      options.cacheDir = readValue(argv, index, arg);
       index += 2;
     } else if (arg === "--check") {
       options.check = true;
@@ -407,16 +419,23 @@ async function main() {
   // As in answer-snapshot.mjs, an explicit --dist resolves against cwd.
   const explicitDist = options.dist !== undefined;
   const distDirectory = explicitDist ? path.resolve(options.dist) : path.join(rootDir, "dist");
+  const snapshotDir = path.resolve(rootDir, options.snapshotDir);
+  let publish;
+  if (options.cacheDir) {
+    const cacheDir = path.resolve(options.cacheDir);
+    assertAnswerScratchDirectory(cacheDir, [snapshotDir], distDirectory);
+    publish = await evidencePublication(cacheDir, () => workerEvidence(rootDir).snapshot("graph-edges", distDirectory));
+  }
   const codegraph = await loadCodegraph(distDirectory, explicitDist);
   const roots = discoverRoots();
   const projectCount = roots.reduce((count, root) => count + root.projects.length, 0);
   console.log(`Indexing ${projectCount} corpus projects in ${roots.length} snapshot files...`);
   const snapshots = await generateSnapshots(codegraph, roots, distDirectory);
 
-  const snapshotDir = path.resolve(rootDir, options.snapshotDir);
   const displayDir = path.relative(rootDir, snapshotDir).split(path.sep).join("/") || ".";
   if (options.check) checkSnapshots(snapshots, snapshotDir, displayDir);
   else writeSnapshots(snapshots, snapshotDir, displayDir);
+  await publish?.(snapshotDir, [...snapshots.keys()].sort());
 }
 
 try {

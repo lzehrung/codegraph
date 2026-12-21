@@ -1,8 +1,8 @@
 {
   "schemaVersion": 2,
-  "generatedAt": "2026-12-21T12:20:09.168Z",
+  "generatedAt": "2026-12-21T20:52:40.259Z",
   "source": "tests/languages/*.test.ts via vitest",
-  "nodeVersion": "v22.23.4",
+  "nodeVersion": "v24.22.2",
   "numTotalTests": 1744,
   "numFailedTests": 0,
   "languages": [

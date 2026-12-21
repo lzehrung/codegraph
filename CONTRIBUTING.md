@@ -171,8 +171,11 @@ dot-prefixed names ending in `.md` or `.txt`.
 
 Verification order for a change that needs a review:
 
-1. The implementer runs the targeted tests and `npm run check:fixtures`, and times the change only when no review will run.
-2. One `codegraph-pre-merge` review. It reads the deterministic snapshots and the answer ledger and measures performance once.
+1. The implementer runs the targeted tests and `npm run check:fixtures`. After building the clean head,
+   write fixture answers, pinned answers, and graph edges to scratch with `--cache-dir <review-cache>`.
+   Run `npm run answers:ledger` against base with `--review-cache-dir <review-cache>` for each changed
+   answer snapshot. Use the same `cacheDir` for the review. Time the change only when no review will run.
+2. One `codegraph-pre-merge` review reads these outputs, computes missing evidence, and measures performance once.
 3. Each fix round is verified by rerunning the reviewer's repros and `npm run answers:ledger` against base. A second review runs only when the round changes answers outside its findings or adds a new mechanism.
 4. The [maintainer merge script](#maintainer-merges) runs the PR gate on the final rebased head, then waits for green CI on that exact head.
 
@@ -182,7 +185,10 @@ Verification order for a change that needs a review:
 - `codegraph-fix` reproduces every task item on the baseline, triages scope, implements in place, builds and runs focused verification, creates one local commit, then amends it for confirmed introduced review blockers. `maxRounds` defaults to 3; `fullGate: true` adds the final `npm run check` and at most one extra real-failure correction.
 - `codegraph-pre-merge` is read-only and requires built head and baseline checkouts. The regression lane reads fixture answers, pinned answers (including CPython), graph-edge diffs, and the [answer ledger](docs/benchmarks/answer-ledger.md) under `<scratch>/deterministic/`. The workflow runs `npm run answers:ledger` for changed answer targets; the lane investigates regression and unclear rows and probes only affected forms the snapshots do not cover. A missing or failed snapshot or ledger fails the review and is reported as a comparison not executed, never as no changes.
 - For extra corpora, compare affected targets plus a seeded sample of up to `extraCorpusSampleSize` other declarations per corpus (default 2,000; `0` compares only affected targets). `extraCorpusSeed` selects the sample (default `"codegraph-pre-merge-v1"`). Do not sweep the entire project's references.
-- By default, when both builds need pinned snapshots, they run two corpus jobs each at the same time. When only one build needs a pinned snapshot, it runs up to four corpus jobs. The ledger defaults to two jobs. Set `snapshotJobs` to override the snapshot job count per build and the ledger job count (up to four for the ledger).
+- By default, when both builds need pinned snapshots, they run two corpus jobs each at the same time.
+  When only one build needs a pinned snapshot, it runs up to four corpus jobs. The ledger uses two
+  jobs by default, or four when it reuses a snapshot from either build. `snapshotJobs` overrides the
+  snapshot and ledger job counts (up to four for the ledger).
 - `laneBudgetSeconds` overrides agent deadlines by lane (defaults: `regression` 1800, `test-gaps` 900, `cache` 1800, `performance` 1800). If a deadline or the adapter timeout is reached, the last checkpoint supplies findings and a list of what was covered and skipped. The lane reports `incomplete` and reruns on resume; ODW's adapter timeout is still the hard stop. Other incomplete results fail the review. A result that breaks a workflow check gets one correction within the same budget; only goal accounting mistakes can survive that correction.
 - The cache lane owns session, MCP, watcher, warm/cold, incremental-update, and epoch scenarios; the test-gaps lane owns missing tests. Changes under `src/`, `packages/`, or `scripts/benchmarks/` trigger work counts. The performance lane times five interleaved base/head rounds if parsed, read, stat, or SQL count ranges do not overlap, or if the diff touches `src/indexer/`, `src/graphs/`, `src/util/resolution/`, `src/native/`, `src/util/project-files.ts`, or `src/util/paths.ts`. Use `performance: "force"` or `"skip"` to override. Skipped performance claims no goals.
 - The workflow splits `goals` into items at line breaks and at numbered clauses: `(1)`, `1.`, or `1)` at the start of a line or after a colon, semicolon, or sentence end. Other sentences stay in their item, so write each separate check as a numbered clause or on its own line. Text before the first number is one item. Each lane that completes accounts for each item exactly once, as probed with its own evidence and artifacts or as another lane's.
@@ -193,8 +199,14 @@ Verification order for a change that needs a review:
 - Each corpus sequence runs three times per build on fresh copies. Each category and operation where every head run counts more than every base run becomes a candidate with call-site detail; unstable counts and lower counts are reported separately. When the performance lane runs, its reviewer must rule on every candidate. Verify reruns each candidate even when the performance lane skips timing or runs out of time; one that reproduces goes to `needsAcceptance`, and one that does not reproduce is dropped.
 - A review is clean (`clean: true`) only with no blocker, pending acceptance, unprobed goal, incomplete lane, or unchecked prior blocker. To accept a reproduced matrix candidate, pass `acceptedCosts`: entries `{ fingerprint, reason }` (the key may also be spelled `id`), with the fingerprint copied from `needsAcceptance` or from the report's NEEDS ACCEPTANCE lines. The fingerprint covers the corpus, scenario, category, operation, call sites, and counts (for persisted cases, the variant, mutation, and differing records), so changed counts need a new acceptance. A matched candidate is listed as accepted with its reason and does not block; put each accepted reason in the PR body. Reviewers never see `acceptedCosts`, and it is not a resume-key input: a rerun with the same `scratch` reuses Prepare and the completed lanes, reruns Verify, and applies the acceptances.
 - The matrix also runs persisted-data cases: a Python package whose imported module is ignored, plain and with a legacy project snapshot, with delete, rename, edit, and restore of that module as separate cases. Each case compares the first and second reopen of the disk cache with a cold index. A difference that only head has becomes a candidate that the cache lane and Verify must rule on; differences that both builds have are reported. Matrix counts never include timing, so each build's counts are cached like a snapshot, keyed by the build, the corpus content, the matrix runner, and the runtime.
-- The workflow caches each build's snapshots in `cacheDir` (absolute; default `codegraph-odw-cache` in the OS temporary directory; outside every checkout and corpus). The key covers the build's commit, `dist`, native addons, installed dependencies, fixture files or pinned corpus revisions and files, Git ignore rules, runtime, and the scripts that produce that snapshot. An unrelated head change does not invalidate a base snapshot. Changing the job count does not change the answers.
-  The answer ledger caches individual queries per build and corpus, so it replays only targets without a cached answer. The ledger report key covers both answer snapshots, the ledger scripts, and the Python version. Query failures and timeouts are not cached.
+- The workflow and standalone producers use one cache (`cacheDir`, default `codegraph-odw-cache` in
+  the OS temporary directory; outside every checkout and corpus). Snapshot keys cover the clean
+  build's Git tree, `dist`, native addons, installed dependencies, fixture files or pinned corpus
+  revisions and files, Git ignore rules, runtime, and the scoped producer scripts. A dirty checkout
+  or an input that cannot be fingerprinted bypasses the cache. Job counts do not change the keys.
+  The report key covers both verified answer snapshots, the ledger scripts, and the Python version.
+  The ledger's per-build query cache replays only targets without a cached answer. Query failures and
+  timeouts are not cached.
 - The cache checks the recorded file set and digests before use. It reports `hit`, `stored`, `prior`, `uncached`, or `failed`; `cacheMaxBytes` (default 5 GiB) bounds the snapshot, ledger report, and matrix cache. Entries used in the last 6 hours are kept. The ledger's query cache remains separate under `cacheDir`.
 - With `scratch`, Prepare, completed timings, and each completed lane save their checked result to `<scratch>/<name>/result.json`. A rerun reuses them when the commits, builds, evidence inputs, review settings, and workflow code match. Performance timings are never stored under `cacheDir`. `models` and `adapters` are not key inputs; use a new `scratch` to rerun every lane.
 - Verify independently checks P0/P1 candidates. It merges duplicate reports from different lanes at the same source location and reports the highest severity, all reporting lanes, and the number of duplicates merged.
@@ -212,8 +224,14 @@ Verification order for a change that needs a review:
 
 Pass `heavyLock` with the absolute lock path used by `npm run heavy`; do not wrap the whole review in that command. Snapshot cache hits do not take the lock. The snapshot batch, answer ledger runs, and the single paired timing session take it. The report shows the time the snapshot batch spent under the lock separately from total snapshot time.
 
-Workers can pass `snapshotKeysOnly: true` to get the expected keys and reuse the verified output directories in `cached.snapshots` and `cached.ledgers` without starting a review. A `null` directory means the worker must produce that output. Pass the same `cacheDir` plus `/answer-ledger` to the standalone ledger's `--cache-dir` to reuse individual queries.
-Record the keys when you produce `npm run answers:snapshot:corpora` or `npm run answers:ledger` outputs with the same inputs and options, then pass them as `priorSnapshots: [{ "dir": "<absolute output directory>", "key": "<recorded key>" }]` to reuse them in the review.
+Use `snapshotKeysOnly: true` to read verified output directories in `cached.snapshots` and
+`cached.ledgers` without starting a review. A `null` directory means there is no reusable output.
+On a miss, run the snapshot scripts with `--cache-dir <review-cache>` and write the outputs to
+separate scratch directories. For a changed answer snapshot, run `npm run answers:ledger` with
+`--review-cache-dir <review-cache>` and the base and head answer directories. It publishes the report
+if both input snapshots match their cache entries. By default it uses `<review-cache>/answer-ledger`
+for individual queries, the same directory the review passes to `--cache-dir`.
+To import older standalone outputs, pass `priorSnapshots: [{ "dir": "<absolute output directory>", "key": "<recorded key>" }]`.
 
 Both workflows require an absolute `pinnedCorpusDir`. Before the review lanes start, Prepare checks
 that every benchmark corpus is present, clean, and at the commit in `scripts/benchmarks/corpus.json`.

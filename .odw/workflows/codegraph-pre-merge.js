@@ -23,11 +23,31 @@ export const meta = {
 //         extraCorpusSampleSize?, extraCorpusSeed?, laneBudgetSeconds?, performance?: "force" | "skip",
 //         models?: { review }, adapters?: { review } }
 const { spawn } = process.getBuiltinModule("node:child_process");
-const { createHash } = process.getBuiltinModule("node:crypto");
 const fs = process.getBuiltinModule("node:fs");
 const { createRequire } = process.getBuiltinModule("node:module");
 const os = process.getBuiltinModule("node:os");
 const nodePath = process.getBuiltinModule("node:path");
+const { pathToFileURL } = process.getBuiltinModule("node:url");
+// Load the cache beside this workflow, not from the source being reviewed, which can be an older checkout.
+const workflowSource = arguments.callee.toString();
+const workflowFile =
+  /\n\/\/# sourceURL=([^\r\n]+)/u.exec(workflowSource)?.[1] ??
+  nodePath.join(process.cwd(), ".odw", "workflows", "codegraph-pre-merge.js");
+const evidenceModule = nodePath.resolve(nodePath.dirname(workflowFile), "../../scripts/review-evidence-cache.mjs");
+const {
+  CACHE_FORMAT,
+  LEDGER_FILES,
+  SNAPSHOTS,
+  buildIdentity,
+  containsUnknown,
+  digestText,
+  evidenceCache,
+  identityKey,
+  ledgerCacheProblem,
+  ledgerKeyInputs,
+  reviewInputs,
+  snapshotKeyInputs,
+} = createRequire(evidenceModule)(evidenceModule);
 const TEXT = { type: "string" };
 const COUNT = { type: "integer" };
 const TEXTS = { type: "array", items: TEXT };
@@ -44,36 +64,6 @@ const TIMING_OPERATIONS = {
 };
 const CLASSES = ["fix", "regression", "conservative-loss", "unclear"];
 const SIDES = ["base", "head"];
-// Comparisons the workflow runs itself. Both builds use the source checkout's scripts, so they read identical input
-// bytes: the head fixture revision and the benchmark-pinned corpora.
-const ANSWER_HELPERS = [
-  "scripts/answer-snapshot-lib.mjs",
-  "scripts/benchmarks/paired-benchmark-lib.mjs",
-  "scripts/snapshot-paths-lib.mjs",
-];
-const LEDGER_SCRIPTS = [
-  "scripts/answer-ledger.mjs",
-  "scripts/answer-ledger-lib.mjs",
-  "scripts/answer-ledger-worker.mjs",
-  "scripts/answer-ledger-classify.mjs",
-  "scripts/answer-ledger-python.py",
-  ...ANSWER_HELPERS,
-];
-const SNAPSHOTS = [
-  { kind: "fixture-answers", records: "answers", script: "scripts/answer-snapshot.mjs", helpers: ANSWER_HELPERS },
-  {
-    kind: "pinned-answers",
-    records: "answers",
-    script: "scripts/answer-snapshot-corpora.mjs",
-    helpers: ANSWER_HELPERS,
-  },
-  {
-    kind: "graph-edges",
-    records: "edges",
-    script: "scripts/graph-edge-snapshot.mjs",
-    helpers: ["scripts/snapshot-paths-lib.mjs"],
-  },
-];
 // The deterministic work-count matrix. Each step changes a copy of every work corpus, then a fresh process per build
 // updates the disk-cached index while every file-system call is counted. Steps run in order on the same copy. To add
 // one, add a row here and, for a new change kind, a case in workMatrixRunner's changes table. ordinary marks the
@@ -138,8 +128,6 @@ const WORK_CATEGORIES = [
 const WORK_BUILD_COUNTERS = ["total", "parsed", "cached", "changed", "failed", "hits", "misses"];
 // Build counters where head above base is added work; the others are reported only.
 const WORK_GROWTH_BUILD_COUNTERS = ["parsed", "changed", "failed", "misses"];
-// Bump for an incompatible entry layout. Each producer's key includes its own input fields and revisions.
-const CACHE_FORMAT = 2;
 // Bump when saved Prepare or lane results change shape; older saved results then stop matching.
 const RESUME_FORMAT = 3;
 const DEFAULT_CACHE_MAX_BYTES = 5 * 1024 ** 3;
@@ -502,138 +490,6 @@ async function git(directory, gitArgs, { raw = false } = {}) {
 }
 function logTail(file) {
   return fs.readFileSync(file, "utf8").trimEnd().split("\n").slice(-12).join("\n");
-}
-function digestText(text) {
-  return createHash("sha256").update(text).digest("hex");
-}
-async function optionalFileDigest(file) {
-  try {
-    return createHash("sha256")
-      .update(await fs.promises.readFile(file))
-      .digest("hex");
-  } catch (error) {
-    if (error.code === "ENOENT" || error.code === "ENOTDIR") return "absent";
-    throw error;
-  }
-}
-// Content identity of a directory: each file's relative path, size, and SHA-256 in sorted order, without Git
-// metadata. A link or special file makes it null, because the content it points to is not covered.
-async function treeDigest(root, recursive = true) {
-  if (!fs.existsSync(root)) return "absent";
-  const hash = createHash("sha256");
-  let identified = true;
-  async function visit(directory, prefix) {
-    const entries = await fs.promises.readdir(directory, { withFileTypes: true });
-    entries.sort((left, right) => (left.name < right.name ? -1 : Number(left.name > right.name)));
-    for (const entry of entries) {
-      if (entry.name === ".git") continue;
-      const name = `${prefix}${entry.name}`;
-      const file = nodePath.join(directory, entry.name);
-      if (entry.isDirectory()) {
-        if (!recursive) continue;
-        hash.update(`dir\0${name}\0`);
-        await visit(file, `${name}/`);
-      } else if (entry.isFile()) {
-        const bytes = await fs.promises.readFile(file);
-        hash.update(`file\0${name}\0${bytes.length}\0`);
-        hash.update(createHash("sha256").update(bytes).digest());
-      } else identified = false;
-    }
-  }
-  await visit(root, "");
-  return identified ? hash.digest("hex") : null;
-}
-function containsUnknown(value) {
-  if (value === null) return true;
-  if (typeof value !== "object") return false;
-  return Object.values(value).some(containsUnknown);
-}
-// A key only for a fully identified value; null when any part has no content identity.
-function identityKey(value) {
-  return containsUnknown(value) ? null : digestText(JSON.stringify(value));
-}
-// Git settings and ignore files that decide which files discovery indexes.
-async function ignoreIdentity(directory, ignoreFiles) {
-  const run = await runChild("git", ["-C", directory, "config", "--get-regexp", "^core\\."]);
-  // Exit status 1 means no core setting matched.
-  if (run.code !== 0 && run.code !== 1) throw new Error(`git config failed in ${directory}: ${run.stderr.trim()}`);
-  const core = run.stdout.split("\n").filter(Boolean).sort();
-  const configured = core.find((line) => line.startsWith("core.excludesfile "))?.slice("core.excludesfile ".length);
-  const configHome = process.env.XDG_CONFIG_HOME || nodePath.join(os.homedir(), ".config");
-  let globalExcludes = nodePath.join(configHome, "git", "ignore");
-  if (configured) globalExcludes = configured.replace(/^~(?=[\\/])/, os.homedir());
-  const commonDirectory = await git(directory, ["rev-parse", "--path-format=absolute", "--git-common-dir"]);
-  const files = {};
-  for (const name of ignoreFiles) files[name] = await optionalFileDigest(nodePath.join(directory, name));
-  return {
-    core,
-    files,
-    infoExclude: await optionalFileDigest(nodePath.join(commonDirectory, "info", "exclude")),
-    globalExcludes: await optionalFileDigest(globalExcludes),
-  };
-}
-function nativePackageNames() {
-  const suffixes =
-    {
-      win32: { x64: ["win32-x64-msvc"], arm64: ["win32-arm64-msvc"] },
-      darwin: { x64: ["darwin-x64"], arm64: ["darwin-arm64"] },
-      linux: { x64: ["linux-x64-gnu", "linux-x64-musl"], arm64: ["linux-arm64-gnu", "linux-arm64-musl"] },
-    }[process.platform]?.[process.arch] ?? [];
-  return ["@lzehrung/codegraph-native", ...suffixes.map((suffix) => `@lzehrung/codegraph-native-${suffix}`)];
-}
-// What a snapshot process loads from one build: its dist, every native addon it can resolve, and the installed
-// dependency tree that npm records. Two checkouts with the same identity produce the same records.
-async function buildIdentity(root) {
-  const resolveFromDist = createRequire(nodePath.join(root, "dist", "index.js"));
-  const nativePackages = {};
-  for (const name of nativePackageNames()) {
-    let directory;
-    try {
-      directory = fs.realpathSync(nodePath.dirname(resolveFromDist.resolve(name)));
-    } catch {
-      nativePackages[name] = "unresolved";
-      continue;
-    }
-    nativePackages[name] = await treeDigest(directory, false);
-  }
-  return {
-    dist: await treeDigest(nodePath.join(root, "dist")),
-    workspaceNative: await treeDigest(nodePath.join(root, "packages", "codegraph-native"), false),
-    nativePackages,
-    dependencies: await optionalFileDigest(nodePath.join(root, "node_modules", ".package-lock.json")),
-    manifest: await optionalFileDigest(nodePath.join(root, "package.json")),
-  };
-}
-async function inputIdentities() {
-  const corpora = [];
-  for (const root of pinnedRoots) {
-    const [project] = root.projects;
-    corpora.push({
-      label: project.label,
-      buildOptions: project.buildOptions,
-      content: await treeDigest(project.directory),
-      ignores: await ignoreIdentity(project.directory, []),
-    });
-  }
-  corpora.sort((left, right) => (left.label < right.label ? -1 : Number(left.label > right.label)));
-  // Use the revision of the code that produces each output, not the source checkout's entire scripts tree.
-  const groups = [
-    ...SNAPSHOTS.map(({ kind, script, helpers }) => [kind, [script, ...helpers]]),
-    ["ledger", LEDGER_SCRIPTS],
-  ];
-  const files = new Set(groups.flatMap(([, paths]) => paths));
-  const digests = new Map(
-    await Promise.all([...files].map(async (path) => [path, await optionalFileDigest(nodePath.join(source, path))])),
-  );
-  return {
-    fixtures: {
-      samples: await treeDigest(nodePath.join(source, "tests", "samples")),
-      edgeCorpus: await treeDigest(nodePath.join(source, "tests", "edge-corpus")),
-      ignores: await ignoreIdentity(source, [".gitignore", "tests/.gitignore"]),
-    },
-    corpora,
-    scripts: Object.fromEntries(groups.map(([kind, paths]) => [kind, paths.map((path) => [path, digests.get(path)])])),
-  };
 }
 // The work-count runner. The workflow writes this function's source beside each run's output and starts it with one
 // build, so base and head always use the same runner, for any source commit. Mode unit copies one corpus and runs the
@@ -1212,114 +1068,21 @@ function snapshotCommand(snapshot, dist, directory) {
 }
 // Everything that can change one snapshot's records. Keys follow the build, not its role, so one entry serves a
 // build as base, head, or prior head. Paths are left out: records hold only project-relative paths.
-function snapshotKeyInputs(snapshot, side) {
-  return {
-    format: CACHE_FORMAT,
-    kind: snapshot.kind,
-    commit: commits[side],
-    build: builds[side],
-    inputs: snapshot.kind === "pinned-answers" ? inputIdentity.corpora : inputIdentity.fixtures,
-    scripts: inputIdentity.scripts[snapshot.kind],
+function reviewSnapshotInputs(kind, side) {
+  return snapshotKeyInputs(
+    kind,
+    trees.head && trees[side],
+    builds[side],
+    kind === "pinned-answers" ? inputIdentity.corpora : inputIdentity.fixtures,
+    inputIdentity.scripts[kind],
     runtime,
     environment,
-  };
-}
-function entryDirectory(kind, key) {
-  return nodePath.join(cacheRoot, "entries", `${kind}-${key}`);
-}
-async function entryProblem(directory, entry, kind, key, expected) {
-  if (entry.format !== CACHE_FORMAT || entry.kind !== kind || entry.key !== key) return "entry.json names another key";
-  if (digestText(JSON.stringify(entry.inputs)) !== key) return "entry inputs do not hash to the key";
-  const output = nodePath.join(directory, "out");
-  const names = (await fs.promises.readdir(output)).sort();
-  if (JSON.stringify(names) !== JSON.stringify(entry.files.map((file) => file.name)))
-    return "the output files differ from entry.json";
-  if (expected && JSON.stringify(names) !== JSON.stringify(expected)) return "the output file set is incomplete";
-  for (const file of entry.files) {
-    const bytes = await fs.promises.readFile(nodePath.join(output, file.name));
-    if (
-      !bytes.length ||
-      bytes.length !== file.bytes ||
-      createHash("sha256").update(bytes).digest("hex") !== file.sha256
-    )
-      return `${file.name} differs from entry.json`;
-  }
-  return "";
-}
-// An entry is served only when every recorded file is present with its recorded size and digest. Reading marks it
-// used first, so a concurrent review's eviction keeps it.
-async function readEntry(kind, key, expected) {
-  const directory = entryDirectory(kind, key);
-  let entry;
-  try {
-    entry = JSON.parse(await fs.promises.readFile(nodePath.join(directory, "entry.json"), "utf8"));
-    touchEntry(directory);
-  } catch (error) {
-    // A directory without entry.json is not an entry: report it invalid so it is replaced instead of blocking a store.
-    if (error.code === "ENOENT" && !fs.existsSync(directory)) return { status: "miss" };
-    return { status: "invalid", directory, reason: `unreadable entry.json: ${error.message}` };
-  }
-  const problem = await entryProblem(directory, entry, kind, key, expected).catch((error) => error.message);
-  if (problem) return { status: "invalid", directory, reason: problem };
-  return { status: "hit", directory, output: nodePath.join(directory, "out"), entry };
+  );
 }
 async function cachedOutput(kind, key, expected) {
   if (!key) return null;
   const entry = await readEntry(kind, key, expected);
   return entry.status === "hit" ? entry.output : null;
-}
-function touchEntry(directory) {
-  fs.writeFileSync(nodePath.join(directory, "last-used"), "");
-}
-// Moves an entry out of the entries directory in one rename before deleting it, so no reader sees it half deleted.
-function discardEntry(directory) {
-  const trash = fs.mkdtempSync(nodePath.join(cacheRoot, "tmp", "discard-"));
-  try {
-    fs.renameSync(directory, nodePath.join(trash, "entry"));
-  } catch (error) {
-    fs.rmSync(trash, { recursive: true, force: true });
-    // Another review already removed it.
-    if (error.code === "ENOENT") return true;
-    // A reader on Windows can hold a file open; the entry stays until a later review discards it.
-    if (["EPERM", "EACCES", "EBUSY", "ENOTEMPTY", "EEXIST"].includes(error.code)) return false;
-    throw error;
-  }
-  fs.rmSync(trash, { recursive: true, force: true, maxRetries: 3 });
-  return true;
-}
-// A complete temporary directory becomes the entry in one rename, so a reader never sees a partial entry.
-async function storeEntry(kind, key, keyInputs, temporary, expected) {
-  const output = nodePath.join(temporary, "out");
-  const files = [];
-  for (const name of (await fs.promises.readdir(output)).sort()) {
-    const bytes = await fs.promises.readFile(nodePath.join(output, name));
-    files.push({ name, bytes: bytes.length, sha256: createHash("sha256").update(bytes).digest("hex") });
-  }
-  const bytes = files.reduce((sum, file) => sum + file.bytes, 0);
-  fs.writeFileSync(
-    nodePath.join(temporary, "entry.json"),
-    `${JSON.stringify({ format: CACHE_FORMAT, kind, key, inputs: keyInputs, files, bytes })}\n`,
-  );
-  const directory = entryDirectory(kind, key);
-  let failure = "";
-  for (let attempt = 1; attempt <= 5; attempt++) {
-    try {
-      fs.renameSync(temporary, directory);
-      touchEntry(directory);
-      return { status: "stored", output: nodePath.join(directory, "out"), log: nodePath.join(directory, "run.log") };
-    } catch (error) {
-      failure = error.message;
-    }
-    // Another review may have stored the same key first; its entry has the same records.
-    const existing = await readEntry(kind, key, expected);
-    if (existing.status === "hit") {
-      fs.rmSync(temporary, { recursive: true, force: true, maxRetries: 3 });
-      touchEntry(existing.directory);
-      return { status: "stored", output: existing.output, log: nodePath.join(existing.directory, "run.log") };
-    }
-    await new Promise((resolveDelay) => setTimeout(resolveDelay, 200 * attempt));
-  }
-  return { status: "uncached", output, log: nodePath.join(temporary, "run.log"), reason: failure };
 }
 // Serves an entry from the cache, or runs start(temporary, output, log) and stores what it wrote to output.
 // Failed runs keep their log so the caller can report which evidence is unavailable.
@@ -1349,7 +1112,8 @@ async function prepareEntry(kind, side, keyInputs, expected) {
           for (const name of expected)
             await fs.promises.copyFile(nodePath.join(priorDirectory, name), nodePath.join(output, name));
           problem = await priorOutputProblem(output, expected, ledger);
-          if (!problem && ledger) problem = ledgerCacheProblem(output);
+          if (!problem && ledger)
+            problem = ledgerCacheProblem(JSON.parse(fs.readFileSync(nodePath.join(output, "ledger.json"), "utf8")));
         } catch (error) {
           problem = error.message;
         }
@@ -1545,29 +1309,15 @@ async function runSnapshotBatch(jobs) {
     const runner = nodePath.join(directory, "snapshot-batch.mjs");
     const plan = nodePath.join(directory, "plan.json");
     const result = nodePath.join(directory, "result.json");
-    const helpers = [
-      runChild,
-      digestText,
-      logTail,
-      entryDirectory,
-      entryProblem,
-      touchEntry,
-      readEntry,
-      discardEntry,
-      priorOutputProblem,
-      storeEntry,
-      finishEntry,
-      executeSnapshotJob,
-    ];
+    const helpers = [runChild, logTail, priorOutputProblem, finishEntry, executeSnapshotJob];
     fs.writeFileSync(
       runner,
       [
         'const fs = process.getBuiltinModule("node:fs");',
         'const nodePath = process.getBuiltinModule("node:path");',
         'const { spawn } = process.getBuiltinModule("node:child_process");',
-        'const { createHash } = process.getBuiltinModule("node:crypto");',
-        `const CACHE_FORMAT = ${CACHE_FORMAT};`,
-        `const cacheRoot = ${JSON.stringify(cacheRoot)};`,
+        `import { evidenceCache } from ${JSON.stringify(pathToFileURL(evidenceModule).href)};`,
+        `const { readEntry, discardEntry, storeEntry } = evidenceCache(${JSON.stringify(cacheDir)});`,
         ...helpers.map(String),
         `await (${snapshotBatchRunner.toString()})();\n`,
       ].join("\n"),
@@ -1589,7 +1339,7 @@ async function produceSnapshots() {
       const id = `${kind}:${snapshotKeys[kind][side] ?? side}`;
       if (!distinct.has(id)) {
         const names = snapshotFileSets[kind];
-        const entry = prepareEntry(kind, side, snapshotKeyInputs(snapshot, side), names);
+        const entry = prepareEntry(kind, side, reviewSnapshotInputs(kind, side), names);
         distinct.set(id, { snapshot, side, names, entry });
       }
       return { id, kind, side };
@@ -1930,7 +1680,7 @@ async function compareSnapshots(produced, outputRoot, priorEntries) {
       }
       const diff = nodePath.join(outputRoot, "prior-head", `${snapshot.kind}.diff`);
       const counts = await diffSnapshots(entry.output, headOutput.output, diff);
-      const current = snapshotKeyInputs(snapshot, "head");
+      const current = reviewSnapshotInputs(snapshot.kind, "head");
       priorHead.comparisons.push({
         kind: snapshot.kind,
         records: snapshot.records,
@@ -1965,44 +1715,11 @@ async function compareSnapshots(produced, outputRoot, priorEntries) {
   };
   return result;
 }
-const LEDGER_FILES = ["ledger.json", "summary.md"];
-function ledgerCacheProblem(output) {
-  const { summary, targets } = JSON.parse(fs.readFileSync(nodePath.join(output, "ledger.json"), "utf8"));
-  for (const side of SIDES) {
-    const { batch, solo } = summary.timeouts[side];
-    if (batch || solo || Object.keys(summary.failures[side]).length)
-      return "the ledger contains query failures or timeouts";
-  }
-  // Final answers can recover from failures that were still recorded by a batch or declaration probe.
-  const failedStatuses = ["error", "unavailable", "timeout"];
-  for (const { batch, exactDeclaration } of targets) {
-    for (const pair of [batch, exactDeclaration]) {
-      if (!pair) continue;
-      for (const side of SIDES)
-        if (Object.values(pair[side]).some(({ status }) => failedStatuses.includes(status)))
-          return "the ledger contains query failures or timeouts";
-    }
-  }
-  return "";
-}
-let pythonVersion;
-async function ledgerKeyInputs(kind) {
-  pythonVersion ??= await runChild("python3", ["--version"], { env: snapshotEnv })
-    .then((run) => (run.code === 0 ? (run.stdout || run.stderr).trim() : "unavailable"))
-    .catch((error) => {
-      if (error.code !== "ENOENT") throw error;
-      return "unavailable";
-    });
-  return {
-    format: CACHE_FORMAT,
-    kind: `${kind}-ledger`,
-    snapshots: snapshotKeys[kind],
-    scripts: inputIdentity.scripts.ledger,
-    python: pythonVersion,
-  };
+async function reviewLedgerInputs(kind) {
+  return ledgerKeyInputs(kind, snapshotKeys[kind], inputIdentity.scripts.ledger, await evidenceInputs.python());
 }
 // The ledger reads the exact pair of snapshots. Cache the reports as well as the CLI's individual queries.
-async function replayAnswerDiffs(comparisons) {
+async function replayAnswerDiffs(comparisons, snapshotEntries) {
   const ledgers = [];
   for (const comparison of comparisons) {
     const { kind, records, base, head, added, removed } = comparison;
@@ -2011,7 +1728,9 @@ async function replayAnswerDiffs(comparisons) {
       ledgers.push({ kind, status: "unchanged" });
       continue;
     }
-    const keyInputs = await ledgerKeyInputs(kind);
+    const keyInputs = await reviewLedgerInputs(kind);
+    const cachedSide = SIDES.some((side) => ["hit", "prior"].includes(snapshotEntries[kind][side].status));
+    const ledgerJobs = Math.min(snapshotJobs ?? (cachedSide ? 4 : 2), 4);
     log(`Answer ledger key (${kind}): ${identityKey(keyInputs) ?? "unavailable"}`);
     const entry = await produceEntry(
       keyInputs.kind,
@@ -2041,7 +1760,8 @@ async function replayAnswerDiffs(comparisons) {
           if (run.code !== 0) return run;
           if (LEDGER_FILES.some((name) => !fs.existsSync(nodePath.join(out, name))))
             return { ...run, problem: "The answer ledger did not write both reports." };
-          return { ...run, uncacheable: ledgerCacheProblem(out) || undefined };
+          const ledger = JSON.parse(fs.readFileSync(nodePath.join(out, "ledger.json"), "utf8"));
+          return { ...run, uncacheable: ledgerCacheProblem(ledger) || undefined };
         } catch (error) {
           return { problem: error.message };
         }
@@ -2968,7 +2688,6 @@ if (input.performance !== undefined && !["force", "skip"].includes(input.perform
 const snapshotJobs = input.snapshotJobs ?? undefined;
 if (snapshotJobs !== undefined && (!Number.isInteger(snapshotJobs) || snapshotJobs < 1))
   throw new Error("snapshotJobs must be a positive integer");
-const ledgerJobs = Math.min(snapshotJobs ?? 2, 4);
 if (input.snapshotKeysOnly !== undefined && typeof input.snapshotKeysOnly !== "boolean")
   throw new Error("snapshotKeysOnly must be a boolean");
 const cacheDir =
@@ -2998,7 +2717,7 @@ const acceptedCosts = (input.acceptedCosts ?? []).map((entry, index) => ({
 }));
 // The loader runs this file as the body of one sloppy-mode async function, so that function's source text is the code
 // that runs, wherever the file lives. The sourceURL comment the loader appends names the path and is left out.
-const workflowHash = digestText(arguments.callee.toString().replace(/\n\/\/# sourceURL=[^\n]*/, ""));
+const workflowHash = digestText(workflowSource.replace(/\n\/\/# sourceURL=[^\n]*/, ""));
 
 const cost = reviewCostRecorder();
 cost.beginPhase("Prepare");
@@ -3086,7 +2805,7 @@ checkReviewDirectory(cacheDir, "cacheDir");
 if (input.scratch !== undefined) checkReviewDirectory(input.scratch, "scratch");
 if (heavyLock) checkReviewDirectory(heavyLock, "heavyLock");
 for (const directory of priorSnapshots.values()) checkReviewDirectory(directory, "priorSnapshots dir");
-const cacheRoot = nodePath.join(cacheDir, `v${CACHE_FORMAT}`);
+const { root: cacheRoot, initialize, readEntry, discardEntry, storeEntry } = evidenceCache(cacheDir);
 // Older source scripts have no --jobs; they run one corpus at a time, as before.
 const pinnedHelp = await runChild(nodeExecutable, [nodePath.join(source, SNAPSHOTS[1].script), "--help"], {
   cwd: source,
@@ -3099,16 +2818,22 @@ const runtimeProbe = await runChild(
   { env: snapshotEnv },
 );
 if (runtimeProbe.code !== 0) throw new Error(`${nodeExecutable} cannot run snapshots: ${runtimeProbe.stderr.trim()}`);
-const runtime = { ...JSON.parse(runtimeProbe.stdout), git: await git(source, ["--version"]) };
-const environment = Object.keys(snapshotEnv)
-  .filter((name) => /^(?:CODEGRAPH_|NODE_PATH$)/i.test(name))
-  .sort()
-  .map((name) => [name, snapshotEnv[name]]);
-const [baseBuild, headBuild, inputIdentity] = await Promise.all([
+const evidenceInputs = reviewInputs(source, pinnedRoots, runChild, snapshotEnv);
+const [runtime, baseBuild, headBuild, baseTree, headTree, fixtures, corpusInputs, scriptsByKind] = await Promise.all([
+  evidenceInputs.runtime(JSON.parse(runtimeProbe.stdout)),
   buildIdentity(baseline),
   buildIdentity(source),
-  inputIdentities(),
+  evidenceInputs.checkoutTree(baseline),
+  evidenceInputs.checkoutTree(source),
+  evidenceInputs.fixtures(),
+  evidenceInputs.corpora(),
+  Promise.all(
+    [...SNAPSHOTS.map(({ kind }) => kind), "ledger"].map(async (kind) => [kind, await evidenceInputs.scripts(kind)]),
+  ),
 ]);
+const { environment } = evidenceInputs;
+const trees = { base: baseTree, head: headTree };
+const inputIdentity = { fixtures, corpora: corpusInputs, scripts: Object.fromEntries(scriptsByKind) };
 const builds = { base: baseBuild, head: headBuild };
 const fixtureFiles = discoverAnswerRoots()
   .map(({ name }) => `${name}.txt`)
@@ -3122,7 +2847,7 @@ const snapshotFileSets = {
 const snapshotKeys = {};
 for (const snapshot of SNAPSHOTS) {
   snapshotKeys[snapshot.kind] = {};
-  for (const side of SIDES) snapshotKeys[snapshot.kind][side] = identityKey(snapshotKeyInputs(snapshot, side));
+  for (const side of SIDES) snapshotKeys[snapshot.kind][side] = identityKey(reviewSnapshotInputs(snapshot.kind, side));
 }
 if (input.snapshotKeysOnly) {
   const ledgers = {};
@@ -3134,15 +2859,14 @@ if (input.snapshotKeysOnly) {
     const headOutput = keys.base === keys.head ? baseOutput : await cachedOutput(kind, keys.head, files);
     cached.snapshots[kind] = { base: baseOutput, head: headOutput };
     if (records === "answers") {
-      const inputs = await ledgerKeyInputs(kind);
+      const inputs = await reviewLedgerInputs(kind);
       ledgers[kind] = identityKey(inputs);
       cached.ledgers[kind] = await cachedOutput(inputs.kind, ledgers[kind], LEDGER_FILES);
     }
   }
   return { snapshots: snapshotKeys, ledgers, cached };
 }
-fs.mkdirSync(nodePath.join(cacheRoot, "entries"), { recursive: true });
-fs.mkdirSync(nodePath.join(cacheRoot, "tmp"), { recursive: true });
+initialize();
 const workKeys = {};
 for (const workKind of WORK_KINDS) {
   if (skipWork && workKind.mode === "unit") continue;
@@ -3158,6 +2882,7 @@ const resumeKey = {
   builds: { base: identityKey(builds.base), head: identityKey(builds.head) },
   snapshots: snapshotKeys,
   ledgerScripts: inputIdentity.scripts.ledger,
+  ledgerPython: await evidenceInputs.python(),
   work: workKeys,
   review: digestText(
     JSON.stringify({
@@ -3225,7 +2950,9 @@ const deterministicReady = snapshotRun
     const missing = deterministic.unavailable.map(({ kind, side, reason, log }) =>
       comparisonNotExecuted(side ? `${kind} (${side})` : kind, reason, log),
     );
-    deterministic.ledgers = missing.length ? [] : await replayAnswerDiffs(deterministic.comparisons);
+    deterministic.ledgers = missing.length
+      ? []
+      : await replayAnswerDiffs(deterministic.comparisons, deterministic.cache.entries);
     for (const { kind, status, log, reason } of deterministic.ledgers)
       if (status === "failed") missing.push(comparisonNotExecuted(`${kind} ledger`, reason, log));
     for (const [key, dir] of priorSnapshots)
