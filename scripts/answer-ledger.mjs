@@ -125,7 +125,7 @@ async function probeSide(entries, side, phase, build, options, cache, stats) {
     await probeBatch(settings, [...byTarget.keys()], options.timeoutMs, (target, answers) => {
       const entry = byTarget.get(target);
       entry.answers[phase] = answers;
-      cache.write(entry.key, answers);
+      if (!Object.values(answers).some(queryFailed)) cache.write(entry.key, answers);
       stats[side][phase].queried += 1;
       completed += 1;
       if (completed % 250 === 0 || completed === count) console.log(`${side} ${phase}: ${completed}/${count} targets`);

@@ -1,6 +1,10 @@
 import { createHash, randomUUID } from "node:crypto";
+import { spawnSync } from "node:child_process";
 import fs from "node:fs";
+import { createRequire } from "node:module";
+import os from "node:os";
 import path from "node:path";
+import { fileURLToPath } from "node:url";
 import {
   assertAnswerScratchDirectory,
   discoverAnswerRoots,
@@ -90,6 +94,48 @@ function digest(value) {
   return createHash("sha256").update(value).digest("hex");
 }
 
+function fileDigest(file) {
+  try {
+    return digest(fs.readFileSync(file));
+  } catch (error) {
+    if (error.code === "ENOENT" || error.code === "ENOTDIR") return "absent";
+    throw error;
+  }
+}
+
+function gitOutput(directory, args) {
+  const result = spawnSync("git", ["-C", directory, ...args], {
+    encoding: "utf8",
+    env: { ...process.env, GIT_OPTIONAL_LOCKS: "0" },
+    windowsHide: true,
+  });
+  if (result.error && result.error.code !== "ENOENT") throw result.error;
+  return result.status === 0 ? result.stdout.trimEnd() : undefined;
+}
+
+function ignoreInputs(directory) {
+  const git = gitOutput(directory, [
+    "rev-parse",
+    "--show-prefix",
+    "--path-format=absolute",
+    "--git-path",
+    "info/exclude",
+  ]);
+  if (git === undefined) return [];
+  const [prefix, localExclude] = git.split(/\r?\n/);
+  const configured = gitOutput(directory, ["config", "--path", "--get", "core.excludesFile"]);
+  const configuredPath = configured && (path.isAbsolute(configured) ? configured : path.resolve(directory, configured));
+  const configHome = process.env.XDG_CONFIG_HOME || path.join(os.homedir(), ".config");
+  const rules = [fileDigest(localExclude), fileDigest(configuredPath || path.join(configHome, "git", "ignore"))];
+  // The project tree already includes its own .gitignore; Git can also use rules above that tree.
+  for (const segment of prefix.split("/")) {
+    if (!segment) continue;
+    directory = path.dirname(directory);
+    rules.push(fileDigest(path.join(directory, ".gitignore")));
+  }
+  return [prefix, rules];
+}
+
 function treeDigest(root, skipGit = false) {
   const hash = createHash("sha256");
   function visit(directory, prefix) {
@@ -111,20 +157,75 @@ function compare(a, b) {
   return Number(a > b);
 }
 
-export function distIdentity(dist) {
-  if (!fs.existsSync(path.join(dist, "index.js"))) throw new Error(`Build the dist directory first: ${dist}`);
-  return treeDigest(dist);
+function nativeInputs(dist, checkout) {
+  const nativePackage = "@lzehrung/codegraph-native";
+  const target = `${process.platform}-${process.arch}`;
+  const abis = { linux: ["-gnu", "-musl"], win32: ["-msvc"] }[process.platform] ?? [""];
+  const require = createRequire(path.join(dist, "index.js"));
+  const directories = [
+    path.join(checkout, "packages", "codegraph-native"),
+    ...[nativePackage, ...abis.map((abi) => `${nativePackage}-${target}${abi}`)].map((name) => {
+      try {
+        return path.dirname(require.resolve(name));
+      } catch (error) {
+        if (error.code === "MODULE_NOT_FOUND") return "";
+        throw error;
+      }
+    }),
+  ];
+  const fingerprints = new Map();
+  return directories.map((directory) => {
+    if (!directory || !fs.existsSync(directory)) return "absent";
+    const root = fs.realpathSync(directory);
+    if (!fingerprints.has(root)) {
+      const names = fs.readdirSync(root).filter((name) => /(?:\.node|\.c?js|\.json)$/.test(name));
+      fingerprints.set(
+        root,
+        names.sort().map((name) => [name, fileDigest(path.join(root, name))]),
+      );
+    }
+    return fingerprints.get(root);
+  });
 }
 
-const CACHE_FORMAT = 2;
+export function distIdentity(dist) {
+  if (!fs.existsSync(path.join(dist, "index.js"))) throw new Error(`Build the dist directory first: ${dist}`);
+  const checkout = path.dirname(dist);
+  const git = gitOutput(checkout, ["rev-parse", "--show-prefix", "HEAD"])?.split(/\r?\n/);
+  const commit = git?.[0] === "" ? git[1] : null;
+  return digest(
+    JSON.stringify([
+      commit,
+      treeDigest(dist),
+      nativeInputs(dist, checkout),
+      fileDigest(path.join(checkout, "node_modules", ".package-lock.json")),
+      fileDigest(path.join(checkout, "package.json")),
+    ]),
+  );
+}
+
+const CACHE_FORMAT = 3;
+let queryRuntime;
+
+function queryRuntimeIdentity() {
+  const scripts = ["answer-ledger.mjs", "answer-ledger-lib.mjs", "answer-ledger-worker.mjs", "answer-snapshot-lib.mjs"];
+  const environment = Object.entries(process.env)
+    .filter(([name]) => /^(?:CODEGRAPH_|NODE_OPTIONS$|NODE_PATH$)/i.test(name))
+    .sort(([left], [right]) => compare(left, right));
+  return [
+    process.versions,
+    process.platform,
+    process.arch,
+    environment,
+    scripts.map((name) => fileDigest(fileURLToPath(new URL(name, import.meta.url)))),
+  ];
+}
 
 export function answerCacheKey(build, revision, target, timeoutMs) {
   return digest(
     JSON.stringify([
       CACHE_FORMAT,
-      process.version,
-      process.platform,
-      process.arch,
+      (queryRuntime ??= digest(JSON.stringify(queryRuntimeIdentity()))),
       build,
       revision,
       targetKey(target),
@@ -139,10 +240,11 @@ export function targetCache(directory) {
   return {
     read(key) {
       try {
-        return JSON.parse(fs.readFileSync(filename(key), "utf8"));
+        const entry = JSON.parse(fs.readFileSync(filename(key), "utf8"));
+        if (entry?.key === key && entry.answers && entry.digest === digest(JSON.stringify(entry.answers)))
+          return entry.answers;
       } catch (error) {
-        if (error.code !== "ENOENT") throw error;
-        return undefined;
+        if (error.code !== "ENOENT" && !(error instanceof SyntaxError)) throw error;
       }
     },
     write(key, entry) {
@@ -153,7 +255,8 @@ export function targetCache(directory) {
       const file = filename(key);
       const temporary = `${file}.${randomUUID()}.tmp`;
       try {
-        fs.writeFileSync(temporary, JSON.stringify(entry));
+        const answers = JSON.stringify(entry);
+        fs.writeFileSync(temporary, `{"key":"${key}","digest":"${digest(answers)}","answers":${answers}}\n`);
         fs.renameSync(temporary, file);
       } catch (error) {
         fs.rmSync(temporary, { force: true });
@@ -260,7 +363,14 @@ export function ledgerInputs(options) {
     if (!revisions.has(project)) {
       revisions.set(
         project,
-        digest(JSON.stringify([pinned ?? treeDigest(project.directory, true), project.buildOptions])),
+        digest(
+          JSON.stringify([
+            pinned,
+            treeDigest(project.directory, true),
+            ignoreInputs(project.directory),
+            project.buildOptions,
+          ]),
+        ),
       );
     }
     entry.revision = revisions.get(project);

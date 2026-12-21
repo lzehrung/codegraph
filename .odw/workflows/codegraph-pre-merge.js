@@ -46,10 +46,33 @@ const CLASSES = ["fix", "regression", "conservative-loss", "unclear"];
 const SIDES = ["base", "head"];
 // Comparisons the workflow runs itself. Both builds use the source checkout's scripts, so they read identical input
 // bytes: the head fixture revision and the benchmark-pinned corpora.
+const ANSWER_HELPERS = [
+  "scripts/answer-snapshot-lib.mjs",
+  "scripts/benchmarks/paired-benchmark-lib.mjs",
+  "scripts/snapshot-paths-lib.mjs",
+];
+const LEDGER_SCRIPTS = [
+  "scripts/answer-ledger.mjs",
+  "scripts/answer-ledger-lib.mjs",
+  "scripts/answer-ledger-worker.mjs",
+  "scripts/answer-ledger-classify.mjs",
+  "scripts/answer-ledger-python.py",
+  ...ANSWER_HELPERS,
+];
 const SNAPSHOTS = [
-  { kind: "fixture-answers", records: "answers", script: "scripts/answer-snapshot.mjs" },
-  { kind: "pinned-answers", records: "answers", script: "scripts/answer-snapshot-corpora.mjs" },
-  { kind: "graph-edges", records: "edges", script: "scripts/graph-edge-snapshot.mjs" },
+  { kind: "fixture-answers", records: "answers", script: "scripts/answer-snapshot.mjs", helpers: ANSWER_HELPERS },
+  {
+    kind: "pinned-answers",
+    records: "answers",
+    script: "scripts/answer-snapshot-corpora.mjs",
+    helpers: ANSWER_HELPERS,
+  },
+  {
+    kind: "graph-edges",
+    records: "edges",
+    script: "scripts/graph-edge-snapshot.mjs",
+    helpers: ["scripts/snapshot-paths-lib.mjs"],
+  },
 ];
 // The deterministic work-count matrix. Each step changes a copy of every work corpus, then a fresh process per build
 // updates the disk-cached index while every file-system call is counted. Steps run in order on the same copy. To add
@@ -115,7 +138,7 @@ const WORK_CATEGORIES = [
 const WORK_BUILD_COUNTERS = ["total", "parsed", "cached", "changed", "failed", "hits", "misses"];
 // Build counters where head above base is added work; the others are reported only.
 const WORK_GROWTH_BUILD_COUNTERS = ["parsed", "changed", "failed", "misses"];
-// Bump when the entry layout or key inputs change; older entries then stop matching and age out.
+// Bump for an incompatible entry layout. Each producer's key includes its own input fields and revisions.
 const CACHE_FORMAT = 2;
 // Bump when saved Prepare or lane results change shape; older saved results then stop matching.
 const RESUME_FORMAT = 3;
@@ -592,6 +615,16 @@ async function inputIdentities() {
       ignores: await ignoreIdentity(project.directory, []),
     });
   }
+  corpora.sort((left, right) => (left.label < right.label ? -1 : Number(left.label > right.label)));
+  // Use the revision of the code that produces each output, not the source checkout's entire scripts tree.
+  const groups = [
+    ...SNAPSHOTS.map(({ kind, script, helpers }) => [kind, [script, ...helpers]]),
+    ["ledger", LEDGER_SCRIPTS],
+  ];
+  const files = new Set(groups.flatMap(([, paths]) => paths));
+  const digests = new Map(
+    await Promise.all([...files].map(async (path) => [path, await optionalFileDigest(nodePath.join(source, path))])),
+  );
   return {
     fixtures: {
       samples: await treeDigest(nodePath.join(source, "tests", "samples")),
@@ -599,12 +632,7 @@ async function inputIdentities() {
       ignores: await ignoreIdentity(source, [".gitignore", "tests/.gitignore"]),
     },
     corpora,
-    scripts: {
-      revision: await git(source, ["rev-parse", `${commits.head}:scripts`]),
-      scripts: await treeDigest(nodePath.join(source, "scripts")),
-      dependencies: await optionalFileDigest(nodePath.join(source, "node_modules", ".package-lock.json")),
-      manifest: await optionalFileDigest(nodePath.join(source, "package.json")),
-    },
+    scripts: Object.fromEntries(groups.map(([kind, paths]) => [kind, paths.map((path) => [path, digests.get(path)])])),
   };
 }
 // The work-count runner. The workflow writes this function's source beside each run's output and starts it with one
@@ -1178,10 +1206,7 @@ const WORK_RUNNER_SOURCE = `(${workMatrixRunner.toString()})().catch((error) => 
 `;
 function snapshotCommand(snapshot, dist, directory) {
   const command = [nodePath.join(source, snapshot.script)];
-  if (snapshot.kind === "pinned-answers") {
-    command.push("--corpus-dir", pinnedCorpusDir);
-    if (pinnedJobs) command.push("--jobs", String(pinnedJobs));
-  }
+  if (snapshot.kind === "pinned-answers") command.push("--corpus-dir", pinnedCorpusDir);
   command.push("--dist", dist, "--dir", directory);
   return command;
 }
@@ -1191,34 +1216,39 @@ function snapshotKeyInputs(snapshot, side) {
   return {
     format: CACHE_FORMAT,
     kind: snapshot.kind,
+    commit: commits[side],
     build: builds[side],
     inputs: snapshot.kind === "pinned-answers" ? inputIdentity.corpora : inputIdentity.fixtures,
-    scripts: inputIdentity.scripts,
+    scripts: inputIdentity.scripts[snapshot.kind],
     runtime,
     environment,
-    options: snapshot.kind === "pinned-answers" ? { jobs: pinnedJobs } : {},
   };
 }
 function entryDirectory(kind, key) {
   return nodePath.join(cacheRoot, "entries", `${kind}-${key}`);
 }
-async function entryProblem(directory, entry, kind, key) {
+async function entryProblem(directory, entry, kind, key, expected) {
   if (entry.format !== CACHE_FORMAT || entry.kind !== kind || entry.key !== key) return "entry.json names another key";
   if (digestText(JSON.stringify(entry.inputs)) !== key) return "entry inputs do not hash to the key";
   const output = nodePath.join(directory, "out");
   const names = (await fs.promises.readdir(output)).sort();
   if (JSON.stringify(names) !== JSON.stringify(entry.files.map((file) => file.name)))
     return "the output files differ from entry.json";
+  if (expected && JSON.stringify(names) !== JSON.stringify(expected)) return "the output file set is incomplete";
   for (const file of entry.files) {
     const bytes = await fs.promises.readFile(nodePath.join(output, file.name));
-    if (bytes.length !== file.bytes || createHash("sha256").update(bytes).digest("hex") !== file.sha256)
+    if (
+      !bytes.length ||
+      bytes.length !== file.bytes ||
+      createHash("sha256").update(bytes).digest("hex") !== file.sha256
+    )
       return `${file.name} differs from entry.json`;
   }
   return "";
 }
 // An entry is served only when every recorded file is present with its recorded size and digest. Reading marks it
 // used first, so a concurrent review's eviction keeps it.
-async function readEntry(kind, key) {
+async function readEntry(kind, key, expected) {
   const directory = entryDirectory(kind, key);
   let entry;
   try {
@@ -1229,9 +1259,14 @@ async function readEntry(kind, key) {
     if (error.code === "ENOENT" && !fs.existsSync(directory)) return { status: "miss" };
     return { status: "invalid", directory, reason: `unreadable entry.json: ${error.message}` };
   }
-  const problem = await entryProblem(directory, entry, kind, key).catch((error) => error.message);
+  const problem = await entryProblem(directory, entry, kind, key, expected).catch((error) => error.message);
   if (problem) return { status: "invalid", directory, reason: problem };
   return { status: "hit", directory, output: nodePath.join(directory, "out"), entry };
+}
+async function cachedOutput(kind, key, expected) {
+  if (!key) return null;
+  const entry = await readEntry(kind, key, expected);
+  return entry.status === "hit" ? entry.output : null;
 }
 function touchEntry(directory) {
   fs.writeFileSync(nodePath.join(directory, "last-used"), "");
@@ -1253,7 +1288,7 @@ function discardEntry(directory) {
   return true;
 }
 // A complete temporary directory becomes the entry in one rename, so a reader never sees a partial entry.
-async function storeEntry(kind, key, keyInputs, temporary) {
+async function storeEntry(kind, key, keyInputs, temporary, expected) {
   const output = nodePath.join(temporary, "out");
   const files = [];
   for (const name of (await fs.promises.readdir(output)).sort()) {
@@ -1276,7 +1311,7 @@ async function storeEntry(kind, key, keyInputs, temporary) {
       failure = error.message;
     }
     // Another review may have stored the same key first; its entry has the same records.
-    const existing = await readEntry(kind, key);
+    const existing = await readEntry(kind, key, expected);
     if (existing.status === "hit") {
       fs.rmSync(temporary, { recursive: true, force: true, maxRetries: 3 });
       touchEntry(existing.directory);
@@ -1288,13 +1323,13 @@ async function storeEntry(kind, key, keyInputs, temporary) {
 }
 // Serves an entry from the cache, or runs start(temporary, output, log) and stores what it wrote to output.
 // Failed runs keep their log so the caller can report which evidence is unavailable.
-async function prepareEntry(kind, side, keyInputs, priorNames) {
+async function prepareEntry(kind, side, keyInputs, expected) {
   const key = identityKey(keyInputs);
   const result = { key, status: "", output: "", log: "", reason: "" };
   if (key) {
-    const priorDirectory = priorNames && priorSnapshots.get(key);
+    const priorDirectory = expected && priorSnapshots.get(key);
     if (priorDirectory) matchedPriorSnapshots.add(key);
-    const found = await readEntry(kind, key);
+    const found = await readEntry(kind, key, expected);
     if (found.status === "hit")
       return {
         result: { ...result, status: "hit", output: found.output, log: nodePath.join(found.directory, "run.log") },
@@ -1304,23 +1339,22 @@ async function prepareEntry(kind, side, keyInputs, priorNames) {
       discardEntry(found.directory);
     }
     if (priorDirectory) {
-      const names = priorNames();
       const ledger = kind.endsWith("-ledger");
-      let problem = await priorOutputProblem(priorDirectory, names, ledger).catch((error) => error.message);
+      let problem = await priorOutputProblem(priorDirectory, expected, ledger).catch((error) => error.message);
       if (!problem) {
         const temporary = fs.mkdtempSync(nodePath.join(cacheRoot, "tmp", `${kind}-prior-`));
         const output = nodePath.join(temporary, "out");
         try {
           fs.mkdirSync(output);
-          for (const name of names)
+          for (const name of expected)
             await fs.promises.copyFile(nodePath.join(priorDirectory, name), nodePath.join(output, name));
-          problem = await priorOutputProblem(output, names, ledger);
+          problem = await priorOutputProblem(output, expected, ledger);
           if (!problem && ledger) problem = ledgerCacheProblem(output);
         } catch (error) {
           problem = error.message;
         }
         if (!problem) {
-          const stored = await storeEntry(kind, key, keyInputs, temporary);
+          const stored = await storeEntry(kind, key, keyInputs, temporary, expected);
           return { result: { ...result, ...stored, status: "prior", log: "" } };
         }
         fs.rmSync(temporary, { recursive: true, force: true });
@@ -1334,12 +1368,13 @@ async function prepareEntry(kind, side, keyInputs, priorNames) {
     kind,
     keyInputs,
     temporary,
+    expected,
     output: nodePath.join(temporary, "out"),
     log: nodePath.join(temporary, "run.log"),
   };
 }
 async function finishEntry(entry, run) {
-  const { kind, result, keyInputs, temporary, output, log } = entry;
+  const { kind, result, keyInputs, temporary, output, log, expected } = entry;
   if (run.code !== 0 || run.problem)
     return {
       ...result,
@@ -1355,10 +1390,10 @@ async function finishEntry(entry, run) {
       log,
       reason: run.uncacheable ?? "an input has no content identity",
     };
-  return { ...result, ...(await storeEntry(kind, result.key, keyInputs, temporary)) };
+  return { ...result, ...(await storeEntry(kind, result.key, keyInputs, temporary, expected)) };
 }
-async function produceEntry(kind, side, keyInputs, start, priorNames) {
-  const entry = await prepareEntry(kind, side, keyInputs, priorNames);
+async function produceEntry(kind, side, keyInputs, start, expected) {
+  const entry = await prepareEntry(kind, side, keyInputs, expected);
   if (!entry.temporary) return entry.result;
   return finishEntry(entry, await start(entry.temporary, entry.output, entry.log));
 }
@@ -1369,7 +1404,8 @@ async function priorOutputProblem(directory, expected, ledger) {
   if (files.length !== expected.length || files.some((file) => !file.isFile() || !expected.includes(file.name)))
     return "the output file set does not match";
   for (const file of files) {
-    if (!(await fs.promises.stat(nodePath.join(directory, file.name))).size) return `${file.name} is empty`;
+    if (!(await fs.promises.stat(nodePath.join(directory, file.name))).size)
+      return `${file.name}: the snapshot file is empty.`;
   }
   return "";
 }
@@ -1471,43 +1507,71 @@ async function produceWorkKinds(mode) {
   );
   return { outputs, wallMs: Math.round(performance.now() - started) };
 }
-// A first review still builds both sides in parallel. Only cache misses enter the one locked batch.
+async function executeSnapshotJob({ args, entry, names }, node, environment, queued = false) {
+  const { key } = entry.result;
+  // A review that started while this one waited for the lock may have published this key.
+  if (queued && key) {
+    const found = await readEntry(entry.kind, key, names);
+    if (found.status === "hit") {
+      fs.rmSync(entry.temporary, { recursive: true, force: true });
+      return { ...entry.result, status: "hit", output: found.output, log: nodePath.join(found.directory, "run.log") };
+    }
+    if (found.status === "invalid") discardEntry(found.directory);
+  }
+  const run = await runChild(node, args, { env: environment, logFile: entry.log }).catch((error) => ({
+    problem: error.message,
+  }));
+  if (run.code === 0)
+    run.problem = await priorOutputProblem(entry.output, names, false).catch((error) => error.message);
+  return finishEntry(entry, run);
+}
+
+// Only misses enter the locked batch. Publish them before release so queued reviews can reuse them.
 async function snapshotBatchRunner() {
-  const fs = process.getBuiltinModule("node:fs");
-  const { spawn } = process.getBuiltinModule("node:child_process");
   const [plan, result] = process.argv.slice(2);
   const jobs = JSON.parse(fs.readFileSync(plan, "utf8"));
-  const runs = await Promise.all(
-    jobs.map(
-      ({ args, log }) =>
-        new Promise((resolveJob) => {
-          const fd = fs.openSync(log, "w");
-          const child = spawn(process.execPath, args, { stdio: ["ignore", fd, fd], windowsHide: true });
-          let problem;
-          child.once("error", (error) => {
-            problem = error.message;
-          });
-          child.once("close", (code, signal) => {
-            fs.closeSync(fd);
-            resolveJob({ code, signal, problem });
-          });
-        }),
-    ),
-  );
-  fs.writeFileSync(result, JSON.stringify(runs));
+  const started = performance.now();
+  const entries = await Promise.all(jobs.map((job) => executeSnapshotJob(job, process.execPath, process.env, true)));
+  fs.writeFileSync(result, JSON.stringify({ entries, lockedMs: Math.round(performance.now() - started) }));
 }
 function writeRunner(file, runner) {
   fs.writeFileSync(file, `await (${runner.toString()})();\n`);
 }
 async function runSnapshotBatch(jobs) {
   if (!heavyLock)
-    return Promise.all(jobs.map(({ args, log }) => runQuiet(args, log).catch((error) => ({ problem: error.message }))));
+    return { entries: await Promise.all(jobs.map((job) => executeSnapshotJob(job, nodeExecutable, snapshotEnv))) };
   const directory = fs.mkdtempSync(nodePath.join(cacheRoot, "tmp", "snapshot-batch-"));
   try {
     const runner = nodePath.join(directory, "snapshot-batch.mjs");
     const plan = nodePath.join(directory, "plan.json");
     const result = nodePath.join(directory, "result.json");
-    writeRunner(runner, snapshotBatchRunner);
+    const helpers = [
+      runChild,
+      digestText,
+      logTail,
+      entryDirectory,
+      entryProblem,
+      touchEntry,
+      readEntry,
+      discardEntry,
+      priorOutputProblem,
+      storeEntry,
+      finishEntry,
+      executeSnapshotJob,
+    ];
+    fs.writeFileSync(
+      runner,
+      [
+        'const fs = process.getBuiltinModule("node:fs");',
+        'const nodePath = process.getBuiltinModule("node:path");',
+        'const { spawn } = process.getBuiltinModule("node:child_process");',
+        'const { createHash } = process.getBuiltinModule("node:crypto");',
+        `const CACHE_FORMAT = ${CACHE_FORMAT};`,
+        `const cacheRoot = ${JSON.stringify(cacheRoot)};`,
+        ...helpers.map(String),
+        `await (${snapshotBatchRunner.toString()})();\n`,
+      ].join("\n"),
+    );
     fs.writeFileSync(plan, JSON.stringify(jobs));
     const run = await runQuiet([runner, plan, result]);
     if (run.code !== 0) throw new Error(`Snapshot batch exit ${run.code ?? run.signal}: ${run.stderr.trim()}`);
@@ -1524,11 +1588,9 @@ async function produceSnapshots() {
       const { kind } = snapshot;
       const id = `${kind}:${snapshotKeys[kind][side] ?? side}`;
       if (!distinct.has(id)) {
-        const names = () => {
-          const roots = kind === "pinned-answers" ? pinnedRoots : discoverAnswerRoots();
-          return roots.map((root) => `${root.name}.txt`);
-        };
-        distinct.set(id, { snapshot, side, entry: prepareEntry(kind, side, snapshotKeyInputs(snapshot, side), names) });
+        const names = snapshotFileSets[kind];
+        const entry = prepareEntry(kind, side, snapshotKeyInputs(snapshot, side), names);
+        distinct.set(id, { snapshot, side, names, entry });
       }
       return { id, kind, side };
     }),
@@ -1536,25 +1598,30 @@ async function produceSnapshots() {
   const results = new Map();
   const misses = [];
   await Promise.all(
-    [...distinct].map(async ([id, { snapshot, side, entry }]) => {
+    [...distinct].map(async ([id, { snapshot, side, names, entry }]) => {
       const prepared = await entry;
       if (prepared.temporary)
-        misses.push({ id, entry: prepared, args: snapshotCommand(snapshot, distOf[side], prepared.output) });
+        misses.push({ id, names, entry: prepared, args: snapshotCommand(snapshot, distOf[side], prepared.output) });
       else results.set(id, prepared.result);
     }),
   );
+  // Keep the default total at four corpus processes. If one side hits, the other can use all four.
+  const pinnedMisses = misses.filter(({ entry }) => entry.kind === "pinned-answers");
+  const defaultPinnedJobs = pinnedMisses.length > 1 ? 2 : 4;
+  const pinnedJobs = supportsPinnedJobs ? (snapshotJobs ?? defaultPinnedJobs) : 0;
+  if (pinnedJobs) for (const { args } of pinnedMisses) args.push("--jobs", String(pinnedJobs));
+  let lockedMs = heavyLock ? 0 : null;
   if (misses.length) {
-    const runs = await runSnapshotBatch(misses.map(({ args, entry }) => ({ args, log: entry.log })));
-    await Promise.all(
-      misses.map(async ({ id, entry }, index) => results.set(id, await finishEntry(entry, runs[index]))),
-    );
+    const batch = await runSnapshotBatch(misses);
+    lockedMs = batch.lockedMs ?? null;
+    for (const [index, { id }] of misses.entries()) results.set(id, batch.entries[index]);
   }
   const outputs = {};
   for (const { id, kind, side } of inputs) {
     outputs[kind] ??= {};
     outputs[kind][side] = results.get(id);
   }
-  return { outputs, wallMs: Math.round(performance.now() - started) };
+  return { outputs, pinnedJobs, lockedMs, wallMs: Math.round(performance.now() - started) };
 }
 // Run a full timing session as one child, so no other heavy job can enter between the paired rounds.
 async function timingRunner() {
@@ -1884,8 +1951,12 @@ async function compareSnapshots(produced, outputRoot, priorEntries) {
     commits,
     builds: { base: digestText(JSON.stringify(builds.base)), head: digestText(JSON.stringify(builds.head)) },
     fixtureRevision: "head",
-    pinnedJobs,
-    wallMs: { snapshots: produced.wallMs, diffs: Math.round(performance.now() - started) },
+    pinnedJobs: produced.pinnedJobs,
+    wallMs: {
+      snapshots: produced.wallMs,
+      snapshotLock: produced.lockedMs,
+      diffs: Math.round(performance.now() - started),
+    },
     cache: { directory: cacheDir, maxBytes: cacheMaxBytes, entries },
     comparisons,
     unavailable,
@@ -1896,11 +1967,21 @@ async function compareSnapshots(produced, outputRoot, priorEntries) {
 }
 const LEDGER_FILES = ["ledger.json", "summary.md"];
 function ledgerCacheProblem(output) {
-  const { summary } = JSON.parse(fs.readFileSync(nodePath.join(output, "ledger.json"), "utf8"));
+  const { summary, targets } = JSON.parse(fs.readFileSync(nodePath.join(output, "ledger.json"), "utf8"));
   for (const side of SIDES) {
     const { batch, solo } = summary.timeouts[side];
     if (batch || solo || Object.keys(summary.failures[side]).length)
       return "the ledger contains query failures or timeouts";
+  }
+  // Final answers can recover from failures that were still recorded by a batch or declaration probe.
+  const failedStatuses = ["error", "unavailable", "timeout"];
+  for (const { batch, exactDeclaration } of targets) {
+    for (const pair of [batch, exactDeclaration]) {
+      if (!pair) continue;
+      for (const side of SIDES)
+        if (Object.values(pair[side]).some(({ status }) => failedStatuses.includes(status)))
+          return "the ledger contains query failures or timeouts";
+    }
   }
   return "";
 }
@@ -1916,7 +1997,7 @@ async function ledgerKeyInputs(kind) {
     format: CACHE_FORMAT,
     kind: `${kind}-ledger`,
     snapshots: snapshotKeys[kind],
-    jobs: ledgerJobs,
+    scripts: inputIdentity.scripts.ledger,
     python: pythonVersion,
   };
 }
@@ -1965,7 +2046,7 @@ async function replayAnswerDiffs(comparisons) {
           return { problem: error.message };
         }
       },
-      () => LEDGER_FILES,
+      LEDGER_FILES,
     );
     if (entry.status === "failed") {
       ledgers.push({ kind, status: "failed", log: entry.log, reason: entry.reason });
@@ -2884,11 +2965,10 @@ const extraCorpusSeed = requiredText(input.extraCorpusSeed ?? "codegraph-pre-mer
 const laneBudget = laneBudgets(input.laneBudgetSeconds);
 if (input.performance !== undefined && !["force", "skip"].includes(input.performance))
   throw new Error('performance must be "force" or "skip"');
-// Two corpus processes per side give most of the --jobs speedup with less memory than four. Base and head run at the
-// same time, so a first review starts up to twice this many corpus processes.
-const snapshotJobs = input.snapshotJobs ?? 2;
-if (!Number.isInteger(snapshotJobs) || snapshotJobs < 1) throw new Error("snapshotJobs must be a positive integer");
-const ledgerJobs = Math.min(snapshotJobs, 4);
+const snapshotJobs = input.snapshotJobs ?? undefined;
+if (snapshotJobs !== undefined && (!Number.isInteger(snapshotJobs) || snapshotJobs < 1))
+  throw new Error("snapshotJobs must be a positive integer");
+const ledgerJobs = Math.min(snapshotJobs ?? 2, 4);
 if (input.snapshotKeysOnly !== undefined && typeof input.snapshotKeysOnly !== "boolean")
   throw new Error("snapshotKeysOnly must be a boolean");
 const cacheDir =
@@ -3012,7 +3092,7 @@ const pinnedHelp = await runChild(nodeExecutable, [nodePath.join(source, SNAPSHO
   cwd: source,
   env: snapshotEnv,
 });
-const pinnedJobs = pinnedHelp.code === 0 && pinnedHelp.stdout.includes("--jobs") ? snapshotJobs : 0;
+const supportsPinnedJobs = pinnedHelp.code === 0 && pinnedHelp.stdout.includes("--jobs");
 const runtimeProbe = await runChild(
   nodeExecutable,
   ["-p", "JSON.stringify({ versions: process.versions, platform: process.platform, arch: process.arch })"],
@@ -3030,6 +3110,15 @@ const [baseBuild, headBuild, inputIdentity] = await Promise.all([
   inputIdentities(),
 ]);
 const builds = { base: baseBuild, head: headBuild };
+const fixtureFiles = discoverAnswerRoots()
+  .map(({ name }) => `${name}.txt`)
+  .sort();
+const pinnedFiles = pinnedRoots.map(({ name }) => `${name}.txt`).sort();
+const snapshotFileSets = {
+  "fixture-answers": fixtureFiles,
+  "graph-edges": fixtureFiles,
+  "pinned-answers": pinnedFiles,
+};
 const snapshotKeys = {};
 for (const snapshot of SNAPSHOTS) {
   snapshotKeys[snapshot.kind] = {};
@@ -3037,9 +3126,20 @@ for (const snapshot of SNAPSHOTS) {
 }
 if (input.snapshotKeysOnly) {
   const ledgers = {};
-  for (const { kind, records } of SNAPSHOTS)
-    if (records === "answers") ledgers[kind] = identityKey(await ledgerKeyInputs(kind));
-  return { snapshots: snapshotKeys, ledgers };
+  const cached = { snapshots: {}, ledgers: {} };
+  for (const { kind, records } of SNAPSHOTS) {
+    const keys = snapshotKeys[kind];
+    const files = snapshotFileSets[kind];
+    const baseOutput = await cachedOutput(kind, keys.base, files);
+    const headOutput = keys.base === keys.head ? baseOutput : await cachedOutput(kind, keys.head, files);
+    cached.snapshots[kind] = { base: baseOutput, head: headOutput };
+    if (records === "answers") {
+      const inputs = await ledgerKeyInputs(kind);
+      ledgers[kind] = identityKey(inputs);
+      cached.ledgers[kind] = await cachedOutput(inputs.kind, ledgers[kind], LEDGER_FILES);
+    }
+  }
+  return { snapshots: snapshotKeys, ledgers, cached };
 }
 fs.mkdirSync(nodePath.join(cacheRoot, "entries"), { recursive: true });
 fs.mkdirSync(nodePath.join(cacheRoot, "tmp"), { recursive: true });
@@ -3057,6 +3157,7 @@ const resumeKey = {
   commits,
   builds: { base: identityKey(builds.base), head: identityKey(builds.head) },
   snapshots: snapshotKeys,
+  ledgerScripts: inputIdentity.scripts.ledger,
   work: workKeys,
   review: digestText(
     JSON.stringify({
@@ -3376,6 +3477,8 @@ const work = deterministic.work;
 const unusedAcceptances = acceptedCosts.filter(
   (entry) => !accepted.some((finding) => finding.fingerprint === entry.fingerprint),
 );
+const lockTime = deterministic.wallMs.snapshotLock;
+const snapshotTime = `${deterministic.wallMs.snapshots} ms${lockTime === null ? "" : `, ${lockTime} ms under lock`}`;
 const report = [
   "# Codegraph pre-merge review",
   `- Range: ${base}...${head}; mode: ${mode}.`,
@@ -3383,7 +3486,7 @@ const report = [
   ...fixesLines,
   `- Edges: +${edgeChanges.added} / -${edgeChanges.removed}; classes: ${JSON.stringify(edgeChanges.byClass)}.`,
   `- Answers: +${answerChanges.added} / -${answerChanges.removed}; classes: ${JSON.stringify(answerChanges.byClass)}.`,
-  `- Deterministic snapshots (${deterministic.wallMs.snapshots} ms; pinned --jobs ${deterministic.pinnedJobs || "unsupported"}): ${deterministic.comparisons.map(formatComparison).join("; ") || "none"}.`,
+  `- Deterministic snapshots (${snapshotTime}; pinned --jobs ${deterministic.pinnedJobs || "unsupported"}): ${deterministic.comparisons.map(formatComparison).join("; ") || "none"}.`,
   `- Snapshot cache ${deterministic.cache.directory}: ${Object.entries(deterministic.cache.entries).map(formatCacheEntry).join("; ")}; ${deterministic.cache.bytes} bytes kept, ${deterministic.cache.evicted} entries evicted, cap ${deterministic.cache.maxBytes} bytes.`,
   ...deterministic.ledgers.map(
     (entry) =>

@@ -544,10 +544,12 @@ async function generateSnapshotsInWorkers(roots, manifest, options, distDirector
       const corpus = manifest.filter((entry) => entry.id === root.name);
       const job = { corpusDir: path.resolve(options.corpusDir), dist: distDirectory, manifest: corpus, command };
       fs.writeFileSync(jobFile, JSON.stringify({ ...job, output: outputs[index] }));
+      const started = performance.now();
       const worker = startWorker(jobFile);
       children.add(worker.child);
       const problem = await worker.finished;
       children.delete(worker.child);
+      if (!problem) console.log(`${root.name} elapsed: ${((performance.now() - started) / 1000).toFixed(2)}s`);
       if (problem && !failure) {
         failure = `${root.name}: snapshot worker ${problem}`;
         for (const child of children) child.kill();
