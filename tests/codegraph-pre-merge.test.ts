@@ -103,7 +103,8 @@ type ReviewOptions = {
   timingFailure?: boolean;
   skipApplicableTiming?: boolean;
   workChange?: "parsed" | "read" | "stat" | "sql" | "readdir";
-  ledgerTimeout?: boolean;
+  ledgerQueryFailure?: "timeout" | "recovered-batch";
+  beforeSnapshotLock?: () => void;
 };
 
 async function reviewHarness(options: ReviewOptions = {}) {
@@ -122,6 +123,7 @@ async function reviewHarness(options: ReviewOptions = {}) {
   const heavyLock = path.join(root, "heavy.lock");
   const lockRuns: string[] = [];
   let now = Date.parse("2026-01-01T12:00:00Z");
+  let currentHead = headCommit;
   class Clock extends Date {
     static override now() {
       return now;
@@ -164,14 +166,25 @@ export function buildProjectIndexIncremental() {
   const pinned = ["hono", "humanizer", "cpython"].map((name) => {
     const directory = path.join(pinnedCorpusDir, name);
     fs.mkdirSync(directory, { recursive: true });
-    return { name, projects: [{ label: name, directory }] };
+    return { name, projects: [{ label: `${name}@first`, directory }] };
   });
   const fixture = path.join(source, "tests", "samples", "python");
   write(path.join(fixture, "main.py"), "x = 1\n");
   const ledgerContents = JSON.stringify({
-    targets: [{ classification: { class: "regression" }, oracle: { status: "mapped" } }],
+    targets: [
+      {
+        classification: { class: "regression" },
+        oracle: { status: "mapped" },
+        ...(options.ledgerQueryFailure === "recovered-batch"
+          ? { batch: { base: { goto: { status: "error" } }, head: { goto: { status: "ok" } } } }
+          : {}),
+      },
+    ],
     summary: {
-      timeouts: { base: { batch: 0, solo: 0 }, head: { batch: 0, solo: Number(Boolean(options.ledgerTimeout)) } },
+      timeouts: {
+        base: { batch: 0, solo: 0 },
+        head: { batch: 0, solo: Number(options.ledgerQueryFailure === "timeout") },
+      },
       failures: { base: {}, head: {} },
     },
   });
@@ -232,10 +245,9 @@ console.log(JSON.stringify({ ms, holder: holder.pid, input: fs.readFileSync(proj
       if (verb === "config") return { code: 1 };
       if (verb === "status") return {};
       if (verb === "diff") return { stdout: `${files.join("\0")}\0` };
-      if (verb === "rev-parse" && option?.endsWith(":scripts")) return { stdout: "c".repeat(40) };
       if (option === "--path-format=absolute") return { stdout: path.join(directory, ".git") };
       if (verb === "rev-parse")
-        return { stdout: directory === baseline || ref === "base^{commit}" ? baseCommit : headCommit };
+        return { stdout: directory === baseline || ref === "base^{commit}" ? baseCommit : currentHead };
     }
     if (command === "python3") return { stdout: "Python 3.12.0" };
     if (argv[0] === "-p") return { stdout: JSON.stringify({ platform: process.platform, arch: process.arch }) };
@@ -341,6 +353,7 @@ console.log(JSON.stringify({ ms, holder: holder.pid, input: fs.readFileSync(proj
       expect(argv[0]).toBe(path.join(source, "scripts", "maintainer", "heavy-lock.mjs"));
       expect(argv.slice(1, 5)).toEqual(["--lock", heavyLock, "--", "node"]);
       lockRuns.push(path.basename(argv[5]));
+      if (path.basename(argv[5]) === "snapshot-batch.mjs") options.beforeSnapshotLock?.();
       return spawnNative(command, [productionLock, ...argv.slice(1)], { ...childOptions, windowsHide: true });
     }
     if (options.realQuietCommands && path.basename(argv[0]) === "timing-runner.mjs")
@@ -412,7 +425,7 @@ console.log(JSON.stringify({ ms, holder: holder.pid, input: fs.readFileSync(proj
         scratch: runDir,
         corpora: [],
         baseCommit,
-        headCommit,
+        headCommit: currentHead,
         changedFiles: files,
         performanceCorpus: timing ? fixture : "",
         performanceCorpusFiles: timing ? 1 : 0,
@@ -522,6 +535,15 @@ console.log(JSON.stringify({ ms, holder: holder.pid, input: fs.readFileSync(proj
     lockRuns,
     logs,
     ledgerContents,
+    advanceHead() {
+      currentHead = "d".repeat(40);
+      write(path.join(source, "dist", "index.js"), "// new head build\n");
+    },
+    repinCpython() {
+      const project = pinned.find(({ name }) => name === "cpython")?.projects[0];
+      if (!project) throw new Error("Missing corpus for this test");
+      project.label = "cpython@second";
+    },
   };
 }
 
@@ -563,8 +585,8 @@ it.each([
 
 it.each([
   ["exit", "fixture-answers (head) comparison not executed: exit 1: fixture snapshot failed on head"],
-  ["missing-files", "graph-edges comparison not executed: Base and head did not produce the same nonempty set"],
-  ["empty-file", "graph-edges comparison not executed: python.txt: the base snapshot file is empty"],
+  ["missing-files", "graph-edges (base) comparison not executed: the output file set does not match"],
+  ["empty-file", "graph-edges (base) comparison not executed: python.txt: the snapshot file is empty"],
 ] as const)("fails on a snapshot with %s and reports the comparison not executed", async (snapshotFailure, message) => {
   const harness = await reviewHarness({ snapshotFailure });
   await expect(harness.run()).rejects.toThrow(message);
@@ -822,26 +844,251 @@ it.each([
   expect(fs.existsSync(`${harness.heavyLock}.holder.json`)).toBe(false);
 });
 
-it("reuses snapshots and changed-answer reports on a fresh review, and retains the base when head changes", async () => {
+it("reuses snapshots and changed-answer reports with different scratch and job counts", async () => {
   const harness = await reviewHarness({ changedAnswers: true });
   const first = await harness.run();
   harness.commands.length = 0;
-  const second = await harness.run({ scratch: path.join(harness.root, "second") });
+  const second = await harness.run({ scratch: path.join(harness.root, "second"), snapshotJobs: 4 });
   expect(second.answerChanges).toEqual(first.answerChanges);
   expect(second.snapshots.ledgers.map(({ cache }) => cache)).toEqual(["hit", "hit"]);
   expect(harness.commands).toEqual([]);
   expect(harness.logs).toContainEqual(expect.stringContaining("pinned-answers base hit, head hit"));
+});
 
-  write(path.join(harness.source, "dist", "index.js"), "// new head build\n");
-  const third = await harness.run({ scratch: path.join(harness.root, "third") });
-  expect(third.snapshots.cache.entries["pinned-answers"]).toMatchObject({
-    base: { status: "hit" },
+function snapshotBuilds(commands: { name: string; args: string[] }[]) {
+  return commands.flatMap(({ name, args }) => {
+    const flag = args.indexOf("--dist");
+    return flag < 0 ? [] : [[name, args[flag + 1]]];
+  });
+}
+
+it("builds only head when a different head changes an unrelated script", async () => {
+  const harness = await reviewHarness({ changedAnswers: true });
+  const pinnedJobCounts = () =>
+    harness.commands
+      .filter(({ name }) => name === "answer-snapshot-corpora.mjs")
+      .map(({ args }) => args[args.indexOf("--jobs") + 1]);
+  const first = await harness.run();
+  expect(pinnedJobCounts()).toEqual(["2", "2"]);
+  harness.advanceHead();
+  write(path.join(harness.source, "scripts", "graph-dependency-registry.json"), '{"different":true}\n');
+  harness.commands.length = 0;
+  const worker = await harness.run<{ cached: { snapshots: Record<string, { base: string; head: null }> } }>({
+    snapshotKeysOnly: true,
+  });
+  for (const { kind, base } of first.snapshots.comparisons)
+    expect(worker.cached.snapshots[kind]).toEqual({ base, head: null });
+  expect(harness.commands).toEqual([]);
+  const second = await harness.run({ scratch: path.join(harness.root, "next-review") });
+  for (const [kind, sides] of Object.entries(first.snapshots.cache.entries)) {
+    const current = second.snapshots.cache.entries[kind];
+    expect(current.base).toMatchObject({ status: "hit", key: sides.base.key });
+    expect(current.head).toMatchObject({ status: "stored" });
+    expect(current.head.key).not.toBe(sides.head.key);
+  }
+  const headDist = path.join(harness.source, "dist");
+  expect(snapshotBuilds(harness.commands).sort()).toEqual([
+    ["answer-snapshot-corpora.mjs", headDist],
+    ["answer-snapshot.mjs", headDist],
+    ["graph-edge-snapshot.mjs", headDist],
+  ]);
+  expect(pinnedJobCounts()).toEqual(["4"]);
+  expect(second.answerChanges).toEqual(first.answerChanges);
+  expect(second.snapshots.ledgers.map(({ cache }) => cache)).toEqual(["stored", "stored"]);
+});
+
+it("recomputes just the base snapshots when the baseline dist bytes change", async () => {
+  const harness = await reviewHarness();
+  const first = await harness.run();
+  const baseDist = path.join(harness.baseline, "dist");
+  write(path.join(baseDist, "index.js"), "// rebuilt baseline\n");
+  harness.commands.length = 0;
+  const second = await harness.run();
+  for (const [kind, sides] of Object.entries(first.snapshots.cache.entries)) {
+    const current = second.snapshots.cache.entries[kind];
+    expect(current.base.status).toBe("stored");
+    expect(current.base.key).not.toBe(sides.base.key);
+    expect(current.head).toMatchObject({ status: "hit", key: sides.head.key });
+  }
+  expect(snapshotBuilds(harness.commands).sort()).toEqual([
+    ["answer-snapshot-corpora.mjs", baseDist],
+    ["answer-snapshot.mjs", baseDist],
+    ["graph-edge-snapshot.mjs", baseDist],
+  ]);
+});
+
+it("recomputes pinned answers for a new corpus revision with unchanged files", async () => {
+  const harness = await reviewHarness();
+  const first = await harness.run();
+  harness.repinCpython();
+  harness.commands.length = 0;
+  const second = await harness.run();
+  expect(second.snapshots.cache.entries["pinned-answers"].base.key).not.toBe(
+    first.snapshots.cache.entries["pinned-answers"].base.key,
+  );
+  expect(snapshotBuilds(harness.commands).sort()).toEqual([
+    ["answer-snapshot-corpora.mjs", path.join(harness.baseline, "dist")],
+    ["answer-snapshot-corpora.mjs", path.join(harness.source, "dist")],
+  ]);
+});
+
+it("invalidates only the affected baseline snapshot when a producer changes in a new head commit", async () => {
+  const harness = await reviewHarness();
+  const first = await harness.run();
+  harness.advanceHead();
+  write(path.join(harness.source, "scripts", "graph-edge-snapshot.mjs"), "// Graph record generator revision two\n");
+  harness.commands.length = 0;
+  const second = await harness.run();
+  const baseline = path.join(harness.baseline, "dist");
+  expect(snapshotBuilds(harness.commands).filter(([, dist]) => dist === baseline)).toEqual([
+    ["graph-edge-snapshot.mjs", baseline],
+  ]);
+  expect(second.snapshots.cache.entries["graph-edges"].base.key).not.toBe(
+    first.snapshots.cache.entries["graph-edges"].base.key,
+  );
+});
+
+it.each(["partial-manifest", "valid-but-incomplete-file-set", "modified-record"] as const)(
+  "ignores the %s baseline snapshot and rebuilds only that side",
+  async (damage) => {
+    const harness = await reviewHarness({ changedAnswers: true });
+    const first = await harness.run();
+    const pinned = first.snapshots.comparisons.find(({ kind }) => kind === "pinned-answers");
+    if (!pinned) throw new Error("The first run did not produce pinned evidence");
+    const manifest = path.join(path.dirname(pinned.base), "entry.json");
+    const corpus = path.join(pinned.base, "cpython.txt");
+    if (damage === "partial-manifest") write(manifest, '{"format":');
+    else if (damage === "valid-but-incomplete-file-set") {
+      fs.rmSync(corpus);
+      const record = json<{ files: { name: string; bytes: number }[]; bytes: number }>(
+        fs.readFileSync(manifest, "utf8"),
+      );
+      record.files = record.files.filter(({ name }) => name !== "cpython.txt");
+      record.bytes = record.files.reduce((bytes, file) => bytes + file.bytes, 0);
+      write(manifest, JSON.stringify(record));
+    } else {
+      write(corpus, fs.readFileSync(corpus, "utf8").replace("-> ok", "-> no"));
+    }
+    harness.commands.length = 0;
+    const second = await harness.run();
+    expect(snapshotBuilds(harness.commands)).toEqual([
+      ["answer-snapshot-corpora.mjs", path.join(harness.baseline, "dist")],
+    ]);
+    expect(second.answerChanges).toEqual(first.answerChanges);
+  },
+);
+
+it("does not rebuild a baseline snapshot published while the next review waits for the lock", async () => {
+  let publish = () => {};
+  const harness = await reviewHarness({ realQuietCommands: true, beforeSnapshotLock: () => publish() });
+  const args = { heavyLock: harness.heavyLock };
+  const first = await harness.run(args);
+  const pinned = first.snapshots.comparisons.find(({ kind }) => kind === "pinned-answers");
+  if (!pinned) throw new Error("The first run did not produce pinned evidence");
+  const entry = path.dirname(pinned.base);
+  const pending = path.join(harness.root, "another-review");
+  fs.renameSync(entry, pending);
+  publish = () => fs.renameSync(pending, entry);
+  harness.advanceHead();
+  const second = await harness.run(args);
+  expect(second.snapshots.cache.entries["pinned-answers"]).toMatchObject({
+    base: { status: "hit", key: first.snapshots.cache.entries["pinned-answers"].base.key },
     head: { status: "stored" },
   });
-  expect(
-    harness.commands.filter(({ name }) => name.endsWith("-snapshot.mjs") || name === "answer-snapshot-corpora.mjs"),
-  ).toHaveLength(3);
-  expect(third.snapshots.ledgers.map(({ cache }) => cache)).toEqual(["stored", "stored"]);
+}, 15_000);
+
+it("reclassifies changed answers after a ledger script edit without recomputing snapshots", async () => {
+  const harness = await reviewHarness({ changedAnswers: true });
+  const first = await harness.run();
+  write(path.join(harness.source, "scripts", "answer-ledger-classify.mjs"), "// new classification rules\n");
+  harness.commands.length = 0;
+  const second = await harness.run();
+  expect(harness.commands.map(({ name }) => name)).toEqual(["answer-ledger.mjs", "answer-ledger.mjs"]);
+  expect(second.snapshots.ledgers.map(({ key }) => key)).not.toEqual(first.snapshots.ledgers.map(({ key }) => key));
+});
+
+it("reuses the base ledger observations with another head and replays a partial cache record", async () => {
+  const root = await roots.create("codegraph-replay-cache-");
+  const scriptDir = fileURLToPath(new URL("../scripts/", import.meta.url));
+  const checkout = path.join(root, "runner");
+  for (const relative of [
+    "answer-ledger.mjs",
+    "answer-ledger-lib.mjs",
+    "answer-ledger-classify.mjs",
+    "answer-snapshot-lib.mjs",
+    "benchmarks/paired-benchmark-lib.mjs",
+    "snapshot-paths-lib.mjs",
+  ]) {
+    write(path.join(checkout, "scripts", relative), fs.readFileSync(path.join(scriptDir, relative), "utf8"));
+  }
+  write(
+    path.join(checkout, "scripts", "answer-ledger-worker.mjs"),
+    `import fs from "node:fs";
+import path from "node:path";
+export const TARGETS_PER_BATCH = 2;
+export const SNAPSHOT_DECLARATION_ABSENT = "absent";
+export async function probeBatch({ dist }, targets, _timeout, onAnswer) {
+  const reason = fs.readFileSync(path.join(dist, "index.js"), "utf8");
+  const unavailable = { status: "not_found", reason };
+  for (const target of targets) onAnswer(target, { goto: unavailable, refs: unavailable, rename: unavailable });
+}
+`,
+  );
+  const project = path.join(root, "project");
+  const targets = path.join(root, "targets.json");
+  const cacheDir = path.join(root, "cache");
+  write(path.join(project, "main.ts"), "export const x = 1;\n");
+  write(targets, JSON.stringify([{ file: "main.ts", line: 1, column: 14 }]));
+  const baseDist = path.join(root, "base", "dist");
+  write(path.join(baseDist, "index.js"), "base answer");
+
+  function replay(head: string) {
+    const headDist = path.join(root, head, "dist");
+    const out = path.join(root, "out");
+    write(path.join(headDist, "index.js"), head);
+    execFileSync(
+      process.execPath,
+      [
+        path.join(checkout, "scripts", "answer-ledger.mjs"),
+        "--base-dist",
+        baseDist,
+        "--head-dist",
+        headDist,
+        "--root",
+        project,
+        "--targets",
+        targets,
+        "--out",
+        out,
+        "--cache-dir",
+        cacheDir,
+      ],
+      { windowsHide: true },
+    );
+    return json<{
+      summary: { cache: Record<"base" | "head", Record<"batch" | "solo", { hits: number; queried: number }>> };
+      targets: { base: object; head: object }[];
+    }>(fs.readFileSync(path.join(out, "ledger.json"), "utf8"));
+  }
+
+  const first = replay("first head");
+  const second = replay("second head");
+  const hit = { hits: 1, queried: 0 };
+  const queried = { hits: 0, queried: 1 };
+  expect(first.summary.cache.base).toEqual({ batch: queried, solo: queried });
+  expect(second.summary.cache).toEqual({ base: { batch: hit, solo: hit }, head: { batch: queried, solo: queried } });
+  expect(second.targets[0].base).toEqual(first.targets[0].base);
+  expect(second.targets[0].head).not.toEqual(first.targets[0].head);
+
+  const batch = path.join(cacheDir, "targets", "batch");
+  const file = fs
+    .readdirSync(batch)
+    .find((name) => fs.readFileSync(path.join(batch, name), "utf8").includes("base answer"));
+  if (!file) throw new Error("Missing baseline query cache entry");
+  write(path.join(batch, file), JSON.stringify({ key: path.basename(file, ".json") }));
+  const repaired = replay("second head");
+  expect(repaired.summary.cache).toEqual({ base: { batch: queried, solo: hit }, head: { batch: hit, solo: hit } });
+  expect(repaired.targets).toEqual(second.targets);
 });
 
 it("imports standalone worker reports using keys obtained without running a review or building snapshots", async () => {
@@ -913,15 +1160,18 @@ it("recomputes a matching prior snapshot whose output files are missing", async 
   expect(harness.logs).toContainEqual(expect.stringContaining("the output file set does not match; recomputing."));
 });
 
-it("does not reuse answer ledger reports with a timed-out query", async () => {
-  const harness = await reviewHarness({ changedAnswers: true, ledgerTimeout: true });
-  const first = await harness.run();
-  expect(first.snapshots.ledgers.map(({ cache }) => cache)).toEqual(["uncached", "uncached"]);
-  harness.commands.length = 0;
-  const second = await harness.run();
-  expect(second.snapshots.ledgers.map(({ cache }) => cache)).toEqual(["uncached", "uncached"]);
-  expect(harness.commands.map(({ name }) => name)).toEqual(["answer-ledger.mjs", "answer-ledger.mjs"]);
-});
+it.each(["timeout", "recovered-batch"] as const)(
+  "does not reuse a ledger report with a %s failure",
+  async (failure) => {
+    const harness = await reviewHarness({ changedAnswers: true, ledgerQueryFailure: failure });
+    const first = await harness.run();
+    expect(first.snapshots.ledgers.map(({ cache }) => cache)).toEqual(["uncached", "uncached"]);
+    harness.commands.length = 0;
+    const second = await harness.run();
+    expect(second.snapshots.ledgers.map(({ cache }) => cache)).toEqual(["uncached", "uncached"]);
+    expect(harness.commands.map(({ name }) => name)).toEqual(["answer-ledger.mjs", "answer-ledger.mjs"]);
+  },
+);
 
 it("passes review settings through codegraph-fix and never reports a budget-limited review ready", async () => {
   const harness = await reviewHarness({
