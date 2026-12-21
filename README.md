@@ -15,33 +15,23 @@
 
 **Give your coding agent a map of the repository, not a pile of search results.**
 
-codegraph is a local CLI **and TypeScript library** that turns a source tree into a resolved map of files, symbols, references, and dependencies. Ask where an implementation lives, how components connect, what a change can break, or which tests are relevant, then get bounded source evidence and copyable next steps.
+Codegraph is a local CLI, TypeScript library, and MCP server for exploring code structure. It reads a repository once and builds an index (a saved map) of files, symbols, references, and dependencies. A symbol is a named item in code, such as a function, class, type, SQL table, or Terraform resource.
 
-codegraph is not an AST, a compiler, or a linter. People can use `codegraph review` and `codegraph deps` to inspect changes and dependencies without an agent.
+Both people and coding agents use Codegraph. Without a map, an agent spends early steps listing folders, guessing search terms, and opening files to trace links. Codegraph answers those structural questions directly so you can focus on the change.
 
-Without structural context, an agent burns early turns listing directories, guessing search terms, opening candidate files, and reconstructing relationships. codegraph does that discovery once so the context window can stay focused on the problem.
-
-With Node.js 22.16 or newer, install from npm:
-
-```bash
-npm install -g @lzehrung/codegraph
-codegraph doctor
-codegraph install
-codegraph explore "build review report" --root .
-```
-
-No Node.js or npm? Use the standalone installers described in [Installation](./docs/installation.md). Use codegraph alongside text search and compilers: text search finds exact strings, compilers prove language behavior, and codegraph fills in the cross-file repository map between them.
+Codegraph is not a compiler, a linter, or a replacement for text search. Use text search for exact strings and prose, compilers to prove language behavior, and Codegraph for cross-file structure.
 
 Read the full documentation at [lzehrung.github.io/codegraph](https://lzehrung.github.io/codegraph/).
 
 ## Table of contents
 
-- [Changelog](./CHANGELOG.md)
+- [Install and first commands](#install-and-first-commands)
 - [What you can do](#what-you-can-do)
-- [Try it](#try-it)
-- [A useful first five minutes](#a-useful-first-five-minutes)
-- [Visualize a graph](#visualize-a-graph)
+  - [Review local or branch changes](#review-local-or-branch-changes)
+  - [Check repository health](#check-repository-health)
+  - [Export and visualize a graph](#export-and-visualize-a-graph)
 - [What the output looks like](#what-the-output-looks-like)
+- [How to trust an answer](#how-to-trust-an-answer)
 - [Why codegraph](#why-codegraph)
 - [Why not just grep or an LSP?](#why-not-just-grep-or-an-lsp)
 - [Agent setup](#agent-setup)
@@ -49,75 +39,99 @@ Read the full documentation at [lzehrung.github.io/codegraph](https://lzehrung.g
 - [Using as a library](#using-as-a-library)
 - [How it works](#how-it-works)
 - [Limits and tradeoffs](#limits-and-tradeoffs)
-- [Documentation](./docs)
-  - [CLI](./docs/cli.md)
-  - [Chunking](./docs/chunking.md)
-  - [Caching and graphs](./docs/caching-and-graphs.md)
-  - [Publishing](./PUBLISHING.md)
+- [Documentation](#documentation)
+  - [Getting started](#getting-started)
+  - [Using Codegraph](#using-codegraph)
+  - [Reference](#reference)
+  - [Contributing](#contributing)
 - [Development](#development)
+- [Changelog](./CHANGELOG.md)
+
+## Install and first commands
+
+With Node.js 22.16 or newer, install `@lzehrung/codegraph` from npm:
+
+```bash
+npm install -g @lzehrung/codegraph
+```
+
+Do not have Node.js or npm? Use the standalone installers in [Installation](./docs/installation.md). That page also covers source-checkout installs, where you run `node ./dist/cli.js` instead of `codegraph`.
+
+Run these commands from the repository root (replace the `buildReviewReport` examples with a symbol from your own project). Start with direct lookups before the broader `explore` command:
+
+```bash
+codegraph doctor
+codegraph orient --root . --budget small
+codegraph symbols "buildReviewReport" --root .
+codegraph goto src/review.ts::buildReviewReport
+codegraph refs src/review.ts::buildReviewReport
+codegraph review
+codegraph explore "build review report" --root .
+```
+
+Here is what each command shows:
+
+- `doctor` checks the installed version and the required native parser addon. It also checks local artifact status.
+- `orient` prints a short map of the repository, key files, and suggested next commands. `--root` sets the folder boundary for config, file reads, and relative paths.
+- `symbols` lists matching symbols with exact line locations and stable handles. A handle is a reusable ID such as `symbol:src%2Freview.ts:buildReviewReport:222:23`.
+- `goto` jumps to the definition of one symbol.
+- `refs` lists every proven use of a symbol (including imports and definitions) and reports coverage.
+- `review` summarizes your local Git changes, risk signals, and candidate tests (tests likely worth running).
+- `explore` runs one search and bundles context from the top results. Use it after direct lookups when you need a quick reading bundle for a narrow query.
+
+The first index command builds a local disk cache automatically. Later runs reuse unchanged files. Output is readable text by default; add `--json` for structured data and omission counts.
+
+For coding agents, see [Agent setup](#agent-setup) to run `codegraph install`.
 
 ## What you can do
 
-| Job      | Question                                  | Start here                                               | What comes back                                                    |
-| -------- | ----------------------------------------- | -------------------------------------------------------- | ------------------------------------------------------------------ |
-| Review   | What could this change break?             | `codegraph review`                                       | Changed symbols, risks, and candidate tests                        |
-| Review   | Which tests should I run?                 | `codegraph affected --base HEAD --head WORKTREE --quiet` | Test paths from changed files and reverse dependencies             |
-| Review   | Where should I start reading for a topic? | `codegraph explore "<terms>" --root .`                   | Top search hits with their source, dependents, and candidate tests |
-| Refactor | Where is this symbol used?                | `codegraph refs src/file.ts:10:5`                        | Semantic references and coverage                                   |
-| Refactor | What depends on this file?                | `codegraph rdeps src/file.ts --json`                     | Reverse dependencies                                               |
-| Refactor | What evidence supports a change?          | `codegraph refactor-plan <symbol-target>`                | Read-only evidence; no code changes                                |
-| Refactor | Where would a rename apply?               | `codegraph rename-preview <symbol-target> <new-name>`    | Read-only edits and conflicts; no code changes                     |
-| Quality  | Which files have the most connections?    | `codegraph hotspots ./src --limit 20`                    | Fan-in and fan-out ranking                                         |
-| Quality  | Where is code duplicated?                 | `codegraph duplicates ./src --min-confidence medium`     | Ranked duplicate groups                                            |
-| Docs     | Which public symbols exist?               | `codegraph apisurface`                                   | Exported API symbols                                               |
-| Docs     | Which exports have no indexed docstring?  | `codegraph apisurface --undocumented`                    | Locations; partial coverage names unchecked files                  |
-| Docs     | Are Markdown links broken?                | `codegraph links --root .`                               | Broken local links with ranges; external URLs skipped              |
-| Embed    | How do I split a file for embeddings?     | `codegraph chunk src/file.ts --json`                     | Chunks with kinds, names, and IDs that match across checkouts      |
+Pick the narrowest command for your task. Prefer direct commands (`goto`, `refs`, `callers`, `deps`) over `explore`.
 
-CLI output is readable by default. Use `--json` for structured fields and omission counts.
+| Task             | Command                                                                           | Returns                                     |
+| ---------------- | --------------------------------------------------------------------------------- | ------------------------------------------- |
+| Find definitions | `codegraph symbols "<name>" --root .`, `codegraph goto <target>`                  | Declaration range and handle                |
+| Find uses        | `codegraph refs src/file.ts:10:5`                                                 | Proven uses and coverage                    |
+| Find callers     | `codegraph callers <symbol-target>`, `codegraph callees <symbol-target>`          | Proven callsites (calls only)               |
+| Trace types      | `codegraph supertypes <symbol-target>`, `subtypes`, `implementations`             | Extracted `extends` and `implements` links  |
+| Dependencies     | `codegraph deps src/file.ts`, `codegraph rdeps src/file.ts --json`                | Outgoing or incoming file edges             |
+| Dependency path  | `codegraph path src/a.ts src/b.ts`                                                | Shortest dependency path                    |
+| Review a change  | `codegraph review`                                                                | Changed symbols, risks, and candidate tests |
+| Impact analysis  | `codegraph impact --base HEAD --head WORKTREE`                                    | Blast radius, severity, and confidence      |
+| Affected tests   | `codegraph affected --base HEAD --head WORKTREE --quiet`                          | Test paths from reverse dependencies        |
+| Rename preview   | `codegraph rename-preview <symbol-target> <new-name>`                             | Read-only edits and conflicts               |
+| Refactor plan    | `codegraph refactor-plan <symbol-target>`                                         | Read-only evidence packet                   |
+| Search code      | `codegraph search "<terms>" --json`, `codegraph grep '<regex>'`                   | Ranked hits or regex matches                |
+| Query SQLite     | `codegraph sql ./codegraph.sqlite "SELECT ..."`                                   | Read-only SQL rows                          |
+| Read a file      | `codegraph file src/file.ts`                                                      | Numbered lines from disk                    |
+| Inspect a target | `codegraph explain src/file.ts`, `codegraph packet get src/file.ts`               | Bounded symbols, links, and snippets        |
+| Broad context    | `codegraph explore "<terms>" --root .`                                            | One search plus top-hit context and tests   |
+| Graphs and UI    | `codegraph graph ./src --json --output codegraph.json`, `codegraph viewer --open` | JSON, Mermaid, DOT, SQLite, or UI           |
+| Hotspots         | `codegraph hotspots ./src --limit 20`                                             | Files ranked by edge count                  |
+| Duplicates       | `codegraph duplicates ./src --min-confidence medium`                              | Ranked duplicate groups                     |
+| Public API       | `codegraph apisurface`, `codegraph apisurface --undocumented`                     | Exported symbols or missing docstrings      |
+| Doc links        | `codegraph links --root .`                                                        | Broken local Markdown links                 |
+| Chunking         | `codegraph chunk src/file.ts --json`                                              | Stable, token-bounded chunks                |
 
-## Try it
+A dependency graph maps which files import or link to others. A reverse dependency (`rdeps`) imports or depends on your target. A hotspot has many incoming or outgoing edges, not high code complexity.
 
-See [Installation](./docs/installation.md) for npm, standalone, and source-checkout steps.
+A reference (`refs`) is any proven use, including imports and type uses. A caller (`callers`) is only a proven function or method call. Blast radius is the set of files and symbols a change can affect.
 
-## A useful first five minutes
-
-Do not begin by generating every possible report. Start with the question you actually have.
-
-### Understand an unfamiliar repo
-
-```bash
-# Map the repository before selecting a target
-codegraph orient --root . --budget small
-
-# Search a concrete term (the query is lexical: use the words that appear in code)
-codegraph search "build review report" --json
-
-# explore: search, then bundle the top hits with source, dependents, and candidate tests
-codegraph explore "build review report" --root .
-
-# Follow a returned target
-codegraph explain src/review.ts
-codegraph deps src/review.ts --json
-codegraph refs src/review.ts:215:23
-```
-
-### Review local changes
+### Review local or branch changes
 
 ```bash
-# Compact reviewer handoff for staged and unstaged tracked changes
+# Summary of staged and unstaged tracked changes
 codegraph review
 
-# Broader blast-radius map when the summary needs expansion
+# Broader blast-radius report when you need more detail
 codegraph impact --base HEAD --head WORKTREE
 
-# Deterministic affected-test paths for focused validation
+# Test paths likely affected by the change
 codegraph affected --base HEAD --head WORKTREE --quiet
 ```
 
-Use `--head STAGED` to compare `HEAD` with the index, or use refs such as `--base origin/main --head HEAD` for a branch review.
+Use `--head STAGED` to compare `HEAD` with the index. Use Git refs such as `--base origin/main --head HEAD` for a branch review.
 
-### Inspect repository health
+### Check repository health
 
 ```bash
 codegraph inspect ./src --limit 20
@@ -127,11 +141,13 @@ codegraph apisurface
 codegraph duplicates ./src --min-confidence medium --limit 20
 codegraph drift ./src --base origin/main --head HEAD --graph-edges summary --public-api removals
 
-# Validate local Markdown links offline (exit 1 on broken links)
+# Check local Markdown links offline (exits 1 on broken links)
 codegraph links --root .
 ```
 
-### Export the model
+Drift compares structural changes between two Git refs or snapshots, such as new cycles or removed exports. Run `codegraph artifact --root . --out codegraph-out --json` to write a reusable bundle with SQLite, JSON, and a Markdown report.
+
+### Export and visualize a graph
 
 ```bash
 codegraph graph --root . ./src --json --output codegraph.json
@@ -140,9 +156,7 @@ codegraph graph --root . ./src --dot --output graph.dot
 codegraph graph --root . ./src --sqlite codegraph.sqlite
 ```
 
-## Visualize a graph
-
-The packaged viewer is a human-facing graph UI; agents should use graph JSON, SQLite, MCP, or `--json` instead. Its command is `codegraph viewer [--root <root>] [--graph <root-confined-json>] [--host <host>] [--port <0-65535>] [--open] [--print-url]`; the root defaults to the current directory.
+`codegraph viewer` opens a local graph UI for people. Agents should use graph JSON, SQLite, MCP, or `--json` instead.
 
 ![codegraph graph viewer with `src/cli.ts` selected and its immediate dependencies labeled](assets/viewer-selected-node.webp)
 
@@ -152,45 +166,77 @@ codegraph viewer --root . --graph codegraph-out/graph.json --open
 codegraph viewer --root . --port 4173 --print-url
 ```
 
-The default host is `127.0.0.1` and the default port is `4173`. Without `--graph`, each UI load or reload builds a current graph projection through the automatically validated `.codegraph/cache/index-v1` index; `init`, `index`, and an exported JSON file are not prerequisites. An explicit `--graph` serves that root-confined snapshot through the same `/graph.json` route, while `--print-url` only prints the deterministic URL and exits.
+Its flags are `--root <root>`, `--graph <root-confined-json>`, `--host <host>`, `--port <0-65535>`, `--open`, and `--print-url`. The default host is `127.0.0.1` and the default port is `4173`. Without `--graph`, each load builds a current graph from the automatically validated disk cache, so you do not need `init`, `index`, or an exported JSON file first.
 
-The UI loads Sigma, Graphology, and ForceAtlas2 from bundled `src/viewer/vendor/` assets, so the viewer stays offline and self-contained once codegraph is installed.
+With `--graph`, the viewer serves that JSON snapshot at `/graph.json`. `--print-url` prints the URL and exits. The UI loads Sigma, Graphology, and ForceAtlas2 from bundled `src/viewer/vendor/` files, so it works offline.
 
 ## What the output looks like
 
-Because ranking and counts change with the working tree, this abbreviated `explore` excerpt shows the stable response structure rather than snapshot-specific totals:
+Direct lookups print exact locations. `refs` lists every proven use as `file:line:column` (abbreviated):
 
 ```text
-Anchors
-- buildReviewReport [symbol] src/review.ts
-- src/cli/help.ts:1 [chunk] src/cli/help.ts
-- ReviewPreset [symbol] src/review.ts
-
-Relevant source
-- buildReviewReport is defined in src/review.ts.
-- References, dependencies, and dependents are summarized here.
-
-Blast radius
-- src/review.ts: src/index.ts, src/cli/review.ts, src/mcp/server.ts, ...
-
-Candidate tests
-- tests/agent-explain.test.ts
-- tests/agent-explore.test.ts
-- tests/agent-packet.test.ts
-
-Follow-ups
-- codegraph file src/review.ts
-- codegraph refs src/review.ts:215:23
-
-Limits
-- anchors, packets, paths, blast radius, reverse dependencies, and candidate tests
-
-Recommended next: codegraph file src/review.ts
+$ codegraph refs src/review.ts::buildReviewReport
+src/agent/explain.ts:35:10
+src/cli/review.ts:94:91
+src/index.ts:363:3
+src/mcp/handlers.ts:1257:30
+src/review.ts:222:23
+tests/review.test.ts:38:26
+...
 ```
 
-Real output includes counts, copyable follow-ups, and the limits that applied; `--json` adds the omission counts.
+`explore` bundles one search with context from the top results. This excerpt is from Codegraph's own repository, with long lists cut:
 
-A worktree review is optimized for a different job:
+```text
+$ codegraph explore "build review report" --root .
+Summary
+- Found 5 anchor(s) for "build review report".
+- Included 3 bounded source packet(s).
+- Found 42 reverse dependencies across primary anchors.
+- Detected 10 candidate test file(s).
+
+Anchors
+- buildReviewReport [symbol] src/review.ts
+- ReviewBuildReport [symbol] src/review/types.ts
+...
+
+Relevant source
+- symbol:src%2Freview.ts:buildReviewReport:222:23 [symbol]
+  - buildReviewReport is defined in src/review.ts.
+  - 20 reference(s), 20 direct dependency file(s), 8 direct dependent file(s).
+...
+
+Blast radius
+- src/review.ts: src/agent/explain.ts, src/agent/packet.ts, src/cli/review.ts, ..., at least 1 omitted
+
+Candidate tests
+- tests/review.test.ts
+- tests/review-audit-regressions.test.ts
+...
+
+Follow-ups
+- codegraph goto src/review.ts:222:23
+- codegraph refs src/review.ts:222:23
+- codegraph rdeps src/review.ts --json
+...
+
+Limits
+- anchors: 5
+- packets: 3
+- candidateTests: 10
+```
+
+Here is how to read each section:
+
+- **Summary** counts what was found.
+- **Anchors** lists the top matching files, symbols, or chunks (pieces of a file) found by search.
+- **Relevant source** gives each top anchor's handle and a short context summary.
+- **Blast radius** shows files that depend on each anchor file.
+- **Candidate tests** lists test files linked to the anchors.
+- **Follow-ups** prints copyable commands you can run next.
+- **Limits** shows the caps that bounded the result. Add `--json` to see omission counts.
+
+A worktree `codegraph review` output focuses on change triage:
 
 ```text
 Review Summary
@@ -203,47 +249,65 @@ Risk: high (80)
 Signals: exported-symbols-changed, many-symbols-changed
 ```
 
-Structured output carries the underlying changed files, symbols, graph edges, reasons, diagnostics, snippets, and candidate-test confidence.
+`Risk` and `Signals` highlight why a change needs attention, such as changed exports or many edited symbols. With `--json`, `review` returns the full changed files, symbols, graph edges, reasons, diagnostics, snippets, and candidate-test confidence.
+
+## How to trust an answer
+
+Codegraph resolves links from scopes, imports, packages, and receivers that it can prove from source. It does not guess from names alone.
+
+When you run `codegraph refs --json`, check the `referenceCoverage` field:
+
+| Value       | Meaning                                                                                 | What to do                                                                                                              |
+| ----------- | --------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------- |
+| `complete`  | Every known static candidate in the index was checked without hitting a cap.            | Trust the list for static code. Unknown dynamic loading is still out of scope.                                          |
+| `partial`   | Some candidates could not be checked. The response lists `reasons` and `affectedFiles`. | Treat the list as incomplete. Do not claim a symbol is unused. Check with `codegraph grep`, text search, or a compiler. |
+| `not_found` | Codegraph could not prove the target exists or resolve it from source (exit code `1`).  | Check the file path, handle, or spelling. Inspect ignored files, syntax errors, or dynamic code.                        |
+
+Common reasons for `partial` coverage include `parse_error`, `parser_degraded`, `unresolved_import`, `strategy_unavailable`, `name_equivalence_unavailable`, `unindexed_trait`, and `truncated`. Check `truncated` and `omittedCounts` on other commands too, because capped output hides extra items.
+
+See the [`refs` coverage contract](./docs/cli.md#symbols-navigation-grep-and-chunking) and [Why answers can be `partial` or `not_found`](./docs/how-it-works.md#why-answers-can-be-partial-or-not_found) for details. Check the [language parity matrix](./docs/language-parity.md) for tested per-language limits.
 
 ## Why codegraph
 
 ### Spend context on the problem, not repository discovery
 
-`explore` runs one search and bundles bounded context around the top hits: source, dependency paths, dependents, candidate tests, and next commands. It is a reading starting point, only as good as the search terms. MCP omits source by default.
+`explore` runs one search and bundles bounded context around the top hits: source, dependency paths, dependents, candidate tests, and next commands. It is a starting point for reading, and it is only as good as your search terms. MCP omits source by default.
 
 ### Ground the next action
 
-Results include source paths, symbol ranges, stable handles, rank reasons, graph relationships, confidence, and omission counts. An agent can inspect why something ranked, jump to the definition or references, and continue from an exact target instead of treating a fuzzy match as an answer.
+Results include file paths, symbol ranges, stable handles, rank reasons, graph links, confidence, and omission counts. An agent can check why a hit ranked, jump to its definition or uses, and continue from an exact target instead of guessing.
 
 ### Trust the answer, or know why not
 
-Definitions, references, and call edges come from scopes, imports, packages, and receivers proven from source, not from name matching alone. When codegraph cannot prove a target, it returns `not_found` or reports `referenceCoverage` as `partial` with a reason instead of guessing. An agent can act on a `complete` result and fall back to text search or a compiler for the rest; `complete` covers every candidate known to the index, not unknown dynamic loading. See the [`refs` coverage contract](./docs/cli.md#symbols-navigation-grep-and-chunking) and the [language parity matrix](./docs/language-parity.md) for per-language support and tested limits.
+Definitions, references, and call edges come from source-proven scopes, imports, packages, and receivers. When proof is missing, Codegraph returns `not_found` or `partial` coverage with a reason. That lets you act on `complete` static answers and fall back to text search or a compiler for the rest.
 
 ### Reuse one map from discovery through review
 
-Search, navigation, dependency analysis, impact, and review reuse the same graph and semantic index. A target found during discovery can flow directly into `explain`, `refs`, `deps`, impact analysis, and candidate-test selection.
+Search, navigation, dependencies, impact, and review all read the same graph and symbol index. A target found in discovery passes directly into `explain`, `refs`, `deps`, `impact`, and candidate-test selection.
 
 ### Work across the repository an agent actually has
 
-One repository model can include source code, SQL, workspace packages, documentation links, stylesheets, templates, and single-file components. Capability claims stay language-specific, so graph support is not presented as full compiler or language-server parity.
+One repository model can cover source code, SQL, workspace packages, documentation links, stylesheets, templates, and single-file components. Support claims stay language-specific instead of promising full compiler parity everywhere.
 
 ### Keep the evidence local and reusable
 
-codegraph runs locally as a CLI, library, or MCP server. Humans get readable output; agents and programs can keep structured JSON, stable handles, warm sessions, SQLite data, or graph exports without parsing display text.
+Codegraph runs locally as a CLI, library, or MCP server. People get readable output. Agents and programs get JSON, stable handles, warm sessions, SQLite exports, and graph files without parsing display text.
 
 ## Why not just grep or an LSP?
 
-codegraph complements both.
+Codegraph works alongside both.
 
 - Use text search for exact strings, logs, config keys, and prose.
-- Use a compiler or language server when you need compiler-grade type analysis, overload resolution, dynamic dispatch, or editor refactors.
-- Use codegraph when the question crosses files, languages, dependency edges, a git diff, or an agent context boundary.
+- Use a compiler or language server (LSP) for compiler-grade type checking, overload resolution, dynamic dispatch, or editor refactors.
+- Use Codegraph when a question crosses files, languages, dependency edges, a Git diff, or an agent context budget.
 
-The distinction is evidence shape, not a claim that one tool replaces the others.
+Each tool gives a different shape of evidence. None replaces the others.
 
 ## Agent setup
 
-Run `codegraph install` on an interactive terminal to detect supported clients, preview the changes, and confirm once. Use `--all` when you want the full current catalog without detection:
+MCP (Model Context Protocol) lets a coding agent query one warm Codegraph session instead of starting a new CLI process each time.
+
+Run `codegraph install` in an interactive terminal to detect supported clients, preview changes, and confirm once. Use `--all` to select the full client catalog without detection:
 
 ```bash
 codegraph install
@@ -254,9 +318,9 @@ codegraph install --all --yes
 codegraph install --print-config codex
 ```
 
-Supported target ids are `codex`, `claude`, `cursor`, `gemini`, `opencode`, `omp`, `kilo`, and `agents`. Interactive writes default to no; noninteractive writes require `--yes`.
+Supported target IDs are `codex`, `claude`, `cursor`, `gemini`, `opencode`, `omp`, `kilo`, and `agents`. Interactive writes default to no. Noninteractive writes require `--yes`.
 
-For a skill without MCP configuration:
+To install the bundled agent skill without MCP config:
 
 ```bash
 codegraph skill install --agent codex
@@ -264,25 +328,23 @@ codegraph skill install --agent claude
 codegraph skill install --agent cursor
 ```
 
-See [Agent workflows](./docs/agent-workflows.md) for exploration strategy, warm sessions, streaming, review loops, and tool wrappers. Default stdio MCP clients share one compatible project owner's index, workers and watcher. Use `codegraph server status --root . --json` and `codegraph server stop --root .` to inspect or stop it; use an [explicit workspace](./docs/mcp.md#select-multiple-repositories) when launching from a directory of repositories. See [MCP](./docs/mcp.md) for server and client configuration.
+Default stdio MCP clients share one compatible project owner's index, workers, and watcher. Use `codegraph server status --root . --json` and `codegraph server stop --root .` to inspect or stop it. Use an [explicit workspace](./docs/mcp.md#select-multiple-repositories) when you launch from a folder that contains several repositories.
+
+See [Agent workflows](./docs/agent-workflows.md) for command order, warm sessions, and review loops. See [MCP server](./docs/mcp.md) for server and client settings.
 
 ## Language support
 
-**Shared source-language indexing and navigation:** JavaScript, TypeScript, Python, PHP, Go, Java, C#, Ruby, Rust, Kotlin, Swift, Zig, C, and C++.
+- **Source languages (15):** JavaScript, TypeScript, TSX, Python, PHP, Go, Java, C#, Ruby, Rust, Kotlin, Swift, Zig, C, and C++.
+- **SQL:** statement chunking, object symbols, common table, view, and query facts, SQL-to-SQL edges, and object navigation. Column definitions are not resolved.
+- **Terraform:** module symbols, edges to local module sources, and navigation for `var`, `local`, `module`, data source, and resource references.
+- **Graph-first formats:** HTML, Astro, Handlebars, Markdown, MDX, reStructuredText, AsciiDoc, CSS, SCSS, and Less. SCSS also supports symbols, go-to-definition, and references.
+- **Single-file components:** Vue and Svelte script blocks join dependency graphs and chunking; navigation is narrower.
 
-**SQL:** statement chunking, object symbols, common DDL/DML and CTE facts, SQL-to-SQL edges, and object-level navigation. codegraph does not claim column-definition resolution.
-
-**Terraform:** module-directory symbols, dependency edges to local module sources, and navigation for `var`, `local`, `module`, data source, and resource references, including module outputs and call arguments.
-
-**Graph-first formats:** HTML, Astro, Handlebars, Markdown, MDX, reStructuredText, AsciiDoc, CSS, SCSS, and Less have narrower graph or chunking support.
-
-**Single-file components:** Vue and Svelte script blocks participate in dependency graphs and chunking; semantic navigation is narrower.
-
-See [Language parity](./docs/language-parity.md) for the capability matrix and [Scenario catalog](./docs/scenario-catalog.md) for the fixtures behind those claims.
+See [Language parity](./docs/language-parity.md) for the capability matrix and [Scenario catalog](./docs/scenario-catalog.md) for the fixtures behind these claims.
 
 ## Using as a library
 
-Install `@lzehrung/codegraph-core` when you need the library without the CLI, MCP server, installer, or viewer.
+Install `@lzehrung/codegraph-core` when you need the library without the CLI, MCP server, installer, or viewer:
 
 ```ts
 import { buildProjectIndex, getHotspots } from "@lzehrung/codegraph-core";
@@ -291,7 +353,7 @@ const index = await buildProjectIndex(process.cwd());
 console.log(getHotspots(index.graph, { limit: 10 }));
 ```
 
-`chunkPath()` chunks a project file for embeddings, and `chunkIdAt()` finds the ID of the chunk at a line:
+`chunkPath()` chunks (splits) a project file for embeddings, and `chunkIdAt()` finds the ID of the chunk at a line:
 
 ```ts
 import { chunkIdAt, chunkPath } from "@lzehrung/codegraph-core";
@@ -300,38 +362,77 @@ const chunks = await chunkPath({ root: process.cwd(), file: "src/review.ts" });
 const chunkId = await chunkIdAt({ root: process.cwd(), file: "src/review.ts", at: { line: 120 } });
 ```
 
-See the [Library API reference](./docs/library-api.md) for navigation, review, agent sessions, and artifacts, and [Chunking](./docs/chunking.md) for chunk layouts, fields, and IDs.
+See the [Library API reference](./docs/library-api.md) for navigation, review, agent sessions, and artifacts. See [Chunking](./docs/chunking.md) for chunk layouts, fields, and IDs.
 
 ## How it works
 
-codegraph follows a single analysis pipeline:
+Codegraph runs one analysis pipeline:
 
-1. Discover supported files under the selected project and include roots.
-2. Parse source languages with Tree-sitter and extract imports, exports, definitions, bindings, and scopes.
+1. Discover supported files under the project root and include roots.
+2. Parse source languages with Tree-sitter (a syntax parser) and extract imports, exports, definitions, bindings, and scopes.
 3. Resolve module specifiers to project files or explicit external nodes.
-4. Build forward and reverse dependency indexes plus a semantic symbol index.
+4. Build forward and reverse dependency graphs plus a symbol index.
 5. Reuse those indexes for navigation, exploration, impact, review, and exports.
 
-Disk caching avoids repository-wide source reads on exact warm text-search hits. [Caching and graphs](./docs/caching-and-graphs.md) lists the cache and graphs that each command uses; [How it works](./docs/how-it-works.md#cache-and-session-behavior) covers incremental updates, native failure reporting, and performance choices.
+With Git and without `--cache-strict`, a clean diff reuses the saved snapshot without reading tracked files. [Caching and graphs](./docs/caching-and-graphs.md) lists the cache and graphs for each command. [How it works](./docs/how-it-works.md#cache-and-session-behavior) covers incremental updates, native failure reporting, and performance choices.
 
 ## Limits and tradeoffs
 
-The honest boundaries matter:
+Know these limits before you rely on a result:
 
-- codegraph is not a compiler or type checker. Reflection, generated code, macros, overload behavior, and dynamic dispatch can be missed. When a result would need expression type inference, overload ranking beyond arity, or build-system membership, codegraph reports `not_found` or `partial` coverage rather than a guessed target.
-- Precise navigation depends on successful native parsing and language queries. A missing native addon is an error; see [Installation](./docs/installation.md#requirements). Files over the native size limit are skipped with a `sourceTooLarge` report, and failed native queries are reported as `queryFailure` without regex recovery. Document and stylesheet graph-only extraction remains supported.
-- Call-compatibility findings are conservative review leads, not compiler diagnostics.
-- Duplicate matches and candidate tests are ranked leads that still require human or agent judgment.
-- The checked `explore` benchmark is a bounded evidence-retrieval benchmark, not a universal performance claim.
-- The fixture test matrix and language parity docs show what codegraph has actually been tested against by language and operation; absence there means untested, not guaranteed.
+- Codegraph is not a compiler or type checker. Reflection, generated code, macros, overload behavior, and dynamic dispatch can be missed. When a result needs expression type inference, overload ranking beyond arity, or build-system membership, Codegraph reports `not_found` or `partial` instead of guessing.
+- Source parsing requires the native addon (`@lzehrung/codegraph-native`). A missing addon is an error; see [Installation](./docs/installation.md#requirements). Oversized files are skipped as `sourceTooLarge`, and failed native queries report `queryFailure` with no regex fallback. Document and stylesheet graph-only extraction still runs.
+- Call-compatibility findings are conservative review hints, not compiler diagnostics.
+- Duplicate matches and candidate tests are ranked leads that still need human or agent judgment.
+- The checked `explore` benchmark is a narrow evidence-retrieval benchmark, not a general performance claim.
+- The fixture matrix and parity docs show what Codegraph has been tested against. Absence there means untested, not guaranteed.
 
-Mitigations are explicit too:
+Codegraph tracks these limits openly:
 
-- The repository keeps real-language fixtures and native parity suites for definitions, references, dependencies, chunking, and MCP.
-- A generated [fixture test matrix](./docs/benchmarks/fixture-snapshot.md) shows real `tests/languages/*.test.ts` status and test counts per language, with no hand-authored goldens involved.
-- Structured output keeps freshness, confidence, and omission counts visible instead of pretending unsupported cases were resolved.
+- The repo keeps real-language fixtures and native parity tests for definitions, references, dependencies, chunking, and MCP.
+- A generated [fixture test matrix](./docs/benchmarks/fixture-snapshot.md) shows `tests/languages/*.test.ts` status and test counts per language.
+- Structured output keeps freshness, confidence, and omission counts visible instead of hiding unsupported cases.
 
-Use `--report` on graph, index, search, inspect, or review commands when backend and cache behavior need to be auditable.
+Use `--report` on `graph`, `index`, `search`, `inspect`, or `review` when you need backend and cache diagnostics.
+
+## Documentation
+
+### Getting started
+
+- [Installation](./docs/installation.md) -- Requirements, npm, standalone, and source installs.
+- [CLI reference](./docs/cli.md) -- Commands, flags, exit codes, and config.
+- [Agent workflows](./docs/agent-workflows.md) -- Command orders, trust checks, and sessions.
+- [MCP server](./docs/mcp.md) -- Server setup, client configs, and workspaces.
+
+### Using Codegraph
+
+- [Vectorless search](./docs/search.md) -- Deterministic search modes and ranking rules.
+- [Chunking](./docs/chunking.md) -- Token-bounded chunks, layouts, and IDs.
+- [Library API](./docs/library-api.md) -- TypeScript APIs for indexing, navigation, and MCP.
+- [Caching and graphs](./docs/caching-and-graphs.md) -- Cache modes, locations, and command usage.
+- [How it works](./docs/how-it-works.md) -- Pipeline, resolution rules, and non-goals.
+
+### Reference
+
+- [Language parity](./docs/language-parity.md) -- Per-language capability matrix and limits.
+- [Scenario catalog](./docs/scenario-catalog.md) -- Fixtures behind language and API claims.
+- [Coverage reports](./docs/coverage/README.md) -- Index of generated coverage reports.
+- [Call-form coverage matrix](./docs/coverage/call-forms.md) -- Cross-language agreement on call forms.
+- [JavaScript/TypeScript coverage](./docs/coverage/js.md) -- Local JS/TS LCOV summary.
+- [Rust native coverage](./docs/coverage/native.md) -- Local Rust LCOV summary.
+- [Changelog](./CHANGELOG.md) -- Release history by version.
+
+### Contributing
+
+- [Contributing](./CONTRIBUTING.md) -- Local checks, CI lanes, and merge steps.
+- [Adding language support](./docs/adding-language-support.md) -- Checklist for new or updated languages.
+- [Review workflows](./docs/review-workflows.md) -- Automated `codegraph-fix` and `codegraph-pre-merge` workflows.
+- [Documentation benchmarks](./docs/benchmarks/README.md) -- Benchmark index and reproduction steps.
+- [Real-code accuracy benchmark](./docs/benchmarks/accuracy.md) -- Accuracy against compiler oracles.
+- [Answer ledger](./docs/benchmarks/answer-ledger.md) -- Classifying changed `goto` and `refs` answers.
+- [Fixture test matrix](./docs/benchmarks/fixture-snapshot.md) -- Generated `tests/languages/*.test.ts` results.
+- [Paired benchmark](./docs/benchmarks/paired.md) -- Paired base-versus-head timing benchmark.
+- [Publishing](./PUBLISHING.md) -- npm publishing guide for all three packages.
 
 ## Development
 
@@ -341,6 +442,6 @@ npm run build
 npm run check
 ```
 
-Use the narrowest relevant test while iterating. `npm run check` is the pre-commit baseline for formatting, lint, build, and tests; native workspace changes also require `npm run build:native` and `npm run test:native`.
+Use the narrowest relevant test while iterating. Run `npm run check:pr` once on a final rebased branch before merging. Run `npm run check` before a release or for a wide change; native workspace changes also need `npm run build:native` and `npm run test:native`.
 
-codegraph is MIT licensed.
+Codegraph is MIT licensed.
