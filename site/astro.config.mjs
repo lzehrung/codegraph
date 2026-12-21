@@ -10,7 +10,7 @@ export default defineConfig({
   base,
   integrations: [
     starlight({
-      title: "Codegraph",
+      title: "codegraph",
       favicon: `/${favicon}`,
       social: [{ icon: "github", label: "GitHub", href: repository }],
       sidebar: sidebar(listPages()),
