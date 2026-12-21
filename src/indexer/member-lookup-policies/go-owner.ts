@@ -5,6 +5,7 @@
  */
 import { unwrapNamedType } from "../../graphs/symbol-graph-detailed/receiver-calls.js";
 import type { LanguageSupport } from "../../languages.js";
+import { computeMemoEntryAsync, linkMemoEntry } from "../dependency-recorder.js";
 import type { SyntaxNodeLike } from "../../languages/types.js";
 import { sliceText } from "../../util/ast.js";
 import { bloomFilterMayContainName } from "../../util/bloom-filter.js";
@@ -187,15 +188,17 @@ async function goOppositeTypeCounterpart(
   return counterpart;
 }
 
-export const goBuildTagDeclarationCounterpart: NonNullable<MemberLookupPolicy["referenceDeclarationCounterpart"]> = (
+export const goBuildTagDeclarationCounterpart: NonNullable<MemberLookupPolicy["declarationCounterpart"]> = (
   index,
   definition,
   definitionName,
   context,
+  mode,
 ) => {
   const spec = goPackageTypeSpec(definitionName);
-  if (!spec) return goCallableCounterpart(index, definition, context.sup.normalizeIdentifier);
   const tag = index.byFile.get(fileIdentityKey(definition.file))?.goBuildTag;
+  if (!tag && mode === "tagged-only") return;
+  if (!spec) return goCallableCounterpart(index, definition, context.sup.normalizeIdentifier);
   if (tag) {
     return goOppositeTypeCounterpart(index, definition, spec.type, tag, context).then((counterpart) =>
       counterpart ? { definition: counterpart } : undefined,
@@ -632,8 +635,42 @@ export function goUnreadableReceiverPackage(
   );
 }
 
+type GoMemberNames = Map<string, SymbolDef[]>;
+type GoReceiverMemberTable = {
+  members: Map<string, GoMemberNames>;
+  embedded: Map<string, string[]>;
+  skippedUnreadable: boolean;
+};
+type GoReceiverMemberMemos = {
+  tables: Map<string, Promise<GoReceiverMemberTable | null>>;
+  selections: Map<string, Promise<SymbolDef | undefined>>;
+};
+const goReceiverMemberMemos = new WeakMap<ProjectIndex, GoReceiverMemberMemos>();
+const NO_GO_MEMBERS: readonly SymbolDef[] = [];
+
+type GoFileMembers = { methods: GoMemberNames; direct: SymbolDef[] };
+const goFileMembersByLocals = new WeakMap<readonly SymbolDef[], GoFileMembers>();
+
+function addGoMember(names: GoMemberNames, name: string, member: SymbolDef): void {
+  const defs = names.get(name);
+  if (defs) defs.push(member);
+  else names.set(name, [member]);
+}
+
+function goFileMembers(locals: readonly SymbolDef[], normalize: LanguageSupport["normalizeIdentifier"]): GoFileMembers {
+  let facts = goFileMembersByLocals.get(locals);
+  if (facts) return facts;
+  facts = { methods: new Map(), direct: [] };
+  for (const def of locals) {
+    if (def.callable?.kind === "instance-method") addGoMember(facts.methods, normalize(def.callable.owner), def);
+    else if (def.isMember) facts.direct.push(def);
+  }
+  goFileMembersByLocals.set(locals, facts);
+  return facts;
+}
+
 /** The method or embedded member `member` of the Go type `receiverDef`, across the files of its package. */
-export const selectGoReceiverMember: NonNullable<OwnerHooks["receiverMembers"]> = async (
+export const selectGoReceiverMember: NonNullable<OwnerHooks["receiverMembers"]> = (
   index,
   receiverDef,
   member,
@@ -643,15 +680,73 @@ export const selectGoReceiverMember: NonNullable<OwnerHooks["receiverMembers"]> 
   knownArgumentCount,
   deps,
 ) => {
+  let memo = goReceiverMemberMemos.get(index);
+  if (!memo) {
+    memo = { tables: new Map(), selections: new Map() };
+    goReceiverMemberMemos.set(index, memo);
+  }
+  const owner = definitionIdentityKey(receiverDef);
+  const selectedName = receiverContext.sup.normalizeIdentifier(member);
+  const key = `${owner}\0${selectedName}\0${knownArgumentCount ?? ""}`;
+  const selections = memo.selections;
+  const hit = selections.get(key);
+  if (hit) {
+    linkMemoEntry(index, selections, key);
+    return hit;
+  }
+  const table = memo.tables;
+  const selected = computeMemoEntryAsync(index, selections, key, async () => {
+    try {
+      const facts = await goReceiverTable(index, table, owner, receiverDef, receiverContext, deps);
+      if (!facts) return undefined;
+      return selectGoMember(receiverDef, receiverContext, selectedName, knownArgumentCount, facts);
+    } catch (error) {
+      selections.delete(key);
+      throw error;
+    }
+  });
+  selections.set(key, selected);
+  return selected;
+};
+
+function goReceiverTable(
+  index: ProjectIndex,
+  memo: GoReceiverMemberMemos["tables"],
+  key: string,
+  receiverDef: SymbolDef,
+  receiverContext: ParsedFileContext,
+  deps: MemberLookupDeps,
+): Promise<GoReceiverMemberTable | null> {
+  const hit = memo.get(key);
+  if (hit) {
+    linkMemoEntry(index, memo, key);
+    return hit;
+  }
+  const table = computeMemoEntryAsync(index, memo, key, () =>
+    readGoReceiverMemberTable(index, receiverDef, receiverContext, deps).catch((error: unknown) => {
+      memo.delete(key);
+      throw error;
+    }),
+  );
+  memo.set(key, table);
+  return table;
+}
+
+async function readGoReceiverMemberTable(
+  index: ProjectIndex,
+  receiverDef: SymbolDef,
+  receiverContext: ParsedFileContext,
+  deps: MemberLookupDeps,
+): Promise<GoReceiverMemberTable | null> {
   // A function-local type cannot declare package methods, and a package type with its name is not its owner.
   const spec = goTypeDeclarationNode(receiverDef, receiverContext);
-  if (spec && spec.parent?.parent?.type !== "source_file") return undefined;
+  if (spec && spec.parent?.parent?.type !== "source_file") return null;
   const normalizeIdentifier = receiverContext.sup.normalizeIdentifier;
   const peers = getCompilationUnitPeers(index, receiverDef.file);
   const files = await Promise.all([...peers.files].map((file) => goPackageFile(index, file)));
   const contexts = files.filter((file) => file !== null && file !== "unreadable");
   const skippedUnreadable = files.includes("unreadable");
-  const members = new Map<string, SymbolDef[]>();
+  const members = new Map<string, GoMemberNames>();
   const embedded = new Map<string, string[]>();
   const seen = new Set<string>();
   let level = [receiverDef.localName];
@@ -661,39 +756,53 @@ export const selectGoReceiverMember: NonNullable<OwnerHooks["receiverMembers"]> 
       if (seen.has(typeName)) continue;
       seen.add(typeName);
       const receiverName = normalizeIdentifier(typeName);
-      const matches: SymbolDef[] = [];
+      const matches: GoMemberNames = new Map();
       const bases: string[] = [];
       for (const { module, context } of contexts) {
         const normalize = context.sup.normalizeIdentifier;
-        for (const candidate of moduleLocalDefinitionsNamed(index, module.file, member)) {
-          const callable = candidate.callable;
-          if (callable?.kind === "instance-method" && normalize(callable.owner) === receiverName) {
-            matches.push(candidate);
-          }
+        const fileMembers = goFileMembers(module.locals, normalize);
+        const methods = fileMembers.methods.get(receiverName);
+        if (methods) {
+          for (const method of methods) addGoMember(matches, normalize(method.localName), method);
         }
         const spec = goTypeSpecNamed(context.tree.rootNode, typeName, context.source, normalize);
         if (!spec) continue;
-        matches.push(
-          ...deps
-            .findDirectLocalsWithinNode(module.locals, member, spec, context, normalize)
-            .filter((def) => def.isMember),
-        );
+        for (const member of deps.findDirectLocalsWithinNode(fileMembers.direct, undefined, spec, context, normalize)) {
+          addGoMember(matches, normalize(member.localName), member);
+        }
         for (const base of goEmbeddedMethodOwnerNames(spec, context)) {
           if (!bases.includes(base)) bases.push(base);
           if (!seen.has(base) && !next.includes(base)) next.push(base);
         }
       }
-      const allConcreteMethods =
-        matches.length === 2 && matches.every((def) => def.callable?.kind === "instance-method");
-      const pair = peers.complete && !skippedUnreadable && allConcreteMethods && goCallableBuildTagPair(index, matches);
-      members.set(typeName, pair ? [pair[0]] : matches);
+      if (peers.complete && !skippedUnreadable) {
+        for (const [name, definitions] of matches) {
+          const concretePair =
+            definitions.length === 2 && definitions.every((def) => def.callable?.kind === "instance-method");
+          if (!concretePair) continue;
+          const pair = goCallableBuildTagPair(index, definitions);
+          if (pair) matches.set(name, [pair[0]]);
+        }
+      }
+      members.set(typeName, matches);
       embedded.set(typeName, bases);
     }
     level = next;
   }
+  return { members, embedded, skippedUnreadable };
+}
+
+function selectGoMember(
+  receiverDef: SymbolDef,
+  context: ParsedFileContext,
+  member: string,
+  knownArgumentCount: number | undefined,
+  { members, embedded, skippedUnreadable }: GoReceiverMemberTable,
+): SymbolDef | undefined {
+  const normalizeIdentifier = context.sup.normalizeIdentifier;
   const model: MemberModel<string, SymbolDef> = {
     ownerKey: (owner) => owner,
-    members: (owner) => members.get(owner) ?? [],
+    members: (owner) => members.get(owner)?.get(member) ?? NO_GO_MEMBERS,
     supertypes: (owner) => embedded.get(owner) ?? [],
     name: (def) => normalizeIdentifier(def.localName),
     key: (def) => def.callable?.key ?? definitionIdentityKey(def),
@@ -702,7 +811,7 @@ export const selectGoReceiverMember: NonNullable<OwnerHooks["receiverMembers"]> 
     visible: () => true,
   };
   const selected = selectMember([receiverDef.localName], model, {
-    name: normalizeIdentifier(member),
+    name: member,
     argumentCount: knownArgumentCount ?? null,
     scope: "any",
     useFile: receiverDef.file,
@@ -711,7 +820,7 @@ export const selectGoReceiverMember: NonNullable<OwnerHooks["receiverMembers"]> 
   if (selected.status !== "unique") return undefined;
   // Go lets a method declared on the type hide a promoted one. An unreadable file may declare that method, so a member
   // found only through embedding is not proven; one declared on the type itself cannot have a same-named rival.
-  const declaredOnType = members.get(receiverDef.localName)?.includes(selected.member);
+  const declaredOnType = members.get(receiverDef.localName)?.get(member)?.includes(selected.member);
   if (skippedUnreadable && !declaredOnType) return undefined;
   return selected.member;
-};
+}

@@ -1,5 +1,9 @@
 /** Types of the per-language member lookup policies in this directory. */
-import type { ReceiverBinding, ReceiverMemberScope } from "../../graphs/symbol-graph-detailed/receiver-types.js";
+import type {
+  CallResultBinding,
+  ReceiverBinding,
+  ReceiverMemberScope,
+} from "../../graphs/symbol-graph-detailed/receiver-types.js";
 import type { LanguageSupport } from "../../languages.js";
 import type { CallableArity, CallableIdentity, GraphParameterShapes } from "../../languages/callable-arity.js";
 import type { SyntaxNodeLike, SyntaxTreeLike } from "../../languages/types.js";
@@ -125,7 +129,7 @@ export type MemberLookupDeps = {
   }): Promise<MemberOwnerRef[]>;
   findDirectLocalsWithinNode(
     locals: readonly SymbolDef[],
-    name: string,
+    name: string | undefined,
     container: SyntaxNodeLike,
     context: ParsedFileContext,
     normalize: (name: string) => string,
@@ -685,11 +689,12 @@ export type MemberLookupPolicy = {
   /** An unproven reference family can only make the definition's own reference coverage partial. */
   referenceFamilyUnproven?(definitionNameNode: SyntaxNodeLike): boolean;
   /** An alternate declaration that shares this name, or an unproven declaration that prevents complete coverage. */
-  referenceDeclarationCounterpart?(
+  declarationCounterpart?(
     index: ProjectIndex,
     definition: SymbolDef,
     definitionName: SyntaxNodeLike,
     context: ParsedFileContext,
+    mode?: "tagged-only",
   ):
     | Promise<{ definition?: SymbolDef; unprovenFile?: FileId } | undefined>
     | { definition?: SymbolDef; unprovenFile?: FileId }
@@ -821,6 +826,7 @@ export type RenameCompanions = {
 
 /** File/query-owned facts passed through receiver and binding walks. */
 export type ReceiverSyntaxContext = Readonly<{
+  skipDeclaredReturn?: boolean;
   policy: MemberLookupPolicy | undefined;
   access: MemberAccessRow | undefined;
 }>;
@@ -842,11 +848,22 @@ export type ReceiverSyntaxDeps = {
   findFirstNodeByType(node: SyntaxNodeLike, type: string): SyntaxNodeLike | null;
   isIdentifierType(support: LanguageSupport, type: string): boolean;
 };
+
+/** Syntax that proves a local takes a call's result and the callee writes a nominal result type. */
+export type DeclaredReturnRules = Readonly<{
+  binding(node: SyntaxNodeLike, receiverName: string, support: LanguageSupport): CallResultBinding | null;
+  type(declarationName: SyntaxNodeLike, result: CallResultBinding): SyntaxNodeLike | null;
+  nominalType(type: SyntaxNodeLike): { name: SyntaxNodeLike; qualifier?: SyntaxNodeLike; pointer?: true } | null;
+  /** Accept a named declaration when the index's type kind alone cannot prove it is nominal. */
+  acceptsOwner?(name: SyntaxNodeLike, pointer: boolean): boolean;
+}>;
 export type ReceiverSyntaxRules = Readonly<{
+  declaredReturn?: DeclaredReturnRules;
   parallelBindings?: Readonly<
     Record<
       string,
       Readonly<{
+        assignment?: true;
         names: (node: SyntaxNodeLike) => SyntaxNodeLike[];
         construction: (
           node: SyntaxNodeLike,

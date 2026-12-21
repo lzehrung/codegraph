@@ -78,6 +78,22 @@ export const tsCells: MatrixCell[] = [
     edge: { label: "calls", fromFile: "widget.ts", fromName: "run" },
   },
   {
+    id: "ts/written-result-receiver",
+    language: "ts",
+    callForm: "typed-local-receiver",
+    files: {
+      "types.ts": "export class Widget { run() {} }\nexport class Decoy { run() {} }\n",
+      "factory.ts": 'import { Widget } from "./types";\nexport function make(): Widget { return new Widget(); }\n',
+      "use.ts":
+        'import { make } from "./factory";\nexport function use() {\n  const widget = make();\n  widget.run();\n}\n',
+    },
+    use: { file: "use.ts", line: 4, token: "run" },
+    expected: { file: "types.ts", line: 1, token: "run" },
+    decoy: { file: "types.ts", line: 2, token: "run" },
+    decoyKind: "callable",
+    edge: { label: "calls", fromFile: "use.ts", fromName: "use" },
+  },
+  {
     id: "ts/bare-call",
     language: "ts",
     callForm: "bare-call",

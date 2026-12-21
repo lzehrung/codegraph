@@ -1091,6 +1091,20 @@
       "reason": "Keyed by one module's declaration list; a unit reaches the key only through a recorded module read of that file, and the value depends on the key alone."
     },
     {
+      "file": "src/indexer/member-lookup-policies/go-owner.ts",
+      "kind": "per-index-cache",
+      "site": "const goReceiverMemberMemos = new WeakMap<ProjectIndex, GoReceiverMemberMemos>();",
+      "key": "memo",
+      "reason": "Go receiver tables and selections keep recorders for their package module and syntax reads; memo hits link the relevant recorder."
+    },
+    {
+      "file": "src/indexer/member-lookup-policies/go-owner.ts",
+      "kind": "module-state",
+      "site": "const goFileMembersByLocals = new WeakMap<readonly SymbolDef[], GoFileMembers>();",
+      "key": "module",
+      "reason": "Keyed by one module's immutable locals list. Table construction records the read of each module before reading its local member facts."
+    },
+    {
       "file": "src/indexer/navigation-goto.ts",
       "kind": "module-state",
       "site": "const sharedOwnerContainersByRoot = new WeakMap<SyntaxNodeLike, Map<string, readonly SyntaxNodeLike[]>>();",

@@ -37,6 +37,10 @@ export const GO_TYPE_REFERENCE_SOURCES = {
     'import "example.com/results/decoy"',
     "func Imported() input.Widget { return input.Widget{} }",
     "func Other() decoy.Widget { return decoy.Widget{} }",
+    "func FromCall() { w := input.Single(); w.Method(w) }",
+    "type Local struct{}",
+    "func (Local) Method() {}",
+    "func FromLocal() { l := Local{}; l.Method() }",
     "",
   ].join("\n"),
 };
@@ -78,6 +82,10 @@ const decoyUses = [
   { file: CONSUMER, line: 5, token: "Widget" },
   { file: CONSUMER, line: 5, token: "Widget", nth: 2 },
 ];
+const method = here(7, "Method");
+const resultCall = { file: CONSUMER, line: 6, token: "Method" };
+const localMethod = { file: CONSUMER, line: 8, token: "Method" };
+const localCall = { file: CONSUMER, line: 9, token: "Method" };
 
 export async function expectGoResultTypeGoto(fixture: Batch3Fixture, index: ProjectIndex): Promise<void> {
   for (const use of widgetUses) await expectGoto(fixture, index, use, widget);
@@ -89,6 +97,8 @@ export async function expectGoResultTypeGoto(fixture: Batch3Fixture, index: Proj
   await expectGoto(fixture, index, here(16, "Widget", 2), here(16, "Widget"));
   await expectGoto(fixture, index, here(3, "Widget", 3), here(3, "Widget"));
   for (const use of decoyUses) await expectGoto(fixture, index, use, decoy);
+  await expectGoto(fixture, index, resultCall, method);
+  await expectGoto(fixture, index, localCall, localMethod);
 }
 
 export async function expectGoResultTypeReferences(fixture: Batch3Fixture, index: ProjectIndex): Promise<void> {
@@ -104,6 +114,8 @@ export async function expectGoResultTypeReferences(fixture: Batch3Fixture, index
   );
   await expectReferences(fixture, index, here(16, "Widget"), [here(16, "Widget"), here(16, "Widget", 2)], "complete");
   await expectReferences(fixture, index, decoy, [decoy, ...decoyUses], "complete");
+  await expectReferences(fixture, index, method, [method, resultCall], "complete");
+  await expectReferences(fixture, index, localMethod, [localMethod, localCall], "complete");
 }
 
 export async function expectGoResultTypeRenameAndGraph(fixture: Batch3Fixture, index: ProjectIndex): Promise<void> {
@@ -148,6 +160,10 @@ export async function expectGoResultTypeRenameAndGraph(fixture: Batch3Fixture, i
   expect(targets(here(7, "Method"), "member_of")).toEqual([widgetId]);
   expect(targets(here(16, "ValueOf"), "member_of")).toEqual([declarationId(here(15, "GenericBox"))]);
   expect(targets(here(2, "Single"), "instantiates")).toEqual([widgetId]);
+  expect(targets({ file: CONSUMER, line: 6, token: "FromCall" }, "calls").sort()).toEqual(
+    [declarationId(here(2, "Single")), declarationId(method)].sort(),
+  );
+  expect(targets({ file: CONSUMER, line: 9, token: "FromLocal" }, "calls")).toEqual([declarationId(localMethod)]);
   const decoyId = declarationId(decoy);
   expect(
     outgoing({ file: CONSUMER, line: 5, token: "Other" })

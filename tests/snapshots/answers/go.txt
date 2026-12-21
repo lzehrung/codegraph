@@ -77,7 +77,7 @@ goto contracts.go:7:6 "Service" -> ok contracts.go:7:6-7:13 type "Service" prov=
 goto contracts.go:8:2 "Value" -> ok contracts.go:8:2-8:7 variable "Value" prov={"backend":"native","confidence":"high","resolution":"exact"}
 goto contracts.go:8:8 "T" -> ok contracts.go:7:14-7:15 type "T" prov={"backend":"native","confidence":"high","resolution":"exact"}
 goto dot-imports.go:10:11 "instance" -> ok dot-imports.go:9:3-9:11 variable "instance" prov={"backend":"native","confidence":"high","resolution":"exact"}
-goto dot-imports.go:10:20 "GetValue" -> not_found "No matching receiver member definition"
+goto dot-imports.go:10:20 "GetValue" -> ok utils.go:17:24-17:32 function "GetValue" via={"exportedName":"GetValue"} prov={"backend":"native","confidence":"medium","resolution":"member-access"}
 goto dot-imports.go:10:3 "println" -> not_found "No matching local or imported definition"
 goto dot-imports.go:1:9 "main" -> ok main.go:8:6-8:10 function "main" via={"exportedName":"main"} prov={"backend":"native","confidence":"high","resolution":"exact"}
 goto dot-imports.go:8:6 "dotImportExample" -> ok dot-imports.go:8:6-8:22 function "dotImportExample" prov={"backend":"native","confidence":"high","resolution":"exact"}
@@ -139,7 +139,7 @@ goto main.go:10:14 "NewUtilityClass" -> ok utils.go:13:6-13:21 function "NewUtil
 goto main.go:10:3 "u" -> ok main.go:10:3-10:4 variable "u" prov={"backend":"native","confidence":"high","resolution":"exact"}
 goto main.go:10:8 "utils" -> not_found "No matching local or imported definition"
 goto main.go:11:11 "u" -> ok main.go:10:3-10:4 variable "u" prov={"backend":"native","confidence":"high","resolution":"exact"}
-goto main.go:11:13 "GetValue" -> not_found "No matching receiver member definition"
+goto main.go:11:13 "GetValue" -> ok utils.go:17:24-17:32 function "GetValue" via={"exportedName":"GetValue"} prov={"backend":"native","confidence":"medium","resolution":"member-access"}
 goto main.go:11:3 "println" -> not_found "No matching local or imported definition"
 goto main.go:12:14 "utils" -> not_found "No matching local or imported definition"
 goto main.go:12:20 "UtilityClass" -> ok utils.go:9:6-9:18 type "UtilityClass" via={"exportedName":"UtilityClass"} prov={"backend":"native","confidence":"medium","resolution":"member-access"}
@@ -327,8 +327,10 @@ ref utils.go:13:6-13:21 function "NewUtilityClass" -> dot-imports.go:9:15-9:30 o
 ref utils.go:13:6-13:21 function "NewUtilityClass" -> main.go:10:14-10:29 order=1 via={"import":{"from":"./utils","kind":"namespace","localNS":"utils","resolved":"utils.go"},"namespaceMember":"NewUtilityClass"}
 ref utils.go:13:6-13:21 function "NewUtilityClass" -> utils.go:13:6-13:21 order=2
 ref utils.go:17:24-17:32 function "GetValue" -> aliased-types.go:11:18-11:26 order=0 prov={"backend":"native","confidence":"medium","resolution":"member-access"}
-ref utils.go:17:24-17:32 function "GetValue" -> main.go:14:18-14:26 order=1 prov={"backend":"native","confidence":"medium","resolution":"member-access"}
-ref utils.go:17:24-17:32 function "GetValue" -> utils.go:17:24-17:32 order=2
+ref utils.go:17:24-17:32 function "GetValue" -> dot-imports.go:10:20-10:28 order=1 via={"import":{"from":"./utils","imported":"GetValue","kind":"named","local":"GetValue","resolved":"utils.go"}} prov={"backend":"native","confidence":"medium","resolution":"member-access"}
+ref utils.go:17:24-17:32 function "GetValue" -> main.go:11:13-11:21 order=2 prov={"backend":"native","confidence":"medium","resolution":"member-access"}
+ref utils.go:17:24-17:32 function "GetValue" -> main.go:14:18-14:26 order=3 prov={"backend":"native","confidence":"medium","resolution":"member-access"}
+ref utils.go:17:24-17:32 function "GetValue" -> utils.go:17:24-17:32 order=4
 ref utils.go:17:7-17:8 variable "u" -> utils.go:17:7-17:8 order=0
 ref utils.go:21:24-21:32 function "SetValue" -> aliased-types.go:10:10-10:18 order=0 prov={"backend":"native","confidence":"medium","resolution":"member-access"}
 ref utils.go:21:24-21:32 function "SetValue" -> main.go:13:10-13:18 order=1 prov={"backend":"native","confidence":"medium","resolution":"member-access"}
@@ -381,7 +383,7 @@ refs embedding.go:7:7-7:8 variable "i" -> ok embedding.go:7:7-7:8 variable "i" c
 refs helpers.go:3:6-3:23 function "HelperFromHelpers" -> ok helpers.go:3:6-3:23 function "HelperFromHelpers" coverage=complete scope=indexed_candidates reasons=[] affected=[] count=5 prov={"backend":"native","confidence":"high","resolution":"exact"}
 refs helpers.go:7:6-7:19 function "AnotherHelper" -> ok helpers.go:7:6-7:19 function "AnotherHelper" coverage=complete scope=indexed_candidates reasons=[] affected=[] count=2 prov={"backend":"native","confidence":"high","resolution":"exact"}
 refs interfaces.go:5:6-5:17 type "ValueReader" -> ok interfaces.go:5:6-5:17 type "ValueReader" coverage=complete scope=indexed_candidates reasons=[] affected=[] count=2 prov={"backend":"native","confidence":"high","resolution":"exact"}
-refs interfaces.go:6:3-6:11 function "GetValue" -> ok interfaces.go:6:3-6:11 function "GetValue" coverage=partial scope=indexed_candidates reasons=["strategy_unavailable"] affected=["dot-imports.go","interfaces.go","main.go"] count=1 prov={"backend":"native","confidence":"high","resolution":"exact"}
+refs interfaces.go:6:3-6:11 function "GetValue" -> ok interfaces.go:6:3-6:11 function "GetValue" coverage=partial scope=indexed_candidates reasons=["strategy_unavailable"] affected=["interfaces.go"] count=1 prov={"backend":"native","confidence":"high","resolution":"exact"}
 refs interfaces.go:9:21-9:26 variable "input" -> ok interfaces.go:9:21-9:26 variable "input" coverage=complete scope=indexed_candidates reasons=[] affected=[] count=2 prov={"backend":"native","confidence":"high","resolution":"exact"}
 refs interfaces.go:9:6-9:20 function "useValueReader" -> ok interfaces.go:9:6-9:20 function "useValueReader" coverage=complete scope=indexed_candidates reasons=[] affected=[] count=1 prov={"backend":"native","confidence":"high","resolution":"exact"}
 refs main.go:10:3-10:4 variable "u" -> ok main.go:10:3-10:4 variable "u" coverage=complete scope=indexed_candidates reasons=[] affected=[] count=2 prov={"backend":"native","confidence":"high","resolution":"exact"}
@@ -397,7 +399,7 @@ refs range-variables.go:8:9-8:10 variable "v" -> ok range-variables.go:8:9-8:10 
 refs utils.go:10:3-10:8 variable "value" -> ok utils.go:10:3-10:8 variable "value" coverage=complete scope=indexed_candidates reasons=[] affected=[] count=4 prov={"backend":"native","confidence":"high","resolution":"exact"}
 refs utils.go:13:22-13:27 variable "value" -> ok utils.go:13:22-13:27 variable "value" coverage=complete scope=indexed_candidates reasons=[] affected=[] count=2 prov={"backend":"native","confidence":"high","resolution":"exact"}
 refs utils.go:13:6-13:21 function "NewUtilityClass" -> ok utils.go:13:6-13:21 function "NewUtilityClass" coverage=complete scope=indexed_candidates reasons=[] affected=[] count=3 prov={"backend":"native","confidence":"high","resolution":"exact"}
-refs utils.go:17:24-17:32 function "GetValue" -> ok utils.go:17:24-17:32 function "GetValue" coverage=partial scope=indexed_candidates reasons=["strategy_unavailable"] affected=["dot-imports.go","main.go"] count=3 prov={"backend":"native","confidence":"high","resolution":"exact"}
+refs utils.go:17:24-17:32 function "GetValue" -> ok utils.go:17:24-17:32 function "GetValue" coverage=complete scope=indexed_candidates reasons=[] affected=[] count=5 prov={"backend":"native","confidence":"high","resolution":"exact"}
 refs utils.go:17:7-17:8 variable "u" -> ok utils.go:17:7-17:8 variable "u" coverage=complete scope=indexed_candidates reasons=[] affected=[] count=1 prov={"backend":"native","confidence":"high","resolution":"exact"}
 refs utils.go:21:24-21:32 function "SetValue" -> ok utils.go:21:24-21:32 function "SetValue" coverage=complete scope=indexed_candidates reasons=[] affected=[] count=3 prov={"backend":"native","confidence":"high","resolution":"exact"}
 refs utils.go:21:33-21:38 variable "value" -> ok utils.go:21:33-21:38 variable "value" coverage=complete scope=indexed_candidates reasons=[] affected=[] count=2 prov={"backend":"native","confidence":"high","resolution":"exact"}

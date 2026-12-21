@@ -36,7 +36,7 @@ import {
 import type { SymbolGraph } from "../symbol-graph.js";
 import { kotlinExtensionReceiverType } from "../../languages/kotlin-graph.js";
 import { declarationMemberArity, findFirstNodeByType, isIdentifierType, PARAMETER_LIST_NODE_TYPES } from "./ast.js";
-import type { ReceiverBinding, ReceiverMemberScope } from "./receiver-types.js";
+import type { CallResultBinding, CallResultEvidence, ReceiverBinding, ReceiverMemberScope } from "./receiver-types.js";
 
 const GO_MEMBER_NAME_PATTERN = GO_SUPPORT.exportedNamePattern;
 
@@ -477,24 +477,27 @@ export type MemberArityRange = { min: number; max: number | null };
 
 /** What one receiver expression proves, memoized per receiver syntax site. */
 export type ReceiverProof = {
-  /** A constructor or declared type from a binding visible at this receiver. */
+  /** Type evidence from a binding visible at this receiver. */
   typeEvidence: ReceiverTypeEvidence | null;
   /** Whether an enclosing scope binds the receiver name as a value. */
   locallyBound: boolean;
 };
 
-type ReceiverTypeEvidence = {
-  typeNode: SyntaxNodeLike;
-  origin: "constructor" | "declared-type";
-  declaration?: SyntaxNodeLike;
-  fromAssignment?: boolean;
-};
+type ReceiverTypeEvidence =
+  | {
+      typeNode: SyntaxNodeLike;
+      origin: "constructor" | "declared-type";
+      declaration?: SyntaxNodeLike;
+      fromAssignment?: boolean;
+    }
+  | { origin: "declared-return"; result: CallResultEvidence };
 type BindingProof =
   | { status: "none" }
   | { status: "unproven" }
   | { status: "type"; node: SyntaxNodeLike }
   /** An explicit type annotation: every later assignment must conform to it. */
-  | { status: "declared"; node: SyntaxNodeLike };
+  | { status: "declared"; node: SyntaxNodeLike }
+  | { status: "declared-return"; binding: CallResultBinding };
 
 /** The declarator of a C# `variable_declaration` whose name is the declaration's own simple type name (`Widget Widget;`). */
 function declaratorNamedLikeType(
@@ -586,13 +589,14 @@ function bindsLocalValue(
   source: string,
   sup: LanguageSupport,
 ): boolean {
+  const receiverStart = receiver.startIndex;
   const declaresName = (node: SyntaxNodeLike): boolean => {
-    if (node.startIndex >= receiver.startIndex) return false;
+    if (node.startIndex >= receiverStart) return false;
     const nestedScope = BINDING_SCOPE_TYPES[node.type] || sup.createsBlockScope(node) || sup.createsFunctionScope(node);
-    if (node !== receiver && nestedScope && !containsIndex(node, receiver.startIndex)) return false;
+    if (node !== receiver && nestedScope && !containsIndex(node, receiverStart)) return false;
     if (PARAMETER_LIST_NODE_TYPES[node.type]) {
       for (const child of node.namedChildren) {
-        if (child.startIndex >= receiver.startIndex) continue;
+        if (child.startIndex >= receiverStart) continue;
         // Ruby `def run(Lib)` is invalid; tree-sitter wraps the capitalized
         // name in ERROR. Treat recovered parameter names as value bindings.
         const names = child.type === "ERROR" ? child.namedChildren : [child];
@@ -916,7 +920,8 @@ function bindingDeclaresReceiverName(
 ): boolean {
   const parallel = syntax.policy?.receiverResolution?.syntax?.parallelBindings?.[node.type];
   if (parallel) {
-    if (parallel.names(node).some((name) => sliceText(name, source) === receiverName)) return true;
+    const normalized = sup.normalizeIdentifier(receiverName);
+    if (parallel.names(node).some((name) => sup.normalizeIdentifier(name.text) === normalized)) return true;
   }
   const name = bindingIdentifier(node, sup);
   if (name && sameReceiverBindingName(sup, sliceText(name, source), receiverName)) return true;
@@ -947,17 +952,14 @@ function constructionTypeFromBinding(
 ): SyntaxNodeLike | null {
   const parallel = syntax.policy?.receiverResolution?.syntax?.parallelBindings?.[node.type];
   if (parallel) {
-    return (
-      parallel.construction(node, receiverName, source, sup, syntax, receiverSyntaxDeps) ??
-      declaredTypeNameNode(node, sup, syntax.access)
-    );
+    return parallel.construction(node, receiverName, source, sup, syntax, receiverSyntaxDeps);
   }
   const value = bindingValueExpression(node);
   if (value) {
     const fromValue = constructionTypeName(value, source, sup, syntax);
     if (fromValue) return fromValue;
   }
-  return declaredTypeNameNode(node, sup, syntax.access);
+  return null;
 }
 
 function bindingProof(
@@ -998,17 +1000,26 @@ function bindingProof(
   const annotation = isJsTsLanguage(sup.id) ? node.childForFieldName("type") : null;
   const annotated = annotation ? (unwrapNamedType(annotation, sup) ?? typescriptImportTypeQuery(annotation)) : null;
   if (annotated) return { status: "declared", node: annotated };
-  const declared = declaredTypeNameNode(node, sup, syntax.access);
+  const parallel = syntax.policy?.receiverResolution?.syntax?.parallelBindings?.[node.type];
+  const declared = !parallel || node.childForFieldName("type") ? declaredTypeNameNode(node, sup, syntax.access) : null;
   if (declared) return { status: "declared", node: declared };
   const typeNode = constructionTypeFromBinding(node, receiverName, source, sup, syntax);
   if (typeNode) return { status: "type", node: typeNode };
+  const rules = syntax.skipDeclaredReturn ? undefined : syntax.policy?.receiverResolution?.syntax?.declaredReturn;
+  const result = rules?.binding(node, receiverName, sup);
+  if (result) return { status: "declared-return", binding: result };
   return { status: "unproven" };
 }
 
-function isSkippableBindingContainer(node: SyntaxNodeLike, receiver: SyntaxNodeLike, sup: LanguageSupport): boolean {
+function isSkippableBindingContainer(
+  node: SyntaxNodeLike,
+  type: string,
+  receiverStart: number,
+  sup: LanguageSupport,
+): boolean {
   const bindingScope =
-    BINDING_CONTAINER_TYPES.has(node.type) || sup.createsBlockScope(node) || sup.createsFunctionScope(node);
-  return bindingScope && !containsIndex(node, receiver.startIndex);
+    BINDING_CONTAINER_TYPES.has(type) || sup.createsBlockScope(node) || sup.createsFunctionScope(node);
+  return bindingScope && !containsIndex(node, receiverStart);
 }
 
 function findPriorConstructorInContainer(
@@ -1025,14 +1036,21 @@ function findPriorConstructorInContainer(
   const receiverPolicy = syntax.policy;
   const retainsDeclaredType = !!receiverPolicy?.receiverDeclaredTypeSurvivesAssignment;
   const needsDeclaredBinding = !!receiverPolicy?.receiverDeclaredBindingVisible;
+  const parallelBindings = receiverPolicy?.receiverResolution?.syntax?.parallelBindings;
+  const receiverStart = receiver.startIndex;
   const visit = (current: SyntaxNodeLike): boolean => {
-    if (current.startIndex >= receiver.startIndex) return true;
-    if (current !== node && isSkippableBindingContainer(current, receiver, sup)) return true;
+    if (current.startIndex >= receiverStart) return true;
+    if (current !== node && isSkippableBindingContainer(current, current.type, receiverStart, sup)) return true;
     const proof = bindingProof(current, receiverName, source, sup, syntax);
     if (proof.status === "declared") {
       typeEvidence = { typeNode: proof.node, origin: "declared-type" };
-      if (needsDeclaredBinding) {
-        const declaration = bindingIdentifier(current, sup);
+      if (needsDeclaredBinding || parallelBindings) {
+        const parallel = parallelBindings?.[current.type];
+        const declaration = parallel
+          ? parallel
+              .names(current)
+              .find((name) => sup.normalizeIdentifier(name.text) === sup.normalizeIdentifier(receiverName))
+          : bindingIdentifier(current, sup);
         if (declaration) typeEvidence.declaration = declaration;
       }
       declared = isJsTsLanguage(sup.id) || retainsDeclaredType;
@@ -1053,12 +1071,50 @@ function findPriorConstructorInContainer(
       sawUnproven = true;
       return true;
     }
+    if (proof.status === "declared-return") {
+      const { binding } = proof;
+      if (!binding.assignment && !typeEvidence && !sawUnproven) {
+        typeEvidence = { origin: "declared-return", result: { binding } };
+        return true;
+      }
+      if (binding.assignment && typeEvidence?.origin === "declared-type") {
+        const name = typeEvidence.declaration;
+        const type = name?.parent?.childForFieldName("type");
+        if (name && type) {
+          typeEvidence = { origin: "declared-return", result: { binding, declared: { name, type } } };
+          return true;
+        }
+      }
+      if (binding.assignment && typeEvidence?.origin === "declared-return") {
+        const previous = typeEvidence.result;
+        const sameSlot = previous.binding.position === binding.position && previous.binding.count === binding.count;
+        if (
+          sameSlot &&
+          sup.normalizeIdentifier(previous.binding.callee.text) === sup.normalizeIdentifier(binding.callee.text)
+        ) {
+          typeEvidence = {
+            origin: "declared-return",
+            result: { binding, previous, ...(previous.declared ? { declared: previous.declared } : {}) },
+          };
+          return true;
+        }
+      }
+      // An assignment alone does not prove the declared local's type. A competing source loses the proof.
+      if (!typeEvidence && binding.assignment) return true;
+      typeEvidence = null;
+      return false;
+    }
     if (proof.status === "type") {
       if (sawUnproven) {
         typeEvidence = null;
         return false;
       }
-      if (typeEvidence && sliceText(typeEvidence.typeNode, source) !== sliceText(proof.node, source)) {
+      if (
+        typeEvidence &&
+        (typeEvidence.origin === "declared-return" ||
+          sup.normalizeIdentifier(sliceText(typeEvidence.typeNode, source)) !==
+            sup.normalizeIdentifier(sliceText(proof.node, source)))
+      ) {
         typeEvidence = null;
         return false;
       }
@@ -1087,14 +1143,17 @@ function bindingContainerDeclaresNameBefore(
   syntax: ReceiverSyntaxContext,
 ): boolean {
   const assignmentUpdatesExisting = isJsTsLanguage(sup.id) || !!syntax.policy?.receiverDeclaredTypeSurvivesAssignment;
+  const parallelBindings = syntax.policy?.receiverResolution?.syntax?.parallelBindings;
+  const receiverStart = receiver.startIndex;
   const visit = (current: SyntaxNodeLike): boolean => {
-    if (current.startIndex >= receiver.startIndex) return false;
-    if (current !== node && isSkippableBindingContainer(current, receiver, sup)) return false;
+    if (current.startIndex >= receiverStart) return false;
+    const type = current.type;
+    if (current !== node && isSkippableBindingContainer(current, type, receiverStart, sup)) return false;
     // In these languages an assignment updates an existing binding instead of declaring one.
-    const declaresNewBinding = current.type !== "assignment_expression" || !assignmentUpdatesExisting;
     if (
-      declaresNewBinding &&
-      BINDING_DECLARATION_TYPES.has(current.type) &&
+      BINDING_DECLARATION_TYPES.has(type) &&
+      !parallelBindings?.[type]?.assignment &&
+      (type !== "assignment_expression" || !assignmentUpdatesExisting) &&
       bindingDeclaresReceiverName(current, receiverName, source, sup, syntax)
     ) {
       return true;
@@ -1124,7 +1183,9 @@ function findVisiblePriorConstructor(
     ) {
       const constructor = findPriorConstructorInContainer(current, receiver, receiverName, source, sup, syntax);
       const assignmentNeedsDeclaration =
-        constructor?.fromAssignment && syntax.policy?.receiverDeclaredTypeSurvivesAssignment;
+        constructor?.origin === "constructor" &&
+        constructor.fromAssignment &&
+        syntax.policy?.receiverDeclaredTypeSurvivesAssignment;
       // A nearer assignment can still be the existing constructor proof for an untyped binding.
       if (constructor && assignmentNeedsDeclaration && !assignmentFallback) assignmentFallback = constructor;
       if (
@@ -1142,7 +1203,7 @@ function findVisiblePriorConstructor(
   );
 }
 
-/** Constructor or declared type visible at a receiver, without resolving its owner. */
+/** Type evidence visible at a receiver, without resolving its owner. */
 function receiverTypeEvidence(
   obj: SyntaxNodeLike,
   source: string,
@@ -1165,7 +1226,8 @@ export function receiverConstructorExpression(
   sup: LanguageSupport,
   syntax: ReceiverSyntaxContext,
 ): SyntaxNodeLike | null {
-  return receiverTypeEvidence(obj, source, sup, syntax)?.typeNode ?? null;
+  const evidence = receiverTypeEvidence(obj, source, sup, syntax);
+  return evidence && evidence.origin !== "declared-return" ? evidence.typeNode : null;
 }
 
 /** Identifier segments in a C++ qualified name, excluding template arguments. */
@@ -1345,6 +1407,22 @@ export function classifyReceiver(
       locallyBound: !typeEvidence && receiverIsName && bindsLocalValue(receiver, text, source, sup),
     };
     proofCache?.set(cacheKey, proof);
+  }
+  if (proof.typeEvidence?.origin === "declared-return") {
+    const result = proof.typeEvidence.result;
+    const scope = typeof scopeIndex === "function" ? scopeIndex() : scopeIndex;
+    const binding = scope && findClosestScopeBinding(scope, text, receiver, sup);
+    let declaration = result;
+    while (declaration.binding.assignment) {
+      if (!scope || findClosestScopeBinding(scope, text, declaration.binding.target, sup) !== binding) {
+        return { kind: "unknown", receiver };
+      }
+      if (!declaration.previous) break;
+      declaration = declaration.previous;
+    }
+    const name = declaration.declared?.name ?? declaration.binding.target;
+    if (!binding?.node || !sameSyntaxNode(binding.node, name)) return { kind: "unknown", receiver };
+    return { kind: "declared-return", result, memberScope: hasStaticMemberDistinction(sup.id) ? "instance" : "any" };
   }
   if (proof.typeEvidence) {
     const { typeNode, origin } = proof.typeEvidence;

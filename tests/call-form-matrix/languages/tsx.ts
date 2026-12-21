@@ -78,6 +78,23 @@ export const tsxCells: MatrixCell[] = [
     edge: { label: "calls", fromFile: "widget.tsx", fromName: "render" },
   },
   {
+    id: "tsx/written-result-receiver",
+    language: "tsx",
+    callForm: "typed-local-receiver",
+    files: {
+      "types.tsx":
+        "export class Widget { run() { return <div />; } }\nexport class Decoy { run() { return <p />; } }\n",
+      "factory.tsx": 'import { Widget } from "./types";\nexport const make = (): Widget => new Widget();\n',
+      "use.tsx":
+        'import { make } from "./factory";\nexport function Use() {\n  const widget = make();\n  return <div>{widget.run()}</div>;\n}\n',
+    },
+    use: { file: "use.tsx", line: 4, token: "run" },
+    expected: { file: "types.tsx", line: 1, token: "run" },
+    decoy: { file: "types.tsx", line: 2, token: "run" },
+    decoyKind: "callable",
+    edge: { label: "calls", fromFile: "use.tsx", fromName: "Use" },
+  },
+  {
     id: "tsx/bare-call",
     language: "tsx",
     callForm: "bare-call",

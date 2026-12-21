@@ -19,10 +19,11 @@ export function typescriptSplitMethodSources(extension: "ts" | "tsx"): Record<st
       "  static s",
       "  <T>(): void {}",
       "}",
+      "export function makeChild(): Child { return new Child(); }",
       "",
     ].join("\n"),
     [`use.${extension}`]: [
-      'import { Contract, Child } from "./types";',
+      'import { Contract, Child, makeChild } from "./types";',
       "export function run(x: Contract, child: Child) {",
       "  x.m<string>();",
       "  x.m();",
@@ -30,6 +31,8 @@ export function typescriptSplitMethodSources(extension: "ts" | "tsx"): Record<st
       "  child.m();",
       "  Child.s<string>();",
       "  Child.s();",
+      "  const result = makeChild();",
+      "  result.m();",
       "}",
       "",
     ].join("\n"),
@@ -75,7 +78,7 @@ export async function expectTypeScriptSplitMethods(
     const graph = await buildSymbolGraphDetailed(index);
     for (const [declarationLine, useLines] of [
       [3, [3, 4]],
-      [8, [5, 6]],
+      [8, [5, 6, 10]],
       [10, [7, 8]],
     ] as const) {
       const definition = module?.locals.find((local) => local.range.start.line === declarationLine);
@@ -104,7 +107,7 @@ export async function expectTypeScriptSplitMethods(
       }
       const compilerRefs = compiler.findReferences(types, declarationIndex);
       const ownRefs = compilerRefs?.find((group) => group.definition.textSpan.start === declarationIndex);
-      expect(ownRefs?.references).toHaveLength(3);
+      expect(ownRefs?.references).toHaveLength(useLines.length + 1);
       const references = await findReferences(index, {
         file: types,
         line: declarationLine,

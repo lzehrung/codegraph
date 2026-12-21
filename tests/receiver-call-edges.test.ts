@@ -500,12 +500,13 @@ nativeDescribe("receiver method call edges", () => {
     expect(callsiteTexts(graph, svcRun, callDynamic, files)).toBeNull();
   });
 
-  it("leaves a factory-assigned receiver unresolved instead of guessing by name", async () => {
+  it("records the TypeScript method edge from the factory's written return type", async () => {
     const files: Record<string, string> = {
       "svc.ts": [
         "export class Svc { run(): number { return 1; } }",
         "export function getSvc(): Svc { return new Svc(); }",
       ].join("\n"),
+      "decoy.ts": "export class Other { run(): number { return 2; } }\n",
       "dyn.ts": [
         'import { getSvc } from "./svc";',
         "export function callIt(): number { const value = getSvc(); return value.run(); }",
@@ -513,8 +514,10 @@ nativeDescribe("receiver method call edges", () => {
     };
     const graph = await buildFixture("cg-receiver-ts-factory-", files);
     const svcRun = nodeIn(graph, "svc.ts", "run");
+    const decoyRun = nodeIn(graph, "decoy.ts", "run");
     const callIt = nodeIn(graph, "dyn.ts", "callIt");
-    expect(callsiteTexts(graph, svcRun, callIt, files)).toBeNull();
+    expect(callsiteTexts(graph, svcRun, callIt, files)).toEqual(["run"]);
+    expect(callsiteTexts(graph, decoyRun, callIt, files)).toBeNull();
   });
 
   it("leaves a local whose name collides with a class in the same module unresolved", async () => {
@@ -1879,10 +1882,10 @@ nativeDescribe("receiver method call edge language parity", () => {
     expect(callsiteTexts(graph, bShared[0]!, runA, files)).toBeNull();
   });
 
-  it("targets the Go interface method and leaves a factory result receiver unresolved", async () => {
+  it("targets the Go factory result and interface requirement separately", async () => {
     const files: Record<string, string> = {
-      "unproven.go": [
-        "package unproven",
+      "factory.go": [
+        "package factory",
         "type GoBox struct{}",
         "func (b GoBox) GoHelper() {}",
         "type Face interface { GoHelper() }",
@@ -1891,19 +1894,20 @@ nativeDescribe("receiver method call edge language parity", () => {
         "func CallIface(b Face) { b.GoHelper() }",
       ].join("\n"),
     };
-    const graph = await buildFixture("cg-receiver-go-unproven-", files);
+    const graph = await buildFixture("cg-receiver-go-factory-", files);
     const helper = membersOwnedBy(graph, "GoBox", "GoHelper");
     const requirement = membersOwnedBy(graph, "Face", "GoHelper");
     expect(helper).toHaveLength(1);
     expect(requirement).toHaveLength(1);
-    const makeBox = nodeIn(graph, "unproven.go", "makeBox");
-    const callFactory = nodeIn(graph, "unproven.go", "CallFactory");
-    const callIface = nodeIn(graph, "unproven.go", "CallIface");
-    expect(callsiteTexts(graph, helper[0]!, callFactory, files)).toBeNull();
+    const makeBox = nodeIn(graph, "factory.go", "makeBox");
+    const callFactory = nodeIn(graph, "factory.go", "CallFactory");
+    const callIface = nodeIn(graph, "factory.go", "CallIface");
+    expect(callsiteTexts(graph, helper[0]!, callFactory, files)).toEqual(["GoHelper"]);
+    expect(callsiteTexts(graph, requirement[0]!, callFactory, files)).toBeNull();
     expect(callsiteTexts(graph, helper[0]!, callIface, files)).toBeNull();
     expect(callsiteTexts(graph, requirement[0]!, callIface, files)).toEqual(["GoHelper"]);
     expect(callsiteTexts(graph, makeBox, callFactory, files)).toEqual(["makeBox"]);
-    expect(outgoingCallCount(graph, callFactory)).toBe(1);
+    expect(outgoingCallCount(graph, callFactory)).toBe(2);
   });
 
   it("emits no receiver calls edges for C struct-field function pointer calls", async () => {

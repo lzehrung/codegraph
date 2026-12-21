@@ -166,6 +166,7 @@ const SCOPE_NODE_SHAPE_FIELDS = new Set<string>([
   "classScopeComprehension",
   "headerParameters",
   "patternDefaultValueFields",
+  "variableDeclaratorNames",
   "memberSelectorFields",
   "memberSelectorReceiverFields",
   "memberSelectorRejectsBinding",
