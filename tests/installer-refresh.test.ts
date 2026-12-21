@@ -447,4 +447,95 @@ describe("install --refresh", () => {
       await installing.finally(() => spy.mockRestore());
     }
   });
+
+  describe("fresh install and refresh agree on the OpenCode entry", () => {
+    const V2_ENTRY = {
+      type: "local",
+      command: ["codegraph", ...STANDARD_ARGS],
+      disabled: false,
+      codemode: false,
+    };
+
+    async function expectRefreshUnchanged(target: InstallTargetId, configPath: string): Promise<RefreshResult> {
+      const preview = await refreshCodegraphTargets({ targetIds: [target], yes: false });
+      expectChangedFile(preview, configPath, "unchanged");
+      return preview;
+    }
+
+    it("writes the refresh shape on a fresh install, and a refresh right after reports unchanged", async () => {
+      const configPath = path.join(home, OPENCODE.file!);
+      await installCodegraphTargets({ targetIds: ["opencode"], yes: true });
+      const installed = await fsp.readFile(configPath, "utf8");
+      expect(JSON.parse(installed)).toEqual({ mcp: { servers: { codegraph: V2_ENTRY } } });
+      const plan = await expectRefreshUnchanged("opencode", configPath);
+      expect(plan.changes.map(({ action }) => action)).toEqual(["unchanged", "unchanged", "unchanged"]);
+      await expect(fsp.readFile(configPath, "utf8")).resolves.toBe(installed);
+    });
+
+    it("keeps other servers and user fields on a fresh install, and a refresh stays unchanged", async () => {
+      const configPath = path.join(home, OPENCODE.file!);
+      await writeFixture(
+        configPath,
+        [
+          "{",
+          "  // keep top comment",
+          '  "theme": "dark",',
+          '  "mcp": {',
+          '    "other": { "type": "local", "command": ["other"], "enabled": true },',
+          '    "servers": { "peer": { "type": "local", "command": ["peer"], "disabled": true } },',
+          "  },",
+          "}",
+          "",
+        ].join("\n"),
+      );
+      await installCodegraphTargets({ targetIds: ["opencode"], yes: true });
+      const installed = await fsp.readFile(configPath, "utf8");
+      expect(installed).toContain("// keep top comment");
+      expect(parseJsonc(installed)).toEqual({
+        theme: "dark",
+        mcp: {
+          other: { type: "local", command: ["other"], enabled: true },
+          servers: {
+            peer: { type: "local", command: ["peer"], disabled: true },
+            codegraph: V2_ENTRY,
+          },
+        },
+      });
+      await expectRefreshUnchanged("opencode", configPath);
+      await expect(fsp.readFile(configPath, "utf8")).resolves.toBe(installed);
+    });
+
+    it("leaves an existing v1 entry for refresh, which then migrates it", async () => {
+      const { configPath } = await seedLegacyClient(home, OPENCODE);
+      const v1 = `${JSON.stringify(
+        {
+          mcp: {
+            codegraph: { type: "local", enabled: true, command: ["codegraph", ...STANDARD_ARGS] },
+            other: { type: "local", command: ["other"] },
+          },
+        },
+        null,
+        2,
+      )}\n`;
+      await fsp.writeFile(configPath!, v1);
+      await installCodegraphTargets({ targetIds: ["opencode"], yes: true });
+      await expect(fsp.readFile(configPath!, "utf8")).resolves.toBe(v1);
+      const preview = await refreshCodegraphTargets({ targetIds: ["opencode"], yes: false });
+      expectChangedFile(preview, configPath!, "update");
+      await refreshCodegraphTargets({ targetIds: ["opencode"], yes: true });
+      expect(JSON.parse(await fsp.readFile(configPath!, "utf8"))).toEqual({
+        mcp: { other: { type: "local", command: ["other"] }, servers: { codegraph: V2_ENTRY } },
+      });
+      await expectRefreshUnchanged("opencode", configPath!);
+    });
+
+    it("keeps the Kilo entry shape on a fresh install", async () => {
+      const configPath = path.join(home, ".config/kilo/kilo.jsonc");
+      await installCodegraphTargets({ targetIds: ["kilo"], yes: true });
+      expect(JSON.parse(await fsp.readFile(configPath, "utf8"))).toEqual({
+        mcp: { codegraph: { type: "local", command: ["codegraph", ...STANDARD_ARGS] } },
+      });
+      await expectRefreshUnchanged("kilo", configPath);
+    });
+  });
 });

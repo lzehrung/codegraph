@@ -504,7 +504,7 @@ Gemini CLI uses `mcpServers` in `settings.json`:
 
 ### OpenCode
 
-OpenCode 2 uses `mcp.servers` in `opencode.json`. The local command runs from the workspace by default; `codemode: false` exposes Codegraph tools directly. `codegraph install --refresh --target opencode` previews migration from the old installer entry at `mcp.codegraph` without changing other servers.
+OpenCode 2 uses `mcp.servers` in `opencode.json`; `codegraph install --target opencode` writes the entry below, and `codegraph install --print-config opencode` prints it. The local command runs from the workspace by default; `codemode: false` exposes Codegraph tools directly. `codegraph install --refresh --target opencode` previews migration from the old installer entry at `mcp.codegraph` without changing other servers.
 
 ```json
 {
