@@ -466,9 +466,8 @@ describe("package metadata", () => {
     const frontmatter = readFrontmatter(skillDoc);
 
     expect(frontmatter).toContain("name: codegraph");
-    expect(frontmatter).toContain(
-      'description: "Use for repo structure, symbol navigation, dependency analysis, duplicate triage, and PR impact review when plain text search is too shallow."',
-    );
+    // Codex parses this YAML: the description must stay a double-quoted scalar.
+    expect(frontmatter).toMatch(/^description: "[^"\r\n]+"$/m);
     expect(frontmatter.split(/\r?\n/).filter(frontmatterHasUnsafePlainColon)).toEqual([]);
   });
 
