@@ -226,7 +226,7 @@ export function createTour({ root, scratch, concurrency = 4 }) {
       const source = copyCommittedFixture(root, scratch, `tests/fixtures/doc-programs/${file}`);
       const register = path.join(root, "scripts", "docs", "program-register.mjs");
       const result = pool(async () => {
-        const { status, stdout } = await spawnExampleNode(["--import", pathToFileURL(register).href, source], scratch, {
+        const { status, stdout } = await spawnExampleNode(["--experimental-strip-types", "--import", pathToFileURL(register).href, source], scratch, {
           cwd: directory,
           variables: { CODEGRAPH_DOC_ROOT: root },
         });
