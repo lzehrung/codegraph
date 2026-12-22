@@ -1,10 +1,10 @@
-import { execFileSync } from "node:child_process";
 import fs from "node:fs";
 import path from "node:path";
 import { classifyAnswerPair, collectOracleEvidence } from "../answer-ledger-classify.mjs";
 import { probeBatch } from "../answer-ledger-worker.mjs";
 import { answerProjectRecords, loadAnswerApi } from "../answer-snapshot-lib.mjs";
 import { normalizeExample } from "./doc-examples-lib.mjs";
+import { copyCommittedFixture, runExampleNode } from "./doc-examples-runtime.mjs";
 
 const FIXTURE = "tests/edge-corpus/python/scopes/api.py";
 const NAME = "python";
@@ -14,12 +14,12 @@ const site = ({ file, line, column }) => `${file}:${line}:${column}`;
 
 async function fixtureEvidence(root, scratch) {
   const dist = path.join(root, "dist");
-  const directory = path.join(scratch, "fixture");
-  const file = path.basename(FIXTURE);
-  const original = fs.readFileSync(path.join(root, FIXTURE), "utf8").trimEnd();
+  const fixture = copyCommittedFixture(root, scratch, FIXTURE);
+  const directory = path.dirname(fixture);
+  const file = path.basename(fixture);
+  const original = fs.readFileSync(fixture, "utf8").trimEnd();
   const source = `${original}\n\n\ndef invoke(run):\n    return run()`;
-  fs.mkdirSync(directory);
-  fs.writeFileSync(path.join(directory, file), `${source}\n`);
+  fs.writeFileSync(fixture, `${source}\n`);
   const project = { directory, prefix: "", label: FIXTURE };
   const target = { file, line: source.split("\n").length, column: 12 };
   const decoy = { file, line: original.split("\n").findIndex((line) => line.startsWith("def run(")) + 1, column: 5 };
@@ -84,27 +84,29 @@ async function fixtureEvidence(root, scratch) {
 function captureReview(root, scratch, { fixtureAnswers, finding }) {
   const plan = path.join(scratch, "review-example.json");
   fs.writeFileSync(plan, json({ fixtureAnswers, finding }));
-  // Use just the example scenario from the existing fake-adapter harness, not the workflow suite.
-  execFileSync(
-    process.execPath,
+  // Use only the example test, without loading working-tree dotenv files or using its cache.
+  const config = path.join(scratch, "vitest.config.mjs");
+  const testFile = "tests/codegraph-pre-merge.test.ts";
+  fs.writeFileSync(
+    config,
+    `export default ${json({ envDir: false, cacheDir: path.join(scratch, "vite-cache"), test: { include: [testFile] } })};\n`,
+  );
+  runExampleNode(
     [
-      "node_modules/vitest/vitest.mjs",
+      path.join(root, "node_modules", "vitest", "vitest.mjs"),
       "run",
-      "tests/codegraph-pre-merge.test.ts",
+      "--root",
+      root,
+      "--config",
+      config,
+      testFile,
       "--maxWorkers=1",
       "--pool=threads",
       "-t",
       "reports blockers and work that needs acceptance separately",
     ],
-    {
-      cwd: root,
-      windowsHide: true,
-      env: {
-        ...process.env,
-        CODEGRAPH_REVIEW_EXAMPLE_PLAN: plan,
-        CODEGRAPH_TEST_WORKFLOW_DIR: path.join(root, ".odw", "workflows"),
-      },
-    },
+    scratch,
+    { CODEGRAPH_REVIEW_EXAMPLE_PLAN: plan, CODEGRAPH_TEST_WORKFLOW_DIR: path.join(root, ".odw", "workflows") },
   );
   return JSON.parse(fs.readFileSync(`${plan}.out.json`, "utf8"));
 }

@@ -4,36 +4,45 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { format, resolveConfig } from "prettier";
 import { fenceExample, normalizeExample, updateExampleBlocks } from "./doc-examples-lib.mjs";
-import { reviewExamples } from "./review-workflow-examples.mjs";
+import { createExamplePrivacyGuard } from "./doc-examples-privacy.mjs";
+import { runExampleNode } from "./doc-examples-runtime.mjs";
 
 const root = path.resolve(fileURLToPath(new URL("../..", import.meta.url)));
 
 async function run(mode) {
   const scratch = fs.mkdtempSync(path.join(os.tmpdir(), "codegraph-doc-examples-"));
   try {
-    // Each producer returns text from a CLI command, API call, or script.
-    const registry = [...reviewExamples({ root, scratch })];
+    // Producers may use only committed repository inputs and files they create in scratch.
+    // Copy committed fixtures into scratch before pointing any Codegraph command or API at them.
+    const validate = createExamplePrivacyGuard();
+    const producer = fileURLToPath(new URL("doc-examples-produce.mjs", import.meta.url));
+    runExampleNode([producer], scratch);
+    const registry = JSON.parse(fs.readFileSync(path.join(scratch, "examples.json"), "utf8"));
     const pages = new Map();
-    const style = await resolveConfig(path.join(root, "package.json"));
-    for (const { id, page, language, run: produce } of registry) {
-      if (!pages.has(page)) pages.set(page, new Map());
-      const entries = pages.get(page);
-      if (entries.has(id)) throw new Error(`${page}: duplicate registry id ${id}.`);
-      let block;
-      try {
-        const text = normalizeExample(await produce(), { projectRoot: root, tempRoot: scratch });
-        if (!text) throw new Error("The producer returned no text.");
-        block = await format(fenceExample(language, text), { ...style, parser: "markdown" });
-      } catch (error) {
-        throw new Error(`${page}: example:${id}: ${error.message}`, { cause: error });
-      }
-      entries.set(id, block.trimEnd());
+    const style = await resolveConfig(path.join(root, "package.json"), {
+      config: path.join(root, ".prettierrc.json"),
+    });
+    for (const example of registry) {
+      if (!pages.has(example.page)) pages.set(example.page, []);
+      pages.get(example.page).push(example);
     }
     const updates = [];
-    for (const [page, entries] of pages) {
+    for (const [page, examples] of pages) {
       const file = path.join(root, page);
       try {
-        const update = updateExampleBlocks(fs.readFileSync(file, "utf8"), entries);
+        const entries = new Map();
+        for (const { id, language, text: output, failed } of examples) {
+          if (entries.has(id)) throw new Error(`Duplicate registry id ${id}.`);
+          if (failed) throw new Error(`example:${id}: producer failed.`);
+          const text = normalizeExample(output, { tempRoot: scratch });
+          if (!text) throw new Error(`example:${id}: the producer returned no text.`);
+          const block = (await format(fenceExample(language, text), { ...style, parser: "markdown" })).trimEnd();
+          validate(id, block);
+          entries.set(id, block);
+        }
+        const update = updateExampleBlocks(fs.readFileSync(file, "utf8"), entries, {
+          validateExisting: mode === "--check" ? validate : undefined,
+        });
         if (update.stale.length) updates.push({ ...update, file, page });
       } catch (error) {
         throw new Error(`${page}: ${error.message}`, { cause: error });

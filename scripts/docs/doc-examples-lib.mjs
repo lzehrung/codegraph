@@ -70,7 +70,7 @@ export function fenceExample(language, text) {
 }
 
 /** Returns a new Markdown document and the IDs whose marked bodies differed. Does not write files. */
-export function updateExampleBlocks(markdown, examples) {
+export function updateExampleBlocks(markdown, examples, { validateExisting } = {}) {
   const lines = markdown.split("\n");
   const blocks = exampleBlocks(lines);
   for (const id of examples.keys()) {
@@ -83,7 +83,9 @@ export function updateExampleBlocks(markdown, examples) {
     const example = examples.get(id);
     if (!example) throw new Error(`Unknown example:${id}.`);
     const body = `\n${example}\n`.replaceAll("\n", `${cr}\n`) + cr;
-    if (lines.slice(start, end).join("\n") === body) continue;
+    const existing = lines.slice(start, end).join("\n");
+    validateExisting?.(id, existing);
+    if (existing === body) continue;
     stale.push(id);
     parts.push(lines.slice(copied, start).join("\n"), body);
     copied = end;
