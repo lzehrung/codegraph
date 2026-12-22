@@ -24,7 +24,7 @@ export const meta = {
 
 // args: { task, baseline, mode?, base?, oracle?,
 //         pinnedCorpusDir, maxRounds?, fullGate?, corpora?, scratch?, cacheDir?, cacheMaxBytes?, snapshotJobs?,
-//         acceptedCosts?, extraCorpusSampleSize?, extraCorpusSeed?, laneBudgetSeconds?, performance?,
+//         acceptedCosts?, extraCorpusSampleSize?, extraCorpusSeed?, laneBudgetSeconds?, performance?, cache?,
 //         models?: { implement?, review? }, adapters?: { implement?, review? } }
 const TEXT = { type: "string" };
 const TEXTS = { type: "array", items: TEXT };
@@ -233,6 +233,7 @@ async function review() {
     "extraCorpusSeed",
     "laneBudgetSeconds",
     "performance",
+    "cache",
   ])
     if (input[name] !== undefined) reviewArgs[name] = input[name];
   if (input.models?.review !== undefined)
