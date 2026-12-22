@@ -1,0 +1,1 @@
+Zig container constants and Kotlin enum entry bodies opt in to lookup on a non-type receiver definition.

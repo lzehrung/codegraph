@@ -815,7 +815,7 @@ function parameterLabelLookup(
     enclosingMemberOwner: nearestMemberContainer,
     receiverTypeNode(node) {
       const syntax = { policy: memberLookupPolicyFor(sup.id), access: MEMBER_ACCESS_ROWS[sup.id] };
-      return receiverConstructorExpression(node, source, sup, syntax);
+      return receiverConstructorExpression(node, source, sup, syntax, scope);
     },
     hasBinding: (name) => !!findClosestScopeBinding(scope(), sliceText(name, source), name, sup),
     hasClassNamed(name) {
@@ -2626,6 +2626,8 @@ async function findReferencesInternal(
         entry.key === parameterFileKey ? undefined : parameterFilter,
         entry.key === parameterFileKey ? undefined : parameterProbeName,
         entry.key === parameterFileKey ? undefined : parameterCallDigest,
+        undefined,
+        receiverMemberDefinition,
       );
       for (const { range, provenance, via } of ranges) {
         if (hasReachedCollectionLimit()) break;

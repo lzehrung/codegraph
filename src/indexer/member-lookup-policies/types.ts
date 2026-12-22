@@ -213,8 +213,6 @@ export type MemberAccessRules = {
   /** An unapplied `Type.member` reads every member scope, not only the receiver's. */
   anyScope: boolean;
   use: MemberUse | undefined;
-  /** The receiver is a variable, which names no type, so its declaration is not a member of one. */
-  receiverNamesNoType: boolean;
   /** Set when a failed hierarchy lookup is final: no by-name lookup may bind another declaration. */
   missReason: string | undefined;
   /** Why a member the lookup found cannot be what the use names, if it cannot. */
@@ -385,6 +383,8 @@ export type OwnerHooks = Readonly<{
     directFallback?: boolean;
     namespaceContainers?: Readonly<Record<string, true>>;
   }>;
+  /** The body a non-type definition itself declares, never the surrounding statement. */
+  valueMemberBody?: (name: SyntaxNodeLike) => SyntaxNodeLike | undefined;
   parameterTypeScope?: "namespace-region";
   memberHidden?: OwnerMemberHidden;
   sharedMemberHidden?: OwnerMemberHidden;
@@ -813,11 +813,7 @@ export type MemberLookupPolicy = {
   ): Promise<SymbolDef | undefined>;
   /** How the member access `memberNode` is used, where the language separates calls from value reads. */
   useOf?(memberNode: SyntaxNodeLike): MemberUse;
-  memberAccessRules?(args: {
-    memberNode: SyntaxNodeLike;
-    receiverIsStaticType: boolean;
-    receiver: SymbolDef;
-  }): MemberAccessRules;
+  memberAccessRules?(args: { memberNode: SyntaxNodeLike; receiverIsStaticType: boolean }): MemberAccessRules;
   memberWalk?(args: {
     index: ProjectIndex;
     mod: ModuleIndex;

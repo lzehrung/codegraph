@@ -10,7 +10,7 @@ import { rubyMemberLookupPolicy } from "./ruby.js";
 import { swiftMemberLookupPolicy } from "./swift.js";
 import { javaImplicitReceiverRules, javaMemberUseSyntax } from "./java-receiver.js";
 import { kotlinReceiverHooks } from "./kotlin-receiver.js";
-import { cppQualifiedOwner } from "./cpp-receiver.js";
+import { cppQualifiedOwner, cppValueMemberBody } from "./cpp-receiver.js";
 import { goReceiverSyntax } from "./go-receiver.js";
 import {
   GO_LITERAL_FIELD_UNPROVEN,
@@ -31,8 +31,9 @@ import { javascriptOwnerResolution, typescriptOwnerResolution } from "./typescri
 import { typescriptReceiverSyntax } from "./typescript-receiver.js";
 import { pythonQualifiedOwner } from "./python-owner.js";
 import { kotlinExtensionMember, kotlinOwnerSyntax } from "./kotlin-owner.js";
-import { rustMemberAccessRules, selectRustReceiverMember } from "./rust-owner.js";
+import { selectRustReceiverMember } from "./rust-owner.js";
 import { graphRulesFor } from "./graph-rules.js";
+import { zigConstMemberBody } from "../../languages/definitions/zig.js";
 import { javaUnprovenReferenceCandidate } from "../../util/java-designators.js";
 import { fileIdentityKey } from "../../util/paths.js";
 import { getCompilationUnitPeers } from "../compilation-units.js";
@@ -76,7 +77,12 @@ export const MEMBER_LOOKUP_POLICIES: Readonly<Record<string, MemberLookupPolicy>
       construction: { scopePathTypes: true },
       access: { scopedMemberType: "qualified_identifier" },
     },
-    ownerResolution: { lookup: { hierarchy: true }, qualified: cppQualifiedOwner, heritage: { scopePaths: true } },
+    ownerResolution: {
+      lookup: { hierarchy: true },
+      valueMemberBody: cppValueMemberBody,
+      qualified: cppQualifiedOwner,
+      heritage: { scopePaths: true },
+    },
     graph: graphRulesFor("cpp"),
   },
   go: {
@@ -86,6 +92,12 @@ export const MEMBER_LOOKUP_POLICIES: Readonly<Record<string, MemberLookupPolicy>
       access: { embeddedFieldTypes: true, anonymousBodyMember: selectGoAnonymousBodyMember },
     },
     ownerResolution: {
+      valueMemberBody(name) {
+        const declaration = name.parent;
+        if (declaration?.type !== "var_spec" && declaration?.type !== "parameter_declaration") return;
+        const type = declaration.childForFieldName("type");
+        if (type?.type === "interface_type") return type;
+      },
       receiverMembers: selectGoReceiverMember,
       unreadableReceiverPackage: goUnreadableReceiverPackage,
     },
@@ -182,11 +194,14 @@ export const MEMBER_LOOKUP_POLICIES: Readonly<Record<string, MemberLookupPolicy>
   rust: {
     receiverResolution: { access: { moduleNamedImports: true } },
     ownerResolution: { receiverMembers: selectRustReceiverMember },
-    memberAccessRules: rustMemberAccessRules,
     graph: graphRulesFor("rust"),
   },
   swift: { ...swiftMemberLookupPolicy, graph: graphRulesFor("swift") },
-  zig: { receiverResolution: { access: { innermostNamespaceImports: true } }, graph: graphRulesFor("zig") },
+  zig: {
+    receiverResolution: { access: { innermostNamespaceImports: true } },
+    ownerResolution: { valueMemberBody: zigConstMemberBody },
+    graph: graphRulesFor("zig"),
+  },
 };
 
 export function memberLookupPolicyFor(languageId: string): MemberLookupPolicy {

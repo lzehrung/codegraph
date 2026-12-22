@@ -671,12 +671,11 @@ export const swiftMemberLookupPolicy: MemberLookupPolicy = {
     return deps.declaresMembers(owner) ? await deps.nestedTypeOf(index, owner, name) : undefined;
   },
   useOf,
-  memberAccessRules({ memberNode, receiverIsStaticType, receiver }) {
+  memberAccessRules({ memberNode, receiverIsStaticType }) {
     const unbound = receiverIsStaticType && !isSwiftCallee(memberNode);
     return {
       anyScope: unbound,
       use: unbound ? "unbound" : useOf(memberNode),
-      receiverNamesNoType: receiver.kind === SymbolKind.Variable,
       missReason: "No matching Swift member definition",
       unnameableMember: (member, isStatic) =>
         unbound && !member.callable && !isStatic() ? "No matching Swift static member definition" : undefined,
