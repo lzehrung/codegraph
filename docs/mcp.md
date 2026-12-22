@@ -341,7 +341,7 @@ Library options (`watch`, `watchDebounceMs`, `watchMinRefreshIntervalMs`, `watch
 
 ### Portable handles
 
-Lines are 1-based; columns are 0-based UTF-16. `goto.handle` and `refs.handle` also accept `<file>::<symbol>`.
+Lines and columns are 1-based. Columns count UTF-16 code units. `goto.handle` and `refs.handle` also accept `<file>::<symbol>`.
 
 - `file:<path>`
 - `symbol:<path>:<name>:<line>:<column>`
