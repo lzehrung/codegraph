@@ -85,7 +85,7 @@ type Review = {
   skippedLanes: { lane: string; reason: string }[];
   incompleteLanes: { lane: string; progress: { covered: string[]; skipped: string[] }; artifacts: string[] }[];
   blockers: Finding[];
-  needsAcceptance: { title: string }[];
+  needsAcceptance: { title: string; fingerprint: string }[];
   snapshots: {
     comparisons: (Comparison & { base: string; head: string })[];
     cache: { entries: Record<string, Record<"base" | "head", { status: string; key: string }>> };
@@ -96,6 +96,8 @@ type FakeChildResult = { stdout?: string; code?: number };
 type ReviewOptions = {
   files?: string[];
   changedAnswers?: boolean;
+  fixtureAnswers?: { name: string; base: string; head: string };
+  reviewFinding?: Omit<Finding, "lane">;
   ledgerFailure?: "exit" | "missing-output";
   missingTool?: "ledger-command" | "ledger-script" | "graph-dist";
   snapshotFailure?: "exit" | "missing-files" | "empty-file";
@@ -120,6 +122,7 @@ async function reviewHarness(options: ReviewOptions = {}) {
   const extra = path.join(root, "extra");
   const cpython = path.join(pinnedCorpusDir, "cpython");
   const files = options.files ?? ["docs/guide.md"];
+  const fixtureName = options.fixtureAnswers?.name ?? "python";
   const commands: { name: string; args: string[] }[] = [];
   const prompts = new Map<string, string>();
   const logs: string[] = [];
@@ -212,9 +215,9 @@ if (head && ${JSON.stringify(options.snapshotFailure === "exit" && name === "ans
 const out = value("--dir");
 fs.mkdirSync(out, { recursive: true });
 const different = ${JSON.stringify(Boolean(options.changedAnswers) && name !== "graph-edge-snapshot.mjs")};
-const filenames = ${JSON.stringify(name === "answer-snapshot-corpora.mjs" ? ["cpython", "hono", "humanizer"] : ["python"])};
+const filenames = ${JSON.stringify(name === "answer-snapshot-corpora.mjs" ? ["cpython", "hono", "humanizer"] : [fixtureName])};
 for (const name of filenames) {
-  const state = different && head && (name === "python" || name === "cpython") ? "not_found" : "ok";
+  const state = different && head && (name === ${JSON.stringify(fixtureName)} || name === "cpython") ? "not_found" : "ok";
   fs.writeFileSync(out + "/" + name + ".txt", "goto main.py:1:1 x -> " + state + "\\n");
 }
 console.log("holder", holder.pid);
@@ -254,7 +257,12 @@ console.log(JSON.stringify({ ms, holder: holder.pid, input: fs.readFileSync(proj
       if (verb === "rev-parse" && option === "--show-prefix")
         return { stdout: `\n${directory === baseline ? "2".repeat(40) : currentTree}\n` };
       if (verb === "rev-parse")
-        return { stdout: directory === baseline || ref === "base^{commit}" ? baseCommit : currentHead };
+        return {
+          stdout:
+            directory === baseline || ref === "base^{commit}" || ref === "origin/main^{commit}"
+              ? baseCommit
+              : currentHead,
+        };
     }
     if (command === "python3") return { stdout: "Python 3.12.0" };
     if (argv[0] === "-p") return { stdout: JSON.stringify({ platform: process.platform, arch: process.arch }) };
@@ -305,7 +313,7 @@ console.log(JSON.stringify({ ms, holder: holder.pid, input: fs.readFileSync(proj
       commands.push({ name, args: argv });
       if (options.ledgerFailure === "exit") return { code: 1, stdout: "ledger failed before replay" };
       if (options.ledgerFailure === "missing-output") return {};
-      const filename = argv.includes("--corpus-dir") ? "cpython.txt" : "python.txt";
+      const filename = argv.includes("--corpus-dir") ? "cpython.txt" : `${fixtureName}.txt`;
       const base = fs.readFileSync(path.join(value("--base-answers"), filename), "utf8");
       const head = fs.readFileSync(path.join(value("--head-answers"), filename), "utf8");
       if (base === head) throw new Error("A replay was started without changed records");
@@ -324,11 +332,15 @@ console.log(JSON.stringify({ ms, holder: holder.pid, input: fs.readFileSync(proj
         return {};
       }
       const state = isHead && options.changedAnswers ? "not_found" : "ok";
-      const filename = name === "answer-snapshot-corpora.mjs" ? "cpython.txt" : "python.txt";
+      const filename = name === "answer-snapshot-corpora.mjs" ? "cpython.txt" : `${fixtureName}.txt`;
       const record =
         name === "graph-edge-snapshot.mjs" ? "# Graph snapshot with no edges" : `goto main.py:1:1 "x" -> ${state}`;
       const emptyFile = options.snapshotFailure === "empty-file" && name === "graph-edge-snapshot.mjs";
-      write(path.join(value("--dir"), filename), emptyFile ? "" : `${record}\n`);
+      if (name === "answer-snapshot.mjs" && options.fixtureAnswers) {
+        fs.mkdirSync(value("--dir"), { recursive: true });
+        const source = isHead ? options.fixtureAnswers.head : options.fixtureAnswers.base;
+        fs.copyFileSync(source, path.join(value("--dir"), filename));
+      } else write(path.join(value("--dir"), filename), emptyFile ? "" : `${record}\n`);
       if (name === "answer-snapshot-corpora.mjs")
         for (const other of ["hono", "humanizer"]) write(path.join(value("--dir"), `${other}.txt`), "# Unchanged\n");
       return {};
@@ -394,7 +406,7 @@ console.log(JSON.stringify({ ms, holder: holder.pid, input: fs.readFileSync(proj
           createRequire(filename: string) {
             if (path.basename(filename) === "review-evidence-cache.mjs") return createRequire(filename);
             return () => ({
-              discoverAnswerRoots: () => [{ name: "python" }],
+              discoverAnswerRoots: () => [{ name: fixtureName }],
               discoverPinnedAnswerRoots: () => pinned,
             });
           },
@@ -463,7 +475,10 @@ console.log(JSON.stringify({ ms, holder: holder.pid, input: fs.readFileSync(proj
       expect(fs.existsSync(heavyLock)).toBe(false);
       const changes = { edgeChanges: counts("edges"), answerChanges: counts("answers") };
       if (options.incomplete) return { ...result, ...changes, status: "incomplete", reason: "Required probe failed" };
-      if (!options.timeout) return { ...result, ...changes };
+      if (!options.timeout) {
+        const findings = options.reviewFinding ? [{ lane, ...options.reviewFinding }] : [];
+        return { ...result, ...changes, findings };
+      }
       const checkpoint = promptValue<string>(prompt, /atomically replace ("[^\n]+?") \(write a temp file/);
       const finding = {
         lane,
@@ -533,6 +548,7 @@ console.log(JSON.stringify({ ms, holder: holder.pid, input: fs.readFileSync(proj
     pinnedCorpusDir,
     source,
     baseline,
+    scratch,
     heavyLock,
     lockRuns,
     logs,
@@ -753,6 +769,66 @@ it("still verifies added work outside the timing gate", async () => {
   expect(harness.prompts.has("performance")).toBe(false);
   expect(result.needsAcceptance).toEqual([expect.objectContaining({ title: expect.stringContaining("adds readdir") })]);
   expect(result.clean).toBe(false);
+});
+
+it("reports blockers and work that needs acceptance separately", async () => {
+  const plan = process.env.CODEGRAPH_REVIEW_EXAMPLE_PLAN;
+  const fixtureAnswers = plan
+    ? json<NonNullable<ReviewOptions["fixtureAnswers"]>>(fs.readFileSync(plan, "utf8"))
+    : undefined;
+  const reviewFinding = {
+    severity: "P1",
+    title: "A forwarded name no longer resolves",
+    location: "consumer.ts:2:19",
+    evidence: "The base resolves the public name; the head does not.",
+    suggestedFix: "Preserve the public name when following the re-export.",
+  };
+  const harness = await reviewHarness({
+    changedAnswers: true,
+    files: ["src/agent/session-lifecycle.ts"],
+    workChange: "readdir",
+    reviewFinding,
+    ...(fixtureAnswers ? { fixtureAnswers } : {}),
+  });
+  const args = {
+    base: "origin/main",
+    head: "HEAD",
+    baseline: harness.baseline,
+    goals:
+      "Check the public name: (1) Resolve its declaration. Exclude decoys; 2. Check the reference sites.\n3) Check reference coverage.",
+    mode: "change",
+    corpora: [harness.extra],
+    pinnedCorpusDir: harness.pinnedCorpusDir,
+    scratch: harness.scratch,
+  };
+  const result = await harness.run(args);
+  expect(result).toMatchObject({
+    clean: false,
+    blockers: [{ title: reviewFinding.title, confirmed: true }],
+    needsAcceptance: [{ title: expect.stringContaining("adds readdir") }],
+  });
+  expect(result.report).toContain(`- NEEDS ACCEPTANCE ${result.needsAcceptance[0].fingerprint} P0`);
+  if (plan) {
+    const diff = result.snapshots.comparisons.find(({ kind }) => kind === "fixture-answers")?.diff;
+    const prompt = harness.prompts.get("regression");
+    if (!diff || !prompt) throw new Error("Missing the fixture diff or regression prompt");
+    write(
+      `${plan}.out.json`,
+      JSON.stringify({
+        root: harness.root,
+        args,
+        goals: promptValue(prompt, /Goal items: (\[.*?\])\. Report every item/),
+        snapshotDiff: fs.readFileSync(diff, "utf8"),
+        result: {
+          clean: result.clean,
+          blockers: result.blockers.map(({ severity, title, location }) => ({ severity, title, location })),
+          answerChanges: result.answerChanges,
+          needsAcceptance: result.needsAcceptance.map(({ fingerprint }) => ({ fingerprint })),
+        },
+        report: result.report,
+      }),
+    );
+  }
 });
 
 it("rejects a reviewer trying to skip applicable performance", async () => {

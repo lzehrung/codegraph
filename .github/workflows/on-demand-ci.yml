@@ -109,6 +109,9 @@ jobs:
       - name: Build
         run: npm run build
 
+      - name: Check generated documentation examples
+        run: npm run docs:examples:check
+
       - name: Check x86-64 native CPU baseline
         shell: bash
         run: |
