@@ -694,6 +694,7 @@ See the generated [fixture test matrix](./benchmarks/fixture-snapshot.md) for pe
 - Only `pub` file-scope declarations are exports (`export` alone is C ABI visibility); `@import("api.zig")` resolves relative to the importing file.
 - A sibling member is reached as `Self.helper()`, `@This().helper()`, or an instance; bare `helper()` has no edge and is `not_found`.
 - `Self.helper(s)` (member called through its type with an explicit receiver) has no graph edge even when go-to-definition resolves it.
+- With an unproven receiver, `goToDefinition` and `findReferences` can still match a same-named file or container declaration, and `previewRename` can include that selector. Check its receiver before applying the rename.
 
 ## HTML, Astro, and Handlebars
 

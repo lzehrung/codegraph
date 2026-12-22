@@ -150,6 +150,27 @@ export const zigCells: MatrixCell[] = [
     edge: { label: "calls", fromFile: "use.zig", fromName: "callWithLocal" },
   },
   {
+    id: "zig/unproven-member-call",
+    language: "zig",
+    callForm: "typed-local-receiver",
+    files: {
+      "use.zig": [
+        "fn real() i32 { return 1; }",
+        "fn run(obj: anytype) i32 {",
+        "    const name = &real;",
+        "    _ = name;",
+        "    return obj.name();",
+        "}",
+        "",
+      ].join("\n"),
+    },
+    use: { file: "use.zig", line: 5, token: "name" },
+    expected: "not_found",
+    decoy: { file: "use.zig", line: 3, token: "name" },
+    decoyKind: "callable",
+    edge: { label: "calls", fromFile: "use.zig", fromName: "run" },
+  },
+  {
     id: "zig/static-receiver",
     language: "zig",
     callForm: "static-receiver",

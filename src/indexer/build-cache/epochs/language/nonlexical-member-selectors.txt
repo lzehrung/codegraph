@@ -1,0 +1,1 @@
+Zig's selector binding policy excludes names declared inside a lexical block.
