@@ -30,7 +30,7 @@ export type ReceiverBinding =
   | { kind: "own-type"; memberScope: ReceiverMemberScope }
   | { kind: "supertype"; memberScope: ReceiverMemberScope }
   | { kind: "module-import"; receiver: SyntaxNodeLike }
-  | { kind: "unknown"; receiver: SyntaxNodeLike }
+  | { kind: "unknown"; receiver: SyntaxNodeLike; shadowedTypeEvidence?: true }
   | { kind: "declared-return"; result: CallResultEvidence; memberScope: ReceiverMemberScope }
   | {
       kind: "named-type";

@@ -1,0 +1,1 @@
+C++ inline aggregates, Go inline interfaces, and PHP anonymous class initializers supply their proven bodies.

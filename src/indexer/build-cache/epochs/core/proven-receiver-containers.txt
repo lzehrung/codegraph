@@ -1,0 +1,1 @@
+Only definitions that prove a member container may supply members to receiver lookup.

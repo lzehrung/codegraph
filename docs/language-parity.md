@@ -60,6 +60,11 @@ See the generated [fixture test matrix](./benchmarks/fixture-snapshot.md) for pe
 - For exported JavaScript-family definitions, files containing `import`, `require`, or `export` tokens are also candidates because an unparsed import or re-export may use another name. Tree-based go-to-definition still throws for other native parse failures and files over the native byte limit.
 - After a stat change, a query checks the source once: unchanged content retains the recorded failure, while changed content requires a rebuild. Rebuilding after a size or mtime change recomputes the failure; use `--cache-strict` to detect same-size edits whose mtime was restored. The limits are unchanged.
 
+### Member receivers
+
+- An untyped value does not contribute members from its own declaration or initializer. A written inline member body is different: C++ inline aggregate declarations, Go inline interfaces, PHP anonymous classes, Zig container constants, and Kotlin enum entries with bodies can name the members they declare.
+- A receiver cannot borrow a type from a shadowed outer declaration when `goToDefinition`, `findReferences`, or `buildSymbolGraphDetailed` can identify the closer binding. If that binding has no proven type, member lookups remain unresolved and affected references may be partial. This check does not infer a new type from reassignment or model binding forms the scope index does not recognize.
+
 ### Receivers from written return types
 
 - Go, TypeScript, and TSX: `goToDefinition`, `findReferences`, and `buildSymbolGraphDetailed` can use a callee's written return type to find a member call on a local. The callee must resolve at its call site. The return type must name one type in the callee's own scope, and an interface only supplies members declared by that interface or its bases.
@@ -576,6 +581,7 @@ See the generated [fixture test matrix](./benchmarks/fixture-snapshot.md) for pe
 ## Ruby
 
 - `Constant = Struct.new(...)` is a class-kind symbol; runtime-computed class factories are not recognized.
+- A constant assigned `Class.new do ... end` does not prove an owner for methods defined by the block. A call through that constant remains unresolved, with partial references and an unsafe rename for a method it may reach.
 - A nested `class Inner::Tool` in `module Outer` exports as `Outer::Inner::Tool` when the enclosing module declares `Inner`, else `Inner::Tool`; never a bare name.
 - `require_relative "foo"` resolves from the requiring file's directory, never a root file; `require "foo"` binds a same-named project file before an npm workspace package.
 - `load` and `autoload` are file dependencies like `require`.
