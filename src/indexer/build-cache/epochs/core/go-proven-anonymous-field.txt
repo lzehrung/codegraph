@@ -1,0 +1,1 @@
+Resolve a Go selector against the scope fields of its exact proven anonymous struct body.

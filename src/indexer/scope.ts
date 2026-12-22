@@ -690,7 +690,11 @@ export function buildScopeIndexFromSource(
     return !row.typeParameterListField || !!typeParameterList(declaration);
   };
 
+  /** A name the language never binds (the Go blank identifier) opens no declaration, whatever form spells it. */
+  const bindsName = (name: SyntaxNodeLike): boolean => !row.acceptLocalCapture || row.acceptLocalCapture(name);
+
   const declareTypeParameter = (name: SyntaxNodeLike): void => {
+    if (!bindsName(name)) return;
     addDecl(name, "type");
     preRegisteredNameSpans.add(nameSpanKey(name));
   };
@@ -1302,7 +1306,7 @@ export function buildScopeIndexFromSource(
     // self-only visibility, which the language's `scopeDeclarationNames` hook handles instead.
     if (row.functionNameTypes?.has(nodeType)) {
       const name = declaredNameNode(node, row);
-      if (name && (support.membersAreImplicitlyInScope || !isMemberFunction(node, name))) {
+      if (name && bindsName(name) && (support.membersAreImplicitlyInScope || !isMemberFunction(node, name))) {
         // The declarator chain that carries a C-family function name also carries its parameter
         // list, so the child walk must still descend into it. Remember the exact name node instead
         // and skip only that node below, which keeps one binding per function without hiding
@@ -1348,7 +1352,7 @@ export function buildScopeIndexFromSource(
     }
     if (row.typeNameTypes?.has(nodeType)) {
       const name = node.childForFieldName("name");
-      if (name) addDecl(name, "type");
+      if (name && bindsName(name)) addDecl(name, "type");
     }
     if (row.enumMemberTypes?.has(nodeType)) {
       const name = node.childForFieldName("name");
@@ -1524,7 +1528,7 @@ export function buildScopeIndexFromSource(
       const kind: BindingKind = templateValueParameter ? "param" : "type";
       for (const name of declaredNameNodes(node)) {
         // A scope that declares its parameters as it opens has already registered this name.
-        if (preRegisteredNameSpans.has(nameSpanKey(name))) continue;
+        if (preRegisteredNameSpans.has(nameSpanKey(name)) || !bindsName(name)) continue;
         addDecl(name, kind);
         preRegisteredNameSpans.add(nameSpanKey(name));
       }

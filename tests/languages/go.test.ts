@@ -40,6 +40,7 @@ import {
   GO_INTERFACE_METHOD_SOURCES,
   expectGoInterfaceMethodRenameAndGraph,
 } from "../helpers/go-interface-method-fixture.js";
+import { GO_RECEIVER_OWNER_SOURCES, expectGoReceiverOwnerGraph } from "../helpers/go-receiver-owner-fixture.js";
 
 const definition: LanguageTestDefinition = {
   id: "go",
@@ -377,6 +378,94 @@ describe("Go build-tagged callables", () => {
   it("renames both declarations and reports their callers without decoy edges", async () => {
     await withBatch3Fixture("cg-go-callable-consumers-", GO_BUILD_TAG_CALLABLE_SOURCES, (fixture) =>
       eachIndexMode(fixture, (index) => expectGoBuildTagCallableRenameAndCallers(fixture, index)),
+    );
+  });
+});
+
+describe("Go receiver owners", () => {
+  it("records calls to proven method owners, not types spelled like an unproven local", async () => {
+    await withBatch3Fixture("cg-go-receiver-graph-", GO_RECEIVER_OWNER_SOURCES, (fixture) =>
+      eachIndexMode(fixture, (index) => expectGoReceiverOwnerGraph(fixture, index)),
+    );
+  });
+
+  it("does not give an unresolved Go field selector to the local it initializes", async () => {
+    const sources = {
+      "types.go": [
+        "package p",
+        'import "sync"',
+        "type application struct{}",
+        "type cli struct{}",
+        "type cmdFile struct {",
+        "    diagnosticsMu sync.Mutex",
+        "    diagnostics []int",
+        "}",
+        "func (*application) connect() (*cli, int, error) { return &cli{}, 0, nil }",
+        "func (*cli) openFile() (*cmdFile, error) { return &cmdFile{}, nil }",
+        "",
+      ].join("\n"),
+      "use.go": [
+        "package p",
+        'import "slices"',
+        "type codeaction struct{ app *application }",
+        "",
+        "func (c *codeaction) run() []int {",
+        "    cli, _, err := c.app.connect()",
+        "    if err != nil { return nil }",
+        "    file, err := cli.openFile()",
+        "    if err != nil { return nil }",
+        "    file.diagnosticsMu.Lock()",
+        "    diagnostics := slices.Clone(file.diagnostics)",
+        "    file.diagnosticsMu.Unlock()",
+        "    return diagnostics",
+        "}",
+        "func proven(file *cmdFile) []int {",
+        "    file.diagnosticsMu.Lock()",
+        "    diagnostics := file.diagnostics",
+        "    file.diagnosticsMu.Unlock()",
+        "    return diagnostics",
+        "}",
+        "",
+      ].join("\n"),
+    };
+    const unproven = [
+      { file: "use.go", line: 10, token: "diagnosticsMu" },
+      { file: "use.go", line: 11, token: "diagnostics", occurrence: 2 },
+      { file: "use.go", line: 12, token: "diagnosticsMu" },
+    ];
+    await withBatch3Fixture("cg-go-field-selectors-", sources, (fixture) =>
+      eachIndexMode(fixture, async (index) => {
+        const { root } = fixture;
+        const { gotos, references, renames } = await probeAnswers(root, await snapshotOf(root, index), {
+          uses: [
+            ...unproven,
+            { file: "use.go", line: 13, token: "diagnostics" },
+            { file: "use.go", line: 16, token: "diagnosticsMu" },
+            { file: "use.go", line: 17, token: "diagnostics", occurrence: 2 },
+          ],
+          declarations: [
+            { file: "types.go", line: 6, token: "diagnosticsMu" },
+            { file: "types.go", line: 7, token: "diagnostics" },
+            { file: "use.go", line: 11, token: "diagnostics" },
+          ],
+          rename: true,
+        });
+        expect(gotos).toEqual(["not_found", "not_found", "not_found", "use.go:11:5", "types.go:6:5", "types.go:7:5"]);
+        for (const use of unproven) {
+          const request = await requestAt(root, use);
+          expect(await findReferences(index, request)).toMatchObject({ status: "not_found" });
+        }
+        expect(references).toEqual([
+          { coverage: "partial", sites: ["types.go:6:5", "use.go:16:10", "use.go:18:10"] },
+          { coverage: "partial", sites: ["types.go:7:5", "use.go:17:25"] },
+          { coverage: "complete", sites: ["use.go:11:5", "use.go:13:12"] },
+        ]);
+        expect(renames).toEqual([
+          { safe: false, sites: ["types.go:6:5", "use.go:16:10", "use.go:18:10"] },
+          { safe: false, sites: ["types.go:7:5", "use.go:17:25"] },
+          { safe: true, sites: ["use.go:11:5", "use.go:13:12"] },
+        ]);
+      }),
     );
   });
 });

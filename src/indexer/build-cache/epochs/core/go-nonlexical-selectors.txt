@@ -1,0 +1,1 @@
+Exclude Go selector suffixes from lexical lookup and occurrences.

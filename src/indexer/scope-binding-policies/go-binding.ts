@@ -2,6 +2,19 @@ import type { SyntaxNodeLike } from "../../languages/types.js";
 import type { Binding } from "../scope-types.js";
 import type { ImportBinding } from "../types.js";
 
+/** The reason a use of the Go blank identifier names nothing. */
+export const GO_BLANK_IDENTIFIER_REASON = "The Go blank identifier declares and names nothing";
+
+/**
+ * The blank identifier `_` binds nothing wherever it is written: a declaration, a parameter, a field, an assignment
+ * target, or a range variable. It is never a binding, a reference, or a rename target, and no other `_` can answer for it.
+ */
+export function goBlankIdentifier(node: SyntaxNodeLike): boolean {
+  if (node.endIndex - node.startIndex !== 1) return false;
+  if (node.type !== "identifier" && node.type !== "field_identifier" && node.type !== "type_identifier") return false;
+  return node.text === "_";
+}
+
 /** A Go package qualifier has a dedicated type token or occupies the receiver slot of a selector. */
 export function goQualifierSyntax(node: SyntaxNodeLike): boolean {
   if (node.type === "identifier") return node.parent?.type === "selector_expression";

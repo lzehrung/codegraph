@@ -1,0 +1,1 @@
+Go locals, exports, scope bindings, and detailed graph nodes no longer include the blank identifier.

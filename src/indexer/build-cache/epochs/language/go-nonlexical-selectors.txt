@@ -1,0 +1,1 @@
+Keep Go selector suffixes on the proven member or package lookup path.

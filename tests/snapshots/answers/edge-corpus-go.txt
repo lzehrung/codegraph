@@ -34,7 +34,7 @@ goto function-types/map.go:19:42 "int" -> not_found "No matching local or import
 goto function-types/map.go:19:6 "inspect" -> ok function-types/map.go:19:6-19:13 function "inspect" prov={"backend":"native","confidence":"high","resolution":"exact"}
 goto function-types/map.go:1:9 "persistent" -> not_found "No matching local or imported definition"
 goto function-types/map.go:20:11 "key" -> ok function-types/map.go:6:2-6:5 variable "key" via={"exportedName":"key"} prov={"backend":"native","confidence":"medium","resolution":"member-access"}
-goto function-types/map.go:20:2 "_" -> not_found "No matching local or imported definition"
+goto function-types/map.go:20:2 "_" -> not_found "The Go blank identifier declares and names nothing"
 goto function-types/map.go:20:6 "node" -> ok function-types/map.go:19:14-19:18 variable "node" prov={"backend":"native","confidence":"high","resolution":"exact"}
 goto function-types/map.go:21:13 "values" -> ok function-types/map.go:19:28-19:34 variable "values" prov={"backend":"native","confidence":"high","resolution":"exact"}
 goto function-types/map.go:21:9 "len" -> not_found "No matching local or imported definition"
@@ -47,13 +47,13 @@ goto function-types/map.go:7:8 "any" -> not_found "No matching local or imported
 goto function-types/map.go:8:2 "len" -> ok function-types/map.go:8:2-8:5 variable "len" prov={"backend":"native","confidence":"high","resolution":"exact"}
 goto function-types/map.go:8:8 "int" -> not_found "No matching local or imported definition"
 goto resolution/app/alias.go:10:12 "whisper" -> not_found "No matching receiver member definition"
-goto resolution/app/alias.go:10:2 "_" -> not_found "No matching local or imported definition"
+goto resolution/app/alias.go:10:2 "_" -> not_found "The Go blank identifier declares and names nothing"
 goto resolution/app/alias.go:10:6 "value" -> ok resolution/app/alias.go:6:2-6:7 variable "value" prov={"backend":"native","confidence":"high","resolution":"exact"}
-goto resolution/app/alias.go:11:12 "secret" -> not_found "No matching local or imported definition"
-goto resolution/app/alias.go:11:2 "_" -> not_found "No matching local or imported definition"
+goto resolution/app/alias.go:11:12 "secret" -> not_found "A selector or argument label does not name a lexical value"
+goto resolution/app/alias.go:11:2 "_" -> not_found "The Go blank identifier declares and names nothing"
 goto resolution/app/alias.go:11:6 "value" -> ok resolution/app/alias.go:6:2-6:7 variable "value" prov={"backend":"native","confidence":"high","resolution":"exact"}
 goto resolution/app/alias.go:12:10 "hidden" -> not_found "No matching receiver member definition"
-goto resolution/app/alias.go:12:2 "_" -> not_found "No matching local or imported definition"
+goto resolution/app/alias.go:12:2 "_" -> not_found "The Go blank identifier declares and names nothing"
 goto resolution/app/alias.go:12:6 "kit" -> not_found "No matching local or imported definition"
 goto resolution/app/alias.go:13:17 "len" -> not_found "No matching local or imported definition"
 goto resolution/app/alias.go:13:21 "value" -> ok resolution/app/alias.go:6:2-6:7 variable "value" prov={"backend":"native","confidence":"high","resolution":"exact"}
@@ -173,11 +173,11 @@ goto resolution/widget/methods.go:33:2 "total" -> ok resolution/widget/methods.g
 goto resolution/widget/methods.go:34:11 "len" -> not_found "No matching local or imported definition"
 goto resolution/widget/methods.go:34:15 "outer" -> ok resolution/widget/methods.go:31:2-31:7 variable "outer" prov={"backend":"native","confidence":"high","resolution":"exact"}
 goto resolution/widget/methods.go:34:2 "total" -> ok resolution/widget/methods.go:32:2-32:7 variable "total" prov={"backend":"native","confidence":"high","resolution":"exact"}
-goto resolution/widget/methods.go:34:21 "Name" -> not_found "No matching local or imported definition"
+goto resolution/widget/methods.go:34:21 "Name" -> ok resolution/widget/types.go:11:2-11:6 variable "Name" via={"exportedName":"Name"} prov={"backend":"native","confidence":"medium","resolution":"member-access"}
 goto resolution/widget/methods.go:35:11 "len" -> not_found "No matching local or imported definition"
 goto resolution/widget/methods.go:35:15 "outer" -> ok resolution/widget/methods.go:31:2-31:7 variable "outer" prov={"backend":"native","confidence":"high","resolution":"exact"}
 goto resolution/widget/methods.go:35:2 "total" -> ok resolution/widget/methods.go:32:2-32:7 variable "total" prov={"backend":"native","confidence":"high","resolution":"exact"}
-goto resolution/widget/methods.go:35:21 "Name" -> not_found "No matching local or imported definition"
+goto resolution/widget/methods.go:35:21 "Name" -> ok resolution/widget/types.go:11:2-11:6 variable "Name" via={"exportedName":"Name"} prov={"backend":"native","confidence":"medium","resolution":"member-access"}
 goto resolution/widget/methods.go:36:11 "len" -> not_found "No matching local or imported definition"
 goto resolution/widget/methods.go:36:15 "outer" -> ok resolution/widget/methods.go:31:2-31:7 variable "outer" prov={"backend":"native","confidence":"high","resolution":"exact"}
 goto resolution/widget/methods.go:36:2 "total" -> ok resolution/widget/methods.go:32:2-32:7 variable "total" prov={"backend":"native","confidence":"high","resolution":"exact"}
@@ -349,7 +349,9 @@ ref resolution/widget/types.go:10:6-10:11 type "Inner" -> resolution/widget/type
 ref resolution/widget/types.go:10:6-10:11 type "Inner" -> resolution/widget/types.go:16:2-16:7 order=4
 ref resolution/widget/types.go:11:2-11:6 variable "Name" -> resolution/widget/methods.go:15:11-15:15 order=0 prov={"backend":"native","confidence":"medium","resolution":"member-access"}
 ref resolution/widget/types.go:11:2-11:6 variable "Name" -> resolution/widget/methods.go:31:30-31:34 order=1 prov={"backend":"native","confidence":"high","resolution":"member-access"}
-ref resolution/widget/types.go:11:2-11:6 variable "Name" -> resolution/widget/types.go:11:2-11:6 order=2
+ref resolution/widget/types.go:11:2-11:6 variable "Name" -> resolution/widget/methods.go:34:21-34:25 order=2 prov={"backend":"native","confidence":"medium","resolution":"member-access"}
+ref resolution/widget/types.go:11:2-11:6 variable "Name" -> resolution/widget/methods.go:35:21-35:25 order=3 prov={"backend":"native","confidence":"medium","resolution":"member-access"}
+ref resolution/widget/types.go:11:2-11:6 variable "Name" -> resolution/widget/types.go:11:2-11:6 order=4
 ref resolution/widget/types.go:15:6-15:11 type "Outer" -> resolution/widget/methods.go:31:11-31:16 order=0 prov={"backend":"native","confidence":"high","resolution":"exact"}
 ref resolution/widget/types.go:15:6-15:11 type "Outer" -> resolution/widget/types.go:15:6-15:11 order=1
 ref resolution/widget/types.go:17:2-17:7 variable "extra" -> resolution/widget/types.go:17:2-17:7 order=0
@@ -429,7 +431,7 @@ refs resolution/widget/promoted_literal.go:5:6-5:17 type "RemoteFlags" -> ok res
 refs resolution/widget/promoted_literal.go:6:2-6:21 variable "RemoteListenTimeout" -> ok resolution/widget/promoted_literal.go:6:2-6:21 variable "RemoteListenTimeout" coverage=partial scope=indexed_candidates reasons=["strategy_unavailable"] affected=["resolution/widget/promoted_literal.go"] count=1 prov={"backend":"native","confidence":"high","resolution":"exact"}
 refs resolution/widget/promoted_literal.go:9:6-9:17 type "application" -> ok resolution/widget/promoted_literal.go:9:6-9:17 type "application" coverage=complete scope=indexed_candidates reasons=[] affected=[] count=3 prov={"backend":"native","confidence":"high","resolution":"exact"}
 refs resolution/widget/types.go:10:6-10:11 type "Inner" -> ok resolution/widget/types.go:10:6-10:11 type "Inner" coverage=complete scope=indexed_candidates reasons=[] affected=[] count=5 prov={"backend":"native","confidence":"high","resolution":"exact"}
-refs resolution/widget/types.go:11:2-11:6 variable "Name" -> ok resolution/widget/types.go:11:2-11:6 variable "Name" coverage=partial scope=indexed_candidates reasons=["strategy_unavailable"] affected=["resolution/widget/methods.go"] count=3 prov={"backend":"native","confidence":"high","resolution":"exact"}
+refs resolution/widget/types.go:11:2-11:6 variable "Name" -> ok resolution/widget/types.go:11:2-11:6 variable "Name" coverage=complete scope=indexed_candidates reasons=[] affected=[] count=5 prov={"backend":"native","confidence":"high","resolution":"exact"}
 refs resolution/widget/types.go:15:6-15:11 type "Outer" -> ok resolution/widget/types.go:15:6-15:11 type "Outer" coverage=complete scope=indexed_candidates reasons=[] affected=[] count=2 prov={"backend":"native","confidence":"high","resolution":"exact"}
 refs resolution/widget/types.go:17:2-17:7 variable "extra" -> ok resolution/widget/types.go:17:2-17:7 variable "extra" coverage=complete scope=indexed_candidates reasons=[] affected=[] count=1 prov={"backend":"native","confidence":"high","resolution":"exact"}
 refs resolution/widget/types.go:21:6-21:12 type "Runner" -> ok resolution/widget/types.go:21:6-21:12 type "Runner" coverage=complete scope=indexed_candidates reasons=[] affected=[] count=2 prov={"backend":"native","confidence":"high","resolution":"exact"}

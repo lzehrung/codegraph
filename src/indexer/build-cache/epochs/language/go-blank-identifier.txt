@@ -1,0 +1,1 @@
+Go declares no local, export, or scope binding for the blank identifier, and its uses resolve to nothing.

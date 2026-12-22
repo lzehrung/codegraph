@@ -1,0 +1,1 @@
+Select anonymous Go fields only from the exact receiver body proven by syntax and scope.

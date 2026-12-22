@@ -207,7 +207,7 @@ fix order.
 
 ### Go (2)
 
-- [ ] Promoted fields of embedded structs (`embedded_promoted_field`:
+- [x] Promoted fields of embedded structs (`embedded_promoted_field`:
       `resolution/widget/methods.go:34`; `embedded_promoted_field_goto`: `:35`)
 
 ### Svelte (2)

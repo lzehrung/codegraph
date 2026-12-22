@@ -60,6 +60,7 @@ import { goReceiverNameNodes, isRecoveredTypeParameterName, pythonTypeParameterI
 import { isCppTemplateArgumentName } from "./scope-binding-policies/cpp-binding.js";
 import { csharpQualifiedScopeBinding, wrongCsharpTypeArity } from "./scope-binding-policies/csharp-binding.js";
 import {
+  goBlankIdentifier,
   goFieldBindingHiddenAt,
   goPotentialLiteralFieldKey,
   goParameterBindingVisibleAt,
@@ -829,6 +830,7 @@ export const SCOPE_NODE_ROWS: Record<string, ScopeNodeRow> = {
     ]),
   },
   go: {
+    acceptLocalCapture: (name) => !goBlankIdentifier(name),
     parameterParents: new Set(["parameter_declaration"]),
     conditionalBindingParents: new Set([
       "parameter_declaration",
@@ -852,13 +854,12 @@ export const SCOPE_NODE_ROWS: Record<string, ScopeNodeRow> = {
     variableDeclaratorTypes: new Set(["var_spec", "const_spec"]),
     variableDeclaratorNames: (node) =>
       node.type === "var_spec"
-        ? node.namedChildren.filter(
-            (name) => name.type === "identifier" && name.text !== "_" && fieldIncludesNode(node, "name", name),
-          )
+        ? node.namedChildren.filter((name) => name.type === "identifier" && fieldIncludesNode(node, "name", name))
         : undefined,
     shortVariableDeclarationTypes: new Set(["short_var_declaration"]),
     destructuringTypeFieldTypes: new Set(["parameter_declaration", "variadic_parameter_declaration"]),
     memberFunctionTypes: new Set(["method_declaration", "method_elem"]),
+    memberSelectorFields: { selector_expression: "field" },
     // A bare result is a direct type_identifier child of the function, so it must still be walked.
     childSkipNameTypes: new Set(["identifier"]),
     referenceNeedsVerification: (node, _errors, imports, normalizeIdentifier) =>

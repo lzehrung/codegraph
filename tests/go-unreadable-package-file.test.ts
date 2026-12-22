@@ -161,8 +161,6 @@ describe("Go direct members are never locals of a method body", () => {
 describe("Go promoted field beside an unreadable method of the outer type", () => {
   const sources = {
     [MODULE]: "module example.com/fields\n\ngo 1.22\n",
-    // Go reads a promoted field of a type declared in another file only through the declaring file, so the receiver
-    // and its uses share one file.
     "p/types.go": [
       "package p",
       "type Inner struct {",

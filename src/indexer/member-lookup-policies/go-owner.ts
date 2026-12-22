@@ -22,12 +22,16 @@ import { tryEnsureParsedContextForIndex } from "../parsed-cache.js";
 import { candidateFilesImportingTarget } from "../reference-candidates.js";
 import { definitionIdentityKey } from "../reference-context.js";
 import { referenceModuleTable } from "../reference-query-index.js";
-import { goDeclaresStructField, goElidedLiteralContainer } from "../scope-binding-policies/go-binding.js";
+import {
+  goAnonymousStructFieldOwner,
+  goDeclaresStructField,
+  goElidedLiteralContainer,
+} from "../scope-binding-policies/go-binding.js";
 import { findClosestScopeBinding } from "../scope-lookup.js";
 import { RECEIVER_HIERARCHY_DEPTH } from "../shared.js";
 import { declaredNameNodes } from "../type-parameters.js";
 import { SymbolKind, type GoToResult, type ModuleIndex, type ProjectIndex, type SymbolDef } from "../types.js";
-import type { MemberLookupDeps, MemberLookupPolicy, OwnerHooks } from "./types.js";
+import type { AccessTraversalRules, MemberLookupDeps, MemberLookupPolicy, OwnerHooks } from "./types.js";
 
 const IMPLICIT_SATISFACTION = {
   definitions: [],
@@ -144,6 +148,40 @@ const GO_FIELD_REFERENCES = {
 
 export const goFieldReferenceSyntax: NonNullable<MemberLookupPolicy["syntaxOnlyReceiverReferences"]> = (name) =>
   goDeclaresStructField(name) ? GO_FIELD_REFERENCES : undefined;
+
+/** Reuse the exact receiver body and the anonymous field declarations already in scope. */
+export const selectGoAnonymousBodyMember: NonNullable<AccessTraversalRules["anonymousBodyMember"]> = (
+  type,
+  receiver,
+  member,
+  file,
+  sup,
+  scopeIndex,
+) => {
+  if (type.type !== "struct_type") return;
+  const scope = scopeIndex();
+  const directLiteral = type.startIndex >= receiver.startIndex && type.endIndex <= receiver.endIndex;
+  if (!directLiteral) {
+    if (receiver.type !== "identifier") return;
+    // The type evidence must belong to the receiver's own declaration, not a shadowed value of the same name.
+    const binding = findClosestScopeBinding(scope, receiver.text, receiver, sup);
+    const parent = binding?.node?.parent;
+    const declaration = parent?.type === "expression_list" ? parent.parent : parent;
+    if (!declaration || declaration.endIndex > receiver.startIndex) return;
+    if (type.startIndex < declaration.startIndex || type.endIndex > declaration.endIndex) return;
+  }
+  const candidates = scope.bindings.get(sup.normalizeIdentifier(member));
+  if (!candidates) return;
+  let selected: SymbolDef | undefined;
+  for (const { node, name, def } of candidates) {
+    if (!node || !def) continue;
+    const body = goAnonymousStructFieldOwner(node);
+    if (body?.startIndex !== type.startIndex || body.endIndex !== type.endIndex) continue;
+    if (selected) return;
+    selected = { file, localName: name, kind: SymbolKind.Variable, range: def };
+  }
+  return selected;
+};
 
 function goPackageTypeSpec(name: SyntaxNodeLike): SyntaxNodeLike | null {
   if (name.type !== "type_identifier") return null;
@@ -663,7 +701,7 @@ function goFileMembers(locals: readonly SymbolDef[], normalize: LanguageSupport[
   facts = { methods: new Map(), direct: [] };
   for (const def of locals) {
     if (def.callable?.kind === "instance-method") addGoMember(facts.methods, normalize(def.callable.owner), def);
-    else if (def.isMember) facts.direct.push(def);
+    else if (def.isMember || (def.kind === SymbolKind.Variable && !def.functionScoped)) facts.direct.push(def);
   }
   goFileMembersByLocals.set(locals, facts);
   return facts;
@@ -738,9 +776,9 @@ async function readGoReceiverMemberTable(
   receiverContext: ParsedFileContext,
   deps: MemberLookupDeps,
 ): Promise<GoReceiverMemberTable | null> {
-  // A function-local type cannot declare package methods, and a package type with its name is not its owner.
+  // An unproven receiver may resolve to its value binding. Only a package-level type can own package methods.
   const spec = goTypeDeclarationNode(receiverDef, receiverContext);
-  if (spec && spec.parent?.parent?.type !== "source_file") return null;
+  if (spec?.parent?.parent?.type !== "source_file") return null;
   const normalizeIdentifier = receiverContext.sup.normalizeIdentifier;
   const peers = getCompilationUnitPeers(index, receiverDef.file);
   const files = await Promise.all([...peers.files].map((file) => goPackageFile(index, file)));
@@ -767,7 +805,13 @@ async function readGoReceiverMemberTable(
         }
         const spec = goTypeSpecNamed(context.tree.rootNode, typeName, context.source, normalize);
         if (!spec) continue;
+        const body = spec.childForFieldName("type");
         for (const member of deps.findDirectLocalsWithinNode(fileMembers.direct, undefined, spec, context, normalize)) {
+          // Go's indexed fields are variables without isMember. Do not admit a field of a nested struct.
+          if (!member.isMember) {
+            const name = deps.nameNodeForDef(context, member);
+            if (!name || !goDeclaresStructField(name) || name.parent?.parent?.parent?.id !== body?.id) continue;
+          }
           addGoMember(matches, normalize(member.localName), member);
         }
         for (const base of goEmbeddedMethodOwnerNames(spec, context)) {
