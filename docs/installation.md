@@ -1,6 +1,8 @@
 # Installation
 
-Install `@lzehrung/codegraph` for the CLI, MCP server, viewer, and agent-client setup. For library-only TypeScript use, install [`@lzehrung/codegraph-core`](./library-api.md).
+Codegraph maps a repository so you and your coding agents can ask where a name is defined, what uses it, and what a change breaks. Install `@lzehrung/codegraph` for the CLI, MCP server, viewer, and agent-client setup. For library-only TypeScript use, install [`@lzehrung/codegraph-core`](./library-api.md).
+
+Pick one way to install: npm if you have Node.js, the standalone archive if you do not, or a source checkout to work on Codegraph itself. Then run the [first commands](#first-commands-after-install) to check the install and make a first query.
 
 ## Requirements
 
@@ -82,6 +84,50 @@ node ./node_modules/@napi-rs/cli/dist/cli.js build --platform --release \
   --cwd packages/codegraph-native --output-dir ./artifacts --no-js --dts index.d.ts \
   --target x86_64-unknown-linux-musl -x
 ```
+
+## First commands after install
+
+Run these commands to check the install and make a first query. None of them edits your source files or your client settings, and `orient` saves a cache in `.codegraph/` of the project.
+
+1. `codegraph` prints quick task help without reading config or building an index. The task list below is what success looks like.
+
+<!-- example:install-help:start -->
+
+```console
+$ codegraph
+codegraph - Ask structural questions about a repository
+
+Start here:
+  Configure every supported agent  codegraph install --all --dry-run
+  Map a repository                 codegraph orient --root . --budget small
+  Find a symbol or file            codegraph search "SessionManager" --json
+  Review local changes             codegraph review
+  Check runtime health             codegraph doctor
+
+Run codegraph --help for all commands.
+```
+
+<!-- example:install-help:end -->
+
+2. `codegraph doctor` checks the runtime. Success is `Available: yes` under `Native:`, as in the [`doctor` output](./cli.md#doctor).
+3. `codegraph orient --root . --budget small` maps the project you are in, and builds its cache on the first run. Success is a `Start here` list of central files, as in the [`orient` output](./cli.md#orient).
+4. `codegraph install --all --dry-run` previews what setup would write for each agent client. For every target it lists a skill file, an install marker, and a settings file; this excerpt shows one target:
+
+<!-- example:install-preview:start -->
+
+```console
+$ codegraph install --all --dry-run
+Previewed 8 target(s).
+...
+claude: create <tmp>/.claude/skills/codegraph/SKILL.md
+claude: create <tmp>/.claude/skills/codegraph/CODEGRAPH_INSTALLED
+claude: create <tmp>/.claude/mcp.json
+...
+```
+
+<!-- example:install-preview:end -->
+
+If a command is not found, add the launcher directory to `PATH` (see the standalone install). If `doctor` reports that the native addon cannot load, see [Requirements](#requirements).
 
 ## Configure agent clients
 

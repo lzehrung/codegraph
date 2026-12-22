@@ -1,8 +1,234 @@
 # Review workflows
 
-Maintainer reference for the Open Dynamic Workflows (ODW) that implement and review Codegraph changes: `codegraph-fix` and `codegraph-pre-merge` (`.odw/workflows/`). For the order of checks on a change, see [Verification order](../CONTRIBUTING.md#verification-order).
+Codegraph answers questions like "Where is this defined?" A wrong answer can look just like a right one. A change can break answers in a language you did not edit, make a saved index disagree with a fresh one, or slow every update.
+
+A review compares the current build (`base`) with the changed build (`head`) on the same corpus, a set of source files used for the checks. A snapshot records a build's answers or graph links. The ledger reports what each build returns when the review repeats a changed query, and explains how it classified the difference.
+
+Prepare validates the inputs and gathers evidence without an agent. A lane is one part of the review. The regression lane checks answers and graph links, the test-gaps lane looks for missing tests, the cache lane checks saved indexes, and the performance lane checks for extra work and slowdowns.
+
+Open Dynamic Workflows (ODW) runs both workflows. Use `codegraph-fix` to reproduce a problem, make the change, and start a review. Use the read-only `codegraph-pre-merge` to review an existing branch. Fix confirmed findings and recheck them before `npm run merge:pr`; see [Verification order](../CONTRIBUTING.md#verification-order).
+
+```mermaid
+flowchart TD
+  Start["Change request"] --> Worker["Worker implements on a branch"]
+  Start --> Fix["codegraph-fix reproduces and implements"]
+  Worker --> Review["codegraph-pre-merge"]
+  Fix --> Review
+  Review --> Prepare["Deterministic Prepare: validate inputs and collect evidence"]
+  Prepare --> Lanes["Run applicable lanes and Verify"]
+  Lanes -->|Confirmed findings| Round["Fix round: rerun failing cases and ledger"]
+  Lanes -->|Incomplete| Focused["codegraph-pre-merge with fixes mode"]
+  Round -->|Other answer changes, new mechanism, cache or memo, or semantic conflict fix| Focused
+  Focused --> Prepare
+  Round -->|Rechecks pass; no new review required| Merge["npm run merge:pr"]
+  Lanes -->|Clean| Merge
+```
+
+## Worked example
+
+Follow a change that makes a Python call point to the wrong definition. This example uses real Codegraph answers from a small fixture and simulates a broken head build. The workflow test adapter supplies findings without live agents or the fixed corpus revisions a real review uses.
+
+### Write the review args file
+
+Save the inputs as `review-args.json`. Replace the `/example` paths with absolute paths for your checkouts, corpora, and scratch directory. The test harness ran Prepare on these inputs.
+
+```sh
+odw run codegraph-pre-merge --wait --source <worktree> --args @review-args.json --adapter omp --config <tools-config.json>
+```
+
+<!-- example:review-args:start -->
+
+```json
+{
+  "base": "origin/main",
+  "head": "HEAD",
+  "baseline": "/example/base",
+  "goals": "1. Resolve the call inside invoke to its run parameter, not the module function.\n2. Include the call in references to the parameter, not the module function.\n3. Check reference coverage for both definitions.",
+  "mode": "change",
+  "corpora": ["/example/extra"],
+  "pinnedCorpusDir": "/example/corpora",
+  "scratch": "/example/scratch"
+}
+```
+
+<!-- example:review-args:end -->
+
+### Check how the review reads goals
+
+Write one numbered check per line. The workflow gives each check an ID, which the lanes use to report their work. It also accepts `(1)` and `1)`.
+
+<!-- example:review-goals:start -->
+
+```json
+[
+  {
+    "id": "goal-1",
+    "text": "1. Resolve the call inside invoke to its run parameter, not the module function."
+  },
+  {
+    "id": "goal-2",
+    "text": "2. Include the call in references to the parameter, not the module function."
+  },
+  {
+    "id": "goal-3",
+    "text": "3. Check reference coverage for both definitions."
+  }
+]
+```
+
+<!-- example:review-goals:end -->
+
+### Compare snapshot records and replay a changed answer
+
+In this copy of `api.py`, `invoke` takes a parameter named `run`. The function at the top of the file has the same name, but the call inside `invoke` uses the parameter. The `@def` comment marks a test expectation.
+
+<!-- example:review-fixture:start -->
+
+```python
+# @def importedRun=run
+def run():
+    return 1
+
+
+def invoke(run):
+    return run()
+```
+
+<!-- example:review-fixture:end -->
+
+Prepare creates a run directory under the scratch path. The workflow writes evidence in the run directory's `deterministic/` subdirectory. For this example, the base snapshot has the built Codegraph answer for the call, and the simulated head snapshot points to the function at the top of the file instead. The workflow compares these two records in `fixture-answers.diff`.
+
+<!-- example:review-snapshot-diff:start -->
+
+```diff
+### python.txt: +1 -1
++ goto api.py:7:12 "run" -> ok api.py:2:5-2:8 function "run"
+- goto api.py:7:12 "run" -> ok api.py:6:12-6:15 variable "run"
+```
+
+<!-- example:review-snapshot-diff:end -->
+
+`npm run answers:ledger` repeats changed queries on both builds to see which answer is correct. Here the classifier uses a Python oracle, a check of what the syntax proves, to compare the observed base answer with the simulated head answer. The call uses the parameter, so a head answer that points to the function at the top of the file is a `regression`.
+
+<!-- example:review-ledger:start -->
+
+```json
+{
+  "target": "api.py:7:12",
+  "baseGoto": "api.py:6:12",
+  "simulatedHeadGoto": "api.py:2:5",
+  "oracle": {
+    "base": "right",
+    "head": "wrong"
+  },
+  "classification": {
+    "class": "regression",
+    "rule": "python-use-retargets-to-wrong-binding"
+  }
+}
+```
+
+<!-- example:review-ledger:end -->
+
+An `unclear` row means the evidence does not settle which answer is right; check the source and repeat the query. In a real review, use the same fixture bytes for both snapshots and both replays, and use the respective base and head builds. See the [answer ledger](benchmarks/answer-ledger.md) for the command and classification rules.
+
+### Read the result and decide what to do
+
+The simulated review confirms the wrong target as one P0 blocker. `answerChanges` counts records: one correct answer was removed and one wrong answer was added, but both describe the same bug. The test adapter also reports extra directory reads when no file changed. A fingerprint identifies the exact extra work the review reproduced.
+
+<!-- example:review-result:start -->
+
+```json
+{
+  "clean": false,
+  "blockers": [
+    {
+      "severity": "P0",
+      "title": "The call inside invoke resolves to the module function",
+      "location": "api.py:7:12"
+    }
+  ],
+  "answerChanges": {
+    "added": 1,
+    "removed": 1,
+    "byClass": {
+      "fix": 0,
+      "regression": 2,
+      "conservative-loss": 0,
+      "unclear": 0
+    }
+  },
+  "needsAcceptance": [
+    {
+      "fingerprint": "work:source-readdir:<hash>"
+    }
+  ]
+}
+```
+
+<!-- example:review-result:end -->
+
+The human report names the blocker and the extra work separately. The hash in this example is a placeholder: use the fingerprint from your own report if you accept a reproduced cost.
+
+<!-- example:review-report:start -->
+
+```text
+# Codegraph pre-merge review
+- Range: origin/main...HEAD; mode: change.
+- Outcome: not clean; confirmed blockers: 1; needs acceptance: 1; unprobed goals: 0; accepted costs: 0; preexisting follow-ups: 0; minor: 0; unconfirmed dropped: 0; duplicates merged: 0.
+- Answers: +1 / -1; classes: {"fix":0,"regression":2,"conservative-loss":0,"unclear":0}.
+- BLOCKER P0 api.py:7:12 (regression): The call inside invoke resolves to the module function. Base points to the parameter at api.py:6:12; head points to the module function at api.py:2:5.
+Verification: Verified Fix: Resolve the call to the local parameter.
+- NEEDS ACCEPTANCE work:source-readdir:<hash> P0  (performance): Head adds readdir work on source paths (hono no-change 2->3, humanizer no-change 2->3).
+```
+
+<!-- example:review-report:end -->
+
+Fix Codegraph's answer for the call, then rerun the failing case and `npm run answers:ledger` against base. Remove the extra directory reads, or give their fingerprint and a reason in `acceptedCosts`.
+
+### Run a fix round
+
+For a fix round that requires another review, pass the path to the earlier result and the commit it reviewed:
+
+```json
+{
+  "base": "origin/main",
+  "baseline": "/checkouts/codegraph-base",
+  "mode": "fixes",
+  "priorResult": "/tmp/codegraph-odw/review-1-result.json",
+  "priorHead": "<commit reviewed by review 1>",
+  "pinnedCorpusDir": "/corpora/pinned",
+  "scratch": "/tmp/codegraph-odw/review-2"
+}
+```
+
+Rerun the reviewer's repros and `npm run answers:ledger` on the fixed head. Use `mode: "fixes"` if the fixes change answers outside their findings, add a mechanism, cache or memo, the first review was incomplete, or a merge needed a semantic conflict fix.
+
+### Start with `codegraph-fix` instead
+
+Use `codegraph-fix` if you want ODW to reproduce and implement the change before review. Run it with an args file (replace the example paths):
+
+```sh
+odw run codegraph-fix --wait --source <worktree> --args @args.json --adapter omp --config <tools-config.json>
+```
+
+```json
+{
+  "task": "Fix ordinary method calls resolving to a same-named decoy; pin inclusion, exclusion, and coverage through each consumer.",
+  "base": "origin/main",
+  "baseline": "/checkouts/codegraph-base",
+  "mode": "fix",
+  "maxRounds": 3,
+  "fullGate": true,
+  "corpora": ["/corpora/example-project"],
+  "pinnedCorpusDir": "/corpora/pinned",
+  "scratch": "/tmp/codegraph-odw"
+}
+```
 
 ## Setup and inputs
+
+Prepare the runner, head checkout, and baseline before you start either workflow from `.odw/workflows/`.
 
 - Install Open Dynamic Workflows (ODW, 0.4.0 or later) and a tools-enabled agent adapter. For example, an `omp` adapter entry must allow shell/file tools; ODW's built-in tools-disabled `omp` entry is not sufficient. Pass your tools-enabled configuration with `--config <tools-config.json>` and choose `--adapter omp`, or use another tools-enabled adapter.
 - Run the Node-based ODW CLI on Codegraph's supported Node version (22.16 or later).
@@ -10,12 +236,17 @@ Maintainer reference for the Open Dynamic Workflows (ODW) that implement and rev
 
 ## What each workflow does
 
+Use `codegraph-fix` to implement a change and `codegraph-pre-merge` to review it.
+
 - `codegraph-fix` reproduces every task item on the baseline, triages scope, implements in place, builds and runs focused verification, creates one local commit, then amends it for confirmed introduced review blockers. `maxRounds` defaults to 3; `fullGate: true` adds the final `npm run check` and at most one extra real-failure correction.
 - `codegraph-pre-merge` is read-only and requires built head and baseline checkouts. The regression lane reads fixture answers, affected pinned answers, graph-edge diffs, and the [answer ledger](benchmarks/answer-ledger.md) under the run's `deterministic/` directory. The workflow runs `npm run answers:ledger` for changed answer targets; the lane investigates regression and unclear rows and probes only affected forms the snapshots do not cover. A missing or failed snapshot or ledger fails the review and is reported as a comparison not executed, never as no changes.
 - Prepare runs without an agent. It checks the requested commits, clean runtime sources, built
   dists and native runtimes, pinned corpora, and external scratch paths before producing evidence.
+- The ledger confirms changed snapshot targets and differing or failed answers in a second, deterministically reordered batch. A fixed sample of up to 40 targets, disagreements, and failed or timed-out targets also get fresh-process checks. If any sample answer disagrees, all remaining selected targets get fresh-process checks on both builds.
 
 ## Corpora, jobs and lane budgets
+
+Set how much code the workflow checks, which lanes run, and how long each can work.
 
 - For extra corpora, compare affected targets plus a seeded sample of up to `extraCorpusSampleSize` other declarations per corpus (default 2,000; `0` compares only affected targets). `extraCorpusSeed` selects the sample (default `"codegraph-pre-merge-v1"`). Do not sweep the entire project's references.
 - Pinned answer snapshots and their ledger cover all projects in each affected language family
@@ -44,6 +275,8 @@ Maintainer reference for the Open Dynamic Workflows (ODW) that implement and rev
 
 ## Goals and results
 
+Use these rules to interpret the goals, the matrix results, and the final decision.
+
 - The workflow splits `goals` into items at line breaks and at numbered clauses: `(1)`, `1.`, or `1)` at the start of a line or after a colon, semicolon, or sentence end. Other sentences stay in their item, so write each separate check as a numbered clause or on its own line. Text before the first number is one item. Each lane that completes accounts for each item exactly once, as probed with its own evidence and artifacts or as another lane's.
 - A goal accounting mistake that survives the correction round does not fail the review. The lane keeps its findings and measurements, and each item that it did not account for correctly counts as not probed by that lane: a claim without the lane's own evidence and artifacts, a claim from a skipped lane, an item that the lane owns but did not probe, and an item that the lane reported zero or several times. The report lists each one as `Goal accounting`. A lane that was normalized this way is not saved, so a rerun with the same `scratch` runs it again.
 - A goal item that no lane probed is unprobed. The report lists it as `UNPROBED GOAL`, the result names it in `unprobedGoals`, the outcome is not clean, and the saved results of the lanes named as its owner are discarded, so a rerun dispatches only them.
@@ -58,6 +291,8 @@ Maintainer reference for the Open Dynamic Workflows (ODW) that implement and rev
 - The matrix also runs persisted-data cases: a Python package whose imported module is ignored, plain and with a legacy project snapshot, with delete, rename, edit, and restore of that module as separate cases. Each case compares the first and second reopen of the disk cache with a cold index. A difference that only head has becomes a candidate that the cache lane and Verify must rule on; differences that both builds have are reported. Matrix counts never include timing, so each build's counts are cached like a snapshot, keyed by the build, the corpus content, the matrix runner, and the runtime.
 
 ## Caching, verification and paths
+
+Keep evidence outside the projects and use Verify to confirm blockers.
 
 - The workflow and standalone producers use one cache (`cacheDir`, default `codegraph-odw-cache` in
   the OS temporary directory; outside every checkout and corpus). Snapshot keys cover the clean
@@ -79,6 +314,8 @@ Maintainer reference for the Open Dynamic Workflows (ODW) that implement and rev
 
 ## Modes and fix rounds
 
+Choose a mode for the first review, a refactor, or a fix round.
+
 - Use `mode: "refactor"` in either workflow to require identical base/head outputs, including graph snapshots. The fix workflow's default mode is `"fix"`; the review workflow's default is `"change"`. Review uses `git diff <base>...<head>` and defaults `head` to `"HEAD"`.
 - Require `mode: "fixes"` when a fix round changes answers beyond its findings, adds a mechanism,
   cache or memo, the first review was incomplete, or a merge needed a semantic conflict fix.
@@ -97,10 +334,14 @@ Maintainer reference for the Open Dynamic Workflows (ODW) that implement and rev
     A matrix candidate still awaiting acceptance is rerun and still needs acceptance if it reproduces.
 - Select models/adapters with `models` and `adapters`: fix accepts `implement` and `review`; pre-merge accepts `review`. Prefer a different model family for `review` than for `implement`. Unset roles use the configured adapter/model; model identifiers depend on that adapter.
 - Keep local args/config files under `.odw/` outside `.odw/workflows/` so they remain ignored. The host still owns pushing, PRs, stacking, and merging. Follow-up issue drafts are returned, not published.
+- Optional fix arg: `oracle` describes how to run the language reference implementation. Cache-changing fixes follow the [additive epoch-entry rule](../AGENTS.md#path-cache-and-review-safety); numeric epoch reservations are no longer accepted.
+- `cache`, `cacheDir`, `cacheMaxBytes`, `snapshotJobs`, `heavyLock`, `priorSnapshots`, `acceptedCosts`, `extraCorpusSampleSize`, `extraCorpusSeed`, `laneBudgetSeconds`, and `performance` pass through to each review round. Correction rounds also fix reproduced matrix candidates that reviewers ruled regressions; explained ones are left for the host with status `needs-acceptance`. An unprobed goal or budget-limited lane makes the fix status `incomplete`. `blocked` takes precedence over both.
 
 ## Machine lock and worker reuse
 
-Pass `heavyLock` with the absolute lock path used by `npm run heavy`; do not wrap the whole review in that command. Snapshot cache hits do not take the lock. The snapshot batch, answer ledger runs, and the single paired timing session take it. The report shows the time the snapshot batch spent under the lock separately from total snapshot time.
+Use the shared lock and cache so workers and reviews do not repeat the same evidence runs.
+
+Pass `heavyLock` with the absolute lock path used by `npm run heavy`; do not wrap the whole review in that command. Snapshot cache hits do not take the lock. The snapshot batch and answer ledger runs take shared slots (up to three by default). The single paired timing session takes the lock exclusively. The report shows the time the snapshot batch spent under the lock separately from total snapshot time.
 
 Use `snapshotKeysOnly: true` to read verified output directories in `cached.snapshots` and
 `cached.ledgers` after validation, without starting a review. A `null` directory means there is no reusable output.
@@ -115,6 +356,8 @@ To import older standalone outputs, pass `priorSnapshots: [{ "dir": "<absolute o
 
 ## Pinned corpora
 
+Set up these fixed corpus revisions once and reuse them in later reviews.
+
 Both workflows require an absolute `pinnedCorpusDir`. Before the review lanes start, Prepare checks
 that every benchmark corpus is present, clean, and at the commit in `scripts/benchmarks/corpus.json`.
 Create the checkouts with:
@@ -127,65 +370,9 @@ The script fetches only the pinned commits into bare repositories under `.repos/
 checkouts. It keeps clean checkouts at the right commit. Move any dirty or wrong-commit checkout aside
 with `git worktree move` for linked checkouts, or use a new directory.
 
-## Run the workflows
-
-Run the fix workflow with an args file (paths in JSON below are portable examples to replace):
-
-```sh
-odw run codegraph-fix --wait --source <worktree> --args @args.json --adapter omp --config <tools-config.json>
-```
-
-```json
-{
-  "task": "Fix ordinary method calls resolving to a same-named decoy; pin inclusion, exclusion, and coverage through each consumer.",
-  "base": "origin/main",
-  "baseline": "/checkouts/codegraph-base",
-  "mode": "fix",
-  "maxRounds": 3,
-  "fullGate": true,
-  "corpora": ["/corpora/example-project"],
-  "pinnedCorpusDir": "/corpora/pinned",
-  "scratch": "/tmp/codegraph-odw"
-}
-```
-
-- Optional fix arg: `oracle` describes how to run the language reference implementation. Cache-changing fixes follow the additive epoch-entry rule above; numeric epoch reservations are no longer accepted.
-- `cache`, `cacheDir`, `cacheMaxBytes`, `snapshotJobs`, `heavyLock`, `priorSnapshots`, `acceptedCosts`, `extraCorpusSampleSize`, `extraCorpusSeed`, `laneBudgetSeconds`, and `performance` pass through to each review round. Correction rounds also fix reproduced matrix candidates that reviewers ruled regressions; explained ones are left for the host with status `needs-acceptance`. An unprobed goal or budget-limited lane makes the fix status `incomplete`. `blocked` takes precedence over both.
-
-Run the read-only review separately:
-
-```sh
-odw run codegraph-pre-merge --wait --source <worktree> --args @review-args.json --adapter omp --config <tools-config.json>
-```
-
-```json
-{
-  "base": "origin/main",
-  "head": "HEAD",
-  "baseline": "/checkouts/codegraph-base",
-  "goals": "Resolve ordinary method calls without selecting same-named decoys.",
-  "mode": "change",
-  "corpora": ["/corpora/example-project"],
-  "pinnedCorpusDir": "/corpora/pinned",
-  "scratch": "/tmp/codegraph-odw"
-}
-```
-
-For a fix round, pass the earlier result and the commit it reviewed:
-
-```json
-{
-  "base": "origin/main",
-  "baseline": "/checkouts/codegraph-base",
-  "mode": "fixes",
-  "priorResult": "/tmp/codegraph-odw/review-1-result.json",
-  "priorHead": "<commit reviewed by review 1>",
-  "pinnedCorpusDir": "/corpora/pinned",
-  "scratch": "/tmp/codegraph-odw/review-2"
-}
-```
-
 ## Replay an older commit
+
+Use the current review workflow to replay an older built checkout.
 
 To review an older commit with the current workflow, for example to replay an earlier review, check
 the commit out in its own worktree, install and build it there, set `head` to that commit, and run this

@@ -88,7 +88,7 @@ type Review = {
   unprobedGoals: { id: string; owners: string[] }[];
   incompleteLanes: { lane: string; progress: { covered: string[]; skipped: string[] }; artifacts: string[] }[];
   blockers: Finding[];
-  needsAcceptance: { title: string }[];
+  needsAcceptance: { title: string; fingerprint: string }[];
   snapshots: {
     comparisons: (Comparison & { base: string; head: string })[];
     cache: { entries: Record<string, Record<"base" | "head", { status: string; key: string }>> };
@@ -104,6 +104,8 @@ type ReviewOptions = {
   gapKind?: "missing-consumer" | "missing-parity" | "additional-coverage" | "observed-regression";
   misrouteParityGoal?: boolean;
   changedAnswers?: boolean;
+  fixtureAnswers?: { name: string; base: string; head: string };
+  reviewFinding?: Omit<Finding, "lane">;
   extraPythonPin?: boolean;
   noFamilyFlag?: boolean;
   ledgerFailure?: "exit" | "missing-output";
@@ -118,6 +120,7 @@ type ReviewOptions = {
   timingFailure?: boolean;
   skipApplicableTiming?: boolean;
   workChange?: "parsed" | "read" | "stat" | "sql" | "readdir";
+  workScenario?: string;
   ledgerQueryFailure?: "timeout" | "recovered-batch";
   beforeSnapshotLock?: () => void;
 };
@@ -131,6 +134,7 @@ async function reviewHarness(options: ReviewOptions = {}) {
   const extra = path.join(root, "extra");
   const cpython = path.join(pinnedCorpusDir, "cpython");
   const files = options.files ?? ["docs/guide.md"];
+  const fixtureName = options.fixtureAnswers?.name ?? "python";
   const commands: { name: string; args: string[] }[] = [];
   const prompts = new Map<string, string>();
   const logs: string[] = [];
@@ -245,10 +249,10 @@ const pins = ${JSON.stringify(pins)};
 const filenames = ${
           name === "answer-snapshot-corpora.mjs"
             ? "pins.filter(({family}) => !families.length || families.includes(family)).map(({id}) => id)"
-            : '["python"]'
+            : JSON.stringify([fixtureName])
         };
 for (const name of filenames) {
-  const state = different && head && (name === "python" || name === "cpython") ? "not_found" : "ok";
+  const state = different && head && (name === ${JSON.stringify(fixtureName)} || name === "cpython") ? "not_found" : "ok";
   fs.writeFileSync(out + "/" + name + ".txt", "goto main.py:1:1 x -> " + state + "\\n");
 }
 console.log("holder", holder.pid);
@@ -308,7 +312,12 @@ console.log(JSON.stringify({ ms, holder: holder.pid, input: fs.readFileSync(proj
         return { stdout: `\n${directory === baseline ? "2".repeat(40) : currentTree}\n` };
       if (verb === "rev-parse" && argv.at(-1) === `${headCommit}^{commit}`) return { stdout: headCommit };
       if (verb === "rev-parse")
-        return { stdout: directory === baseline || ref === "base^{commit}" ? baseCommit : currentHead };
+        return {
+          stdout:
+            directory === baseline || ref === "base^{commit}" || ref === "origin/main^{commit}"
+              ? baseCommit
+              : currentHead,
+        };
     }
     if (command === "python3") return { stdout: "Python 3.12.0" };
     if (argv[0] === "-p") return { stdout: JSON.stringify({ platform: process.platform, arch: process.arch }) };
@@ -351,7 +360,10 @@ console.log(JSON.stringify({ ms, holder: holder.pid, input: fs.readFileSync(proj
           );
           counts = json<typeof counts>(fs.readFileSync(output, "utf8"));
         }
-        const steps = scenarios.map(({ id }) => ({ id, runs: [counts] }));
+        const steps = scenarios.map(({ id }) => ({
+          id,
+          runs: [options.workScenario && options.workScenario !== id ? { totals: {}, build: {} } : counts],
+        }));
         write(path.join(out, `${corpus.id}.json`), JSON.stringify({ steps }));
       }
       return {};
@@ -360,7 +372,7 @@ console.log(JSON.stringify({ ms, holder: holder.pid, input: fs.readFileSync(proj
       commands.push({ name, args: argv });
       if (options.ledgerFailure === "exit") return { code: 1, stdout: "ledger failed before replay" };
       if (options.ledgerFailure === "missing-output") return {};
-      const filename = argv.includes("--corpus-dir") ? "cpython.txt" : "python.txt";
+      const filename = argv.includes("--corpus-dir") ? "cpython.txt" : `${fixtureName}.txt`;
       const base = fs.readFileSync(path.join(value("--base-answers"), filename), "utf8");
       const head = fs.readFileSync(path.join(value("--head-answers"), filename), "utf8");
       if (base === head) throw new Error("A replay was started without changed records");
@@ -382,13 +394,20 @@ console.log(JSON.stringify({ ms, holder: holder.pid, input: fs.readFileSync(proj
       const pinned = name === "answer-snapshot-corpora.mjs";
       const filenames = pinned
         ? selectedPins(argv.includes("--families") ? value("--families") : "").map(({ id }) => id)
-        : ["python"];
+        : [fixtureName];
+      const emptyFile = options.snapshotFailure === "empty-file" && name === "graph-edge-snapshot.mjs";
       for (const id of filenames) {
+        const filename = path.join(value("--dir"), `${id}.txt`);
+        if (name === "answer-snapshot.mjs" && options.fixtureAnswers) {
+          fs.mkdirSync(value("--dir"), { recursive: true });
+          const source = isHead ? options.fixtureAnswers.head : options.fixtureAnswers.base;
+          fs.copyFileSync(source, filename);
+          continue;
+        }
         let record = "# Unchanged";
         if (name === "graph-edge-snapshot.mjs") record = "# Graph snapshot with no edges";
-        else if (id === "python" || id === "cpython") record = `goto main.py:1:1 "x" -> ${state}`;
-        const emptyFile = options.snapshotFailure === "empty-file" && name === "graph-edge-snapshot.mjs";
-        write(path.join(value("--dir"), `${id}.txt`), emptyFile ? "" : `${record}\n`);
+        else if (id === fixtureName || id === "cpython") record = `goto main.py:1:1 "x" -> ${state}`;
+        write(filename, emptyFile ? "" : `${record}\n`);
       }
       return {};
     }
@@ -463,7 +482,7 @@ console.log(JSON.stringify({ ms, holder: holder.pid, input: fs.readFileSync(proj
           createRequire(filename: string) {
             if (path.basename(filename) === "review-evidence-cache.mjs") return createRequire(filename);
             return () => ({
-              discoverAnswerRoots: () => [{ name: "python" }],
+              discoverAnswerRoots: () => [{ name: fixtureName }],
               discoverPinnedAnswerRoots: () => pinned,
               pinnedAnswerManifest: () => pins,
             });
@@ -552,7 +571,10 @@ console.log(JSON.stringify({ ms, holder: holder.pid, input: fs.readFileSync(proj
       expect(inspectLock(heavyLock).state).toBe("free");
       const changes = { edgeChanges: counts("edges", prompt), answerChanges: counts("answers", prompt) };
       if (options.incomplete) return { ...result, ...changes, status: "incomplete", reason: "Required probe failed" };
-      if (!options.timeout) return { ...result, ...changes };
+      if (!options.timeout) {
+        const findings = options.reviewFinding ? [{ lane, ...options.reviewFinding }] : [];
+        return { ...result, ...changes, findings };
+      }
       const checkpoint = promptValue<string>(prompt, /atomically replace ("[^\n]+?") \(write a temp file/);
       const finding = {
         lane,
@@ -622,6 +644,7 @@ console.log(JSON.stringify({ ms, holder: holder.pid, input: fs.readFileSync(proj
     pinnedCorpusDir,
     source,
     baseline,
+    scratch,
     heavyLock,
     lockRuns,
     logs,
@@ -1009,6 +1032,69 @@ it("still verifies added work outside the timing gate", async () => {
   expect(harness.prompts.has("performance")).toBe(false);
   expect(result.needsAcceptance).toEqual([expect.objectContaining({ title: expect.stringContaining("adds readdir") })]);
   expect(result.clean).toBe(false);
+});
+
+it("reports blockers and work that needs acceptance separately", async () => {
+  const plan = process.env.CODEGRAPH_REVIEW_EXAMPLE_PLAN;
+  const example = plan
+    ? json<{ fixtureAnswers: NonNullable<ReviewOptions["fixtureAnswers"]>; finding: Omit<Finding, "lane"> }>(
+        fs.readFileSync(plan, "utf8"),
+      )
+    : undefined;
+  const reviewFinding = example?.finding ?? {
+    severity: "P1",
+    title: "A use no longer resolves",
+    location: "main.py:1:1",
+    evidence: "The base resolves the name; the head does not.",
+    suggestedFix: "Keep the correct declaration.",
+  };
+  const harness = await reviewHarness({
+    changedAnswers: !example,
+    files: ["src/agent/session-lifecycle.ts"],
+    workChange: "readdir",
+    workScenario: "no-change",
+    reviewFinding,
+    ...(example ? { fixtureAnswers: example.fixtureAnswers } : {}),
+  });
+  const args = {
+    base: "origin/main",
+    head: "HEAD",
+    baseline: harness.baseline,
+    goals:
+      "1. Resolve the call inside invoke to its run parameter, not the module function.\n2. Include the call in references to the parameter, not the module function.\n3. Check reference coverage for both definitions.",
+    mode: "change",
+    corpora: [harness.extra],
+    pinnedCorpusDir: harness.pinnedCorpusDir,
+    scratch: harness.scratch,
+  };
+  const result = await harness.run(args);
+  expect(result).toMatchObject({
+    clean: false,
+    blockers: [{ title: reviewFinding.title, confirmed: true }],
+    needsAcceptance: [{ title: expect.stringContaining("adds readdir") }],
+  });
+  expect(result.report).toContain(`- NEEDS ACCEPTANCE ${result.needsAcceptance[0].fingerprint} P0`);
+  if (plan) {
+    const diff = result.snapshots.comparisons.find(({ kind }) => kind === "fixture-answers")?.diff;
+    const prompt = harness.prompts.get("regression");
+    if (!diff || !prompt) throw new Error("Missing the fixture diff or regression prompt");
+    write(
+      `${plan}.out.json`,
+      JSON.stringify({
+        root: harness.root,
+        args,
+        goals: promptValue(prompt, /Goal items: (\[.*?\])\. Report every item/),
+        snapshotDiff: fs.readFileSync(diff, "utf8"),
+        result: {
+          clean: result.clean,
+          blockers: result.blockers.map(({ severity, title, location }) => ({ severity, title, location })),
+          answerChanges: result.answerChanges,
+          needsAcceptance: result.needsAcceptance.map(({ fingerprint }) => ({ fingerprint })),
+        },
+        report: result.report,
+      }),
+    );
+  }
 });
 
 it("rejects a reviewer trying to skip applicable performance", async () => {

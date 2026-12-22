@@ -1,26 +1,26 @@
 # Library API
 
-Use Codegraph from Node.js and TypeScript (Node.js 22.16+) to index a repository, find definitions and references, build dependency graphs, analyze diffs, chunk files, or embed MCP handlers.
+The library is the engine behind the CLI and the MCP server, called from your own Node.js or TypeScript code (Node.js 22.16+). You build a `ProjectIndex` once, then ask it for definitions, references, dependency graphs, diff impact, or chunks, and you get typed objects instead of text. Use it to build your own tool, CI check, or agent; use the [CLI](./cli.md) for quick questions and the [MCP server](./mcp.md) for editor agents.
 
-For exact option and return types, check the generated declarations (`dist/*.d.ts` or `packages/codegraph-core/dist/*.d.ts`, referenced by each package's `exports.*.types` entry). For CLI and agent workflows, see [Agent workflows](./agent-workflows.md).
+The programs on this page run on a small order service ([sample project](./cli.md#sample-project)); each printed result is the real output of the program above it. To run one, save it as a `.mts` file in the project root and run it with `node` (Node.js 22.18 or newer runs TypeScript as it is). For exact option and return types, check the generated declarations (`dist/*.d.ts` or `packages/codegraph-core/dist/*.d.ts`, referenced by each package's `exports.*.types` entry). For CLI and agent workflows, see [Agent workflows](./agent-workflows.md).
 
 ## Key terms
 
 If you are new to Codegraph, start with these terms.
 
-| Term                    | Meaning                                                                                                                                                                                                                            |
-| ----------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Project root            | The repository directory you pass as `root`. It bounds config lookup, file access and relative output paths.                                                                                                                       |
-| `ProjectIndex`          | In-memory snapshot of files, symbols, and resolved links. Most core functions take one.                                                                                                                                            |
-| Symbol and handle       | A named declaration (function, class, type, table, resource) and its stable ID, such as `symbol:src/service.ts:run:5:3`. Get handles from `resolveSymbolTarget`, `listSymbols`, or `queryWorkspaceSymbols`; never hand-build them. |
-| Target forms            | Handle, `file::symbol`, `file:line[:column]`, or exact name.                                                                                                                                                                       |
-| References vs callers   | References return all proven uses (including imports and definitions). Callers return only proven calls.                                                                                                                           |
-| Coverage                | `complete` means every known static candidate was checked without a cap (not dynamic loads). `partial` lists skipped-site reasons; treat it as incomplete and verify with text search or a compiler.                               |
-| `not_found` / truncated | `not_found` means resolution failed. `truncated: true` or non-zero `omittedCounts` means output hit a limit.                                                                                                                       |
-| Session vs index        | `ProjectIndex` is one static snapshot. `createAgentSession()` stays warm across calls and tracks file changes.                                                                                                                     |
-| Freshness               | Whether cached data matches disk: `fresh`, `stale` (changed), or `unchecked` (`manual` policy).                                                                                                                                    |
-| Detailed graph          | Symbol-level edges (`calls`, `extends`, `implements`, `overrides`, `uses`) over the file graph.                                                                                                                                    |
-| Library-only            | Exports with no CLI flag or MCP tool; see [Library-only vs CLI and MCP](#library-only-vs-cli-and-mcp).                                                                                                                             |
+| Term                    | Meaning                                                                                                                                                                                                                              |
+| ----------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| Project root            | The repository directory you pass as `root`. It bounds config lookup, file access and relative output paths.                                                                                                                         |
+| `ProjectIndex`          | In-memory snapshot of files, symbols, and resolved links. Most core functions take one.                                                                                                                                              |
+| Symbol and handle       | A named declaration (function, class, type, table, resource) and its stable ID, such as `symbol:src%2Fservice.ts:run:5:3`. Get handles from `resolveSymbolTarget`, `listSymbols`, or `queryWorkspaceSymbols`; never hand-build them. |
+| Target forms            | Handle, `file::symbol`, `file:line[:column]`, or exact name.                                                                                                                                                                         |
+| References vs callers   | References return all proven uses (including imports and definitions). Callers return only proven calls.                                                                                                                             |
+| Coverage                | `complete` means every known static candidate was checked without a cap (not dynamic loads). `partial` lists skipped-site reasons; treat it as incomplete and verify with text search or a compiler.                                 |
+| `not_found` / truncated | `not_found` means resolution failed. `truncated: true` or non-zero `omittedCounts` means output hit a limit.                                                                                                                         |
+| Session vs index        | `ProjectIndex` is one static snapshot. `createAgentSession()` stays warm across calls and tracks file changes.                                                                                                                       |
+| Freshness               | Whether cached data matches disk: `fresh`, `stale` (changed), or `unchecked` (`manual` policy).                                                                                                                                      |
+| Detailed graph          | Symbol-level edges (`calls`, `extends`, `implements`, `overrides`, `uses`) over the file graph.                                                                                                                                      |
+| Library-only            | Exports with no CLI flag or MCP tool; see [Library-only vs CLI and MCP](#library-only-vs-cli-and-mcp).                                                                                                                               |
 
 ## Install and quick start
 
@@ -32,25 +32,44 @@ Use `@lzehrung/codegraph-core` for the library alone (no CLI, MCP server, instal
 npm install @lzehrung/codegraph-core
 ```
 
-This example indexes the current directory, resolves `src/service.ts::start`, and prints reference coverage and match count:
+This program indexes the project, resolves `src/pricing.ts::priceWithTax`, and lists every reference:
 
 ```ts
 import { buildProjectIndex, findReferencesById, resolveSymbolTarget } from "@lzehrung/codegraph-core";
 
 const index = await buildProjectIndex(process.cwd());
-const target = resolveSymbolTarget(index, "src/service.ts::start");
+const target = resolveSymbolTarget(index, "src/pricing.ts::priceWithTax");
+if (target.status !== "exact") throw new Error(`Cannot pick one declaration: ${target.status}`);
 
-if (target.status === "exact") {
-  const refs = await findReferencesById(index, target.target.handle);
-  if (refs.status === "ok") {
-    console.log(refs.referenceCoverage.state, refs.references.length);
-  }
-} else if (target.status === "ambiguous") {
-  console.log(target.candidates.map((candidate) => candidate.handle));
-} else {
-  console.log(`Not found: ${target.input}`);
+const references = await findReferencesById(index, target.target.handle);
+if (references.status !== "ok") throw new Error(references.reason);
+
+console.log(`indexed ${index.byFile.size} files with ${index.graph.edges.length} import edges`);
+console.log(`handle: ${target.target.handle}`);
+console.log(`coverage: ${references.referenceCoverage.state}`);
+for (const { file, range, via } of references.references) {
+  const role = via?.importBinding ? ` (${via.importBinding} binding)` : "";
+  console.log(`${file}:${range.start.line}:${range.start.column}${role}`);
 }
 ```
+
+<!-- example:library-references-output:start -->
+
+```console
+$ node library-references.mts
+indexed 10 files with 14 import edges
+handle: src/pricing.ts::priceWithTax::46
+coverage: complete
+src/invoice.ts:1:10 (imported binding)
+src/invoice.ts:6:19
+src/order-service.ts:2:10 (imported binding)
+src/order-service.ts:26:12
+src/pricing.ts:3:17
+```
+
+<!-- example:library-references-output:end -->
+
+`coverage: complete` means Codegraph checked every indexed candidate file without a cap. The two `imported binding` lines are the import statements, the other lines before the last are calls, and `src/pricing.ts:3:17` is the declaration itself. `resolveSymbolTarget` returns an index-level handle (`file::name::offset`); agent sessions, the CLI, and MCP return portable `symbol:` handles. If the target had been `ambiguous` or `not_found`, the program would stop with that status.
 
 Core indexing APIs do not read `codegraph.config.json` automatically. Load it and pass its fields when you want the same discovery, graph, and language-extension settings as the CLI:
 
@@ -231,38 +250,51 @@ Create a session with `createAgentSession({ root })`, pass it to `*WithSession` 
 
 - **Freshness policy:** `check` (default; reports `stale`), `auto` (rebuilds when at most 50 files and 2,000,000 bytes changed), or `manual` (validates the first load only; later calls report `unchecked`, mark rename/refactor `safe: false`, and refuse stale SQLite rebuilds). Call `session.markChanged()` when an external watcher sees an edit before the 5-second cache window.
 - **Incremental detailed graph:** With `memory` or `disk` cache, a session keeps per-file parts for TypeScript, TSX, JavaScript, Vue, Svelte, and Python projects. See [Caching and graphs](./caching-and-graphs.md#detailed-symbol-graph).
-- **Agent helpers:** `orientCodegraph`, `getCodegraphPacket`, `searchCodegraph` (`hybrid`, `text`, `symbol`, `path`, `sql`, `graph`), `exploreCodegraph`, `explainCodegraphTarget`, `getCodegraphFileView` (reads live disk bytes and summarizes sensitive files unless `allowSensitive: true`), and `buildCodegraphArtifact` (`graph.json` schema v3).
+- **Agent helpers:** `orientCodegraph`, `getCodegraphPacket`, `searchCodegraph` (`hybrid`, `text`, `symbol`, `path`, `sql`, `graph`), `exploreCodegraph`, `explainCodegraphTarget`, `getCodegraphFileView` (reads live disk bytes and summarizes sensitive files unless `allowSensitive: true`), and `buildCodegraphArtifact` (`graph.json` schema v3). For `orientCodegraph`, `budget: "small"` defaults to `health: "skip"`, `"medium"` and `"large"` default to `"summary"`, and `health: "full"` adds duplicate counts.
 - **`tool_*` wrappers:** Helpers such as `tool_findReferences` and `tool_previewRename` return JSON envelopes ready for agent frameworks. See the [export reference](#export-reference).
+
+This program asks one session two questions. The second call reuses the index that the first call built:
 
 ```ts
 import {
   createAgentSession,
-  getCodegraphPacketWithSession,
-  orientCodegraphWithSession,
-  searchCodegraphWithSession,
+  findCallersWithSession,
+  workspaceSymbolsWithSession,
 } from "@lzehrung/codegraph-core/agent";
 
 const root = process.cwd();
 const session = createAgentSession({ root });
 try {
-  const orientation = await orientCodegraphWithSession(session, {
-    root,
-    includeRoots: ["src"],
-    budget: "small",
-  });
-  const firstFile = orientation.focus.find((entry) => entry.file)?.file;
-  if (firstFile) {
-    const packet = await getCodegraphPacketWithSession(session, { root, target: firstFile, maxSymbols: 25 });
-    console.log(packet.kind, packet.followUps);
+  const found = await workspaceSymbolsWithSession(session, { root, query: "priceWithTax", limit: 5 });
+  const handle = found.symbols[0]?.handle;
+  if (!handle) throw new Error("No symbol matches priceWithTax.");
+
+  // The second call reuses the index that the first call built.
+  const callers = await findCallersWithSession(session, { root, handle, depth: 2 });
+  console.log(`handle: ${handle}`);
+  console.log(`freshness: ${callers.freshness.state}`);
+  for (const { depth, symbol } of callers.entries) {
+    console.log(`depth ${depth}: ${symbol.name} in ${symbol.location.file}`);
   }
-  const search = await searchCodegraphWithSession(session, { root, query: "auth session", limit: 5 });
-  console.log(search.results[0]?.handle);
 } finally {
   session.invalidate();
 }
 ```
 
-For `orient`, `budget: "small"` defaults to `health: "skip"`. `"medium"` and `"large"` default to `"summary"`. Pass `health: "full"` to include duplicate counts.
+<!-- example:library-session-output:start -->
+
+```console
+$ node library-session.mts
+handle: symbol:src%2Fpricing.ts:priceWithTax:3:17
+freshness: fresh
+depth 1: renderInvoice in src/invoice.ts
+depth 1: orderTotal in src/order-service.ts
+depth 2: handleCreateOrder in src/handler.ts
+```
+
+<!-- example:library-session-output:end -->
+
+`freshness: fresh` means the files match the disk. With the default `check` policy, an edited file makes the next answer `stale` instead of rebuilding. `depth` counts the call steps from `priceWithTax`: `renderInvoice` and `orderTotal` call it directly, and `handleCreateOrder` calls `renderInvoice`.
 
 ### Review, impact, drift, and duplicates
 
@@ -274,19 +306,59 @@ Measure the blast radius of a diff, build review packets, compare architecture c
 - **Architecture drift:** `analyzeArchitectureDrift(root, options)` compares cycles, unresolved imports, API surface, duplicates, hotspots, and graph edges between two states (`graphEdges: "full" | "summary" | "off"`, `publicApi: "all" | "removals" | "off"`, `format: "compact"`).
 - **Duplicates:** `findDuplicates(index, options)` returns grouped clone candidates (`schemaVersion: 3`). `findDuplicateContext` and `findDuplicateContexts` filter to target files or ranges. Default `maxCandidatePairs` is `2000000` (max `16000000`).
 
+In this run, the working tree adds a required `discount` parameter to `priceWithTax` and no caller passes it:
+
+<!-- example:library-impact-diff:start -->
+
+```diff
+--- a/src/pricing.ts
++++ b/src/pricing.ts
+@@ -2,4 +2,4 @@ export const TAX_RATE = 0.2;
+
+-export function priceWithTax(net: number, rate: number): number {
+-  return Math.round(net * (1 + rate) * 100) / 100;
++export function priceWithTax(net: number, rate: number, discount: number): number {
++  return Math.round((net - discount) * (1 + rate) * 100) / 100;
+ }
+```
+
+<!-- example:library-impact-diff:end -->
+
 ```ts
 import { analyzeImpactFromDiff, buildProjectIndex } from "@lzehrung/codegraph-core";
 
 const root = process.cwd();
 const index = await buildProjectIndex(root);
-const report = await analyzeImpactFromDiff(root, index, {
-  provider: "git",
-  base: "main",
-  head: "feature-branch",
-  ignoreGlobs: ["**/package-lock.json"],
-});
-console.log(report.changedSymbols.length, report.impacted.length, report.warning);
+const report = await analyzeImpactFromDiff(root, index, { provider: "git", base: "HEAD", head: "WORKTREE" });
+
+for (const symbol of report.changedSymbols) {
+  for (const call of symbol.callCompatibility ?? []) {
+    const { callsiteFile: file, status, expected, actual } = call;
+    console.log(
+      `${file}:${call.callsiteRange.start.line} ${status}: ${symbol.name} takes ${expected.minArgs}, got ${actual.argCount}`,
+    );
+  }
+}
+for (const { file, depth } of report.impacted) {
+  console.log(`impacted at depth ${depth}: ${file}`);
+}
 ```
+
+<!-- example:library-impact-output:start -->
+
+```console
+$ node library-impact.mts
+src/invoice.ts:6 likely_mismatch: priceWithTax takes 3, got 2
+src/order-service.ts:26 likely_mismatch: priceWithTax takes 3, got 2
+impacted at depth 0: src/pricing.ts
+impacted at depth 0: src/order-service.ts
+impacted at depth 0: src/invoice.ts
+impacted at depth 1: src/handler.ts
+```
+
+<!-- example:library-impact-output:end -->
+
+Each `likely_mismatch` names a call that passes fewer arguments than the new signature takes. The `depth` is the distance from a changed file: `handler.ts` is not changed or calling the helper, but it depends on a file that does. To compare branches, pass `base: "main"` and `head: "feature-branch"`; `ignoreGlobs: ["**/package-lock.json"]` skips files.
 
 ## Semantic chunking
 
@@ -300,11 +372,29 @@ Split a file into token-bounded chunks for embeddings or retrieval, without buil
 ```ts
 import { chunkIdAt, chunkPath } from "@lzehrung/codegraph-core";
 
-const options = { root: process.cwd(), file: "src/review.ts", maxTokens: 300 };
+const options = { root: process.cwd(), file: "src/repository.ts", minTokens: 20, maxTokens: 60 };
 const chunks = await chunkPath(options);
-const changedChunkId = await chunkIdAt({ ...options, at: { line: 120 } });
-console.log(chunks.length, changedChunkId);
+const changedId = await chunkIdAt({ ...options, at: { line: 16 } });
+
+for (const { id, startLine, endLine, kind, names = [] } of chunks) {
+  const label = names.length ? `${kind} ${names.join(", ")}` : kind;
+  console.log(`lines ${startLine}-${endLine}: ${label}${id === changedId ? "   <- line 16" : ""}`);
+}
 ```
+
+<!-- example:library-chunks-output:start -->
+
+```console
+$ node library-chunks.mts
+lines 1-7: import OrderRepository
+lines 8-10: class InMemoryOrderRepository
+lines 11-14: method save
+lines 15-18: method find   <- line 16
+```
+
+<!-- example:library-chunks-output:end -->
+
+`chunkIdAt` finds the chunk that holds line 16 (the `find` method). Use it to map a changed line to the one chunk to embed again. A merged chunk lists every name it holds.
 
 Defaults: `minTokens: 150` (ignored by `chunkTextFile`), `maxTokens: 400`, `maxChars: 16 * maxTokens`, and `layout: "partition"` (or `"nested"`). Invalid `language` or `maxChars` values throw `RangeError`.
 

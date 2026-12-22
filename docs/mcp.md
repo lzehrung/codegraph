@@ -1,8 +1,8 @@
 # MCP Server
 
-Codegraph runs as a Model Context Protocol (MCP) server. Agents query one warm index instead of starting a new CLI process for each call.
+Codegraph runs as a Model Context Protocol (MCP) server, so an AI agent can ask structural questions about your code without reading every file. The agent calls tools such as `workspace_symbols`, `refs`, and `file_deps`, and the server answers from one warm index of the repository: a saved map of files, symbols, and the links between them. It sits between the agent and the code. The agent finds a symbol, follows its uses, and checks a change with exact answers that each say how complete they are, which a grep and a file read cannot do.
 
-Use MCP for repeated agent queries. Use the [CLI](./cli.md) for one-off commands.
+Use MCP for repeated agent queries, because each CLI call starts a new process. Use the [CLI](./cli.md) for one-off commands.
 
 ## Quick setup
 
@@ -133,6 +133,134 @@ Streamable HTTP (start the server first; see next section):
   }
 }
 ```
+
+## Example: one conversation
+
+An agent that must change `priceWithTax` first needs to know who depends on it. This conversation runs on the [sample project](./cli.md#sample-project) against a real `codegraph mcp serve` process. Each block starts with a comment that shows the `tools/call` request (tool name and arguments), then the answer trimmed to the fields the agent reads. The server returns the answer as one JSON text item; the blocks show it parsed, and `...` marks parts that this page cut.
+
+### Find the symbol
+
+<!-- example:mcp-call-symbols:start -->
+
+```json
+// tools/call workspace_symbols {"query":"priceWithTax"}
+{
+  // ...
+  "freshness": { "state": "fresh" },
+  // ...
+  "query": "priceWithTax",
+  "symbols": [
+    {
+      "handle": "symbol:src%2Fpricing.ts:priceWithTax:3:17",
+      "qualifiedName": "src/pricing.ts::priceWithTax",
+      "kind": "function",
+      "location": { "file": "src/pricing.ts", "range": { "start": { "line": 3, "column": 17 } } },
+      "exported": true
+    }
+  ],
+  "totalCandidates": 1
+}
+```
+
+<!-- example:mcp-call-symbols:end -->
+
+`workspace_symbols` is an exact name lookup. The agent keeps `handle`, a portable ID that the next tools accept. `freshness.state` is `fresh`, so the index matches the files on disk.
+
+### List its uses
+
+<!-- example:mcp-call-refs:start -->
+
+```json
+// tools/call refs {"handle":"symbol:src%2Fpricing.ts:priceWithTax:3:17"}
+{
+  "references": [
+    { "file": "src/invoice.ts", "range": { "start": { "line": 1, "column": 10 } }, "importBinding": "imported" },
+    { "file": "src/invoice.ts", "range": { "start": { "line": 6, "column": 19 } } },
+    { "file": "src/order-service.ts", "range": { "start": { "line": 2, "column": 10 } }, "importBinding": "imported" },
+    { "file": "src/order-service.ts", "range": { "start": { "line": 26, "column": 12 } } },
+    { "file": "src/pricing.ts", "range": { "start": { "line": 3, "column": 17 } } }
+  ],
+  // ...
+  "truncated": false,
+  // ...
+  "referenceCoverage": { "scope": "indexed_candidates", "state": "complete" }
+  // ...
+}
+```
+
+<!-- example:mcp-call-refs:end -->
+
+`refs` returns five proven references: two imports (marked `importBinding`), two calls, and the definition. `referenceCoverage.state` is `complete`, so no other static use exists in the indexed files.
+
+### See which files depend on it
+
+<!-- example:mcp-call-deps:start -->
+
+```json
+// tools/call file_deps {"direction":"rdeps","file":"src/pricing.ts","depth":1}
+{
+  "reverseDependencies": [
+    { "file": "src/invoice.ts", "depth": 1 },
+    { "file": "src/order-service.ts", "depth": 1 }
+  ],
+  // ...
+  "truncated": false
+  // ...
+}
+```
+
+<!-- example:mcp-call-deps:end -->
+
+`file_deps` with `direction: "rdeps"` lists the files that import `src/pricing.ts`, and `depth: 1` keeps only direct importers. The agent now knows that `src/invoice.ts` and `src/order-service.ts` change together with the helper.
+
+### Read a partial answer
+
+Some answers are not complete. This call asks for the uses of the `createOrder` method:
+
+<!-- example:mcp-call-partial:start -->
+
+```json
+// tools/call refs {"handle":"symbol:src%2Forder-service.ts:createOrder:15:3"}
+{
+  "references": [
+    { "file": "src/handler.ts", "range": { "start": { "line": 27, "column": 25 } } },
+    { "file": "src/order-service.ts", "range": { "start": { "line": 15, "column": 3 } } },
+    { "file": "tests/order-service.spec.ts", "range": { "start": { "line": 8, "column": 27 } } }
+  ],
+  // ...
+  "truncated": false,
+  // ...
+  "referenceCoverage": {
+    "scope": "indexed_candidates",
+    "state": "partial",
+    "reasons": ["strategy_unavailable"],
+    "affectedFiles": ["scripts/seed.js"]
+  }
+  // ...
+}
+```
+
+<!-- example:mcp-call-partial:end -->
+
+The three references (two calls and the definition) are proven. `state: "partial"` says that Codegraph could not check everything, and `affectedFiles` names what it skipped: `scripts/seed.js` calls `createOrder` on a parameter with no declared type, so the receiver is unproven. Do not rename or delete the method on this answer alone. Read the skipped file instead; `offset` and `limit` select the lines:
+
+<!-- example:mcp-call-read:start -->
+
+```json
+// tools/call get_file {"file":"scripts/seed.js","offset":2,"limit":1}
+{
+  // ...
+  "file": "scripts/seed.js",
+  // ...
+  "text": "  service.createOrder(customer, lines);",
+  // ...
+  "page": { "nextOffset": 3 }
+}
+```
+
+<!-- example:mcp-call-read:end -->
+
+The call looks like a use of `OrderService.createOrder`, so the agent adds `scripts/seed.js` to the files it must check. See [Read MCP answers](#read-mcp-answers) for every `partial` reason.
 
 ## Choose the right transport
 

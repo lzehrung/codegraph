@@ -1,6 +1,8 @@
 export const exampleDocs = [
   "README.md",
   "docs/library-api.md",
+  "docs/chunking.md",
+  "docs/caching-and-graphs.md",
   "docs/agent-workflows.md",
   "packages/codegraph-core/README.md",
 ];

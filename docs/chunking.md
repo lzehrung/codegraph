@@ -1,9 +1,80 @@
 # Chunking
 
-Chunking cuts a source file into pieces of a size that an embedding model or a model context can take. codegraph cuts at declarations with Tree-sitter, keeps each piece within a token and character budget, and gives each piece an ID that stays the same while its text stays the same. codegraph does not compute embeddings; it prepares the text for the model that you select.
+Chunking cuts a source file into pieces small enough for an embedding model or a model context. Codegraph cuts at declarations with Tree-sitter, so a chunk is a whole function or a whole method, not half of one. Each chunk stays within a token and character budget, and its ID stays the same while its text stays the same. Codegraph does not compute embeddings; it prepares the text for the model that you select.
+
+A fixed-size split cuts wherever the count runs out, so a piece can start inside a name and end inside a body. It also shifts every later cut when you insert a line, so most pieces change after one edit. Semantic chunks keep their text and ID, so you embed again only the chunks that changed. The example below shows the difference on a real file.
 
 - CLI: `codegraph chunk <file>` chunks one file ([CLI reference](./cli.md#chunking)).
 - Library: `chunkPath()` chunks a project file as the CLI does, and `chunkIdAt()` finds the chunk at a position. `chunkFile()`, `chunkTextFile()` and `chunkSFCFile()` chunk a source string ([Library API](./library-api.md#semantic-chunking)).
+
+## Try it on a sample project
+
+The commands run on a small order service, described in the [CLI reference](./cli.md#sample-project). `codegraph chunk` shows how `src/handler.ts` splits with a budget of 60 tokens (the default is 400). Each line is a chunk: its lines, kind, name, and token count. An indented line is a chunk one level deeper.
+
+<!-- example:chunking-cli:start -->
+
+```console
+$ codegraph chunk src/handler.ts --min-tokens 20 --max-tokens 60
+7 chunk(s).
+- src/handler.ts:1-2 import (30 tokens)
+- src/handler.ts:3-9 import HttpResponse (30 tokens)
+- src/handler.ts:10-18 class HttpError (28 tokens)
+- src/handler.ts:19-20 function validateLine (35 tokens)
+  - src/handler.ts:21-24 function validateLine (59 tokens)
+- src/handler.ts:25-27 function handleCreateOrder (47 tokens)
+  - src/handler.ts:28-29 function handleCreateOrder (16 tokens)
+```
+
+<!-- example:chunking-cli:end -->
+
+The `validateLine` function is over the budget and has no members, so it splits at complete lines: its head, then a deeper chunk. The last import and the `HttpResponse` interface are small, so `minTokens` merges them into one chunk. Chunks never cut through a declaration unless the declaration itself is over the budget.
+
+The next program uses the library, because only the library can chunk a source string, such as text that is not saved yet. Install [`@lzehrung/codegraph-core`](./library-api.md#install-and-quick-start) and save the program as `chunking.mts` in the project root. It adds a small function above `validateLine`, then counts the pieces whose text did not exist before the edit. Node.js 22.18 or newer runs the file as it is.
+
+```ts
+import { readFileSync } from "node:fs";
+import { chunkPath } from "@lzehrung/codegraph-core";
+
+const root = process.cwd();
+const file = "src/handler.ts";
+const before = readFileSync(`${root}/${file}`, "utf8");
+// The edit adds one small function above `validateLine`.
+const after = before.replace(
+  "function validateLine",
+  "function isBlank(text: string): boolean {\n  return !text.trim();\n}\n\nfunction validateLine",
+);
+
+// A fixed split cuts every 150 characters, wherever that falls.
+const fixed = (text: string) => text.match(/[^]{1,150}/g) ?? [];
+const fixedBefore = new Set(fixed(before));
+const fixedNew = fixed(after).filter((piece) => !fixedBefore.has(piece));
+
+// A semantic split cuts at declarations, and an ID covers a chunk's text.
+const budget = { root, file, minTokens: 20, maxTokens: 60 };
+const chunksBefore = await chunkPath({ ...budget, source: before });
+const chunksAfter = await chunkPath({ ...budget, source: after });
+const idsBefore = new Set(chunksBefore.map((chunk) => chunk.id));
+const chunksNew = chunksAfter.filter((chunk) => !idsBefore.has(chunk.id));
+
+console.log(`Fixed pieces:    ${fixedNew.length} of ${fixed(after).length} are new and need embedding`);
+console.log(`Semantic chunks: ${chunksNew.length} of ${chunksAfter.length} are new and need embedding`);
+for (const chunk of chunksNew) {
+  console.log(`  lines ${chunk.startLine}-${chunk.endLine}: ${chunk.kind} ${chunk.name}`);
+}
+```
+
+<!-- example:chunking-output:start -->
+
+```console
+$ node chunking.mts
+Fixed pieces:    5 of 7 are new and need embedding
+Semantic chunks: 1 of 8 are new and need embedding
+  lines 19-22: function isBlank
+```
+
+<!-- example:chunking-output:end -->
+
+The edit shifts every cut after it, so the fixed split has new pieces for most of the file. The semantic split has one new chunk, the new function. Every other chunk has the same text and so the same ID: nothing else needs embedding again. Pieces before an edit keep their text in both splits, so a fixed split does best when you append.
 
 ## Layouts
 
@@ -50,27 +121,32 @@ Each chunk stays within the budget. Only a very small `maxChars` can leave white
 | `depth`                    | The number of declarations around the chunk, not counting the declaration that the chunk starts; 0 at file level. Text chunks are at depth 0.                                                                            |
 | `parentId`                 | The ID of the chunk where the enclosing declaration starts: its head, or its whole chunk in `nested`. Absent at depth 0.                                                                                                 |
 
-codegraph always sets `kind`, `names`, `mode`, the offsets and `depth`. An example chunk:
+codegraph always sets `kind`, `names`, `mode`, the offsets and `depth`. This is the `HttpError` item of the JSON array that `codegraph chunk --json` prints for `src/handler.ts`, with the hash shortened to `<hash>` and `text` cut:
 
-```json
+<!-- example:chunking-json:start -->
+
+```console
+$ codegraph chunk src/handler.ts --min-tokens 20 --max-tokens 60 --json
 {
-  "id": "javascript:utils.js:<sha256>",
-  "languageId": "javascript",
-  "filePath": "utils.js",
-  "type": "function",
-  "kind": "function",
-  "name": "hello",
-  "names": ["hello"],
-  "startLine": 1,
-  "endLine": 1,
-  "text": "function hello(name) { return \"Hello \" + name; }",
-  "tokenCount": 14,
+  "id": "typescript:src/handler.ts:<hash>",
+  "languageId": "typescript",
+  "filePath": "src/handler.ts",
+  "type": "class",
+  "kind": "class",
+  "name": "HttpError",
+  "names": ["HttpError"],
+  "startLine": 10,
+  "endLine": 18,
+  // ...
+  "tokenCount": 28,
   "mode": "grammar",
-  "startOffset": 0,
-  "endOffset": 48,
+  "startOffset": 212,
+  "endOffset": 349,
   "depth": 0
 }
 ```
+
+<!-- example:chunking-json:end -->
 
 ## Kinds
 

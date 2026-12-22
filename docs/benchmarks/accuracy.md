@@ -1,6 +1,6 @@
 # Real-code accuracy benchmark
 
-`npm run accuracy` compares Codegraph with a compiler or language-service oracle on pinned open-source repositories. It measures wrong definitions, misses, reference precision and recall, unsupported `complete` claims, and detailed-graph call edges.
+`npm run accuracy` compares Codegraph with a compiler or language-service oracle on pinned open-source repositories. Fixture tests show that known forms work; this benchmark shows how often real code breaks the answers, so a loss of correctness appears as a number. It measures wrong definitions, misses, reference precision and recall, unsupported `complete` claims, and detailed-graph call edges. Run it after a change to resolution, and compare runs only as described under Limits.
 
 ## Run
 
@@ -44,6 +44,25 @@ The harness indexes one language, runs the oracle, and queries Codegraph at dete
 - **Edges:** Checks whether `buildSymbolGraphDetailed` has a `calls` or `instantiates` edge from the enclosing function to the oracle target.
 
 Each run writes `<repo>.request.json`, `<repo>.oracle.json`, `<repo>.json` (every sampled answer), and `summary.md` (rates plus the first 20 wrong answers per repository).
+
+## Sample output
+
+The harness needs its pinned repositories and a network clone, so this sample runs the same TypeScript oracle and the same scoring and report functions on the order service from the [CLI reference](../cli.md#sample-project). It scores `goto` at the sites that the oracle sampled and `refs` at the declarations that it sampled. It leaves the call-edge columns out, so they show zeros.
+
+<!-- example:accuracy-sample:start -->
+
+```text
+| Scope | Scored | Correct | Wrong | Missed | External OK | Excluded | Correct rate | Wrong rate | Miss rate | Refs P / R | Overclaims | Edges C / W / M / external | Edge correct / wrong / miss |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | --- | ---: | --- | --- |
+| doc-tour | 123 | 87 | 0 | 23 | 13 | 4 | 81.3% | 0.0% | 18.7% | 100.0% / 58.9% | 0 | 0 / 0 / 0 / 0 | n/a / n/a / n/a |
+
+### First 20 wrong answers (source order)
+None in this sample.
+```
+
+<!-- example:accuracy-sample:end -->
+
+There are no wrong answers: no definition points at another project target. The misses are `not_found` answers for members of interfaces, such as the property read `line.sku` and the call `this.repository.save(order)`, where Codegraph answers nothing instead of guessing. The same gap lowers reference recall to 58.9%, because references to interface properties are not listed. Precision is 100.0% and `Overclaims` is 0: no answer claimed `complete` coverage while missing references.
 
 ## Limits
 

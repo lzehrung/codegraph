@@ -1,5 +1,6 @@
 # Language coverage parity matrix
 
+This page lists, for each supported language, which Codegraph capabilities work and where the limits are, so you know how far to trust an answer before you rely on it.
 Parity means each listed language gives correct results for ordinary code, from syntax and facts proven in source; codegraph is not a compiler.
 For rare forms, or anything needing expression type inference, overload ranking beyond arity, generic constraint solving, or build-system membership, it returns `not_found` or `partial` coverage instead of guessing.
 This is the [Semantic Accuracy Bar](../AGENTS.md#semantic-accuracy-bar): a miss is acceptable, a confident wrong answer is not.
