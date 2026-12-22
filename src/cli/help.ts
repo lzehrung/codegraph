@@ -382,7 +382,7 @@ Portable handle grammar:
   chunk:<url-encoded path>:<line>
   sql:<url-encoded object-name>:<url-encoded path>:<line>
   graph:<url-encoded project-relative path>
-  Positions use 1-based lines and 0-based UTF-16 columns.
+  Positions use 1-based lines and columns. Columns count UTF-16 code units.
 
 ${SHARED_INDEX_OPTIONS_HELP}
 `;
