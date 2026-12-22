@@ -1,0 +1,1 @@
+Swift scope rules bind capture list items only inside their closure bodies.

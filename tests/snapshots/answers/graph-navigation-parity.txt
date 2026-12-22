@@ -4,7 +4,7 @@
 file arity-receiver/Box.cs language=csharp identifiers=8 declarations=5 syntax=available
 file arity-receiver/Box.java language=java identifiers=8 declarations=5 syntax=available
 file arity-receiver/Box.kt language=kotlin identifiers=12 declarations=5 syntax=available
-file arity-receiver/Box.swift language=swift identifiers=13 declarations=5 syntax=available
+file arity-receiver/Box.swift language=swift identifiers=15 declarations=5 syntax=available
 file arity-receiver/box.hpp language=cpp identifiers=8 declarations=5 syntax=available
 file arity-receiver/box.ts language=ts identifiers=8 declarations=5 syntax=available
 file arity-receiver/box.tsx language=tsx identifiers=8 declarations=5 syntax=available
@@ -86,7 +86,7 @@ file swift-module-qualified-call/Elsewhere.swift language=swift identifiers=10 d
 file swift-module-qualified-call/Helpers.swift language=swift identifiers=2 declarations=1 syntax=available
 file swift-module-qualified-call/Utils.swift language=swift identifiers=9 declarations=4 syntax=available
 file swift-module-qualified-call/main.swift language=swift identifiers=18 declarations=4 syntax=available
-file swift-overload/over.swift language=swift identifiers=41 declarations=14 syntax=available
+file swift-overload/over.swift language=swift identifiers=44 declarations=14 syntax=available
 file swift-type-instance-call/Box.swift language=swift identifiers=9 declarations=5 syntax=available
 file swift-type-instance-call/other/Box.swift language=swift identifiers=3 declarations=3 syntax=available
 file ts-ambiguous/calls.ts language=ts identifiers=11 declarations=7 syntax=available
@@ -148,6 +148,7 @@ goto arity-receiver/Box.kt:1:70 "target" -> ok arity-receiver/Box.kt:1:18-1:24 f
 goto arity-receiver/Box.kt:1:85 "rejected" -> ok arity-receiver/Box.kt:1:85-1:93 function "rejected" prov={"backend":"native","confidence":"high","resolution":"exact"}
 goto arity-receiver/Box.kt:1:97 "Int" -> not_found "No matching local or imported definition"
 goto arity-receiver/Box.swift:1:112 "Int" -> not_found "No matching local or imported definition"
+goto arity-receiver/Box.swift:1:118 "self" -> not_found "Swift self has no explicit binding"
 goto arity-receiver/Box.swift:1:123 "target" -> ok arity-receiver/Box.swift:1:19-1:25 function "target" via={"exportedName":"target"} prov={"backend":"native","confidence":"medium","resolution":"member-access"}
 goto arity-receiver/Box.swift:1:19 "target" -> ok arity-receiver/Box.swift:1:19-1:25 function "target" prov={"backend":"native","confidence":"high","resolution":"exact"}
 goto arity-receiver/Box.swift:1:26 "_" -> not_found "No matching local or imported definition"
@@ -158,6 +159,7 @@ goto arity-receiver/Box.swift:1:45 "x" -> ok arity-receiver/Box.swift:1:28-1:29 
 goto arity-receiver/Box.swift:1:55 "accepted" -> ok arity-receiver/Box.swift:1:55-1:63 function "accepted" prov={"backend":"native","confidence":"high","resolution":"exact"}
 goto arity-receiver/Box.swift:1:69 "Int" -> not_found "No matching local or imported definition"
 goto arity-receiver/Box.swift:1:7 "BoxS" -> ok arity-receiver/Box.swift:1:7-1:11 class "BoxS" prov={"backend":"native","confidence":"high","resolution":"exact"}
+goto arity-receiver/Box.swift:1:75 "self" -> not_found "Swift self has no explicit binding"
 goto arity-receiver/Box.swift:1:80 "target" -> ok arity-receiver/Box.swift:1:19-1:25 function "target" via={"exportedName":"target"} prov={"backend":"native","confidence":"medium","resolution":"member-access"}
 goto arity-receiver/Box.swift:1:98 "rejected" -> ok arity-receiver/Box.swift:1:98-1:106 function "rejected" prov={"backend":"native","confidence":"high","resolution":"exact"}
 goto arity-receiver/box.hpp:1:120 "target" -> ok arity-receiver/box.hpp:1:19-1:25 function "target" via={"exportedName":"target"} prov={"backend":"native","confidence":"medium","resolution":"member-access"}
@@ -848,12 +850,15 @@ goto swift-overload/over.swift:5:61 "transform" -> ok swift-overload/over.swift:
 goto swift-overload/over.swift:5:71 "x" -> ok swift-overload/over.swift:5:17-5:18 variable "x" prov={"backend":"native","confidence":"high","resolution":"exact"}
 goto swift-overload/over.swift:6:10 "zero" -> ok swift-overload/over.swift:6:10-6:14 function "zero" prov={"backend":"native","confidence":"high","resolution":"exact"}
 goto swift-overload/over.swift:6:20 "Int" -> not_found "No matching local or imported definition"
+goto swift-overload/over.swift:6:26 "self" -> not_found "Swift self has no explicit binding"
 goto swift-overload/over.swift:6:31 "pick" -> ok swift-overload/over.swift:2:10-2:14 function "pick" via={"exportedName":"pick"} prov={"backend":"native","confidence":"medium","resolution":"member-access"}
 goto swift-overload/over.swift:7:10 "two" -> ok swift-overload/over.swift:7:10-7:13 function "two" prov={"backend":"native","confidence":"high","resolution":"exact"}
 goto swift-overload/over.swift:7:19 "Int" -> not_found "No matching local or imported definition"
+goto swift-overload/over.swift:7:25 "self" -> not_found "Swift self has no explicit binding"
 goto swift-overload/over.swift:7:30 "pick" -> not_found "No matching Swift member definition"
 goto swift-overload/over.swift:8:10 "trailing" -> ok swift-overload/over.swift:8:10-8:18 function "trailing" prov={"backend":"native","confidence":"high","resolution":"exact"}
 goto swift-overload/over.swift:8:24 "Int" -> not_found "No matching local or imported definition"
+goto swift-overload/over.swift:8:30 "self" -> not_found "Swift self has no explicit binding"
 goto swift-overload/over.swift:8:35 "pick" -> not_found "No matching Swift member definition"
 goto swift-overload/over.swift:8:45 "x" -> ok swift-overload/over.swift:8:45-8:46 variable "x" prov={"backend":"native","confidence":"high","resolution":"exact"}
 goto swift-overload/over.swift:8:50 "x" -> ok swift-overload/over.swift:8:45-8:46 variable "x" prov={"backend":"native","confidence":"high","resolution":"exact"}
@@ -1202,7 +1207,7 @@ goto zig-bare-member/self.zig:1:7 "Self" -> ok zig-bare-member/self.zig:1:7-1:11
 goto zig-bare-member/self.zig:2:12 "helper" -> ok zig-bare-member/self.zig:2:12-2:18 function "helper" prov={"backend":"native","confidence":"high","resolution":"exact"}
 goto zig-bare-member/self.zig:3:12 "caller" -> ok zig-bare-member/self.zig:3:12-3:18 function "caller" prov={"backend":"native","confidence":"high","resolution":"exact"}
 goto zig-bare-member/self.zig:3:28 "helper" -> not_found "No matching local or imported definition"
-project tests/samples/graph-navigation-parity files=118 goto=1083 declarations=492 referenceTargets=501
+project tests/samples/graph-navigation-parity files=118 goto=1088 declarations=492 referenceTargets=501
 ref arity-receiver/Box.cs:1:18-1:24 function "Target" -> arity-receiver/Box.cs:1:18-1:24 order=0
 ref arity-receiver/Box.cs:1:18-1:24 function "Target" -> arity-receiver/Box.cs:1:61-1:67 order=1 prov={"backend":"native","confidence":"medium","resolution":"member-access"}
 ref arity-receiver/Box.cs:1:18-1:24 function "Target" -> arity-receiver/Box.cs:1:95-1:101 order=2 prov={"backend":"native","confidence":"medium","resolution":"member-access"}

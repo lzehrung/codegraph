@@ -5,7 +5,7 @@ file Actors.swift language=swift identifiers=7 declarations=3 syntax=available
 file AdvancedUsage.swift language=swift identifiers=5 declarations=1 syntax=available
 file Extensions.swift language=swift identifiers=5 declarations=2 syntax=available
 file Helpers.swift language=swift identifiers=2 declarations=1 syntax=available
-file Protocols.swift language=swift identifiers=19 declarations=9 syntax=available
+file Protocols.swift language=swift identifiers=20 declarations=9 syntax=available
 file StaticMembers.swift language=swift identifiers=8 declarations=5 syntax=available
 file Utils.swift language=swift identifiers=9 declarations=4 syntax=available
 file main.swift language=swift identifiers=18 declarations=4 syntax=available
@@ -32,6 +32,7 @@ goto Protocols.swift:11:14 "String" -> not_found "No matching local or imported 
 goto Protocols.swift:11:8 "name" -> ok Protocols.swift:11:8-11:12 variable "name" prov={"backend":"native","confidence":"high","resolution":"exact"}
 goto Protocols.swift:12:10 "name" -> ok Protocols.swift:9:7-9:11 variable "name" via={"exportedName":"name"} prov={"backend":"native","confidence":"medium","resolution":"member-access"}
 goto Protocols.swift:12:17 "name" -> ok Protocols.swift:11:8-11:12 variable "name" prov={"backend":"native","confidence":"high","resolution":"exact"}
+goto Protocols.swift:12:5 "self" -> not_found "Swift self has no explicit binding"
 goto Protocols.swift:15:8 "act" -> ok Protocols.swift:15:8-15:11 function "act" prov={"backend":"native","confidence":"high","resolution":"exact"}
 goto Protocols.swift:17:13 "index" -> ok Protocols.swift:17:13-17:18 variable "index" prov={"backend":"native","confidence":"high","resolution":"exact"}
 goto Protocols.swift:17:20 "Int" -> not_found "No matching local or imported definition"
@@ -82,7 +83,7 @@ goto main.swift:8:17 "value" -> ok Utils.swift:6:14-6:19 variable "value" via={"
 goto main.swift:8:25 "other" -> ok main.swift:7:7-7:12 variable "other" prov={"backend":"native","confidence":"high","resolution":"exact"}
 goto main.swift:8:3 "print" -> not_found "No matching local or imported definition"
 goto main.swift:8:9 "utility" -> ok main.swift:6:7-6:14 variable "utility" prov={"backend":"native","confidence":"high","resolution":"exact"}
-project tests/samples/swift files=8 goto=73 declarations=29 referenceTargets=29
+project tests/samples/swift files=8 goto=74 declarations=29 referenceTargets=29
 ref Actors.swift:1:7-1:14 class "Counter" -> Actors.swift:1:7-1:14 order=0
 ref Actors.swift:2:15-2:20 variable "value" -> Actors.swift:2:15-2:20 order=0
 ref Actors.swift:2:15-2:20 variable "value" -> Actors.swift:5:5-5:10 order=1 prov={"backend":"native","confidence":"high","resolution":"exact"}

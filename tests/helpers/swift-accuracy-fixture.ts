@@ -10,6 +10,8 @@ const models = [
   '  func send(to value: String) -> String { "to" }',
   '  func send(_ value: String) -> String { "unlabeled" }',
   "}",
+  "struct Outer { func apply() {} }",
+  "struct Inner { func apply() {} }",
 ];
 const uses = [
   "func invoke(_ value: Labelled) -> String {",
@@ -17,6 +19,11 @@ const uses = [
   '  let first = value.send(to: "x")',
   '  let second = value.send("x")',
   '  return first + second + (selected == .warm ? "warm" : "cool")',
+  "}",
+  "func rebound(_ possible: Inner?) {",
+  "  let item = Outer()",
+  "  if let item = possible { item.apply() }",
+  "  item.apply()",
   "}",
 ];
 export const SWIFT_ACCURACY_SOURCES = {
@@ -33,6 +40,8 @@ export async function expectSwiftAccuracyGoto(index: ProjectIndex, paths: Record
     [site(paths, "Use.swift", 2, "warm"), site(paths, "Models.swift", 1, "warm")],
     [site(paths, "Use.swift", 3, "send"), site(paths, "Models.swift", 4, "send")],
     [site(paths, "Use.swift", 4, "send"), site(paths, "Models.swift", 5, "send")],
+    [site(paths, "Use.swift", 9, "apply"), site(paths, "Models.swift", 8, "apply")],
+    [site(paths, "Use.swift", 10, "apply"), site(paths, "Models.swift", 7, "apply")],
   ] as const) {
     const result = await goToDefinition(index, use);
     expect(result.status).toBe("ok");
@@ -49,6 +58,8 @@ export async function expectSwiftAccuracyReferences(index: ProjectIndex, paths: 
   for (const [declaration, use] of [
     [site(paths, "Models.swift", 4, "send"), site(paths, "Use.swift", 3, "send")],
     [site(paths, "Models.swift", 5, "send"), site(paths, "Use.swift", 4, "send")],
+    [site(paths, "Models.swift", 8, "apply"), site(paths, "Use.swift", 9, "apply")],
+    [site(paths, "Models.swift", 7, "apply"), site(paths, "Use.swift", 10, "apply")],
   ] as const) {
     const refs = await findReferences(index, declaration);
     expect(refs.status).toBe("ok");
@@ -77,6 +88,22 @@ export async function expectSwiftAccuracyGraph(index: ProjectIndex, paths: Recor
       ),
     ).toBe(true);
   }
+  const rebound = [...graph.nodes.values()].find((node) => node.file === paths["Use.swift"] && node.name === "rebound");
+  expect(rebound).toBeDefined();
+  const targets = await Promise.all(
+    [8, 7].map(async (line) => {
+      const result = await goToDefinition(index, site(paths, "Models.swift", line, "apply"));
+      if (result.status !== "ok") throw new Error(`Missing apply declaration on line ${line}`);
+      return defNodeId(result.definition);
+    }),
+  );
+  const calls = graph.edges
+    .filter((edge) => edge.from === rebound?.id && edge.label === "calls")
+    .map((edge) => [edge.site?.range.start.line, edge.to]);
+  expect(calls).toEqual([
+    [9, targets[0]],
+    [10, targets[1]],
+  ]);
 }
 
 const requirementModels = [
