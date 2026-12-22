@@ -143,6 +143,15 @@ describe("affected Vitest selection", () => {
     },
   );
 
+  it("selects the suites that run every fixture project when a project changes", () => {
+    const shadow = "tests/detailed-graph-shadow-projects.test.ts";
+    const corpus = "tests/edge-corpus.test.ts";
+    const sources = { [shadow]: "", [corpus]: "", [otherTest]: "" };
+    expect([...select(["tests/edge-corpus/toy/main.txt"], sources).selected.keys()].sort()).toEqual([shadow, corpus]);
+    expect([...select(["tests/samples/toy/main.txt"], sources).selected.keys()]).toEqual([shadow]);
+    expect(select(["tests/fixtures/toy/main.txt"], sources).selected.size).toBe(0);
+  });
+
   it("checks graph delta for scope changes, not for every indexer change", () => {
     const delta = "tests/graph-delta.test.ts";
     const sources = { [delta]: "", [otherTest]: "" };

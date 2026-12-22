@@ -1,5 +1,6 @@
 import { supportForFileWithoutHeaderSample } from "../languages.js";
 import { normalizeKotlinIdentifier } from "../util/identifiers.js";
+import { unrecordedModules } from "./dependency-recorder.js";
 import { type ProjectIndex, type SymbolDef, SymbolKind } from "./types.js";
 
 type CallableNames = {
@@ -26,7 +27,8 @@ export function projectCallablesNamed(index: ProjectIndex, name: string): readon
     cached.languageExtensions !== index.languageExtensions
   ) {
     const names = new Map<string, SymbolDef[]>();
-    for (const mod of index.byFile.values()) {
+    // Units that read this table record the jvm family key, whichever of them builds it.
+    for (const mod of unrecordedModules(index)) {
       if (supportForFileWithoutHeaderSample(mod.file, index.languageExtensions)?.id !== "kotlin") continue;
       for (const local of mod.locals) {
         if (local.kind !== SymbolKind.Function && local.kind !== SymbolKind.Class) continue;

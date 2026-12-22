@@ -14,6 +14,29 @@ symbol closure-parameter-shadow/Calls.swift::trailing@33:6 -[calls]-> closure-pa
 symbol closure-parameter-shadow/Calls.swift::trailing@33:6 -[calls]-> closure-parameter-shadow/Calls.swift::hit@34:11 site=35:9
 symbol closure-parameter-shadow/Calls.swift::trailing@33:6 -[calls]-> closure-parameter-shadow/Calls.swift::run@29:6 site=34:5
 symbol closure-parameter-shadow/Calls.swift::typePositions@20:6 -[calls]-> closure-parameter-shadow/Calls.swift::callback@21:9 site=26:9
+symbol cross-file-receivers/Main.swift::Main@1:7 -[extends]-> cross-file-receivers/Repo.swift::Base@6:7 site=1:13
+symbol cross-file-receivers/Main.swift::a@4:8 -[calls]-> cross-file-receivers/Repo.swift::save@2:8 site=4:37
+symbol cross-file-receivers/Main.swift::a@4:8 -[member_of]-> cross-file-receivers/Main.swift::Main@1:7
+symbol cross-file-receivers/Main.swift::b@5:8 -[member_of]-> cross-file-receivers/Main.swift::Main@1:7
+symbol cross-file-receivers/Main.swift::c@6:8 -[calls]-> cross-file-receivers/Repo.swift::save@2:8 site=6:33
+symbol cross-file-receivers/Main.swift::c@6:8 -[member_of]-> cross-file-receivers/Main.swift::Main@1:7
+symbol cross-file-receivers/Main.swift::d@7:8 -[calls]-> cross-file-receivers/Main.swift::get@13:8 site=7:35
+symbol cross-file-receivers/Main.swift::d@7:8 -[calls]-> cross-file-receivers/Repo.swift::save@2:8 site=7:51
+symbol cross-file-receivers/Main.swift::d@7:8 -[member_of]-> cross-file-receivers/Main.swift::Main@1:7
+symbol cross-file-receivers/Main.swift::e@8:8 -[calls]-> cross-file-receivers/Repo.swift::save@2:8 site=8:46
+symbol cross-file-receivers/Main.swift::e@8:8 -[instantiates]-> cross-file-receivers/Repo.swift::Repo@1:7 site=8:29
+symbol cross-file-receivers/Main.swift::e@8:8 -[member_of]-> cross-file-receivers/Main.swift::Main@1:7
+symbol cross-file-receivers/Main.swift::f@9:8 -[calls]-> cross-file-receivers/Repo.swift::make@3:15 site=9:33
+symbol cross-file-receivers/Main.swift::f@9:8 -[member_of]-> cross-file-receivers/Main.swift::Main@1:7
+symbol cross-file-receivers/Main.swift::g@10:8 -[member_of]-> cross-file-receivers/Main.swift::Main@1:7
+symbol cross-file-receivers/Main.swift::get@13:8 -[instantiates]-> cross-file-receivers/Repo.swift::Repo@1:7 site=13:31
+symbol cross-file-receivers/Main.swift::get@13:8 -[member_of]-> cross-file-receivers/Main.swift::Main@1:7
+symbol cross-file-receivers/Main.swift::h@11:8 -[member_of]-> cross-file-receivers/Main.swift::Main@1:7
+symbol cross-file-receivers/Main.swift::i@12:8 -[member_of]-> cross-file-receivers/Main.swift::Main@1:7
+symbol cross-file-receivers/Other.swift::make@3:15 -[member_of]-> cross-file-receivers/Other.swift::Other@1:7
+symbol cross-file-receivers/Other.swift::save@2:8 -[member_of]-> cross-file-receivers/Other.swift::Other@1:7
+symbol cross-file-receivers/Repo.swift::make@3:15 -[member_of]-> cross-file-receivers/Repo.swift::Repo@1:7
+symbol cross-file-receivers/Repo.swift::save@2:8 -[member_of]-> cross-file-receivers/Repo.swift::Repo@1:7
 symbol module/Lookup.swift::CapitalizedChild@25:7 -[extends]-> module/Lookup.swift::CapitalizedBase@21:7 site=25:25
 symbol module/Lookup.swift::Foo@22:10 -[member_of]-> module/Lookup.swift::CapitalizedBase@21:7
 symbol module/Lookup.swift::PrivateHit@5:7 -[extends]-> module/Lookup.swift::GrandHit@1:7 site=5:19
@@ -54,3 +77,26 @@ symbol module/Usage.swift::useMembers@17:6 -[calls]-> module/ProtocolAndTypes.sw
 symbol module/Usage.swift::useMembers@17:6 -[calls]-> module/Usage.swift::closure@42:9 site=43:9
 symbol module/Usage.swift::useMembers@17:6 -[instantiates]-> module/ProtocolAndTypes.swift::Labelled@10:8 site=34:19
 symbol module/Usage.swift::useMembers@17:6 -[instantiates]-> module/ProtocolAndTypes.swift::nested@14:12 site=29:26
+symbol protocol-property-witness-rename/Main.swift::Main@1:7 -[implements]-> protocol-property-witness-rename/Proto.swift::HasRepo@4:10 site=1:13
+symbol protocol-property-witness-rename/Proto.swift::save@2:8 -[member_of]-> protocol-property-witness-rename/Proto.swift::Repo@1:7
+symbol receiver-guards/capture-list-shadows-property/Case33Main.swift::run@3:8 -[calls]-> receiver-guards/capture-list-shadows-property/Case33Main.swift::f@4:9 site=5:12
+symbol receiver-guards/capture-list-shadows-property/Case33Main.swift::run@3:8 -[calls]-> receiver-guards/capture-list-shadows-property/Case33Repo.swift::save@5:8 site=4:38
+symbol receiver-guards/capture-list-shadows-property/Case33Main.swift::run@3:8 -[member_of]-> receiver-guards/capture-list-shadows-property/Case33Main.swift::Main33@1:7
+symbol receiver-guards/capture-list-shadows-property/Case33Repo.swift::save@2:8 -[member_of]-> receiver-guards/capture-list-shadows-property/Case33Repo.swift::A33@1:7
+symbol receiver-guards/capture-list-shadows-property/Case33Repo.swift::save@5:8 -[member_of]-> receiver-guards/capture-list-shadows-property/Case33Repo.swift::B33@4:7
+symbol receiver-guards/for-loop-shadows-property/Case30Main.swift::run@3:8 -[member_of]-> receiver-guards/for-loop-shadows-property/Case30Main.swift::Main30@1:7
+symbol receiver-guards/for-loop-shadows-property/Case30Repo.swift::save@2:8 -[member_of]-> receiver-guards/for-loop-shadows-property/Case30Repo.swift::A30@1:7
+symbol receiver-guards/for-loop-shadows-property/Case30Repo.swift::save@5:8 -[member_of]-> receiver-guards/for-loop-shadows-property/Case30Repo.swift::B30@4:7
+symbol receiver-guards/guard-let-shadows-property/Case31Main.swift::run@4:8 -[calls]-> receiver-guards/guard-let-shadows-property/Case31Main.swift::makeB@1:6 site=5:22
+symbol receiver-guards/guard-let-shadows-property/Case31Main.swift::run@4:8 -[member_of]-> receiver-guards/guard-let-shadows-property/Case31Main.swift::Main31@2:7
+symbol receiver-guards/guard-let-shadows-property/Case31Repo.swift::save@2:8 -[member_of]-> receiver-guards/guard-let-shadows-property/Case31Repo.swift::A31@1:7
+symbol receiver-guards/guard-let-shadows-property/Case31Repo.swift::save@5:8 -[member_of]-> receiver-guards/guard-let-shadows-property/Case31Repo.swift::B31@4:7
+symbol receiver-guards/inherited-property-nested-type-scope/Case32Base.swift::save@3:10 -[member_of]-> receiver-guards/inherited-property-nested-type-scope/Case32Base.swift::Repo32@2:9
+symbol receiver-guards/inherited-property-nested-type-scope/Case32Main.swift::Main32@4:7 -[extends]-> receiver-guards/inherited-property-nested-type-scope/Case32Base.swift::Base32@1:7 site=4:15
+symbol receiver-guards/inherited-property-nested-type-scope/Case32Main.swift::run@5:8 -[member_of]-> receiver-guards/inherited-property-nested-type-scope/Case32Main.swift::Main32@4:7
+symbol receiver-guards/inherited-property-nested-type-scope/Case32Main.swift::save@2:8 -[member_of]-> receiver-guards/inherited-property-nested-type-scope/Case32Main.swift::Repo32@1:7
+symbol receiver-guards/nested-class-shadows-top-level/Case34A.swift::save@2:8 -[member_of]-> receiver-guards/nested-class-shadows-top-level/Case34A.swift::Repo34@1:7
+symbol receiver-guards/nested-class-shadows-top-level/Case34Main.swift::run@1:6 -[calls]-> receiver-guards/nested-class-shadows-top-level/Case34Main.swift::save@6:10 site=2:12
+symbol receiver-guards/nested-class-shadows-top-level/Case34Main.swift::save@6:10 -[member_of]-> receiver-guards/nested-class-shadows-top-level/Case34Main.swift::Repo34@5:9
+symbol static-argument/Members.swift::f@3:15 -[calls]-> static-argument/Members.swift::call@1:6 site=3:35
+symbol static-argument/Members.swift::f@3:15 -[member_of]-> static-argument/Members.swift::A@2:7

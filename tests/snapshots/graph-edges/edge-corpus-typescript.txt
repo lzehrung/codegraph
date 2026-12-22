@@ -11,6 +11,8 @@ file commonjs-namespace/decoy-use.js -> commonjs-namespace/decoy.js raw=./decoy
 file commonjs-namespace/use.js -> commonjs-namespace/util.js raw=./util
 file commonjs/values-consumer.js -> commonjs/values.js raw=./values
 file commonjs/widget-consumer.js -> commonjs/widget.js raw=./widget
+file cross-file-receivers/main.ts -> cross-file-receivers/repo.ts raw=./repo
+file interface-prop-literal-destructure-rename/main.ts -> interface-prop-literal-destructure-rename/repo.ts type-only raw=./repo
 file loop-catch-shadow-js/use.js -> loop-catch-shadow-js/lib.js raw=./lib.js
 file loop-catch-shadow/use.ts -> loop-catch-shadow/lib.ts raw=./lib
 file modules/barrel.ts -> modules/extra.ts raw=./extra
@@ -22,6 +24,17 @@ file modules/error-consumer.ts -> modules/facade.ts raw=./facade
 file modules/facade.ts -> modules/renamed.ts raw=./renamed
 file modules/renamed.ts -> modules/source.ts raw=./source
 file modules/shorthand.ts -> modules/source.ts raw=./source
+file receiver-guards/closure-param-shadows-typed-param/main.ts -> receiver-guards/closure-param-shadows-typed-param/a.ts raw=./a
+file receiver-guards/nested-ns-shadows-import/main.ts -> receiver-guards/nested-ns-shadows-import/a.ts raw=./a
+file receiver-guards/param-prop-shadowed-in-ctor/main.ts -> receiver-guards/param-prop-shadowed-in-ctor/a.ts raw=./a
+file receiver-guards/param-prop-shadowed-in-ctor/main.ts -> receiver-guards/param-prop-shadowed-in-ctor/b.ts raw=./b
+file receiver-guards/subclass-narrows-field-type/b.ts -> receiver-guards/subclass-narrows-field-type/a.ts raw=./a
+file receiver-guards/subclass-narrows-field-type/base.ts -> receiver-guards/subclass-narrows-field-type/a.ts raw=./a
+file receiver-guards/subclass-narrows-field-type/main.ts -> receiver-guards/subclass-narrows-field-type/b.ts raw=./b
+file receiver-guards/subclass-narrows-field-type/main.ts -> receiver-guards/subclass-narrows-field-type/base.ts raw=./base
+file receiver-guards/type-param-shadows-import/main.ts -> receiver-guards/type-param-shadows-import/repo.ts raw=./repo
+file receiver-guards/union-field-two-owners/main.ts -> receiver-guards/union-field-two-owners/a.ts raw=./a
+file receiver-guards/union-field-two-owners/main.ts -> receiver-guards/union-field-two-owners/b.ts raw=./b
 file reexports-clean/consumer.ts -> reexports-clean/facade.ts raw=./facade
 file reexports-clean/facade.ts -> reexports-clean/source.ts raw=./source
 file syntax/ambient.d.ts -> external:virtual-plugin type-only raw=virtual-plugin
@@ -45,6 +58,43 @@ symbol commonjs/widget-ts.ts::create@2:12 -[instantiates]-> commonjs/widget-ts.t
 symbol commonjs/widget-ts.ts::create@2:12 -[member_of]-> commonjs/widget-ts.ts::WidgetTs@1:7
 symbol commonjs/widget.js::create@3:10 -[instantiates]-> commonjs/widget.js::Widget@2:7 site=3:32
 symbol commonjs/widget.js::create@3:10 -[member_of]-> commonjs/widget.js::Widget@2:7
+symbol cross-file-receivers/main.ts::Line@import -[Line]-> cross-file-receivers/repo.ts::Line@6:18
+symbol cross-file-receivers/main.ts::Main@3:14 -[extends]-> cross-file-receivers/main.ts::Base@2:7 site=3:27
+symbol cross-file-receivers/main.ts::Repo@import -[Repo]-> cross-file-receivers/repo.ts::Repo@1:14
+symbol cross-file-receivers/main.ts::a@6:3 -[calls]-> cross-file-receivers/repo.ts::save@3:3 site=6:25
+symbol cross-file-receivers/main.ts::a@6:3 -[member_of]-> cross-file-receivers/main.ts::Main@3:14
+symbol cross-file-receivers/main.ts::a@6:3 -[uses]-> cross-file-receivers/repo.ts::Repo@1:14
+symbol cross-file-receivers/main.ts::b2@8:3 -[member_of]-> cross-file-receivers/main.ts::Main@3:14
+symbol cross-file-receivers/main.ts::b@7:3 -[calls]-> cross-file-receivers/repo.ts::save@3:3 site=7:27
+symbol cross-file-receivers/main.ts::b@7:3 -[member_of]-> cross-file-receivers/main.ts::Main@3:14
+symbol cross-file-receivers/main.ts::constructor@5:3 -[member_of]-> cross-file-receivers/main.ts::Main@3:14
+symbol cross-file-receivers/main.ts::constructor@5:3 -[uses]-> cross-file-receivers/repo.ts::Repo@1:14
+symbol cross-file-receivers/main.ts::d@9:3 -[calls]-> cross-file-receivers/main.ts::get@16:10 site=9:25
+symbol cross-file-receivers/main.ts::d@9:3 -[calls]-> cross-file-receivers/repo.ts::save@3:3 site=9:41
+symbol cross-file-receivers/main.ts::d@9:3 -[member_of]-> cross-file-receivers/main.ts::Main@3:14
+symbol cross-file-receivers/main.ts::d@9:3 -[uses]-> cross-file-receivers/repo.ts::Repo@1:14
+symbol cross-file-receivers/main.ts::e@10:3 -[calls]-> cross-file-receivers/repo.ts::save@3:3 site=10:40
+symbol cross-file-receivers/main.ts::e@10:3 -[instantiates]-> cross-file-receivers/repo.ts::Repo@1:14 site=10:23
+symbol cross-file-receivers/main.ts::e@10:3 -[member_of]-> cross-file-receivers/main.ts::Main@3:14
+symbol cross-file-receivers/main.ts::e@10:3 -[uses]-> cross-file-receivers/repo.ts::Repo@1:14
+symbol cross-file-receivers/main.ts::f@11:3 -[calls]-> cross-file-receivers/repo.ts::make@4:10 site=11:21
+symbol cross-file-receivers/main.ts::f@11:3 -[member_of]-> cross-file-receivers/main.ts::Main@3:14
+symbol cross-file-receivers/main.ts::f@11:3 -[uses]-> cross-file-receivers/repo.ts::Repo@1:14
+symbol cross-file-receivers/main.ts::g@12:3 -[member_of]-> cross-file-receivers/main.ts::Main@3:14
+symbol cross-file-receivers/main.ts::g@12:3 -[uses]-> cross-file-receivers/repo.ts::Repo@1:14
+symbol cross-file-receivers/main.ts::get@16:10 -[instantiates]-> cross-file-receivers/repo.ts::Repo@1:14 site=16:35
+symbol cross-file-receivers/main.ts::get@16:10 -[uses]-> cross-file-receivers/repo.ts::Repo@1:14
+symbol cross-file-receivers/main.ts::h@13:3 -[calls]-> cross-file-receivers/repo.ts::save@3:3 site=13:31
+symbol cross-file-receivers/main.ts::h@13:3 -[member_of]-> cross-file-receivers/main.ts::Main@3:14
+symbol cross-file-receivers/main.ts::i@14:3 -[member_of]-> cross-file-receivers/main.ts::Main@3:14
+symbol cross-file-receivers/main.ts::i@14:3 -[uses]-> cross-file-receivers/repo.ts::Line@6:18
+symbol cross-file-receivers/other.ts::make@4:10 -[member_of]-> cross-file-receivers/other.ts::Other@1:14
+symbol cross-file-receivers/other.ts::save@3:3 -[member_of]-> cross-file-receivers/other.ts::Other@1:14
+symbol cross-file-receivers/repo.ts::make@4:10 -[member_of]-> cross-file-receivers/repo.ts::Repo@1:14
+symbol cross-file-receivers/repo.ts::save@3:3 -[member_of]-> cross-file-receivers/repo.ts::Repo@1:14
+symbol interface-prop-literal-destructure-rename/main.ts::Line@import -[Line]-> interface-prop-literal-destructure-rename/repo.ts::Line@1:18
+symbol interface-prop-literal-destructure-rename/main.ts::make@2:17 -[uses]-> interface-prop-literal-destructure-rename/repo.ts::Line@1:18
+symbol interface-prop-literal-destructure-rename/main.ts::read@3:17 -[uses]-> interface-prop-literal-destructure-rename/repo.ts::Line@1:18
 symbol loop-catch-shadow-js/use.js::helper@import -[helper]-> loop-catch-shadow-js/lib.js::helper@1:17
 symbol loop-catch-shadow-js/use.js::plain@20:17 -[calls]-> loop-catch-shadow-js/lib.js::helper@1:17 site=21:10
 symbol loop-catch-shadow-js/use.js::plain@20:17 -[uses]-> loop-catch-shadow-js/lib.js::helper@1:17
@@ -84,7 +134,51 @@ symbol private-names/private.tsx::#value@2:3 -[member_of]-> private-names/privat
 symbol private-names/private.tsx::#value@6:3 -[member_of]-> private-names/private.tsx::ComponentDecoy@5:7
 symbol private-names/private.tsx::render@3:3 -[calls]-> private-names/private.tsx::#value@2:3 site=3:33
 symbol private-names/private.tsx::render@3:3 -[member_of]-> private-names/private.tsx::Component@1:14
+symbol receiver-guards/closure-param-shadows-typed-param/a.ts::save@2:3 -[member_of]-> receiver-guards/closure-param-shadows-typed-param/a.ts::A@1:14
+symbol receiver-guards/closure-param-shadows-typed-param/main.ts::A@import -[A]-> receiver-guards/closure-param-shadows-typed-param/a.ts::A@1:14
+symbol receiver-guards/closure-param-shadows-typed-param/main.ts::run@2:17 -[uses]-> receiver-guards/closure-param-shadows-typed-param/a.ts::A@1:14
+symbol receiver-guards/nested-ns-shadows-import/a.ts::save@2:3 -[member_of]-> receiver-guards/nested-ns-shadows-import/a.ts::Repo@1:14
+symbol receiver-guards/nested-ns-shadows-import/main.ts::Repo@import -[Repo]-> receiver-guards/nested-ns-shadows-import/a.ts::Repo@1:14
+symbol receiver-guards/nested-ns-shadows-import/main.ts::run@2:17 -[calls]-> receiver-guards/nested-ns-shadows-import/main.ts::save@7:5 site=3:12
+symbol receiver-guards/nested-ns-shadows-import/main.ts::run@2:17 -[uses]-> receiver-guards/nested-ns-shadows-import/a.ts::Repo@1:14
+symbol receiver-guards/nested-ns-shadows-import/main.ts::save@7:5 -[member_of]-> receiver-guards/nested-ns-shadows-import/main.ts::Repo@6:16
+symbol receiver-guards/param-prop-shadowed-in-ctor/a.ts::save@2:3 -[member_of]-> receiver-guards/param-prop-shadowed-in-ctor/a.ts::A@1:14
+symbol receiver-guards/param-prop-shadowed-in-ctor/b.ts::save@2:3 -[member_of]-> receiver-guards/param-prop-shadowed-in-ctor/b.ts::B@1:14
+symbol receiver-guards/param-prop-shadowed-in-ctor/main.ts::A@import -[A]-> receiver-guards/param-prop-shadowed-in-ctor/a.ts::A@1:14
+symbol receiver-guards/param-prop-shadowed-in-ctor/main.ts::B@import -[B]-> receiver-guards/param-prop-shadowed-in-ctor/b.ts::B@1:14
+symbol receiver-guards/param-prop-shadowed-in-ctor/main.ts::constructor@4:3 -[calls]-> receiver-guards/param-prop-shadowed-in-ctor/b.ts::save@2:3 site=7:12
+symbol receiver-guards/param-prop-shadowed-in-ctor/main.ts::constructor@4:3 -[instantiates]-> receiver-guards/param-prop-shadowed-in-ctor/b.ts::B@1:14 site=6:27
+symbol receiver-guards/param-prop-shadowed-in-ctor/main.ts::constructor@4:3 -[member_of]-> receiver-guards/param-prop-shadowed-in-ctor/main.ts::Main@3:14
+symbol receiver-guards/param-prop-shadowed-in-ctor/main.ts::constructor@4:3 -[uses]-> receiver-guards/param-prop-shadowed-in-ctor/a.ts::A@1:14
+symbol receiver-guards/param-prop-shadowed-in-ctor/main.ts::constructor@4:3 -[uses]-> receiver-guards/param-prop-shadowed-in-ctor/b.ts::B@1:14
+symbol receiver-guards/subclass-narrows-field-type/a.ts::save@2:3 -[member_of]-> receiver-guards/subclass-narrows-field-type/a.ts::A@1:14
+symbol receiver-guards/subclass-narrows-field-type/b.ts::A@import -[A]-> receiver-guards/subclass-narrows-field-type/a.ts::A@1:14
+symbol receiver-guards/subclass-narrows-field-type/b.ts::B@2:14 -[extends]-> receiver-guards/subclass-narrows-field-type/a.ts::A@1:14 site=2:24
+symbol receiver-guards/subclass-narrows-field-type/b.ts::save@3:3 -[member_of]-> receiver-guards/subclass-narrows-field-type/b.ts::B@2:14
+symbol receiver-guards/subclass-narrows-field-type/base.ts::A@import -[A]-> receiver-guards/subclass-narrows-field-type/a.ts::A@1:14
+symbol receiver-guards/subclass-narrows-field-type/main.ts::B@import -[B]-> receiver-guards/subclass-narrows-field-type/b.ts::B@2:14
+symbol receiver-guards/subclass-narrows-field-type/main.ts::Base@import -[Base]-> receiver-guards/subclass-narrows-field-type/base.ts::Base@2:14
+symbol receiver-guards/subclass-narrows-field-type/main.ts::Main@3:14 -[extends]-> receiver-guards/subclass-narrows-field-type/base.ts::Base@2:14 site=3:27
+symbol receiver-guards/subclass-narrows-field-type/main.ts::run@5:3 -[calls]-> receiver-guards/subclass-narrows-field-type/b.ts::save@3:3 site=5:28
+symbol receiver-guards/subclass-narrows-field-type/main.ts::run@5:3 -[member_of]-> receiver-guards/subclass-narrows-field-type/main.ts::Main@3:14
+symbol receiver-guards/type-param-shadows-import/main.ts::Repo@import -[Repo]-> receiver-guards/type-param-shadows-import/repo.ts::Repo@1:14
+symbol receiver-guards/type-param-shadows-import/main.ts::constructor@4:3 -[member_of]-> receiver-guards/type-param-shadows-import/main.ts::Box@2:14
+symbol receiver-guards/type-param-shadows-import/main.ts::constructor@4:3 -[uses]-> receiver-guards/type-param-shadows-import/repo.ts::Repo@1:14
+symbol receiver-guards/type-param-shadows-import/main.ts::run@6:3 -[member_of]-> receiver-guards/type-param-shadows-import/main.ts::Box@2:14
+symbol receiver-guards/type-param-shadows-import/repo.ts::save@2:3 -[member_of]-> receiver-guards/type-param-shadows-import/repo.ts::Repo@1:14
+symbol receiver-guards/union-field-two-owners/a.ts::save@2:3 -[member_of]-> receiver-guards/union-field-two-owners/a.ts::A@1:14
+symbol receiver-guards/union-field-two-owners/b.ts::save@2:3 -[member_of]-> receiver-guards/union-field-two-owners/b.ts::B@1:14
+symbol receiver-guards/union-field-two-owners/main.ts::A@import -[A]-> receiver-guards/union-field-two-owners/a.ts::A@1:14
+symbol receiver-guards/union-field-two-owners/main.ts::B@import -[B]-> receiver-guards/union-field-two-owners/b.ts::B@1:14
+symbol receiver-guards/union-field-two-owners/main.ts::constructor@5:3 -[member_of]-> receiver-guards/union-field-two-owners/main.ts::Main@3:14
+symbol receiver-guards/union-field-two-owners/main.ts::constructor@5:3 -[uses]-> receiver-guards/union-field-two-owners/a.ts::A@1:14
+symbol receiver-guards/union-field-two-owners/main.ts::constructor@5:3 -[uses]-> receiver-guards/union-field-two-owners/b.ts::B@1:14
+symbol receiver-guards/union-field-two-owners/main.ts::run@7:3 -[member_of]-> receiver-guards/union-field-two-owners/main.ts::Main@3:14
 symbol reexports-clean/consumer.ts::original@import -[original]-> reexports-clean/source.ts::original@2:14
+symbol static-argument/members.ts::f@5:3 -[calls]-> static-argument/members.ts::call@2:10 site=5:16
+symbol static-argument/members.ts::f@5:3 -[member_of]-> static-argument/members.ts::A@3:14
+symbol static-argument/members.ts::g@6:3 -[calls]-> static-argument/members.ts::call@2:10 site=6:16
+symbol static-argument/members.ts::g@6:3 -[member_of]-> static-argument/members.ts::A@3:14
 symbol syntax/ambient.d.ts::pluginCall@2:19 -[member_of]-> syntax/ambient.d.ts::"virtual-plugin"@1:16
 symbol syntax/decorators.ts::method@7:3 -[member_of]-> syntax/decorators.ts::Decorated@5:14
 symbol syntax/generics.ts::run@24:17 -[calls]-> syntax/generics.ts::format@21:17 site=25:10

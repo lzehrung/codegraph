@@ -94,6 +94,8 @@ using syntax and facts proven from source. It must not emulate the full language
 - A fix for a call form adds or updates its cell in `tests/call-form-matrix/`, with the expected
   declaration and a same-named decoy. Regenerate `docs/coverage/call-forms.md` with
   `UPDATE_CALL_FORM_REPORT=1 npx vitest run tests/call-form-matrix.report.test.ts`.
+- A fix for a wrong or missed answer adds the form for every supported language that has it,
+  with the receiver's type declared in another file. Pin remaining failures with `@known-gap`.
 - When a change alters resolved edges, regenerate `tests/snapshots/graph-edges` with
   `npm run graph:snapshot` and review the diff. Both local gates fail while the snapshot is stale.
 - Regenerate `tests/snapshots/answers` with `npm run answers:snapshot` when goto/reference answers
