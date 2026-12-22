@@ -259,12 +259,12 @@ export function ledgerSnapshotRoots(corpusDir, names) {
   );
 }
 
-function snapshotSelections(options, fixtureRoots) {
+function snapshotSelections(options) {
   const names = snapshotNames(options.baseAnswers);
   if (!names.length || JSON.stringify(names) !== JSON.stringify(snapshotNames(options.headAnswers))) {
     throw new Error("Snapshot directories must have the same nonempty set of .txt files.");
   }
-  const roots = (options.corpusDir ? undefined : fixtureRoots) ?? ledgerSnapshotRoots(options.corpusDir, names);
+  const roots = ledgerSnapshotRoots(options.corpusDir, names);
   const byName = new Map(roots.map((root) => [root.name, root]));
   const selections = [];
   const sample = [];
@@ -300,7 +300,7 @@ function snapshotSelections(options, fixtureRoots) {
   return { projects: roots.flatMap((root) => root.projects), selections };
 }
 
-export function ledgerInputs(options, fixtureRoots) {
+export function ledgerInputs(options) {
   let inputs;
   if (options.root) {
     const project = { directory: options.root, label: path.basename(options.root) };
@@ -314,7 +314,7 @@ export function ledgerInputs(options, fixtureRoots) {
     }
     inputs = { projects: [project], selections: [...selections.values()] };
   } else {
-    inputs = snapshotSelections(options, fixtureRoots);
+    inputs = snapshotSelections(options);
   }
   const protectedDirectories = inputs.projects.map((project) => project.directory);
   if (options.baseAnswers) protectedDirectories.push(options.baseAnswers, options.headAnswers);

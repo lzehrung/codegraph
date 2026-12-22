@@ -108,6 +108,7 @@ type ReviewOptions = {
   timingFailure?: boolean;
   skipApplicableTiming?: boolean;
   workChange?: "parsed" | "read" | "stat" | "sql" | "readdir";
+  workScenario?: string;
   ledgerQueryFailure?: "timeout" | "recovered-batch";
   beforeSnapshotLock?: () => void;
 };
@@ -304,7 +305,10 @@ console.log(JSON.stringify({ ms, holder: holder.pid, input: fs.readFileSync(proj
           );
           counts = json<typeof counts>(fs.readFileSync(output, "utf8"));
         }
-        const steps = scenarios.map(({ id }) => ({ id, runs: [counts] }));
+        const steps = scenarios.map(({ id }) => ({
+          id,
+          runs: [options.workScenario && options.workScenario !== id ? { totals: {}, build: {} } : counts],
+        }));
         write(path.join(out, `${corpus.id}.json`), JSON.stringify({ steps }));
       }
       return {};
@@ -773,29 +777,32 @@ it("still verifies added work outside the timing gate", async () => {
 
 it("reports blockers and work that needs acceptance separately", async () => {
   const plan = process.env.CODEGRAPH_REVIEW_EXAMPLE_PLAN;
-  const fixtureAnswers = plan
-    ? json<NonNullable<ReviewOptions["fixtureAnswers"]>>(fs.readFileSync(plan, "utf8"))
+  const example = plan
+    ? json<{ fixtureAnswers: NonNullable<ReviewOptions["fixtureAnswers"]>; finding: Omit<Finding, "lane"> }>(
+        fs.readFileSync(plan, "utf8"),
+      )
     : undefined;
-  const reviewFinding = {
+  const reviewFinding = example?.finding ?? {
     severity: "P1",
-    title: "A forwarded name no longer resolves",
-    location: "consumer.ts:2:19",
-    evidence: "The base resolves the public name; the head does not.",
-    suggestedFix: "Preserve the public name when following the re-export.",
+    title: "A use no longer resolves",
+    location: "main.py:1:1",
+    evidence: "The base resolves the name; the head does not.",
+    suggestedFix: "Keep the correct declaration.",
   };
   const harness = await reviewHarness({
-    changedAnswers: true,
+    changedAnswers: !example,
     files: ["src/agent/session-lifecycle.ts"],
     workChange: "readdir",
+    workScenario: "no-change",
     reviewFinding,
-    ...(fixtureAnswers ? { fixtureAnswers } : {}),
+    ...(example ? { fixtureAnswers: example.fixtureAnswers } : {}),
   });
   const args = {
     base: "origin/main",
     head: "HEAD",
     baseline: harness.baseline,
     goals:
-      "Check the public name: (1) Resolve its declaration. Exclude decoys; 2. Check the reference sites.\n3) Check reference coverage.",
+      "1. Resolve the call inside invoke to its run parameter, not the module function.\n2. Include the call in references to the parameter, not the module function.\n3. Check reference coverage for both definitions.",
     mode: "change",
     corpora: [harness.extra],
     pinnedCorpusDir: harness.pinnedCorpusDir,

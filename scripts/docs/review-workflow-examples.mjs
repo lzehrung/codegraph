@@ -1,69 +1,89 @@
 import { execFileSync } from "node:child_process";
 import fs from "node:fs";
 import path from "node:path";
-import { runAnswerLedger } from "../answer-ledger.mjs";
-import { generateAnswerSnapshots, loadAnswerApi } from "../answer-snapshot-lib.mjs";
-import { ledgerCacheProblem } from "../review-evidence-cache.mjs";
+import { classifyAnswerPair, collectOracleEvidence } from "../answer-ledger-classify.mjs";
+import { probeBatch } from "../answer-ledger-worker.mjs";
+import { answerProjectRecords, loadAnswerApi } from "../answer-snapshot-lib.mjs";
 import { normalizeExample } from "./doc-examples-lib.mjs";
 
-const FIXTURE = "tests/edge-corpus/typescript/reexports-clean";
-const NAME = "reexports-clean";
+const FIXTURE = "tests/edge-corpus/python/scopes/api.py";
+const NAME = "python";
 const PAGE = "docs/review-workflows.md";
 const json = (value) => JSON.stringify(value, null, 2);
+const site = ({ file, line, column }) => `${file}:${line}:${column}`;
 
-async function fixtureSnapshots(root, scratch) {
-  const api = await loadAnswerApi(path.join(root, "dist"));
-  const base = path.join(scratch, "base-project");
-  const head = path.join(scratch, "head-project");
-  fs.cpSync(path.join(root, FIXTURE), base, { recursive: true });
-  fs.cpSync(base, head, { recursive: true });
-  const file = path.join(head, "facade.ts");
-  const before = fs.readFileSync(file, "utf8");
-  const after = before.replace('export * from "./source";', 'export { original as renamed } from "./source";');
-  if (before === after) throw new Error("The fixture no longer has the expected star re-export.");
-  fs.writeFileSync(file, after);
+async function fixtureEvidence(root, scratch) {
+  const dist = path.join(root, "dist");
+  const directory = path.join(scratch, "fixture");
+  const file = path.basename(FIXTURE);
+  const original = fs.readFileSync(path.join(root, FIXTURE), "utf8").trimEnd();
+  const source = `${original}\n\n\ndef invoke(run):\n    return run()`;
+  fs.mkdirSync(directory);
+  fs.writeFileSync(path.join(directory, file), `${source}\n`);
+  const project = { directory, prefix: "", label: FIXTURE };
+  const target = { file, line: source.split("\n").length, column: 12 };
+  const decoy = { file, line: original.split("\n").findIndex((line) => line.startsWith("def run(")) + 1, column: 5 };
+  const records = await answerProjectRecords(await loadAnswerApi(dist), project);
 
-  const context = ["source.ts", "consumer.ts"].flatMap((name) => [
-    `  // ${name}`,
-    ...fs
-      .readFileSync(path.join(base, name), "utf8")
-      .trimEnd()
-      .split("\n")
-      .map((line) => `  ${line}`),
-  ]);
-  const source = [
-    ...context,
-    "  // facade.ts",
-    ...before
-      .trimEnd()
-      .split("\n")
-      .map((line) => `- ${line}`),
-    ...after
-      .trimEnd()
-      .split("\n")
-      .map((line) => `+ ${line}`),
-  ].join("\n");
-
-  async function snapshot(side, directory) {
-    const fixture = { name: NAME, description: FIXTURE, projects: [{ directory, prefix: "", label: FIXTURE }] };
-    const filename = `${NAME}.txt`;
-    const records = await generateAnswerSnapshots(api, [fixture]);
-    const answers = path.join(scratch, `${side}-answers`);
-    fs.mkdirSync(answers);
-    fs.writeFileSync(path.join(answers, filename), records.get(filename));
-    return { fixture, answers };
+  function gotoRecord(position) {
+    const prefix = `goto ${site(position)} "run" -> `;
+    const record = records.find((line) => line.startsWith(`${prefix}ok `));
+    if (!record) throw new Error(`The fixture has no resolved run name at ${site(position)}.`);
+    return { prefix, answer: record.slice(prefix.length).replace(/ (?:via|prov)=.*/u, "") };
   }
 
-  return { source, base: await snapshot("base", base), head: await snapshot("head", head) };
+  const actual = gotoRecord(target);
+  const wrong = gotoRecord(decoy);
+  const fixtureAnswers = { name: NAME };
+  for (const [side, answer] of [
+    ["base", actual.answer],
+    ["head", wrong.answer],
+  ]) {
+    const answers = path.join(scratch, `${side}-answers`);
+    fs.mkdirSync(answers);
+    const filename = path.join(answers, `${NAME}.txt`);
+    fs.writeFileSync(filename, `${actual.prefix}${answer}\n`);
+    fixtureAnswers[side] = filename;
+  }
+
+  const observed = [];
+  await probeBatch(
+    { dist, project, cacheDir: path.join(scratch, "replay-cache") },
+    [target, decoy],
+    30_000,
+    (_target, answer) => observed.push(answer),
+  );
+  const [base, other] = observed;
+  // Simulate a head build that returns the real same-named declaration from the wrong scope.
+  const head = { ...base, goto: other.goto };
+  const row = { project, target, base, head, different: true };
+  collectOracleEvidence([row]);
+  const oracle = row.oracle;
+  const classification = classifyAnswerPair(base, head, oracle, { target });
+  if (classification?.class !== "regression") {
+    throw new Error(`The Python oracle did not confirm the wrong binding: ${oracle?.reason ?? json(classification)}.`);
+  }
+  const pointsTo = ({ definition }) => site({ file: definition.file, ...definition.range.start });
+  const ledger = {
+    target: site(target),
+    baseGoto: pointsTo(base.goto),
+    simulatedHeadGoto: pointsTo(head.goto),
+    oracle: { base: oracle.base.goto, head: oracle.head.goto },
+    classification,
+  };
+  const finding = {
+    severity: "P1",
+    title: "The call inside invoke resolves to the module function",
+    location: ledger.target,
+    evidence: `Base points to the parameter at ${ledger.baseGoto}; head points to the module function at ${ledger.simulatedHeadGoto}.`,
+    suggestedFix: "Resolve the call to the local parameter.",
+  };
+  return { source, fixtureAnswers, ledger, finding };
 }
 
-function captureReview(root, scratch, { base, head }) {
-  const filename = `${NAME}.txt`;
+function captureReview(root, scratch, { fixtureAnswers, finding }) {
   const plan = path.join(scratch, "review-example.json");
-  fs.writeFileSync(
-    plan,
-    json({ name: NAME, base: path.join(base.answers, filename), head: path.join(head.answers, filename) }),
-  );
+  fs.writeFileSync(plan, json({ fixtureAnswers, finding }));
   // Use just the example scenario from the existing fake-adapter harness, not the workflow suite.
   execFileSync(
     process.execPath,
@@ -89,43 +109,10 @@ function captureReview(root, scratch, { base, head }) {
   return JSON.parse(fs.readFileSync(`${plan}.out.json`, "utf8"));
 }
 
-async function ledgerExcerpt(root, scratch, { base, head }) {
-  const dist = path.join(root, "dist");
-  const out = path.join(scratch, "ledger");
-  const ledger = await runAnswerLedger(
-    [
-      "--base-dist",
-      dist,
-      "--head-dist",
-      dist,
-      "--base-answers",
-      base.answers,
-      "--head-answers",
-      head.answers,
-      "--out",
-      out,
-    ],
-    [base.fixture],
-  );
-  const problem = ledgerCacheProblem(ledger);
-  if (problem) throw new Error(problem);
-  const row = ledger.targets.find(
-    ({ target }) => target.file === "consumer.ts" && target.line === 2 && !target.declaration,
-  );
-  if (!row?.classification) throw new Error("The ledger did not classify the changed use in consumer.ts.");
-  return json({
-    target: row.target,
-    selection: row.selection,
-    baseGoto: row.base.goto.status,
-    headGoto: row.head.goto.status,
-    classification: row.classification,
-  });
-}
-
 export function reviewExamples({ root, scratch }) {
-  let snapshots;
+  let evidence;
   let review;
-  const prepare = () => (snapshots ??= fixtureSnapshots(root, scratch));
+  const prepare = () => (evidence ??= fixtureEvidence(root, scratch));
   const runReview = async () => (review ??= captureReview(root, scratch, await prepare()));
   return [
     {
@@ -137,20 +124,9 @@ export function reviewExamples({ root, scratch }) {
       },
     },
     { id: "review-goals", language: "json", run: async () => json((await runReview()).goals) },
-    { id: "review-fixture", language: "diff", run: async () => (await prepare()).source },
-    {
-      id: "review-snapshot-diff",
-      language: "diff",
-      async run() {
-        const { snapshotDiff } = await runReview();
-        return snapshotDiff
-          .split("\n")
-          .filter((line) => line.startsWith("### ") || /^[+-] goto consumer\.ts:\d+:\d+ "original" -> /.test(line))
-          .map((line) => line.replace(/ (?:via|prov)=.*/u, ""))
-          .join("\n");
-      },
-    },
-    { id: "review-ledger", language: "json", run: async () => ledgerExcerpt(root, scratch, await prepare()) },
+    { id: "review-fixture", language: "python", run: async () => (await prepare()).source },
+    { id: "review-snapshot-diff", language: "diff", run: async () => (await runReview()).snapshotDiff },
+    { id: "review-ledger", language: "json", run: async () => json((await prepare()).ledger) },
     { id: "review-result", language: "json", run: async () => json((await runReview()).result) },
     {
       id: "review-report",

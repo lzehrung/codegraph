@@ -1,10 +1,12 @@
 # Review workflows
 
-Use Open Dynamic Workflows (ODW) to check a Codegraph change before it reaches `main`. A worker can implement the change on a branch, or `codegraph-fix` can reproduce the problem, implement the fix, and start the review. Both paths use the read-only `codegraph-pre-merge` workflow on built base and head checkouts.
+Codegraph answers questions like "Where is this defined?" A wrong answer can look just like a right one. A change can break answers in a language you did not edit, make a saved index disagree with a fresh one, or slow every update.
 
-The regression lane checks answers and graph edges. The test-gaps lane looks for missing tests, the cache lane checks whether updates and saved data agree with a fresh build, and the performance lane checks for extra work and slowdowns.
+A review compares the current build (`base`) with the changed build (`head`) on the same corpus, a set of source files used for the checks. A snapshot records a build's answers or graph links. The ledger reports what each build returns when the review repeats a changed query, and explains how it classified the difference.
 
-Fix confirmed findings and recheck them before you run `npm run merge:pr`. The review reuses saved evidence, so you do not have to repeat every check. See [Verification order](../CONTRIBUTING.md#verification-order).
+A lane is one part of the review. The regression lane checks answers and graph links, the test-gaps lane looks for missing tests, the cache lane checks saved indexes, and the performance lane checks for extra work and slowdowns.
+
+Open Dynamic Workflows (ODW) runs both workflows. Use `codegraph-fix` to reproduce a problem, make the change, and start a review. Use the read-only `codegraph-pre-merge` to review an existing branch. Fix confirmed findings and recheck them before `npm run merge:pr`; see [Verification order](../CONTRIBUTING.md#verification-order).
 
 ```mermaid
 flowchart TD
@@ -12,7 +14,7 @@ flowchart TD
   Start --> Fix["codegraph-fix reproduces and implements"]
   Worker --> Review["codegraph-pre-merge"]
   Fix --> Review
-  Review -->|Findings| Round["Fix round: rerun repros and ledger"]
+  Review -->|Findings| Round["Fix round: rerun failing cases and ledger"]
   Round -->|New mechanism or other answer changes| Review
   Round -->|"Rechecks pass; no new review needed"| Merge["npm run merge:pr"]
   Review -->|Clean| Merge
@@ -20,7 +22,7 @@ flowchart TD
 
 ## Worked example
 
-Follow a change that affects the public name a file imports. This example uses a small TypeScript fixture and the fake adapter in the workflow tests; it does not run live agents or pinned corpora.
+Follow a change that makes a Python call point to the wrong definition. This example uses real Codegraph answers from a small fixture and simulates a broken head build. The workflow test adapter supplies findings without live agents or the fixed corpus revisions a real review uses.
 
 ### Write the review args file
 
@@ -37,7 +39,7 @@ odw run codegraph-pre-merge --wait --source <worktree> --args @review-args.json 
   "base": "origin/main",
   "head": "HEAD",
   "baseline": "/example/base",
-  "goals": "Check the public name: (1) Resolve its declaration. Exclude decoys; 2. Check the reference sites.\n3) Check reference coverage.",
+  "goals": "1. Resolve the call inside invoke to its run parameter, not the module function.\n2. Include the call in references to the parameter, not the module function.\n3. Check reference coverage for both definitions.",
   "mode": "change",
   "corpora": ["/example/extra"],
   "pinnedCorpusDir": "/example/corpora",
@@ -49,7 +51,7 @@ odw run codegraph-pre-merge --wait --source <worktree> --args @review-args.json 
 
 ### Check how the review reads goals
 
-The workflow gives each item an ID. In this example, the introduction before `(1)` is one item, but the sentence about decoys stays with `(1)`.
+Write one numbered check per line. The workflow gives each check an ID, which the lanes use to report their work. It also accepts `(1)` and `1)`.
 
 <!-- example:review-goals:start -->
 
@@ -57,19 +59,15 @@ The workflow gives each item an ID. In this example, the introduction before `(1
 [
   {
     "id": "goal-1",
-    "text": "Check the public name:"
+    "text": "1. Resolve the call inside invoke to its run parameter, not the module function."
   },
   {
     "id": "goal-2",
-    "text": "(1) Resolve its declaration. Exclude decoys;"
+    "text": "2. Include the call in references to the parameter, not the module function."
   },
   {
     "id": "goal-3",
-    "text": "2. Check the reference sites."
-  },
-  {
-    "id": "goal-4",
-    "text": "3) Check reference coverage."
+    "text": "3. Check reference coverage for both definitions."
   }
 ]
 ```
@@ -78,66 +76,61 @@ The workflow gives each item an ID. In this example, the introduction before `(1
 
 ### Compare snapshot records and replay a changed answer
 
-The fixture has a source declaration, a file that re-exports it, and a consumer. The `@` tags in comments mark test expectations. For this demonstration, the snapshot producer runs twice with one build: once on the original fixture and once on a copy where `facade.ts` exposes a different name.
+In this copy of `api.py`, `invoke` takes a parameter named `run`. The function at the top of the file has the same name, but the call inside `invoke` uses the parameter. The `@def` comment marks a test expectation.
 
 <!-- example:review-fixture:start -->
 
-```diff
-  // source.ts
-  // @def original @coverage original complete
-  export const original = 1;
-  // consumer.ts
-  import { original } from "./facade";
-  const forwarded = original; // @ref original @goto original
-  // facade.ts
-- export * from "./source";
-+ export { original as renamed } from "./source";
+```python
+# @def importedRun=run
+def run():
+    return 1
+
+
+def invoke(run):
+    return run()
 ```
 
 <!-- example:review-fixture:end -->
 
-Prepare creates a run directory under the scratch path. The workflow writes evidence in the run directory's `deterministic/` subdirectory. This excerpt from `fixture-answers.diff` shows `goto` for the consumer, without provenance. The header counts all added and removed records for the fixture.
+Prepare creates a run directory under the scratch path. The workflow writes evidence in the run directory's `deterministic/` subdirectory. For this example, the base snapshot has the built Codegraph answer for the call, and the simulated head snapshot points to the function at the top of the file instead. The workflow compares these two records in `fixture-answers.diff`.
 
 <!-- example:review-snapshot-diff:start -->
 
 ```diff
-### reexports-clean.txt: +8 -6
-+ goto consumer.ts:1:10 "original" -> not_found "No matching local or imported definition"
-- goto consumer.ts:1:10 "original" -> ok source.ts:2:14-2:22 variable "original"
-+ goto consumer.ts:2:19 "original" -> not_found "No matching local or imported definition"
-- goto consumer.ts:2:19 "original" -> ok source.ts:2:14-2:22 variable "original"
+### python.txt: +1 -1
++ goto api.py:7:12 "run" -> ok api.py:2:5-2:8 function "run"
+- goto api.py:7:12 "run" -> ok api.py:6:12-6:15 variable "run"
 ```
 
 <!-- example:review-snapshot-diff:end -->
 
-`npm run answers:ledger` replays changed positions from the snapshots. Below is one row from `ledger.json`, with only the `goto` status from each answer. Both replays use the same build and the original fixture bytes, so the queries agree and the row is `unclear`: the change in the snapshots did not reproduce.
+`npm run answers:ledger` repeats changed queries on both builds to see which answer is correct. Here the classifier uses a Python oracle, a check of what the syntax proves, to compare the observed base answer with the simulated head answer. The call uses the parameter, so a head answer that points to the function at the top of the file is a `regression`.
 
 <!-- example:review-ledger:start -->
 
 ```json
 {
-  "target": {
-    "file": "consumer.ts",
-    "line": 2,
-    "column": 19
+  "target": "api.py:7:12",
+  "baseGoto": "api.py:6:12",
+  "simulatedHeadGoto": "api.py:2:5",
+  "oracle": {
+    "base": "right",
+    "head": "wrong"
   },
-  "selection": "changed",
-  "baseGoto": "ok",
-  "headGoto": "ok",
   "classification": {
-    "class": "unclear",
-    "rule": "snapshot-change-not-reproduced"
+    "class": "regression",
+    "rule": "python-use-retargets-to-wrong-binding"
   }
 }
 ```
 
 <!-- example:review-ledger:end -->
 
-In a real review, use the same fixture bytes for both snapshots and both replays, and use the respective base and head builds. See the [answer ledger](benchmarks/answer-ledger.md) for the command and classification rules.
+An `unclear` row means the evidence does not settle which answer is right; check the source and repeat the query. In a real review, use the same fixture bytes for both snapshots and both replays, and use the respective base and head builds. See the [answer ledger](benchmarks/answer-ledger.md) for the command and classification rules.
 
 ### Read the result and decide what to do
 
-The fake adapter supplies one introduced regression and an increase in directory reads for this example. `answerChanges` counts snapshot records, not ledger queries. The simulated findings below are not findings from the ledger replay above.
+The simulated review confirms the wrong target as one blocker. `answerChanges` counts records: one correct answer was removed and one wrong answer was added, but both describe the same bug. The test adapter also reports extra directory reads when no file changed. A fingerprint identifies the exact extra work the review reproduced.
 
 <!-- example:review-result:start -->
 
@@ -147,16 +140,16 @@ The fake adapter supplies one introduced regression and an increase in directory
   "blockers": [
     {
       "severity": "P1",
-      "title": "A forwarded name no longer resolves",
-      "location": "consumer.ts:2:19"
+      "title": "The call inside invoke resolves to the module function",
+      "location": "api.py:7:12"
     }
   ],
   "answerChanges": {
-    "added": 9,
-    "removed": 7,
+    "added": 1,
+    "removed": 1,
     "byClass": {
       "fix": 0,
-      "regression": 16,
+      "regression": 2,
       "conservative-loss": 0,
       "unclear": 0
     }
@@ -171,7 +164,7 @@ The fake adapter supplies one introduced regression and an increase in directory
 
 <!-- example:review-result:end -->
 
-The human report names the confirmed blocker and the separate work candidate. The hash in this example is a placeholder: use the fingerprint from your own report if you accept a reproduced cost.
+The human report names the blocker and the extra work separately. The hash in this example is a placeholder: use the fingerprint from your own report if you accept a reproduced cost.
 
 <!-- example:review-report:start -->
 
@@ -179,13 +172,15 @@ The human report names the confirmed blocker and the separate work candidate. Th
 # Codegraph pre-merge review
 - Range: origin/main...HEAD; mode: change.
 - Outcome: not clean; confirmed blockers: 1; needs acceptance: 1; unprobed goals: 0; accepted costs: 0; preexisting follow-ups: 0; minor: 0; unconfirmed dropped: 0; duplicates merged: 0.
-- Answers: +9 / -7; classes: {"fix":0,"regression":16,"conservative-loss":0,"unclear":0}.
-- BLOCKER P1 consumer.ts:2:19 (regression): A forwarded name no longer resolves. The base resolves the public name; the head does not.
-Verification: Verified Fix: Preserve the public name when following the re-export.
-- NEEDS ACCEPTANCE work:source-readdir:<hash> P0  (performance): Head adds readdir work on source paths (hono cold 2->3, hono no-change 2->3, hono edit-file 2->3 and 11 more).
+- Answers: +1 / -1; classes: {"fix":0,"regression":2,"conservative-loss":0,"unclear":0}.
+- BLOCKER P1 api.py:7:12 (regression): The call inside invoke resolves to the module function. Base points to the parameter at api.py:6:12; head points to the module function at api.py:2:5.
+Verification: Verified Fix: Resolve the call to the local parameter.
+- NEEDS ACCEPTANCE work:source-readdir:<hash> P0  (performance): Head adds readdir work on source paths (hono no-change 2->3, humanizer no-change 2->3).
 ```
 
 <!-- example:review-report:end -->
+
+Fix Codegraph's answer for the call, then rerun the failing case and `npm run answers:ledger` against base. Remove the extra directory reads, or give their fingerprint and a reason in `acceptedCosts`.
 
 ### Run a fix round
 

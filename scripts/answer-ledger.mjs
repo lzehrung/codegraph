@@ -3,7 +3,7 @@ import os from "node:os";
 import path from "node:path";
 import { parseArgs } from "node:util";
 import { isDeepStrictEqual } from "node:util";
-import { fileURLToPath, pathToFileURL } from "node:url";
+import { fileURLToPath } from "node:url";
 import {
   answerCacheKey,
   distIdentity,
@@ -398,9 +398,9 @@ async function replay(options, entries, base, head) {
   return { schemaVersion: 1, builds: { base: base.id, head: head.id }, sharedBuild, summary, targets };
 }
 
-async function run(options, fixtureRoots) {
+async function run(options) {
   const started = performance.now();
-  const entries = ledgerInputs(options, fixtureRoots);
+  const entries = ledgerInputs(options);
   const base = { dist: options.baseDist, id: await distIdentity(options.baseDist) };
   const head =
     options.headDist === options.baseDist ? base : { dist: options.headDist, id: await distIdentity(options.headDist) };
@@ -422,24 +422,13 @@ async function run(options, fixtureRoots) {
   console.log(
     `${summary.targets} targets; ${summary.counts.differing} differences (${summary.counts.fix} fix, ${summary.counts.regression} regression, ${summary.counts["conservative-loss"]} conservative-loss, ${summary.counts.unclear} unclear). Elapsed: ${((performance.now() - started) / 1000).toFixed(2)}s.`,
   );
-  return ledger;
 }
 
-/** Runs the ledger with its normal roots or with caller-supplied copies of fixture projects. */
-export async function runAnswerLedger(argv, fixtureRoots) {
-  const options = optionsFor(argv);
-  if (!options) {
-    console.log(USAGE.trimEnd());
-    return;
-  }
-  return run(options, fixtureRoots);
-}
-
-if (process.argv[1] && import.meta.url === pathToFileURL(path.resolve(process.argv[1])).href) {
-  try {
-    await runAnswerLedger(process.argv.slice(2));
-  } catch (error) {
-    console.error(error.message);
-    process.exitCode = 1;
-  }
+try {
+  const options = optionsFor(process.argv.slice(2));
+  if (!options) console.log(USAGE.trimEnd());
+  else await run(options);
+} catch (error) {
+  console.error(error.message);
+  process.exitCode = 1;
 }
