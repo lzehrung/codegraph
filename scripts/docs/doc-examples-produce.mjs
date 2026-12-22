@@ -3,6 +3,7 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { chunkingExamples } from "./chunking-examples.mjs";
 import { cliExamples } from "./cli-examples.mjs";
+import { libraryExamples } from "./library-examples.mjs";
 import { mcpExamples } from "./mcp-examples.mjs";
 import { reviewExamples } from "./review-workflow-examples.mjs";
 import { searchExamples } from "./search-examples.mjs";
@@ -20,6 +21,7 @@ const entries = [
   ...workflowExamples({ tour }),
   ...searchExamples({ tour }),
   ...chunkingExamples({ tour }),
+  ...libraryExamples({ tour }),
 ];
 const examples = [];
 for (const { id, page, language, run } of entries) {
