@@ -167,7 +167,7 @@ export async function distIdentity(dist) {
   return identityKey({ tree, build: await buildIdentity(checkout, dist) });
 }
 
-const CACHE_FORMAT = 3;
+const CACHE_FORMAT = 4;
 let queryRuntime;
 
 function queryRuntimeIdentity() {
@@ -184,7 +184,7 @@ function queryRuntimeIdentity() {
   ];
 }
 
-export function answerCacheKey(build, revision, target, timeoutMs) {
+export function answerCacheKey(build, revision, target, timeoutMs, phase, context) {
   return digest(
     JSON.stringify([
       CACHE_FORMAT,
@@ -193,6 +193,8 @@ export function answerCacheKey(build, revision, target, timeoutMs) {
       revision,
       targetKey(target),
       timeoutMs,
+      phase,
+      context,
     ]),
   );
 }

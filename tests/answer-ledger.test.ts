@@ -140,16 +140,26 @@ describe("answer ledger inputs", () => {
     const [{ revision, target }] = ledgerInputs(options);
     const build = await distIdentity(buildDist);
     const cache = targetCache(options.cacheDir);
-    const key = answerCacheKey(build, revision, target, 30_000);
+    const key = answerCacheKey(build, revision, target, 30_000, "solo", undefined);
     const value = { batch: answer() };
     cache.write(key, value);
     expect(cache.read(key)).toEqual(value);
-    expect(cache.read(answerCacheKey(build, revision, target, 10_000))).toBeUndefined();
+    expect(cache.read(answerCacheKey(build, revision, target, 10_000, "solo", undefined))).toBeUndefined();
+    const batch = answerCacheKey(build, revision, target, 30_000, "batch", "ordered-companions");
+    cache.write(batch, { batch: answer({ lines: [3] }) });
+    expect(cache.read(key)).toEqual(value);
+    expect(
+      cache.read(answerCacheKey(build, revision, target, 30_000, "secondBatch", "ordered-companions")),
+    ).toBeUndefined();
+    expect(
+      cache.read(answerCacheKey(build, revision, target, 30_000, "batch", "different-companions")),
+    ).toBeUndefined();
     fs.writeFileSync(program, "export const version = 2;\n");
-    expect(cache.read(answerCacheKey(await distIdentity(buildDist), revision, target, 30_000))).toBeUndefined();
+    const newBuild = await distIdentity(buildDist);
+    expect(cache.read(answerCacheKey(newBuild, revision, target, 30_000, "solo", undefined))).toBeUndefined();
     fs.writeFileSync(source, "x = 2\n");
     const [edited] = ledgerInputs(options);
-    expect(cache.read(answerCacheKey(build, edited.revision, target, 30_000))).toBeUndefined();
+    expect(cache.read(answerCacheKey(build, edited.revision, target, 30_000, "solo", undefined))).toBeUndefined();
   });
 });
 
@@ -277,6 +287,8 @@ async function fakeSnapshotReplay(source: string) {
     references: Record<string, Anchor[]>,
     snapshot: string,
     language = "python",
+    beforeGoto = "",
+    beforeRefs = "",
   ): FakeBuild {
     const answers = path.join(scratch, label, "answers");
     const dist = path.join(scratch, label, "dist");
@@ -292,6 +304,7 @@ const definitions = ${JSON.stringify(definitions)};
 const byPosition = new Map(definitions.map((def) => [position(def.range.start), def]));
 const bindings = ${JSON.stringify(bindings)};
 const references = ${JSON.stringify(references)};
+const seen = new Set();
 const identity = (file) => file;
 export const isNativeTreeSitterAvailable = () => true;
 export const isUnsupportedParserInputError = () => false;
@@ -309,6 +322,8 @@ export const createAgentSession = () => ({
 });
 export function goToDefinition(_index, request) {
   const key = position(request);
+  seen.add(key);
+  ${beforeGoto}
   const definition = byPosition.get(bindings[key] ?? key);
   return definition ? { status: "ok", definition } : { status: "not_found" };
 }
@@ -319,7 +334,8 @@ function sites(def) {
   }));
 }
 export function findReferences(index, request) {
-  const definition = request.def ?? goToDefinition(index, request).definition;
+  let definition = request.def ?? goToDefinition(index, request).definition;
+  ${beforeRefs}
   if (!definition) return { status: "not_found" };
   return { status: "ok", definition, referenceCoverage: { state: "complete" }, references: sites(definition) };
 }
@@ -348,7 +364,7 @@ export function previewRenameInSnapshot(_snapshot, { handle, newName }) {
     return { dist, answers };
   }
 
-  function replay(label: string, before: FakeBuild, after: FakeBuild) {
+  function replay(label: string, before: FakeBuild, after: FakeBuild, ...args: string[]) {
     return runLedger(
       path.join(scratch, label),
       [
@@ -362,13 +378,174 @@ export function previewRenameInSnapshot(_snapshot, { handle, newName }) {
         after.answers,
         "--cache-dir",
         cache,
+        ...args,
       ],
       script,
     );
   }
 
-  return { build, replay };
+  function summary(label: string) {
+    return fs.readFileSync(path.join(scratch, label, "summary.md"), "utf8");
+  }
+
+  return { build, replay, summary };
 }
+
+async function confirmationFixture(count: number, beforeGoto: string) {
+  const { build, replay, summary } = await fakeSnapshotReplay("x = 1\ny = 2\n");
+  const definitions = [fakeDefinition([1, 1], "x", "variable"), fakeDefinition([2, 1], "y", "variable")];
+  const references: Record<string, Anchor[]> = { "1:1": [[1, 1]], "2:1": [[2, 1]] };
+  const columns = Array.from({ length: count }, (_, i) => i + 10);
+  const bindings = Object.fromEntries(columns.map((column) => [`1:${column}`, "1:1"]));
+  const snapshot = (result: string) => sorted(...columns.map((column) => `goto main.py:1:${column} "x" -> ${result}`));
+  const base = build("base", definitions, bindings, references, snapshot("ok"), "fixture");
+  const head = build("head", definitions, bindings, references, snapshot("not_found"), "fixture", beforeGoto);
+  return { replay: (label: string, ...args: string[]) => replay(label, base, head, "--jobs", "4", ...args), summary };
+}
+
+it("resolves a companion-dependent answer with solo replay and keeps other confirmations batched", async () => {
+  const fake = await confirmationFixture(
+    42,
+    'if (request.column === 51 && seen.size > 21) return { status: "ok", definition: definitions[1] };',
+  );
+  const measured = fake.replay("batch-confirmation");
+  expect(measured.summary.confirmation).toEqual({
+    base: { secondBatch: 2, solo: 0, sample: 40 },
+    head: { secondBatch: 1, solo: 1, sample: 40 },
+  });
+  expect(measured.summary.fallback).toBe(false);
+  expect(measured.targets[41]).toMatchObject({
+    target: { column: 51 },
+    confirmation: { head: "solo" },
+    batch: { head: { goto: { definition: { name: "y" } } } },
+    secondBatch: { head: { goto: { definition: { name: "x" } } } },
+    head: { goto: { definition: { name: "x" } } },
+  });
+  const warm = fake.replay("warm");
+  expect(warm.summary.cache.head.secondBatch).toEqual({ hits: 42, queried: 0 });
+  expect(warm.targets).toEqual(measured.targets);
+
+  const legacy = fake.replay("solo-all", "--solo-all");
+  expect(legacy.summary.cache.base).toEqual({
+    batch: { hits: 42, queried: 0 },
+    secondBatch: { hits: 0, queried: 0 },
+    solo: { hits: 40, queried: 2 },
+  });
+  expect(legacy.summary.confirmation.head).toEqual({ secondBatch: 0, solo: 42, sample: 0 });
+  type AnswerRow = { base: object; head: object; classification: object };
+  const outcomes = ({ targets }: { targets: AnswerRow[] }) =>
+    targets.map(({ base, head, classification }) => ({ base, head, classification }));
+  expect(outcomes(legacy)).toEqual(outcomes(measured));
+}, 30_000);
+
+it("falls back on both builds when a sampled solo answer disagrees with two agreeing batches", async () => {
+  const fake = await confirmationFixture(45, 'if (seen.size > 1) return { status: "ok", definition: definitions[1] };');
+  const measured = fake.replay("sample-mismatch");
+  expect(measured.summary.confirmation).toEqual({
+    base: { secondBatch: 0, solo: 5, sample: 40 },
+    head: { secondBatch: 0, solo: 5, sample: 40 },
+  });
+  expect(measured.summary.fallback).toBe(true);
+  expect(measured.summary.counts).toMatchObject({ differing: 0, unverified: 45 });
+  expect(fake.summary("sample-mismatch")).toContain("Solo fallback: ran after a sample mismatch.");
+  expect(
+    measured.targets.filter((row: { confirmation: { head: string } }) => row.confirmation.head === "sample"),
+  ).toEqual(
+    expect.arrayContaining([
+      expect.objectContaining({
+        batch: expect.objectContaining({
+          head: expect.objectContaining({
+            goto: expect.objectContaining({ definition: expect.objectContaining({ name: "y" }) }),
+          }),
+        }),
+        head: expect.objectContaining({
+          goto: expect.objectContaining({ definition: expect.objectContaining({ name: "x" }) }),
+        }),
+      }),
+    ]),
+  );
+}, 30_000);
+
+it.each([
+  ["timeout", "Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 5000);"],
+  ["error", "process.exit(7);"],
+])("replays a batch %s solo without treating the failure as sample evidence", async (status, operation) => {
+  const fake = await confirmationFixture(4, `if (request.column === 13 && seen.size === 4) ${operation}`);
+  const measured = fake.replay(status, "--timeout", "1");
+  expect(measured.summary.confirmation.head).toEqual({ secondBatch: 0, solo: 1, sample: 3 });
+  expect(measured.summary.fallback).toBe(false);
+  expect(measured.targets[3]).toMatchObject({
+    confirmation: { head: "solo" },
+    batch: { head: { goto: { status } } },
+    secondBatch: { head: { goto: { status: "ok" } } },
+    head: { goto: { status: "ok" } },
+  });
+});
+
+async function positionalFixture(count: number, beforeRefs: string) {
+  const { build, replay } = await fakeSnapshotReplay("x = 1\ny = 2\n");
+  const columns = Array.from({ length: count }, (_, i) => i + 10);
+  const declarations = columns.map((column) => fakeDefinition([1, column], "x", "variable"));
+  const baseRefs: Record<string, Anchor[]> = Object.fromEntries(
+    columns.map((column) => [`1:${column}`, [[1, column]]]),
+  );
+  const base = build(
+    "base",
+    declarations,
+    {},
+    baseRefs,
+    sorted(...columns.map((column) => `refs main.py:1:${column}-1:${column + 1} variable "x" -> ok count=1`)),
+    "fixture",
+  );
+  const head = build(
+    "head",
+    [fakeDefinition([1, 1], "x", "variable"), fakeDefinition([2, 1], "y", "variable")],
+    Object.fromEntries(columns.map((column) => [`1:${column}`, "1:1"])),
+    { "1:1": [[1, 1]], "2:1": [[2, 1]] },
+    sorted(),
+    "fixture",
+    "",
+    beforeRefs,
+  );
+  return (label: string, ...args: string[]) => replay(label, base, head, "--jobs", "4", ...args);
+}
+
+it("uses a fresh process when declaration-position batches disagree", async () => {
+  const replay = await positionalFixture(4, "if (request.column === 13 && seen.size > 2) definition = definitions[1];");
+  const measured = replay("positional-disagreement");
+  expect(measured.summary.fallback).toBe(false);
+  expect(measured.summary.positional).toMatchObject({
+    targets: 4,
+    confirmation: { head: { secondBatch: 0, solo: 1, sample: 3 } },
+  });
+  expect(measured.targets[3]).toMatchObject({
+    exactDeclaration: { head: { refs: { status: "not_found", reason: "Snapshot declaration is absent." } } },
+    positional: {
+      confirmation: { head: "solo" },
+      batch: { head: { refs: { definition: { name: "y" } } } },
+      secondBatch: { head: { refs: { definition: { name: "x" } } } },
+    },
+    head: { refs: { definition: { name: "x" } } },
+  });
+  const legacy = replay("positional-all-solo", "--solo-all");
+  expect(legacy.summary.positional.confirmation.head).toEqual({ secondBatch: 0, solo: 4, sample: 0 });
+  expect(legacy.summary.positional.cache.head.secondBatch).toEqual({ hits: 0, queried: 0 });
+  expect(legacy.targets[3].head).toEqual(measured.targets[3].head);
+}, 30_000);
+
+it("rechecks both positions and original targets when the positional sample disagrees", async () => {
+  const replay = await positionalFixture(45, "if (seen.size > 1) definition = definitions[1];");
+  const measured = replay("positional-fallback");
+  expect(measured.summary.fallback).toBe(true);
+  expect(measured.summary.positional).toMatchObject({ targets: 45, fallback: true });
+  const counts = { secondBatch: 0, solo: 5, sample: 40 };
+  expect(measured.summary.confirmation).toEqual({ base: counts, head: counts });
+  expect(measured.summary.positional.confirmation).toEqual({ base: counts, head: counts });
+  const headDefinitions = measured.targets.map(
+    ({ head }: { head: { refs: { definition: { name: string } } } }) => head.refs.definition.name,
+  );
+  expect(headDefinitions).toEqual(Array.from({ length: 45 }, () => "x"));
+}, 30_000);
 
 it.skipIf(noPython)(
   "replays a removed declaration at its position on both builds",
@@ -928,7 +1105,7 @@ it("queries a real Python project with identical dists, then reuses its result",
   expect(fs.readFileSync(path.join(out, "summary.md"), "utf8")).toContain("## Regressions\n\nNone.");
 }, 30_000);
 
-it("rechecks a changed snapshot target alone and reports a difference it cannot reproduce", async () => {
+it("samples a changed snapshot target solo and reports a difference it cannot reproduce", async () => {
   const out = await roots.create("cg-ledger-solo-output-");
   const base = await roots.create("cg-ledger-solo-base-");
   const head = await roots.create("cg-ledger-solo-head-");
@@ -938,6 +1115,7 @@ it("rechecks a changed snapshot target alone and reports a difference it cannot 
   const args = ["--base-answers", base, "--head-answers", head];
   const first = runLedger(out, args);
   expect(first.summary.counts).toMatchObject({ differing: 0, equal: 0, unverified: 1, unclear: 1 });
+  expect(first.summary.confirmation.base).toEqual({ secondBatch: 0, solo: 0, sample: 1 });
   expect(first.summary.cache.base.solo).toEqual({ hits: 0, queried: 1 });
   expect(first.targets).toMatchObject([
     {
