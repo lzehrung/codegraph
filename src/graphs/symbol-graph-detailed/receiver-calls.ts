@@ -1425,11 +1425,23 @@ export function classifyReceiver(
   const cacheKey = proofCache ? cacheScope + "\u0000" + receiver.startIndex + "\u0000" + receiver.endIndex : "";
   let proof = proofCache?.get(cacheKey);
   if (!proof) {
-    const typeEvidence = receiverTypeEvidence(receiver, source, sup, syntax);
-    proof = {
-      typeEvidence,
-      locallyBound: !typeEvidence && receiverIsName && bindsLocalValue(receiver, text, source, sup),
-    };
+    const positionedType = receiverIsName
+      ? syntax.policy?.receiverResolution?.syntax?.positionedBindingType
+      : undefined;
+    if (positionedType) {
+      const scope = typeof scopeIndex === "function" ? scopeIndex() : scopeIndex;
+      const typeNode = scope ? positionedType(receiver, source, sup, syntax, receiverSyntaxDeps, scope) : null;
+      proof = {
+        typeEvidence: typeNode ? { typeNode, origin: "declared-type" } : null,
+        locallyBound: typeNode === null,
+      };
+    } else {
+      const typeEvidence = receiverTypeEvidence(receiver, source, sup, syntax);
+      proof = {
+        typeEvidence,
+        locallyBound: !typeEvidence && receiverIsName && bindsLocalValue(receiver, text, source, sup),
+      };
+    }
     proofCache?.set(cacheKey, proof);
   }
   if (proof.typeEvidence?.origin === "declared-return") {
@@ -1467,6 +1479,9 @@ export function classifyReceiver(
       typeNode,
       memberScope: hasStaticMemberDistinction(sup.id) ? "instance" : "any",
     };
+  }
+  if (proof.locallyBound && syntax.policy?.receiverResolution?.syntax?.positionedBindingType) {
+    return { kind: "unknown", receiver };
   }
   if (importProof === "static-type") {
     return { kind: "named-type", proof: "static-type", typeName: text, typeNode: receiver, memberScope: "static" };

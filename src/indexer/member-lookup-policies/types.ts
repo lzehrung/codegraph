@@ -714,14 +714,14 @@ export type MemberLookupPolicy = {
     | Promise<{ definition?: SymbolDef; unprovenFile?: FileId } | undefined>
     | { definition?: SymbolDef; unprovenFile?: FileId }
     | undefined;
-  /** A same-spelled declaration might need a rename edit but is not a proven reference. */
+  /** A same-spelled declaration might need a rename edit, even when its token also proves a reference. */
   unprovenDeclarationCounterpart?(
     index: ProjectIndex,
     file: FileId,
     node: SyntaxNodeLike,
     definition: SymbolDef,
     definitionName: SyntaxNodeLike,
-  ): boolean;
+  ): boolean | "shared-reference";
   /** Callables that are alternatives for one name; the first is the representative in call edges. */
   callableDeclarationPairs?(
     index: ProjectIndex,
@@ -874,6 +874,15 @@ export type DeclaredReturnRules = Readonly<{
 }>;
 export type ReceiverSyntaxRules = Readonly<{
   declaredReturn?: DeclaredReturnRules;
+  /** Type of the positioned value binding: null for an unknown type, undefined for an unbound or non-value name. */
+  positionedBindingType?(
+    receiver: SyntaxNodeLike,
+    source: string,
+    support: LanguageSupport,
+    syntax: ReceiverSyntaxContext,
+    deps: ReceiverSyntaxDeps,
+    scope: ScopeIndex,
+  ): SyntaxNodeLike | null | undefined;
   parallelBindings?: Readonly<
     Record<
       string,

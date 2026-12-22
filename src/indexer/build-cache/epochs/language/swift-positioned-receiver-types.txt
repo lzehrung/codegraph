@@ -1,0 +1,1 @@
+Swift receiver syntax types a value from its positioned scope binding.

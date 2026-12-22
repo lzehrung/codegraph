@@ -1,0 +1,1 @@
+Swift capture names are indexed as closure-local bindings, with outer reads in capture lists.

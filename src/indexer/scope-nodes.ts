@@ -84,7 +84,10 @@ import {
   rustPatternBindingVisibleAt,
 } from "./scope-binding-policies/rust-binding.js";
 import {
+  isSwiftCaptureBindingName,
+  isSwiftCaptureRead,
   isSwiftVariableBindingName,
+  swiftCaptureBindingHidden,
   swiftConditionalBindingParents,
   swiftImplicitErrorScope,
   swiftPatternBindingVisibleAt,
@@ -1093,6 +1096,10 @@ export const SCOPE_NODE_ROWS: Record<string, ScopeNodeRow> = {
       enter: () => undefined,
       leave: () => undefined,
       unproven: (node) => {
+        if (isSwiftCaptureRead(node)) {
+          const outer = lookup(node.text, node);
+          return outer ? [outer] : undefined;
+        }
         const read = swiftUnprovenBindingRead(node);
         if (!read) return undefined;
         const own = lookup(node.text, node, (binding) => binding.node?.id === node.id);
@@ -1105,6 +1112,7 @@ export const SCOPE_NODE_ROWS: Record<string, ScopeNodeRow> = {
     referenceNeedsVerification: (node, _errors, _imports, normalize) =>
       !!swiftUnprovenPatternScope(node, normalize(node.text)),
     acceptLocalCapture: (name) => {
+      if (name.parent?.type === "capture_list_item") return isSwiftCaptureBindingName(name);
       if (swiftConditionalBindingParents.has(name.parent?.type ?? "")) return isSwiftVariableBindingName(name);
       if (name.parent?.type !== "lambda_parameter") return true;
       if (name.text === "_") return false;
@@ -1116,6 +1124,7 @@ export const SCOPE_NODE_ROWS: Record<string, ScopeNodeRow> = {
     },
     typeOnlyName: isSwiftExtensionTypeName,
     namespaceHidesBinding: (_row, binding, use, normalize) => {
+      if (binding.node && swiftCaptureBindingHidden(binding.node, use)) return true;
       const closureType = use.type === "type_identifier" && binding.node?.parent?.type === "lambda_parameter";
       if (closureType && binding.kind === "param") {
         return true;
@@ -1128,7 +1137,8 @@ export const SCOPE_NODE_ROWS: Record<string, ScopeNodeRow> = {
     classNameTypes: new Set(["class_declaration"]),
     enumMemberTypes: new Set(["enum_entry"]),
     unnamedFunctionScopeTypes: new Set(["init_declaration", "subscript_declaration"]),
-    variableDeclarationTypes: new Set(["assignment"]),
+    variableDeclarationTypes: new Set(["assignment", "capture_list"]),
+    variableDeclaratorTypes: new Set(["capture_list_item"]),
     assignmentDeclarationTypes: new Set(["assignment"]),
     assignmentIdentifierTypes: new Set(["identifier"]),
     memberContainerTypes: new Set(["class_body", "class_declaration"]),

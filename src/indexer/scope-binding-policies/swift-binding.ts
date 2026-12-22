@@ -44,6 +44,42 @@ function isPatternComment(node: SyntaxNodeLike): boolean {
   return node.type === "comment" || node.type === "multiline_comment";
 }
 
+function swiftCaptureItem(name: SyntaxNodeLike): SyntaxNodeLike | null {
+  if (name.type !== "simple_identifier" && name.type !== "self_expression") return null;
+  const item = name.parent;
+  return item?.type === "capture_list_item" && item.childForFieldName("name")?.id === name.id ? item : null;
+}
+
+function hasCaptureHeaderError(list: SyntaxNodeLike): boolean {
+  for (let index = 0, child; (child = list.child(index)); index += 1) {
+    if (child.type === "ERROR" || child.startIndex === child.endIndex) return true;
+    if (child.type !== "capture_list_item") continue;
+    if (child.namedChildren.some((part) => part.type === "ERROR" || part.startIndex === part.endIndex)) return true;
+  }
+  return false;
+}
+
+/** A capture item binds its name, even when the name is also an outer read. */
+export function isSwiftCaptureBindingName(name: SyntaxNodeLike): boolean {
+  const list = swiftCaptureItem(name)?.parent;
+  return list?.type === "capture_list" && name.text !== "_" && !hasCaptureHeaderError(list);
+}
+
+export function isSwiftCaptureRead(name: SyntaxNodeLike): boolean {
+  const capture = swiftCaptureItem(name);
+  return !!capture && !capture.childForFieldName("value");
+}
+
+/** Every capture initializer reads outside its closure; only an explicit alias token names itself there. */
+export function swiftCaptureBindingHidden(declaration: SyntaxNodeLike, use: SyntaxNodeLike): boolean {
+  const item = declaration.parent;
+  if (item?.type !== "capture_list_item") return false;
+  if (use.type === "type_identifier") return true;
+  const list = item.parent;
+  if (!list || use.startIndex >= list.endIndex) return false;
+  return declaration.id !== use.id || !item.childForFieldName("value");
+}
+
 function firstPatternToken(pattern: SyntaxNodeLike): SyntaxNodeLike | null {
   for (let index = 0, child; (child = pattern.child(index)); index += 1) {
     if (!isPatternComment(child) && child.type !== "case") return child;
@@ -145,6 +181,29 @@ export function isSwiftShorthandBindingName(node: SyntaxNodeLike): boolean {
   return false;
 }
 
+/** The right-hand side of an optional binding, or its `let`/`var` token for a shorthand lookup before the binding. */
+export function swiftOptionalBindingSubject(name: SyntaxNodeLike): SyntaxNodeLike | null {
+  const owner = name.parent;
+  if (!owner || !CONDITIONS[owner.type]) return null;
+  let binder = name.previousSibling;
+  while (binder && isPatternComment(binder)) binder = binder.previousSibling;
+  if (binder?.type !== "value_binding_pattern") return null;
+  let introducer = binder.previousSibling;
+  while (introducer && isPatternComment(introducer)) introducer = introducer.previousSibling;
+  if (introducer?.type === "case") return null;
+  let hasEquals = false;
+  for (let index = 0, child; (child = owner.child(index)); index += 1) {
+    if (child.startIndex < name.endIndex || isPatternComment(child)) continue;
+    if (child.type === "{" || child.type === "else" || isClauseSeparator(owner, child)) {
+      return hasEquals ? null : binder;
+    }
+    if (hasEquals) return child;
+    if (child.type !== "=") return null;
+    hasEquals = true;
+  }
+  return null;
+}
+
 /** The pinned grammar can recover alternatives in one catch as nested patterns with ERROR nodes. */
 function hasPatternError(node: SyntaxNodeLike): boolean {
   for (const child of node.namedChildren) {
@@ -235,9 +294,19 @@ export function swiftUnprovenPatternScope(
   name: string,
   hasParseErrors = true,
 ): SyntaxNodeLike | null {
-  if (use.type !== "simple_identifier" || use.parent?.type === "navigation_suffix") return null;
+  const bindsName = use.type === "simple_identifier" || use.type === "self_expression";
+  if (!bindsName || use.parent?.type === "navigation_suffix") return null;
   for (let parent = use.parent; parent; parent = parent.parent) {
     if (hasParseErrors && parent.type === "catch_block" && hasCatchHeaderError(parent)) return parent;
+    if (hasParseErrors && parent.type === "lambda_literal") {
+      const list = parent.childForFieldName("captures");
+      if (list && (use.startIndex >= list.endIndex || swiftCaptureItem(use)) && hasCaptureHeaderError(list)) {
+        for (const item of list.namedChildren) {
+          const capture = item.type === "capture_list_item" ? item.childForFieldName("name") : null;
+          if (capture && normalizeSwiftIdentifier(capture.text) === name) return parent;
+        }
+      }
+    }
     if (parent.type !== "switch_entry" || !switchHasAlternatives(parent)) continue;
     for (const child of parent.namedChildren) {
       if (child.type === "switch_pattern" && patternNamesBinding(child, name)) return parent;
