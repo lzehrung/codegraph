@@ -4,6 +4,7 @@ import { fileURLToPath } from "node:url";
 import { cliExamples } from "./cli-examples.mjs";
 import { mcpExamples } from "./mcp-examples.mjs";
 import { reviewExamples } from "./review-workflow-examples.mjs";
+import { searchExamples } from "./search-examples.mjs";
 import { createTour } from "./tour-project.mjs";
 import { workflowExamples } from "./workflow-examples.mjs";
 
@@ -16,6 +17,7 @@ const entries = [
   ...cliExamples({ tour }),
   ...mcpExamples({ tour }),
   ...workflowExamples({ tour }),
+  ...searchExamples({ tour }),
 ];
 const examples = [];
 for (const { id, page, language, run } of entries) {

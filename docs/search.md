@@ -1,6 +1,79 @@
 # Vectorless Search
 
-codegraph search is deterministic lexical retrieval over a parsed symbol index and repository graph. It does not generate embeddings, call an embedding model, or require a vector database.
+`codegraph search` finds code by words when you do not know the exact name. It ranks files, symbols, text chunks, and SQL objects against your query, so a result is a declaration with a location and a reason, not a loose string match. The ranking is deterministic and lexical over a parsed symbol index and repository graph. Codegraph does not generate embeddings, call a model, or need a vector database. Use `search` to pick a starting point, then `goto`, `refs`, or `explore` for the exact answer.
+
+## Try it on a sample project
+
+These commands run on a small order service, described in the [CLI reference](./cli.md#sample-project). The word `tax` is in a function name, a constant, and some code text, but in no file path. Each mode ranks different evidence for the same word. The blocks leave out the `follow-up` lines that end each result.
+
+<!-- example:search-modes:start -->
+
+```console
+$ codegraph search tax --limit 3
+Analysis: native semantic
+1. priceWithTax [symbol] src/pricing.ts:3:17 score=45 (code, semantic)
+   symbol token match: tax
+2. TAX_RATE [symbol] src/pricing.ts:1:14 score=33 (code, semantic)
+   symbol token match: tax
+3. OrderService (src/order-service.ts) [chunk] src/order-service.ts:12:0 score=10 (code, text)
+   text token match: tax
+$ codegraph search tax --mode symbol --limit 2
+Analysis: native semantic
+1. priceWithTax [symbol] src/pricing.ts:3:17 score=45 (code, semantic)
+   symbol token match: tax
+2. TAX_RATE [symbol] src/pricing.ts:1:14 score=33 (code, semantic)
+   symbol token match: tax
+$ codegraph search tax --mode path --limit 2
+No matches for "tax"
+Analysis: path-only
+$ codegraph search tax --mode text --limit 2
+Analysis: native semantic
+1. OrderService (src/order-service.ts) [chunk] src/order-service.ts:12:0 score=10 (code, text)
+   text token match: tax
+2. priceWithTax (src/pricing.ts) [chunk] src/pricing.ts:3:0 score=10 (code, text)
+   text token match: tax
+$ codegraph search tax --mode graph --from src/invoice.ts --limit 2
+Analysis: native semantic
+1. priceWithTax [symbol] src/pricing.ts:3:17 score=56 (code, semantic)
+   graph neighborhood match at depth 1; symbol token match: tax
+2. TAX_RATE [symbol] src/pricing.ts:1:14 score=44 (code, semantic)
+   graph neighborhood match at depth 1; symbol token match: tax
+```
+
+<!-- example:search-modes:end -->
+
+- `hybrid` (the default) ranks symbols, paths, and text together. A symbol-name match outranks the same word in code text.
+- `symbol` ranks declarations only, so the text matches drop out.
+- `path` ranks file paths. No path contains `tax`, so the result is empty with exit status `0`.
+- `text` ranks code chunks and prose by the words they contain.
+- `graph` runs a bounded traversal from `--from` (`--depth`, default 1) and boosts closer matches. `invoice.ts` imports `pricing.ts`, so both declarations score 11 points above their `symbol` scores.
+- `sql` ranks indexed SQL objects, for example `codegraph search "public users" --mode sql --json`.
+
+### One result, line by line
+
+<!-- example:search-result:start -->
+
+```console
+$ codegraph search "price with tax" --limit 1
+Analysis: native semantic
+1. priceWithTax [symbol] src/pricing.ts:3:17 score=293 (code, semantic)
+   exact phrase match in symbol name; symbol token match: price, with, tax
+   follow-up: codegraph chunk src/pricing.ts
+   follow-up: codegraph deps src/pricing.ts --json
+   follow-up: codegraph explain 'symbol:src%2Fpricing.ts:priceWithTax:3:17'
+   follow-up: codegraph goto src/pricing.ts:3:17
+   follow-up: codegraph rdeps src/pricing.ts --json
+   follow-up: codegraph refs src/pricing.ts:3:17
+```
+
+<!-- example:search-result:end -->
+
+- `Analysis: native semantic`: the native Tree-sitter parser indexed the project.
+- `1. priceWithTax [symbol] src/pricing.ts:3:17`: rank, label, kind, and `file:line:column` of the declaration name.
+- `score=293`: the ranking score. Compare scores within one run.
+- `(code, semantic)`: the source surface (`code`, `docs`, or `config`) and the evidence kind (`semantic`, `graph`, or `text`). At equal scores, semantic results sort first.
+- `exact phrase match in symbol name; ...`: why it ranks here. The words `price with tax` equal the camel-case split of `priceWithTax`, and each word matched.
+- `follow-up:`: commands to run on this result. `goto` and `refs` take the printed location, and `explain` takes the handle.
 
 ## Why it feels semantic
 
@@ -12,76 +85,28 @@ The ranking is lexical, but the things being ranked are structural:
 | Repository | Resolved imports, dependencies, reverse dependencies, and graph distance    |
 | Text       | Normalized identifiers, paths, prose chunks, SQL objects, and exact phrases |
 
-A result for `buildReviewReport` is therefore more than a matching string. codegraph knows that it is a symbol in `src/review.ts`, where it is defined, which files reference or depend on it, and which follow-up commands can inspect it.
-
-Here, "semantic" means syntax- and symbol-aware analysis from the repository. It does not mean embedding similarity.
+That is why `priceWithTax` above is more than a matching string: Codegraph knows where it is defined, which files depend on it, and which commands can inspect it. "Semantic" means syntax- and symbol-aware analysis from the repository, not embedding similarity.
 
 ## How ranking works
 
 Search follows a compact pipeline:
 
 1. Normalize the query by splitting camel case, lowercasing with JavaScript `toLowerCase()`, and removing punctuation while preserving Unicode letters, numbers, combining marks, and `_`. Diacritics are preserved, so `cafe` and `café` remain distinct terms.
-2. For natural-language queries, exclude a small syntax-term set from ranking. A query that is itself an identifier or path retains every term; a prose query that mentions a path is still filtered. A query containing whitespace counts as a path only when it resolves to a discovered file. Queries that would otherwise lose every term also retain the original terms.
-3. Gather candidates from the selected surfaces. For indexed text, retrieve exact phrases and complete-term matches before capped partial matches. Long queries retain every term without exceeding SQLite parameter or expression-depth limits.
+2. For natural-language queries, exclude a small syntax-term set from ranking. An identifier, a path that resolves to a discovered file, and a query that would lose every term keep all terms.
+3. Gather candidates from the selected surfaces. For indexed text, retrieve exact phrases and complete-term matches before capped partial matches.
 4. Score lexical evidence. Exact words and phrases beat ordered-token and substring matches.
 5. Apply structural weights. Symbol-name matches outrank incidental prose; exports and nearby graph nodes can receive additional weight.
 6. Sort deterministically by score, capability (semantic, then graph, then text), distinct matched rank terms, ASCII label, ASCII file path, and stable handle.
 
 Hybrid mode is code-first by default. A direct implementation or symbol match normally outranks documentation, while `--mode text` intentionally favors prose-heavy retrieval.
 
-Every result explains its ranking with:
-
-- a stable handle and source range
-- provenance and analysis mode
-- rank reasons and supporting evidence
-- graph or symbol neighbors
-- copyable follow-up commands
-- explicit limits and omission counts
-
-This makes relevance inspectable instead of hiding it behind vector distance.
-
-For indexed text search, `limits.indexedTextChunks` caps candidates passed to final result scoring. `candidateCounts.indexedTextChunks` and `omittedCounts.indexedTextChunks` describe that earlier stage separately from `omittedCounts.results`; when `candidateCounts.indexedTextChunksLowerBound` is true, those counts are lower bounds because retrieval did not count all matches.
-
-## Search modes
-
-| Mode     | Use it for                                               |
-| -------- | -------------------------------------------------------- |
-| `hybrid` | Default search across symbols, paths, and text           |
-| `symbol` | Definitions and identifier-oriented queries              |
-| `path`   | File paths and directory components                      |
-| `text`   | Documentation and prose-heavy queries                    |
-| `graph`  | Matches near a known file, symbol, SQL object, or handle |
-| `sql`    | Indexed SQL objects and relations                        |
-
-Examples:
-
-```bash
-codegraph search "validate user" --json
-codegraph search "public users" --mode sql --json
-codegraph search "handle login" --mode graph --from src/auth.ts --depth 1 --json
-```
-
-Graph mode performs a bounded traversal from `--from` and boosts closer matches. It answers "which matching things are structurally near this anchor?" rather than only "which files contain these words?"
+With `--json`, each result also carries a stable handle, evidence, neighbors, and omission counts. For indexed text, `limits.indexedTextChunks` caps the candidates that reach final scoring, and `candidateCounts.indexedTextChunks` and `omittedCounts.indexedTextChunks` report that stage apart from `omittedCounts.results`. When `candidateCounts.indexedTextChunksLowerBound` is true, those counts are lower bounds.
 
 ## Search versus explore
 
 `search` finds and ranks anchors. Use it when the next step needs a file, symbol, SQL object, or stable handle.
 
-`explore` orchestrates search with additional repository evidence:
-
-- bounded source packets
-- dependency paths
-- reverse-dependency blast radius
-- candidate tests
-- next commands
-- limits and omission counts
-
-Use `explore` for a concrete repository question and `search` when you only need the best starting targets.
-
-```bash
-codegraph explore "how does auth reach the database?" --root .
-codegraph search "validate user" --json
-```
+`explore` runs search and adds bounded source packets, dependency paths, reverse-dependency blast radius, candidate tests, next commands, and omission counts. Use `explore` for a concrete repository question, such as `codegraph explore "how does auth reach the database?"`, and `search` when you only need the best starting targets.
 
 ## Strengths and limits
 
