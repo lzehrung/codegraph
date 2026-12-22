@@ -1282,6 +1282,8 @@ export function buildScopeIndexFromSource(
     }
   };
 
+  const nameReads = row.unprovenNameReads?.(lookup);
+
   const walk = (node: SyntaxNodeLike) => {
     if (node.startIndex === node.endIndex) return;
     const nodeType = node.type;
@@ -1547,6 +1549,7 @@ export function buildScopeIndexFromSource(
     }
 
     const nestedIdentifier = parentType !== undefined && idSet.has(parentType) && row.childSkipNameTypes?.has(nodeType);
+    let lexicalBinding: Binding | undefined;
     if (isIdentifierNode && !declarationName && !nestedIdentifier) {
       const qualifiedName = bindingRules?.qualifiedFunctionNames ? qualifiedCppIdentifierForName(node) : null;
       if (qualifiedName) {
@@ -1570,19 +1573,21 @@ export function buildScopeIndexFromSource(
         if (!isMemberProperty && !isQualifiedSuffix) {
           const receiverPropertyUse = !!receiverProperty && isImplicitReceiverPropertyName(node);
           const name = sliceText(node, source);
-          const binding = receiverPropertyUse ? lookupOutsideFunctions(name) : lookup(name, node);
+          lexicalBinding = receiverPropertyUse ? lookupOutsideFunctions(name) : lookup(name, node);
           const canonical = canonicalUseName(name, node);
-          const deferred = deferToScope(canonical, binding, node);
+          const deferred = deferToScope(canonical, lexicalBinding, node);
           const useId = node.id;
           if (deferred && useId !== undefined) queueUse(deferred, useId);
-          else if (binding) attachOccurrence(binding, node);
+          else if (lexicalBinding) attachOccurrence(lexicalBinding, node);
         }
       }
     }
 
     // A macro's tokens can name a binding without an occurrence that proves it (a `name =` label, a format string's
     // `{name}`): the binding keeps its occurrences, and they are incomplete.
-    const unproven = row.unprovenNameReads?.(node, lookup);
+    const nameReadScope = nameReads?.scopeTypes[nodeType] ? nameReads : undefined;
+    nameReadScope?.enter(node, nodeType);
+    const unproven = nameReads?.unproven(node, nodeType, !!lexicalBinding);
     if (unproven) for (const binding of unproven) binding.occurrencesComplete = false;
 
     if (promotedBindings?.containerTypes.has(nodeType)) {
@@ -1606,6 +1611,7 @@ export function buildScopeIndexFromSource(
       }
       walk(child);
     }
+    nameReadScope?.leave();
     for (let index = 0; index < pushedScopeCount; index += 1) {
       const closed = stack[stack.length - 1];
       if (closed) closeScope(closed);

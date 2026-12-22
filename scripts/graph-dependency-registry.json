@@ -1508,6 +1508,27 @@
       "reason": "perIndexCache records the all-modules key on every read and fills each table with recording suspended: each table aggregates every module."
     },
     {
+      "file": "src/indexer/scope-binding-policies/rust-binding.ts",
+      "kind": "module-state",
+      "site": "const enclosingLets = new WeakMap<SyntaxNodeLike, PendingLet | null>();",
+      "key": "syntax",
+      "reason": "Keyed by a node of the recorded syntax tree. The nearest let and its pattern names depend only on that tree."
+    },
+    {
+      "file": "src/indexer/scope-binding-policies/rust-binding.ts",
+      "kind": "module-state",
+      "site": "const scopedPatternNames = new WeakMap<SyntaxNodeLike, PatternNames>();",
+      "key": "syntax",
+      "reason": "Keyed by a pattern of the recorded syntax tree. Its normalized names depend only on that pattern."
+    },
+    {
+      "file": "src/indexer/scope-binding-policies/rust-binding.ts",
+      "kind": "module-state",
+      "site": "const bindingStatements = new WeakMap<SyntaxNodeLike, SyntaxNodeLike | null>();",
+      "key": "syntax",
+      "reason": "Keyed by a declaration in the recorded syntax tree. The statement that owns its pattern depends only on that tree."
+    },
+    {
       "file": "src/indexer/scope-nodes.ts",
       "kind": "per-index-cache",
       "site": "const scopeNestings = new WeakMap<ScopeIndex, \"scanned\" | ScopeNesting | null>();",

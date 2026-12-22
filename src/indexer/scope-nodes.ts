@@ -55,6 +55,7 @@ import type {
   ScopeBindingRules,
   ScopeIndex,
   ScopeLookup,
+  ScopeNameReadWalk,
 } from "./scope-types.js";
 import { goReceiverNameNodes, isRecoveredTypeParameterName, pythonTypeParameterInHeader } from "./type-parameters.js";
 import { isCppTemplateArgumentName } from "./scope-binding-policies/cpp-binding.js";
@@ -77,7 +78,11 @@ import {
 import { PYTHON_COMPREHENSION_TYPES } from "../util/python-comprehension.js";
 import { pythonTargetDirective } from "../util/python-targets.js";
 import { ecmaScriptStatementDeclarations } from "./scope-binding-policies/ecmascript-binding.js";
-import { rustUnprovenNameReads } from "./scope-binding-policies/rust-binding.js";
+import {
+  createRustNameReadWalk,
+  rustMacroFieldSelector,
+  rustPatternBindingVisibleAt,
+} from "./scope-binding-policies/rust-binding.js";
 import {
   isSwiftVariableBindingName,
   swiftConditionalBindingParents,
@@ -358,9 +363,9 @@ export type ScopeNodeRow = {
   /**
    * The bindings a node may name without an identifier occurrence that proves the use: a Rust macro's `name =` label
    * or the `{name}` of a string in its tokens. Each keeps its occurrences incomplete; no occurrence is added or removed.
-   * `lookup` finds the binding of a spelled name where the node stands, optionally among those `accept` allows.
+   * A file-local walk collects these bindings together with ordinary occurrences.
    */
-  unprovenNameReads?: (node: SyntaxNodeLike, lookup: ScopeLookup) => readonly Binding[] | undefined;
+  unprovenNameReads?: (lookup: ScopeLookup) => ScopeNameReadWalk;
 };
 
 const C_MEMBER_BINDING_NAME_TYPES: Readonly<Record<string, true>> = { field_identifier: true };
@@ -993,6 +998,8 @@ export const SCOPE_NODE_ROWS: Record<string, ScopeNodeRow> = {
     enumMemberTypes: new Set(["enum_variant"]),
     variableDeclarationTypes: new Set(["field_declaration", "let_declaration", "const_item", "static_item"]),
     patternBindingTypes: new Set(["let_declaration", "const_item", "static_item"]),
+    patternBindingVisibleAt: rustPatternBindingVisibleAt,
+    bindingRules: { nonLexicalUse: rustMacroFieldSelector },
     memberContainerTypes: new Set(["impl_item"]),
     // A parameter's `type` field is a sibling of its `pattern`, not a nested pattern. A tuple or
     // struct pattern's `type` likewise names the matched type (`let Tuple(value) = Tuple(1)`).
@@ -1013,7 +1020,7 @@ export const SCOPE_NODE_ROWS: Record<string, ScopeNodeRow> = {
     wholeScopeKinds: WHOLE_FILE_SCOPE,
     wholeScopeDeclarationTypes: RUST_ITEM_DECLARATION_TYPES,
     // A macro's tokens are not parsed: a `name =` label and a `{name}` capture may name a variable in scope.
-    unprovenNameReads: rustUnprovenNameReads,
+    unprovenNameReads: createRustNameReadWalk,
   },
   c: {
     ...C_SCOPE_NODES,
@@ -1081,15 +1088,20 @@ export const SCOPE_NODE_ROWS: Record<string, ScopeNodeRow> = {
     },
     conditionalBindingParents: swiftConditionalBindingParents,
     patternBindingVisibleAt: swiftPatternBindingVisibleAt,
-    unprovenNameReads: (node, lookup) => {
-      const read = swiftUnprovenBindingRead(node);
-      if (!read) return undefined;
-      const own = lookup(node.text, node, (binding) => binding.node?.id === node.id);
-      const outer =
-        read === "shorthand" ? lookup(node.text, node, (binding) => binding.node?.id !== node.id) : undefined;
-      if (!own) return outer ? [outer] : undefined;
-      return outer ? [own, outer] : [own];
-    },
+    unprovenNameReads: (lookup) => ({
+      scopeTypes: {},
+      enter: () => undefined,
+      leave: () => undefined,
+      unproven: (node) => {
+        const read = swiftUnprovenBindingRead(node);
+        if (!read) return undefined;
+        const own = lookup(node.text, node, (binding) => binding.node?.id === node.id);
+        const outer =
+          read === "shorthand" ? lookup(node.text, node, (binding) => binding.node?.id !== node.id) : undefined;
+        if (!own) return outer ? [outer] : undefined;
+        return outer ? [own, outer] : [own];
+      },
+    }),
     referenceNeedsVerification: (node, _errors, _imports, normalize) =>
       !!swiftUnprovenPatternScope(node, normalize(node.text)),
     acceptLocalCapture: (name) => {

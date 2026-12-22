@@ -1,0 +1,1 @@
+Use Rust pattern visibility for lexical reads and format captures, with same-name pattern uncertainty on either side of a let.

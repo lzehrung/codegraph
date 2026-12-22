@@ -1,0 +1,1 @@
+Withhold unproven Rust let initializer reads shadowed by a for-loop pattern.

@@ -25,6 +25,7 @@ import {
   goSelectorQualifier,
   isGoFunctionTypeParameterName,
 } from "../scope-binding-policies/go-binding.js";
+import { rustUnprovenInitializerScope } from "../scope-binding-policies/rust-binding.js";
 import { findClosestScopeBinding } from "../scope-lookup.js";
 import { typescriptOverloadImplementationAcceptsCount } from "../ts-callables.js";
 import { type ModuleIndex, type SymbolDef, SymbolKind } from "../types.js";
@@ -135,6 +136,10 @@ const rustLookupPolicy: NameLookupPolicy = {
     }
     if (!rustTokenTreeNameFollowsSeparator(use.node)) return undefined;
     return { status: "not_found", reason: "No resolvable receiver inside a Rust macro token tree" };
+  },
+  fromClosestBinding({ use, closestBinding }) {
+    if (closestBinding || !rustUnprovenInitializerScope(use.node)) return undefined;
+    return { status: "not_found", reason: "Nested Rust pattern may shadow this name" };
   },
 };
 

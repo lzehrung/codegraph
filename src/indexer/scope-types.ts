@@ -159,6 +159,14 @@ export type ScopeLookup = (
   accept?: (binding: Binding) => boolean,
 ) => Binding | undefined;
 
+/** A file-local name-read observer that reuses the scope walk's traversal of relevant syntax. */
+export type ScopeNameReadWalk = {
+  scopeTypes: Readonly<Record<string, true>>;
+  enter: (node: SyntaxNodeLike, type: string) => void;
+  leave: () => void;
+  unproven: (node: SyntaxNodeLike, type: string, alreadyBound: boolean) => readonly Binding[] | undefined;
+};
+
 export type Scope = {
   kind: "module" | "function" | "block" | "member" | "type";
   map: Map<string, Binding>;

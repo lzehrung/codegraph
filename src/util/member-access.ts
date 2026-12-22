@@ -282,20 +282,24 @@ const RUST_COMMENT_NODE_TYPES = new Set(["line_comment", "block_comment"]);
 
 /**
  * Whether a name inside a Rust macro token tree follows a `.` or `::` separator, ignoring comments:
- * `counter.bump()` with a block comment after the dot is still a member call, and `m::run()` with
- * one after the `::` is still a path call. Raw
- * tokens cannot prove such a receiver, so both consumers stay conservative there.
+ * `counter.bump()` with a comment after the dot is still a member call, and `m::run()` with a comment
+ * after `::` is still a path call. A caller may restrict the check to one separator.
  */
-export function rustTokenTreeNameFollowsSeparator(name: SyntaxNodeLike): boolean {
+export function rustTokenTreeNameFollowsSeparator(name: SyntaxNodeLike, separator?: "." | "::"): boolean {
   const tree = name.parent;
   if (tree?.type !== "token_tree") return false;
-  let previous: SyntaxNodeLike | null = null;
-  for (let index = 0; ; index += 1) {
-    const child = tree.child(index);
-    if (!child || child.startIndex >= name.startIndex) break;
-    if (!RUST_COMMENT_NODE_TYPES.has(child.type)) previous = child;
+  let previous = name.previousSibling;
+  while (previous && RUST_COMMENT_NODE_TYPES.has(previous.type)) previous = previous.previousSibling;
+  if (previous === undefined) {
+    const start = name.startIndex;
+    for (let index = 0; ; index += 1) {
+      const child = tree.child(index);
+      if (!child || child.startIndex >= start) break;
+      if (!RUST_COMMENT_NODE_TYPES.has(child.type)) previous = child;
+    }
   }
-  return previous?.type === "." || previous?.type === "::";
+  const type = previous?.type;
+  return separator ? type === separator : type === "." || type === "::";
 }
 
 /**
