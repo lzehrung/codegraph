@@ -1,8 +1,8 @@
 # How It Works
 
-Codegraph turns a repository into a dependency graph and a searchable index. It parses your files with Tree-sitter, resolves imports and symbols, and reuses the result across commands.
+Codegraph turns a repository into a dependency graph and a searchable index, so a command can answer "where is this defined, who uses it, what breaks" from parsed facts instead of text matching. It parses your files with Tree-sitter, resolves imports and symbols, and reuses the result across commands. Every answer says how complete it is, and it says `partial` or `not_found` when it cannot prove more.
 
-This guide gives the user mental model. For cache files, graph rules, and contributor details, see [Caching and graphs](./caching-and-graphs.md).
+This guide gives the user mental model and follows one answer through it. For cache files, graph rules, and contributor details, see [Caching and graphs](./caching-and-graphs.md).
 
 ## The pipeline in five steps
 
@@ -13,6 +13,92 @@ This guide gives the user mental model. For cache files, graph rules, and contri
 5. **Reuse** unchanged results through the disk cache or a running session.
 
 The first index-backed command builds the index and reports progress on stderr after one second. Later compatible commands reuse the disk cache.
+
+## Follow one answer
+
+The walk below uses the small order service from the [CLI reference](./cli.md#sample-project). Its `renderInvoice` function calls a price helper, and each step shows what Codegraph holds for that call.
+
+**1. The source line.** Line 1 imports `priceWithTax`, and line 6 calls it.
+
+<!-- example:how-source:start -->
+
+```typescript
+// src/invoice.ts
+ 1  import { priceWithTax, TAX_RATE } from "./pricing.js";
+// ...
+ 6      const total = priceWithTax(line.unitPrice * line.quantity, TAX_RATE);
+```
+
+<!-- example:how-source:end -->
+
+**2. The symbol.** Parsing extracts the import binding and the call, and resolution links the import to `src/pricing.ts`. `goto` on the call (line 6, column 19) returns the declaration and how it was proven:
+
+<!-- example:how-goto:start -->
+
+```console
+$ codegraph goto src/invoice.ts:6:19 --json
+{
+  "status": "ok",
+  "definition": {
+    "file": "src/pricing.ts",
+    "localName": "priceWithTax",
+    "kind": "function",
+    "range": { "start": { "line": 3, "column": 17 } }
+  },
+  "via": { "importedFrom": "src/pricing.ts", "exportedName": "priceWithTax" },
+  "provenance": { "backend": "native", "resolution": "import", "confidence": "high" }
+}
+```
+
+<!-- example:how-goto:end -->
+
+`resolution: "import"` means the import binding led to the declaration.
+
+**3. The references.** The same facts give [`refs`](./cli.md#refs) five results for this declaration: the declaration, the two imports, and the calls in `src/invoice.ts` and `src/order-service.ts`.
+
+**4. The graph edge.** The detailed symbol graph stores the link as edges between symbols. The JSON numbers every file and symbol, so this view replaces the numbers with names. The `calls` edge carries the call site from step 1:
+
+<!-- example:how-edges:start -->
+
+```json
+// codegraph graph --symbols-detailed --json: edges from src/invoice.ts into priceWithTax
+[
+  {
+    "from": "priceWithTax (import, src/invoice.ts)",
+    "to": "priceWithTax (function, src/pricing.ts)",
+    "label": "priceWithTax"
+  },
+  {
+    "from": "renderInvoice (function, src/invoice.ts)",
+    "to": "priceWithTax (function, src/pricing.ts)",
+    "label": "calls",
+    "site": "src/invoice.ts:6:19"
+  },
+  {
+    "from": "renderInvoice (function, src/invoice.ts)",
+    "to": "priceWithTax (function, src/pricing.ts)",
+    "label": "uses"
+  }
+]
+```
+
+<!-- example:how-edges:end -->
+
+**5. The answer.** [`callers`](./cli.md#callers-and-callees) reads the `calls` edges into `priceWithTax`. Its first entry is the call from step 1, `src/invoice.ts:6:19`:
+
+<!-- example:how-callers:start -->
+
+```console
+$ codegraph callers src/pricing.ts::priceWithTax
+Target: priceWithTax [function] src/pricing.ts:3:17
+Callers: 2
+1. renderInvoice [function] src/invoice.ts:4:17
+   src/invoice.ts:6:19-6:31
+1. orderTotal [function] src/order-service.ts:22:3
+   src/order-service.ts:26:12-26:24
+```
+
+<!-- example:how-callers:end -->
 
 ## What Codegraph reads
 
@@ -55,7 +141,21 @@ Mermaid, DOT, JSON, and SQLite exports are all views of this same dependency gra
 
 ### Why answers can be `partial` or `not_found`
 
-Missing or partial results are honest limits, not silent errors. Common causes and what to do:
+Missing or partial results are honest limits, not silent errors. In the sample project, `refs` on `createOrder` lists three references and says why it cannot promise more:
+
+<!-- example:how-partial:start -->
+
+```console
+$ codegraph refs src/order-service.ts::createOrder
+src/handler.ts:27:25
+src/order-service.ts:15:3
+tests/order-service.spec.ts:8:27
+note: reference coverage partial (strategy_unavailable)
+```
+
+<!-- example:how-partial:end -->
+
+`scripts/seed.js` calls `service.createOrder(...)` on a parameter with no declared type, so Codegraph cannot prove which class `service` holds and does not list the call. Pretty output names the reason; `--json` also lists `referenceCoverage.affectedFiles`, as the [MCP example](./mcp.md#read-a-partial-answer) shows. Common causes and what to do:
 
 | Cause                                    | What you see                                                                              | What to do                                                                           |
 | ---------------------------------------- | ----------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------ |

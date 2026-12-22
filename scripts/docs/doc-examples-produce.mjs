@@ -3,6 +3,7 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { chunkingExamples } from "./chunking-examples.mjs";
 import { cliExamples } from "./cli-examples.mjs";
+import { howItWorksExamples } from "./how-it-works-examples.mjs";
 import { libraryExamples } from "./library-examples.mjs";
 import { mcpExamples } from "./mcp-examples.mjs";
 import { reviewExamples } from "./review-workflow-examples.mjs";
@@ -22,6 +23,7 @@ const entries = [
   ...searchExamples({ tour }),
   ...chunkingExamples({ tour }),
   ...libraryExamples({ tour }),
+  ...howItWorksExamples({ tour }),
 ];
 const examples = [];
 for (const { id, page, language, run } of entries) {
