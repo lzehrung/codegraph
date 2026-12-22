@@ -1,0 +1,1 @@
+Restore direct receiver members that the value's explicit inline type or anonymous class declares.

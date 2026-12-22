@@ -61,6 +61,11 @@ See the generated [fixture test matrix](./benchmarks/fixture-snapshot.md) for pe
 - For exported JavaScript-family definitions, files containing `import`, `require`, or `export` tokens are also candidates because an unparsed import or re-export may use another name. Tree-based go-to-definition still throws for other native parse failures and files over the native byte limit.
 - After a stat change, a query checks the source once: unchanged content retains the recorded failure, while changed content requires a rebuild. Rebuilding after a size or mtime change recomputes the failure; use `--cache-strict` to detect same-size edits whose mtime was restored. The limits are unchanged.
 
+### Member receivers
+
+- An untyped value does not contribute members from its own declaration or initializer. A written inline member body is different: C++ inline aggregate declarations, Go inline interfaces, PHP anonymous classes, Zig container constants, and Kotlin enum entries with bodies can name the members they declare.
+- A receiver cannot borrow a type from a shadowed outer declaration when `goToDefinition`, `findReferences`, or `buildSymbolGraphDetailed` can identify the closer binding. If that binding has no proven type, member lookups remain unresolved and affected references may be partial. This check does not infer a new type from reassignment or model binding forms the scope index does not recognize.
+
 ### Receivers from written return types
 
 - Go, TypeScript, and TSX: `goToDefinition`, `findReferences`, and `buildSymbolGraphDetailed` can use a callee's written return type to find a member call on a local. The callee must resolve at its call site. The return type must name one type in the callee's own scope, and an interface only supplies members declared by that interface or its bases.
@@ -577,6 +582,7 @@ See the generated [fixture test matrix](./benchmarks/fixture-snapshot.md) for pe
 ## Ruby
 
 - `Constant = Struct.new(...)` is a class-kind symbol; runtime-computed class factories are not recognized.
+- A constant assigned `Class.new do ... end` does not prove an owner for methods defined by the block. A call through that constant remains unresolved, with partial references and an unsafe rename for a method it may reach.
 - A nested `class Inner::Tool` in `module Outer` exports as `Outer::Inner::Tool` when the enclosing module declares `Inner`, else `Inner::Tool`; never a bare name.
 - `require_relative "foo"` resolves from the requiring file's directory, never a root file; `require "foo"` binds a same-named project file before an npm workspace package.
 - `load` and `autoload` are file dependencies like `require`.
@@ -645,10 +651,11 @@ See the generated [fixture test matrix](./benchmarks/fixture-snapshot.md) for pe
 - A same-named local or parameter can prevent an unqualified namespace-import receiver from resolving; explicit `crate::`, `self::`, and `super::` roots do not use that local value.
 - A module qualifier used before its `mod` declaration can be omitted from references even when coverage reports `complete`. A same-named local or parameter can leave the qualifier unresolved as well.
 - Alias use bindings are not indexed: bare aliases and `-> Alias` can stay unresolved and be omitted from references. Type parameters lack lexical scopes, `type_identifier` also represents const-generic values, and qualified types inside raw `macro_rules!` repetitions can incorrectly capture a same-named alias if aliases are registered.
-- A Rust `let` binds after its initializer and any `else` block. The new binding in `if let` or `while let` reaches the body, but not the input or `else` branch. A match-arm binding reaches its guard and result. A closure parameter reaches its body. The `for` and let-chain patterns are not indexed as bindings.
-- A bare identifier in a conditional or match pattern does not bind a variable if it names a constant or unit constructor. Closure parameters do not use this import check.
-- A bare pattern name brought into scope by a glob import, such as a constant or unit variant, remains `not_found` in `goToDefinition`; `findReferences` reports partial coverage and `previewRename` marks the rename unsafe. A named import of unknown kind can also leave a pattern unproven. A shorthand field with a binding modifier has an unsafe rename preview.
-- Function-parameter struct shorthand and shorthand in a plain `let` or `for` are not indexed. A read can resolve to a same-named outer declaration instead.
+- A Rust `let` binds after its initializer and any `else` block. An `if let` or `while let` binding reaches the body, and in a let chain it also reaches later conditions. It does not reach its own input or an `else` branch. A match-arm binding reaches its guard and result. Shorthand parameters reach the function or closure body. A `for` pattern reaches the body, not the iterable.
+- A bare identifier in a conditional or match pattern does not bind a variable if it names a constant or unit constructor. A bare `for` pattern name stays unproven if it starts with an uppercase letter and a named or glob import could supply it. These cases report `not_found`, partial references, and an unsafe rename rather than guessing the imported item. Closure parameters do not use the import check.
+- A lowercase unit struct imported into a `for` pattern is not recognized as a constructor; the pattern is treated as a binding.
+- A bare refutable pattern name brought into scope by a glob import, such as a constant or unit variant, remains `not_found` in `goToDefinition`; `findReferences` reports partial coverage and `previewRename` marks the rename unsafe. A named import of unknown kind can also leave a pattern unproven. A shorthand field with a binding modifier has an unsafe rename preview.
+- Renaming an unmodified struct shorthand binding expands the pattern to `field: new_name`, preserving the field name.
 - A field or method selector on a receiver of unknown type does not resolve to a same-named binding in the receiver's initializer.
 - A macro's tokens are not parsed. A local or parameter that a macro invocation in its scope spells as `name =` or as a `{name}` capture in a string of its tokens keeps `findReferences` partial (`strategy_unavailable`) and its rename preview unsafe. A string that is no format template counts as well (`assert_eq!(text, "{text}")`): this over-report is accepted. No reference is added or dropped: a `name =` label and a write inside a macro stay references. A `let` binds after its own initializer, so the capture in `let x = format!("{x}")` names the `x` that the `let` shadows, and `r#name` and `name` are one name. A local of another function or closure, and a function, type, constant, or static of that spelling, keep their answers.
 - In Rust macro arguments, a name after `.` is not a reference or rename edit for a same-named local or free function. The receiver, bare arguments, and bare calls still count.

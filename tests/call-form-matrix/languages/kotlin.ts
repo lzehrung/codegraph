@@ -884,5 +884,27 @@ export const kotlinCells: MatrixCell[] = [
       { label: "calls", fromFile: "app/Use.kt", fromName: "probe", toFile: "other/D.kt", toName: "area", absent: true },
     ],
   },
+  {
+    id: "kotlin/unproven-receiver-is-not-a-container",
+    language: "kotlin",
+    callForm: "typed-local-receiver",
+    files: {
+      "Main.kt": [
+        'class Thing { fun name(): String = "" }',
+        "fun <T> first(xs: List<T>): T = xs[0]",
+        "fun probe(things: List<Thing>) {",
+        "    val name = first(things)",
+        "    val result = name.name()",
+        "}",
+        "",
+      ].join("\n"),
+    },
+    use: { file: "Main.kt", line: 5, token: "name", occurrence: 2 },
+    expected: "not_found",
+    decoy: { file: "Main.kt", line: 1, token: "name" },
+    decoyKind: "callable",
+    decoyAmbiguous: true,
+    edge: { label: "calls", fromFile: "Main.kt", fromName: "probe" },
+  },
   typeParameterReceiverCell("kotlin"),
 ];

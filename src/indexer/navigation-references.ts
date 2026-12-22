@@ -14,11 +14,7 @@ import { getMemberAccessParts, isMemberAccessNode, isReceiverNameNode } from "..
 import { MEMBER_ACCESS_ROWS } from "../util/member-access-tables.js";
 import { MEMBER_LOOKUP_POLICIES, memberLookupPolicyFor } from "./member-lookup-policies/index.js";
 import type { ParameterReferenceScanFilter } from "./reference-scan-types.js";
-import {
-  classifyReceiver,
-  declaresMembers,
-  receiverConstructorExpression,
-} from "../graphs/symbol-graph-detailed/receiver-calls.js";
+import { classifyReceiver, receiverConstructorExpression } from "../graphs/symbol-graph-detailed/receiver-calls.js";
 import { phpTraitPropertyMayUseDefinition, provenClassifiedReceiverOmitsMember } from "./navigation-goto.js";
 import type { ParsedFileContext } from "./parse-context.js";
 import {
@@ -472,15 +468,19 @@ async function phpCaseInsensitiveReceiverMemberMatch(
     return exactSpelling ? "skip" : "unverified";
   }
 
-  const constructor = receiverConstructorExpression(access.object, parsed.source, parsed.sup, {
-    policy: MEMBER_LOOKUP_POLICIES[parsed.sup.id],
-    access: MEMBER_ACCESS_ROWS[parsed.sup.id],
-  });
+  const module = index.byFile.get(fileIdentityKey(fileId));
+  const constructor = receiverConstructorExpression(
+    access.object,
+    parsed.source,
+    parsed.sup,
+    { policy: MEMBER_LOOKUP_POLICIES[parsed.sup.id], access: MEMBER_ACCESS_ROWS[parsed.sup.id] },
+    module && (() => getCachedScope(index, fileId, module, parsed)),
+  );
   const typeNode = constructor ?? (access.parent.type === "scoped_call_expression" ? access.object : null);
   if (!typeNode) return exactSpelling ? "skip" : "unverified";
 
   const ownerNames = await phpCanonicalDefinitionNames(index, owner);
-  const imports = index.byFile.get(fileIdentityKey(fileId))?.imports;
+  const imports = module?.imports;
   const typeNames = canonicalPhpReferenceNames(
     sliceText(typeNode, parsed.source),
     parsed.source,
@@ -803,9 +803,9 @@ async function receiverProofUnavailable(
   fileId: FileId,
   parsed: ParsedFileContext,
   range: Range,
-  resolveDefinition: ReferenceDefinitionResolver,
   expectedDef: SymbolDef,
-  methodMayReference = false,
+  methodMayReference: boolean | undefined,
+  receiverMemberDefinition: boolean,
 ): Promise<boolean> {
   const syntax = { policy: MEMBER_LOOKUP_POLICIES[parsed.sup.id], access: MEMBER_ACCESS_ROWS[parsed.sup.id] };
   const position = {
@@ -826,7 +826,7 @@ async function receiverProofUnavailable(
         syntax,
         object,
         parsed.source,
-        new Map(),
+        null,
         current.startIndex,
         current,
         (callee) => !!findClosestScopeBinding(getScope(), sliceText(callee, parsed.source), callee, parsed.sup),
@@ -834,6 +834,8 @@ async function receiverProofUnavailable(
         getScope,
         parsed.tree,
       );
+      // A recognized method is not a free function just because its indexed definition lacks isMember.
+      if (receiverMemberDefinition && receiver.kind === "unknown" && receiver.shadowedTypeEvidence) return true;
       if (syntax.policy?.receiverResolution?.access?.traitPropertyAccessType && receiver.kind === "own-type") {
         const mayUseProperty = await phpTraitPropertyMayUseDefinition(
           index,
@@ -846,35 +848,19 @@ async function receiverProofUnavailable(
       }
       // A recognized shape is not proof. Exclude it only when the type is a resolved
       // member-declaring definition, every supertype resolves, and none declare this member.
-      let unavailable: boolean;
-      if (receiver) {
-        const omits = await provenClassifiedReceiverOmitsMember(
+      if (
+        receiver.kind !== "unknown" &&
+        (await provenClassifiedReceiverOmitsMember(
           index,
           fileId,
           parsed,
           current,
           object,
           sliceText(property, parsed.source),
-        );
-        unavailable = !omits;
-      } else {
-        const receiverRange = toRange(object);
-        const resolvedReceiver = await resolveDefinition(
-          {
-            file: fileId,
-            line: receiverRange.start.line,
-            column: receiverRange.start.column,
-          },
-          parsed,
-        );
-        unavailable = !(
-          resolvedReceiver.status === "ok" &&
-          resolvedReceiver.definition &&
-          declaresMembers(resolvedReceiver.definition)
-        );
+        ))
+      ) {
+        return false;
       }
-      // Language uncertainty can bypass the free-function shortcut, never a proven receiver miss.
-      if (!unavailable) return false;
       return (
         methodMayReference || !freeFunctionMemberSiteIsProvenNonReference(index, fileId, parsed, object, expectedDef)
       );
@@ -899,6 +885,7 @@ export async function collectVerifiedNamedNodeReferences(
   candidateCallName?: string,
   candidateCallDigest?: Buffer,
   occurrences?: Map<string, "bound" | "unresolved">,
+  receiverMemberDefinition = false,
 ): Promise<VerifiedNamedNodeReference[]> {
   const collected = await collectNamedNodeReferences(
     index,
@@ -1312,9 +1299,9 @@ export async function collectVerifiedNamedNodeReferences(
             fileId,
             parsed,
             range,
-            resolveDefinition,
             expectedDef,
             memberNeedsReceiverProof,
+            receiverMemberDefinition,
           ));
       }
       if (unproven) onReceiverProofUnavailable(fileId);

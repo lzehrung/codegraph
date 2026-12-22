@@ -1,0 +1,1 @@
+Withhold bare Rust for pattern bindings when a named import or a likely item from a glob can supply the name.

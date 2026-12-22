@@ -722,8 +722,8 @@ async function receiverOfExpression(
 ): Promise<LambdaReceiver> {
   // Inside a lambda, `this` is whichever receiver is closest, and the enclosing lambdas already supply those.
   if (expression.type === "this_expression") return expression.namedChildren.length ? UNPROVEN : NONE;
-  const { parsed } = env.site;
-  const evidence = receiverConstructorExpression(expression, parsed.source, parsed.sup, RECEIVER_SYNTAX);
+  const { parsed, scopeIndex } = env.site;
+  const evidence = receiverConstructorExpression(expression, parsed.source, parsed.sup, RECEIVER_SYNTAX, scopeIndex);
   if (!evidence) return UNPROVEN;
   if (bindsTypeParameter(sliceText(evidence, parsed.source), evidence, parsed.source, parsed.sup)) return UNPROVEN;
   const def = await resolveType(env, env.site, evidence);
@@ -761,7 +761,7 @@ function isExecutorsFactoryCall(mod: ModuleIndex, expression: SyntaxNodeLike): b
  */
 function isJdkExecutor(env: LambdaReceiverEnvironment, expression: SyntaxNodeLike): boolean {
   const { parsed, mod, scopeIndex } = env.site;
-  const evidence = receiverConstructorExpression(expression, parsed.source, parsed.sup, RECEIVER_SYNTAX);
+  const evidence = receiverConstructorExpression(expression, parsed.source, parsed.sup, RECEIVER_SYNTAX, scopeIndex);
   if (evidence) return !!resolveExternalType(mod, sliceText(evidence, parsed.source), JDK_EXECUTOR_TYPES);
   if (isExecutorsFactoryCall(mod, expression)) return true;
   if (expression.type !== "identifier") return false;

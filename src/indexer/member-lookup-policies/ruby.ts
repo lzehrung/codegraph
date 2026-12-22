@@ -42,7 +42,6 @@ const METHOD_WALK_RESULT = Promise.resolve(METHOD_WALK);
 const METHOD_ACCESS: MemberAccessRules = {
   anyScope: false,
   use: "call",
-  receiverNamesNoType: false,
   missReason: undefined,
   unnameableMember: (member) => (member.kind === SymbolKind.Variable ? AMBIGUOUS_RECEIVER_MEMBER_REASON : undefined),
 };

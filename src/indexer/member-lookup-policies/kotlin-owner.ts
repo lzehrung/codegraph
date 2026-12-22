@@ -10,9 +10,13 @@ import type { OwnerHooks } from "./types.js";
 /** Members of Any are implicit in each Kotlin type, not indexed project declarations. */
 export const KOTLIN_ANY_MEMBER_ARITY: Readonly<Record<string, number>> = { equals: 1, hashCode: 0, toString: 0 };
 
-export const kotlinOwnerSyntax: Pick<OwnerHooks, "supertypeEntry" | "implicitBase"> = {
+export const kotlinOwnerSyntax: Pick<OwnerHooks, "supertypeEntry" | "implicitBase" | "valueMemberBody"> = {
   supertypeEntry: kotlinSupertypeEntry,
   implicitBase: { clauseType: "delegation_specifiers", members: KOTLIN_ANY_MEMBER_ARITY },
+  valueMemberBody: (name) => {
+    const entry = name.parent;
+    return entry?.type === "enum_entry" ? entry.namedChildren.find((child) => child.type === "class_body") : undefined;
+  },
 };
 /**
  * Whether a Kotlin class can name its base class bare, as in `class V : Base { constructor() : super(1) }`. A class with

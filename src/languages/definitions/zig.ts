@@ -1,16 +1,31 @@
-import type { LanguageDefinition } from "../types.js";
+import type { LanguageDefinition, SyntaxNodeLike } from "../types.js";
 import { registerLanguage } from "../registry.js";
 import { isNameFieldOnParent, nodeTypeIn } from "./shared.js";
 
-const ZIG_TYPE_INITIALIZER_TYPES = new Set([
-  "builtin_type",
+const ZIG_MEMBER_INITIALIZER_TYPES = new Set([
   "struct_declaration",
   "enum_declaration",
   "union_declaration",
   "opaque_declaration",
   "error_set_declaration",
-  "error_union_type",
 ]);
+
+function zigInitializer(declaration: SyntaxNodeLike): SyntaxNodeLike | undefined {
+  for (let index = 0; ; index++) {
+    const child = declaration.child(index);
+    if (!child) return undefined;
+    if (child.type === "=") return declaration.namedChildren.find((node) => node.startIndex >= child.endIndex);
+  }
+}
+
+/** A const initialized by a container declaration names that container, not a runtime value. */
+export function zigConstMemberBody(name: SyntaxNodeLike): SyntaxNodeLike | undefined {
+  const declaration = name.parent;
+  if (declaration?.type !== "variable_declaration") return undefined;
+  if (declaration.child(0)?.type !== "const" && declaration.child(1)?.type !== "const") return undefined;
+  const initializer = zigInitializer(declaration);
+  return initializer && ZIG_MEMBER_INITIALIZER_TYPES.has(initializer.type) ? initializer : undefined;
+}
 
 export const ZIG_DEF: LanguageDefinition = {
   id: "zig",
@@ -106,18 +121,13 @@ export const ZIG_DEF: LanguageDefinition = {
     const declaredName = parent.namedChildren.find((child) => child.type === "identifier");
     if (declaredName?.id !== node.id) return "variable";
 
-    let equalsEndIndex = -1;
-    for (let index = 0; ; index++) {
-      const child = parent.child(index);
-      if (!child) break;
-      if (child.type === "=") {
-        equalsEndIndex = child.endIndex;
-        break;
-      }
-    }
-    const initializer = parent.namedChildren.find((child) => child.startIndex >= equalsEndIndex);
-    if (initializer && ZIG_TYPE_INITIALIZER_TYPES.has(initializer.type)) return "type";
-    return "variable";
+    const initializerType = zigInitializer(parent)?.type;
+    if (!initializerType) return "variable";
+    const declaresType =
+      ZIG_MEMBER_INITIALIZER_TYPES.has(initializerType) ||
+      initializerType === "builtin_type" ||
+      initializerType === "error_union_type";
+    return declaresType ? "type" : "variable";
   },
   createsFunctionScope: nodeTypeIn(["function_declaration"]),
   createsBlockScope: nodeTypeIn(["block"]),

@@ -7,6 +7,17 @@ import type { OwnerHooks, ReceiverSyntaxDeps } from "./types.js";
 
 const CPP_GRAPH_PARAMETERS = CALLABLE_ARITY_LANGUAGE_PROFILES.cpp.graphDeclarationParameters;
 
+/** The inline aggregate type of a declarator, not the declaration around it. */
+export function cppValueMemberBody(name: SyntaxNodeLike): SyntaxNodeLike | undefined {
+  const declaration = name.parent;
+  if (declaration?.type !== "declaration" && declaration?.type !== "field_declaration") return;
+  const type = declaration.childForFieldName("type");
+  if (type?.type !== "struct_specifier" && type?.type !== "union_specifier" && type?.type !== "class_specifier") {
+    return;
+  }
+  return type.childForFieldName("body") ?? undefined;
+}
+
 /** Exact namespace/type path qualifying an out-of-line C++ definition. */
 export function cppOutOfLineOwnerPath(
   node: SyntaxNodeLike,

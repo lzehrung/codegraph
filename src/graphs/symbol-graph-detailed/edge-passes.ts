@@ -889,6 +889,8 @@ function recordGoEmbeddedFieldReceiverCall(
     0,
     access.receiver,
     hasLexicalBinding,
+    undefined,
+    context.scopeIndex,
   );
   if (ownerBinding?.kind !== "named-type") return false;
   const ownerDef = resolveNamedType(context, ownerBinding.typeName, ownerBinding.typeNode);

@@ -18,6 +18,7 @@ file crate/src/lib.rs -> crate/src/shapes.rs raw=shapes
 file crate/src/nested/child.rs -> crate/src/calc.rs raw=crate::calc::square
 file crate/src/nested/child.rs -> crate/src/nested/mod.rs raw=super::helper
 file crate/src/nested/mod.rs -> crate/src/nested/child.rs raw=child
+file for-imported-unit/src/lib.rs -> for-imported-unit/src/units.rs raw=units
 file invalid-path-dependency/src/lib.rs -> invalid-path-dependency/src/crate_a.rs raw=crate_a
 file package-self-resolution/src/lib.rs -> package-self-resolution/src/item.rs raw=item
 file package-self-resolution/src/main.rs -> package-self-resolution/src/item.rs raw=edge_package::item
@@ -112,7 +113,12 @@ symbol crate/src/shapes.rs::new@21:12 -[instantiates]-> crate/src/shapes.rs::Cir
 symbol crate/src/shapes.rs::new@21:12 -[member_of]-> crate/src/shapes.rs::Circle@2:12
 symbol crate/src/shapes.rs::scaled@34:12 -[calls]-> crate/src/shapes.rs::area@28:12 site=35:14
 symbol crate/src/shapes.rs::scaled@34:12 -[member_of]-> crate/src/shapes.rs::Circle@2:12
+symbol for-imported-unit/src/lib.rs::Unit@import -[Unit]-> for-imported-unit/src/units.rs::Unit@1:12
+symbol for-imported-unit/src/lib.rs::glob@10:8 -[uses]-> for-imported-unit/src/units.rs::Unit@1:12
+symbol for-imported-unit/src/lib.rs::named@3:8 -[uses]-> for-imported-unit/src/units.rs::Unit@1:12
+symbol for-imported-unit/src/lib.rs::units@import -[Unit]-> for-imported-unit/src/units.rs::Unit@1:12
 symbol invalid-path-dependency/src/lib.rs::crate_a@import -[item]-> invalid-path-dependency/src/crate_a.rs::item@1:8
+symbol let-initializer/reads.rs::from_pattern@46:8 -[instantiates]-> let-initializer/reads.rs::P@36:12 site=48:9
 symbol let-initializer/reads.rs::from_shorthand@40:8 -[instantiates]-> let-initializer/reads.rs::P@36:12 site=42:9
 symbol package-self-resolution/src/lib.rs::item@import -[value]-> package-self-resolution/src/item.rs::value@1:8
 symbol package-self-resolution/src/main.rs::main@3:4 -[calls]-> package-self-resolution/src/item.rs::value@1:8 site=4:18

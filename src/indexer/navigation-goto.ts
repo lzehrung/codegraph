@@ -2277,7 +2277,6 @@ export async function resolveMemberAccessDefinition(
         const accessRules = lookupPolicy?.memberAccessRules?.({
           memberNode,
           receiverIsStaticType: receiverProof?.kind === "named-type" && receiverProof.proof === "static-type",
-          receiver: resolvedReceiver?.kind === "resolved" ? resolvedReceiver.def : chain.def,
         });
         if (accessRules) {
           const context = await ensureParsedContextForIndex(index, chain.def.file);
@@ -2308,7 +2307,7 @@ export async function resolveMemberAccessDefinition(
     }
   }
 
-  if (obj && prop && node.id === prop.id && supportsReceiverMemberNavigation(sup.id)) {
+  if (obj && prop && receiverProof && supportsReceiverMemberNavigation(sup.id)) {
     const member = invokedMemberName(sup, prop, source);
     const anonymousBodyMember = traversal?.anonymousBodyMember;
     if (anonymousBodyMember && receiverProof?.kind === "named-type" && receiverProof.proof !== "static-type") {
@@ -2503,7 +2502,6 @@ export async function resolveMemberAccessDefinition(
       const accessRules = lookupPolicy?.memberAccessRules?.({
         memberNode,
         receiverIsStaticType: receiverProof?.kind === "named-type" && receiverProof.proof === "static-type",
-        receiver: objDef,
       });
       const memberScope = kotlinTypeReference || accessRules?.anyScope ? "any" : receiver.memberScope;
       const targetContext = await ensureParsedContextForIndex(index, objDef.file);
@@ -2513,8 +2511,8 @@ export async function resolveMemberAccessDefinition(
         row: start.line - 1,
         column: start.column - 1,
       };
-      const nameNode = targetContext.tree.rootNode.descendantForPosition(targetPosition, targetPosition);
-      const container = nameNode.parent;
+      const container =
+        receiver.valueBody ?? targetContext.tree.rootNode.descendantForPosition(targetPosition, targetPosition).parent;
       if (
         receiver.runtimeTypeOnly &&
         container &&
@@ -2535,7 +2533,6 @@ export async function resolveMemberAccessDefinition(
           const knownArgumentCount =
             getCallArgumentCount({ languageId: sup.id, source, call: memberNode.parent ?? memberNode }) ?? undefined;
           let memberDef: SymbolDef | undefined;
-          const receiverNamesNoType = !!accessRules?.receiverNamesNoType;
           const hierarchyLanguage = targetPolicy.ownerResolution?.lookup?.hierarchy;
           if (hierarchyLanguage && declaresMembers(objDef) && !receiver.runtimeTypeOnly) {
             const report: KeywordMemberReport = { named: false, ambiguous: false };
@@ -2592,7 +2589,7 @@ export async function resolveMemberAccessDefinition(
               keepUniqueArityMismatch: true,
             });
             memberDef = selected.status === "unique" ? selected.member : undefined;
-          } else if (!memberDef && !receiverNamesNoType) {
+          } else if (!memberDef) {
             memberDef = await findReceiverMemberDefinition(
               index,
               targetModule.locals,
@@ -5222,6 +5219,7 @@ type ResolvedReceiverDefinition = {
   def: SymbolDef;
   memberScope: ReceiverMemberScope;
   runtimeTypeOnly?: true;
+  valueBody?: SyntaxNodeLike;
 };
 
 function memberDeclaringLocals(mod: ModuleIndex, typeName: string, normalize: (name: string) => string): SymbolDef[] {
@@ -5591,12 +5589,12 @@ async function resolveReceiverDefinition(
     const memberScope = supportsStaticMemberScope(sup.id) ? "static" : "any";
     return { def: directContainer, memberScope };
   }
-  if (isJsTsLanguage(sup.id) && isReceiverNameNode(sup, obj.type)) {
-    return null;
-  }
-  if (memberLookupPolicyFor(sup.id).declaredReceiverUsesNameLookup) return null;
-  if (direct?.kind === "resolved") {
-    return { def: direct.def, memberScope: "any" };
+  const valueMemberBody = syntax.policy?.ownerResolution?.valueMemberBody;
+  if (valueMemberBody && direct?.kind === "resolved" && direct.def.kind === SymbolKind.Variable) {
+    const context = await ensureParsedContextForIndex(index, direct.def.file);
+    const name = nameNodeForDef(context, direct.def);
+    const valueBody = name && valueMemberBody(name);
+    if (valueBody) return { def: direct.def, memberScope: "any", valueBody };
   }
   return null;
 }
@@ -6274,7 +6272,7 @@ async function resolvePythonReceiverMember(
   source: string,
   sup: LanguageSupport,
   resolveExpression: (expr: SyntaxNodeLike) => Promise<ResolvedExport | null>,
-  proof: ReceiverBinding | null,
+  proof: ReceiverBinding,
   loadParsedFile: PythonParsedFileLoader | undefined,
   cache: PythonReceiverResolutionCache | undefined,
 ): Promise<SymbolDef | undefined> {
@@ -6312,22 +6310,10 @@ async function pythonReceiverClassRef(
   source: string,
   sup: LanguageSupport,
   resolveExpression: (expr: SyntaxNodeLike) => Promise<ResolvedExport | null>,
-  proof: ReceiverBinding | null,
+  receiver: ReceiverBinding,
   loadParsedFile: PythonParsedFileLoader | undefined,
   cache: PythonReceiverResolutionCache | undefined,
 ): Promise<PythonReceiverClassRef | null> {
-  const receiver =
-    proof ??
-    classifyReceiver(
-      sup,
-      { policy: MEMBER_LOOKUP_POLICIES[sup.id], access: MEMBER_ACCESS_ROWS[sup.id] },
-      obj,
-      source,
-      null,
-      0,
-      obj.parent ?? obj,
-      noLexicalBinding,
-    );
   if (receiver.kind === "own-type" || receiver.kind === "supertype") {
     const container = findEnclosingClassContainer(node);
     if (!container) return null;
