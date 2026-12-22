@@ -3,7 +3,9 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { afterEach, describe, expect, it } from "vitest";
+import { getRequiredDistEntries } from "../scripts/ensure-dist-for-tests-lib.mjs";
+import { exampleDeclarations } from "../scripts/maintainer/docs-test-inputs.mjs";
 import {
   FIXTURE_CHECKS,
   FIXTURE_DOCS,
@@ -14,8 +16,10 @@ import {
 import {
   clearStaleLock,
   inspectLock,
+  openLockDatabase,
   processStartTime,
   reportLock,
+  runCommand,
   withHeavyLock,
 } from "../scripts/maintainer/merge-pr-runtime.mjs";
 import { runHeavy } from "../scripts/maintainer/heavy-lock.mjs";
@@ -104,11 +108,45 @@ type FakeState = {
   ciConflictOnce?: boolean;
   checksPendingOnce?: boolean;
   releasePendingOnce?: boolean;
+  paths?: string[];
+  pathsAfterRebase?: string[];
+  deleted?: string[];
+  docsDist?: "fresh" | "stale" | "missing-declarations";
+  docFailure?: "prettier" | "site:test" | "site:build" | "docs-test" | "docs:examples:check";
+  docsFormatChanges?: boolean;
+  exampleScript?: boolean;
+  markers?: "present" | "removed";
 };
 
 function fixture(state: FakeState = {}, ...flags: string[]) {
   const root = tempDir();
   const options = optionsFor(root, ...flags);
+  const paths = state.paths ?? ["src/feature.ts"];
+  const afterRebase = state.pathsAfterRebase ?? paths;
+  const commitSeconds = 1_800_000_000;
+  fs.writeFileSync(
+    path.join(root, "package.json"),
+    JSON.stringify({ scripts: state.exampleScript ? { "docs:examples:check": "node scripts/example-check.mjs" } : {} }),
+  );
+  fs.utimesSync(path.join(root, "package.json"), commitSeconds - 10, commitSeconds - 10);
+  for (const name of new Set([...paths, ...afterRebase])) {
+    if (state.deleted?.includes(name)) continue;
+    const file = path.join(root, name);
+    fs.mkdirSync(path.dirname(file), { recursive: true });
+    const markdown = state.markers === "present" ? "<!-- example:sample:start -->\n<!-- example:sample:end -->\n" : "";
+    fs.writeFileSync(file, `${markdown}Example\n`);
+  }
+  const declared = Object.values(exampleDeclarations).flat();
+  if (state.docsDist) {
+    const entries = getRequiredDistEntries(root);
+    const required = state.docsDist === "missing-declarations" ? declared.slice(1) : declared;
+    const mtime = state.docsDist === "stale" ? commitSeconds - 5 : commitSeconds + 5;
+    for (const file of [...entries, ...required.map((entry) => path.join(root, entry))]) {
+      fs.mkdirSync(path.dirname(file), { recursive: true });
+      fs.writeFileSync(file, "");
+      fs.utimesSync(file, mtime, mtime);
+    }
+  }
   let head = original;
   let remote = priorRemote;
   let amended = false;
@@ -130,17 +168,24 @@ function fixture(state: FakeState = {}, ...flags: string[]) {
   const result = (stdout = "", status = 0, stderr = "") => ({ stdout, stderr, status });
   const json = (value: object) => result(JSON.stringify(value));
   const count = (prefix: string) => attempted.filter((entry) => entry.startsWith(prefix)).length;
+  let docsPrettierDirty = Boolean(state.docsFormatChanges);
 
   function git(args: string[]) {
     switch (args[0]) {
       case "rev-parse": {
         if (args[1] === "--show-prefix") return result();
         if (args[1] === "--git-path") return result(args[2]);
-        if (args[1].endsWith("^{tree}")) return result(state.committedTreeChanged ? original : generated);
+        if (args[1].endsWith("^{tree}")) {
+          if (state.committedTreeChanged) return result(original);
+          return result(state.docsFormatChanges ? rebased : generated);
+        }
         return result(args[1] === "HEAD" ? head : main);
       }
       case "write-tree":
         return result(++treeWrites % 2 ? rebased : generated);
+      case "show":
+        if (args.includes("--format=%ct")) return result(String(commitSeconds));
+        throw new Error(`Unexpected git ${args.join(" ")}`);
       case "check-ref-format":
       case "fetch":
       case "reset":
@@ -164,9 +209,22 @@ function fixture(state: FakeState = {}, ...flags: string[]) {
         return result();
       case "diff":
         if (args.includes("--diff-filter=U")) return result(pendingConflicts.join("\0"));
-        if (args.includes("--name-only")) return result("src/feature.ts\0");
+        if (args.includes("--name-only")) {
+          const files = rebases ? afterRebase : paths;
+          const current = args.includes("--diff-filter=d")
+            ? files.filter((file) => !state.deleted?.includes(file))
+            : files;
+          return result(current.length ? `${current.join("\0")}\0` : "");
+        }
         if (args.includes("packages/codegraph-native")) return result();
         if (args.some((arg) => arg.startsWith(":(exclude)"))) return result("", state.inputsChanged ? 1 : 0);
+        if (args.includes("--cached") && state.paths && !state.docsFormatChanges) return result();
+        if (args.includes("--cached") && state.docsFormatChanges) {
+          const status = docsPrettierDirty ? 1 : 0;
+          docsPrettierDirty = false;
+          return result("", status);
+        }
+        if (args.includes("-G")) return result("", Number(state.markers === "removed"));
         return result("", 1);
       case "rebase":
         if (!args.includes("--continue")) {
@@ -257,6 +315,29 @@ function fixture(state: FakeState = {}, ...flags: string[]) {
     if (command === "git") return git(args);
     if (command === "gh") return gh(args);
     if (args[0] === "scripts/check-changes.mjs") return result(state.fragment ?? fragment);
+    if (args[1] === "build") {
+      expect(inspectLock(options.lock)).toMatchObject({ holders: [{ pid: process.pid, mode: "shared" }] });
+    }
+    let docsStep: FakeState["docFailure"];
+    if (args[0] === "node_modules/prettier/bin/prettier.cjs" && args.includes("--ignore-unknown"))
+      docsStep = "prettier";
+    if (args[0] === "--prefix" && args[1] === "site") docsStep = args[2] === "test" ? "site:test" : "site:build";
+    if (args[1] === "docs:examples:check") docsStep = "docs:examples:check";
+    if (args[0] === "node_modules/vitest/vitest.mjs" && /docs-examples|package-metadata/.test(args[2])) {
+      docsStep = "docs-test";
+    }
+    if (docsStep) {
+      expect(inspectLock(options.lock).state).toBe("free");
+      if (docsStep === "site:build") {
+        if (state.dirty === "gate") dirty = true;
+        if (state.changedDuringGate) head = original;
+      }
+      if (docsStep === state.docFailure) {
+        if (!runOptions.log) throw new Error(`Expected log path for ${docsStep}`);
+        fs.writeFileSync(runOptions.log, "broken documentation\n");
+        return result("", 1);
+      }
+    }
     if (args[1] === "bench:fixtures") {
       const file = path.join(root, FIXTURE_DOCS[0]);
       fs.mkdirSync(path.dirname(file), { recursive: true });
@@ -280,7 +361,10 @@ function fixture(state: FakeState = {}, ...flags: string[]) {
     }
     if (args[1] === "test:affected") {
       gated += 1;
-      expect(inspectLock(options.lock)).toMatchObject({ state: "held", holder: { pid: process.pid } });
+      expect(inspectLock(options.lock)).toMatchObject({
+        state: "held",
+        holders: [{ pid: process.pid, mode: "shared" }],
+      });
       if (state.dirty === "gate") dirty = true;
       if (state.changedDuringGate) head = original;
       if (state.gateLog) {
@@ -307,6 +391,7 @@ function fixture(state: FakeState = {}, ...flags: string[]) {
         notify: (line: string) => notifications.push(line),
       }),
     count,
+    attempted,
     uploads,
     notifications,
     isolatedNative,
@@ -390,7 +475,7 @@ describe("maintainer merge guards", () => {
     expect(run.uploads).toEqual([generated]);
     expect(run.merged).toBe(true);
     expect(run.count("gh pr ready 7")).toBe(1);
-    expect(inspectLock(run.options.lock)).toEqual({ state: "free" });
+    expect(inspectLock(run.options.lock)).toEqual({ state: "free", holders: [] });
   });
 
   it.each([{ conflicts: [FIXTURE_DOCS[0], "src/parser.ts"] }, { conflicts: [FIXTURE_DOCS[0]], notRebasing: true }])(
@@ -400,7 +485,7 @@ describe("maintainer merge guards", () => {
       await expect(run.execute()).rejects.toThrow(/manual rebase/i);
       expect(run.mainCopied).toEqual([]);
       expect(run.uploads).toEqual([]);
-      expect(inspectLock(run.options.lock)).toEqual({ state: "free" });
+      expect(inspectLock(run.options.lock)).toEqual({ state: "free", holders: [] });
     },
   );
 
@@ -596,26 +681,220 @@ describe("maintainer merge guards", () => {
     expect(run.uploads).toEqual([]);
     expect(fs.existsSync(run.options.logDir)).toBe(false);
   });
+
+  describe("docs-only gate", () => {
+    const fragmentPath = "changes/unreleased/example.md";
+    const prose = ["docs/guide with spaces.md", "site/src/page.astro", "assets/new.svg", fragmentPath];
+    const format = "node node_modules/prettier/bin/prettier.cjs";
+
+    it("rebases, formats only changed (nondeleted) files, runs site checks, and pushes the formatted SHA with no lock", async () => {
+      const deleted = "docs/deleted.md";
+      const run = fixture({ paths: [...prose, deleted], deleted: [deleted], docsFormatChanges: true });
+      await run.execute();
+      expect(run.count("git rebase --no-autostash origin/main")).toBe(1);
+      expect(run.count("node scripts/check-changes.mjs")).toBe(1);
+      expect(run.attempted.filter((command) => command.startsWith(format))).toEqual([
+        `${format} --write --ignore-unknown -- ${prose.join(" ")}`,
+      ]);
+      expect(run.attempted.filter((command) => command.startsWith("git add"))).toEqual([
+        `git add -u -- ${prose.map((file) => `:(literal)${file}`).join(" ")}`,
+      ]);
+      expect(run.count("npm --prefix site test")).toBe(1);
+      expect(run.count("npm --prefix site run build")).toBe(1);
+      expect(run.count("npm run build")).toBe(0);
+      expect(run.count("npm run bench:fixtures")).toBe(0);
+      expect(run.count("npm run check:static")).toBe(0);
+      expect(run.count("npm run test:affected")).toBe(0);
+      expect(run.count("npm run docs:examples:check")).toBe(0);
+      expect(run.count("node node_modules/vitest/vitest.mjs")).toBe(0);
+      expect(fs.existsSync(databaseFile(run.options.lock))).toBe(false);
+      expect(run.uploads).toEqual([generated]);
+      expect(run.count(`gh pr merge 7 --squash --match-head-commit ${generated}`)).toBe(1);
+      expect(run.merged).toBe(true);
+    });
+
+    it("checks the base and does not rewrite the verified SHA when resuming", async () => {
+      const run = fixture({ paths: prose }, "--finish");
+      await run.execute();
+      expect(run.count(`${format} --check --ignore-unknown`)).toBe(1);
+      expect(run.count("git rebase")).toBe(0);
+      expect(run.count("git commit")).toBe(0);
+      expect(run.uploads).toEqual([original]);
+    });
+
+    it.each([
+      { state: { fragment: "::notice::No branch change record\n" }, reason: /change record is required/ },
+      { state: { dirty: "initial" }, reason: /dirty/ },
+      { state: { dirty: "gate" }, reason: /dirty/ },
+      { state: { changedDuringGate: true }, reason: /head changed during verification/ },
+      { state: { docFailure: "prettier" }, reason: /format failed/ },
+      { state: { docFailure: "site:test" }, reason: /site:test failed/ },
+      { state: { docFailure: "site:build" }, reason: /site:build failed/ },
+    ] as const)("never publishes when a local docs check fails: $reason", async ({ state, reason }) => {
+      const run = fixture({ paths: prose, ...state });
+      await expect(run.execute()).rejects.toThrow(reason);
+      expect(run.uploads).toEqual([]);
+      expect(run.merged).toBe(false);
+    });
+
+    it.each([
+      { state: { checks: [] }, reason: /no checks/ },
+      { state: { checks: [{ status: "COMPLETED", conclusion: "FAILURE" }] }, reason: /failed CI/ },
+      { state: { reportedHead: original }, reason: /different head/ },
+      { state: { releasePages: [["completed"], ["in_progress"]] }, reason: /waiting for the running release/ },
+      { state: { movedAtMerge: true }, reason: /head changed/ },
+    ])("retains remote safety checks for prose: $reason", async ({ state, reason }) => {
+      const run = fixture({ paths: prose, ...state });
+      await expect(run.execute()).rejects.toThrow(reason);
+      expect(run.merged).toBe(false);
+    });
+
+    it.each(["fresh", "stale", "missing-declarations", undefined] as const)(
+      "runs the documented example and package checks, building only if the artifacts are not fresh (%s)",
+      async (docsDist) => {
+        const state = docsDist ? { docsDist } : {};
+        const run = fixture({ paths: ["README.md", fragmentPath], ...state });
+        await run.execute();
+        expect(run.count("node node_modules/vitest/vitest.mjs run tests/docs-examples.test.ts --maxWorkers=1")).toBe(1);
+        expect(run.count("node node_modules/vitest/vitest.mjs run tests/package-metadata.test.ts --maxWorkers=1")).toBe(
+          1,
+        );
+        expect(run.count("npm run build")).toBe(docsDist === "fresh" ? 0 : 1);
+        expect(run.count("npm run check:static")).toBe(0);
+        expect(run.merged).toBe(true);
+      },
+    );
+
+    it("only runs the package documentation test for a package-doc-only input and does not ignore its failure", async () => {
+      const run = fixture({ paths: ["docs/cli.md", fragmentPath], docFailure: "docs-test", docsDist: "fresh" });
+      await expect(run.execute()).rejects.toThrow(/docs-test failed/);
+      expect(run.count("node node_modules/vitest/vitest.mjs run tests/docs-examples.test.ts")).toBe(0);
+      expect(run.count("node node_modules/vitest/vitest.mjs run tests/package-metadata.test.ts")).toBe(1);
+      expect(run.uploads).toEqual([]);
+    });
+
+    it.each([
+      { exampleScript: true, markers: "present", expected: 1 },
+      { exampleScript: true, markers: "removed", expected: 1 },
+      { exampleScript: true, expected: 0 },
+      { exampleScript: false, markers: "present", expected: 0 },
+    ] as const)(
+      "runs the optional generated-example gate only for marked pages: %j",
+      async ({ expected, ...state }) => {
+        const run = fixture({ ...state, paths: ["docs/review-workflows.md", fragmentPath], docsDist: "fresh" });
+        await run.execute();
+        expect(run.count("npm run docs:examples:check")).toBe(expected);
+        expect(run.count("npm run build")).toBe(0);
+      },
+    );
+
+    it("builds for marked examples when needed and stops if the generator reports drift", async () => {
+      const run = fixture({
+        paths: ["docs/review-workflows.md", fragmentPath],
+        exampleScript: true,
+        markers: "present",
+        docFailure: "docs:examples:check",
+      });
+      await expect(run.execute()).rejects.toThrow(/docs:examples:check failed/);
+      expect(run.count("npm run build")).toBe(1);
+      expect(run.uploads).toEqual([]);
+    });
+
+    it("reports a docs-only plan before fetch, but runs the full gate if the rebased diff requires it", async () => {
+      const state = { paths: prose, pathsAfterRebase: [FIXTURE_DOCS[1], ...prose] };
+      const preview = fixture(state, "--dry-run");
+      await preview.execute();
+      expect(preview.notifications.join("\n")).toContain("Docs-only fast path");
+      expect(preview.count("git diff --name-only --no-renames -z origin/main...HEAD")).toBe(1);
+      expect(fs.existsSync(databaseFile(preview.options.lock))).toBe(false);
+      const run = fixture(state);
+      await run.execute();
+      expect(run.notifications.join("\n")).toContain(`Full gate: "${FIXTURE_DOCS[1]}"`);
+      expect(run.count("npm run bench:fixtures")).toBe(1);
+      expect(run.gated).toBe(1);
+      expect(run.count("npm --prefix site")).toBe(0);
+    });
+
+    it.each([
+      "docs/coverage/call-forms.md",
+      "docs/benchmarks/fixture-snapshot.example.json",
+      "docs/benchmarks/README.md",
+      "docs/benchmarks/scenarios.json",
+      "tests/samples/fixture.md",
+      "src/module.md",
+      "packages/codegraph-core/README.md",
+      "scripts/notes.md",
+      ".odw/workflows/notes.md",
+      "codegraph-skill/codegraph/SKILL.md",
+      "unknown.txt",
+    ])("names the code path in a mixed dry run: %s", async (file) => {
+      const run = fixture({ paths: ["CONTRIBUTING.md", file, fragmentPath] }, "--dry-run");
+      await run.execute();
+      expect(run.notifications.join("\n")).toContain(`Full gate: "${file}"`);
+      expect(run.count("git fetch")).toBe(0);
+      expect(run.count("gh ")).toBe(0);
+    });
+  });
 });
+
+const databaseFile = (lock: string) => `${lock}.v2.sqlite`;
+
+type LockJob = {
+  pid: number;
+  host: string;
+  command: string;
+  startTime: string;
+  mode: string;
+  slots: number;
+  child?: { pid?: number; startTime?: string } | null | undefined;
+};
+type LockHolder = LockJob & { id: string; state: string };
+const holdersOf = (lock: string): LockHolder[] => inspectLock(lock, () => true).holders;
+
+function addJob(lock: string, state: "waiting" | "running", job: LockJob) {
+  const db = openLockDatabase(lock);
+  try {
+    const result = db
+      .prepare(
+        `INSERT INTO jobs (pid, host, command, start_time, mode, slots, state, child_pid, child_start_time)
+      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+      )
+      .run(
+        job.pid,
+        job.host,
+        job.command,
+        job.startTime,
+        job.mode,
+        job.slots,
+        state,
+        job.child === null ? 0 : (job.child?.pid ?? null),
+        job.child?.startTime ?? null,
+      );
+    return String(result.lastInsertRowid);
+  } finally {
+    db.close();
+  }
+}
 
 describe("heavy lock", () => {
   it("publishes a readable holder, excludes a second job and clears the record on interruption", async () => {
-    const options = optionsFor(tempDir());
+    const options = { ...optionsFor(tempDir()), slots: 1 };
     const controller = new AbortController();
     const notify = () => {};
     await expect(
       withHeavyLock(
         options,
         async () => {
-          const sidecar = `${options.lock}.holder.json`;
-          const observed = JSON.parse(fs.readFileSync(sidecar, "utf8"));
+          const active = inspectLock(options.lock);
+          expect(active.state).toBe("held");
+          const [observed] = active.holders;
           expect(observed).toMatchObject({
             pid: process.pid,
             host: os.hostname(),
             command: expect.stringContaining("vitest"),
+            mode: "shared",
           });
           expect(Date.parse(String(observed.startTime))).toBeGreaterThan(0);
-          expect(inspectLock(options.lock)).toEqual({ state: "held", holder: observed });
           await expect(
             withHeavyLock(
               options,
@@ -633,21 +912,25 @@ describe("heavy lock", () => {
         notify,
       ),
     ).rejects.toThrow("Interrupted");
-    expect(inspectLock(options.lock)).toEqual({ state: "free" });
+    expect(inspectLock(options.lock)).toEqual({ state: "free", holders: [] });
   });
 
   it("reports a dead holder without stealing or deleting its lock", async () => {
     const options = optionsFor(tempDir());
     const holder = {
+      mode: "shared",
+      slots: 3,
       pid: 2 ** 31 - 1,
       host: os.hostname(),
       command: "npm run check:pr",
       startTime: new Date().toISOString(),
     };
-    const record = JSON.stringify(holder);
-    fs.writeFileSync(options.lock, record);
-    fs.linkSync(options.lock, `${options.lock}.holder.json`);
-    expect(inspectLock(options.lock)).toEqual({ state: "stale", holder });
+    const id = addJob(options.lock, "running", holder);
+    const record = holdersOf(options.lock);
+    expect(inspectLock(options.lock)).toEqual({
+      state: "stale",
+      holders: [{ ...holder, id, state: "stale" }],
+    });
     await expect(
       withHeavyLock(
         options,
@@ -658,49 +941,51 @@ describe("heavy lock", () => {
         () => {},
       ),
     ).rejects.toThrow(/stale lock holder/i);
-    expect(fs.readFileSync(options.lock, "utf8")).toBe(record);
-    expect(fs.readFileSync(`${options.lock}.holder.json`, "utf8")).toBe(record);
+    expect(holdersOf(options.lock)).toEqual(record);
   });
 
-  it("retries a lock record read that fails with a transient sharing violation", () => {
+  it("refuses an unreadable database without replacing it or starting the job", async () => {
     const options = optionsFor(tempDir());
-    const holder = {
-      pid: process.pid,
-      host: os.hostname(),
-      command: "npm run build",
-      startTime: new Date().toISOString(),
-    };
-    fs.writeFileSync(`${options.lock}.holder.json`, JSON.stringify(holder));
-    const realRead = fs.readFileSync;
-    let failures = 0;
-    const spy = vi.spyOn(fs, "readFileSync").mockImplementation(((
-      file: fs.PathOrFileDescriptor,
-      ...rest: unknown[]
-    ) => {
-      if (String(file).endsWith(".holder.json") && failures < 3) {
-        failures += 1;
-        throw Object.assign(new Error("EPERM: operation not permitted"), { code: failures === 2 ? "EBUSY" : "EPERM" });
-      }
-      return Reflect.apply(realRead, fs, [file, ...rest]);
-    }) as typeof fs.readFileSync);
-    try {
-      expect(inspectLock(options.lock)).toEqual({ state: "held", holder });
-      expect(failures).toBe(3);
-    } finally {
-      spy.mockRestore();
-    }
+    const file = databaseFile(options.lock);
+    const original = "not a SQLite database\n";
+    fs.writeFileSync(file, original);
+    expect(() => inspectLock(options.lock)).toThrow(/file is not a database/i);
+    await expect(
+      withHeavyLock(
+        options,
+        () => "ran",
+        new AbortController().signal,
+        () => {},
+      ),
+    ).rejects.toThrow(/file is not a database/i);
+    expect(fs.readFileSync(file, "utf8")).toBe(original);
   });
 
-  it("still reports a lock record that stays unreadable", () => {
+  it("records separate children without modifying or releasing another shared holder", async () => {
     const options = optionsFor(tempDir());
-    fs.writeFileSync(`${options.lock}.holder.json`, "{}");
-    const spy = vi.spyOn(fs, "readFileSync").mockImplementation(() => {
-      throw Object.assign(new Error("EACCES: permission denied"), { code: "EACCES" });
-    });
+    const signal = new AbortController().signal;
+    const notify = () => {};
+    const window = Promise.withResolvers<void>();
+    const first = withHeavyLock(options, () => window.promise, signal, notify);
+    const firstId = inspectLock(options.lock).holders[0].id;
     try {
-      expect(() => inspectLock(options.lock)).toThrow(/EACCES/);
+      await withHeavyLock(
+        options,
+        ({ recordChild }: { recordChild: (child?: { pid: number; startTime: Date }) => void }) => {
+          const since = new Date();
+          recordChild({ pid: process.pid + 1, startTime: since });
+          expect(inspectLock(options.lock).holders).toMatchObject([
+            { id: firstId, child: null },
+            { child: { pid: process.pid + 1, startTime: since.toISOString() } },
+          ]);
+        },
+        signal,
+        notify,
+      );
+      expect(inspectLock(options.lock).holders).toMatchObject([{ id: firstId, child: null }]);
     } finally {
-      spy.mockRestore();
+      window.resolve();
+      await first;
     }
   });
 });
@@ -710,8 +995,10 @@ describe("stale holder takeover", () => {
   const CHILD = 2 ** 31 - 2;
   const spawned = Date.parse("2026-12-19T10:00:00.000Z");
 
-  function writeHolder(lock: string, overrides: Record<string, unknown> = {}) {
-    const holder = {
+  function writeHolder(lock: string, overrides: Partial<LockJob> = {}) {
+    const owner = {
+      mode: "exclusive",
+      slots: 3,
       pid: RUNNER,
       host: os.hostname(),
       command: '"node" "heavy-lock.mjs" "--" "npm" "run" "build"',
@@ -719,10 +1006,8 @@ describe("stale holder takeover", () => {
       child: { pid: CHILD, startTime: new Date(spawned).toISOString() },
       ...overrides,
     };
-    const record = JSON.stringify(holder);
-    fs.writeFileSync(lock, record);
-    fs.linkSync(lock, `${lock}.holder.json`);
-    return { holder, record };
+    const id = addJob(lock, "running", owner);
+    return { holder: { ...owner, id }, record: holdersOf(lock) };
   }
 
   interface Probes {
@@ -751,7 +1036,7 @@ describe("stale holder takeover", () => {
         entered = true;
         expect(inspectLock(lock, (pid) => pid === process.pid || probes.alive(pid))).toMatchObject({
           state: "held",
-          holder: { pid: process.pid },
+          holders: [{ pid: process.pid }],
         });
         return "ran";
       },
@@ -762,9 +1047,8 @@ describe("stale holder takeover", () => {
     return { run, notes, entered: () => entered };
   }
 
-  function untouched(lock: string, record: string) {
-    expect(fs.readFileSync(lock, "utf8")).toBe(record);
-    expect(fs.readFileSync(`${lock}.holder.json`, "utf8")).toBe(record);
+  function untouched(lock: string, record: LockHolder[]) {
+    expect(holdersOf(lock)).toEqual(record);
   }
 
   it("takes over when the runner and its child are both dead, and says whose lock it took", async () => {
@@ -775,8 +1059,8 @@ describe("stale holder takeover", () => {
     expect(entered()).toBe(true);
     expect(notes).toHaveLength(1);
     expect(notes[0]).toContain("Took over heavy lock");
-    expect(notes[0]).toContain(JSON.stringify(holder));
-    expect(inspectLock(lock)).toEqual({ state: "free" });
+    expect(notes[0]).toContain(`"pid":${holder.pid}`);
+    expect(inspectLock(lock)).toEqual({ state: "free", holders: [] });
   });
 
   it("refuses while the child of a dead runner is still running", async () => {
@@ -824,17 +1108,16 @@ describe("stale holder takeover", () => {
     untouched(lock, record);
   });
 
-  it("refuses a record from an older runner that names no child", async () => {
+  it("refuses a stale record interrupted during child launch", async () => {
     const lock = path.join(tempDir(), "heavy.lock");
     const { record } = writeHolder(lock, { child: undefined });
     const { run, entered } = await acquire(lock, table({ [process.pid]: 0 }));
-    await expect(run).rejects.toThrow(/stale lock holder.*names no child/is);
+    await expect(run).rejects.toThrow(/stale lock holder.*child launch was not recorded/is);
     expect(entered()).toBe(false);
     untouched(lock, record);
   });
 
   it.each([
-    ["a null child", null],
     ["a child without a PID", { startTime: new Date(spawned).toISOString() }],
     ["a child without a start time", { pid: CHILD }],
   ])("refuses %s", async (_label, child) => {
@@ -874,57 +1157,141 @@ describe("stale holder takeover", () => {
     untouched(lock, record);
   });
 
-  it("does not remove a lock that a competing waiter took over while the child was being checked", async () => {
+  it("rechecks a holder changed while its child's start time was being looked up", async () => {
     const lock = path.join(tempDir(), "heavy.lock");
-    writeHolder(lock);
-    const rival = {
-      pid: process.pid,
-      host: os.hostname(),
-      command: '"node" "rival"',
-      startTime: new Date().toISOString(),
-    };
-    const replacement = JSON.stringify(rival);
-    const probes = {
-      alive: (pid: number) => {
-        if (pid !== CHILD) return pid === process.pid;
-        // The rival replaces the stale holder after this waiter has read it.
-        fs.unlinkSync(`${lock}.holder.json`);
-        fs.unlinkSync(lock);
-        fs.writeFileSync(lock, replacement);
-        fs.linkSync(lock, `${lock}.holder.json`);
-        return false;
+    const { holder } = writeHolder(lock);
+    const newer = new Date(spawned + 60_000).toISOString();
+    const { run, entered } = await acquire(lock, {
+      alive: (pid: number) => pid === CHILD,
+      startTime: () => {
+        // A separate connection can write while the probe is running.
+        const db = openLockDatabase(lock);
+        try {
+          db.prepare("UPDATE jobs SET child_start_time = ? WHERE id = ?").run(newer, Number(holder.id));
+        } finally {
+          db.close();
+        }
+        return Date.parse(newer);
       },
-      startTime: () => spawned,
-    };
-    const { run, entered } = await acquire(lock, probes);
+    });
     await expect(run).rejects.toThrow(/timed out/i);
     expect(entered()).toBe(false);
-    untouched(lock, replacement);
+    expect(holdersOf(lock)).toMatchObject([{ id: holder.id, child: { pid: CHILD, startTime: newer } }]);
+  });
+
+  it("recovers a stale shared holder without releasing or counting a live peer", async () => {
+    const options = { ...optionsFor(tempDir()), slots: 2 };
+    const { lock } = options;
+    const signal = new AbortController().signal;
+    const notes: string[] = [];
+    const notify = (text: string) => notes.push(text);
+    const probes = table({ [process.pid]: 0, [CHILD]: spawned + 60_000 });
+    await withHeavyLock(
+      options,
+      async () => {
+        const [live] = holdersOf(lock);
+        addJob(lock, "running", {
+          ...live,
+          pid: RUNNER,
+          mode: "shared",
+          child: { pid: CHILD, startTime: new Date(spawned).toISOString() },
+        });
+        const reports: string[] = [];
+        expect(reportLock(lock, (text: string) => reports.push(text))).toBe(1);
+        expect(JSON.parse(reports[0]).holders).toMatchObject([
+          { pid: process.pid, mode: "shared", state: "held" },
+          { pid: RUNNER, mode: "shared", state: "stale" },
+        ]);
+        await withHeavyLock(
+          options,
+          () => {
+            expect(inspectLock(lock).holders).toMatchObject([{ id: live.id, pid: process.pid }, { pid: process.pid }]);
+          },
+          signal,
+          notify,
+          probes,
+        );
+        expect(inspectLock(lock).holders).toMatchObject([{ id: live.id }]);
+      },
+      signal,
+      notify,
+      probes,
+    );
+    expect(notes).toEqual([expect.stringContaining(`"pid":${RUNNER}`)]);
+  });
+
+  it("--clear-stale keeps the other shared holders and refuses an unrecorded launch", async () => {
+    const options = optionsFor(tempDir());
+    const { lock } = options;
+    const signal = new AbortController().signal;
+    const probes = table({ [process.pid]: 0, [CHILD]: spawned });
+    await withHeavyLock(
+      options,
+      async () => {
+        const [live] = holdersOf(lock);
+        const done = addJob(lock, "running", { ...live, pid: RUNNER, child: null });
+        const child = addJob(lock, "running", {
+          ...live,
+          pid: RUNNER - 2,
+          child: { pid: CHILD, startTime: new Date(spawned).toISOString() },
+        });
+        const launching = addJob(lock, "running", { ...live, pid: RUNNER - 3, child: undefined });
+        const result = clearStaleLock(lock, probes);
+        expect(result.cleared).toBe(true);
+        expect(result.reason).toMatch(new RegExp(`Cleared stale heavy lock.*"id":"${done}"`));
+        expect(result.reason).toMatch(new RegExp(`child PID ${CHILD} is still running`));
+        expect(result.reason).toMatch(/child launch was not recorded/);
+        expect(inspectLock(lock).holders.map((holder: { id: string }) => holder.id)).toEqual([
+          live.id,
+          child,
+          launching,
+        ]);
+        await expect(
+          withHeavyLock(
+            options,
+            () => "ran",
+            signal,
+            () => {},
+            probes,
+          ),
+        ).rejects.toThrow(/still running/);
+        const cleared = clearStaleLock(lock, table({ [process.pid]: 0 }));
+        expect(cleared.cleared).toBe(true);
+        await expect(
+          withHeavyLock(
+            options,
+            () => "ran",
+            signal,
+            () => {},
+            probes,
+          ),
+        ).rejects.toThrow(/child launch was not recorded/);
+      },
+      signal,
+      () => {},
+      probes,
+    );
+    expect(inspectLock(lock).holders).toMatchObject([{ pid: RUNNER - 3 }]);
   });
 
   describe("--clear-stale", () => {
-    const never = () => {
-      throw new Error("The process list must not be read");
-    };
-    const clear = (lock: string, probes: Probes) => clearStaleLock(lock, { ...probes, commandLines: never });
-
-    it("clears a record whose child is gone without reading the process list", () => {
+    it("clears a holder whose recorded child is gone", () => {
       const lock = path.join(tempDir(), "heavy.lock");
       writeHolder(lock);
-      expect(clear(lock, table({})).cleared).toBe(true);
-      expect(inspectLock(lock)).toEqual({ state: "free" });
+      expect(clearStaleLock(lock, table({})).cleared).toBe(true);
+      expect(inspectLock(lock)).toEqual({ state: "free", holders: [] });
     });
 
     it("clears a record whose child PID was reused by another process", () => {
       const lock = path.join(tempDir(), "heavy.lock");
       writeHolder(lock);
-      expect(clear(lock, table({ [CHILD]: spawned + 60_000 })).cleared).toBe(true);
+      expect(clearStaleLock(lock, table({ [CHILD]: spawned + 60_000 })).cleared).toBe(true);
     });
 
     it("refuses a record whose child is still running", () => {
       const lock = path.join(tempDir(), "heavy.lock");
       const { record } = writeHolder(lock);
-      const result = clear(lock, table({ [CHILD]: spawned }));
+      const result = clearStaleLock(lock, table({ [CHILD]: spawned }));
       expect(result.cleared).toBe(false);
       expect(result.reason).toMatch(new RegExp(`child PID ${CHILD} is still running`));
       untouched(lock, record);
@@ -933,11 +1300,11 @@ describe("stale holder takeover", () => {
     it("refuses a record on another host and a record whose runner is alive", () => {
       const lock = path.join(tempDir(), "heavy.lock");
       const { record } = writeHolder(lock, { host: `other-${os.hostname()}` });
-      expect(clear(lock, table({})).reason).toMatch(/held by host other-/);
+      expect(clearStaleLock(lock, table({})).reason).toMatch(/held by host other-/);
       untouched(lock, record);
       const alive = path.join(tempDir(), "heavy.lock");
       writeHolder(alive);
-      expect(clear(alive, table({ [RUNNER]: 0 })).reason).toMatch(/held by a live process/);
+      expect(clearStaleLock(alive, table({ [RUNNER]: 0 })).reason).toMatch(/held by a live process/);
     });
   });
 
@@ -955,15 +1322,45 @@ describe("stale holder takeover", () => {
       });
       await until(() => fs.existsSync(path.join(dir, "a.started")), "the command to start");
       const childPid = Number(fs.readFileSync(path.join(dir, "a.pid"), "utf8"));
-      const { holder } = inspectLock(lock);
+      const {
+        holders: [holder],
+      } = inspectLock(lock);
       expect(holder).toMatchObject({ pid: process.pid, child: { pid: childPid } });
-      expect(JSON.parse(fs.readFileSync(lock, "utf8"))).toEqual(holder);
       const started = Date.parse(holder.child.startTime);
       expect(started).toBeGreaterThanOrEqual(before);
       expect(started).toBeLessThanOrEqual(Date.now());
       fs.writeFileSync(path.join(dir, "a.go"), "");
       await expect(running).resolves.toBe(0);
-      expect(inspectLock(lock)).toEqual({ state: "free" });
+      expect(inspectLock(lock)).toEqual({ state: "free", holders: [] });
+    }, 30_000);
+
+    it("records a merge subprocess as the current holder's child", async () => {
+      const dir = tempDir();
+      const options = optionsFor(dir);
+      const controller = new AbortController();
+      const running = withHeavyLock(
+        options,
+        ({ recordChild }: { recordChild: (child?: { pid: number; startTime: Date }) => void }) =>
+          runCommand("node", ["-e", childProgram(dir, "a", 0)], {
+            cwd: dir,
+            signal: controller.signal,
+            env: process.env,
+            log: undefined,
+            onSpawning: () => recordChild(undefined),
+            onSpawn: recordChild,
+          }),
+        controller.signal,
+        () => {},
+      );
+      try {
+        await until(() => fs.existsSync(path.join(dir, "a.started")), "the merge subprocess to start");
+        const pid = Number(fs.readFileSync(path.join(dir, "a.pid"), "utf8"));
+        expect(inspectLock(options.lock).holders).toMatchObject([{ child: { pid } }]);
+      } finally {
+        fs.writeFileSync(path.join(dir, "a.go"), "");
+        await running;
+      }
+      expect(inspectLock(options.lock).state).toBe("free");
     }, 30_000);
 
     it("reads the real start time of a running process within the recorded tolerance", () => {
@@ -990,31 +1387,37 @@ describe("heavy lock queue", () => {
   // Only this process is alive, and it started long ago.
   const probes = { alive: (pid: number) => pid === process.pid, startTime: () => 0 };
 
-  const queueOf = (lock: string) => (fs.existsSync(`${lock}.queue`) ? fs.readdirSync(`${lock}.queue`) : []);
+  function queueOf(lock: string): number[] {
+    const lines: string[] = [];
+    reportLock(lock, (line: string) => lines.push(line));
+    const { queue } = JSON.parse(lines[0]) as { queue: LockJob[] };
+    return queue.map(({ pid }) => pid);
+  }
 
-  function writeTicket(lock: string, name: string, overrides: Record<string, unknown> = {}) {
-    fs.mkdirSync(`${lock}.queue`, { recursive: true });
+  function writeTicket(lock: string, overrides: Partial<LockJob> = {}) {
     const ticket = {
       pid: GONE,
       host: os.hostname(),
       command: '"node" "heavy-lock.mjs" "--" "npm" "run" "build"',
       startTime: new Date().toISOString(),
+      mode: "shared",
+      slots: 3,
       ...overrides,
     };
-    fs.writeFileSync(path.join(`${lock}.queue`, `${name}.json`), JSON.stringify(ticket));
+    addJob(lock, "waiting", ticket);
     return ticket;
   }
 
   // Takes the lock and keeps it until `release()`.
   function holdLock(lock: string) {
     const { promise, resolve: release } = Promise.withResolvers<void>();
-    const run = withHeavyLock({ lock, lockWait: 0, poll: 10 }, () => promise, never, noop, probes);
+    const run = withHeavyLock({ lock, lockWait: 0, poll: 10, slots: 1 }, () => promise, never, noop, probes);
     expect(inspectLock(lock, probes.alive).state).toBe("held");
     return { release, run };
   }
 
   function waiter(lock: string, poll: number, lockWait: number, signal = never, notify: (line: string) => void = noop) {
-    return withHeavyLock({ lock, lockWait, poll }, () => "ran", signal, notify, probes);
+    return withHeavyLock({ lock, lockWait, poll, slots: 1 }, () => "ran", signal, notify, probes);
   }
 
   it("hands the lock to waiters in arrival order, even when a later one polls more often", async () => {
@@ -1023,7 +1426,7 @@ describe("heavy lock queue", () => {
     const order: string[] = [];
     const arrive = (name: string, poll: number) =>
       withHeavyLock(
-        { lock, lockWait: 20_000, poll },
+        { lock, lockWait: 20_000, poll, slots: 1 },
         () => {
           order.push(name);
         },
@@ -1033,34 +1436,146 @@ describe("heavy lock queue", () => {
       );
     const waiting = [arrive("A", 60), arrive("B", 30), arrive("C", 2)];
     expect(queueOf(lock)).toHaveLength(3);
-    expect(queueOf(lock)).toEqual([...queueOf(lock)].sort());
     holder.release();
     await holder.run;
     await Promise.all(waiting);
     expect(order).toEqual(["A", "B", "C"]);
     expect(queueOf(lock)).toEqual([]);
-    expect(inspectLock(lock)).toEqual({ state: "free" });
+    expect(inspectLock(lock)).toEqual({ state: "free", holders: [] });
+  });
+
+  it.each([
+    ["shared", "exclusive"],
+    ["exclusive", "shared"],
+  ] as const)("does not run a %s holder alongside a %s holder even when shared slots are free", async (first, next) => {
+    const lock = path.join(tempDir(), "heavy.lock");
+    const options = { lock, lockWait: 0, poll: 5 };
+    await withHeavyLock(
+      { ...options, lockMode: first },
+      async () => {
+        const other = withHeavyLock({ ...options, lockMode: next }, () => "overlapped", never, noop, probes);
+        await expect(other).rejects.toThrow(/timed out/i);
+        expect(inspectLock(lock).holders).toMatchObject([{ mode: first }]);
+      },
+      never,
+      noop,
+      probes,
+    );
+  });
+
+  it("fills shared slots and drains earlier holders before an exclusive waiter, then admits shared jobs", async () => {
+    const lock = path.join(tempDir(), "heavy.lock");
+    const order: string[] = [];
+    const jobs: { release: () => void; run: Promise<void> }[] = [];
+    const arrive = (name: string, lockMode: "shared" | "exclusive", slots: number, poll: number) => {
+      const { promise, resolve: release } = Promise.withResolvers<void>();
+      const run = withHeavyLock(
+        { lock, lockWait: 3000, poll, lockMode, slots },
+        () => {
+          order.push(name);
+          return promise;
+        },
+        never,
+        noop,
+        probes,
+      );
+      const job = { release, run };
+      jobs.push(job);
+      return job;
+    };
+    try {
+      const a = arrive("A", "shared", 3, 5);
+      const b = arrive("B", "shared", 3, 5);
+      const c = arrive("C", "shared", 3, 5);
+      expect(order).toEqual(["A", "B", "C"]);
+      const d = arrive("D", "shared", 4, 40);
+      const timing = arrive("timing", "exclusive", 3, 20);
+      arrive("E", "shared", 3, 2);
+      const found: string[] = [];
+      expect(reportLock(lock, (text: string) => found.push(text))).toBe(0);
+      expect(JSON.parse(found[0])).toMatchObject({
+        holders: [{ mode: "shared" }, { mode: "shared" }, { mode: "shared" }],
+        queue: [{ mode: "shared" }, { mode: "exclusive" }, { mode: "shared" }],
+      });
+      a.release();
+      await until(() => order.includes("D"), "the first shared waiter");
+      expect(order).toEqual(["A", "B", "C", "D"]);
+      b.release();
+      c.release();
+      await b.run;
+      await c.run;
+      expect(inspectLock(lock).holders).toHaveLength(1);
+      expect(order).toEqual(["A", "B", "C", "D"]);
+      d.release();
+      await until(() => order.includes("timing"), "the exclusive waiter");
+      expect(inspectLock(lock).holders).toMatchObject([{ mode: "exclusive" }]);
+      expect(order).toEqual(["A", "B", "C", "D", "timing"]);
+      timing.release();
+      await until(() => order.includes("E"), "the shared waiter after timing");
+      expect(order).toEqual(["A", "B", "C", "D", "timing", "E"]);
+    } finally {
+      for (const job of jobs) job.release();
+      await Promise.all(jobs.map((job) => job.run));
+    }
+    expect(inspectLock(lock).state).toBe("free");
+  });
+
+  it("rolls back an interrupted SQLite writer and leaves the queue usable", async () => {
+    const lock = path.join(tempDir(), "heavy.lock");
+    openLockDatabase(lock).close();
+    const program = `
+      process.once("message", () => process.exit(0));
+      const { DatabaseSync } = require("node:sqlite");
+      const db = new DatabaseSync(${JSON.stringify(databaseFile(lock))});
+      db.exec("BEGIN IMMEDIATE");
+      db.prepare("INSERT INTO jobs (mode, slots, state, pid, host, command, start_time) VALUES ('exclusive', 1, 'running', ?, ?, 'unfinished insert', ?)").run(
+        ${process.pid}, ${JSON.stringify(os.hostname())}, new Date().toISOString()
+      );
+      process.send("transaction open");
+    `;
+    const writer = spawn(process.execPath, ["-e", program], {
+      windowsHide: true,
+      stdio: ["ignore", "ignore", "ignore", "ipc"],
+    });
+    const ready = Promise.withResolvers<unknown>();
+    const exit = Promise.withResolvers<number | null>();
+    writer.once("message", ready.resolve);
+    writer.once("close", (code) => {
+      ready.reject(new Error(`SQLite writer exited before opening a transaction (${code}).`));
+      exit.resolve(code);
+    });
+    try {
+      expect(await ready.promise).toBe("transaction open");
+      expect(inspectLock(lock).state).toBe("free");
+      writer.send("exit without committing");
+      expect(await exit.promise).toBe(0);
+      await expect(waiter(lock, 10, 0)).resolves.toBe("ran");
+      expect(inspectLock(lock).state).toBe("free");
+    } finally {
+      if (writer.exitCode === null && writer.signalCode === null) writer.kill();
+      await exit.promise;
+    }
   });
 
   it("waits behind a live waiter that arrived earlier although the lock is free", async () => {
     const lock = path.join(tempDir(), "heavy.lock");
-    writeTicket(lock, "0000000000000001-early", { pid: process.pid });
+    writeTicket(lock, { pid: process.pid });
     const notes: string[] = [];
     await expect(waiter(lock, 10, 0, never, (line) => notes.push(line))).rejects.toThrow(/timed out/i);
     expect(notes.join("\n")).toContain("queued behind 1 waiter(s)");
-    expect(queueOf(lock)).toEqual(["0000000000000001-early.json"]);
+    expect(queueOf(lock)).toEqual([process.pid]);
   });
 
   it("drops the ticket of a waiter that died on this host and takes the lock", async () => {
     const lock = path.join(tempDir(), "heavy.lock");
-    writeTicket(lock, "0000000000000001-dead");
+    writeTicket(lock);
     await expect(waiter(lock, 10, 0)).resolves.toBe("ran");
     expect(queueOf(lock)).toEqual([]);
   });
 
   it("drops a ticket whose PID now belongs to a process that started after the ticket was written", async () => {
     const lock = path.join(tempDir(), "heavy.lock");
-    writeTicket(lock, "0000000000000001-reused", { pid: CHILD });
+    writeTicket(lock, { pid: CHILD });
     const reused = { alive: () => true, startTime: () => Date.now() + 60_000 };
     await expect(withHeavyLock({ lock, lockWait: 0, poll: 10 }, () => "ran", never, noop, reused)).resolves.toBe("ran");
     expect(queueOf(lock)).toEqual([]);
@@ -1068,17 +1583,17 @@ describe("heavy lock queue", () => {
 
   it("keeps a ticket from another host and reports who blocks", async () => {
     const lock = path.join(tempDir(), "heavy.lock");
-    const ticket = writeTicket(lock, "0000000000000001-remote", { host: `other-${os.hostname()}` });
+    const ticket = writeTicket(lock, { host: `other-${os.hostname()}` });
     const notes: string[] = [];
     await expect(waiter(lock, 10, 0, never, (line) => notes.push(line))).rejects.toThrow(/timed out/i);
     expect(notes).toHaveLength(1);
-    expect(notes[0]).toContain(JSON.stringify(ticket));
-    expect(queueOf(lock)).toEqual(["0000000000000001-remote.json"]);
+    expect(notes[0]).toContain(ticket.host);
+    expect(queueOf(lock)).toEqual([ticket.pid]);
   });
 
   it("keeps a ticket whose process cannot be checked", async () => {
     const lock = path.join(tempDir(), "heavy.lock");
-    writeTicket(lock, "0000000000000001-unknown", { pid: CHILD });
+    writeTicket(lock, { pid: CHILD });
     const unreadable = {
       alive: () => true,
       startTime: () => {
@@ -1088,15 +1603,7 @@ describe("heavy lock queue", () => {
     await expect(withHeavyLock({ lock, lockWait: 0, poll: 10 }, () => "ran", never, noop, unreadable)).rejects.toThrow(
       /timed out/i,
     );
-    expect(queueOf(lock)).toEqual(["0000000000000001-unknown.json"]);
-  });
-
-  it("refuses a malformed ticket by name and leaves it in place", async () => {
-    const lock = path.join(tempDir(), "heavy.lock");
-    fs.mkdirSync(`${lock}.queue`);
-    fs.writeFileSync(path.join(`${lock}.queue`, "0000000000000001-bad.json"), "not json");
-    await expect(waiter(lock, 10, 0)).rejects.toThrow(/0000000000000001-bad\.json is not a valid queue ticket/);
-    expect(queueOf(lock)).toEqual(["0000000000000001-bad.json"]);
+    expect(queueOf(lock)).toEqual([CHILD]);
   });
 
   it("removes its ticket when aborted and when it times out", async () => {
@@ -1117,51 +1624,68 @@ describe("heavy lock queue", () => {
   describe("with a stale holder", () => {
     function writeStaleHolder(lock: string) {
       const started = Date.parse("2026-12-19T10:00:00.000Z");
-      const record = JSON.stringify({
+      addJob(lock, "running", {
+        mode: "shared",
+        slots: 3,
         pid: GONE,
         host: os.hostname(),
         command: '"node" "heavy-lock.mjs" "--" "npm" "run" "build"',
         startTime: new Date(started - 1000).toISOString(),
         child: { pid: CHILD, startTime: new Date(started).toISOString() },
       });
-      fs.writeFileSync(lock, record);
-      fs.linkSync(lock, `${lock}.holder.json`);
     }
 
     it("takes the lock over and runs when the queue holds only later waiters", async () => {
       const lock = path.join(tempDir(), "heavy.lock");
       writeStaleHolder(lock);
-      writeTicket(lock, "9999999999999999-later", { host: `other-${os.hostname()}` });
       const notes: string[] = [];
-      await expect(waiter(lock, 10, 0, never, (line) => notes.push(line))).resolves.toBe("ran");
+      let added = false;
+      const preparing = withHeavyLock(
+        { lock, lockWait: 0, poll: 10 },
+        () => "ran",
+        never,
+        (line: string) => notes.push(line),
+        {
+          ...probes,
+          alive: (pid: number) => {
+            if (pid === GONE && !added) {
+              added = true;
+              writeTicket(lock, { host: `other-${os.hostname()}` });
+            }
+            return probes.alive(pid);
+          },
+        },
+      );
+      await expect(preparing).resolves.toBe("ran");
       expect(notes).toHaveLength(1);
       expect(notes[0]).toContain("Took over heavy lock");
-      expect(queueOf(lock)).toEqual(["9999999999999999-later.json"]);
-      expect(inspectLock(lock)).toEqual({ state: "free" });
+      expect(queueOf(lock)).toEqual([GONE]);
+      expect(inspectLock(lock)).toEqual({ state: "free", holders: [] });
     });
 
     it("clears the stale holder but still waits for a waiter that is ahead", async () => {
       const lock = path.join(tempDir(), "heavy.lock");
       writeStaleHolder(lock);
-      writeTicket(lock, "0000000000000001-ahead", { host: `other-${os.hostname()}` });
+      writeTicket(lock, { host: `other-${os.hostname()}` });
       const notes: string[] = [];
       await expect(waiter(lock, 10, 0, never, (line) => notes.push(line))).rejects.toThrow(/timed out/i);
       expect(notes[0]).toContain("Took over heavy lock");
       expect(notes[1]).toContain("queued behind 1 waiter(s)");
-      expect(inspectLock(lock)).toEqual({ state: "free" });
-      expect(queueOf(lock)).toEqual(["0000000000000001-ahead.json"]);
+      expect(inspectLock(lock)).toEqual({ state: "free", holders: [] });
+      expect(queueOf(lock)).toEqual([GONE]);
     });
   });
 
   it("lists the queue in order with --who-holds", () => {
     const lock = path.join(tempDir(), "heavy.lock");
-    const second = writeTicket(lock, "0000000000000002-second", { pid: process.pid });
-    const first = writeTicket(lock, "0000000000000001-first");
+    const first = writeTicket(lock);
+    const second = writeTicket(lock, { pid: process.pid });
     const lines: string[] = [];
     expect(reportLock(lock, (line: string) => lines.push(line))).toBe(0);
     expect(JSON.parse(lines[0])).toEqual({
       lock,
       state: "free",
+      holders: [],
       queue: [
         { ...first, state: "stale" },
         { ...second, state: "waiting" },
@@ -1236,28 +1760,27 @@ describe("heavy lock runner", () => {
     const dir = tempDir();
     const lock = path.join(dir, "heavy.lock");
     const marker = (name: string) => path.join(dir, name);
-    const a = startRunner(lock, childProgram(dir, "a", 7));
+    const a = startRunner(lock, childProgram(dir, "a", 7), "--slots", "1");
     await until(() => fs.existsSync(marker("a.started")), "the first command to start");
     const held = inspectLock(lock);
-    expect(held).toMatchObject({ state: "held", holder: { pid: a.pid, host: os.hostname() } });
+    expect(held).toMatchObject({ state: "held", holders: [{ pid: a.pid, host: os.hostname() }] });
     expect(JSON.stringify(held)).toContain("heavy-lock.mjs");
 
     const b = startRunner(lock, childProgram(dir, "b", 0));
     await until(() => b.stderr.includes("Waiting for heavy lock"), "the second runner to wait");
     expect(fs.existsSync(marker("b.started"))).toBe(false);
-    expect(inspectLock(lock)).toMatchObject({ holder: { pid: a.pid } });
+    expect(inspectLock(lock)).toMatchObject({ holders: [{ pid: a.pid }] });
 
     fs.writeFileSync(marker("a.go"), "");
     expect(await a.exit).toEqual({ code: 7, signal: null });
     await until(() => fs.existsSync(marker("b.started")), "the second command to start");
     expect(fs.readFileSync(marker("b.started"), "utf8")).toBe("true");
-    expect(inspectLock(lock)).toMatchObject({ holder: { pid: b.pid } });
+    expect(inspectLock(lock)).toMatchObject({ holders: [{ pid: b.pid }] });
     fs.writeFileSync(marker("b.go"), "");
     expect(await b.exit).toEqual({ code: 0, signal: null });
 
-    expect(inspectLock(lock)).toEqual({ state: "free" });
+    expect(inspectLock(lock)).toEqual({ state: "free", holders: [] });
     expect(fs.existsSync(lock)).toBe(false);
-    expect(fs.existsSync(`${lock}.holder.json`)).toBe(false);
   }, 30_000);
 
   it("releases the lock after a command that cannot start", async () => {
@@ -1269,28 +1792,22 @@ describe("heavy lock runner", () => {
     });
     expect(child.status).toBe(1);
     expect(child.stderr).toMatch(/ENOENT/);
-    expect(inspectLock(lock)).toEqual({ state: "free" });
-    expect(fs.existsSync(`${lock}.holder.json`)).toBe(false);
+    expect(inspectLock(lock)).toEqual({ state: "free", holders: [] });
   });
 
   it("stops its command and releases the lock when interrupted", async () => {
     const dir = tempDir();
-    const options = parseHeavyArgs(
-      ["--lock", path.join(dir, "heavy.lock"), "--", "node", "-e", childProgram(dir, "a", 0)],
-      {},
-      dir,
-      dir,
-    );
+    const lock = path.join(dir, "heavy.lock");
+    const options = parseHeavyArgs(["--lock", lock, "--", "node", "-e", childProgram(dir, "a", 0)], {}, dir, dir);
     if (options.mode !== "run") throw new Error("Expected a run");
     const interrupt = new AbortController();
     const running = runHeavy(options, { signal: interrupt.signal, notify: () => {}, env: process.env });
     await until(() => fs.existsSync(path.join(dir, "a.started")), "the command to start");
-    expect(inspectLock(options.lock)).toMatchObject({ state: "held" });
+    expect(inspectLock(lock)).toMatchObject({ state: "held" });
     interrupt.abort(Object.assign(new Error("Interrupted (SIGTERM)."), { signal: "SIGTERM" }));
     await expect(running).rejects.toThrow("Interrupted (SIGTERM).");
     expect(isRunning(Number(fs.readFileSync(path.join(dir, "a.pid"), "utf8")))).toBe(false);
-    expect(inspectLock(options.lock)).toEqual({ state: "free" });
-    expect(fs.existsSync(`${options.lock}.holder.json`)).toBe(false);
+    expect(inspectLock(lock)).toEqual({ state: "free", holders: [] });
   }, 30_000);
 
   // Node on Windows ends a process that receives SIGINT or SIGTERM from another process without
@@ -1308,8 +1825,7 @@ describe("heavy lock runner", () => {
       runner.signal(name);
       expect(await runner.exit).toEqual({ code, signal: null });
       expect(isRunning(Number(fs.readFileSync(path.join(dir, "a.pid"), "utf8")))).toBe(false);
-      expect(inspectLock(lock)).toEqual({ state: "free" });
-      expect(fs.existsSync(`${lock}.holder.json`)).toBe(false);
+      expect(inspectLock(lock)).toEqual({ state: "free", holders: [] });
     },
     30_000,
   );
@@ -1320,6 +1836,8 @@ describe("heavy lock runner", () => {
     const parse = (...args: string[]) => parseHeavyArgs(args, { CODEGRAPH_MERGE_LOCK: "env.lock" }, root, root);
     expect(parse("--lock", "chosen.lock", "--wait-seconds", "5", "--", "node", "--version")).toMatchObject({
       mode: "run",
+      lockMode: "shared",
+      slots: 3,
       lock,
       lockWait: 5000,
       command: "node",
@@ -1331,6 +1849,21 @@ describe("heavy lock runner", () => {
       args: ["run", "build", "--", "--lock", "x"],
     });
     expect(parse("--lock=chosen.lock", "git", "--help")).toMatchObject({ lock, command: "git", args: ["--help"] });
+    expect(parse("--exclusive", "--slots", "2", "node", "--exclusive")).toMatchObject({
+      lockMode: "exclusive",
+      slots: 2,
+      args: ["--exclusive"],
+    });
+    const env = { CODEGRAPH_HEAVY_SLOTS: "4" };
+    expect(parseHeavyArgs(["git", "--help"], env)).toMatchObject({ lockMode: "shared", slots: 4 });
+    expect(parseHeavyArgs(["--slots=2", "git"], env)).toMatchObject({ slots: 2 });
+    expect(parseMergeArgs([branch, title, "pr.md"], env)).toMatchObject({ slots: 4 });
+    expect(parseMergeArgs([branch, title, "pr.md", "--slots", "2"], env)).toMatchObject({ slots: 2 });
+    for (const value of ["0", "-1", "2.5", "9007199254740992"]) {
+      expect(() => parse(`--slots=${value}`, "git")).toThrow(/positive integer/);
+    }
+    expect(() => parseHeavyArgs(["git"], { CODEGRAPH_HEAVY_SLOTS: "bad" })).toThrow(/CODEGRAPH_HEAVY_SLOTS/);
+    expect(() => parse("--who-holds", "--exclusive")).toThrow(/only --lock/);
     expect(parse("--who-holds", "--lock", "chosen.lock")).toEqual({ mode: "who-holds", lock });
     expect(() => parse("--who-holds", "node")).toThrow(/only --lock/);
     expect(() => parse("--lock", "chosen.lock")).toThrow(/Provide a command/);
@@ -1348,9 +1881,10 @@ describe("lock file without a holder record", () => {
     const { lock } = run.options;
     fs.writeFileSync(lock, content);
 
-    expect(() => inspectLock(lock)).toThrow(foreignLock);
+    expect(() => reportLock(lock)).toThrow(foreignLock);
     await expect(run.execute()).rejects.toThrow(foreignLock);
-    expect(run.count("git fetch")).toBe(0);
+    expect(run.count("npm run build")).toBe(0);
+    expect(run.count("npm run test:affected")).toBe(0);
     expect(run.uploads).toEqual([]);
     for (const script of [heavyScript, mergeScript]) {
       const holds = spawnSync(process.execPath, [script, "--who-holds", "--lock", lock], {
@@ -1373,106 +1907,68 @@ describe("lock file without a holder record", () => {
   });
 });
 
-describe("--clear-stale", () => {
-  const runner = [
-    "C:\\Program Files\\nodejs\\node.exe",
-    "E:\\repo\\scripts\\maintainer\\heavy-lock.mjs",
-    "--lock",
-    "E:\\tmp\\a b.lock",
-    "--",
-    "npm",
-    "run",
-    "build",
-  ];
-  // Same encoding as the holder record written by withHeavyLock.
-  const recorded = runner.map((arg) => JSON.stringify(arg)).join(" ");
-  // The same process as the operating system lists it: only arguments with spaces are quoted.
-  const listed = `"${runner[0]}" ${runner[1]} --lock "${runner[3]}" -- npm run build`;
-  const unrelated = [
-    "node E:\\repo\\scripts\\maintainer\\heavy-lock.mjs --lock E:\\tmp\\a.lock -- npm run test",
-    "ps -eo args=",
-  ];
-
-  function writeHolder(lock: string, overrides: Record<string, unknown> = {}) {
-    const holder = {
-      pid: 2 ** 31 - 1,
+describe("legacy lock cutover", () => {
+  function writeLegacy(lock: string, kind: string, pid: number) {
+    const file = kind === "holder" ? lock : path.join(`${lock}.queue`, "0000000000000001-legacy.json");
+    const record = JSON.stringify({
+      pid,
       host: os.hostname(),
-      command: recorded,
+      command: "old runner",
       startTime: new Date().toISOString(),
-      ...overrides,
-    };
-    fs.writeFileSync(lock, JSON.stringify(holder));
-    fs.linkSync(lock, `${lock}.holder.json`);
-    return holder;
+    });
+    fs.mkdirSync(path.dirname(file), { recursive: true });
+    fs.writeFileSync(file, record);
+    return { file, record };
   }
-  const present = (lock: string) => [fs.existsSync(lock), fs.existsSync(`${lock}.holder.json`)];
-  const never = () => {
-    throw new Error("The process list must not be read");
-  };
 
-  it("removes the lock and its holder record when the holder is dead and nothing runs its command line", () => {
-    const lock = path.join(tempDir(), "heavy.lock");
-    writeHolder(lock);
-    const result = clearStaleLock(lock, { alive: () => false, commandLines: () => unrelated });
-    expect(result.cleared).toBe(true);
-    expect(result.reason).toContain(lock);
-    expect(present(lock)).toEqual([false, false]);
-    expect(inspectLock(lock)).toEqual({ state: "free" });
-  });
-
-  it("removes a lock whose holder record sidecar is already gone", () => {
-    const lock = path.join(tempDir(), "heavy.lock");
-    writeHolder(lock);
-    fs.unlinkSync(`${lock}.holder.json`);
-    expect(clearStaleLock(lock, { alive: () => false, commandLines: () => [] }).cleared).toBe(true);
-    expect(present(lock)).toEqual([false, false]);
-  });
-
-  it("refuses when the holder is dead but a live process still has its command line", () => {
-    const lock = path.join(tempDir(), "heavy.lock");
-    const holder = writeHolder(lock);
-    const record = fs.readFileSync(lock, "utf8");
-    const result = clearStaleLock(lock, { alive: () => false, commandLines: () => [...unrelated, listed] });
-    expect(result.cleared).toBe(false);
-    expect(result.reason).toMatch(/still has its command line/);
-    expect(present(lock)).toEqual([true, true]);
-    expect(fs.readFileSync(lock, "utf8")).toBe(record);
-    expect(inspectLock(lock, () => false)).toEqual({ state: "stale", holder });
-  });
-
-  it("refuses a holder on another host without reading the process list", () => {
-    const lock = path.join(tempDir(), "heavy.lock");
-    writeHolder(lock, { host: `other-${os.hostname()}` });
-    const result = clearStaleLock(lock, { alive: () => false, commandLines: never });
-    expect(result.cleared).toBe(false);
-    expect(result.reason).toMatch(/held by host other-/);
-    expect(present(lock)).toEqual([true, true]);
-  });
-
-  it("refuses a live holder without reading the process list", () => {
-    const lock = path.join(tempDir(), "heavy.lock");
-    writeHolder(lock, { pid: process.pid });
-    const result = clearStaleLock(lock, { alive: () => true, commandLines: never });
-    expect(result.cleared).toBe(false);
-    expect(result.reason).toMatch(/held by a live process/);
-    expect(present(lock)).toEqual([true, true]);
-  });
-
-  it("has nothing to clear when the lock is free", () => {
-    const lock = path.join(tempDir(), "heavy.lock");
-    expect(clearStaleLock(lock, { alive: () => false, commandLines: never }).cleared).toBe(false);
+  it.each(["holder", "queue ticket"])("waits for a live legacy %s without modifying it", async (kind) => {
+    const options = { ...optionsFor(tempDir()), lockWait: 3000, poll: 10 };
+    const { lock } = options;
+    const { file, record } = writeLegacy(lock, kind, process.pid);
+    const notes: string[] = [];
+    const waiting = withHeavyLock(
+      options,
+      () => "ran",
+      new AbortController().signal,
+      (note: string) => notes.push(note),
+    );
+    try {
+      expect(notes[0]).toContain(`Legacy heavy lock ${kind}`);
+      expect(inspectLock(lock).state).toBe("free");
+      const reports: string[] = [];
+      expect(reportLock(lock, (text: string) => reports.push(text))).toBe(0);
+      expect(JSON.parse(reports[0])).toMatchObject({ state: "held", legacy: { file, kind, mode: "exclusive" } });
+      expect(fs.readFileSync(file, "utf8")).toBe(record);
+    } finally {
+      fs.unlinkSync(file); // simulate the legacy runner releasing its own record
+      await expect(waiting).resolves.toBe("ran");
+    }
   });
 
   it.each([
-    ["empty", ""],
-    ["not JSON", "flock\n"],
-    ["JSON without a record", "null"],
-  ])("refuses a lock file without a holder record and leaves it alone (%s)", (_label, content) => {
-    const lock = path.join(tempDir(), "heavy.lock");
-    fs.writeFileSync(lock, content);
-    expect(() => clearStaleLock(lock, { alive: () => false, commandLines: () => [] })).toThrow(foreignLock);
-    expect(fs.readFileSync(lock, "utf8")).toBe(content);
-    expect(fs.existsSync(`${lock}.holder.json`)).toBe(false);
+    ["holder", /old runner's --clear-stale/],
+    ["queue ticket", /remove that old queue ticket only after verifying/],
+  ] as const)("reports how to clear a stale legacy %s and never deletes it", async (kind, remedy) => {
+    const options = optionsFor(tempDir());
+    const { file, record } = writeLegacy(options.lock, kind, 2 ** 31 - 1);
+    await expect(
+      withHeavyLock(
+        options,
+        () => "ran",
+        new AbortController().signal,
+        () => {},
+      ),
+    ).rejects.toThrow(remedy);
+    const result = clearStaleLock(options.lock);
+    expect(result.cleared).toBe(false);
+    expect(result.reason).toMatch(remedy);
+    expect(fs.readFileSync(file, "utf8")).toBe(record);
+  });
+});
+
+describe("--clear-stale", () => {
+  it("has nothing to clear when the lock is free", () => {
+    expect(clearStaleLock(path.join(tempDir(), "heavy.lock")).cleared).toBe(false);
   });
 
   it("is accepted alone with --lock by both commands", () => {
@@ -1498,22 +1994,6 @@ describe("--clear-stale", () => {
     );
   });
 
-  it("sees a surviving process through the real process list", () => {
-    const lock = path.join(tempDir(), "heavy.lock");
-    const args = ["-e", "setTimeout(() => {}, 60000)", `codegraph-surviving-job-${process.pid}`];
-    const child = spawn(process.execPath, args, { stdio: "ignore", windowsHide: true });
-    try {
-      writeHolder(lock, { command: [process.execPath, ...args].map((arg) => JSON.stringify(arg)).join(" ") });
-      const result = clearStaleLock(lock, { alive: () => false });
-      expect(result.cleared).toBe(false);
-      expect(result.reason).toMatch(/still has its command line/);
-      expect(present(lock)).toEqual([true, true]);
-    } finally {
-      child.kill();
-    }
-  }, 60_000);
-
-  // Uses the real process list (ps, or PowerShell on Windows) and a PID no process has.
   it.each([heavyScript, mergeScript])(
     "clears a dead holder and refuses a live one from the command line of %s",
     (script) => {
@@ -1523,17 +2003,26 @@ describe("--clear-stale", () => {
           encoding: "utf8",
           windowsHide: true,
         });
-      writeHolder(lock, { command: `"node" "codegraph-test-no-such-holder-${process.pid}"` });
+      const holder = {
+        mode: "shared",
+        slots: 3,
+        host: os.hostname(),
+        command: "node",
+        startTime: new Date().toISOString(),
+        child: null,
+      };
+      addJob(lock, "running", { ...holder, pid: 2 ** 31 - 1 });
       const cleared = run();
       expect(cleared.status).toBe(0);
       expect(cleared.stdout).toMatch(/Cleared stale heavy lock/);
-      expect(present(lock)).toEqual([false, false]);
+      expect(cleared.stderr).toBe("");
+      expect(inspectLock(lock).state).toBe("free");
 
-      writeHolder(lock, { pid: process.pid });
+      addJob(lock, "running", { ...holder, pid: process.pid });
       const refused = run();
       expect(refused.status).toBe(1);
       expect(refused.stdout).toMatch(/held by a live process/);
-      expect(present(lock)).toEqual([true, true]);
+      expect(inspectLock(lock).holders).toMatchObject([{ pid: process.pid }]);
     },
     60_000,
   );

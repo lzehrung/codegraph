@@ -477,8 +477,8 @@ function runChild(command, commandArgs, options = {}) {
   });
 }
 // Only a quiet Node command goes through the lock runner, never an agent or the workflow itself.
-function runQuiet(argv, logFile) {
-  const args = heavyLock ? [heavyLockScript, "--lock", heavyLock, "--", "node", ...argv] : argv;
+function runQuiet(argv, logFile, ...lockFlags) {
+  const args = heavyLock ? [heavyLockScript, "--lock", heavyLock, ...lockFlags, "--", "node", ...argv] : argv;
   return runChild(nodeExecutable, args, { cwd: source, env: snapshotEnv, logFile });
 }
 async function git(directory, gitArgs, { raw = false } = {}) {
@@ -1505,7 +1505,7 @@ async function measureTimings() {
       measure: nodePath.join(source, "scripts", "benchmarks", "measure-operation.mjs"),
     }),
   );
-  const run = await runQuiet([runner, plan, evidence], output);
+  const run = await runQuiet([runner, plan, evidence], output, "--exclusive");
   if (run.code !== 0)
     throw new Error(
       comparisonNotExecuted("performance timing", `exit ${run.code ?? run.signal}: ${logTail(output)}`, output),

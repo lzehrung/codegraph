@@ -36,18 +36,8 @@ jobs:
             exit 0
           fi
           # The first parent of the PR merge commit is the base. Count both sides of a rename.
-          status=0
-          git diff --quiet --no-renames HEAD^1 HEAD -- . \
-            ':(top,exclude,glob)*.md' \
-            ':(top,exclude,glob)docs/**' \
-            ':(top,exclude,glob)changes/**' \
-            ':(top,exclude,glob)site/**' \
-            ':(top,exclude,glob)assets/**' || status=$?
-          case "$status" in
-            0) echo "code=false" >> "$GITHUB_OUTPUT" ;;
-            1) echo "code=true" >> "$GITHUB_OUTPUT" ;;
-            *) exit "$status" ;;
-          esac
+          git diff --name-only -z --no-renames HEAD^1 HEAD |
+            node scripts/pr-paths.mjs >> "$GITHUB_OUTPUT"
 
   static:
     needs: paths
