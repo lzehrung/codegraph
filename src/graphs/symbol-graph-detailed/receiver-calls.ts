@@ -5,6 +5,7 @@ import type {
   ReceiverSyntaxContext,
 } from "../../indexer/member-lookup-policies/types.js";
 import { findClosestScopeBinding } from "../../indexer/scope-lookup.js";
+import { scopeNodesFor } from "../../indexer/scope-nodes.js";
 import type { ScopeIndex } from "../../indexer/scope-types.js";
 import { findCommentEnd } from "../../impact/call-compatibility/text-scanner.js";
 import { selectMember, type MemberModel, type MemberSelection } from "../../indexer/member-selection.js";
@@ -584,6 +585,20 @@ function sameReceiverBindingName(sup: LanguageSupport, binding: string, receiver
   return sup.normalizeIdentifier(binding) === sup.normalizeIdentifier(receiver);
 }
 
+function visibleReceiverBindingName(
+  name: SyntaxNodeLike,
+  receiver: SyntaxNodeLike,
+  receiverName: string,
+  source: string,
+  sup: LanguageSupport,
+): boolean {
+  if (!sameReceiverBindingName(sup, sliceText(name, source), receiverName)) return false;
+  const row = scopeNodesFor(sup.id);
+  if (!row.patternBindingVisibleAt) return true;
+  if (row.conditionalBindingParents && !row.conditionalBindingParents.has(name.parent?.type ?? "")) return true;
+  return row.patternBindingVisibleAt(name, receiver);
+}
+
 /**
  * Whether a scope encloses `receiver` and binds `receiverName` as a value before it.
  * Nested scopes that do not contain the receiver are skipped, so an unrelated
@@ -609,7 +624,7 @@ function bindsLocalValue(
         for (const name of names) {
           if (
             (isReceiverNameNode(sup, name.type) || name.type === "identifier" || name.type === "constant") &&
-            sameReceiverBindingName(sup, sliceText(name, source), receiverName)
+            visibleReceiverBindingName(name, receiver, receiverName, source, sup)
           ) {
             return true;
           }
@@ -618,7 +633,7 @@ function bindsLocalValue(
     }
     if (VALUE_BINDING_TYPES[node.type]) {
       const name = bindingIdentifier(node, sup);
-      if (name && sameReceiverBindingName(sup, sliceText(name, source), receiverName)) return true;
+      if (name && visibleReceiverBindingName(name, receiver, receiverName, source, sup)) return true;
     }
     return node.namedChildren.some(declaresName);
   };
@@ -919,6 +934,7 @@ export function declaredTypeNameNode(
 
 function bindingDeclaresReceiverName(
   node: SyntaxNodeLike,
+  receiver: SyntaxNodeLike,
   receiverName: string,
   source: string,
   sup: LanguageSupport,
@@ -930,7 +946,7 @@ function bindingDeclaresReceiverName(
     if (parallel.names(node).some((name) => sup.normalizeIdentifier(name.text) === normalized)) return true;
   }
   const name = bindingIdentifier(node, sup);
-  if (name && sameReceiverBindingName(sup, sliceText(name, source), receiverName)) return true;
+  if (name && visibleReceiverBindingName(name, receiver, receiverName, source, sup)) return true;
   if (node.type === "property_declaration") {
     const declaredType = node.childForFieldName("type");
     return node.namedChildren.some((child) => {
@@ -938,11 +954,12 @@ function bindingDeclaresReceiverName(
       if (child.type === "variable_declaration" || child.type === "pattern") {
         return child.namedChildren.some(
           (inner) =>
-            isReceiverNameNode(sup, inner.type) && sameReceiverBindingName(sup, sliceText(inner, source), receiverName),
+            isReceiverNameNode(sup, inner.type) &&
+            visibleReceiverBindingName(inner, receiver, receiverName, source, sup),
         );
       }
       return (
-        isReceiverNameNode(sup, child.type) && sameReceiverBindingName(sup, sliceText(child, source), receiverName)
+        isReceiverNameNode(sup, child.type) && visibleReceiverBindingName(child, receiver, receiverName, source, sup)
       );
     });
   }
@@ -970,13 +987,14 @@ function constructionTypeFromBinding(
 
 function bindingProof(
   node: SyntaxNodeLike,
+  receiver: SyntaxNodeLike,
   receiverName: string,
   source: string,
   sup: LanguageSupport,
   syntax: ReceiverSyntaxContext,
 ): BindingProof {
   if (!BINDING_DECLARATION_TYPES.has(node.type)) return { status: "none" };
-  if (!bindingDeclaresReceiverName(node, receiverName, source, sup, syntax)) return { status: "none" };
+  if (!bindingDeclaresReceiverName(node, receiver, receiverName, source, sup, syntax)) return { status: "none" };
   // A parameter written `T...` holds a collection of `T`, so its written type names no receiver type.
   for (let index = 0; ; index += 1) {
     const child = node.child(index);
@@ -1047,7 +1065,7 @@ function findPriorConstructorInContainer(
   const visit = (current: SyntaxNodeLike): boolean => {
     if (current.startIndex >= receiverStart) return true;
     if (current !== node && isSkippableBindingContainer(current, current.type, receiverStart, sup)) return true;
-    const proof = bindingProof(current, receiverName, source, sup, syntax);
+    const proof = bindingProof(current, receiver, receiverName, source, sup, syntax);
     if (proof.status === "declared") {
       typeEvidence = { typeNode: proof.node, origin: "declared-type" };
       if (needsDeclaredBinding || parallelBindings) {
@@ -1160,7 +1178,7 @@ function bindingContainerDeclaresNameBefore(
       BINDING_DECLARATION_TYPES.has(type) &&
       !parallelBindings?.[type]?.assignment &&
       (type !== "assignment_expression" || !assignmentUpdatesExisting) &&
-      bindingDeclaresReceiverName(current, receiverName, source, sup, syntax)
+      bindingDeclaresReceiverName(current, receiver, receiverName, source, sup, syntax)
     ) {
       return true;
     }

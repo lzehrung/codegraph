@@ -113,6 +113,7 @@ symbol crate/src/shapes.rs::new@21:12 -[member_of]-> crate/src/shapes.rs::Circle
 symbol crate/src/shapes.rs::scaled@34:12 -[calls]-> crate/src/shapes.rs::area@28:12 site=35:14
 symbol crate/src/shapes.rs::scaled@34:12 -[member_of]-> crate/src/shapes.rs::Circle@2:12
 symbol invalid-path-dependency/src/lib.rs::crate_a@import -[item]-> invalid-path-dependency/src/crate_a.rs::item@1:8
+symbol let-initializer/reads.rs::from_shorthand@40:8 -[instantiates]-> let-initializer/reads.rs::P@36:12 site=42:9
 symbol package-self-resolution/src/lib.rs::item@import -[value]-> package-self-resolution/src/item.rs::value@1:8
 symbol package-self-resolution/src/main.rs::main@3:4 -[calls]-> package-self-resolution/src/item.rs::value@1:8 site=4:18
 symbol package-self-resolution/src/main.rs::main@3:4 -[uses]-> package-self-resolution/src/item.rs::value@1:8

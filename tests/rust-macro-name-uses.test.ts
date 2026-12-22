@@ -114,6 +114,25 @@ const lines = [
   "pub fn compared(text: &str) { // case:compared",
   '    assert_eq!(text, "{text}");',
   "}",
+  "struct MacroConfig { label: &'static str }",
+  "fn macro_fields(config: MacroConfig) -> String { // case:macroFields",
+  '    let label = format!("first-{}", config.label);',
+  '    let label = format!("second-{}-{}", config./* field */ label, label);',
+  '    format!("{}-{}", config.label, label)',
+  "}",
+  "fn parsed_field(config: MacroConfig) -> String { // case:parsedField",
+  "    let label = String::from(config.label);",
+  "    label",
+  "}",
+  "fn macro_field_only(mut x: MacroConfig) -> String { // case:macroFieldOnly",
+  '    let label = "unused";',
+  '    assert!({ x.label = "changed"; true });',
+  '    format!("{}", x.label)',
+  "}",
+  "fn macro_bare_label() -> String { // case:macroBareLabel",
+  '    let label = "read";',
+  '    format!("{}", label)',
+  "}",
   "",
 ];
 const source = lines.join("\n");
@@ -334,6 +353,52 @@ const cases: Case[] = [
     coverage: "partial",
     references: [],
   },
+  {
+    name: "previous local beside a macro field",
+    marker: "macroFields",
+    declaration: { offset: 1, token: "label" },
+    coverage: "complete",
+    references: [{ offset: 2, occurrence: 3 }],
+  },
+  {
+    name: "pending local beside a macro field",
+    marker: "macroFields",
+    declaration: { offset: 2, token: "label" },
+    coverage: "complete",
+    references: [{ offset: 3, occurrence: 2 }],
+  },
+  {
+    name: "receiver of a macro field",
+    marker: "macroFields",
+    declaration: { offset: 0, token: "config" },
+    coverage: "complete",
+    references: [
+      { offset: 1, occurrence: 1 },
+      { offset: 2, occurrence: 1 },
+      { offset: 3, occurrence: 1 },
+    ],
+  },
+  {
+    name: "local beside a parsed field",
+    marker: "parsedField",
+    declaration: { offset: 1, token: "label" },
+    coverage: "complete",
+    references: [{ offset: 2, occurrence: 1 }],
+  },
+  {
+    name: "macro field does not reference the outer local",
+    marker: "macroFieldOnly",
+    declaration: { offset: 1, token: "label" },
+    coverage: "complete",
+    references: [],
+  },
+  {
+    name: "bare label remains a macro reference",
+    marker: "macroBareLabel",
+    declaration: { offset: 1, token: "label" },
+    coverage: "complete",
+    references: [{ offset: 2, occurrence: 1 }],
+  },
 ];
 
 type Address = { file: string; line: number; column: number };
@@ -407,19 +472,36 @@ it("keeps references partial and the rename unsafe for a variable a macro may na
 
     // Dropping the capture makes the parameter complete again, warm and cold alike; restoring it makes it partial.
     await buildProjectIndex(root, options);
-    const edited = source.replace('println!("{dest:?}");', 'println!("{:?}", dest);');
+    const edited = source
+      .replace('println!("{dest:?}");', 'println!("{:?}", dest);')
+      .replace('format!("{}", x.label)', 'format!("{}", label)');
     await write(edited);
     const captured = siteAt(file, edited, "captured", 1, "dest");
-    expect((await state(await buildProjectIndex(root, buildOptions), captured)).coverage).toBe("complete");
-    expect((await state(await buildProjectIndexIncremental(root, options), captured)).coverage).toBe("complete");
+    const fieldLocal = siteAt(file, edited, "macroFieldOnly", 1, "label");
+    const bareUse = siteAt(file, edited, "macroFieldOnly", 3, "label");
+    const fieldSites = [fieldLocal, bareUse].map(({ line, column }) => `${line}:${column}`).sort();
+    const coldEdited = await buildProjectIndex(root, buildOptions);
+    const warmEdited = await buildProjectIndexIncremental(root, options);
+    expect((await state(coldEdited, captured)).coverage).toBe("complete");
+    expect((await state(warmEdited, captured)).coverage).toBe("complete");
+    const editedFieldAnswer = await state(coldEdited, fieldLocal);
+    expect(editedFieldAnswer).toEqual({
+      coverage: "complete",
+      sites: fieldSites,
+      safe: true,
+      edits: fieldSites,
+    });
+    expect(await state(warmEdited, fieldLocal)).toEqual(editedFieldAnswer);
     closeDiskCacheDatabase(root, options);
     clearMemoryCache();
-    expect((await state(await buildProjectIndex(root, options), captured)).coverage).toBe("complete");
+    const reopenedEdited = await buildProjectIndex(root, options);
+    expect((await state(reopenedEdited, captured)).coverage).toBe("complete");
+    expect(await state(reopenedEdited, fieldLocal)).toEqual(editedFieldAnswer);
     await write(source);
     const control = siteAt(file, source, "control", 1, "dest");
     const restored = siteAt(file, source, "captured", 1, "dest");
     const coldRestored = await buildProjectIndex(root, buildOptions);
-    for (const site of [restored, control]) {
+    for (const site of [restored, control, fieldLocal]) {
       const want = await state(coldRestored, site);
       expect(await state(await buildProjectIndexIncremental(root, options), site)).toEqual(want);
       closeDiskCacheDatabase(root, options);

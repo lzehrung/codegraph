@@ -1,0 +1,1 @@
+Treat the name after a dot in a Rust macro token tree as a non-lexical selector.

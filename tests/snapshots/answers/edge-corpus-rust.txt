@@ -21,6 +21,7 @@ file invalid-path-dependency/Cargo.toml language=unsupported identifiers=0 decla
 file invalid-path-dependency/orphan/src/lib.rs language=rust identifiers=1 declarations=1 syntax=available
 file invalid-path-dependency/src/crate_a.rs language=rust identifiers=1 declarations=1 syntax=available
 file invalid-path-dependency/src/lib.rs language=rust identifiers=4 declarations=1 syntax=available
+file let-initializer/reads.rs language=rust identifiers=44 declarations=19 syntax=available
 file macro-name-captures/lib.rs language=rust identifiers=16 declarations=8 syntax=available
 file package-self-resolution/Cargo.toml language=unsupported identifiers=0 declarations=0 syntax=unsupported UnsupportedParserInputError "Unsupported file extension: package-self-resolution/Cargo.toml"
 file package-self-resolution/src/item.rs language=rust identifiers=1 declarations=1 syntax=available
@@ -252,6 +253,50 @@ goto invalid-path-dependency/src/lib.rs:1:9 "crate_a" -> ok invalid-path-depende
 goto invalid-path-dependency/src/lib.rs:3:8 "use_local_item" -> ok invalid-path-dependency/src/lib.rs:3:8-3:22 function "use_local_item" prov={"backend":"native","confidence":"high","resolution":"exact"}
 goto invalid-path-dependency/src/lib.rs:4:14 "item" -> not_found "No matching local or imported definition"
 goto invalid-path-dependency/src/lib.rs:4:5 "crate_a" -> ok invalid-path-dependency/src/lib.rs:1:9-1:16 class "crate_a" prov={"backend":"native","confidence":"high","resolution":"exact"}
+goto let-initializer/reads.rs:10:5 "s" -> ok let-initializer/reads.rs:8:9-8:10 variable "s" prov={"backend":"native","confidence":"high","resolution":"exact"}
+goto let-initializer/reads.rs:13:17 "x" -> ok let-initializer/reads.rs:13:17-13:18 variable "x" prov={"backend":"native","confidence":"high","resolution":"exact"}
+goto let-initializer/reads.rs:13:20 "Option" -> not_found "No matching local or imported definition"
+goto let-initializer/reads.rs:13:8 "fallback" -> ok let-initializer/reads.rs:13:8-13:16 function "fallback" prov={"backend":"native","confidence":"high","resolution":"exact"}
+goto let-initializer/reads.rs:14:14 "x" -> ok let-initializer/reads.rs:14:14-14:15 variable "x" prov={"backend":"native","confidence":"high","resolution":"exact"}
+goto let-initializer/reads.rs:14:9 "Some" -> not_found "No matching local or imported definition"
+goto let-initializer/reads.rs:15:9 "x" -> ok let-initializer/reads.rs:13:17-13:18 variable "x" prov={"backend":"native","confidence":"high","resolution":"exact"}
+goto let-initializer/reads.rs:16:16 "x" -> ok let-initializer/reads.rs:13:17-13:18 variable "x" prov={"backend":"native","confidence":"high","resolution":"exact"}
+goto let-initializer/reads.rs:16:18 "unwrap_or" -> not_found "No matching receiver member definition"
+goto let-initializer/reads.rs:18:5 "x" -> ok let-initializer/reads.rs:14:14-14:15 variable "x" prov={"backend":"native","confidence":"high","resolution":"exact"}
+goto let-initializer/reads.rs:1:18 "x" -> ok let-initializer/reads.rs:1:18-1:19 variable "x" prov={"backend":"native","confidence":"high","resolution":"exact"}
+goto let-initializer/reads.rs:1:8 "increment" -> ok let-initializer/reads.rs:1:8-1:17 function "increment" prov={"backend":"native","confidence":"high","resolution":"exact"}
+goto let-initializer/reads.rs:21:15 "x" -> ok let-initializer/reads.rs:21:15-21:16 variable "x" prov={"backend":"native","confidence":"high","resolution":"exact"}
+goto let-initializer/reads.rs:21:8 "nested" -> ok let-initializer/reads.rs:21:8-21:14 function "nested" prov={"backend":"native","confidence":"high","resolution":"exact"}
+goto let-initializer/reads.rs:22:9 "x" -> ok let-initializer/reads.rs:22:9-22:10 variable "x" prov={"backend":"native","confidence":"high","resolution":"exact"}
+goto let-initializer/reads.rs:23:13 "x" -> ok let-initializer/reads.rs:23:13-23:14 variable "x" prov={"backend":"native","confidence":"high","resolution":"exact"}
+goto let-initializer/reads.rs:24:13 "x" -> ok let-initializer/reads.rs:21:15-21:16 variable "x" prov={"backend":"native","confidence":"high","resolution":"exact"}
+goto let-initializer/reads.rs:25:9 "x" -> ok let-initializer/reads.rs:23:13-23:14 variable "x" prov={"backend":"native","confidence":"high","resolution":"exact"}
+goto let-initializer/reads.rs:27:5 "x" -> ok let-initializer/reads.rs:22:9-22:10 variable "x" prov={"backend":"native","confidence":"high","resolution":"exact"}
+goto let-initializer/reads.rs:2:9 "x" -> ok let-initializer/reads.rs:2:9-2:10 variable "x" prov={"backend":"native","confidence":"high","resolution":"exact"}
+goto let-initializer/reads.rs:30:18 "value" -> ok let-initializer/reads.rs:30:18-30:23 variable "value" prov={"backend":"native","confidence":"high","resolution":"exact"}
+goto let-initializer/reads.rs:30:33 "Vec" -> not_found "No matching local or imported definition"
+goto let-initializer/reads.rs:30:8 "singleton" -> ok let-initializer/reads.rs:30:8-30:17 function "singleton" prov={"backend":"native","confidence":"high","resolution":"exact"}
+goto let-initializer/reads.rs:31:9 "value" -> ok let-initializer/reads.rs:31:9-31:14 variable "value" prov={"backend":"native","confidence":"high","resolution":"exact"}
+goto let-initializer/reads.rs:32:14 "value" -> ok let-initializer/reads.rs:30:18-30:23 variable "value" prov={"backend":"native","confidence":"high","resolution":"exact"}
+goto let-initializer/reads.rs:32:9 "vec" -> not_found "No matching local or imported definition"
+goto let-initializer/reads.rs:33:5 "value" -> ok let-initializer/reads.rs:31:9-31:14 variable "value" prov={"backend":"native","confidence":"high","resolution":"exact"}
+goto let-initializer/reads.rs:36:12 "P" -> ok let-initializer/reads.rs:36:12-36:13 class "P" prov={"backend":"native","confidence":"high","resolution":"exact"}
+goto let-initializer/reads.rs:37:9 "x" -> not_found "No matching local or imported definition"
+goto let-initializer/reads.rs:3:9 "x" -> ok let-initializer/reads.rs:1:18-1:19 variable "x" prov={"backend":"native","confidence":"high","resolution":"exact"}
+goto let-initializer/reads.rs:40:23 "x" -> ok let-initializer/reads.rs:40:23-40:24 variable "x" prov={"backend":"native","confidence":"high","resolution":"exact"}
+goto let-initializer/reads.rs:40:34 "P" -> ok let-initializer/reads.rs:36:12-36:13 class "P" prov={"backend":"native","confidence":"high","resolution":"exact"}
+goto let-initializer/reads.rs:40:8 "from_shorthand" -> ok let-initializer/reads.rs:40:8-40:22 function "from_shorthand" prov={"backend":"native","confidence":"high","resolution":"exact"}
+goto let-initializer/reads.rs:41:9 "x" -> ok let-initializer/reads.rs:41:9-41:10 variable "x" prov={"backend":"native","confidence":"high","resolution":"exact"}
+goto let-initializer/reads.rs:42:13 "x" -> ok let-initializer/reads.rs:40:23-40:24 variable "x" prov={"backend":"native","confidence":"high","resolution":"exact"}
+goto let-initializer/reads.rs:42:9 "P" -> ok let-initializer/reads.rs:36:12-36:13 class "P" prov={"backend":"native","confidence":"high","resolution":"exact"}
+goto let-initializer/reads.rs:43:5 "x" -> ok let-initializer/reads.rs:41:9-41:10 variable "x" prov={"backend":"native","confidence":"high","resolution":"exact"}
+goto let-initializer/reads.rs:4:5 "x" -> ok let-initializer/reads.rs:2:9-2:10 variable "x" prov={"backend":"native","confidence":"high","resolution":"exact"}
+goto let-initializer/reads.rs:7:13 "s" -> ok let-initializer/reads.rs:7:13-7:14 variable "s" prov={"backend":"native","confidence":"high","resolution":"exact"}
+goto let-initializer/reads.rs:7:8 "trim" -> ok let-initializer/reads.rs:7:8-7:12 function "trim" prov={"backend":"native","confidence":"high","resolution":"exact"}
+goto let-initializer/reads.rs:8:9 "s" -> ok let-initializer/reads.rs:8:9-8:10 variable "s" prov={"backend":"native","confidence":"high","resolution":"exact"}
+goto let-initializer/reads.rs:9:11 "trim" -> not_found "No matching receiver member definition"
+goto let-initializer/reads.rs:9:18 "trim_start" -> not_found "No matching receiver member definition"
+goto let-initializer/reads.rs:9:9 "s" -> ok let-initializer/reads.rs:7:13-7:14 variable "s" prov={"backend":"native","confidence":"high","resolution":"exact"}
 goto macro-name-captures/lib.rs:10:10 "len" -> not_found "No matching receiver member definition"
 goto macro-name-captures/lib.rs:10:5 "dest" -> ok macro-name-captures/lib.rs:9:16-9:20 variable "dest" prov={"backend":"native","confidence":"high","resolution":"exact"}
 goto macro-name-captures/lib.rs:13:12 "TOTAL" -> ok macro-name-captures/lib.rs:13:12-13:17 variable "TOTAL" prov={"backend":"native","confidence":"high","resolution":"exact"}
@@ -285,6 +330,7 @@ project tests/edge-corpus/rust/closure-parameter-shadow files=1 goto=38 declarat
 project tests/edge-corpus/rust/crate files=11 goto=178 declarations=56 referenceTargets=66
 project tests/edge-corpus/rust/custom-lib-path files=4 goto=4 declarations=2 referenceTargets=2
 project tests/edge-corpus/rust/invalid-path-dependency files=4 goto=6 declarations=3 referenceTargets=4
+project tests/edge-corpus/rust/let-initializer files=1 goto=44 declarations=19 referenceTargets=20
 project tests/edge-corpus/rust/macro-name-captures files=1 goto=16 declarations=8 referenceTargets=8
 project tests/edge-corpus/rust/package-self-resolution files=4 goto=13 declarations=5 referenceTargets=6
 ref closure-parameter-shadow/calls.rs:11:4-11:12 function "patterns" -> closure-parameter-shadow/calls.rs:11:4-11:12 order=0
@@ -475,6 +521,42 @@ ref invalid-path-dependency/src/crate_a.rs:1:8-1:12 function "item" -> invalid-p
 ref invalid-path-dependency/src/lib.rs:1:9-1:16 class "crate_a" -> invalid-path-dependency/src/lib.rs:1:9-1:16 order=0
 ref invalid-path-dependency/src/lib.rs:1:9-1:16 class "crate_a" -> invalid-path-dependency/src/lib.rs:4:5-4:12 order=1
 ref invalid-path-dependency/src/lib.rs:3:8-3:22 function "use_local_item" -> invalid-path-dependency/src/lib.rs:3:8-3:22 order=0
+ref let-initializer/reads.rs:13:17-13:18 variable "x" -> let-initializer/reads.rs:13:17-13:18 order=0
+ref let-initializer/reads.rs:13:17-13:18 variable "x" -> let-initializer/reads.rs:15:9-15:10 order=1
+ref let-initializer/reads.rs:13:17-13:18 variable "x" -> let-initializer/reads.rs:16:16-16:17 order=2
+ref let-initializer/reads.rs:13:8-13:16 function "fallback" -> let-initializer/reads.rs:13:8-13:16 order=0
+ref let-initializer/reads.rs:14:14-14:15 variable "x" -> let-initializer/reads.rs:14:14-14:15 order=0
+ref let-initializer/reads.rs:14:14-14:15 variable "x" -> let-initializer/reads.rs:18:5-18:6 order=1
+ref let-initializer/reads.rs:1:18-1:19 variable "x" -> let-initializer/reads.rs:1:18-1:19 order=0
+ref let-initializer/reads.rs:1:18-1:19 variable "x" -> let-initializer/reads.rs:3:9-3:10 order=1
+ref let-initializer/reads.rs:1:8-1:17 function "increment" -> let-initializer/reads.rs:1:8-1:17 order=0
+ref let-initializer/reads.rs:21:15-21:16 variable "x" -> let-initializer/reads.rs:21:15-21:16 order=0
+ref let-initializer/reads.rs:21:15-21:16 variable "x" -> let-initializer/reads.rs:24:13-24:14 order=1
+ref let-initializer/reads.rs:21:8-21:14 function "nested" -> let-initializer/reads.rs:21:8-21:14 order=0
+ref let-initializer/reads.rs:22:9-22:10 variable "x" -> let-initializer/reads.rs:22:9-22:10 order=0
+ref let-initializer/reads.rs:22:9-22:10 variable "x" -> let-initializer/reads.rs:27:5-27:6 order=1
+ref let-initializer/reads.rs:23:13-23:14 variable "x" -> let-initializer/reads.rs:23:13-23:14 order=0
+ref let-initializer/reads.rs:23:13-23:14 variable "x" -> let-initializer/reads.rs:25:9-25:10 order=1
+ref let-initializer/reads.rs:2:9-2:10 variable "x" -> let-initializer/reads.rs:2:9-2:10 order=0
+ref let-initializer/reads.rs:2:9-2:10 variable "x" -> let-initializer/reads.rs:4:5-4:6 order=1
+ref let-initializer/reads.rs:30:18-30:23 variable "value" -> let-initializer/reads.rs:30:18-30:23 order=0
+ref let-initializer/reads.rs:30:18-30:23 variable "value" -> let-initializer/reads.rs:32:14-32:19 order=1
+ref let-initializer/reads.rs:30:8-30:17 function "singleton" -> let-initializer/reads.rs:30:8-30:17 order=0
+ref let-initializer/reads.rs:31:9-31:14 variable "value" -> let-initializer/reads.rs:31:9-31:14 order=0
+ref let-initializer/reads.rs:31:9-31:14 variable "value" -> let-initializer/reads.rs:33:5-33:10 order=1
+ref let-initializer/reads.rs:36:12-36:13 class "P" -> let-initializer/reads.rs:36:12-36:13 order=0
+ref let-initializer/reads.rs:36:12-36:13 class "P" -> let-initializer/reads.rs:40:34-40:35 order=1
+ref let-initializer/reads.rs:36:12-36:13 class "P" -> let-initializer/reads.rs:42:9-42:10 order=2
+ref let-initializer/reads.rs:40:23-40:24 variable "x" -> let-initializer/reads.rs:40:23-40:24 order=0
+ref let-initializer/reads.rs:40:23-40:24 variable "x" -> let-initializer/reads.rs:42:13-42:14 order=1
+ref let-initializer/reads.rs:40:8-40:22 function "from_shorthand" -> let-initializer/reads.rs:40:8-40:22 order=0
+ref let-initializer/reads.rs:41:9-41:10 variable "x" -> let-initializer/reads.rs:41:9-41:10 order=0
+ref let-initializer/reads.rs:41:9-41:10 variable "x" -> let-initializer/reads.rs:43:5-43:6 order=1
+ref let-initializer/reads.rs:7:13-7:14 variable "s" -> let-initializer/reads.rs:7:13-7:14 order=0
+ref let-initializer/reads.rs:7:13-7:14 variable "s" -> let-initializer/reads.rs:9:9-9:10 order=1
+ref let-initializer/reads.rs:7:8-7:12 function "trim" -> let-initializer/reads.rs:7:8-7:12 order=0
+ref let-initializer/reads.rs:8:9-8:10 variable "s" -> let-initializer/reads.rs:10:5-10:6 order=1
+ref let-initializer/reads.rs:8:9-8:10 variable "s" -> let-initializer/reads.rs:8:9-8:10 order=0
 ref macro-name-captures/lib.rs:13:12-13:17 variable "TOTAL" -> macro-name-captures/lib.rs:13:12-13:17 order=0
 ref macro-name-captures/lib.rs:13:12-13:17 variable "TOTAL" -> macro-name-captures/lib.rs:16:22-16:27 order=1
 ref macro-name-captures/lib.rs:15:8-15:14 function "mutate" -> macro-name-captures/lib.rs:15:8-15:14 order=0
@@ -584,6 +666,26 @@ refs invalid-path-dependency/orphan/src/lib.rs:1:8-1:12 function "item" -> ok in
 refs invalid-path-dependency/src/crate_a.rs:1:8-1:12 function "item" -> ok invalid-path-dependency/src/crate_a.rs:1:8-1:12 function "item" coverage=complete scope=indexed_candidates reasons=[] affected=[] count=1 prov={"backend":"native","confidence":"high","resolution":"exact"}
 refs invalid-path-dependency/src/lib.rs:1:9-1:16 class "crate_a" -> ok invalid-path-dependency/src/lib.rs:1:9-1:16 class "crate_a" coverage=complete scope=indexed_candidates reasons=[] affected=[] count=2 prov={"backend":"native","confidence":"high","resolution":"exact"}
 refs invalid-path-dependency/src/lib.rs:3:8-3:22 function "use_local_item" -> ok invalid-path-dependency/src/lib.rs:3:8-3:22 function "use_local_item" coverage=complete scope=indexed_candidates reasons=[] affected=[] count=1 prov={"backend":"native","confidence":"high","resolution":"exact"}
+refs let-initializer/reads.rs:13:17-13:18 variable "x" -> ok let-initializer/reads.rs:13:17-13:18 variable "x" coverage=complete scope=indexed_candidates reasons=[] affected=[] count=3 prov={"backend":"native","confidence":"high","resolution":"exact"}
+refs let-initializer/reads.rs:13:8-13:16 function "fallback" -> ok let-initializer/reads.rs:13:8-13:16 function "fallback" coverage=complete scope=indexed_candidates reasons=[] affected=[] count=1 prov={"backend":"native","confidence":"high","resolution":"exact"}
+refs let-initializer/reads.rs:14:14-14:15 variable "x" -> ok let-initializer/reads.rs:14:14-14:15 variable "x" coverage=complete scope=indexed_candidates reasons=[] affected=[] count=2 prov={"backend":"native","confidence":"high","resolution":"exact"}
+refs let-initializer/reads.rs:1:18-1:19 variable "x" -> ok let-initializer/reads.rs:1:18-1:19 variable "x" coverage=complete scope=indexed_candidates reasons=[] affected=[] count=2 prov={"backend":"native","confidence":"high","resolution":"exact"}
+refs let-initializer/reads.rs:1:8-1:17 function "increment" -> ok let-initializer/reads.rs:1:8-1:17 function "increment" coverage=complete scope=indexed_candidates reasons=[] affected=[] count=1 prov={"backend":"native","confidence":"high","resolution":"exact"}
+refs let-initializer/reads.rs:21:15-21:16 variable "x" -> ok let-initializer/reads.rs:21:15-21:16 variable "x" coverage=complete scope=indexed_candidates reasons=[] affected=[] count=2 prov={"backend":"native","confidence":"high","resolution":"exact"}
+refs let-initializer/reads.rs:21:8-21:14 function "nested" -> ok let-initializer/reads.rs:21:8-21:14 function "nested" coverage=complete scope=indexed_candidates reasons=[] affected=[] count=1 prov={"backend":"native","confidence":"high","resolution":"exact"}
+refs let-initializer/reads.rs:22:9-22:10 variable "x" -> ok let-initializer/reads.rs:22:9-22:10 variable "x" coverage=complete scope=indexed_candidates reasons=[] affected=[] count=2 prov={"backend":"native","confidence":"high","resolution":"exact"}
+refs let-initializer/reads.rs:23:13-23:14 variable "x" -> ok let-initializer/reads.rs:23:13-23:14 variable "x" coverage=complete scope=indexed_candidates reasons=[] affected=[] count=2 prov={"backend":"native","confidence":"high","resolution":"exact"}
+refs let-initializer/reads.rs:2:9-2:10 variable "x" -> ok let-initializer/reads.rs:2:9-2:10 variable "x" coverage=complete scope=indexed_candidates reasons=[] affected=[] count=2 prov={"backend":"native","confidence":"high","resolution":"exact"}
+refs let-initializer/reads.rs:30:18-30:23 variable "value" -> ok let-initializer/reads.rs:30:18-30:23 variable "value" coverage=complete scope=indexed_candidates reasons=[] affected=[] count=2 prov={"backend":"native","confidence":"high","resolution":"exact"}
+refs let-initializer/reads.rs:30:8-30:17 function "singleton" -> ok let-initializer/reads.rs:30:8-30:17 function "singleton" coverage=complete scope=indexed_candidates reasons=[] affected=[] count=1 prov={"backend":"native","confidence":"high","resolution":"exact"}
+refs let-initializer/reads.rs:31:9-31:14 variable "value" -> ok let-initializer/reads.rs:31:9-31:14 variable "value" coverage=complete scope=indexed_candidates reasons=[] affected=[] count=2 prov={"backend":"native","confidence":"high","resolution":"exact"}
+refs let-initializer/reads.rs:36:12-36:13 class "P" -> ok let-initializer/reads.rs:36:12-36:13 class "P" coverage=complete scope=indexed_candidates reasons=[] affected=[] count=3 prov={"backend":"native","confidence":"high","resolution":"exact"}
+refs let-initializer/reads.rs:40:23-40:24 variable "x" -> ok let-initializer/reads.rs:40:23-40:24 variable "x" coverage=complete scope=indexed_candidates reasons=[] affected=[] count=2 prov={"backend":"native","confidence":"high","resolution":"exact"}
+refs let-initializer/reads.rs:40:8-40:22 function "from_shorthand" -> ok let-initializer/reads.rs:40:8-40:22 function "from_shorthand" coverage=complete scope=indexed_candidates reasons=[] affected=[] count=1 prov={"backend":"native","confidence":"high","resolution":"exact"}
+refs let-initializer/reads.rs:41:9-41:10 variable "x" -> ok let-initializer/reads.rs:41:9-41:10 variable "x" coverage=complete scope=indexed_candidates reasons=[] affected=[] count=2 prov={"backend":"native","confidence":"high","resolution":"exact"}
+refs let-initializer/reads.rs:7:13-7:14 variable "s" -> ok let-initializer/reads.rs:7:13-7:14 variable "s" coverage=complete scope=indexed_candidates reasons=[] affected=[] count=2 prov={"backend":"native","confidence":"high","resolution":"exact"}
+refs let-initializer/reads.rs:7:8-7:12 function "trim" -> ok let-initializer/reads.rs:7:8-7:12 function "trim" coverage=complete scope=indexed_candidates reasons=[] affected=[] count=1 prov={"backend":"native","confidence":"high","resolution":"exact"}
+refs let-initializer/reads.rs:8:9-8:10 variable "s" -> ok let-initializer/reads.rs:8:9-8:10 variable "s" coverage=complete scope=indexed_candidates reasons=[] affected=[] count=2 prov={"backend":"native","confidence":"high","resolution":"exact"}
 refs macro-name-captures/lib.rs:13:12-13:17 variable "TOTAL" -> ok macro-name-captures/lib.rs:13:12-13:17 variable "TOTAL" coverage=complete scope=indexed_candidates reasons=[] affected=[] count=2 prov={"backend":"native","confidence":"high","resolution":"exact"}
 refs macro-name-captures/lib.rs:15:8-15:14 function "mutate" -> ok macro-name-captures/lib.rs:15:8-15:14 function "mutate" coverage=complete scope=indexed_candidates reasons=[] affected=[] count=1 prov={"backend":"native","confidence":"high","resolution":"exact"}
 refs macro-name-captures/lib.rs:1:17-1:21 variable "dest" -> ok macro-name-captures/lib.rs:1:17-1:21 variable "dest" coverage=partial scope=indexed_candidates reasons=["strategy_unavailable"] affected=["macro-name-captures/lib.rs"] count=1 prov={"backend":"native","confidence":"high","resolution":"exact"}
