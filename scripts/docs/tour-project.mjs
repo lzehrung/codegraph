@@ -145,6 +145,21 @@ export function createTour({ root, scratch, concurrency = 4 }) {
     return commands.get(key);
   }
 
+  /** Makes a private copy of the committed project (a Git repository with one commit) that a task may change freely. */
+  function copy(name) {
+    base ??= createBase();
+    const directory = path.join(scratch, `tour-copy-${name}`, "doc-tour");
+    fs.cpSync(base, directory, { recursive: true });
+    return directory;
+  }
+
+  /** Runs `task` when a slot is free, with the other tour commands, and resolves with its result. */
+  function pooled(task) {
+    const result = pool(task);
+    result.catch(() => {});
+    return result;
+  }
+
   /**
    * Runs steps one after another in a private copy of the pristine project, because a disk cache keeps its state
    * between runs. A step is `{ args }` (a CLI command, resolving with its stdout), `{ args, read }` (the command, then
@@ -237,5 +252,5 @@ export function createTour({ root, scratch, concurrency = 4 }) {
     return clean(name, lines.join("\n"));
   }
 
-  return { state, run, sequence, mcp, program, clean, diff };
+  return { state, run, sequence, copy, pooled, mcp, program, clean, diff };
 }

@@ -1,6 +1,6 @@
 # Scenario catalog
 
-Minimal catalog of Tree-sitter scenarios with sample coverage. Each entry names the fixture and the behavior that fixture locks. [Language parity](./language-parity.md) records capability limits.
+This catalog maps each tricky scenario to the fixture or test that locks its behavior, so you can find the evidence behind a claim in the parity matrix. Each entry names the fixture and the behavior that fixture locks. Add or update an entry when you add or change a cross-file scenario, as [Adding language support](./adding-language-support.md) describes. [Language parity](./language-parity.md) records capability limits.
 
 ## API quality reports
 

@@ -1,6 +1,6 @@
 # Paired source-family benchmark
 
-`npm run bench:paired` compares two built checkouts in separate Node.js processes across nine operations. It alternates base and head order on every round to reduce order bias.
+`npm run bench:paired` answers one question: is a change slower than the code it replaces? It builds nothing itself. It takes two built checkouts, base and head, and times nine operations on pinned real repositories, each in a fresh Node.js process. Every round alternates the order of base and head, so noise from the machine affects both sides the same way. Run it before you merge a change to indexing, caching, graph building, or lookups; other changes do not need it.
 
 ## Run
 
@@ -48,6 +48,27 @@ Each operation runs in a fresh process. Timings exclude process startup and libr
 | `goto`         | `goToDefinition` at reference use-sites of those declarations             | Disk-backed index load                     |
 
 The baseline chooses the declarations, search terms, use-sites, and edited file once. Head reuses the exact same positions. Each search term runs once to avoid result-cache hits.
+
+### A sample of the worker output
+
+Each operation runs in a worker, `scripts/benchmarks/measure-operation.mjs`, that prints one JSON result. `npm run bench:paired` accepts only the pinned corpora, so this sample runs the same worker once for five operations on the order service from the [CLI reference](../cli.md#sample-project). `ms` is shown as `<time>` because it differs on every run.
+
+<!-- example:paired-sample:start -->
+
+```json
+// Counters of one sample per operation, as stored under samples.base and samples.head
+{
+  "nochange": { "ms": "<time>", "files": 10 },
+  "onefile": { "ms": "<time>", "files": 10 },
+  "graph": { "ms": "<time>", "nodes": 75, "edges": 58 },
+  "refs": { "ms": "<time>", "sites": 17, "found": 17, "references": 42 },
+  "goto": { "ms": "<time>", "sites": 9, "found": 9, "references": 0 }
+}
+```
+
+<!-- example:paired-sample:end -->
+
+`nochange` and `onefile` report the files indexed. `graph` reports the nodes and edges of the detailed graph, and `refs` and `goto` report how many sites were queried and how many resolved (`refs` also counts the references it returned). Base and head must report equal counters in every round, or the run fails; only `ms` is compared.
 
 ## How to read results
 

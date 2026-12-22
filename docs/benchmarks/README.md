@@ -1,6 +1,6 @@
 # Documentation benchmarks
 
-This page indexes Codegraph's benchmark and snapshot checks, how to run them, and how to read the checked results.
+Codegraph's benchmarks answer three questions: is a change faster or slower, is it still correct on real code, and did any answer change? The table below names the command for each question, what it measures, and where the result lives. Run the ones that match what you changed. The workflow benchmark has a result committed in this repository, so you can read real output here without running anything.
 
 | Benchmark or snapshot  | Command                    | What it measures                                                | Where results live                                         |
 | ---------------------- | -------------------------- | --------------------------------------------------------------- | ---------------------------------------------------------- |
@@ -73,6 +73,8 @@ Medians are reported separately per scenario and variant. **File reads** counts 
 | installer-preservation-ranking   | warm-mcp  |       3 |                 1 |                 0 |                 0.284 |             3 |                 100% | 4 exact observations; ranks in results.example.json |
 
 <!-- benchmark-results:end -->
+
+In the first scenario, the baseline takes 3 tool calls and 3 file reads. One `codegraph explore` call returns the same anchors, and a warm MCP session reads no files itself. Wall times are in the table too, but only the counts are stable from run to run.
 
 ## How to read the table
 

@@ -1,5 +1,7 @@
 # Answer ledger
 
+When a change alters `goto` or `refs` answers, a reviewer must decide whether each change is a fix, a regression, or a conservative loss. `npm run answers:ledger` replays the changed positions on both builds, confirms the answers in fresh processes, and classifies each change with oracle evidence where there is some, so the reviewer reads a short report instead of snapshot diffs. Use it after the answer snapshot check shows a diff.
+
 Run `npm run answers:ledger` to replay changed answers from two [answer snapshot](./paired.md#answer-snapshots-for-reviews) directories. Use the same fixture or corpus bytes for both snapshots. The directories must contain the same named `.txt` files. For pinned snapshots, give `--corpus-dir` to check the pins and reuse the manifest's discovery scope.
 
 ```bash
@@ -11,6 +13,60 @@ npm run answers:ledger -- --base-dist /checkouts/base/dist --head-dist /checkout
 The ledger selects changed goto positions and declarations with changed reference records. It does not enumerate new candidates. `--sample N` adds a deterministic sample of up to N unchanged reference declarations from those snapshots. For fixtures, omit `--corpus-dir`; the tool uses the current checkout's sample and edge-corpus projects.
 
 To compare explicit positions instead, replace the snapshot options with `--root /data/project --targets /review/targets.json`. The target file is a JSON array, for example `[{"file":"main.py","line":7,"column":9}]`. Coordinates are 1-based and paths are relative to `--root`. Keep the project and both builds unchanged while the command runs.
+
+### Sample run
+
+This run replays three explicit positions on the order service from the [CLI reference](../cli.md#sample-project), with one build as both base and head, so nothing differs. Its `summary.md` starts like this:
+
+<!-- example:ledger-summary:start -->
+
+```text
+# Answer ledger
+
+Targets: 3
+
+| Outcome | Targets |
+| --- | ---: |
+| equal | 3 |
+| differing | 0 |
+| rawDiffering | 0 |
+| unverified | 0 |
+| fix | 0 |
+| regression | 0 |
+| conservative-loss | 0 |
+| unclear | 0 |
+
+...
+
+Base and head share one build; head reused base results.
+
+...
+```
+
+<!-- example:ledger-summary:end -->
+
+All three targets are `equal`, and `fix`, `regression`, `conservative-loss`, and `unclear` are 0. When the builds differ, those rows count the changes by class; see the [worked review example](../review-workflows.md#compare-snapshot-records-and-replay-a-changed-answer) for a regression. `ledger.json` holds one record per target, such as the call to `priceWithTax` at `src/invoice.ts:6:19`:
+
+<!-- example:ledger-target:start -->
+
+```json
+// ledger.json, targets[0]
+{
+  // ...
+  "target": { "file": "src/invoice.ts", "line": 6, "column": 19 },
+  // ...
+  "different": false,
+  "base": {
+    "goto": { "status": "ok", "definition": { "file": "src/pricing.ts", "name": "priceWithTax", "kind": "function" } },
+    "refs": { "status": "ok", "coverage": { "scope": "indexed_candidates", "state": "complete" } }
+  }
+  // ...
+}
+```
+
+<!-- example:ledger-target:end -->
+
+`different: false` means base and head agree. The `goto` answer is the declaration, and the `refs` answer has `complete` coverage.
 
 The tool records `goToDefinition`, `findReferences` with exact sites and coverage reasons, and `previewRename` with safety and edits when available. It does not apply edits. Each child runs at most 250 API queries. `--timeout SECONDS` sets the per-query limit after index and graph setup (default 30); `--jobs N` sets the child process limit (default 1).
 

@@ -1,6 +1,7 @@
 import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
+import { benchmarkExamples } from "./benchmark-examples.mjs";
 import { cachingExamples } from "./caching-examples.mjs";
 import { chunkingExamples } from "./chunking-examples.mjs";
 import { cliExamples } from "./cli-examples.mjs";
@@ -28,6 +29,7 @@ const entries = [
   ...howItWorksExamples({ tour }),
   ...cachingExamples({ tour }),
   ...installExamples({ tour }),
+  ...benchmarkExamples({ tour, root, scratch }),
 ];
 const examples = [];
 for (const { id, page, language, run } of entries) {
