@@ -1,7 +1,8 @@
 import fs from "node:fs";
 import path from "node:path";
+import { pathToFileURL } from "node:url";
 import { normalizeExample } from "./doc-examples-lib.mjs";
-import { copyCommittedTree, runExampleGit, spawnExampleNode } from "./doc-examples-runtime.mjs";
+import { copyCommittedFixture, copyCommittedTree, runExampleGit, spawnExampleNode } from "./doc-examples-runtime.mjs";
 
 /** The committed sample project that every documentation page shares: a small order service. */
 export const TOUR_FIXTURE = "tests/fixtures/doc-tour";
@@ -150,6 +151,31 @@ export function createTour({ root, scratch, concurrency = 4 }) {
     return commands.get(key);
   }
 
+  /**
+   * Runs a committed documentation program (a `.mts` file under `tests/fixtures/doc-programs`) with Node in a tour
+   * state, as a reader would run it in the project root, and resolves with its stdout. The program imports the
+   * published package names, which a module hook maps to this checkout's built packages.
+   */
+  function program(name, file) {
+    const key = `program\0${name}\0${file}`;
+    if (!commands.has(key)) {
+      const directory = state(name);
+      const source = copyCommittedFixture(root, scratch, `tests/fixtures/doc-programs/${file}`);
+      const register = path.join(root, "scripts", "docs", "program-register.mjs");
+      const result = pool(async () => {
+        const { status, stdout } = await spawnExampleNode(["--import", pathToFileURL(register).href, source], scratch, {
+          cwd: directory,
+          variables: { CODEGRAPH_DOC_ROOT: root },
+        });
+        if (status !== 0) throw new Error(`The ${file} program ended with status ${status}.`);
+        return stdout;
+      });
+      result.catch(() => {});
+      commands.set(key, result);
+    }
+    return commands.get(key);
+  }
+
   /** Removes the scratch location from shaped output: project files become project-relative paths. */
   function clean(name, text) {
     return normalizeExample(text, { projectRoot: state(name), tempRoot: scratch });
@@ -163,5 +189,5 @@ export function createTour({ root, scratch, concurrency = 4 }) {
     return clean(name, lines.join("\n"));
   }
 
-  return { state, run, mcp, clean, diff };
+  return { state, run, mcp, program, clean, diff };
 }

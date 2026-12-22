@@ -51,3 +51,20 @@ export function sourceExample(tour, { id, page, language, files }) {
 export function diffExample(tour, { id, page, state }) {
   return { id, page, language: "diff", run: () => Promise.resolve(tour.diff(state)) };
 }
+
+/**
+ * The output of a committed documentation program (`tests/fixtures/doc-programs/<file>`): what `node <file>` printed
+ * when it ran in a tour state. The page shows the program as a `ts` fence that a test compares with the file, because
+ * the package name in its imports is not allowed in generated text. `shape` may trim the printed output.
+ */
+export function programExample(tour, { id, page, state = "pristine", file, shape = (text) => text }) {
+  const output = tour.program(state, file);
+  return {
+    id,
+    page,
+    language: "console",
+    async run() {
+      return `$ node ${file}\n${shape(tour.clean(state, await output)).trimEnd()}`;
+    },
+  };
+}

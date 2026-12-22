@@ -190,3 +190,22 @@ it("builds each sample-project state from the committed files with exact edits a
     "Tour Author tour@example.invalid 2024-01-02T03:04:05Z",
   );
 });
+
+it("shows every documentation program on a docs page exactly as the generator runs it", () => {
+  const programDirectory = path.join(repositoryRoot, "tests", "fixtures", "doc-programs");
+  const docsDirectory = path.join(repositoryRoot, "docs");
+  const pages = fs
+    .readdirSync(docsDirectory)
+    .filter((name) => name.endsWith(".md"))
+    .map((name) => ({ name, text: fs.readFileSync(path.join(docsDirectory, name), "utf8") }));
+  const programs = fs.readdirSync(programDirectory);
+  expect(programs.length).toBeGreaterThan(0);
+  for (const program of programs) {
+    const source = fs.readFileSync(path.join(programDirectory, program), "utf8").trimEnd();
+    const shown = pages.filter(({ text }) => text.includes(`\`\`\`ts\n${source}\n\`\`\`\n`));
+    expect(
+      shown.map(({ name }) => name),
+      `${program} must appear as a ts fence on exactly one page`,
+    ).toHaveLength(1);
+  }
+});

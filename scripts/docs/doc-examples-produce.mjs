@@ -1,6 +1,7 @@
 import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
+import { chunkingExamples } from "./chunking-examples.mjs";
 import { cliExamples } from "./cli-examples.mjs";
 import { mcpExamples } from "./mcp-examples.mjs";
 import { reviewExamples } from "./review-workflow-examples.mjs";
@@ -18,6 +19,7 @@ const entries = [
   ...mcpExamples({ tour }),
   ...workflowExamples({ tour }),
   ...searchExamples({ tour }),
+  ...chunkingExamples({ tour }),
 ];
 const examples = [];
 for (const { id, page, language, run } of entries) {
