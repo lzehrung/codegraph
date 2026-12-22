@@ -5,6 +5,7 @@ import { cachingExamples } from "./caching-examples.mjs";
 import { chunkingExamples } from "./chunking-examples.mjs";
 import { cliExamples } from "./cli-examples.mjs";
 import { howItWorksExamples } from "./how-it-works-examples.mjs";
+import { installExamples } from "./install-examples.mjs";
 import { libraryExamples } from "./library-examples.mjs";
 import { mcpExamples } from "./mcp-examples.mjs";
 import { reviewExamples } from "./review-workflow-examples.mjs";
@@ -26,6 +27,7 @@ const entries = [
   ...libraryExamples({ tour }),
   ...howItWorksExamples({ tour }),
   ...cachingExamples({ tour }),
+  ...installExamples({ tour }),
 ];
 const examples = [];
 for (const { id, page, language, run } of entries) {
