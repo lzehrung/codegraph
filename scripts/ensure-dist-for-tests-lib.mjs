@@ -53,8 +53,9 @@ export function getFreshnessInputs(rootDir) {
   return freshnessInputs.map((entry) => path.join(rootDir, entry));
 }
 
-export function inspectDistForTests(rootDir) {
+export function inspectDistForTests(rootDir, { minMtimeMs = 0, extraEntries = [] } = {}) {
   const requiredEntries = getRequiredDistEntries(rootDir);
+  for (const entry of extraEntries) requiredEntries.push(path.join(rootDir, entry));
   const missingEntries = requiredEntries.filter((entry) => !fs.existsSync(entry));
   if (missingEntries.length) {
     return {
@@ -65,7 +66,7 @@ export function inspectDistForTests(rootDir) {
   }
 
   const oldestDistMtimeMs = Math.min(...requiredEntries.map((entry) => fs.statSync(entry).mtimeMs));
-  const newestInputMtimeMs = Math.max(...getFreshnessInputs(rootDir).map((entry) => collectNewestMtimeMs(entry)));
+  const newestInputMtimeMs = Math.max(minMtimeMs, ...getFreshnessInputs(rootDir).map(collectNewestMtimeMs));
 
   if (newestInputMtimeMs > oldestDistMtimeMs) {
     return {

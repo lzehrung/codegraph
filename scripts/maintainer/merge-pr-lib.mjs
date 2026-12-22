@@ -24,7 +24,8 @@ export const USAGE = `Usage: npm run merge:pr -- <branch> <title> <pr-body-file>
        node scripts/maintainer/merge-pr.mjs --clear-stale [--lock <path>]
 
   --worktree <path>           Checkout root (CODEGRAPH_MERGE_WORKTREE, default: current directory)
-  --lock <path>               Heavy lock (CODEGRAPH_MERGE_LOCK, default: OS temp/codegraph-merge-pr.lock)
+  --lock <path>               Heavy lock base path (CODEGRAPH_MERGE_LOCK, default: OS temp/codegraph-merge-pr.lock)
+  --slots <n>                 Shared job limit (CODEGRAPH_HEAVY_SLOTS, default: 3)
   --log-dir <path>            Log parent (CODEGRAPH_MERGE_LOG_DIR, default: OS temp/codegraph-merge-pr-logs)
   --ci-wait-seconds <n>       CI deadline (default: 9000)
   --release-wait-seconds <n>  Release deadline (default: 14400)
@@ -34,8 +35,8 @@ export const USAGE = `Usage: npm run merge:pr -- <branch> <title> <pr-body-file>
                              Allow this exact test title and matching error text; repeatable, none by default
   --finish                   Resume the existing head; assert it already passed check:pr
   --dry-run                  Validate local inputs and print the plan without fetching or changing anything
-  --who-holds                Report who owns the heavy lock (including stale holders) and who waits for it, in order
-  --clear-stale              Remove a stale lock (holder on this host, runner and recorded command dead; older records: no live process with its command line)
+  --who-holds                List the heavy lock's holders and FIFO queue, with their modes
+  --clear-stale              Remove current holders whose runner and command are provably gone
   --help, -h                 Show this help`;
 
 export const HEAVY_USAGE = `Usage: npm run heavy -- [options] <command> [args...]
@@ -45,11 +46,13 @@ export const HEAVY_USAGE = `Usage: npm run heavy -- [options] <command> [args...
 
 Runs one command under the heavy lock that npm run merge:pr uses. Do not use flock on the same lock path.
 
-  --lock <path>               Heavy lock (CODEGRAPH_MERGE_LOCK, default: OS temp/codegraph-merge-pr.lock)
+  --lock <path>               Heavy lock base path (CODEGRAPH_MERGE_LOCK, default: OS temp/codegraph-merge-pr.lock)
+  --exclusive                 Run alone (use for timing)
+  --slots <n>                 Shared job limit (CODEGRAPH_HEAVY_SLOTS, default: 3)
   --wait-seconds <n>          Heavy lock deadline (default: 14400)
   --poll-seconds <n>          Poll interval (default: 2; must be positive)
-  --who-holds                 Report who owns the heavy lock (including stale holders) and who waits for it, in order
-  --clear-stale               Remove a stale lock (holder on this host, runner and recorded command dead; older records: no live process with its command line)
+  --who-holds                 List the heavy lock's holders and FIFO queue, with their modes
+  --clear-stale               Remove current holders whose runner and command are provably gone
   --help, -h                  Show this help`;
 
 const TEST_PATH = /^tests\/(?:[\w.-]+\/)*[\w.-]+\.test\.ts$/;
@@ -74,7 +77,18 @@ function requireLockOnly(values, mode, extraArguments) {
   }
 }
 
-const HEAVY_VALUE_OPTIONS = new Set(["--lock", "--wait-seconds", "--poll-seconds"]);
+export const DEFAULT_HEAVY_SLOTS = 3;
+
+function heavySlots(values, env) {
+  const value = values.slots ?? env.CODEGRAPH_HEAVY_SLOTS ?? String(DEFAULT_HEAVY_SLOTS);
+  const slots = Number(value);
+  if (!/^\d+$/.test(value) || !Number.isSafeInteger(slots) || slots < 1) {
+    throw new Error("--slots (or CODEGRAPH_HEAVY_SLOTS) requires a positive integer.");
+  }
+  return slots;
+}
+
+const HEAVY_VALUE_OPTIONS = new Set(["--lock", "--slots", "--wait-seconds", "--poll-seconds"]);
 
 // Options end at "--" or at the first argument that is neither an option nor an option value, so
 // both "npm run heavy -- --lock x -- cmd" and "npm run heavy -- cmd" (npm drops the first "--") work.
@@ -98,6 +112,8 @@ export function parseHeavyArgs(args, env = process.env, cwd = process.cwd(), tem
       "who-holds": { type: "boolean" },
       "clear-stale": { type: "boolean" },
       lock: { type: "string" },
+      exclusive: { type: "boolean" },
+      slots: { type: "string" },
       "wait-seconds": { type: "string" },
       "poll-seconds": { type: "string" },
     },
@@ -116,6 +132,8 @@ export function parseHeavyArgs(args, env = process.env, cwd = process.cwd(), tem
   return {
     mode: "run",
     lock,
+    lockMode: values.exclusive ? "exclusive" : "shared",
+    slots: heavySlots(values, env),
     lockWait: milliseconds(values, "wait-seconds", 14400),
     poll: milliseconds(values, "poll-seconds", 2, 1),
     command,
@@ -139,6 +157,7 @@ export function parseMergeArgs(args, env = process.env, cwd = process.cwd(), tem
       finish: { type: "boolean" },
       worktree: { type: "string" },
       lock: { type: "string" },
+      slots: { type: "string" },
       "log-dir": { type: "string" },
       "ci-wait-seconds": { type: "string" },
       "release-wait-seconds": { type: "string" },
@@ -178,6 +197,7 @@ export function parseMergeArgs(args, env = process.env, cwd = process.cwd(), tem
     body: path.resolve(cwd, body),
     worktree: path.resolve(cwd, values.worktree ?? env.CODEGRAPH_MERGE_WORKTREE ?? cwd),
     lock,
+    slots: heavySlots(values, env),
     logDir: path.resolve(
       cwd,
       values["log-dir"] ?? env.CODEGRAPH_MERGE_LOG_DIR ?? path.join(temp, "codegraph-merge-pr-logs"),
@@ -214,10 +234,6 @@ export function evaluateCi({ headRefOid, statusCheckRollup }, expectedHead) {
 
 export function releaseWindowClear(statuses) {
   return statuses.every((status) => status === "completed");
-}
-
-export function lockHolder(pid, command, host, startTime) {
-  return { pid, command, host, startTime: startTime.toISOString() };
 }
 
 export function describeHolder(holder, host, isAlive) {

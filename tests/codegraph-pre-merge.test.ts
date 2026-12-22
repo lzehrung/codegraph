@@ -7,6 +7,7 @@ import { PassThrough } from "node:stream";
 import { fileURLToPath } from "node:url";
 import { compileFunction } from "node:vm";
 import { afterEach, expect, it } from "vitest";
+import { inspectLock } from "../scripts/maintainer/merge-pr-runtime.mjs";
 import { createTempRootRegistry } from "./helpers/filesystem.js";
 import { runGit } from "./helpers/git.js";
 
@@ -195,8 +196,8 @@ export function buildProjectIndexIncremental() {
   });
   if (options.realQuietCommands) {
     const prelude = `import fs from "node:fs";
-const lock = ${JSON.stringify(heavyLock)};
-const holder = JSON.parse(fs.readFileSync(lock, "utf8"));
+import { inspectLock } from ${JSON.stringify(new URL("../scripts/maintainer/merge-pr-runtime.mjs", import.meta.url).href)};
+const [holder] = inspectLock(${JSON.stringify(heavyLock)}).holders;
 const argv = process.argv.slice(2);
 const value = (flag) => argv[argv.indexOf(flag) + 1];
 `;
@@ -204,6 +205,7 @@ const value = (flag) => argv[argv.indexOf(flag) + 1];
       write(
         path.join(source, "scripts", name),
         `${prelude}
+if (holder?.mode !== "shared") throw new Error("Snapshots require a shared heavy slot");
 const head = value("--dist") === ${JSON.stringify(path.join(source, "dist"))};
 if (head && ${JSON.stringify(options.snapshotFailure === "exit" && name === "answer-snapshot.mjs")}) {
   console.error("fixture snapshot failed on head");
@@ -224,6 +226,7 @@ console.log("holder", holder.pid);
     write(
       path.join(source, "scripts", "answer-ledger.mjs"),
       `${prelude}
+if (holder?.mode !== "shared") throw new Error("Ledgers require a shared heavy slot");
 ${options.ledgerFailure === "exit" ? 'console.error("ledger failed before replay"); process.exit(1);' : ""}
 const out = value("--out");
 fs.mkdirSync(out, { recursive: true });
@@ -235,6 +238,7 @@ console.log("holder", holder.pid);
     write(
       path.join(source, "scripts", "benchmarks", "measure-operation.mjs"),
       `${prelude}
+if (holder?.mode !== "exclusive") throw new Error("Timing requires the exclusive heavy lock");
 ${options.timingFailure ? 'console.error("timing probe failed"); process.exit(1);' : ""}
 const [checkout, project] = argv;
 const ms = checkout === ${JSON.stringify(baseline)} ? 10 : 12;
@@ -358,9 +362,12 @@ console.log(JSON.stringify({ ms, holder: holder.pid, input: fs.readFileSync(proj
   function spawn(command: string, argv: string[], childOptions: SpawnOptions) {
     if (options.realQuietCommands && path.basename(argv[0]) === "heavy-lock.mjs") {
       expect(argv[0]).toBe(path.join(source, "scripts", "maintainer", "heavy-lock.mjs"));
-      expect(argv.slice(1, 5)).toEqual(["--lock", heavyLock, "--", "node"]);
-      lockRuns.push(path.basename(argv[5]));
-      if (path.basename(argv[5]) === "snapshot-batch.mjs") options.beforeSnapshotLock?.();
+      expect(argv.slice(1, 3)).toEqual(["--lock", heavyLock]);
+      const separator = argv.indexOf("--", 3);
+      expect(argv[separator + 1]).toBe("node");
+      const runner = path.basename(argv[separator + 2]);
+      lockRuns.push(runner);
+      if (runner === "snapshot-batch.mjs") options.beforeSnapshotLock?.();
       return spawnNative(command, [productionLock, ...argv.slice(1)], { ...childOptions, windowsHide: true });
     }
     if (options.realQuietCommands && path.basename(argv[0]) === "timing-runner.mjs")
@@ -436,7 +443,7 @@ console.log(JSON.stringify({ ms, holder: holder.pid, input: fs.readFileSync(proj
       };
     }
     if (label === "Verify") {
-      expect(fs.existsSync(heavyLock)).toBe(false);
+      expect(inspectLock(heavyLock).state).toBe("free");
       const candidates = promptValue<{ id: string }[]>(prompt, /Candidates: (\[.*\])$/s);
       return {
         verdicts: candidates.map(({ id }) => ({
@@ -460,7 +467,7 @@ console.log(JSON.stringify({ ms, holder: holder.pid, input: fs.readFileSync(proj
     );
     const result = { lane, status: "complete", reason: "", findings: [], evidence: "Checked", artifacts: [], goals };
     if (lane === "regression") {
-      expect(fs.existsSync(heavyLock)).toBe(false);
+      expect(inspectLock(heavyLock).state).toBe("free");
       const changes = { edgeChanges: counts("edges"), answerChanges: counts("answers") };
       if (options.incomplete) return { ...result, ...changes, status: "incomplete", reason: "Required probe failed" };
       if (!options.timeout) return { ...result, ...changes };
@@ -496,7 +503,7 @@ console.log(JSON.stringify({ ms, holder: holder.pid, input: fs.readFileSync(proj
       return { ...result, ...changes };
     }
     if (lane === "performance") {
-      expect(fs.existsSync(heavyLock)).toBe(false);
+      expect(inspectLock(heavyLock).state).toBe("free");
       if (options.skipApplicableTiming) return { ...result, status: "skipped", reason: "No slowdown expected" };
     }
     return result;
@@ -823,8 +830,7 @@ it("locks only snapshot builds, ledgers, and one timing session containing five 
   }
   expect(result.timings[0].baseRoundsMs).toEqual([10, 10, 10, 10, 10]);
   expect(result.timings[0].headRoundsMs).toEqual([12, 12, 12, 12, 12]);
-  expect(fs.existsSync(harness.heavyLock)).toBe(false);
-  expect(fs.existsSync(`${harness.heavyLock}.holder.json`)).toBe(false);
+  expect(inspectLock(harness.heavyLock).state).toBe("free");
 
   const resumed = await harness.run({ heavyLock: harness.heavyLock });
   expect(resumed.timings).toEqual(result.timings);
@@ -845,8 +851,7 @@ it.each([
   });
   await expect(harness.run({ heavyLock: harness.heavyLock })).rejects.toThrow(message);
   expect(harness.lockRuns.at(-1)).toBe(runner);
-  expect(fs.existsSync(harness.heavyLock)).toBe(false);
-  expect(fs.existsSync(`${harness.heavyLock}.holder.json`)).toBe(false);
+  expect(inspectLock(harness.heavyLock).state).toBe("free");
 });
 
 it("reuses snapshots and changed-answer reports with different scratch and job counts", async () => {

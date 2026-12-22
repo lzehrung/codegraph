@@ -4,7 +4,10 @@ import fs from "node:fs";
 import path from "node:path";
 import { setTimeout as delay } from "node:timers/promises";
 import { pathToFileURL } from "node:url";
+import { inspectDistForTests } from "../ensure-dist-for-tests-lib.mjs";
+import { firstCodePath } from "../pr-paths.mjs";
 import { nativeRequiredEnv, nativeRequiredSuites } from "../run-native-required-tests.mjs";
+import { docsTestInputs, exampleDeclarations } from "./docs-test-inputs.mjs";
 import {
   CALL_FORM_DOC,
   COVERAGE_DOC,
@@ -23,6 +26,9 @@ import { reportClearStale, reportLock, runCommand, withHeavyLock } from "./merge
 
 const MAIN = "origin/main";
 const VITEST = "node_modules/vitest/vitest.mjs";
+const PRETTIER = "node_modules/prettier/bin/prettier.cjs";
+const DOC_EXAMPLE_CHECK = "docs:examples:check";
+const DOC_EXAMPLE_MARKER = "<!-- example:";
 const MATRIX_REPORT = ".vitest/fixture-matrix-report.json";
 const GENERATED_PATHS = [...FIXTURE_DOCS, CALL_FORM_DOC, GRAPH_SNAPSHOTS];
 const REGENERATED_CHECKS = new Set(["bench:fixtures:check", "graph:snapshot:check"]);
@@ -36,23 +42,37 @@ function commandError(command, args, result) {
   return new Error(`${command} ${args.join(" ")} failed (exit ${result.status}): ${output(result)}`);
 }
 
-function dryRunPlan(options) {
+function gateReason(codePath) {
+  return codePath
+    ? `Full gate: ${JSON.stringify(codePath)} is a code, generated documentation, or other non-docs path.`
+    : "Docs-only fast path: all changed paths are prose Markdown, site/, assets/, or changes/unreleased/.";
+}
+
+function dryRunPlan(options, codePath) {
   return [
     `Dry run: ${options.branch} in ${options.worktree}; PR body ${options.body}. No fetch, writes, or GitHub calls.`,
-    `Acquire heavy lock (${options.lock}); logs go under ${options.logDir}.`,
+    `${gateReason(codePath)} Based on local ${MAIN}; classify again after fetching and rebasing. Logs go under ${options.logDir}.`,
     `Fetch ${MAIN} and record the remote branch lease.`,
     options.finish
       ? `Confirm the verified head is based on ${MAIN}; skip rebase, regeneration, and check:pr.`
       : `Squash locally and rebase onto ${MAIN}; take main's copy only for generated fixture-doc conflicts.`,
     "Require a branch change record (node scripts/check-changes.mjs).",
-    ...(options.finish
-      ? [`Under the heavy lock, run ${FIXTURE_CHECKS.join(", ")}.`]
+    ...(codePath
+      ? [
+          `Use the shared heavy lock (${options.lock}).`,
+          ...(options.finish
+            ? [`Run ${FIXTURE_CHECKS.join(", ")}.`]
+            : [
+                "Format, build and regenerate the fixture matrix, call-form docs and graph snapshots.",
+                "Run the PR gate: static checks, affected tests, fixture cleanliness and answer snapshots.",
+                "Reuse the build, fixture matrix and graph snapshots only for the verified regenerated head.",
+              ]),
+        ]
       : [
-          "Under the heavy lock, format changed files and docs, build, regenerate the fixture matrix, call-form docs and graph snapshots, and amend the commit.",
-          "Run the PR gate under the heavy lock: static checks, affected tests, fixture cleanliness and answer snapshots.",
-          "Reuse the build, fixture matrix and graph snapshots only for the verified regenerated head.",
+          "Skip the full gate and fixture regeneration. Run Prettier on changed files and run the site page tests, sync and link check.",
+          "Check documentation examples and package documentation when their inputs change; take a shared slot only if they require a fresh build.",
         ]),
-    "Require a clean worktree; release the heavy lock; push the verified SHA with its explicit lease.",
+    "Require a clean worktree; push the verified SHA with its explicit lease.",
     "Create or update the PR with the supplied title and body; mark an existing draft ready.",
     "Wait for mergeability and nonempty CI on the exact pushed head; every check must be COMPLETED and SUCCESS or SKIPPED.",
     "Wait for release.yml to have no active runs; stop at the deadline rather than merge.",
@@ -74,10 +94,18 @@ export async function mergePr(options, { signal, run = runCommand, notify = cons
     GITHUB_EVENT_NAME: "",
   };
   if (options.dryRun) env.GIT_OPTIONAL_LOCKS = "0";
+  let recordChild;
 
   function exec(command, args, extraEnv = {}, log) {
     signal.throwIfAborted();
-    return run(command, args, { cwd: worktree, env: { ...env, ...extraEnv }, signal, log });
+    return run(command, args, {
+      cwd: worktree,
+      env: { ...env, ...extraEnv },
+      signal,
+      log,
+      onSpawning: recordChild && (() => recordChild(undefined)),
+      onSpawn: recordChild,
+    });
   }
   async function checked(command, args, extraEnv) {
     const result = await exec(command, args, extraEnv);
@@ -99,11 +127,18 @@ export async function mergePr(options, { signal, run = runCommand, notify = cons
     await requireClean();
   }
 
+  async function changedPaths(...flags) {
+    const paths = await git("diff", "--name-only", "--no-renames", "-z", ...flags, `${MAIN}...HEAD`);
+    return paths.split("\0").filter(Boolean);
+  }
+
   if (!fs.statSync(body).isFile() || !fs.readFileSync(body, "utf8").trim())
     throw new Error(`Missing or empty PR body: ${body}`);
   if (options.dryRun) {
     await requireWorktree();
-    notify(dryRunPlan(options));
+    const paths = await changedPaths();
+    if (!paths.length) throw new Error("The branch has no changes to merge.");
+    notify(dryRunPlan(options, firstCodePath(paths)));
     return;
   }
 
@@ -122,6 +157,22 @@ export async function mergePr(options, { signal, run = runCommand, notify = cons
   async function loggedStep(label, command, args, extraEnv) {
     const result = await logged(label, command, args, extraEnv);
     if (result.status !== 0) throw logError(label, result);
+  }
+
+  function withSharedSlot(action) {
+    return withHeavyLock(
+      options,
+      async ({ recordChild: track }) => {
+        recordChild = track;
+        try {
+          return await action();
+        } finally {
+          recordChild = undefined;
+        }
+      },
+      signal,
+      notify,
+    );
   }
 
   async function diffQuiet(...args) {
@@ -168,14 +219,7 @@ export async function mergePr(options, { signal, run = runCommand, notify = cons
     const changed = (await git("diff", "--name-only", "--diff-filter=d", "-z", MAIN, "HEAD"))
       .split("\0")
       .filter((file) => /\.(?:ts|mjs|md|json)$/.test(file));
-    await loggedStep("format", "node", [
-      "node_modules/prettier/bin/prettier.cjs",
-      "--write",
-      "--",
-      "CHANGELOG.md",
-      "docs",
-      ...changed,
-    ]);
+    await loggedStep("format", "node", [PRETTIER, "--write", "--", "CHANGELOG.md", "docs", ...changed]);
     await git("restore", "--worktree", "--", COVERAGE_DOC);
     await git("add", "-u");
     const builtTree = (await git("write-tree")).trim();
@@ -225,6 +269,84 @@ export async function mergePr(options, { signal, run = runCommand, notify = cons
     if (!head || head !== (await currentHead())) return false;
     await requireClean();
     return true;
+  }
+
+  async function configureCargo() {
+    const nativeUnchanged = await diffQuiet(`${MAIN}...HEAD`, "--", "packages/codegraph-native");
+    const cargoKey = nativeUnchanged ? "shared" : createHash("sha256").update(fs.realpathSync(worktree)).digest("hex");
+    env.CARGO_TARGET_DIR = path.join(options.cargoDir, cargoKey);
+    env.CARGO_BUILD_JOBS = "4";
+  }
+
+  async function checkHead(head) {
+    await requireClean();
+    if (head !== (await currentHead())) throw new Error("The checked head changed during verification.");
+  }
+
+  async function formatDocs(present, finish) {
+    if (!present.length) return;
+    await loggedStep("format", "node", [
+      PRETTIER,
+      finish ? "--check" : "--write",
+      "--ignore-unknown",
+      "--",
+      ...present,
+    ]);
+    if (finish) return;
+    await git("add", "-u", "--", ...present.map((file) => `:(literal)${file}`));
+    if (!(await diffQuiet("--cached", "HEAD"))) {
+      const formattedTree = (await git("write-tree")).trim();
+      await git("commit", "--quiet", "--amend", "--no-edit");
+      if ((await git("rev-parse", "HEAD^{tree}")).trim() !== formattedTree)
+        throw new Error("Committed tree differs from the formatted documentation.");
+    }
+  }
+
+  async function hasCheckedExamples(paths, present) {
+    const markdown = paths.filter((file) => file.endsWith(".md"));
+    if (!markdown.length) return false;
+    const { scripts } = JSON.parse(fs.readFileSync(path.join(worktree, "package.json"), "utf8"));
+    if (!scripts?.[DOC_EXAMPLE_CHECK]) return false;
+    for (const file of present) {
+      if (file.endsWith(".md") && fs.readFileSync(path.join(worktree, file), "utf8").includes(DOC_EXAMPLE_MARKER)) {
+        return true;
+      }
+    }
+    // Removing the last marker must not make the generated-example check disappear.
+    return !(await diffQuiet(
+      "-G",
+      DOC_EXAMPLE_MARKER,
+      `${MAIN}...HEAD`,
+      "--",
+      ...markdown.map((file) => `:(literal)${file}`),
+    ));
+  }
+
+  async function docsGate(paths, finish) {
+    const present = await changedPaths("--diff-filter=d");
+    await formatDocs(present, finish);
+    const head = await currentHead();
+    await checkHead(head);
+    const changed = new Set(paths);
+    const suites = Object.entries(docsTestInputs).filter(([, inputs]) => inputs.some((file) => changed.has(file)));
+    const generatedExamples = await hasCheckedExamples(paths, present);
+    if (suites.length || generatedExamples) {
+      const minMtimeMs = Number((await git("show", "-s", "--format=%ct", head)).trim()) * 1000;
+      const extraEntries = Object.values(exampleDeclarations).flat();
+      if (inspectDistForTests(worktree, { minMtimeMs, extraEntries }).needsBuild) {
+        await withSharedSlot(async () => {
+          await checkHead(head);
+          await configureCargo();
+          await loggedStep("build", "npm", ["run", "build"]);
+        });
+      }
+      for (const [suite] of suites) await loggedStep("docs-test", "node", [VITEST, "run", suite, "--maxWorkers=1"]);
+      if (generatedExamples) await loggedStep(DOC_EXAMPLE_CHECK, "npm", ["run", DOC_EXAMPLE_CHECK]);
+    }
+    const astroEnv = { ASTRO_TELEMETRY_DISABLED: "1" };
+    await loggedStep("site:test", "npm", ["--prefix", "site", "test"], astroEnv);
+    await loggedStep("site:build", "npm", ["--prefix", "site", "run", "build"], astroEnv);
+    return head;
   }
 
   async function fixtureChecks(generatedHead) {
@@ -377,55 +499,55 @@ export async function mergePr(options, { signal, run = runCommand, notify = cons
   let pushed;
   for (let attempt = 0; attempt < HISTORY_ATTEMPTS; attempt += 1) {
     const finish = options.finish && !attempt;
-    const head = await withHeavyLock(
-      options,
-      async () => {
-        await requireWorktree();
-        if (!logDirectory) {
-          fs.mkdirSync(options.logDir, { recursive: true });
-          logDirectory = fs.mkdtempSync(path.join(options.logDir, "merge-"));
-        }
-        await git("fetch", "--quiet", "origin", `+refs/heads/main:refs/remotes/${MAIN}`);
-        lease ??= await remoteLease();
-        const before = await currentHead();
-        if (pushed && before !== pushed) throw new Error("The local head changed after push; refusing to rebase it.");
-        if (finish) {
-          const base = (await git("merge-base", "HEAD", MAIN)).trim();
-          if (base !== (await git("rev-parse", MAIN)).trim())
-            throw new Error("--finish needs a checked head based on current origin/main; run without --finish.");
-        } else {
-          if (!attempt) {
-            const base = (await git("merge-base", "HEAD", MAIN)).trim();
-            if (await diffQuiet(base, "HEAD")) throw new Error("The branch has no changes to merge.");
-            await git("reset", "--quiet", "--soft", base);
-            await git("commit", "--quiet", "-m", title);
-          } else {
-            notify(`PR #${number} conflicts with main; rebasing again (attempt ${attempt}).`);
-          }
-          await rebase();
-          if (pushed && pushed === (await currentHead()))
-            throw new Error("Rebase did not move the conflicting head; refusing to push it again.");
-        }
-        const changes = await checked("node", ["scripts/check-changes.mjs"]);
-        if (!/^Branch change record: /m.test(changes))
-          throw new Error(`A branch change record is required.\n${changes.trim()}`);
-        const nativeUnchanged = await diffQuiet(`${MAIN}...HEAD`, "--", "packages/codegraph-native");
-        const cargoKey = nativeUnchanged
-          ? "shared"
-          : createHash("sha256").update(fs.realpathSync(worktree)).digest("hex");
-        env.CARGO_TARGET_DIR = path.join(options.cargoDir, cargoKey);
-        env.CARGO_BUILD_JOBS = "4";
+    await requireWorktree();
+    await git("fetch", "--quiet", "origin", `+refs/heads/main:refs/remotes/${MAIN}`);
+    lease ??= await remoteLease();
+    const before = await currentHead();
+    if (pushed && before !== pushed) throw new Error("The local head changed after push; refusing to rebase it.");
+    const base = (await git("merge-base", "HEAD", MAIN)).trim();
+    if (finish) {
+      if (base !== (await git("rev-parse", MAIN)).trim())
+        throw new Error("--finish needs a checked head based on current origin/main; run without --finish.");
+    } else {
+      if (!attempt) {
+        if (await diffQuiet(base, "HEAD")) throw new Error("The branch has no changes to merge.");
+        await git("reset", "--quiet", "--soft", base);
+        await git("commit", "--quiet", "-m", title);
+      } else {
+        notify(`PR #${number} conflicts with main; rebasing again (attempt ${attempt}).`);
+      }
+      await rebase();
+    }
+    const rebasedHead = await currentHead();
+    if (pushed && pushed === rebasedHead)
+      throw new Error("Rebase did not move the conflicting head; refusing to push it again.");
+    const paths = await changedPaths();
+    if (!paths.length) throw new Error("The branch has no changes to merge.");
+    const codePath = firstCodePath(paths);
+    notify(gateReason(codePath));
+    await checkHead(rebasedHead);
+    const changes = await checked("node", ["scripts/check-changes.mjs"]);
+    if (!/^Branch change record: /m.test(changes))
+      throw new Error(`A branch change record is required.\n${changes.trim()}`);
+    if (!logDirectory) {
+      fs.mkdirSync(options.logDir, { recursive: true });
+      logDirectory = fs.mkdtempSync(path.join(options.logDir, "merge-"));
+    }
+
+    let head;
+    if (codePath) {
+      head = await withSharedSlot(async () => {
+        await checkHead(rebasedHead);
+        await configureCargo();
         const generatedHead = finish ? undefined : await regenerate();
-        const checkedHead = generatedHead ?? (await currentHead());
         if (finish) await fixtureChecks();
         else await gate(generatedHead);
-        await requireClean();
-        if (checkedHead !== (await currentHead())) throw new Error("The checked head changed during verification.");
-        return checkedHead;
-      },
-      signal,
-      notify,
-    );
+        return generatedHead ?? rebasedHead;
+      });
+    } else {
+      head = await docsGate(paths, finish);
+    }
+    await checkHead(head);
 
     await git("push", "--quiet", "--no-follow-tags", `--force-with-lease=${ref}:${lease}`, "origin", `${head}:${ref}`);
     await git("branch", `--set-upstream-to=origin/${branch}`, "--", branch);
