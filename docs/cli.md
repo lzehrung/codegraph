@@ -20,7 +20,7 @@ The first index-backed command builds a local cache automatically. After one sec
 
 ### Sample project
 
-Every example here runs on one small order service, [`tests/fixtures/doc-tour`](../tests/fixtures/doc-tour) in the Codegraph repository. Two files call the price helper below: `src/invoice.ts` and `src/order-service.ts`. A code block shows a command after `$`, then its real output; a `...` line marks a cut.
+Each `console` block below starts with a command after `$` and shows its real output, taken from one small order service: [`tests/fixtures/doc-tour`](../tests/fixtures/doc-tour) in the Codegraph repository. A `...` line marks a cut. Blocks that show only a command (`bash`) give the form to type and have no output. Two files call the price helper below: `src/invoice.ts` and `src/order-service.ts`.
 
 <!-- example:cli-tour-source:start -->
 
@@ -135,18 +135,47 @@ Usage: `codegraph orient [roots...] [options]`
 
 ```console
 $ codegraph orient --root . --budget small
-...
+Summary
+- 10 file(s) in scope.
+- 5 graph-central module(s) ranked for first follow-up.
+- Health analysis skipped for small budget.
+
 Start here
 - src/types.ts: graph-central module: fan-in 4, fan-out 0, score 8
 - src/order-service.ts: graph-central module: fan-in 2, fan-out 4, score 8
-...
+- src/repository.ts: graph-central module: fan-in 2, fan-out 1, score 5
+- src/handler.ts: graph-central module: fan-in 1, fan-out 3, score 5
+- src/pricing.ts: graph-central module: fan-in 2, fan-out 0, score 4
 Inspect a listed path: codegraph packet get <path>
-...
+
+Recommended next
+- codegraph hotspots . --limit 20
+- codegraph impact --base HEAD --head WORKTREE
+- codegraph review --base HEAD --head WORKTREE
+- codegraph search <query> --json
+
+Tree
+- db
+- scripts
+- src
+- tests
+- README.md
+  - db/schema.sql
+  - scripts/seed.js
+  - src/handler.ts
+  - src/invoice.ts
+  - src/order-service.ts
+  - src/pricing.ts
+  - src/repository.ts
+  - src/types.ts
+  - tests/order-service.spec.ts
+
+Omitted: 0 tree entries, 5 focus targets.
 ```
 
 <!-- example:cli-orient:end -->
 
-`Start here` ranks files by fan-in (files that import them) and fan-out (files they import), so central files come first.
+`Summary` counts the files in scope, and `Tree` shows the layout within the budget. `Start here` ranks files by fan-in (files that import them) and fan-out (files they import), so central files come first. `Recommended next` lists commands to run after `orient`, and the last line counts what the budget cut.
 
 | Option                            | Purpose                                                                       | Default                                            |
 | --------------------------------- | ----------------------------------------------------------------------------- | -------------------------------------------------- |
@@ -187,16 +216,16 @@ $ codegraph doctor
 ...
 Native:
   Available: yes
-...
-  Update:
-...
-    Restart required: no
+  Native grammar language ids:
+    - c
+    - cpp
+    - csharp
 ...
 ```
 
 <!-- example:cli-doctor:end -->
 
-`Available: yes` means the native parser loaded. Full output also shows version and file locations.
+`Available: yes` means the native parser loaded, and the list names the languages it can parse. Full output also shows the version, cache and file locations, and the update status.
 
 Key JSON fields:
 

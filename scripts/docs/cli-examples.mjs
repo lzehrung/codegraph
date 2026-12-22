@@ -1,4 +1,4 @@
-import { ELLIPSIS, headLines, keepBlocks, keepLines } from "./doc-examples-format.mjs";
+import { headLines, keepBlocks, keepLines } from "./doc-examples-format.mjs";
 import { commandExample, sourceExample } from "./tour-examples.mjs";
 
 const PAGE = "docs/cli.md";
@@ -20,16 +20,7 @@ export function cliExamples({ tour }) {
       language: "typescript",
       files: ["src/pricing.ts"],
     }),
-    example("cli-orient", "pristine", {
-      args: ["orient", "--root", ".", "--budget", "small"],
-      shape: (raw) => {
-        const lines = raw
-          .split("\n\n")
-          .find((block) => block.startsWith("Start here\n"))
-          .split("\n");
-        return [ELLIPSIS, ...lines.slice(0, 3), ELLIPSIS, lines.at(-1), ELLIPSIS].join("\n");
-      },
-    }),
+    example("cli-orient", "pristine", { args: ["orient", "--root", ".", "--budget", "small"] }),
     example("cli-symbols", "pristine", { args: ["symbols", "priceWithTax"] }),
     example("cli-goto", "pristine", { args: ["goto", "src/invoice.ts:6:19"] }),
     example("cli-refs", "pristine", { args: ["refs", "src/pricing.ts::priceWithTax"] }),
@@ -82,7 +73,9 @@ export function cliExamples({ tour }) {
     example("cli-doctor", "pristine", {
       args: ["doctor"],
       shape: (raw) =>
-        keepLines(raw, (line) => /^(?:Native:| {2}Available:| {2}Update:| {4}Restart required:)/u.test(line)),
+        keepLines(raw, (line) =>
+          /^(?:Native:| {2}Available:| {2}Native grammar language ids:| {4}- (?:c|cpp|csharp)$)/u.test(line),
+        ),
     }),
     example("cli-implementations", "pristine", { args: ["implementations", "src/repository.ts::OrderRepository"] }),
   ];
