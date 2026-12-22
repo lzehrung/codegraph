@@ -56,6 +56,8 @@ import type {
   ScopeIndex,
   ScopeLookup,
   ScopeNameReadWalk,
+  ScopePatternBinder,
+  ScopePatternShadow,
 } from "./scope-types.js";
 import { goReceiverNameNodes, isRecoveredTypeParameterName, pythonTypeParameterInHeader } from "./type-parameters.js";
 import { isCppTemplateArgumentName } from "./scope-binding-policies/cpp-binding.js";
@@ -80,9 +82,12 @@ import { pythonTargetDirective } from "../util/python-targets.js";
 import { ecmaScriptStatementDeclarations } from "./scope-binding-policies/ecmascript-binding.js";
 import {
   createRustNameReadWalk,
+  rustDoubtfulPatternRead,
   rustMacroFieldSelector,
   rustPatternBindingVisibleAt,
 } from "./scope-binding-policies/rust-binding.js";
+import { rustAcceptsOrdinaryLocal, rustStatementPattern } from "./scope-binding-policies/rust-pattern-syntax.js";
+import { bindRustPattern } from "./scope-binding-policies/rust-patterns.js";
 import {
   isSwiftCaptureBindingName,
   isSwiftCaptureRead,
@@ -164,6 +169,9 @@ export type ScopeNodeRow = {
   declarationPatternName?: (node: SyntaxNodeLike) => SyntaxNodeLike | null;
   declarationPatternScopeTypes?: ReadonlySet<string>;
   patternBindingVisibleAt?: (declaration: SyntaxNodeLike, use: SyntaxNodeLike) => boolean;
+  patternBinder?: ScopePatternBinder;
+  /** Syntax-only fallback when a name read has no active walk. */
+  patternMayShadow?: ScopePatternShadow;
   /** Exhaustive declaration parents that the visibility hook can hide; absent means every binding needs it. */
   conditionalBindingParents?: ReadonlySet<string>;
   /** Node types that introduce type parameters (including defaulted and variadic forms). */
@@ -626,10 +634,12 @@ export function bindingHiddenFromUse(
   typeOnly: boolean,
   crossedGate: boolean,
   normalizeIdentifier: (name: string) => string,
+  patternMayShadow = row.patternMayShadow,
 ): boolean {
   if (methodCall && binding.kind === "local") return true;
   if (typeOnly && isValueNamespaceBinding(binding)) return true;
   if (crossedGate && localHiddenByGate(row, binding)) return true;
+  if (use && patternMayShadow?.(use, binding.node)) return true;
   if (use && binding.node && row.patternBindingVisibleAt) {
     const needsCheck = !row.conditionalBindingParents || binding.conditionalVisibility;
     if (needsCheck && !row.patternBindingVisibleAt(binding.node, use)) return true;
@@ -1004,6 +1014,13 @@ export const SCOPE_NODE_ROWS: Record<string, ScopeNodeRow> = {
     variableDeclarationTypes: new Set(["field_declaration", "let_declaration", "const_item", "static_item"]),
     patternBindingTypes: new Set(["let_declaration", "const_item", "static_item"]),
     patternBindingVisibleAt: rustPatternBindingVisibleAt,
+    patternBinder: bindRustPattern,
+    patternMayShadow: rustDoubtfulPatternRead,
+    acceptLocalCapture: rustAcceptsOrdinaryLocal,
+    statementDeclarations: (node, hoisting) => {
+      const pattern = hoisting ? null : rustStatementPattern(node);
+      return pattern ? [pattern] : undefined;
+    },
     bindingRules: { nonLexicalUse: rustMacroFieldSelector },
     memberContainerTypes: new Set(["impl_item"]),
     // A parameter's `type` field is a sibling of its `pattern`, not a nested pattern. A tuple or

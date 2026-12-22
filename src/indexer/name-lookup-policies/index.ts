@@ -7,6 +7,7 @@ import {
   EXTERNAL_PACKAGE_SELECTOR_REASON,
   NON_LEXICAL_SELECTOR_REASON,
   UNPLACED_NAME_REASON,
+  UNPROVEN_RUST_PATTERN_REASON,
 } from "../ambiguous-resolution.js";
 import { getCallArgumentCount } from "../../languages/callable-arity.js";
 import { sliceText } from "../../util/ast.js";
@@ -25,7 +26,8 @@ import {
   goSelectorQualifier,
   isGoFunctionTypeParameterName,
 } from "../scope-binding-policies/go-binding.js";
-import { rustUnprovenInitializerScope } from "../scope-binding-policies/rust-binding.js";
+import { rustDoubtfulPatternRead, rustUnprovenInitializerScope } from "../scope-binding-policies/rust-binding.js";
+import { rustPatternOwnerOfBinding } from "../scope-binding-policies/rust-pattern-syntax.js";
 import { findClosestScopeBinding } from "../scope-lookup.js";
 import { typescriptOverloadImplementationAcceptsCount } from "../ts-callables.js";
 import { type ModuleIndex, type SymbolDef, SymbolKind } from "../types.js";
@@ -131,6 +133,9 @@ const rustLookupPolicy: NameLookupPolicy = {
   // A name preceded by `.` or `::` there is a member or path receiver the raw tokens cannot
   // prove, so bare-name resolution would answer with an unrelated same-named free function.
   beforeLexical(use) {
+    if (use.node.type === "shorthand_field_identifier" && !rustPatternOwnerOfBinding(use.node)) {
+      return { status: "not_found", reason: "Rust shorthand pattern binding is not indexed" };
+    }
     if (rustGenericReturnTypeParameter(scopeNodesFor("rust"), use.node, use.parsed.sup.normalizeIdentifier)) {
       return { status: "not_found", reason: "Rust return type names a generic parameter" };
     }
@@ -138,7 +143,9 @@ const rustLookupPolicy: NameLookupPolicy = {
     return { status: "not_found", reason: "No resolvable receiver inside a Rust macro token tree" };
   },
   fromClosestBinding({ use, closestBinding }) {
-    if (closestBinding || !rustUnprovenInitializerScope(use.node)) return undefined;
+    if (closestBinding) return undefined;
+    if (rustDoubtfulPatternRead(use.node)) return { status: "not_found", reason: UNPROVEN_RUST_PATTERN_REASON };
+    if (!rustUnprovenInitializerScope(use.node)) return undefined;
     return { status: "not_found", reason: "Nested Rust pattern may shadow this name" };
   },
 };

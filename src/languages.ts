@@ -16,6 +16,7 @@ export type LanguageSupport = {
     identifier: IdentifierNodeType[];
     propertyIdentifier?: IdentifierNodeType[];
     shorthandPropertyIdentifier?: IdentifierNodeType[];
+    shorthandPropertyParent?: string;
     memberExpression?: string;
   };
   queries: {

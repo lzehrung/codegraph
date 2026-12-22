@@ -24,6 +24,29 @@ export const rustOmissions: readonly CallFormOmission[] = [
 export const rustCells: MatrixCell[] = [
   closureParameterShadowCell("rust"),
   {
+    id: "rust/bare-call-conditional-pattern-shadow",
+    language: "rust",
+    callForm: "bare-call",
+    files: {
+      "calls.rs": [
+        "fn hit() {}",
+        "fn owner(input: Option<fn()>) {",
+        "    if let Some(hit) = input {",
+        "        hit();",
+        "    } else {",
+        "        hit();",
+        "    }",
+        "}",
+        "",
+      ].join("\n"),
+    },
+    use: { file: "calls.rs", line: 4, token: "hit" },
+    expected: { file: "calls.rs", line: 3, token: "hit" },
+    decoy: { file: "calls.rs", line: 1, token: "hit" },
+    decoyKind: "callable",
+    edge: { label: "calls", fromFile: "calls.rs", fromName: "owner", atUse: true },
+  },
+  {
     id: "rust/bare-call",
     language: "rust",
     callForm: "bare-call",

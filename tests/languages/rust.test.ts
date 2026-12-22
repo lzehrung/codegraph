@@ -2986,10 +2986,16 @@ describe("Rust function-local items and re-export aliases", () => {
           const expression = { file: "src/usage.rs", token: "Coff", line: 10 };
           const sectionVariant = { file: "src/flags.rs", token: "Coff", line: 1 };
           const manglingVariant = { file: "src/lib.rs", token: "Coff", line: 4 };
-          await expectGoto(fixture, index, letPattern, letPattern);
+          await expectGoto(fixture, index, letPattern, sectionVariant);
           await expectGoto(fixture, index, matchPattern, sectionVariant);
           await expectGoto(fixture, index, expression, manglingVariant);
-          await expectReferences(fixture, index, sectionVariant, [sectionVariant, matchPattern], "complete");
+          await expectReferences(
+            fixture,
+            index,
+            sectionVariant,
+            [sectionVariant, letPattern, matchPattern],
+            "complete",
+          );
           await expectReferences(fixture, index, manglingVariant, [manglingVariant, expression], "complete");
         }
       } finally {
