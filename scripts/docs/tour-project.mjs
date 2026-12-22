@@ -30,9 +30,24 @@ const INVOICE_CALL = {
  */
 export const TOUR_STATES = {
   pristine: [],
+  // The same files as `pristine`, in a copy that a program may edit while other examples read `pristine`.
+  "session-edit": [],
   signature: [PRICING_SIGNATURE],
   "service-updated": [PRICING_SIGNATURE, SERVICE_CALL],
   done: [PRICING_SIGNATURE, SERVICE_CALL, INVOICE_CALL],
+};
+
+/**
+ * Single edits that a cache example applies between runs. `comment` changes one file and nothing it exports;
+ * `rename` renames an exported function and leaves its callers as they are.
+ */
+export const TOUR_EDITS = {
+  comment: {
+    file: "src/pricing.ts",
+    from: "export const TAX_RATE = 0.2;",
+    to: "export const TAX_RATE = 0.2; // standard rate",
+  },
+  rename: { file: "src/pricing.ts", from: "export function priceWithTax", to: "export function priceGross" },
 };
 
 const COMMIT_ENVIRONMENT = {
@@ -131,6 +146,39 @@ export function createTour({ root, scratch, concurrency = 4 }) {
   }
 
   /**
+   * Runs steps one after another in a private copy of the pristine project, because a disk cache keeps its state
+   * between runs. A step is `{ args }` (a CLI command, resolving with its stdout), `{ args, read }` (the command, then
+   * the text of the project file `read` that it wrote), or `{ edit }` (a named edit of `TOUR_EDITS`). Resolves with the
+   * output of every step, with the scratch location removed; an edit gives an empty string.
+   */
+  function sequence(name, steps) {
+    const key = `sequence\0${name}`;
+    if (!commands.has(key)) {
+      const result = pool(async () => {
+        base ??= createBase();
+        const directory = path.join(scratch, `tour-sequence-${name}`, "doc-tour");
+        fs.cpSync(base, directory, { recursive: true });
+        const outputs = [];
+        for (const step of steps) {
+          if (step.edit) {
+            replaceOnce(directory, TOUR_EDITS[step.edit]);
+            outputs.push("");
+            continue;
+          }
+          const { status, stdout } = await spawnExampleNode([cli, ...step.args], scratch, { cwd: directory });
+          if (status !== 0) throw new Error(`The ${step.args[0]} command ended with status ${status}.`);
+          const text = step.read ? fs.readFileSync(path.join(directory, step.read), "utf8") : stdout;
+          outputs.push(normalizeExample(text, { projectRoot: directory, tempRoot: scratch }));
+        }
+        return outputs;
+      });
+      result.catch(() => {});
+      commands.set(key, result);
+    }
+    return commands.get(key);
+  }
+
+  /**
    * Starts a real MCP server in a tour state, makes the `[tool, arguments]` calls over HTTP in order, and resolves
    * with `{ name, arguments, text }` per call: `text` is the JSON string the server returned.
    */
@@ -189,5 +237,5 @@ export function createTour({ root, scratch, concurrency = 4 }) {
     return clean(name, lines.join("\n"));
   }
 
-  return { state, run, mcp, program, clean, diff };
+  return { state, run, sequence, mcp, program, clean, diff };
 }

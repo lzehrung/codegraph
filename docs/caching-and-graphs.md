@@ -1,7 +1,8 @@
 # Caching and Graphs
 
-This guide explains what Codegraph caches, where it stores cached files, when it rebuilds, and how each command uses the cache. For internals such as Git edge cases and importer re-extraction rules, see [Contributor notes](#contributor-notes).
+Codegraph saves the parsed form of your project, so the next command does not parse every file again. The saved cache holds one record per file and a manifest of file signatures, and it lives in a `.codegraph/` folder by default. On each run Codegraph compares the files with the manifest and parses only what changed. This guide shows what a first run, a no-change run, and an edit do; then it covers where the cache lives, what makes it stale, and which cache each command uses. For internals such as Git edge cases and importer re-extraction rules, see [Contributor notes](#contributor-notes).
 
+- [See it work](#see-it-work)
 - [Cache modes and flags](#cache-modes-and-flags)
 - [Cache location](#cache-location)
 - [What makes the cache stale](#what-makes-the-cache-stale)
@@ -10,6 +11,107 @@ This guide explains what Codegraph caches, where it stores cached files, when it
 - [Graphs](#graphs)
 - [Sessions and MCP freshness](#sessions-and-mcp-freshness)
 - [Contributor notes](#contributor-notes)
+
+## See it work
+
+These runs use the sample project from the [CLI reference](./cli.md#sample-project), a Git repository with the default `disk` cache. `--report-file` writes a JSON report of a run, and the excerpt keeps only `index.manifest`, `index.files`, and `index.cache`. They are counts and flags, which stay the same from run to run; timings are left out. Each run is `codegraph orient --report-file report.json`, made after the edit that its key names:
+
+<!-- example:caching-reports:start -->
+
+```json
+{
+  "1 first run": {
+    "manifest": { "used": true, "reused": false, "reason": "missing", "optionsMismatch": ["manifest"] },
+    "files": { "total": 10, "cached": 0, "parsed": 10 },
+    "cache": { "mode": "disk", "hits": 0, "misses": 10 }
+  },
+  "2 no change": {
+    "manifest": { "used": true, "reused": true },
+    "files": { "total": 10, "cached": 10, "parsed": 0, "changed": 0 }
+  },
+  "3 one file edited": {
+    "manifest": { "used": true, "reused": true },
+    "files": { "total": 10, "cached": 9, "parsed": 1, "changed": 1 }
+  },
+  "4 one export renamed": {
+    "manifest": { "used": true, "reused": true },
+    "files": { "total": 10, "cached": 7, "parsed": 3, "changed": 3 }
+  }
+}
+```
+
+<!-- example:caching-reports:end -->
+
+- **First run:** no manifest exists (`reason: "missing"`), so all 10 files are parsed and every cache lookup misses.
+- **No change:** the manifest is reused. All 10 files come from the cache and none is parsed.
+- **One file edited:** a comment in `src/pricing.ts` parses that file only (`cached: 9`, `parsed: 1`).
+- **One export renamed:** the two files that import the function parse again with the edited file (`parsed: 3`), because their imports depend on the exported name.
+
+### Fresh and stale
+
+A report says what a run did. `codegraph status` says whether the project changed since the last run, and `Files changed: yes` is the command-line form of stale. `sync` clears it, and so does any command that builds the index:
+
+<!-- example:caching-status:start -->
+
+```console
+$ codegraph init
+Initialized Codegraph at .: 10 files, +10/-0. Manifest: .codegraph/manifest.json
+# edit src/pricing.ts
+$ codegraph status
+...
+Files changed: yes
+...
+Next: codegraph sync
+...
+$ codegraph sync
+Synced Codegraph at .: 10 files. Manifest: .codegraph/manifest.json
+$ codegraph status
+...
+Files changed: no
+...
+Next: codegraph status
+...
+```
+
+<!-- example:caching-status:end -->
+
+`status` only compares the files with the manifest and does not rebuild. A library or MCP session is different, because it answers from an index in memory that can be older than the disk. With the default `check` policy it reports `freshness.state: "stale"` with the changed files, and it keeps answering from the old snapshot until `session.invalidate()` rebuilds it. This program edits `src/pricing.ts`, restores it at the end, and prints the freshness after each step:
+
+```ts
+import { readFile, writeFile } from "node:fs/promises";
+import { createAgentSession, workspaceSymbolsWithSession } from "@lzehrung/codegraph-core/agent";
+
+const root = process.cwd();
+const file = `${root}/src/pricing.ts`;
+const original = await readFile(file, "utf8");
+const session = createAgentSession({ root });
+const freshness = async () => (await workspaceSymbolsWithSession(session, { root, query: "priceWithTax" })).freshness;
+
+try {
+  console.log("first call:       ", JSON.stringify(await freshness()));
+  await writeFile(file, `${original}// edited\n`);
+  session.markChanged?.();
+  console.log("after an edit:    ", JSON.stringify(await freshness()));
+  session.invalidate();
+  console.log("after invalidate: ", JSON.stringify(await freshness()));
+} finally {
+  await writeFile(file, original);
+  session.invalidate();
+}
+```
+
+<!-- example:caching-freshness-output:start -->
+
+```console
+$ node caching-freshness.mts
+first call:        {"state":"fresh"}
+after an edit:     {"state":"stale","changedFiles":["src/pricing.ts"],"changedFileCount":1,"omittedChangedFileCount":0,"reason":"session snapshot is older than files on disk"}
+after invalidate:  {"state":"fresh"}
+```
+
+<!-- example:caching-freshness-output:end -->
+
+`session.markChanged()` makes the next call look at the disk now. Without it, a session reuses a freshness result for 5 seconds. See [Sessions and MCP freshness](#sessions-and-mcp-freshness) for the `auto` and `manual` policies.
 
 ## Cache modes and flags
 
