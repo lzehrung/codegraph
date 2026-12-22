@@ -102,9 +102,9 @@ Changes that alter answers, resolution, indexing, caching, incremental updates, 
 
 For a change that needs a review:
 
-1. The implementer runs the targeted tests and `npm run check:fixtures`. After building the clean head, it writes fixture answers, pinned answers and graph edges with `--cache-dir <review-cache>`, and runs `npm run answers:ledger` against base with `--review-cache-dir <review-cache>` for each changed answer snapshot (commands in [Machine lock and worker reuse](docs/review-workflows.md#machine-lock-and-worker-reuse)). The review uses the same `cacheDir`. Time the change only when no review will run.
+1. The implementer runs the targeted tests and `npm run check:fixtures`. After building the clean head, it writes fixture answers, affected pinned answers and graph edges with `--cache-dir <review-cache>`, and runs `npm run answers:ledger` against base with `--review-cache-dir <review-cache>` for each changed answer snapshot (selection and commands in [Machine lock and worker reuse](docs/review-workflows.md#machine-lock-and-worker-reuse)). The review uses the same `cacheDir`. Time the change only when no review will run.
 2. One `codegraph-pre-merge` review. It reads these outputs, computes only missing evidence, and measures performance once.
-3. Each fix round is verified by rerunning the reviewer's repros and `npm run answers:ledger` against base. A second review runs only when the round changes answers outside its findings or adds a new mechanism.
+3. Each fix round reruns the reviewer's repros and `npm run answers:ledger` against base. Also run a focused `mode: "fixes"` review if the round changes answers outside its findings, adds a mechanism, cache or memo, the first review was incomplete, or merging required a semantic conflict fix. A textual-only conflict does not by itself require a second review.
 4. The [maintainer merge script](#maintainer-merges) runs the PR gate on the final rebased head, then waits for green CI on that exact head.
 
 Rules that keep reviews trustworthy:

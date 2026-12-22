@@ -476,14 +476,15 @@ describe("cross-language answer snapshots", () => {
       fs.writeFileSync(file, text);
     }
     for (const file of scripts) write(`scripts/${file}`, fs.readFileSync(path.resolve("scripts", file), "utf8"));
-    write("scripts/benchmarks/corpus.json", JSON.stringify(manifest));
+    const pins = [...manifest, { ...manifest[0], id: "secondary", family: "secondary", directory: "tiny" }];
+    write("scripts/benchmarks/corpus.json", JSON.stringify(pins));
     write("scripts/accuracy/corpus.json", "[]");
     write(".gitignore", "/dist/\n");
     runGit(checkout, ["init"]);
     runGit(checkout, ["add", "."]);
     runGit(checkout, ["commit", "-m", "snapshot producer inputs"]);
     runGit(checkout, ["worktree", "add", "--detach", baseline]);
-    const rootEntries = discoverPinnedAnswerRoots(corpusDir, "", manifest);
+    const rootEntries = discoverPinnedAnswerRoots(corpusDir, "fixture", pins);
     const kind = "pinned-answers";
     const snapshotFiles = ["tiny.txt"];
     const cache = evidenceCache(cacheDir);
@@ -518,6 +519,8 @@ describe("cross-language answer snapshots", () => {
           output,
           "--corpus-dir",
           corpusDir,
+          "--families",
+          "fixture",
           "--cache-dir",
           cacheDir,
         ],
