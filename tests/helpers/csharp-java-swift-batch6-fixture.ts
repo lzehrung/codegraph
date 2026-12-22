@@ -1103,11 +1103,11 @@ async function expectSwiftConditionalPatterns(fixture: Batch3Fixture, index: Pro
   for (const line of [3, 7, 8, 14, 18]) {
     await expectGoto(fixture, index, at("main.swift", line, "title"), "not_found");
   }
-  // These compiler-valid bindings are unmodeled on main too; excluding labels must not fabricate a binding.
-  await expectGoto(fixture, index, at("main.swift", 3, "a", 2), "not_found");
-  for (const line of [7, 9, 14]) {
-    await expectGoto(fixture, index, at("main.swift", line, "t", line === 9 ? 1 : 2), "not_found");
-  }
+  // Labels above remain unresolved; reads in the successful scopes name the binding, not a label.
+  await expectGoto(fixture, index, at("main.swift", 3, "a", 2), at("main.swift", 3, "a"));
+  await expectGoto(fixture, index, at("main.swift", 7, "t", 2), at("main.swift", 7, "t"));
+  await expectGoto(fixture, index, at("main.swift", 9, "t"), at("main.swift", 8, "t"));
+  await expectGoto(fixture, index, at("main.swift", 14, "t", 2), at("main.swift", 14, "t"));
 }
 
 async function expectUnknownRecordBases(fixture: Batch3Fixture, index: ProjectIndex): Promise<void> {

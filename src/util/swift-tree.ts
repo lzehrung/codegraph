@@ -98,6 +98,11 @@ export function isSwiftShorthandCase(node: SyntaxNodeLike): boolean {
   }
 }
 
+/** A dot-delimited selector is not a bare read, even when the grammar flattens it into a condition. */
+export function isSwiftDottedSelector(node: SyntaxNodeLike): boolean {
+  return node.type === "simple_identifier" && node.previousSibling?.type === ".";
+}
+
 /** `items[key]` parses as a call whose argument list opens with `[`: it reads a value and calls nothing. */
 export function isSwiftSubscriptAccess(call: SyntaxNodeLike): boolean {
   if (call.type !== "call_expression") return false;
@@ -136,11 +141,8 @@ const TYPE_BODY_TYPES: Readonly<Record<string, true>> = {
   source_file: true,
 };
 
-/**
- * A name the scope model does not declare: a `case`, `catch`, `for`, or tuple pattern, or an `if`/`guard`/`while`
- * condition. A `let`/`var` declaration and function and closure parameters are declared by it.
- */
-function isUndeclaredBinder(identifier: SyntaxNodeLike): boolean {
+/** Syntax that can introduce a local, including a standalone tuple declaration the scope model does not bind. */
+function isPotentialLocalBinder(identifier: SyntaxNodeLike): boolean {
   const parent = identifier.parent;
   if (!parent) return false;
   if (parent.type !== "pattern") return identifier.previousSibling?.type === "value_binding_pattern";
@@ -155,9 +157,8 @@ function isUndeclaredBinder(identifier: SyntaxNodeLike): boolean {
 }
 
 /**
- * Whether a binder that the scope model does not declare may bind `normalizedName` at `use`: a binder of that
- * spelling at or before the use, anywhere in the declaration directly inside the type body that holds it. A local
- * hides every member of the name, so a lookup that cannot see such a binder must not prefer one member over another.
+ * Whether a possible binder of `normalizedName` occurs before `use` in the same member. A local hides both a property
+ * and a method of the same name, so a fallback that cannot prove the local must not choose a member kind.
  */
 export function swiftNameMayBeRebound(
   use: SyntaxNodeLike,
@@ -170,7 +171,7 @@ export function swiftNameMayBeRebound(
   for (let node = pending.pop(); node; node = pending.pop()) {
     if (node.startIndex > use.startIndex) continue;
     const rebinds =
-      node.type === "simple_identifier" && normalize(node.text) === normalizedName && isUndeclaredBinder(node);
+      node.type === "simple_identifier" && normalize(node.text) === normalizedName && isPotentialLocalBinder(node);
     if (rebinds) return true;
     pending.push(...node.namedChildren);
   }

@@ -3,6 +3,10 @@ import { registerLanguage } from "../registry.js";
 import { isNameFieldOnParent, nodeTypeIn } from "./shared.js";
 import { normalizeSwiftIdentifier } from "../../util/identifiers.js";
 import { swiftExtensionOwnerType } from "../../util/swift-tree.js";
+import {
+  isSwiftVariableBindingName,
+  swiftBindingBlockScope,
+} from "../../indexer/scope-binding-policies/swift-binding.js";
 
 export const SWIFT_DEF: LanguageDefinition = {
   id: "swift",
@@ -151,11 +155,12 @@ export const SWIFT_DEF: LanguageDefinition = {
       (protocol_declaration name: (type_identifier) @name)
       (function_declaration name: (simple_identifier) @name)
       (typealias_declaration name: (type_identifier) @name)
-      (property_declaration name: (pattern bound_identifier: (simple_identifier) @name))
+      ; Match binders by field without expanding the if/guard/while parent patterns.
+      bound_identifier: (simple_identifier) @name
+      (pattern !bound_identifier . (simple_identifier) @name .)
       (parameter name: (simple_identifier) @name)
       (lambda_parameter name: (simple_identifier) @name)
       (protocol_function_declaration name: (simple_identifier) @name)
-      (protocol_property_declaration name: (pattern bound_identifier: (simple_identifier) @name))
       (associatedtype_declaration name: (type_identifier) @name)
       (macro_declaration (simple_identifier) @name)
       (operator_declaration [(custom_operator) (simple_identifier) (bang)] @name)
@@ -225,11 +230,7 @@ export const SWIFT_DEF: LanguageDefinition = {
     if (parent.type === "init_declaration" && node.type === "init") return true;
     if (parent.type === "deinit_declaration" && node.type === "deinit") return true;
     if (parent.type === "subscript_declaration" && node.type === "subscript") return true;
-    return (
-      parent.type === "pattern" &&
-      parent.childForFieldName("bound_identifier")?.id === node.id &&
-      (parent.parent?.type === "property_declaration" || parent.parent?.type === "protocol_property_declaration")
-    );
+    return isSwiftVariableBindingName(node);
   },
   scopeDeclarationNames: "all",
   createsFunctionScope: nodeTypeIn([
@@ -239,14 +240,7 @@ export const SWIFT_DEF: LanguageDefinition = {
     "subscript_declaration",
     "lambda_literal",
   ]),
-  createsBlockScope: nodeTypeIn([
-    "function_body",
-    "class_body",
-    "protocol_body",
-    "enum_class_body",
-    "catch_block",
-    "willset_didset_block",
-  ]),
+  createsBlockScope: swiftBindingBlockScope,
   supportsCrossModuleSymbols: true,
   membersAreImplicitlyInScope: true,
   exportScopeBlockers: ["function_body", "lambda_literal"],

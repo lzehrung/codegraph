@@ -10,6 +10,7 @@ import { findClosestScopeBinding } from "./scope-lookup.js";
 import type { BareNameUse } from "./name-resolution-types.js";
 import type { ParsedFileContext } from "./parse-context.js";
 import { ensureParsedContextForIndex, rethrowStaleQuerySource } from "./parsed-cache.js";
+import { swiftConditionalSelfCaseSubject } from "./scope-binding-policies/swift-binding.js";
 import { getSharedOwnerIdentity } from "./shared-owner-identity.js";
 import type { ModuleIndex, ProjectIndex, SymbolDef } from "./types.js";
 
@@ -287,8 +288,8 @@ function switchSubject(pattern: SyntaxNodeLike): SyntaxNodeLike | null {
 }
 
 /**
- * Context supplied by an annotation, call parameter, comparison, assignment, return, switch subject, or the typed array
- * literal an element sits in.
+ * Context supplied by an annotation, call parameter, comparison, assignment, return, pattern subject, or the
+ * typed array literal an element sits in.
  */
 export async function swiftShorthandContextType(
   use: BareNameUse,
@@ -300,6 +301,8 @@ export async function swiftShorthandContextType(
     const subject = switchSubjectFor(shorthand);
     return subject ? declaredValueType(use, subject) : null;
   }
+  const matchedSelf = swiftConditionalSelfCaseSubject(use.node);
+  if (matchedSelf) return declaredValueType(use, matchedSelf);
   let value = shorthandValue(shorthand);
   // `[.a, .b]` types each element by the context of the literal itself.
   const literal = value.parent?.type === "array_literal" ? value.parent : null;

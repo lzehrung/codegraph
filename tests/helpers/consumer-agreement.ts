@@ -110,14 +110,26 @@ export function findDetailedNode(
   return matches[0]!;
 }
 
-/** Whether `buildSymbolGraphDetailed` has an edge with `label` from `fromId` to `toId`. */
+type EdgePosition = { file: string; line: number; column: number };
+
+/** Whether the detailed graph has the edge, optionally at one exact use. */
 export function hasDetailedEdge(
   fixture: ConsumerAgreementFixture,
   fromId: string,
   toId: string,
   label: string,
+  position?: EdgePosition,
 ): boolean {
-  return fixture.graph.edges.some((edge) => edge.from === fromId && edge.to === toId && edge.label === label);
+  return fixture.graph.edges.some((edge) => {
+    const matches = edge.from === fromId && edge.to === toId && edge.label === label;
+    if (!matches || !position) return matches;
+    const origin = edge.site;
+    return (
+      origin?.file === position.file &&
+      origin.range.start.line === position.line &&
+      origin.range.start.column === position.column
+    );
+  });
 }
 
 export type ConsumerAgreementEdge = {
@@ -132,6 +144,8 @@ export type ConsumerAgreementEdge = {
   to?: { file: string; name: string; kind?: string };
   /** Asserts the edge is absent instead of present, for a decoy exclusion. */
   absent?: boolean;
+  /** Match this use's file, line, and column rather than every edge from the enclosing node. */
+  atUse?: true | undefined;
 };
 
 type DeclarationAddress = { file: string; line: number; token: string; occurrence?: number };
@@ -193,7 +207,7 @@ export type ConsumerAgreementSite = {
        */
       provablyNotAReference?: boolean;
       /** When set, this edge from the enclosing node to `mustNotMatch` must be absent. */
-      absentEdge?: { label: string; from: { file: string; name: string } };
+      absentEdge?: Pick<ConsumerAgreementEdge, "label" | "from" | "atUse">;
     }
 );
 
@@ -234,6 +248,7 @@ function nodeForDefinition(
 function assertEdges(
   fixture: ConsumerAgreementFixture,
   siteLabel: string,
+  position: EdgePosition,
   edges: readonly ConsumerAgreementEdge[],
   defaultTarget: { nodeId: string; name: string; file: string } | undefined,
 ): void {
@@ -247,7 +262,7 @@ function assertEdges(
     if (!toId || !toName || !toFile) {
       throw new Error(`edge "${edgeSpec.label}" from ${siteLabel} has no target`);
     }
-    const present = hasDetailedEdge(fixture, fromNode.id, toId, edgeSpec.label);
+    const present = hasDetailedEdge(fixture, fromNode.id, toId, edgeSpec.label, edgeSpec.atUse ? position : undefined);
     const fromEdges = fixture.graph.edges
       .filter((edge) => edge.from === fromNode.id)
       .map((edge) => `${edge.label ?? "(none)"}->${fixture.graph.nodes.get(edge.to)?.name ?? edge.to}`)
@@ -323,7 +338,8 @@ export async function assertConsumerAgreement(
   if (source === undefined) throw new Error(`fixture has no file "${site.file}"`);
   const column = columnOfOccurrence(source, site.line, site.token, site.occurrence ?? 1);
   const label = `${site.file}:${site.line} "${site.token}"`;
-  const goto = await goToDefinition(fixture.index, { file, line: site.line, column });
+  const position = { file, line: site.line, column };
+  const goto = await goToDefinition(fixture.index, position);
 
   if ("mustNotMatch" in site) {
     const declaration = site.mustNotMatch;
@@ -347,7 +363,7 @@ export async function assertConsumerAgreement(
     );
     if (site.absentEdge && refs.status === "ok") {
       const toNode = nodeForDefinition(fixture, refs.definition);
-      assertEdges(fixture, label, [{ label: site.absentEdge.label, from: site.absentEdge.from, absent: true }], {
+      assertEdges(fixture, label, position, [{ ...site.absentEdge, absent: true }], {
         nodeId: toNode.id,
         name: refs.definition.localName,
         file: declaration.file,
@@ -371,7 +387,7 @@ export async function assertConsumerAgreement(
       );
       if (site.edges && refs.status === "ok") {
         const toNode = nodeForDefinition(fixture, refs.definition);
-        assertEdges(fixture, label, site.edges, {
+        assertEdges(fixture, label, position, site.edges, {
           nodeId: toNode.id,
           name: refs.definition.localName,
           file: site.sameNameDeclaration.file,
@@ -425,7 +441,7 @@ export async function assertConsumerAgreement(
 
   if (site.edges?.length) {
     const toNode = nodeForDefinition(fixture, goto.definition);
-    assertEdges(fixture, label, site.edges, {
+    assertEdges(fixture, label, position, site.edges, {
       nodeId: toNode.id,
       name: goto.definition.localName,
       file: site.expected.file,

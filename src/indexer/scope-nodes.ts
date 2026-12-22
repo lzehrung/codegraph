@@ -21,6 +21,7 @@ import { kotlinArgumentLabel } from "../languages/kotlin-graph.js";
 import { fieldIncludesNode } from "../util/ast.js";
 import {
   isSwiftCallArgumentLabel,
+  isSwiftDottedSelector,
   isSwiftExtensionTypeName,
   isSwiftPatternLabel,
   isSwiftQualifiedExtensionSuffix,
@@ -76,6 +77,14 @@ import { PYTHON_COMPREHENSION_TYPES } from "../util/python-comprehension.js";
 import { pythonTargetDirective } from "../util/python-targets.js";
 import { ecmaScriptStatementDeclarations } from "./scope-binding-policies/ecmascript-binding.js";
 import { rustUnprovenNameReads } from "./scope-binding-policies/rust-binding.js";
+import {
+  isSwiftVariableBindingName,
+  swiftConditionalBindingParents,
+  swiftImplicitErrorScope,
+  swiftPatternBindingVisibleAt,
+  swiftUnprovenBindingRead,
+  swiftUnprovenPatternScope,
+} from "./scope-binding-policies/swift-binding.js";
 import { phpPromotedVariablesInClass } from "./scope-binding-policies/php-binding.js";
 
 export type ScopeNodeRow = {
@@ -1065,9 +1074,25 @@ export const SCOPE_NODE_ROWS: Record<string, ScopeNodeRow> = {
   swift: {
     bindingRules: {
       classNameExclusion: { field: "declaration_kind", keyword: "extension" },
-      nonLexicalUse: isSwiftQualifiedExtensionSuffix,
+      nonLexicalUse: (node) =>
+        isSwiftQualifiedExtensionSuffix(node) ||
+        (node.parent?.type !== "navigation_suffix" && isSwiftDottedSelector(node)),
     },
+    conditionalBindingParents: swiftConditionalBindingParents,
+    patternBindingVisibleAt: swiftPatternBindingVisibleAt,
+    unprovenNameReads: (node, lookup) => {
+      const read = swiftUnprovenBindingRead(node);
+      if (!read) return undefined;
+      const own = lookup(node.text, node, (binding) => binding.node?.id === node.id);
+      const outer =
+        read === "shorthand" ? lookup(node.text, node, (binding) => binding.node?.id !== node.id) : undefined;
+      if (!own) return outer ? [outer] : undefined;
+      return outer ? [own, outer] : [own];
+    },
+    referenceNeedsVerification: (node, _errors, _imports, normalize) =>
+      !!swiftUnprovenPatternScope(node, normalize(node.text)),
     acceptLocalCapture: (name) => {
+      if (swiftConditionalBindingParents.has(name.parent?.type ?? "")) return isSwiftVariableBindingName(name);
       if (name.parent?.type !== "lambda_parameter") return true;
       if (name.text === "_") return false;
       // Error recovery can misread a declaration's modifier and keyword as a closure header.
@@ -1077,8 +1102,14 @@ export const SCOPE_NODE_ROWS: Record<string, ScopeNodeRow> = {
       return true;
     },
     typeOnlyName: isSwiftExtensionTypeName,
-    namespaceHidesBinding: (_row, binding, use) =>
-      use.type === "type_identifier" && binding.kind === "param" && binding.node?.parent?.type === "lambda_parameter",
+    namespaceHidesBinding: (_row, binding, use, normalize) => {
+      const closureType = use.type === "type_identifier" && binding.node?.parent?.type === "lambda_parameter";
+      if (closureType && binding.kind === "param") {
+        return true;
+      }
+      const catchScope = swiftImplicitErrorScope(use, normalize(use.text));
+      return !!catchScope && (!binding.node || binding.node.startIndex < catchScope.startIndex);
+    },
     parameterParents: new Set(["parameter", "lambda_parameter"]),
     functionNameTypes: new Set(["function_declaration"]),
     classNameTypes: new Set(["class_declaration"]),
@@ -1094,7 +1125,11 @@ export const SCOPE_NODE_ROWS: Record<string, ScopeNodeRow> = {
     nonLexicalUse: isSwiftCallArgumentLabel,
     memberSelectorParentTypes: new Set(["navigation_suffix"]),
     memberSelectorFields: { tuple_expression: "name", tuple_type_item: "name" },
-    memberSelectorAt: isSwiftPatternLabel,
+    memberSelectorAt: (node) => {
+      if (isSwiftPatternLabel(node)) return true;
+      const parent = node.parent;
+      return !!parent && isSwiftDottedSelector(node) && fieldIncludesNode(parent, "condition", node);
+    },
   },
   ruby: {
     parameterParents: new Set(["lambda_parameters"]),

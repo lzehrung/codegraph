@@ -1,0 +1,1 @@
+Restore contextual enum case answers for leading-dot patterns that match Swift self.

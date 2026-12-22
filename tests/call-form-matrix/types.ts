@@ -140,6 +140,8 @@ export type MatrixEdge = {
   label: "calls" | "instantiates";
   fromFile: string;
   fromName: string;
+  /** Match the edge's call site, not another call from the same function. */
+  atUse?: true;
 };
 
 /** An additional detailed-graph edge (present or absent) checked alongside `edge`. */

@@ -1,0 +1,1 @@
+Exclude Swift dotted selectors from lexical references and alias edges.

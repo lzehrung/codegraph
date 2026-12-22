@@ -1,0 +1,1 @@
+Keep Swift bindings inside the accessor body that declares them.

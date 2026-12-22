@@ -46,8 +46,73 @@ const privateOverloadFiles = {
   ].join("\n"),
 };
 
+const guardAndTupleFiles = {
+  "Peer.swift": "func action() {}\n",
+  "Use.swift": [
+    "func guarded(_ possible: (() -> Void)?) {",
+    "  guard let action = possible else { action(); return }",
+    "  action()",
+    "}",
+    "func each(_ items: [(Int, () -> Void)]) {",
+    "  for (index, action) in items {",
+    "    action()",
+    "  }",
+    "  action()",
+    "}",
+    "",
+  ].join("\n"),
+};
+
 export const swiftCells: MatrixCell[] = [
   closureParameterShadowCell("swift"),
+  {
+    id: "swift/conditional-binding-shadow",
+    language: "swift",
+    callForm: "bare-call",
+    files: {
+      "Peer.swift": "func action() {}\n",
+      "Use.swift": [
+        "func choose(_ possible: (() -> Void)?) {",
+        "    if let action = possible {",
+        "        action()",
+        "    } else { action() }",
+        "    action()",
+        "}",
+        "",
+      ].join("\n"),
+    },
+    use: { file: "Use.swift", line: 3, token: "action" },
+    expected: { file: "Use.swift", line: 2, token: "action" },
+    decoy: { file: "Peer.swift", line: 1, token: "action" },
+    decoyKind: "callable",
+    edge: { label: "calls", fromFile: "Use.swift", fromName: "choose", atUse: true },
+  },
+  {
+    id: "swift/guard-binding-shadow",
+    language: "swift",
+    callForm: "bare-call",
+    files: guardAndTupleFiles,
+    use: { file: "Use.swift", line: 3, token: "action" },
+    expected: { file: "Use.swift", line: 2, token: "action" },
+    decoy: { file: "Peer.swift", line: 1, token: "action" },
+    decoyKind: "callable",
+    edge: { label: "calls", fromFile: "Use.swift", fromName: "guarded", atUse: true },
+    extraEdges: [
+      { label: "calls", fromFile: "Use.swift", fromName: "guarded", toFile: "Peer.swift", toName: "action" },
+    ],
+  },
+  {
+    id: "swift/for-tuple-binding-shadow",
+    language: "swift",
+    callForm: "bare-call",
+    files: guardAndTupleFiles,
+    use: { file: "Use.swift", line: 7, token: "action" },
+    expected: { file: "Use.swift", line: 6, token: "action" },
+    decoy: { file: "Peer.swift", line: 1, token: "action" },
+    decoyKind: "callable",
+    edge: { label: "calls", fromFile: "Use.swift", fromName: "each", atUse: true },
+    extraEdges: [{ label: "calls", fromFile: "Use.swift", fromName: "each", toFile: "Peer.swift", toName: "action" }],
+  },
   {
     id: "swift/named-argument-label",
     language: "swift",
@@ -732,12 +797,11 @@ export const swiftCells: MatrixCell[] = [
         "",
       ].join("\n"),
     },
-    // The pattern declares a local the scope model does not see, and a local hides both members of its name.
+    // The case binding hides the property and method of the same name.
     use: { file: "gen.swift", line: 9, token: "arguments", occurrence: 2 },
-    expected: "not_found",
+    expected: { file: "gen.swift", line: 8, token: "arguments" },
     decoy: { file: "gen.swift", line: 3, token: "arguments" },
     decoyKind: "callable",
-    decoyAmbiguous: true,
   },
   {
     id: "swift/extension-inherited-member",

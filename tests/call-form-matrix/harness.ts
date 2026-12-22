@@ -116,6 +116,11 @@ function addressSite(address: TokenAddress): { file: string; line: number; token
   };
 }
 
+function agreementEdge(edge: MatrixCell["edge"]): ConsumerAgreementEdge | undefined {
+  if (!edge) return undefined;
+  return { label: edge.label, from: { file: edge.fromFile, name: edge.fromName }, atUse: edge.atUse };
+}
+
 /**
  * The primary cross-consumer check: goto/references/graph edge agree on the expected answer (or
  * `not_found`), and the same-named decoy is excluded. Delegates to
@@ -148,6 +153,7 @@ export async function runCellCore(cell: MatrixCell): Promise<void> {
 
   const fixture = await buildConsumerAgreementFixture(fixturePrefix(cell, "cell"), cell.files);
   try {
+    const edge = agreementEdge(cell.edge);
     const site = { ...addressSite(cell.use), partialCoverageReason: cell.partialCoverageReason };
     if (cell.expected === "not_found") {
       const unresolved: ConsumerAgreementSite = {
@@ -155,21 +161,13 @@ export async function runCellCore(cell: MatrixCell): Promise<void> {
         expected: "not_found",
         sameNameDeclaration: cell.decoy,
         ...(cell.decoyAmbiguous ? {} : { provablyNotAReference: true }),
-        ...(cell.edge
-          ? {
-              edges: [
-                { label: cell.edge.label, from: { file: cell.edge.fromFile, name: cell.edge.fromName }, absent: true },
-              ],
-            }
-          : {}),
+        ...(edge ? { edges: [{ ...edge, absent: true }] } : {}),
       };
       await assertConsumerAgreement(fixture, unresolved);
       return;
     }
     const edges: ConsumerAgreementEdge[] = [];
-    if (cell.edge) {
-      edges.push({ label: cell.edge.label, from: { file: cell.edge.fromFile, name: cell.edge.fromName } });
-    }
+    if (edge) edges.push(edge);
     for (const extra of cell.extraEdges ?? []) {
       const from = extra.fromKind
         ? { file: extra.fromFile, name: extra.fromName, kind: extra.fromKind }
@@ -199,9 +197,7 @@ export async function runCellCore(cell: MatrixCell): Promise<void> {
       ...site,
       mustNotMatch: cell.decoy,
       ...(cell.decoyAmbiguous ? {} : { provablyNotAReference: true }),
-      ...(cell.edge
-        ? { absentEdge: { label: cell.edge.label, from: { file: cell.edge.fromFile, name: cell.edge.fromName } } }
-        : {}),
+      ...(edge ? { absentEdge: edge } : {}),
     };
     await assertConsumerAgreement(fixture, decoyExcluded);
   } finally {
@@ -691,13 +687,12 @@ export async function runMovedVariant(cell: MatrixCell, moved: MovedVariant): Pr
   );
   const fixture = await buildConsumerAgreementFixture(fixturePrefix(cell, "moved"), moved.files);
   try {
+    const edge = agreementEdge(cell.edge);
     const site: ConsumerAgreementSite = {
       ...addressSite(cell.use),
       expected: { file: moved.expected.file, line: moved.expected.line },
       requireCompleteCoverage: true,
-      ...(cell.edge
-        ? { edges: [{ label: cell.edge.label, from: { file: cell.edge.fromFile, name: cell.edge.fromName } }] }
-        : {}),
+      ...(edge ? { edges: [edge] } : {}),
     };
     await assertConsumerAgreement(fixture, site);
     const decoy = moved.decoy ?? cell.decoy;
@@ -712,9 +707,7 @@ export async function runMovedVariant(cell: MatrixCell, moved: MovedVariant): Pr
       ...addressSite(cell.use),
       mustNotMatch: decoy,
       ...(cell.decoyAmbiguous ? {} : { provablyNotAReference: true }),
-      ...(cell.edge
-        ? { absentEdge: { label: cell.edge.label, from: { file: cell.edge.fromFile, name: cell.edge.fromName } } }
-        : {}),
+      ...(edge ? { absentEdge: edge } : {}),
     });
   } finally {
     await disposeConsumerAgreementFixture(fixture);
