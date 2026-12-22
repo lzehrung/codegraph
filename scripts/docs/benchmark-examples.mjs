@@ -2,7 +2,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { pathToFileURL } from "node:url";
 import { excerpt, keepBlocks, keepLines, renderJson, splitLines } from "./doc-examples-format.mjs";
-import { copyCommittedFixture, copyCommittedTree, spawnExampleNode } from "./doc-examples-runtime.mjs";
+import { copyCommittedFixture, spawnExampleNode } from "./doc-examples-runtime.mjs";
 
 const importScript = (root, relative) => import(pathToFileURL(path.join(root, relative)).href);
 
@@ -157,12 +157,16 @@ async function pairedSample({ tour, root, scratch }) {
   return samples;
 }
 
-/** The census of ERROR and MISSING nodes for one language of the committed edge corpus, as step 1 of a new language. */
-async function censusSample({ root, scratch, language }) {
-  const corpus = path.join(scratch, "census", "tests", "edge-corpus", language);
-  copyCommittedTree(root, scratch, `tests/edge-corpus/${language}`, corpus);
+/** The census of ERROR and MISSING nodes for two fixed Rust files, so a corpus addition does not change the page. */
+async function censusSample({ root, scratch }) {
+  // Its own directory: other examples copy corpus files into the shared scratch directory.
+  const directory = path.join(scratch, "census");
+  fs.mkdirSync(directory, { recursive: true });
+  for (const file of ["calc.rs", "field_error.rs"]) {
+    copyCommittedFixture(root, directory, `tests/edge-corpus/rust/crate/src/${file}`);
+  }
   const script = path.join(root, "scripts", "edge-corpus-census.mjs");
-  const { status, stdout } = await spawnExampleNode([script, "--root", path.join(scratch, "census")], scratch);
+  const { status, stdout } = await spawnExampleNode([script, "--root", directory], scratch);
   if (status !== 0) throw new Error("The edge corpus census failed.");
   return stdout;
 }
@@ -177,7 +181,7 @@ export function benchmarkExamples({ tour, root, scratch }) {
   const accuracy = tour.pooled(() => accuracySample(context));
   const ledger = tour.pooled(() => ledgerSample(context));
   const paired = tour.pooled(() => pairedSample(context));
-  const census = tour.pooled(() => censusSample({ root, scratch, language: "rust" }));
+  const census = tour.pooled(() => censusSample({ root, scratch }));
   const page = (name) => `docs/benchmarks/${name}.md`;
   return [
     {

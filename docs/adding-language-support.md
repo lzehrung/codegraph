@@ -7,14 +7,14 @@ Follow this checklist in order when adding or changing a supported language. For
 ## 1. Define scope and grammar census
 
 - Choose full source-language support or graph-only support.
-- Check how the Tree-sitter grammar parses target syntax forms (ERROR and MISSING census) before writing rules. Run `npm run census:edge-corpus` for existing edge corpora. It prints a row per language and lists each node that the grammar could not parse. This excerpt shows Rust, which has one file with a deliberate syntax error:
+- Check how the Tree-sitter grammar parses target syntax forms (ERROR and MISSING census) before writing rules. Run `npm run census:edge-corpus` for existing edge corpora. It prints a row per language and lists each node that the grammar could not parse. This excerpt runs on two Rust files, one with a deliberate syntax error:
 
 <!-- example:language-census:start -->
 
 ```console
 $ npm run census:edge-corpus
 Language       Files  Files w/ ERROR/MISSING  Nodes
-rust             21                      1     3
+rust              2                      1     3
   ERROR tests/edge-corpus/rust/crate/src/field_error.rs:3 ...
 ...
 ```
