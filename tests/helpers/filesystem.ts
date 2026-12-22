@@ -1,5 +1,5 @@
 import { execFile } from "node:child_process";
-import { constants as fsConstants } from "node:fs";
+import fs, { constants as fsConstants } from "node:fs";
 import fsp, { type FileHandle } from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
@@ -7,8 +7,40 @@ import { promisify } from "node:util";
 
 const execFileAsync = promisify(execFile);
 
-export async function mkTmpDir(prefix: string): Promise<string> {
-  return await fsp.mkdtemp(path.join(os.tmpdir(), prefix));
+const temporaryDirectories = new Set<string>();
+
+/**
+ * Creates a temporary directory that is deleted when the test file ends, so a test needs no cleanup code. Every test
+ * that needs a temporary directory uses this function or `mkTmpDirSync`. `parent` defaults to the directory of the
+ * current Vitest run (see `tests/setup/temp-root.ts`).
+ */
+export async function mkTmpDir(prefix: string, parent = os.tmpdir()): Promise<string> {
+  const directory = await fsp.mkdtemp(path.join(parent, prefix));
+  temporaryDirectories.add(directory);
+  return directory;
+}
+
+/** The synchronous form of `mkTmpDir`. */
+export function mkTmpDirSync(prefix: string, parent = os.tmpdir()): string {
+  const directory = fs.mkdtempSync(path.join(parent, prefix));
+  temporaryDirectories.add(directory);
+  return directory;
+}
+
+/**
+ * Deletes the directories of this test file. `tests/setup/temp-dirs.ts` calls it after each file. It is synchronous
+ * so that fake timers cannot stop the retries. A directory that another process still holds open stays until the
+ * run directory is deleted.
+ */
+export function removeTmpDirs(): void {
+  for (const directory of temporaryDirectories) {
+    try {
+      fs.rmSync(directory, { recursive: true, force: true, maxRetries: 3, retryDelay: 100 });
+    } catch {
+      // The end of the run deletes it.
+    }
+  }
+  temporaryDirectories.clear();
 }
 
 /**
