@@ -16,8 +16,10 @@ import { workflowExamples } from "./workflow-examples.mjs";
 
 const root = fileURLToPath(new URL("../../", import.meta.url));
 const scratch = process.cwd();
-const tour = createTour({ root, scratch });
+const tour = createTour({ root, scratch, concurrency: 8 });
 // Build every group before running any example, so the sample-project commands start while the first one is read.
+// The groups with long chains of commands come first, so that they take their pool slots before the short ones.
+const slow = [...cachingExamples({ tour }), ...benchmarkExamples({ tour, root, scratch })];
 const entries = [
   ...reviewExamples({ root, scratch }),
   ...cliExamples({ tour }),
@@ -27,9 +29,8 @@ const entries = [
   ...chunkingExamples({ tour }),
   ...libraryExamples({ tour }),
   ...howItWorksExamples({ tour }),
-  ...cachingExamples({ tour }),
   ...installExamples({ tour }),
-  ...benchmarkExamples({ tour, root, scratch }),
+  ...slow,
 ];
 const examples = [];
 for (const { id, page, language, run } of entries) {
