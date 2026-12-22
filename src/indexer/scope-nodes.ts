@@ -755,6 +755,8 @@ const STYLE_SCOPE_NODES: ScopeNodeRow = {
   childSkipNameTypes: new Set(["identifier"]),
 };
 
+const ZIG_MEMBER_CONTAINERS = new Set(["struct_declaration", "enum_declaration", "union_declaration"]);
+
 export const SCOPE_NODE_ROWS: Record<string, ScopeNodeRow> = {
   js: ECMASCRIPT_SCOPE_NODES,
   ts: TYPESCRIPT_SCOPE_NODES,
@@ -1197,7 +1199,17 @@ export const SCOPE_NODE_ROWS: Record<string, ScopeNodeRow> = {
     // Zig has no implicit member scope: inside a container, a sibling member is reachable only
     // through `Self.`, `@This()`, or an instance, so a member function's name must not land in the
     // file scope.
-    memberContainerTypes: new Set(["struct_declaration", "enum_declaration", "union_declaration"]),
+    memberContainerTypes: ZIG_MEMBER_CONTAINERS,
+    memberSelectorFields: { field_expression: "member" },
+    memberSelectorReceiverFields: { field_expression: "object" },
+    // A file is a container too. Only declarations in a lexical block are definitely not members.
+    memberSelectorRejectsBinding({ node }) {
+      for (let parent = node?.parent; parent; parent = parent.parent) {
+        if (parent.type === "block") return true;
+        if (ZIG_MEMBER_CONTAINERS.has(parent.type) || parent.type === "opaque_declaration") return false;
+      }
+      return false;
+    },
 
     childSkipNameTypes: new Set(["identifier", "parameters"]),
     wholeScopeKinds: WHOLE_FILE_SCOPE,

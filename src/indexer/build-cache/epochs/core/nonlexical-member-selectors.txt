@@ -1,0 +1,1 @@
+Do not bind Zig member selector uses to function-local declarations.
