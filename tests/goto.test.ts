@@ -97,6 +97,7 @@ import {
   GO_CROSS_PACKAGE_PROMOTION_SOURCES,
   expectGoCrossPackagePromotionGoto,
 } from "./helpers/go-cross-package-promotion-fixture.js";
+import { GO_RECEIVER_OWNER_SOURCES, expectGoReceiverOwnerGoto } from "./helpers/go-receiver-owner-fixture.js";
 import { cFamilyHeaders, elaboratedTagFixture } from "./helpers/c-family-elaborated-tags.js";
 import {
   CSHARP_BATCH5_SOURCES,
@@ -2217,6 +2218,12 @@ describe("Go to Definition", () => {
   });
 
   describe("Go", () => {
+    it("requires a proven Go receiver type even when a local is named like a package type", async () => {
+      await withBatch3Fixture("cg-go-receiver-goto-", GO_RECEIVER_OWNER_SOURCES, (fixture) =>
+        eachIndexMode(fixture, (index) => expectGoReceiverOwnerGoto(fixture, index)),
+      );
+    });
+
     it("navigates Go interface method calls and declarations to the proven owner only", async () => {
       await withBatch3Fixture("cg-go-interface-goto-", GO_INTERFACE_METHOD_SOURCES, (fixture) =>
         eachIndexMode(fixture, (index) => expectGoInterfaceMethodGoto(fixture, index)),

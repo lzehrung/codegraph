@@ -1,0 +1,1 @@
+Go receiver member lookup no longer treats a value binding as a same-named package type.

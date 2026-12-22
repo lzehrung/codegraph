@@ -64,6 +64,8 @@ See the generated [fixture test matrix](./benchmarks/fixture-snapshot.md) for pe
 
 - Go, TypeScript, and TSX: `goToDefinition`, `findReferences`, and `buildSymbolGraphDetailed` can use a callee's written return type to find a member call on a local. The callee must resolve at its call site. The return type must name one type in the callee's own scope, and an interface only supplies members declared by that interface or its bases.
 - Go uses the matching position of a written result list when the assignment has the same number of slots. This includes `:=` and `var` declarations, and `=` when the written result agrees with the local's written type or comes from the same proven call and slot. A different source does not prove a new type.
+- Go does not chain written result types across calls. In `c := newClient(); cli, err := c.initialize(); cli.terminate()`, the second result does not prove a receiver when `c.initialize` itself needs `newClient`'s written result to resolve. An explicitly typed `c` can prove that call.
+- Go does not follow ordinary named struct fields as receivers of these calls, such as `cmd.app.connect()`. A later selector that needs the written result of such a call remains unresolved.
 - When Go groups two build-tagged callees, both written results must name the same type or two variants of a proven type pair. Different results leave the receiver unresolved and its references partial.
 - TypeScript and TSX use a return annotation on a function, a method, or an arrow bound directly to a `const`. Inferred results, generic results and type parameters, unions and intersections, indirect function values, and calls on unproven receivers do not prove a type. A call used directly as a receiver, such as `New().Use()`, is not covered.
 - Java, C#, Kotlin, Rust, Swift, and C++ do not yet use a callee's written result type to prove these receivers.
@@ -377,9 +379,13 @@ See the generated [fixture test matrix](./benchmarks/fixture-snapshot.md) for pe
 
 ## Go
 
-- Blank range identifiers and type names such as `int` are not indexed.
+- The blank identifier `_` and type names such as `int` are not indexed. A `_` that declares a variable, constant, type, function, field, parameter, result, or range variable, or that is an assignment target, binds nothing: `goToDefinition` returns `not_found`, and `findReferences` and `previewRename` have no target for it. The detailed graph has no node or edge for `_`, and a call inside `func _() {}` has no caller edge because that function never runs.
 - Cross-package access resolves only exported (capitalized) names, via `pkg.Name` or an imported-type receiver (`v := pkg.T{}; v.Method()`).
-- A receiver from `GoBox{}`, `&GoBox{}`, or `var b GoBox` resolves; interface-typed and factory-assigned receivers emit no edge.
+- Receivers from `GoBox{}`, `&GoBox{}`, or `var b GoBox` can resolve through their named type. Interface receivers and factory results resolve when their written type is proven.
+- A Go local or parameter with an unproven type does not acquire members from a package type with the same name. `goToDefinition` returns `not_found` and `findReferences` of the possible methods stays `partial`; a declared or constructed receiver or a proven written result type still supplies its own members.
+- A selector such as `file.diagnostics` never names a same-named lexical variable. An anonymous field can resolve when the receiver proves its exact struct body. If the member is unproven, `goToDefinition` returns `not_found`, possible field references stay `partial`, and their renames are unsafe.
+- Go map lookups and range bindings such as `for _, cli := range []*cli{}` do not by themselves prove a receiver's type. Reassigning an inferred receiver with `append` also leaves its type unproven. A local that spells its own type in `cli := cli{}` or `var cli cli` remains unresolved as a receiver.
+- Go does not prove the receiver of a pointer method expression such as `(*T).M`. The same syntax can dereference a value named `T`; the selector stays unresolved and possible method references are partial.
 - A local or parameter named like the package of its own type (`var bytes bytes.Buffer`, `func(bug bug.Bug)`) still binds that qualifier, so the qualifier, the type, and member uses through the local stay `not_found`; references that such a use may name are partial.
 
 ## Java

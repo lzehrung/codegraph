@@ -14,10 +14,12 @@ import { rustTokenTreeNameFollowsSeparator } from "../../util/member-access.js";
 import { fileIdentityKey } from "../../util/paths.js";
 import { okGoToResult } from "../navigation-provenance.js";
 import { resolveImported } from "../navigation-resolve.js";
-import { rustGenericReturnTypeParameter, scopeNodesFor } from "../scope-nodes.js";
+import { isNonLexicalValueUse, rustGenericReturnTypeParameter, scopeNodesFor } from "../scope-nodes.js";
 import {
+  GO_BLANK_IDENTIFIER_REASON,
   goAnonymousFieldUnprovenAtKey,
   goAnonymousStructFieldOwner,
+  goBlankIdentifier,
   goPotentialLiteralFieldType,
   goQualifierSyntax,
   goSelectorQualifier,
@@ -140,6 +142,8 @@ const rustLookupPolicy: NameLookupPolicy = {
 const goLookupPolicy: NameLookupPolicy = {
   namedImports: namedImportStageFor("go"),
   beforeLexical({ index, file, node, parsed, scopeIndex }, lookupName) {
+    // The blank identifier binds nothing, so it is neither a declaration to open nor a use of a same-spelled name.
+    if (goBlankIdentifier(node)) return { status: "not_found", reason: GO_BLANK_IDENTIFIER_REASON };
     // These names declare themselves, not a same-named local or package member.
     if (parsed.sup.isDeclarationSpelling?.(node)) {
       if (goAnonymousStructFieldOwner(node)) {
@@ -158,14 +162,18 @@ const goLookupPolicy: NameLookupPolicy = {
     }
     if (isGoFunctionTypeParameterName(node)) return null;
     const qualifier = goSelectorQualifier(node);
-    if (!qualifier) return undefined;
-    const binding = findClosestScopeBinding(scopeIndex, sliceText(qualifier, parsed.source), qualifier, parsed.sup);
-    const namespace = binding?.import;
-    if (namespace?.kind === "namespace") {
-      const reason = typeof namespace.resolved === "string" ? UNPLACED_NAME_REASON : EXTERNAL_PACKAGE_SELECTOR_REASON;
-      return { status: "not_found", reason };
+    if (qualifier) {
+      const binding = findClosestScopeBinding(scopeIndex, sliceText(qualifier, parsed.source), qualifier, parsed.sup);
+      const namespace = binding?.import;
+      if (namespace?.kind === "namespace") {
+        const reason = typeof namespace.resolved === "string" ? UNPLACED_NAME_REASON : EXTERNAL_PACKAGE_SELECTOR_REASON;
+        return { status: "not_found", reason };
+      }
+      if (node.type === "type_identifier") return { status: "not_found", reason: UNPLACED_NAME_REASON };
     }
-    if (node.type === "type_identifier") return { status: "not_found", reason: UNPLACED_NAME_REASON };
+    if (node.type === "field_identifier" && isNonLexicalValueUse(scopeNodesFor(parsed.sup.id), node)) {
+      return { status: "not_found", reason: NON_LEXICAL_SELECTOR_REASON };
+    }
   },
   ignoresBinding: (_use, binding) => binding.callable?.kind === "instance-method",
   fromClosestBinding({ use, closestBinding }) {

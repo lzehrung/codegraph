@@ -32,14 +32,14 @@ goto .regressions/unicodepkg.go:1:9 "unicodepkg" -> not_found "No matching local
 goto .regressions/unicodepkg.go:3:14 "int" -> not_found "No matching local or imported definition"
 goto .regressions/unicodepkg.go:3:6 "Cr\u{e9}er" -> ok .regressions/unicodepkg.go:3:6-3:11 function "Cr\u{e9}er" prov={"backend":"native","confidence":"high","resolution":"exact"}
 goto aliased-imports.go:10:17 "HelperFromHelpers" -> ok helpers.go:3:6-3:23 function "HelperFromHelpers" via={"exportedName":"HelperFromHelpers"} prov={"backend":"native","confidence":"medium","resolution":"member-access"}
-goto aliased-imports.go:10:3 "_" -> not_found "No matching local or imported definition"
+goto aliased-imports.go:10:3 "_" -> not_found "The Go blank identifier declares and names nothing"
 goto aliased-imports.go:10:7 "helperpkg" -> not_found "No matching local or imported definition"
 goto aliased-imports.go:1:9 "main" -> ok main.go:8:6-8:10 function "main" via={"exportedName":"main"} prov={"backend":"native","confidence":"high","resolution":"exact"}
 goto aliased-imports.go:4:3 "helperpkg" -> not_found "No matching local or imported definition"
 goto aliased-imports.go:5:3 "utilpkg" -> not_found "No matching local or imported definition"
 goto aliased-imports.go:8:6 "aliasExample" -> ok aliased-imports.go:8:6-8:18 function "aliasExample" prov={"backend":"native","confidence":"high","resolution":"exact"}
 goto aliased-imports.go:9:15 "HelperFunction" -> ok utils.go:5:6-5:20 function "HelperFunction" via={"exportedName":"HelperFunction"} prov={"backend":"native","confidence":"medium","resolution":"member-access"}
-goto aliased-imports.go:9:3 "_" -> not_found "No matching local or imported definition"
+goto aliased-imports.go:9:3 "_" -> not_found "The Go blank identifier declares and names nothing"
 goto aliased-imports.go:9:7 "utilpkg" -> not_found "No matching local or imported definition"
 goto aliased-types.go:10:10 "SetValue" -> ok utils.go:21:24-21:32 function "SetValue" via={"exportedName":"SetValue"} prov={"backend":"native","confidence":"medium","resolution":"member-access"}
 goto aliased-types.go:10:3 "direct" -> ok aliased-types.go:9:7-9:13 variable "direct" prov={"backend":"native","confidence":"high","resolution":"exact"}
@@ -47,7 +47,7 @@ goto aliased-types.go:11:11 "direct" -> ok aliased-types.go:9:7-9:13 variable "d
 goto aliased-types.go:11:18 "GetValue" -> ok utils.go:17:24-17:32 function "GetValue" via={"exportedName":"GetValue"} prov={"backend":"native","confidence":"medium","resolution":"member-access"}
 goto aliased-types.go:11:3 "println" -> not_found "No matching local or imported definition"
 goto aliased-types.go:12:17 "HelperFromHelpers" -> ok helpers.go:3:6-3:23 function "HelperFromHelpers" via={"exportedName":"HelperFromHelpers"} prov={"backend":"native","confidence":"medium","resolution":"member-access"}
-goto aliased-types.go:12:3 "_" -> not_found "No matching local or imported definition"
+goto aliased-types.go:12:3 "_" -> not_found "The Go blank identifier declares and names nothing"
 goto aliased-types.go:12:7 "helperpkg" -> not_found "No matching local or imported definition"
 goto aliased-types.go:1:9 "main" -> ok main.go:8:6-8:10 function "main" via={"exportedName":"main"} prov={"backend":"native","confidence":"high","resolution":"exact"}
 goto aliased-types.go:4:3 "helperpkg" -> not_found "No matching local or imported definition"
@@ -102,10 +102,10 @@ goto embedding.go:21:37 "EmbeddedInner" -> ok embedding.go:3:6-3:19 type "Embedd
 goto embedding.go:21:51 "Name" -> ok embedding.go:4:2-4:6 variable "Name" prov={"backend":"native","confidence":"high","resolution":"member-access"}
 goto embedding.go:21:63 "Extra" -> ok embedding.go:13:2-13:7 variable "Extra" prov={"backend":"native","confidence":"high","resolution":"member-access"}
 goto embedding.go:21:7 "EmbeddingOuter" -> ok embedding.go:11:6-11:20 type "EmbeddingOuter" prov={"backend":"native","confidence":"high","resolution":"exact"}
-goto embedding.go:22:2 "_" -> not_found "No matching local or imported definition"
+goto embedding.go:22:2 "_" -> not_found "The Go blank identifier declares and names nothing"
 goto embedding.go:22:6 "o" -> ok embedding.go:21:2-21:3 variable "o" prov={"backend":"native","confidence":"high","resolution":"exact"}
-goto embedding.go:22:8 "Name" -> ok embedding.go:4:2-4:6 variable "Name" prov={"backend":"native","confidence":"high","resolution":"exact"}
-goto embedding.go:23:2 "_" -> not_found "No matching local or imported definition"
+goto embedding.go:22:8 "Name" -> ok embedding.go:4:2-4:6 variable "Name" via={"exportedName":"Name"} prov={"backend":"native","confidence":"medium","resolution":"member-access"}
+goto embedding.go:23:2 "_" -> not_found "The Go blank identifier declares and names nothing"
 goto embedding.go:23:6 "o" -> ok embedding.go:21:2-21:3 variable "o" prov={"backend":"native","confidence":"high","resolution":"exact"}
 goto embedding.go:23:8 "GetName" -> ok embedding.go:7:24-7:31 function "GetName" via={"exportedName":"GetName"} prov={"backend":"native","confidence":"medium","resolution":"member-access"}
 goto embedding.go:24:11 "ValueReceiverMethod" -> ok embedding.go:16:25-16:44 function "ValueReceiverMethod" via={"exportedName":"ValueReceiverMethod"} prov={"backend":"native","confidence":"medium","resolution":"member-access"}
@@ -179,7 +179,7 @@ goto range-variables.go:6:12 "i" -> ok range-variables.go:5:6-5:7 variable "i" p
 goto range-variables.go:6:16 "v" -> ok range-variables.go:5:9-5:10 variable "v" prov={"backend":"native","confidence":"high","resolution":"exact"}
 goto range-variables.go:6:3 "total" -> ok range-variables.go:4:2-4:7 variable "total" prov={"backend":"native","confidence":"high","resolution":"exact"}
 goto range-variables.go:8:20 "xs" -> ok range-variables.go:3:18-3:20 variable "xs" prov={"backend":"native","confidence":"high","resolution":"exact"}
-goto range-variables.go:8:6 "_" -> not_found "No matching local or imported definition"
+goto range-variables.go:8:6 "_" -> not_found "The Go blank identifier declares and names nothing"
 goto range-variables.go:8:9 "v" -> ok range-variables.go:8:9-8:10 variable "v" prov={"backend":"native","confidence":"high","resolution":"exact"}
 goto range-variables.go:9:12 "v" -> ok range-variables.go:8:9-8:10 variable "v" prov={"backend":"native","confidence":"high","resolution":"exact"}
 goto range-variables.go:9:3 "total" -> ok range-variables.go:4:2-4:7 variable "total" prov={"backend":"native","confidence":"high","resolution":"exact"}
@@ -268,7 +268,7 @@ ref embedding.go:3:6-3:19 type "EmbeddedInner" -> embedding.go:21:37-21:50 order
 ref embedding.go:3:6-3:19 type "EmbeddedInner" -> embedding.go:3:6-3:19 order=0
 ref embedding.go:3:6-3:19 type "EmbeddedInner" -> embedding.go:7:9-7:22 order=1 prov={"backend":"native","confidence":"high","resolution":"exact"}
 ref embedding.go:4:2-4:6 variable "Name" -> embedding.go:21:51-21:55 order=2 prov={"backend":"native","confidence":"high","resolution":"member-access"}
-ref embedding.go:4:2-4:6 variable "Name" -> embedding.go:22:8-22:12 order=3 prov={"backend":"native","confidence":"high","resolution":"exact"}
+ref embedding.go:4:2-4:6 variable "Name" -> embedding.go:22:8-22:12 order=3 prov={"backend":"native","confidence":"medium","resolution":"member-access"}
 ref embedding.go:4:2-4:6 variable "Name" -> embedding.go:4:2-4:6 order=0
 ref embedding.go:4:2-4:6 variable "Name" -> embedding.go:8:11-8:15 order=1 prov={"backend":"native","confidence":"medium","resolution":"member-access"}
 ref embedding.go:7:24-7:31 function "GetName" -> embedding.go:23:8-23:15 order=1 prov={"backend":"native","confidence":"medium","resolution":"member-access"}

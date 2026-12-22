@@ -53,6 +53,7 @@ export const GO_INTERFACE_METHOD_SOURCES = {
     "  _ = w.Run",
     "  _, _, _ = f, g, h",
     "}",
+    "func shadowed(Widget *Other) { _ = (*Widget).Run }",
     "",
   ].join("\n"),
   [USE]: [
@@ -126,7 +127,7 @@ const at = (file: string, line: number, token = "Run", nth?: number): Place => (
 });
 const widget = at(DECL, 3);
 const runner = at(DECL, 7);
-const widgetReads = [at(DECL, 18), at(DECL, 19)];
+const widgetReads = [at(DECL, 19)];
 const runnerReads = [at(DECL, 16), at(DECL, 17)];
 type Call = { use: Place; caller: Place };
 function call(file: string, line: number, caller: string, callerLine = line): Call {
@@ -140,6 +141,7 @@ const cases = [
     owner: at(DECL, 2, "Widget"),
     calls: [call(USE, 4, "UseStruct"), call(FOREIGN, 6, "UseWidget")],
     reads: widgetReads,
+    partial: true,
   },
   {
     declaration: at(DECL, 5),
@@ -214,6 +216,9 @@ export async function expectGoInterfaceMethodGoto(fixture: Batch3Fixture, index:
     for (const { use } of calls) await expectGoto(fixture, index, use, declaration);
     if (reads) for (const read of reads) await expectGoto(fixture, index, read, declaration);
   }
+  // A parenthesized dereference may be a pointer method expression or a value with a different type.
+  await expectGoto(fixture, index, at(DECL, 18), "not_found");
+  await expectGoto(fixture, index, at(DECL, 22), "not_found");
   await expectGoto(fixture, index, at(USE, 6), at(USE, 2));
   await expectGoto(fixture, index, at(USE, 7, "Run", 2), at(USE, 7));
   await expectGoto(fixture, index, at(USE, 13, "Run", 2), at(USE, 13));

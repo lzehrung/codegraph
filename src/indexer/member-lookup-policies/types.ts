@@ -317,6 +317,15 @@ export type AccessTraversalRules = Readonly<{
   unitPeerNames?: true;
   /** A selector that names an embedded field (`outer.Inner`) resolves to the embedded type. */
   embeddedFieldTypes?: true;
+  /** A proven anonymous receiver body can declare a member without an indexed type owner. */
+  anonymousBodyMember?(
+    type: SyntaxNodeLike,
+    receiver: SyntaxNodeLike,
+    member: string,
+    file: FileId,
+    support: LanguageSupport,
+    scopeIndex: () => ScopeIndex,
+  ): SymbolDef | undefined;
   /** A member of a named type resolves on the type, then among the type file's functions that its name reaches. */
   typeFileMembers?: true;
   /** Node types of a scoped name (`a.b.C`) whose scope and name fields read as a receiver chain. */

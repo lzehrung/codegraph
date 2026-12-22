@@ -2310,6 +2310,11 @@ export async function resolveMemberAccessDefinition(
 
   if (obj && prop && node.id === prop.id && supportsReceiverMemberNavigation(sup.id)) {
     const member = invokedMemberName(sup, prop, source);
+    const anonymousBodyMember = traversal?.anonymousBodyMember;
+    if (anonymousBodyMember && receiverProof?.kind === "named-type" && receiverProof.proof !== "static-type") {
+      const field = anonymousBodyMember(receiverProof.typeNode, obj, member, mod.file, sup, ensureScopeIndex);
+      if (field) return okGoToResult(index, field, { resolution: "member-access", confidence: "high" });
+    }
     if (classAttributeMembers) {
       const memberDef = await resolvePythonReceiverMember(
         index,

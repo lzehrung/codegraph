@@ -22,6 +22,7 @@ import {
   goInterfaceRenameLinkageUnproven,
   goUnreadableReceiverPackage,
   goUnprovenPackageTypeCounterpart,
+  selectGoAnonymousBodyMember,
   selectGoReceiverMember,
 } from "./go-owner.js";
 import { goDeclaresStructField, goUnprovenReferenceCandidate } from "../scope-binding-policies/go-binding.js";
@@ -82,7 +83,7 @@ export const MEMBER_LOOKUP_POLICIES: Readonly<Record<string, MemberLookupPolicy>
     receiverResolution: {
       syntax: goReceiverSyntax,
       construction: { namedPeerTypes: true },
-      access: { embeddedFieldTypes: true },
+      access: { embeddedFieldTypes: true, anonymousBodyMember: selectGoAnonymousBodyMember },
     },
     ownerResolution: {
       receiverMembers: selectGoReceiverMember,

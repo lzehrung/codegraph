@@ -43,6 +43,7 @@ import {
   GO_INTERFACE_METHOD_SOURCES,
   expectGoInterfaceMethodReferences,
 } from "./helpers/go-interface-method-fixture.js";
+import { GO_RECEIVER_OWNER_SOURCES, expectGoReceiverOwnerReferences } from "./helpers/go-receiver-owner-fixture.js";
 import { GO_PROMOTED_METHOD, GO_PROMOTION_UNREADABLE_SOURCES } from "./helpers/go-promotion-readability-fixture.js";
 import {
   expectKeywordArgumentReferences,
@@ -4180,6 +4181,12 @@ describe("Find References", () => {
   });
 
   describe("Go", () => {
+    it("excludes unproven Go receivers from same-named method references", async () => {
+      await withBatch3Fixture("cg-go-receiver-refs-", GO_RECEIVER_OWNER_SOURCES, (fixture) =>
+        eachIndexMode(fixture, (index) => expectGoReceiverOwnerReferences(fixture, index)),
+      );
+    });
+
     it("leaves Go promoted references partial beside an unreadable peer", async () => {
       await withBatch3Fixture("cg-go-promotion-refs-", GO_PROMOTION_UNREADABLE_SOURCES, (fixture) =>
         eachIndexMode(fixture, (index) =>
@@ -4246,6 +4253,38 @@ describe("Find References", () => {
           closeDiskCacheDatabase(fixture.root, options);
         }
       });
+    });
+
+    it("selects only the field from the proven anonymous Go receiver body", async () => {
+      const file = "fields.go";
+      const sources = {
+        [file]: [
+          "package model",
+          "var Anon = struct{ Pos int }{Pos: 3}",
+          "func UseAnon() int {",
+          "    Pos := 1",
+          "    return Anon.Pos + Pos",
+          "}",
+          "func UseRange(values []struct{ Pos string }) string {",
+          "    for _, Anon := range values { return Anon.Pos }",
+          '    return ""',
+          "}",
+          "",
+        ].join("\n"),
+      };
+      await withBatch3Fixture("cg-go-anon-field-owner-", sources, (fixture) =>
+        eachIndexMode(fixture, async (index) => {
+          const field = { file, line: 2, token: "Pos" };
+          const decoy = { file, line: 4, token: "Pos" };
+          const selector = { file, line: 5, token: "Pos" };
+          const lexicalUse = { ...selector, nth: 2 };
+          await expectGoto(fixture, index, selector, field);
+          await expectGoto(fixture, index, lexicalUse, decoy);
+          await expectGoto(fixture, index, { file, line: 8, token: "Pos" }, "not_found");
+          await expectReferences(fixture, index, decoy, [decoy, lexicalUse], "complete");
+          await expectReferences(fixture, index, field, [field, { ...field, nth: 2 }, selector], "partial");
+        }),
+      );
     });
 
     it("keeps Go literal field and complementary type references complete without claiming decoys", async () => {

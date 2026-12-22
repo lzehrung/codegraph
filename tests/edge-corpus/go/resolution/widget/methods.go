@@ -31,8 +31,8 @@ func useInsidePackage() int {
 	outer := Outer{Inner: Inner{Name: "p"}}
 	total := ptr.Pointer()
 	total += value.Pointer()      // @ref Pointer @goto Pointer
-	total += len(outer.Name)       // @ref Name @known-gap embedded_promoted_field observed=none
-	total += len(outer.Name)       // @goto Name @known-gap embedded_promoted_field_goto observed=not_found
+	total += len(outer.Name)       // @ref Name
+	total += len(outer.Name)       // @goto Name
 	total += len(outer.GetName())  // @ref GetName @goto GetName
 	total += value.whisper()       // @ref whisper @goto whisper
 	return total + len(value.Run())

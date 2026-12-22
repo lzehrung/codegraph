@@ -49,6 +49,7 @@ import {
   expectGoInterfaceMethodReferences,
   expectGoInterfaceMethodRenameAndGraph,
 } from "./helpers/go-interface-method-fixture.js";
+import { expectGoReceiverOwnerCacheTransitions } from "./helpers/go-receiver-owner-fixture.js";
 import { expectGoPromotionReadabilityTransitions } from "./helpers/go-promotion-readability-fixture.js";
 import { cFamilyHeaders, elaboratedTagFixture } from "./helpers/c-family-elaborated-tags.js";
 import {
@@ -1161,6 +1162,13 @@ async function createCppCallableRedeclarationCase(): Promise<SemanticExpectation
 }
 
 nativeDescribe("native semantic coverage", () => {
+  it.each(["memory", "disk"] as const)(
+    "requires proven Go method owners across native %s cache edits",
+    async (cache) => {
+      await expectGoReceiverOwnerCacheTransitions(cache);
+    },
+  );
+
   it("keeps native Go interface declarations, calls, references, and rename separate", async () => {
     await withBatch3Fixture("cg-native-go-interface-method-", GO_INTERFACE_METHOD_SOURCES, (fixture) =>
       eachIndexMode(fixture, async (index) => {
