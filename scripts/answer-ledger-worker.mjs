@@ -18,6 +18,10 @@ function workerProcess(settings, timeoutMs) {
     child.once("exit", (code, signal) => resolve({ code, signal }));
     child.once("error", (error) => resolve({ error }));
   });
+  async function stop() {
+    child.kill("SIGKILL");
+    await exited;
+  }
   async function request(message) {
     let timer;
     let onMessage;
@@ -39,18 +43,19 @@ function workerProcess(settings, timeoutMs) {
     try {
       const result = await Promise.race(pending);
       if (result.timeout) {
-        child.kill("SIGKILL");
-        await exited;
-        return { answer: { status: "timeout", timeoutMs } };
+        await stop();
+        return { answer: { status: "timeout", timeoutMs }, stopped: true };
       }
-      if (result.fatal) throw new Error(result.fatal);
-      if (result.error) throw result.error;
-      if (!result.ready && !result.answer) {
-        throw new Error(
-          `Ledger worker exited during ${message.operation ?? "project setup"} (${result.signal ?? result.code}).`,
+      if (result.ready || result.answer) return result;
+      const error =
+        result.error ??
+        new Error(
+          result.fatal ??
+            `Ledger worker exited during ${message.operation ?? "project setup"} (${result.signal ?? result.code}).`,
         );
-      }
-      return result;
+      if (!message.operation) throw error;
+      await stop();
+      return { answer: { status: "error", name: error.name, reason: error.message }, stopped: true };
     } finally {
       child.off("message", onMessage);
       clearTimeout(timer);
@@ -60,7 +65,7 @@ function workerProcess(settings, timeoutMs) {
   return {
     async query(message) {
       await ready;
-      return (await request(message)).answer;
+      return request(message);
     },
     async close() {
       if (child.connected) child.disconnect();
@@ -81,8 +86,9 @@ export async function probeBatch(settings, targets, timeoutMs, onAnswer) {
       const answer = {};
       for (const operation of OPERATIONS) {
         worker ??= workerProcess(settings, timeoutMs);
-        answer[operation] = await worker.query({ target, operation });
-        if (answer[operation].status === "timeout") worker = undefined;
+        const result = await worker.query({ target, operation });
+        answer[operation] = result.answer;
+        if (result.stopped) worker = undefined;
       }
       onAnswer(target, answer);
     }

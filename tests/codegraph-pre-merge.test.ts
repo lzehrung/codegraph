@@ -1438,7 +1438,9 @@ export async function probeBatch({ dist }, targets, _timeout, onAnswer) {
       { windowsHide: true },
     );
     return json<{
-      summary: { cache: Record<"base" | "head", Record<"batch" | "solo", { hits: number; queried: number }>> };
+      summary: {
+        cache: Record<"base" | "head", Record<"batch" | "secondBatch" | "solo", { hits: number; queried: number }>>;
+      };
       targets: { base: object; head: object }[];
     }>(fs.readFileSync(path.join(out, "ledger.json"), "utf8"));
   }
@@ -1447,8 +1449,10 @@ export async function probeBatch({ dist }, targets, _timeout, onAnswer) {
   const second = replay("second head", otherBaseDist);
   const hit = { hits: 1, queried: 0 };
   const queried = { hits: 0, queried: 1 };
-  expect(first.summary.cache.base).toEqual({ batch: queried, solo: queried });
-  expect(second.summary.cache).toEqual({ base: { batch: hit, solo: hit }, head: { batch: queried, solo: queried } });
+  const cold = { batch: queried, secondBatch: queried, solo: queried };
+  const warm = { batch: hit, secondBatch: hit, solo: hit };
+  expect(first.summary.cache.base).toEqual(cold);
+  expect(second.summary.cache).toEqual({ base: warm, head: cold });
   expect(second.targets[0].base).toEqual(first.targets[0].base);
   expect(second.targets[0].head).not.toEqual(first.targets[0].head);
 
@@ -1459,11 +1463,11 @@ export async function probeBatch({ dist }, targets, _timeout, onAnswer) {
   if (!file) throw new Error("Missing baseline query cache entry");
   write(path.join(batch, file), JSON.stringify({ key: path.basename(file, ".json") }));
   const repaired = replay("second head");
-  expect(repaired.summary.cache).toEqual({ base: { batch: queried, solo: hit }, head: { batch: hit, solo: hit } });
+  expect(repaired.summary.cache).toEqual({ base: { ...warm, batch: queried }, head: warm });
   expect(repaired.targets).toEqual(second.targets);
   write(path.join(otherBaseCheckout, "dirty.ts"), "let dirty = 1;\n");
   const dirty = replay("second head", otherBaseDist);
-  expect(dirty.summary.cache.base).toEqual({ batch: queried, solo: queried });
+  expect(dirty.summary.cache.base).toEqual(cold);
   expect(dirty.targets).toEqual(second.targets);
 });
 
