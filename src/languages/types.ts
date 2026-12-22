@@ -305,6 +305,8 @@ export interface LanguageDefinition {
     identifier: string[];
     propertyIdentifier?: string[];
     shorthandPropertyIdentifier?: string[];
+    /** A shorthand wrapper whose identifier child, not the wrapper, is the name token. */
+    shorthandPropertyParent?: string;
     memberExpression?: string;
   };
 

@@ -74,6 +74,8 @@ export const UNPROVEN_KOTLIN_LAMBDA_RECEIVER_REASON = "Kotlin lambda receiver ma
 export const RECEIVER_CYCLE_REASON = "Receiver chain reaches an expression still being resolved";
 /** A Ruby lambda parameter can shadow a local that the scope index otherwise selects. */
 export const UNPROVEN_RUBY_LAMBDA_PARAMETER_REASON = "Ruby lambda parameter may shadow this local";
+/** A Rust bare pattern may read an item or bind a new local. */
+export const UNPROVEN_RUST_PATTERN_REASON = "Rust pattern may bind this name or refer to an item";
 /**
  * A call of a method of `self` in a Ruby class or `class << self` body that no method of that `self` proves: the type's
  * same-named method is defined for another `self` or later. The Ruby member policy keeps a method the call may still
@@ -101,6 +103,7 @@ const AMBIGUOUS_RESOLUTION_REASONS: ReadonlySet<string> = new Set([
   UNPROVEN_JAVA_SWITCH_CASE_REASON,
   AMBIGUOUS_CSHARP_ATTRIBUTE_REASON,
   UNPROVEN_RUBY_LAMBDA_PARAMETER_REASON,
+  UNPROVEN_RUST_PATTERN_REASON,
   UNPROVEN_KOTLIN_LAMBDA_RECEIVER_REASON,
   RECEIVER_CYCLE_REASON,
 ]);

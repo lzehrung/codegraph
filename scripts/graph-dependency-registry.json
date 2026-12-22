@@ -1529,6 +1529,20 @@
       "reason": "Keyed by a declaration in the recorded syntax tree. The statement that owns its pattern depends only on that tree."
     },
     {
+      "file": "src/indexer/scope-binding-policies/rust-pattern-syntax.ts",
+      "kind": "module-state",
+      "site": "const patternFacts = new WeakMap<SyntaxNodeLike, PatternFacts>();",
+      "key": "syntax",
+      "reason": "Classification of a Rust pattern uses only its syntax and the item and import syntax in its enclosing scopes."
+    },
+    {
+      "file": "src/indexer/scope-binding-policies/rust-pattern-syntax.ts",
+      "kind": "module-state",
+      "site": "const itemScopes = new WeakMap<SyntaxNodeLike, PatternItemScope>();",
+      "key": "syntax",
+      "reason": "The items, imports and let-else patterns are direct children of a scope in the recorded file syntax tree."
+    },
+    {
       "file": "src/indexer/scope-nodes.ts",
       "kind": "per-index-cache",
       "site": "const scopeNestings = new WeakMap<ScopeIndex, \"scanned\" | ScopeNesting | null>();",

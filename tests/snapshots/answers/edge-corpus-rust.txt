@@ -21,7 +21,7 @@ file invalid-path-dependency/Cargo.toml language=unsupported identifiers=0 decla
 file invalid-path-dependency/orphan/src/lib.rs language=rust identifiers=1 declarations=1 syntax=available
 file invalid-path-dependency/src/crate_a.rs language=rust identifiers=1 declarations=1 syntax=available
 file invalid-path-dependency/src/lib.rs language=rust identifiers=4 declarations=1 syntax=available
-file let-initializer/reads.rs language=rust identifiers=44 declarations=19 syntax=available
+file let-initializer/reads.rs language=rust identifiers=44 declarations=20 syntax=available
 file macro-name-captures/lib.rs language=rust identifiers=16 declarations=8 syntax=available
 file package-self-resolution/Cargo.toml language=unsupported identifiers=0 declarations=0 syntax=unsupported UnsupportedParserInputError "Unsupported file extension: package-self-resolution/Cargo.toml"
 file package-self-resolution/src/item.rs language=rust identifiers=1 declarations=1 syntax=available
@@ -330,7 +330,7 @@ project tests/edge-corpus/rust/closure-parameter-shadow files=1 goto=38 declarat
 project tests/edge-corpus/rust/crate files=11 goto=178 declarations=56 referenceTargets=66
 project tests/edge-corpus/rust/custom-lib-path files=4 goto=4 declarations=2 referenceTargets=2
 project tests/edge-corpus/rust/invalid-path-dependency files=4 goto=6 declarations=3 referenceTargets=4
-project tests/edge-corpus/rust/let-initializer files=1 goto=44 declarations=19 referenceTargets=20
+project tests/edge-corpus/rust/let-initializer files=1 goto=44 declarations=20 referenceTargets=20
 project tests/edge-corpus/rust/macro-name-captures files=1 goto=16 declarations=8 referenceTargets=8
 project tests/edge-corpus/rust/package-self-resolution files=4 goto=13 declarations=5 referenceTargets=6
 ref closure-parameter-shadow/calls.rs:11:4-11:12 function "patterns" -> closure-parameter-shadow/calls.rs:11:4-11:12 order=0

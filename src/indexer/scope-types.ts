@@ -159,12 +159,24 @@ export type ScopeLookup = (
   accept?: (binding: Binding) => boolean,
 ) => Binding | undefined;
 
+/** Register the proven names of a language-owned pattern; undefined leaves it to the shared walk. */
+export type ScopePatternBinder = (
+  pattern: SyntaxNodeLike,
+) =>
+  | ((bind: (name: SyntaxNodeLike, alternatives?: readonly SyntaxNodeLike[], incomplete?: true) => void) => void)
+  | undefined;
+
+/** Whether a nearer, unproven pattern can shadow this binding at the read. */
+export type ScopePatternShadow = (use: SyntaxNodeLike, declaration?: SyntaxNodeLike) => boolean;
+
 /** A file-local name-read observer that reuses the scope walk's traversal of relevant syntax. */
 export type ScopeNameReadWalk = {
   scopeTypes: Readonly<Record<string, true>>;
   enter: (node: SyntaxNodeLike, type: string) => void;
-  leave: () => void;
+  leave: (node: SyntaxNodeLike, type: string) => void;
   unproven: (node: SyntaxNodeLike, type: string, alreadyBound: boolean) => readonly Binding[] | undefined;
+  /** A walk can reject impossible pattern reads without rediscovering the open scopes. */
+  patternMayShadow?: ScopePatternShadow;
 };
 
 export type Scope = {

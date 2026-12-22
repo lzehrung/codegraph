@@ -90,7 +90,7 @@ it.each(["memory", "disk"] as const)("uses the earlier Rust binding during %s bu
   }
 });
 
-it("does not substitute an outer binding for an unindexed Rust pattern in an initializer", async () => {
+it("uses a Rust match-arm binding inside a let initializer", async () => {
   const root = await mkTmpDir("cg-rust-let-pattern-");
   try {
     const source = [
@@ -114,23 +114,24 @@ it("does not substitute an outer binding for an unindexed Rust pattern in an ini
         { file, line: 7, token: "args" },
         { file, line: 9, token: "args" },
       ],
-      declarations: [1, 2, 3].map((line) => ({ file, line, token: "args" })),
+      declarations: [1, 2, 3, 4].map((line) => ({ file, line, token: "args" })),
       rename: true,
     });
     const sites = [
       [`${file}:1:4`, `${file}:9:24`],
       [`${file}:2:8`, `${file}:5:21`],
       [`${file}:3:9`, `${file}:7:5`],
+      [`${file}:4:13`, `${file}:4:30`],
     ];
-    expect(result.gotos).toEqual(["not_found", `${file}:2:8`, `${file}:3:9`, `${file}:1:4`]);
-    expect(result.references).toEqual(sites.map((sites) => ({ sites, coverage: "partial" })));
-    expect(result.renames).toEqual(sites.map((sites) => ({ sites, safe: false })));
+    expect(result.gotos).toEqual([`${file}:4:13`, `${file}:2:8`, `${file}:3:9`, `${file}:1:4`]);
+    expect(result.references).toEqual(sites.map((sites) => ({ sites, coverage: "complete" })));
+    expect(result.renames).toEqual(sites.map((sites) => ({ sites, safe: true })));
   } finally {
     await fs.rm(root, { recursive: true, force: true });
   }
 });
 
-it("does not substitute the previous binding for a Rust match binding in a let-else block", async () => {
+it("uses a Rust match-arm binding inside a let-else block", async () => {
   const root = await mkTmpDir("cg-rust-let-else-pattern-");
   try {
     const source = [
@@ -154,19 +155,25 @@ it("does not substitute the previous binding for a Rust match binding in a let-e
         { file, line: 5, token: "x" },
         { file, line: 8, token: "x" },
       ],
-      declarations: [{ file, line: 1, token: "x" }],
+      declarations: [
+        { file, line: 1, token: "x" },
+        { file, line: 4, token: "x" },
+      ],
       rename: true,
     });
-    const sites = [`${file}:1:8`, `${file}:2:19`, `${file}:5:21`];
-    expect(result.gotos).toEqual([`${file}:1:8`, "not_found", `${file}:1:8`, `${file}:2:14`]);
-    expect(result.references).toEqual([{ sites, coverage: "partial" }]);
-    expect(result.renames).toEqual([{ sites, safe: false }]);
+    const sites = [
+      [`${file}:1:8`, `${file}:2:19`, `${file}:5:21`],
+      [`${file}:4:18`, `${file}:4:24`],
+    ];
+    expect(result.gotos).toEqual([`${file}:1:8`, `${file}:4:18`, `${file}:1:8`, `${file}:2:14`]);
+    expect(result.references).toEqual(sites.map((sites) => ({ sites, coverage: "complete" })));
+    expect(result.renames).toEqual(sites.map((sites) => ({ sites, safe: true })));
   } finally {
     await fs.rm(root, { recursive: true, force: true });
   }
 });
 
-it("does not resolve a let initializer inside an enclosing Rust pattern to an unrelated macro", async () => {
+it("uses a match-arm binding rather than a same-named Rust macro in a let initializer", async () => {
   const root = await mkTmpDir("cg-rust-enclosing-pattern-");
   try {
     const source = [
@@ -190,27 +197,28 @@ it("does not resolve a let initializer inside an enclosing Rust pattern to an un
         { file, line: 6, token: "ext" },
         { file, line: 8, token: "ext" },
       ],
-      declarations: [1, 5].map((line) => ({ file, line, token: "ext" })),
+      declarations: [1, 5, 4].map((line) => ({ file, line, token: "ext" })),
       rename: true,
     });
-    const localSites = [`${file}:5:17`, `${file}:6:13`];
-    const excludesInitializer = expect.not.arrayContaining([`${file}:5:23`]);
-    expect(result.gotos).toEqual(["not_found", `${file}:5:17`, `${file}:1:14`]);
-    expect(result.references[0]).toMatchObject({ sites: excludesInitializer, coverage: "partial" });
-    expect(result.references[1]).toEqual({ sites: localSites, coverage: "partial" });
-    expect(result.renames[0]).toMatchObject({ sites: excludesInitializer, safe: false });
-    expect(result.renames[1]).toEqual({ sites: localSites, safe: false });
+    const sites = [
+      [`${file}:1:14`, `${file}:8:17`],
+      [`${file}:5:17`, `${file}:6:13`],
+      [`${file}:4:18`, `${file}:5:23`],
+    ];
+    expect(result.gotos).toEqual([`${file}:4:18`, `${file}:5:17`, `${file}:1:14`]);
+    expect(result.references).toEqual(sites.map((sites) => ({ sites, coverage: "complete" })));
+    expect(result.renames).toEqual(sites.map((sites) => ({ sites, safe: true })));
   } finally {
     await fs.rm(root, { recursive: true, force: true });
   }
 });
 
 it.each([
-  { clause: "for x in x.iter()", input: "x.iter()" },
-  { clause: "for (_index, x) in x.iter().enumerate()", input: "x.iter().enumerate()" },
-  { clause: "if let Some(x) = x.iter().next()", input: "x.iter().next()" },
-  { clause: "while let Some(x) = x.iter().next()", input: "x.iter().next()" },
-])("does not substitute the outer Rust binding for the pattern in $clause", async ({ clause, input }) => {
+  { clause: "for x in x.iter()", input: "x.iter()", binding: null },
+  { clause: "for (_index, x) in x.iter().enumerate()", input: "x.iter().enumerate()", binding: null },
+  { clause: "if let Some(x) = x.iter().next()", input: "x.iter().next()", binding: 17 },
+  { clause: "while let Some(x) = x.iter().next()", input: "x.iter().next()", binding: 20 },
+])("uses only a proven Rust binding for the pattern in $clause", async ({ clause, input, binding }) => {
   const bodyStart = `    ${clause} {`;
   const root = await mkTmpDir("cg-rust-enclosing-pattern-");
   try {
@@ -233,12 +241,20 @@ it.each([
         { file, line: 4, token: "x" },
         { file, line: 6, token: "x" },
       ],
-      declarations: [1, 3].map((line) => ({ file, line, token: "x" })),
+      declarations: [1, 3, ...(binding === null ? [] : [2])].map((line) => ({ file, line, token: "x" })),
       rename: true,
     });
     const parameter = `${file}:1:8`;
     const local = `${file}:3:13`;
     const visible = [parameter, `${file}:2:${bodyStart.indexOf(input) + 1}`, `${file}:6:5`];
+    if (binding !== null) {
+      const pattern = `${file}:2:${binding}`;
+      const sites = [visible, [local, `${file}:4:16`], [pattern, `${file}:3:17`]];
+      expect(result.gotos).toEqual([parameter, pattern, local, parameter]);
+      expect(result.references).toEqual(sites.map((sites) => ({ sites, coverage: "complete" })));
+      expect(result.renames).toEqual(sites.map((sites) => ({ sites, safe: true })));
+      return;
+    }
     const excluded = [`${file}:3:17`];
     expect(result.gotos).toEqual([parameter, "not_found", local, parameter]);
     expect(result.references[0]).toMatchObject({ sites: expect.arrayContaining(visible), coverage: "partial" });
