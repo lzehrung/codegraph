@@ -45,9 +45,9 @@ const commentPrefixes: Record<string, readonly string[]> = {
   scss: ["//", "/*"],
   terraform: ["#", "//", "/*"],
 };
-/** Every language directory must carry 25-96 assertions, including split-method review regressions. */
+/** Every language directory must carry 25-112 assertions, including split-method review regressions. */
 const MIN_ASSERTIONS_PER_LANGUAGE = 25;
-const MAX_ASSERTIONS_PER_LANGUAGE = 96;
+const MAX_ASSERTIONS_PER_LANGUAGE = 112;
 const assertionKinds = new Set<MarkerKind>(["ref", "not-ref", "not-ref-block", "goto", "coverage"]);
 const markerPattern = /@(def|ref|not-ref-block|not-ref|goto|coverage|known-gap)\s+([\w.-]+(?:=[\w$@?!=:#-]+)?)/g;
 const markerTagPattern = /@(def|ref|not-ref-block|not-ref|goto|coverage|known-gap)\b/g;

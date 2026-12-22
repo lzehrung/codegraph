@@ -214,8 +214,8 @@ it("uses a match-arm binding rather than a same-named Rust macro in a let initia
 });
 
 it.each([
-  { clause: "for x in x.iter()", input: "x.iter()", binding: null },
-  { clause: "for (_index, x) in x.iter().enumerate()", input: "x.iter().enumerate()", binding: null },
+  { clause: "for x in x.iter()", input: "x.iter()", binding: 9 },
+  { clause: "for (_index, x) in x.iter().enumerate()", input: "x.iter().enumerate()", binding: 18 },
   { clause: "if let Some(x) = x.iter().next()", input: "x.iter().next()", binding: 17 },
   { clause: "while let Some(x) = x.iter().next()", input: "x.iter().next()", binding: 20 },
 ])("uses only a proven Rust binding for the pattern in $clause", async ({ clause, input, binding }) => {
@@ -241,28 +241,21 @@ it.each([
         { file, line: 4, token: "x" },
         { file, line: 6, token: "x" },
       ],
-      declarations: [1, 3, ...(binding === null ? [] : [2])].map((line) => ({ file, line, token: "x" })),
+      declarations: [
+        { file, line: 1, token: "x" },
+        { file, line: 3, token: "x" },
+        { file, line: 2, token: "x", occurrence: clause.startsWith("for (_index") ? 2 : 1 },
+      ],
       rename: true,
     });
     const parameter = `${file}:1:8`;
     const local = `${file}:3:13`;
     const visible = [parameter, `${file}:2:${bodyStart.indexOf(input) + 1}`, `${file}:6:5`];
-    if (binding !== null) {
-      const pattern = `${file}:2:${binding}`;
-      const sites = [visible, [local, `${file}:4:16`], [pattern, `${file}:3:17`]];
-      expect(result.gotos).toEqual([parameter, pattern, local, parameter]);
-      expect(result.references).toEqual(sites.map((sites) => ({ sites, coverage: "complete" })));
-      expect(result.renames).toEqual(sites.map((sites) => ({ sites, safe: true })));
-      return;
-    }
-    const excluded = [`${file}:3:17`];
-    expect(result.gotos).toEqual([parameter, "not_found", local, parameter]);
-    expect(result.references[0]).toMatchObject({ sites: expect.arrayContaining(visible), coverage: "partial" });
-    expect(result.references[0]).not.toMatchObject({ sites: expect.arrayContaining(excluded) });
-    expect(result.renames[0]).toMatchObject({ sites: expect.arrayContaining(visible), safe: false });
-    expect(result.renames[0]).not.toMatchObject({ sites: expect.arrayContaining(excluded) });
-    expect(result.references[1]).toEqual({ sites: [local, `${file}:4:16`], coverage: "partial" });
-    expect(result.renames[1]).toEqual({ sites: [local, `${file}:4:16`], safe: false });
+    const pattern = `${file}:2:${binding}`;
+    const sites = [visible, [local, `${file}:4:16`], [pattern, `${file}:3:17`]];
+    expect(result.gotos).toEqual([parameter, pattern, local, parameter]);
+    expect(result.references).toEqual(sites.map((sites) => ({ sites, coverage: "complete" })));
+    expect(result.renames).toEqual(sites.map((sites) => ({ sites, safe: true })));
   } finally {
     await fs.rm(root, { recursive: true, force: true });
   }
@@ -273,7 +266,7 @@ it.each(["memory", "disk"] as const)("limits a Rust for pattern to its body (%s)
   const cacheDir = await mkTmpDir("cg-rust-for-in-initializer-cache-");
   const options = { ...coldOptions, cache, cacheDir };
   const sourceFile = path.join(root, file);
-  const answers = async (index: ProjectIndex) =>
+  const answers = async (index: ProjectIndex, pattern: string) =>
     await probeAnswers(root, await snapshotOf(root, index), {
       uses: [
         { file, line: 4, token: "x.iter" },
@@ -281,7 +274,11 @@ it.each(["memory", "disk"] as const)("limits a Rust for pattern to its body (%s)
         { file, line: 7, token: "x.len" },
         { file, line: 9, token: "x" },
       ],
-      declarations: [1, 2].map((line) => ({ file, line, token: "x" })),
+      declarations: [
+        { file, line: 1, token: "x" },
+        { file, line: 2, token: "x" },
+        { file, line: 4, token: pattern },
+      ],
       rename: true,
     });
   try {
@@ -305,22 +302,20 @@ it.each(["memory", "disk"] as const)("limits a Rust for pattern to its body (%s)
           "",
         ].join("\n"),
       );
-      const result = await answers(await buildProjectIndex(root, coldOptions));
+      const result = await answers(await buildProjectIndex(root, coldOptions), pattern);
       const shadows = pattern === "x";
-      expect(result.gotos, pattern).toEqual([parameter, shadows ? "not_found" : parameter, parameter, local]);
-      const sites = shadows ? expect.not.arrayContaining([shadowed]) : expect.arrayContaining([shadowed]);
-      expect(result.references[0], pattern).toMatchObject({ sites, coverage: shadows ? "partial" : "complete" });
-      expect(result.renames[0], pattern).toMatchObject({ sites, safe: !shadows });
-      if (shadows) {
-        const patternDeclaration = expect.arrayContaining([`${file}:4:13`]);
-        expect(result.references[0], pattern).not.toMatchObject({ sites: patternDeclaration });
-        expect(result.renames[0], pattern).not.toMatchObject({ sites: patternDeclaration });
-      }
-      expect(await answers(await buildProjectIndexIncremental(root, options)), pattern).toEqual(result);
+      const iteration = `${file}:4:13`;
+      const outerReads = [parameter, `${file}:4:${pattern.length + 17}`, `${file}:7:15`];
+      if (!shadows) outerReads.push(shadowed);
+      const sites = [outerReads.sort(), [local, `${file}:9:5`], shadows ? [iteration, shadowed] : [iteration]];
+      expect(result.gotos, pattern).toEqual([parameter, shadows ? iteration : parameter, parameter, local]);
+      expect(result.references, pattern).toEqual(sites.map((sites) => ({ sites, coverage: "complete" })));
+      expect(result.renames, pattern).toEqual(sites.map((sites) => ({ sites, safe: true })));
+      expect(await answers(await buildProjectIndexIncremental(root, options), pattern), pattern).toEqual(result);
       if (cache === "disk") {
         closeDiskCacheDatabase(root, options);
         clearMemoryCache();
-        expect(await answers(await buildProjectIndex(root, options)), `reopened ${pattern}`).toEqual(result);
+        expect(await answers(await buildProjectIndex(root, options), pattern), `reopened ${pattern}`).toEqual(result);
       }
     }
   } finally {

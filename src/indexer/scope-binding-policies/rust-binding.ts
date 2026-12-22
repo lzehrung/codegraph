@@ -7,7 +7,7 @@ import {
   rustPatternFacts,
   rustPatternName,
   rustPatternOwnerOfBinding,
-  rustStatementPattern,
+  rustStatementPatterns,
 } from "./rust-pattern-syntax.js";
 
 const RUST_COMMENT_TYPES: Readonly<Record<string, true>> = { line_comment: true, block_comment: true };
@@ -22,6 +22,7 @@ const RUST_NON_VARIABLE_DECLARATIONS: Readonly<Record<string, true>> = {
 const RUST_LET_READ_FIELDS = ["value", "alternative"] as const;
 const RUST_NAME_READ_SCOPES: Readonly<Record<string, true>> = {
   block: true,
+  for_expression: true,
   function_item: true,
   if_expression: true,
   let_declaration: true,
@@ -118,7 +119,12 @@ function bindingStatement(declaration: SyntaxNodeLike): SyntaxNodeLike | null {
 }
 
 /** The token itself can name the binding; expression reads are subject to the arm or body boundary. */
-function patternReachesUse(owner: SyntaxNodeLike, scope: SyntaxNodeLike, use: SyntaxNodeLike): boolean {
+function patternReachesUse(
+  owner: SyntaxNodeLike,
+  scope: SyntaxNodeLike,
+  use: SyntaxNodeLike,
+  name: SyntaxNodeLike,
+): boolean {
   switch (owner.type) {
     case "let_declaration": {
       const pattern = owner.childForFieldName("pattern");
@@ -130,8 +136,17 @@ function patternReachesUse(owner: SyntaxNodeLike, scope: SyntaxNodeLike, use: Sy
     case "match_arm":
       return containsNode(owner, use);
     default: {
-      const pattern = rustStatementPattern(owner);
+      if (containsNode(name, use)) return true;
+      const statement = bindingStatement(name);
+      const pattern = statement?.childForFieldName("pattern");
       if (pattern && containsNode(pattern, use)) return true;
+      if (
+        statement?.parent?.type === "let_chain" &&
+        use.startIndex >= statement.endIndex &&
+        containsNode(statement.parent, use)
+      ) {
+        return true;
+      }
       const body = owner.childForFieldName(owner.type === "if_expression" ? "consequence" : "body");
       return !!body && containsNode(body, use);
     }
@@ -170,14 +185,16 @@ function findDoubtfulPatternRead(use: SyntaxNodeLike, normalizedName?: string): 
       }
       continue;
     }
-    const pattern = type === "let_declaration" ? scope.childForFieldName("pattern") : rustStatementPattern(scope, type);
-    if (!pattern) continue;
-    const facts = rustPatternFacts(pattern);
-    const name = facts?.unproven?.get(normalizedName);
-    if (!name) continue;
-    const owner = facts!.owner;
-    const containingScope = type === "let_declaration" ? (owner.parent ?? owner) : owner;
-    if (patternReachesUse(owner, containingScope, use)) return { scope: containingScope, owner, name };
+    const patterns = rustStatementPatterns(scope, type);
+    if (!patterns) continue;
+    for (let index = patterns.length - 1; index >= 0; index -= 1) {
+      const facts = rustPatternFacts(patterns[index]!);
+      const name = facts?.unproven?.get(normalizedName);
+      if (!name) continue;
+      const owner = facts!.owner;
+      const containingScope = type === "let_declaration" ? (owner.parent ?? owner) : owner;
+      if (patternReachesUse(owner, containingScope, use, name)) return { scope: containingScope, owner, name };
+    }
   }
   return null;
 }
@@ -378,7 +395,7 @@ export function rustUnprovenInitializerScope(
 export function rustPatternBindingVisibleAt(declaration: SyntaxNodeLike, use: SyntaxNodeLike): boolean {
   const owner = rustPatternOwnerOfBinding(declaration);
   if (owner && nonPatternValueUse(use)) return false;
-  if (owner && owner.type !== "let_declaration" && !patternReachesUse(owner, owner, use)) return false;
+  if (owner && owner.type !== "let_declaration" && !patternReachesUse(owner, owner, use, declaration)) return false;
   if (!isInForce(declaration, use)) return isMacroNameLabel(use);
   const shadow = rustUnprovenInitializerScope(use, owner);
   return !shadow || containsNode(shadow, declaration);
@@ -460,8 +477,21 @@ export function createRustNameReadWalk(lookup: ScopeLookup): ScopeNameReadWalk {
   let lastUse: SyntaxNodeLike | undefined;
   let lastPattern: PossiblePattern | null = null;
 
-  function addPattern(pattern: SyntaxNodeLike | null): void {
-    const names = pattern ? rustPatternFacts(pattern)?.unproven : undefined;
+  function addPatterns(patterns: readonly SyntaxNodeLike[] | undefined): void {
+    let names: UnprovenNames | undefined;
+    let merged: Map<string, SyntaxNodeLike> | undefined;
+    if (patterns) {
+      for (const pattern of patterns) {
+        const next = rustPatternFacts(pattern)?.unproven;
+        if (!next) continue;
+        if (!names) names = next;
+        else {
+          merged ??= new Map(names);
+          for (const [key, node] of next) merged.set(key, node);
+        }
+      }
+    }
+    names = merged ?? names;
     openPatternNames.push(names);
     if (!names) return;
     lastUse = undefined;
@@ -511,10 +541,8 @@ export function createRustNameReadWalk(lookup: ScopeLookup): ScopeNameReadWalk {
         const next = pendingLet(node);
         next.outer = pending;
         pending = next;
-        addPattern(node.childForFieldName("alternative") ? node.childForFieldName("pattern") : null);
-        return;
       }
-      addPattern(rustStatementPattern(node, type));
+      addPatterns(rustStatementPatterns(node, type));
     },
     leave(node, type) {
       if (type === "block") {

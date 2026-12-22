@@ -42,3 +42,18 @@ pub fn from_shorthand(x: i32) -> P { // @def shorthand_input=x
         P { x }; // @goto shorthand_input @not-ref shorthand_record
     x
 }
+
+pub fn from_pattern(x: i32) -> i32 { // @def pattern_input=x
+    let P { x } = // @def pattern_field=x
+        P { x }; // @goto pattern_input @not-ref pattern_field
+    x // @goto pattern_field @not-ref pattern_input
+}
+
+pub fn sum_range(x: i32) -> i32 { // @def range_end=x
+    let mut sum = 0;
+    for x in // @def iteration=x
+        0..x { // @goto range_end @not-ref iteration
+        sum += x; // @goto iteration @not-ref range_end
+    }
+    sum + x // @goto range_end @not-ref iteration
+}

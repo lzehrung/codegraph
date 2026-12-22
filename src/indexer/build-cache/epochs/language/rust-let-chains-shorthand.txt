@@ -1,0 +1,1 @@
+Rust scope and declaration-name hooks recognize let-chain, loop and irrefutable shorthand bindings.

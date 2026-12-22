@@ -267,6 +267,7 @@ it("does not register Rust constants, unit structs, or the prelude None as patte
         "    }",
         "}",
         "const MAX: usize = 42;",
+        "fn units(items: Vec<Unit>) { for Unit in items {} }",
         "",
       ].join("\n"),
     );
@@ -280,6 +281,7 @@ it("does not register Rust constants, unit structs, or the prelude None as patte
         at(5, "MAX", 2),
         at(5, "Upper", 2),
         at(6, "constructor", 2),
+        at(10, "Unit", 2),
       ],
       declarations: [at(1, "Unit"), at(9, "MAX"), at(5, "Upper"), at(6, "constructor")],
       rename: true,
@@ -292,9 +294,10 @@ it("does not register Rust constants, unit structs, or the prelude None as patte
       `${file}:9:7`,
       `${file}:5:39`,
       `${file}:6:14`,
+      `${file}:1:8`,
     ]);
     const sites = [
-      [`${file}:1:8`, `${file}:2:49`, `${file}:3:26`, `${file}:3:34`],
+      [`${file}:10:21`, `${file}:10:34`, `${file}:1:8`, `${file}:2:49`, `${file}:3:26`, `${file}:3:34`],
       [`${file}:5:27`, `${file}:5:34`, `${file}:9:7`],
       [`${file}:5:39`, `${file}:5:48`],
       [`${file}:6:14`, `${file}:6:30`],
@@ -303,6 +306,113 @@ it("does not register Rust constants, unit structs, or the prelude None as patte
     expect(result.renames).toEqual(sites.map((sites) => ({ sites, safe: true })));
   } finally {
     await fs.rm(root, { recursive: true, force: true });
+  }
+});
+
+it.each(["memory", "disk"] as const)("withholds possible imported Rust loop items across %s builds", async (cache) => {
+  const root = await mkTmpDir("cg-rust-for-import-");
+  const cacheDir = await mkTmpDir("cg-rust-for-import-cache-");
+  const options = { ...coldOptions, cache, cacheDir };
+  const sourceFile = path.join(root, file);
+  const unit = at(1, "Unit");
+  const pattern = at(4, "Unit");
+  const body = at(4, "Unit", 2);
+  const outside = at(5, "Unit");
+  const local = at(11, "item in");
+  const localRead = at(11, "item()", 2);
+  const outer = at(9, "item");
+  const iterable = at(11, "item()");
+  const after = at(12, "item()");
+  const hir = at(18, "hir in");
+  const hirRead = at(18, "hir;");
+  async function answers(index: ProjectIndex, importLine: string) {
+    const result = await probeAnswers(root, await snapshotOf(root, index), {
+      uses: [pattern, body, outside, iterable, localRead, after, hirRead],
+      declarations: [unit, pattern, local, outer, hir],
+      rename: true,
+    });
+    const location = async (site: Site) => {
+      const { line, column } = await requestAt(root, site);
+      return `${file}:${line}:${column}`;
+    };
+    const sites = async (...sites: Site[]) => (await Promise.all(sites.map(location))).sort();
+    const proven = !importLine;
+    const unitSites = await sites(
+      unit,
+      at(3, "Unit"),
+      outside,
+      ...(importLine === "use t::Unit;" ? [at(2, "Unit")] : []),
+    );
+    const loopSites = await sites(pattern, body);
+    const localSites = await sites(local, localRead);
+    const outerSites = await sites(outer, iterable, after);
+    const hirSites = await sites(hir, hirRead);
+    const loopTarget = proven ? await location(pattern) : "not_found";
+    expect(result.gotos).toEqual([
+      loopTarget,
+      loopTarget,
+      await location(unit),
+      await location(outer),
+      await location(local),
+      await location(outer),
+      await location(hir),
+    ]);
+    expect(result.references).toEqual([
+      { sites: unitSites, coverage: proven ? "complete" : "partial" },
+      proven ? { sites: loopSites, coverage: "complete" } : "not_found",
+      { sites: localSites, coverage: "complete" },
+      { sites: outerSites, coverage: "complete" },
+      { sites: hirSites, coverage: "complete" },
+    ]);
+    expect(result.renames).toEqual([
+      { sites: unitSites, safe: proven },
+      proven ? { sites: loopSites, safe: true } : "not_found",
+      { sites: localSites, safe: true },
+      { sites: outerSites, safe: true },
+      { sites: hirSites, safe: true },
+    ]);
+    return result;
+  }
+  try {
+    for (const importLine of ["use t::Unit;", "use t::*;", "", "use t::Unit;"]) {
+      await fs.writeFile(
+        sourceFile,
+        [
+          "mod t { pub struct Unit; }",
+          importLine,
+          "fn units(xs: Vec<t::Unit>) {",
+          "    for Unit in xs { let _u = Unit; }",
+          "    let _outside = t::Unit;",
+          "}",
+          "mod neighbor {",
+          "    use super::*;",
+          "    fn item() {}",
+          "    fn run(items: Vec<fn()>) {",
+          "        for item in { item(); items } { item(); }",
+          "        item();",
+          "    }",
+          "}",
+          "mod regex_syntax { pub mod hir { pub struct Hir; } }",
+          "use regex_syntax::hir::{self, Hir};",
+          "fn regex(hirs: Vec<Hir>) {",
+          "    for hir in hirs { let _ = hir; }",
+          "}",
+          "",
+        ].join("\n"),
+      );
+      const cold = await answers(await buildProjectIndex(root, coldOptions), importLine);
+      expect(await answers(await buildProjectIndexIncremental(root, options), importLine)).toEqual(cold);
+      if (cache === "disk") {
+        closeDiskCacheDatabase(root, options);
+        clearMemoryCache();
+        expect(await answers(await buildProjectIndex(root, options), importLine)).toEqual(cold);
+      }
+    }
+  } finally {
+    if (cache === "disk") closeDiskCacheDatabase(root, options);
+    clearMemoryCache();
+    await fs.rm(root, { recursive: true, force: true });
+    await fs.rm(cacheDir, { recursive: true, force: true });
   }
 });
 
@@ -631,27 +741,298 @@ it("withholds both shorthand tokens of an unproven refutable pattern", async () 
   }
 });
 
-it("keeps an ordinary Rust let shorthand on the previous navigation and rename path", async () => {
+it.each(["", "ref ", "mut ", "ref mut "])("binds an ordinary let shorthand with modifier '%s'", async (modifier) => {
   const root = await mkTmpDir("cg-rust-ordinary-shorthand-");
   try {
     await fs.writeFile(
       path.join(root, file),
-      ["struct Foo { x: u32 }", "fn inspect(value: Foo) -> u32 {", "    let Foo { x } = value;", "    x", "}", ""].join(
-        "\n",
-      ),
+      [
+        "struct Wrap { hit: fn() }",
+        "fn inspect(hit: fn(), value: Wrap) {",
+        `    let Wrap { ${modifier}hit, .. } = { hit(); value };`,
+        "    hit();",
+        "}",
+        "",
+      ].join("\n"),
     );
     const index = await buildProjectIndex(root, coldOptions);
-    const result = await probeAnswers(root, await snapshotOf(root, index), {
-      uses: [at(3, "x"), at(4, "x"), at(3, "value")],
-      declarations: [at(3, "x"), at(2, "value")],
+    const snapshot = await snapshotOf(root, index);
+    const shorthand = at(3, "hit,");
+    const input = at(2, "hit:");
+    const result = await probeAnswers(root, snapshot, {
+      uses: [shorthand, at(3, "hit()"), at(4, "hit")],
+      declarations: [shorthand, input],
       rename: true,
     });
-    expect(result.gotos).toEqual(["not_found", "not_found", "lib.rs:2:12"]);
-    const sites = ["lib.rs:2:12", "lib.rs:3:21"];
-    expect(result.references).toEqual(["not_found", { coverage: "complete", sites }]);
-    expect(result.renames).toEqual(["not_found", { safe: true, sites }]);
+    const start = 16 + modifier.length;
+    const inputRead = 30 + modifier.length;
+    const safe = !modifier;
+    const sites = [
+      [`lib.rs:3:${start}`, "lib.rs:4:5"],
+      ["lib.rs:2:12", `lib.rs:3:${inputRead}`],
+    ];
+    expect(result.gotos).toEqual([sites[0]![0], "lib.rs:2:12", sites[0]![0]]);
+    expect(result.references).toEqual([
+      { coverage: safe ? "complete" : "partial", sites: sites[0] },
+      { coverage: "complete", sites: sites[1] },
+    ]);
+    expect(result.renames).toEqual([
+      { safe, sites: sites[0] },
+      { safe: true, sites: sites[1] },
+    ]);
+    const target = await goToDefinition(index, await requestAt(root, shorthand));
+    if (target.status !== "ok") throw new Error("Missing shorthand binding");
+    const rename = await previewRenameInSnapshot(snapshot, {
+      root,
+      handle: symbolId(target.definition),
+      newName: "renamed",
+    });
+    if (safe) {
+      expect(rename.edits.map(({ oldText, newText }) => [oldText, newText])).toEqual([
+        ["hit", "hit: renamed"],
+        ["hit", "renamed"],
+      ]);
+    }
   } finally {
     await fs.rm(root, { recursive: true, force: true });
+  }
+});
+
+it.each(["ref", "mut", "ref mut"])("keeps %s shorthand in parameters and loops rename-unsafe", async (modifier) => {
+  const root = await mkTmpDir("cg-rust-modified-shorthand-");
+  try {
+    await fs.writeFile(
+      path.join(root, file),
+      [
+        "struct Wrap { hit: fn() }",
+        "fn hit() {}",
+        `fn parameter(Wrap { ${modifier} hit }: Wrap) {`,
+        "    hit();",
+        "}",
+        "fn looped(items: [Wrap; 1]) {",
+        `    for Wrap { ${modifier} hit } in { hit(); items } {`,
+        "        hit();",
+        "    }",
+        "    hit();",
+        "}",
+        "",
+      ].join("\n"),
+    );
+    const snapshot = await snapshotOf(root, await buildProjectIndex(root, coldOptions));
+    const result = await probeAnswers(root, snapshot, {
+      uses: [at(4, "hit"), at(7, "hit()"), at(8, "hit"), at(10, "hit")],
+      declarations: [at(3, "hit }"), at(7, "hit }"), at(2, "hit")],
+      rename: true,
+    });
+    const width = modifier.length + 1;
+    const parameter = `lib.rs:3:${21 + width}`;
+    const iteration = `lib.rs:7:${16 + width}`;
+    const iterable = `lib.rs:7:${27 + width}`;
+    const sites = [
+      [parameter, "lib.rs:4:5"],
+      [iteration, "lib.rs:8:9"],
+      ["lib.rs:10:5", "lib.rs:2:4", iterable],
+    ];
+    expect(result.gotos).toEqual([parameter, "lib.rs:2:4", iteration, "lib.rs:2:4"]);
+    expect(result.references).toEqual([
+      { sites: sites[0], coverage: "partial" },
+      { sites: sites[1], coverage: "partial" },
+      { sites: sites[2], coverage: "complete" },
+    ]);
+    expect(result.renames).toEqual([
+      { sites: sites[0], safe: false },
+      { sites: sites[1], safe: false },
+      { sites: sites[2], safe: true },
+    ]);
+  } finally {
+    await fs.rm(root, { recursive: true, force: true });
+  }
+});
+
+it("keeps a name from a doubtful chain partial without hiding the first input or else", async () => {
+  const root = await mkTmpDir("cg-rust-doubtful-let-chain-");
+  try {
+    await fs.writeFile(
+      path.join(root, file),
+      [
+        "mod names { pub const ITEM: usize = 0; }",
+        "fn run(hit: fn(), opt: Option<fn()>) {",
+        "    use names::*;",
+        "    if let Some(hit) = { hit(); opt }",
+        "        && let Some(hit) = { hit(); opt }",
+        "    { hit(); } else { hit(); }",
+        "}",
+        "",
+      ].join("\n"),
+    );
+    const snapshot = await snapshotOf(root, await buildProjectIndex(root, coldOptions));
+    const result = await probeAnswers(root, snapshot, {
+      uses: [at(4, "hit()"), at(5, "hit()"), at(6, "hit()", 1), at(6, "hit()", 2)],
+      declarations: [at(2, "hit:")],
+      rename: true,
+    });
+    expect(result.gotos).toEqual(["lib.rs:2:8", "not_found", "not_found", "lib.rs:2:8"]);
+    const sites = ["lib.rs:2:8", "lib.rs:4:26", "lib.rs:6:23"];
+    expect(result.references).toEqual([{ coverage: "partial", sites }]);
+    expect(result.renames).toEqual([{ safe: false, sites }]);
+    expect(result.calls).toEqual(["lib.rs:run -> lib.rs:hit @lib.rs:4:26", "lib.rs:run -> lib.rs:hit @lib.rs:6:23"]);
+  } finally {
+    await fs.rm(root, { recursive: true, force: true });
+  }
+});
+
+it.each(["memory", "disk"] as const)("scopes Rust pattern bindings across %s edits", async (cache) => {
+  const root = await mkTmpDir("cg-rust-pattern-leftovers-");
+  const cacheDir = await mkTmpDir("cg-rust-pattern-cache-");
+  const sourceFile = path.join(root, file);
+  const options = { ...coldOptions, cache, cacheDir };
+
+  async function answers(index: ProjectIndex, changed: boolean) {
+    const snapshot = await snapshotOf(root, index);
+    const free = at(2, "hit");
+    const parameter = at(3, "hit }");
+    const input = at(6, "hit:");
+    const first = at(7, "hit) =");
+    const second = at(9, "hit) =");
+    const repeat = at(13, "hit) =");
+    const repeatBody = at(13, "hit) =", 2);
+    const local = at(17, "hit =");
+    const iteration = at(18, "hit }");
+    const shorthand = at(22, "hit }");
+    const bindings = [
+      free,
+      input,
+      repeat,
+      repeatBody,
+      local,
+      ...(!changed ? [parameter, first, second, iteration, shorthand] : []),
+    ];
+    const run = at(6, "run");
+    const reads = [
+      [at(4, "hit"), changed ? free : parameter, at(3, "parameter")],
+      [at(7, "hit()"), input, run],
+      [at(8, "hit"), changed ? input : first, run],
+      [at(9, "hit()"), changed ? input : first, run],
+      [at(11, "hit"), changed ? input : second, run],
+      [at(12, "hit"), input, run],
+      [at(13, "hit()"), repeat, run],
+      [at(14, "hit"), repeatBody, run],
+      [at(17, "hit;"), input],
+      [at(18, "hit()"), local, run],
+      [at(19, "hit"), changed ? local : iteration, run],
+      [at(21, "hit"), local, run],
+      [at(22, "hit()"), local, run],
+      [at(23, "hit"), changed ? local : shorthand, run],
+      [at(25, "hit"), free, at(25, "outside")],
+    ] as const;
+    const calls = snapshot.symbolGraph.edges.filter((edge) => edge.label === "calls");
+    const result = await probeAnswers(root, snapshot, {
+      uses: reads.map(([site]) => site),
+      declarations: bindings,
+      rename: true,
+    });
+    const location = async (site: Site) => {
+      const { line, column } = await requestAt(root, site);
+      return `${file}:${line}:${column}`;
+    };
+    const definition = async (site: Site) => {
+      const target = await goToDefinition(index, await requestAt(root, site));
+      if (target.status !== "ok") throw new Error(`Missing Rust pattern target: ${await location(site)}`);
+      return target.definition;
+    };
+    const expectedGotos = await Promise.all(reads.map(([, target]) => location(target)));
+    const expectedSites = await Promise.all(
+      bindings.map(async (binding) => {
+        const sites = [binding, ...reads.filter(([, target]) => target === binding).map(([site]) => site)];
+        return (await Promise.all(sites.map(location))).sort();
+      }),
+    );
+    const expectedEdges = [];
+    for (const [site, target, caller] of reads) {
+      if (!caller) continue;
+      expectedEdges.push([
+        await location(site),
+        defNodeId(await definition(caller)),
+        defNodeId(await definition(target)),
+      ]);
+    }
+    for (const site of changed ? [] : [parameter, iteration, shorthand]) {
+      const rename = await previewRenameInSnapshot(snapshot, {
+        root,
+        handle: symbolId(await definition(site)),
+        newName: "renamed",
+      });
+      expect(rename.edits.map(({ oldText, newText }) => [oldText, newText])).toEqual([
+        ["hit", "hit: renamed"],
+        ["hit", "renamed"],
+      ]);
+    }
+    expect(result.gotos).toEqual(expectedGotos);
+    expect(result.references).toEqual(expectedSites.map((sites) => ({ coverage: "complete", sites })));
+    expect(result.renames).toEqual(expectedSites.map((sites) => ({ safe: true, sites })));
+    expect(
+      calls
+        .map(({ site, from, to }) => [`${file}:${site?.range.start.line}:${site?.range.start.column}`, from, to])
+        .sort(),
+    ).toEqual(expectedEdges.sort());
+    return { result, calls };
+  }
+
+  try {
+    for (const changed of [false, true, "delete", false] as const) {
+      if (changed === "delete") {
+        await fs.unlink(sourceFile);
+        const warm = await snapshotOf(root, await buildProjectIndexIncremental(root, options));
+        expect(warm.files).toEqual([]);
+        expect(warm.symbolGraph.edges).toEqual([]);
+        continue;
+      }
+      const binding = changed ? "_" : "hit";
+      const shorthand = changed ? ".." : "hit";
+      await fs.writeFile(
+        sourceFile,
+        [
+          "struct Wrap { hit: fn() } struct Outer { inner: Wrap }",
+          "fn hit() {}",
+          `fn parameter((Wrap { ${shorthand} }, _): (Wrap, u8)) {`,
+          "    hit();",
+          "}",
+          "fn run(hit: fn(), opt: Option<fn()>, wrapped: Outer, xs: [Wrap; 1]) {",
+          `    if let Some(${binding}) = { hit(); opt }`,
+          "        && { hit(); true }",
+          `        && let Some(${binding}) = { hit(); opt }`,
+          "    {",
+          "        hit();",
+          "    } else { hit(); }",
+          "    while let Some(hit) = opt && let Some(hit) = { hit(); opt } {",
+          "        hit();",
+          "        break;",
+          "    }",
+          "    let hit = hit;",
+          `    for Wrap { ${shorthand} } in { hit(); xs } {`,
+          "        hit();",
+          "    }",
+          "    hit();",
+          `    let Outer { inner: Wrap { ${shorthand} } } = { hit(); wrapped };`,
+          "    hit();",
+          "}",
+          "fn outside() { hit(); }",
+          "",
+        ].join("\n"),
+      );
+      const cold = await answers(await buildProjectIndex(root, coldOptions), changed);
+      expect(await answers(await buildProjectIndexIncremental(root, options), changed)).toEqual(cold);
+      if (cache === "disk") {
+        closeDiskCacheDatabase(root, options);
+        clearMemoryCache();
+        expect(await answers(await buildProjectIndex(root, options), changed)).toEqual(cold);
+      }
+    }
+  } finally {
+    if (cache === "disk") closeDiskCacheDatabase(root, options);
+    clearMemoryCache();
+    await fs.rm(root, { recursive: true, force: true });
+    await fs.rm(cacheDir, { recursive: true, force: true });
   }
 });
 

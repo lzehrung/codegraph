@@ -1,0 +1,1 @@
+Rust for pattern hooks preserve lowercase bindings in the presence of same-named imports.
