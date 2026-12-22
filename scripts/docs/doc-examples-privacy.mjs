@@ -13,6 +13,9 @@ const REGEX_SYNTAX = /[\\^$()[\]+*?{|]/u;
 const EMAIL = /[\p{L}\p{N}._%+!-]+@[a-z0-9.-]+\.[a-z]{2,}\b/iu;
 const TOKEN = /\b(?:(?:ghp_|github_pat_|npm_|sk-)[a-z0-9_-]+|AKIA[a-z0-9]{16}|Bearer[ \t]+[a-z0-9._~+/=-]+)/iu;
 
+// Account names that every hosted CI machine or container shares; they are ordinary words in documentation.
+const SHARED_ACCOUNTS = new Set(["runner", "root"]);
+
 function escaped(value) {
   return value.replace(/[.*+?^${}()|[\]\\]/gu, "\\$&");
 }
@@ -47,7 +50,7 @@ export function createExamplePrivacyGuard({
   homeDirectories = [os.homedir(), os.userInfo().homedir],
   env = process.env,
 } = {}) {
-  const user = identityPattern([username]);
+  const user = identityPattern(SHARED_ACCOUNTS.has(username) ? [] : [username]);
   const host = identityPattern([hostname, hostname.split(".")[0]]);
   const homes = homeDirectories.filter(Boolean).map(normalizeHome);
   const inherited = new Set();

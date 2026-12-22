@@ -205,3 +205,14 @@ it("does not expose the generator's inherited environment to a producer child", 
     color: "1",
   });
 });
+
+it("allows the shared CI account name as a word but still rejects its home directory", () => {
+  const check = createExamplePrivacyGuard({
+    username: "runner",
+    hostname: "ci-host",
+    homeDirectories: ["/home/runner"],
+    env: {},
+  });
+  expect(() => check("ci", "the test runner finished")).not.toThrow();
+  expect(() => check("ci", "/home/runner/work/a.ts")).toThrow(/home directory/);
+});
