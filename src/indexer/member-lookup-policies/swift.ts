@@ -2,8 +2,9 @@
  * Swift additions to member navigation, to the call edges of resolved member calls, and to reference collection. This
  * module imports no navigation module: those import the policy registry, so the helpers it needs arrive as `deps`.
  */
-import { supportForFileWithoutHeaderSample } from "../../languages.js";
+import { supportForFileWithoutHeaderSample, type LanguageSupport } from "../../languages.js";
 import type { SyntaxNodeLike } from "../../languages/types.js";
+import { fieldIncludesNode } from "../../util/ast.js";
 import {
   isSwiftBareName,
   isSwiftCallee,
@@ -25,12 +26,131 @@ import {
 } from "../declaration-visibility.js";
 import type { ParsedFileContext } from "../parse-context.js";
 import { ensureParsedContextForIndex, rethrowStaleQuerySource } from "../parsed-cache.js";
-import { isSwiftShorthandBindingName } from "../scope-binding-policies/swift-binding.js";
+import {
+  isSwiftCaptureRead,
+  isSwiftShorthandBindingName,
+  swiftImplicitErrorScope,
+  swiftOptionalBindingSubject,
+  swiftUnprovenPatternScope,
+} from "../scope-binding-policies/swift-binding.js";
+import { findClosestScopeBinding } from "../scope-lookup.js";
 import { getSharedOwnerIdentity, sharedOwnerCanUseMembers } from "../shared-owner-identity.js";
 import { isSwiftExtensionContainer, swiftSharedOwnerRules, swiftCrossFileMemberHidden } from "./swift-owner.js";
 import { SymbolKind, type ProjectIndex, type SymbolDef } from "../types.js";
-import type { MemberLookupDeps, MemberLookupPolicy, MemberOwnerRef, MemberUse } from "./types.js";
+import type { ScopeIndex } from "../scope-types.js";
+import type {
+  MemberLookupDeps,
+  MemberLookupPolicy,
+  MemberOwnerRef,
+  MemberUse,
+  ReceiverSyntaxContext,
+  ReceiverSyntaxDeps,
+  ReceiverSyntaxRules,
+} from "./types.js";
 import { swiftPropertyRenameCompanions } from "./swift-property-witness.js";
+
+/** The written type or initializer next to this binding, not the first value in a grouped declaration. */
+function swiftBindingSyntax(name: SyntaxNodeLike): SyntaxNodeLike | null {
+  const parent = name.parent;
+  if (parent?.type === "parameter" || parent?.type === "lambda_parameter") {
+    let type: SyntaxNodeLike | null = null;
+    for (let index = 0, child; (child = parent.child(index)); index += 1) {
+      if (child.startIndex < name.endIndex) continue;
+      if (child.type === "...") return null;
+      if (fieldIncludesNode(parent, "name", child)) type = child;
+    }
+    return type;
+  }
+  if (parent?.type !== "pattern") return null;
+  const declaration = parent.parent;
+  if (declaration?.type !== "property_declaration" && declaration?.type !== "protocol_property_declaration") {
+    return null;
+  }
+  for (let index = 0, child; (child = declaration.child(index)); index += 1) {
+    if (child.startIndex < parent.endIndex) continue;
+    if (child.type === "," || child.type === "ERROR") return null;
+    if (child.type === "type_annotation" || fieldIncludesNode(declaration, "value", child)) return child;
+  }
+  return null;
+}
+
+/** A single nominal name; a dotted type path must not be truncated to its outer name. */
+function swiftNominalReceiverType(type: SyntaxNodeLike | null): SyntaxNodeLike | null {
+  if (type?.type !== "user_type" || type.child(1)?.type === ".") return null;
+  const name = type.child(0);
+  return name?.type === "type_identifier" ? name : null;
+}
+
+/** A capture of a bare name copies its type. Only a weak capture makes a non-optional source optional. */
+function swiftValueReceiverType(
+  name: SyntaxNodeLike,
+  source: string,
+  support: LanguageSupport,
+  syntax: ReceiverSyntaxContext,
+  deps: ReceiverSyntaxDeps,
+  scope: ScopeIndex,
+  requiresOptional: boolean,
+): SyntaxNodeLike | null {
+  const capture = name.parent?.type === "capture_list_item" ? name.parent : null;
+  let declaration = name;
+  if (capture) {
+    const value = capture.childForFieldName("value") ?? name;
+    if (value.type !== "simple_identifier") return null;
+    const outerBinding = findClosestScopeBinding(scope, value.text, value, support);
+    if (!outerBinding?.node || (outerBinding.kind !== "local" && outerBinding.kind !== "param")) return null;
+    declaration = outerBinding.node;
+  }
+  const evidence = swiftBindingSyntax(declaration);
+  if (!evidence) return null;
+  const type = evidence.type === "type_annotation" ? evidence.childForFieldName("name") : evidence;
+  if (type?.type === "optional_type") {
+    // A written optional parameter provides its receiver type only after an optional binding.
+    if (!requiresOptional && evidence.type !== "type_annotation") return null;
+    return swiftNominalReceiverType(type.childForFieldName("wrapped"));
+  }
+  if (requiresOptional) {
+    const modifier = capture?.namedChildren.find((child) => child.type === "ownership_modifier");
+    if (modifier?.child(0)?.type !== "weak") return null;
+  }
+  if (type?.type === "user_type") return swiftNominalReceiverType(type);
+  return deps.constructionTypeName(evidence, source, support, syntax);
+}
+
+const swiftPositionedBindingType: NonNullable<ReceiverSyntaxRules["positionedBindingType"]> = (
+  receiver,
+  source,
+  support,
+  syntax,
+  deps,
+  scope,
+) => {
+  const spelling = receiver.text;
+  const binding = findClosestScopeBinding(scope, spelling, receiver, support);
+  const name = binding?.node;
+  const canonical = support.normalizeIdentifier(spelling);
+  const unproven = swiftUnprovenPatternScope(receiver, canonical);
+  if (unproven && (!name || name.startIndex < unproven.startIndex)) return null;
+  if (!binding) return swiftImplicitErrorScope(receiver, canonical) ? null : undefined;
+  if (binding.kind !== "local" && binding.kind !== "param") return undefined;
+  if (!name) return null;
+  const subject = swiftOptionalBindingSubject(name);
+  if (subject) {
+    if (subject.type === "as_expression") {
+      if (subject.childForFieldName("expr") && subject.child(1)?.child(0)?.type === "as?") {
+        return swiftNominalReceiverType(subject.childForFieldName("name"));
+      }
+      return null;
+    }
+    const shorthand = subject.type === "value_binding_pattern";
+    if (!shorthand && subject.type !== "simple_identifier") return null;
+    const outer = findClosestScopeBinding(scope, shorthand ? name.text : subject.text, subject, support)?.node;
+    if (!outer) return null;
+    const implicit = shorthand ? swiftImplicitErrorScope(name, canonical) : null;
+    if (implicit && outer.startIndex < implicit.startIndex) return null;
+    return swiftValueReceiverType(outer, source, support, syntax, deps, scope, true);
+  }
+  return swiftValueReceiverType(name, source, support, syntax, deps, scope, false);
+};
 
 /** Whether the declaration of the Swift variable `member` proves a call of it: an enum case or a function value. */
 async function variableIsInvocable(index: ProjectIndex, member: SymbolDef, deps: MemberLookupDeps): Promise<boolean> {
@@ -474,6 +594,7 @@ export const swiftMemberLookupPolicy: MemberLookupPolicy = {
     implicit: { names: "all" },
     ownMemberMissReason: "No matching Swift member definition",
     access: { unitPeerNames: true },
+    syntax: { positionedBindingType: swiftPositionedBindingType },
   },
   async callEdge(index, member, callee, source, deps) {
     // A call of a type constructs it.
@@ -539,8 +660,13 @@ export const swiftMemberLookupPolicy: MemberLookupPolicy = {
     };
   },
   renameCompanions: swiftPropertyRenameCompanions,
-  unprovenDeclarationCounterpart: (_index, _file, node, definition) =>
-    definition.kind === SymbolKind.Variable && isSwiftShorthandBindingName(node),
+  referenceFamilyUnproven: (name) =>
+    isSwiftCaptureRead(name) ||
+    (name.parent?.type === "capture_list_item" && normalizeSwiftIdentifier(name.text) === "self"),
+  unprovenDeclarationCounterpart: (_index, _file, node, definition) => {
+    if (isSwiftCaptureRead(node)) return "shared-reference";
+    return definition.kind === SymbolKind.Variable && isSwiftShorthandBindingName(node);
+  },
   async nestedMember(index, owner, name, deps) {
     return deps.declaresMembers(owner) ? await deps.nestedTypeOf(index, owner, name) : undefined;
   },

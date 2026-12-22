@@ -1,7 +1,12 @@
 import type { LanguageDefinition } from "../types.js";
 import { registerLanguage } from "../registry.js";
 import { classifyByParentType, isNameFieldOnParent, nodeTypeIn } from "./shared.js";
-import { hasNonAsciiCodePoint } from "../../util/identifiers.js";
+import {
+  normalizeRustIdentifier,
+  rustAcceptsOrdinaryLocal,
+  rustCreatesBlockScope,
+  rustPatternOwnerOfBinding,
+} from "../../indexer/scope-binding-policies/rust-pattern-syntax.js";
 
 export const RUST_DEF: LanguageDefinition = {
   id: "rust",
@@ -108,15 +113,10 @@ export const RUST_DEF: LanguageDefinition = {
       (macro_definition name: (identifier) @name)
       (let_declaration pattern: (identifier) @name)
       (parameter pattern: (identifier) @name)
-      (closure_parameters [
-        (identifier) @name
-        (reference_pattern (identifier) @name)
-        (tuple_pattern (identifier) @name)
-        (parameter pattern: [
-          (reference_pattern (identifier) @name)
-          (tuple_pattern (identifier) @name)
-        ])
-      ])
+      (let_condition pattern: (_) @binding_pattern)
+      (let_declaration pattern: (_) @binding_pattern alternative: (block))
+      (match_pattern) @binding_pattern
+      (closure_parameters) @binding_pattern
     `,
     importBindings: `
       (mod_item name: (identifier) @from) @stmt
@@ -135,6 +135,8 @@ export const RUST_DEF: LanguageDefinition = {
   },
   nodeTypes: {
     identifier: ["identifier", "type_identifier"],
+    shorthandPropertyIdentifier: ["shorthand_field_identifier"],
+    shorthandPropertyParent: "shorthand_field_initializer",
     memberExpression: "field_expression",
   },
   supportsCrossModuleSymbols: true,
@@ -151,8 +153,10 @@ export const RUST_DEF: LanguageDefinition = {
     trait_item: "class",
   }),
   createsFunctionScope: nodeTypeIn(["function_item", "closure_expression"]),
-  createsBlockScope: nodeTypeIn(["block"]),
+  createsBlockScope: rustCreatesBlockScope,
   isDeclarationName: (node) =>
+    node.type === "shorthand_field_identifier" ||
+    !!rustPatternOwnerOfBinding(node) ||
     isNameFieldOnParent(node, [
       "function_item",
       "function_signature_item",
@@ -166,8 +170,7 @@ export const RUST_DEF: LanguageDefinition = {
       "static_item",
       "macro_definition",
     ]) ||
-    isNameFieldOnParent(node, ["let_declaration", "parameter"], "pattern") ||
-    (node.type === "identifier" && node.parent?.type === "closure_parameters"),
-  normalizeIdentifier: (name) => (hasNonAsciiCodePoint(name) ? name.normalize("NFC") : name),
+    (rustAcceptsOrdinaryLocal(node) && isNameFieldOnParent(node, ["let_declaration", "parameter"], "pattern")),
+  normalizeIdentifier: normalizeRustIdentifier,
 };
 registerLanguage(RUST_DEF);

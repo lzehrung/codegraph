@@ -4,11 +4,11 @@
 
 ## Run
 
-Build both checkouts first and keep them unchanged during the run. Create pinned clean checkouts from [`scripts/benchmarks/corpus.json`](../../scripts/benchmarks/corpus.json):
+Build both checkouts first and keep them unchanged during the run. Create pinned clean checkouts from [`scripts/benchmarks/corpus.json`](../../scripts/benchmarks/corpus.json). Use the [same heavy lock](../../CONTRIBUTING.md#maintainer-merges) as other jobs so the paired rounds run without concurrent heavy work:
 
 ```bash
 node scripts/benchmarks/create-pinned-corpora.mjs /data/corpora
-npm run bench:paired -- /checkouts/base /checkouts/head \
+npm run heavy -- --exclusive -- npm run bench:paired -- /checkouts/base /checkouts/head \
   --corpus-dir /data/corpora --output /data/results/paired.json
 ```
 

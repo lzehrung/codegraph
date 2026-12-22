@@ -56,6 +56,8 @@ import type {
   ScopeIndex,
   ScopeLookup,
   ScopeNameReadWalk,
+  ScopePatternBinder,
+  ScopePatternShadow,
 } from "./scope-types.js";
 import { goReceiverNameNodes, isRecoveredTypeParameterName, pythonTypeParameterInHeader } from "./type-parameters.js";
 import { isCppTemplateArgumentName } from "./scope-binding-policies/cpp-binding.js";
@@ -80,11 +82,17 @@ import { pythonTargetDirective } from "../util/python-targets.js";
 import { ecmaScriptStatementDeclarations } from "./scope-binding-policies/ecmascript-binding.js";
 import {
   createRustNameReadWalk,
+  rustDoubtfulPatternRead,
   rustMacroFieldSelector,
   rustPatternBindingVisibleAt,
 } from "./scope-binding-policies/rust-binding.js";
+import { rustAcceptsOrdinaryLocal, rustStatementPattern } from "./scope-binding-policies/rust-pattern-syntax.js";
+import { bindRustPattern } from "./scope-binding-policies/rust-patterns.js";
 import {
+  isSwiftCaptureBindingName,
+  isSwiftCaptureRead,
   isSwiftVariableBindingName,
+  swiftCaptureBindingHidden,
   swiftConditionalBindingParents,
   swiftImplicitErrorScope,
   swiftPatternBindingVisibleAt,
@@ -161,6 +169,9 @@ export type ScopeNodeRow = {
   declarationPatternName?: (node: SyntaxNodeLike) => SyntaxNodeLike | null;
   declarationPatternScopeTypes?: ReadonlySet<string>;
   patternBindingVisibleAt?: (declaration: SyntaxNodeLike, use: SyntaxNodeLike) => boolean;
+  patternBinder?: ScopePatternBinder;
+  /** Syntax-only fallback when a name read has no active walk. */
+  patternMayShadow?: ScopePatternShadow;
   /** Exhaustive declaration parents that the visibility hook can hide; absent means every binding needs it. */
   conditionalBindingParents?: ReadonlySet<string>;
   /** Node types that introduce type parameters (including defaulted and variadic forms). */
@@ -623,10 +634,12 @@ export function bindingHiddenFromUse(
   typeOnly: boolean,
   crossedGate: boolean,
   normalizeIdentifier: (name: string) => string,
+  patternMayShadow = row.patternMayShadow,
 ): boolean {
   if (methodCall && binding.kind === "local") return true;
   if (typeOnly && isValueNamespaceBinding(binding)) return true;
   if (crossedGate && localHiddenByGate(row, binding)) return true;
+  if (use && patternMayShadow?.(use, binding.node)) return true;
   if (use && binding.node && row.patternBindingVisibleAt) {
     const needsCheck = !row.conditionalBindingParents || binding.conditionalVisibility;
     if (needsCheck && !row.patternBindingVisibleAt(binding.node, use)) return true;
@@ -751,6 +764,8 @@ const DOCUMENT_SCOPE_NODES: ScopeNodeRow = {};
 const STYLE_SCOPE_NODES: ScopeNodeRow = {
   childSkipNameTypes: new Set(["identifier"]),
 };
+
+const ZIG_MEMBER_CONTAINERS = new Set(["struct_declaration", "enum_declaration", "union_declaration"]);
 
 export const SCOPE_NODE_ROWS: Record<string, ScopeNodeRow> = {
   js: ECMASCRIPT_SCOPE_NODES,
@@ -999,6 +1014,13 @@ export const SCOPE_NODE_ROWS: Record<string, ScopeNodeRow> = {
     variableDeclarationTypes: new Set(["field_declaration", "let_declaration", "const_item", "static_item"]),
     patternBindingTypes: new Set(["let_declaration", "const_item", "static_item"]),
     patternBindingVisibleAt: rustPatternBindingVisibleAt,
+    patternBinder: bindRustPattern,
+    patternMayShadow: rustDoubtfulPatternRead,
+    acceptLocalCapture: rustAcceptsOrdinaryLocal,
+    statementDeclarations: (node, hoisting) => {
+      const pattern = hoisting ? null : rustStatementPattern(node);
+      return pattern ? [pattern] : undefined;
+    },
     bindingRules: { nonLexicalUse: rustMacroFieldSelector },
     memberContainerTypes: new Set(["impl_item"]),
     // A parameter's `type` field is a sibling of its `pattern`, not a nested pattern. A tuple or
@@ -1093,6 +1115,10 @@ export const SCOPE_NODE_ROWS: Record<string, ScopeNodeRow> = {
       enter: () => undefined,
       leave: () => undefined,
       unproven: (node) => {
+        if (isSwiftCaptureRead(node)) {
+          const outer = lookup(node.text, node);
+          return outer ? [outer] : undefined;
+        }
         const read = swiftUnprovenBindingRead(node);
         if (!read) return undefined;
         const own = lookup(node.text, node, (binding) => binding.node?.id === node.id);
@@ -1105,6 +1131,7 @@ export const SCOPE_NODE_ROWS: Record<string, ScopeNodeRow> = {
     referenceNeedsVerification: (node, _errors, _imports, normalize) =>
       !!swiftUnprovenPatternScope(node, normalize(node.text)),
     acceptLocalCapture: (name) => {
+      if (name.parent?.type === "capture_list_item") return isSwiftCaptureBindingName(name);
       if (swiftConditionalBindingParents.has(name.parent?.type ?? "")) return isSwiftVariableBindingName(name);
       if (name.parent?.type !== "lambda_parameter") return true;
       if (name.text === "_") return false;
@@ -1116,6 +1143,7 @@ export const SCOPE_NODE_ROWS: Record<string, ScopeNodeRow> = {
     },
     typeOnlyName: isSwiftExtensionTypeName,
     namespaceHidesBinding: (_row, binding, use, normalize) => {
+      if (binding.node && swiftCaptureBindingHidden(binding.node, use)) return true;
       const closureType = use.type === "type_identifier" && binding.node?.parent?.type === "lambda_parameter";
       if (closureType && binding.kind === "param") {
         return true;
@@ -1128,7 +1156,8 @@ export const SCOPE_NODE_ROWS: Record<string, ScopeNodeRow> = {
     classNameTypes: new Set(["class_declaration"]),
     enumMemberTypes: new Set(["enum_entry"]),
     unnamedFunctionScopeTypes: new Set(["init_declaration", "subscript_declaration"]),
-    variableDeclarationTypes: new Set(["assignment"]),
+    variableDeclarationTypes: new Set(["assignment", "capture_list"]),
+    variableDeclaratorTypes: new Set(["capture_list_item"]),
     assignmentDeclarationTypes: new Set(["assignment"]),
     assignmentIdentifierTypes: new Set(["identifier"]),
     memberContainerTypes: new Set(["class_body", "class_declaration"]),
@@ -1187,7 +1216,17 @@ export const SCOPE_NODE_ROWS: Record<string, ScopeNodeRow> = {
     // Zig has no implicit member scope: inside a container, a sibling member is reachable only
     // through `Self.`, `@This()`, or an instance, so a member function's name must not land in the
     // file scope.
-    memberContainerTypes: new Set(["struct_declaration", "enum_declaration", "union_declaration"]),
+    memberContainerTypes: ZIG_MEMBER_CONTAINERS,
+    memberSelectorFields: { field_expression: "member" },
+    memberSelectorReceiverFields: { field_expression: "object" },
+    // A file is a container too. Only declarations in a lexical block are definitely not members.
+    memberSelectorRejectsBinding({ node }) {
+      for (let parent = node?.parent; parent; parent = parent.parent) {
+        if (parent.type === "block") return true;
+        if (ZIG_MEMBER_CONTAINERS.has(parent.type) || parent.type === "opaque_declaration") return false;
+      }
+      return false;
+    },
 
     childSkipNameTypes: new Set(["identifier", "parameters"]),
     wholeScopeKinds: WHOLE_FILE_SCOPE,

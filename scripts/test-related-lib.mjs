@@ -2,6 +2,7 @@ import path from "node:path";
 import { isDeepStrictEqual } from "node:util";
 import ts from "typescript";
 import { nativeRequiredSuites } from "./run-native-required-tests.mjs";
+import { languageEntriesForPath, languages } from "./test-related-languages.mjs";
 
 const consumerCore = [
   "tests/goto.test.ts",
@@ -23,48 +24,6 @@ const dependencyFields = [
   "bundledDependencies",
   "overrides",
 ];
-
-// Language suite, call-form runner (if any), and additional exact path tokens.
-const languages = [
-  ["adoc", null],
-  ["astro", null],
-  ["c", "c", "c-family"],
-  ["cpp", "cpp", "c-family"],
-  ["csharp", "csharp"],
-  ["css", null],
-  ["go", "go"],
-  ["hbs", null],
-  ["html", null],
-  ["java", "java", "jvm"],
-  ["javascript", "js", "js-family", "ecmascript"],
-  ["kotlin", "kotlin", "jvm"],
-  ["less", null],
-  ["markdown", null],
-  ["mdx", null],
-  ["php", "php"],
-  ["python", "python"],
-  ["rst", null],
-  ["ruby", "ruby"],
-  ["rust", "rust"],
-  ["scss", null],
-  ["sql", null],
-  ["svelte", null],
-  ["swift", "swift"],
-  ["terraform", null],
-  ["tsx", "tsx", "js-family", "ecmascript"],
-  ["typescript", "ts", "js-family", "ecmascript"],
-  ["vue", null],
-  ["zig", "zig"],
-].map(([language, matrix, ...aliases]) => {
-  const tokens = [language, matrix, ...aliases].filter(Boolean).join("|");
-  return {
-    language,
-    matrix,
-    matches: new RegExp(`(?:^|[/_.-])(?:${tokens})(?=$|[/_.-])`),
-    // A top-level suite named for the language or an alias: tests/<token>.test.ts or tests/<token>-*.test.ts.
-    suite: new RegExp(`^tests/(?:${tokens})(?:-[^/]*)?\\.test\\.ts$`),
-  };
-});
 
 const extensions = [".mjs", ".js", ".mts", ".ts", ".jsx", ".tsx", ".json"];
 const tsSubstitutions = new Map([
@@ -182,10 +141,8 @@ export function selectAffectedTests({ changedFiles, files, testFiles, readFile, 
   };
   for (const file of changed) {
     if (!/^(?:src|tests)\//.test(file)) continue;
-    const stem = file.slice(0, file.length - path.posix.extname(file).length);
-    for (const entry of languages) {
-      const { language, matrix, matches } = entry;
-      if (!matches.test(stem)) continue;
+    for (const entry of languageEntriesForPath(file)) {
+      const { language, matrix } = entry;
       const reason = `${language} language: ${file}`;
       add(`tests/languages/${language}.test.ts`, reason);
       if (matrix) add(`tests/call-form-matrix.${matrix}.test.ts`, reason);

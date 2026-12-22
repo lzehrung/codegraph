@@ -3,14 +3,9 @@ import fsp from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
 import { describe, expect, it } from "vitest";
+import { exampleDeclarations, exampleDocs } from "../scripts/maintainer/docs-test-inputs.mjs";
 
 const rootDir = path.resolve(import.meta.dirname, "..");
-const documentedFiles = [
-  "README.md",
-  "docs/library-api.md",
-  "docs/agent-workflows.md",
-  "packages/codegraph-core/README.md",
-] as const;
 const typescriptPath = path.join(rootDir, "node_modules", "typescript", "bin", "tsc");
 
 type DocumentedExample = {
@@ -47,13 +42,7 @@ function documentationTsconfig() {
       typeRoots: [path.join(rootDir, "node_modules", "@types")],
       types: ["node"],
       verbatimModuleSyntax: true,
-      paths: {
-        "@lzehrung/codegraph": ["dist/index.d.ts"],
-        "@lzehrung/codegraph/agent": ["dist/agent.d.ts"],
-        "@lzehrung/codegraph/mcp": ["dist/mcp.d.ts"],
-        "@lzehrung/codegraph-core": ["packages/codegraph-core/dist/index.d.ts"],
-        "@lzehrung/codegraph-core/agent": ["packages/codegraph-core/dist/agent.d.ts"],
-      },
+      paths: exampleDeclarations,
     },
     include: ["*.ts"],
   };
@@ -62,7 +51,7 @@ function documentationTsconfig() {
 describe("documented TypeScript examples", () => {
   it("compiles every TypeScript fence against built declarations", async () => {
     const documentSources = await Promise.all(
-      documentedFiles.map(async (file) => ({ file, source: await fsp.readFile(path.join(rootDir, file), "utf8") })),
+      exampleDocs.map(async (file) => ({ file, source: await fsp.readFile(path.join(rootDir, file), "utf8") })),
     );
     const examples = documentSources.flatMap(({ file, source }) => extractTypeScriptExamples(file, source));
     expect(examples.length).toBeGreaterThan(0);

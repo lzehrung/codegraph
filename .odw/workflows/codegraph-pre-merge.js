@@ -20,7 +20,7 @@ export const meta = {
 // args: { base, head?, baseline, pinnedCorpusDir, goals?, corpora?, mode?, priorResult?, priorHead?, scratch?,
 //         snapshotJobs?, cacheDir?, cacheMaxBytes?, heavyLock?, priorSnapshots?: [{ dir, key }], snapshotKeysOnly?,
 //         acceptedCosts?: [{ fingerprint (or id), reason }],
-//         extraCorpusSampleSize?, extraCorpusSeed?, laneBudgetSeconds?, performance?: "force" | "skip",
+//         extraCorpusSampleSize?, extraCorpusSeed?, laneBudgetSeconds?, performance?: "force" | "skip", cache?: "force",
 //         models?: { review }, adapters?: { review } }
 const { spawn } = process.getBuiltinModule("node:child_process");
 const fs = process.getBuiltinModule("node:fs");
@@ -34,6 +34,15 @@ const workflowFile =
   /\n\/\/# sourceURL=([^\r\n]+)/u.exec(workflowSource)?.[1] ??
   nodePath.join(process.cwd(), ".odw", "workflows", "codegraph-pre-merge.js");
 const evidenceModule = nodePath.resolve(nodePath.dirname(workflowFile), "../../scripts/review-evidence-cache.mjs");
+const requireFromWorkflow = createRequire(evidenceModule);
+const {
+  isWarmParityGoal,
+  reviewCacheScope,
+  reviewLanguageScope,
+  reviewMatrixScope,
+  reviewPinnedScope,
+  reviewTimingCorpora,
+} = requireFromWorkflow("./review-scope.mjs");
 const {
   CACHE_FORMAT,
   LEDGER_FILES,
@@ -47,7 +56,7 @@ const {
   ledgerKeyInputs,
   reviewInputs,
   snapshotKeyInputs,
-} = createRequire(evidenceModule)(evidenceModule);
+} = requireFromWorkflow(evidenceModule);
 const TEXT = { type: "string" };
 const COUNT = { type: "integer" };
 const TEXTS = { type: "array", items: TEXT };
@@ -129,8 +138,8 @@ const WORK_BUILD_COUNTERS = ["total", "parsed", "cached", "changed", "failed", "
 // Build counters where head above base is added work; the others are reported only.
 const WORK_GROWTH_BUILD_COUNTERS = ["parsed", "changed", "failed", "misses"];
 // Bump when saved Prepare or lane results change shape; older saved results then stop matching.
-const RESUME_FORMAT = 3;
-const DEFAULT_CACHE_MAX_BYTES = 5 * 1024 ** 3;
+const RESUME_FORMAT = 4;
+const DEFAULT_CACHE_MAX_BYTES = 15 * 1024 ** 3;
 // Entries used this recently may belong to a review still running elsewhere, so eviction keeps them.
 const RECENT_USE_MS = 6 * 60 * 60 * 1000;
 // Temporary directories older than this belong to a writer that stopped.
@@ -153,7 +162,12 @@ const FINDING = {
     evidence: TEXT,
     suggestedFix: TEXT,
   },
-  required: ["lane", "severity", "title", "location", "evidence", "suggestedFix"],
+};
+const GAP_SEVERITY = {
+  "observed-regression": "P0",
+  "missing-consumer": "P1",
+  "missing-parity": "P1",
+  "additional-coverage": "P2",
 };
 const CLASSIFIED_CHANGES = {
   type: "object",
@@ -176,6 +190,7 @@ const TIMING = {
   properties: {
     operation: { type: "string", enum: Object.keys(TIMING_OPERATIONS) },
     corpus: TEXT,
+    corpusId: TEXT,
     corpusFiles: COUNT,
     baseMs: { type: "number" },
     headMs: { type: "number" },
@@ -187,6 +202,7 @@ const TIMING = {
   required: [
     "operation",
     "corpus",
+    "corpusId",
     "corpusFiles",
     "baseMs",
     "headMs",
@@ -199,32 +215,8 @@ const TIMING = {
 const PREPARE = {
   type: "object",
   additionalProperties: false,
-  properties: {
-    source: TEXT,
-    baseline: TEXT,
-    scratch: TEXT,
-    corpora: TEXTS,
-    baseCommit: TEXT,
-    headCommit: TEXT,
-    changedFiles: TEXTS,
-    performanceCorpus: TEXT,
-    performanceCorpusFiles: COUNT,
-    evidence: TEXT,
-    blocker: TEXT,
-  },
-  required: [
-    "source",
-    "baseline",
-    "scratch",
-    "corpora",
-    "baseCommit",
-    "headCommit",
-    "changedFiles",
-    "performanceCorpus",
-    "performanceCorpusFiles",
-    "evidence",
-    "blocker",
-  ],
+  properties: { scratch: TEXT },
+  required: ["scratch"],
 };
 const VERDICTS = {
   type: "object",
@@ -283,13 +275,15 @@ function laneBudgets(overrides = {}) {
   }
   return { ...LANE_BUDGET_SECONDS, ...overrides };
 }
-function workSkipReason(timingInputsChanged, override) {
+function performanceSkipReason(timingInputsChanged, override) {
   if (override === "skip") return 'Disabled by performance: "skip".';
   if (override === "force" || timingInputsChanged) return "";
   return "The base-to-head diff changes nothing under src/, packages/, or scripts/benchmarks/.";
 }
 function timingSkipReason(work) {
-  if (input.performance === "force" || changedFiles.some((file) => HOT_PATH.test(file))) return "";
+  if (input.performance === "force" || timingFiles.some((file) => HOT_PATH.test(file))) return "";
+  // Without comparable counts, a timing-eligible edit must still be measured.
+  if (!work || work.unavailable.length) return "";
   const buildCounters = ["parsed"];
   const calls = ["read", "stat", "sql"];
   for (const row of work.rows) {
@@ -300,10 +294,6 @@ function timingSkipReason(work) {
       if (base && head && (base[1] < head[0] || head[1] < base[0])) return "";
     }
   }
-  if (work.unavailable.length)
-    throw new Error(
-      `Cannot decide whether to time performance: ${work.unavailable.map(({ kind, side, reason, log }) => comparisonNotExecuted(`${kind} (${side})`, reason, log)).join("; ")}`,
-    );
   return "No core hot path changed, and deterministic parsed, read, stat, and SQL counts did not differ.";
 }
 function comparisonNotExecuted(name, reason, log) {
@@ -477,8 +467,8 @@ function runChild(command, commandArgs, options = {}) {
   });
 }
 // Only a quiet Node command goes through the lock runner, never an agent or the workflow itself.
-function runQuiet(argv, logFile) {
-  const args = heavyLock ? [heavyLockScript, "--lock", heavyLock, "--", "node", ...argv] : argv;
+function runQuiet(argv, logFile, ...lockFlags) {
+  const args = heavyLock ? [heavyLockScript, "--lock", heavyLock, ...lockFlags, "--", "node", ...argv] : argv;
   return runChild(nodeExecutable, args, { cwd: source, env: snapshotEnv, logFile });
 }
 async function git(directory, gitArgs, { raw = false } = {}) {
@@ -488,6 +478,48 @@ async function git(directory, gitArgs, { raw = false } = {}) {
   if (run.code !== 0) throw new Error(`git ${gitArgs.join(" ")} failed in ${directory}: ${run.stderr.trim()}`);
   return raw ? run.stdout : run.stdout.trim();
 }
+
+async function gitFileChanges(range) {
+  const output = await git(source, ["diff", "--name-status", "--no-renames", "-z", range], { raw: true });
+  const fields = output.split("\0");
+  const files = new Map();
+  for (let i = 0; i + 1 < fields.length; i += 2) files.set(fields[i + 1], fields[i]);
+  return files;
+}
+
+function gitFilePatch(range, file) {
+  return git(
+    source,
+    [
+      "diff",
+      "--unified=0",
+      "--no-ext-diff",
+      "--no-textconv",
+      "--no-color",
+      "--no-renames",
+      range,
+      "--",
+      `:(literal)${file}`,
+    ],
+    { raw: true },
+  );
+}
+
+async function checkNativeBuild(side) {
+  const entry = nodePath.join(distOf[side], "index.js");
+  const code = `
+    const api = await import(process.argv[1]);
+    if (!api.isNativeTreeSitterAvailable())
+      throw new Error("Native Tree-sitter is unavailable: " + String(api.getNativeTreeSitterLoadError?.() ?? ""));
+  `;
+  const run = await runChild(nodeExecutable, ["--input-type=module", "-e", code, pathToFileURL(entry).href], {
+    cwd: side === "base" ? baseline : source,
+    env: snapshotEnv,
+  }).catch((error) => ({ code: null, stderr: error.message }));
+  if (run.code !== 0)
+    throw new Error(`Review preparation stopped: ${side} ${entry} failed to load\n${run.stderr.trim()}`);
+}
+
 function logTail(file) {
   return fs.readFileSync(file, "utf8").trimEnd().split("\n").slice(-12).join("\n");
 }
@@ -1062,7 +1094,10 @@ const WORK_RUNNER_SOURCE = `(${workMatrixRunner.toString()})().catch((error) => 
 `;
 function snapshotCommand(snapshot, dist, directory) {
   const command = [nodePath.join(source, snapshot.script)];
-  if (snapshot.kind === "pinned-answers") command.push("--corpus-dir", pinnedCorpusDir);
+  if (snapshot.kind === "pinned-answers") {
+    command.push("--corpus-dir", pinnedCorpusDir);
+    if (pinnedAnswers.families.length) command.push("--families", pinnedAnswers.families.join(","));
+  }
   command.push("--dist", dist, "--dir", directory);
   return command;
 }
@@ -1073,7 +1108,7 @@ function reviewSnapshotInputs(kind, side) {
     kind,
     trees.head && trees[side],
     builds[side],
-    kind === "pinned-answers" ? inputIdentity.corpora : inputIdentity.fixtures,
+    kind === "pinned-answers" ? inputIdentity.pinned : inputIdentity.fixtures,
     inputIdentity.scripts[kind],
     runtime,
     environment,
@@ -1381,94 +1416,115 @@ async function timingRunner() {
   const { execFileSync } = process.getBuiltinModule("node:child_process");
   const { pathToFileURL } = process.getBuiltinModule("node:url");
   const [planFile, evidence] = process.argv.slice(2);
-  const { corpus, corpusFiles, checkouts, rounds, operations, measure } = JSON.parse(fs.readFileSync(planFile, "utf8"));
-  const directory = path.dirname(planFile);
-  const project = path.join(directory, "project");
-  const caches = path.join(directory, "cache");
-  const commands = [];
-  const sides = ["base", "head"];
-  try {
-    const excluded = new Set([".git", ".codegraph", "node_modules"]);
-    fs.cpSync(corpus, project, {
-      recursive: true,
-      filter: (file) => file === corpus || (!excluded.has(path.basename(file)) && !fs.lstatSync(file).isSymbolicLink()),
-    });
-    const load = new Function("specifier", "return import(specifier);");
-    const { listProjectFiles } = await load(
-      pathToFileURL(path.join(checkouts.base, "dist", "util", "project-files.js")).href,
-    );
-    const [file] = await listProjectFiles(project);
-    if (!file) throw new Error("The timing copy has no eligible file to edit.");
-    const edited = path.resolve(project, file);
-    const relative = path.relative(project, edited);
-    if (path.isAbsolute(relative) || relative === ".." || relative.startsWith(`..${path.sep}`))
-      throw new Error("The timing edit must be inside the project copy.");
-    const bytes = fs.statSync(edited).size;
-    const workload = path.join(directory, "workload.json");
-    fs.writeFileSync(workload, JSON.stringify({ buildOptions: {} }));
-    function sample(side, operation, name, warmup = false) {
-      const cache = path.join(caches, name, side);
-      const argv = ["--expose-gc", measure, checkouts[side], project, operation, cache, workload];
-      const text = execFileSync(process.execPath, argv, { cwd: project, encoding: "utf8", windowsHide: true });
-      const result = JSON.parse(text.trim().split("\n").at(-1));
-      if (!Number.isFinite(result.ms) || result.ms <= 0) throw new Error(`${side} ${name}: invalid elapsed time.`);
-      commands.push({ operation: name, side, warmup, argv: [process.execPath, ...argv], result });
-      return result.ms;
-    }
-    const timings = [];
-    const median = (samples) => [...samples].sort((a, b) => a - b)[Math.floor(samples.length / 2)];
-    for (const [operation, command] of Object.entries(operations)) {
-      const edit = operation === "one-file-update";
-      if (command === "nochange") for (const side of sides) sample(side, command, operation, true);
-      const times = { base: [], head: [] };
-      for (let round = 0; round < rounds; round++) {
-        if (edit) {
-          // Toggle the same byte in both builds' view of the project before each timed incremental update.
-          if (round % 2) fs.truncateSync(edited, bytes);
-          else fs.appendFileSync(edited, "\n");
-        }
-        const order = round % 2 ? ["head", "base"] : sides;
-        for (const side of order) times[side].push(sample(side, command, operation));
-      }
-      if (edit) fs.truncateSync(edited, bytes);
-      const baseMs = median(times.base);
-      const headMs = median(times.head);
-      timings.push({
-        operation,
-        corpus,
-        corpusFiles,
-        baseMs,
-        headMs,
-        slowerPercent: (headMs / baseMs - 1) * 100,
-        baseRoundsMs: times.base,
-        headRoundsMs: times.head,
-        evidence,
+  const { corpora, checkouts, rounds, operations, measure } = JSON.parse(fs.readFileSync(planFile, "utf8"));
+  const load = new Function("specifier", "return import(specifier);");
+  const { listProjectFiles } = await load(
+    pathToFileURL(path.join(checkouts.base, "dist", "util", "project-files.js")).href,
+  );
+  const timings = [];
+  for (const { id, directory: corpus, buildOptions } of corpora) {
+    const directory = path.join(path.dirname(planFile), id);
+    fs.mkdirSync(directory);
+    timings.push(...(await timeProject(id, corpus, buildOptions, directory)));
+  }
+  fs.writeFileSync(evidence, JSON.stringify({ timings }));
+
+  async function timeProject(corpusId, corpus, buildOptions, directory) {
+    const project = path.join(directory, "project");
+    const caches = path.join(directory, "cache");
+    const evidenceFile = path.join(directory, "timings.json");
+    const commands = [];
+    const sides = ["base", "head"];
+    try {
+      const excluded = new Set([".git", ".codegraph", "node_modules"]);
+      fs.cpSync(corpus, project, {
+        recursive: true,
+        filter: (file) =>
+          file === corpus || (!excluded.has(path.basename(file)) && !fs.lstatSync(file).isSymbolicLink()),
       });
+      const files = await listProjectFiles(project, undefined, buildOptions.discovery);
+      const [file] = files;
+      const corpusFiles = files.length;
+      if (!file) throw new Error(`The timing copy of ${corpusId} has no eligible file to edit.`);
+      const edited = path.resolve(project, file);
+      const relative = path.relative(project, edited);
+      if (path.isAbsolute(relative) || relative === ".." || relative.startsWith(`..${path.sep}`))
+        throw new Error("The timing edit must be inside the project copy.");
+      const bytes = fs.statSync(edited).size;
+      const workload = path.join(directory, "workload.json");
+      fs.writeFileSync(workload, JSON.stringify({ buildOptions }));
+      function sample(side, operation, name, warmup = false) {
+        const cache = path.join(caches, name, side);
+        const argv = ["--expose-gc", measure, checkouts[side], project, operation, cache, workload];
+        const text = execFileSync(process.execPath, argv, { cwd: project, encoding: "utf8", windowsHide: true });
+        const result = JSON.parse(text.trim().split("\n").at(-1));
+        if (!Number.isFinite(result.ms) || result.ms <= 0) throw new Error(`${side} ${name}: invalid elapsed time.`);
+        commands.push({ operation: name, side, warmup, argv: [process.execPath, ...argv], result });
+        return result.ms;
+      }
+      const timings = [];
+      const median = (samples) => [...samples].sort((a, b) => a - b)[Math.floor(samples.length / 2)];
+      for (const [operation, command] of Object.entries(operations)) {
+        const edit = operation === "one-file-update";
+        if (command === "nochange") for (const side of sides) sample(side, command, operation, true);
+        const times = { base: [], head: [] };
+        for (let round = 0; round < rounds; round++) {
+          if (edit) {
+            // Toggle the same byte in both builds' view of the project before each timed incremental update.
+            if (round % 2) fs.truncateSync(edited, bytes);
+            else fs.appendFileSync(edited, "\n");
+          }
+          const order = round % 2 ? ["head", "base"] : sides;
+          for (const side of order) times[side].push(sample(side, command, operation));
+        }
+        if (edit) fs.truncateSync(edited, bytes);
+        const baseMs = median(times.base);
+        const headMs = median(times.head);
+        timings.push({
+          operation,
+          corpus,
+          corpusId,
+          corpusFiles,
+          baseMs,
+          headMs,
+          slowerPercent: (headMs / baseMs - 1) * 100,
+          baseRoundsMs: times.base,
+          headRoundsMs: times.head,
+          evidence: evidenceFile,
+        });
+      }
+      const environment = {
+        node: process.version,
+        platform: process.platform,
+        arch: process.arch,
+        cpu: os.cpus()[0]?.model,
+      };
+      fs.writeFileSync(
+        evidenceFile,
+        JSON.stringify(
+          { corpusId, corpus, corpusFiles, environment, project, edited: relative, timings, commands },
+          null,
+          2,
+        ),
+      );
+      return timings;
+    } finally {
+      fs.rmSync(project, { recursive: true, force: true });
+      fs.rmSync(caches, { recursive: true, force: true });
     }
-    const environment = {
-      node: process.version,
-      platform: process.platform,
-      arch: process.arch,
-      cpu: os.cpus()[0]?.model,
-    };
-    fs.writeFileSync(
-      evidence,
-      JSON.stringify({ corpus, corpusFiles, environment, project, edited: relative, timings, commands }, null, 2),
-    );
-  } finally {
-    fs.rmSync(project, { recursive: true, force: true });
-    fs.rmSync(caches, { recursive: true, force: true });
   }
 }
 function timingProblem(timings) {
-  if (
-    timings.length !== Object.keys(TIMING_OPERATIONS).length ||
-    timings.length !== new Set(timings.map((timing) => timing.operation)).size
-  )
-    return "Expected one timing for each of the four operations.";
+  const operations = Object.keys(TIMING_OPERATIONS);
+  const expected = new Map(timingCorpora.map(({ id, directory }) => [id, directory]));
+  const seen = new Set();
+  if (timings.length !== operations.length * expected.size)
+    return "Expected all four timings for each selected corpus.";
   for (const timing of timings) {
-    if (timing.corpus !== context.performanceCorpus || timing.corpusFiles !== context.performanceCorpusFiles)
-      return "Each timing must use the corpus selected in Prepare.";
+    const key = `${timing.corpusId}:${timing.operation}`;
+    if (seen.has(key) || expected.get(timing.corpusId) !== timing.corpus || timing.corpusFiles <= 0)
+      return "Each timing must use a selected corpus with eligible files and measure a distinct operation.";
+    seen.add(key);
     if (
       timing.baseMs <= 0 ||
       timing.headMs <= 0 ||
@@ -1497,15 +1553,14 @@ async function measureTimings() {
   fs.writeFileSync(
     plan,
     JSON.stringify({
-      corpus: context.performanceCorpus,
-      corpusFiles: context.performanceCorpusFiles,
+      corpora: timingCorpora,
       checkouts: { base: baseline, head: source },
       rounds: TIMING_ROUNDS,
       operations: TIMING_OPERATIONS,
       measure: nodePath.join(source, "scripts", "benchmarks", "measure-operation.mjs"),
     }),
   );
-  const run = await runQuiet([runner, plan, evidence], output);
+  const run = await runQuiet([runner, plan, evidence], output, "--exclusive");
   if (run.code !== 0)
     throw new Error(
       comparisonNotExecuted("performance timing", `exit ${run.code ?? run.signal}: ${logTail(output)}`, output),
@@ -1678,6 +1733,16 @@ async function compareSnapshots(produced, outputRoot, priorEntries) {
         });
         continue;
       }
+      if (
+        snapshot.kind === "pinned-answers" &&
+        JSON.stringify(snapshotNames(entry.output).sort()) !== JSON.stringify(pinnedFiles)
+      ) {
+        priorHead.unavailable.push({
+          kind: snapshot.kind,
+          reason: "prior head used a different pinned corpus selection",
+        });
+        continue;
+      }
       const diff = nodePath.join(outputRoot, "prior-head", `${snapshot.kind}.diff`);
       const counts = await diffSnapshots(entry.output, headOutput.output, diff);
       const current = reviewSnapshotInputs(snapshot.kind, "head");
@@ -1701,6 +1766,7 @@ async function compareSnapshots(produced, outputRoot, priorEntries) {
     commits,
     builds: { base: digestText(JSON.stringify(builds.base)), head: digestText(JSON.stringify(builds.head)) },
     fixtureRevision: "head",
+    pinned: pinnedAnswers,
     pinnedJobs: produced.pinnedJobs,
     wallMs: {
       snapshots: produced.wallMs,
@@ -2093,6 +2159,11 @@ function schemaProblem(value, schema, at = "result") {
   return matches === false ? `${at} is not a ${schema.type}` : "";
 }
 function laneSchema(lane) {
+  const findingProperties = { ...FINDING.properties, lane: { type: "string", enum: [lane] } };
+  if (lane === "test-gaps") {
+    delete findingProperties.severity;
+    findingProperties.gapKind = { type: "string", enum: Object.keys(GAP_SEVERITY) };
+  }
   const properties = {
     lane: { type: "string", enum: [lane] },
     status: { type: "string", enum: ["complete", "skipped", "incomplete"] },
@@ -2101,7 +2172,7 @@ function laneSchema(lane) {
     // run failing after every lane has finished.
     findings: {
       type: "array",
-      items: { ...FINDING, properties: { ...FINDING.properties, lane: { type: "string", enum: [lane] } } },
+      items: { ...FINDING, properties: findingProperties, required: Object.keys(findingProperties) },
     },
     evidence: TEXT,
     artifacts: TEXTS,
@@ -2186,7 +2257,7 @@ function priorBlockerOwner(blocker) {
 // Matrix candidates by owner: persisted-data differences belong to the cache lane, added work to the performance lane.
 function ownedCandidates(lane) {
   if (lane === "cache") return persistedComparison?.candidates ?? [];
-  if (lane === "performance" && !skipPerformance) return deterministic?.work?.candidates ?? [];
+  if (lane === "performance" && (!skipPerformance || workGoal)) return deterministic?.work?.candidates ?? [];
   return [];
 }
 function ownedPriorBlockers(lane) {
@@ -2255,6 +2326,7 @@ Scope findings to git diff ${JSON.stringify(`${base}...${head}`)} and its affect
 Severity: P0 = wrong answer, regression, or data loss; P1 = material risk or missing coverage; P2 = minor. Every finding needs your lane, severity, a short title, a real repository-relative file:line or file:startLine-endLine location, concrete probe output in evidence, and a bounded suggestedFix. Use only the file if there is no precise source line, and put the exact shared command or failing operation on its own Repro: or Root cause: line in evidence. Verify your own candidates against counterexamples before returning them. Missing required Codegraph prerequisites or unexecuted required comparisons are not a valid empty result; report incomplete rather than a clean review.`;
 }
 function reviewPrompt(lane, focus) {
+  const assignedGoals = goalList.map((item) => (parityTestGoals.has(item.id) ? { ...item, owner: "test-gaps" } : item));
   return `${safety()}
 Lane: ${lane}. Use scratch/${lane}/ for your own artifacts.
 Prepared context: ${JSON.stringify(context)}
@@ -2265,7 +2337,7 @@ Lane ownership: each lane runs only its own probes and never repeats another lan
 - test-gaps: which affected guarantees no real consumer test pins.
 - performance: every timing and work-count measurement, including added work on ordinary updates.
 Goals is one text for all lanes: do only the parts this lane owns.
-Goal items: ${JSON.stringify(goalList)}. Report every item exactly once in goals: probed true, owner this lane, with evidence and artifact paths, when this lane exercised it; otherwise probed false with owner set to the lane that owns it, never this lane. A skipped lane probes no item. An instruction or constraint item counts as probed when your evidence shows that you followed it. A goal item that no lane probes leaves the review not clean.
+Goal items: ${JSON.stringify(assignedGoals)}. Report every item exactly once in goals: probed true, owner this lane, with evidence and artifact paths, when this lane exercised it; otherwise probed false with owner set to the lane that owns it, never this lane. Respect any owner assigned in a goal item. A skipped lane probes no item. An instruction or constraint item counts as probed when your evidence shows that you followed it. A goal item that no lane probes leaves the review not clean.
 ${focus}${fixesFocus(lane)}
 Return only the requested schema. status skipped needs a specific applicability reason; status complete needs observed evidence and artifact paths. Put every full comparison and command output in scratch artifacts, not committed files. Include concise evidence in the result.`;
 }
@@ -2276,6 +2348,7 @@ function snapshotContext() {
 }
 function workMatrixFocus() {
   const work = deterministic.work;
+  if (!work) return `Work matrix was not run: ${skipWork}`;
   const lines = [
     `The workflow measured deterministic work counts for base and head on copies of ${WORK_CORPORA.map((corpus) => corpus.id).join(" and ")}, scenarios ${WORK_SCENARIOS.map((scenario) => scenario.id).join(", ")}: file-system calls by category, operation, path, and call site, plus parsed and cached counts. Table: ${work.table}; per-path and call-site records (read-only): ${JSON.stringify(work.outputs)}.`,
   ];
@@ -2296,6 +2369,7 @@ function workMatrixFocus() {
 }
 function persistedFocus() {
   const persisted = persistedComparison;
+  if (!persisted) return `Persisted-data matrix was not run: ${skipPersisted}`;
   const lines = [
     `The workflow ran deterministic persisted-data cases for base and head: a Python package whose imported module pkg/hidden.py is ignored, plain (unlisted) and with a legacy project snapshot of the review-1 shape (legacy-unlisted). Each of ${PERSISTED_MUTATIONS.join(", ")} of that module ran as a separate case, comparing the first and second reopen of the disk cache with a cold index. Results (read-only): ${persisted.file}.`,
   ];
@@ -2326,14 +2400,17 @@ function fixesFocus(lane) {
   const others = prior.blockers
     .filter((blocker) => blocker.owner !== lane)
     .map(({ id, owner, title, location }) => ({ id, owner, title, location }));
+  const scope = prior.pending.has(lane)
+    ? "The earlier review did not complete this lane. Review its full base-to-head scope, not just the fix commits."
+    : `Look for new regressions only in the fix delta: ${JSON.stringify(prior.changedFiles)}.\n${FIXES_GUIDANCE[lane]}`;
   return `
-Mode fixes. The review of the prior head ${prior.head} (result ${prior.path}) confirmed blockers. This lane owns these: ${JSON.stringify(owned)}. Rerun each one's Repro or Root cause on head, and on base for reference, and report it in priorBlockers: fixed is true only when current head output shows the defect gone; give the exact commands and outputs. An unfixed prior blocker blocks the change again. Other lanes own: ${JSON.stringify(others)}.
-Look for new regressions only in what priorHead..HEAD changed: ${JSON.stringify(prior.changedFiles)}. The deterministic comparison stays complete (every fixture project and every pinned corpus, base against head); the priorHead comparisons show what the fix commits changed. Severity rules are unchanged. Still report a finding whose cause predates the prior head: it blocks too, listed as missed by the prior review.
-${FIXES_GUIDANCE[lane]}`;
+Mode fixes. Prior reviewed head: ${prior.head}. Earlier result: ${prior.path ?? "unavailable"}. This lane owns these prior blockers: ${JSON.stringify(owned)}. Rerun each one's Repro or Root cause on head, and on base for reference, and report it in priorBlockers: fixed is true only when current head output shows the defect gone; give the exact commands and outputs. An unfixed prior blocker blocks the change again. Other lanes own: ${JSON.stringify(others)}.
+${scope}
+The deterministic base-to-head comparison keeps every fixture project and the applicable pinned corpora. Still report any material base-to-head regression you find, including one introduced before the fix.`;
 }
 function regressionFocus(directory) {
   return `Always run this lane, including when the diff is empty. Read the deterministic answer and graph-edge diffs and the npm run answers:ledger results: ${JSON.stringify(snapshotContext())}
-The snapshots compare both builds on identical input bytes: fixture-answers covers tests/samples and tests/edge-corpus at the head fixture revision, pinned-answers covers the benchmark pins including CPython, and graph-edges covers file and detailed-symbol edges in the fixture projects. The .diff files contain added and removed records; the .files.json files give counts. The answer ledgers (ledger.json and summary.md) reran changed targets on both builds, including goto, reference sites and coverage, and rename previews. Read their solo/batch evidence and the Python AST oracle where present. An unchanged comparison has no targets to replay.
+The snapshots compare both builds on identical input bytes: fixture-answers covers tests/samples and tests/edge-corpus at the head fixture revision, pinned-answers covers ${pinnedAnswers.corpora.join(", ")} (${pinnedAnswers.reason}), and graph-edges covers file and detailed-symbol edges in the fixture projects. The .diff files contain added and removed records; the .files.json files give counts. The answer ledgers (ledger.json and summary.md) reran changed targets on both builds, including goto, reference sites and coverage, and rename previews. Read their solo/batch evidence and the Python AST oracle where present. An unchanged comparison has no targets to replay.
 Investigate and classify every ledger row marked regression or unclear. Reuse the ledger's other classifications and equivalence evidence; do not rerun the ledger, snapshot jobs, or API enumeration for recorded answers. Classify graph-edge changes directly from the graph diffs. Record your rulings and any new probe evidence in scratch, without copying the supplied ledger.
 For affected behavior the snapshots cannot record, add only targeted probes, such as a base-only fixture form, a needed graph edge outside the fixture projects, or a shared resolution consumer with an unrecorded call form and same-named decoy. Compare both builds on identical bytes and state the input revision. Keep unsupported, unavailable, or failed API outcomes distinct from an empty answer; matching unsupported outcomes are baseline limits. Supplemental interpreters are optional. A required comparison without evidence makes the lane incomplete.
 ${extraCorpusFocus(directory)}
@@ -2367,9 +2444,10 @@ function laneResultProblem(lane, result) {
     }
   }
   if (lane === "performance" && skipped) {
-    if (!skipPerformance) return "Applicable performance comparisons cannot be skipped";
+    if (!skipPerformance || workGoal) return "Applicable performance comparisons cannot be skipped";
     if (result.reason !== skipPerformance) return "Performance skip reason does not match the work and diff";
   }
+  if (lane === "cache" && skipped && !skipCache) return "Applicable cache comparisons cannot be skipped";
   if (fixes) {
     const owned = ownedPriorBlockers(lane);
     const reported = result.priorBlockers.map((entry) => entry.id);
@@ -2399,6 +2477,8 @@ function laneResultProblem(lane, result) {
 }
 // What is wrong with one goal entry of a lane result, if anything.
 function goalEntryProblem(lane, result, entry) {
+  if (parityTestGoals.has(entry.id) && (entry.owner !== "test-gaps" || (entry.probed && lane !== "test-gaps")))
+    return `${entry.id} is assigned to test-gaps to check and run the warm/cold test`;
   if (entry.probed && (entry.owner !== lane || !entry.evidence.trim() || !entry.artifacts.length))
     return `Lane ${lane} marked ${entry.id} probed without its own evidence and artifacts`;
   if (!entry.probed && entry.owner === lane) return `Lane ${lane} owns ${entry.id} but did not probe it`;
@@ -2407,8 +2487,8 @@ function goalEntryProblem(lane, result, entry) {
 }
 // Every goal item exactly once: probed with the lane's own evidence and artifacts, or left to another lane.
 function goalAccountingProblem(lane, result) {
-  if (lane === "performance" && result.status === "skipped")
-    return result.goals.length ? "Skipped performance lane must not claim any goals" : "";
+  if ((lane === "performance" || lane === "cache") && result.status === "skipped")
+    return result.goals.length ? `Skipped ${lane} lane must not claim any goals` : "";
   const reportedGoals = result.goals.map((entry) => entry.id);
   if (
     new Set(reportedGoals).size !== reportedGoals.length ||
@@ -2420,6 +2500,19 @@ function goalAccountingProblem(lane, result) {
     if (problem) return problem;
   }
   return "";
+}
+
+function skippedLane(lane, reason) {
+  return {
+    lane,
+    status: "skipped",
+    reason,
+    findings: [],
+    evidence: "",
+    artifacts: [],
+    goals: [],
+    ...(fixes ? { priorBlockers: [] } : {}),
+  };
 }
 // Every check a lane result must pass before it is used or saved for a later run. Goal accounting comes last, so
 // runLane can tell a result whose only problem is its goal accounting from one that has any other problem.
@@ -2608,20 +2701,24 @@ async function corpusState(directory) {
 }
 // The review a fixes round builds on: its confirmed blockers, the commit it reviewed, and the files changed since.
 async function loadPriorReview() {
-  const text = fs.readFileSync(input.priorResult, "utf8");
-  const parsed = JSON.parse(text);
+  const text = input.priorResult === undefined ? "" : fs.readFileSync(input.priorResult, "utf8").trim();
+  const parsed = text ? JSON.parse(text) : null;
   const result = parsed?.result && typeof parsed.result === "object" ? parsed.result : parsed;
-  if (!Array.isArray(result?.blockers))
+  if (text && !Array.isArray(result?.blockers))
     throw new Error(`priorResult ${input.priorResult} holds no review result with a blockers array`);
-  const priorHead = await git(source, ["rev-parse", "--verify", `${input.priorHead}^{commit}`]);
-  const recorded = result.snapshots?.commits;
+  const priorHead = await git(source, ["rev-parse", "--verify", "--end-of-options", `${input.priorHead}^{commit}`]);
+  const recorded = result?.snapshots?.commits;
   if (recorded?.head && recorded.head !== priorHead)
     throw new Error(`priorResult reviewed ${recorded.head}, not priorHead ${priorHead}`);
-  if (recorded?.base && recorded.base !== commits.base)
-    throw new Error(
-      `priorResult compared against base ${recorded.base}, not ${commits.base}; review a rebased branch in mode change`,
-    );
-  const blockers = result.blockers.map((blocker, index) => {
+  const sameBase = recorded?.base === commits.base;
+  const pending = new Set(
+    Array.isArray(result?.incompleteLanes) ? result.incompleteLanes.map(({ lane }) => lane) : LANES,
+  );
+  const pendingGoals = result?.unprobedGoals ?? [];
+  const pendingMatrices = new Set((result?.needsAcceptance ?? []).map(({ lane }) => lane));
+  for (const { owners } of pendingGoals) for (const owner of owners?.length ? owners : LANES) pending.add(owner);
+  for (const { owner, fixed } of result?.priorBlockers ?? []) if (fixed === null) pending.add(owner);
+  const blockers = (result?.blockers ?? []).map((blocker, index) => {
     for (const name of ["severity", "title", "location", "evidence", "suggestedFix"])
       if (typeof blocker?.[name] !== "string") throw new Error(`priorResult blocker ${index + 1} has no ${name}`);
     const { severity, title, location, evidence, suggestedFix } = blocker;
@@ -2635,16 +2732,22 @@ async function loadPriorReview() {
       suggestedFix,
     };
   });
-  const changedFiles = (await git(source, ["diff", "--name-only", priorHead, commits.head]))
-    .split("\n")
-    .filter(Boolean);
+  const entries = await gitFileChanges(`${priorHead}..${commits.head}`);
+  // Upstream-only files in a rebase are not fix commits, but the full base-to-head comparison still runs.
+  if (recorded?.base && !sameBase)
+    for (const file of entries.keys()) if (!changedEntries.has(file)) entries.delete(file);
   return {
-    path: input.priorResult,
-    digest: digestText(text),
+    path: text ? input.priorResult : null,
+    digest: text ? digestText(text) : "",
     head: priorHead,
     blockers,
-    changedFiles,
-    snapshots: result.snapshots,
+    sameBase,
+    pending,
+    pendingGoals,
+    pendingMatrices,
+    entries,
+    changedFiles: [...entries.keys()],
+    snapshots: result?.snapshots,
   };
 }
 // Prior-head snapshot entries recorded by the prior review, when the cache still holds them.
@@ -2661,23 +2764,25 @@ const input = typeof args === "string" ? JSON.parse(args) : args;
 if (!input || typeof input !== "object" || Array.isArray(input)) throw new Error("Expected an args object");
 const base = requiredText(input.base, "base");
 const head = requiredText(input.head ?? "HEAD", "head");
-const baseline = absolutePath(input.baseline, "baseline");
+const baseline = nodePath.resolve(absolutePath(input.baseline, "baseline"));
 const mode = input.mode ?? "change";
 if (!["change", "refactor", "fixes"].includes(mode)) throw new Error("mode must be change, refactor, or fixes");
 const fixes = mode === "fixes";
-if ((input.priorResult !== undefined) !== fixes || (input.priorHead !== undefined) !== fixes)
-  throw new Error("mode fixes requires priorResult and priorHead, and only mode fixes accepts them");
+if (!fixes && (input.priorResult !== undefined || input.priorHead !== undefined))
+  throw new Error("Only mode fixes accepts priorResult and priorHead");
 if (fixes) {
-  absolutePath(input.priorResult, "priorResult");
+  if (input.priorResult !== undefined) absolutePath(input.priorResult, "priorResult");
   requiredText(input.priorHead, "priorHead");
 }
-const goals = input.goals ?? "";
+let goals = input.goals ?? "";
 if (typeof goals !== "string") throw new Error("goals must be text");
-const goalList = goalItems(goals);
-const corpora = input.corpora ?? [];
-if (!Array.isArray(corpora)) throw new Error("corpora must be an array");
-corpora.forEach((path) => absolutePath(path, "corpora entry"));
-if (input.scratch !== undefined) absolutePath(input.scratch, "scratch");
+const suppliedCorpora = input.corpora ?? [];
+if (!Array.isArray(suppliedCorpora)) throw new Error("corpora must be an array");
+const corpora = suppliedCorpora.map((path) => nodePath.resolve(absolutePath(path, "corpora entry")));
+const scratchParent =
+  input.scratch === undefined
+    ? nodePath.join(os.tmpdir(), "codegraph-odw")
+    : nodePath.resolve(absolutePath(input.scratch, "scratch"));
 const extraCorpusSampleSize = input.extraCorpusSampleSize ?? 2000;
 if (!Number.isSafeInteger(extraCorpusSampleSize) || extraCorpusSampleSize < 0)
   throw new Error("extraCorpusSampleSize must be a nonnegative integer");
@@ -2685,6 +2790,7 @@ const extraCorpusSeed = requiredText(input.extraCorpusSeed ?? "codegraph-pre-mer
 const laneBudget = laneBudgets(input.laneBudgetSeconds);
 if (input.performance !== undefined && !["force", "skip"].includes(input.performance))
   throw new Error('performance must be "force" or "skip"');
+if (input.cache !== undefined && input.cache !== "force") throw new Error('cache must be "force"');
 const snapshotJobs = input.snapshotJobs ?? undefined;
 if (snapshotJobs !== undefined && (!Number.isInteger(snapshotJobs) || snapshotJobs < 1))
   throw new Error("snapshotJobs must be a positive integer");
@@ -2752,10 +2858,13 @@ if (graphHelp.code !== 0 || !/^\s*--dist\s/m.test(graphHelp.stdout)) {
   );
 }
 const requireFromSource = createRequire(`${source}/package.json`);
-const { discoverAnswerRoots, discoverPinnedAnswerRoots } = requireFromSource("./scripts/answer-snapshot-lib.mjs");
+const { discoverAnswerRoots, discoverPinnedAnswerRoots, pinnedAnswerManifest } = requireFromSource(
+  "./scripts/answer-snapshot-lib.mjs",
+);
+const pins = pinnedAnswerManifest();
 let pinnedRoots;
 try {
-  pinnedRoots = discoverPinnedAnswerRoots(pinnedCorpusDir);
+  pinnedRoots = discoverPinnedAnswerRoots(pinnedCorpusDir, "", pins);
 } catch (error) {
   const command = `${provisionCorpora} ${JSON.stringify(pinnedCorpusDir.replaceAll("\\", "/"))}`;
   throw new Error(
@@ -2764,7 +2873,6 @@ try {
 }
 const pinnedCorpusRoots = pinnedRoots.flatMap((root) => root.projects.map((project) => project.directory));
 const distOf = { base: nodePath.join(baseline, "dist"), head: nodePath.join(source, "dist") };
-// Checked here before any snapshot process starts; Prepare repeats the full validation.
 const commits = {
   base: await git(source, ["rev-parse", "--verify", `${base}^{commit}`]),
   head: await git(source, ["rev-parse", "--verify", `${head}^{commit}`]),
@@ -2780,16 +2888,73 @@ for (const side of SIDES) {
     );
   if (!fs.existsSync(nodePath.join(distOf[side], "index.js")))
     throw new Error(`Review preparation stopped: ${distOf[side]} has no built index.js`);
+  const checkout = side === "base" ? baseline : source;
+  const modified = await git(checkout, [
+    "status",
+    "--porcelain=v1",
+    "--untracked-files=all",
+    "--",
+    "src",
+    "packages",
+    "package.json",
+    "package-lock.json",
+    "tsconfig.json",
+  ]);
+  if (modified)
+    throw new Error(`Review preparation stopped: the ${side} checkout has runtime-source edits:\n${modified}`);
 }
+const reviewRange = `${commits.base}...${commits.head}`;
+const changedEntries = await gitFileChanges(reviewRange);
+const changedFiles = [...changedEntries.keys()];
 const prior = fixes ? await loadPriorReview() : null;
-const changedFiles = (
-  await git(source, ["diff", "--name-only", "--no-renames", "-z", `${commits.base}...${commits.head}`], { raw: true })
-)
-  .split("\0")
-  .filter(Boolean);
-const timingInputsChanged = changedFiles.some((file) => PERFORMANCE_INPUT.test(file));
-const skipWork = workSkipReason(timingInputsChanged, input.performance);
-let skipPerformance = skipWork;
+if (prior?.pendingGoals.length) {
+  const additional = new Set(prior.pendingGoals.map(({ text }) => text));
+  for (const item of goalItems(goals)) additional.delete(item.text);
+  if (additional.size) goals = [goals, ...additional].filter(Boolean).join("\n");
+}
+const goalList = goalItems(goals);
+function priorChecked(lane) {
+  return (
+    prior?.sameBase &&
+    !prior.pending.has(lane) &&
+    !prior.pendingMatrices.has(lane) &&
+    !prior.blockers.some(({ owner }) => owner === lane)
+  );
+}
+const narrowCache = priorChecked("cache") && priorChecked("performance");
+const cacheChanges = narrowCache ? prior.entries : changedEntries;
+const cacheRange = narrowCache ? `${prior.head}..${commits.head}` : reviewRange;
+const cacheScope = await reviewCacheScope(
+  cacheChanges,
+  (file) => gitFilePatch(cacheRange, file),
+  (file) => git(source, ["show", `${commits.head}:${file}`], { raw: true }),
+);
+let cacheReason = cacheScope.path ?? cacheScope.uncertainty ?? cacheScope.change;
+if (input.cache === "force") cacheReason = 'Enabled by cache: "force"';
+else if (prior?.blockers.some(({ owner }) => owner === "cache")) cacheReason = "the prior review has a cache blocker";
+else if (prior?.pending.has("cache")) cacheReason = "the prior review did not complete the cache lane";
+let skipCache = cacheReason
+  ? ""
+  : "No cache/discovery edit, persisted type file edit, or cache-related diff line applies.";
+const parityTestGoals = new Set(
+  skipCache ? goalList.filter(({ text }) => isWarmParityGoal(text)).map(({ id }) => id) : [],
+);
+const matrices = reviewMatrixScope(cacheScope, goals, input.performance);
+const { workGoal, persistedGoal } = matrices;
+const skipWork = prior?.pendingMatrices.has("performance") ? "" : matrices.skipWork;
+const skipPersisted = prior?.pendingMatrices.has("cache") ? "" : matrices.skipPersisted;
+const narrowedTiming = priorChecked("performance");
+const timingFiles = narrowedTiming ? prior.changedFiles : changedFiles;
+const timingInputsChanged =
+  !skipWork ||
+  timingFiles.some((file) => PERFORMANCE_INPUT.test(file)) ||
+  prior?.blockers.some(({ owner }) => owner === "performance");
+let skipPerformance = performanceSkipReason(timingInputsChanged, input.performance);
+if (!timingInputsChanged && narrowedTiming && input.performance === undefined)
+  skipPerformance = "The prior review covered performance and the fix changes no timing input.";
+const languageScope = reviewLanguageScope(changedFiles);
+const timingScope = narrowedTiming ? reviewLanguageScope(timingFiles) : languageScope;
+const timingCorpora = skipPerformance ? [] : reviewTimingCorpora(timingScope, pins, pinnedRoots);
 const indexedRoots = [source, baseline, ...pinnedCorpusRoots, ...corpora].map((root) => ({
   root,
   physical: fs.realpathSync(root),
@@ -2802,9 +2967,13 @@ function checkReviewDirectory(path, name) {
   }
 }
 checkReviewDirectory(cacheDir, "cacheDir");
-if (input.scratch !== undefined) checkReviewDirectory(input.scratch, "scratch");
+checkReviewDirectory(scratchParent, "scratch");
 if (heavyLock) checkReviewDirectory(heavyLock, "heavyLock");
 for (const directory of priorSnapshots.values()) checkReviewDirectory(directory, "priorSnapshots dir");
+await Promise.all(SIDES.map(checkNativeBuild));
+log(
+  `Validated builds at ${commits.base} and ${commits.head}, both native runtimes, and ${pinnedRoots.length} clean pinned corpora.`,
+);
 const { root: cacheRoot, initialize, readEntry, discardEntry, storeEntry } = evidenceCache(cacheDir);
 // Older source scripts have no --jobs; they run one corpus at a time, as before.
 const pinnedHelp = await runChild(nodeExecutable, [nodePath.join(source, SNAPSHOTS[1].script), "--help"], {
@@ -2812,13 +2981,30 @@ const pinnedHelp = await runChild(nodeExecutable, [nodePath.join(source, SNAPSHO
   env: snapshotEnv,
 });
 const supportsPinnedJobs = pinnedHelp.code === 0 && pinnedHelp.stdout.includes("--jobs");
+const pinnedAnswers = reviewPinnedScope(
+  languageScope,
+  pins,
+  pinnedHelp.code === 0 && pinnedHelp.stdout.includes("--families"),
+);
+const selectedPins = new Set(pinnedAnswers.corpora);
+const evidencePins = new Set(selectedPins);
+for (const { id } of timingCorpora) evidencePins.add(id);
+if (!skipWork) for (const { id } of WORK_CORPORA) evidencePins.add(id);
+const pinnedLabels = new Set(
+  pinnedRoots.filter(({ name }) => selectedPins.has(name)).map(({ projects: [project] }) => project.label),
+);
 const runtimeProbe = await runChild(
   nodeExecutable,
   ["-p", "JSON.stringify({ versions: process.versions, platform: process.platform, arch: process.arch })"],
   { env: snapshotEnv },
 );
 if (runtimeProbe.code !== 0) throw new Error(`${nodeExecutable} cannot run snapshots: ${runtimeProbe.stderr.trim()}`);
-const evidenceInputs = reviewInputs(source, pinnedRoots, runChild, snapshotEnv);
+const evidenceInputs = reviewInputs(
+  source,
+  pinnedRoots.filter(({ name }) => evidencePins.has(name)),
+  runChild,
+  snapshotEnv,
+);
 const [runtime, baseBuild, headBuild, baseTree, headTree, fixtures, corpusInputs, scriptsByKind] = await Promise.all([
   evidenceInputs.runtime(JSON.parse(runtimeProbe.stdout)),
   buildIdentity(baseline),
@@ -2833,12 +3019,17 @@ const [runtime, baseBuild, headBuild, baseTree, headTree, fixtures, corpusInputs
 ]);
 const { environment } = evidenceInputs;
 const trees = { base: baseTree, head: headTree };
-const inputIdentity = { fixtures, corpora: corpusInputs, scripts: Object.fromEntries(scriptsByKind) };
+const inputIdentity = {
+  fixtures,
+  corpora: corpusInputs,
+  pinned: corpusInputs.filter(({ label }) => pinnedLabels.has(label)),
+  scripts: Object.fromEntries(scriptsByKind),
+};
 const builds = { base: baseBuild, head: headBuild };
 const fixtureFiles = discoverAnswerRoots()
   .map(({ name }) => `${name}.txt`)
   .sort();
-const pinnedFiles = pinnedRoots.map(({ name }) => `${name}.txt`).sort();
+const pinnedFiles = pinnedAnswers.corpora.map((id) => `${id}.txt`).sort();
 const snapshotFileSets = {
   "fixture-answers": fixtureFiles,
   "graph-edges": fixtureFiles,
@@ -2864,12 +3055,12 @@ if (input.snapshotKeysOnly) {
       cached.ledgers[kind] = await cachedOutput(inputs.kind, ledgers[kind], LEDGER_FILES);
     }
   }
-  return { snapshots: snapshotKeys, ledgers, cached };
+  return { snapshots: snapshotKeys, ledgers, cached, pinned: pinnedAnswers };
 }
 initialize();
 const workKeys = {};
 for (const workKind of WORK_KINDS) {
-  if (skipWork && workKind.mode === "unit") continue;
+  if (workKind.mode === "unit" ? skipWork : skipPersisted) continue;
   workKeys[workKind.kind] = {};
   for (const side of SIDES) workKeys[workKind.kind][side] = identityKey(workKeyInputs(workKind, side));
 }
@@ -2894,6 +3085,8 @@ const resumeKey = {
       extraCorpusSeed,
       laneBudget,
       performance: input.performance,
+      cacheReason,
+      timingCorpora,
       corpusStates: await Promise.all(corpora.map(corpusState)),
       prior: prior && { head: prior.head, result: prior.digest },
     }),
@@ -2902,43 +3095,37 @@ const resumeKey = {
 const resumable = input.scratch !== undefined && !containsUnknown(resumeKey);
 const resumeNotes = [];
 const reused = [];
-let context = loadSaved("prepare", PREPARE);
-if (context && !context.blocker.trim() && fs.existsSync(context.scratch)) reused.push("prepare");
-else
-  context = await cost.measureAgent(
-    `${safety()}
-Prepare this differential review, without performing the review yet. Inputs: ${JSON.stringify({ base, head, baseline, corpora, pinnedCorpusRoots, scratch: input.scratch })}
-Resolve the current source cwd and all paths absolutely. Verify the source HEAD equals the requested head, baseline HEAD equals base resolved in the source, both dist builds exist, and both native runtimes load. Record the exact commits and these git diff paths in changedFiles: ${JSON.stringify(changedFiles)}. Do not rebuild either checkout. Refuse runtime-source edits that make the checked-out code disagree with the requested commits.
-${
-  skipPerformance
-    ? `Performance is skipped: ${skipPerformance} Return performanceCorpus "" and performanceCorpusFiles 0; do not inventory projects for timing.`
-    : "Enumerate eligible indexed-file counts for every supplied corpus and every immediate project under tests/samples/* and tests/edge-corpus/* in both fixture revisions, using consistent discovery options. Save that inventory under scratch. Select the largest available project by eligible indexed-file count, independent of which language the diff affects. Return its original absolute root as performanceCorpus and its count as performanceCorpusFiles."
+const prepared = loadSaved("prepare", PREPARE);
+let scratch = prepared?.scratch;
+if (scratch && fs.existsSync(scratch)) {
+  checkReviewDirectory(absolutePath(scratch, "prepared scratch"), "prepared scratch");
+  reused.push("prepare");
+} else {
+  fs.mkdirSync(scratchParent, { recursive: true });
+  scratch = fs.mkdtempSync(nodePath.join(scratchParent, "run-"));
+  saveResult("prepare", { scratch });
 }
-If scratch is omitted, create a unique run directory below a codegraph-odw folder in the OS temporary directory. Otherwise create a unique run directory named run-<unique suffix> below the supplied scratch parent. Resolve physical paths and reject scratch within source, baseline, or any supplied or pinned corpus root, including aliases; also reject an ancestor that would cause scratch artifacts to be indexed by those roots. These checks must precede writing artifacts. Return the unique scratch directory, normalized supplied corpus paths, and observed validation evidence. Set blocker to an empty string when every check passed. If any prerequisite fails, stop there: set blocker to the failed check with the expected and observed values (for example, baseline HEAD versus base), and return empty strings, empty arrays, or 0 for anything not established. Never invent a prepared context.`,
-    agentOptions(PREPARE, "Prepare"),
-  );
-if (context.blocker.trim()) throw new Error(`Review preparation stopped: ${context.blocker}\n${context.evidence}`);
-context.changedFiles = changedFiles;
-absolutePath(context.source, "prepared source");
-absolutePath(context.baseline, "prepared baseline");
-checkReviewDirectory(absolutePath(context.scratch, "prepared scratch"), "prepared scratch");
-if (!skipWork) {
-  absolutePath(context.performanceCorpus, "prepared performance corpus");
-  if (context.performanceCorpusFiles <= 0) throw new Error("Prepared performance corpus must contain eligible files");
-}
-if (!reused.includes("prepare")) saveResult("prepare", context);
+const context = {
+  source,
+  baseline,
+  scratch,
+  corpora,
+  baseCommit: commits.base,
+  headCommit: commits.head,
+  changedFiles,
+};
 
 log(`Snapshot keys (capture with prebuilt outputs): ${JSON.stringify(snapshotKeys)}`);
 // Start evidence builds only after Prepare validates both runtimes. No lock holder needs to be killed on preflight failure.
 const snapshotRun = produceSnapshots();
-const workLimit = createLimiter(WORK_JOBS);
-const persistedRun = produceWorkKinds("persisted");
+const workLimit = skipWork && skipPersisted ? null : createLimiter(WORK_JOBS);
+const persistedRun = skipPersisted ? null : produceWorkKinds("persisted");
 const workRun = skipWork ? null : produceWorkKinds("unit");
 let deterministic;
-let persistedComparison;
+let persistedComparison = null;
 const deterministicRoot = nodePath.join(context.scratch, "deterministic");
 const persistedReady = persistedRun
-  .then((produced) => {
+  ?.then((produced) => {
     persistedComparison = { ...comparePersisted(produced, deterministicRoot), wallMs: produced.wallMs };
     return "";
   })
@@ -2966,9 +3153,17 @@ const deterministicReady = snapshotRun
   })
   .catch((error) => `Deterministic comparisons failed: ${error instanceof Error ? error.message : String(error)}`);
 const gapFocus = `From goals AND the diff, identify affected behavior not pinned by real consumer tests: inclusion AND exclusion, goto, findReferences sites and referenceCoverage.state, buildSymbolGraphDetailed, and rename-preview where relevant. Check same-named decoys, cold versus reopened disk cache, and the relevant tests/call-form-matrix cell and generated report.
-Read the existing tests and demonstrate each material missing guarantee with source and probe evidence; do not claim missing coverage merely from test names. Missing ordinary-code guarantees can be P1; out-of-scope rare conservative limits belong in follow-up findings. Skip ONLY when goals and the diff provide no behavior to check, stating why.
+Read the existing tests and demonstrate each material missing guarantee with source and probe evidence; do not claim missing coverage merely from test names. Classify each finding by gapKind, not by severity:
+- observed-regression: show a concrete defect introduced by head, not just a missing assertion.
+- missing-consumer: a specific changed guarantee has NO real consumer test at all. Cite the tests that exist and explain why none exercises the guarantee.
+- missing-parity: a cache change or delegated parity goal has NO warm-versus-cold consumer test. Cite the inspected tests.
+- additional-coverage: a tested guarantee lacks a permutation, another call-form cell, or an extra assertion. Rare conservative limits are also minor.
+The first kind is P0; the next two are P1; additional coverage is P2. Skip ONLY when goals and the diff provide no behavior to check.
 Use the other lanes' scope only to find behavior that needs a pin: do not rerun answer comparisons (regression lane) or session, MCP, watcher, and cache scenario sweeps (cache lane). A probe here demonstrates one specific missing guarantee.`;
-const cacheFocus = `Run if the diff or the goals touch indexed/derived data, caching, incremental updates, snapshots, sessions, MCP serving, or watchers; otherwise return skipped with the inspected paths and reason.
+const parityTestFocus = parityTestGoals.size
+  ? `\nYou own ${[...parityTestGoals].join(", ")}: for each, find and run the existing consumer test that compares warm memory, disk, and reopened-disk results with cold after the change. Record the exact test command and output. If no such test exists for the changed behavior, report a P1 missing warm-versus-cold test and record which tests you inspected. In either case report your coverage check as the goal's probe with evidence and artifacts. Do not run an independent cache sweep.`
+  : "";
+const cacheFocus = `Cache scenarios are applicable to this review. Do not skip them.
 This lane owns those scenarios, including the ones the goals ask for. Compare base and head through every consumer the diff touches (library sessions, MCP tools over stdio and HTTP, watcher-driven refreshes), not only buildProjectIndex. Apply the edit, delete, rename, and restore sequence to every goal item this lane owns. ${PERSISTED_MUTATION_RULE}
 On separate real scratch project copies, for each compiled version, compare warm memory and reopened disk-cache answers with a fresh cold index after an edit, delete, rename-back sequence, and restoration of affected files. Include both the intermediate rename and the rename back. Check goto, references with referenceCoverage.state, and detailed-graph edges after EACH operation; compare canonical answers, not just file counts. Never mutate source, baseline, or supplied corpora, and keep scripts/caches outside the indexed copies. Record the operations and observed equalities.
 Inspect the additive records under src/indexer/build-cache/epochs/core/ and epochs/language/ in base and head. Require an appropriate new entry when persisted facts or language hooks changed, following AGENTS.md, and explain when no entry is needed. Verify the generated build's equality tokens differ when needed; never require numeric ordering or edit existing records. Report stale persisted-data or incremental discrepancies with exact outputs.`;
@@ -2992,11 +3187,17 @@ try {
       if (deterministicFailure) return null;
       return runLane(LANES[0]);
     },
-    () => runLane(LANES[1], gapFocus),
+    () => runLane(LANES[1], `${gapFocus}${parityTestFocus}`),
     async () => {
       persistedFailure = await persistedReady;
       if (persistedFailure) return null;
-      return runLane(LANES[2], `${cacheFocus}\n${persistedFocus()}`);
+      if (!skipCache) return runLane(LANES[2], `${cacheFocus}\n${persistedFocus()}`);
+      const matrixNeedsReview =
+        persistedGoal || persistedComparison?.candidates.length || persistedComparison?.unavailable.length;
+      if (!matrixNeedsReview) return skippedLane(LANES[2], skipCache);
+      cacheReason = "the persisted-data matrix needs review";
+      skipCache = "";
+      return runLane(LANES[2], `Review only the applicable persisted-data matrix evidence.\n${persistedFocus()}`);
     },
   ]);
 } finally {
@@ -3011,7 +3212,7 @@ for (let index = 0; index < correctnessLanes.length; index++) {
 }
 deterministic.work = await workReady;
 const usedEntries = new Set();
-for (const entries of [deterministic.cache.entries, deterministic.work?.entries, persistedComparison.entries])
+for (const entries of [deterministic.cache.entries, deterministic.work?.entries, persistedComparison?.entries])
   for (const [kind, sides] of Object.entries(entries ?? {}))
     for (const { key } of Object.values(sides)) if (key) usedEntries.add(`${kind}-${key}`);
 for (const { kind, key } of deterministic.ledgers) if (key) usedEntries.add(`${kind}-ledger-${key}`);
@@ -3021,20 +3222,14 @@ Object.assign(deterministic.cache, { bytes: cacheBytes, evicted });
 cost.beginPhase("Performance");
 skipPerformance ||= timingSkipReason(deterministic.work);
 const timings = skipPerformance ? [] : await measureTimings();
-const performanceFocus = `Review the supplied ${TIMING_ROUNDS} interleaved pairs per operation; do not run timing commands again. Use the exact largest corpus chosen in Prepare, a fresh process for each measurement, and the raw times, medians, options, and commands in the timing artifacts: ${JSON.stringify(timings)}.
+const performanceFocus = skipPerformance
+  ? `Timing was not run: ${skipPerformance} Review the requested work matrix without running timing commands.`
+  : `Review the supplied ${TIMING_ROUNDS} interleaved pairs per operation and selected corpus; do not run timing commands again. Use the raw times, medians, options, and commands in the timing artifacts: ${JSON.stringify(timings)}.
 A head median slower than base by more than the larger of 2% and the base rounds' relative spread ((max-min)/median), with head slower in most paired rounds, is a P0 performance regression: performance must not regress. Report a smaller but consistent slowdown as P1. ${ADDED_WORK_RULE} ${WORK_COUNT_RULE} This lane owns timing and work counts.`;
-const performanceLane = skipPerformance
-  ? {
-      lane: LANES[3],
-      status: "skipped",
-      reason: skipPerformance,
-      findings: [],
-      evidence: "",
-      artifacts: [],
-      goals: [],
-      ...(fixes ? { priorBlockers: [] } : {}),
-    }
-  : await runLane(LANES[3], `${performanceFocus}\n${workMatrixFocus()}`);
+const performanceLane =
+  skipPerformance && !workGoal
+    ? skippedLane(LANES[3], skipPerformance)
+    : await runLane(LANES[3], `${performanceFocus}\n${workMatrixFocus()}`);
 const performanceProblem = finishedLaneProblem(LANES[3], performanceLane);
 if (performanceProblem) throw new Error(performanceProblem);
 const lanes = [...correctnessLanes, performanceLane];
@@ -3045,11 +3240,13 @@ const unprobedGoals = goalList
   .filter((item) => !lanes.some((lane) => lane.goals.some((entry) => entry.id === item.id && entry.probed)))
   .map((item) => ({
     ...item,
-    owners: [
-      ...new Set(
-        lanes.flatMap((lane) => lane.goals.filter((entry) => entry.id === item.id).map((entry) => entry.owner)),
-      ),
-    ],
+    owners: parityTestGoals.has(item.id)
+      ? ["test-gaps"]
+      : [
+          ...new Set(
+            lanes.flatMap((lane) => lane.goals.filter((entry) => entry.id === item.id).map((entry) => entry.owner)),
+          ),
+        ],
   }));
 if (resumable)
   for (const owner of new Set(unprobedGoals.flatMap((goal) => goal.owners)))
@@ -3061,7 +3258,14 @@ const goalAccounting = lanes.flatMap((lane) =>
 const { edgeChanges, answerChanges } = lanes[0];
 
 cost.beginPhase("Verify");
-const findings = lanes.flatMap((lane) => lane.findings);
+const findings = lanes.flatMap(({ lane, findings }) => {
+  if (lane !== "test-gaps") return findings;
+  const needsParity = cacheScope.path || cacheScope.change || cacheScope.uncertainty || parityTestGoals.size;
+  return findings.map((finding) => ({
+    ...finding,
+    severity: finding.gapKind === "missing-parity" && !needsParity ? "P2" : GAP_SEVERITY[finding.gapKind],
+  }));
+});
 const priorBlockerStatus = [];
 // An unfixed prior blocker becomes a candidate again, so Verify confirms it on the current head.
 for (const blocker of fixes ? prior.blockers : []) {
@@ -3086,7 +3290,7 @@ const important = candidates
   .map((finding, index) => ({ id: `candidate-${index + 1}`, ...finding }));
 // Every matrix candidate goes to Verify with its owner's ruling, whatever the owner ruled. Verify decides only whether it
 // reproduces; no reviewer can accept one.
-const matrixCandidates = [...persistedComparison.candidates, ...(deterministic.work?.candidates ?? [])];
+const matrixCandidates = [...(persistedComparison?.candidates ?? []), ...(deterministic.work?.candidates ?? [])];
 for (const candidate of matrixCandidates) {
   const owner = lanes.find((lane) => lane.lane === candidate.owner);
   const ruling = owner.deterministicCandidates?.find((entry) => entry.id === candidate.id);
@@ -3127,6 +3331,7 @@ if (important.length) {
 You are the independent verification agent, not a finder or fixer. Context: ${JSON.stringify(context)}. Mode: ${mode}. Goals: ${JSON.stringify(goals)}.
 Lane artifacts: ${JSON.stringify(Object.fromEntries(lanes.map((lane) => [lane.lane, lane.artifacts])))}
 Deterministic snapshot outputs and diffs (read-only): ${JSON.stringify(snapshotContext())}
+For a P1 coverage-only candidate, confirm only if no consumer test covers the changed guarantee at all, or the changed cache behavior or delegated parity goal lacks a warm-versus-cold test. A missing permutation, call-form cell, or extra assertion for a covered guarantee does not confirm a P1.
 Verify EVERY supplied P0/P1 candidate. If the answer ledger already replayed the exact probe, independently inspect its base/head evidence and oracle instead of repeating the replay. Otherwise rerun the probe on both builds with identical input bytes under scratch/verify/. A candidate can include evidence from several lanes; check the shared defect once and read the corroborating artifacts. For test gaps, verify the missing assertion in both revisions and rerun the underlying consumer probe; for epochs, inspect both constants and persisted facts. For timings, independently check the original paired samples and commands instead of running new timings: ${JSON.stringify(timings)}. Judge work counts by the lanes' rule: ${ADDED_WORK_RULE} ${WORK_COUNT_RULE} Rerun a persisted-format candidate per mutation: ${PERSISTED_MUTATION_RULE} Include exact base/head outputs and commands in each verdict's evidence.
 Candidates with ids work-N and persisted-N come from the workflow's deterministic matrix, measured on identical inputs, with the owner lane's ruling attached; their detail names the scenario, counts, paths, and call sites. For each, set confirmed when your rerun reproduces its counts or reopen differences on identical inputs; timing never refutes added work. You cannot accept a matrix candidate: put any reason the change needs it in explanation (empty when there is none), and the caller decides. Leave preexisting false for matrix candidates.
 Set confirmed only when current evidence establishes the stated problem. Set preexisting when baseline demonstrates the SAME defect/answer or missing guarantee; an intended head improvement is not a preexisting refactor violation. A baseline intended to reproduce the original task defect does not make a newly introduced regression preexisting. In refactor mode any confirmed base/head output difference is an introduced preservation failure. Missing prerequisites are incomplete verification, not evidence of absence: stop with an error if a required check cannot run.${fixesVerification}
@@ -3188,6 +3393,12 @@ if (fixes) {
   const priorComparisons = deterministic.priorHead.comparisons.map(formatComparison).join("; ") || "none";
   fixesLines.push(
     `- Fixes round against prior head ${prior.head}: ${prior.changedFiles.length} files changed since; prior blockers fixed ${fixedCount}/${prior.blockers.length}; blockers introduced before priorHead and missed by the prior review: ${missedByPrior.length}.`,
+    ...(prior.pending.size
+      ? [`- Full scope required for prior incomplete lanes: ${[...prior.pending].join(", ")}.`]
+      : []),
+    ...(!prior.sameBase
+      ? ["- Cache and performance gates use the full range because the prior base is different or unknown."]
+      : []),
     `- Prior-head snapshots: ${priorComparisons}${deterministic.priorHead.unavailable.length ? `; unavailable: ${deterministic.priorHead.unavailable.map((entry) => `${entry.kind} (${entry.reason})`).join(", ")}` : ""}.`,
     ...priorBlockerStatus.map((entry) => {
       const pending = entry.fixed === null ? "NOT RECHECKED" : "NOT FIXED";
@@ -3213,6 +3424,7 @@ const report = [
   ...fixesLines,
   `- Edges: +${edgeChanges.added} / -${edgeChanges.removed}; classes: ${JSON.stringify(edgeChanges.byClass)}.`,
   `- Answers: +${answerChanges.added} / -${answerChanges.removed}; classes: ${JSON.stringify(answerChanges.byClass)}.`,
+  `- Pinned answers: ${pinnedAnswers.corpora.join(", ")} (${pinnedAnswers.reason}).`,
   `- Deterministic snapshots (${snapshotTime}; pinned --jobs ${deterministic.pinnedJobs || "unsupported"}): ${deterministic.comparisons.map(formatComparison).join("; ") || "none"}.`,
   `- Snapshot cache ${deterministic.cache.directory}: ${Object.entries(deterministic.cache.entries).map(formatCacheEntry).join("; ")}; ${deterministic.cache.bytes} bytes kept, ${deterministic.cache.evicted} entries evicted, cap ${deterministic.cache.maxBytes} bytes.`,
   ...deterministic.ledgers.map(
@@ -3222,15 +3434,17 @@ const report = [
   work
     ? `- Work matrix (${work.wallMs} ms, at most ${WORK_JOBS} processes at once, ${WORK_REPEATS} runs per corpus and build): ${work.candidates.length} work candidates, ${work.lower.length} counts lower on head, ${work.unstable.length} counts that vary between runs. Cache: ${Object.entries(work.entries).map(formatCacheEntry).join("; ")}. Table: ${work.table}.`
     : `- Work matrix skipped: ${skipWork}`,
-  `- Persisted-data matrix (${persistedComparison.wallMs} ms): ${persistedComparison.candidates.length} of ${persistedComparison.cases.length} cases differ from cold on head only. Cache: ${Object.entries(persistedComparison.entries).map(formatCacheEntry).join("; ")}.`,
+  persistedComparison
+    ? `- Persisted-data matrix (${persistedComparison.wallMs} ms): ${persistedComparison.candidates.length} of ${persistedComparison.cases.length} cases differ from cold on head only. Cache: ${Object.entries(persistedComparison.entries).map(formatCacheEntry).join("; ")}.`
+    : `- Persisted-data matrix skipped: ${skipPersisted}`,
   ...(work?.unstableHigher ?? []).map(
     (change) =>
       `- Unstable count, higher on head by median (not a candidate): ${change.corpus} ${change.scenario} ${change.category} ${change.op}, base runs ${change.baseRuns.join(", ")}, head runs ${change.headRuns.join(", ")}.`,
   ),
-  ...[...persistedComparison.unavailable, ...(work?.unavailable ?? [])].map(
+  ...[...(persistedComparison?.unavailable ?? []), ...(work?.unavailable ?? [])].map(
     (entry) => `- Matrix run unavailable (${entry.kind}, ${entry.side}): ${entry.reason}`,
   ),
-  ...persistedComparison.cases.map(
+  ...(persistedComparison?.cases ?? []).map(
     (entry) =>
       `- Persisted ${entry.variant}/${entry.mutation}: ${entry.headOnly.length} head-only, ${entry.baseOnly.length} base-only, and ${entry.shared} shared differences from a cold index (${entry.records} cold records).`,
   ),
@@ -3252,6 +3466,12 @@ const report = [
     (note) =>
       `- Goal accounting (${note.lane}): ${note.reason}; ${note.id} counts as not probed by ${note.lane}.${note.claim.trim() ? ` The lane claimed: ${excerpt(note.claim)}` : ""}`,
   ),
+  ...(cacheReason ? [`- Cache gate: ${cacheReason}.`] : []),
+  ...(parityTestGoals.size
+    ? [
+        `- Warm/cold goals ${[...parityTestGoals].join(", ")} assigned to test-gaps: run the existing parity test or report its absence as P1.`,
+      ]
+    : []),
   ...lanes.map(
     (lane) =>
       `- ${lane.lane}: ${lane.status}${reused.includes(lane.lane) ? " (reused)" : ""}. ${lane.reason} ${lane.evidence}`,
@@ -3262,9 +3482,10 @@ const report = [
   ),
   ...laneCost.phases.map((entry) => `- Phase cost (${entry.phase}): ${formatCost(entry)}`),
   ...laneCost.lanes.map((entry) => `- Lane cost (${entry.lane}): ${formatCost(entry)}`),
+  ...(skipPerformance ? [] : timingCorpora.map(({ id, reason }) => `- Timing corpus ${id}: ${reason}.`)),
   ...timings.map(
     (timing) =>
-      `- ${timing.operation}: base ${timing.baseMs} ms, head ${timing.headMs} ms (${timing.slowerPercent.toFixed(1)}% slower); ${timing.corpusFiles} files.`,
+      `- ${timing.corpusId} ${timing.operation}: base ${timing.baseMs} ms, head ${timing.headMs} ms (${timing.slowerPercent.toFixed(1)}% slower); ${timing.corpusFiles} files.`,
   ),
   ...blockers
     .filter((finding) => !missedByPrior.includes(finding))

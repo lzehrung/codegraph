@@ -4,6 +4,8 @@ import { isNameFieldOnParent, nodeTypeIn } from "./shared.js";
 import { normalizeSwiftIdentifier } from "../../util/identifiers.js";
 import { swiftExtensionOwnerType } from "../../util/swift-tree.js";
 import {
+  isSwiftCaptureBindingName,
+  isSwiftCaptureRead,
   isSwiftVariableBindingName,
   swiftBindingBlockScope,
 } from "../../indexer/scope-binding-policies/swift-binding.js";
@@ -160,6 +162,7 @@ export const SWIFT_DEF: LanguageDefinition = {
       (pattern !bound_identifier . (simple_identifier) @name .)
       (parameter name: (simple_identifier) @name)
       (lambda_parameter name: (simple_identifier) @name)
+      (capture_list_item name: [(simple_identifier) (self_expression)] @name)
       (protocol_function_declaration name: (simple_identifier) @name)
       (associatedtype_declaration name: (type_identifier) @name)
       (macro_declaration (simple_identifier) @name)
@@ -171,7 +174,8 @@ export const SWIFT_DEF: LanguageDefinition = {
     `,
   },
   nodeTypes: {
-    identifier: ["identifier", "simple_identifier", "type_identifier"],
+    // A captured or rebound `self` still needs lexical lookup at reads outside the capture list.
+    identifier: ["identifier", "simple_identifier", "type_identifier", "self_expression"],
     propertyIdentifier: ["simple_identifier", "type_identifier"],
     memberExpression: "navigation_expression",
   },
@@ -206,6 +210,7 @@ export const SWIFT_DEF: LanguageDefinition = {
   isDeclarationName: (node) => {
     const parent = node.parent;
     if (!parent) return false;
+    if (parent.type === "capture_list_item") return isSwiftCaptureBindingName(node) && !isSwiftCaptureRead(node);
     if (isNameFieldOnParent(node, ["class_declaration"])) return true;
     if (
       isNameFieldOnParent(node, [
@@ -232,7 +237,8 @@ export const SWIFT_DEF: LanguageDefinition = {
     if (parent.type === "subscript_declaration" && node.type === "subscript") return true;
     return isSwiftVariableBindingName(node);
   },
-  scopeDeclarationNames: "all",
+  // The capture-list walk declares both aliases and shorthand names before it reads the initializers.
+  scopeDeclarationNames: (node) => node.parent?.type !== "capture_list_item",
   createsFunctionScope: nodeTypeIn([
     "function_declaration",
     "init_declaration",

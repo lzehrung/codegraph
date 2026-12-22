@@ -242,9 +242,9 @@ using syntax and facts proven from source. It must not emulate the full language
   reruns and classifies only the changed targets. Workers, review lanes and maintainers read these
   results; they do not enumerate answers again or build ad hoc copies of a corpus.
 - Run one `codegraph-pre-merge` review per change. Verify a fix round by rerunning the reviewer's
-  repros and the answer ledger against base on the fixed head. Run a second review only when the fix
-  round changes answers outside the findings it fixes, or adds a new mechanism.
-- A rebase needs the merge gate (`npm run check:pr`) and green CI on the exact head, not a new
-  review, unless the rebased head's snapshots or ledger differ from the reviewed head outside
-  generated documentation. Build one baseline checkout per base commit and reuse it; never rebuild
-  a checkout that a running job reads.
+  repros and the answer ledger against base on the fixed head. Also run a focused `mode: "fixes"`
+  review if the round changes answers outside its findings, adds a mechanism, cache or memo, the
+  first review was incomplete, or a merge needed a semantic conflict fix.
+- A textual-only rebase needs the merge gate (`npm run check:pr`) and green CI on the exact head,
+  not a new review unless snapshots or the ledger differ outside generated documentation. Build
+  one baseline checkout per base commit and reuse it; never rebuild a checkout a running job reads.

@@ -118,7 +118,7 @@ describe("certified release workflows", () => {
     for (const check of staticChecks) expect(testLanes).not.toContain(check);
   });
 
-  it("skips builds for docs-only PRs but not for code moved into docs, pushes, or manual runs", (context) => {
+  it("skips only docs inputs and counts both rename sides, pushes, and manual runs", (context) => {
     const bash = workflowBash();
     if (!bash) return context.skip("Requires POSIX Bash.");
     const job = jobBlock(onDemandWorkflow, "paths");
@@ -127,7 +127,7 @@ describe("certified release workflows", () => {
     const output = path.join(root, "output");
     const detectsCode = (event: string) => {
       fs.writeFileSync(output, "");
-      const run = spawnSync(bash, ["--noprofile", "--norc", "-e", "-c", script], {
+      const run = spawnSync(bash, ["--noprofile", "--norc", "-e", "-o", "pipefail", "-c", script], {
         cwd: root,
         env: { ...process.env, GITHUB_EVENT_NAME: event, GITHUB_OUTPUT: output },
         encoding: "utf8",
@@ -137,11 +137,19 @@ describe("certified release workflows", () => {
       return fs.readFileSync(output, "utf8").trim();
     };
     try {
+      fs.mkdirSync(path.join(root, "scripts"));
+      fs.copyFileSync("scripts/pr-paths.mjs", path.join(root, "scripts/pr-paths.mjs"));
       runGit(root, ["init", "-q"]);
       fs.writeFileSync(path.join(root, "source.ts"), "export {};\n");
       runGit(root, ["add", "source.ts"]);
       runGit(root, ["commit", "-qm", "Base"]);
-      for (const name of ["README.md", "docs/guide.md", "changes/entry.md", "site/site.ts", "assets/logo.svg"]) {
+      for (const name of [
+        "README.md",
+        "docs/a guide/nested.md",
+        "changes/unreleased/entry.md",
+        "site/site.ts",
+        "assets/logo.svg",
+      ]) {
         const file = path.join(root, name);
         fs.mkdirSync(path.dirname(file), { recursive: true });
         fs.writeFileSync(file, "\n");
@@ -152,9 +160,26 @@ describe("certified release workflows", () => {
       expect(detectsCode("push")).toBe("code=true");
       expect(detectsCode("workflow_dispatch")).toBe("code=true");
 
-      runGit(root, ["mv", "source.ts", "docs/source.ts"]);
+      runGit(root, ["mv", "source.ts", "docs/source.md"]);
       runGit(root, ["commit", "-qm", "Move code to docs"]);
       expect(detectsCode("pull_request")).toBe("code=true");
+
+      for (const name of [
+        "docs/benchmarks/fixture-snapshot.previous.md",
+        "docs/benchmarks/scenarios.json",
+        "docs/benchmarks/README.md",
+        "docs/coverage/native.md",
+        "changes/archive/old.txt",
+        "tests/samples/fixture.md",
+        "codegraph-skill/codegraph/SKILL.md",
+      ]) {
+        const file = path.join(root, name);
+        fs.mkdirSync(path.dirname(file), { recursive: true });
+        fs.writeFileSync(file, "# Changed\n");
+        runGit(root, ["add", name]);
+        runGit(root, ["commit", "-qm", name]);
+        expect(detectsCode("pull_request"), name).toBe("code=true");
+      }
     } finally {
       fs.rmSync(root, { recursive: true, force: true });
     }

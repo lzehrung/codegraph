@@ -1,0 +1,1 @@
+Index proven Rust conditional, match-arm, and closure bindings using lexical pattern facts.

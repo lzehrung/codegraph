@@ -417,12 +417,18 @@ export function evidenceCache(cacheDir) {
 export function ledgerCacheProblem({ summary, targets }) {
   const failedStatuses = ["error", "unavailable", "timeout"];
   for (const side of ["base", "head"]) {
-    const { batch, solo } = summary.timeouts[side];
-    if (batch || solo || Object.keys(summary.failures[side]).length)
+    const { batch, secondBatch, solo } = summary.timeouts[side];
+    if (batch || secondBatch || solo || Object.keys(summary.failures[side]).length)
       return "the ledger contains query failures or timeouts";
     // A final answer can recover from a failed batch or declaration probe.
     for (const row of targets) {
-      for (const pair of [row.batch, row.exactDeclaration]) {
+      for (const pair of [
+        row.batch,
+        row.secondBatch,
+        row.exactDeclaration,
+        row.positional?.batch,
+        row.positional?.secondBatch,
+      ]) {
         if (pair && Object.values(pair[side]).some(({ status }) => failedStatuses.includes(status)))
           return "the ledger contains query failures or timeouts";
       }

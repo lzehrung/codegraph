@@ -1,0 +1,1 @@
+Swift member receivers use the visible lexical value binding instead of an outer declaration.

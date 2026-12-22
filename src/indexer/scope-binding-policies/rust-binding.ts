@@ -1,8 +1,14 @@
-import { RUST_SUPPORT } from "../../languages.js";
 import type { SyntaxNodeLike } from "../../languages/types.js";
 import { containsNode } from "../../util/ast.js";
 import { rustTokenTreeNameFollowsSeparator } from "../../util/member-access.js";
 import type { Binding, ScopeLookup, ScopeNameReadWalk } from "../scope-types.js";
+import {
+  rustLetElsePatterns,
+  rustPatternFacts,
+  rustPatternName,
+  rustPatternOwnerOfBinding,
+  rustStatementPattern,
+} from "./rust-pattern-syntax.js";
 
 const RUST_COMMENT_TYPES: Readonly<Record<string, true>> = { line_comment: true, block_comment: true };
 const RUST_STRING_LITERAL_TYPES: Readonly<Record<string, true>> = { string_literal: true, raw_string_literal: true };
@@ -14,7 +20,14 @@ const RUST_NON_VARIABLE_DECLARATIONS: Readonly<Record<string, true>> = {
   enum_variant: true,
 };
 const RUST_LET_READ_FIELDS = ["value", "alternative"] as const;
-const RUST_NAME_READ_SCOPES: Readonly<Record<string, true>> = { function_item: true, let_declaration: true };
+const RUST_NAME_READ_SCOPES: Readonly<Record<string, true>> = {
+  block: true,
+  function_item: true,
+  if_expression: true,
+  let_declaration: true,
+  match_arm: true,
+  while_expression: true,
+};
 /** The statements whose pattern binds only after the expressions they read first, and the fields that hold those. */
 const RUST_PATTERN_STATEMENT_READS: Readonly<Record<string, readonly string[]>> = {
   let_declaration: RUST_LET_READ_FIELDS,
@@ -36,6 +49,8 @@ const FORMAT_PARAMETER = new RegExp(String.raw`(${IDENTIFIER})\$`, "gu");
 
 type PatternNames = string | Set<string> | null;
 type PendingLet = { statement: SyntaxNodeLike; names: PatternNames; outer?: PendingLet | null };
+type PossiblePattern = { scope: SyntaxNodeLike; owner: SyntaxNodeLike; name: SyntaxNodeLike };
+type UnprovenNames = ReadonlyMap<string, SyntaxNodeLike>;
 
 // These facts live only as long as their syntax nodes. Adjacent reads share the nearest let and its pattern names.
 const enclosingLets = new WeakMap<SyntaxNodeLike, PendingLet | null>();
@@ -102,6 +117,87 @@ function bindingStatement(declaration: SyntaxNodeLike): SyntaxNodeLike | null {
   return statement;
 }
 
+/** The token itself can name the binding; expression reads are subject to the arm or body boundary. */
+function patternReachesUse(owner: SyntaxNodeLike, scope: SyntaxNodeLike, use: SyntaxNodeLike): boolean {
+  switch (owner.type) {
+    case "let_declaration": {
+      const pattern = owner.childForFieldName("pattern");
+      return (
+        (!!pattern && containsNode(pattern, use)) || (use.startIndex >= owner.endIndex && containsNode(scope, use))
+      );
+    }
+    case "closure_expression":
+    case "match_arm":
+      return containsNode(owner, use);
+    default: {
+      const pattern = rustStatementPattern(owner);
+      if (pattern && containsNode(pattern, use)) return true;
+      const body = owner.childForFieldName(owner.type === "if_expression" ? "consequence" : "body");
+      return !!body && containsNode(body, use);
+    }
+  }
+}
+
+function nonPatternValueUse(use: SyntaxNodeLike): boolean {
+  switch (use.parent?.type) {
+    case "macro_invocation":
+    case "scoped_identifier":
+    case "scoped_type_identifier":
+    case "use_declaration":
+    case "scoped_use_list":
+    case "use_as_clause":
+    case "use_list":
+      return true;
+    default:
+      return use.type === "type_identifier";
+  }
+}
+
+function findDoubtfulPatternRead(use: SyntaxNodeLike, normalizedName?: string): PossiblePattern | null {
+  if (!isInitializerReadType(use.type) || nonPatternValueUse(use)) return null;
+  if (rustMacroFieldSelector(use) || isMacroNameLabel(use)) return null;
+  normalizedName ??= rustPatternName(use.text);
+  for (let scope = use.parent; scope && scope.type !== "function_item"; scope = scope.parent) {
+    const type = scope.type;
+    if (type === "block") {
+      const preceding = rustLetElsePatterns(scope);
+      if (!preceding) continue;
+      for (let index = preceding.length - 1; index >= 0; index -= 1) {
+        const facts = rustPatternFacts(preceding[index]!)!;
+        if (facts.owner.endIndex > use.startIndex) continue;
+        const name = facts.unproven?.get(normalizedName);
+        if (name) return { scope, owner: facts.owner, name };
+      }
+      continue;
+    }
+    const pattern = type === "let_declaration" ? scope.childForFieldName("pattern") : rustStatementPattern(scope, type);
+    if (!pattern) continue;
+    const facts = rustPatternFacts(pattern);
+    const name = facts?.unproven?.get(normalizedName);
+    if (!name) continue;
+    const owner = facts!.owner;
+    const containingScope = type === "let_declaration" ? (owner.parent ?? owner) : owner;
+    if (patternReachesUse(owner, containingScope, use)) return { scope: containingScope, owner, name };
+  }
+  return null;
+}
+
+function doubtfulPatternHidesBinding(
+  possibility: PossiblePattern | null,
+  declaration: SyntaxNodeLike | undefined,
+): boolean {
+  if (!possibility) return false;
+  if (!declaration) return true;
+  const { name, owner, scope } = possibility;
+  const start = owner.type === "let_declaration" ? owner.endIndex : name.endIndex;
+  return declaration.startIndex < start || !containsNode(scope, declaration);
+}
+
+/** Single-node queries use syntax alone, even on trees no scope walk has visited. */
+export function rustDoubtfulPatternRead(use: SyntaxNodeLike, declaration?: SyntaxNodeLike): boolean {
+  return doubtfulPatternHidesBinding(findDoubtfulPatternRead(use), declaration);
+}
+
 /** Inputs and a failure block are evaluated before the pattern binds. */
 function isInForce(declaration: SyntaxNodeLike, use: SyntaxNodeLike): boolean {
   const statement = bindingStatement(declaration);
@@ -125,10 +221,6 @@ function isMacroNameLabel(use: SyntaxNodeLike): boolean {
     if (token.startIndex < end || RUST_COMMENT_TYPES[token.type]) continue;
     return token.type === "=";
   }
-}
-
-function rustPatternName(name: string): string {
-  return RUST_SUPPORT.normalizeIdentifier(name.startsWith("r#") ? name.slice(2) : name);
 }
 
 /** A constant path, range endpoint, field label, or constructor name does not bind a local. */
@@ -247,7 +339,11 @@ function isInitializerReadType(type: string): boolean {
   return type === "identifier" || type === "shorthand_field_identifier";
 }
 
-function unprovenScopeForRead(use: SyntaxNodeLike, knownLet?: PendingLet): SyntaxNodeLike | undefined {
+function unprovenScopeForRead(
+  use: SyntaxNodeLike,
+  knownLet?: PendingLet,
+  provenOwner?: SyntaxNodeLike,
+): SyntaxNodeLike | undefined {
   const parent = use.parent;
   if (!parent || parent.type === "scoped_identifier") return undefined;
   const pending = knownLet ?? enclosingLet(parent);
@@ -255,6 +351,7 @@ function unprovenScopeForRead(use: SyntaxNodeLike, knownLet?: PendingLet): Synta
   const name = rustPatternName(use.text);
   if (!hasPendingLet(use, name, pending)) return undefined;
   for (let scope: SyntaxNodeLike | null = parent; scope && scope.type !== "function_item"; scope = scope.parent) {
+    if (scope === provenOwner) return undefined;
     const pattern = scopedPattern(scope, use);
     if (!pattern) continue;
     let names = scopedPatternNames.get(pattern);
@@ -270,14 +367,20 @@ function unprovenScopeForRead(use: SyntaxNodeLike, knownLet?: PendingLet): Synta
 }
 
 /** A same-named pattern on either side of the pending `let` can make a read unproven. */
-export function rustUnprovenInitializerScope(use: SyntaxNodeLike): SyntaxNodeLike | undefined {
+export function rustUnprovenInitializerScope(
+  use: SyntaxNodeLike,
+  provenOwner?: SyntaxNodeLike,
+): SyntaxNodeLike | undefined {
   if (!isInitializerReadType(use.type)) return undefined;
-  return unprovenScopeForRead(use);
+  return unprovenScopeForRead(use, undefined, provenOwner);
 }
 
 export function rustPatternBindingVisibleAt(declaration: SyntaxNodeLike, use: SyntaxNodeLike): boolean {
+  const owner = rustPatternOwnerOfBinding(declaration);
+  if (owner && nonPatternValueUse(use)) return false;
+  if (owner && owner.type !== "let_declaration" && !patternReachesUse(owner, owner, use)) return false;
   if (!isInForce(declaration, use)) return isMacroNameLabel(use);
-  const shadow = rustUnprovenInitializerScope(use);
+  const shadow = rustUnprovenInitializerScope(use, owner);
   return !shadow || containsNode(shadow, declaration);
 }
 
@@ -297,12 +400,7 @@ function innermost(name: string, find: (spelling: string) => Binding | undefined
   return result;
 }
 
-function unprovenPatternBindings(
-  node: SyntaxNodeLike,
-  lookup: ScopeLookup,
-  pending: PendingLet,
-): readonly Binding[] | undefined {
-  if (!unprovenScopeForRead(node, pending)) return undefined;
+function unprovenPatternBindings(node: SyntaxNodeLike, lookup: ScopeLookup): readonly Binding[] | undefined {
   const name = node.text;
   if (lookup(name, node)) return undefined;
 
@@ -350,25 +448,100 @@ function unprovenMacroBindings(node: SyntaxNodeLike, lookup: ScopeLookup): reado
   return named;
 }
 
-/** Carry the pending `let` through the existing syntax walk instead of rediscovering it for each read. */
+/** Carry pending initializers and the names of open unproven patterns through the existing syntax walk. */
 export function createRustNameReadWalk(lookup: ScopeLookup): ScopeNameReadWalk {
   let pending: PendingLet | null = null;
-  const enclosing: (PendingLet | null)[] = [];
+  const pendingStack: (PendingLet | null)[] = [];
+  let activeNames: Map<string, number> | undefined;
+  const enclosingFunctionNames: (Map<string, number> | undefined)[] = [];
+  const openPatternNames: (UnprovenNames | undefined)[] = [];
+  const precedingLetElseNames: UnprovenNames[] = [];
+  const blockStarts: number[] = [];
+  let lastUse: SyntaxNodeLike | undefined;
+  let lastPattern: PossiblePattern | null = null;
+
+  function addPattern(pattern: SyntaxNodeLike | null): void {
+    const names = pattern ? rustPatternFacts(pattern)?.unproven : undefined;
+    openPatternNames.push(names);
+    if (!names) return;
+    lastUse = undefined;
+    const counts = (activeNames ??= new Map());
+    for (const name of names.keys()) counts.set(name, (counts.get(name) ?? 0) + 1);
+  }
+
+  function removeNames(names: UnprovenNames): void {
+    lastUse = undefined;
+    const counts = activeNames!;
+    for (const name of names.keys()) {
+      const count = counts.get(name)!;
+      if (count === 1) counts.delete(name);
+      else counts.set(name, count - 1);
+    }
+  }
+
+  function activePatternAt(use: SyntaxNodeLike): PossiblePattern | null {
+    if (!activeNames?.size) return null;
+    if (lastUse !== use) {
+      lastUse = use;
+      lastPattern = null;
+      if (isInitializerReadType(use.type)) {
+        const spelling = rustPatternName(use.text);
+        if (activeNames.has(spelling)) lastPattern = findDoubtfulPatternRead(use, spelling);
+      }
+    }
+    return lastPattern;
+  }
+
   return {
     scopeTypes: RUST_NAME_READ_SCOPES,
     enter(node, type) {
-      enclosing.push(pending);
-      const next = type === "let_declaration" ? pendingLet(node) : null;
-      if (next) next.outer = pending;
-      pending = next;
+      if (type === "block") {
+        blockStarts.push(precedingLetElseNames.length);
+        return;
+      }
+      if (type === "function_item" || type === "let_declaration") {
+        pendingStack.push(pending);
+        if (type === "function_item") {
+          pending = null;
+          enclosingFunctionNames.push(activeNames);
+          activeNames = undefined;
+          lastUse = undefined;
+          return;
+        }
+        const next = pendingLet(node);
+        next.outer = pending;
+        pending = next;
+        addPattern(node.childForFieldName("alternative") ? node.childForFieldName("pattern") : null);
+        return;
+      }
+      addPattern(rustStatementPattern(node, type));
     },
-    leave() {
-      pending = enclosing.pop()!;
+    leave(node, type) {
+      if (type === "block") {
+        const start = blockStarts.pop()!;
+        while (precedingLetElseNames.length > start) removeNames(precedingLetElseNames.pop()!);
+        return;
+      }
+      if (type === "function_item" || type === "let_declaration") pending = pendingStack.pop()!;
+      if (type === "function_item") {
+        activeNames = enclosingFunctionNames.pop();
+        lastUse = undefined;
+        return;
+      }
+      const names = openPatternNames.pop();
+      if (!names) return;
+      // A let-else can shadow later reads in its containing block, never a sibling block.
+      if (type === "let_declaration" && node.parent?.type === "block") precedingLetElseNames.push(names);
+      else removeNames(names);
+    },
+    patternMayShadow(use, declaration) {
+      return doubtfulPatternHidesBinding(activePatternAt(use), declaration);
     },
     unproven(node, type, alreadyBound) {
       if (type === "token_tree") return unprovenMacroBindings(node, lookup);
-      if (!pending || alreadyBound || !isInitializerReadType(type)) return undefined;
-      return unprovenPatternBindings(node, lookup, pending);
+      if (alreadyBound || (!pending && !activeNames?.size) || !isInitializerReadType(type)) return undefined;
+      if (!activePatternAt(node) && (!pending || !unprovenScopeForRead(node, pending))) return undefined;
+      return unprovenPatternBindings(node, lookup);
     },
   };
 }

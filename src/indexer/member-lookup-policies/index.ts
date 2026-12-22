@@ -31,7 +31,7 @@ import { javascriptOwnerResolution, typescriptOwnerResolution } from "./typescri
 import { typescriptReceiverSyntax } from "./typescript-receiver.js";
 import { pythonQualifiedOwner } from "./python-owner.js";
 import { kotlinExtensionMember, kotlinOwnerSyntax } from "./kotlin-owner.js";
-import { selectRustReceiverMember } from "./rust-owner.js";
+import { rustMemberAccessRules, selectRustReceiverMember } from "./rust-owner.js";
 import { graphRulesFor } from "./graph-rules.js";
 import { javaUnprovenReferenceCandidate } from "../../util/java-designators.js";
 import { fileIdentityKey } from "../../util/paths.js";
@@ -182,6 +182,7 @@ export const MEMBER_LOOKUP_POLICIES: Readonly<Record<string, MemberLookupPolicy>
   rust: {
     receiverResolution: { access: { moduleNamedImports: true } },
     ownerResolution: { receiverMembers: selectRustReceiverMember },
+    memberAccessRules: rustMemberAccessRules,
     graph: graphRulesFor("rust"),
   },
   swift: { ...swiftMemberLookupPolicy, graph: graphRulesFor("swift") },

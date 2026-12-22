@@ -11,10 +11,12 @@ import {
   ledgerSnapshotRoots,
   snapshotNames,
   targetCache,
+  targetKey,
 } from "./answer-ledger-lib.mjs";
 import { classifyAnswerPair, collectOracleEvidence, queryFailed } from "./answer-ledger-classify.mjs";
 import { probeBatch, SNAPSHOT_DECLARATION_ABSENT, TARGETS_PER_BATCH } from "./answer-ledger-worker.mjs";
 import {
+  digestText,
   evidenceCache,
   evidencePublication,
   identityKey,
@@ -26,6 +28,9 @@ import {
 
 const source = path.resolve(fileURLToPath(new URL("..", import.meta.url)));
 const DEFAULT_TIMEOUT_SECONDS = 30;
+const CONFIRMATION_SAMPLE_SIZE = 40;
+const SIDES = ["base", "head"];
+const PHASES = ["batch", "secondBatch", "solo"];
 
 const USAGE = `Usage:
   npm run answers:ledger -- --base-dist DIR --head-dist DIR --out DIR --base-answers DIR --head-answers DIR [--corpus-dir DIR] [--sample N]
@@ -35,6 +40,7 @@ const USAGE = `Usage:
   --review-cache-dir DIR  Publish reports for verified review snapshots
   --jobs N          Maximum simultaneous child processes (default: 1)
   --timeout SECONDS Time limit per API query (default: 30)
+  --solo-all        Confirm every changed or differing target in a fresh process instead of a second batch
   --targets FILE    JSON array of {file, line, column} positions; paths relative to --root, coordinates 1-based
 `;
 
@@ -66,6 +72,7 @@ function optionsFor(argv) {
       sample: { type: "string", default: "0" },
       jobs: { type: "string", default: "1" },
       timeout: { type: "string", default: String(DEFAULT_TIMEOUT_SECONDS) },
+      "solo-all": { type: "boolean" },
       help: { type: "boolean", short: "h" },
     },
   });
@@ -95,6 +102,7 @@ function optionsFor(argv) {
     sample,
     cacheDir: cacheDir ?? (reviewCacheDir ? path.join(reviewCacheDir, "answer-ledger") : path.join(out, "cache")),
     reviewCacheDir,
+    soloAll: values["solo-all"],
     jobs: integer(values.jobs, "jobs", 1),
     timeoutMs: 1000 * integer(values.timeout, "timeout", 1, 2_147_483),
   };
@@ -116,71 +124,142 @@ async function runJobs(jobs, limit, run) {
   if (failure) throw failure;
 }
 
-async function probeSide(entries, side, phase, build, options, cache, stats) {
-  const pending = new Map();
-  let count = 0;
+function ranked(entries, seed) {
+  return entries
+    .map((entry) => ({ entry, rank: digestText(JSON.stringify([seed, entry.project.label, targetKey(entry.target)])) }))
+    .sort((a, b) => (a.rank < b.rank ? -1 : Number(a.rank > b.rank)))
+    .map(({ entry }) => entry);
+}
+
+async function probeSide(entries, side, phase, build, options, cache, stats, label) {
+  const projects = new Map();
   for (const entry of entries) {
-    const key = build.id && answerCacheKey(build.id, entry.revision, entry.target, options.timeoutMs);
-    const answers = (entry[side] ??= {});
-    if (key) answers[phase] ??= cache.read(key);
-    if (answers[phase]) {
-      stats[side][phase].hits += 1;
-      continue;
-    }
-    if (!pending.has(entry.project)) pending.set(entry.project, []);
-    pending.get(entry.project).push({ key, target: entry.target, answers, revision: entry.revision });
-    count += 1;
+    if (entry[side]?.[phase]) continue;
+    if (!projects.has(entry.project)) projects.set(entry.project, []);
+    projects.get(entry.project).push(entry);
   }
-  if (!count) return;
-  console.log(`${side} ${phase}: probing ${count} targets`);
-  const started = performance.now();
-  let completed = 0;
-  const width = phase === "solo" ? 1 : TARGETS_PER_BATCH;
+  let count = 0;
   const jobs = [];
   const warmups = [];
-  for (const [project, items] of pending) {
-    const cacheDir = build.id ? path.join(options.cacheDir, "indexes", build.id, items[0].revision) : build.scratch;
+  for (const [project, group] of projects) {
+    let items = group;
+    let width = phase === "solo" ? 1 : TARGETS_PER_BATCH;
+    if (phase === "secondBatch" && group.length > 1) {
+      items = ranked(group, "confirm-batch-v1");
+      if (items[0] === group[0]) [items[0], items[1]] = [items[1], items[0]];
+      // For smaller projects, change companions as well as order wherever possible.
+      if (group.length > 2) width = Math.min(width, Math.ceil(group.length / 2));
+    }
+    const revision = group[0].revision;
+    const cacheDir = build.id ? path.join(options.cacheDir, "indexes", build.id, revision) : build.scratch;
+    let warmup = phase === "batch";
     for (let start = 0; start < items.length; start += width) {
-      const job = { settings: { dist: build.dist, project, cacheDir }, items: items.slice(start, start + width) };
-      // Fill the stock project/graph disk cache before launching more batches for the same build and corpus.
-      (phase === "batch" && start === 0 ? warmups : jobs).push(job);
+      const batch = items.slice(start, start + width);
+      const targets = batch.map(({ target }) => target);
+      const context = phase === "solo" ? undefined : digestText(JSON.stringify(targets.map(targetKey)));
+      const keys =
+        build.id &&
+        targets.map((target) => answerCacheKey(build.id, revision, target, options.timeoutMs, phase, context));
+      const cached = keys && keys.map((key) => cache.read(key));
+      if (cached && cached.every(Boolean)) {
+        for (const [i, entry] of batch.entries()) (entry[side] ??= {})[phase] = cached[i];
+        stats.hits += batch.length;
+        continue;
+      }
+      // Skipping only the cached members would change the history of the other queries.
+      const job = { settings: { dist: build.dist, project, cacheDir }, batch, targets, keys };
+      (warmup ? warmups : jobs).push(job);
+      warmup = false;
+      count += batch.length;
     }
   }
-  async function run({ settings, items }) {
-    const byTarget = new Map(items.map((entry) => [entry.target, entry]));
-    await probeBatch(settings, [...byTarget.keys()], options.timeoutMs, (target, answers) => {
-      const entry = byTarget.get(target);
-      entry.answers[phase] = answers;
-      if (entry.key && !Object.values(answers).some(queryFailed)) cache.write(entry.key, answers);
-      stats[side][phase].queried += 1;
+  if (!count) return;
+  const operation = `${label}${side} ${phase}`;
+  console.log(`${operation}: probing ${count} targets`);
+  const started = performance.now();
+  let completed = 0;
+  async function run({ settings, batch, targets, keys }) {
+    let next = 0;
+    let failed = false;
+    await probeBatch(settings, targets, options.timeoutMs, (_target, answer) => {
+      (batch[next++][side] ??= {})[phase] = answer;
+      failed ||= Object.values(answer).some(queryFailed);
+      stats.queried += 1;
       completed += 1;
-      if (completed % 250 === 0 || completed === count) console.log(`${side} ${phase}: ${completed}/${count} targets`);
+      if (completed % 250 === 0 || completed === count) console.log(`${operation}: ${completed}/${count} targets`);
     });
+    // A timeout can restart the worker mid-batch; do not cache that history as the planned batch.
+    if (keys && !failed) {
+      for (const [i, entry] of batch.entries()) cache.write(keys[i], entry[side][phase]);
+    }
   }
   await runJobs(warmups, options.jobs, run);
   await runJobs(jobs, options.jobs, run);
-  console.log(`${side} ${phase} elapsed: ${((performance.now() - started) / 1000).toFixed(2)}s`);
+  console.log(`${operation} elapsed: ${((performance.now() - started) / 1000).toFixed(2)}s`);
 }
 
 function timedOut(answer) {
   return Object.values(answer).some(({ status }) => status === "timeout");
 }
 
+function finalAnswer(entry, side) {
+  const { solo, secondBatch, batch } = entry[side];
+  return solo ?? secondBatch ?? batch;
+}
+
+function needsConfirmation(entry, soloAll) {
+  const { base, head, selection } = entry;
+  if (selection === "changed" || !isDeepStrictEqual(base.batch, head.batch)) return true;
+  if (soloAll) return timedOut(base.batch) || timedOut(head.batch);
+  return Object.values(base.batch).some(queryFailed) || Object.values(head.batch).some(queryFailed);
+}
+
+async function confirm(entries, probeBoth, sides, soloAll, label = "") {
+  if (soloAll) {
+    await probeBoth(entries, "solo");
+    return false;
+  }
+  await probeBoth(entries, "secondBatch");
+  const checks = [];
+  for (const side of sides) {
+    const unstable = [];
+    const stable = [];
+    for (const entry of entries) {
+      const { batch, secondBatch } = entry[side];
+      const failed = Object.values(batch).some(queryFailed) || Object.values(secondBatch).some(queryFailed);
+      (failed || !isDeepStrictEqual(batch, secondBatch) ? unstable : stable).push(entry);
+    }
+    const sample = ranked(stable, `confirm-sample-v1:${side}`).slice(0, CONFIRMATION_SAMPLE_SIZE);
+    for (const entry of sample) entry[side].sampled = true;
+    await probeBoth([...unstable, ...sample], "solo", [side]);
+    checks.push(...sample.map((entry) => entry[side]));
+  }
+  const fallback = checks.some(({ secondBatch, solo }) => !isDeepStrictEqual(secondBatch, solo));
+  if (fallback) {
+    console.log(
+      `${label}Confirmation sample disagreed with the batches; probing remaining targets solo on both builds.`,
+    );
+    await probeBoth(entries, "solo");
+  }
+  return fallback;
+}
+
 function exactLookupMiss(answer) {
   return answer.status === "not_found" && answer.reason === SNAPSHOT_DECLARATION_ABSENT;
 }
 
-async function replayAbsentDeclarations(entries, probe) {
+function collectPositions(entries, replays = new Map()) {
   const positions = new Map();
   for (const entry of entries) {
+    delete entry.positionalReplay;
     if (!entry.target.declaration) continue;
     const {
       target: { file, line, column },
       project,
       revision,
-      base: { solo: before },
-      head: { solo: after },
     } = entry;
+    const before = finalAnswer(entry, "base");
+    const after = finalAnswer(entry, "head");
     const beforeAbsent = exactLookupMiss(before.refs) || exactLookupMiss(before.rename);
     const afterAbsent = exactLookupMiss(after.refs) || exactLookupMiss(after.rename);
     const beforePresent = before.refs.status === "ok" || before.rename.status === "ok";
@@ -188,17 +267,40 @@ async function replayAbsentDeclarations(entries, probe) {
     if (!(beforeAbsent && afterPresent) && !(afterAbsent && beforePresent)) continue;
 
     const key = JSON.stringify([project.label, file, line, column]);
-    let replay = positions.get(key);
+    let replay = replays.get(key);
     if (!replay) {
       replay = { target: { file, line, column }, project, revision };
-      positions.set(key, replay);
+      replays.set(key, replay);
     }
+    positions.set(key, replay);
     entry.positionalReplay = replay;
   }
-  if (positions.size) await probe([...positions.values()], "solo");
+  return positions;
 }
 
-function summarize(rows, stats) {
+function confirmationMethod({ sampled, solo, secondBatch }) {
+  if (sampled) return "sample";
+  if (solo) return "solo";
+  return secondBatch ? "secondBatch" : "batch";
+}
+
+function summarizeConfirmation(entries, cache) {
+  const timeouts = Object.fromEntries(SIDES.map((side) => [side, { batch: 0, secondBatch: 0, solo: 0 }]));
+  const confirmation = Object.fromEntries(SIDES.map((side) => [side, { secondBatch: 0, solo: 0, sample: 0 }]));
+  for (const entry of entries) {
+    for (const side of SIDES) {
+      const answers = entry[side];
+      const method = confirmationMethod(answers);
+      if (method !== "batch") confirmation[side][method] += 1;
+      for (const phase of PHASES) {
+        if (answers[phase] && timedOut(answers[phase])) timeouts[side][phase] += 1;
+      }
+    }
+  }
+  return { confirmation, timeouts, cache };
+}
+
+function summarize(rows, evidence) {
   const counts = {
     equal: 0,
     differing: 0,
@@ -211,7 +313,6 @@ function summarize(rows, stats) {
   };
   const rules = {};
   const equivalences = {};
-  const timeouts = { base: { batch: 0, solo: 0 }, head: { batch: 0, solo: 0 } };
   const failures = { base: {}, head: {} };
   for (const row of rows) {
     if (row.different || row.equivalence) counts.rawDiffering += 1;
@@ -224,9 +325,7 @@ function summarize(rows, stats) {
       counts[name] += 1;
       (rules[name] ??= {})[rule] = (rules[name][rule] ?? 0) + 1;
     }
-    for (const side of Object.keys(timeouts)) {
-      if (timedOut(row.batch[side])) timeouts[side].batch += 1;
-      if (row.solo && timedOut(row[side])) timeouts[side].solo += 1;
+    for (const side of SIDES) {
       for (const [operation, answer] of Object.entries(row[side])) {
         if (!queryFailed(answer)) continue;
         const key = `${operation} ${answer.status}`;
@@ -234,7 +333,14 @@ function summarize(rows, stats) {
       }
     }
   }
-  return { targets: rows.length, counts, rules, equivalences, timeouts, failures, cache: stats };
+  return {
+    targets: rows.length,
+    counts,
+    rules,
+    equivalences,
+    ...evidence,
+    failures,
+  };
 }
 
 function unclearReason(row) {
@@ -252,8 +358,23 @@ function unclearReason(row) {
   return "The available evidence does not prove which binding supplies the changed sites.";
 }
 
+function appendReplayStats(lines, { confirmation, timeouts, cache }) {
+  lines.push("", "| Build | Second batch | Solo | Solo sample |", "| --- | ---: | ---: | ---: |");
+  for (const side of SIDES) {
+    const { secondBatch, solo, sample } = confirmation[side];
+    lines.push(`| ${side} | ${secondBatch} | ${solo} | ${sample} |`);
+  }
+  lines.push("", "| Build | Phase | Queried | Cached | Targets timed out |", "| --- | --- | ---: | ---: | ---: |");
+  for (const side of SIDES) {
+    for (const phase of PHASES) {
+      const { queried, hits } = cache[side][phase];
+      lines.push(`| ${side} | ${phase} | ${queried} | ${hits} | ${timeouts[side][phase]} |`);
+    }
+  }
+}
+
 function markdown(ledger) {
-  const { counts, rules, equivalences, timeouts, failures, cache } = ledger.summary;
+  const { counts, rules, equivalences, fallback, failures, positional } = ledger.summary;
   const lines = [
     "# Answer ledger",
     "",
@@ -271,12 +392,11 @@ function markdown(ledger) {
     lines.push("", "| Equivalent answer with a recorded change | Targets |", "| --- | ---: |");
     for (const [rule, count] of Object.entries(equivalences)) lines.push(`| ${rule} | ${count} |`);
   }
-  lines.push("", "| Build | Phase | Queried | Cached | Targets timed out |", "| --- | --- | ---: | ---: | ---: |");
-  for (const side of ["base", "head"]) {
-    for (const phase of ["batch", "solo"]) {
-      const { queried, hits } = cache[side][phase];
-      lines.push(`| ${side} | ${phase} | ${queried} | ${hits} | ${timeouts[side][phase]} |`);
-    }
+  lines.push("", `Solo fallback: ${fallback ? "ran after a sample mismatch" : "not needed"}.`);
+  appendReplayStats(lines, ledger.summary);
+  if (positional.targets) {
+    lines.push("", `### Declaration-position replays (${positional.targets})`);
+    appendReplayStats(lines, positional);
   }
   if (ledger.sharedBuild) lines.push("", "Base and head share one build; head reused base results.");
   if (Object.values(failures).some((byQuery) => Object.keys(byQuery).length)) {
@@ -305,8 +425,8 @@ function markdown(ledger) {
 }
 
 async function reviewPublication(options) {
-  if (!options.reviewCacheDir || options.root || options.sample || options.timeoutMs !== 1000 * DEFAULT_TIMEOUT_SECONDS)
-    return undefined;
+  const customReplay = options.root || options.sample || options.soloAll;
+  if (!options.reviewCacheDir || customReplay || options.timeoutMs !== 1000 * DEFAULT_TIMEOUT_SECONDS) return undefined;
   const cache = evidenceCache(options.reviewCacheDir);
   const kind = options.corpusDir ? "pinned-answers" : "fixture-answers";
   return evidencePublication(options.reviewCacheDir, async () => {
@@ -334,43 +454,69 @@ async function reviewPublication(options) {
 async function replay(options, entries, base, head) {
   const sharedBuild = base === head || (base.id !== null && base.id === head.id);
   const caches = Object.fromEntries(
-    ["batch", "solo"].map((phase) => [phase, targetCache(path.join(options.cacheDir, "targets", phase))]),
+    PHASES.map((phase) => [phase, targetCache(path.join(options.cacheDir, "targets", phase))]),
   );
-  const stats = Object.fromEntries(
-    ["base", "head"].map((side) => [side, { batch: { hits: 0, queried: 0 }, solo: { hits: 0, queried: 0 } }]),
-  );
-  async function probe(entries, phase) {
-    await probeSide(entries, "base", phase, base, options, caches[phase], stats);
-    if (!sharedBuild) await probeSide(entries, "head", phase, head, options, caches[phase], stats);
-    else for (const entry of entries) entry.head = entry.base;
+  const replayStats = () =>
+    Object.fromEntries(
+      SIDES.map((side) => [side, Object.fromEntries(PHASES.map((phase) => [phase, { hits: 0, queried: 0 }]))]),
+    );
+  const stats = replayStats();
+  const positionalStats = replayStats();
+  const activeSides = sharedBuild ? ["base"] : SIDES;
+  function makeProbe(stats, label = "") {
+    return async (entries, phase, sides = activeSides) => {
+      for (const side of sides) {
+        const build = side === "base" ? base : head;
+        await probeSide(entries, side, phase, build, options, caches[phase], stats[side][phase], label);
+      }
+      if (sharedBuild) for (const entry of entries) entry.head = entry.base;
+    };
   }
-  await probe(entries, "batch");
-  const needsSolo = [];
-  for (const entry of entries) {
-    const { base, head } = entry;
-    entry.solo =
-      entry.selection === "changed" ||
-      timedOut(base.batch) ||
-      timedOut(head.batch) ||
-      !isDeepStrictEqual(base.batch, head.batch);
-    if (entry.solo) needsSolo.push(entry);
+  const probeBoth = makeProbe(stats);
+  const probePositions = makeProbe(positionalStats, "position ");
+  await probeBoth(entries, "batch");
+  const candidates = entries.filter((entry) => needsConfirmation(entry, options.soloAll));
+  const fallback = await confirm(candidates, probeBoth, activeSides, options.soloAll);
+  const positions = collectPositions(candidates);
+  let positionEntries = [...positions.values()];
+  const soloPositions = options.soloAll || fallback;
+  if (!soloPositions) await probePositions(positionEntries, "batch");
+  const positionalFallback = await confirm(positionEntries, probePositions, activeSides, soloPositions, "Position: ");
+  if (positionalFallback) {
+    // A positional sample falsifies the same assumption used for the original targets.
+    await probeBoth(candidates, "solo");
+    positionEntries = [...collectPositions(candidates, positions).values()];
+    await probePositions(positionEntries, "solo");
   }
-  await probe(needsSolo, "solo");
-  await replayAbsentDeclarations(needsSolo, probe);
-  const rows = entries.map(({ project, revision, target, selection, solo, base, head, positionalReplay }) => {
-    const a = positionalReplay?.base.solo ?? (solo ? base.solo : base.batch);
-    const b = positionalReplay?.head.solo ?? (solo ? head.solo : head.batch);
+  const rows = entries.map((entry) => {
+    const { project, revision, target, selection, base, head, positionalReplay } = entry;
+    const before = finalAnswer(entry, "base");
+    const after = finalAnswer(entry, "head");
+    const a = positionalReplay ? finalAnswer(positionalReplay, "base") : before;
+    const b = positionalReplay ? finalAnswer(positionalReplay, "head") : after;
+    const confirmation = Object.fromEntries(SIDES.map((side) => [side, confirmationMethod(entry[side])]));
+    const positional = positionalReplay && {
+      confirmation: Object.fromEntries(SIDES.map((side) => [side, confirmationMethod(positionalReplay[side])])),
+      ...(positionalReplay.base.batch
+        ? { batch: { base: positionalReplay.base.batch, head: positionalReplay.head.batch } }
+        : {}),
+      ...(positionalReplay.base.secondBatch
+        ? { secondBatch: { base: positionalReplay.base.secondBatch, head: positionalReplay.head.secondBatch } }
+        : {}),
+    };
     return {
       project,
       revision,
       target,
       selection,
-      solo,
+      solo: Boolean(base.solo || head.solo || positionalReplay?.base.solo || positionalReplay?.head.solo),
+      confirmation,
       different: Boolean(positionalReplay) || !isDeepStrictEqual(a, b),
       base: a,
       head: b,
       batch: { base: base.batch, head: head.batch },
-      ...(positionalReplay ? { exactDeclaration: { base: base.solo, head: head.solo } } : {}),
+      ...(base.secondBatch ? { secondBatch: { base: base.secondBatch, head: head.secondBatch } } : {}),
+      ...(positional ? { exactDeclaration: { base: before, head: after }, positional } : {}),
     };
   });
   collectOracleEvidence(rows);
@@ -389,11 +535,19 @@ async function replay(options, entries, base, head) {
       row.classification = { class: "unclear", rule: "snapshot-change-not-reproduced" };
     }
   }
-  const summary = summarize(rows, stats);
+  const summary = summarize(rows, {
+    ...summarizeConfirmation(entries, stats),
+    fallback: fallback || positionalFallback,
+    positional: {
+      targets: positionEntries.length,
+      ...summarizeConfirmation(positionEntries, positionalStats),
+      fallback: positionalFallback,
+    },
+  });
   const targets = rows.map(({ project, batch, ...row }) => ({
     ...row,
     project: project.label,
-    ...(row.solo ? { batch } : {}),
+    ...(row.solo || row.secondBatch ? { batch } : {}),
   }));
   return { schemaVersion: 1, builds: { base: base.id, head: head.id }, sharedBuild, summary, targets };
 }

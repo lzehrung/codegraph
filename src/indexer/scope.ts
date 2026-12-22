@@ -170,6 +170,8 @@ export function buildScopeIndexFromSource(
   const implicitReceiverName = bindingRules?.implicitReceiverName;
   const variablePrefix = bindingRules?.variablePrefix ?? "";
   const promotedBindings = bindingRules?.promotedBindings;
+  const patternBinder = row.patternBinder;
+  const registeredPatternNames = patternBinder && new WeakSet<SyntaxNodeLike>();
   const callableIdentityPolicy = callableIdentityPolicyFor(support.id);
   const indexedCallables = opts?.locals ? new Map<string, SymbolDef["callable"]>() : undefined;
   if (indexedCallables && opts?.locals) {
@@ -613,7 +615,16 @@ export function buildScopeIndexFromSource(
         }
       }
       while (hit) {
-        const hidden = bindingHiddenFromUse(row, hit, node, methodCall, typeOnly, crossedGate, normalizeIdentifier);
+        const hidden = bindingHiddenFromUse(
+          row,
+          hit,
+          node,
+          methodCall,
+          typeOnly,
+          crossedGate,
+          normalizeIdentifier,
+          patternMayShadowInWalk,
+        );
         if (!hidden && (!accept || accept(hit))) break;
         hit = hit.earlierSameScope;
       }
@@ -635,7 +646,16 @@ export function buildScopeIndexFromSource(
       }
     }
     while (root) {
-      const hidden = bindingHiddenFromUse(row, root, node, methodCall, typeOnly, crossedGate, normalizeIdentifier);
+      const hidden = bindingHiddenFromUse(
+        row,
+        root,
+        node,
+        methodCall,
+        typeOnly,
+        crossedGate,
+        normalizeIdentifier,
+        patternMayShadowInWalk,
+      );
       if (!hidden && (!accept || accept(root))) break;
       root = root.earlierSameScope;
     }
@@ -716,6 +736,28 @@ export function buildScopeIndexFromSource(
     kind: BindingKind,
     addBindingToScope: (nameNode: SyntaxNodeLike, kind: BindingKind) => void = addDecl,
   ): void => {
+    const registerPattern = patternBinder?.(pattern);
+    if (registerPattern) {
+      const names = registeredPatternNames!;
+      const target = stack[stack.length - 1] ?? rootScope;
+      registerPattern((name, alternatives, incomplete) => {
+        addBindingToScope(name, kind);
+        names.add(name);
+        if (!alternatives?.length && !incomplete) return;
+        const key = scopeIdentifierKey(row, sliceText(name, source), name, normalizeIdentifier);
+        const binding = target.map.get(key);
+        if (!binding) return;
+        if (incomplete) binding.occurrencesComplete = false;
+        for (const alternative of alternatives ?? []) {
+          names.add(alternative);
+          binding.occurrences.push(toRange(alternative));
+        }
+      });
+      // The caller skips the parameter list after registration. Its annotations, constructors and
+      // constant patterns are still reads; registered binding tokens are not scanned as uses.
+      if (kind === "param") walk(pattern);
+      return;
+    }
     if (pattern.type === "property_promotion_parameter" && phpConstructorPromotedVariable(pattern, source)) {
       return;
     }
@@ -885,6 +927,11 @@ export function buildScopeIndexFromSource(
       if (left) addPatternDecls(left, "local", addBindingToScope);
       return;
     }
+    if (row.patternBindingTypes?.has(node.type)) {
+      const pattern = node.childForFieldName("pattern") ?? node.childForFieldName("name");
+      if (pattern) addPatternDecls(pattern, "local", addBindingToScope);
+      return;
+    }
     const nameless = row.namelessVariableDeclaration;
     if (nameless?.declarationTypes.has(node.type)) {
       // Zig's grammar has no name field. The first identifier is the declaration;
@@ -916,9 +963,6 @@ export function buildScopeIndexFromSource(
         // is a use and must not become a same-scope binding that hides the real declaration.
         if (left && (left.startIndex !== child.startIndex || left.endIndex !== child.endIndex)) continue;
         if (!row.acceptLocalCapture || row.acceptLocalCapture(child)) addBindingToScope(child, "local");
-      } else if (row.patternBindingTypes?.has(node.type)) {
-        const pattern = node.childForFieldName("pattern") || node.childForFieldName("name");
-        if (pattern) addPatternDecls(pattern, "local", addBindingToScope);
       }
     }
   };
@@ -1283,10 +1327,13 @@ export function buildScopeIndexFromSource(
   };
 
   const nameReads = row.unprovenNameReads?.(lookup);
+  const patternMayShadowInWalk = nameReads?.patternMayShadow;
 
   const walk = (node: SyntaxNodeLike) => {
     if (node.startIndex === node.endIndex) return;
     const nodeType = node.type;
+    const nameReadScope = nameReads?.scopeTypes[nodeType] ? nameReads : undefined;
+    nameReadScope?.enter(node, nodeType);
     if (moduleDirective?.statementType === nodeType && opts?.locals) {
       for (const child of node.namedChildren) {
         if (!idSet.has(child.type)) continue;
@@ -1536,7 +1583,8 @@ export function buildScopeIndexFromSource(
       }
     }
 
-    const declarationName = isIdentifierNode && isDeclaredNameNode(support, row, node);
+    const declarationName =
+      isIdentifierNode && (registeredPatternNames?.has(node) || isDeclaredNameNode(support, row, node));
     if (
       declarationName &&
       scopeDeclarationNames(node) &&
@@ -1585,8 +1633,6 @@ export function buildScopeIndexFromSource(
 
     // A macro's tokens can name a binding without an occurrence that proves it (a `name =` label, a format string's
     // `{name}`): the binding keeps its occurrences, and they are incomplete.
-    const nameReadScope = nameReads?.scopeTypes[nodeType] ? nameReads : undefined;
-    nameReadScope?.enter(node, nodeType);
     const unproven = nameReads?.unproven(node, nodeType, !!lexicalBinding);
     if (unproven) for (const binding of unproven) binding.occurrencesComplete = false;
 
@@ -1611,7 +1657,7 @@ export function buildScopeIndexFromSource(
       }
       walk(child);
     }
-    nameReadScope?.leave();
+    nameReadScope?.leave(node, nodeType);
     for (let index = 0; index < pushedScopeCount; index += 1) {
       const closed = stack[stack.length - 1];
       if (closed) closeScope(closed);

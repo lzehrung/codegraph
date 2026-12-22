@@ -9,10 +9,10 @@ After `npm run build`, with `python3` on `PATH`, run `npm run docs:examples` to 
 ## Local checks and CI
 
 - While iterating, run the narrowest affected tests plus `npm run check:fixtures`.
-- Before merging, run `npm run check:pr` once on the final rebased head. It runs static checks, builds, runs affected Vitest tests (based on the merge base with `origin/main`), and checks fixtures and snapshots.
+- Before merging source changes, run `npm run check:pr` once on the final rebased head. It runs static checks, builds, runs affected Vitest tests (based on the merge base with `origin/main`), and checks fixtures and snapshots.
 - Preview which tests run and why with `npm run test:affected -- --dry-run`. Changes to native packages, dependency fields in `package.json`, `package-lock.json`, Vitest config, or heavily shared helpers select the full Vitest suite.
 - Run `npm run check` before a release or for a wide change (includes Rust tests and JavaScript coverage).
-- Docs-only PRs check formatting and change records but skip builds and tests.
+- Docs-only PRs check formatting and change records in CI and skip the Codegraph build and test lanes. The site workflow separately checks the published site.
 - CI runs Linux coverage in six shards of two workers each, plus Windows checks. Trigger the macOS source lane manually (`coverage_workers` overrides the shard worker count).
 
 If you change answers:
@@ -35,17 +35,24 @@ npm run merge:pr -- <branch> "<title>" <pr-body-file>
 
 - Options: `--worktree`, `--lock`, `--log-dir` (or `CODEGRAPH_MERGE_WORKTREE`, `CODEGRAPH_MERGE_LOCK`, `CODEGRAPH_MERGE_LOG_DIR`). Keep lock and logs outside the checkout; default Cargo parent is `CODEGRAPH_MERGE_CARGO_DIR`.
 - Helpful flags: `--dry-run`, `--who-holds`, `--finish`, `--help`, and `--accept-env-failure 'tests/file.test.ts::full test title::error text'`.
-- The script takes main's copy only when every rebase conflict is in regenerated outputs (never answer snapshots), rebuilds, regenerates docs and graph snapshots under the lock, runs checks on the exact head, pushes with lease, waits for green CI and idle `release.yml`, and squash-merges that SHA.
-- Never replace a dead merge runner automatically or use `flock` on the same lock path.
+- For source changes, the script takes main's copy only when every rebase conflict is in regenerated outputs (never answer snapshots). It builds, regenerates fixture docs and graph snapshots, and runs the PR gate in a shared slot.
+- Root and `docs/` Markdown, `assets/`, `site/`, and `changes/unreleased/` use the docs-only gate if no other paths changed. Generated benchmark and coverage reports still use the full gate; both sides of a rename count. `--dry-run` explains the choice using the local merge base.
+- The docs-only gate formats changed files and runs the site tests, sync and link check. Install the site's separate dependencies with `npm --prefix site ci --ignore-scripts` before using this gate. Changes to pages with checked examples or package documentation also run their tests and take a shared slot for a Codegraph build only if the existing artifacts are missing or stale.
+- Both gates verify a clean worktree, rebase on main, check the change record, push with lease, wait for green CI and idle `release.yml`, and squash-merge the exact SHA.
 
 Run other heavy local jobs under the same lock:
 
 ```sh
 npm run heavy -- <command> [args...]
+npm run heavy -- --exclusive -- npm run bench:paired -- <base> <head> --corpus-dir <corpora>
 npm run heavy -- --who-holds
 ```
 
-Pass the same `--lock` or `CODEGRAPH_MERGE_LOCK`. `heavy` waits in arrival order (`--wait-seconds`, default `14400`), forwards signals and exit code, and clears stale locks automatically only when the holder is on this host and both runner and recorded command PIDs are dead. Use `--clear-stale` for older records without a command PID.
+Pass the same `--lock` or `CODEGRAPH_MERGE_LOCK` for every job. Builds, snapshots, ledgers, suites and the full `merge:pr` gate share up to three slots by default. Set `--slots` or `CODEGRAPH_HEAVY_SLOTS` to change the limit; when active jobs have different limits, the lowest applies. Use `--exclusive` for timing: the queue admits jobs in arrival order, so later shared jobs cannot jump an exclusive waiter.
+
+`npm run heavy` forwards signals and exit codes. Use `--who-holds` to see holders and queued jobs and `--clear-stale` to remove only current holders that are provably gone. Do not use `flock` on the same path.
+
+Switch all runners while the old queue is empty: older runners do not see the `<lock>.v2.sqlite` lock and must not start alongside it.
 
 ## Inline language checks
 
@@ -97,13 +104,13 @@ Changes that alter answers, resolution, indexing, caching, incremental updates, 
 
 For a change that needs a review:
 
-1. The implementer runs the targeted tests and `npm run check:fixtures`. After building the clean head, it writes fixture answers, pinned answers and graph edges with `--cache-dir <review-cache>`, and runs `npm run answers:ledger` against base with `--review-cache-dir <review-cache>` for each changed answer snapshot (commands in [Machine lock and worker reuse](docs/review-workflows.md#machine-lock-and-worker-reuse)). The review uses the same `cacheDir`. Time the change only when no review will run.
+1. The implementer runs the targeted tests and `npm run check:fixtures`. After building the clean head, it writes fixture answers, affected pinned answers and graph edges with `--cache-dir <review-cache>`, and runs `npm run answers:ledger` against base with `--review-cache-dir <review-cache>` for each changed answer snapshot (selection and commands in [Machine lock and worker reuse](docs/review-workflows.md#machine-lock-and-worker-reuse)). The review uses the same `cacheDir`. Time the change only when no review will run.
 2. One `codegraph-pre-merge` review. It reads these outputs, computes only missing evidence, and measures performance once.
-3. Each fix round is verified by rerunning the reviewer's repros and `npm run answers:ledger` against base. A second review runs only when the round changes answers outside its findings or adds a new mechanism.
+3. Each fix round reruns the reviewer's repros and `npm run answers:ledger` against base. Also run a focused `mode: "fixes"` review if the round changes answers outside its findings, adds a mechanism, cache or memo, the first review was incomplete, or merging required a semantic conflict fix. A textual-only conflict does not by itself require a second review.
 4. The [maintainer merge script](#maintainer-merges) runs the PR gate on the final rebased head, then waits for green CI on that exact head.
 
 Rules that keep reviews trustworthy:
 
 - Use separate built checkouts for `base` and `head`, and absolute paths. Scratch must be outside every indexed root; never edit the baseline or a pinned corpus.
-- Pass `heavyLock` with the lock path that `npm run heavy` uses. Do not wrap the whole review in `npm run heavy`; the review takes the lock only for snapshot builds, ledger runs and timing.
+- Pass `heavyLock` with the lock path that `npm run heavy` uses. Do not wrap the whole review in `npm run heavy`; snapshot builds and ledger runs use shared slots, and paired timing runs exclusively.
 - A missing or failed snapshot or ledger fails the review; it never counts as "no changes".

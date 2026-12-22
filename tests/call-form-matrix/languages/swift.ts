@@ -7,6 +7,8 @@ import { KEYWORD_ARGUMENT_FIXTURES } from "../../helpers/keyword-argument-fixtur
 /** Every call form has a cell; nothing is omitted. */
 export const swiftOmissions: readonly CallFormOmission[] = [];
 
+const reboundReceiverTypes = "struct Helper { func run() {} }\nstruct Decoy { func run() {} }\n";
+
 const accuracyFiles = {
   "Types.swift": [
     "protocol Relay {}",
@@ -268,6 +270,69 @@ export const swiftCells: MatrixCell[] = [
       },
       expected: { file: "box-impl.swift", line: 2, token: "run" },
     },
+  },
+  {
+    id: "swift/optional-binding-receiver",
+    language: "swift",
+    callForm: "typed-local-receiver",
+    files: {
+      "Types.swift": "struct Outer { func run() {} }\nstruct Inner { func run() {} }\n",
+      "Use.swift": [
+        "func check(_ maybe: Inner?) {",
+        "    let item = Outer()",
+        "    if let item = maybe { item.run() }",
+        "    item.run()",
+        "}",
+        "",
+      ].join("\n"),
+    },
+    use: { file: "Use.swift", line: 3, token: "run" },
+    expected: { file: "Types.swift", line: 2, token: "run" },
+    decoy: { file: "Types.swift", line: 1, token: "run" },
+    decoyKind: "callable",
+    edge: { label: "calls", fromFile: "Use.swift", fromName: "check", atUse: true },
+  },
+  {
+    id: "swift/conditional-cast-receiver",
+    language: "swift",
+    callForm: "typed-local-receiver",
+    files: {
+      "Types.swift": reboundReceiverTypes,
+      "Use.swift": "func check(_ v: Decoy, _ w: Any) {\n  if let v = w as? Helper { v.run() }\n  v.run()\n}\n",
+    },
+    use: { file: "Use.swift", line: 2, token: "run" },
+    expected: { file: "Types.swift", line: 1, token: "run" },
+    decoy: { file: "Types.swift", line: 2, token: "run" },
+    decoyKind: "callable",
+    edge: { label: "calls", fromFile: "Use.swift", fromName: "check", atUse: true },
+  },
+  {
+    id: "swift/typed-closure-parameter-receiver",
+    language: "swift",
+    callForm: "typed-local-receiver",
+    files: {
+      "Types.swift": reboundReceiverTypes,
+      "Use.swift": "func check(_ q: Decoy) {\n  _ = { (q: Helper) in q.run() }\n  q.run()\n}\n",
+    },
+    use: { file: "Use.swift", line: 2, token: "run" },
+    expected: { file: "Types.swift", line: 1, token: "run" },
+    decoy: { file: "Types.swift", line: 2, token: "run" },
+    decoyKind: "callable",
+    edge: { label: "calls", fromFile: "Use.swift", fromName: "check", atUse: true },
+  },
+  {
+    id: "swift/capture-alias-receiver",
+    language: "swift",
+    callForm: "typed-local-receiver",
+    files: {
+      "Types.swift": reboundReceiverTypes,
+      "Use.swift": "func check(_ x: Helper, _ d: Decoy) {\n  _ = { [x = d] in x.run() }\n  x.run()\n}\n",
+    },
+    use: { file: "Use.swift", line: 2, token: "run" },
+    expected: { file: "Types.swift", line: 2, token: "run" },
+    decoy: { file: "Types.swift", line: 1, token: "run" },
+    decoyKind: "callable",
+    edge: { label: "calls", fromFile: "Use.swift", fromName: "check", atUse: true },
   },
   {
     id: "swift/static-receiver",

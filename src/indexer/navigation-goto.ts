@@ -5393,6 +5393,11 @@ async function resolveReceiverDefinition(
       tree,
     );
   if (receiver.kind === "module-import") return null;
+  const unprovenBinding =
+    receiver.kind === "unknown" &&
+    syntax.policy?.receiverResolution?.syntax?.positionedBindingType &&
+    isReceiverNameNode(sup, obj.type);
+  if (unprovenBinding) return null;
   if (supportsDeclaredFieldChains(sup.id) && isMemberAccessNode(sup, obj)) {
     const directType = direct?.kind === "resolved" ? asMemberContainer(index, direct.def) : undefined;
     if (!directType) {

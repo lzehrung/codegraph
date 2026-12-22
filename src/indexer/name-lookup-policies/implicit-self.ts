@@ -84,6 +84,7 @@ import {
 import { fileBindingIsUnshadowed } from "../scope.js";
 import type { Binding } from "../scope-types.js";
 import {
+  isSwiftCaptureRead,
   swiftConditionalSelfCaseSubject,
   swiftImplicitErrorScope,
   swiftUnprovenPatternScope,
@@ -221,6 +222,9 @@ export const swiftLookupPolicy: NameLookupPolicy = {
     const name = use.parsed.sup.normalizeIdentifier(lookupName);
     if (!closestBinding && swiftImplicitErrorScope(use.node, name)) {
       return { status: "not_found", reason: "Swift catch binds an implicit error value" };
+    }
+    if (!closestBinding && name === "self" && (use.node.type === "self_expression" || isSwiftCaptureRead(use.node))) {
+      return { status: "not_found", reason: "Swift self has no explicit binding" };
     }
     const unproven = swiftUnprovenPatternScope(use.node, name, !!use.mod.parseErrorRanges?.length);
     if (unproven && (!closestBinding?.node || closestBinding.node.startIndex < unproven.startIndex)) {

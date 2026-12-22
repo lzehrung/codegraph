@@ -5,6 +5,7 @@ import { spawnSync } from "node:child_process";
 import ts from "typescript";
 import { describe, expect, it } from "vitest";
 import { shouldReusePreparedDist } from "../scripts/prepare-package-lib.mjs";
+import { asciiDocs, packageDocs } from "../scripts/maintainer/docs-test-inputs.mjs";
 
 function readJson(relativePath: string): Record<string, unknown> {
   const absolutePath = path.resolve(process.cwd(), relativePath);
@@ -462,7 +463,7 @@ describe("package metadata", () => {
   });
 
   it("keeps bundled skill frontmatter safe for Codex YAML parsing", () => {
-    const skillDoc = readText("codegraph-skill/codegraph/SKILL.md");
+    const skillDoc = readText(packageDocs.skill);
     const frontmatter = readFrontmatter(skillDoc);
 
     expect(frontmatter).toContain("name: codegraph");
@@ -1653,7 +1654,7 @@ describe("package metadata", () => {
       expect(readText((entry.import as string).replace(/^\.\//, ""))).not.toBe("");
     }
 
-    const libraryApi = readText("docs/library-api.md");
+    const libraryApi = readText(packageDocs.libraryApi);
     expect(libraryApi).toContain("## Public API Boundary");
     expect(libraryApi).toContain("@lzehrung/codegraph-core/agent");
     expect(libraryApi).toContain("@lzehrung/codegraph-core/graphs");
@@ -1724,7 +1725,7 @@ void onImpactItemStreaming;
   });
 
   it("keeps repeated impact ignore globs explicit in CLI docs", () => {
-    const cliDoc = readText("docs/cli.md");
+    const cliDoc = readText(packageDocs.cli);
 
     expect(cliDoc).toContain(
       'codegraph impact --base main --head feature --ignore-glob "**/package-lock.json" --ignore-glob "**/dist/**"',
@@ -1790,25 +1791,11 @@ void onImpactItemStreaming;
   });
 
   it("keeps ordinary public-facing docs ASCII-clean while documenting Unicode search", () => {
-    const asciiDocs = [
-      "README.md",
-      "AGENTS.md",
-      "PUBLISHING.md",
-      "docs/installation.md",
-      "docs/cli.md",
-      "docs/library-api.md",
-      "docs/chunking.md",
-      "docs/agent-workflows.md",
-      "docs/how-it-works.md",
-      "docs/caching-and-graphs.md",
-      "codegraph-skill/codegraph/SKILL.md",
-    ];
-
     for (const relativePath of asciiDocs) {
       expect(hasNonAscii(readText(relativePath)), relativePath).toBe(false);
     }
 
-    const searchDoc = readText("docs/search.md");
+    const searchDoc = readText(packageDocs.search);
     expect(searchDoc).toContain("caf\u00e9");
     expect(hasNonAscii("ASCII fixture")).toBe(false);
     expect(hasNonAscii("caf\u00e9 fixture")).toBe(true);

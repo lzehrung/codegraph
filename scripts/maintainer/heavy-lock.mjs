@@ -9,7 +9,10 @@ import { reportClearStale, reportLock, runPassthrough, withHeavyLock } from "./m
 export async function runHeavy(options, { signal, notify = console.error, run = runPassthrough, env = process.env }) {
   const { status, signal: terminatedBy } = await withHeavyLock(
     options,
-    ({ recordChild }) => run(options.command, options.args, { signal, env, onSpawn: recordChild }),
+    ({ recordChild }) => {
+      recordChild(undefined);
+      return run(options.command, options.args, { signal, env, onSpawn: recordChild });
+    },
     signal,
     notify,
   );

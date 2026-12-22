@@ -1100,10 +1100,10 @@ export async function collectVerifiedNamedNodeReferences(
       pushVerified({ range });
       continue;
     }
-    if (
+    const counterpart =
       onReceiverProofUnavailable &&
-      policy.unprovenDeclarationCounterpart?.(index, fileId, node, expectedDef, expectedNameNode)
-    ) {
+      policy.unprovenDeclarationCounterpart?.(index, fileId, node, expectedDef, expectedNameNode);
+    if (counterpart && counterpart !== "shared-reference") {
       onReceiverProofUnavailable(fileId);
       continue;
     }
@@ -1205,6 +1205,7 @@ export async function collectVerifiedNamedNodeReferences(
         parsed.sup.normalizeIdentifier(resolved.definition.localName) === scopedTypeName &&
         !qualifiedTypePathEndsWith(outerTypePath, scopedTypePath, parsed, scopedTypeName);
       if (matchesExpectedDefinition(resolved.definition) && (!typeScope || provesTypeScope)) {
+        if (counterpart === "shared-reference") onReceiverProofUnavailable?.(fileId);
         pushVerified({
           range,
           ...(exportFrom?.isExportFrom ? { via: { reexport: true } } : {}),

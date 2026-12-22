@@ -3,8 +3,8 @@
 # Unique identifier and PHP new positions; references for declarations and deduplicated goto targets. 1-based, end-exclusive.
 file closure-parameter-shadow/Calls.swift language=swift identifiers=49 declarations=19 syntax=available
 file module/Lookup.swift language=swift identifiers=47 declarations=20 syntax=available
-file module/Overloads.swift language=swift identifiers=23 declarations=9 syntax=available
-file module/ProtocolAndTypes.swift language=swift identifiers=35 declarations=19 syntax=available
+file module/Overloads.swift language=swift identifiers=24 declarations=9 syntax=available
+file module/ProtocolAndTypes.swift language=swift identifiers=36 declarations=19 syntax=available
 file module/Usage.swift language=swift identifiers=103 declarations=27 syntax=available
 goto closure-parameter-shadow/Calls.swift:10:5 "typed" -> ok closure-parameter-shadow/Calls.swift:4:9-4:14 variable "typed" prov={"backend":"native","confidence":"high","resolution":"exact"}
 goto closure-parameter-shadow/Calls.swift:11:26 "Void" -> not_found "No matching local or imported definition"
@@ -124,6 +124,7 @@ goto module/Overloads.swift:6:54 "value" -> ok module/Overloads.swift:6:27-6:32 
 goto module/Overloads.swift:8:10 "invoke" -> ok module/Overloads.swift:8:10-8:16 function "invoke" prov={"backend":"native","confidence":"high","resolution":"exact"}
 goto module/Overloads.swift:8:22 "String" -> not_found "No matching local or imported definition"
 goto module/Overloads.swift:9:13 "fromSelf" -> ok module/Overloads.swift:9:13-9:21 variable "fromSelf" prov={"backend":"native","confidence":"high","resolution":"exact"}
+goto module/Overloads.swift:9:24 "self" -> not_found "Swift self has no explicit binding"
 goto module/Overloads.swift:9:29 "fetch" -> ok module/Overloads.swift:6:19-6:24 function "fetch" via={"exportedName":"fetch"} prov={"backend":"native","confidence":"medium","resolution":"member-access"}
 goto module/ProtocolAndTypes.swift:10:18 "Relay" -> ok module/ProtocolAndTypes.swift:2:10-2:15 type "Relay" prov={"backend":"native","confidence":"medium","resolution":"member-access"}
 goto module/ProtocolAndTypes.swift:10:8 "Labelled" -> ok module/ProtocolAndTypes.swift:10:8-10:16 class "Labelled" prov={"backend":"native","confidence":"high","resolution":"exact"}
@@ -135,6 +136,7 @@ goto module/ProtocolAndTypes.swift:20:10 "send" -> ok module/ProtocolAndTypes.sw
 goto module/ProtocolAndTypes.swift:20:15 "to" -> not_found "No matching local or imported definition"
 goto module/ProtocolAndTypes.swift:20:18 "recipient" -> ok module/ProtocolAndTypes.swift:20:18-20:27 variable "recipient" prov={"backend":"native","confidence":"high","resolution":"exact"}
 goto module/ProtocolAndTypes.swift:20:29 "String" -> not_found "No matching local or imported definition"
+goto module/ProtocolAndTypes.swift:20:47 "self" -> not_found "Swift self has no explicit binding"
 goto module/ProtocolAndTypes.swift:20:52 "relayName" -> ok module/ProtocolAndTypes.swift:12:9-12:18 variable "relayName" via={"exportedName":"relayName"} prov={"backend":"native","confidence":"medium","resolution":"member-access"}
 goto module/ProtocolAndTypes.swift:22:10 "send" -> ok module/ProtocolAndTypes.swift:22:10-22:14 function "send" prov={"backend":"native","confidence":"high","resolution":"exact"}
 goto module/ProtocolAndTypes.swift:22:15 "_" -> not_found "No matching local or imported definition"
@@ -264,7 +266,7 @@ goto module/Usage.swift:8:33 "Labelled" -> ok module/ProtocolAndTypes.swift:10:8
 goto module/Usage.swift:8:42 "self" -> not_found "No matching Swift member definition"
 goto module/Usage.swift:8:5 "typedThird" -> ok module/Usage.swift:8:5-8:15 variable "typedThird" prov={"backend":"native","confidence":"high","resolution":"exact"}
 project tests/edge-corpus/swift/closure-parameter-shadow files=1 goto=49 declarations=19 referenceTargets=19
-project tests/edge-corpus/swift/module files=4 goto=208 declarations=75 referenceTargets=75
+project tests/edge-corpus/swift/module files=4 goto=210 declarations=75 referenceTargets=75
 ref closure-parameter-shadow/Calls.swift:11:44-11:47 variable "hit" -> closure-parameter-shadow/Calls.swift:11:44-11:47 order=0
 ref closure-parameter-shadow/Calls.swift:11:44-11:47 variable "hit" -> closure-parameter-shadow/Calls.swift:12:9-12:12 order=1
 ref closure-parameter-shadow/Calls.swift:11:9-11:17 variable "inferred" -> closure-parameter-shadow/Calls.swift:11:9-11:17 order=0

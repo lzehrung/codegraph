@@ -256,14 +256,15 @@ it("does not claim rename safety for shorthand names or unproven pattern alterna
   }
 });
 
-it("keeps Swift receiver type proof separate from the lexical binding", async () => {
+it("uses the optional binding's type in Swift if-let and guard-let member calls", async () => {
   const root = await mkTmpDir("cg-swift-conditional-receiver-");
   const source = [
     "struct Outer { func use() {} }",
     "struct Inner { func use() {} }",
     "func check(_ possible: Inner?) {",
     "  let item = Outer()",
-    "  if let item = possible { item.use() }",
+    "  if let item = possible { item.use() } else { item.use() }",
+    "  guard let item = possible else { item.use(); return }",
     "  item.use()",
     "}",
     "",
@@ -271,23 +272,193 @@ it("keeps Swift receiver type proof separate from the lexical binding", async ()
   try {
     await writeFiles(root, { [file]: source });
     const snapshot = await coldSnapshot(root);
-    const answers = await probeAnswers(root, snapshot, {
-      uses: [site(5, "item", 2), site(6), site(5, "use"), site(6, "use")],
-      declarations: [],
-      rename: false,
+    const uses = [site(5, "use"), site(5, "use", 2), site(6, "use"), site(7, "use")];
+    const declarations = [site(1, "use"), site(2, "use")];
+    const answers = await probeAnswers(root, snapshot, { uses, declarations, rename: true });
+    const [outer, inner] = await Promise.all(declarations.map((method) => key(root, method)));
+    expect.soft(answers.gotos).toEqual([inner, outer, outer, inner]);
+    const calls = await Promise.all(uses.map((use) => key(root, use)));
+    const references = [[outer, calls[1], calls[2]].sort(), [inner, calls[0], calls[3]].sort()];
+    expect.soft(answers.references).toEqual(references.map((sites) => ({ coverage: "complete", sites })));
+    expect.soft(answers.renames).toEqual(references.map((sites) => ({ safe: true, sites })));
+
+    const outerId = `${normalizePath(path.join(root, file))}::use::${source.indexOf("use")}`;
+    const innerId = `${normalizePath(path.join(root, file))}::use::${source.indexOf("use", source.indexOf("\n"))}`;
+    const edges = snapshot.symbolGraph.edges.filter((edge) => edge.label === "calls");
+    const targets = edges.map((edge) => [edge.site?.range.start.index, edge.to] as const);
+    expect
+      .soft(targets.sort(([a], [b]) => a! - b!).map(([_, target]) => target))
+      .toEqual([innerId, outerId, outerId, innerId]);
+  } finally {
+    await fs.rm(root, { recursive: true, force: true });
+  }
+});
+
+it.each([
+  {
+    form: "if-let conditional casts",
+    parameters: "_ v: Decoy, _ w: Any",
+    body: "if let v = w as? Helper { v.run() }",
+  },
+  {
+    form: "guard-let conditional casts",
+    parameters: "_ v: Decoy, _ w: Any",
+    body: "guard let v = w as? Helper else { return }; v.run()",
+  },
+  {
+    form: "while-let bindings",
+    parameters: "_ v: Decoy, _ m: Helper?",
+    body: "while let v = m { v.run(); break }",
+  },
+  {
+    form: "shorthand if-let bindings",
+    parameters: "_ v: Decoy",
+    body: "func inner(_ v: Helper?) { if let v { v.run() } }",
+    caller: "inner",
+  },
+  {
+    form: "typed closure parameters",
+    parameters: "_ v: Decoy",
+    body: "_ = { (v: Helper) in v.run() }",
+  },
+  {
+    form: "implicitly unwrapped optional parameters",
+    parameters: "_ v: Decoy",
+    body: "func inner(_ v: Helper!) { v.run() }",
+    caller: "inner",
+  },
+  {
+    form: "forced-cast bindings",
+    parameters: "_ v: Decoy, _ w: Any",
+    body: "if let v = w as! Helper? { v.run() }",
+    unproven: true,
+  },
+])("keeps Swift member answers scoped for $form", async ({ parameters, body, caller, unproven }) => {
+  const root = await mkTmpDir("cg-swift-receiver-form-");
+  const declarations: Site[] = [
+    { file: "Decoy.swift", line: 1, token: "run" },
+    { file: "Helper.swift", line: 1, token: "run" },
+  ];
+  const uses = [site(2, "run"), site(3, "run")];
+  try {
+    await writeFiles(root, {
+      "Decoy.swift": "struct Decoy { func run() {} }\n",
+      "Helper.swift": "struct Helper { func run() {} }\n",
+      [file]: `func check(${parameters}) {\n  v.run()\n  ${body}\n}\n`,
     });
-    const outerMethod = await key(root, site(1, "use"));
-    // Item 121: the receiver token reaches the local, but member typing still uses Outer.
-    // When that proof starts using the lexical binding, change the inner member answer and edge together.
-    expect(answers.gotos).toEqual([await key(root, site(5)), await key(root, site(4)), outerMethod, outerMethod]);
-    const calls = snapshot.symbolGraph.edges.filter(
-      (edge) => edge.label === "calls" && edge.site?.range.start.line === 5,
+    const answers = await probeAnswers(root, await coldSnapshot(root), { uses, declarations, rename: true });
+    const [decoy, helper] = await Promise.all(declarations.map((place) => key(root, place)));
+    const [outside, inside] = await Promise.all(uses.map((place) => key(root, place)));
+    expect.soft(answers.gotos).toEqual([decoy, unproven ? "not_found" : helper]);
+    const sites = [[decoy, outside].sort(), unproven ? [helper] : [helper, inside].sort()];
+    expect
+      .soft(answers.references)
+      .toEqual(sites.map((sites) => ({ coverage: unproven ? "partial" : "complete", sites })));
+    expect.soft(answers.renames).toEqual(sites.map((sites) => ({ safe: !unproven, sites })));
+    const calls = [`${file}:check -> Decoy.swift:run @${outside}`];
+    if (!unproven) calls.push(`${file}:${caller ?? "check"} -> Helper.swift:run @${inside}`);
+    expect.soft(answers.calls).toEqual(calls.sort());
+  } finally {
+    await fs.rm(root, { recursive: true, force: true });
+  }
+});
+
+it("does not type unproven Swift receivers from shadowed locals in branches, loops or catches", async () => {
+  const root = await mkTmpDir("cg-swift-unproven-receiver-");
+  const source = [
+    "struct Outer { func use() {} }",
+    "struct Inner { func use() {} }",
+    "enum Failure: Error { case failed }",
+    "extension Error { func use() {} }",
+    "func possible() -> Inner? { nil }",
+    "func items() -> [Inner] { [] }",
+    "func check(_ error: Outer) {",
+    "  let item = Outer()",
+    "  if let item = possible() { item.use() }",
+    "  for item in items() { item.use() }",
+    "  do { throw Failure.failed } catch { error.use() }",
+    "  item.use(); error.use()",
+    "}",
+    "",
+  ].join("\n");
+  try {
+    await writeFiles(root, { [file]: source });
+    const uses = [site(9, "use"), site(10, "use"), site(11, "use"), site(12, "use"), site(12, "use", 2)];
+    const declaration = site(1, "use");
+    const snapshot = await coldSnapshot(root);
+    const answers = await probeAnswers(root, snapshot, { uses, declarations: [declaration], rename: true });
+    const target = await key(root, declaration);
+    expect.soft(answers.gotos).toEqual(["not_found", "not_found", "not_found", target, target]);
+    const proven = [target, ...(await Promise.all(uses.slice(3).map((use) => key(root, use))))].sort();
+    expect.soft(answers.references).toEqual([{ coverage: "partial", sites: proven }]);
+    expect.soft(answers.renames).toEqual([{ safe: false, sites: proven }]);
+    const edges = snapshot.symbolGraph.edges.filter(
+      (edge) => edge.label === "calls" && snapshot.symbolGraph.nodes.get(edge.to)?.name === "use",
     );
-    expect(calls.map((edge) => edge.to)).toEqual([
-      `${normalizePath(path.join(root, file))}::use::${source.indexOf("use")}`,
+    const outerId = `${normalizePath(path.join(root, file))}::use::${source.indexOf("use")}`;
+    expect.soft(edges.map((edge) => [edge.site?.range.start.line, edge.to])).toEqual([
+      [12, outerId],
+      [12, outerId],
     ]);
   } finally {
     await fs.rm(root, { recursive: true, force: true });
+  }
+});
+
+it("keeps rebound Swift receiver answers equal in warm memory and disk after edits", async () => {
+  const scratch = await mkTmpDir("cg-swift-rebound-receiver-");
+  const root = path.join(scratch, "memory");
+  const diskRoot = path.join(scratch, "disk");
+  const cacheDir = path.join(scratch, "cache");
+  const memory = { cache: "memory", threads: 1, logLevel: "silent" } as const;
+  const disk = { ...memory, cache: "disk", cacheDir } as const;
+  const methods = {
+    "Outer.swift": "struct Outer { func use() {} }\n",
+    "Inner.swift": "struct Inner { func use() {} }\n",
+  };
+  const original = [
+    "func check(_ possible: Inner?) {",
+    "  let item = Outer()",
+    "  if let item = possible { item.use() }",
+    "}",
+    "",
+  ].join("\n");
+  const declarations = Object.keys(methods).map((file): Site => ({ file, line: 1, token: "use" }));
+  const use = site(3, "use");
+  try {
+    for (const directory of [root, diskRoot]) await writeFiles(directory, { ...methods, [file]: original });
+    await buildProjectIndex(root, memory);
+    await buildProjectIndex(diskRoot, disk);
+    for (const [phase, source, target] of [
+      ["original", original, declarations[1]],
+      ["retargeted", original.replace("Inner?", "Outer?"), declarations[0]],
+      ["renamed back", original, declarations[1]],
+      ["deleted", null, undefined],
+      ["restored", original, declarations[1]],
+    ] as const) {
+      for (const directory of [root, diskRoot]) {
+        const filename = path.join(directory, file);
+        if (source === null) await fs.unlink(filename);
+        else await fs.writeFile(filename, source);
+      }
+      const queries = { uses: target ? [use] : [], declarations, rename: true };
+      const expected = await probeAnswers(root, await coldSnapshot(root), queries);
+      expect.soft(expected.gotos, phase).toEqual(target ? [await key(root, target)] : []);
+      expect
+        .soft(expected.calls, phase)
+        .toEqual(target ? [`${file}:check -> ${target.file}:use @${await key(root, use)}`] : []);
+      const warmMemory = await buildProjectIndexIncremental(root, memory);
+      const warmDisk = await buildProjectIndexIncremental(diskRoot, disk);
+      expect(await probeAnswers(root, await snapshotOf(root, warmMemory), queries), phase).toEqual(expected);
+      expect(await probeAnswers(diskRoot, await snapshotOf(diskRoot, warmDisk), queries), phase).toEqual(expected);
+      closeDiskCacheDatabase(diskRoot, disk);
+      const reopened = await buildProjectIndex(diskRoot, disk);
+      expect(await probeAnswers(diskRoot, await snapshotOf(diskRoot, reopened), queries), phase).toEqual(expected);
+    }
+  } finally {
+    closeDiskCacheDatabase(diskRoot, disk);
+    clearMemoryCache();
+    await fs.rm(scratch, { recursive: true, force: true });
   }
 });
 

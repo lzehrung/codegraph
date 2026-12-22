@@ -72,7 +72,7 @@ async function fixtureEvidence(root, scratch) {
     classification,
   };
   const finding = {
-    severity: "P1",
+    severity: "P0",
     title: "The call inside invoke resolves to the module function",
     location: ledger.target,
     evidence: `Base points to the parameter at ${ledger.baseGoto}; head points to the module function at ${ledger.simulatedHeadGoto}.`,

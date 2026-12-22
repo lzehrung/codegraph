@@ -10,8 +10,26 @@ import { sliceText } from "../../util/ast.js";
 import { fileIdentityKey } from "../../util/paths.js";
 import { selectMember, type MemberModel } from "../member-selection.js";
 import { definitionIdentityKey } from "../reference-context.js";
-import type { SymbolDef } from "../types.js";
-import type { OwnerHooks } from "./types.js";
+import { SymbolKind, type SymbolDef } from "../types.js";
+import type { MemberAccessRules, MemberLookupPolicy, OwnerHooks } from "./types.js";
+
+const TYPED_RECEIVER_ACCESS: MemberAccessRules = {
+  anyScope: false,
+  use: undefined,
+  receiverNamesNoType: false,
+  missReason: undefined,
+  unnameableMember: () => undefined,
+};
+const UNTYPED_RECEIVER_ACCESS: MemberAccessRules = { ...TYPED_RECEIVER_ACCESS, receiverNamesNoType: true };
+
+/** The declaration of an untyped value is not a container for the members of the value. */
+export const rustMemberAccessRules: NonNullable<MemberLookupPolicy["memberAccessRules"]> = ({
+  memberNode,
+  receiver,
+}) =>
+  memberNode.type === "field_expression" && receiver.kind === SymbolKind.Variable
+    ? UNTYPED_RECEIVER_ACCESS
+    : TYPED_RECEIVER_ACCESS;
 
 /**
  * Every Rust `impl` block whose self type is `typeName`, across inherent (`impl Circle`),

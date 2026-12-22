@@ -659,8 +659,11 @@ async function isShorthandPropertySite(snapshot: AgentProjectSnapshot, candidate
   if (start === undefined || end === undefined) return false;
   try {
     const parsed = await ensureParsedContextForIndex(snapshot.index, candidate.file);
-    const shorthand = parsed.sup.nodeTypes.shorthandPropertyIdentifier;
-    return !!shorthand?.includes(parsed.tree.rootNode.descendantForIndex(start, end).type);
+    const { identifier, shorthandPropertyIdentifier, shorthandPropertyParent } = parsed.sup.nodeTypes;
+    if (!shorthandPropertyIdentifier && !shorthandPropertyParent) return false;
+    const node = parsed.tree.rootNode.descendantForIndex(start, end);
+    if (shorthandPropertyIdentifier?.includes(node.type)) return true;
+    return !!shorthandPropertyParent && node.parent?.type === shorthandPropertyParent && identifier.includes(node.type);
   } catch (error) {
     rethrowStaleQuerySource(error);
     return false;
