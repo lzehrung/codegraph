@@ -1,0 +1,1 @@
+Use the scope-only Swift selector hook instead of suppressing member navigation.

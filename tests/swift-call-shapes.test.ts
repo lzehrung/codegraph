@@ -1023,16 +1023,18 @@ describe("Swift pattern bindings that shadow members", () => {
     await withFixture("cg-swift-pattern-shadow-", { "Gen.swift": rows }, async (fixture, root) => {
       const at = (line: number, token: string, occurrence = 0) => siteOf(fixture, "Gen.swift", line, token, occurrence);
       await eachIndexPass(root, async (index) => {
-        // The pattern declares a local the scope model does not see: neither its binder nor its use is a member.
-        await expectUnresolved(index, at(8, "arguments"));
-        await expectUnresolved(index, at(9, "arguments", 1));
-        // A read the pattern cannot bind prefers the property, a `self.` access names it, and declared locals win.
+        const binder = at(8, "arguments");
+        await expectGoto(index, binder, binder);
+        await expectGoto(index, at(9, "arguments", 1), binder);
+        // Outside the case, bare and self-qualified reads still name the property; other locals bind their own reads.
         await expectGoto(index, at(12, "arguments"), at(3, "arguments"));
         await expectGoto(index, at(13, "arguments"), at(3, "arguments"));
         await expectGoto(index, at(14, "arguments", 2), at(14, "arguments"));
         await expectGoto(index, at(15, "arguments", 2), at(15, "arguments"));
         const refs = await referenceAnswer(index, at(3, "arguments"));
         expect(refs.sites).toEqual(["Gen.swift:3", "Gen.swift:12", "Gen.swift:13"]);
+        const method = at(4, "arguments");
+        expect(await referenceSpots(index, method)).toEqual([`Gen.swift:4:${method.column}`]);
       });
     });
   });
@@ -1196,7 +1198,7 @@ describe("Swift binders that shadow a property and a method", () => {
   // The 1-based line of the first row that declares `needle`, so rows can be added without renumbering the test.
   const lineOf = (needle: string): number => rows.findIndex((row) => row.includes(needle)) + 1;
 
-  it("keeps unmodeled binders unresolved and resolves closure parameters and plain property reads", async () => {
+  it("resolves statement binders and closure parameters without taking references from their member decoys", async () => {
     await withFixture("cg-swift-binder-forms-", { "Gen.swift": rows }, async (fixture, root) => {
       const at = (line: number, token: string, occurrence = 0) => siteOf(fixture, "Gen.swift", line, token, occurrence);
       const propertyLine = lineOf("var arguments: [String] = []");
@@ -1212,14 +1214,22 @@ describe("Swift binders that shadow a property and a method", () => {
         mutated: ["ifVar", "varTuple", "whileVar"],
       };
       await eachIndexPass(root, async (index) => {
-        // Neither an unmodeled local binder nor a read of it names a member.
-        const binderLines = Object.values(binderCallers)
-          .flat()
-          .concat("catchLet")
-          .map((caller) => lineOf(`func ${caller}(`));
-        for (const line of binderLines) {
-          await expectUnresolved(index, at(line, "arguments"));
-          await expectUnresolved(index, at(line, "arguments", 1));
+        const binderNames = [...Object.values(binderCallers).flat(), "catchLet"];
+        for (const caller of binderNames) {
+          const line = lineOf(`func ${caller}(`);
+          const declaration = at(line, "arguments");
+          const read = at(line, "arguments", 1);
+          // Standalone tuple declarations are not conditional bindings.
+          if (caller === "tuple" || caller === "varTuple") {
+            await expectUnresolved(index, declaration);
+            await expectUnresolved(index, read);
+            continue;
+          }
+          await expectGoto(index, declaration, declaration);
+          await expectGoto(index, read, declaration);
+          expect(await referenceSpots(index, declaration)).toEqual(
+            [declaration, read].map(({ line, column }) => `Gen.swift:${line}:${column}`),
+          );
         }
         // A typed closure parameter has its own binding, not the same-named property or method.
         const parameter = at(closureLine, "arguments");
@@ -2064,10 +2074,10 @@ describe("Swift protocol property requirements", () => {
         await expectUnresolved(index, at(2, "title"));
         await expectUnresolved(index, at(3, "send"));
         await expectUnresolved(index, at(4, "title"));
-        // Unmodeled condition, pattern, loop, and generic bindings do not name a protocol requirement.
-        await expectUnresolved(index, at(5, "title", 1));
-        await expectUnresolved(index, at(8, "count", 1));
-        await expectUnresolved(index, at(9, "title", 1));
+        // Condition, pattern, and loop reads bind their locals, never a protocol requirement.
+        await expectGoto(index, at(5, "title", 1), at(5, "title"));
+        await expectGoto(index, at(8, "count", 1), at(8, "count"));
+        await expectGoto(index, at(9, "title", 1), at(9, "title"));
         await expectUnresolved(index, at(10, "Element", 1));
         // Typed and inferred closure parameters, like function parameters, bind their own reads.
         await expectGoto(index, at(6, "title", 1), at(6, "title"));

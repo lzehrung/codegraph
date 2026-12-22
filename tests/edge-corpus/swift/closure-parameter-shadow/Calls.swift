@@ -36,3 +36,12 @@ func trailing() {
     }
     hit() // @goto function
 }
+
+func optional(_ callback: (() -> Void)?) {
+    if let hit = callback { // @def optionalBinding=hit
+        hit() // @goto optionalBinding @ref optionalBinding @not-ref function
+    } else {
+        hit() // @goto function @ref function @not-ref optionalBinding
+    }
+    hit() // @goto function @ref function @not-ref optionalBinding
+}

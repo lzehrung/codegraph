@@ -1,0 +1,1 @@
+Swift conditional, catch, and loop bindings use their lexical visibility and preserve uncertainty for implicit reads.

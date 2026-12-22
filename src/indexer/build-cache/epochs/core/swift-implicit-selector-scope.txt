@@ -1,0 +1,1 @@
+Limit leading-dot occurrence exclusion to Swift lexical scope so explicit member answers stay available.

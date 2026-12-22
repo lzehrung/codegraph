@@ -25,6 +25,7 @@ import {
 } from "../declaration-visibility.js";
 import type { ParsedFileContext } from "../parse-context.js";
 import { ensureParsedContextForIndex, rethrowStaleQuerySource } from "../parsed-cache.js";
+import { isSwiftShorthandBindingName } from "../scope-binding-policies/swift-binding.js";
 import { getSharedOwnerIdentity, sharedOwnerCanUseMembers } from "../shared-owner-identity.js";
 import { isSwiftExtensionContainer, swiftSharedOwnerRules, swiftCrossFileMemberHidden } from "./swift-owner.js";
 import { SymbolKind, type ProjectIndex, type SymbolDef } from "../types.js";
@@ -538,6 +539,8 @@ export const swiftMemberLookupPolicy: MemberLookupPolicy = {
     };
   },
   renameCompanions: swiftPropertyRenameCompanions,
+  unprovenDeclarationCounterpart: (_index, _file, node, definition) =>
+    definition.kind === SymbolKind.Variable && isSwiftShorthandBindingName(node),
   async nestedMember(index, owner, name, deps) {
     return deps.declaresMembers(owner) ? await deps.nestedTypeOf(index, owner, name) : undefined;
   },
@@ -609,8 +612,7 @@ export const swiftMemberLookupPolicy: MemberLookupPolicy = {
           if (fitsUse(def)) someFit = true;
           else someMiss = true;
         }
-        // A pattern or condition binds a local the scope model does not declare. A bare read one of them may
-        // bind does not select a member kind.
+        // A bare read that may name an unproven local cannot choose between a property and a method.
         const bareReadMayBeLocal = (): boolean =>
           isSwiftBareName(node) && swiftNameMayBeRebound(node, normalize(member), normalize);
         const hiddenByLocal = someFit && someMiss && use === "value" && bareReadMayBeLocal();

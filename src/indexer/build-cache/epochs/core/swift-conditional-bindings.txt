@@ -1,0 +1,1 @@
+Index Swift conditional and pattern locals and resolve bare names in their statement scopes.

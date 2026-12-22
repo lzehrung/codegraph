@@ -83,6 +83,11 @@ import {
 } from "../../util/swift-tree.js";
 import { fileBindingIsUnshadowed } from "../scope.js";
 import type { Binding } from "../scope-types.js";
+import {
+  swiftConditionalSelfCaseSubject,
+  swiftImplicitErrorScope,
+  swiftUnprovenPatternScope,
+} from "../scope-binding-policies/swift-binding.js";
 import { csharpTypeOnlyName, scopeNodesFor } from "../scope-nodes.js";
 import { swiftFreeCallableLookup } from "./swift-callable.js";
 
@@ -173,12 +178,23 @@ function extensionOwnerTypeOnly(resolved: GoToResult | null): GoToResult | null 
   return { status: "not_found", reason: "A Swift extension names a type, not a function or variable" };
 }
 
+/** Contextual case lookup never falls back to a same-named lexical value. */
+function swiftEnumCaseLookup(staticFallback: NameResolution | null): NameResolution {
+  return {
+    status: "deferred",
+    request: { kind: "swift-enum-case", staticFallback },
+    fallback: { status: "not_found", reason: "Swift enum case type is unproven" },
+  };
+}
+
 export const swiftLookupPolicy: NameLookupPolicy = {
   beforeLexical(use, _lookupName, resolveName) {
     const { node, parsed } = use;
     if (isSwiftCallArgumentLabel(node)) {
       return { status: "not_found", reason: NON_LEXICAL_SELECTOR_REASON };
     }
+    // A flattened case selector of `self` needs contextual lookup before lexical selector rejection.
+    if (swiftConditionalSelfCaseSubject(node)) return swiftEnumCaseLookup(null);
     if (isSwiftQualifiedTypeSuffix(node)) {
       const unproven: NameResolution = { status: "not_found", reason: UNRESOLVED_QUALIFIED_TYPE_REASON };
       const segments = swiftQualifiedTypeSegments(node);
@@ -198,16 +214,24 @@ export const swiftLookupPolicy: NameLookupPolicy = {
     }
     return swiftHeaderNamesOwnDeclaration(use);
   },
-  fromClosestBinding: ownOverloadDeclaration,
+  fromClosestBinding(state) {
+    const own = ownOverloadDeclaration(state);
+    if (own) return own;
+    const { use, closestBinding, lookupName } = state;
+    const name = use.parsed.sup.normalizeIdentifier(lookupName);
+    if (!closestBinding && swiftImplicitErrorScope(use.node, name)) {
+      return { status: "not_found", reason: "Swift catch binds an implicit error value" };
+    }
+    const unproven = swiftUnprovenPatternScope(use.node, name, !!use.mod.parseErrorRanges?.length);
+    if (unproven && (!closestBinding?.node || closestBinding.node.startIndex < unproven.startIndex)) {
+      return { status: "not_found", reason: "Swift pattern binding is unproven" };
+    }
+    return undefined;
+  },
   wrapRest(state, rest) {
     const resolution = swiftFreeCallableLookup(state, rest(), bindsTypeMethod(state));
-    if (!isSwiftShorthandCase(state.use.node)) return resolution;
     // A leading-dot name needs its contextual type; a bare lookup alone proves only a static member.
-    return {
-      status: "deferred",
-      request: { kind: "swift-enum-case", staticFallback: resolution },
-      fallback: { status: "not_found", reason: "Swift enum case type is unproven" },
-    };
+    return isSwiftShorthandCase(state.use.node) ? swiftEnumCaseLookup(resolution) : resolution;
   },
   // Swift checks every bare name through `self`; method-local bindings still win.
   onLocal(state, local) {

@@ -1,0 +1,1 @@
+Swift implicit member selectors do not name same-spelled lexical bindings.

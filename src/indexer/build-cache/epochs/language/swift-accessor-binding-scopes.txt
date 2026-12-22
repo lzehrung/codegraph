@@ -1,0 +1,1 @@
+Treat Swift computed property, subscript accessor, and observer statements as separate binding scopes.

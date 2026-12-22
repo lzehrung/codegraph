@@ -1,0 +1,1 @@
+Resolve proven conditional enum case selectors before lexical name rejection without changing local occurrences.
