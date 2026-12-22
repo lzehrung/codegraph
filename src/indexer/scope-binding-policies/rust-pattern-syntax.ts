@@ -5,6 +5,7 @@ import { hasNonAsciiCodePoint } from "../../util/identifiers.js";
 const RUST_PATTERN_ITEMS: Readonly<Record<string, true>> = { const_item: true, static_item: true };
 const RUST_PATTERN_LISTS: Readonly<Record<string, true>> = { block: true, declaration_list: true, source_file: true };
 const RUST_PRELUDE_PATTERNS: Readonly<Record<string, true>> = { None: true, Some: true, Ok: true, Err: true };
+const RUST_UPPERCASE_START = /^\p{Lu}/u;
 const NESTED_PATTERNS: Readonly<Record<string, true>> = {
   reference_pattern: true,
   tuple_pattern: true,
@@ -52,23 +53,40 @@ export function rustPatternName(name: string): string {
   return normalizeRustIdentifier(name.startsWith("r#") ? name.slice(2) : name);
 }
 
-/** The pattern introduced by a direct if-let, while-let or match arm. A let chain needs its own flow proof. */
-export function rustStatementPattern(node: SyntaxNodeLike, type = node.type): SyntaxNodeLike | null {
-  if (type === "match_arm") return node.childForFieldName("pattern");
-  if (type !== "if_expression" && type !== "while_expression") return null;
-  const condition = node.childForFieldName("condition");
-  return condition?.type === "let_condition" ? condition.childForFieldName("pattern") : null;
+/** The patterns a statement introduces, in declaration order. */
+export function rustStatementPatterns(node: SyntaxNodeLike, type = node.type): readonly SyntaxNodeLike[] | undefined {
+  let pattern: SyntaxNodeLike | null = null;
+  if (type === "match_arm" || type === "for_expression") pattern = node.childForFieldName("pattern");
+  else if (type === "let_declaration" && node.childForFieldName("alternative")) {
+    pattern = node.childForFieldName("pattern");
+  } else if (type === "if_expression" || type === "while_expression") {
+    const condition = node.childForFieldName("condition");
+    if (condition?.type === "let_chain") {
+      const patterns: SyntaxNodeLike[] = [];
+      for (const operand of condition.namedChildren) {
+        if (operand.type !== "let_condition") continue;
+        const pattern = operand.childForFieldName("pattern");
+        if (pattern) patterns.push(pattern);
+      }
+      return patterns;
+    }
+    if (condition?.type === "let_condition") pattern = condition.childForFieldName("pattern");
+  }
+  return pattern ? [pattern] : undefined;
 }
 
 export function rustCreatesBlockScope(node: SyntaxNodeLike): boolean {
   const type = node.type;
   switch (type) {
     case "block":
-      return true;
     case "match_arm":
+    case "for_expression":
+      return true;
     case "if_expression":
-    case "while_expression":
-      return rustStatementPattern(node, type) !== null;
+    case "while_expression": {
+      const condition = node.childForFieldName("condition");
+      return condition?.type === "let_condition" || condition?.type === "let_chain";
+    }
     default:
       return false;
   }
@@ -76,11 +94,28 @@ export function rustCreatesBlockScope(node: SyntaxNodeLike): boolean {
 
 /** The ordinary identifier captures do not decide whether an identifier in these patterns binds. */
 export function rustAcceptsOrdinaryLocal(node: SyntaxNodeLike): boolean {
-  // Shorthand names are registered by the specialized binder, not by the ordinary let walk.
+  // Shorthand names always go through the specialized binder.
   if (node.type === "shorthand_field_identifier") return false;
   const owner = node.parent;
   if (owner?.type === "parameter") return owner.parent?.type !== "closure_parameters";
   return owner?.type !== "let_declaration" || !owner.childForFieldName("alternative");
+}
+
+/** Ordinary lets and function parameters already register non-shorthand names through the general walk. */
+function irrefutableShorthandOwner(name: SyntaxNodeLike): SyntaxNodeLike | null {
+  for (let node = name, parent = node.parent; parent; node = parent, parent = node.parent) {
+    if (parent.type === "let_declaration") {
+      return !parent.childForFieldName("alternative") && fieldIncludesNode(parent, "pattern", node) ? parent : null;
+    }
+    if (parent.type === "parameter") {
+      const parameters = parent.parent;
+      const owner = parameters?.parent;
+      if (parameters?.type !== "parameters" || owner?.type !== "function_item") return null;
+      return fieldIncludesNode(parent, "pattern", node) ? owner : null;
+    }
+    if (!PATTERN_WRAPPERS[parent.type]) break;
+  }
+  return null;
 }
 
 function rustPatternOwner(pattern: SyntaxNodeLike): SyntaxNodeLike | null {
@@ -91,12 +126,12 @@ function rustPatternOwner(pattern: SyntaxNodeLike): SyntaxNodeLike | null {
   if (parent.type === "let_declaration") {
     return parent.childForFieldName("alternative") && fieldIncludesNode(parent, "pattern", pattern) ? parent : null;
   }
+  if (parent.type === "for_expression") return fieldIncludesNode(parent, "pattern", pattern) ? parent : null;
   if (parent.type !== "let_condition") return null;
-  const owner = parent.parent;
-  const selected = owner && rustStatementPattern(owner);
-  return selected && selected.startIndex === pattern.startIndex && selected.endIndex === pattern.endIndex
-    ? owner
-    : null;
+  const condition = parent.parent;
+  const owner = condition?.type === "let_chain" ? condition.parent : condition;
+  if (!owner || (owner.type !== "if_expression" && owner.type !== "while_expression")) return null;
+  return fieldIncludesNode(parent, "pattern", pattern) ? owner : null;
 }
 
 function rustImportLeaf(node: SyntaxNodeLike | null | undefined): SyntaxNodeLike | null | undefined {
@@ -160,7 +195,7 @@ export function rustLetElsePatterns(scope: SyntaxNodeLike): readonly SyntaxNodeL
   return rustItemScope(scope).letElse;
 }
 
-function rustPatternRole(node: SyntaxNodeLike): PatternRole {
+function rustPatternRole(node: SyntaxNodeLike, refutable = true): PatternRole {
   const name = rustPatternName(node.text);
   let mayBeItem = false;
   for (let current = node.parent; current; current = current.parent) {
@@ -171,12 +206,16 @@ function rustPatternRole(node: SyntaxNodeLike): PatternRole {
     if (type === "declaration_list" && current.parent?.type !== "mod_item") continue;
     const scope = rustItemScope(current);
     const item = scope.items?.get(name);
-    if (item) return item;
-    mayBeItem ||= !!scope.hasGlob || !!scope.imports?.has(name);
+    if (item) return !refutable && mayBeItem ? "unproven" : item;
+    // Uppercase spelling can only withhold a loop binding, never select an imported target.
+    mayBeItem ||= (!!scope.hasGlob || !!scope.imports?.has(name)) && (refutable || RUST_UPPERCASE_START.test(name));
   }
   if (mayBeItem) return "unproven";
+  if (!refutable) return "binding";
   return Object.hasOwn(RUST_PRELUDE_PATTERNS, name) ? "item" : "binding";
 }
+
+const forPatternName = (name: SyntaxNodeLike): PatternRole => rustPatternRole(name, false);
 
 function visitPattern(
   pattern: SyntaxNodeLike,
@@ -249,10 +288,13 @@ function isModifiedShorthand(name: SyntaxNodeLike): boolean {
 export function rustPatternFacts(pattern: SyntaxNodeLike): PatternFacts | undefined {
   const cached = patternFacts.get(pattern);
   if (cached) return cached;
-  const owner = rustPatternOwner(pattern);
+  let owner = rustPatternOwner(pattern);
+  if (!owner && pattern.type === "shorthand_field_identifier") owner = irrefutableShorthandOwner(pattern);
   if (!owner) return undefined;
   const facts: PatternFacts = { owner };
-  const roleFor = owner.type === "closure_expression" ? irrefutablePatternName : rustPatternRole;
+  let roleFor = rustPatternRole;
+  if (owner.type === "closure_expression") roleFor = irrefutablePatternName;
+  else if (owner.type === "for_expression") roleFor = forPatternName;
   visitPattern(pattern, roleFor, (name, role, alternatives) => {
     if (role === "unproven") (facts.unproven ??= new Map()).set(rustPatternName(name.text), name);
     if (role !== "binding") return;
@@ -270,6 +312,10 @@ export function rustPatternFacts(pattern: SyntaxNodeLike): PatternFacts | undefi
 export function rustPatternOwnerOfBinding(name: SyntaxNodeLike): SyntaxNodeLike | undefined {
   let type = name.type;
   if (type !== "identifier" && type !== "shorthand_field_identifier") return undefined;
+  if (type === "shorthand_field_identifier") {
+    const owner = rustPatternFacts(name)?.owner;
+    if (owner) return owner;
+  }
   let node = name;
   for (let parent = node.parent; parent; parent = node.parent) {
     const parentType = parent.type;
@@ -277,7 +323,8 @@ export function rustPatternOwnerOfBinding(name: SyntaxNodeLike): SyntaxNodeLike 
       type === "match_pattern" ||
       type === "closure_parameters" ||
       parentType === "let_declaration" ||
-      parentType === "let_condition"
+      parentType === "let_condition" ||
+      parentType === "for_expression"
     ) {
       const facts = rustPatternFacts(node);
       if (facts) {

@@ -86,7 +86,7 @@ import {
   rustMacroFieldSelector,
   rustPatternBindingVisibleAt,
 } from "./scope-binding-policies/rust-binding.js";
-import { rustAcceptsOrdinaryLocal, rustStatementPattern } from "./scope-binding-policies/rust-pattern-syntax.js";
+import { rustAcceptsOrdinaryLocal, rustStatementPatterns } from "./scope-binding-policies/rust-pattern-syntax.js";
 import { bindRustPattern } from "./scope-binding-policies/rust-patterns.js";
 import {
   isSwiftCaptureBindingName,
@@ -1017,10 +1017,7 @@ export const SCOPE_NODE_ROWS: Record<string, ScopeNodeRow> = {
     patternBinder: bindRustPattern,
     patternMayShadow: rustDoubtfulPatternRead,
     acceptLocalCapture: rustAcceptsOrdinaryLocal,
-    statementDeclarations: (node, hoisting) => {
-      const pattern = hoisting ? null : rustStatementPattern(node);
-      return pattern ? [pattern] : undefined;
-    },
+    statementDeclarations: (node, hoisting) => (hoisting ? undefined : rustStatementPatterns(node)),
     bindingRules: { nonLexicalUse: rustMacroFieldSelector },
     memberContainerTypes: new Set(["impl_item"]),
     // A parameter's `type` field is a sibling of its `pattern`, not a nested pattern. A tuple or

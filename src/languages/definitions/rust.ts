@@ -114,9 +114,11 @@ export const RUST_DEF: LanguageDefinition = {
       (let_declaration pattern: (identifier) @name)
       (parameter pattern: (identifier) @name)
       (let_condition pattern: (_) @binding_pattern)
+      (for_expression pattern: (_) @binding_pattern)
       (let_declaration pattern: (_) @binding_pattern alternative: (block))
       (match_pattern) @binding_pattern
       (closure_parameters) @binding_pattern
+      (shorthand_field_identifier) @binding_pattern
     `,
     importBindings: `
       (mod_item name: (identifier) @from) @stmt

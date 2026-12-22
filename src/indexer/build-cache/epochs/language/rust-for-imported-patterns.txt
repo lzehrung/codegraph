@@ -1,0 +1,1 @@
+Rust declaration-name and pattern binding hooks leave potentially imported loop patterns unproven.
