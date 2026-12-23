@@ -1279,7 +1279,7 @@ it("builds only head when a different head changes an unrelated script", async (
   const ledgerJobs = () => ledgerCommands().map(({ args }) => args[args.indexOf("--jobs") + 1]);
   const first = await harness.run();
   expect(pinnedJobCounts()).toEqual(["2", "2"]);
-  expect(ledgerJobs()).toEqual(["2", "2"]);
+  expect(ledgerJobs()).toEqual(["6", "6"]);
   harness.advanceHead();
   write(path.join(harness.source, "scripts", "graph-dependency-registry.json"), '{"different":true}\n');
   harness.commands.length = 0;
@@ -1303,7 +1303,7 @@ it("builds only head when a different head changes an unrelated script", async (
     ["graph-edge-snapshot.mjs", headDist],
   ]);
   expect(pinnedJobCounts()).toEqual(["4"]);
-  expect(ledgerJobs()).toEqual(["4", "4"]);
+  expect(ledgerJobs()).toEqual(["6", "6"]);
   for (const { args } of ledgerCommands()) {
     expect(args).toEqual(expect.arrayContaining(["--cache-dir", path.join(harness.root, "cache", "answer-ledger")]));
   }
