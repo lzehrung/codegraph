@@ -82,6 +82,7 @@ import {
   isSwiftQualifiedTypeSuffix,
   swiftQualifiedTypeSegments,
   isSwiftShorthandCase,
+  isSwiftTypeName,
 } from "../../util/swift-tree.js";
 import { fileBindingIsUnshadowed } from "../scope.js";
 import type { Binding } from "../scope-types.js";
@@ -93,6 +94,7 @@ import {
 } from "../scope-binding-policies/swift-binding.js";
 import { csharpTypeOnlyName, scopeNodesFor } from "../scope-nodes.js";
 import { swiftFreeCallableLookup } from "./swift-callable.js";
+import { bindsTypeParameter } from "../type-parameters.js";
 
 const implicitSelf = (state: NameLookupState, fallback: NameResolution | null): NameResolution => ({
   status: "deferred",
@@ -191,10 +193,13 @@ function swiftEnumCaseLookup(staticFallback: NameResolution | null): NameResolut
 }
 
 export const swiftLookupPolicy: NameLookupPolicy = {
-  beforeLexical(use, _lookupName, resolveName) {
+  beforeLexical(use) {
     const { node, parsed } = use;
     if (isSwiftCallArgumentLabel(node)) {
       return { status: "not_found", reason: NON_LEXICAL_SELECTOR_REASON };
+    }
+    if (isSwiftTypeName(node) && bindsTypeParameter(use.name, node, parsed.source, parsed.sup)) {
+      return { status: "not_found", reason: "No indexed definition for this Swift type parameter" };
     }
     // A flattened case selector of `self` needs contextual lookup before lexical selector rejection.
     if (swiftConditionalSelfCaseSubject(node)) return swiftEnumCaseLookup(null);
@@ -203,12 +208,8 @@ export const swiftLookupPolicy: NameLookupPolicy = {
       const segments = swiftQualifiedTypeSegments(node);
       if (!segments) return unproven;
       const root = segments[0]!;
-      let rootResult = resolveName({ ...use, node: root, name: sliceText(root, parsed.source) });
-      while (rootResult?.status === "deferred") rootResult = rootResult.fallback;
-      const owner = rootResult?.status === "ok" ? rootResult.definition : null;
-      if (!owner || !declaresMembers(owner)) return unproven;
       const names = segments.slice(1).map((segment) => sliceText(segment, parsed.source));
-      return { status: "deferred", request: { kind: "swift-nested-type", owner, names }, fallback: unproven };
+      return { status: "deferred", request: { kind: "swift-nested-type", root, names }, fallback: unproven };
     }
     // A later segment of a dotted owner (`Inner` in `extension Outer.Inner`) is a member of the segment before it.
     // No Swift nested-type lookup proves it, and a bare lookup of its own spelling would match any other `Inner`.

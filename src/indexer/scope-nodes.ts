@@ -27,9 +27,9 @@ import { fieldIncludesNode } from "../util/ast.js";
 import {
   isSwiftCallArgumentLabel,
   isSwiftDottedSelector,
-  isSwiftExtensionTypeName,
   isSwiftPatternLabel,
   isSwiftQualifiedExtensionSuffix,
+  isSwiftTypeName,
 } from "../util/swift-tree.js";
 import { isCsharpMemberDesignator } from "../util/csharp-designators.js";
 import { isJavaAnnotationElementName, isJavaSwitchLabelName } from "../util/java-designators.js";
@@ -1180,7 +1180,7 @@ export const SCOPE_NODE_ROWS: Record<string, ScopeNodeRow> = {
       }
       return true;
     },
-    typeOnlyName: isSwiftExtensionTypeName,
+    typeOnlyName: isSwiftTypeName,
     namespaceHidesBinding: (_row, binding, use, normalize) => {
       if (binding.node && swiftCaptureBindingHidden(binding.node, use)) return true;
       const closureType = use.type === "type_identifier" && binding.node?.parent?.type === "lambda_parameter";

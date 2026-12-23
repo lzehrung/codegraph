@@ -1,0 +1,1 @@
+Resolve unique members of visible Swift extensions on written unindexed receiver types.

@@ -25,7 +25,7 @@ Status key:
 | Kotlin     | Covered   | Covered                  | Covered               | Covered              | Covered              | Covered      | Covered               | Covered                    | Covered          | Covered         | Covered         | Covered    | Covered         | Covered              | Covered         | Covered    | Covered           | Covered     | Covered        |
 | Ruby       | Covered   | Covered                  | Covered               | Covered              | Covered              | Covered      | Omitted               | Omitted                    | Covered          | Covered         | Omitted         | Known gap  | Known gap       | Omitted              | Known gap       | Omitted    | Covered           | Covered     | Covered        |
 | Rust       | Covered   | Covered                  | Covered               | Covered              | Covered              | Covered      | Covered               | Omitted                    | Covered          | Omitted         | Covered         | Omitted    | Covered         | Omitted              | Omitted         | Omitted    | Covered           | Covered     | Covered        |
-| Swift      | Covered   | Covered                  | Covered               | Covered              | Covered              | Covered      | Covered               | Covered                    | Covered          | Covered         | Covered         | Covered    | Known gap       | Omitted              | Known gap       | Known gap  | Covered           | Covered     | Covered        |
+| Swift      | Covered   | Covered                  | Covered               | Covered              | Covered              | Covered      | Covered               | Covered                    | Covered          | Covered         | Covered         | Covered    | Covered         | Omitted              | Covered         | Covered    | Covered           | Covered     | Covered        |
 | Zig        | Covered   | Covered                  | Covered               | Covered              | Covered              | Covered      | Covered               | Omitted                    | Omitted          | Omitted         | Covered         | Omitted    | Known gap       | Omitted              | Omitted         | Omitted    | Covered           | Known gap   | Omitted        |
 
 ## Omitted call forms
@@ -107,10 +107,10 @@ Each entry is a language/call-form pair the table above marks "Omitted", with th
 | Kotlin     | 64    | 0          |
 | Ruby       | 51    | 3          |
 | Rust       | 26    | 0          |
-| Swift      | 55    | 3          |
+| Swift      | 56    | 0          |
 | Zig        | 12    | 2          |
 
-Total: 680 cells across 15 languages, 20 known gaps.
+Total: 681 cells across 15 languages, 17 known gaps.
 
 ## Moved-declaration coverage
 
@@ -184,13 +184,6 @@ The moved-declaration metamorphic check only runs for a cell that sets a `moved`
   class Host < Base
   def run; @repo.save; end
   end
-- `swift/this-field` (common-code miss): The receiver does not reach its declared member.
-  Repro: class Host { var repo: Repo = Repo(); func run() { self.repo.save() } }
-- `swift/inherited-field` (common-code miss): The receiver does not reach its declared member.
-  Repro: class Base { var repo: Repo = Repo() }
-  class Host: Base { func run() { repo.save() } }
-- `swift/typed-loop` (common-code miss): The receiver does not reach its declared member.
-  Repro: func run(\_ items: [Repo]) { for r: Repo in items { r.save() } }
 - `zig/this-field` (common-code miss): The receiver does not reach its declared member.
   Repro: const Host = struct { repo: Repo, fn run(self: Host) void { self.repo.save(); } };
 - `zig/member-read` (common-code miss): The receiver does not reach its declared member.

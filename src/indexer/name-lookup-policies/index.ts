@@ -318,6 +318,7 @@ const POLICIES: Readonly<Record<string, NameLookupPolicy>> = {
   swift: {
     ...swiftLookupPolicy,
     imports: { ...swiftLookupPolicy.imports, ...swiftGraphImportHooks },
+    namedImports: namedImportStageFor("swift"),
     references: swiftReferenceHooks,
   },
   ts: { ...typescriptLookupPolicy, references: typescriptReferenceHooks },

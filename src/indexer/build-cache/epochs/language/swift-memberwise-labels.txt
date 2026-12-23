@@ -1,0 +1,1 @@
+Report possible synthesized Swift memberwise initializer labels as unproven property references.

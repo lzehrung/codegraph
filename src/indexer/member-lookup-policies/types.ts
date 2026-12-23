@@ -43,7 +43,7 @@ export type MemberCallEdge = "calls" | "instantiates";
  * How a member name is used at its site. `unbound` is an unapplied `Type.member`, which can name a static member or
  * a method but not an instance property.
  */
-export type MemberUse = "call" | "value" | "unbound";
+export type MemberUse = "call" | "value" | "unbound" | "type";
 
 /**
  * Navigation helpers a policy needs but cannot import: the modules that define them import this registry, and a policy
@@ -117,13 +117,13 @@ export type MemberLookupDeps = {
     languageId: string,
   ): boolean;
   /** The type `name` declared inside the body of the type `owner`, for a language that nests types. */
-  nestedTypeOf(index: ProjectIndex, owner: SymbolDef, name: string): Promise<SymbolDef | undefined>;
+  nestedTypeOf(index: ProjectIndex, owner: SymbolDef, name: string, useFile: string): Promise<SymbolDef | undefined>;
   declaresMembers(def: SymbolDef): boolean;
   nearestMemberContainer(node: SyntaxNodeLike): SyntaxNodeLike | null;
   keywordClassRefFromDef(index: ProjectIndex, def: SymbolDef): Promise<MemberOwnerRef | null>;
   keywordClassRefFromNode(index: ProjectIndex, mod: ModuleIndex, node: SyntaxNodeLike): Promise<MemberOwnerRef | null>;
   /** The types `owner` inherits from or conforms to that the project declares. */
-  baseOwnersOf(index: ProjectIndex, owner: MemberOwnerRef): Promise<MemberOwnerRef[]>;
+  baseOwnersOf(index: ProjectIndex, owner: MemberOwnerRef): Promise<readonly MemberOwnerRef[]>;
   /** Whether another part or a base may provide a header parameter's property instead of synthesizing it here. */
   headerParameterMayBeInherited(index: ProjectIndex, owner: MemberOwnerRef, name: string): Promise<boolean>;
   /** Existing C# partial-type lookup, including whether every source part can be inspected. */
@@ -313,6 +313,8 @@ export type AccessTraversalRules = Readonly<{
   namespaceScopes?: true;
   /** The import binding in force at a use decides it, in source order; a local value never falls back to an import. */
   positionedImports?: true;
+  /** Resolve a bare receiver in expression scope, including through the implicit receiver. */
+  positionedReceiverNames?: true;
   /** An unaliased dotted import (`import a.b`) binds the package `a`, and its dotted phrases name the modules. */
   dottedImports?: true;
   /** The innermost namespace import of a name binds it first, then a named or default import. */
@@ -388,6 +390,8 @@ type OwnerDeclarationKinds = Readonly<{
 /** Language-specific shared-owner, qualified-owner, and base lookup. */
 export type OwnerHooks = Readonly<{
   shared?: SharedOwnerRules;
+  /** Reject a keyword member name only if no indexed declaration could supply it. */
+  mayDeclareKeywordMember?: (index: ProjectIndex, name: string, use?: MemberUse) => boolean;
   supertypeEntry?: (name: SyntaxNodeLike) => "invoked" | "bare" | null;
   implicitBase?: Readonly<{ clauseType: string; members: Readonly<Record<string, number>> }>;
   lookup?: Readonly<{
@@ -624,6 +628,7 @@ export type UnprovenReferenceContext = {
   /** Whether the scanned file declares the definition. */
   sameFile: boolean;
   resolve: (at: SyntaxNodeLike) => Promise<SymbolDef | undefined>;
+  deps: MemberLookupDeps;
 };
 
 export type MemberLookupPolicy = {
@@ -881,6 +886,7 @@ export type MemberLookupPolicy = {
     index: ProjectIndex,
     owner: SymbolDef,
     name: string,
+    useFile: string,
     deps: MemberLookupDeps,
   ): Promise<SymbolDef | undefined>;
   /** How the member access `memberNode` is used, where the language separates calls from value reads. */
@@ -893,7 +899,7 @@ export type MemberLookupPolicy = {
     member: string;
     start: MemberWalkOwner;
     deps: MemberLookupDeps;
-  }): Promise<MemberWalkRules>;
+  }): MemberWalkRules | Promise<MemberWalkRules>;
   /** The declaration a bare receiver name binds, where the language checks the lexical scopes first. */
   lexicalBinding?(
     this: void,
@@ -945,7 +951,12 @@ export type DeclaredReturnRules = Readonly<{
 export type ReceiverSyntaxRules = Readonly<{
   declaredReturn?: DeclaredReturnRules;
   /** Exact declaration's nominal type; null blocks inference, undefined permits direct construction. */
-  writtenType?(name: SyntaxNodeLike, nullableAccess: boolean): SyntaxNodeLike | null | undefined;
+  writtenType?(
+    name: SyntaxNodeLike,
+    nullableAccess: boolean,
+    /** The declaration's file. Absent in a syntax-only check. */
+    at?: { parsed: ParsedFileContext; index: ProjectIndex; mod: ModuleIndex },
+  ): SyntaxNodeLike | null | undefined;
   /** Resolve a written type whose wrappers or declaration affect its member-bearing identity. */
   writtenTypeOwner?(
     index: ProjectIndex,
@@ -953,21 +964,16 @@ export type ReceiverSyntaxRules = Readonly<{
     parsed: ParsedFileContext,
     type: SyntaxNodeLike,
   ): Promise<SymbolDef | null>;
+  /** A bare type spelling that can also name the unindexed owner of an extension. */
+  externalExtensionName?(name: SyntaxNodeLike, typeOnly: boolean): boolean;
   /** Check intervening type hierarchies before using an outer field. Return true for a type with no outer instance. */
   outerInstanceBoundary?(container: SyntaxNodeLike, source: string): boolean;
   /** An untyped binding whose initializer is on an enclosing declaration. */
   initializerBinding?(binding: SyntaxNodeLike): SyntaxNodeLike;
   /** The underlying expression where a safe access or assertion admits a nullable receiver. */
   nullableReceiver?(receiver: SyntaxNodeLike): SyntaxNodeLike | null;
-  /** Type of the positioned value binding: null for an unknown type, undefined for an unbound or non-value name. */
-  positionedBindingType?(
-    receiver: SyntaxNodeLike,
-    source: string,
-    support: LanguageSupport,
-    syntax: ReceiverSyntaxContext,
-    deps: ReceiverSyntaxDeps,
-    scope: ScopeIndex,
-  ): SyntaxNodeLike | null | undefined;
+  /** The nominal hierarchy alone cannot rule out a use when member lookup fails. */
+  receiverOmissionsUnproven?: true;
   parallelBindings?: Readonly<
     Record<
       string,

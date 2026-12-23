@@ -35,6 +35,7 @@ import {
   KEYWORD_ARGUMENT_FIXTURES,
   withKeywordArgumentProject,
 } from "../helpers/keyword-argument-fixture.js";
+import { probeAnswers, snapshotOf } from "../helpers/warm-builds.js";
 
 const definition: LanguageTestDefinition = {
   id: "swift",
@@ -214,6 +215,7 @@ describe("Swift quoted and plain identifier identity", () => {
         [site("Other.swift", 4, "`default`"), "Other.swift", 5],
         [site("Api.swift", 19, "`plainOnly`"), "Api.swift", 18],
         [site("Use.swift", 18, "`plainOnly`"), "Api.swift", 18],
+        [site("Use.swift", 19, "`plainOnly`"), "Api.swift", 18],
         [site("Other.swift", 6, "plainOnly"), "Other.swift", 6],
       ] as const;
       for (const [use, name, line] of cases) {
@@ -244,6 +246,7 @@ describe("Swift quoted and plain identifier identity", () => {
       expect(targets("useSolo", "Use.swift").sort()).toEqual(
         [`calls:${paths["Api.swift"]}:plainOnly`, `instantiates:${paths["Api.swift"]}:Solo`].sort(),
       );
+      expect(targets("useField", "Use.swift")).toEqual([`calls:${paths["Api.swift"]}:plainOnly`]);
       expect(targets("useFunctions", "Use.swift").sort()).toEqual(
         [
           `calls:${paths["Api.swift"]}:\`top\``,
@@ -1723,6 +1726,46 @@ describe("Swift extension headers: type namespace, aliases, and dotted owners", 
 });
 
 describeTypeParameterReceiverRows("swift", "Swift type parameter beside a same-named class");
+
+describe("Swift module-qualified type names", () => {
+  // The import can name a file that is not source, such as `Config.json`.
+  it("finds no nested type in an imported file that is not a type", async () => {
+    const sources = {
+      "Config.json": '{ "size": 1 }\n',
+      "App/Main.swift": [
+        "import Config",
+        "struct Line { func run() {} }",
+        "func draw(_ line: Config.Line) { line.run() }",
+        "func other(_ line: Line) { line.run() }",
+        "",
+      ].join("\n"),
+    };
+    await withBatch3Fixture("cg-swift-module-qualifier-", sources, async (fixture) => {
+      const file = "App/Main.swift";
+      await eachIndexMode(fixture, async (index) => {
+        const { root } = fixture;
+        const result = await probeAnswers(root, await snapshotOf(root, index), {
+          uses: [
+            { file, line: 3, token: "Line" },
+            { file, line: 3, token: "run" },
+            { file, line: 4, token: "run" },
+          ],
+          declarations: [
+            { file, line: 2, token: "Line" },
+            { file, line: 2, token: "run" },
+          ],
+          rename: true,
+        });
+        expect(result.gotos).toEqual(["not_found", "not_found", `${file}:2:20`]);
+        expect(result.references[0]).toMatchObject({ sites: expect.arrayContaining([`${file}:2:8`, `${file}:4:20`]) });
+        expect(result.references[1]).toMatchObject({ sites: [`${file}:2:20`, `${file}:4:33`] });
+        expect(result.renames[0]).toMatchObject({ sites: expect.arrayContaining([`${file}:2:8`]) });
+        expect(result.renames[1]).toMatchObject({ sites: [`${file}:2:20`, `${file}:4:33`], safe: false });
+        expect(result.calls).toEqual([`${file}:other -> ${file}:run @${file}:4:33`]);
+      });
+    });
+  });
+});
 
 describe("Swift contextual language consumers", () => {
   it("excludes tuple and enum payload pattern labels without excluding their values", async () => {

@@ -2580,14 +2580,6 @@
     {
       "file": "src/indexer/navigation-goto.ts",
       "rule": "raw-path-key",
-      "symbol": "resolveSharedOwnerContainers",
-      "fingerprint": "a4a73995ea86634b1b59016dd48a80656035f9aadc06a9cd2aa20bc1787e5344",
-      "expression": "new Set ( [ ownerFile ] )",
-      "count": 1
-    },
-    {
-      "file": "src/indexer/navigation-goto.ts",
-      "rule": "raw-path-key",
       "symbol": "rubyConstantFilesByRoot::add",
       "fingerprint": "ad9a4693d79b15c8d9ef2e381b8ce478dd9923b4a2690f146a376786a4f9e5d1",
       "expression": "filesByRoot . get ( root )",

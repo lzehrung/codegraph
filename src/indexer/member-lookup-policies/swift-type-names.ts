@@ -6,10 +6,13 @@
 import { declaresMembers, unwrapNamedType } from "../../graphs/symbol-graph-detailed/receiver-calls.js";
 import { isCommentNode, sliceText } from "../../util/ast.js";
 import { fileIdentityKey } from "../../util/paths.js";
+import type { PositionedNameResolver } from "../name-resolution-types.js";
+import { getOrBuildScopeIndex } from "../navigation-local.js";
 import { genericNamedImportStage } from "../navigation-named-core.js";
 import { memberContainerForDefinition } from "../navigation-resolve.js";
 import { ensureParsedContextForIndex } from "../parsed-cache.js";
 import { SymbolKind, type ProjectIndex, type SymbolDef } from "../types.js";
+import { swiftCrossFileMemberHidden } from "./swift-owner.js";
 import type { MemberLookupDeps } from "./types.js";
 
 /** The one type named `name` that the body of the Swift type `owner` declares. A nested type declared in an extension is not read. */
@@ -17,6 +20,7 @@ export async function swiftNestedType(
   index: ProjectIndex,
   owner: SymbolDef,
   name: string,
+  useFile: string,
   deps: MemberLookupDeps,
 ): Promise<SymbolDef | undefined> {
   const ref = await deps.keywordClassRefFromDef(index, owner);
@@ -30,7 +34,8 @@ export async function swiftNestedType(
       ref.context.sup.normalizeIdentifier,
     )
     .filter((local) => local.isMember && declaresMembers(local));
-  return nested.length === 1 ? nested[0] : undefined;
+  const type = nested.length === 1 ? nested[0] : undefined;
+  return type && !swiftCrossFileMemberHidden(useFile, type, ref.context) ? type : undefined;
 }
 
 /** Whether a declaration ends a Swift alias chain: a nominal type, or a protocol where the caller accepts one. */
@@ -45,6 +50,7 @@ export async function followSwiftAlias(
   alias: SymbolDef,
   acceptsProtocol: boolean,
   deps: MemberLookupDeps,
+  resolvePositionedName?: PositionedNameResolver,
 ): Promise<SymbolDef | undefined> {
   let current = alias;
   const seen = new Set<string>();
@@ -63,6 +69,13 @@ export async function followSwiftAlias(
     const target = declaration.namedChildren.find((child) => child.type === "user_type");
     const named = target ? unwrapNamedType(target, context.sup) : null;
     if (!named || target?.namedChildren.filter((child) => !isCommentNode(child)).length !== 1) return undefined;
+    if (resolvePositionedName) {
+      const scope = getOrBuildScopeIndex(index, mod.file, context.source, context.sup, mod, context.tree);
+      const next = await resolvePositionedName(index, mod, context, scope, named, true);
+      if (!next || next.swiftExtensionOwner) return undefined;
+      current = next;
+      continue;
+    }
     const targetName = sliceText(named, context.source);
     const namedTarget = genericNamedImportStage(
       index,

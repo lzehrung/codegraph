@@ -1,7 +1,10 @@
 import path from "node:path";
 import { rm } from "node:fs/promises";
-import { expect, it } from "vitest";
+import { expect, it, vi } from "vitest";
 import { buildProjectIndexIncremental } from "../src/index.js";
+import { createAgentSession } from "../src/agent.js";
+import { takeDetailedGraphDebugRecords } from "../src/graphs/detailed-graph-debug.js";
+import { DETAILED_GRAPH_SHADOW_COMPARE_FLAG } from "../src/graphs/detailed-graph-shadow.js";
 import { clearMemoryCache, closeDiskCacheDatabase } from "../src/indexer/build-cache.js";
 import { withBatch3Fixture } from "./helpers/csharp-java-batch3-fixture.js";
 import { mkTmpDir } from "./helpers/filesystem.js";
@@ -116,6 +119,86 @@ it.each(edits)(
         }
       }
     } finally {
+      closeDiskCacheDatabase(root, disk);
+      clearMemoryCache();
+      await rm(scratch, { recursive: true, force: true });
+    }
+  },
+);
+
+it.each(["memory", "disk"] as const)(
+  "keeps Swift's written receiver, extension and nested type answers fresh in the %s cache",
+  async (cache) => {
+    const scratch = await mkTmpDir("cg-swift-written-edits-");
+    const root = path.join(scratch, "src");
+    const disk = { cache: "disk", cacheDir: path.join(scratch, "cache"), threads: 1, logLevel: "silent" } as const;
+    const use = { file: "Use.swift", line: 1, token: "runRepo" };
+    const extension = { file: "Extra.swift", line: 1, token: use.token };
+    const other = { file: "Types.swift", line: 2, token: use.token };
+    const moved = "Moved.swift";
+    const nested = { file: moved, line: 2, token: use.token };
+    const mark = (site: Site) => requestAt(root, site).then(({ column }) => `${site.file}:${site.line}:${column}`);
+    vi.stubEnv(DETAILED_GRAPH_SHADOW_COMPARE_FLAG, "1");
+    const session = createAgentSession({
+      root,
+      buildOptions: { ...disk, cache },
+      freshness: { policy: "manual" },
+    });
+    try {
+      await writeFiles(root, {
+        "Use.swift": "class Child: Base { func visit() { self.repo.runRepo() } }\n",
+        "Types.swift": "struct Repo {}\nstruct Other { func runRepo() {} }\n",
+      });
+      let previous: string | undefined;
+      for (const [file, type, withNested, withExtension, target] of [
+        ["Base.swift", "Repo", false, true, extension],
+        ["Base.swift", "Other", false, true, other],
+        [moved, "Other", false, true, other],
+        [moved, "Repo", false, true, extension],
+        [moved, "Repo", false, false, null],
+        [moved, "Repo", true, false, nested],
+        ["Base.swift", "Repo", false, true, extension],
+      ] as const) {
+        if (previous && previous !== file) await rm(path.join(root, previous));
+        await writeFiles(root, {
+          [file]: `class Base {\n${withNested ? "  struct Repo { func runRepo() {} }\n" : ""}  let repo: ${type} = .init()\n}\n`,
+          [extension.file]: withExtension ? "extension Repo { func runRepo() {} }\n" : "extension Repo {}\n",
+        });
+        const first = !previous;
+        previous = file;
+        const declarations = [other, ...(withExtension ? [extension] : []), ...(withNested ? [nested] : [])];
+        const probe = { uses: [use], declarations, rename: true, detail: true };
+        const snapshot = await coldSnapshot(root);
+        const cold = await probeAnswers(root, snapshot, probe);
+        const at = await mark(use);
+        expect(cold.gotos).toEqual([target ? await mark(target) : "not_found"]);
+        expect(cold.calls.filter((edge) => edge.includes(`:${use.token} @`))).toEqual(
+          target ? [`Use.swift:visit -> ${target.file}:${use.token} @${at}`] : [],
+        );
+        for (const [i, declaration] of declarations.entries()) {
+          const sites = [await mark(declaration)];
+          if (declaration === target) sites.push(at);
+          expect(cold.references[i]).toEqual({ coverage: target ? "complete" : "partial", sites: sites.sort() });
+        }
+        takeDetailedGraphDebugRecords();
+        session.invalidate();
+        const warm = await session.loadProject();
+        if (!first) {
+          expect(takeDetailedGraphDebugRecords().filter((record) => record.kind === "shadow-compare")).toEqual([
+            expect.objectContaining({ mode: "incremental", match: true, unitMismatches: 0, keySetMismatches: 0 }),
+          ]);
+        }
+        expect(await probeAnswers(root, warm, probe)).toEqual(cold);
+        if (cache === "disk") {
+          closeDiskCacheDatabase(root, disk);
+          clearMemoryCache();
+          const reopened = await buildProjectIndexIncremental(root, disk);
+          expect(await probeAnswers(root, await snapshotOf(root, reopened), probe)).toEqual(cold);
+        }
+      }
+    } finally {
+      takeDetailedGraphDebugRecords();
+      vi.unstubAllEnvs();
       closeDiskCacheDatabase(root, disk);
       clearMemoryCache();
       await rm(scratch, { recursive: true, force: true });

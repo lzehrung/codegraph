@@ -41,6 +41,7 @@ export const SWIFT_QUOTED_LINES: Record<string, string[]> = {
     "  p.`helper`()",
     "}",
     "func useSolo() { let s = Solo(); s.`plainOnly`() }",
+    "class SoloHost { let repo: Solo = Solo(); func useField() { self.repo.`plainOnly`() } }",
     "",
   ],
   "Imports.swift": [

@@ -4,8 +4,11 @@ import {
   dependencyRecording,
   linkMemoEntry,
   noteUnitCacheRequest,
+  recordDependencyDoubt,
   recordHistorySensitivePeek,
   recordLanguageFamilyRead,
+  recordModuleRead,
+  recordSyntaxRead,
   withoutDependencyRecording,
 } from "./dependency-recorder.js";
 import { csharpImportNamespace, csharpImportsForName, withCsharpGlobalUsings } from "./csharp-global-usings.js";
@@ -39,7 +42,7 @@ import type { OwnerHooks, ReceiverSyntaxContext, ReceiverSyntaxRules } from "./m
 import { isPythonReceiverAttributeAssignmentName } from "../languages/definitions/python.js";
 import type { SyntaxNodeLike, SyntaxTreeLike } from "../languages/types.js";
 import { isCommentNode, sliceText, toRange } from "../util/ast.js";
-import { foldPhpIdentifierCase, normalizeKotlinIdentifier } from "../util/identifiers.js";
+import { foldPhpIdentifierCase, normalizeKotlinIdentifier, normalizeSwiftIdentifier } from "../util/identifiers.js";
 import {
   csharpNamespaceAtIndex,
   csharpNamespaceRegionAtIndex,
@@ -116,6 +119,7 @@ import {
 import { cppOutOfLineOwnerPath } from "./member-lookup-policies/cpp-receiver.js";
 import { pythonClassRefFromDef } from "./member-lookup-policies/python-owner.js";
 import { followSwiftAlias, swiftNestedType } from "./member-lookup-policies/swift-type-names.js";
+import { swiftExtensionOwnerType } from "../util/swift-tree.js";
 import type {
   CallResultEvidence,
   ReceiverBinding,
@@ -159,6 +163,7 @@ import {
   type JvmTypeNameResolver,
   type PositionedNameResolver,
 } from "./name-resolution-types.js";
+import { swiftUnprovenPatternScope } from "./scope-binding-policies/swift-binding.js";
 import { csharpUsingStaticTypeCandidates } from "./name-lookup-policies/csharp-using-static.js";
 import { pythonForwardAnnotationAtUse } from "./name-lookup-policies/python-annotations.js";
 import { csharpTypeOnlyName } from "./scope-nodes.js";
@@ -213,12 +218,14 @@ import {
   csharpShadowedImports,
   csharpShadowedStarsMayHold,
   memberContainerForDefinition,
+  moduleLocalDefinitionsNamed,
   resolveCsharpQualifiedName,
   resolveExport,
   resolveImported,
   resolvePhpExportByImportType,
   resolveImportTypeMember,
 } from "./navigation-resolve.js";
+import { perIndexCache } from "./reference-query-index.js";
 import {
   getSharedOwnerFacts,
   getSharedOwnerIdentity,
@@ -343,23 +350,77 @@ function moduleDeclaresName(mod: ModuleIndex, normalizedName: string, normalize:
   return cached.names.has(normalizedName);
 }
 
-export async function resolveSharedOwnerContainers(params: {
+type KeywordOwnerMemos = {
+  modules: ProjectIndex["byFile"];
+  size: number;
+  parts: Map<string, Promise<SharedOwnerContainer[]>>;
+  bases: Map<string, Promise<readonly KeywordClassRef[]>>;
+};
+
+const keywordOwnerMemos = new WeakMap<ProjectIndex, KeywordOwnerMemos>();
+
+function keywordOwners(index: ProjectIndex): KeywordOwnerMemos {
+  let memos = keywordOwnerMemos.get(index);
+  if (memos?.modules !== index.byFile || memos.size !== index.byFile.size) {
+    memos = { modules: index.byFile, size: index.byFile.size, parts: new Map(), bases: new Map() };
+    keywordOwnerMemos.set(index, memos);
+  }
+  return memos;
+}
+
+function recordKeywordOwnerRead(index: ProjectIndex, file: string): void {
+  if (!dependencyRecording.enabled) return;
+  const key = fileIdentityKey(file);
+  recordModuleRead(index, key);
+  recordSyntaxRead(index, key);
+}
+
+export function resolveSharedOwnerContainers(params: {
   index: ProjectIndex;
   ownerFile: string;
   ownerContainer: SyntaxNodeLike;
   ownerSource: string;
   languageId: string;
+  externalSwift?: true;
 }): Promise<SharedOwnerContainer[]> {
-  const { index, ownerFile, ownerContainer, ownerSource, languageId } = params;
+  const { index, ownerFile, ownerContainer, languageId, externalSwift } = params;
   const sharedOwners = memberLookupPolicyFor(languageId).ownerResolution?.shared;
-  if (!sharedOwners) return [];
+  if (!sharedOwners) return Promise.resolve([]);
+  const memo = keywordOwners(index).parts;
+  const key = `${keywordContainerKey(ownerFile, ownerContainer)}:${languageId}:${!!externalSwift}`;
+  const hit = memo.get(key);
+  if (hit) {
+    if (dependencyRecording.enabled) linkMemoEntry(index, memo, key);
+    return hit;
+  }
+  let incomplete = false;
+  const pending = computeMemoEntryAsync(index, memo, key, () =>
+    collectSharedOwnerParts(params, sharedOwners, () => {
+      incomplete = true;
+    }),
+  );
+  memo.set(key, pending);
+  void pending.then(
+    () => {
+      if (incomplete) memo.delete(key);
+    },
+    () => memo.delete(key),
+  );
+  return pending;
+}
+
+async function collectSharedOwnerParts(
+  params: Parameters<typeof resolveSharedOwnerContainers>[0],
+  sharedOwners: NonNullable<OwnerHooks["shared"]>,
+  onUnreadablePeer: () => void,
+): Promise<SharedOwnerContainer[]> {
+  const { index, ownerFile, ownerContainer, ownerSource, languageId, externalSwift } = params;
+  recordKeywordOwnerRead(index, ownerFile);
   const ownerFacts = getSharedOwnerFacts(index, ownerContainer, ownerSource, languageId, ownerFile);
   const ownerIdentity = ownerFacts.identity;
   if (!ownerIdentity) return [];
   // A C# `file` owner has only same-file parts, so no other file is a candidate peer.
-  const peers = ownerIdentity.fileLocalTo
-    ? { files: new Set([ownerFile]), complete: true }
-    : getCompilationUnitPeers(index, ownerFile);
+  const files = ownerIdentity.fileLocalTo ? [ownerFile] : getCompilationUnitPeers(index, ownerFile).files;
   const out: SharedOwnerContainer[] = [];
   const seen = new Set<string>();
   const ownerKey = fileIdentityKey(ownerFile);
@@ -367,7 +428,7 @@ export async function resolveSharedOwnerContainers(params: {
   const normalizeName = sharedOwners.peerNameKey;
   const ownerName = normalizeName ? normalizeName(ownerContainer.childForFieldName("name")?.text ?? "") : "";
   const units: ModuleIndex[] = [];
-  for (const file of peers.files) {
+  for (const file of files) {
     const peer = index.byFile.get(fileIdentityKey(file));
     if (!peer) continue;
     if (ownerName && normalizeName && !moduleDeclaresName(peer, ownerName, normalizeName)) continue;
@@ -379,6 +440,8 @@ export async function resolveSharedOwnerContainers(params: {
       peerContext = await ensureParsedContextForIndex(index, peer.file);
     } catch (error) {
       rethrowStaleQuerySource(error);
+      recordDependencyDoubt(index, "failed-read");
+      onUnreadablePeer();
       continue;
     }
     if (peerContext.sup.id !== languageId) continue;
@@ -393,7 +456,11 @@ export async function resolveSharedOwnerContainers(params: {
       }
       const peerFacts = getSharedOwnerFacts(index, container, peerContext.source, languageId, peer.file);
       const identity = peerFacts.identity;
-      if (!identity || !sharedOwnerCanUseMembers(ownerIdentity, identity)) continue;
+      if (!identity) continue;
+      const sharesOwner = externalSwift
+        ? peerFacts.isExtension && ownerIdentity.fullPath === identity.fullPath
+        : sharedOwnerCanUseMembers(ownerIdentity, identity);
+      if (!sharesOwner) continue;
       if (!sharedOwnerPartsShareMembers(ownerFacts, peerFacts)) continue;
       const key = fileIdentityKey(peer.file) + ":" + container.startIndex + ":" + container.endIndex;
       if (seen.has(key)) continue;
@@ -425,7 +492,7 @@ export async function sharedOwnerMemberUnitComplete(index: ProjectIndex, def: Sy
   const nameNode = nameNodeForDef(context, def);
   const container = nameNode ? nearestMemberContainer(nameNode) : null;
   const identity = container ? getSharedOwnerIdentity(container, context.source, languageId, def.file) : null;
-  if (!identity) return null;
+  if (!container || !identity) return null;
   // File-local owners have no parts in other files, so the reference set is complete.
   if (identity.fileLocalTo) return true;
   // A C# member is reachable through a qualified owner (`P.Box`) from any namespace, so use the
@@ -529,21 +596,12 @@ export const memberLookupDeps: MemberLookupDeps = {
   sameParameterTypes: (index, left, right) => sameParameterTypes(index, left, right),
   memberAcceptsCallAt: (index, member, callee, source, languageId) =>
     memberAcceptsCallAt(index, member, callee, source, languageId),
-  nestedTypeOf: (index, owner, name) => resolveSwiftNestedTypePath(index, owner, [name]),
+  nestedTypeOf: (index, owner, name, useFile) => resolveSwiftNestedTypePath(index, owner, [name], useFile),
   declaresMembers: (def) => declaresMembers(def),
   nearestMemberContainer: (node) => nearestMemberContainer(node),
   keywordClassRefFromDef: (index, def) => keywordClassRefFromDef(index, def),
   keywordClassRefFromNode: (index, mod, node) => keywordClassRefFromNode(index, mod, node),
-  baseOwnersOf: (index, owner) =>
-    baseRefsFromContainer(
-      index,
-      owner.module,
-      owner.container,
-      owner.context.source,
-      owner.context.sup,
-      false,
-      owner.context.tree,
-    ),
+  baseOwnersOf: (index, owner) => keywordBaseRefs(index, owner, false),
   headerParameterMayBeInherited: async (index, owner, name) =>
     (await csharpHeaderParameterOverride(index, owner.module, owner.container, name, true)).status !== "none",
   sharedOwnerParts: (index, owner) => csharpTypeParts(index, owner),
@@ -1791,6 +1849,80 @@ type MemberAccessDefinitionParams = {
   pythonReceiverResolutionCache?: PythonReceiverResolutionCache;
 };
 
+/** Preserve the namespace identity that a positioned name's ordinary goto presents as an exported declaration. */
+async function positionedReceiverName(
+  { index, resolvePositionedName, resolveCallee }: MemberAccessDefinitionParams,
+  mod: ModuleIndex,
+  parsed: ParsedFileContext,
+  scope: ScopeIndex,
+  node: SyntaxNodeLike,
+): Promise<ResolvedExport | null> {
+  const def = await resolvePositionedName(index, mod, parsed, scope, node, false, resolveCallee);
+  if (!def) return null;
+  if (mod.imports.length && !def.isMember) {
+    const binding = findClosestScopeBinding(scope, sliceText(node, parsed.source), node, parsed.sup)?.import;
+    if (
+      binding?.kind === "namespace" &&
+      typeof binding.resolved === "string" &&
+      fileIdentityKey(binding.resolved) === fileIdentityKey(def.file)
+    ) {
+      return { kind: "namespace", file: binding.resolved };
+    }
+  }
+  return { kind: "resolved", def };
+}
+
+const swiftExternalExtensionNames = perIndexCache((index) => {
+  const names = new Set<string>();
+  for (const module of index.byFile.values()) {
+    for (const definition of module.locals) {
+      if (definition.swiftExtensionOwner) names.add(normalizeSwiftIdentifier(definition.localName));
+    }
+  }
+  return names;
+});
+
+/** A bare Swift name and a same-unit extension header may name the same unindexed type. */
+async function swiftExternalExtensionOwner(
+  { index, resolvePositionedName }: MemberAccessDefinitionParams,
+  mod: ModuleIndex,
+  parsed: ParsedFileContext,
+  scope: ScopeIndex,
+  use: SyntaxNodeLike,
+  typeOnly: boolean,
+): Promise<SymbolDef | null> {
+  const { source, sup } = parsed;
+  const name = sup.normalizeIdentifier(use.text);
+  if (name === "Self" || findClosestScopeBinding(scope, name, use, sup, typeOnly)) return null;
+  if (!typeOnly && bindsTypeParameter(name, use, source, sup)) return null;
+  if (!typeOnly && swiftUnprovenPatternScope(use, name, !!mod.parseErrorRanges?.length)) return null;
+  if (!swiftExternalExtensionNames(index).has(name)) return null;
+  let extension: SymbolDef | null = null;
+  for (const file of getCompilationUnitPeers(index, mod.file).files) {
+    for (const candidate of moduleLocalDefinitionsNamed(index, file, name)) {
+      if (!candidate.swiftExtensionOwner) {
+        if (!candidate.isMember && !candidate.functionScoped && declaresMembers(candidate)) return null;
+        continue;
+      }
+      const peer = index.byFile.get(fileIdentityKey(file));
+      if (!peer) return null;
+      const context = peer === mod ? parsed : await ensureParsedContextForIndex(index, file);
+      const header = nameNodeForDef(context, candidate);
+      const type = header && swiftExtensionOwnerType(header);
+      if (!header || type?.namedChildren.length !== 1 || type.parent?.parent?.type !== "source_file") continue;
+      const headerScope = getOrBuildScopeIndex(index, file, context.source, context.sup, peer, context.tree);
+      if (findClosestScopeBinding(headerScope, name, header, context.sup, true)) return null;
+      if (peer.imports.length && (await resolvePositionedName(index, peer, context, headerScope, header, true))) {
+        return null;
+      }
+      extension ??= candidate;
+    }
+  }
+  if (!extension) return null;
+  const enclosing = await resolveImplicitSelfMember(index, mod, use, name, parsed);
+  return enclosing === undefined ? extension : null;
+}
+
 /** Type names are uses in the declaring file, not spellings to search for in the caller. */
 async function positionedOwner(
   params: MemberAccessDefinitionParams,
@@ -1809,8 +1941,29 @@ async function positionedOwner(
     // The name lookup only peeks at the owner chains of the declaring file, so request them for this reader.
     await csharpOuterMember(index, mod, type, sliceText(type, source));
   }
-  const owner = await params.resolvePositionedName(index, mod, parsed, scope, type, true);
-  return owner && declaresMembers(owner) ? owner : null;
+  const rules = memberLookupPolicyFor(sup.id).ownerResolution;
+  let owner: SymbolDef | null;
+  if (rules?.nestedTypePaths && isMemberAccessNode(sup, type)) {
+    const chain = collectMemberAccessChain({ sup, source, chainNode: type });
+    if (!chain || !isReceiverNameNode(sup, chain.base.type)) return null;
+    const root = await positionedReceiverName(params, mod, parsed, scope, chain.base);
+    const names = chain.names.toReversed();
+    if (root?.kind === "namespace") owner = resolveExportPath(index, root.file, names, sup) ?? null;
+    else if (root?.kind === "resolved" && declaresMembers(root.def)) {
+      owner = (await resolveSwiftNestedTypePath(index, root.def, names, mod.file)) ?? null;
+    } else return null;
+  } else {
+    const typeOnly = !rules?.nestedTypePaths || type.type === "type_identifier";
+    owner = await params.resolvePositionedName(index, mod, parsed, scope, type, typeOnly);
+    if (!owner && memberLookupPolicyFor(sup.id).receiverResolution?.syntax?.externalExtensionName?.(type, true)) {
+      return swiftExternalExtensionOwner(params, mod, parsed, scope, type, true);
+    }
+  }
+  if (!owner || owner.swiftExtensionOwner || !declaresMembers(owner)) return null;
+  if (rules?.aliasesReachDeclarations && owner.kind === SymbolKind.TypeAlias) {
+    return (await followSwiftAlias(index, owner, true, memberLookupDeps, params.resolvePositionedName)) ?? null;
+  }
+  return owner;
 }
 
 /** Only a same-file outer field can lose to a type between the receiver and its declaring type. */
@@ -1879,7 +2032,7 @@ async function readWrittenOwner(
   if (!name?.parent) return null;
   // A value with its own member body (e.g. a Kotlin enum entry) uses direct owner lookup.
   if (policy.ownerResolution?.valueMemberBody?.(name)) return undefined;
-  let type = receiver.writtenType(name, nullableAccess);
+  let type = receiver.writtenType(name, nullableAccess, { parsed, index, mod });
   if (type === undefined) {
     const binding = receiver.initializerBinding?.(name.parent) ?? name.parent;
     const returns = receiver.declaredReturn;
@@ -1899,6 +2052,7 @@ export async function resolveWrittenReceiverOwner(
   params: MemberAccessDefinitionParams,
   receiver: SyntaxNodeLike,
   construction?: SyntaxNodeLike,
+  positionedDeclaration?: SymbolDef | null,
 ): Promise<SymbolDef | null | undefined> {
   const { index, mod, sup, source, tree, writtenOwners } = params;
   if (construction) return positionedOwner(params, mod, params, construction);
@@ -1908,7 +2062,10 @@ export async function resolveWrittenReceiverOwner(
   let declaration: SymbolDef | null;
   if (isReceiverNameNode(sup, receiver.type)) {
     const scope = params.scopeIndex ?? getOrBuildScopeIndex(index, mod.file, source, sup, mod, tree);
-    declaration = await params.resolvePositionedName(index, mod, params, scope, receiver, false, params.resolveCallee);
+    declaration =
+      positionedDeclaration === undefined
+        ? await params.resolvePositionedName(index, mod, params, scope, receiver, false, params.resolveCallee)
+        : positionedDeclaration;
     if (declaration?.kind === SymbolKind.Variable && syntax?.outerInstanceBoundary) {
       const hidden = enclosingFieldMayBeHidden(params, receiver, declaration, syntax.outerInstanceBoundary);
       if (hidden && (await hidden)) return null;
@@ -2085,6 +2242,7 @@ export async function resolveMemberAccessDefinition(
   const positionedImports = !!traversal?.positionedImports;
   const dottedImports = !!traversal?.dottedImports;
   const namespaceClassNames = !!lookupPolicy?.namespaceClassNames;
+  const positionedReceiverNames = !!traversal?.positionedReceiverNames;
   const innermostNamespaceImports = !!traversal?.innermostNamespaceImports;
   const moduleNamedImports = !!traversal?.moduleNamedImports;
   const unitPeerNames = !!traversal?.unitPeerNames;
@@ -2116,6 +2274,7 @@ export async function resolveMemberAccessDefinition(
     if (exprIsId) {
       const aliasQualifier = isCsharpAliasQualifier(expr, access);
       const exprName = sliceText(expr, source);
+      if (positionedReceiverNames) return positionedReceiverName(params, mod, params, ensureScopeIndex(), expr);
       if (positionedImports) {
         const signature = pythonSignatureReceiverTypeAtUse(
           index,
@@ -2343,7 +2502,13 @@ export async function resolveMemberAccessDefinition(
           return resolveExport(index, base.file, memberName, { allowLocalFallback: false });
         }
         if (base?.kind === "resolved") {
-          const nestedMember = await lookupPolicy?.nestedMember?.(index, base.def, memberName, memberLookupDeps);
+          const nestedMember = await lookupPolicy?.nestedMember?.(
+            index,
+            base.def,
+            memberName,
+            mod.file,
+            memberLookupDeps,
+          );
           if (nestedMember) return { kind: "resolved", def: nestedMember };
           if (lookupPolicy?.membersBeforeFileExports && declaresMembers(base.def)) {
             const memberDef = await resolveMemberDefinitionForBase(
@@ -2435,6 +2600,10 @@ export async function resolveMemberAccessDefinition(
     const field = anonymousBodyMember(receiverProof.typeNode, obj, member, mod.file, sup, ensureScopeIndex);
     if (field) return okGoToResult(index, field, { resolution: "member-access", confidence: "high" });
   }
+  let positionedDeclaration: SymbolDef | null | undefined;
+  if (positionedReceiverNames && obj && isReceiverNameNode(sup, obj.type)) {
+    positionedDeclaration = resolvedReceiver?.kind === "resolved" ? resolvedReceiver.def : null;
+  }
   const written =
     obj &&
     receiverProof &&
@@ -2449,6 +2618,7 @@ export async function resolveMemberAccessDefinition(
           receiverProof.kind === "named-type" && receiverProof.proof === "constructor"
             ? receiverProof.typeNode
             : undefined,
+          positionedDeclaration,
         )
       : undefined;
   if (written === null) return null;
@@ -2684,6 +2854,14 @@ export async function resolveMemberAccessDefinition(
       : undefined;
     if (written) {
       receiver = { def: written, memberScope: "instance" };
+    } else if (
+      !resolvedReceiver &&
+      receiverProof.kind === "named-type" &&
+      receiverProof.proof === "static-type" &&
+      syntax.policy?.receiverResolution?.syntax?.externalExtensionName?.(obj, false)
+    ) {
+      const external = await swiftExternalExtensionOwner(params, mod, params, ensureScopeIndex(), obj, false);
+      receiver = external ? { def: external, memberScope: "static" } : null;
     } else if (receiverProof?.kind === "declared-return" && resolveDeclaredReturn) {
       const def = await resolveDeclaredReturn(receiverProof.result);
       receiver = def ? { def, memberScope: receiverProof.memberScope } : null;
@@ -2708,6 +2886,9 @@ export async function resolveMemberAccessDefinition(
 
     if (receiver) {
       const objDef = receiver.def;
+      const externalSwift = !!objDef.swiftExtensionOwner;
+      // path-identity: spelling -- Both files use the same indexed FileId spelling as the unit peer set.
+      if (externalSwift && !getCompilationUnitPeers(index, objDef.file).files.has(mod.file)) return null;
       const referenceSeparator = lookupPolicy?.receiverResolution?.memberUse?.openSeparator;
       const kotlinTypeReference =
         !!referenceSeparator &&
@@ -2768,6 +2949,7 @@ export async function resolveMemberAccessDefinition(
               accessRules?.use,
               classLevelReceiver,
               targetContext,
+              externalSwift,
             );
             if (!memberDef && report.named) {
               // Two members that both fit leave the target open. Named members that all reject the call hide the name
@@ -3365,7 +3547,7 @@ export async function resolveQualifiedMemberContainer(
   }
   if (ownerRules?.nestedTypePaths) {
     const owner = resolveNamedMemberContainer(index, mod, baseName, normalize);
-    return owner ? await resolveSwiftNestedTypePath(index, owner, path) : undefined;
+    return owner ? await resolveSwiftNestedTypePath(index, owner, path, mod.file) : undefined;
   }
   const namespaceImports = mod.imports.filter(
     (imp) => imp.kind === "namespace" && normalize(imp.localNS) === normalize(baseName),
@@ -3821,9 +4003,12 @@ async function keywordClassRefFromNode(
   index: ProjectIndex,
   mod: ModuleIndex,
   node: SyntaxNodeLike,
+  parsed?: ParsedFileContext,
 ): Promise<KeywordClassRef | null> {
-  const context = await ensureParsedContextForIndex(index, mod.file);
-  const memberNode = context.tree.rootNode.descendantForPosition(node.startPosition, node.startPosition);
+  const context = parsed ?? (await ensureParsedContextForIndex(index, mod.file));
+  const memberNode = parsed
+    ? node
+    : context.tree.rootNode.descendantForPosition(node.startPosition, node.startPosition);
   const container = findEnclosingClassContainer(memberNode);
   if (!container) return null;
   return { file: mod.file, container, context, module: mod };
@@ -3944,6 +4129,29 @@ async function baseRefsFromContainer(
   return refs;
 }
 
+/** Direct bases resolve in the owner's declaration, independently of who walks its hierarchy. */
+function keywordBaseRefs(
+  index: ProjectIndex,
+  ref: KeywordClassRef,
+  classOnly: boolean,
+): Promise<readonly KeywordClassRef[]> {
+  const memo = keywordOwners(index).bases;
+  const key = `${keywordContainerKey(ref.file, ref.container)}:${classOnly}`;
+  const hit = memo.get(key);
+  if (hit) {
+    if (dependencyRecording.enabled) linkMemoEntry(index, memo, key);
+    return hit;
+  }
+  const pending = computeMemoEntryAsync(index, memo, key, () => {
+    recordKeywordOwnerRead(index, ref.file);
+    const { source, sup, tree } = ref.context;
+    return baseRefsFromContainer(index, ref.module, ref.container, source, sup, classOnly, tree);
+  });
+  memo.set(key, pending);
+  void pending.catch(() => memo.delete(key));
+  return pending;
+}
+
 /** What a hierarchy member walk saw, for callers that must not fall back past it. */
 type KeywordMemberReport = { named: boolean; ambiguous: boolean; inapplicable?: boolean; unprovenTrait?: boolean };
 
@@ -3966,14 +4174,17 @@ async function resolveKeywordReceiverMember(
   report?: KeywordMemberReport,
   memberUse?: MemberUse,
   classLevel = false,
-  explicitClassContext?: ParsedFileContext,
+  ownerContext?: ParsedFileContext,
+  externalSwift = false,
 ): Promise<SymbolDef | undefined> {
   const current = explicitClassDef
-    ? await keywordClassRefFromDef(index, explicitClassDef, explicitClassContext)
-    : await keywordClassRefFromNode(index, mod, node);
+    ? await keywordClassRefFromDef(index, explicitClassDef, ownerContext)
+    : await keywordClassRefFromNode(index, mod, node, ownerContext);
   if (!current) return undefined;
   const memberPolicy = memberLookupPolicyFor(current.context.sup.id);
-  const walkRules = await memberPolicy.memberWalk?.({
+  const mayDeclareMember = memberPolicy.ownerResolution?.mayDeclareKeywordMember;
+  if (mayDeclareMember && !mayDeclareMember(index, member, memberUse)) return undefined;
+  const walk = memberPolicy.memberWalk?.({
     index,
     mod,
     node,
@@ -3981,11 +4192,12 @@ async function resolveKeywordReceiverMember(
     start: current,
     deps: memberLookupDeps,
   });
+  const walkRules = walk instanceof Promise ? await walk : walk;
   const spansHierarchy = !!walkRules?.spansHierarchy || !!memberPolicy.selection?.inheritOverloads;
   const ownerKey = (ref: KeywordClassRef): string => keywordContainerKey(ref.file, ref.container);
   const preloadHiddenNames = isJsTsLanguage(current.context.sup.id) && knownArgumentCount !== undefined;
   const memberKey = (def: SymbolDef): string => `${fileIdentityKey(def.file)}:${def.range.start.index}`;
-  const parentsByKey = new Map<string, KeywordClassRef[]>();
+  const parentsByKey = new Map<string, readonly KeywordClassRef[]>();
   const membersByKey = new Map<string, SymbolDef[]>();
   const scopeByMember = new Map<SymbolDef, ReceiverMemberScope>();
   const visible = new Set<SymbolDef>();
@@ -3998,20 +4210,16 @@ async function resolveKeywordReceiverMember(
   const lambdaCompatible = trailingLambda ? new Map<SymbolDef, boolean>() : undefined;
   let level: KeywordClassRef[] = [current];
   const seen = new Set<string>([ownerKey(current)]);
-  const sharedParts = new Map<string, SharedOwnerContainer[]>();
-  const sharedPartsOf = async (ref: KeywordClassRef): Promise<SharedOwnerContainer[]> => {
-    const cached = sharedParts.get(ownerKey(ref));
-    if (cached) return cached;
-    const parts = await resolveSharedOwnerContainers({
+  const unprovenExternalMembers = externalSwift ? new Set<SymbolDef>() : undefined;
+  const sharedPartsOf = (ref: KeywordClassRef): Promise<SharedOwnerContainer[]> =>
+    resolveSharedOwnerContainers({
       index,
       ownerFile: ref.file,
       ownerContainer: ref.container,
       ownerSource: ref.context.source,
       languageId: ref.context.sup.id,
+      ...(externalSwift ? { externalSwift: true } : {}),
     });
-    sharedParts.set(ownerKey(ref), parts);
-    return parts;
-  };
   // The order `selectMember` searches: the owners composed into a class (PHP traits), to any depth, before its parent.
   const composedOwnerType = memberPolicy.ownerResolution?.composedOwnerType;
   const isTraitOwner = composedOwnerType
@@ -4039,6 +4247,7 @@ async function resolveKeywordReceiverMember(
         !!depth && !!refPolicy.ownerResolution?.nonInheritedStaticOwners?.nodeTypes[ref.container.type];
       const key = ownerKey(ref);
       let matches: SymbolDef[] = [];
+      let shared: SharedOwnerContainer[] | undefined;
       if (!startAtAncestor || depth) {
         appendDirectKeywordMembers(
           ref.module.locals,
@@ -4048,7 +4257,15 @@ async function resolveKeywordReceiverMember(
           ref.context.sup.normalizeIdentifier,
           classLevel ? classLevelMemberFilter(ref.context) : undefined,
           matches,
+          memberUse,
         );
+        if (
+          unprovenExternalMembers &&
+          getSharedOwnerFacts(index, ref.container, ref.context.source, ref.context.sup.id, ref.file).identity
+            ?.swiftConstraint !== undefined
+        ) {
+          for (const match of matches) unprovenExternalMembers.add(match);
+        }
         if (!classLevel && ref.context.sup.generatedMembers) {
           matches = filterEarlierReplacedMembers(
             ref.context.sup,
@@ -4068,11 +4285,12 @@ async function resolveKeywordReceiverMember(
               ref.context.sup.normalizeIdentifier,
               undefined,
               matches,
+              memberUse,
             );
           }
         }
         if (refPolicy.ownerResolution?.shared) {
-          const shared = await sharedPartsOf(ref);
+          shared = await sharedPartsOf(ref);
           for (const peer of shared) {
             const peerMatches: SymbolDef[] = [];
             appendDirectKeywordMembers(
@@ -4083,12 +4301,19 @@ async function resolveKeywordReceiverMember(
               peer.context.sup.normalizeIdentifier,
               undefined,
               peerMatches,
+              memberUse,
             );
             const memberHidden = memberLookupPolicyFor(peer.context.sup.id).ownerResolution?.sharedMemberHidden;
+            const constrained =
+              unprovenExternalMembers &&
+              peerMatches.length &&
+              getSharedOwnerFacts(index, peer.container, peer.context.source, peer.context.sup.id, peer.file).identity
+                ?.swiftConstraint !== undefined;
             for (const hit of peerMatches) {
               if (memberHidden?.(mod.file, hit, peer.context)) continue;
               matches.push(hit);
               scopeByMember.set(hit, hasStaticModifier(hit, peer.context, peer.container) ? "static" : "instance");
+              if (constrained) unprovenExternalMembers?.add(hit);
             }
           }
         }
@@ -4099,7 +4324,7 @@ async function resolveKeywordReceiverMember(
           }
         }
       }
-      membersByKey.set(key, matches);
+      if (matches.length) membersByKey.set(key, matches);
       const contractRef = !!isContractOwner?.(ref);
       for (const hit of matches) {
         if (
@@ -4153,37 +4378,28 @@ async function resolveKeywordReceiverMember(
         const endsWalk = !contractRef && ((!depth && !composedLevel) || !abstractTraitMembers?.has(hit));
         if (endsWalk) nameFound = true;
       }
-      if (walkRules) await walkRules.afterOwnerMatches(ref, current, matches, visible, scopeByMember);
+      if (walkRules && matches.length > 1)
+        await walkRules.afterOwnerMatches(ref, current, matches, visible, scopeByMember);
+      if (externalSwift) continue;
       if (nameFound && !spansHierarchy && !preloadHiddenNames) continue;
       const classOnly = startAtAncestor && (!refPolicy.ownerResolution?.composedOwnerType || depth === 0);
-      const bases = await baseRefsFromContainer(
-        index,
-        ref.module,
-        ref.container,
-        ref.context.source,
-        ref.context.sup,
-        classOnly,
-        ref.context.tree,
-      );
+      let bases = await keywordBaseRefs(index, ref, classOnly);
+      let extraBases: KeywordClassRef[] | undefined;
+      const addBases = (candidates: readonly KeywordClassRef[]): void => {
+        for (const base of candidates) {
+          const baseKey = ownerKey(base);
+          if (!bases.some((known) => ownerKey(known) === baseKey)) {
+            (extraBases ??= [...bases]).push(base);
+            bases = extraBases;
+          }
+        }
+      };
       if (walkRules?.partsShareBases) {
         // The bases one part declares (a Swift type's, or the conformance an extension adds) reach every other part.
-        for (const part of await sharedPartsOf(ref)) {
-          const partBases = await baseRefsFromContainer(
-            index,
-            part.module,
-            part.container,
-            part.context.source,
-            part.context.sup,
-            classOnly,
-            part.context.tree,
-          );
-          for (const base of partBases)
-            if (!bases.some((known) => ownerKey(known) === ownerKey(base))) bases.push(base);
-        }
+        for (const part of shared ?? (await sharedPartsOf(ref)))
+          addBases(await keywordBaseRefs(index, part, classOnly));
       }
-      for (const base of (await walkRules?.constraintBases(ref)) ?? []) {
-        if (!bases.some((known) => ownerKey(known) === ownerKey(base))) bases.push(base);
-      }
+      if (walkRules) addBases(await walkRules.constraintBases(ref));
       parentsByKey.set(key, bases);
       for (const base of bases) {
         const baseKey = ownerKey(base);
@@ -4212,6 +4428,8 @@ async function resolveKeywordReceiverMember(
     depth += 1;
   }
   const selectionUse = walkRules ? walkRules.selectionUse(visible, memberUse, scopeByMember) : memberUse;
+  // An unindexed PHP trait can still make an otherwise empty lookup ambiguous.
+  if (!visible.size && !composedOwnerType) return undefined;
   const sameSignatures = new Map<string, Set<string>>();
   if (spansHierarchy) {
     const all = [...membersByKey.values()].flat().filter((candidate) => visible.has(candidate));
@@ -4289,7 +4507,8 @@ async function resolveKeywordReceiverMember(
     report.inapplicable = selected.status === "ambiguous" && !!selected.inapplicable;
     report.unprovenTrait = selected.status === "ambiguous" && !!selected.unprovenTrait;
   }
-  return selected.status === "unique" ? selected.member : undefined;
+  if (selected.status === "unique" && !unprovenExternalMembers?.has(selected.member)) return selected.member;
+  return undefined;
 }
 
 /**
@@ -4533,11 +4752,14 @@ export async function resolveImplicitSelfMember(
   mod: ModuleIndex,
   node: SyntaxNodeLike,
   name: string,
-  source: string,
-  languageId: string,
+  parsed: ParsedFileContext,
 ): Promise<SymbolDef | null | undefined> {
-  const call = node.parent ?? node;
+  const { source, sup } = parsed;
+  const languageId = sup.id;
   const policy = memberLookupPolicyFor(languageId);
+  const mayDeclareMember = policy.ownerResolution?.mayDeclareKeywordMember;
+  if (mayDeclareMember && !mayDeclareMember(index, name, policy.useOf?.(node))) return undefined;
+  const call = node.parent ?? node;
   const implicit = policy.receiverResolution?.implicit;
   const kotlinReference = !!implicit?.references?.[call.type] && call.namedChildren.at(-1)?.id === node.id;
   const memberRoot = implicit?.memberRoot?.(node);
@@ -4558,8 +4780,7 @@ export async function resolveImplicitSelfMember(
       mod,
       anchor,
       name,
-      source,
-      languageId,
+      parsed,
       policy,
       argumentCount,
       kotlinReference,
@@ -4567,9 +4788,34 @@ export async function resolveImplicitSelfMember(
     );
     if (resolved !== undefined) return resolved;
     const container = nearestMemberContainer(anchor);
-    if (!container || !isAnonymousMemberContainer(languageId, container)) return undefined;
+    if (!container || !isAnonymousMemberContainer(languageId, container)) break;
     anchor = container;
   }
+  if (!implicit?.enclosingTypes?.(node)) return undefined;
+  const current = nearestMemberContainer(anchor);
+  const first = policy.useOf?.(node) === "type" ? current && nearestMemberContainer(current) : current;
+  for (let outer = first; outer; outer = nearestMemberContainer(outer)) {
+    const owner = definitionForContainer(mod, outer);
+    if (!owner) continue;
+    const report = { named: false, ambiguous: false };
+    const type = await resolveKeywordReceiverMember(
+      index,
+      mod,
+      node,
+      name,
+      "any",
+      false,
+      undefined,
+      owner,
+      report,
+      "type",
+      false,
+      parsed,
+    );
+    if (type) return type;
+    if (report.ambiguous) return null;
+  }
+  return undefined;
 }
 
 /** Whether the member access `memberNode` is the callee of a call (`this.size()`), where the language marks it. */
@@ -4610,8 +4856,7 @@ async function resolveImplicitSelfAt(
   mod: ModuleIndex,
   anchor: SyntaxNodeLike,
   name: string,
-  source: string,
-  languageId: string,
+  parsed: ParsedFileContext,
   policy: MemberLookupPolicy,
   argumentCount: number | undefined,
   kotlinReference = false,
@@ -4619,7 +4864,8 @@ async function resolveImplicitSelfAt(
 ): Promise<SymbolDef | null | undefined> {
   const implicit = policy.receiverResolution?.implicit;
   const staticScoped = implicit?.staticContext;
-  const memberScope: ReceiverMemberScope = staticScoped && nodeInStaticMemberContext(anchor, source) ? "static" : "any";
+  const memberScope: ReceiverMemberScope =
+    staticScoped && nodeInStaticMemberContext(anchor, parsed.source) ? "static" : "any";
   const report = { named: false, ambiguous: false };
   let memberUse: MemberUse | undefined;
   const policyUse = policy.useOf?.(anchor);
@@ -4637,6 +4883,8 @@ async function resolveImplicitSelfAt(
     undefined,
     report,
     memberUse,
+    false,
+    parsed,
   );
   if (member) return member;
   // Two inherited overloads of one arity are ambiguous without type ranking; in Java and C# any
@@ -4658,6 +4906,8 @@ async function resolveImplicitSelfAt(
     undefined,
     instanceReport,
     memberUse,
+    false,
+    parsed,
   );
   // Any inherited instance method of that name hides the import, even when none applies.
   return instance || instanceReport.named ? null : undefined;
@@ -5859,12 +6109,13 @@ export async function resolveSwiftNestedTypePath(
   index: ProjectIndex,
   owner: SymbolDef,
   names: readonly string[],
+  useFile: string,
 ): Promise<SymbolDef | undefined> {
   let current = owner;
   for (const name of names) {
     const container = await swiftBaseDeclaration(index, current);
     if (!container) return undefined;
-    const nested = await swiftNestedType(index, container, name, memberLookupDeps);
+    const nested = await swiftNestedType(index, container, name, useFile, memberLookupDeps);
     if (!nested) return undefined;
     current = nested;
   }
@@ -5915,11 +6166,6 @@ async function resolveReceiverDefinition(
       return fits ? { def: written.owner, memberScope: "instance" } : null;
     }
   }
-  const unprovenBinding =
-    receiver.kind === "unknown" &&
-    syntax.policy?.receiverResolution?.syntax?.positionedBindingType &&
-    isReceiverNameNode(sup, obj.type);
-  if (unprovenBinding) return null;
   if (supportsDeclaredFieldChains(sup.id) && isMemberAccessNode(sup, obj)) {
     const directType = direct?.kind === "resolved" ? asMemberContainer(index, direct.def) : undefined;
     if (!directType) {
@@ -6618,6 +6864,16 @@ function directLocalsWithinNode(
   return matches;
 }
 
+type KeywordMemberTable = {
+  locals: readonly SymbolDef[];
+  size: number;
+  normalize: LanguageSupport["normalizeIdentifier"];
+  members: Map<string, readonly SymbolDef[]>;
+};
+
+// Only direct declaration facts live here. Receiver scope, visibility, and call applicability are per use.
+const keywordMemberTables = new WeakMap<SyntaxNodeLike, KeywordMemberTable>();
+
 function appendDirectKeywordMembers(
   locals: readonly SymbolDef[],
   member: string,
@@ -6626,15 +6882,57 @@ function appendDirectKeywordMembers(
   normalizeIdentifier: (name: string) => string,
   predicate: ((local: SymbolDef) => boolean) | undefined,
   matches: SymbolDef[],
+  use?: MemberUse,
 ): void {
+  const normalized = normalizeIdentifier(member);
+  const typesOnly = use === "type";
+  const key = typesOnly ? `\0${normalized}` : normalized;
+  let table = keywordMemberTables.get(container);
+  if (table?.locals !== locals || table.size !== locals.length || table.normalize !== normalizeIdentifier) {
+    table = undefined;
+  }
+  let direct = table?.members.get(key);
+  if (!direct) {
+    const candidates = memberLocalsNamed(locals, normalized, targetContext, normalizeIdentifier);
+    if (!candidates.length) return;
+    direct = collectDirectKeywordMembers(
+      candidates,
+      normalized,
+      container,
+      targetContext,
+      normalizeIdentifier,
+      typesOnly,
+    );
+    if (!table) {
+      table = { locals, size: locals.length, normalize: normalizeIdentifier, members: new Map() };
+      keywordMemberTables.set(container, table);
+    }
+    table.members.set(key, direct);
+  }
+  for (const local of direct) {
+    if (!predicate || predicate(local)) matches.push(local);
+  }
+}
+
+function collectDirectKeywordMembers(
+  candidates: readonly SymbolDef[],
+  normalizedMember: string,
+  container: SyntaxNodeLike,
+  targetContext: ParsedFileContext,
+  normalizeIdentifier: LanguageSupport["normalizeIdentifier"],
+  typesOnly: boolean,
+): readonly SymbolDef[] {
   const containerStart = container.startIndex;
   const containerEnd = container.endIndex;
   // Where member names fold case, the declaration of the container itself is not one of its members.
   const policy = memberLookupPolicyFor(targetContext.sup.id);
   const compareNames = policy.compareMemberNames;
   const containerName = policy.excludesContainerNameFromMembers ? container.childForFieldName("name") : null;
-  const normalizedMember = normalizeIdentifier(member);
-  for (const local of memberLocalsNamed(locals, normalizedMember, targetContext, normalizeIdentifier)) {
+  let direct: SymbolDef[] | undefined;
+  const typeBody = typesOnly ? container.childForFieldName("body") : null;
+  if (typesOnly && !typeBody) return NO_MEMBER_LOCALS;
+  for (const local of candidates) {
+    if (typesOnly && (!local.isMember || !declaresMembers(local))) continue;
     const startIndex = local.range.start.index;
     const endIndex = local.range.end.index;
     if (
@@ -6653,14 +6951,12 @@ function appendDirectKeywordMembers(
       column: start.column - 1,
     };
     const declarationNode = targetContext.tree.rootNode.descendantForPosition(position, position);
-    if (
-      !isDirectKeywordMemberDeclaration(declarationNode, container, targetContext.sup.id) ||
-      (predicate && !predicate(local))
-    ) {
-      continue;
-    }
-    matches.push(local);
+    const inside = typesOnly
+      ? declarationNode.parent?.parent === typeBody
+      : isDirectKeywordMemberDeclaration(declarationNode, container, targetContext.sup.id);
+    if (inside) (direct ??= []).push(local);
   }
+  return direct ?? NO_MEMBER_LOCALS;
 }
 
 const SWIFT_PARAMETER_OWNER_TYPES: Record<string, true> = {

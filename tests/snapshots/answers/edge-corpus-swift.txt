@@ -22,6 +22,9 @@ file receiver-guards/inherited-property-nested-type-scope/Case32Main.swift langu
 file receiver-guards/nested-class-shadows-top-level/Case34A.swift language=swift identifiers=3 declarations=2 syntax=available
 file receiver-guards/nested-class-shadows-top-level/Case34Main.swift language=swift identifiers=10 declarations=5 syntax=available
 file static-argument/Members.swift language=swift identifiers=14 declarations=7 syntax=available
+file written-type-guards/Extensions.swift language=swift identifiers=19 declarations=14 syntax=available
+file written-type-guards/Owners.swift language=swift identifiers=52 declarations=41 syntax=available
+file written-type-guards/Use.swift language=swift identifiers=255 declarations=55 syntax=available
 goto closure-parameter-shadow/Calls.swift:10:5 "typed" -> ok closure-parameter-shadow/Calls.swift:4:9-4:14 variable "typed" prov={"backend":"native","confidence":"high","resolution":"exact"}
 goto closure-parameter-shadow/Calls.swift:11:26 "Void" -> not_found "No matching local or imported definition"
 goto closure-parameter-shadow/Calls.swift:11:35 "Void" -> not_found "No matching local or imported definition"
@@ -79,7 +82,7 @@ goto cross-file-receivers/Main.swift:10:37 "count" -> ok cross-file-receivers/Re
 goto cross-file-receivers/Main.swift:10:8 "g" -> ok cross-file-receivers/Main.swift:10:8-10:9 function "g" prov={"backend":"native","confidence":"high","resolution":"exact"}
 goto cross-file-receivers/Main.swift:11:15 "Int" -> not_found "No matching local or imported definition"
 goto cross-file-receivers/Main.swift:11:28 "inherited" -> ok cross-file-receivers/Repo.swift:6:18-6:27 variable "inherited" prov={"backend":"native","confidence":"medium","resolution":"member-access"}
-goto cross-file-receivers/Main.swift:11:38 "save" -> not_found "No matching receiver member definition"
+goto cross-file-receivers/Main.swift:11:38 "save" -> ok cross-file-receivers/Repo.swift:2:8-2:12 function "save" via={"exportedName":"save"} prov={"backend":"native","confidence":"medium","resolution":"member-access"}
 goto cross-file-receivers/Main.swift:11:8 "h" -> ok cross-file-receivers/Main.swift:11:8-11:9 function "h" prov={"backend":"native","confidence":"high","resolution":"exact"}
 goto cross-file-receivers/Main.swift:12:10 "rs" -> ok cross-file-receivers/Main.swift:12:10-12:12 variable "rs" prov={"backend":"native","confidence":"high","resolution":"exact"}
 goto cross-file-receivers/Main.swift:12:15 "Repo" -> ok cross-file-receivers/Repo.swift:1:7-1:11 class "Repo" via={"exportedName":"Repo"} prov={"backend":"native","confidence":"high","resolution":"exact"}
@@ -87,12 +90,12 @@ goto cross-file-receivers/Main.swift:12:28 "q" -> ok cross-file-receivers/Main.s
 goto cross-file-receivers/Main.swift:12:31 "Repo" -> ok cross-file-receivers/Repo.swift:1:7-1:11 class "Repo" via={"exportedName":"Repo"} prov={"backend":"native","confidence":"high","resolution":"exact"}
 goto cross-file-receivers/Main.swift:12:39 "rs" -> ok cross-file-receivers/Main.swift:12:10-12:12 variable "rs" prov={"backend":"native","confidence":"high","resolution":"exact"}
 goto cross-file-receivers/Main.swift:12:44 "q" -> ok cross-file-receivers/Main.swift:12:28-12:29 variable "q" prov={"backend":"native","confidence":"high","resolution":"exact"}
-goto cross-file-receivers/Main.swift:12:46 "save" -> not_found "No matching receiver member definition"
+goto cross-file-receivers/Main.swift:12:46 "save" -> ok cross-file-receivers/Repo.swift:2:8-2:12 function "save" via={"exportedName":"save"} prov={"backend":"native","confidence":"medium","resolution":"member-access"}
 goto cross-file-receivers/Main.swift:12:8 "i" -> ok cross-file-receivers/Main.swift:12:8-12:9 function "i" prov={"backend":"native","confidence":"high","resolution":"exact"}
 goto cross-file-receivers/Main.swift:13:17 "Repo" -> ok cross-file-receivers/Repo.swift:1:7-1:11 class "Repo" via={"exportedName":"Repo"} prov={"backend":"native","confidence":"high","resolution":"exact"}
 goto cross-file-receivers/Main.swift:13:31 "Repo" -> ok cross-file-receivers/Repo.swift:1:7-1:11 class "Repo" via={"exportedName":"Repo"} prov={"backend":"native","confidence":"high","resolution":"exact"}
 goto cross-file-receivers/Main.swift:13:8 "get" -> ok cross-file-receivers/Main.swift:13:8-13:11 function "get" prov={"backend":"native","confidence":"high","resolution":"exact"}
-goto cross-file-receivers/Main.swift:1:13 "Base" -> ok cross-file-receivers/Repo.swift:6:7-6:11 class "Base" prov={"backend":"native","confidence":"medium","resolution":"member-access"}
+goto cross-file-receivers/Main.swift:1:13 "Base" -> ok cross-file-receivers/Repo.swift:6:7-6:11 class "Base" via={"exportedName":"Base"} prov={"backend":"native","confidence":"high","resolution":"exact"}
 goto cross-file-receivers/Main.swift:1:7 "Main" -> ok cross-file-receivers/Main.swift:1:7-1:11 class "Main" prov={"backend":"native","confidence":"high","resolution":"exact"}
 goto cross-file-receivers/Main.swift:2:15 "repo" -> ok cross-file-receivers/Main.swift:2:15-2:19 variable "repo" prov={"backend":"native","confidence":"high","resolution":"exact"}
 goto cross-file-receivers/Main.swift:2:21 "Repo" -> ok cross-file-receivers/Repo.swift:1:7-1:11 class "Repo" via={"exportedName":"Repo"} prov={"backend":"native","confidence":"high","resolution":"exact"}
@@ -110,7 +113,7 @@ goto cross-file-receivers/Main.swift:4:8 "a" -> ok cross-file-receivers/Main.swi
 goto cross-file-receivers/Main.swift:5:15 "Int" -> not_found "No matching local or imported definition"
 goto cross-file-receivers/Main.swift:5:28 "self" -> not_found "Swift self has no explicit binding"
 goto cross-file-receivers/Main.swift:5:33 "repo" -> ok cross-file-receivers/Main.swift:2:15-2:19 variable "repo" via={"exportedName":"repo"} prov={"backend":"native","confidence":"medium","resolution":"member-access"}
-goto cross-file-receivers/Main.swift:5:38 "save" -> not_found "No matching receiver member definition"
+goto cross-file-receivers/Main.swift:5:38 "save" -> ok cross-file-receivers/Repo.swift:2:8-2:12 function "save" via={"exportedName":"save"} prov={"backend":"native","confidence":"medium","resolution":"member-access"}
 goto cross-file-receivers/Main.swift:5:8 "b" -> ok cross-file-receivers/Main.swift:5:8-5:9 function "b" prov={"backend":"native","confidence":"high","resolution":"exact"}
 goto cross-file-receivers/Main.swift:6:15 "Int" -> not_found "No matching local or imported definition"
 goto cross-file-receivers/Main.swift:6:28 "repo" -> ok cross-file-receivers/Main.swift:2:15-2:19 variable "repo" prov={"backend":"native","confidence":"high","resolution":"exact"}
@@ -189,7 +192,7 @@ goto module/Lookup.swift:1:7 "GrandHit" -> ok module/Lookup.swift:1:7-1:15 class
 goto module/Lookup.swift:21:7 "CapitalizedBase" -> ok module/Lookup.swift:21:7-21:22 class "CapitalizedBase" prov={"backend":"native","confidence":"high","resolution":"exact"}
 goto module/Lookup.swift:22:10 "Foo" -> ok module/Lookup.swift:22:10-22:13 function "Foo" prov={"backend":"native","confidence":"high","resolution":"exact"}
 goto module/Lookup.swift:22:19 "String" -> not_found "No matching local or imported definition"
-goto module/Lookup.swift:25:25 "CapitalizedBase" -> ok module/Lookup.swift:21:7-21:22 class "CapitalizedBase" prov={"backend":"native","confidence":"medium","resolution":"member-access"}
+goto module/Lookup.swift:25:25 "CapitalizedBase" -> ok module/Lookup.swift:21:7-21:22 class "CapitalizedBase" prov={"backend":"native","confidence":"high","resolution":"exact"}
 goto module/Lookup.swift:25:7 "CapitalizedChild" -> ok module/Lookup.swift:25:7-25:23 class "CapitalizedChild" prov={"backend":"native","confidence":"high","resolution":"exact"}
 goto module/Lookup.swift:26:10 "call" -> ok module/Lookup.swift:26:10-26:14 function "call" prov={"backend":"native","confidence":"high","resolution":"exact"}
 goto module/Lookup.swift:26:20 "String" -> not_found "No matching local or imported definition"
@@ -197,14 +200,14 @@ goto module/Lookup.swift:26:29 "Foo" -> ok module/Lookup.swift:22:10-22:13 funct
 goto module/Lookup.swift:29:7 "Foo" -> ok module/Lookup.swift:29:7-29:10 class "Foo" prov={"backend":"native","confidence":"high","resolution":"exact"}
 goto module/Lookup.swift:2:10 "hit" -> ok module/Lookup.swift:2:10-2:13 function "hit" prov={"backend":"native","confidence":"high","resolution":"exact"}
 goto module/Lookup.swift:2:19 "String" -> not_found "No matching local or imported definition"
-goto module/Lookup.swift:5:19 "GrandHit" -> ok module/Lookup.swift:1:7-1:15 class "GrandHit" prov={"backend":"native","confidence":"medium","resolution":"member-access"}
+goto module/Lookup.swift:5:19 "GrandHit" -> ok module/Lookup.swift:1:7-1:15 class "GrandHit" prov={"backend":"native","confidence":"high","resolution":"exact"}
 goto module/Lookup.swift:5:7 "PrivateHit" -> ok module/Lookup.swift:5:7-5:17 class "PrivateHit" prov={"backend":"native","confidence":"high","resolution":"exact"}
 goto module/Lookup.swift:6:18 "hit" -> ok module/Lookup.swift:6:18-6:21 function "hit" prov={"backend":"native","confidence":"high","resolution":"exact"}
 goto module/Lookup.swift:6:22 "_" -> not_found "No matching local or imported definition"
 goto module/Lookup.swift:6:24 "value" -> ok module/Lookup.swift:6:24-6:29 variable "value" prov={"backend":"native","confidence":"high","resolution":"exact"}
 goto module/Lookup.swift:6:31 "Int" -> not_found "No matching local or imported definition"
 goto module/Lookup.swift:6:39 "String" -> not_found "No matching local or imported definition"
-goto module/Lookup.swift:9:18 "PrivateHit" -> ok module/Lookup.swift:5:7-5:17 class "PrivateHit" prov={"backend":"native","confidence":"medium","resolution":"member-access"}
+goto module/Lookup.swift:9:18 "PrivateHit" -> ok module/Lookup.swift:5:7-5:17 class "PrivateHit" prov={"backend":"native","confidence":"high","resolution":"exact"}
 goto module/Lookup.swift:9:7 "PublicHit" -> ok module/Lookup.swift:9:7-9:16 class "PublicHit" prov={"backend":"native","confidence":"high","resolution":"exact"}
 goto module/Overloads.swift:10:13 "fromSuper" -> ok module/Overloads.swift:10:13-10:22 variable "fromSuper" prov={"backend":"native","confidence":"high","resolution":"exact"}
 goto module/Overloads.swift:10:31 "fetch" -> ok module/Overloads.swift:2:10-2:15 function "fetch" via={"exportedName":"fetch"} prov={"backend":"native","confidence":"medium","resolution":"member-access"}
@@ -217,7 +220,7 @@ goto module/Overloads.swift:2:18 "value" -> ok module/Overloads.swift:2:18-2:23 
 goto module/Overloads.swift:2:25 "String" -> not_found "No matching local or imported definition"
 goto module/Overloads.swift:2:36 "String" -> not_found "No matching local or imported definition"
 goto module/Overloads.swift:2:45 "value" -> ok module/Overloads.swift:2:18-2:23 variable "value" prov={"backend":"native","confidence":"high","resolution":"exact"}
-goto module/Overloads.swift:5:20 "MethodBase" -> ok module/Overloads.swift:1:7-1:17 class "MethodBase" prov={"backend":"native","confidence":"medium","resolution":"member-access"}
+goto module/Overloads.swift:5:20 "MethodBase" -> ok module/Overloads.swift:1:7-1:17 class "MethodBase" prov={"backend":"native","confidence":"high","resolution":"exact"}
 goto module/Overloads.swift:5:7 "MethodChild" -> ok module/Overloads.swift:5:7-5:18 class "MethodChild" prov={"backend":"native","confidence":"high","resolution":"exact"}
 goto module/Overloads.swift:6:19 "fetch" -> ok module/Overloads.swift:6:19-6:24 function "fetch" prov={"backend":"native","confidence":"high","resolution":"exact"}
 goto module/Overloads.swift:6:25 "_" -> not_found "No matching local or imported definition"
@@ -230,7 +233,7 @@ goto module/Overloads.swift:8:22 "String" -> not_found "No matching local or imp
 goto module/Overloads.swift:9:13 "fromSelf" -> ok module/Overloads.swift:9:13-9:21 variable "fromSelf" prov={"backend":"native","confidence":"high","resolution":"exact"}
 goto module/Overloads.swift:9:24 "self" -> not_found "Swift self has no explicit binding"
 goto module/Overloads.swift:9:29 "fetch" -> ok module/Overloads.swift:6:19-6:24 function "fetch" via={"exportedName":"fetch"} prov={"backend":"native","confidence":"medium","resolution":"member-access"}
-goto module/ProtocolAndTypes.swift:10:18 "Relay" -> ok module/ProtocolAndTypes.swift:2:10-2:15 type "Relay" prov={"backend":"native","confidence":"medium","resolution":"member-access"}
+goto module/ProtocolAndTypes.swift:10:18 "Relay" -> ok module/ProtocolAndTypes.swift:2:10-2:15 type "Relay" prov={"backend":"native","confidence":"high","resolution":"exact"}
 goto module/ProtocolAndTypes.swift:10:8 "Labelled" -> ok module/ProtocolAndTypes.swift:10:8-10:16 class "Labelled" prov={"backend":"native","confidence":"high","resolution":"exact"}
 goto module/ProtocolAndTypes.swift:12:20 "String" -> not_found "No matching local or imported definition"
 goto module/ProtocolAndTypes.swift:12:9 "relayName" -> ok module/ProtocolAndTypes.swift:12:9-12:18 variable "relayName" prov={"backend":"native","confidence":"high","resolution":"exact"}
@@ -369,7 +372,7 @@ goto module/Usage.swift:8:26 "Type" -> not_found "Unresolved qualified type"
 goto module/Usage.swift:8:33 "Labelled" -> ok module/ProtocolAndTypes.swift:10:8-10:16 class "Labelled" via={"exportedName":"Labelled"} prov={"backend":"native","confidence":"high","resolution":"exact"}
 goto module/Usage.swift:8:42 "self" -> not_found "No matching Swift member definition"
 goto module/Usage.swift:8:5 "typedThird" -> ok module/Usage.swift:8:5-8:15 variable "typedThird" prov={"backend":"native","confidence":"high","resolution":"exact"}
-goto protocol-property-witness-rename/Main.swift:1:13 "HasRepo" -> ok protocol-property-witness-rename/Proto.swift:4:10-4:17 type "HasRepo" prov={"backend":"native","confidence":"medium","resolution":"member-access"}
+goto protocol-property-witness-rename/Main.swift:1:13 "HasRepo" -> ok protocol-property-witness-rename/Proto.swift:4:10-4:17 type "HasRepo" via={"exportedName":"HasRepo"} prov={"backend":"native","confidence":"high","resolution":"exact"}
 goto protocol-property-witness-rename/Main.swift:1:7 "Main" -> ok protocol-property-witness-rename/Main.swift:1:7-1:11 class "Main" prov={"backend":"native","confidence":"high","resolution":"exact"}
 goto protocol-property-witness-rename/Main.swift:2:13 "Repo" -> ok protocol-property-witness-rename/Proto.swift:1:7-1:11 class "Repo" via={"exportedName":"Repo"} prov={"backend":"native","confidence":"high","resolution":"exact"}
 goto protocol-property-witness-rename/Main.swift:2:20 "Repo" -> ok protocol-property-witness-rename/Proto.swift:1:7-1:11 class "Repo" via={"exportedName":"Repo"} prov={"backend":"native","confidence":"high","resolution":"exact"}
@@ -382,7 +385,7 @@ goto protocol-property-witness-rename/Main.swift:4:34 "Int" -> not_found "No mat
 goto protocol-property-witness-rename/Main.swift:4:6 "use" -> ok protocol-property-witness-rename/Main.swift:4:6-4:9 function "use" prov={"backend":"native","confidence":"high","resolution":"exact"}
 goto protocol-property-witness-rename/Main.swift:5:10 "h" -> ok protocol-property-witness-rename/Main.swift:4:10-4:11 variable "h" prov={"backend":"native","confidence":"high","resolution":"exact"}
 goto protocol-property-witness-rename/Main.swift:5:12 "repo" -> ok protocol-property-witness-rename/Proto.swift:5:7-5:11 variable "repo" via={"exportedName":"repo"} prov={"backend":"native","confidence":"medium","resolution":"member-access"}
-goto protocol-property-witness-rename/Main.swift:5:17 "save" -> not_found "No matching receiver member definition"
+goto protocol-property-witness-rename/Main.swift:5:17 "save" -> ok protocol-property-witness-rename/Proto.swift:2:8-2:12 function "save" via={"exportedName":"save"} prov={"backend":"native","confidence":"medium","resolution":"member-access"}
 goto protocol-property-witness-rename/Main.swift:5:26 "m" -> ok protocol-property-witness-rename/Main.swift:4:22-4:23 variable "m" prov={"backend":"native","confidence":"high","resolution":"exact"}
 goto protocol-property-witness-rename/Main.swift:5:28 "repo" -> not_found "No matching receiver member definition"
 goto protocol-property-witness-rename/Main.swift:5:33 "save" -> not_found "No matching receiver member definition"
@@ -458,13 +461,13 @@ goto receiver-guards/inherited-property-nested-type-scope/Case32Base.swift:5:7 "
 goto receiver-guards/inherited-property-nested-type-scope/Case32Main.swift:1:7 "Repo32" -> ok receiver-guards/inherited-property-nested-type-scope/Case32Main.swift:1:7-1:13 class "Repo32" prov={"backend":"native","confidence":"high","resolution":"exact"}
 goto receiver-guards/inherited-property-nested-type-scope/Case32Main.swift:2:18 "Int" -> not_found "No matching local or imported definition"
 goto receiver-guards/inherited-property-nested-type-scope/Case32Main.swift:2:8 "save" -> ok receiver-guards/inherited-property-nested-type-scope/Case32Main.swift:2:8-2:12 function "save" prov={"backend":"native","confidence":"high","resolution":"exact"}
-goto receiver-guards/inherited-property-nested-type-scope/Case32Main.swift:4:15 "Base32" -> ok receiver-guards/inherited-property-nested-type-scope/Case32Base.swift:1:7-1:13 class "Base32" prov={"backend":"native","confidence":"medium","resolution":"member-access"}
+goto receiver-guards/inherited-property-nested-type-scope/Case32Main.swift:4:15 "Base32" -> ok receiver-guards/inherited-property-nested-type-scope/Case32Base.swift:1:7-1:13 class "Base32" via={"exportedName":"Base32"} prov={"backend":"native","confidence":"high","resolution":"exact"}
 goto receiver-guards/inherited-property-nested-type-scope/Case32Main.swift:4:7 "Main32" -> ok receiver-guards/inherited-property-nested-type-scope/Case32Main.swift:4:7-4:13 class "Main32" prov={"backend":"native","confidence":"high","resolution":"exact"}
 goto receiver-guards/inherited-property-nested-type-scope/Case32Main.swift:5:17 "Int" -> not_found "No matching local or imported definition"
 goto receiver-guards/inherited-property-nested-type-scope/Case32Main.swift:5:8 "run" -> ok receiver-guards/inherited-property-nested-type-scope/Case32Main.swift:5:8-5:11 function "run" prov={"backend":"native","confidence":"high","resolution":"exact"}
 goto receiver-guards/inherited-property-nested-type-scope/Case32Main.swift:6:12 "self" -> not_found "Swift self has no explicit binding"
 goto receiver-guards/inherited-property-nested-type-scope/Case32Main.swift:6:17 "repo" -> ok receiver-guards/inherited-property-nested-type-scope/Case32Base.swift:5:7-5:11 variable "repo" via={"exportedName":"repo"} prov={"backend":"native","confidence":"medium","resolution":"member-access"}
-goto receiver-guards/inherited-property-nested-type-scope/Case32Main.swift:6:22 "save" -> not_found "No matching receiver member definition"
+goto receiver-guards/inherited-property-nested-type-scope/Case32Main.swift:6:22 "save" -> ok receiver-guards/inherited-property-nested-type-scope/Case32Base.swift:3:10-3:14 function "save" via={"exportedName":"save"} prov={"backend":"native","confidence":"medium","resolution":"member-access"}
 goto receiver-guards/nested-class-shadows-top-level/Case34A.swift:1:7 "Repo34" -> ok receiver-guards/nested-class-shadows-top-level/Case34A.swift:1:7-1:13 class "Repo34" prov={"backend":"native","confidence":"high","resolution":"exact"}
 goto receiver-guards/nested-class-shadows-top-level/Case34A.swift:2:18 "Int" -> not_found "No matching local or imported definition"
 goto receiver-guards/nested-class-shadows-top-level/Case34A.swift:2:8 "save" -> ok receiver-guards/nested-class-shadows-top-level/Case34A.swift:2:8-2:12 function "save" prov={"backend":"native","confidence":"high","resolution":"exact"}
@@ -473,7 +476,7 @@ goto receiver-guards/nested-class-shadows-top-level/Case34Main.swift:1:13 "Repo3
 goto receiver-guards/nested-class-shadows-top-level/Case34Main.swift:1:24 "Int" -> not_found "No matching local or imported definition"
 goto receiver-guards/nested-class-shadows-top-level/Case34Main.swift:1:6 "run" -> ok receiver-guards/nested-class-shadows-top-level/Case34Main.swift:1:6-1:9 function "run" prov={"backend":"native","confidence":"high","resolution":"exact"}
 goto receiver-guards/nested-class-shadows-top-level/Case34Main.swift:2:10 "p" -> ok receiver-guards/nested-class-shadows-top-level/Case34Main.swift:1:10-1:11 variable "p" prov={"backend":"native","confidence":"high","resolution":"exact"}
-goto receiver-guards/nested-class-shadows-top-level/Case34Main.swift:2:12 "save" -> ok receiver-guards/nested-class-shadows-top-level/Case34Main.swift:6:10-6:14 function "save" via={"exportedName":"save"} prov={"backend":"native","confidence":"medium","resolution":"member-access"}
+goto receiver-guards/nested-class-shadows-top-level/Case34Main.swift:2:12 "save" -> ok receiver-guards/nested-class-shadows-top-level/Case34A.swift:2:8-2:12 function "save" via={"exportedName":"save"} prov={"backend":"native","confidence":"medium","resolution":"member-access"}
 goto receiver-guards/nested-class-shadows-top-level/Case34Main.swift:4:7 "Other34" -> ok receiver-guards/nested-class-shadows-top-level/Case34Main.swift:4:7-4:14 class "Other34" prov={"backend":"native","confidence":"high","resolution":"exact"}
 goto receiver-guards/nested-class-shadows-top-level/Case34Main.swift:5:9 "Repo34" -> ok receiver-guards/nested-class-shadows-top-level/Case34Main.swift:5:9-5:15 class "Repo34" prov={"backend":"native","confidence":"high","resolution":"exact"}
 goto receiver-guards/nested-class-shadows-top-level/Case34Main.swift:6:10 "save" -> ok receiver-guards/nested-class-shadows-top-level/Case34Main.swift:6:10-6:14 function "save" prov={"backend":"native","confidence":"high","resolution":"exact"}
@@ -492,12 +495,339 @@ goto static-argument/Members.swift:3:40 "ONE_MB" -> ok static-argument/Members.s
 goto static-argument/Members.swift:4:22 "ONE_MB" -> ok static-argument/Members.swift:4:22-4:28 variable "ONE_MB" prov={"backend":"native","confidence":"high","resolution":"exact"}
 goto static-argument/Members.swift:6:22 "ONE_MB" -> ok static-argument/Members.swift:6:22-6:28 variable "ONE_MB" prov={"backend":"native","confidence":"high","resolution":"exact"}
 goto static-argument/Members.swift:6:7 "B" -> ok static-argument/Members.swift:6:7-6:8 class "B" prov={"backend":"native","confidence":"high","resolution":"exact"}
+goto written-type-guards/Extensions.swift:10:8 "constrained" -> ok written-type-guards/Extensions.swift:10:8-10:19 function "constrained" prov={"backend":"native","confidence":"high","resolution":"exact"}
+goto written-type-guards/Extensions.swift:12:11 "UIView" -> not_found "No matching local or imported definition"
+goto written-type-guards/Extensions.swift:13:8 "frameworkOnly" -> ok written-type-guards/Extensions.swift:13:8-13:21 function "frameworkOnly" prov={"backend":"native","confidence":"high","resolution":"exact"}
+goto written-type-guards/Extensions.swift:15:11 "UILabel" -> not_found "No matching local or imported definition"
+goto written-type-guards/Extensions.swift:16:8 "inheritedOnly" -> ok written-type-guards/Extensions.swift:16:8-16:21 function "inheritedOnly" prov={"backend":"native","confidence":"high","resolution":"exact"}
+goto written-type-guards/Extensions.swift:17:8 "unusedOnly" -> ok written-type-guards/Extensions.swift:17:8-17:18 function "unusedOnly" prov={"backend":"native","confidence":"high","resolution":"exact"}
+goto written-type-guards/Extensions.swift:19:11 "WrittenHost" -> ok written-type-guards/Use.swift:11:7-11:18 class "WrittenHost" via={"exportedName":"WrittenHost"} prov={"backend":"native","confidence":"high","resolution":"exact"}
+goto written-type-guards/Extensions.swift:1:8 "UIKit" -> not_found "No matching local or imported definition"
+goto written-type-guards/Extensions.swift:20:10 "ExtensionRepo" -> ok written-type-guards/Extensions.swift:20:10-20:23 class "ExtensionRepo" prov={"backend":"native","confidence":"high","resolution":"exact"}
+goto written-type-guards/Extensions.swift:21:10 "save" -> ok written-type-guards/Extensions.swift:21:10-21:14 function "save" prov={"backend":"native","confidence":"high","resolution":"exact"}
+goto written-type-guards/Extensions.swift:3:11 "WrittenRepo" -> ok written-type-guards/Owners.swift:1:7-1:18 class "WrittenRepo" via={"exportedName":"WrittenRepo"} prov={"backend":"native","confidence":"high","resolution":"exact"}
+goto written-type-guards/Extensions.swift:4:8 "extensionOnly" -> ok written-type-guards/Extensions.swift:4:8-4:21 function "extensionOnly" prov={"backend":"native","confidence":"high","resolution":"exact"}
+goto written-type-guards/Extensions.swift:6:11 "Box" -> ok written-type-guards/Owners.swift:39:8-39:11 class "Box" via={"exportedName":"Box"} prov={"backend":"native","confidence":"high","resolution":"exact"}
+goto written-type-guards/Extensions.swift:6:21 "T" -> not_found "No matching local or imported definition"
+goto written-type-guards/Extensions.swift:6:26 "WrittenRepo" -> ok written-type-guards/Owners.swift:1:7-1:18 class "WrittenRepo" via={"exportedName":"WrittenRepo"} prov={"backend":"native","confidence":"high","resolution":"exact"}
+goto written-type-guards/Extensions.swift:7:8 "constrained" -> ok written-type-guards/Extensions.swift:7:8-7:19 function "constrained" prov={"backend":"native","confidence":"high","resolution":"exact"}
+goto written-type-guards/Extensions.swift:9:11 "Box" -> ok written-type-guards/Owners.swift:39:8-39:11 class "Box" via={"exportedName":"Box"} prov={"backend":"native","confidence":"high","resolution":"exact"}
+goto written-type-guards/Extensions.swift:9:21 "T" -> not_found "No matching local or imported definition"
+goto written-type-guards/Extensions.swift:9:26 "OtherRepo" -> ok written-type-guards/Owners.swift:6:7-6:16 class "OtherRepo" via={"exportedName":"OtherRepo"} prov={"backend":"native","confidence":"high","resolution":"exact"}
+goto written-type-guards/Owners.swift:10:8 "fileOnly" -> ok written-type-guards/Owners.swift:10:8-10:16 function "fileOnly" prov={"backend":"native","confidence":"high","resolution":"exact"}
+goto written-type-guards/Owners.swift:11:8 "concreteOnly" -> ok written-type-guards/Owners.swift:11:8-11:20 function "concreteOnly" prov={"backend":"native","confidence":"high","resolution":"exact"}
+goto written-type-guards/Owners.swift:13:21 "WrittenRepo" -> ok written-type-guards/Owners.swift:1:7-1:18 class "WrittenRepo" prov={"backend":"native","confidence":"high","resolution":"exact"}
+goto written-type-guards/Owners.swift:13:7 "OverrideRepo" -> ok written-type-guards/Owners.swift:13:7-13:19 class "OverrideRepo" prov={"backend":"native","confidence":"high","resolution":"exact"}
+goto written-type-guards/Owners.swift:14:17 "save" -> ok written-type-guards/Owners.swift:14:17-14:21 function "save" prov={"backend":"native","confidence":"high","resolution":"exact"}
+goto written-type-guards/Owners.swift:16:7 "WrittenBase" -> ok written-type-guards/Owners.swift:16:7-16:18 class "WrittenBase" prov={"backend":"native","confidence":"high","resolution":"exact"}
+goto written-type-guards/Owners.swift:17:9 "NestedRepo" -> ok written-type-guards/Owners.swift:17:9-17:19 class "NestedRepo" prov={"backend":"native","confidence":"high","resolution":"exact"}
+goto written-type-guards/Owners.swift:18:10 "save" -> ok written-type-guards/Owners.swift:18:10-18:14 function "save" prov={"backend":"native","confidence":"high","resolution":"exact"}
+goto written-type-guards/Owners.swift:1:7 "WrittenRepo" -> ok written-type-guards/Owners.swift:1:7-1:18 class "WrittenRepo" prov={"backend":"native","confidence":"high","resolution":"exact"}
+goto written-type-guards/Owners.swift:20:13 "NestedRepo" -> ok written-type-guards/Owners.swift:17:9-17:19 class "NestedRepo" prov={"backend":"native","confidence":"high","resolution":"exact"}
+goto written-type-guards/Owners.swift:20:26 "NestedRepo" -> ok written-type-guards/Owners.swift:17:9-17:19 class "NestedRepo" prov={"backend":"native","confidence":"high","resolution":"exact"}
+goto written-type-guards/Owners.swift:20:7 "item" -> ok written-type-guards/Owners.swift:20:7-20:11 variable "item" prov={"backend":"native","confidence":"high","resolution":"exact"}
+goto written-type-guards/Owners.swift:21:9 "Region" -> ok written-type-guards/Owners.swift:21:9-21:15 class "Region" prov={"backend":"native","confidence":"high","resolution":"exact"}
+goto written-type-guards/Owners.swift:22:11 "Repo" -> ok written-type-guards/Owners.swift:22:11-22:15 class "Repo" prov={"backend":"native","confidence":"high","resolution":"exact"}
+goto written-type-guards/Owners.swift:22:23 "locate" -> ok written-type-guards/Owners.swift:22:23-22:29 function "locate" prov={"backend":"native","confidence":"high","resolution":"exact"}
+goto written-type-guards/Owners.swift:24:17 "WrittenRepo" -> ok written-type-guards/Owners.swift:1:7-1:18 class "WrittenRepo" prov={"backend":"native","confidence":"high","resolution":"exact"}
+goto written-type-guards/Owners.swift:24:31 "WrittenRepo" -> ok written-type-guards/Owners.swift:1:7-1:18 class "WrittenRepo" prov={"backend":"native","confidence":"high","resolution":"exact"}
+goto written-type-guards/Owners.swift:24:7 "replaced" -> ok written-type-guards/Owners.swift:24:7-24:15 variable "replaced" prov={"backend":"native","confidence":"high","resolution":"exact"}
+goto written-type-guards/Owners.swift:26:7 "NestedRepo" -> ok written-type-guards/Owners.swift:26:7-26:17 class "NestedRepo" prov={"backend":"native","confidence":"high","resolution":"exact"}
+goto written-type-guards/Owners.swift:27:8 "save" -> ok written-type-guards/Owners.swift:27:8-27:12 function "save" prov={"backend":"native","confidence":"high","resolution":"exact"}
+goto written-type-guards/Owners.swift:29:7 "Region" -> ok written-type-guards/Owners.swift:29:7-29:13 class "Region" prov={"backend":"native","confidence":"high","resolution":"exact"}
+goto written-type-guards/Owners.swift:2:8 "save" -> ok written-type-guards/Owners.swift:2:8-2:12 function "save" prov={"backend":"native","confidence":"high","resolution":"exact"}
+goto written-type-guards/Owners.swift:30:21 "locate" -> ok written-type-guards/Owners.swift:30:21-30:27 function "locate" prov={"backend":"native","confidence":"high","resolution":"exact"}
+goto written-type-guards/Owners.swift:30:9 "Repo" -> ok written-type-guards/Owners.swift:30:9-30:13 class "Repo" prov={"backend":"native","confidence":"high","resolution":"exact"}
+goto written-type-guards/Owners.swift:32:7 "Wrapping" -> ok written-type-guards/Owners.swift:32:7-32:15 class "Wrapping" prov={"backend":"native","confidence":"high","resolution":"exact"}
+goto written-type-guards/Owners.swift:33:17 "Hidden" -> ok written-type-guards/Owners.swift:33:17-33:23 class "Hidden" prov={"backend":"native","confidence":"high","resolution":"exact"}
+goto written-type-guards/Owners.swift:33:31 "locate" -> ok written-type-guards/Owners.swift:33:31-33:37 function "locate" prov={"backend":"native","confidence":"high","resolution":"exact"}
+goto written-type-guards/Owners.swift:34:21 "FileOnly" -> ok written-type-guards/Owners.swift:34:21-34:29 class "FileOnly" prov={"backend":"native","confidence":"high","resolution":"exact"}
+goto written-type-guards/Owners.swift:34:37 "locate" -> ok written-type-guards/Owners.swift:34:37-34:43 function "locate" prov={"backend":"native","confidence":"high","resolution":"exact"}
+goto written-type-guards/Owners.swift:36:8 "Middle" -> ok written-type-guards/Owners.swift:36:8-36:14 class "Middle" prov={"backend":"native","confidence":"high","resolution":"exact"}
+goto written-type-guards/Owners.swift:37:13 "WrittenRepo" -> ok written-type-guards/Owners.swift:1:7-1:18 class "WrittenRepo" prov={"backend":"native","confidence":"high","resolution":"exact"}
+goto written-type-guards/Owners.swift:37:7 "repo" -> ok written-type-guards/Owners.swift:37:7-37:11 variable "repo" prov={"backend":"native","confidence":"high","resolution":"exact"}
+goto written-type-guards/Owners.swift:39:12 "T" -> not_found "No matching local or imported definition"
+goto written-type-guards/Owners.swift:39:8 "Box" -> ok written-type-guards/Owners.swift:39:8-39:11 class "Box" prov={"backend":"native","confidence":"high","resolution":"exact"}
+goto written-type-guards/Owners.swift:3:16 "hidden" -> ok written-type-guards/Owners.swift:3:16-3:22 function "hidden" prov={"backend":"native","confidence":"high","resolution":"exact"}
+goto written-type-guards/Owners.swift:40:8 "save" -> ok written-type-guards/Owners.swift:40:8-40:12 function "save" prov={"backend":"native","confidence":"high","resolution":"exact"}
+goto written-type-guards/Owners.swift:42:10 "Saving" -> ok written-type-guards/Owners.swift:42:10-42:16 type "Saving" prov={"backend":"native","confidence":"high","resolution":"exact"}
+goto written-type-guards/Owners.swift:43:8 "save" -> ok written-type-guards/Owners.swift:43:8-43:12 function "save" prov={"backend":"native","confidence":"high","resolution":"exact"}
+goto written-type-guards/Owners.swift:45:18 "Saving" -> ok written-type-guards/Owners.swift:42:10-42:16 type "Saving" prov={"backend":"native","confidence":"high","resolution":"exact"}
+goto written-type-guards/Owners.swift:45:8 "Concrete" -> ok written-type-guards/Owners.swift:45:8-45:16 class "Concrete" prov={"backend":"native","confidence":"high","resolution":"exact"}
+goto written-type-guards/Owners.swift:46:8 "save" -> ok written-type-guards/Owners.swift:46:8-46:12 function "save" prov={"backend":"native","confidence":"high","resolution":"exact"}
+goto written-type-guards/Owners.swift:47:8 "concreteOnly" -> ok written-type-guards/Owners.swift:47:8-47:20 function "concreteOnly" prov={"backend":"native","confidence":"high","resolution":"exact"}
+goto written-type-guards/Owners.swift:49:11 "WrittenAlias" -> ok written-type-guards/Owners.swift:49:11-49:23 type "WrittenAlias" prov={"backend":"native","confidence":"high","resolution":"exact"}
+goto written-type-guards/Owners.swift:49:26 "WrittenRepo" -> ok written-type-guards/Owners.swift:1:7-1:18 class "WrittenRepo" prov={"backend":"native","confidence":"high","resolution":"exact"}
+goto written-type-guards/Owners.swift:4:20 "fileOnly" -> ok written-type-guards/Owners.swift:4:20-4:28 function "fileOnly" prov={"backend":"native","confidence":"high","resolution":"exact"}
+goto written-type-guards/Owners.swift:50:11 "SpecializedAlias" -> ok written-type-guards/Owners.swift:50:11-50:27 type "SpecializedAlias" prov={"backend":"native","confidence":"high","resolution":"exact"}
+goto written-type-guards/Owners.swift:50:30 "Box" -> ok written-type-guards/Owners.swift:39:8-39:11 class "Box" prov={"backend":"native","confidence":"high","resolution":"exact"}
+goto written-type-guards/Owners.swift:50:34 "WrittenRepo" -> ok written-type-guards/Owners.swift:1:7-1:18 class "WrittenRepo" prov={"backend":"native","confidence":"high","resolution":"exact"}
+goto written-type-guards/Owners.swift:6:7 "OtherRepo" -> ok written-type-guards/Owners.swift:6:7-6:16 class "OtherRepo" prov={"backend":"native","confidence":"high","resolution":"exact"}
+goto written-type-guards/Owners.swift:7:8 "save" -> ok written-type-guards/Owners.swift:7:8-7:12 function "save" prov={"backend":"native","confidence":"high","resolution":"exact"}
+goto written-type-guards/Owners.swift:8:8 "extensionOnly" -> ok written-type-guards/Owners.swift:8:8-8:21 function "extensionOnly" prov={"backend":"native","confidence":"high","resolution":"exact"}
+goto written-type-guards/Owners.swift:9:8 "hidden" -> ok written-type-guards/Owners.swift:9:8-9:14 function "hidden" prov={"backend":"native","confidence":"high","resolution":"exact"}
+goto written-type-guards/Use.swift:102:20 "WrittenRepo" -> ok written-type-guards/Owners.swift:1:7-1:18 class "WrittenRepo" via={"exportedName":"WrittenRepo"} prov={"backend":"native","confidence":"high","resolution":"exact"}
+goto written-type-guards/Use.swift:102:34 "WrittenRepo" -> ok written-type-guards/Owners.swift:1:7-1:18 class "WrittenRepo" via={"exportedName":"WrittenRepo"} prov={"backend":"native","confidence":"high","resolution":"exact"}
+goto written-type-guards/Use.swift:102:6 "makeRepo" -> ok written-type-guards/Use.swift:102:6-102:14 function "makeRepo" prov={"backend":"native","confidence":"high","resolution":"exact"}
+goto written-type-guards/Use.swift:103:101 "Int" -> not_found "No matching local or imported definition"
+goto written-type-guards/Use.swift:103:106 "WrittenRepo" -> ok written-type-guards/Owners.swift:1:7-1:18 class "WrittenRepo" via={"exportedName":"WrittenRepo"} prov={"backend":"native","confidence":"high","resolution":"exact"}
+goto written-type-guards/Use.swift:103:120 "_" -> not_found "No matching local or imported definition"
+goto written-type-guards/Use.swift:103:122 "make" -> ok written-type-guards/Use.swift:103:122-103:126 variable "make" prov={"backend":"native","confidence":"high","resolution":"exact"}
+goto written-type-guards/Use.swift:103:134 "WrittenRepo" -> ok written-type-guards/Owners.swift:1:7-1:18 class "WrittenRepo" via={"exportedName":"WrittenRepo"} prov={"backend":"native","confidence":"high","resolution":"exact"}
+goto written-type-guards/Use.swift:103:17 "T" -> not_found "No matching local or imported definition"
+goto written-type-guards/Use.swift:103:20 "_" -> not_found "No matching local or imported definition"
+goto written-type-guards/Use.swift:103:22 "value" -> ok written-type-guards/Use.swift:103:22-103:27 variable "value" prov={"backend":"native","confidence":"high","resolution":"exact"}
+goto written-type-guards/Use.swift:103:29 "T" -> not_found "No indexed definition for this Swift type parameter"
+goto written-type-guards/Use.swift:103:32 "_" -> not_found "No matching local or imported definition"
+goto written-type-guards/Use.swift:103:34 "tuple" -> ok written-type-guards/Use.swift:103:34-103:39 variable "tuple" prov={"backend":"native","confidence":"high","resolution":"exact"}
+goto written-type-guards/Use.swift:103:42 "WrittenRepo" -> ok written-type-guards/Owners.swift:1:7-1:18 class "WrittenRepo" via={"exportedName":"WrittenRepo"} prov={"backend":"native","confidence":"high","resolution":"exact"}
+goto written-type-guards/Use.swift:103:55 "WrittenRepo" -> ok written-type-guards/Owners.swift:1:7-1:18 class "WrittenRepo" via={"exportedName":"WrittenRepo"} prov={"backend":"native","confidence":"high","resolution":"exact"}
+goto written-type-guards/Use.swift:103:6 "containers" -> ok written-type-guards/Use.swift:103:6-103:16 function "containers" prov={"backend":"native","confidence":"high","resolution":"exact"}
+goto written-type-guards/Use.swift:103:69 "_" -> not_found "No matching local or imported definition"
+goto written-type-guards/Use.swift:103:71 "rows" -> ok written-type-guards/Use.swift:103:71-103:75 variable "rows" prov={"backend":"native","confidence":"high","resolution":"exact"}
+goto written-type-guards/Use.swift:103:78 "WrittenRepo" -> ok written-type-guards/Owners.swift:1:7-1:18 class "WrittenRepo" via={"exportedName":"WrittenRepo"} prov={"backend":"native","confidence":"high","resolution":"exact"}
+goto written-type-guards/Use.swift:103:92 "_" -> not_found "No matching local or imported definition"
+goto written-type-guards/Use.swift:103:94 "dict" -> ok written-type-guards/Use.swift:103:94-103:98 variable "dict" prov={"backend":"native","confidence":"high","resolution":"exact"}
+goto written-type-guards/Use.swift:104:3 "value" -> ok written-type-guards/Use.swift:103:22-103:27 variable "value" prov={"backend":"native","confidence":"high","resolution":"exact"}
+goto written-type-guards/Use.swift:104:9 "save" -> not_found "No matching receiver member definition"
+goto written-type-guards/Use.swift:105:11 "save" -> not_found "No matching receiver member definition"
+goto written-type-guards/Use.swift:105:3 "tuple" -> ok written-type-guards/Use.swift:103:34-103:39 variable "tuple" prov={"backend":"native","confidence":"high","resolution":"exact"}
+goto written-type-guards/Use.swift:106:11 "save" -> not_found "No matching receiver member definition"
+goto written-type-guards/Use.swift:106:3 "rows" -> ok written-type-guards/Use.swift:103:71-103:75 variable "rows" prov={"backend":"native","confidence":"high","resolution":"exact"}
+goto written-type-guards/Use.swift:107:12 "save" -> not_found "No matching receiver member definition"
+goto written-type-guards/Use.swift:107:3 "dict" -> ok written-type-guards/Use.swift:103:94-103:98 variable "dict" prov={"backend":"native","confidence":"high","resolution":"exact"}
+goto written-type-guards/Use.swift:108:10 "save" -> not_found "No matching receiver member definition"
+goto written-type-guards/Use.swift:108:3 "make" -> ok written-type-guards/Use.swift:103:122-103:126 variable "make" prov={"backend":"native","confidence":"high","resolution":"exact"}
+goto written-type-guards/Use.swift:110:14 "WrittenRepo" -> ok written-type-guards/Owners.swift:1:7-1:18 class "WrittenRepo" via={"exportedName":"WrittenRepo"} prov={"backend":"native","confidence":"high","resolution":"exact"}
+goto written-type-guards/Use.swift:110:27 "_" -> not_found "No matching local or imported definition"
+goto written-type-guards/Use.swift:110:29 "value" -> ok written-type-guards/Use.swift:110:29-110:34 variable "value" prov={"backend":"native","confidence":"high","resolution":"exact"}
+goto written-type-guards/Use.swift:110:36 "WrittenRepo" -> not_found "No indexed definition for this Swift type parameter"
+goto written-type-guards/Use.swift:110:6 "generic" -> ok written-type-guards/Use.swift:110:6-110:13 function "generic" prov={"backend":"native","confidence":"high","resolution":"exact"}
+goto written-type-guards/Use.swift:111:13 "WrittenRepo" -> not_found "No indexed definition for this Swift type parameter"
+goto written-type-guards/Use.swift:111:27 "value" -> ok written-type-guards/Use.swift:110:29-110:34 variable "value" prov={"backend":"native","confidence":"high","resolution":"exact"}
+goto written-type-guards/Use.swift:111:7 "copy" -> ok written-type-guards/Use.swift:111:7-111:11 variable "copy" prov={"backend":"native","confidence":"high","resolution":"exact"}
+goto written-type-guards/Use.swift:112:3 "copy" -> ok written-type-guards/Use.swift:111:7-111:11 variable "copy" prov={"backend":"native","confidence":"high","resolution":"exact"}
+goto written-type-guards/Use.swift:112:8 "save" -> not_found "No matching receiver member definition"
+goto written-type-guards/Use.swift:11:20 "WrittenBase" -> ok written-type-guards/Owners.swift:16:7-16:18 class "WrittenBase" via={"exportedName":"WrittenBase"} prov={"backend":"native","confidence":"high","resolution":"exact"}
+goto written-type-guards/Use.swift:11:7 "WrittenHost" -> ok written-type-guards/Use.swift:11:7-11:18 class "WrittenHost" prov={"backend":"native","confidence":"high","resolution":"exact"}
+goto written-type-guards/Use.swift:12:26 "NestedRepo" -> ok written-type-guards/Owners.swift:17:9-17:19 class "NestedRepo" prov={"backend":"native","confidence":"medium","resolution":"member-access"}
+goto written-type-guards/Use.swift:12:39 "NestedRepo" -> ok written-type-guards/Owners.swift:17:9-17:19 class "NestedRepo" prov={"backend":"native","confidence":"medium","resolution":"member-access"}
+goto written-type-guards/Use.swift:12:7 "itemFromBaseScope" -> ok written-type-guards/Use.swift:12:7-12:24 variable "itemFromBaseScope" prov={"backend":"native","confidence":"high","resolution":"exact"}
+goto written-type-guards/Use.swift:13:15 "Middle" -> ok written-type-guards/Owners.swift:36:8-36:14 class "Middle" via={"exportedName":"Middle"} prov={"backend":"native","confidence":"high","resolution":"exact"}
+goto written-type-guards/Use.swift:13:24 "Middle" -> ok written-type-guards/Owners.swift:36:8-36:14 class "Middle" via={"exportedName":"Middle"} prov={"backend":"native","confidence":"high","resolution":"exact"}
+goto written-type-guards/Use.swift:13:31 "repo" -> not_found "A selector or argument label does not name a lexical value"
+goto written-type-guards/Use.swift:13:37 "WrittenRepo" -> ok written-type-guards/Owners.swift:1:7-1:18 class "WrittenRepo" via={"exportedName":"WrittenRepo"} prov={"backend":"native","confidence":"high","resolution":"exact"}
+goto written-type-guards/Use.swift:13:7 "middle" -> ok written-type-guards/Use.swift:13:7-13:13 variable "middle" prov={"backend":"native","confidence":"high","resolution":"exact"}
+goto written-type-guards/Use.swift:14:13 "WrittenRepo" -> ok written-type-guards/Owners.swift:1:7-1:18 class "WrittenRepo" via={"exportedName":"WrittenRepo"} prov={"backend":"native","confidence":"high","resolution":"exact"}
+goto written-type-guards/Use.swift:14:27 "WrittenRepo" -> ok written-type-guards/Owners.swift:1:7-1:18 class "WrittenRepo" via={"exportedName":"WrittenRepo"} prov={"backend":"native","confidence":"high","resolution":"exact"}
+goto written-type-guards/Use.swift:14:7 "repo" -> ok written-type-guards/Use.swift:14:7-14:11 variable "repo" prov={"backend":"native","confidence":"high","resolution":"exact"}
+goto written-type-guards/Use.swift:15:16 "replaced" -> ok written-type-guards/Use.swift:15:16-15:24 variable "replaced" prov={"backend":"native","confidence":"high","resolution":"exact"}
+goto written-type-guards/Use.swift:15:26 "WrittenRepo" -> ok written-type-guards/Owners.swift:1:7-1:18 class "WrittenRepo" via={"exportedName":"WrittenRepo"} prov={"backend":"native","confidence":"high","resolution":"exact"}
+goto written-type-guards/Use.swift:15:40 "OverrideRepo" -> ok written-type-guards/Owners.swift:13:7-13:19 class "OverrideRepo" via={"exportedName":"OverrideRepo"} prov={"backend":"native","confidence":"high","resolution":"exact"}
+goto written-type-guards/Use.swift:16:12 "weakRepo" -> ok written-type-guards/Use.swift:16:12-16:20 variable "weakRepo" prov={"backend":"native","confidence":"high","resolution":"exact"}
+goto written-type-guards/Use.swift:16:22 "WrittenRepo" -> ok written-type-guards/Owners.swift:1:7-1:18 class "WrittenRepo" via={"exportedName":"WrittenRepo"} prov={"backend":"native","confidence":"high","resolution":"exact"}
+goto written-type-guards/Use.swift:17:19 "WrittenRepo" -> ok written-type-guards/Owners.swift:1:7-1:18 class "WrittenRepo" via={"exportedName":"WrittenRepo"} prov={"backend":"native","confidence":"high","resolution":"exact"}
+goto written-type-guards/Use.swift:17:7 "forcedRepo" -> ok written-type-guards/Use.swift:17:7-17:17 variable "forcedRepo" prov={"backend":"native","confidence":"high","resolution":"exact"}
+goto written-type-guards/Use.swift:18:12 "lazyRepo" -> ok written-type-guards/Use.swift:18:12-18:20 variable "lazyRepo" prov={"backend":"native","confidence":"high","resolution":"exact"}
+goto written-type-guards/Use.swift:18:22 "WrittenRepo" -> ok written-type-guards/Owners.swift:1:7-1:18 class "WrittenRepo" via={"exportedName":"WrittenRepo"} prov={"backend":"native","confidence":"high","resolution":"exact"}
+goto written-type-guards/Use.swift:18:36 "WrittenRepo" -> ok written-type-guards/Owners.swift:1:7-1:18 class "WrittenRepo" via={"exportedName":"WrittenRepo"} prov={"backend":"native","confidence":"high","resolution":"exact"}
+goto written-type-guards/Use.swift:19:14 "shared" -> ok written-type-guards/Use.swift:19:14-19:20 variable "shared" prov={"backend":"native","confidence":"high","resolution":"exact"}
+goto written-type-guards/Use.swift:19:22 "WrittenRepo" -> ok written-type-guards/Owners.swift:1:7-1:18 class "WrittenRepo" via={"exportedName":"WrittenRepo"} prov={"backend":"native","confidence":"high","resolution":"exact"}
+goto written-type-guards/Use.swift:19:36 "WrittenRepo" -> ok written-type-guards/Owners.swift:1:7-1:18 class "WrittenRepo" via={"exportedName":"WrittenRepo"} prov={"backend":"native","confidence":"high","resolution":"exact"}
+goto written-type-guards/Use.swift:1:8 "UIKit" -> not_found "No matching local or imported definition"
+goto written-type-guards/Use.swift:20:13 "sharedClass" -> ok written-type-guards/Use.swift:20:13-20:24 variable "sharedClass" prov={"backend":"native","confidence":"high","resolution":"exact"}
+goto written-type-guards/Use.swift:20:26 "WrittenRepo" -> ok written-type-guards/Owners.swift:1:7-1:18 class "WrittenRepo" via={"exportedName":"WrittenRepo"} prov={"backend":"native","confidence":"high","resolution":"exact"}
+goto written-type-guards/Use.swift:20:40 "WrittenRepo" -> ok written-type-guards/Owners.swift:1:7-1:18 class "WrittenRepo" via={"exportedName":"WrittenRepo"} prov={"backend":"native","confidence":"high","resolution":"exact"}
+goto written-type-guards/Use.swift:21:18 "makeRepo" -> ok written-type-guards/Use.swift:102:6-102:14 function "makeRepo" prov={"backend":"native","confidence":"high","resolution":"exact"}
+goto written-type-guards/Use.swift:21:7 "inferred" -> ok written-type-guards/Use.swift:21:7-21:15 variable "inferred" prov={"backend":"native","confidence":"high","resolution":"exact"}
+goto written-type-guards/Use.swift:22:14 "WrittenAlias" -> ok written-type-guards/Owners.swift:49:11-49:23 type "WrittenAlias" via={"exportedName":"WrittenAlias"} prov={"backend":"native","confidence":"high","resolution":"exact"}
+goto written-type-guards/Use.swift:22:29 "WrittenRepo" -> ok written-type-guards/Owners.swift:1:7-1:18 class "WrittenRepo" via={"exportedName":"WrittenRepo"} prov={"backend":"native","confidence":"high","resolution":"exact"}
+goto written-type-guards/Use.swift:22:7 "alias" -> ok written-type-guards/Use.swift:22:7-22:12 variable "alias" prov={"backend":"native","confidence":"high","resolution":"exact"}
+goto written-type-guards/Use.swift:23:25 "SpecializedAlias" -> ok written-type-guards/Owners.swift:50:11-50:27 type "SpecializedAlias" via={"exportedName":"SpecializedAlias"} prov={"backend":"native","confidence":"high","resolution":"exact"}
+goto written-type-guards/Use.swift:23:44 "Box" -> ok written-type-guards/Owners.swift:39:8-39:11 class "Box" via={"exportedName":"Box"} prov={"backend":"native","confidence":"high","resolution":"exact"}
+goto written-type-guards/Use.swift:23:48 "WrittenRepo" -> ok written-type-guards/Owners.swift:1:7-1:18 class "WrittenRepo" via={"exportedName":"WrittenRepo"} prov={"backend":"native","confidence":"high","resolution":"exact"}
+goto written-type-guards/Use.swift:23:7 "specializedAlias" -> ok written-type-guards/Use.swift:23:7-23:23 variable "specializedAlias" prov={"backend":"native","confidence":"high","resolution":"exact"}
+goto written-type-guards/Use.swift:24:14 "Box" -> ok written-type-guards/Owners.swift:39:8-39:11 class "Box" via={"exportedName":"Box"} prov={"backend":"native","confidence":"high","resolution":"exact"}
+goto written-type-guards/Use.swift:24:18 "WrittenRepo" -> ok written-type-guards/Owners.swift:1:7-1:18 class "WrittenRepo" via={"exportedName":"WrittenRepo"} prov={"backend":"native","confidence":"high","resolution":"exact"}
+goto written-type-guards/Use.swift:24:33 "Box" -> ok written-type-guards/Owners.swift:39:8-39:11 class "Box" via={"exportedName":"Box"} prov={"backend":"native","confidence":"high","resolution":"exact"}
+goto written-type-guards/Use.swift:24:37 "WrittenRepo" -> ok written-type-guards/Owners.swift:1:7-1:18 class "WrittenRepo" via={"exportedName":"WrittenRepo"} prov={"backend":"native","confidence":"high","resolution":"exact"}
+goto written-type-guards/Use.swift:24:7 "boxed" -> ok written-type-guards/Use.swift:24:7-24:12 variable "boxed" prov={"backend":"native","confidence":"high","resolution":"exact"}
+goto written-type-guards/Use.swift:25:19 "Saving" -> ok written-type-guards/Owners.swift:42:10-42:16 type "Saving" via={"exportedName":"Saving"} prov={"backend":"native","confidence":"high","resolution":"exact"}
+goto written-type-guards/Use.swift:25:28 "Concrete" -> ok written-type-guards/Owners.swift:45:8-45:16 class "Concrete" via={"exportedName":"Concrete"} prov={"backend":"native","confidence":"high","resolution":"exact"}
+goto written-type-guards/Use.swift:25:7 "erased" -> ok written-type-guards/Use.swift:25:7-25:13 variable "erased" prov={"backend":"native","confidence":"high","resolution":"exact"}
+goto written-type-guards/Use.swift:26:24 "Saving" -> ok written-type-guards/Owners.swift:42:10-42:16 type "Saving" via={"exportedName":"Saving"} prov={"backend":"native","confidence":"high","resolution":"exact"}
+goto written-type-guards/Use.swift:26:33 "Concrete" -> ok written-type-guards/Owners.swift:45:8-45:16 class "Concrete" via={"exportedName":"Concrete"} prov={"backend":"native","confidence":"high","resolution":"exact"}
+goto written-type-guards/Use.swift:26:7 "hiddenType" -> ok written-type-guards/Use.swift:26:7-26:17 variable "hiddenType" prov={"backend":"native","confidence":"high","resolution":"exact"}
+goto written-type-guards/Use.swift:27:21 "Saving" -> ok written-type-guards/Owners.swift:42:10-42:16 type "Saving" via={"exportedName":"Saving"} prov={"backend":"native","confidence":"high","resolution":"exact"}
+goto written-type-guards/Use.swift:27:30 "Concrete" -> ok written-type-guards/Owners.swift:45:8-45:16 class "Concrete" via={"exportedName":"Concrete"} prov={"backend":"native","confidence":"high","resolution":"exact"}
+goto written-type-guards/Use.swift:27:7 "protocolRepo" -> ok written-type-guards/Use.swift:27:7-27:19 variable "protocolRepo" prov={"backend":"native","confidence":"high","resolution":"exact"}
+goto written-type-guards/Use.swift:28:15 "Region" -> ok written-type-guards/Owners.swift:21:9-21:15 class "Region" prov={"backend":"native","confidence":"medium","resolution":"member-access"}
+goto written-type-guards/Use.swift:28:22 "Repo" -> ok written-type-guards/Owners.swift:22:11-22:15 class "Repo" prov={"backend":"native","confidence":"medium","resolution":"member-access"}
+goto written-type-guards/Use.swift:28:30 "init" -> not_found "Swift enum case type is unproven"
+goto written-type-guards/Use.swift:28:7 "region" -> ok written-type-guards/Use.swift:28:7-28:13 variable "region" prov={"backend":"native","confidence":"high","resolution":"exact"}
+goto written-type-guards/Use.swift:29:19 "OverrideRepo" -> ok written-type-guards/Owners.swift:13:7-13:19 class "OverrideRepo" via={"exportedName":"OverrideRepo"} prov={"backend":"native","confidence":"high","resolution":"exact"}
+goto written-type-guards/Use.swift:29:34 "OverrideRepo" -> ok written-type-guards/Owners.swift:13:7-13:19 class "OverrideRepo" via={"exportedName":"OverrideRepo"} prov={"backend":"native","confidence":"high","resolution":"exact"}
+goto written-type-guards/Use.swift:29:7 "overridden" -> ok written-type-guards/Use.swift:29:7-29:17 variable "overridden" prov={"backend":"native","confidence":"high","resolution":"exact"}
+goto written-type-guards/Use.swift:30:17 "_" -> not_found "No matching local or imported definition"
+goto written-type-guards/Use.swift:30:19 "optional" -> ok written-type-guards/Use.swift:30:19-30:27 variable "optional" prov={"backend":"native","confidence":"high","resolution":"exact"}
+goto written-type-guards/Use.swift:30:29 "WrittenRepo" -> ok written-type-guards/Owners.swift:1:7-1:18 class "WrittenRepo" via={"exportedName":"WrittenRepo"} prov={"backend":"native","confidence":"high","resolution":"exact"}
+goto written-type-guards/Use.swift:30:43 "_" -> not_found "No matching local or imported definition"
+goto written-type-guards/Use.swift:30:45 "view" -> ok written-type-guards/Use.swift:30:45-30:49 variable "view" prov={"backend":"native","confidence":"high","resolution":"exact"}
+goto written-type-guards/Use.swift:30:51 "UIView" -> not_found "No matching Swift member definition"
+goto written-type-guards/Use.swift:30:59 "_" -> not_found "No matching local or imported definition"
+goto written-type-guards/Use.swift:30:61 "rows" -> ok written-type-guards/Use.swift:30:61-30:65 variable "rows" prov={"backend":"native","confidence":"high","resolution":"exact"}
+goto written-type-guards/Use.swift:30:68 "WrittenRepo" -> ok written-type-guards/Owners.swift:1:7-1:18 class "WrittenRepo" via={"exportedName":"WrittenRepo"} prov={"backend":"native","confidence":"high","resolution":"exact"}
+goto written-type-guards/Use.swift:30:8 "exercise" -> ok written-type-guards/Use.swift:30:8-30:16 function "exercise" prov={"backend":"native","confidence":"high","resolution":"exact"}
+goto written-type-guards/Use.swift:31:10 "middle" -> ok written-type-guards/Use.swift:13:7-13:13 variable "middle" via={"exportedName":"middle"} prov={"backend":"native","confidence":"medium","resolution":"member-access"}
+goto written-type-guards/Use.swift:31:17 "repo" -> ok written-type-guards/Owners.swift:37:7-37:11 variable "repo" via={"exportedName":"repo"} prov={"backend":"native","confidence":"medium","resolution":"member-access"}
+goto written-type-guards/Use.swift:31:22 "save" -> ok written-type-guards/Owners.swift:2:8-2:12 function "save" via={"exportedName":"save"} prov={"backend":"native","confidence":"medium","resolution":"member-access"}
+goto written-type-guards/Use.swift:31:5 "self" -> not_found "Swift self has no explicit binding"
+goto written-type-guards/Use.swift:32:10 "save" -> ok written-type-guards/Owners.swift:2:8-2:12 function "save" via={"exportedName":"save"} prov={"backend":"native","confidence":"medium","resolution":"member-access"}
+goto written-type-guards/Use.swift:32:5 "repo" -> ok written-type-guards/Use.swift:14:7-14:11 variable "repo" prov={"backend":"native","confidence":"high","resolution":"exact"}
+goto written-type-guards/Use.swift:33:10 "item" -> ok written-type-guards/Owners.swift:20:7-20:11 variable "item" via={"exportedName":"item"} prov={"backend":"native","confidence":"medium","resolution":"member-access"}
+goto written-type-guards/Use.swift:33:15 "save" -> ok written-type-guards/Owners.swift:18:10-18:14 function "save" via={"exportedName":"save"} prov={"backend":"native","confidence":"medium","resolution":"member-access"}
+goto written-type-guards/Use.swift:33:5 "self" -> not_found "Swift self has no explicit binding"
+goto written-type-guards/Use.swift:34:23 "save" -> ok written-type-guards/Owners.swift:18:10-18:14 function "save" via={"exportedName":"save"} prov={"backend":"native","confidence":"medium","resolution":"member-access"}
+goto written-type-guards/Use.swift:34:5 "itemFromBaseScope" -> ok written-type-guards/Use.swift:12:7-12:24 variable "itemFromBaseScope" prov={"backend":"native","confidence":"high","resolution":"exact"}
+goto written-type-guards/Use.swift:35:14 "replaced" -> ok written-type-guards/Use.swift:15:16-15:24 variable "replaced" via={"exportedName":"replaced"} prov={"backend":"native","confidence":"medium","resolution":"member-access"}
+goto written-type-guards/Use.swift:35:5 "_" -> not_found "No matching local or imported definition"
+goto written-type-guards/Use.swift:35:9 "self" -> not_found "Swift self has no explicit binding"
+goto written-type-guards/Use.swift:36:12 "locate" -> ok written-type-guards/Owners.swift:22:23-22:29 function "locate" via={"exportedName":"locate"} prov={"backend":"native","confidence":"medium","resolution":"member-access"}
+goto written-type-guards/Use.swift:36:5 "region" -> ok written-type-guards/Use.swift:28:7-28:13 variable "region" prov={"backend":"native","confidence":"high","resolution":"exact"}
+goto written-type-guards/Use.swift:37:10 "overridden" -> ok written-type-guards/Use.swift:29:7-29:17 variable "overridden" via={"exportedName":"overridden"} prov={"backend":"native","confidence":"medium","resolution":"member-access"}
+goto written-type-guards/Use.swift:37:21 "save" -> ok written-type-guards/Owners.swift:14:17-14:21 function "save" via={"exportedName":"save"} prov={"backend":"native","confidence":"medium","resolution":"member-access"}
+goto written-type-guards/Use.swift:37:5 "self" -> not_found "Swift self has no explicit binding"
+goto written-type-guards/Use.swift:38:15 "save" -> ok written-type-guards/Owners.swift:2:8-2:12 function "save" via={"exportedName":"save"} prov={"backend":"native","confidence":"medium","resolution":"member-access"}
+goto written-type-guards/Use.swift:38:5 "weakRepo" -> ok written-type-guards/Use.swift:16:12-16:20 variable "weakRepo" prov={"backend":"native","confidence":"high","resolution":"exact"}
+goto written-type-guards/Use.swift:39:10 "weakRepo" -> ok written-type-guards/Use.swift:16:12-16:20 variable "weakRepo" via={"exportedName":"weakRepo"} prov={"backend":"native","confidence":"medium","resolution":"member-access"}
+goto written-type-guards/Use.swift:39:20 "save" -> ok written-type-guards/Owners.swift:2:8-2:12 function "save" via={"exportedName":"save"} prov={"backend":"native","confidence":"medium","resolution":"member-access"}
+goto written-type-guards/Use.swift:39:5 "self" -> not_found "Swift self has no explicit binding"
+goto written-type-guards/Use.swift:3:7 "Unrelated" -> ok written-type-guards/Use.swift:3:7-3:16 class "Unrelated" prov={"backend":"native","confidence":"high","resolution":"exact"}
+goto written-type-guards/Use.swift:40:10 "weakRepo" -> ok written-type-guards/Use.swift:16:12-16:20 variable "weakRepo" via={"exportedName":"weakRepo"} prov={"backend":"native","confidence":"medium","resolution":"member-access"}
+goto written-type-guards/Use.swift:40:20 "save" -> ok written-type-guards/Owners.swift:2:8-2:12 function "save" via={"exportedName":"save"} prov={"backend":"native","confidence":"medium","resolution":"member-access"}
+goto written-type-guards/Use.swift:40:5 "self" -> not_found "Swift self has no explicit binding"
+goto written-type-guards/Use.swift:41:10 "forcedRepo" -> ok written-type-guards/Use.swift:17:7-17:17 variable "forcedRepo" via={"exportedName":"forcedRepo"} prov={"backend":"native","confidence":"medium","resolution":"member-access"}
+goto written-type-guards/Use.swift:41:21 "save" -> ok written-type-guards/Owners.swift:2:8-2:12 function "save" via={"exportedName":"save"} prov={"backend":"native","confidence":"medium","resolution":"member-access"}
+goto written-type-guards/Use.swift:41:5 "self" -> not_found "Swift self has no explicit binding"
+goto written-type-guards/Use.swift:42:10 "lazyRepo" -> ok written-type-guards/Use.swift:18:12-18:20 variable "lazyRepo" via={"exportedName":"lazyRepo"} prov={"backend":"native","confidence":"medium","resolution":"member-access"}
+goto written-type-guards/Use.swift:42:19 "save" -> ok written-type-guards/Owners.swift:2:8-2:12 function "save" via={"exportedName":"save"} prov={"backend":"native","confidence":"medium","resolution":"member-access"}
+goto written-type-guards/Use.swift:42:5 "self" -> not_found "Swift self has no explicit binding"
+goto written-type-guards/Use.swift:43:15 "save" -> ok written-type-guards/Owners.swift:2:8-2:12 function "save" via={"exportedName":"save"} prov={"backend":"native","confidence":"medium","resolution":"member-access"}
+goto written-type-guards/Use.swift:43:5 "optional" -> ok written-type-guards/Use.swift:30:19-30:27 variable "optional" prov={"backend":"native","confidence":"high","resolution":"exact"}
+goto written-type-guards/Use.swift:44:10 "repo" -> ok written-type-guards/Use.swift:14:7-14:11 variable "repo" via={"exportedName":"repo"} prov={"backend":"native","confidence":"medium","resolution":"member-access"}
+goto written-type-guards/Use.swift:44:15 "extensionOnly" -> ok written-type-guards/Extensions.swift:4:8-4:21 function "extensionOnly" via={"exportedName":"extensionOnly"} prov={"backend":"native","confidence":"medium","resolution":"member-access"}
+goto written-type-guards/Use.swift:44:5 "self" -> not_found "Swift self has no explicit binding"
+goto written-type-guards/Use.swift:45:10 "repo" -> ok written-type-guards/Use.swift:14:7-14:11 variable "repo" via={"exportedName":"repo"} prov={"backend":"native","confidence":"medium","resolution":"member-access"}
+goto written-type-guards/Use.swift:45:15 "hidden" -> not_found "No matching Swift member definition"
+goto written-type-guards/Use.swift:45:5 "self" -> not_found "Swift self has no explicit binding"
+goto written-type-guards/Use.swift:46:10 "repo" -> ok written-type-guards/Use.swift:14:7-14:11 variable "repo" via={"exportedName":"repo"} prov={"backend":"native","confidence":"medium","resolution":"member-access"}
+goto written-type-guards/Use.swift:46:15 "fileOnly" -> not_found "No matching Swift member definition"
+goto written-type-guards/Use.swift:46:5 "self" -> not_found "Swift self has no explicit binding"
+goto written-type-guards/Use.swift:47:10 "shared" -> ok written-type-guards/Use.swift:19:14-19:20 variable "shared" via={"exportedName":"shared"} prov={"backend":"native","confidence":"medium","resolution":"member-access"}
+goto written-type-guards/Use.swift:47:17 "save" -> ok written-type-guards/Owners.swift:2:8-2:12 function "save" via={"exportedName":"save"} prov={"backend":"native","confidence":"medium","resolution":"member-access"}
+goto written-type-guards/Use.swift:47:5 "Self" -> not_found "No matching local or imported definition"
+goto written-type-guards/Use.swift:48:17 "sharedClass" -> ok written-type-guards/Use.swift:20:13-20:24 variable "sharedClass" via={"exportedName":"sharedClass"} prov={"backend":"native","confidence":"medium","resolution":"member-access"}
+goto written-type-guards/Use.swift:48:29 "save" -> ok written-type-guards/Owners.swift:2:8-2:12 function "save" via={"exportedName":"save"} prov={"backend":"native","confidence":"medium","resolution":"member-access"}
+goto written-type-guards/Use.swift:48:5 "WrittenHost" -> ok written-type-guards/Use.swift:11:7-11:18 class "WrittenHost" prov={"backend":"native","confidence":"high","resolution":"exact"}
+goto written-type-guards/Use.swift:49:10 "shared" -> not_found "No matching Swift member definition"
+goto written-type-guards/Use.swift:49:17 "save" -> not_found "No matching receiver member definition"
+goto written-type-guards/Use.swift:49:5 "self" -> not_found "Swift self has no explicit binding"
+goto written-type-guards/Use.swift:4:9 "WrittenRepo" -> ok written-type-guards/Use.swift:4:9-4:20 class "WrittenRepo" prov={"backend":"native","confidence":"high","resolution":"exact"}
+goto written-type-guards/Use.swift:50:14 "save" -> not_found "No matching receiver member definition"
+goto written-type-guards/Use.swift:50:5 "inferred" -> ok written-type-guards/Use.swift:21:7-21:15 variable "inferred" prov={"backend":"native","confidence":"high","resolution":"exact"}
+goto written-type-guards/Use.swift:51:11 "save" -> ok written-type-guards/Owners.swift:2:8-2:12 function "save" via={"exportedName":"save"} prov={"backend":"native","confidence":"medium","resolution":"member-access"}
+goto written-type-guards/Use.swift:51:5 "alias" -> ok written-type-guards/Use.swift:22:7-22:12 variable "alias" prov={"backend":"native","confidence":"high","resolution":"exact"}
+goto written-type-guards/Use.swift:52:22 "save" -> not_found "No matching receiver member definition"
+goto written-type-guards/Use.swift:52:5 "specializedAlias" -> ok written-type-guards/Use.swift:23:7-23:23 variable "specializedAlias" prov={"backend":"native","confidence":"high","resolution":"exact"}
+goto written-type-guards/Use.swift:53:11 "save" -> ok written-type-guards/Owners.swift:40:8-40:12 function "save" via={"exportedName":"save"} prov={"backend":"native","confidence":"medium","resolution":"member-access"}
+goto written-type-guards/Use.swift:53:5 "boxed" -> ok written-type-guards/Use.swift:24:7-24:12 variable "boxed" prov={"backend":"native","confidence":"high","resolution":"exact"}
+goto written-type-guards/Use.swift:54:11 "constrained" -> not_found "No matching Swift member definition"
+goto written-type-guards/Use.swift:54:5 "boxed" -> ok written-type-guards/Use.swift:24:7-24:12 variable "boxed" prov={"backend":"native","confidence":"high","resolution":"exact"}
+goto written-type-guards/Use.swift:55:10 "erased" -> ok written-type-guards/Use.swift:25:7-25:13 variable "erased" via={"exportedName":"erased"} prov={"backend":"native","confidence":"medium","resolution":"member-access"}
+goto written-type-guards/Use.swift:55:17 "save" -> ok written-type-guards/Owners.swift:43:8-43:12 function "save" via={"exportedName":"save"} prov={"backend":"native","confidence":"medium","resolution":"member-access"}
+goto written-type-guards/Use.swift:55:5 "self" -> not_found "Swift self has no explicit binding"
+goto written-type-guards/Use.swift:56:16 "save" -> ok written-type-guards/Owners.swift:43:8-43:12 function "save" via={"exportedName":"save"} prov={"backend":"native","confidence":"medium","resolution":"member-access"}
+goto written-type-guards/Use.swift:56:5 "hiddenType" -> ok written-type-guards/Use.swift:26:7-26:17 variable "hiddenType" prov={"backend":"native","confidence":"high","resolution":"exact"}
+goto written-type-guards/Use.swift:57:18 "save" -> ok written-type-guards/Owners.swift:43:8-43:12 function "save" via={"exportedName":"save"} prov={"backend":"native","confidence":"medium","resolution":"member-access"}
+goto written-type-guards/Use.swift:57:5 "protocolRepo" -> ok written-type-guards/Use.swift:27:7-27:19 variable "protocolRepo" prov={"backend":"native","confidence":"high","resolution":"exact"}
+goto written-type-guards/Use.swift:58:12 "concreteOnly" -> not_found "No matching Swift member definition"
+goto written-type-guards/Use.swift:58:5 "erased" -> ok written-type-guards/Use.swift:25:7-25:13 variable "erased" prov={"backend":"native","confidence":"high","resolution":"exact"}
+goto written-type-guards/Use.swift:59:10 "frameworkOnly" -> ok written-type-guards/Extensions.swift:13:8-13:21 function "frameworkOnly" via={"exportedName":"frameworkOnly"} prov={"backend":"native","confidence":"medium","resolution":"member-access"}
+goto written-type-guards/Use.swift:59:5 "view" -> ok written-type-guards/Use.swift:30:45-30:49 variable "view" prov={"backend":"native","confidence":"high","resolution":"exact"}
+goto written-type-guards/Use.swift:5:10 "save" -> ok written-type-guards/Use.swift:5:10-5:14 function "save" prov={"backend":"native","confidence":"high","resolution":"exact"}
+goto written-type-guards/Use.swift:60:12 "WrittenRepo" -> ok written-type-guards/Owners.swift:1:7-1:18 class "WrittenRepo" via={"exportedName":"WrittenRepo"} prov={"backend":"native","confidence":"high","resolution":"exact"}
+goto written-type-guards/Use.swift:60:27 "rows" -> ok written-type-guards/Use.swift:30:61-30:65 variable "rows" prov={"backend":"native","confidence":"high","resolution":"exact"}
+goto written-type-guards/Use.swift:60:9 "q" -> ok written-type-guards/Use.swift:60:9-60:10 variable "q" prov={"backend":"native","confidence":"high","resolution":"exact"}
+goto written-type-guards/Use.swift:61:7 "q" -> ok written-type-guards/Use.swift:60:9-60:10 variable "q" prov={"backend":"native","confidence":"high","resolution":"exact"}
+goto written-type-guards/Use.swift:61:9 "save" -> ok written-type-guards/Owners.swift:2:8-2:12 function "save" via={"exportedName":"save"} prov={"backend":"native","confidence":"medium","resolution":"member-access"}
+goto written-type-guards/Use.swift:63:17 "rows" -> ok written-type-guards/Use.swift:30:61-30:65 variable "rows" prov={"backend":"native","confidence":"high","resolution":"exact"}
+goto written-type-guards/Use.swift:63:9 "repo" -> ok written-type-guards/Use.swift:63:9-63:13 variable "repo" prov={"backend":"native","confidence":"high","resolution":"exact"}
+goto written-type-guards/Use.swift:64:12 "save" -> not_found "No matching receiver member definition"
+goto written-type-guards/Use.swift:64:7 "repo" -> ok written-type-guards/Use.swift:63:9-63:13 variable "repo" prov={"backend":"native","confidence":"high","resolution":"exact"}
+goto written-type-guards/Use.swift:66:17 "ExtensionRepo" -> ok written-type-guards/Extensions.swift:20:10-20:23 class "ExtensionRepo" prov={"backend":"native","confidence":"medium","resolution":"member-access"}
+goto written-type-guards/Use.swift:66:9 "known" -> ok written-type-guards/Use.swift:66:9-66:14 variable "known" prov={"backend":"native","confidence":"high","resolution":"exact"}
+goto written-type-guards/Use.swift:67:11 "save" -> ok written-type-guards/Extensions.swift:21:10-21:14 function "save" via={"exportedName":"save"} prov={"backend":"native","confidence":"medium","resolution":"member-access"}
+goto written-type-guards/Use.swift:67:5 "known" -> ok written-type-guards/Use.swift:66:9-66:14 variable "known" prov={"backend":"native","confidence":"high","resolution":"exact"}
+goto written-type-guards/Use.swift:68:10 "save" -> ok written-type-guards/Owners.swift:2:8-2:12 function "save" via={"exportedName":"save"} prov={"backend":"native","confidence":"medium","resolution":"member-access"}
+goto written-type-guards/Use.swift:68:5 "repo" -> ok written-type-guards/Use.swift:14:7-14:11 variable "repo" prov={"backend":"native","confidence":"high","resolution":"exact"}
+goto written-type-guards/Use.swift:69:10 "hiddenOwner" -> ok written-type-guards/Use.swift:69:10-69:21 function "hiddenOwner" prov={"backend":"native","confidence":"high","resolution":"exact"}
+goto written-type-guards/Use.swift:69:22 "_" -> not_found "No matching local or imported definition"
+goto written-type-guards/Use.swift:69:24 "p" -> ok written-type-guards/Use.swift:69:24-69:25 variable "p" prov={"backend":"native","confidence":"high","resolution":"exact"}
+goto written-type-guards/Use.swift:69:27 "Wrapping" -> ok written-type-guards/Owners.swift:32:7-32:15 class "Wrapping" via={"exportedName":"Wrapping"} prov={"backend":"native","confidence":"high","resolution":"exact"}
+goto written-type-guards/Use.swift:69:36 "Hidden" -> not_found "Unresolved qualified type"
+goto written-type-guards/Use.swift:69:44 "_" -> not_found "No matching local or imported definition"
+goto written-type-guards/Use.swift:69:46 "f" -> ok written-type-guards/Use.swift:69:46-69:47 variable "f" prov={"backend":"native","confidence":"high","resolution":"exact"}
+goto written-type-guards/Use.swift:69:49 "Wrapping" -> ok written-type-guards/Owners.swift:32:7-32:15 class "Wrapping" via={"exportedName":"Wrapping"} prov={"backend":"native","confidence":"high","resolution":"exact"}
+goto written-type-guards/Use.swift:69:58 "FileOnly" -> not_found "Unresolved qualified type"
+goto written-type-guards/Use.swift:70:7 "p" -> ok written-type-guards/Use.swift:69:24-69:25 variable "p" prov={"backend":"native","confidence":"high","resolution":"exact"}
+goto written-type-guards/Use.swift:70:9 "locate" -> not_found "No matching receiver member definition"
+goto written-type-guards/Use.swift:71:7 "f" -> ok written-type-guards/Use.swift:69:46-69:47 variable "f" prov={"backend":"native","confidence":"high","resolution":"exact"}
+goto written-type-guards/Use.swift:71:9 "locate" -> not_found "No matching receiver member definition"
+goto written-type-guards/Use.swift:74:16 "repo" -> ok written-type-guards/Use.swift:74:16-74:20 variable "repo" prov={"backend":"native","confidence":"high","resolution":"exact"}
+goto written-type-guards/Use.swift:74:22 "OtherRepo" -> ok written-type-guards/Owners.swift:6:7-6:16 class "OtherRepo" via={"exportedName":"OtherRepo"} prov={"backend":"native","confidence":"high","resolution":"exact"}
+goto written-type-guards/Use.swift:74:33 "opt" -> ok written-type-guards/Use.swift:74:33-74:36 variable "opt" prov={"backend":"native","confidence":"high","resolution":"exact"}
+goto written-type-guards/Use.swift:74:38 "OtherRepo" -> ok written-type-guards/Owners.swift:6:7-6:16 class "OtherRepo" via={"exportedName":"OtherRepo"} prov={"backend":"native","confidence":"high","resolution":"exact"}
+goto written-type-guards/Use.swift:74:8 "shadows" -> ok written-type-guards/Use.swift:74:8-74:15 function "shadows" prov={"backend":"native","confidence":"high","resolution":"exact"}
+goto written-type-guards/Use.swift:75:10 "save" -> ok written-type-guards/Owners.swift:7:8-7:12 function "save" via={"exportedName":"save"} prov={"backend":"native","confidence":"medium","resolution":"member-access"}
+goto written-type-guards/Use.swift:75:5 "repo" -> ok written-type-guards/Use.swift:74:16-74:20 variable "repo" prov={"backend":"native","confidence":"high","resolution":"exact"}
+goto written-type-guards/Use.swift:77:11 "repo" -> ok written-type-guards/Use.swift:77:11-77:15 variable "repo" prov={"backend":"native","confidence":"high","resolution":"exact"}
+goto written-type-guards/Use.swift:77:18 "makeRepo" -> ok written-type-guards/Use.swift:102:6-102:14 function "makeRepo" prov={"backend":"native","confidence":"high","resolution":"exact"}
+goto written-type-guards/Use.swift:78:12 "save" -> not_found "No matching receiver member definition"
+goto written-type-guards/Use.swift:78:7 "repo" -> ok written-type-guards/Use.swift:77:11-77:15 variable "repo" prov={"backend":"native","confidence":"high","resolution":"exact"}
+goto written-type-guards/Use.swift:7:9 "UIView" -> ok written-type-guards/Use.swift:7:9-7:15 class "UIView" prov={"backend":"native","confidence":"high","resolution":"exact"}
+goto written-type-guards/Use.swift:81:12 "repo" -> ok written-type-guards/Use.swift:81:12-81:16 variable "repo" prov={"backend":"native","confidence":"high","resolution":"exact"}
+goto written-type-guards/Use.swift:81:24 "makeRepo" -> ok written-type-guards/Use.swift:102:6-102:14 function "makeRepo" prov={"backend":"native","confidence":"high","resolution":"exact"}
+goto written-type-guards/Use.swift:82:12 "save" -> not_found "No matching receiver member definition"
+goto written-type-guards/Use.swift:82:7 "repo" -> ok written-type-guards/Use.swift:81:12-81:16 variable "repo" prov={"backend":"native","confidence":"high","resolution":"exact"}
+goto written-type-guards/Use.swift:84:12 "repo" -> ok written-type-guards/Use.swift:84:12-84:16 variable "repo" prov={"backend":"native","confidence":"high","resolution":"exact"}
+goto written-type-guards/Use.swift:84:18 "OverrideRepo" -> ok written-type-guards/Owners.swift:13:7-13:19 class "OverrideRepo" via={"exportedName":"OverrideRepo"} prov={"backend":"native","confidence":"high","resolution":"exact"}
+goto written-type-guards/Use.swift:84:5 "_" -> not_found "No matching local or imported definition"
+goto written-type-guards/Use.swift:85:12 "save" -> ok written-type-guards/Owners.swift:14:17-14:21 function "save" via={"exportedName":"save"} prov={"backend":"native","confidence":"medium","resolution":"member-access"}
+goto written-type-guards/Use.swift:85:7 "repo" -> ok written-type-guards/Use.swift:84:12-84:16 variable "repo" prov={"backend":"native","confidence":"high","resolution":"exact"}
+goto written-type-guards/Use.swift:87:12 "repo" -> ok written-type-guards/Use.swift:74:16-74:20 variable "repo" prov={"backend":"native","confidence":"high","resolution":"exact"}
+goto written-type-guards/Use.swift:87:5 "_" -> not_found "No matching local or imported definition"
+goto written-type-guards/Use.swift:88:12 "save" -> ok written-type-guards/Owners.swift:7:8-7:12 function "save" via={"exportedName":"save"} prov={"backend":"native","confidence":"medium","resolution":"member-access"}
+goto written-type-guards/Use.swift:88:7 "repo" -> ok written-type-guards/Use.swift:87:12-87:16 variable "repo" prov={"backend":"native","confidence":"high","resolution":"exact"}
+goto written-type-guards/Use.swift:8:10 "frameworkOnly" -> ok written-type-guards/Use.swift:8:10-8:23 function "frameworkOnly" prov={"backend":"native","confidence":"high","resolution":"exact"}
+goto written-type-guards/Use.swift:90:12 "repo" -> ok written-type-guards/Use.swift:90:12-90:16 variable "repo" prov={"backend":"native","confidence":"high","resolution":"exact"}
+goto written-type-guards/Use.swift:90:19 "opt" -> ok written-type-guards/Use.swift:74:33-74:36 variable "opt" prov={"backend":"native","confidence":"high","resolution":"exact"}
+goto written-type-guards/Use.swift:91:12 "save" -> ok written-type-guards/Owners.swift:7:8-7:12 function "save" via={"exportedName":"save"} prov={"backend":"native","confidence":"medium","resolution":"member-access"}
+goto written-type-guards/Use.swift:91:7 "repo" -> ok written-type-guards/Use.swift:90:12-90:16 variable "repo" prov={"backend":"native","confidence":"high","resolution":"exact"}
+goto written-type-guards/Use.swift:93:15 "repo" -> ok written-type-guards/Use.swift:93:15-93:19 variable "repo" prov={"backend":"native","confidence":"high","resolution":"exact"}
+goto written-type-guards/Use.swift:93:22 "opt" -> ok written-type-guards/Use.swift:74:33-74:36 variable "opt" prov={"backend":"native","confidence":"high","resolution":"exact"}
+goto written-type-guards/Use.swift:94:10 "save" -> ok written-type-guards/Owners.swift:7:8-7:12 function "save" via={"exportedName":"save"} prov={"backend":"native","confidence":"medium","resolution":"member-access"}
+goto written-type-guards/Use.swift:94:5 "repo" -> ok written-type-guards/Use.swift:93:15-93:19 variable "repo" prov={"backend":"native","confidence":"high","resolution":"exact"}
+goto written-type-guards/Use.swift:97:23 "UILabel" -> not_found "No matching local or imported definition"
+goto written-type-guards/Use.swift:97:7 "FrameworkChild" -> ok written-type-guards/Use.swift:97:7-97:21 class "FrameworkChild" prov={"backend":"native","confidence":"high","resolution":"exact"}
+goto written-type-guards/Use.swift:98:8 "inherit" -> ok written-type-guards/Use.swift:98:8-98:15 function "inherit" prov={"backend":"native","confidence":"high","resolution":"exact"}
+goto written-type-guards/Use.swift:99:5 "inheritedOnly" -> not_found "No matching local or imported definition"
 project tests/edge-corpus/swift/closure-parameter-shadow files=1 goto=49 declarations=19 referenceTargets=19
 project tests/edge-corpus/swift/cross-file-receivers files=3 goto=88 declarations=31 referenceTargets=31
 project tests/edge-corpus/swift/module files=4 goto=210 declarations=75 referenceTargets=75
 project tests/edge-corpus/swift/protocol-property-witness-rename files=2 goto=23 declarations=9 referenceTargets=9
 project tests/edge-corpus/swift/receiver-guards files=10 goto=86 declarations=43 referenceTargets=43
 project tests/edge-corpus/swift/static-argument files=1 goto=14 declarations=7 referenceTargets=7
+project tests/edge-corpus/swift/written-type-guards files=3 goto=326 declarations=110 referenceTargets=110
 ref closure-parameter-shadow/Calls.swift:11:44-11:47 variable "hit" -> closure-parameter-shadow/Calls.swift:11:44-11:47 order=0
 ref closure-parameter-shadow/Calls.swift:11:44-11:47 variable "hit" -> closure-parameter-shadow/Calls.swift:12:9-12:12 order=1
 ref closure-parameter-shadow/Calls.swift:11:9-11:17 variable "inferred" -> closure-parameter-shadow/Calls.swift:11:9-11:17 order=0
@@ -589,18 +919,21 @@ ref cross-file-receivers/Repo.swift:1:7-1:11 class "Repo" -> cross-file-receiver
 ref cross-file-receivers/Repo.swift:1:7-1:11 class "Repo" -> cross-file-receivers/Repo.swift:6:36-6:40 order=13
 ref cross-file-receivers/Repo.swift:2:15-2:16 variable "x" -> cross-file-receivers/Repo.swift:2:15-2:16 order=0
 ref cross-file-receivers/Repo.swift:2:15-2:16 variable "x" -> cross-file-receivers/Repo.swift:2:39-2:40 order=1
+ref cross-file-receivers/Repo.swift:2:8-2:12 function "save" -> cross-file-receivers/Main.swift:11:38-11:42 order=5 prov={"backend":"native","confidence":"medium","resolution":"member-access"}
+ref cross-file-receivers/Repo.swift:2:8-2:12 function "save" -> cross-file-receivers/Main.swift:12:46-12:50 order=6 prov={"backend":"native","confidence":"medium","resolution":"member-access"}
 ref cross-file-receivers/Repo.swift:2:8-2:12 function "save" -> cross-file-receivers/Main.swift:4:37-4:41 order=0 prov={"backend":"native","confidence":"medium","resolution":"member-access"}
-ref cross-file-receivers/Repo.swift:2:8-2:12 function "save" -> cross-file-receivers/Main.swift:6:33-6:37 order=1 prov={"backend":"native","confidence":"medium","resolution":"member-access"}
-ref cross-file-receivers/Repo.swift:2:8-2:12 function "save" -> cross-file-receivers/Main.swift:7:51-7:55 order=2 prov={"backend":"native","confidence":"medium","resolution":"member-access"}
-ref cross-file-receivers/Repo.swift:2:8-2:12 function "save" -> cross-file-receivers/Main.swift:8:46-8:50 order=3 prov={"backend":"native","confidence":"medium","resolution":"member-access"}
-ref cross-file-receivers/Repo.swift:2:8-2:12 function "save" -> cross-file-receivers/Repo.swift:2:8-2:12 order=4
+ref cross-file-receivers/Repo.swift:2:8-2:12 function "save" -> cross-file-receivers/Main.swift:5:38-5:42 order=1 prov={"backend":"native","confidence":"medium","resolution":"member-access"}
+ref cross-file-receivers/Repo.swift:2:8-2:12 function "save" -> cross-file-receivers/Main.swift:6:33-6:37 order=2 prov={"backend":"native","confidence":"medium","resolution":"member-access"}
+ref cross-file-receivers/Repo.swift:2:8-2:12 function "save" -> cross-file-receivers/Main.swift:7:51-7:55 order=3 prov={"backend":"native","confidence":"medium","resolution":"member-access"}
+ref cross-file-receivers/Repo.swift:2:8-2:12 function "save" -> cross-file-receivers/Main.swift:8:46-8:50 order=4 prov={"backend":"native","confidence":"medium","resolution":"member-access"}
+ref cross-file-receivers/Repo.swift:2:8-2:12 function "save" -> cross-file-receivers/Repo.swift:2:8-2:12 order=7
 ref cross-file-receivers/Repo.swift:3:15-3:19 function "make" -> cross-file-receivers/Main.swift:9:33-9:37 order=0 prov={"backend":"native","confidence":"medium","resolution":"member-access"}
 ref cross-file-receivers/Repo.swift:3:15-3:19 function "make" -> cross-file-receivers/Repo.swift:3:15-3:19 order=1
 ref cross-file-receivers/Repo.swift:4:7-4:12 variable "count" -> cross-file-receivers/Main.swift:10:37-10:42 order=0 prov={"backend":"native","confidence":"medium","resolution":"member-access"}
 ref cross-file-receivers/Repo.swift:4:7-4:12 variable "count" -> cross-file-receivers/Repo.swift:4:7-4:12 order=1
 ref cross-file-receivers/Repo.swift:6:18-6:27 variable "inherited" -> cross-file-receivers/Main.swift:11:28-11:37 order=0 prov={"backend":"native","confidence":"medium","resolution":"member-access"}
 ref cross-file-receivers/Repo.swift:6:18-6:27 variable "inherited" -> cross-file-receivers/Repo.swift:6:18-6:27 order=1
-ref cross-file-receivers/Repo.swift:6:7-6:11 class "Base" -> cross-file-receivers/Main.swift:1:13-1:17 order=0 prov={"backend":"native","confidence":"medium","resolution":"member-access"}
+ref cross-file-receivers/Repo.swift:6:7-6:11 class "Base" -> cross-file-receivers/Main.swift:1:13-1:17 order=0 prov={"backend":"native","confidence":"high","resolution":"exact"}
 ref cross-file-receivers/Repo.swift:6:7-6:11 class "Base" -> cross-file-receivers/Repo.swift:6:7-6:11 order=1
 ref module/Lookup.swift:10:10-10:13 function "run" -> module/Lookup.swift:10:10-10:13 order=0
 ref module/Lookup.swift:11:10-11:19 function "reference" -> module/Lookup.swift:11:10-11:19 order=0
@@ -773,8 +1106,9 @@ ref protocol-property-witness-rename/Proto.swift:1:7-1:11 class "Repo" -> protoc
 ref protocol-property-witness-rename/Proto.swift:1:7-1:11 class "Repo" -> protocol-property-witness-rename/Main.swift:2:20-2:24 order=1 prov={"backend":"native","confidence":"high","resolution":"exact"}
 ref protocol-property-witness-rename/Proto.swift:1:7-1:11 class "Repo" -> protocol-property-witness-rename/Proto.swift:1:7-1:11 order=2
 ref protocol-property-witness-rename/Proto.swift:1:7-1:11 class "Repo" -> protocol-property-witness-rename/Proto.swift:5:13-5:17 order=3
-ref protocol-property-witness-rename/Proto.swift:2:8-2:12 function "save" -> protocol-property-witness-rename/Proto.swift:2:8-2:12 order=0
-ref protocol-property-witness-rename/Proto.swift:4:10-4:17 type "HasRepo" -> protocol-property-witness-rename/Main.swift:1:13-1:20 order=0 prov={"backend":"native","confidence":"medium","resolution":"member-access"}
+ref protocol-property-witness-rename/Proto.swift:2:8-2:12 function "save" -> protocol-property-witness-rename/Main.swift:5:17-5:21 order=0 prov={"backend":"native","confidence":"medium","resolution":"member-access"}
+ref protocol-property-witness-rename/Proto.swift:2:8-2:12 function "save" -> protocol-property-witness-rename/Proto.swift:2:8-2:12 order=1
+ref protocol-property-witness-rename/Proto.swift:4:10-4:17 type "HasRepo" -> protocol-property-witness-rename/Main.swift:1:13-1:20 order=0 prov={"backend":"native","confidence":"high","resolution":"exact"}
 ref protocol-property-witness-rename/Proto.swift:4:10-4:17 type "HasRepo" -> protocol-property-witness-rename/Main.swift:4:13-4:20 order=1 prov={"backend":"native","confidence":"high","resolution":"exact"}
 ref protocol-property-witness-rename/Proto.swift:4:10-4:17 type "HasRepo" -> protocol-property-witness-rename/Proto.swift:4:10-4:17 order=2
 ref protocol-property-witness-rename/Proto.swift:5:7-5:11 variable "repo" -> protocol-property-witness-rename/Main.swift:5:12-5:16 order=0 prov={"backend":"native","confidence":"medium","resolution":"member-access"}
@@ -825,11 +1159,12 @@ ref receiver-guards/guard-let-shadows-property/Case31Repo.swift:4:7-4:10 class "
 ref receiver-guards/guard-let-shadows-property/Case31Repo.swift:4:7-4:10 class "B31" -> receiver-guards/guard-let-shadows-property/Case31Repo.swift:4:7-4:10 order=1
 ref receiver-guards/guard-let-shadows-property/Case31Repo.swift:5:8-5:12 function "save" -> receiver-guards/guard-let-shadows-property/Case31Repo.swift:5:8-5:12 order=0
 ref receiver-guards/inherited-property-nested-type-scope/Case32Base.swift:1:7-1:13 class "Base32" -> receiver-guards/inherited-property-nested-type-scope/Case32Base.swift:1:7-1:13 order=0
-ref receiver-guards/inherited-property-nested-type-scope/Case32Base.swift:1:7-1:13 class "Base32" -> receiver-guards/inherited-property-nested-type-scope/Case32Main.swift:4:15-4:21 order=1 prov={"backend":"native","confidence":"medium","resolution":"member-access"}
+ref receiver-guards/inherited-property-nested-type-scope/Case32Base.swift:1:7-1:13 class "Base32" -> receiver-guards/inherited-property-nested-type-scope/Case32Main.swift:4:15-4:21 order=1 prov={"backend":"native","confidence":"high","resolution":"exact"}
 ref receiver-guards/inherited-property-nested-type-scope/Case32Base.swift:2:9-2:15 class "Repo32" -> receiver-guards/inherited-property-nested-type-scope/Case32Base.swift:2:9-2:15 order=0
 ref receiver-guards/inherited-property-nested-type-scope/Case32Base.swift:2:9-2:15 class "Repo32" -> receiver-guards/inherited-property-nested-type-scope/Case32Base.swift:5:13-5:19 order=1 prov={"backend":"native","confidence":"high","resolution":"exact"}
 ref receiver-guards/inherited-property-nested-type-scope/Case32Base.swift:2:9-2:15 class "Repo32" -> receiver-guards/inherited-property-nested-type-scope/Case32Base.swift:5:22-5:28 order=2 prov={"backend":"native","confidence":"high","resolution":"exact"}
 ref receiver-guards/inherited-property-nested-type-scope/Case32Base.swift:3:10-3:14 function "save" -> receiver-guards/inherited-property-nested-type-scope/Case32Base.swift:3:10-3:14 order=0
+ref receiver-guards/inherited-property-nested-type-scope/Case32Base.swift:3:10-3:14 function "save" -> receiver-guards/inherited-property-nested-type-scope/Case32Main.swift:6:22-6:26 order=1 prov={"backend":"native","confidence":"medium","resolution":"member-access"}
 ref receiver-guards/inherited-property-nested-type-scope/Case32Base.swift:5:7-5:11 variable "repo" -> receiver-guards/inherited-property-nested-type-scope/Case32Base.swift:5:7-5:11 order=0
 ref receiver-guards/inherited-property-nested-type-scope/Case32Base.swift:5:7-5:11 variable "repo" -> receiver-guards/inherited-property-nested-type-scope/Case32Main.swift:6:17-6:21 order=1 prov={"backend":"native","confidence":"medium","resolution":"member-access"}
 ref receiver-guards/inherited-property-nested-type-scope/Case32Main.swift:1:7-1:13 class "Repo32" -> receiver-guards/inherited-property-nested-type-scope/Case32Main.swift:1:7-1:13 order=0
@@ -839,13 +1174,13 @@ ref receiver-guards/inherited-property-nested-type-scope/Case32Main.swift:5:8-5:
 ref receiver-guards/nested-class-shadows-top-level/Case34A.swift:1:7-1:13 class "Repo34" -> receiver-guards/nested-class-shadows-top-level/Case34A.swift:1:7-1:13 order=0
 ref receiver-guards/nested-class-shadows-top-level/Case34A.swift:1:7-1:13 class "Repo34" -> receiver-guards/nested-class-shadows-top-level/Case34Main.swift:1:13-1:19 order=1 prov={"backend":"native","confidence":"high","resolution":"exact"}
 ref receiver-guards/nested-class-shadows-top-level/Case34A.swift:2:8-2:12 function "save" -> receiver-guards/nested-class-shadows-top-level/Case34A.swift:2:8-2:12 order=0
+ref receiver-guards/nested-class-shadows-top-level/Case34A.swift:2:8-2:12 function "save" -> receiver-guards/nested-class-shadows-top-level/Case34Main.swift:2:12-2:16 order=1 prov={"backend":"native","confidence":"medium","resolution":"member-access"}
 ref receiver-guards/nested-class-shadows-top-level/Case34Main.swift:1:10-1:11 variable "p" -> receiver-guards/nested-class-shadows-top-level/Case34Main.swift:1:10-1:11 order=0
 ref receiver-guards/nested-class-shadows-top-level/Case34Main.swift:1:10-1:11 variable "p" -> receiver-guards/nested-class-shadows-top-level/Case34Main.swift:2:10-2:11 order=1
 ref receiver-guards/nested-class-shadows-top-level/Case34Main.swift:1:6-1:9 function "run" -> receiver-guards/nested-class-shadows-top-level/Case34Main.swift:1:6-1:9 order=0
 ref receiver-guards/nested-class-shadows-top-level/Case34Main.swift:4:7-4:14 class "Other34" -> receiver-guards/nested-class-shadows-top-level/Case34Main.swift:4:7-4:14 order=0
 ref receiver-guards/nested-class-shadows-top-level/Case34Main.swift:5:9-5:15 class "Repo34" -> receiver-guards/nested-class-shadows-top-level/Case34Main.swift:5:9-5:15 order=0
-ref receiver-guards/nested-class-shadows-top-level/Case34Main.swift:6:10-6:14 function "save" -> receiver-guards/nested-class-shadows-top-level/Case34Main.swift:2:12-2:16 order=0 prov={"backend":"native","confidence":"medium","resolution":"member-access"}
-ref receiver-guards/nested-class-shadows-top-level/Case34Main.swift:6:10-6:14 function "save" -> receiver-guards/nested-class-shadows-top-level/Case34Main.swift:6:10-6:14 order=1
+ref receiver-guards/nested-class-shadows-top-level/Case34Main.swift:6:10-6:14 function "save" -> receiver-guards/nested-class-shadows-top-level/Case34Main.swift:6:10-6:14 order=0
 ref static-argument/Members.swift:1:13-1:14 variable "n" -> static-argument/Members.swift:1:13-1:14 order=0
 ref static-argument/Members.swift:1:13-1:14 variable "n" -> static-argument/Members.swift:1:37-1:38 order=1
 ref static-argument/Members.swift:1:6-1:10 function "call" -> static-argument/Members.swift:1:6-1:10 order=0
@@ -856,6 +1191,273 @@ ref static-argument/Members.swift:4:22-4:28 variable "ONE_MB" -> static-argument
 ref static-argument/Members.swift:4:22-4:28 variable "ONE_MB" -> static-argument/Members.swift:4:22-4:28 order=1
 ref static-argument/Members.swift:6:22-6:28 variable "ONE_MB" -> static-argument/Members.swift:6:22-6:28 order=0
 ref static-argument/Members.swift:6:7-6:8 class "B" -> static-argument/Members.swift:6:7-6:8 order=0
+ref written-type-guards/Extensions.swift:10:8-10:19 function "constrained" -> written-type-guards/Extensions.swift:10:8-10:19 order=0
+ref written-type-guards/Extensions.swift:12:11-12:17 class "UIView" -> written-type-guards/Extensions.swift:12:11-12:17 order=0
+ref written-type-guards/Extensions.swift:13:8-13:21 function "frameworkOnly" -> written-type-guards/Extensions.swift:13:8-13:21 order=0
+ref written-type-guards/Extensions.swift:13:8-13:21 function "frameworkOnly" -> written-type-guards/Use.swift:59:10-59:23 order=1 prov={"backend":"native","confidence":"medium","resolution":"member-access"}
+ref written-type-guards/Extensions.swift:15:11-15:18 class "UILabel" -> written-type-guards/Extensions.swift:15:11-15:18 order=0
+ref written-type-guards/Extensions.swift:16:8-16:21 function "inheritedOnly" -> written-type-guards/Extensions.swift:16:8-16:21 order=0
+ref written-type-guards/Extensions.swift:17:8-17:18 function "unusedOnly" -> written-type-guards/Extensions.swift:17:8-17:18 order=0
+ref written-type-guards/Extensions.swift:19:11-19:22 class "WrittenHost" -> written-type-guards/Extensions.swift:19:11-19:22 order=0
+ref written-type-guards/Extensions.swift:20:10-20:23 class "ExtensionRepo" -> written-type-guards/Extensions.swift:20:10-20:23 order=0
+ref written-type-guards/Extensions.swift:20:10-20:23 class "ExtensionRepo" -> written-type-guards/Use.swift:66:17-66:30 order=1 prov={"backend":"native","confidence":"medium","resolution":"member-access"}
+ref written-type-guards/Extensions.swift:21:10-21:14 function "save" -> written-type-guards/Extensions.swift:21:10-21:14 order=0
+ref written-type-guards/Extensions.swift:21:10-21:14 function "save" -> written-type-guards/Use.swift:67:11-67:15 order=1 prov={"backend":"native","confidence":"medium","resolution":"member-access"}
+ref written-type-guards/Extensions.swift:3:11-3:22 class "WrittenRepo" -> written-type-guards/Extensions.swift:3:11-3:22 order=0
+ref written-type-guards/Extensions.swift:4:8-4:21 function "extensionOnly" -> written-type-guards/Extensions.swift:4:8-4:21 order=0
+ref written-type-guards/Extensions.swift:4:8-4:21 function "extensionOnly" -> written-type-guards/Use.swift:44:15-44:28 order=1 prov={"backend":"native","confidence":"medium","resolution":"member-access"}
+ref written-type-guards/Extensions.swift:6:11-6:14 class "Box" -> written-type-guards/Extensions.swift:6:11-6:14 order=0
+ref written-type-guards/Extensions.swift:7:8-7:19 function "constrained" -> written-type-guards/Extensions.swift:7:8-7:19 order=0
+ref written-type-guards/Extensions.swift:9:11-9:14 class "Box" -> written-type-guards/Extensions.swift:9:11-9:14 order=0
+ref written-type-guards/Owners.swift:10:8-10:16 function "fileOnly" -> written-type-guards/Owners.swift:10:8-10:16 order=0
+ref written-type-guards/Owners.swift:11:8-11:20 function "concreteOnly" -> written-type-guards/Owners.swift:11:8-11:20 order=0
+ref written-type-guards/Owners.swift:13:7-13:19 class "OverrideRepo" -> written-type-guards/Owners.swift:13:7-13:19 order=0
+ref written-type-guards/Owners.swift:13:7-13:19 class "OverrideRepo" -> written-type-guards/Use.swift:15:40-15:52 order=1 prov={"backend":"native","confidence":"high","resolution":"exact"}
+ref written-type-guards/Owners.swift:13:7-13:19 class "OverrideRepo" -> written-type-guards/Use.swift:29:19-29:31 order=2 prov={"backend":"native","confidence":"high","resolution":"exact"}
+ref written-type-guards/Owners.swift:13:7-13:19 class "OverrideRepo" -> written-type-guards/Use.swift:29:34-29:46 order=3 prov={"backend":"native","confidence":"high","resolution":"exact"}
+ref written-type-guards/Owners.swift:13:7-13:19 class "OverrideRepo" -> written-type-guards/Use.swift:84:18-84:30 order=4 prov={"backend":"native","confidence":"high","resolution":"exact"}
+ref written-type-guards/Owners.swift:14:17-14:21 function "save" -> written-type-guards/Owners.swift:14:17-14:21 order=0
+ref written-type-guards/Owners.swift:14:17-14:21 function "save" -> written-type-guards/Use.swift:37:21-37:25 order=1 prov={"backend":"native","confidence":"medium","resolution":"member-access"}
+ref written-type-guards/Owners.swift:14:17-14:21 function "save" -> written-type-guards/Use.swift:85:12-85:16 order=2 prov={"backend":"native","confidence":"medium","resolution":"member-access"}
+ref written-type-guards/Owners.swift:16:7-16:18 class "WrittenBase" -> written-type-guards/Owners.swift:16:7-16:18 order=0
+ref written-type-guards/Owners.swift:16:7-16:18 class "WrittenBase" -> written-type-guards/Use.swift:11:20-11:31 order=1 prov={"backend":"native","confidence":"high","resolution":"exact"}
+ref written-type-guards/Owners.swift:17:9-17:19 class "NestedRepo" -> written-type-guards/Owners.swift:17:9-17:19 order=0
+ref written-type-guards/Owners.swift:17:9-17:19 class "NestedRepo" -> written-type-guards/Owners.swift:20:13-20:23 order=1 prov={"backend":"native","confidence":"high","resolution":"exact"}
+ref written-type-guards/Owners.swift:17:9-17:19 class "NestedRepo" -> written-type-guards/Owners.swift:20:26-20:36 order=2 prov={"backend":"native","confidence":"high","resolution":"exact"}
+ref written-type-guards/Owners.swift:17:9-17:19 class "NestedRepo" -> written-type-guards/Use.swift:12:26-12:36 order=3 prov={"backend":"native","confidence":"medium","resolution":"member-access"}
+ref written-type-guards/Owners.swift:17:9-17:19 class "NestedRepo" -> written-type-guards/Use.swift:12:39-12:49 order=4 prov={"backend":"native","confidence":"medium","resolution":"member-access"}
+ref written-type-guards/Owners.swift:18:10-18:14 function "save" -> written-type-guards/Owners.swift:18:10-18:14 order=0
+ref written-type-guards/Owners.swift:18:10-18:14 function "save" -> written-type-guards/Use.swift:33:15-33:19 order=1 prov={"backend":"native","confidence":"medium","resolution":"member-access"}
+ref written-type-guards/Owners.swift:18:10-18:14 function "save" -> written-type-guards/Use.swift:34:23-34:27 order=2 prov={"backend":"native","confidence":"medium","resolution":"member-access"}
+ref written-type-guards/Owners.swift:1:7-1:18 class "WrittenRepo" -> written-type-guards/Extensions.swift:3:11-3:22 order=0 prov={"backend":"native","confidence":"high","resolution":"exact"}
+ref written-type-guards/Owners.swift:1:7-1:18 class "WrittenRepo" -> written-type-guards/Extensions.swift:6:26-6:37 order=1 prov={"backend":"native","confidence":"high","resolution":"exact"}
+ref written-type-guards/Owners.swift:1:7-1:18 class "WrittenRepo" -> written-type-guards/Owners.swift:13:21-13:32 order=3
+ref written-type-guards/Owners.swift:1:7-1:18 class "WrittenRepo" -> written-type-guards/Owners.swift:1:7-1:18 order=2
+ref written-type-guards/Owners.swift:1:7-1:18 class "WrittenRepo" -> written-type-guards/Owners.swift:24:17-24:28 order=4
+ref written-type-guards/Owners.swift:1:7-1:18 class "WrittenRepo" -> written-type-guards/Owners.swift:24:31-24:42 order=5
+ref written-type-guards/Owners.swift:1:7-1:18 class "WrittenRepo" -> written-type-guards/Owners.swift:37:13-37:24 order=6
+ref written-type-guards/Owners.swift:1:7-1:18 class "WrittenRepo" -> written-type-guards/Owners.swift:49:26-49:37 order=7
+ref written-type-guards/Owners.swift:1:7-1:18 class "WrittenRepo" -> written-type-guards/Owners.swift:50:34-50:45 order=8
+ref written-type-guards/Owners.swift:1:7-1:18 class "WrittenRepo" -> written-type-guards/Use.swift:102:20-102:31 order=28 prov={"backend":"native","confidence":"high","resolution":"exact"}
+ref written-type-guards/Owners.swift:1:7-1:18 class "WrittenRepo" -> written-type-guards/Use.swift:102:34-102:45 order=29 prov={"backend":"native","confidence":"high","resolution":"exact"}
+ref written-type-guards/Owners.swift:1:7-1:18 class "WrittenRepo" -> written-type-guards/Use.swift:103:106-103:117 order=33 prov={"backend":"native","confidence":"high","resolution":"exact"}
+ref written-type-guards/Owners.swift:1:7-1:18 class "WrittenRepo" -> written-type-guards/Use.swift:103:134-103:145 order=34 prov={"backend":"native","confidence":"high","resolution":"exact"}
+ref written-type-guards/Owners.swift:1:7-1:18 class "WrittenRepo" -> written-type-guards/Use.swift:103:42-103:53 order=30 prov={"backend":"native","confidence":"high","resolution":"exact"}
+ref written-type-guards/Owners.swift:1:7-1:18 class "WrittenRepo" -> written-type-guards/Use.swift:103:55-103:66 order=31 prov={"backend":"native","confidence":"high","resolution":"exact"}
+ref written-type-guards/Owners.swift:1:7-1:18 class "WrittenRepo" -> written-type-guards/Use.swift:103:78-103:89 order=32 prov={"backend":"native","confidence":"high","resolution":"exact"}
+ref written-type-guards/Owners.swift:1:7-1:18 class "WrittenRepo" -> written-type-guards/Use.swift:110:14-110:25 order=35 prov={"backend":"native","confidence":"high","resolution":"exact"}
+ref written-type-guards/Owners.swift:1:7-1:18 class "WrittenRepo" -> written-type-guards/Use.swift:13:37-13:48 order=9 prov={"backend":"native","confidence":"high","resolution":"exact"}
+ref written-type-guards/Owners.swift:1:7-1:18 class "WrittenRepo" -> written-type-guards/Use.swift:14:13-14:24 order=10 prov={"backend":"native","confidence":"high","resolution":"exact"}
+ref written-type-guards/Owners.swift:1:7-1:18 class "WrittenRepo" -> written-type-guards/Use.swift:14:27-14:38 order=11 prov={"backend":"native","confidence":"high","resolution":"exact"}
+ref written-type-guards/Owners.swift:1:7-1:18 class "WrittenRepo" -> written-type-guards/Use.swift:15:26-15:37 order=12 prov={"backend":"native","confidence":"high","resolution":"exact"}
+ref written-type-guards/Owners.swift:1:7-1:18 class "WrittenRepo" -> written-type-guards/Use.swift:16:22-16:33 order=13 prov={"backend":"native","confidence":"high","resolution":"exact"}
+ref written-type-guards/Owners.swift:1:7-1:18 class "WrittenRepo" -> written-type-guards/Use.swift:17:19-17:30 order=14 prov={"backend":"native","confidence":"high","resolution":"exact"}
+ref written-type-guards/Owners.swift:1:7-1:18 class "WrittenRepo" -> written-type-guards/Use.swift:18:22-18:33 order=15 prov={"backend":"native","confidence":"high","resolution":"exact"}
+ref written-type-guards/Owners.swift:1:7-1:18 class "WrittenRepo" -> written-type-guards/Use.swift:18:36-18:47 order=16 prov={"backend":"native","confidence":"high","resolution":"exact"}
+ref written-type-guards/Owners.swift:1:7-1:18 class "WrittenRepo" -> written-type-guards/Use.swift:19:22-19:33 order=17 prov={"backend":"native","confidence":"high","resolution":"exact"}
+ref written-type-guards/Owners.swift:1:7-1:18 class "WrittenRepo" -> written-type-guards/Use.swift:19:36-19:47 order=18 prov={"backend":"native","confidence":"high","resolution":"exact"}
+ref written-type-guards/Owners.swift:1:7-1:18 class "WrittenRepo" -> written-type-guards/Use.swift:20:26-20:37 order=19 prov={"backend":"native","confidence":"high","resolution":"exact"}
+ref written-type-guards/Owners.swift:1:7-1:18 class "WrittenRepo" -> written-type-guards/Use.swift:20:40-20:51 order=20 prov={"backend":"native","confidence":"high","resolution":"exact"}
+ref written-type-guards/Owners.swift:1:7-1:18 class "WrittenRepo" -> written-type-guards/Use.swift:22:29-22:40 order=21 prov={"backend":"native","confidence":"high","resolution":"exact"}
+ref written-type-guards/Owners.swift:1:7-1:18 class "WrittenRepo" -> written-type-guards/Use.swift:23:48-23:59 order=22 prov={"backend":"native","confidence":"high","resolution":"exact"}
+ref written-type-guards/Owners.swift:1:7-1:18 class "WrittenRepo" -> written-type-guards/Use.swift:24:18-24:29 order=23 prov={"backend":"native","confidence":"high","resolution":"exact"}
+ref written-type-guards/Owners.swift:1:7-1:18 class "WrittenRepo" -> written-type-guards/Use.swift:24:37-24:48 order=24 prov={"backend":"native","confidence":"high","resolution":"exact"}
+ref written-type-guards/Owners.swift:1:7-1:18 class "WrittenRepo" -> written-type-guards/Use.swift:30:29-30:40 order=25 prov={"backend":"native","confidence":"high","resolution":"exact"}
+ref written-type-guards/Owners.swift:1:7-1:18 class "WrittenRepo" -> written-type-guards/Use.swift:30:68-30:79 order=26 prov={"backend":"native","confidence":"high","resolution":"exact"}
+ref written-type-guards/Owners.swift:1:7-1:18 class "WrittenRepo" -> written-type-guards/Use.swift:60:12-60:23 order=27 prov={"backend":"native","confidence":"high","resolution":"exact"}
+ref written-type-guards/Owners.swift:20:7-20:11 variable "item" -> written-type-guards/Owners.swift:20:7-20:11 order=0
+ref written-type-guards/Owners.swift:20:7-20:11 variable "item" -> written-type-guards/Use.swift:33:10-33:14 order=1 prov={"backend":"native","confidence":"medium","resolution":"member-access"}
+ref written-type-guards/Owners.swift:21:9-21:15 class "Region" -> written-type-guards/Owners.swift:21:9-21:15 order=0
+ref written-type-guards/Owners.swift:21:9-21:15 class "Region" -> written-type-guards/Use.swift:28:15-28:21 order=1 prov={"backend":"native","confidence":"medium","resolution":"member-access"}
+ref written-type-guards/Owners.swift:22:11-22:15 class "Repo" -> written-type-guards/Owners.swift:22:11-22:15 order=0
+ref written-type-guards/Owners.swift:22:11-22:15 class "Repo" -> written-type-guards/Use.swift:28:22-28:26 order=1 prov={"backend":"native","confidence":"medium","resolution":"member-access"}
+ref written-type-guards/Owners.swift:22:23-22:29 function "locate" -> written-type-guards/Owners.swift:22:23-22:29 order=0
+ref written-type-guards/Owners.swift:22:23-22:29 function "locate" -> written-type-guards/Use.swift:36:12-36:18 order=1 prov={"backend":"native","confidence":"medium","resolution":"member-access"}
+ref written-type-guards/Owners.swift:24:7-24:15 variable "replaced" -> written-type-guards/Owners.swift:24:7-24:15 order=0
+ref written-type-guards/Owners.swift:26:7-26:17 class "NestedRepo" -> written-type-guards/Owners.swift:26:7-26:17 order=0
+ref written-type-guards/Owners.swift:27:8-27:12 function "save" -> written-type-guards/Owners.swift:27:8-27:12 order=0
+ref written-type-guards/Owners.swift:29:7-29:13 class "Region" -> written-type-guards/Owners.swift:29:7-29:13 order=0
+ref written-type-guards/Owners.swift:2:8-2:12 function "save" -> written-type-guards/Owners.swift:2:8-2:12 order=0
+ref written-type-guards/Owners.swift:2:8-2:12 function "save" -> written-type-guards/Use.swift:31:22-31:26 order=1 prov={"backend":"native","confidence":"medium","resolution":"member-access"}
+ref written-type-guards/Owners.swift:2:8-2:12 function "save" -> written-type-guards/Use.swift:32:10-32:14 order=2 prov={"backend":"native","confidence":"medium","resolution":"member-access"}
+ref written-type-guards/Owners.swift:2:8-2:12 function "save" -> written-type-guards/Use.swift:38:15-38:19 order=3 prov={"backend":"native","confidence":"medium","resolution":"member-access"}
+ref written-type-guards/Owners.swift:2:8-2:12 function "save" -> written-type-guards/Use.swift:39:20-39:24 order=4 prov={"backend":"native","confidence":"medium","resolution":"member-access"}
+ref written-type-guards/Owners.swift:2:8-2:12 function "save" -> written-type-guards/Use.swift:40:20-40:24 order=5 prov={"backend":"native","confidence":"medium","resolution":"member-access"}
+ref written-type-guards/Owners.swift:2:8-2:12 function "save" -> written-type-guards/Use.swift:41:21-41:25 order=6 prov={"backend":"native","confidence":"medium","resolution":"member-access"}
+ref written-type-guards/Owners.swift:2:8-2:12 function "save" -> written-type-guards/Use.swift:42:19-42:23 order=7 prov={"backend":"native","confidence":"medium","resolution":"member-access"}
+ref written-type-guards/Owners.swift:2:8-2:12 function "save" -> written-type-guards/Use.swift:43:15-43:19 order=8 prov={"backend":"native","confidence":"medium","resolution":"member-access"}
+ref written-type-guards/Owners.swift:2:8-2:12 function "save" -> written-type-guards/Use.swift:47:17-47:21 order=9 prov={"backend":"native","confidence":"medium","resolution":"member-access"}
+ref written-type-guards/Owners.swift:2:8-2:12 function "save" -> written-type-guards/Use.swift:48:29-48:33 order=10 prov={"backend":"native","confidence":"medium","resolution":"member-access"}
+ref written-type-guards/Owners.swift:2:8-2:12 function "save" -> written-type-guards/Use.swift:51:11-51:15 order=11 prov={"backend":"native","confidence":"medium","resolution":"member-access"}
+ref written-type-guards/Owners.swift:2:8-2:12 function "save" -> written-type-guards/Use.swift:61:9-61:13 order=12 prov={"backend":"native","confidence":"medium","resolution":"member-access"}
+ref written-type-guards/Owners.swift:2:8-2:12 function "save" -> written-type-guards/Use.swift:68:10-68:14 order=13 prov={"backend":"native","confidence":"medium","resolution":"member-access"}
+ref written-type-guards/Owners.swift:30:21-30:27 function "locate" -> written-type-guards/Owners.swift:30:21-30:27 order=0
+ref written-type-guards/Owners.swift:30:9-30:13 class "Repo" -> written-type-guards/Owners.swift:30:9-30:13 order=0
+ref written-type-guards/Owners.swift:32:7-32:15 class "Wrapping" -> written-type-guards/Owners.swift:32:7-32:15 order=0
+ref written-type-guards/Owners.swift:32:7-32:15 class "Wrapping" -> written-type-guards/Use.swift:69:27-69:35 order=1 prov={"backend":"native","confidence":"high","resolution":"exact"}
+ref written-type-guards/Owners.swift:32:7-32:15 class "Wrapping" -> written-type-guards/Use.swift:69:49-69:57 order=2 prov={"backend":"native","confidence":"high","resolution":"exact"}
+ref written-type-guards/Owners.swift:33:17-33:23 class "Hidden" -> written-type-guards/Owners.swift:33:17-33:23 order=0
+ref written-type-guards/Owners.swift:33:31-33:37 function "locate" -> written-type-guards/Owners.swift:33:31-33:37 order=0
+ref written-type-guards/Owners.swift:34:21-34:29 class "FileOnly" -> written-type-guards/Owners.swift:34:21-34:29 order=0
+ref written-type-guards/Owners.swift:34:37-34:43 function "locate" -> written-type-guards/Owners.swift:34:37-34:43 order=0
+ref written-type-guards/Owners.swift:36:8-36:14 class "Middle" -> written-type-guards/Owners.swift:36:8-36:14 order=0
+ref written-type-guards/Owners.swift:36:8-36:14 class "Middle" -> written-type-guards/Use.swift:13:15-13:21 order=1 prov={"backend":"native","confidence":"high","resolution":"exact"}
+ref written-type-guards/Owners.swift:36:8-36:14 class "Middle" -> written-type-guards/Use.swift:13:24-13:30 order=2 prov={"backend":"native","confidence":"high","resolution":"exact"}
+ref written-type-guards/Owners.swift:37:7-37:11 variable "repo" -> written-type-guards/Owners.swift:37:7-37:11 order=0
+ref written-type-guards/Owners.swift:37:7-37:11 variable "repo" -> written-type-guards/Use.swift:31:17-31:21 order=1 prov={"backend":"native","confidence":"medium","resolution":"member-access"}
+ref written-type-guards/Owners.swift:39:8-39:11 class "Box" -> written-type-guards/Extensions.swift:6:11-6:14 order=0 prov={"backend":"native","confidence":"high","resolution":"exact"}
+ref written-type-guards/Owners.swift:39:8-39:11 class "Box" -> written-type-guards/Extensions.swift:9:11-9:14 order=1 prov={"backend":"native","confidence":"high","resolution":"exact"}
+ref written-type-guards/Owners.swift:39:8-39:11 class "Box" -> written-type-guards/Owners.swift:39:8-39:11 order=2
+ref written-type-guards/Owners.swift:39:8-39:11 class "Box" -> written-type-guards/Owners.swift:50:30-50:33 order=3
+ref written-type-guards/Owners.swift:39:8-39:11 class "Box" -> written-type-guards/Use.swift:23:44-23:47 order=4 prov={"backend":"native","confidence":"high","resolution":"exact"}
+ref written-type-guards/Owners.swift:39:8-39:11 class "Box" -> written-type-guards/Use.swift:24:14-24:17 order=5 prov={"backend":"native","confidence":"high","resolution":"exact"}
+ref written-type-guards/Owners.swift:39:8-39:11 class "Box" -> written-type-guards/Use.swift:24:33-24:36 order=6 prov={"backend":"native","confidence":"high","resolution":"exact"}
+ref written-type-guards/Owners.swift:3:16-3:22 function "hidden" -> written-type-guards/Owners.swift:3:16-3:22 order=0
+ref written-type-guards/Owners.swift:40:8-40:12 function "save" -> written-type-guards/Owners.swift:40:8-40:12 order=0
+ref written-type-guards/Owners.swift:40:8-40:12 function "save" -> written-type-guards/Use.swift:53:11-53:15 order=1 prov={"backend":"native","confidence":"medium","resolution":"member-access"}
+ref written-type-guards/Owners.swift:42:10-42:16 type "Saving" -> written-type-guards/Owners.swift:42:10-42:16 order=0
+ref written-type-guards/Owners.swift:42:10-42:16 type "Saving" -> written-type-guards/Owners.swift:45:18-45:24 order=1
+ref written-type-guards/Owners.swift:42:10-42:16 type "Saving" -> written-type-guards/Use.swift:25:19-25:25 order=2 prov={"backend":"native","confidence":"high","resolution":"exact"}
+ref written-type-guards/Owners.swift:42:10-42:16 type "Saving" -> written-type-guards/Use.swift:26:24-26:30 order=3 prov={"backend":"native","confidence":"high","resolution":"exact"}
+ref written-type-guards/Owners.swift:42:10-42:16 type "Saving" -> written-type-guards/Use.swift:27:21-27:27 order=4 prov={"backend":"native","confidence":"high","resolution":"exact"}
+ref written-type-guards/Owners.swift:43:8-43:12 function "save" -> written-type-guards/Owners.swift:43:8-43:12 order=0
+ref written-type-guards/Owners.swift:43:8-43:12 function "save" -> written-type-guards/Use.swift:55:17-55:21 order=1 prov={"backend":"native","confidence":"medium","resolution":"member-access"}
+ref written-type-guards/Owners.swift:43:8-43:12 function "save" -> written-type-guards/Use.swift:56:16-56:20 order=2 prov={"backend":"native","confidence":"medium","resolution":"member-access"}
+ref written-type-guards/Owners.swift:43:8-43:12 function "save" -> written-type-guards/Use.swift:57:18-57:22 order=3 prov={"backend":"native","confidence":"medium","resolution":"member-access"}
+ref written-type-guards/Owners.swift:45:8-45:16 class "Concrete" -> written-type-guards/Owners.swift:45:8-45:16 order=0
+ref written-type-guards/Owners.swift:45:8-45:16 class "Concrete" -> written-type-guards/Use.swift:25:28-25:36 order=1 prov={"backend":"native","confidence":"high","resolution":"exact"}
+ref written-type-guards/Owners.swift:45:8-45:16 class "Concrete" -> written-type-guards/Use.swift:26:33-26:41 order=2 prov={"backend":"native","confidence":"high","resolution":"exact"}
+ref written-type-guards/Owners.swift:45:8-45:16 class "Concrete" -> written-type-guards/Use.swift:27:30-27:38 order=3 prov={"backend":"native","confidence":"high","resolution":"exact"}
+ref written-type-guards/Owners.swift:46:8-46:12 function "save" -> written-type-guards/Owners.swift:46:8-46:12 order=0
+ref written-type-guards/Owners.swift:47:8-47:20 function "concreteOnly" -> written-type-guards/Owners.swift:47:8-47:20 order=0
+ref written-type-guards/Owners.swift:49:11-49:23 type "WrittenAlias" -> written-type-guards/Owners.swift:49:11-49:23 order=0
+ref written-type-guards/Owners.swift:49:11-49:23 type "WrittenAlias" -> written-type-guards/Use.swift:22:14-22:26 order=1 prov={"backend":"native","confidence":"high","resolution":"exact"}
+ref written-type-guards/Owners.swift:4:20-4:28 function "fileOnly" -> written-type-guards/Owners.swift:4:20-4:28 order=0
+ref written-type-guards/Owners.swift:50:11-50:27 type "SpecializedAlias" -> written-type-guards/Owners.swift:50:11-50:27 order=0
+ref written-type-guards/Owners.swift:50:11-50:27 type "SpecializedAlias" -> written-type-guards/Use.swift:23:25-23:41 order=1 prov={"backend":"native","confidence":"high","resolution":"exact"}
+ref written-type-guards/Owners.swift:6:7-6:16 class "OtherRepo" -> written-type-guards/Extensions.swift:9:26-9:35 order=0 prov={"backend":"native","confidence":"high","resolution":"exact"}
+ref written-type-guards/Owners.swift:6:7-6:16 class "OtherRepo" -> written-type-guards/Owners.swift:6:7-6:16 order=1
+ref written-type-guards/Owners.swift:6:7-6:16 class "OtherRepo" -> written-type-guards/Use.swift:74:22-74:31 order=2 prov={"backend":"native","confidence":"high","resolution":"exact"}
+ref written-type-guards/Owners.swift:6:7-6:16 class "OtherRepo" -> written-type-guards/Use.swift:74:38-74:47 order=3 prov={"backend":"native","confidence":"high","resolution":"exact"}
+ref written-type-guards/Owners.swift:7:8-7:12 function "save" -> written-type-guards/Owners.swift:7:8-7:12 order=0
+ref written-type-guards/Owners.swift:7:8-7:12 function "save" -> written-type-guards/Use.swift:75:10-75:14 order=1 prov={"backend":"native","confidence":"medium","resolution":"member-access"}
+ref written-type-guards/Owners.swift:7:8-7:12 function "save" -> written-type-guards/Use.swift:88:12-88:16 order=2 prov={"backend":"native","confidence":"medium","resolution":"member-access"}
+ref written-type-guards/Owners.swift:7:8-7:12 function "save" -> written-type-guards/Use.swift:91:12-91:16 order=3 prov={"backend":"native","confidence":"medium","resolution":"member-access"}
+ref written-type-guards/Owners.swift:7:8-7:12 function "save" -> written-type-guards/Use.swift:94:10-94:14 order=4 prov={"backend":"native","confidence":"medium","resolution":"member-access"}
+ref written-type-guards/Owners.swift:8:8-8:21 function "extensionOnly" -> written-type-guards/Owners.swift:8:8-8:21 order=0
+ref written-type-guards/Owners.swift:9:8-9:14 function "hidden" -> written-type-guards/Owners.swift:9:8-9:14 order=0
+ref written-type-guards/Use.swift:102:6-102:14 function "makeRepo" -> written-type-guards/Use.swift:102:6-102:14 order=3
+ref written-type-guards/Use.swift:102:6-102:14 function "makeRepo" -> written-type-guards/Use.swift:21:18-21:26 order=0 prov={"backend":"native","confidence":"high","resolution":"exact"}
+ref written-type-guards/Use.swift:102:6-102:14 function "makeRepo" -> written-type-guards/Use.swift:77:18-77:26 order=1 prov={"backend":"native","confidence":"high","resolution":"exact"}
+ref written-type-guards/Use.swift:102:6-102:14 function "makeRepo" -> written-type-guards/Use.swift:81:24-81:32 order=2 prov={"backend":"native","confidence":"high","resolution":"exact"}
+ref written-type-guards/Use.swift:103:122-103:126 variable "make" -> written-type-guards/Use.swift:103:122-103:126 order=0
+ref written-type-guards/Use.swift:103:122-103:126 variable "make" -> written-type-guards/Use.swift:108:3-108:7 order=1
+ref written-type-guards/Use.swift:103:22-103:27 variable "value" -> written-type-guards/Use.swift:103:22-103:27 order=0
+ref written-type-guards/Use.swift:103:22-103:27 variable "value" -> written-type-guards/Use.swift:104:3-104:8 order=1
+ref written-type-guards/Use.swift:103:34-103:39 variable "tuple" -> written-type-guards/Use.swift:103:34-103:39 order=0
+ref written-type-guards/Use.swift:103:34-103:39 variable "tuple" -> written-type-guards/Use.swift:105:3-105:8 order=1
+ref written-type-guards/Use.swift:103:6-103:16 function "containers" -> written-type-guards/Use.swift:103:6-103:16 order=0
+ref written-type-guards/Use.swift:103:71-103:75 variable "rows" -> written-type-guards/Use.swift:103:71-103:75 order=0
+ref written-type-guards/Use.swift:103:71-103:75 variable "rows" -> written-type-guards/Use.swift:106:3-106:7 order=1
+ref written-type-guards/Use.swift:103:94-103:98 variable "dict" -> written-type-guards/Use.swift:103:94-103:98 order=0
+ref written-type-guards/Use.swift:103:94-103:98 variable "dict" -> written-type-guards/Use.swift:107:3-107:7 order=1
+ref written-type-guards/Use.swift:110:29-110:34 variable "value" -> written-type-guards/Use.swift:110:29-110:34 order=0
+ref written-type-guards/Use.swift:110:29-110:34 variable "value" -> written-type-guards/Use.swift:111:27-111:32 order=1
+ref written-type-guards/Use.swift:110:6-110:13 function "generic" -> written-type-guards/Use.swift:110:6-110:13 order=0
+ref written-type-guards/Use.swift:111:7-111:11 variable "copy" -> written-type-guards/Use.swift:111:7-111:11 order=0
+ref written-type-guards/Use.swift:111:7-111:11 variable "copy" -> written-type-guards/Use.swift:112:3-112:7 order=1
+ref written-type-guards/Use.swift:11:7-11:18 class "WrittenHost" -> written-type-guards/Extensions.swift:19:11-19:22 order=0 prov={"backend":"native","confidence":"high","resolution":"exact"}
+ref written-type-guards/Use.swift:11:7-11:18 class "WrittenHost" -> written-type-guards/Use.swift:11:7-11:18 order=1
+ref written-type-guards/Use.swift:11:7-11:18 class "WrittenHost" -> written-type-guards/Use.swift:48:5-48:16 order=2
+ref written-type-guards/Use.swift:12:7-12:24 variable "itemFromBaseScope" -> written-type-guards/Use.swift:12:7-12:24 order=0
+ref written-type-guards/Use.swift:12:7-12:24 variable "itemFromBaseScope" -> written-type-guards/Use.swift:34:5-34:22 order=1 prov={"backend":"native","confidence":"high","resolution":"exact"}
+ref written-type-guards/Use.swift:13:7-13:13 variable "middle" -> written-type-guards/Use.swift:13:7-13:13 order=0
+ref written-type-guards/Use.swift:13:7-13:13 variable "middle" -> written-type-guards/Use.swift:31:10-31:16 order=1 prov={"backend":"native","confidence":"medium","resolution":"member-access"}
+ref written-type-guards/Use.swift:14:7-14:11 variable "repo" -> written-type-guards/Use.swift:14:7-14:11 order=0
+ref written-type-guards/Use.swift:14:7-14:11 variable "repo" -> written-type-guards/Use.swift:32:5-32:9 order=1 prov={"backend":"native","confidence":"high","resolution":"exact"}
+ref written-type-guards/Use.swift:14:7-14:11 variable "repo" -> written-type-guards/Use.swift:44:10-44:14 order=2 prov={"backend":"native","confidence":"medium","resolution":"member-access"}
+ref written-type-guards/Use.swift:14:7-14:11 variable "repo" -> written-type-guards/Use.swift:45:10-45:14 order=3 prov={"backend":"native","confidence":"medium","resolution":"member-access"}
+ref written-type-guards/Use.swift:14:7-14:11 variable "repo" -> written-type-guards/Use.swift:46:10-46:14 order=4 prov={"backend":"native","confidence":"medium","resolution":"member-access"}
+ref written-type-guards/Use.swift:14:7-14:11 variable "repo" -> written-type-guards/Use.swift:68:5-68:9 order=5 prov={"backend":"native","confidence":"high","resolution":"exact"}
+ref written-type-guards/Use.swift:15:16-15:24 variable "replaced" -> written-type-guards/Use.swift:15:16-15:24 order=0
+ref written-type-guards/Use.swift:15:16-15:24 variable "replaced" -> written-type-guards/Use.swift:35:14-35:22 order=1 prov={"backend":"native","confidence":"medium","resolution":"member-access"}
+ref written-type-guards/Use.swift:16:12-16:20 variable "weakRepo" -> written-type-guards/Use.swift:16:12-16:20 order=0
+ref written-type-guards/Use.swift:16:12-16:20 variable "weakRepo" -> written-type-guards/Use.swift:38:5-38:13 order=1 prov={"backend":"native","confidence":"high","resolution":"exact"}
+ref written-type-guards/Use.swift:16:12-16:20 variable "weakRepo" -> written-type-guards/Use.swift:39:10-39:18 order=2 prov={"backend":"native","confidence":"medium","resolution":"member-access"}
+ref written-type-guards/Use.swift:16:12-16:20 variable "weakRepo" -> written-type-guards/Use.swift:40:10-40:18 order=3 prov={"backend":"native","confidence":"medium","resolution":"member-access"}
+ref written-type-guards/Use.swift:17:7-17:17 variable "forcedRepo" -> written-type-guards/Use.swift:17:7-17:17 order=0
+ref written-type-guards/Use.swift:17:7-17:17 variable "forcedRepo" -> written-type-guards/Use.swift:41:10-41:20 order=1 prov={"backend":"native","confidence":"medium","resolution":"member-access"}
+ref written-type-guards/Use.swift:18:12-18:20 variable "lazyRepo" -> written-type-guards/Use.swift:18:12-18:20 order=0
+ref written-type-guards/Use.swift:18:12-18:20 variable "lazyRepo" -> written-type-guards/Use.swift:42:10-42:18 order=1 prov={"backend":"native","confidence":"medium","resolution":"member-access"}
+ref written-type-guards/Use.swift:19:14-19:20 variable "shared" -> written-type-guards/Use.swift:19:14-19:20 order=0
+ref written-type-guards/Use.swift:19:14-19:20 variable "shared" -> written-type-guards/Use.swift:47:10-47:16 order=1 prov={"backend":"native","confidence":"medium","resolution":"member-access"}
+ref written-type-guards/Use.swift:20:13-20:24 variable "sharedClass" -> written-type-guards/Use.swift:20:13-20:24 order=0
+ref written-type-guards/Use.swift:20:13-20:24 variable "sharedClass" -> written-type-guards/Use.swift:48:17-48:28 order=1 prov={"backend":"native","confidence":"medium","resolution":"member-access"}
+ref written-type-guards/Use.swift:21:7-21:15 variable "inferred" -> written-type-guards/Use.swift:21:7-21:15 order=0
+ref written-type-guards/Use.swift:21:7-21:15 variable "inferred" -> written-type-guards/Use.swift:50:5-50:13 order=1 prov={"backend":"native","confidence":"high","resolution":"exact"}
+ref written-type-guards/Use.swift:22:7-22:12 variable "alias" -> written-type-guards/Use.swift:22:7-22:12 order=0
+ref written-type-guards/Use.swift:22:7-22:12 variable "alias" -> written-type-guards/Use.swift:51:5-51:10 order=1 prov={"backend":"native","confidence":"high","resolution":"exact"}
+ref written-type-guards/Use.swift:23:7-23:23 variable "specializedAlias" -> written-type-guards/Use.swift:23:7-23:23 order=0
+ref written-type-guards/Use.swift:23:7-23:23 variable "specializedAlias" -> written-type-guards/Use.swift:52:5-52:21 order=1 prov={"backend":"native","confidence":"high","resolution":"exact"}
+ref written-type-guards/Use.swift:24:7-24:12 variable "boxed" -> written-type-guards/Use.swift:24:7-24:12 order=0
+ref written-type-guards/Use.swift:24:7-24:12 variable "boxed" -> written-type-guards/Use.swift:53:5-53:10 order=1 prov={"backend":"native","confidence":"high","resolution":"exact"}
+ref written-type-guards/Use.swift:24:7-24:12 variable "boxed" -> written-type-guards/Use.swift:54:5-54:10 order=2 prov={"backend":"native","confidence":"high","resolution":"exact"}
+ref written-type-guards/Use.swift:25:7-25:13 variable "erased" -> written-type-guards/Use.swift:25:7-25:13 order=0
+ref written-type-guards/Use.swift:25:7-25:13 variable "erased" -> written-type-guards/Use.swift:55:10-55:16 order=1 prov={"backend":"native","confidence":"medium","resolution":"member-access"}
+ref written-type-guards/Use.swift:25:7-25:13 variable "erased" -> written-type-guards/Use.swift:58:5-58:11 order=2 prov={"backend":"native","confidence":"high","resolution":"exact"}
+ref written-type-guards/Use.swift:26:7-26:17 variable "hiddenType" -> written-type-guards/Use.swift:26:7-26:17 order=0
+ref written-type-guards/Use.swift:26:7-26:17 variable "hiddenType" -> written-type-guards/Use.swift:56:5-56:15 order=1 prov={"backend":"native","confidence":"high","resolution":"exact"}
+ref written-type-guards/Use.swift:27:7-27:19 variable "protocolRepo" -> written-type-guards/Use.swift:27:7-27:19 order=0
+ref written-type-guards/Use.swift:27:7-27:19 variable "protocolRepo" -> written-type-guards/Use.swift:57:5-57:17 order=1 prov={"backend":"native","confidence":"high","resolution":"exact"}
+ref written-type-guards/Use.swift:28:7-28:13 variable "region" -> written-type-guards/Use.swift:28:7-28:13 order=0
+ref written-type-guards/Use.swift:28:7-28:13 variable "region" -> written-type-guards/Use.swift:36:5-36:11 order=1 prov={"backend":"native","confidence":"high","resolution":"exact"}
+ref written-type-guards/Use.swift:29:7-29:17 variable "overridden" -> written-type-guards/Use.swift:29:7-29:17 order=0
+ref written-type-guards/Use.swift:29:7-29:17 variable "overridden" -> written-type-guards/Use.swift:37:10-37:20 order=1 prov={"backend":"native","confidence":"medium","resolution":"member-access"}
+ref written-type-guards/Use.swift:30:19-30:27 variable "optional" -> written-type-guards/Use.swift:30:19-30:27 order=0
+ref written-type-guards/Use.swift:30:19-30:27 variable "optional" -> written-type-guards/Use.swift:43:5-43:13 order=1
+ref written-type-guards/Use.swift:30:45-30:49 variable "view" -> written-type-guards/Use.swift:30:45-30:49 order=0
+ref written-type-guards/Use.swift:30:45-30:49 variable "view" -> written-type-guards/Use.swift:59:5-59:9 order=1
+ref written-type-guards/Use.swift:30:61-30:65 variable "rows" -> written-type-guards/Use.swift:30:61-30:65 order=0
+ref written-type-guards/Use.swift:30:61-30:65 variable "rows" -> written-type-guards/Use.swift:60:27-60:31 order=1
+ref written-type-guards/Use.swift:30:61-30:65 variable "rows" -> written-type-guards/Use.swift:63:17-63:21 order=2
+ref written-type-guards/Use.swift:30:8-30:16 function "exercise" -> written-type-guards/Use.swift:30:8-30:16 order=0
+ref written-type-guards/Use.swift:3:7-3:16 class "Unrelated" -> written-type-guards/Use.swift:3:7-3:16 order=0
+ref written-type-guards/Use.swift:4:9-4:20 class "WrittenRepo" -> written-type-guards/Use.swift:4:9-4:20 order=0
+ref written-type-guards/Use.swift:5:10-5:14 function "save" -> written-type-guards/Use.swift:5:10-5:14 order=0
+ref written-type-guards/Use.swift:60:9-60:10 variable "q" -> written-type-guards/Use.swift:60:9-60:10 order=0
+ref written-type-guards/Use.swift:60:9-60:10 variable "q" -> written-type-guards/Use.swift:61:7-61:8 order=1
+ref written-type-guards/Use.swift:63:9-63:13 variable "repo" -> written-type-guards/Use.swift:63:9-63:13 order=0
+ref written-type-guards/Use.swift:63:9-63:13 variable "repo" -> written-type-guards/Use.swift:64:7-64:11 order=1
+ref written-type-guards/Use.swift:66:9-66:14 variable "known" -> written-type-guards/Use.swift:66:9-66:14 order=0
+ref written-type-guards/Use.swift:66:9-66:14 variable "known" -> written-type-guards/Use.swift:67:5-67:10 order=1
+ref written-type-guards/Use.swift:69:10-69:21 function "hiddenOwner" -> written-type-guards/Use.swift:69:10-69:21 order=0
+ref written-type-guards/Use.swift:69:24-69:25 variable "p" -> written-type-guards/Use.swift:69:24-69:25 order=0
+ref written-type-guards/Use.swift:69:24-69:25 variable "p" -> written-type-guards/Use.swift:70:7-70:8 order=1
+ref written-type-guards/Use.swift:69:46-69:47 variable "f" -> written-type-guards/Use.swift:69:46-69:47 order=0
+ref written-type-guards/Use.swift:69:46-69:47 variable "f" -> written-type-guards/Use.swift:71:7-71:8 order=1
+ref written-type-guards/Use.swift:74:16-74:20 variable "repo" -> written-type-guards/Use.swift:74:16-74:20 order=0
+ref written-type-guards/Use.swift:74:16-74:20 variable "repo" -> written-type-guards/Use.swift:75:5-75:9 order=1
+ref written-type-guards/Use.swift:74:16-74:20 variable "repo" -> written-type-guards/Use.swift:87:12-87:16 order=2
+ref written-type-guards/Use.swift:74:33-74:36 variable "opt" -> written-type-guards/Use.swift:74:33-74:36 order=0
+ref written-type-guards/Use.swift:74:33-74:36 variable "opt" -> written-type-guards/Use.swift:90:19-90:22 order=1
+ref written-type-guards/Use.swift:74:33-74:36 variable "opt" -> written-type-guards/Use.swift:93:22-93:25 order=2
+ref written-type-guards/Use.swift:74:8-74:15 function "shadows" -> written-type-guards/Use.swift:74:8-74:15 order=0
+ref written-type-guards/Use.swift:77:11-77:15 variable "repo" -> written-type-guards/Use.swift:77:11-77:15 order=0
+ref written-type-guards/Use.swift:77:11-77:15 variable "repo" -> written-type-guards/Use.swift:78:7-78:11 order=1
+ref written-type-guards/Use.swift:7:9-7:15 class "UIView" -> written-type-guards/Use.swift:7:9-7:15 order=0
+ref written-type-guards/Use.swift:81:12-81:16 variable "repo" -> written-type-guards/Use.swift:81:12-81:16 order=0
+ref written-type-guards/Use.swift:81:12-81:16 variable "repo" -> written-type-guards/Use.swift:82:7-82:11 order=1
+ref written-type-guards/Use.swift:84:12-84:16 variable "repo" -> written-type-guards/Use.swift:84:12-84:16 order=0
+ref written-type-guards/Use.swift:84:12-84:16 variable "repo" -> written-type-guards/Use.swift:85:7-85:11 order=1
+ref written-type-guards/Use.swift:87:12-87:16 variable "repo" -> written-type-guards/Use.swift:87:12-87:16 order=0
+ref written-type-guards/Use.swift:87:12-87:16 variable "repo" -> written-type-guards/Use.swift:88:7-88:11 order=1
+ref written-type-guards/Use.swift:8:10-8:23 function "frameworkOnly" -> written-type-guards/Use.swift:8:10-8:23 order=0
+ref written-type-guards/Use.swift:90:12-90:16 variable "repo" -> written-type-guards/Use.swift:90:12-90:16 order=0
+ref written-type-guards/Use.swift:90:12-90:16 variable "repo" -> written-type-guards/Use.swift:91:7-91:11 order=1
+ref written-type-guards/Use.swift:93:15-93:19 variable "repo" -> written-type-guards/Use.swift:93:15-93:19 order=0
+ref written-type-guards/Use.swift:93:15-93:19 variable "repo" -> written-type-guards/Use.swift:94:5-94:9 order=1
+ref written-type-guards/Use.swift:97:7-97:21 class "FrameworkChild" -> written-type-guards/Use.swift:97:7-97:21 order=0
+ref written-type-guards/Use.swift:98:8-98:15 function "inherit" -> written-type-guards/Use.swift:98:8-98:15 order=0
 refs closure-parameter-shadow/Calls.swift:11:44-11:47 variable "hit" -> ok closure-parameter-shadow/Calls.swift:11:44-11:47 variable "hit" coverage=complete scope=indexed_candidates reasons=[] affected=[] count=2 prov={"backend":"native","confidence":"high","resolution":"exact"}
 refs closure-parameter-shadow/Calls.swift:11:9-11:17 variable "inferred" -> ok closure-parameter-shadow/Calls.swift:11:9-11:17 variable "inferred" coverage=complete scope=indexed_candidates reasons=[] affected=[] count=2 prov={"backend":"native","confidence":"high","resolution":"exact"}
 refs closure-parameter-shadow/Calls.swift:18:11-18:17 type "Action" -> ok closure-parameter-shadow/Calls.swift:18:11-18:17 type "Action" coverage=complete scope=indexed_candidates reasons=[] affected=[] count=4 prov={"backend":"native","confidence":"high","resolution":"exact"}
@@ -896,12 +1498,12 @@ refs cross-file-receivers/Main.swift:8:8-8:9 function "e" -> ok cross-file-recei
 refs cross-file-receivers/Main.swift:9:8-9:9 function "f" -> ok cross-file-receivers/Main.swift:9:8-9:9 function "f" coverage=complete scope=indexed_candidates reasons=[] affected=[] count=1 prov={"backend":"native","confidence":"high","resolution":"exact"}
 refs cross-file-receivers/Other.swift:1:7-1:12 class "Other" -> ok cross-file-receivers/Other.swift:1:7-1:12 class "Other" coverage=complete scope=indexed_candidates reasons=[] affected=[] count=1 prov={"backend":"native","confidence":"high","resolution":"exact"}
 refs cross-file-receivers/Other.swift:2:15-2:16 variable "x" -> ok cross-file-receivers/Other.swift:2:15-2:16 variable "x" coverage=complete scope=indexed_candidates reasons=[] affected=[] count=2 prov={"backend":"native","confidence":"high","resolution":"exact"}
-refs cross-file-receivers/Other.swift:2:8-2:12 function "save" -> ok cross-file-receivers/Other.swift:2:8-2:12 function "save" coverage=partial scope=indexed_candidates reasons=["strategy_unavailable"] affected=["cross-file-receivers/Main.swift"] count=1 prov={"backend":"native","confidence":"high","resolution":"exact"}
+refs cross-file-receivers/Other.swift:2:8-2:12 function "save" -> ok cross-file-receivers/Other.swift:2:8-2:12 function "save" coverage=complete scope=indexed_candidates reasons=[] affected=[] count=1 prov={"backend":"native","confidence":"high","resolution":"exact"}
 refs cross-file-receivers/Other.swift:3:15-3:19 function "make" -> ok cross-file-receivers/Other.swift:3:15-3:19 function "make" coverage=complete scope=indexed_candidates reasons=[] affected=[] count=1 prov={"backend":"native","confidence":"high","resolution":"exact"}
 refs cross-file-receivers/Other.swift:4:7-4:12 variable "count" -> ok cross-file-receivers/Other.swift:4:7-4:12 variable "count" coverage=complete scope=indexed_candidates reasons=[] affected=[] count=1 prov={"backend":"native","confidence":"high","resolution":"exact"}
 refs cross-file-receivers/Repo.swift:1:7-1:11 class "Repo" -> ok cross-file-receivers/Repo.swift:1:7-1:11 class "Repo" coverage=complete scope=indexed_candidates reasons=[] affected=[] count=14 prov={"backend":"native","confidence":"high","resolution":"exact"}
 refs cross-file-receivers/Repo.swift:2:15-2:16 variable "x" -> ok cross-file-receivers/Repo.swift:2:15-2:16 variable "x" coverage=complete scope=indexed_candidates reasons=[] affected=[] count=2 prov={"backend":"native","confidence":"high","resolution":"exact"}
-refs cross-file-receivers/Repo.swift:2:8-2:12 function "save" -> ok cross-file-receivers/Repo.swift:2:8-2:12 function "save" coverage=partial scope=indexed_candidates reasons=["strategy_unavailable"] affected=["cross-file-receivers/Main.swift"] count=5 prov={"backend":"native","confidence":"high","resolution":"exact"}
+refs cross-file-receivers/Repo.swift:2:8-2:12 function "save" -> ok cross-file-receivers/Repo.swift:2:8-2:12 function "save" coverage=complete scope=indexed_candidates reasons=[] affected=[] count=8 prov={"backend":"native","confidence":"high","resolution":"exact"}
 refs cross-file-receivers/Repo.swift:3:15-3:19 function "make" -> ok cross-file-receivers/Repo.swift:3:15-3:19 function "make" coverage=complete scope=indexed_candidates reasons=[] affected=[] count=2 prov={"backend":"native","confidence":"high","resolution":"exact"}
 refs cross-file-receivers/Repo.swift:4:7-4:12 variable "count" -> ok cross-file-receivers/Repo.swift:4:7-4:12 variable "count" coverage=complete scope=indexed_candidates reasons=[] affected=[] count=2 prov={"backend":"native","confidence":"high","resolution":"exact"}
 refs cross-file-receivers/Repo.swift:6:18-6:27 variable "inherited" -> ok cross-file-receivers/Repo.swift:6:18-6:27 variable "inherited" coverage=complete scope=indexed_candidates reasons=[] affected=[] count=2 prov={"backend":"native","confidence":"high","resolution":"exact"}
@@ -987,7 +1589,7 @@ refs protocol-property-witness-rename/Main.swift:4:10-4:11 variable "h" -> ok pr
 refs protocol-property-witness-rename/Main.swift:4:22-4:23 variable "m" -> ok protocol-property-witness-rename/Main.swift:4:22-4:23 variable "m" coverage=complete scope=indexed_candidates reasons=[] affected=[] count=2 prov={"backend":"native","confidence":"high","resolution":"exact"}
 refs protocol-property-witness-rename/Main.swift:4:6-4:9 function "use" -> ok protocol-property-witness-rename/Main.swift:4:6-4:9 function "use" coverage=complete scope=indexed_candidates reasons=[] affected=[] count=1 prov={"backend":"native","confidence":"high","resolution":"exact"}
 refs protocol-property-witness-rename/Proto.swift:1:7-1:11 class "Repo" -> ok protocol-property-witness-rename/Proto.swift:1:7-1:11 class "Repo" coverage=complete scope=indexed_candidates reasons=[] affected=[] count=4 prov={"backend":"native","confidence":"high","resolution":"exact"}
-refs protocol-property-witness-rename/Proto.swift:2:8-2:12 function "save" -> ok protocol-property-witness-rename/Proto.swift:2:8-2:12 function "save" coverage=partial scope=indexed_candidates reasons=["strategy_unavailable"] affected=["protocol-property-witness-rename/Main.swift"] count=1 prov={"backend":"native","confidence":"high","resolution":"exact"}
+refs protocol-property-witness-rename/Proto.swift:2:8-2:12 function "save" -> ok protocol-property-witness-rename/Proto.swift:2:8-2:12 function "save" coverage=partial scope=indexed_candidates reasons=["strategy_unavailable"] affected=["protocol-property-witness-rename/Main.swift"] count=2 prov={"backend":"native","confidence":"high","resolution":"exact"}
 refs protocol-property-witness-rename/Proto.swift:4:10-4:17 type "HasRepo" -> ok protocol-property-witness-rename/Proto.swift:4:10-4:17 type "HasRepo" coverage=complete scope=indexed_candidates reasons=[] affected=[] count=3 prov={"backend":"native","confidence":"high","resolution":"exact"}
 refs protocol-property-witness-rename/Proto.swift:5:7-5:11 variable "repo" -> ok protocol-property-witness-rename/Proto.swift:5:7-5:11 variable "repo" coverage=partial scope=indexed_candidates reasons=["strategy_unavailable"] affected=["protocol-property-witness-rename/Main.swift"] count=2 prov={"backend":"native","confidence":"high","resolution":"exact"}
 refs receiver-guards/capture-list-shadows-property/Case33Main.swift:1:7-1:13 class "Main33" -> ok receiver-guards/capture-list-shadows-property/Case33Main.swift:1:7-1:13 class "Main33" coverage=partial scope=indexed_candidates reasons=["strategy_unavailable"] affected=[] count=1 prov={"backend":"native","confidence":"high","resolution":"exact"}
@@ -1020,19 +1622,19 @@ refs receiver-guards/guard-let-shadows-property/Case31Repo.swift:4:7-4:10 class 
 refs receiver-guards/guard-let-shadows-property/Case31Repo.swift:5:8-5:12 function "save" -> ok receiver-guards/guard-let-shadows-property/Case31Repo.swift:5:8-5:12 function "save" coverage=partial scope=indexed_candidates reasons=["strategy_unavailable"] affected=["receiver-guards/guard-let-shadows-property/Case31Main.swift"] count=1 prov={"backend":"native","confidence":"high","resolution":"exact"}
 refs receiver-guards/inherited-property-nested-type-scope/Case32Base.swift:1:7-1:13 class "Base32" -> ok receiver-guards/inherited-property-nested-type-scope/Case32Base.swift:1:7-1:13 class "Base32" coverage=partial scope=indexed_candidates reasons=["strategy_unavailable"] affected=[] count=2 prov={"backend":"native","confidence":"high","resolution":"exact"}
 refs receiver-guards/inherited-property-nested-type-scope/Case32Base.swift:2:9-2:15 class "Repo32" -> ok receiver-guards/inherited-property-nested-type-scope/Case32Base.swift:2:9-2:15 class "Repo32" coverage=partial scope=indexed_candidates reasons=["strategy_unavailable"] affected=[] count=3 prov={"backend":"native","confidence":"high","resolution":"exact"}
-refs receiver-guards/inherited-property-nested-type-scope/Case32Base.swift:3:10-3:14 function "save" -> ok receiver-guards/inherited-property-nested-type-scope/Case32Base.swift:3:10-3:14 function "save" coverage=partial scope=indexed_candidates reasons=["strategy_unavailable"] affected=["receiver-guards/inherited-property-nested-type-scope/Case32Main.swift"] count=1 prov={"backend":"native","confidence":"high","resolution":"exact"}
+refs receiver-guards/inherited-property-nested-type-scope/Case32Base.swift:3:10-3:14 function "save" -> ok receiver-guards/inherited-property-nested-type-scope/Case32Base.swift:3:10-3:14 function "save" coverage=partial scope=indexed_candidates reasons=["strategy_unavailable"] affected=[] count=2 prov={"backend":"native","confidence":"high","resolution":"exact"}
 refs receiver-guards/inherited-property-nested-type-scope/Case32Base.swift:5:7-5:11 variable "repo" -> ok receiver-guards/inherited-property-nested-type-scope/Case32Base.swift:5:7-5:11 variable "repo" coverage=partial scope=indexed_candidates reasons=["strategy_unavailable"] affected=[] count=2 prov={"backend":"native","confidence":"high","resolution":"exact"}
 refs receiver-guards/inherited-property-nested-type-scope/Case32Main.swift:1:7-1:13 class "Repo32" -> ok receiver-guards/inherited-property-nested-type-scope/Case32Main.swift:1:7-1:13 class "Repo32" coverage=partial scope=indexed_candidates reasons=["strategy_unavailable"] affected=[] count=1 prov={"backend":"native","confidence":"high","resolution":"exact"}
-refs receiver-guards/inherited-property-nested-type-scope/Case32Main.swift:2:8-2:12 function "save" -> ok receiver-guards/inherited-property-nested-type-scope/Case32Main.swift:2:8-2:12 function "save" coverage=partial scope=indexed_candidates reasons=["strategy_unavailable"] affected=["receiver-guards/inherited-property-nested-type-scope/Case32Main.swift"] count=1 prov={"backend":"native","confidence":"high","resolution":"exact"}
+refs receiver-guards/inherited-property-nested-type-scope/Case32Main.swift:2:8-2:12 function "save" -> ok receiver-guards/inherited-property-nested-type-scope/Case32Main.swift:2:8-2:12 function "save" coverage=partial scope=indexed_candidates reasons=["strategy_unavailable"] affected=[] count=1 prov={"backend":"native","confidence":"high","resolution":"exact"}
 refs receiver-guards/inherited-property-nested-type-scope/Case32Main.swift:4:7-4:13 class "Main32" -> ok receiver-guards/inherited-property-nested-type-scope/Case32Main.swift:4:7-4:13 class "Main32" coverage=partial scope=indexed_candidates reasons=["strategy_unavailable"] affected=[] count=1 prov={"backend":"native","confidence":"high","resolution":"exact"}
 refs receiver-guards/inherited-property-nested-type-scope/Case32Main.swift:5:8-5:11 function "run" -> ok receiver-guards/inherited-property-nested-type-scope/Case32Main.swift:5:8-5:11 function "run" coverage=partial scope=indexed_candidates reasons=["strategy_unavailable"] affected=[] count=1 prov={"backend":"native","confidence":"high","resolution":"exact"}
 refs receiver-guards/nested-class-shadows-top-level/Case34A.swift:1:7-1:13 class "Repo34" -> ok receiver-guards/nested-class-shadows-top-level/Case34A.swift:1:7-1:13 class "Repo34" coverage=partial scope=indexed_candidates reasons=["strategy_unavailable"] affected=[] count=2 prov={"backend":"native","confidence":"high","resolution":"exact"}
-refs receiver-guards/nested-class-shadows-top-level/Case34A.swift:2:8-2:12 function "save" -> ok receiver-guards/nested-class-shadows-top-level/Case34A.swift:2:8-2:12 function "save" coverage=partial scope=indexed_candidates reasons=["strategy_unavailable"] affected=[] count=1 prov={"backend":"native","confidence":"high","resolution":"exact"}
+refs receiver-guards/nested-class-shadows-top-level/Case34A.swift:2:8-2:12 function "save" -> ok receiver-guards/nested-class-shadows-top-level/Case34A.swift:2:8-2:12 function "save" coverage=partial scope=indexed_candidates reasons=["strategy_unavailable"] affected=[] count=2 prov={"backend":"native","confidence":"high","resolution":"exact"}
 refs receiver-guards/nested-class-shadows-top-level/Case34Main.swift:1:10-1:11 variable "p" -> ok receiver-guards/nested-class-shadows-top-level/Case34Main.swift:1:10-1:11 variable "p" coverage=partial scope=indexed_candidates reasons=["strategy_unavailable"] affected=[] count=2 prov={"backend":"native","confidence":"high","resolution":"exact"}
 refs receiver-guards/nested-class-shadows-top-level/Case34Main.swift:1:6-1:9 function "run" -> ok receiver-guards/nested-class-shadows-top-level/Case34Main.swift:1:6-1:9 function "run" coverage=partial scope=indexed_candidates reasons=["strategy_unavailable"] affected=[] count=1 prov={"backend":"native","confidence":"high","resolution":"exact"}
 refs receiver-guards/nested-class-shadows-top-level/Case34Main.swift:4:7-4:14 class "Other34" -> ok receiver-guards/nested-class-shadows-top-level/Case34Main.swift:4:7-4:14 class "Other34" coverage=partial scope=indexed_candidates reasons=["strategy_unavailable"] affected=[] count=1 prov={"backend":"native","confidence":"high","resolution":"exact"}
 refs receiver-guards/nested-class-shadows-top-level/Case34Main.swift:5:9-5:15 class "Repo34" -> ok receiver-guards/nested-class-shadows-top-level/Case34Main.swift:5:9-5:15 class "Repo34" coverage=partial scope=indexed_candidates reasons=["strategy_unavailable"] affected=[] count=1 prov={"backend":"native","confidence":"high","resolution":"exact"}
-refs receiver-guards/nested-class-shadows-top-level/Case34Main.swift:6:10-6:14 function "save" -> ok receiver-guards/nested-class-shadows-top-level/Case34Main.swift:6:10-6:14 function "save" coverage=partial scope=indexed_candidates reasons=["strategy_unavailable"] affected=[] count=2 prov={"backend":"native","confidence":"high","resolution":"exact"}
+refs receiver-guards/nested-class-shadows-top-level/Case34Main.swift:6:10-6:14 function "save" -> ok receiver-guards/nested-class-shadows-top-level/Case34Main.swift:6:10-6:14 function "save" coverage=partial scope=indexed_candidates reasons=["strategy_unavailable"] affected=[] count=1 prov={"backend":"native","confidence":"high","resolution":"exact"}
 refs static-argument/Members.swift:1:13-1:14 variable "n" -> ok static-argument/Members.swift:1:13-1:14 variable "n" coverage=complete scope=indexed_candidates reasons=[] affected=[] count=2 prov={"backend":"native","confidence":"high","resolution":"exact"}
 refs static-argument/Members.swift:1:6-1:10 function "call" -> ok static-argument/Members.swift:1:6-1:10 function "call" coverage=complete scope=indexed_candidates reasons=[] affected=[] count=2 prov={"backend":"native","confidence":"high","resolution":"exact"}
 refs static-argument/Members.swift:2:7-2:8 class "A" -> ok static-argument/Members.swift:2:7-2:8 class "A" coverage=complete scope=indexed_candidates reasons=[] affected=[] count=1 prov={"backend":"native","confidence":"high","resolution":"exact"}
@@ -1040,3 +1642,113 @@ refs static-argument/Members.swift:3:15-3:16 function "f" -> ok static-argument/
 refs static-argument/Members.swift:4:22-4:28 variable "ONE_MB" -> ok static-argument/Members.swift:4:22-4:28 variable "ONE_MB" coverage=complete scope=indexed_candidates reasons=[] affected=[] count=2 prov={"backend":"native","confidence":"high","resolution":"exact"}
 refs static-argument/Members.swift:6:22-6:28 variable "ONE_MB" -> ok static-argument/Members.swift:6:22-6:28 variable "ONE_MB" coverage=complete scope=indexed_candidates reasons=[] affected=[] count=1 prov={"backend":"native","confidence":"high","resolution":"exact"}
 refs static-argument/Members.swift:6:7-6:8 class "B" -> ok static-argument/Members.swift:6:7-6:8 class "B" coverage=complete scope=indexed_candidates reasons=[] affected=[] count=1 prov={"backend":"native","confidence":"high","resolution":"exact"}
+refs written-type-guards/Extensions.swift:10:8-10:19 function "constrained" -> ok written-type-guards/Extensions.swift:10:8-10:19 function "constrained" coverage=partial scope=indexed_candidates reasons=["strategy_unavailable"] affected=["written-type-guards/Use.swift"] count=1 prov={"backend":"native","confidence":"high","resolution":"exact"}
+refs written-type-guards/Extensions.swift:12:11-12:17 class "UIView" -> ok written-type-guards/Extensions.swift:12:11-12:17 class "UIView" coverage=complete scope=indexed_candidates reasons=[] affected=[] count=1 prov={"backend":"native","confidence":"high","resolution":"exact"}
+refs written-type-guards/Extensions.swift:13:8-13:21 function "frameworkOnly" -> ok written-type-guards/Extensions.swift:13:8-13:21 function "frameworkOnly" coverage=complete scope=indexed_candidates reasons=[] affected=[] count=2 prov={"backend":"native","confidence":"high","resolution":"exact"}
+refs written-type-guards/Extensions.swift:15:11-15:18 class "UILabel" -> ok written-type-guards/Extensions.swift:15:11-15:18 class "UILabel" coverage=complete scope=indexed_candidates reasons=[] affected=[] count=1 prov={"backend":"native","confidence":"high","resolution":"exact"}
+refs written-type-guards/Extensions.swift:16:8-16:21 function "inheritedOnly" -> ok written-type-guards/Extensions.swift:16:8-16:21 function "inheritedOnly" coverage=partial scope=indexed_candidates reasons=["strategy_unavailable"] affected=["written-type-guards/Use.swift"] count=1 prov={"backend":"native","confidence":"high","resolution":"exact"}
+refs written-type-guards/Extensions.swift:17:8-17:18 function "unusedOnly" -> ok written-type-guards/Extensions.swift:17:8-17:18 function "unusedOnly" coverage=complete scope=indexed_candidates reasons=[] affected=[] count=1 prov={"backend":"native","confidence":"high","resolution":"exact"}
+refs written-type-guards/Extensions.swift:19:11-19:22 class "WrittenHost" -> ok written-type-guards/Extensions.swift:19:11-19:22 class "WrittenHost" coverage=complete scope=indexed_candidates reasons=[] affected=[] count=1 prov={"backend":"native","confidence":"high","resolution":"exact"}
+refs written-type-guards/Extensions.swift:20:10-20:23 class "ExtensionRepo" -> ok written-type-guards/Extensions.swift:20:10-20:23 class "ExtensionRepo" coverage=complete scope=indexed_candidates reasons=[] affected=[] count=2 prov={"backend":"native","confidence":"high","resolution":"exact"}
+refs written-type-guards/Extensions.swift:21:10-21:14 function "save" -> ok written-type-guards/Extensions.swift:21:10-21:14 function "save" coverage=partial scope=indexed_candidates reasons=["strategy_unavailable"] affected=["written-type-guards/Use.swift"] count=2 prov={"backend":"native","confidence":"high","resolution":"exact"}
+refs written-type-guards/Extensions.swift:3:11-3:22 class "WrittenRepo" -> ok written-type-guards/Extensions.swift:3:11-3:22 class "WrittenRepo" coverage=complete scope=indexed_candidates reasons=[] affected=[] count=1 prov={"backend":"native","confidence":"high","resolution":"exact"}
+refs written-type-guards/Extensions.swift:4:8-4:21 function "extensionOnly" -> ok written-type-guards/Extensions.swift:4:8-4:21 function "extensionOnly" coverage=complete scope=indexed_candidates reasons=[] affected=[] count=2 prov={"backend":"native","confidence":"high","resolution":"exact"}
+refs written-type-guards/Extensions.swift:6:11-6:14 class "Box" -> ok written-type-guards/Extensions.swift:6:11-6:14 class "Box" coverage=complete scope=indexed_candidates reasons=[] affected=[] count=1 prov={"backend":"native","confidence":"high","resolution":"exact"}
+refs written-type-guards/Extensions.swift:7:8-7:19 function "constrained" -> ok written-type-guards/Extensions.swift:7:8-7:19 function "constrained" coverage=partial scope=indexed_candidates reasons=["strategy_unavailable"] affected=["written-type-guards/Use.swift"] count=1 prov={"backend":"native","confidence":"high","resolution":"exact"}
+refs written-type-guards/Extensions.swift:9:11-9:14 class "Box" -> ok written-type-guards/Extensions.swift:9:11-9:14 class "Box" coverage=complete scope=indexed_candidates reasons=[] affected=[] count=1 prov={"backend":"native","confidence":"high","resolution":"exact"}
+refs written-type-guards/Owners.swift:10:8-10:16 function "fileOnly" -> ok written-type-guards/Owners.swift:10:8-10:16 function "fileOnly" coverage=partial scope=indexed_candidates reasons=["strategy_unavailable"] affected=["written-type-guards/Use.swift"] count=1 prov={"backend":"native","confidence":"high","resolution":"exact"}
+refs written-type-guards/Owners.swift:11:8-11:20 function "concreteOnly" -> ok written-type-guards/Owners.swift:11:8-11:20 function "concreteOnly" coverage=partial scope=indexed_candidates reasons=["strategy_unavailable"] affected=["written-type-guards/Use.swift"] count=1 prov={"backend":"native","confidence":"high","resolution":"exact"}
+refs written-type-guards/Owners.swift:13:7-13:19 class "OverrideRepo" -> ok written-type-guards/Owners.swift:13:7-13:19 class "OverrideRepo" coverage=complete scope=indexed_candidates reasons=[] affected=[] count=5 prov={"backend":"native","confidence":"high","resolution":"exact"}
+refs written-type-guards/Owners.swift:14:17-14:21 function "save" -> ok written-type-guards/Owners.swift:14:17-14:21 function "save" coverage=partial scope=indexed_candidates reasons=["strategy_unavailable"] affected=["written-type-guards/Use.swift"] count=3 prov={"backend":"native","confidence":"high","resolution":"exact"}
+refs written-type-guards/Owners.swift:16:7-16:18 class "WrittenBase" -> ok written-type-guards/Owners.swift:16:7-16:18 class "WrittenBase" coverage=complete scope=indexed_candidates reasons=[] affected=[] count=2 prov={"backend":"native","confidence":"high","resolution":"exact"}
+refs written-type-guards/Owners.swift:17:9-17:19 class "NestedRepo" -> ok written-type-guards/Owners.swift:17:9-17:19 class "NestedRepo" coverage=complete scope=indexed_candidates reasons=[] affected=[] count=5 prov={"backend":"native","confidence":"high","resolution":"exact"}
+refs written-type-guards/Owners.swift:18:10-18:14 function "save" -> ok written-type-guards/Owners.swift:18:10-18:14 function "save" coverage=partial scope=indexed_candidates reasons=["strategy_unavailable"] affected=["written-type-guards/Use.swift"] count=3 prov={"backend":"native","confidence":"high","resolution":"exact"}
+refs written-type-guards/Owners.swift:1:7-1:18 class "WrittenRepo" -> ok written-type-guards/Owners.swift:1:7-1:18 class "WrittenRepo" coverage=complete scope=indexed_candidates reasons=[] affected=[] count=36 prov={"backend":"native","confidence":"high","resolution":"exact"}
+refs written-type-guards/Owners.swift:20:7-20:11 variable "item" -> ok written-type-guards/Owners.swift:20:7-20:11 variable "item" coverage=complete scope=indexed_candidates reasons=[] affected=[] count=2 prov={"backend":"native","confidence":"high","resolution":"exact"}
+refs written-type-guards/Owners.swift:21:9-21:15 class "Region" -> ok written-type-guards/Owners.swift:21:9-21:15 class "Region" coverage=complete scope=indexed_candidates reasons=[] affected=[] count=2 prov={"backend":"native","confidence":"high","resolution":"exact"}
+refs written-type-guards/Owners.swift:22:11-22:15 class "Repo" -> ok written-type-guards/Owners.swift:22:11-22:15 class "Repo" coverage=complete scope=indexed_candidates reasons=[] affected=[] count=2 prov={"backend":"native","confidence":"high","resolution":"exact"}
+refs written-type-guards/Owners.swift:22:23-22:29 function "locate" -> ok written-type-guards/Owners.swift:22:23-22:29 function "locate" coverage=partial scope=indexed_candidates reasons=["strategy_unavailable"] affected=["written-type-guards/Use.swift"] count=2 prov={"backend":"native","confidence":"high","resolution":"exact"}
+refs written-type-guards/Owners.swift:24:7-24:15 variable "replaced" -> ok written-type-guards/Owners.swift:24:7-24:15 variable "replaced" coverage=complete scope=indexed_candidates reasons=[] affected=[] count=1 prov={"backend":"native","confidence":"high","resolution":"exact"}
+refs written-type-guards/Owners.swift:26:7-26:17 class "NestedRepo" -> ok written-type-guards/Owners.swift:26:7-26:17 class "NestedRepo" coverage=complete scope=indexed_candidates reasons=[] affected=[] count=1 prov={"backend":"native","confidence":"high","resolution":"exact"}
+refs written-type-guards/Owners.swift:27:8-27:12 function "save" -> ok written-type-guards/Owners.swift:27:8-27:12 function "save" coverage=partial scope=indexed_candidates reasons=["strategy_unavailable"] affected=["written-type-guards/Use.swift"] count=1 prov={"backend":"native","confidence":"high","resolution":"exact"}
+refs written-type-guards/Owners.swift:29:7-29:13 class "Region" -> ok written-type-guards/Owners.swift:29:7-29:13 class "Region" coverage=complete scope=indexed_candidates reasons=[] affected=[] count=1 prov={"backend":"native","confidence":"high","resolution":"exact"}
+refs written-type-guards/Owners.swift:2:8-2:12 function "save" -> ok written-type-guards/Owners.swift:2:8-2:12 function "save" coverage=partial scope=indexed_candidates reasons=["strategy_unavailable"] affected=["written-type-guards/Use.swift"] count=14 prov={"backend":"native","confidence":"high","resolution":"exact"}
+refs written-type-guards/Owners.swift:30:21-30:27 function "locate" -> ok written-type-guards/Owners.swift:30:21-30:27 function "locate" coverage=partial scope=indexed_candidates reasons=["strategy_unavailable"] affected=["written-type-guards/Use.swift"] count=1 prov={"backend":"native","confidence":"high","resolution":"exact"}
+refs written-type-guards/Owners.swift:30:9-30:13 class "Repo" -> ok written-type-guards/Owners.swift:30:9-30:13 class "Repo" coverage=complete scope=indexed_candidates reasons=[] affected=[] count=1 prov={"backend":"native","confidence":"high","resolution":"exact"}
+refs written-type-guards/Owners.swift:32:7-32:15 class "Wrapping" -> ok written-type-guards/Owners.swift:32:7-32:15 class "Wrapping" coverage=complete scope=indexed_candidates reasons=[] affected=[] count=3 prov={"backend":"native","confidence":"high","resolution":"exact"}
+refs written-type-guards/Owners.swift:33:17-33:23 class "Hidden" -> ok written-type-guards/Owners.swift:33:17-33:23 class "Hidden" coverage=complete scope=indexed_candidates reasons=[] affected=[] count=1 prov={"backend":"native","confidence":"high","resolution":"exact"}
+refs written-type-guards/Owners.swift:33:31-33:37 function "locate" -> ok written-type-guards/Owners.swift:33:31-33:37 function "locate" coverage=partial scope=indexed_candidates reasons=["strategy_unavailable"] affected=["written-type-guards/Use.swift"] count=1 prov={"backend":"native","confidence":"high","resolution":"exact"}
+refs written-type-guards/Owners.swift:34:21-34:29 class "FileOnly" -> ok written-type-guards/Owners.swift:34:21-34:29 class "FileOnly" coverage=complete scope=indexed_candidates reasons=[] affected=[] count=1 prov={"backend":"native","confidence":"high","resolution":"exact"}
+refs written-type-guards/Owners.swift:34:37-34:43 function "locate" -> ok written-type-guards/Owners.swift:34:37-34:43 function "locate" coverage=partial scope=indexed_candidates reasons=["strategy_unavailable"] affected=["written-type-guards/Use.swift"] count=1 prov={"backend":"native","confidence":"high","resolution":"exact"}
+refs written-type-guards/Owners.swift:36:8-36:14 class "Middle" -> ok written-type-guards/Owners.swift:36:8-36:14 class "Middle" coverage=complete scope=indexed_candidates reasons=[] affected=[] count=3 prov={"backend":"native","confidence":"high","resolution":"exact"}
+refs written-type-guards/Owners.swift:37:7-37:11 variable "repo" -> ok written-type-guards/Owners.swift:37:7-37:11 variable "repo" coverage=partial scope=indexed_candidates reasons=["strategy_unavailable"] affected=["written-type-guards/Use.swift"] count=2 prov={"backend":"native","confidence":"high","resolution":"exact"}
+refs written-type-guards/Owners.swift:39:8-39:11 class "Box" -> ok written-type-guards/Owners.swift:39:8-39:11 class "Box" coverage=complete scope=indexed_candidates reasons=[] affected=[] count=7 prov={"backend":"native","confidence":"high","resolution":"exact"}
+refs written-type-guards/Owners.swift:3:16-3:22 function "hidden" -> ok written-type-guards/Owners.swift:3:16-3:22 function "hidden" coverage=complete scope=indexed_candidates reasons=[] affected=[] count=1 prov={"backend":"native","confidence":"high","resolution":"exact"}
+refs written-type-guards/Owners.swift:40:8-40:12 function "save" -> ok written-type-guards/Owners.swift:40:8-40:12 function "save" coverage=partial scope=indexed_candidates reasons=["strategy_unavailable"] affected=["written-type-guards/Use.swift"] count=2 prov={"backend":"native","confidence":"high","resolution":"exact"}
+refs written-type-guards/Owners.swift:42:10-42:16 type "Saving" -> ok written-type-guards/Owners.swift:42:10-42:16 type "Saving" coverage=complete scope=indexed_candidates reasons=[] affected=[] count=5 prov={"backend":"native","confidence":"high","resolution":"exact"}
+refs written-type-guards/Owners.swift:43:8-43:12 function "save" -> ok written-type-guards/Owners.swift:43:8-43:12 function "save" coverage=partial scope=indexed_candidates reasons=["strategy_unavailable"] affected=["written-type-guards/Use.swift"] count=4 prov={"backend":"native","confidence":"high","resolution":"exact"}
+refs written-type-guards/Owners.swift:45:8-45:16 class "Concrete" -> ok written-type-guards/Owners.swift:45:8-45:16 class "Concrete" coverage=complete scope=indexed_candidates reasons=[] affected=[] count=4 prov={"backend":"native","confidence":"high","resolution":"exact"}
+refs written-type-guards/Owners.swift:46:8-46:12 function "save" -> ok written-type-guards/Owners.swift:46:8-46:12 function "save" coverage=partial scope=indexed_candidates reasons=["strategy_unavailable"] affected=["written-type-guards/Use.swift"] count=1 prov={"backend":"native","confidence":"high","resolution":"exact"}
+refs written-type-guards/Owners.swift:47:8-47:20 function "concreteOnly" -> ok written-type-guards/Owners.swift:47:8-47:20 function "concreteOnly" coverage=partial scope=indexed_candidates reasons=["strategy_unavailable"] affected=["written-type-guards/Use.swift"] count=1 prov={"backend":"native","confidence":"high","resolution":"exact"}
+refs written-type-guards/Owners.swift:49:11-49:23 type "WrittenAlias" -> ok written-type-guards/Owners.swift:49:11-49:23 type "WrittenAlias" coverage=complete scope=indexed_candidates reasons=[] affected=[] count=2 prov={"backend":"native","confidence":"high","resolution":"exact"}
+refs written-type-guards/Owners.swift:4:20-4:28 function "fileOnly" -> ok written-type-guards/Owners.swift:4:20-4:28 function "fileOnly" coverage=complete scope=indexed_candidates reasons=[] affected=[] count=1 prov={"backend":"native","confidence":"high","resolution":"exact"}
+refs written-type-guards/Owners.swift:50:11-50:27 type "SpecializedAlias" -> ok written-type-guards/Owners.swift:50:11-50:27 type "SpecializedAlias" coverage=complete scope=indexed_candidates reasons=[] affected=[] count=2 prov={"backend":"native","confidence":"high","resolution":"exact"}
+refs written-type-guards/Owners.swift:6:7-6:16 class "OtherRepo" -> ok written-type-guards/Owners.swift:6:7-6:16 class "OtherRepo" coverage=complete scope=indexed_candidates reasons=[] affected=[] count=4 prov={"backend":"native","confidence":"high","resolution":"exact"}
+refs written-type-guards/Owners.swift:7:8-7:12 function "save" -> ok written-type-guards/Owners.swift:7:8-7:12 function "save" coverage=partial scope=indexed_candidates reasons=["strategy_unavailable"] affected=["written-type-guards/Use.swift"] count=5 prov={"backend":"native","confidence":"high","resolution":"exact"}
+refs written-type-guards/Owners.swift:8:8-8:21 function "extensionOnly" -> ok written-type-guards/Owners.swift:8:8-8:21 function "extensionOnly" coverage=complete scope=indexed_candidates reasons=[] affected=[] count=1 prov={"backend":"native","confidence":"high","resolution":"exact"}
+refs written-type-guards/Owners.swift:9:8-9:14 function "hidden" -> ok written-type-guards/Owners.swift:9:8-9:14 function "hidden" coverage=partial scope=indexed_candidates reasons=["strategy_unavailable"] affected=["written-type-guards/Use.swift"] count=1 prov={"backend":"native","confidence":"high","resolution":"exact"}
+refs written-type-guards/Use.swift:102:6-102:14 function "makeRepo" -> ok written-type-guards/Use.swift:102:6-102:14 function "makeRepo" coverage=complete scope=indexed_candidates reasons=[] affected=[] count=4 prov={"backend":"native","confidence":"high","resolution":"exact"}
+refs written-type-guards/Use.swift:103:122-103:126 variable "make" -> ok written-type-guards/Use.swift:103:122-103:126 variable "make" coverage=complete scope=indexed_candidates reasons=[] affected=[] count=2 prov={"backend":"native","confidence":"high","resolution":"exact"}
+refs written-type-guards/Use.swift:103:22-103:27 variable "value" -> ok written-type-guards/Use.swift:103:22-103:27 variable "value" coverage=complete scope=indexed_candidates reasons=[] affected=[] count=2 prov={"backend":"native","confidence":"high","resolution":"exact"}
+refs written-type-guards/Use.swift:103:34-103:39 variable "tuple" -> ok written-type-guards/Use.swift:103:34-103:39 variable "tuple" coverage=complete scope=indexed_candidates reasons=[] affected=[] count=2 prov={"backend":"native","confidence":"high","resolution":"exact"}
+refs written-type-guards/Use.swift:103:6-103:16 function "containers" -> ok written-type-guards/Use.swift:103:6-103:16 function "containers" coverage=complete scope=indexed_candidates reasons=[] affected=[] count=1 prov={"backend":"native","confidence":"high","resolution":"exact"}
+refs written-type-guards/Use.swift:103:71-103:75 variable "rows" -> ok written-type-guards/Use.swift:103:71-103:75 variable "rows" coverage=complete scope=indexed_candidates reasons=[] affected=[] count=2 prov={"backend":"native","confidence":"high","resolution":"exact"}
+refs written-type-guards/Use.swift:103:94-103:98 variable "dict" -> ok written-type-guards/Use.swift:103:94-103:98 variable "dict" coverage=complete scope=indexed_candidates reasons=[] affected=[] count=2 prov={"backend":"native","confidence":"high","resolution":"exact"}
+refs written-type-guards/Use.swift:110:29-110:34 variable "value" -> ok written-type-guards/Use.swift:110:29-110:34 variable "value" coverage=complete scope=indexed_candidates reasons=[] affected=[] count=2 prov={"backend":"native","confidence":"high","resolution":"exact"}
+refs written-type-guards/Use.swift:110:6-110:13 function "generic" -> ok written-type-guards/Use.swift:110:6-110:13 function "generic" coverage=complete scope=indexed_candidates reasons=[] affected=[] count=1 prov={"backend":"native","confidence":"high","resolution":"exact"}
+refs written-type-guards/Use.swift:111:7-111:11 variable "copy" -> ok written-type-guards/Use.swift:111:7-111:11 variable "copy" coverage=complete scope=indexed_candidates reasons=[] affected=[] count=2 prov={"backend":"native","confidence":"high","resolution":"exact"}
+refs written-type-guards/Use.swift:11:7-11:18 class "WrittenHost" -> ok written-type-guards/Use.swift:11:7-11:18 class "WrittenHost" coverage=complete scope=indexed_candidates reasons=[] affected=[] count=3 prov={"backend":"native","confidence":"high","resolution":"exact"}
+refs written-type-guards/Use.swift:12:7-12:24 variable "itemFromBaseScope" -> ok written-type-guards/Use.swift:12:7-12:24 variable "itemFromBaseScope" coverage=complete scope=indexed_candidates reasons=[] affected=[] count=2 prov={"backend":"native","confidence":"high","resolution":"exact"}
+refs written-type-guards/Use.swift:13:7-13:13 variable "middle" -> ok written-type-guards/Use.swift:13:7-13:13 variable "middle" coverage=complete scope=indexed_candidates reasons=[] affected=[] count=2 prov={"backend":"native","confidence":"high","resolution":"exact"}
+refs written-type-guards/Use.swift:14:7-14:11 variable "repo" -> ok written-type-guards/Use.swift:14:7-14:11 variable "repo" coverage=complete scope=indexed_candidates reasons=[] affected=[] count=6 prov={"backend":"native","confidence":"high","resolution":"exact"}
+refs written-type-guards/Use.swift:15:16-15:24 variable "replaced" -> ok written-type-guards/Use.swift:15:16-15:24 variable "replaced" coverage=complete scope=indexed_candidates reasons=[] affected=[] count=2 prov={"backend":"native","confidence":"high","resolution":"exact"}
+refs written-type-guards/Use.swift:16:12-16:20 variable "weakRepo" -> ok written-type-guards/Use.swift:16:12-16:20 variable "weakRepo" coverage=complete scope=indexed_candidates reasons=[] affected=[] count=4 prov={"backend":"native","confidence":"high","resolution":"exact"}
+refs written-type-guards/Use.swift:17:7-17:17 variable "forcedRepo" -> ok written-type-guards/Use.swift:17:7-17:17 variable "forcedRepo" coverage=complete scope=indexed_candidates reasons=[] affected=[] count=2 prov={"backend":"native","confidence":"high","resolution":"exact"}
+refs written-type-guards/Use.swift:18:12-18:20 variable "lazyRepo" -> ok written-type-guards/Use.swift:18:12-18:20 variable "lazyRepo" coverage=complete scope=indexed_candidates reasons=[] affected=[] count=2 prov={"backend":"native","confidence":"high","resolution":"exact"}
+refs written-type-guards/Use.swift:19:14-19:20 variable "shared" -> ok written-type-guards/Use.swift:19:14-19:20 variable "shared" coverage=partial scope=indexed_candidates reasons=["strategy_unavailable"] affected=["written-type-guards/Use.swift"] count=2 prov={"backend":"native","confidence":"high","resolution":"exact"}
+refs written-type-guards/Use.swift:20:13-20:24 variable "sharedClass" -> ok written-type-guards/Use.swift:20:13-20:24 variable "sharedClass" coverage=complete scope=indexed_candidates reasons=[] affected=[] count=2 prov={"backend":"native","confidence":"high","resolution":"exact"}
+refs written-type-guards/Use.swift:21:7-21:15 variable "inferred" -> ok written-type-guards/Use.swift:21:7-21:15 variable "inferred" coverage=complete scope=indexed_candidates reasons=[] affected=[] count=2 prov={"backend":"native","confidence":"high","resolution":"exact"}
+refs written-type-guards/Use.swift:22:7-22:12 variable "alias" -> ok written-type-guards/Use.swift:22:7-22:12 variable "alias" coverage=complete scope=indexed_candidates reasons=[] affected=[] count=2 prov={"backend":"native","confidence":"high","resolution":"exact"}
+refs written-type-guards/Use.swift:23:7-23:23 variable "specializedAlias" -> ok written-type-guards/Use.swift:23:7-23:23 variable "specializedAlias" coverage=complete scope=indexed_candidates reasons=[] affected=[] count=2 prov={"backend":"native","confidence":"high","resolution":"exact"}
+refs written-type-guards/Use.swift:24:7-24:12 variable "boxed" -> ok written-type-guards/Use.swift:24:7-24:12 variable "boxed" coverage=complete scope=indexed_candidates reasons=[] affected=[] count=3 prov={"backend":"native","confidence":"high","resolution":"exact"}
+refs written-type-guards/Use.swift:25:7-25:13 variable "erased" -> ok written-type-guards/Use.swift:25:7-25:13 variable "erased" coverage=complete scope=indexed_candidates reasons=[] affected=[] count=3 prov={"backend":"native","confidence":"high","resolution":"exact"}
+refs written-type-guards/Use.swift:26:7-26:17 variable "hiddenType" -> ok written-type-guards/Use.swift:26:7-26:17 variable "hiddenType" coverage=complete scope=indexed_candidates reasons=[] affected=[] count=2 prov={"backend":"native","confidence":"high","resolution":"exact"}
+refs written-type-guards/Use.swift:27:7-27:19 variable "protocolRepo" -> ok written-type-guards/Use.swift:27:7-27:19 variable "protocolRepo" coverage=complete scope=indexed_candidates reasons=[] affected=[] count=2 prov={"backend":"native","confidence":"high","resolution":"exact"}
+refs written-type-guards/Use.swift:28:7-28:13 variable "region" -> ok written-type-guards/Use.swift:28:7-28:13 variable "region" coverage=complete scope=indexed_candidates reasons=[] affected=[] count=2 prov={"backend":"native","confidence":"high","resolution":"exact"}
+refs written-type-guards/Use.swift:29:7-29:17 variable "overridden" -> ok written-type-guards/Use.swift:29:7-29:17 variable "overridden" coverage=complete scope=indexed_candidates reasons=[] affected=[] count=2 prov={"backend":"native","confidence":"high","resolution":"exact"}
+refs written-type-guards/Use.swift:30:19-30:27 variable "optional" -> ok written-type-guards/Use.swift:30:19-30:27 variable "optional" coverage=complete scope=indexed_candidates reasons=[] affected=[] count=2 prov={"backend":"native","confidence":"high","resolution":"exact"}
+refs written-type-guards/Use.swift:30:45-30:49 variable "view" -> ok written-type-guards/Use.swift:30:45-30:49 variable "view" coverage=complete scope=indexed_candidates reasons=[] affected=[] count=2 prov={"backend":"native","confidence":"high","resolution":"exact"}
+refs written-type-guards/Use.swift:30:61-30:65 variable "rows" -> ok written-type-guards/Use.swift:30:61-30:65 variable "rows" coverage=complete scope=indexed_candidates reasons=[] affected=[] count=3 prov={"backend":"native","confidence":"high","resolution":"exact"}
+refs written-type-guards/Use.swift:30:8-30:16 function "exercise" -> ok written-type-guards/Use.swift:30:8-30:16 function "exercise" coverage=complete scope=indexed_candidates reasons=[] affected=[] count=1 prov={"backend":"native","confidence":"high","resolution":"exact"}
+refs written-type-guards/Use.swift:3:7-3:16 class "Unrelated" -> ok written-type-guards/Use.swift:3:7-3:16 class "Unrelated" coverage=complete scope=indexed_candidates reasons=[] affected=[] count=1 prov={"backend":"native","confidence":"high","resolution":"exact"}
+refs written-type-guards/Use.swift:4:9-4:20 class "WrittenRepo" -> ok written-type-guards/Use.swift:4:9-4:20 class "WrittenRepo" coverage=complete scope=indexed_candidates reasons=[] affected=[] count=1 prov={"backend":"native","confidence":"high","resolution":"exact"}
+refs written-type-guards/Use.swift:5:10-5:14 function "save" -> ok written-type-guards/Use.swift:5:10-5:14 function "save" coverage=partial scope=indexed_candidates reasons=["strategy_unavailable"] affected=["written-type-guards/Use.swift"] count=1 prov={"backend":"native","confidence":"high","resolution":"exact"}
+refs written-type-guards/Use.swift:60:9-60:10 variable "q" -> ok written-type-guards/Use.swift:60:9-60:10 variable "q" coverage=complete scope=indexed_candidates reasons=[] affected=[] count=2 prov={"backend":"native","confidence":"high","resolution":"exact"}
+refs written-type-guards/Use.swift:63:9-63:13 variable "repo" -> ok written-type-guards/Use.swift:63:9-63:13 variable "repo" coverage=complete scope=indexed_candidates reasons=[] affected=[] count=2 prov={"backend":"native","confidence":"high","resolution":"exact"}
+refs written-type-guards/Use.swift:66:9-66:14 variable "known" -> ok written-type-guards/Use.swift:66:9-66:14 variable "known" coverage=complete scope=indexed_candidates reasons=[] affected=[] count=2 prov={"backend":"native","confidence":"high","resolution":"exact"}
+refs written-type-guards/Use.swift:69:10-69:21 function "hiddenOwner" -> ok written-type-guards/Use.swift:69:10-69:21 function "hiddenOwner" coverage=complete scope=indexed_candidates reasons=[] affected=[] count=1 prov={"backend":"native","confidence":"high","resolution":"exact"}
+refs written-type-guards/Use.swift:69:24-69:25 variable "p" -> ok written-type-guards/Use.swift:69:24-69:25 variable "p" coverage=complete scope=indexed_candidates reasons=[] affected=[] count=2 prov={"backend":"native","confidence":"high","resolution":"exact"}
+refs written-type-guards/Use.swift:69:46-69:47 variable "f" -> ok written-type-guards/Use.swift:69:46-69:47 variable "f" coverage=complete scope=indexed_candidates reasons=[] affected=[] count=2 prov={"backend":"native","confidence":"high","resolution":"exact"}
+refs written-type-guards/Use.swift:74:16-74:20 variable "repo" -> ok written-type-guards/Use.swift:74:16-74:20 variable "repo" coverage=partial scope=indexed_candidates reasons=["strategy_unavailable"] affected=["written-type-guards/Use.swift"] count=3 prov={"backend":"native","confidence":"high","resolution":"exact"}
+refs written-type-guards/Use.swift:74:33-74:36 variable "opt" -> ok written-type-guards/Use.swift:74:33-74:36 variable "opt" coverage=complete scope=indexed_candidates reasons=[] affected=[] count=3 prov={"backend":"native","confidence":"high","resolution":"exact"}
+refs written-type-guards/Use.swift:74:8-74:15 function "shadows" -> ok written-type-guards/Use.swift:74:8-74:15 function "shadows" coverage=complete scope=indexed_candidates reasons=[] affected=[] count=1 prov={"backend":"native","confidence":"high","resolution":"exact"}
+refs written-type-guards/Use.swift:77:11-77:15 variable "repo" -> ok written-type-guards/Use.swift:77:11-77:15 variable "repo" coverage=complete scope=indexed_candidates reasons=[] affected=[] count=2 prov={"backend":"native","confidence":"high","resolution":"exact"}
+refs written-type-guards/Use.swift:7:9-7:15 class "UIView" -> ok written-type-guards/Use.swift:7:9-7:15 class "UIView" coverage=complete scope=indexed_candidates reasons=[] affected=[] count=1 prov={"backend":"native","confidence":"high","resolution":"exact"}
+refs written-type-guards/Use.swift:81:12-81:16 variable "repo" -> ok written-type-guards/Use.swift:81:12-81:16 variable "repo" coverage=complete scope=indexed_candidates reasons=[] affected=[] count=2 prov={"backend":"native","confidence":"high","resolution":"exact"}
+refs written-type-guards/Use.swift:84:12-84:16 variable "repo" -> ok written-type-guards/Use.swift:84:12-84:16 variable "repo" coverage=complete scope=indexed_candidates reasons=[] affected=[] count=2 prov={"backend":"native","confidence":"high","resolution":"exact"}
+refs written-type-guards/Use.swift:87:12-87:16 variable "repo" -> ok written-type-guards/Use.swift:87:12-87:16 variable "repo" coverage=partial scope=indexed_candidates reasons=["strategy_unavailable"] affected=["written-type-guards/Use.swift"] count=2 prov={"backend":"native","confidence":"high","resolution":"exact"}
+refs written-type-guards/Use.swift:8:10-8:23 function "frameworkOnly" -> ok written-type-guards/Use.swift:8:10-8:23 function "frameworkOnly" coverage=complete scope=indexed_candidates reasons=[] affected=[] count=1 prov={"backend":"native","confidence":"high","resolution":"exact"}
+refs written-type-guards/Use.swift:90:12-90:16 variable "repo" -> ok written-type-guards/Use.swift:90:12-90:16 variable "repo" coverage=complete scope=indexed_candidates reasons=[] affected=[] count=2 prov={"backend":"native","confidence":"high","resolution":"exact"}
+refs written-type-guards/Use.swift:93:15-93:19 variable "repo" -> ok written-type-guards/Use.swift:93:15-93:19 variable "repo" coverage=complete scope=indexed_candidates reasons=[] affected=[] count=2 prov={"backend":"native","confidence":"high","resolution":"exact"}
+refs written-type-guards/Use.swift:97:7-97:21 class "FrameworkChild" -> ok written-type-guards/Use.swift:97:7-97:21 class "FrameworkChild" coverage=complete scope=indexed_candidates reasons=[] affected=[] count=1 prov={"backend":"native","confidence":"high","resolution":"exact"}
+refs written-type-guards/Use.swift:98:8-98:15 function "inherit" -> ok written-type-guards/Use.swift:98:8-98:15 function "inherit" coverage=complete scope=indexed_candidates reasons=[] affected=[] count=1 prov={"backend":"native","confidence":"high","resolution":"exact"}

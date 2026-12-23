@@ -68,6 +68,21 @@ const guardAndTupleFiles = {
 
 export const swiftCells: MatrixCell[] = [
   ...written.cells,
+  {
+    id: "swift/inherited-written-chain",
+    language: "swift",
+    callForm: "inherited-field",
+    files: {
+      "Repo.swift": "struct Repo { func run() {} }\nstruct Other { func run() {} }\n",
+      "Base.swift": "struct Middle { var repo: Repo }\nclass Base { let middle: Middle = Middle(repo: Repo()) }\n",
+      "Use.swift": "class Host: Base { func call() { self.middle.repo.run() } }\n",
+    },
+    use: { file: "Use.swift", line: 1, token: "run" },
+    expected: { file: "Repo.swift", line: 1, token: "run" },
+    decoy: { file: "Repo.swift", line: 2, token: "run" },
+    decoyKind: "callable",
+    edge: { label: "calls", fromFile: "Use.swift", fromName: "call", atUse: true },
+  },
   closureParameterShadowCell("swift"),
   {
     id: "swift/conditional-binding-shadow",

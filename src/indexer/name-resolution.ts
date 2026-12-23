@@ -484,14 +484,7 @@ export async function settleNameResolution(
       const member = await resolveCppMemberInitializer(index, mod, node, name, parsed);
       if (member) return okGoToResult(index, member, { resolution: "member-access", confidence: "high" });
     } else if (request.kind === "implicit-self-member") {
-      const member = await resolveImplicitSelfMember(
-        index,
-        mod,
-        node,
-        request.lookupName,
-        parsed.source,
-        parsed.sup.id,
-      );
+      const member = await resolveImplicitSelfMember(index, mod, node, request.lookupName, parsed);
       // The graph records no edge for a call its target cannot accept, and does not fall back.
       if (
         member &&
@@ -594,7 +587,10 @@ export async function settleNameResolution(
         (await fallbackPolicy.staticFallbackFits?.(index, named.definition, node, memberLookupDeps));
       if (named?.status === "ok" && fitsUse) return named;
     } else if (request.kind === "swift-nested-type") {
-      const nested = await resolveSwiftNestedTypePath(index, request.owner, request.names);
+      const owner = await resolvePositionedName(index, mod, parsed, use.scopeIndex, request.root, true);
+      // An imported module is a definition too, but only a type can hold a nested type.
+      const isType = owner && declaresMembers(owner);
+      const nested = isType && (await resolveSwiftNestedTypePath(index, owner, request.names, mod.file));
       if (nested) return okGoToResult(index, nested, { resolution: "member-access", confidence: "medium" });
     } else if (request.kind === "kotlin-lambda-receiver-member") {
       const settled = await settleKotlinLambdaReceiver(use, request, fallback, options);

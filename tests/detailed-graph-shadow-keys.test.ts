@@ -25,13 +25,14 @@ import * as recorderModule from "../src/indexer/dependency-recorder.js";
 import type * as RecorderModule from "../src/indexer/dependency-recorder.js";
 import * as valuesModule from "../src/indexer/dependency-values.js";
 import type * as ValuesModule from "../src/indexer/dependency-values.js";
-import { peekCsharpOuterMember, warmCsharpOwnerChains } from "../src/indexer/navigation-goto.js";
+import { memberLookupDeps, peekCsharpOuterMember, warmCsharpOwnerChains } from "../src/indexer/navigation-goto.js";
 import type * as GotoModule from "../src/indexer/navigation-goto.js";
 import { resolveExport } from "../src/indexer/navigation-resolve.js";
 import type * as ResolveModule from "../src/indexer/navigation-resolve.js";
 import { ensureParsedContextForIndex } from "../src/indexer/parsed-cache.js";
 import type * as ParsedModule from "../src/indexer/parsed-cache.js";
 import type { ProjectIndex } from "../src/indexer/types.js";
+import { fileIdentityKey } from "../src/util/paths.js";
 import { createTempRootRegistry } from "./helpers/filesystem.js";
 
 /**
@@ -55,6 +56,7 @@ type Implementation = {
   recorder: typeof RecorderModule;
   values: typeof ValuesModule;
   buildSymbolGraphDetailedUnits: typeof DetailedModule.buildSymbolGraphDetailedUnits;
+  memberLookupDeps: typeof GotoModule.memberLookupDeps;
   peekCsharpOuterMember: typeof GotoModule.peekCsharpOuterMember;
   warmCsharpOwnerChains: typeof GotoModule.warmCsharpOwnerChains;
   resolveExport: typeof ResolveModule.resolveExport;
@@ -76,6 +78,7 @@ async function loadImplementation(): Promise<Implementation> {
       values: valuesModule,
       buildSymbolGraphDetailedUnits,
       peekCsharpOuterMember,
+      memberLookupDeps,
       warmCsharpOwnerChains,
       resolveExport,
       ensureParsedContextForIndex,
@@ -105,6 +108,7 @@ async function loadImplementation(): Promise<Implementation> {
     recorder,
     values,
     buildSymbolGraphDetailedUnits: detailed.buildSymbolGraphDetailedUnits,
+    memberLookupDeps: goto.memberLookupDeps,
     peekCsharpOuterMember: goto.peekCsharpOuterMember,
     warmCsharpOwnerChains: goto.warmCsharpOwnerChains,
     resolveExport: resolve.resolveExport,
@@ -423,6 +427,41 @@ describe("detailed graph shadow compare: keys only a narrow edit exposes", () =>
     expect(keys["a.rb"]).toContain("table:callable-free\0helper");
     expect(keys["b.rb"]?.filter((key) => key.startsWith("table:callable-free\0"))).toEqual([]);
   });
+
+  it.each(["parts", "bases"] as const)(
+    "replays Swift owner %s dependencies when another unit uses the memo",
+    async (kind) => {
+      const { memberLookupDeps: deps, recorder } = await implementation;
+      const { index } = await recordingIndex({
+        "Base.swift": "class Base { func inherited() {} }\n",
+        "Subject.swift": "class Subject: Base {}\n",
+        "Extension.swift": "extension Subject { func extra() {} }\n",
+      });
+      const mod = moduleOf(index, "Subject.swift");
+      const owner = await deps.keywordClassRefFromDef(index, mod.locals.find((def) => def.localName === "Subject")!);
+      expect(owner).not.toBeNull();
+      const resolve = () =>
+        kind === "parts"
+          ? deps.resolveSharedOwnerContainers({
+              index,
+              ownerFile: mod.file,
+              ownerContainer: owner!.container,
+              ownerSource: owner!.context.source,
+              languageId: "swift",
+            })
+          : deps.baseOwnersOf(index, owner!);
+      await recorder.recordUnit(index, resolve);
+      const second = await recorder.recordUnit(index, resolve);
+      const file = moduleOf(index, kind === "parts" ? "Extension.swift" : "Base.swift").file;
+      const key = fileIdentityKey(file);
+      expect(second.value.map((part) => part.file)).toEqual([file]);
+      // Swift's broad family key could hide missing memo keys in a shadow rebuild.
+      const dependencies = recorder.flattenDependencies(second.recorder);
+      expect(dependencies.modules).toContain(key);
+      expect(dependencies.syntax).toContain(key);
+      expect(dependencies.doubts).toEqual([]);
+    },
+  );
 });
 
 describe("detailed graph doubts: each reason is recorded where it arises and forces a full rebuild", () => {

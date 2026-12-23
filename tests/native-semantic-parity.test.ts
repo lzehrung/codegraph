@@ -6034,7 +6034,11 @@ nativeDescribe("native semantic coverage", () => {
         phase,
       ).toEqual([`${paths["Api.swift"]}:helper`]);
       const soloDeclaration = site("Api.swift", 18, "plainOnly");
-      const soloUses = [site("Api.swift", 19, "`plainOnly`"), site("Use.swift", 18, "`plainOnly`")];
+      const soloUses = [
+        site("Api.swift", 19, "`plainOnly`"),
+        site("Use.swift", 18, "`plainOnly`"),
+        site("Use.swift", 19, "`plainOnly`"),
+      ];
       for (const use of soloUses) {
         const target = await goToDefinition(index, use);
         expect(target.status, `${phase}: ${use.file}:${use.line}`).toBe("ok");
@@ -6072,6 +6076,7 @@ nativeDescribe("native semantic coverage", () => {
       for (const [callerName, callerFile] of [
         ["invokeSolo", "Api.swift"],
         ["useSolo", "Use.swift"],
+        ["useField", "Use.swift"],
       ] as const) {
         const caller = [...graph.nodes.values()].find(
           (node) => node.file === paths[callerFile] && node.name === callerName,
