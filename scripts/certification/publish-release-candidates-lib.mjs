@@ -11,6 +11,14 @@ import path from "node:path";
 
 export const PUBLIC_NPM_REGISTRY = "https://registry.npmjs.org";
 
+const VISIBILITY_POLL_MS = 15_000;
+const VISIBILITY_TIMEOUT_MS = 45 * 60_000;
+
+/** @param {number} ms */
+function sleepSync(ms) {
+  Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, ms);
+}
+
 /**
  * Checks whether a package is already published on the registry at an exact version. This is
  * the resumability primitive: the immutable release candidate manifest (built once and reused
@@ -28,6 +36,7 @@ export const PUBLIC_NPM_REGISTRY = "https://registry.npmjs.org";
  *   error?: string }} PackageCommandResult
  * @typedef {(command: string, args: string[], options?: unknown) => PackageCommandResult} CommandRunner
  * @typedef {(line: string) => void} LineLogger
+ * @typedef {(ms: number) => void} Sleeper
  */
 
 /** @param {{ packageName: string, version: string, registry: string, commandRunner?: CommandRunner }} options */
@@ -57,14 +66,42 @@ export function publishReleaseCandidateEntry({ entry, registry, rootDirectory, c
 }
 
 /**
+ * npm accepts a publish minutes before the registry serves that version. A package that goes out in
+ * between cannot be installed, or installs without its optional native addon.
+ * @param {{ packages: { package: string, version: string }[], registry: string, commandRunner: CommandRunner,
+ *   sleep: Sleeper, log: LineLogger }} options
+ */
+function waitUntilVisible({ packages, registry, commandRunner, sleep, log }) {
+  let pending = packages;
+  for (let waitedMs = 0; ; waitedMs += VISIBILITY_POLL_MS) {
+    pending = pending.filter(
+      (entry) =>
+        !isPackageVersionPublished({ packageName: entry.package, version: entry.version, registry, commandRunner }),
+    );
+    if (!pending.length) return;
+    const names = pending.map((entry) => `${entry.package}@${entry.version}`).join(", ");
+    if (waitedMs >= VISIBILITY_TIMEOUT_MS) {
+      throw new PackageCertificationError(
+        "publish-not-visible",
+        `The registry accepted but does not serve ${names}. Rerun this job when it does.`,
+        { pending },
+      );
+    }
+    if (!waitedMs) log(`Waiting for the registry to serve ${names}.`);
+    sleep(VISIBILITY_POLL_MS);
+  }
+}
+
+/**
  * Publishes every package in `publicationOrder`, skipping packages already published at the
  * exact planned version. Safe to call repeatedly against the same immutable manifest: a prior
  * partial failure leaves already-published packages in the registry, and this function skips
- * them on the next call instead of failing on a duplicate-version publish.
+ * them on the next call instead of failing on a duplicate-version publish. A package that depends on
+ * earlier ones waits until the registry serves them.
  */
 /**
  * @param {{ manifest: unknown, publicationOrder: unknown[], registry: string, rootDirectory: string,
- *   commandRunner?: CommandRunner, log?: LineLogger, logError?: LineLogger }} options
+ *   commandRunner?: CommandRunner, sleep?: Sleeper, log?: LineLogger, logError?: LineLogger }} options
  */
 export function publishReleaseCandidates({
   manifest,
@@ -72,11 +109,13 @@ export function publishReleaseCandidates({
   registry,
   rootDirectory,
   commandRunner = runPackageCommand,
+  sleep = sleepSync,
   log = () => {},
   logError = () => {},
 }) {
   const published = [];
   const skipped = [];
+  let unconfirmed = [];
   for (const entry of publicationOrder) {
     const version = expectedVersionForEntry(manifest, entry);
     if (isPackageVersionPublished({ packageName: entry.package, version, registry, commandRunner })) {
@@ -84,10 +123,16 @@ export function publishReleaseCandidates({
       log(`Skipping ${entry.package}@${version}: already published at this exact version.`);
       continue;
     }
+    // Platform packages come first and depend on nothing.
+    if (entry.target === undefined) {
+      waitUntilVisible({ packages: unconfirmed, registry, commandRunner, sleep, log });
+      unconfirmed = [];
+    }
     const result = publishReleaseCandidateEntry({ entry, registry, rootDirectory, commandRunner });
     if (result.stdout) log(result.stdout);
     if (result.stderr) logError(result.stderr);
     published.push({ package: entry.package, version });
+    unconfirmed.push({ package: entry.package, version });
   }
   return { published, skipped };
 }
