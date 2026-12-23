@@ -13,9 +13,9 @@
  * callers can report unknown results instead of a wrong count.
  *
  * The module must stay a leaf: it may import only pure text scanning
- * (`../impact/call-compatibility/text-scanner.js`) and `./types.js`, never navigation, scope,
- * graph, or index-building code, so graph and navigation consumers can import it without a
- * dependency cycle.
+ * (`../impact/call-compatibility/text-scanner.js`), node helpers (`../util/ast.js`), and `./types.js`,
+ * never navigation, scope, graph, or index-building code, so graph and navigation consumers can
+ * import it without a dependency cycle.
  */
 
 import {
@@ -25,6 +25,7 @@ import {
   findRegexLiteralEnd,
   splitTopLevelCommaGroups,
 } from "../impact/call-compatibility/text-scanner.js";
+import { isCommentNode } from "../util/ast.js";
 import type { SyntaxNodeLike } from "./types.js";
 
 /** Inclusive accepted explicit-argument range. `maxArgs: null` means unbounded (variadic). */
@@ -999,7 +1000,7 @@ function enumerateListParameters(
     if (!child) {
       break;
     }
-    if (child.type === "comment") {
+    if (isCommentNode(child)) {
       continue;
     }
     if (child.type === "ERROR" || child.type === "MISSING") {
@@ -1481,7 +1482,7 @@ function countArgumentElements(
 ): number | null {
   let count = 0;
   for (const child of argumentNode.namedChildren ?? []) {
-    if (child.type === "comment") {
+    if (isCommentNode(child)) {
       continue;
     }
     if (child.type === "ERROR" || child.type === "MISSING") {

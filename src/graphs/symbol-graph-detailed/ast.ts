@@ -5,7 +5,7 @@ import type { SyntaxNodeLike } from "../../languages/types.js";
 import { SymbolKind, type SymbolDef } from "../../indexer/types.js";
 import { graphRulesFor } from "../../indexer/member-lookup-policies/graph-rules.js";
 import { scopeNodesFor } from "../../indexer/scope-nodes.js";
-import { sliceText, unquote } from "../../util/ast.js";
+import { isCommentNode, sliceText, unquote } from "../../util/ast.js";
 import { isJsTsLanguage } from "../../languages/js-family.js";
 import {
   getMemberAccessParts,
@@ -491,7 +491,7 @@ export function declarationMemberArity(
     if (!directParameterChildType) return undefined;
     return (declarationNode.namedChildren ?? []).filter((child) => child.type === directParameterChildType).length;
   }
-  let positionalParameters = (parameters.namedChildren ?? []).filter((child) => child.type !== "comment");
+  let positionalParameters = (parameters.namedChildren ?? []).filter((child) => !isCommentNode(child));
   if (variadicMarkerTypes) {
     positionalParameters = positionalParameters.filter((child) => !variadicMarkerTypes.has(child.type));
   }
@@ -502,7 +502,7 @@ export function declarationMemberArity(
     positionalParameters = positionalParameters.filter((child) => !ignoredParameterTypes.has(child.type));
   }
   if (shapes?.soleVoidMeansEmpty && positionalParameters.length === 1) {
-    const parameterParts = positionalParameters[0]!.namedChildren.filter((child) => child.type !== "comment");
+    const parameterParts = positionalParameters[0]!.namedChildren.filter((child) => !isCommentNode(child));
     if (
       parameterParts.length === 1 &&
       parameterParts[0]?.type === "primitive_type" &&

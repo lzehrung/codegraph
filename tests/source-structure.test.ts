@@ -97,4 +97,16 @@ describe("source module structure", () => {
     const cycles = JSON.parse(result.stdout) as CycleReport[];
     expect(cycles).toEqual([]);
   });
+
+  test("tells comment nodes apart only through isCommentNode", () => {
+    // The grammars name their comment nodes differently; a direct comparison with one name skips the others.
+    const allowed = ["src/util/ast.ts", "src/languages/definitions/", "src/duplicates/unit-chunk-queries.ts"];
+    const comparison = /["'`](?:line_comment|block_comment|multiline_comment)["'`]/;
+    const direct = fs
+      .readdirSync(path.join(repoRoot, "src"), { recursive: true, encoding: "utf8" })
+      .map((file) => `src/${file.replaceAll("\\", "/")}`)
+      .filter((file) => file.endsWith(".ts") && !allowed.some((entry) => file.startsWith(entry)))
+      .filter((file) => comparison.test(fs.readFileSync(path.join(repoRoot, file), "utf8")));
+    expect(direct, "compare a node type with isCommentNode from src/util/ast.ts, not a comment node name").toEqual([]);
+  });
 });

@@ -14,7 +14,7 @@ import { GO_SUPPORT, type LanguageSupport } from "../../languages.js";
 import type { CallableIdentity } from "../../languages/callable-arity.js";
 import { isJsTsLanguage } from "../../languages/js-family.js";
 import type { SyntaxNodeLike } from "../../languages/types.js";
-import { rootNodeOf, sliceText } from "../../util/ast.js";
+import { isCommentNode, rootNodeOf, sliceText } from "../../util/ast.js";
 import { foldPhpIdentifierCase, XID_IDENTIFIER_SOURCE } from "../../util/identifiers.js";
 import { fileIdentityKey } from "../../util/paths.js";
 import { rubyConstructorMayBeCustom } from "../../util/ruby-tree.js";
@@ -1576,7 +1576,7 @@ export function callArgumentCount(callNode: SyntaxNodeLike, source: string): num
     ).length;
   }
 
-  let count = (argumentNode.namedChildren ?? []).filter((argument) => argument.type !== "comment").length;
+  let count = (argumentNode.namedChildren ?? []).filter((argument) => !isCommentNode(argument)).length;
   const trailingEnd = argumentNode.parent?.type === "call_suffix" ? argumentNode.parent.endIndex : scope.endIndex;
   if (trailingEnd > argumentNode.endIndex && containsTrailingLambdaNode(scope, argumentNode.endIndex, trailingEnd)) {
     const trailing = countTrailingClosureArguments(source.slice(argumentNode.endIndex, trailingEnd));

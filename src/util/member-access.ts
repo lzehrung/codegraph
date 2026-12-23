@@ -1,6 +1,6 @@
 import type { LanguageSupport } from "../languages.js";
 import type { SyntaxNodeLike } from "../languages/types.js";
-import { sliceText, unquote } from "./ast.js";
+import { isCommentNode, sliceText, unquote } from "./ast.js";
 import {
   isKeywordReceiver,
   MEMBER_ACCESS_ROWS,
@@ -281,8 +281,6 @@ export function collectMemberAccessChain(args: {
   return { base: current, names };
 }
 
-const RUST_COMMENT_NODE_TYPES = new Set(["line_comment", "block_comment"]);
-
 /**
  * Whether a name inside a Rust macro token tree follows a `.` or `::` separator, ignoring comments:
  * `counter.bump()` with a comment after the dot is still a member call, and `m::run()` with a comment
@@ -292,13 +290,13 @@ export function rustTokenTreeNameFollowsSeparator(name: SyntaxNodeLike, separato
   const tree = name.parent;
   if (tree?.type !== "token_tree") return false;
   let previous = name.previousSibling;
-  while (previous && RUST_COMMENT_NODE_TYPES.has(previous.type)) previous = previous.previousSibling;
+  while (previous && isCommentNode(previous)) previous = previous.previousSibling;
   if (previous === undefined) {
     const start = name.startIndex;
     for (let index = 0; ; index += 1) {
       const child = tree.child(index);
       if (!child || child.startIndex >= start) break;
-      if (!RUST_COMMENT_NODE_TYPES.has(child.type)) previous = child;
+      if (!isCommentNode(child)) previous = child;
     }
   }
   const type = previous?.type;

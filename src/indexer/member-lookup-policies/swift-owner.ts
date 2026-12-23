@@ -1,5 +1,5 @@
 import type { SyntaxNodeLike } from "../../languages/types.js";
-import { sliceText } from "../../util/ast.js";
+import { isCommentNode, sliceText } from "../../util/ast.js";
 import { normalizeSwiftIdentifier } from "../../util/identifiers.js";
 import { isSwiftCrossFileHiddenSharedOwnerMember } from "../declaration-visibility.js";
 import type { SharedOwnerIdentity, SharedOwnerRules } from "./owner-identity-types.js";
@@ -21,7 +21,7 @@ export function isSwiftExtensionContainer(container: SyntaxNodeLike, source: str
 }
 
 function appendSwiftConstraintTokens(node: SyntaxNodeLike, source: string, tokens: string[]): void {
-  if (node.type === "comment" || node.type === "line_comment" || node.type === "multiline_comment") return;
+  if (isCommentNode(node)) return;
   const first = node.child(0);
   if (!first) {
     const text = sliceText(node, source);

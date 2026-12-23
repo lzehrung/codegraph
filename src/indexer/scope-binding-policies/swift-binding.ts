@@ -1,5 +1,5 @@
 import type { SyntaxNodeLike } from "../../languages/types.js";
-import { fieldIncludesNode } from "../../util/ast.js";
+import { fieldIncludesNode, isCommentNode } from "../../util/ast.js";
 import { normalizeSwiftIdentifier } from "../../util/identifiers.js";
 
 const CONDITIONS: Readonly<Record<string, true>> = {
@@ -40,10 +40,6 @@ export function swiftBindingBlockScope(node: SyntaxNodeLike): boolean {
   return node.type === "statements" && !!SEPARATE_BODIES[node.parent?.type ?? ""];
 }
 
-function isPatternComment(node: SyntaxNodeLike): boolean {
-  return node.type === "comment" || node.type === "multiline_comment";
-}
-
 function swiftCaptureItem(name: SyntaxNodeLike): SyntaxNodeLike | null {
   if (name.type !== "simple_identifier" && name.type !== "self_expression") return null;
   const item = name.parent;
@@ -82,7 +78,7 @@ export function swiftCaptureBindingHidden(declaration: SyntaxNodeLike, use: Synt
 
 function firstPatternToken(pattern: SyntaxNodeLike): SyntaxNodeLike | null {
   for (let index = 0, child; (child = pattern.child(index)); index += 1) {
-    if (!isPatternComment(child) && child.type !== "case") return child;
+    if (!isCommentNode(child) && child.type !== "case") return child;
   }
   return null;
 }
@@ -99,13 +95,13 @@ export function swiftConditionalSelfCaseSubject(name: SyntaxNodeLike): SyntaxNod
   const dot = name.previousSibling;
   if (dot?.type !== ".") return null;
   let introducer = dot.previousSibling;
-  while (introducer && (introducer.type === "value_binding_pattern" || isPatternComment(introducer))) {
+  while (introducer && (introducer.type === "value_binding_pattern" || isCommentNode(introducer))) {
     introducer = introducer.previousSibling;
   }
   if (introducer?.type !== "case") return null;
   let nextIsSubject = false;
   for (let index = 0, child; (child = condition.child(index)); index += 1) {
-    if (child.startIndex < name.endIndex || isPatternComment(child)) continue;
+    if (child.startIndex < name.endIndex || isCommentNode(child)) continue;
     if (child.type === "{" || child.type === "else" || child.type === "ERROR" || isClauseSeparator(condition, child)) {
       return null;
     }
@@ -186,14 +182,14 @@ export function swiftOptionalBindingSubject(name: SyntaxNodeLike): SyntaxNodeLik
   const owner = name.parent;
   if (!owner || !CONDITIONS[owner.type]) return null;
   let binder = name.previousSibling;
-  while (binder && isPatternComment(binder)) binder = binder.previousSibling;
+  while (binder && isCommentNode(binder)) binder = binder.previousSibling;
   if (binder?.type !== "value_binding_pattern") return null;
   let introducer = binder.previousSibling;
-  while (introducer && isPatternComment(introducer)) introducer = introducer.previousSibling;
+  while (introducer && isCommentNode(introducer)) introducer = introducer.previousSibling;
   if (introducer?.type === "case") return null;
   let hasEquals = false;
   for (let index = 0, child; (child = owner.child(index)); index += 1) {
-    if (child.startIndex < name.endIndex || isPatternComment(child)) continue;
+    if (child.startIndex < name.endIndex || isCommentNode(child)) continue;
     if (child.type === "{" || child.type === "else" || isClauseSeparator(owner, child)) {
       return hasEquals ? null : binder;
     }

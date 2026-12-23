@@ -1,6 +1,7 @@
 import type { CallableArity } from "../../languages/callable-arity.js";
 import { kotlinClassParameterIsProperty, kotlinIsClassBody } from "../../languages/kotlin-graph.js";
 import type { SyntaxNodeLike } from "../../languages/types.js";
+import { isCommentNode } from "../../util/ast.js";
 import { normalizeKotlinIdentifier, normalizeKotlinQualifiedName } from "../../util/identifiers.js";
 import { fileIdentityKey } from "../../util/paths.js";
 import { AMBIGUOUS_RECEIVER_MEMBER_REASON, UNPLACED_NAME_REASON } from "../ambiguous-resolution.js";
@@ -31,7 +32,7 @@ export function kotlinPropertyInvocationArity(nameNode: SyntaxNodeLike): Callabl
   const type = variable.namedChildren.find((child) => child.type === "function_type");
   const parameters = type?.namedChildren.find((child) => child.type === "function_type_parameters");
   if (parameters) {
-    const count = parameters.namedChildren.length;
+    const count = parameters.namedChildren.filter((child) => !isCommentNode(child)).length;
     return { minArgs: count, maxArgs: count };
   }
   const initializer = variable.parent.namedChildren.find((child) => child !== variable);
@@ -39,7 +40,7 @@ export function kotlinPropertyInvocationArity(nameNode: SyntaxNodeLike): Callabl
   if (initializer?.type !== "lambda_literal") return undefined;
   const lambdaParameters = initializer.namedChildren.find((child) => child.type === "lambda_parameters");
   if (!lambdaParameters) return null;
-  const count = lambdaParameters.namedChildren.length;
+  const count = lambdaParameters.namedChildren.filter((child) => !isCommentNode(child)).length;
   return { minArgs: count, maxArgs: count };
 }
 

@@ -12,7 +12,7 @@ import {
   type NativeQueryResults,
 } from "../native/tree-sitter-native.js";
 import { maskJsLikeCommentsAndStrings, maskJsLikeCommentsStringsAndRegex } from "../util/comments.js";
-import { sliceText, toRange, unquote } from "../util/ast.js";
+import { isCommentNode, sliceText, toRange, unquote } from "../util/ast.js";
 import { callableIdentityForDeclaration, callableIdentityForGeneratedMember } from "./callable-identity.js";
 import { indexLanguagePolicyFor } from "./index-language-policies/index.js";
 import type { DeclarationHooks } from "./language-hook-types.js";
@@ -626,7 +626,7 @@ export function collectLocalsAndExportsFromSource(
     // The run of comments directly before the declaration, nearest first.
     const run: SyntaxNodeLike[] = [];
     let prev = target.previousNamedSibling;
-    while (prev && (prev.type === "comment" || prev.type === "line_comment" || prev.type === "block_comment")) {
+    while (prev && isCommentNode(prev)) {
       run.push(prev);
       prev = prev.previousNamedSibling;
     }

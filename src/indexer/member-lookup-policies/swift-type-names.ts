@@ -4,7 +4,7 @@
  * import the policy registry, so the helpers it needs arrive as `deps`.
  */
 import { declaresMembers, unwrapNamedType } from "../../graphs/symbol-graph-detailed/receiver-calls.js";
-import { sliceText } from "../../util/ast.js";
+import { isCommentNode, sliceText } from "../../util/ast.js";
 import { fileIdentityKey } from "../../util/paths.js";
 import { genericNamedImportStage } from "../navigation-named-core.js";
 import { memberContainerForDefinition } from "../navigation-resolve.js";
@@ -62,7 +62,7 @@ export async function followSwiftAlias(
     }
     const target = declaration.namedChildren.find((child) => child.type === "user_type");
     const named = target ? unwrapNamedType(target, context.sup) : null;
-    if (!named || target?.namedChildren.length !== 1) return undefined;
+    if (!named || target?.namedChildren.filter((child) => !isCommentNode(child)).length !== 1) return undefined;
     const targetName = sliceText(named, context.source);
     const namedTarget = genericNamedImportStage(
       index,
