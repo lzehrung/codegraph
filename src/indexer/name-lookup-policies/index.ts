@@ -26,7 +26,11 @@ import {
   goSelectorQualifier,
   isGoFunctionTypeParameterName,
 } from "../scope-binding-policies/go-binding.js";
-import { rustDoubtfulPatternRead, rustUnprovenInitializerScope } from "../scope-binding-policies/rust-binding.js";
+import {
+  rustDoubtfulPatternRead,
+  rustFieldReadSelector,
+  rustUnprovenInitializerScope,
+} from "../scope-binding-policies/rust-binding.js";
 import { rustPatternOwnerOfBinding } from "../scope-binding-policies/rust-pattern-syntax.js";
 import { findClosestScopeBinding } from "../scope-lookup.js";
 import { typescriptOverloadImplementationAcceptsCount } from "../ts-callables.js";
@@ -133,6 +137,7 @@ const rustLookupPolicy: NameLookupPolicy = {
   // A name preceded by `.` or `::` there is a member or path receiver the raw tokens cannot
   // prove, so bare-name resolution would answer with an unrelated same-named free function.
   beforeLexical(use) {
+    if (rustFieldReadSelector(use.node)) return { status: "not_found", reason: "Rust field owner is not proven" };
     if (use.node.type === "shorthand_field_identifier" && !rustPatternOwnerOfBinding(use.node)) {
       return { status: "not_found", reason: "Rust shorthand pattern binding is not indexed" };
     }

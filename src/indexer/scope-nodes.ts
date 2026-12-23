@@ -83,6 +83,7 @@ import { ecmaScriptStatementDeclarations } from "./scope-binding-policies/ecmasc
 import {
   createRustNameReadWalk,
   rustDoubtfulPatternRead,
+  rustFieldReadSelector,
   rustMacroFieldSelector,
   rustPatternBindingVisibleAt,
 } from "./scope-binding-policies/rust-binding.js";
@@ -1019,6 +1020,7 @@ export const SCOPE_NODE_ROWS: Record<string, ScopeNodeRow> = {
     acceptLocalCapture: rustAcceptsOrdinaryLocal,
     statementDeclarations: (node, hoisting) => (hoisting ? undefined : rustStatementPatterns(node)),
     bindingRules: { nonLexicalUse: rustMacroFieldSelector },
+    nonLexicalUse: rustFieldReadSelector,
     memberContainerTypes: new Set(["impl_item"]),
     // A parameter's `type` field is a sibling of its `pattern`, not a nested pattern. A tuple or
     // struct pattern's `type` likewise names the matched type (`let Tuple(value) = Tuple(1)`).

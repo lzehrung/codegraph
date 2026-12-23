@@ -4,6 +4,7 @@
  * language id inside a consumer, so go-to-definition, references, and the graph answer the same way. A language
  * without special rules has an empty policy.
  */
+import { cUnprovenFieldFile } from "./c-references.js";
 import { csharpMemberLookupPolicy } from "./csharp.js";
 import { phpMemberLookupPolicy } from "./php.js";
 import { rubyMemberLookupPolicy } from "./ruby.js";
@@ -31,7 +32,8 @@ import { javascriptOwnerResolution, typescriptOwnerResolution } from "./typescri
 import { typescriptReceiverSyntax } from "./typescript-receiver.js";
 import { pythonQualifiedOwner } from "./python-owner.js";
 import { kotlinExtensionMember, kotlinOwnerSyntax } from "./kotlin-owner.js";
-import { selectRustReceiverMember } from "./rust-owner.js";
+import { rustUnprovenModuleFile, rustUnprovenReference, selectRustReceiverMember } from "./rust-owner.js";
+import { rustFieldReadSelector } from "../scope-binding-policies/rust-binding.js";
 import { graphRulesFor } from "./graph-rules.js";
 import { zigConstMemberBody } from "../../languages/definitions/zig.js";
 import { javaUnprovenReferenceCandidate } from "../../util/java-designators.js";
@@ -70,7 +72,11 @@ const KOTLIN_DEFAULT_BASE_PACKAGES = new Set([
 ]);
 
 export const MEMBER_LOOKUP_POLICIES: Readonly<Record<string, MemberLookupPolicy>> = {
-  c: { graph: graphRulesFor("c"), functionPointerFields: true },
+  c: {
+    graph: graphRulesFor("c"),
+    functionPointerFields: true,
+    findUnprovenReferenceFile: cUnprovenFieldFile,
+  },
   csharp: { ...csharpMemberLookupPolicy, graph: graphRulesFor("csharp") },
   cpp: {
     receiverResolution: {
@@ -194,6 +200,9 @@ export const MEMBER_LOOKUP_POLICIES: Readonly<Record<string, MemberLookupPolicy>
   rust: {
     receiverResolution: { access: { moduleNamedImports: true } },
     ownerResolution: { receiverMembers: selectRustReceiverMember },
+    unprovenReference: rustUnprovenReference,
+    findUnprovenReferenceFile: rustUnprovenModuleFile,
+    unprovenReferenceCandidate: (node) => !rustFieldReadSelector(node),
     graph: graphRulesFor("rust"),
   },
   swift: { ...swiftMemberLookupPolicy, graph: graphRulesFor("swift") },

@@ -4,9 +4,17 @@
  */
 import { AMBIGUOUS_PHP_CONSTANT_REASON } from "../ambiguous-resolution.js";
 import type { SyntaxNodeLike } from "../../languages/types.js";
-import type { MemberLookupPolicy } from "./types.js";
+import type { MemberLookupPolicy, UnprovenReferenceContext } from "./types.js";
+import { containsNode } from "../../util/ast.js";
 import { foldPhpIdentifierCase } from "../../util/identifiers.js";
-import { comparePhpReferenceNames } from "../navigation-php.js";
+import { fileIdentityKey } from "../../util/paths.js";
+import {
+  comparePhpReferenceNames,
+  isPhpQualifiedReferenceNode,
+  phpConstructorPromotedVariable,
+} from "../navigation-php.js";
+import { tryEnsureParsedContextForIndex } from "../parsed-cache.js";
+import { SymbolKind } from "../types.js";
 import { phpReceiverSyntax } from "./php-receiver.js";
 
 /** Only the class constructed by this assignment supplies members, not a nested call argument. */
@@ -34,6 +42,33 @@ function phpAnonymousClassBody(name: SyntaxNodeLike): SyntaxNodeLike | undefined
   }
 }
 
+/** A class's own, different constructor cannot consume this parameter's label. */
+async function phpNewMayUsePromotedParameter(
+  creation: SyntaxNodeLike,
+  declaration: SyntaxNodeLike,
+  { index, definition, resolve }: UnprovenReferenceContext,
+): Promise<boolean> {
+  const written = creation.namedChildren.find((child) => child.type !== "comment");
+  const name = written && isPhpQualifiedReferenceNode(written) ? written.namedChildren.at(-1) : written;
+  if (name?.type !== "name") return true;
+  const spelling = foldPhpIdentifierCase(name.text);
+  if (spelling === "self" || spelling === "parent" || spelling === "static") return true;
+  const target = await resolve(name);
+  if (target?.kind !== SymbolKind.Class || target.range.start.index === undefined) return true;
+  const parsed = await tryEnsureParsedContextForIndex(index, target.file);
+  const start = target.range.start.index;
+  const klass = parsed?.tree.rootNode.descendantForIndex(start, start).parent;
+  if (klass?.type !== "class_declaration") return true;
+  const sameFile = fileIdentityKey(target.file) === fileIdentityKey(definition.file);
+  if (sameFile && containsNode(klass, declaration)) return true;
+  // Without its own constructor, the other class may inherit or compose one.
+  return !klass.childForFieldName("body")?.namedChildren.some((child) => {
+    if (child.type !== "method_declaration") return false;
+    const method = child.childForFieldName("name");
+    return method !== null && foldPhpIdentifierCase(method.text) === "__construct";
+  });
+}
+
 export const phpMemberLookupPolicy: MemberLookupPolicy = {
   selection: { caseInsensitiveCallableNames: true },
   compareMemberNames: comparePhpReferenceNames,
@@ -59,5 +94,12 @@ export const phpMemberLookupPolicy: MemberLookupPolicy = {
   typeNameKey: foldPhpIdentifierCase,
   // Any PHP file can read a project constant without an import, so a read that several constants compete for may name
   // the one being searched whether or not the file requires it.
-  unprovenReference: (_node, reason) => reason === AMBIGUOUS_PHP_CONSTANT_REASON,
+  unprovenReference(node, reason, declaration, context) {
+    if (reason === AMBIGUOUS_PHP_CONSTANT_REASON) return true;
+    const argument = node.parent;
+    if (argument?.type !== "argument" || argument.childForFieldName("name")?.id !== node.id) return false;
+    const creation = argument.parent?.parent;
+    if (creation?.type !== "object_creation_expression" || !phpConstructorPromotedVariable(declaration)) return false;
+    return phpNewMayUsePromotedParameter(creation, declaration, context);
+  },
 };

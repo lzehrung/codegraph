@@ -110,11 +110,11 @@ function goFieldReferenceCandidates(
   if (!exported || keys.size === peers.size) return { keys };
   return {
     keys,
-    findUnprovenFile: () => goUnprovenPromotionFile(index, definition, definitionName, support, peers, keys),
+    findUnprovenFile: () => goUnprovenExposedFieldFile(index, definition, definitionName, support, peers, keys),
   };
 }
 
-async function goUnprovenPromotionFile(
+async function goUnprovenExposedFieldFile(
   index: ProjectIndex,
   definition: SymbolDef,
   definitionName: SyntaxNodeLike,
@@ -127,7 +127,7 @@ async function goUnprovenPromotionFile(
   if (!owner || !goPackageTypeSpec(owner) || !support.exportedNamePattern?.test(owner.text)) return;
   const spellings = [owner.text];
   const member = [definition.localName];
-  // Only existing import candidates can directly embed this package's type by a qualified name.
+  // Only a direct importer can expose this package's type by its qualified name.
   for (const key of keys) {
     // path-identity: file-key -- The reference candidates already use file identity keys.
     const module = index.byFile.get(key);
@@ -136,8 +136,13 @@ async function goUnprovenPromotionFile(
     if (!module.locals.some((def) => def.kind === SymbolKind.TypeAlias && !def.functionScoped)) continue;
     if (!bloomFilterMayContainName(index.bloomFilters?.get(key), support, spellings)) continue;
     const context = await tryEnsureParsedContextForIndex(index, module.file);
-    if (!context || !goEmbedsImportedType(module, context, peers, owner.text)) continue;
-    const unprovenFile = goUncheckedPromotionFile(index, module.file, support, member);
+    if (!context) continue;
+    const exposure = goImportedStructTypeExposure(module, context, peers, owner.text);
+    if (!exposure) continue;
+    const unprovenFile =
+      exposure === "embedded"
+        ? goUncheckedPromotionFile(index, module.file, support, member)
+        : goUncheckedIndirectFieldFile(index, module.file, support, member, exposure, keys);
     if (unprovenFile) return unprovenFile;
   }
 }
@@ -558,22 +563,27 @@ function goEmbeddedStructNames(typeNode: SyntaxNodeLike, targetContext: ParsedFi
   return names;
 }
 
-function goEmbedsImportedType(
+function goImportedStructTypeExposure(
   module: ModuleIndex,
   context: ParsedFileContext,
   declaringPackage: ReadonlySet<string>,
   typeName: string,
-): boolean {
+): "embedded" | readonly string[] | undefined {
   const normalize = context.sup.normalizeIdentifier;
   const name = normalize(typeName);
+  let namedFields: string[] | undefined;
   for (const def of module.locals) {
     if (def.kind !== SymbolKind.TypeAlias || def.functionScoped) continue;
     const spec = goTypeDeclarationNode(def, context);
     if (spec?.parent?.parent?.type !== "source_file") continue;
     const body = spec.childForFieldName("type");
     if (body?.type !== "struct_type") continue;
-    for (const type of goEmbeddedStructTypes(body)) {
-      const head = type.type === "generic_type" ? type.childForFieldName("type") : type;
+    const fields = body.namedChildren.find((child) => child.type === "field_declaration_list");
+    for (const field of fields?.namedChildren ?? []) {
+      if (field.type !== "field_declaration") continue;
+      let type = field.childForFieldName("type");
+      if (type?.type === "pointer_type") type = type.namedChildren[0] ?? null;
+      const head = type?.type === "generic_type" ? type.childForFieldName("type") : type;
       if (head?.type !== "qualified_type") continue;
       const embedded = head.childForFieldName("name");
       if (!embedded || normalize(embedded.text) !== name) continue;
@@ -589,11 +599,17 @@ function goEmbedsImportedType(
             declaringPackage.has(binding.resolved),
         )
       ) {
-        return true;
+        if (!field.childForFieldName("name")) return "embedded";
+        for (const fieldName of field.namedChildren) {
+          if (fieldName.type !== "field_identifier") continue;
+          if (context.sup.exportedNamePattern?.test(normalize(fieldName.text))) {
+            (namedFields ??= []).push(fieldName.text);
+          }
+        }
       }
     }
   }
-  return false;
+  return namedFields;
 }
 
 function goUncheckedPromotionFile(
@@ -615,6 +631,40 @@ function goUncheckedPromotionFile(
     if (bloomFilterMayContainName(index.bloomFilters?.get(fileIdentityKey(peer)), support, member)) return peer;
   }
   return uncheckedImporter;
+}
+
+/** A named field can carry the type through another package without promoting its members. */
+function goUncheckedIndirectFieldFile(
+  index: ProjectIndex,
+  exposingFile: string,
+  support: LanguageSupport,
+  member: readonly string[],
+  exposure: readonly string[],
+  checkedKeys: ReadonlySet<string>,
+): string | undefined {
+  const pending = [exposingFile];
+  const visited = new Set<string>();
+  for (const file of pending) {
+    for (const peer of getCompilationUnitPeers(index, file).files) {
+      const peerKey = fileIdentityKey(peer);
+      if (visited.has(peerKey)) continue;
+      visited.add(peerKey);
+      for (const importer of candidateFilesImportingTarget(index.referenceCandidates, peer) ?? []) {
+        const key = fileIdentityKey(importer);
+        if (!checkedKeys.has(key)) {
+          const bloom = index.bloomFilters?.get(key);
+          // A named field does not promote its members: a use also needs to reach that field.
+          if (
+            bloomFilterMayContainName(bloom, support, exposure) &&
+            bloomFilterMayContainName(bloom, support, member)
+          ) {
+            return importer;
+          }
+        }
+        if (!visited.has(key)) pending.push(importer);
+      }
+    }
+  }
 }
 
 /** Only a single, local type name embeds a package interface through this lookup, not a union or approximation. */

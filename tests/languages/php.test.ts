@@ -117,6 +117,7 @@ import {
   KEYWORD_ARGUMENT_FIXTURES,
   withKeywordArgumentProject,
 } from "../helpers/keyword-argument-fixture.js";
+import { WARM_BUILDS, probeAnswers, snapshotOf, warmMatchingCold, writeFiles } from "../helpers/warm-builds.js";
 
 const definition: LanguageTestDefinition = {
   id: "php",
@@ -2065,6 +2066,44 @@ describe("PHP trait composition", () => {
       await rm(root, { recursive: true, force: true });
     }
   });
+
+  it.each(WARM_BUILDS)(
+    "does not claim complete promoted parameters with named constructor arguments ($name)",
+    async (warm) => {
+      const root = await mkdtemp(path.join(os.tmpdir(), "cg-php-promoted-name-"));
+      const file = "Main.php";
+      const declaration = { file, line: 3, token: "$prom" };
+      const expose = (expression: string) =>
+        `<?php\nnamespace App;\nfunction make(): object { return ${expression}; }\n`;
+      const query = { uses: [], declarations: [declaration], rename: true, newName: "replacement" };
+      try {
+        await writeFiles(root, {
+          [file]: "<?php\nnamespace App;\nclass Main { public function __construct(private int $prom) {} }\n",
+          "Other.php": "<?php\nnamespace App;\nclass Other { public function __construct(private int $prom) {} }\n",
+          "Child.php": "<?php\nnamespace App;\nclass Child extends Main {}\n",
+          "Consumer.php": expose("new Main(17)"),
+        });
+        const check = async (expression: string, coverage: "complete" | "partial", safe: boolean) => {
+          await writeFiles(root, { "Consumer.php": expose(expression) });
+          const { index, cold } = await warmMatchingCold(warm, root);
+          const answer = await probeAnswers(root, await snapshotOf(root, index), query);
+          expect(answer).toEqual(await probeAnswers(root, await snapshotOf(root, cold), query));
+          expect(answer.references).toEqual([{ coverage, sites: ["Main.php:3:54"] }]);
+          expect(answer.renames).toEqual([{ safe, sites: ["Main.php:3:54"] }]);
+        };
+        await check("new Main(17)", "complete", true);
+        await check("new \\App\\oThEr(prom: 17)", "complete", true);
+        await check("new Child(prom: 17)", "partial", false);
+        await check("new Main(prom: 17)", "partial", false);
+        closeDiskCacheDatabase(root);
+        await check("new Main(prom: 17)", "partial", false);
+        await check("new Other(prom: 17)", "complete", true);
+      } finally {
+        closeDiskCacheDatabase(root);
+        await rm(root, { recursive: true, force: true });
+      }
+    },
+  );
 
   it("binds a trait property read to the sole using class's promoted property, not a same-named decoy", async () => {
     const root = await mkdtemp(path.join(os.tmpdir(), "cg-php-trait-property-"));

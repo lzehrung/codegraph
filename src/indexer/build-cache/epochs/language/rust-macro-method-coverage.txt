@@ -1,0 +1,1 @@
+Unproven dotted calls in Rust macro token trees prevent complete method reference coverage.

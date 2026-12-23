@@ -34,6 +34,16 @@ export function cScopeName(name: string, namespace: "tag" | "ordinary"): string 
   return namespace === "tag" ? `c:tag\0${name}` : name;
 }
 
+/** Field access and initializer designators name members, not ordinary identifiers. */
+export function cFieldSelector(node: SyntaxNodeLike): boolean {
+  if (node.type !== "field_identifier") return false;
+  const parent = node.parent;
+  return (
+    parent?.type === "field_designator" ||
+    (parent?.type === "field_expression" && parent.childForFieldName("field")?.id === node.id)
+  );
+}
+
 export const C_DEF = createCFamilyLanguageDefinition({
   id: "c",
   extensions: [".c", ".h", ".i"],
