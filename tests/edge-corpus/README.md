@@ -9,10 +9,12 @@ A marker goes in a line comment immediately above its code site or at the end of
 - `@not-ref <id>` requires no reference to that definition on this line. The checked source text must contain the definition spelling outside the marker comment.
 - `@not-ref-block <id>` checks the full range of the outermost named syntax node (not the root) that starts on the site line. Put the marker in a comment above the opener of a multi-line string, heredoc, or nowdoc. The checked text must contain the definition spelling outside the marker comment.
 - `@goto <id>` requires go-to-definition from the one identifier on this line spelled like the definition. Use `@goto <id>=<identifier>` when the site token has a different spelling, such as an import alias. When the line has no such identifier because the grammar left the name in an `ERROR` node, such as the member of an SCSS `@include ns.member;`, it binds to the one named leaf node spelled that way, as `@def` does. Zero or multiple matches fail.
+- `@goto not_found=<identifier>` requires that the use remain unresolved, even with same-named decoys.
 - `@coverage <id> complete|partial` checks `findReferences` coverage for the marked definition.
-- `@known-gap <reason> observed=<value>` pairs with an assertion whose expected result is currently missed. Pin `not_found` for a missing result, `none` for an `@ref` with no reference, or the off-target definition ID for a wrong goto. For `@coverage`, pin the observed coverage state or status. A fixed or changed result fails until the fixture is updated.
+- `@rename <id> unsafe` requires an unsafe preview for the marked declaration. `@rename <id> safe` also requires that the preview edit the annotated line.
+- `@known-gap <reason> observed=<value>` pins the failure of a paired assertion. Use `not_found` for a missing result, `none` for a missing reference, or the ID of the off-target definition for a wrong goto (`site` for a use mistaken for its own declaration). For coverage and rename, use the observed state or status. A fixed or changed result fails until the fixture is updated.
 
-The harness requires 25-96 assertions per selected language. The upper bound keeps each language small enough to review; past review findings take priority over new ordinary forms.
+The harness requires 25-144 assertions per selected language. Use `EDGE_CORPUS_LANGS` to select a comma-separated set of languages or `EDGE_CORPUS_DIST` to replay against a built checkout. Markers are still parsed from the current fixture sources.
 
 Multiple markers may share a comment. Example: `// @def value @coverage value complete`.
 

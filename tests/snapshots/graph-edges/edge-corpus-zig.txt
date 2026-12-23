@@ -5,6 +5,7 @@ context anonymous:block containers/consumer.zig@14:1-20:2 -[calls]-> containers/
 context anonymous:block containers/consumer.zig@14:1-20:2 -[calls]-> containers/api.zig::internalUser@37:8 site=16:9
 context anonymous:block containers/consumer.zig@14:1-20:2 -[calls]-> containers/api.zig::read@5:12 site=19:13
 file containers/consumer.zig -> containers/api.zig raw=./api.zig
+file cross-file-receivers/main.zig -> cross-file-receivers/repo.zig raw=repo.zig
 symbol containers/api.zig::answer@23:16 -[member_of]-> containers/api.zig::Nested@22:15
 symbol containers/api.zig::bump@9:12 -[member_of]-> containers/api.zig::Box@2:11
 symbol containers/api.zig::internalUser@37:8 -[calls]-> containers/api.zig::internal@33:4 site=38:12
@@ -23,3 +24,21 @@ symbol containers/consumer.zig::run@3:8 -[uses]-> containers/api.zig::Box@2:11
 symbol containers/consumer.zig::run@3:8 -[uses]-> containers/api.zig::Container@21:11
 symbol containers/consumer.zig::run@3:8 -[uses]-> containers/api.zig::exported@29:8
 symbol containers/consumer.zig::run@3:8 -[uses]-> containers/api.zig::internalUser@37:8
+symbol cross-file-receivers/main.zig::Repo@import -[Repo]-> cross-file-receivers/repo.zig::Repo@1:11
+symbol cross-file-receivers/main.zig::a@7:4 -[calls]-> cross-file-receivers/repo.zig::save@3:12 site=7:31
+symbol cross-file-receivers/main.zig::a@7:4 -[uses]-> cross-file-receivers/repo.zig::Repo@1:11
+symbol cross-file-receivers/main.zig::b@5:8 -[member_of]-> cross-file-receivers/main.zig::Main@3:7
+symbol cross-file-receivers/main.zig::d@8:4 -[calls]-> cross-file-receivers/repo.zig::save@3:12 site=8:48
+symbol cross-file-receivers/main.zig::d@8:4 -[uses]-> cross-file-receivers/repo.zig::Repo@1:11
+symbol cross-file-receivers/main.zig::e@9:4 -[calls]-> cross-file-receivers/repo.zig::save@3:12 site=9:39
+symbol cross-file-receivers/main.zig::e@9:4 -[instantiates]-> cross-file-receivers/repo.zig::Repo@1:11 site=9:22
+symbol cross-file-receivers/main.zig::e@9:4 -[uses]-> cross-file-receivers/repo.zig::Repo@1:11
+symbol cross-file-receivers/main.zig::f2@11:4 -[calls]-> cross-file-receivers/repo.zig::make@4:12 site=11:31
+symbol cross-file-receivers/main.zig::f2@11:4 -[uses]-> cross-file-receivers/repo.zig::Repo@1:11
+symbol cross-file-receivers/main.zig::f@10:4 -[uses]-> cross-file-receivers/repo.zig::Repo@1:11
+symbol cross-file-receivers/main.zig::g@12:4 -[uses]-> cross-file-receivers/repo.zig::Repo@1:11
+symbol cross-file-receivers/main.zig::mod@import -[Repo]-> cross-file-receivers/repo.zig::Repo@1:11
+symbol cross-file-receivers/other.zig::make@4:12 -[member_of]-> cross-file-receivers/other.zig::Other@1:11
+symbol cross-file-receivers/other.zig::save@3:12 -[member_of]-> cross-file-receivers/other.zig::Other@1:11
+symbol cross-file-receivers/repo.zig::make@4:12 -[member_of]-> cross-file-receivers/repo.zig::Repo@1:11
+symbol cross-file-receivers/repo.zig::save@3:12 -[member_of]-> cross-file-receivers/repo.zig::Repo@1:11

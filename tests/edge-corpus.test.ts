@@ -1,15 +1,25 @@
 import fs from "node:fs/promises";
 import path from "node:path";
+import { pathToFileURL } from "node:url";
 import { describe, expect, it } from "vitest";
-import { findReferences, goToDefinition } from "../src/index.js";
+import { previewRename } from "../src/agent/rename-preview.js";
+import {
+  findReferences,
+  goToDefinition,
+  symbolId,
+  type FindReferencesResult,
+  type ProjectIndex,
+} from "../src/index.js";
 import { buildProjectIndex, parseFile } from "../src/indexer.js";
 import type { SyntaxNodeLike } from "../src/languages/types.js";
 import { getLanguageById } from "../src/languages/registry.js";
 import { supportForFile } from "../src/languages.js";
 import { fileIdentityKey } from "../src/util/paths.js";
+import { createTempProjectRoot } from "./helpers/filesystem.js";
 
-type MarkerKind = "def" | "ref" | "not-ref" | "not-ref-block" | "goto" | "coverage" | "known-gap";
+type MarkerKind = "def" | "ref" | "not-ref" | "not-ref-block" | "goto" | "coverage" | "rename" | "known-gap";
 type CoverageState = "complete" | "partial";
+type RenameSafety = "safe" | "unsafe";
 type Marker = {
   kind: MarkerKind;
   id: string;
@@ -19,6 +29,7 @@ type Marker = {
   commentStart: number;
   commentEnd: number;
   state?: CoverageState;
+  safety?: RenameSafety;
   observed?: string;
 };
 type ParsedSource = Awaited<ReturnType<typeof parseFile>>;
@@ -45,12 +56,34 @@ const commentPrefixes: Record<string, readonly string[]> = {
   scss: ["//", "/*"],
   terraform: ["#", "//", "/*"],
 };
-/** Every language directory must carry 25-112 assertions, including split-method review regressions. */
+/** Keep each language's independently indexed scenarios within a reviewable assertion budget. */
 const MIN_ASSERTIONS_PER_LANGUAGE = 25;
-const MAX_ASSERTIONS_PER_LANGUAGE = 112;
-const assertionKinds = new Set<MarkerKind>(["ref", "not-ref", "not-ref-block", "goto", "coverage"]);
-const markerPattern = /@(def|ref|not-ref-block|not-ref|goto|coverage|known-gap)\s+([\w.-]+(?:=[\w$@?!=:#-]+)?)/g;
-const markerTagPattern = /@(def|ref|not-ref-block|not-ref|goto|coverage|known-gap)\b/g;
+const MAX_ASSERTIONS_PER_LANGUAGE = 144;
+const assertionKinds: Partial<Record<MarkerKind, true>> = {
+  ref: true,
+  "not-ref": true,
+  "not-ref-block": true,
+  goto: true,
+  coverage: true,
+  rename: true,
+};
+const markerPattern = /@(def|ref|not-ref-block|not-ref|goto|coverage|rename|known-gap)\s+([\w.-]+(?:=[\w$@?!=:#-]+)?)/g;
+const markerTagPattern = /@(def|ref|not-ref-block|not-ref|goto|coverage|rename|known-gap)\b/g;
+
+const sourceRuntime = { buildProjectIndex, findReferences, goToDefinition, previewRename, symbolId };
+const buildOptions = { cache: "off" } as const;
+
+async function navigationRuntime(): Promise<typeof sourceRuntime> {
+  const dist = process.env.EDGE_CORPUS_DIST;
+  if (!dist) return sourceRuntime;
+  const indexEntry = pathToFileURL(path.resolve(dist, "index.js")).href;
+  const agentEntry = pathToFileURL(path.resolve(dist, "agent.js")).href;
+  // The caller selects a read-only build to replay; the default uses the test checkout's source.
+  const { buildProjectIndex, findReferences, goToDefinition, symbolId }: Omit<typeof sourceRuntime, "previewRename"> =
+    await import(/* @vite-ignore */ indexEntry);
+  const { previewRename }: Pick<typeof sourceRuntime, "previewRename"> = await import(/* @vite-ignore */ agentEntry);
+  return { buildProjectIndex, findReferences, goToDefinition, previewRename, symbolId };
+}
 
 function walkNodes(root: SyntaxNodeLike, visit: (node: SyntaxNodeLike) => void): void {
   visit(root);
@@ -135,7 +168,8 @@ function extractMarkers(parsed: ParsedSource, file: string, prefixes: readonly s
       const id = match[2] ?? "";
       const followingText = body.slice((match.index ?? 0) + match[0].length).trimStart();
       const stateMatch = kind === "coverage" ? /^(complete|partial)\b/.exec(followingText) : null;
-      const observedMatch = kind === "known-gap" ? /(?:^|\s)observed=([\w.-]+)/.exec(followingText) : null;
+      const safetyMatch = kind === "rename" ? /^(safe|unsafe)\b/.exec(followingText) : null;
+      const observedMatch = kind === "known-gap" ? /(?:^|\s)observed=([\w./:-]+)/.exec(followingText) : null;
       const markerPrefixLength = node.text.length - comment.length + commentPrefix.length + (match.index ?? 0);
       markers.push({
         kind,
@@ -146,6 +180,7 @@ function extractMarkers(parsed: ParsedSource, file: string, prefixes: readonly s
         commentStart: node.startIndex,
         commentEnd: node.endIndex,
         ...(stateMatch ? { state: stateMatch[1] as CoverageState } : {}),
+        ...(safetyMatch ? { safety: safetyMatch[1] as RenameSafety } : {}),
         ...(observedMatch ? { observed: observedMatch[1] } : {}),
       });
     }
@@ -253,8 +288,67 @@ function sameFile(left: string, right: string): boolean {
   return fileIdentityKey(left) === fileIdentityKey(right);
 }
 
+function matchesDefinition(
+  result: { file: string; range: { start: { line: number } } },
+  expected: DefinitionSite,
+): boolean {
+  return sameFile(result.file, expected.file) && result.range.start.line === expected.line;
+}
+
+async function observeRename(
+  api: typeof sourceRuntime,
+  index: ProjectIndex,
+  root: string,
+  target: DefinitionSite,
+  requiredEdit: Marker,
+): Promise<string> {
+  const result = await api.goToDefinition(index, target);
+  if (result.status !== "ok") return result.status;
+  if (!matchesDefinition(result.definition, target)) return "wrong_target";
+  const preview = await api.previewRename({
+    root,
+    handle: api.symbolId(result.definition),
+    newName: "edgeRenamed",
+    buildOptions,
+  });
+  if (!preview.safe) return "unsafe";
+  if (requiredEdit.safety !== "safe") return "safe";
+  const file = path.relative(root, requiredEdit.file).replaceAll("\\", "/");
+  return preview.edits.some((edit) => edit.file === file && edit.range.start.line === requiredEdit.line)
+    ? "safe"
+    : "missing_edit";
+}
+
+function renameFailure(marker: Marker, observed: string, knownGap?: Marker): string | undefined {
+  if (!marker.safety) return "expected safe or unsafe";
+  if (knownGap) {
+    if (observed === marker.safety) return "gap disappeared";
+    if (observed !== knownGap.observed) return `expected observed=${knownGap.observed}, got ${observed}`;
+  } else if (observed !== marker.safety) {
+    return `expected ${marker.safety}, observed ${observed}`;
+  }
+  return undefined;
+}
+
 describe("Tree-sitter edge corpus", () => {
+  it("recognizes a safe preview with its edit and rejects an unsafe expectation for that preview", async () => {
+    const root = await createTempProjectRoot("cg-edge-rename-marker-", [
+      { path: "api.ts", contents: "export function ping() {} // @rename ping safe\nping(); // @rename ping unsafe\n" },
+    ]);
+    const file = path.join(root, "api.ts");
+    const parsed = await parseFile(file);
+    const [safe, unsafe] = extractMarkers(parsed, file, ["//"]);
+    if (!safe || !unsafe) throw new Error("Expected both rename markers to be extracted");
+    const index = await buildProjectIndex(root, buildOptions);
+    const target = { file, line: 1, column: 17, name: "ping" };
+    expect(renameFailure(safe, await observeRename(sourceRuntime, index, root, target, safe))).toBeUndefined();
+    expect(renameFailure(unsafe, await observeRename(sourceRuntime, index, root, target, unsafe))).toBe(
+      "expected unsafe, observed safe",
+    );
+  });
+
   it("checks marker expectations across each per-language scenario", async () => {
+    const api = await navigationRuntime();
     const samplesRoot = path.resolve(process.cwd(), "tests", "edge-corpus");
     const scenarios = await discoverScenarios(samplesRoot);
     const failures: string[] = [];
@@ -268,7 +362,7 @@ describe("Tree-sitter edge corpus", () => {
         continue;
       }
       const files = await sourceFiles(scenario.root);
-      const index = await buildProjectIndex(scenario.root, { cache: "off" });
+      const index = await api.buildProjectIndex(scenario.root, buildOptions);
       const parsedByFile = new Map<string, ParsedSource>();
       const sourceByFile = new Map<string, string>();
       const markers: Marker[] = [];
@@ -320,9 +414,9 @@ describe("Tree-sitter edge corpus", () => {
         });
       }
 
-      const referencesById = new Map<string, Awaited<ReturnType<typeof findReferences>>>();
+      const referencesById = new Map<string, FindReferencesResult>();
       for (const [id, definition] of definitions) {
-        referencesById.set(id, await findReferences(index, definition));
+        referencesById.set(id, await api.findReferences(index, definition));
       }
       const knownGapsBySite = new Map<string, Marker>();
       for (const marker of markers.filter((entry) => entry.kind === "known-gap")) {
@@ -335,23 +429,23 @@ describe("Tree-sitter edge corpus", () => {
       }
 
       for (const marker of markers) {
-        if (!assertionKinds.has(marker.kind)) continue;
+        if (!assertionKinds[marker.kind]) continue;
         assertionCounts.set(scenario.language, (assertionCounts.get(scenario.language) ?? 0) + 1);
         const location = `${relativeFile(marker.file)}:${marker.line}`;
         const sourceLine = (sourceByFile.get(marker.file)?.split(/\r?\n/)[marker.line - 1] ?? "").trim();
         const knownGap = knownGapsBySite.get(`${marker.file}:${marker.line}`);
         const gapReason = knownGap?.id;
-        const references = referencesById.get(marker.id);
 
         if (marker.kind === "goto") {
           const [definitionId, requestedIdentifier] = marker.id.split("=", 2);
           const target = definitions.get(definitionId ?? "");
-          if (!target) {
+          const wantsMissing = definitionId === "not_found";
+          if (!target && !wantsMissing) {
             failures.push(`${location} @goto ${marker.id}: definition marker was not found`);
             continue;
           }
           const parsed = parsedByFile.get(marker.file);
-          const identifierName = requestedIdentifier ?? target.name;
+          const identifierName = requestedIdentifier ?? target?.name;
           const identifiers = parsed ? identifierNodesOnLine(parsed, marker.line) : [];
           let candidates = identifiers.filter((node) => node.text === identifierName);
           // A used name the grammar left in an ERROR node, such as the member of an SCSS `@include ns.member;`,
@@ -366,53 +460,69 @@ describe("Tree-sitter edge corpus", () => {
             );
             continue;
           }
-          const result = await goToDefinition(index, {
+          const result = await api.goToDefinition(index, {
             file: marker.file,
             line: marker.line,
             column: selected.startPosition.column + 1,
           });
-          if (gapReason) {
-            let observed: string = result.status;
-            if (result.status === "ok") {
-              observed =
-                [...definitions].find(
-                  ([, definition]) =>
-                    sameFile(result.definition.file, definition.file) &&
-                    result.definition.range.start.line === definition.line,
-                )?.[0] ?? `${relativeFile(result.definition.file)}:${result.definition.range.start.line}`;
-            }
-            if (observed !== knownGap?.observed)
-              failures.push(
-                `${location} @goto ${marker.id} @known-gap ${gapReason}: expected observed=${knownGap?.observed}, got ${observed}`,
-              );
-            if (
-              result.status === "ok" &&
-              sameFile(result.definition.file, target.file) &&
-              result.definition.range.start.line === target.line
-            )
-              failures.push(`${location} @goto ${marker.id} @known-gap ${gapReason}: gap disappeared`);
-            knownGaps.push(
-              `${scenario.language}: ${location} input=${JSON.stringify(sourceLine)}; expected goto to ${relativeFile(target.file)}:${target.line}; observed ${observed}; reason=${gapReason}`,
-            );
-          } else {
-            let gotoSucceeded = false;
-            if (result.status === "ok") {
-              if (sameFile(result.definition.file, target.file)) {
-                gotoSucceeded = result.definition.range.start.line === target.line;
-              }
-            }
-            if (!gotoSucceeded) {
-              let observed: string = result.status;
-              if (result.status === "ok")
-                observed = `${relativeFile(result.definition.file)}:${result.definition.range.start.line}`;
-              failures.push(
-                `${location} @goto ${marker.id}: expected ${relativeFile(target.file)}:${target.line}, observed ${observed}; input=${JSON.stringify(sourceLine)}`,
-              );
+          const succeeded =
+            (target && result.status === "ok" && matchesDefinition(result.definition, target)) ||
+            (wantsMissing && result.status === "not_found");
+          if (succeeded && !knownGap) continue;
+
+          let observed: string = result.status;
+          if (result.status === "ok") {
+            const actual = result.definition;
+            const tagged = [...definitions].find(([, definition]) => matchesDefinition(actual, definition));
+            const isUse =
+              sameFile(actual.file, marker.file) &&
+              actual.range.start.line === marker.line &&
+              actual.range.start.column === selected.startPosition.column + 1;
+            if (tagged) observed = tagged[0];
+            else if (isUse) observed = "site";
+            else {
+              const file = path.relative(scenario.root, actual.file).replaceAll("\\", "/");
+              observed = `${file}:${actual.range.start.line}:${actual.range.start.column}`;
             }
           }
+          const expected = target ? `${relativeFile(target.file)}:${target.line}` : "not_found";
+          if (!knownGap) {
+            failures.push(
+              `${location} @goto ${marker.id}: expected ${expected}, observed ${observed}; input=${JSON.stringify(sourceLine)}`,
+            );
+            continue;
+          }
+          if (succeeded) failures.push(`${location} @goto ${marker.id} @known-gap ${knownGap.id}: gap disappeared`);
+          else if (observed !== knownGap.observed)
+            failures.push(
+              `${location} @goto ${marker.id} @known-gap ${knownGap.id}: expected observed=${knownGap.observed}, got ${observed}`,
+            );
+          knownGaps.push(
+            `${scenario.language}: ${location} input=${JSON.stringify(sourceLine)}; expected goto ${expected}; observed ${observed}; reason=${knownGap.id}`,
+          );
           continue;
         }
 
+        const definition = definitions.get(marker.id);
+        if (!definition) {
+          failures.push(`${location} @${marker.kind} ${marker.id}: missing @def marker`);
+          continue;
+        }
+        if (marker.kind === "rename") {
+          const observed = await observeRename(api, index, scenario.root, definition, marker);
+          const failure = renameFailure(marker, observed, knownGap);
+          if (failure) {
+            const tag = knownGap ? ` @known-gap ${knownGap.id}` : "";
+            failures.push(`${location} @rename ${marker.id}${tag}: ${failure}`);
+          }
+          if (knownGap) {
+            knownGaps.push(
+              `${scenario.language}: ${location} expected rename ${marker.safety}; observed ${observed}; reason=${knownGap.id}`,
+            );
+          }
+          continue;
+        }
+        const references = referencesById.get(marker.id);
         if (!references) {
           failures.push(`${location} @${marker.kind} ${marker.id}: missing @def marker`);
           continue;
@@ -427,7 +537,6 @@ describe("Tree-sitter edge corpus", () => {
           continue;
         }
         if (marker.kind === "not-ref" || marker.kind === "not-ref-block") {
-          const definition = definitions.get(marker.id);
           let start = exclusionBlock?.startIndex;
           let end = exclusionBlock?.endIndex;
           if (marker.kind === "not-ref" && parsed) {
@@ -435,7 +544,7 @@ describe("Tree-sitter edge corpus", () => {
             start = lineRange?.start;
             end = lineRange?.end;
           }
-          if (!parsed || !definition || start === undefined || end === undefined) {
+          if (!parsed || start === undefined || end === undefined) {
             failures.push(`${location} @${marker.kind} ${marker.id}: could not determine checked source text`);
             continue;
           }
@@ -521,7 +630,10 @@ describe("Tree-sitter edge corpus", () => {
             );
           }
         } else if (marker.kind === "not-ref" || marker.kind === "not-ref-block") {
-          if (matchingReferences.length) {
+          if (knownGap?.observed === "present") {
+            if (!matchingReferences.length)
+              failures.push(`${location} @${marker.kind} ${marker.id} @known-gap ${knownGap.id}: gap disappeared`);
+          } else if (matchingReferences.length) {
             failures.push(
               `${location} @${marker.kind} ${marker.id}: expected no reference, observed ${matchingReferences.length}; input=${JSON.stringify(sourceLine)}`,
             );
@@ -531,7 +643,7 @@ describe("Tree-sitter edge corpus", () => {
 
       for (const marker of markers.filter((entry) => entry.kind === "known-gap")) {
         const hasAssertion = markers.some(
-          (entry) => assertionKinds.has(entry.kind) && entry.file === marker.file && entry.line === marker.line,
+          (entry) => assertionKinds[entry.kind] && entry.file === marker.file && entry.line === marker.line,
         );
         if (!hasAssertion)
           failures.push(

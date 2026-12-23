@@ -18,10 +18,20 @@ file crate/src/lib.rs -> crate/src/shapes.rs raw=shapes
 file crate/src/nested/child.rs -> crate/src/calc.rs raw=crate::calc::square
 file crate/src/nested/child.rs -> crate/src/nested/mod.rs raw=super::helper
 file crate/src/nested/mod.rs -> crate/src/nested/child.rs raw=child
+file cross-file-receivers/src/main.rs -> cross-file-receivers/src/other.rs raw=other
+file cross-file-receivers/src/main.rs -> cross-file-receivers/src/repo.rs raw=repo
+file deref-omits-member-false-complete/src/main.rs -> deref-omits-member-false-complete/src/repo.rs raw=repo
+file deref-omits-member-false-complete/src/main.rs -> external:std::ops raw=std::ops
 file for-imported-unit/src/lib.rs -> for-imported-unit/src/units.rs raw=units
 file invalid-path-dependency/src/lib.rs -> invalid-path-dependency/src/crate_a.rs raw=crate_a
 file package-self-resolution/src/lib.rs -> package-self-resolution/src/item.rs raw=item
 file package-self-resolution/src/main.rs -> package-self-resolution/src/item.rs raw=edge_package::item
+file receiver-guards/field-vs-method-same-name/src/main.rs -> receiver-guards/field-vs-method-same-name/src/repo.rs raw=repo
+file receiver-guards/nested-mod-shadows-import/src/main.rs -> external:other raw=other
+file receiver-guards/nested-mod-shadows-import/src/main.rs -> receiver-guards/nested-mod-shadows-import/src/a.rs raw=a
+file receiver-guards/shadowed-let-rebind/src/main.rs -> receiver-guards/shadowed-let-rebind/src/repo.rs raw=repo
+file receiver-guards/trait-not-in-scope/src/main.rs -> receiver-guards/trait-not-in-scope/src/repo.rs raw=repo
+file struct-literal-and-pattern-field-rename/src/main.rs -> struct-literal-and-pattern-field-rename/src/repo.rs raw=repo
 symbol closure-parameter-shadow/calls.rs::modifiers@32:4 -[calls]-> closure-parameter-shadow/calls.rs::hit@1:4 site=44:5
 symbol closure-parameter-shadow/calls.rs::modifiers@32:4 -[calls]-> closure-parameter-shadow/calls.rs::hit@33:19 site=34:9
 symbol closure-parameter-shadow/calls.rs::modifiers@32:4 -[calls]-> closure-parameter-shadow/calls.rs::hit@36:15 site=37:9
@@ -113,6 +123,49 @@ symbol crate/src/shapes.rs::new@21:12 -[instantiates]-> crate/src/shapes.rs::Cir
 symbol crate/src/shapes.rs::new@21:12 -[member_of]-> crate/src/shapes.rs::Circle@2:12
 symbol crate/src/shapes.rs::scaled@34:12 -[calls]-> crate/src/shapes.rs::area@28:12 site=35:14
 symbol crate/src/shapes.rs::scaled@34:12 -[member_of]-> crate/src/shapes.rs::Circle@2:12
+symbol cross-file-receivers/src/main.rs::Repo@import -[Repo]-> cross-file-receivers/src/repo.rs::Repo@1:12
+symbol cross-file-receivers/src/main.rs::a@7:8 -[calls]-> cross-file-receivers/src/repo.rs::save@4:12 site=7:31
+symbol cross-file-receivers/src/main.rs::a@7:8 -[member_of]-> cross-file-receivers/src/main.rs::Main@4:8
+symbol cross-file-receivers/src/main.rs::a@7:8 -[uses]-> cross-file-receivers/src/repo.rs::Repo@1:12
+symbol cross-file-receivers/src/main.rs::b@6:8 -[member_of]-> cross-file-receivers/src/main.rs::Main@4:8
+symbol cross-file-receivers/src/main.rs::d@8:8 -[calls]-> cross-file-receivers/src/main.rs::get@15:4 site=8:35
+symbol cross-file-receivers/src/main.rs::d@8:8 -[calls]-> cross-file-receivers/src/repo.rs::save@4:12 site=8:44
+symbol cross-file-receivers/src/main.rs::d@8:8 -[member_of]-> cross-file-receivers/src/main.rs::Main@4:8
+symbol cross-file-receivers/src/main.rs::d@8:8 -[uses]-> cross-file-receivers/src/repo.rs::Repo@1:12
+symbol cross-file-receivers/src/main.rs::e2@10:8 -[calls]-> cross-file-receivers/src/repo.rs::save@4:12 site=10:51
+symbol cross-file-receivers/src/main.rs::e2@10:8 -[instantiates]-> cross-file-receivers/src/repo.rs::Repo@1:12 site=10:30
+symbol cross-file-receivers/src/main.rs::e2@10:8 -[member_of]-> cross-file-receivers/src/main.rs::Main@4:8
+symbol cross-file-receivers/src/main.rs::e2@10:8 -[uses]-> cross-file-receivers/src/repo.rs::Repo@1:12
+symbol cross-file-receivers/src/main.rs::e@9:8 -[calls]-> cross-file-receivers/src/repo.rs::new@3:12 site=9:35
+symbol cross-file-receivers/src/main.rs::e@9:8 -[member_of]-> cross-file-receivers/src/main.rs::Main@4:8
+symbol cross-file-receivers/src/main.rs::e@9:8 -[uses]-> cross-file-receivers/src/repo.rs::Repo@1:12
+symbol cross-file-receivers/src/main.rs::f@11:8 -[calls]-> cross-file-receivers/src/repo.rs::new@3:12 site=11:28
+symbol cross-file-receivers/src/main.rs::f@11:8 -[member_of]-> cross-file-receivers/src/main.rs::Main@4:8
+symbol cross-file-receivers/src/main.rs::f@11:8 -[uses]-> cross-file-receivers/src/repo.rs::Repo@1:12
+symbol cross-file-receivers/src/main.rs::g@12:8 -[member_of]-> cross-file-receivers/src/main.rs::Main@4:8
+symbol cross-file-receivers/src/main.rs::g@12:8 -[uses]-> cross-file-receivers/src/repo.rs::Repo@1:12
+symbol cross-file-receivers/src/main.rs::get@15:4 -[calls]-> cross-file-receivers/src/repo.rs::new@3:12 site=15:26
+symbol cross-file-receivers/src/main.rs::get@15:4 -[uses]-> cross-file-receivers/src/repo.rs::Repo@1:12
+symbol cross-file-receivers/src/main.rs::n@13:8 -[member_of]-> cross-file-receivers/src/main.rs::Main@4:8
+symbol cross-file-receivers/src/main.rs::other@import -[Other]-> cross-file-receivers/src/other.rs::Other@1:12
+symbol cross-file-receivers/src/main.rs::other@import -[new]-> cross-file-receivers/src/other.rs::new@3:12
+symbol cross-file-receivers/src/main.rs::other@import -[save]-> cross-file-receivers/src/other.rs::save@4:12
+symbol cross-file-receivers/src/main.rs::repo@import -[Repo]-> cross-file-receivers/src/repo.rs::Repo@1:12
+symbol cross-file-receivers/src/main.rs::repo@import -[new]-> cross-file-receivers/src/repo.rs::new@3:12
+symbol cross-file-receivers/src/main.rs::repo@import -[save]-> cross-file-receivers/src/repo.rs::save@4:12
+symbol cross-file-receivers/src/other.rs::new@3:12 -[instantiates]-> cross-file-receivers/src/other.rs::Other@1:12 site=3:28
+symbol cross-file-receivers/src/other.rs::new@3:12 -[member_of]-> cross-file-receivers/src/other.rs::Other@1:12
+symbol cross-file-receivers/src/other.rs::save@4:12 -[member_of]-> cross-file-receivers/src/other.rs::Other@1:12
+symbol cross-file-receivers/src/repo.rs::new@3:12 -[instantiates]-> cross-file-receivers/src/repo.rs::Repo@1:12 site=3:28
+symbol cross-file-receivers/src/repo.rs::new@3:12 -[member_of]-> cross-file-receivers/src/repo.rs::Repo@1:12
+symbol cross-file-receivers/src/repo.rs::save@4:12 -[member_of]-> cross-file-receivers/src/repo.rs::Repo@1:12
+symbol deref-omits-member-false-complete/src/main.rs::Repo@import -[Repo]-> deref-omits-member-false-complete/src/repo.rs::Repo@1:12
+symbol deref-omits-member-false-complete/src/main.rs::deref@7:8 -[member_of]-> deref-omits-member-false-complete/src/main.rs::Wrap@4:8
+symbol deref-omits-member-false-complete/src/main.rs::deref@7:8 -[uses]-> deref-omits-member-false-complete/src/repo.rs::Repo@1:12
+symbol deref-omits-member-false-complete/src/main.rs::repo@import -[Decoy]-> deref-omits-member-false-complete/src/repo.rs::Decoy@6:12
+symbol deref-omits-member-false-complete/src/main.rs::repo@import -[Repo]-> deref-omits-member-false-complete/src/repo.rs::Repo@1:12
+symbol deref-omits-member-false-complete/src/repo.rs::save@3:12 -[member_of]-> deref-omits-member-false-complete/src/repo.rs::Repo@1:12
+symbol deref-omits-member-false-complete/src/repo.rs::save@7:21 -[member_of]-> deref-omits-member-false-complete/src/repo.rs::Decoy@6:12
 symbol for-imported-unit/src/lib.rs::Unit@import -[Unit]-> for-imported-unit/src/units.rs::Unit@1:12
 symbol for-imported-unit/src/lib.rs::glob@10:8 -[uses]-> for-imported-unit/src/units.rs::Unit@1:12
 symbol for-imported-unit/src/lib.rs::named@3:8 -[uses]-> for-imported-unit/src/units.rs::Unit@1:12
@@ -124,3 +177,37 @@ symbol package-self-resolution/src/lib.rs::item@import -[value]-> package-self-r
 symbol package-self-resolution/src/main.rs::main@3:4 -[calls]-> package-self-resolution/src/item.rs::value@1:8 site=4:18
 symbol package-self-resolution/src/main.rs::main@3:4 -[uses]-> package-self-resolution/src/item.rs::value@1:8
 symbol package-self-resolution/src/main.rs::value@import -[value]-> package-self-resolution/src/item.rs::value@1:8
+symbol receiver-guards/field-vs-method-same-name/src/main.rs::Repo@import -[Repo]-> receiver-guards/field-vs-method-same-name/src/repo.rs::Repo@1:12
+symbol receiver-guards/field-vs-method-same-name/src/main.rs::read_again@11:8 -[member_of]-> receiver-guards/field-vs-method-same-name/src/main.rs::Main@3:8
+symbol receiver-guards/field-vs-method-same-name/src/main.rs::repo@5:8 -[member_of]-> receiver-guards/field-vs-method-same-name/src/main.rs::Main@3:8
+symbol receiver-guards/field-vs-method-same-name/src/main.rs::repo@import -[Repo]-> receiver-guards/field-vs-method-same-name/src/repo.rs::Repo@1:12
+symbol receiver-guards/field-vs-method-same-name/src/main.rs::repo@import -[save]-> receiver-guards/field-vs-method-same-name/src/repo.rs::save@3:12
+symbol receiver-guards/field-vs-method-same-name/src/main.rs::run@6:8 -[member_of]-> receiver-guards/field-vs-method-same-name/src/main.rs::Main@3:8
+symbol receiver-guards/field-vs-method-same-name/src/repo.rs::save@3:12 -[member_of]-> receiver-guards/field-vs-method-same-name/src/repo.rs::Repo@1:12
+symbol receiver-guards/nested-mod-shadows-import/src/a.rs::save@3:12 -[member_of]-> receiver-guards/nested-mod-shadows-import/src/a.rs::Repo@1:12
+symbol receiver-guards/nested-mod-shadows-import/src/main.rs::Repo@import -[Repo]-> receiver-guards/nested-mod-shadows-import/src/a.rs::Repo@1:12
+symbol receiver-guards/nested-mod-shadows-import/src/main.rs::a@import -[Repo]-> receiver-guards/nested-mod-shadows-import/src/a.rs::Repo@1:12
+symbol receiver-guards/nested-mod-shadows-import/src/main.rs::a@import -[save]-> receiver-guards/nested-mod-shadows-import/src/a.rs::save@3:12
+symbol receiver-guards/nested-mod-shadows-import/src/main.rs::run@3:4 -[calls]-> receiver-guards/nested-mod-shadows-import/src/main.rs::save@7:16 site=3:29
+symbol receiver-guards/nested-mod-shadows-import/src/main.rs::run@3:4 -[uses]-> receiver-guards/nested-mod-shadows-import/src/a.rs::Repo@1:12
+symbol receiver-guards/nested-mod-shadows-import/src/main.rs::save@7:16 -[member_of]-> receiver-guards/nested-mod-shadows-import/src/main.rs::Repo@5:16
+symbol receiver-guards/shadowed-let-rebind/src/main.rs::A@import -[A]-> receiver-guards/shadowed-let-rebind/src/repo.rs::A@1:12
+symbol receiver-guards/shadowed-let-rebind/src/main.rs::repo@import -[A]-> receiver-guards/shadowed-let-rebind/src/repo.rs::A@1:12
+symbol receiver-guards/shadowed-let-rebind/src/main.rs::repo@import -[save]-> receiver-guards/shadowed-let-rebind/src/repo.rs::save@3:12
+symbol receiver-guards/shadowed-let-rebind/src/main.rs::run@4:4 -[calls]-> receiver-guards/shadowed-let-rebind/src/main.rs::make_other@3:4 site=5:13
+symbol receiver-guards/shadowed-let-rebind/src/main.rs::run@4:4 -[uses]-> receiver-guards/shadowed-let-rebind/src/repo.rs::A@1:12
+symbol receiver-guards/shadowed-let-rebind/src/repo.rs::save@3:12 -[member_of]-> receiver-guards/shadowed-let-rebind/src/repo.rs::A@1:12
+symbol receiver-guards/trait-not-in-scope/src/main.rs::Repo@import -[Repo]-> receiver-guards/trait-not-in-scope/src/repo.rs::Repo@4:12
+symbol receiver-guards/trait-not-in-scope/src/main.rs::repo@import -[Repo]-> receiver-guards/trait-not-in-scope/src/repo.rs::Repo@4:12
+symbol receiver-guards/trait-not-in-scope/src/main.rs::repo@import -[TA]-> receiver-guards/trait-not-in-scope/src/repo.rs::TA@1:11
+symbol receiver-guards/trait-not-in-scope/src/main.rs::repo@import -[save]-> receiver-guards/trait-not-in-scope/src/repo.rs::save@2:8
+symbol receiver-guards/trait-not-in-scope/src/main.rs::run@7:4 -[uses]-> receiver-guards/trait-not-in-scope/src/repo.rs::Repo@4:12
+symbol receiver-guards/trait-not-in-scope/src/main.rs::save@4:8 -[member_of]-> receiver-guards/trait-not-in-scope/src/main.rs::TB@3:7
+symbol receiver-guards/trait-not-in-scope/src/repo.rs::Repo@4:12 -[implements]-> receiver-guards/trait-not-in-scope/src/main.rs::TB@3:7 site=receiver-guards/trait-not-in-scope/src/main.rs:6:1
+symbol receiver-guards/trait-not-in-scope/src/repo.rs::Repo@4:12 -[implements]-> receiver-guards/trait-not-in-scope/src/repo.rs::TA@1:11 site=5:1
+symbol receiver-guards/trait-not-in-scope/src/repo.rs::save@2:8 -[member_of]-> receiver-guards/trait-not-in-scope/src/repo.rs::TA@1:11
+symbol struct-literal-and-pattern-field-rename/src/main.rs::Repo@import -[Repo]-> struct-literal-and-pattern-field-rename/src/repo.rs::Repo@1:12
+symbol struct-literal-and-pattern-field-rename/src/main.rs::repo@import -[Decoy]-> struct-literal-and-pattern-field-rename/src/repo.rs::Decoy@5:12
+symbol struct-literal-and-pattern-field-rename/src/main.rs::repo@import -[Repo]-> struct-literal-and-pattern-field-rename/src/repo.rs::Repo@1:12
+symbol struct-literal-and-pattern-field-rename/src/main.rs::run@3:4 -[instantiates]-> struct-literal-and-pattern-field-rename/src/repo.rs::Repo@1:12 site=4:13
+symbol struct-literal-and-pattern-field-rename/src/main.rs::run@3:4 -[uses]-> struct-literal-and-pattern-field-rename/src/repo.rs::Repo@1:12

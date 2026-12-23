@@ -95,6 +95,19 @@ Repeat `inconclusive` runs on an idle machine.
 
 For single-operation profiling without a regression verdict, run `scripts/benchmarks/profile-operation.mjs` and map output to `src/` lines with `scripts/benchmarks/summarize-profile.mjs`. See [the performance ROI plan](../plans/2026-11-27-performance-roi.md) for example commands.
 
+## Member goto share on pinned code
+
+`npm run recall -- --check --corpus-dir /data/corpora` replays the checked-in sample against the
+current build. It reports the share of sites that get any goto answer, not proof that those answers
+are correct. `CODEGRAPH_CORPUS_DIR` or `.local/pinned-corpora` supplies the directory when the flag
+is absent. The command does not run in `check:pr`.
+
+The sample is up to 400 member-use positions per pinned project, selected deterministically from
+sites whose name has one indexed declaration. The floor records the pins, positions, and which
+positions had an answer. `--check` fails if a language drops by more than one percentage point
+and prints the lost positions. Use `--write` to regenerate the sample and floor after an
+intentional update; review the changed results before committing them.
+
 ## Answer snapshots for reviews
 
 `npm run answers:snapshot:check` checks committed answers under `tests/snapshots/answers/` for all sample projects and edge-corpus scenarios. Regenerate with `npm run answers:snapshot` and classify every change against base and head before committing.

@@ -2,6 +2,8 @@
 # Graph edges resolved for tests/edge-corpus/python (one index per scenario directory).
 context module scopes/rebinding.py@1:1-8:1 -[calls]-> scopes/api.py::run@2:5 site=3:1
 context module scopes/rebinding.py@1:1-8:1 -[calls]-> scopes/api.py::run@2:5 site=4:1
+file attribute-defaults/uses.py -> attribute-defaults/models.py raw=models
+file cross-file-receivers/main.py -> cross-file-receivers/repo.py raw=repo
 file imports/pkg/__init__.py -> imports/pkg/source.py raw=.source
 file imports/pkg/sub/consumer.py -> external:typing raw=typing
 file imports/pkg/sub/consumer.py -> imports/pkg/__init__.py raw=..
@@ -11,9 +13,56 @@ file imports/pkg/sub/consumer.py -> imports/pkg/source.py raw=..source
 file imports/pkg/sub/consumer.py -> imports/pkg/source.py type-only raw=pkg.source
 file imports/pkg/sub/same_name_alias.py -> imports/pkg/source.py raw=..source
 file imports/pkg/sub/unimported_child.py -> imports/pkg/__init__.py raw=pkg
+file parameter-annotations/params.py -> parameter-annotations/decoy.py raw=decoy
+file parameter-annotations/params.py -> parameter-annotations/repo.py raw=repo
+file receiver-guards/annotation-binds-as-param/main.py -> receiver-guards/annotation-binds-as-param/guard41_repo.py raw=guard41_repo
+file receiver-guards/init-attr-reassigned-in-method/main.py -> receiver-guards/init-attr-reassigned-in-method/guard38_repo.py raw=guard38_repo
+file receiver-guards/param-reassigned-to-other/main.py -> receiver-guards/param-reassigned-to-other/guard36_repo.py raw=guard36_repo
+file receiver-guards/param-reassigned-unknown/main.py -> receiver-guards/param-reassigned-unknown/guard37_repo.py raw=guard37_repo
+file receiver-guards/property-descriptor-beats-init/main.py -> receiver-guards/property-descriptor-beats-init/guard39_repo.py raw=guard39_repo
+file receiver-guards/subclass-overrides-init-attr/main.py -> receiver-guards/subclass-overrides-init-attr/guard40_repo.py raw=guard40_repo
 file scopes/closure_limits.py -> external:contextlib raw=contextlib
 file scopes/closure_limits.py -> scopes/closure_fallback.py raw=closure_fallback
 file scopes/rebinding.py -> scopes/api.py raw=api
+symbol attribute-defaults/models.py::__init__@13:9 -[member_of]-> attribute-defaults/models.py::Always@10:7
+symbol attribute-defaults/models.py::__init__@17:9 -[member_of]-> attribute-defaults/models.py::OnlyInstance@16:7
+symbol attribute-defaults/models.py::__init__@4:9 -[member_of]-> attribute-defaults/models.py::Plain@1:7
+symbol attribute-defaults/models.py::read@7:9 -[member_of]-> attribute-defaults/models.py::Plain@1:7
+symbol attribute-defaults/uses.py::Always@import -[Always]-> attribute-defaults/models.py::Always@10:7
+symbol attribute-defaults/uses.py::OnlyInstance@import -[OnlyInstance]-> attribute-defaults/models.py::OnlyInstance@16:7
+symbol attribute-defaults/uses.py::Plain@import -[Plain]-> attribute-defaults/models.py::Plain@1:7
+symbol cross-file-receivers/main.py::Repo@import -[Repo]-> cross-file-receivers/repo.py::Repo@1:7
+symbol cross-file-receivers/main.py::__init__@5:9 -[member_of]-> cross-file-receivers/main.py::Main@3:7
+symbol cross-file-receivers/main.py::__init__@5:9 -[uses]-> cross-file-receivers/repo.py::Repo@1:7
+symbol cross-file-receivers/main.py::a@8:9 -[calls]-> cross-file-receivers/repo.py::save@3:9 site=8:36
+symbol cross-file-receivers/main.py::a@8:9 -[member_of]-> cross-file-receivers/main.py::Main@3:7
+symbol cross-file-receivers/main.py::a@8:9 -[uses]-> cross-file-receivers/repo.py::Repo@1:7
+symbol cross-file-receivers/main.py::b2@10:9 -[member_of]-> cross-file-receivers/main.py::Main@3:7
+symbol cross-file-receivers/main.py::b@9:9 -[member_of]-> cross-file-receivers/main.py::Main@3:7
+symbol cross-file-receivers/main.py::c@11:9 -[member_of]-> cross-file-receivers/main.py::Main@3:7
+symbol cross-file-receivers/main.py::d@12:9 -[calls]-> cross-file-receivers/main.py::get@20:5 site=13:19
+symbol cross-file-receivers/main.py::d@12:9 -[calls]-> cross-file-receivers/repo.py::save@3:9 site=13:35
+symbol cross-file-receivers/main.py::d@12:9 -[member_of]-> cross-file-receivers/main.py::Main@3:7
+symbol cross-file-receivers/main.py::d@12:9 -[uses]-> cross-file-receivers/repo.py::Repo@1:7
+symbol cross-file-receivers/main.py::e@14:9 -[calls]-> cross-file-receivers/repo.py::Repo@1:7 site=15:13
+symbol cross-file-receivers/main.py::e@14:9 -[calls]-> cross-file-receivers/repo.py::save@3:9 site=15:30
+symbol cross-file-receivers/main.py::e@14:9 -[member_of]-> cross-file-receivers/main.py::Main@3:7
+symbol cross-file-receivers/main.py::e@14:9 -[uses]-> cross-file-receivers/repo.py::Repo@1:7
+symbol cross-file-receivers/main.py::f@16:9 -[calls]-> cross-file-receivers/repo.py::make@5:9 site=16:30
+symbol cross-file-receivers/main.py::f@16:9 -[member_of]-> cross-file-receivers/main.py::Main@3:7
+symbol cross-file-receivers/main.py::f@16:9 -[uses]-> cross-file-receivers/repo.py::Repo@1:7
+symbol cross-file-receivers/main.py::g@17:9 -[member_of]-> cross-file-receivers/main.py::Main@3:7
+symbol cross-file-receivers/main.py::g@17:9 -[uses]-> cross-file-receivers/repo.py::Repo@1:7
+symbol cross-file-receivers/main.py::get@20:5 -[calls]-> cross-file-receivers/repo.py::Repo@1:7 site=21:12
+symbol cross-file-receivers/main.py::get@20:5 -[uses]-> cross-file-receivers/repo.py::Repo@1:7
+symbol cross-file-receivers/main.py::h@18:9 -[calls]-> cross-file-receivers/repo.py::Repo@1:7 site=18:25
+symbol cross-file-receivers/main.py::h@18:9 -[member_of]-> cross-file-receivers/main.py::Main@3:7
+symbol cross-file-receivers/main.py::h@18:9 -[uses]-> cross-file-receivers/repo.py::Repo@1:7
+symbol cross-file-receivers/main.py::mod@import -[Repo]-> cross-file-receivers/repo.py::Repo@1:7
+symbol cross-file-receivers/other.py::make@5:9 -[member_of]-> cross-file-receivers/other.py::Other@1:7
+symbol cross-file-receivers/other.py::save@3:9 -[member_of]-> cross-file-receivers/other.py::Other@1:7
+symbol cross-file-receivers/repo.py::make@5:9 -[member_of]-> cross-file-receivers/repo.py::Repo@1:7
+symbol cross-file-receivers/repo.py::save@3:9 -[member_of]-> cross-file-receivers/repo.py::Repo@1:7
 symbol imports/pkg/__init__.py::exported_value@import -[public_value]-> imports/pkg/source.py::public_value@3:5
 symbol imports/pkg/sub/consumer.py::User@import -[User]-> imports/pkg/models.py::User@2:7
 symbol imports/pkg/sub/consumer.py::continued_user@import -[User]-> imports/pkg/models.py::User@2:7
@@ -45,6 +94,78 @@ symbol imports/pkg/sub/same_name_alias.py::public_value@import -[public_value]->
 symbol imports/pkg/sub/same_name_alias.py::use_same_name_alias@3:5 -[calls]-> imports/pkg/source.py::public_value@3:5 site=4:12
 symbol imports/pkg/sub/same_name_alias.py::use_same_name_alias@3:5 -[uses]-> imports/pkg/source.py::public_value@3:5
 symbol imports/pkg/sub/unimported_child.py::pkg@import -[exported_value]-> imports/pkg/source.py::public_value@3:5
+symbol parameter-annotations/params.py::Repo@import -[Repo]-> parameter-annotations/repo.py::Repo@1:7
+symbol parameter-annotations/params.py::async_union@26:11 -[uses]-> parameter-annotations/repo.py::Repo@1:7
+symbol parameter-annotations/params.py::dotted@20:5 -[uses]-> parameter-annotations/repo.py::Repo@1:7
+symbol parameter-annotations/params.py::forward@10:5 -[calls]-> parameter-annotations/repo.py::Repo@1:7 site=11:12
+symbol parameter-annotations/params.py::forward@10:5 -[uses]-> parameter-annotations/repo.py::Repo@1:7
+symbol parameter-annotations/params.py::generic@18:5 -[uses]-> parameter-annotations/repo.py::Repo@1:7
+symbol parameter-annotations/params.py::kwargs@14:5 -[uses]-> parameter-annotations/repo.py::Repo@1:7
+symbol parameter-annotations/params.py::method@40:9 -[member_of]-> parameter-annotations/params.py::K@39:7
+symbol parameter-annotations/params.py::method@40:9 -[uses]-> parameter-annotations/repo.py::Repo@1:7
+symbol parameter-annotations/params.py::method@58:9 -[member_of]-> parameter-annotations/params.py::L@56:7
+symbol parameter-annotations/params.py::method@58:9 -[uses]-> parameter-annotations/repo.py::Repo@1:7
+symbol parameter-annotations/params.py::module@22:5 -[uses]-> parameter-annotations/repo.py::Repo@1:7
+symbol parameter-annotations/params.py::no_annotation@32:5 -[calls]-> parameter-annotations/repo.py::Repo@1:7 site=33:12
+symbol parameter-annotations/params.py::no_annotation@32:5 -[uses]-> parameter-annotations/repo.py::Repo@1:7
+symbol parameter-annotations/params.py::optional@16:5 -[calls]-> parameter-annotations/repo.py::Repo@1:7 site=17:12
+symbol parameter-annotations/params.py::optional@16:5 -[uses]-> parameter-annotations/repo.py::Repo@1:7
+symbol parameter-annotations/params.py::other@import -[Repo]-> parameter-annotations/decoy.py::Repo@1:7
+symbol parameter-annotations/params.py::plain@8:5 -[uses]-> parameter-annotations/repo.py::Repo@1:7
+symbol parameter-annotations/params.py::positional@34:5 -[uses]-> parameter-annotations/repo.py::Repo@1:7
+symbol parameter-annotations/params.py::same_name@46:5 -[uses]-> parameter-annotations/repo.py::Repo@1:7
+symbol parameter-annotations/params.py::same_name_default@51:5 -[uses]-> parameter-annotations/repo.py::Repo@1:7
+symbol parameter-annotations/params.py::shadows@24:5 -[uses]-> parameter-annotations/repo.py::Repo@1:7
+symbol parameter-annotations/params.py::star@12:5 -[uses]-> parameter-annotations/repo.py::Repo@1:7
+symbol receiver-guards/annotation-binds-as-param/guard41_repo.py::save@2:9 -[member_of]-> receiver-guards/annotation-binds-as-param/guard41_repo.py::Repo@1:7
+symbol receiver-guards/annotation-binds-as-param/main.py::Repo@import -[Repo]-> receiver-guards/annotation-binds-as-param/guard41_repo.py::Repo@1:7
+symbol receiver-guards/annotation-binds-as-param/main.py::another@5:5 -[uses]-> receiver-guards/annotation-binds-as-param/guard41_repo.py::Repo@1:7
+symbol receiver-guards/annotation-binds-as-param/main.py::run@2:5 -[calls]-> receiver-guards/annotation-binds-as-param/guard41_repo.py::save@2:9 site=3:14
+symbol receiver-guards/annotation-binds-as-param/main.py::run@2:5 -[uses]-> receiver-guards/annotation-binds-as-param/guard41_repo.py::Repo@1:7
+symbol receiver-guards/init-attr-reassigned-in-method/guard38_repo.py::save@2:9 -[member_of]-> receiver-guards/init-attr-reassigned-in-method/guard38_repo.py::A@1:7
+symbol receiver-guards/init-attr-reassigned-in-method/main.py::A@import -[A]-> receiver-guards/init-attr-reassigned-in-method/guard38_repo.py::A@1:7
+symbol receiver-guards/init-attr-reassigned-in-method/main.py::__init__@4:9 -[calls]-> receiver-guards/init-attr-reassigned-in-method/guard38_repo.py::A@1:7 site=5:21
+symbol receiver-guards/init-attr-reassigned-in-method/main.py::__init__@4:9 -[member_of]-> receiver-guards/init-attr-reassigned-in-method/main.py::Main@3:7
+symbol receiver-guards/init-attr-reassigned-in-method/main.py::__init__@4:9 -[uses]-> receiver-guards/init-attr-reassigned-in-method/guard38_repo.py::A@1:7
+symbol receiver-guards/init-attr-reassigned-in-method/main.py::run@8:9 -[member_of]-> receiver-guards/init-attr-reassigned-in-method/main.py::Main@3:7
+symbol receiver-guards/init-attr-reassigned-in-method/main.py::swap@6:9 -[calls]-> receiver-guards/init-attr-reassigned-in-method/main.py::make_other@2:5 site=7:21
+symbol receiver-guards/init-attr-reassigned-in-method/main.py::swap@6:9 -[member_of]-> receiver-guards/init-attr-reassigned-in-method/main.py::Main@3:7
+symbol receiver-guards/param-reassigned-to-other/guard36_repo.py::save@2:9 -[member_of]-> receiver-guards/param-reassigned-to-other/guard36_repo.py::A@1:7
+symbol receiver-guards/param-reassigned-to-other/guard36_repo.py::save@4:9 -[member_of]-> receiver-guards/param-reassigned-to-other/guard36_repo.py::B@3:7
+symbol receiver-guards/param-reassigned-to-other/main.py::A@import -[A]-> receiver-guards/param-reassigned-to-other/guard36_repo.py::A@1:7
+symbol receiver-guards/param-reassigned-to-other/main.py::B@import -[B]-> receiver-guards/param-reassigned-to-other/guard36_repo.py::B@3:7
+symbol receiver-guards/param-reassigned-to-other/main.py::run@2:5 -[calls]-> receiver-guards/param-reassigned-to-other/guard36_repo.py::B@3:7 site=3:9
+symbol receiver-guards/param-reassigned-to-other/main.py::run@2:5 -[calls]-> receiver-guards/param-reassigned-to-other/guard36_repo.py::save@4:9 site=4:14
+symbol receiver-guards/param-reassigned-to-other/main.py::run@2:5 -[uses]-> receiver-guards/param-reassigned-to-other/guard36_repo.py::A@1:7
+symbol receiver-guards/param-reassigned-to-other/main.py::run@2:5 -[uses]-> receiver-guards/param-reassigned-to-other/guard36_repo.py::B@3:7
+symbol receiver-guards/param-reassigned-unknown/guard37_repo.py::save@2:9 -[member_of]-> receiver-guards/param-reassigned-unknown/guard37_repo.py::A@1:7
+symbol receiver-guards/param-reassigned-unknown/main.py::A@import -[A]-> receiver-guards/param-reassigned-unknown/guard37_repo.py::A@1:7
+symbol receiver-guards/param-reassigned-unknown/main.py::run@3:5 -[calls]-> receiver-guards/param-reassigned-unknown/main.py::make_other@2:5 site=4:9
+symbol receiver-guards/param-reassigned-unknown/main.py::run@3:5 -[uses]-> receiver-guards/param-reassigned-unknown/guard37_repo.py::A@1:7
+symbol receiver-guards/property-descriptor-beats-init/guard39_repo.py::save@2:9 -[member_of]-> receiver-guards/property-descriptor-beats-init/guard39_repo.py::A@1:7
+symbol receiver-guards/property-descriptor-beats-init/guard39_repo.py::save@4:9 -[member_of]-> receiver-guards/property-descriptor-beats-init/guard39_repo.py::B@3:7
+symbol receiver-guards/property-descriptor-beats-init/main.py::A@import -[A]-> receiver-guards/property-descriptor-beats-init/guard39_repo.py::A@1:7
+symbol receiver-guards/property-descriptor-beats-init/main.py::B@import -[B]-> receiver-guards/property-descriptor-beats-init/guard39_repo.py::B@3:7
+symbol receiver-guards/property-descriptor-beats-init/main.py::Sub@9:7 -[extends]-> receiver-guards/property-descriptor-beats-init/main.py::Base@2:7 site=9:11
+symbol receiver-guards/property-descriptor-beats-init/main.py::__init__@10:9 -[calls]-> receiver-guards/property-descriptor-beats-init/guard39_repo.py::A@1:7 site=11:21
+symbol receiver-guards/property-descriptor-beats-init/main.py::__init__@10:9 -[member_of]-> receiver-guards/property-descriptor-beats-init/main.py::Sub@9:7
+symbol receiver-guards/property-descriptor-beats-init/main.py::__init__@10:9 -[uses]-> receiver-guards/property-descriptor-beats-init/guard39_repo.py::A@1:7
+symbol receiver-guards/property-descriptor-beats-init/main.py::repo@4:9 -[calls]-> receiver-guards/property-descriptor-beats-init/guard39_repo.py::B@3:7 site=5:16
+symbol receiver-guards/property-descriptor-beats-init/main.py::repo@4:9 -[member_of]-> receiver-guards/property-descriptor-beats-init/main.py::Base@2:7
+symbol receiver-guards/property-descriptor-beats-init/main.py::repo@4:9 -[uses]-> receiver-guards/property-descriptor-beats-init/guard39_repo.py::B@3:7
+symbol receiver-guards/property-descriptor-beats-init/main.py::repo@7:9 -[member_of]-> receiver-guards/property-descriptor-beats-init/main.py::Base@2:7
+symbol receiver-guards/property-descriptor-beats-init/main.py::run@12:9 -[member_of]-> receiver-guards/property-descriptor-beats-init/main.py::Sub@9:7
+symbol receiver-guards/subclass-overrides-init-attr/guard40_repo.py::save@2:9 -[member_of]-> receiver-guards/subclass-overrides-init-attr/guard40_repo.py::A@1:7
+symbol receiver-guards/subclass-overrides-init-attr/guard40_repo.py::save@4:9 -[member_of]-> receiver-guards/subclass-overrides-init-attr/guard40_repo.py::B@3:7
+symbol receiver-guards/subclass-overrides-init-attr/main.py::A@import -[A]-> receiver-guards/subclass-overrides-init-attr/guard40_repo.py::A@1:7
+symbol receiver-guards/subclass-overrides-init-attr/main.py::B@import -[B]-> receiver-guards/subclass-overrides-init-attr/guard40_repo.py::B@3:7
+symbol receiver-guards/subclass-overrides-init-attr/main.py::Sub@5:7 -[extends]-> receiver-guards/subclass-overrides-init-attr/main.py::Base@2:7 site=5:11
+symbol receiver-guards/subclass-overrides-init-attr/main.py::__init__@3:9 -[calls]-> receiver-guards/subclass-overrides-init-attr/guard40_repo.py::A@1:7 site=4:21
+symbol receiver-guards/subclass-overrides-init-attr/main.py::__init__@3:9 -[member_of]-> receiver-guards/subclass-overrides-init-attr/main.py::Base@2:7
+symbol receiver-guards/subclass-overrides-init-attr/main.py::__init__@3:9 -[uses]-> receiver-guards/subclass-overrides-init-attr/guard40_repo.py::A@1:7
+symbol receiver-guards/subclass-overrides-init-attr/main.py::__init__@6:9 -[calls]-> receiver-guards/subclass-overrides-init-attr/guard40_repo.py::B@3:7 site=7:21
+symbol receiver-guards/subclass-overrides-init-attr/main.py::__init__@6:9 -[member_of]-> receiver-guards/subclass-overrides-init-attr/main.py::Sub@5:7
+symbol receiver-guards/subclass-overrides-init-attr/main.py::__init__@6:9 -[uses]-> receiver-guards/subclass-overrides-init-attr/guard40_repo.py::B@3:7
 symbol scopes/closure_limits.py::factory@49:9 -[calls]-> scopes/closure_limits.py::wrap@4:5 site=56:24
 symbol scopes/closure_limits.py::factory_global@31:5 -[calls]-> scopes/closure_limits.py::wrap@4:5 site=38:21
 symbol scopes/closure_limits.py::factory_import@18:5 -[calls]-> scopes/closure_limits.py::helper@19:9 site=25:12

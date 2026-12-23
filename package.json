@@ -107,6 +107,7 @@
     "answers:snapshot": "node ./scripts/ensure-dist-for-tests.mjs && node ./scripts/answer-snapshot.mjs",
     "answers:snapshot:check": "node ./scripts/ensure-dist-for-tests.mjs && node ./scripts/answer-snapshot.mjs --check",
     "answers:snapshot:corpora": "node ./scripts/ensure-dist-for-tests.mjs && node ./scripts/answer-snapshot-corpora.mjs",
+    "recall": "node ./scripts/benchmarks/recall.mjs",
     "answers:ledger": "node ./scripts/answer-ledger.mjs",
     "bench:query": "node ./scripts/benchmarks/measure-query-substrate.mjs",
     "bench:paired": "node ./scripts/benchmarks/paired-benchmark.mjs",

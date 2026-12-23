@@ -2,6 +2,9 @@
 # Goto and reference answers for tests/edge-corpus/csharp (one index per scenario directory).
 # Unique identifier and PHP new positions; references for declarations and deduplicated goto targets. 1-based, end-exclusive.
 file closure-parameter-shadow/Calls.cs language=csharp identifiers=40 declarations=13 syntax=available
+file cross-file-receivers/Main.cs language=csharp identifiers=60 declarations=21 syntax=available
+file cross-file-receivers/Other.cs language=csharp identifiers=7 declarations=5 syntax=available
+file cross-file-receivers/Repo.cs language=csharp identifiers=10 declarations=7 syntax=available
 file declarations/AliasComments.cs language=csharp identifiers=9 declarations=2 syntax=available
 file declarations/AliasScopes.cs language=csharp identifiers=36 declarations=8 syntax=available
 file declarations/AliasShadowed.cs language=csharp identifiers=15 declarations=4 syntax=available
@@ -25,6 +28,25 @@ file declarations/RepoShadow.cs language=csharp identifiers=12 declarations=5 sy
 file declarations/StaticImport.cs language=csharp identifiers=12 declarations=4 syntax=available
 file declarations/StaticScope.cs language=csharp identifiers=14 declarations=8 syntax=available
 file declarations/StaticScopeConsumer.cs language=csharp identifiers=18 declarations=4 syntax=available
+file interface-property-rename/Holder.cs language=csharp identifiers=7 declarations=2 syntax=available
+file interface-property-rename/Main.cs language=csharp identifiers=13 declarations=4 syntax=available
+file interface-property-rename/Store.cs language=csharp identifiers=8 declarations=4 syntax=available
+file receiver-guards/foreach-shadows-field/Main.cs language=csharp identifiers=13 declarations=4 syntax=available
+file receiver-guards/foreach-shadows-field/Repo.cs language=csharp identifiers=6 declarations=4 syntax=available
+file receiver-guards/new-hides-base-field/Main.cs language=csharp identifiers=12 declarations=5 syntax=available
+file receiver-guards/new-hides-base-field/Repo.cs language=csharp identifiers=6 declarations=4 syntax=available
+file receiver-guards/partial-class-different-using/A/Repo.cs language=csharp identifiers=4 declarations=2 syntax=available
+file receiver-guards/partial-class-different-using/B/Repo.cs language=csharp identifiers=4 declarations=2 syntax=available
+file receiver-guards/partial-class-different-using/Main.Fields.cs language=csharp identifiers=7 declarations=2 syntax=available
+file receiver-guards/partial-class-different-using/Main.Methods.cs language=csharp identifiers=8 declarations=2 syntax=available
+file receiver-guards/primary-ctor-param-vs-this-field/Main.cs language=csharp identifiers=9 declarations=2 syntax=available
+file receiver-guards/primary-ctor-param-vs-this-field/Repo.cs language=csharp identifiers=9 declarations=6 syntax=available
+file receiver-guards/this-field-nested-class-shadows-using/A.cs language=csharp identifiers=4 declarations=2 syntax=available
+file receiver-guards/this-field-nested-class-shadows-using/Main.cs language=csharp identifiers=13 declarations=6 syntax=available
+file receiver-scope/a/Repo.cs language=csharp identifiers=4 declarations=3 syntax=available
+file receiver-scope/app/Main.cs language=csharp identifiers=76 declarations=23 syntax=available
+file receiver-scope/b/Repo.cs language=csharp identifiers=4 declarations=3 syntax=available
+file static-argument/Members.cs language=csharp identifiers=11 declarations=7 syntax=available
 goto closure-parameter-shadow/Calls.cs:10:100 "hit" -> ok closure-parameter-shadow/Calls.cs:10:100-10:103 variable "hit" prov={"backend":"native","confidence":"high","resolution":"exact"}
 goto closure-parameter-shadow/Calls.cs:10:16 "Func" -> not_found "No matching local or imported definition"
 goto closure-parameter-shadow/Calls.cs:10:21 "System" -> not_found "No matching local or imported definition"
@@ -65,6 +87,83 @@ goto closure-parameter-shadow/Calls.cs:7:73 "Func" -> not_found "No matching loc
 goto closure-parameter-shadow/Calls.cs:7:88 "hit" -> ok closure-parameter-shadow/Calls.cs:7:88-7:91 variable "hit" prov={"backend":"native","confidence":"high","resolution":"exact"}
 goto closure-parameter-shadow/Calls.cs:7:9 "System" -> not_found "No matching local or imported definition"
 goto closure-parameter-shadow/Calls.cs:8:20 "hit" -> ok closure-parameter-shadow/Calls.cs:7:88-7:91 variable "hit" prov={"backend":"native","confidence":"high","resolution":"exact"}
+goto cross-file-receivers/Main.cs:10:17 "l" -> ok cross-file-receivers/Main.cs:10:17-10:18 variable "l" prov={"backend":"native","confidence":"high","resolution":"exact"}
+goto cross-file-receivers/Main.cs:10:25 "Repo" -> ok cross-file-receivers/Repo.cs:2:14-2:18 class "Repo" prov={"backend":"native","confidence":"high","resolution":"import"}
+goto cross-file-receivers/Main.cs:10:40 "l" -> ok cross-file-receivers/Main.cs:10:17-10:18 variable "l" prov={"backend":"native","confidence":"high","resolution":"exact"}
+goto cross-file-receivers/Main.cs:10:42 "Save" -> ok cross-file-receivers/Repo.cs:3:14-3:18 function "Save" via={"exportedName":"Save"} prov={"backend":"native","confidence":"medium","resolution":"member-access"}
+goto cross-file-receivers/Main.cs:10:7 "E" -> ok cross-file-receivers/Main.cs:10:7-10:8 function "E" prov={"backend":"native","confidence":"high","resolution":"exact"}
+goto cross-file-receivers/Main.cs:11:14 "Repo" -> ok cross-file-receivers/Repo.cs:2:14-2:18 class "Repo" prov={"backend":"native","confidence":"high","resolution":"import"}
+goto cross-file-receivers/Main.cs:11:19 "Make" -> ok cross-file-receivers/Repo.cs:4:21-4:25 function "Make" via={"exportedName":"Make"} prov={"backend":"native","confidence":"medium","resolution":"member-access"}
+goto cross-file-receivers/Main.cs:11:7 "F" -> ok cross-file-receivers/Main.cs:11:7-11:8 function "F" prov={"backend":"native","confidence":"high","resolution":"exact"}
+goto cross-file-receivers/Main.cs:12:14 "p" -> ok cross-file-receivers/Main.cs:12:14-12:15 variable "p" prov={"backend":"native","confidence":"high","resolution":"exact"}
+goto cross-file-receivers/Main.cs:12:20 "p" -> ok cross-file-receivers/Main.cs:12:14-12:15 variable "p" prov={"backend":"native","confidence":"high","resolution":"exact"}
+goto cross-file-receivers/Main.cs:12:22 "Count" -> ok cross-file-receivers/Repo.cs:5:14-5:19 variable "Count" via={"exportedName":"Count"} prov={"backend":"native","confidence":"medium","resolution":"member-access"}
+goto cross-file-receivers/Main.cs:12:7 "G" -> ok cross-file-receivers/Main.cs:12:7-12:8 function "G" prov={"backend":"native","confidence":"high","resolution":"exact"}
+goto cross-file-receivers/Main.cs:12:9 "Repo" -> ok cross-file-receivers/Repo.cs:2:14-2:18 class "Repo" prov={"backend":"native","confidence":"high","resolution":"import"}
+goto cross-file-receivers/Main.cs:13:14 "inherited" -> ok cross-file-receivers/Repo.cs:7:36-7:45 variable "inherited" prov={"backend":"native","confidence":"medium","resolution":"member-access"}
+goto cross-file-receivers/Main.cs:13:24 "Save" -> not_found "No matching receiver member definition"
+goto cross-file-receivers/Main.cs:13:7 "H" -> ok cross-file-receivers/Main.cs:13:7-13:8 function "H" prov={"backend":"native","confidence":"high","resolution":"exact"}
+goto cross-file-receivers/Main.cs:14:16 "rs" -> ok cross-file-receivers/Main.cs:14:16-14:18 variable "rs" prov={"backend":"native","confidence":"high","resolution":"exact"}
+goto cross-file-receivers/Main.cs:14:31 "Repo" -> ok cross-file-receivers/Repo.cs:2:14-2:18 class "Repo" prov={"backend":"native","confidence":"high","resolution":"import"}
+goto cross-file-receivers/Main.cs:14:36 "q" -> ok cross-file-receivers/Main.cs:14:36-14:37 variable "q" prov={"backend":"native","confidence":"high","resolution":"exact"}
+goto cross-file-receivers/Main.cs:14:41 "rs" -> ok cross-file-receivers/Main.cs:14:16-14:18 variable "rs" prov={"backend":"native","confidence":"high","resolution":"exact"}
+goto cross-file-receivers/Main.cs:14:45 "q" -> ok cross-file-receivers/Main.cs:14:36-14:37 variable "q" prov={"backend":"native","confidence":"high","resolution":"exact"}
+goto cross-file-receivers/Main.cs:14:47 "Save" -> not_found "No matching receiver member definition"
+goto cross-file-receivers/Main.cs:14:7 "I" -> ok cross-file-receivers/Main.cs:14:7-14:8 function "I" prov={"backend":"native","confidence":"high","resolution":"exact"}
+goto cross-file-receivers/Main.cs:14:9 "Repo" -> ok cross-file-receivers/Repo.cs:2:14-2:18 class "Repo" prov={"backend":"native","confidence":"high","resolution":"import"}
+goto cross-file-receivers/Main.cs:15:14 "Prop" -> ok cross-file-receivers/Main.cs:5:15-5:19 variable "Prop" prov={"backend":"native","confidence":"high","resolution":"exact"}
+goto cross-file-receivers/Main.cs:15:19 "Save" -> ok cross-file-receivers/Repo.cs:3:14-3:18 function "Save" via={"exportedName":"Save"} prov={"backend":"native","confidence":"medium","resolution":"member-access"}
+goto cross-file-receivers/Main.cs:15:7 "J" -> ok cross-file-receivers/Main.cs:15:7-15:8 function "J" prov={"backend":"native","confidence":"high","resolution":"exact"}
+goto cross-file-receivers/Main.cs:16:3 "Repo" -> ok cross-file-receivers/Repo.cs:2:14-2:18 class "Repo" prov={"backend":"native","confidence":"high","resolution":"import"}
+goto cross-file-receivers/Main.cs:16:8 "Get" -> ok cross-file-receivers/Main.cs:16:8-16:11 function "Get" prov={"backend":"native","confidence":"high","resolution":"exact"}
+goto cross-file-receivers/Main.cs:18:14 "Prim" -> ok cross-file-receivers/Main.cs:18:14-18:18 class "Prim" prov={"backend":"native","confidence":"high","resolution":"exact"}
+goto cross-file-receivers/Main.cs:18:19 "Repo" -> ok cross-file-receivers/Repo.cs:2:14-2:18 class "Repo" prov={"backend":"native","confidence":"high","resolution":"import"}
+goto cross-file-receivers/Main.cs:18:24 "repo" -> ok cross-file-receivers/Main.cs:18:24-18:28 variable "repo" prov={"backend":"native","confidence":"high","resolution":"exact"}
+goto cross-file-receivers/Main.cs:19:14 "repo" -> ok cross-file-receivers/Main.cs:18:24-18:28 variable "repo" prov={"backend":"native","confidence":"high","resolution":"exact"}
+goto cross-file-receivers/Main.cs:19:19 "Save" -> ok cross-file-receivers/Repo.cs:3:14-3:18 function "Save" via={"exportedName":"Save"} prov={"backend":"native","confidence":"medium","resolution":"member-access"}
+goto cross-file-receivers/Main.cs:19:7 "K" -> ok cross-file-receivers/Main.cs:19:7-19:8 function "K" prov={"backend":"native","confidence":"high","resolution":"exact"}
+goto cross-file-receivers/Main.cs:1:7 "Store" -> not_found "C# name denotes a namespace, not an indexed symbol"
+goto cross-file-receivers/Main.cs:2:11 "App" -> not_found "C# name denotes a namespace, not an indexed symbol"
+goto cross-file-receivers/Main.cs:3:14 "Main" -> ok cross-file-receivers/Main.cs:3:14-3:18 class "Main" prov={"backend":"native","confidence":"high","resolution":"exact"}
+goto cross-file-receivers/Main.cs:3:21 "Base" -> ok cross-file-receivers/Repo.cs:7:14-7:18 class "Base" prov={"backend":"native","confidence":"high","resolution":"import"}
+goto cross-file-receivers/Main.cs:4:20 "Repo" -> ok cross-file-receivers/Repo.cs:2:14-2:18 class "Repo" prov={"backend":"native","confidence":"high","resolution":"import"}
+goto cross-file-receivers/Main.cs:4:25 "repo" -> ok cross-file-receivers/Main.cs:4:25-4:29 variable "repo" prov={"backend":"native","confidence":"high","resolution":"exact"}
+goto cross-file-receivers/Main.cs:5:10 "Repo" -> ok cross-file-receivers/Repo.cs:2:14-2:18 class "Repo" prov={"backend":"native","confidence":"high","resolution":"import"}
+goto cross-file-receivers/Main.cs:5:15 "Prop" -> ok cross-file-receivers/Main.cs:5:15-5:19 variable "Prop" prov={"backend":"native","confidence":"high","resolution":"exact"}
+goto cross-file-receivers/Main.cs:6:14 "p" -> ok cross-file-receivers/Main.cs:6:14-6:15 variable "p" prov={"backend":"native","confidence":"high","resolution":"exact"}
+goto cross-file-receivers/Main.cs:6:20 "p" -> ok cross-file-receivers/Main.cs:6:14-6:15 variable "p" prov={"backend":"native","confidence":"high","resolution":"exact"}
+goto cross-file-receivers/Main.cs:6:22 "Save" -> ok cross-file-receivers/Repo.cs:3:14-3:18 function "Save" via={"exportedName":"Save"} prov={"backend":"native","confidence":"medium","resolution":"member-access"}
+goto cross-file-receivers/Main.cs:6:7 "A" -> ok cross-file-receivers/Main.cs:6:7-6:8 function "A" prov={"backend":"native","confidence":"high","resolution":"exact"}
+goto cross-file-receivers/Main.cs:6:9 "Repo" -> ok cross-file-receivers/Repo.cs:2:14-2:18 class "Repo" prov={"backend":"native","confidence":"high","resolution":"import"}
+goto cross-file-receivers/Main.cs:7:19 "repo" -> ok cross-file-receivers/Main.cs:4:25-4:29 variable "repo" via={"exportedName":"repo"} prov={"backend":"native","confidence":"medium","resolution":"member-access"}
+goto cross-file-receivers/Main.cs:7:24 "Save" -> ok cross-file-receivers/Repo.cs:3:14-3:18 function "Save" via={"exportedName":"Save"} prov={"backend":"native","confidence":"medium","resolution":"member-access"}
+goto cross-file-receivers/Main.cs:7:7 "B" -> ok cross-file-receivers/Main.cs:7:7-7:8 function "B" prov={"backend":"native","confidence":"high","resolution":"exact"}
+goto cross-file-receivers/Main.cs:8:14 "repo" -> ok cross-file-receivers/Main.cs:4:25-4:29 variable "repo" prov={"backend":"native","confidence":"high","resolution":"exact"}
+goto cross-file-receivers/Main.cs:8:19 "Save" -> ok cross-file-receivers/Repo.cs:3:14-3:18 function "Save" via={"exportedName":"Save"} prov={"backend":"native","confidence":"medium","resolution":"member-access"}
+goto cross-file-receivers/Main.cs:8:7 "C" -> ok cross-file-receivers/Main.cs:8:7-8:8 function "C" prov={"backend":"native","confidence":"high","resolution":"exact"}
+goto cross-file-receivers/Main.cs:9:13 "Repo" -> ok cross-file-receivers/Repo.cs:2:14-2:18 class "Repo" prov={"backend":"native","confidence":"high","resolution":"import"}
+goto cross-file-receivers/Main.cs:9:18 "l" -> ok cross-file-receivers/Main.cs:9:18-9:19 variable "l" prov={"backend":"native","confidence":"high","resolution":"exact"}
+goto cross-file-receivers/Main.cs:9:22 "Get" -> ok cross-file-receivers/Main.cs:16:8-16:11 function "Get" prov={"backend":"native","confidence":"medium","resolution":"member-access"}
+goto cross-file-receivers/Main.cs:9:36 "l" -> ok cross-file-receivers/Main.cs:9:18-9:19 variable "l" prov={"backend":"native","confidence":"high","resolution":"exact"}
+goto cross-file-receivers/Main.cs:9:38 "Save" -> ok cross-file-receivers/Repo.cs:3:14-3:18 function "Save" via={"exportedName":"Save"} prov={"backend":"native","confidence":"medium","resolution":"member-access"}
+goto cross-file-receivers/Main.cs:9:7 "D" -> ok cross-file-receivers/Main.cs:9:7-9:8 function "D" prov={"backend":"native","confidence":"high","resolution":"exact"}
+goto cross-file-receivers/Other.cs:1:11 "Noise" -> not_found "C# name denotes a namespace, not an indexed symbol"
+goto cross-file-receivers/Other.cs:2:14 "Other" -> ok cross-file-receivers/Other.cs:2:14-2:19 class "Other" prov={"backend":"native","confidence":"high","resolution":"exact"}
+goto cross-file-receivers/Other.cs:3:14 "Save" -> ok cross-file-receivers/Other.cs:3:14-3:18 function "Save" prov={"backend":"native","confidence":"high","resolution":"exact"}
+goto cross-file-receivers/Other.cs:3:23 "x" -> ok cross-file-receivers/Other.cs:3:23-3:24 variable "x" prov={"backend":"native","confidence":"high","resolution":"exact"}
+goto cross-file-receivers/Other.cs:3:30 "x" -> ok cross-file-receivers/Other.cs:3:23-3:24 variable "x" prov={"backend":"native","confidence":"high","resolution":"exact"}
+goto cross-file-receivers/Other.cs:4:21 "Make" -> ok cross-file-receivers/Other.cs:4:21-4:25 function "Make" prov={"backend":"native","confidence":"high","resolution":"exact"}
+goto cross-file-receivers/Other.cs:5:14 "Count" -> ok cross-file-receivers/Other.cs:5:14-5:19 variable "Count" prov={"backend":"native","confidence":"high","resolution":"exact"}
+goto cross-file-receivers/Repo.cs:1:11 "Store" -> not_found "C# name denotes a namespace, not an indexed symbol"
+goto cross-file-receivers/Repo.cs:2:14 "Repo" -> ok cross-file-receivers/Repo.cs:2:14-2:18 class "Repo" prov={"backend":"native","confidence":"high","resolution":"exact"}
+goto cross-file-receivers/Repo.cs:3:14 "Save" -> ok cross-file-receivers/Repo.cs:3:14-3:18 function "Save" prov={"backend":"native","confidence":"high","resolution":"exact"}
+goto cross-file-receivers/Repo.cs:3:23 "x" -> ok cross-file-receivers/Repo.cs:3:23-3:24 variable "x" prov={"backend":"native","confidence":"high","resolution":"exact"}
+goto cross-file-receivers/Repo.cs:3:29 "x" -> ok cross-file-receivers/Repo.cs:3:23-3:24 variable "x" prov={"backend":"native","confidence":"high","resolution":"exact"}
+goto cross-file-receivers/Repo.cs:4:21 "Make" -> ok cross-file-receivers/Repo.cs:4:21-4:25 function "Make" prov={"backend":"native","confidence":"high","resolution":"exact"}
+goto cross-file-receivers/Repo.cs:5:14 "Count" -> ok cross-file-receivers/Repo.cs:5:14-5:19 variable "Count" prov={"backend":"native","confidence":"high","resolution":"exact"}
+goto cross-file-receivers/Repo.cs:7:14 "Base" -> ok cross-file-receivers/Repo.cs:7:14-7:18 class "Base" prov={"backend":"native","confidence":"high","resolution":"exact"}
+goto cross-file-receivers/Repo.cs:7:31 "Repo" -> ok cross-file-receivers/Repo.cs:2:14-2:18 class "Repo" prov={"backend":"native","confidence":"high","resolution":"exact"}
+goto cross-file-receivers/Repo.cs:7:36 "inherited" -> ok cross-file-receivers/Repo.cs:7:36-7:45 variable "inherited" prov={"backend":"native","confidence":"high","resolution":"exact"}
 goto declarations/AliasComments.cs:1:11 "Edge" -> not_found "C# name denotes a namespace, not an indexed symbol"
 goto declarations/AliasComments.cs:1:16 "Commented" -> not_found "C# name denotes a namespace, not an indexed symbol"
 goto declarations/AliasComments.cs:3:11 "X" -> not_found "No matching local or imported definition"
@@ -487,8 +586,231 @@ goto declarations/StaticScopeConsumer.cs:7:33 "Edge" -> not_found "C# name denot
 goto declarations/StaticScopeConsumer.cs:7:38 "Core" -> not_found "C# name denotes a namespace, not an indexed symbol"
 goto declarations/StaticScopeConsumer.cs:7:43 "PartialHelpers" -> ok declarations/Core.cs:8:29-8:43 class "PartialHelpers" via={"exportedName":"PartialHelpers"} prov={"backend":"native","confidence":"medium","resolution":"member-access"}
 goto declarations/StaticScopeConsumer.cs:7:58 "Two" -> ok declarations/Helpers.Part.cs:5:23-5:26 function "Two" via={"exportedName":"Two"} prov={"backend":"native","confidence":"medium","resolution":"member-access"}
+goto interface-property-rename/Holder.cs:1:11 "App" -> not_found "C# name denotes a namespace, not an indexed symbol"
+goto interface-property-rename/Holder.cs:2:14 "Holder" -> ok interface-property-rename/Holder.cs:2:14-2:20 class "Holder" prov={"backend":"native","confidence":"high","resolution":"exact"}
+goto interface-property-rename/Holder.cs:2:23 "IHolder" -> ok interface-property-rename/Store.cs:3:18-3:25 interface "IHolder" prov={"backend":"native","confidence":"high","resolution":"import"}
+goto interface-property-rename/Holder.cs:3:10 "global" -> not_found "No matching local or imported definition"
+goto interface-property-rename/Holder.cs:3:18 "App" -> not_found "No matching local or imported definition"
+goto interface-property-rename/Holder.cs:3:22 "Repo" -> ok interface-property-rename/Store.cs:2:14-2:18 class "Repo" via={"exportedName":"Repo"} prov={"backend":"native","confidence":"medium","resolution":"member-access"}
+goto interface-property-rename/Holder.cs:4:3 "Repo" -> ok interface-property-rename/Holder.cs:4:3-4:7 variable "Repo" prov={"backend":"native","confidence":"high","resolution":"exact"}
+goto interface-property-rename/Main.cs:1:11 "App" -> not_found "C# name denotes a namespace, not an indexed symbol"
+goto interface-property-rename/Main.cs:2:14 "Main" -> ok interface-property-rename/Main.cs:2:14-2:18 class "Main" prov={"backend":"native","confidence":"high","resolution":"exact"}
+goto interface-property-rename/Main.cs:3:11 "IHolder" -> ok interface-property-rename/Store.cs:3:18-3:25 interface "IHolder" prov={"backend":"native","confidence":"high","resolution":"import"}
+goto interface-property-rename/Main.cs:3:19 "h" -> ok interface-property-rename/Main.cs:3:19-3:20 variable "h" prov={"backend":"native","confidence":"high","resolution":"exact"}
+goto interface-property-rename/Main.cs:3:22 "Holder" -> ok interface-property-rename/Holder.cs:2:14-2:20 class "Holder" prov={"backend":"native","confidence":"high","resolution":"import"}
+goto interface-property-rename/Main.cs:3:29 "c" -> ok interface-property-rename/Main.cs:3:29-3:30 variable "c" prov={"backend":"native","confidence":"high","resolution":"exact"}
+goto interface-property-rename/Main.cs:3:35 "h" -> ok interface-property-rename/Main.cs:3:19-3:20 variable "h" prov={"backend":"native","confidence":"high","resolution":"exact"}
+goto interface-property-rename/Main.cs:3:37 "Repo" -> ok interface-property-rename/Store.cs:5:5-5:9 variable "Repo" via={"exportedName":"Repo"} prov={"backend":"native","confidence":"medium","resolution":"member-access"}
+goto interface-property-rename/Main.cs:3:42 "Save" -> not_found "No matching receiver member definition"
+goto interface-property-rename/Main.cs:3:51 "c" -> ok interface-property-rename/Main.cs:3:29-3:30 variable "c" prov={"backend":"native","confidence":"high","resolution":"exact"}
+goto interface-property-rename/Main.cs:3:53 "Repo" -> ok interface-property-rename/Holder.cs:4:3-4:7 variable "Repo" via={"exportedName":"Repo"} prov={"backend":"native","confidence":"medium","resolution":"member-access"}
+goto interface-property-rename/Main.cs:3:58 "Save" -> not_found "No matching receiver member definition"
+goto interface-property-rename/Main.cs:3:7 "Run" -> ok interface-property-rename/Main.cs:3:7-3:10 function "Run" prov={"backend":"native","confidence":"high","resolution":"exact"}
+goto interface-property-rename/Store.cs:1:11 "App" -> not_found "C# name denotes a namespace, not an indexed symbol"
+goto interface-property-rename/Store.cs:2:14 "Repo" -> ok interface-property-rename/Store.cs:2:14-2:18 class "Repo" prov={"backend":"native","confidence":"high","resolution":"exact"}
+goto interface-property-rename/Store.cs:2:32 "Save" -> ok interface-property-rename/Store.cs:2:32-2:36 function "Save" prov={"backend":"native","confidence":"high","resolution":"exact"}
+goto interface-property-rename/Store.cs:3:18 "IHolder" -> ok interface-property-rename/Store.cs:3:18-3:25 type "IHolder" prov={"backend":"native","confidence":"high","resolution":"exact"}
+goto interface-property-rename/Store.cs:4:13 "App" -> not_found "No matching local or imported definition"
+goto interface-property-rename/Store.cs:4:17 "Repo" -> ok interface-property-rename/Store.cs:2:14-2:18 class "Repo" via={"exportedName":"Repo"} prov={"backend":"native","confidence":"medium","resolution":"member-access"}
+goto interface-property-rename/Store.cs:4:5 "global" -> not_found "No matching local or imported definition"
+goto interface-property-rename/Store.cs:5:5 "Repo" -> ok interface-property-rename/Store.cs:5:5-5:9 variable "Repo" prov={"backend":"native","confidence":"high","resolution":"exact"}
+goto receiver-guards/foreach-shadows-field/Main.cs:1:11 "Guard12" -> not_found "C# name denotes a namespace, not an indexed symbol"
+goto receiver-guards/foreach-shadows-field/Main.cs:1:19 "App" -> not_found "C# name denotes a namespace, not an indexed symbol"
+goto receiver-guards/foreach-shadows-field/Main.cs:2:14 "Main" -> ok receiver-guards/foreach-shadows-field/Main.cs:2:14-2:18 class "Main" prov={"backend":"native","confidence":"high","resolution":"exact"}
+goto receiver-guards/foreach-shadows-field/Main.cs:3:11 "A" -> ok receiver-guards/foreach-shadows-field/Repo.cs:2:14-2:15 class "A" prov={"backend":"native","confidence":"high","resolution":"import"}
+goto receiver-guards/foreach-shadows-field/Main.cs:3:13 "q" -> ok receiver-guards/foreach-shadows-field/Main.cs:3:13-3:14 variable "q" prov={"backend":"native","confidence":"high","resolution":"exact"}
+goto receiver-guards/foreach-shadows-field/Main.cs:4:11 "B" -> ok receiver-guards/foreach-shadows-field/Repo.cs:3:14-3:15 class "B" prov={"backend":"native","confidence":"high","resolution":"import"}
+goto receiver-guards/foreach-shadows-field/Main.cs:4:15 "xs" -> ok receiver-guards/foreach-shadows-field/Main.cs:4:15-4:17 variable "xs" prov={"backend":"native","confidence":"high","resolution":"exact"}
+goto receiver-guards/foreach-shadows-field/Main.cs:4:7 "Run" -> ok receiver-guards/foreach-shadows-field/Main.cs:4:7-4:10 function "Run" prov={"backend":"native","confidence":"high","resolution":"exact"}
+goto receiver-guards/foreach-shadows-field/Main.cs:5:14 "B" -> ok receiver-guards/foreach-shadows-field/Repo.cs:3:14-3:15 class "B" prov={"backend":"native","confidence":"high","resolution":"import"}
+goto receiver-guards/foreach-shadows-field/Main.cs:5:16 "q" -> ok receiver-guards/foreach-shadows-field/Main.cs:5:16-5:17 variable "q" prov={"backend":"native","confidence":"high","resolution":"exact"}
+goto receiver-guards/foreach-shadows-field/Main.cs:5:21 "xs" -> ok receiver-guards/foreach-shadows-field/Main.cs:4:15-4:17 variable "xs" prov={"backend":"native","confidence":"high","resolution":"exact"}
+goto receiver-guards/foreach-shadows-field/Main.cs:6:14 "q" -> ok receiver-guards/foreach-shadows-field/Main.cs:5:16-5:17 variable "q" prov={"backend":"native","confidence":"high","resolution":"exact"}
+goto receiver-guards/foreach-shadows-field/Main.cs:6:16 "Save" -> not_found "No matching receiver member definition"
+goto receiver-guards/foreach-shadows-field/Repo.cs:1:11 "Guard12" -> not_found "C# name denotes a namespace, not an indexed symbol"
+goto receiver-guards/foreach-shadows-field/Repo.cs:1:19 "App" -> not_found "C# name denotes a namespace, not an indexed symbol"
+goto receiver-guards/foreach-shadows-field/Repo.cs:2:14 "A" -> ok receiver-guards/foreach-shadows-field/Repo.cs:2:14-2:15 class "A" prov={"backend":"native","confidence":"high","resolution":"exact"}
+goto receiver-guards/foreach-shadows-field/Repo.cs:2:29 "Save" -> ok receiver-guards/foreach-shadows-field/Repo.cs:2:29-2:33 function "Save" prov={"backend":"native","confidence":"high","resolution":"exact"}
+goto receiver-guards/foreach-shadows-field/Repo.cs:3:14 "B" -> ok receiver-guards/foreach-shadows-field/Repo.cs:3:14-3:15 class "B" prov={"backend":"native","confidence":"high","resolution":"exact"}
+goto receiver-guards/foreach-shadows-field/Repo.cs:3:29 "Save" -> ok receiver-guards/foreach-shadows-field/Repo.cs:3:29-3:33 function "Save" prov={"backend":"native","confidence":"high","resolution":"exact"}
+goto receiver-guards/new-hides-base-field/Main.cs:1:11 "Guard15" -> not_found "C# name denotes a namespace, not an indexed symbol"
+goto receiver-guards/new-hides-base-field/Main.cs:1:19 "App" -> not_found "C# name denotes a namespace, not an indexed symbol"
+goto receiver-guards/new-hides-base-field/Main.cs:2:14 "Base" -> ok receiver-guards/new-hides-base-field/Main.cs:2:14-2:18 class "Base" prov={"backend":"native","confidence":"high","resolution":"exact"}
+goto receiver-guards/new-hides-base-field/Main.cs:2:28 "A" -> ok receiver-guards/new-hides-base-field/Repo.cs:2:14-2:15 class "A" prov={"backend":"native","confidence":"high","resolution":"import"}
+goto receiver-guards/new-hides-base-field/Main.cs:2:30 "repo" -> ok receiver-guards/new-hides-base-field/Main.cs:2:30-2:34 variable "repo" prov={"backend":"native","confidence":"high","resolution":"exact"}
+goto receiver-guards/new-hides-base-field/Main.cs:3:14 "Sub" -> ok receiver-guards/new-hides-base-field/Main.cs:3:14-3:17 class "Sub" prov={"backend":"native","confidence":"high","resolution":"exact"}
+goto receiver-guards/new-hides-base-field/Main.cs:3:20 "Base" -> ok receiver-guards/new-hides-base-field/Main.cs:2:14-2:18 class "Base" prov={"backend":"native","confidence":"high","resolution":"exact"}
+goto receiver-guards/new-hides-base-field/Main.cs:4:14 "B" -> ok receiver-guards/new-hides-base-field/Repo.cs:3:14-3:15 class "B" prov={"backend":"native","confidence":"high","resolution":"import"}
+goto receiver-guards/new-hides-base-field/Main.cs:4:16 "repo" -> ok receiver-guards/new-hides-base-field/Main.cs:4:16-4:20 variable "repo" prov={"backend":"native","confidence":"high","resolution":"exact"}
+goto receiver-guards/new-hides-base-field/Main.cs:5:21 "repo" -> ok receiver-guards/new-hides-base-field/Main.cs:2:30-2:34 variable "repo" via={"exportedName":"repo"} prov={"backend":"native","confidence":"medium","resolution":"member-access"}
+goto receiver-guards/new-hides-base-field/Main.cs:5:26 "Save" -> not_found "No matching receiver member definition"
+goto receiver-guards/new-hides-base-field/Main.cs:5:7 "Run" -> ok receiver-guards/new-hides-base-field/Main.cs:5:7-5:10 function "Run" prov={"backend":"native","confidence":"high","resolution":"exact"}
+goto receiver-guards/new-hides-base-field/Repo.cs:1:11 "Guard15" -> not_found "C# name denotes a namespace, not an indexed symbol"
+goto receiver-guards/new-hides-base-field/Repo.cs:1:19 "App" -> not_found "C# name denotes a namespace, not an indexed symbol"
+goto receiver-guards/new-hides-base-field/Repo.cs:2:14 "A" -> ok receiver-guards/new-hides-base-field/Repo.cs:2:14-2:15 class "A" prov={"backend":"native","confidence":"high","resolution":"exact"}
+goto receiver-guards/new-hides-base-field/Repo.cs:2:29 "Save" -> ok receiver-guards/new-hides-base-field/Repo.cs:2:29-2:33 function "Save" prov={"backend":"native","confidence":"high","resolution":"exact"}
+goto receiver-guards/new-hides-base-field/Repo.cs:3:14 "B" -> ok receiver-guards/new-hides-base-field/Repo.cs:3:14-3:15 class "B" prov={"backend":"native","confidence":"high","resolution":"exact"}
+goto receiver-guards/new-hides-base-field/Repo.cs:3:29 "Save" -> ok receiver-guards/new-hides-base-field/Repo.cs:3:29-3:33 function "Save" prov={"backend":"native","confidence":"high","resolution":"exact"}
+goto receiver-guards/partial-class-different-using/A/Repo.cs:1:11 "Guard14" -> not_found "C# name denotes a namespace, not an indexed symbol"
+goto receiver-guards/partial-class-different-using/A/Repo.cs:1:19 "A" -> not_found "C# name denotes a namespace, not an indexed symbol"
+goto receiver-guards/partial-class-different-using/A/Repo.cs:2:14 "Repo" -> ok receiver-guards/partial-class-different-using/A/Repo.cs:2:14-2:18 class "Repo" prov={"backend":"native","confidence":"high","resolution":"exact"}
+goto receiver-guards/partial-class-different-using/A/Repo.cs:2:32 "Save" -> ok receiver-guards/partial-class-different-using/A/Repo.cs:2:32-2:36 function "Save" prov={"backend":"native","confidence":"high","resolution":"exact"}
+goto receiver-guards/partial-class-different-using/B/Repo.cs:1:11 "Guard14" -> not_found "C# name denotes a namespace, not an indexed symbol"
+goto receiver-guards/partial-class-different-using/B/Repo.cs:1:19 "B" -> not_found "C# name denotes a namespace, not an indexed symbol"
+goto receiver-guards/partial-class-different-using/B/Repo.cs:2:14 "Repo" -> ok receiver-guards/partial-class-different-using/B/Repo.cs:2:14-2:18 class "Repo" prov={"backend":"native","confidence":"high","resolution":"exact"}
+goto receiver-guards/partial-class-different-using/B/Repo.cs:2:32 "Save" -> ok receiver-guards/partial-class-different-using/B/Repo.cs:2:32-2:36 function "Save" prov={"backend":"native","confidence":"high","resolution":"exact"}
+goto receiver-guards/partial-class-different-using/Main.Fields.cs:1:15 "A" -> not_found "C# name denotes a namespace, not an indexed symbol"
+goto receiver-guards/partial-class-different-using/Main.Fields.cs:1:7 "Guard14" -> not_found "C# name denotes a namespace, not an indexed symbol"
+goto receiver-guards/partial-class-different-using/Main.Fields.cs:2:11 "Guard14" -> not_found "C# name denotes a namespace, not an indexed symbol"
+goto receiver-guards/partial-class-different-using/Main.Fields.cs:2:19 "App" -> not_found "C# name denotes a namespace, not an indexed symbol"
+goto receiver-guards/partial-class-different-using/Main.Fields.cs:3:22 "Main" -> ok receiver-guards/partial-class-different-using/Main.Fields.cs:3:22-3:26 class "Main" prov={"backend":"native","confidence":"high","resolution":"exact"}
+goto receiver-guards/partial-class-different-using/Main.Fields.cs:4:11 "Repo" -> ok receiver-guards/partial-class-different-using/A/Repo.cs:2:14-2:18 class "Repo" prov={"backend":"native","confidence":"high","resolution":"import"}
+goto receiver-guards/partial-class-different-using/Main.Fields.cs:4:16 "repo" -> ok receiver-guards/partial-class-different-using/Main.Fields.cs:4:16-4:20 variable "repo" prov={"backend":"native","confidence":"high","resolution":"exact"}
+goto receiver-guards/partial-class-different-using/Main.Methods.cs:1:15 "B" -> not_found "C# name denotes a namespace, not an indexed symbol"
+goto receiver-guards/partial-class-different-using/Main.Methods.cs:1:7 "Guard14" -> not_found "C# name denotes a namespace, not an indexed symbol"
+goto receiver-guards/partial-class-different-using/Main.Methods.cs:2:11 "Guard14" -> not_found "C# name denotes a namespace, not an indexed symbol"
+goto receiver-guards/partial-class-different-using/Main.Methods.cs:2:19 "App" -> not_found "C# name denotes a namespace, not an indexed symbol"
+goto receiver-guards/partial-class-different-using/Main.Methods.cs:3:22 "Main" -> ok receiver-guards/partial-class-different-using/Main.Methods.cs:3:22-3:26 class "Main" prov={"backend":"native","confidence":"high","resolution":"exact"}
+goto receiver-guards/partial-class-different-using/Main.Methods.cs:4:21 "repo" -> ok receiver-guards/partial-class-different-using/Main.Fields.cs:4:16-4:20 variable "repo" via={"exportedName":"repo"} prov={"backend":"native","confidence":"medium","resolution":"member-access"}
+goto receiver-guards/partial-class-different-using/Main.Methods.cs:4:26 "Save" -> ok receiver-guards/partial-class-different-using/A/Repo.cs:2:32-2:36 function "Save" via={"exportedName":"Save"} prov={"backend":"native","confidence":"medium","resolution":"member-access"}
+goto receiver-guards/partial-class-different-using/Main.Methods.cs:4:7 "Run" -> ok receiver-guards/partial-class-different-using/Main.Methods.cs:4:7-4:10 function "Run" prov={"backend":"native","confidence":"high","resolution":"exact"}
+goto receiver-guards/primary-ctor-param-vs-this-field/Main.cs:1:11 "Guard13" -> not_found "C# name denotes a namespace, not an indexed symbol"
+goto receiver-guards/primary-ctor-param-vs-this-field/Main.cs:1:19 "App" -> not_found "C# name denotes a namespace, not an indexed symbol"
+goto receiver-guards/primary-ctor-param-vs-this-field/Main.cs:2:14 "Main" -> ok receiver-guards/primary-ctor-param-vs-this-field/Main.cs:2:14-2:18 class "Main" prov={"backend":"native","confidence":"high","resolution":"exact"}
+goto receiver-guards/primary-ctor-param-vs-this-field/Main.cs:2:19 "A" -> ok receiver-guards/primary-ctor-param-vs-this-field/Repo.cs:2:14-2:15 class "A" prov={"backend":"native","confidence":"high","resolution":"import"}
+goto receiver-guards/primary-ctor-param-vs-this-field/Main.cs:2:21 "repo" -> ok receiver-guards/primary-ctor-param-vs-this-field/Main.cs:2:21-2:25 variable "repo" prov={"backend":"native","confidence":"high","resolution":"exact"}
+goto receiver-guards/primary-ctor-param-vs-this-field/Main.cs:2:29 "Base" -> ok receiver-guards/primary-ctor-param-vs-this-field/Repo.cs:4:14-4:18 class "Base" prov={"backend":"native","confidence":"high","resolution":"import"}
+goto receiver-guards/primary-ctor-param-vs-this-field/Main.cs:3:21 "repo" -> ok receiver-guards/primary-ctor-param-vs-this-field/Repo.cs:4:33-4:37 variable "repo" via={"exportedName":"repo"} prov={"backend":"native","confidence":"medium","resolution":"member-access"}
+goto receiver-guards/primary-ctor-param-vs-this-field/Main.cs:3:26 "Save" -> ok receiver-guards/primary-ctor-param-vs-this-field/Repo.cs:3:29-3:33 function "Save" via={"exportedName":"Save"} prov={"backend":"native","confidence":"medium","resolution":"member-access"}
+goto receiver-guards/primary-ctor-param-vs-this-field/Main.cs:3:7 "Run" -> ok receiver-guards/primary-ctor-param-vs-this-field/Main.cs:3:7-3:10 function "Run" prov={"backend":"native","confidence":"high","resolution":"exact"}
+goto receiver-guards/primary-ctor-param-vs-this-field/Repo.cs:1:11 "Guard13" -> not_found "C# name denotes a namespace, not an indexed symbol"
+goto receiver-guards/primary-ctor-param-vs-this-field/Repo.cs:1:19 "App" -> not_found "C# name denotes a namespace, not an indexed symbol"
+goto receiver-guards/primary-ctor-param-vs-this-field/Repo.cs:2:14 "A" -> ok receiver-guards/primary-ctor-param-vs-this-field/Repo.cs:2:14-2:15 class "A" prov={"backend":"native","confidence":"high","resolution":"exact"}
+goto receiver-guards/primary-ctor-param-vs-this-field/Repo.cs:2:29 "Save" -> ok receiver-guards/primary-ctor-param-vs-this-field/Repo.cs:2:29-2:33 function "Save" prov={"backend":"native","confidence":"high","resolution":"exact"}
+goto receiver-guards/primary-ctor-param-vs-this-field/Repo.cs:3:14 "B" -> ok receiver-guards/primary-ctor-param-vs-this-field/Repo.cs:3:14-3:15 class "B" prov={"backend":"native","confidence":"high","resolution":"exact"}
+goto receiver-guards/primary-ctor-param-vs-this-field/Repo.cs:3:29 "Save" -> ok receiver-guards/primary-ctor-param-vs-this-field/Repo.cs:3:29-3:33 function "Save" prov={"backend":"native","confidence":"high","resolution":"exact"}
+goto receiver-guards/primary-ctor-param-vs-this-field/Repo.cs:4:14 "Base" -> ok receiver-guards/primary-ctor-param-vs-this-field/Repo.cs:4:14-4:18 class "Base" prov={"backend":"native","confidence":"high","resolution":"exact"}
+goto receiver-guards/primary-ctor-param-vs-this-field/Repo.cs:4:31 "B" -> ok receiver-guards/primary-ctor-param-vs-this-field/Repo.cs:3:14-3:15 class "B" prov={"backend":"native","confidence":"high","resolution":"exact"}
+goto receiver-guards/primary-ctor-param-vs-this-field/Repo.cs:4:33 "repo" -> ok receiver-guards/primary-ctor-param-vs-this-field/Repo.cs:4:33-4:37 variable "repo" prov={"backend":"native","confidence":"high","resolution":"exact"}
+goto receiver-guards/this-field-nested-class-shadows-using/A.cs:1:11 "Guard16" -> not_found "C# name denotes a namespace, not an indexed symbol"
+goto receiver-guards/this-field-nested-class-shadows-using/A.cs:1:19 "A" -> not_found "C# name denotes a namespace, not an indexed symbol"
+goto receiver-guards/this-field-nested-class-shadows-using/A.cs:2:14 "Repo" -> ok receiver-guards/this-field-nested-class-shadows-using/A.cs:2:14-2:18 class "Repo" prov={"backend":"native","confidence":"high","resolution":"exact"}
+goto receiver-guards/this-field-nested-class-shadows-using/A.cs:3:14 "Save" -> ok receiver-guards/this-field-nested-class-shadows-using/A.cs:3:14-3:18 function "Save" prov={"backend":"native","confidence":"high","resolution":"exact"}
+goto receiver-guards/this-field-nested-class-shadows-using/Main.cs:1:15 "A" -> not_found "C# name denotes a namespace, not an indexed symbol"
+goto receiver-guards/this-field-nested-class-shadows-using/Main.cs:1:7 "Guard16" -> not_found "C# name denotes a namespace, not an indexed symbol"
+goto receiver-guards/this-field-nested-class-shadows-using/Main.cs:2:11 "Guard16" -> not_found "C# name denotes a namespace, not an indexed symbol"
+goto receiver-guards/this-field-nested-class-shadows-using/Main.cs:2:19 "App" -> not_found "C# name denotes a namespace, not an indexed symbol"
+goto receiver-guards/this-field-nested-class-shadows-using/Main.cs:3:14 "Main" -> ok receiver-guards/this-field-nested-class-shadows-using/Main.cs:3:14-3:18 class "Main" prov={"backend":"native","confidence":"high","resolution":"exact"}
+goto receiver-guards/this-field-nested-class-shadows-using/Main.cs:4:11 "Repo" -> ok receiver-guards/this-field-nested-class-shadows-using/A.cs:2:14-2:18 class "Repo" prov={"backend":"native","confidence":"high","resolution":"import"}
+goto receiver-guards/this-field-nested-class-shadows-using/Main.cs:4:16 "repo" -> ok receiver-guards/this-field-nested-class-shadows-using/Main.cs:4:16-4:20 variable "repo" prov={"backend":"native","confidence":"high","resolution":"exact"}
+goto receiver-guards/this-field-nested-class-shadows-using/Main.cs:5:21 "repo" -> ok receiver-guards/this-field-nested-class-shadows-using/Main.cs:4:16-4:20 variable "repo" via={"exportedName":"repo"} prov={"backend":"native","confidence":"medium","resolution":"member-access"}
+goto receiver-guards/this-field-nested-class-shadows-using/Main.cs:5:26 "Save" -> ok receiver-guards/this-field-nested-class-shadows-using/Main.cs:8:18-8:22 function "Save" via={"exportedName":"Save"} prov={"backend":"native","confidence":"medium","resolution":"member-access"}
+goto receiver-guards/this-field-nested-class-shadows-using/Main.cs:5:7 "Run" -> ok receiver-guards/this-field-nested-class-shadows-using/Main.cs:5:7-5:10 function "Run" prov={"backend":"native","confidence":"high","resolution":"exact"}
+goto receiver-guards/this-field-nested-class-shadows-using/Main.cs:6:9 "Other" -> ok receiver-guards/this-field-nested-class-shadows-using/Main.cs:6:9-6:14 class "Other" prov={"backend":"native","confidence":"high","resolution":"exact"}
+goto receiver-guards/this-field-nested-class-shadows-using/Main.cs:7:11 "Repo" -> ok receiver-guards/this-field-nested-class-shadows-using/Main.cs:7:11-7:15 class "Repo" prov={"backend":"native","confidence":"high","resolution":"exact"}
+goto receiver-guards/this-field-nested-class-shadows-using/Main.cs:8:18 "Save" -> ok receiver-guards/this-field-nested-class-shadows-using/Main.cs:8:18-8:22 function "Save" prov={"backend":"native","confidence":"high","resolution":"exact"}
+goto receiver-scope/a/Repo.cs:1:11 "a" -> not_found "C# name denotes a namespace, not an indexed symbol"
+goto receiver-scope/a/Repo.cs:1:28 "Repo" -> ok receiver-scope/a/Repo.cs:1:28-1:32 class "Repo" prov={"backend":"native","confidence":"high","resolution":"exact"}
+goto receiver-scope/a/Repo.cs:1:47 "Save" -> ok receiver-scope/a/Repo.cs:1:47-1:51 function "Save" prov={"backend":"native","confidence":"high","resolution":"exact"}
+goto receiver-scope/a/Repo.cs:1:68 "N" -> ok receiver-scope/a/Repo.cs:1:68-1:69 variable "N" prov={"backend":"native","confidence":"high","resolution":"exact"}
+goto receiver-scope/app/Main.cs:10:10 "Dy" -> ok receiver-scope/app/Main.cs:10:10-10:12 function "Dy" prov={"backend":"native","confidence":"high","resolution":"exact"}
+goto receiver-scope/app/Main.cs:10:17 "dyn" -> ok receiver-scope/app/Main.cs:6:61-6:64 variable "dyn" prov={"backend":"native","confidence":"high","resolution":"exact"}
+goto receiver-scope/app/Main.cs:10:21 "Save" -> not_found "No matching receiver member definition"
+goto receiver-scope/app/Main.cs:11:10 "Sh" -> ok receiver-scope/app/Main.cs:11:10-11:12 function "Sh" prov={"backend":"native","confidence":"high","resolution":"exact"}
+goto receiver-scope/app/Main.cs:11:13 "Repo" -> ok receiver-scope/a/Repo.cs:1:28-1:32 class "Repo" prov={"backend":"native","confidence":"high","resolution":"import"}
+goto receiver-scope/app/Main.cs:11:18 "r" -> ok receiver-scope/app/Main.cs:11:18-11:19 variable "r" prov={"backend":"native","confidence":"high","resolution":"exact"}
+goto receiver-scope/app/Main.cs:11:23 "r" -> ok receiver-scope/app/Main.cs:11:18-11:19 variable "r" prov={"backend":"native","confidence":"high","resolution":"exact"}
+goto receiver-scope/app/Main.cs:11:25 "Save" -> ok receiver-scope/a/Repo.cs:1:47-1:51 function "Save" via={"exportedName":"Save"} prov={"backend":"native","confidence":"medium","resolution":"member-access"}
+goto receiver-scope/app/Main.cs:12:10 "Lam" -> ok receiver-scope/app/Main.cs:12:10-12:13 function "Lam" prov={"backend":"native","confidence":"high","resolution":"exact"}
+goto receiver-scope/app/Main.cs:12:18 "list" -> ok receiver-scope/app/Main.cs:6:38-6:42 variable "list" prov={"backend":"native","confidence":"high","resolution":"exact"}
+goto receiver-scope/app/Main.cs:12:23 "ForEach" -> not_found "No matching receiver member definition"
+goto receiver-scope/app/Main.cs:12:31 "r" -> ok receiver-scope/app/Main.cs:12:31-12:32 variable "r" prov={"backend":"native","confidence":"high","resolution":"exact"}
+goto receiver-scope/app/Main.cs:12:36 "r" -> ok receiver-scope/app/Main.cs:12:31-12:32 variable "r" prov={"backend":"native","confidence":"high","resolution":"exact"}
+goto receiver-scope/app/Main.cs:12:38 "Save" -> not_found "No matching receiver member definition"
+goto receiver-scope/app/Main.cs:13:10 "Vr" -> ok receiver-scope/app/Main.cs:13:10-13:12 function "Vr" prov={"backend":"native","confidence":"high","resolution":"exact"}
+goto receiver-scope/app/Main.cs:13:21 "v" -> ok receiver-scope/app/Main.cs:13:21-13:22 variable "v" prov={"backend":"native","confidence":"high","resolution":"exact"}
+goto receiver-scope/app/Main.cs:13:29 "b" -> not_found "C# name denotes a namespace, not an indexed symbol"
+goto receiver-scope/app/Main.cs:13:31 "Repo" -> not_found "Unresolved qualified type"
+goto receiver-scope/app/Main.cs:13:39 "v" -> ok receiver-scope/app/Main.cs:13:21-13:22 variable "v" prov={"backend":"native","confidence":"high","resolution":"exact"}
+goto receiver-scope/app/Main.cs:13:41 "Save" -> not_found "No matching receiver member definition"
+goto receiver-scope/app/Main.cs:14:10 "Pat" -> ok receiver-scope/app/Main.cs:14:10-14:13 function "Pat" prov={"backend":"native","confidence":"high","resolution":"exact"}
+goto receiver-scope/app/Main.cs:14:21 "z" -> ok receiver-scope/app/Main.cs:14:21-14:22 variable "z" prov={"backend":"native","confidence":"high","resolution":"exact"}
+goto receiver-scope/app/Main.cs:14:30 "z" -> ok receiver-scope/app/Main.cs:14:21-14:22 variable "z" prov={"backend":"native","confidence":"high","resolution":"exact"}
+goto receiver-scope/app/Main.cs:14:35 "b" -> not_found "C# name denotes a namespace, not an indexed symbol"
+goto receiver-scope/app/Main.cs:14:37 "Repo" -> not_found "Unresolved qualified type"
+goto receiver-scope/app/Main.cs:14:42 "k" -> ok receiver-scope/app/Main.cs:14:42-14:43 variable "k" prov={"backend":"native","confidence":"high","resolution":"exact"}
+goto receiver-scope/app/Main.cs:14:47 "k" -> ok receiver-scope/app/Main.cs:14:42-14:43 variable "k" prov={"backend":"native","confidence":"high","resolution":"exact"}
+goto receiver-scope/app/Main.cs:14:49 "Save" -> not_found "No matching receiver member definition"
+goto receiver-scope/app/Main.cs:15:10 "Out" -> ok receiver-scope/app/Main.cs:15:10-15:13 function "Out" prov={"backend":"native","confidence":"high","resolution":"exact"}
+goto receiver-scope/app/Main.cs:15:18 "Repo" -> ok receiver-scope/a/Repo.cs:1:28-1:32 class "Repo" prov={"backend":"native","confidence":"high","resolution":"import"}
+goto receiver-scope/app/Main.cs:15:23 "w" -> ok receiver-scope/app/Main.cs:15:23-15:24 variable "w" prov={"backend":"native","confidence":"high","resolution":"exact"}
+goto receiver-scope/app/Main.cs:15:28 "w" -> ok receiver-scope/app/Main.cs:15:23-15:24 variable "w" prov={"backend":"native","confidence":"high","resolution":"exact"}
+goto receiver-scope/app/Main.cs:15:36 "Repo" -> ok receiver-scope/a/Repo.cs:1:28-1:32 class "Repo" prov={"backend":"native","confidence":"high","resolution":"import"}
+goto receiver-scope/app/Main.cs:15:44 "w" -> ok receiver-scope/app/Main.cs:15:23-15:24 variable "w" prov={"backend":"native","confidence":"high","resolution":"exact"}
+goto receiver-scope/app/Main.cs:15:46 "Save" -> ok receiver-scope/a/Repo.cs:1:47-1:51 function "Save" via={"exportedName":"Save"} prov={"backend":"native","confidence":"medium","resolution":"member-access"}
+goto receiver-scope/app/Main.cs:16:10 "Fe" -> ok receiver-scope/app/Main.cs:16:10-16:12 function "Fe" prov={"backend":"native","confidence":"high","resolution":"exact"}
+goto receiver-scope/app/Main.cs:16:30 "e" -> ok receiver-scope/app/Main.cs:16:30-16:31 variable "e" prov={"backend":"native","confidence":"high","resolution":"exact"}
+goto receiver-scope/app/Main.cs:16:35 "list" -> ok receiver-scope/app/Main.cs:6:38-6:42 variable "list" prov={"backend":"native","confidence":"high","resolution":"exact"}
+goto receiver-scope/app/Main.cs:16:43 "e" -> ok receiver-scope/app/Main.cs:16:30-16:31 variable "e" prov={"backend":"native","confidence":"high","resolution":"exact"}
+goto receiver-scope/app/Main.cs:16:45 "Save" -> not_found "No matching receiver member definition"
+goto receiver-scope/app/Main.cs:17:10 "Fe2" -> ok receiver-scope/app/Main.cs:17:10-17:13 function "Fe2" prov={"backend":"native","confidence":"high","resolution":"exact"}
+goto receiver-scope/app/Main.cs:17:27 "Other" -> ok receiver-scope/b/Repo.cs:1:28-1:32 class "Repo" via={"exportedName":"Repo","importedFrom":"receiver-scope/b/Repo.cs"} prov={"backend":"native","confidence":"high","resolution":"import"}
+goto receiver-scope/app/Main.cs:17:33 "e" -> ok receiver-scope/app/Main.cs:17:33-17:34 variable "e" prov={"backend":"native","confidence":"high","resolution":"exact"}
+goto receiver-scope/app/Main.cs:17:42 "Other" -> ok receiver-scope/b/Repo.cs:1:28-1:32 class "Repo" via={"exportedName":"Repo","importedFrom":"receiver-scope/b/Repo.cs"} prov={"backend":"native","confidence":"high","resolution":"import"}
+goto receiver-scope/app/Main.cs:17:54 "e" -> ok receiver-scope/app/Main.cs:17:33-17:34 variable "e" prov={"backend":"native","confidence":"high","resolution":"exact"}
+goto receiver-scope/app/Main.cs:17:56 "Save" -> not_found "No matching receiver member definition"
+goto receiver-scope/app/Main.cs:1:7 "a" -> not_found "C# name denotes a namespace, not an indexed symbol"
+goto receiver-scope/app/Main.cs:2:14 "Collections" -> not_found "No matching local or imported definition"
+goto receiver-scope/app/Main.cs:2:26 "Generic" -> not_found "No matching local or imported definition"
+goto receiver-scope/app/Main.cs:2:7 "System" -> not_found "No matching local or imported definition"
+goto receiver-scope/app/Main.cs:3:15 "b" -> not_found "C# name denotes a namespace, not an indexed symbol"
+goto receiver-scope/app/Main.cs:3:17 "Repo" -> not_found "Unresolved qualified type"
+goto receiver-scope/app/Main.cs:3:7 "Other" -> ok receiver-scope/b/Repo.cs:1:28-1:32 class "Repo" via={"exportedName":"Repo","importedFrom":"receiver-scope/b/Repo.cs"} prov={"backend":"native","confidence":"high","resolution":"import"}
+goto receiver-scope/app/Main.cs:4:11 "app" -> not_found "C# name denotes a namespace, not an indexed symbol"
+goto receiver-scope/app/Main.cs:5:9 "Main" -> ok receiver-scope/app/Main.cs:5:9-5:13 class "Main" prov={"backend":"native","confidence":"high","resolution":"exact"}
+goto receiver-scope/app/Main.cs:6:12 "r" -> ok receiver-scope/app/Main.cs:6:12-6:13 variable "r" prov={"backend":"native","confidence":"high","resolution":"exact"}
+goto receiver-scope/app/Main.cs:6:15 "Repo" -> ok receiver-scope/a/Repo.cs:1:28-1:32 class "Repo" prov={"backend":"native","confidence":"high","resolution":"import"}
+goto receiver-scope/app/Main.cs:6:22 "arr" -> ok receiver-scope/app/Main.cs:6:22-6:25 variable "arr" prov={"backend":"native","confidence":"high","resolution":"exact"}
+goto receiver-scope/app/Main.cs:6:27 "List" -> not_found "No matching local or imported definition"
+goto receiver-scope/app/Main.cs:6:32 "Repo" -> ok receiver-scope/a/Repo.cs:1:28-1:32 class "Repo" prov={"backend":"native","confidence":"high","resolution":"import"}
+goto receiver-scope/app/Main.cs:6:38 "list" -> ok receiver-scope/app/Main.cs:6:38-6:42 variable "list" prov={"backend":"native","confidence":"high","resolution":"exact"}
+goto receiver-scope/app/Main.cs:6:44 "Other" -> ok receiver-scope/b/Repo.cs:1:28-1:32 class "Repo" via={"exportedName":"Repo","importedFrom":"receiver-scope/b/Repo.cs"} prov={"backend":"native","confidence":"high","resolution":"import"}
+goto receiver-scope/app/Main.cs:6:5 "b" -> not_found "C# name denotes a namespace, not an indexed symbol"
+goto receiver-scope/app/Main.cs:6:50 "o" -> ok receiver-scope/app/Main.cs:6:50-6:51 variable "o" prov={"backend":"native","confidence":"high","resolution":"exact"}
+goto receiver-scope/app/Main.cs:6:53 "dynamic" -> not_found "No matching local or imported definition"
+goto receiver-scope/app/Main.cs:6:61 "dyn" -> ok receiver-scope/app/Main.cs:6:61-6:64 variable "dyn" prov={"backend":"native","confidence":"high","resolution":"exact"}
+goto receiver-scope/app/Main.cs:6:7 "Repo" -> not_found "Unresolved qualified type"
+goto receiver-scope/app/Main.cs:7:10 "Q" -> ok receiver-scope/app/Main.cs:7:10-7:11 function "Q" prov={"backend":"native","confidence":"high","resolution":"exact"}
+goto receiver-scope/app/Main.cs:7:16 "r" -> ok receiver-scope/app/Main.cs:6:12-6:13 variable "r" prov={"backend":"native","confidence":"high","resolution":"exact"}
+goto receiver-scope/app/Main.cs:7:18 "Save" -> not_found "No matching receiver member definition"
+goto receiver-scope/app/Main.cs:8:10 "Al" -> ok receiver-scope/app/Main.cs:8:10-8:12 function "Al" prov={"backend":"native","confidence":"high","resolution":"exact"}
+goto receiver-scope/app/Main.cs:8:17 "o" -> ok receiver-scope/app/Main.cs:6:50-6:51 variable "o" prov={"backend":"native","confidence":"high","resolution":"exact"}
+goto receiver-scope/app/Main.cs:8:19 "Save" -> ok receiver-scope/b/Repo.cs:1:47-1:51 function "Save" via={"exportedName":"Save"} prov={"backend":"native","confidence":"medium","resolution":"member-access"}
+goto receiver-scope/app/Main.cs:9:10 "Ai" -> ok receiver-scope/app/Main.cs:9:10-9:12 function "Ai" prov={"backend":"native","confidence":"high","resolution":"exact"}
+goto receiver-scope/app/Main.cs:9:17 "arr" -> ok receiver-scope/app/Main.cs:6:22-6:25 variable "arr" prov={"backend":"native","confidence":"high","resolution":"exact"}
+goto receiver-scope/app/Main.cs:9:24 "Save" -> not_found "No matching receiver member definition"
+goto receiver-scope/b/Repo.cs:1:11 "b" -> not_found "C# name denotes a namespace, not an indexed symbol"
+goto receiver-scope/b/Repo.cs:1:28 "Repo" -> ok receiver-scope/b/Repo.cs:1:28-1:32 class "Repo" prov={"backend":"native","confidence":"high","resolution":"exact"}
+goto receiver-scope/b/Repo.cs:1:47 "Save" -> ok receiver-scope/b/Repo.cs:1:47-1:51 function "Save" prov={"backend":"native","confidence":"high","resolution":"exact"}
+goto receiver-scope/b/Repo.cs:1:68 "N" -> ok receiver-scope/b/Repo.cs:1:68-1:69 variable "N" prov={"backend":"native","confidence":"high","resolution":"exact"}
+goto static-argument/Members.cs:1:11 "Memory" -> not_found "C# name denotes a namespace, not an indexed symbol"
+goto static-argument/Members.cs:2:7 "A" -> ok static-argument/Members.cs:2:7-2:8 class "A" prov={"backend":"native","confidence":"high","resolution":"exact"}
+goto static-argument/Members.cs:3:14 "Call" -> ok static-argument/Members.cs:4:22-4:26 function "Call" prov={"backend":"native","confidence":"medium","resolution":"member-access"}
+goto static-argument/Members.cs:3:19 "ONE_MB" -> ok static-argument/Members.cs:5:21-5:27 variable "ONE_MB" prov={"backend":"native","confidence":"high","resolution":"exact"}
+goto static-argument/Members.cs:3:7 "F" -> ok static-argument/Members.cs:3:7-3:8 function "F" prov={"backend":"native","confidence":"high","resolution":"exact"}
+goto static-argument/Members.cs:4:22 "Call" -> ok static-argument/Members.cs:4:22-4:26 function "Call" prov={"backend":"native","confidence":"high","resolution":"exact"}
+goto static-argument/Members.cs:4:31 "n" -> ok static-argument/Members.cs:4:31-4:32 variable "n" prov={"backend":"native","confidence":"high","resolution":"exact"}
+goto static-argument/Members.cs:4:37 "n" -> ok static-argument/Members.cs:4:31-4:32 variable "n" prov={"backend":"native","confidence":"high","resolution":"exact"}
+goto static-argument/Members.cs:5:21 "ONE_MB" -> ok static-argument/Members.cs:5:21-5:27 variable "ONE_MB" prov={"backend":"native","confidence":"high","resolution":"exact"}
+goto static-argument/Members.cs:7:28 "ONE_MB" -> ok static-argument/Members.cs:7:28-7:34 variable "ONE_MB" prov={"backend":"native","confidence":"high","resolution":"exact"}
+goto static-argument/Members.cs:7:7 "B" -> ok static-argument/Members.cs:7:7-7:8 class "B" prov={"backend":"native","confidence":"high","resolution":"exact"}
 project tests/edge-corpus/csharp/closure-parameter-shadow files=1 goto=40 declarations=13 referenceTargets=13
+project tests/edge-corpus/csharp/cross-file-receivers files=3 goto=77 declarations=33 referenceTargets=35
 project tests/edge-corpus/csharp/declarations files=23 goto=422 declarations=155 referenceTargets=163
+project tests/edge-corpus/csharp/interface-property-rename files=3 goto=28 declarations=10 referenceTargets=11
+project tests/edge-corpus/csharp/receiver-guards files=12 goto=95 declarations=41 referenceTargets=43
+project tests/edge-corpus/csharp/receiver-scope files=3 goto=84 declarations=29 referenceTargets=31
+project tests/edge-corpus/csharp/static-argument files=1 goto=11 declarations=7 referenceTargets=7
 ref closure-parameter-shadow/Calls.cs:10:100-10:103 variable "hit" -> closure-parameter-shadow/Calls.cs:10:100-10:103 order=0
 ref closure-parameter-shadow/Calls.cs:10:100-10:103 variable "hit" -> closure-parameter-shadow/Calls.cs:11:20-11:23 order=1
 ref closure-parameter-shadow/Calls.cs:10:49-10:66 variable "anonymousCallback" -> closure-parameter-shadow/Calls.cs:10:49-10:66 order=0
@@ -513,6 +835,77 @@ ref closure-parameter-shadow/Calls.cs:7:49-7:62 variable "typedCallback" -> clos
 ref closure-parameter-shadow/Calls.cs:7:49-7:62 variable "typedCallback" -> closure-parameter-shadow/Calls.cs:7:49-7:62 order=0
 ref closure-parameter-shadow/Calls.cs:7:88-7:91 variable "hit" -> closure-parameter-shadow/Calls.cs:7:88-7:91 order=0
 ref closure-parameter-shadow/Calls.cs:7:88-7:91 variable "hit" -> closure-parameter-shadow/Calls.cs:8:20-8:23 order=1
+ref cross-file-receivers/Main.cs:10:17-10:18 variable "l" -> cross-file-receivers/Main.cs:10:17-10:18 order=0
+ref cross-file-receivers/Main.cs:10:17-10:18 variable "l" -> cross-file-receivers/Main.cs:10:40-10:41 order=1
+ref cross-file-receivers/Main.cs:10:7-10:8 function "E" -> cross-file-receivers/Main.cs:10:7-10:8 order=0
+ref cross-file-receivers/Main.cs:11:7-11:8 function "F" -> cross-file-receivers/Main.cs:11:7-11:8 order=0
+ref cross-file-receivers/Main.cs:12:14-12:15 variable "p" -> cross-file-receivers/Main.cs:12:14-12:15 order=0
+ref cross-file-receivers/Main.cs:12:14-12:15 variable "p" -> cross-file-receivers/Main.cs:12:20-12:21 order=1 prov={"backend":"native","confidence":"high","resolution":"exact"}
+ref cross-file-receivers/Main.cs:12:7-12:8 function "G" -> cross-file-receivers/Main.cs:12:7-12:8 order=0
+ref cross-file-receivers/Main.cs:13:7-13:8 function "H" -> cross-file-receivers/Main.cs:13:7-13:8 order=0
+ref cross-file-receivers/Main.cs:14:16-14:18 variable "rs" -> cross-file-receivers/Main.cs:14:16-14:18 order=0
+ref cross-file-receivers/Main.cs:14:16-14:18 variable "rs" -> cross-file-receivers/Main.cs:14:41-14:43 order=1 prov={"backend":"native","confidence":"high","resolution":"exact"}
+ref cross-file-receivers/Main.cs:14:36-14:37 variable "q" -> cross-file-receivers/Main.cs:14:36-14:37 order=0
+ref cross-file-receivers/Main.cs:14:36-14:37 variable "q" -> cross-file-receivers/Main.cs:14:45-14:46 order=1
+ref cross-file-receivers/Main.cs:14:7-14:8 function "I" -> cross-file-receivers/Main.cs:14:7-14:8 order=0
+ref cross-file-receivers/Main.cs:15:7-15:8 function "J" -> cross-file-receivers/Main.cs:15:7-15:8 order=0
+ref cross-file-receivers/Main.cs:16:8-16:11 function "Get" -> cross-file-receivers/Main.cs:16:8-16:11 order=1
+ref cross-file-receivers/Main.cs:16:8-16:11 function "Get" -> cross-file-receivers/Main.cs:9:22-9:25 order=0 prov={"backend":"native","confidence":"medium","resolution":"member-access"}
+ref cross-file-receivers/Main.cs:18:14-18:18 class "Prim" -> cross-file-receivers/Main.cs:18:14-18:18 order=0
+ref cross-file-receivers/Main.cs:18:24-18:28 variable "repo" -> cross-file-receivers/Main.cs:18:24-18:28 order=0
+ref cross-file-receivers/Main.cs:18:24-18:28 variable "repo" -> cross-file-receivers/Main.cs:19:14-19:18 order=1 prov={"backend":"native","confidence":"high","resolution":"exact"}
+ref cross-file-receivers/Main.cs:19:7-19:8 function "K" -> cross-file-receivers/Main.cs:19:7-19:8 order=0
+ref cross-file-receivers/Main.cs:3:14-3:18 class "Main" -> cross-file-receivers/Main.cs:3:14-3:18 order=0
+ref cross-file-receivers/Main.cs:4:25-4:29 variable "repo" -> cross-file-receivers/Main.cs:4:25-4:29 order=0
+ref cross-file-receivers/Main.cs:4:25-4:29 variable "repo" -> cross-file-receivers/Main.cs:7:19-7:23 order=1 prov={"backend":"native","confidence":"medium","resolution":"member-access"}
+ref cross-file-receivers/Main.cs:4:25-4:29 variable "repo" -> cross-file-receivers/Main.cs:8:14-8:18 order=2 prov={"backend":"native","confidence":"high","resolution":"exact"}
+ref cross-file-receivers/Main.cs:5:15-5:19 variable "Prop" -> cross-file-receivers/Main.cs:15:14-15:18 order=1 prov={"backend":"native","confidence":"high","resolution":"exact"}
+ref cross-file-receivers/Main.cs:5:15-5:19 variable "Prop" -> cross-file-receivers/Main.cs:5:15-5:19 order=0
+ref cross-file-receivers/Main.cs:6:14-6:15 variable "p" -> cross-file-receivers/Main.cs:6:14-6:15 order=0
+ref cross-file-receivers/Main.cs:6:14-6:15 variable "p" -> cross-file-receivers/Main.cs:6:20-6:21 order=1 prov={"backend":"native","confidence":"high","resolution":"exact"}
+ref cross-file-receivers/Main.cs:6:7-6:8 function "A" -> cross-file-receivers/Main.cs:6:7-6:8 order=0
+ref cross-file-receivers/Main.cs:7:7-7:8 function "B" -> cross-file-receivers/Main.cs:7:7-7:8 order=0
+ref cross-file-receivers/Main.cs:8:7-8:8 function "C" -> cross-file-receivers/Main.cs:8:7-8:8 order=0
+ref cross-file-receivers/Main.cs:9:18-9:19 variable "l" -> cross-file-receivers/Main.cs:9:18-9:19 order=0
+ref cross-file-receivers/Main.cs:9:18-9:19 variable "l" -> cross-file-receivers/Main.cs:9:36-9:37 order=1
+ref cross-file-receivers/Main.cs:9:7-9:8 function "D" -> cross-file-receivers/Main.cs:9:7-9:8 order=0
+ref cross-file-receivers/Other.cs:2:14-2:19 class "Other" -> cross-file-receivers/Other.cs:2:14-2:19 order=0
+ref cross-file-receivers/Other.cs:3:14-3:18 function "Save" -> cross-file-receivers/Other.cs:3:14-3:18 order=0
+ref cross-file-receivers/Other.cs:3:23-3:24 variable "x" -> cross-file-receivers/Other.cs:3:23-3:24 order=0
+ref cross-file-receivers/Other.cs:3:23-3:24 variable "x" -> cross-file-receivers/Other.cs:3:30-3:31 order=1 prov={"backend":"native","confidence":"high","resolution":"exact"}
+ref cross-file-receivers/Other.cs:4:21-4:25 function "Make" -> cross-file-receivers/Other.cs:4:21-4:25 order=0
+ref cross-file-receivers/Other.cs:5:14-5:19 variable "Count" -> cross-file-receivers/Other.cs:5:14-5:19 order=0
+ref cross-file-receivers/Repo.cs:2:14-2:18 class "Repo" -> cross-file-receivers/Main.cs:10:25-10:29 order=4 via={"import":{"from":"Store","imported":"Repo","kind":"named","local":"Repo","resolved":"cross-file-receivers/Repo.cs","typeOnly":false}} prov={"backend":"native","confidence":"high","resolution":"import"}
+ref cross-file-receivers/Repo.cs:2:14-2:18 class "Repo" -> cross-file-receivers/Main.cs:11:14-11:18 order=5 via={"import":{"from":"Store","imported":"Repo","kind":"named","local":"Repo","resolved":"cross-file-receivers/Repo.cs","typeOnly":false}} prov={"backend":"native","confidence":"high","resolution":"import"}
+ref cross-file-receivers/Repo.cs:2:14-2:18 class "Repo" -> cross-file-receivers/Main.cs:12:9-12:13 order=6 via={"import":{"from":"Store","imported":"Repo","kind":"named","local":"Repo","resolved":"cross-file-receivers/Repo.cs","typeOnly":false}} prov={"backend":"native","confidence":"high","resolution":"import"}
+ref cross-file-receivers/Repo.cs:2:14-2:18 class "Repo" -> cross-file-receivers/Main.cs:14:31-14:35 order=8 via={"import":{"from":"Store","imported":"Repo","kind":"named","local":"Repo","resolved":"cross-file-receivers/Repo.cs","typeOnly":false}} prov={"backend":"native","confidence":"high","resolution":"import"}
+ref cross-file-receivers/Repo.cs:2:14-2:18 class "Repo" -> cross-file-receivers/Main.cs:14:9-14:13 order=7 via={"import":{"from":"Store","imported":"Repo","kind":"named","local":"Repo","resolved":"cross-file-receivers/Repo.cs","typeOnly":false}} prov={"backend":"native","confidence":"high","resolution":"import"}
+ref cross-file-receivers/Repo.cs:2:14-2:18 class "Repo" -> cross-file-receivers/Main.cs:16:3-16:7 order=9 via={"import":{"from":"Store","imported":"Repo","kind":"named","local":"Repo","resolved":"cross-file-receivers/Repo.cs","typeOnly":false}} prov={"backend":"native","confidence":"high","resolution":"import"}
+ref cross-file-receivers/Repo.cs:2:14-2:18 class "Repo" -> cross-file-receivers/Main.cs:18:19-18:23 order=10 via={"import":{"from":"Store","imported":"Repo","kind":"named","local":"Repo","resolved":"cross-file-receivers/Repo.cs","typeOnly":false}} prov={"backend":"native","confidence":"high","resolution":"import"}
+ref cross-file-receivers/Repo.cs:2:14-2:18 class "Repo" -> cross-file-receivers/Main.cs:4:20-4:24 order=0 via={"import":{"from":"Store","imported":"Repo","kind":"named","local":"Repo","resolved":"cross-file-receivers/Repo.cs","typeOnly":false}} prov={"backend":"native","confidence":"high","resolution":"import"}
+ref cross-file-receivers/Repo.cs:2:14-2:18 class "Repo" -> cross-file-receivers/Main.cs:5:10-5:14 order=1 via={"import":{"from":"Store","imported":"Repo","kind":"named","local":"Repo","resolved":"cross-file-receivers/Repo.cs","typeOnly":false}} prov={"backend":"native","confidence":"high","resolution":"import"}
+ref cross-file-receivers/Repo.cs:2:14-2:18 class "Repo" -> cross-file-receivers/Main.cs:6:9-6:13 order=2 via={"import":{"from":"Store","imported":"Repo","kind":"named","local":"Repo","resolved":"cross-file-receivers/Repo.cs","typeOnly":false}} prov={"backend":"native","confidence":"high","resolution":"import"}
+ref cross-file-receivers/Repo.cs:2:14-2:18 class "Repo" -> cross-file-receivers/Main.cs:9:13-9:17 order=3 via={"import":{"from":"Store","imported":"Repo","kind":"named","local":"Repo","resolved":"cross-file-receivers/Repo.cs","typeOnly":false}} prov={"backend":"native","confidence":"high","resolution":"import"}
+ref cross-file-receivers/Repo.cs:2:14-2:18 class "Repo" -> cross-file-receivers/Repo.cs:2:14-2:18 order=11
+ref cross-file-receivers/Repo.cs:2:14-2:18 class "Repo" -> cross-file-receivers/Repo.cs:7:31-7:35 order=12 prov={"backend":"native","confidence":"high","resolution":"exact"}
+ref cross-file-receivers/Repo.cs:3:14-3:18 function "Save" -> cross-file-receivers/Main.cs:10:42-10:46 order=4 via={"import":{"from":"Store","imported":"Save","kind":"named","local":"Save","resolved":"cross-file-receivers/Repo.cs","typeOnly":false}} prov={"backend":"native","confidence":"medium","resolution":"member-access"}
+ref cross-file-receivers/Repo.cs:3:14-3:18 function "Save" -> cross-file-receivers/Main.cs:15:19-15:23 order=5 via={"import":{"from":"Store","imported":"Save","kind":"named","local":"Save","resolved":"cross-file-receivers/Repo.cs","typeOnly":false}} prov={"backend":"native","confidence":"medium","resolution":"member-access"}
+ref cross-file-receivers/Repo.cs:3:14-3:18 function "Save" -> cross-file-receivers/Main.cs:19:19-19:23 order=6 via={"import":{"from":"Store","imported":"Save","kind":"named","local":"Save","resolved":"cross-file-receivers/Repo.cs","typeOnly":false}} prov={"backend":"native","confidence":"medium","resolution":"member-access"}
+ref cross-file-receivers/Repo.cs:3:14-3:18 function "Save" -> cross-file-receivers/Main.cs:6:22-6:26 order=0 via={"import":{"from":"Store","imported":"Save","kind":"named","local":"Save","resolved":"cross-file-receivers/Repo.cs","typeOnly":false}} prov={"backend":"native","confidence":"medium","resolution":"member-access"}
+ref cross-file-receivers/Repo.cs:3:14-3:18 function "Save" -> cross-file-receivers/Main.cs:7:24-7:28 order=1 via={"import":{"from":"Store","imported":"Save","kind":"named","local":"Save","resolved":"cross-file-receivers/Repo.cs","typeOnly":false}} prov={"backend":"native","confidence":"medium","resolution":"member-access"}
+ref cross-file-receivers/Repo.cs:3:14-3:18 function "Save" -> cross-file-receivers/Main.cs:8:19-8:23 order=2 via={"import":{"from":"Store","imported":"Save","kind":"named","local":"Save","resolved":"cross-file-receivers/Repo.cs","typeOnly":false}} prov={"backend":"native","confidence":"medium","resolution":"member-access"}
+ref cross-file-receivers/Repo.cs:3:14-3:18 function "Save" -> cross-file-receivers/Main.cs:9:38-9:42 order=3 via={"import":{"from":"Store","imported":"Save","kind":"named","local":"Save","resolved":"cross-file-receivers/Repo.cs","typeOnly":false}} prov={"backend":"native","confidence":"medium","resolution":"member-access"}
+ref cross-file-receivers/Repo.cs:3:14-3:18 function "Save" -> cross-file-receivers/Repo.cs:3:14-3:18 order=7
+ref cross-file-receivers/Repo.cs:3:23-3:24 variable "x" -> cross-file-receivers/Repo.cs:3:23-3:24 order=0
+ref cross-file-receivers/Repo.cs:3:23-3:24 variable "x" -> cross-file-receivers/Repo.cs:3:29-3:30 order=1 prov={"backend":"native","confidence":"high","resolution":"exact"}
+ref cross-file-receivers/Repo.cs:4:21-4:25 function "Make" -> cross-file-receivers/Main.cs:11:19-11:23 order=0 via={"import":{"from":"Store","imported":"Make","kind":"named","local":"Make","resolved":"cross-file-receivers/Repo.cs","typeOnly":false}} prov={"backend":"native","confidence":"medium","resolution":"member-access"}
+ref cross-file-receivers/Repo.cs:4:21-4:25 function "Make" -> cross-file-receivers/Repo.cs:4:21-4:25 order=1
+ref cross-file-receivers/Repo.cs:5:14-5:19 variable "Count" -> cross-file-receivers/Main.cs:12:22-12:27 order=0 via={"import":{"from":"Store","imported":"Count","kind":"named","local":"Count","resolved":"cross-file-receivers/Repo.cs","typeOnly":false}} prov={"backend":"native","confidence":"medium","resolution":"member-access"}
+ref cross-file-receivers/Repo.cs:5:14-5:19 variable "Count" -> cross-file-receivers/Repo.cs:5:14-5:19 order=1
+ref cross-file-receivers/Repo.cs:7:14-7:18 class "Base" -> cross-file-receivers/Main.cs:3:21-3:25 order=0 via={"import":{"from":"Store","imported":"Base","kind":"named","local":"Base","resolved":"cross-file-receivers/Repo.cs","typeOnly":false}} prov={"backend":"native","confidence":"high","resolution":"import"}
+ref cross-file-receivers/Repo.cs:7:14-7:18 class "Base" -> cross-file-receivers/Repo.cs:7:14-7:18 order=1
+ref cross-file-receivers/Repo.cs:7:36-7:45 variable "inherited" -> cross-file-receivers/Main.cs:13:14-13:23 order=0 via={"import":{"from":"Store","imported":"inherited","kind":"named","local":"inherited","resolved":"cross-file-receivers/Repo.cs","typeOnly":false}} prov={"backend":"native","confidence":"medium","resolution":"member-access"}
+ref cross-file-receivers/Repo.cs:7:36-7:45 variable "inherited" -> cross-file-receivers/Repo.cs:7:36-7:45 order=1
 ref declarations/AliasComments.cs:5:18-5:31 class "AliasComments" -> declarations/AliasComments.cs:5:18-5:31 order=0
 ref declarations/AliasComments.cs:7:24-7:27 function "Use" -> declarations/AliasComments.cs:7:24-7:27 order=0
 ref declarations/AliasScopes.cs:10:25-10:39 function "AliasQualified" -> declarations/AliasScopes.cs:10:25-10:39 order=0
@@ -796,6 +1189,162 @@ ref declarations/StaticScopeConsumer.cs:3:14-3:25 class "StaticScope" -> declara
 ref declarations/StaticScopeConsumer.cs:5:16-5:20 function "Call" -> declarations/StaticScopeConsumer.cs:5:16-5:20 order=0
 ref declarations/StaticScopeConsumer.cs:6:16-6:29 function "WrongReceiver" -> declarations/StaticScopeConsumer.cs:6:16-6:29 order=0
 ref declarations/StaticScopeConsumer.cs:7:16-7:27 function "PartialType" -> declarations/StaticScopeConsumer.cs:7:16-7:27 order=0
+ref interface-property-rename/Holder.cs:2:14-2:20 class "Holder" -> interface-property-rename/Holder.cs:2:14-2:20 order=0
+ref interface-property-rename/Holder.cs:2:14-2:20 class "Holder" -> interface-property-rename/Main.cs:3:22-3:28 order=1 prov={"backend":"native","confidence":"high","resolution":"import"}
+ref interface-property-rename/Holder.cs:4:3-4:7 variable "Repo" -> interface-property-rename/Holder.cs:4:3-4:7 order=0
+ref interface-property-rename/Holder.cs:4:3-4:7 variable "Repo" -> interface-property-rename/Main.cs:3:53-3:57 order=1 prov={"backend":"native","confidence":"medium","resolution":"member-access"}
+ref interface-property-rename/Main.cs:2:14-2:18 class "Main" -> interface-property-rename/Main.cs:2:14-2:18 order=0
+ref interface-property-rename/Main.cs:3:19-3:20 variable "h" -> interface-property-rename/Main.cs:3:19-3:20 order=0
+ref interface-property-rename/Main.cs:3:19-3:20 variable "h" -> interface-property-rename/Main.cs:3:35-3:36 order=1 prov={"backend":"native","confidence":"high","resolution":"exact"}
+ref interface-property-rename/Main.cs:3:29-3:30 variable "c" -> interface-property-rename/Main.cs:3:29-3:30 order=0
+ref interface-property-rename/Main.cs:3:29-3:30 variable "c" -> interface-property-rename/Main.cs:3:51-3:52 order=1 prov={"backend":"native","confidence":"high","resolution":"exact"}
+ref interface-property-rename/Main.cs:3:7-3:10 function "Run" -> interface-property-rename/Main.cs:3:7-3:10 order=0
+ref interface-property-rename/Store.cs:2:14-2:18 class "Repo" -> interface-property-rename/Holder.cs:3:22-3:26 order=0 prov={"backend":"native","confidence":"medium","resolution":"member-access"}
+ref interface-property-rename/Store.cs:2:14-2:18 class "Repo" -> interface-property-rename/Store.cs:2:14-2:18 order=1
+ref interface-property-rename/Store.cs:2:14-2:18 class "Repo" -> interface-property-rename/Store.cs:4:17-4:21 order=2 prov={"backend":"native","confidence":"medium","resolution":"member-access"}
+ref interface-property-rename/Store.cs:2:32-2:36 function "Save" -> interface-property-rename/Store.cs:2:32-2:36 order=0
+ref interface-property-rename/Store.cs:3:18-3:25 interface "IHolder" -> interface-property-rename/Holder.cs:2:23-2:30 order=0 prov={"backend":"native","confidence":"high","resolution":"import"}
+ref interface-property-rename/Store.cs:3:18-3:25 interface "IHolder" -> interface-property-rename/Main.cs:3:11-3:18 order=1 prov={"backend":"native","confidence":"high","resolution":"import"}
+ref interface-property-rename/Store.cs:3:18-3:25 interface "IHolder" -> interface-property-rename/Store.cs:3:18-3:25 order=2
+ref interface-property-rename/Store.cs:3:18-3:25 type "IHolder" -> interface-property-rename/Holder.cs:2:23-2:30 order=0 prov={"backend":"native","confidence":"high","resolution":"import"}
+ref interface-property-rename/Store.cs:3:18-3:25 type "IHolder" -> interface-property-rename/Main.cs:3:11-3:18 order=1 prov={"backend":"native","confidence":"high","resolution":"import"}
+ref interface-property-rename/Store.cs:3:18-3:25 type "IHolder" -> interface-property-rename/Store.cs:3:18-3:25 order=2
+ref interface-property-rename/Store.cs:5:5-5:9 variable "Repo" -> interface-property-rename/Main.cs:3:37-3:41 order=0 prov={"backend":"native","confidence":"medium","resolution":"member-access"}
+ref interface-property-rename/Store.cs:5:5-5:9 variable "Repo" -> interface-property-rename/Store.cs:5:5-5:9 order=1
+ref receiver-guards/foreach-shadows-field/Main.cs:2:14-2:18 class "Main" -> receiver-guards/foreach-shadows-field/Main.cs:2:14-2:18 order=0
+ref receiver-guards/foreach-shadows-field/Main.cs:3:13-3:14 variable "q" -> receiver-guards/foreach-shadows-field/Main.cs:3:13-3:14 order=0
+ref receiver-guards/foreach-shadows-field/Main.cs:4:15-4:17 variable "xs" -> receiver-guards/foreach-shadows-field/Main.cs:4:15-4:17 order=0
+ref receiver-guards/foreach-shadows-field/Main.cs:4:15-4:17 variable "xs" -> receiver-guards/foreach-shadows-field/Main.cs:5:21-5:23 order=1 prov={"backend":"native","confidence":"high","resolution":"exact"}
+ref receiver-guards/foreach-shadows-field/Main.cs:4:7-4:10 function "Run" -> receiver-guards/foreach-shadows-field/Main.cs:4:7-4:10 order=0
+ref receiver-guards/foreach-shadows-field/Main.cs:5:16-5:17 variable "q" -> receiver-guards/foreach-shadows-field/Main.cs:5:16-5:17 order=0
+ref receiver-guards/foreach-shadows-field/Main.cs:5:16-5:17 variable "q" -> receiver-guards/foreach-shadows-field/Main.cs:6:14-6:15 order=1
+ref receiver-guards/foreach-shadows-field/Repo.cs:2:14-2:15 class "A" -> receiver-guards/foreach-shadows-field/Main.cs:3:11-3:12 order=0 prov={"backend":"native","confidence":"high","resolution":"import"}
+ref receiver-guards/foreach-shadows-field/Repo.cs:2:14-2:15 class "A" -> receiver-guards/foreach-shadows-field/Repo.cs:2:14-2:15 order=1
+ref receiver-guards/foreach-shadows-field/Repo.cs:2:29-2:33 function "Save" -> receiver-guards/foreach-shadows-field/Repo.cs:2:29-2:33 order=0
+ref receiver-guards/foreach-shadows-field/Repo.cs:3:14-3:15 class "B" -> receiver-guards/foreach-shadows-field/Main.cs:4:11-4:12 order=0 prov={"backend":"native","confidence":"high","resolution":"import"}
+ref receiver-guards/foreach-shadows-field/Repo.cs:3:14-3:15 class "B" -> receiver-guards/foreach-shadows-field/Main.cs:5:14-5:15 order=1 prov={"backend":"native","confidence":"high","resolution":"import"}
+ref receiver-guards/foreach-shadows-field/Repo.cs:3:14-3:15 class "B" -> receiver-guards/foreach-shadows-field/Repo.cs:3:14-3:15 order=2
+ref receiver-guards/foreach-shadows-field/Repo.cs:3:29-3:33 function "Save" -> receiver-guards/foreach-shadows-field/Repo.cs:3:29-3:33 order=0
+ref receiver-guards/new-hides-base-field/Main.cs:2:14-2:18 class "Base" -> receiver-guards/new-hides-base-field/Main.cs:2:14-2:18 order=0
+ref receiver-guards/new-hides-base-field/Main.cs:2:14-2:18 class "Base" -> receiver-guards/new-hides-base-field/Main.cs:3:20-3:24 order=1 prov={"backend":"native","confidence":"high","resolution":"exact"}
+ref receiver-guards/new-hides-base-field/Main.cs:2:30-2:34 variable "repo" -> receiver-guards/new-hides-base-field/Main.cs:2:30-2:34 order=0
+ref receiver-guards/new-hides-base-field/Main.cs:2:30-2:34 variable "repo" -> receiver-guards/new-hides-base-field/Main.cs:5:21-5:25 order=1 prov={"backend":"native","confidence":"medium","resolution":"member-access"}
+ref receiver-guards/new-hides-base-field/Main.cs:3:14-3:17 class "Sub" -> receiver-guards/new-hides-base-field/Main.cs:3:14-3:17 order=0
+ref receiver-guards/new-hides-base-field/Main.cs:4:16-4:20 variable "repo" -> receiver-guards/new-hides-base-field/Main.cs:4:16-4:20 order=0
+ref receiver-guards/new-hides-base-field/Main.cs:5:7-5:10 function "Run" -> receiver-guards/new-hides-base-field/Main.cs:5:7-5:10 order=0
+ref receiver-guards/new-hides-base-field/Repo.cs:2:14-2:15 class "A" -> receiver-guards/new-hides-base-field/Main.cs:2:28-2:29 order=0 prov={"backend":"native","confidence":"high","resolution":"import"}
+ref receiver-guards/new-hides-base-field/Repo.cs:2:14-2:15 class "A" -> receiver-guards/new-hides-base-field/Repo.cs:2:14-2:15 order=1
+ref receiver-guards/new-hides-base-field/Repo.cs:2:29-2:33 function "Save" -> receiver-guards/new-hides-base-field/Repo.cs:2:29-2:33 order=0
+ref receiver-guards/new-hides-base-field/Repo.cs:3:14-3:15 class "B" -> receiver-guards/new-hides-base-field/Main.cs:4:14-4:15 order=0 prov={"backend":"native","confidence":"high","resolution":"import"}
+ref receiver-guards/new-hides-base-field/Repo.cs:3:14-3:15 class "B" -> receiver-guards/new-hides-base-field/Repo.cs:3:14-3:15 order=1
+ref receiver-guards/new-hides-base-field/Repo.cs:3:29-3:33 function "Save" -> receiver-guards/new-hides-base-field/Repo.cs:3:29-3:33 order=0
+ref receiver-guards/partial-class-different-using/A/Repo.cs:2:14-2:18 class "Repo" -> receiver-guards/partial-class-different-using/A/Repo.cs:2:14-2:18 order=0
+ref receiver-guards/partial-class-different-using/A/Repo.cs:2:14-2:18 class "Repo" -> receiver-guards/partial-class-different-using/Main.Fields.cs:4:11-4:15 order=1 via={"import":{"from":"Guard14.A","imported":"Repo","kind":"named","local":"Repo","resolved":"receiver-guards/partial-class-different-using/A/Repo.cs","typeOnly":false}} prov={"backend":"native","confidence":"high","resolution":"import"}
+ref receiver-guards/partial-class-different-using/A/Repo.cs:2:32-2:36 function "Save" -> receiver-guards/partial-class-different-using/A/Repo.cs:2:32-2:36 order=0
+ref receiver-guards/partial-class-different-using/A/Repo.cs:2:32-2:36 function "Save" -> receiver-guards/partial-class-different-using/Main.Methods.cs:4:26-4:30 order=1 prov={"backend":"native","confidence":"medium","resolution":"member-access"}
+ref receiver-guards/partial-class-different-using/B/Repo.cs:2:14-2:18 class "Repo" -> receiver-guards/partial-class-different-using/B/Repo.cs:2:14-2:18 order=0
+ref receiver-guards/partial-class-different-using/B/Repo.cs:2:32-2:36 function "Save" -> receiver-guards/partial-class-different-using/B/Repo.cs:2:32-2:36 order=0
+ref receiver-guards/partial-class-different-using/Main.Fields.cs:3:22-3:26 class "Main" -> receiver-guards/partial-class-different-using/Main.Fields.cs:3:22-3:26 order=0
+ref receiver-guards/partial-class-different-using/Main.Fields.cs:3:22-3:26 class "Main" -> receiver-guards/partial-class-different-using/Main.Methods.cs:3:22-3:26 order=1
+ref receiver-guards/partial-class-different-using/Main.Fields.cs:4:16-4:20 variable "repo" -> receiver-guards/partial-class-different-using/Main.Fields.cs:4:16-4:20 order=0
+ref receiver-guards/partial-class-different-using/Main.Fields.cs:4:16-4:20 variable "repo" -> receiver-guards/partial-class-different-using/Main.Methods.cs:4:21-4:25 order=1 prov={"backend":"native","confidence":"medium","resolution":"member-access"}
+ref receiver-guards/partial-class-different-using/Main.Methods.cs:3:22-3:26 class "Main" -> receiver-guards/partial-class-different-using/Main.Fields.cs:3:22-3:26 order=0
+ref receiver-guards/partial-class-different-using/Main.Methods.cs:3:22-3:26 class "Main" -> receiver-guards/partial-class-different-using/Main.Methods.cs:3:22-3:26 order=1
+ref receiver-guards/partial-class-different-using/Main.Methods.cs:4:7-4:10 function "Run" -> receiver-guards/partial-class-different-using/Main.Methods.cs:4:7-4:10 order=0
+ref receiver-guards/primary-ctor-param-vs-this-field/Main.cs:2:14-2:18 class "Main" -> receiver-guards/primary-ctor-param-vs-this-field/Main.cs:2:14-2:18 order=0
+ref receiver-guards/primary-ctor-param-vs-this-field/Main.cs:2:21-2:25 variable "repo" -> receiver-guards/primary-ctor-param-vs-this-field/Main.cs:2:21-2:25 order=0
+ref receiver-guards/primary-ctor-param-vs-this-field/Main.cs:3:7-3:10 function "Run" -> receiver-guards/primary-ctor-param-vs-this-field/Main.cs:3:7-3:10 order=0
+ref receiver-guards/primary-ctor-param-vs-this-field/Repo.cs:2:14-2:15 class "A" -> receiver-guards/primary-ctor-param-vs-this-field/Main.cs:2:19-2:20 order=0 prov={"backend":"native","confidence":"high","resolution":"import"}
+ref receiver-guards/primary-ctor-param-vs-this-field/Repo.cs:2:14-2:15 class "A" -> receiver-guards/primary-ctor-param-vs-this-field/Repo.cs:2:14-2:15 order=1
+ref receiver-guards/primary-ctor-param-vs-this-field/Repo.cs:2:29-2:33 function "Save" -> receiver-guards/primary-ctor-param-vs-this-field/Repo.cs:2:29-2:33 order=0
+ref receiver-guards/primary-ctor-param-vs-this-field/Repo.cs:3:14-3:15 class "B" -> receiver-guards/primary-ctor-param-vs-this-field/Repo.cs:3:14-3:15 order=0
+ref receiver-guards/primary-ctor-param-vs-this-field/Repo.cs:3:14-3:15 class "B" -> receiver-guards/primary-ctor-param-vs-this-field/Repo.cs:4:31-4:32 order=1 prov={"backend":"native","confidence":"high","resolution":"exact"}
+ref receiver-guards/primary-ctor-param-vs-this-field/Repo.cs:3:29-3:33 function "Save" -> receiver-guards/primary-ctor-param-vs-this-field/Main.cs:3:26-3:30 order=0 prov={"backend":"native","confidence":"medium","resolution":"member-access"}
+ref receiver-guards/primary-ctor-param-vs-this-field/Repo.cs:3:29-3:33 function "Save" -> receiver-guards/primary-ctor-param-vs-this-field/Repo.cs:3:29-3:33 order=1
+ref receiver-guards/primary-ctor-param-vs-this-field/Repo.cs:4:14-4:18 class "Base" -> receiver-guards/primary-ctor-param-vs-this-field/Main.cs:2:29-2:33 order=0 prov={"backend":"native","confidence":"high","resolution":"import"}
+ref receiver-guards/primary-ctor-param-vs-this-field/Repo.cs:4:14-4:18 class "Base" -> receiver-guards/primary-ctor-param-vs-this-field/Repo.cs:4:14-4:18 order=1
+ref receiver-guards/primary-ctor-param-vs-this-field/Repo.cs:4:33-4:37 variable "repo" -> receiver-guards/primary-ctor-param-vs-this-field/Main.cs:3:21-3:25 order=0 prov={"backend":"native","confidence":"medium","resolution":"member-access"}
+ref receiver-guards/primary-ctor-param-vs-this-field/Repo.cs:4:33-4:37 variable "repo" -> receiver-guards/primary-ctor-param-vs-this-field/Repo.cs:4:33-4:37 order=1
+ref receiver-guards/this-field-nested-class-shadows-using/A.cs:2:14-2:18 class "Repo" -> receiver-guards/this-field-nested-class-shadows-using/A.cs:2:14-2:18 order=0
+ref receiver-guards/this-field-nested-class-shadows-using/A.cs:2:14-2:18 class "Repo" -> receiver-guards/this-field-nested-class-shadows-using/Main.cs:4:11-4:15 order=1 via={"import":{"from":"Guard16.A","imported":"Repo","kind":"named","local":"Repo","resolved":"receiver-guards/this-field-nested-class-shadows-using/A.cs","typeOnly":false}} prov={"backend":"native","confidence":"high","resolution":"import"}
+ref receiver-guards/this-field-nested-class-shadows-using/A.cs:3:14-3:18 function "Save" -> receiver-guards/this-field-nested-class-shadows-using/A.cs:3:14-3:18 order=0
+ref receiver-guards/this-field-nested-class-shadows-using/Main.cs:3:14-3:18 class "Main" -> receiver-guards/this-field-nested-class-shadows-using/Main.cs:3:14-3:18 order=0
+ref receiver-guards/this-field-nested-class-shadows-using/Main.cs:4:16-4:20 variable "repo" -> receiver-guards/this-field-nested-class-shadows-using/Main.cs:4:16-4:20 order=0
+ref receiver-guards/this-field-nested-class-shadows-using/Main.cs:4:16-4:20 variable "repo" -> receiver-guards/this-field-nested-class-shadows-using/Main.cs:5:21-5:25 order=1 prov={"backend":"native","confidence":"medium","resolution":"member-access"}
+ref receiver-guards/this-field-nested-class-shadows-using/Main.cs:5:7-5:10 function "Run" -> receiver-guards/this-field-nested-class-shadows-using/Main.cs:5:7-5:10 order=0
+ref receiver-guards/this-field-nested-class-shadows-using/Main.cs:6:9-6:14 class "Other" -> receiver-guards/this-field-nested-class-shadows-using/Main.cs:6:9-6:14 order=0
+ref receiver-guards/this-field-nested-class-shadows-using/Main.cs:7:11-7:15 class "Repo" -> receiver-guards/this-field-nested-class-shadows-using/Main.cs:7:11-7:15 order=0
+ref receiver-guards/this-field-nested-class-shadows-using/Main.cs:8:18-8:22 function "Save" -> receiver-guards/this-field-nested-class-shadows-using/Main.cs:5:26-5:30 order=0 prov={"backend":"native","confidence":"medium","resolution":"member-access"}
+ref receiver-guards/this-field-nested-class-shadows-using/Main.cs:8:18-8:22 function "Save" -> receiver-guards/this-field-nested-class-shadows-using/Main.cs:8:18-8:22 order=1
+ref receiver-scope/a/Repo.cs:1:28-1:32 class "Repo" -> receiver-scope/a/Repo.cs:1:28-1:32 order=0
+ref receiver-scope/a/Repo.cs:1:28-1:32 class "Repo" -> receiver-scope/app/Main.cs:11:13-11:17 order=3 via={"import":{"from":"a","imported":"Repo","kind":"named","local":"Repo","resolved":"receiver-scope/a/Repo.cs","typeOnly":false}} prov={"backend":"native","confidence":"high","resolution":"import"}
+ref receiver-scope/a/Repo.cs:1:28-1:32 class "Repo" -> receiver-scope/app/Main.cs:15:18-15:22 order=4 via={"import":{"from":"a","imported":"Repo","kind":"named","local":"Repo","resolved":"receiver-scope/a/Repo.cs","typeOnly":false}} prov={"backend":"native","confidence":"high","resolution":"import"}
+ref receiver-scope/a/Repo.cs:1:28-1:32 class "Repo" -> receiver-scope/app/Main.cs:15:36-15:40 order=5 via={"import":{"from":"a","imported":"Repo","kind":"named","local":"Repo","resolved":"receiver-scope/a/Repo.cs","typeOnly":false}} prov={"backend":"native","confidence":"high","resolution":"import"}
+ref receiver-scope/a/Repo.cs:1:28-1:32 class "Repo" -> receiver-scope/app/Main.cs:6:15-6:19 order=1 via={"import":{"from":"a","imported":"Repo","kind":"named","local":"Repo","resolved":"receiver-scope/a/Repo.cs","typeOnly":false}} prov={"backend":"native","confidence":"high","resolution":"import"}
+ref receiver-scope/a/Repo.cs:1:28-1:32 class "Repo" -> receiver-scope/app/Main.cs:6:32-6:36 order=2 via={"import":{"from":"a","imported":"Repo","kind":"named","local":"Repo","resolved":"receiver-scope/a/Repo.cs","typeOnly":false}} prov={"backend":"native","confidence":"high","resolution":"import"}
+ref receiver-scope/a/Repo.cs:1:47-1:51 function "Save" -> receiver-scope/a/Repo.cs:1:47-1:51 order=0
+ref receiver-scope/a/Repo.cs:1:47-1:51 function "Save" -> receiver-scope/app/Main.cs:11:25-11:29 order=1 via={"import":{"from":"a","imported":"Save","kind":"named","local":"Save","resolved":"receiver-scope/a/Repo.cs","typeOnly":false}} prov={"backend":"native","confidence":"medium","resolution":"member-access"}
+ref receiver-scope/a/Repo.cs:1:47-1:51 function "Save" -> receiver-scope/app/Main.cs:15:46-15:50 order=2 via={"import":{"from":"a","imported":"Save","kind":"named","local":"Save","resolved":"receiver-scope/a/Repo.cs","typeOnly":false}} prov={"backend":"native","confidence":"medium","resolution":"member-access"}
+ref receiver-scope/a/Repo.cs:1:68-1:69 variable "N" -> receiver-scope/a/Repo.cs:1:68-1:69 order=0
+ref receiver-scope/app/Main.cs:10:10-10:12 function "Dy" -> receiver-scope/app/Main.cs:10:10-10:12 order=0
+ref receiver-scope/app/Main.cs:11:10-11:12 function "Sh" -> receiver-scope/app/Main.cs:11:10-11:12 order=0
+ref receiver-scope/app/Main.cs:11:18-11:19 variable "r" -> receiver-scope/app/Main.cs:11:18-11:19 order=0
+ref receiver-scope/app/Main.cs:11:18-11:19 variable "r" -> receiver-scope/app/Main.cs:11:23-11:24 order=1 prov={"backend":"native","confidence":"high","resolution":"exact"}
+ref receiver-scope/app/Main.cs:12:10-12:13 function "Lam" -> receiver-scope/app/Main.cs:12:10-12:13 order=0
+ref receiver-scope/app/Main.cs:12:31-12:32 variable "r" -> receiver-scope/app/Main.cs:12:31-12:32 order=0
+ref receiver-scope/app/Main.cs:12:31-12:32 variable "r" -> receiver-scope/app/Main.cs:12:36-12:37 order=1
+ref receiver-scope/app/Main.cs:13:10-13:12 function "Vr" -> receiver-scope/app/Main.cs:13:10-13:12 order=0
+ref receiver-scope/app/Main.cs:13:21-13:22 variable "v" -> receiver-scope/app/Main.cs:13:21-13:22 order=0
+ref receiver-scope/app/Main.cs:13:21-13:22 variable "v" -> receiver-scope/app/Main.cs:13:39-13:40 order=1
+ref receiver-scope/app/Main.cs:14:10-14:13 function "Pat" -> receiver-scope/app/Main.cs:14:10-14:13 order=0
+ref receiver-scope/app/Main.cs:14:21-14:22 variable "z" -> receiver-scope/app/Main.cs:14:21-14:22 order=0
+ref receiver-scope/app/Main.cs:14:21-14:22 variable "z" -> receiver-scope/app/Main.cs:14:30-14:31 order=1 prov={"backend":"native","confidence":"high","resolution":"exact"}
+ref receiver-scope/app/Main.cs:14:42-14:43 variable "k" -> receiver-scope/app/Main.cs:14:42-14:43 order=0
+ref receiver-scope/app/Main.cs:14:42-14:43 variable "k" -> receiver-scope/app/Main.cs:14:47-14:48 order=1
+ref receiver-scope/app/Main.cs:15:10-15:13 function "Out" -> receiver-scope/app/Main.cs:15:10-15:13 order=0
+ref receiver-scope/app/Main.cs:15:23-15:24 variable "w" -> receiver-scope/app/Main.cs:15:23-15:24 order=0
+ref receiver-scope/app/Main.cs:15:23-15:24 variable "w" -> receiver-scope/app/Main.cs:15:28-15:29 order=1 prov={"backend":"native","confidence":"high","resolution":"exact"}
+ref receiver-scope/app/Main.cs:15:23-15:24 variable "w" -> receiver-scope/app/Main.cs:15:44-15:45 order=2 prov={"backend":"native","confidence":"high","resolution":"exact"}
+ref receiver-scope/app/Main.cs:16:10-16:12 function "Fe" -> receiver-scope/app/Main.cs:16:10-16:12 order=0
+ref receiver-scope/app/Main.cs:16:30-16:31 variable "e" -> receiver-scope/app/Main.cs:16:30-16:31 order=0
+ref receiver-scope/app/Main.cs:16:30-16:31 variable "e" -> receiver-scope/app/Main.cs:16:43-16:44 order=1
+ref receiver-scope/app/Main.cs:17:10-17:13 function "Fe2" -> receiver-scope/app/Main.cs:17:10-17:13 order=0
+ref receiver-scope/app/Main.cs:17:33-17:34 variable "e" -> receiver-scope/app/Main.cs:17:33-17:34 order=0
+ref receiver-scope/app/Main.cs:17:33-17:34 variable "e" -> receiver-scope/app/Main.cs:17:54-17:55 order=1
+ref receiver-scope/app/Main.cs:5:9-5:13 class "Main" -> receiver-scope/app/Main.cs:5:9-5:13 order=0
+ref receiver-scope/app/Main.cs:6:12-6:13 variable "r" -> receiver-scope/app/Main.cs:6:12-6:13 order=0
+ref receiver-scope/app/Main.cs:6:12-6:13 variable "r" -> receiver-scope/app/Main.cs:7:16-7:17 order=1 prov={"backend":"native","confidence":"high","resolution":"exact"}
+ref receiver-scope/app/Main.cs:6:22-6:25 variable "arr" -> receiver-scope/app/Main.cs:6:22-6:25 order=0
+ref receiver-scope/app/Main.cs:6:22-6:25 variable "arr" -> receiver-scope/app/Main.cs:9:17-9:20 order=1 prov={"backend":"native","confidence":"high","resolution":"exact"}
+ref receiver-scope/app/Main.cs:6:38-6:42 variable "list" -> receiver-scope/app/Main.cs:12:18-12:22 order=1 prov={"backend":"native","confidence":"high","resolution":"exact"}
+ref receiver-scope/app/Main.cs:6:38-6:42 variable "list" -> receiver-scope/app/Main.cs:16:35-16:39 order=2 prov={"backend":"native","confidence":"high","resolution":"exact"}
+ref receiver-scope/app/Main.cs:6:38-6:42 variable "list" -> receiver-scope/app/Main.cs:6:38-6:42 order=0
+ref receiver-scope/app/Main.cs:6:50-6:51 variable "o" -> receiver-scope/app/Main.cs:6:50-6:51 order=0
+ref receiver-scope/app/Main.cs:6:50-6:51 variable "o" -> receiver-scope/app/Main.cs:8:17-8:18 order=1 prov={"backend":"native","confidence":"high","resolution":"exact"}
+ref receiver-scope/app/Main.cs:6:61-6:64 variable "dyn" -> receiver-scope/app/Main.cs:10:17-10:20 order=1 prov={"backend":"native","confidence":"high","resolution":"exact"}
+ref receiver-scope/app/Main.cs:6:61-6:64 variable "dyn" -> receiver-scope/app/Main.cs:6:61-6:64 order=0
+ref receiver-scope/app/Main.cs:7:10-7:11 function "Q" -> receiver-scope/app/Main.cs:7:10-7:11 order=0
+ref receiver-scope/app/Main.cs:8:10-8:12 function "Al" -> receiver-scope/app/Main.cs:8:10-8:12 order=0
+ref receiver-scope/app/Main.cs:9:10-9:12 function "Ai" -> receiver-scope/app/Main.cs:9:10-9:12 order=0
+ref receiver-scope/b/Repo.cs:1:28-1:32 class "Repo" -> receiver-scope/app/Main.cs:17:27-17:32 order=3 via={"import":{"explicitAlias":true,"from":"b.Repo","imported":"Repo","importedRange":"3:17-3:21@59:63","kind":"named","local":"Other","localRange":"3:7-3:12@49:54","resolved":"receiver-scope/b/Repo.cs","typeOnly":false}} prov={"backend":"native","confidence":"high","resolution":"import"}
+ref receiver-scope/b/Repo.cs:1:28-1:32 class "Repo" -> receiver-scope/app/Main.cs:17:42-17:47 order=4 via={"import":{"explicitAlias":true,"from":"b.Repo","imported":"Repo","importedRange":"3:17-3:21@59:63","kind":"named","local":"Other","localRange":"3:7-3:12@49:54","resolved":"receiver-scope/b/Repo.cs","typeOnly":false}} prov={"backend":"native","confidence":"high","resolution":"import"}
+ref receiver-scope/b/Repo.cs:1:28-1:32 class "Repo" -> receiver-scope/app/Main.cs:3:17-3:21 order=1 via={"import":{"explicitAlias":true,"from":"b.Repo","imported":"Repo","importedRange":"3:17-3:21@59:63","kind":"named","local":"Other","localRange":"3:7-3:12@49:54","resolved":"receiver-scope/b/Repo.cs","typeOnly":false},"importBinding":"imported"}
+ref receiver-scope/b/Repo.cs:1:28-1:32 class "Repo" -> receiver-scope/app/Main.cs:3:7-3:12 order=0 via={"import":{"explicitAlias":true,"from":"b.Repo","imported":"Repo","importedRange":"3:17-3:21@59:63","kind":"named","local":"Other","localRange":"3:7-3:12@49:54","resolved":"receiver-scope/b/Repo.cs","typeOnly":false},"importBinding":"local"}
+ref receiver-scope/b/Repo.cs:1:28-1:32 class "Repo" -> receiver-scope/app/Main.cs:6:44-6:49 order=2 via={"import":{"explicitAlias":true,"from":"b.Repo","imported":"Repo","importedRange":"3:17-3:21@59:63","kind":"named","local":"Other","localRange":"3:7-3:12@49:54","resolved":"receiver-scope/b/Repo.cs","typeOnly":false}} prov={"backend":"native","confidence":"high","resolution":"import"}
+ref receiver-scope/b/Repo.cs:1:28-1:32 class "Repo" -> receiver-scope/b/Repo.cs:1:28-1:32 order=5
+ref receiver-scope/b/Repo.cs:1:47-1:51 function "Save" -> receiver-scope/app/Main.cs:8:19-8:23 order=0 prov={"backend":"native","confidence":"medium","resolution":"member-access"}
+ref receiver-scope/b/Repo.cs:1:47-1:51 function "Save" -> receiver-scope/b/Repo.cs:1:47-1:51 order=1
+ref receiver-scope/b/Repo.cs:1:68-1:69 variable "N" -> receiver-scope/b/Repo.cs:1:68-1:69 order=0
+ref static-argument/Members.cs:2:7-2:8 class "A" -> static-argument/Members.cs:2:7-2:8 order=0
+ref static-argument/Members.cs:3:7-3:8 function "F" -> static-argument/Members.cs:3:7-3:8 order=0
+ref static-argument/Members.cs:4:22-4:26 function "Call" -> static-argument/Members.cs:3:14-3:18 order=0 prov={"backend":"native","confidence":"medium","resolution":"member-access"}
+ref static-argument/Members.cs:4:22-4:26 function "Call" -> static-argument/Members.cs:4:22-4:26 order=1
+ref static-argument/Members.cs:4:31-4:32 variable "n" -> static-argument/Members.cs:4:31-4:32 order=0
+ref static-argument/Members.cs:4:31-4:32 variable "n" -> static-argument/Members.cs:4:37-4:38 order=1 prov={"backend":"native","confidence":"high","resolution":"exact"}
+ref static-argument/Members.cs:5:21-5:27 variable "ONE_MB" -> static-argument/Members.cs:3:19-3:25 order=0 prov={"backend":"native","confidence":"high","resolution":"exact"}
+ref static-argument/Members.cs:5:21-5:27 variable "ONE_MB" -> static-argument/Members.cs:5:21-5:27 order=1
+ref static-argument/Members.cs:7:28-7:34 variable "ONE_MB" -> static-argument/Members.cs:7:28-7:34 order=0
+ref static-argument/Members.cs:7:7-7:8 class "B" -> static-argument/Members.cs:7:7-7:8 order=0
 refs closure-parameter-shadow/Calls.cs:10:100-10:103 variable "hit" -> ok closure-parameter-shadow/Calls.cs:10:100-10:103 variable "hit" coverage=complete scope=indexed_candidates reasons=[] affected=[] count=2 prov={"backend":"native","confidence":"high","resolution":"exact"}
 refs closure-parameter-shadow/Calls.cs:10:49-10:66 variable "anonymousCallback" -> ok closure-parameter-shadow/Calls.cs:10:49-10:66 variable "anonymousCallback" coverage=complete scope=indexed_candidates reasons=[] affected=[] count=2 prov={"backend":"native","confidence":"high","resolution":"exact"}
 refs closure-parameter-shadow/Calls.cs:13:26-13:27 variable "x" -> ok closure-parameter-shadow/Calls.cs:13:26-13:27 variable "x" coverage=complete scope=indexed_candidates reasons=[] affected=[] count=2 prov={"backend":"native","confidence":"high","resolution":"exact"}
@@ -809,6 +1358,41 @@ refs closure-parameter-shadow/Calls.cs:4:49-4:65 variable "implicitCallback" -> 
 refs closure-parameter-shadow/Calls.cs:4:68-4:71 variable "hit" -> ok closure-parameter-shadow/Calls.cs:4:68-4:71 variable "hit" coverage=complete scope=indexed_candidates reasons=[] affected=[] count=2 prov={"backend":"native","confidence":"high","resolution":"exact"}
 refs closure-parameter-shadow/Calls.cs:7:49-7:62 variable "typedCallback" -> ok closure-parameter-shadow/Calls.cs:7:49-7:62 variable "typedCallback" coverage=complete scope=indexed_candidates reasons=[] affected=[] count=2 prov={"backend":"native","confidence":"high","resolution":"exact"}
 refs closure-parameter-shadow/Calls.cs:7:88-7:91 variable "hit" -> ok closure-parameter-shadow/Calls.cs:7:88-7:91 variable "hit" coverage=complete scope=indexed_candidates reasons=[] affected=[] count=2 prov={"backend":"native","confidence":"high","resolution":"exact"}
+refs cross-file-receivers/Main.cs:10:17-10:18 variable "l" -> ok cross-file-receivers/Main.cs:10:17-10:18 variable "l" coverage=complete scope=indexed_candidates reasons=[] affected=[] count=2 prov={"backend":"native","confidence":"high","resolution":"exact"}
+refs cross-file-receivers/Main.cs:10:7-10:8 function "E" -> ok cross-file-receivers/Main.cs:10:7-10:8 function "E" coverage=complete scope=indexed_candidates reasons=[] affected=[] count=1 prov={"backend":"native","confidence":"high","resolution":"exact"}
+refs cross-file-receivers/Main.cs:11:7-11:8 function "F" -> ok cross-file-receivers/Main.cs:11:7-11:8 function "F" coverage=complete scope=indexed_candidates reasons=[] affected=[] count=1 prov={"backend":"native","confidence":"high","resolution":"exact"}
+refs cross-file-receivers/Main.cs:12:14-12:15 variable "p" -> ok cross-file-receivers/Main.cs:12:14-12:15 variable "p" coverage=complete scope=indexed_candidates reasons=[] affected=[] count=2 prov={"backend":"native","confidence":"high","resolution":"exact"}
+refs cross-file-receivers/Main.cs:12:7-12:8 function "G" -> ok cross-file-receivers/Main.cs:12:7-12:8 function "G" coverage=complete scope=indexed_candidates reasons=[] affected=[] count=1 prov={"backend":"native","confidence":"high","resolution":"exact"}
+refs cross-file-receivers/Main.cs:13:7-13:8 function "H" -> ok cross-file-receivers/Main.cs:13:7-13:8 function "H" coverage=complete scope=indexed_candidates reasons=[] affected=[] count=1 prov={"backend":"native","confidence":"high","resolution":"exact"}
+refs cross-file-receivers/Main.cs:14:16-14:18 variable "rs" -> ok cross-file-receivers/Main.cs:14:16-14:18 variable "rs" coverage=complete scope=indexed_candidates reasons=[] affected=[] count=2 prov={"backend":"native","confidence":"high","resolution":"exact"}
+refs cross-file-receivers/Main.cs:14:36-14:37 variable "q" -> ok cross-file-receivers/Main.cs:14:36-14:37 variable "q" coverage=complete scope=indexed_candidates reasons=[] affected=[] count=2 prov={"backend":"native","confidence":"high","resolution":"exact"}
+refs cross-file-receivers/Main.cs:14:7-14:8 function "I" -> ok cross-file-receivers/Main.cs:14:7-14:8 function "I" coverage=complete scope=indexed_candidates reasons=[] affected=[] count=1 prov={"backend":"native","confidence":"high","resolution":"exact"}
+refs cross-file-receivers/Main.cs:15:7-15:8 function "J" -> ok cross-file-receivers/Main.cs:15:7-15:8 function "J" coverage=complete scope=indexed_candidates reasons=[] affected=[] count=1 prov={"backend":"native","confidence":"high","resolution":"exact"}
+refs cross-file-receivers/Main.cs:16:8-16:11 function "Get" -> ok cross-file-receivers/Main.cs:16:8-16:11 function "Get" coverage=complete scope=indexed_candidates reasons=[] affected=[] count=2 prov={"backend":"native","confidence":"high","resolution":"exact"}
+refs cross-file-receivers/Main.cs:18:14-18:18 class "Prim" -> ok cross-file-receivers/Main.cs:18:14-18:18 class "Prim" coverage=complete scope=indexed_candidates reasons=[] affected=[] count=1 prov={"backend":"native","confidence":"high","resolution":"exact"}
+refs cross-file-receivers/Main.cs:18:24-18:28 variable "repo" -> ok cross-file-receivers/Main.cs:18:24-18:28 variable "repo" coverage=complete scope=indexed_candidates reasons=[] affected=[] count=2 prov={"backend":"native","confidence":"high","resolution":"exact"}
+refs cross-file-receivers/Main.cs:19:7-19:8 function "K" -> ok cross-file-receivers/Main.cs:19:7-19:8 function "K" coverage=complete scope=indexed_candidates reasons=[] affected=[] count=1 prov={"backend":"native","confidence":"high","resolution":"exact"}
+refs cross-file-receivers/Main.cs:3:14-3:18 class "Main" -> ok cross-file-receivers/Main.cs:3:14-3:18 class "Main" coverage=complete scope=indexed_candidates reasons=[] affected=[] count=1 prov={"backend":"native","confidence":"high","resolution":"exact"}
+refs cross-file-receivers/Main.cs:4:25-4:29 variable "repo" -> ok cross-file-receivers/Main.cs:4:25-4:29 variable "repo" coverage=complete scope=indexed_candidates reasons=[] affected=[] count=3 prov={"backend":"native","confidence":"high","resolution":"exact"}
+refs cross-file-receivers/Main.cs:5:15-5:19 variable "Prop" -> ok cross-file-receivers/Main.cs:5:15-5:19 variable "Prop" coverage=complete scope=indexed_candidates reasons=[] affected=[] count=2 prov={"backend":"native","confidence":"high","resolution":"exact"}
+refs cross-file-receivers/Main.cs:6:14-6:15 variable "p" -> ok cross-file-receivers/Main.cs:6:14-6:15 variable "p" coverage=complete scope=indexed_candidates reasons=[] affected=[] count=2 prov={"backend":"native","confidence":"high","resolution":"exact"}
+refs cross-file-receivers/Main.cs:6:7-6:8 function "A" -> ok cross-file-receivers/Main.cs:6:7-6:8 function "A" coverage=complete scope=indexed_candidates reasons=[] affected=[] count=1 prov={"backend":"native","confidence":"high","resolution":"exact"}
+refs cross-file-receivers/Main.cs:7:7-7:8 function "B" -> ok cross-file-receivers/Main.cs:7:7-7:8 function "B" coverage=complete scope=indexed_candidates reasons=[] affected=[] count=1 prov={"backend":"native","confidence":"high","resolution":"exact"}
+refs cross-file-receivers/Main.cs:8:7-8:8 function "C" -> ok cross-file-receivers/Main.cs:8:7-8:8 function "C" coverage=complete scope=indexed_candidates reasons=[] affected=[] count=1 prov={"backend":"native","confidence":"high","resolution":"exact"}
+refs cross-file-receivers/Main.cs:9:18-9:19 variable "l" -> ok cross-file-receivers/Main.cs:9:18-9:19 variable "l" coverage=complete scope=indexed_candidates reasons=[] affected=[] count=2 prov={"backend":"native","confidence":"high","resolution":"exact"}
+refs cross-file-receivers/Main.cs:9:7-9:8 function "D" -> ok cross-file-receivers/Main.cs:9:7-9:8 function "D" coverage=complete scope=indexed_candidates reasons=[] affected=[] count=1 prov={"backend":"native","confidence":"high","resolution":"exact"}
+refs cross-file-receivers/Other.cs:2:14-2:19 class "Other" -> ok cross-file-receivers/Other.cs:2:14-2:19 class "Other" coverage=complete scope=indexed_candidates reasons=[] affected=[] count=1 prov={"backend":"native","confidence":"high","resolution":"exact"}
+refs cross-file-receivers/Other.cs:3:14-3:18 function "Save" -> ok cross-file-receivers/Other.cs:3:14-3:18 function "Save" coverage=partial scope=indexed_candidates reasons=["strategy_unavailable"] affected=["cross-file-receivers/Main.cs"] count=1 prov={"backend":"native","confidence":"high","resolution":"exact"}
+refs cross-file-receivers/Other.cs:3:23-3:24 variable "x" -> ok cross-file-receivers/Other.cs:3:23-3:24 variable "x" coverage=complete scope=indexed_candidates reasons=[] affected=[] count=2 prov={"backend":"native","confidence":"high","resolution":"exact"}
+refs cross-file-receivers/Other.cs:4:21-4:25 function "Make" -> ok cross-file-receivers/Other.cs:4:21-4:25 function "Make" coverage=complete scope=indexed_candidates reasons=[] affected=[] count=1 prov={"backend":"native","confidence":"high","resolution":"exact"}
+refs cross-file-receivers/Other.cs:5:14-5:19 variable "Count" -> ok cross-file-receivers/Other.cs:5:14-5:19 variable "Count" coverage=complete scope=indexed_candidates reasons=[] affected=[] count=1 prov={"backend":"native","confidence":"high","resolution":"exact"}
+refs cross-file-receivers/Repo.cs:2:14-2:18 class "Repo" -> ok cross-file-receivers/Repo.cs:2:14-2:18 class "Repo" coverage=complete scope=indexed_candidates reasons=[] affected=[] count=13 prov={"backend":"native","confidence":"high","resolution":"exact"}
+refs cross-file-receivers/Repo.cs:3:14-3:18 function "Save" -> ok cross-file-receivers/Repo.cs:3:14-3:18 function "Save" coverage=partial scope=indexed_candidates reasons=["strategy_unavailable"] affected=["cross-file-receivers/Main.cs"] count=8 prov={"backend":"native","confidence":"high","resolution":"exact"}
+refs cross-file-receivers/Repo.cs:3:23-3:24 variable "x" -> ok cross-file-receivers/Repo.cs:3:23-3:24 variable "x" coverage=complete scope=indexed_candidates reasons=[] affected=[] count=2 prov={"backend":"native","confidence":"high","resolution":"exact"}
+refs cross-file-receivers/Repo.cs:4:21-4:25 function "Make" -> ok cross-file-receivers/Repo.cs:4:21-4:25 function "Make" coverage=complete scope=indexed_candidates reasons=[] affected=[] count=2 prov={"backend":"native","confidence":"high","resolution":"exact"}
+refs cross-file-receivers/Repo.cs:5:14-5:19 variable "Count" -> ok cross-file-receivers/Repo.cs:5:14-5:19 variable "Count" coverage=complete scope=indexed_candidates reasons=[] affected=[] count=2 prov={"backend":"native","confidence":"high","resolution":"exact"}
+refs cross-file-receivers/Repo.cs:7:14-7:18 class "Base" -> ok cross-file-receivers/Repo.cs:7:14-7:18 class "Base" coverage=complete scope=indexed_candidates reasons=[] affected=[] count=2 prov={"backend":"native","confidence":"high","resolution":"exact"}
+refs cross-file-receivers/Repo.cs:7:36-7:45 variable "inherited" -> ok cross-file-receivers/Repo.cs:7:36-7:45 variable "inherited" coverage=complete scope=indexed_candidates reasons=[] affected=[] count=2 prov={"backend":"native","confidence":"high","resolution":"exact"}
 refs declarations/AliasComments.cs:5:18-5:31 class "AliasComments" -> ok declarations/AliasComments.cs:5:18-5:31 class "AliasComments" coverage=complete scope=indexed_candidates reasons=[] affected=[] count=1 prov={"backend":"native","confidence":"high","resolution":"exact"}
 refs declarations/AliasComments.cs:7:24-7:27 function "Use" -> ok declarations/AliasComments.cs:7:24-7:27 function "Use" coverage=complete scope=indexed_candidates reasons=[] affected=[] count=1 prov={"backend":"native","confidence":"high","resolution":"exact"}
 refs declarations/AliasScopes.cs:10:25-10:39 function "AliasQualified" -> ok declarations/AliasScopes.cs:10:25-10:39 function "AliasQualified" coverage=complete scope=indexed_candidates reasons=[] affected=[] count=1 prov={"backend":"native","confidence":"high","resolution":"exact"}
@@ -972,3 +1556,95 @@ refs declarations/StaticScopeConsumer.cs:3:14-3:25 class "StaticScope" -> ok dec
 refs declarations/StaticScopeConsumer.cs:5:16-5:20 function "Call" -> ok declarations/StaticScopeConsumer.cs:5:16-5:20 function "Call" coverage=complete scope=indexed_candidates reasons=[] affected=[] count=1 prov={"backend":"native","confidence":"high","resolution":"exact"}
 refs declarations/StaticScopeConsumer.cs:6:16-6:29 function "WrongReceiver" -> ok declarations/StaticScopeConsumer.cs:6:16-6:29 function "WrongReceiver" coverage=complete scope=indexed_candidates reasons=[] affected=[] count=1 prov={"backend":"native","confidence":"high","resolution":"exact"}
 refs declarations/StaticScopeConsumer.cs:7:16-7:27 function "PartialType" -> ok declarations/StaticScopeConsumer.cs:7:16-7:27 function "PartialType" coverage=complete scope=indexed_candidates reasons=[] affected=[] count=1 prov={"backend":"native","confidence":"high","resolution":"exact"}
+refs interface-property-rename/Holder.cs:2:14-2:20 class "Holder" -> ok interface-property-rename/Holder.cs:2:14-2:20 class "Holder" coverage=complete scope=indexed_candidates reasons=[] affected=[] count=2 prov={"backend":"native","confidence":"high","resolution":"exact"}
+refs interface-property-rename/Holder.cs:4:3-4:7 variable "Repo" -> ok interface-property-rename/Holder.cs:4:3-4:7 variable "Repo" coverage=complete scope=indexed_candidates reasons=[] affected=[] count=2 prov={"backend":"native","confidence":"high","resolution":"exact"}
+refs interface-property-rename/Main.cs:2:14-2:18 class "Main" -> ok interface-property-rename/Main.cs:2:14-2:18 class "Main" coverage=complete scope=indexed_candidates reasons=[] affected=[] count=1 prov={"backend":"native","confidence":"high","resolution":"exact"}
+refs interface-property-rename/Main.cs:3:19-3:20 variable "h" -> ok interface-property-rename/Main.cs:3:19-3:20 variable "h" coverage=complete scope=indexed_candidates reasons=[] affected=[] count=2 prov={"backend":"native","confidence":"high","resolution":"exact"}
+refs interface-property-rename/Main.cs:3:29-3:30 variable "c" -> ok interface-property-rename/Main.cs:3:29-3:30 variable "c" coverage=complete scope=indexed_candidates reasons=[] affected=[] count=2 prov={"backend":"native","confidence":"high","resolution":"exact"}
+refs interface-property-rename/Main.cs:3:7-3:10 function "Run" -> ok interface-property-rename/Main.cs:3:7-3:10 function "Run" coverage=complete scope=indexed_candidates reasons=[] affected=[] count=1 prov={"backend":"native","confidence":"high","resolution":"exact"}
+refs interface-property-rename/Store.cs:2:14-2:18 class "Repo" -> ok interface-property-rename/Store.cs:2:14-2:18 class "Repo" coverage=complete scope=indexed_candidates reasons=[] affected=[] count=3 prov={"backend":"native","confidence":"high","resolution":"exact"}
+refs interface-property-rename/Store.cs:2:32-2:36 function "Save" -> ok interface-property-rename/Store.cs:2:32-2:36 function "Save" coverage=partial scope=indexed_candidates reasons=["strategy_unavailable"] affected=["interface-property-rename/Main.cs"] count=1 prov={"backend":"native","confidence":"high","resolution":"exact"}
+refs interface-property-rename/Store.cs:3:18-3:25 interface "IHolder" -> ok interface-property-rename/Store.cs:3:18-3:25 interface "IHolder" coverage=complete scope=indexed_candidates reasons=[] affected=[] count=3 prov={"backend":"native","confidence":"high","resolution":"exact"}
+refs interface-property-rename/Store.cs:3:18-3:25 type "IHolder" -> ok interface-property-rename/Store.cs:3:18-3:25 type "IHolder" coverage=complete scope=indexed_candidates reasons=[] affected=[] count=3 prov={"backend":"native","confidence":"high","resolution":"exact"}
+refs interface-property-rename/Store.cs:5:5-5:9 variable "Repo" -> ok interface-property-rename/Store.cs:5:5-5:9 variable "Repo" coverage=complete scope=indexed_candidates reasons=[] affected=[] count=2 prov={"backend":"native","confidence":"high","resolution":"exact"}
+refs receiver-guards/foreach-shadows-field/Main.cs:2:14-2:18 class "Main" -> ok receiver-guards/foreach-shadows-field/Main.cs:2:14-2:18 class "Main" coverage=partial scope=indexed_candidates reasons=["strategy_unavailable"] affected=[] count=1 prov={"backend":"native","confidence":"high","resolution":"exact"}
+refs receiver-guards/foreach-shadows-field/Main.cs:3:13-3:14 variable "q" -> ok receiver-guards/foreach-shadows-field/Main.cs:3:13-3:14 variable "q" coverage=complete scope=indexed_candidates reasons=[] affected=[] count=1 prov={"backend":"native","confidence":"high","resolution":"exact"}
+refs receiver-guards/foreach-shadows-field/Main.cs:4:15-4:17 variable "xs" -> ok receiver-guards/foreach-shadows-field/Main.cs:4:15-4:17 variable "xs" coverage=partial scope=indexed_candidates reasons=["strategy_unavailable"] affected=[] count=2 prov={"backend":"native","confidence":"high","resolution":"exact"}
+refs receiver-guards/foreach-shadows-field/Main.cs:4:7-4:10 function "Run" -> ok receiver-guards/foreach-shadows-field/Main.cs:4:7-4:10 function "Run" coverage=complete scope=indexed_candidates reasons=[] affected=[] count=1 prov={"backend":"native","confidence":"high","resolution":"exact"}
+refs receiver-guards/foreach-shadows-field/Main.cs:5:16-5:17 variable "q" -> ok receiver-guards/foreach-shadows-field/Main.cs:5:16-5:17 variable "q" coverage=partial scope=indexed_candidates reasons=["strategy_unavailable"] affected=[] count=2 prov={"backend":"native","confidence":"high","resolution":"exact"}
+refs receiver-guards/foreach-shadows-field/Repo.cs:2:14-2:15 class "A" -> ok receiver-guards/foreach-shadows-field/Repo.cs:2:14-2:15 class "A" coverage=partial scope=indexed_candidates reasons=["strategy_unavailable"] affected=[] count=2 prov={"backend":"native","confidence":"high","resolution":"exact"}
+refs receiver-guards/foreach-shadows-field/Repo.cs:2:29-2:33 function "Save" -> ok receiver-guards/foreach-shadows-field/Repo.cs:2:29-2:33 function "Save" coverage=partial scope=indexed_candidates reasons=["strategy_unavailable"] affected=["receiver-guards/foreach-shadows-field/Main.cs","receiver-guards/new-hides-base-field/Main.cs"] count=1 prov={"backend":"native","confidence":"high","resolution":"exact"}
+refs receiver-guards/foreach-shadows-field/Repo.cs:3:14-3:15 class "B" -> ok receiver-guards/foreach-shadows-field/Repo.cs:3:14-3:15 class "B" coverage=partial scope=indexed_candidates reasons=["strategy_unavailable"] affected=[] count=3 prov={"backend":"native","confidence":"high","resolution":"exact"}
+refs receiver-guards/foreach-shadows-field/Repo.cs:3:29-3:33 function "Save" -> ok receiver-guards/foreach-shadows-field/Repo.cs:3:29-3:33 function "Save" coverage=partial scope=indexed_candidates reasons=["strategy_unavailable"] affected=["receiver-guards/foreach-shadows-field/Main.cs","receiver-guards/new-hides-base-field/Main.cs"] count=1 prov={"backend":"native","confidence":"high","resolution":"exact"}
+refs receiver-guards/new-hides-base-field/Main.cs:2:14-2:18 class "Base" -> ok receiver-guards/new-hides-base-field/Main.cs:2:14-2:18 class "Base" coverage=partial scope=indexed_candidates reasons=["strategy_unavailable"] affected=[] count=2 prov={"backend":"native","confidence":"high","resolution":"exact"}
+refs receiver-guards/new-hides-base-field/Main.cs:2:30-2:34 variable "repo" -> ok receiver-guards/new-hides-base-field/Main.cs:2:30-2:34 variable "repo" coverage=complete scope=indexed_candidates reasons=[] affected=[] count=2 prov={"backend":"native","confidence":"high","resolution":"exact"}
+refs receiver-guards/new-hides-base-field/Main.cs:3:14-3:17 class "Sub" -> ok receiver-guards/new-hides-base-field/Main.cs:3:14-3:17 class "Sub" coverage=partial scope=indexed_candidates reasons=["strategy_unavailable"] affected=[] count=1 prov={"backend":"native","confidence":"high","resolution":"exact"}
+refs receiver-guards/new-hides-base-field/Main.cs:4:16-4:20 variable "repo" -> ok receiver-guards/new-hides-base-field/Main.cs:4:16-4:20 variable "repo" coverage=complete scope=indexed_candidates reasons=[] affected=[] count=1 prov={"backend":"native","confidence":"high","resolution":"exact"}
+refs receiver-guards/new-hides-base-field/Main.cs:5:7-5:10 function "Run" -> ok receiver-guards/new-hides-base-field/Main.cs:5:7-5:10 function "Run" coverage=complete scope=indexed_candidates reasons=[] affected=[] count=1 prov={"backend":"native","confidence":"high","resolution":"exact"}
+refs receiver-guards/new-hides-base-field/Repo.cs:2:14-2:15 class "A" -> ok receiver-guards/new-hides-base-field/Repo.cs:2:14-2:15 class "A" coverage=partial scope=indexed_candidates reasons=["strategy_unavailable"] affected=[] count=2 prov={"backend":"native","confidence":"high","resolution":"exact"}
+refs receiver-guards/new-hides-base-field/Repo.cs:2:29-2:33 function "Save" -> ok receiver-guards/new-hides-base-field/Repo.cs:2:29-2:33 function "Save" coverage=partial scope=indexed_candidates reasons=["strategy_unavailable"] affected=["receiver-guards/foreach-shadows-field/Main.cs","receiver-guards/new-hides-base-field/Main.cs"] count=1 prov={"backend":"native","confidence":"high","resolution":"exact"}
+refs receiver-guards/new-hides-base-field/Repo.cs:3:14-3:15 class "B" -> ok receiver-guards/new-hides-base-field/Repo.cs:3:14-3:15 class "B" coverage=partial scope=indexed_candidates reasons=["strategy_unavailable"] affected=[] count=2 prov={"backend":"native","confidence":"high","resolution":"exact"}
+refs receiver-guards/new-hides-base-field/Repo.cs:3:29-3:33 function "Save" -> ok receiver-guards/new-hides-base-field/Repo.cs:3:29-3:33 function "Save" coverage=partial scope=indexed_candidates reasons=["strategy_unavailable"] affected=["receiver-guards/foreach-shadows-field/Main.cs","receiver-guards/new-hides-base-field/Main.cs"] count=1 prov={"backend":"native","confidence":"high","resolution":"exact"}
+refs receiver-guards/partial-class-different-using/A/Repo.cs:2:14-2:18 class "Repo" -> ok receiver-guards/partial-class-different-using/A/Repo.cs:2:14-2:18 class "Repo" coverage=partial scope=indexed_candidates reasons=["strategy_unavailable"] affected=[] count=2 prov={"backend":"native","confidence":"high","resolution":"exact"}
+refs receiver-guards/partial-class-different-using/A/Repo.cs:2:32-2:36 function "Save" -> ok receiver-guards/partial-class-different-using/A/Repo.cs:2:32-2:36 function "Save" coverage=partial scope=indexed_candidates reasons=["strategy_unavailable"] affected=["receiver-guards/foreach-shadows-field/Main.cs","receiver-guards/new-hides-base-field/Main.cs"] count=2 prov={"backend":"native","confidence":"high","resolution":"exact"}
+refs receiver-guards/partial-class-different-using/B/Repo.cs:2:14-2:18 class "Repo" -> ok receiver-guards/partial-class-different-using/B/Repo.cs:2:14-2:18 class "Repo" coverage=partial scope=indexed_candidates reasons=["strategy_unavailable"] affected=[] count=1 prov={"backend":"native","confidence":"high","resolution":"exact"}
+refs receiver-guards/partial-class-different-using/B/Repo.cs:2:32-2:36 function "Save" -> ok receiver-guards/partial-class-different-using/B/Repo.cs:2:32-2:36 function "Save" coverage=partial scope=indexed_candidates reasons=["strategy_unavailable"] affected=["receiver-guards/foreach-shadows-field/Main.cs","receiver-guards/new-hides-base-field/Main.cs"] count=1 prov={"backend":"native","confidence":"high","resolution":"exact"}
+refs receiver-guards/partial-class-different-using/Main.Fields.cs:3:22-3:26 class "Main" -> ok receiver-guards/partial-class-different-using/Main.Fields.cs:3:22-3:26 class "Main" coverage=partial scope=indexed_candidates reasons=["strategy_unavailable"] affected=[] count=2 prov={"backend":"native","confidence":"high","resolution":"exact"}
+refs receiver-guards/partial-class-different-using/Main.Fields.cs:4:16-4:20 variable "repo" -> ok receiver-guards/partial-class-different-using/Main.Fields.cs:4:16-4:20 variable "repo" coverage=partial scope=indexed_candidates reasons=["strategy_unavailable"] affected=[] count=2 prov={"backend":"native","confidence":"high","resolution":"exact"}
+refs receiver-guards/partial-class-different-using/Main.Methods.cs:3:22-3:26 class "Main" -> ok receiver-guards/partial-class-different-using/Main.Methods.cs:3:22-3:26 class "Main" coverage=partial scope=indexed_candidates reasons=["strategy_unavailable"] affected=[] count=2 prov={"backend":"native","confidence":"high","resolution":"exact"}
+refs receiver-guards/partial-class-different-using/Main.Methods.cs:4:7-4:10 function "Run" -> ok receiver-guards/partial-class-different-using/Main.Methods.cs:4:7-4:10 function "Run" coverage=partial scope=indexed_candidates reasons=["strategy_unavailable"] affected=[] count=1 prov={"backend":"native","confidence":"high","resolution":"exact"}
+refs receiver-guards/primary-ctor-param-vs-this-field/Main.cs:2:14-2:18 class "Main" -> ok receiver-guards/primary-ctor-param-vs-this-field/Main.cs:2:14-2:18 class "Main" coverage=partial scope=indexed_candidates reasons=["strategy_unavailable"] affected=[] count=1 prov={"backend":"native","confidence":"high","resolution":"exact"}
+refs receiver-guards/primary-ctor-param-vs-this-field/Main.cs:2:21-2:25 variable "repo" -> ok receiver-guards/primary-ctor-param-vs-this-field/Main.cs:2:21-2:25 variable "repo" coverage=partial scope=indexed_candidates reasons=["strategy_unavailable"] affected=[] count=1 prov={"backend":"native","confidence":"high","resolution":"exact"}
+refs receiver-guards/primary-ctor-param-vs-this-field/Main.cs:3:7-3:10 function "Run" -> ok receiver-guards/primary-ctor-param-vs-this-field/Main.cs:3:7-3:10 function "Run" coverage=complete scope=indexed_candidates reasons=[] affected=[] count=1 prov={"backend":"native","confidence":"high","resolution":"exact"}
+refs receiver-guards/primary-ctor-param-vs-this-field/Repo.cs:2:14-2:15 class "A" -> ok receiver-guards/primary-ctor-param-vs-this-field/Repo.cs:2:14-2:15 class "A" coverage=partial scope=indexed_candidates reasons=["strategy_unavailable"] affected=[] count=2 prov={"backend":"native","confidence":"high","resolution":"exact"}
+refs receiver-guards/primary-ctor-param-vs-this-field/Repo.cs:2:29-2:33 function "Save" -> ok receiver-guards/primary-ctor-param-vs-this-field/Repo.cs:2:29-2:33 function "Save" coverage=partial scope=indexed_candidates reasons=["strategy_unavailable"] affected=["receiver-guards/foreach-shadows-field/Main.cs","receiver-guards/new-hides-base-field/Main.cs"] count=1 prov={"backend":"native","confidence":"high","resolution":"exact"}
+refs receiver-guards/primary-ctor-param-vs-this-field/Repo.cs:3:14-3:15 class "B" -> ok receiver-guards/primary-ctor-param-vs-this-field/Repo.cs:3:14-3:15 class "B" coverage=partial scope=indexed_candidates reasons=["strategy_unavailable"] affected=[] count=2 prov={"backend":"native","confidence":"high","resolution":"exact"}
+refs receiver-guards/primary-ctor-param-vs-this-field/Repo.cs:3:29-3:33 function "Save" -> ok receiver-guards/primary-ctor-param-vs-this-field/Repo.cs:3:29-3:33 function "Save" coverage=partial scope=indexed_candidates reasons=["strategy_unavailable"] affected=["receiver-guards/foreach-shadows-field/Main.cs","receiver-guards/new-hides-base-field/Main.cs"] count=2 prov={"backend":"native","confidence":"high","resolution":"exact"}
+refs receiver-guards/primary-ctor-param-vs-this-field/Repo.cs:4:14-4:18 class "Base" -> ok receiver-guards/primary-ctor-param-vs-this-field/Repo.cs:4:14-4:18 class "Base" coverage=partial scope=indexed_candidates reasons=["strategy_unavailable"] affected=[] count=2 prov={"backend":"native","confidence":"high","resolution":"exact"}
+refs receiver-guards/primary-ctor-param-vs-this-field/Repo.cs:4:33-4:37 variable "repo" -> ok receiver-guards/primary-ctor-param-vs-this-field/Repo.cs:4:33-4:37 variable "repo" coverage=complete scope=indexed_candidates reasons=[] affected=[] count=2 prov={"backend":"native","confidence":"high","resolution":"exact"}
+refs receiver-guards/this-field-nested-class-shadows-using/A.cs:2:14-2:18 class "Repo" -> ok receiver-guards/this-field-nested-class-shadows-using/A.cs:2:14-2:18 class "Repo" coverage=partial scope=indexed_candidates reasons=["strategy_unavailable"] affected=[] count=2 prov={"backend":"native","confidence":"high","resolution":"exact"}
+refs receiver-guards/this-field-nested-class-shadows-using/A.cs:3:14-3:18 function "Save" -> ok receiver-guards/this-field-nested-class-shadows-using/A.cs:3:14-3:18 function "Save" coverage=partial scope=indexed_candidates reasons=["strategy_unavailable"] affected=["receiver-guards/foreach-shadows-field/Main.cs","receiver-guards/new-hides-base-field/Main.cs"] count=1 prov={"backend":"native","confidence":"high","resolution":"exact"}
+refs receiver-guards/this-field-nested-class-shadows-using/Main.cs:3:14-3:18 class "Main" -> ok receiver-guards/this-field-nested-class-shadows-using/Main.cs:3:14-3:18 class "Main" coverage=partial scope=indexed_candidates reasons=["strategy_unavailable"] affected=[] count=1 prov={"backend":"native","confidence":"high","resolution":"exact"}
+refs receiver-guards/this-field-nested-class-shadows-using/Main.cs:4:16-4:20 variable "repo" -> ok receiver-guards/this-field-nested-class-shadows-using/Main.cs:4:16-4:20 variable "repo" coverage=complete scope=indexed_candidates reasons=[] affected=[] count=2 prov={"backend":"native","confidence":"high","resolution":"exact"}
+refs receiver-guards/this-field-nested-class-shadows-using/Main.cs:5:7-5:10 function "Run" -> ok receiver-guards/this-field-nested-class-shadows-using/Main.cs:5:7-5:10 function "Run" coverage=complete scope=indexed_candidates reasons=[] affected=[] count=1 prov={"backend":"native","confidence":"high","resolution":"exact"}
+refs receiver-guards/this-field-nested-class-shadows-using/Main.cs:6:9-6:14 class "Other" -> ok receiver-guards/this-field-nested-class-shadows-using/Main.cs:6:9-6:14 class "Other" coverage=complete scope=indexed_candidates reasons=[] affected=[] count=1 prov={"backend":"native","confidence":"high","resolution":"exact"}
+refs receiver-guards/this-field-nested-class-shadows-using/Main.cs:7:11-7:15 class "Repo" -> ok receiver-guards/this-field-nested-class-shadows-using/Main.cs:7:11-7:15 class "Repo" coverage=complete scope=indexed_candidates reasons=[] affected=[] count=1 prov={"backend":"native","confidence":"high","resolution":"exact"}
+refs receiver-guards/this-field-nested-class-shadows-using/Main.cs:8:18-8:22 function "Save" -> ok receiver-guards/this-field-nested-class-shadows-using/Main.cs:8:18-8:22 function "Save" coverage=partial scope=indexed_candidates reasons=["strategy_unavailable"] affected=["receiver-guards/foreach-shadows-field/Main.cs","receiver-guards/new-hides-base-field/Main.cs"] count=2 prov={"backend":"native","confidence":"high","resolution":"exact"}
+refs receiver-scope/a/Repo.cs:1:28-1:32 class "Repo" -> ok receiver-scope/a/Repo.cs:1:28-1:32 class "Repo" coverage=partial scope=indexed_candidates reasons=["strategy_unavailable"] affected=["receiver-scope/app/Main.cs"] count=6 prov={"backend":"native","confidence":"high","resolution":"exact"}
+refs receiver-scope/a/Repo.cs:1:47-1:51 function "Save" -> ok receiver-scope/a/Repo.cs:1:47-1:51 function "Save" coverage=partial scope=indexed_candidates reasons=["strategy_unavailable"] affected=["receiver-scope/app/Main.cs"] count=3 prov={"backend":"native","confidence":"high","resolution":"exact"}
+refs receiver-scope/a/Repo.cs:1:68-1:69 variable "N" -> ok receiver-scope/a/Repo.cs:1:68-1:69 variable "N" coverage=complete scope=indexed_candidates reasons=[] affected=[] count=1 prov={"backend":"native","confidence":"high","resolution":"exact"}
+refs receiver-scope/app/Main.cs:10:10-10:12 function "Dy" -> ok receiver-scope/app/Main.cs:10:10-10:12 function "Dy" coverage=complete scope=indexed_candidates reasons=[] affected=[] count=1 prov={"backend":"native","confidence":"high","resolution":"exact"}
+refs receiver-scope/app/Main.cs:11:10-11:12 function "Sh" -> ok receiver-scope/app/Main.cs:11:10-11:12 function "Sh" coverage=complete scope=indexed_candidates reasons=[] affected=[] count=1 prov={"backend":"native","confidence":"high","resolution":"exact"}
+refs receiver-scope/app/Main.cs:11:18-11:19 variable "r" -> ok receiver-scope/app/Main.cs:11:18-11:19 variable "r" coverage=partial scope=indexed_candidates reasons=["strategy_unavailable"] affected=[] count=2 prov={"backend":"native","confidence":"high","resolution":"exact"}
+refs receiver-scope/app/Main.cs:12:10-12:13 function "Lam" -> ok receiver-scope/app/Main.cs:12:10-12:13 function "Lam" coverage=complete scope=indexed_candidates reasons=[] affected=[] count=1 prov={"backend":"native","confidence":"high","resolution":"exact"}
+refs receiver-scope/app/Main.cs:12:31-12:32 variable "r" -> ok receiver-scope/app/Main.cs:12:31-12:32 variable "r" coverage=partial scope=indexed_candidates reasons=["strategy_unavailable"] affected=[] count=2 prov={"backend":"native","confidence":"high","resolution":"exact"}
+refs receiver-scope/app/Main.cs:13:10-13:12 function "Vr" -> ok receiver-scope/app/Main.cs:13:10-13:12 function "Vr" coverage=complete scope=indexed_candidates reasons=[] affected=[] count=1 prov={"backend":"native","confidence":"high","resolution":"exact"}
+refs receiver-scope/app/Main.cs:13:21-13:22 variable "v" -> ok receiver-scope/app/Main.cs:13:21-13:22 variable "v" coverage=partial scope=indexed_candidates reasons=["strategy_unavailable"] affected=[] count=2 prov={"backend":"native","confidence":"high","resolution":"exact"}
+refs receiver-scope/app/Main.cs:14:10-14:13 function "Pat" -> ok receiver-scope/app/Main.cs:14:10-14:13 function "Pat" coverage=complete scope=indexed_candidates reasons=[] affected=[] count=1 prov={"backend":"native","confidence":"high","resolution":"exact"}
+refs receiver-scope/app/Main.cs:14:21-14:22 variable "z" -> ok receiver-scope/app/Main.cs:14:21-14:22 variable "z" coverage=partial scope=indexed_candidates reasons=["strategy_unavailable"] affected=[] count=2 prov={"backend":"native","confidence":"high","resolution":"exact"}
+refs receiver-scope/app/Main.cs:14:42-14:43 variable "k" -> ok receiver-scope/app/Main.cs:14:42-14:43 variable "k" coverage=partial scope=indexed_candidates reasons=["strategy_unavailable"] affected=[] count=2 prov={"backend":"native","confidence":"high","resolution":"exact"}
+refs receiver-scope/app/Main.cs:15:10-15:13 function "Out" -> ok receiver-scope/app/Main.cs:15:10-15:13 function "Out" coverage=complete scope=indexed_candidates reasons=[] affected=[] count=1 prov={"backend":"native","confidence":"high","resolution":"exact"}
+refs receiver-scope/app/Main.cs:15:23-15:24 variable "w" -> ok receiver-scope/app/Main.cs:15:23-15:24 variable "w" coverage=partial scope=indexed_candidates reasons=["strategy_unavailable"] affected=[] count=3 prov={"backend":"native","confidence":"high","resolution":"exact"}
+refs receiver-scope/app/Main.cs:16:10-16:12 function "Fe" -> ok receiver-scope/app/Main.cs:16:10-16:12 function "Fe" coverage=complete scope=indexed_candidates reasons=[] affected=[] count=1 prov={"backend":"native","confidence":"high","resolution":"exact"}
+refs receiver-scope/app/Main.cs:16:30-16:31 variable "e" -> ok receiver-scope/app/Main.cs:16:30-16:31 variable "e" coverage=partial scope=indexed_candidates reasons=["strategy_unavailable"] affected=[] count=2 prov={"backend":"native","confidence":"high","resolution":"exact"}
+refs receiver-scope/app/Main.cs:17:10-17:13 function "Fe2" -> ok receiver-scope/app/Main.cs:17:10-17:13 function "Fe2" coverage=complete scope=indexed_candidates reasons=[] affected=[] count=1 prov={"backend":"native","confidence":"high","resolution":"exact"}
+refs receiver-scope/app/Main.cs:17:33-17:34 variable "e" -> ok receiver-scope/app/Main.cs:17:33-17:34 variable "e" coverage=partial scope=indexed_candidates reasons=["strategy_unavailable"] affected=[] count=2 prov={"backend":"native","confidence":"high","resolution":"exact"}
+refs receiver-scope/app/Main.cs:5:9-5:13 class "Main" -> ok receiver-scope/app/Main.cs:5:9-5:13 class "Main" coverage=partial scope=indexed_candidates reasons=["strategy_unavailable"] affected=[] count=1 prov={"backend":"native","confidence":"high","resolution":"exact"}
+refs receiver-scope/app/Main.cs:6:12-6:13 variable "r" -> ok receiver-scope/app/Main.cs:6:12-6:13 variable "r" coverage=complete scope=indexed_candidates reasons=[] affected=[] count=2 prov={"backend":"native","confidence":"high","resolution":"exact"}
+refs receiver-scope/app/Main.cs:6:22-6:25 variable "arr" -> ok receiver-scope/app/Main.cs:6:22-6:25 variable "arr" coverage=complete scope=indexed_candidates reasons=[] affected=[] count=2 prov={"backend":"native","confidence":"high","resolution":"exact"}
+refs receiver-scope/app/Main.cs:6:38-6:42 variable "list" -> ok receiver-scope/app/Main.cs:6:38-6:42 variable "list" coverage=complete scope=indexed_candidates reasons=[] affected=[] count=3 prov={"backend":"native","confidence":"high","resolution":"exact"}
+refs receiver-scope/app/Main.cs:6:50-6:51 variable "o" -> ok receiver-scope/app/Main.cs:6:50-6:51 variable "o" coverage=complete scope=indexed_candidates reasons=[] affected=[] count=2 prov={"backend":"native","confidence":"high","resolution":"exact"}
+refs receiver-scope/app/Main.cs:6:61-6:64 variable "dyn" -> ok receiver-scope/app/Main.cs:6:61-6:64 variable "dyn" coverage=complete scope=indexed_candidates reasons=[] affected=[] count=2 prov={"backend":"native","confidence":"high","resolution":"exact"}
+refs receiver-scope/app/Main.cs:7:10-7:11 function "Q" -> ok receiver-scope/app/Main.cs:7:10-7:11 function "Q" coverage=complete scope=indexed_candidates reasons=[] affected=[] count=1 prov={"backend":"native","confidence":"high","resolution":"exact"}
+refs receiver-scope/app/Main.cs:8:10-8:12 function "Al" -> ok receiver-scope/app/Main.cs:8:10-8:12 function "Al" coverage=complete scope=indexed_candidates reasons=[] affected=[] count=1 prov={"backend":"native","confidence":"high","resolution":"exact"}
+refs receiver-scope/app/Main.cs:9:10-9:12 function "Ai" -> ok receiver-scope/app/Main.cs:9:10-9:12 function "Ai" coverage=complete scope=indexed_candidates reasons=[] affected=[] count=1 prov={"backend":"native","confidence":"high","resolution":"exact"}
+refs receiver-scope/b/Repo.cs:1:28-1:32 class "Repo" -> ok receiver-scope/b/Repo.cs:1:28-1:32 class "Repo" coverage=partial scope=indexed_candidates reasons=["strategy_unavailable"] affected=[] count=6 prov={"backend":"native","confidence":"high","resolution":"exact"}
+refs receiver-scope/b/Repo.cs:1:47-1:51 function "Save" -> ok receiver-scope/b/Repo.cs:1:47-1:51 function "Save" coverage=partial scope=indexed_candidates reasons=["strategy_unavailable"] affected=["receiver-scope/app/Main.cs"] count=2 prov={"backend":"native","confidence":"high","resolution":"exact"}
+refs receiver-scope/b/Repo.cs:1:68-1:69 variable "N" -> ok receiver-scope/b/Repo.cs:1:68-1:69 variable "N" coverage=complete scope=indexed_candidates reasons=[] affected=[] count=1 prov={"backend":"native","confidence":"high","resolution":"exact"}
+refs static-argument/Members.cs:2:7-2:8 class "A" -> ok static-argument/Members.cs:2:7-2:8 class "A" coverage=complete scope=indexed_candidates reasons=[] affected=[] count=1 prov={"backend":"native","confidence":"high","resolution":"exact"}
+refs static-argument/Members.cs:3:7-3:8 function "F" -> ok static-argument/Members.cs:3:7-3:8 function "F" coverage=complete scope=indexed_candidates reasons=[] affected=[] count=1 prov={"backend":"native","confidence":"high","resolution":"exact"}
+refs static-argument/Members.cs:4:22-4:26 function "Call" -> ok static-argument/Members.cs:4:22-4:26 function "Call" coverage=complete scope=indexed_candidates reasons=[] affected=[] count=2 prov={"backend":"native","confidence":"high","resolution":"exact"}
+refs static-argument/Members.cs:4:31-4:32 variable "n" -> ok static-argument/Members.cs:4:31-4:32 variable "n" coverage=complete scope=indexed_candidates reasons=[] affected=[] count=2 prov={"backend":"native","confidence":"high","resolution":"exact"}
+refs static-argument/Members.cs:5:21-5:27 variable "ONE_MB" -> ok static-argument/Members.cs:5:21-5:27 variable "ONE_MB" coverage=complete scope=indexed_candidates reasons=[] affected=[] count=2 prov={"backend":"native","confidence":"high","resolution":"exact"}
+refs static-argument/Members.cs:7:28-7:34 variable "ONE_MB" -> ok static-argument/Members.cs:7:28-7:34 variable "ONE_MB" coverage=complete scope=indexed_candidates reasons=[] affected=[] count=1 prov={"backend":"native","confidence":"high","resolution":"exact"}
+refs static-argument/Members.cs:7:7-7:8 class "B" -> ok static-argument/Members.cs:7:7-7:8 class "B" coverage=complete scope=indexed_candidates reasons=[] affected=[] count=1 prov={"backend":"native","confidence":"high","resolution":"exact"}

@@ -938,13 +938,6 @@
     },
     {
       "file": "src/indexer/kotlin-callable-index.ts",
-      "kind": "module-scan",
-      "site": "for (const mod of index.byFile.values()) {",
-      "key": "module-scan",
-      "reason": "RecordingModuleMap records the module-scan key for a reader under a recorder; the table it builds is also covered by its accessor's key."
-    },
-    {
-      "file": "src/indexer/kotlin-callable-index.ts",
       "kind": "per-index-cache",
       "site": "const callableNames = new WeakMap<ProjectIndex, CallableNames>();",
       "key": "family:jvm",

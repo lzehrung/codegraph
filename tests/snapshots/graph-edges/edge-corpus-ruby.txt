@@ -11,11 +11,61 @@ context module navigation/members_use.rb@1:1-13:1 -[calls]-> navigation/members.
 context module navigation/members_use.rb@1:1-13:1 -[calls]-> navigation/members_decoy.rb::full?@5:7 site=10:10
 context module navigation/members_use.rb@1:1-13:1 -[calls]-> navigation/members_decoy.rb::label=@13:7 site=12:10
 context module navigation/members_use.rb@1:1-13:1 -[calls]-> navigation/members_decoy.rb::level@2:15 site=11:10
+file cross-file-receivers/main.rb -> cross-file-receivers/other.rb raw=other
+file cross-file-receivers/main.rb -> cross-file-receivers/repo.rb raw=repo
+file cross-file-receivers/offense-use.rb -> cross-file-receivers/offense.rb raw=offense
 file navigation/consumer.rb -> navigation/api.rb raw=api
 file navigation/consumer.rb -> navigation/mixins.rb raw=mixins
 file navigation/members_use.rb -> navigation/members.rb raw=members
 file navigation/members_use.rb -> navigation/members_decoy.rb raw=members_decoy
 file navigation/sub/consumer.rb -> navigation/sub/foo.rb raw=foo
+symbol cross-file-receivers/main.rb::App::Repo@import -[App::Repo]-> cross-file-receivers/repo.rb::Repo@2:9
+symbol cross-file-receivers/main.rb::App::Repo@import -[App]-> cross-file-receivers/repo.rb::App@1:8
+symbol cross-file-receivers/main.rb::App::Repo@import -[make]-> cross-file-receivers/repo.rb::make@5:14
+symbol cross-file-receivers/main.rb::App::Repo@import -[save]-> cross-file-receivers/repo.rb::save@4:9
+symbol cross-file-receivers/main.rb::App@import -[App::Repo]-> cross-file-receivers/repo.rb::Repo@2:9
+symbol cross-file-receivers/main.rb::App@import -[App]-> cross-file-receivers/repo.rb::App@1:8
+symbol cross-file-receivers/main.rb::App@import -[make]-> cross-file-receivers/repo.rb::make@5:14
+symbol cross-file-receivers/main.rb::App@import -[save]-> cross-file-receivers/repo.rb::save@4:9
+symbol cross-file-receivers/main.rb::Noise::Other@import -[Noise::Other]-> cross-file-receivers/other.rb::Other@2:9
+symbol cross-file-receivers/main.rb::Noise::Other@import -[Noise]-> cross-file-receivers/other.rb::Noise@1:8
+symbol cross-file-receivers/main.rb::Noise::Other@import -[make]-> cross-file-receivers/other.rb::make@4:14
+symbol cross-file-receivers/main.rb::Noise::Other@import -[save]-> cross-file-receivers/other.rb::save@3:9
+symbol cross-file-receivers/main.rb::Noise@import -[Noise::Other]-> cross-file-receivers/other.rb::Other@2:9
+symbol cross-file-receivers/main.rb::Noise@import -[Noise]-> cross-file-receivers/other.rb::Noise@1:8
+symbol cross-file-receivers/main.rb::Noise@import -[make]-> cross-file-receivers/other.rb::make@4:14
+symbol cross-file-receivers/main.rb::Noise@import -[save]-> cross-file-receivers/other.rb::save@3:9
+symbol cross-file-receivers/main.rb::e@5:9 -[member_of]-> cross-file-receivers/main.rb::Main@4:9
+symbol cross-file-receivers/main.rb::f@6:9 -[member_of]-> cross-file-receivers/main.rb::Main@4:9
+symbol cross-file-receivers/main.rb::g@7:9 -[member_of]-> cross-file-receivers/main.rb::Main@4:9
+symbol cross-file-receivers/main.rb::g@7:9 -[uses]-> cross-file-receivers/repo.rb::App@1:8
+symbol cross-file-receivers/main.rb::h@8:9 -[member_of]-> cross-file-receivers/main.rb::Main@4:9
+symbol cross-file-receivers/offense-use.rb::A::Cop::Offense@import -[A::Cop::Offense]-> cross-file-receivers/offense.rb::Offense@3:11
+symbol cross-file-receivers/offense-use.rb::A::Cop::Offense@import -[A::Cop]-> cross-file-receivers/offense.rb::Cop@2:10
+symbol cross-file-receivers/offense-use.rb::A::Cop::Offense@import -[A]-> cross-file-receivers/offense.rb::A@1:8
+symbol cross-file-receivers/offense-use.rb::A::Cop::Offense@import -[make]-> cross-file-receivers/offense.rb::make@5:16
+symbol cross-file-receivers/offense-use.rb::A::Cop::Offense@import -[msg]-> cross-file-receivers/offense.rb::msg@4:11
+symbol cross-file-receivers/offense-use.rb::A::Cop@import -[A::Cop::Offense]-> cross-file-receivers/offense.rb::Offense@3:11
+symbol cross-file-receivers/offense-use.rb::A::Cop@import -[A::Cop]-> cross-file-receivers/offense.rb::Cop@2:10
+symbol cross-file-receivers/offense-use.rb::A::Cop@import -[A]-> cross-file-receivers/offense.rb::A@1:8
+symbol cross-file-receivers/offense-use.rb::A::Cop@import -[make]-> cross-file-receivers/offense.rb::make@5:16
+symbol cross-file-receivers/offense-use.rb::A::Cop@import -[msg]-> cross-file-receivers/offense.rb::msg@4:11
+symbol cross-file-receivers/offense-use.rb::A@import -[A::Cop::Offense]-> cross-file-receivers/offense.rb::Offense@3:11
+symbol cross-file-receivers/offense-use.rb::A@import -[A::Cop]-> cross-file-receivers/offense.rb::Cop@2:10
+symbol cross-file-receivers/offense-use.rb::A@import -[A]-> cross-file-receivers/offense.rb::A@1:8
+symbol cross-file-receivers/offense-use.rb::A@import -[make]-> cross-file-receivers/offense.rb::make@5:16
+symbol cross-file-receivers/offense-use.rb::A@import -[msg]-> cross-file-receivers/offense.rb::msg@4:11
+symbol cross-file-receivers/offense-use.rb::go@4:9 -[member_of]-> cross-file-receivers/offense-use.rb::Use@3:9
+symbol cross-file-receivers/offense-use.rb::go@4:9 -[uses]-> cross-file-receivers/offense.rb::A@1:8
+symbol cross-file-receivers/offense-use.rb::make@16:14 -[member_of]-> cross-file-receivers/offense-use.rb::Offense@14:9
+symbol cross-file-receivers/offense-use.rb::msg@15:9 -[member_of]-> cross-file-receivers/offense-use.rb::Offense@14:9
+symbol cross-file-receivers/offense.rb::make@5:16 -[member_of]-> cross-file-receivers/offense.rb::Offense@3:11
+symbol cross-file-receivers/offense.rb::msg@4:11 -[member_of]-> cross-file-receivers/offense.rb::Offense@3:11
+symbol cross-file-receivers/other.rb::make@4:14 -[member_of]-> cross-file-receivers/other.rb::Other@2:9
+symbol cross-file-receivers/other.rb::save@3:9 -[member_of]-> cross-file-receivers/other.rb::Other@2:9
+symbol cross-file-receivers/repo.rb::count@3:17 -[member_of]-> cross-file-receivers/repo.rb::Repo@2:9
+symbol cross-file-receivers/repo.rb::make@5:14 -[member_of]-> cross-file-receivers/repo.rb::Repo@2:9
+symbol cross-file-receivers/repo.rb::save@4:9 -[member_of]-> cross-file-receivers/repo.rb::Repo@2:9
 symbol method-names/fixture.rb::calculate@2:7 -[member_of]-> method-names/fixture.rb::SymbolTools@1:8
 symbol method-names/fixture.rb::reflective@23:7 -[member_of]-> method-names/fixture.rb::ReflectiveMeter@22:7
 symbol method-names/fixture.rb::total@9:7 -[member_of]-> method-names/fixture.rb::OperandMeter@8:7
