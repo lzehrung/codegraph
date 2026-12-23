@@ -28,14 +28,13 @@ export function mkTmpDirSync(prefix: string, parent = os.tmpdir()): string {
 }
 
 /**
- * Deletes the directories of this test file. `tests/setup/temp-dirs.ts` calls it after each file. It is synchronous
- * so that fake timers cannot stop the retries. A directory that another process still holds open stays until the
- * run directory is deleted.
+ * Deletes the directories of this test file. `tests/setup/temp-dirs.ts` calls it after each file. It does not retry:
+ * Windows keeps a directory while a test's cache database is open, and the end of the run deletes what is left.
  */
 export function removeTmpDirs(): void {
   for (const directory of temporaryDirectories) {
     try {
-      fs.rmSync(directory, { recursive: true, force: true, maxRetries: 3, retryDelay: 100 });
+      fs.rmSync(directory, { recursive: true, force: true });
     } catch {
       // The end of the run deletes it.
     }
