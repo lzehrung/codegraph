@@ -9,6 +9,50 @@ GitHub Releases remain the certified publish record. This file summarizes every 
 
 ## [Unreleased]
 
+## [3.11.0] - 2026-12-23
+
+### Changed
+
+- C++ projects start faster. In paired fresh-process measurements, compiling the C++ export and local symbol queries took 181 ms instead of 735 ms.
+
+### Fixed
+
+- In Java, Kotlin, Swift, and Rust, a comment inside a call or a parameter list no longer counts as an argument or a parameter. `save(user, /* force */ true)` opened an overload with one more parameter, and an override declared `save(int a, /* force */ int b)` no longer matched the method it overrides, so `goToDefinition`, `findReferences`, rename previews, and the call and override edges of the detailed graph agree again.
+- C++ member navigation keeps using a pointer's written pointee type after an assignment, including when the assigned pointer names a derived class with a same-named member.
+- C++ navigation and the call graph no longer choose between competing same-signature bodies from preprocessor branches. A type nominated by a block using-directive no longer resolves to an unrelated fallback branch, and a recovered value or callable declaration cannot stand in for a type argument.
+- Index C++ data members written behind pointer, reference, or array declarators (`Doc* doc_;`, `Doc& ref_;`, `Doc items_[4];`), so go-to-definition, references, and rename find them like other data members.
+- C++ classes whose head has an export or visibility macro before the name (`class LIB_API Widget : public Base {`) keep their name, members, base classes and rename sites, so go-to-definition, references, call edges and type hierarchy reach them instead of a class named after the macro.
+- Resolve C++ members through a visible class definition even when the class was forward-declared. Competing definitions and different visible classes remain ambiguous.
+- C++ members named without `this` inside a member function (`_parent->Unlink()` in `void XMLNode::Unlink() { ... }`, a base class's data member, or a member call from a class body) now resolve through the class and its proven bases, so go-to-definition, `findReferences`, rename previews, and call edges include them. A data member also types its receiver by its written declaration, including `this->a_->b()`, `(*a_).b()`, and `a_[i].b()` on pointers and arrays. A qualified call through a type alias (`base::check(id)` after `using base = P;`) no longer resolves to the enclosing class's own `check`, and macro-recovered constructor initializers no longer create call edges. Rename previews stay unsafe when a method may read an unverified inherited or anonymous-aggregate field.
+- Resolve calls and member accesses on explicitly typed C++ receivers through visible namespaces and using declarations. Leave competing owners unresolved instead of selecting a same-named type from another namespace.
+- Keep C++ prototype parameters in their own declarations so goto, references, rename preview, and call graphs do not confuse them with parameters or names in the enclosing scope.
+- Go-to-definition on a C++ function definition opens that definition even when another overload accepts the same number of arguments. Ambiguous call sites still stay unresolved.
+- C++ class, type and namespace names resolve to the class, type or namespace: the qualifier of an out-of-line definition (`void Foo::bar()`), every qualifier of a path (`lib::Foo::make`), and a type written in a parameter, member or variable declaration no longer resolve to a function, constructor or variable, a forward declaration and its definition count as one class, and a type name in a namespace reopened in another file finds the type that namespace declares in an included header. A constructor call (`Foo(1)`, `new Foo(1)`) of a class that declares constructors resolves only where the constructor is proven. C++ namespace and out-of-line static member renames stay unsafe when Codegraph cannot prove all declaration sites. Unscoped enum constants in a reopened namespace can resolve to their included declaration.
+- Use the written types of C++ loop variables for member navigation and call graphs. Loop variables stay in their loop, and reassigning one does not hide its written type.
+- C++ references report partial coverage and rename previews stay unsafe when a class, alias, enum, or namespace may be named by an unresolved use. This includes unresolved constructor expressions, type qualifiers supplied through block using-directives, and names spelled in opaque macro replacement lists.
+- Go: references of a package variable or constant that another file declares again under a build constraint are reported as partial, and its rename as unsafe. A rename marked safe could break the build.
+- Go: a name declared in a `var ( ... )` block resolves from every file of its package, and a local `var` block hides a package name. Before, go-to-definition found nothing, and a rename called safe left the uses in other files unchanged.
+- Resolve Go method calls and field reads through written receiver types, including qualified pointers, named fields, typed range values, and unambiguous embedded members. Embedded generic heads keep their type-name answers, and alias references stay partial.
+- `codegraph impact --ref-context` and the `refContext` option of `analyzeImpactFromDiff` show the reference lines of every directly affected file. Before, a file lost them when it was also a transitive dependent, which is every file that imports the changed one.
+- Extensionless source imports no longer resolve to unrelated same-named files, such as a Swift import resolving to JSON or a TypeScript import resolving to Ruby. This also applies to opt-in dynamic import heuristics, and warm Astro and MDX indexes now refresh relative JSON imports when their targets disappear or return.
+- Rust `super::` imports and written receiver types now agree on parent files in both `model.rs` and `model/mod.rs`, including inline and repeated qualifiers. Warm indexes refresh when a parent file or `mod` declaration is added, removed, or moved, and neither layout wins if both exist. Unresolved named relative imports no longer permit a safe rename of a possible target. File-level nested `pub use` groups forward named items and module aliases, so references and renames can reach downstream imports.
+- Rust go-to-definition, references, and detailed call graphs now follow written receiver types, named struct fields, and local initializers with a written call result such as `Repo::new()`, including types imported through `use super::*` or `use a::{self}`. Unproven receivers and shorthand fields keep references partial and rename previews unsafe, and the call graph adds a Rust member call edge only where go-to-definition proves the same target.
+- `goToDefinition`, `findReferences` and the detailed call graph now follow Swift's written types on properties, inherited properties, property chains and typed `for` bindings. A same-named type in an unrelated class no longer supplies the receiver's members. A written framework or standard-library type can reach a unique member added by a visible extension. References stay partial and rename previews unsafe for members of unindexed types and struct properties that may be named by synthesized initializer labels.
+- TypeScript and TSX constructor parameter properties now resolve like declared instance fields in go-to-definition, references, rename previews, and the detailed call graph. Their constructor-local uses still name the same declaration. TypeScript field renames are now unsafe when a possible destructuring key, literal subscript, or indexed-access type cannot be updated. JavaScript destructured parameters named `readonly` and C# `ref readonly` parameters are no longer mistaken for fields.
+- `goto` and `refs` now find TypeScript and TSX properties declared in interfaces and direct object type aliases. `rename-preview` lists only proven edits and stays unsafe when same-named structural uses are unproven.
+- In Java, Kotlin and C#, `goToDefinition`, `findReferences`, `previewRename`, and detailed call edges now follow a receiver's written type in the file and scope declaring it, even after reassignment. Java statement bindings stay in their own statements, a creation with a class body proves no type for its named base, and a nested Java or Kotlin type does not borrow the written type of an outer field its bases may hide. Kotlin recognizes nullable receivers through `?.` and `!!.`; C# recognizes direct conditional member calls such as `field?.Method()`. A Kotlin primary-constructor parameter without `val` or `var` does not bind inside functions, accessors, or nested types.
+
+### Internal
+
+- The maintainer merge gate now runs `npm run docs:examples` after its other regeneration steps and commits the changed pages with them, so a code change that alters a generated documentation example no longer fails CI. `--finish` runs `npm run docs:examples:check` without writing, and `npm run check:fixtures` (so `check:pr`) includes the same check.
+- The maintainer merge script no longer runs the full test suite locally when a change selects every suite; it waits for the CI run of the same suites.
+- The local merge gate also runs the workspace symbol and unused export suites for a shared source change.
+- The release publishes each npm package only when the registry serves the packages it depends on.
+- The `codegraph-pre-merge` answer ledger runs six query processes instead of two to four.
+- Added `npm run corpus:compile -- <go|rust> <tree>`, which compiles a third-party corpus tree in a sealed Docker container (dependencies pinned by lock file in a separate download container, no network and no bind mounts for the compile). AGENTS.md, CONTRIBUTING.md, the review workflows reference and the `codegraph-pre-merge` and `codegraph-fix` agent instructions now forbid building, checking, testing or running third-party project code on the host or in WSL.
+- The generated fixture matrix no longer records its creation time, so a change that does not affect it does not redeploy the docs site.
+- Test cleanup on Windows no longer waits for directories whose cache database is still open. The end of the run deletes them.
+
 ## [3.10.1] - 2026-12-23
 
 ### Fixed
@@ -1349,7 +1393,8 @@ GitHub Releases remain the certified publish record. This file summarizes every 
 
 See the [GitHub Releases](https://github.com/lzehrung/codegraph/releases) page for certified package versions, native package counterparts, checksums, and standalone preview assets.
 
-[Unreleased]: https://github.com/lzehrung/codegraph/compare/v3.10.1...HEAD
+[Unreleased]: https://github.com/lzehrung/codegraph/compare/v3.11.0...HEAD
+[3.11.0]: https://github.com/lzehrung/codegraph/releases/tag/v3.11.0
 [3.10.1]: https://github.com/lzehrung/codegraph/releases/tag/v3.10.1
 [3.10.0]: https://github.com/lzehrung/codegraph/releases/tag/v3.10.0
 [3.9.0]: https://github.com/lzehrung/codegraph/releases/tag/v3.9.0

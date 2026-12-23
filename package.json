@@ -1,6 +1,6 @@
 {
   "name": "@lzehrung/codegraph",
-  "version": "3.10.1",
+  "version": "3.11.0",
   "type": "module",
   "main": "./dist/index.js",
   "types": "./dist/index.d.ts",
@@ -205,8 +205,8 @@
     "vitest": "^4.1.8"
   },
   "dependencies": {
-    "@lzehrung/codegraph-core": "3.10.1",
-    "@lzehrung/codegraph-native": "^2.10.1",
+    "@lzehrung/codegraph-core": "3.11.0",
+    "@lzehrung/codegraph-native": "^2.11.0",
     "@modelcontextprotocol/client": "^2.3.1",
     "@modelcontextprotocol/node": "^2.1.1",
     "@modelcontextprotocol/server": "^2.3.1",
