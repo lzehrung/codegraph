@@ -867,6 +867,8 @@ export const SCOPE_NODE_ROWS: Record<string, ScopeNodeRow> = {
     variableDeclarationTypes: new Set([
       "field_declaration",
       "var_declaration",
+      // Only a parenthesized `var ( ... )` wraps its specs in a list; `const ( ... )` does not.
+      "var_spec_list",
       "const_declaration",
       "short_var_declaration",
     ]),

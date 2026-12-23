@@ -58,7 +58,7 @@ export const GO_DEF: LanguageDefinition = {
       (method_declaration name: (field_identifier) @name)
       (source_file (type_declaration [(type_spec name: (type_identifier) @name) ${COLLECTION_ALIAS_NAME}]))
       (source_file (const_declaration (const_spec (identifier) @name)))
-      (source_file (var_declaration (var_spec (identifier) @name)))
+      (source_file (var_declaration [(var_spec (identifier) @name) (var_spec_list (var_spec (identifier) @name))]))
     `,
     locals: `
       (function_declaration name: (identifier) @name)
