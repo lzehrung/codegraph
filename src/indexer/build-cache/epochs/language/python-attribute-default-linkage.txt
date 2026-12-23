@@ -1,0 +1,1 @@
+Python same-owner class defaults and instance writes keep reference coverage partial when initialization cannot separate them.

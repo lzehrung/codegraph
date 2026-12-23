@@ -1,0 +1,1 @@
+Recompute Python receiver edges when a signature refers to a unique later class.

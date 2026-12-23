@@ -602,6 +602,7 @@ function visitNamedNodeSpellings(
     return;
   }
   const { sup, tree, source } = parsed;
+  const additionalName = referenceRulesFor(sup.id).additionalName;
   const identifierTypes = new Set<string>([
     ...sup.nodeTypes.identifier,
     ...(sup.nodeTypes.propertyIdentifier ?? []),
@@ -615,8 +616,10 @@ function visitNamedNodeSpellings(
   // Table/LRU metadata, occurrence-array growth slack, and each name's Map/string/array headers.
   let bytes = 192;
   const walk = (node: SyntaxNodeLike): void => {
-    if (identifierTypes.has(node.type) && !sup.isDeclarationSpelling?.(node)) {
-      const normalizedName = sup.normalizeIdentifier(sliceText(node, source));
+    const identifier = identifierTypes.has(node.type) && !sup.isDeclarationSpelling?.(node);
+    const spelling = identifier ? sliceText(node, source) : additionalName?.(node);
+    if (spelling !== undefined) {
+      const normalizedName = sup.normalizeIdentifier(spelling);
       const name = sup.referenceSpelling
         ? sup.referenceSpelling(normalizedName, node, identifierTypes)
         : normalizedName;
@@ -668,7 +671,7 @@ async function collectNamedNodeReferences(
         if (!marker || !bloom.mightContain(marker)) return null;
       }
     }
-    if (filter) {
+    if (filter?.mayContain) {
       const source = readQuerySourceForIndexSync(index, fileId);
       if (source !== null && !filter.mayContain(source, symbolName, candidateCallName)) return null;
     }

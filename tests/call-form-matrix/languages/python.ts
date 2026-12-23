@@ -359,6 +359,21 @@ export const pythonCells: MatrixCell[] = [
     edge: { label: "calls", fromFile: "use.py", fromName: "make_counter" },
   },
   {
+    id: "python/annotation-does-not-shadow-static-receiver",
+    language: "python",
+    callForm: "static-receiver",
+    files: {
+      "repo.py": "class Repo:\n    @staticmethod\n    def save(): return 1\n",
+      "decoy.py": "class Repo:\n    @staticmethod\n    def save(): return -1\n",
+      "use.py": "from repo import Repo\n\ndef run(r: Repo) -> Repo:\n    Repo.save()\n    return r\n",
+    },
+    use: { file: "use.py", line: 4, token: "save" },
+    expected: { file: "repo.py", line: 3, token: "save" },
+    decoy: { file: "decoy.py", line: 3, token: "save" },
+    decoyKind: "callable",
+    edge: { label: "calls", fromFile: "use.py", fromName: "run", atUse: true },
+  },
+  {
     id: "python/construction",
     language: "python",
     callForm: "construction",

@@ -24,6 +24,7 @@ file receiver-guards/subclass-overrides-init-attr/main.py -> receiver-guards/sub
 file scopes/closure_limits.py -> external:contextlib raw=contextlib
 file scopes/closure_limits.py -> scopes/closure_fallback.py raw=closure_fallback
 file scopes/rebinding.py -> scopes/api.py raw=api
+file signatures/use.py -> signatures/repo.py raw=repo
 symbol attribute-defaults/models.py::__init__@13:9 -[member_of]-> attribute-defaults/models.py::Always@10:7
 symbol attribute-defaults/models.py::__init__@17:9 -[member_of]-> attribute-defaults/models.py::OnlyInstance@16:7
 symbol attribute-defaults/models.py::__init__@4:9 -[member_of]-> attribute-defaults/models.py::Plain@1:7
@@ -32,6 +33,7 @@ symbol attribute-defaults/uses.py::Always@import -[Always]-> attribute-defaults/
 symbol attribute-defaults/uses.py::OnlyInstance@import -[OnlyInstance]-> attribute-defaults/models.py::OnlyInstance@16:7
 symbol attribute-defaults/uses.py::Plain@import -[Plain]-> attribute-defaults/models.py::Plain@1:7
 symbol cross-file-receivers/main.py::Repo@import -[Repo]-> cross-file-receivers/repo.py::Repo@1:7
+symbol cross-file-receivers/main.py::__init__@5:9 -[calls]-> cross-file-receivers/repo.py::Repo@1:7 site=7:21
 symbol cross-file-receivers/main.py::__init__@5:9 -[member_of]-> cross-file-receivers/main.py::Main@3:7
 symbol cross-file-receivers/main.py::__init__@5:9 -[uses]-> cross-file-receivers/repo.py::Repo@1:7
 symbol cross-file-receivers/main.py::a@8:9 -[calls]-> cross-file-receivers/repo.py::save@3:9 site=8:36
@@ -95,27 +97,38 @@ symbol imports/pkg/sub/same_name_alias.py::use_same_name_alias@3:5 -[calls]-> im
 symbol imports/pkg/sub/same_name_alias.py::use_same_name_alias@3:5 -[uses]-> imports/pkg/source.py::public_value@3:5
 symbol imports/pkg/sub/unimported_child.py::pkg@import -[exported_value]-> imports/pkg/source.py::public_value@3:5
 symbol parameter-annotations/params.py::Repo@import -[Repo]-> parameter-annotations/repo.py::Repo@1:7
+symbol parameter-annotations/params.py::async_union@26:11 -[calls]-> parameter-annotations/repo.py::Repo@1:7 site=31:12
 symbol parameter-annotations/params.py::async_union@26:11 -[uses]-> parameter-annotations/repo.py::Repo@1:7
+symbol parameter-annotations/params.py::dotted@20:5 -[calls]-> parameter-annotations/repo.py::Repo@1:7 site=21:12
 symbol parameter-annotations/params.py::dotted@20:5 -[uses]-> parameter-annotations/repo.py::Repo@1:7
 symbol parameter-annotations/params.py::forward@10:5 -[calls]-> parameter-annotations/repo.py::Repo@1:7 site=11:12
 symbol parameter-annotations/params.py::forward@10:5 -[uses]-> parameter-annotations/repo.py::Repo@1:7
+symbol parameter-annotations/params.py::generic@18:5 -[calls]-> parameter-annotations/repo.py::Repo@1:7 site=19:12
 symbol parameter-annotations/params.py::generic@18:5 -[uses]-> parameter-annotations/repo.py::Repo@1:7
+symbol parameter-annotations/params.py::kwargs@14:5 -[calls]-> parameter-annotations/repo.py::Repo@1:7 site=15:12
 symbol parameter-annotations/params.py::kwargs@14:5 -[uses]-> parameter-annotations/repo.py::Repo@1:7
+symbol parameter-annotations/params.py::method@40:9 -[calls]-> parameter-annotations/repo.py::Repo@1:7 site=44:16
 symbol parameter-annotations/params.py::method@40:9 -[member_of]-> parameter-annotations/params.py::K@39:7
 symbol parameter-annotations/params.py::method@40:9 -[uses]-> parameter-annotations/repo.py::Repo@1:7
+symbol parameter-annotations/params.py::method@58:9 -[calls]-> parameter-annotations/repo.py::Repo@1:7 site=59:16
 symbol parameter-annotations/params.py::method@58:9 -[member_of]-> parameter-annotations/params.py::L@56:7
 symbol parameter-annotations/params.py::method@58:9 -[uses]-> parameter-annotations/repo.py::Repo@1:7
+symbol parameter-annotations/params.py::module@22:5 -[calls]-> parameter-annotations/repo.py::Repo@1:7 site=23:12
+symbol parameter-annotations/params.py::module@22:5 -[uses]-> parameter-annotations/decoy.py::Repo@1:7
 symbol parameter-annotations/params.py::module@22:5 -[uses]-> parameter-annotations/repo.py::Repo@1:7
 symbol parameter-annotations/params.py::no_annotation@32:5 -[calls]-> parameter-annotations/repo.py::Repo@1:7 site=33:12
 symbol parameter-annotations/params.py::no_annotation@32:5 -[uses]-> parameter-annotations/repo.py::Repo@1:7
 symbol parameter-annotations/params.py::optional@16:5 -[calls]-> parameter-annotations/repo.py::Repo@1:7 site=17:12
 symbol parameter-annotations/params.py::optional@16:5 -[uses]-> parameter-annotations/repo.py::Repo@1:7
 symbol parameter-annotations/params.py::other@import -[Repo]-> parameter-annotations/decoy.py::Repo@1:7
+symbol parameter-annotations/params.py::plain@8:5 -[calls]-> parameter-annotations/repo.py::Repo@1:7 site=9:12
 symbol parameter-annotations/params.py::plain@8:5 -[uses]-> parameter-annotations/repo.py::Repo@1:7
+symbol parameter-annotations/params.py::positional@34:5 -[calls]-> parameter-annotations/repo.py::Repo@1:7 site=38:12
 symbol parameter-annotations/params.py::positional@34:5 -[uses]-> parameter-annotations/repo.py::Repo@1:7
 symbol parameter-annotations/params.py::same_name@46:5 -[uses]-> parameter-annotations/repo.py::Repo@1:7
 symbol parameter-annotations/params.py::same_name_default@51:5 -[uses]-> parameter-annotations/repo.py::Repo@1:7
 symbol parameter-annotations/params.py::shadows@24:5 -[uses]-> parameter-annotations/repo.py::Repo@1:7
+symbol parameter-annotations/params.py::star@12:5 -[calls]-> parameter-annotations/repo.py::Repo@1:7 site=13:12
 symbol parameter-annotations/params.py::star@12:5 -[uses]-> parameter-annotations/repo.py::Repo@1:7
 symbol receiver-guards/annotation-binds-as-param/guard41_repo.py::save@2:9 -[member_of]-> receiver-guards/annotation-binds-as-param/guard41_repo.py::Repo@1:7
 symbol receiver-guards/annotation-binds-as-param/main.py::Repo@import -[Repo]-> receiver-guards/annotation-binds-as-param/guard41_repo.py::Repo@1:7
@@ -190,3 +203,12 @@ symbol scopes/scope.py::run@41:9 -[member_of]-> scopes/scope.py::Service@39:7
 symbol scopes/scope.py::via_annotated@44:5 -[calls]-> scopes/scope.py::Service@39:7 site=45:20
 symbol scopes/scope.py::via_annotated@44:5 -[calls]-> scopes/scope.py::run@41:9 site=46:16
 symbol scopes/scope.py::via_annotated@44:5 -[decorates]-> scopes/scope.py::track@5:5 site=35:2
+symbol signatures/repo.py::save@2:9 -[member_of]-> signatures/repo.py::Repo@1:7
+symbol signatures/use.py::Repo@import -[Repo]-> signatures/repo.py::Repo@1:7
+symbol signatures/use.py::date@import -[date]-> signatures/repo.py::date@5:7
+symbol signatures/use.py::forward@16:5 -[calls]-> signatures/use.py::render@23:9 site=19:19
+symbol signatures/use.py::next@9:5 -[uses]-> signatures/repo.py::date@5:7
+symbol signatures/use.py::render@23:9 -[member_of]-> signatures/use.py::Later@22:7
+symbol signatures/use.py::run@4:5 -[calls]-> signatures/repo.py::Repo@1:7 site=6:12
+symbol signatures/use.py::run@4:5 -[calls]-> signatures/repo.py::save@2:9 site=5:7
+symbol signatures/use.py::run@4:5 -[uses]-> signatures/repo.py::Repo@1:7

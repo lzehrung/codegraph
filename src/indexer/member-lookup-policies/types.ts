@@ -301,8 +301,6 @@ export type AccessTraversalRules = Readonly<{
    * `using` directives apply per namespace block, `X::` reads aliases only, and an unbound dotted root is a namespace.
    */
   namespaceScopes?: true;
-  /** A typed parameter's annotation (`x: T`) names `T` as a type, outside its synthetic parameter binding. */
-  annotationTypes?: true;
   /** The import binding in force at a use decides it, in source order; a local value never falls back to an import. */
   positionedImports?: true;
   /** An unaliased dotted import (`import a.b`) binds the package `a`, and its dotted phrases name the modules. */
@@ -722,7 +720,11 @@ export type MemberLookupPolicy = {
       }
     | undefined;
   /** An unproven reference family can only make the definition's own reference coverage partial. */
-  referenceFamilyUnproven?(definitionNameNode: SyntaxNodeLike): boolean;
+  referenceFamilyUnproven?(
+    definitionNameNode: SyntaxNodeLike,
+    module: ModuleIndex,
+    context: ParsedFileContext,
+  ): boolean;
   /** An alternate declaration that shares this name, or an unproven declaration that prevents complete coverage. */
   declarationCounterpart?(
     index: ProjectIndex,

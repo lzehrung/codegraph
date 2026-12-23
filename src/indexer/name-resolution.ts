@@ -234,7 +234,7 @@ export function resolveBareName(
     }
     const unbound = policy.onUnboundLocal?.(state);
     if (unbound !== undefined) return unbound;
-    if (!jvmTypeOnly && laterLocalShadowsUse(scopeIndex, lookupName, node, sup, false, row)) {
+    if (!jvmTypeOnly && laterLocalShadowsUse(scopeIndex, lookupName, node, sup, row)) {
       return { status: "not_found", reason: "Local is not in scope before its declaration" };
     }
     const beforeCrossModule = policy.beforeCrossModule?.(state);

@@ -180,6 +180,13 @@ describe("Python unaliased dotted imports", () => {
       ]) {
         await assertConsumerAgreement(fixture, {
           file: site.file,
+          line: site.line - 1,
+          token: "Box",
+          occurrence: site.caller === "same_name" ? 2 : 1,
+          expected: { file: site.declaration, line: site.declarationLine - 1 },
+        });
+        await assertConsumerAgreement(fixture, {
+          file: site.file,
           line: site.line,
           token: "run",
           expected: { file: site.declaration, line: site.declarationLine },

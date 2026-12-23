@@ -1,0 +1,1 @@
+Python parameter and return annotations use the enclosing lexical scope instead of value parameters.

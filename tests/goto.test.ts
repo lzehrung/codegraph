@@ -42,6 +42,7 @@ import {
   PYTHON_PLAIN_DECLARATION_CASES,
   PYTHON_PLAIN_DECLARATION_SOURCES,
 } from "./helpers/python-plain-declaration-fixture.js";
+import { expectPythonSignatureGoto, PYTHON_SIGNATURE_SOURCES } from "./helpers/python-signature-fixture.js";
 import { PYTHON_FORWARD_GOTOS, PYTHON_FORWARD_SOURCES } from "./helpers/python-forward-closure-fixture.js";
 import { pythonConditionalClosure, PYTHON_CONDITIONAL_CLOSURES } from "./helpers/python-conditional-closure-fixture.js";
 import { pythonReboundClosure } from "./helpers/python-rebound-closure-fixture.js";
@@ -1279,6 +1280,12 @@ describe("Go to Definition", () => {
         for (const { use, target } of PYTHON_DECORATED_LOCAL_READS) {
           await expectGoto(fixture, index, use, target);
         }
+      });
+    });
+
+    it("resolves Python signature reads outside the function's value parameters", async () => {
+      await withBatch3Fixture("cg-python-signature-goto-", PYTHON_SIGNATURE_SOURCES, async (fixture) => {
+        await expectPythonSignatureGoto(fixture, await buildProjectIndex(fixture.root, { cache: "off" }));
       });
     });
 

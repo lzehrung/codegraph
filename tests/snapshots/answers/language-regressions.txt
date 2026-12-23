@@ -47,10 +47,10 @@ goto python/stubs.pyi:2:16 "self" -> ok python/stubs.pyi:2:16-2:20 variable "sel
 goto python/stubs.pyi:2:25 "str" -> not_found "No matching local or imported definition"
 goto python/stubs.pyi:2:9 "render" -> ok python/stubs.pyi:2:9-2:15 function "render" prov={"backend":"native","confidence":"high","resolution":"exact"}
 goto python/stubs.pyi:5:19 "value" -> ok python/stubs.pyi:5:19-5:24 variable "value" prov={"backend":"native","confidence":"high","resolution":"exact"}
-goto python/stubs.pyi:5:26 "int" -> ok python/stubs.pyi:5:26-5:29 variable "int" prov={"backend":"native","confidence":"high","resolution":"exact"}
+goto python/stubs.pyi:5:26 "int" -> not_found "No matching local or imported definition"
 goto python/stubs.pyi:5:34 "str" -> not_found "No matching local or imported definition"
 goto python/stubs.pyi:5:5 "stub_function" -> ok python/stubs.pyi:5:5-5:18 function "stub_function" prov={"backend":"native","confidence":"high","resolution":"exact"}
-project tests/samples/language-regressions files=6 goto=43 declarations=13 referenceTargets=17
+project tests/samples/language-regressions files=6 goto=43 declarations=13 referenceTargets=16
 ref javascript/spread-base.js:1:10-1:22 function "baseFunction" -> javascript/spread-base.js:1:10-1:22 order=0
 ref javascript/spread-base.js:1:10-1:22 function "baseFunction" -> javascript/spread-base.js:5:24-5:36 order=1
 ref javascript/spread-base.js:1:10-1:22 function "baseFunction" -> javascript/spread-consumer.js:1:9-1:21 order=2 via={"import":{"from":"./spread-exports","imported":"baseFunction","importedRange":"1:9-1:21@8:20","kind":"named","local":"baseFunction","localRange":"1:9-1:21@8:20","resolved":"javascript/spread-exports.js","typeOnly":false},"importBinding":"imported"}
@@ -78,7 +78,6 @@ ref python/stubs.pyi:1:7-1:15 class "StubType" -> python/stubs.pyi:1:7-1:15 orde
 ref python/stubs.pyi:2:16-2:20 variable "self" -> python/stubs.pyi:2:16-2:20 order=0
 ref python/stubs.pyi:2:9-2:15 function "render" -> python/stubs.pyi:2:9-2:15 order=0
 ref python/stubs.pyi:5:19-5:24 variable "value" -> python/stubs.pyi:5:19-5:24 order=0
-ref python/stubs.pyi:5:26-5:29 variable "int" -> python/stubs.pyi:5:26-5:29 order=0
 ref python/stubs.pyi:5:5-5:18 function "stub_function" -> python/stub_consumer.py:1:19-1:32 order=0 via={"import":{"from":"stubs","imported":"stub_function","importedRange":"1:19-1:32@18:31","kind":"named","local":"stub_function","localRange":"1:19-1:32@18:31","mechanism":"python","moduleLevel":true,"resolved":"python/stubs.pyi"},"importBinding":"imported"}
 ref python/stubs.pyi:5:5-5:18 function "stub_function" -> python/stub_consumer.py:4:10-4:23 order=1 via={"import":{"from":"stubs","imported":"stub_function","importedRange":"1:19-1:32@18:31","kind":"named","local":"stub_function","localRange":"1:19-1:32@18:31","mechanism":"python","moduleLevel":true,"resolved":"python/stubs.pyi"}} prov={"backend":"native","confidence":"high","resolution":"import"}
 ref python/stubs.pyi:5:5-5:18 function "stub_function" -> python/stubs.pyi:5:5-5:18 order=2
@@ -97,5 +96,4 @@ refs python/stubs.pyi:1:7-1:15 class "StubType" -> ok python/stubs.pyi:1:7-1:15 
 refs python/stubs.pyi:2:16-2:20 variable "self" -> ok python/stubs.pyi:2:16-2:20 variable "self" coverage=complete scope=indexed_candidates reasons=[] affected=[] count=1 prov={"backend":"native","confidence":"high","resolution":"exact"}
 refs python/stubs.pyi:2:9-2:15 function "render" -> ok python/stubs.pyi:2:9-2:15 function "render" coverage=complete scope=indexed_candidates reasons=[] affected=[] count=1 prov={"backend":"native","confidence":"high","resolution":"exact"}
 refs python/stubs.pyi:5:19-5:24 variable "value" -> ok python/stubs.pyi:5:19-5:24 variable "value" coverage=complete scope=indexed_candidates reasons=[] affected=[] count=1 prov={"backend":"native","confidence":"high","resolution":"exact"}
-refs python/stubs.pyi:5:26-5:29 variable "int" -> ok python/stubs.pyi:5:26-5:29 variable "int" coverage=complete scope=indexed_candidates reasons=[] affected=[] count=1 prov={"backend":"native","confidence":"high","resolution":"exact"}
 refs python/stubs.pyi:5:5-5:18 function "stub_function" -> ok python/stubs.pyi:5:5-5:18 function "stub_function" coverage=complete scope=indexed_candidates reasons=[] affected=[] count=3 prov={"backend":"native","confidence":"high","resolution":"exact"}

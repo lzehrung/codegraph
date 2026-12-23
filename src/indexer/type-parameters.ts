@@ -122,21 +122,13 @@ const PYTHON_HEADER_TYPE_WRAPPERS: Readonly<Record<string, true>> = {
   parameters: true,
 };
 
-/** Skip a type parameter's declaration and bare type names in its header or alias, without opening a scope for it. */
-export function pythonTypeParameterInHeader(node: SyntaxNodeLike): boolean {
-  let owner = node.parent;
-  if (owner?.type !== "type" && owner?.type !== "splat_type") return false;
-  while (owner && PYTHON_HEADER_TYPE_WRAPPERS[owner.type]) owner = owner.parent;
+/** The pinned Python grammar represents a union annotation (`T | None`) as an expression inside `type`. */
+const PYTHON_ANNOTATION_EXPRESSIONS: Readonly<Record<string, true>> = {
+  binary_operator: true,
+  parenthesized_expression: true,
+};
 
-  let list: SyntaxNodeLike | null | undefined;
-  if (owner?.type === "class_definition" || owner?.type === "function_definition") {
-    list = owner.childForFieldName("type_parameters");
-  } else if (owner?.type === "type_alias_statement") {
-    const declaration = owner.childForFieldName("left")?.namedChildren[0];
-    if (declaration?.type === "generic_type") {
-      list = declaration.namedChildren.find((child) => child.type === "type_parameter");
-    }
-  }
+function pythonTypeParameterListBindsName(list: SyntaxNodeLike | null | undefined, node: SyntaxNodeLike): boolean {
   if (list?.type !== "type_parameter") return false;
   const name = normalizePythonIdentifier(node.text);
   return list.namedChildren.some((entry) => {
@@ -144,6 +136,35 @@ export function pythonTypeParameterInHeader(node: SyntaxNodeLike): boolean {
     const declared = pythonListEntryName(entry);
     return !!declared && normalizePythonIdentifier(declared.text) === name;
   });
+}
+
+/** Header and alias names can name type parameters even when no value binding is indexed. */
+export function pythonTypeParameterInHeader(node: SyntaxNodeLike): boolean {
+  let owner = node.parent;
+  if (node.type === "string_content" && owner?.type === "string") owner = owner.parent;
+  while (owner && PYTHON_ANNOTATION_EXPRESSIONS[owner.type]) owner = owner.parent;
+  if (owner?.type !== "type" && owner?.type !== "splat_type") return false;
+  while (owner && PYTHON_HEADER_TYPE_WRAPPERS[owner.type]) owner = owner.parent;
+
+  if (owner?.type === "type_alias_statement") {
+    const declaration = owner.childForFieldName("left")?.namedChildren[0];
+    return (
+      declaration?.type === "generic_type" &&
+      pythonTypeParameterListBindsName(
+        declaration.namedChildren.find((child) => child.type === "type_parameter"),
+        node,
+      )
+    );
+  }
+  if (owner?.type !== "function_definition" && owner?.type !== "class_definition") return false;
+  const signature = owner.type === "function_definition";
+  for (let current: SyntaxNodeLike | null = owner; current; current = current.parent) {
+    const kind = current.type;
+    if (kind !== "function_definition" && kind !== "class_definition") continue;
+    if (pythonTypeParameterListBindsName(current.childForFieldName("type_parameters"), node)) return true;
+    if (!signature) break;
+  }
+  return false;
 }
 
 function isPythonTypeParameterList(node: SyntaxNodeLike): boolean {

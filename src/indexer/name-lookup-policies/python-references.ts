@@ -1,6 +1,7 @@
 import type { SyntaxNodeLike } from "../../languages/types.js";
 import { enclosingFunctionBody, pythonScopeDirective, pythonStatementBinding } from "../../util/python-targets.js";
 import type { ReferenceHooks } from "../name-resolution-types.js";
+import { pythonForwardAnnotationCandidateFilter, pythonQuotedAnnotationName } from "./python-annotation-syntax.js";
 
 function pythonParameterName(parameter: SyntaxNodeLike): SyntaxNodeLike | null {
   if (parameter.type === "identifier") return parameter;
@@ -24,6 +25,8 @@ function pythonKeywordParameterOwner(name: SyntaxNodeLike): SyntaxNodeLike | und
 }
 
 export const pythonReferenceHooks: ReferenceHooks = {
+  additionalName: pythonQuotedAnnotationName,
+  laterDeclarationReferences: pythonForwardAnnotationCandidateFilter,
   namespaceBindingScope: "effective-import",
   partialOnUnprovenBinding: true,
   unprovenNamedImportReferences(imp, { tree, sup }, scope) {

@@ -780,7 +780,7 @@ export const SCOPE_NODE_ROWS: Record<string, ScopeNodeRow> = {
       nonLexicalUse: pythonTypeParameterInHeader,
     },
     parameterParents: new Set(["parameter", "lambda_parameters"]),
-    destructuringTypeFieldTypes: new Set(["default_parameter", "typed_default_parameter"]),
+    destructuringTypeFieldTypes: new Set(["default_parameter", "typed_default_parameter", "typed_parameter"]),
     functionNameTypes: new Set(["function_definition"]),
     classNameTypes: new Set(["class_definition", "module"]),
     variableDeclarationTypes: new Set(["assignment"]),
@@ -806,12 +806,8 @@ export const SCOPE_NODE_ROWS: Record<string, ScopeNodeRow> = {
       (node.parent?.type === "keyword_argument" && fieldIncludesNode(node.parent, "name", node)) ||
       pythonNonBindingImportPathName(node),
     declarationOutsideScope: pythonWalrusDeclarationOutsideComprehension,
-    acceptLocalCapture: (name) => {
-      // The parameter walk can reach the name in a plain typed parameter's annotation. It is not a value parameter.
-      if (pythonTypeParameterInHeader(name)) return false;
-      // A target listed in `global` or `nonlocal` assigns an outer variable and declares no local.
-      return !pythonTargetDirective(name);
-    },
+    // A target listed in `global` or `nonlocal` assigns an outer variable and declares no local.
+    acceptLocalCapture: (name) => !pythonTargetDirective(name),
   },
   php: {
     bindingRules: {
@@ -1425,7 +1421,7 @@ function isInFirstIterable(
   return !!iterable && use.startIndex >= iterable.startIndex && use.endIndex <= iterable.endIndex;
 }
 
-/** Python defaults use enclosing scopes; class bodies are not closures for nested runtime scopes. */
+/** Python function signatures use enclosing scopes; class bodies are not closures for nested runtime scopes. */
 export function scopeAllowsUse(row: ScopeNodeRow, scope: Scope, use: SyntaxNodeLike): boolean {
   const scopeType = scope.node.type;
   const outerField = scope.kind === "function" ? row.outerEvaluatedFields?.[scopeType] : undefined;
@@ -1452,13 +1448,14 @@ export function scopeAllowsUse(row: ScopeNodeRow, scope: Scope, use: SyntaxNodeL
     const body = scope.node.childForFieldName("body");
     const isFunctionBodyUse = !!body && use.startIndex >= body.startIndex && use.endIndex <= body.endIndex;
     if (!isFunctionBodyUse) {
-      for (let current = use.parent; current; current = current.parent) {
+      for (let child = use, current = use.parent; current; child = current, current = current.parent) {
         const isScopeNode = current.startIndex === scope.node.startIndex && current.endIndex === scope.node.endIndex;
-        if (isScopeNode) break;
+        if (isScopeNode) {
+          if (fieldIncludesNode(current, "return_type", child)) return false;
+          break;
+        }
         if (!row.destructuringTypeFieldTypes?.has(current.type)) continue;
-        const value = current.childForFieldName("value");
-        const isDefaultValueUse = !!value && use.startIndex >= value.startIndex && use.endIndex <= value.endIndex;
-        if (isDefaultValueUse) return false;
+        if (fieldIncludesNode(current, "type", child) || fieldIncludesNode(current, "value", child)) return false;
       }
     }
   }

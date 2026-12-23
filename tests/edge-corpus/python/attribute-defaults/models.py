@@ -1,10 +1,10 @@
 class Plain:
-    normalized = None  # @def normalized_default=normalized @coverage normalized_default partial @known-gap wrong_python_attribute_default_partial observed=complete
+    normalized = None  # @def normalized_default=normalized @coverage normalized_default partial
 
     def __init__(self, name):
         if name is not None:
-            self.normalized = name  # @def normalized_write=normalized @coverage normalized_write partial @known-gap wrong_python_attribute_write_partial observed=complete
-    def read(self): # @rename normalized_write unsafe @known-gap wrong_python_attribute_conditional_rename observed=safe
+            self.normalized = name  # @def normalized_write=normalized @coverage normalized_write partial
+    def read(self): # @rename normalized_write unsafe
         return self.normalized
 
 class Always:
