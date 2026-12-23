@@ -312,9 +312,10 @@ export function formatAgentSearchResponse(response: AgentSearchResponse): string
   }
   const lines = [`Analysis: ${response.analysis.label}`];
   for (const [index, result] of response.results.entries()) {
-    const location = result.range
-      ? `${result.file}:${result.range.start.line}:${result.range.start.column}`
-      : result.file;
+    // A chunk is a line range with column 0, and columns start at 1: name its line only.
+    const start = result.range?.start;
+    const column = start?.column ? `:${start.column}` : "";
+    const location = start ? `${result.file}:${start.line}${column}` : result.file;
     const reasons = result.rankReasons.slice(0, AGENT_SEARCH_FORMAT_REASON_LIMIT).join("; ");
     lines.push(
       `${index + 1}. ${result.label} [${result.kind}] ${location} score=${result.score} (${result.provenance.surface}, ${result.provenance.capability})`,

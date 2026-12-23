@@ -35,6 +35,7 @@ import {
 import { exitWithError } from "./context.js";
 import { changedFilesWithSimilaritySources, duplicateSimilarityHintsFromChanges } from "./duplicate-similarity.js";
 import { DEFAULT_BOUNDED_IMPACT_BUDGETS } from "../impact/budgets.js";
+import { formatSymbolCount } from "../presentation/bounds.js";
 
 type ImpactOptionsBuilder = Partial<ImpactOptions> & {
   base?: string;
@@ -102,6 +103,7 @@ function ensureImpactReport(report: ImpactReport | CompactImpactReport): ImpactR
       kind: cs.kind,
       exported: cs.exported,
       range: cs.range,
+      ...(cs.functionScoped ? { functionScoped: true } : {}),
       ...(cs.typeOnly !== undefined ? { typeOnly: cs.typeOnly } : {}),
       ...(cs.callCompatibility?.length ? { callCompatibility: cs.callCompatibility } : {}),
     };
@@ -436,6 +438,16 @@ function buildIndexOptions(
   return indexOpts;
 }
 
+/**
+ * A function-local symbol is no changed API: leave it out of the list, unless a changed symbol of the same name that is
+ * not function-local keeps the name.
+ */
+function visibleImpactSymbols(names: readonly string[], changedSymbols: readonly ChangedSymbol[]): string[] {
+  const shown = new Set(changedSymbols.filter((symbol) => !symbol.functionScoped).map((symbol) => symbol.name));
+  const hidden = new Set(changedSymbols.filter((symbol) => symbol.functionScoped).map((symbol) => symbol.name));
+  return names.filter((name) => shown.has(name) || !hidden.has(name));
+}
+
 function formatPrettyImpactReport(impactReport: ImpactReport, duplicateSummary?: DuplicateLeadSummary): string {
   const lines: string[] = [];
   lines.push("Impact Analysis Report");
@@ -448,7 +460,10 @@ function formatPrettyImpactReport(impactReport: ImpactReport, duplicateSummary?:
     lines.push(`Analysis: ${impactReport.analysis.label}`);
   }
   lines.push(`Changed files: ${impactReport.changedFiles.length}`);
-  lines.push(`Changed symbols: ${impactReport.changedSymbols.length}`);
+  const functionLocalSymbols = impactReport.changedSymbols.filter((symbol) => symbol.functionScoped);
+  lines.push(
+    `Changed symbols: ${formatSymbolCount(impactReport.changedSymbols.length - functionLocalSymbols.length, functionLocalSymbols.length)}`,
+  );
   lines.push(`Impacted items: ${impactReport.impacted.length}`);
   if (impactReport.diagnostics) {
     const diagnostics = impactReport.diagnostics;
@@ -475,8 +490,10 @@ function formatPrettyImpactReport(impactReport: ImpactReport, duplicateSummary?:
     const confidenceNote = item.explain?.resolutionConfidence
       ? `, resolution confidence: ${item.explain.resolutionConfidence}`
       : "";
+    const symbols = visibleImpactSymbols(item.symbols, impactReport.changedSymbols);
+    const symbolList = symbols.length ? `: ${symbols.join(", ")}` : "";
     lines.push(
-      `${item.file}: ${item.symbols.join(", ")} (${reasonLabel}, severity: ${(item.severity * 100).toFixed(1)}%${confidenceNote})`,
+      `${item.file}${symbolList} (${reasonLabel}, severity: ${(item.severity * 100).toFixed(1)}%${confidenceNote})`,
     );
     if ("refs" in item && item.refs?.length) {
       const contextsToShow = item.refs.slice(0, 2);

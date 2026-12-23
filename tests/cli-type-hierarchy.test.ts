@@ -86,7 +86,7 @@ describe("type hierarchy CLI", () => {
     expect(stripCliProgressLines(supertypes.stderr)).toBe("");
     expect(supertypes.stdout).toContain("Target: Specialized [class] types.ts:4:");
     expect(supertypes.stdout).toContain("Supertypes: 3");
-    expect(supertypes.stdout).toContain("1. Worker [class] types.ts:3:");
+    expect(supertypes.stdout).toContain("depth 1: Worker [class] types.ts:3:");
     expect(supertypes.stdout).not.toContain('"schemaVersion"');
 
     const service = await symbolHandle("Service");

@@ -705,6 +705,59 @@ describe("CLI command modules", () => {
     }
   });
 
+  test("refs pretty output names up to three skipped files next to the reason, then counts the rest", async () => {
+    const root = await mkTmpDir("codegraph-refs-coverage-skipped-");
+    const filePath = path.join(root, "main.ts");
+    await fsp.writeFile(filePath, "export function helper() {\n  return 1;\n}\nhelper();\n", "utf8");
+    const definition = {
+      file: filePath,
+      localName: "helper",
+      kind: SymbolKind.Function,
+      range: { start: { line: 1, column: 17 }, end: { line: 3, column: 2 } },
+    };
+    const noteFor = async (affectedFiles: string[]): Promise<string | undefined> => {
+      const stdout: string[] = [];
+      const findReferencesSpy = vi.spyOn(navigationModule, "findReferences").mockResolvedValue({
+        status: "ok",
+        definition,
+        references: [{ file: filePath, range: { start: { line: 4, column: 1 }, end: { line: 4, column: 7 } } }],
+        referenceCoverage: {
+          scope: "indexed_candidates",
+          state: "partial",
+          reasons: ["strategy_unavailable"],
+          affectedFiles: affectedFiles.map((file) => path.join(root, file)),
+        },
+      });
+      try {
+        await handleRefsCommand(
+          createNavigationContext({
+            projectRootFs: root,
+            positionals: [filePath, "1", "17"],
+            hasFlag: () => false,
+            writeStdoutLine: (message) => stdout.push(message),
+          }),
+        );
+      } finally {
+        findReferencesSpy.mockRestore();
+      }
+      return stdout.find((line) => line.startsWith("note:"));
+    };
+    try {
+      await expect(noteFor(["scripts/seed.js"])).resolves.toBe(
+        "note: reference coverage partial (strategy_unavailable); skipped scripts/seed.js",
+      );
+      await expect(noteFor(["a.js", "b.js", "c.js"])).resolves.toBe(
+        "note: reference coverage partial (strategy_unavailable); skipped a.js, b.js, c.js",
+      );
+      await expect(noteFor(["a.js", "b.js", "c.js", "d.js", "e.js"])).resolves.toBe(
+        "note: reference coverage partial (strategy_unavailable); skipped a.js, b.js, c.js and 2 more",
+      );
+      await expect(noteFor([])).resolves.toBe("note: reference coverage partial (strategy_unavailable)");
+    } finally {
+      await fsp.rm(root, { recursive: true, force: true });
+    }
+  });
+
   test("refs pretty output omits the coverage note when reference coverage is complete", async () => {
     const root = await mkTmpDir("codegraph-refs-coverage-complete-");
     const filePath = path.join(root, "main.ts");
@@ -3121,6 +3174,28 @@ describe("CLI command modules", () => {
       expect(apiSurface.stdout).toContain("run");
       expect(apiSurface.stderr).toContain("Checked project index");
       expect(apiSurface.stderr).not.toContain("Building project index");
+    } finally {
+      await fsp.rm(tempDir, { recursive: true, force: true });
+    }
+  });
+
+  test("cycles pretty output counts cycles in the singular and prints project-relative hint paths", async () => {
+    const tempDir = await mkTmpDir("codegraph-cli-cycles-pretty-");
+    await fsp.writeFile(path.join(tempDir, "a.ts"), 'import { b } from "./b";\nexport const a = () => b;\n', "utf8");
+    await fsp.writeFile(path.join(tempDir, "b.ts"), 'import { a } from "./a";\nexport const b = () => a;\n', "utf8");
+    try {
+      const one = await captureCli(["cycles", "--root", tempDir, "--cache", "off"]);
+      expect(one.stdout).toContain("Found 1 dependency cycle (sorted by priority):");
+      expect(one.stdout).not.toContain("1 dependency cycles");
+      const hint = one.stdout.split("\n").find((line) => line.startsWith("  Hint: "));
+      expect(hint).toMatch(/^ {2}Hint: Break [ab]\.ts -> [ab]\.ts \(import \.\/[ab]\) to reduce SCC coupling/);
+      expect(one.stdout).not.toContain(tempDir.replace(/\\/g, "/"));
+      expect(one.stdout).not.toContain(tempDir);
+
+      await fsp.writeFile(path.join(tempDir, "c.ts"), 'import { d } from "./d";\nexport const c = () => d;\n', "utf8");
+      await fsp.writeFile(path.join(tempDir, "d.ts"), 'import { c } from "./c";\nexport const d = () => c;\n', "utf8");
+      const two = await captureCli(["cycles", "--root", tempDir, "--cache", "off"]);
+      expect(two.stdout).toContain("Found 2 dependency cycles (sorted by priority):");
     } finally {
       await fsp.rm(tempDir, { recursive: true, force: true });
     }

@@ -225,4 +225,62 @@ describe("rename preview CLI", () => {
     expect(pretty.stdout).toContain("Filename suggestions: 1 (suggestions only; no apply command)");
     expect(pretty.stdout).not.toContain('"schemaVersion"');
   });
+
+  it("names the file that reference coverage could not check on the unresolved_reference site", async () => {
+    const partialRoot = await fs.mkdtemp(path.join(os.tmpdir(), "codegraph-cli-rename-partial-"));
+    try {
+      await fs.writeFile(
+        path.join(partialRoot, "service.ts"),
+        "export class Service {\n  run(): number {\n    return 1;\n  }\n}\n",
+      );
+      await fs.writeFile(
+        path.join(partialRoot, "job.js"),
+        "export function job(service) {\n  return service.run();\n}\n",
+      );
+      const session = createAgentSession({
+        root: partialRoot,
+        buildOptions: { cache: "off" },
+        freshness: { policy: "manual" },
+      });
+      const symbols = await workspaceSymbolsWithSession(session, { root: partialRoot, query: "run" });
+      const runHandle = symbols.symbols.find((symbol) => symbol.localName === "run")?.handle ?? "";
+      expect(runHandle).not.toBe("");
+
+      const json = await captureCli([
+        "rename-preview",
+        runHandle,
+        "execute",
+        "--root",
+        partialRoot,
+        "--cache",
+        "off",
+        "--json",
+      ]);
+      const parsed: unknown = JSON.parse(json.stdout);
+      if (!isPlainRecord(parsed) || !Array.isArray(parsed.unsafeSites))
+        throw new Error("Rename CLI response was invalid");
+      expect(parsed.safe).toBe(false);
+      expect(parsed.unsafeSites).toEqual([
+        expect.objectContaining({
+          reason: "unresolved_reference",
+          location: expect.objectContaining({ file: "service.ts" }),
+          text: "run",
+          uncheckedFiles: ["job.js"],
+        }),
+      ]);
+
+      const pretty = await captureCli([
+        "rename-preview",
+        runHandle,
+        "execute",
+        "--root",
+        partialRoot,
+        "--cache",
+        "off",
+      ]);
+      expect(pretty.stdout).toMatch(/^ {2}unresolved_reference service\.ts:2:3 run \(not checked: job\.js\)$/m);
+    } finally {
+      await fs.rm(partialRoot, { recursive: true, force: true });
+    }
+  });
 });

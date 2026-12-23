@@ -150,6 +150,40 @@ describe("affected CLI", () => {
   );
 
   it(
+    "suggests a higher --depth in pretty output when nothing is found at the used depth",
+    async () => {
+      const root = await createTypescriptProject("cg-affected-depth-hint-", [
+        { path: "src/core.ts", contents: "export function loadUser(id: string) { return { id }; }\n" },
+        {
+          path: "src/service.ts",
+          contents:
+            "import { loadUser } from './core';\nexport function renderUser(id: string) { return loadUser(id).id; }\n",
+        },
+        {
+          path: "tests/service.test.ts",
+          contents:
+            "import { renderUser } from '../src/service';\nif (renderUser('42') !== '42') throw new Error('bad');\n",
+        },
+      ]);
+      const pretty = async (...args: string[]): Promise<string> =>
+        (await runCliOrThrow(["affected", "--root", root, "--cache", "memory", "src/core.ts", ...args], { cwd: root }))
+          .stdout;
+
+      expect((await pretty()).trimEnd()).toBe(
+        "Affected tests\n- None detected at depth 1. Try a higher --depth, for example --depth 2.",
+      );
+      expect(await pretty("--depth", "0")).toContain(
+        "None detected at depth 0. Try a higher --depth, for example --depth 1.",
+      );
+      const deeper = await pretty("--depth", "2");
+      expect(deeper).toContain("- tests/service.test.ts (reverse dependency from src/core.ts, depth 2)");
+      expect(deeper).not.toContain("None detected");
+      expect(deeper).not.toContain("--depth");
+    },
+    affectedCliTimeoutMs,
+  );
+
+  it(
     "with --depth 0 reports directly changed tests but not tests that only import changed sources",
     async () => {
       const root = await createTypescriptProject("cg-affected-depth-zero-", [

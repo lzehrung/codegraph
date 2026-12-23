@@ -15,7 +15,7 @@ Analysis: native semantic
    symbol token match: tax
 2. TAX_RATE [symbol] src/pricing.ts:1:14 score=33 (code, semantic)
    symbol token match: tax
-3. OrderService (src/order-service.ts) [chunk] src/order-service.ts:12:0 score=10 (code, text)
+3. OrderService (src/order-service.ts) [chunk] src/order-service.ts:12 score=10 (code, text)
    text token match: tax
 $ codegraph search tax --mode symbol --limit 2
 Analysis: native semantic
@@ -28,9 +28,9 @@ No matches for "tax"
 Analysis: path-only
 $ codegraph search tax --mode text --limit 2
 Analysis: native semantic
-1. OrderService (src/order-service.ts) [chunk] src/order-service.ts:12:0 score=10 (code, text)
+1. OrderService (src/order-service.ts) [chunk] src/order-service.ts:12 score=10 (code, text)
    text token match: tax
-2. priceWithTax (src/pricing.ts) [chunk] src/pricing.ts:3:0 score=10 (code, text)
+2. priceWithTax (src/pricing.ts) [chunk] src/pricing.ts:3 score=10 (code, text)
    text token match: tax
 $ codegraph search tax --mode graph --from src/invoice.ts --limit 2
 Analysis: native semantic

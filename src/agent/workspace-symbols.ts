@@ -94,7 +94,9 @@ export async function workspaceSymbolsInSnapshot(
 export function formatWorkspaceSymbolsResponse(response: WorkspaceSymbolsResponse): string {
   if (!response.symbols.length) return `No workspace symbols matched "${response.query}".`;
   const lines = [`Analysis: ${response.analysis.label}`, `Symbols: ${response.symbols.length}`];
-  for (const symbol of response.symbols) lines.push(formatSemanticSymbol(symbol));
+  for (const symbol of response.symbols) {
+    lines.push(formatSemanticSymbol(symbol), `  handle: ${symbol.handle}`);
+  }
   if (response.omittedCounts.symbols) lines.push(`Omitted: ${response.omittedCounts.symbols}`);
   return lines.join("\n");
 }

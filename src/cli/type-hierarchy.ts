@@ -90,7 +90,7 @@ function formatTypeHierarchyResponse(response: TypeHierarchyResponse): string {
   const label = response.direction === "super" ? "Supertypes" : "Subtypes";
   const lines = [`Target: ${formatSemanticSymbol(response.target)}`, `${label}: ${response.relations.length}`];
   for (const entry of response.relations) {
-    lines.push(`${entry.depth}. ${formatSemanticSymbol(entry.type)} [${entry.relation}]`);
+    lines.push(`depth ${entry.depth}: ${formatSemanticSymbol(entry.type)} [${entry.relation}]`);
   }
   appendOmitted(lines, response.omittedCounts.relations);
   return lines.join("\n");

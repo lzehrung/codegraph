@@ -341,7 +341,7 @@ Prefer direct primitives over aggregate tools:
 | `calls`             | Callers or callees | Proven edges and callsites.                                                    |
 | `type_hierarchy`    | Base/derived types | Proven `extends` and `implements`.                                             |
 | `implementations`   | Implementations    | Proven declarations; no name guessing.                                         |
-| `file_deps`         | File dependencies  | `deps` or `rdeps`; accepts symbol handles.                                     |
+| `file_deps`         | File dependencies  | `deps` or `rdeps`; direct files unless `depth` is set; accepts symbol handles. |
 | `path`              | Shortest file path | File-graph path from `from` to `to`.                                           |
 | `rename_preview`    | Preview rename     | Read-only; no apply tool exists.                                               |
 | `refactor_plan`     | Refactor evidence  | One-snapshot refs, calls, hierarchy, rename.                                   |
@@ -357,10 +357,10 @@ Key behavior:
 
 - **`explore`:** Defaults `includeSource: false` to stay small (CLI includes source by default). An exact indexed path query with `includeSource: true` adds `fileView`.
 - **`calls`:** Returns proven calls only (`includeHeuristic` does not enable guessing). Incoming calls include direct module and anonymous `callerContexts` unless `includeCallerContexts: false`.
-- **`rename_preview`:** Keep the `#` prefix on JS/TS private members. Comments and strings are opt-in; filename results are suggestions only.
+- **`rename_preview`:** Keep the `#` prefix on JS/TS private members. Comments and strings are opt-in; filename results are suggestions only. An `unresolved_reference` site from partial reference coverage lists the files that were not checked in `uncheckedFiles`.
 - **`refactor_plan`:** Treat nested `rename.safe` as authoritative when `renameTo` is set. Check `sectionIssues`.
 - **`impact`:** Skip `changedSymbols[]` entries with `functionScoped: true` when following up with `refs` or `calls`.
-- **`review`:** MCP caps collections and reports `omittedCounts`, while `summary` keeps full totals.
+- **`review`:** MCP caps collections and reports `omittedCounts`, while `summary` keeps full totals. Symbols with `functionScoped: true` are locals and parameters.
 
 ## Read MCP answers
 

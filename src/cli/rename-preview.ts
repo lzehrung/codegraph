@@ -6,6 +6,7 @@ import {
   type RenameUnsafeSite,
 } from "../agent/rename-preview.js";
 import { formatSemanticSymbol } from "../agent/semantic.js";
+import { formatFileList } from "../presentation/bounds.js";
 import { exitWithError, type CliAgentCommandContext } from "./context.js";
 import { RENAME_PREVIEW_HELP_TEXT } from "./help.js";
 import { parseOptionalBoundedIntegerOption } from "./options.js";
@@ -91,6 +92,7 @@ function appendUnsafeSites(lines: string[], unsafeSites: RenameUnsafeSite[]): vo
   lines.push(`Unsafe sites: ${unsafeSites.length}`);
   for (const site of unsafeSites) {
     const { file, range } = site.location;
-    lines.push(`  ${site.reason} ${file}:${range.start.line}:${range.start.column} ${site.text}`);
+    const unchecked = site.uncheckedFiles?.length ? ` (not checked: ${formatFileList(site.uncheckedFiles)})` : "";
+    lines.push(`  ${site.reason} ${file}:${range.start.line}:${range.start.column} ${site.text}${unchecked}`);
   }
 }

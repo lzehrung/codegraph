@@ -64,6 +64,7 @@ import {
   DEFAULT_CALL_HIERARCHY_LIMIT,
   MAX_CALL_HIERARCHY_LIMIT,
   DEFAULT_MCP_COLLECTION_LIMIT,
+  DEFAULT_MCP_DEPENDENCY_DEPTH,
   DEFAULT_TYPE_HIERARCHY_LIMIT,
   MAX_TYPE_HIERARCHY_LIMIT,
   MAX_MCP_COLLECTION_LIMIT,
@@ -882,7 +883,7 @@ function createCodegraphMcpHandlersForSession(
     const snapshot = await session.loadProject({ symbolGraph: "skip" });
     const limit = boundedLimit(request.limit, DEFAULT_MCP_COLLECTION_LIMIT, MAX_MCP_COLLECTION_LIMIT);
     const queryOptions = {
-      ...(request.depth !== undefined ? { depth: request.depth } : {}),
+      depth: request.depth ?? DEFAULT_MCP_DEPENDENCY_DEPTH,
       // Probe one entry past the display limit so `truncated` is exact
       // rather than a `results.length === limit` heuristic (which cannot
       // tell "exactly limit reachable files" apart from "more exist"),

@@ -100,6 +100,8 @@ export type RenameUnsafeSite = {
     | "outside_root"
     | "limit_exceeded";
   provenance: SemanticProvenance;
+  /** For an `unresolved_reference` from partial reference coverage: the files that were not checked. */
+  uncheckedFiles?: string[];
 };
 
 export type RenameConflict = {
@@ -293,6 +295,7 @@ export async function previewRenameInSnapshot(
   }
   const semanticReferences: Reference[] = [];
   let referenceFailure: string | undefined;
+  const uncheckedFiles = new Set<string>();
   let referenceCounterparts: SymbolDef[] | undefined;
   const referenceOptions = {
     maxReferences: maxEdits + 1,
@@ -309,7 +312,11 @@ export async function previewRenameInSnapshot(
       const memberReferences = await findRenameReferences(snapshot.index, memberDef, referenceOptions);
       if (memberReferences.status === "ok") {
         semanticReferences.push(...memberReferences.references);
-        referenceFailure ??= incompleteReferenceCoverageReason(memberReferences.referenceCoverage);
+        const incompleteReason = incompleteReferenceCoverageReason(memberReferences.referenceCoverage);
+        referenceFailure ??= incompleteReason;
+        if (incompleteReason) {
+          for (const file of memberReferences.referenceCoverage.affectedFiles ?? []) uncheckedFiles.add(file);
+        }
       } else {
         referenceFailure ??= memberReferences.reason;
       }
@@ -381,6 +388,13 @@ export async function previewRenameInSnapshot(
       text: resolved.def.localName,
       reason: "unresolved_reference",
       provenance: { ...provenance, confidence: "low", reason: referenceFailure },
+      ...(uncheckedFiles.size
+        ? {
+            uncheckedFiles: Array.from(uncheckedFiles, (file) => normalizeAgentFilePath(snapshot.root, file)).sort(
+              compareStrings,
+            ),
+          }
+        : {}),
     });
   }
   if (implementationAmbiguityReason) {

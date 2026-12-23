@@ -262,10 +262,10 @@ function buildAffectedReport(
   };
 }
 
-function formatPrettyReport(report: AffectedTestsReport): string {
+function formatPrettyReport(report: AffectedTestsReport, depth: number): string {
   const lines = ["Affected tests"];
   if (!report.affectedTests.length) {
-    lines.push("- None detected.");
+    lines.push(`- None detected at depth ${depth}. Try a higher --depth, for example --depth ${depth + 1}.`);
     return lines.join("\n");
   }
   for (const entry of report.affectedTests) {
@@ -300,7 +300,9 @@ async function collectChangedFileInputs(context: AffectedCommandContext): Promis
   return { files: inputs, deletedFiles };
 }
 
-async function buildAffectedReportFromContext(context: AffectedCommandContext): Promise<AffectedTestsReport> {
+async function buildAffectedReportFromContext(
+  context: AffectedCommandContext,
+): Promise<{ report: AffectedTestsReport; depth: number }> {
   const inputs = await collectChangedFileInputs(context);
   if (!inputs.files.length) {
     throw new Error(getCliCommandUsage("affected"));
@@ -336,7 +338,7 @@ async function buildAffectedReportFromContext(context: AffectedCommandContext): 
     matchesTestFile,
     passesFilter,
   });
-  return buildAffectedReport(context.projectRootFs, normalizedChangedFiles, affected, omittedCounts);
+  return { report: buildAffectedReport(context.projectRootFs, normalizedChangedFiles, affected, omittedCounts), depth };
 }
 
 export async function handleAffectedCommand(context: AffectedCommandContext): Promise<void> {
@@ -344,7 +346,7 @@ export async function handleAffectedCommand(context: AffectedCommandContext): Pr
     if (context.hasFlag("--json") && context.hasFlag("--quiet")) {
       throw new Error("Use either --json or --quiet for affected output, not both.");
     }
-    const report = await buildAffectedReportFromContext(context);
+    const { report, depth } = await buildAffectedReportFromContext(context);
     if (context.hasFlag("--json")) {
       context.writeJSONLine(report);
       return;
@@ -355,7 +357,7 @@ export async function handleAffectedCommand(context: AffectedCommandContext): Pr
       }
       return;
     }
-    context.writeStdoutLine(formatPrettyReport(report));
+    context.writeStdoutLine(formatPrettyReport(report, depth));
   } catch (error) {
     exitWithError(context, error, 2);
   }

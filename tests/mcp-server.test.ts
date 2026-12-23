@@ -2279,6 +2279,35 @@ describe("codegraph MCP handlers", () => {
     expect(fileDeps.omitted).toBe(0);
   });
 
+  it("lists direct dependencies unless a depth is given, as the advertised schema default says", async () => {
+    const root = await fs.mkdtemp(path.join(os.tmpdir(), "cg-mcp-deps-default-depth-"));
+    await fs.writeFile(path.join(root, "a.ts"), 'import { b } from "./b";\nexport const a = b;\n');
+    await fs.writeFile(path.join(root, "b.ts"), 'import { c } from "./c";\nexport const b = c;\n');
+    await fs.writeFile(path.join(root, "c.ts"), 'import { d } from "./d";\nexport const c = d;\n');
+    await fs.writeFile(path.join(root, "d.ts"), "export const d = 1;\n");
+
+    for (const name of ["file_deps", "deps", "rdeps"]) {
+      const tool = MCP_TOOL_REGISTRY.find((entry) => entry.name === name);
+      const properties = readObject(readObject(tool?.inputSchema).properties);
+      expect(readObject(properties.depth).default, name).toBe(1);
+    }
+
+    const handlers = createCodegraphMcpHandlers({ root });
+    const defaultDeps = await handlers.file_deps({ file: "a.ts", direction: "deps" });
+    expect(defaultDeps.dependencies).toEqual([{ file: "b.ts", depth: 1 }]);
+    const defaultRdeps = await handlers.file_deps({ file: "d.ts", direction: "rdeps" });
+    expect(defaultRdeps.reverseDependencies).toEqual([{ file: "c.ts", depth: 1 }]);
+    expect((await handlers.deps({ file: "a.ts" })).dependencies).toEqual([{ file: "b.ts", depth: 1 }]);
+    expect((await handlers.rdeps({ file: "d.ts" })).reverseDependencies).toEqual([{ file: "c.ts", depth: 1 }]);
+
+    const deeper = await handlers.file_deps({ file: "a.ts", direction: "deps", depth: 3 });
+    expect(deeper.dependencies).toEqual([
+      { file: "b.ts", depth: 1 },
+      { file: "c.ts", depth: 2 },
+      { file: "d.ts", depth: 3 },
+    ]);
+  });
+
   it("reports exact truncation metadata for capped refs results", async () => {
     const root = await fs.mkdtemp(path.join(os.tmpdir(), "cg-mcp-refs-truncation-"));
     await fs.writeFile(path.join(root, "auth.ts"), "export function validateUser(id: number) { return id > 0; }\n");

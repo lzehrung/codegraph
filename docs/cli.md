@@ -156,26 +156,26 @@ Recommended next
 
 Tree
 - db
-- scripts
-- src
-- tests
-- README.md
   - db/schema.sql
+- scripts
   - scripts/seed.js
+- src
   - src/handler.ts
   - src/invoice.ts
   - src/order-service.ts
   - src/pricing.ts
   - src/repository.ts
   - src/types.ts
+- tests
   - tests/order-service.spec.ts
+- README.md
 
 Omitted: 0 tree entries, 5 focus targets.
 ```
 
 <!-- example:cli-orient:end -->
 
-`Summary` counts the files in scope, and `Tree` shows the layout within the budget. `Start here` ranks files by fan-in (files that import them) and fan-out (files they import), so central files come first. `Recommended next` lists commands to run after `orient`, and the last line counts what the budget cut.
+`Summary` counts the files in scope, and `Tree` shows the layout within the budget, with each file under its own folder. `Start here` ranks files by fan-in (files that import them) and fan-out (files they import), so central files come first. `Recommended next` lists commands to run after `orient`, and the last line counts what the budget cut.
 
 | Option                            | Purpose                                                                       | Default                                            |
 | --------------------------------- | ----------------------------------------------------------------------------- | -------------------------------------------------- |
@@ -292,11 +292,12 @@ $ codegraph symbols priceWithTax
 Analysis: native semantic
 Symbols: 1
 priceWithTax [function] src/pricing.ts:3:17
+  handle: symbol:src%2Fpricing.ts:priceWithTax:3:17
 ```
 
 <!-- example:cli-symbols:end -->
 
-The line shows the name, kind, and `file:line:column`. Pass that location, or `src/pricing.ts::priceWithTax`, to `goto`, `refs`, or `callers`. Pretty output has no handle; `--json` adds `symbols[].handle`, here `symbol:src%2Fpricing.ts:priceWithTax:3:17`.
+The line shows the name, kind, and `file:line:column`. The `handle:` line is the portable handle that other commands take, such as `callers` or `rename-preview`; `--json` has it as `symbols[].handle`. Pass the location, the handle, or `src/pricing.ts::priceWithTax` to `goto`, `refs`, or `callers`.
 
 | Option               | Purpose                                                                                                                                                                  | Default |
 | -------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------ | ------- |
@@ -505,7 +506,7 @@ Each line is a location: the two imports, the two calls, and the definition. No 
 | `--line <line>`                 | 1-based line number.                          | none    |
 | `--col <col>`, `--column <col>` | Column, as Codegraph prints it.               | none    |
 
-Coverage is `partial` when Codegraph could not check a candidate, so the answer may miss uses. Pretty output then ends with `note: reference coverage partial (<reasons>)`, and `--json` adds `referenceCoverage.affectedFiles`, the files that were skipped. Search those files yourself before you rename or delete. [Read a partial answer](./mcp.md#read-a-partial-answer) shows a case.
+Coverage is `partial` when Codegraph could not check a candidate, so the answer may miss uses. Pretty output then ends with `note: reference coverage partial (<reasons>); skipped <files>`, which names up to three skipped files and counts the rest. `--json` adds `referenceCoverage.affectedFiles`, the full list. Search those files yourself before you rename or delete. [Read a partial answer](./mcp.md#read-a-partial-answer) shows a case.
 
 - `partial` lists ordered `reasons`: `parser_degraded`, `parse_error`, `unresolved_import`, `strategy_unavailable`, `name_equivalence_unavailable`, `unindexed_trait`, `truncated`.
 - Import references include `via.importBinding`: `imported` (source name) or `local` (alias/default binding).
@@ -527,17 +528,17 @@ Usage: `codegraph callers|callees <symbol-target> [options]`
 $ codegraph callers src/pricing.ts::priceWithTax --depth 2
 Target: priceWithTax [function] src/pricing.ts:3:17
 Callers: 3
-1. renderInvoice [function] src/invoice.ts:4:17
+depth 1: renderInvoice [function] src/invoice.ts:4:17
    src/invoice.ts:6:19-6:31
-1. orderTotal [function] src/order-service.ts:22:3
+depth 1: orderTotal [function] src/order-service.ts:22:3
    src/order-service.ts:26:12-26:24
-2. handleCreateOrder [function] src/handler.ts:25:17
+depth 2: handleCreateOrder [function] src/handler.ts:25:17
    src/handler.ts:28:31-28:44
 ```
 
 <!-- example:cli-callers:end -->
 
-Each entry is a function, and the line below it is the call site. The leading number is the depth: `1` calls the target directly, `2` calls a caller.
+Each entry is a function, and the line below it is the call site. Each entry starts with its depth: `depth 1` calls the target directly, `depth 2` calls a caller.
 
 | Option                 | Purpose                                                                                     | Default |
 | ---------------------- | ------------------------------------------------------------------------------------------- | ------- |
@@ -626,7 +627,7 @@ Usage: `codegraph cycles [roots...] [--sort <priority|size|fanin>] [shared optio
 
 ```console
 $ codegraph cycles
-Found 1 dependency cycles (sorted by priority):
+Found 1 dependency cycle (sorted by priority):
 Cycle 1 (priority=10):
   src/order-service.ts -> src/handler.ts -> ...
 ...
@@ -638,7 +639,7 @@ Cycle 1 (priority=10):
 
 <!-- example:cli-cycles:end -->
 
-`order-service.ts` imports `HttpError` from `handler.ts`, and `handler.ts` imports `OrderService` back. `Hint` names one import to break first.
+`order-service.ts` imports `HttpError` from `handler.ts`, and `handler.ts` imports `OrderService` back. `Hint` names one import to break first, with project-relative paths.
 
 | Option                           | Purpose                         | Default    |
 | -------------------------------- | ------------------------------- | ---------- |
@@ -747,7 +748,7 @@ $ codegraph impact
 src/pricing.ts: priceWithTax (reason: direct reference, severity: 68.0%)
 src/order-service.ts: priceWithTax (reason: import alias, severity: 47.5%)
 src/invoice.ts: priceWithTax (reason: import alias, severity: 44.3%)
-src/handler.ts:  (reason: transitive dependency, severity: 21.0%)
+src/handler.ts (reason: transitive dependency, severity: 21.0%)
 
 Call compatibility:
 - priceWithTax: src/invoice.ts:6 passes 2 arguments; new signature requires 3.
@@ -756,7 +757,7 @@ Call compatibility:
 
 <!-- example:cli-impact:end -->
 
-Each row is a file that the change reaches, strongest first. `Call compatibility` shows that both callers still pass two arguments to the helper, which now takes three.
+Each row is a file that the change reaches, strongest first. A row for a file without changed symbols (here `src/handler.ts`) is reached only through its imports. `Call compatibility` shows that both callers still pass two arguments to the helper, which now takes three.
 
 ```bash
 codegraph impact --base main --head feature --ignore-glob "**/package-lock.json" --ignore-glob "**/dist/**"
@@ -791,7 +792,7 @@ cat diff.txt | codegraph impact --provider raw
 Key result notes:
 
 - JSON reports `schemaVersion` and `format: "full" | "compact"`, plus optional `exportSummary`, `reexportChains`, `topImpacts`, `surfaceArea`, `clusters`, `markdownLinks`, and `changedSymbols[].callCompatibility`.
-- `changedSymbols[].functionScoped: true` marks locals and parameters so callers can skip them. `changedFiles[]` keeps Git copy/rename `oldFile` and `similarityIndex`.
+- `changedSymbols[].functionScoped: true` marks locals and parameters so callers can skip them. Pretty output leaves them out of `Changed symbols` and the symbol lists, and says how many it left out. `changedFiles[]` keeps Git copy/rename `oldFile` and `similarityIndex`.
 - `impacted[]` carries `severity` (0-1, rank order) and independent `confidence` (0-1, discounted for medium/low resolution confidence without lowering rank).
 - `callCompatibility` reports likely argument-count mismatches (`likely_mismatch`) after signature changes; it is a review hint, not type checking. Overloads, spreads, and dynamic dispatch are skipped.
 - `diagnostics.memberResolutionCoverage` lists changed languages with receiver resolution (`receiverAwareLanguages`) and without (`limitedLanguages`). For `limitedLanguages`, receiver-only callers may be missing.
@@ -808,7 +809,7 @@ Usage: `codegraph affected [file...] [options]`
 ```console
 $ codegraph affected --base HEAD --head WORKTREE
 Affected tests
-- None detected.
+- None detected at depth 1. Try a higher --depth, for example --depth 2.
 $ codegraph affected --base HEAD --head WORKTREE --depth 2
 Affected tests
 - tests/order-service.spec.ts (reverse dependency from src/pricing.ts, depth 2)
@@ -816,7 +817,7 @@ Affected tests
 
 <!-- example:cli-affected:end -->
 
-No test imports `src/pricing.ts` directly, so depth `1` finds nothing. `None detected` does not mean that no test covers the change: `--depth 2` reaches the spec through `src/order-service.ts`.
+No test imports `src/pricing.ts` directly, so depth `1` finds nothing and the output suggests a higher `--depth`. `None detected` does not mean that no test covers the change: `--depth 2` reaches the spec through `src/order-service.ts`.
 
 | Option                         | Purpose                                           | Default |
 | ------------------------------ | ------------------------------------------------- | ------- |
@@ -951,13 +952,13 @@ $ codegraph rename-preview src/order-service.ts::createOrder placeOrder
 Safe: no
 ...
 Unsafe sites: 1
-  unresolved_reference src/order-service.ts:15:3 createOrder
+  unresolved_reference src/order-service.ts:15:3 createOrder (not checked: scripts/seed.js)
 ...
 ```
 
 <!-- example:cli-rename-preview:end -->
 
-`Safe: yes` means every edit comes from a proven reference. `createOrder` is `partial` in `refs` (see [Read a partial answer](./mcp.md#read-a-partial-answer)), so its preview is `Safe: no`. Check `Unsafe sites` by hand.
+`Safe: yes` means every edit comes from a proven reference. `createOrder` is `partial` in `refs` (see [Read a partial answer](./mcp.md#read-a-partial-answer)), so its preview is `Safe: no`. Check `Unsafe sites` by hand. `(not checked: ...)` names up to three files that reference coverage skipped; `--json` lists them all in `unsafeSites[].uncheckedFiles`.
 
 | Option                  | Purpose                                                                                 | Default   |
 | ----------------------- | --------------------------------------------------------------------------------------- | --------- |
@@ -1354,6 +1355,7 @@ LIMIT 20;
 ```
 
 - `changedFiles[].status` is `updated`, `deleted`, or `missing`; `isBinary: true` skips symbol claims.
+- `changedFiles[].symbols[].functionScoped: true` marks locals and parameters of a function. `summary.symbolsChanged` counts them; the pretty summary leaves them out of `Symbols changed` and the file list and says how many it left out.
 - `sqlContext.entries[]` reports SQL review hints (`changed_sql_file`, `changed_sql_literal`) without adding dependency edges.
 - `markdownLinks` matches `codegraph links --json` for `.md` files in scope.
 - `duplicate-sibling` review tasks highlight high-confidence duplicate overlaps as review prompts.

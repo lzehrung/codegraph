@@ -62,3 +62,17 @@ export function boundedNonNegativeIntegerOption(
   if (!Number.isInteger(value) || value < 0) throw new Error(`${name} must be a non-negative integer.`);
   return Math.min(value, max);
 }
+
+export const FORMAT_FILE_LIST_LIMIT = 3;
+
+/** Names up to `FORMAT_FILE_LIST_LIMIT` files, then the count of the rest: `a.ts, b.ts, c.ts and 2 more`. */
+export function formatFileList(files: readonly string[]): string {
+  const { items, omitted } = boundList(files, FORMAT_FILE_LIST_LIMIT);
+  const names = items.join(", ");
+  return omitted ? `${names} and ${omitted} more` : names;
+}
+
+/** The count of listed symbols, and how many function-local ones the list leaves out: `3 (2 function-local left out)`. */
+export function formatSymbolCount(listed: number, functionLocalLeftOut: number): string {
+  return functionLocalLeftOut ? `${listed} (${functionLocalLeftOut} function-local left out)` : String(listed);
+}
