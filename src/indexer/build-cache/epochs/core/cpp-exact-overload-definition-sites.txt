@@ -1,0 +1,1 @@
+C++ callable definition tokens keep their own declaration identity when parameter signatures coincide.

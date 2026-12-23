@@ -3145,9 +3145,9 @@ nativeDescribe("native semantic coverage", () => {
     const consumer = "consumer.cpp";
     const sources = {
       [header]: [
-        "#pragma once",
+        "#define API",
         "namespace toolkit {",
-        "class Widget { public: static int weight(); struct Inner {}; };",
+        "class API Widget { public: static int weight(); struct Inner {}; };",
         "struct Plain {};",
         "enum class Mode { Ready };",
         "using Number = int;",

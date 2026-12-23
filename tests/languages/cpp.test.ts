@@ -14,13 +14,14 @@ import { expectUnicodeSymbolRangeIdentity } from "./unicode-symbol-range.js";
 import { C_SUPPORT, CPP_SUPPORT, supportForFile, supportForFileWithSource } from "../../src/languages.js";
 import { defNodeId } from "../../src/graphs/symbol-graph.js";
 import { parseSyntaxTree, runQuery } from "@lzehrung/codegraph-native";
-import { closeDiskCacheDatabase } from "../../src/indexer/build-cache/module-cache.js";
+import { clearMemoryCache, closeDiskCacheDatabase } from "../../src/indexer/build-cache.js";
 import { cppSelectCallableBinding } from "../../src/indexer/cpp-callables.js";
 import { collectLocalsAndExportsFromSource } from "../../src/indexer/locals-and-exports.js";
 import { ProjectedSyntaxTree } from "../../src/native/projected-tree.js";
 import { getNativeQueryExecution, getNativeSyntaxTreeExecution } from "../../src/native/tree-sitter-native.js";
 import type { LanguageSupport } from "../../src/languages.js";
 import {
+  eachIndexMode,
   expectGoto,
   expectReferences,
   placeOf,
@@ -31,6 +32,7 @@ import { coldSnapshot, probeAnswers, snapshotOf, type Site } from "../helpers/wa
 import {
   buildProjectIndex,
   type BuildReport,
+  type ProjectIndex,
   buildProjectIndexIncremental,
   buildScopeIndexFromSource,
   buildSymbolGraph,
@@ -169,6 +171,255 @@ const definition: LanguageTestDefinition = {
 };
 
 runLanguageTests(definition);
+
+it("does not index a directive operand as the name of a recovered C++ class", async () => {
+  await withBatch3Fixture(
+    "cg-cpp-conditional-base-",
+    {
+      "types.hpp": [
+        "namespace detail {",
+        "struct Base { int value; };",
+        "template<typename T>",
+        "struct Stream",
+        "#ifndef NO_STREAM",
+        "    : Base",
+        "#else",
+        "    : T",
+        "#endif",
+        "{};",
+        "}",
+        "namespace unrelated { struct NO_STREAM { int value; }; }",
+      ].join("\n"),
+      "use.cpp": '#include "types.hpp"\ndetail::Stream<int> stream;\nunrelated::NO_STREAM decoy;\n',
+    },
+    async (fixture) => {
+      const index = await buildProjectIndex(fixture.root, { cache: "off" });
+      const header = fixture.files["types.hpp"]!;
+      const module = index.byFile.get(fileIdentityKey(header))!;
+      const operandDefinitions = module.locals.filter((def) => def.localName === "NO_STREAM");
+      expect(operandDefinitions.map((def) => def.range.start.line)).toEqual([12]);
+      const exports = module.exports.flatMap((entry) => (entry.type === "local" ? [entry.exportedAs] : []));
+      expect(exports).toContain("unrelated::NO_STREAM");
+      expect(exports).not.toContain("detail::NO_STREAM");
+      const scope = buildScopeIndexFromSource(header, fixture.sources["types.hpp"]!, CPP_SUPPORT);
+      expect(
+        scope.all.filter((binding) => binding.name === "NO_STREAM").map((binding) => binding.def?.start.line),
+      ).toEqual([12]);
+      await expectGoto(fixture, index, { file: "use.cpp", line: 2, token: "Stream" }, "not_found");
+      await expectGoto(
+        fixture,
+        index,
+        { file: "use.cpp", line: 3, token: "NO_STREAM" },
+        { file: "types.hpp", line: 12, token: "NO_STREAM" },
+      );
+    },
+  );
+});
+
+describe("C++ class macro limits", () => {
+  const forward = "#define API\nclass API W;\nW* make();\n";
+  const definition = "class API W { public: W() {} int a; };\n";
+  const caller = "int get() { return make()->a; }\n";
+
+  it.each<{
+    label: string;
+    sources: Record<string, string>;
+    forwardFile: string;
+    definitionFile: string;
+    definitionLine: number;
+  }>([
+    {
+      label: "in one file",
+      sources: { "limit.cpp": forward + definition + caller },
+      forwardFile: "limit.cpp",
+      definitionFile: "limit.cpp",
+      definitionLine: 4,
+    },
+    {
+      label: "when the forward declaration includes the definition",
+      sources: {
+        "forward.hpp": forward + '#include "type.hpp"\n',
+        "type.hpp": definition,
+        "use.cpp": '#include "forward.hpp"\n' + caller,
+      },
+      forwardFile: "forward.hpp",
+      definitionFile: "type.hpp",
+      definitionLine: 1,
+    },
+    {
+      label: "when the definition includes the forward declaration",
+      sources: {
+        "forward.hpp": forward,
+        "type.hpp": '#include "forward.hpp"\n' + definition,
+        "use.cpp": '#include "type.hpp"\n' + caller,
+      },
+      forwardFile: "forward.hpp",
+      definitionFile: "type.hpp",
+      definitionLine: 2,
+    },
+  ])("does not offer a safe independent rename $label", async (testCase) => {
+    const { sources, forwardFile, definitionFile, definitionLine } = testCase;
+    await withBatch3Fixture("cg-cpp-forward-class-api-", sources, async (fixture) => {
+      const snapshot = await coldSnapshot(fixture.root);
+      const forwardDecl = { file: forwardFile, line: 2, token: "W" };
+      const typeDecl = { file: definitionFile, line: definitionLine, token: "W" };
+      const typeUse = { file: forwardFile, line: 3, token: "W" };
+      await expectGoto(fixture, snapshot.index, typeUse, forwardDecl);
+      for (const site of [forwardDecl, typeDecl, typeUse]) {
+        const request = { file: fixture.files[site.file]!, ...placeOf(sources, site) };
+        const result = await goToDefinition(snapshot.index, request);
+        if (result.status !== "ok") throw new Error(`Expected a declaration at ${site.file}:${site.line}`);
+        const refs = await findReferences(snapshot.index, request);
+        if (refs.status !== "ok") throw new Error(`Expected references at ${site.file}:${site.line}`);
+        expect(refs.referenceCoverage.reasons).toContain("strategy_unavailable");
+        expect(refs.referenceCoverage.state).toBe("partial");
+        const rename = await previewRenameInSnapshot(snapshot, {
+          root: fixture.root,
+          handle: symbolId(result.definition),
+          newName: "Renamed",
+        });
+        expect(rename.safe).toBe(false);
+      }
+    });
+  });
+
+  it("keeps the empty macro class's declarator answer without editing the macro", async () => {
+    const file = "empty.cpp";
+    const source = "#define API\nclass API Tag {};\nTag* make();\n";
+    await withBatch3Fixture("cg-cpp-empty-class-api-", { [file]: source }, async (fixture) => {
+      const snapshot = await coldSnapshot(fixture.root);
+      const declaration = { file, line: 2, token: "Tag" };
+      const usage = { file, line: 3, token: "Tag" };
+      await expectGoto(fixture, snapshot.index, usage, declaration);
+      const result = await goToDefinition(snapshot.index, {
+        file: fixture.files[file]!,
+        ...placeOf(fixture.sources, usage),
+      });
+      if (result.status !== "ok") throw new Error("Expected the empty declaration's name");
+      // The empty braces are an initializer in this parse. A rename of Tag can still edit both of its tokens.
+      expect(result.definition.kind).toBe("variable");
+      const rename = await previewRenameInSnapshot(snapshot, {
+        root: fixture.root,
+        handle: symbolId(result.definition),
+        newName: "NewTag",
+      });
+      expect(rename.safe).toBe(true);
+      expect(rename.edits.map((edit) => [edit.range.start.line, edit.oldText, edit.newText])).toEqual([
+        [2, "Tag", "NewTag"],
+        [3, "Tag", "NewTag"],
+      ]);
+    });
+  });
+
+  it("keeps ordinary declarations and an unrelated same-named class independent", async () => {
+    const file = "plain.cpp";
+    await withBatch3Fixture(
+      "cg-cpp-forward-decoy-",
+      {
+        [file]: [
+          "struct stat { int value; };",
+          "struct stat stat;",
+          "auto address() { return &stat; }",
+          "struct foo { int value; };",
+          "struct foo bar;",
+          "auto read() { return &bar; }",
+          "class A { int value; };",
+          "class A b;",
+          "auto readB() { return &b; }",
+          "namespace protos {",
+          "struct A { int value; };",
+          "struct A f();",
+          "auto readF() { return &f; }",
+          "}",
+          "",
+        ].join("\n"),
+        "unrelated.hpp": "class bar { int value; };\nnamespace unrelated { int b; int f(); }\n",
+        "forward.hpp": forward,
+        "disconnected.hpp": "class W { int a; };\n",
+      },
+      async (fixture) => {
+        const snapshot = await coldSnapshot(fixture.root);
+        for (const [token, line] of [
+          ["stat", 2],
+          ["bar", 5],
+          ["b", 8],
+          ["f", 12],
+        ] as const) {
+          const declaration = { file, line, token, nth: token === "stat" ? 2 : 1 };
+          const use = { file, line: line + 1, token };
+          await expectGoto(fixture, snapshot.index, use, declaration);
+          await expectReferences(fixture, snapshot.index, declaration, [declaration, use], "complete");
+          const at = placeOf(fixture.sources, declaration);
+          const rename = await previewRenameInSnapshot(snapshot, {
+            root: fixture.root,
+            handle: `${file}:${at.line}:${at.column}`,
+            newName: "renamed",
+          });
+          expect(rename.safe).toBe(true);
+          expect(rename.edits.map((edit) => [edit.file, edit.range.start.line])).toEqual([
+            [file, line],
+            [file, line + 1],
+          ]);
+        }
+        for (const site of [
+          { file: "forward.hpp", line: 2, token: "W" },
+          { file: "disconnected.hpp", line: 1, token: "W" },
+        ]) {
+          const at = placeOf(fixture.sources, site);
+          const rename = await previewRenameInSnapshot(snapshot, {
+            root: fixture.root,
+            handle: `${site.file}:${at.line}:${at.column}`,
+            newName: "Renamed",
+          });
+          expect(rename.safe).toBe(true);
+          expect(rename.edits.map((edit) => edit.file)).toEqual(
+            site.file === "forward.hpp" ? ["forward.hpp", "forward.hpp"] : ["disconnected.hpp"],
+          );
+        }
+      },
+    );
+  });
+
+  it("rechecks forward declaration uncertainty after edits and a disk reopen", async () => {
+    const file = "type.cpp";
+    const original = "#define API\nclass API W { public: int a; };\nint get(W& w) { return w.a; }\n";
+    const withForward = original.replace("class API W", "class API W;\nclass API W");
+    const options = { cacheLocation: "project", threads: 1, logLevel: "silent" } as const;
+    await withBatch3Fixture("cg-cpp-forward-cache-", { [file]: original }, async ({ root, files }) => {
+      const probe = (line: number) => ({
+        uses: [{ file, line: line + 1, token: "W" }],
+        declarations: [{ file, line, token: "W" }],
+        rename: true,
+      });
+      try {
+        for (const cache of ["memory", "disk"] as const) {
+          await buildProjectIndexIncremental(root, { ...options, cache });
+          for (const [source, line, coverage] of [
+            [withForward, 3, "partial"],
+            [original, 2, "complete"],
+          ] as const) {
+            await fs.writeFile(files[file]!, source);
+            const cold = await probeAnswers(root, await coldSnapshot(root, options), probe(line));
+            expect(cold.references[0]).toMatchObject({ coverage });
+            expect(cold.renames[0]).toMatchObject({ safe: coverage === "complete" });
+            const warm = await buildProjectIndexIncremental(root, { ...options, cache });
+            expect(await probeAnswers(root, await snapshotOf(root, warm), probe(line))).toEqual(cold);
+            if (cache === "disk") {
+              closeDiskCacheDatabase(root, options);
+              clearMemoryCache();
+              const report: BuildReport = { timings: {} };
+              const reopened = await buildProjectIndexIncremental(root, { ...options, cache, report });
+              expect(report.files).toMatchObject({ cached: 1 });
+              expect(await probeAnswers(root, await snapshotOf(root, reopened), probe(line))).toEqual(cold);
+            }
+          }
+        }
+      } finally {
+        closeDiskCacheDatabase(root, options);
+      }
+    });
+  });
+});
 
 it("keeps a static forward declaration's callable identity on its definition and out of other files", async () => {
   const root = await fs.mkdtemp(path.join(os.tmpdir(), "cg-cpp-linkage-completion-"));
@@ -2479,6 +2730,445 @@ describe("C++ implicit this in qualified and bare member calls", () => {
   });
 });
 
+it("finds unscoped C++ enumerators in a reopened namespace without taking a scoped or unrelated name", async () => {
+  const sources = {
+    "api.hpp": [
+      "#define API",
+      "namespace sdk {",
+      "class API Text { public: int mode(); };",
+      "enum Whitespace { Collapse, Preserve };",
+      "enum class Scoped { Hidden };",
+      "}",
+      "namespace decoy { enum Whitespace { Collapse, Preserve, Hidden }; }",
+    ].join("\n"),
+    "api.cpp": [
+      '#include "api.hpp"',
+      "namespace sdk {",
+      "int Text::mode() { return Collapse; }",
+      "int hidden() { return Hidden; }",
+      "}",
+    ].join("\n"),
+    "using.cpp": '#include "api.hpp"\nusing namespace sdk;\nint mode() { return Collapse; }\n',
+  };
+  await withBatch3Fixture("cg-cpp-namespace-enumerator-", sources, async (fixture) => {
+    const { index } = await coldSnapshot(fixture.root);
+    const collapse = { file: "api.hpp", token: "Collapse", line: 4 };
+    const reopened = { file: "api.cpp", token: "Collapse", line: 3 };
+    const directed = { file: "using.cpp", token: "Collapse", line: 3 };
+    await expectGoto(fixture, index, reopened, collapse);
+    await expectGoto(fixture, index, directed, collapse);
+    await expectGoto(fixture, index, { file: "api.cpp", token: "Hidden" }, "not_found");
+    await expectReferences(fixture, index, collapse, [collapse, reopened, directed], "complete");
+  });
+});
+
+it("does not select an inherited C++ overload by receiver constness alone", async () => {
+  for (const decoration of ["", "API "]) {
+    const sources = {
+      "api.hpp": [
+        "#define API",
+        "namespace sdk {",
+        `class ${decoration}Base { public: int get() const; int get(); int unique(); };`,
+        `class ${decoration}Derived : public Base { public: int run(); };`,
+        "}",
+        "namespace decoy { int get(); int unique(); }",
+      ].join("\n"),
+      "api.cpp": '#include "api.hpp"\nnamespace sdk { int Derived::run() { return get() + unique(); } }\n',
+    };
+    await withBatch3Fixture("cg-cpp-inherited-const-overloads-", sources, async (fixture) => {
+      const { index } = await coldSnapshot(fixture.root);
+      await expectGoto(fixture, index, { file: "api.cpp", token: "get" }, "not_found");
+      await expectGoto(
+        fixture,
+        index,
+        { file: "api.cpp", token: "unique" },
+        { file: "api.hpp", token: "unique", line: 3 },
+      );
+    });
+  }
+});
+
+it("opens the exact C++ definition without guessing at an overloaded call", async () => {
+  const sources = {
+    "api.hpp": [
+      "namespace api {",
+      "#define API",
+      "class API Counter {",
+      "public:",
+      "  static int count;",
+      "  static void set(int value);",
+      "  static void set(double value);",
+      "};",
+      "}",
+      "",
+    ].join("\n"),
+    "api.cpp": [
+      '#include "api.hpp"',
+      "namespace api {",
+      "int Counter::count = 0;",
+      "void Counter::set(int value) { count = value; }",
+      "void Counter::set(double value) { count = 1; }",
+      "void run() { Counter::set(3); }",
+      "template<bool A> int choose() { return A; }",
+      "template<bool A, bool B> int choose() { return A && B; }",
+      "}",
+      "",
+    ].join("\n"),
+    "decoy.cpp": "namespace other { int count = 7; }\n",
+  };
+  await withBatch3Fixture("cg-cpp-qualified-declarations-", sources, async (fixture) => {
+    const snapshot = await coldSnapshot(fixture.root);
+    const { index } = snapshot;
+    const at = (line: number, token: string): Place => ({ file: "api.cpp", line, token });
+    for (const declaration of [at(4, "set"), at(5, "set"), at(7, "choose"), at(8, "choose")]) {
+      await expectGoto(fixture, index, declaration, declaration);
+    }
+    const member = { file: "api.hpp", line: 5, token: "count" };
+    await expectGoto(fixture, index, at(3, "count"), "not_found");
+    await expectReferences(fixture, index, member, [member], "partial");
+    const position = placeOf(sources, member);
+    const rename = await previewRenameInSnapshot(snapshot, {
+      root: fixture.root,
+      handle: `${member.file}:${position.line}:${position.column}`,
+      newName: "total",
+    });
+    expect(rename.safe).toBe(false);
+    const references = await findReferences(index, { file: fixture.files[member.file]!, ...placeOf(sources, member) });
+    expect(
+      references.status === "ok" && references.referenceCoverage.affectedFiles?.map((file) => path.basename(file)),
+    ).toContain("api.cpp");
+    await expectGoto(fixture, index, at(6, "set"), "not_found");
+  });
+});
+
+it("joins C++ static data and namespace variables with their out-of-line definitions", async () => {
+  const sources = {
+    "api.hpp": [
+      "struct Counter { static int total; };",
+      "template <typename T> struct Box { static T total; };",
+      "namespace ns { extern int total; }",
+      "struct Decoy { static int total; };",
+      "",
+    ].join("\n"),
+    "api.cpp": [
+      '#include "api.hpp"',
+      "int Counter::total = 0;",
+      "template <typename T> T Box<T>::total = 0;",
+      "int ns::total = 0;",
+      "int read() { return Counter::total; }",
+      "int readNamespace() { return ns::total; }",
+      "",
+    ].join("\n"),
+  };
+  await withBatch3Fixture("cg-cpp-static-data-pairs-", sources, async (fixture) => {
+    const at = (file: string, line: number): Place => ({ file, line, token: "total" });
+    const pairs: [Place, Place[]][] = [
+      [at("api.hpp", 1), [at("api.cpp", 2), at("api.cpp", 5)]],
+      [at("api.hpp", 2), [at("api.cpp", 3)]],
+      [at("api.hpp", 3), [at("api.cpp", 4), at("api.cpp", 6)]],
+    ];
+    await eachIndexMode(fixture, async (index) => {
+      for (const [declaration, uses] of pairs) {
+        for (const site of [declaration, ...uses]) {
+          await expectGoto(fixture, index, site, declaration);
+          await expectReferences(fixture, index, site, [declaration, ...uses], "complete");
+        }
+      }
+      await expectReferences(fixture, index, at("api.hpp", 4), [at("api.hpp", 4)], "complete");
+    });
+  });
+});
+
+it("prefers a nearer C++ declaration over an enumerator of the reopened namespace", async () => {
+  const sources = {
+    "api.hpp": "namespace sdk { enum Mode { Ready, Shared }; enum class Strict { Closed }; }\n",
+    "other.hpp": "namespace sdk { enum Other { Shared }; }\n",
+    "api.cpp": [
+      '#include "api.hpp"',
+      '#include "other.hpp"',
+      "namespace sdk {",
+      "int open() { return Ready; }",
+      "int hidden(int Ready) { return Ready; }",
+      "int twice() { return Shared; }",
+      "int scoped() { return Closed; }",
+      "}",
+      "",
+    ].join("\n"),
+  };
+  await withBatch3Fixture("cg-cpp-enclosing-enumerators-", sources, async (fixture) => {
+    const { index } = await coldSnapshot(fixture.root);
+    const at = (line: number, token: string, nth = 1): Place => ({ file: "api.cpp", line, token, nth });
+    await expectGoto(fixture, index, at(4, "Ready"), { file: "api.hpp", token: "Ready" });
+    await expectGoto(fixture, index, at(5, "Ready", 2), at(5, "Ready"));
+    await expectGoto(fixture, index, at(6, "Shared"), "not_found");
+    await expectGoto(fixture, index, at(7, "Closed"), "not_found");
+  });
+});
+
+it("updates C++ static data coverage when the qualified definition changes files", async () => {
+  const sources = {
+    "api.hpp": "#define API\nnamespace api { class API Counter { public: static int count; }; }\n",
+    "api.cpp": '#include "api.hpp"\nnamespace api { int Counter::count = 0; }\n',
+  };
+  for (const cache of ["memory", "disk"] as const) {
+    await withBatch3Fixture(`cg-cpp-static-data-${cache}-`, sources, async (fixture) => {
+      const options = { cache, threads: 1, logLevel: "silent" } as const;
+      const definition = fixture.files["api.cpp"]!;
+      const moved = path.join(fixture.root, "moved.cpp");
+      const request = {
+        file: fixture.files["api.hpp"]!,
+        ...placeOf(sources, { file: "api.hpp", token: "count" }),
+      };
+      const coverage = async (index: ProjectIndex) => {
+        const result = await findReferences(index, request);
+        if (result.status !== "ok") throw new Error("Expected references for Counter::count");
+        const { state, affectedFiles } = result.referenceCoverage;
+        return { state, affected: affectedFiles?.map((file) => path.basename(file)) ?? [] };
+      };
+      const expectCoverage = async (affected: string[]) => {
+        const actual = await coverage(await buildProjectIndexIncremental(fixture.root, options));
+        expect(actual).toEqual({ state: affected.length ? "partial" : "complete", affected });
+        expect(actual).toEqual(await coverage(await buildProjectIndex(fixture.root, { ...options, cache: "off" })));
+        if (cache === "disk") {
+          closeDiskCacheDatabase(fixture.root, options);
+          expect(actual).toEqual(await coverage(await buildProjectIndex(fixture.root, options)));
+        }
+      };
+      try {
+        await expectCoverage(["api.cpp"]);
+        await fs.writeFile(definition, '#include "api.hpp"\nint unrelated = 0;\n');
+        await expectCoverage([]);
+        await fs.unlink(definition);
+        await expectCoverage([]);
+        await fs.writeFile(moved, sources["api.cpp"]);
+        await expectCoverage(["moved.cpp"]);
+        await fs.rename(moved, definition);
+        await expectCoverage(["api.cpp"]);
+      } finally {
+        if (cache === "disk") closeDiskCacheDatabase(fixture.root, options);
+        clearMemoryCache();
+      }
+    });
+  }
+});
+
+it("uses the same C++ namespace from goto, references and rename at a reopening", async () => {
+  const sources = {
+    "api.h": "namespace sdk { namespace model { int run(); } }\n",
+    "api.cpp": '#include "api.h"\nnamespace sdk::model { int run() { return 0; } }\n',
+    "decoy.cpp": "namespace other::model { int run() { return -1; } }\n",
+  };
+  await withBatch3Fixture("cg-cpp-namespace-reopening-", sources, async (fixture) => {
+    const snapshot = await coldSnapshot(fixture.root);
+    for (const token of ["sdk", "model"]) {
+      const declaration = { file: "api.h", line: 1, token };
+      const reopening = { file: "api.cpp", line: 2, token };
+      for (const site of [declaration, reopening]) {
+        await expectGoto(fixture, snapshot.index, site, declaration);
+        await expectReferences(fixture, snapshot.index, site, [declaration, reopening], "partial");
+        const at = placeOf(sources, site);
+        const rename = await previewRenameInSnapshot(snapshot, {
+          root: fixture.root,
+          handle: `${site.file}:${at.line}:${at.column}`,
+          newName: "renamed",
+        });
+        expect(rename.safe).toBe(false);
+        expect(rename.target.location.file).toBe("api.h");
+        expect(rename.edits.map((edit) => edit.file).sort()).toEqual(["api.cpp", "api.h"]);
+      }
+    }
+    await eachIndexMode(fixture, async (index) => {
+      for (const token of ["sdk", "model"]) {
+        const declaration = { file: "api.h", line: 1, token };
+        const reopening = { file: "api.cpp", line: 2, token };
+        await expectGoto(fixture, index, reopening, declaration);
+        await expectReferences(fixture, index, reopening, [declaration, reopening], "partial");
+      }
+    });
+  });
+});
+
+it("keeps C++ class, alias, enum and namespace renames unsafe when uses are unproven", async () => {
+  const sources = {
+    "types.hpp": [
+      "#define API",
+      "namespace sdk {",
+      "class API Widget { public: explicit Widget(int); ~Widget(); };",
+      "using Count = int;",
+      "enum class Mode { Ready };",
+      "namespace nested { inline int value = 1; }",
+      "}",
+      "namespace decoy { using Count = long; }",
+      "",
+    ].join("\n"),
+    "use.cpp": [
+      '#include "types.hpp"',
+      "#define FROM_SDK(Name) sdk::Name",
+      "sdk::Widget* widget = nullptr;",
+      "auto temporary = sdk::Widget(1);",
+      "auto allocated = new sdk::Widget(1);",
+      "sdk::Count count = 1;",
+      "FROM_SDK(Count) opaqueCount = 1;",
+      "sdk::Mode mode = sdk::Mode::Ready;",
+      "auto opaqueMode = FROM_SDK(Mode)::Ready;",
+      "int value = sdk::nested::value;",
+      "int opaqueValue = FROM_SDK(nested)::value;",
+      "decoy::Count unrelated = 0;",
+      "",
+    ].join("\n"),
+  };
+  await withBatch3Fixture("cg-cpp-type-rename-proof-", sources, async (fixture) => {
+    const snapshot = await coldSnapshot(fixture.root);
+    const use = (token: string, line: number, nth = 1): Place => ({ file: "use.cpp", line, token, nth });
+    const entries: { target: Place; unproven: Place[]; found: Place[] }[] = [
+      {
+        target: { file: "types.hpp", line: 3, token: "Widget" },
+        unproven: [use("Widget", 4), use("Widget", 5)],
+        found: [use("Widget", 3)],
+      },
+      {
+        target: { file: "types.hpp", line: 4, token: "Count" },
+        unproven: [use("Count", 7)],
+        found: [use("Count", 6)],
+      },
+      {
+        target: { file: "types.hpp", line: 5, token: "Mode" },
+        unproven: [use("Mode", 9)],
+        found: [use("Mode", 8), use("Mode", 8, 2)],
+      },
+      {
+        target: { file: "types.hpp", line: 6, token: "nested" },
+        unproven: [use("nested", 11)],
+        found: [use("nested", 10)],
+      },
+    ];
+    for (const { target, unproven, found } of entries) {
+      for (const site of unproven) await expectGoto(fixture, snapshot.index, site, "not_found");
+      await expectReferences(fixture, snapshot.index, target, [target, ...found], "partial");
+      const request = { file: fixture.files[target.file]!, ...placeOf(sources, target) };
+      const hit = await goToDefinition(snapshot.index, request);
+      if (hit.status !== "ok") throw new Error(`Missing ${target.token}`);
+      const rename = await previewRenameInSnapshot(snapshot, {
+        root: fixture.root,
+        handle: symbolId(hit.definition),
+        newName: `New${target.token}`,
+      });
+      expect(rename.safe).toBe(false);
+      expect(rename.edits.map(({ file, range }) => `${file}:${range.start.line}:${range.start.column}`).sort()).toEqual(
+        [target, ...found].map((site) => `${site.file}:${site.line}:${placeOf(sources, site).column}`).sort(),
+      );
+    }
+    const decoy = { file: "types.hpp", line: 8, token: "Count" };
+    // The macro's argument has no proven owner, but the explicit decoy spelling is separate.
+    await expectReferences(fixture, snapshot.index, decoy, [decoy, use("Count", 12)], "partial");
+  });
+});
+
+it("keeps C++ function rename unsafe when a block using-directive use is unproven", async () => {
+  const sources = {
+    "api.hpp": "namespace toolkit { inline int measure() { return 1; } }\n",
+    "use.cpp": [
+      '#include "api.hpp"',
+      "namespace toolkit { inline int answer = 42; }",
+      "int exact() { return toolkit::measure(); }",
+      "int broughtIntoScope() { using namespace toolkit; return measure(); }",
+      "",
+    ].join("\n"),
+  };
+  await withBatch3Fixture("cg-cpp-rename-using-", sources, async (fixture) => {
+    const snapshot = await coldSnapshot(fixture.root);
+    const use = (line: number, token: string): Place => ({ file: "use.cpp", line, token });
+    const target = { file: "api.hpp", line: 1, token: "measure" };
+    await expectGoto(fixture, snapshot.index, use(3, "measure"), target);
+    await expectGoto(fixture, snapshot.index, use(4, "measure"), "not_found");
+    await expectReferences(fixture, snapshot.index, target, [target, use(3, "measure")], "partial");
+    const request = { file: fixture.files["api.hpp"]!, ...placeOf(sources, target) };
+    const refs = await findReferences(snapshot.index, request);
+    if (refs.status !== "ok") throw new Error("Missing measure references");
+    expect(refs.referenceCoverage.affectedFiles).toEqual([fixture.files["use.cpp"]]);
+    const rename = await previewRenameInSnapshot(snapshot, {
+      root: fixture.root,
+      handle: symbolId(refs.definition),
+      newName: "RenamedMeasure",
+    });
+    expect(rename.safe).toBe(false);
+    expect(rename.edits.map(({ file, range }) => [file, range.start.line])).toEqual([
+      ["api.hpp", 1],
+      ["use.cpp", 3],
+    ]);
+  });
+});
+
+it("keeps C++ type names equal when a macro, header, or enclosing namespace changes", async () => {
+  const forward = "namespace lib { class Widget; }\n";
+  const definition = (decorate: boolean) =>
+    `#include "forward.hpp"\n#define API\nnamespace lib { class ${decorate ? "API " : ""}Widget { public: int value; }; }\n`;
+  const noType = "namespace client {}\n";
+  const hidingType = "namespace client { struct Widget { int other; }; }\n";
+  const sources = {
+    "forward.hpp": forward,
+    "main.hpp": definition(false),
+    "moved.hpp": "",
+    "shadow.hpp": noType,
+    "use.cpp": [
+      '#include "main.hpp"',
+      '#include "moved.hpp"',
+      '#include "shadow.hpp"',
+      "lib::Widget* direct;",
+      "namespace client { using namespace lib; Widget* local; }",
+      "",
+    ].join("\n"),
+  };
+  await withBatch3Fixture("cg-cpp-type-name-cache-", sources, async ({ root, files }) => {
+    const settings = { cacheLocation: "project", threads: 1, logLevel: "silent" } as const;
+    const edits = [
+      { main: definition(false), moved: "", shadow: noType, file: "main.hpp" },
+      { main: definition(true), moved: "", shadow: noType, file: "main.hpp" },
+      { main: "", moved: definition(true), shadow: noType, file: "moved.hpp" },
+      { main: "", moved: definition(true), shadow: hidingType, file: "moved.hpp" },
+      { main: definition(false), moved: "", shadow: noType, file: "main.hpp" },
+    ];
+    const uses = [4, 5].map((line): Site => ({ file: "use.cpp", line, token: "Widget" }));
+    try {
+      for (const cache of ["memory", "disk"] as const) {
+        let previous: (typeof edits)[number] | undefined;
+        for (const step of edits) {
+          for (const [key, file] of [
+            ["main", "main.hpp"],
+            ["moved", "moved.hpp"],
+            ["shadow", "shadow.hpp"],
+          ] as const) {
+            if (step[key] === previous?.[key]) continue;
+            await fs.writeFile(files[file]!, step[key]);
+          }
+          previous = step;
+          const declaration = { file: step.file, line: 3, token: "Widget" };
+          const declarations = [declaration];
+          if (step.shadow === hidingType) declarations.push({ file: "shadow.hpp", line: 1, token: "Widget" });
+          const probes = { uses, declarations, rename: true, detail: true };
+          const cold = await probeAnswers(root, await coldSnapshot(root, settings), probes);
+          const text = { "main.hpp": step.main, "moved.hpp": step.moved, "shadow.hpp": step.shadow };
+          expect(cold.gotos).toEqual(
+            [declaration, declarations.at(-1)!].map(
+              (site) => `${site.file}:${site.line}:${placeOf(text, site).column}`,
+            ),
+          );
+          const warm = await buildProjectIndexIncremental(root, { ...settings, cache });
+          expect(await probeAnswers(root, await snapshotOf(root, warm), probes)).toEqual(cold);
+          if (cache === "disk") {
+            closeDiskCacheDatabase(root, settings);
+            clearMemoryCache();
+            const reopened = await buildProjectIndexIncremental(root, { ...settings, cache });
+            expect(await probeAnswers(root, await snapshotOf(root, reopened), probes)).toEqual(cold);
+          }
+        }
+      }
+    } finally {
+      closeDiskCacheDatabase(root, settings);
+    }
+  });
+});
+
 describe("C++ namespace aliases", () => {
   it("prefers the visible namespace or type prefix over an unrelated global namespace", async () => {
     const root = await fs.mkdtemp(path.join(os.tmpdir(), "cg-cpp-namespace-prefix-"));
@@ -2715,6 +3405,143 @@ describe("C++ namespace receiver ownership", () => {
       ).toEqual([17]);
       await expectReferences(fixture, snapshot.index, target, [target, ...uses], "partial");
       await expectReferences(fixture, snapshot.index, decoy, [decoy], "partial");
+    });
+  });
+
+  it("does not nominate a fallback-branch type outside its branch through a block using-directive", async () => {
+    const file = "locale.cpp";
+    const lines = [
+      "#include <locale>",
+      "#if ENABLE_PRIMARY",
+      "namespace detail { using std::locale; }",
+      "#else",
+      "namespace detail { struct locale { int fallback; }; }",
+      "void fallback() { using namespace detail; locale* value = nullptr; }",
+      "#endif",
+      "void read() {",
+      "  using namespace detail;",
+      "#if ENABLE_PRIMARY",
+      "  (void)static_cast<const locale*>(nullptr);",
+      "#endif",
+      "}",
+      "",
+    ];
+    await withBatch3Fixture("cg-cpp-conditional-type-", { [file]: lines.join("\n") }, async (fixture) => {
+      const { index } = await coldSnapshot(fixture.root);
+      const at = (line: number): Place => ({ file, line, token: "locale" });
+      await expectGoto(fixture, index, at(6), at(5));
+      await expectGoto(fixture, index, at(11), "not_found");
+    });
+  });
+
+  it("does not use a recovered object declarator as a type argument", async () => {
+    const files = {
+      "box.hpp": "template<class T> struct Box {};\n",
+      "use.cpp": [
+        '#include "box.hpp"',
+        "#define OPEN namespace lib {",
+        "#define CLOSE }",
+        "OPEN",
+        "class Item;",
+        "Box<Item> slot;",
+        "struct Known {};",
+        "Box<Known> other;",
+        "CLOSE",
+        "",
+      ].join("\n"),
+    };
+    await withBatch3Fixture("cg-cpp-recovered-type-", files, async (fixture) => {
+      const { index } = await coldSnapshot(fixture.root);
+      const at = (line: number, token: string): Place => ({ file: "use.cpp", line, token });
+      await expectGoto(fixture, index, at(6, "Item"), "not_found");
+      await expectGoto(fixture, index, at(8, "Known"), at(7, "Known"));
+    });
+  });
+
+  it("does not use an incomplete qualified callable as a type argument", async () => {
+    const files = {
+      "api.hpp": [
+        "#include <memory>",
+        "#define OPEN namespace lib {",
+        "#define CLOSE }",
+        "#define INLINE",
+        "#define NOEXCEPT noexcept",
+        "namespace lib {",
+        "struct Item { Item(const Item&); Item(Item&&) noexcept; std::shared_ptr<Item> clone(); int value; };",
+        "}",
+      ].join("\n"),
+      "use.cpp": [
+        '#include "api.hpp"',
+        "template<class T> struct Box {};",
+        "OPEN",
+        "INLINE Item::Item(const Item& other) : value(other.value) {}",
+        "INLINE Item::Item(Item&& other) NOEXCEPT : value(other.value) {}",
+        "INLINE std::shared_ptr<Item> Item::clone() { return {}; }",
+        "Box<Item> box;",
+        "struct Known {};",
+        "Box<Known> other;",
+        "CLOSE",
+      ].join("\n"),
+    };
+    await withBatch3Fixture("cg-cpp-recovered-constructor-", files, async (fixture) => {
+      const { index } = await coldSnapshot(fixture.root);
+      const at = (line: number, token: string): Place => ({ file: "use.cpp", line, token });
+      await expectGoto(fixture, index, at(6, "Item"), "not_found");
+      await expectGoto(fixture, index, at(7, "Item"), "not_found");
+      await expectGoto(fixture, index, at(9, "Known"), at(8, "Known"));
+    });
+  });
+
+  it("does not turn a recovered template class body into function declarations", async () => {
+    const file = "view.hpp";
+    const lines = [
+      "#include <type_traits>",
+      "#define EXPOSE",
+      "#define INLINE",
+      "#define ATTRIBUTE",
+      "namespace detail { inline bool ready() { return false; } }",
+      "EXPOSE",
+      "/**",
+      " * A view of a fixed buffer.",
+      " * The default view has no data.",
+      " * The other constructors take a buffer pointer.",
+      " * The view does not own the buffer.",
+      " */",
+      "template <typename Item> class View {",
+      " private:",
+      "  const Item* data_;",
+      "  unsigned size_;",
+      "",
+      " public:",
+      "  using value_type = Item;",
+      "  using iterator = const Item*;",
+      "",
+      "  constexpr View() noexcept : data_(nullptr), size_(0) {}",
+      "  constexpr View(const Item* value, unsigned count) noexcept",
+      "      : data_(value), size_(count) {}",
+      "",
+      "#if USE_INLINE",
+      "  ATTRIBUTE",
+      "#endif",
+      "  INLINE View(const Item* value) : data_(value) {",
+      "#if CHECK",
+      "    if (std::is_same<Item, char>::value && !detail::ready()) {",
+      "      size_ = 3;",
+      "      return;",
+      "    }",
+      "#endif",
+      "    unsigned n = 0;",
+      "    while (value[n]) ++n;",
+      "    size_ = n;",
+      "  }",
+      "};",
+      "inline bool untouched() { return detail::ready(); }",
+    ];
+    await withBatch3Fixture("cg-cpp-recovered-template-", { [file]: lines.join("\n") }, async (fixture) => {
+      const { index } = await coldSnapshot(fixture.root);
+      await expectGoto(fixture, index, { file, line: 15, token: "Item" }, "not_found");
+      await expectGoto(fixture, index, { file, line: 22, token: "data_" }, "not_found");
+      await expectGoto(fixture, index, { file, line: 41, token: "ready" }, { file, line: 5, token: "ready" });
     });
   });
 
@@ -3041,6 +3868,36 @@ it("indexes C++ data members written behind pointer, reference, and array declar
       .filter((local) => local.kind === "variable")
       .map((local) => `${local.localName}:${local.isMember ? "member" : "local"}`);
     expect(members.sort()).toEqual(["a_:member", "b_:member", "doc_:member", "items_:member", "ref_:member"]);
+  });
+});
+
+it("keeps the written C++ pointee for field reads after assigning a derived pointer", async () => {
+  const sources = {
+    "types.hpp": [
+      "namespace lib {",
+      "struct Base { int amount; };",
+      "struct Derived : Base { int amount; };",
+      "}",
+    ].join("\n"),
+    "use.cpp": [
+      '#include "types.hpp"',
+      "int read(lib::Derived* other) {",
+      "  lib::Base* receiver = nullptr;",
+      "  receiver = other;",
+      "  return receiver->amount + other->amount;",
+      "}",
+    ].join("\n"),
+  };
+  await withBatch3Fixture("cg-cpp-assigned-pointer-", sources, async (fixture) => {
+    const { index } = await coldSnapshot(fixture.root);
+    const base = { file: "types.hpp", line: 2, token: "amount" };
+    const derived = { ...base, line: 3 };
+    const read = { file: "use.cpp", line: 5, token: "amount" };
+    const other = { ...read, nth: 2 };
+    await expectGoto(fixture, index, read, base);
+    await expectGoto(fixture, index, other, derived);
+    await expectReferences(fixture, index, base, [base, read], "complete");
+    await expectReferences(fixture, index, derived, [derived, other], "complete");
   });
 });
 
@@ -3415,7 +4272,7 @@ it("keeps C++ nested owners, static definitions and friend parameters separate f
   const sources = {
     "node.hpp": [
       "struct Doc { void Grow(int); };",
-      "struct Other { void Grow(int); };",
+      "struct Other { void Grow(int); static Doc* shared; };",
       "struct Node {",
       "  Doc* field;",
       "  struct Inner { Other* field; void Use(); };",
@@ -3432,6 +4289,7 @@ it("keeps C++ nested owners, static definitions and friend parameters separate f
       "Doc* Node::shared = nullptr;",
       "void Node::Shared() { shared->Grow(3); }",
     ].join("\n"),
+    "decoy.cpp": '#include "node.hpp"\nDoc* Other::shared = nullptr;\n',
   };
   await withBatch3Fixture("cg-cpp-nested-static-friend-", sources, async (fixture) => {
     const snapshot = await coldSnapshot(fixture.root);
@@ -3552,7 +4410,7 @@ it("keeps warm and cold C++ field answers equal after base and local edits", asy
   });
 });
 
-it("keeps C++ type re-exports partial when uses in an included namespace cannot be bound", async () => {
+it("keeps C++ type re-exports partial when references through an indirect include are unproven", async () => {
   await withBatch3Fixture(
     "cg-cpp-type-reexports-",
     {
@@ -3604,25 +4462,35 @@ it("keeps C++ type re-exports partial when uses in an included namespace cannot 
       const reopened = at("consumer.cpp", 5);
       await expectGoto(fixture, index, declaration, target);
       await expectGoto(fixture, index, qualified, target);
-      await expectGoto(fixture, index, reopened, "not_found");
-      await expectGoto(fixture, index, at("qualifier-reopened.cpp", 2), "not_found");
-      await expectGoto(fixture, index, at("qualifier-alias.cpp", 2), "not_found");
-      await expectGoto(fixture, index, at("direct.cpp", 2), "not_found");
+      await expectGoto(fixture, index, reopened, target);
+      await expectGoto(fixture, index, at("qualifier-reopened.cpp", 2), target);
+      await expectGoto(fixture, index, at("qualifier-alias.cpp", 2), target);
+      await expectGoto(fixture, index, at("direct.cpp", 2), target);
       const opaqueAlias = at("opaque.cpp", 2);
-      await expectGoto(fixture, index, opaqueAlias, "not_found");
-      const ownedSites = [target, at("types.hpp", 3), at("types.hpp", 4)];
-      await expectReferences(fixture, index, target, [...ownedSites, declaration, qualified], "partial");
+      await expectGoto(fixture, index, opaqueAlias, target);
+      await expectGoto(fixture, index, at("opaque.cpp", 3), target);
+      await expectReferences(
+        fixture,
+        index,
+        target,
+        [
+          target,
+          at("types.hpp", 3),
+          at("types.hpp", 4),
+          declaration,
+          qualified,
+          reopened,
+          at("direct.cpp", 2),
+          at("qualifier-alias.cpp", 2),
+          at("qualifier-reopened.cpp", 2),
+        ],
+        "partial",
+      );
       await expectReferences(fixture, index, decoy, [decoy, at("consumer.cpp", 4)], "complete");
       const targetRequest = { file: fixture.files[target.file]!, ...placeOf(fixture.sources, target) };
       const references = await findReferences(index, targetRequest);
       if (references.status !== "ok") throw new Error("Expected references to the toolkit type");
-      expect(references.referenceCoverage.affectedFiles?.map((file) => path.basename(file)).sort()).toEqual([
-        "consumer.cpp",
-        "direct.cpp",
-        "opaque.cpp",
-        "qualifier-alias.cpp",
-        "qualifier-reopened.cpp",
-      ]);
+      expect(references.referenceCoverage.affectedFiles?.map((file) => path.basename(file))).toEqual(["opaque.cpp"]);
       const hit = await goToDefinition(index, targetRequest);
       if (hit.status !== "ok") throw new Error("Expected the toolkit type declaration");
       const rename = await previewRenameInSnapshot(snapshot, {
@@ -3634,6 +4502,10 @@ it("keeps C++ type re-exports partial when uses in an included namespace cannot 
       expect(rename.edits.map((edit) => `${edit.file}:${edit.range.start.line}`)).toEqual([
         "aliases.hpp:2",
         "consumer.cpp:3",
+        "consumer.cpp:5",
+        "direct.cpp:2",
+        "qualifier-alias.cpp:2",
+        "qualifier-reopened.cpp:2",
         "types.hpp:2",
         "types.hpp:3",
         "types.hpp:4",
@@ -3651,6 +4523,7 @@ it("keeps unproven C++ type re-exports and qualifiers unsafe and renames proven 
     target: Place;
     uses?: Place[];
     coverage?: "partial";
+    unsafeReexports?: string[];
   }[] = [
     {
       name: "template",
@@ -3671,6 +4544,7 @@ it("keeps unproven C++ type re-exports and qualifiers unsafe and renames proven 
         ),
       },
       target: at("types.hpp", 1, "Box"),
+      uses: [at("types.hpp", 3, "Box"), at("types.hpp", 4, "Box"), at("types.hpp", 5, "Box"), at("use.cpp", 4, "Box")],
     },
     {
       name: "chain",
@@ -3681,6 +4555,8 @@ it("keeps unproven C++ type re-exports and qualifiers unsafe and renames proven 
         "use.cpp": lines('#include "next.hpp"', "next::Widget direct;", "aliases::Widget other;"),
       },
       target: at("types.hpp", 1),
+      uses: [at("first.hpp", 2), at("next.hpp", 2), at("use.cpp", 2), at("use.cpp", 3)],
+      unsafeReexports: ["first.hpp", "next.hpp"],
     },
     {
       name: "forward",
@@ -3690,6 +4566,8 @@ it("keeps unproven C++ type re-exports and qualifiers unsafe and renames proven 
         "use.cpp": lines('#include "types.hpp"', "aliases::Widget viaForward;", "toolkit::Widget ordinary;"),
       },
       target: at("types.hpp", 2),
+      uses: [at("use.cpp", 3)],
+      coverage: "partial",
     },
     {
       name: "macro",
@@ -3861,7 +4739,7 @@ it("keeps unproven C++ type re-exports and qualifiers unsafe and renames proven 
       uses: [at("use.cpp", 3), at("use.cpp", 4)],
     },
   ];
-  for (const { name, sources, target, uses, coverage = uses ? "complete" : "partial" } of rows) {
+  for (const { name, sources, target, uses, coverage = uses ? "complete" : "partial", unsafeReexports } of rows) {
     await withBatch3Fixture(`cg-cpp-rename-${name}-`, sources, async (fixture) => {
       const snapshot = await coldSnapshot(fixture.root);
       const request = { file: fixture.files[target.file]!, ...placeOf(sources, target) };
@@ -3875,7 +4753,13 @@ it("keeps unproven C++ type re-exports and qualifiers unsafe and renames proven 
         handle: symbolId(hit.definition),
         newName: `Renamed${target.token}`,
       });
-      expect(rename.safe, name).toBe(coverage === "complete");
+      expect(rename.safe, name).toBe(coverage === "complete" && !unsafeReexports);
+      if (unsafeReexports) {
+        // References prove every spelling in the chain; the independent export edit scan is still conservative.
+        expect(rename.unsafeSites.map((site) => [site.location.file, site.reason])).toEqual(
+          unsafeReexports.map((file) => [file, "unsupported_syntax"]),
+        );
+      }
       if (!uses) return;
       const exact = [target, ...uses]
         .map((site) => {

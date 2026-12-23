@@ -1,5 +1,6 @@
 /** C and C++ additions to the shared name lookup order. */
 import { cTagRole } from "../../languages/definitions/c.js";
+import { cppQualifiedTextSegments } from "../../graphs/symbol-graph-detailed/receiver-calls.js";
 import { cppMemberInitializerName, cppUsingQualifiedName } from "../../languages/definitions/cpp.js";
 import {
   AMBIGUOUS_CPP_OVERLOAD_REASON,
@@ -9,6 +10,7 @@ import {
   UNRESOLVED_QUALIFIED_TYPE_REASON,
 } from "../ambiguous-resolution.js";
 import {
+  cppClassDeclaresSpecialMember,
   cppIsNamespaceDeclarationName,
   cppLocalQualifiedMemberContainer,
   cppNameMayNameImplicitMember,
@@ -17,14 +19,19 @@ import {
   cppUsingDeclarationTarget,
   resolveCppCallableBindings,
   resolveCppCollidingBinding,
+  resolveCppEnclosingEnumerator,
+  resolveCppTypeName,
+  resolveCppVisibleExportedType,
   resolveCppUsingDirectiveName,
   resolveVisibleCppCallableName,
   resolveCppVisibleStaticCallableName,
 } from "../navigation-cpp.js";
+import { cppConstructorCallName, cppNameAfterScope, cppTypeOnlyName } from "../scope-binding-policies/cpp-binding.js";
 import { cppNamedImportStage } from "../name-import-stages/c-family.js";
 import { okGoToResult } from "../navigation-provenance.js";
+import { moduleLocalDefinitionsNamed } from "../navigation-resolve.js";
 import type { ParsedFileContext } from "../parse-context.js";
-import { SymbolKind, type GoToResult } from "../types.js";
+import { SymbolKind, type GoToResult, type SymbolDef } from "../types.js";
 import type { BareNameUse, NameLookupPolicy, NameLookupState, NameResolution } from "../name-resolution-types.js";
 
 const loadParsed =
@@ -55,10 +62,27 @@ export const cLookupPolicy: NameLookupPolicy = {
 };
 
 const AMBIGUOUS_CPP_NAMESPACE_ALIAS_REASON = "Ambiguous C++ namespace alias";
+const AMBIGUOUS_CPP_NAMESPACE_TYPE_REASON = "No unique C++ type in the enclosing namespaces";
 
 /** A qualified name (`ns::f`, `Box::make`) names a namespace or static member directly. */
 function lookupCppQualifiedName(use: BareNameUse, qualifiedName: string): GoToResult | undefined {
   const { index, mod, file, node, scopeIndex, parsed } = use;
+  // A qualifier or written type names a class, enum, alias or namespace, never a function. A specialization is not
+  // its template, so a project specialization of `std::is_integral` does not answer for the standard template.
+  if (cppTypeOnlyName(node)) {
+    const loader = loadParsed(use);
+    const type = resolveCppVisibleExportedType(
+      index,
+      mod,
+      qualifiedName,
+      node,
+      parsed.tree,
+      loader,
+      use.cppIncludeOffsets,
+    );
+    if (type === null) return { status: "not_found", reason: AMBIGUOUS_CPP_NAMESPACE_TYPE_REASON };
+    return type ? okGoToResult(index, type, { resolution: "exact", confidence: "high" }) : undefined;
+  }
   const qualifiedBindings = scopeIndex.cppQualifiedFunctionBindings.get(qualifiedName);
   if (qualifiedBindings) {
     const selected = resolveCppCallableBindings(file, qualifiedBindings, node, parsed.source);
@@ -106,11 +130,86 @@ function lookupCppStandardNamespace(use: BareNameUse): GoToResult | undefined {
   return imported ?? okGoToResult(index, definition, { resolution: "exact", confidence: "high" });
 }
 
+const CPP_CONSTRUCTOR_CALL_REASON = "No proven C++ constructor for this call";
+const CPP_RECOVERED_NAME_REASON = "No proven C++ name in recovered syntax";
+
+/** A recovered value or callable declaration cannot prove a type use. */
+function cppRecoveredTypeBinding(use: BareNameUse, definition: SymbolDef): boolean {
+  if (use.node.type !== "type_identifier") return false;
+  if (definition.kind !== SymbolKind.Variable && definition.kind !== SymbolKind.Function) return false;
+  const index = definition.range.start.index;
+  if (index === undefined) return false;
+  const name = use.files.get(definition.file)?.tree.rootNode.descendantForIndex(index, index);
+  if (definition.kind === SymbolKind.Variable) {
+    const declarator = name?.parent?.type === "init_declarator" ? name.parent : name;
+    return declarator?.parent?.type === "declaration" && declarator.previousSibling?.type === "ERROR";
+  }
+  const qualified = name?.parent;
+  if (qualified?.type !== "qualified_identifier") return false;
+  const declarator = qualified.parent;
+  if (declarator?.type !== "function_declarator" || declarator.parent?.type !== "declaration") return false;
+  const terminator = declarator.nextSibling;
+  return terminator?.type === ";" && terminator.startIndex === terminator.endIndex;
+}
+
+/**
+ * A constructor call (`T(args)`, `new T`, `T{...}`, `: Base(args)`) names a constructor. An answer that reaches only the
+ * class is no answer when the class declares constructors; a class without one keeps its implicit ones at the class.
+ */
+function cppConstructorCallAnswer<T extends NameResolution>(use: BareNameUse, resolved: T): T | GoToResult {
+  if (resolved.status !== "ok" || resolved.definition.kind !== SymbolKind.Class || !cppConstructorCallName(use.node)) {
+    return resolved;
+  }
+  const { definition } = resolved;
+  const parsed = use.files.get(definition.file);
+  const declares = !!parsed && cppClassDeclaresSpecialMember(definition, parsed.tree, parsed.source, parsed.sup, true);
+  return declares ? { status: "not_found", reason: CPP_CONSTRUCTOR_CALL_REASON } : resolved;
+}
+
 /** Qualifier lookup is lexical before the direct textual path can name a global declaration. */
 export function resolveCppQualifiedName(use: BareNameUse): GoToResult | undefined {
-  const { name } = use;
-  if (!name.includes("::")) return undefined;
+  const resolved = lookupCppQualifiedPath(use);
+  return resolved && cppConstructorCallAnswer(use, resolved);
+}
+
+function lookupCppQualifiedPath(use: BareNameUse): GoToResult | undefined {
+  let { name } = use;
   const path = use.node.parent;
+  if (
+    !name.includes("::") &&
+    path?.type === "template_type" &&
+    path.parent?.type === "qualified_identifier" &&
+    path.childForFieldName("name")?.id === use.node.id &&
+    cppTypeOnlyName(use.node)
+  ) {
+    let qualified = path.parent;
+    while (qualified.parent?.type === "qualified_identifier") qualified = qualified.parent;
+    name = cppQualifiedTextSegments(use.parsed.source.slice(qualified.startIndex, use.node.endIndex)).join("::");
+  }
+  if (use.node.type === "identifier") {
+    const holder = path?.type === "qualified_identifier" ? path.parent : path;
+    const recoveredQualifier =
+      holder?.type === "ERROR" &&
+      ((use.node.nextSibling ?? holder.nextSibling)?.type === "::" || holder.parent?.type === "dependent_name");
+    const declarator = holder?.parent?.childForFieldName("declarator");
+    const recoveredReturnType =
+      holder?.type === "ERROR" &&
+      holder.parent?.type === "function_definition" &&
+      declarator &&
+      holder.endIndex <= declarator.startIndex;
+    const malformedDeclarator = holder?.type === "function_declarator" && holder.parent?.type === "ERROR";
+    const malformedParameter =
+      holder?.type === "argument_list" &&
+      holder.parent?.parent?.type === "ERROR" &&
+      use.node.nextSibling?.type === "ERROR";
+    const brokenReferenceType =
+      holder?.type === "binary_expression" &&
+      use.node.nextSibling?.type === "&" &&
+      use.node.nextSibling.nextSibling?.type === "ERROR";
+    if (recoveredQualifier || recoveredReturnType || malformedDeclarator || malformedParameter || brokenReferenceType) {
+      return { status: "not_found", reason: CPP_RECOVERED_NAME_REASON };
+    }
+  }
   if (
     path?.type === "qualified_identifier" &&
     path.parent?.type !== "qualified_identifier" &&
@@ -123,6 +222,9 @@ export function resolveCppQualifiedName(use: BareNameUse): GoToResult | undefine
     const standard = lookupCppStandardNamespace(use);
     if (standard) return standard;
   }
+  if (!name.includes("::")) return undefined;
+  const declared = cppQualifiedDeclaration(use);
+  if (declared) return okGoToResult(use.index, declared, { resolution: "exact", confidence: "high" });
   const rewritten = cppQualifiedNameThroughVisiblePrefix(
     use.index,
     use.mod,
@@ -137,21 +239,18 @@ export function resolveCppQualifiedName(use: BareNameUse): GoToResult | undefine
   if (rewritten !== undefined) {
     const qualified = lookupCppQualifiedName(use, rewritten);
     if (qualified) return qualified;
-    // A macro before a qualified result type can make the grammar put the function name inside
-    // that path. The indexed declaration at the exact name still owns its declaration token.
-    const { node, parsed } = use;
-    if (node.type === "identifier" && parsed.sup.isDeclarationName?.(node)) {
-      const declaration = use.mod.locals.find(
-        (def) =>
-          def.kind === SymbolKind.Function &&
-          def.range.start.index === node.startIndex &&
-          def.range.end.index === node.endIndex,
-      );
-      if (declaration) return okGoToResult(use.index, declaration, { resolution: "exact", confidence: "high" });
-    }
     return { status: "not_found", reason: "No matching C++ declaration in the visible qualifier" };
   }
   return lookupCppQualifiedName(use, name);
+}
+
+/** A qualified declaration token can name itself without selecting among its same-arity siblings. */
+function cppQualifiedDeclaration({ index, file, node, parsed }: BareNameUse): SymbolDef | null {
+  if (node.type !== "identifier" || !parsed.sup.isDeclarationName?.(node) || cppUsingQualifiedName(node)) return null;
+  const atName = (def: SymbolDef | null): def is SymbolDef =>
+    def?.range.start.index === node.startIndex && def.range.end.index === node.endIndex;
+  const indexed = moduleLocalDefinitionsNamed(index, file, node.text).find(atName);
+  return indexed?.kind === SymbolKind.Function ? indexed : null;
 }
 
 /** `using ns::f;` binds the name to that namespace member. */
@@ -176,6 +275,14 @@ export const cppLookupPolicy: NameLookupPolicy = {
     if (cppUsingQualifiedName(use.node, "class")) {
       return { status: "not_found", reason: UNRESOLVED_QUALIFIED_TYPE_REASON };
     }
+    // The class name in `~Foo` names the destructor that the declarator declares, never a constructor.
+    const destructor = use.node.parent?.type === "destructor_name" ? use.node.parent : null;
+    const declared =
+      destructor &&
+      use.mod.locals.find(
+        (def) => def.range.start.index === destructor.startIndex && def.range.end.index === destructor.endIndex,
+      );
+    if (declared) return okGoToResult(use.index, declared, { resolution: "exact", confidence: "high" });
     return undefined;
   },
 
@@ -184,7 +291,14 @@ export const cppLookupPolicy: NameLookupPolicy = {
     return fromCppUsingDeclaration(state);
   },
 
-  wrapRest(state, rest) {
+  wrapRest(state, unguardedRest) {
+    const rest = (): NameResolution | null => {
+      const resolved = unguardedRest();
+      if (resolved?.status === "ok" && cppRecoveredTypeBinding(state.use, resolved.definition)) {
+        return { status: "not_found", reason: CPP_RECOVERED_NAME_REASON };
+      }
+      return resolved && cppConstructorCallAnswer(state.use, resolved);
+    };
     const { use, closestBinding } = state;
     const { node, scopeIndex } = use;
     if (cppMemberInitializerName(node)) {
@@ -229,6 +343,16 @@ export const cppLookupPolicy: NameLookupPolicy = {
 
   beforeCrossModule({ use, closestBinding }) {
     const { index, mod, node, name, parsed } = use;
+    // A written type or qualifier names a type or namespace, never a function: one that a namespace around the use
+    // declares in another file, or that a using-directive in scope nominates. That unqualified lookup never reaches a
+    // name after `::` (`ns::Box<T>`).
+    if (cppTypeOnlyName(node)) {
+      const type = cppNameAfterScope(node)
+        ? undefined
+        : resolveCppTypeName(index, mod, name, node, parsed, loadParsed(use), use.cppIncludeOffsets);
+      if (type === null) return { status: "not_found", reason: AMBIGUOUS_CPP_NAMESPACE_TYPE_REASON };
+      return type ? okGoToResult(index, type, { resolution: "exact", confidence: "high" }) : undefined;
+    }
     if (closestBinding?.kind === "function" && closestBinding.callable?.signature) {
       return { status: "not_found", reason: AMBIGUOUS_CPP_OVERLOAD_REASON };
     }
@@ -246,7 +370,11 @@ export const cppLookupPolicy: NameLookupPolicy = {
       loadParsed(use),
       use.cppIncludeOffsets,
     );
-    if (directed === undefined) return undefined;
+    if (directed === undefined) {
+      const enumerator =
+        !closestBinding && node.type === "identifier" && !cppNameAfterScope(node) && resolveCppEnclosingEnumerator(use);
+      return enumerator ? okGoToResult(index, enumerator, { resolution: "import", confidence: "high" }) : undefined;
+    }
     if (!directed) return { status: "not_found", reason: AMBIGUOUS_CPP_USING_DIRECTIVE_REASON };
     return okGoToResult(index, directed, { resolution: "import", confidence: "high" });
   },

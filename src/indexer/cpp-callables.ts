@@ -521,8 +521,29 @@ function cppCallableEntities(
   return entities;
 }
 
-function preferredCppCallableBinding(bindings: readonly Binding[]): Binding {
-  return bindings.find((binding) => binding.callable?.definition) ?? bindings[0]!;
+function cppConditionalArm(node?: SyntaxNodeLike): SyntaxNodeLike | undefined {
+  for (let parent = node?.parent; parent; parent = parent.parent) {
+    switch (parent.type) {
+      case "preproc_if":
+      case "preproc_ifdef":
+      case "preproc_elif":
+      case "preproc_elifdef":
+      case "preproc_else":
+        return parent;
+    }
+  }
+  return undefined;
+}
+
+function preferredCppCallableBinding(bindings: readonly Binding[]): Binding | null {
+  let definition: Binding | undefined;
+  for (const binding of bindings) {
+    if (!binding.callable?.definition) continue;
+    // Equal signatures do not prove which of two conditionally defined bodies is active.
+    if (definition && cppConditionalArm(definition.node) !== cppConditionalArm(binding.node)) return null;
+    definition ??= binding;
+  }
+  return definition ?? bindings[0]!;
 }
 
 /** Same-shape declarations and definitions for one C++ callable binding. */
@@ -574,7 +595,8 @@ export function cppSelectCallableBinding(
 ): Binding | null {
   if (useFile === bindingsFile || fileIdentityKey(useFile) === fileIdentityKey(bindingsFile)) {
     const declaration = bindings.find((candidate) => isCppDeclarationSite(candidate, node));
-    if (declaration) return preferredCppCallableBinding(cppEquivalentCallableBindings(declaration));
+    if (declaration?.callable?.definition) return declaration;
+    if (declaration) return preferredCppCallableBinding(cppEquivalentCallableBindings(declaration)) ?? declaration;
   }
   return cppSelectCallableByCallArity(bindings, node, source);
 }

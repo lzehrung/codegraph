@@ -1,0 +1,1 @@
+Keep lexical field references when a recovered constructor initializer parses as a declaration.

@@ -163,6 +163,7 @@ import {
   resolveCppQualifiedMemberContainer,
   cppClassDeclaresSpecialMember,
 } from "./navigation-cpp.js";
+import { cppConstructorCallName } from "./scope-binding-policies/cpp-binding.js";
 import {
   type FindReferencesResult,
   type GoToRequest,
@@ -709,7 +710,9 @@ async function goToDefinitionInternal(
     }
     if (scopedMembers && scopeIndex && memberAccessNode) {
       const files = createLoadingParsedFileProvider(index, { file, parsed: context });
-      const qualifiedName = cppQualifiedNameSegments(memberAccessNode, source).join("::");
+      // A qualifier names the class or namespace that its own prefix spells, not the entity at the end of the path.
+      const prefix = source.slice(memberAccessNode.startIndex, node.endIndex);
+      const qualifiedName = cppQualifiedTextSegments(prefix).join("::");
       const qualified = await withParsedFiles(files, () =>
         resolveCppQualifiedName({
           index,
@@ -1081,7 +1084,7 @@ export async function attachReferenceContext(
   }
 }
 
-export async function canonicalizePythonReceiverAttributeDefinition(
+export async function canonicalizeReferenceDefinition(
   index: ProjectIndex,
   def: SymbolDef,
   position: Pick<GoToRequest, "file" | "line" | "column"> = {
@@ -1090,15 +1093,19 @@ export async function canonicalizePythonReceiverAttributeDefinition(
     column: def.range.start.column,
   },
 ): Promise<GoToResult | null> {
-  // Only a language whose receiver attributes are class members canonicalizes them; it is decided from the file name
-  // before parsing, and the parsed file must use that language's grammar.
   const support = supportForFileWithoutHeaderSample(position.file, index.languageExtensions);
-  if (!support || !MEMBER_LOOKUP_POLICIES[support.id]?.receiverResolution?.access?.classAttributeMembers) return null;
+  if (!support) return null;
+  const receiverAttributes = MEMBER_LOOKUP_POLICIES[support.id]?.receiverResolution?.access?.classAttributeMembers;
+  // An unmapped .h can parse as C++; test its syntax before treating a class-kind symbol as a namespace.
+  const mayBeNamespace = def.kind === SymbolKind.Class && referenceRulesFor(support.id).callableEquivalence;
+  if (!receiverAttributes && !mayBeNamespace) return null;
   const context = await ensureParsedContextForIndex(index, position.file);
-  if (context.sup.id !== support.id) return null;
   const nodePosition = { row: position.line - 1, column: position.column - 1 };
   const node = context.tree.rootNode.descendantForPosition(nodePosition, nodePosition);
-  if (!isPythonReceiverAttributeAssignmentName(node)) return null;
+  if (!cppIsNamespaceDeclarationName(node)) {
+    if (!receiverAttributes || context.sup.id !== support.id || !isPythonReceiverAttributeAssignmentName(node))
+      return null;
+  }
   return await goToDefinition(index, position, context);
 }
 
@@ -1114,7 +1121,7 @@ async function findReferencesInternal(
   if ("def" in req) {
     def = req.def;
     provenance = createNavigationProvenance("exact", "high");
-    const canonical = await canonicalizePythonReceiverAttributeDefinition(index, def);
+    const canonical = await canonicalizeReferenceDefinition(index, def);
     if (canonical?.status === "ok") {
       def = canonical.definition;
       provenance = canonical.provenance;
@@ -1144,7 +1151,7 @@ async function findReferencesInternal(
     } else if (localAtPosition && !localAtPosition.swiftExtensionOwner) {
       def = localAtPosition;
       provenance = createNavigationProvenance("exact", "high");
-      const canonical = await canonicalizePythonReceiverAttributeDefinition(index, def, {
+      const canonical = await canonicalizeReferenceDefinition(index, def, {
         file: req.file,
         line: req.line,
         column: req.column,
@@ -1474,6 +1481,10 @@ async function findReferencesInternal(
     : undefined;
   const scopedTypeScannedKeys =
     scopedTypeName !== undefined && !definition.isMember ? new Set([fileIdentityKey(definitionFile)]) : undefined;
+  const cppSpecialMembersUnlinked =
+    !!scopedMemberType &&
+    definition.kind === SymbolKind.Class &&
+    cppClassDeclaresSpecialMember(definition, parsedContext.tree, parsedContext.source, parsedContext.sup);
   let typeReexportNamesByFile: Map<string, string[]> | undefined;
   if (scopedTypeName !== undefined && !definition.isMember) {
     // Namespace using-declarations publish their own qualified names. Let the ordinary
@@ -1588,7 +1599,8 @@ async function findReferencesInternal(
     bindingNeedsVerifiedScan ||
     receiverProofNeedsVerifiedScan;
   const verifiesScopedNamespace = !!scopedMemberType && cppIsNamespaceDeclarationName(referenceDefinitionName);
-  const verifiesDefinitionFile = requiresSameFileVerifiedScan || scansScopedTypeReferences || verifiesScopedNamespace;
+  const verifiesDefinitionFile =
+    requiresSameFileVerifiedScan || scansScopedTypeReferences || verifiesScopedNamespace || cppSpecialMembersUnlinked;
   let sameFileVerifiedScanExecuted = false;
   const receiverProofUnavailableFiles = new Map<string, FileId>();
   // What the bare-name scan of each JVM candidate found about the occurrences of the name, for `unboundImportFiles`.
@@ -1617,9 +1629,10 @@ async function findReferencesInternal(
         const node = parsedContext.tree.rootNode.descendantForPosition(position, position);
         qualifiedConstant = node.type === "constant" && node.parent?.type === "scope_resolution";
       }
-      if (scansScopedTypeReferences && occurrence.start.index !== undefined) {
+      if ((scansScopedTypeReferences || cppSpecialMembersUnlinked) && occurrence.start.index !== undefined) {
         const start = occurrence.start.index;
         const node = parsedContext.tree.rootNode.descendantForIndex(start, start);
+        if (cppSpecialMembersUnlinked && cppConstructorCallName(node)) continue;
         const name = node.parent?.type === "template_type" ? node.parent : node;
         const parent = name.parent;
         // A qualified suffix can be attached to its bare lexical fallback. Only an unprefixed
@@ -2890,14 +2903,7 @@ async function findReferencesInternal(
       strategyUnavailableFiles.push(file);
     }
   }
-  if (
-    collectionMode === "rename" &&
-    scopedMemberType &&
-    definition.kind === SymbolKind.Class &&
-    cppClassDeclaresSpecialMember(definition, parsedContext.tree, parsedContext.source, parsedContext.sup)
-  ) {
-    strategyUnavailableFiles.push(definitionFile);
-  }
+  if (cppSpecialMembersUnlinked) strategyUnavailableFiles.push(definitionFile);
   if (referenceRules.scopedStylesheetNames && definition.localName.startsWith("$")) {
     const facts = await scssFactsForFile(index, definition.file);
     if (scssNearerSpellingDropped || (facts && scssLocalSpellingGap(facts, definition))) {

@@ -209,6 +209,43 @@ export const cppCells: MatrixCell[] = [
     edge: { label: "calls", fromFile: "use.cpp", fromName: "makeCounter" },
   },
   {
+    id: "cpp/namespace-template-static-receiver",
+    language: "cpp",
+    callForm: "static-receiver",
+    files: {
+      "api.hpp":
+        "#define API\nnamespace demo { template<class T> class API Shelf { public: static int stored() { return 1; } }; }\n",
+      "decoy.hpp": "namespace decoy { template<class T> struct Shelf { static int stored() { return -1; } }; }\n",
+      "use.cpp": '#include "api.hpp"\n#include "decoy.hpp"\nint load() { return demo::Shelf<int>::stored(); }\n',
+    },
+    use: { file: "use.cpp", line: 3, token: "stored" },
+    expected: { file: "api.hpp", line: 2, token: "stored" },
+    decoy: { file: "decoy.hpp", line: 1, token: "stored" },
+    decoyKind: "callable",
+    edge: { label: "calls", fromFile: "use.cpp", fromName: "load" },
+  },
+  {
+    id: "cpp/namespaced-out-of-line-static-receiver",
+    language: "cpp",
+    callForm: "static-receiver",
+    files: {
+      "api.hpp": "#define API\nnamespace studio { class API Widget { public: static int make(); }; }\n",
+      "api.cpp": '#include "api.hpp"\nnamespace studio { int Widget::make() { return 4; } }\n',
+      "decoy.hpp": "namespace decoy { struct Widget { static int make() { return -1; } }; }\n",
+      "use.cpp": '#include "api.hpp"\n#include "decoy.hpp"\nint staticUse() { return studio::Widget::make(); }\n',
+    },
+    use: { file: "use.cpp", line: 3, token: "make" },
+    expected: { file: "api.hpp", line: 2, token: "make" },
+    decoy: { file: "decoy.hpp", line: 1, token: "make" },
+    decoyKind: "callable",
+    edge: { label: "calls", fromFile: "use.cpp", fromName: "staticUse" },
+    knownGap: {
+      reason: "Missing calls edge to a namespaced out-of-line static method",
+      classification: "common-code-miss",
+      repro: "studio::Widget::make() reaches the header declaration in goto but adds no calls edge.",
+    },
+  },
+  {
     // The qualifier names a nested type no export publishes, and a decoy class of the same names sits in another namespace.
     id: "cpp/nested-static-receiver",
     language: "cpp",
@@ -270,19 +307,130 @@ export const cppCells: MatrixCell[] = [
     };
   }),
   {
+    id: "cpp/conditional-same-signature",
+    language: "cpp",
+    callForm: "bare-call",
+    files: {
+      "use.cpp": [
+        "#if USE_ALTERNATE",
+        "static int select() { return 1; }",
+        "#else",
+        "static int select() { return 2; }",
+        "#endif",
+        "int read() { return select(); }",
+      ].join("\n"),
+    },
+    use: { file: "use.cpp", line: 6, token: "select" },
+    expected: "not_found",
+    decoy: { file: "use.cpp", line: 2, token: "select" },
+    decoyKind: "callable",
+    decoyAmbiguous: true,
+    edge: { label: "calls", fromFile: "use.cpp", fromName: "read" },
+  },
+  {
     id: "cpp/construction",
     language: "cpp",
     callForm: "construction",
     files: {
-      "widget.hpp": ["class Widget {", "public:", "  Widget() {}", "};", ""].join("\n"),
-      "decoy.hpp": ["class Decoy {", "public:", "  Decoy() {}", "};", ""].join("\n"),
+      "widget.hpp": "class Widget { int size; };\n",
+      "decoy.hpp": "namespace decoy { class Widget { int size; }; }\n",
       "use.cpp": ['#include "widget.hpp"', "Widget* makeWidget() {", "  return new Widget();", "}", ""].join("\n"),
     },
     use: { file: "use.cpp", line: 3, token: "Widget" },
     expected: { file: "widget.hpp", line: 1, token: "Widget" },
-    decoy: { file: "decoy.hpp", line: 1, token: "Decoy" },
+    decoy: { file: "decoy.hpp", line: 1, token: "Widget" },
     decoyKind: "type",
     edge: { label: "instantiates", fromFile: "use.cpp", fromName: "makeWidget" },
+  },
+  ...(
+    [
+      ["explicit-new-constructor", "new Widget(1)", ""],
+      ["explicit-temporary-constructor", "Widget(1)", ""],
+      ["explicit-constructor-in-template", "Widget(1)", "template<class T> "],
+    ] as const
+  ).map(
+    ([form, expression, prefix]): MatrixCell => ({
+      id: `cpp/${form}`,
+      language: "cpp",
+      callForm: "construction",
+      files: {
+        "widget.hpp": "#define API\nclass API Widget { public: explicit Widget(int); };\n",
+        "decoy.hpp": "namespace decoy { inline int Widget(int size) { return size; } }\n",
+        "use.cpp": `#include "widget.hpp"\n#include "decoy.hpp"\n${prefix}auto make() { return ${expression}; }\n`,
+      },
+      use: { file: "use.cpp", line: 3, token: "Widget" },
+      expected: "not_found",
+      decoy: { file: "decoy.hpp", line: 1, token: "Widget" },
+      decoyKind: "callable",
+    }),
+  ),
+  ...([false, true] as const).map(
+    (explicit): MatrixCell => ({
+      id: `cpp/qualified-base-initializer-${explicit ? "explicit" : "implicit"}`,
+      language: "cpp",
+      callForm: "construction",
+      files: {
+        "widget.hpp": `namespace studio { struct Widget { ${explicit ? "explicit Widget(int);" : "int value;"} }; }\n`,
+        "decoy.hpp": "namespace decoy { int Widget(int value) { return value; } }\n",
+        "use.cpp": [
+          '#include "widget.hpp"',
+          '#include "decoy.hpp"',
+          "struct Child : studio::Widget {",
+          `  Child() : studio::Widget(${explicit ? "1" : ""}) {}`,
+          "};",
+        ].join("\n"),
+      },
+      use: { file: "use.cpp", line: 4, token: "Widget" },
+      expected: explicit ? "not_found" : { file: "widget.hpp", line: 1, token: "Widget" },
+      decoy: { file: "decoy.hpp", line: 1, token: "Widget" },
+      ...(explicit
+        ? {
+            knownGap: {
+              reason: "An unresolved qualified base initializer makes a different namespace's callable partial",
+              classification: "rare-form-miss",
+              repro:
+                "studio::Widget(1) stays unresolved, but findReferences of decoy::Widget overstates its uncertainty.",
+            },
+          }
+        : {}),
+      decoyKind: "callable",
+    }),
+  ),
+  {
+    id: "cpp/trailing-member-macro-receiver",
+    language: "cpp",
+    callForm: "typed-local-receiver",
+    files: {
+      "api.hpp":
+        "#define API\n#define NOEXCEPT noexcept\nnamespace lib {\nclass API Widget {\npublic:\n  int run(int value) NOEXCEPT;\n};\n}\n",
+      "decoy.hpp": "namespace decoy { struct Widget { int run(int value) { return value; } }; }\n",
+      "use.cpp": '#include "api.hpp"\n#include "decoy.hpp"\nint work(lib::Widget& item) { return item.run(1); }\n',
+    },
+    use: { file: "use.cpp", line: 3, token: "run" },
+    expected: { file: "api.hpp", line: 6, token: "run" },
+    decoy: { file: "decoy.hpp", line: 1, token: "run" },
+    decoyKind: "callable",
+    edge: { label: "calls", fromFile: "use.cpp", fromName: "work" },
+    knownGap: {
+      reason: "An export-macro class with a trailing member macro can lose its class body",
+      classification: "rare-form-miss",
+      repro: "item.run(1) in a consumer of class API Widget with a trailing NOEXCEPT macro stays unresolved.",
+    },
+  },
+  {
+    id: "cpp/export-macro-member-call",
+    language: "cpp",
+    callForm: "typed-local-receiver",
+    files: {
+      "widget.hpp": "#define API\nnamespace lib { class API Widget { public: int run() { return 1; } }; }\n",
+      "decoy.hpp": "namespace decoy { class Widget { public: int run() { return 0; } }; }\n",
+      "use.cpp": '#include "widget.hpp"\n#include "decoy.hpp"\nint work() { lib::Widget item; return item.run(); }\n',
+    },
+    use: { file: "use.cpp", line: 3, token: "run" },
+    expected: { file: "widget.hpp", line: 2, token: "run" },
+    decoy: { file: "decoy.hpp", line: 1, token: "run" },
+    decoyKind: "callable",
+    edge: { label: "calls", fromFile: "use.cpp", fromName: "work" },
   },
   {
     id: "cpp/imported-alias",
@@ -563,6 +711,21 @@ export const cppCells: MatrixCell[] = [
     decoy: { file: "decoy.cpp", line: 1, token: "ready" },
     decoyKind: "callable",
     edge: { label: "calls", fromFile: "use.cpp", fromName: "run" },
+  },
+  {
+    id: "cpp/elaborated-type-prototype",
+    language: "cpp",
+    callForm: "bare-call",
+    files: {
+      "api.hpp": "struct A { int value; };\nstruct A f();\n",
+      "decoy.hpp": "namespace decoy { struct A {}; int f(); }\n",
+      "use.cpp": '#include "api.hpp"\n#include "decoy.hpp"\nvoid invoke() { f(); }\n',
+    },
+    use: { file: "use.cpp", line: 3, token: "f" },
+    expected: { file: "api.hpp", line: 2, token: "f" },
+    decoy: { file: "decoy.hpp", line: 1, token: "f" },
+    decoyKind: "callable",
+    edge: { label: "calls", fromFile: "use.cpp", fromName: "invoke" },
   },
   {
     id: "cpp/member-initializer-name",

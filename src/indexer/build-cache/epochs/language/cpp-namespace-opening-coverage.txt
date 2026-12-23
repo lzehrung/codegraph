@@ -1,0 +1,1 @@
+C++ namespace declaration references do not promise complete reopening coverage.

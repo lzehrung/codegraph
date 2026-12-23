@@ -5,6 +5,7 @@
  * without special rules has an empty policy.
  */
 import { cUnprovenFieldFile } from "./c-references.js";
+import { cppUnprovenDeclarationCounterpart } from "../navigation-cpp.js";
 import { csharpMemberLookupPolicy } from "./csharp.js";
 import { phpMemberLookupPolicy } from "./php.js";
 import { rubyMemberLookupPolicy } from "./ruby.js";
@@ -106,6 +107,7 @@ export const MEMBER_LOOKUP_POLICIES: Readonly<Record<string, MemberLookupPolicy>
       qualified: cppQualifiedOwner,
       heritage: { scopePaths: true },
     },
+    declarationCounterpart: cppUnprovenDeclarationCounterpart,
     graph: graphRulesFor("cpp"),
   },
   go: {

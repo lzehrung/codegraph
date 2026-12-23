@@ -99,6 +99,22 @@ const CPP_PROTOTYPE_DECLARATIONS: Readonly<Record<string, true>> = {
   alias_declaration: true,
 };
 
+/**
+ * `T f(args) MACRO;` in a class body recovers the macro as a member declaration of its own, which leaves this member
+ * with a missing `;`.
+ */
+function cppEndsAtTrailingMacro(declaration: SyntaxNodeLike, terminator: SyntaxNodeLike): boolean {
+  if (terminator.startIndex !== terminator.endIndex || declaration.parent?.type !== "field_declaration_list")
+    return false;
+  let next = declaration.nextSibling;
+  while (next?.type === "comment") next = next.nextSibling;
+  return (
+    next?.type === "field_declaration" &&
+    next.namedChildren.length === 1 &&
+    next.namedChildren[0]?.type === "type_identifier"
+  );
+}
+
 /** Error recovery can put a function definition's declarator in a declaration or an ERROR node. */
 function cppProvenPrototype(node: SyntaxNodeLike): boolean {
   if (node.type !== "function_declarator" && node.type !== "abstract_function_declarator") return false;
@@ -115,10 +131,14 @@ function cppProvenPrototype(node: SyntaxNodeLike): boolean {
   }
   if (!declaration) return false;
   let terminator: SyntaxNodeLike | null = null;
+  let hasError = false;
   for (let index = 0, child: SyntaxNodeLike | null; (child = declaration.child(index)); index += 1) {
-    if (child.type !== "comment") terminator = child;
+    if (child.type === "comment") continue;
+    if (terminator && cppSyntaxHasError(terminator)) hasError = true;
+    terminator = child;
   }
-  if (terminator?.type !== ";" || cppSyntaxHasError(declaration)) return false;
+  if (terminator?.type !== ";" || hasError) return false;
+  if (cppSyntaxHasError(terminator) && !cppEndsAtTrailingMacro(declaration, terminator)) return false;
   let next = declaration.nextSibling;
   while (next?.type === "comment") next = next.nextSibling;
   if (next && (next.type === "ERROR" || next.startIndex === next.endIndex)) return false;
@@ -137,6 +157,34 @@ function createsCppBlockScope(node: SyntaxNodeLike): boolean {
 /** The member named by a constructor initializer, not an expression in its argument list. */
 export function cppMemberInitializerName(node: SyntaxNodeLike): boolean {
   return node.type === "field_identifier" && node.parent?.type === "field_initializer";
+}
+
+/**
+ * The name before `::`, plain (`Foo::make`) or with template arguments (`Box<T>::make`). It names a class, enum or
+ * namespace, never the entity the path ends in.
+ */
+export function cppQualifierName(node: SyntaxNodeLike): boolean {
+  const parent = node.parent;
+  const head = parent?.type === "template_type" && parent.childForFieldName("name")?.id === node.id ? parent : node;
+  const path = head.parent;
+  return path?.type === "qualified_identifier" && path.childForFieldName("scope")?.id === head.id;
+}
+
+/** Declarations that end the walk from an array bound to the declarator that holds it. */
+const CPP_DECLARATOR_OWNERS: Readonly<Record<string, true>> = {
+  ...CPP_PROTOTYPE_DECLARATIONS,
+  ...CPP_PARAMETERS,
+  function_definition: true,
+  compound_statement: true,
+};
+
+function cppInArrayBound(node: SyntaxNodeLike): boolean {
+  for (let child = node, parent = node.parent; parent && !CPP_DECLARATOR_OWNERS[parent.type]; ) {
+    if (parent.type === "array_declarator" && parent.childForFieldName("declarator")?.id !== child.id) return true;
+    child = parent;
+    parent = parent.parent;
+  }
+  return false;
 }
 
 /** Finds the qualified path of a using-declaration at its terminal name. */
@@ -282,10 +330,15 @@ export const CPP_DEF = createCFamilyLanguageDefinition({
     return cFamilyContainerClassifyDefinition(node);
   },
   isDeclarationName: (node) => {
+    // An out-of-line definition (`void Foo::bar()`) declares `bar`; its qualifier only names the class, and an array
+    // bound (`bool flags[RANGE];`) is read.
+    if (cppQualifierName(node) || cppInArrayBound(node)) return false;
     if (isSpecifierNameField(node, ["class_specifier", "struct_specifier", "union_specifier", "enum_specifier"]))
       return true;
     const parent = node.parent;
     if (!parent) return false;
+    // Recovery can place a macro-decorated class body inside a malformed function qualifier.
+    if (parent.type === "ERROR" && parent.parent?.type === "dependent_name") return false;
     if (parent.type === "namespace_definition" && isInField(node, parent, "name")) return true;
     if (parent.type === "module_declaration" && isInField(node, parent, "name")) return true;
     if (parent.type === "module_name") {

@@ -1,0 +1,1 @@
+C++ namespace openings share positioned targets and report partial reference coverage.

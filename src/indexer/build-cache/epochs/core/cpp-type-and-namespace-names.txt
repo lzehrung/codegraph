@@ -1,0 +1,1 @@
+C++ qualifiers and written types read only types and namespaces; out-of-line qualifiers and array bounds declare nothing

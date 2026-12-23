@@ -5850,10 +5850,16 @@ describe("Keyword-receiver member navigation", () => {
     }
   });
 
-  it("resolves a C++ static call to its class declaration when its implementation is out of line", async () => {
-    const header = ["class Box {", " public:", "  static int make(int value);", "  int run(int value);", "};", ""].join(
-      "\n",
-    );
+  it("resolves an export-macro C++ class qualifier separately from its out-of-line static call", async () => {
+    const header = [
+      "#define API",
+      "class API Box {",
+      " public:",
+      "  static int make(int value);",
+      "  int run(int value);",
+      "};",
+      "",
+    ].join("\n");
     const implementation = [
       '#include "box.hpp"',
       "int Box::make(int value) { return value; }",
@@ -5875,8 +5881,17 @@ describe("Keyword-receiver member navigation", () => {
       expect(result.status).toBe("ok");
       if (result.status !== "ok") return;
       expect(result.definition.file).toBe(paths["box.hpp"]);
-      expect(result.definition.range.start.line).toBe(3);
+      expect(result.definition.range.start.line).toBe(4);
       expect(result.provenance?.resolution).toBe("member-access");
+      const qualifier = await goToDefinition(index, {
+        file: paths["use.cpp"]!,
+        line: 2,
+        column: columnOf(consumer, 2, "Box"),
+      });
+      expect(qualifier).toMatchObject({
+        status: "ok",
+        definition: { file: paths["box.hpp"], localName: "Box", kind: "class", range: { start: { line: 2 } } },
+      });
     } finally {
       await fsp.rm(root, { recursive: true, force: true });
     }

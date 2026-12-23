@@ -1,0 +1,1 @@
+Unscoped C++ enum constants are visible from a reopening of their enclosing namespace.

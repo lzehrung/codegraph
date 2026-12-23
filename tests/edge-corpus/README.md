@@ -14,7 +14,7 @@ A marker goes in a line comment immediately above its code site or at the end of
 - `@rename <id> unsafe` requires an unsafe preview for the marked declaration. `@rename <id> safe` also requires that the preview edit the annotated line.
 - `@known-gap <reason> observed=<value>` pins the failure of a paired assertion. Use `not_found` for a missing result, `none` for a missing reference, or the ID of the off-target definition for a wrong goto (`site` for a use mistaken for its own declaration). For coverage and rename, use the observed state or status. A fixed or changed result fails until the fixture is updated.
 
-The harness requires 25-230 assertions per selected language. Use `EDGE_CORPUS_LANGS` to select a comma-separated set of languages or `EDGE_CORPUS_DIST` to replay against a built checkout. Markers are still parsed from the current fixture sources.
+The harness requires 25-240 assertions per selected language. Use `EDGE_CORPUS_LANGS` to select a comma-separated set of languages or `EDGE_CORPUS_DIST` to replay against a built checkout. Markers are still parsed from the current fixture sources.
 
 Multiple markers may share a comment. Example: `// @def value @coverage value complete`.
 
