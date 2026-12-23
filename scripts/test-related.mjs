@@ -20,7 +20,10 @@ function readFile(file) {
 
 async function main(args) {
   const dryRun = args[0] === "--dry-run";
-  if (args.length > Number(dryRun)) throw new Error("Usage: node scripts/test-related.mjs [--dry-run]");
+  const skipFull = args[0] === "--skip-full";
+  if (args.length > Number(dryRun || skipFull)) {
+    throw new Error("Usage: node scripts/test-related.mjs [--dry-run | --skip-full]");
+  }
 
   const base = git("merge-base", "HEAD", "origin/main").trim();
   const tracked = git("diff", "--name-only", "--no-renames", "-z", base, "--");
@@ -48,6 +51,10 @@ async function main(args) {
     console.log(`[codegraph] Selected ${selected.size} Vitest files${full ? " (full run)" : ""}.`);
     for (const file of [...selected.keys()].sort()) console.log(`  ${file} -- ${selected.get(file)}`);
     if (dryRun || (!full && !selected.size)) return;
+    if (full && skipFull) {
+      console.log("[codegraph] Skipped the full run. CI runs every suite on the pull request.");
+      return;
+    }
     if (full || nativeRequiredSuites.some((file) => selected.has(file))) await requireNativeForTests();
     if (full) {
       await vitest.start();

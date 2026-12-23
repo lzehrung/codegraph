@@ -374,6 +374,7 @@ function fixture(state: FakeState = {}, ...flags: string[]) {
     }
     if (args[1] === "test:affected") {
       gated += 1;
+      expect(args.slice(2)).toEqual(["--", "--skip-full"]);
       expect(inspectLock(options.lock)).toMatchObject({
         state: "held",
         holders: [{ pid: process.pid, mode: "shared" }],
