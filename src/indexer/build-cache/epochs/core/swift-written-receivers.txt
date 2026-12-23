@@ -1,0 +1,1 @@
+Resolve Swift members from written receiver types at their declarations.

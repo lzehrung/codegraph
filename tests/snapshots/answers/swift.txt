@@ -44,7 +44,7 @@ goto Protocols.swift:2:7 "name" -> ok Protocols.swift:2:7-2:11 variable "name" p
 goto Protocols.swift:3:8 "act" -> ok Protocols.swift:3:8-3:11 function "act" prov={"backend":"native","confidence":"high","resolution":"exact"}
 goto Protocols.swift:6:11 "WorkerName" -> ok Protocols.swift:6:11-6:21 type "WorkerName" prov={"backend":"native","confidence":"high","resolution":"exact"}
 goto Protocols.swift:6:24 "String" -> not_found "No matching local or imported definition"
-goto Protocols.swift:8:19 "Worker" -> ok Protocols.swift:1:10-1:16 type "Worker" prov={"backend":"native","confidence":"medium","resolution":"member-access"}
+goto Protocols.swift:8:19 "Worker" -> ok Protocols.swift:1:10-1:16 type "Worker" prov={"backend":"native","confidence":"high","resolution":"exact"}
 goto Protocols.swift:8:7 "WorkerImpl" -> ok Protocols.swift:8:7-8:17 class "WorkerImpl" prov={"backend":"native","confidence":"high","resolution":"exact"}
 goto Protocols.swift:9:13 "String" -> not_found "No matching local or imported definition"
 goto Protocols.swift:9:7 "name" -> ok Protocols.swift:9:7-9:11 variable "name" prov={"backend":"native","confidence":"high","resolution":"exact"}
@@ -159,7 +159,7 @@ refs StaticMembers.swift:7:15-7:20 function "build" -> ok StaticMembers.swift:7:
 refs Utils.swift:1:13-1:27 function "helperFunction" -> ok Utils.swift:1:13-1:27 function "helperFunction" coverage=complete scope=indexed_candidates reasons=[] affected=[] count=2 prov={"backend":"native","confidence":"high","resolution":"exact"}
 refs Utils.swift:1:30-1:35 variable "input" -> ok Utils.swift:1:30-1:35 variable "input" coverage=complete scope=indexed_candidates reasons=[] affected=[] count=2 prov={"backend":"native","confidence":"high","resolution":"exact"}
 refs Utils.swift:5:15-5:28 class "UtilityStruct" -> ok Utils.swift:5:15-5:28 class "UtilityStruct" coverage=complete scope=indexed_candidates reasons=[] affected=[] count=2 prov={"backend":"native","confidence":"high","resolution":"exact"}
-refs Utils.swift:6:14-6:19 variable "value" -> ok Utils.swift:6:14-6:19 variable "value" coverage=complete scope=indexed_candidates reasons=[] affected=[] count=2 prov={"backend":"native","confidence":"high","resolution":"exact"}
+refs Utils.swift:6:14-6:19 variable "value" -> ok Utils.swift:6:14-6:19 variable "value" coverage=partial scope=indexed_candidates reasons=["strategy_unavailable"] affected=["main.swift"] count=2 prov={"backend":"native","confidence":"high","resolution":"exact"}
 refs main.swift:4:6-4:10 function "main" -> ok main.swift:4:6-4:10 function "main" coverage=complete scope=indexed_candidates reasons=[] affected=[] count=1 prov={"backend":"native","confidence":"high","resolution":"exact"}
 refs main.swift:5:7-5:12 variable "value" -> ok main.swift:5:7-5:12 variable "value" coverage=complete scope=indexed_candidates reasons=[] affected=[] count=2 prov={"backend":"native","confidence":"high","resolution":"exact"}
 refs main.swift:6:7-6:14 variable "utility" -> ok main.swift:6:7-6:14 variable "utility" coverage=complete scope=indexed_candidates reasons=[] affected=[] count=2 prov={"backend":"native","confidence":"high","resolution":"exact"}

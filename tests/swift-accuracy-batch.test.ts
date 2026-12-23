@@ -631,7 +631,16 @@ describe("Swift shared-owner fact cache", () => {
         const refs = await findReferences(index, declaration);
         expect(refs.status).toBe("ok");
         if (refs.status !== "ok") throw new Error("Missing extension references");
-        expect(refs.referenceCoverage).toEqual({ scope: "indexed_candidates", state: "complete" });
+        const expectedCoverage =
+          owner === "Box"
+            ? { scope: "indexed_candidates", state: "complete" }
+            : {
+                scope: "indexed_candidates",
+                state: "partial",
+                reasons: ["strategy_unavailable"],
+                affectedFiles: [use.file],
+              };
+        expect(refs.referenceCoverage).toEqual(expectedCoverage);
         const expectedFiles = owner === "Box" ? [declaration.file, use.file] : [declaration.file];
         expect(refs.references.map((ref) => ref.file)).toEqual(expectedFiles);
         const graph = await buildSymbolGraphDetailed(index);

@@ -134,6 +134,10 @@ function swiftBindingOwner(name: SyntaxNodeLike): SyntaxNodeLike | null {
       part = outer;
       continue;
     }
+    // A destructured local shadows like any other declaration, but its element type is not written here.
+    if (outer.type === "property_declaration" && outer.parent?.type === "statements" && part.id !== parent.id) {
+      return firstPatternToken(part)?.type === "(" && fieldIncludesNode(outer, "name", part) ? outer : null;
+    }
     if (outer.type === "switch_pattern") {
       return hasBindingKeyword && outer.parent?.type === "switch_entry" ? outer.parent : null;
     }
@@ -236,6 +240,7 @@ export function swiftPatternBindingVisibleAt(declaration: SyntaxNodeLike, use: S
   // Point declarations are also checked for module bindings, which otherwise cover the whole file.
   if (useStart < declaration.endIndex) return false;
   if (use.type === "type_identifier") return false;
+  if (owner.type === "property_declaration") return useStart >= owner.endIndex;
   if (owner.type === "for_statement") {
     const collection = owner.childForFieldName("collection");
     return !!collection && useStart >= collection.endIndex;

@@ -1093,6 +1093,13 @@
     {
       "file": "src/indexer/navigation-goto.ts",
       "kind": "module-state",
+      "site": "const keywordMemberTables = new WeakMap<SyntaxNodeLike, KeywordMemberTable>();",
+      "key": "syntax",
+      "reason": "Direct matches are keyed by the owner syntax and the module's locals list; callers have already read that file's module and syntax keys. No inherited or use-site facts are stored."
+    },
+    {
+      "file": "src/indexer/navigation-goto.ts",
+      "kind": "module-state",
       "site": "const moduleDeclaredNames = new WeakMap<readonly SymbolDef[], { size: number; names: ReadonlySet<string> }>();",
       "key": "module",
       "reason": "Keyed by one module's declaration list; a unit reaches the key only through a recorded module read of that file, and the value depends on the key alone."
@@ -1117,6 +1124,41 @@
       "site": "const sharedOwnerContainersByRoot = new WeakMap<SyntaxNodeLike, Map<string, readonly SyntaxNodeLike[]>>();",
       "key": "syntax",
       "reason": "Keyed by one file's syntax root; a unit reaches the key only through a recorded syntax read of that file, and the value depends on the key alone."
+    },
+    {
+      "file": "src/indexer/navigation-goto.ts",
+      "kind": "per-index-cache",
+      "site": "const keywordOwnerMemos = new WeakMap<ProjectIndex, KeywordOwnerMemos>();",
+      "key": "memo",
+      "reason": "Owner parts and direct bases keep recorders for the declaration and the peer modules, syntax and name lookups their computations read; hits link the corresponding recorder."
+    },
+    {
+      "file": "src/indexer/member-lookup-policies/swift.ts",
+      "kind": "module-scan",
+      "site": "for (const module of index.byFile.values()) {",
+      "key": "family:*",
+      "reason": "The Swift keyword member name prefilter is built with recording suspended by perIndexCache, which records the all-module family key on each lookup."
+    },
+    {
+      "file": "src/indexer/member-lookup-policies/swift.ts",
+      "kind": "per-index-cache",
+      "site": "const swiftKeywordMemberNames = perIndexCache((index) => {",
+      "key": "family:*",
+      "reason": "perIndexCache records the all-module key for the prefilter's union of declared names, including misses."
+    },
+    {
+      "file": "src/indexer/navigation-goto.ts",
+      "kind": "module-scan",
+      "site": "for (const module of index.byFile.values()) {",
+      "key": "family:*",
+      "reason": "perIndexCache suspends recording while building the project-wide Swift extension owner name prefilter."
+    },
+    {
+      "file": "src/indexer/navigation-goto.ts",
+      "kind": "per-index-cache",
+      "site": "const swiftExternalExtensionNames = perIndexCache((index) => {",
+      "key": "family:*",
+      "reason": "perIndexCache records the all-module key for Swift extension owner name lookups, including misses."
     },
     {
       "file": "src/indexer/navigation-goto.ts",

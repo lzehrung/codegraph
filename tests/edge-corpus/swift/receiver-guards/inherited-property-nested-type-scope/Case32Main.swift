@@ -3,6 +3,6 @@ class Repo32 {
 }
 class Main32: Base32 {
   func run() -> Int {
-    return self.repo.save() // @goto inherited_property_nested_type_scope @known-gap missing_inherited_property_nested_type_scope observed=not_found
+    return self.repo.save() // @goto inherited_property_nested_type_scope
   }
 }

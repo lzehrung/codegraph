@@ -4,6 +4,7 @@
  */
 import type { NamedImportStage } from "../name-import-stage-types.js";
 import { genericNamedImportStage, namedImportStage } from "../navigation-named-core.js";
+import { scopeNodesFor } from "../scope-nodes.js";
 import { cNamedImportStage, cppNamedImportStage } from "./c-family.js";
 import { csharpNamedImportStage } from "./csharp.js";
 import { kotlinNamedImportStage } from "./kotlin.js";
@@ -18,6 +19,7 @@ const STAGES: Readonly<Record<string, NamedImportStage>> = {
   }),
   kotlin: kotlinNamedImportStage,
   python: pythonNamedImportStage,
+  swift: namedImportStage({ scopeRow: scopeNodesFor("swift"), typeOnlyUses: true }),
 };
 
 /** The named/import stage of a use language; select it once per query, module or loaded target file. */

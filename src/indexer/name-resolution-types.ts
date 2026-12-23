@@ -51,7 +51,7 @@ export type DeferredNameRequest =
    */
   | { kind: "csharp-header-parameter-member"; lookupName: string; owner: SyntaxNodeLike }
   /** A later segment of a dotted Swift type (`Base` in `Other.Base`) names a type nested in the segments before it. */
-  | { kind: "swift-nested-type"; owner: SymbolDef; names: readonly string[] }
+  | { kind: "swift-nested-type"; root: SyntaxNodeLike; names: readonly string[] }
   /**
    * A leading-dot Swift name needs its contextual type. Without one, only a static member the bare-name lookup finds
    * (`staticFallback`) stays the answer.

@@ -1219,12 +1219,6 @@ describe("Swift binders that shadow a property and a method", () => {
           const line = lineOf(`func ${caller}(`);
           const declaration = at(line, "arguments");
           const read = at(line, "arguments", 1);
-          // Standalone tuple declarations are not conditional bindings.
-          if (caller === "tuple" || caller === "varTuple") {
-            await expectUnresolved(index, declaration);
-            await expectUnresolved(index, read);
-            continue;
-          }
           await expectGoto(index, declaration, declaration);
           await expectGoto(index, read, declaration);
           expect(await referenceSpots(index, declaration)).toEqual(
@@ -1240,11 +1234,11 @@ describe("Swift binders that shadow a property and a method", () => {
           [parameter, read].map(({ line, column }) => `Gen.swift:${line}:${column}`),
         );
         await expectGoto(index, at(readLine, "arguments"), at(propertyLine, "arguments"));
-        // No binder form leaks into the property's or the method's references; the property stays partially covered.
+        // All binders name local values, so neither the property's nor the method's references contain these reads.
         expect(await referenceAnswer(index, at(propertyLine, "arguments"))).toEqual({
           sites: [`Gen.swift:${propertyLine}`, `Gen.swift:${readLine}`],
-          state: "partial",
-          reasons: ["strategy_unavailable"],
+          state: "complete",
+          reasons: [],
         });
         expect((await referenceAnswer(index, at(methodLine, "arguments"))).sites).toEqual([`Gen.swift:${methodLine}`]);
         // Without the same-named method nothing is ambiguous, so a plain read keeps naming the property.
@@ -2091,7 +2085,7 @@ describe("Swift protocol property requirements", () => {
     });
   });
 
-  it("leaves a receiver typed any, some, optional, or generic unresolved and keeps the references partial", async () => {
+  it("names the requirement through written protocol types but not through a generic constraint", async () => {
     const rows = [
       "protocol Named { var title: String { get } }",
       "func plain(_ n: Named) { _ = n.title }",
@@ -2103,12 +2097,10 @@ describe("Swift protocol property requirements", () => {
     await withFixture("cg-swift-requirement-receivers-", { "Receivers.swift": rows }, async (fixture, root) => {
       const at = (line: number, token: string) => siteOf(fixture, "Receivers.swift", line, token);
       await eachIndexPass(root, async (index) => {
-        // Only a type written as the protocol alone proves the receiver. The others are documented limits: the member
-        // is not named, and the requirement's references say they may be missing a use.
-        await expectGoto(index, at(2, "title"), at(1, "title"));
-        for (const line of [3, 4, 5, 6]) await expectUnresolved(index, at(line, "title"));
+        for (const line of [2, 3, 4, 5]) await expectGoto(index, at(line, "title"), at(1, "title"));
+        await expectUnresolved(index, at(6, "title"));
         const references = await referenceAnswer(index, at(1, "title"));
-        expect(references.sites).toEqual(["Receivers.swift:1", "Receivers.swift:2"]);
+        expect(references.sites).toEqual([1, 2, 3, 4, 5].map((line) => `Receivers.swift:${line}`));
         expect(references.state).toBe("partial");
       });
     });
@@ -2698,4 +2690,230 @@ describe("Swift member selectors", () => {
       });
     });
   });
+});
+
+describe("Swift synthesized initializer labels", () => {
+  it.each([
+    ["struct", ["struct Point {", "  var x: Int", "  var label: String", "}"], 'Point(x: 1, label: "a")', "x", true],
+    [
+      "extension init",
+      ["struct Point {", "  var x: Int", "}", "extension Point { init() { self = Point(x: 1) } }"],
+      "Point(x: 2)",
+      "x",
+      true,
+    ],
+    ["own init", ["struct Point {", "  var x = 0", "  init(x: Int) {}", "}"], "Point(x: 1)", "x", false],
+    ["class", ["class Point {", "  var x = 0", "  init(x: Int) {}", "}"], "Point(x: 1)", "x", false],
+    [
+      "let with default",
+      ["struct Point {", "  let x = 0", "}", "extension Point { init(x: Int) { self.init() } }"],
+      "Point(x: 1)",
+      "x",
+      false,
+    ],
+    [
+      "static",
+      ["struct Point {", "  static var x = 0", "}", "extension Point { init(x: Int) { self.init() } }"],
+      "Point(x: 1)",
+      "x",
+      false,
+    ],
+    [
+      "lazy",
+      ["struct Point {", "  lazy var x = 0", "}", "extension Point { init(x: Int) { self.init() } }"],
+      "Point(x: 1)",
+      "x",
+      false,
+    ],
+    [
+      "computed",
+      ["struct Point {", "  var x: Int { 0 }", "}", "extension Point { init(x: Int) { self.init() } }"],
+      "Point(x: 1)",
+      "x",
+      false,
+    ],
+    ["leading-dot init", ["struct Point {", "  var x: Int", "}"], ".init(x: 1)", "x", true],
+    ["qualified init", ["struct Point {", "  var x: Int", "}"], "Point.init(x: 1)", "x", true],
+    ["qualified type", ["struct Outer { struct Point {", "  var x: Int", "} }"], "Outer.Point(x: 1)", "x", true],
+    ["typealias", ["struct Point {", "  let x: Int", "}", "typealias Alias = Point"], "Alias(x: 1)", "x", true],
+    ["Self", ["struct Point {", "  var x: Int", "}"], "Self(x: 1)", "x", true],
+    [
+      "other type",
+      ["struct Point {", "  var label: String", "}", "struct Other { var label: String }"],
+      'Other(label: "b")',
+      "label",
+      false,
+    ],
+    [
+      "other typealias",
+      ["struct Point {", "  var x: Int", "}", "struct Other { var x: Int }", "typealias Alias = Other"],
+      "Alias(x: 1)",
+      "x",
+      false,
+    ],
+    [
+      "same-named function label",
+      ["struct Point {", "  var x: Int", "}", "func make(x: Int) -> Point { fatalError() }"],
+      "make(x: 1)",
+      "x",
+      false,
+    ],
+  ] as const)("%s", async (kind, model, call, name, partial) => {
+    const read = kind === "static" ? "Point" : "point";
+    const type = kind === "qualified type" ? "Outer.Point" : "Point";
+    const construction =
+      kind === "Self"
+        ? `extension Point { static func build() -> Self { ${call} } }`
+        : `let value${kind === "leading-dot init" ? ": Point" : ""} = ${call}`;
+    const use = [
+      construction,
+      `func read(_ point: ${type}) -> ${name === "label" ? "String" : "Int"} { ${read}.${name} }`,
+    ];
+    await withFixture("cg-swift-memberwise-", { "Model.swift": model, "Use.swift": use }, async (fixture, root) => {
+      const at = siteOf(fixture, "Model.swift", 2, name);
+      const label = siteOf(fixture, "Use.swift", 1, `${name}:`);
+      const access = siteOf(fixture, "Use.swift", 2, `.${name}`);
+      const readSite = { ...access, column: access.column + 1 };
+      const edits = [`Model.swift:2:${at.column}`, `Use.swift:2:${readSite.column}`];
+      await eachIndexPass(root, async (index) => {
+        await expectUnresolved(index, label);
+        await expectGoto(index, readSite, at);
+        expect(await referenceAnswer(index, at)).toMatchObject({
+          state: partial ? "partial" : "complete",
+          reasons: partial ? ["strategy_unavailable"] : [],
+        });
+        expect(await referenceSpots(index, at)).toEqual(edits);
+      });
+      await eachRenameSession(root, async (session) => {
+        expect(await renamePreview(session, root, name, "Model.swift", 2)).toMatchObject({
+          safe: !partial,
+          spots: edits,
+          unsafe: partial ? ["unresolved_reference"] : [],
+        });
+      });
+    });
+  });
+});
+
+it("calls static but not instance members through Swift Self", async () => {
+  const rows = [
+    "class Subject {",
+    "  static func make() {}",
+    "  func inst() {}",
+    "  func exercise() {",
+    "    Self.make()",
+    "    Self.inst()",
+    "  }",
+    "}",
+    "class Decoy { static func inst() {}; static func make() {} }",
+  ];
+  await withFixture("cg-swift-static-self-", { "Subject.swift": rows }, async (fixture, root) => {
+    const at = (line: number, token: string) => siteOf(fixture, "Subject.swift", line, token);
+    await eachIndexPass(root, async (index) => {
+      const make = at(2, "make");
+      await expectGoto(index, at(5, "make"), make);
+      await expectUnresolved(index, at(6, "inst"));
+      const graph = await buildSymbolGraphDetailed(index);
+      await expectCalls(index, graph, make.file, "exercise", [make]);
+    });
+  });
+});
+
+it("resolves written receivers to visible extensions of unindexed Swift types", async () => {
+  const extensions = [
+    "import Foundation",
+    "extension String {",
+    "  func computedKey(with id: Int) {}",
+    "  static func makeKey() {}",
+    "  func duplicate() {}",
+    "}",
+    "extension URL {",
+    "  func endpoint() {}",
+    "  private func hidden() {}",
+    "}",
+  ];
+  const alternatives = ["extension String { func computedKey() {}; func duplicate() {} }"];
+  const uses = [
+    "import Foundation",
+    "struct Decoy { func computedKey(with id: Int) {}; func endpoint() {} }",
+    "struct Host {",
+    '  var string: String { "" }',
+    "  var url: URL! { nil }",
+    "  func property() { self.string.computedKey(with: 1) }",
+    "  func forced() { self.url.endpoint() }",
+    "}",
+    "func parameter(_ key: String) { key.computedKey(with: 1) }",
+    "func optional(_ key: String?) { key?.computedKey(with: 1) }",
+    "func local(_ candidate: URL) { let value: URL = candidate; value.endpoint() }",
+    "func invalidStatic(_ key: String) { key.makeKey() }",
+    "func staticUse() { String.makeKey() }",
+    "func ambiguous(_ key: String) { key.duplicate() }",
+    "func hidden(_ value: URL) { value.hidden() }",
+    "class Base { struct String { func computedKey(with id: Int) {} } }",
+    "class Child: Base {",
+    "  func project(_ key: String) { key.computedKey(with: 1) }",
+    "  func notExternal(_ key: String) { key.duplicate() }",
+    "}",
+  ];
+  await withFixture(
+    "cg-swift-external-extension-",
+    {
+      "Extensions.swift": extensions,
+      "Alternative.swift": alternatives,
+      "Use.swift": uses,
+      "Other/UseOther.swift": ["func otherUnit(_ key: String) { key.computedKey(with: 1) }"],
+    },
+    async (fixture, root) => {
+      const at = (line: number, token: string, occurrence = 0) => siteOf(fixture, "Use.swift", line, token, occurrence);
+      const extension = (line: number, token: string) => siteOf(fixture, "Extensions.swift", line, token);
+      await eachIndexPass(root, async (index) => {
+        const key = extension(3, "computedKey");
+        const endpoint = extension(8, "endpoint");
+        const make = extension(4, "makeKey");
+        const project = at(16, "computedKey");
+        const positives = [
+          [6, "computedKey", "property", key],
+          [7, "endpoint", "forced", endpoint],
+          [9, "computedKey", "parameter", key],
+          [10, "computedKey", "optional", key],
+          [11, "endpoint", "local", endpoint],
+          [13, "makeKey", "staticUse", make],
+          [18, "computedKey", "project", project],
+        ] as const;
+        const negatives = [
+          [12, "makeKey", "invalidStatic", 0],
+          [14, "duplicate", "ambiguous", 0],
+          [15, "hidden", "hidden", 1],
+          [19, "duplicate", "notExternal", 0],
+        ] as const;
+        const graph = await buildSymbolGraphDetailed(index);
+        const file = fixture.paths["Use.swift"]!;
+        for (const [line, token, caller, target] of positives) {
+          await expectGoto(index, at(line, token), target);
+          await expectCalls(index, graph, file, caller, [target]);
+        }
+        for (const [line, token, caller, occurrence] of negatives) {
+          await expectUnresolved(index, at(line, token, occurrence));
+          await expectCalls(index, graph, file, caller, []);
+        }
+        const other = siteOf(fixture, "Other/UseOther.swift", 1, "computedKey");
+        await expectUnresolved(index, other);
+        await expectCalls(index, graph, other.file, "otherUnit", []);
+        expect(await referenceAnswer(index, key)).toMatchObject({
+          sites: ["Extensions.swift:3", "Use.swift:6", "Use.swift:9", "Use.swift:10"],
+          state: "partial",
+        });
+        expect(await referenceAnswer(index, endpoint)).toMatchObject({
+          sites: ["Extensions.swift:8", "Use.swift:7", "Use.swift:11"],
+          state: "partial",
+        });
+      });
+      await eachRenameSession(root, async (session) => {
+        expect(await renamePreview(session, root, "computedKey", "Extensions.swift", 3)).toMatchObject({
+          safe: false,
+          edits: ["Extensions.swift:3", "Use.swift:6", "Use.swift:9", "Use.swift:10"],
+        });
+      });
+    },
+  );
 });

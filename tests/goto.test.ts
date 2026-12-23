@@ -3421,6 +3421,7 @@ describe("Go to Definition", () => {
           [site("Other.swift", 4, "`default`"), "Other.swift", 5],
           [site("Api.swift", 19, "`plainOnly`"), "Api.swift", 18],
           [site("Use.swift", 18, "`plainOnly`"), "Api.swift", 18],
+          [site("Use.swift", 19, "`plainOnly`"), "Api.swift", 18],
           [site("Other.swift", 6, "plainOnly"), "Other.swift", 6],
         ] as const) {
           await testGoToDefinition(index, use.file, use.line, use.column, paths[target]!, line);

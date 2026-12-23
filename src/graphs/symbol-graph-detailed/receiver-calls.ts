@@ -1254,7 +1254,11 @@ export function nodeDeclaresStatic(node: SyntaxNodeLike, source: string): boolea
     return !!receiver && sliceText(receiver, source).trim() === "self";
   }
   if (node.type === "static" || node.type === "static_modifier") return true;
-  if (node.type === "storage_class_specifier" || node.type === "modifier" || node.type === "property_modifier") {
+  if (node.type === "property_modifier") {
+    const modifier = node.child(0)?.type;
+    return modifier === "static" || modifier === "class";
+  }
+  if (node.type === "storage_class_specifier" || node.type === "modifier") {
     return sliceText(node, source).trim() === "static";
   }
   if (node.type === "class") {
@@ -1382,15 +1386,8 @@ export function classifyReceiver(
   let proof = proofCache?.get(cacheKey);
   if (!proof) {
     const rules = syntax.policy?.receiverResolution?.syntax;
-    const positionedType = receiverIsName ? rules?.positionedBindingType : undefined;
-    if (positionedType) {
-      const scope = typeof scopeIndex === "function" ? scopeIndex() : scopeIndex;
-      const typeNode = scope ? positionedType(receiver, source, sup, syntax, receiverSyntaxDeps, scope) : null;
-      proof = {
-        typeEvidence: typeNode ? { typeNode, origin: "declared-type" } : null,
-        locallyBound: typeNode === null,
-      };
-    } else if (receiverIsName && rules?.writtenType) {
+    if (receiverIsName && rules?.writtenType) {
+      // The positioned lookup owns this name, including construction at its exact declarator.
       // Only an untyped declaration can use the existing call-result proof.
       const scope = typeof scopeIndex === "function" ? scopeIndex() : scopeIndex;
       const binding = scope && findClosestScopeBinding(scope, text, receiver, sup);
@@ -1442,9 +1439,6 @@ export function classifyReceiver(
       typeNode,
       memberScope: hasStaticMemberDistinction(sup.id) ? "instance" : "any",
     };
-  }
-  if (proof.locallyBound && syntax.policy?.receiverResolution?.syntax?.positionedBindingType) {
-    return { kind: "unknown", receiver };
   }
   if (importProof === "static-type") {
     return { kind: "named-type", proof: "static-type", typeName: text, typeNode: receiver, memberScope: "static" };

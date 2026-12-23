@@ -5677,6 +5677,7 @@ describe("Find References", () => {
           site("Api.swift", 18, "plainOnly"),
           site("Api.swift", 19, "`plainOnly`"),
           site("Use.swift", 18, "`plainOnly`"),
+          site("Use.swift", 19, "`plainOnly`"),
         ]);
         await assertExact(site("Other.swift", 6, "plainOnly"), [site("Other.swift", 6, "plainOnly")]);
         await assertExact(site("Api.swift", 3, "`Widget`"), [

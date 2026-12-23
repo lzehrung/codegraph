@@ -1,0 +1,1 @@
+Recognize Swift bare nominal spellings eligible for visible external type extensions.

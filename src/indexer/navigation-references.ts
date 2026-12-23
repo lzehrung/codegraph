@@ -878,6 +878,7 @@ async function receiverProofUnavailable(
       // member-declaring definition, every supertype resolves, and none declare this member.
       const writtenType = syntax.policy?.receiverResolution?.syntax?.writtenType;
       if (
+        !syntax.policy?.receiverResolution?.syntax?.receiverOmissionsUnproven &&
         !(writtenType && receiver.kind === "declared-return") &&
         (receiver.kind !== "unknown" || writtenType) &&
         (await provenClassifiedReceiverOmitsMember(
@@ -1486,6 +1487,7 @@ export async function collectVerifiedNamedNodeReferences(
             index,
             definition: expectedDef,
             sameFile: candidateFileKey === fileIdentityKey(expectedDef.file),
+            deps: memberLookupDeps,
             resolve: async (at) => {
               const { line, column } = toRange(at).start;
               const result = await resolveDefinition({ file: fileId, line, column }, parsed);

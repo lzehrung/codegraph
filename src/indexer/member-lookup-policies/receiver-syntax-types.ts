@@ -24,6 +24,8 @@ export type ImplicitReceiverRules = Readonly<{
   references?: Readonly<Record<string, true>>;
   names?: "all";
   memberRoot?: (name: SyntaxNodeLike) => boolean;
+  /** A use that also sees type declarations in lexical enclosing owners. */
+  enclosingTypes?: (name: SyntaxNodeLike) => boolean;
   staticContext?: boolean;
   namedMissHidesImports?: boolean;
   staticMissChecksInstance?: boolean;

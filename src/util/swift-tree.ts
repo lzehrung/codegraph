@@ -40,6 +40,16 @@ export function isSwiftExtensionTypeName(node: SyntaxNodeLike): boolean {
   return node.type === "type_identifier" && swiftExtensionOwnerType(node) !== null;
 }
 
+/** A use in a Swift type spelling, not an expression receiver or declaration name. */
+export function isSwiftTypeName(node: SyntaxNodeLike): boolean {
+  if (node.type !== "type_identifier" || node.parent?.type !== "user_type") return false;
+  // Recovered comparisons can look like calls to nested generic types. Keep expression
+  // lookup for a constructor expression rather than treating its tokens as annotations.
+  let parent = node.parent.parent;
+  while (parent?.type === "user_type" || parent?.type === "type_arguments") parent = parent.parent;
+  return parent?.type !== "constructor_expression";
+}
+
 /**
  * The second or later segment of a dotted extension owner (`Inner` in `extension Outer.Inner`).
  * It is a member of the segments before it, so its own spelling proves no binding.
@@ -142,7 +152,7 @@ const TYPE_BODY_TYPES: Readonly<Record<string, true>> = {
   source_file: true,
 };
 
-/** Syntax that can introduce a local, including a standalone tuple declaration the scope model does not bind. */
+/** Syntax that can introduce a local, including an element of a tuple pattern. */
 function isPotentialLocalBinder(identifier: SyntaxNodeLike): boolean {
   const parent = identifier.parent;
   if (!parent) return false;

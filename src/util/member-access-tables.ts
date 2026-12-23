@@ -21,6 +21,8 @@ export type ReceiverKeywords = {
   own: readonly string[];
   /** Own-type keywords that name an instance rather than the type itself. */
   instanceOwn: readonly string[];
+  /** Own-type keywords that can name only static or class members. */
+  staticOwn?: readonly string[];
   /** Keywords naming a supertype of the declaring type. */
   supertype: readonly string[];
   /** A supertype keyword can retain both member scopes (PHP late static binding). */
@@ -189,7 +191,6 @@ const CPP_QUALIFIED_ACCESS_SHAPE: MemberAccessShape = {
 };
 
 const THIS_SUPER_RECEIVERS: ReceiverKeywords = { own: ["this"], instanceOwn: ["this"], supertype: ["super"] };
-const SELF_RECEIVERS: ReceiverKeywords = { own: ["self"], instanceOwn: ["self"], supertype: ["super"] };
 
 /** A JavaScript or TypeScript class expression (`const X = class extends Base { ... }`) is a value, not a declaration. */
 const JS_TS_ANONYMOUS_OWNERS: readonly AnonymousOwnerForm[] = [{ nodeType: "class", bodyType: "class_body" }];
@@ -436,7 +437,7 @@ export const MEMBER_ACCESS_ROWS: Record<string, MemberAccessRow> = {
       { nodeTypes: ["navigation_expression"], object: { namedIndex: 0 }, property: { navigation: true } },
     ],
     memberNameWrapperType: "navigation_suffix",
-    receiverKeywords: SELF_RECEIVERS,
+    receiverKeywords: { own: ["self", "Self"], instanceOwn: ["self"], staticOwn: ["Self"], supertype: ["super"] },
     receiverAncestry: {
       clauses: [
         {
@@ -536,9 +537,10 @@ export function keywordReceiverKind(languageId: string, receiverName: string): "
  * Other own keywords name the declaring type and may still bind instance members
  * (PHP `self::` / `static::` late static binding), so they do not force a static-only filter.
  */
-export function ownReceiverMemberScope(languageId: string, receiverName: string): "instance" | "any" | null {
+export function ownReceiverMemberScope(languageId: string, receiverName: string): "instance" | "static" | "any" | null {
   const keywords = MEMBER_ACCESS_ROWS[languageId]?.receiverKeywords;
   if (!keywords?.own.includes(receiverName)) return null;
+  if (keywords.staticOwn?.includes(receiverName)) return "static";
   return keywords.instanceOwn.includes(receiverName) ? "instance" : "any";
 }
 
