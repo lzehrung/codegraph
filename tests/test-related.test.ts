@@ -137,6 +137,8 @@ describe("affected Vitest selection", () => {
         "tests/source-structure.test.ts",
         "tests/cross-consumer-agreement.test.ts",
         "tests/receiver-ownership.test.ts",
+        "tests/workspace-symbols.test.ts",
+        "tests/unused-exports.test.ts",
         "tests/edge-corpus.test.ts",
       ];
       const sources = Object.fromEntries([...consumers, otherTest].map((test) => [test, ""]));
