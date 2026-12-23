@@ -9,6 +9,50 @@ GitHub Releases remain the certified publish record. This file summarizes every 
 
 ## [Unreleased]
 
+## [3.10.1] - 2026-12-23
+
+### Fixed
+
+- C references and rename previews report when selectors or designated initializers for simple field declarations cannot be verified.
+- Fix 12 problems in command and tool output. MCP `file_deps`, `deps`, and `rdeps` list direct dependencies unless a `depth` is given, as their schema says, and pretty `refs` and `rename-preview` name the files that coverage skipped (`rename-preview --json` adds `uncheckedFiles` to the site). Pretty `callers`, `callees`, `supertypes`, and `subtypes` print `depth N`, `cycles` uses the singular and project-relative hint paths, `orient` groups each file under its folder, `symbols` prints the handle, `affected` suggests a higher `--depth`, and `search` no longer prints column `0` for a chunk. Pretty `impact` drops the empty gap after a file without symbols, and `impact` and `review` leave function-local variables out of their symbol lists and counts and say how many (`review --json` adds `functionScoped` to symbols).
+- Go `goToDefinition` on the blank identifier `_` returns `not_found` instead of another `_` declaration in the package. `_` is no longer a symbol, a reference target, a rename handle, or a detailed graph node.
+- Go field references and rename previews no longer claim completeness when a downstream package may use an exported field through another package's struct.
+- Go `goToDefinition` no longer selects a method just because an unproven local receiver has the same name as its package type. An unresolved field selector no longer points to a same-named local. `findReferences` excludes those unproven sites and keeps coverage partial for the possible members.
+- The packet help and the MCP portable-handle docs now say that printed columns are 1-based, matching the `symbols`, `search`, `refs` and `goto` output.
+- Zig member selectors no longer fall back to same-named block-local declarations, so go-to-definition, references, and rename previews no longer mistake those selectors for local uses.
+- PHP constructor-promoted parameters report partial references and unsafe rename previews when a same-named constructor argument cannot be verified.
+- Member lookup no longer mistakes a receiver's own variable declaration or an initializer local for a member. It still finds members of explicit bodies such as C++ inline aggregates, Go inline interfaces, PHP anonymous classes, Zig container constants, and Kotlin enum entries.
+- Resolve Python parameter and return annotations in the enclosing scope, including type parameters and unambiguous forward references. Reference and rename results include proven annotation uses without changing a same-named value parameter, and calls on the annotated class keep their call edges. Class and instance attribute renames stay unsafe when either can supply the same name and the initializer does not provably replace the class default.
+- A receiver no longer borrows a type from a same-named outer variable when a closer binding shadows it. Unproven calls stay unresolved, and their possible references do not make a rename look safe.
+- Rust let chains, `for` loops, and shorthand bindings in `let` statements and function parameters now resolve reads to the binding in scope rather than a same-named outer declaration. Rename previews preserve struct field names when expanding an unmodified shorthand binding.
+- Rust go-to-definition, references, and rename previews now use the earlier binding in a `let` initializer or `let ... else` failure block. If a same-named pattern prevents resolution, including in a `for` loop body, the read stays unresolved and rename previews are unsafe. In ripgrep, 143 reads that wrongly pointed back to the pending `let` now stay unresolved, including four `for` pattern reads and four `hir::` path qualifiers. Macro selectors no longer reference same-named locals or free functions: 22 sites across 10 ripgrep declarations, plus four `label` selectors inside `let` initializers; bare arguments and calls still count.
+- Rust field reads no longer resolve to same-named methods. Unresolved calls that may dispatch through `Deref` or another impl keep references partial and rename previews unsafe.
+- Resolve Rust pattern bindings in `if let`, `while let`, `let ... else`, match arms, and closure parameters. Navigation, references, rename previews, and call edges use the binding in scope rather than a same-named outer declaration. A bare pattern that names a constant or unit variant imported through a glob remains `not_found`, with partial references and an unsafe rename preview.
+- Swift optional, pattern, loop, and catch bindings now resolve to the correct local declaration instead of a same-named outer declaration. Bindings inside accessors no longer shadow names in sibling accessors or later type members. Implicit member names such as `.image` do not count as references to a same-named local.
+- Swift member lookup uses the binding in scope instead of a same-named outer binding. Closure bodies use their own capture bindings, while capture initializers read outer bindings. For `[x]` and `[weak x]`, references to the outer binding are now partial, and rename previews that were safe are now unsafe.
+
+### Security
+
+- Update the transitive `hono` dependency to 4.13.28 for GHSA-fchq-xxfc-3c5m. The advisory concerns its AWS Lambda adapters, which Codegraph does not use.
+
+### Documentation
+
+- Show real command, tool, and program output in the CLI reference, the MCP server guide, the agent workflows guide, the search, chunking, library API, how-it-works, caching, and installation guides, and the benchmark and language-support guides. Each page opens with an overview, and one small sample project runs through them, including a `partial` reference answer, a complete task that changes a price helper, and a first run, a no-change run, an edit, and a `stale` session.
+- Shorter, newcomer-friendly CLI reference, library API, caching, language-support, contributing and benchmark guides. Review workflow details moved to a separate maintainer reference (`docs/review-workflows.md`).
+- The docs site header shows the name in lowercase, `codegraph`, as the CLI and packages spell it.
+
+### Internal
+
+- Confirm changed answer ledger targets and declaration-position replays in reordered batches. Use isolated checks for disagreements, failures, and a deterministic sample, falling back to isolated checks for every target to confirm if either sample disagrees. Use `--solo-all` to opt into isolated checks from the start.
+- Add edge-corpus regressions for everyday cross-file receivers, shadowing, and false-safe renames. Record known wrong and missing answers so changes in either direction are visible.
+- Generate and check the examples in the review workflows, CLI, MCP, agent workflows, search, chunking, library API, how-it-works, caching, installation, benchmark, and language-support guides from fixture answers, one committed sample project (`tests/fixtures/doc-tour`), committed example programs (`tests/fixtures/doc-programs`), a real MCP server, and the workflow test harness. Reject private data in generated and checked examples.
+- The answer ledger tests pass in a checkout with uncommitted changes, such as the release job after it sets the package versions.
+- Add `npm run recall` to measure the share of pinned member-use sites with a goto answer and check it against a committed per-language floor.
+- Reuse worker-built answer snapshots, graph snapshots, and answer ledgers in pre-merge reviews.
+- Reduce differential review overhead with language-matched evidence, deterministic preparation, and scoped cache checks. Keep independent verification of material findings and require a fixes review for substantive fix rounds.
+- Each Vitest run writes its temporary files to one directory and deletes it at the end. The next run removes the directory of a run that was killed. Set `CODEGRAPH_KEEP_TEST_TEMP=1` to keep the files.
+- Run routine heavy maintainer jobs in shared slots and keep paired timing exclusive. Use a local docs-only merge gate for prose and site changes while keeping documentation checks, exact-head CI and release safeguards.
+
 ## [3.10.0] - 2026-12-21
 
 ### Added
@@ -1305,7 +1349,8 @@ GitHub Releases remain the certified publish record. This file summarizes every 
 
 See the [GitHub Releases](https://github.com/lzehrung/codegraph/releases) page for certified package versions, native package counterparts, checksums, and standalone preview assets.
 
-[Unreleased]: https://github.com/lzehrung/codegraph/compare/v3.10.0...HEAD
+[Unreleased]: https://github.com/lzehrung/codegraph/compare/v3.10.1...HEAD
+[3.10.1]: https://github.com/lzehrung/codegraph/releases/tag/v3.10.1
 [3.10.0]: https://github.com/lzehrung/codegraph/releases/tag/v3.10.0
 [3.9.0]: https://github.com/lzehrung/codegraph/releases/tag/v3.9.0
 [3.8.0]: https://github.com/lzehrung/codegraph/releases/tag/v3.8.0
