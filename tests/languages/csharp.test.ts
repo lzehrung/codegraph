@@ -1302,14 +1302,17 @@ describe("C# method parameters as locals", () => {
   it("lists a method parameter as a local and resolves it through goto", async () => {
     const root = await mkdtemp(path.join(os.tmpdir(), "cg-csharp-method-params-"));
     const file = path.join(root, "Params.cs");
-    const source = [
+    const lines = [
       "public class Greeter {",
       "  public void Greet(string name, int times) {",
       "    System.Console.WriteLine(name);",
       "  }",
+      "  void Method(ref readonly int value) {}",
+      "  int Read() { return this.value; }",
       "}",
       "",
-    ].join("\n");
+    ];
+    const source = lines.join("\n");
     try {
       await writeFile(file, source, "utf8");
       const index = await createTestIndexFromFiles(root, [file]);
@@ -1319,14 +1322,15 @@ describe("C# method parameters as locals", () => {
       expect(nameParam.length).toBeGreaterThan(0);
 
       // `name` is used inside the method body; goto resolves it to the parameter declaration.
-      const useLine = 3;
-      const useColumn = source.split("\n")[useLine - 1].indexOf("name") + 1;
-      const goto = await goToDefinition(index, { file, line: useLine, column: useColumn });
+      const goto = await goToDefinition(index, { file, line: 3, column: columnOf(lines, 3, "name") });
       expect(goto.status).toBe("ok");
       if (goto.status === "ok") {
         expect(goto.definition.localName).toBe("name");
         expect(goto.definition.range.start.line).toBe(2);
       }
+      expect(await goToDefinition(index, { file, line: 6, column: columnOf(lines, 6, "value") })).toMatchObject({
+        status: "not_found",
+      });
     } finally {
       await rm(root, { recursive: true, force: true });
     }

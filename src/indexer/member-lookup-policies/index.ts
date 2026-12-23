@@ -28,7 +28,11 @@ import {
 } from "./go-owner.js";
 import { goDeclaresStructField, goUnprovenReferenceCandidate } from "../scope-binding-policies/go-binding.js";
 import { jvmCrossFileMemberHidden, jvmQualifiedOwner } from "./jvm-owner.js";
-import { javascriptOwnerResolution, typescriptOwnerResolution } from "./typescript-owner.js";
+import {
+  javascriptOwnerResolution,
+  typescriptOwnerResolution,
+  typescriptPropertyReferences,
+} from "./typescript-owner.js";
 import { typescriptReceiverSyntax } from "./typescript-receiver.js";
 import { pythonAttributeFamilyUnproven, pythonQualifiedOwner } from "./python-owner.js";
 import { kotlinExtensionMember, kotlinOwnerSyntax } from "./kotlin-owner.js";
@@ -128,12 +132,14 @@ export const MEMBER_LOOKUP_POLICIES: Readonly<Record<string, MemberLookupPolicy>
   },
   js: { separateMemberScopes: true, ownerResolution: javascriptOwnerResolution },
   ts: {
+    ...typescriptPropertyReferences,
     separateMemberScopes: true,
     receiverResolution: { syntax: typescriptReceiverSyntax },
     ownerResolution: typescriptOwnerResolution,
     graph: graphRulesFor("ts"),
   },
   tsx: {
+    ...typescriptPropertyReferences,
     separateMemberScopes: true,
     receiverResolution: { syntax: typescriptReceiverSyntax },
     ownerResolution: typescriptOwnerResolution,

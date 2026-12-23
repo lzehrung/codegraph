@@ -39,6 +39,10 @@ import {
 } from "./helpers/header-parameter-fixture.js";
 import { placeOf, withBatch3Fixture } from "./helpers/csharp-java-batch3-fixture.js";
 import { coldSnapshot } from "./helpers/warm-builds.js";
+import {
+  parameterPropertyRedeclarationFixture,
+  parameterPropertyReferenceFixture,
+} from "./helpers/typescript-parameter-properties-fixture.js";
 import { symbolId } from "../src/index.js";
 import { closeDiskCacheDatabase } from "../src/indexer/build-cache.js";
 import {
@@ -163,11 +167,12 @@ async function typeErrorsAfter(root: string, edits: readonly RenameEdit[]): Prom
     }
     await fsp.writeFile(absolute, text, "utf8");
   }
-  const files = (await fsp.readdir(root)).filter((name) => name.endsWith(".ts")).map((name) => path.join(root, name));
+  const files = (await fsp.readdir(root)).filter((name) => /\.tsx?$/.test(name)).map((name) => path.join(root, name));
   const program = ts.createProgram(files, {
     noEmit: true,
     strict: true,
     skipLibCheck: true,
+    jsx: ts.JsxEmit.Preserve,
     target: ts.ScriptTarget.ES2022,
     module: ts.ModuleKind.ESNext,
     moduleResolution: ts.ModuleResolutionKind.Bundler,
@@ -401,6 +406,192 @@ describe("rename preview", () => {
         }
       },
     );
+  });
+
+  it.each([
+    { extension: "ts", redeclares: false },
+    { extension: "ts", redeclares: true },
+    { extension: "tsx", redeclares: false },
+  ] as const)(
+    "renames a $extension parameter property with a redeclaration present: $redeclares",
+    async ({ extension, redeclares }) => {
+      const { sources, declaration, uses } = parameterPropertyReferenceFixture(extension, redeclares);
+      await withBatch3Fixture("cg-ts-parameter-property-rename-", sources, async ({ root }) => {
+        const snapshot = await coldSnapshot(root);
+        const at = placeOf(sources, declaration);
+        const symbols = await workspaceSymbolsInSnapshot(snapshot, { query: declaration.token });
+        const target = symbols.symbols.find(
+          (symbol) =>
+            symbol.location.file === declaration.file &&
+            symbol.location.range.start.line === at.line &&
+            symbol.location.range.start.column === at.column,
+        );
+        if (!target) throw new Error("Missing parameter property rename target");
+        const result = await previewRenameInSnapshot(snapshot, { root, handle: target.handle, newName: "storage" });
+        expect(result.safe, JSON.stringify(result.unsafeSites)).toBe(!redeclares);
+        const wanted = [declaration, ...uses].map((site) => {
+          const { line, column } = placeOf(sources, site);
+          return `${site.file}:${line}:${column}`;
+        });
+        expect(
+          editSites(result)
+            .map((site) => site.join(":"))
+            .sort(),
+        ).toEqual(wanted.sort());
+        if (redeclares) {
+          expect(result.unsafeSites).toContainEqual(
+            expect.objectContaining({
+              reason: "unresolved_reference",
+              provenance: expect.objectContaining({ reason: "Reference coverage is partial (strategy_unavailable)." }),
+            }),
+          );
+          const shadow = symbols.symbols.find(
+            ({ location }) => location.file === `shadow.${extension}` && location.range.start.line === 4,
+          );
+          if (!shadow) throw new Error("Missing subclass field rename target");
+          const subclass = await previewRenameInSnapshot(snapshot, { root, handle: shadow.handle, newName: "storage" });
+          expect(subclass.safe).toBe(false);
+        } else {
+          expect(await typeErrorsAfter(root, result.edits)).toEqual([]);
+        }
+      });
+    },
+  );
+
+  describe.each(["ts", "tsx"] as const)("TypeScript field keys in %s", (extension) => {
+    describe.each([
+      { form: "ordinary field", declaration: "  readonly repo = 1;" },
+      { form: "parameter property", declaration: "  constructor(readonly repo = 1) {}" },
+    ])("$form", ({ declaration }) => {
+      it.each([
+        ["shorthand", "  readKey() { const { repo } = this; return repo; }", ""],
+        ["renamed binding", "", "export function key(host: Host) { const { repo: r } = host; return r; }"],
+        ["string subscript", '  readKey() { return this["repo"]; }', ""],
+        ["template subscript", "  readKey() { return this[`repo`]; }", ""],
+        ["indexed access type", "", 'export type Key = Host["repo"];'],
+        ["inherited indexed access type", "", 'class Child extends Host {} export type Key = Child["repo"];'],
+        [
+          "indexed access through an alias",
+          "",
+          'type Base = Host; interface View extends Base {} export type Key = View["repo"];',
+        ],
+        ["call result", "", 'declare function make(): Host; export const key = make()["repo"];'],
+        [
+          "generic receiver",
+          "",
+          'interface Box<T> { repo: T } export function key(b: Box<number>) { return b["repo"]; }',
+        ],
+        [
+          "shadowed Record",
+          "",
+          'type Record<K, V> = Host; export function key(b: Record<string, number>) { return b["repo"]; }',
+        ],
+        ["only decoys", "", ""],
+      ])("does not edit %s", async (form, ownKey, crossFileKey) => {
+        const host = `host.${extension}`;
+        const consumer = `consumer.${extension}`;
+        const sources = {
+          [host]: ["export class Host {", declaration, "  read() { return this.repo; }", ownKey, "}", ""].join("\n"),
+          [consumer]: ['import { Host } from "./host";', "export function read(host: Host) { return host.repo; }"].join(
+            "\n",
+          ),
+          [`decoy.${extension}`]: [
+            "class OtherBase {}",
+            "class Other extends OtherBase { constructor(readonly repo = 2) { super(); } }",
+            'export function other(x: Other) { const { repo } = x; return x["repo"] + repo; }',
+            'export type OtherKey = Other["repo"];',
+            "const plain = { repo: 1 };",
+            "export const { repo: direct } = { repo: 5 };",
+            'export const subscript = plain["repo"];',
+            "interface Opts { repo: number }",
+            "type Shape = { repo: number };",
+            "export function patterns({ repo }: { repo: number }, o: Opts, a: Shape, r: Record<string, number>) {",
+            "  const { repo: fromOptions } = o;",
+            '  return repo + fromOptions + o["repo"] + a["repo"] + r["repo"];',
+            "}",
+            'export const unrelated = "repo";',
+          ].join("\n"),
+          [`keys.${extension}`]: ['import { Host } from "./host";', crossFileKey].join("\n"),
+        };
+        const complete = form === "only decoys";
+        await withBatch3Fixture("cg-ts-field-key-rename-", sources, async ({ files, root }) => {
+          const snapshot = await coldSnapshot(root);
+          const site = { file: host, line: 2, token: "repo" };
+          const at = placeOf(sources, site);
+          const refs = await navigationModule.findReferences(snapshot.index, { file: files[host]!, ...at });
+          expect(refs.status).toBe("ok");
+          if (refs.status !== "ok") return;
+          expect(refs.referenceCoverage.state).toBe(complete ? "complete" : "partial");
+          if (!complete) {
+            expect(refs.referenceCoverage.affectedFiles?.map((file) => path.basename(file))).toEqual([
+              ownKey ? host : `keys.${extension}`,
+            ]);
+          }
+          const wanted = [site, { file: host, line: 3, token: "repo" }, { file: consumer, line: 2, token: "repo" }]
+            .map((place) => {
+              const { line, column } = placeOf(sources, place);
+              return `${place.file}:${line}:${column}`;
+            })
+            .sort();
+          expect(
+            refs.references
+              .map(({ file, range }) => `${path.basename(file)}:${range.start.line}:${range.start.column}`)
+              .sort(),
+          ).toEqual(wanted);
+          const symbols = await workspaceSymbolsInSnapshot(snapshot, { query: "repo" });
+          const field = symbols.symbols.find(
+            ({ location }) => location.file === host && location.range.start.line === site.line,
+          );
+          if (!field) throw new Error("Missing field rename target");
+          const result = await previewRenameInSnapshot(snapshot, { root, handle: field.handle, newName: "storage" });
+          expect(result.safe, JSON.stringify(result.unsafeSites)).toBe(complete);
+          expect(
+            editSites(result)
+              .map((site) => site.join(":"))
+              .sort(),
+          ).toEqual(wanted);
+          if (complete) expect(await typeErrorsAfter(root, result.edits)).toEqual([]);
+        });
+      });
+    });
+  });
+
+  it.each([
+    { form: "without override", baseIndexed: true, override: false },
+    { form: "with override", baseIndexed: true, override: true },
+    { form: "with an unindexed base", baseIndexed: false, override: true },
+  ])("keeps a parameter property that redeclares a field unsafe $form", async ({ baseIndexed, override }) => {
+    const { sources, sites } = parameterPropertyRedeclarationFixture(baseIndexed, override);
+    await withBatch3Fixture("cg-ts-parameter-property-override-", sources, async ({ root, files }) => {
+      const snapshot = await coldSnapshot(root);
+      const symbols = await workspaceSymbolsInSnapshot(snapshot, { query: "repo" });
+      for (const { declaration, uses } of sites) {
+        const at = placeOf(sources, declaration);
+        const refs = await navigationModule.findReferences(snapshot.index, { file: files[declaration.file]!, ...at });
+        expect(refs).toMatchObject({
+          status: "ok",
+          referenceCoverage: { state: "partial", reasons: expect.arrayContaining(["strategy_unavailable"]) },
+        });
+        const field = symbols.symbols.find(
+          ({ location }) => location.file === declaration.file && location.range.start.line === at.line,
+        );
+        if (!field) throw new Error("Missing redeclared field");
+        const result = await previewRenameInSnapshot(snapshot, { root, handle: field.handle, newName: "storage" });
+        expect(result.safe).toBe(false);
+        expect(
+          editSites(result)
+            .map((entry) => entry.join(":"))
+            .sort(),
+        ).toEqual(
+          [declaration, ...uses]
+            .map((site) => {
+              const { line, column } = placeOf(sources, site);
+              return `${site.file}:${line}:${column}`;
+            })
+            .sort(),
+        );
+      }
+    });
   });
 
   it("renames a function exported through an import-and-export barrel at every importer, not a same-named decoy", async () => {

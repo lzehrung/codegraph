@@ -47,6 +47,7 @@ import {
   csharpTypeNameWithArity,
   type CsharpNamespaceRegion,
 } from "../util/csharp-tree.js";
+import { indexLanguagePolicyFor } from "./index-language-policies/index.js";
 import { callableFactsDiffer } from "./callable-identity.js";
 import {
   MEMBER_LOOKUP_POLICIES,
@@ -56,7 +57,10 @@ import {
   type MemberLookupDeps,
   type MemberUse,
 } from "./member-lookup-policies/index.js";
-import { fileIdentityKey } from "../util/paths.js";
+import { fileIdentityKey, isAbsoluteFilePath } from "../util/paths.js";
+import { tsconfigAliasMappedTails } from "./incremental-plan.js";
+import { loadTsconfigResolutionInputsFor } from "../util/resolution/tsconfig.js";
+import { loadWorkspaceConfig, resolvePackageSubpath } from "../util/workspace.js";
 import {
   collectMemberAccessChain,
   getMemberAccessParts,
@@ -505,6 +509,7 @@ export async function findSharedOwnerMemberDefinitions(params: {
 /** The navigation helpers a language policy may call; it cannot import them without a dependency cycle. */
 export const memberLookupDeps: MemberLookupDeps = {
   memberContainerForDefinition,
+  declarationReaches,
   resolveQualifiedCppOwner: resolveCppQualifiedMemberContainer,
   resolveRubyConstantReference,
   resolveJvmQualifiedPath,
@@ -2531,6 +2536,7 @@ export async function resolveMemberAccessDefinition(
         resolvedReceiver,
         hiddenReceiverType,
         tree,
+        loadParsedFile,
       );
     }
 
@@ -2547,7 +2553,10 @@ export async function resolveMemberAccessDefinition(
         receiverIsStaticType: receiverProof?.kind === "named-type" && receiverProof.proof === "static-type",
       });
       const memberScope = kotlinTypeReference || accessRules?.anyScope ? "any" : receiver.memberScope;
-      const targetContext = await ensureParsedContextForIndex(index, objDef.file);
+      const targetContext = await (loadParsedFile
+        ? loadParsedFile(objDef.file)
+        : ensureParsedContextForIndex(index, objDef.file));
+      if (!targetContext) return null;
       const targetPolicy = memberLookupPolicyFor(targetContext.sup.id);
       const start = objDef.range.start;
       const targetPosition = {
@@ -2592,6 +2601,7 @@ export async function resolveMemberAccessDefinition(
               report,
               accessRules?.use,
               classLevelReceiver,
+              targetContext,
             );
             if (!memberDef && report.named) {
               // Two members that both fit leave the target open. Named members that all reject the call hide the name
@@ -3235,37 +3245,23 @@ async function resolveReceiverTypeName(
   return resolveNamedMemberContainer(index, mod, trimmed, normalize);
 }
 
-/** The name that starts a base's spelling and the node that spells it: the base itself, or the root of a qualified one. */
-function heritageRoot(
-  parsed: ParsedFileContext,
-  base: DeclaredBaseType,
-): { name: string; node: SyntaxNodeLike } | null {
-  if (base.kind === "simple") {
-    return { name: base.name, node: parsed.tree.rootNode.descendantForIndex(base.at, base.at + base.name.length) };
-  }
-  if (base.kind !== "qualified") return null;
-  const chain = collectMemberAccessChain({ sup: parsed.sup, source: parsed.source, chainNode: base.node });
-  return chain ? { name: base.base, node: chain.base } : null;
-}
-
-/**
- * A JavaScript or TypeScript heritage name can be a parameter or variable that holds the base class
- * (`(Base) => class extends Base { ... }`), and a qualified one can hang off such a value
- * (`(ns) => class extends ns.Base { ... }`). No declaration names that base, however a same-named class or
- * namespace import elsewhere in the module resolves, so it stays unproven.
- */
-function heritageNameBoundToValue(
+/** JavaScript and TypeScript heritage can name a value binding instead of a class declaration. */
+function heritageBinding(
   index: ProjectIndex,
   mod: ModuleIndex,
   parsed: ParsedFileContext,
   base: DeclaredBaseType,
-): boolean {
-  if (!isJsTsLanguage(parsed.sup.id)) return false;
-  const root = heritageRoot(parsed, base);
-  if (!root) return false;
-  const scope = getOrBuildScopeIndex(index, mod.file, parsed.source, parsed.sup, mod, parsed.tree);
-  const binding = findClosestScopeBinding(scope, root.name, root.node, parsed.sup);
-  return binding?.kind === "param" || binding?.kind === "local";
+): Binding | null {
+  if (base.kind !== "simple" && base.kind !== "qualified") return null;
+  const { sup, source, tree } = parsed;
+  if (!isJsTsLanguage(sup.id)) return null;
+  const node =
+    base.kind === "simple"
+      ? tree.rootNode.descendantForIndex(base.at, base.at + base.name.length)
+      : collectMemberAccessChain({ sup, source, chainNode: base.node })?.base;
+  if (!node) return null;
+  const scope = getOrBuildScopeIndex(index, mod.file, source, sup, mod, tree);
+  return findClosestScopeBinding(scope, base.kind === "simple" ? base.name : base.base, node, sup);
 }
 
 /** The declaration a declared base names. `ownerRules` belong to the declaring file's language, selected per owner. */
@@ -3278,7 +3274,8 @@ async function resolveDeclaredBase(
 ): Promise<SymbolDef | undefined> {
   const sup = parsed.sup;
   if (base.kind === "unproven") return undefined;
-  if (heritageNameBoundToValue(index, mod, parsed, base)) return undefined;
+  const binding = heritageBinding(index, mod, parsed, base);
+  if (binding?.kind === "param" || binding?.kind === "local") return undefined;
   if (base.kind === "ruby-constant") {
     const constant = resolveRubyConstantReference(index, mod, base.reference);
     return constant ? asMemberContainer(index, constant) : undefined;
@@ -3388,15 +3385,39 @@ async function containerOmitsMember(
   return true;
 }
 
+async function isExternalBase(index: ProjectIndex, ref: KeywordClassRef, base: DeclaredBaseType): Promise<boolean> {
+  const root = index.projectRoot;
+  if (!root) return false;
+  const binding = heritageBinding(index, ref.module, ref.context, base);
+  if (!binding) {
+    if (base.kind !== "simple") return false;
+    const normalize = ref.context.sup.normalizeIdentifier;
+    const name = normalize(base.name);
+    for (const mod of index.byFile.values()) {
+      if (mod.locals.some((local) => normalize(local.localName) === name)) return false;
+    }
+    return true;
+  }
+  const imported = binding.import;
+  if (typeof imported?.resolved !== "object") return false;
+  // The external marker also means "unresolved" for a project path or package.
+  const spec = imported.from;
+  if (spec.startsWith(".") || spec.startsWith("#") || isAbsoluteFilePath(spec)) return false;
+  const config = await loadTsconfigResolutionInputsFor(ref.file, root, "silent");
+  if (config && tsconfigAliasMappedTails(spec, config.paths).length) return false;
+  return !(await loadWorkspaceConfig(root))?.packages.has(resolvePackageSubpath(spec).name);
+}
+
 /**
  * Whether the class-like declaration `from` is the one whose container starts at `target.containerStart` in
- * `target.file`, or derives from it through supertypes the project resolves. "unknown" when a class on the way has a
- * supertype that is not a project declaration, since the walk cannot say what that supertype extends.
+ * `target.file`, or derives from it through supertypes the project resolves. Unresolved bases normally leave
+ * the answer "unknown"; project-only coverage checks can ignore a base that cannot name a project declaration.
  */
 export async function declarationReaches(
   index: ProjectIndex,
   from: SymbolDef,
   target: { file: string; containerStart: number },
+  ignoreExternalBases = false,
 ): Promise<"yes" | "no" | "unknown"> {
   const targetFile = fileIdentityKey(target.file);
   const seen = new Set<string>();
@@ -3428,7 +3449,7 @@ export async function declarationReaches(
     );
     for (const base of bases) {
       const baseDef = await resolveDeclaredBase(index, ref.module, ref.context, base, policy.ownerResolution);
-      if (!baseDef) unknown = true;
+      if (!baseDef) unknown ||= !ignoreExternalBases || !(await isExternalBase(index, ref, base));
       else if (await reaches(baseDef)) return true;
     }
     return false;
@@ -3498,10 +3519,14 @@ export async function provenClassifiedReceiverOmitsMember(
   return containerOmitsMember(index, ref, memberName, receiver.memberScope, new Set());
 }
 
-async function keywordClassRefFromDef(index: ProjectIndex, def: SymbolDef): Promise<KeywordClassRef | null> {
+async function keywordClassRefFromDef(
+  index: ProjectIndex,
+  def: SymbolDef,
+  parsed?: ParsedFileContext,
+): Promise<KeywordClassRef | null> {
   const module = index.byFile.get(fileIdentityKey(def.file));
   if (!module) return null;
-  const context = await ensureParsedContextForIndex(index, def.file);
+  const context = parsed ?? (await ensureParsedContextForIndex(index, def.file));
   const start = def.range.start;
   const position = {
     row: start.line - 1,
@@ -3561,7 +3586,8 @@ async function baseRefsFromContainer(
   for (const base of bases) {
     // An unreadable base contributes no members; the walk never substitutes another type for it.
     if (base.kind === "unproven") continue;
-    if (heritageNameBoundToValue(index, mod, parsed, base)) continue;
+    const binding = heritageBinding(index, mod, parsed, base);
+    if (binding?.kind === "param" || binding?.kind === "local") continue;
     let def: SymbolDef | undefined;
     if (base.kind === "simple" && namespaceClassNames) {
       const alias = findPhpImportAlias(mod.imports, base.name, "class");
@@ -3647,9 +3673,10 @@ async function resolveKeywordReceiverMember(
   report?: KeywordMemberReport,
   memberUse?: MemberUse,
   classLevel = false,
+  explicitClassContext?: ParsedFileContext,
 ): Promise<SymbolDef | undefined> {
   const current = explicitClassDef
-    ? await keywordClassRefFromDef(index, explicitClassDef)
+    ? await keywordClassRefFromDef(index, explicitClassDef, explicitClassContext)
     : await keywordClassRefFromNode(index, mod, node);
   if (!current) return undefined;
   const memberPolicy = memberLookupPolicyFor(current.context.sup.id);
@@ -5409,6 +5436,7 @@ async function resolveReceiverDefinition(
   resolvedDirect?: ResolvedExport | null,
   hiddenReceiverType?: (expr: SyntaxNodeLike) => Promise<SymbolDef | null>,
   tree?: SyntaxTreeLike,
+  loadParsedFile?: PythonParsedFileLoader,
 ): Promise<ResolvedReceiverDefinition | null> {
   // A C# member that binds the receiver's name before an alias types it by its own declaration.
   const hiddenType = await hiddenReceiverType?.(obj);
@@ -5457,6 +5485,7 @@ async function resolveReceiverDefinition(
         undefined,
         hiddenReceiverType,
         tree,
+        loadParsedFile,
       );
       if (!owner || owner.runtimeTypeOnly) return null;
       const field = await resolveKeywordReceiverMember(
@@ -5472,7 +5501,10 @@ async function resolveReceiverDefinition(
         "value",
       );
       if (!field || field.kind !== SymbolKind.Variable || !field.isMember) return null;
-      const fieldContext = await ensureParsedContextForIndex(index, field.file);
+      const fieldContext = await (loadParsedFile
+        ? loadParsedFile(field.file)
+        : ensureParsedContextForIndex(index, field.file));
+      if (!fieldContext) return null;
       const name = nameNodeForDef(fieldContext, field);
       let declaration = name?.parent ?? null;
       if (declaration?.type === "variable_declarator") declaration = declaration.parent;
@@ -5482,7 +5514,8 @@ async function resolveReceiverDefinition(
         fieldContext.sup,
         MEMBER_ACCESS_ROWS[fieldContext.sup.id],
       );
-      if (!annotatedType) return null;
+      // Identifier-shaped fallbacks must not treat a binding's own name as its written type.
+      if (!annotatedType || annotatedType.startIndex === name?.startIndex) return null;
       const fieldModule = index.byFile.get(fileIdentityKey(field.file));
       if (!fieldModule) return null;
       const typeText = qualifiedDeclaredTypeText(annotatedType, fieldContext.source);
@@ -6197,7 +6230,10 @@ function appendDirectKeywordMembers(
       column: start.column - 1,
     };
     const declarationNode = targetContext.tree.rootNode.descendantForPosition(position, position);
-    if (!isDirectKeywordMemberDeclaration(declarationNode, container) || (predicate && !predicate(local))) {
+    if (
+      !isDirectKeywordMemberDeclaration(declarationNode, container, targetContext.sup.id) ||
+      (predicate && !predicate(local))
+    ) {
       continue;
     }
     matches.push(local);
@@ -6253,22 +6289,11 @@ const PARAMETER_LIST_TYPES = new Set([
   "function_value_parameters",
 ]);
 
-/**
- * A parameter that also declares a property of the enclosing type: a TypeScript parameter
- * property (`constructor(readonly path: string)`) or a PHP promoted constructor property.
- */
-function isPropertyParameter(declarationNode: SyntaxNodeLike, list: SyntaxNodeLike): boolean {
-  let parameter: SyntaxNodeLike | null = declarationNode;
-  while (parameter && parameter.parent !== list) parameter = parameter.parent;
-  if (!parameter) return false;
-  if (parameter.type === "property_promotion_parameter") return true;
-  return parameter.namedChildren.some(
-    (child) =>
-      child.type === "accessibility_modifier" || child.type === "override_modifier" || child.text === "readonly",
-  );
-}
-
-export function isDirectKeywordMemberDeclaration(declarationNode: SyntaxNodeLike, container: SyntaxNodeLike): boolean {
+export function isDirectKeywordMemberDeclaration(
+  declarationNode: SyntaxNodeLike,
+  container: SyntaxNodeLike,
+  languageId: string,
+): boolean {
   if (declarationNode.parent && NESTED_MEMBER_DECLARATION_PARENTS.has(declarationNode.parent.type)) return false;
   if (isSwiftShadowingNonMember(declarationNode)) return false;
   if (nearestMemberContainer(declarationNode) !== container) return false;
@@ -6282,7 +6307,9 @@ export function isDirectKeywordMemberDeclaration(declarationNode: SyntaxNodeLike
       current.parent !== container;
     if (isMethodBody) return false;
     // A method parameter is a local of that method, unless it also declares a property.
-    if (PARAMETER_LIST_TYPES.has(current.type)) return isPropertyParameter(declarationNode, current);
+    if (PARAMETER_LIST_TYPES.has(current.type)) {
+      return !!indexLanguagePolicyFor(languageId).declarations?.promotedProperties?.variable(declarationNode);
+    }
     current = current.parent;
   }
   return current === container;

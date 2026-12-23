@@ -1,0 +1,1 @@
+Keep reference coverage partial on both sides of a possible TypeScript parameter-property redeclaration.

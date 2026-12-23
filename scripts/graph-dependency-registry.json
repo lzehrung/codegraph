@@ -1106,6 +1106,13 @@
     },
     {
       "file": "src/indexer/navigation-goto.ts",
+      "kind": "module-scan",
+      "site": "for (const mod of index.byFile.values()) {",
+      "key": "none",
+      "reason": "Only TypeScript field-reference coverage asks declarationReaches to ignore external bases; graph units never read this scan."
+    },
+    {
+      "file": "src/indexer/navigation-goto.ts",
       "kind": "per-index-cache",
       "site": "const csharpOwnerCaches = new WeakMap<ProjectIndex, CsharpOwnerCache>();",
       "key": "memo",

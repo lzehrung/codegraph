@@ -1,0 +1,1 @@
+Exclude independently typed TypeScript field keys and check plain template-literal subscripts.

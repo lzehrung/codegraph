@@ -1,0 +1,1 @@
+Index TypeScript constructor parameter properties as instance fields while retaining their lexical bindings.

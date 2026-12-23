@@ -3,7 +3,7 @@ import path from "node:path";
 import { JS_SUPPORT, supportForFileWithoutHeaderSample, type LanguageSupport } from "../languages.js";
 import { isJsTsLanguage } from "../languages/js-family.js";
 import { detectSFCFramework } from "../languages/sfc.js";
-import type { SyntaxNodeLike, SyntaxTreeLike } from "../languages/types.js";
+import type { PropertyKeyReceiver, SyntaxNodeLike, SyntaxTreeLike } from "../languages/types.js";
 import type { FileId, Range } from "../types.js";
 import { fileIdentityKey, isFilePathWithinRoot, isOutsideRelativePath, normalizePath } from "../util/paths.js";
 import { sliceText, toRange } from "../util/ast.js";
@@ -15,8 +15,17 @@ import { MEMBER_ACCESS_ROWS } from "../util/member-access-tables.js";
 import { MEMBER_LOOKUP_POLICIES, memberLookupPolicyFor } from "./member-lookup-policies/index.js";
 import type { UnprovenReferenceContext } from "./member-lookup-policies/types.js";
 import type { ParameterReferenceScanFilter } from "./reference-scan-types.js";
-import { classifyReceiver, receiverConstructorExpression } from "../graphs/symbol-graph-detailed/receiver-calls.js";
-import { phpTraitPropertyMayUseDefinition, provenClassifiedReceiverOmitsMember } from "./navigation-goto.js";
+import {
+  classifyReceiver,
+  declaredTypeNameNode,
+  nearestMemberContainer,
+  receiverConstructorExpression,
+} from "../graphs/symbol-graph-detailed/receiver-calls.js";
+import {
+  memberLookupDeps,
+  phpTraitPropertyMayUseDefinition,
+  provenClassifiedReceiverOmitsMember,
+} from "./navigation-goto.js";
 import type { ParsedFileContext } from "./parse-context.js";
 import {
   cppBlockUsingMayNameType,
@@ -602,7 +611,7 @@ function visitNamedNodeSpellings(
     return;
   }
   const { sup, tree, source } = parsed;
-  const additionalName = referenceRulesFor(sup.id).additionalName;
+  const { additionalName, literalPropertyNameTypes, unprovenPropertyKey } = referenceRulesFor(sup.id);
   const identifierTypes = new Set<string>([
     ...sup.nodeTypes.identifier,
     ...(sup.nodeTypes.propertyIdentifier ?? []),
@@ -616,7 +625,9 @@ function visitNamedNodeSpellings(
   // Table/LRU metadata, occurrence-array growth slack, and each name's Map/string/array headers.
   let bytes = 192;
   const walk = (node: SyntaxNodeLike): void => {
-    const identifier = identifierTypes.has(node.type) && !sup.isDeclarationSpelling?.(node);
+    const type = node.type;
+    const literalKey = literalPropertyNameTypes?.[type] && unprovenPropertyKey?.(node) !== undefined;
+    const identifier = (identifierTypes.has(type) || literalKey) && !sup.isDeclarationSpelling?.(node);
     const spelling = identifier ? sliceText(node, source) : additionalName?.(node);
     if (spelling !== undefined) {
       const normalizedName = sup.normalizeIdentifier(spelling);
@@ -653,6 +664,7 @@ async function collectNamedNodeReferences(
   candidateFilter?: ParameterReferenceScanFilter,
   candidateCallName?: string,
   candidateCallDigest?: Buffer,
+  declaredProperty = false,
 ): Promise<NamedNodeReferenceCollection | null> {
   try {
     const fileKey = fileIdentityKey(fileId);
@@ -707,6 +719,7 @@ async function collectNamedNodeReferences(
         )
       : (node: SyntaxNodeLike): void => {
           if (filter && !filter.includes(node)) return;
+          if (!declaredProperty && referenceRules.literalPropertyNameTypes?.[node.type]) return;
           const range = parsed.sup.referenceRange ? parsed.sup.referenceRange(node) : toRange(node);
           if (!importDeclarationKeys.has(rangeIdentityKey(range))) matched.push({ range, node });
         };
@@ -874,6 +887,83 @@ async function receiverProofUnavailable(
   return false;
 }
 
+function isPlainObject(node: SyntaxNodeLike | null): boolean {
+  return node?.type === "object" && !node.namedChildren.some((child) => child.type === "spread_element");
+}
+
+/** Reuse positioned receiver and hierarchy proofs only to exclude another owner, never to add a key edit. */
+async function propertyKeyNamesOtherType(
+  index: ProjectIndex,
+  fileId: string,
+  parsed: ParsedFileContext,
+  key: PropertyKeyReceiver,
+  target: { file: string; containerStart: number },
+  resolveDefinition: ReferenceDefinitionResolver,
+): Promise<boolean> {
+  if (isPlainObject(key.node)) return true;
+  const module = index.byFile.get(fileIdentityKey(fileId));
+  if (!module) return false;
+  const { sup, source, tree } = parsed;
+  const getScope = () => getCachedScope(index, fileId, module, parsed);
+  const bindingAt = (node: SyntaxNodeLike) => findClosestScopeBinding(getScope(), node.text, node, sup);
+  let name: SyntaxNodeLike | null = key.node;
+  if (!key.typeOnly) {
+    const proof = classifyReceiver(
+      sup,
+      { policy: MEMBER_LOOKUP_POLICIES[sup.id], access: MEMBER_ACCESS_ROWS[sup.id], skipDeclaredReturn: true },
+      key.node,
+      source,
+      null,
+      key.context.startIndex,
+      key.context,
+      (callee) => !!bindingAt(callee),
+      undefined,
+      getScope,
+      tree,
+    );
+    if (proof.kind === "named-type") name = proof.typeNode;
+    else if (proof.kind === "own-type" || proof.kind === "supertype") {
+      name = nearestMemberContainer(key.node)?.childForFieldName("name") ?? null;
+    } else if (proof.kind === "unknown" && isReceiverNameNode(sup, key.node.type)) {
+      // Destructuring can obscure a prior receiver in the syntax walk. Use only the closest
+      // positioned binding's written type, never another declaration with the same spelling.
+      const declaration = bindingAt(key.node)?.node?.parent;
+      if (!declaration?.childForFieldName("type")) {
+        return declaration?.parent?.child(0)?.type === "const" && isPlainObject(declaration.childForFieldName("value"));
+      }
+      name = declaredTypeNameNode(declaration, sup, MEMBER_ACCESS_ROWS[sup.id]);
+    } else return false;
+  }
+  if (name?.type === "type_annotation") name = name.namedChildren.find((child) => child.type !== "comment") ?? null;
+  if (name?.type === "object_type") return true;
+  if (name?.type === "generic_type") name = name.childForFieldName("name");
+  if (!name || !isReceiverNameNode(sup, name.type)) return false;
+  const at = name.startPosition;
+  const result = await resolveDefinition({ file: fileId, line: at.row + 1, column: at.column + 1 }, parsed);
+  const receiver = result.status === "ok" ? result.definition : undefined;
+  if (!receiver) {
+    return (
+      sup.normalizeIdentifier(name.text) === "Record" &&
+      name.parent?.childForFieldName("type_arguments")?.namedChildren[0]?.child(0)?.type === "string" &&
+      !bindingAt(name)
+    );
+  }
+  if (receiver.kind === SymbolKind.Class && !receiver.typeParameter) {
+    return (await memberLookupDeps.declarationReaches(index, receiver, target)) === "no";
+  }
+  if (name.parent?.type === "generic_type") return false;
+  if (receiver.kind !== SymbolKind.Interface && receiver.kind !== SymbolKind.TypeAlias) return false;
+  const context = receiver.file === fileId ? parsed : await ensureParsedContextForIndex(index, receiver.file);
+  const declaration = memberLookupDeps.nameNodeForDef(context, receiver)?.parent;
+  if (!declaration || declaration.childForFieldName("type_parameters")) return false;
+  if (declaration.type === "interface_declaration") {
+    return !declaration.namedChildren.some((child) => child.type === "extends_type_clause");
+  }
+  return (
+    declaration.type === "type_alias_declaration" && declaration.childForFieldName("value")?.type === "object_type"
+  );
+}
+
 export async function collectVerifiedNamedNodeReferences(
   index: ProjectIndex,
   fileId: string,
@@ -890,6 +980,7 @@ export async function collectVerifiedNamedNodeReferences(
   candidateCallDigest?: Buffer,
   occurrences?: Map<string, "bound" | "unresolved">,
   receiverMemberDefinition = false,
+  propertyOwner?: SyntaxNodeLike,
 ): Promise<VerifiedNamedNodeReference[]> {
   const collected = await collectNamedNodeReferences(
     index,
@@ -899,9 +990,12 @@ export async function collectVerifiedNamedNodeReferences(
     candidateFilter,
     candidateCallName,
     candidateCallDigest,
+    !!propertyOwner,
   );
   if (!collected) return [];
   const { matched, parsed, nameEquivalenceUnavailable } = collected;
+  const propertyKeySite = propertyOwner && referenceRulesFor(parsed.sup.id).unprovenPropertyKey;
+  const propertyTarget = propertyOwner && { file: expectedDef.file, containerStart: propertyOwner.startIndex };
   const policy = memberLookupPolicyFor(parsed.sup.id);
   let unprovenContext: UnprovenReferenceContext | undefined;
   // The language's rule for a use an import binds to another declaration, read only when the caller wants the results.
@@ -1083,6 +1177,7 @@ export async function collectVerifiedNamedNodeReferences(
   };
   let complete = true;
   let unresolved = false;
+  let reportedPropertyKeyGap = false;
   for (const { range, node } of matched) {
     if (maxVerified !== undefined && maxVerified > 0 && verified.length >= maxVerified) {
       complete = false;
@@ -1092,11 +1187,24 @@ export async function collectVerifiedNamedNodeReferences(
       pushVerified({ range });
       continue;
     }
-    const counterpart =
+    const key = propertyKeySite?.(node);
+    if (key !== undefined && propertyTarget) {
+      if (
+        !reportedPropertyKeyGap &&
+        onReceiverProofUnavailable &&
+        (!key || !(await propertyKeyNamesOtherType(index, fileId, parsed, key, propertyTarget, resolveDefinition)))
+      ) {
+        reportedPropertyKeyGap = true;
+        onReceiverProofUnavailable(fileId);
+      }
+      continue;
+    }
+    const pendingCounterpart =
       onReceiverProofUnavailable &&
-      policy.unprovenDeclarationCounterpart?.(index, fileId, node, expectedDef, expectedNameNode);
+      policy.unprovenDeclarationCounterpart?.(index, fileId, node, expectedDef, expectedNameNode, memberLookupDeps);
+    const counterpart = pendingCounterpart instanceof Promise ? await pendingCounterpart : pendingCounterpart;
     if (counterpart && counterpart !== "shared-reference") {
-      onReceiverProofUnavailable(fileId);
+      onReceiverProofUnavailable?.(fileId);
       continue;
     }
     if (skipsFunctionPointerFields) {

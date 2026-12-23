@@ -6,6 +6,10 @@ import {
   TYPESCRIPT_MEMBER_CALL_CASES,
   TYPESCRIPT_MEMBER_CALL_SOURCES,
 } from "../helpers/typescript-member-calls-fixture.js";
+import {
+  PARAMETER_PROPERTY_CALLS,
+  PARAMETER_PROPERTY_SOURCES,
+} from "../helpers/typescript-parameter-properties-fixture.js";
 import { mkdtemp, rm, writeFile } from "node:fs/promises";
 import { describeTypeParameterReceiverRows } from "../helpers/type-parameter-receiver-fixture.js";
 import os from "node:os";
@@ -33,7 +37,7 @@ import { columnOf, writeFixtureFiles } from "./callable-consumer-fixtures.js";
 import { fileIdentityKey } from "../../src/util/paths.js";
 import { runLanguageTests } from "./runner.js";
 import type { LanguageTestDefinition } from "./types.js";
-import { placeOf, withBatch3Fixture } from "../helpers/csharp-java-batch3-fixture.js";
+import { expectGoto, placeOf, withBatch3Fixture } from "../helpers/csharp-java-batch3-fixture.js";
 
 const definition: LanguageTestDefinition = {
   id: "typescript",
@@ -427,6 +431,109 @@ describe("TypeScript enum and field member navigation", () => {
     } finally {
       await rm(root, { recursive: true, force: true });
     }
+  });
+
+  it("attributes TypeScript parameter-property calls to the exact methods and caller contexts", async () => {
+    await withBatch3Fixture("cg-ts-parameter-property-graph-", PARAMETER_PROPERTY_SOURCES, async (fixture) => {
+      const { root, files, sources } = fixture;
+      const index = await buildProjectIndex(root, { cache: "off", threads: 1 });
+      const graph = await buildSymbolGraphDetailed(index);
+      for (const { use, target, caller } of PARAMETER_PROPERTY_CALLS) {
+        const at = placeOf(sources, use);
+        const useFile = files[use.file]!;
+        const declarationAt = placeOf(sources, target);
+        const declaration = index.byFile
+          .get(fileIdentityKey(files[target.file]!))
+          ?.locals.find(
+            (def) => def.range.start.line === declarationAt.line && def.range.start.column === declarationAt.column,
+          );
+        if (!declaration) throw new Error(`Missing ${target.file}:${target.line} declaration`);
+        const calls = graph.edges.filter(
+          (edge) =>
+            edge.label === "calls" &&
+            edge.site?.file === useFile &&
+            edge.site.range.start.line === at.line &&
+            edge.site.range.start.column === at.column,
+        );
+        const contexts = (graph.callerContextCalls ?? []).filter(
+          (edge) =>
+            edge.origin.file === useFile && edge.range.start.line === at.line && edge.range.start.column === at.column,
+        );
+        if (caller === "module") {
+          expect(contexts.map((edge) => [edge.origin.kind, edge.to])).toEqual([["module", defNodeId(declaration)]]);
+          expect(calls).toEqual([]);
+        } else {
+          expect(calls.map((edge) => [graph.nodes.get(edge.from)?.name, edge.to])).toEqual([
+            [caller, defNodeId(declaration)],
+          ]);
+          expect(contexts).toEqual([]);
+        }
+      }
+    });
+  });
+
+  it.each(["ts", "tsx"])("applies the ordinary field type limits to %s constructor properties", async (extension) => {
+    const file = `host.${extension}`;
+    const declarations = [
+      ["readonly repo?: Repo", true],
+      ["protected repo: Repo<string>", true],
+      ["public repo = new Repo<string>()", false],
+      ["public repo = supplied", false],
+      ["private repo: Repo<string> | Decoy", false],
+      ["private repo: T", false],
+      ["private repo: () => Repo<string>", false],
+    ] as const;
+    const lines = [
+      "class Repo<S = number> { save() {} }",
+      "class Decoy { save() {} }",
+      "class Parent { repo: Decoy = new Decoy(); }",
+      "class Override extends Parent {",
+      "  constructor(override repo: Repo) { super(); }",
+      "  run() { this.repo.save(); }",
+      "}",
+      "class Plain { constructor(repo: Repo) {} run() { this.repo.save(); } }",
+      "class Static { static constructor(readonly repo: Repo) {} run() { this.repo.save(); } }",
+      "class Method { method(readonly repo: Repo) {} run() { this.repo.save(); } }",
+    ];
+    for (const [parameter, target] of declarations) {
+      const suffix = lines.length;
+      const access = target ? "this.repo?.save()" : "this.repo.save()";
+      lines.push(
+        `class Parameter${suffix}<T extends Repo> { constructor(${parameter}) {} run() { ${access}; } }`,
+        `class Field${suffix}<T extends Repo> { ${parameter}; run() { ${access}; } }`,
+      );
+    }
+    // The parameter name and its default value are both identifiers, but neither writes a type.
+    lines.push("class repo { save() {} }", "const supplied = new Repo();");
+    await withBatch3Fixture("cg-ts-parameter-property-types-", { [file]: lines.join("\n") }, async (fixture) => {
+      const index = await buildProjectIndex(fixture.root, { cache: "off", threads: 1 });
+      const graph = await buildSymbolGraphDetailed(index);
+      const repo = { file, line: 1, token: "save" };
+      await expectGoto(fixture, index, { file, line: 6, token: "save" }, repo);
+      for (const line of [8, 9, 10]) {
+        await expectGoto(fixture, index, { file, line, token: "repo", nth: 2 }, "not_found");
+        await expectGoto(fixture, index, { file, line, token: "save" }, "not_found");
+      }
+      for (const [caseIndex, [, target]] of declarations.entries()) {
+        const line = 11 + caseIndex * 2;
+        await expectGoto(fixture, index, { file, line, token: "repo", nth: 2 }, { file, line, token: "repo" });
+        for (const at of [line, line + 1]) {
+          await expectGoto(fixture, index, { file, line: at, token: "save" }, target ? repo : "not_found");
+        }
+      }
+      expect(
+        graph.edges
+          .filter((edge) => edge.label === "calls" && edge.site && edge.site.range.start.line >= 6)
+          .map((edge) => [edge.site?.range.start.line, graph.nodes.get(edge.to)?.name])
+          .sort(([left], [right]) => Number(left) - Number(right)),
+      ).toEqual([
+        [6, "save"],
+        [11, "save"],
+        [12, "save"],
+        [13, "save"],
+        [14, "save"],
+      ]);
+    });
   });
 
   it("does not treat ordinary type aliases as runtime member receivers", async () => {

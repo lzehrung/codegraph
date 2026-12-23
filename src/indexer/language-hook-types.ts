@@ -139,7 +139,7 @@ export type DeclarationHooks = Readonly<{
     complete?: (node: SyntaxNodeLike, definition: SymbolDef, owner: SyntaxNodeLike | undefined) => void;
   };
   promotedProperties?: {
-    parameter: (node: SyntaxNodeLike) => SyntaxNodeLike | null;
+    parameter?: (node: SyntaxNodeLike) => SyntaxNodeLike | null;
     variable: (node: SyntaxNodeLike, source?: string) => SyntaxNodeLike | null;
   };
   supplementLocals?: (context: DeclarationHookContext, module: ModuleIndex) => void;

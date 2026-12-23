@@ -3,7 +3,7 @@
  * A leaf module, so policies and member navigation can use them without a cycle.
  */
 import type { LanguageSupport } from "../languages.js";
-import type { SyntaxNodeLike, SyntaxTreeLike } from "../languages/types.js";
+import type { PropertyKeyReceiver, SyntaxNodeLike, SyntaxTreeLike } from "../languages/types.js";
 import type { FileId, Range } from "../types.js";
 import type { ParsedFileContext } from "./parse-context.js";
 import type { ParsedFileProvider } from "./parsed-cache.js";
@@ -203,6 +203,10 @@ export type ReferenceHooks = Readonly<{
     collection: NamedNodeReferenceCollection,
     rangeKey: (range: Range) => string,
   ) => (node: SyntaxNodeLike) => void;
+  /** Literal tokens that participate only in declared-property reference scans. */
+  literalPropertyNameTypes?: Readonly<Record<string, true>>;
+  /** Undefined means not a key use; null means the key has no local receiver proof. */
+  unprovenPropertyKey?: (node: SyntaxNodeLike) => PropertyKeyReceiver | null | undefined;
   sameFileParameterLabels?: SameFileParameterLabels;
   /** A namespace-wide spelling scan and its candidate-file partition. */
   globalNameStrategy?: "php_qualified_name";

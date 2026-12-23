@@ -206,12 +206,11 @@ function isTypeMemberDeclaration(
   promotedVariable: ((node: SyntaxNodeLike) => SyntaxNodeLike | null) | undefined,
 ): boolean {
   if (isPythonInstanceAttributeDeclaration(node)) return true;
-  if (promotedVariable?.(node)) return true;
   if (node.parent && LOCAL_BINDER_NODE_TYPES[node.parent.type]) return false;
   let current = node.parent?.parent ?? null;
   while (current) {
     if (MEMBER_CONTAINER_NODE_TYPES[current.type]) return true;
-    if (CALLABLE_DECLARATION_NODE_TYPES[current.type]) return false;
+    if (CALLABLE_DECLARATION_NODE_TYPES[current.type]) return !!promotedVariable?.(node);
     current = current.parent;
   }
   return false;
@@ -1012,7 +1011,7 @@ export function collectLocalsAndExportsFromSource(
                 );
               }
             }
-          } else if (node && declarationPolicy?.promotedProperties?.parameter(node)) {
+          } else if (node && declarationPolicy?.promotedProperties?.parameter?.(node)) {
             const promoted = declarationPolicy.promotedProperties.variable(node, source);
             if (promoted) {
               pushLocal(sliceText(promoted, source), SymbolKind.Variable, toRange(promoted), promoted);
