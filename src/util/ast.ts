@@ -9,6 +9,18 @@ interface NodeLike {
   endPosition: { row: number; column: number };
 }
 
+const COMMENT_NODE_TYPES: Readonly<Record<string, true>> = {
+  comment: true,
+  line_comment: true,
+  block_comment: true,
+  multiline_comment: true,
+};
+
+/** Whether a node is a comment in any supported grammar. A comment is never an argument or a parameter. */
+export function isCommentNode(node: { type: string }): boolean {
+  return Object.hasOwn(COMMENT_NODE_TYPES, node.type);
+}
+
 export function containsNode(container: NodeLike, node: NodeLike): boolean {
   return container.startIndex <= node.startIndex && container.endIndex >= node.endIndex;
 }

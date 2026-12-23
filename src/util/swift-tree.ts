@@ -1,5 +1,6 @@
 import type { SyntaxNodeLike } from "../languages/types.js";
 import type { SwiftCallableParameter } from "../languages/callable-arity.js";
+import { isCommentNode } from "./ast.js";
 import { normalizeSwiftIdentifier } from "./identifiers.js";
 
 /** Pattern labels are not bindings, including tuple labels flattened into conditional bindings. */
@@ -268,7 +269,7 @@ function appendTrailingClosureLabels(suffix: SyntaxNodeLike | undefined, labels:
     } else if (child.type === "lambda_literal") {
       labels.push(pendingLabel ?? SWIFT_TRAILING_CLOSURE_LABEL);
       pendingLabel = null;
-    } else if (child.type !== "comment") {
+    } else if (!isCommentNode(child)) {
       pendingLabel = null;
     }
   }
@@ -300,7 +301,7 @@ export function swiftCallLabels(name: SyntaxNodeLike): string[] | null {
     const labels: string[] = [];
     if (args) {
       for (const arg of args.namedChildren) {
-        if (arg.type === "comment") continue;
+        if (isCommentNode(arg)) continue;
         if (arg.type !== "value_argument") return null;
         const label = arg.childForFieldName("name");
         labels.push(label ? normalizeSwiftIdentifier(label.text) : "_");

@@ -1,3 +1,4 @@
+import { isCommentNode } from "../util/ast.js";
 import type { SyntaxNodeLike } from "./types.js";
 
 /** Receiver spellings before an extension's name: a type, a nullable type, or a parenthesized type. */
@@ -134,6 +135,6 @@ export function kotlinArgumentLabel(argument: SyntaxNodeLike): SyntaxNodeLike | 
   for (let index = 1; ; index++) {
     const child = argument.child(index);
     if (child?.type === "=") return name;
-    if (child?.type !== "line_comment" && child?.type !== "block_comment") return null;
+    if (!child || !isCommentNode(child)) return null;
   }
 }

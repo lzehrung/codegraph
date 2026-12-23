@@ -1,7 +1,7 @@
 import type { SyntaxNodeLike } from "../languages/types.js";
 import { supportForFileWithoutHeaderSample } from "../languages.js";
 import { nearestMemberContainer } from "../graphs/symbol-graph-detailed/receiver-calls.js";
-import { sliceText } from "../util/ast.js";
+import { isCommentNode, sliceText } from "../util/ast.js";
 import { normalizeSwiftIdentifier } from "../util/identifiers.js";
 import { getMemberAccessParts, isMemberAccessNode } from "../util/member-access.js";
 import { fileIdentityKey } from "../util/paths.js";
@@ -98,7 +98,7 @@ function returnedType(
     const child = declaration.child(index);
     if (!child) return null;
     if (child.type === "->") afterArrow = true;
-    else if (afterArrow && child.type !== "comment") return writtenType(child, declaration, parsed, module, elements);
+    else if (afterArrow && !isCommentNode(child)) return writtenType(child, declaration, parsed, module, elements);
   }
 }
 
@@ -251,7 +251,7 @@ function returnedValueType(use: BareNameUse, statement: SyntaxNodeLike, elements
 
 /** A body of one expression returns it: a single-expression function, or a computed property with a written type. */
 function implicitReturnType(use: BareNameUse, statements: SyntaxNodeLike, elements: boolean): ContextualType | null {
-  if (statements.namedChildren.filter((child) => child.type !== "comment").length !== 1) return null;
+  if (statements.namedChildren.filter((child) => !isCommentNode(child)).length !== 1) return null;
   const body = statements.parent;
   const owner = body?.parent;
   if (body?.type === "function_body" && owner?.type === "function_declaration") {
@@ -276,8 +276,9 @@ function switchSubjectFor(shorthand: SyntaxNodeLike): SyntaxNodeLike | null {
   if (subject?.type !== "tuple_expression") return null;
   const elements = tuplePattern.namedChildren.filter((child) => child.type === "pattern");
   const position = elements.findIndex((child) => child.id === shorthand.id);
-  if (position < 0 || subject.namedChildren.length !== elements.length) return null;
-  return subject.namedChildren[position] ?? null;
+  const subjectElements = subject.namedChildren.filter((child) => !isCommentNode(child));
+  if (position < 0 || subjectElements.length !== elements.length) return null;
+  return subjectElements[position] ?? null;
 }
 
 function switchSubject(pattern: SyntaxNodeLike): SyntaxNodeLike | null {

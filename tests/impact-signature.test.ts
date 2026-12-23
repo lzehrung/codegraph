@@ -16,6 +16,13 @@ import fs from "node:fs";
 import fsp from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
+import {
+  BLOCK_COMMENT,
+  itemsAt,
+  LINE_COMMENT,
+  listWithComment,
+  type CommentPlace,
+} from "./helpers/comment-placement.js";
 
 describe("impact signature hint", () => {
   const expectImpactReport = (report: ImpactReport | CompactImpactReport): ImpactReport => {
@@ -835,5 +842,63 @@ describe("impact call-form binding for alias-qualified C# extension calls", () =
     } finally {
       await fsp.rm(root, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 });
     }
+  });
+});
+
+describe("impact call compatibility with comments in parameter and argument lists", () => {
+  const LANGUAGES = [
+    {
+      file: "A.java",
+      declare: (params: string) => `class A { int f(${params}) { return 1; } }`,
+      param: (position: number) => `int p${position}`,
+      call: (args: string) => `class A { int run() { return f(${args}); } }`,
+    },
+    {
+      file: "A.kt",
+      declare: (params: string) => `fun f(${params}): Int = 1`,
+      param: (position: number) => `p${position}: Int`,
+      call: (args: string) => `fun run(): Int = f(${args})`,
+    },
+    {
+      file: "A.swift",
+      declare: (params: string) => `func f(${params}) -> Int { return 1 }`,
+      param: (position: number) => `_ p${position}: Int`,
+      call: (args: string) => `func run() -> Int { return f(${args}) }`,
+    },
+    {
+      file: "a.rs",
+      declare: (params: string) => `fn f(${params}) -> i32 { 1 }`,
+      param: (position: number) => `p${position}: i32`,
+      call: (args: string) => `fn run() -> i32 { f(${args}) }`,
+    },
+  ];
+  const PLACES: CommentPlace[] = ["first", "middle", "last", "only"];
+
+  describe.each(LANGUAGES)("$file", ({ file, declare, param, call }) => {
+    it.each(PLACES.flatMap((place) => [BLOCK_COMMENT, LINE_COMMENT].map((comment) => [place, comment] as const)))(
+      "counts the parameters and arguments around a comment at %s (%j)",
+      (place, comment) => {
+        const count = place === "only" ? 0 : 2;
+        const declared = declare(listWithComment(itemsAt(place, param), place, comment));
+        const wider = declare(Array.from({ length: count + 1 }, (_, at) => param(at + 1)).join(", "));
+        const signature = (source: string) => {
+          const { languageId, tree } = parseFixture(file, source);
+          return extractCallableSignature({ languageId, source, symbolStartIndex: source.indexOf("f("), tree });
+        };
+        expect(signature(declared)).toEqual({ minArgs: count, maxArgs: count, confidence: "high" });
+        expect(signature(wider)).toEqual({ minArgs: count + 1, maxArgs: count + 1, confidence: "high" });
+
+        const source = call(
+          listWithComment(
+            itemsAt(place, (position) => `${position}`),
+            place,
+            comment,
+          ),
+        );
+        const { languageId, tree } = parseFixture(file, source);
+        const callsite = extractCallsiteArguments({ languageId, source, calleeStartIndex: source.indexOf("f("), tree });
+        expect(callsite).toEqual({ argCount: count, confidence: "high" });
+      },
+    );
   });
 });

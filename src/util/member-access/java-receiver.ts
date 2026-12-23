@@ -1,4 +1,5 @@
 import type { SyntaxNodeLike } from "../../languages/types.js";
+import { isCommentNode } from "../ast.js";
 
 function collectSegments(part: SyntaxNodeLike, endIndex: number, segments: SyntaxNodeLike[]): boolean {
   if (part.startIndex >= endIndex) return true;
@@ -8,7 +9,7 @@ function collectSegments(part: SyntaxNodeLike, endIndex: number, segments: Synta
   }
   if (part.type !== "scoped_type_identifier") return false;
   for (const child of part.namedChildren) {
-    if (child.type === "line_comment" || child.type === "block_comment") continue;
+    if (isCommentNode(child)) continue;
     if (!collectSegments(child, endIndex, segments)) return false;
   }
   return true;

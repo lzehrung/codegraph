@@ -73,7 +73,7 @@ import {
   type GraphParameterShapes,
 } from "../../languages/callable-arity.js";
 import type { SyntaxNodeLike, SyntaxTreeLike } from "../../languages/types.js";
-import { sliceText, toRange } from "../../util/ast.js";
+import { isCommentNode, sliceText, toRange } from "../../util/ast.js";
 import {
   collectMemberAccessChain,
   getMemberAccessParts,
@@ -423,7 +423,9 @@ function getCallTarget(node: SyntaxNodeLike): SyntaxNodeLike | null {
   }
   if (explicitTarget) return explicitTarget;
   // Kotlin and Swift calls name no callee field, so the sole non-argument child is it.
-  const nonArgumentChildren = node.namedChildren.filter((child) => !CALL_ARGUMENT_NODE_TYPES[child.type]);
+  const nonArgumentChildren = node.namedChildren.filter(
+    (child) => !CALL_ARGUMENT_NODE_TYPES[child.type] && !isCommentNode(child),
+  );
   return nonArgumentChildren.length === 1 ? (nonArgumentChildren[0] ?? null) : null;
 }
 

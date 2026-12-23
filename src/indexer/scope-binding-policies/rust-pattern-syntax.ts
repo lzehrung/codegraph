@@ -1,5 +1,5 @@
 import type { SyntaxNodeLike } from "../../languages/types.js";
-import { fieldIncludesNode } from "../../util/ast.js";
+import { fieldIncludesNode, isCommentNode } from "../../util/ast.js";
 import { hasNonAsciiCodePoint } from "../../util/identifiers.js";
 
 const RUST_PATTERN_ITEMS: Readonly<Record<string, true>> = { const_item: true, static_item: true };
@@ -172,7 +172,7 @@ function rustItemScope(scope: SyntaxNodeLike): PatternItemScope {
       conditional ||= attribute === "cfg" || attribute === "cfg_attr";
       continue;
     }
-    if (type === "line_comment" || type === "block_comment") continue;
+    if (isCommentNode(child)) continue;
     if (type === "use_declaration") {
       const argument = child.childForFieldName("argument");
       if (argument) collectPatternImports(argument, (result ??= {}));
@@ -243,7 +243,7 @@ function visitPattern(
   const excluded = pattern.childForFieldName(type === "match_pattern" ? "condition" : "type");
   let capturesName = captured;
   for (const child of pattern.namedChildren) {
-    if (child === excluded || child.type === "line_comment" || child.type === "block_comment") continue;
+    if (child === excluded || isCommentNode(child)) continue;
     visitPattern(child, roleFor, visit, modified || capturesName);
     capturesName = false;
   }
@@ -257,7 +257,7 @@ function visitAlternatives(
   const names = new Map<string, { nodes: SyntaxNodeLike[]; alternatives: number; last: number; proven: boolean }>();
   let alternative = 0;
   for (const child of pattern.namedChildren) {
-    if (child.type === "line_comment" || child.type === "block_comment") continue;
+    if (isCommentNode(child)) continue;
     alternative += 1;
     visitPattern(child, roleFor, (name, role, nested) => {
       if (role === "item") return;

@@ -38,7 +38,7 @@ import type { PhpObjectCreationKeyword } from "./member-lookup-policies/receiver
 import type { OwnerHooks, ReceiverSyntaxContext, ReceiverSyntaxRules } from "./member-lookup-policies/types.js";
 import { isPythonReceiverAttributeAssignmentName } from "../languages/definitions/python.js";
 import type { SyntaxNodeLike, SyntaxTreeLike } from "../languages/types.js";
-import { sliceText, toRange } from "../util/ast.js";
+import { isCommentNode, sliceText, toRange } from "../util/ast.js";
 import { foldPhpIdentifierCase, normalizeKotlinIdentifier } from "../util/identifiers.js";
 import {
   csharpNamespaceAtIndex,
@@ -4327,7 +4327,7 @@ async function memberParameterTypes(index: ProjectIndex, def: SymbolDef): Promis
   const directChildren = !!memberLookupPolicyFor(languageId).parametersAreDirectChildren?.(parameters);
   const types: string[] = [];
   for (const parameter of parameters.namedChildren) {
-    if (directChildren && parameter.type !== "parameter") continue;
+    if (isCommentNode(parameter) || (directChildren && parameter.type !== "parameter")) continue;
     const type = parameter.childForFieldName("type") ?? parameter.namedChildren.at(-1);
     if (!type) return null;
     types.push(type.text.replace(/\s+/g, ""));

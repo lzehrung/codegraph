@@ -1,5 +1,5 @@
 import type { SyntaxNodeLike } from "../../languages/types.js";
-import { containsNode } from "../../util/ast.js";
+import { containsNode, isCommentNode } from "../../util/ast.js";
 import { rustTokenTreeNameFollowsSeparator } from "../../util/member-access.js";
 import type { Binding, ScopeLookup, ScopeNameReadWalk } from "../scope-types.js";
 import {
@@ -10,7 +10,6 @@ import {
   rustStatementPatterns,
 } from "./rust-pattern-syntax.js";
 
-const RUST_COMMENT_TYPES: Readonly<Record<string, true>> = { line_comment: true, block_comment: true };
 const RUST_STRING_LITERAL_TYPES: Readonly<Record<string, true>> = { string_literal: true, raw_string_literal: true };
 
 /** `value.field` and `(value.field)()` read fields; `value.method::<T>()` calls a method. */
@@ -246,7 +245,7 @@ export function rustMacroMethodCallSelector(use: SyntaxNodeLike): boolean {
   for (let index = 0; ; index += 1) {
     const token = tree.child(index);
     if (!token) return false;
-    if (token.startIndex < end || RUST_COMMENT_TYPES[token.type]) continue;
+    if (token.startIndex < end || isCommentNode(token)) continue;
     return token.type === "token_tree" && token.child(0)?.type === "(";
   }
 }
@@ -260,7 +259,7 @@ function isMacroNameLabel(use: SyntaxNodeLike): boolean {
   for (let index = 0; ; index += 1) {
     const token = tree.child(index);
     if (!token) return false;
-    if (token.startIndex < end || RUST_COMMENT_TYPES[token.type]) continue;
+    if (token.startIndex < end || isCommentNode(token)) continue;
     return token.type === "=";
   }
 }
@@ -481,7 +480,7 @@ function unprovenMacroBindings(node: SyntaxNodeLike, lookup: ScopeLookup): reado
   for (let index = 0; ; index += 1) {
     const child = node.child(index);
     if (!child) break;
-    if (RUST_COMMENT_TYPES[child.type]) continue;
+    if (isCommentNode(child)) continue;
     if (label && child.type === "=" && !rustMacroFieldSelector(label)) addNamed(label.text, label, true);
     label = child.type === "identifier" ? child : undefined;
     if (!RUST_STRING_LITERAL_TYPES[child.type]) continue;
