@@ -201,6 +201,7 @@ export function analyzeTransitiveImpact(
         reasons,
         severity: Math.max(existingSeverity, severity),
         depth: resolvedDepth,
+        ...(existing?.refs && { refs: existing.refs }),
         explain: {
           ...existing?.explain,
           ...(bestReason !== undefined && { reason: bestReason }),
