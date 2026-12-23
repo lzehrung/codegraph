@@ -6,6 +6,7 @@ import { Worker } from "node:worker_threads";
 
 import { afterEach, describe, expect, it } from "vitest";
 
+import { collectLocalsAndExportsFromSource } from "../src/indexer.js";
 import { CPP_SUPPORT, supportForFile, TS_SUPPORT } from "../src/languages.js";
 import type { NativeBinding, NativeQueryResults } from "../src/native/contracts.js";
 import { getCachedNormalizedQuery, getNativeQuerySetId, NATIVE_QUERY_KINDS } from "../src/native/queries.js";
@@ -15,6 +16,7 @@ import {
   getCompactImportsExecution,
   getNativeExtractionExecution,
   getNativeQueryExecution,
+  getNativeSyntaxTreeExecution,
   isNativeTreeSitterAvailable,
 } from "../src/native/tree-sitter-native.js";
 import { loadBinding } from "../src/native/runtime.js";
@@ -179,6 +181,83 @@ nativeDescribe("native query sets", () => {
     expect(results.imports).toHaveLength(2);
     expect(results.exports).toHaveLength(1);
     expect(compileCount(binding, id)).toBe(1);
+  });
+
+  it("keeps C++ symbol query alternatives off high-state declaration and class roots", () => {
+    for (const kind of ["exports", "locals"] as const) {
+      const text = getCachedNormalizedQuery(CPP_SUPPORT, kind);
+      expect(text).not.toMatch(/\((?:function_definition|declaration)\s+declarator:\s*\[/);
+      expect(text).not.toMatch(
+        /\((?:class_specifier|struct_specifier|union_specifier)\s+body:\s*\(field_declaration_list\b/,
+      );
+    }
+  });
+
+  it("keeps C++ inline and declared members without taking a prototype parameter as a function", () => {
+    const outsideNames = [
+      "void* operator new(unsigned long);",
+      "int** twice();",
+      "int (*returnsPointer())(int);",
+      "typedef int Signature(int);",
+    ];
+    const source = [
+      "struct Box {",
+      "  int member() { return 1; }",
+      "  ~Box() {}",
+      "  int prototype();",
+      "  Box& operator=(const Box&);",
+      "};",
+      "int published(int parameterFunction(int));",
+      "using Alias = int(int);",
+      ...outsideNames,
+    ].join("\n");
+    const { locals, exports } = collectLocalsAndExportsFromSource("members.cpp", source, CPP_SUPPORT);
+    expect(locals.map(({ localName, kind }) => [localName, kind])).toEqual([
+      ["Box", "class"],
+      ["member", "function"],
+      ["~Box", "function"],
+      ["prototype", "function"],
+      ["operator=", "function"],
+      ["published", "function"],
+      ["Alias", "type"],
+      ["Signature", "type"],
+    ]);
+    expect(exports.flatMap((entry) => (entry.type === "local" ? [entry.exportedAs] : []))).toEqual([
+      "Box",
+      "published",
+      "Alias",
+      "Signature",
+    ]);
+  });
+
+  it("preserves C++ declarations and static exclusions when projection reaches its depth limit", () => {
+    const source = [
+      "int published();",
+      `int global = ${"(".repeat(530)}1${")".repeat(530)};`,
+      "static void hidden() {}",
+      "int* ns::Owner::factory() { return nullptr; }",
+    ].join("\n");
+    expect(getNativeSyntaxTreeExecution(source, CPP_SUPPORT).error).toContain("max depth limit");
+    const state = loadBinding();
+    if (!state.loaded) throw new Error("The native addon is required for query set tests.");
+    let runs = 0;
+    const binding: NativeBinding = {
+      ...state.binding,
+      runLanguageQueries: (text, id) => {
+        runs += 1;
+        return state.binding.runLanguageQueries(text, id);
+      },
+    };
+    __setNativeTreeSitterBindingForTests({ ...state, binding });
+    const { locals, exports } = collectLocalsAndExportsFromSource("deep.cpp", source, CPP_SUPPORT);
+    // One run for the usual queries and one more, for both kinds, without the tree.
+    expect(runs).toBe(2);
+    expect(locals.map((local) => local.localName)).toEqual(["published", "global", "hidden", "factory"]);
+    expect(exports.flatMap((entry) => (entry.type === "local" ? [entry.exportedAs] : []))).toEqual([
+      "published",
+      "global",
+      "factory",
+    ]);
   });
 
   it("runs each sample file's registered set to the same matches as every kind run alone", () => {

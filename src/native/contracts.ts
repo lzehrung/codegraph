@@ -140,7 +140,8 @@ export type NativeExtractionExecution = {
  * - "imports": only run the imports query (used by graph mode)
  * - "full": run all query kinds (used by full indexing)
  */
-export type NativeQueryScope = "imports" | "full";
+/** "withoutTree" runs only exports and locals, with queries that need no projected tree to check a match. */
+export type NativeQueryScope = "imports" | "full" | "withoutTree";
 
 export type NativeExclusiveLock = {
   unlock: () => void;

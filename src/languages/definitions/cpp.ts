@@ -4,16 +4,20 @@ import {
   cFamilyBlock,
   cFamilyContainerClassifyDefinition,
   cFamilyControlSplitPoints,
+  cFamilyEnclosedFunctionQueries,
   cFamilyFunctionBlock,
   cFamilyTypedefBlock,
+  cFunctionNameQuery,
   cFamilyIsDeclarationName,
   cFamilyTypeIdentifierBlock,
+  cppQualifiedFunctionNameQuery,
   createCFamilyLanguageDefinition,
   findAncestor,
   isInField,
   isSpecifierNameField,
 } from "./c-family.js";
 import type { SyntaxNodeLike } from "../types.js";
+import { fieldIncludesNode } from "../../util/ast.js";
 
 const CPP_PARAMETERS: Readonly<Record<string, true>> = {
   parameter_declaration: true,
@@ -155,12 +159,62 @@ export function cppUsingQualifiedName(
   return inClass === (scope === "class") ? current : null;
 }
 
+const cppFunctionIdentifier = "[(identifier) (field_identifier)] @candidate_name";
+// Keep the name as the last step of the match, but do not make Tree-sitter analyze all the
+// declaration and function-definition states to reach it.
+const cppFunctionSymbolQuery = `(function_declarator declarator: [
+  (identifier) @candidate_name
+  (field_identifier) @candidate_name
+  (destructor_name) @candidate_name
+  (operator_name) @candidate_name
+  (pointer_declarator declarator: ${cppFunctionIdentifier})
+  (parenthesized_declarator (pointer_declarator declarator: ${cppFunctionIdentifier}))
+  ${cppQualifiedFunctionNameQuery("candidate_name")}
+])`;
+
+function cppFunctionQueryWithoutTree(query: string, kind: "exports" | "locals"): string {
+  return query.replace(cppFunctionSymbolQuery, () =>
+    cFamilyEnclosedFunctionQueries(cFunctionNameQuery("name", true), kind).join("\n"),
+  );
+}
+
+/** Check the outer half of a function-name match, including its actual declarator field. */
+export function cppAcceptFunctionName(name: SyntaxNodeLike): boolean {
+  let declarator = name;
+  let fn = name.parent;
+  while (fn && fn.type !== "function_declarator") {
+    declarator = fn;
+    fn = fn.parent;
+  }
+  if (!fn) return false;
+  let root = fn;
+  let owner = root.parent;
+  if (owner?.type === "pointer_declarator" || owner?.type === "reference_declarator") {
+    const wrapsName =
+      declarator.type === "identifier" ||
+      declarator.type === "field_identifier" ||
+      declarator.type === "qualified_identifier" ||
+      (owner.type === "reference_declarator" && declarator.type === "operator_name");
+    if (!wrapsName) return false;
+    if (owner.type === "pointer_declarator" && !fieldIncludesNode(owner, "declarator", root)) return false;
+    root = owner;
+    owner = root.parent;
+  }
+  return (
+    !!owner &&
+    (owner.type === "function_definition" || owner.type === "declaration") &&
+    fieldIncludesNode(owner, "declarator", root)
+  );
+}
+
 export const CPP_DEF = createCFamilyLanguageDefinition({
   id: "cpp",
   // Module-interface units use `.cppm`/`.ixx`/`.mxx` by convention; without them a declared
   // `export module foo;` is never discovered, so a first-party `import foo;` stays external.
   extensions: [".cc", ".cpp", ".cxx", ".c++", ".hpp", ".hh", ".hxx", ".ipp", ".tpp", ".inl", ".cppm", ".ixx", ".mxx"],
   includeFieldIdentifier: true,
+  native: { queryWithoutTree: cppFunctionQueryWithoutTree },
+  functionSymbolQuery: cppFunctionSymbolQuery,
   usesQueryDrivenLocals: true,
   membersAreImplicitlyInScope: true,
   blocks: (functionNameQuery) => [
@@ -187,21 +241,15 @@ export const CPP_DEF = createCFamilyLanguageDefinition({
     `(for_range_loop declarator: [(identifier) @name (reference_declarator (identifier) @name) (pointer_declarator declarator: (identifier) @name)])`,
     // Data members written behind a pointer, reference, or array declarator (`Doc* doc_;`, `T items_[4];`).
     `(field_declaration declarator: [(pointer_declarator declarator: [(field_identifier) @name (pointer_declarator declarator: (field_identifier) @name) (array_declarator declarator: (field_identifier) @name)]) (reference_declarator (field_identifier) @name) (array_declarator declarator: (field_identifier) @name)])`,
-    `(class_specifier body: (field_declaration_list (field_declaration declarator: (function_declarator declarator: (field_identifier) @name))))`,
-    `(struct_specifier body: (field_declaration_list (field_declaration declarator: (function_declarator declarator: (field_identifier) @name))))`,
-    `(union_specifier body: (field_declaration_list (field_declaration declarator: (function_declarator declarator: (field_identifier) @name))))`,
-    `(class_specifier body: (field_declaration_list (field_declaration declarator: (pointer_declarator declarator: (function_declarator declarator: (field_identifier) @name)))))`,
-    `(struct_specifier body: (field_declaration_list (field_declaration declarator: (pointer_declarator declarator: (function_declarator declarator: (field_identifier) @name)))))`,
-    `(union_specifier body: (field_declaration_list (field_declaration declarator: (pointer_declarator declarator: (function_declarator declarator: (field_identifier) @name)))))`,
-    `(class_specifier body: (field_declaration_list (field_declaration declarator: (reference_declarator (function_declarator declarator: (field_identifier) @name)))))`,
-    `(struct_specifier body: (field_declaration_list (field_declaration declarator: (reference_declarator (function_declarator declarator: (field_identifier) @name)))))`,
-    `(union_specifier body: (field_declaration_list (field_declaration declarator: (reference_declarator (function_declarator declarator: (field_identifier) @name)))))`,
-    `(class_specifier body: (field_declaration_list (field_declaration declarator: (reference_declarator (function_declarator declarator: (operator_name) @name)))))`,
-    `(struct_specifier body: (field_declaration_list (field_declaration declarator: (reference_declarator (function_declarator declarator: (operator_name) @name)))))`,
-    `(union_specifier body: (field_declaration_list (field_declaration declarator: (reference_declarator (function_declarator declarator: (operator_name) @name)))))`,
-    `(class_specifier body: (field_declaration_list (declaration declarator: (function_declarator declarator: (destructor_name) @name))))`,
-    `(struct_specifier body: (field_declaration_list (declaration declarator: (function_declarator declarator: (destructor_name) @name))))`,
-    `(union_specifier body: (field_declaration_list (declaration declarator: (function_declarator declarator: (destructor_name) @name))))`,
+    // Only class, struct, and union specifiers use a field_declaration_list as their body.
+    `body: (field_declaration_list [
+      (field_declaration declarator: [
+        (function_declarator declarator: (field_identifier) @name)
+        (pointer_declarator declarator: (function_declarator declarator: (field_identifier) @name))
+        (reference_declarator (function_declarator declarator: [(field_identifier) (operator_name)] @name))
+      ])
+      (declaration declarator: (function_declarator declarator: (destructor_name) @name))
+    ])`,
     `(module_declaration name: (module_name) @name)`,
   ],
   nodeTypes: {

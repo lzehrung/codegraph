@@ -598,6 +598,7 @@ export function collectLocalsAndExportsFromSource(
   if (!nativeQueries) return { file, exports: [], imports, locals: [] };
   const callableIdentityPolicy = callableIdentityPolicyFor(support.id);
   const declarationPolicy = indexLanguagePolicyFor(support.id).declarations;
+  const acceptCandidateName = declarationPolicy?.acceptCandidateName;
   const ownerFacts = declarationPolicy?.ownerFacts;
   const inheritedMethods = declarationPolicy?.inheritedMethods
     ? new InheritedMethodFactCollector(declarationPolicy.inheritedMethods, support)
@@ -794,6 +795,14 @@ export function collectLocalsAndExportsFromSource(
     return tree;
   };
 
+  // A file too large or deep to project has no tree to check candidate names in, so exact queries replace both kinds.
+  let queriesWithoutTree: NativeQueryResults | null | undefined;
+  const declarationMatches = (kind: "exports" | "locals", enrichmentTree: SyntaxTreeLike | null) => {
+    if (enrichmentTree || !acceptCandidateName) return nativeQueries[kind];
+    queriesWithoutTree ??= getNativeQueryExecution(source, support, "withoutTree").results;
+    return (queriesWithoutTree ?? nativeQueries)[kind];
+  };
+
   const leadingDocstringAt = (index: number): string | undefined => {
     const root = ensureTree()?.rootNode;
     if (!root || index < 0 || index >= source.length) return undefined;
@@ -939,7 +948,7 @@ export function collectLocalsAndExportsFromSource(
       }
       // Keep at most one provisional anchor for each name assigned only through a module directive.
       let directedWrites: Map<string, { spelling: string; range: Range; node: SyntaxNodeLike }> | undefined;
-      for (const match of nativeQueries.locals) {
+      for (const match of declarationMatches("locals", enrichmentTree)) {
         for (const capture of match.captures) {
           if (inheritedMethods && capture.name === "anonymous_member_bases") {
             const range = rangeFromNativeCapture(capture, ensureByteIndexMap());
@@ -980,11 +989,13 @@ export function collectLocalsAndExportsFromSource(
             }
             continue;
           }
-          if (capture.name !== "name" && capture.name !== "declarator") continue;
+          const candidate = capture.name === "candidate_name";
+          if (capture.name !== "name" && capture.name !== "declarator" && !candidate) continue;
           const nativeRange = rangeFromNativeCapture(capture, ensureByteIndexMap());
           const node =
             enrichmentTree?.rootNode.descendantForIndex(nativeRange.start.index ?? 0, nativeRange.end.index ?? 0) ??
             undefined;
+          if (candidate && (!node || !acceptCandidateName?.(node))) continue;
           if (node && acceptLocalCapture && !acceptLocalCapture(node)) {
             if (moduleNames && moduleDirective?.writesName(node)) {
               const name = support.normalizeIdentifier(capture.text);
@@ -1509,10 +1520,12 @@ export function collectLocalsAndExportsFromSource(
         }
         continue;
       }
-      const nameCapture = map["name"] ?? map["declarator"];
+      const candidate = map["candidate_name"];
+      const nameCapture = map["name"] ?? map["declarator"] ?? candidate;
       if (nameCapture) {
         if (isOutsideModuleScope(nameCapture)) continue;
         const visibilityNameNode = nodeForCapture(nameCapture);
+        if (candidate && (!visibilityNameNode || !acceptCandidateName?.(visibilityNameNode))) continue;
         if (visibilityNameNode && !isExportedDeclaration(support.id, visibilityNameNode)) continue;
         let nameText = nameCapture.text;
         let nameRange = rangeFromNativeCapture(nameCapture, ensureByteIndexMap());
@@ -1642,7 +1655,8 @@ export function collectLocalsAndExportsFromSource(
 
   if (support.queries.exports.trim() && nativeQueries) {
     try {
-      appendExportsFromMatches(nativeQueries.exports, ensureTree() ?? undefined);
+      const enrichmentTree = ensureTree();
+      appendExportsFromMatches(declarationMatches("exports", enrichmentTree), enrichmentTree ?? undefined);
       if (!exports.some((entry) => entry.type === "local" && entry.exportedAs === "default")) {
         const mDefFn = JS_DEFAULT_FUNCTION_PATTERN.exec(source);
         const mDefCls = JS_DEFAULT_CLASS_PATTERN.exec(source);
