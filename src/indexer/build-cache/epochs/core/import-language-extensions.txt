@@ -1,0 +1,1 @@
+Constrain extensionless source import targets to the importing language's resolution family.

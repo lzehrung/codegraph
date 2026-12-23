@@ -32,7 +32,7 @@ import { isGitRepo, getGitBlobHashes, listChangedFileEntries, listChangedFiles }
 import {
   clearResolutionCaches,
   loadNearestTsconfigFor,
-  resolveSpecifier,
+  resolveImportSpecifier,
   type MatchPathFn,
 } from "../util/resolution.js";
 import { collectJvmFileFacts } from "../util/jvm-tree.js";
@@ -2505,7 +2505,8 @@ async function refreshCachedJsonResolutions(
   const resolve = (specifier: string): Promise<string | { external: string }> => {
     let result = resolutions.get(specifier);
     if (!result) {
-      result = resolveSpecifier(file, specifier, projectRoot, undefined, workspaceConfig, {
+      result = resolveImportSpecifier(projectRoot, file, specifier, "ts", {
+        ...(workspaceConfig ? { workspaceConfig } : {}),
         resolveNodeModules: !!graphOptions.resolveNodeModules,
         ...(graphOptions.resolutionHints ? { resolutionHints: graphOptions.resolutionHints } : {}),
       });
@@ -3146,6 +3147,12 @@ async function buildIndexFromFileListInProbeCache(
         for (const file of jsonCandidateCheck.changedImporters) {
           if (cachedModules.has(file)) staleCachedModules.add(file);
         }
+      }
+      // Graph-only star bindings do not preserve source vs. document resolution. Without candidate
+      // records, re-extract instead of guessing which binding can be refreshed.
+      for (const file of recoverJsonFiles) {
+        const support = supportForFileWithoutHeaderSample(file, opts?.languageExtensions);
+        if (support && isGraphOnlyLanguage(support.id)) staleCachedModules.add(file);
       }
       retiredDeletionFiles = retiredDeletions;
       provenMissingFiles = provenMissing;

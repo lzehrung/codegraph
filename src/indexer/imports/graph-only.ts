@@ -37,7 +37,11 @@ export async function collectGraphOnlyImports(context: GraphOnlyImportExtraction
     entries.map((entry) =>
       resolveSpecifier(context.file, entry.spec, context.projectRoot, matchPath, workspaceConfig, {
         resolveNodeModules: !!context.graphOptions?.resolveNodeModules,
-        resolutionExtensions: getGraphOnlyResolutionExtensions(context.languageId, entry.resolutionKind ?? "document"),
+        resolutionExtensions: getGraphOnlyResolutionExtensions(
+          context.languageId,
+          entry.resolutionKind ?? "document",
+          entry.spec,
+        ),
         ...(resolutionHints ? { resolutionHints } : {}),
       }),
     ),

@@ -1,5 +1,5 @@
 import { resolveImportSpecifier, resolvePathLikeModule, resolveSpecifier } from "../resolution.js";
-import { STYLESHEET_RESOLUTION_EXTENSIONS } from "../resolution-candidates.js";
+import { sourceResolutionExtensions } from "../resolution-candidates.js";
 import { specifierTargetPolicyFor } from "./language-specifiers.js";
 import type { SpecifierTargetDeps, SpecifierTargetPolicy } from "./language-policy-types.js";
 import type { SpecifierTargetMetadata, SpecifierTargets } from "./specifier-target-types.js";
@@ -23,10 +23,12 @@ function partialsAllowed(policy: SpecifierTargetPolicy, metadata: SpecifierTarge
   return !!policy.allowPartialResolution && metadata.resolutionKind !== "document";
 }
 
-function stylesheetExtensions(metadata: SpecifierTargetMetadata): readonly string[] | undefined {
-  if (metadata.resolutionExtensions) return metadata.resolutionExtensions;
-  if (metadata.resolutionKind === "stylesheet") return STYLESHEET_RESOLUTION_EXTENSIONS;
-  return undefined;
+function targetResolutionExtensions(
+  languageId: string,
+  specifier: string,
+  metadata: SpecifierTargetMetadata,
+): readonly string[] | undefined {
+  return metadata.resolutionExtensions ?? sourceResolutionExtensions(languageId, specifier, metadata.resolutionKind);
 }
 
 async function resolveLanguageImport(
@@ -49,6 +51,7 @@ async function resolveLanguageImport(
       ...(metadata.resolutionHints ? { resolutionHints: metadata.resolutionHints } : {}),
       ...(metadata.phpImportType ? { phpImportType: metadata.phpImportType } : {}),
       ...(metadata.resolutionKind ? { resolutionKind: metadata.resolutionKind } : {}),
+      ...(metadata.resolutionExtensions ? { resolutionExtensions: metadata.resolutionExtensions } : {}),
       ...(partialsAllowed(policy, metadata) ? { allowScssPartialResolution: true } : {}),
       ...(metadata.exportCondition ? { exportCondition: metadata.exportCondition } : {}),
       ...(metadata.pathAttribute ? { pathAttribute: metadata.pathAttribute } : {}),
@@ -63,10 +66,11 @@ async function resolveLanguageImport(
 async function resolveGenericSpecifier(
   file: string,
   specifier: string,
+  languageId: string,
   policy: SpecifierTargetPolicy,
   metadata: SpecifierTargetMetadata,
 ): Promise<ResolvedSpecifier> {
-  const resolutionExtensions = stylesheetExtensions(metadata);
+  const resolutionExtensions = targetResolutionExtensions(languageId, specifier, metadata);
   return resolveSpecifier(file, specifier, metadata.projectRoot, metadata.matchPath, metadata.workspaceConfig, {
     resolveNodeModules: !!metadata.resolveNodeModules,
     ...(resolutionExtensions ? { resolutionExtensions } : {}),
@@ -93,11 +97,16 @@ async function resolveLanguageImportTargets(
 async function resolvePathFallbackTargets(
   file: string,
   specifier: string,
+  languageId: string,
   policy: SpecifierTargetPolicy,
   metadata: SpecifierTargetMetadata,
 ): Promise<SpecifierTargets> {
-  const pathLike = await resolvePathLikeModule(metadata.projectRoot, specifier, stylesheetExtensions(metadata));
-  const resolved = pathLike ? pathLike : await resolveGenericSpecifier(file, specifier, policy, metadata);
+  const pathLike = await resolvePathLikeModule(
+    metadata.projectRoot,
+    specifier,
+    targetResolutionExtensions(languageId, specifier, metadata),
+  );
+  const resolved = pathLike ? pathLike : await resolveGenericSpecifier(file, specifier, languageId, policy, metadata);
   const accepted = applyResolvedFileRule(resolved, metadata.rawSpecifier ?? specifier, policy, metadata);
   if (typeof accepted === "string") return { files: [accepted], externalName: specifier };
   return { files: [], externalName: metadata.rawSpecifier ?? accepted.external };
@@ -135,7 +144,7 @@ export async function resolveSpecifierTargets(
     const targets = await resolveTargets(file, specifier, metadata, SPECIFIER_TARGET_DEPS, policy);
     if (targets !== undefined) return targets;
   }
-  const resolved = await resolveGenericSpecifier(file, specifier, policy, metadata);
+  const resolved = await resolveGenericSpecifier(file, specifier, languageId, policy, metadata);
   if (typeof resolved === "string") return { files: [resolved], externalName: specifier };
   return { files: [], externalName: metadata.rawSpecifier ?? resolved.external };
 }

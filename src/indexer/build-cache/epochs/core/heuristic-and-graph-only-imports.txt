@@ -1,0 +1,1 @@
+Apply language suffixes to heuristic import edges and track relative JSON targets for graph-only importers.

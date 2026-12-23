@@ -1,5 +1,6 @@
 import path from "node:path";
 import { supportById } from "../languages.js";
+import type { ModuleSpecifierResolutionKind } from "./specifiers.js";
 
 export const STYLESHEET_RESOLUTION_EXTENSIONS = [".css", ".scss", ".less"] as const;
 
@@ -19,7 +20,7 @@ export function fileHasImportableLanguageExtension(filePath: string, languageId:
   return getImportableLanguageExtensions(languageId).some((ext) => lowerPath.endsWith(ext));
 }
 
-export const DEFAULT_RESOLUTION_EXTENSIONS = [
+const JS_RESOLUTION_EXTENSIONS = [
   ".ts",
   ".tsx",
   ".d.ts",
@@ -33,13 +34,17 @@ export const DEFAULT_RESOLUTION_EXTENSIONS = [
   ".cjs",
   ".json",
   ...STYLESHEET_RESOLUTION_EXTENSIONS,
+] as const;
+
+const WEB_COMPONENT_RESOLUTION_EXTENSIONS = [".html", ".vue", ".svelte"] as const;
+
+export const DEFAULT_RESOLUTION_EXTENSIONS = [
+  ...JS_RESOLUTION_EXTENSIONS,
   ".php",
   ".phtml",
   ".php4",
   ".php8",
-  ".html",
-  ".vue",
-  ".svelte",
+  ...WEB_COMPONENT_RESOLUTION_EXTENSIONS,
   ".go",
   ".java",
   ".cs",
@@ -63,6 +68,34 @@ export const DEFAULT_RESOLUTION_EXTENSIONS = [
   ".ktm",
   ".swift",
 ] as const;
+
+const JS_SOURCE_EXTENSIONS = [...JS_RESOLUTION_EXTENSIONS, ...WEB_COMPONENT_RESOLUTION_EXTENSIONS];
+const SOURCE_RESOLUTION_EXTENSIONS: Readonly<Record<string, readonly string[]>> = {
+  js: JS_SOURCE_EXTENSIONS,
+  ts: JS_SOURCE_EXTENSIONS,
+  tsx: JS_SOURCE_EXTENSIONS,
+  vue: JS_SOURCE_EXTENSIONS,
+  svelte: JS_SOURCE_EXTENSIONS,
+  mdx: JS_SOURCE_EXTENSIONS,
+  astro: [...JS_SOURCE_EXTENSIONS, ".astro"],
+  go: getImportableLanguageExtensions("go"),
+  php: getImportableLanguageExtensions("php"),
+  ruby: getImportableLanguageExtensions("ruby"),
+  swift: getImportableLanguageExtensions("swift"),
+};
+
+/** Suffixes for source guesses only; an explicit suffix retains the resolver's original behavior. */
+export function sourceResolutionExtensions(
+  languageId: string,
+  specifier: string,
+  kind?: ModuleSpecifierResolutionKind,
+): readonly string[] | undefined {
+  if (kind === "stylesheet") return STYLESHEET_RESOLUTION_EXTENSIONS;
+  if (kind === "document") return undefined;
+  const extensions = SOURCE_RESOLUTION_EXTENSIONS[languageId];
+  if (!extensions || stripKnownResolutionExtension(specifier) !== specifier) return undefined;
+  return extensions;
+}
 
 const EXPLICIT_SPECIFIER_EXTENSION_FAMILIES: Record<string, readonly string[]> = {
   ".ts": [".ts", ".tsx", ".d.ts", ".js", ".jsx"],

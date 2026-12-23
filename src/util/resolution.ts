@@ -6,6 +6,7 @@ import {
   DIRECTORY_INDEX_STEM,
   STYLESHEET_RESOLUTION_EXTENSIONS,
   getResolutionExtensions,
+  sourceResolutionExtensions,
 } from "./resolution-candidates.js";
 import {
   clearWorkspaceCaches,
@@ -87,11 +88,6 @@ const GRAPH_ONLY_LANGUAGE_DOCUMENT_RESOLUTION_EXTENSIONS: Record<string, readonl
   adoc: [".adoc", ".asciidoc"],
 };
 
-const GRAPH_ONLY_LANGUAGE_SOURCE_RESOLUTION_EXTENSIONS: Record<string, readonly string[]> = {
-  mdx: DEFAULT_RESOLUTION_EXTENSIONS,
-  astro: [...DEFAULT_RESOLUTION_EXTENSIONS, ".astro"],
-};
-
 async function acceptFirstPartyFile(projectRoot: string, filePath: string | null | undefined): Promise<string | null> {
   const confined = await confineResolvedPath(projectRoot, filePath);
   if (!confined) return null;
@@ -103,22 +99,19 @@ async function acceptFirstPartyFile(projectRoot: string, filePath: string | null
 export function getGraphOnlyResolutionExtensions(
   languageId: string,
   resolutionKind: ModuleSpecifierResolutionKind = "document",
+  specifier = "",
 ): string[] {
   if (resolutionKind === "stylesheet") {
     return Array.from(STYLESHEET_RESOLUTION_EXTENSIONS);
   }
   const normalizedLanguageId = languageId.toLowerCase();
+  if (resolutionKind === "source") {
+    return Array.from(sourceResolutionExtensions(normalizedLanguageId, specifier) ?? DEFAULT_RESOLUTION_EXTENSIONS);
+  }
   const preferredExtensions =
-    resolutionKind === "source"
-      ? (GRAPH_ONLY_LANGUAGE_SOURCE_RESOLUTION_EXTENSIONS[normalizedLanguageId] ?? DEFAULT_RESOLUTION_EXTENSIONS)
-      : (GRAPH_ONLY_LANGUAGE_DOCUMENT_RESOLUTION_EXTENSIONS[normalizedLanguageId] ?? GRAPH_ONLY_RESOLUTION_EXTENSIONS);
-  const includeGraphOnlyFallbacks = resolutionKind === "document";
+    GRAPH_ONLY_LANGUAGE_DOCUMENT_RESOLUTION_EXTENSIONS[normalizedLanguageId] ?? GRAPH_ONLY_RESOLUTION_EXTENSIONS;
   return Array.from(
-    new Set([
-      ...preferredExtensions,
-      ...(includeGraphOnlyFallbacks ? GRAPH_ONLY_RESOLUTION_EXTENSIONS : []),
-      ...DEFAULT_RESOLUTION_EXTENSIONS,
-    ]),
+    new Set([...preferredExtensions, ...GRAPH_ONLY_RESOLUTION_EXTENSIONS, ...DEFAULT_RESOLUTION_EXTENSIONS]),
   );
 }
 
@@ -151,8 +144,10 @@ export async function resolvePathLikeModule(
       if (hit) return hit;
     }
     if (await isDirectory(p)) {
-      const goHit = await acceptFirstPartyFile(projectRoot, await findGoPackageEntry(p));
-      if (goHit) return goHit;
+      if (exts.includes(".go")) {
+        const goHit = await acceptFirstPartyFile(projectRoot, await findGoPackageEntry(p));
+        if (goHit) return goHit;
+      }
       continue;
     }
     const extensionless = await acceptFirstPartyFile(projectRoot, p);
@@ -205,11 +200,13 @@ export async function resolveImportSpecifier(
   }
 
   const resolutionKind = opts?.resolutionKind;
+  const resolutionExtensions =
+    opts?.resolutionExtensions ?? sourceResolutionExtensions(languageId, spec, resolutionKind);
   return resolveSpecifier(fromFile, spec, projectRoot, opts?.matchPath, opts?.workspaceConfig, {
     resolveNodeModules: !!opts?.resolveNodeModules,
     ...(opts?.resolutionHints ? { resolutionHints: opts.resolutionHints } : {}),
     ...(resolutionKind ? { resolutionKind } : {}),
-    ...(resolutionKind === "stylesheet" ? { resolutionExtensions: STYLESHEET_RESOLUTION_EXTENSIONS } : {}),
+    ...(resolutionExtensions ? { resolutionExtensions } : {}),
     ...(opts?.allowScssPartialResolution ? { allowScssPartialResolution: true } : {}),
     ...(opts?.exportCondition ? { exportCondition: opts.exportCondition } : {}),
   });

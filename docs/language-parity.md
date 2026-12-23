@@ -275,6 +275,7 @@ See the generated [fixture test matrix](./benchmarks/fixture-snapshot.md) for pe
 
 ### Imports and dependency edges
 
+- Extensionless source imports in Go, PHP, Ruby, and Swift only try their own source extensions. JavaScript-family imports try JS/TS and supported web assets, not other programming languages. These suffix rules also apply to opt-in dynamic import heuristics; explicit filenames and document links keep their existing resolution rules.
 - Go selectors through an import use only that package. An unresolved or external package qualifier or member is `not_found` in `goToDefinition`; it does not add a local reference, rename edit, or detailed symbol edge. A local variable or parameter that shadows the import still resolves as a value receiver.
 - A written Go type from outside the index, such as `bytes.Buffer`, does not prove a member or a promoted member. A same-named local declaration is not used instead.
 - Java, Kotlin, C#, PHP, and Python symbol indexes start at the nearest language manifest (Maven or Gradle, `.csproj`, `composer.json`, `pyproject`), so same-named sibling-workspace packages do not bind. A PHP name that the nearest `composer.json` does not map is tried through the `composer.json` files above it ([PHP](#php)).
