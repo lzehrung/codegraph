@@ -1,0 +1,1 @@
+C reference coverage accounts for unplaced selectors and designators of simple fields.

@@ -3,6 +3,7 @@ import os from "node:os";
 import path from "node:path";
 import { describe, expect, it } from "vitest";
 import { buildProjectIndex, buildSymbolGraphDetailed, findReferences, goToDefinition } from "../../src/index.js";
+import { closeDiskCacheDatabase } from "../../src/indexer/build-cache.js";
 import { fileIdentityKey, normalizePath } from "../../src/util/paths.js";
 import { columnOf, writeFixtureFiles } from "./callable-consumer-fixtures.js";
 import { runLanguageTests } from "./runner.js";
@@ -295,6 +296,68 @@ const definition: LanguageTestDefinition = {
 };
 
 runLanguageTests(definition);
+
+describe("Go fields exposed by another package", () => {
+  it.each(WARM_BUILDS)("keeps an unchecked indirect consumer unsafe ($name)", async (warm) => {
+    const root = await mkdtemp(path.join(os.tmpdir(), "cg-go-indirect-field-"));
+    const app = "app/main.go";
+    const cmd = "cmd/main.go";
+    const field = { file: "store/repo.go", line: 2, token: "Count" };
+    const directUse = { file: "holder/holder.go", line: 4, token: "Count" };
+    const directSource =
+      'package app\nimport "example.com/indirect/holder"\nfunc Get() holder.Holder { return holder.Make() }\n';
+    const indirectSource = `${directSource}func read(h *holder.Holder) int { return h.Repo.Count }\n`;
+    const command = 'package main\nimport "example.com/indirect/app"\n';
+    const decoy = `${command}type Other struct { Count int }\nfunc main() { _ = app.Get(); println(Other{Count: 2}.Count) }\n`;
+    const transitive = `${command}func main() { println(app.Get().Repo.Count) }\n`;
+    const holder = (pointer: boolean) =>
+      [
+        "package holder",
+        'import "example.com/indirect/store"',
+        `type Holder struct { Repo ${pointer ? "*" : ""}store.Repo }`,
+        `func Make() Holder { return Holder{Repo: ${pointer ? "&" : ""}store.Repo{Count: 1}} }`,
+        "",
+      ].join("\n");
+    try {
+      await writeFiles(root, {
+        "go.mod": "module example.com/indirect\n\ngo 1.22\n",
+        [field.file]: "package store\ntype Repo struct { Count int }\n",
+        [directUse.file]: holder(true),
+        [app]: directSource,
+        [cmd]: decoy,
+      });
+      const query = { uses: [directUse], declarations: [field], rename: true, newName: "Total" };
+      const check = async (
+        coverage: "complete" | "partial",
+        safe: boolean,
+        source: string,
+        commandSource = decoy,
+        pointer = true,
+      ) => {
+        const holderSource = holder(pointer);
+        await writeFiles(root, { [app]: source, [cmd]: commandSource, [directUse.file]: holderSource });
+        const { index, cold } = await warmMatchingCold(warm, root);
+        const result = await probeAnswers(root, await snapshotOf(root, index), query);
+        expect(result).toEqual(await probeAnswers(root, await snapshotOf(root, cold), query));
+        expect(result.gotos).toEqual(["store/repo.go:2:20"]);
+        const column = placeOf({ [directUse.file]: holderSource }, directUse).column;
+        const sites = [`holder/holder.go:4:${column}`, "store/repo.go:2:20"];
+        expect(result.references).toEqual([{ coverage, sites }]);
+        expect(result.renames).toEqual([{ safe, sites }]);
+      };
+      await check("complete", true, directSource);
+      await check("partial", false, indirectSource);
+      await check("partial", false, directSource, transitive);
+      await check("partial", false, directSource, transitive, false);
+      closeDiskCacheDatabase(root);
+      await check("partial", false, directSource, transitive, false);
+      await check("complete", true, directSource, decoy, false);
+    } finally {
+      closeDiskCacheDatabase(root);
+      await rm(root, { recursive: true, force: true });
+    }
+  });
+});
 
 describe("Go type parameters and multi-name const specs", () => {
   it("captures generic type parameters and every const/var name", async () => {

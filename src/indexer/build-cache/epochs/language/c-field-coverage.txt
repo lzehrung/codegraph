@@ -1,0 +1,1 @@
+C fields check selectors and initializer designators in files reached through includes.

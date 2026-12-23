@@ -51,6 +51,7 @@ import { fileIdentityKey } from "../../src/util/paths.js";
 import { exportedNameOf } from "../helpers/narrow.js";
 import { runLanguageTests } from "./runner.js";
 import type { LanguageTestDefinition } from "./types.js";
+import { WARM_BUILDS, probeAnswers, snapshotOf, warmMatchingCold, writeFiles } from "../helpers/warm-builds.js";
 import { expectUnicodeSymbolRangeIdentity } from "./unicode-symbol-range.js";
 
 function canCreateRustFileSymlink(): boolean {
@@ -596,6 +597,125 @@ impl Example {
     } finally {
       await rm(root, { recursive: true, force: true });
     }
+  });
+});
+
+describe("Rust method reference boundaries", () => {
+  const manifest = '[package]\nname = "demo"\nversion = "0.1.0"\nedition = "2021"\n';
+  const file = "src/main.rs";
+  const repoFile = "src/repo.rs";
+  const def = { file: repoFile, line: 3, token: "save" };
+  const trait = { file: repoFile, line: 5, token: "read" };
+  const repo = [
+    "pub struct Repo;",
+    "impl Repo {",
+    "    pub fn save(&self) -> i32 { 1 }",
+    "}",
+    "pub trait Read { fn read(&self) -> i32; }",
+    "impl Read for Repo { fn read(&self) -> i32 { 2 } }",
+    "",
+  ].join("\n");
+  const direct = "mod repo;\nuse repo::{Read, Repo};\nfn direct(r: &Repo) -> i32 { r.save() }\n";
+  const deref = [
+    "struct Wrap(Repo);",
+    "impl std::ops::Deref for Wrap { type Target = Repo; fn deref(&self) -> &Repo { &self.0 } }",
+    "fn wrapped(w: &Wrap) -> i32 { w.save() + w.read() }",
+    "",
+  ].join("\n");
+
+  it.each(WARM_BUILDS)("does not exclude a method call that can reach a Deref target ($name)", async (warm) => {
+    const root = await mkdtemp(path.join(os.tmpdir(), "cg-rust-deref-refs-"));
+    const query = { uses: [{ file, line: 3, token: "save" }], declarations: [def], rename: true };
+    const traitQuery = { uses: [], declarations: [trait], rename: false };
+    const traitSite = `${repoFile}:5:${placeOf({ [repoFile]: repo }, trait).column}`;
+    const control =
+      "struct Plain;\nimpl Plain { fn save(&self) -> i32 { 2 } fn read(&self) -> i32 { 3 } }\nfn plain(w: &Plain) -> i32 { w.save() + w.read() }\n";
+    try {
+      await writeFiles(root, { "Cargo.toml": manifest, [repoFile]: repo });
+      const check = async (addition: string, coverage: "complete" | "partial", safe: boolean) => {
+        await writeFiles(root, { [file]: direct + control + addition + "fn main() {}\n" });
+        const { index, cold } = await warmMatchingCold(warm, root);
+        const snapshot = await snapshotOf(root, index);
+        const coldSnapshot = await snapshotOf(root, cold);
+        const answer = await probeAnswers(root, snapshot, query);
+        expect(answer).toEqual(await probeAnswers(root, coldSnapshot, query));
+        expect(answer.gotos).toEqual(["src/repo.rs:3:12"]);
+        expect(answer.references).toEqual([{ coverage, sites: ["src/main.rs:3:32", "src/repo.rs:3:12"] }]);
+        expect(answer.renames).toEqual([{ safe, sites: ["src/main.rs:3:32", "src/repo.rs:3:12"] }]);
+        const traitAnswer = await probeAnswers(root, snapshot, traitQuery);
+        expect(traitAnswer).toEqual(await probeAnswers(root, coldSnapshot, traitQuery));
+        expect(traitAnswer.references).toEqual([{ coverage, sites: [traitSite] }]);
+      };
+      await check("", "complete", true);
+      await check(deref, "partial", false);
+      closeDiskCacheDatabase(root);
+      await check(deref, "partial", false);
+      await check("", "complete", true);
+    } finally {
+      closeDiskCacheDatabase(root);
+      await rm(root, { recursive: true, force: true });
+    }
+  });
+
+  it("does not bind a field read or a parenthesized field call to a same-named method", async () => {
+    const sources = {
+      "Cargo.toml": manifest,
+      [file]: [
+        "struct Main { repo: fn() -> i32 }",
+        "impl Main {",
+        "    fn repo(&self) -> i32 { 2 }",
+        "    fn run(&self) -> i32 { (self.repo)() + self.repo() }",
+        "    fn get(&self) -> fn() -> i32 { self.repo }",
+        "}",
+        "fn main() {}",
+        "",
+      ].join("\n"),
+    };
+    const method = { file, line: 3, token: "repo" };
+    const field = { file, line: 4, token: "repo" };
+    const call = { ...field, nth: 2 };
+    await withBatch3Fixture("cg-rust-field-vs-method-", sources, (fixture) =>
+      eachIndexMode(fixture, async (index) => {
+        await expectGoto(fixture, index, field, "not_found");
+        await expectGoto(fixture, index, { ...field, line: 5 }, "not_found");
+        await expectGoto(fixture, index, call, method);
+        await expectReferences(fixture, index, method, [method, call], "complete");
+        const answer = await probeAnswers(fixture.root, await snapshotOf(fixture.root, index), {
+          uses: [],
+          declarations: [method],
+          rename: true,
+        });
+        const column = placeOf(sources, call).column;
+        const declarationColumn = placeOf(sources, method).column;
+        expect(answer.calls).toEqual([`${file}:run -> ${file}:repo @${file}:4:${column}`]);
+        expect(answer.renames).toEqual([
+          { safe: true, sites: [`${file}:3:${declarationColumn}`, `${file}:4:${column}`] },
+        ]);
+      }),
+    );
+  });
+
+  it("keeps an unplaced module path partial without counting a same-named field", async () => {
+    const sources = {
+      "Cargo.toml": manifest,
+      [file]: "mod metrics;\nmod consumer;\nmod idle;\nuse metrics::Stats;\nfn main() {}\n",
+      "src/metrics.rs": "pub struct Stats;\n",
+      "src/consumer.rs": [
+        "use crate::metrics::Stats;",
+        "struct Holder { idle: usize }",
+        "fn read(h: &Holder) -> usize { h.idle }",
+        "",
+      ].join("\n"),
+      "src/idle.rs": "",
+    };
+    const metrics = { file, line: 1, token: "metrics" };
+    const idle = { file, line: 3, token: "idle" };
+    await withBatch3Fixture("cg-rust-module-reference-", sources, (fixture) =>
+      eachIndexMode(fixture, async (index) => {
+        await expectReferences(fixture, index, metrics, [metrics, { ...metrics, line: 4 }], "partial");
+        await expectReferences(fixture, index, idle, [idle], "complete");
+      }),
+    );
   });
 });
 

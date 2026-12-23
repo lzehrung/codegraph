@@ -2889,10 +2889,16 @@ async function findReferencesInternal(
     strategyUnavailableFiles,
     ...(unboundImportFiles ? { unboundImportFiles } : {}),
   });
-  // A bounded receiver strategy may prove a gap beyond its candidates. Only look for it when
-  // it would change completeness; the ordinary scan has already populated the query parse cache.
-  if (referenceCoverage.state === "complete" && receiverCandidates?.findUnprovenFile) {
-    const file = await receiverCandidates.findUnprovenFile();
+  // Only probe for an extra gap when it would change completeness.
+  const findUnprovenFile = memberPolicy.findUnprovenReferenceFile;
+  const findReceiverGap = receiverCandidates?.findUnprovenFile;
+  if (referenceCoverage.state === "complete" && (findReceiverGap || findUnprovenFile)) {
+    let file = findReceiverGap ? await findReceiverGap() : undefined;
+    if (!file && findUnprovenFile) {
+      file = await findUnprovenFile(index, referenceDef, referenceDefinitionName, parsedContext, (candidate, range) =>
+        seenRefs.has(referenceSiteKey(candidate, range)),
+      );
+    }
     if (file) {
       referenceCoverage = {
         scope: "indexed_candidates",

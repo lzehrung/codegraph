@@ -1,0 +1,1 @@
+A different proven PHP constructor does not reduce coverage for a promoted parameter.

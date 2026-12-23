@@ -1,0 +1,1 @@
+Unresolved Rust method calls stay visible to references when the receiver's impls are not proven.

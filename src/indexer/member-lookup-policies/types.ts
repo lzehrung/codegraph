@@ -567,6 +567,12 @@ export type GraphHooks = Readonly<{
   call?: (context: GraphHookContext, node: SyntaxNodeLike, definition: SymbolDef) => void | Promise<void>;
 }>;
 
+export type UnprovenReferenceContext = {
+  index: ProjectIndex;
+  definition: SymbolDef;
+  resolve: (at: SyntaxNodeLike) => Promise<SymbolDef | undefined>;
+};
+
 export type MemberLookupPolicy = {
   /**
    * A class name resolves through the file's class-role `use` aliases and the namespace symbol table, never through the
@@ -689,7 +695,21 @@ export type MemberLookupPolicy = {
     definitionVisible: () => boolean,
   ): boolean;
   /** Whether the lookup's `reason` for an unplaced `node` leaves a reference possible. */
-  unprovenReference?(node: SyntaxNodeLike, reason: string | undefined, definitionName: SyntaxNodeLike): boolean;
+  unprovenReference?(
+    node: SyntaxNodeLike,
+    reason: string | undefined,
+    definitionName: SyntaxNodeLike,
+    context: UnprovenReferenceContext,
+  ): boolean | Promise<boolean>;
+  /** A coverage-only probe run after an otherwise complete reference scan. It does not add sites. */
+  findUnprovenReferenceFile?(
+    this: void,
+    index: ProjectIndex,
+    definition: SymbolDef,
+    definitionName: SyntaxNodeLike,
+    context: ParsedFileContext,
+    hasReference: (file: FileId, range: Range) => boolean,
+  ): Promise<FileId | undefined>;
   /** For a syntax-only receiver member, bound the receiver scan. */
   syntaxOnlyReceiverReferences?(definitionName: SyntaxNodeLike):
     | {
@@ -698,7 +718,7 @@ export type MemberLookupPolicy = {
           definition: SymbolDef,
           definitionName: SyntaxNodeLike,
           support: LanguageSupport,
-        ): { keys: ReadonlySet<string>; findUnprovenFile?(): Promise<FileId | undefined> };
+        ): { keys: ReadonlySet<string>; findUnprovenFile?(this: void): Promise<FileId | undefined> };
       }
     | undefined;
   /** An unproven reference family can only make the definition's own reference coverage partial. */

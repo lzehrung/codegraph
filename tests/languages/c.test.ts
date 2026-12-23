@@ -26,6 +26,8 @@ import { getNativeQueryExecution } from "../../src/native/tree-sitter-native.js"
 
 import { fileIdentityKey, normalizePath } from "../../src/util/paths.js";
 import { buildConsumerAgreementFixture, disposeConsumerAgreementFixture } from "../helpers/consumer-agreement.js";
+import { closeDiskCacheDatabase } from "../../src/indexer/build-cache.js";
+import { WARM_BUILDS, probeAnswers, snapshotOf, warmMatchingCold, writeFiles } from "../helpers/warm-builds.js";
 import { runLanguageTests } from "./runner.js";
 import type { LanguageTestDefinition } from "./types.js";
 
@@ -1692,6 +1694,44 @@ describe("C tag and typedef namespaces", () => {
       ]);
     } finally {
       await disposeConsumerAgreementFixture(fixture);
+    }
+  });
+});
+
+describe("C field reference boundaries", () => {
+  it.each(WARM_BUILDS)("keeps unproven designated initializers and field reads unsafe ($name)", async (warm) => {
+    const root = await mkdtemp(path.join(os.tmpdir(), "cg-c-designators-"));
+    const header = "repo.h";
+    const consumer = "main.c";
+    const unused = '#include "repo.h"\nint read_count(void) { return 0; }\n';
+    const used = '#include "repo.h"\nint read_count(struct Repo *r) { return r->count; }\n';
+    const designated = '#include "wrap.h"\nAlias make(void) { return (Alias){ . /* label */ count = 1 }; }\n';
+    const query = { uses: [], declarations: [{ file: header, line: 1, token: "count" }], rename: true };
+    try {
+      await writeFiles(root, {
+        [header]: "struct Repo { int count; };\n",
+        "wrap.h": '#include "repo.h"\ntypedef struct Repo Alias;\n',
+        [consumer]: unused,
+        "unrelated.c":
+          "struct Other { int count; };\nint read_other(void) { return ((struct Other){ .count = 2 }).count; }\n",
+      });
+      const check = async (source: string, coverage: "complete" | "partial", safe: boolean) => {
+        await writeFiles(root, { [consumer]: source });
+        const { index, cold } = await warmMatchingCold(warm, root);
+        const answer = await probeAnswers(root, await snapshotOf(root, index), query);
+        expect(answer).toEqual(await probeAnswers(root, await snapshotOf(root, cold), query));
+        expect(answer.references).toEqual([{ coverage, sites: ["repo.h:1:19"] }]);
+        expect(answer.renames).toEqual([{ safe, sites: ["repo.h:1:19"] }]);
+      };
+      await check(unused, "complete", true);
+      await check(used, "partial", false);
+      await check(designated, "partial", false);
+      closeDiskCacheDatabase(root);
+      await check(designated, "partial", false);
+      await check(unused, "complete", true);
+    } finally {
+      closeDiskCacheDatabase(root);
+      await rm(root, { recursive: true, force: true });
     }
   });
 });

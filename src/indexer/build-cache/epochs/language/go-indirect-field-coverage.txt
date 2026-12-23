@@ -1,0 +1,1 @@
+Go field reference coverage accounts for named fields that expose imported types.

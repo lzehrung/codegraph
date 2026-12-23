@@ -13,6 +13,7 @@ import { resolveEcmaPrivateName } from "./member-selection.js";
 import { getMemberAccessParts, isMemberAccessNode, isReceiverNameNode } from "../util/member-access.js";
 import { MEMBER_ACCESS_ROWS } from "../util/member-access-tables.js";
 import { MEMBER_LOOKUP_POLICIES, memberLookupPolicyFor } from "./member-lookup-policies/index.js";
+import type { UnprovenReferenceContext } from "./member-lookup-policies/types.js";
 import type { ParameterReferenceScanFilter } from "./reference-scan-types.js";
 import { classifyReceiver, receiverConstructorExpression } from "../graphs/symbol-graph-detailed/receiver-calls.js";
 import { phpTraitPropertyMayUseDefinition, provenClassifiedReceiverOmitsMember } from "./navigation-goto.js";
@@ -899,6 +900,7 @@ export async function collectVerifiedNamedNodeReferences(
   if (!collected) return [];
   const { matched, parsed, nameEquivalenceUnavailable } = collected;
   const policy = memberLookupPolicyFor(parsed.sup.id);
+  let unprovenContext: UnprovenReferenceContext | undefined;
   // The language's rule for a use an import binds to another declaration, read only when the caller wants the results.
   const useBoundByOtherImport = occurrences ? referenceRulesFor(parsed.sup.id).useBoundByOtherImport : undefined;
   if (await policy.hidesMemberFromFile?.(index, fileId, expectedDef, equivalentDefinitions.length > 0)) return [];
@@ -1282,7 +1284,21 @@ export async function collectVerifiedNamedNodeReferences(
     if (!recoveredByLanguageFallback && onReceiverProofUnavailable && mayReferenceDefinition()) {
       let unproven = candidateFilter?.unproven?.(node, resolved.reason) ?? false;
       if (!unproven) {
-        const policyUnproven = !!policy.unprovenReference?.(node, resolved.reason, expectedNameNode);
+        const proof = policy.unprovenReference?.(
+          node,
+          resolved.reason,
+          expectedNameNode,
+          (unprovenContext ??= {
+            index,
+            definition: expectedDef,
+            resolve: async (at) => {
+              const { line, column } = toRange(at).start;
+              const result = await resolveDefinition({ file: fileId, line, column }, parsed);
+              return result.status === "ok" ? result.definition : undefined;
+            },
+          }),
+        );
+        const policyUnproven = typeof proof === "object" ? await proof : proof;
         const memberNeedsReceiverProof =
           policyUnproven && policy.unprovenMembersRespectReceiverProof && isMemberAccessPropertyRange(parsed, range);
         const unprovenWithoutReceiverProof = policyUnproven && !memberNeedsReceiverProof;

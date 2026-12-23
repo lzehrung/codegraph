@@ -1,0 +1,1 @@
+Rust scope and member policies distinguish field selectors from methods.

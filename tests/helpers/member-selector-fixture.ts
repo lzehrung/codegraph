@@ -16,7 +16,7 @@ import {
 
 /** A token on a one-based line, optionally selecting a later occurrence on that line. */
 type TokenSite = readonly [line: number, token: string, occurrence?: number];
-type SelectorTarget = { declaration: TokenSite; reads: readonly TokenSite[]; noRename?: boolean };
+type SelectorTarget = { declaration: TokenSite; reads: readonly TokenSite[]; noRename?: boolean; partial?: boolean };
 export type MemberSelectorFixture = {
   language: string;
   file: string;
@@ -130,7 +130,7 @@ export const MEMBER_SELECTOR_FIXTURES: readonly MemberSelectorFixture[] = [
       "int main(void) { struct Box a = {5}; struct Box b = {7}; return run(3, a, &b) == 18 && read(&a) == 5 && field(a) == 5 && initial(4) == 8 ? 0 : 1; }",
     ],
     targets: [
-      { declaration: [1, "name"], reads: [[9, "name"]], noRename: true },
+      { declaration: [1, "name"], reads: [[9, "name"]], noRename: true, partial: true },
       {
         declaration: [2, "name"],
         reads: [
@@ -570,7 +570,7 @@ export async function expectMemberSelectorReferences(
     const refs = await findReferences(index, declaration);
     expect(refs.status).toBe("ok");
     if (refs.status !== "ok") continue;
-    expect(refs.referenceCoverage.state).toBe("complete");
+    expect(refs.referenceCoverage.state).toBe(target.partial ? "partial" : "complete");
     expect(refs.references.map((ref) => [ref.range.start.line, ref.range.start.column])).toEqual(
       targetPositions(fixture, file, target),
     );

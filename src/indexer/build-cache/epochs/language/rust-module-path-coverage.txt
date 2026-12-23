@@ -1,0 +1,1 @@
+Unplaced Rust module path segments in direct importers prevent complete reference coverage.

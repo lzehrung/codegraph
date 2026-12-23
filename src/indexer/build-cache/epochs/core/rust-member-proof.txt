@@ -1,0 +1,1 @@
+Rust field selectors do not name methods.

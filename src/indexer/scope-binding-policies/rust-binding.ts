@@ -12,6 +12,18 @@ import {
 
 const RUST_COMMENT_TYPES: Readonly<Record<string, true>> = { line_comment: true, block_comment: true };
 const RUST_STRING_LITERAL_TYPES: Readonly<Record<string, true>> = { string_literal: true, raw_string_literal: true };
+
+/** `value.field` and `(value.field)()` read fields; `value.method::<T>()` calls a method. */
+export function rustFieldReadSelector(node: SyntaxNodeLike): boolean {
+  const access = node.parent;
+  if (access?.type !== "field_expression" || access.childForFieldName("field")?.id !== node.id) return false;
+  const generic = access.parent;
+  const callee =
+    generic?.type === "generic_function" && generic.childForFieldName("function")?.id === access.id ? generic : access;
+  const call = callee.parent;
+  return call?.type !== "call_expression" || call.childForFieldName("function")?.id !== callee.id;
+}
+
 /** Declarations whose names are not variables: a constant, a static, a struct field, an enum variant. */
 const RUST_NON_VARIABLE_DECLARATIONS: Readonly<Record<string, true>> = {
   const_item: true,
@@ -224,6 +236,19 @@ function isInForce(declaration: SyntaxNodeLike, use: SyntaxNodeLike): boolean {
 /** A macro's dot selector is not a bare name read, even when its receiver cannot be resolved. */
 export function rustMacroFieldSelector(use: SyntaxNodeLike): boolean {
   return use.type === "identifier" && rustTokenTreeNameFollowsSeparator(use, ".");
+}
+
+/** Raw `.name(...)` tokens can be a method call, but do not prove its receiver. */
+export function rustMacroMethodCallSelector(use: SyntaxNodeLike): boolean {
+  const tree = use.parent;
+  if (!tree || !rustMacroFieldSelector(use)) return false;
+  const end = use.endIndex;
+  for (let index = 0; ; index += 1) {
+    const token = tree.child(index);
+    if (!token) return false;
+    if (token.startIndex < end || RUST_COMMENT_TYPES[token.type]) continue;
+    return token.type === "token_tree" && token.child(0)?.type === "(";
+  }
 }
 
 /** A `name =` token is not a parsed read; retain the macro policy's conservative label handling. */
