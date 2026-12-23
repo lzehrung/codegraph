@@ -253,9 +253,8 @@ Set how much code the workflow checks, which lanes run, and how long each can wo
   (for example, CPython and Flask for Python). A shared-core or unclassifiable diff keeps all pins.
   Fixture answers and graph-edge snapshots always cover every fixture project.
 - By default, when both builds need pinned snapshots, they run two corpus jobs each at the same time.
-  When only one build needs a pinned snapshot, it runs up to four corpus jobs. The ledger uses two
-  jobs by default, or four when it reuses a snapshot from either build. `snapshotJobs` overrides the
-  snapshot and ledger job counts (up to four for the ledger).
+  When only one build needs a pinned snapshot, it runs up to four corpus jobs. The ledger uses six
+  query processes. `snapshotJobs` overrides both counts.
 - `laneBudgetSeconds` overrides agent deadlines by lane (defaults: `regression` 1800, `test-gaps` 900, `cache` 1800, `performance` 1800). If a deadline or the adapter timeout is reached, the last checkpoint supplies findings and a list of what was covered and skipped. The lane reports `incomplete` and reruns on resume; ODW's adapter timeout is still the hard stop. Other incomplete results fail the review. A result that breaks a workflow check gets one correction within the same budget; only goal accounting mistakes can survive that correction.
 - The cache lane owns session, MCP, watcher, warm/cold, incremental-update, and epoch scenarios;
   test-gaps owns missing tests. For indexing, source, or benchmark changes, timing runs five paired

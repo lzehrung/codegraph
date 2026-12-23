@@ -1785,7 +1785,7 @@ async function reviewLedgerInputs(kind) {
   return ledgerKeyInputs(kind, snapshotKeys[kind], inputIdentity.scripts.ledger, await evidenceInputs.python());
 }
 // The ledger reads the exact pair of snapshots. Cache the reports as well as the CLI's individual queries.
-async function replayAnswerDiffs(comparisons, snapshotEntries) {
+async function replayAnswerDiffs(comparisons) {
   const ledgers = [];
   for (const comparison of comparisons) {
     const { kind, records, base, head, added, removed } = comparison;
@@ -1795,8 +1795,8 @@ async function replayAnswerDiffs(comparisons, snapshotEntries) {
       continue;
     }
     const keyInputs = await reviewLedgerInputs(kind);
-    const cachedSide = SIDES.some((side) => ["hit", "prior"].includes(snapshotEntries[kind][side].status));
-    const ledgerJobs = Math.min(snapshotJobs ?? (cachedSide ? 4 : 2), 4);
+    // One ledger runs at a time and each query process holds one small index.
+    const ledgerJobs = snapshotJobs ?? 6;
     log(`Answer ledger key (${kind}): ${identityKey(keyInputs) ?? "unavailable"}`);
     const entry = await produceEntry(
       keyInputs.kind,
@@ -3138,9 +3138,7 @@ const deterministicReady = snapshotRun
     const missing = deterministic.unavailable.map(({ kind, side, reason, log }) =>
       comparisonNotExecuted(side ? `${kind} (${side})` : kind, reason, log),
     );
-    deterministic.ledgers = missing.length
-      ? []
-      : await replayAnswerDiffs(deterministic.comparisons, deterministic.cache.entries);
+    deterministic.ledgers = missing.length ? [] : await replayAnswerDiffs(deterministic.comparisons);
     for (const { kind, status, log, reason } of deterministic.ledgers)
       if (status === "failed") missing.push(comparisonNotExecuted(`${kind} ledger`, reason, log));
     for (const [key, dir] of priorSnapshots)
