@@ -13,6 +13,7 @@ import { getCallArgumentCount } from "../../languages/callable-arity.js";
 import { sliceText } from "../../util/ast.js";
 import { rustTokenTreeNameFollowsSeparator } from "../../util/member-access.js";
 import { fileIdentityKey } from "../../util/paths.js";
+import { pythonSignatureStarNameAtUse } from "../navigation-goto.js";
 import { okGoToResult } from "../navigation-provenance.js";
 import { resolveImported } from "../navigation-resolve.js";
 import { isNonLexicalValueUse, rustGenericReturnTypeParameter, scopeNodesFor } from "../scope-nodes.js";
@@ -47,6 +48,8 @@ import { csharpGraphImportHooks, csharpReferenceHooks } from "./csharp-reference
 import { javaReferenceHooks, kotlinGraphImportHooks, kotlinReferenceHooks } from "./jvm-references.js";
 import { phpReferenceHooks } from "./php-references.js";
 import { pythonReferenceHooks } from "./python-references.js";
+import { pythonQuotedAnnotationName } from "./python-annotation-syntax.js";
+import { pythonForwardAnnotationAtUse } from "./python-annotations.js";
 import { rubyReferenceHooks } from "./ruby-references.js";
 import { rustReferenceHooks } from "./rust-references.js";
 import { scssReferenceHooks } from "./scss-references.js";
@@ -106,13 +109,27 @@ const typescriptLookupPolicy: NameLookupPolicy = {
 
 /** Python declarations and module calls. */
 const pythonLookupPolicy: NameLookupPolicy = {
-  beforeLexical({ index, mod, node }) {
+  beforeLexical({ index, mod, node, parsed, scopeIndex }, lookupName) {
     if (scopeNodesFor("python").nonLexicalUse?.(node)) {
       return { status: "not_found", reason: NON_LEXICAL_SELECTOR_REASON };
     }
     if (pythonTypeParameterInHeader(node)) {
       return { status: "not_found", reason: "No indexed definition for this Python type parameter" };
     }
+    const { source, tree, sup } = parsed;
+    if (node.type === "string_content" && lookupName === pythonQuotedAnnotationName(node)) {
+      return (
+        pythonForwardAnnotationAtUse(index, mod, node, source, tree, sup, scopeIndex, lookupName) ?? {
+          status: "not_found",
+          reason: UNPLACED_NAME_REASON,
+        }
+      );
+    }
+    const signature = pythonSignatureStarNameAtUse(index, mod, node, source, tree, sup, scopeIndex);
+    if (signature?.status === "not_found" && signature.reason === UNPLACED_NAME_REASON) {
+      return pythonForwardAnnotationAtUse(index, mod, node, source, tree, sup, scopeIndex, lookupName) ?? signature;
+    }
+    if (signature) return signature;
     const declaration = node.parent;
     if (declaration?.type !== "function_definition" && declaration?.type !== "class_definition") return undefined;
     if (declaration.childForFieldName("name")?.id !== node.id) return undefined;
@@ -123,7 +140,21 @@ const pythonLookupPolicy: NameLookupPolicy = {
     if (own) return okGoToResult(index, own, { resolution: "exact", confidence: "high" });
     return { status: "not_found", reason: "No indexed definition for this Python declaration" };
   },
-  afterCrossModule({ use }, resolved) {
+  afterCrossModule({ use, closestBinding, lookupName }, resolved) {
+    if (!resolved && !closestBinding) {
+      const { index, mod, parsed, node, scopeIndex } = use;
+      return pythonForwardAnnotationAtUse(
+        index,
+        mod,
+        node,
+        parsed.source,
+        parsed.tree,
+        parsed.sup,
+        scopeIndex,
+        lookupName,
+        null,
+      );
+    }
     if (use.node.parent?.type !== "call" || resolved?.status !== "ok") return undefined;
     if (resolved.provenance?.resolution !== "namespace") return undefined;
     // A namespace binding holds a module object: the call is an error, not a call to the

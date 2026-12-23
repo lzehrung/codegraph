@@ -30,7 +30,7 @@ import { goDeclaresStructField, goUnprovenReferenceCandidate } from "../scope-bi
 import { jvmCrossFileMemberHidden, jvmQualifiedOwner } from "./jvm-owner.js";
 import { javascriptOwnerResolution, typescriptOwnerResolution } from "./typescript-owner.js";
 import { typescriptReceiverSyntax } from "./typescript-receiver.js";
-import { pythonQualifiedOwner } from "./python-owner.js";
+import { pythonAttributeFamilyUnproven, pythonQualifiedOwner } from "./python-owner.js";
 import { kotlinExtensionMember, kotlinOwnerSyntax } from "./kotlin-owner.js";
 import { rustUnprovenModuleFile, rustUnprovenReference, selectRustReceiverMember } from "./rust-owner.js";
 import { rustFieldReadSelector } from "../scope-binding-policies/rust-binding.js";
@@ -192,9 +192,10 @@ export const MEMBER_LOOKUP_POLICIES: Readonly<Record<string, MemberLookupPolicy>
   php: { ...phpMemberLookupPolicy, graph: graphRulesFor("php") },
   python: {
     receiverResolution: {
-      access: { annotationTypes: true, positionedImports: true, dottedImports: true, classAttributeMembers: true },
+      access: { positionedImports: true, dottedImports: true, classAttributeMembers: true },
     },
     ownerResolution: { qualified: pythonQualifiedOwner, scopedBaseNames: true },
+    referenceFamilyUnproven: pythonAttributeFamilyUnproven,
   },
   ruby: { ...rubyMemberLookupPolicy, graph: graphRulesFor("ruby") },
   rust: {

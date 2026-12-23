@@ -167,7 +167,6 @@ export function laterLocalShadowsUse(
   bindingName: string,
   currentNode: SyntaxNodeLike,
   support: LanguageSupport,
-  skipFunctionScope = false,
   selectedRow?: ScopeNodeRow,
 ): boolean {
   const row = selectedRow ?? scopeNodesFor(support.id);
@@ -175,7 +174,6 @@ export function laterLocalShadowsUse(
   if (!row.laterLocalBlocksOuterKinds && !row.moduleBindingsAtFunctionRuntime) return false;
   const canonicalName = scopeIdentifierKey(row, bindingName, currentNode, support.normalizeIdentifier);
   let scope = closestContainingScope(scopeIndex, currentNode);
-  if (skipFunctionScope && scope?.kind === "function") scope = scope.parent;
   while (scope) {
     if (!scopeAllowsUse(row, scope, currentNode)) {
       scope = scope.parent;

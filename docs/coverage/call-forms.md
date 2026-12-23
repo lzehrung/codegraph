@@ -62,7 +62,7 @@ Each entry is a language/call-form pair the table above marks "Omitted", with th
 | TypeScript | 28    | 0          |
 | TSX        | 21    | 0          |
 | JavaScript | 16    | 0          |
-| Python     | 29    | 0          |
+| Python     | 30    | 0          |
 | PHP        | 48    | 0          |
 | Go         | 18    | 0          |
 | Java       | 18    | 0          |
@@ -75,7 +75,7 @@ Each entry is a language/call-form pair the table above marks "Omitted", with th
 | Swift      | 47    | 0          |
 | Zig        | 8     | 0          |
 
-Total: 531 cells across 15 languages, 0 known gaps.
+Total: 532 cells across 15 languages, 0 known gaps.
 
 ## Moved-declaration coverage
 

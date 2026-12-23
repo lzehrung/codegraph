@@ -27,7 +27,7 @@ import {
   memberAcceptsCallAt,
   memberLookupDeps,
   qualifiedBaseNames,
-  pythonAnnotationTypeAtUse,
+  pythonSignatureReceiverTypeAtUse,
   readRubyConstantReference,
   resolvePhpObjectCreationTarget,
   resolveQualifiedMemberContainer,
@@ -797,8 +797,8 @@ function resolveNamedType(context: EdgePassContext, name: string, node: SyntaxNo
   }
   // A type parameter shadows a same-named class, and it declares no members.
   if (bindsTypeParameter(name, node, context.source, context.sup)) return null;
-  if (context.policy?.receiverResolution?.access?.annotationTypes) {
-    const annotation = pythonAnnotationTypeAtUse(
+  if (context.policy?.receiverResolution?.access?.positionedImports) {
+    const signature = pythonSignatureReceiverTypeAtUse(
       context.index,
       context.moduleEntry,
       node,
@@ -806,14 +806,18 @@ function resolveNamedType(context: EdgePassContext, name: string, node: SyntaxNo
       context.tree,
       context.sup,
       context.scopeIndex,
+      name,
     );
-    if (annotation !== undefined) return annotation && declaresMembers(annotation) ? annotation : null;
+    if (signature) {
+      if (signature.status !== "ok") return null;
+      return declaresMembers(signature.definition) ? signature.definition : null;
+    }
   }
   const target = context.resolveIdentifier(name, node);
   if (target && declaresMembers(target)) return target;
   // Namespace-aware type roots, including C# generic arity, are settled by the shared positioned lookup.
   if (namespaceQualifiedTypes) return null;
-  // A parameter/annotation type name is a closer scope binding than the class it names.
+  // Some grammars do not yield a lexical binding at a written type; try a unique nominal declaration.
   const normalized = context.sup.normalizeIdentifier(name);
   const typed = context.moduleEntry.locals.filter(
     (local) => context.sup.normalizeIdentifier(local.localName) === normalized && declaresMembers(local),

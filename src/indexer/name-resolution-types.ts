@@ -189,6 +189,10 @@ export type SameFileParameterLabels = {
 
 /** Additional equivalents, candidates, and coverage for a references query. */
 export type ReferenceHooks = Readonly<{
+  /** A token outside the language's identifier node types that can spell a semantic name. */
+  additionalName?: (node: SyntaxNodeLike) => string | undefined;
+  /** Additional same-file name candidates that are not assigned lexical occurrences. */
+  laterDeclarationReferences?: (name: SyntaxNodeLike) => ((node: SyntaxNodeLike) => boolean) | undefined;
   /** Select the complete specialized visitor once, rather than dispatching on every identifier. */
   namedNodeVisitor?: (
     parsed: ParsedFileContext,

@@ -64,7 +64,6 @@ export function findClosestScopeBinding(
   currentNode: SyntaxNodeLike,
   support: LanguageSupport,
   jvmTypeOnly = false,
-  skipFunctionScope = false,
 ): Binding | null {
   const row = scopeNodesFor(support.id);
   const bindingRules = row.bindingRules;
@@ -83,7 +82,6 @@ export function findClosestScopeBinding(
   const normalizedName =
     row.bindingRules?.usesTagNamespace && cTagRole(currentNode) ? cScopeName(canonicalName, "tag") : canonicalName;
   let currentScope = closestContainingScope(scopeIndex, currentNode);
-  if (skipFunctionScope && currentScope?.kind === "function") currentScope = currentScope.parent;
 
   const methodCall = isExplicitMethodCall(row, currentNode);
   const typeOnly = jvmTypeOnly || typeOnlyName(row, currentNode);

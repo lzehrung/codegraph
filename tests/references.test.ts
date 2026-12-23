@@ -17,6 +17,7 @@ import {
 } from "./helpers/csharp-java-batch3-fixture.js";
 import { cppCells } from "./call-form-matrix/languages/cpp.js";
 import { coldSnapshot, requestAt, siteOf, snapshotOf } from "./helpers/warm-builds.js";
+import { expectPythonSignatureReferences, PYTHON_SIGNATURE_SOURCES } from "./helpers/python-signature-fixture.js";
 import {
   GO_PACKAGE_QUALIFIER_SOURCES,
   expectGoPackageQualifierReferences,
@@ -10898,6 +10899,12 @@ describe("references to members inherited through a child interface", () => {
 describe("references to a Kotlin base member called through a class with only secondary constructors", () => {
   it("includes every super call, complete, and excludes a same-named decoy base", async () => {
     await expectKotlinSecondaryConstructorSuperReferences();
+  });
+});
+
+it("keeps Python signature references on the enclosing declarations, not the same-named parameters", async () => {
+  await withBatch3Fixture("cg-python-signature-refs-", PYTHON_SIGNATURE_SOURCES, async (fixture) => {
+    await expectPythonSignatureReferences(fixture, await buildProjectIndex(fixture.root, { cache: "off" }));
   });
 });
 

@@ -1,0 +1,1 @@
+Invalidate Python scope and graph facts when function signature names resolve outside value parameters.

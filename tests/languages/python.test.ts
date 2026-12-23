@@ -30,6 +30,7 @@ import {
   PYTHON_SRC_USE,
 } from "../helpers/python-src-layout-fixture.js";
 import { probeAnswers, requestAt, snapshotOf } from "../helpers/warm-builds.js";
+import { expectPythonSignatureRenameAndCalls, PYTHON_SIGNATURE_SOURCES } from "../helpers/python-signature-fixture.js";
 import { expectGoto, expectReferences, placeOf, withBatch3Fixture } from "../helpers/csharp-java-batch3-fixture.js";
 import {
   expectPythonDecoratedCalls,
@@ -1922,6 +1923,12 @@ class Holder:
 });
 
 describe("Python receiver member navigation", () => {
+  it("renames enclosing types without renaming parameters and keeps the annotated function's static call", async () => {
+    await withBatch3Fixture("cg-python-signature-consumers-", PYTHON_SIGNATURE_SOURCES, async (fixture) => {
+      await expectPythonSignatureRenameAndCalls(fixture, await buildProjectIndex(fixture.root, { cache: "off" }));
+    });
+  });
+
   it("resolves self, cls, inherited, and constructor-assigned members, and keeps unproven receivers unresolved", async () => {
     const root = await fsp.mkdtemp(path.join(os.tmpdir(), "cg-python-receiver-lang-"));
     const file = path.join(root, "models.py").replace(/\\/g, "/");

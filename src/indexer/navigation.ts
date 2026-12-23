@@ -554,6 +554,7 @@ async function goToDefinitionInternal(
   const shorthandId = sup.nodeTypes.shorthandPropertyIdentifier ?? [];
   const isId = sup.nodeTypes.identifier.includes(node.type) || shorthandId.includes(node.type);
   let name: string | null = isId ? sliceText(node, source) : null;
+  const additionalName = isId ? undefined : referenceRulesFor(sup.id).additionalName?.(node);
   const phpQualifiedReference = roleQualifiedNames ? getPhpQualifiedReference(node, source) : null;
 
   if (!name) {
@@ -748,7 +749,8 @@ async function goToDefinitionInternal(
     }
   }
 
-  if (name) {
+  const spelling = additionalName ?? name;
+  if (spelling) {
     const scopeIndex = getOrBuildScopeIndex(index, file, source, sup, mod, tree);
     const files = createLoadingParsedFileProvider(index, { file, parsed: context });
     const use: BareNameUse = {
@@ -760,17 +762,31 @@ async function goToDefinitionInternal(
       files,
       cppIncludeOffsets,
       node,
-      name,
+      name: spelling,
       ...(phpImportType ? { phpImportType } : {}),
       ...(phpImport ? { phpImport } : {}),
     };
-    const resolution = await withParsedFiles(files, () => resolveBareName(use));
-    const settled = await settleNameResolution(use, resolution, {
-      recoverIncludedStar: (lookupName, cNamespace) =>
-        recoverIncludedCallableStar(index, mod, sup.id, lookupName, cNamespace, node, source),
+    const nameOptions = {
+      recoverIncludedStar: (lookupName: string, cNamespace: "tag" | "ordinary" | undefined) =>
+        recoverIncludedCallableStar(index, mod, sup.id, lookupName, cNamespace, use.node, source),
       resolveCallee: resolveLambdaCallee,
-    });
-    if (settled) return settled;
+    };
+    for (;;) {
+      const resolution = await withParsedFiles(files, () => resolveBareName(use));
+      const settled = await settleNameResolution(use, resolution, nameOptions);
+      if (
+        name &&
+        name !== use.name &&
+        use.name === additionalName &&
+        settled?.status === "not_found" &&
+        settled.reason === UNPLACED_NAME_REASON
+      ) {
+        use.name = name;
+        continue;
+      }
+      if (settled) return settled;
+      break;
+    }
   }
 
   const localAtPosition = mod.locals.find(
@@ -1560,7 +1576,7 @@ async function findReferencesInternal(
   const receiverProofUnavailableFiles = new Map<string, FileId>();
   // What the bare-name scan of each JVM candidate found about the occurrences of the name, for `unboundImportFiles`.
   const occurrenceScan = new Map<string, "bound" | "unresolved">();
-  if (memberPolicy.referenceFamilyUnproven?.(referenceDefinitionName)) {
+  if (memberPolicy.referenceFamilyUnproven?.(referenceDefinitionName, mod, parsedContext)) {
     receiverProofUnavailableFiles.set(fileIdentityKey(definitionFile), definitionFile);
   }
   const unprovenCounterpart = counterpart?.unprovenFile;
@@ -1679,6 +1695,29 @@ async function findReferencesInternal(
         ...(via ? { via } : {}),
         ...(provenance ? { provenance } : {}),
       });
+    }
+  }
+  if (!hasReachedCollectionLimit()) {
+    const includes = referenceRules.laterDeclarationReferences?.(referenceDefinitionName);
+    if (includes) {
+      const filter = verifiedReferenceFilter(definitionFile);
+      const additional = await collectVerifiedNamedNodeReferences(
+        index,
+        definitionFile,
+        referenceDef.localName,
+        referenceDef,
+        referenceDefinitionName,
+        resolveCandidateDefinition,
+        remainingCollectionSlots(),
+        (reference) => !seenRefs.has(referenceSiteKey(definitionFile, reference.range)) && filter(reference),
+        (unavailableFile) => receiverProofUnavailableFiles.set(fileIdentityKey(unavailableFile), unavailableFile),
+        equivalentDefinitions,
+        { includes },
+      );
+      for (const { range, provenance, via } of additional) {
+        if (hasReachedCollectionLimit()) break;
+        pushRef({ file: definitionFile, range, ...(via ? { via } : {}), ...(provenance ? { provenance } : {}) });
+      }
     }
   }
 

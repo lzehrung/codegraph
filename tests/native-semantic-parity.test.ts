@@ -91,6 +91,7 @@ import {
   PYTHON_PLAIN_DECLARATION_CASES,
   PYTHON_PLAIN_DECLARATION_SOURCES,
 } from "./helpers/python-plain-declaration-fixture.js";
+import { PYTHON_SIGNATURE_SOURCES, pythonSignatureAnswers } from "./helpers/python-signature-fixture.js";
 import { coldSnapshot, detailedEdges, probeAnswers, snapshotOf, type ProbeSites } from "./helpers/warm-builds.js";
 import {
   EARLY_CALLS,
@@ -5150,6 +5151,46 @@ nativeDescribe("native semantic coverage", () => {
         closeDiskCacheDatabase(root, options);
       }
     });
+  });
+
+  it.each(["memory", "disk"] as const)("keeps Python signature answers correct through %s edits", async (cache) => {
+    await withBatch3Fixture(
+      "cg-native-python-signature-",
+      PYTHON_SIGNATURE_SOURCES,
+      async ({ root, files, sources }) => {
+        const options = { cache, cacheDir: path.join(root, ".codegraph"), threads: 1, logLevel: "silent" } as const;
+        const api = files["repo.py"]!;
+        const moved = path.join(root, "moved.py");
+        const compare = async (repoLine: number | null) => {
+          const coldIndex = await buildProjectIndex(root, { ...options, cache: "off" });
+          const cold = await pythonSignatureAnswers(root, coldIndex, repoLine);
+          expect(cold.gotos[0]).toBe(repoLine === null ? "not_found" : `repo.py:${repoLine}:7`);
+          const warm = await buildProjectIndexIncremental(root, options);
+          expect(await pythonSignatureAnswers(root, warm, repoLine)).toEqual(cold);
+          if (cache === "disk") {
+            closeDiskCacheDatabase(root, options);
+            clearMemoryCache();
+            const reopened = await buildProjectIndexIncremental(root, options);
+            expect(await pythonSignatureAnswers(root, reopened, repoLine)).toEqual(cold);
+          }
+        };
+        try {
+          await compare(1);
+          await fsp.writeFile(api, "\n" + sources["repo.py"]!);
+          await compare(2);
+          await fsp.rename(api, moved);
+          await compare(null);
+          await fsp.rename(moved, api);
+          await compare(2);
+          await fsp.rm(api);
+          await compare(null);
+          await fsp.writeFile(api, sources["repo.py"]!);
+          await compare(1);
+        } finally {
+          closeDiskCacheDatabase(root, options);
+        }
+      },
+    );
   });
 
   it("keeps undecorated Python declarations and body bindings distinct after cache reloads", async () => {

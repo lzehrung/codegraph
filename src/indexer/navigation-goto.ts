@@ -80,8 +80,8 @@ import {
   effectiveExplicitBinding,
   isExpandedStarBinding,
   decideStarImportCandidates,
-  resolveStarImportedDefinition,
   type StarImportCandidate,
+  resolveStarImportedDefinition,
   resolveStarImportedName,
   resolveStarImportedNamespace,
   starImportPrecedence,
@@ -152,6 +152,7 @@ import type { NamedImportStage } from "./name-import-stage-types.js";
 import { csharpQualifiedNameNode, findClosestScopeBinding } from "./scope-lookup.js";
 import { definitionWithoutDeferredSteps, type JvmTypeNameResolver } from "./name-resolution-types.js";
 import { csharpUsingStaticTypeCandidates } from "./name-lookup-policies/csharp-using-static.js";
+import { pythonForwardAnnotationAtUse } from "./name-lookup-policies/python-annotations.js";
 import { csharpTypeOnlyName } from "./scope-nodes.js";
 import { bindsTypeParameter, typeParameterNamesInScope } from "./type-parameters.js";
 import { kotlinCallableAcceptsTrailingLambda, kotlinHasTrailingLambda } from "./kotlin-call-compatibility.js";
@@ -166,6 +167,7 @@ import {
   UNPROVEN_CSHARP_ALIAS_MEMBER_REASON,
   RECEIVER_CYCLE_REASON,
   UNRESOLVED_QUALIFIED_TYPE_REASON,
+  UNPLACED_NAME_REASON,
 } from "./ambiguous-resolution.js";
 import { fileBindingIsUnshadowed, type Binding, type ScopeIndex } from "./scope.js";
 import { scopeNodesFor } from "./scope-nodes.js";
@@ -1442,18 +1444,11 @@ function resolveJvmPackageExpression(
   return target ? { kind: "resolved", def: target } : null;
 }
 
-/** The current scope builder also records the type in `x: T` as a parameter named `T`. */
-function isPythonAnnotationParameter(binding: Binding | null, node: SyntaxNodeLike): boolean {
-  if (binding?.kind !== "param" || binding.def?.start.index !== node.startIndex) return false;
-  const type = node.parent;
-  return type?.type === "type" && type.parent?.type === "typed_parameter";
-}
-
 type PythonImportLookup = {
   imports: readonly ImportBinding[];
   length: number;
   byName: Map<string, ImportBinding[]>;
-  stars: Array<Extract<ImportBinding, { kind: "star" }>>;
+  stars: readonly Extract<ImportBinding, { kind: "star" }>[];
   hasDottedImports: boolean;
   atUse: WeakMap<SyntaxNodeLike, { binding: ImportBinding | null | undefined }>;
 };
@@ -1466,7 +1461,7 @@ function pythonImportLookup(mod: ModuleIndex, scopeIndex: ScopeIndex): PythonImp
   const cached = pythonImportLookups.get(scopeIndex);
   if (cached && cached.imports === mod.imports && cached.length === mod.imports.length) return cached;
   const byName = new Map<string, ImportBinding[]>();
-  const stars: Array<Extract<ImportBinding, { kind: "star" }>> = [];
+  const stars: Extract<ImportBinding, { kind: "star" }>[] = [];
   let hasDottedImports = false;
   for (const imp of mod.imports) {
     if (imp.kind === "star") {
@@ -1526,11 +1521,9 @@ export function pythonImportAtUse(
   if (!imports?.length) return undefined;
   const cached = lookup.atUse.get(root);
   if (cached) return cached.binding;
-  let closest = findClosestScopeBinding(scopeIndex, name, root, sup);
-  const annotationParameter = isPythonAnnotationParameter(closest, root);
-  if (annotationParameter) closest = findClosestScopeBinding(scopeIndex, name, root, sup, false, true);
+  const closest = findClosestScopeBinding(scopeIndex, name, root, sup);
   if (closest && !closest.import) return rememberPythonImportAtUse(lookup, root, undefined);
-  if (laterLocalShadowsUse(scopeIndex, name, root, sup, annotationParameter)) {
+  if (laterLocalShadowsUse(scopeIndex, name, root, sup)) {
     return rememberPythonImportAtUse(lookup, root, null);
   }
   const insideFunction = pythonUsesModuleRuntimeBindings(root);
@@ -1556,11 +1549,8 @@ export function pythonImportAtUse(
   return rememberPythonImportAtUse(lookup, root, winner);
 }
 
-/**
- * Resolve a plain typed parameter's annotation outside its synthetic parameter binding.
- * Undefined means this is not that annotation; null means it has no proven declaration.
- */
-export function pythonAnnotationTypeAtUse(
+/** Bare signature annotations can read a star import, but never one the enclosing scope has not executed. */
+export function pythonSignatureStarNameAtUse(
   index: ProjectIndex,
   mod: ModuleIndex,
   node: SyntaxNodeLike,
@@ -1568,58 +1558,100 @@ export function pythonAnnotationTypeAtUse(
   tree: SyntaxTreeLike,
   sup: LanguageSupport,
   scopeIndex: ScopeIndex,
-): SymbolDef | null | undefined {
-  if (node.parent?.type !== "type" || node.parent.parent?.type !== "typed_parameter") return undefined;
+): GoToResult | undefined {
+  if (node.type !== "identifier") return undefined;
+  const type = node.parent;
+  if (type?.type !== "type") return undefined;
+  const owner = type.parent;
+  const field = owner?.type === "function_definition" ? "return_type" : "type";
+  const inSignature =
+    owner?.type === "typed_parameter" ||
+    owner?.type === "typed_default_parameter" ||
+    owner?.type === "function_definition";
+  if (!inSignature || owner.childForFieldName(field)?.id !== type.id) return undefined;
+  const { stars } = pythonImportLookup(mod, scopeIndex);
+  if (!stars.length) return undefined;
   const name = sliceText(node, source);
   const closest = findClosestScopeBinding(scopeIndex, name, node, sup);
-  if (!isPythonAnnotationParameter(closest, node)) return undefined;
-  if (bindsTypeParameter(name, node, source, sup)) return null;
-  const outer = findClosestScopeBinding(scopeIndex, name, node, sup, false, true);
-  const stars = pythonImportLookup(mod, scopeIndex).stars;
-  let winner: SymbolDef | null = null;
+  let winner: GoToResult | undefined;
   let winnerStart = -1;
-  if (outer && !outer.import) {
-    const definition = definitionForBinding(outer, mod.file, node, sup, source, tree);
-    if (!stars.length) return definition;
-    let moduleBinding = scopeIndex.allScopes[0]?.map.get(outer.canonicalName);
-    while (moduleBinding && moduleBinding !== outer) moduleBinding = moduleBinding.earlierSameScope;
-    // A class, parameter, or other local in an enclosing scope beats module-level stars.
-    if (!moduleBinding) return definition;
-    winner = definition;
-    winnerStart = outer.def?.start.index ?? -1;
+  if (closest && !closest.import) {
+    let moduleBinding = scopeIndex.allScopes[0]?.map.get(closest.canonicalName);
+    while (moduleBinding && moduleBinding !== closest) moduleBinding = moduleBinding.earlierSameScope;
+    if (!moduleBinding) return undefined;
+    const definition = definitionForBinding(closest, mod.file, node, sup, source, tree);
+    if (definition) winner = okGoToResult(index, definition, { resolution: "exact", confidence: "high" });
+    winnerStart = closest.def?.start.index ?? -1;
   }
   const positioned = pythonImportAtUse(mod, node, source, tree, sup, scopeIndex);
-  if (positioned === null) return null;
-  const insideFunction = pythonUsesModuleRuntimeBindings(node);
+  if (positioned === null || (!closest && laterLocalShadowsUse(scopeIndex, name, node, sup))) return undefined;
+  const atRuntime = pythonUsesModuleRuntimeBindings(node);
   if (positioned) {
-    const position = pythonImportPosition(positioned, node, tree, insideFunction, true);
-    const imported =
-      positioned.kind === "named" || positioned.kind === "default"
-        ? resolveImported(index, positioned, positioned.kind === "named" ? positioned.imported : "default")
-        : null;
-    const definition = imported && !("namespace" in imported) ? (asMemberContainer(index, imported) ?? imported) : null;
-    if (position && position.span !== Number.POSITIVE_INFINITY) return definition;
-    if (position && position.start > winnerStart) {
-      winner = definition;
-      winnerStart = position.start;
+    const position = pythonImportPosition(positioned, node, tree, atRuntime, true);
+    if (position) {
+      const exportedName = positioned.kind === "named" ? positioned.imported : "default";
+      const definition = positioned.kind === "namespace" ? null : resolveImported(index, positioned, exportedName);
+      const importedFrom = typeof positioned.resolved === "string" ? positioned.resolved : undefined;
+      const result =
+        definition && !("namespace" in definition)
+          ? okGoToResult(index, definition, {
+              via: { exportedName, ...(importedFrom ? { importedFrom } : {}) },
+              resolution: "import",
+              confidence: "high",
+            })
+          : undefined;
+      if (position.span !== Number.POSITIVE_INFINITY) return result;
+      if (position.start > winnerStart) {
+        winner = result;
+        winnerStart = position.start;
+      }
     }
   }
   for (const star of stars) {
     const start = star.pythonStatementStartIndex;
-    if (start === undefined) return null;
-    if (!insideFunction && start >= node.startIndex) continue;
-    if (start <= winnerStart) continue;
-    if (!star.moduleLevel) return null;
-    const target = typeof star.resolved === "string" ? index.byFile.get(fileIdentityKey(star.resolved)) : undefined;
-    if (!target || target.parserDegraded || target.nativeOutcome === "skipped" || target.parseErrorRanges?.length) {
-      return null;
+    if (start === undefined) return { status: "not_found", reason: AMBIGUOUS_STAR_IMPORT_REASON };
+    if (start <= winnerStart || (!atRuntime && start >= node.startIndex)) continue;
+    const importedFrom = typeof star.resolved === "string" ? star.resolved : undefined;
+    const target = importedFrom ? index.byFile.get(fileIdentityKey(importedFrom)) : undefined;
+    const starIsUnproven =
+      !star.moduleLevel ||
+      !target ||
+      target.parserDegraded ||
+      target.nativeOutcome === "skipped" ||
+      !!target.parseErrorRanges?.length;
+    if (starIsUnproven) {
+      winner = { status: "not_found", reason: AMBIGUOUS_STAR_IMPORT_REASON };
+      winnerStart = start;
+      continue;
     }
     const definition = resolveStarImportedDefinition(index, star, name, "python");
     if (!definition) continue;
-    winner = definition;
+    winner = okGoToResult(index, definition, {
+      via: { exportedName: name, ...(importedFrom ? { importedFrom } : {}) },
+      resolution: "import",
+      confidence: "medium",
+    });
     winnerStart = start;
   }
-  return winner;
+  if (winner) return winner;
+  if (positioned?.kind === "namespace") return undefined;
+  return { status: "not_found", reason: UNPLACED_NAME_REASON };
+}
+
+/** Receiver type evidence uses the same positioned star and forward rules as the annotation use. */
+export function pythonSignatureReceiverTypeAtUse(
+  index: ProjectIndex,
+  mod: ModuleIndex,
+  node: SyntaxNodeLike,
+  source: string,
+  tree: SyntaxTreeLike,
+  sup: LanguageSupport,
+  scopeIndex: ScopeIndex,
+  name: string,
+): GoToResult | undefined {
+  const star = pythonSignatureStarNameAtUse(index, mod, node, source, tree, sup, scopeIndex);
+  if (star?.status === "ok" || (star?.status === "not_found" && star.reason !== UNPLACED_NAME_REASON)) return star;
+  return pythonForwardAnnotationAtUse(index, mod, node, source, tree, sup, scopeIndex, name) ?? star;
 }
 
 /** A dotted phrase names an imported module only when its root still names the imported package. */
@@ -1890,7 +1922,6 @@ export async function resolveMemberAccessDefinition(
 
   // The rules each step of the receiver chain reads, selected once for the use language.
   const typeNameType = traversal?.typeNameType;
-  const annotationTypes = !!traversal?.annotationTypes;
   const positionedImports = !!traversal?.positionedImports;
   const dottedImports = !!traversal?.dottedImports;
   const namespaceClassNames = !!lookupPolicy?.namespaceClassNames;
@@ -1924,12 +1955,24 @@ export async function resolveMemberAccessDefinition(
     }
     const exprIsId = isReceiverNameNode(sup, expr.type) && !isMemberAccessNode(sup, expr);
     if (exprIsId) {
-      if (annotationTypes) {
-        const annotation = pythonAnnotationTypeAtUse(index, mod, expr, source, tree, sup, ensureScopeIndex());
-        if (annotation !== undefined) return annotation ? { kind: "resolved", def: annotation } : null;
-      }
       const aliasQualifier = isCsharpAliasQualifier(expr, access);
       const exprName = sliceText(expr, source);
+      if (positionedImports) {
+        const signature = pythonSignatureReceiverTypeAtUse(
+          index,
+          mod,
+          expr,
+          source,
+          tree,
+          sup,
+          ensureScopeIndex(),
+          exprName,
+        );
+        if (signature?.status === "not_found") return null;
+        if (signature?.status === "ok") {
+          return { kind: "resolved", def: asMemberContainer(index, signature.definition) ?? signature.definition };
+        }
+      }
       const pythonImport = positionedImports
         ? pythonImportAtUse(mod, expr, source, tree, sup, ensureScopeIndex())
         : undefined;

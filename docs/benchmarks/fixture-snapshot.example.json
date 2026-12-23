@@ -1,9 +1,9 @@
 {
   "schemaVersion": 2,
-  "generatedAt": "2026-12-23T00:24:54.556Z",
+  "generatedAt": "2026-12-23T00:48:13.464Z",
   "source": "tests/languages/*.test.ts via vitest",
   "nodeVersion": "v24.22.2",
-  "numTotalTests": 1764,
+  "numTotalTests": 1765,
   "numFailedTests": 0,
   "languages": [
     {
@@ -187,8 +187,8 @@
       "files": [
         "tests/languages/python.test.ts"
       ],
-      "tests": 135,
-      "passed": 135,
+      "tests": 136,
+      "passed": 136,
       "failed": 0,
       "skipped": 0,
       "status": "passing"
