@@ -1213,6 +1213,11 @@ export function collectLocalsAndExportsFromSource(
     for (const match of matches) {
       const map = capturesByName(match);
       const stmtText = map["stmt"]?.text ?? "";
+      if (map["using_export"]) {
+        const node = nodeForCapture(map["using_export"]);
+        if (node) declarationPolicy?.capturedUsingExport?.(node, source, imports, exports, support);
+        continue;
+      }
 
       if (isOutsideModuleScope(map["name"] ?? map["src"])) continue;
       const exportNameNode = nodeForCapture(map["name"] ?? map["src"]);

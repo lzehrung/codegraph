@@ -674,11 +674,18 @@ export function resolveExport(
     const reexportCandidates: ResolvedExport[] = [];
     const explicitReexports = names.reexports.get(canonicalName) ?? [];
     const explicitExportsTakePrecedence = !!languageId && isJsTsLanguage(languageId);
+    const exactReexportSource = importRules.reexportSource === "exports-only";
     for (const entry of explicitReexports) {
-      let downstream = resolveFromFile(entry.fromModule, entry.sourceSpecifier || canonicalName, namespace);
+      let downstream = resolveFromFile(
+        entry.fromModule,
+        entry.sourceSpecifier || canonicalName,
+        namespace,
+        !exactReexportSource && allowLocalFallback,
+      );
       // A qualified using target cannot fall back to an unrelated bare export. An ES named
       // re-export likewise names its source spelling, not another export with its alias.
-      const mayTryBareName = !explicitExportsTakePrecedence && !entry.sourceSpecifier.includes("::");
+      const mayTryBareName =
+        !explicitExportsTakePrecedence && !exactReexportSource && !entry.sourceSpecifier.includes("::");
       if (!downstream && mayTryBareName) downstream = resolveFromFile(entry.fromModule, canonicalName, namespace);
       if (downstream === "ambiguous") return remember("ambiguous");
       if (downstream && !reexportCandidates.some((candidate) => sameResolvedExport(index, candidate, downstream))) {

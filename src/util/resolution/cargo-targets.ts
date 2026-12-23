@@ -1,4 +1,4 @@
-import type { Dirent } from "node:fs";
+import type { Dirent, Stats } from "node:fs";
 import fsp from "node:fs/promises";
 import path from "node:path";
 import { parse as parseToml } from "smol-toml";
@@ -146,19 +146,25 @@ async function parseCargoToml(cargoRoot: string, projectRoot: string): Promise<T
   }
 }
 
+type CargoPathStat = (target: string) => Promise<Stats | null>;
+
+async function statCargoPath(target: string): Promise<Stats | null> {
+  try {
+    return await fsp.stat(target);
+  } catch {
+    return null;
+  }
+}
+
 async function acceptCrateRoot(
   candidate: string,
   projectRoot: string,
   requireRustExtension = false,
+  stat: CargoPathStat = statCargoPath,
 ): Promise<string | null> {
   const resolved = path.resolve(candidate);
   if (requireRustExtension && !resolved.endsWith(".rs")) return null;
-  try {
-    const stat = await fsp.stat(resolved);
-    if (!stat.isFile()) return null;
-  } catch {
-    return null;
-  }
+  if (!(await stat(resolved))?.isFile()) return null;
   if (!(await isPhysicalPathWithinRoot(projectRoot, resolved))) return null;
   return resolved;
 }
@@ -167,36 +173,35 @@ export async function rustLibraryRootFile(
   cargoRoot: string,
   projectRoot: string,
   parsed?: TomlTable,
-  probed?: Set<string>,
+  stat?: CargoPathStat,
 ): Promise<string | undefined> {
   const manifest = parsed ?? (await parseCargoToml(cargoRoot, projectRoot));
   const relative = manifest && libraryPath(manifest);
   if (!relative) return undefined;
   const candidate = path.resolve(cargoRoot, relative);
-  probed?.add(candidate);
-  return (await acceptCrateRoot(candidate, projectRoot)) ?? undefined;
+  return (await acceptCrateRoot(candidate, projectRoot, false, stat)) ?? undefined;
 }
 
 async function addCrateRoot(
   roots: Set<string>,
-  probed: Set<string>,
+  stat: CargoPathStat,
   candidate: string,
   projectRoot: string,
   requireRustExtension = false,
 ): Promise<void> {
   const resolved = path.resolve(candidate);
-  probed.add(resolved);
-  const accepted = await acceptCrateRoot(resolved, projectRoot, requireRustExtension);
+  if (roots.has(resolved)) return;
+  const accepted = await acceptCrateRoot(resolved, projectRoot, requireRustExtension, stat);
   if (accepted) roots.add(accepted);
 }
 
 async function addAutodiscoveredDirectory(
   roots: Set<string>,
-  probed: Set<string>,
+  stat: CargoPathStat,
   directory: string,
   projectRoot: string,
 ): Promise<void> {
-  probed.add(path.resolve(directory));
+  if (!(await stat(directory))?.isDirectory()) return;
   let entries: Dirent[] = [];
   try {
     entries = await fsp.readdir(directoryListingPath(directory), { withFileTypes: true });
@@ -205,21 +210,12 @@ async function addAutodiscoveredDirectory(
   }
   for (const entry of entries) {
     if (entry.isDirectory()) {
-      await addCrateRoot(roots, probed, path.join(directory, entry.name, "main.rs"), projectRoot, true);
+      await addCrateRoot(roots, stat, path.join(directory, entry.name, "main.rs"), projectRoot, true);
       continue;
     }
     if (!entry.name.endsWith(".rs")) continue;
     const entryPath = path.join(directory, entry.name);
-    if (entry.isFile()) {
-      await addCrateRoot(roots, probed, entryPath, projectRoot, true);
-      continue;
-    }
-    try {
-      const st = await fsp.stat(entryPath);
-      if (st.isFile()) await addCrateRoot(roots, probed, entryPath, projectRoot, true);
-    } catch {
-      // Dangling or unreadable symlink: not a crate root.
-    }
+    await addCrateRoot(roots, stat, entryPath, projectRoot, true);
   }
 }
 
@@ -228,46 +224,47 @@ export type RustCrateRoots = {
   roots: string[];
   /** The verified library target, if this package declares one. */
   libraryRoot?: string;
-  /** Every candidate path considered, existing or not, for cache revalidation. */
-  probed: string[];
 };
 
-export async function rustCrateRootFiles(cargoRoot: string, projectRoot: string): Promise<RustCrateRoots> {
+export async function rustCrateRootFiles(
+  cargoRoot: string,
+  projectRoot: string,
+  stat: CargoPathStat,
+): Promise<RustCrateRoots> {
   const root = path.resolve(cargoRoot);
   const roots = new Set<string>();
-  const probed = new Set<string>();
   const parsed = await parseCargoToml(root, projectRoot);
 
   if (parsed && !isTomlTable(parsed.package)) {
-    return { roots: [], probed: [] };
+    return { roots: [] };
   }
 
   let libraryRoot: string | undefined;
   if (parsed) {
     for (const relativePath of explicitTargetPaths(parsed)) {
-      await addCrateRoot(roots, probed, path.resolve(root, relativePath), projectRoot);
+      await addCrateRoot(roots, stat, path.resolve(root, relativePath), projectRoot);
     }
     const buildScript = packageBuildScriptPath(parsed);
     if (buildScript) {
-      await addCrateRoot(roots, probed, path.resolve(root, buildScript), projectRoot);
+      await addCrateRoot(roots, stat, path.resolve(root, buildScript), projectRoot);
     }
-    libraryRoot = await rustLibraryRootFile(root, projectRoot, parsed, probed);
+    libraryRoot = await rustLibraryRootFile(root, projectRoot, parsed, stat);
     if (libraryRoot) roots.add(libraryRoot);
     if (packageAutoFlag(parsed, "autobins")) {
-      await addCrateRoot(roots, probed, path.join(root, "src", "main.rs"), projectRoot);
+      await addCrateRoot(roots, stat, path.join(root, "src", "main.rs"), projectRoot);
     }
   } else {
-    await addCrateRoot(roots, probed, path.join(root, "build.rs"), projectRoot);
-    await addCrateRoot(roots, probed, path.join(root, DEFAULT_LIBRARY_PATH), projectRoot);
-    await addCrateRoot(roots, probed, path.join(root, "src", "main.rs"), projectRoot);
+    await addCrateRoot(roots, stat, path.join(root, "build.rs"), projectRoot);
+    await addCrateRoot(roots, stat, path.join(root, DEFAULT_LIBRARY_PATH), projectRoot);
+    await addCrateRoot(roots, stat, path.join(root, "src", "main.rs"), projectRoot);
   }
 
   for (const group of AUTO_DISCOVERY_GROUPS) {
     if (parsed && !packageAutoFlag(parsed, group.flag)) continue;
-    await addAutodiscoveredDirectory(roots, probed, path.join(root, group.directory), projectRoot);
+    await addAutodiscoveredDirectory(roots, stat, path.join(root, group.directory), projectRoot);
   }
 
-  return { roots: [...roots], probed: [...probed], ...(libraryRoot ? { libraryRoot } : {}) };
+  return { roots: [...roots], ...(libraryRoot ? { libraryRoot } : {}) };
 }
 
 function isBinaryTarget(parsed: TomlTable, cargoRoot: string, from: string): boolean {

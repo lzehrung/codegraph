@@ -14,7 +14,7 @@ import type { MemberModel } from "../member-selection.js";
 import type { JvmTypeNameResolver } from "../name-resolution-types.js";
 import type { ImportNameResolutionOptions } from "../import-name-types.js";
 import type { ParsedFileContext } from "../parse-context.js";
-import type { ScopeIndex } from "../scope-types.js";
+import type { Binding, ScopeIndex } from "../scope-types.js";
 import type { ParameterReferenceScanFilter } from "../reference-scan-types.js";
 import type {
   GoToResult,
@@ -613,6 +613,8 @@ export type GraphHooks = Readonly<{
    * an expression, a deferred lookup settles first, and a star import of an incomplete package may bind any other name.
    */
   positionedAliasProof?: true;
+  /** A qualified occurrence must not use a file-wide bare alias if its qualifier cannot be placed. */
+  rejectAliasAt?: (node: SyntaxNodeLike, bindingAt: (qualifier: SyntaxNodeLike) => Binding | null) => boolean;
   /** A call of a type's name constructs it, so a deferred call that settles on a type records `instantiates`. */
   typeCallsInstantiate?: true;
   /** A receiver call of an implementation that has overload signatures must fit the argument count of one of them. */

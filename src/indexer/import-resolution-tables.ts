@@ -1,6 +1,7 @@
 import { GO_IDENTIFIER_SOURCE, normalizeKotlinIdentifier, normalizeKotlinQualifiedName } from "../util/identifiers.js";
-import { rustAddedLibraryImportMatcher, type CargoManifestRead } from "../util/resolution/cargo-targets.js";
+import type { CargoManifestRead } from "../util/resolution/cargo-targets.js";
 import { pythonChangedModuleMatcher } from "../util/resolution/python.js";
+import { rustChangedSpecifierMatcher } from "../util/resolution/rust.js";
 import { scssPartialSpecifierStems } from "../util/resolution/scss-partials.js";
 
 /**
@@ -41,12 +42,13 @@ export type ExternalSpecifierResolutionData = {
   /** An added file stem may match any module segment, not only the last. */
   matchesModuleSegments?: boolean;
   /** A removed path can change resolution without being a previous target, for example by removing a conflict. */
-  recheckDeletedPaths?: true;
+  recheckDeletedPaths?: "matcher" | "matcher-and-stems";
   /** Additional specifier candidates that do not name any added file's stem. */
   addedSpecifierMatcher?: (
     projectRoot: string,
     addedFiles: readonly string[],
     manifests: readonly CargoManifestRead[],
+    editedDeclarations: readonly string[],
   ) => Promise<AddedSpecifierMatcher> | undefined;
 };
 
@@ -239,7 +241,7 @@ export const IMPORT_RESOLUTION_ROWS: Record<string, ImportResolutionRow> = {
     externalSpecifierResolution: {
       separator: "python",
       importNamesDirectory: "ancestors",
-      recheckDeletedPaths: true,
+      recheckDeletedPaths: "matcher",
       addedSpecifierMatcher: (_projectRoot, paths) => pythonChangedModuleMatcher(paths),
     },
   },
@@ -258,7 +260,8 @@ export const IMPORT_RESOLUTION_ROWS: Record<string, ImportResolutionRow> = {
     externalSpecifierResolution: {
       separator: "rust",
       matchesModuleSegments: true,
-      addedSpecifierMatcher: rustAddedLibraryImportMatcher,
+      recheckDeletedPaths: "matcher-and-stems",
+      addedSpecifierMatcher: rustChangedSpecifierMatcher,
     },
   },
   scss: { omittedReason: STYLESHEET_OMITTED, addedFileStems: scssPartialSpecifierStems },

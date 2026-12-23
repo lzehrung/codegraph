@@ -1,0 +1,1 @@
+Index resolved Rust named and namespace re-exports from file-level nested use groups.

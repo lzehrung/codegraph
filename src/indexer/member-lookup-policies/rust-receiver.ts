@@ -185,7 +185,12 @@ function memoRustPath<T>(
 }
 
 /** The starting file of a crate-relative path, shared by navigation and the detailed graph. */
-export function rustModuleBase(index: ProjectIndex, file: string, head: RustModuleHead): Promise<string | null> {
+export function rustModuleBase(
+  index: ProjectIndex,
+  file: string,
+  head: RustModuleHead,
+  levels = 1,
+): Promise<string | null> {
   const projectRoot = index.projectRoot;
   if (!projectRoot) return Promise.resolve(null);
   let bases = rustModuleBases.get(index);
@@ -202,7 +207,9 @@ export function rustModuleBase(index: ProjectIndex, file: string, head: RustModu
     rustModuleBases.set(index, bases);
   }
   const { resolve } = bases;
-  return memoRustPath(index, bases[head], fileIdentityKey(file), () => resolve(file, head));
+  const fileKey = fileIdentityKey(file);
+  const key = levels === 1 ? fileKey : `${fileKey}\0${levels}`;
+  return memoRustPath(index, bases[head], key, () => resolve(file, head, levels));
 }
 
 async function resolvePath(
@@ -213,30 +220,39 @@ async function resolvePath(
 ): Promise<Location | null | undefined> {
   if (!head || depth > 12) return null;
   let root: Location | null | undefined;
+  let levels = head === "super" ? 1 : 0;
+  let tailStart = 0;
+  while (levels && tail[tailStart] === "super") {
+    levels += 1;
+    tailStart += 1;
+  }
   if (head !== "crate") {
     for (let scope: SyntaxNodeLike | null = at.node; scope; scope = scope.parent) {
       if (!scopeAt(scope)) continue;
-      if (head === "self" || head === "super") {
+      if (head === "super") {
         if (scope.type === "block") continue;
-        if (head === "self") root = { ...at, node: scope };
-        else if (scope.type === "declaration_list") {
-          for (let outer = scope.parent?.parent; outer; outer = outer.parent) {
-            if (outer.type === "block" || !scopeAt(outer)) continue;
-            root = { ...at, node: outer };
-            break;
-          }
+        if (levels) {
+          if (scope.type === "source_file") break;
+          levels -= 1;
+          continue;
         }
+        // Repeated climbs use the same file-level boundary as import resolution.
+        if (tailStart && scope.type !== "source_file") return null;
+        root = { ...at, node: scope };
+      } else if (head === "self") {
+        if (scope.type === "block") continue;
+        root = { ...at, node: scope };
       } else root = await itemAt(index, { ...at, node: scope }, head, depth);
       if (root !== undefined || scope.type !== "block") break;
     }
   }
   if (root === undefined && (head === "crate" || head === "super")) {
-    const file = await rustModuleBase(index, at.mod.file, head);
+    const file = await rustModuleBase(index, at.mod.file, head, levels || 1);
     root = file ? await loadRoot(index, file) : null;
   }
-  for (const segment of tail) {
+  for (let i = tailStart; i < tail.length; i += 1) {
     if (!root || !scopeAt(root.node)) return root === undefined ? undefined : null;
-    root = await itemAt(index, root, segment, depth);
+    root = await itemAt(index, root, tail[i]!, depth);
   }
   return root;
 }

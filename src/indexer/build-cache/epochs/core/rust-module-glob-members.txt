@@ -1,0 +1,1 @@
+Exclude Rust impl members from bare names introduced by module globs.

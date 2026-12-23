@@ -106,11 +106,11 @@ Each entry is a language/call-form pair the table above marks "Omitted", with th
 | C#         | 179   | 0          |
 | Kotlin     | 64    | 0          |
 | Ruby       | 51    | 3          |
-| Rust       | 26    | 0          |
+| Rust       | 31    | 0          |
 | Swift      | 56    | 0          |
 | Zig        | 12    | 2          |
 
-Total: 692 cells across 15 languages, 20 known gaps.
+Total: 697 cells across 15 languages, 20 known gaps.
 
 ## Moved-declaration coverage
 

@@ -237,6 +237,10 @@ export type ReferenceHooks = Readonly<{
   unprojectableExportProbes?: "reachable";
   /** Rechecking a lexical binding with unproven occurrence ownership cannot certify coverage. */
   partialOnUnprovenBinding?: true;
+  /** A lexical occurrence at this syntactic position needs the positioned lookup before it counts. */
+  verifyLexicalOccurrence?: (node: SyntaxNodeLike) => boolean;
+  /** Before declaring coverage complete, prove a same-name occurrence was included or names another declaration. */
+  verifyMissingOccurrences?: (declaration: SyntaxNodeLike) => "all" | "rename" | undefined;
   /** A proven named import may bind a use whose lexical ownership is unproven. */
   unprovenNamedImportReferences?: (
     binding: Extract<ImportBinding, { kind: "named" }>,
@@ -269,6 +273,8 @@ export type ReferenceHooks = Readonly<{
   packageSubmodules?: true;
   /** A namespace import names the directories that hold the namespace's files, rather than one resolved file. */
   namespaceImportDirectories?: true;
+  /** A named import may bind a file-backed namespace re-export and reach its members. */
+  namespaceReexportMembers?: true;
   /** Project-wide (global) imports can name a definition from any file of the compilation, like a unit peer. */
   globalImports?: true;
   /**

@@ -336,6 +336,8 @@ describe("declaration visibility module exports", () => {
           innerInDef,
           "}",
           "pub use inner::inner_super;",
+          "pub use outside::{helper as outside_helper};",
+          "use outside::hidden;",
           "",
         ].join("\n"),
       );
@@ -372,6 +374,10 @@ describe("declaration visibility module exports", () => {
       expect(
         (visMod?.exports ?? []).some((entry) => entry.type === "reexport" && entry.exportedAs === "inner_super"),
       ).toBe(true);
+      // An external crate has no file, but its public name is still listed under the written path.
+      expect(visMod?.exports.filter((entry) => entry.type === "reexport" && entry.fromModule === "outside")).toEqual([
+        expect.objectContaining({ exportedAs: "outside_helper", sourceSpecifier: "helper" }),
+      ]);
 
       expect(resolveExport(index, visFile, "nested_crate", { allowLocalFallback: false })?.kind).toBe("resolved");
       expect(resolveExport(index, libFile, "root_crate", { allowLocalFallback: false })?.kind).toBe("resolved");

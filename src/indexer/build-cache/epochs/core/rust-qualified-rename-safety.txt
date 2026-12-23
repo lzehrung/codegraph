@@ -1,0 +1,1 @@
+Verify scoped Rust references and graph uses and keep conditional macro alternatives unsafe to rename.

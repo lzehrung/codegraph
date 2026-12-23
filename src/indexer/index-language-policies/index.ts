@@ -11,7 +11,7 @@ import { phpDeclarations, phpPublicSurface } from "./php-index.js";
 import { phpModule } from "./php-preparation-index.js";
 import { pythonDeclarations, pythonModule, pythonPublicSurface } from "./python-index.js";
 import { rubyDeclarations } from "./ruby-export-index.js";
-import { rustPublicSurface } from "./rust-index.js";
+import { rustDeclarations, rustModule, rustPublicSurface } from "./rust-index.js";
 import { sqlModule } from "./sql-index.js";
 import { swiftDeclarations } from "./swift-index.js";
 import { typescriptDeclarations, typescriptModule } from "./typescript-index.js";
@@ -35,7 +35,7 @@ const POLICIES: Readonly<Record<string, IndexLanguagePolicy>> = {
   php: { module: phpModule, declarations: phpDeclarations, publicSurface: phpPublicSurface },
   python: { module: pythonModule, declarations: pythonDeclarations, publicSurface: pythonPublicSurface },
   ruby: { declarations: rubyDeclarations },
-  rust: { publicSurface: rustPublicSurface },
+  rust: { module: rustModule, declarations: rustDeclarations, publicSurface: rustPublicSurface },
   sql: { module: sqlModule },
   swift: { declarations: swiftDeclarations },
   ts: { module: typescriptModule, declarations: typescriptDeclarations },

@@ -1,0 +1,1 @@
+Collect Rust module declaration signatures before reusing importers in a warm build.

@@ -6,6 +6,7 @@ import type { CallFormOmission, MatrixCell } from "../types.js";
 import { writtenReceivers } from "./written.js";
 import { closureParameterShadowCell } from "../../helpers/closure-parameter-shadow-fixture.js";
 import { typeParameterReceiverCell } from "../../helpers/type-parameter-receiver-fixture.js";
+import { RUST_PARENT_PATHS, RUST_SUPER_CALL, rustSuperSources } from "../../helpers/rust-super-import-fixture.js";
 
 const written = writtenReceivers("rust");
 export const rustOmissions: readonly CallFormOmission[] = [
@@ -42,6 +43,54 @@ export const rustCells: MatrixCell[] = [
     decoy: { file: "src/decoy.rs", line: 2, token: "save" },
     decoyKind: "callable",
     edge: { label: "calls", fromFile: "src/lib.rs", fromName: "run", atUse: true },
+  },
+  {
+    id: "rust/crate-path-parameter",
+    language: "rust",
+    callForm: "typed-parameter",
+    files: {
+      "Cargo.toml": '[package]\nname = "probe"\nversion = "0.1.0"\nedition = "2021"\n',
+      "src/lib.rs": "mod repo;\nmod decoy;\nfn run(r: &crate::repo::Repo) { r.save(); }\n",
+      "src/repo.rs": "pub struct Repo;\nimpl Repo { pub fn save(&self) {} }\n",
+      "src/decoy.rs": "pub struct Repo;\nimpl Repo { pub fn save(&self) {} }\n",
+    },
+    use: { file: "src/lib.rs", line: 3, token: "save" },
+    expected: { file: "src/repo.rs", line: 2, token: "save" },
+    decoy: { file: "src/decoy.rs", line: 2, token: "save" },
+    decoyKind: "callable",
+    edge: { label: "calls", fromFile: "src/lib.rs", fromName: "run", atUse: true },
+  },
+  {
+    id: "rust/super-path-parameter",
+    language: "rust",
+    callForm: "typed-parameter",
+    files: {
+      "Cargo.toml": '[package]\nname = "probe"\nversion = "0.1.0"\nedition = "2021"\n',
+      "src/lib.rs": "mod model;\npub struct Repo;\nimpl Repo { pub fn save(&self) {} }\n",
+      "src/model.rs": "mod checks;\npub struct Repo;\nimpl Repo { pub fn save(&self) {} }\n",
+      "src/model/checks.rs": "fn run(r: &super::Repo) { r.save(); }\n",
+    },
+    use: { file: "src/model/checks.rs", line: 1, token: "save" },
+    expected: { file: "src/model.rs", line: 3, token: "save" },
+    decoy: { file: "src/lib.rs", line: 3, token: "save" },
+    decoyKind: "callable",
+    edge: { label: "calls", fromFile: "src/model/checks.rs", fromName: "run", atUse: true },
+  },
+  {
+    id: "rust/written-repeated-super",
+    language: "rust",
+    callForm: "typed-parameter",
+    files: {
+      "Cargo.toml": '[package]\nname = "probe"\nversion = "0.1.0"\nedition = "2021"\n',
+      "src/lib.rs": "mod model;\npub struct Repo;\nimpl Repo { pub fn save(&self) {} }\n",
+      "src/model.rs": "mod checks;\npub struct Repo;\nimpl Repo { pub fn save(&self) {} }\n",
+      "src/model/checks.rs": "pub mod inline {\n    pub fn run(r: &super::super::Repo) { r.save(); }\n}\n",
+    },
+    use: { file: "src/model/checks.rs", line: 2, token: "save" },
+    expected: { file: "src/model.rs", line: 3, token: "save" },
+    decoy: { file: "src/lib.rs", line: 3, token: "save" },
+    decoyKind: "callable",
+    edge: { label: "calls", fromFile: "src/model/checks.rs", fromName: "run", atUse: true },
   },
   closureParameterShadowCell("rust"),
   {
@@ -553,6 +602,35 @@ export const rustCells: MatrixCell[] = [
       { label: "uses", fromFile: "src/decl_only.rs", fromName: "with_local", fromKind: "function", absent: true },
       { label: "uses", fromFile: "src/decl_top.rs", fromName: "helper", fromKind: "function", absent: true },
     ],
+  },
+  {
+    id: "rust/bare-call-super-import",
+    language: "rust",
+    callForm: "bare-call",
+    files: rustSuperSources("named", RUST_PARENT_PATHS[1]),
+    use: RUST_SUPER_CALL,
+    expected: { ...RUST_SUPER_CALL, file: RUST_PARENT_PATHS[1] },
+    decoy: { ...RUST_SUPER_CALL, file: "src/lib.rs", line: 3 },
+    decoyKind: "callable",
+    edge: { label: "calls", fromFile: RUST_SUPER_CALL.file, fromName: "run", atUse: true },
+  },
+  {
+    id: "rust/nested-group-reexport-alias",
+    language: "rust",
+    callForm: "imported-alias",
+    files: {
+      "Cargo.toml": '[package]\nname = "probe"\nversion = "0.1.0"\nedition = "2021"\n',
+      "src/lib.rs": "pub mod provider;\npub mod facade;\npub mod consumer;\npub mod decoy;\n",
+      "src/provider.rs": "pub fn ping() -> i32 { 1 }\n",
+      "src/decoy.rs": "pub fn ping() -> i32 { 0 }\n",
+      "src/facade.rs": "pub use crate::{provider::{ping as invoke}};\n",
+      "src/consumer.rs": "use crate::{facade::{invoke}};\npub fn run() -> i32 { invoke() }\n",
+    },
+    use: { file: "src/consumer.rs", line: 2, token: "invoke" },
+    expected: { file: "src/provider.rs", line: 1, token: "ping" },
+    decoy: { file: "src/decoy.rs", line: 1, token: "ping" },
+    decoyKind: "callable",
+    edge: { label: "calls", fromFile: "src/consumer.rs", fromName: "run", atUse: true },
   },
   typeParameterReceiverCell("rust"),
 ];

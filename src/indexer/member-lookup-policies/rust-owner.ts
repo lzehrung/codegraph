@@ -11,7 +11,7 @@ import {
 import { AMBIGUOUS_RECEIVER_MEMBER_REASON } from "../ambiguous-resolution.js";
 import { okGoToResult } from "../navigation-provenance.js";
 import type { SyntaxNodeLike } from "../../languages/types.js";
-import { toRange } from "../../util/ast.js";
+import { isCommentNode, toRange } from "../../util/ast.js";
 import { bloomFilterMayContainName } from "../../util/bloom-filter.js";
 import {
   rustFieldReadSelector,
@@ -19,7 +19,13 @@ import {
   rustMacroMethodCallSelector,
 } from "../scope-binding-policies/rust-binding.js";
 import { rustStructFieldOwner } from "../scope-binding-policies/rust-pattern-syntax.js";
-import { rustConstructionType, rustFileImpls, rustTraitVisible, rustWrittenTypeOwner } from "./rust-receiver.js";
+import {
+  rustConstructionType,
+  rustFileImpls,
+  rustImplTarget,
+  rustTraitVisible,
+  rustWrittenTypeOwner,
+} from "./rust-receiver.js";
 import { fileIdentityKey } from "../../util/paths.js";
 import { tryEnsureParsedContextForIndex } from "../parsed-cache.js";
 import { candidateFilesImportingTarget } from "../reference-candidates.js";
@@ -44,14 +50,48 @@ function rustModulePathSegment(node: SyntaxNodeLike): boolean {
   );
 }
 
-/** Importers of the module file need not reference the source file that declares `mod name;`. */
-export const rustUnprovenModuleFile: NonNullable<MemberLookupPolicy["findUnprovenReferenceFile"]> = async (
+function rustConditionalMacro(node: SyntaxNodeLike): boolean {
+  for (let sibling = node.previousNamedSibling; sibling; sibling = sibling.previousNamedSibling) {
+    if (isCommentNode(sibling)) continue;
+    if (sibling.type !== "attribute_item") break;
+    const name = sibling.namedChildren[0]?.namedChildren[0]?.text;
+    if (name === "cfg" || name === "cfg_attr") return true;
+  }
+  return false;
+}
+
+/** Renaming just one conditional declaration can leave another configuration broken. */
+export const rustMacroFamilyUnproven: NonNullable<MemberLookupPolicy["referenceFamilyUnproven"]> = (
+  declaration,
+  _module,
+  { sup },
+) => {
+  const macro = declaration.parent;
+  if (macro?.type !== "macro_definition" || !macro.parent) return false;
+  const name = sup.normalizeIdentifier(declaration.text);
+  const conditional = rustConditionalMacro(macro);
+  return macro.parent.namedChildren.some((sibling) => {
+    if (sibling.type !== "macro_definition" || sibling.id === macro.id) return false;
+    const other = sibling.childForFieldName("name");
+    return !!other && sup.normalizeIdentifier(other.text) === name && (conditional || rustConditionalMacro(sibling));
+  });
+};
+
+/** A trait outside the index cannot be renamed through its implementing method. */
+export const rustUnprovenDeclarationFile: NonNullable<MemberLookupPolicy["findUnprovenReferenceFile"]> = async (
   index,
   definition,
   declaration,
   context,
   hasReference,
 ) => {
+  const scope = declaration.parent?.parent?.parent;
+  if (declaration.parent?.type === "function_item" && scope?.type === "impl_item" && scope.childForFieldName("trait")) {
+    const module = index.byFile.get(fileIdentityKey(definition.file));
+    const impl = module && (await rustImplTarget(index, module, context, scope));
+    if (!impl?.trait) return definition.file;
+  }
+  // Importers of the module file need not reference the source file that declares `mod name;`.
   if (declaration.parent?.type !== "mod_item") return;
   const { normalizeIdentifier } = context.sup;
   const name = normalizeIdentifier(definition.localName);
@@ -105,8 +145,7 @@ export const rustUnprovenReference: NonNullable<MemberLookupPolicy["unprovenRefe
     );
   }
   const owner = declaration.parent?.parent?.parent;
-  // Raw macro tokens name a variant only as `Enum::Variant`, which no lookup places.
-  if (owner?.type === "enum_item") return rustTokenTreeNameFollowsSeparator(node, "::");
+  if (owner?.type === "enum_item") return true;
   if (owner?.type !== "impl_item" && owner?.type !== "trait_item") return false;
   if (field) return !rustFieldReadSelector(node);
   if (access?.type === "scoped_identifier") return access.childForFieldName("name")?.id === node.id;

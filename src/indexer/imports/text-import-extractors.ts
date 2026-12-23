@@ -8,6 +8,7 @@ import {
 import { isRustCfgTestStatement } from "../../util/rust-test-modules.js";
 import {
   extractRustModPathAttribute,
+  isRustSuperSpecifier,
   rustGraphModuleSpecifier,
   rustMemberImportEdgeRaw,
 } from "../../util/resolution/rust.js";
@@ -111,11 +112,13 @@ export function rustSpecifierForParsedImport(
       ...(statementStartIndex !== undefined ? { statementStartIndex } : {}),
     };
   }
+  // File edges and symbol bindings must both know whether a `super` import is inline.
+  const at = statementStartIndex !== undefined && isRustSuperSpecifier(parsed.from) ? { statementStartIndex } : {};
   if (parsed.kind !== "member") {
-    return { spec: parsed.from, typeOnly: false };
+    return { spec: parsed.from, typeOnly: false, ...at };
   }
   const raw = rustMemberImportEdgeRaw(parsed.from, parsed.imported);
-  return { spec: parsed.from, ...(raw !== undefined ? { raw } : {}), typeOnly: false };
+  return { spec: parsed.from, ...(raw !== undefined ? { raw } : {}), typeOnly: false, ...at };
 }
 
 function extractRustImports(source: string, sink: TextImportSink): void {

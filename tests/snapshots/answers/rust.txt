@@ -63,8 +63,8 @@ goto extern-crate.rs:4:5 "utils" -> ok extern-crate.rs:2:5-2:10 class "utils" pr
 goto extern-crate.rs:6:4 "main" -> ok extern-crate.rs:6:4-6:8 function "main" prov={"backend":"native","confidence":"high","resolution":"exact"}
 goto extern-crate.rs:7:5 "helper_alias" -> ok utils.rs:1:8-1:23 function "helper_function" via={"exportedName":"helper_function","importedFrom":"utils.rs"} prov={"backend":"native","confidence":"high","resolution":"import"}
 goto extern-crate.rs:8:25 "serde" -> not_found "No matching local or imported definition"
-goto extern-crate.rs:8:32 "Serializer" -> not_found "No matching local or imported definition"
-goto extern-crate.rs:8:44 "is_human_readable" -> not_found "No matching local or imported definition"
+goto extern-crate.rs:8:32 "Serializer" -> not_found "Selector belongs to an external import"
+goto extern-crate.rs:8:44 "is_human_readable" -> not_found "Selector belongs to an external import"
 goto extern-crate.rs:8:9 "_serde_marker" -> ok extern-crate.rs:8:9-8:22 variable "_serde_marker" prov={"backend":"native","confidence":"high","resolution":"exact"}
 goto grouped-use-scoped.rs:1:11 "grouped_targets" -> not_found "No matching local or imported definition"
 goto grouped-use-scoped.rs:1:29 "grouped_bar" -> ok grouped_targets.rs:1:8-1:19 function "grouped_bar" via={"exportedName":"grouped_bar","importedFrom":"grouped_targets.rs"} prov={"backend":"native","confidence":"high","resolution":"import"}

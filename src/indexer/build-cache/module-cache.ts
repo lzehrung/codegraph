@@ -495,6 +495,7 @@ function isModuleIndex(value: unknown): value is ModuleIndex {
     csharpNamespaceFacts?: unknown;
     jvmFacts?: unknown;
     goBuildTag?: unknown;
+    moduleResolutionSignature?: unknown;
     inheritedMethodOwners?: unknown;
     phpDeclarationNames?: unknown;
     importLookupIncomplete?: unknown;
@@ -525,6 +526,7 @@ function isModuleIndex(value: unknown): value is ModuleIndex {
     (mod.csharpNamespaceFacts === undefined || isCsharpNamespaceFacts(mod.csharpNamespaceFacts)) &&
     (mod.jvmFacts === undefined || isJvmFileFacts(mod.jvmFacts)) &&
     (mod.goBuildTag === undefined || typeof mod.goBuildTag === "string") &&
+    (mod.moduleResolutionSignature === undefined || typeof mod.moduleResolutionSignature === "string") &&
     isOptionalInheritedMethodFacts(mod.inheritedMethodOwners) &&
     (mod.phpDeclarationNames === undefined ||
       (Array.isArray(mod.phpDeclarationNames) &&
