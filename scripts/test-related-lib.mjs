@@ -12,6 +12,8 @@ const consumerCore = [
   "tests/source-structure.test.ts",
   "tests/cross-consumer-agreement.test.ts",
   "tests/receiver-ownership.test.ts",
+  "tests/workspace-symbols.test.ts",
+  "tests/unused-exports.test.ts",
   // Every language's corpus markers: a shared indexing change can move another language's answer.
   "tests/edge-corpus.test.ts",
 ];
