@@ -1,4 +1,5 @@
 import { cppQualifiedNameSegments } from "../../graphs/symbol-graph-detailed/receiver-calls.js";
+import { cppAcceptFunctionName } from "../../languages/definitions/cpp.js";
 import type { SyntaxNodeLike } from "../../languages/types.js";
 import { sliceText } from "../../util/ast.js";
 import { resolvedImportFile } from "../imports/context.js";
@@ -48,6 +49,7 @@ function cppQualifiedExportName(
 }
 
 export const cppDeclarations: DeclarationHooks = {
+  acceptCandidateName: cppAcceptFunctionName,
   qualifiedExportName: cppQualifiedExportName,
   alternateExportName: (node, source, name) => cppQualifiedExportName(node, source, name, true),
   completeUsingExports(treeForUsingDeclarations, source, imports, exports, support, matchesExportScopeBlocker) {

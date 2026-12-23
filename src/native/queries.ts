@@ -68,13 +68,17 @@ export function getNativeQuerySetId(binding: NativeBinding, support: LanguageSup
   const key = `${support.id}:${scope}`;
   const known = ids.get(key);
   if (known !== undefined) return known;
-  const importsOnly = scope === "imports";
+  const symbolQuery = (kind: "exports" | "locals"): string => {
+    if (scope === "imports") return "";
+    const query = getCachedNormalizedQuery(support, kind);
+    return scope === "withoutTree" ? (support.native?.queryWithoutTree?.(query, kind) ?? query) : query;
+  };
   const id = binding.registerQuerySet(
     support.id,
-    getCachedNormalizedQuery(support, "imports"),
-    importsOnly ? "" : getCachedNormalizedQuery(support, "exports"),
-    importsOnly ? "" : getCachedNormalizedQuery(support, "locals"),
-    importsOnly ? "" : getCachedNormalizedQuery(support, "importBindings"),
+    scope === "withoutTree" ? "" : getCachedNormalizedQuery(support, "imports"),
+    symbolQuery("exports"),
+    symbolQuery("locals"),
+    scope === "full" ? getCachedNormalizedQuery(support, "importBindings") : "",
   );
   ids.set(key, id);
   return id;

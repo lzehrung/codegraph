@@ -39,6 +39,20 @@ const cFamilyParameterListTypes = new Set(["parameter_declaration", "parameter_l
  */
 const CPP_QUALIFIED_DEFINITION_DEPTH = 5;
 
+export function cppQualifiedFunctionNameQuery(captureName: string): string {
+  const leaves = [
+    `(identifier) @${captureName}`,
+    `(destructor_name) @${captureName}`,
+    `(operator_name) @${captureName}`,
+    `(template_function name: (identifier) @${captureName})`,
+  ].join(" ");
+  let names = `[${leaves}]`;
+  for (let depth = 1; depth < CPP_QUALIFIED_DEFINITION_DEPTH; depth += 1) {
+    names = `[${leaves} (qualified_identifier name: ${names})]`;
+  }
+  return `(qualified_identifier name: ${names})`;
+}
+
 export function cFunctionNameQuery(captureName: string, includeFieldIdentifier: boolean): string {
   const identifierTypes = includeFieldIdentifier ? ["identifier", "field_identifier"] : ["identifier"];
   const patterns: string[] = [];
@@ -60,17 +74,7 @@ export function cFunctionNameQuery(captureName: string, includeFieldIdentifier: 
   if (includeFieldIdentifier) {
     // `Box::run`, `ns::Box::run`, and `a::b::Box::run` nest one qualified_identifier per scope
     // segment, and `T* Box::make()` wraps the function declarator in a pointer declarator.
-    const leaves = [
-      `(identifier) @${captureName}`,
-      `(destructor_name) @${captureName}`,
-      `(operator_name) @${captureName}`,
-      `(template_function name: (identifier) @${captureName})`,
-    ];
-    let names = `[${leaves.join(" ")}]`;
-    for (let depth = 1; depth < CPP_QUALIFIED_DEFINITION_DEPTH; depth += 1) {
-      names = `[${leaves.join(" ")} (qualified_identifier name: ${names})]`;
-    }
-    const qualified = `(qualified_identifier name: ${names})`;
+    const qualified = cppQualifiedFunctionNameQuery(captureName);
     patterns.push(
       `(function_declarator declarator: ${qualified})`,
       `(reference_declarator (function_declarator declarator: ${qualified}))`,
@@ -89,19 +93,24 @@ export function cFunctionNameQuery(captureName: string, includeFieldIdentifier: 
 `;
 }
 
+export function cFamilyEnclosedFunctionQueries(functionNameQuery: string, kind: "exports" | "locals"): string[] {
+  const capture = kind === "exports" ? " @declaration" : "";
+  // Prototypes are declarations, not function definitions.
+  return [`(function_definition ${functionNameQuery})${capture}`, `(declaration ${functionNameQuery})${capture}`];
+}
+
 /**
  * Module-scope exports. These patterns are NOT anchored on `translation_unit`: a header wraps its
  * declarations in an include guard, so the anchor would have to enumerate every preprocessor
  * nesting depth. `exportScopeBlockers` drops any capture inside a function body instead.
  */
-export function cFamilyCoreExportQueries(functionNameQuery: string): string[] {
+function cFamilyCoreExportQueries(functionQueries: readonly string[]): string[] {
   return [
     // Keep scope/storage evidence even when the native syntax-tree projection is unavailable.
     `(compound_statement) @export_scope`,
     `((declaration (storage_class_specifier) @storage) @private_declaration (#eq? @storage "static"))`,
     `((function_definition (storage_class_specifier) @storage) @private_declaration (#eq? @storage "static"))`,
-    `(function_definition ${functionNameQuery}) @declaration`,
-    `(declaration ${functionNameQuery}) @declaration`,
+    ...functionQueries,
     `(struct_specifier name: (type_identifier) @name)`,
     `(enum_specifier name: (type_identifier) @name)`,
     `(type_definition declarator: (_) @declarator)`,
@@ -112,12 +121,9 @@ export function cFamilyCoreExportQueries(functionNameQuery: string): string[] {
   ];
 }
 
-export function cFamilyCoreLocalQueries(functionNameQuery: string): string[] {
+function cFamilyCoreLocalQueries(functionQueries: readonly string[]): string[] {
   return [
-    `(function_definition ${functionNameQuery})`,
-    // A prototype is a `declaration`, not a `function_definition`; without this a header that only
-    // declares its API has no function locals at all.
-    `(declaration ${functionNameQuery})`,
+    ...functionQueries,
     `(struct_specifier name: (type_identifier) @name)`,
     `(enum_specifier name: (type_identifier) @name)`,
     // Resolve the declarator chain in the consumer, without a fixed pointer/array depth.
@@ -142,8 +148,10 @@ export type CFamilyLanguageDefinitionOptions = {
   blocks: (functionNameQuery: string) => BlockDefinition[];
   splitPoints?: readonly string[];
   extraSymbolQueries?: readonly string[];
+  functionSymbolQuery?: string;
   usesQueryDrivenLocals?: boolean;
   membersAreImplicitlyInScope?: boolean;
+  native?: LanguageDefinition["native"];
   nodeTypes: NonNullable<LanguageDefinition["nodeTypes"]>;
   classifyDefinition: NonNullable<LanguageDefinition["classifyDefinition"]>;
   isDeclarationName: NonNullable<LanguageDefinition["isDeclarationName"]>;
@@ -201,7 +209,9 @@ function typedefNameAlternatives(levels: number): string[] {
 
 export function createCFamilyLanguageDefinition(options: CFamilyLanguageDefinitionOptions): LanguageDefinition {
   const functionNameQuery = cFunctionNameQuery("chunk.name", options.includeFieldIdentifier);
-  const graphFunctionNameQuery = cFunctionNameQuery("name", options.includeFieldIdentifier);
+  const { functionSymbolQuery } = options;
+  const graphFunctionPattern = functionSymbolQuery ?? cFunctionNameQuery("name", options.includeFieldIdentifier);
+  const functionQueries = functionSymbolQuery ? [functionSymbolQuery] : undefined;
   return {
     id: options.id,
     extensions: [...options.extensions],
@@ -213,11 +223,11 @@ export function createCFamilyLanguageDefinition(options: CFamilyLanguageDefiniti
     graph: {
       imports: cFamilyIncludeQuery,
       exports: joinQueryPatterns([
-        ...cFamilyCoreExportQueries(graphFunctionNameQuery),
+        ...cFamilyCoreExportQueries(functionQueries ?? cFamilyEnclosedFunctionQueries(graphFunctionPattern, "exports")),
         ...(options.extraSymbolQueries ?? []),
       ]),
       locals: joinQueryPatterns([
-        ...cFamilyCoreLocalQueries(graphFunctionNameQuery),
+        ...cFamilyCoreLocalQueries(functionQueries ?? cFamilyEnclosedFunctionQueries(graphFunctionPattern, "locals")),
         ...(options.extraSymbolQueries ?? []),
       ]),
       importBindings: cFamilyIncludeQuery,
@@ -235,6 +245,7 @@ export function createCFamilyLanguageDefinition(options: CFamilyLanguageDefiniti
     // every header declaration.
     exportScopeBlockers: ["compound_statement", "field_declaration_list"],
     usesQueryDrivenLocals: options.usesQueryDrivenLocals || false,
+    ...(options.native ? { native: options.native } : {}),
     ...(options.membersAreImplicitlyInScope !== undefined
       ? { membersAreImplicitlyInScope: options.membersAreImplicitlyInScope }
       : {}),
