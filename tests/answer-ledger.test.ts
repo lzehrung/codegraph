@@ -16,9 +16,10 @@ const roots = createTempRootRegistry();
 afterEach(() => roots.cleanup());
 const dist = path.resolve("dist");
 
-function runLedger(out: string, args: string[], script = "scripts/answer-ledger.mjs") {
+function runLedger(out: string, args: string[], script = "scripts/answer-ledger.mjs", env: NodeJS.ProcessEnv = {}) {
   execFileSync(process.execPath, [script, "--base-dist", dist, "--head-dist", dist, "--out", out, ...args], {
     encoding: "utf8",
+    env: { ...process.env, ...env },
     windowsHide: true,
   });
   return JSON.parse(fs.readFileSync(path.join(out, "ledger.json"), "utf8"));
@@ -26,6 +27,14 @@ function runLedger(out: string, args: string[], script = "scripts/answer-ledger.
 
 function sorted(...records: string[]) {
   return records.sort().join("\n") + "\n";
+}
+
+/**
+ * Runs the ledger with this checkout's build as a standalone build. The ledger does not cache answers of a Git checkout
+ * with uncommitted changes, and the release job edits the package versions before it runs this suite.
+ */
+function runStandaloneLedger(out: string, args: string[]) {
+  return runLedger(out, args, undefined, { GIT_DIR: path.join(out, "no-git-directory") });
 }
 
 type Site = {
@@ -1074,7 +1083,7 @@ it("queries a real Python project with identical dists, then reuses its result",
   fs.writeFileSync(path.join(root, "main.py"), "def f():\n    x = 1\n    return x\n\nother = 2\n");
   fs.writeFileSync(targets, JSON.stringify([{ file: "main.py", line: 3, column: 12 }]));
   const args = ["--root", root, "--targets", targets];
-  const first = runLedger(out, args);
+  const first = runStandaloneLedger(out, args);
   expect(first.summary.counts).toMatchObject({ differing: 0, equal: 1 });
   expect(first.summary.cache.base.batch).toEqual({ hits: 0, queried: 1 });
   expect(first.targets[0]).toMatchObject({
@@ -1099,7 +1108,7 @@ it("queries a real Python project with identical dists, then reuses its result",
     },
     different: false,
   });
-  const second = runLedger(out, args);
+  const second = runStandaloneLedger(out, args);
   expect(second.summary.cache.base.batch).toEqual({ hits: 1, queried: 0 });
   expect(second.targets).toEqual(first.targets);
   expect(fs.readFileSync(path.join(out, "summary.md"), "utf8")).toContain("## Regressions\n\nNone.");
@@ -1113,7 +1122,7 @@ it("samples a changed snapshot target solo and reports a difference it cannot re
   fs.writeFileSync(path.join(base, "python.txt"), sorted(`${target} ok utils.py:8:9-8:17 function "__init__"`));
   fs.writeFileSync(path.join(head, "python.txt"), sorted(`${target} not_found "fake snapshot difference"`));
   const args = ["--base-answers", base, "--head-answers", head];
-  const first = runLedger(out, args);
+  const first = runStandaloneLedger(out, args);
   expect(first.summary.counts).toMatchObject({ differing: 0, equal: 0, unverified: 1, unclear: 1 });
   expect(first.summary.confirmation.base).toEqual({ secondBatch: 0, solo: 0, sample: 1 });
   expect(first.summary.cache.base.solo).toEqual({ hits: 0, queried: 1 });
@@ -1125,7 +1134,7 @@ it("samples a changed snapshot target solo and reports a difference it cannot re
       classification: { class: "unclear", rule: "snapshot-change-not-reproduced" },
     },
   ]);
-  const second = runLedger(out, args);
+  const second = runStandaloneLedger(out, args);
   expect(second.summary.cache.base.solo).toEqual({ hits: 1, queried: 0 });
   expect(second.targets).toEqual(first.targets);
 }, 30_000);
