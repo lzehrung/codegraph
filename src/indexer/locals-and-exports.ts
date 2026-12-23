@@ -167,6 +167,7 @@ const MEMBER_CONTAINER_NODE_TYPES: Record<string, true> = {
   protocol_declaration: true,
   enum_declaration: true,
   enum_item: true,
+  struct_item: true,
   // Zig has no implicit member scope of its own; a function nested in one of these container
   // forms is a method, matching the receiver-call detection in receiver-calls.ts's
   // MEMBER_CONTAINER_TYPES, which already lists all three.

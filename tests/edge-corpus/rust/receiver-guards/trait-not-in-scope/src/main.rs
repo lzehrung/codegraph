@@ -5,6 +5,6 @@ trait TB {
 }
 impl TB for Repo {}
 fn run(r: &Repo) -> i32 {
-    r.save() // @goto trait_not_in_scope @known-gap wrong_trait_not_in_scope observed=trait_not_in_scope_forbidden1
+    r.save() // @goto trait_not_in_scope @known-gap missing_trait_not_in_scope observed=not_found
 }
 fn main() {}

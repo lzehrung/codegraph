@@ -70,6 +70,9 @@ export const ABSENT_DEPENDENCY_VALUE = "\0absent";
 /** Separates a table id from its argument in a recorded table key. */
 export const TABLE_SEPARATOR = "\0";
 
+/** Separates a file metadata dependency from a file-kind or directory listing probe. */
+export const FILE_SIGNATURE_PREFIX = "\0stat:";
+
 let nextRecorderId = 1;
 let flattenPass = 0;
 
@@ -265,6 +268,11 @@ export function recordFileSystemProbe(path: string): void {
   dependencyRecording.calls += 1;
   const recorder = currentRecorder();
   if (recorder) (recorder.files ??= new Set()).add(path);
+}
+
+/** Records that source or configuration content, not just its existence, informed a disk lookup. */
+export function recordFileSystemSignature(path: string): void {
+  if (dependencyRecording.enabled) recordFileSystemProbe(FILE_SIGNATURE_PREFIX + path);
 }
 
 /** The registered table whose key `family` changes with any module of that language family (plan 3, option (c)). */

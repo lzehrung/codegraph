@@ -4,6 +4,7 @@ import { classifyByParentType, isNameFieldOnParent, nodeTypeIn } from "./shared.
 import {
   normalizeRustIdentifier,
   rustAcceptsOrdinaryLocal,
+  rustStructFieldOwner,
   rustCreatesBlockScope,
   rustPatternOwnerOfBinding,
 } from "../../indexer/scope-binding-policies/rust-pattern-syntax.js";
@@ -113,6 +114,7 @@ export const RUST_DEF: LanguageDefinition = {
       (macro_definition name: (identifier) @name)
       (let_declaration pattern: (identifier) @name)
       (parameter pattern: (identifier) @name)
+      (field_declaration name: (field_identifier) @name)
       (let_condition pattern: (_) @binding_pattern)
       (for_expression pattern: (_) @binding_pattern)
       (let_declaration pattern: (_) @binding_pattern alternative: (block))
@@ -144,6 +146,7 @@ export const RUST_DEF: LanguageDefinition = {
   supportsCrossModuleSymbols: true,
   exportScopeBlockers: ["block"],
   scopeDeclarationNames: (node) => node.parent?.type === "macro_definition",
+  isDeclarationSpelling: (node) => !!rustStructFieldOwner(node),
   classifyDefinition: classifyByParentType({
     function_item: "function",
     function_signature_item: "function",
@@ -159,6 +162,7 @@ export const RUST_DEF: LanguageDefinition = {
   isDeclarationName: (node) =>
     node.type === "shorthand_field_identifier" ||
     !!rustPatternOwnerOfBinding(node) ||
+    !!rustStructFieldOwner(node) ||
     isNameFieldOnParent(node, [
       "function_item",
       "function_signature_item",

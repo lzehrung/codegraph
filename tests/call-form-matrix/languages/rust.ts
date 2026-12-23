@@ -26,6 +26,23 @@ export const rustOmissions: readonly CallFormOmission[] = [
 
 export const rustCells: MatrixCell[] = [
   ...written.cells,
+  {
+    id: "rust/written-return-local",
+    language: "rust",
+    callForm: "constructor-local",
+    files: {
+      "Cargo.toml": '[package]\nname = "probe"\nversion = "0.1.0"\nedition = "2021"\n',
+      "src/lib.rs":
+        "mod repo;\nmod decoy;\nuse crate::repo::Repo as Entry;\nfn run() { let local = Entry::new(); local.save(); }\n",
+      "src/repo.rs": "pub struct Repo;\nimpl Repo {\n    pub fn new() -> Self { Self }\n    pub fn save(&self) {}\n}\n",
+      "src/decoy.rs": "pub struct Repo;\nimpl Repo { pub fn save(&self) {} }\n",
+    },
+    use: { file: "src/lib.rs", line: 4, token: "save" },
+    expected: { file: "src/repo.rs", line: 4, token: "save" },
+    decoy: { file: "src/decoy.rs", line: 2, token: "save" },
+    decoyKind: "callable",
+    edge: { label: "calls", fromFile: "src/lib.rs", fromName: "run", atUse: true },
+  },
   closureParameterShadowCell("rust"),
   {
     id: "rust/bare-call-conditional-pattern-shadow",
@@ -448,10 +465,10 @@ export const rustCells: MatrixCell[] = [
       ].join("\n"),
     },
     use: { file: "src/main.rs", line: 4, token: "save" },
-    expected: "not_found",
+    expected: { file: "src/main.rs", line: 1, token: "save" },
     decoy: { file: "src/main.rs", line: 3, token: "save" },
     decoyKind: "callable",
-    edge: { label: "calls", fromFile: "src/main.rs", fromName: "read", atUse: true },
+    extraEdges: [{ label: "calls", fromFile: "src/main.rs", fromName: "read", absent: true }],
   },
   {
     id: "rust/typed-local-receiver-closure-shadow",

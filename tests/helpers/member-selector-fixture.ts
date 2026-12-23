@@ -105,13 +105,17 @@ export const MEMBER_SELECTOR_FIXTURES: readonly MemberSelectorFixture[] = [
         ],
       },
       { declaration: [5, "other"], reads: [[7, "other"]] },
+      {
+        declaration: [3, "name"],
+        reads: [
+          [7, "name"],
+          [8, "name"],
+        ],
+        partial: true,
+        noRename: true,
+      },
     ],
-    members: [
-      { use: [7, "name"] },
-      { use: [8, "name"] },
-      { use: [9, "name"] },
-      { use: [9, "other"], declaration: [2, "other"] },
-    ],
+    members: [{ use: [9, "name"] }, { use: [9, "other"], declaration: [2, "other"] }],
   },
   {
     language: "c",
@@ -674,7 +678,10 @@ export async function expectMemberSelectorGraph(index: ProjectIndex, fixture: Me
       ["member_of", "local", "Box", null],
       ["member_of", "bare", "Box", null],
     ],
-    rust: [["member_of", "run", "Box", null]],
+    rust: [
+      ["member_of", "run", "Box", null],
+      ["member_of", "name", "Box", null],
+    ],
     c: [
       ["calls", "main", "run", 11],
       ["calls", "main", "read", 11],

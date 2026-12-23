@@ -1,6 +1,6 @@
 mod a;
 use a::Repo;
-fn run(p: &Repo) -> i32 { p.save() } // @goto nested_mod_shadows_import @known-gap wrong_nested_mod_shadows_import observed=nested_mod_shadows_import_decoy
+fn run(p: &Repo) -> i32 { p.save() } // @goto nested_mod_shadows_import
 mod other {
     pub struct Repo;
     impl Repo {

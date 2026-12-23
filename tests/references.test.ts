@@ -51,6 +51,10 @@ import {
 } from "./helpers/go-written-receiver-fixture.js";
 import { GO_PROMOTED_METHOD, GO_PROMOTION_UNREADABLE_SOURCES } from "./helpers/go-promotion-readability-fixture.js";
 import {
+  expectRustWrittenReceiverReferences,
+  withRustWrittenReceiverFixture,
+} from "./helpers/rust-written-receiver-fixture.js";
+import {
   expectKeywordArgumentReferences,
   KEYWORD_ARGUMENT_FIXTURES,
   withKeywordArgumentProject,
@@ -6555,6 +6559,10 @@ describe("Find References", () => {
   });
 
   describe("Rust", () => {
+    it("collects field and method references through a cross-file receiver without collecting a decoy", async () => {
+      await withRustWrittenReceiverFixture(expectRustWrittenReceiverReferences);
+    });
+
     it("should find all references to helper_function", async () => {
       const index = await createTestIndex("rust");
       const samplePath = path.resolve(process.cwd(), "tests", "samples", "rust");

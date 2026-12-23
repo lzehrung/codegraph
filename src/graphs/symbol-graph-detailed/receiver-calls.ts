@@ -776,20 +776,6 @@ export function kotlinExtensionReceiverTypeNode(node: SyntaxNodeLike, sup: Langu
   return receiverType ? unwrapNamedType(receiverType, sup) : null;
 }
 
-/**
- * Self-type name node of a Rust `impl` block: `Circle` in `impl Circle`, `impl Shape for
- * Circle`, `impl<T> Box<T>`, or `impl Shape for &Circle`. The `type` field always names the
- * self type (the `trait` field names the implemented trait), and `unwrapNamedType` strips
- * generic and reference wrappers down to the base type identifier. Shared by member
- * ownership in the detailed graph and receiver-member navigation so both attribute an
- * impl method to the same owner.
- */
-export function rustImplSelfTypeNode(implItem: SyntaxNodeLike, sup: LanguageSupport): SyntaxNodeLike | null {
-  if (implItem.type !== "impl_item") return null;
-  const typeNode = implItem.childForFieldName("type");
-  return typeNode ? unwrapNamedType(typeNode, sup) : null;
-}
-
 function capitalizedCallTypeName(
   expr: SyntaxNodeLike,
   source: string,

@@ -78,7 +78,7 @@ file py-star-import-blocked/published.py language=python identifiers=3 declarati
 file rust-macro-calls/src/lib.rs language=rust identifiers=14 declarations=4 syntax=available
 file rust-macro-comment-separators/Cargo.toml language=unsupported identifiers=0 declarations=0 syntax=unsupported UnsupportedParserInputError "Unsupported file extension: rust-macro-comment-separators/Cargo.toml"
 file rust-macro-comment-separators/src/lib.rs language=rust identifiers=16 declarations=7 syntax=available
-file rust-macro-member-calls/src/lib.rs language=rust identifiers=15 declarations=5 syntax=available
+file rust-macro-member-calls/src/lib.rs language=rust identifiers=15 declarations=6 syntax=available
 file swift-constructor-call/Types.swift language=swift identifiers=8 declarations=5 syntax=available
 file swift-constructor-call/Use.swift language=swift identifiers=21 declarations=7 syntax=available
 file swift-constructor-call/other/Foo.swift language=swift identifiers=3 declarations=2 syntax=available
@@ -733,19 +733,19 @@ goto rust-macro-comment-separators/src/lib.rs:7:52 "m" -> ok rust-macro-comment-
 goto rust-macro-comment-separators/src/lib.rs:7:65 "run" -> not_found "No resolvable receiver inside a Rust macro token tree"
 goto rust-macro-comment-separators/src/lib.rs:7:72 "bump" -> ok rust-macro-comment-separators/src/lib.rs:1:8-1:12 function "bump" prov={"backend":"native","confidence":"high","resolution":"exact"}
 goto rust-macro-member-calls/src/lib.rs:10:8 "bump" -> ok rust-macro-member-calls/src/lib.rs:1:8-1:12 function "bump" via={"exportedName":"bump"} prov={"backend":"native","confidence":"high","resolution":"exact"}
-goto rust-macro-member-calls/src/lib.rs:11:14 "hits" -> not_found "No matching local or imported definition"
-goto rust-macro-member-calls/src/lib.rs:12:14 "hits" -> not_found "No matching local or imported definition"
+goto rust-macro-member-calls/src/lib.rs:11:14 "hits" -> ok rust-macro-member-calls/src/lib.rs:6:5-6:9 variable "hits" via={"exportedName":"hits"} prov={"backend":"native","confidence":"medium","resolution":"member-access"}
+goto rust-macro-member-calls/src/lib.rs:12:14 "hits" -> ok rust-macro-member-calls/src/lib.rs:6:5-6:9 variable "hits" via={"exportedName":"hits"} prov={"backend":"native","confidence":"medium","resolution":"member-access"}
 goto rust-macro-member-calls/src/lib.rs:16:8 "run" -> ok rust-macro-member-calls/src/lib.rs:16:8-16:11 function "run" prov={"backend":"native","confidence":"high","resolution":"exact"}
 goto rust-macro-member-calls/src/lib.rs:17:13 "counter" -> ok rust-macro-member-calls/src/lib.rs:17:13-17:20 variable "counter" prov={"backend":"native","confidence":"high","resolution":"exact"}
 goto rust-macro-member-calls/src/lib.rs:17:23 "Counter" -> ok rust-macro-member-calls/src/lib.rs:5:8-5:15 class "Counter" prov={"backend":"native","confidence":"high","resolution":"exact"}
-goto rust-macro-member-calls/src/lib.rs:17:33 "hits" -> not_found "No matching local or imported definition"
+goto rust-macro-member-calls/src/lib.rs:17:33 "hits" -> ok rust-macro-member-calls/src/lib.rs:6:5-6:9 variable "hits" via={"exportedName":"hits"} prov={"backend":"native","confidence":"medium","resolution":"member-access"}
 goto rust-macro-member-calls/src/lib.rs:18:20 "counter" -> ok rust-macro-member-calls/src/lib.rs:17:13-17:20 variable "counter" prov={"backend":"native","confidence":"high","resolution":"exact"}
 goto rust-macro-member-calls/src/lib.rs:18:28 "bump" -> not_found "No resolvable receiver inside a Rust macro token tree"
 goto rust-macro-member-calls/src/lib.rs:18:5 "println" -> not_found "No matching local or imported definition"
 goto rust-macro-member-calls/src/lib.rs:19:5 "bump" -> ok rust-macro-member-calls/src/lib.rs:1:8-1:12 function "bump" prov={"backend":"native","confidence":"high","resolution":"exact"}
 goto rust-macro-member-calls/src/lib.rs:1:8 "bump" -> ok rust-macro-member-calls/src/lib.rs:1:8-1:12 function "bump" prov={"backend":"native","confidence":"high","resolution":"exact"}
 goto rust-macro-member-calls/src/lib.rs:5:8 "Counter" -> ok rust-macro-member-calls/src/lib.rs:5:8-5:15 class "Counter" prov={"backend":"native","confidence":"high","resolution":"exact"}
-goto rust-macro-member-calls/src/lib.rs:6:5 "hits" -> not_found "No matching local or imported definition"
+goto rust-macro-member-calls/src/lib.rs:6:5 "hits" -> ok rust-macro-member-calls/src/lib.rs:6:5-6:9 variable "hits" prov={"backend":"native","confidence":"high","resolution":"exact"}
 goto rust-macro-member-calls/src/lib.rs:9:6 "Counter" -> ok rust-macro-member-calls/src/lib.rs:5:8-5:15 class "Counter" prov={"backend":"native","confidence":"high","resolution":"exact"}
 goto swift-constructor-call/Types.swift:1:7 "Foo" -> ok swift-constructor-call/Types.swift:1:7-1:10 class "Foo" prov={"backend":"native","confidence":"high","resolution":"exact"}
 goto swift-constructor-call/Types.swift:2:10 "hello" -> ok swift-constructor-call/Types.swift:2:10-2:15 function "hello" prov={"backend":"native","confidence":"high","resolution":"exact"}
@@ -1207,7 +1207,7 @@ goto zig-bare-member/self.zig:1:7 "Self" -> ok zig-bare-member/self.zig:1:7-1:11
 goto zig-bare-member/self.zig:2:12 "helper" -> ok zig-bare-member/self.zig:2:12-2:18 function "helper" prov={"backend":"native","confidence":"high","resolution":"exact"}
 goto zig-bare-member/self.zig:3:12 "caller" -> ok zig-bare-member/self.zig:3:12-3:18 function "caller" prov={"backend":"native","confidence":"high","resolution":"exact"}
 goto zig-bare-member/self.zig:3:28 "helper" -> not_found "No matching local or imported definition"
-project tests/samples/graph-navigation-parity files=118 goto=1088 declarations=494 referenceTargets=503
+project tests/samples/graph-navigation-parity files=118 goto=1088 declarations=495 referenceTargets=504
 ref arity-receiver/Box.cs:1:18-1:24 function "Target" -> arity-receiver/Box.cs:1:18-1:24 order=0
 ref arity-receiver/Box.cs:1:18-1:24 function "Target" -> arity-receiver/Box.cs:1:61-1:67 order=1 prov={"backend":"native","confidence":"medium","resolution":"member-access"}
 ref arity-receiver/Box.cs:1:18-1:24 function "Target" -> arity-receiver/Box.cs:1:95-1:101 order=2 prov={"backend":"native","confidence":"medium","resolution":"member-access"}
@@ -1748,6 +1748,10 @@ ref rust-macro-member-calls/src/lib.rs:1:8-1:12 function "bump" -> rust-macro-me
 ref rust-macro-member-calls/src/lib.rs:5:8-5:15 class "Counter" -> rust-macro-member-calls/src/lib.rs:17:23-17:30 order=2
 ref rust-macro-member-calls/src/lib.rs:5:8-5:15 class "Counter" -> rust-macro-member-calls/src/lib.rs:5:8-5:15 order=0
 ref rust-macro-member-calls/src/lib.rs:5:8-5:15 class "Counter" -> rust-macro-member-calls/src/lib.rs:9:6-9:13 order=1
+ref rust-macro-member-calls/src/lib.rs:6:5-6:9 variable "hits" -> rust-macro-member-calls/src/lib.rs:11:14-11:18 order=1 prov={"backend":"native","confidence":"medium","resolution":"member-access"}
+ref rust-macro-member-calls/src/lib.rs:6:5-6:9 variable "hits" -> rust-macro-member-calls/src/lib.rs:12:14-12:18 order=2 prov={"backend":"native","confidence":"medium","resolution":"member-access"}
+ref rust-macro-member-calls/src/lib.rs:6:5-6:9 variable "hits" -> rust-macro-member-calls/src/lib.rs:17:33-17:37 order=3 prov={"backend":"native","confidence":"medium","resolution":"member-access"}
+ref rust-macro-member-calls/src/lib.rs:6:5-6:9 variable "hits" -> rust-macro-member-calls/src/lib.rs:6:5-6:9 order=0
 ref swift-constructor-call/Types.swift:1:7-1:10 class "Foo" -> swift-constructor-call/Types.swift:1:7-1:10 order=0
 ref swift-constructor-call/Types.swift:1:7-1:10 class "Foo" -> swift-constructor-call/Use.swift:15:16-15:19 order=4 prov={"backend":"native","confidence":"high","resolution":"exact"}
 ref swift-constructor-call/Types.swift:1:7-1:10 class "Foo" -> swift-constructor-call/Use.swift:2:21-2:24 order=1 prov={"backend":"native","confidence":"high","resolution":"exact"}
@@ -2394,6 +2398,7 @@ refs rust-macro-member-calls/src/lib.rs:16:8-16:11 function "run" -> ok rust-mac
 refs rust-macro-member-calls/src/lib.rs:17:13-17:20 variable "counter" -> ok rust-macro-member-calls/src/lib.rs:17:13-17:20 variable "counter" coverage=complete scope=indexed_candidates reasons=[] affected=[] count=2 prov={"backend":"native","confidence":"high","resolution":"exact"}
 refs rust-macro-member-calls/src/lib.rs:1:8-1:12 function "bump" -> ok rust-macro-member-calls/src/lib.rs:1:8-1:12 function "bump" coverage=complete scope=indexed_candidates reasons=[] affected=[] count=2 prov={"backend":"native","confidence":"high","resolution":"exact"}
 refs rust-macro-member-calls/src/lib.rs:5:8-5:15 class "Counter" -> ok rust-macro-member-calls/src/lib.rs:5:8-5:15 class "Counter" coverage=complete scope=indexed_candidates reasons=[] affected=[] count=3 prov={"backend":"native","confidence":"high","resolution":"exact"}
+refs rust-macro-member-calls/src/lib.rs:6:5-6:9 variable "hits" -> ok rust-macro-member-calls/src/lib.rs:6:5-6:9 variable "hits" coverage=complete scope=indexed_candidates reasons=[] affected=[] count=4 prov={"backend":"native","confidence":"high","resolution":"exact"}
 refs swift-constructor-call/Types.swift:1:7-1:10 class "Foo" -> ok swift-constructor-call/Types.swift:1:7-1:10 class "Foo" coverage=partial scope=indexed_candidates reasons=["strategy_unavailable"] affected=[] count=5 prov={"backend":"native","confidence":"high","resolution":"exact"}
 refs swift-constructor-call/Types.swift:2:10-2:15 function "hello" -> ok swift-constructor-call/Types.swift:2:10-2:15 function "hello" coverage=partial scope=indexed_candidates reasons=["strategy_unavailable"] affected=[] count=2 prov={"backend":"native","confidence":"high","resolution":"exact"}
 refs swift-constructor-call/Types.swift:3:18-3:24 function "secret" -> ok swift-constructor-call/Types.swift:3:18-3:24 function "secret" coverage=partial scope=indexed_candidates reasons=["strategy_unavailable"] affected=[] count=1 prov={"backend":"native","confidence":"high","resolution":"exact"}

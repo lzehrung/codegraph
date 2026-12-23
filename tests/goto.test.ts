@@ -66,6 +66,10 @@ import { describe, it, expect, vi } from "vitest";
 import { GO_INTERFACE_METHOD_SOURCES, expectGoInterfaceMethodGoto } from "./helpers/go-interface-method-fixture.js";
 import { GO_PROMOTED_CALL, GO_PROMOTION_UNREADABLE_SOURCES } from "./helpers/go-promotion-readability-fixture.js";
 import {
+  expectRustWrittenReceiverGoto,
+  withRustWrittenReceiverFixture,
+} from "./helpers/rust-written-receiver-fixture.js";
+import {
   CSHARP_BINDER_SOURCES,
   CSHARP_COLOR_COLOR_SOURCES,
   CSHARP_DESIGNATOR_SOURCES,
@@ -4611,6 +4615,10 @@ describe("Go to Definition", () => {
   });
 
   describe("Rust", () => {
+    it("opens the field and its method through the declarations in other modules", async () => {
+      await withRustWrittenReceiverFixture(expectRustWrittenReceiverGoto);
+    });
+
     it("should find definition of helper_function", async () => {
       const index = await createTestIndex("rust");
       const samplePath = path.resolve(process.cwd(), "tests", "samples", "rust");

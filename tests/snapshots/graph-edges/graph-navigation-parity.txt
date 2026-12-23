@@ -243,6 +243,7 @@ symbol rust-macro-calls/src/lib.rs::run@11:8 -[calls]-> rust-macro-calls/src/lib
 symbol rust-macro-comment-separators/src/lib.rs::bump@4:23 -[member_of]-> rust-macro-comment-separators/src/lib.rs::Counter@3:12
 symbol rust-macro-comment-separators/src/lib.rs::caller@6:8 -[calls]-> rust-macro-comment-separators/src/lib.rs::bump@1:8 site=7:72
 symbol rust-macro-member-calls/src/lib.rs::bump@10:8 -[member_of]-> rust-macro-member-calls/src/lib.rs::Counter@5:8
+symbol rust-macro-member-calls/src/lib.rs::hits@6:5 -[member_of]-> rust-macro-member-calls/src/lib.rs::Counter@5:8
 symbol rust-macro-member-calls/src/lib.rs::run@16:8 -[calls]-> rust-macro-member-calls/src/lib.rs::bump@1:8 site=19:5
 symbol rust-macro-member-calls/src/lib.rs::run@16:8 -[instantiates]-> rust-macro-member-calls/src/lib.rs::Counter@5:8 site=17:23
 symbol swift-constructor-call/Types.swift::hello@2:10 -[member_of]-> swift-constructor-call/Types.swift::Foo@1:7

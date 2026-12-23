@@ -92,10 +92,19 @@ export function rustCreatesBlockScope(node: SyntaxNodeLike): boolean {
   }
 }
 
+/** Named fields belong to a struct, not the surrounding lexical scope or an enum's variant. */
+export function rustStructFieldOwner(node: SyntaxNodeLike): SyntaxNodeLike | null {
+  const owner = node.parent?.parent?.parent;
+  return node.type === "field_identifier" && node.parent?.type === "field_declaration" && owner?.type === "struct_item"
+    ? owner
+    : null;
+}
+
 /** The ordinary identifier captures do not decide whether an identifier in these patterns binds. */
 export function rustAcceptsOrdinaryLocal(node: SyntaxNodeLike): boolean {
   // Shorthand names always go through the specialized binder.
   if (node.type === "shorthand_field_identifier") return false;
+  if (node.type === "field_identifier") return !!rustStructFieldOwner(node);
   const owner = node.parent;
   if (owner?.type === "parameter") return owner.parent?.type !== "closure_parameters";
   return owner?.type !== "let_declaration" || !owner.childForFieldName("alternative");

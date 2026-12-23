@@ -127,6 +127,8 @@ import {
   KEYWORD_ARGUMENT_FIXTURES,
 } from "./helpers/keyword-argument-fixture.js";
 import { DESIGNATOR_USES_FIXTURES, expectDesignatorUses } from "./helpers/designator-uses-fixture.js";
+import { expectRustWrittenReceiverTransitions } from "./helpers/rust-written-receiver-fixture.js";
+import { expectRustGlobImportTransitions } from "./helpers/rust-glob-import-fixture.js";
 import fsp from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
@@ -1243,6 +1245,17 @@ nativeDescribe("native semantic coverage", () => {
   it.each(["memory", "disk"] as const)("tracks Go callable alternatives across %s cache edits", async (cache) => {
     await expectGoBuildTagCallableCacheTransitions(cache);
   });
+
+  it.each(["memory", "disk"] as const)("matches cold Rust written receivers after %s cache edits", async (cache) => {
+    await expectRustWrittenReceiverTransitions(cache);
+  });
+
+  it.each(["memory", "disk"] as const)(
+    "matches cold Rust glob-imported types after %s cache edits to the supplying module",
+    async (cache) => {
+      await expectRustGlobImportTransitions(cache);
+    },
+  );
 
   it("keeps Rust namespace collisions consistent through native consumers and disk reloads", async () => {
     await withMemberSelectorFixture(RUST_NAMESPACE_COLLISION_FIXTURE, async (index, file, session, root) => {

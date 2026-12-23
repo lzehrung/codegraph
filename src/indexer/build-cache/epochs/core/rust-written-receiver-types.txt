@@ -1,0 +1,1 @@
+Index named Rust fields and resolve member access from positioned written types and inherent impls.

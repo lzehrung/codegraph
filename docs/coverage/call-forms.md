@@ -24,7 +24,7 @@ Status key:
 | C#         | Covered   | Covered                  | Covered               | Covered              | Covered              | Covered      | Covered               | Covered                    | Covered          | Covered         | Covered         | Covered    | Covered         | Covered              | Covered         | Covered    | Covered           | Covered     | Covered        |
 | Kotlin     | Covered   | Covered                  | Covered               | Covered              | Covered              | Covered      | Covered               | Covered                    | Covered          | Covered         | Covered         | Covered    | Covered         | Covered              | Covered         | Covered    | Covered           | Covered     | Covered        |
 | Ruby       | Covered   | Covered                  | Covered               | Covered              | Covered              | Covered      | Omitted               | Omitted                    | Covered          | Covered         | Omitted         | Known gap  | Known gap       | Omitted              | Known gap       | Omitted    | Covered           | Covered     | Covered        |
-| Rust       | Covered   | Covered                  | Covered               | Covered              | Covered              | Covered      | Covered               | Omitted                    | Covered          | Omitted         | Covered         | Omitted    | Known gap       | Omitted              | Omitted         | Omitted    | Covered           | Known gap   | Covered        |
+| Rust       | Covered   | Covered                  | Covered               | Covered              | Covered              | Covered      | Covered               | Omitted                    | Covered          | Omitted         | Covered         | Omitted    | Covered         | Omitted              | Omitted         | Omitted    | Covered           | Covered     | Covered        |
 | Swift      | Covered   | Covered                  | Covered               | Covered              | Covered              | Covered      | Covered               | Covered                    | Covered          | Covered         | Covered         | Covered    | Known gap       | Omitted              | Known gap       | Known gap  | Covered           | Covered     | Covered        |
 | Zig        | Covered   | Covered                  | Covered               | Covered              | Covered              | Covered      | Covered               | Omitted                    | Omitted          | Omitted         | Covered         | Omitted    | Known gap       | Omitted              | Omitted         | Omitted    | Covered           | Known gap   | Omitted        |
 
@@ -106,11 +106,11 @@ Each entry is a language/call-form pair the table above marks "Omitted", with th
 | C#         | 179   | 0          |
 | Kotlin     | 64    | 0          |
 | Ruby       | 51    | 3          |
-| Rust       | 25    | 2          |
+| Rust       | 26    | 0          |
 | Swift      | 55    | 3          |
 | Zig        | 12    | 2          |
 
-Total: 679 cells across 15 languages, 22 known gaps.
+Total: 680 cells across 15 languages, 20 known gaps.
 
 ## Moved-declaration coverage
 
@@ -184,11 +184,6 @@ The moved-declaration metamorphic check only runs for a cell that sets a `moved`
   class Host < Base
   def run; @repo.save; end
   end
-- `rust/this-field` (common-code miss): The receiver does not reach its declared member.
-  Repro: struct Host { repo: Repo }
-  impl Host { fn run(&self) { self.repo.save(); } }
-- `rust/member-read` (common-code miss): The receiver does not reach its declared member.
-  Repro: fn run(r: &Repo) -> i32 { r.count }
 - `swift/this-field` (common-code miss): The receiver does not reach its declared member.
   Repro: class Host { var repo: Repo = Repo(); func run() { self.repo.save() } }
 - `swift/inherited-field` (common-code miss): The receiver does not reach its declared member.

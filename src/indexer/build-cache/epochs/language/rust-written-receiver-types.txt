@@ -1,0 +1,1 @@
+Capture named Rust struct fields without introducing lexical field bindings.

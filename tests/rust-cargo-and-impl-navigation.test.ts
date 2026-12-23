@@ -2,6 +2,9 @@ import { mkdir, mkdtemp, realpath, rename, rm, symlink, unlink, writeFile } from
 import os from "node:os";
 import path from "node:path";
 import { describe, expect, it } from "vitest";
+import { buildDetailedGraphWithReuse, type DetailedGraphState } from "../src/graphs/detailed-graph-reuse.js";
+import { detailedGraphRecords } from "../src/graphs/detailed-graph-shadow.js";
+import { enableDependencyRecording } from "../src/indexer/dependency-recorder.js";
 import { collectImportsForFile } from "../src/indexer/imports.js";
 import {
   buildGraphDelta,
@@ -19,8 +22,10 @@ import { runGit } from "./helpers/git.js";
 import {
   bindings,
   coldSnapshot,
+  detailedEdges,
   edges,
   probeAnswers,
+  requestAt,
   snapshotOf,
   type ProbedAnswers,
   type ProbeSites,
@@ -993,6 +998,186 @@ describe("Rust impl methods own member_of edges and calls edges", () => {
       await rm(root, { recursive: true, force: true });
     }
   });
+});
+
+describe("Rust written receiver review cases", () => {
+  it("does not select a method from an impl inside a function body", async () => {
+    const root = await mkdtemp(path.join(os.tmpdir(), "cg-rust-nested-impl-"));
+    try {
+      await writeFixture(root, {
+        "src/lib.rs": [
+          "struct Repo;",
+          "fn make() { impl Repo { fn save(&self) -> i32 { 1 } } }",
+          "fn run(r: &Repo) -> i32 { r.save() }",
+          "",
+        ].join("\n"),
+      });
+      const answers = await probeAnswers(root, await coldSnapshot(root), {
+        uses: [{ file: "src/lib.rs", line: 3, token: "save" }],
+        declarations: [{ file: "src/lib.rs", line: 2, token: "save" }],
+        rename: true,
+      });
+      expect(answers).toEqual({
+        gotos: ["not_found"],
+        references: [{ coverage: "partial", sites: ["src/lib.rs:2:28"] }],
+        renames: [{ safe: false, sites: ["src/lib.rs:2:28"] }],
+        calls: [],
+      });
+    } finally {
+      await rm(root, { recursive: true, force: true });
+    }
+  });
+
+  it("resolves calls through both two-hop field chains, excluding the namesake", async () => {
+    const root = path.resolve("tests/edge-corpus/rust/two-hop-fields");
+    const uses = ["src/lib.rs:6:45", "src/lib.rs:8:45"];
+    const target = "src/repo.rs:2:20";
+    const decoy = "src/decoy.rs:2:20";
+    const sites = [...uses, target];
+    expect(
+      await probeAnswers(root, await coldSnapshot(root), {
+        uses: [6, 8].map((line) => ({ file: "src/lib.rs", line, token: "save" })),
+        declarations: ["src/repo.rs", "src/decoy.rs"].map((file) => ({ file, line: 2, token: "save" })),
+        rename: true,
+      }),
+    ).toEqual({
+      gotos: [target, target],
+      references: [
+        { coverage: "complete", sites },
+        { coverage: "complete", sites: [decoy] },
+      ],
+      renames: [
+        { safe: true, sites },
+        { safe: true, sites: [decoy] },
+      ],
+      calls: [`src/lib.rs:other -> src/repo.rs:save @${uses[1]}`, `src/lib.rs:own -> src/repo.rs:save @${uses[0]}`],
+    });
+  });
+
+  it("renames an explicitly spelled struct field at every label and access", async () => {
+    const root = path.resolve("tests/edge-corpus/rust/explicit-field-labels");
+    const target = "src/repo.rs:2:9";
+    const sites = ["src/lib.rs:4:20", "src/lib.rs:5:16", "src/lib.rs:6:7", target];
+    expect(
+      await probeAnswers(root, await coldSnapshot(root), {
+        uses: [4, 5, 6].map((line) => ({ file: "src/lib.rs", line, token: "count" })),
+        declarations: [{ file: "src/repo.rs", line: 2, token: "count" }],
+        rename: true,
+      }),
+    ).toEqual({
+      gotos: [target, target, target],
+      references: [{ coverage: "complete", sites }],
+      renames: [{ safe: true, sites }],
+      calls: [],
+    });
+  });
+
+  it("keeps the outer and inner import aliases bound to distinct receiver methods", async () => {
+    const root = path.resolve("tests/edge-corpus/rust/nested-import-alias");
+    const a = "src/a.rs:2:20";
+    const b = "src/b.rs:2:20";
+    const outer = "src/lib.rs:4:32";
+    const inner = "src/lib.rs:8:11";
+    const snapshot = await coldSnapshot(root);
+    expect(
+      await probeAnswers(root, snapshot, {
+        uses: [4, 8].map((line) => ({ file: "src/lib.rs", line, token: "save" })),
+        declarations: ["src/a.rs", "src/b.rs"].map((file) => ({ file, line: 2, token: "save" })),
+        rename: true,
+      }),
+    ).toEqual({
+      gotos: [a, b],
+      references: [
+        { coverage: "complete", sites: [a, outer] },
+        { coverage: "complete", sites: [b, inner] },
+      ],
+      renames: [
+        { safe: true, sites: [a, outer] },
+        { safe: true, sites: [b, inner] },
+      ],
+      calls: [`src/lib.rs:inner -> src/b.rs:save @${inner}`, `src/lib.rs:outer -> src/a.rs:save @${outer}`],
+    });
+    // @known-gap wrong_rust_nested_alias_uses: the outer annotation's edge points to the inner alias's type.
+    expect(detailedEdges(root, snapshot.symbolGraph, "uses")).toEqual([
+      "src/lib.rs:inner -> src/b.rs:Repo @",
+      "src/lib.rs:outer -> src/b.rs:Repo @",
+    ]);
+  });
+});
+
+describe("Rust module bases follow the index generation", () => {
+  it.each(["memory", "disk", "reopened disk"] as const)(
+    "invalidates an absent or removed crate root in a %s index and its reused detailed graph",
+    async (mode) => {
+      const root = await mkdtemp(path.join(os.tmpdir(), "cg-rust-module-base-"));
+      const cacheDir = path.join(root, "cache");
+      const cache = mode === "memory" ? "memory" : "disk";
+      try {
+        const files = {
+          "src/lib.rs": "pub struct Repo;\nimpl Repo { pub fn save(&self) -> i32 { 1 } }\n",
+          "src/first.rs": "fn first(r: &crate::Repo) -> i32 { r.save() }\n",
+          "src/second.rs": "fn second(r: &crate::Repo) -> i32 { r.save() }\n",
+        };
+        await writeFixture(root, {
+          ...files,
+          "Cargo.toml": '[package]\nname = "root_swap"\nversion = "0.1.0"\n[lib]\npath = "src/alternate.rs"\n',
+        });
+        const settings = {
+          discovery: { ignoreGlobs: ["src/alternate.rs"] },
+          threads: 1,
+          logLevel: "silent" as const,
+          cacheDir,
+        };
+        // The alternate root is outside the indexed file list. Its presence changes ownership without changing
+        // the caller modules, the indexed Rust family, or any manifest content.
+        const alternate = path.join(root, "src/alternate.rs");
+        const calls = await Promise.all(
+          ["src/first.rs", "src/second.rs"].map((file) => requestAt(root, { file, line: 1, token: "save" })),
+        );
+        let previous: DetailedGraphState | undefined;
+        for (const phase of ["missing", "added", "removed", "restored"] as const) {
+          if (phase === "added" || phase === "restored") await writeFile(alternate, "mod first;\nmod second;\n");
+          if (phase === "removed") await unlink(alternate);
+          const report: BuildReport = { timings: {} };
+          if (mode === "reopened disk") {
+            closeDiskCacheDatabase(root, { cacheDir });
+            clearMemoryCache();
+          }
+          const build = mode === "disk" ? buildProjectIndexIncremental : buildProjectIndex;
+          const warm = await build(root, { ...settings, cache, report });
+          const cold = await buildProjectIndex(root, { ...settings, cache: "off" });
+          if (previous) expect(report.files?.cached, phase).toBeGreaterThanOrEqual(Object.keys(files).length);
+          enableDependencyRecording(warm);
+          enableDependencyRecording(cold);
+          const result = await buildDetailedGraphWithReuse(warm, previous, {
+            fullIndex: cold,
+            shadow: true,
+            logLevel: "silent",
+          });
+          if (previous) expect(result.shadow, phase).toMatchObject({ mode: "incremental", match: true });
+          previous = result.state;
+          expect(detailedGraphRecords(result.graph), phase).toEqual(
+            detailedGraphRecords(await buildSymbolGraphDetailed(cold)),
+          );
+          const status = phase === "missing" || phase === "removed" ? "ok" : "not_found";
+          for (const call of calls) {
+            const expected = await goToDefinition(cold, call);
+            expect(expected.status, phase).toBe(status);
+            expect(await goToDefinition(warm, call), phase).toEqual(expected);
+          }
+          const edges = result.graph.edges.filter((edge) => edge.label === "calls");
+          expect(
+            edges.map((edge) => result.graph.nodes.get(edge.to)?.name),
+            phase,
+          ).toEqual(status === "ok" ? ["save", "save"] : []);
+        }
+      } finally {
+        closeDiskCacheDatabase(root, { cacheDir });
+        clearMemoryCache();
+        await rm(root, { recursive: true, force: true });
+      }
+    },
+  );
 });
 
 describe("Rust workspace-inherited dependency", () => {

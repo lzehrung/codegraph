@@ -38,7 +38,14 @@ import {
 import { typescriptReceiverSyntax } from "./typescript-receiver.js";
 import { pythonAttributeFamilyUnproven, pythonQualifiedOwner } from "./python-owner.js";
 import { kotlinExtensionMember, kotlinOwnerSyntax } from "./kotlin-owner.js";
-import { rustUnprovenModuleFile, rustUnprovenReference, selectRustReceiverMember } from "./rust-owner.js";
+import {
+  resolveRustAccess,
+  rustUnplacedSpelling,
+  rustUnprovenModuleFile,
+  rustUnprovenReference,
+} from "./rust-owner.js";
+import { rustReceiverSyntax } from "./rust-receiver.js";
+import { rustStructFieldOwner } from "../scope-binding-policies/rust-pattern-syntax.js";
 import { rustFieldReadSelector } from "../scope-binding-policies/rust-binding.js";
 import { graphRulesFor } from "./graph-rules.js";
 import { zigConstMemberBody } from "../../languages/definitions/zig.js";
@@ -46,6 +53,7 @@ import { goControlBinding } from "../../languages/definitions/go.js";
 import { javaUnprovenReferenceCandidate } from "../../util/java-designators.js";
 import { fileIdentityKey } from "../../util/paths.js";
 import { getCompilationUnitPeers } from "../compilation-units.js";
+import { SymbolKind } from "../types.js";
 import type { MemberLookupPolicy } from "./types.js";
 
 export type {
@@ -212,11 +220,26 @@ export const MEMBER_LOOKUP_POLICIES: Readonly<Record<string, MemberLookupPolicy>
   },
   ruby: { ...rubyMemberLookupPolicy, graph: graphRulesFor("ruby") },
   rust: {
-    receiverResolution: { access: { moduleNamedImports: true } },
-    ownerResolution: { receiverMembers: selectRustReceiverMember },
+    receiverResolution: {
+      access: { moduleNamedImports: true },
+      syntax: rustReceiverSyntax,
+      resolveAccess: resolveRustAccess,
+    },
+    receiverDeclaredTypeSurvivesAssignment: true,
+    ownerResolution: { hierarchyOmissionUnproven: true },
+    dottedCallsUseMemberLookup: "receivers",
+    // The graph's member lookup reads a receiver's lexical binding as go-to-definition does.
+    lexicalBinding: (lookup) => (lookup.scopeBindingIsImport() ? null : lookup.binding()),
+    callEdge(index, member, callee, source, deps) {
+      return member.kind === SymbolKind.Function && deps.memberAcceptsCallAt(index, member, callee, source, "rust")
+        ? "calls"
+        : null;
+    },
     unprovenReference: rustUnprovenReference,
     findUnprovenReferenceFile: rustUnprovenModuleFile,
-    unprovenReferenceCandidate: (node) => !rustFieldReadSelector(node),
+    unprovenReferenceCandidate: (node, declaration) =>
+      !rustFieldReadSelector(node) || !!rustStructFieldOwner(declaration),
+    unprovenDeclarationCounterpart: rustUnplacedSpelling,
     graph: graphRulesFor("rust"),
   },
   swift: { ...swiftMemberLookupPolicy, graph: graphRulesFor("swift") },

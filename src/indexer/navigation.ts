@@ -337,7 +337,7 @@ async function resolveDeclaredReturnOwner(
   }
   if (evidence.declared) {
     const localRules = memberLookupPolicyFor(parsed.sup.id).receiverResolution?.syntax?.declaredReturn;
-    const declared = localRules?.nominalType(evidence.declared.type);
+    const declared = localRules?.nominalType?.(evidence.declared.type);
     if (!declared || !!declared.pointer !== owner.pointer) return null;
     const resolved = await lookupReturnName(index, file, parsed, declared.name);
     if (resolved.status !== "ok") return null;
@@ -431,10 +431,17 @@ async function readWrittenReturnAnnotation(
 ): Promise<WrittenReturnOwner | null> {
   const fileKey = fileIdentityKey(definition.file);
   const { source, sup, tree } = ownerParsed;
-  const rules = memberLookupPolicyFor(sup.id).receiverResolution?.syntax?.declaredReturn;
-  if (!rules) return null;
+  const syntax = memberLookupPolicyFor(sup.id).receiverResolution?.syntax;
+  if (!syntax?.declaredReturn) return null;
+  const rules = syntax.declaredReturn;
   const written = rules.type(declarationName, binding);
-  const type = written && rules.nominalType(written);
+  if (!written) return null;
+  if (syntax.writtenTypeOwner) {
+    const module = index.byFile.get(fileKey);
+    const owner = module && (await syntax.writtenTypeOwner(index, module, ownerParsed, written));
+    return owner ? { definition: owner, pointer: false } : null;
+  }
+  const type = rules.nominalType?.(written);
   if (!type) return null;
   const { name, qualifier, pointer } = type;
   if (bindsTypeParameter((qualifier ?? name).text, qualifier ?? name, source, sup)) return null;
