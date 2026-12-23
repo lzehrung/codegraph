@@ -45,7 +45,7 @@ export const CSHARP_SPECIFIER_POLICY: SpecifierTargetPolicy = {
       metadata.parsedFiles,
     );
     if (qualifierDeclared) return { files: [], externalName: metadata.rawSpecifier ?? specifier };
-    return deps.resolvePathFallbackTargets(file, specifier, policy, metadata);
+    return deps.resolvePathFallbackTargets(file, specifier, "csharp", policy, metadata);
   },
 };
 
@@ -65,6 +65,6 @@ export const RUBY_SPECIFIER_POLICY: SpecifierTargetPolicy = {
       );
       return { files: typeof relative === "string" ? [relative] : [], externalName: specifier };
     }
-    return deps.resolvePathFallbackTargets(file, specifier, policy, metadata);
+    return deps.resolvePathFallbackTargets(file, specifier, "ruby", policy, metadata);
   },
 };

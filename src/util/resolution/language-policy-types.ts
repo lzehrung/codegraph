@@ -83,6 +83,7 @@ export type ImportSpecifierOptions = {
   resolutionHints?: string[];
   phpImportType?: "class" | "function" | "const";
   resolutionKind?: ModuleSpecifierResolutionKind;
+  resolutionExtensions?: readonly string[];
   allowScssPartialResolution?: boolean;
   exportCondition?: ModuleSpecifierExportCondition;
   pathAttribute?: string;
@@ -141,6 +142,7 @@ export type SpecifierTargetDeps = Readonly<{
   resolvePathFallbackTargets: (
     file: string,
     specifier: string,
+    languageId: string,
     policy: SpecifierTargetPolicy,
     metadata: SpecifierTargetMetadata,
   ) => Promise<SpecifierTargets>;

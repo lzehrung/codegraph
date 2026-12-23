@@ -7,7 +7,8 @@ import type { LogLevel } from "../logging.js";
 import { isNativeRequiredUnavailableError } from "../native/tree-sitter-native.js";
 import type { Pos, Range } from "../types.js";
 import { fileIdentityKey, isFilePathWithinRoot, normalizePath } from "../util/paths.js";
-import { resolveSpecifier, type MatchPathFn } from "../util/resolution.js";
+import { resolveImportSpecifier, type MatchPathFn } from "../util/resolution.js";
+import { sourceResolutionExtensions } from "../util/resolution-candidates.js";
 import type { ModuleSpecifier } from "../util/specifiers.js";
 import { resolveWorkspacePackage, type WorkspaceConfig } from "../util/workspace.js";
 import type { PendingModuleCacheWrite } from "./build-cache.js";
@@ -166,14 +167,20 @@ export async function resolveCrossModuleSymbolExports(
   for (const entry of reexports) {
     if (entry.fromModule.startsWith(".")) {
       entry.moduleSpecifier ??= entry.fromModule;
-      const resolved = await resolveSpecifier(file, entry.fromModule, projectRoot, matchPath, workspaceConfig, {
+      const resolved = await resolveImportSpecifier(projectRoot, file, entry.fromModule, support.id, {
+        ...(matchPath ? { matchPath } : {}),
+        ...(workspaceConfig ? { workspaceConfig } : {}),
         resolveNodeModules: !!graphOptions.resolveNodeModules,
         ...(graphOptions.resolutionHints ? { resolutionHints: graphOptions.resolutionHints } : {}),
       });
       if (typeof resolved === "string" && isFilePathWithinRoot(projectRoot, resolved)) entry.fromModule = resolved;
       continue;
     }
-    const pkgResolved = await resolveWorkspacePackage(entry.fromModule, workspaceConfig);
+    const pkgResolved = await resolveWorkspacePackage(
+      entry.fromModule,
+      workspaceConfig,
+      sourceResolutionExtensions(support.id, entry.fromModule),
+    );
     if (pkgResolved) {
       entry.moduleSpecifier ??= entry.fromModule;
       if (isFilePathWithinRoot(projectRoot, pkgResolved)) entry.fromModule = pkgResolved;

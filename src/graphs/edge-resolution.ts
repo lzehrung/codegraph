@@ -4,7 +4,6 @@ import { getGraphOnlyResolutionExtensions, type MatchPathFn } from "../util/reso
 import { type ModuleSpecifier } from "../util/specifiers.js";
 import { type WorkspaceConfig } from "../util/workspace.js";
 import { isGraphOnlyLanguage } from "../document-links.js";
-import { STYLESHEET_RESOLUTION_EXTENSIONS } from "../util/resolution-candidates.js";
 import { resolveSpecifierTargets } from "../util/resolution/specifier-targets.js";
 import type { BuildReport } from "../indexer/types.js";
 import type { ParsedFileContext } from "../indexer/parse-context.js";
@@ -62,13 +61,9 @@ export async function resolveModuleSpecifierEdges(
   context: ModuleSpecifierResolutionContext,
   policy: SpecifierTargetPolicy = specifierTargetPolicyFor(context.support.id),
 ): Promise<ResolvedSpecifierEdge[] | null> {
-  const graphOnlyLanguage = isGraphOnlyLanguage(context.support.id);
-  let resolutionExtensions: readonly string[] | undefined;
-  if (entry.resolutionKind === "stylesheet") {
-    resolutionExtensions = STYLESHEET_RESOLUTION_EXTENSIONS;
-  } else if (graphOnlyLanguage) {
-    resolutionExtensions = getGraphOnlyResolutionExtensions(context.support.id, entry.resolutionKind ?? "document");
-  }
+  const resolutionExtensions = isGraphOnlyLanguage(context.support.id)
+    ? getGraphOnlyResolutionExtensions(context.support.id, entry.resolutionKind ?? "document", entry.spec)
+    : undefined;
 
   const targets = await resolveSpecifierTargets(
     context.file,

@@ -1,13 +1,16 @@
 import fsp from "node:fs/promises";
 import path from "node:path";
 import { supportForFileWithoutHeaderSample, type LanguageExtensionMap } from "../../languages.js";
-import { isJsTsLanguage } from "../../languages/js-family.js";
-import { detectSFCFramework } from "../../languages/sfc.js";
+import { isGraphOnlyLanguage } from "../../document-links/language-ids.js";
 import type { Edge } from "../../types.js";
 import { mapLimit } from "../../util/concurrency.js";
 import { fileIdentityKey, isCanonicalRelativePath, isFilePathWithinRoot, normalizePath } from "../../util/paths.js";
 import { lruMapGet, lruMapSet } from "../../util/lru-map.js";
-import { iterateResolutionCandidates, STYLESHEET_RESOLUTION_EXTENSIONS } from "../../util/resolution-candidates.js";
+import {
+  iterateResolutionCandidates,
+  sourceResolutionExtensions,
+  STYLESHEET_RESOLUTION_EXTENSIONS,
+} from "../../util/resolution-candidates.js";
 import { probeKind, probeRealpath } from "../../util/fs-probe-cache.js";
 import type { BuildOptions, ModuleIndex } from "../types.js";
 import { cacheRoot } from "./location.js";
@@ -145,16 +148,20 @@ type JsonCandidateInputs = {
   edges: readonly Edge[];
 };
 
+function jsonImporterLanguage(file: string, languageExtensions: LanguageExtensionMap | undefined): string | undefined {
+  const id = supportForFileWithoutHeaderSample(file, languageExtensions)?.id;
+  return id && sourceResolutionExtensions(id, "")?.includes(".json") ? id : undefined;
+}
+
 export function canImportJson(file: string, languageExtensions: LanguageExtensionMap | undefined): boolean {
-  const support = supportForFileWithoutHeaderSample(file, languageExtensions);
-  return !!detectSFCFramework(file) || (!!support && isJsTsLanguage(support.id));
+  return jsonImporterLanguage(file, languageExtensions) !== undefined;
 }
 
 /** Whether the relative resolver can try a JSON file for this spelling. */
 export function relativeSpecifierCanImportJson(file: string, specifier: string): boolean {
   if (!specifier.startsWith(".")) return false;
   const base = path.resolve(path.dirname(file), specifier);
-  for (const candidate of iterateResolutionCandidates(base)) {
+  for (const candidate of iterateResolutionCandidates(base, sourceResolutionExtensions("ts", specifier))) {
     if (candidate.toLowerCase().endsWith(".json")) return true;
   }
   return false;
@@ -172,7 +179,9 @@ function candidatesForFile(
   languageExtensions: LanguageExtensionMap | undefined,
   indexedFiles: ReadonlyMap<string, ModuleIndex>,
 ): Map<string, boolean | undefined> {
-  if (!canImportJson(input.file, languageExtensions)) return new Map();
+  const languageId = jsonImporterLanguage(input.file, languageExtensions);
+  if (!languageId) return new Map();
+  const graphOnly = isGraphOnlyLanguage(languageId);
   const candidates = new Map<string, boolean | undefined>();
   const addSpecifier = (specifier: string, resolved: string | undefined, ambiguous = false): void => {
     if (!specifier.startsWith(".")) return;
@@ -186,7 +195,7 @@ function candidatesForFile(
         trackSourceCandidates = isFilePathWithinRoot(projectRoot, resolved);
       }
     }
-    for (const candidate of iterateResolutionCandidates(base)) {
+    for (const candidate of iterateResolutionCandidates(base, sourceResolutionExtensions(languageId, specifier))) {
       const candidateKey = fileIdentityKey(path.resolve(candidate));
       const isResolved = resolvedKey === candidateKey;
       if (candidate.toLowerCase().endsWith(".json") || trackSourceCandidates) {
@@ -228,7 +237,8 @@ function candidatesForFile(
         continue;
       }
     }
-    addSpecifier(edge.raw, target);
+    // Graph-only edges do not distinguish script imports from document links in persisted data.
+    addSpecifier(edge.raw, target, graphOnly);
   }
   return candidates;
 }
