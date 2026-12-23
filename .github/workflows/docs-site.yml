@@ -5,8 +5,11 @@ on:
   push:
     branches:
       - main
+    # The site does not publish plans or JSON files, so a change to only those does not deploy.
     paths:
       - docs/**
+      - "!docs/plans/**"
+      - "!docs/**/*.json"
       - README.md
       - CONTRIBUTING.md
       - PUBLISHING.md

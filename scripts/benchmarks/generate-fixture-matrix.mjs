@@ -214,10 +214,8 @@ function buildSnapshot(reportPath) {
   );
 
   return {
-    schemaVersion: 2,
-    generatedAt: new Date().toISOString(),
+    schemaVersion: 3,
     source: "tests/languages/*.test.ts via vitest",
-    nodeVersion: process.version,
     // Attributed to a table row: these totals are the sum of the per-language rows.
     numTotalTests: attributed.tests,
     numFailedTests: attributed.failed,
@@ -265,8 +263,6 @@ function buildMatrixMarkdown(snapshot) {
     "",
     "Regenerate with `npm run bench:fixtures`. Verify it is current with `npm run bench:fixtures:check`.",
     "",
-    `Generated: ${snapshot.generatedAt} (Node ${snapshot.nodeVersion})`,
-    "",
     ...summaryLines,
     "",
     markdownTable(rows, [
@@ -279,15 +275,6 @@ function buildMatrixMarkdown(snapshot) {
     "This is fixture pass/fail, not a claimed-capability matrix. For claimed capability support per language, see [Language coverage parity matrix](../language-parity.md). For the fixture behind each named scenario, see [Scenario catalog](../scenario-catalog.md).",
     "",
   ].join("\n");
-}
-
-function normalizeForComparison(snapshot) {
-  const { generatedAt: _generatedAt, nodeVersion: _nodeVersion, ...rest } = snapshot;
-  return rest;
-}
-
-function stripTimestamp(markdown) {
-  return markdown.replace(/^Generated: .*$/m, "Generated: <generated>");
 }
 
 function main() {
@@ -308,9 +295,8 @@ function main() {
     }
     const committedSnapshot = JSON.parse(fs.readFileSync(snapshotAbsolutePath, "utf8"));
     const committedMatrix = fs.readFileSync(matrixAbsolutePath, "utf8");
-    const snapshotMatches =
-      JSON.stringify(normalizeForComparison(committedSnapshot)) === JSON.stringify(normalizeForComparison(snapshot));
-    const matrixMatches = stripTimestamp(committedMatrix) === stripTimestamp(matrixMarkdown);
+    const snapshotMatches = JSON.stringify(committedSnapshot) === JSON.stringify(snapshot);
+    const matrixMatches = committedMatrix === matrixMarkdown;
     if (!snapshotMatches || !matrixMatches) {
       const stalePaths = [];
       if (!snapshotMatches) stalePaths.push(options.snapshotPath);
