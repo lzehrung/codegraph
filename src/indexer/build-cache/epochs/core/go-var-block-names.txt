@@ -1,0 +1,1 @@
+Go names declared in a parenthesized package var block are package symbols, and the block binds them in its scope.

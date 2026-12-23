@@ -1,9 +1,9 @@
 {
   "schemaVersion": 2,
-  "generatedAt": "2026-12-23T04:14:46.920Z",
+  "generatedAt": "2026-12-23T07:08:47.345Z",
   "source": "tests/languages/*.test.ts via vitest",
   "nodeVersion": "v24.22.2",
-  "numTotalTests": 1778,
+  "numTotalTests": 1782,
   "numFailedTests": 0,
   "languages": [
     {
@@ -77,8 +77,8 @@
       "files": [
         "tests/languages/go.test.ts"
       ],
-      "tests": 48,
-      "passed": 48,
+      "tests": 52,
+      "passed": 52,
       "failed": 0,
       "skipped": 0,
       "status": "passing"

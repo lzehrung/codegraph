@@ -38,6 +38,9 @@ file struct-field-indirect-consumer-refs/app/main.go language=go identifiers=9 d
 file struct-field-indirect-consumer-refs/go.mod language=unsupported identifiers=0 declarations=0 syntax=unsupported UnsupportedParserInputError "Unsupported file extension: struct-field-indirect-consumer-refs/go.mod"
 file struct-field-indirect-consumer-refs/holder/holder.go language=go identifiers=5 declarations=2 syntax=available
 file struct-field-indirect-consumer-refs/store/repo.go language=go identifiers=7 declarations=4 syntax=available
+file var-blocks/go.mod language=unsupported identifiers=0 declarations=0 syntax=unsupported UnsupportedParserInputError "Unsupported file extension: var-blocks/go.mod"
+file var-blocks/state.go language=go identifiers=11 declarations=6 syntax=available
+file var-blocks/use.go language=go identifiers=14 declarations=4 syntax=available
 goto cross-file-receivers/main.go:10:11 "store" -> not_found "No matching local or imported definition"
 goto cross-file-receivers/main.go:10:17 "Repo" -> ok cross-file-receivers/store/repo.go:3:6-3:10 type "Repo" via={"exportedName":"Repo"} prov={"backend":"native","confidence":"medium","resolution":"member-access"}
 goto cross-file-receivers/main.go:10:23 "int" -> not_found "No matching local or imported definition"
@@ -448,11 +451,37 @@ goto struct-field-indirect-consumer-refs/store/repo.go:4:8 "int" -> not_found "N
 goto struct-field-indirect-consumer-refs/store/repo.go:7:20 "Count" -> ok struct-field-indirect-consumer-refs/store/repo.go:7:20-7:25 variable "Count" prov={"backend":"native","confidence":"high","resolution":"exact"}
 goto struct-field-indirect-consumer-refs/store/repo.go:7:26 "int" -> not_found "No matching local or imported definition"
 goto struct-field-indirect-consumer-refs/store/repo.go:7:6 "Decoy" -> ok struct-field-indirect-consumer-refs/store/repo.go:7:6-7:11 type "Decoy" prov={"backend":"native","confidence":"high","resolution":"exact"}
+goto var-blocks/state.go:10:3 "mode" -> ok var-blocks/state.go:10:3-10:7 variable "mode" prov={"backend":"native","confidence":"high","resolution":"exact"}
+goto var-blocks/state.go:12:9 "mode" -> ok var-blocks/state.go:10:3-10:7 variable "mode" prov={"backend":"native","confidence":"high","resolution":"exact"}
+goto var-blocks/state.go:15:13 "string" -> not_found "No matching local or imported definition"
+goto var-blocks/state.go:15:29 "mode" -> ok var-blocks/state.go:4:2-4:6 variable "mode" prov={"backend":"native","confidence":"high","resolution":"exact"}
+goto var-blocks/state.go:15:6 "Same" -> ok var-blocks/state.go:15:6-15:10 function "Same" prov={"backend":"native","confidence":"high","resolution":"exact"}
+goto var-blocks/state.go:1:9 "varblocks" -> not_found "No matching local or imported definition"
+goto var-blocks/state.go:4:2 "mode" -> ok var-blocks/state.go:4:2-4:6 variable "mode" prov={"backend":"native","confidence":"high","resolution":"exact"}
+goto var-blocks/state.go:5:2 "low" -> ok var-blocks/state.go:5:2-5:5 variable "low" prov={"backend":"native","confidence":"high","resolution":"exact"}
+goto var-blocks/state.go:5:7 "limit" -> ok var-blocks/state.go:5:7-5:12 variable "limit" prov={"backend":"native","confidence":"high","resolution":"exact"}
+goto var-blocks/state.go:8:14 "string" -> not_found "No matching local or imported definition"
+goto var-blocks/state.go:8:6 "Local" -> ok var-blocks/state.go:8:6-8:11 function "Local" prov={"backend":"native","confidence":"high","resolution":"exact"}
+goto var-blocks/use.go:1:9 "varblocks" -> not_found "No matching local or imported definition"
+goto var-blocks/use.go:3:14 "string" -> not_found "No matching local or imported definition"
+goto var-blocks/use.go:3:22 "int" -> not_found "No matching local or imported definition"
+goto var-blocks/use.go:3:6 "Read" -> ok var-blocks/use.go:3:6-3:10 function "Read" prov={"backend":"native","confidence":"high","resolution":"exact"}
+goto var-blocks/use.go:4:11 "low" -> ok var-blocks/state.go:5:2-5:5 variable "low" via={"exportedName":"low"} prov={"backend":"native","confidence":"high","resolution":"exact"}
+goto var-blocks/use.go:4:17 "limit" -> ok var-blocks/state.go:5:7-5:12 variable "limit" via={"exportedName":"limit"} prov={"backend":"native","confidence":"high","resolution":"exact"}
+goto var-blocks/use.go:4:2 "other" -> ok var-blocks/use.go:4:2-4:7 variable "other" prov={"backend":"native","confidence":"high","resolution":"exact"}
+goto var-blocks/use.go:5:15 "other" -> ok var-blocks/use.go:4:2-4:7 variable "other" prov={"backend":"native","confidence":"high","resolution":"exact"}
+goto var-blocks/use.go:5:9 "mode" -> ok var-blocks/state.go:4:2-4:6 variable "mode" via={"exportedName":"mode"} prov={"backend":"native","confidence":"high","resolution":"exact"}
+goto var-blocks/use.go:8:12 "mode" -> ok var-blocks/use.go:8:12-8:16 variable "mode" prov={"backend":"native","confidence":"high","resolution":"exact"}
+goto var-blocks/use.go:8:17 "string" -> not_found "No matching local or imported definition"
+goto var-blocks/use.go:8:25 "string" -> not_found "No matching local or imported definition"
+goto var-blocks/use.go:8:6 "Param" -> ok var-blocks/use.go:8:6-8:11 function "Param" prov={"backend":"native","confidence":"high","resolution":"exact"}
+goto var-blocks/use.go:9:9 "mode" -> ok var-blocks/use.go:8:12-8:16 variable "mode" prov={"backend":"native","confidence":"high","resolution":"exact"}
 project tests/edge-corpus/go/cross-file-receivers files=4 goto=87 declarations=30 referenceTargets=30
 project tests/edge-corpus/go/function-types files=1 goto=32 declarations=13 referenceTargets=13
 project tests/edge-corpus/go/receiver-guards files=16 goto=85 declarations=31 referenceTargets=31
 project tests/edge-corpus/go/resolution files=12 goto=185 declarations=51 referenceTargets=51
 project tests/edge-corpus/go/struct-field-indirect-consumer-refs files=4 goto=21 declarations=8 referenceTargets=8
+project tests/edge-corpus/go/var-blocks files=3 goto=25 declarations=10 referenceTargets=10
 ref cross-file-receivers/main.go:10:6-10:7 function "a" -> cross-file-receivers/main.go:10:6-10:7 order=0
 ref cross-file-receivers/main.go:10:8-10:9 variable "p" -> cross-file-receivers/main.go:10:36-10:37 order=1
 ref cross-file-receivers/main.go:10:8-10:9 variable "p" -> cross-file-receivers/main.go:10:8-10:9 order=0
@@ -707,6 +736,23 @@ ref struct-field-indirect-consumer-refs/store/repo.go:3:6-3:10 type "Repo" -> st
 ref struct-field-indirect-consumer-refs/store/repo.go:4:2-4:7 variable "Count" -> struct-field-indirect-consumer-refs/store/repo.go:4:2-4:7 order=0
 ref struct-field-indirect-consumer-refs/store/repo.go:7:20-7:25 variable "Count" -> struct-field-indirect-consumer-refs/store/repo.go:7:20-7:25 order=0
 ref struct-field-indirect-consumer-refs/store/repo.go:7:6-7:11 type "Decoy" -> struct-field-indirect-consumer-refs/store/repo.go:7:6-7:11 order=0
+ref var-blocks/state.go:10:3-10:7 variable "mode" -> var-blocks/state.go:10:3-10:7 order=0
+ref var-blocks/state.go:10:3-10:7 variable "mode" -> var-blocks/state.go:12:9-12:13 order=1
+ref var-blocks/state.go:15:6-15:10 function "Same" -> var-blocks/state.go:15:6-15:10 order=0
+ref var-blocks/state.go:4:2-4:6 variable "mode" -> var-blocks/state.go:15:29-15:33 order=1
+ref var-blocks/state.go:4:2-4:6 variable "mode" -> var-blocks/state.go:4:2-4:6 order=0
+ref var-blocks/state.go:4:2-4:6 variable "mode" -> var-blocks/use.go:5:9-5:13 order=2 prov={"backend":"native","confidence":"high","resolution":"exact"}
+ref var-blocks/state.go:5:2-5:5 variable "low" -> var-blocks/state.go:5:2-5:5 order=0
+ref var-blocks/state.go:5:2-5:5 variable "low" -> var-blocks/use.go:4:11-4:14 order=1 prov={"backend":"native","confidence":"high","resolution":"exact"}
+ref var-blocks/state.go:5:7-5:12 variable "limit" -> var-blocks/state.go:5:7-5:12 order=0
+ref var-blocks/state.go:5:7-5:12 variable "limit" -> var-blocks/use.go:4:17-4:22 order=1 prov={"backend":"native","confidence":"high","resolution":"exact"}
+ref var-blocks/state.go:8:6-8:11 function "Local" -> var-blocks/state.go:8:6-8:11 order=0
+ref var-blocks/use.go:3:6-3:10 function "Read" -> var-blocks/use.go:3:6-3:10 order=0
+ref var-blocks/use.go:4:2-4:7 variable "other" -> var-blocks/use.go:4:2-4:7 order=0
+ref var-blocks/use.go:4:2-4:7 variable "other" -> var-blocks/use.go:5:15-5:20 order=1
+ref var-blocks/use.go:8:12-8:16 variable "mode" -> var-blocks/use.go:8:12-8:16 order=0
+ref var-blocks/use.go:8:12-8:16 variable "mode" -> var-blocks/use.go:9:9-9:13 order=1
+ref var-blocks/use.go:8:6-8:11 function "Param" -> var-blocks/use.go:8:6-8:11 order=0
 refs cross-file-receivers/main.go:10:6-10:7 function "a" -> ok cross-file-receivers/main.go:10:6-10:7 function "a" coverage=complete scope=indexed_candidates reasons=[] affected=[] count=1 prov={"backend":"native","confidence":"high","resolution":"exact"}
 refs cross-file-receivers/main.go:10:8-10:9 variable "p" -> ok cross-file-receivers/main.go:10:8-10:9 variable "p" coverage=complete scope=indexed_candidates reasons=[] affected=[] count=2 prov={"backend":"native","confidence":"high","resolution":"exact"}
 refs cross-file-receivers/main.go:11:16-11:17 function "b" -> ok cross-file-receivers/main.go:11:16-11:17 function "b" coverage=complete scope=indexed_candidates reasons=[] affected=[] count=1 prov={"backend":"native","confidence":"high","resolution":"exact"}
@@ -840,3 +886,13 @@ refs struct-field-indirect-consumer-refs/store/repo.go:3:6-3:10 type "Repo" -> o
 refs struct-field-indirect-consumer-refs/store/repo.go:4:2-4:7 variable "Count" -> ok struct-field-indirect-consumer-refs/store/repo.go:4:2-4:7 variable "Count" coverage=partial scope=indexed_candidates reasons=["strategy_unavailable"] affected=["struct-field-indirect-consumer-refs/app/main.go"] count=1 prov={"backend":"native","confidence":"high","resolution":"exact"}
 refs struct-field-indirect-consumer-refs/store/repo.go:7:20-7:25 variable "Count" -> ok struct-field-indirect-consumer-refs/store/repo.go:7:20-7:25 variable "Count" coverage=complete scope=indexed_candidates reasons=[] affected=[] count=1 prov={"backend":"native","confidence":"high","resolution":"exact"}
 refs struct-field-indirect-consumer-refs/store/repo.go:7:6-7:11 type "Decoy" -> ok struct-field-indirect-consumer-refs/store/repo.go:7:6-7:11 type "Decoy" coverage=complete scope=indexed_candidates reasons=[] affected=[] count=1 prov={"backend":"native","confidence":"high","resolution":"exact"}
+refs var-blocks/state.go:10:3-10:7 variable "mode" -> ok var-blocks/state.go:10:3-10:7 variable "mode" coverage=complete scope=indexed_candidates reasons=[] affected=[] count=2 prov={"backend":"native","confidence":"high","resolution":"exact"}
+refs var-blocks/state.go:15:6-15:10 function "Same" -> ok var-blocks/state.go:15:6-15:10 function "Same" coverage=complete scope=indexed_candidates reasons=[] affected=[] count=1 prov={"backend":"native","confidence":"high","resolution":"exact"}
+refs var-blocks/state.go:4:2-4:6 variable "mode" -> ok var-blocks/state.go:4:2-4:6 variable "mode" coverage=complete scope=indexed_candidates reasons=[] affected=[] count=3 prov={"backend":"native","confidence":"high","resolution":"exact"}
+refs var-blocks/state.go:5:2-5:5 variable "low" -> ok var-blocks/state.go:5:2-5:5 variable "low" coverage=complete scope=indexed_candidates reasons=[] affected=[] count=2 prov={"backend":"native","confidence":"high","resolution":"exact"}
+refs var-blocks/state.go:5:7-5:12 variable "limit" -> ok var-blocks/state.go:5:7-5:12 variable "limit" coverage=complete scope=indexed_candidates reasons=[] affected=[] count=2 prov={"backend":"native","confidence":"high","resolution":"exact"}
+refs var-blocks/state.go:8:6-8:11 function "Local" -> ok var-blocks/state.go:8:6-8:11 function "Local" coverage=complete scope=indexed_candidates reasons=[] affected=[] count=1 prov={"backend":"native","confidence":"high","resolution":"exact"}
+refs var-blocks/use.go:3:6-3:10 function "Read" -> ok var-blocks/use.go:3:6-3:10 function "Read" coverage=complete scope=indexed_candidates reasons=[] affected=[] count=1 prov={"backend":"native","confidence":"high","resolution":"exact"}
+refs var-blocks/use.go:4:2-4:7 variable "other" -> ok var-blocks/use.go:4:2-4:7 variable "other" coverage=complete scope=indexed_candidates reasons=[] affected=[] count=2 prov={"backend":"native","confidence":"high","resolution":"exact"}
+refs var-blocks/use.go:8:12-8:16 variable "mode" -> ok var-blocks/use.go:8:12-8:16 variable "mode" coverage=complete scope=indexed_candidates reasons=[] affected=[] count=2 prov={"backend":"native","confidence":"high","resolution":"exact"}
+refs var-blocks/use.go:8:6-8:11 function "Param" -> ok var-blocks/use.go:8:6-8:11 function "Param" coverage=complete scope=indexed_candidates reasons=[] affected=[] count=1 prov={"backend":"native","confidence":"high","resolution":"exact"}

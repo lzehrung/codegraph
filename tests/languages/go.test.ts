@@ -5,6 +5,7 @@ import { describe, expect, it } from "vitest";
 import { buildProjectIndex, buildSymbolGraphDetailed, findReferences, goToDefinition } from "../../src/index.js";
 import { closeDiskCacheDatabase } from "../../src/indexer/build-cache.js";
 import { fileIdentityKey, normalizePath } from "../../src/util/paths.js";
+import { mkTmpDir } from "../helpers/filesystem.js";
 import { columnOf, writeFixtureFiles } from "./callable-consumer-fixtures.js";
 import { runLanguageTests } from "./runner.js";
 import type { LanguageTestDefinition } from "./types.js";
@@ -1051,4 +1052,33 @@ describe("Go promoted method beside a file over the syntax projection limit", ()
       }),
     );
   });
+});
+
+it.each(WARM_BUILDS)("answers like a cold build as a name enters and leaves a var block ($name)", async (warm) => {
+  const block = 'package m\n\nvar (\n\tmode = "a"\n)\n';
+  const single = 'package m\n\nvar mode = "a"\n';
+  const root = await mkTmpDir("cg-go-var-block-");
+  await writeFiles(root, {
+    "go.mod": "module m\n\ngo 1.22\n",
+    "use.go": "package m\n\nfunc Use() string { return mode }\n",
+  });
+  const use = { file: "use.go", line: 3, token: "mode" };
+  for (const [source, line, column] of [
+    [block, 4, 2],
+    [single, 3, 5],
+    [block, 4, 2],
+  ] as const) {
+    await writeFiles(root, { "state.go": source });
+    const { index } = await warmMatchingCold(warm, root);
+    const sites = {
+      uses: [use],
+      declarations: [{ file: "state.go", line, token: "mode" }],
+      rename: true,
+      newName: "renamed",
+      detail: true,
+    };
+    const answers = await probeAnswers(root, await snapshotOf(root, index), sites);
+    expect(answers).toEqual(await probeAnswers(root, await coldSnapshot(root), sites));
+    expect(answers.gotos[0]).toBe(`state.go:${line}:${column}`);
+  }
 });
