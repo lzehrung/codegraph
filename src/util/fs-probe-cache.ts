@@ -326,6 +326,33 @@ export class FsProbeCache {
     return found.kind;
   }
 
+  /** The kind proved by a parent directory listing, or undefined if an exact probe is needed. */
+  async listedKind(target: string, load: boolean): Promise<ProbeKind | null | undefined> {
+    const file = cacheablePath(target);
+    if (file === undefined) return undefined;
+    const name = nameOf(file);
+    if (!name || name === "." || name === ".." || isWindowsHazardousName(name)) return undefined;
+    const directory = directoryOf(file);
+    const state = load ? this.directoryState(directory) : this.directories.get(directory);
+    if (!state) return undefined;
+    let listing = state.loaded ?? (await state.listing);
+    if (listing === undefined && load) {
+      listing = (await this.isBelowAbsentEntry(directory))
+        ? MISSING_DIRECTORY
+        : await this.listDirectory(directory, state);
+    }
+    if (listing === MISSING_DIRECTORY) return null;
+    if (listing === undefined || listing === UNLISTABLE_DIRECTORY) return undefined;
+    let found = listing.lookup(name);
+    if (found === PENDING) {
+      await listing.settleCaseMode();
+      found = listing.lookup(name);
+    }
+    if (found === MISSING) return null;
+    if (found === UNKNOWN || found === PENDING || found.kind === "unresolved") return undefined;
+    return found.kind;
+  }
+
   /** What `fs.realpath(target)` returns, or `null` when it throws. */
   async realpath(target: string): Promise<string | null> {
     const file = cacheablePath(target);

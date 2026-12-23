@@ -1740,6 +1740,8 @@ function isModuleIndex(value: unknown): value is ModuleIndex {
     (moduleIndex.csharpNamespaceFacts === undefined || isCsharpNamespaceFacts(moduleIndex.csharpNamespaceFacts)) &&
     (moduleIndex.jvmFacts === undefined || isJvmFileFacts(moduleIndex.jvmFacts)) &&
     (moduleIndex.goBuildTag === undefined || typeof moduleIndex.goBuildTag === "string") &&
+    (moduleIndex.moduleResolutionSignature === undefined ||
+      typeof moduleIndex.moduleResolutionSignature === "string") &&
     isOptionalInheritedMethodFacts(moduleIndex.inheritedMethodOwners) &&
     (moduleIndex.phpDeclarationNames === undefined ||
       (Array.isArray(moduleIndex.phpDeclarationNames) &&

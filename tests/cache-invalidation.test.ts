@@ -53,6 +53,7 @@ import {
   LANGUAGE_BEHAVIOR_EPOCH,
   languageDefinitionFingerprintCoverage,
 } from "../src/indexer/build-cache/options.js";
+import * as cacheOptions from "../src/indexer/build-cache/options.js";
 import { callableIdentityPolicyFor } from "../src/indexer/callable-identity-policies/index.js";
 import { fileIdentityKey } from "../src/util/paths.js";
 import { BloomFilter } from "../src/util/bloom-filter.js";
@@ -920,6 +921,57 @@ describe("Cache invalidation and strict hashing", () => {
     expect(rebuilt.graph.edges).toEqual(cold.graph.edges);
     const refreshed = await readManifest(root);
     expect(refreshed.buildOptions?.coreAlgorithmEpoch).toBe(CORE_ALGORITHM_EPOCH);
+  });
+
+  it("drops a pre-signature Rust disk row when its last mod declaration is removed", async () => {
+    const root = await mkTmpDir("dg-cache-rust-mod-epoch-");
+    const options = { cache: "disk", threads: 1, logLevel: "silent" } as const;
+    const parent = path.join(root, "src/lib.rs");
+    const child = "src/hidden/checks.rs";
+    const probe = { uses: [{ file: child, line: 2, token: "ping" }], declarations: [], rename: true };
+    const body = "pub fn ping() -> i32 { 1 }\n";
+    await fsp.mkdir(path.join(root, "src/hidden"), { recursive: true });
+    await fsp.writeFile(path.join(root, "Cargo.toml"), '[package]\nname = "old_mod_row"\nversion = "0.1.0"\n');
+    await fsp.writeFile(parent, `${body}#[path = "hidden/checks.rs"]\nmod checks;\n`);
+    await fsp.writeFile(path.join(root, child), "use super::ping;\npub fn run() -> i32 { ping() }\n");
+    const oldFingerprint = getImplementationFingerprintForEpoch(LANGUAGE_BEHAVIOR_EPOCH - 1);
+    // Write all the row keys under the pre-signature implementation, then omit the field from the parent payload.
+    const fingerprint = vi.spyOn(cacheOptions, "getImplementationFingerprint").mockReturnValue(oldFingerprint);
+    try {
+      const initial = await buildProjectIndexIncremental(root, options);
+      expect((await consumersLikeCold(root, initial, probe)).gotos).toEqual(["src/lib.rs:1:8"]);
+    } finally {
+      fingerprint.mockRestore();
+    }
+    buildCache.closeDiskCacheDatabase(root, options);
+    const db = new DatabaseSync(diskCacheDbPathFor(root));
+    try {
+      const row = db.prepare("SELECT payload FROM module_cache WHERE file = ?").get(cacheFile(root, parent)) as {
+        payload: Uint8Array;
+      };
+      const oldModule = JSON.parse(brotliDecompressSync(row.payload).toString("utf8")) as Partial<ModuleIndex>;
+      delete oldModule.moduleResolutionSignature;
+      db.prepare("UPDATE module_cache SET payload = ? WHERE file = ?").run(
+        brotliCompressSync(JSON.stringify(oldModule)),
+        cacheFile(root, parent),
+      );
+    } finally {
+      db.close();
+    }
+    const stored = await readManifest(root);
+    stored.buildOptions = {
+      ...stored.buildOptions,
+      implementationFingerprint: oldFingerprint,
+      coreAlgorithmEpoch: CORE_ALGORITHM_EPOCH - 1,
+    };
+    await fsp.writeFile(manifestPathFor(root), JSON.stringify(stored));
+    await fsp.writeFile(parent, body);
+    const report: BuildReport = { timings: {} };
+    const warm = await buildProjectIndexIncremental(root, { ...options, report });
+    expect(report.manifest?.optionsMismatch).toContain("coreAlgorithm");
+    const answers = await consumersLikeCold(root, warm, probe);
+    expect(answers.gotos).toEqual(["not_found"]);
+    expect(answers.calls).toEqual([]);
   });
 
   it.each(["older epoch", "missing candidates", "invalid candidates"] as const)(

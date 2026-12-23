@@ -948,7 +948,7 @@
       "kind": "per-index-cache",
       "site": "const rustModuleBases = new WeakMap<ProjectIndex, RustModuleBases>();",
       "key": "memo",
-      "reason": "Each crate or super base, Cargo directory, and package tree links its memo dependencies on a hit, including stat signatures of absent paths."
+      "reason": "Each crate or super base, Cargo directory, and package tree links its memo dependencies on a hit, including both conventional parent filenames and missing paths."
     },
     {
       "file": "src/indexer/member-lookup-policies/rust-receiver.ts",
@@ -1730,16 +1730,9 @@
     {
       "file": "src/util/resolution/cargo-targets.ts",
       "kind": "file-system",
-      "site": "const st = await fsp.stat(entryPath);",
-      "key": "fs",
-      "reason": "For a module-base lookup, the package tree records the paths probed during target discovery, including missing roots and directories."
-    },
-    {
-      "file": "src/util/resolution/cargo-targets.ts",
-      "kind": "file-system",
-      "site": "const stat = await fsp.stat(resolved);",
-      "key": "fs",
-      "reason": "For a module-base lookup, the package tree records each target file candidate, including absent candidates."
+      "site": "return await fsp.stat(target);",
+      "key": "none",
+      "reason": "Module-base resolution supplies the package tree's signature-recording stat instead."
     },
     {
       "file": "src/util/resolution/cargo-targets.ts",

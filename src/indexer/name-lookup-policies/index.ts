@@ -31,6 +31,7 @@ import {
 import {
   rustDoubtfulPatternRead,
   rustFieldReadSelector,
+  rustQualifiedAliasBlocker,
   rustUnprovenInitializerScope,
 } from "../scope-binding-policies/rust-binding.js";
 import { rustPatternOwnerOfBinding } from "../scope-binding-policies/rust-pattern-syntax.js";
@@ -169,6 +170,21 @@ const rustLookupPolicy: NameLookupPolicy = {
   // A name preceded by `.` or `::` there is a member or path receiver the raw tokens cannot
   // prove, so bare-name resolution would answer with an unrelated same-named free function.
   beforeLexical(use) {
+    const variant = use.node.parent;
+    if (variant?.type === "enum_variant" && variant.childForFieldName("name")?.startIndex === use.node.startIndex) {
+      // The variant's name is a declaration in its enum, not a use of a same-named import.
+      const declaration = use.mod.locals.find(
+        ({ range }) => range.start.index === use.node.startIndex && range.end.index === use.node.endIndex,
+      );
+      return declaration
+        ? okGoToResult(use.index, declaration, { resolution: "exact", confidence: "high" })
+        : { status: "not_found", reason: "Rust enum variant declaration is not indexed" };
+    }
+    const qualifierBlocked = rustQualifiedAliasBlocker(use.node, (qualifier) =>
+      findClosestScopeBinding(use.scopeIndex, qualifier.text, qualifier, use.parsed.sup),
+    );
+    if (qualifierBlocked === "unplaced") return null;
+    if (qualifierBlocked === "external") return { status: "not_found", reason: EXTERNAL_PACKAGE_SELECTOR_REASON };
     if (rustFieldReadSelector(use.node)) return { status: "not_found", reason: "Rust field owner is not proven" };
     if (use.node.type === "shorthand_field_identifier" && !rustPatternOwnerOfBinding(use.node)) {
       return { status: "not_found", reason: "Rust shorthand pattern binding is not indexed" };

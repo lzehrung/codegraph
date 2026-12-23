@@ -66,6 +66,7 @@ export const RUST_SPECIFIER_POLICY: SpecifierTargetPolicy = {
           resolveNodeModules: !!metadata.resolveNodeModules,
           ...(metadata.resolutionHints ? { resolutionHints: metadata.resolutionHints } : {}),
           ...(metadata.exportCondition ? { exportCondition: metadata.exportCondition } : {}),
+          ...(metadata.statementStartIndex !== undefined ? { statementStartIndex: metadata.statementStartIndex } : {}),
         },
         policy,
         metadata.rawSpecifier,

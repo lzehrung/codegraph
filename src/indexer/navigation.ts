@@ -93,6 +93,7 @@ import {
   describeReferenceStrategies,
   collectSameFileParameterLabels,
   collectVerifiedNamedNodeReferences,
+  findUnprovenNamedOccurrenceFile,
   isMemberAccessPropertyRange,
   type VerifiedNamedNodeReference,
   getCachedScope,
@@ -1523,6 +1524,8 @@ async function findReferencesInternal(
     (scansNamedArgumentReferences ||
       !!additionalReceiverSites ||
       shouldScanVerifiedReferences(definition, parsedContext, receiverMemberDefinition, referenceRules));
+  const occurrenceProof = referenceRules.verifyMissingOccurrences?.(referenceDefinitionName);
+  const requiresReceiverOccurrenceProof = occurrenceProof === "rename" && collectionMode === "rename";
   const scansNamespaceReferences =
     !!accessRules?.namespaceScopes &&
     !definition.isMember &&
@@ -1620,6 +1623,7 @@ async function findReferencesInternal(
     const verifyMemberCalls = memberSyntaxNamesFreeFunction(parsedContext.sup.id);
     const qualifiedConstantPaths = !!accessRules?.constantPaths;
     const implicitReceiverCalls = !!receiverRules?.lambdaReceiverThis;
+    const verifyLexicalOccurrence = referenceRules.verifyLexicalOccurrence;
     let qualifiedTypeFiles: LoadingParsedFileProvider | undefined;
     for (const occurrence of localBinding.occurrences) {
       if (hasReachedCollectionLimit()) break;
@@ -1683,6 +1687,14 @@ async function findReferencesInternal(
       if (qualifiedConstant || (verifyMemberCalls && isMemberAccessPropertyRange(parsedContext, occurrence))) {
         memberCallOccurrencesNeedVerification = true;
         continue;
+      }
+      if (verifyLexicalOccurrence && occurrence.start.index !== undefined) {
+        const start = occurrence.start.index;
+        const node = parsedContext.tree.rootNode.descendantForIndex(start, start);
+        if (verifyLexicalOccurrence(node)) {
+          const result = await resolveCandidateDefinition({ file: definitionFile, ...occurrence.start }, parsedContext);
+          if (result.status !== "ok" || !matchesReferenceDefinition(result.definition)) continue;
+        }
       }
       pushRef({ file: definitionFile, range: occurrence });
     }
@@ -2425,16 +2437,15 @@ async function findReferencesInternal(
               continue;
             }
           }
-          const candidateLanguage = supportForFileWithoutHeaderSample(fileId, index.languageExtensions)?.id;
+          const candidateLanguage = fileSupport?.id;
           if (
             !matchesDef &&
             imp.kind === "named" &&
             hit?.kind === "namespace" &&
             candidateLanguage &&
-            isJsTsLanguage(candidateLanguage)
+            (referenceRulesFor(candidateLanguage).namespaceReexportMembers || isJsTsLanguage(candidateLanguage))
           ) {
-            // `import { nested }` binds the namespace object. Member lookup starts in that
-            // module; `import * as ns` still starts at the barrel and descends. Goto proves the site.
+            // A named import can bind the forwarded namespace. Start in that file and prove each use through goto.
             await scanNamespaceMemberPaths(imp, [{ file: hit.file, name: imp.local, depth: 1 }]);
             continue;
           }
@@ -2719,6 +2730,7 @@ async function findReferencesInternal(
         undefined,
         receiverMemberDefinition,
         propertyOwner ?? undefined,
+        requiresReceiverOccurrenceProof,
       );
       for (const { range, provenance, via } of ranges) {
         if (hasReachedCollectionLimit()) break;
@@ -2976,11 +2988,21 @@ async function findReferencesInternal(
   // Only probe for an extra gap when it would change completeness.
   const findUnprovenFile = memberPolicy.findUnprovenReferenceFile;
   const findReceiverGap = receiverCandidates?.findUnprovenFile;
-  if (referenceCoverage.state === "complete" && (findReceiverGap || findUnprovenFile)) {
+  const verifiesMissingOccurrences = occurrenceProof === "all";
+  if (referenceCoverage.state === "complete" && (findReceiverGap || findUnprovenFile || verifiesMissingOccurrences)) {
+    const hasReference = (candidate: FileId, range: Range) => seenRefs.has(referenceSiteKey(candidate, range));
     let file = findReceiverGap ? await findReceiverGap() : undefined;
     if (!file && findUnprovenFile) {
-      file = await findUnprovenFile(index, referenceDef, referenceDefinitionName, parsedContext, (candidate, range) =>
-        seenRefs.has(referenceSiteKey(candidate, range)),
+      file = await findUnprovenFile(index, referenceDef, referenceDefinitionName, parsedContext, hasReference);
+    }
+    if (!file && verifiesMissingOccurrences && !definition.functionScoped && !definition.typeParameter) {
+      file = await findUnprovenNamedOccurrenceFile(
+        index,
+        referenceDef,
+        scannedFiles,
+        parsedContext.sup,
+        hasReference,
+        resolveCandidateDefinition,
       );
     }
     if (file) {

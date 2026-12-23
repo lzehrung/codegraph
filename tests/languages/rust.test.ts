@@ -10,6 +10,12 @@ import {
   withMemberSelectorFixture,
 } from "../helpers/member-selector-fixture.js";
 import {
+  RUST_PARENT_PATHS,
+  RUST_SUPER_IMPORTER,
+  rustSuperAnswers,
+  rustSuperSources,
+} from "../helpers/rust-super-import-fixture.js";
+import {
   eachIndexMode,
   expectGoto,
   expectReferences,
@@ -47,7 +53,7 @@ import {
   type ProjectIndex,
 } from "../../src/index.js";
 import { collectLocalsAndExportsFromSource, parseFile } from "../../src/indexer.js";
-import { fileIdentityKey } from "../../src/util/paths.js";
+import { fileIdentityKey, normalizePath } from "../../src/util/paths.js";
 import { exportedNameOf } from "../helpers/narrow.js";
 import { runLanguageTests } from "./runner.js";
 import type { LanguageTestDefinition } from "./types.js";
@@ -3371,6 +3377,103 @@ describe("Rust function-local items and re-export aliases", () => {
     });
   });
 
+  it("binds an inline super import to its containing file instead of the flat file's parent", async () => {
+    const parent = RUST_PARENT_PATHS[1];
+    const sources = {
+      ...rustSuperSources("named", parent),
+      [RUST_SUPER_IMPORTER]: [
+        "pub fn ping() -> i32 { 4 }",
+        "pub mod local {",
+        "    use super::ping as invoke;",
+        "    pub fn run() -> i32 { invoke() }",
+        "}",
+        "",
+      ].join("\n"),
+    };
+    await withBatch3Fixture("cg-rust-inline-super-", sources, async ({ root }) => {
+      const index = await buildProjectIndex(root, { threads: 1, logLevel: "silent" });
+      const answers = await probeAnswers(root, await snapshotOf(root, index), {
+        uses: [{ file: RUST_SUPER_IMPORTER, line: 4, token: "invoke" }],
+        declarations: [
+          { file: RUST_SUPER_IMPORTER, line: 1, token: "ping" },
+          { file: parent, line: 2, token: "ping" },
+        ],
+        rename: true,
+        detail: true,
+      });
+      expect(answers.gotos).toEqual([`${RUST_SUPER_IMPORTER}:1:8`]);
+      expect(answers.calls).toEqual([
+        `${RUST_SUPER_IMPORTER}:run -> ${RUST_SUPER_IMPORTER}:ping @${RUST_SUPER_IMPORTER}:4:27`,
+      ]);
+      expect(answers.references).toEqual([
+        {
+          coverage: "complete",
+          sites: [
+            `${RUST_SUPER_IMPORTER}:1:8`,
+            `${RUST_SUPER_IMPORTER}:3:16`,
+            `${RUST_SUPER_IMPORTER}:3:24`,
+            `${RUST_SUPER_IMPORTER}:4:27`,
+          ],
+        },
+        { coverage: "complete", sites: [`${parent}:2:8`] },
+      ]);
+      expect(answers.renames[0]).toMatchObject({
+        safe: true,
+        sites: [`${RUST_SUPER_IMPORTER}:1:8`, `${RUST_SUPER_IMPORTER}:3:16`],
+      });
+      const importEdge = index.graph.edges.find(
+        (edge) => path.basename(edge.from) === "checks.rs" && edge.raw === "super::ping",
+      );
+      expect(importEdge?.to).toEqual({ type: "file", path: normalizePath(path.join(root, RUST_SUPER_IMPORTER)) });
+    });
+  });
+
+  it.each(["super::super", "crate::missing", "self::missing"])(
+    "leaves a same-name rename unsafe when %s cannot be placed",
+    async (qualifier) => {
+      const file = "src/child.rs";
+      const sources = {
+        ...rustSuperSources("named"),
+        [RUST_SUPER_IMPORTER]: "",
+        "src/lib.rs": "mod child;\npub fn ping() {}\npub fn unrelated() {}\n",
+        [file]: `use ${qualifier}::ping as invoke;\npub fn run() { invoke(); }\n`,
+      };
+      await withBatch3Fixture("cg-rust-unbound-relative-", sources, async ({ root }) => {
+        const index = await buildProjectIndex(root, { threads: 1, logLevel: "silent" });
+        const answers = await probeAnswers(root, await snapshotOf(root, index), {
+          uses: [{ file, line: 2, token: "invoke" }],
+          declarations: [
+            { file: "src/lib.rs", line: 2, token: "ping" },
+            { file: "src/lib.rs", line: 3, token: "unrelated" },
+          ],
+          rename: true,
+          detail: true,
+        });
+        expect(answers.gotos).toEqual(["not_found"]);
+        expect(answers.calls).toEqual([]);
+        expect(answers.references).toEqual([
+          { coverage: "partial", sites: ["src/lib.rs:2:8"] },
+          { coverage: "complete", sites: ["src/lib.rs:3:8"] },
+        ]);
+        expect(answers.renames).toMatchObject([{ safe: false }, { safe: true }]);
+        const refs = await findReferences(index, { file: path.join(root, "src/lib.rs"), line: 2, column: 8 });
+        expect(refs).toMatchObject({
+          referenceCoverage: {
+            reasons: ["unresolved_import"],
+            affectedFiles: [normalizePath(path.join(root, file))],
+          },
+        });
+      });
+    },
+  );
+
+  it.each(RUST_PARENT_PATHS)("expands a Rust super glob against %s, not its decoys", async (parent) => {
+    await withBatch3Fixture("cg-rust-super-language-", rustSuperSources("glob", parent), async ({ root }) => {
+      const index = await buildProjectIndex(root, { threads: 1, logLevel: "silent" });
+      await rustSuperAnswers(root, index, "glob", [parent]);
+    });
+  });
+
   it("preserves namespace roots and aliased import sources beside member selector exclusions", async () => {
     await withBatch3Fixture(
       "cg-rust-selector-namespaces-language-",
@@ -3424,7 +3527,7 @@ describe("Rust function-local items and re-export aliases", () => {
     }
   });
 
-  it("keeps the original member as the source of an aliased pub-use re-export", async () => {
+  it("resolves public nested group members and their module alias without publishing private uses", async () => {
     const root = await mkdtemp(path.join(os.tmpdir(), "cg-rust-reexport-alias-"));
     const src = path.join(root, "src");
     await mkdir(src, { recursive: true });
@@ -3433,13 +3536,20 @@ describe("Rust function-local items and re-export aliases", () => {
     const consumerFile = path.join(src, "consumer.rs");
     await writeFile(path.join(root, "Cargo.toml"), '[package]\nname = "reexport-alias"\nversion = "0.1.0"\n', "utf8");
     await writeFile(path.join(src, "lib.rs"), "pub mod api;\npub mod barrel;\npub mod consumer;\n", "utf8");
-    await writeFile(apiFile, "pub struct Bar;\npub struct Qux;\npub struct Direct;\n", "utf8");
+    await writeFile(apiFile, "pub struct Bar;\npub struct Qux;\npub struct Direct;\npub fn ping() {}\n", "utf8");
     await writeFile(
       barrelFile,
-      "pub use crate::api::{Bar as Baz, Qux};\npub use crate::api::Direct as Renamed;\n",
+      [
+        "pub use crate::{api::{self as exported_api, Bar as Baz, Qux}};",
+        "pub use crate::api::Direct as Renamed;",
+        "use crate::{api::{Bar as Private}};",
+      ].join("\n"),
+    );
+    await writeFile(
+      consumerFile,
+      "use crate::{barrel::{Baz, exported_api}};\nfn read(_: Baz) { exported_api::ping(); }\nenum Decoy { Baz(i32) }\n",
       "utf8",
     );
-    await writeFile(consumerFile, "use crate::barrel::Baz;\n", "utf8");
     try {
       const index = await buildProjectIndex(root, { cache: "off" });
       const reexports = (index.byFile.get(fileIdentityKey(barrelFile))?.exports ?? []).filter(
@@ -3452,9 +3562,39 @@ describe("Rust function-local items and re-export aliases", () => {
           expect.objectContaining({ exportedAs: "Renamed", sourceSpecifier: "Direct" }),
         ]),
       );
-      const consumerImports = index.byFile.get(fileIdentityKey(consumerFile))?.imports ?? [];
-      expect(consumerImports).toEqual([expect.objectContaining({ imported: "Baz", from: "crate::barrel" })]);
-      expect(fileIdentityKey(String(consumerImports[0]?.resolved))).toBe(fileIdentityKey(barrelFile));
+      expect(resolveExport(index, barrelFile, "exported_api", { allowLocalFallback: false })).toEqual({
+        kind: "namespace",
+        file: normalizePath(apiFile),
+      });
+      expect(resolveExport(index, barrelFile, "Private", { allowLocalFallback: false })).toBeNull();
+      const answers = await probeAnswers(root, await snapshotOf(root, index), {
+        uses: [
+          { file: "src/consumer.rs", line: 2, token: "Baz" },
+          { file: "src/consumer.rs", line: 2, token: "ping" },
+          { file: "src/consumer.rs", line: 3, token: "Baz" },
+        ],
+        declarations: [
+          { file: "src/api.rs", line: 1, token: "Bar" },
+          { file: "src/api.rs", line: 4, token: "ping" },
+          { file: "src/consumer.rs", line: 3, token: "Baz" },
+        ],
+        rename: true,
+      });
+      expect(answers.gotos).toEqual(["src/api.rs:1:12", "src/api.rs:4:8", "src/consumer.rs:3:14"]);
+      expect(answers.references[0]).toMatchObject({
+        coverage: "complete",
+        sites: expect.arrayContaining(["src/consumer.rs:2:12"]),
+      });
+      expect(answers.renames[0]).toMatchObject({
+        safe: true,
+        sites: ["src/api.rs:1:12", "src/barrel.rs:1:45", "src/barrel.rs:3:19"],
+      });
+      expect(answers.references[1]).toEqual({
+        coverage: "complete",
+        sites: ["src/api.rs:4:8", "src/consumer.rs:2:33"],
+      });
+      expect(answers.renames[1]).toMatchObject({ safe: true, sites: ["src/api.rs:4:8", "src/consumer.rs:2:33"] });
+      expect(answers.references[2]).toEqual({ coverage: "complete", sites: ["src/consumer.rs:3:14"] });
     } finally {
       await rm(root, { recursive: true, force: true });
     }

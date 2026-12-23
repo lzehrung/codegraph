@@ -50,7 +50,7 @@ mod specialized {
     struct Other;
     struct Wrap<T>(T);
     impl Wrap<Other> {
-        fn save(&self) -> i32 { 0 } // @def specialized_save=save
+        fn save(&self) -> i32 { 0 } // @def specialized_save=save @goto specialized_save=save @not-ref unrelated_save
     }
     impl std::ops::Deref for Wrap<Repo> {
         type Target = Repo;
@@ -91,6 +91,6 @@ mod listed {
 mod shadowed {
     use super::*;
     struct Entry;
-    impl Entry { fn save(&self) -> i32 { 0 } } // @def shadowed_save=save
+    impl Entry { fn save(&self) -> i32 { 0 } } // @def shadowed_save=save @goto shadowed_save=save @not-ref unrelated_save
     fn run(e: &Entry) -> i32 { e.save() } // @goto shadowed_save @not-ref repo_save
 }

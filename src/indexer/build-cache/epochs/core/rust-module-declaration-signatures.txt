@@ -1,0 +1,1 @@
+Invalidate module and project snapshots that do not record Rust module declaration signatures.

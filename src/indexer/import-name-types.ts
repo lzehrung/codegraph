@@ -112,6 +112,8 @@ export type ImportNameRules = Readonly<{
     complete: boolean,
   ) => SymbolDef | "ambiguous" | undefined;
   selectOverload?: (candidates: readonly SymbolDef[], argumentCount: number) => SymbolDef | null;
+  /** A named forward may read only the written source export, not locals or the public alias. */
+  reexportSource?: "exports-only";
   exportStars?: "last-wins";
   starExpansion?: StarExpansionRules;
   /** Which locals of a module a lookup by name falls back to when the module exports nothing by that name. */

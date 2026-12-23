@@ -54,7 +54,7 @@ goto packages/rust-lib/src/lib.rs:4:9 "utils" -> ok packages/rust-lib/src/lib.rs
 goto packages/rust-lib/src/lib.rs:6:8 "main" -> ok packages/rust-lib/src/lib.rs:6:8-6:12 function "main" prov={"backend":"native","confidence":"high","resolution":"exact"}
 goto packages/rust-lib/src/lib.rs:7:13 "map" -> ok packages/rust-lib/src/lib.rs:7:13-7:16 variable "map" prov={"backend":"native","confidence":"high","resolution":"exact"}
 goto packages/rust-lib/src/lib.rs:7:19 "HashMap" -> not_found "No matching local or imported definition"
-goto packages/rust-lib/src/lib.rs:7:28 "new" -> not_found "No matching local or imported definition"
+goto packages/rust-lib/src/lib.rs:7:28 "new" -> not_found "Selector belongs to an external import"
 goto packages/rust-lib/src/lib.rs:8:5 "map" -> ok packages/rust-lib/src/lib.rs:7:13-7:16 variable "map" prov={"backend":"native","confidence":"high","resolution":"exact"}
 goto packages/rust-lib/src/lib.rs:8:9 "insert" -> not_found "Rust member owner or declaration is not proven"
 goto packages/rust-lib/src/lib.rs:9:5 "helper" -> ok packages/rust-lib/src/utils.rs:1:8-1:14 function "helper" via={"exportedName":"helper","importedFrom":"packages/rust-lib/src/utils.rs"} prov={"backend":"native","confidence":"high","resolution":"import"}

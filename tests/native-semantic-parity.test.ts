@@ -13,6 +13,7 @@ import {
   expectRustSelectorNamespace,
   withMemberSelectorFixture,
 } from "./helpers/member-selector-fixture.js";
+import { RUST_PARENT_PATHS, rustSuperAnswers, rustSuperSources } from "./helpers/rust-super-import-fixture.js";
 import { BATCH3_CASES } from "./helpers/header-parameter-fixture.js";
 import {
   eachIndexMode,
@@ -1256,6 +1257,14 @@ nativeDescribe("native semantic coverage", () => {
       await expectRustGlobImportTransitions(cache);
     },
   );
+
+  it.each(RUST_PARENT_PATHS)("keeps native Rust super consumers for %s consistent after reopening", async (parent) => {
+    await withBatch3Fixture("cg-rust-super-native-", rustSuperSources("named", parent), async (fixture) => {
+      await eachIndexMode(fixture, async (index) => {
+        await rustSuperAnswers(fixture.root, index, "named", [parent]);
+      });
+    });
+  });
 
   it("keeps Rust namespace collisions consistent through native consumers and disk reloads", async () => {
     await withMemberSelectorFixture(RUST_NAMESPACE_COLLISION_FIXTURE, async (index, file, session, root) => {

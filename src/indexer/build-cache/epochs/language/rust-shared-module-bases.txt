@@ -1,0 +1,1 @@
+Resolve repeated Rust super qualifiers in written types through the shared recorded module base.

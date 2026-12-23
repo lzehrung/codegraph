@@ -1,0 +1,1 @@
+Retain unplaced inline Rust public parent forwards for reference coverage without resolving them as file exports.

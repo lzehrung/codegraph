@@ -11,6 +11,7 @@ export type PreparedFileContextWithWorkerBloomFilter = PreparedFileContext & {
   projectFacts?: ProjectFileFacts;
   /** A whole-tree fallback needed before facts can be primed; the module builder reuses its outcome. */
   projectFactsParse?: PreparedFileParseAttempt;
+  moduleResolutionSignature?: string | undefined;
   /** PHP locals/exports extracted before imports resolve; the module builder finishes this same module. */
   phpModule?: ModuleIndex;
   /** Names computed during early project preparation, shared with the resolver reader. */

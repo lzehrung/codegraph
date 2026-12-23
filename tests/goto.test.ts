@@ -9,6 +9,7 @@ import {
   expectRustSelectorNamespace,
   withMemberSelectorFixture,
 } from "./helpers/member-selector-fixture.js";
+import { expectRustSuperGoto, RUST_PARENT_PATHS, rustSuperSources } from "./helpers/rust-super-import-fixture.js";
 import {
   expectKeywordArgumentGoto,
   KEYWORD_ARGUMENT_FIXTURES,
@@ -316,6 +317,12 @@ describe("Go to Definition", () => {
   it.each(BATCH6_CASES)("keeps $language $name current through cache transitions", async ({ sources, check }) => {
     await withBatch3Fixture("cg-batch6-cache-transitions-", sources, (fixture) =>
       expectBatch6CacheTransitions(fixture, check),
+    );
+  });
+
+  it.each(RUST_PARENT_PATHS)("jumps through Rust super imports to %s, not to decoys", async (parent) => {
+    await withBatch3Fixture("cg-rust-super-goto-", rustSuperSources("glob", parent), (fixture) =>
+      eachIndexMode(fixture, (index) => expectRustSuperGoto(fixture, index, parent)),
     );
   });
 

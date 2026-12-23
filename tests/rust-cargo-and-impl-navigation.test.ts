@@ -346,11 +346,11 @@ describe("Rust Cargo manifests are resolution inputs for the warm cache", () => 
   );
 
   it.each([
-    { target: "src/lib.rs", entryPoint: "", restores: true, standalone: false },
-    { target: "src/lib.rs", entryPoint: "", restores: true, standalone: true },
-    { target: "src/main.rs", entryPoint: "fn main() {}\n", restores: false, standalone: false },
+    { target: "src/lib.rs", entryPoint: "", restoresCrate: true, standalone: false },
+    { target: "src/lib.rs", entryPoint: "", restoresCrate: true, standalone: true },
+    { target: "src/main.rs", entryPoint: "fn main() {}\n", restoresCrate: false, standalone: false },
   ])("checks in-crate imports after restoring $target (standalone=$standalone)", async (fixture) => {
-    const { target, entryPoint, restores, standalone } = fixture;
+    const { target, entryPoint, restoresCrate, standalone } = fixture;
     // A relative root must stay on the same volume as the working directory on Windows.
     const parent = standalone ? path.resolve(".vitest") : os.tmpdir();
     if (standalone) await mkdir(parent, { recursive: true });
@@ -401,18 +401,18 @@ describe("Rust Cargo manifests are resolution inputs for the warm cache", () => 
         },
         { coverage: "complete", sites: [`${decoy}:1:8`] },
       ]);
-      if (restores) {
+      if (restoresCrate) {
         expect(await probeAnswers(root, await snapshotOf(root, warm), probe)).toEqual(expected);
         expect(bindings(warm, root)).toEqual(bindings(cold.index, root));
         expect(edges(warm, root)).toEqual(edges(cold.index, root));
       } else {
-        // A restored binary root is not a library-root addition, so the importers can stay external.
+        // Restoring a binary root refreshes its children's `super` imports but not their `crate` imports.
         expect((await probeAnswers(root, await snapshotOf(root, warm), probe)).gotos).toEqual([
-          "not_found",
+          declaration,
           "not_found",
         ]);
         expect(bindings(warm, root)).toMatchObject({
-          "src/child.rs": ["named greet <- super -> external:super"],
+          "src/child.rs": ["named greet <- super -> src/main.rs"],
           "src/peer.rs": ["named greet <- crate -> external:crate"],
         });
       }
@@ -1103,9 +1103,97 @@ describe("Rust written receiver review cases", () => {
       "src/lib.rs:outer -> src/b.rs:Repo @",
     ]);
   });
+
+  it("keeps qualified external names out of same-named graph uses", async () => {
+    const root = path.resolve("tests/edge-corpus/rust/super-import-layouts");
+    const snapshot = await coldSnapshot(root);
+    const uses = detailedEdges(root, snapshot.symbolGraph, "uses").filter((edge) => edge.includes("src/sibling.rs:"));
+    expect(uses).toEqual(["src/sibling.rs:make -> src/lib.rs:Error @"]);
+  });
+
+  it("leaves a variant glob and an unindexed trait implementation unsafe to rename", async () => {
+    const root = await mkdtemp(path.join(os.tmpdir(), "cg-rust-unplaced-rename-"));
+    try {
+      const file = "src/lib.rs";
+      await writeFixture(root, {
+        "Cargo.toml": '[package]\nname = "rename_proof"\nversion = "0.1.0"\nedition = "2021"\n',
+        [file]: [
+          "pub enum Step { Continue, Stop }",
+          "pub fn next() -> Step { use Step::*; Continue }",
+          "pub struct Bag;",
+          "impl FromIterator<i32> for Bag {",
+          "  fn from_iter<T: IntoIterator<Item = i32>>(_: T) -> Self { Bag }",
+          "}",
+        ].join("\n"),
+      });
+      const snapshot = await coldSnapshot(root);
+      const answers = await probeAnswers(root, snapshot, {
+        uses: [{ file, line: 2, token: "Continue" }],
+        declarations: [
+          { file, line: 1, token: "Continue" },
+          { file, line: 5, token: "from_iter" },
+        ],
+        rename: true,
+      });
+      expect(answers.references[0]).toMatchObject({ coverage: "partial" });
+      expect(answers.renames).toMatchObject([{ safe: false }, { safe: false }]);
+    } finally {
+      await rm(root, { recursive: true, force: true });
+    }
+  });
 });
 
 describe("Rust module bases follow the index generation", () => {
+  it.each([
+    { planner: "file-list", build: buildProjectIndex, bodyOnly: 4, oneImporter: 5, twoImporters: 6 },
+    { planner: "incremental", build: buildProjectIndexIncremental, bodyOnly: 1, oneImporter: 2, twoImporters: 3 },
+  ])(
+    "rechecks only relative importers of the edited crate in the $planner planner",
+    async ({ build, bodyOnly, oneImporter, twoImporters }) => {
+      const root = await mkdtemp(path.join(os.tmpdir(), "cg-rust-recheck-crate-"));
+      const options = { cache: "disk", threads: 1, logLevel: "silent" } as const;
+      const p = "p/src/model.rs";
+      const q = "q/src/model.rs";
+      const body = "mod nested;\nfn sample() -> i32 { 1 }\n";
+      // A cfg(test) module is not a file edge. The edited files must not have importers of their own.
+      const testModule = "#[cfg(test)]\nmod model;\n";
+      try {
+        await writeFixture(root, {
+          "Cargo.toml": '[workspace]\nmembers = ["p", "q"]\nresolver = "2"\n',
+          "p/Cargo.toml": '[package]\nname = "p"\nversion = "0.1.0"\nedition = "2021"\n',
+          "q/Cargo.toml": '[package]\nname = "q"\nversion = "0.1.0"\nedition = "2021"\n',
+          "p/src/lib.rs": `${testModule}mod a;\nmod c;\npub fn ping() -> i32 { 1 }\n`,
+          [p]: body.replace("{ 1 }", "{ 0 }"),
+          "p/src/a.rs": "use super::ping;\npub fn run() -> i32 { ping() }\n",
+          "p/src/c.rs": "use crate::ping;\npub fn go() -> i32 { ping() }\n",
+          "p/src/model/nested.rs": "fn idle() {}\n",
+          "p/src/model/f.rs": "fn spare() {}\n",
+          "q/src/lib.rs": `${testModule}mod d;\npub fn ping() -> i32 { 2 }\n`,
+          [q]: body,
+          "q/src/d.rs": "use crate::ping;\npub fn run() -> i32 { ping() }\n",
+          "q/src/model/nested.rs": "fn idle() {}\n",
+          "q/src/model/e.rs": "fn spare() {}\n",
+        });
+        await build(root, options);
+        const check = async (label: string, file: string, source: string, parsed: number) => {
+          await writeFile(path.join(root, file), source);
+          const report: BuildReport = { timings: {} };
+          const warm = await build(root, { ...options, report });
+          const cold = await buildProjectIndex(root, { ...options, cache: "off" });
+          expect(bindings(warm, root), label).toEqual(bindings(cold, root));
+          expect(edges(warm, root), label).toEqual(edges(cold, root));
+          expect(report.files?.parsed, label).toBe(parsed);
+        };
+        await check("body only", p, body, bodyOnly);
+        await check("q: one relative importer", q, `${body}mod e;\n`, oneImporter);
+        await check("p: two relative importers", p, `${body}mod f;\n`, twoImporters);
+      } finally {
+        closeDiskCacheDatabase(root, options);
+        await rm(root, { recursive: true, force: true });
+      }
+    },
+  );
+
   it.each(["memory", "disk", "reopened disk"] as const)(
     "invalidates an absent or removed crate root in a %s index and its reused detailed graph",
     async (mode) => {
@@ -1170,6 +1258,95 @@ describe("Rust module bases follow the index generation", () => {
             edges.map((edge) => result.graph.nodes.get(edge.to)?.name),
             phase,
           ).toEqual(status === "ok" ? ["save", "save"] : []);
+        }
+      } finally {
+        closeDiskCacheDatabase(root, { cacheDir });
+        clearMemoryCache();
+        await rm(root, { recursive: true, force: true });
+      }
+    },
+  );
+
+  it.each(["memory", "disk", "reopened disk"] as const)(
+    "follows moved, ambiguous, and retargeted module declarations in %s",
+    async (mode) => {
+      const root = await mkdtemp(path.join(os.tmpdir(), "cg-rust-module-owner-"));
+      const cacheDir = path.join(root, "cache");
+      const settings = { cacheDir, threads: 1, logLevel: "silent" as const };
+      const cache = mode === "memory" ? "memory" : "disk";
+      const library = "src/lib.rs";
+      const binary = "src/main.rs";
+      const callers = ["src/x.rs", "src/other.rs"];
+      const repo = "pub struct Repo;\nimpl Repo { pub fn save(&self) {} }\n";
+      const caller = "pub fn run(r: &crate::Repo) { r.save(); }\n";
+      const phases = [
+        { label: "original", lib: "mod x;", main: "mod other;", targets: [library, binary] },
+        { label: "moved", lib: "mod other;", main: "mod x;", targets: [binary, library] },
+        { label: "ambiguous", lib: "mod other; mod x;", main: "mod x;", targets: [null, library] },
+        { label: "restored", lib: "mod x;", main: "mod other;", targets: [library, binary] },
+        {
+          label: "explicit paths",
+          lib: '#[path = "x.rs"] mod x;',
+          main: '#[path = "other.rs"] mod other;',
+          targets: [library, binary],
+        },
+        {
+          label: "retargeted paths",
+          lib: '#[path = "other.rs"] mod x;',
+          main: '#[path = "x.rs"] mod other;',
+          targets: [binary, library],
+        },
+        { label: "paths removed", lib: "mod x;", main: "mod other;", targets: [library, binary] },
+      ];
+      try {
+        await writeFixture(root, {
+          "Cargo.toml": '[package]\nname = "owner_swap"\nversion = "0.1.0"\nedition = "2021"\n',
+          ...Object.fromEntries(callers.map((file) => [file, caller])),
+        });
+        const calls = await Promise.all(callers.map((file) => requestAt(root, { file, line: 1, token: "save" })));
+        let previous: DetailedGraphState | undefined;
+        for (const { label, lib, main, targets } of phases) {
+          await writeFixture(root, {
+            [library]: `${repo}${lib}\n`,
+            [binary]: `${repo}${main}\nfn main() {}\n`,
+          });
+          if (mode === "reopened disk") {
+            closeDiskCacheDatabase(root, { cacheDir });
+            clearMemoryCache();
+          }
+          const build = mode === "disk" ? buildProjectIndexIncremental : buildProjectIndex;
+          const warm = await build(root, { ...settings, cache });
+          const cold = await buildProjectIndex(root, { ...settings, cache: "off" });
+          enableDependencyRecording(warm);
+          enableDependencyRecording(cold);
+          const result = await buildDetailedGraphWithReuse(warm, previous, {
+            fullIndex: cold,
+            shadow: true,
+            logLevel: "silent",
+          });
+          if (previous) expect(result.shadow, label).toMatchObject({ mode: "incremental", match: true });
+          previous = result.state;
+          expect(detailedGraphRecords(result.graph), label).toEqual(
+            detailedGraphRecords(await buildSymbolGraphDetailed(cold)),
+          );
+          const expectedCalls = calls.flatMap((call, position) => {
+            const target = targets[position];
+            const file = callers[position];
+            return target ? [`${file}:run -> ${target}:save @${file}:1:${call.column}`] : [];
+          });
+          expect(detailedEdges(root, result.graph, "calls"), label).toEqual(expectedCalls.sort());
+          for (const [position, call] of calls.entries()) {
+            const expected = await goToDefinition(cold, call);
+            const target = targets[position];
+            const destination =
+              expected.status === "ok"
+                ? [fileIdentityKey(expected.definition.file), expected.definition.localName]
+                : expected.status;
+            expect(destination, label).toEqual(
+              target ? [fileIdentityKey(path.join(root, target)), "save"] : "not_found",
+            );
+            expect(await goToDefinition(warm, call), label).toEqual(expected);
+          }
         }
       } finally {
         closeDiskCacheDatabase(root, { cacheDir });

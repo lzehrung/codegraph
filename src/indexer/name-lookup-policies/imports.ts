@@ -49,6 +49,11 @@ const RULES: Readonly<Record<string, ImportNameRules>> = {
   java: JAVA_IMPORT_NAME_RULES,
   kotlin: KOTLIN_IMPORT_NAME_RULES,
   ruby: RUBY_IMPORT_NAME_RULES,
+  rust: {
+    reexportSource: "exports-only",
+    star: { excludeMembers: true },
+    starExpansion: { excludeMembers: true },
+  },
   python: {
     exportStars: "last-wins",
     submoduleMechanism: "python",

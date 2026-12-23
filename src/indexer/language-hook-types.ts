@@ -33,6 +33,8 @@ export type ModuleIndexHooks = Readonly<{
   tsconfigPaths?: true;
   /** Facts needed to resolve declarations across files of this compilation unit. */
   projectFacts?: ProjectFactsPolicy;
+  /** Own-file module declarations, collected before cached importers are selected. */
+  moduleResolutionSignature?: (prepared: PreparedFileContextWithWorkerBloomFilter) => string | undefined;
   /**
    * The manifests that decide how a file resolves its imports. A module's cache signature records the manifests that
    * govern it, and a warm build extracts the files below a manifest again when it is edited, added, or deleted.
@@ -121,6 +123,14 @@ export type DeclarationHooks = Readonly<{
   /** Qualify an extracted export and, when distinct, add a second visible spelling. */
   qualifiedExportName?: (node: SyntaxNodeLike, source: string, name: string) => string;
   alternateExportName?: (node: SyntaxNodeLike, source: string, name: string) => string;
+  /** Emit exports for a use declaration captured as @using_export. */
+  capturedUsingExport?: (
+    node: SyntaxNodeLike,
+    source: string,
+    imports: readonly ImportBinding[],
+    exports: ExportEntry[],
+    support: LanguageSupport,
+  ) => void;
   /** Complete syntax-specific export declarations once the native export query has run. */
   completeUsingExports?: (
     tree: SyntaxTreeLike | null,

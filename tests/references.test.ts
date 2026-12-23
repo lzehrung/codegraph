@@ -7,6 +7,7 @@ import {
   expectMemberSelectorReferences,
   withMemberSelectorFixture,
 } from "./helpers/member-selector-fixture.js";
+import { expectRustSuperReferences, RUST_PARENT_PATHS, rustSuperSources } from "./helpers/rust-super-import-fixture.js";
 import { BATCH3_CASES } from "./helpers/header-parameter-fixture.js";
 import {
   eachIndexMode,
@@ -728,6 +729,12 @@ function markCandidateParserDegraded(index: indexer.ProjectIndex, file: string):
 }
 
 describe("Find References", () => {
+  it.each(RUST_PARENT_PATHS)("keeps references to Rust super imports from %s separate from decoys", async (parent) => {
+    await withBatch3Fixture("cg-rust-super-refs-", rustSuperSources("named", parent), (fixture) =>
+      eachIndexMode(fixture, (index) => expectRustSuperReferences(fixture, index, parent)),
+    );
+  });
+
   it("keeps Rust value and module reference lists complete and separate", async () => {
     await withMemberSelectorFixture(RUST_NAMESPACE_COLLISION_FIXTURE, async (index, file) => {
       await expectMemberSelectorReferences(index, RUST_NAMESPACE_COLLISION_FIXTURE, file);

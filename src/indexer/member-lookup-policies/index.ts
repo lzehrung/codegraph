@@ -41,8 +41,9 @@ import { pythonAttributeFamilyUnproven, pythonQualifiedOwner } from "./python-ow
 import { kotlinExtensionMember, kotlinOwnerSyntax } from "./kotlin-owner.js";
 import {
   resolveRustAccess,
+  rustMacroFamilyUnproven,
   rustUnplacedSpelling,
-  rustUnprovenModuleFile,
+  rustUnprovenDeclarationFile,
   rustUnprovenReference,
 } from "./rust-owner.js";
 import { rustReceiverSyntax } from "./rust-receiver.js";
@@ -238,7 +239,8 @@ export const MEMBER_LOOKUP_POLICIES: Readonly<Record<string, MemberLookupPolicy>
         : null;
     },
     unprovenReference: rustUnprovenReference,
-    findUnprovenReferenceFile: rustUnprovenModuleFile,
+    referenceFamilyUnproven: rustMacroFamilyUnproven,
+    findUnprovenReferenceFile: rustUnprovenDeclarationFile,
     unprovenReferenceCandidate: (node, declaration) =>
       !rustFieldReadSelector(node) || !!rustStructFieldOwner(declaration),
     unprovenDeclarationCounterpart: rustUnplacedSpelling,

@@ -1,0 +1,4 @@
+[package]
+name = "edge_inline_module_name_leak"
+version = "0.1.0"
+edition = "2021"

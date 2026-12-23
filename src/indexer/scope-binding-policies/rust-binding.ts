@@ -1,6 +1,7 @@
 import type { SyntaxNodeLike } from "../../languages/types.js";
 import { containsNode, isCommentNode } from "../../util/ast.js";
 import { rustTokenTreeNameFollowsSeparator } from "../../util/member-access.js";
+import { isRustRelativeSpecifier } from "../../util/resolution/rust.js";
 import type { Binding, ScopeLookup, ScopeNameReadWalk } from "../scope-types.js";
 import {
   rustLetElsePatterns,
@@ -21,6 +22,38 @@ export function rustFieldReadSelector(node: SyntaxNodeLike): boolean {
     generic?.type === "generic_function" && generic.childForFieldName("function")?.id === access.id ? generic : access;
   const call = callee.parent;
   return call?.type !== "call_expression" || call.childForFieldName("function")?.id !== callee.id;
+}
+
+/** A named qualifier of a use outside an import; relative keywords have their own lookup. */
+export function rustQualifiedNameRoot(node: SyntaxNodeLike): SyntaxNodeLike | undefined {
+  const path = node.parent;
+  if (
+    (path?.type !== "scoped_identifier" && path?.type !== "scoped_type_identifier") ||
+    path.childForFieldName("name")?.id !== node.id
+  )
+    return undefined;
+  let root = path.childForFieldName("path");
+  while (root?.type === "scoped_identifier") root = root.childForFieldName("path");
+  if (root?.type !== "identifier" || root.text === "Self") return undefined;
+  for (let ancestor = path.parent; ancestor; ancestor = ancestor.parent) {
+    if (ancestor.type === "use_declaration") return undefined;
+    if (ancestor.type === "block" || ancestor.type === "source_file" || ancestor.type === "declaration_list") break;
+  }
+  return root;
+}
+
+/** A named path with an unplaced root cannot fall back to the suffix's bare binding. */
+export function rustQualifiedAliasBlocker(
+  node: SyntaxNodeLike,
+  bindingAt: (qualifier: SyntaxNodeLike) => Binding | null,
+): "unplaced" | "external" | undefined {
+  const qualifier = rustQualifiedNameRoot(node);
+  if (!qualifier) return undefined;
+  const binding = bindingAt(qualifier);
+  if (!binding) return "unplaced";
+  const imp = binding.import;
+  if (!imp || typeof imp.resolved === "string") return undefined;
+  return isRustRelativeSpecifier(imp.from) ? "unplaced" : "external";
 }
 
 /** Declarations whose names are not variables: a constant, a static, a struct field, an enum variant. */
