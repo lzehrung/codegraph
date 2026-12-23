@@ -102,6 +102,8 @@ export type DeclarationHooks = Readonly<{
   complexityKeywords?: readonly RegExp[];
   /** Recover a parser-split method name only for a matching declaration candidate. */
   splitMethodName?: (node: SyntaxNodeLike) => SyntaxNodeLike | undefined;
+  /** Owns a nonlexical member name captured separately from ordinary locals and exports. */
+  memberName?: (capture: SyntaxNodeLike) => SyntaxNodeLike | null;
   /** Native captures for a language's explicit module export list. */
   explicitExportList?: {
     targetCapture: string;

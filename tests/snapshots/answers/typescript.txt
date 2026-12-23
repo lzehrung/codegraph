@@ -5,12 +5,12 @@ file .regressions/unicode_nfc_def.ts language=ts identifiers=1 declarations=1 sy
 file .regressions/unicode_nfd_consumer.ts language=ts identifiers=2 declarations=0 syntax=available
 file abstract-implementation.ts language=ts identifiers=5 declarations=4 syntax=available
 file dynamic-import.ts language=ts identifiers=4 declarations=1 syntax=available
-file helpers.ts language=ts identifiers=5 declarations=3 syntax=available
+file helpers.ts language=ts identifiers=5 declarations=5 syntax=available
 file main.ts language=ts identifiers=51 declarations=9 syntax=available
 file triple-slash-globals.d.ts language=ts identifiers=1 declarations=1 syntax=available
 file triple-slash-reference.ts language=ts identifiers=2 declarations=1 syntax=available
 file tsconfig.json language=unsupported identifiers=0 declarations=0 syntax=unsupported UnsupportedParserInputError "Unsupported file extension: tsconfig.json"
-file utils.ts language=ts identifiers=20 declarations=11 syntax=available
+file utils.ts language=ts identifiers=20 declarations=13 syntax=available
 goto .regressions/unicode_nfc_def.ts:1:17 "caf\u{e9}" -> ok .regressions/unicode_nfc_def.ts:1:17-1:21 function "caf\u{e9}" prov={"backend":"native","confidence":"high","resolution":"exact"}
 goto .regressions/unicode_nfd_consumer.ts:1:10 "cafe\u{301}" -> not_found "No matching local or imported definition"
 goto .regressions/unicode_nfd_consumer.ts:3:1 "cafe\u{301}" -> not_found "No matching local or imported definition"
@@ -23,8 +23,8 @@ goto dynamic-import.ts:2:23 "loadHelpers" -> ok dynamic-import.ts:2:23-2:34 func
 goto dynamic-import.ts:3:9 "helpers" -> ok helpers.ts:1:17-1:31 function "helperFunction" via={"exportedName":"helperFunction","importedFrom":"helpers.ts"} prov={"backend":"native","confidence":"medium","resolution":"namespace"}
 goto dynamic-import.ts:4:10 "helpers" -> ok helpers.ts:1:17-1:31 function "helperFunction" via={"exportedName":"helperFunction","importedFrom":"helpers.ts"} prov={"backend":"native","confidence":"medium","resolution":"namespace"}
 goto dynamic-import.ts:4:18 "anotherHelper" -> ok helpers.ts:5:17-5:30 function "anotherHelper" via={"exportedName":"anotherHelper"} prov={"backend":"native","confidence":"medium","resolution":"member-access"}
-goto helpers.ts:10:3 "name" -> not_found "No matching local or imported definition"
-goto helpers.ts:11:3 "value" -> not_found "No matching local or imported definition"
+goto helpers.ts:10:3 "name" -> ok helpers.ts:10:3-10:7 variable "name" prov={"backend":"native","confidence":"high","resolution":"exact"}
+goto helpers.ts:11:3 "value" -> ok helpers.ts:11:3-11:8 variable "value" prov={"backend":"native","confidence":"high","resolution":"exact"}
 goto helpers.ts:1:17 "helperFunction" -> ok helpers.ts:1:17-1:31 function "helperFunction" prov={"backend":"native","confidence":"high","resolution":"exact"}
 goto helpers.ts:5:17 "anotherHelper" -> ok helpers.ts:5:17-5:30 function "anotherHelper" prov={"backend":"native","confidence":"high","resolution":"exact"}
 goto helpers.ts:9:18 "HelperInterface" -> ok helpers.ts:9:18-9:33 type "HelperInterface" prov={"backend":"native","confidence":"high","resolution":"exact"}
@@ -91,8 +91,8 @@ goto utils.ts:17:18 "value" -> ok utils.ts:16:12-16:17 variable "value" prov={"b
 goto utils.ts:1:17 "helperFunction" -> ok utils.ts:1:17-1:31 function "helperFunction" prov={"backend":"native","confidence":"high","resolution":"exact"}
 goto utils.ts:21:14 "CONSTANT_VALUE" -> ok utils.ts:21:14-21:28 variable "CONSTANT_VALUE" prov={"backend":"native","confidence":"high","resolution":"exact"}
 goto utils.ts:23:13 "UtilityType" -> ok utils.ts:23:13-23:24 type "UtilityType" prov={"backend":"native","confidence":"high","resolution":"exact"}
-goto utils.ts:24:3 "id" -> not_found "No matching local or imported definition"
-goto utils.ts:25:3 "name" -> not_found "No matching local or imported definition"
+goto utils.ts:24:3 "id" -> ok utils.ts:24:3-24:5 variable "id" prov={"backend":"native","confidence":"high","resolution":"exact"}
+goto utils.ts:25:3 "name" -> ok utils.ts:25:3-25:7 variable "name" prov={"backend":"native","confidence":"high","resolution":"exact"}
 goto utils.ts:29:10 "helperFunction" -> ok helpers.ts:1:17-1:31 function "helperFunction" via={"exportedName":"helperFunction","importedFrom":"helpers.ts"} prov={"backend":"native","confidence":"high","resolution":"import"}
 goto utils.ts:29:28 "reExportedHelper" -> ok utils.ts:1:17-1:31 function "helperFunction" via={"exportedName":"reExportedHelper"} prov={"backend":"native","confidence":"high","resolution":"exact"}
 goto utils.ts:32:25 "defaultExport" -> ok utils.ts:32:25-32:38 function "defaultExport" prov={"backend":"native","confidence":"high","resolution":"exact"}
@@ -102,7 +102,7 @@ goto utils.ts:8:15 "value" -> ok utils.ts:8:15-8:20 variable "value" prov={"back
 goto utils.ts:8:3 "constructor" -> ok utils.ts:8:3-8:14 function "constructor" prov={"backend":"native","confidence":"high","resolution":"exact"}
 goto utils.ts:9:10 "value" -> ok utils.ts:6:11-6:16 variable "value" via={"exportedName":"value"} prov={"backend":"native","confidence":"medium","resolution":"member-access"}
 goto utils.ts:9:18 "value" -> ok utils.ts:8:15-8:20 variable "value" prov={"backend":"native","confidence":"high","resolution":"exact"}
-project tests/samples/typescript files=10 goto=91 declarations=31 referenceTargets=32
+project tests/samples/typescript files=10 goto=91 declarations=35 referenceTargets=36
 ref .regressions/unicode_nfc_def.ts:1:17-1:21 function "caf\u{e9}" -> .regressions/unicode_nfc_def.ts:1:17-1:21 order=0
 ref abstract-implementation.ts:1:23-1:34 class "AbstractJob" -> abstract-implementation.ts:1:23-1:34 order=0
 ref abstract-implementation.ts:1:23-1:34 class "AbstractJob" -> abstract-implementation.ts:5:34-5:45 order=1
@@ -110,6 +110,8 @@ ref abstract-implementation.ts:2:12-2:19 function "execute" -> abstract-implemen
 ref abstract-implementation.ts:5:14-5:25 class "ConcreteJob" -> abstract-implementation.ts:5:14-5:25 order=0
 ref abstract-implementation.ts:6:3-6:10 function "execute" -> abstract-implementation.ts:6:3-6:10 order=0
 ref dynamic-import.ts:2:23-2:34 function "loadHelpers" -> dynamic-import.ts:2:23-2:34 order=0
+ref helpers.ts:10:3-10:7 variable "name" -> helpers.ts:10:3-10:7 order=0
+ref helpers.ts:11:3-11:8 variable "value" -> helpers.ts:11:3-11:8 order=0
 ref helpers.ts:1:17-1:31 function "helperFunction" -> helpers.ts:1:17-1:31 order=0
 ref helpers.ts:1:17-1:31 function "helperFunction" -> utils.ts:29:10-29:24 order=1 via={"reexport":true}
 ref helpers.ts:1:17-1:31 function "helperFunction" -> utils.ts:29:28-29:44 order=2 via={"reexport":true}
@@ -152,6 +154,8 @@ ref utils.ts:21:14-21:28 variable "CONSTANT_VALUE" -> utils.ts:21:14-21:28 order
 ref utils.ts:23:13-23:24 type "UtilityType" -> main.ts:1:56-1:67 order=0 via={"import":{"from":"./utils","imported":"UtilityType","importedRange":"1:56-1:67@55:66","kind":"named","local":"UtilityType","localRange":"1:56-1:67@55:66","resolved":"utils.ts","typeOnly":false},"importBinding":"imported"}
 ref utils.ts:23:13-23:24 type "UtilityType" -> main.ts:22:19-22:30 order=1 via={"import":{"from":"./utils","imported":"UtilityType","importedRange":"1:56-1:67@55:66","kind":"named","local":"UtilityType","localRange":"1:56-1:67@55:66","resolved":"utils.ts","typeOnly":false}} prov={"backend":"native","confidence":"high","resolution":"import"}
 ref utils.ts:23:13-23:24 type "UtilityType" -> utils.ts:23:13-23:24 order=2
+ref utils.ts:24:3-24:5 variable "id" -> utils.ts:24:3-24:5 order=0
+ref utils.ts:25:3-25:7 variable "name" -> utils.ts:25:3-25:7 order=0
 ref utils.ts:32:25-32:38 default "defaultExport" -> main.ts:19:23-19:36 order=1 via={"import":{"from":"./utils","kind":"default","local":"defaultExport","localRange":"4:8-4:21@183:196","resolved":"utils.ts","typeOnly":false}}
 ref utils.ts:32:25-32:38 default "defaultExport" -> main.ts:4:8-4:21 order=0 via={"import":{"from":"./utils","kind":"default","local":"defaultExport","localRange":"4:8-4:21@183:196","resolved":"utils.ts","typeOnly":false},"importBinding":"local"}
 ref utils.ts:32:25-32:38 default "defaultExport" -> utils.ts:32:25-32:38 order=2
@@ -175,6 +179,8 @@ refs abstract-implementation.ts:2:12-2:19 function "execute" -> ok abstract-impl
 refs abstract-implementation.ts:5:14-5:25 class "ConcreteJob" -> ok abstract-implementation.ts:5:14-5:25 class "ConcreteJob" coverage=complete scope=indexed_candidates reasons=[] affected=[] count=1 prov={"backend":"native","confidence":"high","resolution":"exact"}
 refs abstract-implementation.ts:6:3-6:10 function "execute" -> ok abstract-implementation.ts:6:3-6:10 function "execute" coverage=partial scope=indexed_candidates reasons=["strategy_unavailable"] affected=["abstract-implementation.ts"] count=1 prov={"backend":"native","confidence":"high","resolution":"exact"}
 refs dynamic-import.ts:2:23-2:34 function "loadHelpers" -> ok dynamic-import.ts:2:23-2:34 function "loadHelpers" coverage=complete scope=indexed_candidates reasons=[] affected=[] count=1 prov={"backend":"native","confidence":"high","resolution":"exact"}
+refs helpers.ts:10:3-10:7 variable "name" -> ok helpers.ts:10:3-10:7 variable "name" coverage=partial scope=indexed_candidates reasons=["strategy_unavailable"] affected=["main.ts","utils.ts"] count=1 prov={"backend":"native","confidence":"high","resolution":"exact"}
+refs helpers.ts:11:3-11:8 variable "value" -> ok helpers.ts:11:3-11:8 variable "value" coverage=partial scope=indexed_candidates reasons=["strategy_unavailable"] affected=["utils.ts"] count=1 prov={"backend":"native","confidence":"high","resolution":"exact"}
 refs helpers.ts:1:17-1:31 function "helperFunction" -> ok helpers.ts:1:17-1:31 function "helperFunction" coverage=complete scope=indexed_candidates reasons=[] affected=[] count=3 prov={"backend":"native","confidence":"high","resolution":"exact"}
 refs helpers.ts:5:17-5:30 function "anotherHelper" -> ok helpers.ts:5:17-5:30 function "anotherHelper" coverage=complete scope=indexed_candidates reasons=[] affected=[] count=2 prov={"backend":"native","confidence":"high","resolution":"exact"}
 refs helpers.ts:9:18-9:33 type "HelperInterface" -> ok helpers.ts:9:18-9:33 type "HelperInterface" coverage=complete scope=indexed_candidates reasons=[] affected=[] count=1 prov={"backend":"native","confidence":"high","resolution":"exact"}
@@ -195,6 +201,8 @@ refs utils.ts:16:3-16:11 function "setValue" -> ok utils.ts:16:3-16:11 function 
 refs utils.ts:1:17-1:31 function "helperFunction" -> ok utils.ts:1:17-1:31 function "helperFunction" coverage=complete scope=indexed_candidates reasons=[] affected=[] count=7 prov={"backend":"native","confidence":"high","resolution":"exact"}
 refs utils.ts:21:14-21:28 variable "CONSTANT_VALUE" -> ok utils.ts:21:14-21:28 variable "CONSTANT_VALUE" coverage=complete scope=indexed_candidates reasons=[] affected=[] count=3 prov={"backend":"native","confidence":"high","resolution":"exact"}
 refs utils.ts:23:13-23:24 type "UtilityType" -> ok utils.ts:23:13-23:24 type "UtilityType" coverage=complete scope=indexed_candidates reasons=[] affected=[] count=3 prov={"backend":"native","confidence":"high","resolution":"exact"}
+refs utils.ts:24:3-24:5 variable "id" -> ok utils.ts:24:3-24:5 variable "id" coverage=partial scope=indexed_candidates reasons=["strategy_unavailable"] affected=["main.ts"] count=1 prov={"backend":"native","confidence":"high","resolution":"exact"}
+refs utils.ts:25:3-25:7 variable "name" -> ok utils.ts:25:3-25:7 variable "name" coverage=partial scope=indexed_candidates reasons=["strategy_unavailable"] affected=["helpers.ts","main.ts"] count=1 prov={"backend":"native","confidence":"high","resolution":"exact"}
 refs utils.ts:32:25-32:38 default "defaultExport" -> ok utils.ts:32:25-32:38 default "defaultExport" coverage=complete scope=indexed_candidates reasons=[] affected=[] count=3 prov={"backend":"native","confidence":"high","resolution":"exact"}
 refs utils.ts:32:25-32:38 function "defaultExport" -> ok utils.ts:32:25-32:38 function "defaultExport" coverage=complete scope=indexed_candidates reasons=[] affected=[] count=3 prov={"backend":"native","confidence":"high","resolution":"exact"}
 refs utils.ts:5:14-5:26 class "UtilityClass" -> ok utils.ts:5:14-5:26 class "UtilityClass" coverage=complete scope=indexed_candidates reasons=[] affected=[] count=4 prov={"backend":"native","confidence":"high","resolution":"exact"}

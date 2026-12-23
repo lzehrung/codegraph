@@ -1,0 +1,1 @@
+Classify unescaped string and literal-type keys and recognize globally visible TypeScript structural property owners.

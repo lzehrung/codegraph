@@ -216,8 +216,11 @@ export type ReferenceHooks = Readonly<{
   ) => (node: SyntaxNodeLike) => void;
   /** Literal tokens that participate only in declared-property reference scans. */
   literalPropertyNameTypes?: Readonly<Record<string, true>>;
-  /** Undefined means not a key use; null means the key has no local receiver proof. */
-  unprovenPropertyKey?: (node: SyntaxNodeLike) => PropertyKeyReceiver | null | undefined;
+  /** Undefined means not a key; null means unproven; "visible-owner" also requires the owner to be in scope. */
+  unprovenPropertyKey?: (
+    node: SyntaxNodeLike,
+    structural?: boolean,
+  ) => PropertyKeyReceiver | "visible-owner" | null | undefined;
   sameFileParameterLabels?: SameFileParameterLabels;
   /** A namespace-wide spelling scan and its candidate-file partition. */
   globalNameStrategy?: "php_qualified_name";

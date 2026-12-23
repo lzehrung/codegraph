@@ -17,3 +17,4 @@ symbol composition/App.vue::makeRecord@import -[makeRecord]-> composition/record
 symbol composition/App.vue::normalize@import -[normalizeLabel]-> composition/labels.ts::normalizeLabel@1:17
 symbol composition/App.vue::updateRecord@import -[updateRecord]-> composition/records.ts::updateRecord@3:17
 symbol composition/SummaryCard.vue::normalizeLabel@import -[normalizeLabel]-> composition/labels.ts::normalizeLabel@1:17
+symbol composition/records.ts::enabled@1:34 -[member_of]-> composition/records.ts::RecordOptions@1:18

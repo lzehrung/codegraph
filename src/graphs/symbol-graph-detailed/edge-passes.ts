@@ -505,6 +505,20 @@ export async function emitMemberOwnershipEdges(
   functionNodes: DetailedFunctionNode[],
   classNodes: DetailedClassNode[],
 ): Promise<void> {
+  const propertyOwner = context.policy?.ownerResolution?.structuralPropertyOwner;
+  if (propertyOwner) {
+    let ownerByStart: Map<number, SymbolDef> | undefined;
+    for (const property of context.moduleEntry.locals) {
+      const start = property.range.start.index;
+      if (!property.isMember || property.kind !== SymbolKind.Variable || start === undefined) continue;
+      const name = context.tree.rootNode.descendantForIndex(start, property.range.end.index ?? start);
+      const owner = propertyOwner(name);
+      if (!owner) continue;
+      ownerByStart ??= new Map(classNodes.map(({ node, def }) => [node.startIndex, def]));
+      const definition = ownerByStart.get(owner.startIndex);
+      if (definition) recordDefEdge(context, ensureNode(context, property), definition, "member_of");
+    }
+  }
   const abstractMemberOwnerType = context.abstractMemberOwnerType;
   const memberVisibility = context.memberVisibility;
   const mergeCallableDeclarations = context.callableBindingGroups === "equivalent-signature";

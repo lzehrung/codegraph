@@ -1,0 +1,1 @@
+Treat in-scope string spellings of a TypeScript structural property as unproven references for rename safety.

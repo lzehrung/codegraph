@@ -43,6 +43,8 @@ export type SymbolDef = {
   /** Indexed callable facts; absent for symbols that are not callable. */
   callable?: CallableIdentity;
   isMember?: boolean;
+  /** A nonlexical property captured from a named structural type. */
+  structuralProperty?: true;
   /** C# nominal type's own generic parameter count; absent for a non-generic type. */
   csharpGenericArity?: number;
   /** Direct JVM type owner for nested classifiers and Java members. */

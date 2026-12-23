@@ -153,6 +153,35 @@ describe("agent search", () => {
     expect(response.results[0]?.provenance.capability).toBe("semantic");
     expect(response.results.some((result) => result.file.endsWith("src/auth.ts"))).toBeTruthy();
   });
+
+  it("keeps an equally named function ahead of an interface property without hiding the property", async () => {
+    const root = await mkTmpDir("cg-agent-search-property-");
+    await fs.writeFile(path.join(root, "a-types.ts"), "interface Reader { parseInput: string; }\n");
+    await fs.writeFile(path.join(root, "b-tools.ts"), "function parseInput() { return 1; }\n");
+    const session = createAgentSession({ root, buildOptions: { cache: "off" } });
+    for (const mode of ["symbol", "hybrid"] as const) {
+      const response = await searchCodegraphWithSession(session, { root, query: "parseInput", mode, limit: 2 });
+      expect(response.results.map(({ file, label }) => [file, label])).toEqual([
+        ["b-tools.ts", "parseInput"],
+        ["a-types.ts", "parseInput"],
+      ]);
+      expect(response.results[0]?.score).toBe(response.results[1]?.score);
+    }
+  });
+
+  it("keeps an exact C# property ahead of a longer callable match", async () => {
+    const root = await mkTmpDir("cg-agent-search-csharp-property-");
+    await fs.writeFile(
+      path.join(root, "Library.cs"),
+      "class Library { public int Access { get; set; } public int ApiAccess() { return 0; } }\n",
+    );
+    const session = createAgentSession({ root, buildOptions: { cache: "off" } });
+    for (const mode of ["symbol", "hybrid"] as const) {
+      const response = await searchCodegraphWithSession(session, { root, query: "Access", mode, limit: 2 });
+      expect(response.results.map(({ label }) => label)).toEqual(["Access", "ApiAccess"]);
+    }
+  });
+
   it("finds Unicode symbols, accented identifiers, and filenames through indexed and text search", async () => {
     const root = await mkRepo();
 

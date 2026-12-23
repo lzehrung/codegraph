@@ -1023,6 +1023,23 @@ async function addScopeConflicts(
     name === newName || (foldsName && sassCanonical(name) === sassCanonical(newName));
   try {
     const parsed = await ensureParsedContextForIndex(snapshot.index, target.file);
+    const owner = memberLookupPolicyFor(parsed.sup.id).ownerResolution;
+    const name =
+      target.isMember && target.kind === SymbolKind.Variable && memberLookupDeps.nameNodeForDef(parsed, target);
+    if (name && owner?.structuralPropertyOwner?.(name)) {
+      const collision = owner.structuralRenameCollision?.(snapshot.index.byFile.values(), target, newName, parsed.sup);
+      if (collision) {
+        const location = normalizeAgentFilePath(snapshot.root, collision.file);
+        conflicts.push({
+          file: location,
+          location: { file: location, range: collision.range },
+          reason: "name_collision",
+          existingHandle: semanticSymbolFromDef(snapshot, collision).handle,
+          message: `A member named "${newName}" could collide with the renamed property.`,
+        });
+      }
+      return;
+    }
     const scopeIndex = getCachedScope(snapshot.index, target.file, moduleIndex, parsed);
     const targetBinding = scopeIndex.all.find(
       (binding) =>

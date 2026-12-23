@@ -203,6 +203,7 @@ export type SymbolCandidates = {
   readonly nameMatches: ReadonlyArray<TokenMatch | undefined>;
   readonly fileMatches: ReadonlyArray<TokenMatch | undefined>;
   readonly docMatches: ReadonlyArray<TokenMatch | undefined>;
+  readonly structuralScores: ReadonlySet<number> | undefined;
 };
 
 const NO_TERMS: readonly string[] = [];
@@ -230,6 +231,7 @@ export function collectSymbolCandidates(
   const slots: number[] = [];
   const scores: number[] = [];
   const matchedTerms: number[] = [];
+  let structuralScores: Set<number> | undefined;
   for (let slot = 0; slot < index.nodes.length; slot += 1) {
     if (!includeSqlObjects && index.sqlObject[slot] === 1) continue;
     const nameMatch = nameMatches[index.nameIds[slot]!];
@@ -239,12 +241,14 @@ export function collectSymbolCandidates(
     if (!nameMatch && !fileMatch && !docMatch) continue;
     const exported = exportedIds.has(index.nodes[slot]!.id) ? 5 : 0;
     slots.push(slot);
-    scores.push((nameMatch?.score ?? 0) * 4 + (fileMatch?.score ?? 0) + (docMatch?.score ?? 0) + exported);
+    const score = (nameMatch?.score ?? 0) * 4 + (fileMatch?.score ?? 0) + (docMatch?.score ?? 0) + exported;
+    scores.push(score);
+    if (index.defs[slot]!.structuralProperty) (structuralScores ??= new Set<number>()).add(score);
     matchedTerms.push(
       countMatchedTerms(nameMatch?.matched ?? NO_TERMS, fileMatch?.matched ?? NO_TERMS, docMatch?.matched ?? NO_TERMS),
     );
   }
-  return { index, slots, scores, matchedTerms, nameMatches, fileMatches, docMatches };
+  return { index, slots, scores, matchedTerms, nameMatches, fileMatches, docMatches, structuralScores };
 }
 
 /**
@@ -268,7 +272,16 @@ export function selectTopCandidates(
   return top;
 }
 
-/** Orders symbol candidates like `compareResults` orders their results: score, coverage, label, file, handle. */
+/** In a group tied on score, prefer stronger name evidence, then put structural properties last. */
+export function symbolScoreTieBreak(candidates: SymbolCandidates, position: number): number {
+  if (!candidates.structuralScores?.has(candidates.scores[position]!)) return 0;
+  const { index, slots, nameMatches } = candidates;
+  const slot = slots[position]!;
+  const nameScore = nameMatches[index.nameIds[slot]!]?.score ?? 0;
+  return nameScore * 2 - (index.defs[slot]!.structuralProperty ? 1 : 0);
+}
+
+/** Orders bounded candidates the same way as the final result comparator. */
 export function selectTopSymbolCandidates(candidates: SymbolCandidates, limit: number): number[] {
   const { index, slots, scores, matchedTerms } = candidates;
   return selectTopCandidates(slots.length, limit, (left, right) => {
@@ -276,6 +289,8 @@ export function selectTopSymbolCandidates(candidates: SymbolCandidates, limit: n
     if (scoreDelta !== 0) return scoreDelta;
     const coverageDelta = matchedTerms[right]! - matchedTerms[left]!;
     if (coverageDelta !== 0) return coverageDelta;
+    const tieBreak = symbolScoreTieBreak(candidates, right) - symbolScoreTieBreak(candidates, left);
+    if (tieBreak) return tieBreak;
     const leftSlot = slots[left]!;
     const rightSlot = slots[right]!;
     const leftName = index.nameIds[leftSlot]!;

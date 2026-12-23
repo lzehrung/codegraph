@@ -4,12 +4,18 @@ import { writtenReceivers } from "./written.js";
 import { closureParameterShadowCell } from "../../helpers/closure-parameter-shadow-fixture.js";
 import { loopCatchShadowCells } from "../../helpers/loop-catch-shadow-fixture.js";
 import { typeParameterReceiverCell } from "../../helpers/type-parameter-receiver-fixture.js";
+import {
+  exportAssignmentReceiverCell,
+  interfacePropertyCell,
+} from "../../helpers/typescript-interface-properties-fixture.js";
 
 const written = writtenReceivers("tsx");
 export const tsxOmissions: readonly CallFormOmission[] = written.omissions;
 
 export const tsxCells: MatrixCell[] = [
   ...written.cells,
+  interfacePropertyCell("tsx"),
+  exportAssignmentReceiverCell("tsx"),
   closureParameterShadowCell("tsx"),
   ...loopCatchShadowCells("tsx"),
   {

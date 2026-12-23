@@ -3,7 +3,7 @@
 # Unique identifier and PHP new positions; references for declarations and deduplicated goto targets. 1-based, end-exclusive.
 file stores/Counter.svelte language=svelte identifiers=34 declarations=14 syntax=available
 file stores/Row.svelte language=svelte identifiers=5 declarations=2 syntax=available
-file stores/model.ts language=ts identifiers=13 declarations=8 syntax=available
+file stores/model.ts language=ts identifiers=13 declarations=9 syntax=available
 goto stores/Counter.svelte:10:21 "doubled" -> ok stores/Counter.svelte:5:5-5:12 variable "doubled" prov={"backend":"native","confidence":"high","resolution":"exact"}
 goto stores/Counter.svelte:10:7 "doubledCopy" -> ok stores/Counter.svelte:10:7-10:18 variable "doubledCopy" prov={"backend":"native","confidence":"high","resolution":"exact"}
 goto stores/Counter.svelte:11:13 "Row" -> not_found "No matching local or imported definition"
@@ -44,7 +44,7 @@ goto stores/Row.svelte:4:20 "scale" -> ok stores/model.ts:4:17-4:22 function "sc
 goto stores/Row.svelte:4:26 "amount" -> ok stores/Row.svelte:3:12-3:18 variable "amount" prov={"backend":"native","confidence":"high","resolution":"exact"}
 goto stores/Row.svelte:4:7 "rowDoubled" -> ok stores/Row.svelte:4:7-4:17 variable "rowDoubled" prov={"backend":"native","confidence":"high","resolution":"exact"}
 goto stores/model.ts:1:18 "StoreOptions" -> ok stores/model.ts:1:18-1:30 type "StoreOptions" prov={"backend":"native","confidence":"high","resolution":"exact"}
-goto stores/model.ts:1:33 "active" -> not_found "No matching local or imported definition"
+goto stores/model.ts:1:33 "active" -> ok stores/model.ts:1:33-1:39 variable "active" prov={"backend":"native","confidence":"high","resolution":"exact"}
 goto stores/model.ts:2:14 "initialCount" -> ok stores/model.ts:2:14-2:26 variable "initialCount" prov={"backend":"native","confidence":"high","resolution":"exact"}
 goto stores/model.ts:3:103 "value" -> ok stores/model.ts:3:29-3:34 variable "value" prov={"backend":"native","confidence":"high","resolution":"exact"}
 goto stores/model.ts:3:17 "createStore" -> ok stores/model.ts:3:17-3:28 function "createStore" prov={"backend":"native","confidence":"high","resolution":"exact"}
@@ -56,7 +56,7 @@ goto stores/model.ts:3:99 "run" -> ok stores/model.ts:3:65-3:68 variable "run" p
 goto stores/model.ts:4:17 "scale" -> ok stores/model.ts:4:17-4:22 function "scale" prov={"backend":"native","confidence":"high","resolution":"exact"}
 goto stores/model.ts:4:23 "value" -> ok stores/model.ts:4:23-4:28 variable "value" prov={"backend":"native","confidence":"high","resolution":"exact"}
 goto stores/model.ts:4:47 "value" -> ok stores/model.ts:4:23-4:28 variable "value" prov={"backend":"native","confidence":"high","resolution":"exact"}
-project tests/edge-corpus/svelte/stores files=3 goto=52 declarations=24 referenceTargets=24
+project tests/edge-corpus/svelte/stores files=3 goto=52 declarations=25 referenceTargets=25
 ref stores/Counter.svelte:10:7-10:18 variable "doubledCopy" -> stores/Counter.svelte:10:7-10:18 order=0
 ref stores/Counter.svelte:11:7-11:10 variable "row" -> stores/Counter.svelte:11:7-11:10 order=0
 ref stores/Counter.svelte:11:7-11:10 variable "row" -> stores/Counter.svelte:12:18-12:21 order=1
@@ -81,6 +81,7 @@ ref stores/Row.svelte:4:7-4:17 variable "rowDoubled" -> stores/Row.svelte:4:7-4:
 ref stores/model.ts:1:18-1:30 type "StoreOptions" -> stores/Counter.svelte:13:15-13:27 order=1 via={"import":{"from":"./model.ts","imported":"StoreOptions","importedRange":"2:49-2:61@67:79","kind":"named","local":"StoreOptions","localRange":"2:49-2:61@67:79","resolved":"stores/model.ts","typeOnly":true}} prov={"backend":"native","confidence":"high","resolution":"import"}
 ref stores/model.ts:1:18-1:30 type "StoreOptions" -> stores/Counter.svelte:2:49-2:61 order=0 via={"import":{"from":"./model.ts","imported":"StoreOptions","importedRange":"2:49-2:61@67:79","kind":"named","local":"StoreOptions","localRange":"2:49-2:61@67:79","resolved":"stores/model.ts","typeOnly":true},"importBinding":"imported"}
 ref stores/model.ts:1:18-1:30 type "StoreOptions" -> stores/model.ts:1:18-1:30 order=2
+ref stores/model.ts:1:33-1:39 variable "active" -> stores/model.ts:1:33-1:39 order=0
 ref stores/model.ts:2:14-2:26 variable "initialCount" -> stores/Counter.svelte:14:22-14:34 order=2 via={"import":{"from":"./model.ts","imported":"initialCount","importedRange":"2:23-2:35@41:53","kind":"named","local":"initialCount","localRange":"2:23-2:35@41:53","resolved":"stores/model.ts","typeOnly":false}} prov={"backend":"native","confidence":"high","resolution":"import"}
 ref stores/model.ts:2:14-2:26 variable "initialCount" -> stores/Counter.svelte:2:23-2:35 order=0 via={"import":{"from":"./model.ts","imported":"initialCount","importedRange":"2:23-2:35@41:53","kind":"named","local":"initialCount","localRange":"2:23-2:35@41:53","resolved":"stores/model.ts","typeOnly":false},"importBinding":"imported"}
 ref stores/model.ts:2:14-2:26 variable "initialCount" -> stores/Counter.svelte:4:27-4:39 order=1 via={"import":{"from":"./model.ts","imported":"initialCount","importedRange":"2:23-2:35@41:53","kind":"named","local":"initialCount","localRange":"2:23-2:35@41:53","resolved":"stores/model.ts","typeOnly":false}} prov={"backend":"native","confidence":"high","resolution":"import"}
@@ -118,6 +119,7 @@ refs stores/Counter.svelte:9:7-9:16 variable "storeCopy" -> ok stores/Counter.sv
 refs stores/Row.svelte:3:12-3:18 variable "amount" -> ok stores/Row.svelte:3:12-3:18 variable "amount" coverage=complete scope=indexed_candidates reasons=[] affected=[] count=2 prov={"backend":"native","confidence":"high","resolution":"exact"}
 refs stores/Row.svelte:4:7-4:17 variable "rowDoubled" -> ok stores/Row.svelte:4:7-4:17 variable "rowDoubled" coverage=complete scope=indexed_candidates reasons=[] affected=[] count=1 prov={"backend":"native","confidence":"high","resolution":"exact"}
 refs stores/model.ts:1:18-1:30 type "StoreOptions" -> ok stores/model.ts:1:18-1:30 type "StoreOptions" coverage=complete scope=indexed_candidates reasons=[] affected=[] count=3 prov={"backend":"native","confidence":"high","resolution":"exact"}
+refs stores/model.ts:1:33-1:39 variable "active" -> ok stores/model.ts:1:33-1:39 variable "active" coverage=partial scope=indexed_candidates reasons=["strategy_unavailable"] affected=["stores/Counter.svelte"] count=1 prov={"backend":"native","confidence":"high","resolution":"exact"}
 refs stores/model.ts:2:14-2:26 variable "initialCount" -> ok stores/model.ts:2:14-2:26 variable "initialCount" coverage=complete scope=indexed_candidates reasons=[] affected=[] count=4 prov={"backend":"native","confidence":"high","resolution":"exact"}
 refs stores/model.ts:3:17-3:28 function "createStore" -> ok stores/model.ts:3:17-3:28 function "createStore" coverage=complete scope=indexed_candidates reasons=[] affected=[] count=3 prov={"backend":"native","confidence":"high","resolution":"exact"}
 refs stores/model.ts:3:29-3:34 variable "value" -> ok stores/model.ts:3:29-3:34 variable "value" coverage=complete scope=indexed_candidates reasons=[] affected=[] count=2 prov={"backend":"native","confidence":"high","resolution":"exact"}

@@ -1,0 +1,1 @@
+Index direct TypeScript and TSX property signatures as nonlexical members of their interface or object type alias.

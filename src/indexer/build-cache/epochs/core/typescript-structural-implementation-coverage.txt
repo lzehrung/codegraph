@@ -1,0 +1,1 @@
+Keep concrete TypeScript property coverage partial when an interface-typed read may use the implementation.

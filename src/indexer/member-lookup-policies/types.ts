@@ -392,6 +392,35 @@ export type OwnerHooks = Readonly<{
   /** The declaration owning a named property whose non-dot uses may need a coverage check. */
   declaredPropertyOwner?: (name: SyntaxNodeLike) => SyntaxNodeLike | null;
   parameterTypeScope?: "namespace-region";
+  /** Plain written type names whose bindings must be resolved at the annotation, not by module-wide spelling. */
+  positionedTypeName?: string;
+  structuralPropertyOwner?: (name: SyntaxNodeLike) => SyntaxNodeLike | null;
+  structuralPropertyMayBeGlobal?: (owner: SyntaxNodeLike) => boolean;
+  /** A concrete member may supply an independently named structural property at runtime. */
+  possibleStructuralImplementation?: (name: SyntaxNodeLike) => boolean;
+  /** A collision check for a nonlexical structural property. */
+  structuralRenameCollision?: (
+    modules: Iterable<ModuleIndex>,
+    definition: SymbolDef,
+    newName: string,
+    support: LanguageSupport,
+  ) => SymbolDef | undefined;
+  otherParts?: (
+    locals: readonly SymbolDef[],
+    container: SyntaxNodeLike,
+    parsed: ParsedFileContext,
+  ) => Iterable<SyntaxNodeLike>;
+  inheritsMember?: (
+    root: SyntaxNodeLike,
+    ancestor: SyntaxNodeLike,
+    memberName: () => SyntaxNodeLike | null | undefined,
+  ) => boolean;
+  /** Represent same-file merged interface declarations at a module's directly exported name. */
+  mergedInterfaceExport?: (
+    name: string,
+    locals: readonly SymbolDef[],
+    parsed: ParsedFileContext,
+  ) => SymbolDef | undefined;
   memberHidden?: OwnerMemberHidden;
   sharedMemberHidden?: OwnerMemberHidden;
   nonInheritedStaticOwners?: OwnerDeclarationKinds;

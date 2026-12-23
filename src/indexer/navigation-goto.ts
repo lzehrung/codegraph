@@ -79,7 +79,7 @@ import {
   MEMBER_ACCESS_ROWS,
   supportsReceiverMemberNavigation,
 } from "../util/member-access-tables.js";
-import { typescriptCallableContainerKey, typescriptMergedNamespaceContainers } from "./ts-callables.js";
+import { typescriptMergedNamespaceContainers } from "./ts-callables.js";
 import {
   effectiveExplicitBinding,
   isExpandedStarBinding,
@@ -3225,6 +3225,58 @@ function importedMemberContainer(
   return asMemberContainer(index, result);
 }
 
+/** A null result delegates unsupported import bindings to the caller's ordinary lookup. */
+async function positionedMemberContainer(
+  index: ProjectIndex,
+  mod: ModuleIndex,
+  name: string,
+  node: SyntaxNodeLike,
+  support: LanguageSupport,
+  scope: ScopeIndex,
+  loadParsedFile?: PythonParsedFileLoader,
+): Promise<SymbolDef | null | undefined> {
+  const binding = findClosestScopeBinding(scope, name, node, support, true);
+  const imp = binding?.import;
+  if (imp?.kind === "named" || imp?.kind === "default") {
+    const result = resolveImported(index, imp, imp.kind === "named" ? imp.imported : "default");
+    return (
+      importedMemberContainer(index, result) ??
+      (await resolveMergedInterfaceImport(index, imp, support, loadParsedFile))
+    );
+  }
+  if (imp) {
+    if (imp.kind === "namespace" && imp.mechanism === "cjs" && typeof imp.resolved === "string") {
+      const value = cjsRequireValueBinding(index, imp.resolved);
+      if (value) return asMemberContainer(index, value) ?? null;
+    }
+    return null;
+  }
+  const start = binding?.def?.start.index;
+  if (start === undefined) return undefined;
+  return mod.locals.find((local) => local.range.start.index === start && declaresMembers(local));
+}
+
+/** Imported declarations in the same module can all be parts of one interface. */
+async function resolveMergedInterfaceImport(
+  index: ProjectIndex,
+  binding: ImportBinding,
+  support: LanguageSupport,
+  loadParsedFile?: PythonParsedFileLoader,
+): Promise<SymbolDef | undefined> {
+  if (binding.kind !== "named" || typeof binding.resolved !== "string") return undefined;
+  const target = index.byFile.get(fileIdentityKey(binding.resolved));
+  if (!target) return undefined;
+  const candidates = memberDeclaringLocals(target, binding.imported, support.normalizeIdentifier);
+  if (candidates.length < 2) return undefined;
+  const parsed = await (loadParsedFile ? loadParsedFile(target.file) : ensureParsedContextForIndex(index, target.file));
+  if (!parsed) return undefined;
+  return memberLookupPolicyFor(parsed.sup.id).ownerResolution?.mergedInterfaceExport?.(
+    binding.imported,
+    candidates,
+    parsed,
+  );
+}
+
 function resolveNamedMemberContainer(
   index: ProjectIndex,
   mod: ModuleIndex,
@@ -3779,6 +3831,11 @@ async function baseRefsFromContainer(
     return typeNameKey ? typeNameKey(normalized) : normalized;
   };
   const parsed: ParsedFileContext = { source, tree, sup };
+  if (!superclassOnly && ownerRules?.otherParts) {
+    for (const part of ownerRules.otherParts(mod.locals, container, parsed)) {
+      bases.push(...collectDeclaredBaseTypes(part, source, sup, index, mod, false, memberPolicy));
+    }
+  }
   const namedImports = namedImportStageFor(sup.id);
   const namespaceClassNames = !!memberPolicy?.namespaceClassNames;
   const scopedBaseNames = !!ownerRules?.scopedBaseNames;
@@ -3797,7 +3854,16 @@ async function baseRefsFromContainer(
         def = resolvePhpNamespaceSymbol(index, source, tree, baseNode, base.name, mod.imports, "class") ?? undefined;
       }
     } else if (base.kind === "simple") {
-      def = resolveNamedMemberContainer(index, mod, base.name, normalize);
+      const at =
+        ownerRules?.positionedTypeName && tree.rootNode.descendantForIndex(base.at, base.at + base.name.length);
+      if (at && at.type === ownerRules?.positionedTypeName) {
+        const scope = getOrBuildScopeIndex(index, mod.file, source, sup, mod, tree);
+        const positioned = await positionedMemberContainer(index, mod, base.name, at, sup, scope);
+        if (positioned === undefined) continue;
+        def = positioned ?? resolveNamedMemberContainer(index, mod, base.name, normalize);
+      } else {
+        def = resolveNamedMemberContainer(index, mod, base.name, normalize);
+      }
     } else if (base.kind === "ruby-constant") {
       const constant = resolveRubyConstantReference(index, mod, base.reference);
       def = constant ? asMemberContainer(index, constant) : undefined;
@@ -3965,20 +4031,17 @@ async function resolveKeywordReceiverMember(
             (local) => !hasStaticModifier(local, ref.context, ref.container),
           );
         }
-        if (isJsTsLanguage(ref.context.sup.id) && ref.container.type === "interface_declaration") {
-          const owner = memberContainerDef(ref.module, ref.container);
-          if (owner) {
-            for (const hit of typescriptMergedInterfaceMemberCandidates(
+        if (refPolicy.ownerResolution?.otherParts) {
+          for (const part of refPolicy.ownerResolution.otherParts(ref.module.locals, ref.container, ref.context)) {
+            appendDirectKeywordMembers(
               ref.module.locals,
               member,
-              owner,
-              ref.container,
+              part,
               ref.context,
               ref.context.sup.normalizeIdentifier,
               undefined,
-            )) {
-              if (!matches.includes(hit)) matches.push(hit);
-            }
+              matches,
+            );
           }
         }
         if (refPolicy.ownerResolution?.shared) {
@@ -4016,6 +4079,13 @@ async function resolveKeywordReceiverMember(
           memberUse === "value" &&
           refPolicy.receiverResolution?.memberUse?.separateMethodNames &&
           hit.kind === SymbolKind.Function
+        )
+          continue;
+        if (
+          depth &&
+          refPolicy.ownerResolution?.inheritsMember?.(current.container, ref.container, () =>
+            nameNodeForDef(ref.context, hit),
+          ) === false
         )
           continue;
         if (walkRules) {
@@ -5704,6 +5774,20 @@ async function resolveReceiverDefinition(
       const typeText = qualifiedDeclaredTypeText(annotatedType, fieldContext.source);
       // A type parameter in scope (`class Host<Repo>`) is not a nominal type; bounds are not solved.
       if (typeParameterNamesInScope(declaration, fieldContext.source).has(typeText.split(/[.:]/)[0]!)) return null;
+      if (annotatedType.type === memberLookupPolicyFor(fieldContext.sup.id).ownerResolution?.positionedTypeName) {
+        const { sup: fieldSupport, source: fieldSource, tree: fieldTree } = fieldContext;
+        const scope = getOrBuildScopeIndex(index, fieldModule.file, fieldSource, fieldSupport, fieldModule, fieldTree);
+        const def = await positionedMemberContainer(
+          index,
+          fieldModule,
+          typeText,
+          annotatedType,
+          fieldSupport,
+          scope,
+          loadParsedFile,
+        );
+        if (def !== null) return def ? { def, memberScope: "instance" } : null;
+      }
       const type = await resolveReceiverTypeName(index, fieldModule, fieldContext.sup, typeText);
       return type ? { def: type, memberScope: "instance" } : null;
     }
@@ -5748,6 +5832,22 @@ async function resolveReceiverDefinition(
     }
     const typeName = sliceText(constructor, source);
     if (bindsTypeParameter(typeName, constructor, source, sup)) return null;
+    if (
+      receiver.kind === "named-type" &&
+      receiver.proof === "declared-type" &&
+      constructor.type === syntax.policy?.ownerResolution?.positionedTypeName
+    ) {
+      const def = await positionedMemberContainer(
+        index,
+        mod,
+        typeName,
+        constructor,
+        sup,
+        getScopeIndex(),
+        loadParsedFile,
+      );
+      if (def !== null) return def ? { def, memberScope: "instance" } : null;
+    }
     if (construction?.namedPeerTypes && isReceiverNameNode(sup, constructor.type)) {
       // A block-local type hides a package type of the same name. Resolve at the receiver's type spelling.
       const scopeIndex = getScopeIndex();
@@ -5923,51 +6023,20 @@ async function resolveMemberDefinitionForBase(
   );
 }
 
-function typescriptMergedInterfaceMemberCandidates(
+function directMemberCandidates(
   locals: readonly SymbolDef[],
   member: string,
-  receiverDef: SymbolDef,
   container: SyntaxNodeLike,
   targetContext: ParsedFileContext,
   normalizeIdentifier: (name: string) => string,
   predicate: ((local: SymbolDef) => boolean) | undefined,
 ): SymbolDef[] {
   const matches = findDirectLocalsWithinNode(locals, member, container, targetContext, normalizeIdentifier, predicate);
-  if (!isJsTsLanguage(targetContext.sup.id) || container.type !== "interface_declaration") return matches;
-
-  const receiverStart = receiverDef.range.start.index ?? 0;
-  const receiverEnd = receiverDef.range.end.index ?? receiverStart;
-  const receiverContainerKey = typescriptCallableContainerKey(targetContext.tree, receiverStart, receiverEnd);
-  const seenBodies = new Set<string>();
-  const appendMembers = (interfaceDeclaration: SyntaxNodeLike): void => {
-    const body = interfaceDeclaration.childForFieldName("body");
-    if (!body) return;
-    const bodyKey = typescriptCallableContainerKey(targetContext.tree, body.startIndex, body.endIndex);
-    if (seenBodies.has(bodyKey)) return;
-    seenBodies.add(bodyKey);
-    for (const candidate of findDirectLocalsWithinNode(
-      locals,
-      member,
-      interfaceDeclaration,
-      targetContext,
-      normalizeIdentifier,
-      predicate,
-    )) {
-      if (!matches.includes(candidate)) matches.push(candidate);
+  const otherParts = memberLookupPolicyFor(targetContext.sup.id).ownerResolution?.otherParts;
+  if (otherParts) {
+    for (const part of otherParts(locals, container, targetContext)) {
+      matches.push(...findDirectLocalsWithinNode(locals, member, part, targetContext, normalizeIdentifier, predicate));
     }
-  };
-
-  const normalizedReceiverName = normalizeIdentifier(receiverDef.localName);
-  for (const local of locals) {
-    if (normalizeIdentifier(local.localName) !== normalizedReceiverName) continue;
-    const start = local.range.start.index;
-    if (start === undefined) continue;
-    const end = local.range.end.index ?? start;
-    if (typescriptCallableContainerKey(targetContext.tree, start, end) !== receiverContainerKey) continue;
-    const nameNode = targetContext.tree.rootNode.descendantForIndex(start, end);
-    const interfaceDeclaration = nameNode.parent;
-    if (interfaceDeclaration?.type !== "interface_declaration") continue;
-    appendMembers(interfaceDeclaration);
   }
   return matches;
 }
@@ -6024,10 +6093,9 @@ async function findReceiverMemberDefinition(
     });
     return selected.status === "unique" ? selected.member : undefined;
   }
-  const receiverMatches = typescriptMergedInterfaceMemberCandidates(
+  const receiverMatches = directMemberCandidates(
     locals,
     member,
-    receiverDef,
     container,
     targetContext,
     normalizeIdentifier,

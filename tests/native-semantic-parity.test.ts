@@ -92,7 +92,14 @@ import {
   PYTHON_PLAIN_DECLARATION_SOURCES,
 } from "./helpers/python-plain-declaration-fixture.js";
 import { PYTHON_SIGNATURE_SOURCES, pythonSignatureAnswers } from "./helpers/python-signature-fixture.js";
-import { coldSnapshot, detailedEdges, probeAnswers, snapshotOf, type ProbeSites } from "./helpers/warm-builds.js";
+import {
+  coldSnapshot,
+  detailedEdges,
+  probeAnswers,
+  snapshotOf,
+  type ProbeSites,
+  type Site,
+} from "./helpers/warm-builds.js";
 import {
   PARAMETER_PROPERTY,
   PARAMETER_PROPERTY_SOURCES,
@@ -1518,6 +1525,166 @@ nativeDescribe("native semantic coverage", () => {
         expect(withKey.renames[0]).toMatchObject({ safe: false });
         await fsp.rm(keys);
         expect((await check(target)).references[0]).toMatchObject({ coverage: "complete" });
+      } finally {
+        closeDiskCacheDatabase(root, options);
+      }
+    });
+  });
+
+  it("keeps TypeScript property ownership and inherited references current after edits and cache reopen", async () => {
+    const initial = "export interface Line { }\nexport interface Child { }\n";
+    const sources = {
+      "types.ts": initial,
+      "other.ts": "interface Line { sku: number }\nexport = Line;\n",
+      "read.tsx": 'import type { Child } from "./types";\nexport function read(x: Child) { return x.sku; }\n',
+    };
+    await withBatch3Fixture("cg-ts-interface-cache-", sources, async ({ root, files }) => {
+      const options = { cacheDir: path.join(root, ".codegraph"), threads: 1, logLevel: "silent" } as const;
+      const session = (cache: "off" | "memory" | "disk") =>
+        createAgentSession({ root, freshness: { policy: "manual" }, buildOptions: { ...options, cache } });
+      const memory = session("memory");
+      const disk = session("disk");
+      const source = files["types.ts"]!;
+      const reader = files["read.tsx"]!;
+      const moved = path.join(root, "moved.ts");
+      const check = async (property: string | undefined, target = "not_found", line = 1, file = "types.ts") => {
+        const probe = {
+          uses: [{ file: "read.tsx", line: 2, token: "sku" }],
+          declarations: property ? [{ file, token: property, line }] : [],
+          rename: true,
+        };
+        const cold = await session("off").loadProject();
+        const answers = await probeAnswers(root, cold, probe);
+        expect(answers.gotos).toEqual([target]);
+        memory.invalidate();
+        disk.invalidate();
+        const warmMemory = await memory.loadProject();
+        const warmDisk = await disk.loadProject();
+        closeDiskCacheDatabase(root, options);
+        for (const current of [warmMemory, warmDisk, await session("disk").loadProject()]) {
+          expect(await probeAnswers(root, current, probe)).toEqual(answers);
+          expect(current.symbolGraph.edges).toEqual(cold.symbolGraph.edges);
+        }
+      };
+      const updated = "export interface Line { sku: string }\nexport interface Child extends Line { }\n";
+      try {
+        await check(undefined);
+        await fsp.writeFile(source, updated);
+        await check("sku", "types.ts:1:25");
+        await fsp.writeFile(source, updated.replace("sku", "code"));
+        await check("code");
+        await fsp.writeFile(source, updated.replace(" extends Line", ""));
+        await check("sku");
+        await fsp.writeFile(source, "export interface Line { }\nexport interface Child extends Line { sku: string }\n");
+        await check("sku", "types.ts:2:39", 2);
+        await fsp.writeFile(source, updated.replace("sku: string", ""));
+        await check(undefined);
+        await fsp.writeFile(source, updated);
+        await check("sku", "types.ts:1:25");
+        await fsp.rename(source, moved);
+        await check(undefined);
+        await fsp.rename(moved, source);
+        await check("sku", "types.ts:1:25");
+        await fsp.rm(source);
+        await check(undefined);
+        await fsp.writeFile(source, updated);
+        await check("sku", "types.ts:1:25");
+
+        const readLine = 'import type { Line } from "./types";\nexport function read(x: Line) { return x.sku; }\n';
+        const withoutProperty = updated.replace("sku: string", "");
+        await fsp.writeFile(reader, readLine);
+        await fsp.writeFile(source, withoutProperty);
+        await check(undefined);
+        await fsp.writeFile(source, `${withoutProperty}export interface Line { sku: string }\n`);
+        await check("sku", "types.ts:3:25", 3);
+        await fsp.writeFile(
+          reader,
+          readLine.replace('import type { Line } from "./types";', 'import Line = require("./other");'),
+        );
+        await check("sku", "other.ts:1:18", 1, "other.ts");
+        await fsp.writeFile(reader, readLine);
+        await check("sku", "types.ts:3:25", 3);
+        await fsp.writeFile(source, withoutProperty);
+        await check(undefined);
+      } finally {
+        closeDiskCacheDatabase(root, options);
+      }
+    });
+  });
+
+  it("keeps TypeScript interface property answers current across an implementer, a base move and a rename", async () => {
+    const sources = {
+      "types.ts": "export interface Line { sku: string; run(): number }\n",
+      "read.ts": 'import type { Line } from "./types";\nexport function read(x: Line) { return x.sku + x.run(); }\n',
+      "model.ts": 'export class Model { label = "a"; run() { return 1; } }\n',
+    };
+    await withBatch3Fixture("cg-ts-interface-owner-cache-", sources, async ({ root, files }) => {
+      const options = { cacheDir: path.join(root, ".codegraph"), threads: 1, logLevel: "silent" } as const;
+      const session = (cache: "off" | "memory" | "disk") =>
+        createAgentSession({ root, freshness: { policy: "manual" }, buildOptions: { ...options, cache } });
+      const memory = session("memory");
+      const disk = session("disk");
+      const base = path.join(root, "base.ts");
+      const check = async (property: Site, gone?: string) => {
+        const probe: ProbeSites = {
+          uses: [
+            { file: "read.ts", line: 2, token: "sku" },
+            { file: "read.ts", line: 2, token: "run" },
+          ],
+          declarations: [property],
+          rename: true,
+        };
+        const cold = await session("off").loadProject();
+        const answers = await probeAnswers(root, cold, probe);
+        memory.invalidate();
+        disk.invalidate();
+        const warmMemory = await memory.loadProject();
+        const warmDisk = await disk.loadProject();
+        closeDiskCacheDatabase(root, options);
+        for (const current of [warmMemory, warmDisk, await session("disk").loadProject()]) {
+          expect(await probeAnswers(root, current, probe)).toEqual(answers);
+          expect(current.symbolGraph.edges).toEqual(cold.symbolGraph.edges);
+          const stale = [...current.symbolGraph.nodes.values()].filter(
+            (node) => node.file === gone && node.name === "sku",
+          );
+          expect(stale).toEqual([]);
+        }
+        return answers;
+      };
+      const line = { file: "types.ts", line: 1, token: "sku" };
+      const moved = { file: "base.ts", line: 1, token: "sku" };
+      const implementer =
+        'import type { Line } from "./types";\nexport class Model implements Line { sku = "a"; run() { return 1; } }\n';
+      const extended = 'import type { BaseLine } from "./base";\nexport interface Line extends BaseLine { }\n';
+      const baseSource = "export interface BaseLine { sku: string; run(): number }\n";
+      try {
+        const first = await check(line);
+        expect(first.gotos).toEqual(["types.ts:1:25", "types.ts:1:38"]);
+        expect(first.references[0]).toMatchObject({ coverage: "complete" });
+        expect(first.renames[0]).toMatchObject({ safe: true });
+
+        await fsp.writeFile(files["model.ts"]!, implementer);
+        const implemented = await check(line);
+        expect(implemented.gotos).toEqual(first.gotos);
+        expect(implemented.references[0]).toMatchObject({ coverage: "partial" });
+        expect(implemented.renames[0]).toMatchObject({ safe: false });
+        await fsp.writeFile(files["model.ts"]!, sources["model.ts"]);
+        expect(await check(line)).toEqual(first);
+
+        await fsp.writeFile(base, baseSource);
+        await fsp.writeFile(files["types.ts"]!, extended);
+        const inherited = await check(moved, files["types.ts"]);
+        expect(inherited.gotos).toEqual(["base.ts:1:29", "base.ts:1:42"]);
+        expect(inherited.references[0]).toMatchObject({ coverage: "complete" });
+        expect(inherited.renames[0]).toMatchObject({ safe: true });
+
+        await fsp.writeFile(base, baseSource.replace("sku", "code"));
+        const renamed = await check({ ...moved, token: "code" }, files["types.ts"]);
+        expect(renamed.gotos).toEqual(["not_found", "base.ts:1:43"]);
+
+        await fsp.rm(base);
+        await fsp.writeFile(files["types.ts"]!, sources["types.ts"]);
+        expect(await check(line)).toEqual(first);
       } finally {
         closeDiskCacheDatabase(root, options);
       }

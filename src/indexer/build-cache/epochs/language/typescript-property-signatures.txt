@@ -1,0 +1,1 @@
+Recognize exact property-signature names and resolve TypeScript and TSX declared-property candidates from their syntax.

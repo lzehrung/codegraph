@@ -18,6 +18,8 @@ symbol dynamic-import.ts::helpers@import -[anotherHelper]-> helpers.ts::anotherH
 symbol dynamic-import.ts::helpers@import -[helperFunction]-> helpers.ts::helperFunction@1:17
 symbol dynamic-import.ts::loadHelpers@2:23 -[calls]-> helpers.ts::anotherHelper@5:17 site=4:10
 symbol dynamic-import.ts::loadHelpers@2:23 -[uses]-> helpers.ts::anotherHelper@5:17
+symbol helpers.ts::name@10:3 -[member_of]-> helpers.ts::HelperInterface@9:18
+symbol helpers.ts::value@11:3 -[member_of]-> helpers.ts::HelperInterface@9:18
 symbol main.ts::CONSTANT_VALUE@import -[CONSTANT_VALUE]-> utils.ts::CONSTANT_VALUE@21:14
 symbol main.ts::UtilityClass@import -[UtilityClass]-> utils.ts::UtilityClass@5:14
 symbol main.ts::UtilityType@import -[UtilityType]-> utils.ts::UtilityType@23:13
@@ -31,4 +33,6 @@ symbol main.ts::utils@import -[helperFunction]-> utils.ts::helperFunction@1:17
 symbol main.ts::utils@import -[reExportedHelper]-> utils.ts::helperFunction@1:17
 symbol utils.ts::constructor@8:3 -[member_of]-> utils.ts::UtilityClass@5:14
 symbol utils.ts::getValue@12:3 -[member_of]-> utils.ts::UtilityClass@5:14
+symbol utils.ts::id@24:3 -[member_of]-> utils.ts::UtilityType@23:13
+symbol utils.ts::name@25:3 -[member_of]-> utils.ts::UtilityType@23:13
 symbol utils.ts::setValue@16:3 -[member_of]-> utils.ts::UtilityClass@5:14

@@ -5,12 +5,18 @@ import { closureParameterShadowCell } from "../../helpers/closure-parameter-shad
 import { loopCatchShadowCells } from "../../helpers/loop-catch-shadow-fixture.js";
 import { typeParameterReceiverCell } from "../../helpers/type-parameter-receiver-fixture.js";
 import { TYPESCRIPT_MEMBER_CALL_SOURCES } from "../../helpers/typescript-member-calls-fixture.js";
+import {
+  exportAssignmentReceiverCell,
+  interfacePropertyCell,
+} from "../../helpers/typescript-interface-properties-fixture.js";
 
 const written = writtenReceivers("ts");
 export const tsOmissions: readonly CallFormOmission[] = written.omissions;
 
 export const tsCells: MatrixCell[] = [
   ...written.cells,
+  interfacePropertyCell("ts"),
+  exportAssignmentReceiverCell("ts"),
   closureParameterShadowCell("ts"),
   ...loopCatchShadowCells("ts"),
   {

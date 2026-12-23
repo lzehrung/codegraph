@@ -13,4 +13,5 @@ symbol stores/Counter.svelte::createStore@import -[createStore]-> stores/model.t
 symbol stores/Counter.svelte::initialCount@import -[initialCount]-> stores/model.ts::initialCount@2:14
 symbol stores/Counter.svelte::scale@import -[scale]-> stores/model.ts::scale@4:17
 symbol stores/Row.svelte::scale@import -[scale]-> stores/model.ts::scale@4:17
+symbol stores/model.ts::active@1:33 -[member_of]-> stores/model.ts::StoreOptions@1:18
 symbol stores/model.ts::subscribe@3:55 -[calls]-> stores/model.ts::run@3:65 site=3:99

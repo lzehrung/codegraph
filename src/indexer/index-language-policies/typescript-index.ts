@@ -1,5 +1,6 @@
 import { TS_SUPPORT } from "../../languages.js";
 import type { SyntaxNodeLike } from "../../languages/types.js";
+import { typescriptPropertySignatureOwner } from "../../languages/definitions/typescript-properties.js";
 import type { DeclarationHooks, ModuleIndexHooks } from "../language-hook-types.js";
 import { typescriptSplitMethodName } from "../ts-callables.js";
 import { SymbolKind, type SymbolDef } from "../types.js";
@@ -78,6 +79,7 @@ export function typescriptParameterPropertyOwner(name: SyntaxNodeLike): SyntaxNo
 
 export const typescriptDeclarations: DeclarationHooks = {
   inheritedMethods: typescriptInheritedMethodSyntax,
+  memberName: typescriptPropertySignatureOwner,
   mergeLocals: mergeTypeScriptNamespaceDeclarations,
   promotedProperties: { variable: (name) => (typescriptParameterPropertyOwner(name) ? name : null) },
   splitMethodName: typescriptSplitMethodName,

@@ -29,6 +29,12 @@ symbol packages/rust-lib/src/lib.rs::main@6:8 -[calls]-> packages/rust-lib/src/u
 symbol packages/rust-lib/src/lib.rs::main@6:8 -[uses]-> packages/rust-lib/src/utils.rs::helper@1:8
 symbol packages/rust-lib/src/lib.rs::utils@import -[exported_func]-> packages/rust-lib/src/utils.rs::exported_func@5:8
 symbol packages/rust-lib/src/lib.rs::utils@import -[helper]-> packages/rust-lib/src/utils.rs::helper@1:8
+symbol packages/shared-types/src/globals.d.ts::apiUrl@3:5 -[member_of]-> packages/shared-types/src/globals.d.ts::GlobalConfig@2:13
+symbol packages/shared-types/src/globals.d.ts::timeout@4:5 -[member_of]-> packages/shared-types/src/globals.d.ts::GlobalConfig@2:13
+symbol packages/shared-types/src/user.ts::id@2:3 -[member_of]-> packages/shared-types/src/user.ts::User@1:18
+symbol packages/shared-types/src/user.ts::name@3:3 -[member_of]-> packages/shared-types/src/user.ts::User@1:18
+symbol packages/utils/src/types.ts::id@2:3 -[member_of]-> packages/utils/src/types.ts::UtilityTypes@1:18
+symbol packages/utils/src/types.ts::tags@3:3 -[member_of]-> packages/utils/src/types.ts::UtilityTypes@1:18
 symbol packages/web-app/src/UserProfile.tsx::User@import -[User]-> packages/shared-types/src/user.ts::User@1:18
 symbol packages/web-app/src/UserProfile.tsx::shadowedLogin@import -[login]-> packages/core-logic/src/auth.ts::login@3:17
 symbol packages/web-app/src/main.ts::User@import -[User]-> packages/shared-types/src/user.ts::User@1:18

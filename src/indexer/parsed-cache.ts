@@ -103,6 +103,7 @@ type CachedIdentifierSpellings = {
   support: ParsedFileContext["sup"];
   normalize: ParsedFileContext["sup"]["normalizeIdentifier"];
   spelling: ParsedFileContext["sup"]["referenceSpelling"];
+  structuralLiterals: boolean;
   names: ReadonlyMap<string, readonly SyntaxNodeLike[]>;
   bytes: number;
 };
@@ -917,6 +918,7 @@ export function identifierSpellingsForIndex(
   index: ProjectIndex,
   file: string,
   parsed: ParsedFileContext,
+  structuralLiterals: boolean,
 ): ReadonlyMap<string, readonly SyntaxNodeLike[]> | "estimate" | false | undefined {
   const cache = querySyntaxCaches.get(index);
   const entry = cache?.entries.get(fileIdentityKey(file));
@@ -926,14 +928,16 @@ export function identifierSpellingsForIndex(
     cached?.support === parsed.sup &&
     cached.normalize === parsed.sup.normalizeIdentifier &&
     cached.spelling === parsed.sup.referenceSpelling;
-  if (cached?.tree === parsed.tree && sameSpellingRules) return cached.names;
+  if (cached?.tree === parsed.tree && sameSpellingRules && (!structuralLiterals || cached.structuralLiterals)) {
+    return cached.names;
+  }
   if (!cache.spellingAdmissionEnabled) return false;
   if (entry.identifierSpellingQueryTree !== parsed.tree) {
     entry.identifierSpellingQueryTree = parsed.tree;
     return entry.identifierSpellingEstimateBytes === undefined ? "estimate" : false;
   }
   const estimate = entry.identifierSpellingEstimateBytes;
-  if (estimate === undefined || cache.liveBytes + estimate > cache.maxLiveBytes) return false;
+  if (estimate === undefined || cache.liveBytes - (cached?.bytes ?? 0) + estimate > cache.maxLiveBytes) return false;
   return undefined;
 }
 
@@ -944,6 +948,7 @@ export function retainIdentifierSpellingsForIndex(
   parsed: ParsedFileContext,
   names: ReadonlyMap<string, readonly SyntaxNodeLike[]> | undefined,
   bytes: number,
+  structuralLiterals: boolean,
 ): void {
   const fileKey = fileIdentityKey(file);
   const cache = querySyntaxCaches.get(index);
@@ -958,6 +963,7 @@ export function retainIdentifierSpellingsForIndex(
     support: parsed.sup,
     normalize: parsed.sup.normalizeIdentifier,
     spelling: parsed.sup.referenceSpelling,
+    structuralLiterals,
     names,
     bytes,
   };
