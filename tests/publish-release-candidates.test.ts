@@ -27,7 +27,7 @@ function publicationOrder() {
   ];
 }
 
-/** Simulates a real npm registry that only knows about already-published package/version pairs. */
+/** Simulates an npm registry that serves a version as soon as its publish succeeds. */
 type FakeCommandResult = { exitCode: number | null; rawStdout: string; stdout: string; stderr: string };
 
 function fakeRegistryRunner(
@@ -44,7 +44,10 @@ function fakeRegistryRunner(
       return { exitCode: 1, rawStdout: "", stdout: "", stderr: "npm error 404 Not Found" };
     }
     if (args[0] === "publish") {
-      return publishBehavior(args[1]);
+      const result = publishBehavior(args[1]);
+      const entry = publicationOrder().find((candidate) => candidate.absolutePath === args[1]);
+      if (result.exitCode === 0 && entry) publishedVersions.set(entry.package, "2.2.0");
+      return result;
     }
     throw new Error(`Unexpected command: ${command} ${args.join(" ")}`);
   });
@@ -170,6 +173,63 @@ describe("publishReleaseCandidates resumability", () => {
     // The native-target package must never be republished on resume.
     expect(secondPublishCalls.map((call) => call[1][1])).not.toContain("/rc/a.tgz");
     expect(secondPublishCalls).toHaveLength(3);
+  });
+
+  /** A registry that serves an accepted version only after `delayMs` of waiting. */
+  function laggingRegistry(delayMs: number) {
+    let now = 0;
+    const acceptedAt = new Map<string, number>();
+    const events: string[] = [];
+    const ok = (rawStdout: string) => ({ exitCode: 0, rawStdout, stdout: rawStdout, stderr: "" });
+    return {
+      events,
+      sleep: (ms: number) => {
+        now += ms;
+      },
+      commandRunner: (_command: string, args: string[]) => {
+        const visible = (name: string) => now - (acceptedAt.get(name) ?? Infinity) >= delayMs;
+        if (args[0] === "view") {
+          const name = args[1]!.slice(0, args[1]!.lastIndexOf("@"));
+          return visible(name) ? ok("2.2.0\n") : { exitCode: 1, rawStdout: "", stdout: "", stderr: "404" };
+        }
+        const entry = publicationOrder().find((candidate) => candidate.absolutePath === args[1])!;
+        const missing = [...acceptedAt.keys()].filter((name) => !visible(name));
+        events.push(`${entry.package} missing=${missing.join(",")}`);
+        acceptedAt.set(entry.package, now);
+        return ok("");
+      },
+    };
+  }
+
+  it("publishes a package only when the registry serves the packages it depends on", () => {
+    const registry = laggingRegistry(10 * 60_000);
+    const log: string[] = [];
+    publishReleaseCandidates({
+      manifest: manifest(),
+      publicationOrder: publicationOrder(),
+      registry: REGISTRY,
+      rootDirectory: "/rc",
+      commandRunner: registry.commandRunner,
+      sleep: registry.sleep,
+      log: (line: string) => log.push(line),
+    });
+    expect(registry.events).toEqual(publicationOrder().map((entry) => `${entry.package} missing=`));
+    expect(log.filter((line) => line.startsWith("Waiting"))).toHaveLength(3);
+  });
+
+  it("stops before the dependent package when a version never becomes visible", () => {
+    const registry = laggingRegistry(Infinity);
+    expect(() =>
+      publishReleaseCandidates({
+        manifest: manifest(),
+        publicationOrder: publicationOrder().slice(2),
+        registry: REGISTRY,
+        rootDirectory: "/rc",
+        commandRunner: registry.commandRunner,
+        sleep: registry.sleep,
+      }),
+    ).toThrow(new RegExp(`does not serve ${CORE_PACKAGE_NAME}@2.2.0`));
+    expect(registry.events).toEqual([`${CORE_PACKAGE_NAME} missing=`]);
   });
 
   it("reports registry membership through isPackageVersionPublished", () => {
