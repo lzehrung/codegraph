@@ -17,7 +17,7 @@
 import type { SyntaxNodeLike } from "../languages/types.js";
 
 import type { Range } from "../types.js";
-import { kotlinArgumentLabel } from "../languages/kotlin-graph.js";
+import { kotlinArgumentLabel, kotlinConstructorParameterVisibleAt } from "../languages/kotlin-graph.js";
 import { fieldIncludesNode } from "../util/ast.js";
 import {
   isSwiftCallArgumentLabel,
@@ -105,6 +105,8 @@ import { phpPromotedVariablesInClass } from "./scope-binding-policies/php-bindin
 export type ScopeNodeRow = {
   /** Ancestor node types that mark an identifier as a parameter rather than a declaration. */
   parameterParents?: ReadonlySet<string>;
+  /** Header parameters whose names stay in the surrounding type scope rather than its enclosing file. */
+  typeScopeParameterParents?: ReadonlySet<string>;
   /** Field that holds a function's parameter when the grammar does not use `parameters`. */
   alternateParameterField?: string;
   /** Same-scope binding behavior; absent uses the generic binding rules. */
@@ -898,9 +900,24 @@ export const SCOPE_NODE_ROWS: Record<string, ScopeNodeRow> = {
     },
     enumMemberTypes: new Set(["enum_constant"]),
     enumBodyParentTypes: new Set(["enum_body"]),
-    declarationPatternTypes: new Set(["instanceof_expression", "type_pattern", "record_pattern_component"]),
+    // Enhanced-`for`, `catch`, and try-with-resources variables bind in their statement's own scope, like a pattern
+    // variable in its statement; `patternBindingVisibleAt` limits each to the code the language puts in its scope.
+    declarationPatternTypes: new Set([
+      "instanceof_expression",
+      "type_pattern",
+      "record_pattern_component",
+      "enhanced_for_statement",
+      "catch_formal_parameter",
+      "resource",
+    ]),
     declarationPatternName: javaPatternVariableName,
-    declarationPatternScopeTypes: new Set(["if_statement", "switch_rule"]),
+    declarationPatternScopeTypes: new Set([
+      "if_statement",
+      "switch_rule",
+      "enhanced_for_statement",
+      "catch_clause",
+      "try_with_resources_statement",
+    ]),
     patternBindingVisibleAt: javaPatternBindingVisibleAt,
     variableDeclarationTypes: new Set(["field_declaration", "local_variable_declaration"]),
     destructuringTypeFieldTypes: new Set(["formal_parameter"]),
@@ -1083,6 +1100,9 @@ export const SCOPE_NODE_ROWS: Record<string, ScopeNodeRow> = {
     },
     typeOnlyParentTypes: new Set(["user_type"]),
     parameterParents: new Set(["parameter", "class_parameter", "lambda_parameters"]),
+    typeScopeParameterParents: new Set(["class_parameter"]),
+    // A primary-constructor parameter without `val` or `var` is no property: members past construction never read it.
+    patternBindingVisibleAt: kotlinConstructorParameterVisibleAt,
     functionNameTypes: new Set(["function_declaration"]),
     classNameTypes: new Set(["class_declaration"]),
     enumMemberTypes: new Set(["enum_entry"]),

@@ -149,7 +149,7 @@ export const CSHARP_RECORD_INFERRED_SOURCES: Sources = {
   "Reader.cs": "class Reader { string Read(Person source) { var p = source; return p.Name; } }\n",
 };
 
-// A constructor assignment already proves the receiver for the nested read on main.
+// `var` supplies no type: the nested read is evaluated before the assignment, so the constructed type is no proof.
 export const CSHARP_ASSIGNMENT_RECEIVER_SOURCES: Sources = {
   "Assignment.cs": [
     "public readonly record struct Measurement(int Min);",
@@ -608,7 +608,15 @@ export const BATCH6_RENAME_ROWS: readonly {
       at("ReceiverBinders.cs", 21, "Act"),
       at("ReceiverBinders.cs", 22, "Act"),
     ],
-    coverage: "partial",
+  },
+  {
+    sources: CSHARP_RECEIVER_BINDER_SOURCES,
+    declaration: at("ReceiverBinders.cs", 5, "Act"),
+    references: [
+      at("ReceiverBinders.cs", 5, "Act"),
+      at("ReceiverBinders.cs", 23, "Act"),
+      at("ReceiverBinders.cs", 24, "Act"),
+    ],
   },
   {
     sources: CSHARP_SIBLING_USING_SOURCES,
@@ -657,7 +665,7 @@ export const BATCH6_RENAME_ROWS: readonly {
   {
     sources: CSHARP_ASSIGNMENT_RECEIVER_SOURCES,
     declaration: at("Assignment.cs", 1, "Min"),
-    references: [at("Assignment.cs", 1, "Min"), at("Assignment.cs", 7, "Min")],
+    references: [at("Assignment.cs", 1, "Min")],
     coverage: "partial",
   },
   ...(["p", "g"] as const).map((name) => ({
@@ -996,7 +1004,8 @@ async function expectCsharpLocalRecordReceivers(fixture: Batch3Fixture, index: P
 
 async function expectCsharpAssignmentReceiver(fixture: Batch3Fixture, index: ProjectIndex): Promise<void> {
   await expectRows(fixture, index);
-  // The later read remains unproven on main; it must not make a rename look complete.
+  // Neither the argument read nor the later read is proven; they must not make a rename look complete.
+  await expectGoto(fixture, index, at("Assignment.cs", 7, "Min"), "not_found");
   await expectGoto(fixture, index, at("Assignment.cs", 9, "Min"), "not_found");
 }
 
@@ -1215,7 +1224,7 @@ export const BATCH6_CASES = [
     check: expectCsharpInferredRecordReceiver,
   },
   {
-    name: "existing assignment receiver proof",
+    name: "assignment argument receivers stay unproven",
     language: "csharp",
     references: true,
     sources: CSHARP_ASSIGNMENT_RECEIVER_SOURCES,

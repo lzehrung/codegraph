@@ -1,5 +1,6 @@
 import { BATCH3_CASES } from "../helpers/header-parameter-fixture.js";
 import { withBatch3Fixture } from "../helpers/csharp-java-batch3-fixture.js";
+import { expectWrittenCalls } from "../helpers/written-receiver.js";
 import { DESIGNATOR_USES_FIXTURES, expectDesignatorUses } from "../helpers/designator-uses-fixture.js";
 import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
 import { describeTypeParameterReceiverRows } from "../helpers/type-parameter-receiver-fixture.js";
@@ -378,6 +379,172 @@ record Point(int x, int y) {}
           "variable:y",
         ]),
       );
+    } finally {
+      await rm(root, { recursive: true, force: true });
+    }
+  });
+});
+
+it("uses the written Java receiver type in the declaring scope, not an unrelated nested class", async () => {
+  await expectWrittenCalls(
+    {
+      "a/Repo.java": "package a;\npublic class Repo { public void save() {} }\n",
+      "app/Main.java": `package app;
+import a.Repo;
+class Main {
+  Repo repo;
+  void field() { repo.save(); }
+  void explicit() { this.repo.save(); }
+  void param(Repo p) { p.save(); }
+  void local(Repo p) { Repo q = p; q.save(); }
+  void constructed() { var q = new Repo(); q.save(); }
+  void loop(Repo[] rs) { for (Repo repo : rs) repo.save(); }
+  void shadow(java.util.List<Other.Repo> xs) { xs.forEach(repo -> repo.save()); }
+  <Repo> void generic(Repo q) { q.save(); }
+  static class Other { static class Repo { void save() {} } }
+}
+`,
+    },
+    "app/Main.java",
+    { file: "a/Repo.java", line: 2, token: "save" },
+    { file: "app/Main.java", line: 13, token: "save" },
+    { 5: "field", 6: "explicit", 7: "param", 8: "local", 9: "constructed", 10: "loop", 11: null, 12: null },
+  );
+});
+
+it("types a Java inherited field with the base file's import even when the child imports a decoy", async () => {
+  await expectWrittenCalls(
+    {
+      "a/Repo.java": "package a;\npublic class Repo { public void save() {} }\n",
+      "b/Repo.java": "package b;\npublic class Repo { public void save() {} }\n",
+      "base/Base.java": "package base;\nimport a.Repo;\npublic class Base { protected Repo repo; }\n",
+      "app/Child.java": `package app;
+import base.Base;
+import b.Repo;
+class Child extends Base {
+  void explicit() { this.repo.save(); }
+  void inherited() { repo.save(); }
+  Repo repo() { return new Repo(); }
+}
+`,
+    },
+    "app/Child.java",
+    { file: "a/Repo.java", line: 2, token: "save" },
+    { file: "b/Repo.java", line: 2, token: "save" },
+    { 5: "explicit", 6: "inherited" },
+  );
+});
+
+it("types an inherited Java interface constant using its declaring interface's import", async () => {
+  await expectWrittenCalls(
+    {
+      "a/Repo.java": "package a;\npublic class Repo { public void save() {} }\n",
+      "b/Repo.java": "package b;\npublic class Repo { public void save() {} }\n",
+      "app/Holder.java": "package app;\nimport a.Repo;\ninterface Holder { Repo REPO = new Repo(); }\n",
+      "app/Main.java":
+        "package app;\nimport b.Repo;\nclass Main implements Holder {\n  void run() { REPO.save(); }\n}\n",
+    },
+    "app/Main.java",
+    { file: "a/Repo.java", line: 2, token: "save" },
+    { file: "b/Repo.java", line: 2, token: "save" },
+    { 4: "run" },
+  );
+});
+
+describe("Java statement-bound variables", () => {
+  const mainLines = [
+    "package app;",
+    "import java.util.List;",
+    "class Main {",
+    "  A q = new A();",
+    "  int other(List<B> qs) { for (B q2 : qs) q2.save(); return 0; }",
+    "  int same(List<B> qs) { for (B q : qs) q.save(); return 0; }",
+    "  int inferred(List<B> qs) { for (var q : qs) { q.save(); } return q.save(); }",
+    "  int iterated() { for (B q : q.items()) { q.save(); } return 0; }",
+    "  int local(List<B> qs) { A r = new A(); for (B r : qs) r.save(); return r.save(); }",
+    "  int resource() { try (B q = new B()) { q.save(); } finally { q.save(); } return 0; }",
+    "  int caught() { try { return 0; } catch (Oops q) { return q.save(); } }",
+    "}",
+  ];
+  const aLines = [
+    "package app;",
+    "public class A { public int save() { return 1; } public java.util.List<B> items() { return null; } }",
+  ];
+  const bLines = [
+    "package app;",
+    "public class B implements AutoCloseable { public int save() { return 2; } public void close() {} }",
+  ];
+  const oopsLines = ["package app;", "public class Oops extends RuntimeException { public int save() { return 3; } }"];
+
+  it("binds loop, resource, and catch variables in their statements so a same-named field never types them", async () => {
+    const root = await mkdtemp(path.join(os.tmpdir(), "cg-java-statement-binders-"));
+    try {
+      const paths = await writeFixtureFiles(root, {
+        "app/A.java": `${aLines.join("\n")}\n`,
+        "app/B.java": `${bLines.join("\n")}\n`,
+        "app/Oops.java": `${oopsLines.join("\n")}\n`,
+        "app/Main.java": `${mainLines.join("\n")}\n`,
+      });
+      const index = await buildProjectIndex(root, { cache: "off" });
+      const main = paths["app/Main.java"]!;
+      const aFile = paths["app/A.java"]!;
+      const at = (line: number, token: string, occurrence = 1) => {
+        const text = mainLines[line - 1]!;
+        let column = -1;
+        for (let seen = 0; seen < occurrence; seen += 1) column = text.indexOf(token, column + 1);
+        return { file: main, line, column: column + 1 };
+      };
+      const declared = (line: number, spelling: string, offset: number) =>
+        `Main.java:${line}:${mainLines[line - 1]!.indexOf(spelling) + offset + 1}`;
+      const gotoTarget = async (site: { file: string; line: number; column: number }) => {
+        const result = await goToDefinition(index, site);
+        return result.status === "ok"
+          ? `${path.basename(result.definition.file)}:${result.definition.range.start.line}:${result.definition.range.start.column}`
+          : "not_found";
+      };
+
+      // A loop, resource, or catch body names its own variable, never a field or an outer local of the same name.
+      for (const line of [5, 6, 7, 8, 9, 10, 11]) {
+        expect(await gotoTarget(at(line, "save")), `Main.java:${line}`).not.toMatch(/^A\.java:/);
+      }
+      for (const line of [5, 6, 8, 9, 10]) {
+        expect(await gotoTarget(at(line, "save")), `Main.java:${line}`).toMatch(/^B\.java:2:/);
+      }
+      expect(await gotoTarget(at(7, "save"))).toBe("not_found");
+      expect(await gotoTarget(at(11, "save"))).toMatch(/^Oops\.java:2:/);
+      expect(await gotoTarget(at(6, "q.save"))).toBe(declared(6, "B q :", 2));
+      expect(await gotoTarget(at(7, "q.save"))).toBe(declared(7, "var q :", 4));
+      expect(await gotoTarget(at(8, "q.save"))).toBe(declared(8, "B q :", 2));
+      expect(await gotoTarget(at(9, "r.save"))).toBe(declared(9, "B r :", 2));
+      expect(await gotoTarget(at(10, "q.save"))).toBe(declared(10, "B q =", 2));
+      expect(await gotoTarget(at(11, "q.save"))).toBe(declared(11, "Oops q", 5));
+      // The iterated expression, the code after a loop, and a `finally` clause are outside the variable's scope.
+      expect(await gotoTarget(at(8, "q.items"))).toBe(declared(4, "q =", 0));
+      expect(await gotoTarget(at(7, "q.save", 2))).toBe(declared(4, "q =", 0));
+      expect(await gotoTarget(at(9, "r.save", 2))).toBe(declared(9, "A r =", 2));
+      expect(await gotoTarget(at(10, "q.save", 2))).toBe(declared(4, "q =", 0));
+      const saveColumn = aLines[1]!.indexOf("save") + 1;
+      for (const line of [7, 9, 10]) {
+        expect(await gotoTarget(at(line, "save", 2)), `Main.java:${line}`).toBe(`A.java:2:${saveColumn}`);
+      }
+
+      const references = await findReferences(index, { file: aFile, line: 2, column: saveColumn });
+      expect(references.status).toBe("ok");
+      if (references.status !== "ok") throw new Error("Expected references of A.save");
+      const uses = references.references
+        .filter((reference) => normalizePath(reference.file) === main)
+        .map((reference) => `${reference.range.start.line}:${reference.range.start.column}`);
+      expect(uses).toEqual([7, 9, 10].map((line) => `${line}:${mainLines[line - 1]!.lastIndexOf("save") + 1}`));
+
+      const graph = await buildSymbolGraphDetailed(index);
+      const callers = graph.edges
+        .filter((edge) => {
+          const target = graph.nodes.get(edge.to);
+          return edge.label === "calls" && target?.name === "save" && normalizePath(target.file) === aFile;
+        })
+        .map((edge) => graph.nodes.get(edge.from)?.name)
+        .sort();
+      expect(callers).toEqual(["inferred", "local", "resource"]);
     } finally {
       await rm(root, { recursive: true, force: true });
     }

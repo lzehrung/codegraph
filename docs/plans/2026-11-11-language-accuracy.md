@@ -138,7 +138,7 @@ fix order.
 - [ ] Receiver properties, including inside interpolated strings (`receiver-property`:
       `declarations/Consumer.cs:13`; `receiver-property-goto`: `:14`;
       `interpolated-receiver-property`: `:30`)
-- [ ] Field-typed receivers (`field_receiver_member_goto`: `declarations/FieldTypes.cs:22`)
+- [x] Field-typed receivers (`field_receiver_member_goto`: `declarations/FieldTypes.cs:22`)
 - [ ] Nested types and members (`nested-type`: `declarations/Consumer.cs:16`; `nested-member`:
       `:17`; `generic_owner_nested_unresolved`: `declarations/GenericOwner.cs:18`)
 - [ ] Extension methods (`extension-method`: `declarations/Consumer.cs:20`; `extension-goto`: `:21`)

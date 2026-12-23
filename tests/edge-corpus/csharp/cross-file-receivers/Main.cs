@@ -10,8 +10,8 @@ public class Main : Base {
   int E() { var l = new Repo(); return l.Save(1); } // @goto owner_Save
   int F() => Repo.Make(); // @goto owner_Make
   int G(Repo p) => p.Count; // @goto owner_Count
-  int H() => inherited.Save(1); // @goto owner_Save @known-gap missing_cross_inherited_field observed=not_found
-  int I(Repo[] rs) { foreach (Repo q in rs) q.Save(1); return 0; } // @goto owner_Save @known-gap missing_cross_loop observed=not_found
+  int H() => inherited.Save(1); // @goto owner_Save
+  int I(Repo[] rs) { foreach (Repo q in rs) q.Save(1); return 0; } // @goto owner_Save
   int J() => Prop.Save(1); // @goto owner_Save
   Repo Get() => null;
 }

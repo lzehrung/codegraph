@@ -75,7 +75,9 @@ symbol cross-file-receivers/Main.cs::G@12:7 -[member_of]-> cross-file-receivers/
 symbol cross-file-receivers/Main.cs::G@12:7 -[uses]-> cross-file-receivers/Repo.cs::Repo@2:14
 symbol cross-file-receivers/Main.cs::Get@16:8 -[member_of]-> cross-file-receivers/Main.cs::Main@3:14
 symbol cross-file-receivers/Main.cs::Get@16:8 -[uses]-> cross-file-receivers/Repo.cs::Repo@2:14
+symbol cross-file-receivers/Main.cs::H@13:7 -[calls]-> cross-file-receivers/Repo.cs::Save@3:14 site=13:24
 symbol cross-file-receivers/Main.cs::H@13:7 -[member_of]-> cross-file-receivers/Main.cs::Main@3:14
+symbol cross-file-receivers/Main.cs::I@14:7 -[calls]-> cross-file-receivers/Repo.cs::Save@3:14 site=14:47
 symbol cross-file-receivers/Main.cs::I@14:7 -[member_of]-> cross-file-receivers/Main.cs::Main@3:14
 symbol cross-file-receivers/Main.cs::I@14:7 -[uses]-> cross-file-receivers/Repo.cs::Repo@2:14
 symbol cross-file-receivers/Main.cs::J@15:7 -[calls]-> cross-file-receivers/Repo.cs::Save@3:14 site=15:19
@@ -131,6 +133,7 @@ symbol declarations/Decoy.cs::Build@10:23 -[member_of]-> declarations/Decoy.cs::
 symbol declarations/EscapedNamespace.cs::Read@10:23 -[member_of]-> declarations/EscapedNamespace.cs::Consumer@8:18
 symbol declarations/FieldTypes.cs::Find@13:20 -[member_of]-> declarations/FieldTypes.cs::Repo@11:18
 symbol declarations/FieldTypes.cs::Find@5:20 -[member_of]-> declarations/FieldTypes.cs::Repo@3:18
+symbol declarations/FieldTypes.cs::Run@22:20 -[calls]-> declarations/FieldTypes.cs::Find@13:20 site=22:39
 symbol declarations/FieldTypes.cs::Run@22:20 -[member_of]-> declarations/FieldTypes.cs::Host@19:18
 symbol declarations/GenericOwner.cs::ViaNamespace@19:42 -[member_of]-> declarations/GenericOwner.cs::GenericOwnerConsumer@16:18
 symbol declarations/GenericOwner.cs::ViaOwner@18:47 -[member_of]-> declarations/GenericOwner.cs::GenericOwnerConsumer@16:18
@@ -198,11 +201,20 @@ symbol declarations/StaticScopeConsumer.cs::PartialType@7:16 -[calls]-> declarat
 symbol declarations/StaticScopeConsumer.cs::PartialType@7:16 -[member_of]-> declarations/StaticScopeConsumer.cs::StaticScope@3:14
 symbol declarations/StaticScopeConsumer.cs::WrongReceiver@6:16 -[member_of]-> declarations/StaticScopeConsumer.cs::StaticScope@3:14
 symbol interface-property-rename/Holder.cs::Holder@2:14 -[implements]-> interface-property-rename/Store.cs::IHolder@3:18 site=2:23
+symbol interface-property-rename/Main.cs::Run@3:7 -[calls]-> interface-property-rename/Store.cs::Save@2:32 site=3:42
+symbol interface-property-rename/Main.cs::Run@3:7 -[calls]-> interface-property-rename/Store.cs::Save@2:32 site=3:58
 symbol interface-property-rename/Main.cs::Run@3:7 -[member_of]-> interface-property-rename/Main.cs::Main@2:14
 symbol interface-property-rename/Store.cs::Save@2:32 -[member_of]-> interface-property-rename/Store.cs::Repo@2:14
+symbol receiver-guards/construction-assignment-argument/Main.cs::Run@3:15 -[instantiates]-> receiver-guards/construction-assignment-argument/Types.cs::B@3:14 site=5:17
+symbol receiver-guards/construction-assignment-argument/Main.cs::Run@3:15 -[member_of]-> receiver-guards/construction-assignment-argument/Main.cs::Main@2:14
+symbol receiver-guards/construction-assignment-argument/Main.cs::Typed@7:15 -[instantiates]-> receiver-guards/construction-assignment-argument/Types.cs::B@3:14 site=9:17
+symbol receiver-guards/construction-assignment-argument/Main.cs::Typed@7:15 -[member_of]-> receiver-guards/construction-assignment-argument/Main.cs::Main@2:14
+symbol receiver-guards/construction-assignment-argument/Types.cs::B@3:14 -[implements]-> receiver-guards/construction-assignment-argument/Types.cs::IA@2:18 site=3:18
+symbol receiver-guards/foreach-shadows-field/Main.cs::Run@4:7 -[calls]-> receiver-guards/foreach-shadows-field/Repo.cs::Save@3:29 site=6:16
 symbol receiver-guards/foreach-shadows-field/Main.cs::Run@4:7 -[member_of]-> receiver-guards/foreach-shadows-field/Main.cs::Main@2:14
 symbol receiver-guards/foreach-shadows-field/Repo.cs::Save@2:29 -[member_of]-> receiver-guards/foreach-shadows-field/Repo.cs::A@2:14
 symbol receiver-guards/foreach-shadows-field/Repo.cs::Save@3:29 -[member_of]-> receiver-guards/foreach-shadows-field/Repo.cs::B@3:14
+symbol receiver-guards/new-hides-base-field/Main.cs::Run@5:7 -[calls]-> receiver-guards/new-hides-base-field/Repo.cs::Save@2:29 site=5:26
 symbol receiver-guards/new-hides-base-field/Main.cs::Run@5:7 -[member_of]-> receiver-guards/new-hides-base-field/Main.cs::Sub@3:14
 symbol receiver-guards/new-hides-base-field/Main.cs::Sub@3:14 -[extends]-> receiver-guards/new-hides-base-field/Main.cs::Base@2:14 site=3:20
 symbol receiver-guards/new-hides-base-field/Repo.cs::Save@2:29 -[member_of]-> receiver-guards/new-hides-base-field/Repo.cs::A@2:14
@@ -223,7 +235,7 @@ symbol receiver-guards/primary-ctor-param-vs-this-field/Repo.cs::Save@2:29 -[mem
 symbol receiver-guards/primary-ctor-param-vs-this-field/Repo.cs::Save@3:29 -[member_of]-> receiver-guards/primary-ctor-param-vs-this-field/Repo.cs::B@3:14
 symbol receiver-guards/this-field-nested-class-shadows-using/A.cs::Save@3:14 -[member_of]-> receiver-guards/this-field-nested-class-shadows-using/A.cs::Repo@2:14
 symbol receiver-guards/this-field-nested-class-shadows-using/Main.cs::Repo@import -[Repo]-> receiver-guards/this-field-nested-class-shadows-using/A.cs::Repo@2:14
-symbol receiver-guards/this-field-nested-class-shadows-using/Main.cs::Run@5:7 -[calls]-> receiver-guards/this-field-nested-class-shadows-using/Main.cs::Save@8:18 site=5:26
+symbol receiver-guards/this-field-nested-class-shadows-using/Main.cs::Run@5:7 -[calls]-> receiver-guards/this-field-nested-class-shadows-using/A.cs::Save@3:14 site=5:26
 symbol receiver-guards/this-field-nested-class-shadows-using/Main.cs::Run@5:7 -[member_of]-> receiver-guards/this-field-nested-class-shadows-using/Main.cs::Main@3:14
 symbol receiver-guards/this-field-nested-class-shadows-using/Main.cs::Save@8:18 -[member_of]-> receiver-guards/this-field-nested-class-shadows-using/Main.cs::Repo@7:11
 symbol receiver-guards/this-field-nested-class-shadows-using/Main.cs::Save@import -[Save]-> receiver-guards/this-field-nested-class-shadows-using/A.cs::Save@3:14
@@ -232,6 +244,7 @@ symbol receiver-scope/app/Main.cs::Ai@9:10 -[member_of]-> receiver-scope/app/Mai
 symbol receiver-scope/app/Main.cs::Al@8:10 -[calls]-> receiver-scope/b/Repo.cs::Save@1:47 site=8:19
 symbol receiver-scope/app/Main.cs::Al@8:10 -[member_of]-> receiver-scope/app/Main.cs::Main@5:9
 symbol receiver-scope/app/Main.cs::Dy@10:10 -[member_of]-> receiver-scope/app/Main.cs::Main@5:9
+symbol receiver-scope/app/Main.cs::Fe2@17:10 -[calls]-> receiver-scope/b/Repo.cs::Save@1:47 site=17:56
 symbol receiver-scope/app/Main.cs::Fe2@17:10 -[member_of]-> receiver-scope/app/Main.cs::Main@5:9
 symbol receiver-scope/app/Main.cs::Fe2@17:10 -[uses]-> receiver-scope/b/Repo.cs::Repo@1:28
 symbol receiver-scope/app/Main.cs::Fe@16:10 -[member_of]-> receiver-scope/app/Main.cs::Main@5:9
@@ -242,14 +255,20 @@ symbol receiver-scope/app/Main.cs::Out@15:10 -[calls]-> receiver-scope/a/Repo.cs
 symbol receiver-scope/app/Main.cs::Out@15:10 -[instantiates]-> receiver-scope/a/Repo.cs::Repo@1:28 site=15:36
 symbol receiver-scope/app/Main.cs::Out@15:10 -[member_of]-> receiver-scope/app/Main.cs::Main@5:9
 symbol receiver-scope/app/Main.cs::Out@15:10 -[uses]-> receiver-scope/a/Repo.cs::Repo@1:28
+symbol receiver-scope/app/Main.cs::Pat@14:10 -[calls]-> receiver-scope/b/Repo.cs::Save@1:47 site=14:49
 symbol receiver-scope/app/Main.cs::Pat@14:10 -[member_of]-> receiver-scope/app/Main.cs::Main@5:9
+symbol receiver-scope/app/Main.cs::Pat@14:10 -[uses]-> receiver-scope/b/Repo.cs::Repo@1:28
+symbol receiver-scope/app/Main.cs::Q@7:10 -[calls]-> receiver-scope/b/Repo.cs::Save@1:47 site=7:18
 symbol receiver-scope/app/Main.cs::Q@7:10 -[member_of]-> receiver-scope/app/Main.cs::Main@5:9
 symbol receiver-scope/app/Main.cs::Repo@import -[Repo]-> receiver-scope/a/Repo.cs::Repo@1:28
 symbol receiver-scope/app/Main.cs::Save@import -[Save]-> receiver-scope/a/Repo.cs::Save@1:47
 symbol receiver-scope/app/Main.cs::Sh@11:10 -[calls]-> receiver-scope/a/Repo.cs::Save@1:47 site=11:25
 symbol receiver-scope/app/Main.cs::Sh@11:10 -[member_of]-> receiver-scope/app/Main.cs::Main@5:9
 symbol receiver-scope/app/Main.cs::Sh@11:10 -[uses]-> receiver-scope/a/Repo.cs::Repo@1:28
+symbol receiver-scope/app/Main.cs::Vr@13:10 -[calls]-> receiver-scope/b/Repo.cs::Save@1:47 site=13:41
+symbol receiver-scope/app/Main.cs::Vr@13:10 -[instantiates]-> receiver-scope/b/Repo.cs::Repo@1:28 site=13:29
 symbol receiver-scope/app/Main.cs::Vr@13:10 -[member_of]-> receiver-scope/app/Main.cs::Main@5:9
+symbol receiver-scope/app/Main.cs::Vr@13:10 -[uses]-> receiver-scope/b/Repo.cs::Repo@1:28
 symbol receiver-scope/b/Repo.cs::Save@1:47 -[member_of]-> receiver-scope/b/Repo.cs::Repo@1:28
 symbol static-argument/Members.cs::Call@4:22 -[member_of]-> static-argument/Members.cs::A@2:7
 symbol static-argument/Members.cs::F@3:7 -[calls]-> static-argument/Members.cs::Call@4:22 site=3:14

@@ -215,6 +215,23 @@ export const KOTLIN_RECEIVER_REVIEW_LINES = {
     "internal fun HiddenReceiver.localHidden(): String = chooseHidden(1)",
     "",
   ],
+  "enclosing/Bindings.kt": [
+    "package enclosing",
+    "class Repo { fun store() = 1 }",
+    "class Other { fun store() = 2 }",
+    "open class Base(val repo: Other = Other())",
+    "open class Empty",
+    "",
+  ],
+  "enclosing/Use.kt": [
+    "package enclosing",
+    "import enclosing.Base as Hiding",
+    "class Host(private val repo: Repo) {",
+    "    inner class Plain : Empty() { fun run() = repo.store() }",
+    "    val different = object : Hiding() { fun run() = repo.store() }",
+    "}",
+    "",
+  ],
 } as const;
 
 export const KOTLIN_RECEIVER_REVIEW_SOURCES = Object.fromEntries(
@@ -472,6 +489,23 @@ const CASES: readonly ReviewCase[] = [
     use: { file: "internaluse/Use.kt", line: 7, token: "chooseHidden(" },
     target: { file: "internaluse/Use.kt", line: 6, token: "chooseHidden" },
     decoy: { file: "internaluse/Use.kt", line: 3, token: "chooseHidden" },
+    decoyCoverage: "partial",
+  },
+  {
+    use: { file: "enclosing/Use.kt", line: 4, token: "store" },
+    target: { file: "enclosing/Bindings.kt", line: 2, token: "store" },
+    decoy: { file: "enclosing/Bindings.kt", line: 3, token: "store" },
+  },
+  {
+    use: { file: "enclosing/Use.kt", line: 5, token: "store" },
+    target: null,
+    decoy: { file: "enclosing/Bindings.kt", line: 2, token: "store" },
+    decoyCoverage: "partial",
+  },
+  {
+    use: { file: "enclosing/Use.kt", line: 5, token: "store" },
+    target: null,
+    decoy: { file: "enclosing/Bindings.kt", line: 3, token: "store" },
     decoyCoverage: "partial",
   },
 ];

@@ -3934,7 +3934,8 @@ it("does not edit a Java lambda parameter or loop variable when renaming a recor
     { file: "Rec.java", name: "value" },
     "amount",
   );
-  expect(result.safe).toBe(false);
+  // Both binders are modeled, so the component's own uses are the whole rename.
+  expect(result.safe).toBe(true);
   expect(editSites(result)).toEqual([
     ["Rec.java", 1, 16],
     ["Rec.java", 5, 12],

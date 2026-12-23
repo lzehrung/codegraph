@@ -81,6 +81,51 @@ export function* kotlinConstructorParameterLists(owner: SyntaxNodeLike): Iterabl
   }
 }
 
+/** Whether a primary-constructor parameter declares a property: `val` or `var` before its name. */
+export function kotlinClassParameterIsProperty(parameter: SyntaxNodeLike): boolean {
+  for (let index = 0; ; index += 1) {
+    const child = parameter.child(index);
+    if (!child || child.type === "identifier") return false;
+    if (child.type === "val" || child.type === "var") return true;
+  }
+}
+
+/** Class-body declarations whose code runs after construction, where a constructor parameter is out of scope. */
+const KOTLIN_POST_CONSTRUCTION_TYPES: Readonly<Record<string, true>> = {
+  function_declaration: true,
+  getter: true,
+  setter: true,
+  secondary_constructor: true,
+  class_declaration: true,
+  object_declaration: true,
+  companion_object: true,
+};
+
+/** Class-body declarations whose expressions run during construction: property initializers and `init` blocks. */
+const KOTLIN_INITIALIZER_TYPES: Readonly<Record<string, true>> = {
+  property_declaration: true,
+  anonymous_initializer: true,
+};
+
+/**
+ * Whether the primary-constructor parameter named at `declaration` is in scope at `use`. A parameter with `val` or
+ * `var` is a property that every member reads. One without them declares no property: only its class header and the
+ * property initializers and `init` blocks of its own class read it, never a function, accessor, or nested type.
+ */
+export function kotlinConstructorParameterVisibleAt(declaration: SyntaxNodeLike, use: SyntaxNodeLike): boolean {
+  const parameter = declaration.parent;
+  if (parameter?.type !== "class_parameter" || kotlinClassParameterIsProperty(parameter)) return true;
+  const owner = parameter.parent?.parent?.parent;
+  for (let current = use.parent; current; current = current.parent) {
+    if (owner && current.startIndex === owner.startIndex && current.endIndex === owner.endIndex) return true;
+    if (KOTLIN_POST_CONSTRUCTION_TYPES[current.type] || kotlinIsClassBody(current)) return false;
+    if (!KOTLIN_INITIALIZER_TYPES[current.type] || !kotlinIsClassBody(current.parent)) continue;
+    const initializedClass = current.parent?.parent;
+    return !!owner && initializedClass?.startIndex === owner.startIndex && initializedClass.endIndex === owner.endIndex;
+  }
+  return false;
+}
+
 /** A named argument has a direct `=` after its unfielded identifier, possibly with comments between. */
 export function kotlinArgumentLabel(argument: SyntaxNodeLike): SyntaxNodeLike | null {
   if (argument.type !== "value_argument") return null;

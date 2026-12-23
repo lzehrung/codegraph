@@ -19,6 +19,7 @@ import {
   phpImportAtPosition,
   resolveBareName,
   resolveJvmTypeName,
+  resolvePositionedName,
   settleNameResolution,
   type BareNameUse,
   type NameResolution,
@@ -58,6 +59,7 @@ import {
   pythonDottedPhraseAtUse,
   pythonImportAtUse,
   resolveMemberAccessDefinition,
+  resolveWrittenReceiverOwner,
   sameParameterTypes,
   warmCsharpOwnerChains,
   type PythonReceiverResolutionCache,
@@ -324,6 +326,7 @@ type FileUnitInputs = {
   ownershipParsedContexts: Map<string, Promise<ParsedFileContext | null>>;
   loadParsedFile: (file: string) => Promise<ParsedFileContext | null>;
   resolveDeclaredReturn: DeclaredReturnResolver;
+  writtenOwners?: Map<string, Promise<SymbolDef | null | undefined>>;
   sharedOwnerPeers: Map<string, Promise<SharedOwnerPeer[]>>;
   mayNameFreeFunction: (name: string) => boolean;
   /** Created by the first Python member lookup and shared by every later one. */
@@ -1432,6 +1435,25 @@ async function runFilePasses(inputs: FileUnitInputs, moduleEntry: ModuleIndex, u
       const nameNode = parsed.tree.rootNode.descendantForIndex(start, def.range.end.index ?? start);
       return CPP_CLASS_DECLARATION_TYPES.has(nameNode.parent?.type ?? "");
     },
+    resolveWrittenOwner: (receiver: SyntaxNodeLike, node: SyntaxNodeLike, construction?: SyntaxNodeLike) =>
+      resolveWrittenReceiverOwner(
+        {
+          index,
+          mod: moduleEntry,
+          source: src,
+          tree,
+          sup,
+          scopeIndex,
+          node,
+          resolveJvmTypeName,
+          resolvePositionedName,
+          loadParsedFile,
+          resolveCallee: resolveLambdaCallee,
+          writtenOwners: (inputs.writtenOwners ??= new Map()),
+        },
+        receiver,
+        construction,
+      ),
     resolveMemberAccessTarget: async (node: SyntaxNodeLike): Promise<SymbolDef | null> => {
       const useNode = tree.rootNode.descendantForIndex(node.startIndex, node.endIndex);
       if (lambdaReceiverThis) {
@@ -1460,6 +1482,11 @@ async function runFilePasses(inputs: FileUnitInputs, moduleEntry: ModuleIndex, u
         memberNamePattern: memberNamePattern ?? null,
         scopeIndex,
         resolveJvmTypeName,
+        resolvePositionedName,
+        resolveCallee: resolveLambdaCallee,
+        ...(memberPolicy.receiverResolution?.syntax?.writtenType
+          ? { writtenOwners: (inputs.writtenOwners ??= new Map()) }
+          : {}),
         resolveLexicalBinding: (expression: SyntaxNodeLike): SymbolDef | null => {
           const name = src.slice(expression.startIndex, expression.endIndex);
           if (lexicalBinding) {

@@ -1,12 +1,15 @@
 /**
  * JavaScript call-form cells (docs/plans/2026-09-28-unified-name-resolution.md, Step 1).
- * `jsOmissions` below states why one form has no cell.
+ * `jsOmissions` below explains omitted forms.
  */
 import type { CallFormOmission, MatrixCell } from "../types.js";
+import { writtenReceivers } from "./written.js";
 import { closureParameterShadowCell } from "../../helpers/closure-parameter-shadow-fixture.js";
 import { loopCatchShadowCells } from "../../helpers/loop-catch-shadow-fixture.js";
 
+const written = writtenReceivers("js");
 export const jsOmissions: readonly CallFormOmission[] = [
+  ...written.omissions,
   {
     callForm: "overload-arity",
     reason:
@@ -16,6 +19,7 @@ export const jsOmissions: readonly CallFormOmission[] = [
 ];
 
 export const jsCells: MatrixCell[] = [
+  ...written.cells,
   closureParameterShadowCell("js"),
   ...loopCatchShadowCells("js"),
   {

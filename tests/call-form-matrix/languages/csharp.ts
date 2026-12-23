@@ -1,5 +1,6 @@
 /** C# call-form cells (docs/plans/2026-09-28-unified-name-resolution.md, Step 1). */
 import type { CallFormOmission, MatrixCell } from "../types.js";
+import { writtenReceivers } from "./written.js";
 import { closureParameterShadowCell } from "../../helpers/closure-parameter-shadow-fixture.js";
 import {
   CSHARP_ALIAS_BOUNDARIES,
@@ -35,8 +36,8 @@ import {
   csharpInstantiatedReceiverFixture,
 } from "../../helpers/csharp-instantiated-receiver-fixture.js";
 
-/** Every call form has a cell; nothing is omitted. */
-export const csharpOmissions: readonly CallFormOmission[] = [];
+const written = writtenReceivers("csharp");
+export const csharpOmissions: readonly CallFormOmission[] = written.omissions;
 
 const inheritedAliasCell = (caseName: string, id: string, outcome: "alias" | "member" | "unresolved"): MatrixCell => {
   const testCase = csharpInheritedAliasCase(caseName);
@@ -81,6 +82,51 @@ const staticReceiverFiles = (useFile: string): Record<string, string> => ({
 const partialGenericRoot = csharpPartialGenericRootFixture();
 
 export const csharpCells: MatrixCell[] = [
+  ...written.cells,
+  {
+    id: "csharp/conditional-field",
+    language: "csharp",
+    callForm: "bare-field",
+    files: {
+      "Types.cs": "namespace App;\nclass Repo { public void save() {} }\nclass Other { public void save() {} }\n",
+      "Main.cs": "namespace App;\nclass Host { Repo? repo; void run() { repo /* receiver */ ?.save(); } }\n",
+    },
+    use: { file: "Main.cs", line: 2, token: "save" },
+    expected: { file: "Types.cs", line: 2, token: "save" },
+    decoy: { file: "Types.cs", line: 3, token: "save" },
+    decoyKind: "callable",
+    edge: { label: "calls", fromFile: "Main.cs", fromName: "run", atUse: true },
+  },
+  {
+    id: "csharp/conditional-this-field",
+    language: "csharp",
+    callForm: "this-field",
+    files: {
+      "Types.cs": "namespace App;\nclass Repo { public void save() {} }\nclass Other { public void save() {} }\n",
+      "Main.cs": "namespace App;\nclass Host { Repo? repo; void run() { this.repo?.save(); } }\n",
+    },
+    use: { file: "Main.cs", line: 2, token: "save" },
+    expected: { file: "Types.cs", line: 2, token: "save" },
+    decoy: { file: "Types.cs", line: 3, token: "save" },
+    decoyKind: "callable",
+    edge: { label: "calls", fromFile: "Main.cs", fromName: "run", atUse: true },
+  },
+  // A chained conditional read has no written receiver proof: the answer stays not_found and both fields stay candidates.
+  {
+    id: "csharp/conditional-chain-read",
+    language: "csharp",
+    callForm: "member-read",
+    files: {
+      "Types.cs":
+        "namespace App;\nclass Repo { public int count; }\nclass Other { public int count; }\nclass Holder { public Repo? repo; }\n",
+      "Main.cs": "namespace App;\nclass Host { Holder? holder; int? run() { return holder?.repo?.count; } }\n",
+    },
+    use: { file: "Main.cs", line: 2, token: "count" },
+    expected: "not_found",
+    decoy: { file: "Types.cs", line: 3, token: "count" },
+    decoyKind: "callable",
+    decoyAmbiguous: true,
+  },
   closureParameterShadowCell("csharp"),
   {
     id: "csharp/receiver-and-selector-same-name",

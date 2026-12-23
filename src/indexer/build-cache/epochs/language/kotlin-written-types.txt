@@ -1,0 +1,1 @@
+Read Kotlin nominal annotations and require safe or asserted access for nullable receivers.

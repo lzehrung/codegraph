@@ -14,7 +14,7 @@ import { isJsTsLanguage } from "../languages/js-family.js";
 import { isJvmPackageSymbolVisible, languageHasDeclarationVisibility } from "./declaration-visibility.js";
 import { isJvmStaticWildcardMember, isJvmTypeWildcardMember, jvmWildcardTypeOwner } from "./expand-star-imports.js";
 import type { FileId } from "../types.js";
-import { foldPhpIdentifierCase, normalizeCsharpQualifiedName } from "../util/identifiers.js";
+import { foldPhpIdentifierCase, normalizeCsharpIdentifier, normalizeCsharpQualifiedName } from "../util/identifiers.js";
 import { fileIdentityKey, normalizePath } from "../util/paths.js";
 import {
   csharpNamespaceAt,
@@ -1111,8 +1111,8 @@ function resolveCsharpNamespaceImport(
 
 /**
  * A C# namespace-qualified type name (`N.Type`) used in `mod`. Qualified export lookup from the
- * use file covers its own directory; a `using N;` in the file also reaches every other directory
- * that declares `N`, as the unqualified name does.
+ * use file covers its own directory; a `using N;` reaches all directories declaring `N`,
+ * and `using X = N.Type;` also supplies a bound file for that exact type.
  */
 export function resolveCsharpQualifiedName(
   index: ProjectIndex,
@@ -1125,11 +1125,19 @@ export function resolveCsharpQualifiedName(
   const options = { referenceIndex, ...(csharpGenericArity !== undefined ? { csharpGenericArity } : {}) };
   const direct = resolveExport(index, mod.file, qualifiedName, options);
   if (direct) return direct;
-  const separator = qualifiedName.lastIndexOf(".");
+  const normalized = normalizeCsharpQualifiedName(qualifiedName).replace(/^global::/u, "");
+  const separator = normalized.lastIndexOf(".");
   if (separator <= 0) return null;
-  const namespaceName = normalizeCsharpQualifiedName(qualifiedName.slice(0, separator)).replace(/^global::/u, "");
-  const typeName = qualifiedName.slice(separator + 1);
+  const namespaceName = normalized.slice(0, separator);
+  const typeName = normalized.slice(separator + 1);
   for (const imp of mod.imports) {
+    if (imp.kind === "named" && normalizeCsharpIdentifier(imp.imported) === typeName) {
+      // A type alias resolved across namespace files records just the namespace in `from`.
+      const from = csharpImportNamespace(imp);
+      if (from !== normalized && from !== namespaceName) continue;
+      const hit = resolveImported(index, imp, qualifiedName, { ...options, allowLocalFallback: false });
+      if (hit && !("namespace" in hit)) return { kind: "resolved", def: hit };
+    }
     if (imp.kind !== "namespace") continue;
     if (csharpImportNamespace(imp) !== namespaceName) continue;
     const files = csharpNamespaceImportDirectories(index).get(imp);

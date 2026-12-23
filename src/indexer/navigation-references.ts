@@ -26,6 +26,7 @@ import {
   phpTraitPropertyMayUseDefinition,
   provenClassifiedReceiverOmitsMember,
 } from "./navigation-goto.js";
+import { resolveJvmTypeName, resolvePositionedName } from "./name-resolution.js";
 import type { ParsedFileContext } from "./parse-context.js";
 import {
   cppBlockUsingMayNameType,
@@ -849,7 +850,6 @@ async function receiverProofUnavailable(
         (callee) => !!findClosestScopeBinding(getScope(), sliceText(callee, parsed.source), callee, parsed.sup),
         undefined,
         getScope,
-        parsed.tree,
       );
       // A recognized method is not a free function just because its indexed definition lacks isMember.
       if (receiverMemberDefinition && receiver.kind === "unknown" && receiver.shadowedTypeEvidence) return true;
@@ -866,7 +866,7 @@ async function receiverProofUnavailable(
       // A recognized shape is not proof. Exclude it only when the type is a resolved
       // member-declaring definition, every supertype resolves, and none declare this member.
       if (
-        receiver.kind !== "unknown" &&
+        (receiver.kind !== "unknown" || syntax.policy?.receiverResolution?.syntax?.writtenType) &&
         (await provenClassifiedReceiverOmitsMember(
           index,
           fileId,
@@ -874,6 +874,8 @@ async function receiverProofUnavailable(
           current,
           object,
           sliceText(property, parsed.source),
+          resolveJvmTypeName,
+          resolvePositionedName,
         ))
       ) {
         return false;
@@ -903,7 +905,7 @@ async function propertyKeyNamesOtherType(
   if (isPlainObject(key.node)) return true;
   const module = index.byFile.get(fileIdentityKey(fileId));
   if (!module) return false;
-  const { sup, source, tree } = parsed;
+  const { sup, source } = parsed;
   const getScope = () => getCachedScope(index, fileId, module, parsed);
   const bindingAt = (node: SyntaxNodeLike) => findClosestScopeBinding(getScope(), node.text, node, sup);
   let name: SyntaxNodeLike | null = key.node;
@@ -919,7 +921,6 @@ async function propertyKeyNamesOtherType(
       (callee) => !!bindingAt(callee),
       undefined,
       getScope,
-      tree,
     );
     if (proof.kind === "named-type") name = proof.typeNode;
     else if (proof.kind === "own-type" || proof.kind === "supertype") {
@@ -1001,6 +1002,13 @@ export async function collectVerifiedNamedNodeReferences(
   // The language's rule for a use an import binds to another declaration, read only when the caller wants the results.
   const useBoundByOtherImport = occurrences ? referenceRulesFor(parsed.sup.id).useBoundByOtherImport : undefined;
   if (await policy.hidesMemberFromFile?.(index, fileId, expectedDef, equivalentDefinitions.length > 0)) return [];
+  if (
+    onReceiverProofUnavailable &&
+    expectedDef.isMember &&
+    policy.unprovenMemberImport?.(index, fileId, expectedDef, expectedNameNode)
+  ) {
+    onReceiverProofUnavailable(fileId);
+  }
   if (nameEquivalenceUnavailable) markPhpNameEquivalenceGap(index, expectedDef);
   const phpCanonicalNames = policy.namespaceClassNames
     ? await phpCanonicalDefinitionNames(index, expectedDef)
@@ -1402,6 +1410,7 @@ export async function collectVerifiedNamedNodeReferences(
           (unprovenContext ??= {
             index,
             definition: expectedDef,
+            sameFile: candidateFileKey === fileIdentityKey(expectedDef.file),
             resolve: async (at) => {
               const { line, column } = toRange(at).start;
               const result = await resolveDefinition({ file: fileId, line, column }, parsed);

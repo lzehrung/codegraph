@@ -1,0 +1,1 @@
+Remove the C# construction assignment receiver hook.

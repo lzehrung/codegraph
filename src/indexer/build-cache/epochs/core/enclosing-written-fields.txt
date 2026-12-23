@@ -1,0 +1,1 @@
+Do not type a bare field through an outer declaration when an intervening receiver can hide it.

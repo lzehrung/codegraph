@@ -1,5 +1,6 @@
 import { BATCH3_CASES } from "../helpers/header-parameter-fixture.js";
 import { withBatch3Fixture } from "../helpers/csharp-java-batch3-fixture.js";
+import { expectWrittenCalls } from "../helpers/written-receiver.js";
 import { DESIGNATOR_USES_FIXTURES, expectDesignatorUses } from "../helpers/designator-uses-fixture.js";
 import { csharpImportsForName, withCsharpGlobalUsings } from "../../src/indexer/csharp-global-usings.js";
 import * as localsAndExports from "../../src/indexer/locals-and-exports.js";
@@ -200,6 +201,66 @@ const definition: LanguageTestDefinition = {
 };
 
 runLanguageTests(definition);
+
+it("selects C# written types at fields, properties, parameters and foreach variables before nested decoys", async () => {
+  await expectWrittenCalls(
+    {
+      "Repo.cs": "namespace A;\npublic class Repo { public void Save() {} }\n",
+      "Main.cs": `using A;
+namespace App;
+class Main {
+  Repo repo;
+  Repo Prop { get; set; }
+  Other.Repo q;
+  void Field() => this.repo.Save();
+  void Property() => Prop.Save();
+  void Parameter(Repo p) => p.Save();
+  void Loop(Repo[] xs) { foreach (Repo q in xs) q.Save(); }
+  void Constructed() { var r = new Repo(); r.Save(); }
+  void Generic<Repo>(Repo p) { p.Save(); }
+  class Other { public class Repo { public void Save() {} } }
+}
+`,
+    },
+    "Main.cs",
+    { file: "Repo.cs", line: 2, token: "Save" },
+    { file: "Main.cs", line: 13, token: "Save" },
+    { 7: "Field", 8: "Property", 9: "Parameter", 10: "Loop", 11: "Constructed", 12: null },
+  );
+});
+
+it("uses the C# declaring part's imports for a partial member and an inherited field", async () => {
+  await expectWrittenCalls(
+    {
+      "A/Repo.cs": "namespace A;\npublic class Repo { public void Save() {} }\n",
+      "B/Repo.cs": "namespace B;\npublic class Repo { public void Save() {} }\n",
+      "Fields.cs": `using A;
+namespace App;
+class Base { protected Repo inherited; }
+partial class Main { Repo repo; }
+`,
+      "Methods.cs": `using B;
+namespace App;
+partial class Main : Base {
+  void Part() => this.repo.Save();
+  void Inherited() => inherited.Save();
+  void Conditional() => repo?.Save();
+}
+class Derived(Repo inherited) : Base {
+  void Explicit() => this.inherited.Save();
+}
+class Hiding : Base {
+  public new Repo inherited;
+  void Hidden() => base.inherited.Save();
+}
+`,
+    },
+    "Methods.cs",
+    { file: "A/Repo.cs", line: 2, token: "Save" },
+    { file: "B/Repo.cs", line: 2, token: "Save" },
+    { 4: "Part", 5: "Inherited", 6: "Conditional", 9: "Explicit", 13: "Hidden" },
+  );
+});
 
 it("does not use a same-named C# alias at named arguments or initializer designators", async () => {
   const fixture = DESIGNATOR_USES_FIXTURES.csharp;

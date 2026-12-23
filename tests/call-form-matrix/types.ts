@@ -65,8 +65,23 @@ export const LANGUAGE_NAMES: Readonly<Record<Language, string>> = {
   zig: "Zig",
 };
 
-/** The ten call-form columns, in the order the plan lists them. */
+/** Calls and reads where a named value supplies the receiver. */
+export const RECEIVER_FORMS = [
+  "typed-parameter",
+  "bare-field",
+  "this-field",
+  "constructor-property",
+  "inherited-field",
+  "typed-loop",
+  "constructor-local",
+  "member-read",
+  "untyped-shadow",
+] as const;
+
+export type ReceiverForm = (typeof RECEIVER_FORMS)[number];
+
 export type CallForm =
+  | ReceiverForm
   | "bare-call"
   | "qualified-call"
   | "self-member-call"
@@ -89,6 +104,7 @@ export const CALL_FORM_ORDER: readonly CallForm[] = [
   "overload-arity",
   "inherited-member",
   "super-call",
+  ...RECEIVER_FORMS,
 ];
 
 export const CALL_FORM_NAMES: Readonly<Record<CallForm, string>> = {
@@ -102,6 +118,15 @@ export const CALL_FORM_NAMES: Readonly<Record<CallForm, string>> = {
   "overload-arity": "Overload by argument count",
   "inherited-member": "Inherited member",
   "super-call": "Super/base call",
+  "typed-parameter": "Typed parameter",
+  "bare-field": "Bare field",
+  "this-field": "This/self field",
+  "constructor-property": "Constructor property",
+  "inherited-field": "Inherited field",
+  "typed-loop": "Typed loop",
+  "constructor-local": "Constructed local",
+  "member-read": "Member read",
+  "untyped-shadow": "Untyped shadow",
 };
 
 /**

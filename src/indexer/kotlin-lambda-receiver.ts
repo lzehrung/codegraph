@@ -67,6 +67,7 @@ import {
   lookupReceiverTypeExtension,
   lookupReceiverTypeMember,
   lookupUnindexedReceiverExtension,
+  projectReceiverOmits,
   sameUnindexedReceiver,
   topLevelDeclarationInScope,
 } from "./kotlin-receiver-members.js";
@@ -99,7 +100,7 @@ export type LambdaReceiver =
   /** A well-known type outside the project, with the names a bare call may bind to through it. */
   | { kind: "external"; fqn: string; names: ReadonlySet<string> }
   /** A receiver may exist, and its members are not in the index; declared type evidence can still match an extension. */
-  | { kind: "unproven"; evidence?: { node: SyntaxNodeLike; site: Site } };
+  | { kind: "unproven"; evidence?: { node: SyntaxNodeLike; site: Site }; unknownCallee?: true };
 
 /** The receivers of the lambdas of one file, by the start index of each lambda. */
 export type LambdaReceiverCache = Map<number, Promise<LambdaReceiver>>;
@@ -132,6 +133,7 @@ export type LambdaReceiverEnvironment = {
 
 const NONE: LambdaReceiver = { kind: "none" };
 const UNPROVEN: LambdaReceiver = { kind: "unproven" };
+const UNKNOWN_TRAILING_LAMBDA: LambdaReceiver = { kind: "unproven", unknownCallee: true };
 const UNPROVEN_VERDICT: LambdaReceiverVerdict = { status: "unproven" };
 const SHADOWED_VERDICT: LambdaReceiverVerdict = { status: "shadowed" };
 const NO_VERDICT: LambdaReceiverVerdict = { status: "none" };
@@ -802,7 +804,7 @@ async function receiverOfLibraryFunction(
 async function receiverOfArgument(env: LambdaReceiverEnvironment, argument: LambdaArgument): Promise<LambdaReceiver> {
   const { callee, slot } = argument;
   // An unknown callee's trailing lambda is a builder lambda as often as not; one in parentheses is a callback.
-  const unknownCallee = slot.kind === "trailing" ? UNPROVEN : NONE;
+  const unknownCallee = slot.kind === "trailing" ? UNKNOWN_TRAILING_LAMBDA : NONE;
   if (!callee) return unknownCallee;
   const name = normalizeKotlinIdentifier(sliceText(callee, env.site.parsed.source));
   // A callee the project declares nowhere is a library function, so resolving it as a project name would find nothing.
@@ -1093,13 +1095,38 @@ async function typedReceiverVerdict(
  */
 export async function kotlinLambdaReceiverVerdict(
   env: LambdaReceiverEnvironment,
-  use: { node: SyntaxNodeLike; name: string; receivers?: readonly SyntaxNodeLike[] },
+  use: { node: SyntaxNodeLike; name: string; receivers?: readonly SyntaxNodeLike[]; value?: boolean },
 ): Promise<LambdaReceiverVerdict> {
   const name = normalizeKotlinIdentifier(use.name);
   for (const scope of use.receivers ?? kotlinEnclosingReceiverScopes(use.node)) {
     const receiver = await receiverOfScope(env, scope);
     if (receiver.kind === "none") continue;
+    if (use.value && receiver.kind === "type") {
+      const found = await lookupReceiverTypeMember(
+        env.index,
+        env.site.mod,
+        use.node,
+        receiver.def,
+        use.name,
+        undefined,
+        env.resolveTypeName,
+        receiver.nullable,
+        "value",
+      );
+      if (found.status === "member") return found;
+      if (found.status === "unproven") return UNPROVEN_VERDICT;
+      continue;
+    }
     if (receiver.kind === "unproven") {
+      // A trailing lambda alone is not evidence that a receiver hides a lexical property.
+      // Bare calls and explicit `this` retain their stricter unknown-callee guard.
+      if (use.value && receiver.unknownCallee) continue;
+      if (use.value) {
+        if (scope.type === "lambda_literal" || !receiver.evidence) return UNPROVEN_VERDICT;
+        const omitted = await projectReceiverOmits(env.index, env.site.mod, use.node, receiver.evidence, name, "value");
+        if (!omitted) return UNPROVEN_VERDICT;
+        continue;
+      }
       if (!receiver.evidence) return UNPROVEN_VERDICT;
       const argumentCount =
         getCallArgumentCount({

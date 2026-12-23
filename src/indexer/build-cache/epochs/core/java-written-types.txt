@@ -1,0 +1,1 @@
+Resolve Java member selections on the written type of the positioned receiver declaration.

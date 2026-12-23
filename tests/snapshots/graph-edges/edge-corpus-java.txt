@@ -36,11 +36,13 @@ symbol cross-file-receivers/app/Main.java::a@6:7 -[member_of]-> cross-file-recei
 symbol cross-file-receivers/app/Main.java::a@6:7 -[uses]-> cross-file-receivers/store/Repo.java::Repo@2:14
 symbol cross-file-receivers/app/Main.java::b@7:7 -[calls]-> cross-file-receivers/store/Repo.java::save@3:14 site=7:30
 symbol cross-file-receivers/app/Main.java::b@7:7 -[member_of]-> cross-file-receivers/app/Main.java::Main@3:14
+symbol cross-file-receivers/app/Main.java::c@8:7 -[calls]-> cross-file-receivers/store/Repo.java::save@3:14 site=8:25
 symbol cross-file-receivers/app/Main.java::c@8:7 -[member_of]-> cross-file-receivers/app/Main.java::Main@3:14
 symbol cross-file-receivers/app/Main.java::d@9:7 -[calls]-> cross-file-receivers/app/Main.java::make@15:8 site=9:22
 symbol cross-file-receivers/app/Main.java::d@9:7 -[calls]-> cross-file-receivers/store/Repo.java::save@3:14 site=9:39
 symbol cross-file-receivers/app/Main.java::d@9:7 -[member_of]-> cross-file-receivers/app/Main.java::Main@3:14
 symbol cross-file-receivers/app/Main.java::d@9:7 -[uses]-> cross-file-receivers/store/Repo.java::Repo@2:14
+symbol cross-file-receivers/app/Main.java::e@10:7 -[calls]-> cross-file-receivers/store/Repo.java::save@3:14 site=10:42
 symbol cross-file-receivers/app/Main.java::e@10:7 -[instantiates]-> cross-file-receivers/store/Repo.java::Repo@2:14 site=10:25
 symbol cross-file-receivers/app/Main.java::e@10:7 -[member_of]-> cross-file-receivers/app/Main.java::Main@3:14
 symbol cross-file-receivers/app/Main.java::e@10:7 -[uses]-> cross-file-receivers/store/Repo.java::Repo@2:14
@@ -49,7 +51,9 @@ symbol cross-file-receivers/app/Main.java::f@11:7 -[member_of]-> cross-file-rece
 symbol cross-file-receivers/app/Main.java::f@11:7 -[uses]-> cross-file-receivers/store/Repo.java::Repo@2:14
 symbol cross-file-receivers/app/Main.java::g@12:7 -[member_of]-> cross-file-receivers/app/Main.java::Main@3:14
 symbol cross-file-receivers/app/Main.java::g@12:7 -[uses]-> cross-file-receivers/store/Repo.java::Repo@2:14
+symbol cross-file-receivers/app/Main.java::h@13:7 -[calls]-> cross-file-receivers/store/Repo.java::save@3:14 site=13:30
 symbol cross-file-receivers/app/Main.java::h@13:7 -[member_of]-> cross-file-receivers/app/Main.java::Main@3:14
+symbol cross-file-receivers/app/Main.java::i@14:7 -[calls]-> cross-file-receivers/store/Repo.java::save@3:14 site=14:56
 symbol cross-file-receivers/app/Main.java::i@14:7 -[member_of]-> cross-file-receivers/app/Main.java::Main@3:14
 symbol cross-file-receivers/app/Main.java::i@14:7 -[uses]-> cross-file-receivers/store/Repo.java::Repo@2:14
 symbol cross-file-receivers/app/Main.java::make@15:8 -[member_of]-> cross-file-receivers/app/Main.java::Main@3:14
@@ -99,6 +103,7 @@ symbol navigation/consumer/Client.java::run@10:12 -[calls]-> navigation/api/Extr
 symbol navigation/consumer/Client.java::run@10:12 -[calls]-> navigation/api/Mode.java::code@8:16 site=20:30
 symbol navigation/consumer/Client.java::run@10:12 -[calls]-> navigation/api/Named.java::label@4:20 site=25:34
 symbol navigation/consumer/Client.java::run@10:12 -[calls]-> navigation/api/Service.java::echo@12:18 site=14:33
+symbol navigation/consumer/Client.java::run@10:12 -[calls]-> navigation/api/Service.java::name@15:23 site=27:32
 symbol navigation/consumer/Client.java::run@10:12 -[calls]-> navigation/consumer/LocalPeer.java::pick@4:19 site=23:40
 symbol navigation/consumer/Client.java::run@10:12 -[instantiates]-> navigation/api/Extra.java::Extra@4:14 site=22:27
 symbol navigation/consumer/Client.java::run@10:12 -[instantiates]-> navigation/api/Service.java::Nested@14:25 site=15:34
@@ -138,12 +143,26 @@ symbol navigation/consumer/Visibility.java::Visibility@6:7 -[extends]-> navigati
 symbol navigation/consumer/Visibility.java::call@8:9 -[calls]-> navigation/api/Base.java::baseTag@4:22 site=10:22
 symbol navigation/consumer/Visibility.java::call@8:9 -[member_of]-> navigation/consumer/Visibility.java::Visibility@6:7
 symbol navigation/decoy/Service.java::send@4:17 -[member_of]-> navigation/decoy/Service.java::Service@3:14
+symbol receiver-guards/anonymous-class-override/app/Base.java::keep@4:14 -[member_of]-> receiver-guards/anonymous-class-override/app/Base.java::Base@2:14
+symbol receiver-guards/anonymous-class-override/app/Base.java::save@3:14 -[member_of]-> receiver-guards/anonymous-class-override/app/Base.java::Base@2:14
+symbol receiver-guards/anonymous-class-override/app/Main.java::direct@9:7 -[instantiates]-> receiver-guards/anonymous-class-override/app/Base.java::Base@2:14 site=10:16
+symbol receiver-guards/anonymous-class-override/app/Main.java::direct@9:7 -[member_of]-> receiver-guards/anonymous-class-override/app/Main.java::Main@2:14
+symbol receiver-guards/anonymous-class-override/app/Main.java::inherited@14:7 -[instantiates]-> receiver-guards/anonymous-class-override/app/Base.java::Base@2:14 site=15:17
+symbol receiver-guards/anonymous-class-override/app/Main.java::inherited@14:7 -[member_of]-> receiver-guards/anonymous-class-override/app/Main.java::Main@2:14
+symbol receiver-guards/anonymous-class-override/app/Main.java::named@20:7 -[calls]-> receiver-guards/anonymous-class-override/app/Base.java::save@3:14 site=22:14
+symbol receiver-guards/anonymous-class-override/app/Main.java::named@20:7 -[instantiates]-> receiver-guards/anonymous-class-override/app/Base.java::Base@2:14 site=21:18
+symbol receiver-guards/anonymous-class-override/app/Main.java::named@20:7 -[member_of]-> receiver-guards/anonymous-class-override/app/Main.java::Main@2:14
+symbol receiver-guards/anonymous-class-override/app/Main.java::run@3:7 -[instantiates]-> receiver-guards/anonymous-class-override/app/Base.java::Base@2:14 site=4:17
+symbol receiver-guards/anonymous-class-override/app/Main.java::run@3:7 -[member_of]-> receiver-guards/anonymous-class-override/app/Main.java::Main@2:14
+symbol receiver-guards/anonymous-class-override/app/Other.java::save@3:14 -[member_of]-> receiver-guards/anonymous-class-override/app/Other.java::Other@2:14
 symbol receiver-guards/enhanced-for-shadows-field/app/A.java::save@3:14 -[member_of]-> receiver-guards/enhanced-for-shadows-field/app/A.java::A@2:14
 symbol receiver-guards/enhanced-for-shadows-field/app/B.java::save@3:14 -[member_of]-> receiver-guards/enhanced-for-shadows-field/app/B.java::B@2:14
+symbol receiver-guards/enhanced-for-shadows-field/app/Main.java::run@5:7 -[calls]-> receiver-guards/enhanced-for-shadows-field/app/B.java::save@3:14 site=7:16
 symbol receiver-guards/enhanced-for-shadows-field/app/Main.java::run@5:7 -[member_of]-> receiver-guards/enhanced-for-shadows-field/app/Main.java::Main@3:14
 symbol receiver-guards/field-method-same-name/app/Main.java::Main@2:14 -[extends]-> receiver-guards/field-method-same-name/app/Base.java::Base@2:14 site=2:27
 symbol receiver-guards/field-method-same-name/app/Main.java::repo@3:9 -[instantiates]-> receiver-guards/field-method-same-name/app/Other.java::Other@2:14 site=3:29
 symbol receiver-guards/field-method-same-name/app/Main.java::repo@3:9 -[member_of]-> receiver-guards/field-method-same-name/app/Main.java::Main@2:14
+symbol receiver-guards/field-method-same-name/app/Main.java::run@4:7 -[calls]-> receiver-guards/field-method-same-name/app/Repo.java::save@3:14 site=5:17
 symbol receiver-guards/field-method-same-name/app/Main.java::run@4:7 -[member_of]-> receiver-guards/field-method-same-name/app/Main.java::Main@2:14
 symbol receiver-guards/field-method-same-name/app/Other.java::save@3:14 -[member_of]-> receiver-guards/field-method-same-name/app/Other.java::Other@2:14
 symbol receiver-guards/field-method-same-name/app/Repo.java::save@3:14 -[member_of]-> receiver-guards/field-method-same-name/app/Repo.java::Repo@2:14
@@ -168,6 +187,8 @@ symbol receiver-guards/try-with-resources-shadows-field/app/A.java::close@3:15 -
 symbol receiver-guards/try-with-resources-shadows-field/app/A.java::save@4:14 -[member_of]-> receiver-guards/try-with-resources-shadows-field/app/A.java::A@2:14
 symbol receiver-guards/try-with-resources-shadows-field/app/B.java::close@3:15 -[member_of]-> receiver-guards/try-with-resources-shadows-field/app/B.java::B@2:14
 symbol receiver-guards/try-with-resources-shadows-field/app/B.java::save@4:14 -[member_of]-> receiver-guards/try-with-resources-shadows-field/app/B.java::B@2:14
+symbol receiver-guards/try-with-resources-shadows-field/app/Main.java::run@4:7 -[calls]-> receiver-guards/try-with-resources-shadows-field/app/B.java::save@4:14 site=6:9
+symbol receiver-guards/try-with-resources-shadows-field/app/Main.java::run@4:7 -[calls]-> receiver-guards/try-with-resources-shadows-field/app/B.java::save@4:14 site=7:16
 symbol receiver-guards/try-with-resources-shadows-field/app/Main.java::run@4:7 -[instantiates]-> receiver-guards/try-with-resources-shadows-field/app/B.java::B@2:14 site=5:20
 symbol receiver-guards/try-with-resources-shadows-field/app/Main.java::run@4:7 -[member_of]-> receiver-guards/try-with-resources-shadows-field/app/Main.java::Main@2:14
 symbol receiver-scope/a/Repo.java::save@2:33 -[member_of]-> receiver-scope/a/Repo.java::Repo@2:14
@@ -175,20 +196,26 @@ symbol receiver-scope/app/Main.java::Repo@import -[Repo]-> receiver-scope/a/Repo
 symbol receiver-scope/app/Main.java::ai@7:8 -[member_of]-> receiver-scope/app/Main.java::Main@4:7
 symbol receiver-scope/app/Main.java::anon@17:8 -[member_of]-> receiver-scope/app/Main.java::Main@4:7
 symbol receiver-scope/app/Main.java::anon@17:8 -[uses]-> receiver-scope/a/Repo.java::Repo@2:14
+symbol receiver-scope/app/Main.java::inst@12:8 -[calls]-> receiver-scope/b/Repo.java::save@2:33 site=13:36
+symbol receiver-scope/app/Main.java::inst@12:8 -[calls]-> receiver-scope/b/Repo.java::save@2:33 site=14:7
 symbol receiver-scope/app/Main.java::inst@12:8 -[member_of]-> receiver-scope/app/Main.java::Main@4:7
 symbol receiver-scope/app/Main.java::inst@12:8 -[uses]-> receiver-scope/b/Repo.java::Repo@2:14
 symbol receiver-scope/app/Main.java::lam@9:8 -[member_of]-> receiver-scope/app/Main.java::Main@4:7
+symbol receiver-scope/app/Main.java::q@6:8 -[calls]-> receiver-scope/b/Repo.java::save@2:33 site=6:16
 symbol receiver-scope/app/Main.java::q@6:8 -[member_of]-> receiver-scope/app/Main.java::Main@4:7
 symbol receiver-scope/app/Main.java::sh@8:8 -[calls]-> receiver-scope/a/Repo.java::save@2:33 site=8:23
 symbol receiver-scope/app/Main.java::sh@8:8 -[member_of]-> receiver-scope/app/Main.java::Main@4:7
 symbol receiver-scope/app/Main.java::sh@8:8 -[uses]-> receiver-scope/a/Repo.java::Repo@2:14
 symbol receiver-scope/app/Main.java::st@11:8 -[calls]-> receiver-scope/a/Repo.java::save@2:33 site=11:23
 symbol receiver-scope/app/Main.java::st@11:8 -[member_of]-> receiver-scope/app/Main.java::Main@4:7
+symbol receiver-scope/app/Main.java::sw@16:8 -[calls]-> receiver-scope/b/Repo.java::save@2:33 site=16:50
 symbol receiver-scope/app/Main.java::sw@16:8 -[member_of]-> receiver-scope/app/Main.java::Main@4:7
 symbol receiver-scope/app/Main.java::sw@16:8 -[uses]-> receiver-scope/b/Repo.java::Repo@2:14
+symbol receiver-scope/app/Main.java::vr@10:8 -[calls]-> receiver-scope/b/Repo.java::save@2:33 site=10:39
 symbol receiver-scope/app/Main.java::vr@10:8 -[instantiates]-> receiver-scope/b/Repo.java::Repo@2:14 site=10:29
 symbol receiver-scope/app/Main.java::vr@10:8 -[member_of]-> receiver-scope/app/Main.java::Main@4:7
 symbol receiver-scope/app/Main.java::vr@10:8 -[uses]-> receiver-scope/b/Repo.java::Repo@2:14
+symbol receiver-scope/app/Main.java::z@17:45 -[calls]-> receiver-scope/a/Repo.java::save@2:33 site=17:53
 symbol receiver-scope/b/Repo.java::save@2:33 -[member_of]-> receiver-scope/b/Repo.java::Repo@2:14
 symbol static-argument/Members.java::call@4:22 -[member_of]-> static-argument/Members.java::A@2:7
 symbol static-argument/Members.java::f@3:7 -[calls]-> static-argument/Members.java::call@4:22 site=3:20

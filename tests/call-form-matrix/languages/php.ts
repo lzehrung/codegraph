@@ -1,11 +1,14 @@
 /**
  * PHP call-form cells (docs/plans/2026-09-28-unified-name-resolution.md, Step 1). `phpOmissions`
- * below states why one form has no cell.
+ * below explains omitted forms.
  */
 import type { CallFormOmission, MatrixCell } from "../types.js";
+import { writtenReceivers } from "./written.js";
 import { KEYWORD_ARGUMENT_FIXTURES } from "../../helpers/keyword-argument-fixture.js";
 
+const written = writtenReceivers("php");
 export const phpOmissions: readonly CallFormOmission[] = [
+  ...written.omissions,
   {
     callForm: "overload-arity",
     reason:
@@ -15,6 +18,7 @@ export const phpOmissions: readonly CallFormOmission[] = [
 ];
 
 export const phpCells: MatrixCell[] = [
+  ...written.cells,
   {
     id: "php/named-argument-label",
     language: "php",

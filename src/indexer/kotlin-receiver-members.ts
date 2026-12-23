@@ -582,8 +582,22 @@ export async function lookupUnindexedReceiverExtension(
     resolveTypeName,
   );
   if (extension.status !== "member") return extension;
+  const omitted = await projectReceiverOmits(index, mod, use, receiver, member, "call", argumentCount);
+  return (omitted ?? true) ? extension : UNPROVEN_SHADOWING;
+}
+
+/** Even if expect/actual declarations compete, every one may prove the name absent. No matching type proves nothing. */
+export async function projectReceiverOmits(
+  index: ProjectIndex,
+  mod: ModuleIndex,
+  use: SyntaxNodeLike,
+  receiver: ReceiverTypeEvidence,
+  member: string,
+  memberUse: "call" | "value",
+  argumentCount?: number,
+): Promise<boolean | undefined> {
   const declaredType = unindexedType(receiver.node);
-  if (declaredType.nullable) return extension;
+  if (declaredType.nullable) return undefined;
   const type = declaredType.name;
   let simpleName = type.text;
   for (const child of type.namedChildren) {
@@ -592,8 +606,10 @@ export async function lookupUnindexedReceiverExtension(
   const receiverPackage = getPackageDeclarationName(index, receiver.site.mod.file, "kotlin");
   const binding = findClosestScopeBinding(receiver.site.scopeIndex, type.text, type, receiver.site.parsed.sup, true);
   const projectTypeName = binding?.import?.kind === "named" ? binding.import.imported : simpleName;
-  let omitsExternalBase: ExternalBaseOmits | undefined;
-  for (const candidate of projectCallablesNamed(index, projectTypeName)) {
+  const declarations = projectCallablesNamed(index, projectTypeName);
+  if (!declarations.length) return undefined;
+  const pending = new Set<SymbolDef>();
+  for (const candidate of declarations) {
     if (candidate.kind !== SymbolKind.Class || candidate.isMember) continue;
     const packageName = getPackageDeclarationName(index, candidate.file, "kotlin");
     const samePackageType =
@@ -602,7 +618,29 @@ export async function lookupUnindexedReceiverExtension(
       normalizeKotlinIdentifier(type.text) === normalizeKotlinIdentifier(candidate.localName);
     const qualified = packageName ? `${packageName}.${candidate.localName}` : candidate.localName;
     if (!samePackageType && !resolveExternalType(receiver.site.mod, type.text, [qualified])) continue;
-    omitsExternalBase ??= externalBasesLacking(member);
+    pending.add(candidate);
+  }
+  if (!pending.size) return undefined;
+  const external = externalBasesLacking(member);
+  // A platform declaration may inherit a common interface in a different source directory.
+  // Queue every same-package candidate; none may declare the property. Never guess past an import.
+  const checkBase: ExternalBaseOmits = (spelling, declaring) => {
+    if (external(spelling, declaring)) return true;
+    const name = normalizeKotlinIdentifier(spelling);
+    if (declaring.imports.some((imp) => imp.kind === "named" && normalizeKotlinIdentifier(imp.local) === name))
+      return false;
+    const pkg = getPackageDeclarationName(index, declaring.file, "kotlin");
+    if (!pkg) return false;
+    let matched = false;
+    for (const base of projectCallablesNamed(index, name)) {
+      if (base.kind !== SymbolKind.Class || base.isMember) continue;
+      if (getPackageDeclarationName(index, base.file, "kotlin") !== pkg) continue;
+      pending.add(base);
+      matched = true;
+    }
+    return matched;
+  };
+  for (const candidate of pending) {
     const found = await findReceiverTypeMember(
       index,
       mod,
@@ -610,12 +648,12 @@ export async function lookupUnindexedReceiverExtension(
       candidate,
       member,
       argumentCount,
-      omitsExternalBase,
-      "call",
+      memberUse === "value" ? checkBase : external,
+      memberUse,
     );
-    if (found.status !== "omitted") return UNPROVEN_SHADOWING;
+    if (found.status !== "omitted") return false;
   }
-  return extension;
+  return true;
 }
 
 /** Project extensions in scope on the project receiver type `receiver`, for a call its own members cannot take. */

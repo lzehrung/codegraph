@@ -3,7 +3,7 @@
  * the compact constructor, and inner classes read them. Names the scope walker does not bind as variables would read a
  * component by mistake, so the lookup stops there instead of guessing:
  *  - a pattern variable declared earlier in the same member (`o instanceof T name`, `T(var name)`, `case T name`);
- *  - a lambda parameter, an enhanced-`for` variable, a `catch` parameter, or a try-with-resources variable in scope;
+ *  - a lambda parameter in scope;
  *  - an annotation element name (`@A(name = 1)`).
  */
 import type { SyntaxNodeLike, SyntaxTreeLike } from "../../languages/types.js";
@@ -91,45 +91,22 @@ function lambdaParameterNames(lambda: SyntaxNodeLike): SyntaxNodeLike[] {
 }
 
 /**
- * Whether a lambda parameter, an enhanced-`for` variable, a `catch` parameter, or a try-with-resources variable that the
- * scope does not bind, spelled `wanted`, is in scope at `use` below the record `owner`. It, not the component, is the name.
+ * Whether a lambda parameter spelled `wanted` is in scope at `use` below the record `owner`, or `use` is the
+ * parameter's own declaration token. It, not the component, is the name.
  */
-function unmodeledBinderInScope(
+function lambdaParameterInScope(
   use: SyntaxNodeLike,
   owner: SyntaxNodeLike,
   wanted: string,
   normalize: (name: string) => string,
 ): boolean {
-  // A name is the binder's own declaration token, or a variable of the binder that reaches `use`.
-  const bindsUse = (name: SyntaxNodeLike | null | undefined, inScope: boolean): boolean =>
-    !!name && (sameNode(name, use) || (inScope && normalize(name.text) === wanted));
   for (let node = use.parent; node && !sameNode(node, owner); node = node.parent) {
-    // Only these nodes bind a name; reading a field of any other ancestor would scan every statement of a large block.
-    switch (node.type) {
-      case "lambda_expression": {
-        const body = node.childForFieldName("body");
-        if (lambdaParameterNames(node).some((name) => bindsUse(name, within(use, body)))) return true;
-        break;
-      }
-      case "enhanced_for_statement":
-        if (bindsUse(node.childForFieldName("name"), within(use, node.childForFieldName("body")))) return true;
-        break;
-      case "catch_clause": {
-        const parameter = node.namedChildren.find((child) => child.type === "catch_formal_parameter");
-        if (bindsUse(parameter?.childForFieldName("name"), within(use, node.childForFieldName("body")))) return true;
-        break;
-      }
-      case "try_with_resources_statement": {
-        const specification = node.namedChildren.find((child) => child.type === "resource_specification");
-        // A resource is in scope in the try block and in the resources that follow it, not in `catch` or `finally`.
-        const inResourceScope = within(use, node.childForFieldName("body")) || within(use, specification);
-        const declared = (specification?.namedChildren ?? []).some((resource) =>
-          bindsUse(resource.childForFieldName("name"), inResourceScope && resource.endIndex <= use.startIndex),
-        );
-        if (declared) return true;
-        break;
-      }
-    }
+    if (node.type !== "lambda_expression") continue;
+    const inScope = within(use, node.childForFieldName("body"));
+    const bound = lambdaParameterNames(node).some(
+      (name) => sameNode(name, use) || (inScope && normalize(name.text) === wanted),
+    );
+    if (bound) return true;
   }
   return false;
 }
@@ -161,7 +138,7 @@ export function javaRecordComponentUse(state: NameLookupState): NameResolution |
   const wanted = normalizeIdentifier(state.lookupName);
   const shadowed =
     isJavaAnnotationElementName(use.node) ||
-    unmodeledBinderInScope(use.node, owner, wanted, normalizeIdentifier) ||
+    lambdaParameterInScope(use.node, owner, wanted, normalizeIdentifier) ||
     patternVariableBefore(use.parsed.tree, use.node, wanted, normalizeIdentifier);
   return shadowed ? { status: "not_found", reason: UNPROVEN_JAVA_RECORD_COMPONENT_REASON } : undefined;
 }

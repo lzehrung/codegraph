@@ -63,8 +63,27 @@ function provesPattern(expression: SyntaxNodeLike | null, pattern: SyntaxNodeLik
   );
 }
 
-/** Whether a pattern binding is proven to reach a use in an if condition/body or switch rule. */
+/**
+ * Whether the variable an enhanced-`for` or try-with-resources statement declares reaches `use`: the loop body, never
+ * the expression the loop iterates; the try block and later resources, never a `catch` or `finally` clause. Undefined
+ * for any other declaration.
+ */
+function statementBinderReaches(declaration: SyntaxNodeLike, use: SyntaxNodeLike): boolean | undefined {
+  const binder = declaration.parent;
+  if (!binder || !sameNode(binder.childForFieldName("name"), declaration)) return undefined;
+  if (binder.type === "enhanced_for_statement") {
+    return sameNode(declaration, use) || contains(binder.childForFieldName("body"), use);
+  }
+  if (binder.type !== "resource") return undefined;
+  const resources = binder.parent;
+  if (sameNode(declaration, use) || contains(resources?.parent?.childForFieldName("body"), use)) return true;
+  return contains(resources, use) && binder.endIndex <= use.startIndex;
+}
+
+/** Whether a pattern or statement binding is proven to reach a use in an if condition/body, switch rule, or statement. */
 export function javaPatternBindingVisibleAt(declaration: SyntaxNodeLike, use: SyntaxNodeLike): boolean {
+  const statementBinder = statementBinderReaches(declaration, use);
+  if (statementBinder !== undefined) return statementBinder;
   if (!isJavaPatternVariableName(declaration)) return true;
   if (sameNode(declaration, use)) return true;
   let pattern = declaration.parent;

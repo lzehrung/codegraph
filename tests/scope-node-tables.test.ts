@@ -130,6 +130,7 @@ const SCOPE_NODE_LIST_FIELDS = [
   "moduleRootTypes",
   "nonLexicalMemberPropertyTypes",
   "parameterParents",
+  "typeScopeParameterParents",
   "patternBindingTypes",
   "returnTypeParameterOwnerTypes",
   "shortVariableDeclarationTypes",

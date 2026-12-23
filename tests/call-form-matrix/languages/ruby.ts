@@ -1,10 +1,13 @@
 /**
  * Ruby call-form cells (docs/plans/2026-09-28-unified-name-resolution.md, Step 1). `rubyOmissions`
- * below states why two forms have no cell.
+ * below explains omitted forms.
  */
 import type { CallFormOmission, MatrixCell } from "../types.js";
+import { writtenReceivers } from "./written.js";
 
+const written = writtenReceivers("ruby");
 export const rubyOmissions: readonly CallFormOmission[] = [
+  ...written.omissions,
   {
     callForm: "imported-alias",
     reason:
@@ -22,6 +25,7 @@ export const rubyOmissions: readonly CallFormOmission[] = [
 ];
 
 export const rubyCells: MatrixCell[] = [
+  ...written.cells,
   {
     id: "ruby/class-body-singleton-namespace",
     language: "ruby",

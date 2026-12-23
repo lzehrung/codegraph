@@ -1,0 +1,1 @@
+Read C# declared receiver types from the binding selected by navigation.

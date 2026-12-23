@@ -1,0 +1,1 @@
+Java reads nominal receiver types at the exact field, parameter, local or statement binding.

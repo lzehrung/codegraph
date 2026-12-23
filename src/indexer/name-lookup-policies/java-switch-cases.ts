@@ -7,7 +7,13 @@ import { createLoadingParsedFileProvider, ensureParsedContextForIndex } from "..
 import { fileIdentityKey } from "../../util/paths.js";
 import { okGoToResult } from "../navigation-provenance.js";
 import { UNPROVEN_JAVA_SWITCH_CASE_REASON } from "../ambiguous-resolution.js";
-import type { BareNameUse, JvmTypeNameResolver, NameLookupState, NameResolution } from "../name-resolution-types.js";
+import type {
+  BareNameUse,
+  JvmTypeNameResolver,
+  NameLookupState,
+  NameResolution,
+  PositionedNameResolver,
+} from "../name-resolution-types.js";
 import { getCompilationUnitPeers } from "../compilation-units.js";
 import { moduleLocalDefinitionsNamed, resolveImported } from "../navigation-resolve.js";
 import type { GoToResult, ModuleIndex, SymbolDef } from "../types.js";
@@ -26,23 +32,9 @@ const JAVA_CONSTANT_SELECTOR_TYPES: Readonly<Record<string, true>> = {
   "java.lang.Character": true,
 };
 
-/** Parameters and non-final locals are never Java constant expressions. */
+/** Parameters and non-final locals (and loop, `catch`, and resource variables) are never Java constant expressions. */
 function cannotBeCaseConstant(state: NameLookupState): boolean {
-  const { use, closestBinding } = state;
-  const normalize = use.parsed.sup.normalizeIdentifier;
-  const wanted = normalize(state.lookupName);
-  for (let current = use.node.parent; current; current = current.parent) {
-    if (current.type === "method_declaration" || current.type === "constructor_declaration") break;
-    if (current.type !== "catch_clause" && current.type !== "enhanced_for_statement") continue;
-    const body = current.childForFieldName("body");
-    if (!body || use.node.startIndex < body.startIndex || use.node.endIndex > body.endIndex) continue;
-    const parameter =
-      current.type === "catch_clause"
-        ? current.namedChildren.find((child) => child.type === "catch_formal_parameter")
-        : current;
-    const name = parameter?.childForFieldName("name");
-    if (name && normalize(name.text) === wanted) return true;
-  }
+  const { closestBinding } = state;
   if (!closestBinding || closestBinding.import) return false;
   if (closestBinding.kind === "param") return true;
   if (closestBinding.kind !== "local") return false;
@@ -64,18 +56,6 @@ function cannotBeCaseConstant(state: NameLookupState): boolean {
 function subjectType(state: NameLookupState, subject: SyntaxNodeLike): SyntaxNodeLike | null {
   const { use } = state;
   const binding = findClosestScopeBinding(use.scopeIndex, subject.text, subject, use.parsed.sup);
-  for (let parent = subject.parent; parent; parent = parent.parent) {
-    if (parent.type === "method_declaration" || parent.type === "constructor_declaration") break;
-    if (parent.type !== "enhanced_for_statement") continue;
-    const body = parent.childForFieldName("body");
-    if (!body || subject.startIndex < body.startIndex || subject.endIndex > body.endIndex) continue;
-    const name = parent.childForFieldName("name");
-    if (!name || use.parsed.sup.normalizeIdentifier(name.text) !== use.parsed.sup.normalizeIdentifier(subject.text))
-      continue;
-    // A closer local inside the loop still hides the iteration variable.
-    if (binding?.node && binding.node.startIndex >= body.startIndex) break;
-    return parent.childForFieldName("type");
-  }
   let declaration = binding?.node?.parent;
   if (declaration?.type === "variable_declarator") declaration = declaration.parent;
   if (declaration?.type === "instanceof_expression") return declaration.childForFieldName("right");
@@ -87,6 +67,7 @@ async function switchFieldTypeUse(
   use: BareNameUse,
   subject: SyntaxNodeLike,
   resolveJvmTypeName: JvmTypeNameResolver,
+  resolvePositionedName: PositionedNameResolver,
 ): Promise<BareNameUse | null> {
   const fieldName = subject.childForFieldName("field");
   if (!fieldName) return null;
@@ -97,6 +78,7 @@ async function switchFieldTypeUse(
     ...use.parsed,
     scopeIndex: use.scopeIndex,
     resolveJvmTypeName,
+    resolvePositionedName,
   });
   if (field?.status !== "ok" || field.definition.kind !== SymbolKind.Variable) return null;
   const parsed = await ensureParsedContextForIndex(use.index, field.definition.file);
@@ -229,12 +211,15 @@ export async function settleJavaSwitchCase(
   subject: SyntaxNodeLike | null,
   declaredType: SyntaxNodeLike | null,
   resolveJvmTypeName: JvmTypeNameResolver,
+  resolvePositionedName: PositionedNameResolver,
   resolve: ResolveSwitchName,
   fallback: () => Promise<GoToResult | null>,
 ): Promise<GoToResult | null> {
   let typeUse: BareNameUse | null = null;
   if (declaredType) typeUse = { ...use, node: declaredType, name: declaredType.text };
-  else if (subject?.type === "field_access") typeUse = await switchFieldTypeUse(use, subject, resolveJvmTypeName);
+  else if (subject?.type === "field_access") {
+    typeUse = await switchFieldTypeUse(use, subject, resolveJvmTypeName, resolvePositionedName);
+  }
   if (typeUse) {
     const proven = await caseForDeclaredType(use, typeUse, resolve);
     if (proven === "constant") return fallback();

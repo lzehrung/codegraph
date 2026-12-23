@@ -1,3 +1,4 @@
+import { kotlinClassParameterIsProperty } from "../../languages/kotlin-graph.js";
 import type { SyntaxNodeLike } from "../../languages/types.js";
 import { isJavaProtectedDeclaration, isJavaPublicDeclaration } from "../declaration-visibility.js";
 import type { InheritedMethodSyntax } from "../inherited-method-facts.js";
@@ -68,5 +69,9 @@ export const javaDeclarations: DeclarationHooks = {
 
 export const kotlinDeclarations: DeclarationHooks = {
   inheritedMethods: kotlinInheritedMethods,
+  promotedProperties: {
+    variable: (name) =>
+      name.parent?.type === "class_parameter" && kotlinClassParameterIsProperty(name.parent) ? name : null,
+  },
   ownerFacts: { ownerTypes: JVM_OWNER_TYPES, declarationKinds: JVM_CLASSIFIER_KINDS },
 };

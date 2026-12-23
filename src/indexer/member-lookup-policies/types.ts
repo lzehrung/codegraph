@@ -265,7 +265,6 @@ export type ReceiverResolutionContext = {
   getScopeIndex: () => ScopeIndex;
   proof?: ReceiverBinding | null;
   resolvedDirect?: ResolvedExport | null;
-  hiddenReceiverType?: (expression: SyntaxNodeLike) => Promise<SymbolDef | null>;
   tree?: SyntaxTreeLike;
 };
 
@@ -577,6 +576,8 @@ export type GraphHooks = Readonly<{
 export type UnprovenReferenceContext = {
   index: ProjectIndex;
   definition: SymbolDef;
+  /** Whether the scanned file declares the definition. */
+  sameFile: boolean;
   resolve: (at: SyntaxNodeLike) => Promise<SymbolDef | undefined>;
 };
 
@@ -625,19 +626,8 @@ export type MemberLookupPolicy = {
   ) => "equivalent" | "different" | "unverified";
   /** Node kinds that are static declarations without a modifier. */
   staticDeclarationTypes?: Readonly<Record<string, true>>;
-  /** Resolve a declared receiver type through positioned source-unit lookup; a value itself cannot own members. */
-  declaredReceiverUsesNameLookup?: boolean;
-  /** A declarator gets its explicit type from this parent node, rather than from its initializer. */
-  receiverDeclaratorTypeParent?: string;
   /** Later assignments cannot change a value's explicitly declared receiver type. */
   receiverDeclaredTypeSurvivesAssignment?: boolean;
-  /** Whether a declared receiver proof belongs to the binding visible at the use. */
-  receiverDeclaredBindingVisible?: (
-    tree: SyntaxTreeLike,
-    receiver: SyntaxNodeLike,
-    declaration: SyntaxNodeLike,
-    closest: SyntaxNodeLike | null,
-  ) => boolean;
   /** A nominal receiver's members are resolved on that receiver, not through its source file's exports. */
   membersBeforeFileExports?: boolean;
   /**
@@ -717,6 +707,8 @@ export type MemberLookupPolicy = {
     context: ParsedFileContext,
     hasReference: (file: FileId, range: Range) => boolean,
   ): Promise<FileId | undefined>;
+  /** An import token excluded from the ordinary occurrence walk may itself name the member. */
+  unprovenMemberImport?(index: ProjectIndex, file: FileId, definition: SymbolDef, name: SyntaxNodeLike): boolean;
   /** For a syntax-only receiver member, bound the receiver scan. */
   syntaxOnlyReceiverReferences?(definitionName: SyntaxNodeLike):
     | {
@@ -902,6 +894,14 @@ export type DeclaredReturnRules = Readonly<{
 }>;
 export type ReceiverSyntaxRules = Readonly<{
   declaredReturn?: DeclaredReturnRules;
+  /** Exact declaration's nominal type; null blocks inference, undefined permits direct construction. */
+  writtenType?(name: SyntaxNodeLike, nullableAccess: boolean): SyntaxNodeLike | null | undefined;
+  /** Check intervening type hierarchies before using an outer field. Return true for a type with no outer instance. */
+  outerInstanceBoundary?(container: SyntaxNodeLike, source: string): boolean;
+  /** An untyped binding whose initializer is on an enclosing declaration. */
+  initializerBinding?(binding: SyntaxNodeLike): SyntaxNodeLike;
+  /** The underlying expression where a safe access or assertion admits a nullable receiver. */
+  nullableReceiver?(receiver: SyntaxNodeLike): SyntaxNodeLike | null;
   /** Type of the positioned value binding: null for an unknown type, undefined for an unbound or non-value name. */
   positionedBindingType?(
     receiver: SyntaxNodeLike,

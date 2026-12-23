@@ -1,0 +1,1 @@
+Java and Kotlin check intervening type hierarchies and enclosing instance boundaries for written field receivers.

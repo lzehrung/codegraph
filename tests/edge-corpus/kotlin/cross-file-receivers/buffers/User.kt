@@ -11,9 +11,9 @@ class User(private val buffer: Buffer, val source: Source) {
     b.size // @goto buffer_size
     h.flush() // @goto buffer_flush
     h.lock // @goto buffer_lock
-    buffer.read(2) // @goto buffer_read @known-gap missing_buffer_bare_constructor_property observed=not_found
+    buffer.read(2) // @goto buffer_read
     this.buffer.size // @goto buffer_size
-    source.close() // @goto buffer_close @known-gap missing_buffer_interface_member observed=not_found
+    source.close() // @goto buffer_close
     made.read(3) // @goto buffer_read
     val x = Buffer()
     x.read(4) // @goto buffer_read

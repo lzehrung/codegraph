@@ -207,6 +207,9 @@ export function getMemberAccessParts(
     (candidate) => candidate.nodeTypes === undefined || candidate.nodeTypes.includes(memberNode.type),
   );
   if (shape) {
+    if (typeof shape.property === "function") {
+      return { object: shapeChild(memberNode, shape.object), property: shape.property(memberNode) };
+    }
     const property =
       "navigation" in shape.property
         ? getNavigationExpressionProperty(sup, memberNode)

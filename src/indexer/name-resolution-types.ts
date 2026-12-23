@@ -22,7 +22,7 @@ export type DeferredNameRequest =
   /**
    * Kotlin lambda and extension-body receivers between the call and its enclosing type, innermost first.
    */
-  | { kind: "kotlin-lambda-receiver-member"; lookupName: string; receivers: readonly SyntaxNodeLike[] }
+  | { kind: "kotlin-lambda-receiver-member"; lookupName: string; receivers: readonly SyntaxNodeLike[]; value: boolean }
   /** A C# attribute name `Marker` names the type `Marker` or `MarkerAttribute`; both lookups settle together. */
   | { kind: "csharp-attribute-suffix" }
   /** An enclosing C# member (only a nested type in type positions) binds before a using alias of that name. */
@@ -77,6 +77,17 @@ export type JvmTypeNameResolver = (
   scopeIndex: ScopeIndex,
   node: SyntaxNodeLike,
 ) => Promise<NameResolution | null>;
+
+/** Positioned lookup used for both halves of a receiver proof, with deferred member steps settled. */
+export type PositionedNameResolver = (
+  index: ProjectIndex,
+  mod: ModuleIndex,
+  parsed: ParsedFileContext,
+  scopeIndex: ScopeIndex,
+  node: SyntaxNodeLike,
+  typeOnly: boolean,
+  resolveCallee?: (callee: SyntaxNodeLike) => Promise<SymbolDef | null>,
+) => Promise<SymbolDef | null>;
 
 /** The definition a resolution names without running deferred member steps. */
 export function definitionWithoutDeferredSteps(resolution: NameResolution | null): SymbolDef | null {

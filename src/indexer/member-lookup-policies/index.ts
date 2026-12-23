@@ -9,8 +9,8 @@ import { csharpMemberLookupPolicy } from "./csharp.js";
 import { phpMemberLookupPolicy } from "./php.js";
 import { rubyMemberLookupPolicy } from "./ruby.js";
 import { swiftMemberLookupPolicy } from "./swift.js";
-import { javaImplicitReceiverRules, javaMemberUseSyntax } from "./java-receiver.js";
-import { kotlinReceiverHooks } from "./kotlin-receiver.js";
+import { javaImplicitReceiverRules, javaMemberUseSyntax, javaReceiverSyntax } from "./java-receiver.js";
+import { kotlinPropertyReferences, kotlinReceiverHooks } from "./kotlin-receiver.js";
 import { cppQualifiedOwner, cppValueMemberBody } from "./cpp-receiver.js";
 import { goReceiverSyntax } from "./go-receiver.js";
 import {
@@ -146,9 +146,11 @@ export const MEMBER_LOOKUP_POLICIES: Readonly<Record<string, MemberLookupPolicy>
     graph: graphRulesFor("tsx"),
   },
   kotlin: {
+    ...kotlinPropertyReferences,
     separateMemberScopes: true,
     selection: { inheritOverloads: true, callSite: true },
     receiverResolution: kotlinReceiverHooks,
+    receiverDeclaredTypeSurvivesAssignment: true,
     ownerResolution: {
       ...kotlinOwnerSyntax,
       inheritedMethodFamily: "jvm",
@@ -165,6 +167,7 @@ export const MEMBER_LOOKUP_POLICIES: Readonly<Record<string, MemberLookupPolicy>
     receiverResolution: {
       implicit: javaImplicitReceiverRules,
       memberUse: javaMemberUseSyntax,
+      syntax: javaReceiverSyntax,
       access: {
         qualifiedTypeNames: true,
         unitPeerNames: true,
@@ -180,7 +183,7 @@ export const MEMBER_LOOKUP_POLICIES: Readonly<Record<string, MemberLookupPolicy>
       nonInheritedStaticOwners: { nodeTypes: { interface_declaration: true }, graphKinds: { interface: true } },
     },
     graph: graphRulesFor("java"),
-    declaredReceiverUsesNameLookup: true,
+    receiverDeclaredTypeSurvivesAssignment: true,
     membersBeforeFileExports: true,
     unprovenReferenceCandidate: javaUnprovenReferenceCandidate,
     visibleThroughUnit(index, file, definitions, definitionName) {

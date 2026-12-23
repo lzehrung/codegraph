@@ -69,12 +69,14 @@ import { nameLookupPolicyFor } from "./name-lookup-policies/index.js";
 import { rejectsLexicalBindingAtSelector, scopeNodesFor } from "./scope-nodes.js";
 import { resolveCsharpNamedArgument } from "./name-lookup-policies/csharp-named-arguments.js";
 import { settleJavaSwitchCase } from "./name-lookup-policies/java-switch-cases.js";
+import { definitionWithoutDeferredSteps } from "./name-resolution-types.js";
 import type {
   BareNameUse,
   DeferredNameRequest,
   JvmTypeNameResolver,
   NameLookupState,
   NameResolution,
+  PositionedNameResolver,
 } from "./name-resolution-types.js";
 
 export type {
@@ -122,6 +124,27 @@ export const resolveJvmTypeName: JvmTypeNameResolver = (index, mod, parsed, scop
     name: sliceText(node, parsed.source),
   };
   return withParsedFiles(files, () => resolveBareName(use));
+};
+
+export const resolvePositionedName: PositionedNameResolver = async (
+  index,
+  mod,
+  parsed,
+  scopeIndex,
+  node,
+  typeOnly,
+  resolveCallee,
+) => {
+  const files = createLoadingParsedFileProvider(index, { file: mod.file, parsed });
+  const use = { index, mod, file: mod.file, parsed, scopeIndex, files, node, name: sliceText(node, parsed.source) };
+  const result = await withParsedFiles(files, () => resolveBareName(use, typeOnly));
+  // A JVM constructor's type token may also look like a bare call. An implicit method
+  // of the enclosing class cannot supply a type, including a method's type parameter.
+  if (typeOnly && isJvmLanguage(parsed.sup.id)) {
+    return definitionWithoutDeferredSteps(result);
+  }
+  const settled = await settleNameResolution(use, result, resolveCallee ? { resolveCallee } : undefined);
+  return settled?.status === "ok" ? settled.definition : null;
 };
 
 /** File import aliases yield to closer lexical bindings unless a language policy says otherwise. */
@@ -400,7 +423,7 @@ async function settleSwiftEnumCase(use: BareNameUse, options: SettleNameOptions)
  */
 async function settleKotlinLambdaReceiver(
   use: BareNameUse,
-  request: { lookupName: string; receivers: readonly SyntaxNodeLike[] },
+  request: Extract<DeferredNameRequest, { kind: "kotlin-lambda-receiver-member" }>,
   fallback: NameResolution | null,
   options: SettleNameOptions,
 ): Promise<GoToResult | null | undefined> {
@@ -416,6 +439,7 @@ async function settleKotlinLambdaReceiver(
     node,
     name: request.lookupName,
     receivers: request.receivers,
+    value: request.value,
   });
   if (verdict.status === "member") {
     return okGoToResult(index, verdict.member, { resolution: "member-access", confidence: "medium" });
@@ -424,6 +448,7 @@ async function settleKotlinLambdaReceiver(
   const candidate = await settleNameResolution(use, fallback, options);
   if (candidate?.status !== "ok") return candidate;
   const unproven = { status: "not_found", reason: UNPROVEN_KOTLIN_LAMBDA_RECEIVER_REASON } as const;
+  if (request.value) return verdict.status === "unproven" ? unproven : candidate;
   if (verdict.status === "unproven" && candidate.definition.isMember) return unproven;
   const target = await kotlinReceiverCallFallback(env, node, candidate.definition, request.receivers);
   if (!target) return unproven;
@@ -488,6 +513,7 @@ export async function settleNameResolution(
         request.call,
         (callee) => settleNameResolution(callee, resolveBareName(callee), options),
         resolveJvmTypeName,
+        resolvePositionedName,
       );
       if (parameter) return okGoToResult(index, parameter, { resolution: "exact", confidence: "high" });
     } else if (request.kind === "java-switch-case") {
@@ -496,6 +522,7 @@ export async function settleNameResolution(
         request.subject,
         request.declaredType,
         resolveJvmTypeName,
+        resolvePositionedName,
         (subjectUse, typeOnly) => settleNameResolution(subjectUse, resolveBareName(subjectUse, typeOnly), options),
         () => settleNameResolution(use, fallback, options),
       );
@@ -532,6 +559,7 @@ export async function settleNameResolution(
               ...parsed,
               scopeIndex,
               resolveJvmTypeName,
+              resolvePositionedName,
             });
           }
           const ownerUse = {
