@@ -92,6 +92,9 @@ export const JAVA_DEF: LanguageDefinition = {
       (lambda_expression parameters: (identifier) @name)
       (inferred_parameters (identifier) @name)
       (receiver_parameter (identifier) @name)
+      (enhanced_for_statement name: (identifier) @name)
+      (catch_formal_parameter name: (identifier) @name)
+      (resource name: (identifier) @name)
       (instanceof_expression name: (identifier) @name)
       (type_pattern (identifier) @name)
       (record_pattern_component (identifier) @name)
@@ -117,7 +120,15 @@ export const JAVA_DEF: LanguageDefinition = {
     enum_declaration: "type",
   }),
   createsFunctionScope: nodeTypeIn(["method_declaration", "constructor_declaration", "lambda_expression"]),
-  createsBlockScope: nodeTypeIn(["block", "class_body", "if_statement", "switch_rule"]),
+  createsBlockScope: nodeTypeIn([
+    "block",
+    "class_body",
+    "if_statement",
+    "switch_rule",
+    "enhanced_for_statement",
+    "catch_clause",
+    "try_with_resources_statement",
+  ]),
   isDeclarationName: (node) =>
     isNameFieldOnParent(node, [
       "class_declaration",
@@ -131,6 +142,9 @@ export const JAVA_DEF: LanguageDefinition = {
       "constructor_declaration",
       "variable_declarator",
       "formal_parameter",
+      "enhanced_for_statement",
+      "catch_formal_parameter",
+      "resource",
     ]) ||
     (node.parent?.type === "lambda_expression" && node.parent.childForFieldName("parameters")?.id === node.id) ||
     (node.parent?.type === "inferred_parameters" && node.type === "identifier") ||

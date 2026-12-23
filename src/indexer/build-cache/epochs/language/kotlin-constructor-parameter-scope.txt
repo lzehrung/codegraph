@@ -1,0 +1,1 @@
+Hide a Kotlin primary-constructor parameter without val or var from members that run after construction.

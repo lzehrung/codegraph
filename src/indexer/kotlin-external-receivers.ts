@@ -144,6 +144,7 @@ const EXTERNAL_TYPE_ROWS: Readonly<Record<string, { groups: readonly string[]; o
   "java.lang.Runnable": { groups: ["any", "runnable"] },
   "java.lang.Comparable": { groups: ["any", "comparable"] },
   "java.io.Closeable": { groups: ["any", "closeable"] },
+  "java.nio.channels.ReadableByteChannel": { groups: ["any", "closeable"], own: "isOpen read" },
   "java.lang.AutoCloseable": { groups: ["any", "closeable"] },
   "java.io.Serializable": { groups: ["any"] },
   "java.lang.Cloneable": { groups: ["any"] },

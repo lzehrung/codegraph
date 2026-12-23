@@ -235,29 +235,32 @@ const JAVA_BINDER_FORMS: readonly BinderForm[] = [
     id: "EnhancedFor",
     body: "int f(java.util.List<Integer> xs) { for (Integer value : xs) { value.hashCode(); } return value; }",
     uses: [
-      [2, "not_found"],
-      [3, "not_found"],
+      [2, 2],
+      [3, 2],
       [4, 1],
     ],
+    references: { names: [1, 4], coverage: "complete" },
   },
   {
     id: "Catch",
     body: "int f() { try { hashCode(); } catch (RuntimeException value) { value.hashCode(); } return value; }",
     uses: [
-      [2, "not_found"],
-      [3, "not_found"],
+      [2, 2],
+      [3, 2],
       [4, 1],
     ],
+    references: { names: [1, 4], coverage: "complete" },
   },
   {
     id: "TryWithResources",
     body: 'int f() { try (java.io.StringReader value = new java.io.StringReader("")) { value.read(); } catch (Exception e) { int q = value; } return value; }',
     uses: [
-      [2, "not_found"],
-      [3, "not_found"],
+      [2, 2],
+      [3, 2],
       [4, 1],
       [5, 1],
     ],
+    references: { names: [1, 4, 5], coverage: "complete" },
   },
   {
     id: "NestedLambda",

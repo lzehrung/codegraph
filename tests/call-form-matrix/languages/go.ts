@@ -1,12 +1,15 @@
 /**
  * Go call-form cells (docs/plans/2026-09-28-unified-name-resolution.md, Step 1). `goOmissions`
- * below states why three forms have no cell.
+ * below explains omitted forms.
  */
 import type { CallFormOmission, MatrixCell } from "../types.js";
+import { writtenReceivers } from "./written.js";
 import { typeParameterReceiverCell } from "../../helpers/type-parameter-receiver-fixture.js";
 import { GO_BUILD_TAG_CALLABLE_SOURCES } from "../../helpers/go-build-tag-callable-fixture.js";
 
+const written = writtenReceivers("go");
 export const goOmissions: readonly CallFormOmission[] = [
+  ...written.omissions,
   {
     callForm: "self-member-call",
     reason:
@@ -29,6 +32,7 @@ export const goOmissions: readonly CallFormOmission[] = [
 ];
 
 export const goCells: MatrixCell[] = [
+  ...written.cells,
   {
     id: "go/bare-call",
     language: "go",

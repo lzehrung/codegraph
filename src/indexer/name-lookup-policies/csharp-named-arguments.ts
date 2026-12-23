@@ -4,7 +4,7 @@ import type { SyntaxNodeLike } from "../../languages/types.js";
 import type { FileId } from "../../types.js";
 import { sliceText } from "../../util/ast.js";
 import { fileIdentityKey } from "../../util/paths.js";
-import type { BareNameUse, JvmTypeNameResolver } from "../name-resolution-types.js";
+import type { BareNameUse, JvmTypeNameResolver, PositionedNameResolver } from "../name-resolution-types.js";
 import { memberAcceptsCallAt, resolveMemberAccessDefinition } from "../navigation-goto.js";
 import { definitionForBinding } from "../navigation-local.js";
 import { findClosestScopeBinding } from "../scope-lookup.js";
@@ -40,6 +40,7 @@ export async function resolveCsharpNamedArgument(
   call: SyntaxNodeLike,
   resolve: (use: BareNameUse) => Promise<GoToResult | null>,
   resolveJvmTypeName: JvmTypeNameResolver,
+  resolvePositionedName: PositionedNameResolver,
 ): Promise<SymbolDef | undefined> {
   const { index, mod, file, parsed, scopeIndex } = use;
   const { source, tree, sup } = parsed;
@@ -62,6 +63,7 @@ export async function resolveCsharpNamedArgument(
             sup,
             scopeIndex,
             resolveJvmTypeName,
+            resolvePositionedName,
             resolveLexicalBinding: (receiver) => {
               const binding = findClosestScopeBinding(scopeIndex, sliceText(receiver, source), receiver, sup);
               if (!binding || binding.import) return null;

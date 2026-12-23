@@ -429,28 +429,3 @@ export function csharpShadowedByUnmodeledBinder(
   }
   return false;
 }
-
-/** A declared receiver must be the closest binding, or the enclosing anonymous method's own parameter. */
-export function csharpReceiverDeclaredBindingVisible(
-  tree: SyntaxTreeLike,
-  receiver: SyntaxNodeLike,
-  declaration: SyntaxNodeLike,
-  closest: SyntaxNodeLike | null,
-): boolean {
-  if (sameBindingNode(closest, declaration)) {
-    const wanted = normalizeCsharpIdentifier(receiver.text);
-    for (let owner = receiver.parent; owner; owner = owner.parent) {
-      if (containsNode(owner, declaration)) {
-        return !csharpShadowedByUnmodeledBinder(tree, receiver, owner, wanted);
-      }
-    }
-    return false;
-  }
-  const parameter = declaration.parent;
-  const parameters = parameter?.type === "parameter" ? parameter.parent : null;
-  const method = parameters?.type === "parameter_list" ? parameters.parent : null;
-  if (method?.type !== "anonymous_method_expression" || !containsNode(method, receiver)) return false;
-  if (containsNode(parameters, receiver)) return false;
-  if (closest && containsNode(method, closest)) return false;
-  return !csharpShadowedByUnmodeledBinder(tree, receiver, method, normalizeCsharpIdentifier(receiver.text));
-}

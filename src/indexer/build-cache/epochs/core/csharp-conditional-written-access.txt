@@ -1,0 +1,1 @@
+Resolve direct C# conditional member access through the receiver's written binding.

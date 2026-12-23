@@ -1,14 +1,17 @@
 /**
  * Zig call-form cells (docs/plans/2026-09-28-unified-name-resolution.md, Step 1). `zigOmissions`
- * below states why three forms have no cell.
+ * below explains omitted forms.
  */
 import type { CallFormOmission, MatrixCell } from "../types.js";
+import { writtenReceivers } from "./written.js";
 
 const NO_INHERITANCE =
   "Zig has no inheritance or struct-embedding promotion mechanism; a struct that merely contains a " +
   "field of another struct type does not gain its methods, and there is no base-type keyword.";
 
+const written = writtenReceivers("zig");
 export const zigOmissions: readonly CallFormOmission[] = [
+  ...written.omissions,
   {
     callForm: "overload-arity",
     reason:
@@ -19,6 +22,7 @@ export const zigOmissions: readonly CallFormOmission[] = [
 ];
 
 export const zigCells: MatrixCell[] = [
+  ...written.cells,
   {
     id: "zig/bare-call",
     language: "zig",

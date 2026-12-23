@@ -1,11 +1,11 @@
 /**
- * C call-form cells (docs/plans/2026-09-28-unified-name-resolution.md, Step 1). C expresses only
- * "bare-call"; `cOmissions` below states why the other nine forms have no cell.
+ * C call-form cells (docs/plans/2026-09-28-unified-name-resolution.md, Step 1).
  *
  * An ordinary call can resolve by same-file source order or through a prototype in an included
  * header. Moving that prototype requires updating the includes in both translation units.
  */
 import type { CallFormOmission, MatrixCell, MatrixExtraEdge } from "../types.js";
+import { writtenReceivers } from "./written.js";
 
 const NO_RECEIVER_DISPATCH =
   "C has no receiver-based member dispatch. `docs/language-parity.md` names C as the one language " +
@@ -15,7 +15,9 @@ const NO_RECEIVER_DISPATCH =
 const NO_NAMESPACES_OR_RENAMING_IMPORTS =
   "C has no namespaces and no renaming import syntax -- `#include` never binds or renames a name.";
 
+const written = writtenReceivers("c");
 export const cOmissions: readonly CallFormOmission[] = [
+  ...written.omissions,
   { callForm: "qualified-call", reason: NO_NAMESPACES_OR_RENAMING_IMPORTS },
   { callForm: "self-member-call", reason: NO_RECEIVER_DISPATCH },
   { callForm: "typed-local-receiver", reason: NO_RECEIVER_DISPATCH },
@@ -52,6 +54,7 @@ int take(void) { int add(int, int); int (*pointer)(int, int) = &add; return poin
 });
 
 export const cCells: MatrixCell[] = [
+  ...written.cells,
   {
     id: "c/bare-call",
     language: "c",

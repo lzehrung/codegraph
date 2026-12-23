@@ -201,6 +201,11 @@ type EdgePassContext = ReceiverSyntaxContext & {
   resolveExportFrom: (file: string, exportedName: string) => SymbolDef | null;
   resolveMemberChainTarget: (chainNode: SyntaxNodeLike) => SymbolDef | null;
   resolveMemberAccessTarget: (node: SyntaxNodeLike) => Promise<SymbolDef | null>;
+  resolveWrittenOwner: (
+    receiver: SyntaxNodeLike,
+    node: SyntaxNodeLike,
+    construction?: SyntaxNodeLike,
+  ) => Promise<SymbolDef | null | undefined>;
   resolveDeclaredReturn: DeclaredReturnResolver;
   /** Whether a C++ definition declares a class, struct, or union (not a namespace). */
   cppDeclaresClass: (def: SymbolDef) => boolean;
@@ -1716,7 +1721,6 @@ export async function emitFunctionBodyEdges(
           hasLexicalBinding,
           classifyImport,
           context.scopeIndex,
-          context.tree,
         );
       const pythonInstanceReceiver =
         classAttributeMembers &&
@@ -1881,7 +1885,6 @@ export async function emitFunctionBodyEdges(
           hasLexicalBinding,
           classifyImport,
           context.scopeIndex,
-          context.tree,
         );
         if (receiverProof.kind === "declared-return") {
           (deferredSpecializedCalls ??= []).push(async () => {
@@ -1905,7 +1908,12 @@ export async function emitFunctionBodyEdges(
           return;
         }
         if (recordImportTypeCall(context, access, fromId, receiverProof)) return;
-        if (supportsDeclaredFieldChains(context.sup.id) && isMemberAccessNode(context.sup, access.receiver)) {
+        const writtenType = context.policy?.receiverResolution?.syntax?.writtenType;
+        if (
+          ((writtenType || supportsDeclaredFieldChains(context.sup.id)) &&
+            isMemberAccessNode(context.sup, access.receiver)) ||
+          context.policy?.receiverResolution?.syntax?.nullableReceiver?.(access.receiver)
+        ) {
           dottedReceiverCalls.push({ fromId, access });
           return;
         }
@@ -1930,6 +1938,31 @@ export async function emitFunctionBodyEdges(
             return;
           }
           recordReceiverCall(fromId, node, access, undefined, receiverProof);
+          return;
+        }
+        if (
+          writtenType &&
+          receiverProof.kind !== "module-import" &&
+          (isReceiverNameNode(context.sup, access.receiver.type) || receiverProof.kind === "named-type")
+        ) {
+          const construction =
+            receiverProof.kind === "named-type" && receiverProof.proof === "constructor"
+              ? receiverProof.typeNode
+              : undefined;
+          (deferredSpecializedCalls ??= []).push(async () => {
+            const owner = await context.resolveWrittenOwner(access.receiver, access.property, construction);
+            if (owner)
+              recordReceiverCall(fromId, node, access, undefined, {
+                kind: "exact-owner",
+                definition: owner,
+                memberScope: "instance",
+              });
+            else if (owner === undefined) {
+              if (qualifiedExpressionType && !context.resolveIdentifier(access.receiver.text, access.receiver)) {
+                dottedReceiverCalls.push({ fromId, access });
+              } else recordReceiverCall(fromId, node, access, undefined, receiverProof);
+            }
+          });
           return;
         }
         if (tryResolveChain(context, access.accessNode, fromId, "calls")) return;

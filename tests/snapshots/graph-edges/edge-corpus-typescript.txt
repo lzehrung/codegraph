@@ -25,6 +25,7 @@ file modules/facade.ts -> modules/renamed.ts raw=./renamed
 file modules/renamed.ts -> modules/source.ts raw=./source
 file modules/shorthand.ts -> modules/source.ts raw=./source
 file parameter-properties/consumer.ts -> parameter-properties/service.ts raw=./service
+file receiver-guards/class-expression-override/main.ts -> receiver-guards/class-expression-override/base.ts raw=./base
 file receiver-guards/closure-param-shadows-typed-param/main.ts -> receiver-guards/closure-param-shadows-typed-param/a.ts raw=./a
 file receiver-guards/nested-ns-shadows-import/main.ts -> receiver-guards/nested-ns-shadows-import/a.ts raw=./a
 file receiver-guards/param-prop-shadowed-in-ctor/main.ts -> receiver-guards/param-prop-shadowed-in-ctor/a.ts raw=./a
@@ -148,6 +149,13 @@ symbol private-names/private.tsx::#value@2:3 -[member_of]-> private-names/privat
 symbol private-names/private.tsx::#value@6:3 -[member_of]-> private-names/private.tsx::ComponentDecoy@5:7
 symbol private-names/private.tsx::render@3:3 -[calls]-> private-names/private.tsx::#value@2:3 site=3:33
 symbol private-names/private.tsx::render@3:3 -[member_of]-> private-names/private.tsx::Component@1:14
+symbol receiver-guards/class-expression-override/base.ts::save@2:3 -[member_of]-> receiver-guards/class-expression-override/base.ts::Base@1:14
+symbol receiver-guards/class-expression-override/main.ts::Base@import -[Base]-> receiver-guards/class-expression-override/base.ts::Base@1:14
+symbol receiver-guards/class-expression-override/main.ts::named@6:17 -[calls]-> receiver-guards/class-expression-override/base.ts::save@2:3 site=8:12
+symbol receiver-guards/class-expression-override/main.ts::named@6:17 -[instantiates]-> receiver-guards/class-expression-override/base.ts::Base@1:14 site=7:17
+symbol receiver-guards/class-expression-override/main.ts::named@6:17 -[uses]-> receiver-guards/class-expression-override/base.ts::Base@1:14
+symbol receiver-guards/class-expression-override/main.ts::run@2:17 -[uses]-> receiver-guards/class-expression-override/base.ts::Base@1:14
+symbol receiver-guards/class-expression-override/other.ts::save@2:3 -[member_of]-> receiver-guards/class-expression-override/other.ts::Other@1:14
 symbol receiver-guards/closure-param-shadows-typed-param/a.ts::save@2:3 -[member_of]-> receiver-guards/closure-param-shadows-typed-param/a.ts::A@1:14
 symbol receiver-guards/closure-param-shadows-typed-param/main.ts::A@import -[A]-> receiver-guards/closure-param-shadows-typed-param/a.ts::A@1:14
 symbol receiver-guards/closure-param-shadows-typed-param/main.ts::run@2:17 -[uses]-> receiver-guards/closure-param-shadows-typed-param/a.ts::A@1:14

@@ -1,11 +1,12 @@
 /** Swift call-form cells (docs/plans/2026-09-28-unified-name-resolution.md, Step 1). */
 import type { CallFormOmission, MatrixCell } from "../types.js";
+import { writtenReceivers } from "./written.js";
 import { closureParameterShadowCell } from "../../helpers/closure-parameter-shadow-fixture.js";
 import { typeParameterReceiverCell } from "../../helpers/type-parameter-receiver-fixture.js";
 import { KEYWORD_ARGUMENT_FIXTURES } from "../../helpers/keyword-argument-fixture.js";
 
-/** Every call form has a cell; nothing is omitted. */
-export const swiftOmissions: readonly CallFormOmission[] = [];
+const written = writtenReceivers("swift");
+export const swiftOmissions: readonly CallFormOmission[] = written.omissions;
 
 const reboundReceiverTypes = "struct Helper { func run() {} }\nstruct Decoy { func run() {} }\n";
 
@@ -66,6 +67,7 @@ const guardAndTupleFiles = {
 };
 
 export const swiftCells: MatrixCell[] = [
+  ...written.cells,
   closureParameterShadowCell("swift"),
   {
     id: "swift/conditional-binding-shadow",

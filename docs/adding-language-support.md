@@ -73,6 +73,7 @@ npm run build
 - Add statement parsers in `src/languages/import-statement-parsers.ts` only when a query captures whole statements.
 - Put bare-name lookup rules in `src/indexer/name-lookup-policies/` (called by shared `src/indexer/name-resolution.ts`).
 - Put member lookup rules in `src/indexer/member-lookup-policies/` (using `MemberLookupDeps`, no navigation imports).
+- For members on a value with a written type, add `receiverResolution.syntax.writtenType` to its policy. Read the exact declaration name's annotation: return the nominal type node, `null` for no proof, or `undefined` for a local whose own initializer can prove construction. Only enable `receiverDeclaredTypeSurvivesAssignment` where writes cannot change the declared type. Use the positioned lookup at the declaration, not a search for earlier matching text or an owner saved in a file's cache.
 - Normalize import bindings into `ImportBinding` behind `src/indexer.ts`. Store external names in `ExportEntry.exportedAs` and short names in `target.localName`.
 - Extend `src/graphs.ts` or `src/util.ts` only where resolution needs it. For wildcard imports, expand to multiple edges; for single-target picks, sort deterministically.
 - For statically provable dynamic loaders, add an adapter in `src/util/dynamic-import-tables.ts` (run by `src/util/specifiers.ts`).

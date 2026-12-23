@@ -1,0 +1,1 @@
+Recognize C# member binding expressions in conditional access with an explicit receiver.

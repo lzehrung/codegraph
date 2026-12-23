@@ -1,8 +1,9 @@
 /**
  * Python call-form cells (docs/plans/2026-09-28-unified-name-resolution.md, Step 1).
- * `pythonOmissions` below states why one form has no cell.
+ * `pythonOmissions` below explains omitted forms.
  */
 import type { CallFormOmission, MatrixCell } from "../types.js";
+import { writtenReceivers } from "./written.js";
 import { typeParameterReceiverCell } from "../../helpers/type-parameter-receiver-fixture.js";
 import { KEYWORD_ARGUMENT_FIXTURES } from "../../helpers/keyword-argument-fixture.js";
 import { EARLY_CALLS, PYTHON_FORWARD_SOURCES } from "../../helpers/python-forward-closure-fixture.js";
@@ -21,7 +22,9 @@ const conditionalClosure = pythonConditionalClosure(PYTHON_CONDITIONAL_CLOSURES[
 const reboundClosure = pythonReboundClosure("wrapped", true);
 const eagerReboundClosure = pythonReboundClosure("wrapped", true, { reader: "eager" });
 
+const written = writtenReceivers("python");
 export const pythonOmissions: readonly CallFormOmission[] = [
+  ...written.omissions,
   {
     callForm: "overload-arity",
     reason:
@@ -31,6 +34,7 @@ export const pythonOmissions: readonly CallFormOmission[] = [
 ];
 
 export const pythonCells: MatrixCell[] = [
+  ...written.cells,
   {
     id: "python/packaged-source-root",
     language: "python",

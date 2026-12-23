@@ -40,8 +40,8 @@ export type MemberAccessShape = {
    */
   nodeTypes?: readonly string[];
   object: MemberAccessChild;
-  /** `{ navigation: true }` defers to `getNavigationExpressionProperty`'s navigation-suffix walk. */
-  property: MemberAccessChild | { navigation: true };
+  /** A wrapper-specific selector can be extracted directly; navigation suffixes have a shared walker. */
+  property: MemberAccessChild | { navigation: true } | ((node: SyntaxNodeLike) => SyntaxNodeLike | null);
 };
 
 export type ReceiverAncestryRelation = "extends" | "implements" | "trait" | "mixin";
@@ -223,8 +223,18 @@ export const MEMBER_ACCESS_ROWS: Record<string, MemberAccessRow> = {
       staticReceiverSpelling: "normalized",
     },
     extraTraversalTypes: ["qualified_name", "alias_qualified_name"],
-    extraMemberAccessTypes: ["alias_qualified_name"],
+    extraMemberAccessTypes: ["alias_qualified_name", "conditional_access_expression"],
     memberAccessShapes: [
+      {
+        nodeTypes: ["conditional_access_expression"],
+        object: { field: "condition", fallbackIndex: 0 },
+        property: (node) => {
+          const call = node.parent;
+          if (call?.type !== "invocation_expression" || call.childForFieldName("function")?.id !== node.id) return null;
+          const binding = node.namedChildren.find((child) => child.type === "member_binding_expression");
+          return binding?.namedChildren[0] ?? null;
+        },
+      },
       {
         nodeTypes: ["alias_qualified_name"],
         object: { field: "alias", fallbackIndex: 0 },

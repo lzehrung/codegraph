@@ -1593,7 +1593,8 @@ export function buildScopeIndexFromSource(
       !preRegisteredNameSpans.has(nameSpanKey(node))
     ) {
       const kind = isParamNode(node) ? "param" : declarationKindToBindingKind(support.classifyDefinition(node));
-      addDeclSkippingTypeScope(node, kind);
+      if (parentType && row.typeScopeParameterParents?.has(parentType)) addDecl(node, kind);
+      else addDeclSkippingTypeScope(node, kind);
     }
 
     const nestedIdentifier = parentType !== undefined && idSet.has(parentType) && row.childSkipNameTypes?.has(nodeType);

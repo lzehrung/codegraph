@@ -8,6 +8,7 @@ import {
   AMBIGUOUS_STAR_IMPORT_REASON,
   CSHARP_NAMESPACE_NAME_REASON,
   NON_LEXICAL_SELECTOR_REASON,
+  UNPLACED_NAME_REASON,
   UNPROVEN_CSHARP_MEMBER_DESIGNATOR_REASON,
   UNPROVEN_JAVA_ANNOTATION_ELEMENT_REASON,
   UNRESOLVED_QUALIFIED_TYPE_REASON,
@@ -19,6 +20,7 @@ import {
 } from "../../graphs/symbol-graph-detailed/receiver-calls.js";
 import type { SyntaxNodeLike } from "../../languages/types.js";
 import { sliceText } from "../../util/ast.js";
+import { getMemberAccessParts } from "../../util/member-access.js";
 import { MEMBER_ACCESS_ROWS } from "../../util/member-access-tables.js";
 import { csharpUnparsedName, isCsharpDiscardName } from "../../util/csharp-bindings.js";
 import {
@@ -290,6 +292,10 @@ function namesAliasRequiringMemberLookup({ use, closestBinding }: NameLookupStat
  */
 function namesOuterOwnerRoot({ use, closestBinding }: NameLookupState): boolean {
   if (csharpBindingWithinOwner(closestBinding, use.node)) return false;
+  const parent = use.node.parent;
+  if (parent?.type === "conditional_access_expression" && parent.childForFieldName("condition")?.id === use.node.id) {
+    return !!getMemberAccessParts(use.parsed.sup, parent).property;
+  }
   return csharpTypeRootName(use.node);
 }
 
@@ -492,6 +498,7 @@ export const javaLookupPolicy: NameLookupPolicy = {
     if (namesCallee(use)) return binding.kind !== "function";
     if (binding.kind !== "function" || use.parsed.sup.isDeclarationName(use.node)) return false;
     if (use.node.parent?.type === "method_reference") return false;
+    if (MEMBER_LOOKUP_POLICIES.java?.receiverResolution?.implicit?.memberRoot?.(use.node)) return true;
     return hasEarlierValueBinding(binding);
   },
   beforeLexical(use) {
@@ -530,6 +537,7 @@ const RECEIVER_OUTRANKED_SCOPE_TYPES: Readonly<Record<string, true>> = {
 function bindsBelowLambdaReceivers({ closestBinding }: NameLookupState): boolean {
   if (!closestBinding || closestBinding.import) return true;
   let declaration = closestBinding.node?.parent;
+  if (declaration?.type === "class_parameter") return true;
   if (closestBinding.kind === "local" && declaration?.type === "variable_declaration") {
     declaration = declaration.parent ?? undefined;
   } else if (closestBinding.kind !== "function") {
@@ -558,6 +566,13 @@ export const kotlinLookupPolicy: NameLookupPolicy = {
     return hasEarlierValueBinding(binding);
   },
   onLocal(state, local) {
+    // A function declaration is not a value receiver. It can hide an outer property in lexical lookup.
+    if (
+      local.kind === SymbolKind.Function &&
+      MEMBER_LOOKUP_POLICIES.kotlin?.receiverResolution?.implicit?.memberRoot?.(state.use.node)
+    ) {
+      return { status: "not_found", reason: UNPLACED_NAME_REASON };
+    }
     if (namesCallee(state.use) || namesKotlinMemberReference(state.use)) {
       const declaration = state.closestBinding?.node?.parent;
       const container = declaration ? nearestMemberContainer(declaration) : null;
@@ -574,7 +589,10 @@ export const kotlinLookupPolicy: NameLookupPolicy = {
     return implicitSelf(state, lexical(state, local));
   },
   wrapRest(state, rest) {
-    if (!isImplicitSelfCall(state) || !bindsBelowLambdaReceivers(state)) return rest();
+    const node = state.use.node;
+    const getterValue = node.parent?.type === "function_body" && node.parent.parent?.type === "getter";
+    const value = getterValue || !!MEMBER_LOOKUP_POLICIES.kotlin?.receiverResolution?.implicit?.memberRoot?.(node);
+    if ((!value && !isImplicitSelfCall(state)) || !bindsBelowLambdaReceivers(state)) return rest();
     const receivers = kotlinEnclosingReceiverScopes(state.use.node);
     if (!receivers.length) return rest();
     const resolution = rest();
@@ -583,7 +601,7 @@ export const kotlinLookupPolicy: NameLookupPolicy = {
     if (named && declaresMembers(named)) return resolution;
     return {
       status: "deferred",
-      request: { kind: "kotlin-lambda-receiver-member", lookupName: state.lookupName, receivers },
+      request: { kind: "kotlin-lambda-receiver-member", lookupName: state.lookupName, receivers, value },
       fallback: resolution,
     };
   },

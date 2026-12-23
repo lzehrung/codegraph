@@ -1,12 +1,15 @@
 /**
  * Rust call-form cells (docs/plans/2026-09-28-unified-name-resolution.md, Step 1). `rustOmissions`
- * below states why two forms have no cell.
+ * below explains omitted forms.
  */
 import type { CallFormOmission, MatrixCell } from "../types.js";
+import { writtenReceivers } from "./written.js";
 import { closureParameterShadowCell } from "../../helpers/closure-parameter-shadow-fixture.js";
 import { typeParameterReceiverCell } from "../../helpers/type-parameter-receiver-fixture.js";
 
+const written = writtenReceivers("rust");
 export const rustOmissions: readonly CallFormOmission[] = [
+  ...written.omissions,
   {
     callForm: "overload-arity",
     reason:
@@ -22,6 +25,7 @@ export const rustOmissions: readonly CallFormOmission[] = [
 ];
 
 export const rustCells: MatrixCell[] = [
+  ...written.cells,
   closureParameterShadowCell("rust"),
   {
     id: "rust/bare-call-conditional-pattern-shadow",

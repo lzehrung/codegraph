@@ -1,0 +1,1 @@
+Resolve C# member owners at the declaration of the receiver in its own file and scope.

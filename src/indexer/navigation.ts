@@ -201,6 +201,7 @@ import {
   phpImportAtPosition,
   resolveBareName,
   resolveJvmTypeName,
+  resolvePositionedName,
   settleNameResolution,
   type BareNameUse,
 } from "./name-resolution.js";
@@ -669,6 +670,8 @@ async function goToDefinitionInternal(
         tree,
         sup,
         resolveJvmTypeName,
+        resolvePositionedName,
+        resolveCallee: resolveLambdaCallee,
         ...(useDeclaredReturn && receiverRules?.syntax?.declaredReturn
           ? {
               resolveDeclaredReturn: (result: CallResultEvidence) =>

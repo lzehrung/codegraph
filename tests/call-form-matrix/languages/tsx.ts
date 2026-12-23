@@ -1,13 +1,15 @@
 /** TSX call-form cells (docs/plans/2026-09-28-unified-name-resolution.md, Step 1). */
 import type { CallFormOmission, MatrixCell } from "../types.js";
+import { writtenReceivers } from "./written.js";
 import { closureParameterShadowCell } from "../../helpers/closure-parameter-shadow-fixture.js";
 import { loopCatchShadowCells } from "../../helpers/loop-catch-shadow-fixture.js";
 import { typeParameterReceiverCell } from "../../helpers/type-parameter-receiver-fixture.js";
 
-/** Every call form has a cell; nothing is omitted. */
-export const tsxOmissions: readonly CallFormOmission[] = [];
+const written = writtenReceivers("tsx");
+export const tsxOmissions: readonly CallFormOmission[] = written.omissions;
 
 export const tsxCells: MatrixCell[] = [
+  ...written.cells,
   closureParameterShadowCell("tsx"),
   ...loopCatchShadowCells("tsx"),
   {

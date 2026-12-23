@@ -1,0 +1,1 @@
+Resolve Kotlin receivers at the declaring property, parameter, local or loop variable.

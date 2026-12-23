@@ -13,7 +13,7 @@ import { SymbolKind, type ModuleIndex, type SymbolDef } from "../../indexer/type
 import { GO_SUPPORT, type LanguageSupport } from "../../languages.js";
 import type { CallableIdentity } from "../../languages/callable-arity.js";
 import { isJsTsLanguage } from "../../languages/js-family.js";
-import type { SyntaxNodeLike, SyntaxTreeLike } from "../../languages/types.js";
+import type { SyntaxNodeLike } from "../../languages/types.js";
 import { rootNodeOf, sliceText } from "../../util/ast.js";
 import { foldPhpIdentifierCase, XID_IDENTIFIER_SOURCE } from "../../util/identifiers.js";
 import { fileIdentityKey } from "../../util/paths.js";
@@ -495,7 +495,6 @@ type ReceiverTypeEvidence =
       typeNode: SyntaxNodeLike;
       origin: "constructor" | "declared-type";
       declaration?: SyntaxNodeLike;
-      fromAssignment?: boolean;
     }
   | { origin: "declared-return"; result: CallResultEvidence };
 type BindingProof =
@@ -650,6 +649,8 @@ function containsIndex(node: SyntaxNodeLike, index: number): boolean {
 }
 
 function constructorNameNode(node: SyntaxNodeLike, sup: LanguageSupport): SyntaxNodeLike | null {
+  // A Java creation with a class body is a new anonymous type that may override or add members of the named type.
+  if (node.namedChildren.some((child) => child.type === "class_body")) return null;
   // A dedicated `type` field (C#'s `object_creation_expression`, C/C++'s `new_expression`) can
   // wrap a qualified (`Outer.Inner`) or generic (`Box<int>`) shape the fallback scan below never
   // matches; a language without that field (TS/PHP's `constructor` field, or none) falls through.
@@ -966,7 +967,7 @@ function receiverBindingName(
   }
 }
 
-function constructionTypeFromBinding(
+export function constructionTypeFromBinding(
   node: SyntaxNodeLike,
   receiverName: string,
   source: string,
@@ -1001,26 +1002,6 @@ function bindingProof(
     const child = node.child(index);
     if (!child) break;
     if (child.type === "...") return { status: "unproven" };
-  }
-  if (node.type === "variable_declarator") {
-    const parent = node.parent;
-    const declaratorParent = syntax.policy?.receiverDeclaratorTypeParent;
-    if (declaratorParent && parent?.type === declaratorParent) {
-      const type = parent.childForFieldName("type");
-      if (!type) return { status: "unproven" };
-      if (type.type !== "implicit_type") {
-        const declared = declaredTypeNameNode(parent, sup, syntax.access);
-        return declared ? { status: "declared", node: declared, declaration } : { status: "unproven" };
-      }
-      const value = bindingValueExpression(node);
-      const constructed = value ? constructionTypeName(value, source, sup, syntax) : null;
-      return constructed ? { status: "type", node: constructed, declaration } : { status: "unproven" };
-    }
-  }
-  if (node.type === "assignment_expression" && syntax.policy?.receiverDeclaredTypeSurvivesAssignment) {
-    const value = bindingValueExpression(node);
-    const constructed = value ? constructionTypeName(value, source, sup, syntax) : null;
-    return constructed ? { status: "type", node: constructed, declaration } : { status: "unproven" };
   }
   const annotation = isJsTsLanguage(sup.id) ? node.childForFieldName("type") : null;
   const annotated = annotation ? (unwrapNamedType(annotation, sup) ?? typescriptImportTypeQuery(annotation)) : null;
@@ -1058,8 +1039,6 @@ function findPriorConstructorInContainer(
   let typeEvidence: ReceiverTypeEvidence | null = null;
   let sawUnproven = false;
   let declared = false;
-  const receiverPolicy = syntax.policy;
-  const retainsDeclaredType = !!receiverPolicy?.receiverDeclaredTypeSurvivesAssignment;
   const receiverStart = receiver.startIndex;
   const visit = (current: SyntaxNodeLike): boolean => {
     if (current.startIndex >= receiverStart) return true;
@@ -1067,16 +1046,10 @@ function findPriorConstructorInContainer(
     const proof = bindingProof(current, receiver, receiverName, source, sup, syntax);
     if (proof.status === "declared") {
       typeEvidence = { typeNode: proof.node, origin: "declared-type", declaration: proof.declaration };
-      declared = isJsTsLanguage(sup.id) || retainsDeclaredType;
+      declared = isJsTsLanguage(sup.id);
       return true;
     }
-    if (declared && proof.status !== "none") {
-      // A later assignment keeps the declared type, but a new declarator introduces a different binding.
-      if (!retainsDeclaredType || current.type === "assignment_expression") return true;
-      declared = false;
-      typeEvidence = null;
-      sawUnproven = false;
-    }
+    if (declared && proof.status !== "none") return true;
     if (proof.status === "unproven") {
       if (typeEvidence) {
         typeEvidence = null;
@@ -1136,7 +1109,6 @@ function findPriorConstructorInContainer(
         typeNode: proof.node,
         origin: "constructor",
         declaration: proof.declaration,
-        fromAssignment: current.type === "assignment_expression",
       };
       return true;
     }
@@ -1157,7 +1129,7 @@ function bindingContainerDeclaresNameBefore(
   sup: LanguageSupport,
   syntax: ReceiverSyntaxContext,
 ): boolean {
-  const assignmentUpdatesExisting = isJsTsLanguage(sup.id) || !!syntax.policy?.receiverDeclaredTypeSurvivesAssignment;
+  const assignmentUpdatesExisting = isJsTsLanguage(sup.id);
   const parallelBindings = syntax.policy?.receiverResolution?.syntax?.parallelBindings;
   const receiverStart = receiver.startIndex;
   const visit = (current: SyntaxNodeLike): boolean => {
@@ -1189,7 +1161,6 @@ function findVisiblePriorConstructor(
   syntax: ReceiverSyntaxContext,
 ): ReceiverTypeEvidence | null {
   let current: SyntaxNodeLike | null = receiver;
-  let assignmentFallback: ReceiverTypeEvidence | null = null;
   while (current) {
     if (
       BINDING_CONTAINER_TYPES.has(current.type) ||
@@ -1197,25 +1168,13 @@ function findVisiblePriorConstructor(
       sup.createsFunctionScope(current)
     ) {
       const constructor = findPriorConstructorInContainer(current, receiver, receiverName, source, sup, syntax);
-      const assignmentNeedsDeclaration =
-        constructor?.origin === "constructor" &&
-        constructor.fromAssignment &&
-        syntax.policy?.receiverDeclaredTypeSurvivesAssignment;
-      // A nearer assignment can still be the existing constructor proof for an untyped binding.
-      if (constructor && assignmentNeedsDeclaration && !assignmentFallback) assignmentFallback = constructor;
-      if (
-        (constructor && !assignmentNeedsDeclaration) ||
-        bindingContainerDeclaresNameBefore(current, receiver, receiverName, source, sup, syntax)
-      ) {
-        return constructor ?? assignmentFallback;
+      if (constructor || bindingContainerDeclaresNameBefore(current, receiver, receiverName, source, sup, syntax)) {
+        return constructor;
       }
     }
     current = current.parent;
   }
-  return (
-    findPriorConstructorInContainer(rootNodeOf(receiver), receiver, receiverName, source, sup, syntax) ??
-    assignmentFallback
-  );
+  return findPriorConstructorInContainer(rootNodeOf(receiver), receiver, receiverName, source, sup, syntax);
 }
 
 /** Type evidence visible at a receiver, without resolving its owner. */
@@ -1418,7 +1377,6 @@ export function classifyReceiver(
   hasLexicalBinding: (callee: SyntaxNodeLike) => boolean,
   classifyImport?: (name: string, node: SyntaxNodeLike) => "module-import" | "static-type" | null,
   scopeIndex?: ScopeIndex | (() => ScopeIndex),
-  tree?: SyntaxTreeLike,
 ): ReceiverBinding {
   const text = receiverKeywordText(sup, receiver, source, hasLexicalBinding);
   if (!text) return { kind: "unknown", receiver };
@@ -1445,6 +1403,11 @@ export function classifyReceiver(
         typeEvidence: typeNode ? { typeNode, origin: "declared-type" } : null,
         locallyBound: typeNode === null,
       };
+    } else if (receiverIsName && syntax.policy?.receiverResolution?.syntax?.writtenType) {
+      // The positioned lookup owns this name, including construction at its exact declarator.
+      const scope = typeof scopeIndex === "function" ? scopeIndex() : scopeIndex;
+      const binding = scope && findClosestScopeBinding(scope, text, receiver, sup);
+      proof = { typeEvidence: null, locallyBound: binding?.kind === "local" || binding?.kind === "param" };
     } else {
       const typeEvidence = receiverTypeEvidence(receiver, source, sup, syntax);
       proof = {
@@ -1472,13 +1435,7 @@ export function classifyReceiver(
   }
   if (proof.typeEvidence) {
     const { typeNode, origin, declaration } = proof.typeEvidence;
-    const visible = origin === "declared-type" && syntax.policy?.receiverDeclaredBindingVisible;
-    if (visible) {
-      if (!declaration || !scopeIndex || !tree) return { kind: "unknown", receiver };
-      const scope = typeof scopeIndex === "function" ? scopeIndex() : scopeIndex;
-      const binding = findClosestScopeBinding(scope, text, receiver, sup);
-      if (!visible(tree, receiver, declaration, binding?.node ?? null)) return { kind: "unknown", receiver };
-    } else if (!receiverEvidenceMatchesScope(declaration, receiver, sup, scopeIndex)) {
+    if (!receiverEvidenceMatchesScope(declaration, receiver, sup, scopeIndex)) {
       return { kind: "unknown", receiver, shadowedTypeEvidence: true };
     }
     return {

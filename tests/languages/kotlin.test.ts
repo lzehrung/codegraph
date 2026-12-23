@@ -2,6 +2,7 @@ import fsp from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
 import { describe, expect, it } from "vitest";
+import { expectWrittenCalls } from "../helpers/written-receiver.js";
 import { getUnresolvedImports } from "../../src/graphs/unresolved.js";
 import { defNodeId, type SymbolGraph } from "../../src/graphs/symbol-graph.js";
 import { buildProjectIndex, buildProjectIndexIncremental, findReferences, goToDefinition } from "../../src/index.js";
@@ -298,6 +299,138 @@ describe("Kotlin accessor and receiver type identities", () => {
       const index = await buildProjectIndex(root, { cache: "off" });
       for (const mod of index.byFile.values()) expect(mod.parseErrorRanges).toEqual([]);
       await expectKotlinReceiverReview(index, files);
+    } finally {
+      await fsp.rm(root, { recursive: true, force: true });
+    }
+  });
+});
+
+it("uses written Kotlin properties, parameters and loop variable types at their own declarations", async () => {
+  await expectWrittenCalls(
+    {
+      "lib/Repo.kt": "package lib\nclass Repo { fun save() = 1 }\n",
+      "Main.kt": `package app
+import lib.Repo
+class Main(private val held: Repo, var mutable: Repo, val repo: Other.Repo) {
+  lateinit var late: Repo
+  val field: Repo = held
+  fun first() = held.save()
+  fun explicit() = this.held.save()
+  fun second() = mutable.save()
+  fun property() = field.save()
+  fun last() = this.late.save()
+  fun shadow(repo: Repo) = repo.save()
+  fun loop(xs: List<Repo>) { for (repo: Repo in xs) repo.save() }
+  fun local(p: Repo) { var q: Repo = p; q = held; q.save() }
+  fun constructed() { val q = Repo(); q.save() }
+  fun <Repo> generic(p: Repo) { p.save() }
+}
+class Other { class Repo { fun save() = 2 } }
+`,
+    },
+    "Main.kt",
+    { file: "lib/Repo.kt", line: 2, token: "save" },
+    { file: "Main.kt", line: 17, token: "save" },
+    {
+      6: "first",
+      7: "explicit",
+      8: "second",
+      9: "property",
+      10: "last",
+      11: "shadow",
+      12: "loop",
+      13: "local",
+      14: "constructed",
+      15: null,
+    },
+  );
+});
+
+it("types a Kotlin inherited property at the base but prefers a lambda receiver's own property", async () => {
+  await expectWrittenCalls(
+    {
+      "a/Repo.kt": "package a\nclass Repo { fun save() = 1 }\n",
+      "b/Repo.kt": "package b\nclass Repo { fun save() = 2 }\n",
+      "Base.kt": "package app\nimport a.Repo\nopen class Base { val repo: Repo = Repo() }\n",
+      "Main.kt": `package app
+import b.Repo
+class Scope(val repo: a.Repo)
+fun scoped(block: Scope.() -> Unit) {}
+class Child(repo: Repo) : Base() {
+  fun inherited() = repo.save()
+  fun explicit() = this.repo.save()
+}
+class Other(val repo: Repo) {
+  fun lambda() { scoped { repo.save() } }
+}
+`,
+    },
+    "Main.kt",
+    { file: "a/Repo.kt", line: 2, token: "save" },
+    { file: "b/Repo.kt", line: 2, token: "save" },
+    { 6: "inherited", 7: "explicit", 10: "lambda" },
+  );
+});
+
+it("does not take a nullable Kotlin extension for a member or strip nullability at a plain dot", async () => {
+  await expectWrittenCalls(
+    {
+      "Repo.kt": "package app\nclass Repo { fun save() = 1 }\n",
+      "Main.kt": `package app
+fun Repo?.save() = 2
+class Main(private val repo: Repo?) {
+  fun plain() = repo.save()
+  fun safe() = repo?.save()
+  fun asserted() = repo!!.save()
+  fun param(p: Repo?) = p?.save()
+  fun field() = this.repo?.save()
+  fun checked() = this.repo!!.save()
+}
+`,
+    },
+    "Main.kt",
+    { file: "Repo.kt", line: 2, token: "save" },
+    { file: "Main.kt", line: 2, token: "save" },
+    { 4: null, 5: "safe", 6: "asserted", 7: "param", 8: "field", 9: "checked" },
+  );
+});
+
+describe("Kotlin primary-constructor parameters", () => {
+  const mainLines = [
+    "package app",
+    "open class Base(x: Int)",
+    "class Main(repo: Repo, val kept: Repo) : Base(repo.n()) {",
+    "  val a = repo.n()",
+    "  val b by lazy { repo.n() }",
+    "  val c: Int get() = repo.n()",
+    "  init { repo.n() }",
+    "  fun f() = repo.n()",
+    "  fun g() = kept.n()",
+    "  class Inner { val d = repo.n() }",
+    "}",
+    "class Repo { fun n(): Int = 1 }",
+  ];
+
+  it("reads a parameter without val or var only in the class header, initializers, and init blocks", async () => {
+    const root = await fsp.mkdtemp(path.join(os.tmpdir(), "cg-kotlin-ctor-param-"));
+    try {
+      const files = await writeFixtureFiles(root, { "Main.kt": `${mainLines.join("\n")}\n` });
+      const index = await buildProjectIndex(root, { cache: "off" });
+      const file = files["Main.kt"]!;
+      const target = async (line: number, token: string, spelling = `${token}.n`) => {
+        const column = mainLines[line - 1]!.indexOf(spelling) + 1;
+        const result = await goToDefinition(index, { file, line, column });
+        return result.status === "ok"
+          ? `${result.definition.range.start.line}:${result.definition.range.start.column}`
+          : null;
+      };
+      const parameter = `3:${mainLines[2]!.indexOf("repo") + 1}`;
+      // Construction reads the parameter: the base-class arguments, property initializers and delegates, `init`.
+      for (const line of [3, 4, 5, 7]) expect(await target(line, "repo"), `Main.kt:${line}`).toBe(parameter);
+      // A getter, a member function, and a nested class run after construction, where no property `repo` exists.
+      for (const line of [6, 8, 10]) expect(await target(line, "repo"), `Main.kt:${line}`).toBeNull();
+      // A `val` parameter is a property every member reads.
+      expect(await target(9, "kept")).toBe(`3:${mainLines[2]!.indexOf("kept") + 1}`);
     } finally {
       await fsp.rm(root, { recursive: true, force: true });
     }

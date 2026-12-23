@@ -5498,7 +5498,7 @@ describe("Receiver construction, reassignment, typed parameters, and static scop
     }
   });
 
-  it("leaves a reassigned receiver unresolved in TypeScript, Java, and Go", async () => {
+  it("keeps a written Java type but not an inferred TypeScript or Go receiver after reassignment", async () => {
     const ts = [
       "export class Lib { target(): number { return 1; } }",
       "export function other(): Lib { return new Lib(); }",
@@ -5539,9 +5539,8 @@ describe("Receiver construction, reassignment, typed parameters, and static scop
         javaFix.paths["Run.java"]!,
         4,
         columnOf(java, 4, "target();"),
-        undefined,
-        undefined,
-        "not_found",
+        javaFix.paths["Run.java"]!,
+        1,
       );
       await testGoToDefinition(
         goFix.index,

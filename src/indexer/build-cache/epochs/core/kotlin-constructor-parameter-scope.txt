@@ -1,0 +1,1 @@
+Scope a Kotlin primary-constructor parameter without val or var to its class header, initializers, and init blocks.

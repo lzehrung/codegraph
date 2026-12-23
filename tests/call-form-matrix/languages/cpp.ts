@@ -1,9 +1,10 @@
 /** C++ call-form cells (docs/plans/2026-09-28-unified-name-resolution.md, Step 1). */
 import type { CallFormOmission, MatrixCell, MatrixExtraEdge } from "../types.js";
+import { writtenReceivers } from "./written.js";
 import { typeParameterReceiverCell } from "../../helpers/type-parameter-receiver-fixture.js";
 
-/** Every call form has a cell; nothing is omitted. */
-export const cppOmissions: readonly CallFormOmission[] = [];
+const written = writtenReceivers("cpp");
+export const cppOmissions: readonly CallFormOmission[] = written.omissions;
 
 const headerFiles = (header: string) => ({
   [header]: "int add(int a, int b);\nint recur(int n);\n",
@@ -24,6 +25,7 @@ auto take() { int add(int, int); return &add; }
 const moduleUse = "import shapes;\nint probe() { return area(); }\nint unused() { int area; return 0; }\n";
 
 export const cppCells: MatrixCell[] = [
+  ...written.cells,
   {
     id: "cpp/bare-call",
     language: "cpp",

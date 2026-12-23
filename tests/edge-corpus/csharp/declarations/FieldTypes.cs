@@ -19,6 +19,6 @@ namespace A
     public class Host
     {
         private B.Repo repo = new();
-        public int Run() => this.repo.Find(); // @goto bFind=Find @known-gap field_receiver_member_goto observed=not_found
+        public int Run() => this.repo.Find(); // @goto bFind=Find
     }
 }

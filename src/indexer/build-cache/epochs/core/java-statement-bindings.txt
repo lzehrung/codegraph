@@ -1,0 +1,1 @@
+Bind Java enhanced-for, catch, and try-with-resources variables as locals of their statements.

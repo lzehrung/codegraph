@@ -109,17 +109,14 @@ describe("declared-type receiver proof", () => {
       if (refs.status === "ok") expect(refs.references).toHaveLength(2);
     });
 
-    it("decoy: a variable reassigned after a typed local declaration is left unresolved, not misresolved", async () => {
-      // Greeter and Other both declare hello(); g is declared Greeter, then reassigned before use.
-      // A plausible bug would either wrongly bind to Other.hello() or keep trusting the stale
-      // proof; the correct, honest answer is not_found once the binding becomes ambiguous.
+    it("keeps a Java local's written type after an assignment, not a subclass override", async () => {
       const text = [
         "public class P {",
         '  static class Greeter { String hello() { return "hi"; } }',
-        '  static class Other { String hello() { return "nope"; } }',
+        '  static class Other extends Greeter { String hello() { return "nope"; } }',
         "  static String use(Object raw) {",
         "    Greeter g = (Greeter) raw;",
-        "    g = null;",
+        "    g = new Other();",
         "    return g.hello();",
         "  }",
         "}",
@@ -127,7 +124,7 @@ describe("declared-type receiver proof", () => {
       ].join("\n");
       const p = await fixture("cg-decoy-", { "P.java": text });
       const goto = await goToDefinition(p.index, { file: p.f("P.java"), ...locate(text, "hello", 2) });
-      expect(goto.status).toBe("not_found");
+      expect(goto).toMatchObject({ status: "ok", definition: { range: { start: { line: 2 } } } });
     });
 
     it("decoy: a generic type parameter T is not a proven receiver type", async () => {
@@ -537,7 +534,7 @@ describe("declared-type receiver proof", () => {
           "class Host {",
           "  val repo: Repo = Repo()",
           "  val middle: Middle = Middle()",
-          "  val raw = Repo()",
+          "  val raw get() = Repo()",
           "  fun run(a: Middle): Int {",
           "    this.repo.find()",
           "    this.middle.repo.find()",

@@ -1,0 +1,1 @@
+Treat Java enhanced-for, catch, and try-with-resources variable names as declarations scoped to their statements.

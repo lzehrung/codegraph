@@ -1,5 +1,5 @@
 /** C# additions to member navigation and to reference coverage. */
-import { csharpReceiverDeclaredBindingVisible, isCsharpDiscardName } from "../../util/csharp-bindings.js";
+import { isCsharpDiscardName } from "../../util/csharp-bindings.js";
 import {
   csharpNamedArgumentCall,
   csharpUnprovenReferenceCandidate,
@@ -22,7 +22,7 @@ import type { MemberLookupPolicy } from "./types.js";
 import { csharpRecordProperty } from "./csharp-record-property.js";
 import { csharpInterfaceRenameCompanions } from "./csharp-rename.js";
 import { csharpSharedOwnerRules } from "./csharp-owner.js";
-import { csharpImplicitReceiverRules, csharpMemberUseSyntax } from "./csharp-receiver.js";
+import { csharpImplicitReceiverRules, csharpMemberUseSyntax, csharpWrittenType } from "./csharp-receiver.js";
 
 /** Method and local-function names bound call candidates; constructors can be written through type aliases. */
 function callableParameterName(definition: SymbolDef, context: ParsedFileContext): string | null {
@@ -91,13 +91,11 @@ export const csharpMemberLookupPolicy: MemberLookupPolicy = {
   receiverResolution: {
     implicit: csharpImplicitReceiverRules,
     memberUse: csharpMemberUseSyntax,
+    syntax: { writtenType: csharpWrittenType },
     construction: { namespaceQualifiedTypes: true },
     access: { namespaceScopes: true },
   },
-  declaredReceiverUsesNameLookup: true,
-  receiverDeclaratorTypeParent: "variable_declaration",
   receiverDeclaredTypeSurvivesAssignment: true,
-  receiverDeclaredBindingVisible: csharpReceiverDeclaredBindingVisible,
   membersBeforeFileExports: true,
   implicitMember: csharpRecordProperty,
   renameCompanions: csharpInterfaceRenameCompanions,

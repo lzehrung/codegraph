@@ -1,5 +1,6 @@
 /** Kotlin call-form cells (docs/plans/2026-09-28-unified-name-resolution.md, Step 1). */
 import type { CallFormOmission, MatrixCell } from "../types.js";
+import { writtenReceivers } from "./written.js";
 import {
   JVM_QUALIFIED_REVIEW_CASES,
   KOTLIN_QUALIFIED_TYPE_SOURCES,
@@ -11,10 +12,11 @@ import { KEYWORD_ARGUMENT_FIXTURES } from "../../helpers/keyword-argument-fixtur
 import { KOTLIN_EXTENSION_RECEIVER_SOURCES } from "../../helpers/kotlin-extension-receiver-fixture.js";
 import { KOTLIN_RECEIVER_REVIEW_SOURCES } from "../../helpers/kotlin-receiver-review-fixture.js";
 
-/** Every call form has a cell; nothing is omitted. */
-export const kotlinOmissions: readonly CallFormOmission[] = [];
+const written = writtenReceivers("kotlin");
+export const kotlinOmissions: readonly CallFormOmission[] = written.omissions;
 
 export const kotlinCells: MatrixCell[] = [
+  ...written.cells,
   {
     id: "kotlin/named-argument-label",
     language: "kotlin",
