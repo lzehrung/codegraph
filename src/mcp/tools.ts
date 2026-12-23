@@ -15,6 +15,8 @@ import { SymbolKind } from "../indexer/types.js";
 import { DEFAULT_SQLITE_ROW_LIMIT, MAX_SQLITE_ROW_LIMIT } from "./sqlite-guard.js";
 
 export const DEFAULT_MCP_COLLECTION_LIMIT = 25;
+/** `file_deps`, `deps` and `rdeps` return direct dependencies unless the request names a `depth`, as the CLI does. */
+export const DEFAULT_MCP_DEPENDENCY_DEPTH = 1;
 export const DEFAULT_RENAME_PREVIEW_EDITS = 5_000;
 export const MAX_RENAME_PREVIEW_EDITS = 10_000;
 export const MAX_MCP_COLLECTION_LIMIT = 500;
@@ -48,7 +50,7 @@ function dependencyInputSchema(): Tool["inputSchema"] {
     {
       direction: { type: "string", enum: ["deps", "rdeps"] },
       file: dependencyFileProperty,
-      depth: { type: "integer", minimum: 0, default: 1 },
+      depth: { type: "integer", minimum: 0, default: DEFAULT_MCP_DEPENDENCY_DEPTH },
       limit: {
         type: "integer",
         minimum: 0,
@@ -502,7 +504,7 @@ export const MCP_TOOL_REGISTRY: McpToolDefinition[] = [
     inputSchema: objectSchema(
       {
         file: dependencyFileProperty,
-        depth: { type: "integer", minimum: 0, default: 1 },
+        depth: { type: "integer", minimum: 0, default: DEFAULT_MCP_DEPENDENCY_DEPTH },
         limit: {
           type: "integer",
           minimum: 0,
@@ -521,7 +523,7 @@ export const MCP_TOOL_REGISTRY: McpToolDefinition[] = [
     inputSchema: objectSchema(
       {
         file: dependencyFileProperty,
-        depth: { type: "integer", minimum: 0, default: 1 },
+        depth: { type: "integer", minimum: 0, default: DEFAULT_MCP_DEPENDENCY_DEPTH },
         limit: {
           type: "integer",
           minimum: 0,

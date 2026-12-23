@@ -1,6 +1,6 @@
 {
   "schemaVersion": 2,
-  "generatedAt": "2026-12-23T00:48:13.464Z",
+  "generatedAt": "2026-12-23T01:19:40.125Z",
   "source": "tests/languages/*.test.ts via vitest",
   "nodeVersion": "v24.22.2",
   "numTotalTests": 1765,

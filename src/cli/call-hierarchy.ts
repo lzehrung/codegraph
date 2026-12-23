@@ -69,7 +69,7 @@ function formatCallHierarchyResponse(response: CallHierarchyResponse): string {
   const label = response.direction === "incoming" ? "Callers" : "Callees";
   const lines = [`Target: ${formatSemanticSymbol(response.target)}`, `${label}: ${response.entries.length}`];
   for (const entry of response.entries) {
-    lines.push(`${entry.depth}. ${formatSemanticSymbol(entry.symbol)}`);
+    lines.push(`depth ${entry.depth}: ${formatSemanticSymbol(entry.symbol)}`);
     for (const callsite of entry.callsites) lines.push(`   ${formatCallsite(callsite)}`);
   }
   if (response.callerContexts?.length) {

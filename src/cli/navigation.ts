@@ -15,6 +15,7 @@ import {
 } from "../indexer/types.js";
 import type { LanguageExtensionMap } from "../languages.js";
 import { fileIdentityKey, toProjectDisplayPath } from "../util/paths.js";
+import { formatFileList } from "../presentation/bounds.js";
 import { type ProjectFileDiscoveryOptions } from "../util/project-files.js";
 import {
   getCliCommandUsage,
@@ -354,9 +355,13 @@ function writePrettyReferences(context: NavigationCommandContext, result: FindRe
     const { line, column } = reference.range.start;
     context.writeStdoutLine(`${rel}:${line}:${column}`);
   }
-  if (result.referenceCoverage?.state === "partial") {
-    const reasons = result.referenceCoverage.reasons?.length ? ` (${result.referenceCoverage.reasons.join(", ")})` : "";
-    context.writeStdoutLine(`note: reference coverage partial${reasons}`);
+  const coverage = result.referenceCoverage;
+  if (coverage?.state === "partial") {
+    const reasons = coverage.reasons?.length ? ` (${coverage.reasons.join(", ")})` : "";
+    const skipped = coverage.affectedFiles?.length
+      ? `; skipped ${formatFileList(coverage.affectedFiles.map((file) => toProjectDisplayPath(context.projectRootFs, file)))}`
+      : "";
+    context.writeStdoutLine(`note: reference coverage partial${reasons}${skipped}`);
   }
 }
 

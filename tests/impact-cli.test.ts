@@ -93,6 +93,40 @@ async function createMarkdownLinkGitFixture(): Promise<{ root: string; base: str
   return { root, base, head: runGit(root, ["rev-parse", "HEAD"]) };
 }
 
+/**
+ * `total` declares the local `gross`, and the change edits the local's line. `main.ts` imports `total`; `entry.ts`
+ * imports `main.ts` and no changed symbol, so it is impacted only through the file graph.
+ */
+async function createFunctionLocalGitFixture(): Promise<{ root: string; base: string; head: string }> {
+  const root = await fsp.mkdtemp(path.join(os.tmpdir(), "dg-function-local-cli-"));
+  runGit(root, ["init"]);
+  runGit(root, ["config", "user.email", "local@test.local"]);
+  runGit(root, ["config", "user.name", "Codegraph Bot"]);
+  await fsp.mkdir(path.join(root, "src"), { recursive: true });
+  const calc = (factor: number): string =>
+    [
+      "export function total(net: number): number {",
+      `  const gross = net * ${factor};`,
+      "  return gross;",
+      "}",
+      "",
+    ].join("\n");
+  await fsp.writeFile(path.join(root, "src", "calc.ts"), calc(2), "utf8");
+  await fsp.writeFile(
+    path.join(root, "src", "main.ts"),
+    'import { total } from "./calc";\nexport const value = total(1);\n',
+    "utf8",
+  );
+  await fsp.writeFile(path.join(root, "src", "entry.ts"), 'import "./main";\n', "utf8");
+  runGit(root, ["add", "."]);
+  runGit(root, ["commit", "-m", "initial"]);
+  const base = runGit(root, ["rev-parse", "HEAD"]);
+  await fsp.writeFile(path.join(root, "src", "calc.ts"), calc(3), "utf8");
+  runGit(root, ["add", "."]);
+  runGit(root, ["commit", "-m", "change the local"]);
+  return { root, base, head: runGit(root, ["rev-parse", "HEAD"]) };
+}
+
 describe("impact CLI output", () => {
   async function createCallCompatibilityFixture(restSignature = false): Promise<{ root: string; diffText: string }> {
     const root = await fsp.mkdtemp(path.join(os.tmpdir(), "dg-impact-cli-call-"));
@@ -544,6 +578,53 @@ export function summarizeSourceOrders(rows: Array<{ amount: number; tax: number 
     },
     slowCliTimeoutMs,
   );
+
+  it(
+    "leaves function-local symbols out of the pretty list and count, keeps them in JSON, and drops the empty gap",
+    async () => {
+      const fixture = await createFunctionLocalGitFixture();
+      try {
+        const args = [
+          "impact",
+          "--root",
+          fixture.root,
+          "--provider",
+          "git",
+          "--base",
+          fixture.base,
+          "--head",
+          fixture.head,
+        ];
+        const pretty = await runImpactCli([...args, "--pretty"], { cwd: fixture.root, stdin: "" });
+
+        expect(pretty).toContain("Changed symbols: 1 (1 function-local left out)");
+        const rows = pretty.split("\n").filter((line) => /^src\/\S+/.test(line));
+        expect(rows.map((row) => row.replace(/ \(reason:.*$/, ""))).toEqual([
+          "src/calc.ts: total",
+          "src/main.ts: total",
+          "src/entry.ts",
+        ]);
+        expect(pretty).not.toMatch(/: {2}\(reason/);
+        expect(pretty).not.toMatch(/gross/);
+
+        const json = JSON.parse(await runImpactCli([...args, "--json"], { cwd: fixture.root, stdin: "" }));
+        const changed = json.changedSymbols.map((symbol: { name: string; functionScoped?: boolean }) => [
+          symbol.name,
+          symbol.functionScoped ?? false,
+        ]);
+        expect(changed).toEqual(
+          expect.arrayContaining([
+            ["total", false],
+            ["gross", true],
+          ]),
+        );
+        expect(json.impacted[0].symbols).toEqual(["gross", "total"]);
+      } finally {
+        await fsp.rm(fixture.root, { recursive: true, force: true });
+      }
+    },
+    slowCliTimeoutMs,
+  );
 });
 
 describe("review CLI output", () => {
@@ -697,6 +778,37 @@ export function summarizeOrders(rows: Array<{ amount: number; tax: number }>) {
         expect(stdout).toContain("matches src/orders-b.ts:");
       } finally {
         await fsp.rm(root, { recursive: true, force: true });
+      }
+    },
+    slowCliTimeoutMs,
+  );
+
+  it(
+    "leaves function-local symbols out of the pretty list and count and keeps them in JSON",
+    async () => {
+      const fixture = await createFunctionLocalGitFixture();
+      try {
+        const args = ["review", "--root", fixture.root, "--base", fixture.base, "--head", fixture.head];
+        const pretty = await runCodegraphCli(args, { cwd: fixture.root });
+
+        expect(pretty).toContain("Symbols changed: 1 (1 function-local left out)");
+        expect(pretty).toContain("- src/calc.ts: updated (total)");
+        expect(pretty).not.toContain("gross");
+
+        const json = JSON.parse(await runCodegraphCli([...args, "--json"], { cwd: fixture.root }));
+        expect(json.summary.symbolsChanged).toBe(2);
+        const symbols = json.changedFiles[0].symbols.map((symbol: { name: string; functionScoped?: boolean }) => [
+          symbol.name,
+          symbol.functionScoped ?? false,
+        ]);
+        expect(symbols).toEqual(
+          expect.arrayContaining([
+            ["total", false],
+            ["gross", true],
+          ]),
+        );
+      } finally {
+        await fsp.rm(fixture.root, { recursive: true, force: true });
       }
     },
     slowCliTimeoutMs,

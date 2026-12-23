@@ -8,6 +8,7 @@ import { parseAgentSymbolHandle } from "../agent/handles.js";
 import type { CurrentProjectIndexLoader } from "../indexer/load-current-index.js";
 import type { GraphAdjacencyIndex } from "../graphs/adjacency.js";
 import {
+  type DetailedCycle,
   findDetailedCycles,
   getDependencies,
   getReverseDependencies,
@@ -220,6 +221,16 @@ async function handlePathCommand(context: GraphQueryCommandContext): Promise<voi
   }
 }
 
+/** The hint names edges by file id, which is an absolute path; print the project-relative paths instead. */
+function displayCycleHint(projectRoot: string, cycle: DetailedCycle): string {
+  let hint = cycle.remediationHint;
+  const longestFirst = [...cycle.files].sort((left, right) => right.length - left.length);
+  for (const file of longestFirst) {
+    hint = hint.split(file).join(toProjectDisplayPath(projectRoot, file));
+  }
+  return hint;
+}
+
 async function handleCyclesCommand(context: GraphQueryCommandContext): Promise<void> {
   const json = context.hasFlag("--json");
   const sortModeRaw = context.getOpt("--sort") ?? "priority";
@@ -242,7 +253,8 @@ async function handleCyclesCommand(context: GraphQueryCommandContext): Promise<v
     return;
   }
 
-  context.writeStdoutLine(`Found ${cycleDetails.length} dependency cycles (sorted by ${sortMode}):`);
+  const cycleNoun = cycleDetails.length === 1 ? "cycle" : "cycles";
+  context.writeStdoutLine(`Found ${cycleDetails.length} dependency ${cycleNoun} (sorted by ${sortMode}):`);
   for (let i = 0; i < cycleDetails.length; i++) {
     const cycle = cycleDetails[i]!;
     context.writeStdoutLine(`Cycle ${i + 1} (priority=${cycle.priorityScore}):`);
@@ -265,7 +277,7 @@ async function handleCyclesCommand(context: GraphQueryCommandContext): Promise<v
         );
       }
     }
-    context.writeStdoutLine(`  Hint: ${cycle.remediationHint}`);
+    context.writeStdoutLine(`  Hint: ${displayCycleHint(context.projectRootFs, cycle)}`);
   }
 }
 

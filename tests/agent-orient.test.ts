@@ -2,6 +2,7 @@ import fs from "node:fs/promises";
 import path from "node:path";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { createAgentSession, orientCodegraph, orientCodegraphWithSession } from "../src/agent.js";
+import { formatAgentOrientation } from "../src/cli/orient.js";
 import { dedupeAgentFollowUps, formatAgentFollowUpAsCli } from "../src/agent/follow-ups.js";
 import * as duplicates from "../src/duplicates.js";
 import { spyOnDetailedGraphBuilds } from "./helpers/detailed-graph-builds.js";
@@ -254,5 +255,37 @@ describe("agent orient", () => {
       expect.anything(),
       expect.objectContaining({ countOnly: true, maxBucketSize: 64 }),
     );
+  });
+
+  it("prints each file of the pretty tree under its own folder, not under the top-level files", async () => {
+    const root = await mkTmpDir("cg-agent-orient-pretty-tree-");
+    await writeFile(root, "README.md", "# Project\n");
+    await writeFile(root, "lib/util.ts", "export const util = 1;\n");
+    await writeFile(root, "src/index.ts", "import { util } from '../lib/util';\nexport const value = util;\n");
+    await writeFile(root, "src/deep/leaf.ts", "export const leaf = 1;\n");
+
+    const response = await orientCodegraph({ root, budget: "medium" });
+    const lines = formatAgentOrientation(response).split("\n");
+    const treeStart = lines.indexOf("Tree") + 1;
+
+    expect(lines.slice(treeStart, treeStart + 7)).toEqual([
+      "- lib",
+      "  - lib/util.ts",
+      "- src",
+      "  - src/deep",
+      "    - src/deep/leaf.ts",
+      "  - src/index.ts",
+      "- README.md",
+    ]);
+    // The JSON tree keeps its order: the entries of one folder together.
+    expect(response.tree.map((entry) => entry.path)).toEqual([
+      "lib",
+      "src",
+      "README.md",
+      "lib/util.ts",
+      "src/deep",
+      "src/index.ts",
+      "src/deep/leaf.ts",
+    ]);
   });
 });

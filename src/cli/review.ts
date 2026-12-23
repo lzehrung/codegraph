@@ -19,6 +19,7 @@ import {
   REVIEW_SUMMARY_CHANGED_FILE_LIMIT,
   REVIEW_SUMMARY_SYMBOLS_PER_FILE_LIMIT,
   REVIEW_SUMMARY_TASK_LIMIT,
+  formatSymbolCount,
 } from "../presentation/bounds.js";
 import { type ProjectFileDiscoveryOptions } from "../util/project-files.js";
 import { fileIdentityKey, normalizePath } from "../util/paths.js";
@@ -177,7 +178,13 @@ function formatReviewSummary(
     lines.push(`Analysis: ${report.analysis.label}`);
   }
   lines.push(`Files changed: ${report.summary.filesChanged}`);
-  lines.push(`Symbols changed: ${report.summary.symbolsChanged}`);
+  const functionLocalSymbols = report.changedFiles.reduce(
+    (count, file) => count + file.symbols.filter((symbol) => symbol.functionScoped).length,
+    0,
+  );
+  lines.push(
+    `Symbols changed: ${formatSymbolCount(report.summary.symbolsChanged - functionLocalSymbols, functionLocalSymbols)}`,
+  );
   lines.push(
     `Candidate tests: ${report.summary.candidateTests} (high: ${candidateCounts.high}, medium: ${candidateCounts.medium}, low: ${candidateCounts.low})`,
   );
@@ -191,7 +198,8 @@ function formatReviewSummary(
     lines.push("- none");
   } else {
     for (const file of report.changedFiles.slice(0, REVIEW_SUMMARY_CHANGED_FILE_LIMIT)) {
-      const symbolNames = file.symbols.slice(0, REVIEW_SUMMARY_SYMBOLS_PER_FILE_LIMIT).map((symbol) => symbol.name);
+      const listedSymbols = file.symbols.filter((symbol) => !symbol.functionScoped);
+      const symbolNames = listedSymbols.slice(0, REVIEW_SUMMARY_SYMBOLS_PER_FILE_LIMIT).map((symbol) => symbol.name);
       const symbolSummary = symbolNames.length ? ` (${symbolNames.join(", ")})` : "";
       lines.push(`- ${file.file}: ${file.status}${symbolSummary}`);
     }

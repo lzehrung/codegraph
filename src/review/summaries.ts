@@ -499,6 +499,12 @@ export async function summarizeChangedFiles(input: {
   );
 
   const changedSymbolsForCompatibility = fileEntries.flatMap((entry) => entry.changedSymbols);
+  // `changedSymbolToDef` drops the fact, so the handles of function-local changed symbols are kept here.
+  const functionScopedHandles = new Set(
+    changedSymbolsForCompatibility
+      .filter((symbol) => symbol.functionScoped)
+      .map((symbol) => symbolId(changedSymbolToDef(symbol))),
+  );
   const memberResolutionCoverage = computeMemberResolutionCoverage(changedSymbolsForCompatibility, index);
   if (memberResolutionCoverage.limitedLanguages.length) {
     diagnostics.memberResolutionCoverage = memberResolutionCoverage;
@@ -548,6 +554,7 @@ export async function summarizeChangedFiles(input: {
       kind: local.kind,
       handle,
       exported: isExported(moduleIndex, handle),
+      ...(local.functionScoped || functionScopedHandles.has(handle) ? { functionScoped: true } : {}),
     };
     const callCompatibility = compatibilityByHandle.get(handle);
     if (callCompatibility?.length) {
@@ -623,6 +630,7 @@ export async function summarizeChangedFiles(input: {
                 kind: local.kind,
                 handle,
                 exported: isExported(deletedSnapshot.module, handle),
+                ...(local.functionScoped ? { functionScoped: true } : {}),
                 ...(definitionSnippet ? { definitionSnippet } : {}),
               };
             })
@@ -633,6 +641,7 @@ export async function summarizeChangedFiles(input: {
                 kind: local.kind,
                 handle,
                 exported: isExported(deletedSnapshot.module, handle),
+                ...(local.functionScoped ? { functionScoped: true } : {}),
               };
             });
         const exportSymbols = buildExportSummaries(file, listReviewableExports(deletedSnapshot.module));

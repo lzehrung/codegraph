@@ -30,6 +30,8 @@ export type ReviewSymbolCallsite = {
 export type ReviewSymbolSummary = {
   name: string;
   kind: string;
+  /** Set to `true` only for a local or a parameter of a function, as on an impact `changedSymbols` entry. */
+  functionScoped?: boolean;
   handle: string;
   exported: boolean;
   callCompatibility?: CallCompatibilityHint[];

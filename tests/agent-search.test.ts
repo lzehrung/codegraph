@@ -8,7 +8,12 @@ import {
   type AgentProjectSnapshot,
   type AgentSession,
 } from "../src/agent/session.js";
-import { searchCodegraph, searchCodegraphWithSession, type AgentSearchResult } from "../src/agent/search.js";
+import {
+  formatAgentSearchResponse,
+  searchCodegraph,
+  searchCodegraphWithSession,
+  type AgentSearchResult,
+} from "../src/agent/search.js";
 import { formatAgentFollowUpAsCli } from "../src/agent/follow-ups.js";
 import { formatAgentFileHandle, formatAgentSymbolHandle } from "../src/agent/handles.js";
 import type { SymbolEdge, SymbolGraph, SymbolNode } from "../src/graphs.js";
@@ -158,6 +163,23 @@ describe("agent search", () => {
     expect(indexed.results.some((result) => result.label === "日本")).toBeTruthy();
     expect(accentedText.results.some((result) => result.file.includes("café-日本.ts"))).toBeTruthy();
     expect(unicodePath.results.some((result) => result.file.includes("café-日本.ts"))).toBeTruthy();
+  });
+
+  it("prints a chunk hit as file:line, not with the column 0 that the chunk range stores", async () => {
+    const root = await mkRepo();
+
+    const response = await searchCodegraph({ root, query: "call compatibility", mode: "text", limit: 5 });
+    const chunk = response.results.find((result) => result.kind === "chunk" && result.file === "docs/agent-search.md");
+    expect(chunk?.range?.start.column).toBe(0);
+    const pretty = formatAgentSearchResponse(response).split("\n");
+    const line = pretty.find((entry) => entry.includes("[chunk] docs/agent-search.md:"));
+
+    expect(line).toMatch(/\[chunk\] docs\/agent-search\.md:\d+ score=/);
+    expect(pretty.some((entry) => /:\d+:0\b/.test(entry))).toBe(false);
+
+    // A symbol keeps its 1-based column.
+    const symbols = await searchCodegraph({ root, query: "validateUser", mode: "symbol", limit: 1 });
+    expect(formatAgentSearchResponse(symbols)).toMatch(/\[symbol\] src\/auth\.ts:1:17 /);
   });
 
   it("shell-quotes generated follow-up commands for path metacharacters", async () => {

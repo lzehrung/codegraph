@@ -53,6 +53,21 @@ describe("symbols CLI", () => {
     expect(result.stdout).toContain("Symbols: ");
     expect(result.stdout).toContain("Service [class] src/service.ts:1:");
     expect(result.stdout).not.toContain('"schemaVersion"');
+
+    const json = await captureCli(["symbols", "Service", "--root", root, "--cache", "off", "--json"]);
+    const parsed: unknown = JSON.parse(json.stdout);
+    if (!isPlainRecord(parsed) || !Array.isArray(parsed.symbols)) throw new Error("symbols JSON response was invalid");
+    const handles = parsed.symbols.flatMap((symbol) =>
+      isPlainRecord(symbol) && typeof symbol.handle === "string" ? [symbol.handle] : [],
+    );
+    expect(handles).toHaveLength(parsed.symbols.length);
+    // Other commands take the handle, so the pretty output prints it under each symbol.
+    const lines = result.stdout.split("\n");
+    for (const handle of handles) {
+      const handleIndex = lines.indexOf(`  handle: ${handle}`);
+      expect(handleIndex).toBeGreaterThan(0);
+      expect(lines[handleIndex - 1]).toContain(" [");
+    }
   });
 
   it("composes kind, exported, file-glob, import, and limit options", async () => {

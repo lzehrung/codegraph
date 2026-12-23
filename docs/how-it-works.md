@@ -92,9 +92,9 @@ $ codegraph goto src/invoice.ts:6:19 --json
 $ codegraph callers src/pricing.ts::priceWithTax
 Target: priceWithTax [function] src/pricing.ts:3:17
 Callers: 2
-1. renderInvoice [function] src/invoice.ts:4:17
+depth 1: renderInvoice [function] src/invoice.ts:4:17
    src/invoice.ts:6:19-6:31
-1. orderTotal [function] src/order-service.ts:22:3
+depth 1: orderTotal [function] src/order-service.ts:22:3
    src/order-service.ts:26:12-26:24
 ```
 
@@ -150,12 +150,12 @@ $ codegraph refs src/order-service.ts::createOrder
 src/handler.ts:27:25
 src/order-service.ts:15:3
 tests/order-service.spec.ts:8:27
-note: reference coverage partial (strategy_unavailable)
+note: reference coverage partial (strategy_unavailable); skipped scripts/seed.js
 ```
 
 <!-- example:how-partial:end -->
 
-`scripts/seed.js` calls `service.createOrder(...)` on a parameter with no declared type, so Codegraph cannot prove which class `service` holds and does not list the call. Pretty output names the reason; `--json` also lists `referenceCoverage.affectedFiles`, as the [MCP example](./mcp.md#read-a-partial-answer) shows. Common causes and what to do:
+`scripts/seed.js` calls `service.createOrder(...)` on a parameter with no declared type, so Codegraph cannot prove which class `service` holds and does not list the call. Pretty output names the reason and the skipped file; `--json` lists every skipped file in `referenceCoverage.affectedFiles`, as the [MCP example](./mcp.md#read-a-partial-answer) shows. Common causes and what to do:
 
 | Cause                                    | What you see                                                                              | What to do                                                                           |
 | ---------------------------------------- | ----------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------ |

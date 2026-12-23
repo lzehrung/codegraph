@@ -26,8 +26,8 @@ afterAll(async () => {
   await fs.rm(root, { recursive: true, force: true });
 });
 
-async function symbolHandle(name: string): Promise<string> {
-  const result = await captureCli(["symbols", name, "--root", root, "--cache", "off", "--json"]);
+async function symbolHandle(name: string, projectRoot = root): Promise<string> {
+  const result = await captureCli(["symbols", name, "--root", projectRoot, "--cache", "off", "--json"]);
   const parsed: unknown = JSON.parse(result.stdout);
   if (!isPlainRecord(parsed) || !Array.isArray(parsed.symbols)) throw new Error("symbols response was invalid");
   const match = parsed.symbols.find((candidate) => isPlainRecord(candidate) && candidate.localName === name);
@@ -83,8 +83,9 @@ describe("call hierarchy CLI", () => {
     expect(stripCliProgressLines(callees.stderr)).toBe("");
     expect(callees.stdout).toContain("Target: outer [function] calls.ts:3:");
     expect(callees.stdout).toContain("Callees: 2");
-    expect(callees.stdout).toContain("1. middle [function] calls.ts:2:");
-    expect(callees.stdout).toContain("2. leaf [function] calls.ts:1:");
+    expect(callees.stdout).toContain("depth 1: middle [function] calls.ts:2:");
+    expect(callees.stdout).toContain("depth 2: leaf [function] calls.ts:1:");
+    expect(callees.stdout).not.toMatch(/^\d+\. /m);
     expect(callees.stdout).toMatch(/calls\.ts:3:\d+-3:\d+/);
     expect(callees.stdout).not.toContain('"schemaVersion"');
 
@@ -92,6 +93,34 @@ describe("call hierarchy CLI", () => {
     const recursion = await captureCli(["callees", recursive, "--root", root, "--cache", "off", "--json"]);
     const parsed: unknown = JSON.parse(recursion.stdout);
     expect(parsed).toMatchObject({ entries: [{ symbol: { name: "recursive" }, depth: 1 }] });
+  });
+
+  it("prints the depth of each caller so that two direct callers do not read as list items 1 and 2", async () => {
+    const callersRoot = await fs.mkdtemp(path.join(os.tmpdir(), "codegraph-cli-callers-depth-"));
+    try {
+      await fs.writeFile(
+        path.join(callersRoot, "calls.ts"),
+        [
+          "export function target(): number { return 1; }",
+          "export function firstCaller(): number { return target(); }",
+          "export function secondCaller(): number { return target(); }",
+          "export function indirect(): number { return firstCaller(); }",
+        ].join("\n"),
+      );
+      const handle = await symbolHandle("target", callersRoot);
+      const result = await captureCli(["callers", handle, "--root", callersRoot, "--cache", "off", "--depth", "2"]);
+
+      expect(result.exitCode).toBeUndefined();
+      const entryLines = result.stdout.split("\n").filter((line) => /^depth \d+: /.test(line));
+      expect(entryLines.map((line) => line.replace(/ \[.*$/, ""))).toEqual([
+        "depth 1: firstCaller",
+        "depth 1: secondCaller",
+        "depth 2: indirect",
+      ]);
+      expect(result.stdout).not.toMatch(/^\d+\. /m);
+    } finally {
+      await fs.rm(callersRoot, { recursive: true, force: true });
+    }
   });
 
   it("registers command help, validates public bounds, and rejects non-callable targets", async () => {
@@ -301,9 +330,9 @@ describe("call hierarchy CLI at the depth cap", () => {
     expect(result.exitCode).toBeUndefined();
     expect(result.stdout).toContain("Callees: 3");
     // Each function sits on its own line, so f1 is declared on line 2 and f3 on line 4.
-    expect(result.stdout).toContain("1. f1 [function] chain.ts:2:17");
-    expect(result.stdout).toContain("3. f3 [function] chain.ts:4:17");
-    expect(result.stdout).not.toContain("4. f4");
+    expect(result.stdout).toContain("depth 1: f1 [function] chain.ts:2:17");
+    expect(result.stdout).toContain("depth 3: f3 [function] chain.ts:4:17");
+    expect(result.stdout).not.toContain("depth 4: f4");
     expect(result.stdout).toContain("Omitted symbols: 12");
   });
 });

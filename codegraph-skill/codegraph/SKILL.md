@@ -45,7 +45,7 @@ Queries reuse the disk index automatically; `init`, `index`, and `sync` are not 
 
 - CLI `goto` / `refs`: pass `file:line:column`, `file::symbol`, a returned `symbol:` handle, or `file` alone (`refs` checks every definition; `goto` resolves a single-definition file or returns candidates). Do not mix forms.
 - CLI `<sym>` (`callers`, `callees`, `supertypes`, `subtypes`, `implementations`, `rename-preview`, `refactor-plan`): pass a returned `symbol:` handle, a unique exact name, a single-definition file, or `file:line[:column]`. Ambiguous names return copyable handles.
-- CLI `deps` / `rdeps` and MCP `file_deps`: pass a file, `file::symbol`, or `symbol:` handle. They traverse the declaring file, not symbol calls.
+- CLI `deps` / `rdeps` and MCP `file_deps`: pass a file, `file::symbol`, or `symbol:` handle. They traverse the declaring file, not symbol calls, and list direct dependencies unless you pass `--depth` / `depth`.
 - MCP `goto` / `refs`: pass `file`, `line`, `column` together, or pass `handle` (`symbol:` handle or `file::symbol`). Never mix `handle` with coordinates.
 - MCP `calls`, `type_hierarchy`, `implementations`, `rename_preview`, `refactor_plan`, `get_symbol`: pass a returned `handle`. Do not invent handles.
 - MCP `review` and `impact` require `base` and `head`. CLI `review` and `impact` default to local changes.
@@ -59,7 +59,7 @@ Queries reuse the disk index automatically; `init`, `index`, and `sync` are not 
 
 ## When to trust an answer
 
-- Require `referenceCoverage.state: complete` before claiming no other uses. Any `partial` reason means candidates were skipped; `complete` still covers indexed candidates only, not dynamic imports or wider compiler units outside same-directory lookup.
+- Require `referenceCoverage.state: complete` before claiming no other uses. Any `partial` reason means candidates were skipped (pretty `refs` and `rename-preview` name them; JSON has `referenceCoverage.affectedFiles` and `unsafeSites[].uncheckedFiles`); `complete` still covers indexed candidates only, not dynamic imports or wider compiler units outside same-directory lookup.
 - Missing `calls`, `type_hierarchy`, or `implementations` edges do not prove absence.
 - `truncated`, `omitted`, and `omittedCounts` mark incomplete results; narrow the query or raise the limit.
 - `sourceTooLarge` and `queryFailure` in `analysis` / backend reports mean skipped or failed work, not absent symbols.
@@ -68,6 +68,8 @@ Queries reuse the disk index automatically; `init`, `index`, and `sync` are not 
 - Rename and refactor tools never edit source; no apply tool exists. Treat `safe: false` (or `rename.safe`), conflicts, unsafe sites, omissions, and `sectionIssues` as blockers. Keep `#` for JS/TS private members. Filename matches are suggestions only.
 - JSON default exports return `not_found` (exit 1) from CLI `refs` and an empty MCP `refs` result; `goto` resolves the module identity.
 - Duplicate matches, candidate tests, and `callCompatibility` hints are leads; verify with tests.
+- `affected` follows reverse dependencies only to `--depth` (default `1`); `None detected` is not proof that no test applies, so raise `--depth`.
+- Pretty `impact` and `review` leave function-local variables out of their symbol lists and counts and say how many; JSON keeps them with `functionScoped: true`.
 - Sensitive files return summaries by default; use `--allow-sensitive` / `allowSensitive: true` only when intentional.
 
 ## Recovery and exit codes

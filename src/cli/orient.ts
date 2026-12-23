@@ -83,7 +83,7 @@ export function formatAgentOrientation(response: AgentOrientResponse): string {
 
   lines.push("", "Tree");
   if (response.tree.length) {
-    lines.push(...response.tree.map(formatTreeEntry));
+    lines.push(...formatTree(response.tree));
   } else {
     lines.push("- No files in scope.");
   }
@@ -100,4 +100,30 @@ export function formatAgentOrientation(response: AgentOrientResponse): string {
 function formatTreeEntry(entry: AgentOrientResponse["tree"][number]): string {
   const indent = "  ".repeat(Math.max(0, entry.depth - 1));
   return `${indent}- ${entry.path}`;
+}
+
+/**
+ * `response.tree` keeps the entries of one folder together, which lists the top-level files before the files of
+ * every other folder. Print each file under its own folder.
+ */
+function formatTree(tree: AgentOrientResponse["tree"]): string[] {
+  const paths = new Set(tree.map((entry) => entry.path));
+  const childrenOf = new Map<string, AgentOrientResponse["tree"]>();
+  for (const entry of tree) {
+    const separator = entry.path.lastIndexOf("/");
+    const parent = separator < 0 ? "" : entry.path.slice(0, separator);
+    const key = paths.has(parent) ? parent : "";
+    const siblings = childrenOf.get(key);
+    if (siblings) siblings.push(entry);
+    else childrenOf.set(key, [entry]);
+  }
+  const lines: string[] = [];
+  const visit = (parent: string): void => {
+    for (const entry of childrenOf.get(parent) ?? []) {
+      lines.push(formatTreeEntry(entry));
+      if (entry.kind === "directory") visit(entry.path);
+    }
+  };
+  visit("");
+  return lines;
 }
