@@ -13,6 +13,7 @@ file namespaces/src/GlobalFunctions.php language=php identifiers=1 declarations=
 file namespaces/src/Library.php language=php identifiers=12 declarations=5 syntax=available
 file namespaces/src/OtherConsumer.php language=php identifiers=8 declarations=1 syntax=available
 file namespaces/src/SameNames.php language=php identifiers=24 declarations=5 syntax=available
+file outside-supertype/Rows.php language=php identifiers=4 declarations=2 syntax=available
 file promoted-param-named-arg-rename/Main.php language=php identifiers=25 declarations=8 syntax=available
 file promoted-param-named-arg-rename/Repo.php language=php identifiers=3 declarations=2 syntax=available
 file receiver-guards/inherited-property-import-scope/A/Repo.php language=php identifiers=4 declarations=2 syntax=available
@@ -420,6 +421,10 @@ goto namespaces/src/SameNames.php:4:7 "Box" -> ok namespaces/src/SameNames.php:4
 goto namespaces/src/SameNames.php:5:21 "run" -> ok namespaces/src/SameNames.php:5:21-5:24 function "run" prov={"backend":"native","confidence":"high","resolution":"exact"}
 goto namespaces/src/SameNames.php:8:11 "App\\SecondBox" -> not_found "No matching local or imported definition"
 goto namespaces/src/SameNames.php:8:15 "SecondBox" -> not_found "No matching local or imported definition"
+goto outside-supertype/Rows.php:3:23 "\\Countable" -> not_found "No matching local or imported definition"
+goto outside-supertype/Rows.php:3:24 "Countable" -> not_found "No matching local or imported definition"
+goto outside-supertype/Rows.php:3:7 "Rows" -> ok outside-supertype/Rows.php:3:7-3:11 class "Rows" prov={"backend":"native","confidence":"high","resolution":"exact"}
+goto outside-supertype/Rows.php:4:19 "count" -> ok outside-supertype/Rows.php:4:19-4:24 function "count" prov={"backend":"native","confidence":"high","resolution":"exact"}
 goto promoted-param-named-arg-rename/Main.php:11:31 "__construct" -> ok promoted-param-named-arg-rename/Main.php:11:31-11:42 function "__construct" prov={"backend":"native","confidence":"high","resolution":"exact"}
 goto promoted-param-named-arg-rename/Main.php:11:51 "Repo" -> ok promoted-param-named-arg-rename/Repo.php:3:7-3:11 class "Repo" via={"exportedName":"Repo"} prov={"backend":"native","confidence":"high","resolution":"php-qualified"}
 goto promoted-param-named-arg-rename/Main.php:11:56 "$prom" -> ok promoted-param-named-arg-rename/Main.php:11:56-11:61 variable "$prom" prov={"backend":"native","confidence":"high","resolution":"exact"}
@@ -657,6 +662,7 @@ project tests/edge-corpus/php/case-rules files=1 goto=51 declarations=11 referen
 project tests/edge-corpus/php/cross-file-receivers files=3 goto=88 declarations=21 referenceTargets=26
 project tests/edge-corpus/php/members files=1 goto=77 declarations=10 referenceTargets=18
 project tests/edge-corpus/php/namespaces files=7 goto=175 declarations=18 referenceTargets=37
+project tests/edge-corpus/php/outside-supertype files=1 goto=4 declarations=2 referenceTargets=2
 project tests/edge-corpus/php/promoted-param-named-arg-rename files=2 goto=28 declarations=10 referenceTargets=11
 project tests/edge-corpus/php/receiver-guards files=12 goto=104 declarations=30 referenceTargets=35
 project tests/edge-corpus/php/static-argument files=1 goto=17 declarations=8 referenceTargets=9
@@ -871,6 +877,8 @@ ref namespaces/src/SameNames.php:18:5-18:9 variable "$box" -> namespaces/src/Sam
 ref namespaces/src/SameNames.php:18:5-18:9 variable "$box" -> namespaces/src/SameNames.php:20:12-20:16 order=2 prov={"backend":"native","confidence":"high","resolution":"exact"}
 ref namespaces/src/SameNames.php:4:7-4:10 class "Box" -> namespaces/src/SameNames.php:4:7-4:10 order=0
 ref namespaces/src/SameNames.php:5:21-5:24 function "run" -> namespaces/src/SameNames.php:5:21-5:24 order=0
+ref outside-supertype/Rows.php:3:7-3:11 class "Rows" -> outside-supertype/Rows.php:3:7-3:11 order=0
+ref outside-supertype/Rows.php:4:19-4:24 function "count" -> outside-supertype/Rows.php:4:19-4:24 order=0
 ref promoted-param-named-arg-rename/Main.php:11:31-11:42 function "__construct" -> promoted-param-named-arg-rename/Main.php:11:31-11:42 order=0
 ref promoted-param-named-arg-rename/Main.php:11:56-11:61 variable "$prom" -> promoted-param-named-arg-rename/Main.php:11:56-11:61 order=0
 ref promoted-param-named-arg-rename/Main.php:11:7-11:12 class "Decoy" -> promoted-param-named-arg-rename/Main.php:11:7-11:12 order=0
@@ -1105,6 +1113,8 @@ refs namespaces/src/SameNames.php:16:10-16:19 function "useSecond" -> ok namespa
 refs namespaces/src/SameNames.php:18:5-18:9 variable "$box" -> ok namespaces/src/SameNames.php:18:5-18:9 variable "$box" coverage=complete scope=indexed_candidates reasons=[] affected=[] count=3 prov={"backend":"native","confidence":"high","resolution":"exact"}
 refs namespaces/src/SameNames.php:4:7-4:10 class "Box" -> ok namespaces/src/SameNames.php:4:7-4:10 class "Box" coverage=complete scope=indexed_candidates reasons=[] affected=[] count=1 prov={"backend":"native","confidence":"high","resolution":"exact"}
 refs namespaces/src/SameNames.php:5:21-5:24 function "run" -> ok namespaces/src/SameNames.php:5:21-5:24 function "run" coverage=complete scope=indexed_candidates reasons=[] affected=[] count=1 prov={"backend":"native","confidence":"high","resolution":"exact"}
+refs outside-supertype/Rows.php:3:7-3:11 class "Rows" -> ok outside-supertype/Rows.php:3:7-3:11 class "Rows" coverage=complete scope=indexed_candidates reasons=[] affected=[] count=1 prov={"backend":"native","confidence":"high","resolution":"exact"}
+refs outside-supertype/Rows.php:4:19-4:24 function "count" -> ok outside-supertype/Rows.php:4:19-4:24 function "count" coverage=complete scope=indexed_candidates reasons=[] affected=[] count=1 prov={"backend":"native","confidence":"high","resolution":"exact"}
 refs promoted-param-named-arg-rename/Main.php:11:31-11:42 function "__construct" -> ok promoted-param-named-arg-rename/Main.php:11:31-11:42 function "__construct" coverage=complete scope=indexed_candidates reasons=[] affected=[] count=1 prov={"backend":"native","confidence":"high","resolution":"exact"}
 refs promoted-param-named-arg-rename/Main.php:11:56-11:61 variable "$prom" -> ok promoted-param-named-arg-rename/Main.php:11:56-11:61 variable "$prom" coverage=complete scope=indexed_candidates reasons=[] affected=[] count=1 prov={"backend":"native","confidence":"high","resolution":"exact"}
 refs promoted-param-named-arg-rename/Main.php:11:7-11:12 class "Decoy" -> ok promoted-param-named-arg-rename/Main.php:11:7-11:12 class "Decoy" coverage=complete scope=indexed_candidates reasons=[] affected=[] count=1 prov={"backend":"native","confidence":"high","resolution":"exact"}

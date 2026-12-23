@@ -13,6 +13,7 @@ file imports/pkg/sub/consumer.py -> imports/pkg/source.py raw=..source
 file imports/pkg/sub/consumer.py -> imports/pkg/source.py type-only raw=pkg.source
 file imports/pkg/sub/same_name_alias.py -> imports/pkg/source.py raw=..source
 file imports/pkg/sub/unimported_child.py -> imports/pkg/__init__.py raw=pkg
+file outside-supertype/worker.py -> external:threading raw=threading
 file parameter-annotations/params.py -> parameter-annotations/decoy.py raw=decoy
 file parameter-annotations/params.py -> parameter-annotations/repo.py raw=repo
 file receiver-guards/annotation-binds-as-param/main.py -> receiver-guards/annotation-binds-as-param/guard41_repo.py raw=guard41_repo
@@ -96,6 +97,7 @@ symbol imports/pkg/sub/same_name_alias.py::public_value@import -[public_value]->
 symbol imports/pkg/sub/same_name_alias.py::use_same_name_alias@3:5 -[calls]-> imports/pkg/source.py::public_value@3:5 site=4:12
 symbol imports/pkg/sub/same_name_alias.py::use_same_name_alias@3:5 -[uses]-> imports/pkg/source.py::public_value@3:5
 symbol imports/pkg/sub/unimported_child.py::pkg@import -[exported_value]-> imports/pkg/source.py::public_value@3:5
+symbol outside-supertype/worker.py::run@5:9 -[member_of]-> outside-supertype/worker.py::Worker@4:7
 symbol parameter-annotations/params.py::Repo@import -[Repo]-> parameter-annotations/repo.py::Repo@1:7
 symbol parameter-annotations/params.py::async_union@26:11 -[calls]-> parameter-annotations/repo.py::Repo@1:7 site=31:12
 symbol parameter-annotations/params.py::async_union@26:11 -[uses]-> parameter-annotations/repo.py::Repo@1:7

@@ -369,6 +369,12 @@ export async function previewRenameInSnapshot(
   }
   for (const counterpart of referenceCounterparts ?? []) semanticDefinitions.set(defNodeId(counterpart), counterpart);
   if (companions?.unprovenReason) implementationAmbiguityReason ??= companions.unprovenReason;
+  const supertypeReason = companions?.supertypeReason;
+  if (supertypeReason) {
+    implementationAmbiguityReason = implementationAmbiguityReason
+      ? `${implementationAmbiguityReason} ${supertypeReason}`
+      : supertypeReason;
+  }
   omittedImplementations += missingImplementationDefinitions;
   const edits: RenameEdit[] = [];
   const unsafeSites: RenameUnsafeSite[] = [];

@@ -249,3 +249,4 @@ symbol navigation/sub/consumer.rb::NestedTarget@import -[NestedTarget]-> navigat
 symbol navigation/sub/consumer.rb::build@4:12 -[instantiates]-> navigation/sub/foo.rb::NestedTarget@1:7 site=5:20
 symbol navigation/sub/consumer.rb::build@4:12 -[member_of]-> navigation/sub/consumer.rb::NestedCaller@3:7
 symbol navigation/sub/consumer.rb::build@4:12 -[uses]-> navigation/sub/foo.rb::NestedTarget@1:7
+symbol outside-supertype/command.rb::invoke_command@2:7 -[member_of]-> outside-supertype/command.rb::Command@1:7

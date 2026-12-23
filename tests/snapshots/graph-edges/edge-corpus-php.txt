@@ -84,6 +84,7 @@ symbol namespaces/src/SameNames.php::useSecond@16:10 -[calls]-> namespaces/src/S
 symbol namespaces/src/SameNames.php::useSecond@16:10 -[calls]-> namespaces/src/SameNames.php::run@11:21 site=20:18
 symbol namespaces/src/SameNames.php::useSecond@16:10 -[instantiates]-> namespaces/src/SameNames.php::Box@10:7 site=18:16
 symbol namespaces/src/SameNames.php::useSecond@16:10 -[uses]-> namespaces/src/SameNames.php::Box@10:7
+symbol outside-supertype/Rows.php::count@4:19 -[member_of]-> outside-supertype/Rows.php::Rows@3:7
 symbol promoted-param-named-arg-rename/Main.php::__construct@11:31 -[member_of]-> promoted-param-named-arg-rename/Main.php::Decoy@11:7
 symbol promoted-param-named-arg-rename/Main.php::__construct@4:19 -[member_of]-> promoted-param-named-arg-rename/Main.php::Main@3:7
 symbol promoted-param-named-arg-rename/Main.php::make@7:10 -[instantiates]-> promoted-param-named-arg-rename/Main.php::Main@3:7 site=8:14

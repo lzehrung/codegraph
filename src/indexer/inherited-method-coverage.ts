@@ -4,7 +4,7 @@ import { normalizeKotlinQualifiedName } from "../util/identifiers.js";
 import { fileIdentityKey } from "../util/paths.js";
 import { memberLookupPolicyFor } from "./member-lookup-policies/index.js";
 import type { OwnerHooks } from "./member-lookup-policies/types.js";
-import { memberContainerForDefinition, resolveImported } from "./navigation-resolve.js";
+import { directDefaultBase, memberContainerForDefinition, resolveImported } from "./navigation-resolve.js";
 import { perIndexCache } from "./reference-query-index.js";
 import {
   SymbolKind,
@@ -113,19 +113,6 @@ function namespaceBaseOwner(
   return uniqueInFile(family.named.get(normalize(declaration.localName)), fileIdentityKey(declaration.file));
 }
 
-function directDefaultBase(index: ProjectIndex, file: FileId): ImportedBase | undefined {
-  const module = index.byFile.get(fileIdentityKey(file));
-  if (!module || module.parseErrorRanges?.length) return undefined;
-  if (module.exports.some((entry) => entry.type !== "exportStar" && entry.exportedAs === "default")) return undefined;
-  let localName: string | undefined;
-  for (const owner of module.inheritedMethodOwners ?? []) {
-    if (!owner.defaultExport || !owner.name) continue;
-    if (localName) return undefined;
-    localName = owner.name;
-  }
-  if (localName) return { file: module.file, localName };
-}
-
 /** Keep the name-only candidates unless a written qualifier, import, or package proves the owner. */
 function baseOwners(
   index: ProjectIndex,
@@ -178,9 +165,7 @@ function baseOwners(
     const trustworthyImport = explicit && binding.resolvedType !== "heuristic";
     let declaration: ImportedBase | undefined;
     if (member && isTypeDeclaration(member)) declaration = member;
-    else if (isDefault && trustworthyImport && !target && typeof binding.resolved === "string") {
-      declaration = directDefaultBase(index, binding.resolved);
-    }
+    else if (isDefault && !target) declaration = directDefaultBase(index, binding);
     if (declaration) imported = declaration;
     else if (explicit) ambiguous = true;
     if (isDefault && (!declaration || !trustworthyImport)) owner.unknownBase = true;

@@ -50,6 +50,8 @@ export const typescriptOwnerResolution: OwnerHooks = {
     }
   },
   positionedTypeName: "type_identifier",
+  unrepresentedHeritageAlias: (declaration) =>
+    declaration.type === "type_alias_declaration" && declaration.childForFieldName("value")?.type !== "object_type",
   *otherParts(locals, container, { sup, tree }) {
     if (container.type !== "interface_declaration") return;
     const name = container.childForFieldName("name");

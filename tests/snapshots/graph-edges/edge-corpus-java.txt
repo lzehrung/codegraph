@@ -20,6 +20,7 @@ file navigation/consumer/OverloadCalls.java -> navigation/api/Service.java raw=a
 file navigation/consumer/StaticWildcard.java -> navigation/api/Extra.java raw=api.Extra
 file navigation/consumer/Visibility.java -> navigation/api/PackageLocal.java raw=api.PackageLocal
 file navigation/consumer/Visibility.java -> navigation/api/Service.java raw=api.Service
+file outside-supertype/Task.java -> external:java.util.concurrent.Callable raw=java.util.concurrent.Callable
 file receiver-guards/enhanced-for-shadows-field/app/Main.java -> external:java.util.List raw=java.util.List
 file receiver-guards/inherited-field-import-scope/app/Child.java -> receiver-guards/inherited-field-import-scope/b/Repo.java raw=guard2.b.Repo
 file receiver-guards/inherited-field-import-scope/app/Child.java -> receiver-guards/inherited-field-import-scope/base/Base.java raw=guard2.base.Base
@@ -143,6 +144,7 @@ symbol navigation/consumer/Visibility.java::Visibility@6:7 -[extends]-> navigati
 symbol navigation/consumer/Visibility.java::call@8:9 -[calls]-> navigation/api/Base.java::baseTag@4:22 site=10:22
 symbol navigation/consumer/Visibility.java::call@8:9 -[member_of]-> navigation/consumer/Visibility.java::Visibility@6:7
 symbol navigation/decoy/Service.java::send@4:17 -[member_of]-> navigation/decoy/Service.java::Service@3:14
+symbol outside-supertype/Task.java::call@4:18 -[member_of]-> outside-supertype/Task.java::Task@3:7
 symbol receiver-guards/anonymous-class-override/app/Base.java::keep@4:14 -[member_of]-> receiver-guards/anonymous-class-override/app/Base.java::Base@2:14
 symbol receiver-guards/anonymous-class-override/app/Base.java::save@3:14 -[member_of]-> receiver-guards/anonymous-class-override/app/Base.java::Base@2:14
 symbol receiver-guards/anonymous-class-override/app/Main.java::direct@9:7 -[instantiates]-> receiver-guards/anonymous-class-override/app/Base.java::Base@2:14 site=10:16

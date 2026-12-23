@@ -11,6 +11,7 @@ file navigation/app/WildcardOverloads.kt -> navigation/model/ExtraOverloads.kt r
 file navigation/app/WildcardOverloads.kt -> navigation/model/Records.kt raw=sample.model
 file navigation/app/WildcardOverloads.kt -> navigation/model/SpreadOverloads.kt raw=sample.model
 file navigation/model/Records.kt -> navigation/model/Contracts.kt raw=sample.contracts.Renderable
+file outside-supertype/Task.kt -> external:java.util.concurrent.Callable raw=java.util.concurrent.Callable
 file receiver-guards/nested-class-shadows-import/app/Main.kt -> receiver-guards/nested-class-shadows-import/a/Repo.kt raw=guard10.a.Repo
 file receiver-scope/app/Main.kt -> receiver-scope/a/Repo.kt raw=a.Repo
 file receiver-scope/app/Main.kt -> receiver-scope/b/Repo.kt raw=b.Repo
@@ -152,6 +153,7 @@ symbol navigation/model/SpreadOverloads.kt::SpreadDerived@7:7 -[extends]-> navig
 symbol navigation/model/SpreadOverloads.kt::hit@4:9 -[member_of]-> navigation/model/SpreadOverloads.kt::SpreadBase@3:12
 symbol navigation/model/SpreadOverloads.kt::hit@8:9 -[member_of]-> navigation/model/SpreadOverloads.kt::SpreadDerived@7:7
 symbol navigation/model/SpreadOverloads.kt::use@10:9 -[member_of]-> navigation/model/SpreadOverloads.kt::SpreadDerived@7:7
+symbol outside-supertype/Task.kt::call@4:16 -[member_of]-> outside-supertype/Task.kt::Task@3:7
 symbol receiver-guards/ctor-param-not-property/Main.kt::Main@2:7 -[extends]-> receiver-guards/ctor-param-not-property/Repo.kt::Base@8:12 site=2:23
 symbol receiver-guards/ctor-param-not-property/Main.kt::run@3:7 -[calls]-> receiver-guards/ctor-param-not-property/Repo.kt::save@6:7 site=3:25
 symbol receiver-guards/ctor-param-not-property/Main.kt::run@3:7 -[member_of]-> receiver-guards/ctor-param-not-property/Main.kt::Main@2:7

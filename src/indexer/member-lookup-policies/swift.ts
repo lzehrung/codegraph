@@ -49,6 +49,7 @@ import type {
   ReceiverSyntaxRules,
   UnprovenReferenceContext,
 } from "./types.js";
+import { externalSupertypeRenames } from "./external-supertype-rename.js";
 import { swiftPropertyRenameCompanions } from "./swift-property-witness.js";
 
 /** The written type or initializer next to this binding, not the first value in a grouped declaration. */
@@ -790,7 +791,7 @@ export const swiftMemberLookupPolicy: MemberLookupPolicy = {
       ambiguityReason: "Swift protocol requirement or default linkage is not proven for rename.",
     };
   },
-  renameCompanions: swiftPropertyRenameCompanions,
+  renameCompanions: externalSupertypeRenames.swift(swiftPropertyRenameCompanions),
   referenceFamilyUnproven: (name) =>
     isSwiftCaptureRead(name) ||
     (name.parent?.type === "capture_list_item" && normalizeSwiftIdentifier(name.text) === "self"),

@@ -37,6 +37,7 @@ file modules/facade.ts language=ts identifiers=0 declarations=0 syntax=available
 file modules/renamed.ts language=ts identifiers=2 declarations=0 syntax=available
 file modules/shorthand.ts language=ts identifiers=3 declarations=1 syntax=available
 file modules/source.ts language=ts identifiers=5 declarations=3 syntax=available
+file outside-supertype/error.ts language=ts identifiers=3 declarations=2 syntax=available
 file parameter-properties/consumer.ts language=ts identifiers=6 declarations=2 syntax=available
 file parameter-properties/service.ts language=ts identifiers=25 declarations=14 syntax=available
 file private-names/private.js language=js identifiers=6 declarations=5 syntax=available
@@ -413,6 +414,9 @@ goto modules/source.ts:4:22 "Widget" -> ok modules/source.ts:4:22-4:28 class "Wi
 goto modules/source.ts:5:10 "create" -> ok modules/source.ts:5:10-5:16 function "create" prov={"backend":"native","confidence":"high","resolution":"exact"}
 goto modules/source.ts:5:20 "Widget" -> ok modules/source.ts:4:22-4:28 class "Widget" prov={"backend":"native","confidence":"high","resolution":"exact"}
 goto modules/source.ts:5:40 "Widget" -> ok modules/source.ts:4:22-4:28 class "Widget" prov={"backend":"native","confidence":"high","resolution":"exact"}
+goto outside-supertype/error.ts:1:14 "ConfigError" -> ok outside-supertype/error.ts:1:14-1:25 class "ConfigError" prov={"backend":"native","confidence":"high","resolution":"exact"}
+goto outside-supertype/error.ts:1:34 "Error" -> not_found "No matching local or imported definition"
+goto outside-supertype/error.ts:2:3 "message" -> ok outside-supertype/error.ts:2:3-2:10 variable "message" prov={"backend":"native","confidence":"high","resolution":"exact"}
 goto parameter-properties/consumer.ts:1:10 "Service" -> ok parameter-properties/service.ts:9:14-9:21 class "Service" via={"exportedName":"Service","importedFrom":"parameter-properties/service.ts"} prov={"backend":"native","confidence":"high","resolution":"import"}
 goto parameter-properties/consumer.ts:3:14 "Consumer" -> ok parameter-properties/consumer.ts:3:14-3:22 class "Consumer" prov={"backend":"native","confidence":"high","resolution":"exact"}
 goto parameter-properties/consumer.ts:3:31 "Service" -> ok parameter-properties/service.ts:9:14-9:21 class "Service" via={"exportedName":"Service","importedFrom":"parameter-properties/service.ts"} prov={"backend":"native","confidence":"high","resolution":"import"}
@@ -720,6 +724,7 @@ project tests/edge-corpus/typescript/interface-property-structural-class files=2
 project tests/edge-corpus/typescript/loop-catch-shadow files=2 goto=23 declarations=10 referenceTargets=10
 project tests/edge-corpus/typescript/loop-catch-shadow-js files=2 goto=16 declarations=8 referenceTargets=8
 project tests/edge-corpus/typescript/modules files=8 goto=52 declarations=20 referenceTargets=21
+project tests/edge-corpus/typescript/outside-supertype files=1 goto=3 declarations=2 referenceTargets=2
 project tests/edge-corpus/typescript/parameter-properties files=2 goto=31 declarations=16 referenceTargets=16
 project tests/edge-corpus/typescript/private-names files=3 goto=33 declarations=22 referenceTargets=22
 project tests/edge-corpus/typescript/receiver-guards files=19 goto=111 declarations=56 referenceTargets=57
@@ -1027,6 +1032,8 @@ ref modules/source.ts:4:22-4:28 default "Widget" -> modules/source.ts:4:22-4:28 
 ref modules/source.ts:4:22-4:28 default "Widget" -> modules/source.ts:5:20-5:26 order=3
 ref modules/source.ts:4:22-4:28 default "Widget" -> modules/source.ts:5:40-5:46 order=4
 ref modules/source.ts:5:10-5:16 function "create" -> modules/source.ts:5:10-5:16 order=0
+ref outside-supertype/error.ts:1:14-1:25 class "ConfigError" -> outside-supertype/error.ts:1:14-1:25 order=0
+ref outside-supertype/error.ts:2:3-2:10 variable "message" -> outside-supertype/error.ts:2:3-2:10 order=0
 ref parameter-properties/consumer.ts:3:14-3:22 class "Consumer" -> parameter-properties/consumer.ts:3:14-3:22 order=0
 ref parameter-properties/consumer.ts:4:3-4:12 function "inherited" -> parameter-properties/consumer.ts:4:3-4:12 order=0
 ref parameter-properties/service.ts:10:24-10:34 variable "repository" -> parameter-properties/consumer.ts:5:17-5:27 order=0 prov={"backend":"native","confidence":"medium","resolution":"member-access"}
@@ -1449,6 +1456,8 @@ refs modules/source.ts:2:14-2:22 variable "original" -> ok modules/source.ts:2:1
 refs modules/source.ts:4:22-4:28 class "Widget" -> ok modules/source.ts:4:22-4:28 class "Widget" coverage=complete scope=indexed_candidates reasons=[] affected=[] count=5 prov={"backend":"native","confidence":"high","resolution":"exact"}
 refs modules/source.ts:4:22-4:28 default "Widget" -> ok modules/source.ts:4:22-4:28 default "Widget" coverage=complete scope=indexed_candidates reasons=[] affected=[] count=5 prov={"backend":"native","confidence":"high","resolution":"exact"}
 refs modules/source.ts:5:10-5:16 function "create" -> ok modules/source.ts:5:10-5:16 function "create" coverage=partial scope=indexed_candidates reasons=["parse_error"] affected=["modules/error-consumer.ts"] count=1 prov={"backend":"native","confidence":"high","resolution":"exact"}
+refs outside-supertype/error.ts:1:14-1:25 class "ConfigError" -> ok outside-supertype/error.ts:1:14-1:25 class "ConfigError" coverage=complete scope=indexed_candidates reasons=[] affected=[] count=1 prov={"backend":"native","confidence":"high","resolution":"exact"}
+refs outside-supertype/error.ts:2:3-2:10 variable "message" -> ok outside-supertype/error.ts:2:3-2:10 variable "message" coverage=complete scope=indexed_candidates reasons=[] affected=[] count=1 prov={"backend":"native","confidence":"high","resolution":"exact"}
 refs parameter-properties/consumer.ts:3:14-3:22 class "Consumer" -> ok parameter-properties/consumer.ts:3:14-3:22 class "Consumer" coverage=complete scope=indexed_candidates reasons=[] affected=[] count=1 prov={"backend":"native","confidence":"high","resolution":"exact"}
 refs parameter-properties/consumer.ts:4:3-4:12 function "inherited" -> ok parameter-properties/consumer.ts:4:3-4:12 function "inherited" coverage=complete scope=indexed_candidates reasons=[] affected=[] count=1 prov={"backend":"native","confidence":"high","resolution":"exact"}
 refs parameter-properties/service.ts:10:24-10:34 variable "repository" -> ok parameter-properties/service.ts:10:24-10:34 variable "repository" coverage=partial scope=indexed_candidates reasons=["strategy_unavailable"] affected=["parameter-properties/service.ts"] count=4 prov={"backend":"native","confidence":"high","resolution":"exact"}

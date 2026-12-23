@@ -199,6 +199,7 @@ import {
 import { okGoToResult } from "./navigation-provenance.js";
 import {
   findPhpImportAlias,
+  getPhpQualifiedReference,
   phpTraitMethodIsAbstract,
   phpTraitUseDeclarations,
   phpTraitUseIsAdapted,
@@ -217,6 +218,7 @@ import {
   cjsRequireValueBinding,
   csharpShadowedImports,
   csharpShadowedStarsMayHold,
+  directDefaultBase,
   memberContainerForDefinition,
   moduleLocalDefinitionsNamed,
   resolveCsharpQualifiedName,
@@ -601,7 +603,10 @@ export const memberLookupDeps: MemberLookupDeps = {
   nearestMemberContainer: (node) => nearestMemberContainer(node),
   keywordClassRefFromDef: (index, def) => keywordClassRefFromDef(index, def),
   keywordClassRefFromNode: (index, mod, node) => keywordClassRefFromNode(index, mod, node),
-  baseOwnersOf: (index, owner) => keywordBaseRefs(index, owner, false),
+  baseOwnersOf: (index, owner, options) =>
+    options
+      ? baseRefsFromContainer(index, owner, options.classOnly, options.unresolved)
+      : keywordBaseRefs(index, owner, false),
   headerParameterMayBeInherited: async (index, owner, name) =>
     (await csharpHeaderParameterOverride(index, owner.module, owner.container, name, true)).status !== "none",
   sharedOwnerParts: (index, owner) => csharpTypeParts(index, owner),
@@ -3268,6 +3273,7 @@ function collectDeclaredBaseTypes(
   mod: ModuleIndex,
   superclassOnly = false,
   selectedPolicy?: MemberLookupPolicy,
+  readUnresolved = false,
 ): DeclaredBaseType[] {
   const ancestry = MEMBER_ACCESS_ROWS[sup.id]?.receiverAncestry;
   if (!ancestry || (ancestry.clauses.length === 0 && !ancestry.mixinCalls?.length)) return [];
@@ -3322,6 +3328,24 @@ function collectDeclaredBaseTypes(
       }
       return;
     }
+    if (readUnresolved && core.type === "subscript") {
+      const value = core.childForFieldName("value");
+      if (value) collectType(value);
+      return;
+    }
+    if (readUnresolved && core.type === "nested_type_identifier") {
+      const module = core.childForFieldName("module");
+      const name = core.childForFieldName("name");
+      if (module?.type === "identifier" && name) addQualified(module.text, [name.text], core);
+      return;
+    }
+    if (readUnresolved && policy.namespaceClassNames) {
+      const qualified = getPhpQualifiedReference(core, source);
+      if (qualified) {
+        addSimple(qualified, core);
+        return;
+      }
+    }
     // A computed heritage expression can name the runtime base factory rather than a class.
     // Its descendants do not prove an inheritance edge.
     if (isUnprovenHeritageExpression(core)) return;
@@ -3373,6 +3397,7 @@ function collectDeclaredBaseTypes(
   const consider = (node: SyntaxNodeLike): void => {
     for (const rule of ancestry.clauses) {
       if (node.type !== rule.nodeType) continue;
+      if (readUnresolved && rule.relation === "trait") continue;
       if (superclassOnly && !rule.supertype) continue;
       if (superclassOnly && rule.supertype === "first-match") {
         if (usedFirstMatch) continue;
@@ -3440,15 +3465,18 @@ async function positionedMemberContainer(
   support: LanguageSupport,
   scope: ScopeIndex,
   loadParsedFile?: PythonParsedFileLoader,
+  readUnresolved = false,
 ): Promise<SymbolDef | null | undefined> {
   const binding = findClosestScopeBinding(scope, name, node, support, true);
   const imp = binding?.import;
   if (imp?.kind === "named" || imp?.kind === "default") {
     const result = resolveImported(index, imp, imp.kind === "named" ? imp.imported : "default");
-    return (
+    const resolved =
       importedMemberContainer(index, result) ??
-      (await resolveMergedInterfaceImport(index, imp, support, loadParsedFile))
-    );
+      (await resolveMergedInterfaceImport(index, imp, support, loadParsedFile));
+    if (resolved || result || !readUnresolved) return resolved;
+    const base = directDefaultBase(index, imp);
+    return base && resolveNamedMemberContainer(index, base.module, base.localName, support.normalizeIdentifier);
   }
   if (imp) {
     if (imp.kind === "namespace" && imp.mechanism === "cjs" && typeof imp.resolved === "string") {
@@ -3788,17 +3816,11 @@ async function containerBasesOmitMember(
   externalBaseOmits?: ExternalBaseOmits,
   resolvePositionedName?: PositionedNameResolver,
 ): Promise<boolean> {
-  const policy = memberLookupPolicyFor(ref.context.sup.id);
-  if (containerHeritageIsUnproven(ref.container, ref.context.source, ref.context.sup)) return false;
-  const bases = collectDeclaredBaseTypes(
-    ref.container,
-    ref.context.source,
-    ref.context.sup,
-    index,
-    ref.module,
-    false,
-    policy,
-  );
+  const { context, module, container } = ref;
+  const { source, sup } = context;
+  const policy = memberLookupPolicyFor(sup.id);
+  if (containerHeritageIsUnproven(container, source, sup)) return false;
+  const bases = collectDeclaredBaseTypes(container, source, sup, index, module, false, policy);
   for (const base of bases) {
     const baseDef = await resolveDeclaredBase(
       index,
@@ -3878,21 +3900,15 @@ export async function declarationReaches(
     const key = keywordContainerKey(ref.file, ref.container);
     if (seen.has(key)) return false;
     seen.add(key);
-    const policy = memberLookupPolicyFor(ref.context.sup.id);
-    const incompleteCppOwner = policy.ownerResolution?.heritage?.scopePaths && !ref.container.childForFieldName("body");
-    if (incompleteCppOwner || containerHeritageIsUnproven(ref.container, ref.context.source, ref.context.sup)) {
+    const { context, module, container } = ref;
+    const { source, sup } = context;
+    const policy = memberLookupPolicyFor(sup.id);
+    const incompleteCppOwner = policy.ownerResolution?.heritage?.scopePaths && !container.childForFieldName("body");
+    if (incompleteCppOwner || containerHeritageIsUnproven(container, source, sup)) {
       unknown = true;
       return false;
     }
-    const bases = collectDeclaredBaseTypes(
-      ref.container,
-      ref.context.source,
-      ref.context.sup,
-      index,
-      ref.module,
-      false,
-      policy,
-    );
+    const bases = collectDeclaredBaseTypes(container, source, sup, index, module, false, policy);
     for (const base of bases) {
       const baseDef = await resolveDeclaredBase(index, ref.module, ref.context, base, policy.ownerResolution);
       if (!baseDef) unknown ||= !ignoreExternalBases || !(await isExternalBase(index, ref, base));
@@ -4016,18 +4032,16 @@ async function keywordClassRefFromNode(
 
 async function baseRefsFromContainer(
   index: ProjectIndex,
-  mod: ModuleIndex,
-  container: SyntaxNodeLike,
-  source: string,
-  sup: LanguageSupport,
+  ref: KeywordClassRef,
   superclassOnly: boolean,
-  tree: SyntaxTreeLike,
+  unresolved?: (spelling: string, simpleName?: string) => void,
 ): Promise<KeywordClassRef[]> {
+  const { module: mod, container, context: parsed } = ref;
+  const { source, sup, tree } = parsed;
   const memberPolicy = MEMBER_LOOKUP_POLICIES[sup.id];
   const ownerRules = memberPolicy?.ownerResolution;
   if (ownerRules?.basesFromParts) {
-    const part = { file: mod.file, container, context: { source, tree, sup }, module: mod };
-    const { parts } = await csharpTypeParts(index, part);
+    const { parts } = await csharpTypeParts(index, ref);
     // An interface exposes its base interfaces only to an own receiver, never to `base`.
     if (container.type === "interface_declaration")
       return superclassOnly ? [] : await csharpInterfaceBaseRefs(index, parts);
@@ -4035,28 +4049,40 @@ async function baseRefsFromContainer(
     return base && base !== "unproven" ? [base] : [];
   }
   const typeNameKey = memberPolicy?.typeNameKey;
-  const bases = collectDeclaredBaseTypes(container, source, sup, index, mod, superclassOnly, memberPolicy);
+  const report = !!unresolved;
+  const bases = collectDeclaredBaseTypes(container, source, sup, index, mod, superclassOnly, memberPolicy, report);
   const refs: KeywordClassRef[] = [];
   const seen = new Set<string>();
   const normalize = (name: string): string => {
     const normalized = sup.normalizeIdentifier(name);
     return typeNameKey ? typeNameKey(normalized) : normalized;
   };
-  const parsed: ParsedFileContext = { source, tree, sup };
   if (!superclassOnly && ownerRules?.otherParts) {
     for (const part of ownerRules.otherParts(mod.locals, container, parsed)) {
-      bases.push(...collectDeclaredBaseTypes(part, source, sup, index, mod, false, memberPolicy));
+      bases.push(...collectDeclaredBaseTypes(part, source, sup, index, mod, false, memberPolicy, report));
     }
   }
   const namedImports = namedImportStageFor(sup.id);
   const namespaceClassNames = !!memberPolicy?.namespaceClassNames;
   const scopedBaseNames = !!ownerRules?.scopedBaseNames;
   const aliasesReachDeclarations = !!ownerRules?.aliasesReachDeclarations;
+  const reportBase = (base: Exclude<DeclaredBaseType, { kind: "unproven" }>, bound = false): void => {
+    if (!unresolved) return;
+    if (base.kind === "ruby-constant") {
+      unresolved(base.reference.names.join("::"), base.reference.names.at(-1));
+    } else if (base.kind === "qualified") {
+      unresolved(base.node.text, bound ? undefined : base.path.at(-1));
+    } else {
+      unresolved(base.name, bound ? undefined : base.name.slice(base.name.lastIndexOf("\\") + 1));
+    }
+  };
   for (const base of bases) {
     // An unreadable base contributes no members; the walk never substitutes another type for it.
     if (base.kind === "unproven") continue;
     const binding = heritageBinding(index, mod, parsed, base);
     if (binding?.kind === "param" || binding?.kind === "local") continue;
+    // A binding to an unindexed import cannot name a different project file with a same-named type.
+    const outsideImport = !!binding?.import && typeof binding.import.resolved !== "string";
     let def: SymbolDef | undefined;
     if (base.kind === "simple" && namespaceClassNames) {
       const alias = findPhpImportAlias(mod.imports, base.name, "class");
@@ -4070,8 +4096,11 @@ async function baseRefsFromContainer(
         ownerRules?.positionedTypeName && tree.rootNode.descendantForIndex(base.at, base.at + base.name.length);
       if (at && at.type === ownerRules?.positionedTypeName) {
         const scope = getOrBuildScopeIndex(index, mod.file, source, sup, mod, tree);
-        const positioned = await positionedMemberContainer(index, mod, base.name, at, sup, scope);
-        if (positioned === undefined) continue;
+        const positioned = await positionedMemberContainer(index, mod, base.name, at, sup, scope, undefined, report);
+        if (positioned === undefined) {
+          reportBase(base, outsideImport);
+          continue;
+        }
         def = positioned ?? resolveNamedMemberContainer(index, mod, base.name, normalize);
       } else {
         def = resolveNamedMemberContainer(index, mod, base.name, normalize);
@@ -4102,9 +4131,15 @@ async function baseRefsFromContainer(
       if (named?.status === "ok") def = asMemberContainer(index, named.definition);
     }
     if (def && aliasesReachDeclarations) def = await swiftBaseDeclaration(index, def);
-    if (!def) continue;
+    if (!def) {
+      reportBase(base, outsideImport);
+      continue;
+    }
     const ref = await keywordClassRefFromDef(index, def);
-    if (!ref) continue;
+    const unrepresentedAlias =
+      report && def.kind === SymbolKind.TypeAlias && (!ref || ownerRules?.unrepresentedHeritageAlias?.(ref.container));
+    if (unrepresentedAlias) reportBase(base, true);
+    if (!ref || unrepresentedAlias) continue;
     // `super`, `base`, and `parent` follow class ancestors only. An own receiver also inherits
     // interface or protocol members, so apply the class-only filter only to supertype lookup.
     const interfaceLike =
@@ -4144,8 +4179,7 @@ function keywordBaseRefs(
   }
   const pending = computeMemoEntryAsync(index, memo, key, () => {
     recordKeywordOwnerRead(index, ref.file);
-    const { source, sup, tree } = ref.context;
-    return baseRefsFromContainer(index, ref.module, ref.container, source, sup, classOnly, tree);
+    return baseRefsFromContainer(index, ref, classOnly);
   });
   memo.set(key, pending);
   void pending.catch(() => memo.delete(key));
@@ -5747,17 +5781,7 @@ export async function cppQualifiedOwnerHasImplicitThis(
       if (key === targetKey) return true;
       if (visited.has(key)) continue;
       visited.add(key);
-      next.push(
-        ...(await baseRefsFromContainer(
-          index,
-          candidate.module,
-          candidate.container,
-          candidate.context.source,
-          candidate.context.sup,
-          false,
-          candidate.context.tree,
-        )),
-      );
+      next.push(...(await baseRefsFromContainer(index, candidate, false)));
     }
     level = next;
   }
