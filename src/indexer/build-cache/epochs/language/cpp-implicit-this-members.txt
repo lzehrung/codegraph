@@ -1,0 +1,1 @@
+The C++ name lookup defers bare names in member functions to the implicit-this member lookup.

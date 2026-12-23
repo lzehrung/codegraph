@@ -11,3 +11,12 @@ inline int buildWidget() {
 namespace aliases {
 using toolkit::Widget;
 }
+
+namespace sizing::model {
+inline namespace v1 {
+struct Node { int measure() const { return 1; } };
+}
+}
+namespace decoy {
+struct Node { int measure() const { return -1; } };
+}

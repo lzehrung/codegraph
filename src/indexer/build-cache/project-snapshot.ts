@@ -1736,6 +1736,7 @@ function isModuleIndex(value: unknown): value is ModuleIndex {
     moduleIndex.imports.every(isImportBinding) &&
     Array.isArray(moduleIndex.exports) &&
     moduleIndex.exports.every(isExportEntry) &&
+    isOptionalBoolean(moduleIndex.cppNamespaceUsingDirectiveAbsent) &&
     (moduleIndex.csharpNamespaceFacts === undefined || isCsharpNamespaceFacts(moduleIndex.csharpNamespaceFacts)) &&
     (moduleIndex.jvmFacts === undefined || isJvmFileFacts(moduleIndex.jvmFacts)) &&
     (moduleIndex.goBuildTag === undefined || typeof moduleIndex.goBuildTag === "string") &&

@@ -248,7 +248,7 @@ const missing: Partial<Record<Language, readonly ReceiverForm[]>> = {
   php: ["this-field", "constructor-property", "inherited-field"],
   python: ["this-field", "inherited-field"],
   swift: ["this-field", "inherited-field", "typed-loop"],
-  cpp: ["bare-field", "this-field", "inherited-field", "typed-loop", "untyped-shadow"],
+  cpp: ["untyped-shadow"],
   c: ["typed-parameter", "typed-loop", "member-read"],
   go: ["this-field", "inherited-field"],
   rust: ["this-field", "member-read"],

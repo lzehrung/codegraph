@@ -20,7 +20,7 @@ Status key:
 | Go         | Covered   | Covered                  | Omitted               | Covered              | Omitted              | Covered      | Covered               | Omitted                    | Covered          | Covered         | Covered         | Omitted    | Known gap       | Omitted              | Known gap       | Omitted    | Covered           | Covered     | Covered        |
 | Java       | Covered   | Covered                  | Covered               | Covered              | Covered              | Covered      | Covered               | Covered                    | Covered          | Covered         | Covered         | Covered    | Covered         | Known gap            | Covered         | Covered    | Covered           | Covered     | Covered        |
 | C          | Covered   | Omitted                  | Omitted               | Omitted              | Omitted              | Omitted      | Omitted               | Omitted                    | Omitted          | Omitted         | Known gap       | Omitted    | Omitted         | Omitted              | Omitted         | Known gap  | Omitted           | Known gap   | Omitted        |
-| C++        | Covered   | Covered                  | Covered               | Covered              | Covered              | Covered      | Covered               | Covered                    | Covered          | Covered         | Covered         | Known gap  | Known gap       | Omitted              | Known gap       | Known gap  | Covered           | Covered     | Known gap      |
+| C++        | Covered   | Covered                  | Covered               | Covered              | Covered              | Covered      | Covered               | Covered                    | Covered          | Covered         | Covered         | Covered    | Covered         | Omitted              | Covered         | Covered    | Covered           | Covered     | Known gap      |
 | C#         | Covered   | Covered                  | Covered               | Covered              | Covered              | Covered      | Covered               | Covered                    | Covered          | Covered         | Covered         | Covered    | Covered         | Covered              | Covered         | Covered    | Covered           | Covered     | Covered        |
 | Kotlin     | Covered   | Covered                  | Covered               | Covered              | Covered              | Covered      | Covered               | Covered                    | Covered          | Covered         | Covered         | Covered    | Covered         | Covered              | Covered         | Covered    | Covered           | Covered     | Covered        |
 | Ruby       | Covered   | Covered                  | Covered               | Covered              | Covered              | Covered      | Omitted               | Omitted                    | Covered          | Covered         | Omitted         | Known gap  | Known gap       | Omitted              | Known gap       | Omitted    | Covered           | Covered     | Covered        |
@@ -103,7 +103,7 @@ Each entry is a language/call-form pair the table above marks "Omitted", with th
 | Go         | 24    | 2          |
 | Java       | 39    | 1          |
 | C          | 5     | 3          |
-| C++        | 29    | 5          |
+| C++        | 37    | 1          |
 | C#         | 179   | 0          |
 | Kotlin     | 64    | 0          |
 | Ruby       | 51    | 3          |
@@ -111,7 +111,7 @@ Each entry is a language/call-form pair the table above marks "Omitted", with th
 | Swift      | 55    | 3          |
 | Zig        | 12    | 2          |
 
-Total: 664 cells across 15 languages, 28 known gaps.
+Total: 672 cells across 15 languages, 24 known gaps.
 
 ## Moved-declaration coverage
 
@@ -173,14 +173,6 @@ The moved-declaration metamorphic check only runs for a cell that sets a `moved`
   Repro: void run(struct Repo *items) { for (struct Repo *r = items; r; ++r) r->save(); }
 - `c/member-read` (confident wrong answer): The pointer read goes to the same-named field of the other struct.
   Repro: int run(struct Repo \*r) { return r->count; }
-- `cpp/bare-field` (common-code miss): The receiver does not reach its declared member.
-  Repro: struct Host { Repo repo; void run() { repo.save(); } };
-- `cpp/this-field` (common-code miss): The receiver does not reach its declared member.
-  Repro: struct Host { Repo repo; void run() { this->repo.save(); } };
-- `cpp/inherited-field` (common-code miss): The receiver does not reach its declared member.
-  Repro: struct Base { Repo repo; }; struct Host : Base { void run() { repo.save(); } };
-- `cpp/typed-loop` (common-code miss): The receiver does not reach its declared member.
-  Repro: void run(Repo (&items)[2]) { for (Repo& r : items) r.save(); }
 - `cpp/untyped-shadow` (common-code miss): References report complete coverage despite the unknown lambda parameter.
   Repro: Repo r; void run() { auto call = [](auto r) { r.save(); }; call(Other{}); }
 - `ruby/bare-field` (common-code miss): The receiver does not reach its declared member.

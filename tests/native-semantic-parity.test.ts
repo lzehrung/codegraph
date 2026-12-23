@@ -2264,6 +2264,13 @@ nativeDescribe("native semantic coverage", () => {
         { file: "outputs.tf", line: 6, column: 26, expectedStatus: "ok" },
         { file: "modules/network/variables.tf", line: 5, column: 11, expectedStatus: "ok" },
       ),
+      sampleExpectation(
+        "cpp",
+        ["namespace-usage.cpp", "namespaces.hpp"],
+        [{ file: "namespaces.hpp", names: ["Node", "measure"] }],
+        { file: "namespace-usage.cpp", line: 10, column: 15, expectedStatus: "ok" },
+        { file: "namespaces.hpp", line: 17, column: 19, expectedStatus: "ok" },
+      ),
     ];
 
     for (const testCase of cases) {

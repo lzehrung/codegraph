@@ -15,8 +15,10 @@ import type { ParameterReferenceScanFilter } from "./reference-scan-types.js";
 
 /** A lookup step that needs async member resolution before its answer is known. */
 export type DeferredNameRequest =
-  /** Inside an out-of-line C++ member body, a member of the owner hides a file-scope name. */
-  | { kind: "cpp-out-of-line-member" }
+  /** A C++ constructor initializer names a direct field, never a parameter in scope. */
+  | { kind: "cpp-member-initializer" }
+  /** Inside a C++ member function, a member of its class (or a proven base) hides a namespace-scope name. */
+  | { kind: "cpp-implicit-member" }
   /** A member of the enclosing type, found through `this`/`self`. */
   | { kind: "implicit-self-member"; lookupName: string }
   /**

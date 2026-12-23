@@ -1,0 +1,1 @@
+Do not confine parameters of a recovered C++ member declaration with a braced body to its declarator.

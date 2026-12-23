@@ -243,6 +243,7 @@ int run() { return obj.@use@go(); }
 `,
       },
       target: true,
+      caller: "run",
     }),
   ),
   {
@@ -253,6 +254,7 @@ int run() { struct { int @member@go() { return 1; } } obj; return obj.@use@go();
 `,
     },
     target: true,
+    caller: "run",
   },
   {
     name: "C++ anonymous union instance",

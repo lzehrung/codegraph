@@ -18,6 +18,7 @@ export interface SyntaxNodeLike {
   namedChildren: SyntaxNodeLike[];
   previousSibling?: SyntaxNodeLike | null;
   previousNamedSibling?: SyntaxNodeLike | null;
+  nextSibling?: SyntaxNodeLike | null;
   child(index: number): SyntaxNodeLike | null;
   childForFieldName(fieldName: string): SyntaxNodeLike | null;
   /**

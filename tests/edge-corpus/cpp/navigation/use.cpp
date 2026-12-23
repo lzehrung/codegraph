@@ -21,7 +21,7 @@ int exercise() {
     int fifth = om::identity<int>(first); // @ref identity @goto identity
     int sixth = text::launch(worker); // @ref launch @goto launch
     int made = Worker::make(); // @goto make @known-gap using_type_static_member_goto observed=not_found
-    int converted = worker.convert(1); // @goto convert @known-gap using_type_member_goto observed=not_found
+    int converted = worker.convert(1); // @ref convert @goto convert
     int ambiguousCall = orbit::detail::ambiguous(); // @not-ref ambiguousZero @not-ref ambiguousDefault
     int wrongArity = orbit::detail::only(); // @not-ref singleArity
     int noRunArity = worker.run(); // @not-ref run @not-ref runDouble

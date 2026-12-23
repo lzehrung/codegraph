@@ -20,8 +20,18 @@ symbol namespace-usage.cpp::aliases@import -[aliases]-> namespaces.hpp::aliases@
 symbol namespace-usage.cpp::build_widget_value@3:5 -[calls]-> namespaces.hpp::buildWidget@6:12 site=5:19
 symbol namespace-usage.cpp::build_widget_value@3:5 -[uses]-> namespaces.hpp::aliases@11:11
 symbol namespace-usage.cpp::build_widget_value@3:5 -[uses]-> namespaces.hpp::toolkit@3:11
+symbol namespace-usage.cpp::decoy::Node@import -[decoy::Node]-> namespaces.hpp::Node@21:8
+symbol namespace-usage.cpp::decoy@import -[decoy]-> namespaces.hpp::decoy@20:11
+symbol namespace-usage.cpp::length@9:5 -[calls]-> namespaces.hpp::measure@17:19 site=10:15
+symbol namespace-usage.cpp::sizing::model::Node@import -[sizing::model::Node]-> namespaces.hpp::Node@17:8
+symbol namespace-usage.cpp::sizing::model::v1::Node@import -[sizing::model::v1::Node]-> namespaces.hpp::Node@17:8
+symbol namespace-usage.cpp::sizing::model::v1@import -[sizing::model::v1]-> namespaces.hpp::v1@16:18
+symbol namespace-usage.cpp::sizing::model@import -[sizing::model]-> namespaces.hpp::model@15:19
+symbol namespace-usage.cpp::sizing@import -[sizing]-> namespaces.hpp::sizing@15:11
 symbol namespace-usage.cpp::toolkit::Widget@import -[toolkit::Widget]-> namespaces.hpp::Widget@4:7
 symbol namespace-usage.cpp::toolkit::buildWidget@import -[toolkit::buildWidget]-> namespaces.hpp::buildWidget@6:12
 symbol namespace-usage.cpp::toolkit@import -[toolkit]-> namespaces.hpp::toolkit@3:11
+symbol namespaces.hpp::measure@17:19 -[member_of]-> namespaces.hpp::Node@17:8
+symbol namespaces.hpp::measure@21:19 -[member_of]-> namespaces.hpp::Node@21:8
 symbol templates.hpp::Holder@6:3 -[member_of]-> templates.hpp::Holder@4:7
 symbol templates.hpp::get@8:5 -[member_of]-> templates.hpp::Holder@4:7

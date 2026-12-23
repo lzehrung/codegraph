@@ -83,9 +83,11 @@ export const MEMBER_LOOKUP_POLICIES: Readonly<Record<string, MemberLookupPolicy>
   },
   csharp: { ...csharpMemberLookupPolicy, graph: graphRulesFor("csharp") },
   cpp: {
+    dottedCallsUseMemberLookup: true,
+    receiverDeclaredTypeSurvivesAssignment: true,
     receiverResolution: {
       construction: { scopePathTypes: true },
-      access: { scopedMemberType: "qualified_identifier" },
+      access: { scopedMemberType: "qualified_identifier", writtenMemberTypes: true },
     },
     ownerResolution: {
       lookup: { hierarchy: true },

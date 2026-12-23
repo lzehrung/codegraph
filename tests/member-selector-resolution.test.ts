@@ -236,9 +236,10 @@ async function checkMatrix(index: ProjectIndex, root: string, file: string, lang
   const snapshot = await snapshotOf(root, index);
   const graph = snapshot.symbolGraph;
   const outcomes = [];
-  // Known gaps: C++ export-macro parsing blocks the wider rule. Zig also keeps file-container fallback.
+  // Known gaps: C++ export-macro parsing blocks the wider rule for locals and functions. Zig also keeps file-container fallback.
   const containerFallback = language === "zig" && decoy === "function";
-  const legacyFallback = (language === "cpp" || containerFallback) && sites.declaration;
+  const cppFallback = language === "cpp" && decoy !== "parameter";
+  const legacyFallback = (cppFallback || containerFallback) && sites.declaration;
   for (const { form, line, column } of sites.selectors) {
     const result = await goToDefinition(index, { file, line, column });
     if (legacyFallback && form !== "call") {

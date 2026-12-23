@@ -15,6 +15,11 @@
  */
 
 import type { SyntaxNodeLike } from "../languages/types.js";
+import {
+  CPP_RANGE_BINDING_PARENTS,
+  cppMemberInitializerName,
+  cppRangeBindingVisibleAt,
+} from "../languages/definitions/cpp.js";
 
 import type { Range } from "../types.js";
 import { kotlinArgumentLabel, kotlinConstructorParameterVisibleAt } from "../languages/kotlin-graph.js";
@@ -60,7 +65,7 @@ import type {
   ScopePatternShadow,
 } from "./scope-types.js";
 import { goReceiverNameNodes, isRecoveredTypeParameterName, pythonTypeParameterInHeader } from "./type-parameters.js";
-import { isCppTemplateArgumentName } from "./scope-binding-policies/cpp-binding.js";
+import { cppDeclarationOutsidePrototype, isCppTemplateArgumentName } from "./scope-binding-policies/cpp-binding.js";
 import { csharpQualifiedScopeBinding, wrongCsharpTypeArity } from "./scope-binding-policies/csharp-binding.js";
 import {
   goBlankIdentifier,
@@ -1075,6 +1080,23 @@ export const SCOPE_NODE_ROWS: Record<string, ScopeNodeRow> = {
       declarationNameIsUse: isCppTemplateArgumentName,
       nonLexicalMemberAccess: true,
     },
+    declarationOutsideScope: cppDeclarationOutsidePrototype,
+    nonLexicalUse: cppMemberInitializerName,
+    memberSelectorAt(node) {
+      const parent = node.parent;
+      if (parent?.type !== "field_expression" || !fieldIncludesNode(parent, "field", node)) return false;
+      // The right operand of .* and ->* is a lexical expression, not a member name.
+      const operator = parent.childForFieldName("operator")?.type;
+      return operator === "." || operator === "->";
+    },
+    memberSelectorRejectsBinding: (binding) => binding.kind === "param",
+    conditionalBindingParents: CPP_RANGE_BINDING_PARENTS,
+    patternBindingVisibleAt: cppRangeBindingVisibleAt,
+    parameterParents: new Set([
+      "parameter_declaration",
+      "optional_parameter_declaration",
+      "variadic_parameter_declaration",
+    ]),
     memberScopeTypes: new Set(["field_declaration_list"]),
     // The template's own name remains in its enclosing scope; only its parameters stay here.
     typeScopeTypes: new Set(["template_declaration"]),

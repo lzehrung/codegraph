@@ -1,0 +1,1 @@
+Keep normal C++ name recovery when skipping standard-library prefix scans.

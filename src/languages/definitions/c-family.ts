@@ -8,6 +8,7 @@ export const cFamilyContainerTypes = new Set([
   "field_declaration",
   "type_definition",
   "init_declarator",
+  "for_range_loop",
 ]);
 
 export const cFamilyControlSplitPoints = [
@@ -147,6 +148,7 @@ export type CFamilyLanguageDefinitionOptions = {
   classifyDefinition: NonNullable<LanguageDefinition["classifyDefinition"]>;
   isDeclarationName: NonNullable<LanguageDefinition["isDeclarationName"]>;
   createsFunctionScope: NonNullable<LanguageDefinition["createsFunctionScope"]>;
+  createsBlockScope?: NonNullable<LanguageDefinition["createsBlockScope"]>;
 };
 
 export function cFamilyBlock(type: string, nameQuery: string, captureId: string, kind: ChunkKind): BlockDefinition {
@@ -225,7 +227,7 @@ export function createCFamilyLanguageDefinition(options: CFamilyLanguageDefiniti
     isDeclarationName: options.isDeclarationName,
     scopeDeclarationNames: "all",
     createsFunctionScope: options.createsFunctionScope,
-    createsBlockScope: (node) => node.type === "compound_statement",
+    createsBlockScope: options.createsBlockScope ?? ((node) => node.type === "compound_statement"),
     supportsCrossModuleSymbols: true,
     // A name declared inside a function body or a class/struct/union body is not a module
     // export. C and C++ spell that type body `field_declaration_list`, not `class_body`.

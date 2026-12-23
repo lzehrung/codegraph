@@ -1,0 +1,1 @@
+Preserve recovered C++ bindings and keep unproven selectors separate from bare lexical uses.

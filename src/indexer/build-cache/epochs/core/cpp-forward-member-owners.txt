@@ -1,0 +1,1 @@
+Use the visible C++ class definition rather than its forward declarations for member lookup.

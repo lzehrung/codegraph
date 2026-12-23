@@ -10,7 +10,7 @@ int use(Node_init* p) {
   for (const Node_init* q = p;
   q;
   q = q->next()) {
-    q->line(); // @goto init_line @known-gap missing_cpp_init_q_line observed=not_found
+    q->line(); // @goto init_line
   }
   return 0;
   

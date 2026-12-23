@@ -18,16 +18,21 @@ file navigation/angle-includes.cpp -> external:<include/config> include=angle ra
 file navigation/api.cpp -> navigation/api.hpp include=literal raw=api.hpp
 file navigation/array-use.cpp -> navigation/api.hpp include=literal raw=api.hpp
 file navigation/cross-file-overload.cpp -> navigation/cross-file-overload.hpp include=literal raw=cross-file-overload.hpp
+file navigation/fields.cpp -> navigation/fields.hpp include=literal raw=fields.hpp
 file navigation/later-import.cpp -> navigation/later-using.hpp include=literal raw=later-using.hpp
 file navigation/use.cpp -> navigation/api.hpp include=literal raw=api.hpp
 file navigation/use.cpp -> navigation/other.hpp include=literal raw=other.hpp
 symbol header-receivers/chain/a.cpp::Node_chain@import -[Node_chain]-> header-receivers/chain/a.h::Node_chain@1:7
 symbol header-receivers/chain/a.cpp::noise_chain::Node_chain@import -[noise_chain::Node_chain]-> header-receivers/chain/a.h::Node_chain@7:10
 symbol header-receivers/chain/a.cpp::noise_chain@import -[noise_chain]-> header-receivers/chain/a.h::noise_chain@6:11
+symbol header-receivers/chain/a.cpp::use@2:5 -[calls]-> header-receivers/chain/a.h::next@5:15 site=3:6
 symbol header-receivers/chain/a.cpp::use@2:5 -[uses]-> header-receivers/chain/a.h::Node_chain@1:7
 symbol header-receivers/constp/a.cpp::Node_constp@import -[Node_constp]-> header-receivers/constp/a.h::Node_constp@1:7
 symbol header-receivers/constp/a.cpp::noise_constp::Node_constp@import -[noise_constp::Node_constp]-> header-receivers/constp/a.h::Node_constp@7:10
 symbol header-receivers/constp/a.cpp::noise_constp@import -[noise_constp]-> header-receivers/constp/a.h::noise_constp@6:11
+symbol header-receivers/constp/a.cpp::use@2:5 -[calls]-> header-receivers/constp/a.h::line@2:7 site=4:6
+symbol header-receivers/constp/a.cpp::use@2:5 -[calls]-> header-receivers/constp/a.h::line@2:7 site=6:5
+symbol header-receivers/constp/a.cpp::use@2:5 -[calls]-> header-receivers/constp/a.h::line@2:7 site=7:5
 symbol header-receivers/constp/a.cpp::use@2:5 -[uses]-> header-receivers/constp/a.h::Node_constp@1:7
 symbol header-receivers/def/a.cpp::Node_def@import -[Node_def]-> header-receivers/def/a.h::Node_def@1:7
 symbol header-receivers/def/a.cpp::noise_def::Node_def@import -[noise_def::Node_def]-> header-receivers/def/a.h::Node_def@7:10
@@ -40,6 +45,9 @@ symbol header-receivers/def/a.h::line@2:7 -[member_of]-> header-receivers/def/a.
 symbol header-receivers/def/a.h::line@2:7 -[uses]-> header-receivers/def/a.h::Node_def@1:7
 symbol header-receivers/fwd/a.cpp::noise_fwd::Node_fwd@import -[noise_fwd::Node_fwd]-> header-receivers/fwd/a.h::Node_fwd@8:10
 symbol header-receivers/fwd/a.cpp::noise_fwd@import -[noise_fwd]-> header-receivers/fwd/a.h::noise_fwd@7:11
+symbol header-receivers/fwd/a.cpp::use@2:5 -[calls]-> header-receivers/fwd/a.h::line@3:7 site=4:6
+symbol header-receivers/fwd/a.cpp::use@2:5 -[calls]-> header-receivers/fwd/a.h::line@3:7 site=6:5
+symbol header-receivers/fwd/a.cpp::use@2:5 -[calls]-> header-receivers/fwd/a.h::line@3:7 site=7:5
 symbol header-receivers/inh/a.cpp::El@import -[El]-> header-receivers/inh/a.h::El@6:7
 symbol header-receivers/inh/a.cpp::Node_inh@import -[Node_inh]-> header-receivers/inh/a.h::Node_inh@1:7
 symbol header-receivers/inh/a.cpp::noise_inh::Node_inh@import -[noise_inh::Node_inh]-> header-receivers/inh/a.h::Node_inh@8:10
@@ -49,11 +57,19 @@ symbol header-receivers/inh/a.h::El@6:7 -[extends]-> header-receivers/inh/a.h::N
 symbol header-receivers/init/a.cpp::Node_init@import -[Node_init]-> header-receivers/init/a.h::Node_init@1:7
 symbol header-receivers/init/a.cpp::noise_init::Node_init@import -[noise_init::Node_init]-> header-receivers/init/a.h::Node_init@7:10
 symbol header-receivers/init/a.cpp::noise_init@import -[noise_init]-> header-receivers/init/a.h::noise_init@6:11
+symbol header-receivers/init/a.cpp::use@2:5 -[calls]-> header-receivers/init/a.h::line@2:7 site=13:8
+symbol header-receivers/init/a.cpp::use@2:5 -[calls]-> header-receivers/init/a.h::line@2:7 site=6:6
+symbol header-receivers/init/a.cpp::use@2:5 -[calls]-> header-receivers/init/a.h::line@2:7 site=8:5
+symbol header-receivers/init/a.cpp::use@2:5 -[calls]-> header-receivers/init/a.h::line@2:7 site=9:5
+symbol header-receivers/init/a.cpp::use@2:5 -[calls]-> header-receivers/init/a.h::next@5:14 site=12:10
 symbol header-receivers/init/a.cpp::use@2:5 -[uses]-> header-receivers/init/a.h::Node_init@1:7
 symbol header-receivers/method/a.cpp::Node_method@import -[Node_method]-> header-receivers/method/a.h::Node_method@1:7
 symbol header-receivers/method/a.cpp::W@import -[W]-> header-receivers/method/a.h::W@6:7
 symbol header-receivers/method/a.cpp::noise_method::Node_method@import -[noise_method::Node_method]-> header-receivers/method/a.h::Node_method@8:10
 symbol header-receivers/method/a.cpp::noise_method@import -[noise_method]-> header-receivers/method/a.h::noise_method@7:11
+symbol header-receivers/method/a.h::use@6:23 -[calls]-> header-receivers/method/a.h::line@2:7 site=header-receivers/method/a.cpp:4:6
+symbol header-receivers/method/a.h::use@6:23 -[calls]-> header-receivers/method/a.h::line@2:7 site=header-receivers/method/a.cpp:6:5
+symbol header-receivers/method/a.h::use@6:23 -[calls]-> header-receivers/method/a.h::line@2:7 site=header-receivers/method/a.cpp:7:5
 symbol header-receivers/method/a.h::use@6:23 -[member_of]-> header-receivers/method/a.h::W@6:7
 symbol header-receivers/method/a.h::use@6:23 -[uses]-> header-receivers/method/a.h::Node_method@1:7
 symbol header-receivers/method/a.h::use@6:23 -[uses]-> header-receivers/method/a.h::W@6:7
@@ -61,12 +77,21 @@ symbol header-receivers/ns/a.cpp::noise_ns::Node_ns@import -[noise_ns::Node_ns]-
 symbol header-receivers/ns/a.cpp::noise_ns@import -[noise_ns]-> header-receivers/ns/a.h::noise_ns@8:11
 symbol header-receivers/ns/a.cpp::ns_ns::Node_ns@import -[ns_ns::Node_ns]-> header-receivers/ns/a.h::Node_ns@2:7
 symbol header-receivers/ns/a.cpp::ns_ns@import -[ns_ns]-> header-receivers/ns/a.h::ns_ns@1:11
+symbol header-receivers/ns/a.cpp::use@3:5 -[calls]-> header-receivers/ns/a.h::line@3:7 site=5:6
+symbol header-receivers/ns/a.cpp::use@3:5 -[calls]-> header-receivers/ns/a.h::line@3:7 site=7:5
+symbol header-receivers/ns/a.cpp::use@3:5 -[calls]-> header-receivers/ns/a.h::line@3:7 site=8:5
 symbol header-receivers/nsfwd/a.cpp::noise_nsfwd::Node_nsfwd@import -[noise_nsfwd::Node_nsfwd]-> header-receivers/nsfwd/a.h::Node_nsfwd@10:10
 symbol header-receivers/nsfwd/a.cpp::noise_nsfwd@import -[noise_nsfwd]-> header-receivers/nsfwd/a.h::noise_nsfwd@9:11
 symbol header-receivers/nsfwd/a.cpp::ns_nsfwd@import -[ns_nsfwd]-> header-receivers/nsfwd/a.h::ns_nsfwd@1:11
+symbol header-receivers/nsfwd/a.cpp::use@3:5 -[calls]-> header-receivers/nsfwd/a.h::line@4:7 site=5:6
+symbol header-receivers/nsfwd/a.cpp::use@3:5 -[calls]-> header-receivers/nsfwd/a.h::line@4:7 site=7:5
+symbol header-receivers/nsfwd/a.cpp::use@3:5 -[calls]-> header-receivers/nsfwd/a.h::line@4:7 site=8:5
 symbol header-receivers/plain/a.cpp::Node_plain@import -[Node_plain]-> header-receivers/plain/a.h::Node_plain@1:7
 symbol header-receivers/plain/a.cpp::noise_plain::Node_plain@import -[noise_plain::Node_plain]-> header-receivers/plain/a.h::Node_plain@7:10
 symbol header-receivers/plain/a.cpp::noise_plain@import -[noise_plain]-> header-receivers/plain/a.h::noise_plain@6:11
+symbol header-receivers/plain/a.cpp::use@2:5 -[calls]-> header-receivers/plain/a.h::line@2:7 site=4:6
+symbol header-receivers/plain/a.cpp::use@2:5 -[calls]-> header-receivers/plain/a.h::line@2:7 site=6:5
+symbol header-receivers/plain/a.cpp::use@2:5 -[calls]-> header-receivers/plain/a.h::line@2:7 site=7:5
 symbol header-receivers/plain/a.cpp::use@2:5 -[uses]-> header-receivers/plain/a.h::Node_plain@1:7
 symbol header-receivers/prototype/element.hpp::Read@9:7 -[member_of]-> header-receivers/prototype/element.hpp::Element@3:7
 symbol header-receivers/prototype/use.cpp::A@import -[A]-> header-receivers/prototype/element.hpp::A@17:34
@@ -86,7 +111,15 @@ symbol header-receivers/using/a.cpp::noise_using::Node_using@import -[noise_usin
 symbol header-receivers/using/a.cpp::noise_using@import -[noise_using]-> header-receivers/using/a.h::noise_using@8:11
 symbol header-receivers/using/a.cpp::ns_using::Node_using@import -[ns_using::Node_using]-> header-receivers/using/a.h::Node_using@2:7
 symbol header-receivers/using/a.cpp::ns_using@import -[ns_using]-> header-receivers/using/a.h::ns_using@1:11
+symbol header-receivers/using/a.cpp::use@3:5 -[calls]-> header-receivers/using/a.h::line@3:7 site=5:6
+symbol header-receivers/using/a.cpp::use@3:5 -[calls]-> header-receivers/using/a.h::line@3:7 site=7:5
+symbol header-receivers/using/a.cpp::use@3:5 -[calls]-> header-receivers/using/a.h::line@3:7 site=8:5
 symbol navigation/api.cpp::EDGE_SCALE@import -[EDGE_SCALE]-> navigation/api.hpp::EDGE_SCALE@2:9
+symbol navigation/api.cpp::forwarded::read@import -[forwarded::read]-> navigation/api.hpp::read@47:12
+symbol navigation/api.cpp::forwarded@import -[forwarded]-> navigation/api.hpp::forwarded@44:11
+symbol navigation/api.cpp::loops::Node@import -[loops::Node]-> navigation/api.hpp::Node@51:8
+symbol navigation/api.cpp::loops::walk@import -[loops::walk]-> navigation/api.hpp::walk@55:13
+symbol navigation/api.cpp::loops@import -[loops]-> navigation/api.hpp::loops@50:11
 symbol navigation/api.cpp::orbit::detail::Base@import -[orbit::detail::Base]-> navigation/api.hpp::Base@5:7
 symbol navigation/api.cpp::orbit::detail::arrayPick@import -[orbit::detail::arrayPick]-> navigation/api.hpp::arrayPick@14:5
 symbol navigation/api.cpp::orbit::detail::only@import -[orbit::detail::only]-> navigation/api.hpp::only@17:5
@@ -97,6 +130,10 @@ symbol navigation/api.cpp::orbit::model::nested::launch@import -[orbit::model::n
 symbol navigation/api.cpp::orbit::model::nested@import -[orbit::model::nested]-> navigation/api.hpp::nested@31:11
 symbol navigation/api.cpp::orbit::model@import -[orbit::model]-> navigation/api.hpp::model@19:11
 symbol navigation/api.cpp::orbit@import -[orbit]-> navigation/api.hpp::orbit@3:11
+symbol navigation/api.cpp::prototypes::count@import -[prototypes::count]-> navigation/api.hpp::count@39:5
+symbol navigation/api.cpp::prototypes::read@import -[prototypes::read]-> navigation/api.hpp::read@41:12
+symbol navigation/api.cpp::prototypes::reset@import -[prototypes::reset]-> navigation/api.hpp::reset@40:6
+symbol navigation/api.cpp::prototypes@import -[prototypes]-> navigation/api.hpp::prototypes@38:11
 symbol navigation/api.cpp::run@16:13 -[member_of]-> navigation/api.hpp::Worker@21:7
 symbol navigation/api.cpp::run@21:13 -[member_of]-> navigation/api.hpp::Worker@21:7
 symbol navigation/api.cpp::step@3:11 -[member_of]-> navigation/api.hpp::Base@5:7
@@ -104,9 +141,19 @@ symbol navigation/api.cpp::step@4:11 -[member_of]-> navigation/api.hpp::Base@5:7
 symbol navigation/api.hpp::Worker@21:7 -[extends]-> navigation/api.hpp::Base@5:7 site=21:23
 symbol navigation/api.hpp::convert@27:29 -[member_of]-> navigation/api.hpp::Worker@21:7
 symbol navigation/api.hpp::make@26:16 -[member_of]-> navigation/api.hpp::Worker@21:7
+symbol navigation/api.hpp::read@41:12 -[calls]-> navigation/api.hpp::count@39:5 site=41:28
+symbol navigation/api.hpp::read@47:12 -[calls]-> navigation/api.hpp::height@46:21 site=47:46
+symbol navigation/api.hpp::walk@55:13 -[calls]-> navigation/api.hpp::height@53:9 site=56:69
+symbol navigation/api.hpp::walk@55:13 -[calls]-> navigation/api.hpp::height@53:9 site=57:41
+symbol navigation/api.hpp::walk@55:13 -[calls]-> navigation/api.hpp::next@52:17 site=56:55
 symbol navigation/array-use.cpp::EDGE_SCALE@import -[EDGE_SCALE]-> navigation/api.hpp::EDGE_SCALE@2:9
 symbol navigation/array-use.cpp::array_use@3:5 -[calls]-> navigation/api.hpp::arrayPick@14:5 site=5:12
 symbol navigation/array-use.cpp::array_use@3:5 -[uses]-> navigation/api.hpp::orbit@3:11
+symbol navigation/array-use.cpp::forwarded::read@import -[forwarded::read]-> navigation/api.hpp::read@47:12
+symbol navigation/array-use.cpp::forwarded@import -[forwarded]-> navigation/api.hpp::forwarded@44:11
+symbol navigation/array-use.cpp::loops::Node@import -[loops::Node]-> navigation/api.hpp::Node@51:8
+symbol navigation/array-use.cpp::loops::walk@import -[loops::walk]-> navigation/api.hpp::walk@55:13
+symbol navigation/array-use.cpp::loops@import -[loops]-> navigation/api.hpp::loops@50:11
 symbol navigation/array-use.cpp::orbit::detail::Base@import -[orbit::detail::Base]-> navigation/api.hpp::Base@5:7
 symbol navigation/array-use.cpp::orbit::detail::arrayPick@import -[orbit::detail::arrayPick]-> navigation/api.hpp::arrayPick@14:5
 symbol navigation/array-use.cpp::orbit::detail::only@import -[orbit::detail::only]-> navigation/api.hpp::only@17:5
@@ -117,7 +164,25 @@ symbol navigation/array-use.cpp::orbit::model::nested::launch@import -[orbit::mo
 symbol navigation/array-use.cpp::orbit::model::nested@import -[orbit::model::nested]-> navigation/api.hpp::nested@31:11
 symbol navigation/array-use.cpp::orbit::model@import -[orbit::model]-> navigation/api.hpp::model@19:11
 symbol navigation/array-use.cpp::orbit@import -[orbit]-> navigation/api.hpp::orbit@3:11
+symbol navigation/array-use.cpp::prototypes::count@import -[prototypes::count]-> navigation/api.hpp::count@39:5
+symbol navigation/array-use.cpp::prototypes::read@import -[prototypes::read]-> navigation/api.hpp::read@41:12
+symbol navigation/array-use.cpp::prototypes::reset@import -[prototypes::reset]-> navigation/api.hpp::reset@40:6
+symbol navigation/array-use.cpp::prototypes@import -[prototypes]-> navigation/api.hpp::prototypes@38:11
 symbol navigation/cross-file-overload.cpp::use@2:5 -[calls]-> navigation/cross-file-overload.hpp::crossPick@3:5 site=2:20
+symbol navigation/fields.cpp::fieldlib::Base@import -[fieldlib::Base]-> navigation/fields.hpp::Base@13:7
+symbol navigation/fields.cpp::fieldlib::Book@import -[fieldlib::Book]-> navigation/fields.hpp::Book@17:7
+symbol navigation/fields.cpp::fieldlib::Decoy@import -[fieldlib::Decoy]-> navigation/fields.hpp::Decoy@8:7
+symbol navigation/fields.cpp::fieldlib::Sheet@import -[fieldlib::Sheet]-> navigation/fields.hpp::Sheet@3:7
+symbol navigation/fields.cpp::fieldlib@import -[fieldlib]-> navigation/fields.hpp::fieldlib@2:11
+symbol navigation/fields.hpp::Book@17:7 -[extends]-> navigation/fields.hpp::Base@13:7 site=17:21
+symbol navigation/fields.hpp::Inline@20:8 -[calls]-> navigation/fields.hpp::Grow@5:8 site=20:27
+symbol navigation/fields.hpp::Inline@20:8 -[member_of]-> navigation/fields.hpp::Book@17:7
+symbol navigation/fields.hpp::Run@19:8 -[calls]-> navigation/fields.hpp::Grow@10:8 site=navigation/fields.cpp:9:11
+symbol navigation/fields.hpp::Run@19:8 -[calls]-> navigation/fields.hpp::Grow@5:8 site=navigation/fields.cpp:4:11
+symbol navigation/fields.hpp::Run@19:8 -[calls]-> navigation/fields.hpp::Grow@5:8 site=navigation/fields.cpp:5:24
+symbol navigation/fields.hpp::Run@19:8 -[calls]-> navigation/fields.hpp::Grow@5:8 site=navigation/fields.cpp:6:13
+symbol navigation/fields.hpp::Run@19:8 -[calls]-> navigation/fields.hpp::Grow@5:8 site=navigation/fields.cpp:7:10
+symbol navigation/fields.hpp::Run@19:8 -[member_of]-> navigation/fields.hpp::Book@17:7
 symbol navigation/later-import.cpp::tools::add@import -[tools::add]-> navigation/later-using.hpp::add@3:5
 symbol navigation/later-import.cpp::tools@import -[tools]-> navigation/later-using.hpp::tools@2:11
 symbol navigation/linkage-a.cpp::call_a@3:5 -[calls]-> navigation/linkage-a.cpp::run@1:12 site=3:23
@@ -125,16 +190,23 @@ symbol navigation/linkage-b.cpp::call_b@3:5 -[calls]-> navigation/linkage-b.cpp:
 symbol navigation/use.cpp::EDGE_SCALE@import -[EDGE_SCALE]-> navigation/api.hpp::EDGE_SCALE@2:9
 symbol navigation/use.cpp::exercise@8:5 -[calls]-> navigation/api.hpp::EDGE_SCALE@2:9 site=35:134
 symbol navigation/use.cpp::exercise@8:5 -[calls]-> navigation/api.hpp::choose@12:5 site=15:16
+symbol navigation/use.cpp::exercise@8:5 -[calls]-> navigation/api.hpp::convert@27:29 site=24:28
 symbol navigation/use.cpp::exercise@8:5 -[calls]-> navigation/api.hpp::identity@30:3 site=21:17
 symbol navigation/use.cpp::exercise@8:5 -[calls]-> navigation/api.hpp::identity@30:3 site=29:19
 symbol navigation/use.cpp::exercise@8:5 -[calls]-> navigation/api.hpp::identity@30:3 site=31:17
 symbol navigation/use.cpp::exercise@8:5 -[calls]-> navigation/api.hpp::launch@32:5 site=22:23
 symbol navigation/use.cpp::exercise@8:5 -[calls]-> navigation/api.hpp::launch@32:5 site=30:24
 symbol navigation/use.cpp::exercise@8:5 -[calls]-> navigation/api.hpp::launch@32:5 site=32:23
+symbol navigation/use.cpp::exercise@8:5 -[calls]-> navigation/other.hpp::run@5:9 site=34:55
 symbol navigation/use.cpp::exercise@8:5 -[calls]-> navigation/other.hpp::step@7:5 site=34:33
 symbol navigation/use.cpp::exercise@8:5 -[uses]-> navigation/api.hpp::EDGE_SCALE@2:9
 symbol navigation/use.cpp::exercise@8:5 -[uses]-> navigation/api.hpp::orbit@3:11
 symbol navigation/use.cpp::exercise@8:5 -[uses]-> navigation/other.hpp::unrelated@2:11
+symbol navigation/use.cpp::forwarded::read@import -[forwarded::read]-> navigation/api.hpp::read@47:12
+symbol navigation/use.cpp::forwarded@import -[forwarded]-> navigation/api.hpp::forwarded@44:11
+symbol navigation/use.cpp::loops::Node@import -[loops::Node]-> navigation/api.hpp::Node@51:8
+symbol navigation/use.cpp::loops::walk@import -[loops::walk]-> navigation/api.hpp::walk@55:13
+symbol navigation/use.cpp::loops@import -[loops]-> navigation/api.hpp::loops@50:11
 symbol navigation/use.cpp::orbit::detail::Base@import -[orbit::detail::Base]-> navigation/api.hpp::Base@5:7
 symbol navigation/use.cpp::orbit::detail::arrayPick@import -[orbit::detail::arrayPick]-> navigation/api.hpp::arrayPick@14:5
 symbol navigation/use.cpp::orbit::detail::only@import -[orbit::detail::only]-> navigation/api.hpp::only@17:5
@@ -145,6 +217,10 @@ symbol navigation/use.cpp::orbit::model::nested::launch@import -[orbit::model::n
 symbol navigation/use.cpp::orbit::model::nested@import -[orbit::model::nested]-> navigation/api.hpp::nested@31:11
 symbol navigation/use.cpp::orbit::model@import -[orbit::model]-> navigation/api.hpp::model@19:11
 symbol navigation/use.cpp::orbit@import -[orbit]-> navigation/api.hpp::orbit@3:11
+symbol navigation/use.cpp::prototypes::count@import -[prototypes::count]-> navigation/api.hpp::count@39:5
+symbol navigation/use.cpp::prototypes::read@import -[prototypes::read]-> navigation/api.hpp::read@41:12
+symbol navigation/use.cpp::prototypes::reset@import -[prototypes::reset]-> navigation/api.hpp::reset@40:6
+symbol navigation/use.cpp::prototypes@import -[prototypes]-> navigation/api.hpp::prototypes@38:11
 symbol navigation/use.cpp::unrelated::Worker@import -[unrelated::Worker]-> navigation/other.hpp::Worker@3:7
 symbol navigation/use.cpp::unrelated::step@import -[unrelated::step]-> navigation/other.hpp::step@7:5
 symbol navigation/use.cpp::unrelated@import -[unrelated]-> navigation/other.hpp::unrelated@2:11

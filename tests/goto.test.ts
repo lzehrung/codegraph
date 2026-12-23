@@ -2750,6 +2750,15 @@ describe("Go to Definition", () => {
       await testGoToDefinition(index, namespaceFile, 12, 16, namespaceFile, 4);
     });
 
+    it("finds a typed receiver's member in an enclosing C++ namespace", async () => {
+      const samplePath = path.resolve(process.cwd(), "tests", "samples", "cpp");
+      const usageFile = path.join(samplePath, "namespace-usage.cpp").replace(/\\/g, "/");
+      const namespaceFile = path.join(samplePath, "namespaces.hpp").replace(/\\/g, "/");
+      const index = await createTestIndexFromFiles(samplePath, [usageFile, namespaceFile]);
+
+      await testGoToDefinition(index, usageFile, 10, 15, namespaceFile, 17);
+    });
+
     it("selects same-scope C++ overloads by call argument count", async () => {
       const root = await fsp.mkdtemp(path.join(os.tmpdir(), "cg-cpp-local-overload-goto-"));
       try {

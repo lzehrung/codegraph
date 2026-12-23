@@ -1044,9 +1044,9 @@
     {
       "file": "src/indexer/navigation-cpp.ts",
       "kind": "per-index-cache",
-      "site": "const resolutionCache = new WeakMap<ProjectIndex, Map<string, Promise<SymbolDef | null>>>();",
+      "site": "const resolutionCache = new WeakMap<ProjectIndex, CppResolutionCache>();",
       "key": "family:cfamily",
-      "reason": "Read only by cfamily units, which record the language-wide key (LANGUAGE_WIDE_KEY_FAMILIES in src/graphs/symbol-graph-detailed.ts)."
+      "reason": "Exact owners and include entry offsets depend on C-family module and syntax reads. C-family units record their own syntax and the language-wide key (LANGUAGE_WIDE_KEY_FAMILIES in src/graphs/symbol-graph-detailed.ts)."
     },
     {
       "file": "src/indexer/navigation-goto.ts",

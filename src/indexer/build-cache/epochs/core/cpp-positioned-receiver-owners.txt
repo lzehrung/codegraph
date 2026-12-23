@@ -1,0 +1,1 @@
+Resolve C++ member receivers through the namespace and imports in scope at their type spelling.

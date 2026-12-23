@@ -23,7 +23,7 @@ public:
     int run(int amount); // @def run
     int run(double amount); // @def runDouble=run
     static int instances; // @def instances
-    static int make(); // @def make
+    static int make(); // @def make @coverage make partial
     template <typename T> T convert(T value); // @def convert
 };
 template <typename T>
@@ -34,3 +34,26 @@ int launch(Worker& worker); // @def launch
 }
 }
 namespace orbit_alias = orbit;
+
+namespace prototypes {
+int count(); // @def prototypeCount=count
+void reset(int count); // @def prototypeParameter=count
+inline int read() { return count(); } // @ref prototypeCount @goto prototypeCount=count @not-ref prototypeParameter
+}
+
+namespace forwarded {
+struct Reader; // @def readerForward=Reader
+struct Reader { int height() const; }; // @def forwardHeight=height
+inline int read(Reader* node) { return node->height(); } // @ref forwardHeight @goto forwardHeight=height
+}
+
+namespace loops {
+struct Node {
+    const Node* next() const;
+    int height() const; // @def loopHeight=height
+};
+inline void walk(const Node (&nodes)[2], const Node* start) {
+    for (const Node* node = start; node; node = node->next()) node->height(); // @ref loopHeight @goto loopHeight=height @not-ref forwardHeight
+    for (const Node& node : nodes) node.height(); // @ref loopHeight @goto loopHeight=height @not-ref forwardHeight
+}
+}

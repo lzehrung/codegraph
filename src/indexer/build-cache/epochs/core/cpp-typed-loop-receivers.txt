@@ -1,0 +1,1 @@
+Keep C++ written receiver types after assignment and bind variables to their loop scope.

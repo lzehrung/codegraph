@@ -1,0 +1,1 @@
+Keep parameters of a C++ constructor that error recovery reads as a member declaration visible in its braced body.

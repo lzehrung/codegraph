@@ -1,0 +1,1 @@
+Recover exact C++ declaration tokens and prove standard namespace qualifiers without accepting bare fallbacks.

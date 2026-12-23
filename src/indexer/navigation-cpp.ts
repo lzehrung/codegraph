@@ -1,12 +1,18 @@
 import { C_SUPPORT, supportForFileWithoutHeaderSample, type LanguageSupport } from "../languages.js";
+import { cppMemberInitializerName, cppUsingQualifiedName } from "../languages/definitions/cpp.js";
 import type { SyntaxNodeLike, SyntaxTreeLike } from "../languages/types.js";
 import { receiverSyntaxDeps, cppQualifiedNameSegments } from "../graphs/symbol-graph-detailed/receiver-calls.js";
-import { cppOutOfLineOwnerPath } from "./member-lookup-policies/cpp-receiver.js";
+import { cppOutOfLineDeclaratorName, cppOutOfLineOwnerPath } from "./member-lookup-policies/cpp-receiver.js";
 import { sliceText } from "../util/ast.js";
 import { isBloomIdentifierToken } from "../util/bloom-filter.js";
 import { fileIdentityKey } from "../util/paths.js";
 import type { FileId } from "../types.js";
-import { ensureParsedContextForIndex, rethrowStaleQuerySource } from "./parsed-cache.js";
+import {
+  createLoadingParsedFileProvider,
+  ensureParsedContextForIndex,
+  rethrowStaleQuerySource,
+  withParsedFiles,
+} from "./parsed-cache.js";
 import {
   cppCallableOwnerPath,
   cppEquivalentCallableBindings,
@@ -14,9 +20,15 @@ import {
   cppSelectCallableBinding,
 } from "./cpp-callables.js";
 import { getOrBuildScopeIndex } from "./navigation-local.js";
+import type { ParsedFileContext } from "./parse-context.js";
 import { fileScopeDefinitionCoversUse } from "./scope-nodes.js";
 import { findClosestScopeBinding } from "./scope-lookup.js";
 import type { Binding, ScopeIndex } from "./scope-types.js";
+import {
+  cppUsingDirectiveIsFileOrNamespaceScope,
+  cppUsingDirectiveTarget,
+  visitCppNamespaceUsingDeclarations,
+} from "./scope-binding-policies/cpp-binding.js";
 import type { CppIncludeOffsetMemo } from "./name-resolution-types.js";
 import { definitionIdentityKey } from "./reference-context.js";
 import { reverseReachableModules } from "./reference-query-index.js";
@@ -36,10 +48,45 @@ function cppTypeIsFunctionLocal(container: SyntaxNodeLike): boolean {
   return false;
 }
 
+/**
+ * Error recovery can drop the namespace and class nodes around a use: inside an `ERROR` subtree, or after a macro
+ * that opens a namespace, which turns the namespace into a block that holds function or namespace definitions.
+ */
+function cppInsideRecoveredSyntax(node: SyntaxNodeLike): boolean {
+  for (let current = node.parent; current; current = current.parent) {
+    if (current.type === "ERROR") return true;
+    const scope = current.type === "function_definition" || current.type === "namespace_definition";
+    if (scope && current.parent?.type === "compound_statement") return true;
+  }
+  return false;
+}
+
 export type CppParsedFile = { source: string; tree: SyntaxTreeLike; sup?: LanguageSupport };
 type CppParsedFileLoader = (file: string) => Promise<CppParsedFile | null>;
 
-const resolutionCache = new WeakMap<ProjectIndex, Map<string, Promise<SymbolDef | null>>>();
+type CppOwnerUse = {
+  node: SyntaxNodeLike;
+  parsed: ParsedFileContext;
+  scope: ScopeIndex;
+  report: { ambiguous: boolean } | undefined;
+};
+
+type CppResolutionCache = {
+  exact: Map<string, Promise<SymbolDef | null>>;
+  /** The owner each out-of-line member function definition names, keyed by file and definition offset. */
+  memberFunctionOwners: Map<string, Promise<SymbolDef | null>>;
+  includeOffsets: CppIncludeOffsetMemo;
+};
+const resolutionCache = new WeakMap<ProjectIndex, CppResolutionCache>();
+
+function cppResolutionCacheFor(index: ProjectIndex): CppResolutionCache {
+  let cache = resolutionCache.get(index);
+  if (!cache) {
+    cache = { exact: new Map(), memberFunctionOwners: new Map(), includeOffsets: new WeakMap() };
+    resolutionCache.set(index, cache);
+  }
+  return cache;
+}
 
 function cppBindingDefinition(file: FileId, binding: Binding): SymbolDef | null {
   if (!binding.def) return null;
@@ -80,11 +127,8 @@ export function resolveCppCollidingBinding(
 
 /** A using-declaration introduces its target, not a new local definition. */
 export function cppUsingDeclarationTarget(binding: Binding, source: string): string | undefined {
-  const qualified = binding.node?.parent;
-  if (qualified?.type !== "qualified_identifier" || qualified.parent?.type !== "using_declaration") {
-    return undefined;
-  }
-  return cppQualifiedNameSegments(qualified, source).join("::") || undefined;
+  const qualified = binding.node && cppUsingQualifiedName(binding.node);
+  return qualified ? cppQualifiedNameSegments(qualified, source).join("::") || undefined : undefined;
 }
 
 function addCppFunctionExportTargets(
@@ -276,27 +320,12 @@ export function resolveVisibleCppCallableName(
   return resolveCppExportedCallables(index, visibleDefs, node, source, loadParsedFile);
 }
 
-const CPP_USING_DIRECTIVE_NAME_TYPES: Record<string, true> = {
-  identifier: true,
-  namespace_identifier: true,
-  type_identifier: true,
-  qualified_identifier: true,
-  nested_namespace_specifier: true,
-};
-
-const CPP_USING_DIRECTIVE_REJECT_SCOPES: Record<string, true> = {
-  function_definition: true,
-  lambda_expression: true,
-  class_specifier: true,
-  struct_specifier: true,
-  union_specifier: true,
-};
-
 type CppUsingDirective = {
   fileKey: string;
   startIndex: number;
   namespacePath: string[];
   enclosing: string[];
+  absolute: boolean;
 };
 
 type CachedCppUsingDirectives = { fileKey: string; directives: readonly CppUsingDirective[] };
@@ -337,15 +366,6 @@ export function cppStarImportClosure(index: ProjectIndex, sourceModule: ModuleIn
   }
   byModule.set(moduleKey, modules);
   return modules;
-}
-
-function cppUsingDirectiveIsFileOrNamespaceScope(node: SyntaxNodeLike): boolean {
-  let current: SyntaxNodeLike | null = node.parent;
-  while (current) {
-    if (CPP_USING_DIRECTIVE_REJECT_SCOPES[current.type]) return false;
-    current = current.parent;
-  }
-  return true;
 }
 
 function cppEnclosingNamespace(node: SyntaxNodeLike, source: string, fileKey: string): string[] {
@@ -503,6 +523,14 @@ export function cppDeclaringScope(declarationName: SyntaxNodeLike): CppDeclaring
   return { path: scopePath };
 }
 
+/** An anonymous aggregate's field may be named through its enclosing named class. */
+export function cppNamedFieldOwner(name: SyntaxNodeLike): SyntaxNodeLike | null {
+  for (let owner = name.parent; owner && owner.type !== "namespace_definition"; owner = owner.parent) {
+    if (CPP_MEMBER_CONTAINER_TYPES.has(owner.type) && owner.childForFieldName("name")) return owner;
+  }
+  return null;
+}
+
 /** Whether `def` is the class that `declaring` names, however the path to it was spelled. */
 function cppDefinitionIsDeclaringClass(def: SymbolDef, declaringFile: FileId, declaring: CppDeclaringScope): boolean {
   if (!declaring.className || fileIdentityKey(def.file) !== fileIdentityKey(declaringFile)) return false;
@@ -620,23 +648,6 @@ function cppNamespaceIsPrefix(prefix: readonly string[], path: readonly string[]
   return true;
 }
 
-function cppUsingDirectiveTarget(node: SyntaxNodeLike): SyntaxNodeLike | null {
-  if (node.type !== "using_declaration") return null;
-  let hasNamespaceKeyword = false;
-  let target: SyntaxNodeLike | null = null;
-  for (let index = 0; ; index += 1) {
-    const child = node.child(index);
-    if (!child) break;
-    if (child.type === "namespace") hasNamespaceKeyword = true;
-    else if (CPP_USING_DIRECTIVE_NAME_TYPES[child.type]) {
-      if (!target || child.type === "qualified_identifier" || child.type === "nested_namespace_specifier") {
-        target = child;
-      }
-    }
-  }
-  return hasNamespaceKeyword ? target : null;
-}
-
 /** The extra namespace scan verifies later path segments and names in block using-directives. */
 export function cppNamespaceUseNeedsPositionedProof(node: SyntaxNodeLike): boolean {
   let name = node;
@@ -651,7 +662,7 @@ export function cppNamespaceUseNeedsPositionedProof(node: SyntaxNodeLike): boole
 
 function cppUsingDirectiveFromNode(node: SyntaxNodeLike, source: string, fileKey: string): CppUsingDirective | null {
   const target = cppUsingDirectiveTarget(node);
-  if (!target || !cppUsingDirectiveIsFileOrNamespaceScope(node)) return null;
+  if (!target) return null;
   const namespacePath =
     target.type === "identifier" || target.type === "namespace_identifier" || target.type === "type_identifier"
       ? [target.text.trim()]
@@ -662,6 +673,7 @@ function cppUsingDirectiveFromNode(node: SyntaxNodeLike, source: string, fileKey
     startIndex: node.startIndex,
     namespacePath,
     enclosing: cppEnclosingNamespace(node, source, fileKey),
+    absolute: target.child(0)?.type === "::",
   };
 }
 
@@ -727,22 +739,6 @@ export function cppClassUsingMayNameMember(
   return false;
 }
 
-function collectCppUsingDirectives(
-  root: SyntaxNodeLike,
-  source: string,
-  fileKey: string,
-  out: CppUsingDirective[],
-): void {
-  const visit = (node: SyntaxNodeLike): void => {
-    if (node.type === "using_declaration") {
-      const directive = cppUsingDirectiveFromNode(node, source, fileKey);
-      if (directive) out.push(directive);
-    }
-    for (const child of node.namedChildren) visit(child);
-  };
-  visit(root);
-}
-
 function cppUsingDirectivesForFile(
   tree: SyntaxTreeLike,
   source: string,
@@ -751,7 +747,11 @@ function cppUsingDirectivesForFile(
   const cached = cppUsingDirectivesByTree.get(tree);
   if (cached?.fileKey === fileKey) return cached.directives;
   const directives: CppUsingDirective[] = [];
-  collectCppUsingDirectives(tree.rootNode, source, fileKey, directives);
+  visitCppNamespaceUsingDeclarations(tree.rootNode, (node) => {
+    const directive = cppUsingDirectiveFromNode(node, source, fileKey);
+    if (directive) directives.push(directive);
+    return false;
+  });
   cppUsingDirectivesByTree.set(tree, { fileKey, directives });
   return directives;
 }
@@ -762,6 +762,7 @@ function addCppNamedExportTargets(
   name: string,
   defs: SymbolDef[],
   seen: Set<string>,
+  omitReexportsIn?: ModuleIndex,
 ): void {
   const moduleKey = `${fileIdentityKey(moduleEntry.file)}\0${name}`;
   if (seen.has(moduleKey)) return;
@@ -773,27 +774,33 @@ function addCppNamedExportTargets(
       if (seen.has(key)) continue;
       seen.add(key);
       defs.push(entry.target);
-    } else if (entry.type === "reexport") {
+    } else if (entry.type === "reexport" && moduleEntry !== omitReexportsIn) {
       const target = index.byFile.get(fileIdentityKey(entry.fromModule));
-      if (target) addCppNamedExportTargets(index, target, entry.sourceSpecifier, defs, seen);
+      if (target) addCppNamedExportTargets(index, target, entry.sourceSpecifier, defs, seen, omitReexportsIn);
     }
   }
   for (const imp of moduleEntry.imports) {
     if (imp.kind !== "star" || typeof imp.resolved !== "string") continue;
     const target = index.byFile.get(fileIdentityKey(imp.resolved));
-    if (target) addCppNamedExportTargets(index, target, name, defs, seen);
+    if (target) addCppNamedExportTargets(index, target, name, defs, seen, omitReexportsIn);
   }
 }
 
-function collectVisibleCppExportTargets(index: ProjectIndex, sourceModule: ModuleIndex, name: string): SymbolDef[] {
+function collectVisibleCppExportTargets(
+  index: ProjectIndex,
+  sourceModule: ModuleIndex,
+  name: string,
+  ignorePositionlessLocalReexports = false,
+): SymbolDef[] {
   const defs: SymbolDef[] = [];
   const seen = new Set<string>();
-  addCppNamedExportTargets(index, sourceModule, name, defs, seen);
+  const omitReexportsIn = ignorePositionlessLocalReexports ? sourceModule : undefined;
+  addCppNamedExportTargets(index, sourceModule, name, defs, seen, omitReexportsIn);
   for (const imp of sourceModule.imports) {
     if (imp.kind !== "named" || typeof imp.resolved !== "string") continue;
     if (imp.local !== name && imp.imported !== name) continue;
     const targetModule = index.byFile.get(fileIdentityKey(imp.resolved));
-    if (targetModule) addCppNamedExportTargets(index, targetModule, imp.imported, defs, seen);
+    if (targetModule) addCppNamedExportTargets(index, targetModule, imp.imported, defs, seen, omitReexportsIn);
   }
   return defs;
 }
@@ -814,9 +821,9 @@ function cppIncludeEntryOffsets(
   index: ProjectIndex,
   sourceModule: ModuleIndex,
   tree: SyntaxTreeLike,
-  memo: CppIncludeOffsetMemo | undefined,
+  memo = cppResolutionCacheFor(index).includeOffsets,
 ): ReadonlyMap<string, number> {
-  const cached = memo?.get(tree);
+  const cached = memo.get(tree);
   if (cached) return cached;
   const offsets = new Map<string, number>();
   const visit = (current: SyntaxNodeLike): void => {
@@ -840,7 +847,7 @@ function cppIncludeEntryOffsets(
     for (const child of current.namedChildren) visit(child);
   };
   visit(tree.rootNode);
-  memo?.set(tree, offsets);
+  memo.set(tree, offsets);
   return offsets;
 }
 
@@ -1016,6 +1023,8 @@ export function cppQualifiedNameThroughVisiblePrefix(
     (qualifiedNode.type === "qualified_identifier" && source.startsWith("::", qualifiedNode.startIndex));
   const segments = name.split("::").filter(Boolean);
   if (segments.length < 2) return undefined;
+  // Do not read visible headers for a standard-library member path.
+  if (segments[0] === "std") return segments.join("::");
 
   const useFileKey = fileIdentityKey(sourceModule.file);
   const useStart = node.startIndex;
@@ -1100,7 +1109,7 @@ export function cppQualifiedNameThroughVisiblePrefix(
 /**
  * Bare lookup through `using namespace`. Undefined means no directive nominates
  * this name. Null means more than one viable candidate, or the candidate could
- * not be proved unique. Block-scope directives are ignored.
+ * not be proved unique. Positioned receiver types also read block-scope directives.
  */
 export function resolveCppUsingDirectiveName(
   index: ProjectIndex,
@@ -1110,29 +1119,44 @@ export function resolveCppUsingDirectiveName(
   { source, tree }: CppParsedFile,
   loadParsedFile: (file: string) => CppParsedFile | null,
   includeOffsets?: CppIncludeOffsetMemo,
+  typeVisible?: (def: SymbolDef) => boolean,
+  minimumNamespaceDepth = 0,
 ): SymbolDef | null | undefined {
   if (!name || name.includes("::")) return undefined;
   const useFileKey = fileIdentityKey(sourceModule.file);
   const useNamespace = cppEnclosingNamespace(node, source, useFileKey);
   const directives: CppUsingDirective[] = [];
+  let entryOffsets: ReadonlyMap<string, number> | undefined;
   for (const moduleEntry of cppStarImportClosure(index, sourceModule)) {
+    if (moduleEntry.cppNamespaceUsingDirectiveAbsent) continue;
+    const fileKey = fileIdentityKey(moduleEntry.file);
+    if (fileKey !== useFileKey) {
+      entryOffsets ??= cppIncludeEntryOffsets(index, sourceModule, tree, includeOffsets);
+      const entry = entryOffsets.get(fileKey);
+      // Do not load an indexed header whose first visible include is after this use.
+      if (entry !== undefined && entry >= node.startIndex) continue;
+    }
     const parsed = loadParsedFile(moduleEntry.file);
     if (!parsed?.tree) continue;
-    directives.push(...cppUsingDirectivesForFile(parsed.tree, parsed.source, fileIdentityKey(moduleEntry.file)));
+    directives.push(...cppUsingDirectivesForFile(parsed.tree, parsed.source, fileKey));
   }
-  let entryOffsets: ReadonlyMap<string, number> | undefined;
+  if (typeVisible) {
+    for (let scope = node.parent; scope; scope = scope.parent) {
+      if (scope.type !== "compound_statement") continue;
+      for (const child of scope.namedChildren) {
+        if (child.startIndex >= node.startIndex) break;
+        const directive = cppUsingDirectiveFromNode(child, source, useFileKey);
+        if (directive) directives.push(directive);
+      }
+    }
+  }
   const unordered: CppUsingDirective[] = [];
   const applicable = directives.filter((directive) => {
     if (!cppNamespaceIsPrefix(directive.enclosing, useNamespace)) return false;
     if (directive.fileKey === useFileKey) return directive.startIndex < node.startIndex;
-    // A header's directive is in scope only after the `#include` that brings it in.
-    entryOffsets ??= cppIncludeEntryOffsets(index, sourceModule, tree, includeOffsets);
-    const entry = entryOffsets.get(directive.fileKey);
-    if (entry === undefined) {
-      unordered.push(directive);
-      return false;
-    }
-    return entry < node.startIndex;
+    if (entryOffsets && entryOffsets.get(directive.fileKey) !== undefined) return true;
+    unordered.push(directive);
+    return false;
   });
   // A directive whose include position cannot be read (a macro include) may or may not be
   // in scope. When it would nominate this name, the use stays unresolved.
@@ -1148,8 +1172,31 @@ export function resolveCppUsingDirectiveName(
   const seen = new Set<string>();
   const qualifiedByDef = new Map<string, string>();
   for (const directive of applicable) {
-    const qualified = `${directive.namespacePath.join("::")}::${name}`;
+    let nominated = directive.namespacePath;
+    let depth = 0;
+    if (typeVisible) {
+      if (!directive.absolute) {
+        for (let length = directive.enclosing.length; length > 0; length -= 1) {
+          const path = [...directive.enclosing.slice(0, length), ...nominated];
+          if (!collectVisibleCppExportTargets(index, sourceModule, path.join("::")).some(typeVisible)) continue;
+          nominated = path;
+          break;
+        }
+      }
+      // Unqualified lookup sees nominations at the common enclosing namespace, not the
+      // block or namespace that wrote the directive.
+      while (depth < nominated.length && nominated[depth] === directive.enclosing[depth]) depth += 1;
+      if (depth < minimumNamespaceDepth) continue;
+    }
+    const qualified = `${nominated.join("::")}::${name}`;
     for (const def of collectVisibleCppExportTargets(index, sourceModule, qualified)) {
+      const type = def.kind === SymbolKind.Class || def.kind === SymbolKind.TypeAlias;
+      if (typeVisible && (!type || !typeVisible(def))) continue;
+      if (typeVisible && depth > minimumNamespaceDepth) {
+        minimumNamespaceDepth = depth;
+        otherDefs.length = 0;
+        seen.clear();
+      }
       const key = definitionIdentityKey(def);
       if (seen.has(key)) continue;
       seen.add(key);
@@ -1164,6 +1211,7 @@ export function resolveCppUsingDirectiveName(
       qualifiedByDef.get(definitionIdentityKey(def)),
     );
   }
+  if (typeVisible) preferCppMemberDefinitions(otherDefs, loadParsedFile);
   if (otherDefs.length === 1) return otherDefs[0]!;
   return null;
 }
@@ -1181,6 +1229,35 @@ function cppMemberContainerForDefinition(tree: SyntaxTreeLike, def: SymbolDef): 
     current = current.parent;
   }
   return null;
+}
+
+/** Only forward declarations of the same owner stop competing with its visible definition. */
+function preferCppMemberDefinitions(
+  candidates: SymbolDef[],
+  loadParsedFile: (file: string) => CppParsedFile | null,
+): void {
+  if (candidates.length < 2) return;
+  const forwards = new Map<SymbolDef, string>();
+  const definitions = new Set<string>();
+  for (const def of candidates) {
+    if (def.kind !== SymbolKind.Class) continue;
+    const parsed = loadParsedFile(def.file);
+    if (!parsed) continue;
+    const container = cppMemberContainerForDefinition(parsed.tree, def);
+    if (!container || container.childForFieldName("name")?.type !== "type_identifier") continue;
+    // Keep distinct internal owners separate even when they export the same spelling.
+    const namespace = cppEnclosingNamespace(container, parsed.source, fileIdentityKey(def.file)).join("::");
+    const path = `${namespace}\0${cppMemberContainerPath(container, parsed.source).join("::")}`;
+    if (container.childForFieldName("body")) definitions.add(path);
+    else forwards.set(def, path);
+  }
+  if (!definitions.size || !forwards.size) return;
+  let kept = 0;
+  for (const def of candidates) {
+    const path = forwards.get(def);
+    if (path === undefined || !definitions.has(path)) candidates[kept++] = def;
+  }
+  candidates.length = kept;
 }
 
 /** With no path, select the lexical root itself. Null means that root hides any file-wide path. */
@@ -1219,12 +1296,19 @@ export function cppLocalQualifiedMemberContainer(
   return match;
 }
 
-function cppMemberContainerPath(container: SyntaxNodeLike, source: string, root?: SyntaxNodeLike): string[] {
+function cppMemberContainerPath(
+  container: SyntaxNodeLike,
+  source: string,
+  root?: SyntaxNodeLike,
+  omitInlineNamespaces = false,
+): string[] {
   const nested: string[][] = [];
   let current: SyntaxNodeLike | null = container;
   while (current) {
     if (root && CPP_FUNCTION_SCOPES[current.type]) return [];
-    if (CPP_MEMBER_CONTAINER_TYPES.has(current.type) || current.type === "namespace_definition") {
+    const namespace = current.type === "namespace_definition";
+    const visibleNamespace = namespace && (!omitInlineNamespaces || current.child(0)?.type !== "inline");
+    if (CPP_MEMBER_CONTAINER_TYPES.has(current.type) || visibleNamespace) {
       const name = current.childForFieldName("name");
       if (name) {
         const segments = cppQualifiedNameSegments(name, source);
@@ -1262,14 +1346,178 @@ export function cppTypeMayNameOutOfLineOwnerMember(
   );
 }
 
+/** An unverified bare use in a member function body or member initializer may read a field through `this`. */
+export function cppMethodMayReadField(
+  use: SyntaxNodeLike,
+  parsed: ParsedFileContext,
+  candidate: ModuleIndex,
+  resolved: SymbolDef | undefined,
+): boolean {
+  const initializer = cppMemberInitializerName(use);
+  if (!initializer) {
+    if (use.type !== "identifier" || use.parent?.type === "qualified_identifier") return false;
+    if (parsed.sup.isDeclarationName?.(use)) return false;
+  }
+  const method = cppEnclosingFunctionDefinition(use);
+  if (!method) return false;
+  // Another member that the implicit `this` lookup found hides the field, as a parameter, local, or init-capture does.
+  let shadowed = !!resolved?.isMember;
+  if (!initializer) {
+    const body = method.childForFieldName("body");
+    if (!body || use.startIndex < body.startIndex || use.endIndex > body.endIndex) return false;
+    const start = resolved?.range.start.index;
+    const resolvesToMethodLocal =
+      !!resolved &&
+      start !== undefined &&
+      start >= method.startIndex &&
+      start < use.startIndex &&
+      fileIdentityKey(resolved.file) === fileIdentityKey(candidate.file);
+    shadowed ||= resolvesToMethodLocal || cppLambdaCaptureBinds(use, parsed);
+  }
+  // Recovery in the method can change which scope or declaration owns this spelling.
+  const recovered = candidate.parseErrorRanges?.some(
+    (error) => error.startIndex < method.endIndex && error.endIndex > method.startIndex,
+  );
+  if (shadowed && !recovered) return false;
+  return !!(cppOutOfLineDeclaratorName(method) || cppInClassOwner(method));
+}
+
 async function resolveCppQualifiedMemberContainerUncached(
   index: ProjectIndex,
   sourceModule: ModuleIndex,
   ownerPath: readonly string[],
-  loadParsedFile?: CppParsedFileLoader,
+  loadParsedFile: CppParsedFileLoader | undefined,
+  includeOffsets: CppIncludeOffsetMemo,
+  use?: CppOwnerUse,
 ): Promise<SymbolDef | null> {
   const ownerName = ownerPath.at(-1);
   if (!ownerName) return null;
+
+  if (use) {
+    const { node, parsed, scope } = use;
+    const { source, sup, tree } = parsed;
+    const fileKey = fileIdentityKey(sourceModule.file);
+    const files = createLoadingParsedFileProvider(index, { file: sourceModule.file, parsed });
+    const loadParsed = (file: string): ParsedFileContext | null => files.get(file);
+    if (CPP_MEMBER_CONTAINER_TYPES.has(node.type) && node.childForFieldName("body")) {
+      const name = node.childForFieldName("name");
+      return name ? (sourceModule.locals.find((def) => def.range.start.index === name.startIndex) ?? null) : null;
+    }
+    const visible = (def: SymbolDef): boolean => {
+      const key = fileIdentityKey(def.file);
+      const offset =
+        key === fileKey
+          ? def.range.start.index
+          : cppIncludeEntryOffsets(index, sourceModule, tree, includeOffsets).get(key);
+      return offset !== undefined && offset < node.startIndex;
+    };
+    const type = sup.normalizeIdentifier(ownerName);
+    const bare = ownerPath.length === 1 && node.child(0)?.type !== "::";
+    // Inside a class, its own name (the injected-class-name) names the class, never one of its constructors.
+    for (let current = bare ? node.parent : null; current; current = current.parent) {
+      const name = CPP_MEMBER_CONTAINER_TYPES.has(current.type) ? current.childForFieldName("name") : null;
+      if (!name || sup.normalizeIdentifier(cppQualifiedNameSegments(name, source).at(-1) ?? "") !== type) continue;
+      return (
+        sourceModule.locals.find((def) => def.kind === SymbolKind.Class && def.range.start.index === name.startIndex) ??
+        null
+      );
+    }
+    const binding = bare ? findClosestScopeBinding(scope, type, node, sup) : null;
+    const boundName = binding?.node;
+    const boundContainer = boundName?.parent;
+    // A nested class is the type of a member declaration in the class body (`struct Item { ... };`).
+    const member = boundContainer?.parent?.type === "field_declaration" ? boundContainer.parent : boundContainer;
+    if (
+      boundName &&
+      boundContainer &&
+      CPP_MEMBER_CONTAINER_TYPES.has(boundContainer.type) &&
+      (cppTypeIsFunctionLocal(boundContainer) || member?.parent?.type === "field_declaration_list")
+    ) {
+      return sourceModule.locals.find((def) => def.range.start.index === boundName.startIndex) ?? null;
+    }
+    const usingTarget = binding && cppUsingDeclarationTarget(binding, source);
+    const spelling = usingTarget ?? ownerPath.join("::");
+    const answer = await withParsedFiles<SymbolDef | "ambiguous" | null>(files, () => {
+      const qualified = spelling.includes("::")
+        ? cppQualifiedNameThroughVisiblePrefix(
+            index,
+            sourceModule,
+            spelling,
+            usingTarget && boundName ? boundName : node,
+            source,
+            tree,
+            loadParsed,
+            includeOffsets,
+          )
+        : undefined;
+      if (qualified === null) return "ambiguous";
+      const names =
+        qualified || !bare || usingTarget
+          ? [qualified ?? spelling]
+          : cppSpelledTypeNames(sourceModule, node, source, spelling, node);
+      let owner: SymbolDef | undefined;
+      let depth = 0;
+      for (const candidateName of names) {
+        const matches = collectVisibleCppExportTargets(index, sourceModule, candidateName, true).filter((def) => {
+          if (def.kind !== SymbolKind.Class && def.kind !== SymbolKind.TypeAlias) return false;
+          if (!visible(def)) return false;
+          if (def.kind !== SymbolKind.Class || fileIdentityKey(def.file) !== fileKey) return true;
+          const container = cppMemberContainerForDefinition(tree, def);
+          // Same-file using-declarations may be published without the position of the using token.
+          // A lexical using binding was already expanded above; an export alone proves no such reach.
+          return (
+            !!container &&
+            (cppMemberContainerPath(container, source).join("::") === candidateName ||
+              cppMemberContainerPath(container, source, undefined, true).join("::") === candidateName)
+          );
+        });
+        preferCppMemberDefinitions(matches, loadParsed);
+        if (matches.length > 1) return "ambiguous";
+        owner = matches[0];
+        if (!owner) continue;
+        depth = candidateName.split("::").length - 1;
+        break;
+      }
+      if (!owner && bare && !usingTarget && cppInsideRecoveredSyntax(node)) {
+        // The namespaces around this use are unknown; only a unique visible class of this file can own it.
+        const local = sourceModule.locals.filter(
+          (def) =>
+            def.kind === SymbolKind.Class &&
+            sup.normalizeIdentifier(def.localName) === type &&
+            visible(def) &&
+            !!cppMemberContainerForDefinition(tree, def),
+        );
+        preferCppMemberDefinitions(local, loadParsed);
+        if (local.length > 1) return "ambiguous";
+        owner = local[0];
+      }
+      if (bare && !usingTarget && (owner || !binding)) {
+        const directed = resolveCppUsingDirectiveName(
+          index,
+          sourceModule,
+          spelling,
+          node,
+          parsed,
+          loadParsed,
+          includeOffsets,
+          visible,
+          depth,
+        );
+        if (
+          directed === null ||
+          (owner && directed && definitionIdentityKey(directed) !== definitionIdentityKey(owner))
+        ) {
+          return "ambiguous";
+        }
+        owner ??= directed;
+      }
+      const target = owner && loadParsed(owner.file);
+      return owner && target && cppMemberContainerForDefinition(target.tree, owner) ? owner : null;
+    });
+    if (answer !== "ambiguous") return answer;
+    if (use.report) use.report.ambiguous = true;
+    return null;
+  }
 
   const reachable: ModuleIndex[] = [];
   const pending: ModuleIndex[] = [sourceModule];
@@ -1316,25 +1564,186 @@ async function resolveCppQualifiedMemberContainerUncached(
   return matches.length === 1 ? matches[0]!.def : null;
 }
 
-/** Resolves one reachable C++ class/struct/union by its exact namespace and nesting path. */
+/** Resolves a C++ class/struct/union by exact path, or from a written receiver type's lookup position. */
 export function resolveCppQualifiedMemberContainer(
   index: ProjectIndex,
   sourceModule: ModuleIndex,
   ownerPath: readonly string[],
   loadParsedFile?: CppParsedFileLoader,
+  use?: CppOwnerUse,
 ): Promise<SymbolDef | null> {
-  let byPath = resolutionCache.get(index);
-  if (!byPath) {
-    byPath = new Map();
-    resolutionCache.set(index, byPath);
-  }
-  const key = `${fileIdentityKey(sourceModule.file)}\0${ownerPath.join("::")}`;
-  let pending = byPath.get(key);
-  if (!pending) {
-    pending = resolveCppQualifiedMemberContainerUncached(index, sourceModule, ownerPath, loadParsedFile);
-    byPath.set(key, pending);
-  }
+  const { exact, includeOffsets } = cppResolutionCacheFor(index);
+  const key = use ? null : `${fileIdentityKey(sourceModule.file)}\0${ownerPath.join("::")}`;
+  const cached = key ? exact.get(key) : undefined;
+  if (cached) return cached;
+  const pending = resolveCppQualifiedMemberContainerUncached(
+    index,
+    sourceModule,
+    ownerPath,
+    loadParsedFile,
+    includeOffsets,
+    use,
+  );
+  if (key) exact.set(key, pending);
   return pending;
+}
+
+/**
+ * The class definition that a C++ class declaration names. A data member's type may be a class declared before the
+ * member (`class XMLDocument;`) and defined later; a use that reads its members sees the definition with that exact
+ * path through its own includes.
+ */
+export async function cppCompleteClass(
+  index: ProjectIndex,
+  use: ModuleIndex,
+  owner: SymbolDef,
+): Promise<SymbolDef | null> {
+  const parsed = await ensureParsedContextForIndex(index, owner.file);
+  const container = cppMemberContainerForDefinition(parsed.tree, owner);
+  if (!container || container.childForFieldName("body")) return owner;
+  if (cppTypeIsFunctionLocal(container)) return null;
+  return resolveCppQualifiedMemberContainer(index, use, cppMemberContainerPath(container, parsed.source));
+}
+
+/** The function definition around `node`, if any. */
+export function cppEnclosingFunctionDefinition(node: SyntaxNodeLike): SyntaxNodeLike | null {
+  let definition = node.parent;
+  while (definition && definition.type !== "function_definition") definition = definition.parent;
+  return definition;
+}
+
+/** The class whose body declares an in-class member function definition. */
+function cppInClassOwner(definition: SyntaxNodeLike): SyntaxNodeLike | null {
+  let body = definition.parent;
+  while (body?.type === "template_declaration") body = body.parent;
+  const container = body?.type === "field_declaration_list" ? body.parent : null;
+  return container && CPP_MEMBER_CONTAINER_TYPES.has(container.type) ? container : null;
+}
+
+/** Whether a lambda init-capture declares `node`, or binds its name in the body of a lambda around it. */
+export function cppLambdaCaptureBinds(node: SyntaxNodeLike, { source, sup }: ParsedFileContext): boolean {
+  let child = node;
+  for (
+    let parent = node.parent;
+    parent && parent.type !== "function_definition";
+    child = parent, parent = parent.parent
+  ) {
+    if (parent.type === "lambda_capture_initializer" && parent.childForFieldName("left")?.id === child.id) return true;
+    if (parent.type !== "lambda_expression" || parent.childForFieldName("body")?.id !== child.id) continue;
+    const captures = parent.childForFieldName("captures");
+    if (!captures) continue;
+    const name = sup.normalizeIdentifier(sliceText(node, source));
+    for (const capture of captures.namedChildren) {
+      const left = capture.type === "lambda_capture_initializer" ? capture.childForFieldName("left") : null;
+      if (left && sup.normalizeIdentifier(sliceText(left, source)) === name) return true;
+    }
+  }
+  return false;
+}
+
+/**
+ * Whether a bare name inside a C++ member function may name a member of its class through the implicit `this`: in an
+ * out-of-line body, or in a class body with bases, whose own members bind lexically. The last segment of a qualified
+ * name (`base::check`) is looked up in its qualifier, never through `this`.
+ */
+export function cppNameMayNameImplicitMember(node: SyntaxNodeLike, parsed: ParsedFileContext): boolean {
+  const bare = node.type === "identifier" && node.parent?.type !== "qualified_identifier";
+  const definition = bare ? cppEnclosingFunctionDefinition(node) : null;
+  if (!definition) return false;
+  const hasMemberLookup =
+    cppOutOfLineDeclaratorName(definition) ||
+    cppInClassOwner(definition)?.namedChildren.some((part) => part.type === "base_class_clause");
+  return !!hasMemberLookup && !cppLambdaCaptureBinds(node, parsed);
+}
+
+/**
+ * The class whose member function body encloses `node`: the class around an in-class definition, or the class that an
+ * out-of-line definition's qualified declarator names, resolved at its position like a written type.
+ */
+export function cppMemberFunctionOwner(
+  index: ProjectIndex,
+  module: ModuleIndex,
+  node: SyntaxNodeLike,
+  parsed: ParsedFileContext,
+  scope: ScopeIndex,
+): Promise<SymbolDef | null> {
+  const definition = cppEnclosingFunctionDefinition(node);
+  const declarator = definition && cppOutOfLineDeclaratorName(definition);
+  if (!definition || !declarator) {
+    const name = definition && cppInClassOwner(definition)?.childForFieldName("name");
+    const owner =
+      name && module.locals.find((def) => def.kind === SymbolKind.Class && def.range.start.index === name.startIndex);
+    return Promise.resolve(owner ?? null);
+  }
+  const { memberFunctionOwners } = cppResolutionCacheFor(index);
+  const key = `${fileIdentityKey(module.file)}\0${definition.startIndex}`;
+  let owner = memberFunctionOwners.get(key);
+  if (!owner) {
+    const path = cppQualifiedNameSegments(declarator, parsed.source).slice(0, -1);
+    const use = { node: declarator, parsed, scope, report: undefined };
+    owner = path.length
+      ? resolveCppQualifiedMemberContainer(index, module, path, undefined, use)
+      : Promise.resolve(null);
+    memberFunctionOwners.set(key, owner);
+  }
+  return owner;
+}
+
+/** The name a type alias declares: `base` in `using base = P;` or `typedef P base;`. */
+function cppTypeAliasName(declaration: SyntaxNodeLike): SyntaxNodeLike | null {
+  if (declaration.type === "alias_declaration") return declaration.childForFieldName("name");
+  if (declaration.type === "type_definition") return declaration.childForFieldName("declarator");
+  return null;
+}
+
+/**
+ * Whether the one-segment qualifier of `base::f` names a type alias: a `using base = P;` or `typedef P base;` that
+ * binds it in scope or, inside an out-of-line member function, a member alias of that function's class. The alias's
+ * written type is not followed, so the qualified name stays unresolved instead of falling back to its last segment.
+ */
+export async function cppQualifierNamesTypeAlias(
+  index: ProjectIndex,
+  module: ModuleIndex,
+  qualifier: SyntaxNodeLike,
+  binding: Binding | null,
+  parsed: ParsedFileContext,
+  scope: ScopeIndex,
+): Promise<boolean> {
+  const bound = binding?.node;
+  if (bound?.parent && cppTypeAliasName(bound.parent)?.id === bound.id) return true;
+  const definition = cppEnclosingFunctionDefinition(qualifier);
+  if (!definition || !cppOutOfLineDeclaratorName(definition)) return false;
+  const owner = await cppMemberFunctionOwner(index, module, qualifier, parsed, scope);
+  if (!owner) return false;
+  const context = await ensureParsedContextForIndex(index, owner.file);
+  const body = cppMemberContainerForDefinition(context.tree, owner)?.childForFieldName("body");
+  const name = parsed.sup.normalizeIdentifier(sliceText(qualifier, parsed.source));
+  return !!body?.namedChildren.some((member) => {
+    const declared = cppTypeAliasName(member);
+    return !!declared && parsed.sup.normalizeIdentifier(sliceText(declared, context.source)) === name;
+  });
+}
+
+/** Whether a call node sits in a function body; a recovered initializer outside one can still parse as a call. */
+export function cppCallIsInFunctionBody(site: SyntaxNodeLike): boolean {
+  const body = cppEnclosingFunctionDefinition(site)?.childForFieldName("body");
+  return !!body && body.startIndex <= site.startIndex && site.endIndex <= body.endIndex;
+}
+
+const CPP_PARAMETER_DECLARATIONS: Readonly<Record<string, true>> = {
+  parameter_declaration: true,
+  optional_parameter_declaration: true,
+};
+
+/** Whether `name` is the name a function parameter declares, through pointer and reference declarators. */
+export function cppParameterDeclarationName(name: SyntaxNodeLike): boolean {
+  let declarator = name;
+  while (declarator.parent?.type === "pointer_declarator" || declarator.parent?.type === "reference_declarator") {
+    declarator = declarator.parent;
+  }
+  const declaration = declarator.parent;
+  if (!declaration || !CPP_PARAMETER_DECLARATIONS[declaration.type]) return false;
+  return declaration.childForFieldName("declarator")?.id === declarator.id;
 }
 
 function hasStaticStorageClass(node: SyntaxNodeLike): boolean {
@@ -1433,7 +1842,8 @@ export function cppClassDeclaresSpecialMember(
  * non-static member function, defined in its class body or out of line as `Owner::f`. A free
  * function (including a namespace-qualified one) and a static member function have none, so an
  * instance member cannot be named without an object there. Mixed static and non-static
- * declarations of the same name are not proven either way and count as static.
+ * declarations of the same name are not proven either way and count as static. `knownOwner` is the class that an
+ * out-of-line definition's position already proved.
  */
 export async function cppFunctionHasImplicitThis(
   index: ProjectIndex,
@@ -1442,6 +1852,7 @@ export async function cppFunctionHasImplicitThis(
   source: string,
   sup: LanguageSupport,
   loadParsedFile?: CppParsedFileLoader,
+  knownOwner?: SymbolDef,
 ): Promise<boolean> {
   if (sup.id !== "cpp" || definition.type !== "function_definition") return false;
   if (hasStaticStorageClass(definition)) return false;
@@ -1452,7 +1863,8 @@ export async function cppFunctionHasImplicitThis(
     }
     return false;
   }
-  const owner = await resolveCppQualifiedMemberContainer(index, sourceModule, ownerPath, loadParsedFile);
+  const owner =
+    knownOwner ?? (await resolveCppQualifiedMemberContainer(index, sourceModule, ownerPath, loadParsedFile));
   if (!owner) return false;
   const parsed = loadParsedFile
     ? await loadParsedFile(owner.file)

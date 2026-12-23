@@ -1,0 +1,1 @@
+Resolve C++ bare data members and member calls through the implicit this, and type receivers by written member declarations.
