@@ -188,6 +188,11 @@ const modulesByDirectory = perIndexCache((index): ReadonlyMap<string, readonly M
   return byDirectory;
 });
 
+/** A path-only candidate set, not proof that two files belong to the same package. */
+export function modulesInDirectory(index: ProjectIndex, file: FileId): readonly ModuleIndex[] {
+  return modulesByDirectory(index).get(fileIdentityKey(path.dirname(file))) ?? [];
+}
+
 /** Each module's position in the index's module table, the order a scan of every module visits them. */
 const moduleOrdinals = perIndexCache((index): ReadonlyMap<ModuleIndex, number> => {
   const ordinals = new Map<ModuleIndex, number>();
@@ -250,7 +255,7 @@ export function reverseReachableModules(
     add(seedKey, index.byFile.get(seedKey));
     const language = supportForFileWithoutHeaderSample(seedFile, index.languageExtensions)?.id;
     if (language && IMPLICIT_UNIT_LANGUAGES[language]) {
-      for (const peer of modulesByDirectory(index).get(fileIdentityKey(path.dirname(seedFile))) ?? []) {
+      for (const peer of modulesInDirectory(index, seedFile)) {
         add(fileIdentityKey(peer.file), peer);
       }
     }

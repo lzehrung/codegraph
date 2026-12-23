@@ -20,7 +20,6 @@ import {
   warmMatchingCold,
   writeFiles,
 } from "../helpers/warm-builds.js";
-import { RECEIVER_CYCLE_REASON } from "../../src/indexer/ambiguous-resolution.js";
 import { expectUnicodeSymbolRangeIdentity } from "./unicode-symbol-range.js";
 import { eachIndexMode, expectGoto, placeOf, withBatch3Fixture } from "../helpers/csharp-java-batch3-fixture.js";
 import {
@@ -420,6 +419,58 @@ describe("Go interface method declarations", () => {
       eachIndexMode(fixture, (index) => expectGoInterfaceMethodRenameAndGraph(fixture, index)),
     );
   });
+
+  it("leaves a method rename unsafe only when a standard-library or predeclared interface has its name", async () => {
+    const sources = {
+      "go.mod": "module example.test/closer\n\ngo 1.22\n",
+      "owner/resource.go": "package owner\ntype Resource struct{}\nfunc (*Resource) Close() error { return nil }\n",
+      "alias/resource.go": 'package alias\nimport "example.test/closer/owner"\ntype Resource = owner.Resource\n',
+      "use/use.go":
+        'package use\nimport ("io"; "example.test/closer/alias")\nvar _ io.Closer = (*alias.Resource)(nil)\n',
+      "decoy/resource.go": [
+        "package decoy",
+        'import "net/http"',
+        "type Resource struct{ request *http.Request }",
+        "func (*Resource) Abort() error { return nil }",
+        "func (*Resource) ServeHTTP(http.ResponseWriter, *http.Request) {}",
+        "func (*Resource) Unwrap() error { return nil }",
+        "",
+      ].join("\n"),
+      "builtin/error.go": [
+        "package builtin",
+        "type Error struct{}",
+        'func (Error) Error() string { return "problem" }',
+        "var _ error = Error{}",
+        "type Other struct{}",
+        'func (Other) Error(n int) string { return "not an error implementation" }',
+        "",
+      ].join("\n"),
+    };
+    await withBatch3Fixture("cg-go-external-interface-", sources, async ({ root }) => {
+      const snapshot = await coldSnapshot(root);
+      const answers = await probeAnswers(root, snapshot, {
+        uses: [],
+        declarations: [
+          { file: "owner/resource.go", line: 3, token: "Close" },
+          { file: "decoy/resource.go", line: 4, token: "Abort" },
+          { file: "decoy/resource.go", line: 5, token: "ServeHTTP" },
+          { file: "decoy/resource.go", line: 6, token: "Unwrap" },
+          { file: "builtin/error.go", line: 3, token: "Error", occurrence: 2 },
+          { file: "builtin/error.go", line: 6, token: "Error" },
+        ],
+        rename: true,
+        newName: "Dispose",
+      });
+      expect(answers.renames).toEqual([
+        { safe: false, sites: ["owner/resource.go:3:18"] },
+        { safe: true, sites: ["decoy/resource.go:4:18"] },
+        { safe: false, sites: ["decoy/resource.go:5:18"] },
+        { safe: false, sites: ["decoy/resource.go:6:18"] },
+        { safe: false, sites: ["builtin/error.go:3:14"] },
+        { safe: true, sites: ["builtin/error.go:6:14"] },
+      ]);
+    });
+  });
 });
 
 describe("Go import qualifiers", () => {
@@ -714,8 +765,7 @@ describe("Go same-package peer visibility", () => {
 });
 
 describe("Go receiver chains through a declaration's own type", () => {
-  // The legacy variable lookup can lead back to its own declaration, but a parameter's type still sees the import.
-  it("cuts recursive Go receiver chains without hiding an import in a parameter type", async () => {
+  it("keeps receiver and package bindings separate without recurring through an annotation", async () => {
     const root = await mkdtemp(path.join(os.tmpdir(), "cg-go-receiver-cycle-"));
     const shadow = [
       "package sample",
@@ -774,28 +824,28 @@ describe("Go receiver chains through a declaration's own type", () => {
       const site = (file: string, line: number, token: string, occurrence = 1) => ({ file, line, token, occurrence });
       const answerAt = async (file: string, line: number, token: string, occurrence = 1) => {
         const answer = await goToDefinition(index, await requestAt(root, site(file, line, token, occurrence)));
-        if (answer.status !== "ok") return answer.reason;
+        if (answer.status !== "ok") return answer.status;
         const { file: target, range } = answer.definition;
         return `${normalizePath(path.relative(root, target))}:${range.start.line}:${range.start.column}`;
       };
       const cut = [
         site("shadow.go", 14, "bytes", 2),
         site("shadow.go", 14, "Buffer"),
-        site("shadow.go", 15, "bytes"),
         site("shadow.go", 15, "String"),
         site("pkg/pkg.go", 5, "bytes", 2),
         site("pkg/pkg.go", 5, "Buffer"),
-        site("pkg/pkg.go", 7, "bytes"),
         site("pkg/pkg.go", 7, "String"),
       ];
       for (const use of cut) {
         const label = `${use.file}:${use.line} ${use.token}`;
-        expect(await answerAt(use.file, use.line, use.token, use.occurrence), label).toBe(RECEIVER_CYCLE_REASON);
+        expect(await answerAt(use.file, use.line, use.token, use.occurrence), label).toBe("not_found");
       }
       expect(await answerAt("shadow.go", 14, "bytes")).toBe("shadow.go:14:6");
+      expect(await answerAt("shadow.go", 15, "bytes")).toBe("shadow.go:14:6");
+      expect(await answerAt("pkg/pkg.go", 7, "bytes")).toBe("pkg/pkg.go:5:5");
       expect(await answerAt("shadow.go", 19, "bug", 2)).toBe("shadow.go:19:18");
       expect(await answerAt("shadow.go", 19, "Handle")).toBe("bug/bug.go:7:6");
-      expect(await answerAt("shadow.go", 19, "bug")).toBe("No matching local or imported definition");
+      expect(await answerAt("shadow.go", 19, "bug")).toBe("not_found");
       expect(await answerAt("shadow.go", 19, "Bug")).toBe("bug/bug.go:3:6");
       expect(await answerAt("shadow.go", 20, "bug")).toBe("shadow.go:19:18");
       expect(await answerAt("shadow.go", 20, "Report")).toBe("bug/bug.go:5:12");
@@ -888,6 +938,8 @@ describe("Go package with a file over the syntax projection limit", () => {
         await expectGoto(fixture, index, place("p/b.go", "Inherited", 4), "not_found");
         await expectGoto(fixture, index, place("p/b.go", "Helper", 4), place("p/a.go", "Helper", 14));
         await expectGoto(fixture, index, place("q/c.go", "Helper", 5), place("p/a.go", "Helper", 14));
+        await expectGoto(fixture, index, place("q/c.go", "Run", 5), run);
+        await expectGoto(fixture, index, place("q/c.go", "Inherited", 5), "not_found");
         await expectGoto(fixture, index, place("r/d.go", "Run", 7), place("r/d.go", "Run", 5));
         // A name that only the unreadable file declares stays unresolved instead of failing the lookup.
         await expectGoto(fixture, index, place("p/b.go", "Generated", 4), "not_found");
@@ -916,7 +968,7 @@ describe("Go package with a file over the syntax projection limit", () => {
         });
         // Both stay unsafe. The edits keep the proven direct uses and leave out the promoted `w.Inherited()` (4:21).
         expect(renames).toEqual([
-          { safe: false, sites: ["p/a.go:12:18", "p/b.go:4:11"] },
+          { safe: false, sites: ["p/a.go:12:18", "p/b.go:4:11", "q/c.go:5:40"] },
           { safe: false, sites: ["p/a.go:5:16", "p/b.go:7:38"] },
         ]);
       }),

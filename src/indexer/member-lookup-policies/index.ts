@@ -12,17 +12,19 @@ import { swiftMemberLookupPolicy } from "./swift.js";
 import { javaImplicitReceiverRules, javaMemberUseSyntax, javaReceiverSyntax } from "./java-receiver.js";
 import { kotlinPropertyReferences, kotlinReceiverHooks } from "./kotlin-receiver.js";
 import { cppQualifiedOwner, cppValueMemberBody } from "./cpp-receiver.js";
-import { goReceiverSyntax } from "./go-receiver.js";
+import { goReceiverSyntax, goValueMemberBody } from "./go-receiver.js";
 import {
   GO_LITERAL_FIELD_UNPROVEN,
   GO_LITERAL_FIELD_UNINDEXED,
   goBuildTagDeclarationCounterpart,
   goCallableDeclarationPairs,
-  goFieldReferenceSyntax,
   goInterfaceRenameCompanions,
+  goReceiverMemberTarget,
+  goReceiverReferenceSyntax,
   goInterfaceRenameLinkageUnproven,
   goUnreadableReceiverPackage,
   goUnprovenPackageTypeCounterpart,
+  resolveGoWrittenType,
   selectGoAnonymousBodyMember,
   selectGoReceiverMember,
 } from "./go-owner.js";
@@ -40,6 +42,7 @@ import { rustUnprovenModuleFile, rustUnprovenReference, selectRustReceiverMember
 import { rustFieldReadSelector } from "../scope-binding-policies/rust-binding.js";
 import { graphRulesFor } from "./graph-rules.js";
 import { zigConstMemberBody } from "../../languages/definitions/zig.js";
+import { goControlBinding } from "../../languages/definitions/go.js";
 import { javaUnprovenReferenceCandidate } from "../../util/java-designators.js";
 import { fileIdentityKey } from "../../util/paths.js";
 import { getCompilationUnitPeers } from "../compilation-units.js";
@@ -99,26 +102,25 @@ export const MEMBER_LOOKUP_POLICIES: Readonly<Record<string, MemberLookupPolicy>
   },
   go: {
     receiverResolution: {
-      syntax: goReceiverSyntax,
-      construction: { namedPeerTypes: true },
-      access: { embeddedFieldTypes: true, anonymousBodyMember: selectGoAnonymousBodyMember },
+      syntax: { ...goReceiverSyntax, writtenTypeOwner: resolveGoWrittenType },
+      access: { anonymousBodyMember: selectGoAnonymousBodyMember },
     },
     ownerResolution: {
-      valueMemberBody(name) {
-        const declaration = name.parent;
-        if (declaration?.type !== "var_spec" && declaration?.type !== "parameter_declaration") return;
-        const type = declaration.childForFieldName("type");
-        if (type?.type === "interface_type") return type;
-      },
+      valueMemberBody: goValueMemberBody,
       receiverMembers: selectGoReceiverMember,
+      receiverMemberTarget: goReceiverMemberTarget,
+      hierarchyOmissionUnproven: true,
       unreadableReceiverPackage: goUnreadableReceiverPackage,
     },
-    // We do not follow implicit satisfaction or unproven embedded interface methods.
-    referenceFamilyUnproven: (name) => name.parent?.type === "method_elem",
+    receiverDeclaredTypeSurvivesAssignment: true,
+    dottedCallsUseMemberLookup: "receivers",
+    // Implicit interface witnesses and the case-specific bindings of a type switch are not modeled.
+    referenceFamilyUnproven: (name) =>
+      name.parent?.type === "method_elem" || goControlBinding(name)?.type === "type_switch_statement",
     declarationCounterpart: goBuildTagDeclarationCounterpart,
     callableDeclarationPairs: goCallableDeclarationPairs,
     unprovenDeclarationCounterpart: goUnprovenPackageTypeCounterpart,
-    syntaxOnlyReceiverReferences: goFieldReferenceSyntax,
+    receiverReferenceSyntax: goReceiverReferenceSyntax,
     unprovenReferenceCandidate: goUnprovenReferenceCandidate,
     unprovenReference: (_node, reason, declaration) => {
       const typeName = declaration.type === "type_identifier";

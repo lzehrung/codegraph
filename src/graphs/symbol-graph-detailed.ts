@@ -1484,6 +1484,13 @@ async function runFilePasses(inputs: FileUnitInputs, moduleEntry: ModuleIndex, u
         resolveJvmTypeName,
         resolvePositionedName,
         resolveCallee: resolveLambdaCallee,
+        ...(memberPolicy.receiverResolution?.syntax?.writtenType &&
+        memberPolicy.receiverResolution.syntax.declaredReturn
+          ? {
+              resolveDeclaredReturn: (result: Parameters<DeclaredReturnResolver>[2]) =>
+                inputs.resolveDeclaredReturn(moduleEntry.file, moduleParsed, result),
+            }
+          : {}),
         ...(memberPolicy.receiverResolution?.syntax?.writtenType
           ? { writtenOwners: (inputs.writtenOwners ??= new Map()) }
           : {}),

@@ -1,0 +1,1 @@
+Resolve Go member receivers through their written declarations and prove promotions across package files.

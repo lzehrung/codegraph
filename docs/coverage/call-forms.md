@@ -17,7 +17,7 @@ Status key:
 | JavaScript | Covered   | Covered                  | Covered               | Covered              | Covered              | Covered      | Covered               | Omitted                    | Covered          | Covered         | Omitted         | Omitted    | Known gap       | Omitted              | Known gap       | Omitted    | Covered           | Covered     | Covered        |
 | Python     | Covered   | Covered                  | Covered               | Covered              | Covered              | Covered      | Covered               | Omitted                    | Covered          | Covered         | Covered         | Omitted    | Known gap       | Omitted              | Known gap       | Omitted    | Covered           | Covered     | Covered        |
 | PHP        | Covered   | Covered                  | Covered               | Covered              | Covered              | Covered      | Covered               | Omitted                    | Covered          | Covered         | Covered         | Omitted    | Known gap       | Known gap            | Known gap       | Omitted    | Covered           | Covered     | Covered        |
-| Go         | Covered   | Covered                  | Omitted               | Covered              | Omitted              | Covered      | Covered               | Omitted                    | Covered          | Covered         | Covered         | Omitted    | Known gap       | Omitted              | Known gap       | Omitted    | Covered           | Covered     | Covered        |
+| Go         | Covered   | Covered                  | Omitted               | Covered              | Omitted              | Covered      | Covered               | Omitted                    | Covered          | Covered         | Covered         | Omitted    | Covered         | Omitted              | Covered         | Covered    | Covered           | Covered     | Covered        |
 | Java       | Covered   | Covered                  | Covered               | Covered              | Covered              | Covered      | Covered               | Covered                    | Covered          | Covered         | Covered         | Covered    | Covered         | Known gap            | Covered         | Covered    | Covered           | Covered     | Covered        |
 | C          | Covered   | Omitted                  | Omitted               | Omitted              | Omitted              | Omitted      | Omitted               | Omitted                    | Omitted          | Omitted         | Known gap       | Omitted    | Omitted         | Omitted              | Omitted         | Known gap  | Omitted           | Known gap   | Omitted        |
 | C++        | Covered   | Covered                  | Covered               | Covered              | Covered              | Covered      | Covered               | Covered                    | Covered          | Covered         | Covered         | Covered    | Covered         | Omitted              | Covered         | Covered    | Covered           | Covered     | Known gap      |
@@ -53,7 +53,6 @@ Each entry is a language/call-form pair the table above marks "Omitted", with th
 - **Go / Overload by argument count**: Go rejects two function or method declarations with the same name in the same scope, so argument-count overloading is not expressible.
 - **Go / Bare field**: A field read requires an explicit receiver.
 - **Go / Constructor property**: Constructor parameters do not declare properties.
-- **Go / Typed loop**: The iteration binding does not take a type annotation.
 - **C / Qualified/namespace call**: C has no namespaces and no renaming import syntax -- `#include` never binds or renames a name.
 - **C / This/self member call**: C has no receiver-based member dispatch. `docs/language-parity.md` names C as the one language excluded from `receiverAwareLanguages`: "C has no methods on types, so a struct function-pointer call emits no receiver edge."
 - **C / Typed-local receiver**: C has no receiver-based member dispatch. `docs/language-parity.md` names C as the one language excluded from `receiverAwareLanguages`: "C has no methods on types, so a struct function-pointer call emits no receiver edge."
@@ -100,7 +99,7 @@ Each entry is a language/call-form pair the table above marks "Omitted", with th
 | JavaScript | 21    | 2          |
 | Python     | 36    | 2          |
 | PHP        | 55    | 3          |
-| Go         | 24    | 2          |
+| Go         | 31    | 0          |
 | Java       | 39    | 1          |
 | C          | 5     | 3          |
 | C++        | 37    | 1          |
@@ -111,7 +110,7 @@ Each entry is a language/call-form pair the table above marks "Omitted", with th
 | Swift      | 55    | 3          |
 | Zig        | 12    | 2          |
 
-Total: 672 cells across 15 languages, 24 known gaps.
+Total: 679 cells across 15 languages, 22 known gaps.
 
 ## Moved-declaration coverage
 
@@ -158,13 +157,6 @@ The moved-declaration metamorphic check only runs for a cell that sets a `moved`
   Repro: class Host { function \_\_construct(private Repo $repo) {} function run() { $this->repo->save(); } }
 - `php/inherited-field` (common-code miss): The receiver does not reach its declared member.
   Repro: class Base { protected Repo $repo; } class Host extends Base { function run() { $this->repo->save(); } }
-- `go/this-field` (common-code miss): The receiver does not reach its declared member.
-  Repro: type Host struct { repo Repo }
-  func (h Host) run() { h.repo.save() }
-- `go/inherited-field` (common-code miss): The receiver does not reach its declared member.
-  Repro: type Base struct { repo Repo }
-  type Host struct { Base }
-  func (h Host) run() { h.repo.save() }
 - `java/constructor-property` (common-code miss): The receiver does not reach its declared member.
   Repro: record Host(Repo repo) { void run() { this.repo.save(); } }
 - `c/typed-parameter` (common-code miss): The receiver does not reach its declared member.

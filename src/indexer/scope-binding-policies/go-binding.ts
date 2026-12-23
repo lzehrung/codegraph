@@ -1,4 +1,5 @@
 import type { SyntaxNodeLike } from "../../languages/types.js";
+import { goControlBinding } from "../../languages/definitions/go.js";
 import type { Binding } from "../scope-types.js";
 import type { ImportBinding } from "../types.js";
 
@@ -15,10 +16,25 @@ export function goBlankIdentifier(node: SyntaxNodeLike): boolean {
   return node.text === "_";
 }
 
+export function goRangeBinding(name: SyntaxNodeLike): SyntaxNodeLike | undefined {
+  const clause = goControlBinding(name);
+  return clause?.type === "range_clause" ? clause : undefined;
+}
+
 /** A Go package qualifier has a dedicated type token or occupies the receiver slot of a selector. */
 export function goQualifierSyntax(node: SyntaxNodeLike): boolean {
   if (node.type === "identifier") return node.parent?.type === "selector_expression";
   return node.type === "package_identifier" && node.parent?.type === "qualified_type";
+}
+
+/** `r.handlers[r.index](x)` can parse with Go type-argument and conversion nodes. */
+export function goIndexedCallQualifier(node: SyntaxNodeLike): boolean {
+  let parent = node.parent?.parent;
+  if (parent?.type === "type_elem" && parent.parent?.type === "type_arguments") parent = parent.parent.parent;
+  return (
+    parent?.type === "call_expression" ||
+    (parent?.type === "generic_type" && parent.parent?.type === "type_conversion_expression")
+  );
 }
 
 /** A selector's bare receiver might be an import or a lexical value; check its binding before using the suffix. */
@@ -47,9 +63,20 @@ export function goSelectorNeedsImportProof(
   return imports.some((binding) => binding.kind === "namespace" && normalizeIdentifier(binding.localNS) === name);
 }
 
-/** Struct fields do not introduce bare names into the enclosing scope. */
+/** Control bindings start after their clause; struct fields introduce no bare names. */
 export function goFieldBindingHiddenAt(binding: Pick<Binding, "node">, use: SyntaxNodeLike): boolean {
-  if (binding.node?.type !== "field_identifier" || binding.node.parent?.type !== "field_declaration") return false;
+  const name = binding.node;
+  if (!name) return false;
+  const control = goControlBinding(name);
+  if (control && name.startIndex !== use.startIndex) {
+    if (control.type !== "type_switch_statement") return use.startIndex < control.endIndex;
+    // Each case binds the switch variable in its body, not in its list of types.
+    for (let node = use.parent; node && node.id !== control.id; node = node.parent) {
+      if (node.type === "statement_list" && node.parent?.parent?.id === control.id) return false;
+    }
+    return true;
+  }
+  if (name.type !== "field_identifier" || name.parent?.type !== "field_declaration") return false;
   // Qualified suffixes already go through positioned reference verification rather than bare-name lookup.
   if (use.type === "field_identifier" || (use.type === "type_identifier" && use.parent?.type === "qualified_type")) {
     return false;

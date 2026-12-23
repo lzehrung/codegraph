@@ -1316,9 +1316,11 @@ async function findReferencesInternal(
       ? resolveEcmaPrivateName(privateNameNode, mod.locals)
       : null;
   const privateName = privateResolution !== null;
-  const syntaxOnlyReceiver = memberPolicy.syntaxOnlyReceiverReferences?.(referenceDefinitionName);
+  const receiverReferenceSyntax = memberPolicy.receiverReferenceSyntax?.(referenceDefinitionName);
+  const additionalReceiverSites = receiverReferenceSyntax?.additionalSites;
   const receiverMemberDefinition =
-    !!syntaxOnlyReceiver || isReceiverMemberDefinition(definition, parsedContext, !!family.receiverOwner);
+    (!!receiverReferenceSyntax && !additionalReceiverSites) ||
+    isReceiverMemberDefinition(definition, parsedContext, !!family.receiverOwner);
   const csharpPartialEquivalents =
     memberPolicy.ownerResolution?.shared?.declarationsAreEquivalent &&
     !definition.isMember &&
@@ -1501,6 +1503,7 @@ async function findReferencesInternal(
   const scansReceiverReferences =
     !privateName &&
     (scansNamedArgumentReferences ||
+      !!additionalReceiverSites ||
       shouldScanVerifiedReferences(definition, parsedContext, receiverMemberDefinition, referenceRules));
   const scansNamespaceReferences =
     !!accessRules?.namespaceScopes &&
@@ -1589,7 +1592,12 @@ async function findReferencesInternal(
   const unprovenCounterpart = counterpart?.unprovenFile;
   if (unprovenCounterpart) receiverProofUnavailableFiles.set(fileIdentityKey(unprovenCounterpart), unprovenCounterpart);
   let memberCallOccurrencesNeedVerification = false;
-  if (localBinding && !requiresSameFileVerifiedScan && !scansReceiverReferences && !requiresOverloadVerifiedScan) {
+  if (
+    localBinding &&
+    !requiresSameFileVerifiedScan &&
+    (!scansReceiverReferences || additionalReceiverSites) &&
+    !requiresOverloadVerifiedScan
+  ) {
     const verifyMemberCalls = memberSyntaxNamesFreeFunction(parsedContext.sup.id);
     const qualifiedConstantPaths = !!accessRules?.constantPaths;
     const implicitReceiverCalls = !!receiverRules?.lambdaReceiverThis;
@@ -2620,8 +2628,16 @@ async function findReferencesInternal(
   let receiverScannedFileCount = 0;
   let boundedReceiverScannedFiles: FileId[] | undefined;
   const receiverCandidates = scansReceiverReferences
-    ? syntaxOnlyReceiver?.candidates(index, referenceDef, referenceDefinitionName, parsedContext.sup)
+    ? await receiverReferenceSyntax?.candidates(
+        index,
+        referenceDef,
+        referenceDefinitionName,
+        parsedContext.sup,
+        refs,
+        counterpartDefinition,
+      )
     : undefined;
+
   if (scansReceiverReferences) {
     const receiverFileKeys = receiverCandidates?.keys;
     const receiverDeclarationKey = receiverFileKeys && fileIdentityKey(definitionFile);
@@ -2677,7 +2693,7 @@ async function findReferencesInternal(
         verifiedReferenceFilter(fileId),
         (unavailableFile) => receiverProofUnavailableFiles.set(fileIdentityKey(unavailableFile), unavailableFile),
         equivalentDefinitions,
-        entry.key === parameterFileKey ? undefined : parameterFilter,
+        entry.key === parameterFileKey ? undefined : (parameterFilter ?? additionalReceiverSites),
         entry.key === parameterFileKey ? undefined : parameterProbeName,
         entry.key === parameterFileKey ? undefined : parameterCallDigest,
         undefined,

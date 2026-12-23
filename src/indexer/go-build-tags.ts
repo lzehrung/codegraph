@@ -51,8 +51,12 @@ export function isGoPackageFunction(definition: SymbolDef): boolean {
   );
 }
 
+export function isGoPackageVariable(definition: SymbolDef): boolean {
+  return definition.kind === SymbolKind.Variable && !definition.isMember && !definition.functionScoped;
+}
+
 /** The candidates already share a Go declaration name and package (and receiver, for methods). */
-export function goCallableBuildTagPair(
+export function goBuildTagPair(
   index: ProjectIndex,
   candidates: readonly SymbolDef[],
 ): readonly [representative: SymbolDef, alternate: SymbolDef] | undefined {

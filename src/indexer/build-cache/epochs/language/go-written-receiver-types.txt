@@ -1,0 +1,1 @@
+Read positioned Go receiver annotations, range bindings, aliases, and embedded type syntax.

@@ -1,4 +1,5 @@
 import type { LanguageDefinition, SyntaxNodeLike } from "../types.js";
+import { fieldIncludesNode } from "../../util/ast.js";
 import { registerLanguage } from "../registry.js";
 import { classifyByParentType, isNameFieldOnParent, matchesParentTypePairs, nodeTypeIn } from "./shared.js";
 
@@ -9,6 +10,21 @@ const COLLECTION_ALIAS_NAME = "(type_alias name: (type_identifier) @name type: [
 
 function isFieldDeclarationName(node: SyntaxNodeLike): boolean {
   return node.type === "field_identifier" && node.parent?.type === "field_declaration";
+}
+
+/** Variables declared by a control clause, excluding assignments to existing variables. */
+export function goControlBinding(name: SyntaxNodeLike): SyntaxNodeLike | undefined {
+  if (name.type !== "identifier") return;
+  const list = name.parent;
+  if (list?.type !== "expression_list") return;
+  const clause = list.parent;
+  if (!clause) return;
+  if (clause.type === "type_switch_statement") return fieldIncludesNode(clause, "alias", list) ? clause : undefined;
+  if (clause.type !== "range_clause" && clause.type !== "receive_statement") return;
+  if (!fieldIncludesNode(clause, "left", list)) return;
+  for (let i = 0, part; (part = clause.child(i)); i++) {
+    if (part.type === ":=") return clause;
+  }
 }
 
 export const GO_DEF: LanguageDefinition = {
@@ -65,7 +81,7 @@ export const GO_DEF: LanguageDefinition = {
       (method_declaration name: (field_identifier) @name)
       (method_elem name: (field_identifier) @name)
       (type_spec name: (type_identifier) @name)
-      ${COLLECTION_ALIAS_NAME}
+      (type_alias name: (type_identifier) @name)
       (parameter_declaration name: (identifier) @name)
       (variadic_parameter_declaration name: (identifier) @name)
       (type_parameter_declaration name: (identifier) @name)
@@ -73,7 +89,8 @@ export const GO_DEF: LanguageDefinition = {
       (var_spec (identifier) @name)
       (const_spec (identifier) @name)
       (type_spec type: (struct_type (field_declaration_list (field_declaration name: (field_identifier) @name))))
-      (range_clause left: (expression_list (identifier) @name) (#not-eq? @name "_"))
+      (range_clause left: (expression_list (identifier) @name) ":=" (#not-eq? @name "_"))
+      (type_switch_statement alias: (expression_list (identifier) @name) (#not-eq? @name "_"))
     `,
     importBindings: `
       (import_spec name: (dot) @wild path: (interpreted_string_literal) @from) @stmt
@@ -99,7 +116,17 @@ export const GO_DEF: LanguageDefinition = {
     type_parameter_declaration: "type",
   }),
   createsFunctionScope: nodeTypeIn(["function_declaration", "func_literal", ...METHOD_DECLARATIONS]),
-  createsBlockScope: nodeTypeIn(["block", "for_statement"]),
+  createsBlockScope: nodeTypeIn([
+    "block",
+    "for_statement",
+    "if_statement",
+    "expression_switch_statement",
+    "type_switch_statement",
+    "expression_case",
+    "type_case",
+    "default_case",
+    "communication_case",
+  ]),
   isDeclarationSpelling: (node) =>
     isFieldDeclarationName(node) ||
     (node.type === "field_identifier" && isNameFieldOnParent(node, METHOD_DECLARATIONS)),
@@ -117,14 +144,16 @@ export const GO_DEF: LanguageDefinition = {
     (node.parent?.type === "expression_list" &&
       node.parent.parent?.type === "short_var_declaration" &&
       node.type === "identifier") ||
-    (node.parent?.type === "expression_list" &&
-      node.parent.parent?.type === "range_clause" &&
-      node.type === "identifier" &&
-      node.text !== "_"),
-  scopeDeclarationNames: (node) =>
-    isFieldDeclarationName(node) ||
-    (node.type === "identifier" &&
-      node.parent?.type === "expression_list" &&
-      node.parent.parent?.type === "range_clause"),
+    !!goControlBinding(node),
+  scopeDeclarationNames(node) {
+    if (isFieldDeclarationName(node) || goControlBinding(node)) return true;
+    if (node.parent?.parent?.type === "var_spec_list" && fieldIncludesNode(node.parent, "name", node)) return true;
+    const parameter = node.parent;
+    const list = parameter?.parent;
+    const fn = list?.parent;
+    if (node.type !== "identifier" || parameter?.type !== "parameter_declaration" || !list || !fn) return false;
+    if (fn.type === "method_declaration" && fieldIncludesNode(fn, "receiver", list)) return true;
+    return !!fn.childForFieldName("body") && fieldIncludesNode(fn, "result", list);
+  },
 };
 registerLanguage(GO_DEF);

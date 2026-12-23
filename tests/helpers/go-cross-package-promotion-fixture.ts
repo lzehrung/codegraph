@@ -49,7 +49,7 @@ export const GO_CROSS_PACKAGE_PROMOTION_SOURCES = {
 };
 
 export async function expectGoCrossPackagePromotionGoto(fixture: Batch3Fixture, index: ProjectIndex): Promise<void> {
-  await expectGoto(fixture, index, selector, "not_found");
+  await expectGoto(fixture, index, selector, baseField);
   // Go 1.27 accepts the promoted key, but navigation proves only direct fields.
   await expectGoto(fixture, index, key, "not_found");
   await expectGoto(fixture, index, decoyUse, decoyField);
@@ -87,6 +87,26 @@ export async function expectGoCrossPackagePromotionBoundaries(): Promise<void> {
   const { [CLIENT]: directClient, ...noClient } = GO_CROSS_PACKAGE_PROMOTION_SOURCES;
   const selectorOnly = { ...noClient, [CLIENT]: directClient.replace("var Literal = outer.Outer{X: 1}\n", "") };
   const wrapper = noClient[WRAPPER];
+  const forwarded = (
+    [
+      ["alias", "type Alias = b.Inner", "func Select(v outer.Alias) int { return v.X }"],
+      [
+        "result",
+        "func Make() (v *b.Inner, err error) { return }",
+        "func Select() int { v, _ := outer.Make(); return v.X }",
+      ],
+      ["variable", "var Value *b.Inner", "func Select() int { return outer.Value.X }"],
+    ] as const
+  ).map(([name, declaration, use]) => ({
+    name,
+    sources: {
+      ...selectorOnly,
+      [WRAPPER]: wrapper.replace("type Outer struct{ b.Inner }", declaration),
+      [CLIENT]: selectorOnly[CLIENT].replace(selectorSource, use),
+    },
+    affected: CLIENT,
+    selectsField: true,
+  }));
   const cases = [
     { name: "no-importer", sources: noClient },
     {
@@ -112,11 +132,14 @@ export async function expectGoCrossPackagePromotionBoundaries(): Promise<void> {
       },
       affected: CLIENT,
     },
+    ...forwarded,
   ];
-  for (const { name, sources, affected } of cases) {
+  for (const entry of cases) {
+    const { name, sources, affected } = entry;
     await withBatch3Fixture(`cg-go-promotion-${name}-`, sources, async (fixture) => {
       const { root } = fixture;
       const index = await buildProjectIndex(root, { cache: "off", threads: 1, logLevel: "silent" });
+      if ("selectsField" in entry) await expectGoto(fixture, index, selector, baseField);
       const definition = await expectBasePromotionCoverage(fixture, index, affected);
       const snapshot = await snapshotOf(root, index);
       const preview = await previewRenameInSnapshot(snapshot, { root, handle: symbolId(definition), newName: "Depth" });

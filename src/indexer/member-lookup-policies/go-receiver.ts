@@ -1,7 +1,8 @@
 import type { LanguageSupport } from "../../languages.js";
 import type { SyntaxNodeLike } from "../../languages/types.js";
-import { fieldIncludesNode, sliceText } from "../../util/ast.js";
+import { fieldIncludesNode } from "../../util/ast.js";
 import type { CallResultBinding } from "../../graphs/symbol-graph-detailed/receiver-types.js";
+import { goRangeBinding } from "../scope-binding-policies/go-binding.js";
 import type { DeclaredReturnRules, ReceiverSyntaxContext, ReceiverSyntaxDeps, ReceiverSyntaxRules } from "./types.js";
 
 function bindingNames(node: SyntaxNodeLike): SyntaxNodeLike[] {
@@ -19,6 +20,24 @@ function receiverPosition(targets: readonly SyntaxNodeLike[], receiverName: stri
   );
 }
 
+function goInitializerBinding(parent: SyntaxNodeLike): SyntaxNodeLike {
+  return parent.type === "expression_list" ? (parent.parent ?? parent) : parent;
+}
+
+function goInitializer(node: SyntaxNodeLike, position: number, targets: number): SyntaxNodeLike | undefined {
+  if (position < 0) return;
+  const values = node.childForFieldName(node.type === "var_spec" ? "value" : "right");
+  if (!values) return;
+  let value: SyntaxNodeLike | undefined;
+  let count = 0;
+  for (const child of values.namedChildren) {
+    if (child.type === "comment") continue;
+    if (count === position) value = child;
+    count++;
+  }
+  return count === targets ? value : undefined;
+}
+
 function construction(
   node: SyntaxNodeLike,
   receiverName: string,
@@ -27,39 +46,15 @@ function construction(
   syntax: ReceiverSyntaxContext,
   deps: ReceiverSyntaxDeps,
 ): SyntaxNodeLike | null {
-  if (node.type === "short_var_declaration") {
-    const left = node.childForFieldName("left");
-    const right = node.childForFieldName("right");
-    if (!left || !right) return null;
-    const names = (left.namedChildren ?? []).filter((child) => child.type === "identifier");
-    const values = right.namedChildren ?? [];
-    const index = names.findIndex((name) => sliceText(name, source) === receiverName);
-    if (index < 0) return null;
-    const value = values[index] ?? null;
-    return value ? deps.constructionTypeName(value, source, sup, syntax) : null;
-  }
   if (node.type === "assignment_statement") {
     const first = node.childForFieldName("left")?.namedChildren[0];
     if (!first || sup.normalizeIdentifier(first.text) !== sup.normalizeIdentifier(receiverName)) return null;
     const value = node.childForFieldName("right")?.namedChildren[0];
     return value ? deps.constructionTypeName(value, source, sup, syntax) : null;
   }
-  if (node.type !== "var_spec") return null;
-  const values = node.childForFieldName("value");
-  if (values) {
-    const targets = bindingNames(node);
-    const position = receiverPosition(targets, receiverName, sup);
-    let value: SyntaxNodeLike | undefined;
-    let count = 0;
-    for (const child of values.namedChildren) {
-      if (child.type === "comment") continue;
-      if (count === position) value = child;
-      count++;
-    }
-    if (value && count === targets.length) return deps.constructionTypeName(value, source, sup, syntax);
-  }
-  const typeNode = node.childForFieldName("type");
-  return typeNode ? deps.unwrapNamedType(typeNode, sup) : null;
+  const names = bindingNames(node);
+  const value = goInitializer(node, receiverPosition(names, receiverName, sup), names.length);
+  return value ? deps.constructionTypeName(value, source, sup, syntax) : null;
 }
 
 function resultBinding(node: SyntaxNodeLike, receiverName: string, sup: LanguageSupport): CallResultBinding | null {
@@ -82,6 +77,8 @@ function resultBinding(node: SyntaxNodeLike, receiverName: string, sup: Language
   const expression = expressions[soleCall ? 0 : position];
   if (expression?.type !== "call_expression") return null;
   const fn = expression.childForFieldName("function");
+  // A field chain can now name the method, but it is not existing call-result evidence.
+  if (fn?.childForFieldName("operand")?.type === "selector_expression") return null;
   const callee = fn?.type === "identifier" ? fn : fn?.childForFieldName("field");
   if (!callee) return null;
   return {
@@ -111,6 +108,68 @@ function goResultType(list: SyntaxNodeLike, { position, count }: CallResultBindi
   return slots === count ? type : null;
 }
 
+export function goWrittenType(name: SyntaxNodeLike): SyntaxNodeLike | null | undefined {
+  if (goRangeBinding(name)) return name;
+  const parent = name.parent;
+  if (
+    name.type === "type_identifier" &&
+    parent?.type === "qualified_type" &&
+    parent.parent?.type === "field_declaration"
+  )
+    return parent;
+  switch (parent?.type) {
+    case "field_declaration":
+    case "parameter_declaration":
+      return parent.childForFieldName("type");
+    case "var_spec":
+      return parent.childForFieldName("type") ?? undefined;
+    case "variadic_parameter_declaration":
+      return null;
+    default:
+      return undefined;
+  }
+}
+
+/** Inline bodies are owners themselves, not nominal type names. */
+export function goValueMemberBody(name: SyntaxNodeLike): SyntaxNodeLike | undefined {
+  const written = goWrittenType(name);
+  if (written?.type === "struct_type" || written?.type === "interface_type") return written;
+  if (written !== undefined || !name.parent) return;
+  const declaration = goInitializerBinding(name.parent);
+  const names = bindingNames(declaration);
+  let value = goInitializer(
+    declaration,
+    names.findIndex((candidate) => candidate.id === name.id),
+    names.length,
+  );
+  if (value?.type === "unary_expression" && value.childForFieldName("operator")?.type === "&") {
+    value = value.childForFieldName("operand") ?? undefined;
+  }
+  const body = value?.type === "composite_literal" && value.childForFieldName("type");
+  return body && body.type === "struct_type" ? body : undefined;
+}
+
+type GoNominalReceiver = { name: SyntaxNodeLike; qualifier?: SyntaxNodeLike; pointer?: true };
+
+export function goNominalReceiverType(type: SyntaxNodeLike, allowGenerics = false): GoNominalReceiver | null {
+  const pointer = type.type === "pointer_type";
+  let nominal = pointer ? type.namedChildren.find((child) => child.type !== "comment") : type;
+  if (allowGenerics && nominal?.type === "generic_type") {
+    nominal = nominal.childForFieldName("type") ?? undefined;
+    if (nominal?.type !== "type_identifier") return null;
+  }
+  const name = nominal?.type === "qualified_type" ? nominal.childForFieldName("name") : nominal;
+  if (name?.type !== "type_identifier") return null;
+  const qualifier = nominal?.childForFieldName("package");
+  return { name, ...(qualifier ? { qualifier } : {}), ...(pointer ? { pointer: true } : {}) };
+}
+
+export function acceptsGoNominalReceiver(declaration: SyntaxNodeLike | null, pointer: boolean): boolean {
+  return (
+    declaration?.type === "type_spec" && (!pointer || declaration.childForFieldName("type")?.type !== "interface_type")
+  );
+}
+
 const goDeclaredReturn: DeclaredReturnRules = {
   binding: resultBinding,
   type(nameNode, result) {
@@ -129,23 +188,14 @@ const goDeclaredReturn: DeclaredReturnRules = {
     const single = result.count === 1 ? written : null;
     return written.type === "parameter_list" ? goResultType(written, result) : single;
   },
-  nominalType(type) {
-    const pointer = type.type === "pointer_type";
-    const nominal = pointer ? type.namedChildren.find((child) => child.type !== "comment") : type;
-    const name = nominal?.type === "qualified_type" ? nominal.childForFieldName("name") : nominal;
-    if (name?.type !== "type_identifier") return null;
-    const qualifier = nominal?.childForFieldName("package");
-    return { name, ...(qualifier ? { qualifier } : {}), ...(pointer ? { pointer: true } : {}) };
-  },
-  acceptsOwner(name, pointer) {
-    const declaration = name.parent;
-    if (declaration?.type !== "type_spec") return false;
-    return !pointer || declaration.childForFieldName("type")?.type !== "interface_type";
-  },
+  nominalType: goNominalReceiverType,
+  acceptsOwner: (name, pointer) => acceptsGoNominalReceiver(name.parent, pointer),
 };
 
 const PARALLEL_BINDING = { names: bindingNames, construction };
 export const goReceiverSyntax: ReceiverSyntaxRules = {
+  initializerBinding: goInitializerBinding,
+  writtenType: goWrittenType,
   declaredReturn: goDeclaredReturn,
   parallelBindings: {
     short_var_declaration: PARALLEL_BINDING,

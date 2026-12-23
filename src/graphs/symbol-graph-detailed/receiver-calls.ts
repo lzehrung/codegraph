@@ -1395,9 +1395,8 @@ export function classifyReceiver(
   const cacheKey = proofCache ? cacheScope + "\u0000" + receiver.startIndex + "\u0000" + receiver.endIndex : "";
   let proof = proofCache?.get(cacheKey);
   if (!proof) {
-    const positionedType = receiverIsName
-      ? syntax.policy?.receiverResolution?.syntax?.positionedBindingType
-      : undefined;
+    const rules = syntax.policy?.receiverResolution?.syntax;
+    const positionedType = receiverIsName ? rules?.positionedBindingType : undefined;
     if (positionedType) {
       const scope = typeof scopeIndex === "function" ? scopeIndex() : scopeIndex;
       const typeNode = scope ? positionedType(receiver, source, sup, syntax, receiverSyntaxDeps, scope) : null;
@@ -1405,11 +1404,21 @@ export function classifyReceiver(
         typeEvidence: typeNode ? { typeNode, origin: "declared-type" } : null,
         locallyBound: typeNode === null,
       };
-    } else if (receiverIsName && syntax.policy?.receiverResolution?.syntax?.writtenType) {
-      // The positioned lookup owns this name, including construction at its exact declarator.
+    } else if (receiverIsName && rules?.writtenType) {
+      // Only an untyped declaration can use the existing call-result proof.
       const scope = typeof scopeIndex === "function" ? scopeIndex() : scopeIndex;
       const binding = scope && findClosestScopeBinding(scope, text, receiver, sup);
-      proof = { typeEvidence: null, locallyBound: binding?.kind === "local" || binding?.kind === "param" };
+      const evidence =
+        binding?.node &&
+        rules.declaredReturn &&
+        !syntax.skipDeclaredReturn &&
+        rules.writtenType(binding.node, false) === undefined
+          ? receiverTypeEvidence(receiver, source, sup, syntax)
+          : null;
+      proof = {
+        typeEvidence: evidence?.origin === "declared-return" ? evidence : null,
+        locallyBound: binding?.kind === "local" || binding?.kind === "param",
+      };
     } else {
       const typeEvidence = receiverTypeEvidence(receiver, source, sup, syntax);
       proof = {

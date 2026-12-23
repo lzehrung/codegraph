@@ -2093,7 +2093,7 @@ nativeDescribe("receiver construction, reassignment, typed parameters, and stati
     expect(missing, "typed-parameter receivers must resolve").toEqual([]);
   });
 
-  it("keeps a written Java type but not an inferred JS or Go receiver after reassignment", async () => {
+  it("keeps fixed Java and Go receiver types but not an unproven TypeScript reassignment", async () => {
     const cases: { prefix: string; file: string; source: string; member: string; caller: string }[] = [
       {
         prefix: "cg-reassign-ts-",
@@ -2141,7 +2141,7 @@ nativeDescribe("receiver construction, reassignment, typed parameters, and stati
       const member = nodeIn(graph, testCase.file, testCase.member);
       if (callsiteTexts(graph, member, caller, files)) resolved.push(testCase.file);
     }
-    expect(resolved).toEqual(["Run.java"]);
+    expect(resolved).toEqual(["Run.java", "run.go"]);
   });
 
   it("emits nothing for static and instance mismatches in C#, Java, and PHP", async () => {

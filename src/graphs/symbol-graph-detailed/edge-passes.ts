@@ -176,7 +176,7 @@ type EdgePassContext = ReceiverSyntaxContext & {
   positionedAliasProof: GraphHooks["positionedAliasProof"];
   typeCallsInstantiate: GraphHooks["typeCallsInstantiate"];
   memberCallEdge: MemberLookupPolicy["callEdge"];
-  dottedCallsUseMemberLookup: boolean | undefined;
+  dottedCallsUseMemberLookup: MemberLookupPolicy["dottedCallsUseMemberLookup"];
   graphDeclarationParameters: GraphParameterShapes | undefined;
   /**
    * The file's unit: every node, edge, and side-table fact the passes produce goes into it, and its reads answer from
@@ -894,77 +894,6 @@ function recordZigQualifiedTypeReceiverCall(
 }
 
 /**
- * Go's `d.Base.Run()`: `d.Base` explicitly names an embedded field to reach a promoted method
- * that a derived type's own same-named method would otherwise shadow, Go's equivalent of
- * `super`/`base`. `classifyReceiver` only proves an identifier or keyword receiver, so a
- * dotted `d.Base` receiver is never classified. This resolves `d`'s own type, confirms `Base`
- * is really a nameless embedded field declared on it (not an unrelated named field that merely
- * shares the name), then defers the member lookup through the same cross-file receiver-call
- * pipeline every other member call uses. Limited to a same-file owner declaration: the AST
- * needed to read the field list is only synchronously available there.
- */
-function recordGoEmbeddedFieldReceiverCall(
-  context: EdgePassContext,
-  access: ReceiverCallAccess,
-  fromId: string,
-  hasLexicalBinding: (callee: SyntaxNodeLike) => boolean,
-): boolean {
-  const parts = getMemberAccessParts(context.sup, access.receiver);
-  const objectNode = parts.object;
-  const fieldNode = parts.property;
-  if (!objectNode || !fieldNode || !isIdentifierType(context.sup, fieldNode.type)) return false;
-  const ownerBinding = classifyReceiver(
-    context.sup,
-    context,
-    objectNode,
-    context.source,
-    null,
-    0,
-    access.receiver,
-    hasLexicalBinding,
-    undefined,
-    context.scopeIndex,
-  );
-  if (ownerBinding?.kind !== "named-type") return false;
-  const ownerDef = resolveNamedType(context, ownerBinding.typeName, ownerBinding.typeNode);
-  if (!ownerDef || fileIdentityKey(ownerDef.file) !== fileIdentityKey(context.moduleEntry.file)) return false;
-  const embeds = MEMBER_ACCESS_ROWS.go?.receiverAncestry?.embeds;
-  if (!embeds) return false;
-  const start = ownerDef.range.start.index ?? 0;
-  const nameNode = context.tree.rootNode.descendantForIndex(start, ownerDef.range.end.index ?? start);
-  const declaration = nameNode.parent;
-  const declaredType = declaration?.childForFieldName("type");
-  if (!declaration || !declaredType) return false;
-  const fieldName = sliceText(fieldNode, context.source);
-  for (const rule of embeds) {
-    if (declaredType.type !== rule.body) continue;
-    const list = rule.memberList ? findFirstNodeByType(declaredType, rule.memberList) : declaredType;
-    if (!list) continue;
-    for (const member of list.namedChildren ?? []) {
-      if (member.type !== rule.member) continue;
-      if (rule.nameless && member.childForFieldName("name")) continue;
-      const specifier = rule.typeField ? member.childForFieldName(rule.typeField) : member;
-      if (!specifier || sliceText(specifier, context.source) !== fieldName) continue;
-      const embeddedDef = context.resolveIdentifier(fieldName, specifier);
-      if (!embeddedDef || !declaresMembers(embeddedDef)) return false;
-      const memberName = sliceText(access.property, context.source);
-      if (!memberName) return false;
-      context.unit.addReceiverCall({
-        callerId: fromId,
-        ownerId: ensureNode(context, embeddedDef),
-        viaSupertypes: false,
-        memberName,
-        argumentCount: null,
-        site: { file: context.moduleEntry.file, range: toRange(access.property) },
-        memberScope: "any",
-      });
-      return true;
-    }
-  }
-  return false;
-}
-
-/**
  * Collection can attach an arrow to any same-name local when the binding site is
  * not that local (`obj.helper = () => 1` beside `const helper = 1`). Prove that
  * this function is the value of `fn.def` itself: the declarator name is that
@@ -1386,13 +1315,10 @@ export const SPECIALIZED_EDGE_PASSES: Readonly<Record<string, SpecializedEdgePas
     },
   },
   go: {
-    onReceiverCall(context, access, fromId, hasLexicalBinding) {
-      return (
-        context.optionalMemberTypes.has(access.receiver.type) &&
-        recordGoEmbeddedFieldReceiverCall(context, access, fromId, hasLexicalBinding)
-      );
-    },
     onCall: recordGoBuiltinConstruction,
+    skipsReceiverCall(context, access) {
+      return !context.unit.mayNameCallable(invokedMemberName(context.sup, access.property, context.source));
+    },
   },
   ruby: {
     additionalCallerScope(node) {
@@ -1863,7 +1789,12 @@ export async function emitFunctionBodyEdges(
         const typeScopedCall =
           typeScopedCalls && context.source.slice(access.receiver.endIndex, access.property.startIndex).includes("::");
         if (dottedCallsUseMemberLookup && !typeScopedCall) {
-          dottedReceiverCalls.push({ fromId, access });
+          if (
+            dottedCallsUseMemberLookup === "receivers" &&
+            tryResolveChain(context, access.accessNode, fromId, "calls")
+          )
+            return;
+          if (!specialized?.skipsReceiverCall?.(context, access)) dottedReceiverCalls.push({ fromId, access });
           return;
         }
         if (isJsTsLanguage(context.sup.id) && access.property.type === "private_property_identifier") {

@@ -114,7 +114,6 @@ import {
   unwrapNamedType,
 } from "../graphs/symbol-graph-detailed/receiver-calls.js";
 import { cppOutOfLineOwnerPath } from "./member-lookup-policies/cpp-receiver.js";
-import { goEmbeddedTypeNames } from "./member-lookup-policies/go-owner.js";
 import { pythonClassRefFromDef } from "./member-lookup-policies/python-owner.js";
 import { followSwiftAlias, swiftNestedType } from "./member-lookup-policies/swift-type-names.js";
 import type {
@@ -1801,6 +1800,8 @@ async function positionedOwner(
 ): Promise<SymbolDef | null> {
   const { index } = params;
   const { source, tree, sup } = parsed;
+  const writtenTypeOwner = memberLookupPolicyFor(sup.id).receiverResolution?.syntax?.writtenTypeOwner;
+  if (writtenTypeOwner) return writtenTypeOwner(index, mod, parsed, type);
   if (bindsTypeParameter(type.text, type, source, sup)) return null;
   const scope = getOrBuildScopeIndex(index, mod.file, source, sup, mod, tree);
   if (memberLookupPolicyFor(sup.id).receiverResolution?.construction?.namespaceQualifiedTypes) {
@@ -2072,7 +2073,6 @@ export async function resolveMemberAccessDefinition(
   const innermostNamespaceImports = !!traversal?.innermostNamespaceImports;
   const moduleNamedImports = !!traversal?.moduleNamedImports;
   const unitPeerNames = !!traversal?.unitPeerNames;
-  const embeddedFieldTypes = !!traversal?.embeddedFieldTypes;
   const typeFileMembers = !!traversal?.typeFileMembers;
   const scopedNameTypes = traversal?.scopedNameTypes;
 
@@ -2330,34 +2330,6 @@ export async function resolveMemberAccessDefinition(
         if (base?.kind === "resolved") {
           const nestedMember = await lookupPolicy?.nestedMember?.(index, base.def, memberName, memberLookupDeps);
           if (nestedMember) return { kind: "resolved", def: nestedMember };
-          if (embeddedFieldTypes) {
-            const receiver = await resolveReceiverDefinition(
-              index,
-              subObj,
-              source,
-              sup,
-              syntax,
-              resolveExpression,
-              mod,
-              ensureScopeIndex,
-              undefined,
-              base,
-            );
-            if (receiver && declaresMembers(receiver.def)) {
-              const context = await ensureParsedContextForIndex(index, receiver.def.file);
-              const embedded = goEmbeddedTypeNames(receiver.def, context);
-              if (embedded.includes(memberName)) {
-                const ownerModule = index.byFile.get(fileIdentityKey(receiver.def.file));
-                const named = ownerModule
-                  ? namedImportStageFor(context.sup.id)(index, ownerModule, ownerModule.file, context.sup, memberName)
-                  : null;
-                if (named?.status === "ok") {
-                  const type = asMemberContainer(index, named.definition);
-                  if (type) return { kind: "resolved", def: type };
-                }
-              }
-            }
-          }
           if (lookupPolicy?.membersBeforeFileExports && declaresMembers(base.def)) {
             const memberDef = await resolveMemberDefinitionForBase(
               index,
@@ -2436,12 +2408,26 @@ export async function resolveMemberAccessDefinition(
           ensureScopeIndex,
         )
       : null;
+  const anonymousBodyMember = traversal?.anonymousBodyMember;
+  if (
+    obj &&
+    prop &&
+    anonymousBodyMember &&
+    receiverProof?.kind === "named-type" &&
+    receiverProof.proof !== "static-type"
+  ) {
+    const member = invokedMemberName(sup, prop, source);
+    const field = anonymousBodyMember(receiverProof.typeNode, obj, member, mod.file, sup, ensureScopeIndex);
+    if (field) return okGoToResult(index, field, { resolution: "member-access", confidence: "high" });
+  }
   const written =
     obj &&
     receiverProof &&
     lookupPolicy?.receiverResolution?.syntax?.writtenType &&
     receiverProof.kind !== "own-type" &&
-    receiverProof.kind !== "supertype"
+    receiverProof.kind !== "supertype" &&
+    receiverProof.kind !== "module-import" &&
+    receiverProof.kind !== "declared-return"
       ? await resolveWrittenReceiverOwner(
           params,
           obj,
@@ -2510,11 +2496,6 @@ export async function resolveMemberAccessDefinition(
 
   if (obj && prop && receiverProof && supportsReceiverMemberNavigation(sup.id)) {
     const member = invokedMemberName(sup, prop, source);
-    const anonymousBodyMember = traversal?.anonymousBodyMember;
-    if (anonymousBodyMember && receiverProof?.kind === "named-type" && receiverProof.proof !== "static-type") {
-      const field = anonymousBodyMember(receiverProof.typeNode, obj, member, mod.file, sup, ensureScopeIndex);
-      if (field) return okGoToResult(index, field, { resolution: "member-access", confidence: "high" });
-    }
     if (classAttributeMembers) {
       const memberDef = await resolvePythonReceiverMember(
         index,
@@ -2846,7 +2827,12 @@ export async function resolveMemberAccessDefinition(
               getCompilationUnitPeers(index, mod.file).files.has(memberDef.file)) &&
             !memberHidden?.(mod.file, memberDef, memberContext)
           ) {
-            return okGoToResult(index, memberDef, {
+            // A syntax-only member may carry a written type without publishing its own symbol.
+            const projectTarget = targetPolicy.ownerResolution?.receiverMemberTarget;
+            const target =
+              projectTarget && !params.receiverDepth ? await projectTarget(index, memberDef, memberContext) : undefined;
+            if (target === null) return null;
+            return okGoToResult(index, target ?? memberDef, {
               via: { exportedName: member },
               resolution: "member-access",
               confidence: "medium",
@@ -3736,11 +3722,13 @@ export async function provenClassifiedReceiverOmitsMember(
   resolveJvmTypeName: JvmTypeNameResolver,
   resolvePositionedName: PositionedNameResolver,
 ): Promise<boolean> {
+  const policy = MEMBER_LOOKUP_POLICIES[parsed.sup.id];
+  if (policy?.ownerResolution?.hierarchyOmissionUnproven) return false;
   const mod = index.byFile.get(fileIdentityKey(fileId));
   if (!mod) return false;
   const receiver = classifyReceiver(
     parsed.sup,
-    { policy: MEMBER_LOOKUP_POLICIES[parsed.sup.id], access: MEMBER_ACCESS_ROWS[parsed.sup.id] },
+    { policy, access: MEMBER_ACCESS_ROWS[parsed.sup.id] },
     objectNode,
     parsed.source,
     new Map(),
@@ -6044,18 +6032,6 @@ async function resolveReceiverDefinition(
       );
       if (def !== null) return def ? { def, memberScope: "instance" } : null;
     }
-    if (construction?.namedPeerTypes && isReceiverNameNode(sup, constructor.type)) {
-      // A block-local type hides a package type of the same name. Resolve at the receiver's type spelling.
-      const scopeIndex = getScopeIndex();
-      const binding = findClosestScopeBinding(scopeIndex, typeName, constructor, sup);
-      if (binding && !binding.import) {
-        const exact = definitionForBinding(binding, mod.file, constructor, sup, source, tree);
-        return exact && declaresMembers(exact) ? { def: exact, memberScope: "any" } : null;
-      }
-      const named = genericNamedImportStage(index, mod, mod.file, sup, typeName, undefined, constructor.startIndex);
-      const peer = named?.status === "ok" ? asMemberContainer(index, named.definition) : undefined;
-      return peer ? { def: peer, memberScope: "any" } : null;
-    }
     const typedLocals = memberDeclaringLocals(mod, typeName, sup.normalizeIdentifier);
     if (typedLocals.length === 1) {
       return {
@@ -6304,6 +6280,13 @@ async function findReceiverMemberDefinition(
     normalizeIdentifier,
     memberPredicate,
   );
+  // The owner's declaration lies inside its own syntax container, but is not one of its members.
+  if (receiverMatches.length && receiverDef.localName === member) {
+    const self = receiverMatches.findIndex(
+      (local) => local.kind === receiverDef.kind && local.range.start.index === receiverDef.range.start.index,
+    );
+    if (self >= 0) receiverMatches.splice(self, 1);
+  }
   const classLevelFilter = classLevel ? classLevelMemberFilter(targetContext) : undefined;
   const filteredReceiverMatches = classLevelFilter ? receiverMatches.filter(classLevelFilter) : receiverMatches;
   const allReceiverMatches = classLevel
