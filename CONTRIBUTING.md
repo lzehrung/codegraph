@@ -6,12 +6,12 @@ Edit documentation in `docs/` and root Markdown files, never in `site/src/conten
 
 After `npm run build`, with `python3` on `PATH`, run `npm run docs:examples` to regenerate marked examples or `npm run docs:examples:check` to check them.
 Generated examples must use committed inputs or files created in scratch, never local environment values, machine paths, or private file contents.
-Linux CI runs `npm run docs:examples:check`, rejecting private values in marked blocks and any difference from regenerated output.
+Linux CI and `npm run check:fixtures` run `npm run docs:examples:check`, rejecting private values in marked blocks and any difference from regenerated output. A code change that alters an example needs `npm run docs:examples` and the updated page in the same commit.
 
 ## Local checks and CI
 
 - While iterating, run the narrowest affected tests plus `npm run check:fixtures`.
-- Before merging source changes, run `npm run check:pr` once on the final rebased head. It runs static checks, builds, runs affected Vitest tests (based on the merge base with `origin/main`), and checks fixtures and snapshots.
+- Before merging source changes, run `npm run check:pr` once on the final rebased head. It runs static checks, builds, runs affected Vitest tests (based on the merge base with `origin/main`), and checks fixtures, snapshots and generated documentation examples.
 - Preview which tests run and why with `npm run test:affected -- --dry-run`. Changes to native packages, dependency fields in `package.json`, `package-lock.json`, Vitest config, or heavily shared helpers select the full Vitest suite.
 - Run `npm run check` before a release or for a wide change (includes Rust tests and JavaScript coverage).
 - Docs-only PRs check formatting and change records in CI and skip the Codegraph build and test lanes. The site workflow separately checks the published site.
@@ -37,7 +37,7 @@ npm run merge:pr -- <branch> "<title>" <pr-body-file>
 
 - Options: `--worktree`, `--lock`, `--log-dir` (or `CODEGRAPH_MERGE_WORKTREE`, `CODEGRAPH_MERGE_LOCK`, `CODEGRAPH_MERGE_LOG_DIR`). Keep lock and logs outside the checkout; default Cargo parent is `CODEGRAPH_MERGE_CARGO_DIR`.
 - Helpful flags: `--dry-run`, `--who-holds`, `--finish`, `--help`, and `--accept-env-failure 'tests/file.test.ts::full test title::error text'`.
-- For source changes, the script takes main's copy only when every rebase conflict is in regenerated outputs (never answer snapshots). It builds, regenerates fixture docs and graph snapshots, and runs the PR gate in a shared slot.
+- For source changes, the script takes main's copy only when every rebase conflict is in regenerated outputs (never answer snapshots). It builds, regenerates fixture docs, call-form docs, graph snapshots and documentation examples (`npm run docs:examples`, committed with the rest), and runs the PR gate in a shared slot. Example blocks sit in hand-written pages, so a rebase conflict in one stays manual. `--finish` runs `npm run docs:examples:check` and never writes.
 - Root and `docs/` Markdown, `assets/`, `site/`, and `changes/unreleased/` use the docs-only gate if no other paths changed. Generated benchmark and coverage reports still use the full gate; both sides of a rename count. `--dry-run` explains the choice using the local merge base.
 - The docs-only gate formats changed files and runs the site tests, sync and link check. Install the site's separate dependencies with `npm --prefix site ci --ignore-scripts` before using this gate. Changes to pages with checked examples or package documentation also run their tests and take a shared slot for a Codegraph build only if the existing artifacts are missing or stale.
 - Both gates verify a clean worktree, rebase on main, check the change record, push with lease, wait for green CI and idle `release.yml`, and squash-merge the exact SHA.

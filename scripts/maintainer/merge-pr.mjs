@@ -27,6 +27,7 @@ import { reportClearStale, reportLock, runCommand, withHeavyLock } from "./merge
 const MAIN = "origin/main";
 const VITEST = "node_modules/vitest/vitest.mjs";
 const PRETTIER = "node_modules/prettier/bin/prettier.cjs";
+const DOC_EXAMPLES = "docs:examples";
 const DOC_EXAMPLE_CHECK = "docs:examples:check";
 const DOC_EXAMPLE_MARKER = "<!-- example:";
 const MATRIX_REPORT = ".vitest/fixture-matrix-report.json";
@@ -61,11 +62,11 @@ function dryRunPlan(options, codePath) {
       ? [
           `Use the shared heavy lock (${options.lock}).`,
           ...(options.finish
-            ? [`Run ${FIXTURE_CHECKS.join(", ")}.`]
+            ? [`Run ${FIXTURE_CHECKS.join(", ")}, then ${DOC_EXAMPLE_CHECK} when the package has it.`]
             : [
-                "Format, build and regenerate the fixture matrix, call-form docs and graph snapshots.",
+                "Format, build and regenerate the fixture matrix, call-form docs, graph snapshots and documentation examples.",
                 "Run the PR gate: static checks, affected tests, fixture cleanliness and answer snapshots.",
-                "Reuse the build, fixture matrix and graph snapshots only for the verified regenerated head.",
+                `Reuse the build, fixture matrix, graph snapshots and ${DOC_EXAMPLES} output only for the verified regenerated head.`,
               ]),
         ]
       : [
@@ -255,6 +256,11 @@ export async function mergePr(options, { signal, run = runCommand, notify = cons
     if (!(await diffQuiet(builtTree, "--", ".", ...GENERATED_PATHS.map((file) => `:(exclude)${file}`)))) {
       throw new Error("Build inputs changed during regeneration.");
     }
+    // Example blocks sit inside hand-written pages, so they are written after the input check and staged as tracked edits.
+    if (hasPackageScript(DOC_EXAMPLES)) {
+      await loggedStep(DOC_EXAMPLES, "npm", ["run", DOC_EXAMPLES]);
+      await git("add", "-u");
+    }
     const generatedTree = (await git("write-tree")).trim();
     if (!(await diffQuiet("--cached", "HEAD"))) await git("commit", "--quiet", "--amend", "--no-edit");
     const head = await currentHead();
@@ -263,6 +269,11 @@ export async function mergePr(options, { signal, run = runCommand, notify = cons
     }
     await requireClean();
     return head;
+  }
+
+  function hasPackageScript(name) {
+    const { scripts } = JSON.parse(fs.readFileSync(path.join(worktree, "package.json"), "utf8"));
+    return Boolean(scripts?.[name]);
   }
 
   async function canReuseRegeneration(head) {
@@ -305,8 +316,7 @@ export async function mergePr(options, { signal, run = runCommand, notify = cons
   async function hasCheckedExamples(paths, present) {
     const markdown = paths.filter((file) => file.endsWith(".md"));
     if (!markdown.length) return false;
-    const { scripts } = JSON.parse(fs.readFileSync(path.join(worktree, "package.json"), "utf8"));
-    if (!scripts?.[DOC_EXAMPLE_CHECK]) return false;
+    if (!hasPackageScript(DOC_EXAMPLE_CHECK)) return false;
     for (const file of present) {
       if (file.endsWith(".md") && fs.readFileSync(path.join(worktree, file), "utf8").includes(DOC_EXAMPLE_MARKER)) {
         return true;
@@ -359,6 +369,9 @@ export async function mergePr(options, { signal, run = runCommand, notify = cons
         result = await logged(name, "npm", ["run", name]);
       }
       if (result.status !== 0) throw logError(name, result);
+    }
+    if (hasPackageScript(DOC_EXAMPLE_CHECK) && !(await canReuseRegeneration(generatedHead))) {
+      await loggedStep(DOC_EXAMPLE_CHECK, "npm", ["run", DOC_EXAMPLE_CHECK]);
     }
     await git("restore", "--worktree", "--", COVERAGE_DOC);
   }

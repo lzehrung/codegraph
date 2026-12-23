@@ -58,7 +58,7 @@
     "merge:pr": "node ./scripts/maintainer/merge-pr.mjs",
     "heavy": "node ./scripts/maintainer/heavy-lock.mjs",
     "check:static": "npm run language-checks:check && npm run graph-deps:check && npm run path-identity:check && npm run security:production && npm run changes:check && npm run typecheck && npm run lint && npm run format:check",
-    "check:fixtures": "npm run fixtures:check-clean && npm run bench:fixtures:check && npm run graph:snapshot:check && npm run answers:snapshot:check",
+    "check:fixtures": "npm run fixtures:check-clean && npm run bench:fixtures:check && npm run graph:snapshot:check && npm run answers:snapshot:check && npm run docs:examples:check",
     "build": "npm run clean && npm run generate:cache-epochs && node ./scripts/build-native-if-available.mjs && tsc -p tsconfig.json && node ./scripts/bundle-cli.mjs && node ./scripts/stage-core-package.mjs",
     "generate:duplicate-keywords": "node ./scripts/generate-duplicate-keywords.mjs",
     "generate:duplicate-identifier-ranges": "node ./scripts/generate-duplicate-identifier-ranges.mjs",

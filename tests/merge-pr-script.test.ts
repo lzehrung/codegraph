@@ -13,6 +13,7 @@ import {
   parseHeavyArgs,
   parseMergeArgs,
 } from "../scripts/maintainer/merge-pr-lib.mjs";
+import { firstCodePath } from "../scripts/pr-paths.mjs";
 import {
   clearStaleLock,
   inspectLock,
@@ -112,7 +113,7 @@ type FakeState = {
   pathsAfterRebase?: string[];
   deleted?: string[];
   docsDist?: "fresh" | "stale" | "missing-declarations";
-  docFailure?: "prettier" | "site:test" | "site:build" | "docs-test" | "docs:examples:check";
+  docFailure?: "prettier" | "site:test" | "site:build" | "docs-test" | "docs:examples" | "docs:examples:check";
   docsFormatChanges?: boolean;
   exampleScript?: boolean;
   markers?: "present" | "removed";
@@ -126,7 +127,11 @@ function fixture(state: FakeState = {}, ...flags: string[]) {
   const commitSeconds = 1_800_000_000;
   fs.writeFileSync(
     path.join(root, "package.json"),
-    JSON.stringify({ scripts: state.exampleScript ? { "docs:examples:check": "node scripts/example-check.mjs" } : {} }),
+    JSON.stringify({
+      scripts: state.exampleScript
+        ? { "docs:examples": "node scripts/example-write.mjs", "docs:examples:check": "node scripts/example-check.mjs" }
+        : {},
+    }),
   );
   fs.utimesSync(path.join(root, "package.json"), commitSeconds - 10, commitSeconds - 10);
   for (const name of new Set([...paths, ...afterRebase])) {
@@ -327,7 +332,10 @@ function fixture(state: FakeState = {}, ...flags: string[]) {
       docsStep = "docs-test";
     }
     if (docsStep) {
-      expect(inspectLock(options.lock).state).toBe("free");
+      // The documentation-only gate holds no lock; the full gate runs its example check inside its shared slot.
+      if (!(docsStep === "docs:examples:check" && firstCodePath(afterRebase))) {
+        expect(inspectLock(options.lock).state).toBe("free");
+      }
       if (docsStep === "site:build") {
         if (state.dirty === "gate") dirty = true;
         if (state.changedDuringGate) head = original;
@@ -337,6 +345,11 @@ function fixture(state: FakeState = {}, ...flags: string[]) {
         fs.writeFileSync(runOptions.log, "broken documentation\n");
         return result("", 1);
       }
+    }
+    if (args[1] === "docs:examples" && state.docFailure === "docs:examples") {
+      if (!runOptions.log) throw new Error("Expected log path for docs:examples");
+      fs.writeFileSync(runOptions.log, "example producer failed\n");
+      return result("", 1);
     }
     if (args[1] === "bench:fixtures") {
       const file = path.join(root, FIXTURE_DOCS[0]);
@@ -451,6 +464,9 @@ describe("maintainer merge guards", () => {
     const classify = (...files: string[]) => classifyConflict(conflict, files, true);
     expect(classify(...FIXTURE_DOCS)).toBe("generated");
     expect(classify("docs/coverage/call-forms.md")).toBe("generated");
+    // Example blocks sit inside hand-written pages, so a conflict there needs a person.
+    expect(classify("docs/benchmarks/accuracy.md")).toBe("manual");
+    expect(classify("docs/benchmarks/paired.md", FIXTURE_DOCS[0])).toBe("manual");
     expect(classify("tests/snapshots/graph-edges/edge-corpus-go.txt", FIXTURE_DOCS[0])).toBe("generated");
     // Answer snapshots are only checked, and a source conflict always needs a person.
     expect(classify("tests/snapshots/answers/hono.txt")).toBe("manual");
@@ -536,6 +552,69 @@ describe("maintainer merge guards", () => {
     expect(run.count("npm run build")).toBe(2);
     for (const step of FIXTURE_CHECKS) expect(run.count(`npm run ${step}`)).toBe(1);
     expect(run.uploads).toEqual([]);
+  });
+
+  describe("documentation examples in the full gate", () => {
+    const exact = (run: { attempted: string[] }, command: string) => run.attempted.filter((c) => c === command).length;
+    const callForms = "node node_modules/vitest/vitest.mjs run tests/call-form-matrix.report.test.ts --maxWorkers=1";
+
+    it("regenerates the examples after the build and the other generators and commits them in the same amend", async () => {
+      const run = fixture({ exampleScript: true });
+      await run.execute();
+      const steps = [
+        "npm run build",
+        "npm run bench:fixtures",
+        callForms,
+        "npm run graph:snapshot",
+        "npm run docs:examples",
+      ];
+      const positions = steps.map((step) => run.attempted.indexOf(step));
+      expect(positions.every((position) => position >= 0)).toBe(true);
+      expect(positions).toEqual([...positions].sort((a, b) => a - b));
+      const written = positions.at(-1) ?? -1;
+      const staged = run.attempted.indexOf("git add -u", written);
+      const amend = run.attempted.indexOf("git commit --quiet --amend --no-edit");
+      expect(staged).toBeGreaterThan(written);
+      expect(amend).toBeGreaterThan(staged);
+      expect(run.uploads).toEqual([generated]);
+      expect(run.merged).toBe(true);
+    });
+
+    it("reuses the regenerated head: one build, one regeneration and no second example check", async () => {
+      const run = fixture({ exampleScript: true });
+      await run.execute();
+      expect(exact(run, "npm run build")).toBe(1);
+      expect(exact(run, "npm run docs:examples")).toBe(1);
+      expect(exact(run, "npm run docs:examples:check")).toBe(0);
+      expect(exact(run, "npm run graph:snapshot")).toBe(1);
+      expect(run.gated).toBe(1);
+    });
+
+    it("checks, without writing again, when a static check moves HEAD and the reuse is lost", async () => {
+      const run = fixture({ exampleScript: true, changedDuringStatic: true });
+      await expect(run.execute()).rejects.toThrow(/head changed during verification/);
+      expect(exact(run, "npm run docs:examples")).toBe(1);
+      expect(exact(run, "npm run docs:examples:check")).toBe(1);
+      expect(run.uploads).toEqual([]);
+    });
+
+    it("skips the step for a package without the script", async () => {
+      const run = fixture();
+      await run.execute();
+      expect(exact(run, "npm run docs:examples")).toBe(0);
+      expect(exact(run, "npm run docs:examples:check")).toBe(0);
+      expect(run.merged).toBe(true);
+    });
+
+    it("stops before the gate and any push when the step fails", async () => {
+      const run = fixture({ exampleScript: true, docFailure: "docs:examples" });
+      await expect(run.execute()).rejects.toThrow(/docs:examples failed/);
+      expect(run.amended).toBe(false);
+      expect(run.gated).toBe(0);
+      expect(run.uploads).toEqual([]);
+      expect(run.merged).toBe(false);
+      expect(inspectLock(run.options.lock)).toEqual({ state: "free", holders: [] });
+    });
   });
 
   it("accepts only explicitly named failures and never hides a second failure in the same file", async () => {
@@ -670,6 +749,20 @@ describe("maintainer merge guards", () => {
     expect(moved.uploads).toEqual([]);
   });
 
+  it("--finish checks the examples on the existing SHA, never writes them, and stops on drift", async () => {
+    const run = fixture({ exampleScript: true }, "--finish");
+    await run.execute();
+    expect(run.attempted.filter((entry) => entry === "npm run docs:examples:check")).toHaveLength(1);
+    expect(run.attempted).not.toContain("npm run docs:examples");
+    expect(run.count("npm run build")).toBe(0);
+    expect(run.count("git commit")).toBe(0);
+    expect(run.uploads).toEqual([original]);
+    const stale = fixture({ exampleScript: true, docFailure: "docs:examples:check" }, "--finish");
+    await expect(stale.execute()).rejects.toThrow(/docs:examples:check failed/);
+    expect(stale.uploads).toEqual([]);
+    expect(stale.merged).toBe(false);
+  });
+
   it("--dry-run does not fetch, rewrite, push, call GitHub, or acquire the lock", async () => {
     const run = fixture({}, "--dry-run");
     await run.execute();
@@ -798,6 +891,19 @@ describe("maintainer merge guards", () => {
       await expect(run.execute()).rejects.toThrow(/docs:examples:check failed/);
       expect(run.count("npm run build")).toBe(1);
       expect(run.uploads).toEqual([]);
+    });
+
+    it("checks marked examples without regenerating them", async () => {
+      const run = fixture({
+        paths: ["docs/review-workflows.md", fragmentPath],
+        exampleScript: true,
+        markers: "present",
+        docsDist: "fresh",
+      });
+      await run.execute();
+      expect(run.attempted.filter((entry) => entry === "npm run docs:examples:check")).toHaveLength(1);
+      expect(run.attempted).not.toContain("npm run docs:examples");
+      expect(run.merged).toBe(true);
     });
 
     it("reports a docs-only plan before fetch, but runs the full gate if the rebased diff requires it", async () => {
