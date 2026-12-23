@@ -1,0 +1,1 @@
+Exclude unrelated external superclass names from TypeScript parameter-property redeclaration coverage.

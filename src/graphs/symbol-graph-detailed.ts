@@ -664,7 +664,7 @@ async function buildDetailedGraph(
         const invocationArity = propertyArity(nameNode);
         if (invocationArity === undefined) continue;
         const container = nearestMemberContainer(nameNode);
-        if (!container || !isDirectKeywordMemberDeclaration(nameNode, container)) continue;
+        if (!container || !isDirectKeywordMemberDeclaration(nameNode, container, parsed.sup.id)) continue;
         const ownerName =
           container.childForFieldName("name") ?? container.namedChildren.find((child) => child.type === "identifier");
         const owner = module.locals.find(

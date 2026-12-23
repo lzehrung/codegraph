@@ -2615,6 +2615,10 @@ async function findReferencesInternal(
   if (scansReceiverReferences) {
     const receiverFileKeys = receiverCandidates?.keys;
     const receiverDeclarationKey = receiverFileKeys && fileIdentityKey(definitionFile);
+    const propertyOwner =
+      definition.kind === SymbolKind.Variable && definition.isMember
+        ? memberPolicy.ownerResolution?.declaredPropertyOwner?.(referenceDefinitionName)
+        : undefined;
     // A Swift name that splits into Bloom tokens (including quoted names with spaces) needs a full scan.
     const nonTokenNameRequiresFullScan =
       unprobeableNameScan === "non-token" &&
@@ -2667,6 +2671,7 @@ async function findReferencesInternal(
         entry.key === parameterFileKey ? undefined : parameterCallDigest,
         undefined,
         receiverMemberDefinition,
+        propertyOwner ?? undefined,
       );
       for (const { range, provenance, via } of ranges) {
         if (hasReachedCollectionLimit()) break;

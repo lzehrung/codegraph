@@ -5,7 +5,7 @@ export class Main extends Base {
   constructor(private repo: Repo) { super(); this.field = repo; }
   a(p: Repo) { return p.save(1); } // @goto owner_save
   b() { return this.field.save(1); } // @goto owner_save
-  b2() { return this.repo.save(1); } // @goto owner_save @known-gap missing_cross_ctor_prop observed=not_found
+  b2() { return this.repo.save(1); } // @goto owner_save
   d() { const l: Repo = get(); return l.save(1); } // @goto owner_save
   e() { const l = new Repo(); return l.save(1); } // @goto owner_save
   f() { return Repo.make(); } // @goto owner_make

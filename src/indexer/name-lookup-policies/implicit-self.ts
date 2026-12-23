@@ -110,10 +110,10 @@ const bindsAtFileScope = ({ use, closestBinding }: NameLookupState): boolean =>
  * not grouped by the scope lookup, so the member lookup chooses among them; a function declared
  * inside a method body is not a member and keeps its lexical binding.
  */
-function bindsTypeMethod({ closestBinding }: NameLookupState): boolean {
+function bindsTypeMethod({ closestBinding, use }: NameLookupState): boolean {
   const declaration = closestBinding?.kind === "function" ? closestBinding.node?.parent : undefined;
   const container = declaration ? nearestMemberContainer(declaration) : null;
-  return !!declaration && !!container && isDirectKeywordMemberDeclaration(declaration, container);
+  return !!declaration && !!container && isDirectKeywordMemberDeclaration(declaration, container, use.parsed.sup.id);
 }
 
 /** An overload name at its declaration resolves to itself, not a later same-scope declaration. */
@@ -561,8 +561,13 @@ export const kotlinLookupPolicy: NameLookupPolicy = {
     if (namesCallee(state.use) || namesKotlinMemberReference(state.use)) {
       const declaration = state.closestBinding?.node?.parent;
       const container = declaration ? nearestMemberContainer(declaration) : null;
-      if (declaration && container && isDirectKeywordMemberDeclaration(declaration, container))
+      if (
+        declaration &&
+        container &&
+        isDirectKeywordMemberDeclaration(declaration, container, state.use.parsed.sup.id)
+      ) {
         return implicitSelf(state, lexical(state, local));
+      }
     }
     if (state.closestBinding?.kind !== "function" || !isImplicitSelfCall(state)) return undefined;
     if (!bindsAtFileScope(state) && !bindsTypeMethod(state)) return undefined;

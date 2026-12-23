@@ -580,7 +580,7 @@ function sharedOwnerPeerDef(peer: SharedOwnerContainer, callerFile?: string): Sh
     const start = local.range.start.index;
     if (start === undefined || start < peer.container.startIndex || start >= peer.container.endIndex) continue;
     const name = peer.context.tree.rootNode.descendantForIndex(start, start);
-    if (!isDirectKeywordMemberDeclaration(name, peer.container)) continue;
+    if (!isDirectKeywordMemberDeclaration(name, peer.container, peer.context.sup.id)) continue;
     if (isSwiftCrossFileHiddenSharedOwnerMember("swift", callerFile, peer.file, name)) continue;
     visibleMemberIds.push(defNodeId(local));
   }
@@ -706,7 +706,7 @@ async function memberOwner(
     )
     .sort((left, right) => left.node.endIndex - left.node.startIndex - (right.node.endIndex - right.node.startIndex));
   if (owners[0]?.def) {
-    if (!isDirectKeywordMemberDeclaration(fn.node, owners[0].node)) return null;
+    if (!isDirectKeywordMemberDeclaration(fn.node, owners[0].node, context.sup.id)) return null;
     return { def: owners[0].def, container: owners[0].node, cppOutOfLine: false };
   }
   if (ownerSyntax === "qualified-declarator") {
@@ -728,7 +728,11 @@ async function memberOwner(
     // A Rust impl method sits beside its self type, not inside it (like Go's receiver type);
     // the `impl` block's self type is the owner, and only direct impl members count.
     const container = nearestMemberContainer(fn.node);
-    if (!container || container.type !== "impl_item" || !isDirectKeywordMemberDeclaration(fn.node, container)) {
+    if (
+      !container ||
+      container.type !== "impl_item" ||
+      !isDirectKeywordMemberDeclaration(fn.node, container, context.sup.id)
+    ) {
       return null;
     }
     const nameNode = rustImplSelfTypeNode(container, context.sup);
@@ -1472,7 +1476,7 @@ export async function emitFunctionBodyEdges(
       for (const candidate of functionNodes) {
         if (!isClassMemberFunction(candidate)) continue;
         const owner = nearestMemberContainer(candidate.node);
-        if (!owner || !isDirectKeywordMemberDeclaration(candidate.node, owner)) continue;
+        if (!owner || !isDirectKeywordMemberDeclaration(candidate.node, owner, context.sup.id)) continue;
         const members = membersByContainer.get(owner.startIndex);
         if (members) members.push(candidate);
         else membersByContainer.set(owner.startIndex, [candidate]);
@@ -1782,7 +1786,7 @@ export async function emitFunctionBodyEdges(
             const start = local.range.start.index;
             if (start === undefined || start < container.startIndex || start >= container.endIndex) return false;
             const nameNode = context.tree.rootNode.descendantForIndex(start, start);
-            return isDirectKeywordMemberDeclaration(nameNode, container);
+            return isDirectKeywordMemberDeclaration(nameNode, container, context.sup.id);
           });
         if (declared.length === 1 && !hasPropertyCollision) {
           const unique = declared[0]!;

@@ -425,6 +425,31 @@ export const tsCells: MatrixCell[] = [
     edge: { label: "calls", fromFile: "chain.ts", fromName: "run" },
   },
   {
+    id: "ts/parameter-property-receiver",
+    language: "ts",
+    callForm: "self-member-call",
+    files: {
+      "repo.ts": [
+        "export class Repo { save(value: number) { return value; } }",
+        "export class Decoy { save(value: number) { return -value; } }",
+        "",
+      ].join("\n"),
+      "host.ts": [
+        'import { Repo } from "./repo";',
+        "export class Host {",
+        "  constructor(private readonly repo: Repo) {}",
+        "  run() { return this.repo.save(1); }",
+        "}",
+        "",
+      ].join("\n"),
+    },
+    use: { file: "host.ts", line: 4, token: "save" },
+    expected: { file: "repo.ts", line: 1, token: "save" },
+    decoy: { file: "repo.ts", line: 2, token: "save" },
+    decoyKind: "callable",
+    edge: { label: "calls", fromFile: "host.ts", fromName: "run" },
+  },
+  {
     id: "ts/typed-local-receiver-block-shadow",
     language: "ts",
     callForm: "typed-local-receiver",

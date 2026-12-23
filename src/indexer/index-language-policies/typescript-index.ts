@@ -1,3 +1,5 @@
+import { TS_SUPPORT } from "../../languages.js";
+import type { SyntaxNodeLike } from "../../languages/types.js";
 import type { DeclarationHooks, ModuleIndexHooks } from "../language-hook-types.js";
 import { typescriptSplitMethodName } from "../ts-callables.js";
 import { SymbolKind, type SymbolDef } from "../types.js";
@@ -33,9 +35,51 @@ function mergeTypeScriptNamespaceDeclarations(items: SymbolDef[]): SymbolDef[] {
   return out;
 }
 
+/** Owner of the identifier that is both a constructor binding and an instance field. */
+export function typescriptParameterPropertyOwner(name: SyntaxNodeLike): SyntaxNodeLike | null {
+  if (name.type !== "identifier") return null;
+  const parameter = name.parent;
+  if (parameter?.type !== "required_parameter" && parameter?.type !== "optional_parameter") return null;
+  for (let index = 0; ; index++) {
+    const child = parameter.child(index);
+    if (!child || child.startIndex >= name.startIndex) return null;
+    if (child.type === "accessibility_modifier" || child.type === "readonly" || child.type === "override_modifier") {
+      break;
+    }
+  }
+  if (parameter.childForFieldName("pattern")?.id !== name.id) return null;
+  const parameters = parameter.parent;
+  const method = parameters?.parent;
+  if (parameters?.type !== "formal_parameters" || method?.type !== "method_definition") return null;
+  const body = method.parent;
+  if (body?.type !== "class_body") return null;
+  const constructor = method.childForFieldName("name");
+  if (
+    constructor?.type !== "property_identifier" ||
+    TS_SUPPORT.normalizeIdentifier(constructor.text) !== "constructor"
+  ) {
+    return null;
+  }
+  for (let index = 0; ; index++) {
+    const child = method.child(index);
+    if (!child || child.startIndex >= constructor.startIndex) return body.parent;
+    // `static constructor` is a member named constructor, not the class's constructor.
+    if (
+      child.type === "static" ||
+      child.type === "get" ||
+      child.type === "set" ||
+      child.type === "async" ||
+      child.type === "*"
+    ) {
+      return null;
+    }
+  }
+}
+
 export const typescriptDeclarations: DeclarationHooks = {
   inheritedMethods: typescriptInheritedMethodSyntax,
   mergeLocals: mergeTypeScriptNamespaceDeclarations,
+  promotedProperties: { variable: (name) => (typescriptParameterPropertyOwner(name) ? name : null) },
   splitMethodName: typescriptSplitMethodName,
 };
 export const typescriptModule: ModuleIndexHooks = { tsconfigPaths: true };

@@ -60,9 +60,9 @@ Each operation runs in a worker, `scripts/benchmarks/measure-operation.mjs`, tha
 {
   "nochange": { "ms": "<time>", "files": 10 },
   "onefile": { "ms": "<time>", "files": 10 },
-  "graph": { "ms": "<time>", "nodes": 75, "edges": 58 },
-  "refs": { "ms": "<time>", "sites": 17, "found": 17, "references": 42 },
-  "goto": { "ms": "<time>", "sites": 9, "found": 9, "references": 0 }
+  "graph": { "ms": "<time>", "nodes": 75, "edges": 60 },
+  "refs": { "ms": "<time>", "sites": 17, "found": 17, "references": 44 },
+  "goto": { "ms": "<time>", "sites": 11, "found": 11, "references": 0 }
 }
 ```
 

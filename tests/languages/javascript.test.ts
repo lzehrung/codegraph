@@ -256,9 +256,16 @@ describe("JavaScript class field navigation", () => {
     const root = await mkdtemp(path.join(os.tmpdir(), "cg-js-field-"));
     const apiFile = path.join(root, "api.js").replace(/\\/g, "/");
     const consumerFile = path.join(root, "consumer.js").replace(/\\/g, "/");
-    const apiSource = ["export const source = 1;", "export class Box {", "  static value = source;", "}", ""].join(
-      "\n",
-    );
+    const read = "  read() { return this.readonly; }";
+    const apiSource = [
+      "export const source = 1;",
+      "export class Box {",
+      "  static value = source;",
+      "  method({ readonly }) { return readonly; }",
+      read,
+      "}",
+      "",
+    ].join("\n");
     const consumerSource = ['import { Box } from "./api.js";', "Box.value;", ""].join("\n");
     try {
       await Promise.all([writeFile(apiFile, apiSource, "utf8"), writeFile(consumerFile, consumerSource, "utf8")]);
@@ -274,6 +281,9 @@ describe("JavaScript class field navigation", () => {
         expect(field.definition.file).toBe(apiFile);
         expect(field.definition.range.start.line).toBe(3);
       }
+      expect(
+        await goToDefinition(index, { file: apiFile, line: 5, column: read.indexOf("readonly") + 1 }),
+      ).toMatchObject({ status: "not_found" });
 
       const references = await findReferences(index, {
         file: apiFile,

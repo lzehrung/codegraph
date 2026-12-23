@@ -387,5 +387,25 @@ export const tsxCells: MatrixCell[] = [
     decoyKind: "callable",
     edge: { label: "calls", fromFile: "chain.tsx", fromName: "run" },
   },
+  {
+    id: "tsx/parameter-property-receiver",
+    language: "tsx",
+    callForm: "self-member-call",
+    files: {
+      "repo.tsx": "export class Repo { label() { return 'result'; } }\nexport class Decoy { label() { return ''; } }\n",
+      "widget.tsx": [
+        'import { Repo } from "./repo";',
+        "export class Widget {",
+        "  constructor(private readonly repo: Repo) {}",
+        "  render() { return <span>{this.repo.label()}</span>; }",
+        "}",
+      ].join("\n"),
+    },
+    use: { file: "widget.tsx", line: 4, token: "label" },
+    expected: { file: "repo.tsx", line: 1, token: "label" },
+    decoy: { file: "repo.tsx", line: 2, token: "label" },
+    decoyKind: "callable",
+    edge: { label: "calls", fromFile: "widget.tsx", fromName: "render" },
+  },
   typeParameterReceiverCell("tsx"),
 ];

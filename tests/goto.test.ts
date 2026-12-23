@@ -23,6 +23,12 @@ import {
   TYPESCRIPT_MEMBER_CALL_SOURCES,
 } from "./helpers/typescript-member-calls-fixture.js";
 import {
+  PARAMETER_PROPERTY,
+  PARAMETER_PROPERTY_CALLS,
+  PARAMETER_PROPERTY_SOURCES,
+  PARAMETER_PROPERTY_USES,
+} from "./helpers/typescript-parameter-properties-fixture.js";
+import {
   expectCsharpGlobalUsingNavigation,
   withCsharpGlobalUsingFixture,
 } from "./helpers/csharp-global-using-fixture.js";
@@ -357,6 +363,44 @@ describe("Go to Definition", () => {
     await withBatch3Fixture("cg-ts-member-call-goto-", TYPESCRIPT_MEMBER_CALL_SOURCES, async (fixture) => {
       const index = await createTestIndexFromFiles(fixture.root, Object.values(fixture.files));
       for (const { use, target } of TYPESCRIPT_MEMBER_CALL_CASES) await expectGoto(fixture, index, use, target);
+    });
+  });
+
+  it("opens TypeScript constructor parameter properties and their methods without capturing decoys", async () => {
+    await withBatch3Fixture("cg-ts-parameter-property-goto-", PARAMETER_PROPERTY_SOURCES, async (fixture) => {
+      const index = await createTestIndexFromFiles(fixture.root, Object.values(fixture.files));
+      for (const use of PARAMETER_PROPERTY_USES) await expectGoto(fixture, index, use, PARAMETER_PROPERTY);
+      for (const { use, target } of PARAMETER_PROPERTY_CALLS) await expectGoto(fixture, index, use, target);
+      await expectGoto(
+        fixture,
+        index,
+        { file: "host.ts", line: 7, token: "repo", nth: 3 },
+        {
+          file: "host.ts",
+          line: 7,
+          token: "repo",
+        },
+      );
+      await expectGoto(
+        fixture,
+        index,
+        { file: "host.ts", line: 8, token: "repo" },
+        {
+          file: "host.ts",
+          line: 3,
+          token: "repo",
+        },
+      );
+      await expectGoto(
+        fixture,
+        index,
+        { file: "shadow.ts", line: 5, token: "repo" },
+        {
+          file: "shadow.ts",
+          line: 4,
+          token: "repo",
+        },
+      );
     });
   });
 

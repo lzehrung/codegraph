@@ -1,0 +1,1 @@
+Report possible non-dot TypeScript field key references without producing rename edits for them.

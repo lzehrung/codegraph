@@ -1,0 +1,1 @@
+Recognize TypeScript and TSX constructor parameter properties from syntax for indexed membership and lookup.

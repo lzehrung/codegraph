@@ -94,6 +94,11 @@ import {
 import { PYTHON_SIGNATURE_SOURCES, pythonSignatureAnswers } from "./helpers/python-signature-fixture.js";
 import { coldSnapshot, detailedEdges, probeAnswers, snapshotOf, type ProbeSites } from "./helpers/warm-builds.js";
 import {
+  PARAMETER_PROPERTY,
+  PARAMETER_PROPERTY_SOURCES,
+  REPO_SAVE,
+} from "./helpers/typescript-parameter-properties-fixture.js";
+import {
   EARLY_CALLS,
   expectPythonForwardClosure,
   PYTHON_FORWARD_PROBE,
@@ -1440,6 +1445,81 @@ nativeDescribe("native semantic coverage", () => {
         await check("base.ts", "callable");
       } finally {
         closeDiskCacheDatabase(root, cacheOptions);
+      }
+    });
+  });
+
+  it("updates TypeScript parameter-property navigation, references, renames, and graphs across cache reopen", async () => {
+    const sources = {
+      "repo.ts": PARAMETER_PROPERTY_SOURCES["repo.ts"],
+      "host.ts": PARAMETER_PROPERTY_SOURCES["host.ts"].replace("public /* field */ readonly ", ""),
+      "child.ts": PARAMETER_PROPERTY_SOURCES["child.ts"],
+    };
+    await withBatch3Fixture("cg-ts-parameter-property-cache-", sources, async ({ root, files }) => {
+      const options = { cacheDir: path.join(root, ".codegraph"), threads: 1, logLevel: "silent" } as const;
+      const session = (cache: "off" | "memory" | "disk") =>
+        createAgentSession({ root, freshness: { policy: "manual" }, buildOptions: { ...options, cache } });
+      const memory = session("memory");
+      const disk = session("disk");
+      const host = files["host.ts"]!;
+      const moved = path.join(root, "moved.ts");
+      const added = PARAMETER_PROPERTY_SOURCES["host.ts"];
+      const probe: ProbeSites = {
+        uses: [
+          { file: "child.ts", line: 4, token: "save" },
+          { file: "child.ts", line: 7, token: "save" },
+        ],
+        declarations: [REPO_SAVE],
+        rename: true,
+      };
+      const check = async (target: string, hostPresent = true) => {
+        const points = { ...probe, declarations: hostPresent ? [PARAMETER_PROPERTY, REPO_SAVE] : probe.declarations };
+        const cold = await session("off").loadProject();
+        const expected = await probeAnswers(root, cold, points);
+        expect(expected.gotos).toEqual([target, target]);
+        memory.invalidate();
+        disk.invalidate();
+        const warmMemory = await memory.loadProject();
+        const warmDisk = await disk.loadProject();
+        closeDiskCacheDatabase(root, options);
+        for (const current of [warmMemory, warmDisk, await session("disk").loadProject()]) {
+          expect(await probeAnswers(root, current, points)).toEqual(expected);
+          expect(current.symbolGraph.edges).toEqual(cold.symbolGraph.edges);
+          expect(current.symbolGraph.callerContextCalls).toEqual(cold.symbolGraph.callerContextCalls);
+        }
+        return expected;
+      };
+      const target = `repo.ts:2:${placeOf(sources, REPO_SAVE).column}`;
+      const retargeted = { file: "repo.ts", line: 5, token: "save" };
+      try {
+        await check("not_found");
+        await fsp.writeFile(host, added);
+        await check(target);
+        await fsp.writeFile(host, added.replace("readonly repo: Repo", "readonly repo: Decoy"));
+        await check(`repo.ts:5:${placeOf(sources, retargeted).column}`);
+        await fsp.writeFile(host, sources["host.ts"]);
+        await check("not_found");
+        await fsp.writeFile(host, added);
+        await fsp.rename(host, moved);
+        await check("not_found", false);
+        await fsp.rename(moved, host);
+        await check(target);
+        await fsp.rm(host);
+        await check("not_found", false);
+        await fsp.writeFile(host, added);
+        expect((await check(target)).references[0]).toMatchObject({ coverage: "complete" });
+        const keys = path.join(root, "keys.ts");
+        await fsp.writeFile(
+          keys,
+          'import { Host } from "./host"; export function read(host: Host) { return host["repo"]; }',
+        );
+        const withKey = await check(target);
+        expect(withKey.references[0]).toMatchObject({ coverage: "partial" });
+        expect(withKey.renames[0]).toMatchObject({ safe: false });
+        await fsp.rm(keys);
+        expect((await check(target)).references[0]).toMatchObject({ coverage: "complete" });
+      } finally {
+        closeDiskCacheDatabase(root, options);
       }
     });
   });

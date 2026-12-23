@@ -67,6 +67,15 @@ import {
   TYPESCRIPT_MEMBER_CALL_SOURCES,
 } from "./helpers/typescript-member-calls-fixture.js";
 import {
+  parameterPropertyReferenceFixture,
+  DECOY_SAVE,
+  PARAMETER_PROPERTY,
+  PARAMETER_PROPERTY_CALLS,
+  PARAMETER_PROPERTY_SOURCES,
+  PARAMETER_PROPERTY_USES,
+  REPO_SAVE,
+} from "./helpers/typescript-parameter-properties-fixture.js";
+import {
   expectCsharpGlobalUsingReferences,
   withCsharpGlobalUsingFixture,
 } from "./helpers/csharp-global-using-fixture.js";
@@ -312,6 +321,68 @@ describe("declaration header reference namespaces", () => {
       await expectReferences(fixture, index, decoy.target, [decoy.target, decoy.use], "complete");
       await expectReferences(fixture, index, concrete.target, [concrete.target, concrete.use, module.use], "complete");
       await expectReferences(fixture, index, contract.target, [contract.target, contract.use], "complete");
+    });
+  });
+
+  it("joins TypeScript parameter and property references without joining their same-name decoys", async () => {
+    await withBatch3Fixture("cg-ts-parameter-property-refs-", PARAMETER_PROPERTY_SOURCES, async (fixture) => {
+      const index = await createTestIndexFromFiles(fixture.root, Object.values(fixture.files));
+      await expectReferences(
+        fixture,
+        index,
+        PARAMETER_PROPERTY,
+        [PARAMETER_PROPERTY, ...PARAMETER_PROPERTY_USES],
+        "partial",
+      );
+      const shadow = { file: "shadow.ts", line: 4, token: "repo" };
+      await expectReferences(fixture, index, shadow, [shadow, { ...shadow, line: 5 }], "partial");
+      for (const target of [REPO_SAVE, DECOY_SAVE]) {
+        const uses = PARAMETER_PROPERTY_CALLS.filter((call) => call.target === target).map((call) => call.use);
+        await expectReferences(fixture, index, target, [target, ...uses], "complete");
+      }
+    });
+  });
+
+  it("includes TSX parameter properties on a receiver with a written type", async () => {
+    const { sources, declaration, uses } = parameterPropertyReferenceFixture("tsx", false);
+    await withBatch3Fixture("cg-tsx-parameter-property-refs-", sources, async (fixture) => {
+      const index = await createTestIndexFromFiles(fixture.root, Object.values(fixture.files));
+      await expectReferences(fixture, index, declaration, [declaration, ...uses], "complete");
+    });
+  });
+
+  it.each([
+    ["a global Error base", "", "Error", false, "complete"],
+    ["an external package base", 'import { Base } from "external-pkg";', "Base", false, "complete"],
+    ["a qualified external base", 'import * as pkg from "external-pkg";', "pkg.Base", false, "complete"],
+    ["a missing project import", 'import { Base } from "./missing";', "Base", false, "partial"],
+    ["a missing path mapping", 'import { Base } from "@project/missing";', "Base", true, "partial"],
+  ] as const)("separates TypeScript field owners with %s", async (_form, importLine, base, mapped, coverage) => {
+    const sources = {
+      "host.ts": [
+        "export class Host {",
+        "  constructor(readonly repo = 1) {}",
+        "  read() { return this.repo; }",
+        "}",
+      ].join("\n"),
+      "other.ts": [
+        importLine,
+        `export class Other extends ${base} {`,
+        "  repo = 2;",
+        "  read() { return this.repo; }",
+        "}",
+      ].join("\n"),
+      ...(mapped ? { "tsconfig.json": '{"compilerOptions":{"paths":{"@project/*":["./src/*"]}}}' } : {}),
+    };
+    await withBatch3Fixture("cg-ts-field-base-proof-", sources, async (fixture) => {
+      const index = await createTestIndexFromFiles(fixture.root, [
+        fixture.files["host.ts"]!,
+        fixture.files["other.ts"]!,
+      ]);
+      const host = { file: "host.ts", line: 2, token: "repo" };
+      const other = { file: "other.ts", line: 3, token: "repo" };
+      await expectReferences(fixture, index, host, [host, { ...host, line: 3 }], coverage);
+      await expectReferences(fixture, index, other, [other, { ...other, line: 4 }], coverage);
     });
   });
 

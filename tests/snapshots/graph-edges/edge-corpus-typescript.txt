@@ -24,6 +24,7 @@ file modules/error-consumer.ts -> modules/facade.ts raw=./facade
 file modules/facade.ts -> modules/renamed.ts raw=./renamed
 file modules/renamed.ts -> modules/source.ts raw=./source
 file modules/shorthand.ts -> modules/source.ts raw=./source
+file parameter-properties/consumer.ts -> parameter-properties/service.ts raw=./service
 file receiver-guards/closure-param-shadows-typed-param/main.ts -> receiver-guards/closure-param-shadows-typed-param/a.ts raw=./a
 file receiver-guards/nested-ns-shadows-import/main.ts -> receiver-guards/nested-ns-shadows-import/a.ts raw=./a
 file receiver-guards/param-prop-shadowed-in-ctor/main.ts -> receiver-guards/param-prop-shadowed-in-ctor/a.ts raw=./a
@@ -64,6 +65,7 @@ symbol cross-file-receivers/main.ts::Repo@import -[Repo]-> cross-file-receivers/
 symbol cross-file-receivers/main.ts::a@6:3 -[calls]-> cross-file-receivers/repo.ts::save@3:3 site=6:25
 symbol cross-file-receivers/main.ts::a@6:3 -[member_of]-> cross-file-receivers/main.ts::Main@3:14
 symbol cross-file-receivers/main.ts::a@6:3 -[uses]-> cross-file-receivers/repo.ts::Repo@1:14
+symbol cross-file-receivers/main.ts::b2@8:3 -[calls]-> cross-file-receivers/repo.ts::save@3:3 site=8:27
 symbol cross-file-receivers/main.ts::b2@8:3 -[member_of]-> cross-file-receivers/main.ts::Main@3:14
 symbol cross-file-receivers/main.ts::b@7:3 -[calls]-> cross-file-receivers/repo.ts::save@3:3 site=7:27
 symbol cross-file-receivers/main.ts::b@7:3 -[member_of]-> cross-file-receivers/main.ts::Main@3:14
@@ -120,6 +122,18 @@ symbol modules/error-consumer.ts::ns@import -[visible]-> modules/source.ts::orig
 symbol modules/shorthand.ts::original@import -[original]-> modules/source.ts::original@2:14
 symbol modules/source.ts::create@5:10 -[instantiates]-> modules/source.ts::Widget@4:22 site=5:40
 symbol modules/source.ts::create@5:10 -[member_of]-> modules/source.ts::Widget@4:22
+symbol parameter-properties/consumer.ts::Consumer@3:14 -[extends]-> parameter-properties/service.ts::Service@9:14 site=3:31
+symbol parameter-properties/consumer.ts::Service@import -[Service]-> parameter-properties/service.ts::Service@9:14
+symbol parameter-properties/consumer.ts::inherited@4:3 -[calls]-> parameter-properties/service.ts::save@2:3 site=5:28
+symbol parameter-properties/consumer.ts::inherited@4:3 -[member_of]-> parameter-properties/consumer.ts::Consumer@3:14
+symbol parameter-properties/service.ts::constructor@10:3 -[calls]-> parameter-properties/service.ts::save@2:3 site=11:16
+symbol parameter-properties/service.ts::constructor@10:3 -[member_of]-> parameter-properties/service.ts::Service@9:14
+symbol parameter-properties/service.ts::run@14:3 -[calls]-> parameter-properties/service.ts::save@2:3 site=15:28
+symbol parameter-properties/service.ts::run@14:3 -[member_of]-> parameter-properties/service.ts::Service@9:14
+symbol parameter-properties/service.ts::save@2:3 -[member_of]-> parameter-properties/service.ts::Repository@1:14
+symbol parameter-properties/service.ts::save@6:3 -[member_of]-> parameter-properties/service.ts::Decoy@5:14
+symbol parameter-properties/service.ts::unpack@18:3 -[member_of]-> parameter-properties/service.ts::Service@9:14
+symbol parameter-properties/service.ts::useDecoy@24:17 -[calls]-> parameter-properties/service.ts::save@6:3 site=25:21
 symbol private-names/private.js::#run@2:3 -[member_of]-> private-names/private.js::JavaScriptOwner@1:14
 symbol private-names/private.js::#run@6:3 -[member_of]-> private-names/private.js::JavaScriptDecoy@5:7
 symbol private-names/private.js::call@3:3 -[calls]-> private-names/private.js::#run@2:3 site=3:17
@@ -146,6 +160,7 @@ symbol receiver-guards/param-prop-shadowed-in-ctor/a.ts::save@2:3 -[member_of]->
 symbol receiver-guards/param-prop-shadowed-in-ctor/b.ts::save@2:3 -[member_of]-> receiver-guards/param-prop-shadowed-in-ctor/b.ts::B@1:14
 symbol receiver-guards/param-prop-shadowed-in-ctor/main.ts::A@import -[A]-> receiver-guards/param-prop-shadowed-in-ctor/a.ts::A@1:14
 symbol receiver-guards/param-prop-shadowed-in-ctor/main.ts::B@import -[B]-> receiver-guards/param-prop-shadowed-in-ctor/b.ts::B@1:14
+symbol receiver-guards/param-prop-shadowed-in-ctor/main.ts::constructor@4:3 -[calls]-> receiver-guards/param-prop-shadowed-in-ctor/a.ts::save@2:3 site=8:17
 symbol receiver-guards/param-prop-shadowed-in-ctor/main.ts::constructor@4:3 -[calls]-> receiver-guards/param-prop-shadowed-in-ctor/b.ts::save@2:3 site=7:12
 symbol receiver-guards/param-prop-shadowed-in-ctor/main.ts::constructor@4:3 -[instantiates]-> receiver-guards/param-prop-shadowed-in-ctor/b.ts::B@1:14 site=6:27
 symbol receiver-guards/param-prop-shadowed-in-ctor/main.ts::constructor@4:3 -[member_of]-> receiver-guards/param-prop-shadowed-in-ctor/main.ts::Main@3:14

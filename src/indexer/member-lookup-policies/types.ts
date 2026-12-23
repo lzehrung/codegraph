@@ -47,6 +47,13 @@ export type MemberUse = "call" | "value" | "unbound";
  */
 export type MemberLookupDeps = {
   memberContainerForDefinition(index: ProjectIndex, definition: SymbolDef): SymbolDef | undefined;
+  declarationReaches(
+    this: void,
+    index: ProjectIndex,
+    from: SymbolDef,
+    target: { file: FileId; containerStart: number },
+    ignoreExternalBases?: true,
+  ): Promise<"yes" | "no" | "unknown">;
   resolveQualifiedCppOwner(
     index: ProjectIndex,
     module: ModuleIndex,
@@ -383,6 +390,8 @@ export type OwnerHooks = Readonly<{
   }>;
   /** The body a non-type definition itself declares, never the surrounding statement. */
   valueMemberBody?: (name: SyntaxNodeLike) => SyntaxNodeLike | undefined;
+  /** The declaration owning a named property whose non-dot uses may need a coverage check. */
+  declaredPropertyOwner?: (name: SyntaxNodeLike) => SyntaxNodeLike | null;
   parameterTypeScope?: "namespace-region";
   memberHidden?: OwnerMemberHidden;
   sharedMemberHidden?: OwnerMemberHidden;
@@ -743,7 +752,8 @@ export type MemberLookupPolicy = {
     node: SyntaxNodeLike,
     definition: SymbolDef,
     definitionName: SyntaxNodeLike,
-  ): boolean | "shared-reference";
+    deps: MemberLookupDeps,
+  ): boolean | "shared-reference" | Promise<boolean | "shared-reference">;
   /** Callables that are alternatives for one name; the first is the representative in call edges. */
   callableDeclarationPairs?(
     index: ProjectIndex,
