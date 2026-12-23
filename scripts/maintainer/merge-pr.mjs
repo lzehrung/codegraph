@@ -379,7 +379,8 @@ export async function mergePr(options, { signal, run = runCommand, notify = cons
   async function gate(generatedHead) {
     await loggedStep("check:static", "npm", ["run", "check:static"]);
     if (!(await canReuseRegeneration(generatedHead))) await loggedStep("build", "npm", ["run", "build"]);
-    const result = await logged("test:affected", "npm", ["run", "test:affected"]);
+    // The merge waits for CI, which runs every suite, so a change that selects all of them is not run twice.
+    const result = await logged("test:affected", "npm", ["run", "test:affected", "--", "--skip-full"]);
     await git("restore", "--worktree", "--", COVERAGE_DOC);
     if (result.status !== 0) {
       const failures = gateFailures(fs.readFileSync(result.file, "utf8"), worktree);
