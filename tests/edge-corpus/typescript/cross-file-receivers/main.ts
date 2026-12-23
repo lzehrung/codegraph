@@ -11,6 +11,6 @@ export class Main extends Base {
   f() { return Repo.make(); } // @goto owner_make
   g(p: Repo) { return p.count; } // @goto owner_count
   h() { return this.inherited.save(1); } // @goto owner_save
-  i(l: Line) { return l.sku; } // @goto owner_sku @known-gap missing_cross_interface_prop observed=not_found
+  i(l: Line) { return l.sku; } // @goto owner_sku
 }
 function get(): Repo { return new Repo(); }

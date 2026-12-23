@@ -14,5 +14,6 @@ symbol App.tsx::Button@import -[Button]-> components/Button.tsx::Button@5:17
 symbol App.tsx::formatLabel@import -[formatLabel]-> utils.ts::formatLabel@3:17
 symbol JsxImportApp.tsx::Button@import -[Button]-> components/Button.tsx::Button@5:17
 symbol JsxImportApp.tsx::JsxImportApp@3:17 -[uses]-> components/Button.tsx::Button@5:17
+symbol components/Button.tsx::label@2:3 -[member_of]-> components/Button.tsx::ButtonProps@1:6
 symbol reexport-consumer.tsx::aliasValue@import -[aliasValue]-> reexport-source.tsx::aliasedValue@1:14
 symbol reexport-consumer.tsx::starValue@import -[starValue]-> reexport-source.tsx::starValue@2:14

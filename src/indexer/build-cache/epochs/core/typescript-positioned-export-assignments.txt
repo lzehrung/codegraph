@@ -1,0 +1,1 @@
+Resolve written TypeScript receiver and base types through the exact import-equals module value.

@@ -1299,6 +1299,10 @@ async function findReferencesInternal(
   const referenceDef = family.referenceDef;
   const localBinding = family.localBinding;
   const referenceDefinitionName = family.definitionNameNode ?? syntaxNodeForDefinition(parsedContext, definition);
+  const structuralProperty =
+    definition.kind === SymbolKind.Variable &&
+    definition.isMember &&
+    memberPolicy.ownerResolution?.structuralPropertyOwner?.(referenceDefinitionName);
   pushRef({ file: definitionFile, range: definition.range });
   if (family.firstDeclaration) pushRef({ file: definitionFile, range: family.firstDeclaration });
   const canHavePrivateMember = isJsTsLanguage(parsedContext.sup.id) && definition.isMember;
@@ -1725,7 +1729,10 @@ async function findReferencesInternal(
   }
 
   let candidateFiles: string[];
-  if (privateName) {
+  if (structuralProperty) {
+    // The receiver pass checks these names; a property has no module-level import spelling of its own.
+    candidateFiles = [];
+  } else if (privateName) {
     // ECMAScript private names cannot be referenced outside their declaring file.
     candidateFiles = [definitionFile];
   } else {
@@ -2635,7 +2642,7 @@ async function findReferencesInternal(
         if (!receiverFileKeys.has(entry.key)) continue;
         // The bare-name candidate pass already verified other unit peers with the same name and declaration.
         if (entry.key !== receiverDeclarationKey && unitPeerKeys.has(entry.key)) continue;
-      } else {
+      } else if (!structuralProperty) {
         receiverScannedFileCount += 1;
       }
       const fileId = entry.file;
@@ -2656,7 +2663,8 @@ async function findReferencesInternal(
         const canUseFilter = !mayHaveUnprobeableName || isBloomIdentifierToken(canonicalName);
         if (canUseFilter && !filter.mightContain(canonicalName)) continue;
       }
-      if (receiverFileKeys) (boundedReceiverScannedFiles ??= []).push(fileId);
+      // An exact structural property name cannot occur in a file the spelling filter ruled out.
+      if (receiverFileKeys || structuralProperty) (boundedReceiverScannedFiles ??= []).push(fileId);
       const remainingReferences = remainingCollectionSlots();
       const ranges = await collectVerifiedNamedNodeReferences(
         index,

@@ -10,6 +10,7 @@ import {
   PARAMETER_PROPERTY_CALLS,
   PARAMETER_PROPERTY_SOURCES,
 } from "../helpers/typescript-parameter-properties-fixture.js";
+import { exportAssignmentReceiverFixture } from "../helpers/typescript-interface-properties-fixture.js";
 import { mkdtemp, rm, writeFile } from "node:fs/promises";
 import { describeTypeParameterReceiverRows } from "../helpers/type-parameter-receiver-fixture.js";
 import os from "node:os";
@@ -138,6 +139,56 @@ describe("TypeScript symbol extraction", () => {
     const utilityType = listSymbols(index, { file }).find((symbol) => symbol.name === "UtilityType");
 
     expect(utilityType).toMatchObject({ name: "UtilityType", kind: "type" });
+  });
+
+  it("links a receiver annotation to the interface reached through import equals", async () => {
+    const { sources, property } = exportAssignmentReceiverFixture("ts", "interface");
+    await withBatch3Fixture("cg-ts-export-assignment-graph-", sources, async (fixture) => {
+      const index = await createTestIndexFromFiles(fixture.root, Object.values(fixture.files));
+      const { line, column } = placeOf(sources, { ...property, line: 1, token: "Service" });
+      const target = await goToDefinition(index, { file: fixture.files[property.file]!, line, column });
+      if (target.status !== "ok") throw new Error("Missing interface definition");
+      const graph = await buildSymbolGraphDetailed(index);
+      const uses = graph.edges.filter(
+        (edge) => edge.label === "uses" && graph.nodes.get(edge.from)?.name === "parameter",
+      );
+      expect(uses.map((edge) => edge.to)).toEqual([defNodeId(target.definition)]);
+    });
+  });
+
+  it("exposes direct type properties as symbols without exporting them or a nested type's keys", async () => {
+    const sources = {
+      "api.ts": [
+        "export type Shape = { count: number; nested: { hidden: number } };",
+        "interface Factory { new",
+        "  (): Shape; }",
+        "export const stable = 1;",
+        "export { count };",
+      ].join("\n"),
+      "use.ts": 'import type { Shape } from "./api";\nexport const countOf = (shape: Shape) => shape.count;',
+    };
+    await withBatch3Fixture("cg-ts-object-property-", sources, async (fixture) => {
+      const index = await createTestIndexFromFiles(fixture.root, Object.values(fixture.files));
+      const api = fixture.files["api.ts"]!;
+      expect(
+        listSymbols(index, { file: api })
+          .map(({ name }) => name)
+          .sort(),
+      ).toEqual(["Factory", "Shape", "count", "nested", "stable"]);
+      expect(index.byFile.get(fileIdentityKey(api))?.exports).toEqual([
+        expect.objectContaining({ type: "local", exportedAs: "stable" }),
+      ]);
+      await expectGoto(
+        fixture,
+        index,
+        { file: "use.ts", line: 2, token: "count" },
+        {
+          file: "api.ts",
+          line: 1,
+          token: "count",
+        },
+      );
+    });
   });
 });
 

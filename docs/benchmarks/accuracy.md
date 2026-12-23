@@ -54,7 +54,7 @@ The harness needs its pinned repositories and a network clone, so this sample ru
 ```text
 | Scope | Scored | Correct | Wrong | Missed | External OK | Excluded | Correct rate | Wrong rate | Miss rate | Refs P / R | Overclaims | Edges C / W / M / external | Edge correct / wrong / miss |
 | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | --- | ---: | --- | --- |
-| doc-tour | 123 | 89 | 0 | 21 | 13 | 4 | 82.9% | 0.0% | 17.1% | 100.0% / 61.1% | 0 | 0 / 0 / 0 / 0 | n/a / n/a / n/a |
+| doc-tour | 123 | 103 | 0 | 7 | 13 | 4 | 94.3% | 0.0% | 5.7% | 100.0% / 76.7% | 0 | 0 / 0 / 0 / 0 | n/a / n/a / n/a |
 
 ### First 20 wrong answers (source order)
 None in this sample.

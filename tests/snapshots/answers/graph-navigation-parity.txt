@@ -90,7 +90,7 @@ file swift-overload/over.swift language=swift identifiers=44 declarations=14 syn
 file swift-type-instance-call/Box.swift language=swift identifiers=9 declarations=5 syntax=available
 file swift-type-instance-call/other/Box.swift language=swift identifiers=3 declarations=3 syntax=available
 file ts-ambiguous/calls.ts language=ts identifiers=11 declarations=7 syntax=available
-file ts-annotated-loop-variable/types.ts language=ts identifiers=10 declarations=3 syntax=available
+file ts-annotated-loop-variable/types.ts language=ts identifiers=10 declarations=5 syntax=available
 file ts-annotated-loop-variable/use.ts language=ts identifiers=21 declarations=4 syntax=available
 file ts-fallback/calls.ts language=ts identifiers=15 declarations=7 syntax=available
 file ts-fallback/other.ts language=ts identifiers=1 declarations=1 syntax=available
@@ -886,9 +886,9 @@ goto ts-ambiguous/calls.ts:4:39 "helper" -> not_found "No unique receiver member
 goto ts-ambiguous/calls.ts:5:3 "throughSuper" -> ok ts-ambiguous/calls.ts:5:3-5:15 function "throughSuper" prov={"backend":"native","confidence":"high","resolution":"exact"}
 goto ts-ambiguous/calls.ts:5:41 "helper" -> not_found "No matching supertype member definition"
 goto ts-annotated-loop-variable/types.ts:1:18 "Node" -> ok ts-annotated-loop-variable/types.ts:1:18-1:22 type "Node" prov={"backend":"native","confidence":"high","resolution":"exact"}
-goto ts-annotated-loop-variable/types.ts:2:3 "type" -> not_found "No matching local or imported definition"
+goto ts-annotated-loop-variable/types.ts:2:3 "type" -> ok ts-annotated-loop-variable/types.ts:2:3-2:7 variable "type" prov={"backend":"native","confidence":"high","resolution":"exact"}
 goto ts-annotated-loop-variable/types.ts:3:11 "Node" -> ok ts-annotated-loop-variable/types.ts:1:18-1:22 type "Node" prov={"backend":"native","confidence":"high","resolution":"exact"}
-goto ts-annotated-loop-variable/types.ts:3:3 "parent" -> not_found "No matching local or imported definition"
+goto ts-annotated-loop-variable/types.ts:3:3 "parent" -> ok ts-annotated-loop-variable/types.ts:3:3-3:9 variable "parent" prov={"backend":"native","confidence":"high","resolution":"exact"}
 goto ts-annotated-loop-variable/types.ts:4:25 "Node" -> ok ts-annotated-loop-variable/types.ts:1:18-1:22 type "Node" prov={"backend":"native","confidence":"high","resolution":"exact"}
 goto ts-annotated-loop-variable/types.ts:4:3 "child" -> ok ts-annotated-loop-variable/types.ts:4:3-4:8 function "child" prov={"backend":"native","confidence":"high","resolution":"exact"}
 goto ts-annotated-loop-variable/types.ts:4:9 "index" -> not_found "No matching local or imported definition"
@@ -908,7 +908,7 @@ goto ts-annotated-loop-variable/use.ts:3:16 "Node" -> ok ts-annotated-loop-varia
 goto ts-annotated-loop-variable/use.ts:3:30 "node" -> ok ts-annotated-loop-variable/use.ts:2:24-2:28 variable "node" prov={"backend":"native","confidence":"high","resolution":"exact"}
 goto ts-annotated-loop-variable/use.ts:3:7 "current" -> ok ts-annotated-loop-variable/use.ts:3:7-3:14 variable "current" prov={"backend":"native","confidence":"high","resolution":"exact"}
 goto ts-annotated-loop-variable/use.ts:4:10 "current" -> ok ts-annotated-loop-variable/use.ts:3:7-3:14 variable "current" prov={"backend":"native","confidence":"high","resolution":"exact"}
-goto ts-annotated-loop-variable/use.ts:5:17 "type" -> not_found "No matching receiver member definition"
+goto ts-annotated-loop-variable/use.ts:5:17 "type" -> ok ts-annotated-loop-variable/types.ts:2:3-2:7 variable "type" via={"exportedName":"type"} prov={"backend":"native","confidence":"medium","resolution":"member-access"}
 goto ts-annotated-loop-variable/use.ts:5:9 "current" -> ok ts-annotated-loop-variable/use.ts:3:7-3:14 variable "current" prov={"backend":"native","confidence":"high","resolution":"exact"}
 goto ts-annotated-loop-variable/use.ts:6:13 "segment" -> ok ts-annotated-loop-variable/use.ts:6:13-6:20 variable "segment" prov={"backend":"native","confidence":"high","resolution":"exact"}
 goto ts-annotated-loop-variable/use.ts:6:23 "current" -> ok ts-annotated-loop-variable/use.ts:3:7-3:14 variable "current" prov={"backend":"native","confidence":"high","resolution":"exact"}
@@ -1207,7 +1207,7 @@ goto zig-bare-member/self.zig:1:7 "Self" -> ok zig-bare-member/self.zig:1:7-1:11
 goto zig-bare-member/self.zig:2:12 "helper" -> ok zig-bare-member/self.zig:2:12-2:18 function "helper" prov={"backend":"native","confidence":"high","resolution":"exact"}
 goto zig-bare-member/self.zig:3:12 "caller" -> ok zig-bare-member/self.zig:3:12-3:18 function "caller" prov={"backend":"native","confidence":"high","resolution":"exact"}
 goto zig-bare-member/self.zig:3:28 "helper" -> not_found "No matching local or imported definition"
-project tests/samples/graph-navigation-parity files=118 goto=1088 declarations=492 referenceTargets=501
+project tests/samples/graph-navigation-parity files=118 goto=1088 declarations=494 referenceTargets=503
 ref arity-receiver/Box.cs:1:18-1:24 function "Target" -> arity-receiver/Box.cs:1:18-1:24 order=0
 ref arity-receiver/Box.cs:1:18-1:24 function "Target" -> arity-receiver/Box.cs:1:61-1:67 order=1 prov={"backend":"native","confidence":"medium","resolution":"member-access"}
 ref arity-receiver/Box.cs:1:18-1:24 function "Target" -> arity-receiver/Box.cs:1:95-1:101 order=2 prov={"backend":"native","confidence":"medium","resolution":"member-access"}
@@ -1840,6 +1840,9 @@ ref ts-annotated-loop-variable/types.ts:1:18-1:22 type "Node" -> ts-annotated-lo
 ref ts-annotated-loop-variable/types.ts:1:18-1:22 type "Node" -> ts-annotated-loop-variable/use.ts:2:30-2:34 order=5 via={"import":{"from":"./types","imported":"Node","importedRange":"1:15-1:19@14:18","kind":"named","local":"Node","localRange":"1:15-1:19@14:18","resolved":"ts-annotated-loop-variable/types.ts","typeOnly":true}} prov={"backend":"native","confidence":"high","resolution":"import"}
 ref ts-annotated-loop-variable/types.ts:1:18-1:22 type "Node" -> ts-annotated-loop-variable/use.ts:2:37-2:41 order=6 via={"import":{"from":"./types","imported":"Node","importedRange":"1:15-1:19@14:18","kind":"named","local":"Node","localRange":"1:15-1:19@14:18","resolved":"ts-annotated-loop-variable/types.ts","typeOnly":true}} prov={"backend":"native","confidence":"high","resolution":"import"}
 ref ts-annotated-loop-variable/types.ts:1:18-1:22 type "Node" -> ts-annotated-loop-variable/use.ts:3:16-3:20 order=7 via={"import":{"from":"./types","imported":"Node","importedRange":"1:15-1:19@14:18","kind":"named","local":"Node","localRange":"1:15-1:19@14:18","resolved":"ts-annotated-loop-variable/types.ts","typeOnly":true}} prov={"backend":"native","confidence":"high","resolution":"import"}
+ref ts-annotated-loop-variable/types.ts:2:3-2:7 variable "type" -> ts-annotated-loop-variable/types.ts:2:3-2:7 order=0
+ref ts-annotated-loop-variable/types.ts:2:3-2:7 variable "type" -> ts-annotated-loop-variable/use.ts:5:17-5:21 order=1 prov={"backend":"native","confidence":"medium","resolution":"member-access"}
+ref ts-annotated-loop-variable/types.ts:3:3-3:9 variable "parent" -> ts-annotated-loop-variable/types.ts:3:3-3:9 order=0
 ref ts-annotated-loop-variable/types.ts:4:3-4:8 function "child" -> ts-annotated-loop-variable/types.ts:4:3-4:8 order=0
 ref ts-annotated-loop-variable/types.ts:4:3-4:8 function "child" -> ts-annotated-loop-variable/use.ts:11:23-11:28 order=1 prov={"backend":"native","confidence":"medium","resolution":"member-access"}
 ref ts-annotated-loop-variable/types.ts:5:3-5:20 function "childForFieldName" -> ts-annotated-loop-variable/types.ts:5:3-5:20 order=0
@@ -2450,6 +2453,8 @@ refs ts-ambiguous/calls.ts:3:7-3:16 class "Ambiguous" -> ok ts-ambiguous/calls.t
 refs ts-ambiguous/calls.ts:4:3-4:14 function "throughThis" -> ok ts-ambiguous/calls.ts:4:3-4:14 function "throughThis" coverage=complete scope=indexed_candidates reasons=[] affected=[] count=1 prov={"backend":"native","confidence":"high","resolution":"exact"}
 refs ts-ambiguous/calls.ts:5:3-5:15 function "throughSuper" -> ok ts-ambiguous/calls.ts:5:3-5:15 function "throughSuper" coverage=complete scope=indexed_candidates reasons=[] affected=[] count=1 prov={"backend":"native","confidence":"high","resolution":"exact"}
 refs ts-annotated-loop-variable/types.ts:1:18-1:22 type "Node" -> ok ts-annotated-loop-variable/types.ts:1:18-1:22 type "Node" coverage=complete scope=indexed_candidates reasons=[] affected=[] count=8 prov={"backend":"native","confidence":"high","resolution":"exact"}
+refs ts-annotated-loop-variable/types.ts:2:3-2:7 variable "type" -> ok ts-annotated-loop-variable/types.ts:2:3-2:7 variable "type" coverage=complete scope=indexed_candidates reasons=[] affected=[] count=2 prov={"backend":"native","confidence":"high","resolution":"exact"}
+refs ts-annotated-loop-variable/types.ts:3:3-3:9 variable "parent" -> ok ts-annotated-loop-variable/types.ts:3:3-3:9 variable "parent" coverage=complete scope=indexed_candidates reasons=[] affected=[] count=1 prov={"backend":"native","confidence":"high","resolution":"exact"}
 refs ts-annotated-loop-variable/types.ts:4:3-4:8 function "child" -> ok ts-annotated-loop-variable/types.ts:4:3-4:8 function "child" coverage=complete scope=indexed_candidates reasons=[] affected=[] count=2 prov={"backend":"native","confidence":"high","resolution":"exact"}
 refs ts-annotated-loop-variable/types.ts:5:3-5:20 function "childForFieldName" -> ok ts-annotated-loop-variable/types.ts:5:3-5:20 function "childForFieldName" coverage=complete scope=indexed_candidates reasons=[] affected=[] count=2 prov={"backend":"native","confidence":"high","resolution":"exact"}
 refs ts-annotated-loop-variable/use.ts:2:17-2:23 function "unwrap" -> ok ts-annotated-loop-variable/use.ts:2:17-2:23 function "unwrap" coverage=complete scope=indexed_candidates reasons=[] affected=[] count=1 prov={"backend":"native","confidence":"high","resolution":"exact"}

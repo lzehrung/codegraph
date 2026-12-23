@@ -76,6 +76,16 @@ import {
   REPO_SAVE,
 } from "./helpers/typescript-parameter-properties-fixture.js";
 import {
+  exportAssignmentReceiverFixture,
+  COUNT,
+  COUNT_USE,
+  INTERFACE_PROPERTY_SOURCES,
+  OTHER_SKU,
+  OTHER_SKU_USE,
+  SKU,
+  SKU_USES,
+} from "./helpers/typescript-interface-properties-fixture.js";
+import {
   expectCsharpGlobalUsingReferences,
   withCsharpGlobalUsingFixture,
 } from "./helpers/csharp-global-using-fixture.js";
@@ -383,6 +393,116 @@ describe("declaration header reference namespaces", () => {
       const other = { file: "other.ts", line: 3, token: "repo" };
       await expectReferences(fixture, index, host, [host, { ...host, line: 3 }], coverage);
       await expectReferences(fixture, index, other, [other, { ...other, line: 4 }], coverage);
+    });
+  });
+
+  it.each(["class", "interface"] as const)("finds references through an import-equals TypeScript %s", async (owner) => {
+    const { sources, property, uses } = exportAssignmentReceiverFixture("ts", owner);
+    await withBatch3Fixture("cg-ts-export-assignment-refs-", sources, async (fixture) => {
+      const index = await createTestIndexFromFiles(fixture.root, Object.values(fixture.files));
+      await expectReferences(fixture, index, property, [property, ...uses], owner === "class" ? "complete" : "partial");
+    });
+  });
+
+  it("collects proven TypeScript property sites without treating structural candidates as their references", async () => {
+    await withBatch3Fixture("cg-ts-interface-refs-", INTERFACE_PROPERTY_SOURCES, async (fixture) => {
+      const index = await createTestIndexFromFiles(fixture.root, Object.values(fixture.files));
+      await expectReferences(fixture, index, SKU, [SKU, ...SKU_USES], "partial");
+      await expectReferences(fixture, index, OTHER_SKU, [OTHER_SKU, OTHER_SKU_USE], "partial");
+      await expectReferences(fixture, index, COUNT, [COUNT, COUNT_USE], "partial");
+      const references = await findReferences(
+        index,
+        { file: fixture.files[SKU.file]!, ...placeOf(fixture.sources, SKU) },
+        { context: "block" },
+      );
+      expect(references.status).toBe("ok");
+      if (references.status !== "ok") return;
+      const consumers = references.references.filter((reference) => reference.file === fixture.files["uses.tsx"]);
+      expect(consumers.find((reference) => reference.range.start.line === 3)?.context).toContain("function render");
+      expect(consumers.find((reference) => reference.range.start.line === 29)?.context).toContain("function crossFile");
+    });
+  });
+
+  it("does not export an interface property name through export star, unlike a same-named real export", async () => {
+    // A module with no exports of its own star-exports its locals, so member names must be filtered there.
+    const sources = {
+      "shapes.ts":
+        "export {};\ninterface Line { sku: string; label: string; }\nfunction read(line: Line) { return line.sku; }\n",
+      "real.ts": "export const sku = 1;\n",
+      "barrel.ts": 'export * from "./shapes";\nexport * from "./real";\n',
+      "use.ts": 'import { sku, label } from "./barrel";\nexport const all = [sku, label];\n',
+      "page.html": '<script type="module" src="./shapes.ts"></script>\n',
+    };
+    await withBatch3Fixture("cg-ts-star-export-member-", sources, async (fixture) => {
+      const index = await createTestIndexFromFiles(fixture.root, Object.values(fixture.files));
+      const real = { file: "real.ts", line: 1, token: "sku" };
+      for (const line of [1, 2]) {
+        await expectGoto(fixture, index, { file: "use.ts", line, token: "sku" }, real);
+        await expectGoto(fixture, index, { file: "use.ts", line, token: "label" }, "not_found");
+      }
+      const property = { file: "shapes.ts", line: 2, token: "sku" };
+      const read = { file: "shapes.ts", line: 3, token: "sku" };
+      await expectReferences(fixture, index, property, [property, read], "complete");
+      const use = (line: number) => ({ file: "use.ts", line, token: "sku" });
+      await expectReferences(fixture, index, real, [real, use(1), use(2)], "complete");
+      // A star binding that reaches the module through its locals expands to the same names.
+      const page = index.byFile.get(fileIdentityKey(fixture.files["page.html"]!));
+      const expanded = page?.imports.flatMap((binding) => (binding.kind === "named" ? [binding.local] : []));
+      expect(expanded).toEqual(expect.arrayContaining(["Line", "read"]));
+      expect(expanded).not.toEqual(expect.arrayContaining(["sku"]));
+      expect(expanded).not.toEqual(expect.arrayContaining(["label"]));
+    });
+  });
+
+  it.each(["absent", "stockCode"])("uses the property spelling to bound parse-error coverage (%s)", async (token) => {
+    const sources = {
+      "line.ts": "export interface Line { stockCode: string; }",
+      "read.ts": 'import type { Line } from "./line";\nexport function read(line: Line) { return line.stockCode; }',
+      "broken.ts": `export const broken = <${token};`,
+    };
+    await withBatch3Fixture("cg-ts-interface-parse-coverage-", sources, async (fixture) => {
+      const index = await createTestIndexFromFiles(fixture.root, Object.values(fixture.files));
+      const target = { file: "line.ts", line: 1, token: "stockCode" };
+      const use = { file: "read.ts", line: 2, token: "stockCode" };
+      await expectReferences(fixture, index, target, [target, use], token === "stockCode" ? "partial" : "complete");
+    });
+  });
+
+  it.each([
+    ["an imported owner", "export ", 'import type { Line } from "./line";\n', "partial"],
+    ["a global owner", "", "", "partial"],
+    ["an unrelated module", "export ", "", "complete"],
+  ] as const)("checks a string key only within reach of %s", async (_label, exported, keyImport, coverage) => {
+    const sources = {
+      "line.ts": `${exported}interface Line { sku: string; }\nfunction read(line: Line) { return line.sku; }`,
+      "key.ts": `${keyImport}export const key = "sku";`,
+    };
+    await withBatch3Fixture("cg-ts-interface-string-key-", sources, async (fixture) => {
+      const index = await createTestIndexFromFiles(fixture.root, Object.values(fixture.files));
+      const target = { file: "line.ts", line: 1, token: "sku" };
+      await expectReferences(fixture, index, target, [target, { ...target, line: 2 }], coverage);
+    });
+  });
+
+  it("keeps TypeScript literal key coverage after class-member lookups on the same index", async () => {
+    const sources = {
+      "line.ts": "export interface Line { sku: string; }\nexport class Model { code = 1; }",
+      "read.ts": [
+        'import { Model, type Line } from "./line";',
+        "export function read(model: Model) { return model.code; }",
+        "export function key(_line: Line) { return 'sku'; }",
+      ].join("\n"),
+    };
+    await withBatch3Fixture("cg-ts-property-literal-after-field-", sources, async (fixture) => {
+      const index = await createTestIndexFromFiles(fixture.root, Object.values(fixture.files));
+      const code = { file: "line.ts", line: 2, token: "code" };
+      const usage = { file: "read.ts", line: 2, token: "code" };
+      for (let query = 0; query < 2; query++) {
+        await expectReferences(fixture, index, code, [code, usage], "complete");
+      }
+      const sku = { file: "line.ts", line: 1, token: "sku" };
+      await expectReferences(fixture, index, sku, [sku], "partial");
+      await expectReferences(fixture, index, code, [code, usage], "complete");
     });
   });
 

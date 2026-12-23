@@ -4,7 +4,7 @@
 file App.tsx language=tsx identifiers=11 declarations=3 syntax=available
 file JsxImportApp.tsx language=tsx identifiers=4 declarations=1 syntax=available
 file caf\u{e9}-\u{65e5}\u{672c}.ts language=ts identifiers=3 declarations=2 syntax=available
-file components/Button.tsx language=tsx identifiers=9 declarations=3 syntax=available
+file components/Button.tsx language=tsx identifiers=9 declarations=4 syntax=available
 file reexport-barrel.tsx language=tsx identifiers=3 declarations=0 syntax=available
 file reexport-consumer.tsx language=tsx identifiers=10 declarations=3 syntax=available
 file reexport-source.tsx language=tsx identifiers=3 declarations=3 syntax=available
@@ -28,13 +28,13 @@ goto caf\u{e9}-\u{65e5}\u{672c}.ts:1:14 "\u{65e5}\u{672c}" -> ok caf\u{e9}-\u{65
 goto caf\u{e9}-\u{65e5}\u{672c}.ts:2:17 "cr\u{e9}er" -> ok caf\u{e9}-\u{65e5}\u{672c}.ts:2:17-2:22 function "cr\u{e9}er" prov={"backend":"native","confidence":"high","resolution":"exact"}
 goto caf\u{e9}-\u{65e5}\u{672c}.ts:2:34 "\u{65e5}\u{672c}" -> ok caf\u{e9}-\u{65e5}\u{672c}.ts:1:14-1:16 variable "\u{65e5}\u{672c}" prov={"backend":"native","confidence":"high","resolution":"exact"}
 goto components/Button.tsx:1:6 "ButtonProps" -> ok components/Button.tsx:1:6-1:17 type "ButtonProps" prov={"backend":"native","confidence":"high","resolution":"exact"}
-goto components/Button.tsx:2:3 "label" -> not_found "No matching local or imported definition"
+goto components/Button.tsx:2:3 "label" -> ok components/Button.tsx:2:3-2:8 variable "label" prov={"backend":"native","confidence":"high","resolution":"exact"}
 goto components/Button.tsx:5:17 "Button" -> ok components/Button.tsx:5:17-5:23 function "Button" prov={"backend":"native","confidence":"high","resolution":"exact"}
 goto components/Button.tsx:5:24 "props" -> ok components/Button.tsx:5:24-5:29 variable "props" prov={"backend":"native","confidence":"high","resolution":"exact"}
 goto components/Button.tsx:5:31 "ButtonProps" -> ok components/Button.tsx:1:6-1:17 type "ButtonProps" prov={"backend":"native","confidence":"high","resolution":"exact"}
 goto components/Button.tsx:6:11 "button" -> not_found "No matching local or imported definition"
 goto components/Button.tsx:6:19 "props" -> ok components/Button.tsx:5:24-5:29 variable "props" prov={"backend":"native","confidence":"high","resolution":"exact"}
-goto components/Button.tsx:6:25 "label" -> not_found "No matching receiver member definition"
+goto components/Button.tsx:6:25 "label" -> ok components/Button.tsx:2:3-2:8 variable "label" via={"exportedName":"label"} prov={"backend":"native","confidence":"medium","resolution":"member-access"}
 goto components/Button.tsx:6:33 "button" -> not_found "No matching local or imported definition"
 goto reexport-barrel.tsx:1:10 "aliasedValue" -> ok reexport-source.tsx:1:14-1:26 variable "aliasedValue" via={"exportedName":"aliasedValue","importedFrom":"reexport-source.tsx"} prov={"backend":"native","confidence":"high","resolution":"import"}
 goto reexport-barrel.tsx:1:26 "aliasValue" -> ok reexport-source.tsx:1:14-1:26 variable "aliasedValue" via={"exportedName":"aliasValue"} prov={"backend":"native","confidence":"high","resolution":"exact"}
@@ -57,7 +57,7 @@ goto utils.ts:3:17 "formatLabel" -> ok utils.ts:3:17-3:28 function "formatLabel"
 goto utils.ts:3:29 "label" -> ok utils.ts:3:29-3:34 variable "label" prov={"backend":"native","confidence":"high","resolution":"exact"}
 goto utils.ts:4:10 "camelCase" -> not_found "No matching local or imported definition"
 goto utils.ts:4:20 "label" -> ok utils.ts:3:29-3:34 variable "label" prov={"backend":"native","confidence":"high","resolution":"exact"}
-project tests/samples/tsx files=8 goto=48 declarations=17 referenceTargets=17
+project tests/samples/tsx files=8 goto=48 declarations=18 referenceTargets=18
 ref App.tsx:4:17-4:20 function "App" -> App.tsx:4:17-4:20 order=0
 ref App.tsx:5:9-5:14 variable "label" -> App.tsx:5:9-5:14 order=0
 ref App.tsx:5:9-5:14 variable "label" -> App.tsx:6:29-6:34 order=1
@@ -69,6 +69,8 @@ ref caf\u{e9}-\u{65e5}\u{672c}.ts:1:14-1:16 variable "\u{65e5}\u{672c}" -> caf\u
 ref caf\u{e9}-\u{65e5}\u{672c}.ts:2:17-2:22 function "cr\u{e9}er" -> caf\u{e9}-\u{65e5}\u{672c}.ts:2:17-2:22 order=0
 ref components/Button.tsx:1:6-1:17 type "ButtonProps" -> components/Button.tsx:1:6-1:17 order=0
 ref components/Button.tsx:1:6-1:17 type "ButtonProps" -> components/Button.tsx:5:31-5:42 order=1
+ref components/Button.tsx:2:3-2:8 variable "label" -> components/Button.tsx:2:3-2:8 order=0
+ref components/Button.tsx:2:3-2:8 variable "label" -> components/Button.tsx:6:25-6:30 order=1 prov={"backend":"native","confidence":"medium","resolution":"member-access"}
 ref components/Button.tsx:5:17-5:23 function "Button" -> App.tsx:1:10-1:16 order=0 via={"import":{"from":"./components/Button","imported":"Button","importedRange":"1:10-1:16@9:15","kind":"named","local":"Button","localRange":"1:10-1:16@9:15","resolved":"components/Button.tsx","typeOnly":false},"importBinding":"imported"}
 ref components/Button.tsx:5:17-5:23 function "Button" -> App.tsx:6:20-6:26 order=1 via={"import":{"from":"./components/Button","imported":"Button","importedRange":"1:10-1:16@9:15","kind":"named","local":"Button","localRange":"1:10-1:16@9:15","resolved":"components/Button.tsx","typeOnly":false}} prov={"backend":"native","confidence":"high","resolution":"import"}
 ref components/Button.tsx:5:17-5:23 function "Button" -> JsxImportApp.tsx:1:10-1:16 order=3 via={"import":{"from":"./components/Button.jsx","imported":"Button","importedRange":"1:10-1:16@9:15","kind":"named","local":"Button","localRange":"1:10-1:16@9:15","resolved":"components/Button.tsx","typeOnly":false},"importBinding":"imported"}
@@ -101,6 +103,7 @@ refs JsxImportApp.tsx:3:17-3:29 function "JsxImportApp" -> ok JsxImportApp.tsx:3
 refs caf\u{e9}-\u{65e5}\u{672c}.ts:1:14-1:16 variable "\u{65e5}\u{672c}" -> ok caf\u{e9}-\u{65e5}\u{672c}.ts:1:14-1:16 variable "\u{65e5}\u{672c}" coverage=complete scope=indexed_candidates reasons=[] affected=[] count=2 prov={"backend":"native","confidence":"high","resolution":"exact"}
 refs caf\u{e9}-\u{65e5}\u{672c}.ts:2:17-2:22 function "cr\u{e9}er" -> ok caf\u{e9}-\u{65e5}\u{672c}.ts:2:17-2:22 function "cr\u{e9}er" coverage=complete scope=indexed_candidates reasons=[] affected=[] count=1 prov={"backend":"native","confidence":"high","resolution":"exact"}
 refs components/Button.tsx:1:6-1:17 type "ButtonProps" -> ok components/Button.tsx:1:6-1:17 type "ButtonProps" coverage=complete scope=indexed_candidates reasons=[] affected=[] count=2 prov={"backend":"native","confidence":"high","resolution":"exact"}
+refs components/Button.tsx:2:3-2:8 variable "label" -> ok components/Button.tsx:2:3-2:8 variable "label" coverage=partial scope=indexed_candidates reasons=["strategy_unavailable"] affected=["App.tsx","JsxImportApp.tsx"] count=2 prov={"backend":"native","confidence":"high","resolution":"exact"}
 refs components/Button.tsx:5:17-5:23 function "Button" -> ok components/Button.tsx:5:17-5:23 function "Button" coverage=complete scope=indexed_candidates reasons=[] affected=[] count=5 prov={"backend":"native","confidence":"high","resolution":"exact"}
 refs components/Button.tsx:5:24-5:29 variable "props" -> ok components/Button.tsx:5:24-5:29 variable "props" coverage=complete scope=indexed_candidates reasons=[] affected=[] count=2 prov={"backend":"native","confidence":"high","resolution":"exact"}
 refs reexport-consumer.tsx:3:14-3:22 variable "useAlias" -> ok reexport-consumer.tsx:3:14-3:22 variable "useAlias" coverage=complete scope=indexed_candidates reasons=[] affected=[] count=1 prov={"backend":"native","confidence":"high","resolution":"exact"}

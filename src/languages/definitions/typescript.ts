@@ -2,6 +2,7 @@ import type { LanguageDefinition, SyntaxNodeLike } from "../types.js";
 import { registerLanguage } from "../registry.js";
 import { ECMASCRIPT_IDENTIFIER_VALIDATION } from "./ecmascript-imports.js";
 import { classifyByParentType, nodeTypeIn } from "./shared.js";
+import { typescriptPropertySignatureOwner } from "./typescript-properties.js";
 import {
   ECMASCRIPT_BINDING_STATEMENTS,
   ECMASCRIPT_BLOCK_SCOPE_TYPES,
@@ -141,6 +142,7 @@ const BASE_GRAPH = {
     (generator_function_declaration name: (identifier) @name)
     (method_definition name: (property_identifier) @name)
     (public_field_definition name: (property_identifier) @name)
+    (property_signature name: (property_identifier) @member_name)
     (method_signature name: (property_identifier) @name)
     (abstract_method_signature name: (property_identifier) @name)
     (function_signature name: (identifier) @name)
@@ -207,6 +209,7 @@ const BASE_HELPERS = {
     method_definition: "function",
     method_signature: "function",
     abstract_method_signature: "function",
+    property_signature: "variable",
     function_signature: "function",
     class_declaration: "class",
     abstract_class_declaration: "class",
@@ -222,6 +225,7 @@ const BASE_HELPERS = {
     if (!parent || !parentType) return false;
     if (parentType === "variable_declarator") return parent.childForFieldName("name")?.id === node.id;
     if (parentType === "arrow_function") return isEcmaScriptSingleArrowParameter(node);
+    if (parentType === "property_signature") return !!typescriptPropertySignatureOwner(node);
     if (parentType === "public_field_definition" || parentType === "enum_assignment") {
       const name = parent.childForFieldName("name") ?? parent.childForFieldName("property");
       return name?.id === node.id;

@@ -29,6 +29,16 @@ import {
   PARAMETER_PROPERTY_USES,
 } from "./helpers/typescript-parameter-properties-fixture.js";
 import {
+  exportAssignmentReceiverFixture,
+  COUNT,
+  COUNT_USE,
+  INTERFACE_PROPERTY_SOURCES,
+  OTHER_SKU,
+  OTHER_SKU_USE,
+  SKU,
+  SKU_USES,
+} from "./helpers/typescript-interface-properties-fixture.js";
+import {
   expectCsharpGlobalUsingNavigation,
   withCsharpGlobalUsingFixture,
 } from "./helpers/csharp-global-using-fixture.js";
@@ -401,6 +411,102 @@ describe("Go to Definition", () => {
           token: "repo",
         },
       );
+    });
+  });
+
+  it.each(["class", "interface"] as const)("opens an import-equals receiver from a TypeScript %s", async (owner) => {
+    for (const language of ["ts", "tsx"] as const) {
+      const { sources, property, method, uses, methodUses } = exportAssignmentReceiverFixture(language, owner);
+      await withBatch3Fixture("cg-ts-export-assignment-goto-", sources, async (fixture) => {
+        const index = await createTestIndexFromFiles(fixture.root, Object.values(fixture.files));
+        for (const use of uses) await expectGoto(fixture, index, use, property);
+        for (const use of methodUses) await expectGoto(fixture, index, use, method);
+      });
+    }
+  });
+
+  it("opens only the declared property of the proven TypeScript or TSX receiver", async () => {
+    await withBatch3Fixture("cg-ts-interface-goto-", INTERFACE_PROPERTY_SOURCES, async (fixture) => {
+      const index = await createTestIndexFromFiles(fixture.root, Object.values(fixture.files));
+      for (const use of SKU_USES) await expectGoto(fixture, index, use, SKU);
+      await expectGoto(fixture, index, OTHER_SKU_USE, OTHER_SKU);
+      await expectGoto(fixture, index, COUNT_USE, COUNT);
+      for (const [name, declaration] of [
+        ["merged", 8],
+        ["display", 3],
+        ["written", 11],
+      ] as const) {
+        await expectGoto(
+          fixture,
+          index,
+          { file: "uses.tsx", line: 3, token: name },
+          {
+            file: "types.ts",
+            line: declaration,
+            token: name,
+          },
+        );
+      }
+      await expectGoto(fixture, index, { file: "uses.tsx", line: 8, token: "sku" }, { ...SKU, line: 16 });
+      await expectGoto(
+        fixture,
+        index,
+        { file: "uses.tsx", line: 10, token: "sku", nth: 2 },
+        {
+          file: "uses.tsx",
+          line: 10,
+          token: "sku",
+        },
+      );
+      await expectGoto(
+        fixture,
+        index,
+        { file: "uses.tsx", line: 23, token: "sku" },
+        {
+          file: "uses.tsx",
+          line: 17,
+          token: "sku",
+        },
+      );
+      for (const line of [11, 12, 13, 14, 30, 31, 40]) {
+        await expectGoto(fixture, index, { file: "uses.tsx", line, token: "sku" }, "not_found");
+      }
+      await expectGoto(fixture, index, { file: "uses.tsx", line: 41, token: "sku", nth: 2 }, "not_found");
+      await expectGoto(fixture, index, { file: "uses.tsx", line: 15, token: "hidden" }, "not_found");
+      await expectGoto(fixture, index, { file: "uses.tsx", line: 26, token: "merged" }, "not_found");
+      await expectGoto(fixture, index, { file: "uses.tsx", line: 33, token: "ghost" }, "not_found");
+
+      const graph = await buildSymbolGraphDetailed(index);
+      const types = fixture.files["types.ts"]!;
+      const definitions = new Map(
+        [...index.byFile.values()].flatMap((module) => module.locals.map((def) => [defNodeId(def), def] as const)),
+      );
+      const ownership = graph.edges
+        .filter((edge) => edge.label === "member_of" && graph.nodes.get(edge.from)?.file === types)
+        .map((edge) => {
+          const member = definitions.get(edge.from)!;
+          const owner = definitions.get(edge.to)!;
+          return `${member.localName}:${member.range.start.line}->${owner.localName}:${owner.range.start.line}`;
+        })
+        .sort();
+      expect(ownership).toEqual([
+        "display:3->OrderLine:1",
+        "itemCount:4->OrderLine:1",
+        "merged:8->OrderLine:8",
+        "method:5->OrderLine:1",
+        "nested:6->OrderLine:1",
+        "sku:10->Other:10",
+        "sku:2->OrderLine:1",
+        "written:11->LineAlias:11",
+      ]);
+      const exports = index.byFile.get(fileIdentityKey(types))?.exports;
+      expect(exports?.filter((entry) => entry.type === "local" && entry.target.isMember)).toEqual([]);
+      const calls = graph.edges.filter(
+        (edge) => edge.label === "calls" && edge.site?.file === fixture.files["uses.tsx"],
+      );
+      expect(
+        calls.map((edge) => [graph.nodes.get(edge.from)?.name, definitions.get(edge.to)?.range.start.line]),
+      ).toEqual([["call", 20]]);
     });
   });
 

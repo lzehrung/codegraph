@@ -283,6 +283,8 @@ symbol ts-ambiguous/calls.ts::throughSuper@5:3 -[member_of]-> ts-ambiguous/calls
 symbol ts-ambiguous/calls.ts::throughThis@4:3 -[member_of]-> ts-ambiguous/calls.ts::Ambiguous@3:7
 symbol ts-annotated-loop-variable/types.ts::child@4:3 -[member_of]-> ts-annotated-loop-variable/types.ts::Node@1:18
 symbol ts-annotated-loop-variable/types.ts::childForFieldName@5:3 -[member_of]-> ts-annotated-loop-variable/types.ts::Node@1:18
+symbol ts-annotated-loop-variable/types.ts::parent@3:3 -[member_of]-> ts-annotated-loop-variable/types.ts::Node@1:18
+symbol ts-annotated-loop-variable/types.ts::type@2:3 -[member_of]-> ts-annotated-loop-variable/types.ts::Node@1:18
 symbol ts-annotated-loop-variable/use.ts::Node@import -[Node]-> ts-annotated-loop-variable/types.ts::Node@1:18
 symbol ts-annotated-loop-variable/use.ts::unwrap@2:17 -[calls]-> ts-annotated-loop-variable/types.ts::child@4:3 site=11:23
 symbol ts-annotated-loop-variable/use.ts::unwrap@2:17 -[calls]-> ts-annotated-loop-variable/types.ts::childForFieldName@5:3 site=6:31

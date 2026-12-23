@@ -3,18 +3,18 @@
 # Unique identifier and PHP new positions; references for declarations and deduplicated goto targets. 1-based, end-exclusive.
 file installer-preservation/src/benchmarks/realpathExisting.ts language=ts identifiers=15 declarations=6 syntax=available
 file installer-preservation/src/cli/help.ts language=ts identifiers=4 declarations=2 syntax=available
-file installer-preservation/src/installer/registry.ts language=ts identifiers=46 declarations=10 syntax=available
-file installer-preservation/src/mcp/server.ts language=ts identifiers=15 declarations=5 syntax=available
+file installer-preservation/src/installer/registry.ts language=ts identifiers=46 declarations=14 syntax=available
+file installer-preservation/src/mcp/server.ts language=ts identifiers=15 declarations=7 syntax=available
 file installer-preservation/tests/installer.test.ts language=ts identifiers=47 declarations=6 syntax=available
 file mixed-docs-source/docs/request-flow.md language=markdown identifiers=0 declarations=0 syntax=available
 file mixed-docs-source/src/client.ts language=ts identifiers=5 declarations=2 syntax=available
 file mixed-docs-source/src/transport.ts language=ts identifiers=3 declarations=2 syntax=available
 file sql-application-review/migrations/001_add_account_status.sql language=sql identifiers=2 declarations=0 syntax=available
 file sql-application-review/schema.sql language=sql identifiers=3 declarations=1 syntax=available
-file sql-application-review/src/list-active-accounts.ts language=ts identifiers=5 declarations=2 syntax=available
+file sql-application-review/src/list-active-accounts.ts language=ts identifiers=5 declarations=5 syntax=available
 file typescript-service/src/handlers/health.ts language=ts identifiers=1 declarations=1 syntax=available
-file typescript-service/src/routes.ts language=ts identifiers=9 declarations=3 syntax=available
-file typescript-service/src/server.ts language=ts identifiers=8 declarations=3 syntax=available
+file typescript-service/src/routes.ts language=ts identifiers=9 declarations=4 syntax=available
+file typescript-service/src/server.ts language=ts identifiers=8 declarations=4 syntax=available
 goto installer-preservation/src/benchmarks/realpathExisting.ts:11:17 "realpathExistingMcpBenchmark" -> ok installer-preservation/src/benchmarks/realpathExisting.ts:11:17-11:45 function "realpathExistingMcpBenchmark" prov={"backend":"native","confidence":"high","resolution":"exact"}
 goto installer-preservation/src/benchmarks/realpathExisting.ts:11:46 "entry" -> ok installer-preservation/src/benchmarks/realpathExisting.ts:11:46-11:51 variable "entry" prov={"backend":"native","confidence":"high","resolution":"exact"}
 goto installer-preservation/src/benchmarks/realpathExisting.ts:12:10 "path" -> not_found "No matching local or imported definition"
@@ -39,24 +39,24 @@ goto installer-preservation/src/installer/registry.ts:12:13 "ExistingMcpConfig" 
 goto installer-preservation/src/installer/registry.ts:12:3 "existing" -> ok installer-preservation/src/installer/registry.ts:12:3-12:11 variable "existing" prov={"backend":"native","confidence":"high","resolution":"exact"}
 goto installer-preservation/src/installer/registry.ts:13:14 "ExistingMcpConfig" -> ok installer-preservation/src/installer/registry.ts:1:18-1:35 type "ExistingMcpConfig" prov={"backend":"native","confidence":"high","resolution":"exact"}
 goto installer-preservation/src/installer/registry.ts:13:3 "requested" -> ok installer-preservation/src/installer/registry.ts:13:3-13:12 variable "requested" prov={"backend":"native","confidence":"high","resolution":"exact"}
-goto installer-preservation/src/installer/registry.ts:16:14 "command" -> not_found "No matching receiver member definition"
+goto installer-preservation/src/installer/registry.ts:16:14 "command" -> ok installer-preservation/src/installer/registry.ts:2:3-2:10 variable "command" via={"exportedName":"command"} prov={"backend":"native","confidence":"medium","resolution":"member-access"}
 goto installer-preservation/src/installer/registry.ts:16:26 "requested" -> ok installer-preservation/src/installer/registry.ts:13:3-13:12 variable "requested" prov={"backend":"native","confidence":"high","resolution":"exact"}
-goto installer-preservation/src/installer/registry.ts:16:36 "command" -> not_found "No matching receiver member definition"
+goto installer-preservation/src/installer/registry.ts:16:36 "command" -> ok installer-preservation/src/installer/registry.ts:2:3-2:10 variable "command" via={"exportedName":"command"} prov={"backend":"native","confidence":"medium","resolution":"member-access"}
 goto installer-preservation/src/installer/registry.ts:16:5 "existing" -> ok installer-preservation/src/installer/registry.ts:12:3-12:11 variable "existing" prov={"backend":"native","confidence":"high","resolution":"exact"}
-goto installer-preservation/src/installer/registry.ts:17:14 "args" -> not_found "No matching receiver member definition"
+goto installer-preservation/src/installer/registry.ts:17:14 "args" -> ok installer-preservation/src/installer/registry.ts:3:3-3:7 variable "args" via={"exportedName":"args"} prov={"backend":"native","confidence":"medium","resolution":"member-access"}
 goto installer-preservation/src/installer/registry.ts:17:19 "length" -> not_found "No matching receiver member definition"
 goto installer-preservation/src/installer/registry.ts:17:30 "requested" -> ok installer-preservation/src/installer/registry.ts:13:3-13:12 variable "requested" prov={"backend":"native","confidence":"high","resolution":"exact"}
-goto installer-preservation/src/installer/registry.ts:17:40 "args" -> not_found "No matching receiver member definition"
+goto installer-preservation/src/installer/registry.ts:17:40 "args" -> ok installer-preservation/src/installer/registry.ts:3:3-3:7 variable "args" via={"exportedName":"args"} prov={"backend":"native","confidence":"medium","resolution":"member-access"}
 goto installer-preservation/src/installer/registry.ts:17:45 "length" -> not_found "No matching receiver member definition"
 goto installer-preservation/src/installer/registry.ts:17:5 "existing" -> ok installer-preservation/src/installer/registry.ts:12:3-12:11 variable "existing" prov={"backend":"native","confidence":"high","resolution":"exact"}
-goto installer-preservation/src/installer/registry.ts:18:14 "args" -> not_found "No matching receiver member definition"
+goto installer-preservation/src/installer/registry.ts:18:14 "args" -> ok installer-preservation/src/installer/registry.ts:3:3-3:7 variable "args" via={"exportedName":"args"} prov={"backend":"native","confidence":"medium","resolution":"member-access"}
 goto installer-preservation/src/installer/registry.ts:18:19 "every" -> not_found "No matching receiver member definition"
 goto installer-preservation/src/installer/registry.ts:18:26 "arg" -> ok installer-preservation/src/installer/registry.ts:18:26-18:29 variable "arg" prov={"backend":"native","confidence":"high","resolution":"exact"}
 goto installer-preservation/src/installer/registry.ts:18:31 "index" -> ok installer-preservation/src/installer/registry.ts:18:31-18:36 variable "index" prov={"backend":"native","confidence":"high","resolution":"exact"}
 goto installer-preservation/src/installer/registry.ts:18:41 "arg" -> ok installer-preservation/src/installer/registry.ts:18:26-18:29 variable "arg" prov={"backend":"native","confidence":"high","resolution":"exact"}
 goto installer-preservation/src/installer/registry.ts:18:49 "requested" -> ok installer-preservation/src/installer/registry.ts:13:3-13:12 variable "requested" prov={"backend":"native","confidence":"high","resolution":"exact"}
 goto installer-preservation/src/installer/registry.ts:18:5 "existing" -> ok installer-preservation/src/installer/registry.ts:12:3-12:11 variable "existing" prov={"backend":"native","confidence":"high","resolution":"exact"}
-goto installer-preservation/src/installer/registry.ts:18:59 "args" -> not_found "No matching receiver member definition"
+goto installer-preservation/src/installer/registry.ts:18:59 "args" -> ok installer-preservation/src/installer/registry.ts:3:3-3:7 variable "args" via={"exportedName":"args"} prov={"backend":"native","confidence":"medium","resolution":"member-access"}
 goto installer-preservation/src/installer/registry.ts:18:64 "index" -> ok installer-preservation/src/installer/registry.ts:18:31-18:36 variable "index" prov={"backend":"native","confidence":"high","resolution":"exact"}
 goto installer-preservation/src/installer/registry.ts:1:18 "ExistingMcpConfig" -> ok installer-preservation/src/installer/registry.ts:1:18-1:35 type "ExistingMcpConfig" prov={"backend":"native","confidence":"high","resolution":"exact"}
 goto installer-preservation/src/installer/registry.ts:22:17 "preserveExistingMcpConfig" -> ok installer-preservation/src/installer/registry.ts:22:17-22:42 function "preserveExistingMcpConfig" prov={"backend":"native","confidence":"high","resolution":"exact"}
@@ -74,33 +74,33 @@ goto installer-preservation/src/installer/registry.ts:27:53 "existing" -> ok ins
 goto installer-preservation/src/installer/registry.ts:29:12 "preserveExisting" -> not_found "No matching local or imported definition"
 goto installer-preservation/src/installer/registry.ts:29:37 "configuration" -> not_found "No matching local or imported definition"
 goto installer-preservation/src/installer/registry.ts:29:52 "requested" -> ok installer-preservation/src/installer/registry.ts:24:3-24:12 variable "requested" prov={"backend":"native","confidence":"high","resolution":"exact"}
-goto installer-preservation/src/installer/registry.ts:2:3 "command" -> not_found "No matching local or imported definition"
-goto installer-preservation/src/installer/registry.ts:3:3 "args" -> not_found "No matching local or imported definition"
+goto installer-preservation/src/installer/registry.ts:2:3 "command" -> ok installer-preservation/src/installer/registry.ts:2:3-2:10 variable "command" prov={"backend":"native","confidence":"high","resolution":"exact"}
+goto installer-preservation/src/installer/registry.ts:3:3 "args" -> ok installer-preservation/src/installer/registry.ts:3:3-3:7 variable "args" prov={"backend":"native","confidence":"high","resolution":"exact"}
 goto installer-preservation/src/installer/registry.ts:6:18 "InstallerChoice" -> ok installer-preservation/src/installer/registry.ts:6:18-6:33 type "InstallerChoice" prov={"backend":"native","confidence":"high","resolution":"exact"}
-goto installer-preservation/src/installer/registry.ts:7:3 "preserveExisting" -> not_found "No matching local or imported definition"
+goto installer-preservation/src/installer/registry.ts:7:3 "preserveExisting" -> ok installer-preservation/src/installer/registry.ts:7:3-7:19 variable "preserveExisting" prov={"backend":"native","confidence":"high","resolution":"exact"}
 goto installer-preservation/src/installer/registry.ts:8:18 "ExistingMcpConfig" -> ok installer-preservation/src/installer/registry.ts:1:18-1:35 type "ExistingMcpConfig" prov={"backend":"native","confidence":"high","resolution":"exact"}
-goto installer-preservation/src/installer/registry.ts:8:3 "configuration" -> not_found "No matching local or imported definition"
+goto installer-preservation/src/installer/registry.ts:8:3 "configuration" -> ok installer-preservation/src/installer/registry.ts:8:3-8:16 variable "configuration" prov={"backend":"native","confidence":"high","resolution":"exact"}
 goto installer-preservation/src/mcp/server.ts:10:17 "restoreExistingMcpSession" -> ok installer-preservation/src/mcp/server.ts:10:17-10:42 function "restoreExistingMcpSession" prov={"backend":"native","confidence":"high","resolution":"exact"}
 goto installer-preservation/src/mcp/server.ts:10:43 "request" -> ok installer-preservation/src/mcp/server.ts:10:43-10:50 variable "request" prov={"backend":"native","confidence":"high","resolution":"exact"}
 goto installer-preservation/src/mcp/server.ts:10:52 "ExistingSessionRequest" -> ok installer-preservation/src/mcp/server.ts:1:18-1:40 type "ExistingSessionRequest" prov={"backend":"native","confidence":"high","resolution":"exact"}
 goto installer-preservation/src/mcp/server.ts:10:77 "ExistingSessionRequest" -> ok installer-preservation/src/mcp/server.ts:1:18-1:40 type "ExistingSessionRequest" prov={"backend":"native","confidence":"high","resolution":"exact"}
 goto installer-preservation/src/mcp/server.ts:11:15 "request" -> ok installer-preservation/src/mcp/server.ts:10:43-10:50 variable "request" prov={"backend":"native","confidence":"high","resolution":"exact"}
 goto installer-preservation/src/mcp/server.ts:1:18 "ExistingSessionRequest" -> ok installer-preservation/src/mcp/server.ts:1:18-1:40 type "ExistingSessionRequest" prov={"backend":"native","confidence":"high","resolution":"exact"}
-goto installer-preservation/src/mcp/server.ts:2:3 "method" -> not_found "No matching local or imported definition"
-goto installer-preservation/src/mcp/server.ts:3:3 "requestId" -> not_found "No matching local or imported definition"
+goto installer-preservation/src/mcp/server.ts:2:3 "method" -> ok installer-preservation/src/mcp/server.ts:2:3-2:9 variable "method" prov={"backend":"native","confidence":"high","resolution":"exact"}
+goto installer-preservation/src/mcp/server.ts:3:3 "requestId" -> ok installer-preservation/src/mcp/server.ts:3:3-3:12 variable "requestId" prov={"backend":"native","confidence":"high","resolution":"exact"}
 goto installer-preservation/src/mcp/server.ts:6:17 "handleExistingMcpSessionRequest" -> ok installer-preservation/src/mcp/server.ts:6:17-6:48 function "handleExistingMcpSessionRequest" prov={"backend":"native","confidence":"high","resolution":"exact"}
 goto installer-preservation/src/mcp/server.ts:6:49 "request" -> ok installer-preservation/src/mcp/server.ts:6:49-6:56 variable "request" prov={"backend":"native","confidence":"high","resolution":"exact"}
 goto installer-preservation/src/mcp/server.ts:6:58 "ExistingSessionRequest" -> ok installer-preservation/src/mcp/server.ts:1:18-1:40 type "ExistingSessionRequest" prov={"backend":"native","confidence":"high","resolution":"exact"}
 goto installer-preservation/src/mcp/server.ts:7:50 "request" -> ok installer-preservation/src/mcp/server.ts:6:49-6:56 variable "request" prov={"backend":"native","confidence":"high","resolution":"exact"}
-goto installer-preservation/src/mcp/server.ts:7:58 "requestId" -> not_found "No matching receiver member definition"
+goto installer-preservation/src/mcp/server.ts:7:58 "requestId" -> ok installer-preservation/src/mcp/server.ts:3:3-3:12 variable "requestId" via={"exportedName":"requestId"} prov={"backend":"native","confidence":"medium","resolution":"member-access"}
 goto installer-preservation/src/mcp/server.ts:7:75 "request" -> ok installer-preservation/src/mcp/server.ts:6:49-6:56 variable "request" prov={"backend":"native","confidence":"high","resolution":"exact"}
-goto installer-preservation/src/mcp/server.ts:7:83 "method" -> not_found "No matching receiver member definition"
+goto installer-preservation/src/mcp/server.ts:7:83 "method" -> ok installer-preservation/src/mcp/server.ts:2:3-2:9 variable "method" via={"exportedName":"method"} prov={"backend":"native","confidence":"medium","resolution":"member-access"}
 goto installer-preservation/tests/installer.test.ts:11:12 "choice" -> ok installer-preservation/tests/installer.test.ts:9:11-9:17 variable "choice" prov={"backend":"native","confidence":"high","resolution":"exact"}
-goto installer-preservation/tests/installer.test.ts:11:19 "preserveExisting" -> not_found "No matching receiver member definition"
+goto installer-preservation/tests/installer.test.ts:11:19 "preserveExisting" -> ok installer-preservation/src/installer/registry.ts:7:3-7:19 variable "preserveExisting" via={"exportedName":"preserveExisting"} prov={"backend":"native","confidence":"medium","resolution":"member-access"}
 goto installer-preservation/tests/installer.test.ts:11:37 "toBeTruthy" -> not_found "No matching receiver member definition"
 goto installer-preservation/tests/installer.test.ts:11:5 "expect" -> not_found "No matching local or imported definition"
 goto installer-preservation/tests/installer.test.ts:12:12 "choice" -> ok installer-preservation/tests/installer.test.ts:9:11-9:17 variable "choice" prov={"backend":"native","confidence":"high","resolution":"exact"}
-goto installer-preservation/tests/installer.test.ts:12:19 "configuration" -> not_found "No matching receiver member definition"
+goto installer-preservation/tests/installer.test.ts:12:19 "configuration" -> ok installer-preservation/src/installer/registry.ts:8:3-8:16 variable "configuration" via={"exportedName":"configuration"} prov={"backend":"native","confidence":"medium","resolution":"member-access"}
 goto installer-preservation/tests/installer.test.ts:12:34 "toBe" -> not_found "No matching receiver member definition"
 goto installer-preservation/tests/installer.test.ts:12:39 "existing" -> ok installer-preservation/tests/installer.test.ts:6:11-6:19 variable "existing" prov={"backend":"native","confidence":"high","resolution":"exact"}
 goto installer-preservation/tests/installer.test.ts:12:5 "expect" -> not_found "No matching local or imported definition"
@@ -119,11 +119,11 @@ goto installer-preservation/tests/installer.test.ts:1:10 "describe" -> not_found
 goto installer-preservation/tests/installer.test.ts:1:20 "expect" -> not_found "No matching local or imported definition"
 goto installer-preservation/tests/installer.test.ts:1:28 "it" -> not_found "No matching local or imported definition"
 goto installer-preservation/tests/installer.test.ts:21:12 "choice" -> ok installer-preservation/tests/installer.test.ts:19:11-19:17 variable "choice" prov={"backend":"native","confidence":"high","resolution":"exact"}
-goto installer-preservation/tests/installer.test.ts:21:19 "preserveExisting" -> not_found "No matching receiver member definition"
+goto installer-preservation/tests/installer.test.ts:21:19 "preserveExisting" -> ok installer-preservation/src/installer/registry.ts:7:3-7:19 variable "preserveExisting" via={"exportedName":"preserveExisting"} prov={"backend":"native","confidence":"medium","resolution":"member-access"}
 goto installer-preservation/tests/installer.test.ts:21:37 "toBeFalsy" -> not_found "No matching receiver member definition"
 goto installer-preservation/tests/installer.test.ts:21:5 "expect" -> not_found "No matching local or imported definition"
 goto installer-preservation/tests/installer.test.ts:22:12 "choice" -> ok installer-preservation/tests/installer.test.ts:19:11-19:17 variable "choice" prov={"backend":"native","confidence":"high","resolution":"exact"}
-goto installer-preservation/tests/installer.test.ts:22:19 "configuration" -> not_found "No matching receiver member definition"
+goto installer-preservation/tests/installer.test.ts:22:19 "configuration" -> ok installer-preservation/src/installer/registry.ts:8:3-8:16 variable "configuration" via={"exportedName":"configuration"} prov={"backend":"native","confidence":"medium","resolution":"member-access"}
 goto installer-preservation/tests/installer.test.ts:22:34 "toBe" -> not_found "No matching receiver member definition"
 goto installer-preservation/tests/installer.test.ts:22:39 "requested" -> ok installer-preservation/tests/installer.test.ts:17:11-17:20 variable "requested" prov={"backend":"native","confidence":"high","resolution":"exact"}
 goto installer-preservation/tests/installer.test.ts:22:5 "expect" -> not_found "No matching local or imported definition"
@@ -156,29 +156,29 @@ goto sql-application-review/schema.sql:1:14 "accounts" -> ok sql-application-rev
 goto sql-application-review/schema.sql:2:3 "id" -> not_found "No matching SQL object definition"
 goto sql-application-review/schema.sql:3:3 "email" -> not_found "No matching SQL object definition"
 goto sql-application-review/src/list-active-accounts.ts:1:18 "AccountRow" -> ok sql-application-review/src/list-active-accounts.ts:1:18-1:28 type "AccountRow" prov={"backend":"native","confidence":"high","resolution":"exact"}
-goto sql-application-review/src/list-active-accounts.ts:2:3 "id" -> not_found "No matching local or imported definition"
-goto sql-application-review/src/list-active-accounts.ts:3:3 "email" -> not_found "No matching local or imported definition"
-goto sql-application-review/src/list-active-accounts.ts:4:3 "status" -> not_found "No matching local or imported definition"
+goto sql-application-review/src/list-active-accounts.ts:2:3 "id" -> ok sql-application-review/src/list-active-accounts.ts:2:3-2:5 variable "id" prov={"backend":"native","confidence":"high","resolution":"exact"}
+goto sql-application-review/src/list-active-accounts.ts:3:3 "email" -> ok sql-application-review/src/list-active-accounts.ts:3:3-3:8 variable "email" prov={"backend":"native","confidence":"high","resolution":"exact"}
+goto sql-application-review/src/list-active-accounts.ts:4:3 "status" -> ok sql-application-review/src/list-active-accounts.ts:4:3-4:9 variable "status" prov={"backend":"native","confidence":"high","resolution":"exact"}
 goto sql-application-review/src/list-active-accounts.ts:7:14 "listActiveAccountsQuery" -> ok sql-application-review/src/list-active-accounts.ts:7:14-7:37 variable "listActiveAccountsQuery" prov={"backend":"native","confidence":"high","resolution":"exact"}
 goto typescript-service/src/handlers/health.ts:1:17 "getHealth" -> ok typescript-service/src/handlers/health.ts:1:17-1:26 function "getHealth" prov={"backend":"native","confidence":"high","resolution":"exact"}
 goto typescript-service/src/routes.ts:1:10 "getHealth" -> ok typescript-service/src/handlers/health.ts:1:17-1:26 function "getHealth" via={"exportedName":"getHealth","importedFrom":"typescript-service/src/handlers/health.ts"} prov={"backend":"native","confidence":"high","resolution":"import"}
 goto typescript-service/src/routes.ts:3:18 "RoutedRequest" -> ok typescript-service/src/routes.ts:3:18-3:31 type "RoutedRequest" prov={"backend":"native","confidence":"high","resolution":"exact"}
-goto typescript-service/src/routes.ts:4:3 "path" -> not_found "No matching local or imported definition"
+goto typescript-service/src/routes.ts:4:3 "path" -> ok typescript-service/src/routes.ts:4:3-4:7 variable "path" prov={"backend":"native","confidence":"high","resolution":"exact"}
 goto typescript-service/src/routes.ts:7:17 "dispatchRequest" -> ok typescript-service/src/routes.ts:7:17-7:32 function "dispatchRequest" prov={"backend":"native","confidence":"high","resolution":"exact"}
 goto typescript-service/src/routes.ts:7:33 "request" -> ok typescript-service/src/routes.ts:7:33-7:40 variable "request" prov={"backend":"native","confidence":"high","resolution":"exact"}
 goto typescript-service/src/routes.ts:7:42 "RoutedRequest" -> ok typescript-service/src/routes.ts:3:18-3:31 type "RoutedRequest" prov={"backend":"native","confidence":"high","resolution":"exact"}
-goto typescript-service/src/routes.ts:8:15 "path" -> not_found "No matching receiver member definition"
+goto typescript-service/src/routes.ts:8:15 "path" -> ok typescript-service/src/routes.ts:4:3-4:7 variable "path" via={"exportedName":"path"} prov={"backend":"native","confidence":"medium","resolution":"member-access"}
 goto typescript-service/src/routes.ts:8:7 "request" -> ok typescript-service/src/routes.ts:7:33-7:40 variable "request" prov={"backend":"native","confidence":"high","resolution":"exact"}
 goto typescript-service/src/routes.ts:9:12 "getHealth" -> ok typescript-service/src/handlers/health.ts:1:17-1:26 function "getHealth" via={"exportedName":"getHealth","importedFrom":"typescript-service/src/handlers/health.ts"} prov={"backend":"native","confidence":"high","resolution":"import"}
 goto typescript-service/src/server.ts:1:10 "dispatchRequest" -> ok typescript-service/src/routes.ts:7:17-7:32 function "dispatchRequest" via={"exportedName":"dispatchRequest","importedFrom":"typescript-service/src/routes.ts"} prov={"backend":"native","confidence":"high","resolution":"import"}
 goto typescript-service/src/server.ts:3:18 "Request" -> ok typescript-service/src/server.ts:3:18-3:25 type "Request" prov={"backend":"native","confidence":"high","resolution":"exact"}
-goto typescript-service/src/server.ts:4:3 "path" -> not_found "No matching local or imported definition"
+goto typescript-service/src/server.ts:4:3 "path" -> ok typescript-service/src/server.ts:4:3-4:7 variable "path" prov={"backend":"native","confidence":"high","resolution":"exact"}
 goto typescript-service/src/server.ts:7:17 "serveRequest" -> ok typescript-service/src/server.ts:7:17-7:29 function "serveRequest" prov={"backend":"native","confidence":"high","resolution":"exact"}
 goto typescript-service/src/server.ts:7:30 "request" -> ok typescript-service/src/server.ts:7:30-7:37 variable "request" prov={"backend":"native","confidence":"high","resolution":"exact"}
 goto typescript-service/src/server.ts:7:39 "Request" -> ok typescript-service/src/server.ts:3:18-3:25 type "Request" prov={"backend":"native","confidence":"high","resolution":"exact"}
 goto typescript-service/src/server.ts:8:10 "dispatchRequest" -> ok typescript-service/src/routes.ts:7:17-7:32 function "dispatchRequest" via={"exportedName":"dispatchRequest","importedFrom":"typescript-service/src/routes.ts"} prov={"backend":"native","confidence":"high","resolution":"import"}
 goto typescript-service/src/server.ts:8:26 "request" -> ok typescript-service/src/server.ts:7:30-7:37 variable "request" prov={"backend":"native","confidence":"high","resolution":"exact"}
-project tests/samples/benchmarks files=14 goto=163 declarations=43 referenceTargets=43
+project tests/samples/benchmarks files=14 goto=163 declarations=54 referenceTargets=54
 ref installer-preservation/src/benchmarks/realpathExisting.ts:11:17-11:45 function "realpathExistingMcpBenchmark" -> installer-preservation/src/benchmarks/realpathExisting.ts:11:17-11:45 order=0
 ref installer-preservation/src/benchmarks/realpathExisting.ts:11:46-11:51 variable "entry" -> installer-preservation/src/benchmarks/realpathExisting.ts:11:46-11:51 order=0
 ref installer-preservation/src/benchmarks/realpathExisting.ts:11:46-11:51 variable "entry" -> installer-preservation/src/benchmarks/realpathExisting.ts:12:23-12:28 order=1
@@ -222,8 +222,22 @@ ref installer-preservation/src/installer/registry.ts:23:3-23:11 variable "existi
 ref installer-preservation/src/installer/registry.ts:24:3-24:12 variable "requested" -> installer-preservation/src/installer/registry.ts:24:3-24:12 order=0
 ref installer-preservation/src/installer/registry.ts:24:3-24:12 variable "requested" -> installer-preservation/src/installer/registry.ts:26:46-26:55 order=1
 ref installer-preservation/src/installer/registry.ts:24:3-24:12 variable "requested" -> installer-preservation/src/installer/registry.ts:29:52-29:61 order=2
+ref installer-preservation/src/installer/registry.ts:2:3-2:10 variable "command" -> installer-preservation/src/installer/registry.ts:16:14-16:21 order=1 prov={"backend":"native","confidence":"medium","resolution":"member-access"}
+ref installer-preservation/src/installer/registry.ts:2:3-2:10 variable "command" -> installer-preservation/src/installer/registry.ts:16:36-16:43 order=2 prov={"backend":"native","confidence":"medium","resolution":"member-access"}
+ref installer-preservation/src/installer/registry.ts:2:3-2:10 variable "command" -> installer-preservation/src/installer/registry.ts:2:3-2:10 order=0
+ref installer-preservation/src/installer/registry.ts:3:3-3:7 variable "args" -> installer-preservation/src/installer/registry.ts:17:14-17:18 order=1 prov={"backend":"native","confidence":"medium","resolution":"member-access"}
+ref installer-preservation/src/installer/registry.ts:3:3-3:7 variable "args" -> installer-preservation/src/installer/registry.ts:17:40-17:44 order=2 prov={"backend":"native","confidence":"medium","resolution":"member-access"}
+ref installer-preservation/src/installer/registry.ts:3:3-3:7 variable "args" -> installer-preservation/src/installer/registry.ts:18:14-18:18 order=3 prov={"backend":"native","confidence":"medium","resolution":"member-access"}
+ref installer-preservation/src/installer/registry.ts:3:3-3:7 variable "args" -> installer-preservation/src/installer/registry.ts:18:59-18:63 order=4 prov={"backend":"native","confidence":"medium","resolution":"member-access"}
+ref installer-preservation/src/installer/registry.ts:3:3-3:7 variable "args" -> installer-preservation/src/installer/registry.ts:3:3-3:7 order=0
 ref installer-preservation/src/installer/registry.ts:6:18-6:33 type "InstallerChoice" -> installer-preservation/src/installer/registry.ts:25:4-25:19 order=1
 ref installer-preservation/src/installer/registry.ts:6:18-6:33 type "InstallerChoice" -> installer-preservation/src/installer/registry.ts:6:18-6:33 order=0
+ref installer-preservation/src/installer/registry.ts:7:3-7:19 variable "preserveExisting" -> installer-preservation/src/installer/registry.ts:7:3-7:19 order=0
+ref installer-preservation/src/installer/registry.ts:7:3-7:19 variable "preserveExisting" -> installer-preservation/tests/installer.test.ts:11:19-11:35 order=1 prov={"backend":"native","confidence":"medium","resolution":"member-access"}
+ref installer-preservation/src/installer/registry.ts:7:3-7:19 variable "preserveExisting" -> installer-preservation/tests/installer.test.ts:21:19-21:35 order=2 prov={"backend":"native","confidence":"medium","resolution":"member-access"}
+ref installer-preservation/src/installer/registry.ts:8:3-8:16 variable "configuration" -> installer-preservation/src/installer/registry.ts:8:3-8:16 order=0
+ref installer-preservation/src/installer/registry.ts:8:3-8:16 variable "configuration" -> installer-preservation/tests/installer.test.ts:12:19-12:32 order=1 prov={"backend":"native","confidence":"medium","resolution":"member-access"}
+ref installer-preservation/src/installer/registry.ts:8:3-8:16 variable "configuration" -> installer-preservation/tests/installer.test.ts:22:19-22:32 order=2 prov={"backend":"native","confidence":"medium","resolution":"member-access"}
 ref installer-preservation/src/mcp/server.ts:10:17-10:42 function "restoreExistingMcpSession" -> installer-preservation/src/mcp/server.ts:10:17-10:42 order=0
 ref installer-preservation/src/mcp/server.ts:10:43-10:50 variable "request" -> installer-preservation/src/mcp/server.ts:10:43-10:50 order=0
 ref installer-preservation/src/mcp/server.ts:10:43-10:50 variable "request" -> installer-preservation/src/mcp/server.ts:11:15-11:22 order=1
@@ -231,6 +245,10 @@ ref installer-preservation/src/mcp/server.ts:1:18-1:40 type "ExistingSessionRequ
 ref installer-preservation/src/mcp/server.ts:1:18-1:40 type "ExistingSessionRequest" -> installer-preservation/src/mcp/server.ts:10:77-10:99 order=3
 ref installer-preservation/src/mcp/server.ts:1:18-1:40 type "ExistingSessionRequest" -> installer-preservation/src/mcp/server.ts:1:18-1:40 order=0
 ref installer-preservation/src/mcp/server.ts:1:18-1:40 type "ExistingSessionRequest" -> installer-preservation/src/mcp/server.ts:6:58-6:80 order=1
+ref installer-preservation/src/mcp/server.ts:2:3-2:9 variable "method" -> installer-preservation/src/mcp/server.ts:2:3-2:9 order=0
+ref installer-preservation/src/mcp/server.ts:2:3-2:9 variable "method" -> installer-preservation/src/mcp/server.ts:7:83-7:89 order=1 prov={"backend":"native","confidence":"medium","resolution":"member-access"}
+ref installer-preservation/src/mcp/server.ts:3:3-3:12 variable "requestId" -> installer-preservation/src/mcp/server.ts:3:3-3:12 order=0
+ref installer-preservation/src/mcp/server.ts:3:3-3:12 variable "requestId" -> installer-preservation/src/mcp/server.ts:7:58-7:67 order=1 prov={"backend":"native","confidence":"medium","resolution":"member-access"}
 ref installer-preservation/src/mcp/server.ts:6:17-6:48 function "handleExistingMcpSessionRequest" -> installer-preservation/src/mcp/server.ts:6:17-6:48 order=0
 ref installer-preservation/src/mcp/server.ts:6:49-6:56 variable "request" -> installer-preservation/src/mcp/server.ts:6:49-6:56 order=0
 ref installer-preservation/src/mcp/server.ts:6:49-6:56 variable "request" -> installer-preservation/src/mcp/server.ts:7:50-7:57 order=1
@@ -264,12 +282,17 @@ ref mixed-docs-source/src/transport.ts:1:31-1:39 variable "resource" -> mixed-do
 ref sql-application-review/schema.sql:1:1-4:2 table "accounts" -> sql-application-review/migrations/001_add_account_status.sql:1:13-1:21 order=0
 ref sql-application-review/schema.sql:1:1-4:2 table "accounts" -> sql-application-review/schema.sql:1:14-1:22 order=1
 ref sql-application-review/src/list-active-accounts.ts:1:18-1:28 type "AccountRow" -> sql-application-review/src/list-active-accounts.ts:1:18-1:28 order=0
+ref sql-application-review/src/list-active-accounts.ts:2:3-2:5 variable "id" -> sql-application-review/src/list-active-accounts.ts:2:3-2:5 order=0
+ref sql-application-review/src/list-active-accounts.ts:3:3-3:8 variable "email" -> sql-application-review/src/list-active-accounts.ts:3:3-3:8 order=0
+ref sql-application-review/src/list-active-accounts.ts:4:3-4:9 variable "status" -> sql-application-review/src/list-active-accounts.ts:4:3-4:9 order=0
 ref sql-application-review/src/list-active-accounts.ts:7:14-7:37 variable "listActiveAccountsQuery" -> sql-application-review/src/list-active-accounts.ts:7:14-7:37 order=0
 ref typescript-service/src/handlers/health.ts:1:17-1:26 function "getHealth" -> typescript-service/src/handlers/health.ts:1:17-1:26 order=0
 ref typescript-service/src/handlers/health.ts:1:17-1:26 function "getHealth" -> typescript-service/src/routes.ts:1:10-1:19 order=1 via={"import":{"from":"./handlers/health.js","imported":"getHealth","importedRange":"1:10-1:19@9:18","kind":"named","local":"getHealth","localRange":"1:10-1:19@9:18","resolved":"typescript-service/src/handlers/health.ts","typeOnly":false},"importBinding":"imported"}
 ref typescript-service/src/handlers/health.ts:1:17-1:26 function "getHealth" -> typescript-service/src/routes.ts:9:12-9:21 order=2 via={"import":{"from":"./handlers/health.js","imported":"getHealth","importedRange":"1:10-1:19@9:18","kind":"named","local":"getHealth","localRange":"1:10-1:19@9:18","resolved":"typescript-service/src/handlers/health.ts","typeOnly":false}} prov={"backend":"native","confidence":"high","resolution":"import"}
 ref typescript-service/src/routes.ts:3:18-3:31 type "RoutedRequest" -> typescript-service/src/routes.ts:3:18-3:31 order=0
 ref typescript-service/src/routes.ts:3:18-3:31 type "RoutedRequest" -> typescript-service/src/routes.ts:7:42-7:55 order=1
+ref typescript-service/src/routes.ts:4:3-4:7 variable "path" -> typescript-service/src/routes.ts:4:3-4:7 order=0
+ref typescript-service/src/routes.ts:4:3-4:7 variable "path" -> typescript-service/src/routes.ts:8:15-8:19 order=1 prov={"backend":"native","confidence":"medium","resolution":"member-access"}
 ref typescript-service/src/routes.ts:7:17-7:32 function "dispatchRequest" -> typescript-service/src/routes.ts:7:17-7:32 order=0
 ref typescript-service/src/routes.ts:7:17-7:32 function "dispatchRequest" -> typescript-service/src/server.ts:1:10-1:25 order=1 via={"import":{"from":"./routes.js","imported":"dispatchRequest","importedRange":"1:10-1:25@9:24","kind":"named","local":"dispatchRequest","localRange":"1:10-1:25@9:24","resolved":"typescript-service/src/routes.ts","typeOnly":false},"importBinding":"imported"}
 ref typescript-service/src/routes.ts:7:17-7:32 function "dispatchRequest" -> typescript-service/src/server.ts:8:10-8:25 order=2 via={"import":{"from":"./routes.js","imported":"dispatchRequest","importedRange":"1:10-1:25@9:24","kind":"named","local":"dispatchRequest","localRange":"1:10-1:25@9:24","resolved":"typescript-service/src/routes.ts","typeOnly":false}} prov={"backend":"native","confidence":"high","resolution":"import"}
@@ -277,6 +300,7 @@ ref typescript-service/src/routes.ts:7:33-7:40 variable "request" -> typescript-
 ref typescript-service/src/routes.ts:7:33-7:40 variable "request" -> typescript-service/src/routes.ts:8:7-8:14 order=1
 ref typescript-service/src/server.ts:3:18-3:25 type "Request" -> typescript-service/src/server.ts:3:18-3:25 order=0
 ref typescript-service/src/server.ts:3:18-3:25 type "Request" -> typescript-service/src/server.ts:7:39-7:46 order=1
+ref typescript-service/src/server.ts:4:3-4:7 variable "path" -> typescript-service/src/server.ts:4:3-4:7 order=0
 ref typescript-service/src/server.ts:7:17-7:29 function "serveRequest" -> typescript-service/src/server.ts:7:17-7:29 order=0
 ref typescript-service/src/server.ts:7:30-7:37 variable "request" -> typescript-service/src/server.ts:7:30-7:37 order=0
 ref typescript-service/src/server.ts:7:30-7:37 variable "request" -> typescript-service/src/server.ts:8:26-8:33 order=1
@@ -297,10 +321,16 @@ refs installer-preservation/src/installer/registry.ts:1:18-1:35 type "ExistingMc
 refs installer-preservation/src/installer/registry.ts:22:17-22:42 function "preserveExistingMcpConfig" -> ok installer-preservation/src/installer/registry.ts:22:17-22:42 function "preserveExistingMcpConfig" coverage=complete scope=indexed_candidates reasons=[] affected=[] count=4 prov={"backend":"native","confidence":"high","resolution":"exact"}
 refs installer-preservation/src/installer/registry.ts:23:3-23:11 variable "existing" -> ok installer-preservation/src/installer/registry.ts:23:3-23:11 variable "existing" coverage=complete scope=indexed_candidates reasons=[] affected=[] count=3 prov={"backend":"native","confidence":"high","resolution":"exact"}
 refs installer-preservation/src/installer/registry.ts:24:3-24:12 variable "requested" -> ok installer-preservation/src/installer/registry.ts:24:3-24:12 variable "requested" coverage=complete scope=indexed_candidates reasons=[] affected=[] count=3 prov={"backend":"native","confidence":"high","resolution":"exact"}
+refs installer-preservation/src/installer/registry.ts:2:3-2:10 variable "command" -> ok installer-preservation/src/installer/registry.ts:2:3-2:10 variable "command" coverage=partial scope=indexed_candidates reasons=["strategy_unavailable"] affected=["installer-preservation/tests/installer.test.ts"] count=3 prov={"backend":"native","confidence":"high","resolution":"exact"}
+refs installer-preservation/src/installer/registry.ts:3:3-3:7 variable "args" -> ok installer-preservation/src/installer/registry.ts:3:3-3:7 variable "args" coverage=partial scope=indexed_candidates reasons=["strategy_unavailable"] affected=["installer-preservation/tests/installer.test.ts"] count=5 prov={"backend":"native","confidence":"high","resolution":"exact"}
 refs installer-preservation/src/installer/registry.ts:6:18-6:33 type "InstallerChoice" -> ok installer-preservation/src/installer/registry.ts:6:18-6:33 type "InstallerChoice" coverage=complete scope=indexed_candidates reasons=[] affected=[] count=2 prov={"backend":"native","confidence":"high","resolution":"exact"}
+refs installer-preservation/src/installer/registry.ts:7:3-7:19 variable "preserveExisting" -> ok installer-preservation/src/installer/registry.ts:7:3-7:19 variable "preserveExisting" coverage=partial scope=indexed_candidates reasons=["strategy_unavailable"] affected=["installer-preservation/src/installer/registry.ts"] count=3 prov={"backend":"native","confidence":"high","resolution":"exact"}
+refs installer-preservation/src/installer/registry.ts:8:3-8:16 variable "configuration" -> ok installer-preservation/src/installer/registry.ts:8:3-8:16 variable "configuration" coverage=partial scope=indexed_candidates reasons=["strategy_unavailable"] affected=["installer-preservation/src/installer/registry.ts"] count=3 prov={"backend":"native","confidence":"high","resolution":"exact"}
 refs installer-preservation/src/mcp/server.ts:10:17-10:42 function "restoreExistingMcpSession" -> ok installer-preservation/src/mcp/server.ts:10:17-10:42 function "restoreExistingMcpSession" coverage=complete scope=indexed_candidates reasons=[] affected=[] count=1 prov={"backend":"native","confidence":"high","resolution":"exact"}
 refs installer-preservation/src/mcp/server.ts:10:43-10:50 variable "request" -> ok installer-preservation/src/mcp/server.ts:10:43-10:50 variable "request" coverage=complete scope=indexed_candidates reasons=[] affected=[] count=2 prov={"backend":"native","confidence":"high","resolution":"exact"}
 refs installer-preservation/src/mcp/server.ts:1:18-1:40 type "ExistingSessionRequest" -> ok installer-preservation/src/mcp/server.ts:1:18-1:40 type "ExistingSessionRequest" coverage=complete scope=indexed_candidates reasons=[] affected=[] count=4 prov={"backend":"native","confidence":"high","resolution":"exact"}
+refs installer-preservation/src/mcp/server.ts:2:3-2:9 variable "method" -> ok installer-preservation/src/mcp/server.ts:2:3-2:9 variable "method" coverage=complete scope=indexed_candidates reasons=[] affected=[] count=2 prov={"backend":"native","confidence":"high","resolution":"exact"}
+refs installer-preservation/src/mcp/server.ts:3:3-3:12 variable "requestId" -> ok installer-preservation/src/mcp/server.ts:3:3-3:12 variable "requestId" coverage=complete scope=indexed_candidates reasons=[] affected=[] count=2 prov={"backend":"native","confidence":"high","resolution":"exact"}
 refs installer-preservation/src/mcp/server.ts:6:17-6:48 function "handleExistingMcpSessionRequest" -> ok installer-preservation/src/mcp/server.ts:6:17-6:48 function "handleExistingMcpSessionRequest" coverage=complete scope=indexed_candidates reasons=[] affected=[] count=1 prov={"backend":"native","confidence":"high","resolution":"exact"}
 refs installer-preservation/src/mcp/server.ts:6:49-6:56 variable "request" -> ok installer-preservation/src/mcp/server.ts:6:49-6:56 variable "request" coverage=complete scope=indexed_candidates reasons=[] affected=[] count=3 prov={"backend":"native","confidence":"high","resolution":"exact"}
 refs installer-preservation/tests/installer.test.ts:16:11-16:19 variable "existing" -> ok installer-preservation/tests/installer.test.ts:16:11-16:19 variable "existing" coverage=complete scope=indexed_candidates reasons=[] affected=[] count=2 prov={"backend":"native","confidence":"high","resolution":"exact"}
@@ -315,11 +345,16 @@ refs mixed-docs-source/src/transport.ts:1:17-1:30 function "formatRequest" -> ok
 refs mixed-docs-source/src/transport.ts:1:31-1:39 variable "resource" -> ok mixed-docs-source/src/transport.ts:1:31-1:39 variable "resource" coverage=complete scope=indexed_candidates reasons=[] affected=[] count=2 prov={"backend":"native","confidence":"high","resolution":"exact"}
 refs sql-application-review/schema.sql:1:1-4:2 table "accounts" -> ok sql-application-review/schema.sql:1:1-4:2 table "accounts" coverage=complete scope=indexed_candidates reasons=[] affected=[] count=2 prov={"backend":"native","confidence":"high","resolution":"exact"}
 refs sql-application-review/src/list-active-accounts.ts:1:18-1:28 type "AccountRow" -> ok sql-application-review/src/list-active-accounts.ts:1:18-1:28 type "AccountRow" coverage=complete scope=indexed_candidates reasons=[] affected=[] count=1 prov={"backend":"native","confidence":"high","resolution":"exact"}
+refs sql-application-review/src/list-active-accounts.ts:2:3-2:5 variable "id" -> ok sql-application-review/src/list-active-accounts.ts:2:3-2:5 variable "id" coverage=complete scope=indexed_candidates reasons=[] affected=[] count=1 prov={"backend":"native","confidence":"high","resolution":"exact"}
+refs sql-application-review/src/list-active-accounts.ts:3:3-3:8 variable "email" -> ok sql-application-review/src/list-active-accounts.ts:3:3-3:8 variable "email" coverage=complete scope=indexed_candidates reasons=[] affected=[] count=1 prov={"backend":"native","confidence":"high","resolution":"exact"}
+refs sql-application-review/src/list-active-accounts.ts:4:3-4:9 variable "status" -> ok sql-application-review/src/list-active-accounts.ts:4:3-4:9 variable "status" coverage=complete scope=indexed_candidates reasons=[] affected=[] count=1 prov={"backend":"native","confidence":"high","resolution":"exact"}
 refs sql-application-review/src/list-active-accounts.ts:7:14-7:37 variable "listActiveAccountsQuery" -> ok sql-application-review/src/list-active-accounts.ts:7:14-7:37 variable "listActiveAccountsQuery" coverage=complete scope=indexed_candidates reasons=[] affected=[] count=1 prov={"backend":"native","confidence":"high","resolution":"exact"}
 refs typescript-service/src/handlers/health.ts:1:17-1:26 function "getHealth" -> ok typescript-service/src/handlers/health.ts:1:17-1:26 function "getHealth" coverage=complete scope=indexed_candidates reasons=[] affected=[] count=3 prov={"backend":"native","confidence":"high","resolution":"exact"}
 refs typescript-service/src/routes.ts:3:18-3:31 type "RoutedRequest" -> ok typescript-service/src/routes.ts:3:18-3:31 type "RoutedRequest" coverage=complete scope=indexed_candidates reasons=[] affected=[] count=2 prov={"backend":"native","confidence":"high","resolution":"exact"}
+refs typescript-service/src/routes.ts:4:3-4:7 variable "path" -> ok typescript-service/src/routes.ts:4:3-4:7 variable "path" coverage=partial scope=indexed_candidates reasons=["strategy_unavailable"] affected=["typescript-service/src/server.ts"] count=2 prov={"backend":"native","confidence":"high","resolution":"exact"}
 refs typescript-service/src/routes.ts:7:17-7:32 function "dispatchRequest" -> ok typescript-service/src/routes.ts:7:17-7:32 function "dispatchRequest" coverage=complete scope=indexed_candidates reasons=[] affected=[] count=3 prov={"backend":"native","confidence":"high","resolution":"exact"}
 refs typescript-service/src/routes.ts:7:33-7:40 variable "request" -> ok typescript-service/src/routes.ts:7:33-7:40 variable "request" coverage=complete scope=indexed_candidates reasons=[] affected=[] count=2 prov={"backend":"native","confidence":"high","resolution":"exact"}
 refs typescript-service/src/server.ts:3:18-3:25 type "Request" -> ok typescript-service/src/server.ts:3:18-3:25 type "Request" coverage=complete scope=indexed_candidates reasons=[] affected=[] count=2 prov={"backend":"native","confidence":"high","resolution":"exact"}
+refs typescript-service/src/server.ts:4:3-4:7 variable "path" -> ok typescript-service/src/server.ts:4:3-4:7 variable "path" coverage=partial scope=indexed_candidates reasons=["strategy_unavailable"] affected=["typescript-service/src/routes.ts"] count=1 prov={"backend":"native","confidence":"high","resolution":"exact"}
 refs typescript-service/src/server.ts:7:17-7:29 function "serveRequest" -> ok typescript-service/src/server.ts:7:17-7:29 function "serveRequest" coverage=complete scope=indexed_candidates reasons=[] affected=[] count=1 prov={"backend":"native","confidence":"high","resolution":"exact"}
 refs typescript-service/src/server.ts:7:30-7:37 variable "request" -> ok typescript-service/src/server.ts:7:30-7:37 variable "request" coverage=complete scope=indexed_candidates reasons=[] affected=[] count=2 prov={"backend":"native","confidence":"high","resolution":"exact"}

@@ -1,0 +1,1 @@
+Recognize TypeScript class and object members as possible implementations of a structural property.

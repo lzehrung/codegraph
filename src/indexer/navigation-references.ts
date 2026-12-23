@@ -592,8 +592,12 @@ function visitNamedNodeSpellings(
   probeName: string,
   alternateNames: ReadonlySet<string> | undefined,
   visit: (node: SyntaxNodeLike) => void,
+  includeStructuralLiterals = false,
 ): void {
-  const cached = identifierSpellingsForIndex(index, file, parsed);
+  const { sup, tree, source } = parsed;
+  const { additionalName, literalPropertyNameTypes, unprovenPropertyKey } = referenceRulesFor(sup.id);
+  const structuralLiterals = includeStructuralLiterals && !!literalPropertyNameTypes;
+  const cached = identifierSpellingsForIndex(index, file, parsed, structuralLiterals);
   if (cached && cached !== "estimate") {
     let candidates = cached.get(probeName) ?? NO_IDENTIFIER_NODES;
     if (alternateNames) {
@@ -611,8 +615,6 @@ function visitNamedNodeSpellings(
     for (const node of candidates) visit(node);
     return;
   }
-  const { sup, tree, source } = parsed;
-  const { additionalName, literalPropertyNameTypes, unprovenPropertyKey } = referenceRulesFor(sup.id);
   const identifierTypes = new Set<string>([
     ...sup.nodeTypes.identifier,
     ...(sup.nodeTypes.propertyIdentifier ?? []),
@@ -627,7 +629,8 @@ function visitNamedNodeSpellings(
   let bytes = 192;
   const walk = (node: SyntaxNodeLike): void => {
     const type = node.type;
-    const literalKey = literalPropertyNameTypes?.[type] && unprovenPropertyKey?.(node) !== undefined;
+    const literalKey =
+      literalPropertyNameTypes?.[type] && unprovenPropertyKey?.(node, structuralLiterals) !== undefined;
     const identifier = (identifierTypes.has(type) || literalKey) && !sup.isDeclarationSpelling?.(node);
     const spelling = identifier ? sliceText(node, source) : additionalName?.(node);
     if (spelling !== undefined) {
@@ -654,7 +657,7 @@ function visitNamedNodeSpellings(
     for (const child of node.namedChildren) walk(child);
   };
   walk(tree.rootNode);
-  if (names || estimateTable) retainIdentifierSpellingsForIndex(index, file, parsed, names, bytes);
+  if (names || estimateTable) retainIdentifierSpellingsForIndex(index, file, parsed, names, bytes, structuralLiterals);
 }
 
 async function collectNamedNodeReferences(
@@ -666,6 +669,7 @@ async function collectNamedNodeReferences(
   candidateCallName?: string,
   candidateCallDigest?: Buffer,
   declaredProperty = false,
+  structuralProperty = false,
 ): Promise<NamedNodeReferenceCollection | null> {
   try {
     const fileKey = fileIdentityKey(fileId);
@@ -724,7 +728,7 @@ async function collectNamedNodeReferences(
           const range = parsed.sup.referenceRange ? parsed.sup.referenceRange(node) : toRange(node);
           if (!importDeclarationKeys.has(rangeIdentityKey(range))) matched.push({ range, node });
         };
-    visitNamedNodeSpellings(index, fileId, parsed, probeName, alternateNames, visit);
+    visitNamedNodeSpellings(index, fileId, parsed, probeName, alternateNames, visit, structuralProperty);
     return collection;
   } catch (error) {
     rethrowStaleQuerySource(error);
@@ -983,6 +987,7 @@ export async function collectVerifiedNamedNodeReferences(
   receiverMemberDefinition = false,
   propertyOwner?: SyntaxNodeLike,
 ): Promise<VerifiedNamedNodeReference[]> {
+  const structuralProperty = !!propertyOwner && !!expectedDef.structuralProperty;
   const collected = await collectNamedNodeReferences(
     index,
     fileId,
@@ -992,13 +997,19 @@ export async function collectVerifiedNamedNodeReferences(
     candidateCallName,
     candidateCallDigest,
     !!propertyOwner,
+    structuralProperty,
   );
   if (!collected) return [];
   const { matched, parsed, nameEquivalenceUnavailable } = collected;
-  const propertyKeySite = propertyOwner && referenceRulesFor(parsed.sup.id).unprovenPropertyKey;
-  const propertyTarget = propertyOwner && { file: expectedDef.file, containerStart: propertyOwner.startIndex };
+  const referenceRules = referenceRulesFor(parsed.sup.id);
+  const propertyKeySite = propertyOwner && referenceRules.unprovenPropertyKey;
   const policy = memberLookupPolicyFor(parsed.sup.id);
   let unprovenContext: UnprovenReferenceContext | undefined;
+  const ownerRules = policy.ownerResolution;
+  const structuralOwner = ownerRules?.structuralPropertyOwner;
+  const structural = structuralProperty && !!structuralOwner;
+  const possibleImplementation =
+    !structural && onReceiverProofUnavailable && ownerRules?.possibleStructuralImplementation?.(expectedNameNode);
   // The language's rule for a use an import binds to another declaration, read only when the caller wants the results.
   const useBoundByOtherImport = occurrences ? referenceRulesFor(parsed.sup.id).useBoundByOtherImport : undefined;
   if (await policy.hidesMemberFromFile?.(index, fileId, expectedDef, equivalentDefinitions.length > 0)) return [];
@@ -1195,18 +1206,34 @@ export async function collectVerifiedNamedNodeReferences(
       pushVerified({ range });
       continue;
     }
-    const key = propertyKeySite?.(node);
-    if (key !== undefined && propertyTarget) {
-      if (
-        !reportedPropertyKeyGap &&
-        onReceiverProofUnavailable &&
-        (!key || !(await propertyKeyNamesOtherType(index, fileId, parsed, key, propertyTarget, resolveDefinition)))
-      ) {
-        reportedPropertyKeyGap = true;
-        onReceiverProofUnavailable(fileId);
+    const ownDeclaration =
+      structural && node.id === expectedNameNode.id && candidateFileKey === fileIdentityKey(expectedDef.file);
+    const key = propertyKeySite && !ownDeclaration ? propertyKeySite(node, structural) : undefined;
+    if (key !== undefined && propertyOwner) {
+      if (!reportedPropertyKeyGap && onReceiverProofUnavailable) {
+        const mayNameOwner =
+          key === "visible-owner"
+            ? candidateFileKey === fileIdentityKey(expectedDef.file) ||
+              ownerRules?.structuralPropertyMayBeGlobal?.(propertyOwner) ||
+              definitionVisibleHere()
+            : structural ||
+              !key ||
+              !(await propertyKeyNamesOtherType(
+                index,
+                fileId,
+                parsed,
+                key,
+                { file: expectedDef.file, containerStart: propertyOwner.startIndex },
+                resolveDefinition,
+              ));
+        if (mayNameOwner) {
+          reportedPropertyKeyGap = true;
+          onReceiverProofUnavailable(fileId);
+        }
       }
       continue;
     }
+    if (referenceRules.literalPropertyNameTypes?.[node.type]) continue;
     const pendingCounterpart =
       onReceiverProofUnavailable &&
       policy.unprovenDeclarationCounterpart?.(index, fileId, node, expectedDef, expectedNameNode, memberLookupDeps);
@@ -1326,6 +1353,16 @@ export async function collectVerifiedNamedNodeReferences(
         (await canNameScopedType?.(node, typeScope))
       ) {
         onReceiverProofUnavailable(fileId);
+      } else if (
+        possibleImplementation &&
+        structuralOwner &&
+        !reportedPropertyKeyGap &&
+        resolved.definition.structuralProperty &&
+        isMemberAccessPropertyRange(parsed, range)
+      ) {
+        // Finding the structural declaration does not rule out a concrete implementation of that property.
+        reportedPropertyKeyGap = true;
+        onReceiverProofUnavailable?.(fileId);
       }
       continue;
     }
@@ -1425,6 +1462,8 @@ export async function collectVerifiedNamedNodeReferences(
         unproven =
           ownerMemberTypeUse ||
           unprovenWithoutReceiverProof ||
+          // A failed selector can come from an unmodeled structural receiver, including a union or call result.
+          (structural && isMemberAccessPropertyRange(parsed, range)) ||
           resolved.reason === UNRESOLVED_QUALIFIED_TYPE_REASON ||
           // Qualified C# bases are reachable without an import-closure edge.
           resolved.reason === AMBIGUOUS_CSHARP_ALIAS_MEMBER_REASON ||

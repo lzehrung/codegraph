@@ -1,0 +1,1 @@
+Persist which nonlexical members are structural properties for score-preserving search tie-breaking.

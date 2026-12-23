@@ -594,6 +594,146 @@ describe("rename preview", () => {
     });
   });
 
+  it.each([
+    ["class field", "class Model implements Init { state = 1; }", "export const result = read(new Model());"],
+    [
+      "class getter",
+      "class Model implements Init { get state() { return 1; } }",
+      "export const result = read(new Model());",
+    ],
+    ["object getter", "const model: Init = { get state() { return 1; } };", "export const result = read(model);"],
+  ])("keeps the TypeScript implementing %s rename unsafe", async (_label, declaration, use) => {
+    const sources = {
+      "api.ts": "export interface Init { state: number; }\nexport function read(x: Init) { return x.state; }\n",
+      "model.ts": `import { type Init, read } from "./api";\n${declaration}\n${use}\n`,
+    };
+    await withBatch3Fixture("cg-ts-property-implementation-", sources, async ({ root, files }) => {
+      const snapshot = await coldSnapshot(root);
+      const at = placeOf(sources, { file: "model.ts", line: 2, token: "state" });
+      const result = await navigationModule.findReferences(snapshot.index, { file: files["model.ts"]!, ...at });
+      expect(result).toMatchObject({
+        status: "ok",
+        referenceCoverage: { state: "partial", affectedFiles: [files["api.ts"]] },
+      });
+      if (result.status !== "ok") return;
+      const preview = await previewRenameInSnapshot(snapshot, {
+        root,
+        handle: symbolId(result.definition),
+        newName: "renamedState",
+      });
+      expect(preview.safe).toBe(false);
+      expect(editSites(preview)).toEqual([["model.ts", at.line, at.column]]);
+      expect(await typeErrorsAfter(root, [])).toEqual([]);
+      expect(await typeErrorsAfter(root, preview.edits)).toContainEqual(
+        expect.stringMatching(/'state'|'renamedState'/),
+      );
+    });
+  });
+
+  it.each([
+    ["object key", 'export const other: Line = { sku: "part" };'],
+    ["destructured key", "export function unpack(line: Line) { const { sku } = line; return sku; }"],
+    ["bracket key", 'export function bracket(line: Line) { return line["sku"]; }'],
+    ["indexed access", 'export type Sku = Line["sku"];'],
+    ["Pick key", 'export type Selection = Pick<Line, "sku">;'],
+    ["Omit key", 'export const omit: Omit<Line, "sku"> = {};'],
+    ["keyof value", 'export const key: keyof Line = "sku";'],
+    [
+      "generic key argument",
+      'declare function get<T, K extends keyof T>(value: T, key: K): T[K]; export function value(line: Line) { return get(line, "sku"); }',
+    ],
+    ["implementing field", 'export class Model implements Line { sku = "part"; }'],
+    ["constructor field", 'export class Model implements Line { constructor(readonly sku = "part") {} }'],
+    [
+      "generic call result",
+      "export class Loader { get(): Line<string> { throw Error(); } read() { const line = this.get(); return line.sku; } }",
+    ],
+    ["structural type", "export type Copy = { sku: string }; export const convert = (copy: Copy): Line => copy;"],
+  ])("leaves a TypeScript property rename unsafe with an unproven %s", async (_label, structuralSite) => {
+    const sources = {
+      "line.ts": "export interface Line<T = string> { sku: T; }\n",
+      "read.ts": 'import type { Line } from "./line";\nexport function read(line: Line) { return line.sku; }\n',
+      "structural.ts": `import type { Line } from "./line";\n${structuralSite}\n`,
+    };
+    await withBatch3Fixture("cg-ts-interface-unproven-site-", sources, async ({ root }) => {
+      const snapshot = await coldSnapshot(root);
+      const symbols = await workspaceSymbolsInSnapshot(snapshot, { query: "sku" });
+      const target = symbols.symbols.find((symbol) => symbol.name === "sku" && symbol.location.file === "line.ts");
+      if (!target) throw new Error("Missing interface property");
+      const result = await previewRenameInSnapshot(snapshot, { root, handle: target.handle, newName: "itemCode" });
+      expect(result.safe).toBe(false);
+      expect(result.edits.map((edit) => [edit.file, edit.oldText])).toEqual([
+        ["line.ts", "sku"],
+        ["read.ts", "sku"],
+      ]);
+    });
+  });
+
+  it.each([
+    ["satisfies", "ts", 'export const item = { sku: "a", other: 1 } satisfies Line;'],
+    ["a spread", "ts", 'const base = { sku: "a" };\nexport const item: Line = { ...base, other: 1 };'],
+    ["a literal argument to a typed parameter", "ts", 'export const item = read({ sku: "a", other: 1 });'],
+    [
+      "a JSX attribute",
+      "tsx",
+      'function Card(props: Line) { return props.other; }\nexport const item = <Card sku="a" other={1} />;',
+    ],
+    ["a destructured parameter", "ts", "export function unpack({ sku }: Line) { return sku; }"],
+    [
+      "a class without implements",
+      "ts",
+      'export class Plain { sku = "a"; other = 1; }\nexport const item: Line = new Plain();',
+    ],
+  ])("leaves a TypeScript interface property rename unsafe with %s", async (_form, extension, site) => {
+    const sources = {
+      "line.ts": "export interface Line { sku: string; other: number; }\n",
+      "read.ts": 'import type { Line } from "./line";\nexport function read(line: Line) { return line.sku; }\n',
+      [`structural.${extension}`]: `import type { Line } from "./line";\nimport { read } from "./read";\n${site}\n`,
+    };
+    await withBatch3Fixture("cg-ts-interface-structural-form-", sources, async ({ root }) => {
+      const snapshot = await coldSnapshot(root);
+      const symbols = await workspaceSymbolsInSnapshot(snapshot, { query: "sku" });
+      const target = symbols.symbols.find((symbol) => symbol.name === "sku" && symbol.location.file === "line.ts");
+      if (!target) throw new Error("Missing interface property");
+      const result = await previewRenameInSnapshot(snapshot, { root, handle: target.handle, newName: "itemCode" });
+      expect(result.safe).toBe(false);
+      expect(result.edits.map((edit) => edit.file)).toEqual(["line.ts", "read.ts"]);
+      // The form is unsafe for a reason: renaming only the proven sites breaks the program.
+      expect(await typeErrorsAfter(root, result.edits)).not.toEqual([]);
+    });
+  });
+
+  it.each(["interface Line", "type Line ="])("type-checks a safe TypeScript property rename on %s", async (owner) => {
+    const sources = {
+      "line.ts": `export ${owner} { readonly tag?: string; occupied: number; }\n`,
+      "read.ts": 'import type { Line } from "./line";\nexport function read(item: Line) { return item.tag; }\n',
+      "unrelated.ts": 'export const label = "tag";\n',
+      "mapped.ts": [
+        'import type { Line } from "./line";',
+        "export type Mirror = { [K in keyof Line]: Line[K] };",
+        "type Other = { value: number };",
+        "type Getters = { [K in keyof Other as `get_${K}`]: Other[K] };",
+        "export const getters: Getters = { get_value: 1 };",
+      ].join("\n"),
+    };
+    await withBatch3Fixture("cg-ts-interface-safe-rename-", sources, async ({ root }) => {
+      const snapshot = await coldSnapshot(root);
+      const symbols = await workspaceSymbolsInSnapshot(snapshot, { query: "tag" });
+      const target = symbols.symbols.find((symbol) => symbol.name === "tag" && symbol.location.file === "line.ts");
+      if (!target) throw new Error("Missing safe property rename target");
+      const collision = await previewRenameInSnapshot(snapshot, { root, handle: target.handle, newName: "occupied" });
+      expect(collision.safe).toBe(false);
+      expect(collision.conflicts).toContainEqual(expect.objectContaining({ reason: "name_collision" }));
+      const result = await previewRenameInSnapshot(snapshot, { root, handle: target.handle, newName: "renamed" });
+      expect(result.safe, JSON.stringify(result.unsafeSites)).toBe(true);
+      expect(result.edits.map((edit) => [edit.file, edit.oldText, edit.newText])).toEqual([
+        ["line.ts", "tag", "renamed"],
+        ["read.ts", "tag", "renamed"],
+      ]);
+      expect(await typeErrorsAfter(root, result.edits)).toEqual([]);
+    });
+  });
+
   it("renames a function exported through an import-and-export barrel at every importer, not a same-named decoy", async () => {
     const root = await mkTmpDir("cg-rename-barrel-");
     try {

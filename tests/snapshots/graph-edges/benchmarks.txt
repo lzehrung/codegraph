@@ -12,16 +12,27 @@ file sql-application-review/migrations/001_add_account_status.sql -> sql-applica
 file typescript-service/src/routes.ts -> typescript-service/src/handlers/health.ts raw=./handlers/health.js
 file typescript-service/src/server.ts -> typescript-service/src/routes.ts raw=./routes.js
 symbol installer-preservation/src/benchmarks/realpathExisting.ts::preserveExistingBenchmarkDirectory@7:17 -[calls]-> installer-preservation/src/benchmarks/realpathExisting.ts::realpathExistingInstallerBenchmark@3:17 site=8:10
+symbol installer-preservation/src/installer/registry.ts::args@3:3 -[member_of]-> installer-preservation/src/installer/registry.ts::ExistingMcpConfig@1:18
+symbol installer-preservation/src/installer/registry.ts::command@2:3 -[member_of]-> installer-preservation/src/installer/registry.ts::ExistingMcpConfig@1:18
+symbol installer-preservation/src/installer/registry.ts::configuration@8:3 -[member_of]-> installer-preservation/src/installer/registry.ts::InstallerChoice@6:18
+symbol installer-preservation/src/installer/registry.ts::preserveExisting@7:3 -[member_of]-> installer-preservation/src/installer/registry.ts::InstallerChoice@6:18
 symbol installer-preservation/src/installer/registry.ts::preserveExistingMcpConfig@22:17 -[calls]-> installer-preservation/src/installer/registry.ts::shouldPreserveExistingServer@11:17 site=26:7
+symbol installer-preservation/src/mcp/server.ts::method@2:3 -[member_of]-> installer-preservation/src/mcp/server.ts::ExistingSessionRequest@1:18
+symbol installer-preservation/src/mcp/server.ts::requestId@3:3 -[member_of]-> installer-preservation/src/mcp/server.ts::ExistingSessionRequest@1:18
 symbol installer-preservation/tests/installer.test.ts::preserveExistingMcpConfig@import -[preserveExistingMcpConfig]-> installer-preservation/src/installer/registry.ts::preserveExistingMcpConfig@22:17
 symbol mixed-docs-source/docs/request-flow.md::formatRequest@import -[formatRequest]-> mixed-docs-source/src/transport.ts::formatRequest@1:17
 symbol mixed-docs-source/docs/request-flow.md::sendRequest@import -[sendRequest]-> mixed-docs-source/src/client.ts::sendRequest@3:17
 symbol mixed-docs-source/src/client.ts::formatRequest@import -[formatRequest]-> mixed-docs-source/src/transport.ts::formatRequest@1:17
 symbol mixed-docs-source/src/client.ts::sendRequest@3:17 -[calls]-> mixed-docs-source/src/transport.ts::formatRequest@1:17 site=4:10
 symbol mixed-docs-source/src/client.ts::sendRequest@3:17 -[uses]-> mixed-docs-source/src/transport.ts::formatRequest@1:17
+symbol sql-application-review/src/list-active-accounts.ts::email@3:3 -[member_of]-> sql-application-review/src/list-active-accounts.ts::AccountRow@1:18
+symbol sql-application-review/src/list-active-accounts.ts::id@2:3 -[member_of]-> sql-application-review/src/list-active-accounts.ts::AccountRow@1:18
+symbol sql-application-review/src/list-active-accounts.ts::status@4:3 -[member_of]-> sql-application-review/src/list-active-accounts.ts::AccountRow@1:18
 symbol typescript-service/src/routes.ts::dispatchRequest@7:17 -[calls]-> typescript-service/src/handlers/health.ts::getHealth@1:17 site=9:12
 symbol typescript-service/src/routes.ts::dispatchRequest@7:17 -[uses]-> typescript-service/src/handlers/health.ts::getHealth@1:17
 symbol typescript-service/src/routes.ts::getHealth@import -[getHealth]-> typescript-service/src/handlers/health.ts::getHealth@1:17
+symbol typescript-service/src/routes.ts::path@4:3 -[member_of]-> typescript-service/src/routes.ts::RoutedRequest@3:18
 symbol typescript-service/src/server.ts::dispatchRequest@import -[dispatchRequest]-> typescript-service/src/routes.ts::dispatchRequest@7:17
+symbol typescript-service/src/server.ts::path@4:3 -[member_of]-> typescript-service/src/server.ts::Request@3:18
 symbol typescript-service/src/server.ts::serveRequest@7:17 -[calls]-> typescript-service/src/routes.ts::dispatchRequest@7:17 site=8:10
 symbol typescript-service/src/server.ts::serveRequest@7:17 -[uses]-> typescript-service/src/routes.ts::dispatchRequest@7:17

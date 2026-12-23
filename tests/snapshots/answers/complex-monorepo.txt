@@ -8,12 +8,12 @@ file packages/core-logic/src/internal.ts language=ts identifiers=3 declarations=
 file packages/go-lib/lib.go language=go identifiers=7 declarations=1 syntax=available
 file packages/rust-lib/src/lib.rs language=rust identifiers=14 declarations=2 syntax=available
 file packages/rust-lib/src/utils.rs language=rust identifiers=3 declarations=2 syntax=available
-file packages/shared-types/src/globals.d.ts language=ts identifiers=4 declarations=2 syntax=available
+file packages/shared-types/src/globals.d.ts language=ts identifiers=4 declarations=4 syntax=available
 file packages/shared-types/src/index.ts language=ts identifiers=0 declarations=0 syntax=available
-file packages/shared-types/src/user.ts language=ts identifiers=3 declarations=1 syntax=available
+file packages/shared-types/src/user.ts language=ts identifiers=3 declarations=3 syntax=available
 file packages/utils/package.json language=unsupported identifiers=0 declarations=0 syntax=unsupported UnsupportedParserInputError "Unsupported file extension: packages/utils/package.json"
 file packages/utils/src/runtime/index.ts language=ts identifiers=3 declarations=1 syntax=available
-file packages/utils/src/types.ts language=ts identifiers=3 declarations=1 syntax=available
+file packages/utils/src/types.ts language=ts identifiers=3 declarations=3 syntax=available
 file packages/web-app/src/UserProfile.tsx language=tsx identifiers=14 declarations=2 syntax=available
 file packages/web-app/src/main.ts language=ts identifiers=21 declarations=4 syntax=available
 file packages/web-app/src/plugins/logger.ts language=ts identifiers=5 declarations=2 syntax=available
@@ -63,17 +63,17 @@ goto packages/rust-lib/src/utils.rs:2:5 "println" -> not_found "No matching loca
 goto packages/rust-lib/src/utils.rs:5:8 "exported_func" -> ok packages/rust-lib/src/utils.rs:5:8-5:21 function "exported_func" prov={"backend":"native","confidence":"high","resolution":"exact"}
 goto packages/shared-types/src/globals.d.ts:1:19 "App" -> ok packages/shared-types/src/globals.d.ts:1:19-1:22 type "App" prov={"backend":"native","confidence":"high","resolution":"exact"}
 goto packages/shared-types/src/globals.d.ts:2:13 "GlobalConfig" -> ok packages/shared-types/src/globals.d.ts:2:13-2:25 type "GlobalConfig" prov={"backend":"native","confidence":"high","resolution":"exact"}
-goto packages/shared-types/src/globals.d.ts:3:5 "apiUrl" -> not_found "No matching local or imported definition"
-goto packages/shared-types/src/globals.d.ts:4:5 "timeout" -> not_found "No matching local or imported definition"
+goto packages/shared-types/src/globals.d.ts:3:5 "apiUrl" -> ok packages/shared-types/src/globals.d.ts:3:5-3:11 variable "apiUrl" prov={"backend":"native","confidence":"high","resolution":"exact"}
+goto packages/shared-types/src/globals.d.ts:4:5 "timeout" -> ok packages/shared-types/src/globals.d.ts:4:5-4:12 variable "timeout" prov={"backend":"native","confidence":"high","resolution":"exact"}
 goto packages/shared-types/src/user.ts:1:18 "User" -> ok packages/shared-types/src/user.ts:1:18-1:22 type "User" prov={"backend":"native","confidence":"high","resolution":"exact"}
-goto packages/shared-types/src/user.ts:2:3 "id" -> not_found "No matching local or imported definition"
-goto packages/shared-types/src/user.ts:3:3 "name" -> not_found "No matching local or imported definition"
+goto packages/shared-types/src/user.ts:2:3 "id" -> ok packages/shared-types/src/user.ts:2:3-2:5 variable "id" prov={"backend":"native","confidence":"high","resolution":"exact"}
+goto packages/shared-types/src/user.ts:3:3 "name" -> ok packages/shared-types/src/user.ts:3:3-3:7 variable "name" prov={"backend":"native","confidence":"high","resolution":"exact"}
 goto packages/utils/src/runtime/index.ts:1:17 "getRuntimeInfo" -> ok packages/utils/src/runtime/index.ts:1:17-1:31 function "getRuntimeInfo" prov={"backend":"native","confidence":"high","resolution":"exact"}
 goto packages/utils/src/runtime/index.ts:2:12 "version" -> not_found "No matching local or imported definition"
 goto packages/utils/src/runtime/index.ts:2:30 "env" -> not_found "No matching local or imported definition"
 goto packages/utils/src/types.ts:1:18 "UtilityTypes" -> ok packages/utils/src/types.ts:1:18-1:30 type "UtilityTypes" prov={"backend":"native","confidence":"high","resolution":"exact"}
-goto packages/utils/src/types.ts:2:3 "id" -> not_found "No matching local or imported definition"
-goto packages/utils/src/types.ts:3:3 "tags" -> not_found "No matching local or imported definition"
+goto packages/utils/src/types.ts:2:3 "id" -> ok packages/utils/src/types.ts:2:3-2:5 variable "id" prov={"backend":"native","confidence":"high","resolution":"exact"}
+goto packages/utils/src/types.ts:3:3 "tags" -> ok packages/utils/src/types.ts:3:3-3:7 variable "tags" prov={"backend":"native","confidence":"high","resolution":"exact"}
 goto packages/web-app/src/UserProfile.tsx:1:8 "React" -> not_found "No matching local or imported definition"
 goto packages/web-app/src/UserProfile.tsx:2:10 "login" -> ok packages/core-logic/src/auth.ts:3:17-3:22 function "login" via={"exportedName":"login","importedFrom":"packages/core-logic/src/auth.ts"} prov={"backend":"native","confidence":"high","resolution":"import"}
 goto packages/web-app/src/UserProfile.tsx:2:19 "shadowedLogin" -> ok packages/core-logic/src/auth.ts:3:17-3:22 function "login" via={"exportedName":"login","importedFrom":"packages/core-logic/src/auth.ts"} prov={"backend":"native","confidence":"high","resolution":"import"}
@@ -114,7 +114,7 @@ goto packages/web-app/src/plugins/logger.ts:1:21 "msg" -> ok packages/web-app/sr
 goto packages/web-app/src/plugins/logger.ts:2:11 "log" -> not_found "No matching receiver member definition"
 goto packages/web-app/src/plugins/logger.ts:2:24 "msg" -> ok packages/web-app/src/plugins/logger.ts:1:21-1:24 variable "msg" prov={"backend":"native","confidence":"high","resolution":"exact"}
 goto packages/web-app/src/plugins/logger.ts:2:3 "console" -> not_found "No matching local or imported definition"
-project tests/samples/complex-monorepo files=18 goto=95 declarations=22 referenceTargets=23
+project tests/samples/complex-monorepo files=18 goto=95 declarations=28 referenceTargets=29
 ref packages/core-logic/src/auth.ts:3:17-3:22 function "login" -> packages/core-logic/src/auth.ts:3:17-3:22 order=0
 ref packages/core-logic/src/auth.ts:3:17-3:22 function "login" -> packages/core-logic/src/internal.ts:2:10-2:15 order=1 via={"import":{"from":"./index","imported":"login","importedRange":"2:10-2:15@67:72","kind":"named","local":"login","localRange":"2:10-2:15@67:72","resolved":"packages/core-logic/src/index.ts","typeOnly":false},"importBinding":"imported"}
 ref packages/core-logic/src/auth.ts:3:17-3:22 function "login" -> packages/core-logic/src/internal.ts:5:10-5:15 order=2 via={"import":{"from":"./index","imported":"login","importedRange":"2:10-2:15@67:72","kind":"named","local":"login","localRange":"2:10-2:15@67:72","resolved":"packages/core-logic/src/index.ts","typeOnly":false}} prov={"backend":"native","confidence":"high","resolution":"import"}
@@ -141,6 +141,8 @@ ref packages/rust-lib/src/utils.rs:1:8-1:14 function "helper" -> packages/rust-l
 ref packages/rust-lib/src/utils.rs:5:8-5:21 function "exported_func" -> packages/rust-lib/src/utils.rs:5:8-5:21 order=0
 ref packages/shared-types/src/globals.d.ts:1:19-1:22 type "App" -> packages/shared-types/src/globals.d.ts:1:19-1:22 order=0
 ref packages/shared-types/src/globals.d.ts:2:13-2:25 type "GlobalConfig" -> packages/shared-types/src/globals.d.ts:2:13-2:25 order=0
+ref packages/shared-types/src/globals.d.ts:3:5-3:11 variable "apiUrl" -> packages/shared-types/src/globals.d.ts:3:5-3:11 order=0
+ref packages/shared-types/src/globals.d.ts:4:5-4:12 variable "timeout" -> packages/shared-types/src/globals.d.ts:4:5-4:12 order=0
 ref packages/shared-types/src/user.ts:1:18-1:22 type "User" -> packages/core-logic/src/auth.ts:1:10-1:14 order=0 via={"import":{"from":"@complex/shared-types","imported":"User","importedRange":"1:10-1:14@9:13","kind":"named","local":"User","localRange":"1:10-1:14@9:13","resolved":"packages/shared-types/src/index.ts","typeOnly":false},"importBinding":"imported"}
 ref packages/shared-types/src/user.ts:1:18-1:22 type "User" -> packages/core-logic/src/auth.ts:3:42-3:46 order=1 via={"import":{"from":"@complex/shared-types","imported":"User","importedRange":"1:10-1:14@9:13","kind":"named","local":"User","localRange":"1:10-1:14@9:13","resolved":"packages/shared-types/src/index.ts","typeOnly":false}} prov={"backend":"native","confidence":"high","resolution":"import"}
 ref packages/shared-types/src/user.ts:1:18-1:22 type "User" -> packages/shared-types/src/user.ts:1:18-1:22 order=2
@@ -148,10 +150,14 @@ ref packages/shared-types/src/user.ts:1:18-1:22 type "User" -> packages/web-app/
 ref packages/shared-types/src/user.ts:1:18-1:22 type "User" -> packages/web-app/src/UserProfile.tsx:6:44-6:48 order=6 via={"import":{"from":"@complex/shared-types","imported":"User","importedRange":"3:15-3:19@101:105","kind":"named","local":"User","localRange":"3:15-3:19@101:105","resolved":"packages/shared-types/src/index.ts","typeOnly":true}} prov={"backend":"native","confidence":"high","resolution":"import"}
 ref packages/shared-types/src/user.ts:1:18-1:22 type "User" -> packages/web-app/src/main.ts:11:15-11:19 order=4 via={"import":{"from":"@complex/shared-types","imported":"User","importedRange":"2:15-2:19@59:63","kind":"named","local":"User","localRange":"2:15-2:19@59:63","resolved":"packages/shared-types/src/index.ts","typeOnly":true}} prov={"backend":"native","confidence":"high","resolution":"import"}
 ref packages/shared-types/src/user.ts:1:18-1:22 type "User" -> packages/web-app/src/main.ts:2:15-2:19 order=3 via={"import":{"from":"@complex/shared-types","imported":"User","importedRange":"2:15-2:19@59:63","kind":"named","local":"User","localRange":"2:15-2:19@59:63","resolved":"packages/shared-types/src/index.ts","typeOnly":true},"importBinding":"imported"}
+ref packages/shared-types/src/user.ts:2:3-2:5 variable "id" -> packages/shared-types/src/user.ts:2:3-2:5 order=0
+ref packages/shared-types/src/user.ts:3:3-3:7 variable "name" -> packages/shared-types/src/user.ts:3:3-3:7 order=0
 ref packages/utils/src/runtime/index.ts:1:17-1:31 function "getRuntimeInfo" -> packages/utils/src/runtime/index.ts:1:17-1:31 order=0
 ref packages/utils/src/runtime/index.ts:1:17-1:31 function "getRuntimeInfo" -> packages/web-app/src/main.ts:3:10-3:24 order=1 via={"import":{"from":"@complex/utils/runtime","imported":"getRuntimeInfo","importedRange":"3:10-3:24@105:119","kind":"named","local":"getRuntimeInfo","localRange":"3:10-3:24@105:119","resolved":"packages/utils/src/runtime/index.ts","typeOnly":false},"importBinding":"imported"}
 ref packages/utils/src/runtime/index.ts:1:17-1:31 function "getRuntimeInfo" -> packages/web-app/src/main.ts:8:19-8:33 order=2 via={"import":{"from":"@complex/utils/runtime","imported":"getRuntimeInfo","importedRange":"3:10-3:24@105:119","kind":"named","local":"getRuntimeInfo","localRange":"3:10-3:24@105:119","resolved":"packages/utils/src/runtime/index.ts","typeOnly":false}} prov={"backend":"native","confidence":"high","resolution":"import"}
 ref packages/utils/src/types.ts:1:18-1:30 type "UtilityTypes" -> packages/utils/src/types.ts:1:18-1:30 order=0
+ref packages/utils/src/types.ts:2:3-2:5 variable "id" -> packages/utils/src/types.ts:2:3-2:5 order=0
+ref packages/utils/src/types.ts:3:3-3:7 variable "tags" -> packages/utils/src/types.ts:3:3-3:7 order=0
 ref packages/web-app/src/UserProfile.tsx:6:14-6:25 variable "UserProfile" -> packages/web-app/src/UserProfile.tsx:6:14-6:25 order=0
 ref packages/web-app/src/UserProfile.tsx:6:57-6:61 variable "user" -> packages/web-app/src/UserProfile.tsx:6:57-6:61 order=0
 ref packages/web-app/src/UserProfile.tsx:6:57-6:61 variable "user" -> packages/web-app/src/UserProfile.tsx:7:16-7:20 order=1
@@ -178,9 +184,15 @@ refs packages/rust-lib/src/utils.rs:1:8-1:14 function "helper" -> ok packages/ru
 refs packages/rust-lib/src/utils.rs:5:8-5:21 function "exported_func" -> ok packages/rust-lib/src/utils.rs:5:8-5:21 function "exported_func" coverage=complete scope=indexed_candidates reasons=[] affected=[] count=1 prov={"backend":"native","confidence":"high","resolution":"exact"}
 refs packages/shared-types/src/globals.d.ts:1:19-1:22 type "App" -> ok packages/shared-types/src/globals.d.ts:1:19-1:22 type "App" coverage=complete scope=indexed_candidates reasons=[] affected=[] count=1 prov={"backend":"native","confidence":"high","resolution":"exact"}
 refs packages/shared-types/src/globals.d.ts:2:13-2:25 type "GlobalConfig" -> ok packages/shared-types/src/globals.d.ts:2:13-2:25 type "GlobalConfig" coverage=complete scope=indexed_candidates reasons=[] affected=[] count=1 prov={"backend":"native","confidence":"high","resolution":"exact"}
+refs packages/shared-types/src/globals.d.ts:3:5-3:11 variable "apiUrl" -> ok packages/shared-types/src/globals.d.ts:3:5-3:11 variable "apiUrl" coverage=partial scope=indexed_candidates reasons=["strategy_unavailable"] affected=["packages/core-logic/src/auth.ts"] count=1 prov={"backend":"native","confidence":"high","resolution":"exact"}
+refs packages/shared-types/src/globals.d.ts:4:5-4:12 variable "timeout" -> ok packages/shared-types/src/globals.d.ts:4:5-4:12 variable "timeout" coverage=partial scope=indexed_candidates reasons=["strategy_unavailable"] affected=["packages/core-logic/src/auth.ts"] count=1 prov={"backend":"native","confidence":"high","resolution":"exact"}
 refs packages/shared-types/src/user.ts:1:18-1:22 type "User" -> ok packages/shared-types/src/user.ts:1:18-1:22 type "User" coverage=complete scope=indexed_candidates reasons=[] affected=[] count=7 prov={"backend":"native","confidence":"high","resolution":"exact"}
+refs packages/shared-types/src/user.ts:2:3-2:5 variable "id" -> ok packages/shared-types/src/user.ts:2:3-2:5 variable "id" coverage=partial scope=indexed_candidates reasons=["strategy_unavailable"] affected=["packages/core-logic/src/auth.ts","packages/utils/src/types.ts"] count=1 prov={"backend":"native","confidence":"high","resolution":"exact"}
+refs packages/shared-types/src/user.ts:3:3-3:7 variable "name" -> ok packages/shared-types/src/user.ts:3:3-3:7 variable "name" coverage=partial scope=indexed_candidates reasons=["strategy_unavailable"] affected=["packages/core-logic/src/auth.ts","packages/web-app/src/UserProfile.tsx"] count=1 prov={"backend":"native","confidence":"high","resolution":"exact"}
 refs packages/utils/src/runtime/index.ts:1:17-1:31 function "getRuntimeInfo" -> ok packages/utils/src/runtime/index.ts:1:17-1:31 function "getRuntimeInfo" coverage=complete scope=indexed_candidates reasons=[] affected=[] count=3 prov={"backend":"native","confidence":"high","resolution":"exact"}
 refs packages/utils/src/types.ts:1:18-1:30 type "UtilityTypes" -> ok packages/utils/src/types.ts:1:18-1:30 type "UtilityTypes" coverage=complete scope=indexed_candidates reasons=[] affected=[] count=1 prov={"backend":"native","confidence":"high","resolution":"exact"}
+refs packages/utils/src/types.ts:2:3-2:5 variable "id" -> ok packages/utils/src/types.ts:2:3-2:5 variable "id" coverage=partial scope=indexed_candidates reasons=["strategy_unavailable"] affected=["packages/core-logic/src/auth.ts","packages/shared-types/src/user.ts"] count=1 prov={"backend":"native","confidence":"high","resolution":"exact"}
+refs packages/utils/src/types.ts:3:3-3:7 variable "tags" -> ok packages/utils/src/types.ts:3:3-3:7 variable "tags" coverage=complete scope=indexed_candidates reasons=[] affected=[] count=1 prov={"backend":"native","confidence":"high","resolution":"exact"}
 refs packages/web-app/src/UserProfile.tsx:6:14-6:25 variable "UserProfile" -> ok packages/web-app/src/UserProfile.tsx:6:14-6:25 variable "UserProfile" coverage=complete scope=indexed_candidates reasons=[] affected=[] count=1 prov={"backend":"native","confidence":"high","resolution":"exact"}
 refs packages/web-app/src/UserProfile.tsx:6:57-6:61 variable "user" -> ok packages/web-app/src/UserProfile.tsx:6:57-6:61 variable "user" coverage=complete scope=indexed_candidates reasons=[] affected=[] count=2 prov={"backend":"native","confidence":"high","resolution":"exact"}
 refs packages/web-app/src/main.ts:11:9-11:13 variable "user" -> ok packages/web-app/src/main.ts:11:9-11:13 variable "user" coverage=complete scope=indexed_candidates reasons=[] affected=[] count=2 prov={"backend":"native","confidence":"high","resolution":"exact"}

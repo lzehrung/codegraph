@@ -2,6 +2,8 @@
 # Graph edges resolved for tests/edge-corpus/typescript (one index per scenario directory).
 context module commonjs/values-consumer.js@1:1-3:1 -[calls]-> commonjs/values.js::count@2:10 site=2:16
 context module commonjs/widget-consumer.js@1:1-3:1 -[calls]-> commonjs/widget.js::create@3:10 site=2:25
+context module interface-property-implementers/implementers.ts@1:1-11:1 -[calls]-> interface-property-implementers/contract.ts::read@3:17 site=7:1
+context module interface-property-implementers/implementers.ts@1:1-11:1 -[calls]-> interface-property-implementers/contract.ts::read@3:17 site=8:1
 context module syntax/split-generic-method.ts@1:1-33:1 -[calls]-> syntax/split-generic-method.ts::m@10:12 site=14:15
 context module syntax/split-generic-method.ts@1:1-33:1 -[calls]-> syntax/split-generic-method.ts::m@10:12 site=15:15
 context module syntax/split-generic-method.ts@1:1-33:1 -[calls]-> syntax/split-generic-method.ts::m@19:3 site=23:12
@@ -13,6 +15,9 @@ file commonjs/values-consumer.js -> commonjs/values.js raw=./values
 file commonjs/widget-consumer.js -> commonjs/widget.js raw=./widget
 file cross-file-receivers/main.ts -> cross-file-receivers/repo.ts raw=./repo
 file interface-prop-literal-destructure-rename/main.ts -> interface-prop-literal-destructure-rename/repo.ts type-only raw=./repo
+file interface-properties/read.tsx -> interface-properties/line.ts type-only raw=./line
+file interface-property-implementers/implementers.ts -> interface-property-implementers/contract.ts raw=./contract
+file interface-property-structural-class/plain.ts -> interface-property-structural-class/line.ts type-only raw=./line
 file loop-catch-shadow-js/use.js -> loop-catch-shadow-js/lib.js raw=./lib.js
 file loop-catch-shadow/use.ts -> loop-catch-shadow/lib.ts raw=./lib
 file modules/barrel.ts -> modules/extra.ts raw=./extra
@@ -93,11 +98,34 @@ symbol cross-file-receivers/main.ts::i@14:3 -[member_of]-> cross-file-receivers/
 symbol cross-file-receivers/main.ts::i@14:3 -[uses]-> cross-file-receivers/repo.ts::Line@6:18
 symbol cross-file-receivers/other.ts::make@4:10 -[member_of]-> cross-file-receivers/other.ts::Other@1:14
 symbol cross-file-receivers/other.ts::save@3:3 -[member_of]-> cross-file-receivers/other.ts::Other@1:14
+symbol cross-file-receivers/other.ts::sku@6:30 -[member_of]-> cross-file-receivers/other.ts::OtherLine@6:18
 symbol cross-file-receivers/repo.ts::make@4:10 -[member_of]-> cross-file-receivers/repo.ts::Repo@1:14
 symbol cross-file-receivers/repo.ts::save@3:3 -[member_of]-> cross-file-receivers/repo.ts::Repo@1:14
+symbol cross-file-receivers/repo.ts::sku@6:25 -[member_of]-> cross-file-receivers/repo.ts::Line@6:18
 symbol interface-prop-literal-destructure-rename/main.ts::Line@import -[Line]-> interface-prop-literal-destructure-rename/repo.ts::Line@1:18
 symbol interface-prop-literal-destructure-rename/main.ts::make@2:17 -[uses]-> interface-prop-literal-destructure-rename/repo.ts::Line@1:18
 symbol interface-prop-literal-destructure-rename/main.ts::read@3:17 -[uses]-> interface-prop-literal-destructure-rename/repo.ts::Line@1:18
+symbol interface-prop-literal-destructure-rename/repo.ts::sku@2:3 -[member_of]-> interface-prop-literal-destructure-rename/repo.ts::Line@1:18
+symbol interface-prop-literal-destructure-rename/repo.ts::sku@5:26 -[member_of]-> interface-prop-literal-destructure-rename/repo.ts::Decoy@5:18
+symbol interface-properties/line.ts::ChildLine@9:18 -[extends]-> interface-properties/line.ts::OrderLine@5:18 site=9:36
+symbol interface-properties/line.ts::aliasKey@13:3 -[member_of]-> interface-properties/line.ts::AliasedLine@12:13
+symbol interface-properties/line.ts::itemKey@10:30 -[member_of]-> interface-properties/line.ts::OtherLine@10:18
+symbol interface-properties/line.ts::itemKey@2:12 -[member_of]-> interface-properties/line.ts::OrderLine@1:18
+symbol interface-properties/line.ts::mergedLabel@6:3 -[member_of]-> interface-properties/line.ts::OrderLine@5:18
+symbol interface-properties/read.tsx::AliasedLine@import -[AliasedLine]-> interface-properties/line.ts::AliasedLine@12:13
+symbol interface-properties/read.tsx::ChildLine@import -[ChildLine]-> interface-properties/line.ts::ChildLine@9:18
+symbol interface-properties/read.tsx::OtherLine@import -[OtherLine]-> interface-properties/line.ts::OtherLine@10:18
+symbol interface-properties/read.tsx::destructure@11:17 -[uses]-> interface-properties/line.ts::ChildLine@9:18
+symbol interface-properties/read.tsx::readLine@3:17 -[uses]-> interface-properties/line.ts::AliasedLine@12:13
+symbol interface-properties/read.tsx::readLine@3:17 -[uses]-> interface-properties/line.ts::ChildLine@9:18
+symbol interface-properties/read.tsx::readLine@3:17 -[uses]-> interface-properties/line.ts::OtherLine@10:18
+symbol interface-property-implementers/contract.ts::state@1:25 -[member_of]-> interface-property-implementers/contract.ts::Init@1:18
+symbol interface-property-implementers/implementers.ts::Init@import -[Init]-> interface-property-implementers/contract.ts::Init@1:18
+symbol interface-property-implementers/implementers.ts::Model@3:7 -[implements]-> interface-property-implementers/contract.ts::Init@1:18 site=3:24
+symbol interface-property-implementers/implementers.ts::read@import -[read]-> interface-property-implementers/contract.ts::read@3:17
+symbol interface-property-mapped-template/line.ts::sku@2:3 -[member_of]-> interface-property-mapped-template/line.ts::Line@1:18
+symbol interface-property-structural-class/line.ts::sku@2:3 -[member_of]-> interface-property-structural-class/line.ts::Line@1:18
+symbol interface-property-structural-class/plain.ts::Line@import -[Line]-> interface-property-structural-class/line.ts::Line@1:18
 symbol loop-catch-shadow-js/use.js::helper@import -[helper]-> loop-catch-shadow-js/lib.js::helper@1:17
 symbol loop-catch-shadow-js/use.js::plain@20:17 -[calls]-> loop-catch-shadow-js/lib.js::helper@1:17 site=21:10
 symbol loop-catch-shadow-js/use.js::plain@20:17 -[uses]-> loop-catch-shadow-js/lib.js::helper@1:17
@@ -214,4 +242,7 @@ symbol syntax/split-generic-method.ts::m@17:19 -[member_of]-> syntax/split-gener
 symbol syntax/split-generic-method.ts::m@19:3 -[member_of]-> syntax/split-generic-method.ts::SplitClass@18:7
 symbol syntax/split-generic-method.ts::m@1:15 -[member_of]-> syntax/split-generic-method.ts::B@1:11
 symbol syntax/split-generic-method.ts::m@3:3 -[member_of]-> syntax/split-generic-method.ts::A@2:11
+symbol tsx/field-chain.tsx::FieldChain@7:10 -[calls]-> tsx/field-chain.tsx::open@2:5 site=8:22
+symbol tsx/field-chain.tsx::FieldChain@7:10 -[calls]-> tsx/field-chain.tsx::open@2:5 site=9:22
+symbol tsx/field-chain.tsx::controller@5:21 -[member_of]-> tsx/field-chain.tsx::PanelProps@5:6
 symbol tsx/field-chain.tsx::open@2:5 -[member_of]-> tsx/field-chain.tsx::Controller@1:7

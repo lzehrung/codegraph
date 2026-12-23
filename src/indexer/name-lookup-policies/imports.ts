@@ -9,6 +9,10 @@ import { RUBY_IMPORT_NAME_RULES } from "./ruby-imports.js";
 
 const NO_RULES: ImportNameRules = {};
 const STYLESHEET_RULES: ImportNameRules = { starExpansion: { localFallback: "exports-only" } };
+const TYPESCRIPT_IMPORT_RULES: ImportNameRules = {
+  moduleLocals: { excludeMembers: true },
+  starExpansion: { excludeMembers: true },
+};
 const RULES: Readonly<Record<string, ImportNameRules>> = {
   c: { includedAmbiguity: "continue" },
   csharp: CSHARP_IMPORT_NAME_RULES,
@@ -49,6 +53,8 @@ const RULES: Readonly<Record<string, ImportNameRules>> = {
     moduleLocals: { excludeMembers: true },
     starExpansion: { excludeFunctionScoped: true, excludeMembers: true },
   },
+  ts: TYPESCRIPT_IMPORT_RULES,
+  tsx: TYPESCRIPT_IMPORT_RULES,
 };
 
 /**

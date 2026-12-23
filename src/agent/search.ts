@@ -78,6 +78,7 @@ import {
   selectTopFileCandidates,
   selectTopSymbolCandidates,
   symbolHandleAt,
+  symbolScoreTieBreak,
   type FileCandidates,
 } from "./search-index.js";
 
@@ -167,6 +168,7 @@ type MutableSearchResult = Omit<
   neighbors: Map<string, { relation: string; target: string; file?: string }>;
   followUps: Map<string, AgentFollowUp>;
   matchedRankTerms: Set<string>;
+  symbolTieBreak?: number;
 };
 
 type SymbolNeighbor = {
@@ -625,6 +627,8 @@ function addSymbolResults(
       provenance: createSearchProvenance(relFile, "semantic", "high", snapshot.analysis),
     });
     result.score += candidates.scores[position]!;
+    const tieBreak = symbolScoreTieBreak(candidates, position);
+    if (tieBreak) result.symbolTieBreak = Math.max(result.symbolTieBreak ?? tieBreak, tieBreak);
     addMatchedRankTerms(result, nameMatch, fileMatch, docMatch);
     if (nameMatch.matched.length) {
       addReason(result, `${sqlObject ? "SQL object" : "symbol"} token match: ${nameMatch.matched.join(", ")}`);
@@ -1417,6 +1421,8 @@ function compareResults(left: MutableSearchResult, right: MutableSearchResult): 
   if (capabilityDelta !== 0) return capabilityDelta;
   const coverageDelta = right.matchedRankTerms.size - left.matchedRankTerms.size;
   if (coverageDelta !== 0) return coverageDelta;
+  const tieBreak = (right.symbolTieBreak ?? 0) - (left.symbolTieBreak ?? 0);
+  if (tieBreak) return tieBreak;
   const labelDelta = compareCodeUnits(left.label, right.label);
   if (labelDelta !== 0) return labelDelta;
   const fileDelta = compareCodeUnits(left.file, right.file);

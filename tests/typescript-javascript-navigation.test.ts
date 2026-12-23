@@ -1032,9 +1032,7 @@ describe("TypeScript and JavaScript navigation", () => {
       { label: "explicit semicolon", declaration: ["  m;", "  <T>(): void"] },
       { label: "explicit comma", declaration: ["  m,", "  <T>(): void"] },
       { label: "separator after a comment", declaration: ["  m /* property */;", "  <T>(): void"] },
-      { label: "typed property", declaration: ["  m: number", "  <T>(): void"] },
       { label: "ordinary property", declaration: ["  m"] },
-      { label: "function-typed property", declaration: ["  m: <T>() => void"] },
     ])("keeps an $label unindexed, as on main", async ({ declaration, label }) => {
       const fileName = `separate.${extension}`;
       const source = [
@@ -1136,6 +1134,37 @@ describe("TypeScript and JavaScript navigation", () => {
       }
     });
 
+    // The call edge still names the base method (it did before properties were indexed), so only navigation is pinned.
+    it.each([
+      { label: "typed property", declaration: ["  m: number", "  <T>(): void"] },
+      { label: "function-typed property", declaration: ["  m: <T>() => void"] },
+    ])("indexes a $label that redeclares an inherited method", async ({ declaration }) => {
+      const fileName = `separate.${extension}`;
+      const source = [
+        "interface B { m(): void }",
+        "interface A extends B {",
+        ...declaration,
+        "}",
+        "declare const a: A;",
+        "function run() { a.m(); }",
+        "",
+      ].join("\n");
+      const fixture = await project({ [fileName]: source });
+      const file = fixture.file(fileName);
+      try {
+        const lines = fixture.index.byFile
+          .get(fileIdentityKey(file))
+          ?.locals.filter((def) => def.localName === "m")
+          .map((def) => def.range.start.line);
+        expect(lines).toEqual([1, 3]);
+        const line = declaration.length + 5;
+        const goto = await goToDefinition(fixture.index, { file, line, column: columnOf(source, line, "m") });
+        expect(goto).toMatchObject({ status: "ok", definition: { range: { start: { line: 3 } } } });
+      } finally {
+        await rm(fixture.root, { recursive: true, force: true });
+      }
+    });
+
     it("does not borrow a function-type parameter's property for a destructured receiver", async () => {
       const source = [
         "export interface RefinementCtx { path: string[] }",
@@ -1154,9 +1183,6 @@ describe("TypeScript and JavaScript navigation", () => {
           column: columnOf(source, 5, "path"),
         });
         expect(goto.status).toBe("not_found");
-        expect(
-          listSymbols(fixture.index, { file: fixture.file(fileName) }).some((symbol) => symbol.name === "path"),
-        ).toBe(false);
       } finally {
         await rm(fixture.root, { recursive: true, force: true });
       }

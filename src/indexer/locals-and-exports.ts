@@ -699,6 +699,7 @@ export function collectLocalsAndExportsFromSource(
     range: Range,
     node?: SyntaxNodeLike,
     callable?: CallableIdentity,
+    structuralProperty = false,
   ): SymbolDef => {
     let lineSpan: number | undefined;
     if (
@@ -742,9 +743,14 @@ export function collectLocalsAndExportsFromSource(
     const splitMethod =
       kind === SymbolKind.Function &&
       (node?.parent?.type === "property_signature" || node?.parent?.type === "public_field_definition");
-    if (splitMethod || (node && isTypeMemberDeclaration(node, declarationPolicy?.promotedProperties?.variable))) {
+    if (
+      structuralProperty ||
+      splitMethod ||
+      (node && isTypeMemberDeclaration(node, declarationPolicy?.promotedProperties?.variable))
+    ) {
       base.isMember = true;
     }
+    if (structuralProperty) base.structuralProperty = true;
     if (declarationPolicy?.nominalArity && node) {
       const nominalType = kind === SymbolKind.Class || kind === SymbolKind.Interface || kind === SymbolKind.TypeAlias;
       if (nominalType) {
@@ -840,6 +846,7 @@ export function collectLocalsAndExportsFromSource(
     range: Range,
     node?: SyntaxNodeLike,
     callable?: CallableIdentity,
+    structuralProperty = false,
   ) => {
     if (!localName) return;
     if (range.start.index !== undefined && range.start.index === range.end.index) return;
@@ -854,7 +861,7 @@ export function collectLocalsAndExportsFromSource(
       return;
     }
     seenLocals.set(key, locals.length);
-    const def = buildSymbolDef(localName, kind, range, node, callable);
+    const def = buildSymbolDef(localName, kind, range, node, callable, structuralProperty);
     locals.push(def);
     if (moduleNames && !def.functionScoped && !def.isMember) {
       moduleNames.add(support.normalizeIdentifier(localName));
@@ -1702,6 +1709,23 @@ export function collectLocalsAndExportsFromSource(
         );
         locals.push(sym);
         exports.push({ type: "local", exportedAs: "default", target: sym });
+      }
+    }
+  }
+
+  // Type-body names are native captures, not lexical declarations or independent exports.
+  // Collect them after export binding and method recovery have selected their own names.
+  const memberName = declarationPolicy?.memberName;
+  if (memberName && nativeQueries) {
+    const root = ensureTree()?.rootNode;
+    if (root) {
+      for (const match of nativeQueries.locals) {
+        for (const capture of match.captures) {
+          if (capture.name !== "member_name") continue;
+          const range = rangeFromNativeCapture(capture, ensureByteIndexMap());
+          const key = root.descendantForIndex(range.start.index!, range.end.index!);
+          if (memberName(key)) pushLocal(capture.text, SymbolKind.Variable, range, key, undefined, true);
+        }
       }
     }
   }

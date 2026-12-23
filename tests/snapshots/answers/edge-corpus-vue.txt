@@ -4,7 +4,7 @@
 file composition/App.vue language=vue identifiers=37 declarations=14 syntax=available
 file composition/SummaryCard.vue language=vue identifiers=6 declarations=2 syntax=available
 file composition/labels.ts language=ts identifiers=5 declarations=2 syntax=available
-file composition/records.ts language=ts identifiers=13 declarations=4 syntax=available
+file composition/records.ts language=ts identifiers=13 declarations=5 syntax=available
 goto composition/App.vue:10:18 "makeRecord" -> ok composition/records.ts:2:17-2:27 function "makeRecord" via={"exportedName":"makeRecord","importedFrom":"composition/records.ts"} prov={"backend":"native","confidence":"high","resolution":"import"}
 goto composition/App.vue:10:7 "appState" -> ok composition/App.vue:10:7-10:15 variable "appState" prov={"backend":"native","confidence":"high","resolution":"exact"}
 goto composition/App.vue:11:17 "makeRecord" -> ok composition/records.ts:2:17-2:27 function "makeRecord" via={"exportedName":"makeRecord","importedFrom":"composition/records.ts"} prov={"backend":"native","confidence":"high","resolution":"import"}
@@ -54,7 +54,7 @@ goto composition/labels.ts:1:56 "value" -> ok composition/labels.ts:1:32-1:37 va
 goto composition/labels.ts:1:62 "trim" -> not_found "No matching receiver member definition"
 goto composition/labels.ts:1:69 "toLowerCase" -> not_found "No matching receiver member definition"
 goto composition/records.ts:1:18 "RecordOptions" -> ok composition/records.ts:1:18-1:31 type "RecordOptions" prov={"backend":"native","confidence":"high","resolution":"exact"}
-goto composition/records.ts:1:34 "enabled" -> not_found "No matching local or imported definition"
+goto composition/records.ts:1:34 "enabled" -> ok composition/records.ts:1:34-1:41 variable "enabled" prov={"backend":"native","confidence":"high","resolution":"exact"}
 goto composition/records.ts:2:17 "makeRecord" -> ok composition/records.ts:2:17-2:27 function "makeRecord" prov={"backend":"native","confidence":"high","resolution":"exact"}
 goto composition/records.ts:2:41 "label" -> not_found "No matching local or imported definition"
 goto composition/records.ts:2:57 "enabled" -> not_found "No matching local or imported definition"
@@ -66,7 +66,7 @@ goto composition/records.ts:3:79 "label" -> not_found "No matching local or impo
 goto composition/records.ts:3:86 "record" -> ok composition/records.ts:3:30-3:36 variable "record" prov={"backend":"native","confidence":"high","resolution":"exact"}
 goto composition/records.ts:3:93 "label" -> not_found "No matching receiver member definition"
 goto composition/records.ts:3:99 "trim" -> not_found "No matching receiver member definition"
-project tests/edge-corpus/vue/composition files=4 goto=61 declarations=22 referenceTargets=23
+project tests/edge-corpus/vue/composition files=4 goto=61 declarations=23 referenceTargets=24
 ref composition/App.vue:10:7-10:15 variable "appState" -> composition/App.vue:10:7-10:15 order=0
 ref composition/App.vue:10:7-10:15 variable "appState" -> composition/App.vue:15:22-15:30 order=1
 ref composition/App.vue:11:7-11:14 variable "initial" -> composition/App.vue:11:7-11:14 order=0
@@ -110,6 +110,7 @@ ref composition/labels.ts:1:32-1:37 variable "value" -> composition/labels.ts:1:
 ref composition/records.ts:1:18-1:31 type "RecordOptions" -> composition/App.vue:14:16-14:29 order=1 via={"import":{"from":"./records.ts","imported":"RecordOptions","importedRange":"6:41-6:54@141:154","kind":"named","local":"RecordOptions","localRange":"6:41-6:54@141:154","resolved":"composition/records.ts","typeOnly":true}} prov={"backend":"native","confidence":"high","resolution":"import"}
 ref composition/records.ts:1:18-1:31 type "RecordOptions" -> composition/App.vue:6:41-6:54 order=0 via={"import":{"from":"./records.ts","imported":"RecordOptions","importedRange":"6:41-6:54@141:154","kind":"named","local":"RecordOptions","localRange":"6:41-6:54@141:154","resolved":"composition/records.ts","typeOnly":true},"importBinding":"imported"}
 ref composition/records.ts:1:18-1:31 type "RecordOptions" -> composition/records.ts:1:18-1:31 order=2
+ref composition/records.ts:1:34-1:41 variable "enabled" -> composition/records.ts:1:34-1:41 order=0
 ref composition/records.ts:2:17-2:27 function "makeRecord" -> composition/App.vue:10:18-10:28 order=1 via={"import":{"from":"./records.ts","imported":"makeRecord","importedRange":"6:10-6:20@110:120","kind":"named","local":"makeRecord","localRange":"6:10-6:20@110:120","resolved":"composition/records.ts","typeOnly":false}} prov={"backend":"native","confidence":"high","resolution":"import"}
 ref composition/records.ts:2:17-2:27 function "makeRecord" -> composition/App.vue:11:17-11:27 order=2 via={"import":{"from":"./records.ts","imported":"makeRecord","importedRange":"6:10-6:20@110:120","kind":"named","local":"makeRecord","localRange":"6:10-6:20@110:120","resolved":"composition/records.ts","typeOnly":false}} prov={"backend":"native","confidence":"high","resolution":"import"}
 ref composition/records.ts:2:17-2:27 function "makeRecord" -> composition/App.vue:6:10-6:20 order=0 via={"import":{"from":"./records.ts","imported":"makeRecord","importedRange":"6:10-6:20@110:120","kind":"named","local":"makeRecord","localRange":"6:10-6:20@110:120","resolved":"composition/records.ts","typeOnly":false},"importBinding":"imported"}
@@ -140,6 +141,7 @@ refs composition/SummaryCard.vue:8:7-8:18 variable "SummaryCard" -> ok compositi
 refs composition/labels.ts:1:17-1:31 function "normalizeLabel" -> ok composition/labels.ts:1:17-1:31 function "normalizeLabel" coverage=complete scope=indexed_candidates reasons=[] affected=[] count=7 prov={"backend":"native","confidence":"high","resolution":"exact"}
 refs composition/labels.ts:1:32-1:37 variable "value" -> ok composition/labels.ts:1:32-1:37 variable "value" coverage=complete scope=indexed_candidates reasons=[] affected=[] count=2 prov={"backend":"native","confidence":"high","resolution":"exact"}
 refs composition/records.ts:1:18-1:31 type "RecordOptions" -> ok composition/records.ts:1:18-1:31 type "RecordOptions" coverage=complete scope=indexed_candidates reasons=[] affected=[] count=3 prov={"backend":"native","confidence":"high","resolution":"exact"}
+refs composition/records.ts:1:34-1:41 variable "enabled" -> ok composition/records.ts:1:34-1:41 variable "enabled" coverage=partial scope=indexed_candidates reasons=["strategy_unavailable"] affected=["composition/App.vue","composition/records.ts"] count=1 prov={"backend":"native","confidence":"high","resolution":"exact"}
 refs composition/records.ts:2:17-2:27 function "makeRecord" -> ok composition/records.ts:2:17-2:27 function "makeRecord" coverage=complete scope=indexed_candidates reasons=[] affected=[] count=4 prov={"backend":"native","confidence":"high","resolution":"exact"}
 refs composition/records.ts:3:17-3:29 function "updateRecord" -> ok composition/records.ts:3:17-3:29 function "updateRecord" coverage=complete scope=indexed_candidates reasons=[] affected=[] count=3 prov={"backend":"native","confidence":"high","resolution":"exact"}
 refs composition/records.ts:3:30-3:36 variable "record" -> ok composition/records.ts:3:30-3:36 variable "record" coverage=complete scope=indexed_candidates reasons=[] affected=[] count=3 prov={"backend":"native","confidence":"high","resolution":"exact"}
