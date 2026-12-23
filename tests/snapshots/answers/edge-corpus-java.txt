@@ -24,6 +24,7 @@ file navigation/consumer/ShadowedLocal.java language=java identifiers=6 declarat
 file navigation/consumer/StaticWildcard.java language=java identifiers=6 declarations=2 syntax=available
 file navigation/consumer/Visibility.java language=java identifiers=13 declarations=3 syntax=available
 file navigation/decoy/Service.java language=java identifiers=6 declarations=4 syntax=available
+file outside-supertype/Task.java language=java identifiers=9 declarations=2 syntax=available
 file receiver-guards/anonymous-class-override/app/Base.java language=java identifiers=5 declarations=3 syntax=available
 file receiver-guards/anonymous-class-override/app/Main.java language=java identifiers=30 declarations=11 syntax=available
 file receiver-guards/anonymous-class-override/app/Other.java language=java identifiers=4 declarations=2 syntax=available
@@ -392,6 +393,15 @@ goto navigation/decoy/Service.java:4:17 "send" -> ok navigation/decoy/Service.ja
 goto navigation/decoy/Service.java:4:22 "String" -> not_found "No matching local or imported definition"
 goto navigation/decoy/Service.java:4:29 "text" -> ok navigation/decoy/Service.java:4:29-4:33 variable "text" prov={"backend":"native","confidence":"high","resolution":"exact"}
 goto navigation/decoy/Service.java:5:25 "Nested" -> ok navigation/decoy/Service.java:5:25-5:31 class "Nested" prov={"backend":"native","confidence":"high","resolution":"exact"}
+goto outside-supertype/Task.java:1:13 "util" -> not_found "No matching local or imported definition"
+goto outside-supertype/Task.java:1:18 "concurrent" -> not_found "No matching local or imported definition"
+goto outside-supertype/Task.java:1:29 "Callable" -> not_found "No matching local or imported definition"
+goto outside-supertype/Task.java:1:8 "java" -> not_found "No matching local or imported definition"
+goto outside-supertype/Task.java:3:23 "Callable" -> not_found "No matching local or imported definition"
+goto outside-supertype/Task.java:3:32 "Integer" -> not_found "No matching local or imported definition"
+goto outside-supertype/Task.java:3:7 "Task" -> ok outside-supertype/Task.java:3:7-3:11 class "Task" prov={"backend":"native","confidence":"high","resolution":"exact"}
+goto outside-supertype/Task.java:4:10 "Integer" -> not_found "No matching local or imported definition"
+goto outside-supertype/Task.java:4:18 "call" -> ok outside-supertype/Task.java:4:18-4:22 function "call" prov={"backend":"native","confidence":"high","resolution":"exact"}
 goto receiver-guards/anonymous-class-override/app/Base.java:1:16 "app" -> not_found "No matching local or imported definition"
 goto receiver-guards/anonymous-class-override/app/Base.java:1:9 "guard5" -> not_found "No matching local or imported definition"
 goto receiver-guards/anonymous-class-override/app/Base.java:2:14 "Base" -> ok receiver-guards/anonymous-class-override/app/Base.java:2:14-2:18 class "Base" prov={"backend":"native","confidence":"high","resolution":"exact"}
@@ -668,6 +678,7 @@ goto static-argument/Members.java:7:7 "B" -> ok static-argument/Members.java:7:7
 project tests/edge-corpus/java/cross-file-receivers files=4 goto=79 declarations=31 referenceTargets=31
 project tests/edge-corpus/java/indirect-consumer-field-refs files=3 goto=26 declarations=10 referenceTargets=10
 project tests/edge-corpus/java/navigation files=16 goto=237 declarations=82 referenceTargets=83
+project tests/edge-corpus/java/outside-supertype files=1 goto=9 declarations=2 referenceTargets=2
 project tests/edge-corpus/java/receiver-guards files=22 goto=183 declarations=69 referenceTargets=69
 project tests/edge-corpus/java/receiver-scope files=3 goto=79 declarations=28 referenceTargets=28
 project tests/edge-corpus/java/static-argument files=1 goto=11 declarations=7 referenceTargets=7
@@ -920,6 +931,8 @@ ref navigation/decoy/Service.java:3:14-3:21 class "Service" -> navigation/decoy/
 ref navigation/decoy/Service.java:4:17-4:21 function "send" -> navigation/decoy/Service.java:4:17-4:21 order=0
 ref navigation/decoy/Service.java:4:29-4:33 variable "text" -> navigation/decoy/Service.java:4:29-4:33 order=0
 ref navigation/decoy/Service.java:5:25-5:31 class "Nested" -> navigation/decoy/Service.java:5:25-5:31 order=0
+ref outside-supertype/Task.java:3:7-3:11 class "Task" -> outside-supertype/Task.java:3:7-3:11 order=0
+ref outside-supertype/Task.java:4:18-4:22 function "call" -> outside-supertype/Task.java:4:18-4:22 order=0
 ref receiver-guards/anonymous-class-override/app/Base.java:2:14-2:18 class "Base" -> receiver-guards/anonymous-class-override/app/Base.java:2:14-2:18 order=0
 ref receiver-guards/anonymous-class-override/app/Base.java:2:14-2:18 class "Base" -> receiver-guards/anonymous-class-override/app/Main.java:10:16-10:20 order=2 prov={"backend":"native","confidence":"high","resolution":"exact"}
 ref receiver-guards/anonymous-class-override/app/Base.java:2:14-2:18 class "Base" -> receiver-guards/anonymous-class-override/app/Main.java:15:17-15:21 order=3 prov={"backend":"native","confidence":"high","resolution":"exact"}
@@ -1226,6 +1239,8 @@ refs navigation/decoy/Service.java:3:14-3:21 class "Service" -> ok navigation/de
 refs navigation/decoy/Service.java:4:17-4:21 function "send" -> ok navigation/decoy/Service.java:4:17-4:21 function "send" coverage=partial scope=indexed_candidates reasons=["strategy_unavailable"] affected=["navigation/consumer/Client.java"] count=1 prov={"backend":"native","confidence":"high","resolution":"exact"}
 refs navigation/decoy/Service.java:4:29-4:33 variable "text" -> ok navigation/decoy/Service.java:4:29-4:33 variable "text" coverage=complete scope=indexed_candidates reasons=[] affected=[] count=1 prov={"backend":"native","confidence":"high","resolution":"exact"}
 refs navigation/decoy/Service.java:5:25-5:31 class "Nested" -> ok navigation/decoy/Service.java:5:25-5:31 class "Nested" coverage=complete scope=indexed_candidates reasons=[] affected=[] count=1 prov={"backend":"native","confidence":"high","resolution":"exact"}
+refs outside-supertype/Task.java:3:7-3:11 class "Task" -> ok outside-supertype/Task.java:3:7-3:11 class "Task" coverage=complete scope=indexed_candidates reasons=[] affected=[] count=1 prov={"backend":"native","confidence":"high","resolution":"exact"}
+refs outside-supertype/Task.java:4:18-4:22 function "call" -> ok outside-supertype/Task.java:4:18-4:22 function "call" coverage=complete scope=indexed_candidates reasons=[] affected=[] count=1 prov={"backend":"native","confidence":"high","resolution":"exact"}
 refs receiver-guards/anonymous-class-override/app/Base.java:2:14-2:18 class "Base" -> ok receiver-guards/anonymous-class-override/app/Base.java:2:14-2:18 class "Base" coverage=partial scope=indexed_candidates reasons=["strategy_unavailable"] affected=[] count=6 prov={"backend":"native","confidence":"high","resolution":"exact"}
 refs receiver-guards/anonymous-class-override/app/Base.java:3:14-3:18 function "save" -> ok receiver-guards/anonymous-class-override/app/Base.java:3:14-3:18 function "save" coverage=partial scope=indexed_candidates reasons=["strategy_unavailable"] affected=["receiver-guards/anonymous-class-override/app/Main.java","receiver-guards/lambda-param-shadows-field/app/Main.java"] count=2 prov={"backend":"native","confidence":"high","resolution":"exact"}
 refs receiver-guards/anonymous-class-override/app/Base.java:4:14-4:18 function "keep" -> ok receiver-guards/anonymous-class-override/app/Base.java:4:14-4:18 function "keep" coverage=partial scope=indexed_candidates reasons=["strategy_unavailable"] affected=["receiver-guards/anonymous-class-override/app/Main.java"] count=1 prov={"backend":"native","confidence":"high","resolution":"exact"}

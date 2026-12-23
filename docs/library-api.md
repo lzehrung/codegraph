@@ -199,6 +199,8 @@ From `@lzehrung/codegraph-core/agent`, prefer the `*WithSession` variants when m
 | Rename preview      | `previewRename`                             | -                                                        | Read-only. Returns `safe`, `edits`, `conflicts`, `unsafeSites`, `filenameSuggestions`, and `candidateTests`. Private JS/TS members must keep `#`.                                       |
 | Refactor plan       | `buildRefactorPlan`                         | -                                                        | Read-only. Combines target, references, callers, callees, hierarchy, implementations, candidate tests, and optional rename preview. Check `plan.sectionIssues` and `plan.rename?.safe`. |
 
+`previewRename` may report an unsafe site at a member declaration when a written supertype outside the project could require its name. This does not remove known edits or add reference or hierarchy results. See [language parity](./language-parity.md#type-hierarchy-rename-and-duplicates) for the limits.
+
 ```ts
 import { createAgentSession, findCallersWithSession, previewRenameWithSession } from "@lzehrung/codegraph-core/agent";
 

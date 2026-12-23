@@ -9,6 +9,7 @@ file module/Lookup.swift language=swift identifiers=47 declarations=20 syntax=av
 file module/Overloads.swift language=swift identifiers=24 declarations=9 syntax=available
 file module/ProtocolAndTypes.swift language=swift identifiers=36 declarations=19 syntax=available
 file module/Usage.swift language=swift identifiers=103 declarations=27 syntax=available
+file outside-supertype/Row.swift language=swift identifiers=6 declarations=2 syntax=available
 file protocol-property-witness-rename/Main.swift language=swift identifiers=17 declarations=5 syntax=available
 file protocol-property-witness-rename/Proto.swift language=swift identifiers=6 declarations=4 syntax=available
 file receiver-guards/capture-list-shadows-property/Case33Main.swift language=swift identifiers=14 declarations=6 syntax=available
@@ -372,6 +373,12 @@ goto module/Usage.swift:8:26 "Type" -> not_found "Unresolved qualified type"
 goto module/Usage.swift:8:33 "Labelled" -> ok module/ProtocolAndTypes.swift:10:8-10:16 class "Labelled" via={"exportedName":"Labelled"} prov={"backend":"native","confidence":"high","resolution":"exact"}
 goto module/Usage.swift:8:42 "self" -> not_found "No matching Swift member definition"
 goto module/Usage.swift:8:5 "typedThird" -> ok module/Usage.swift:8:5-8:15 variable "typedThird" prov={"backend":"native","confidence":"high","resolution":"exact"}
+goto outside-supertype/Row.swift:1:8 "SwiftUI" -> not_found "No matching local or imported definition"
+goto outside-supertype/Row.swift:3:13 "View" -> not_found "No matching local or imported definition"
+goto outside-supertype/Row.swift:3:8 "Row" -> ok outside-supertype/Row.swift:3:8-3:11 class "Row" prov={"backend":"native","confidence":"high","resolution":"exact"}
+goto outside-supertype/Row.swift:4:18 "View" -> not_found "No matching local or imported definition"
+goto outside-supertype/Row.swift:4:25 "Text" -> not_found "No matching local or imported definition"
+goto outside-supertype/Row.swift:4:7 "body" -> ok outside-supertype/Row.swift:4:7-4:11 variable "body" prov={"backend":"native","confidence":"high","resolution":"exact"}
 goto protocol-property-witness-rename/Main.swift:1:13 "HasRepo" -> ok protocol-property-witness-rename/Proto.swift:4:10-4:17 type "HasRepo" via={"exportedName":"HasRepo"} prov={"backend":"native","confidence":"high","resolution":"exact"}
 goto protocol-property-witness-rename/Main.swift:1:7 "Main" -> ok protocol-property-witness-rename/Main.swift:1:7-1:11 class "Main" prov={"backend":"native","confidence":"high","resolution":"exact"}
 goto protocol-property-witness-rename/Main.swift:2:13 "Repo" -> ok protocol-property-witness-rename/Proto.swift:1:7-1:11 class "Repo" via={"exportedName":"Repo"} prov={"backend":"native","confidence":"high","resolution":"exact"}
@@ -824,6 +831,7 @@ goto written-type-guards/Use.swift:99:5 "inheritedOnly" -> not_found "No matchin
 project tests/edge-corpus/swift/closure-parameter-shadow files=1 goto=49 declarations=19 referenceTargets=19
 project tests/edge-corpus/swift/cross-file-receivers files=3 goto=88 declarations=31 referenceTargets=31
 project tests/edge-corpus/swift/module files=4 goto=210 declarations=75 referenceTargets=75
+project tests/edge-corpus/swift/outside-supertype files=1 goto=6 declarations=2 referenceTargets=2
 project tests/edge-corpus/swift/protocol-property-witness-rename files=2 goto=23 declarations=9 referenceTargets=9
 project tests/edge-corpus/swift/receiver-guards files=10 goto=86 declarations=43 referenceTargets=43
 project tests/edge-corpus/swift/static-argument files=1 goto=14 declarations=7 referenceTargets=7
@@ -1094,6 +1102,8 @@ ref module/Usage.swift:62:24-62:29 variable "decoy" -> module/Usage.swift:62:49-
 ref module/Usage.swift:62:6-62:15 function "unrelated" -> module/Usage.swift:62:6-62:15 order=0
 ref module/Usage.swift:6:5-6:15 variable "typedAgain" -> module/Usage.swift:6:5-6:15 order=0
 ref module/Usage.swift:8:5-8:15 variable "typedThird" -> module/Usage.swift:8:5-8:15 order=0
+ref outside-supertype/Row.swift:3:8-3:11 class "Row" -> outside-supertype/Row.swift:3:8-3:11 order=0
+ref outside-supertype/Row.swift:4:7-4:11 variable "body" -> outside-supertype/Row.swift:4:7-4:11 order=0
 ref protocol-property-witness-rename/Main.swift:1:7-1:11 class "Main" -> protocol-property-witness-rename/Main.swift:1:7-1:11 order=0
 ref protocol-property-witness-rename/Main.swift:1:7-1:11 class "Main" -> protocol-property-witness-rename/Main.swift:4:25-4:29 order=1
 ref protocol-property-witness-rename/Main.swift:2:7-2:11 variable "repo" -> protocol-property-witness-rename/Main.swift:2:7-2:11 order=0
@@ -1583,6 +1593,8 @@ refs module/Usage.swift:62:24-62:29 variable "decoy" -> ok module/Usage.swift:62
 refs module/Usage.swift:62:6-62:15 function "unrelated" -> ok module/Usage.swift:62:6-62:15 function "unrelated" coverage=complete scope=indexed_candidates reasons=[] affected=[] count=1 prov={"backend":"native","confidence":"high","resolution":"exact"}
 refs module/Usage.swift:6:5-6:15 variable "typedAgain" -> ok module/Usage.swift:6:5-6:15 variable "typedAgain" coverage=complete scope=indexed_candidates reasons=[] affected=[] count=1 prov={"backend":"native","confidence":"high","resolution":"exact"}
 refs module/Usage.swift:8:5-8:15 variable "typedThird" -> ok module/Usage.swift:8:5-8:15 variable "typedThird" coverage=complete scope=indexed_candidates reasons=[] affected=[] count=1 prov={"backend":"native","confidence":"high","resolution":"exact"}
+refs outside-supertype/Row.swift:3:8-3:11 class "Row" -> ok outside-supertype/Row.swift:3:8-3:11 class "Row" coverage=complete scope=indexed_candidates reasons=[] affected=[] count=1 prov={"backend":"native","confidence":"high","resolution":"exact"}
+refs outside-supertype/Row.swift:4:7-4:11 variable "body" -> ok outside-supertype/Row.swift:4:7-4:11 variable "body" coverage=complete scope=indexed_candidates reasons=[] affected=[] count=1 prov={"backend":"native","confidence":"high","resolution":"exact"}
 refs protocol-property-witness-rename/Main.swift:1:7-1:11 class "Main" -> ok protocol-property-witness-rename/Main.swift:1:7-1:11 class "Main" coverage=complete scope=indexed_candidates reasons=[] affected=[] count=2 prov={"backend":"native","confidence":"high","resolution":"exact"}
 refs protocol-property-witness-rename/Main.swift:2:7-2:11 variable "repo" -> ok protocol-property-witness-rename/Main.swift:2:7-2:11 variable "repo" coverage=partial scope=indexed_candidates reasons=["strategy_unavailable"] affected=["protocol-property-witness-rename/Main.swift"] count=1 prov={"backend":"native","confidence":"high","resolution":"exact"}
 refs protocol-property-witness-rename/Main.swift:4:10-4:11 variable "h" -> ok protocol-property-witness-rename/Main.swift:4:10-4:11 variable "h" coverage=complete scope=indexed_candidates reasons=[] affected=[] count=2 prov={"backend":"native","confidence":"high","resolution":"exact"}

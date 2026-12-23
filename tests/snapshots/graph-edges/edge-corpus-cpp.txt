@@ -24,6 +24,7 @@ file navigation/fields.cpp -> navigation/fields.hpp include=literal raw=fields.h
 file navigation/later-import.cpp -> navigation/later-using.hpp include=literal raw=later-using.hpp
 file navigation/use.cpp -> navigation/api.hpp include=literal raw=api.hpp
 file navigation/use.cpp -> navigation/other.hpp include=literal raw=other.hpp
+file outside-supertype/Stream.cpp -> external:<external.hpp> include=angle raw=<external.hpp>
 file type-qualifiers/api.cpp -> type-qualifiers/api.hpp include=literal raw=api.hpp
 file type-qualifiers/use.cpp -> type-qualifiers/api.hpp include=literal raw=api.hpp
 symbol header-receivers/chain/a.cpp::Node_chain@import -[Node_chain]-> header-receivers/chain/a.h::Node_chain@1:7
@@ -272,6 +273,7 @@ symbol navigation/use.cpp::prototypes@import -[prototypes]-> navigation/api.hpp:
 symbol navigation/use.cpp::unrelated::Worker@import -[unrelated::Worker]-> navigation/other.hpp::Worker@3:7
 symbol navigation/use.cpp::unrelated::step@import -[unrelated::step]-> navigation/other.hpp::step@7:5
 symbol navigation/use.cpp::unrelated@import -[unrelated]-> navigation/other.hpp::unrelated@2:11
+symbol outside-supertype/Stream.cpp::flush@4:8 -[member_of]-> outside-supertype/Stream.cpp::Writer@3:8
 symbol type-qualifiers/api.cpp::LIB_API@import -[LIB_API]-> type-qualifiers/api.hpp::LIB_API@2:9
 symbol type-qualifiers/api.cpp::aggregate::Widget@import -[aggregate::Widget]-> type-qualifiers/api.hpp::Widget@24:8
 symbol type-qualifiers/api.cpp::aggregate@import -[aggregate]-> type-qualifiers/api.hpp::aggregate@23:11

@@ -1,0 +1,1 @@
+Check outside supertypes when deciding whether a member rename is safe.

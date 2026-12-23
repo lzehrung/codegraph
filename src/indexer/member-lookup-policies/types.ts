@@ -123,7 +123,11 @@ export type MemberLookupDeps = {
   keywordClassRefFromDef(index: ProjectIndex, def: SymbolDef): Promise<MemberOwnerRef | null>;
   keywordClassRefFromNode(index: ProjectIndex, mod: ModuleIndex, node: SyntaxNodeLike): Promise<MemberOwnerRef | null>;
   /** The types `owner` inherits from or conforms to that the project declares. */
-  baseOwnersOf(index: ProjectIndex, owner: MemberOwnerRef): Promise<readonly MemberOwnerRef[]>;
+  baseOwnersOf(
+    index: ProjectIndex,
+    owner: MemberOwnerRef,
+    options?: { classOnly: boolean; unresolved(this: void, spelling: string, simpleName?: string): void },
+  ): Promise<readonly MemberOwnerRef[]>;
   /** Whether another part or a base may provide a header parameter's property instead of synthesizing it here. */
   headerParameterMayBeInherited(index: ProjectIndex, owner: MemberOwnerRef, name: string): Promise<boolean>;
   /** Existing C# partial-type lookup, including whether every source part can be inspected. */
@@ -406,6 +410,8 @@ export type OwnerHooks = Readonly<{
   parameterTypeScope?: "namespace-region";
   /** Plain written type names whose bindings must be resolved at the annotation, not by module-wide spelling. */
   positionedTypeName?: string;
+  /** A type alias that does not directly declare its own member body. */
+  unrepresentedHeritageAlias?: (declaration: SyntaxNodeLike) => boolean;
   structuralPropertyOwner?: (name: SyntaxNodeLike) => SyntaxNodeLike | null;
   structuralPropertyMayBeGlobal?: (owner: SyntaxNodeLike) => boolean;
   /** A concrete member may supply an independently named structural property at runtime. */
@@ -913,6 +919,8 @@ export type MemberLookupPolicy = {
 export type RenameCompanions = {
   definitions: readonly SymbolDef[];
   unprovenReason?: string;
+  /** An outside or unproven supertype contract that can keep a member rename unsafe. */
+  supertypeReason?: string;
 };
 
 /** File/query-owned facts passed through receiver and binding walks. */

@@ -10,7 +10,12 @@ import fsp from "node:fs/promises";
 import path from "node:path";
 import ts from "typescript";
 import { describe, expect, it, vi } from "vitest";
-import { previewRenameInSnapshot, previewRenameWithSession, type RenameEdit } from "../src/agent/rename-preview.js";
+import {
+  previewRenameInSnapshot,
+  previewRenameWithSession,
+  type RenameEdit,
+  type RenamePreviewResponse,
+} from "../src/agent/rename-preview.js";
 import { createAgentSession, type AgentProjectSnapshot } from "../src/agent/session.js";
 import { workspaceSymbolsInSnapshot, workspaceSymbolsWithSession } from "../src/agent/workspace-symbols.js";
 import * as navigationModule from "../src/indexer/navigation.js";
@@ -38,7 +43,7 @@ import {
   JAVA_SELECTOR_SCOPE_SOURCES,
 } from "./helpers/header-parameter-fixture.js";
 import { placeOf, withBatch3Fixture } from "./helpers/csharp-java-batch3-fixture.js";
-import { coldSnapshot } from "./helpers/warm-builds.js";
+import { coldSnapshot, snapshotOf, WARM_BUILDS } from "./helpers/warm-builds.js";
 import {
   parameterPropertyRedeclarationFixture,
   parameterPropertyReferenceFixture,
@@ -52,6 +57,11 @@ import {
   JAVA_BATCH5_SOURCES,
 } from "./helpers/csharp-java-batch5-fixture.js";
 import { BATCH6_RENAME_ROWS, CSHARP_RENAME_BOUNDARY_SOURCES } from "./helpers/csharp-java-swift-batch6-fixture.js";
+import {
+  EXTERNAL_SUPERTYPE_FORMS,
+  EXTERNAL_SUPERTYPE_RENAME_ROWS,
+  UNRESOLVED_PROJECT_SUPERTYPE_ROWS,
+} from "./helpers/external-supertype-rename-fixtures.js";
 import {
   headerCallableFixture,
   namespaceHeaderCallableSites,
@@ -183,6 +193,210 @@ async function typeErrorsAfter(root: string, edits: readonly RenameEdit[]): Prom
     .filter((diagnostic) => diagnostic.category === ts.DiagnosticCategory.Error)
     .map((diagnostic) => ts.flattenDiagnosticMessageText(diagnostic.messageText, "\n"));
 }
+
+async function previewMember(snapshot: AgentProjectSnapshot, file: string, name: string) {
+  const symbols = await workspaceSymbolsInSnapshot(snapshot, { query: name });
+  const symbol = symbols.symbols.find(({ location, name: spelling }) => location.file === file && spelling === name);
+  if (!symbol) throw new Error(`Missing rename target ${file}::${name}`);
+  return previewRenameInSnapshot(snapshot, { root: snapshot.root, handle: symbol.handle, newName: "renamedMember" });
+}
+
+const outsideReason = (preview: RenamePreviewResponse) =>
+  preview.unsafeSites.find((site) => site.provenance.reason?.includes("the outside supertype"));
+
+async function expectWarmSupertypeRenames(
+  root: string,
+  owner: string,
+  member: string,
+  edited: string,
+  versions: readonly (readonly [source: string, outside?: string | undefined])[],
+) {
+  try {
+    for (const [source, outside] of versions) {
+      await fsp.writeFile(path.join(root, edited), source);
+      const cold = await previewMember(await coldSnapshot(root), owner, member);
+      expect(cold.safe, JSON.stringify(cold.unsafeSites)).toBe(!outside);
+      if (outside) expect(outsideReason(cold)?.provenance.reason).toContain(outside);
+      for (const warm of WARM_BUILDS) {
+        if (warm.name === "disk-cache full build") closeDiskCacheDatabase(root);
+        const snapshot = await snapshotOf(root, await warm.build(root, { timings: {} }));
+        const preview = await previewMember(snapshot, owner, member);
+        expect(preview.safe, warm.name).toBe(cold.safe);
+        expect(preview.unsafeSites, warm.name).toEqual(cold.unsafeSites);
+        expect(preview.edits, warm.name).toEqual(cold.edits);
+      }
+    }
+  } finally {
+    closeDiskCacheDatabase(root);
+  }
+}
+
+describe("outside supertype member rename safety", () => {
+  it.each(EXTERNAL_SUPERTYPE_RENAME_ROWS)("$language keeps outside member names intact", async (row) => {
+    const owner = `derived.${row.extension}`;
+    const bases = row.extension === "cpp" ? "bases.hpp" : `bases.${row.extension}`;
+    await withBatch3Fixture(
+      "cg-external-supertype-rename-",
+      { [owner]: row.sources[0], [bases]: row.sources[1] },
+      async ({ root }) => {
+        const snapshot = await coldSnapshot(root);
+        for (const name of row.affected ?? ["outside", "through"]) {
+          const preview = await previewMember(snapshot, owner, name);
+          expect(preview.safe).toBe(false);
+          expect(outsideReason(preview)).toMatchObject({
+            location: preview.target.location,
+            text: name,
+            provenance: { reason: expect.stringContaining(row.external) },
+          });
+          expect(preview.edits).toMatchObject([{ file: owner, oldText: name, newText: "renamedMember" }]);
+        }
+        const indexed = await previewMember(snapshot, owner, "indexed");
+        expect(indexed.safe, JSON.stringify(indexed.unsafeSites)).toBe(!!row.indexedSafe);
+        expect(outsideReason(indexed)).toBeUndefined();
+        const privateName = row.extension === "py" ? "__hidden" : "hidden";
+        const hidden = await previewMember(snapshot, owner, privateName);
+        expect(hidden.safe, JSON.stringify(hidden.unsafeSites)).toBe(true);
+        expect((await previewMember(snapshot, owner, "onlyHere")).safe).toBe(true);
+        for (const name of row.unrelated ?? []) {
+          const preview = await previewMember(snapshot, owner, name);
+          expect(preview.safe, JSON.stringify(preview.unsafeSites)).toBe(true);
+        }
+      },
+    );
+  });
+
+  it.each(EXTERNAL_SUPERTYPE_FORMS)("checks $form without blocking a same-named decoy", async (row) => {
+    const owner = `derived.${row.extension}`;
+    const decoy = `decoy.${row.extension}`;
+    const sources = { [owner]: row.owner, [decoy]: row.decoy };
+    if (row.barrel) sources["barrel.ts"] = row.barrel;
+    await withBatch3Fixture("cg-external-supertype-form-", sources, async ({ root }) => {
+      const snapshot = await coldSnapshot(root);
+      const member = row.member ?? "run";
+      const preview = await previewMember(snapshot, owner, member);
+      expect(preview.safe).toBe(false);
+      expect(outsideReason(preview)?.provenance.reason).toContain(row.external);
+      expect((await previewMember(snapshot, decoy, member)).safe).toBe(true);
+    });
+  });
+
+  it.each(UNRESOLVED_PROJECT_SUPERTYPE_ROWS)("does not label an indexed $form base as outside", async (row) => {
+    await withBatch3Fixture("cg-unproven-project-supertype-", row.sources, async ({ root }) => {
+      const snapshot = await coldSnapshot(root);
+      const uncertain = row.unmatchedOverride ? ["run", row.unmatchedOverride] : ["run"];
+      for (const name of uncertain) {
+        const preview = await previewMember(snapshot, row.owner, name);
+        expect(preview.safe).toBe(false);
+        expect(outsideReason(preview)).toBeUndefined();
+        expect(preview.unsafeSites).toContainEqual(
+          expect.objectContaining({
+            location: preview.target.location,
+            provenance: expect.objectContaining({
+              reason: expect.stringMatching(/link to the project type Base could not be proven/u),
+            }),
+          }),
+        );
+      }
+      const helper = await previewMember(snapshot, row.owner, "helper");
+      expect(helper.safe, JSON.stringify(helper.unsafeSites)).toBe(true);
+    });
+  });
+
+  it("does not treat a TypeScript object alias as an outside contract", async () => {
+    const sources = {
+      "shape.ts": "export type Shape = { draw(): void };\n",
+      "derived.ts": 'import type { Shape } from "./shape"; class Derived implements Shape { draw() {} }\n',
+    };
+    await withBatch3Fixture("cg-typescript-body-alias-rename-", sources, async ({ root }) => {
+      const preview = await previewMember(await coldSnapshot(root), "derived.ts", "draw");
+      expect(outsideReason(preview)).toBeUndefined();
+    });
+  });
+
+  it("does not treat a Swift enum raw-value type as a witness contract", async () => {
+    const source = "enum Mode: Swift.String { case fast; func helper() {} }\n";
+    await withBatch3Fixture("cg-swift-raw-value-rename-", { "Mode.swift": source }, async ({ root }) => {
+      const snapshot = await coldSnapshot(root);
+      expect(outsideReason(await previewMember(snapshot, "Mode.swift", "fast"))).toBeUndefined();
+      expect((await previewMember(snapshot, "Mode.swift", "helper")).safe).toBe(true);
+    });
+  });
+
+  it("distinguishes PHP Countable from a same-named interface in another namespace", async () => {
+    const sources = {
+      "global.php": "<?php class Rows implements Countable { public function count(): int { return 0; } }\n",
+      "alias.php": `<?php namespace App;
+use Countable as SizeContract;
+class Rows implements SizeContract { public function count(): int { return 0; } }
+`,
+      "decoy.php": `<?php namespace Decoy;
+class Rows implements Countable { public function count(): int { return 0; } }
+`,
+    };
+    await withBatch3Fixture("cg-external-countable-rename-", sources, async ({ root }) => {
+      const snapshot = await coldSnapshot(root);
+      for (const [file, base] of [
+        ["global.php", "Countable"],
+        ["alias.php", "SizeContract"],
+      ] as const) {
+        const preview = await previewMember(snapshot, file, "count");
+        expect(preview.safe).toBe(false);
+        expect(outsideReason(preview)?.provenance.reason).toContain(base);
+      }
+      expect((await previewMember(snapshot, "decoy.php", "count")).safe).toBe(true);
+    });
+  });
+
+  it("recomputes rename safety when heritage changes in warm and reopened indexes", async () => {
+    await withBatch3Fixture(
+      "cg-external-supertype-warm-",
+      { "base.ts": "export class Local {}\n" },
+      async ({ root }) => {
+        const clauses = [
+          ["", undefined],
+          [" extends Event", "Event"],
+          [" extends Local", undefined],
+          [" extends Local", "Local"],
+          [" extends HTMLElement", "HTMLElement"],
+          ["", undefined],
+        ] as const;
+        await expectWarmSupertypeRenames(
+          root,
+          "derived.ts",
+          "handle",
+          "derived.ts",
+          clauses.map(([heritage, outside]) => {
+            const module = outside === "Local" ? "./missing" : "./base";
+            return [`import { Local } from "${module}";\nclass Derived${heritage} { handle() {} }\n`, outside] as const;
+          }),
+        );
+      },
+    );
+  });
+
+  it("recomputes a fixed TypeScript owner's rename when only the base file changes", async () => {
+    const owner = 'import { Local } from "./base";\nclass Derived extends Local { handle() {} }\n';
+    await withBatch3Fixture("cg-external-base-warm-", { "derived.ts": owner }, async ({ root }) => {
+      await expectWarmSupertypeRenames(root, "derived.ts", "handle", "base.ts", [
+        ["export class Other {}\n", "Local"],
+        ["export class Other {}\nexport class Local {}\n"],
+        ["export class Other {}\n", "Local"],
+        ["export class Local {}\n"],
+      ]);
+    });
+  });
+
+  it("recomputes a fixed Swift owner's rename when only an extension conformance changes", async () => {
+    const owner = "struct Direct { var witness: Int { 1 } }\n";
+    await withBatch3Fixture("cg-external-extension-warm-", { "Main.swift": owner }, async ({ root }) => {
+      await expectWarmSupertypeRenames(root, "Main.swift", "witness", "Extension.swift", [
+        ["import Library\nextension Direct {}\n"],
+        ["import Library\nextension Direct: Outside {}\n", "Outside"],
+        ["import Library\nextension Direct {}\n"],
+      ]);
+    });
+  });
+});
 
 describe("rename preview", () => {
   it.each(BATCH6_RENAME_ROWS)(

@@ -375,6 +375,23 @@ export function memberContainerForDefinition(index: ProjectIndex, def: SymbolDef
   if (sameRange.length === 1) return sameRange[0];
 }
 
+/** A directly declared default type that the export query did not capture (for example, an empty interface). */
+export function directDefaultBase(index: ProjectIndex, binding: ImportBinding) {
+  const isDefault = binding.kind === "default" || (binding.kind === "named" && binding.imported === "default");
+  if (!isDefault || !binding.localRange || binding.resolvedType === "heuristic") return undefined;
+  if (typeof binding.resolved !== "string") return undefined;
+  const module = index.byFile.get(fileIdentityKey(binding.resolved));
+  if (!module || module.parseErrorRanges?.length) return undefined;
+  if (module.exports.some((entry) => entry.type !== "exportStar" && entry.exportedAs === "default")) return undefined;
+  let localName: string | undefined;
+  for (const owner of module.inheritedMethodOwners ?? []) {
+    if (!owner.defaultExport || !owner.name) continue;
+    if (localName) return undefined;
+    localName = owner.name;
+  }
+  if (localName) return { module, file: module.file, localName };
+}
+
 /** The export entry that proves a direct CommonJS or TypeScript module value, whatever its public name. */
 export function directModuleValueEntry(moduleEntry: ModuleIndex): Extract<ExportEntry, { type: "local" }> | undefined {
   return moduleEntry.exports.find(
