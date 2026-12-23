@@ -1,0 +1,1 @@
+Extract C++ range declarations and keep their bindings out of the range expression.

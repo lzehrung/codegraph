@@ -1,0 +1,1 @@
+Resolve C++ receiver owners in namespaces that error recovery or a namespace macro hid through a unique visible same-file class.

@@ -1,0 +1,1 @@
+Keep C++ class-scope using-declarations out of lexical receiver type bindings.

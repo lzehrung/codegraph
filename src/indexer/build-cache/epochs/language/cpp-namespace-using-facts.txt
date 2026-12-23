@@ -1,0 +1,1 @@
+Extract C++ namespace using-directive absence from each file's syntax.

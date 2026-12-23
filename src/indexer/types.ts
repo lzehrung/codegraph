@@ -150,6 +150,8 @@ export type ModuleIndex = {
    * consumers whose imports name a container this build changed.
    */
   declaredContainers?: string[];
+  /** Own C++ syntax was available and contains no file- or namespace-scope using-directive. */
+  cppNamespaceUsingDirectiveAbsent?: boolean;
   /**
    * C# only: the namespace regions and declared types of this file alone, read from its own syntax tree
    * when it is indexed. Every lookup that needs them reads them here instead of parsing the file, and a

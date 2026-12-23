@@ -294,7 +294,7 @@ goto cpp-out-of-line/box.cpp:3:34 "make" -> ok cpp-out-of-line/box.hpp:1:32-1:36
 goto cpp-out-of-line/box.cpp:3:39 "value" -> ok cpp-out-of-line/box.cpp:3:18-3:23 variable "value" prov={"backend":"native","confidence":"high","resolution":"exact"}
 goto cpp-out-of-line/box.cpp:3:5 "Box" -> ok cpp-out-of-line/box.cpp:3:10-3:13 function "run" prov={"backend":"native","confidence":"high","resolution":"exact"}
 goto cpp-out-of-line/box.hpp:1:32 "make" -> ok cpp-out-of-line/box.hpp:1:32-1:36 function "make" prov={"backend":"native","confidence":"high","resolution":"exact"}
-goto cpp-out-of-line/box.hpp:1:41 "value" -> ok cpp-out-of-line/box.hpp:1:61-1:66 variable "value" prov={"backend":"native","confidence":"high","resolution":"exact"}
+goto cpp-out-of-line/box.hpp:1:41 "value" -> ok cpp-out-of-line/box.hpp:1:41-1:46 variable "value" prov={"backend":"native","confidence":"high","resolution":"exact"}
 goto cpp-out-of-line/box.hpp:1:53 "run" -> ok cpp-out-of-line/box.hpp:1:53-1:56 function "run" prov={"backend":"native","confidence":"high","resolution":"exact"}
 goto cpp-out-of-line/box.hpp:1:61 "value" -> ok cpp-out-of-line/box.hpp:1:61-1:66 variable "value" prov={"backend":"native","confidence":"high","resolution":"exact"}
 goto cpp-out-of-line/box.hpp:1:7 "Box" -> ok cpp-out-of-line/box.hpp:1:7-1:10 class "Box" prov={"backend":"native","confidence":"high","resolution":"exact"}
@@ -1384,8 +1384,7 @@ ref cpp-out-of-line/box.hpp:1:32-1:36 function "make" -> cpp-out-of-line/box.hpp
 ref cpp-out-of-line/box.hpp:1:41-1:46 variable "value" -> cpp-out-of-line/box.hpp:1:41-1:46 order=0
 ref cpp-out-of-line/box.hpp:1:53-1:56 function "run" -> cpp-out-of-line/box.cpp:3:10-3:13 order=0
 ref cpp-out-of-line/box.hpp:1:53-1:56 function "run" -> cpp-out-of-line/box.hpp:1:53-1:56 order=1
-ref cpp-out-of-line/box.hpp:1:61-1:66 variable "value" -> cpp-out-of-line/box.hpp:1:41-1:46 order=0 prov={"backend":"native","confidence":"high","resolution":"exact"}
-ref cpp-out-of-line/box.hpp:1:61-1:66 variable "value" -> cpp-out-of-line/box.hpp:1:61-1:66 order=1
+ref cpp-out-of-line/box.hpp:1:61-1:66 variable "value" -> cpp-out-of-line/box.hpp:1:61-1:66 order=0
 ref cpp-out-of-line/box.hpp:1:7-1:10 class "Box" -> cpp-out-of-line/box.hpp:1:7-1:10 order=0
 ref cpp-out-of-line/decoy.cpp:1:14-1:19 variable "value" -> cpp-out-of-line/decoy.cpp:1:14-1:19 order=0
 ref cpp-out-of-line/decoy.cpp:1:14-1:19 variable "value" -> cpp-out-of-line/decoy.cpp:1:30-1:35 order=1
@@ -2193,7 +2192,7 @@ refs cpp-out-of-line/box.cpp:3:18-3:23 variable "value" -> ok cpp-out-of-line/bo
 refs cpp-out-of-line/box.hpp:1:32-1:36 function "make" -> ok cpp-out-of-line/box.hpp:1:32-1:36 function "make" coverage=complete scope=indexed_candidates reasons=[] affected=[] count=3 prov={"backend":"native","confidence":"high","resolution":"exact"}
 refs cpp-out-of-line/box.hpp:1:41-1:46 variable "value" -> ok cpp-out-of-line/box.hpp:1:41-1:46 variable "value" coverage=partial scope=indexed_candidates reasons=["strategy_unavailable"] affected=["js-function-expressions/expressions.js"] count=1 prov={"backend":"native","confidence":"high","resolution":"exact"}
 refs cpp-out-of-line/box.hpp:1:53-1:56 function "run" -> ok cpp-out-of-line/box.hpp:1:53-1:56 function "run" coverage=partial scope=indexed_candidates reasons=["strategy_unavailable"] affected=["cpp-function-pointer/ops.c"] count=2 prov={"backend":"native","confidence":"high","resolution":"exact"}
-refs cpp-out-of-line/box.hpp:1:61-1:66 variable "value" -> ok cpp-out-of-line/box.hpp:1:61-1:66 variable "value" coverage=partial scope=indexed_candidates reasons=["strategy_unavailable"] affected=["js-function-expressions/expressions.js"] count=2 prov={"backend":"native","confidence":"high","resolution":"exact"}
+refs cpp-out-of-line/box.hpp:1:61-1:66 variable "value" -> ok cpp-out-of-line/box.hpp:1:61-1:66 variable "value" coverage=partial scope=indexed_candidates reasons=["strategy_unavailable"] affected=["js-function-expressions/expressions.js"] count=1 prov={"backend":"native","confidence":"high","resolution":"exact"}
 refs cpp-out-of-line/box.hpp:1:7-1:10 class "Box" -> ok cpp-out-of-line/box.hpp:1:7-1:10 class "Box" coverage=partial scope=indexed_candidates reasons=["strategy_unavailable"] affected=["cpp-out-of-line/box.cpp"] count=1 prov={"backend":"native","confidence":"high","resolution":"exact"}
 refs cpp-out-of-line/decoy.cpp:1:14-1:19 variable "value" -> ok cpp-out-of-line/decoy.cpp:1:14-1:19 variable "value" coverage=complete scope=indexed_candidates reasons=[] affected=[] count=2 prov={"backend":"native","confidence":"high","resolution":"exact"}
 refs cpp-out-of-line/decoy.cpp:1:5-1:9 function "make" -> ok cpp-out-of-line/decoy.cpp:1:5-1:9 function "make" coverage=complete scope=indexed_candidates reasons=[] affected=[] count=1 prov={"backend":"native","confidence":"high","resolution":"exact"}

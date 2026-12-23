@@ -125,12 +125,17 @@ export class ProjectedSyntaxNode {
 
   get previousNamedSibling(): ProjectedSyntaxNode | null {
     const columns = this.tree.columns;
-    return this.previousIn(columns.namedChildIds, columns.namedChildOffsets);
+    return this.siblingIn(columns.namedChildIds, columns.namedChildOffsets, -1);
   }
 
   get previousSibling(): ProjectedSyntaxNode | null {
     const columns = this.tree.columns;
-    return this.previousIn(columns.childIds, columns.childOffsets);
+    return this.siblingIn(columns.childIds, columns.childOffsets, -1);
+  }
+
+  get nextSibling(): ProjectedSyntaxNode | null {
+    const columns = this.tree.columns;
+    return this.siblingIn(columns.childIds, columns.childOffsets, 1);
   }
 
   child(index: number): ProjectedSyntaxNode | null {
@@ -252,16 +257,23 @@ export class ProjectedSyntaxNode {
     return out;
   }
 
-  /** Find the previous sibling in the parent's child list without materializing the siblings. */
-  private previousIn(ids: Uint32Array, offsets: Uint32Array): ProjectedSyntaxNode | null {
+  /** Find a sibling without materializing the parent's children; child IDs are in tree order. */
+  private siblingIn(ids: Uint32Array, offsets: Uint32Array, direction: -1 | 1): ProjectedSyntaxNode | null {
     const parentId = this.tree.columns.parentIds[this.id]!;
     if (parentId < 0) return null;
     const start = offsets[parentId]!;
     const end = offsets[parentId + 1]!;
-    for (let slot = start; slot < end; slot += 1) {
-      if (ids[slot] !== this.id) continue;
-      if (slot === start) return null;
-      return this.tree.nodeById(ids[slot - 1]!) ?? null;
+    let left = start;
+    let right = end;
+    while (left < right) {
+      const middle = (left + right) >>> 1;
+      const id = ids[middle]!;
+      if (id < this.id) left = middle + 1;
+      else if (id > this.id) right = middle;
+      else {
+        const slot = middle + direction;
+        return slot >= start && slot < end ? (this.tree.nodeById(ids[slot]!) ?? null) : null;
+      }
     }
     return null;
   }

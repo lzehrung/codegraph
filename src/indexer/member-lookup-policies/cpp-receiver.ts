@@ -18,6 +18,18 @@ export function cppValueMemberBody(name: SyntaxNodeLike): SyntaxNodeLike | undef
   return type.childForFieldName("body") ?? undefined;
 }
 
+/** The qualified name an out-of-line C++ definition declares (`A::f` in `void A::f() {}`), if it has one. */
+export function cppOutOfLineDeclaratorName(definition: SyntaxNodeLike): SyntaxNodeLike | null {
+  let declarator = definition.childForFieldName("declarator");
+  while (declarator) {
+    if (declarator.type === "qualified_identifier") return declarator;
+    const nested = declarator.childForFieldName("declarator") ?? declarator.namedChildren.at(-1);
+    if (!nested || nested.id === declarator.id) return null;
+    declarator = nested;
+  }
+  return null;
+}
+
 /** Exact namespace/type path qualifying an out-of-line C++ definition. */
 export function cppOutOfLineOwnerPath(
   node: SyntaxNodeLike,
@@ -27,36 +39,21 @@ export function cppOutOfLineOwnerPath(
 ): string[] | null {
   if (support.id !== "cpp") return null;
   let current: SyntaxNodeLike | null = node;
-  while (current) {
-    if (current.type === "function_definition") {
-      let declarator = current.childForFieldName("declarator");
-      while (declarator) {
-        if (declarator.type === "qualified_identifier") {
-          const path = deps.qualifiedNameSegments(declarator, source);
-          path.pop();
-          if (!sliceText(declarator, source).trimStart().startsWith("::")) {
-            const namespaces: string[][] = [];
-            let parent = current.parent;
-            while (parent) {
-              if (parent.type === "namespace_definition") {
-                const name = parent.childForFieldName("name");
-                if (name) namespaces.push(deps.qualifiedNameSegments(name, source));
-              }
-              parent = parent.parent;
-            }
-            for (const namespace of namespaces.reverse()) path.unshift(...namespace);
-          }
-          return path.length ? path : null;
-        }
-        const nested = declarator.childForFieldName("declarator") ?? declarator.namedChildren.at(-1);
-        if (!nested || nested.id === declarator.id) break;
-        declarator = nested;
-      }
-      return null;
+  while (current && current.type !== "function_definition") current = current.parent;
+  const declarator = current ? cppOutOfLineDeclaratorName(current) : null;
+  if (!current || !declarator) return null;
+  const path = deps.qualifiedNameSegments(declarator, source);
+  path.pop();
+  if (!sliceText(declarator, source).trimStart().startsWith("::")) {
+    const namespaces: string[][] = [];
+    for (let parent = current.parent; parent; parent = parent.parent) {
+      if (parent.type !== "namespace_definition") continue;
+      const name = parent.childForFieldName("name");
+      if (name) namespaces.push(deps.qualifiedNameSegments(name, source));
     }
-    current = current.parent;
+    for (const namespace of namespaces.reverse()) path.unshift(...namespace);
   }
-  return null;
+  return path.length ? path : null;
 }
 
 function declaratorName(node: SyntaxNodeLike, sup: LanguageSupport, deps: ReceiverSyntaxDeps): SyntaxNodeLike | null {

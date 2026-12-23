@@ -1,0 +1,1 @@
+Use C++ declarator scopes for prototype and function type parameters.

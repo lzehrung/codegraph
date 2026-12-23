@@ -13,6 +13,147 @@ import {
   isInField,
   isSpecifierNameField,
 } from "./c-family.js";
+import type { SyntaxNodeLike } from "../types.js";
+
+const CPP_PARAMETERS: Readonly<Record<string, true>> = {
+  parameter_declaration: true,
+  optional_parameter_declaration: true,
+  variadic_parameter_declaration: true,
+};
+
+function innerDeclarator(node: SyntaxNodeLike): SyntaxNodeLike | null {
+  const declarator = node.childForFieldName("declarator");
+  if (declarator) return declarator;
+  if (
+    node.type === "reference_declarator" ||
+    node.type === "parenthesized_declarator" ||
+    node.type === "variadic_declarator"
+  ) {
+    return node.namedChildren.find((child) => child.type !== "comment") ?? null;
+  }
+  return null;
+}
+
+export const CPP_RANGE_BINDING_PARENTS: ReadonlySet<string> = new Set([
+  "for_range_loop",
+  "pointer_declarator",
+  "reference_declarator",
+  "parenthesized_declarator",
+  "array_declarator",
+  "attributed_declarator",
+  "structured_binding_declarator",
+]);
+
+function cppRangeForBinding(name: SyntaxNodeLike): SyntaxNodeLike | null {
+  let child = name;
+  for (let parent = child.parent; parent && CPP_RANGE_BINDING_PARENTS.has(parent.type); parent = child.parent) {
+    if (parent.type !== "structured_binding_declarator" && innerDeclarator(parent)?.id !== child.id) return null;
+    if (parent.type === "for_range_loop") return parent;
+    child = parent;
+  }
+  return null;
+}
+
+/** The range expression reads the outer scope, not the loop's iteration variable. */
+export function cppRangeBindingVisibleAt(name: SyntaxNodeLike, use: SyntaxNodeLike): boolean {
+  const loop = cppRangeForBinding(name);
+  if (!loop || name.startIndex === use.startIndex) return true;
+  const body = loop.childForFieldName("body");
+  return !!body && body.startIndex <= use.startIndex && use.endIndex <= body.endIndex;
+}
+
+/** Narrow reads inside array bounds or defaults only when the parser proves a prototype. */
+function parameterDeclarationName(node: SyntaxNodeLike): boolean | undefined {
+  for (let parent = node.parent; parent; parent = parent.parent) {
+    if (CPP_PARAMETERS[parent.type]) {
+      for (let name = innerDeclarator(parent); name; name = innerDeclarator(name)) {
+        if (name.id === node.id) return true;
+      }
+      const list = parent.parent;
+      const declarator = list?.type === "parameter_list" ? list.parent : null;
+      if (declarator && cppProvenPrototype(declarator)) return false;
+      return undefined;
+    }
+    if (parent.type === "parameter_list" || parent.type === "compound_statement" || parent.type === "lambda_expression")
+      break;
+  }
+  return undefined;
+}
+
+function cppSyntaxHasError(node: SyntaxNodeLike): boolean {
+  if (node.type === "ERROR" || node.startIndex === node.endIndex) return true;
+  for (let index = 0, child: SyntaxNodeLike | null; (child = node.child(index)); index += 1) {
+    if (cppSyntaxHasError(child)) return true;
+  }
+  return false;
+}
+
+const CPP_PROTOTYPE_DECLARATIONS: Readonly<Record<string, true>> = {
+  declaration: true,
+  field_declaration: true,
+  type_definition: true,
+  alias_declaration: true,
+};
+
+/** Error recovery can put a function definition's declarator in a declaration or an ERROR node. */
+function cppProvenPrototype(node: SyntaxNodeLike): boolean {
+  if (node.type !== "function_declarator" && node.type !== "abstract_function_declarator") return false;
+  if (!node.childForFieldName("parameters")?.namedChildren.length) return false;
+  let declaration = node.parent;
+  while (declaration && !CPP_PROTOTYPE_DECLARATIONS[declaration.type]) {
+    if (
+      declaration.type === "ERROR" ||
+      declaration.type === "function_definition" ||
+      declaration.type === "lambda_expression"
+    )
+      return false;
+    declaration = declaration.parent;
+  }
+  if (!declaration) return false;
+  let terminator: SyntaxNodeLike | null = null;
+  for (let index = 0, child: SyntaxNodeLike | null; (child = declaration.child(index)); index += 1) {
+    if (child.type !== "comment") terminator = child;
+  }
+  if (terminator?.type !== ";" || cppSyntaxHasError(declaration)) return false;
+  let next = declaration.nextSibling;
+  while (next?.type === "comment") next = next.nextSibling;
+  if (next && (next.type === "ERROR" || next.startIndex === next.endIndex)) return false;
+  for (let parent = declaration.parent; parent; parent = parent.parent) {
+    if (parent.type === "ERROR") return false;
+  }
+  return true;
+}
+
+function createsCppBlockScope(node: SyntaxNodeLike): boolean {
+  if (node.type === "compound_statement" || node.type === "for_statement" || node.type === "for_range_loop")
+    return true;
+  return cppProvenPrototype(node);
+}
+
+/** The member named by a constructor initializer, not an expression in its argument list. */
+export function cppMemberInitializerName(node: SyntaxNodeLike): boolean {
+  return node.type === "field_identifier" && node.parent?.type === "field_initializer";
+}
+
+/** Finds the qualified path of a using-declaration at its terminal name. */
+export function cppUsingQualifiedName(
+  node: SyntaxNodeLike,
+  scope: "lexical" | "class" = "lexical",
+): SyntaxNodeLike | null {
+  let current = node;
+  for (
+    let parent = node.parent;
+    parent?.type === "qualified_identifier" && parent.childForFieldName("name")?.id === current.id;
+    parent = parent.parent
+  ) {
+    current = parent;
+  }
+  const declaration = current.parent;
+  if (current === node || declaration?.type !== "using_declaration") return null;
+  // A class using-declaration exposes a base member; `using Base::Base` must not shadow the base type.
+  const inClass = declaration.parent?.type === "field_declaration_list";
+  return inClass === (scope === "class") ? current : null;
+}
 
 export const CPP_DEF = createCFamilyLanguageDefinition({
   id: "cpp",
@@ -43,6 +184,9 @@ export const CPP_DEF = createCFamilyLanguageDefinition({
     `(concept_definition name: (identifier) @name)`,
     `(preproc_def name: (identifier) @name)`,
     `(preproc_function_def name: (identifier) @name)`,
+    `(for_range_loop declarator: [(identifier) @name (reference_declarator (identifier) @name) (pointer_declarator declarator: (identifier) @name)])`,
+    // Data members written behind a pointer, reference, or array declarator (`Doc* doc_;`, `T items_[4];`).
+    `(field_declaration declarator: [(pointer_declarator declarator: [(field_identifier) @name (pointer_declarator declarator: (field_identifier) @name) (array_declarator declarator: (field_identifier) @name)]) (reference_declarator (field_identifier) @name) (array_declarator declarator: (field_identifier) @name)])`,
     `(class_specifier body: (field_declaration_list (field_declaration declarator: (function_declarator declarator: (field_identifier) @name))))`,
     `(struct_specifier body: (field_declaration_list (field_declaration declarator: (function_declarator declarator: (field_identifier) @name))))`,
     `(union_specifier body: (field_declaration_list (field_declaration declarator: (function_declarator declarator: (field_identifier) @name))))`,
@@ -106,15 +250,12 @@ export const CPP_DEF = createCFamilyLanguageDefinition({
     }
     if (parent.type === "alias_declaration" && isInField(node, parent, "name")) return true;
     if (parent.type === "concept_definition" && isInField(node, parent, "name")) return true;
-    if (
-      parent.type === "qualified_identifier" &&
-      parent.parent?.type === "using_declaration" &&
-      isInField(node, parent, "name")
-    )
-      return true;
-    return cFamilyIsDeclarationName(node);
+    if (parent.type === "qualified_identifier" && cppUsingQualifiedName(node)) return true;
+    if (cppRangeForBinding(node)) return true;
+    return parameterDeclarationName(node) ?? cFamilyIsDeclarationName(node);
   },
   createsFunctionScope: nodeTypeIn(["function_definition", "lambda_expression"]),
+  createsBlockScope: createsCppBlockScope,
 });
 
 const cppModuleQuery = `

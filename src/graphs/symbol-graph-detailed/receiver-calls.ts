@@ -398,6 +398,7 @@ const BINDING_DECLARATION_TYPES = new Set([
   "simple_parameter",
   "parameter",
   "parameter_declaration",
+  "optional_parameter_declaration",
   "typed_parameter",
   "short_var_declaration",
   "var_spec",
@@ -406,6 +407,7 @@ const BINDING_DECLARATION_TYPES = new Set([
   "local_declaration_statement",
   // C/C++ local variable statement, e.g. `Box b;`, `Box* p = raw;`, `Box w{5};`.
   "declaration",
+  "for_range_loop",
 ]);
 
 const RUBY_CONSTANT_SOURCE = String.raw`(?=\p{Lu})${XID_IDENTIFIER_SOURCE}`;

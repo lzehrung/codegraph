@@ -491,6 +491,7 @@ function isModuleIndex(value: unknown): value is ModuleIndex {
   const mod = value as {
     file?: unknown;
     angularJsFacts?: unknown;
+    cppNamespaceUsingDirectiveAbsent?: unknown;
     csharpNamespaceFacts?: unknown;
     jvmFacts?: unknown;
     goBuildTag?: unknown;
@@ -520,6 +521,7 @@ function isModuleIndex(value: unknown): value is ModuleIndex {
     mod.imports.every(hasValidImportBindingRanges) &&
     Array.isArray(mod.locals) &&
     mod.locals.every(hasValidCallableSymbol) &&
+    (mod.cppNamespaceUsingDirectiveAbsent === undefined || typeof mod.cppNamespaceUsingDirectiveAbsent === "boolean") &&
     (mod.csharpNamespaceFacts === undefined || isCsharpNamespaceFacts(mod.csharpNamespaceFacts)) &&
     (mod.jvmFacts === undefined || isJvmFileFacts(mod.jvmFacts)) &&
     (mod.goBuildTag === undefined || typeof mod.goBuildTag === "string") &&

@@ -4873,6 +4873,19 @@ describe("Find References", () => {
       expectReferenceAt(result, usageFile, 4);
     });
 
+    it("keeps same-named C++ namespace members' references separate", async () => {
+      const samplePath = path.resolve(process.cwd(), "tests", "samples", "cpp");
+      const usageFile = path.join(samplePath, "namespace-usage.cpp").replace(/\\/g, "/");
+      const namespaceFile = path.join(samplePath, "namespaces.hpp").replace(/\\/g, "/");
+      const index = await createTestIndexFromFiles(samplePath, [usageFile, namespaceFile]);
+
+      const result = await testFindReferences(index, namespaceFile, 17, 19, 2);
+      expectReferenceAt(result, namespaceFile, 17);
+      expectReferenceAt(result, usageFile, 10);
+      const decoy = await testFindReferences(index, namespaceFile, 21, 19, 1);
+      expectReferenceAt(decoy, namespaceFile, 21);
+    });
+
     it("reports the references of a module that two files declare as partial, and of a static function or another module as complete", async () => {
       const root = await fsp.mkdtemp(path.join(os.tmpdir(), "cg-cpp-module-refs-"));
       try {

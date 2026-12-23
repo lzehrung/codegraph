@@ -345,6 +345,12 @@ export type AccessTraversalRules = Readonly<{
    * name inside nested paths reads the outermost one, which resolves as a qualified name when its owner is no type.
    */
   scopedMemberType?: string;
+  /**
+   * A receiver the declaration lookups leave untyped has the class written for it: `this`, a data member named through
+   * the implicit `this`, a variable, a dereference or subscript of a pointer or array, or a data member chain. The
+   * access must match the written pointer levels (`->` needs a pointer).
+   */
+  writtenMemberTypes?: true;
 }>;
 
 /** Language-specific receiver paths; undefined continues the generic lookup. */

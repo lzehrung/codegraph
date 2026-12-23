@@ -181,8 +181,15 @@ import {
 import { fileBindingIsUnshadowed, type Binding, type ScopeIndex } from "./scope.js";
 import { scopeNodesFor } from "./scope-nodes.js";
 import {
+  cppCompleteClass,
+  cppEnclosingFunctionDefinition,
   cppFunctionHasImplicitThis,
+  cppLambdaCaptureBinds,
   cppLocalQualifiedMemberContainer,
+  cppMemberFunctionOwner,
+  cppNameMayNameImplicitMember,
+  cppQualifierNamesTypeAlias,
+  cppUsingDeclarationTarget,
   resolveCppQualifiedMemberContainer,
 } from "./navigation-cpp.js";
 import { okGoToResult } from "./navigation-provenance.js";
@@ -2647,6 +2654,17 @@ export async function resolveMemberAccessDefinition(
           ? okGoToResult(index, memberDef, { resolution: "member-access", confidence: "high" })
           : { status: "not_found", reason: "No matching C++ static member definition" };
       }
+      const qualifier = ownerPath.length === 1 ? outermost.childForFieldName("scope") : null;
+      if (qualifier) {
+        const scope = ensureScopeIndex();
+        const binding = findClosestScopeBinding(scope, qualifier.text, qualifier, sup);
+        // A using-declaration or a type alias may name an indexed type, even when this qualified access cannot place
+        // its member. Do not treat this as an excluded reference, or read the last segment as a member of this class.
+        const namesType =
+          (binding && cppUsingDeclarationTarget(binding, source)) ||
+          (await cppQualifierNamesTypeAlias(index, mod, qualifier, binding, { source, tree, sup }, scope));
+        if (namesType) return { status: "not_found", reason: UNRESOLVED_QUALIFIED_TYPE_REASON };
+      }
       // A qualifier that is not a class (a namespace) names a free function, which the qualified
       // function lookup resolves; the short name must not be read as a same-named class receiver.
       return null;
@@ -2665,6 +2683,9 @@ export async function resolveMemberAccessDefinition(
         : null;
     }
     let receiver: ResolvedReceiverDefinition | null;
+    const ownerReport = syntax.policy?.receiverResolution?.construction?.scopePathTypes
+      ? { ambiguous: false }
+      : undefined;
     if (written) {
       receiver = { def: written, memberScope: "instance" };
     } else if (receiverProof?.kind === "declared-return" && resolveDeclaredReturn) {
@@ -2684,8 +2705,10 @@ export async function resolveMemberAccessDefinition(
         resolvedReceiver,
         tree,
         loadParsedFile,
+        ownerReport,
       );
     }
+    if (ownerReport?.ambiguous) return { status: "not_found", reason: AMBIGUOUS_RECEIVER_MEMBER_REASON };
 
     if (receiver) {
       const objDef = receiver.def;
@@ -3672,11 +3695,12 @@ export async function declarationReaches(
     const key = keywordContainerKey(ref.file, ref.container);
     if (seen.has(key)) return false;
     seen.add(key);
-    if (containerHeritageIsUnproven(ref.container, ref.context.source, ref.context.sup)) {
+    const policy = memberLookupPolicyFor(ref.context.sup.id);
+    const incompleteCppOwner = policy.ownerResolution?.heritage?.scopePaths && !ref.container.childForFieldName("body");
+    if (incompleteCppOwner || containerHeritageIsUnproven(ref.container, ref.context.source, ref.context.sup)) {
       unknown = true;
       return false;
     }
-    const policy = memberLookupPolicyFor(ref.context.sup.id);
     const bases = collectDeclaredBaseTypes(
       ref.container,
       ref.context.source,
@@ -5487,34 +5511,73 @@ export async function cppQualifiedOwnerHasImplicitThis(
   return false;
 }
 
-/** The C++ function definition enclosing a use, if any. */
-export function cppEnclosingFunctionDefinition(node: SyntaxNodeLike): SyntaxNodeLike | null {
-  for (let current = node.parent; current; current = current.parent) {
-    if (current.type === "function_definition") return current;
-  }
-  return null;
-}
-
-/** Proven unqualified member call from an out-of-line C++ method definition. */
-export async function resolveCppOutOfLineImplicitMember(
+/** A member initializer can name an own data member, but not an inherited field. */
+export async function resolveCppMemberInitializer(
   index: ProjectIndex,
   mod: ModuleIndex,
   node: SyntaxNodeLike,
   name: string,
-  source: string,
-  sup: LanguageSupport,
+  parsed: ParsedFileContext,
+): Promise<SymbolDef | null> {
+  const ownerPath = cppOutOfLineOwnerPath(node, parsed.source, parsed.sup, receiverSyntaxDeps);
+  let ref: KeywordClassRef | null;
+  if (ownerPath) {
+    const owner = await resolveCppQualifiedMemberContainer(index, mod, ownerPath);
+    ref = owner && (await keywordClassRefFromDef(index, owner));
+  } else {
+    const container = findEnclosingClassContainer(node);
+    ref = container && { file: mod.file, container, context: parsed, module: mod };
+  }
+  if (!ref) return null;
+  const matches = findDirectLocalsWithinNode(
+    ref.module.locals,
+    name,
+    ref.container,
+    ref.context,
+    ref.context.sup.normalizeIdentifier,
+    (candidate) => candidate.kind === SymbolKind.Variable && !!candidate.isMember,
+  );
+  return matches.length === 1 ? matches[0]! : null;
+}
+
+/**
+ * Proven member that a bare name inside a C++ member function names through the implicit `this`: a call, or a value
+ * such as a data member. `null` means a member hides the name without being its target; `undefined` leaves the name
+ * to the namespace lookup.
+ */
+export async function resolveCppImplicitMember(
+  index: ProjectIndex,
+  mod: ModuleIndex,
+  node: SyntaxNodeLike,
+  name: string,
+  parsed: ParsedFileContext,
+  scope: ScopeIndex,
   requireAcceptedArity = false,
 ): Promise<SymbolDef | null | undefined> {
-  if (node.parent?.type !== "call_expression" || node.parent.childForFieldName("function")?.id !== node.id) {
-    return undefined;
-  }
-  const ownerPath = cppOutOfLineOwnerPath(node, source, sup, receiverSyntaxDeps);
-  const owner = ownerPath ? await resolveCppQualifiedMemberContainer(index, mod, ownerPath) : null;
+  const owner = await cppMemberFunctionOwner(index, mod, node, parsed, scope);
   if (!owner) return undefined;
-  const argumentCount = getCallArgumentCount({ languageId: "cpp", source, call: node.parent }) ?? undefined;
+  if (node.parent?.type !== "call_expression" || node.parent.childForFieldName("function")?.id !== node.id) {
+    const report: KeywordMemberReport = { named: false, ambiguous: false };
+    const value = await resolveKeywordReceiverMember(
+      index,
+      mod,
+      node,
+      name,
+      "any",
+      false,
+      undefined,
+      owner,
+      report,
+      "value",
+    );
+    return value ?? (report.named ? null : undefined);
+  }
+  const { source, sup } = parsed;
+  const argumentCount = getCallArgumentCount({ languageId: sup.id, source, call: node.parent }) ?? undefined;
   const enclosingFunction = cppEnclosingFunctionDefinition(node);
   const memberScope =
-    enclosingFunction && (await cppFunctionHasImplicitThis(index, mod, enclosingFunction, source, sup))
+    enclosingFunction &&
+    (await cppFunctionHasImplicitThis(index, mod, enclosingFunction, source, sup, undefined, owner))
       ? "any"
       : "static";
   const matching = await resolveKeywordReceiverMember(index, mod, node, name, memberScope, false, argumentCount, owner);
@@ -5543,6 +5606,129 @@ export async function resolveCppOutOfLineImplicitMember(
 }
 
 export { supportsReceiverCallEdges, supportsReceiverMemberNavigation } from "../util/member-access-tables.js";
+
+/** A C++ receiver's class and the pointer or array levels its written declarations put above it. */
+type CppWrittenType = { owner: SymbolDef; depth: number };
+
+/** Declarations whose `type` field writes the type of the declarators they hold. */
+const CPP_TYPED_DECLARATIONS: Readonly<Record<string, true>> = {
+  field_declaration: true,
+  declaration: true,
+  parameter_declaration: true,
+  optional_parameter_declaration: true,
+  for_range_loop: true,
+};
+const CPP_CLASS_TYPE_NAMES: Readonly<Record<string, true>> = {
+  type_identifier: true,
+  qualified_identifier: true,
+  template_type: true,
+};
+
+/**
+ * The class that the declaration of a C++ variable, parameter, or data member writes for `name`, with the pointer and
+ * array levels of its declarator, as the module `use` that reads its members sees it. A function pointer, a
+ * placeholder (`auto`), and a type parameter name no class.
+ */
+async function cppDeclaredType(
+  index: ProjectIndex,
+  use: ModuleIndex,
+  file: SymbolDef["file"],
+  name: SyntaxNodeLike,
+  report: { ambiguous: boolean } | undefined,
+): Promise<CppWrittenType | null> {
+  let depth = 0;
+  let declaration = name.parent;
+  for (; declaration && !CPP_TYPED_DECLARATIONS[declaration.type]; declaration = declaration.parent) {
+    if (declaration.type === "pointer_declarator" || declaration.type === "array_declarator") depth += 1;
+    else if (declaration.type !== "reference_declarator" && declaration.type !== "init_declarator") return null;
+  }
+  const type = declaration?.childForFieldName("type");
+  const module = index.byFile.get(fileIdentityKey(file));
+  if (!type || !CPP_CLASS_TYPE_NAMES[type.type] || !module) return null;
+  const parsed = await ensureParsedContextForIndex(index, file);
+  const { source, sup, tree } = parsed;
+  const path = cppQualifiedNameSegments(type, source);
+  if (bindsTypeParameter(path[0] ?? "", type, source, sup)) return null;
+  const scope = getOrBuildScopeIndex(index, file, source, sup, module, tree);
+  const declared = await resolveCppQualifiedMemberContainer(index, module, path, undefined, {
+    node: type,
+    parsed,
+    scope,
+    report,
+  });
+  const owner = declared && (await cppCompleteClass(index, use, declared));
+  return owner ? { owner, depth } : null;
+}
+
+/** The written type of a C++ data member that a member lookup found, as the module `use` sees it. */
+async function cppMemberType(
+  index: ProjectIndex,
+  use: ModuleIndex,
+  member: SymbolDef,
+  report: { ambiguous: boolean } | undefined,
+): Promise<CppWrittenType | null> {
+  if (member.kind !== SymbolKind.Variable) return null;
+  const name = nameNodeForDef(await ensureParsedContextForIndex(index, member.file), member);
+  return name ? cppDeclaredType(index, use, member.file, name, report) : null;
+}
+
+/** The pointer levels a C++ member access needs on its object: one through `->`, none through `.`. */
+function cppAccessDepth(access: SyntaxNodeLike): number {
+  return access.childForFieldName("operator")?.type === "->" ? 1 : 0;
+}
+
+/**
+ * The class a C++ receiver expression has by written declarations alone: `this`, a data member named through the
+ * implicit `this`, a variable, `*e` and `e[i]` on a pointer or array, and data member chains (`e.m`, `e->m`). Calls,
+ * casts, overloaded operators, and the element types of template instances stay unproven.
+ */
+async function cppReceiverType(
+  index: ProjectIndex,
+  mod: ModuleIndex,
+  expr: SyntaxNodeLike,
+  parsed: ParsedFileContext,
+  scope: ScopeIndex,
+  report: { ambiguous: boolean } | undefined,
+): Promise<CppWrittenType | null> {
+  const { source } = parsed;
+  const typeOf = (node: SyntaxNodeLike | null): Promise<CppWrittenType | null> =>
+    node ? cppReceiverType(index, mod, node, parsed, scope, report) : Promise.resolve(null);
+  switch (expr.type) {
+    case "this": {
+      const owner = await cppMemberFunctionOwner(index, mod, expr, parsed, scope);
+      return owner && { owner, depth: 1 };
+    }
+    case "parenthesized_expression":
+      return expr.namedChildren.length === 1 ? typeOf(expr.namedChildren[0]!) : null;
+    case "pointer_expression":
+    case "subscript_expression": {
+      if (expr.type === "pointer_expression" && expr.childForFieldName("operator")?.type !== "*") return null;
+      const type = await typeOf(expr.childForFieldName("argument"));
+      return type && type.depth > 0 ? { owner: type.owner, depth: type.depth - 1 } : null;
+    }
+    case "field_expression": {
+      const type = await typeOf(expr.childForFieldName("argument"));
+      const field = expr.childForFieldName("field");
+      if (!type || !field || type.depth !== cppAccessDepth(expr)) return null;
+      const name = sliceText(field, source);
+      const member = await resolveKeywordReceiverMember(index, mod, field, name, "any", false, undefined, type.owner);
+      return member ? cppMemberType(index, mod, member, report) : null;
+    }
+    case "identifier": {
+      const name = sliceText(expr, source);
+      if (cppLambdaCaptureBinds(expr, parsed)) return null;
+      const binding = findClosestScopeBinding(scope, name, expr, parsed.sup);
+      const nested = !!binding && scope.allScopes[0]?.map.get(binding.canonicalName) !== binding;
+      if (!nested && cppNameMayNameImplicitMember(expr, parsed)) {
+        const member = await resolveCppImplicitMember(index, mod, expr, name, parsed, scope);
+        if (member !== undefined) return member && cppMemberType(index, mod, member, report);
+      }
+      return binding?.node ? cppDeclaredType(index, mod, mod.file, binding.node, report) : null;
+    }
+    default:
+      return null;
+  }
+}
 
 type ResolvedReceiverDefinition = {
   def: SymbolDef;
@@ -5695,6 +5881,7 @@ async function resolveReceiverDefinition(
   resolvedDirect?: ResolvedExport | null,
   tree?: SyntaxTreeLike,
   loadParsedFile?: PythonParsedFileLoader,
+  ownerReport?: { ambiguous: boolean },
 ): Promise<ResolvedReceiverDefinition | null> {
   const direct = resolvedDirect === undefined ? await resolveExpression(obj) : resolvedDirect;
   const receiver =
@@ -5716,6 +5903,15 @@ async function resolveReceiverDefinition(
       getScopeIndex,
     );
   if (receiver.kind === "module-import") return null;
+  // C++: `this`, a data member named through the implicit `this`, and member chains have the class their declarations
+  // write. A class object used with `->` overloads the operator, so its member names no member of that class.
+  if (receiver.kind === "unknown" && tree && syntax.policy?.receiverResolution?.access?.writtenMemberTypes) {
+    const written = await cppReceiverType(index, mod, obj, { source, tree, sup }, getScopeIndex(), ownerReport);
+    if (written) {
+      const fits = !!obj.parent && written.depth === cppAccessDepth(obj.parent);
+      return fits ? { def: written.owner, memberScope: "instance" } : null;
+    }
+  }
   const unprovenBinding =
     receiver.kind === "unknown" &&
     syntax.policy?.receiverResolution?.syntax?.positionedBindingType &&
@@ -5806,16 +6002,16 @@ async function resolveReceiverDefinition(
   if (constructor) {
     const construction = syntax.policy?.receiverResolution?.construction;
     if (construction?.scopePathTypes) {
-      const qualifiedType = cppQualifiedNameSegments(constructor, source);
-      if (qualifiedType.length > 1) {
-        const def = await resolveCppQualifiedMemberContainer(index, mod, qualifiedType);
-        if (def) {
-          return {
-            def,
-            memberScope: hasStaticMemberDistinction(sup.id) ? "instance" : "any",
-          };
-        }
-      }
+      if (!tree || bindsTypeParameter(sliceText(constructor, source), constructor, source, sup)) return null;
+      const ownerPath = cppQualifiedNameSegments(constructor, source);
+      const def = await resolveCppQualifiedMemberContainer(index, mod, ownerPath, undefined, {
+        node: constructor,
+        parsed: { source, tree, sup },
+        scope: getScopeIndex(),
+        report: ownerReport,
+      });
+      // An inline `struct { ... } v` writes its type as a body, not as a path.
+      return def ? { def, memberScope: "instance" } : valueBodyReceiver(index, syntax, direct);
     }
     if (construction?.namespaceSymbolTypes) {
       const parsed = await ensureParsedContextForIndex(index, mod.file);
@@ -5919,14 +6115,21 @@ async function resolveReceiverDefinition(
     const memberScope = supportsStaticMemberScope(sup.id) ? "static" : "any";
     return { def: directContainer, memberScope };
   }
+  return valueBodyReceiver(index, syntax, direct);
+}
+
+/** A variable whose declaration carries its own member body: `struct { int n; } v`, `$v = new class { ... }`. */
+async function valueBodyReceiver(
+  index: ProjectIndex,
+  syntax: ReceiverSyntaxContext,
+  direct: ResolvedExport | null,
+): Promise<ResolvedReceiverDefinition | null> {
   const valueMemberBody = syntax.policy?.ownerResolution?.valueMemberBody;
-  if (valueMemberBody && direct?.kind === "resolved" && direct.def.kind === SymbolKind.Variable) {
-    const context = await ensureParsedContextForIndex(index, direct.def.file);
-    const name = nameNodeForDef(context, direct.def);
-    const valueBody = name && valueMemberBody(name);
-    if (valueBody) return { def: direct.def, memberScope: "any", valueBody };
-  }
-  return null;
+  if (!valueMemberBody || direct?.kind !== "resolved" || direct.def.kind !== SymbolKind.Variable) return null;
+  const context = await ensureParsedContextForIndex(index, direct.def.file);
+  const name = nameNodeForDef(context, direct.def);
+  const valueBody = name && valueMemberBody(name);
+  return valueBody ? { def: direct.def, memberScope: "any", valueBody } : null;
 }
 
 /** Whether a type-qualified access (`Util.M`) can name `def`: a nested type or a static member. */

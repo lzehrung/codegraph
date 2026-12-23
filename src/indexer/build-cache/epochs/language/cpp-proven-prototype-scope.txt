@@ -1,0 +1,1 @@
+Apply C++ prototype scope only to complete syntax and preserve recovery bindings.

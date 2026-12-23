@@ -5,8 +5,8 @@ file advanced.hpp language=cpp identifiers=16 declarations=10 syntax=available
 file helpers.hpp language=cpp identifiers=1 declarations=1 syntax=available
 file main.cpp language=cpp identifiers=11 declarations=4 syntax=available
 file module-import.cpp language=cpp identifiers=3 declarations=2 syntax=available
-file namespace-usage.cpp language=cpp identifiers=6 declarations=2 syntax=available
-file namespaces.hpp language=cpp identifiers=6 declarations=4 syntax=available
+file namespace-usage.cpp language=cpp identifiers=14 declarations=4 syntax=available
+file namespaces.hpp language=cpp identifiers=14 declarations=12 syntax=available
 file templates.hpp language=cpp identifiers=18 declarations=9 syntax=available
 file utils.hpp language=cpp identifiers=5 declarations=4 syntax=available
 goto advanced.hpp:11:7 "Engine" -> ok advanced.hpp:11:7-11:13 class "Engine" prov={"backend":"native","confidence":"high","resolution":"exact"}
@@ -40,15 +40,31 @@ goto main.cpp:8:26 "other" -> ok main.cpp:7:7-7:12 variable "other" prov={"backe
 goto module-import.cpp:1:15 "foo" -> ok module-import.cpp:1:15-1:18 class "foo" prov={"backend":"native","confidence":"high","resolution":"exact"}
 goto module-import.cpp:2:8 "foo" -> ok module-import.cpp:1:15-1:18 class "foo" prov={"backend":"native","confidence":"high","resolution":"exact"}
 goto module-import.cpp:4:5 "useModule" -> ok module-import.cpp:4:5-4:14 function "useModule" prov={"backend":"native","confidence":"high","resolution":"exact"}
+goto namespace-usage.cpp:10:10 "node" -> ok namespace-usage.cpp:9:24-9:28 variable "node" prov={"backend":"native","confidence":"high","resolution":"exact"}
+goto namespace-usage.cpp:10:15 "measure" -> ok namespaces.hpp:17:19-17:26 function "measure" via={"exportedName":"measure"} prov={"backend":"native","confidence":"medium","resolution":"member-access"}
 goto namespace-usage.cpp:3:5 "build_widget_value" -> ok namespace-usage.cpp:3:5-3:23 function "build_widget_value" prov={"backend":"native","confidence":"high","resolution":"exact"}
 goto namespace-usage.cpp:4:12 "Widget" -> ok namespaces.hpp:4:7-4:13 class "Widget" via={"exportedName":"aliases::Widget","importedFrom":"namespaces.hpp"} prov={"backend":"native","confidence":"medium","resolution":"import-star"}
 goto namespace-usage.cpp:4:19 "widget" -> ok namespace-usage.cpp:4:19-4:25 variable "widget" prov={"backend":"native","confidence":"high","resolution":"exact"}
 goto namespace-usage.cpp:4:3 "aliases" -> ok namespaces.hpp:4:7-4:13 class "Widget" via={"exportedName":"aliases::Widget","importedFrom":"namespaces.hpp"} prov={"backend":"native","confidence":"medium","resolution":"import-star"}
 goto namespace-usage.cpp:5:10 "toolkit" -> ok namespaces.hpp:6:12-6:23 function "buildWidget" prov={"backend":"native","confidence":"high","resolution":"exact"}
 goto namespace-usage.cpp:5:19 "buildWidget" -> ok namespaces.hpp:6:12-6:23 function "buildWidget" prov={"backend":"native","confidence":"high","resolution":"exact"}
+goto namespace-usage.cpp:8:11 "sizing" -> ok namespaces.hpp:15:11-15:17 class "sizing" via={"exportedName":"sizing","importedFrom":"namespaces.hpp"} prov={"backend":"native","confidence":"medium","resolution":"import-star"}
+goto namespace-usage.cpp:8:19 "model" -> not_found "No matching local or imported definition"
+goto namespace-usage.cpp:8:26 "client" -> not_found "No matching local or imported definition"
+goto namespace-usage.cpp:9:18 "Node" -> not_found "No matching local or imported definition"
+goto namespace-usage.cpp:9:24 "node" -> ok namespace-usage.cpp:9:24-9:28 variable "node" prov={"backend":"native","confidence":"high","resolution":"exact"}
+goto namespace-usage.cpp:9:5 "length" -> ok namespace-usage.cpp:9:5-9:11 function "length" prov={"backend":"native","confidence":"high","resolution":"exact"}
 goto namespaces.hpp:11:11 "aliases" -> ok namespaces.hpp:11:11-11:18 class "aliases" prov={"backend":"native","confidence":"high","resolution":"exact"}
 goto namespaces.hpp:12:16 "Widget" -> ok namespaces.hpp:4:7-4:13 class "Widget" via={"exportedName":"toolkit::Widget"} prov={"backend":"native","confidence":"high","resolution":"exact"}
 goto namespaces.hpp:12:7 "toolkit" -> ok namespaces.hpp:4:7-4:13 class "Widget" via={"exportedName":"toolkit::Widget"} prov={"backend":"native","confidence":"high","resolution":"exact"}
+goto namespaces.hpp:15:11 "sizing" -> ok namespaces.hpp:15:11-15:17 class "sizing" prov={"backend":"native","confidence":"high","resolution":"exact"}
+goto namespaces.hpp:15:19 "model" -> ok namespaces.hpp:15:19-15:24 class "model" prov={"backend":"native","confidence":"high","resolution":"exact"}
+goto namespaces.hpp:16:18 "v1" -> ok namespaces.hpp:16:18-16:20 class "v1" prov={"backend":"native","confidence":"high","resolution":"exact"}
+goto namespaces.hpp:17:19 "measure" -> ok namespaces.hpp:17:19-17:26 function "measure" prov={"backend":"native","confidence":"high","resolution":"exact"}
+goto namespaces.hpp:17:8 "Node" -> ok namespaces.hpp:17:8-17:12 class "Node" prov={"backend":"native","confidence":"high","resolution":"exact"}
+goto namespaces.hpp:20:11 "decoy" -> ok namespaces.hpp:20:11-20:16 class "decoy" prov={"backend":"native","confidence":"high","resolution":"exact"}
+goto namespaces.hpp:21:19 "measure" -> ok namespaces.hpp:21:19-21:26 function "measure" prov={"backend":"native","confidence":"high","resolution":"exact"}
+goto namespaces.hpp:21:8 "Node" -> ok namespaces.hpp:21:8-21:12 class "Node" prov={"backend":"native","confidence":"high","resolution":"exact"}
 goto namespaces.hpp:3:11 "toolkit" -> ok namespaces.hpp:3:11-3:18 class "toolkit" prov={"backend":"native","confidence":"high","resolution":"exact"}
 goto namespaces.hpp:4:7 "Widget" -> ok namespaces.hpp:4:7-4:13 class "Widget" prov={"backend":"native","confidence":"high","resolution":"exact"}
 goto namespaces.hpp:6:12 "buildWidget" -> ok namespaces.hpp:6:12-6:23 function "buildWidget" prov={"backend":"native","confidence":"high","resolution":"exact"}
@@ -64,7 +80,7 @@ goto templates.hpp:3:20 "T" -> ok templates.hpp:3:20-3:21 type "T" prov={"backen
 goto templates.hpp:4:7 "Holder" -> ok templates.hpp:4:7-4:13 class "Holder" prov={"backend":"native","confidence":"high","resolution":"exact"}
 goto templates.hpp:6:10 "T" -> ok templates.hpp:3:20-3:21 type "T" prov={"backend":"native","confidence":"high","resolution":"exact"}
 goto templates.hpp:6:12 "value" -> ok templates.hpp:6:12-6:17 variable "value" prov={"backend":"native","confidence":"high","resolution":"exact"}
-goto templates.hpp:6:21 "value_" -> ok templates.hpp:13:5-13:11 variable "value_" prov={"backend":"native","confidence":"high","resolution":"exact"}
+goto templates.hpp:6:21 "value_" -> ok templates.hpp:13:5-13:11 variable "value_" prov={"backend":"native","confidence":"high","resolution":"member-access"}
 goto templates.hpp:6:28 "value" -> ok templates.hpp:6:12-6:17 variable "value" prov={"backend":"native","confidence":"high","resolution":"exact"}
 goto templates.hpp:6:3 "Holder" -> ok templates.hpp:6:3-6:9 function "Holder" prov={"backend":"native","confidence":"high","resolution":"exact"}
 goto templates.hpp:8:3 "T" -> ok templates.hpp:3:20-3:21 type "T" prov={"backend":"native","confidence":"high","resolution":"exact"}
@@ -75,7 +91,7 @@ goto utils.hpp:4:7 "value" -> ok utils.hpp:4:7-4:12 variable "value" prov={"back
 goto utils.hpp:7:24 "input" -> ok utils.hpp:7:24-7:29 variable "input" prov={"backend":"native","confidence":"high","resolution":"exact"}
 goto utils.hpp:7:5 "helperFunction" -> ok utils.hpp:7:5-7:19 function "helperFunction" prov={"backend":"native","confidence":"high","resolution":"exact"}
 goto utils.hpp:8:10 "input" -> ok utils.hpp:7:24-7:29 variable "input" prov={"backend":"native","confidence":"high","resolution":"exact"}
-project tests/samples/cpp files=8 goto=66 declarations=36 referenceTargets=38
+project tests/samples/cpp files=8 goto=82 declarations=46 referenceTargets=49
 ref advanced.hpp:11:7-11:13 class "Engine" -> advanced.hpp:11:7-11:13 order=0
 ref advanced.hpp:13:7-13:10 function "run" -> advanced.hpp:13:7-13:10 order=0
 ref advanced.hpp:16:20-16:21 type "T" -> advanced.hpp:16:20-16:21 order=0
@@ -105,7 +121,21 @@ ref module-import.cpp:1:15-1:18 class "foo" -> module-import.cpp:2:8-2:11 order=
 ref module-import.cpp:4:5-4:14 function "useModule" -> module-import.cpp:4:5-4:14 order=0
 ref namespace-usage.cpp:3:5-3:23 function "build_widget_value" -> namespace-usage.cpp:3:5-3:23 order=0
 ref namespace-usage.cpp:4:19-4:25 variable "widget" -> namespace-usage.cpp:4:19-4:25 order=0
+ref namespace-usage.cpp:8:11-8:17 class "sizing" -> namespace-usage.cpp:8:11-8:17 order=0
+ref namespace-usage.cpp:9:24-9:28 variable "node" -> namespace-usage.cpp:10:10-10:14 order=1
+ref namespace-usage.cpp:9:24-9:28 variable "node" -> namespace-usage.cpp:9:24-9:28 order=0
+ref namespace-usage.cpp:9:5-9:11 function "length" -> namespace-usage.cpp:9:5-9:11 order=0
 ref namespaces.hpp:11:11-11:18 class "aliases" -> namespaces.hpp:11:11-11:18 order=0
+ref namespaces.hpp:15:11-15:17 class "sizing" -> namespace-usage.cpp:8:11-8:17 order=0 via={"import":{"from":"./namespaces.hpp","imported":"sizing","includeForm":"literal","kind":"named","local":"sizing","resolved":"namespaces.hpp","typeOnly":false}} prov={"backend":"native","confidence":"medium","resolution":"import-star"}
+ref namespaces.hpp:15:11-15:17 class "sizing" -> namespaces.hpp:15:11-15:17 order=1
+ref namespaces.hpp:15:19-15:24 class "model" -> namespaces.hpp:15:19-15:24 order=0
+ref namespaces.hpp:16:18-16:20 class "v1" -> namespaces.hpp:16:18-16:20 order=0
+ref namespaces.hpp:17:19-17:26 function "measure" -> namespace-usage.cpp:10:15-10:22 order=0 prov={"backend":"native","confidence":"medium","resolution":"member-access"}
+ref namespaces.hpp:17:19-17:26 function "measure" -> namespaces.hpp:17:19-17:26 order=1
+ref namespaces.hpp:17:8-17:12 class "Node" -> namespaces.hpp:17:8-17:12 order=0
+ref namespaces.hpp:20:11-20:16 class "decoy" -> namespaces.hpp:20:11-20:16 order=0
+ref namespaces.hpp:21:19-21:26 function "measure" -> namespaces.hpp:21:19-21:26 order=0
+ref namespaces.hpp:21:8-21:12 class "Node" -> namespaces.hpp:21:8-21:12 order=0
 ref namespaces.hpp:3:11-3:18 class "toolkit" -> namespaces.hpp:3:11-3:18 order=0
 ref namespaces.hpp:4:7-4:13 class "Widget" -> namespace-usage.cpp:4:12-4:18 order=0 via={"import":{"from":"./namespaces.hpp","imported":"toolkit::Widget","includeForm":"literal","kind":"named","local":"toolkit::Widget","resolved":"namespaces.hpp","typeOnly":false}} prov={"backend":"native","confidence":"medium","resolution":"import-star"}
 ref namespaces.hpp:4:7-4:13 class "Widget" -> namespaces.hpp:12:16-12:22 order=2 prov={"backend":"native","confidence":"high","resolution":"exact"}
@@ -113,7 +143,7 @@ ref namespaces.hpp:4:7-4:13 class "Widget" -> namespaces.hpp:4:7-4:13 order=1
 ref namespaces.hpp:6:12-6:23 function "buildWidget" -> namespace-usage.cpp:5:19-5:30 order=0 via={"import":{"from":"./namespaces.hpp","imported":"toolkit::buildWidget","includeForm":"literal","kind":"named","local":"toolkit::buildWidget","resolved":"namespaces.hpp","typeOnly":false}} prov={"backend":"native","confidence":"high","resolution":"exact"}
 ref namespaces.hpp:6:12-6:23 function "buildWidget" -> namespaces.hpp:6:12-6:23 order=1
 ref templates.hpp:13:5-13:11 variable "value_" -> templates.hpp:13:5-13:11 order=2
-ref templates.hpp:13:5-13:11 variable "value_" -> templates.hpp:6:21-6:27 order=0 prov={"backend":"native","confidence":"high","resolution":"exact"}
+ref templates.hpp:13:5-13:11 variable "value_" -> templates.hpp:6:21-6:27 order=0 prov={"backend":"native","confidence":"high","resolution":"member-access"}
 ref templates.hpp:13:5-13:11 variable "value_" -> templates.hpp:9:12-9:18 order=1 prov={"backend":"native","confidence":"high","resolution":"exact"}
 ref templates.hpp:16:12-16:19 function "compute" -> templates.hpp:16:12-16:19 order=0
 ref templates.hpp:16:24-16:29 variable "value" -> templates.hpp:16:24-16:29 order=0
@@ -157,7 +187,18 @@ refs module-import.cpp:1:15-1:18 class "foo" -> ok module-import.cpp:1:15-1:18 c
 refs module-import.cpp:4:5-4:14 function "useModule" -> ok module-import.cpp:4:5-4:14 function "useModule" coverage=complete scope=indexed_candidates reasons=[] affected=[] count=1 prov={"backend":"native","confidence":"high","resolution":"exact"}
 refs namespace-usage.cpp:3:5-3:23 function "build_widget_value" -> ok namespace-usage.cpp:3:5-3:23 function "build_widget_value" coverage=complete scope=indexed_candidates reasons=[] affected=[] count=1 prov={"backend":"native","confidence":"high","resolution":"exact"}
 refs namespace-usage.cpp:4:19-4:25 variable "widget" -> ok namespace-usage.cpp:4:19-4:25 variable "widget" coverage=complete scope=indexed_candidates reasons=[] affected=[] count=1 prov={"backend":"native","confidence":"high","resolution":"exact"}
+refs namespace-usage.cpp:8:11-8:17 class "sizing" -> ok namespace-usage.cpp:8:11-8:17 class "sizing" coverage=complete scope=indexed_candidates reasons=[] affected=[] count=1 prov={"backend":"native","confidence":"high","resolution":"exact"}
+refs namespace-usage.cpp:9:24-9:28 variable "node" -> ok namespace-usage.cpp:9:24-9:28 variable "node" coverage=complete scope=indexed_candidates reasons=[] affected=[] count=2 prov={"backend":"native","confidence":"high","resolution":"exact"}
+refs namespace-usage.cpp:9:5-9:11 function "length" -> ok namespace-usage.cpp:9:5-9:11 function "length" coverage=complete scope=indexed_candidates reasons=[] affected=[] count=1 prov={"backend":"native","confidence":"high","resolution":"exact"}
 refs namespaces.hpp:11:11-11:18 class "aliases" -> ok namespaces.hpp:11:11-11:18 class "aliases" coverage=partial scope=indexed_candidates reasons=["strategy_unavailable"] affected=["namespace-usage.cpp"] count=1 prov={"backend":"native","confidence":"high","resolution":"exact"}
+refs namespaces.hpp:15:11-15:17 class "sizing" -> ok namespaces.hpp:15:11-15:17 class "sizing" coverage=complete scope=indexed_candidates reasons=[] affected=[] count=2 prov={"backend":"native","confidence":"high","resolution":"exact"}
+refs namespaces.hpp:15:19-15:24 class "model" -> ok namespaces.hpp:15:19-15:24 class "model" coverage=complete scope=indexed_candidates reasons=[] affected=[] count=1 prov={"backend":"native","confidence":"high","resolution":"exact"}
+refs namespaces.hpp:16:18-16:20 class "v1" -> ok namespaces.hpp:16:18-16:20 class "v1" coverage=complete scope=indexed_candidates reasons=[] affected=[] count=1 prov={"backend":"native","confidence":"high","resolution":"exact"}
+refs namespaces.hpp:17:19-17:26 function "measure" -> ok namespaces.hpp:17:19-17:26 function "measure" coverage=complete scope=indexed_candidates reasons=[] affected=[] count=2 prov={"backend":"native","confidence":"high","resolution":"exact"}
+refs namespaces.hpp:17:8-17:12 class "Node" -> ok namespaces.hpp:17:8-17:12 class "Node" coverage=partial scope=indexed_candidates reasons=["strategy_unavailable"] affected=["namespace-usage.cpp"] count=1 prov={"backend":"native","confidence":"high","resolution":"exact"}
+refs namespaces.hpp:20:11-20:16 class "decoy" -> ok namespaces.hpp:20:11-20:16 class "decoy" coverage=complete scope=indexed_candidates reasons=[] affected=[] count=1 prov={"backend":"native","confidence":"high","resolution":"exact"}
+refs namespaces.hpp:21:19-21:26 function "measure" -> ok namespaces.hpp:21:19-21:26 function "measure" coverage=complete scope=indexed_candidates reasons=[] affected=[] count=1 prov={"backend":"native","confidence":"high","resolution":"exact"}
+refs namespaces.hpp:21:8-21:12 class "Node" -> ok namespaces.hpp:21:8-21:12 class "Node" coverage=complete scope=indexed_candidates reasons=[] affected=[] count=1 prov={"backend":"native","confidence":"high","resolution":"exact"}
 refs namespaces.hpp:3:11-3:18 class "toolkit" -> ok namespaces.hpp:3:11-3:18 class "toolkit" coverage=partial scope=indexed_candidates reasons=["strategy_unavailable"] affected=["namespace-usage.cpp","namespaces.hpp"] count=1 prov={"backend":"native","confidence":"high","resolution":"exact"}
 refs namespaces.hpp:4:7-4:13 class "Widget" -> ok namespaces.hpp:4:7-4:13 class "Widget" coverage=complete scope=indexed_candidates reasons=[] affected=[] count=3 prov={"backend":"native","confidence":"high","resolution":"exact"}
 refs namespaces.hpp:6:12-6:23 function "buildWidget" -> ok namespaces.hpp:6:12-6:23 function "buildWidget" coverage=complete scope=indexed_candidates reasons=[] affected=[] count=2 prov={"backend":"native","confidence":"high","resolution":"exact"}

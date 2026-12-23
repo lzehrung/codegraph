@@ -1,0 +1,1 @@
+Record when a C++ file cannot contribute file- or namespace-scope using-directives.

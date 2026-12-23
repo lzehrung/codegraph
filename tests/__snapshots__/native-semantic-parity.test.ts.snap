@@ -1164,6 +1164,23 @@ exports[`native semantic coverage > keeps native semantics stable for representa
 }
 `;
 
+exports[`native semantic coverage > keeps native semantics stable for representative language fixtures 59`] = `
+{
+  "goto": {
+    "file": "namespaces.hpp",
+    "line": 17,
+    "status": "ok",
+  },
+  "references": {
+    "refs": [
+      "namespace-usage.cpp:10",
+      "namespaces.hpp:17",
+    ],
+    "status": "ok",
+  },
+}
+`;
+
 exports[`native semantic coverage > keeps native semantics stable when Rust autobins is false 1`] = `
 {
   "goto": {

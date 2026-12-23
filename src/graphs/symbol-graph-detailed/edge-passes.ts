@@ -13,7 +13,9 @@ import {
 } from "../../indexer/declaration-visibility.js";
 import { goMethodReceiverName } from "../../indexer/go-build-tags.js";
 import {
+  cppCallIsInFunctionBody,
   cppLocalQualifiedMemberContainer,
+  cppParameterDeclarationName,
   cppQualifiedCalleeName,
   resolveCppQualifiedMemberContainer,
 } from "../../indexer/navigation-cpp.js";
@@ -291,6 +293,10 @@ function recordDefEdge(
   label: string,
   siteNode?: SyntaxNodeLike,
 ): void {
+  // A recovered C++ initializer (`FMT_CONSTEXPR T(const U& v) : value(v) {}`) can parse as a call outside any function
+  // body. Such a call never calls a data member.
+  const cppDataMember = !!context.scopePathType && target.isMember && target.kind === SymbolKind.Variable;
+  if (label === "calls" && cppDataMember && siteNode && !cppCallIsInFunctionBody(siteNode)) return;
   const toId = ensureNode(context, target);
   context.unit.recordEdge(
     fromId,
@@ -1609,6 +1615,13 @@ export async function emitFunctionBodyEdges(
         return;
       }
       if (seenAliases.has(nameKey) || (tableDef && scopeRow.nonLexicalUse?.(node))) return;
+      if (tableDef && typeScopedCalls) {
+        // A parameter hides a same-named declaration from an included header in its function, and its own name is
+        // no use of that declaration.
+        const binding = findClosestScopeBinding(context.scopeIndex, name, node, context.sup);
+        const declared = binding?.kind === "param" ? binding.def?.start.index : undefined;
+        if (declared !== undefined && (declared < node.startIndex || cppParameterDeclarationName(node))) return;
+      }
       if (tableDef && namespaceScopes && csharpTypeOnlyName(node, true)) {
         const target = context.resolveIdentifier(name, node);
         if (target && declaresMembers(target)) {
@@ -1847,7 +1860,9 @@ export async function emitFunctionBodyEdges(
     const resolveCallTarget = (node: SyntaxNodeLike, callee: SyntaxNodeLike | null, fromId: string): void => {
       const access = receiverCallAccess(context.sup, node, callee);
       if (access) {
-        if (dottedCallsUseMemberLookup) {
+        const typeScopedCall =
+          typeScopedCalls && context.source.slice(access.receiver.endIndex, access.property.startIndex).includes("::");
+        if (dottedCallsUseMemberLookup && !typeScopedCall) {
           dottedReceiverCalls.push({ fromId, access });
           return;
         }
@@ -1871,8 +1886,6 @@ export async function emitFunctionBodyEdges(
           return;
         }
         if (recordTypeScriptNamespaceCall(context, node, access, fromId)) return;
-        const typeScopedCall =
-          typeScopedCalls && context.source.slice(access.receiver.endIndex, access.property.startIndex).includes("::");
         if (typeScopedCall) {
           const qualifiedName = cppQualifiedNameSegments(access.accessNode, context.source).join("::");
           const qualifiedTarget = context.resolveIdentifier(qualifiedName, access.property);

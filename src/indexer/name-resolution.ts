@@ -50,7 +50,8 @@ import {
   csharpHeaderParameterOverride,
   findReceiverTypeMember,
   memberAcceptsCallAt,
-  resolveCppOutOfLineImplicitMember,
+  resolveCppImplicitMember,
+  resolveCppMemberInitializer,
   resolveImplicitSelfMember,
   resolveJvmQualifiedPath,
   resolveMemberAccessDefinition,
@@ -467,18 +468,21 @@ export async function settleNameResolution(
   while (current?.status === "deferred") {
     const { request, fallback, hidden } = current;
     const { index, mod, node, name, parsed } = use;
-    if (request.kind === "cpp-out-of-line-member") {
-      const member = await resolveCppOutOfLineImplicitMember(
+    if (request.kind === "cpp-implicit-member") {
+      const member = await resolveCppImplicitMember(
         index,
         mod,
         node,
         name,
-        parsed.source,
-        parsed.sup,
+        parsed,
+        use.scopeIndex,
         options.requireAcceptedArity,
       );
       if (member) return okGoToResult(index, member, { resolution: "member-access", confidence: "high" });
       if (member === null) return hidden ?? null;
+    } else if (request.kind === "cpp-member-initializer") {
+      const member = await resolveCppMemberInitializer(index, mod, node, name, parsed);
+      if (member) return okGoToResult(index, member, { resolution: "member-access", confidence: "high" });
     } else if (request.kind === "implicit-self-member") {
       const member = await resolveImplicitSelfMember(
         index,
