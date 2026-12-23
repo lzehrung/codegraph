@@ -1873,15 +1873,21 @@ async function readWrittenOwner(
   const parsed = await (loadParsedFile ? loadParsedFile(mod.file) : ensureParsedContextForIndex(index, mod.file));
   if (!parsed) return null;
   const policy = memberLookupPolicyFor(parsed.sup.id);
-  const writtenType = policy.receiverResolution?.syntax?.writtenType;
-  if (!writtenType || !policy.receiverDeclaredTypeSurvivesAssignment) return null;
+  const receiver = policy.receiverResolution?.syntax;
+  if (!receiver?.writtenType || !policy.receiverDeclaredTypeSurvivesAssignment) return null;
   const name = nameNodeForDef(parsed, declaration);
   if (!name?.parent) return null;
   // A value with its own member body (e.g. a Kotlin enum entry) uses direct owner lookup.
   if (policy.ownerResolution?.valueMemberBody?.(name)) return undefined;
-  let type = writtenType(name, nullableAccess);
+  let type = receiver.writtenType(name, nullableAccess);
   if (type === undefined) {
-    const binding = policy.receiverResolution?.syntax?.initializerBinding?.(name.parent) ?? name.parent;
+    const binding = receiver.initializerBinding?.(name.parent) ?? name.parent;
+    const returns = receiver.declaredReturn;
+    if (returns?.atDeclaration && params.resolveDeclaredReturn && mod === params.mod) {
+      const result = returns.binding(binding, name.text, parsed.sup);
+      const owner = result && (await params.resolveDeclaredReturn({ binding: result }));
+      if (owner) return owner;
+    }
     const syntax = { policy, access: MEMBER_ACCESS_ROWS[parsed.sup.id] };
     type = constructionTypeFromBinding(binding, name.text, parsed.source, parsed.sup, syntax);
   }
@@ -1967,6 +1973,15 @@ export async function resolveMemberAccessDefinition(
   const jvmLanguage = isJvmLanguage(sup.id);
   const ensureScopeIndex = (): ScopeIndex =>
     ownedScopeIndex ?? getOrBuildScopeIndex(index, mod.file, source, sup, mod, tree);
+  const resolveAccess = lookupPolicy?.receiverResolution?.resolveAccess;
+  if (resolveAccess) {
+    const result = await resolveAccess({
+      ...params,
+      deps: memberLookupDeps,
+      resolveWrittenOwner: (receiver) => resolveWrittenReceiverOwner(params, receiver),
+    });
+    if (result !== undefined) return result;
+  }
   if (traversal?.constantPaths) {
     const reference = rubyConstantReferenceEndingAt(node, index, mod);
     if (reference) {

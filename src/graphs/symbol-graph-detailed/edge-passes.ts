@@ -74,6 +74,8 @@ import {
 } from "../../languages/callable-arity.js";
 import type { SyntaxNodeLike, SyntaxTreeLike } from "../../languages/types.js";
 import { isCommentNode, sliceText, toRange } from "../../util/ast.js";
+import { rustStructFieldOwner } from "../../indexer/scope-binding-policies/rust-pattern-syntax.js";
+import { rustImplTarget, rustModuleBase } from "../../indexer/member-lookup-policies/rust-receiver.js";
 import {
   collectMemberAccessChain,
   getMemberAccessParts,
@@ -108,7 +110,6 @@ import {
   type ReceiverAncestryRelation,
 } from "../../util/member-access-tables.js";
 import { localExportsNamed } from "../../indexer/reference-query-index.js";
-import { resolveRustImportPath } from "../../util/resolution/rust.js";
 import { fileIdentityKey } from "../../util/paths.js";
 import { defNodeId, type SymbolGraph } from "../symbol-graph.js";
 import {
@@ -139,7 +140,6 @@ import {
   nearestMemberContainer,
   receiverSyntaxDeps,
   receiverCallAccess,
-  rustImplSelfTypeNode,
   supportsReceiverMemberOverloads,
   type ReceiverCallAccess,
   type MemberArityRange,
@@ -376,8 +376,6 @@ function recordRustMacroArgumentCalls(context: EdgePassContext, tokenTree: Synta
   }
 }
 
-const rustCrateRoots = new WeakMap<EdgePassContext, Promise<string | null>>();
-
 /** A crate-qualified call can use this file's root function only when the crate owner and binding are proven. */
 function rustCrateRootCall(
   context: EdgePassContext,
@@ -385,8 +383,7 @@ function rustCrateRootCall(
   fromId: string,
 ): false | (() => Promise<void>) {
   if (access.accessNode.type !== "scoped_identifier" || access.receiver.type !== "crate") return false;
-  const projectRoot = context.index.projectRoot;
-  if (!projectRoot) return false;
+  if (!context.index.projectRoot) return false;
   const name = sliceText(access.property, context.source);
   const binding = findClosestScopeBinding(context.scopeIndex, name, access.property, context.sup);
   const declaration = binding?.node?.parent;
@@ -396,12 +393,7 @@ function rustCrateRootCall(
     return false;
   }
   return async () => {
-    let root = rustCrateRoots.get(context);
-    if (!root) {
-      root = resolveRustImportPath(projectRoot, context.moduleEntry.file, "crate");
-      rustCrateRoots.set(context, root);
-    }
-    const crateRoot = await root;
+    const crateRoot = await rustModuleBase(context.index, context.moduleEntry.file, "crate");
     if (crateRoot && fileIdentityKey(crateRoot) === fileIdentityKey(context.moduleEntry.file)) {
       recordDefEdge(context, fromId, target, "calls", access.property);
     }
@@ -762,8 +754,7 @@ async function memberOwner(
     ) {
       return null;
     }
-    const nameNode = rustImplSelfTypeNode(container, context.sup);
-    const def = nameNode ? resolveNamedType(context, sliceText(nameNode, context.source), nameNode) : null;
+    const def = (await rustImplTarget(context.index, context.moduleEntry, context, container))?.def;
     return def ? { def, container, cppOutOfLine: false } : null;
   }
   if (ownerSyntax !== "assigned-struct") return null;
@@ -1309,6 +1300,9 @@ export const SPECIALIZED_EDGE_PASSES: Readonly<Record<string, SpecializedEdgePas
     unownedCallVisitorTypes: new Set(["token_tree"]),
     afterModule: emitRustImplEdges,
     onReceiverCall: rustCrateRootCall,
+    skipsReceiverCall(context, access) {
+      return !context.unit.mayNameCallable(invokedMemberName(context.sup, access.property, context.source));
+    },
     nodeVisitor(context) {
       return (node, fromId) => {
         if (node.type === "token_tree") recordRustMacroArgumentCalls(context, node, fromId);
@@ -1791,11 +1785,14 @@ export async function emitFunctionBodyEdges(
         const typeScopedCall =
           typeScopedCalls && context.source.slice(access.receiver.endIndex, access.property.startIndex).includes("::");
         if (dottedCallsUseMemberLookup && !typeScopedCall) {
-          if (
-            dottedCallsUseMemberLookup === "receivers" &&
-            tryResolveChain(context, access.accessNode, fromId, "calls")
-          )
-            return;
+          if (dottedCallsUseMemberLookup === "receivers") {
+            if (tryResolveChain(context, access.accessNode, fromId, "calls")) return;
+            const specializedCall = specialized?.onReceiverCall?.(context, access, fromId, hasLexicalBinding, node);
+            if (specializedCall) {
+              if (typeof specializedCall !== "boolean") (deferredSpecializedCalls ??= []).push(specializedCall);
+              return;
+            }
+          }
           if (!specialized?.skipsReceiverCall?.(context, access)) dottedReceiverCalls.push({ fromId, access });
           return;
         }
@@ -2680,6 +2677,14 @@ export async function emitClassInheritanceEdges(
 }
 
 export function emitRustImplEdges(context: EdgePassContext, rootNode: SyntaxNodeLike): void {
+  for (const local of context.moduleEntry.locals) {
+    if (!local.isMember || local.kind !== SymbolKind.Variable) continue;
+    const start = local.range.start.index;
+    const name = start === undefined ? null : context.tree.rootNode.descendantForIndex(start, start);
+    const fieldOwner = name && rustStructFieldOwner(name);
+    const owner = fieldOwner && memberContainerDef(context.moduleEntry, fieldOwner);
+    if (owner) recordDefEdge(context, ensureNode(context, local), owner, "member_of");
+  }
   const walkImpls = (node: SyntaxNodeLike): void => {
     if (node.type === "impl_item") {
       const typeIdentifiers = node.namedChildren?.filter((child) => child.type === "type_identifier") ?? [];

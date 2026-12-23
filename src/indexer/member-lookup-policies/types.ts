@@ -255,6 +255,8 @@ export type ReceiverAccessContext = {
   resolveLexicalBinding?: (expression: SyntaxNodeLike) => SymbolDef | null;
   resolveJvmTypeName: JvmTypeNameResolver;
   loadParsedFile?: (file: string) => Promise<ParsedFileContext | null>;
+  resolveWrittenOwner(receiver: SyntaxNodeLike): Promise<SymbolDef | null | undefined>;
+  deps: MemberLookupDeps;
   pythonReceiverResolutionCache?: ReceiverResolutionCache;
 };
 
@@ -708,7 +710,7 @@ export type MemberLookupPolicy = {
     callee: SyntaxNodeLike,
     source: string,
     deps: MemberLookupDeps,
-  ): Promise<MemberCallEdge | null>;
+  ): MemberCallEdge | null | Promise<MemberCallEdge | null>;
   /** Dotted calls use member lookup; "receivers" keeps the established package import path. */
   dottedCallsUseMemberLookup?: boolean | "receivers";
   /** A dotted callee (`Outer.Inner(...)`) can name the constructed type, so it is read as a type name. */
@@ -934,7 +936,9 @@ export type ReceiverSyntaxDeps = {
 export type DeclaredReturnRules = Readonly<{
   binding(node: SyntaxNodeLike, receiverName: string, support: LanguageSupport): CallResultBinding | null;
   type(declarationName: SyntaxNodeLike, result: CallResultBinding): SyntaxNodeLike | null;
-  nominalType(type: SyntaxNodeLike): { name: SyntaxNodeLike; qualifier?: SyntaxNodeLike; pointer?: true } | null;
+  nominalType?(type: SyntaxNodeLike): { name: SyntaxNodeLike; qualifier?: SyntaxNodeLike; pointer?: true } | null;
+  /** A local's direct initializer fixes its type; later writes cannot replace that proof. */
+  atDeclaration?: true;
   /** Accept a named declaration when the index's type kind alone cannot prove it is nominal. */
   acceptsOwner?(name: SyntaxNodeLike, pointer: boolean): boolean;
 }>;

@@ -570,10 +570,10 @@ describe("Rust explicit method receivers", () => {
     const file = path.join(root, "example.rs");
     const source = `struct Example;
 impl Example {
-    fn helper() {}
+    fn helper(&self) {}
     fn run(&self) {
         self.helper();
-        Self::helper();
+        Self::helper(self);
         helper();
     }
 }
@@ -657,7 +657,7 @@ describe("Rust method reference boundaries", () => {
     }
   });
 
-  it("does not bind a field read or a parenthesized field call to a same-named method", async () => {
+  it("resolves field reads separately from calls to the same-named method", async () => {
     const sources = {
       "Cargo.toml": manifest,
       [file]: [
@@ -672,14 +672,22 @@ describe("Rust method reference boundaries", () => {
       ].join("\n"),
     };
     const method = { file, line: 3, token: "repo" };
+    const fieldDeclaration = { file, line: 1, token: "repo" };
     const field = { file, line: 4, token: "repo" };
     const call = { ...field, nth: 2 };
     await withBatch3Fixture("cg-rust-field-vs-method-", sources, (fixture) =>
       eachIndexMode(fixture, async (index) => {
-        await expectGoto(fixture, index, field, "not_found");
-        await expectGoto(fixture, index, { ...field, line: 5 }, "not_found");
+        await expectGoto(fixture, index, field, fieldDeclaration);
+        await expectGoto(fixture, index, { ...field, line: 5 }, fieldDeclaration);
         await expectGoto(fixture, index, call, method);
         await expectReferences(fixture, index, method, [method, call], "complete");
+        await expectReferences(
+          fixture,
+          index,
+          fieldDeclaration,
+          [fieldDeclaration, field, { ...field, line: 5 }],
+          "complete",
+        );
         const answer = await probeAnswers(fixture.root, await snapshotOf(fixture.root, index), {
           uses: [],
           declarations: [method],
@@ -693,6 +701,131 @@ describe("Rust method reference boundaries", () => {
         ]);
       }),
     );
+  });
+
+  it("leaves cfg alternatives ambiguous for both renamed fields and methods", async () => {
+    const sources = {
+      "Cargo.toml": manifest,
+      [file]: [
+        "struct State {",
+        "    #[cfg(unix)] chosen: i32,",
+        "    #[cfg(not(unix))] chosen: i32,",
+        "}",
+        "#[cfg(unix)] impl State { fn choose(&self) -> i32 { 1 } }",
+        "#[cfg(not(unix))] impl State { fn choose(&self) -> i32 { 2 } }",
+        "fn read(s: &State) -> i32 { s.chosen + s.choose() }",
+        "fn main() {}",
+      ].join("\n"),
+    };
+    const fields = [2, 3].map((line) => ({ file, line, token: "chosen" }));
+    const methods = [5, 6].map((line) => ({ file, line, token: "choose" }));
+    await withBatch3Fixture("cg-rust-cfg-members-", sources, async (fixture) => {
+      const index = await buildProjectIndex(fixture.root, { cache: "off" });
+      const result = await probeAnswers(fixture.root, await snapshotOf(fixture.root, index), {
+        uses: [
+          { file, line: 7, token: "chosen" },
+          { file, line: 7, token: "choose" },
+        ],
+        declarations: [...fields, ...methods],
+        rename: true,
+      });
+      expect(result.gotos).toEqual(["not_found", "not_found"]);
+      expect(result.calls).toEqual([]);
+      for (const references of result.references) expect(references).toMatchObject({ coverage: "partial" });
+      for (const preview of result.renames) expect(preview).toMatchObject({ safe: false });
+    });
+  });
+
+  it("keeps field labels and associated calls inside macro tokens unsafe to rename", async () => {
+    const sources = {
+      "Cargo.toml": manifest,
+      [file]: [
+        "#[derive(Debug, PartialEq)] struct State { count: i32 }",
+        "impl State { fn new() -> Self { State { count: 1 } } }",
+        "fn main() { assert_eq!(State::new(), State { count: 1 }); }",
+      ].join("\n"),
+    };
+    const field = { file, line: 1, token: "count" };
+    const method = { file, line: 2, token: "new" };
+    await withBatch3Fixture("cg-rust-macro-members-", sources, async (fixture) => {
+      const index = await buildProjectIndex(fixture.root, { cache: "off" });
+      await expectReferences(fixture, index, field, [field, { ...field, line: 2 }], "partial");
+      await expectReferences(fixture, index, method, [method], "partial");
+      const result = await probeAnswers(fixture.root, await snapshotOf(fixture.root, index), {
+        uses: [],
+        declarations: [field, method],
+        rename: true,
+      });
+      expect(result.renames).toEqual([
+        expect.objectContaining({ safe: false }),
+        expect.objectContaining({ safe: false }),
+      ]);
+    });
+  });
+
+  it("keeps enum variant paths inside macro tokens unsafe to rename", async () => {
+    const sources = {
+      "Cargo.toml": manifest,
+      [file]: [
+        "#[derive(Debug, PartialEq)] enum Mode { Files, Types }",
+        "#[derive(Debug, PartialEq)] enum Kind { Solo }",
+        "fn pick() -> Mode { Mode::Files }",
+        "fn main() { assert_eq!(pick(), Mode::Files); assert!(matches!(pick(), Mode::Types)); let _ = Kind::Solo; }",
+      ].join("\n"),
+    };
+    const files = { file, line: 1, token: "Files" };
+    const types = { file, line: 1, token: "Types" };
+    const solo = { file, line: 2, token: "Solo" };
+    await withBatch3Fixture("cg-rust-macro-variants-", sources, async (fixture) => {
+      const index = await buildProjectIndex(fixture.root, { cache: "off" });
+      await expectReferences(fixture, index, files, [files, { file, line: 3, token: "Files" }], "partial");
+      await expectReferences(fixture, index, types, [types], "partial");
+      await expectReferences(fixture, index, solo, [solo, { file, line: 4, token: "Solo" }], "complete");
+      const result = await probeAnswers(fixture.root, await snapshotOf(fixture.root, index), {
+        uses: [],
+        declarations: [files, types, solo],
+        rename: true,
+      });
+      expect(result.renames).toEqual([
+        expect.objectContaining({ safe: false }),
+        expect.objectContaining({ safe: false }),
+        expect.objectContaining({ safe: true }),
+      ]);
+    });
+  });
+
+  it("keeps a method name passed through raw macro tokens unsafe to rename", async () => {
+    const sources = {
+      "Cargo.toml": manifest,
+      [file]: [
+        "struct Glob;",
+        "impl Glob { fn prefix(&self) -> i32 { 1 } fn suffix(&self) -> i32 { 2 } fn infix(&self) -> i32 { 3 } }",
+        "macro_rules! extract { ($which:ident) => { Glob.$which() }; }",
+        "macro_rules! suffix { () => { extract!(suffix) }; }",
+        "macro_rules! middle { () => { extract!(infix) }; }",
+        "fn run(g: &Glob) -> i32 { g.prefix() + suffix!() + middle!() }",
+      ].join("\n"),
+    };
+    const prefix = { file, line: 2, token: "prefix" };
+    const suffix = { file, line: 2, token: "suffix" };
+    const infix = { file, line: 2, token: "infix" };
+    await withBatch3Fixture("cg-rust-macro-method-names-", sources, async (fixture) => {
+      const index = await buildProjectIndex(fixture.root, { cache: "off" });
+      await expectReferences(fixture, index, prefix, [prefix, { file, line: 6, token: "prefix" }], "complete");
+      // A macro of the same name resolves the token elsewhere, and still cannot prove it is not the method.
+      await expectReferences(fixture, index, suffix, [suffix], "partial");
+      await expectReferences(fixture, index, infix, [infix], "partial");
+      const result = await probeAnswers(fixture.root, await snapshotOf(fixture.root, index), {
+        uses: [],
+        declarations: [prefix, suffix, infix],
+        rename: true,
+      });
+      expect(result.renames).toEqual([
+        expect.objectContaining({ safe: true }),
+        expect.objectContaining({ safe: false }),
+        expect.objectContaining({ safe: false }),
+      ]);
+    });
   });
 
   it("keeps an unplaced module path partial without counting a same-named field", async () => {

@@ -226,6 +226,8 @@ async function addAutodiscoveredDirectory(
 export type RustCrateRoots = {
   /** Existing, resolved, project-confined crate root files. */
   roots: string[];
+  /** The verified library target, if this package declares one. */
+  libraryRoot?: string;
   /** Every candidate path considered, existing or not, for cache revalidation. */
   probed: string[];
 };
@@ -240,6 +242,7 @@ export async function rustCrateRootFiles(cargoRoot: string, projectRoot: string)
     return { roots: [], probed: [] };
   }
 
+  let libraryRoot: string | undefined;
   if (parsed) {
     for (const relativePath of explicitTargetPaths(parsed)) {
       await addCrateRoot(roots, probed, path.resolve(root, relativePath), projectRoot);
@@ -248,7 +251,7 @@ export async function rustCrateRootFiles(cargoRoot: string, projectRoot: string)
     if (buildScript) {
       await addCrateRoot(roots, probed, path.resolve(root, buildScript), projectRoot);
     }
-    const libraryRoot = await rustLibraryRootFile(root, projectRoot, parsed, probed);
+    libraryRoot = await rustLibraryRootFile(root, projectRoot, parsed, probed);
     if (libraryRoot) roots.add(libraryRoot);
     if (packageAutoFlag(parsed, "autobins")) {
       await addCrateRoot(roots, probed, path.join(root, "src", "main.rs"), projectRoot);
@@ -264,7 +267,7 @@ export async function rustCrateRootFiles(cargoRoot: string, projectRoot: string)
     await addAutodiscoveredDirectory(roots, probed, path.join(root, group.directory), projectRoot);
   }
 
-  return { roots: [...roots], probed: [...probed] };
+  return { roots: [...roots], probed: [...probed], ...(libraryRoot ? { libraryRoot } : {}) };
 }
 
 function isBinaryTarget(parsed: TomlTable, cargoRoot: string, from: string): boolean {

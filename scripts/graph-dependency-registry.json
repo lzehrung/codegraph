@@ -6,7 +6,7 @@
     "memo": "the entry keeps the recorder that computed it; a hit links it",
     "name": "one key per name looked up in a registered table, a miss included",
     "file-edge": "the file the index resolved one importer's raw specifier to",
-    "fs": "what a disk probe saw: a file's kind or a directory's entries",
+    "fs": "what a disk probe saw: a file's metadata or kind, or a directory's entries",
     "family:<f>": "every module of language family f (language-wide key); family:a,b is the asking file family, one of a and b; family:* is every module (perIndexCache)",
     "module-scan": "every module (recorded by RecordingModuleMap for a byFile scan)",
     "base": "the base identity: language extensions, project root, project manifests and codegraph.config.json with their contents, C# project usings",
@@ -166,13 +166,6 @@
       "file": "src/graphs/symbol-graph-detailed/edge-passes.ts",
       "kind": "module-state",
       "site": "const fileFunctionNamesByContext = new WeakMap<EdgePassContext, ReadonlySet<string>>();",
-      "key": "syntax",
-      "reason": "Keyed by one file's edge-pass context (its tree, source, and module), which lives inside that file's unit; the value is computed under the unit's recorder."
-    },
-    {
-      "file": "src/graphs/symbol-graph-detailed/edge-passes.ts",
-      "kind": "module-state",
-      "site": "const rustCrateRoots = new WeakMap<EdgePassContext, Promise<string | null>>();",
       "key": "syntax",
       "reason": "Keyed by one file's edge-pass context (its tree, source, and module), which lives inside that file's unit; the value is computed under the unit's recorder."
     },
@@ -812,6 +805,13 @@
     },
     {
       "file": "src/indexer/dependency-values.ts",
+      "kind": "file-system",
+      "site": "const stat = statSync(key.slice(FILE_SIGNATURE_PREFIX.length), { bigint: true });",
+      "key": "none",
+      "reason": "Value side of fs keys: DependencyValueReader.file computes the current stat signature outside the unit."
+    },
+    {
+      "file": "src/indexer/dependency-values.ts",
       "kind": "module-scan",
       "site": "for (const [fileKey, mod] of Map.prototype.entries.call(index.byFile) as MapIterator<[string, ModuleIndex]>) {",
       "key": "none",
@@ -942,6 +942,20 @@
       "site": "const callableNames = new WeakMap<ProjectIndex, CallableNames>();",
       "key": "family:jvm",
       "reason": "Read only by jvm units, which record the language-wide key (LANGUAGE_WIDE_KEY_FAMILIES in src/graphs/symbol-graph-detailed.ts)."
+    },
+    {
+      "file": "src/indexer/member-lookup-policies/rust-receiver.ts",
+      "kind": "per-index-cache",
+      "site": "const rustModuleBases = new WeakMap<ProjectIndex, RustModuleBases>();",
+      "key": "memo",
+      "reason": "Each crate or super base, Cargo directory, and package tree links its memo dependencies on a hit, including stat signatures of absent paths."
+    },
+    {
+      "file": "src/indexer/member-lookup-policies/rust-receiver.ts",
+      "kind": "per-index-cache",
+      "site": "const rustImplsByFile = new WeakMap<ProjectIndex, Map<string, Promise<RustImpl[]>>>();",
+      "key": "memo",
+      "reason": "A file's impl targets, specialization and traits are computed at their declarations once per index. Hits link the memo's recorder into the calling unit."
     },
     {
       "file": "src/indexer/kotlin-external-receivers.ts",
@@ -1675,22 +1689,22 @@
       "file": "src/util/resolution/cargo-targets.ts",
       "kind": "file-system",
       "site": "const st = await fsp.stat(entryPath);",
-      "key": "base",
-      "reason": "Manifest reads during import resolution at index time (Cargo, Go, JVM, Composer, csproj); the manifests are part of the base identity, and the language's units record its language-wide key."
+      "key": "fs",
+      "reason": "For a module-base lookup, the package tree records the paths probed during target discovery, including missing roots and directories."
     },
     {
       "file": "src/util/resolution/cargo-targets.ts",
       "kind": "file-system",
       "site": "const stat = await fsp.stat(resolved);",
-      "key": "base",
-      "reason": "Manifest reads during import resolution at index time (Cargo, Go, JVM, Composer, csproj); the manifests are part of the base identity, and the language's units record its language-wide key."
+      "key": "fs",
+      "reason": "For a module-base lookup, the package tree records each target file candidate, including absent candidates."
     },
     {
       "file": "src/util/resolution/cargo-targets.ts",
       "kind": "file-system",
       "site": "entries = await fsp.readdir(directoryListingPath(directory), { withFileTypes: true });",
-      "key": "base",
-      "reason": "Manifest reads during import resolution at index time (Cargo, Go, JVM, Composer, csproj); the manifests are part of the base identity, and the language's units record its language-wide key."
+      "key": "fs",
+      "reason": "For a module-base lookup, the package tree records target directories and the paths found in those directories."
     },
     {
       "file": "src/util/resolution/cargo-targets.ts",
@@ -1997,51 +2011,51 @@
       "file": "src/util/resolution/rust.ts",
       "kind": "file-system",
       "site": "const st = await fsp.stat(abs);",
-      "key": "base",
-      "reason": "Manifest reads during import resolution at index time (Cargo, Go, JVM, Composer, csproj); the manifests are part of the base identity, and the language's units record its language-wide key."
+      "key": "fs",
+      "reason": "Fallback super resolution records the directory and candidate paths, including absent and dangling candidates."
     },
     {
       "file": "src/util/resolution/rust.ts",
       "kind": "file-system",
       "site": "const stat = await fsp.stat(attributedPath);",
-      "key": "base",
-      "reason": "Manifest reads during import resolution at index time (Cargo, Go, JVM, Composer, csproj); the manifests are part of the base identity, and the language's units record its language-wide key."
+      "key": "fs",
+      "reason": "Fallback super resolution records the attributed target it probes."
     },
     {
       "file": "src/util/resolution/rust.ts",
       "kind": "file-system",
       "site": "const stat = await fsp.stat(resolved);",
-      "key": "base",
-      "reason": "Manifest reads during import resolution at index time (Cargo, Go, JVM, Composer, csproj); the manifests are part of the base identity, and the language's units record its language-wide key.",
+      "key": "fs",
+      "reason": "The package tree records its stat inputs; fallback super resolution records each source it reads to check path attributes.",
       "count": 2
     },
     {
       "file": "src/util/resolution/rust.ts",
       "kind": "file-system",
       "site": "const stat = await fsp.stat(target);",
-      "key": "base",
-      "reason": "Manifest reads during import resolution at index time (Cargo, Go, JVM, Composer, csproj); the manifests are part of the base identity, and the language's units record its language-wide key."
+      "key": "fs",
+      "reason": "Module-base resolution records the package tree's inputs when it uses the tree, including after signature revalidation."
     },
     {
       "file": "src/util/resolution/rust.ts",
       "kind": "file-system",
       "site": "entries = await fsp.readdir(directoryListingPath(dir), { withFileTypes: true });",
-      "key": "base",
-      "reason": "Manifest reads during import resolution at index time (Cargo, Go, JVM, Composer, csproj); the manifests are part of the base identity, and the language's units record its language-wide key."
+      "key": "fs",
+      "reason": "Fallback super resolution records each directory searched for candidate sources."
     },
     {
       "file": "src/util/resolution/rust.ts",
       "kind": "module-state",
       "site": "const rustModuleTreeInflight = new Map<string, Promise<RustModuleTree>>();",
-      "key": "family:rust",
-      "reason": "Specifier resolution state (Rust module trees in flight) used while the index resolves imports, before any detailed graph build; the file edges it produced are read through file-edge keys, and a rust unit that reaches it at graph time records the rust language-wide key."
+      "key": "fs",
+      "reason": "Module-base resolution records the shared package tree's stat inputs when it uses the tree, even if another request built it."
     },
     {
       "file": "src/util/resolution/rust.ts",
       "kind": "module-state",
       "site": "const rustPathAttributeInflight = new Map<string, Promise<RustModuleScope>>();",
-      "key": "family:rust",
-      "reason": "Specifier resolution state (Rust module trees in flight) used while the index resolves imports, before any detailed graph build; the file edges it produced are read through file-edge keys, and a rust unit that reaches it at graph time records the rust language-wide key."
+      "key": "fs",
+      "reason": "Module-base resolution records the source path that the tree or fallback super resolution reads."
     },
     {
       "file": "src/util/resolution/terraform.ts",

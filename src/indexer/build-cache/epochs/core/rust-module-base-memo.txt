@@ -1,0 +1,1 @@
+Memoize the Rust module base per index and track package and source probes for detailed graph reuse.

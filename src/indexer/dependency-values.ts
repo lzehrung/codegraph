@@ -5,6 +5,7 @@ import {
   ABSENT_DEPENDENCY_VALUE,
   dependencyFamilyOf,
   dependencyTableOf,
+  FILE_SIGNATURE_PREFIX,
   LANGUAGE_FAMILY_TABLE,
   MODULE_SCAN_TABLE,
   peekIndexedModule,
@@ -80,9 +81,18 @@ export class DependencyValueReader {
     return withoutDependencyRecording(() => value(this.index, arg));
   }
 
-  /** What a disk probe of `path` saw: its kind, and a directory's entries with their kinds. */
-  file(path: string): string {
+  /** The metadata, kind, or directory entries a dependency probe of `path` observed. */
+  file(key: string): string {
+    if (key.startsWith(FILE_SIGNATURE_PREFIX)) {
+      try {
+        const stat = statSync(key.slice(FILE_SIGNATURE_PREFIX.length), { bigint: true });
+        return `${stat.dev}:${stat.ino}:${stat.mode}:${stat.mtimeNs}:${stat.ctimeNs}:${stat.size}`;
+      } catch {
+        return ABSENT_DEPENDENCY_VALUE;
+      }
+    }
     try {
+      const path = key;
       const stat = statSync(path);
       if (!stat.isDirectory()) return stat.isFile() ? "file" : "other";
       const entries = readdirSync(directoryListingPath(path), { withFileTypes: true })

@@ -250,7 +250,6 @@ const missing: Partial<Record<Language, readonly ReceiverForm[]>> = {
   swift: ["this-field", "inherited-field", "typed-loop"],
   cpp: ["untyped-shadow"],
   c: ["typed-parameter", "typed-loop", "member-read"],
-  rust: ["this-field", "member-read"],
   zig: ["this-field", "member-read"],
   ruby: ["bare-field", "this-field", "inherited-field"],
 };

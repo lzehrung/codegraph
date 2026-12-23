@@ -1032,7 +1032,7 @@ export const SCOPE_NODE_ROWS: Record<string, ScopeNodeRow> = {
     typeNameTypes: new Set(["trait_item", "enum_item"]),
     returnTypeParameterOwnerTypes: new Set(["function_item", "impl_item", "trait_item"]),
     enumMemberTypes: new Set(["enum_variant"]),
-    variableDeclarationTypes: new Set(["field_declaration", "let_declaration", "const_item", "static_item"]),
+    variableDeclarationTypes: new Set(["let_declaration", "const_item", "static_item"]),
     patternBindingTypes: new Set(["let_declaration", "const_item", "static_item"]),
     patternBindingVisibleAt: rustPatternBindingVisibleAt,
     patternBinder: bindRustPattern,
