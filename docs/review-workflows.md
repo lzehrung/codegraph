@@ -370,6 +370,10 @@ The script fetches only the pinned commits into bare repositories under `.repos/
 checkouts. It keeps clean checkouts at the right commit. Move any dirty or wrong-commit checkout aside
 with `git worktree move` for linked checkouts, or use a new directory.
 
+## Compile third-party code in a sandbox
+
+Never build, check, test or run corpus code on the host or in WSL; reviews index, read and parse only. To check that a Go or Rust corpus tree still compiles, run `npm run corpus:compile -- <go|rust> <tree>` on a tree made from a pinned commit. It needs Docker: dependencies download in one container that runs no project code, then the tree compiles in a second container with no network, no bind mounts, no capabilities, a read-only root and fixed memory, CPU and process limits. Exit codes are 0 compiled, 1 compile failed (the compiler output is printed), 2 bad usage and 3 environment failure; a missing Docker never falls back to a local build. A pinned commit proves the code did not change, not that it is safe, so the sandbox is the protection.
+
 ## Replay an older commit
 
 Use the current review workflow to replay an older built checkout.

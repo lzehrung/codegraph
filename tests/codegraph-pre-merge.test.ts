@@ -1696,6 +1696,28 @@ it("does not assume prior coverage when the first review produced no result", as
   );
 });
 
+it("tells every lane and the verifier to compile third-party code only in the sandbox", async () => {
+  const harness = await reviewHarness({
+    files: ["src/indexer/index.ts"],
+    reviewFinding: {
+      severity: "P1",
+      title: "A use no longer resolves",
+      location: "main.py:1:1",
+      evidence: "The base resolves the name; the head does not.",
+      suggestedFix: "Keep the correct declaration.",
+    },
+  });
+  harness.advanceHead();
+  await harness.run({ mode: "fixes", priorHead: headCommit });
+  const labels = ["regression", "test-gaps", "cache", "performance", "Verify"];
+  expect([...harness.prompts.keys()]).toEqual(expect.arrayContaining(labels));
+  for (const label of labels) {
+    const prompt = harness.prompts.get(label) ?? "";
+    expect(prompt, label).toContain("never built, checked, tested or run on the host or in WSL");
+    expect(prompt, label).toContain("npm run corpus:compile -- <go|rust> <tree>");
+  }
+});
+
 it("rejects a prior key after the corpus file set changes and rebuilds both pinned outputs", async () => {
   const harness = await reviewHarness({ changedAnswers: true });
   const { snapshots } = await harness.run();

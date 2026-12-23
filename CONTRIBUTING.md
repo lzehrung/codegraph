@@ -98,6 +98,10 @@ Valid sections in release order: `Breaking`, `Added`, `Changed`, `Deprecated`, `
 
 Cache-changing work also adds a `.txt` epoch file with a one-line reason under `src/indexer/build-cache/epochs/core/` (and `epochs/language/` for behavior hooks). Epoch files are permanent: never rename, delete or reuse one, and never edit the legacy seeds. No renumbering is needed after another branch merges. Run `npm run generate:cache-epochs` before a bare `npx vitest` run or IDE typecheck in a fresh checkout; see [AGENTS.md](AGENTS.md#path-cache-and-review-safety).
 
+## Compiling third-party code
+
+Never build, check, test or run third-party project code (corpus trees, pinned checkouts, their dependencies) on the host or in WSL. When a change needs proof that a Go or Rust tree compiles, run `npm run corpus:compile -- <go|rust> <tree>` on a tree from a pinned commit; it compiles inside a sealed Docker container and exits 0 (compiled), 1 (compile failed), 2 (bad usage) or 3 (Docker or the dependency download failed). A pinned commit proves the code did not change, not that it is safe. See the [review workflows reference](docs/review-workflows.md#compile-third-party-code-in-a-sandbox).
+
 ## Agent workflows (ODW)
 
 Changes that alter answers, resolution, indexing, caching, incremental updates, graph output or a hot path get one `codegraph-pre-merge` review (AGENTS.md). The [review workflows reference](docs/review-workflows.md) covers setup, arguments, caching and fix rounds.

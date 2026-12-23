@@ -243,6 +243,9 @@ using syntax and facts proven from source. It must not emulate the full language
   pinned corpora) are the record of what changed; the answer ledger (`npm run answers:ledger`)
   reruns and classifies only the changed targets. Workers, review lanes and maintainers read these
   results; they do not enumerate answers again or build ad hoc copies of a corpus.
+- Never build, check, test or run third-party project code on the host or in WSL: no `cargo`, `go`, `dotnet`,
+  `npm install`, `make`, `cmake`, corpus scripts or built binaries. Index, read and parse only. A compile check
+  goes through `npm run corpus:compile -- <go|rust> <tree>` on a tree from a pinned commit.
 - Run one `codegraph-pre-merge` review per change. Verify a fix round by rerunning the reviewer's
   repros and the answer ledger against base on the fixed head. Also run a focused `mode: "fixes"`
   review if the round changes answers outside its findings, adds a mechanism, cache or memo, the
