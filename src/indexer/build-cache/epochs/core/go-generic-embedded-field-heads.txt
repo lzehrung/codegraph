@@ -1,0 +1,1 @@
+Resolve Go embedded generic field names through the generic head without proving an instantiated receiver.

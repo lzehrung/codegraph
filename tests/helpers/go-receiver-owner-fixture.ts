@@ -28,11 +28,11 @@ const forms = [
   ["viaVar", "() { o := otherValue(); var cli = o; cli.terminate() }", "not_found"],
   ["viaVarList", "() { o := otherValue(); var cli, x = o, 1; _ = x; cli.terminate() }", "not_found"],
   ["viaVarGroup", "() { o := otherValue(); var ( cli = o; ); cli.terminate() }", "not_found"],
-  ["viaRange", "(xs []*other) { for _, cli := range xs { cli.terminate() } }", "not_found"],
+  ["viaRange", "(xs []*other) { for _, cli := range xs { cli.terminate() } }", "other"],
   ["viaReceive", "(ch chan *other) { select { case cli := <-ch: cli.terminate() } }", "not_found"],
   ["viaTypeSwitch", "(v any) { switch cli := v.(type) { case *other: cli.terminate() } }", "not_found"],
   ["viaAssignment", "() { var cli *other; cli = otherValue(); cli.terminate() }", "other"],
-  ["viaUnprovenAssignment", "() { o := otherValue(); var cli *other; cli = o; cli.terminate() }", "not_found"],
+  ["viaWrittenAssignment", "() { o := otherValue(); var cli *other; cli = o; cli.terminate() }", "other"],
   ["viaClosure", "() { o := otherValue(); cli := o; func() { cli.terminate() }() }", "not_found"],
   ["viaExternal", "(cli ext.Client) { cli.terminate() }", "not_found"],
   ["viaFuncParam", "(cli func()) { cli.terminate() }", "not_found"],
@@ -44,7 +44,7 @@ const forms = [
   ["viaParam", "(cli *cli) { cli.terminate() }", "cli"],
   ["viaSecondSlot", "() { x, cli := 1, otherValue(); _ = x; cli.terminate() }", "other"],
   ["viaResultList", "() { cli, err := get(); _ = err; cli.terminate() }", "other"],
-  // Range element types are not inferred, and a local can hide a type in its own initializer or annotation.
+  // An untyped collection and the existing same-name initializer boundaries stay conservative.
   ["viaSameTypeRange", "() { for _, cli := range []*cli{} { cli.terminate() } }", "not_found"],
   ["viaSameTypeLiteral", "() { cli := cli{}; cli.terminate() }", "not_found"],
   ["viaSameTypeVar", "() { var cli cli; cli.terminate() }", "not_found"],
@@ -164,6 +164,30 @@ export async function expectGoReceiverOwnerCacheTransitions(cache: "memory" | "d
       await check("owner.go", true);
       await writeFile(consumer, main);
       await check("owner.go");
+      const peer = path.join(root, "peer.go");
+      await writeFile(peer, "package p\nfunc peer() {}\n");
+      await check("owner.go");
+      await writeFile(
+        peer,
+        "package p\nfunc peer(v any) {\n\tswitch cli := v.(type) {\n\tcase *cli:\n\t\tcli.terminate()\n\t}\n}\n",
+      );
+      const switched: Site = { file: "peer.go", line: 5, token: METHOD };
+      const switchProbe = {
+        uses: [switched],
+        declarations: [{ file: "owner.go", line: 3, token: METHOD }],
+        rename: true,
+      };
+      const switchAnswer = async (index: ProjectIndex) =>
+        probeAnswers(root, await snapshotOf(root, index), switchProbe);
+      const coldSwitch = await switchAnswer(await buildProjectIndex(root, { ...options, cache: "off" }));
+      expect(await switchAnswer(await buildProjectIndexIncremental(root, { ...options, cache }))).toEqual(coldSwitch);
+      if (cache === "disk") {
+        closeDiskCacheDatabase(root);
+        expect(await switchAnswer(await buildProjectIndex(root, { ...options, cache }))).toEqual(coldSwitch);
+      }
+      // The type of a type-switch variable is not proven: no answer, and the method cannot be renamed safely.
+      expect(coldSwitch.gotos).toEqual(["not_found"]);
+      expect(coldSwitch.renames).toEqual([expect.objectContaining({ safe: false })]);
     } finally {
       clearMemoryCache();
       closeDiskCacheDatabase(root);

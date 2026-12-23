@@ -58,7 +58,7 @@ const commentPrefixes: Record<string, readonly string[]> = {
 };
 /** Keep each language's independently indexed scenarios within a reviewable assertion budget. */
 const MIN_ASSERTIONS_PER_LANGUAGE = 25;
-const MAX_ASSERTIONS_PER_LANGUAGE = 180;
+const MAX_ASSERTIONS_PER_LANGUAGE = 230;
 const assertionKinds: Partial<Record<MarkerKind, true>> = {
   ref: true,
   "not-ref": true,

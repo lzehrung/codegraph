@@ -31,6 +31,10 @@ import type { SharedOwnerRules } from "./owner-identity-types.js";
 import type { ImplicitReceiverRules, MemberUseSyntax } from "./receiver-syntax-types.js";
 import type { PhpObjectCreationKeyword } from "./receiver-operation-types.js";
 import type { RubyConstantReference } from "./ruby-owner-types.js";
+type BoundedReceiverReferences = {
+  keys: ReadonlySet<string>;
+  findUnprovenFile?(this: void): FileId | undefined | Promise<FileId | undefined>;
+};
 
 /** The detailed-graph edge a resolved member call records. */
 export type MemberCallEdge = "calls" | "instantiates";
@@ -285,8 +289,6 @@ export type ReceiverConstructionRules = Readonly<{
   scopePathTypes?: true;
   /** The type resolves through the namespace symbol table before any other lookup. */
   namespaceSymbolTypes?: true;
-  /** Bind a simple type name at its use first, then consult the file's package-aware named lookup. */
-  namedPeerTypes?: true;
   /** A type no local declares resolves as a constant that a `require` made visible. */
   visibleConstantTypes?: true;
 }>;
@@ -317,8 +319,6 @@ export type AccessTraversalRules = Readonly<{
   moduleNamedImports?: true;
   /** An unbound name may name a declaration of the same package or module. */
   unitPeerNames?: true;
-  /** A selector that names an embedded field (`outer.Inner`) resolves to the embedded type. */
-  embeddedFieldTypes?: true;
   /** A proven anonymous receiver body can declare a member without an indexed type owner. */
   anonymousBodyMember?(
     type: SyntaxNodeLike,
@@ -500,6 +500,14 @@ export type OwnerHooks = Readonly<{
     knownArgumentCount: number | undefined,
     deps: MemberLookupDeps,
   ) => SymbolDef | undefined | Promise<SymbolDef | undefined>;
+  /** Project a syntax-only field onto its public declaration; null leaves its name unresolved. */
+  receiverMemberTarget?: (
+    index: ProjectIndex,
+    member: SymbolDef,
+    context: ParsedFileContext,
+  ) => SymbolDef | null | undefined | Promise<SymbolDef | null | undefined>;
+  /** A syntax hierarchy cannot rule out members declared outside the owner's body. */
+  hierarchyOmissionUnproven?: true;
   /**
    * Why a member in the receiver file's package cannot be ruled out: a peer has no syntax tree. The unread file may
    * declare a method on the outer type that hides a promoted member. Neither navigation nor the graph guesses it.
@@ -701,8 +709,8 @@ export type MemberLookupPolicy = {
     source: string,
     deps: MemberLookupDeps,
   ): Promise<MemberCallEdge | null>;
-  /** Every dotted call resolves through the shared member lookup, never through the graph's own receiver proofs. */
-  dottedCallsUseMemberLookup?: boolean;
+  /** Dotted calls use member lookup; "receivers" keeps the established package import path. */
+  dottedCallsUseMemberLookup?: boolean | "receivers";
   /** A dotted callee (`Outer.Inner(...)`) can name the constructed type, so it is read as a type name. */
   qualifiedConstruction?: boolean;
   /** The file holds no reference to `expected` at all: a member another file hides from it (Swift `fileprivate`). */
@@ -744,15 +752,18 @@ export type MemberLookupPolicy = {
   ): Promise<FileId | undefined>;
   /** An import token excluded from the ordinary occurrence walk may itself name the member. */
   unprovenMemberImport?(index: ProjectIndex, file: FileId, definition: SymbolDef, name: SyntaxNodeLike): boolean;
-  /** For a syntax-only receiver member, bound the receiver scan. */
-  syntaxOnlyReceiverReferences?(definitionName: SyntaxNodeLike):
+  /** A bounded receiver scan, including extra sites of a declaration that is otherwise lexical. */
+  receiverReferenceSyntax?(definitionName: SyntaxNodeLike):
     | {
+        additionalSites?: ParameterReferenceScanFilter;
         candidates(
           index: ProjectIndex,
           definition: SymbolDef,
           definitionName: SyntaxNodeLike,
           support: LanguageSupport,
-        ): { keys: ReadonlySet<string>; findUnprovenFile?(this: void): Promise<FileId | undefined> };
+          references: readonly Reference[],
+          counterpart: SymbolDef | undefined,
+        ): BoundedReceiverReferences | Promise<BoundedReceiverReferences>;
       }
     | undefined;
   /** An unproven reference family can only make the definition's own reference coverage partial. */
@@ -931,6 +942,13 @@ export type ReceiverSyntaxRules = Readonly<{
   declaredReturn?: DeclaredReturnRules;
   /** Exact declaration's nominal type; null blocks inference, undefined permits direct construction. */
   writtenType?(name: SyntaxNodeLike, nullableAccess: boolean): SyntaxNodeLike | null | undefined;
+  /** Resolve a written type whose wrappers or declaration affect its member-bearing identity. */
+  writtenTypeOwner?(
+    index: ProjectIndex,
+    mod: ModuleIndex,
+    parsed: ParsedFileContext,
+    type: SyntaxNodeLike,
+  ): Promise<SymbolDef | null>;
   /** Check intervening type hierarchies before using an outer field. Return true for a type with no outer instance. */
   outerInstanceBoundary?(container: SyntaxNodeLike, source: string): boolean;
   /** An untyped binding whose initializer is on an enclosing declaration. */

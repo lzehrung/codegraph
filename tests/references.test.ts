@@ -45,6 +45,10 @@ import {
   expectGoInterfaceMethodReferences,
 } from "./helpers/go-interface-method-fixture.js";
 import { GO_RECEIVER_OWNER_SOURCES, expectGoReceiverOwnerReferences } from "./helpers/go-receiver-owner-fixture.js";
+import {
+  GO_WRITTEN_RECEIVER_SOURCES,
+  expectGoWrittenReceiverReferences,
+} from "./helpers/go-written-receiver-fixture.js";
 import { GO_PROMOTED_METHOD, GO_PROMOTION_UNREADABLE_SOURCES } from "./helpers/go-promotion-readability-fixture.js";
 import {
   expectKeywordArgumentReferences,
@@ -4373,6 +4377,12 @@ describe("Find References", () => {
   });
 
   describe("Go", () => {
+    it("keeps indirect Go written-receiver method references and interface renames conservative", async () => {
+      await withBatch3Fixture("cg-go-written-refs-", GO_WRITTEN_RECEIVER_SOURCES, (fixture) =>
+        eachIndexMode(fixture, (index) => expectGoWrittenReceiverReferences(fixture, index)),
+      );
+    });
+
     it("excludes unproven Go receivers from same-named method references", async () => {
       await withBatch3Fixture("cg-go-receiver-refs-", GO_RECEIVER_OWNER_SOURCES, (fixture) =>
         eachIndexMode(fixture, (index) => expectGoReceiverOwnerReferences(fixture, index)),

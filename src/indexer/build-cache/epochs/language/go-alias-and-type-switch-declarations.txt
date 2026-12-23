@@ -1,0 +1,1 @@
+Index Go alias and type-switch declaration handles without adding alias exports.

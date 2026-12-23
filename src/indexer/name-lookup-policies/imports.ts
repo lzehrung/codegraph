@@ -1,7 +1,7 @@
 import type { ImportNameRules } from "../import-name-types.js";
 import type { SymbolDef } from "../types.js";
 import { resolvePythonSubmoduleExact } from "../../util/resolution/python.js";
-import { goCallableBuildTagPair, isGoPackageFunction } from "../go-build-tags.js";
+import { goBuildTagPair, isGoPackageFunction, isGoPackageVariable } from "../go-build-tags.js";
 import { fileIdentityKey } from "../../util/paths.js";
 import { CSHARP_IMPORT_NAME_RULES } from "./csharp-imports.js";
 import { JAVA_IMPORT_NAME_RULES, KOTLIN_IMPORT_NAME_RULES } from "./jvm-imports.js";
@@ -20,7 +20,10 @@ const RULES: Readonly<Record<string, ImportNameRules>> = {
   go: {
     rejectAmbiguousUnitTypes: true,
     selectUnitExport(index, candidates, peers, complete) {
-      if (!candidates.some(isGoPackageFunction)) return;
+      if (!candidates.some(isGoPackageFunction)) {
+        // Both variables stay valid targets, so only the choice between them follows the callables' file order.
+        return candidates.every(isGoPackageVariable) ? goBuildTagPair(index, candidates)?.[0] : undefined;
+      }
       // Concrete Go methods still have indexed symbols, but they cannot compete with package functions.
       const includesMethods = candidates.some((candidate) => candidate.callable?.kind === "instance-method");
       const packageCandidates = includesMethods
@@ -28,7 +31,7 @@ const RULES: Readonly<Record<string, ImportNameRules>> = {
         : candidates;
       if (packageCandidates.length === 1) return packageCandidates[0];
       if (complete && packageCandidates.every(isGoPackageFunction)) {
-        const pair = goCallableBuildTagPair(index, packageCandidates);
+        const pair = goBuildTagPair(index, packageCandidates);
         if (pair) {
           for (const file of peers) {
             if (index.byFile.get(fileIdentityKey(file))?.syntaxTreeUnavailableReason) return "ambiguous";

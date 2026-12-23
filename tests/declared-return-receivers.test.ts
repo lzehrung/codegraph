@@ -49,6 +49,8 @@ const GO_FILES = {
     "  x.Hit()",
     "  made := provider.Make()",
     "  made.Hit()",
+    "  untyped := source()",
+    "  untyped.Hit()",
     "}",
     "",
   ].join("\n"),
@@ -222,8 +224,9 @@ describe("receivers from written call results", () => {
       ...[17, 34].map((line) => ({ site: goUse(line), target: goOther })),
       { site: goUse(28, "Seen"), target: goView },
       { site: { ...goUse(7), file: "assigned/use.go" }, target: goGood },
-      { site: { ...goUse(9), file: "assigned/use.go" } },
+      { site: { ...goUse(9), file: "assigned/use.go" }, target: goGood },
       { site: { ...goUse(11), file: "assigned/use.go" }, target: goGood },
+      { site: { ...goUse(13), file: "assigned/use.go" } },
       ...[10, 20, 23, 24, 26, 29, 30].map((line) => ({ site: goUse(line) })),
     ];
     await actualAnswers(root, await coldSnapshot(root), cases, [
@@ -232,6 +235,44 @@ describe("receivers from written call results", () => {
       { target: goView, coverage: "partial" },
       { target: { ...goView, line: 7 }, coverage: "complete" },
     ]);
+  });
+
+  it("keeps written receiver types and call results with their own Go bindings", async () => {
+    const root = await temps.create("go-written-or-result-");
+    const file = "priority/priority.go";
+    await writeFiles(root, {
+      "go.mod": GO_FILES["go.mod"],
+      "model/model.go": GO_FILES["model/model.go"],
+      "factory/factory.go": GO_FILES["factory/factory.go"],
+      [file]: [
+        "package priority",
+        'import "example.test/returns/factory"',
+        'import "example.test/returns/model"',
+        "func run(other *model.Other) {",
+        "  { item := factory.Build(); item.Hit() }",
+        "  var item *Local = Build()",
+        "  item.Hit()",
+        "  { item := other; item.Hit() }",
+        "  var view model.View = factory.Build()",
+        "  view.Seen()",
+        "}",
+        "type Local struct{}",
+        "func (*Local) Hit() {}",
+        "func Build() *Local { return nil }",
+        "",
+      ].join("\n"),
+    });
+    await actualAnswers(
+      root,
+      await coldSnapshot(root),
+      [
+        { site: { file, line: 5, token: "Hit" }, target: goGood },
+        { site: { file, line: 7, token: "Hit" }, target: { file, line: 13, token: "Hit" } },
+        { site: { file, line: 8, token: "Hit" } },
+        { site: { file, line: 10, token: "Seen" }, target: goView },
+      ],
+      [{ target: goOther }],
+    );
   });
 
   it("accepts a written type pair when the returned Go type and its method are tagged alternatives", async () => {

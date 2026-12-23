@@ -8,6 +8,41 @@ import { typeParameterReceiverCell } from "../../helpers/type-parameter-receiver
 import { GO_BUILD_TAG_CALLABLE_SOURCES } from "../../helpers/go-build-tag-callable-fixture.js";
 
 const written = writtenReceivers("go");
+const qualifiedReceivers = {
+  "go.mod": "module example.test/matrix\n\ngo 1.22\n",
+  "store/repo.go": "package store\ntype Repo struct{}\nfunc (*Repo) Save() {}\n",
+  "decoy/repo.go": "package decoy\ntype Repo struct{}\nfunc (*Repo) Save() {}\n",
+  "holder/holder.go":
+    'package holder\nimport wire "example.test/matrix/store"\ntype Holder struct{ Named *wire.Repo }\n',
+  "app/field.go":
+    'package app\nimport ("example.test/matrix/holder"; wire "example.test/matrix/decoy")\nvar _ *wire.Repo\nfunc Field(h *holder.Holder) { h.Named.Save() }\n',
+  "app/local.go": 'package app\nimport "example.test/matrix/store"\nfunc Local() { var r *store.Repo; r.Save() }\n',
+};
+const qualifiedSave = { file: "store/repo.go", line: 3, token: "Save" };
+const decoySave = { ...qualifiedSave, file: "decoy/repo.go" };
+const rangeReceivers = (
+  [
+    ["array", "[3]*store.Repo"],
+    ["map", "map[string]*store.Repo"],
+  ] as const
+).map(
+  ([collection, type]): MatrixCell => ({
+    id: `go/written-${collection}-range`,
+    language: "go",
+    callForm: "typed-loop",
+    files: {
+      "go.mod": qualifiedReceivers["go.mod"],
+      "store/repo.go": qualifiedReceivers["store/repo.go"],
+      "decoy/repo.go": qualifiedReceivers["decoy/repo.go"],
+      "app/range.go": `package app\nimport "example.test/matrix/store"\nfunc Visit(rs ${type}) { for _, r := range rs { r.Save() } }\n`,
+    },
+    use: { file: "app/range.go", line: 3, token: "Save" },
+    expected: qualifiedSave,
+    decoy: decoySave,
+    decoyKind: "callable",
+    edge: { label: "calls", fromFile: "app/range.go", fromName: "Visit", atUse: true },
+  }),
+);
 export const goOmissions: readonly CallFormOmission[] = [
   ...written.omissions,
   {
@@ -33,6 +68,67 @@ export const goOmissions: readonly CallFormOmission[] = [
 
 export const goCells: MatrixCell[] = [
   ...written.cells,
+  ...rangeReceivers,
+  {
+    id: "go/method-named-like-owner",
+    language: "go",
+    callForm: "typed-parameter",
+    files: {
+      "errors.go": [
+        "package problem",
+        "type Error struct{}",
+        'func (Error) Error() string { return "expected" }',
+        "type Other struct{}",
+        'func (Other) Error() string { return "decoy" }',
+        "func Format(e *Error) string { return e.Error() }",
+        "",
+      ].join("\n"),
+    },
+    use: { file: "errors.go", line: 6, token: "Error", occurrence: 2 },
+    expected: { file: "errors.go", line: 3, token: "Error", occurrence: 2 },
+    decoy: { file: "errors.go", line: 5, token: "Error" },
+    decoyKind: "callable",
+    edge: { label: "calls", fromFile: "errors.go", fromName: "Format", atUse: true },
+  },
+  {
+    id: "go/qualified-written-local",
+    language: "go",
+    callForm: "typed-local-receiver",
+    files: qualifiedReceivers,
+    use: { file: "app/local.go", line: 3, token: "Save" },
+    expected: qualifiedSave,
+    decoy: decoySave,
+    decoyKind: "callable",
+    edge: { label: "calls", fromFile: "app/local.go", fromName: "Local", atUse: true },
+  },
+  {
+    id: "go/declaring-file-field-import",
+    language: "go",
+    callForm: "this-field",
+    files: qualifiedReceivers,
+    use: { file: "app/field.go", line: 4, token: "Save" },
+    expected: qualifiedSave,
+    decoy: decoySave,
+    decoyKind: "callable",
+    edge: { label: "calls", fromFile: "app/field.go", fromName: "Field", atUse: true },
+  },
+  {
+    id: "go/embedded-field-selector",
+    language: "go",
+    callForm: "inherited-field",
+    files: {
+      "go.mod": "module example.test/matrix\n\ngo 1.22\n",
+      "store/repo.go": "package store\ntype Repo struct{}\nfunc (*Repo) Save() {}\n",
+      "decoy/repo.go": "package decoy\ntype Repo struct{}\nfunc (*Repo) Save() {}\n",
+      "app/embed.go":
+        'package app\nimport "example.test/matrix/store"\ntype W struct{ *store.Repo }\nfunc F(w W) { w.Repo.Save() }\n',
+    },
+    use: { file: "app/embed.go", line: 4, token: "Save" },
+    expected: qualifiedSave,
+    decoy: decoySave,
+    decoyKind: "callable",
+    edge: { label: "calls", fromFile: "app/embed.go", fromName: "F", atUse: true },
+  },
   {
     id: "go/bare-call",
     language: "go",

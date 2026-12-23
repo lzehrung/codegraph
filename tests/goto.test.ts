@@ -115,6 +115,7 @@ import {
   expectGoCrossPackagePromotionGoto,
 } from "./helpers/go-cross-package-promotion-fixture.js";
 import { GO_RECEIVER_OWNER_SOURCES, expectGoReceiverOwnerGoto } from "./helpers/go-receiver-owner-fixture.js";
+import { GO_WRITTEN_RECEIVER_SOURCES, expectGoWrittenReceiverGoto } from "./helpers/go-written-receiver-fixture.js";
 import { cFamilyHeaders, elaboratedTagFixture } from "./helpers/c-family-elaborated-tags.js";
 import {
   CSHARP_BATCH5_SOURCES,
@@ -2375,6 +2376,12 @@ describe("Go to Definition", () => {
   });
 
   describe("Go", () => {
+    it("follows Go written pointers and promoted methods without guessing an external annotation", async () => {
+      await withBatch3Fixture("cg-go-written-goto-", GO_WRITTEN_RECEIVER_SOURCES, (fixture) =>
+        eachIndexMode(fixture, (index) => expectGoWrittenReceiverGoto(fixture, index)),
+      );
+    });
+
     it("requires a proven Go receiver type even when a local is named like a package type", async () => {
       await withBatch3Fixture("cg-go-receiver-goto-", GO_RECEIVER_OWNER_SOURCES, (fixture) =>
         eachIndexMode(fixture, (index) => expectGoReceiverOwnerGoto(fixture, index)),
@@ -5613,7 +5620,7 @@ describe("Receiver construction, reassignment, typed parameters, and static scop
     }
   });
 
-  it("keeps a written Java type but not an inferred TypeScript or Go receiver after reassignment", async () => {
+  it("keeps fixed Java and Go receiver types but not an unproven TypeScript reassignment", async () => {
     const ts = [
       "export class Lib { target(): number { return 1; } }",
       "export function other(): Lib { return new Lib(); }",
@@ -5662,9 +5669,8 @@ describe("Receiver construction, reassignment, typed parameters, and static scop
         goFix.paths["run.go"]!,
         5,
         columnOf(go, 5, "Target()"),
-        undefined,
-        undefined,
-        "not_found",
+        goFix.paths["run.go"]!,
+        3,
       );
     } finally {
       await fsp.rm(tsFix.root, { recursive: true, force: true });

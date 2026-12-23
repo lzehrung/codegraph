@@ -1,0 +1,1 @@
+Resolve Go embedded member uses through their indexed spelling and exclude the receiver type from its own members.

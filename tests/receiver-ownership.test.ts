@@ -329,6 +329,7 @@ func run(o interface{ @member@goCall() }) { o.@use@goCall() }
 `,
     },
     target: true,
+    caller: "run",
     memberPartial: true,
     decoyPartial: true,
   },
@@ -477,6 +478,7 @@ func run(others []Inner) {
     item.use()
 }
 `,
+    resolvedShadow: "decoy",
   },
   {
     name: "Java lambda parameter over a field",

@@ -22,6 +22,7 @@ import {
   goAnonymousFieldUnprovenAtKey,
   goAnonymousStructFieldOwner,
   goBlankIdentifier,
+  goIndexedCallQualifier,
   goPotentialLiteralFieldType,
   goQualifierSyntax,
   goSelectorQualifier,
@@ -231,7 +232,8 @@ const goLookupPolicy: NameLookupPolicy = {
       return { status: "not_found", reason: UNPLACED_NAME_REASON };
     }
     if (use.node.type === "package_identifier" && binding?.kind !== "namespace") {
-      return { status: "not_found", reason: UNPLACED_NAME_REASON };
+      const value = closestBinding?.kind === "local" || closestBinding?.kind === "param";
+      if (!value || !goIndexedCallQualifier(use.node)) return { status: "not_found", reason: UNPLACED_NAME_REASON };
     }
   },
   wrapRest({ use }, rest) {

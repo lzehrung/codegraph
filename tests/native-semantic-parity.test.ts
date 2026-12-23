@@ -50,6 +50,7 @@ import {
   expectGoInterfaceMethodRenameAndGraph,
 } from "./helpers/go-interface-method-fixture.js";
 import { expectGoReceiverOwnerCacheTransitions } from "./helpers/go-receiver-owner-fixture.js";
+import { expectGoWrittenReceiverTransitions } from "./helpers/go-written-receiver-fixture.js";
 import { expectGoPromotionReadabilityTransitions } from "./helpers/go-promotion-readability-fixture.js";
 import { cFamilyHeaders, elaboratedTagFixture } from "./helpers/c-family-elaborated-tags.js";
 import {
@@ -1225,6 +1226,10 @@ nativeDescribe("native semantic coverage", () => {
 
   it.each(["memory", "disk"] as const)("retargets native Go literal keys across %s cache edits", async (cache) => {
     await expectGoLiteralKeyCacheTransitions(cache);
+  });
+
+  it.each(["memory", "disk"] as const)("retargets native Go written receivers across %s edits", async (cache) => {
+    await expectGoWrittenReceiverTransitions(cache);
   });
 
   it.each(["memory", "disk"] as const)("tracks cross-package Go promotion across %s cache edits", async (cache) => {

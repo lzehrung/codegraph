@@ -181,6 +181,7 @@ const tagPairs = [
     counterpart: at(TAG_ALIASES, 6, "Analyzer"),
     nominalUses: [at(TAG_CLIENT, 3, "Analyzer"), at(TAG_PEER, 2, "Analyzer")],
     counterpartUses: [at(TAG_ALIASES, 10, "Analyzer")],
+    renameFromCounterpart: true,
   },
   {
     nominal: at(TAG_MODEL, 5, "Pass"),
@@ -199,7 +200,6 @@ const tagPairs = [
     counterpart: at(TAG_ALIASES, 11, "TaggedList"),
     nominalUses: [at(TAG_MODEL, 9, "TaggedList")],
     counterpartUses: [at(TAG_ALIASES, 12, "TaggedList")],
-    // Direct collection aliases have indexed handles, unlike a forwarding alias such as Analyzer.
     renameFromCounterpart: true,
   },
   nominalTagPair,

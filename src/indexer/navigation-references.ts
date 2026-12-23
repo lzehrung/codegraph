@@ -876,8 +876,10 @@ async function receiverProofUnavailable(
       }
       // A recognized shape is not proof. Exclude it only when the type is a resolved
       // member-declaring definition, every supertype resolves, and none declare this member.
+      const writtenType = syntax.policy?.receiverResolution?.syntax?.writtenType;
       if (
-        (receiver.kind !== "unknown" || syntax.policy?.receiverResolution?.syntax?.writtenType) &&
+        !(writtenType && receiver.kind === "declared-return") &&
+        (receiver.kind !== "unknown" || writtenType) &&
         (await provenClassifiedReceiverOmitsMember(
           index,
           fileId,

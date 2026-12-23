@@ -188,10 +188,10 @@ const examples: Record<Language, ReceiverExamples> = {
       "constructor-property": noPromotion,
       "inherited-field":
         "type Base struct { repo Repo }\ntype Host struct { Base }\nfunc (h Host) run() { h.repo.save() }",
-      "typed-loop": noLoopAnnotation,
+      "typed-loop": "func run(items []*Repo) { for _, r := range items { r.save() } }",
       "constructor-local": "func run() { r := Repo{}; r.save() }",
       "member-read": "func run(r Repo) int { return r.count }",
-      "untyped-shadow": "var r Repo\nfunc run(items []Other) { for _, r := range items { r.save() } }",
+      "untyped-shadow": "var r Repo\nfunc run(items []Other) { rs := items; for _, r := range rs { r.save() } }",
     },
   },
   rust: {
@@ -250,7 +250,6 @@ const missing: Partial<Record<Language, readonly ReceiverForm[]>> = {
   swift: ["this-field", "inherited-field", "typed-loop"],
   cpp: ["untyped-shadow"],
   c: ["typed-parameter", "typed-loop", "member-read"],
-  go: ["this-field", "inherited-field"],
   rust: ["this-field", "member-read"],
   zig: ["this-field", "member-read"],
   ruby: ["bare-field", "this-field", "inherited-field"],
