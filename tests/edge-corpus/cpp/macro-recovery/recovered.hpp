@@ -19,3 +19,18 @@ EDGE_INLINE int twice(const int& amount) EDGE_NOEXCEPT { // @def recoveredAmount
 }
 int unrelated(int amount) { return amount; } // @not-ref recoveredAmount
 }
+
+#define EDGE_BEGIN namespace view {
+#define EDGE_EXPORT
+#define EDGE_END }
+EDGE_BEGIN
+EDGE_EXPORT
+template <typename Char> class View {
+ private:
+  const Char* data_; // @def recoveredData=data_ @coverage recoveredData partial
+ public:
+  View(const Char* s) : data_(s) {} // @goto recoveredData=data_ @ref recoveredData
+  auto get() const -> const Char* { return data_; } // @goto recoveredData=data_ @ref recoveredData
+};
+EDGE_END
+int unrelated_data(const char* data_) { return *data_; } // @not-ref recoveredData

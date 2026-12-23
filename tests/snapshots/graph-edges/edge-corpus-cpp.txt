@@ -14,6 +14,8 @@ file header-receivers/prototype/element.hpp -> external:<cstddef> include=angle 
 file header-receivers/prototype/element.hpp -> external:<cstdint> include=angle raw=<cstdint>
 file header-receivers/prototype/use.cpp -> header-receivers/prototype/element.hpp include=literal raw=element.hpp
 file header-receivers/using/a.cpp -> header-receivers/using/a.h include=literal raw=a.h
+file macro-classes/use.cpp -> macro-classes/api.hpp include=literal raw=api.hpp
+file macro-classes/use.cpp -> macro-classes/decoy.hpp include=literal raw=decoy.hpp
 file navigation/angle-includes.cpp -> external:<include/config> include=angle raw=<include/config>
 file navigation/api.cpp -> navigation/api.hpp include=literal raw=api.hpp
 file navigation/array-use.cpp -> navigation/api.hpp include=literal raw=api.hpp
@@ -22,6 +24,8 @@ file navigation/fields.cpp -> navigation/fields.hpp include=literal raw=fields.h
 file navigation/later-import.cpp -> navigation/later-using.hpp include=literal raw=later-using.hpp
 file navigation/use.cpp -> navigation/api.hpp include=literal raw=api.hpp
 file navigation/use.cpp -> navigation/other.hpp include=literal raw=other.hpp
+file type-qualifiers/api.cpp -> type-qualifiers/api.hpp include=literal raw=api.hpp
+file type-qualifiers/use.cpp -> type-qualifiers/api.hpp include=literal raw=api.hpp
 symbol header-receivers/chain/a.cpp::Node_chain@import -[Node_chain]-> header-receivers/chain/a.h::Node_chain@1:7
 symbol header-receivers/chain/a.cpp::noise_chain::Node_chain@import -[noise_chain::Node_chain]-> header-receivers/chain/a.h::Node_chain@7:10
 symbol header-receivers/chain/a.cpp::noise_chain@import -[noise_chain]-> header-receivers/chain/a.h::noise_chain@6:11
@@ -114,6 +118,50 @@ symbol header-receivers/using/a.cpp::ns_using@import -[ns_using]-> header-receiv
 symbol header-receivers/using/a.cpp::use@3:5 -[calls]-> header-receivers/using/a.h::line@3:7 site=5:6
 symbol header-receivers/using/a.cpp::use@3:5 -[calls]-> header-receivers/using/a.h::line@3:7 site=7:5
 symbol header-receivers/using/a.cpp::use@3:5 -[calls]-> header-receivers/using/a.h::line@3:7 site=8:5
+symbol macro-classes/api.hpp::Plain@25:7 -[extends]-> macro-classes/api.hpp::Parent@6:8 site=25:28
+symbol macro-classes/api.hpp::Widget@9:11 -[extends]-> macro-classes/api.hpp::Parent@6:8 site=9:33
+symbol macro-classes/api.hpp::code@7:9 -[member_of]-> macro-classes/api.hpp::Parent@6:8
+symbol macro-classes/api.hpp::load@13:20 -[member_of]-> macro-classes/api.hpp::Nested@12:16
+symbol macro-classes/api.hpp::load@29:20 -[member_of]-> macro-classes/api.hpp::Nested@28:12
+symbol macro-classes/api.hpp::run@11:9 -[calls]-> macro-classes/api.hpp::code@7:9 site=11:24
+symbol macro-classes/api.hpp::run@11:9 -[member_of]-> macro-classes/api.hpp::Widget@9:11
+symbol macro-classes/api.hpp::run@27:9 -[calls]-> macro-classes/api.hpp::code@7:9 site=27:24
+symbol macro-classes/api.hpp::run@27:9 -[member_of]-> macro-classes/api.hpp::Plain@25:7
+symbol macro-classes/api.hpp::stored@22:9 -[member_of]-> macro-classes/api.hpp::Shelf@20:11
+symbol macro-classes/api.hpp::stored@23:16 -[member_of]-> macro-classes/api.hpp::Shelf@20:11
+symbol macro-classes/decoy.hpp::code@3:21 -[member_of]-> macro-classes/decoy.hpp::Parent@3:8
+symbol macro-classes/decoy.hpp::run@12:36 -[member_of]-> macro-classes/decoy.hpp::TrailingWidget@12:7
+symbol macro-classes/decoy.hpp::run@6:9 -[member_of]-> macro-classes/decoy.hpp::Widget@4:7
+symbol macro-classes/decoy.hpp::stored@10:16 -[member_of]-> macro-classes/decoy.hpp::Shelf@8:25
+symbol macro-classes/use.cpp::ABI@import -[ABI]-> macro-classes/api.hpp::ABI@3:9
+symbol macro-classes/use.cpp::API@import -[API]-> macro-classes/api.hpp::API@2:9
+symbol macro-classes/use.cpp::NOEXCEPT@import -[NOEXCEPT]-> macro-classes/api.hpp::NOEXCEPT@33:9
+symbol macro-classes/use.cpp::demo::Packet@import -[demo::Packet]-> macro-classes/api.hpp::Packet@16:19
+symbol macro-classes/use.cpp::demo::Parent@import -[demo::Parent]-> macro-classes/api.hpp::Parent@6:8
+symbol macro-classes/use.cpp::demo::Plain@import -[demo::Plain]-> macro-classes/api.hpp::Plain@25:7
+symbol macro-classes/use.cpp::demo::Shelf@import -[demo::Shelf]-> macro-classes/api.hpp::Shelf@20:11
+symbol macro-classes/use.cpp::demo::Widget@import -[demo::Widget]-> macro-classes/api.hpp::Widget@9:11
+symbol macro-classes/use.cpp::demo@import -[demo]-> macro-classes/api.hpp::demo@5:11
+symbol macro-classes/use.cpp::from_macro@4:5 -[calls]-> macro-classes/api.hpp::run@11:9 site=6:17
+symbol macro-classes/use.cpp::from_macro@4:5 -[uses]-> macro-classes/api.hpp::demo@5:11
+symbol macro-classes/use.cpp::from_nested@24:5 -[calls]-> macro-classes/api.hpp::load@13:20 site=24:28
+symbol macro-classes/use.cpp::from_nested@24:5 -[uses]-> macro-classes/api.hpp::demo@5:11
+symbol macro-classes/use.cpp::from_other@12:5 -[calls]-> macro-classes/decoy.hpp::run@6:9 site=14:17
+symbol macro-classes/use.cpp::from_other@12:5 -[uses]-> macro-classes/decoy.hpp::other@2:11
+symbol macro-classes/use.cpp::from_packet@16:5 -[uses]-> macro-classes/api.hpp::demo@5:11
+symbol macro-classes/use.cpp::from_plain@8:5 -[calls]-> macro-classes/api.hpp::run@27:9 site=10:17
+symbol macro-classes/use.cpp::from_plain@8:5 -[uses]-> macro-classes/api.hpp::demo@5:11
+symbol macro-classes/use.cpp::from_template@20:5 -[calls]-> macro-classes/api.hpp::stored@22:9 site=22:18
+symbol macro-classes/use.cpp::from_template@20:5 -[uses]-> macro-classes/api.hpp::demo@5:11
+symbol macro-classes/use.cpp::from_template_static@25:5 -[calls]-> macro-classes/api.hpp::stored@23:16 site=25:37
+symbol macro-classes/use.cpp::from_template_static@25:5 -[uses]-> macro-classes/api.hpp::demo@5:11
+symbol macro-classes/use.cpp::from_trailing@26:5 -[uses]-> macro-classes/api.hpp::trailing@35:11
+symbol macro-classes/use.cpp::other::Parent@import -[other::Parent]-> macro-classes/decoy.hpp::Parent@3:8
+symbol macro-classes/use.cpp::other::Shelf@import -[other::Shelf]-> macro-classes/decoy.hpp::Shelf@8:25
+symbol macro-classes/use.cpp::other::TrailingWidget@import -[other::TrailingWidget]-> macro-classes/decoy.hpp::TrailingWidget@12:7
+symbol macro-classes/use.cpp::other::Widget@import -[other::Widget]-> macro-classes/decoy.hpp::Widget@4:7
+symbol macro-classes/use.cpp::other@import -[other]-> macro-classes/decoy.hpp::other@2:11
+symbol macro-classes/use.cpp::trailing@import -[trailing]-> macro-classes/api.hpp::trailing@35:11
 symbol navigation/api.cpp::EDGE_SCALE@import -[EDGE_SCALE]-> navigation/api.hpp::EDGE_SCALE@2:9
 symbol navigation/api.cpp::forwarded::read@import -[forwarded::read]-> navigation/api.hpp::read@47:12
 symbol navigation/api.cpp::forwarded@import -[forwarded]-> navigation/api.hpp::forwarded@44:11
@@ -224,3 +272,57 @@ symbol navigation/use.cpp::prototypes@import -[prototypes]-> navigation/api.hpp:
 symbol navigation/use.cpp::unrelated::Worker@import -[unrelated::Worker]-> navigation/other.hpp::Worker@3:7
 symbol navigation/use.cpp::unrelated::step@import -[unrelated::step]-> navigation/other.hpp::step@7:5
 symbol navigation/use.cpp::unrelated@import -[unrelated]-> navigation/other.hpp::unrelated@2:11
+symbol type-qualifiers/api.cpp::LIB_API@import -[LIB_API]-> type-qualifiers/api.hpp::LIB_API@2:9
+symbol type-qualifiers/api.cpp::aggregate::Widget@import -[aggregate::Widget]-> type-qualifiers/api.hpp::Widget@24:8
+symbol type-qualifiers/api.cpp::aggregate@import -[aggregate]-> type-qualifiers/api.hpp::aggregate@23:11
+symbol type-qualifiers/api.cpp::decoy::Loud@import -[decoy::Loud]-> type-qualifiers/api.hpp::Loud@18:26
+symbol type-qualifiers/api.cpp::decoy::Mode@import -[decoy::Mode]-> type-qualifiers/api.hpp::Mode@18:12
+symbol type-qualifiers/api.cpp::decoy::Quiet@import -[decoy::Quiet]-> type-qualifiers/api.hpp::Quiet@18:19
+symbol type-qualifiers/api.cpp::decoy::Widget@import -[decoy::Widget]-> type-qualifiers/api.hpp::Widget@16:12
+symbol type-qualifiers/api.cpp::decoy::b@import -[decoy::b]-> type-qualifiers/api.hpp::b@19:12
+symbol type-qualifiers/api.cpp::decoy::f@import -[decoy::f]-> type-qualifiers/api.hpp::f@20:12
+symbol type-qualifiers/api.cpp::decoy::make@import -[decoy::make]-> type-qualifiers/api.hpp::make@17:12
+symbol type-qualifiers/api.cpp::decoy@import -[decoy]-> type-qualifiers/api.hpp::decoy@15:11
+symbol type-qualifiers/api.cpp::ordinary::b@import -[ordinary::b]-> type-qualifiers/api.hpp::b@29:9
+symbol type-qualifiers/api.cpp::ordinary::call_f@import -[ordinary::call_f]-> type-qualifiers/api.hpp::call_f@32:13
+symbol type-qualifiers/api.cpp::ordinary::f@import -[ordinary::f]-> type-qualifiers/api.hpp::f@30:10
+symbol type-qualifiers/api.cpp::ordinary::read_b@import -[ordinary::read_b]-> type-qualifiers/api.hpp::read_b@31:13
+symbol type-qualifiers/api.cpp::ordinary@import -[ordinary]-> type-qualifiers/api.hpp::ordinary@27:11
+symbol type-qualifiers/api.cpp::studio::Count@import -[studio::Count]-> type-qualifiers/api.hpp::Count@12:7
+symbol type-qualifiers/api.cpp::studio::Widget@import -[studio::Widget]-> type-qualifiers/api.hpp::Widget@5:15
+symbol type-qualifiers/api.cpp::studio@import -[studio]-> type-qualifiers/api.hpp::studio@4:11
+symbol type-qualifiers/api.hpp::Widget@7:14 -[member_of]-> type-qualifiers/api.hpp::Widget@5:15
+symbol type-qualifiers/api.hpp::call_f@32:13 -[calls]-> type-qualifiers/api.hpp::f@30:10 site=32:31
+symbol type-qualifiers/api.hpp::make@9:16 -[member_of]-> type-qualifiers/api.hpp::Widget@5:15
+symbol type-qualifiers/api.hpp::~Widget@8:5 -[member_of]-> type-qualifiers/api.hpp::Widget@5:15
+symbol type-qualifiers/use.cpp::ExplicitChild@24:8 -[extends]-> type-qualifiers/api.hpp::Widget@5:15 site=24:24
+symbol type-qualifiers/use.cpp::ExplicitChild@25:5 -[member_of]-> type-qualifiers/use.cpp::ExplicitChild@24:8
+symbol type-qualifiers/use.cpp::ExplicitChild@25:5 -[uses]-> type-qualifiers/api.hpp::studio@4:11
+symbol type-qualifiers/use.cpp::ImplicitChild@27:8 -[extends]-> type-qualifiers/api.hpp::Widget@24:8 site=27:24
+symbol type-qualifiers/use.cpp::ImplicitChild@28:5 -[member_of]-> type-qualifiers/use.cpp::ImplicitChild@27:8
+symbol type-qualifiers/use.cpp::ImplicitChild@28:5 -[uses]-> type-qualifiers/api.hpp::aggregate@23:11
+symbol type-qualifiers/use.cpp::LIB_API@import -[LIB_API]-> type-qualifiers/api.hpp::LIB_API@2:9
+symbol type-qualifiers/use.cpp::aggregate::Widget@import -[aggregate::Widget]-> type-qualifiers/api.hpp::Widget@24:8
+symbol type-qualifiers/use.cpp::aggregate@import -[aggregate]-> type-qualifiers/api.hpp::aggregate@23:11
+symbol type-qualifiers/use.cpp::braced@19:6 -[uses]-> type-qualifiers/api.hpp::studio@4:11
+symbol type-qualifiers/use.cpp::construct@8:6 -[uses]-> type-qualifiers/api.hpp::studio@4:11
+symbol type-qualifiers/use.cpp::decoy::Loud@import -[decoy::Loud]-> type-qualifiers/api.hpp::Loud@18:26
+symbol type-qualifiers/use.cpp::decoy::Mode@import -[decoy::Mode]-> type-qualifiers/api.hpp::Mode@18:12
+symbol type-qualifiers/use.cpp::decoy::Quiet@import -[decoy::Quiet]-> type-qualifiers/api.hpp::Quiet@18:19
+symbol type-qualifiers/use.cpp::decoy::Widget@import -[decoy::Widget]-> type-qualifiers/api.hpp::Widget@16:12
+symbol type-qualifiers/use.cpp::decoy::b@import -[decoy::b]-> type-qualifiers/api.hpp::b@19:12
+symbol type-qualifiers/use.cpp::decoy::f@import -[decoy::f]-> type-qualifiers/api.hpp::f@20:12
+symbol type-qualifiers/use.cpp::decoy::make@import -[decoy::make]-> type-qualifiers/api.hpp::make@17:12
+symbol type-qualifiers/use.cpp::decoy@import -[decoy]-> type-qualifiers/api.hpp::decoy@15:11
+symbol type-qualifiers/use.cpp::independent@13:5 -[calls]-> type-qualifiers/api.hpp::Widget@16:12 site=13:35
+symbol type-qualifiers/use.cpp::independent@13:5 -[uses]-> type-qualifiers/api.hpp::decoy@15:11
+symbol type-qualifiers/use.cpp::inspect@15:5 -[uses]-> type-qualifiers/api.hpp::studio@4:11
+symbol type-qualifiers/use.cpp::ordinary::b@import -[ordinary::b]-> type-qualifiers/api.hpp::b@29:9
+symbol type-qualifiers/use.cpp::ordinary::call_f@import -[ordinary::call_f]-> type-qualifiers/api.hpp::call_f@32:13
+symbol type-qualifiers/use.cpp::ordinary::f@import -[ordinary::f]-> type-qualifiers/api.hpp::f@30:10
+symbol type-qualifiers/use.cpp::ordinary::read_b@import -[ordinary::read_b]-> type-qualifiers/api.hpp::read_b@31:13
+symbol type-qualifiers/use.cpp::ordinary@import -[ordinary]-> type-qualifiers/api.hpp::ordinary@27:11
+symbol type-qualifiers/use.cpp::static_use@7:5 -[uses]-> type-qualifiers/api.hpp::studio@4:11
+symbol type-qualifiers/use.cpp::studio::Count@import -[studio::Count]-> type-qualifiers/api.hpp::Count@12:7
+symbol type-qualifiers/use.cpp::studio::Widget@import -[studio::Widget]-> type-qualifiers/api.hpp::Widget@5:15
+symbol type-qualifiers/use.cpp::studio@import -[studio]-> type-qualifiers/api.hpp::studio@4:11

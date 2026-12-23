@@ -5,7 +5,7 @@ import { boundList } from "../presentation/bounds.js";
 import { defNodeId } from "../graphs/symbol-graph.js";
 import { shapeCandidateTests, type RenameCandidateTest } from "./candidate-tests.js";
 export type { RenameCandidateTest };
-import { canonicalizePythonReceiverAttributeDefinition, findRenameReferences } from "../indexer/navigation.js";
+import { canonicalizeReferenceDefinition, findRenameReferences } from "../indexer/navigation.js";
 import { resolveExport } from "../indexer/navigation-resolve.js";
 import { memberLookupPolicyFor } from "../indexer/member-lookup-policies/index.js";
 import { memberLookupDeps } from "../indexer/navigation-goto.js";
@@ -207,7 +207,7 @@ export async function previewRenameInSnapshot(
   freshness: AgentFreshnessResult = { state: "fresh" },
 ): Promise<RenamePreviewResponse> {
   let resolved = requireSemanticSymbol(snapshot, request.handle);
-  const canonical = await canonicalizePythonReceiverAttributeDefinition(snapshot.index, resolved.def);
+  const canonical = await canonicalizeReferenceDefinition(snapshot.index, resolved.def);
   if (canonical?.status === "ok") {
     resolved = { id: defNodeId(canonical.definition), def: canonical.definition };
   }

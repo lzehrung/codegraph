@@ -1,0 +1,1 @@
+Do not restrict a recovered constructor initializer field to the type namespace.

@@ -18,7 +18,7 @@ int only(int value); // @def singleArity=only
 }
 namespace model {
 using detail::Base; // @ref baseType
-class Worker : public detail::Base { // @def workerType=Worker @goto baseType=Base @coverage workerType partial
+class Worker : public detail::Base { // @def workerType=Worker @goto baseType=Base @coverage workerType complete
 public:
     int run(int amount); // @def run
     int run(double amount); // @def runDouble=run

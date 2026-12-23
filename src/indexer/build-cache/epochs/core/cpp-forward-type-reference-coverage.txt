@@ -1,0 +1,1 @@
+C++ class declarations and their unlinked forwards leave type reference coverage partial.

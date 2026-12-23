@@ -1,0 +1,1 @@
+C++ conditional callable alternatives and opaque type uses remain unproven; assigned pointers retain their written owner.

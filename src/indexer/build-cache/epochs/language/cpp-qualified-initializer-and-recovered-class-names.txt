@@ -1,0 +1,1 @@
+C++ constructor name and declaration classification distinguish qualified initializers and recovered class heads.

@@ -1,0 +1,1 @@
+C++ type nominations and name lookup avoid unproven conditional or recovered declarations.

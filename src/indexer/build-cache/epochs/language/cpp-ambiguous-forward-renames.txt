@@ -1,0 +1,1 @@
+Report partial C++ reference coverage when an apparent variable may forward-declare a visible class.

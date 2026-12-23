@@ -1,0 +1,1 @@
+Reject recovered C++ class names when a syntax error separates the name from an attribute macro.

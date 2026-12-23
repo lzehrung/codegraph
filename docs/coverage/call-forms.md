@@ -20,7 +20,7 @@ Status key:
 | Go         | Covered   | Covered                  | Omitted               | Covered              | Omitted              | Covered      | Covered               | Omitted                    | Covered          | Covered         | Covered         | Omitted    | Covered         | Omitted              | Covered         | Covered    | Covered           | Covered     | Covered        |
 | Java       | Covered   | Covered                  | Covered               | Covered              | Covered              | Covered      | Covered               | Covered                    | Covered          | Covered         | Covered         | Covered    | Covered         | Known gap            | Covered         | Covered    | Covered           | Covered     | Covered        |
 | C          | Covered   | Omitted                  | Omitted               | Omitted              | Omitted              | Omitted      | Omitted               | Omitted                    | Omitted          | Omitted         | Known gap       | Omitted    | Omitted         | Omitted              | Omitted         | Known gap  | Omitted           | Known gap   | Omitted        |
-| C++        | Covered   | Covered                  | Covered               | Covered              | Covered              | Covered      | Covered               | Covered                    | Covered          | Covered         | Covered         | Covered    | Covered         | Omitted              | Covered         | Covered    | Covered           | Covered     | Known gap      |
+| C++        | Covered   | Covered                  | Covered               | Known gap            | Known gap            | Known gap    | Covered               | Covered                    | Covered          | Covered         | Covered         | Covered    | Covered         | Omitted              | Covered         | Covered    | Covered           | Covered     | Known gap      |
 | C#         | Covered   | Covered                  | Covered               | Covered              | Covered              | Covered      | Covered               | Covered                    | Covered          | Covered         | Covered         | Covered    | Covered         | Covered              | Covered         | Covered    | Covered           | Covered     | Covered        |
 | Kotlin     | Covered   | Covered                  | Covered               | Covered              | Covered              | Covered      | Covered               | Covered                    | Covered          | Covered         | Covered         | Covered    | Covered         | Covered              | Covered         | Covered    | Covered           | Covered     | Covered        |
 | Ruby       | Covered   | Covered                  | Covered               | Covered              | Covered              | Covered      | Omitted               | Omitted                    | Covered          | Covered         | Omitted         | Known gap  | Known gap       | Omitted              | Known gap       | Omitted    | Covered           | Covered     | Covered        |
@@ -102,7 +102,7 @@ Each entry is a language/call-form pair the table above marks "Omitted", with th
 | Go         | 31    | 0          |
 | Java       | 39    | 1          |
 | C          | 5     | 3          |
-| C++        | 37    | 1          |
+| C++        | 48    | 4          |
 | C#         | 179   | 0          |
 | Kotlin     | 64    | 0          |
 | Ruby       | 51    | 3          |
@@ -110,7 +110,7 @@ Each entry is a language/call-form pair the table above marks "Omitted", with th
 | Swift      | 56    | 0          |
 | Zig        | 12    | 2          |
 
-Total: 681 cells across 15 languages, 17 known gaps.
+Total: 692 cells across 15 languages, 20 known gaps.
 
 ## Moved-declaration coverage
 
@@ -167,6 +167,12 @@ The moved-declaration metamorphic check only runs for a cell that sets a `moved`
   Repro: int run(struct Repo \*r) { return r->count; }
 - `cpp/untyped-shadow` (common-code miss): References report complete coverage despite the unknown lambda parameter.
   Repro: Repo r; void run() { auto call = [](auto r) { r.save(); }; call(Other{}); }
+- `cpp/namespaced-out-of-line-static-receiver` (common-code miss): Missing calls edge to a namespaced out-of-line static method
+  Repro: studio::Widget::make() reaches the header declaration in goto but adds no calls edge.
+- `cpp/qualified-base-initializer-explicit` (rare-form miss): An unresolved qualified base initializer makes a different namespace's callable partial
+  Repro: studio::Widget(1) stays unresolved, but findReferences of decoy::Widget overstates its uncertainty.
+- `cpp/trailing-member-macro-receiver` (rare-form miss): An export-macro class with a trailing member macro can lose its class body
+  Repro: item.run(1) in a consumer of class API Widget with a trailing NOEXCEPT macro stays unresolved.
 - `ruby/bare-field` (common-code miss): The receiver does not reach its declared member.
   Repro: class Host
   def initialize; @repo = Repo.new; end

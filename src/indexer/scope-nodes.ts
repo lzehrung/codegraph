@@ -65,7 +65,11 @@ import type {
   ScopePatternShadow,
 } from "./scope-types.js";
 import { goReceiverNameNodes, isRecoveredTypeParameterName, pythonTypeParameterInHeader } from "./type-parameters.js";
-import { cppDeclarationOutsidePrototype, isCppTemplateArgumentName } from "./scope-binding-policies/cpp-binding.js";
+import {
+  cppDeclarationOutsidePrototype,
+  cppTypeUseSkipsBinding,
+  isCppTemplateArgumentName,
+} from "./scope-binding-policies/cpp-binding.js";
 import { csharpQualifiedScopeBinding, wrongCsharpTypeArity } from "./scope-binding-policies/csharp-binding.js";
 import {
   goBlankIdentifier,
@@ -1072,6 +1076,21 @@ export const SCOPE_NODE_ROWS: Record<string, ScopeNodeRow> = {
   },
   cpp: {
     ...C_SCOPE_NODES,
+    acceptLocalCapture: (name) => {
+      if (name.type !== "type_identifier") return true;
+      const parent = name.parent;
+      const headName = parent?.type === "template_type" ? parent : name;
+      const ownerType = (headName === name ? parent : headName.parent)?.type;
+      if (ownerType !== "class_specifier" && ownerType !== "struct_specifier" && ownerType !== "union_specifier")
+        return true;
+      // A skipped preprocessor directive can make the real class name look like an attribute macro.
+      let recovered = false;
+      for (let sibling = headName.previousNamedSibling; sibling; sibling = sibling.previousNamedSibling) {
+        if (sibling.type === "attribute_macro" && recovered) return false;
+        if (sibling.type === "ERROR") recovered = true;
+      }
+      return true;
+    },
     bindingRules: {
       functionRedeclarations: "overload-group",
       qualifiedFunctionNames: true,
@@ -1082,6 +1101,7 @@ export const SCOPE_NODE_ROWS: Record<string, ScopeNodeRow> = {
     },
     declarationOutsideScope: cppDeclarationOutsidePrototype,
     nonLexicalUse: cppMemberInitializerName,
+    namespaceHidesBinding: (_row, binding, use) => cppTypeUseSkipsBinding(binding, use),
     memberSelectorAt(node) {
       const parent = node.parent;
       if (parent?.type !== "field_expression" || !fieldIncludesNode(parent, "field", node)) return false;

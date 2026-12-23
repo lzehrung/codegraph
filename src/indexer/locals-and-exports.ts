@@ -598,6 +598,8 @@ export function collectLocalsAndExportsFromSource(
     opts?.nativeQueries === undefined ? getNativeQueryExecution(source, support).results : opts.nativeQueries;
   if (!nativeQueries) return { file, exports: [], imports, locals: [] };
   const callableIdentityPolicy = callableIdentityPolicyFor(support.id);
+  const scopeRow = scopeNodesFor(support.id);
+  const acceptLocalCapture = scopeRow.acceptLocalCapture;
   const declarationPolicy = indexLanguagePolicyFor(support.id).declarations;
   const acceptCandidateName = declarationPolicy?.acceptCandidateName;
   const ownerFacts = declarationPolicy?.ownerFacts;
@@ -920,8 +922,6 @@ export function collectLocalsAndExportsFromSource(
     if (!nativeQueries) return false;
     if (!support.usesQueryDrivenLocals) return false;
     let capturedLocals = false;
-    const scopeRow = scopeNodesFor(support.id);
-    const acceptLocalCapture = scopeRow.acceptLocalCapture;
     const moduleDirective = scopeRow.bindingRules?.moduleNameDirective;
     const patternBinder = scopeRow.patternBinder;
     try {
@@ -1063,7 +1063,6 @@ export function collectLocalsAndExportsFromSource(
     const scopeTree = ensureTree();
     if (scopeTree) {
       scopeIndexForExports = buildScopeIndexFromSource(file, source, support, imports, { tree: scopeTree });
-      const scopeRow = scopeNodesFor(support.id);
       for (const b of scopeIndexForExports.all) {
         // A type parameter names no symbol of the module; only type syntax inside its declaration reads it.
         if (!b.def || isTypeParameterBinding(scopeRow, b)) continue;
@@ -1544,13 +1543,17 @@ export function collectLocalsAndExportsFromSource(
           }
         }
         if (!nameText) continue;
-        const local =
-          locals.find(
-            (def) =>
-              def.localName === nameText &&
-              def.range.start.index === nameRange.start.index &&
-              def.range.end.index === nameRange.end.index,
-          ) ?? locals.find((def) => def.localName === nameText);
+        let local = locals.find(
+          (def) =>
+            def.localName === nameText &&
+            def.range.start.index === nameRange.start.index &&
+            def.range.end.index === nameRange.end.index,
+        );
+        if (!local) {
+          // A rejected declaration capture cannot export a different local with the same name.
+          if (visibilityNameNode && acceptLocalCapture && !acceptLocalCapture(visibilityNameNode)) continue;
+          local = locals.find((def) => def.localName === nameText);
+        }
         if (local) {
           const isDefaultExport = /^\s*export\s+default\b/.test(stmtText);
           const qualifiedExportName = (): string => {

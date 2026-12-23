@@ -889,7 +889,7 @@ describe("the files that make a C++ type qualifier unproven", () => {
 });
 
 describe("C-family qualifiers with same-named decoys", () => {
-  it("does not report a namespace reopening as an unproved reference to itself", async () => {
+  it("does not call a namespace opening complete when other openings are visible", async () => {
     const root = await roots.create("cg-cpp-namespace-definition-only-");
     await writeFiles(root, {
       "a.hpp": "namespace api { struct A; }\n",
@@ -898,14 +898,18 @@ describe("C-family qualifiers with same-named decoys", () => {
     });
     const snapshot = await coldSnapshot(root);
     const target = { file: "main.hpp", line: 3, token: "api" };
-    expect(await coverageAt(root, snapshot, target)).toEqual(UNDOUBTED);
+    expect(await coverageAt(root, snapshot, target)).toEqual({
+      state: "partial",
+      reasons: ["strategy_unavailable"],
+      affected: ["a.hpp"],
+    });
     expect(await answersOf(root, snapshot, [target])).toEqual({
-      references: [complete("main.hpp:3:11")],
-      renames: [safe("main.hpp:3:11")],
+      references: [partial("main.hpp:3:11")],
+      renames: [unsafe("main.hpp:3:11")],
     });
   });
 
-  it("does not call an incomplete namespace rename safe when a longer qualifier spells the namespace", async () => {
+  it("proves namespace segments in longer qualifiers without editing a same-named decoy", async () => {
     const root = await roots.create("cg-cpp-namespace-segments-");
     await writeFiles(root, {
       "types.hpp": [
@@ -927,25 +931,24 @@ describe("C-family qualifiers with same-named decoys", () => {
     const outer = { file: "types.hpp", line: 2, token: "outer" };
     const inner = { file: "types.hpp", line: 2, token: "inner" };
     const decoy = { file: "types.hpp", line: 3, token: "inner" };
-    const gap = { state: "partial", reasons: ["strategy_unavailable"], affected: ["use.cpp"] };
-    expect(await coverageAt(root, snapshot, outer)).toEqual(gap);
-    expect(await coverageAt(root, snapshot, inner)).toEqual(gap);
+    expect(await coverageAt(root, snapshot, outer)).toEqual(UNDOUBTED);
+    expect(await coverageAt(root, snapshot, inner)).toEqual(UNDOUBTED);
     expect(await coverageAt(root, snapshot, decoy)).toEqual(UNDOUBTED);
     expect(await answersOf(root, snapshot, [outer, inner, decoy])).toEqual({
       references: [
-        partial("proven.cpp:2:17", "types.hpp:2:11"),
-        partial("types.hpp:2:29", "use.cpp:2:24"),
+        complete("proven.cpp:2:17", "types.hpp:2:11", "use.cpp:2:17", "use.cpp:3:18"),
+        complete("types.hpp:2:29", "use.cpp:2:24", "use.cpp:3:25"),
         complete("decoy.cpp:2:35", "types.hpp:3:29"),
       ],
       renames: [
-        unsafe("proven.cpp:2:17", "types.hpp:2:11"),
-        unsafe("types.hpp:2:29", "use.cpp:2:24"),
+        unsafe("proven.cpp:2:17", "types.hpp:2:11", "use.cpp:2:17", "use.cpp:3:18"),
+        unsafe("types.hpp:2:29", "use.cpp:2:24", "use.cpp:3:25"),
         safe("decoy.cpp:2:35", "types.hpp:3:29"),
       ],
     });
   });
 
-  it("marks the type and the unplaced namespace prefix in a block using directive, not a sibling namespace's type", async () => {
+  it("binds the type and namespace prefix from a block using directive, not a sibling namespace's type", async () => {
     const root = await roots.create("cg-cpp-block-using-qualifiers-");
     await writeFiles(root, {
       "types.hpp": [
@@ -965,13 +968,20 @@ describe("C-family qualifiers with same-named decoys", () => {
     const outer = { file: "types.hpp", line: 2, token: "outer" };
     const widget = { file: "types.hpp", line: 2, token: "Widget" };
     const decoy = { file: "types.hpp", line: 3, token: "Widget" };
-    const gap = { state: "partial", reasons: ["strategy_unavailable"], affected: ["use.cpp"] };
-    expect(await coverageAt(root, snapshot, outer)).toEqual(gap);
-    expect(await coverageAt(root, snapshot, widget)).toEqual(gap);
+    expect(await coverageAt(root, snapshot, outer)).toEqual(UNDOUBTED);
+    expect(await coverageAt(root, snapshot, widget)).toEqual(UNDOUBTED);
     expect(await coverageAt(root, snapshot, decoy)).toEqual(UNDOUBTED);
     expect(await answersOf(root, snapshot, [outer, widget, decoy])).toEqual({
-      references: [partial("types.hpp:2:11"), partial("types.hpp:2:44"), complete("types.hpp:3:44", "use.cpp:3:15")],
-      renames: [unsafe("types.hpp:2:11"), unsafe("types.hpp:2:44"), safe("types.hpp:3:44", "use.cpp:3:15")],
+      references: [
+        complete("types.hpp:2:11", "use.cpp:2:27"),
+        complete("types.hpp:2:44", "use.cpp:2:41", "use.cpp:2:58"),
+        complete("types.hpp:3:44", "use.cpp:3:15"),
+      ],
+      renames: [
+        unsafe("types.hpp:2:11", "use.cpp:2:27"),
+        safe("types.hpp:2:44", "use.cpp:2:41", "use.cpp:2:58"),
+        safe("types.hpp:3:44", "use.cpp:3:15"),
+      ],
     });
   });
 
@@ -1005,7 +1015,7 @@ describe("C-family qualifiers with same-named decoys", () => {
       ].join("\n"),
       decoyUsed: true,
     },
-  ])("limits block using-directive coverage for $form", async ({ symbol, use, decoyUsed }) => {
+  ])("binds only the type nominated by $form", async ({ symbol, use, decoyUsed }) => {
     const root = await roots.create("cg-cpp-block-using-forms-");
     const declaration = `struct ${symbol} { static int weight() { return 1; } };`;
     const type = symbol === "Box" ? `template <class T> ${declaration}` : declaration;
@@ -1027,15 +1037,14 @@ describe("C-family qualifiers with same-named decoys", () => {
     const excludedPosition = await requestAt(root, excluded);
     const affectedSite = `types.hpp:${affected.line}:${affectedPosition.column}`;
     const excludedSite = `types.hpp:${excluded.line}:${excludedPosition.column}`;
-    expect(await coverageAt(root, snapshot, affected)).toEqual({
-      state: "partial",
-      reasons: ["strategy_unavailable"],
-      affected: ["use.cpp"],
-    });
+    const useLine = decoyUsed ? 3 : 2;
+    const usePosition = await requestAt(root, { file: "use.cpp", line: useLine, token: symbol });
+    const useSite = `use.cpp:${useLine}:${usePosition.column}`;
+    expect(await coverageAt(root, snapshot, affected)).toEqual(UNDOUBTED);
     expect(await coverageAt(root, snapshot, excluded)).toEqual(UNDOUBTED);
     expect(await answersOf(root, snapshot, [affected, excluded])).toEqual({
-      references: [partial(affectedSite), complete(excludedSite)],
-      renames: [unsafe(affectedSite), safe(excludedSite)],
+      references: [complete(affectedSite, useSite), complete(excludedSite)],
+      renames: [safe(affectedSite, useSite), safe(excludedSite)],
     });
   });
 
@@ -1218,25 +1227,49 @@ describe("C-family qualifiers with same-named decoys", () => {
     expect(answers.renames).toEqual([safe("use.cpp:3:44", "use.cpp:4:24")]);
   });
 
-  it("does not claim goto proof for a qualified type in an opaque macro replacement list", async () => {
+  it("keeps a scoped enum unsafe when only a block using-directive can supply its namespace prefix", async () => {
+    const root = await roots.create("cg-cpp-enum-using-qualifier-");
+    await writeFiles(root, {
+      "types.hpp": [
+        "namespace toolkit { namespace nested { enum class Weight { Light }; } }",
+        "namespace decoy { namespace nested { enum class Weight { Light }; } }",
+      ].join("\n"),
+      "use.cpp": [
+        '#include "types.hpp"',
+        "int read() { using namespace toolkit; return static_cast<int>(nested::Weight::Light); }",
+        "auto other = decoy::nested::Weight::Light;",
+      ].join("\n"),
+    });
+    const answers = await probeAnswers(root, await coldSnapshot(root), {
+      uses: [2, 3].map((line) => ({ file: "use.cpp", line, token: "Weight" })),
+      declarations: [1, 2].map((line) => ({ file: "types.hpp", line, token: "Weight" })),
+      rename: true,
+    });
+    expect(answers.gotos).toEqual(["not_found", "types.hpp:2:49"]);
+    expect(answers.references).toEqual([partial("types.hpp:1:51"), complete("types.hpp:2:49", "use.cpp:3:29")]);
+    expect(answers.renames).toEqual([unsafe("types.hpp:1:51"), safe("types.hpp:2:49", "use.cpp:3:29")]);
+  });
+
+  it("keeps a type rename unsafe when an opaque macro replacement lists its name", async () => {
     const root = await roots.create("cg-cpp-opaque-macro-type-");
     await writeFiles(root, {
-      "types.hpp": "namespace toolkit { struct Widget {}; }\nnamespace noise { struct Widget {}; }\n",
-      "use.cpp": '#include "types.hpp"\n#define TYPE toolkit::Widget\nTYPE value;\nnoise::Widget other;\n',
+      "types.hpp": "namespace toolkit { struct Widget {}; }\nnamespace noise { struct WidgetExtra {}; }\n",
+      "use.cpp": '#include "types.hpp"\n#define TYPE toolkit::Widget\nTYPE value;\nnoise::WidgetExtra other;\n',
     });
     const answers = await probeAnswers(root, await coldSnapshot(root), {
       uses: [{ file: "use.cpp", line: 2, token: "Widget" }],
       declarations: [
         { file: "types.hpp", line: 1, token: "Widget" },
-        { file: "types.hpp", line: 2, token: "Widget" },
+        { file: "types.hpp", line: 2, token: "WidgetExtra" },
       ],
       rename: true,
     });
     expect(answers.gotos).toEqual(["not_found"]);
-    expect(answers.references).toEqual([complete("types.hpp:1:28"), complete("types.hpp:2:26", "use.cpp:4:8")]);
+    expect(answers.references).toEqual([partial("types.hpp:1:28"), complete("types.hpp:2:26", "use.cpp:4:8")]);
+    expect(answers.renames).toEqual([unsafe("types.hpp:1:28"), safe("types.hpp:2:26", "use.cpp:4:8")]);
   });
 
-  it("keeps out-of-line type qualifiers supplied only by a file-scope directive unplaced", async () => {
+  it("binds out-of-line type qualifiers supplied by a file-scope directive", async () => {
     const root = await roots.create("cg-cpp-out-of-line-using-type-");
     await writeFiles(root, {
       "types.hpp": [
@@ -1255,14 +1288,13 @@ describe("C-family qualifiers with same-named decoys", () => {
       ].join("\n"),
     });
     const target = { file: "types.hpp", line: 2, token: "Widget" };
-    const { references } = await answersOf(root, await coldSnapshot(root), [
+    const { references, renames } = await answersOf(root, await coldSnapshot(root), [
       target,
       { file: "types.hpp", line: 3, token: "Widget" },
     ]);
-    expect(references).toEqual([
-      complete("types.hpp:2:28", "types.hpp:2:62", "use.cpp:4:1"),
-      complete("types.hpp:3:26", "use.cpp:5:8"),
-    ]);
+    const sites = ["types.hpp:2:28", "types.hpp:2:62", "use.cpp:3:5", "use.cpp:4:1", "use.cpp:4:32", "use.cpp:4:8"];
+    expect(references).toEqual([complete(...sites), complete("types.hpp:3:26", "use.cpp:5:8")]);
+    expect(renames).toEqual([safe(...sites), safe("types.hpp:3:26", "use.cpp:5:8")]);
   });
 
   it("keeps parser-recovered callable sites separate from namespace coverage", async () => {
@@ -1292,6 +1324,7 @@ describe("C-family qualifiers with same-named decoys", () => {
     const use = await requestAt(root, { file: "barrier.cpp", line: 11, token: "Barrier" });
     const hit = await goToDefinition(index, use);
     if (hit.status !== "ok") throw new Error("Expected the parser-recovered definition");
+    expect(hit.definition.range.start.line).toBe(4);
     const refs = await findReferences(index, { def: hit.definition });
     if (refs.status !== "ok") throw new Error("Expected references for the parser-recovered definition");
     expect(refs.referenceCoverage).toMatchObject({ state: "partial", reasons: ["parse_error"] });
@@ -1300,6 +1333,8 @@ describe("C-family qualifiers with same-named decoys", () => {
       "barrier.cpp:10:30",
       "barrier.cpp:11:25",
       "barrier.cpp:12:12",
+      "barrier.cpp:4:18",
+      "barrier.cpp:9:11",
     ]);
   });
 

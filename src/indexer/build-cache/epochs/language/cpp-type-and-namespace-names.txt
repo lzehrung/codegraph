@@ -1,0 +1,1 @@
+C++ declaration names skip qualifiers and array bounds; member prototypes before a trailing macro scope their parameters

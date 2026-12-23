@@ -31,16 +31,16 @@ import {
 import { resolveJvmTypeName, resolvePositionedName } from "./name-resolution.js";
 import type { ParsedFileContext } from "./parse-context.js";
 import {
-  cppBlockUsingMayNameType,
+  cppBlockUsingMayName,
   cppClassUsingMayNameMember,
   cppClassOwnerPath,
   cppDeclaringScope,
   cppIncludesDeclareUnexportedType,
   cppIsNamespaceDeclarationName,
+  cppMacroMayName,
   cppMethodMayReadField,
   cppMemberFunctionOwner,
   cppNamedFieldOwner,
-  cppNamespaceUseNeedsPositionedProof,
   cppQualifiedCalleeName,
   cppQualifierNamesVisibleExport,
   cppQualifierOwnerDeclaresType,
@@ -49,6 +49,7 @@ import {
   cppUsingDeclarationTarget,
   resolveCppQualifiedMemberContainer,
 } from "./navigation-cpp.js";
+import { cppConstructorCallName } from "./scope-binding-policies/cpp-binding.js";
 import { cppOutOfLineOwnerPath } from "./member-lookup-policies/cpp-receiver.js";
 import {
   ensureParsedContextForIndex,
@@ -1074,14 +1075,16 @@ export async function collectVerifiedNamedNodeReferences(
     );
     return binding?.def?.start.index === expectedNameNode.startIndex;
   };
+  const cppNamespaceFunction = scopedMemberPath && !expectedDef.isMember && expectedDef.kind === SymbolKind.Function;
   const candidateModule =
-    scopedTypePath || cppCallableOwner || cppFieldOwner ? index.byFile.get(candidateFileKey) : undefined;
+    scopedTypePath || cppCallableOwner || cppFieldOwner || cppNamespaceFunction
+      ? index.byFile.get(candidateFileKey)
+      : undefined;
   let cppFieldScope: ScopeIndex | undefined;
   const scopedTypeModule = scopedTypePath ? candidateModule : undefined;
   const scopedTypeName = scopedTypeModule ? parsed.sup.normalizeIdentifier(symbolName) : undefined;
   const sameScopedDefinitionFile = scopedTypeModule && candidateFileKey === fileIdentityKey(expectedDef.file);
   const sameScopedTypeFile = sameScopedDefinitionFile && namesScopedType;
-  const sameScopedNamespaceFile = sameScopedDefinitionFile && namesScopedNamespace;
   const equivalentDefinitionsInFile = equivalentDefinitions.filter(
     (equivalent) => fileIdentityKey(equivalent.file) === candidateFileKey,
   );
@@ -1121,7 +1124,12 @@ export async function collectVerifiedNamedNodeReferences(
   };
   let scopedTypeScope: ScopeIndex | undefined;
   let unexportedTypeInIncludes: boolean | undefined;
-  let reportedScopedTypeGap = false;
+  let reportedScopedTypeGap =
+    !!onReceiverProofUnavailable &&
+    scopedTypeName !== undefined &&
+    cppMacroMayName(index, parsed, scopedTypeName) &&
+    definitionVisibleHere();
+  if (reportedScopedTypeGap) onReceiverProofUnavailable?.(fileId);
   // The qualified call `A::B::f()` lands on a member of a class that has a qualified path of its own, so the path
   // before `f` names that class. A function-local class carries its bare name as owner, which is the answer that cannot
   // tell two classes of one name apart, so only a qualified owner proves anything.
@@ -1174,10 +1182,22 @@ export async function collectVerifiedNamedNodeReferences(
     }
     return !(await qualifierCallsOtherClass(typeScope));
   };
+  const possiblyUnplacedTypeName = (node: SyntaxNodeLike): boolean => {
+    if (parsed.sup.isDeclarationName?.(node)) return false;
+    // A macro argument can stand for a type or namespace, even if it parses as a bare value.
+    if (node.parent?.type === "argument_list") return true;
+    if (node.type === "namespace_identifier") return true;
+    return !namesScopedNamespace && (node.type === "type_identifier" || cppConstructorCallName(node));
+  };
   const canNameScopedType =
     scopedTypeModule && scopedTypeName !== undefined
-      ? async (node: SyntaxNodeLike, typeScope?: SyntaxNodeLike): Promise<boolean> => {
+      ? async (node: SyntaxNodeLike, typeScope?: SyntaxNodeLike, unplaced = false): Promise<boolean> => {
           if (reportedScopedTypeGap || !definitionVisibleHere()) return false;
+          const bareQualifier = typeScope && typeScope.parent?.type !== scopedTypePath && !expectedDef.isMember;
+          if (unplaced && (!typeScope || bareQualifier || namesScopedNamespace) && possiblyUnplacedTypeName(node)) {
+            reportedScopedTypeGap = true;
+            return true;
+          }
           if (namesScopedNamespace && !typeScope) return false;
           reportedScopedTypeGap =
             cppTypeMayNameVisibleExport(
@@ -1190,16 +1210,17 @@ export async function collectVerifiedNamedNodeReferences(
               typeScope,
             ) ||
             (namesScopedType &&
-              ((!!typeScope && (await qualifierMayNameUnplacedType(scopedTypeModule, node, typeScope))) ||
-                cppBlockUsingMayNameType(
-                  index,
-                  scopedTypeModule,
-                  node,
-                  parsed.source,
-                  scopedTypeName,
-                  matchesExpectedDefinition,
-                  typeScope,
-                )));
+              !!typeScope &&
+              (await qualifierMayNameUnplacedType(scopedTypeModule, node, typeScope))) ||
+            cppBlockUsingMayName(
+              index,
+              scopedTypeModule,
+              node,
+              parsed.source,
+              scopedTypeName,
+              matchesExpectedDefinition,
+              typeScope,
+            );
           return reportedScopedTypeGap;
         }
       : undefined;
@@ -1294,15 +1315,7 @@ export async function collectVerifiedNamedNodeReferences(
     const parent = scopedTypePath ? nameNode.parent : undefined;
     const typePath = parent && parent.type === scopedTypePath ? parent : undefined;
     const typeScope = typePath && typePath.childForFieldName("scope")?.id === nameNode.id ? typePath : undefined;
-    if ((typeScope || sameScopedTypeFile) && includeReference && !includeReference({ range })) continue;
-    if (sameScopedNamespaceFile && !cppNamespaceUseNeedsPositionedProof(nameNode)) {
-      // The lexical scan already kept proven first segments. An unplaced one can still
-      // name this namespace; retain the existing export doubt without a positioned lookup.
-      if (typeScope && onReceiverProofUnavailable && (await canNameScopedType?.(node, typeScope))) {
-        onReceiverProofUnavailable(fileId);
-      }
-      continue;
-    }
+    if ((typeScope || sameScopedDefinitionFile) && includeReference && !includeReference({ range })) continue;
     const outerTypePath = typePath && scopedTypePath ? outerQualifiedTypePath(typePath, scopedTypePath) : undefined;
     let ownerMemberTypeUse = false;
     if (sameScopedTypeFile && scopedTypeModule) {
@@ -1318,16 +1331,14 @@ export async function collectVerifiedNamedNodeReferences(
         : undefined;
       const usingBinding = binding && cppUsingDeclarationTarget(binding, parsed.source);
       const lexicalType = binding?.kind === "class" || binding?.kind === "type" || binding?.kind === "param";
-      const outOfLineDeclarator = outerTypePath?.parent?.type === "function_declarator";
       const needsOwnerProof = !typePath && !usingBinding && !lexicalType;
       ownerMemberTypeUse =
         needsOwnerProof &&
         !!expectedDef.isMember &&
         (node.type === "type_identifier" || node.parent?.type === "call_expression") &&
         cppTypeMayNameOutOfLineOwnerMember(node, expectedNameNode, parsed.source, parsed.sup);
-      if ((needsOwnerProof && !ownerMemberTypeUse) || outOfLineDeclarator) {
-        const potentialType = typeScope || (node.type === "type_identifier" && !parsed.sup.isDeclarationName?.(node));
-        if (potentialType && onReceiverProofUnavailable && (await canNameScopedType?.(node, typeScope))) {
+      if (needsOwnerProof && !ownerMemberTypeUse) {
+        if (onReceiverProofUnavailable && (await canNameScopedType?.(node, typeScope, true))) {
           onReceiverProofUnavailable(fileId);
         }
         continue;
@@ -1387,7 +1398,7 @@ export async function collectVerifiedNamedNodeReferences(
         });
       } else if (
         typeScope &&
-        !provesTypeScope &&
+        (!provesTypeScope || expectedDef.isMember) &&
         onReceiverProofUnavailable &&
         (await canNameScopedType?.(node, typeScope))
       ) {
@@ -1508,7 +1519,12 @@ export async function collectVerifiedNamedNodeReferences(
           // Qualified C# bases are reachable without an import-closure edge.
           resolved.reason === AMBIGUOUS_CSHARP_ALIAS_MEMBER_REASON ||
           (isAmbiguousResolutionReason(resolved.reason) && definitionVisibleHere()) ||
-          (await canNameScopedType?.(node, typeScope)) ||
+          (!!cppNamespaceFunction &&
+            !!candidateModule &&
+            node.type === "identifier" &&
+            cppConstructorCallName(node) &&
+            cppBlockUsingMayName(index, candidateModule, node, parsed.source, symbolName, matchesExpectedDefinition)) ||
+          (await canNameScopedType?.(node, typeScope, true)) ||
           (await receiverProofUnavailable(
             index,
             fileId,

@@ -6159,7 +6159,10 @@ async function resolveReceiverDefinition(
   if (receiver.kind === "module-import") return null;
   // C++: `this`, a data member named through the implicit `this`, and member chains have the class their declarations
   // write. A class object used with `->` overloads the operator, so its member names no member of that class.
-  if (receiver.kind === "unknown" && tree && syntax.policy?.receiverResolution?.access?.writtenMemberTypes) {
+  // The generic classifier can recover an assignment target as a type. Read the declarator, not the assignment.
+  const mayHaveWrittenType =
+    receiver.kind === "unknown" || (receiver.kind === "named-type" && receiver.proof === "declared-type");
+  if (tree && syntax.policy?.receiverResolution?.access?.writtenMemberTypes && mayHaveWrittenType) {
     const written = await cppReceiverType(index, mod, obj, { source, tree, sup }, getScopeIndex(), ownerReport);
     if (written) {
       const fits = !!obj.parent && written.depth === cppAccessDepth(obj.parent);

@@ -4973,7 +4973,7 @@ describe("Find References", () => {
       );
     });
 
-    it("keeps unproven C++ type qualifiers unsafe without editing the terminal member or a decoy", async () => {
+    it("edits proven C++ type qualifiers without editing the terminal member or a decoy", async () => {
       const cell = cppCells.find(({ id }) => id === "cpp/static-receiver");
       if (!cell) throw new Error("Missing C++ static receiver fixture");
       await withBatch3Fixture(
@@ -4992,18 +4992,19 @@ describe("Find References", () => {
         async (fixture) => {
           const snapshot = await coldSnapshot(fixture.root);
           const { index } = snapshot;
-          await expectGoto(fixture, index, { ...cell.use, token: "Counter" }, cell.expected);
-          for (const [target, unresolved] of [
-            [{ file: "counter.hpp", line: 1, token: "Counter" }, "use.cpp"],
-            [{ file: "widget.hpp", line: 1, token: "Widget" }, "impl.cpp"],
+          const counter = { file: "counter.hpp", line: 1, token: "Counter" };
+          const widget = { file: "widget.hpp", line: 1, token: "Widget" };
+          const qualifiedCounter = { ...cell.use, token: "Counter" };
+          const qualifiedWidget = { file: "impl.cpp", line: 2, token: "Widget" };
+          await expectGoto(fixture, index, qualifiedCounter, counter);
+          await expectGoto(fixture, index, cell.use, cell.expected);
+          await expectGoto(fixture, index, qualifiedWidget, widget);
+          for (const [target, use] of [
+            [counter, qualifiedCounter],
+            [widget, qualifiedWidget],
           ] as const) {
             const request = { file: fixture.files[target.file]!, ...placeOf(fixture.sources, target) };
-            await expectReferences(fixture, index, target, [target], "partial");
-            const references = await findReferences(index, request);
-            if (references.status !== "ok") throw new Error(`Missing references for ${target.token}`);
-            expect(references.referenceCoverage.affectedFiles?.map((file) => path.basename(file))).toEqual([
-              unresolved,
-            ]);
+            await expectReferences(fixture, index, target, [target, use], "complete");
             const hit = await goToDefinition(index, request);
             if (hit.status !== "ok") throw new Error(`Missing declaration for ${target.token}`);
             const rename = await previewRenameInSnapshot(snapshot, {
@@ -5011,8 +5012,13 @@ describe("Find References", () => {
               handle: symbolId(hit.definition),
               newName: `Renamed${target.token}`,
             });
-            expect(rename.safe).toBe(false);
-            expect(rename.edits.map((edit) => edit.file)).toEqual([target.file]);
+            expect(rename.safe).toBe(target !== counter);
+            if (target === counter) {
+              expect(rename.unsafeSites.map(({ reason }) => reason)).toEqual(["unsupported_syntax"]);
+            }
+            expect(rename.edits.map((edit) => [edit.file, edit.oldText])).toEqual(
+              [target.file, use.file].sort().map((file) => [file, target.token]),
+            );
           }
         },
       );

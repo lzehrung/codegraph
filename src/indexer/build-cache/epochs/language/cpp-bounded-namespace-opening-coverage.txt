@@ -1,0 +1,1 @@
+Separate C++ namespace openings by their qualified export names for reference coverage.

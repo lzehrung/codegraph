@@ -1,0 +1,1 @@
+C++ type, namespace and constructor references record unverified same-name uses and block unsafe renames.

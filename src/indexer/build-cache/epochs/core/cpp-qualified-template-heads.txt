@@ -1,0 +1,1 @@
+C++ qualified template names use their own prefix, and unplaced qualifiers keep type reference coverage partial.

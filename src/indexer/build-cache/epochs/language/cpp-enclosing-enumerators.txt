@@ -1,0 +1,1 @@
+C++ bare value lookup can find a proven unscoped enumerator in its enclosing namespace.
