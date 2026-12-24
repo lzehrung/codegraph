@@ -104,6 +104,33 @@ export function interfacePropertyCell(language: "ts" | "tsx"): MatrixCell {
   };
 }
 
+export function redeclaredPropertyCell(language: "ts" | "tsx"): MatrixCell {
+  const base = `base.${language}`;
+  const derived = `child.${language}`;
+  const use = `invoke.${language}`;
+  const call = language === "ts" ? "child.run()" : "<span>{child.run()}</span>";
+  return {
+    id: `${language}/redeclared-interface-property-call`,
+    language,
+    callForm: "typed-local-receiver",
+    files: {
+      [base]: "export interface Base { run(): void; }\n",
+      [derived]:
+        'import type { Base } from "./base";\nexport interface Child extends Base { run: () => void; }\ninterface Decoy { run: () => void; }\n',
+      [use]: `import type { Child } from "./child";\nexport function invoke(child: Child) { return ${call}; }\n`,
+    },
+    use: { file: use, line: 2, token: "run" },
+    expected: { file: derived, line: 2, token: "run" },
+    decoy: { file: derived, line: 3, token: "run" },
+    decoyKind: "type",
+    partialCoverageReason: "strategy_unavailable",
+    extraEdges: [
+      { label: "calls", fromFile: use, fromName: "invoke", absent: true },
+      { label: "calls", fromFile: use, fromName: "invoke", toFile: base, toName: "run", absent: true },
+    ],
+  };
+}
+
 export function exportAssignmentReceiverFixture(extension: "ts" | "tsx", owner: "class" | "interface") {
   const lib = `lib.${extension}`;
   const main = `main.${extension}`;

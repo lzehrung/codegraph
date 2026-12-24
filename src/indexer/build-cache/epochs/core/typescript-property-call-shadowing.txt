@@ -1,0 +1,1 @@
+Detailed receiver member selection sees structural property signatures before inherited call targets.

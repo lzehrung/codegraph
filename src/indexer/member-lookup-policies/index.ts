@@ -24,6 +24,7 @@ import {
   goInterfaceRenameCompanions,
   goReceiverMemberTarget,
   goReceiverReferenceSyntax,
+  goRenameMemberCollisions,
   goInterfaceRenameLinkageUnproven,
   goUnreadableReceiverPackage,
   goUnprovenPackageTypeCounterpart,
@@ -147,6 +148,7 @@ export const MEMBER_LOOKUP_POLICIES: Readonly<Record<string, MemberLookupPolicy>
     },
     renameLinkageUnproven: goInterfaceRenameLinkageUnproven,
     renameCompanions: goInterfaceRenameCompanions,
+    renameMemberCollisions: goRenameMemberCollisions,
     graph: graphRulesFor("go"),
   },
   js: {

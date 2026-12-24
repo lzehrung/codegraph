@@ -48,7 +48,7 @@ import {
   parameterPropertyRedeclarationFixture,
   parameterPropertyReferenceFixture,
 } from "./helpers/typescript-parameter-properties-fixture.js";
-import { symbolId } from "../src/index.js";
+import { symbolId, type BuildOptions } from "../src/index.js";
 import { closeDiskCacheDatabase } from "../src/indexer/build-cache.js";
 import {
   CSHARP_BATCH5_REVIEW_SOURCES,
@@ -1564,6 +1564,197 @@ describe("rename preview", () => {
     });
     expect(caseOnly.safe).toBe(false);
     expect(caseOnly.conflicts.some((conflict) => conflict.reason === "case_only_filesystem_risk")).toBe(true);
+  });
+
+  it("checks the Go member namespace consistently in cold, warm, and reopened rename previews", async () => {
+    await withBatch3Fixture(
+      "cg-go-embedded-rename-",
+      {
+        "go.mod": "module example.com/embeds\n\ngo 1.22\n",
+        "types.go":
+          "package embeds\n\ntype Base struct{}\ntype Box[T any] struct{}\ntype GenericBase struct{}\ntype LocalBase struct{}\ntype Tagged struct{}\ntype Opposed struct{}\n",
+        "item.go": [
+          "package embeds",
+          'import "example.com/embeds/store"',
+          "type Item struct { Base; X, Extra int }",
+          "type Pointer struct { *Base; Extra int }",
+          "type Embedded struct { Base; store.Peer }",
+          "type WithMethod struct { Base }",
+          "type Alias = Base",
+          "type Aliased struct { *Alias }",
+          "type Generic struct { *Box[int]; Clash int }",
+          "type Qualified struct { store.Repo; Count int }",
+          "type QualifiedPointer struct { *store.Repo; Count int }",
+          "type QualifiedAlias struct { store.SliceAlias; Clash int }",
+          "type QualifiedGeneric struct { *store.Generic[int]; Clash int }",
+          "type Decoy struct { Box[Base]; Unused int }",
+          "type NamedUse struct { Field Base; Unused int }",
+          "type Nested struct { Base; Inner struct { Unused int } }",
+          "func build() Item { return Item{Base: Base{}, Extra: 1} }",
+          "func (Decoy) Mark() int { return 2 }",
+          "type GenOwner[T any] struct { GenericBase }",
+          "func (g *GenOwner[T]) Mark2() {}",
+          "func local() { type L struct { LocalBase; Local int }; _ = L{} }",
+        ].join("\n"),
+        "method.go": "package embeds\n\nfunc (*WithMethod) Mark() int { return 1 }\nfunc (Aliased) Taken() {}\n",
+        "host_linux.go":
+          "//go:build linux\n\npackage embeds\n\ntype TaggedHost struct { Tagged }\ntype LiteralHost struct { Opposed }\n",
+        "tagged_linux.go": "//go:build linux\n\npackage embeds\n\nfunc (TaggedHost) SameTag() {}\n",
+        "host_windows.go":
+          "//go:build windows\n\npackage embeds\n\ntype TaggedHost struct { Other int }\nfunc (TaggedHost) WinOnly() {}\n",
+        "host_other.go":
+          "//go:build !linux\n\npackage embeds\n\ntype LiteralHost struct { Other int }\nfunc (LiteralHost) NotLinux() {}\n",
+        "owner.go": "package embeds\n\ntype Owner struct { F int; FieldTaken int }\nfunc (Owner) SameFile() {}\n",
+        "peer.go": "package embeds\n\nfunc (Owner) Mark3() {}\n",
+        "other.go":
+          "package embeds\n\nfunc (*Owner) TakenMethod() {}\ntype Other struct{}\nfunc (Other) Elsewhere() {}\ntype DecoyInterface interface { Elsewhere() }\n",
+        "duplicate.go": "package embeds\n\ntype One struct{}\ntype Two struct { One; Duplicate int }\n",
+        "store/store.go": [
+          "package store",
+          "type Repo struct{}",
+          "type Peer struct{}",
+          "type SliceAlias = []int",
+          "type Generic[T any] struct{}",
+        ].join("\n"),
+        "decoy/item.go": [
+          "package decoy",
+          "type Base struct{}",
+          "type Item struct { Base; Extra int }",
+          "type WithMethod struct { Base }",
+          "func (*WithMethod) Mark() int { return 2 }",
+          "type Owner struct{}",
+          "func (Owner) Elsewhere() {}",
+        ].join("\n"),
+      },
+      async ({ root, sources }) => {
+        const disk = { cache: "disk", cacheLocation: "project", threads: 1 } as const;
+        const observe = async (buildOptions: BuildOptions, warm = false) => {
+          const session = createAgentSession({ root, buildOptions });
+          try {
+            if (warm) {
+              await session.loadProject();
+              session.invalidate();
+            }
+            const snapshot = await session.loadProject();
+            const preview = async (file: string, line: number, name: string, newName: string) => {
+              const result = await workspaceSymbolsInSnapshot(snapshot, { query: name });
+              const target = result.symbols.find(
+                (symbol) =>
+                  symbol.name === name && symbol.location.file === file && symbol.location.range.start.line === line,
+              );
+              expect(target).toBeDefined();
+              return previewRenameInSnapshot(snapshot, { root, handle: target!.handle, newName });
+            };
+            const forms = [
+              [
+                "types.go",
+                3,
+                "Base",
+                "Extra",
+                [
+                  ["item.go", 3],
+                  ["item.go", 4],
+                ],
+              ],
+              ["types.go", 3, "Base", "Peer", [["item.go", 5]]],
+              ["types.go", 3, "Base", "Mark", [["method.go", 3]]],
+              ["item.go", 7, "Alias", "Taken", [["method.go", 4]]],
+              ["types.go", 4, "Box", "Clash", [["item.go", 9]]],
+              [
+                "store/store.go",
+                2,
+                "Repo",
+                "Count",
+                [
+                  ["item.go", 10],
+                  ["item.go", 11],
+                ],
+              ],
+              ["store/store.go", 4, "SliceAlias", "Clash", [["item.go", 12]]],
+              ["store/store.go", 5, "Generic", "Clash", [["item.go", 13]]],
+              ["item.go", 3, "Extra", "Base", [["item.go", 3]]],
+              ["types.go", 5, "GenericBase", "Mark2", [["item.go", 20]]],
+              ["types.go", 6, "LocalBase", "Local", [["item.go", 21]]],
+              ["types.go", 7, "Tagged", "SameTag", [["tagged_linux.go", 5]]],
+              ["types.go", 7, "Tagged", "WinOnly", []],
+              ["types.go", 8, "Opposed", "NotLinux", []],
+              ["owner.go", 3, "F", "Mark3", [["peer.go", 3]]],
+              ["owner.go", 3, "F", "SameFile", [["owner.go", 4]]],
+              ["peer.go", 3, "Mark3", "TakenMethod", [["other.go", 3]]],
+              ["peer.go", 3, "Mark3", "FieldTaken", [["owner.go", 3]]],
+              ["peer.go", 3, "Mark3", "Elsewhere", []],
+              ["owner.go", 3, "F", "Elsewhere", []],
+              ["duplicate.go", 3, "One", "Duplicate", [["duplicate.go", 4]]],
+            ] as const;
+            const answers = [];
+            for (const [file, line, name, newName, expected] of forms) {
+              const { safe, conflicts, edits, unsafeSites } = await preview(file, line, name, newName);
+              expect(safe, `${file}:${line} ${name} -> ${newName}`).toBe(!expected.length);
+              const collisions = conflicts.filter(({ reason }) => reason === "name_collision");
+              expect(collisions.map(({ file, location }) => [file, location?.range.start.line]).sort()).toEqual(
+                [...expected].sort(),
+              );
+              for (const { file, location } of collisions) {
+                const range = location!.range;
+                expect(sources[file]!.slice(range.start.index, range.end.index)).toBe(newName);
+              }
+              answers.push({ safe, conflicts, edits, unsafeSites });
+            }
+            const safe = await preview("types.go", 3, "Base", "Unused");
+            expect(safe.safe).toBe(true);
+            expect(safe.conflicts).toEqual([]);
+            const collides = await preview("types.go", 3, "Base", "Extra");
+            expect(safe.edits.map(({ file, range, kind }) => ({ file, range, kind }))).toEqual(
+              collides.edits.map(({ file, range, kind }) => ({ file, range, kind })),
+            );
+            expect(safe.edits.map(({ file, range }) => `${file}:${range.start.line}`)).toEqual([
+              "item.go:3",
+              "item.go:4",
+              "item.go:5",
+              "item.go:6",
+              "item.go:7",
+              "item.go:14",
+              "item.go:15",
+              "item.go:16",
+              "item.go:17",
+              "item.go:17",
+              "types.go:3",
+            ]);
+            return [
+              ...answers,
+              { safe: safe.safe, conflicts: safe.conflicts, edits: safe.edits, unsafeSites: safe.unsafeSites },
+            ];
+          } finally {
+            session.invalidate();
+          }
+        };
+        try {
+          const cold = await observe({ cache: "off", threads: 1 });
+          expect(await observe({ cache: "memory", threads: 1 }, true)).toEqual(cold);
+          expect(await observe(disk, true)).toEqual(cold);
+          closeDiskCacheDatabase(root, disk);
+          clearMemoryCache();
+          expect(await observe(disk)).toEqual(cold);
+        } finally {
+          closeDiskCacheDatabase(root, disk);
+        }
+      },
+    );
+  });
+
+  it("keeps a cross-file Go forwarding alias rename unsafe when its embed is not collected", async () => {
+    const result = await renameInFixture(
+      {
+        "go.mod": "module example.com/forwarding\n\ngo 1.22\n",
+        "types.go": "package forwarding\n\ntype Base struct{}\ntype Alias = Base\n",
+        "wrapper.go": "package forwarding\n\ntype Wrapper struct { *Alias; Occupied int }\n",
+      },
+      { file: "types.go", name: "Alias" },
+      "Occupied",
+    );
+    expect(result.safe).toBe(false);
+    expect(result.unsafeSites).toContainEqual(expect.objectContaining({ reason: "unresolved_reference" }));
+    expect(result.edits.map(({ file, kind }) => [file, kind])).toEqual([["types.go", "definition"]]);
   });
 
   it("cannot report safe after live source drift", async () => {

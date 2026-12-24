@@ -876,6 +876,14 @@ export type MemberLookupPolicy = {
     target: SymbolDef,
     targetId: string,
   ): { unsupportedReason: string; ambiguityReason: string } | undefined;
+  /** Member namespace collisions implied by a declaration or by one of its proven rename references. */
+  renameMemberCollisions?(
+    this: void,
+    index: ProjectIndex,
+    target: SymbolDef,
+    newName: string,
+    references: readonly Reference[],
+  ): AsyncIterable<{ file: FileId; range: Range }>;
   /**
    * The declarations the language requires to share `target`'s name (the witnesses of a protocol requirement), and why
    * one of them cannot be proven. A rename edits every definition returned with the uses `usesOf` proves for each;

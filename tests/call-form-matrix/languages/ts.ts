@@ -8,6 +8,7 @@ import { TYPESCRIPT_MEMBER_CALL_SOURCES } from "../../helpers/typescript-member-
 import {
   exportAssignmentReceiverCell,
   interfacePropertyCell,
+  redeclaredPropertyCell,
 } from "../../helpers/typescript-interface-properties-fixture.js";
 
 const written = writtenReceivers("ts");
@@ -16,6 +17,7 @@ export const tsOmissions: readonly CallFormOmission[] = written.omissions;
 export const tsCells: MatrixCell[] = [
   ...written.cells,
   interfacePropertyCell("ts"),
+  redeclaredPropertyCell("ts"),
   exportAssignmentReceiverCell("ts"),
   closureParameterShadowCell("ts"),
   ...loopCatchShadowCells("ts"),

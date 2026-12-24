@@ -57,7 +57,11 @@ import {
   phpUnresolvedTraitMemberNames,
 } from "../../indexer/navigation-php.js";
 import { phpOwnerComposesUnprovenTrait, resolvePhpExplicitImport } from "../../indexer/php-namespace-symbols.js";
-import { cjsRequireValueBinding, resolveImportTypeMember } from "../../indexer/navigation-resolve.js";
+import {
+  cjsRequireValueBinding,
+  moduleLocalDefinitionsNamed,
+  resolveImportTypeMember,
+} from "../../indexer/navigation-resolve.js";
 import { resolveEcmaPrivateName, selectMember } from "../../indexer/member-selection.js";
 import type { MemberCallEdge } from "../../indexer/member-lookup-policies/index.js";
 import type { GraphHooks, MemberLookupPolicy, OwnerHooks } from "../../indexer/member-lookup-policies/types.js";
@@ -508,8 +512,10 @@ export async function emitMemberOwnershipEdges(
   context: EdgePassContext,
   functionNodes: DetailedFunctionNode[],
   classNodes: DetailedClassNode[],
+  parsed: ParsedFileContext,
 ): Promise<void> {
-  const propertyOwner = context.policy?.ownerResolution?.structuralPropertyOwner;
+  const owners = context.policy?.ownerResolution;
+  const propertyOwner = owners?.structuralPropertyOwner;
   if (propertyOwner) {
     let ownerByStart: Map<number, SymbolDef> | undefined;
     for (const property of context.moduleEntry.locals) {
@@ -520,7 +526,19 @@ export async function emitMemberOwnershipEdges(
       if (!owner) continue;
       ownerByStart ??= new Map(classNodes.map(({ node, def }) => [node.startIndex, def]));
       const definition = ownerByStart.get(owner.startIndex);
-      if (definition) recordDefEdge(context, ensureNode(context, property), definition, "member_of");
+      if (!definition) continue;
+      const id = ensureNode(context, property);
+      recordDefEdge(context, id, definition, "member_of");
+      // An unproven callable property still declares the name. Let member selection stop here;
+      // the existing invocation check decides whether the selected member can get a call edge.
+      context.unit.setReceiverProperty(id, { ownerId: defNodeId(definition), invocationArity: undefined });
+      context.unit.setReceiverMemberScope(id, "instance");
+      if (!owners.otherParts) continue;
+      const sameName = moduleLocalDefinitionsNamed(context.index, definition.file, definition.localName);
+      for (const part of owners.otherParts(sameName, owner, parsed)) {
+        const peer = ownerByStart.get(part.startIndex);
+        if (peer) context.unit.addSharedOwnerAccessibleMembers(defNodeId(peer), [id]);
+      }
     }
   }
   const abstractMemberOwnerType = context.abstractMemberOwnerType;
