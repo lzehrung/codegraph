@@ -6,6 +6,7 @@ import { isDeepStrictEqual } from "node:util";
 import { fileURLToPath } from "node:url";
 import {
   answerCacheKey,
+  boundLedgerRow,
   distIdentity,
   ledgerInputs,
   ledgerSnapshotRoots,
@@ -544,11 +545,13 @@ async function replay(options, entries, base, head) {
       fallback: positionalFallback,
     },
   });
-  const targets = rows.map(({ project, batch, ...row }) => ({
-    ...row,
-    project: project.label,
-    ...(row.solo || row.secondBatch ? { batch } : {}),
-  }));
+  const targets = rows.map(({ project, batch, ...row }) =>
+    boundLedgerRow({
+      ...row,
+      project: project.label,
+      ...(row.solo || row.secondBatch ? { batch } : {}),
+    }),
+  );
   return { schemaVersion: 1, builds: { base: base.id, head: head.id }, sharedBuild, summary, targets };
 }
 
