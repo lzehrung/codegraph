@@ -253,20 +253,17 @@ describe("an update that retires a hidden module that a live file imports", () =
   } satisfies ProbeSites;
   const TARGET_SITES = ["main.ts:1:10", "main.ts:2:34", "main.ts:2:43", "manual/ref.ts:1:17"];
   const DECOY_SITES = ["neighbor.ts:1:10", "neighbor.ts:2:37", "other.ts:1:17"];
-  /** The caller's target resolves and renames with its importers, the retired module resolves for nobody, the decoy is untouched. */
+  const lostImportDoubt = { coverage: "partial", unaccountedOccurrence: "lost.ts:1:10" };
+  /** Bound uses stay exact, but the import of the retired module leaves a doubt for each remaining declaration. */
   const ANSWERS: ProbedAnswers = {
     gotos: ["manual/ref.ts:1:17", "manual/ref.ts:1:17", "not_found", "other.ts:1:17"],
-    references: [
-      { coverage: "complete", sites: TARGET_SITES },
-      "not_found",
-      { coverage: "complete", sites: DECOY_SITES },
-    ],
+    references: [{ ...lostImportDoubt, sites: TARGET_SITES }, "not_found", { ...lostImportDoubt, sites: DECOY_SITES }],
     calls: [
       "main.ts:probe -> manual/ref.ts:area @main.ts:2:34",
       "main.ts:probe -> manual/ref.ts:area @main.ts:2:43",
       "neighbor.ts:neighbor -> other.ts:area @neighbor.ts:2:37",
     ],
-    renames: [{ safe: true, sites: TARGET_SITES }, "not_found", { safe: true, sites: DECOY_SITES }],
+    renames: [{ safe: false, sites: TARGET_SITES }, "not_found", { safe: false, sites: DECOY_SITES }],
   };
 
   it.each([

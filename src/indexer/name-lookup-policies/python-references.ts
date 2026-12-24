@@ -1,6 +1,7 @@
 import type { SyntaxNodeLike } from "../../languages/types.js";
 import { enclosingFunctionBody, pythonScopeDirective, pythonStatementBinding } from "../../util/python-targets.js";
 import type { ReferenceHooks } from "../name-resolution-types.js";
+import { SymbolKind } from "../types.js";
 import { pythonForwardAnnotationCandidateFilter, pythonQuotedAnnotationName } from "./python-annotation-syntax.js";
 
 function pythonParameterName(parameter: SyntaxNodeLike): SyntaxNodeLike | null {
@@ -27,6 +28,12 @@ function pythonKeywordParameterOwner(name: SyntaxNodeLike): SyntaxNodeLike | und
 export const pythonReferenceHooks: ReferenceHooks = {
   additionalName: pythonQuotedAnnotationName,
   additionalSameFileReferences: pythonForwardAnnotationCandidateFilter,
+  occurrenceRole(node, target) {
+    const parent = node.parent;
+    if (parent?.type !== "keyword_argument" || parent.childForFieldName("name")?.id !== node.id) return;
+    // A dataclass keyword can be the field name even if positioned lookup finds a parameter.
+    return target.isMember && target.kind === SymbolKind.Variable ? "multiple" : "other";
+  },
   namespaceBindingScope: "effective-import",
   partialOnUnprovenBinding: true,
   unprovenNamedImportReferences(imp, { tree, sup }, scope) {

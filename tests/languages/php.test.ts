@@ -22,6 +22,7 @@ import { columnOf, writeFixtureFiles } from "./callable-consumer-fixtures.js";
 import { runLanguageTests } from "./runner.js";
 import type { LanguageTestDefinition } from "./types.js";
 import { expectUnicodeSymbolRangeIdentity } from "./unicode-symbol-range.js";
+import { expectReferenceDoubt } from "../helpers/coverage-witness.js";
 import {
   RESTORED_DECLARATION_FIXTURES,
   declarationImportTargets,
@@ -1947,7 +1948,15 @@ describe("PHP trait composition", () => {
           const references = await findReferences(index, declaration);
           expect(references.status).toBe("ok");
           if (references.status !== "ok") throw new Error("Expected trait member references");
-          expect(references.referenceCoverage.state).toBe("complete");
+          if (globals) expect(references.referenceCoverage.state).toBe("complete");
+          else {
+            const line = declarationLine - 1;
+            expectReferenceDoubt(
+              references.referenceCoverage,
+              root,
+              `use.php:${line}:${columnOf(useLines, line, token)}`,
+            );
+          }
           expect(
             references.references
               .map((reference) => `${path.basename(reference.file)}:${reference.range.start.line}`)
@@ -3246,12 +3255,18 @@ describe("PHP imports that neither a composer.json nor a require proves", () => 
     });
   });
 
-  it("keeps complete answers for a same-named class and for a class the mapping imports", async () => {
+  it("keeps an unbound import out of a decoy's references and finds the class the mapping imports", async () => {
     await withPhpFiles(sources, async (index, _paths, root) => {
       const project = { root, sources };
       expect(
         await phpReferencesAnswer(index, project, { file: "src/Model/Gadget.php", line: 3, token: "Gadget" }),
-      ).toEqual({ state: "complete", reasons: [], affected: [], sites: ["src/Model/Gadget.php:3"] });
+      ).toEqual({
+        state: "partial",
+        reasons: ["unaccounted_occurrence"],
+        affected: [],
+        sites: ["src/Model/Gadget.php:3"],
+        unaccountedOccurrence: "src/App.php:4:9",
+      });
       expect(
         await phpReferencesAnswer(index, project, { file: "src/Model/Widget.php", line: 3, token: "Widget" }),
       ).toEqual({
@@ -3273,8 +3288,8 @@ describe("PHP unbound imports of every role, kind, and `use` form", () => {
   // `App` imports an interface, a trait, an enum, a function, a constant, an aliased class, and two classes of a group
   // `use` from `Lib\`, which neither the composer.json nor a require maps, so each `use` binds nothing and the
   // references of each such declaration stay partial. `App\Model` declares the same names, which `Consumer` imports
-  // through the PSR-4 mapping and the `files` entry, so they keep complete answers. `Lib\helper` is a class, which the
-  // unbound `use function Lib\helper` does not name.
+  // through the PSR-4 mapping and the `files` entry. The shared check reports the unbound import as a doubt even for
+  // these decoys, including the class `Lib\helper`, which the unbound `use function Lib\helper` cannot name.
   const body = (className: string): string[] => [
     `class ${className} implements Contract`,
     "{",
@@ -3328,8 +3343,18 @@ describe("PHP unbound imports of every role, kind, and `use` form", () => {
     [`${prefix}/G2.php`, 3, "G2"],
   ];
   const unbound = "unresolved_reference: Reference coverage is partial (unresolved_import).";
+  const importWitnesses: Readonly<Record<string, string>> = {
+    Contract: "src/App.php:3:9",
+    Tr: "src/App.php:4:9",
+    Kind: "src/App.php:5:9",
+    helper: "src/App.php:6:18",
+    LIMIT: "src/App.php:7:15",
+    Aliased: "src/App.php:8:9",
+    G1: "src/App.php:9:10",
+    G2: "src/App.php:9:14",
+  };
 
-  it("keeps the references of each declaration an unbound `use` spells partial, and of the decoys complete", async () => {
+  it("reports the unbound import without listing it as a use of a same-named declaration", async () => {
     await withPhpFiles(sources, async (index, _paths, root) => {
       const project = { root, sources };
       const coverage = async (file: string, line: number, token: string): Promise<string> => {
@@ -3340,8 +3365,13 @@ describe("PHP unbound imports of every role, kind, and `use` form", () => {
         expect(await coverage(file, line, token), `${file} ${token}`).toBe("partial unresolved_import src/App.php");
       }
       for (const [file, line, token] of targets("src/Model")) {
-        expect(await coverage(file, line, token), `${file} ${token}`).toBe("complete");
-        const sites = (await phpReferencesAnswer(index, project, { file, line, token })).sites;
+        const { sites, ...coverage } = await phpReferencesAnswer(index, project, { file, line, token });
+        expect(coverage, `${file} ${token}`).toEqual({
+          state: "partial",
+          reasons: ["unaccounted_occurrence"],
+          affected: [],
+          unaccountedOccurrence: importWitnesses[token],
+        });
         expect(
           sites.some((site) => site.startsWith("src/Consumer.php:")),
           `${file} ${token} is used`,
@@ -3352,15 +3382,16 @@ describe("PHP unbound imports of every role, kind, and `use` form", () => {
         ).toBe(false);
       }
       expect(await phpReferencesAnswer(index, project, { file: "lib/helper.php", line: 3, token: "helper" })).toEqual({
-        state: "complete",
-        reasons: [],
+        state: "partial",
+        reasons: ["unaccounted_occurrence"],
         affected: [],
         sites: ["lib/helper.php:3"],
+        unaccountedOccurrence: importWitnesses.helper,
       });
     });
   });
 
-  it("reports each such rename unsafe, and a decoy's rename safe", async () => {
+  it("keeps both renames unsafe without editing the unbound import for the decoy", async () => {
     const root = await mkdtemp(path.join(os.tmpdir(), "cg-php-unbound-roles-"));
     try {
       await writeFixtureFiles(root, sources);
@@ -3373,7 +3404,10 @@ describe("PHP unbound imports of every role, kind, and `use` form", () => {
       }
       for (const [file, line, name] of targets("src/Model")) {
         const answer = await phpRenameAnswer(root, { file, line, name }, `${name}Renamed`);
-        expect({ safe: answer.safe, unsafe: answer.unsafe }, `${file} ${name}`).toEqual({ safe: true, unsafe: [] });
+        expect({ safe: answer.safe, unsafe: answer.unsafe }, `${file} ${name}`).toEqual({
+          safe: false,
+          unsafe: [`unaccounted_occurrence:${importWitnesses[name]}`],
+        });
         expect(
           answer.edits.some((edit) => edit.startsWith("src/Consumer.php:")),
           `${file} ${name} edits its uses`,
@@ -3619,9 +3653,13 @@ describe("PHP function, constant, and aliased-class imports that a require prove
         );
       }
       for (const [file, line, token] of declared("other")) {
-        expect(await phpReferencesAnswer(index, project, { file, line, token }), `${file}:${line}`).toEqual(
-          complete([`${file}:${line}`]),
-        );
+        expect(await phpReferencesAnswer(index, project, { file, line, token }), `${file}:${line}`).toEqual({
+          state: "partial",
+          reasons: ["unaccounted_occurrence"],
+          affected: [],
+          sites: [`${file}:${line}`],
+          unaccountedOccurrence: `src/App.php:${line + 1}:${columnOf(sources["src/App.php"]!.split("\n"), line + 1, token)}`,
+        });
       }
     });
   });

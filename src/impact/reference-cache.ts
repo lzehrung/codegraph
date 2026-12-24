@@ -89,11 +89,18 @@ function normalizeMaxReferences(maxReferences: number | undefined): number | und
 }
 
 function cloneCoverage(coverage: ReferenceCoverage): ReferenceCoverage {
+  const occurrence = coverage.unaccountedOccurrence;
   return {
     scope: coverage.scope,
     state: coverage.state,
     ...(coverage.reasons ? { reasons: [...coverage.reasons] } : {}),
     ...(coverage.affectedFiles ? { affectedFiles: [...coverage.affectedFiles] } : {}),
+    ...(occurrence && {
+      unaccountedOccurrence: {
+        file: occurrence.file,
+        range: { start: { ...occurrence.range.start }, end: { ...occurrence.range.end } },
+      },
+    }),
   };
 }
 
@@ -101,10 +108,10 @@ function withTruncatedCoverage(coverage: ReferenceCoverage): ReferenceCoverage {
   const reasons = new Set<ReferenceCoverageReason>(coverage.reasons ?? []);
   reasons.add("truncated");
   return {
+    ...coverage,
     scope: "indexed_candidates",
     state: "partial",
     reasons: REFERENCE_COVERAGE_REASON_ORDER.filter((reason) => reasons.has(reason)),
-    ...(coverage.affectedFiles ? { affectedFiles: [...coverage.affectedFiles] } : {}),
   };
 }
 

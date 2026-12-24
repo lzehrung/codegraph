@@ -515,6 +515,7 @@ export const rubyCells: MatrixCell[] = [
     use: { file: "shapes.rb", line: 7, token: "radius" },
     expected: "not_found",
     decoy: { file: "shapes.rb", line: 2, token: "radius" },
+    decoyOccurrence: "shapes.rb:7:5",
     decoyKind: "callable",
   },
   {
@@ -531,6 +532,7 @@ export const rubyCells: MatrixCell[] = [
     use: { file: "use.rb", line: 4, token: "ax" },
     expected: "not_found",
     decoy: { file: "decoy.rb", line: 2, token: "ax" },
+    decoyOccurrence: "use.rb:4:7",
     decoyKind: "callable",
   },
   {
@@ -882,8 +884,7 @@ export const rubyCells: MatrixCell[] = [
     edge: { label: "calls", fromFile: "service.rb", fromName: "run_service" },
   },
   {
-    // A constant names its own methods, never those of the class around it. A class keeps the decoy's coverage
-    // complete; module singleton references stay partial.
+    // A constant names its own methods, never those of the class around it.
     id: "ruby/qualified-call-other-constant",
     language: "ruby",
     callForm: "qualified-call",
@@ -900,6 +901,7 @@ export const rubyCells: MatrixCell[] = [
     use: { file: "tools.rb", line: 3, token: "new" },
     expected: "not_found",
     decoy: { file: "tools.rb", line: 2, token: "new" },
+    decoyOccurrence: "tools.rb:3:26",
     decoyKind: "callable",
   },
   {
@@ -921,6 +923,7 @@ export const rubyCells: MatrixCell[] = [
     use: { file: "widget.rb", line: 4, token: "calculate" },
     expected: "not_found",
     decoy: { file: "widget.rb", line: 2, token: "calculate" },
+    decoyOccurrence: "widget.rb:4:8",
     decoyKind: "callable",
   },
   {
@@ -1021,6 +1024,7 @@ export const rubyCells: MatrixCell[] = [
     use: { file: "shapes.rb", line: 8, token: "area" },
     expected: "not_found",
     decoy: { file: "shapes.rb", line: 3, token: "area" },
+    decoyOccurrence: "shapes.rb:8:13",
     decoyKind: "callable",
   },
   {

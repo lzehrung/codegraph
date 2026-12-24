@@ -10,6 +10,8 @@ file cross-file-receivers/buffers/Buffer.kt language=kotlin identifiers=19 decla
 file cross-file-receivers/buffers/User.kt language=kotlin identifiers=62 declarations=18 syntax=available
 file data-class-copy-named-arg-rename/Line.kt language=kotlin identifiers=7 declarations=4 syntax=available
 file data-class-copy-named-arg-rename/Main.kt language=kotlin identifiers=18 declarations=4 syntax=available
+file enum-entries/Factory.kt language=kotlin identifiers=8 declarations=5 syntax=available
+file enum-entries/Use.kt language=kotlin identifiers=23 declarations=7 syntax=available
 file imported-extension/app/Main.kt language=kotlin identifiers=57 declarations=20 syntax=available
 file imported-extension/app/Refresh.kt language=kotlin identifiers=6 declarations=1 syntax=available
 file imported-extension/ext/Store.kt language=kotlin identifiers=10 declarations=2 syntax=available
@@ -270,6 +272,37 @@ goto data-class-copy-named-arg-rename/Main.kt:5:18 "b" -> ok data-class-copy-nam
 goto data-class-copy-named-arg-rename/Main.kt:5:20 "sku" -> not_found "No matching receiver member definition"
 goto data-class-copy-named-arg-rename/Main.kt:5:26 "c" -> ok data-class-copy-named-arg-rename/Main.kt:4:7-4:8 variable "c" prov={"backend":"native","confidence":"high","resolution":"exact"}
 goto data-class-copy-named-arg-rename/Main.kt:5:28 "sku" -> ok data-class-copy-named-arg-rename/Line.kt:2:21-2:24 variable "sku" via={"exportedName":"sku"} prov={"backend":"native","confidence":"medium","resolution":"member-access"}
+goto enum-entries/Factory.kt:1:9 "okio" -> not_found "No matching local or imported definition"
+goto enum-entries/Factory.kt:3:12 "Factory" -> ok enum-entries/Factory.kt:3:12-3:19 class "Factory" prov={"backend":"native","confidence":"high","resolution":"exact"}
+goto enum-entries/Factory.kt:4:3 "Plain" -> ok enum-entries/Factory.kt:4:3-4:8 variable "Plain" prov={"backend":"native","confidence":"high","resolution":"exact"}
+goto enum-entries/Factory.kt:5:3 "Bodied" -> ok enum-entries/Factory.kt:5:3-5:9 variable "Bodied" prov={"backend":"native","confidence":"high","resolution":"exact"}
+goto enum-entries/Factory.kt:6:18 "make" -> ok enum-entries/Factory.kt:6:18-6:22 function "make" prov={"backend":"native","confidence":"high","resolution":"exact"}
+goto enum-entries/Factory.kt:6:26 "Int" -> not_found "No matching local or imported definition"
+goto enum-entries/Factory.kt:9:12 "make" -> ok enum-entries/Factory.kt:9:12-9:16 function "make" prov={"backend":"native","confidence":"high","resolution":"exact"}
+goto enum-entries/Factory.kt:9:20 "Int" -> not_found "No matching local or imported definition"
+goto enum-entries/Use.kt:11:13 "factory" -> ok enum-entries/Use.kt:11:13-11:20 variable "factory" prov={"backend":"native","confidence":"high","resolution":"exact"}
+goto enum-entries/Use.kt:11:22 "Factory" -> ok enum-entries/Factory.kt:3:12-3:19 class "Factory" via={"exportedName":"Factory"} prov={"backend":"native","confidence":"high","resolution":"exact"}
+goto enum-entries/Use.kt:11:32 "Boolean" -> not_found "No matching local or imported definition"
+goto enum-entries/Use.kt:11:49 "factory" -> ok enum-entries/Use.kt:11:13-11:20 variable "factory" prov={"backend":"native","confidence":"high","resolution":"exact"}
+goto enum-entries/Use.kt:11:60 "Factory" -> ok enum-entries/Factory.kt:3:12-3:19 class "Factory" via={"exportedName":"Factory"} prov={"backend":"native","confidence":"high","resolution":"exact"}
+goto enum-entries/Use.kt:11:68 "Bodied" -> not_found "No matching receiver member definition"
+goto enum-entries/Use.kt:11:7 "other" -> ok enum-entries/Use.kt:11:7-11:12 function "other" prov={"backend":"native","confidence":"high","resolution":"exact"}
+goto enum-entries/Use.kt:1:9 "okio" -> not_found "No matching local or imported definition"
+goto enum-entries/Use.kt:3:7 "Use" -> ok enum-entries/Use.kt:3:7-3:10 class "Use" prov={"backend":"native","confidence":"high","resolution":"exact"}
+goto enum-entries/Use.kt:5:13 "factory" -> ok enum-entries/Use.kt:5:13-5:20 variable "factory" prov={"backend":"native","confidence":"high","resolution":"exact"}
+goto enum-entries/Use.kt:5:22 "Factory" -> ok enum-entries/Factory.kt:3:12-3:19 class "Factory" via={"exportedName":"Factory"} prov={"backend":"native","confidence":"high","resolution":"exact"}
+goto enum-entries/Use.kt:5:32 "Boolean" -> not_found "No matching local or imported definition"
+goto enum-entries/Use.kt:5:49 "factory" -> ok enum-entries/Use.kt:5:13-5:20 variable "factory" prov={"backend":"native","confidence":"high","resolution":"exact"}
+goto enum-entries/Use.kt:5:60 "Factory" -> ok enum-entries/Factory.kt:3:12-3:19 class "Factory" via={"exportedName":"Factory"} prov={"backend":"native","confidence":"high","resolution":"exact"}
+goto enum-entries/Use.kt:5:68 "Plain" -> not_found "No matching receiver member definition"
+goto enum-entries/Use.kt:5:7 "plain" -> ok enum-entries/Use.kt:5:7-5:12 function "plain" prov={"backend":"native","confidence":"high","resolution":"exact"}
+goto enum-entries/Use.kt:8:14 "factory" -> ok enum-entries/Use.kt:8:14-8:21 variable "factory" prov={"backend":"native","confidence":"high","resolution":"exact"}
+goto enum-entries/Use.kt:8:23 "Factory" -> ok enum-entries/Factory.kt:3:12-3:19 class "Factory" via={"exportedName":"Factory"} prov={"backend":"native","confidence":"high","resolution":"exact"}
+goto enum-entries/Use.kt:8:33 "Boolean" -> not_found "No matching local or imported definition"
+goto enum-entries/Use.kt:8:50 "factory" -> ok enum-entries/Use.kt:8:14-8:21 variable "factory" prov={"backend":"native","confidence":"high","resolution":"exact"}
+goto enum-entries/Use.kt:8:61 "Factory" -> ok enum-entries/Factory.kt:3:12-3:19 class "Factory" via={"exportedName":"Factory"} prov={"backend":"native","confidence":"high","resolution":"exact"}
+goto enum-entries/Use.kt:8:69 "Bodied" -> not_found "No matching receiver member definition"
+goto enum-entries/Use.kt:8:7 "bodied" -> ok enum-entries/Use.kt:8:7-8:13 function "bodied" prov={"backend":"native","confidence":"high","resolution":"exact"}
 goto imported-extension/app/Main.kt:10:15 "x" -> ok imported-extension/app/Main.kt:10:15-10:16 variable "x" prov={"backend":"native","confidence":"high","resolution":"exact"}
 goto imported-extension/app/Main.kt:10:18 "Child" -> ok imported-extension/lib/Repo.kt:4:7-4:12 class "Child" via={"exportedName":"Child","importedFrom":"imported-extension/lib/Repo.kt"} prov={"backend":"native","confidence":"high","resolution":"import"}
 goto imported-extension/app/Main.kt:10:27 "x" -> ok imported-extension/app/Main.kt:10:15-10:16 variable "x" prov={"backend":"native","confidence":"high","resolution":"exact"}
@@ -1049,6 +1082,7 @@ goto vararg-value/model/Repo.kt:4:7 "size" -> ok vararg-value/model/Repo.kt:4:7-
 project tests/edge-corpus/kotlin/companion-outer files=2 goto=23 declarations=9 referenceTargets=9
 project tests/edge-corpus/kotlin/cross-file-receivers files=5 goto=173 declarations=65 referenceTargets=65
 project tests/edge-corpus/kotlin/data-class-copy-named-arg-rename files=2 goto=25 declarations=8 referenceTargets=8
+project tests/edge-corpus/kotlin/enum-entries files=2 goto=31 declarations=12 referenceTargets=12
 project tests/edge-corpus/kotlin/imported-extension files=4 goto=81 declarations=28 referenceTargets=28
 project tests/edge-corpus/kotlin/navigation files=9 goto=327 declarations=97 referenceTargets=97
 project tests/edge-corpus/kotlin/outside-supertype files=1 goto=9 declarations=2 referenceTargets=2
@@ -1239,6 +1273,27 @@ ref data-class-copy-named-arg-rename/Main.kt:3:7-3:8 variable "b" -> data-class-
 ref data-class-copy-named-arg-rename/Main.kt:3:7-3:8 variable "b" -> data-class-copy-named-arg-rename/Main.kt:5:18-5:19 order=1
 ref data-class-copy-named-arg-rename/Main.kt:4:7-4:8 variable "c" -> data-class-copy-named-arg-rename/Main.kt:4:7-4:8 order=0
 ref data-class-copy-named-arg-rename/Main.kt:4:7-4:8 variable "c" -> data-class-copy-named-arg-rename/Main.kt:5:26-5:27 order=1
+ref enum-entries/Factory.kt:3:12-3:19 class "Factory" -> enum-entries/Factory.kt:3:12-3:19 order=0
+ref enum-entries/Factory.kt:3:12-3:19 class "Factory" -> enum-entries/Use.kt:11:22-11:29 order=5 prov={"backend":"native","confidence":"high","resolution":"exact"}
+ref enum-entries/Factory.kt:3:12-3:19 class "Factory" -> enum-entries/Use.kt:11:60-11:67 order=6 prov={"backend":"native","confidence":"high","resolution":"exact"}
+ref enum-entries/Factory.kt:3:12-3:19 class "Factory" -> enum-entries/Use.kt:5:22-5:29 order=1 prov={"backend":"native","confidence":"high","resolution":"exact"}
+ref enum-entries/Factory.kt:3:12-3:19 class "Factory" -> enum-entries/Use.kt:5:60-5:67 order=2 prov={"backend":"native","confidence":"high","resolution":"exact"}
+ref enum-entries/Factory.kt:3:12-3:19 class "Factory" -> enum-entries/Use.kt:8:23-8:30 order=3 prov={"backend":"native","confidence":"high","resolution":"exact"}
+ref enum-entries/Factory.kt:3:12-3:19 class "Factory" -> enum-entries/Use.kt:8:61-8:68 order=4 prov={"backend":"native","confidence":"high","resolution":"exact"}
+ref enum-entries/Factory.kt:4:3-4:8 variable "Plain" -> enum-entries/Factory.kt:4:3-4:8 order=0
+ref enum-entries/Factory.kt:5:3-5:9 variable "Bodied" -> enum-entries/Factory.kt:5:3-5:9 order=0
+ref enum-entries/Factory.kt:6:18-6:22 function "make" -> enum-entries/Factory.kt:6:18-6:22 order=0
+ref enum-entries/Factory.kt:9:12-9:16 function "make" -> enum-entries/Factory.kt:9:12-9:16 order=0
+ref enum-entries/Use.kt:11:13-11:20 variable "factory" -> enum-entries/Use.kt:11:13-11:20 order=0
+ref enum-entries/Use.kt:11:13-11:20 variable "factory" -> enum-entries/Use.kt:11:49-11:56 order=1
+ref enum-entries/Use.kt:11:7-11:12 function "other" -> enum-entries/Use.kt:11:7-11:12 order=0
+ref enum-entries/Use.kt:3:7-3:10 class "Use" -> enum-entries/Use.kt:3:7-3:10 order=0
+ref enum-entries/Use.kt:5:13-5:20 variable "factory" -> enum-entries/Use.kt:5:13-5:20 order=0
+ref enum-entries/Use.kt:5:13-5:20 variable "factory" -> enum-entries/Use.kt:5:49-5:56 order=1
+ref enum-entries/Use.kt:5:7-5:12 function "plain" -> enum-entries/Use.kt:5:7-5:12 order=0
+ref enum-entries/Use.kt:8:14-8:21 variable "factory" -> enum-entries/Use.kt:8:14-8:21 order=0
+ref enum-entries/Use.kt:8:14-8:21 variable "factory" -> enum-entries/Use.kt:8:50-8:57 order=1
+ref enum-entries/Use.kt:8:7-8:13 function "bodied" -> enum-entries/Use.kt:8:7-8:13 order=0
 ref imported-extension/app/Main.kt:10:15-10:16 variable "x" -> imported-extension/app/Main.kt:10:15-10:16 order=0
 ref imported-extension/app/Main.kt:10:15-10:16 variable "x" -> imported-extension/app/Main.kt:10:27-10:28 order=1
 ref imported-extension/app/Main.kt:10:5-10:14 function "inherited" -> imported-extension/app/Main.kt:10:5-10:14 order=0
@@ -1832,6 +1887,18 @@ refs data-class-copy-named-arg-rename/Main.kt:2:5-2:8 function "use" -> ok data-
 refs data-class-copy-named-arg-rename/Main.kt:2:9-2:10 variable "l" -> ok data-class-copy-named-arg-rename/Main.kt:2:9-2:10 variable "l" coverage=complete scope=indexed_candidates reasons=[] affected=[] count=3 prov={"backend":"native","confidence":"high","resolution":"exact"}
 refs data-class-copy-named-arg-rename/Main.kt:3:7-3:8 variable "b" -> ok data-class-copy-named-arg-rename/Main.kt:3:7-3:8 variable "b" coverage=complete scope=indexed_candidates reasons=[] affected=[] count=2 prov={"backend":"native","confidence":"high","resolution":"exact"}
 refs data-class-copy-named-arg-rename/Main.kt:4:7-4:8 variable "c" -> ok data-class-copy-named-arg-rename/Main.kt:4:7-4:8 variable "c" coverage=complete scope=indexed_candidates reasons=[] affected=[] count=2 prov={"backend":"native","confidence":"high","resolution":"exact"}
+refs enum-entries/Factory.kt:3:12-3:19 class "Factory" -> ok enum-entries/Factory.kt:3:12-3:19 class "Factory" coverage=complete scope=indexed_candidates reasons=[] affected=[] count=7 prov={"backend":"native","confidence":"high","resolution":"exact"}
+refs enum-entries/Factory.kt:4:3-4:8 variable "Plain" -> ok enum-entries/Factory.kt:4:3-4:8 variable "Plain" coverage=partial scope=indexed_candidates reasons=["unaccounted_occurrence"] affected=[] at=enum-entries/Use.kt:5:68-5:73 count=1 prov={"backend":"native","confidence":"high","resolution":"exact"}
+refs enum-entries/Factory.kt:5:3-5:9 variable "Bodied" -> ok enum-entries/Factory.kt:5:3-5:9 variable "Bodied" coverage=partial scope=indexed_candidates reasons=["unaccounted_occurrence"] affected=[] at=enum-entries/Use.kt:8:69-8:75 count=1 prov={"backend":"native","confidence":"high","resolution":"exact"}
+refs enum-entries/Factory.kt:6:18-6:22 function "make" -> ok enum-entries/Factory.kt:6:18-6:22 function "make" coverage=complete scope=indexed_candidates reasons=[] affected=[] count=1 prov={"backend":"native","confidence":"high","resolution":"exact"}
+refs enum-entries/Factory.kt:9:12-9:16 function "make" -> ok enum-entries/Factory.kt:9:12-9:16 function "make" coverage=complete scope=indexed_candidates reasons=[] affected=[] count=1 prov={"backend":"native","confidence":"high","resolution":"exact"}
+refs enum-entries/Use.kt:11:13-11:20 variable "factory" -> ok enum-entries/Use.kt:11:13-11:20 variable "factory" coverage=complete scope=indexed_candidates reasons=[] affected=[] count=2 prov={"backend":"native","confidence":"high","resolution":"exact"}
+refs enum-entries/Use.kt:11:7-11:12 function "other" -> ok enum-entries/Use.kt:11:7-11:12 function "other" coverage=complete scope=indexed_candidates reasons=[] affected=[] count=1 prov={"backend":"native","confidence":"high","resolution":"exact"}
+refs enum-entries/Use.kt:3:7-3:10 class "Use" -> ok enum-entries/Use.kt:3:7-3:10 class "Use" coverage=complete scope=indexed_candidates reasons=[] affected=[] count=1 prov={"backend":"native","confidence":"high","resolution":"exact"}
+refs enum-entries/Use.kt:5:13-5:20 variable "factory" -> ok enum-entries/Use.kt:5:13-5:20 variable "factory" coverage=complete scope=indexed_candidates reasons=[] affected=[] count=2 prov={"backend":"native","confidence":"high","resolution":"exact"}
+refs enum-entries/Use.kt:5:7-5:12 function "plain" -> ok enum-entries/Use.kt:5:7-5:12 function "plain" coverage=complete scope=indexed_candidates reasons=[] affected=[] count=1 prov={"backend":"native","confidence":"high","resolution":"exact"}
+refs enum-entries/Use.kt:8:14-8:21 variable "factory" -> ok enum-entries/Use.kt:8:14-8:21 variable "factory" coverage=complete scope=indexed_candidates reasons=[] affected=[] count=2 prov={"backend":"native","confidence":"high","resolution":"exact"}
+refs enum-entries/Use.kt:8:7-8:13 function "bodied" -> ok enum-entries/Use.kt:8:7-8:13 function "bodied" coverage=complete scope=indexed_candidates reasons=[] affected=[] count=1 prov={"backend":"native","confidence":"high","resolution":"exact"}
 refs imported-extension/app/Main.kt:10:15-10:16 variable "x" -> ok imported-extension/app/Main.kt:10:15-10:16 variable "x" coverage=complete scope=indexed_candidates reasons=[] affected=[] count=2 prov={"backend":"native","confidence":"high","resolution":"exact"}
 refs imported-extension/app/Main.kt:10:5-10:14 function "inherited" -> ok imported-extension/app/Main.kt:10:5-10:14 function "inherited" coverage=complete scope=indexed_candidates reasons=[] affected=[] count=1 prov={"backend":"native","confidence":"high","resolution":"exact"}
 refs imported-extension/app/Main.kt:12:15-12:21 class "Writer" -> ok imported-extension/app/Main.kt:12:15-12:21 class "Writer" coverage=complete scope=indexed_candidates reasons=[] affected=[] count=1 prov={"backend":"native","confidence":"high","resolution":"exact"}
@@ -1909,7 +1976,7 @@ refs navigation/model/ExtraOverloads.kt:4:14-4:19 variable "value" -> ok navigat
 refs navigation/model/ExtraOverloads.kt:4:5-4:13 function "overload" -> ok navigation/model/ExtraOverloads.kt:4:5-4:13 function "overload" coverage=partial scope=indexed_candidates reasons=["unresolved_import"] affected=["navigation/app/Use.kt","navigation/app/WildcardOverloads.kt"] count=1 prov={"backend":"native","confidence":"high","resolution":"exact"}
 refs navigation/model/Records.kt:12:12-12:18 variable "record" -> ok navigation/model/Records.kt:12:12-12:18 variable "record" coverage=complete scope=indexed_candidates reasons=[] affected=[] count=2 prov={"backend":"native","confidence":"high","resolution":"exact"}
 refs navigation/model/Records.kt:12:5-12:11 function "render" -> ok navigation/model/Records.kt:12:5-12:11 function "render" coverage=complete scope=indexed_candidates reasons=[] affected=[] count=5 prov={"backend":"native","confidence":"high","resolution":"exact"}
-refs navigation/model/Records.kt:15:12-15:19 variable "summary" -> ok navigation/model/Records.kt:15:12-15:19 variable "summary" coverage=complete scope=indexed_candidates reasons=[] affected=[] count=2 prov={"backend":"native","confidence":"high","resolution":"exact"}
+refs navigation/model/Records.kt:15:12-15:19 variable "summary" -> ok navigation/model/Records.kt:15:12-15:19 variable "summary" coverage=partial scope=indexed_candidates reasons=["unaccounted_occurrence"] affected=[] at=navigation/app/Use.kt:14:21-14:28 count=2 prov={"backend":"native","confidence":"high","resolution":"exact"}
 refs navigation/model/Records.kt:18:12-18:19 function "compact" -> ok navigation/model/Records.kt:18:12-18:19 function "compact" coverage=complete scope=indexed_candidates reasons=[] affected=[] count=4 prov={"backend":"native","confidence":"high","resolution":"exact"}
 refs navigation/model/Records.kt:18:20-18:26 variable "prefix" -> ok navigation/model/Records.kt:18:20-18:26 variable "prefix" coverage=complete scope=indexed_candidates reasons=[] affected=[] count=2 prov={"backend":"native","confidence":"high","resolution":"exact"}
 refs navigation/model/Records.kt:20:8-20:17 class "Formatter" -> ok navigation/model/Records.kt:20:8-20:17 class "Formatter" coverage=complete scope=indexed_candidates reasons=[] affected=[] count=3 prov={"backend":"native","confidence":"high","resolution":"exact"}
@@ -1936,9 +2003,9 @@ refs navigation/model/Records.kt:60:15-60:20 variable "value" -> ok navigation/m
 refs navigation/model/Records.kt:60:30-60:36 variable "suffix" -> ok navigation/model/Records.kt:60:30-60:36 variable "suffix" coverage=complete scope=indexed_candidates reasons=[] affected=[] count=2 prov={"backend":"native","confidence":"high","resolution":"exact"}
 refs navigation/model/Records.kt:60:5-60:14 function "defaulted" -> ok navigation/model/Records.kt:60:5-60:14 function "defaulted" coverage=complete scope=indexed_candidates reasons=[] affected=[] count=3 prov={"backend":"native","confidence":"high","resolution":"exact"}
 refs navigation/model/Records.kt:63:12-63:19 class "PairBox" -> ok navigation/model/Records.kt:63:12-63:19 class "PairBox" coverage=complete scope=indexed_candidates reasons=[] affected=[] count=4 prov={"backend":"native","confidence":"high","resolution":"exact"}
-refs navigation/model/Records.kt:65:9-65:13 variable "left" -> ok navigation/model/Records.kt:65:9-65:13 variable "left" coverage=complete scope=indexed_candidates reasons=[] affected=[] count=2 prov={"backend":"native","confidence":"high","resolution":"exact"}
-refs navigation/model/Records.kt:67:9-67:14 variable "right" -> ok navigation/model/Records.kt:67:9-67:14 variable "right" coverage=complete scope=indexed_candidates reasons=[] affected=[] count=2 prov={"backend":"native","confidence":"high","resolution":"exact"}
-refs navigation/model/Records.kt:71:12-71:16 variable "twin" -> ok navigation/model/Records.kt:71:12-71:16 variable "twin" coverage=complete scope=indexed_candidates reasons=[] affected=[] count=1 prov={"backend":"native","confidence":"high","resolution":"exact"}
+refs navigation/model/Records.kt:65:9-65:13 variable "left" -> ok navigation/model/Records.kt:65:9-65:13 variable "left" coverage=partial scope=indexed_candidates reasons=["unaccounted_occurrence"] affected=[] at=navigation/app/Use.kt:33:24-33:28 count=2 prov={"backend":"native","confidence":"high","resolution":"exact"}
+refs navigation/model/Records.kt:67:9-67:14 variable "right" -> ok navigation/model/Records.kt:67:9-67:14 variable "right" coverage=partial scope=indexed_candidates reasons=["unaccounted_occurrence"] affected=[] at=navigation/app/Use.kt:33:38-33:43 count=2 prov={"backend":"native","confidence":"high","resolution":"exact"}
+refs navigation/model/Records.kt:71:12-71:16 variable "twin" -> ok navigation/model/Records.kt:71:12-71:16 variable "twin" coverage=partial scope=indexed_candidates reasons=["unaccounted_occurrence"] affected=[] at=navigation/app/Use.kt:15:21-15:25 count=1 prov={"backend":"native","confidence":"high","resolution":"exact"}
 refs navigation/model/Records.kt:74:5-74:16 variable "objectValue" -> ok navigation/model/Records.kt:74:5-74:16 variable "objectValue" coverage=complete scope=indexed_candidates reasons=[] affected=[] count=2 prov={"backend":"native","confidence":"high","resolution":"exact"}
 refs navigation/model/Records.kt:76:5-76:15 function "objectRead" -> ok navigation/model/Records.kt:76:5-76:15 function "objectRead" coverage=complete scope=indexed_candidates reasons=[] affected=[] count=3 prov={"backend":"native","confidence":"high","resolution":"exact"}
 refs navigation/model/Records.kt:78:5-78:14 function "shadowHit" -> ok navigation/model/Records.kt:78:5-78:14 function "shadowHit" coverage=complete scope=indexed_candidates reasons=[] affected=[] count=2 prov={"backend":"native","confidence":"high","resolution":"exact"}
@@ -1947,7 +2014,7 @@ refs navigation/model/Records.kt:80:12-80:22 class "ShadowBase" -> ok navigation
 refs navigation/model/Records.kt:81:9-81:18 function "shadowHit" -> ok navigation/model/Records.kt:81:9-81:18 function "shadowHit" coverage=partial scope=indexed_candidates reasons=["unresolved_import"] affected=["navigation/app/WildcardOverloads.kt"] count=2 prov={"backend":"native","confidence":"high","resolution":"exact"}
 refs navigation/model/Records.kt:84:7-84:18 class "ShadowChild" -> ok navigation/model/Records.kt:84:7-84:18 class "ShadowChild" coverage=complete scope=indexed_candidates reasons=[] affected=[] count=1 prov={"backend":"native","confidence":"high","resolution":"exact"}
 refs navigation/model/Records.kt:85:9-85:12 function "use" -> ok navigation/model/Records.kt:85:9-85:12 function "use" coverage=complete scope=indexed_candidates reasons=[] affected=[] count=1 prov={"backend":"native","confidence":"high","resolution":"exact"}
-refs navigation/model/Records.kt:8:9-8:13 variable "rank" -> ok navigation/model/Records.kt:8:9-8:13 variable "rank" coverage=complete scope=indexed_candidates reasons=[] affected=[] count=1 prov={"backend":"native","confidence":"high","resolution":"exact"}
+refs navigation/model/Records.kt:8:9-8:13 variable "rank" -> ok navigation/model/Records.kt:8:9-8:13 variable "rank" coverage=partial scope=indexed_candidates reasons=["unaccounted_occurrence"] affected=[] at=navigation/app/Use.kt:19:43-19:47 count=1 prov={"backend":"native","confidence":"high","resolution":"exact"}
 refs navigation/model/SpreadOverloads.kt:10:13-10:19 variable "values" -> ok navigation/model/SpreadOverloads.kt:10:13-10:19 variable "values" coverage=complete scope=indexed_candidates reasons=[] affected=[] count=2 prov={"backend":"native","confidence":"high","resolution":"exact"}
 refs navigation/model/SpreadOverloads.kt:10:9-10:12 function "use" -> ok navigation/model/SpreadOverloads.kt:10:9-10:12 function "use" coverage=complete scope=indexed_candidates reasons=[] affected=[] count=1 prov={"backend":"native","confidence":"high","resolution":"exact"}
 refs navigation/model/SpreadOverloads.kt:3:12-3:22 class "SpreadBase" -> ok navigation/model/SpreadOverloads.kt:3:12-3:22 class "SpreadBase" coverage=complete scope=indexed_candidates reasons=[] affected=[] count=2 prov={"backend":"native","confidence":"high","resolution":"exact"}
@@ -2024,7 +2091,7 @@ refs receiver-guards/param-shadows-ctor-prop/Repo.kt:5:7-5:8 class "B" -> ok rec
 refs receiver-guards/param-shadows-ctor-prop/Repo.kt:6:7-6:11 function "save" -> ok receiver-guards/param-shadows-ctor-prop/Repo.kt:6:7-6:11 function "save" coverage=partial scope=indexed_candidates reasons=["strategy_unavailable"] affected=["receiver-guards/nullable-extension-vs-member/Main.kt","receiver-guards/object-expression-override/Main.kt"] count=2 prov={"backend":"native","confidence":"high","resolution":"exact"}
 refs receiver-scope/a/Repo.kt:2:18-2:22 function "save" -> ok receiver-scope/a/Repo.kt:2:18-2:22 function "save" coverage=partial scope=indexed_candidates reasons=["strategy_unavailable"] affected=["receiver-scope/app/Main.kt"] count=3 prov={"backend":"native","confidence":"high","resolution":"exact"}
 refs receiver-scope/a/Repo.kt:2:34-2:35 variable "n" -> ok receiver-scope/a/Repo.kt:2:34-2:35 variable "n" coverage=complete scope=indexed_candidates reasons=[] affected=[] count=1 prov={"backend":"native","confidence":"high","resolution":"exact"}
-refs receiver-scope/a/Repo.kt:2:7-2:11 class "Repo" -> ok receiver-scope/a/Repo.kt:2:7-2:11 class "Repo" coverage=complete scope=indexed_candidates reasons=[] affected=[] count=8 prov={"backend":"native","confidence":"high","resolution":"exact"}
+refs receiver-scope/a/Repo.kt:2:7-2:11 class "Repo" -> ok receiver-scope/a/Repo.kt:2:7-2:11 class "Repo" coverage=partial scope=indexed_candidates reasons=["unaccounted_occurrence"] affected=[] at=receiver-scope/app/Main.kt:3:10-3:14 count=8 prov={"backend":"native","confidence":"high","resolution":"exact"}
 refs receiver-scope/app/Main.kt:10:9-10:11 function "al" -> ok receiver-scope/app/Main.kt:10:9-10:11 function "al" coverage=complete scope=indexed_candidates reasons=[] affected=[] count=1 prov={"backend":"native","confidence":"high","resolution":"exact"}
 refs receiver-scope/app/Main.kt:11:9-11:10 function "d" -> ok receiver-scope/app/Main.kt:11:9-11:10 function "d" coverage=complete scope=indexed_candidates reasons=[] affected=[] count=1 prov={"backend":"native","confidence":"high","resolution":"exact"}
 refs receiver-scope/app/Main.kt:12:9-12:11 function "ms" -> ok receiver-scope/app/Main.kt:12:9-12:11 function "ms" coverage=complete scope=indexed_candidates reasons=[] affected=[] count=1 prov={"backend":"native","confidence":"high","resolution":"exact"}

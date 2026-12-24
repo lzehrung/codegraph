@@ -21,6 +21,7 @@ import { workspaceSymbolsInSnapshot, workspaceSymbolsWithSession } from "../src/
 import * as navigationModule from "../src/indexer/navigation.js";
 import { buildProjectIndexFromFiles } from "../src/indexer/build-index.js";
 import { clearMemoryCache } from "../src/indexer/build-cache.js";
+import { expectReferenceDoubt, expectRenameDoubt } from "./helpers/coverage-witness.js";
 import { isSymlinkUnavailable, mkTmpDir } from "./helpers/filesystem.js";
 import { fileIdentityKey } from "../src/util/paths.js";
 import { setAfterConfinedPathVerifiedForTests } from "../src/util/confined-file.js";
@@ -540,13 +541,16 @@ class Rows implements Countable { public function count(): int { return 0; } }
 describe("rename preview", () => {
   it.each(BATCH6_RENAME_ROWS)(
     "renames batch six $declaration.file:$declaration.line:$declaration.token",
-    async ({ sources, declaration, references, renameReferences, coverage, unsafe }) => {
+    async ({ sources, declaration, references, renameReferences, coverage, unsafe, doubt }) => {
       const result = await renameInFixture(
         sources,
         { file: declaration.file, ...placeOf(sources, declaration), name: declaration.token },
         "renamed",
       );
-      expect(result.safe).toBe(!coverage && !unsafe);
+      if (doubt) {
+        const { line, column } = placeOf(sources, doubt);
+        expectRenameDoubt(result, `${doubt.file}:${line}:${column}`);
+      } else expect(result.safe).toBe(!coverage && !unsafe);
       expect(editSites(result).sort()).toEqual(
         (renameReferences ?? references)
           .map((use) => {
@@ -815,7 +819,7 @@ describe("rename preview", () => {
     describe.each([
       { form: "ordinary field", declaration: "  readonly repo = 1;" },
       { form: "parameter property", declaration: "  constructor(readonly repo = 1) {}" },
-    ])("$form", ({ declaration }) => {
+    ])("$form", ({ form: declarationForm, declaration }) => {
       it.each([
         ["shorthand", "  readKey() { const { repo } = this; return repo; }", ""],
         ["renamed binding", "", "export function key(host: Host) { const { repo: r } = host; return r; }"],
@@ -867,6 +871,7 @@ describe("rename preview", () => {
           [`keys.${extension}`]: ['import { Host } from "./host";', crossFileKey].join("\n"),
         };
         const complete = form === "only decoys";
+        const doubt = complete && declarationForm === "ordinary field" ? `decoy.${extension}:3:43` : undefined;
         await withBatch3Fixture("cg-ts-field-key-rename-", sources, async ({ files, root }) => {
           const snapshot = await coldSnapshot(root);
           const site = { file: host, line: 2, token: "repo" };
@@ -874,7 +879,8 @@ describe("rename preview", () => {
           const refs = await navigationModule.findReferences(snapshot.index, { file: files[host]!, ...at });
           expect(refs.status).toBe("ok");
           if (refs.status !== "ok") return;
-          expect(refs.referenceCoverage.state).toBe(complete ? "complete" : "partial");
+          if (doubt) expectReferenceDoubt(refs.referenceCoverage, root, doubt);
+          else expect(refs.referenceCoverage.state).toBe(complete ? "complete" : "partial");
           if (!complete) {
             expect(refs.referenceCoverage.affectedFiles?.map((file) => path.basename(file))).toEqual([
               ownKey ? host : `keys.${extension}`,
@@ -897,7 +903,8 @@ describe("rename preview", () => {
           );
           if (!field) throw new Error("Missing field rename target");
           const result = await previewRenameInSnapshot(snapshot, { root, handle: field.handle, newName: "storage" });
-          expect(result.safe, JSON.stringify(result.unsafeSites)).toBe(complete);
+          if (doubt) expectRenameDoubt(result, doubt);
+          else expect(result.safe, JSON.stringify(result.unsafeSites)).toBe(complete);
           expect(
             editSites(result)
               .map((site) => site.join(":"))
@@ -1169,8 +1176,7 @@ describe("rename preview", () => {
       const target = symbols.symbols.find((symbol) => symbol.location.file === "x.ts");
       if (!target) throw new Error("Missing shorthand rename target");
       const result = await previewRenameInSnapshot(snapshot, { root, handle: target.handle, newName: "Renamed" });
-      expect(result.safe).toBe(true);
-      expect(result.unsafeSites).toEqual([]);
+      expectRenameDoubt(result, "use.ts:3:30");
       expect(
         result.edits
           .map((edit) => [edit.file, edit.range.start.line, edit.oldText, edit.newText] as const)
@@ -1964,7 +1970,7 @@ describe("rename preview", () => {
       newName: "renamedValue",
     });
 
-    expect(result.safe).toBe(true);
+    expectRenameDoubt(result, "consumer.ts:3:19");
     expect(
       result.edits
         .filter((edit) => edit.file === "consumer.ts" && edit.kind === "reference")
@@ -2153,7 +2159,7 @@ describe("rename preview", () => {
     expect(target).toBeDefined();
     const result = await previewRenameWithSession(session, { root, handle: target!.handle, newName: "renamedValue" });
 
-    expect(result.safe).toBe(true);
+    expectRenameDoubt(result, "barrel.ts:1:13");
     expect(
       result.edits
         .filter((edit) => edit.file === "consumer.ts" && edit.kind === "reference")
@@ -2180,7 +2186,7 @@ describe("rename preview", () => {
     expect(target).toBeDefined();
     const result = await previewRenameWithSession(session, { root, handle: target!.handle, newName: "renamedValue" });
 
-    expect(result.safe).toBe(true);
+    expectRenameDoubt(result, "consumer.ts:1:19");
     expect(result.conflicts).toEqual([]);
     expect(
       result.edits

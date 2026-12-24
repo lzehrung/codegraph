@@ -545,6 +545,7 @@ class Other {
         uses: [site(8, "pending", 2), site(10, "limit"), site(10, "queue")],
         declarations: [site(6, "pending"), site(12, "limit"), site(13, "queue"), site(18, "limit"), site(19, "queue")],
         rename: true,
+        detail: true,
       });
       expect(result.gotos).toEqual(["not_found", "Main.kt:12:27", "Main.kt:13:13"]);
       expect(result.references.map((ref) => (typeof ref === "string" ? ref : ref.coverage))).toEqual([
@@ -552,17 +553,28 @@ class Other {
         "complete",
         "partial",
         "complete",
-        "complete",
+        "partial",
       ]);
       expect(result.renames.map((rename) => (typeof rename === "string" ? rename : rename.safe))).toEqual([
         false,
         true,
         false,
         true,
-        true,
+        false,
       ]);
       expect(result.references[1]).toMatchObject({ sites: ["Main.kt:10:25", "Main.kt:12:27"] });
       expect(result.renames[1]).toMatchObject({ sites: ["Main.kt:10:25", "Main.kt:12:27"] });
+      // The explicit import is for Main's companion, but it does not resolve at the import token.
+      expect(result.references[4]).toEqual({
+        coverage: "partial",
+        sites: ["Main.kt:19:13"],
+        unaccountedOccurrence: "Main.kt:2:27",
+      });
+      expect(result.renames[4]).toEqual({
+        safe: false,
+        sites: ["Main.kt:19:13"],
+        warnings: ["unaccounted_occurrence:Main.kt:2:27"],
+      });
     },
   );
 });
@@ -580,11 +592,20 @@ it("does not claim a complete Kotlin property rename through an unbound companio
         uses: [],
         declarations: ["One.kt", "Two.kt"].map((file) => ({ file, line: 2, token: "value" })),
         rename: true,
+        detail: true,
       });
       expect(result.references[0]).toMatchObject({ coverage: "partial" });
       expect(result.renames[0]).toMatchObject({ safe: false });
-      expect(result.references[1]).toMatchObject({ coverage: "complete" });
-      expect(result.renames[1]).toMatchObject({ safe: true });
+      expect(result.references[1]).toEqual({
+        coverage: "partial",
+        sites: ["Two.kt:2:36"],
+        unaccountedOccurrence: "app/Main.kt:2:26",
+      });
+      expect(result.renames[1]).toEqual({
+        safe: false,
+        sites: ["Two.kt:2:36"],
+        warnings: ["unaccounted_occurrence:app/Main.kt:2:26"],
+      });
     },
   );
 });

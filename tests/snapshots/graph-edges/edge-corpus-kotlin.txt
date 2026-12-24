@@ -96,6 +96,11 @@ symbol cross-file-receivers/buffers/User.kt::use@9:7 -[member_of]-> cross-file-r
 symbol cross-file-receivers/buffers/User.kt::use@9:7 -[uses]-> cross-file-receivers/buffers/Buffer.kt::Buffer@3:7
 symbol cross-file-receivers/buffers/User.kt::use@9:7 -[uses]-> cross-file-receivers/buffers/Buffer.kt::Handle@10:16
 symbol data-class-copy-named-arg-rename/Main.kt::use@2:5 -[calls]-> data-class-copy-named-arg-rename/Line.kt::Line@2:12 site=4:11
+symbol enum-entries/Factory.kt::make@6:18 -[member_of]-> enum-entries/Factory.kt::Factory@3:12
+symbol enum-entries/Factory.kt::make@9:12 -[member_of]-> enum-entries/Factory.kt::Factory@3:12
+symbol enum-entries/Use.kt::bodied@8:7 -[member_of]-> enum-entries/Use.kt::Use@3:7
+symbol enum-entries/Use.kt::other@11:7 -[member_of]-> enum-entries/Use.kt::Use@3:7
+symbol enum-entries/Use.kt::plain@5:7 -[member_of]-> enum-entries/Use.kt::Use@3:7
 symbol imported-extension/app/Main.kt::Child@import -[Child]-> imported-extension/lib/Repo.kt::Child@4:7
 symbol imported-extension/app/Main.kt::Item@import -[Item]-> imported-extension/lib/Repo.kt::Item@6:7
 symbol imported-extension/app/Main.kt::Repo@import -[Repo]-> imported-extension/lib/Repo.kt::Repo@3:12

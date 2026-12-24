@@ -75,7 +75,7 @@ import {
 } from "../helpers/duplicate-declaration-import-fixture.js";
 import { createAgentSession } from "../../src/agent/session.js";
 import { previewRenameInSnapshot } from "../../src/agent/rename-preview.js";
-import { answersAt, doubtedBy } from "../helpers/jvm-ambiguous-package.js";
+import { answersAt, doubtedBy, unaccountedAt } from "../helpers/jvm-ambiguous-package.js";
 
 type TokenRange = {
   start: { line: number; column: number; index: number };
@@ -2483,7 +2483,7 @@ describe("Kotlin removed duplicate declarations", () => {
 describe("Kotlin names that two files of a package declare", () => {
   // `Widget` is a class in one file and a factory function in another, as `SerialDescriptor` is in kotlinx.serialization.
   // An import names both, so it binds neither.
-  it("reports a class beside its same-named factory function as partial and unsafe to rename, and a decoy as complete", async () => {
+  it("distinguishes the class and its same-named factory from a decoy without claiming complete coverage", async () => {
     const root = await fsp.mkdtemp(path.join(os.tmpdir(), "cg-kotlin-class-factory-"));
     try {
       await writeFixtureFiles(root, {
@@ -2510,7 +2510,7 @@ describe("Kotlin names that two files of a package declare", () => {
       expect(answers.gotos).toEqual({ call: "not_found", type: "not_found", controlCall: "other/Widget.kt:2:7" });
       expect(answers.declarations.widgetClass).toMatchObject({ coverage: doubtedBy("app/Use.kt"), safe: false });
       expect(answers.declarations.factory).toMatchObject({ coverage: doubtedBy("app/Use.kt"), safe: false });
-      expect(answers.declarations.decoy).toMatchObject({ coverage: "complete", safe: true });
+      expect(answers.declarations.decoy).toMatchObject(unaccountedAt("app/Use.kt:2:12"));
       // The unresolved call draws no edge to either declaration; the factory's own body and the decoy's call keep theirs.
       expect(answers.edges).toEqual([
         "calls app/Control.kt:control -> other/Widget.kt:Widget @app/Control.kt:3:34",
@@ -3186,8 +3186,7 @@ describe("Kotlin base classes named without a constructor call", () => {
       const invoked = await superCall(33);
       expect(invoked.status).toBe("ok");
       if (invoked.status === "ok") expect(invoked.definition.range.start.line).toBe(3);
-      // A qualified type inside constructor value arguments or a lambda argument does not make a plain base unproven:
-      // `ArgumentCast` still proves `Base` omits `toString`, so `Other.toString` stays complete.
+      // The open super call in `ArgumentCast` stays out of the unrelated member's sites, but still leaves a doubt.
       const otherRefs = await findReferences(index, {
         file,
         line: 23,
@@ -3196,7 +3195,11 @@ describe("Kotlin base classes named without a constructor call", () => {
       expect(otherRefs.status).toBe("ok");
       if (otherRefs.status !== "ok") return;
       expect(otherRefs.references.map((reference) => reference.range.start.line)).toEqual([23]);
-      expect(otherRefs.referenceCoverage?.state).toBe("complete");
+      expect(otherRefs.referenceCoverage).toMatchObject({
+        state: "partial",
+        reasons: ["unaccounted_occurrence"],
+        unaccountedOccurrence: { file, range: { start: { line: 19, column: columnInLines(lines, 19, "toString") } } },
+      });
       // The open call in `Qualified` may still reach `ping`, so the omission proof must not rule it out and coverage
       // must not claim to be complete.
       const baseRefs = await findReferences(index, { file, line: 14, column: columnInLines(lines, 14, "ping") });
@@ -3249,11 +3252,14 @@ describe("Kotlin base classes named without a constructor call", () => {
         if (refs.status !== "ok") throw new Error(`Expected references at line ${line}`);
         return refs;
       };
-      // `Declared.Inner` resolves through its qualifier and declares no `alpha`, so the open `super.alpha()` in
-      // `FromDeclared` is ruled out: the references to `Resolvable.alpha` are complete.
+      // The qualified base declares no `alpha`, but the open super call still leaves a same-name doubt.
       const alpha = await referencesOf(6, "alpha");
       expect(alpha.references.map((reference) => reference.range.start.line)).toEqual([6]);
-      expect(alpha.referenceCoverage?.state).toBe("complete");
+      expect(alpha.referenceCoverage).toMatchObject({
+        state: "partial",
+        reasons: ["unaccounted_occurrence"],
+        unaccountedOccurrence: { file, range: { start: { line: 14, column: columnInLines(lines, 14, "alpha") } } },
+      });
       // `Missing.Base` names no declaration, so `FromMissing` may inherit a `beta` that the project declares: the open
       // `super.beta()` stays a candidate and the references to `Unresolvable.beta` are partial.
       const beta = await referencesOf(10, "beta");

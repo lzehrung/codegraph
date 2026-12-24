@@ -132,9 +132,9 @@ export async function expectPythonSignatureGoto(fixture: Batch3Fixture, index: P
 }
 
 export async function expectPythonSignatureReferences(fixture: Batch3Fixture, index: ProjectIndex): Promise<void> {
-  await expectReferences(fixture, index, repoDecl, repoReferences, "complete");
+  await expectReferences(fixture, index, repoDecl, repoReferences, SIGNATURES.at("Repo", "# qualified"));
   await expectReferences(fixture, index, dateDecl, dateReferences, "complete");
-  await expectReferences(fixture, index, typeDecoy, [typeDecoy], "complete");
+  await expectReferences(fixture, index, typeDecoy, [typeDecoy], SIGNATURES.at("T", "class Box[T]"));
   for (const { declaration, body } of shadowed) {
     await expectReferences(fixture, index, declaration, [declaration, body], "complete");
   }
@@ -165,9 +165,9 @@ export async function pythonSignatureAnswers(
 export async function expectPythonSignatureRenameAndCalls(fixture: Batch3Fixture, index: ProjectIndex): Promise<void> {
   const answers = await pythonSignatureAnswers(fixture.root, index);
   expect(answers.renames).toEqual([
-    { safe: true, sites: placeKeys(fixture.sources, repoReferences) },
+    { safe: false, sites: placeKeys(fixture.sources, repoReferences) },
     { safe: true, sites: placeKeys(fixture.sources, dateReferences) },
-    { safe: true, sites: placeKeys(fixture.sources, [typeDecoy]) },
+    { safe: false, sites: placeKeys(fixture.sources, [typeDecoy]) },
   ]);
   expect(answers.calls.filter((edge) => edge.startsWith("signatures.py:a ->"))).toEqual([
     `signatures.py:a -> repo.py:save @${placeKeys(fixture.sources, [SIGNATURES.at("save", "# static")])[0]}`,

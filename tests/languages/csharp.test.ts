@@ -1,5 +1,6 @@
 import { BATCH3_CASES } from "../helpers/header-parameter-fixture.js";
 import { withBatch3Fixture } from "../helpers/csharp-java-batch3-fixture.js";
+import { expectReferenceDoubt } from "../helpers/coverage-witness.js";
 import { expectWrittenCalls } from "../helpers/written-receiver.js";
 import { DESIGNATOR_USES_FIXTURES, expectDesignatorUses } from "../helpers/designator-uses-fixture.js";
 import { csharpImportsForName, withCsharpGlobalUsings } from "../../src/indexer/csharp-global-usings.js";
@@ -2189,7 +2190,8 @@ describe("C# partial class members across files", () => {
       expect(sites).not.toContain("Box.B.cs:4");
       expect(sites).not.toContain("Box.B.cs:5");
       expect(sites).not.toContain("Other.cs:3");
-      expect(references.referenceCoverage?.state).toBe("complete");
+      const staticUse = at("Box.B.cs", callerLines, 4, "Helper");
+      expectReferenceDoubt(references.referenceCoverage, root, `Box.B.cs:4:${staticUse.column}`);
     } finally {
       await rm(root, { recursive: true, force: true });
     }
@@ -4381,7 +4383,7 @@ describe("C# partial class members across files", () => {
       if (references.status !== "ok") throw new Error("Expected file partial member references");
       const files = new Set(references.references.map((ref) => normalizePath(ref.file)));
       expect(files.has(paths["B.cs"]!)).toBe(false);
-      expect(references.referenceCoverage?.state).toBe("complete");
+      expectReferenceDoubt(references.referenceCoverage, root, `B.cs:2:${second[1]!.indexOf("Helper") + 1}`);
 
       const graph = await buildSymbolGraphDetailed(index);
       const crossFile = graph.edges.filter(

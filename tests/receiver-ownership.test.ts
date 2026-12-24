@@ -7,6 +7,7 @@ import { defNodeId } from "../src/graphs/symbol-graph.js";
 import { buildProjectIndex, buildProjectIndexIncremental, findReferences, goToDefinition } from "../src/index.js";
 import { clearMemoryCache, closeDiskCacheDatabase } from "../src/indexer/build-cache.js";
 import { fileIdentityKey, normalizePath } from "../src/util/paths.js";
+import { referenceDoubtSite } from "./helpers/coverage-witness.js";
 import { mkTmpDir } from "./helpers/filesystem.js";
 import { coldSnapshot, snapshotOf, writeFiles } from "./helpers/warm-builds.js";
 
@@ -45,8 +46,17 @@ async function receiverAnswers(snapshot: AgentProjectSnapshot, { marks }: Fixtur
   const edges = snapshot.symbolGraph.edges
     .filter((edge) => edge.label === "calls" && edge.site && atUse(edge.site.file, edge.site.range.start))
     .map((edge) => ({ caller: snapshot.symbolGraph.nodes.get(edge.from)?.name, target: edge.to }));
-  const references: Record<string, { id: string; coverage: string; includes: boolean; safe: boolean; edits: boolean }> =
-    {};
+  const references: Record<
+    string,
+    {
+      id: string;
+      coverage: string;
+      includes: boolean;
+      safe: boolean;
+      edits: boolean;
+      doubt?: string;
+    }
+  > = {};
   for (const key of ["member", "decoy"]) {
     const declaration = marks[key];
     if (!declaration) continue;
@@ -64,12 +74,14 @@ async function receiverAnswers(snapshot: AgentProjectSnapshot, { marks }: Fixtur
       handle: formatAgentSymbolHandle(declaration),
       newName: `renamed_${declaration.name}`,
     });
+    const doubt = referenceDoubtSite(refs.referenceCoverage, snapshot.root);
     references[key] = {
       id: defNodeId(def),
       coverage: refs.referenceCoverage.state,
       includes: refs.references.some((ref) => atUse(ref.file, ref.range.start)),
       safe: rename.safe,
       edits: rename.edits.some((edit) => atUse(edit.file, edit.range.start)),
+      ...(doubt && { doubt }),
     };
   }
   return { result, edges, references };
@@ -82,6 +94,7 @@ type ContainerCase = {
   caller?: string;
   memberPartial?: true;
   decoyPartial?: true;
+  decoyDoubt?: string;
   memberRenameUnsafe?: true;
 };
 
@@ -344,6 +357,7 @@ Kls.@use@make
 `,
     },
     memberPartial: true,
+    decoyDoubt: "main.rb:5:5",
   },
   {
     name: "Swift same-spelled local",
@@ -384,9 +398,10 @@ it.each(CONTAINERS)("resolves members only through a proven container: $name", a
     expect(decoy).toMatchObject({
       includes: false,
       edits: false,
-      coverage: row.decoyPartial ? "partial" : "complete",
-      safe: !row.decoyPartial,
+      coverage: row.decoyPartial || row.decoyDoubt ? "partial" : "complete",
+      safe: !row.decoyPartial && !row.decoyDoubt,
     });
+    expect(decoy?.doubt).toBe(row.decoyDoubt);
     for (const options of [memory, disk]) {
       await buildProjectIndex(root, options);
       const warm = await buildProjectIndexIncremental(root, options);

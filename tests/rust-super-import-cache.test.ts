@@ -490,6 +490,7 @@ it.each(modes)("keeps renames unsafe through an inline public forward in %s", as
         uses: [{ file: consumer, line: 1, token: "ping" }],
         declarations: [{ file: model, line: 1, token: "ping" }],
         rename: true,
+        detail: true,
       };
       const read = async (index: ProjectIndex) => probeAnswers(root, await snapshotOf(root, index), probe);
       const expected = await read(cold);
@@ -497,8 +498,19 @@ it.each(modes)("keeps renames unsafe through an inline public forward in %s", as
       expect(expected.gotos, label).toEqual([`${model}:1:8`]);
       const importColumn = publicForward ? 33 : 29;
       const sites = [`${model}:1:8`, `${model}:2:${importColumn}`];
-      expect(expected.references, label).toEqual([{ coverage: publicForward ? "partial" : "complete", sites }]);
-      expect(expected.renames[0], label).toMatchObject({ safe: !publicForward, sites });
+      if (publicForward) {
+        expect(expected.references, label).toEqual([{ coverage: "partial", sites }]);
+        expect(expected.renames[0], label).toMatchObject({ safe: false, sites });
+      } else {
+        // The qualified call cannot reach the private import, but its unresolved occurrence blocks safety.
+        const doubt = `${consumer}:1:38`;
+        expect(expected.references, label).toEqual([{ coverage: "partial", sites, unaccountedOccurrence: doubt }]);
+        expect(expected.renames[0], label).toEqual({
+          safe: false,
+          sites,
+          warnings: [`unaccounted_occurrence:${doubt}`],
+        });
+      }
     };
     await check("public inline forward", true);
     await writeFile(path.join(root, model), sources[model].replace("pub use", "use"));

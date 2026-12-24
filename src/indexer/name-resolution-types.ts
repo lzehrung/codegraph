@@ -239,8 +239,23 @@ export type ReferenceHooks = Readonly<{
   partialOnUnprovenBinding?: true;
   /** Verify the site with positioned lookup; "required" reports partial coverage if it cannot be placed. */
   verifyLexicalOccurrence?: (node: SyntaxNodeLike) => boolean | "required";
-  /** Before declaring coverage complete, prove a same-name occurrence was included or names another declaration. */
-  verifyMissingOccurrences?: (declaration: SyntaxNodeLike) => "all" | "rename" | undefined;
+  /** Require positioned proof for same-name receiver sites before renaming this declaration. */
+  requiresRenameReceiverOccurrenceProof?: (declaration: SyntaxNodeLike) => boolean;
+  /** Whether syntax rules the target out, or a positioned lookup can only answer one of its roles. */
+  occurrenceRole?: (
+    node: SyntaxNodeLike,
+    target: SymbolDef,
+    declaration: SyntaxNodeLike,
+    inTargetFile: boolean,
+  ) => "other" | "multiple" | undefined;
+  /** Choose the identifier token from a normalized reference spelling bucket. */
+  occurrenceNameNode?: (node: SyntaxNodeLike) => SyntaxNodeLike | undefined;
+  /** Extra identifier tokens distinct from the spellings used by reference collection. */
+  occurrenceTokenTypes?: readonly string[];
+  /** A declaration no other file can name, even if the language allows a same-spelled use there. */
+  occurrenceFileLocal?: (node: SyntaxNodeLike, parsed: ParsedFileContext, module: ModuleIndex) => boolean;
+  /** A local or parameter receiver is not a module, and selector syntax cannot invoke a free function. */
+  occurrenceLocalSelector?: true;
   /** Whether the declaration also names a file, which a rename would have to move. */
   namesFile?: (declaration: SyntaxNodeLike) => boolean;
   /** A proven named import may bind a use whose lexical ownership is unproven. */

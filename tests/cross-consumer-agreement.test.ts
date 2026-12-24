@@ -59,6 +59,7 @@ type AgreementRow = {
    * `complete`. The string is the reason.
    */
   provenNonReference?: string;
+  unaccountedOccurrence?: string;
   /** Real cross-consumer disagreement. The row is registered with `it.fails`. */
   fails?: string;
   /**
@@ -105,7 +106,7 @@ afterAll(async () => {
 
 async function runAgreementRow(row: AgreementRow): Promise<void> {
   const fixture = await loadFixture(row);
-  const site = address(row.site);
+  const site = { ...address(row.site), unaccountedOccurrence: row.unaccountedOccurrence };
   if (row.role === "decoy") {
     if (!row.declaration) throw new Error(`${row.id} decoy row is missing its declaration`);
     const decoy: ConsumerAgreementSite = {
@@ -661,7 +662,10 @@ function useRow(
   site: TokenAt,
   expected: AgreementRow["expected"],
   edge?: AgreementRow["edge"],
-  extra?: Pick<AgreementRow, "declaration" | "provenNonReference" | "fails" | "keywordReceiver">,
+  extra?: Pick<
+    AgreementRow,
+    "declaration" | "provenNonReference" | "unaccountedOccurrence" | "fails" | "keywordReceiver"
+  >,
 ): AgreementRow {
   return {
     id,
@@ -673,6 +677,7 @@ function useRow(
     ...(edge ? { edge } : {}),
     ...(extra?.declaration ? { declaration: extra.declaration } : {}),
     ...(extra?.provenNonReference ? { provenNonReference: extra.provenNonReference } : {}),
+    ...(extra?.unaccountedOccurrence ? { unaccountedOccurrence: extra.unaccountedOccurrence } : {}),
     ...(extra?.fails ? { fails: extra.fails } : {}),
     ...(extra?.keywordReceiver ? { keywordReceiver: true } : {}),
   };
@@ -686,6 +691,7 @@ function decoyRow(
   declaration: TokenAt,
   reason: string,
   edge?: AgreementRow["edge"],
+  unaccountedOccurrence?: string,
 ): AgreementRow {
   return {
     id,
@@ -696,6 +702,7 @@ function decoyRow(
     expected: { file: declaration.file, line: declaration.line },
     declaration,
     provenNonReference: reason,
+    ...(unaccountedOccurrence ? { unaccountedOccurrence } : {}),
     ...(edge ? { edge } : {}),
   };
 }
@@ -856,6 +863,7 @@ const rows: AgreementRow[] = [
     {
       declaration: { file: "util/util.go", line: 3, token: "hidden" },
       provenNonReference: "Go rejects an unexported name used from another package",
+      unaccountedOccurrence: "main/main.go:6:9",
     },
   ),
   decoyRow(
@@ -866,6 +874,7 @@ const rows: AgreementRow[] = [
     { file: "other/other.go", line: 3, token: "hidden" },
     "the selector is u.hidden, and u is package util, not other",
     calls("main/main.go", "main"),
+    "main/main.go:6:9",
   ),
 
   useRow(
@@ -910,6 +919,7 @@ const rows: AgreementRow[] = [
     { file: "use.js", line: 2, token: "helper" },
     { file: "util.js", line: 1 },
     calls("use.js", "run"),
+    { unaccountedOccurrence: "util.js:1:9" },
   ),
   decoyRow(
     "require() module member call",
@@ -919,6 +929,7 @@ const rows: AgreementRow[] = [
     { file: "decoy.js", line: 1, token: "helper", occurrence: 2 },
     "require('./util') does not bind ./decoy",
     calls("use.js", "run"),
+    "decoy.js:1:9",
   ),
 
   // Box resolves to a class whose companion scope has no instanceHelper, so the invalid
@@ -933,6 +944,7 @@ const rows: AgreementRow[] = [
     {
       declaration: { file: "Box.kt", line: 4, token: "instanceHelper" },
       provenNonReference: "Box's companion scope has no instanceHelper, so the type-name call is rejected",
+      unaccountedOccurrence: "Box.kt:15:14",
     },
   ),
   decoyRow(
@@ -943,6 +955,7 @@ const rows: AgreementRow[] = [
     { file: "Box.kt", line: 11, token: "instanceHelper" },
     "the receiver is class Box, not class Decoy",
     calls("Box.kt", "useInvalid"),
+    "Box.kt:15:14",
   ),
   useRow(
     "Kotlin companion-object factory",

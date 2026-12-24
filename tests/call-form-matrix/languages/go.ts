@@ -242,6 +242,7 @@ export const goCells: MatrixCell[] = [
     use: { file: "main.go", line: 6, token: "Buffer" },
     expected: "not_found",
     decoy: { file: "main.go", line: 5, token: "Buffer" },
+    decoyOccurrence: "main.go:6:24",
     decoyKind: "callable",
     edge: { label: "instantiates", fromFile: "main.go", fromName: "Use" },
   },

@@ -10,6 +10,7 @@ import {
   type ReferenceCoverage,
   type SymbolDef,
 } from "../indexer/types.js";
+import { mapReferenceCoverageFiles } from "../indexer/reference-context.js";
 import { symbolId } from "../indexer/symbols.js";
 import { attachCallCompatibilityHints } from "../impact/call-compatibility.js";
 import { computeMemberResolutionCoverage } from "../impact/member-resolution-coverage.js";
@@ -575,14 +576,9 @@ export async function summarizeChangedFiles(input: {
       const entry = referencesByHandle.get(handle);
       const refs = entry?.refs;
       if (refs?.status === "ok") {
-        callsiteCoverage = refs.referenceCoverage.affectedFiles
-          ? {
-              ...refs.referenceCoverage,
-              affectedFiles: refs.referenceCoverage.affectedFiles.map((file) =>
-                toProjectDisplayPath(projectRoot, file),
-              ),
-            }
-          : refs.referenceCoverage;
+        callsiteCoverage = mapReferenceCoverageFiles(refs.referenceCoverage, (file) =>
+          toProjectDisplayPath(projectRoot, file),
+        );
         const limited = refs.references.map((ref) => ({
           file: toProjectDisplayPath(projectRoot, ref.file),
           range: ref.range,

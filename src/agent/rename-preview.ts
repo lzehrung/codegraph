@@ -5,8 +5,13 @@ import { boundList } from "../presentation/bounds.js";
 import { defNodeId } from "../graphs/symbol-graph.js";
 import { shapeCandidateTests, type RenameCandidateTest } from "./candidate-tests.js";
 export type { RenameCandidateTest };
-import { canonicalizeReferenceDefinition, findRenameReferences } from "../indexer/navigation.js";
+import {
+  canonicalizeReferenceDefinition,
+  findRenameReferences,
+  type NamedOccurrenceProof,
+} from "../indexer/navigation.js";
 import { resolveExport } from "../indexer/navigation-resolve.js";
+import { listedReferenceTokens } from "../indexer/reference-context.js";
 import { memberLookupPolicyFor } from "../indexer/member-lookup-policies/index.js";
 import { memberLookupDeps } from "../indexer/navigation-goto.js";
 import { getCachedScope, rangesEqual } from "../indexer/navigation-references.js";
@@ -92,6 +97,7 @@ export type RenameUnsafeSite = {
   reason:
     | "ambiguous_target"
     | "unresolved_reference"
+    | "unaccounted_occurrence"
     | "dynamic_access"
     | "unsupported_syntax"
     | "parse_degraded"
@@ -296,10 +302,14 @@ export async function previewRenameInSnapshot(
   const semanticReferences: Reference[] = [];
   let referenceFailure: string | undefined;
   const uncheckedFiles = new Set<string>();
+  const occurrenceProofs: NamedOccurrenceProof[] = [];
   let referenceCounterparts: SymbolDef[] | undefined;
   let declaration: SymbolDef | undefined;
   const referenceOptions = {
     maxReferences: maxEdits + 1,
+    deferNamedOccurrenceProof(proof: NamedOccurrenceProof) {
+      occurrenceProofs.push(proof);
+    },
     includeCounterpart(definition: SymbolDef, origin: SymbolDef) {
       if (origin === resolved.def) declaration = definition;
       (referenceCounterparts ??= []).push(definition);
@@ -357,7 +367,10 @@ export async function previewRenameInSnapshot(
     },
     usesOf: async (def) => {
       try {
-        const uses = await findRenameReferences(snapshot.index, def, { maxReferences: maxEdits + 1 });
+        const uses = await findRenameReferences(snapshot.index, def, {
+          maxReferences: maxEdits + 1,
+          skipNamedOccurrenceProof: true,
+        });
         if (uses.status !== "ok" || incompleteReferenceCoverageReason(uses.referenceCoverage)) return null;
         return uses.references;
       } catch (error: unknown) {
@@ -630,7 +643,7 @@ export async function previewRenameInSnapshot(
     ? buildFilenameSuggestions(snapshot, resolved.def, request.newName)
     : [];
   const safeFreshness = freshness.state === "fresh" || freshness.state === "refreshed";
-  const safe =
+  let safe =
     safeFreshness &&
     verifiedFiles &&
     !referenceLimitExceeded &&
@@ -639,6 +652,32 @@ export async function previewRenameInSnapshot(
     isAnalysisComplete(snapshot.analysis) &&
     !unsafeSites.length &&
     !conflicts.length;
+  if (safe && occurrenceProofs.length) {
+    const hasEdit = listedReferenceTokens(normalizedEdits, (file) => path.join(snapshot.root, file));
+    for (const prove of occurrenceProofs) {
+      const coverage = await prove(hasEdit, (def) => semanticDefinitions.has(defNodeId(def)));
+      if (!coverage) continue;
+      const occurrence = coverage.unaccountedOccurrence;
+      unsafeSites.push({
+        location: {
+          file: normalizeAgentFilePath(snapshot.root, occurrence?.file ?? resolved.def.file),
+          range: occurrence?.range ?? resolved.def.range,
+        },
+        text: resolved.def.localName,
+        reason: occurrence ? "unaccounted_occurrence" : "unresolved_reference",
+        provenance: {
+          ...provenance,
+          confidence: "low",
+          reason: incompleteReferenceCoverageReason(coverage) ?? "Reference coverage is partial.",
+        },
+        ...(coverage.affectedFiles && {
+          uncheckedFiles: coverage.affectedFiles.map((file) => normalizeAgentFilePath(snapshot.root, file)),
+        }),
+      });
+      safe = false;
+      break;
+    }
+  }
 
   return {
     schemaVersion: 1,

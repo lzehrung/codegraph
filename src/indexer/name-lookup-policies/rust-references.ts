@@ -5,9 +5,16 @@ import { isRustSuperSpecifier } from "../../util/resolution/rust.js";
 import { rustQualifiedNameRoot } from "../scope-binding-policies/rust-binding.js";
 import { rustModulePathSegment, rustPathBefore } from "../scope-binding-policies/rust-modules.js";
 import { rustPatternName } from "../scope-binding-policies/rust-pattern-syntax.js";
+import { SymbolKind } from "../types.js";
 
 export const rustReferenceHooks: ReferenceHooks = {
   memberDefinition: { functionType: "function_item", containerTypes: { impl_item: true } },
+  occurrenceRole(node, target) {
+    if (target.kind !== SymbolKind.Function) return;
+    if (node.type === "type_identifier" || rustModulePathSegment(node)) return "other";
+    const parent = node.parent;
+    if (target.isMember && parent?.type === "attribute" && parent.namedChildren[0]?.id === node.id) return "other";
+  },
   // A rescan cannot settle an opaque macro token or an unproven local pattern.
   partialOnUnprovenBinding: true,
   verifyLexicalOccurrence(node) {
@@ -19,10 +26,8 @@ export const rustReferenceHooks: ReferenceHooks = {
   additionalSameFileReferences(name) {
     if (name.parent?.type === "mod_item") return rustModulePathSegment;
   },
-  verifyMissingOccurrences(node) {
-    if (node.parent?.type === "enum_variant") return "all";
-    if (node.parent?.type === "function_item" && node.parent.parent?.parent?.type === "impl_item") return "rename";
-  },
+  requiresRenameReceiverOccurrenceProof: (node) =>
+    node.parent?.type === "function_item" && node.parent.parent?.parent?.type === "impl_item",
   namesFile: ({ parent }) => parent?.type === "mod_item" && !parent.childForFieldName("body"),
   namespaceReexportMembers: true,
   unboundImportFiles(index, definition) {

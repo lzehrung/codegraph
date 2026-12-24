@@ -5,7 +5,7 @@ import type { AgentProjectSnapshot } from "../src/agent/session.js";
 import { buildProjectIndexIncremental, findReferences, goToDefinition } from "../src/index.js";
 import { clearMemoryCache, closeDiskCacheDatabase } from "../src/indexer/build-cache.js";
 import type { BuildOptions } from "../src/indexer/types.js";
-import { UNDOUBTED, coverageAt } from "./helpers/cpp-ambiguous-module.js";
+import { UNDOUBTED, coverageAt, unaccountedAt } from "./helpers/cpp-ambiguous-module.js";
 import { createTempRootRegistry } from "./helpers/filesystem.js";
 import {
   WARM_BUILDS,
@@ -39,6 +39,10 @@ type Sequence = { files: Record<string, string>; steps: readonly Step[] };
 
 const complete = (...sites: string[]) => ({ coverage: "complete", sites });
 const partial = (...sites: string[]) => ({ coverage: "partial", sites });
+const occurrence = (unaccountedOccurrence: string, ...sites: string[]) => ({
+  ...partial(...sites),
+  unaccountedOccurrence,
+});
 const safe = (...sites: string[]) => ({ safe: true, sites });
 const unsafe = (...sites: string[]) => ({ safe: false, sites });
 
@@ -234,9 +238,8 @@ const NESTED: Sequence = {
 };
 
 /**
- * A qualifier that lookup places on another type is no spelling of the renamed type. `noise::Other` has a nested type of
- * the same name, so the call through it proves the qualifier names that one and the renamed type stays complete.
- * `real.cpp` spells the renamed type itself.
+ * `noise::Other` has a nested type of the same name. The first call is not listed for the renamed type,
+ * but its binding is unproven. `real.cpp` spells the renamed type itself.
  */
 const NESTED_OUTER = "namespace toolkit { struct Widget { struct Inner { static int make(); }; Inner pick(); }; }";
 const TARGET_INNER = { file: "types.hpp", line: 2, token: "Inner" };
@@ -245,8 +248,8 @@ const TARGET_INNER_SITES = ["types.hpp:2:44", "types.hpp:2:74"];
 const OTHER_OWNER_STEP = {
   declarations: [TARGET_INNER, OTHER_INNER],
   expected: {
-    references: [complete(...TARGET_INNER_SITES), partial("types.hpp:3:41")],
-    renames: [safe(...TARGET_INNER_SITES), unsafe("types.hpp:3:41")],
+    references: [occurrence("use.cpp:2:32", ...TARGET_INNER_SITES), partial("types.hpp:3:41")],
+    renames: [unsafe(...TARGET_INNER_SITES), unsafe("types.hpp:3:41")],
   },
 };
 const UNRELATED_OWNER: Sequence = {
@@ -602,7 +605,7 @@ describe("the files that make a C++ type qualifier unproven", () => {
     }
   });
 
-  it("keeps a type complete when its name spells another entity and proves the other entity", async () => {
+  it("keeps qualifiers for other entities out of the renamed type's sites", async () => {
     const nested = (extra: string[], source: string): Record<string, string> => ({
       "types.hpp": ["#pragma once", NESTED_OUTER, ...extra, ""].join("\n"),
       "use.cpp": ['#include "types.hpp"', source, ""].join("\n"),
@@ -661,8 +664,8 @@ describe("the files that make a C++ type qualifier unproven", () => {
           "int a = noise::Other::Inner::k;",
         ),
         declarations: [TARGET_INNER],
-        references: [complete(...TARGET_INNER_SITES)],
-        renames: [safe(...TARGET_INNER_SITES)],
+        references: [occurrence("use.cpp:2:23", ...TARGET_INNER_SITES)],
+        renames: [unsafe(...TARGET_INNER_SITES)],
       },
       "a decoy class whose enumerator is named through its own enum": {
         files: {
@@ -678,8 +681,8 @@ describe("the files that make a C++ type qualifier unproven", () => {
           { file: "types.hpp", line: 2, token: "Mode" },
           { file: "types.hpp", line: 3, token: "Mode" },
         ],
-        references: [complete("types.hpp:2:48"), partial("types.hpp:3:45")],
-        renames: [safe("types.hpp:2:48"), unsafe("types.hpp:3:45")],
+        references: [occurrence("use.cpp:2:40", "types.hpp:2:48"), partial("types.hpp:3:45")],
+        renames: [unsafe("types.hpp:2:48"), unsafe("types.hpp:3:45")],
       },
       "an unrelated class that inherits the member type": {
         files: {
@@ -1071,10 +1074,11 @@ describe("C-family qualifiers with same-named decoys", () => {
       reasons: ["strategy_unavailable"],
       affected: ["types.hpp"],
     });
-    expect(await coverageAt(root, snapshot, decoy)).toEqual(UNDOUBTED);
+    const usingSite = "types.hpp:5:55";
+    expect(await coverageAt(root, snapshot, decoy)).toEqual(unaccountedAt(usingSite));
     expect(await answersOf(root, snapshot, [target, decoy])).toEqual({
-      references: [partial("types.hpp:4:33", "use.cpp:3:14"), complete("decoy.hpp:2:38", "use.cpp:3:36")],
-      renames: [unsafe("types.hpp:4:33", "use.cpp:3:14"), safe("decoy.hpp:2:38", "use.cpp:3:36")],
+      references: [partial("types.hpp:4:33", "use.cpp:3:14"), occurrence(usingSite, "decoy.hpp:2:38", "use.cpp:3:36")],
+      renames: [unsafe("types.hpp:4:33", "use.cpp:3:14"), unsafe("decoy.hpp:2:38", "use.cpp:3:36")],
     });
   });
 
@@ -1246,8 +1250,11 @@ describe("C-family qualifiers with same-named decoys", () => {
       rename: true,
     });
     expect(answers.gotos).toEqual(["not_found", "types.hpp:2:49"]);
-    expect(answers.references).toEqual([partial("types.hpp:1:51"), complete("types.hpp:2:49", "use.cpp:3:29")]);
-    expect(answers.renames).toEqual([unsafe("types.hpp:1:51"), safe("types.hpp:2:49", "use.cpp:3:29")]);
+    expect(answers.references).toEqual([
+      partial("types.hpp:1:51"),
+      occurrence("use.cpp:2:71", "types.hpp:2:49", "use.cpp:3:29"),
+    ]);
+    expect(answers.renames).toEqual([unsafe("types.hpp:1:51"), unsafe("types.hpp:2:49", "use.cpp:3:29")]);
   });
 
   it("keeps a type rename unsafe when an opaque macro replacement lists its name", async () => {

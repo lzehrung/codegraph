@@ -563,8 +563,12 @@ it.each(["memory", "disk"] as const)("checks Rust macro paths across %s builds",
           sites.map(async (site) => `${lib}:${site.line}:${(await requestAt(root, site)).column}`),
         );
         const expected = [
-          { coverage: target < 0 ? "partial" : "complete", sites: target === 0 ? [outer, call] : [outer] },
-          { coverage: "complete", sites: target === 1 ? [inner, call] : [inner] },
+          target === 1 && !body
+            ? { coverage: "partial", sites: [outer], unaccountedOccurrence: call }
+            : { coverage: target < 0 ? "partial" : "complete", sites: target === 0 ? [outer, call] : [outer] },
+          target < 0
+            ? { coverage: "partial", sites: [inner], unaccountedOccurrence: call }
+            : { coverage: "complete", sites: target === 1 ? [inner, call] : [inner] },
         ];
         expect(cold.gotos).toEqual([body && target >= 0 ? expected[target]!.sites[0] : "not_found"]);
         expect(cold.references).toEqual(expected);

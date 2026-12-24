@@ -11,6 +11,7 @@ import {
 import { isDeclaredSymbol } from "../indexer/declarations.js";
 import { findReferences } from "../indexer/navigation.js";
 import type { BuildOptions, ImportBindingRole, ReferenceCoverage, Reference, SymbolDef } from "../indexer/types.js";
+import { mapReferenceCoverageFiles } from "../indexer/reference-context.js";
 import { getDependencies, getReverseDependencies } from "../graphs/queries.js";
 import { getHotspots } from "../graphs/hotspots.js";
 import { defNodeId } from "../graphs/symbol-graph.js";
@@ -918,11 +919,7 @@ function normalizeReferenceCoverage(
   coverage: AgentExplanationReferenceCoverage | undefined,
 ): AgentExplanationReferenceCoverage | undefined {
   if (!coverage) return undefined;
-  if (!coverage.affectedFiles) return coverage;
-  return {
-    ...coverage,
-    affectedFiles: coverage.affectedFiles.map((file) => normalizeAgentFilePath(snapshot.root, file)),
-  };
+  return mapReferenceCoverageFiles(coverage, (file) => normalizeAgentFilePath(snapshot.root, file));
 }
 
 function snippetFromReference(snapshot: AgentProjectSnapshot, reference: Reference): AgentExplanationSnippet {

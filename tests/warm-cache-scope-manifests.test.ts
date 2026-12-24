@@ -2158,11 +2158,20 @@ describe("a full build of a file list whose go.work names a sibling module", () 
 function goCallAnswers(selected: string | null, targets: readonly string[]): Partial<ConsumerAnswers> {
   const sitesOf = (file: string): string[] =>
     [`${file}:3:6`, ...(file === selected ? ["ws/app/main.go:5:30"] : [])].sort();
+  const unaccountedOccurrence = selected === null ? "ws/app/main.go:5:30" : undefined;
   return {
     gotos: [selected === null ? "not_found" : `${selected}:3:6`],
-    references: targets.map((file) => ({ coverage: "complete", sites: sitesOf(file) })),
+    references: targets.map((file) => ({
+      coverage: unaccountedOccurrence ? "partial" : "complete",
+      sites: sitesOf(file),
+      ...(unaccountedOccurrence ? { unaccountedOccurrence } : {}),
+    })),
     calls: selected === null ? [] : [`ws/app/main.go:Run -> ${selected}:Add @ws/app/main.go:5:25`],
-    renames: targets.map((file) => ({ safe: true, sites: sitesOf(file), warnings: [] })),
+    renames: targets.map((file) => ({
+      safe: !unaccountedOccurrence,
+      sites: sitesOf(file),
+      warnings: unaccountedOccurrence ? [`unaccounted_occurrence:${unaccountedOccurrence}`] : [],
+    })),
   };
 }
 

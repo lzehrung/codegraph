@@ -139,7 +139,7 @@ export async function expectJavaSwitchLabels(fixture: Batch3Fixture, index: Proj
     at("isolated/Integers.java", 5, "STARTED", 2),
   ];
   for (const use of isolatedReads) await expectGoto(fixture, index, use, isolated);
-  await expectReferences(fixture, index, isolated, [isolated, ...isolatedReads], "complete");
+  await expectReferences(fixture, index, isolated, [isolated, ...isolatedReads], at("app/Imported.java", 6, "STARTED"));
   const graph = await buildSymbolGraphDetailed(index);
   for (const use of JAVA_SWITCH_UNKNOWN_LABELS) {
     const site = placeOf(fixture.sources, use);
@@ -338,6 +338,7 @@ export const JAVA_UNRELATED_SWITCH_RENAME_ROWS = [
     sources: JAVA_UNRELATED_SWITCH_SOURCES,
     declaration: at(file, 3, "RED"),
     references: [at(file, 3, "RED"), at(file, 4, "RED")],
+    doubt: at("noise/Caller.java", 6, "RED"),
   })),
 ];
 
@@ -347,7 +348,7 @@ export async function expectJavaUnrelatedSwitchConstants(fixture: Batch3Fixture,
   expect(answer).toEqual({ status: "not_found", reason: UNPROVEN_JAVA_SWITCH_CASE_REASON });
   for (const row of JAVA_UNRELATED_SWITCH_RENAME_ROWS) {
     for (const use of row.references.slice(1)) await expectGoto(fixture, index, use, row.declaration);
-    const coverage = "coverage" in row ? row.coverage : "complete";
+    const coverage = "coverage" in row ? row.coverage : row.doubt;
     await expectReferences(fixture, index, row.declaration, row.references, coverage);
   }
 }

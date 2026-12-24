@@ -55,6 +55,7 @@ import { runWithScannedFreshness, runWithWatchedFreshness } from "../agent/watch
 import { SymbolKind } from "../indexer/types.js";
 import { DEFAULT_WORKSPACE_SYMBOL_LIMIT, MAX_WORKSPACE_SYMBOL_LIMIT } from "../indexer/workspace-symbols.js";
 import type { BuildOptions, FindReferencesResult, GoToResult } from "../indexer/types.js";
+import { mapReferenceCoverageFiles } from "../indexer/reference-context.js";
 import {
   assertMcpSqliteQueryResourceBounded,
   DEFAULT_SQLITE_BYTE_LIMIT,
@@ -963,12 +964,7 @@ function createCodegraphMcpHandlersForSession(
       ...(reference.via?.importBinding ? { importBinding: reference.via.importBinding } : {}),
     }));
     const referenceCoverage = result.referenceCoverage
-      ? {
-          ...result.referenceCoverage,
-          ...(result.referenceCoverage.affectedFiles
-            ? { affectedFiles: result.referenceCoverage.affectedFiles.map((file) => relative(file)) }
-            : {}),
-        }
+      ? mapReferenceCoverageFiles(result.referenceCoverage, relative)
       : undefined;
     return {
       references,

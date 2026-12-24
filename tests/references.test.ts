@@ -23,6 +23,7 @@ import {
 } from "./helpers/csharp-java-batch3-fixture.js";
 import { cppCells } from "./call-form-matrix/languages/cpp.js";
 import { coldSnapshot, requestAt, siteOf, snapshotOf } from "./helpers/warm-builds.js";
+import { expectReferenceDoubt, referenceDoubtSite } from "./helpers/coverage-witness.js";
 import { expectPythonSignatureReferences, PYTHON_SIGNATURE_SOURCES } from "./helpers/python-signature-fixture.js";
 import { expectPythonAttributeReferences } from "./helpers/python-attribute-fixture.js";
 import {
@@ -770,7 +771,8 @@ describe("Find References", () => {
           { file: "src/shapes.rs", line: 1, token: "Shape" },
           { file: "src/deep/colors.rs", line: 1, token: "Color" },
         ]) {
-          await expectReferences(fixture, index, at, [at, { ...at, file: "src/lib.rs", line: 4 }], "complete");
+          const coverage = at.token === "Shape" ? { ...at, file: "src/lib.rs", line: 8 } : "complete";
+          await expectReferences(fixture, index, at, [at, { ...at, file: "src/lib.rs", line: 4 }], coverage);
         }
       }),
     );
@@ -782,13 +784,14 @@ describe("Find References", () => {
         const use = { file: "src/lib.rs", token: "act" };
         const inner = { ...use, file: "src/tools.rs", line: 1 };
         const outer = { ...use, file: "src/decoy.rs", line: 1 };
-        await expectReferences(fixture, index, inner, [inner, { ...use, line: 4 }, { ...use, line: 5 }], "complete");
+        const doubt = { ...use, line: 6 };
+        await expectReferences(fixture, index, inner, [inner, { ...use, line: 4 }, { ...use, line: 5 }], doubt);
         await expectReferences(
           fixture,
           index,
           outer,
           [outer, ...[1, 2, 11, 13].map((line) => ({ ...use, line }))],
-          "complete",
+          doubt,
         );
       }),
     );
@@ -798,7 +801,7 @@ describe("Find References", () => {
     await withBatch3Fixture("cg-rust-block-super-refs-", RUST_BLOCK_PARENT_GLOB_SOURCES, (fixture) =>
       eachIndexMode(fixture, async (index) => {
         const parent = { file: "src/lib.rs", line: 1, token: "helper" };
-        await expectReferences(fixture, index, parent, [parent, { ...parent, line: 6 }], "complete");
+        await expectReferences(fixture, index, parent, [parent, { ...parent, line: 6 }], { ...parent, line: 7 });
       }),
     );
   });
@@ -1154,7 +1157,7 @@ describe("Find References", () => {
           ["source.ts", 3],
         ]);
         expect(second.referenceCoverage.state).toBe("complete");
-        expect(walk).toHaveBeenCalled();
+        expect(walk).not.toHaveBeenCalled();
         walk.mockClear();
         const def = index.byFile
           .get(fileIdentityKey(files["source.ts"]!))
@@ -2332,7 +2335,7 @@ describe("Find References", () => {
       }
     });
 
-    it("does not lower coverage for an unrelated unresolved same-name import", async () => {
+    it("keeps an unrelated unresolved same-name import out of references and points to the doubt", async () => {
       const root = await fsp.mkdtemp(path.join(os.tmpdir(), "cg-import-unrelated-unresolved-refs-"));
       try {
         const sourceFile = path.join(root, "source.ts").replace(/\\/g, "/");
@@ -2343,7 +2346,18 @@ describe("Find References", () => {
         const result = await indexer.findReferences(index, { file: sourceFile, line: 1, column: 17 });
         expect(result.status).toBe("ok");
         if (result.status !== "ok") return;
-        expect(result.referenceCoverage).toEqual({ scope: "indexed_candidates", state: "complete" });
+        expect(result.referenceCoverage).toEqual({
+          scope: "indexed_candidates",
+          state: "partial",
+          reasons: ["unaccounted_occurrence"],
+          unaccountedOccurrence: {
+            file: otherFile,
+            range: {
+              start: { line: 1, column: 10, index: 9 },
+              end: { line: 1, column: 14, index: 13 },
+            },
+          },
+        });
         expect(result.references.some((reference) => reference.file === otherFile)).toBe(false);
       } finally {
         await fsp.rm(root, { recursive: true, force: true });
@@ -3927,12 +3941,18 @@ describe("Find References", () => {
     });
 
     it("reports partial Python references for both sites that bind a wrapped closure name", async () => {
-      const { sources, def, assignment, rhs, decoy, importSite, controlUse } = pythonReboundClosure("wrapped", false);
+      const { sources, def, assignment, rhs, decoy, importSite, controlUse, use } = pythonReboundClosure(
+        "wrapped",
+        false,
+      );
       await withBatch3Fixture("cg-python-rebound-refs-", sources, async (fixture) => {
         const index = await buildProjectIndex(fixture.root, { cache: "off" });
         await expectReferences(fixture, index, def, [def, { ...rhs!, nth: rhs!.occurrence ?? 1 }], "partial");
         await expectReferences(fixture, index, assignment!, [assignment!], "partial");
-        await expectReferences(fixture, index, decoy, [decoy, importSite, controlUse], "complete");
+        await expectReferences(fixture, index, decoy, [decoy, importSite, controlUse], {
+          ...use,
+          nth: use.occurrence ?? 1,
+        });
       });
     });
 
@@ -4998,7 +5018,7 @@ describe("Find References", () => {
       expectReferenceAt(decoy, namespaceFile, 21);
     });
 
-    it("reports the references of a module that two files declare as partial, and of a static function or another module as complete", async () => {
+    it("reports partial coverage for both ambiguous modules and the decoy, but not the static helper", async () => {
       const root = await fsp.mkdtemp(path.join(os.tmpdir(), "cg-cpp-module-refs-"));
       try {
         const sources: Record<string, string> = {
@@ -5020,10 +5040,12 @@ describe("Find References", () => {
             column: sources[name]!.split("\n")[line - 1]!.indexOf(token) + 1,
           });
           if (result.status !== "ok") throw new Error(`${name}:${line} ${token}: ${result.reason}`);
+          const doubt = referenceDoubtSite(result.referenceCoverage, root);
           return {
             state: result.referenceCoverage.state,
             reasons: result.referenceCoverage.reasons ?? [],
             affected: (result.referenceCoverage.affectedFiles ?? []).map((file) => path.basename(file)),
+            ...(doubt && { doubt }),
           };
         };
 
@@ -5031,10 +5053,15 @@ describe("Find References", () => {
         const unproven = { state: "partial", reasons: ["unresolved_import"], affected: ["main.cpp"] };
         expect(await coverageOf("alpha.cpp", 2, "greet")).toEqual(unproven);
         expect(await coverageOf("beta.cpp", 2, "greet")).toEqual(unproven);
-        // A static function cannot be imported, and the decoy's module is not the one `main.cpp` imports.
+        // The static function cannot be imported; the other module still has an unplaced same-name call.
         const complete = { state: "complete", reasons: [], affected: [] };
         expect(await coverageOf("alpha.cpp", 3, "helper")).toEqual(complete);
-        expect(await coverageOf("decoy.cpp", 2, "greet")).toEqual(complete);
+        expect(await coverageOf("decoy.cpp", 2, "greet")).toEqual({
+          state: "partial",
+          reasons: ["unaccounted_occurrence"],
+          affected: [],
+          doubt: "main.cpp:2:20",
+        });
       } finally {
         await fsp.rm(root, { recursive: true, force: true });
       }
@@ -5684,7 +5711,7 @@ describe("Find References", () => {
         const functionRefs = await findReferences(index, { file: paths["Factory.swift"]!, line: 2, column: 6 });
         expect(sites(functionRefs)).toEqual(["Factory.swift:2"]);
         if (functionRefs.status !== "ok") throw new Error("Expected function references");
-        expect(functionRefs.referenceCoverage).toEqual({ scope: "indexed_candidates", state: "complete" });
+        expectReferenceDoubt(functionRefs.referenceCoverage, root, "Extensions.swift:2:11");
         const outerRefs = await findReferences(index, { file: paths["Models.swift"]!, line: 1, column: 8 });
         expect(sites(outerRefs)).toEqual(["Extensions.swift:3", "Models.swift:1"]);
         const innerRefs = await findReferences(index, { file: paths["Models.swift"]!, line: 1, column: 23 });
@@ -7364,7 +7391,7 @@ describe("Find References", () => {
         ]);
         expect(result.status).toBe("ok");
         if (result.status === "ok") {
-          expect(result.referenceCoverage).toEqual({ scope: "indexed_candidates", state: "complete" });
+          expectReferenceDoubt(result.referenceCoverage, root, "decoy-consumer.ts:2:22");
           expect(result.references.some((reference) => reference.file === decoyConsumerFile)).toBe(false);
           expect(result.references).toContainEqual(
             expect.objectContaining({
@@ -7822,13 +7849,13 @@ describe("Find References: keyword receiver scope and coverage", () => {
       const staticRefs = await testFindReferences(index, file, 2, source.split("\n")[1]!.indexOf("run") + 1, 2);
       if (staticRefs.status === "ok") {
         expect(staticRefs.references.map((reference) => reference.range.start.line)).toEqual([2, 4]);
-        expect(staticRefs.referenceCoverage).toEqual({ scope: "indexed_candidates", state: "complete" });
+        expectReferenceDoubt(staticRefs.referenceCoverage, root, "box.ts:3:31");
       }
 
       const instanceRefs = await testFindReferences(index, file, 7, source.split("\n")[6]!.indexOf("run") + 1, 2);
       if (instanceRefs.status === "ok") {
         expect(instanceRefs.references.map((reference) => reference.range.start.line)).toEqual([7, 8]);
-        expect(instanceRefs.referenceCoverage).toEqual({ scope: "indexed_candidates", state: "complete" });
+        expectReferenceDoubt(instanceRefs.referenceCoverage, root, "box.ts:3:31");
       }
     } finally {
       await fsp.rm(root, { recursive: true, force: true });
@@ -9370,7 +9397,9 @@ describe("Find References: authoritative JVM package imports", () => {
         });
         expect(result.status, row.file).toBe("ok");
         if (result.status !== "ok") continue;
-        expect(result.referenceCoverage.state, row.file).toBe("complete");
+        if (row.name === "Hidden")
+          expectReferenceDoubt(result.referenceCoverage, root, "app/JavaEmpty.java:2:20", row.file);
+        else expect(result.referenceCoverage.state, row.file).toBe("complete");
         const sites = result.references.map((reference) => `${reference.file}:${reference.range.start.line}`);
         expect(sites, row.file).toContain(`${paths[row.file]}:2`);
         expect(sites, row.file).toContain(`${paths[row.file]}:3`);
@@ -9409,7 +9438,7 @@ describe("Find References: implicit compilation-unit peers", () => {
         { file: siblingFile, line: 2, column: tokenColumn(siblingUse, "Shared") },
       ]);
       if (result.status === "ok") {
-        expect(result.referenceCoverage).toEqual({ scope: "indexed_candidates", state: "complete" });
+        expectReferenceDoubt(result.referenceCoverage, root, "other/c.go:2:27");
       }
 
       // The same package spelling in another directory is a different Go package: its bare
@@ -10817,17 +10846,21 @@ describe("restored declaration import references", () => {
     "finds the restored $languageId importer's uses and excludes decoys",
     async (fixture) => {
       await withRestoredDeclarationImport(fixture, "disk", async (project) => {
-        const { restored, cold, declaration, consumer, decoy, unrelated } = project;
+        const { restored, cold, declaration, consumer, decoy, unrelated, root } = project;
         const actual = await findReferences(restored, declaration);
         const expected = await findReferences(cold, declaration);
         expect(actual).toEqual(expected);
         expect(actual.status).toBe("ok");
         if (actual.status !== "ok") throw new Error("expected references to the restored declaration");
-        expect(actual.referenceCoverage).toEqual(
-          fixture.languageId === "csharp"
-            ? { scope: "indexed_candidates", state: "partial", reasons: ["strategy_unavailable"] }
-            : { scope: "indexed_candidates", state: "complete" },
-        );
+        if ("doubt" in fixture) {
+          expectReferenceDoubt(actual.referenceCoverage, root, `extra/Unrelated.${fixture.extension}:${fixture.doubt}`);
+        } else {
+          expect(actual.referenceCoverage).toEqual({
+            scope: "indexed_candidates",
+            state: "partial",
+            reasons: ["strategy_unavailable"],
+          });
+        }
         expect(
           actual.references.some(
             (reference) =>
@@ -10868,7 +10901,8 @@ describe("Find References: Kotlin default-package imports", () => {
           });
           expect(result.status).toBe("ok");
           if (result.status !== "ok") throw new Error("Expected default-package reference result");
-          expect(result.referenceCoverage.state).toBe("complete");
+          if (name === "DefaultThing") expectReferenceDoubt(result.referenceCoverage, root, "PackageDecoy.kt:1:9");
+          else expect(result.referenceCoverage.state).toBe("complete");
           expect(
             result.references
               .filter((ref) => ref.file === files["app/Use.kt"])
@@ -11257,7 +11291,7 @@ describe("Python packaged source root references", () => {
       if (decoy.status !== "ok") throw new Error("Missing source-root decoy");
       expect(decoy.references.map((ref) => siteOf(root, ref.file, ref.range))).toEqual(["src/widget/widget.py:1:5"]);
       expect(sites).not.toContainEqual(expect.stringContaining(PYTHON_SRC_NESTED.file));
-      expect(refs.referenceCoverage.state).toBe("complete");
+      expectReferenceDoubt(refs.referenceCoverage, root, "examples/tutorial/run.py:1:20");
     } finally {
       await fsp.rm(root, { recursive: true, force: true });
     }

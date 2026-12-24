@@ -87,7 +87,7 @@ export async function expectReferences(
   index: ProjectIndex,
   declaration: Place,
   expected: readonly Place[],
-  coverage: "complete" | "partial",
+  coverage: "complete" | "partial" | Place,
 ): Promise<void> {
   const at = placeOf(fixture.sources, declaration);
   const result = await findReferences(index, {
@@ -109,7 +109,21 @@ export async function expectReferences(
     })
     .sort();
   expect(found).toEqual(wanted);
-  expect(result.referenceCoverage.state).toBe(coverage);
+  if (typeof coverage === "string") {
+    expect(result.referenceCoverage.state).toBe(coverage);
+    return;
+  }
+  const { state, reasons, unaccountedOccurrence } = result.referenceCoverage;
+  expect(state).toBe("partial");
+  expect(reasons).toEqual(["unaccounted_occurrence"]);
+  const position = placeOf(fixture.sources, coverage);
+  expect(
+    unaccountedOccurrence && {
+      file: fileIdentityKey(unaccountedOccurrence.file),
+      line: unaccountedOccurrence.range.start.line,
+      column: unaccountedOccurrence.range.start.column,
+    },
+  ).toEqual({ file: fileIdentityKey(fixture.files[coverage.file]!), ...position });
 }
 
 /** `T.Static()` with a field, property, local, or parameter typed `T`, a same-named decoy, and a value named like `T`. */
@@ -273,7 +287,7 @@ export async function expectCsharpRecordComponents(fixture: Batch3Fixture, index
   // Another type's same-named field binds there; a name no type declares stays unresolved.
   await goto(10, "X", 2, own(10, "X"));
   await goto(10, "Y", 1, "not_found");
-  await expectReferences(fixture, index, own(5, "Y"), [own(5, "Y"), own(5, "Y", 2), own(5, "Y", 3)], "complete");
+  await expectReferences(fixture, index, own(5, "Y"), [own(5, "Y"), own(5, "Y", 2), own(5, "Y", 3)], own(10, "Y"));
   // The `with` designator names the record's generated property; the object initializer names Dto.X.
   await expectReferences(
     fixture,
@@ -349,7 +363,7 @@ export async function expectJavaRecordComponents(fixture: Batch3Fixture, index: 
       declared("Rec.java", 4, "value"),
       declared("Rec.java", 6, "value"),
     ],
-    "complete",
+    declared("Other.java", 1, "value"),
   );
 }
 

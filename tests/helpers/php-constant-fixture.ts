@@ -3,6 +3,7 @@ import { expect } from "vitest";
 import { findReferences, goToDefinition } from "../../src/indexer/navigation.js";
 import { SymbolKind, type ProjectIndex } from "../../src/indexer/types.js";
 import { findUnusedExports } from "../../src/indexer/unused-exports.js";
+import { expectReferenceDoubt } from "./coverage-witness.js";
 
 /**
  * Constant reads in PHP's namespace order beside same-named decoys: another namespace's constant, a class with the
@@ -144,18 +145,24 @@ export async function expectPhpConstantGoto(index: ProjectIndex, paths: Record<s
   }
 }
 
-type ConstantReferencesCase = readonly [file: string, line: number, token: string, sites: readonly string[]];
+type ConstantReferencesCase = readonly [
+  file: string,
+  line: number,
+  token: string,
+  sites: readonly string[],
+  doubt?: string,
+];
 
 const CONSTANT_REFERENCES_CASES: readonly ConstantReferencesCase[] = [
   ["app.php", 3, "LIMIT", ["app.php:3", "app.php:4", "reader.php:3", "reader.php:6", "reader.php:7", "reader.php:8"]],
   ["other.php", 3, "LIMIT", ["imported.php:3", "imported.php:4", "other.php:3", "reader.php:5"]],
   ["consts.php", 2, "LIMIT", ["consts.php:2", "third.php:3"]],
   ["consts.php", 3, "GLOBAL_LIMIT", ["consts.php:3", "reader.php:4", "reader.php:8"]],
-  ["other.php", 4, "ONLY_OTHER", ["other.php:4"]],
+  ["other.php", 4, "ONLY_OTHER", ["other.php:4"], "third.php:4:33"],
   // An import clause lists the imported name and its alias, and a read through the alias is a reference.
   ["deep.php", 3, "LIMIT", ["deep.php:3", "forms.php:3", "forms.php:3", "forms.php:6", "forms.php:8", "forms.php:9"]],
   ["deep.php", 4, "MAX", ["deep.php:4", "forms.php:4", "forms.php:7"]],
-  ["deep.php", 5, "MIN", ["deep.php:5", "forms.php:4", "forms.php:4", "forms.php:7"]],
+  ["deep.php", 5, "MIN", ["deep.php:5", "forms.php:4", "forms.php:4", "forms.php:7"], "forms.php:11:33"],
   ["braced.php", 3, "BR", ["braced.php:3", "braced.php:4"]],
   ["braced.php", 7, "GL", ["braced.php:7", "braced.php:8"]],
   // The class positions that spell `Foo` are not references of the constant.
@@ -163,22 +170,20 @@ const CONSTANT_REFERENCES_CASES: readonly ConstantReferencesCase[] = [
 ];
 
 export async function expectPhpConstantReferences(index: ProjectIndex, paths: Record<string, string>): Promise<void> {
-  const observed: Array<[string, readonly string[], string]> = [];
-  for (const [file, line, token] of CONSTANT_REFERENCES_CASES) {
+  for (const [file, line, token, expected, doubt] of CONSTANT_REFERENCES_CASES) {
     const result = await findReferences(index, {
       file: paths[file]!,
       ...locate(PHP_CONSTANT_LINES, file, line, token),
     });
     if (result.status !== "ok") throw new Error(`Expected references for ${file}:${line}`);
     const sites = result.references.map((site) => `${path.basename(site.file)}:${site.range.start.line}`).sort();
-    observed.push([`${file}:${line}`, sites, result.referenceCoverage.state]);
+    expect(sites, `${file}:${line}`).toEqual([...expected].sort());
+    if (doubt) expectReferenceDoubt(result.referenceCoverage, path.dirname(paths[file]!), doubt);
+    else expect(result.referenceCoverage.state, `${file}:${line}`).toBe("complete");
   }
-  expect(observed).toEqual(
-    CONSTANT_REFERENCES_CASES.map(([file, line, , sites]) => [`${file}:${line}`, [...sites].sort(), "complete"]),
-  );
 }
 
-/** A used constant is never reported; one that nothing reads still is. */
+/** A used constant and one with an unresolved same-name token are withheld; the unread control is still reported. */
 export async function expectPhpConstantUnused(index: ProjectIndex): Promise<void> {
   const unused = await findUnusedExports(index);
   expect(
@@ -186,7 +191,7 @@ export async function expectPhpConstantUnused(index: ProjectIndex): Promise<void
       .filter((candidate) => candidate.kind === SymbolKind.Variable)
       .map((candidate) => candidate.name)
       .sort(),
-  ).toEqual(["NEVER_READ", "ONLY_OTHER"]);
+  ).toEqual(["NEVER_READ"]);
 }
 
 /** Competing declarations leave the read unresolved with partial coverage, so none is reported unused. */

@@ -541,6 +541,7 @@ export const BATCH6_RENAME_ROWS: readonly {
   references: readonly Place[];
   renameReferences?: readonly Place[];
   coverage?: "partial";
+  doubt?: Place;
   unsafe?: boolean;
 }[] = [
   ...JAVA_BOXED_SWITCH_RENAME_ROWS,
@@ -947,7 +948,7 @@ async function expectRows(fixture: Batch3Fixture, index: ProjectIndex): Promise<
   for (const row of BATCH6_RENAME_ROWS) {
     if (row.sources !== fixture.sources) continue;
     for (const use of row.references) await expectGoto(fixture, index, use, row.declaration);
-    await expectReferences(fixture, index, row.declaration, row.references, row.coverage ?? "complete");
+    await expectReferences(fixture, index, row.declaration, row.references, row.doubt ?? row.coverage ?? "complete");
   }
   const graph = await buildSymbolGraphDetailed(index);
   // The detailed graph omits lexical value reads. None may instead acquire a same-named decoy edge.

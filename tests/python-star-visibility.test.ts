@@ -69,9 +69,13 @@ it("honors a tuple and literal += through two package levels without hiding expl
   });
   expect(answers.gotos).toEqual(cases.map(([, answer]) => answer));
   expect(answers.references).toEqual([
-    { coverage: "complete", sites: ["explicit.py:1:28", "explicit.py:3:12", `${leaf}:6:5`] },
+    {
+      coverage: "partial",
+      sites: ["explicit.py:1:28", "explicit.py:3:12", `${leaf}:6:5`],
+      unaccountedOccurrence: "use.py:4:5",
+    },
   ]);
-  expect(answers.renames).toEqual([{ safe: true, sites: ["explicit.py:1:28", "explicit.py:3:12", `${leaf}:6:5`] }]);
+  expect(answers.renames).toEqual([{ safe: false, sites: ["explicit.py:1:28", "explicit.py:3:12", `${leaf}:6:5`] }]);
   expect(answers.calls).toContain(`use.py:consume -> ${leaf}:member @use.py:6:20`);
   expect(answers.calls).toContain(`explicit.py:consume -> ${leaf}:hidden @explicit.py:3:12`);
   expect(answers.calls.some((entry) => entry.startsWith(`use.py:consume -> ${leaf}:hidden`))).toBe(false);

@@ -260,12 +260,13 @@ describe("Kotlin extension-body implicit receivers", () => {
         ...site,
         mustNotMatch: target(site.file, SCOPED, declaration.decoy, "choose"),
         provablyNotAReference: true,
+        unaccountedOccurrence: "shadow/Use.kt:4:30",
         absentEdge: { label: "calls", from: { file: site.file, name: declaration.caller } },
       });
     }
   });
 
-  const cases: Array<[string, string, Target, Target]> = [
+  const cases: Array<[string, string, Target, Target, string?]> = [
     ["topBare", "stamp", receiverStamp, topStamp],
     ["topThis", "stamp", receiverStamp, topStamp],
     ["topPlain", "stamp", receiverStamp, topStamp],
@@ -288,7 +289,7 @@ describe("Kotlin extension-body implicit receivers", () => {
     ["memberNested", "stamp", innerStamp, receiverStamp],
     ["memberPlain", "stamp", receiverStamp, hostStamp],
     ["memberPriority", "priority(", importedPriority, packagePriority],
-    ["memberSpecific", "specific(", specificReceiver, specificBase],
+    ["memberSpecific", "specific(", specificReceiver, specificBase, "app/Use.kt:7:16"],
     ["memberMore", "more(", moreReceiver, moreBase],
     ["memberProperty", "stamp", receiverStamp, hostStamp],
     ["lambdaPeer", "peer", peer, hostPeer],
@@ -302,20 +303,24 @@ describe("Kotlin extension-body implicit receivers", () => {
     ["memberLabelLambda", "stamp", receiverStamp, innerStamp],
     ["anonymousHolder", "stamp", receiverStamp, hostStamp],
   ];
-  it.each(cases)("%s binds %s to the accessible receiver declaration", async (caller, token, expected, decoy) => {
-    const site = { file: "app/Use.kt", line: lineOf(USE, `\"${caller}\"`), token };
-    await assertConsumerAgreement(fixture, {
-      ...site,
-      expected: { file: expected.file, line: expected.line },
-      edges: [{ label: "calls", from: { file: site.file, name: caller } }],
-    });
-    await assertConsumerAgreement(fixture, {
-      ...site,
-      mustNotMatch: decoy,
-      provablyNotAReference: true,
-      absentEdge: { label: "calls", from: { file: site.file, name: caller } },
-    });
-  });
+  it.each(cases)(
+    "%s binds %s to the accessible receiver declaration",
+    async (caller, token, expected, decoy, doubt) => {
+      const site = { file: "app/Use.kt", line: lineOf(USE, `\"${caller}\"`), token };
+      await assertConsumerAgreement(fixture, {
+        ...site,
+        expected: { file: expected.file, line: expected.line },
+        edges: [{ label: "calls", from: { file: site.file, name: caller } }],
+      });
+      await assertConsumerAgreement(fixture, {
+        ...site,
+        mustNotMatch: decoy,
+        provablyNotAReference: true,
+        unaccountedOccurrence: doubt,
+        absentEdge: { label: "calls", from: { file: site.file, name: caller } },
+      });
+    },
+  );
 
   it("leaves an unproven generic receiver unresolved before an enclosing member", async () => {
     await assertConsumerAgreement(fixture, {

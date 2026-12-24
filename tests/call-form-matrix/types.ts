@@ -225,6 +225,9 @@ export type MatrixCell = {
   decoyAmbiguous?: boolean;
   /** A coverage limit on both declarations even when the call and decoy exclusion are proven. */
   partialCoverageReason?: ReferenceCoverageReason;
+  /** Unaccounted tokens that limit the target or decoy coverage, as project-relative file:line:column. */
+  targetOccurrence?: string;
+  decoyOccurrence?: string;
   /** A variant of the project with the declaration moved; the answer must follow it. */
   moved?: MovedVariant;
   /** This target moves only when the fixture also updates its path-based imports. */

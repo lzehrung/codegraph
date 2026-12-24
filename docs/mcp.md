@@ -358,6 +358,7 @@ Key behavior:
 - **`explore`:** Defaults `includeSource: false` to stay small (CLI includes source by default). An exact indexed path query with `includeSource: true` adds `fileView`.
 - **`calls`:** Returns proven calls only (`includeHeuristic` does not enable guessing). Incoming calls include direct module and anonymous `callerContexts` unless `includeCallerContexts: false`.
 - **`rename_preview`:** Keep the `#` prefix on JS/TS private members. Comments and strings are opt-in; filename results are suggestions only. An `unresolved_reference` site from partial reference coverage lists the files that were not checked in `uncheckedFiles`.
+  An `unaccounted_occurrence` unsafe site points at the same-name token the reference list could not account for.
 - **`refactor_plan`:** Treat nested `rename.safe` as authoritative when `renameTo` is set. Check `sectionIssues`.
 - **`impact`:** Skip `changedSymbols[]` entries with `functionScoped: true` when following up with `refs` or `calls`.
 - **`review`:** MCP caps collections and reports `omittedCounts`, while `summary` keeps full totals. Symbols with `functionScoped: true` are locals and parameters.
@@ -365,7 +366,7 @@ Key behavior:
 ## Read MCP answers
 
 - **`freshness`:** `fresh` matches disk. `refreshed` updated after small edits. `stale` lists a reason and changed-file sample; wait for the watcher or call `refresh_index`. `unchecked` appears only on embedded manual-policy library sessions (rebuild SQLite artifacts with `codegraph artifact --sqlite`).
-- **`referenceCoverage` (`refs`):** `complete` means every statically linked candidate in the index was checked. `partial` lists reasons: `parser_degraded`, `parse_error` (ERROR/MISSING tree region for non-SCSS definitions), `unresolved_import`, `strategy_unavailable`, `name_equivalence_unavailable`, `unindexed_trait` (PHP), or `truncated`. Import hits include `importBinding` (`imported` vs `local`). Non-code targets return empty `refs`.
+- **`referenceCoverage` (`refs`):** `complete` means every statically linked candidate in the index was checked. `partial` lists reasons: `parser_degraded`, `parse_error` (ERROR/MISSING tree region for non-SCSS definitions), `unresolved_import`, `strategy_unavailable`, `name_equivalence_unavailable`, `unindexed_trait` (PHP), `unaccounted_occurrence`, or `truncated`. `unaccounted_occurrence` supplies a file and range in `unaccountedOccurrence` for a read token, not a skipped file. Import hits include `importBinding` (`imported` vs `local`). Non-code targets return empty `refs`.
 - **Truncation:** Check `truncated`, `omitted`, and `omittedCounts`. When `truncated` is true, counts are lower bounds. In `search`, `omittedCounts.indexedTextChunks` is separate from `omittedCounts.results`.
 - **`get_file`:** Reads live bytes without waiting for an index. Lines format as `<number><TAB><line>`; continue at `page.nextOffset`. Sensitive text configs return structural keys unless `allowSensitive: true`. `.p12` and `.pfx` return metadata only and reject raw reads.
 

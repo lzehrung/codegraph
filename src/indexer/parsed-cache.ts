@@ -1,7 +1,7 @@
 import { createHash } from "node:crypto";
 import fs from "node:fs";
 import fsp from "node:fs/promises";
-import { isMissingPathError } from "../util/errors.js";
+import { isFileSystemErrorCode, isMissingPathError } from "../util/errors.js";
 import { fileIdentityKey } from "../util/paths.js";
 import { logWithLevel, type LogLevel } from "../logging.js";
 import { detectSFCFramework } from "../languages/sfc.js";
@@ -259,6 +259,12 @@ export function rethrowStaleQuerySource(error: unknown): void {
 export function ignoreQueryParseFailure(error: unknown): null {
   rethrowStaleQuerySource(error);
   return null;
+}
+
+/** Whether a query could not use a file that the index lists: it is gone, changed, unreadable, or has no tree. */
+export function isQuerySourceUnavailable(error: unknown): boolean {
+  if (error instanceof StaleQuerySourceError || error instanceof SyntaxTreeUnavailableError) return true;
+  return isMissingPathError(error) || isFileSystemErrorCode(error, "EACCES") || isFileSystemErrorCode(error, "EPERM");
 }
 
 function markQuerySourceStale(index: ProjectIndex, cache: QuerySyntaxCache, fileKey: string, file: string): never {

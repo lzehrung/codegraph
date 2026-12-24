@@ -160,6 +160,7 @@ export async function runCellCore(cell: MatrixCell): Promise<void> {
         ...site,
         expected: "not_found",
         sameNameDeclaration: cell.decoy,
+        unaccountedOccurrence: cell.decoyOccurrence,
         ...(cell.decoyAmbiguous ? {} : { provablyNotAReference: true }),
         ...(edge ? { edges: [{ ...edge, absent: true }] } : {}),
       };
@@ -188,6 +189,7 @@ export async function runCellCore(cell: MatrixCell): Promise<void> {
     const resolved: ConsumerAgreementSite = {
       ...site,
       expected: { file: cell.expected.file, line: cell.expected.line },
+      unaccountedOccurrence: cell.targetOccurrence,
       requireCompleteCoverage: !cell.partialCoverageReason,
       ...(cell.keywordUse ? { keywordReceiver: true } : {}),
       ...(edges.length ? { edges } : {}),
@@ -196,6 +198,7 @@ export async function runCellCore(cell: MatrixCell): Promise<void> {
     const decoyExcluded: ConsumerAgreementSite = {
       ...site,
       mustNotMatch: cell.decoy,
+      unaccountedOccurrence: cell.decoyOccurrence,
       ...(cell.decoyAmbiguous ? {} : { provablyNotAReference: true }),
       ...(edge ? { absentEdge: edge } : {}),
     };

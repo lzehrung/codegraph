@@ -13,10 +13,17 @@ import {
   goToDefinition,
   type ProjectIndex,
 } from "../../src/index.js";
+import { expectReferenceDoubt, expectRenameDoubt } from "./coverage-witness.js";
 
 /** A token on a one-based line, optionally selecting a later occurrence on that line. */
 type TokenSite = readonly [line: number, token: string, occurrence?: number];
-type SelectorTarget = { declaration: TokenSite; reads: readonly TokenSite[]; noRename?: boolean; partial?: boolean };
+type SelectorTarget = {
+  declaration: TokenSite;
+  reads: readonly TokenSite[];
+  noRename?: boolean;
+  partial?: boolean;
+  doubt?: TokenSite;
+};
 export type MemberSelectorFixture = {
   language: string;
   file: string;
@@ -372,11 +379,11 @@ export const RUST_RETURN_RECORD_FIXTURE: MemberSelectorFixture = {
         [17, "Later", 1],
       ],
     },
-    { declaration: [21, "Range"], reads: [[22, "Range", 1]] },
+    { declaration: [21, "Range"], reads: [[22, "Range", 1]], doubt: [20, "Range"] },
     { declaration: [23, "Remote"], reads: [[25, "Remote"]] },
     { declaration: [24, "RemoteValue"], reads: [[25, "RemoteValue"]] },
     { declaration: [23, "Plain"], reads: [[26, "Plain"]] },
-    { declaration: [28, "Error"], reads: [[30, "Error"]] },
+    { declaration: [28, "Error"], reads: [[30, "Error"]], doubt: [27, "Error"] },
   ],
   members: [{ use: [22, "Range"] }, { use: [29, "Error"] }],
 };
@@ -581,7 +588,12 @@ export async function expectMemberSelectorReferences(
     const refs = await findReferences(index, declaration);
     expect(refs.status).toBe("ok");
     if (refs.status !== "ok") continue;
-    expect(refs.referenceCoverage.state).toBe(target.partial ? "partial" : "complete");
+    if (target.doubt) {
+      const { line, column } = selectorSite(fixture, file, target.doubt);
+      expectReferenceDoubt(refs.referenceCoverage, path.dirname(file), `${path.basename(file)}:${line}:${column}`);
+    } else {
+      expect(refs.referenceCoverage.state).toBe(target.partial ? "partial" : "complete");
+    }
     expect(refs.references.map((ref) => [ref.range.start.line, ref.range.start.column])).toEqual(
       targetPositions(fixture, file, target),
     );
@@ -628,8 +640,13 @@ export async function expectMemberSelectorRename(
       handle: `${fixture.file}:${declaration.line}:${declaration.column}`,
       newName: "renamed",
     });
-    expect(preview.safe).toBe(true);
-    expect(preview.unsafeSites).toEqual([]);
+    if (target.doubt) {
+      const { line, column } = selectorSite(fixture, file, target.doubt);
+      expectRenameDoubt(preview, `${fixture.file}:${line}:${column}`);
+    } else {
+      expect(preview.safe).toBe(true);
+      expect(preview.unsafeSites).toEqual([]);
+    }
     expect(preview.edits.map((edit) => [edit.range.start.line, edit.range.start.column])).toEqual(
       targetPositions(fixture, file, target),
     );

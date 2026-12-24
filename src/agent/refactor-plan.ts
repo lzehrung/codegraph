@@ -8,6 +8,7 @@ import {
   type TypeHierarchyResult,
 } from "../indexer/type-hierarchy.js";
 import type { BuildOptions } from "../indexer/types.js";
+import { mapReferenceCoverageFiles } from "../indexer/reference-context.js";
 import type { AgentExplanationReferenceCoverage } from "./explain.js";
 import { shapeCandidateTests } from "./candidate-tests.js";
 import { classifySensitiveFile } from "./file-view.js";
@@ -112,16 +113,9 @@ export async function buildRefactorPlanInSnapshot(
     };
   });
   const referenceCoverage = referenceResult.referenceCoverage
-    ? {
-        ...referenceResult.referenceCoverage,
-        ...(referenceResult.referenceCoverage.affectedFiles
-          ? {
-              affectedFiles: referenceResult.referenceCoverage.affectedFiles.map((file) =>
-                normalizeAgentFilePath(snapshot.root, file),
-              ),
-            }
-          : {}),
-      }
+    ? mapReferenceCoverageFiles(referenceResult.referenceCoverage, (file) =>
+        normalizeAgentFilePath(snapshot.root, file),
+      )
     : undefined;
   const callersResult = findCallHierarchy(snapshot.symbolGraph, resolved.id, "incoming", {
     depth: 1,

@@ -8,7 +8,14 @@ import { cppFilesWithUnboundModuleImport } from "../src/indexer/cpp-module-impor
 import { __querySyntaxCacheStatsForTests } from "../src/indexer/parsed-cache.js";
 import type { BuildOptions, BuildReport } from "../src/indexer/types.js";
 import { normalizePath } from "../src/util/paths.js";
-import { UNDOUBTED, coverageAt, doubtedBy, renameAt } from "./helpers/cpp-ambiguous-module.js";
+import {
+  UNDOUBTED,
+  coverageAt,
+  doubtedBy,
+  renameAt,
+  renameDoubtAt,
+  unaccountedAt,
+} from "./helpers/cpp-ambiguous-module.js";
 import { createTempRootRegistry } from "./helpers/filesystem.js";
 import {
   WARM_BUILDS,
@@ -69,6 +76,7 @@ const ALPHA = { file: "alpha.cppm", line: 2, token: "greet" };
 const BETA = { file: "beta.cppm", line: 2, token: "greet" };
 const DECOY = { file: "decoy.cppm", line: 2, token: "greet" };
 const UNSAFE_RENAME = { safe: false, reasons: ["unresolved_reference"] };
+const AMBIGUOUS_CALL = "main.cpp:2:20";
 
 describe("which imports make the references of a twice-declared C++ module partial", () => {
   it("ignores the star import of any other language that spells the module", async () => {
@@ -89,7 +97,7 @@ describe("which imports make the references of a twice-declared C++ module parti
       expect(await coverageAt(root, snapshot, site), site.file).toEqual(doubtedBy("main.cpp", "second.hpp"));
       expect(await renameAt(root, snapshot, site), site.file).toEqual(UNSAFE_RENAME);
     }
-    expect(await coverageAt(root, snapshot, DECOY)).toEqual(UNDOUBTED);
+    expect(await coverageAt(root, snapshot, DECOY)).toEqual(unaccountedAt(AMBIGUOUS_CALL));
   });
 
   it("names an importer whose import a preprocessor conditional guards, whatever the branch", async () => {
@@ -102,7 +110,7 @@ describe("which imports make the references of a twice-declared C++ module parti
       );
       expect(await renameAt(root, snapshot, site), site.file).toEqual(UNSAFE_RENAME);
     }
-    expect(await coverageAt(root, snapshot, DECOY)).toEqual(UNDOUBTED);
+    expect(await coverageAt(root, snapshot, DECOY)).toEqual(unaccountedAt("guarded.hpp:4:25"));
   });
 
   it("names a conditional importer beside an unconditional one", async () => {
@@ -180,7 +188,7 @@ describe("a twice-declared C++ module that a `.h` header declares", () => {
       );
       expect(await renameAt(root, snapshot, site), site.file).toEqual(UNSAFE_RENAME);
     }
-    expect(await coverageAt(root, snapshot, DECOY)).toEqual(UNDOUBTED);
+    expect(await coverageAt(root, snapshot, DECOY)).toEqual(unaccountedAt(AMBIGUOUS_CALL));
   });
 
   it("answers the same where the extension maps `.h` to C++", async () => {
@@ -190,7 +198,7 @@ describe("a twice-declared C++ module that a `.h` header declares", () => {
     for (const site of [HEADER_ALPHA, BETA, GAMMA]) {
       expect(await coverageAt(root, snapshot, site), site.file).toEqual(doubtedBy("main.cpp", "second.hpp"));
     }
-    expect(await coverageAt(root, snapshot, DECOY)).toEqual(UNDOUBTED);
+    expect(await coverageAt(root, snapshot, DECOY)).toEqual(unaccountedAt(AMBIGUOUS_CALL));
   });
 
   it("answers from a reopened disk cache that parsed nothing, and names an importer added after it", async () => {
@@ -220,7 +228,7 @@ describe("a twice-declared C++ module that a `.h` header declares", () => {
         expect(await coverageAt(root, updated, site), site.file).toEqual(doubtedBy("main.cpp"));
         expect(await coverageAt(root, updated, site), site.file).toEqual(await coverageAt(root, cold, site));
       }
-      expect(await coverageAt(root, updated, DECOY)).toEqual(UNDOUBTED);
+      expect(await coverageAt(root, updated, DECOY)).toEqual(unaccountedAt(AMBIGUOUS_CALL));
     } finally {
       closeDiskCacheDatabase(root, options);
     }
@@ -268,8 +276,9 @@ describe("a module that a facade re-exports", () => {
       expect(await coverageAt(root, snapshot, site), site.file).toEqual(doubtedBy("facade.cppm"));
       expect(await renameAt(root, snapshot, site), site.file).toEqual(UNSAFE_RENAME);
     }
-    expect(await coverageAt(root, snapshot, DECOY)).toEqual(UNDOUBTED);
-    expect(await renameAt(root, snapshot, DECOY)).toEqual({ safe: true, reasons: [] });
+    const unresolvedCall = "facade.cppm:3:33";
+    expect(await coverageAt(root, snapshot, DECOY)).toEqual(unaccountedAt(unresolvedCall));
+    expect(await renameAt(root, snapshot, DECOY)).toEqual(renameDoubtAt(unresolvedCall));
     const answers = await probeAnswers(root, snapshot, {
       uses: [
         { file: "facade.cppm", line: 3, token: "greet" },
@@ -285,12 +294,12 @@ describe("a module that a facade re-exports", () => {
     expect(answers.references).toEqual([
       { coverage: "partial", sites: ["alpha.cppm:2:12"] },
       { coverage: "partial", sites: ["beta.cppm:2:12"] },
-      { coverage: "complete", sites: ["decoy.cppm:2:12"] },
+      { coverage: "partial", sites: ["decoy.cppm:2:12"], unaccountedOccurrence: unresolvedCall },
     ]);
     expect(answers.renames).toEqual([
       { safe: false, sites: ["alpha.cppm:2:12"] },
       { safe: false, sites: ["beta.cppm:2:12"] },
-      { safe: true, sites: ["decoy.cppm:2:12"] },
+      { safe: false, sites: ["decoy.cppm:2:12"] },
     ]);
   });
 });
@@ -313,15 +322,17 @@ describe("what the first references query of a twice-declared C++ module reads",
       ]),
     );
 
-  it("reads no importer to attribute it", async () => {
+  it("attributes ambiguous importers without reading them for the occurrence proof", async () => {
     const ambiguous = await roots.create("cg-cpp-module-reads-ambiguous-");
     await writeFiles(ambiguous, { ...DECLARERS, ...importers("shared") });
     const control = await roots.create("cg-cpp-module-reads-control-");
     // The same importers of a module with one declarer: no importer links the queried declaration either way.
     await writeFiles(control, { ...DECLARERS, ...importers("other") });
     const controlReads = await filesReadByFirstQuery(control, ALPHA);
-    expect(controlReads).toBeLessThan(8);
-    expect(await filesReadByFirstQuery(ambiguous, ALPHA)).toBe(controlReads);
+    const ambiguousReads = await filesReadByFirstQuery(ambiguous, ALPHA);
+    // The single-declarer control has no earlier guard, so the proof must read the same-name tokens.
+    expect(ambiguousReads).toBeLessThan(8);
+    expect(controlReads).toBeGreaterThan(ambiguousReads);
     // The importers are still all named.
     expect(await coverageAt(ambiguous, await coldSnapshot(ambiguous), ALPHA)).toEqual(
       doubtedBy(...Array.from({ length: 8 }, (_, index) => `use${index}.cpp`)),
@@ -352,7 +363,7 @@ describe("which imports a reopened disk cache keeps", () => {
         expect(await coverageAt(root, snapshot, site), site.file).toEqual(await coverageAt(root, cold, site));
         expect(await renameAt(root, snapshot, site), site.file).toEqual(UNSAFE_RENAME);
       }
-      expect(await coverageAt(root, snapshot, DECOY)).toEqual(UNDOUBTED);
+      expect(await coverageAt(root, snapshot, DECOY)).toEqual(unaccountedAt(AMBIGUOUS_CALL));
     } finally {
       closeDiskCacheDatabase(root, options);
     }
@@ -452,9 +463,9 @@ const GUARDED_TWICE_DECLARED: ProbedAnswers = {
   gotos: ["not_found", "alpha.cppm:3:12", "alpha.cppm:4:25", "decoy.cppm:2:12"],
   references: [
     { coverage: "partial", sites: ["alpha.cppm:3:12", "alpha.cppm:6:27"] },
-    { coverage: "complete", sites: ["alpha.cppm:4:25", "alpha.cppm:6:46"] },
+    { coverage: "partial", sites: ["alpha.cppm:4:25", "alpha.cppm:6:46"], unaccountedOccurrence: "guarded.cpp:4:24" },
     { coverage: "partial", sites: ["beta.cppm:2:12"] },
-    { coverage: "complete", sites: ["decoy.cppm:2:12", "neighbor.cpp:2:24"] },
+    { coverage: "partial", sites: ["decoy.cppm:2:12", "neighbor.cpp:2:24"], unaccountedOccurrence: "guarded.cpp:4:24" },
   ],
   calls: [
     "alpha.cppm:own -> alpha.cppm:greet @alpha.cppm:6:27",
@@ -465,7 +476,11 @@ const GUARDED_TWICE_DECLARED: ProbedAnswers = {
   // module; the exported function and the other declaration are unsafe because the guarded call may reach either.
   renames: [
     { safe: false, sites: ["alpha.cppm:3:12", "alpha.cppm:6:27"], warnings: ["unresolved_reference:alpha.cppm:3:12"] },
-    { safe: true, sites: ["alpha.cppm:4:25", "alpha.cppm:6:46"], warnings: [] },
+    {
+      safe: false,
+      sites: ["alpha.cppm:4:25", "alpha.cppm:6:46"],
+      warnings: ["unaccounted_occurrence:guarded.cpp:4:24"],
+    },
     { safe: false, sites: ["beta.cppm:2:12"], warnings: ["unresolved_reference:beta.cppm:2:12"] },
     {
       safe: false,

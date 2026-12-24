@@ -59,7 +59,7 @@ Queries reuse the disk index automatically; `init`, `index`, and `sync` are not 
 
 ## When to trust an answer
 
-- Require `referenceCoverage.state: complete` before claiming no other uses. Any `partial` reason means candidates were skipped (pretty `refs` and `rename-preview` name them; JSON has `referenceCoverage.affectedFiles` and `unsafeSites[].uncheckedFiles`); `complete` still covers indexed candidates only, not dynamic imports or wider compiler units outside same-directory lookup.
+- Require `referenceCoverage.state: complete` before claiming no other uses. For `unaccounted_occurrence`, read the indicated token before renaming or deleting; JSON gives `referenceCoverage.unaccountedOccurrence` with the file and range. Skipped files use `referenceCoverage.affectedFiles` or `unsafeSites[].uncheckedFiles`. Even `complete` covers indexed candidates only, not dynamic imports or wider compiler units outside same-directory lookup.
 - Missing `calls`, `type_hierarchy`, or `implementations` edges do not prove absence.
 - `truncated`, `omitted`, and `omittedCounts` mark incomplete results; narrow the query or raise the limit.
 - `sourceTooLarge` and `queryFailure` in `analysis` / backend reports mean skipped or failed work, not absent symbols.

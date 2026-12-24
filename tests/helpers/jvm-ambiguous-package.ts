@@ -5,8 +5,8 @@ import { findReferences, goToDefinition, symbolId } from "../../src/index.js";
 import { normalizePath } from "../../src/util/paths.js";
 import { requestAt, siteOf, type Site } from "./warm-builds.js";
 
-/** What one declaration's references and rename report. `coverage` is `complete`, or `partial` with its reasons and files. */
-export type DeclarationAnswer = { coverage: string; sites: string[]; safe: boolean };
+/** Coverage with its reason and file or token location, the exact reference sites, and rename safety. */
+export type DeclarationAnswer = { coverage: string; sites: string[]; safe: boolean; renameOccurrence?: string };
 export type Answers = {
   gotos: Record<string, string>;
   declarations: Record<string, DeclarationAnswer>;
@@ -51,17 +51,27 @@ export async function answersAt(root: string, snapshot: AgentProjectSnapshot, pr
       probe.maxReferences ? { maxReferences: probe.maxReferences } : undefined,
     );
     if (found.status !== "ok") throw new Error(`${label}: ${found.reason}`);
-    const { state, reasons = [], affectedFiles = [] } = found.referenceCoverage;
-    const affected = affectedFiles.map((file) => normalizePath(path.relative(root, file))).sort();
+    const { state, reasons = [], affectedFiles = [], unaccountedOccurrence } = found.referenceCoverage;
+    const witness = unaccountedOccurrence && siteOf(root, unaccountedOccurrence.file, unaccountedOccurrence.range);
+    const affected =
+      witness ??
+      affectedFiles
+        .map((file) => normalizePath(path.relative(root, file)))
+        .sort()
+        .join(" ");
     const preview = await previewRenameInSnapshot(snapshot, {
       root,
       handle: symbolId(found.definition),
       newName: "Renamed",
     });
+    const renameDoubt = !witness && preview.unsafeSites.find(({ reason }) => reason === "unaccounted_occurrence");
     declarations[label] = {
-      coverage: state === "complete" ? state : `${state} ${reasons.join(",")}: ${affected.join(" ")}`,
+      coverage: state === "complete" ? state : `${state} ${reasons.join(",")}: ${affected}`,
       sites: found.references.map((reference) => siteOf(root, reference.file, reference.range)).sort(),
       safe: preview.safe,
+      ...(renameDoubt
+        ? { renameOccurrence: siteOf(root, path.join(root, renameDoubt.location.file), renameDoubt.location.range) }
+        : {}),
     };
   }
   return { gotos, declarations, ...(probe.edges ? { edges: edgesOf(root, snapshot) } : {}) };
@@ -70,4 +80,8 @@ export async function answersAt(root: string, snapshot: AgentProjectSnapshot, pr
 /** The coverage of a declaration whose name an import cannot bind: partial, naming each importing file. */
 export function doubtedBy(...files: string[]): string {
   return `partial unresolved_import: ${files.join(" ")}`;
+}
+
+export function unaccountedAt(site: string): Pick<DeclarationAnswer, "coverage" | "safe"> {
+  return { coverage: `partial unaccounted_occurrence: ${site}`, safe: false };
 }

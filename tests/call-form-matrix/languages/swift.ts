@@ -883,6 +883,7 @@ export const swiftCells: MatrixCell[] = [
     use: { file: "gen.swift", line: 9, token: "arguments", occurrence: 2 },
     expected: { file: "gen.swift", line: 8, token: "arguments" },
     decoy: { file: "gen.swift", line: 3, token: "arguments" },
+    decoyOccurrence: "gen.swift:9:44",
     decoyKind: "callable",
   },
   {

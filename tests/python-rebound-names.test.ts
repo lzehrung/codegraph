@@ -695,7 +695,8 @@ describe("Python star imports of a module without an export list", () => {
     await inEveryIndexMode("cg-py-star-members-", sources, async (fixture, index) => {
       await expectGoto(fixture, index, WIDGET_STAR.at("state", "keyword label"), "not_found");
       await expectGoto(fixture, index, WIDGET_STAR.at("state", "bare read"), "not_found");
-      await expectReferences(fixture, index, member, [member], "complete");
+      // The unrelated keyword label is not an edit but cannot yet be ruled out by lookup.
+      await expectReferences(fixture, index, member, [member], WIDGET_STAR.at("state", "keyword label"));
     });
   });
 });

@@ -112,7 +112,7 @@ function serializeIndex(index: ProjectIndex): SerializedIndex {
 }
 
 /** What `findReferences` answers for file 4's `helper`, whose same-named decoys sit in every other file. */
-type HelperReferences = { coverage: "complete" | "partial"; sites: string[] };
+type HelperReferences = { coverage: "complete" | "partial"; sites: string[]; occurrence: string | undefined };
 
 async function referencesToHelper(index: ProjectIndex): Promise<HelperReferences> {
   const module = [...index.byFile.values()].find((candidate) => candidate.file.endsWith("/file-4.ts"));
@@ -122,7 +122,12 @@ async function referencesToHelper(index: ProjectIndex): Promise<HelperReferences
   const answer = await findReferences(index, { file: module.file, line, column });
   if (answer.status !== "ok") throw new Error(answer.reason);
   const sites = answer.references.map((reference) => `${path.basename(reference.file)}:${reference.range.start.line}`);
-  return { coverage: answer.referenceCoverage.state, sites: sites.sort() };
+  const doubted = answer.referenceCoverage.unaccountedOccurrence;
+  return {
+    coverage: answer.referenceCoverage.state,
+    sites: sites.sort(),
+    occurrence: doubted && `${path.basename(doubted.file)}:${doubted.range.start.line}:${doubted.range.start.column}`,
+  };
 }
 
 describe("native worker pool enablement", () => {
@@ -627,8 +632,10 @@ describe.runIf(isNativeTreeSitterAvailable())("native worker pool growth", () =>
       expect(serializeIndex(index)).toEqual(serial.output);
       const references = await referencesToHelper(index);
       expect(references).toEqual(serial.references);
-      // The decoy `helper` declared in every other file is no reference to file 4's.
-      expect(references.coverage).toBe("complete");
+      // The imported side of `helper as previousHelper` names file 3, not file 4's declaration.
+      // Positioned lookup does not prove that distinction, so the sites stay exact but coverage is partial.
+      expect(references.coverage).toBe("partial");
+      expect(references.occurrence).toBe("file-4.ts:1:18");
       expect([...new Set(references.sites.map((site) => site.split(":")[0]))]).toEqual(["file-4.ts", "file-5.ts"]);
     }
 

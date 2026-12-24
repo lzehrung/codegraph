@@ -235,8 +235,10 @@ export async function answerProjectRecords(api, project, seenLanguages = new Set
     const coverage = result.referenceCoverage;
     const reasons = [...(coverage.reasons ?? [])].sort();
     const affected = (coverage.affectedFiles ?? []).map(place);
+    const doubt = coverage.unaccountedOccurrence;
+    const doubtSite = doubt ? ` at=${place(doubt.file)}:${span(doubt.range)}` : "";
     records.push(
-      `refs ${label} -> ok ${definition(result.definition)} coverage=${coverage.state} scope=${coverage.scope} reasons=${JSON.stringify(reasons)} affected=${JSON.stringify(affected)} count=${result.references.length}${metadataToken("prov", result.provenance, place)}`,
+      `refs ${label} -> ok ${definition(result.definition)} coverage=${coverage.state} scope=${coverage.scope} reasons=${JSON.stringify(reasons)} affected=${JSON.stringify(affected)}${doubtSite} count=${result.references.length}${metadataToken("prov", result.provenance, place)}`,
     );
     for (const [order, ref] of result.references.entries()) {
       records.push(

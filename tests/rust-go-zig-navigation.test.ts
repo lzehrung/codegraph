@@ -4,6 +4,7 @@ import path from "node:path";
 import { describe, expect, it } from "vitest";
 import { buildProjectIndex, buildSymbolGraphDetailed, findReferences, goToDefinition } from "../src/index.js";
 import { fileIdentityKey } from "../src/util/paths.js";
+import { expectReferenceDoubt } from "./helpers/coverage-witness.js";
 
 async function writeFixture(root: string, files: Record<string, string>): Promise<void> {
   for (const [rel, text] of Object.entries(files)) {
@@ -177,7 +178,8 @@ describe("Go unexported cross-package access", () => {
       const hiddenRefFiles = hiddenRefs.references.map((reference) => fileIdentityKey(reference.file));
       expect(hiddenRefFiles).not.toContain(fileIdentityKey(mainFile));
       expect(hiddenRefFiles.some((file) => file === fileIdentityKey(util2File))).toBe(true);
-      expect(hiddenRefs.referenceCoverage?.state).toBe("complete");
+      // Go forbids this cross-package selector, but lookup does not identify an alternative declaration there.
+      expectReferenceDoubt(hiddenRefs.referenceCoverage, root, "main/main.go:7:8");
 
       const graph = await buildSymbolGraphDetailed(index);
       const mainFnId = [...graph.nodes.entries()].find(

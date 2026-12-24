@@ -361,7 +361,11 @@ function writePrettyReferences(context: NavigationCommandContext, result: FindRe
     const skipped = coverage.affectedFiles?.length
       ? `; skipped ${formatFileList(coverage.affectedFiles.map((file) => toProjectDisplayPath(context.projectRootFs, file)))}`
       : "";
-    context.writeStdoutLine(`note: reference coverage partial${reasons}${skipped}`);
+    const occurrence = coverage.unaccountedOccurrence;
+    const site = occurrence
+      ? `; unaccounted at ${toProjectDisplayPath(context.projectRootFs, occurrence.file)}:${occurrence.range.start.line}:${occurrence.range.start.column}`
+      : "";
+    context.writeStdoutLine(`note: reference coverage partial${reasons}${skipped}${site}`);
   }
 }
 

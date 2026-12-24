@@ -1,6 +1,14 @@
 import type { ReferenceHooks } from "../name-resolution-types.js";
 
 export const rubyReferenceHooks: ReferenceHooks = {
+  occurrenceTokenTypes: ["hash_key_symbol"],
+  occurrenceRole(node) {
+    if (node.type === "string_content") return "other";
+    // `{ name: }` both writes a key and reads a local name or calls a bare method.
+    if (node.type === "hash_key_symbol" && node.parent?.type === "pair") {
+      return node.parent.namedChildren.length === 1 ? "multiple" : "other";
+    }
+  },
   exportedNameSeparator: "::",
   // `def Foo.name` and `def klass.name` define a method of that object wherever they stand, so its calls go through the
   // object (`Foo.name`) and each same-named site is checked as a receiver member call.

@@ -302,13 +302,18 @@ describe("warm Python source root bindings", () => {
       ],
       declarations: [PYTHON_SRC_DECLARATION],
       rename: true,
+      detail: true,
     };
     const readAnswers = async (index: ProjectIndex, sites: ProbeSites) =>
       await probeAnswers(root, await snapshotOf(root, index), sites);
     try {
       const first = await buildProjectIndexIncremental(root, disk);
       const exact = await readAnswers(first, probe);
-      expect(exact.renames[0]).toMatchObject({ safe: true });
+      // The nested project cannot bind its same-spelled import to this declaration.
+      expect(exact.renames[0]).toMatchObject({
+        safe: false,
+        warnings: ["unaccounted_occurrence:examples/tutorial/run.py:1:20"],
+      });
       const rename = exact.renames[0];
       if (typeof rename !== "object") throw new Error("Missing packaged rename");
       expect(rename.sites.filter((site) => /tests\/(?:alias|plain)/u.test(site))).toEqual([
@@ -318,7 +323,10 @@ describe("warm Python source root bindings", () => {
       ]);
       const refs = exact.references[0];
       if (typeof refs !== "object") throw new Error("Missing packaged references");
-      expect(refs.coverage).toBe("complete");
+      expect(refs).toMatchObject({
+        coverage: "partial",
+        unaccountedOccurrence: "examples/tutorial/run.py:1:20",
+      });
       expect(refs.sites.filter((site) => /tests\/(?:alias|plain)/u.test(site))).toEqual([
         "tests/alias.py:2:29",
         "tests/alias.py:2:39",
@@ -768,10 +776,12 @@ describe("the detailed graph a disk session serves for a Python module no listin
     declarations: [{ file: "decoy.py", line: 1, token: "run" }],
     rename: false,
   };
-  // The ignored module stays unlisted, so its call stays unresolved, and the decoy keeps its own call.
+  // The ignored module stays unlisted. Its unresolved call is a doubt, not a reference to the decoy.
   const MODULE_ANSWERS = {
     gotos: ["not_found", "decoy.py:1:5"],
-    references: [{ coverage: "complete", sites: ["decoy.py:1:5", "user.py:5:33"] }],
+    references: [
+      { coverage: "partial", sites: ["decoy.py:1:5", "user.py:5:33"], unaccountedOccurrence: "user.py:5:19" },
+    ],
     calls: ["user.py:dispatch -> decoy.py:run @user.py:5:27"],
     renames: [],
   };

@@ -12,7 +12,8 @@ import { rubyReferenceHooks } from "./ruby-references.js";
 import { rustGraphImportHooks, rustReferenceHooks } from "./rust-references.js";
 import { scssReferenceHooks } from "./scss-references.js";
 import { swiftGraphImportHooks, swiftReferenceHooks } from "./swift-references.js";
-import { typescriptReferenceHooks } from "./typescript-references.js";
+import { javascriptReferenceHooks, typescriptReferenceHooks } from "./typescript-references.js";
+import { isExportedDeclaration } from "../declaration-visibility.js";
 import type { ImportNameHooks, ReferenceHooks } from "../name-resolution-types.js";
 
 const NO_REFERENCE_RULES: ReferenceHooks = {};
@@ -20,8 +21,13 @@ const REFERENCE_RULES: Readonly<Record<string, ReferenceHooks>> = {
   c: cReferenceHooks,
   cpp: cppReferenceHooks,
   csharp: csharpReferenceHooks,
+  js: javascriptReferenceHooks,
   java: javaReferenceHooks,
   kotlin: kotlinReferenceHooks,
+  go: {
+    occurrenceLocalSelector: true,
+    occurrenceRole: (node) => (node.type === "package_identifier" ? "other" : undefined),
+  },
   php: phpReferenceHooks,
   python: pythonReferenceHooks,
   ruby: rubyReferenceHooks,
@@ -30,6 +36,9 @@ const REFERENCE_RULES: Readonly<Record<string, ReferenceHooks>> = {
   swift: swiftReferenceHooks,
   ts: typescriptReferenceHooks,
   tsx: typescriptReferenceHooks,
+  zig: {
+    occurrenceFileLocal: (node, { sup }) => sup.isDeclarationName(node) && !isExportedDeclaration(sup.id, node),
+  },
 };
 
 const NO_GRAPH_IMPORT_RULES: ImportNameHooks = {};

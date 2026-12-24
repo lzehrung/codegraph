@@ -6,6 +6,7 @@ import { buildProjectIndex, buildSymbolGraphDetailed, findReferences, goToDefini
 import type { ProjectIndex } from "../src/index.js";
 import { createAgentSession } from "../src/agent/session.js";
 import { previewRenameWithSession } from "../src/agent/rename-preview.js";
+import { referenceDoubtSite } from "./helpers/coverage-witness.js";
 
 const options = { cache: "off" as const, threads: 1, useNativeWorkers: false };
 const MAIN = "fixture.rb";
@@ -18,7 +19,11 @@ type Fixture = {
   /** The line `goToDefinition` answers at a token, or `not_found`. */
   gotoLine(line: number, token: string, occurrence?: number, name?: string): Promise<number | "not_found">;
   /** Reference sites (`file:line`, the file only when it is not `fixture.rb`) and coverage of the declaration at a token. */
-  references(line: number, token: string, name?: string): Promise<{ sites: string[]; coverage: string }>;
+  references(
+    line: number,
+    token: string,
+    name?: string,
+  ): Promise<{ sites: string[]; coverage: string; doubt?: string }>;
   /** Whether the rename preview at a token is safe. */
   renameIsSafe(line: number, token: string, name?: string): Promise<boolean>;
   /** How many `calls` edges have a site on `line` and a target declared on `targetLine`. */
@@ -57,12 +62,14 @@ async function withFixture(
       async references(line, token, name) {
         const refs = await findReferences(index, at(line, token, 1, name));
         if (refs.status !== "ok") throw new Error(`No references at ${name ?? MAIN}:${line}:${token}`);
+        const doubt = referenceDoubtSite(refs.referenceCoverage, root);
         return {
           sites: refs.references.map((ref) => {
             const file = path.basename(ref.file);
             return file === MAIN ? `${ref.range.start.line}` : `${file}:${ref.range.start.line}`;
           }),
           coverage: refs.referenceCoverage.state,
+          ...(doubt && { doubt }),
         };
       },
       async renameIsSafe(line, token, name = MAIN) {
@@ -373,9 +380,17 @@ it("keeps a type name off the class methods of a sibling or a subclass", async (
     expect(await fixture.gotoLine(12, "area")).toBe("not_found");
     expect(await fixture.gotoLine(13, "make")).toBe(2);
     expect(await fixture.gotoLine(14, "area")).toBe("not_found");
-    expect(await fixture.references(5, "new")).toEqual({ sites: ["5", "9"], coverage: "complete" });
-    expect(await fixture.renameIsSafe(5, "new")).toBe(true);
-    expect(await fixture.references(6, "area")).toEqual({ sites: ["6", "11"], coverage: "complete" });
+    expect(await fixture.references(5, "new")).toEqual({
+      sites: ["5", "9"],
+      coverage: "partial",
+      doubt: "fixture.rb:10:10",
+    });
+    expect(await fixture.renameIsSafe(5, "new")).toBe(false);
+    expect(await fixture.references(6, "area")).toEqual({
+      sites: ["6", "11"],
+      coverage: "partial",
+      doubt: "fixture.rb:12:11",
+    });
   });
 });
 
@@ -555,8 +570,8 @@ it("reaches no top-level def self through a type name", async () => {
   ].join("\n");
   await withFixture(source, async (fixture) => {
     expect(await fixture.gotoLine(6, "bar")).toBe("not_found");
-    expect(await fixture.references(1, "bar")).toEqual({ sites: ["1"], coverage: "complete" });
-    expect(await fixture.references(3, "bar")).toEqual({ sites: ["3"], coverage: "complete" });
+    expect(await fixture.references(1, "bar")).toEqual({ sites: ["1"], coverage: "partial", doubt: "fixture.rb:6:8" });
+    expect(await fixture.references(3, "bar")).toEqual({ sites: ["3"], coverage: "partial", doubt: "fixture.rb:6:8" });
   });
 });
 

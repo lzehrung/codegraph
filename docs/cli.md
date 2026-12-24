@@ -506,9 +506,10 @@ Each line is a location: the two imports, the two calls, and the definition. No 
 | `--line <line>`                 | 1-based line number.                          | none    |
 | `--col <col>`, `--column <col>` | Column, as Codegraph prints it.               | none    |
 
-Coverage is `partial` when Codegraph could not check a candidate, so the answer may miss uses. Pretty output then ends with `note: reference coverage partial (<reasons>); skipped <files>`, which names up to three skipped files and counts the rest. `--json` adds `referenceCoverage.affectedFiles`, the full list. Search those files yourself before you rename or delete. [Read a partial answer](./mcp.md#read-a-partial-answer) shows a case.
+Coverage is `partial` when the answer may miss uses. Pretty output adds `note: reference coverage partial (<reasons>)`. When files were skipped, it shows up to three of them; `--json` lists them in `referenceCoverage.affectedFiles`. [Read a partial answer](./mcp.md#read-a-partial-answer) shows a case.
 
-- `partial` lists ordered `reasons`: `parser_degraded`, `parse_error`, `unresolved_import`, `strategy_unavailable`, `name_equivalence_unavailable`, `unindexed_trait`, `truncated`.
+- `partial` lists ordered `reasons`: `parser_degraded`, `parse_error`, `unresolved_import`, `strategy_unavailable`, `name_equivalence_unavailable`, `unindexed_trait`, `unaccounted_occurrence`, `truncated`.
+- `unaccounted_occurrence` points to a same-name token that Codegraph read but could not account for. Pretty output shows `unaccounted at <file>:<line>:<column>`; JSON gives `referenceCoverage.unaccountedOccurrence` with a file and range.
 - Import references include `via.importBinding`: `imported` (source name) or `local` (alias/default binding).
 - `provenance.resolution` and `provenance.confidence` describe target selection, not reference coverage.
 - For JSON module targets (including imported ones), `refs` returns `not_found` with exit code `1`; `goto` still resolves the synthetic default export.
@@ -959,6 +960,7 @@ Unsafe sites: 1
 <!-- example:cli-rename-preview:end -->
 
 `Safe: yes` means every edit comes from a proven reference. `createOrder` is `partial` in `refs` (see [Read a partial answer](./mcp.md#read-a-partial-answer)), so its preview is `Safe: no`. Check `Unsafe sites` by hand. `(not checked: ...)` names up to three files that reference coverage skipped; `--json` lists them all in `unsafeSites[].uncheckedFiles`.
+An `unaccounted_occurrence` unsafe site points at the token that needs checking, not at the definition.
 
 | Option                  | Purpose                                                                                 | Default   |
 | ----------------------- | --------------------------------------------------------------------------------------- | --------- |

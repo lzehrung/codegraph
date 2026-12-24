@@ -503,11 +503,13 @@ describe("a file that an ignore rule hides takes its callers' answers with it", 
         { safe: false, sites: OTHER_MODULE_SITES },
       ],
     },
-    // The module that main.cpp imports is hidden, so its calls resolve to nothing, its rename has no declaration to edit,
-    // and the module that stays keeps its own references, calls and rename edits.
+    // The hidden module's call is unbound; the other module keeps its own sites but doubts the unbound call.
     hiddenAnswers: {
       gotos: ["not_found", "other.cppm:2:12"],
-      references: ["not_found", OTHER_MODULE_REFERENCES],
+      references: [
+        "not_found",
+        { coverage: "partial", sites: OTHER_MODULE_SITES, unaccountedOccurrence: "main.cpp:2:22" },
+      ],
       calls: [OTHER_MODULE_CALL],
       renames: ["not_found", { safe: false, sites: OTHER_MODULE_SITES }],
     },
@@ -631,20 +633,21 @@ describe("a file that an ignore rule hides takes its callers' answers with it", 
         { safe: true, sites: ["src/alt/Shape.kt:2:5", "src/app/Neighbor.kt:2:12", "src/app/Neighbor.kt:3:18"] },
       ],
     },
-    // The decoy keeps complete coverage here: the hidden package never named it.
+    // The import of the hidden package does not bind. It is a doubt, not a new site in the decoy's list.
     hiddenAnswers: {
       gotos: ["not_found", "not_found", "src/alt/Shape.kt:2:5"],
       references: [
         "not_found",
         {
-          coverage: "complete",
+          coverage: "partial",
           sites: ["src/alt/Shape.kt:2:5", "src/app/Neighbor.kt:2:12", "src/app/Neighbor.kt:3:18"],
+          unaccountedOccurrence: "src/app/Use.kt:2:12",
         },
       ],
       calls: ["src/app/Neighbor.kt:neighbor -> src/alt/Shape.kt:area @src/app/Neighbor.kt:3:18"],
       renames: [
         "not_found",
-        { safe: true, sites: ["src/alt/Shape.kt:2:5", "src/app/Neighbor.kt:2:12", "src/app/Neighbor.kt:3:18"] },
+        { safe: false, sites: ["src/alt/Shape.kt:2:5", "src/app/Neighbor.kt:2:12", "src/app/Neighbor.kt:3:18"] },
       ],
     },
   } satisfies Omit<HiddenFileProbe, "discovery" | "policy">;
@@ -750,9 +753,12 @@ describe("a file that an ignore rule hides takes its callers' answers with it", 
     },
     hiddenAnswers: {
       gotos: ["not_found", "decoy.ts:1:17"],
-      references: ["not_found", { coverage: "complete", sites: MAPPED_DECOY_SITES }],
+      references: [
+        "not_found",
+        { coverage: "partial", sites: MAPPED_DECOY_SITES, unaccountedOccurrence: "main.ts:1:10" },
+      ],
       calls: ["near.ts:near -> decoy.ts:area @near.ts:2:33"],
-      renames: ["not_found", { safe: true, sites: MAPPED_DECOY_SITES }],
+      renames: ["not_found", { safe: false, sites: MAPPED_DECOY_SITES }],
     },
   } satisfies Omit<HiddenFileProbe, "discovery" | "policy">;
 

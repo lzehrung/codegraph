@@ -165,7 +165,7 @@ export type ProbedAnswers = {
   /** Where go-to-definition lands from each use site, or the status it reports. */
   gotos: string[];
   /** The coverage state and every reference site of each declaration, as `file:line:column`. */
-  references: Array<{ coverage: string; sites: string[] } | string>;
+  references: Array<{ coverage: string; sites: string[]; unaccountedOccurrence?: string } | string>;
   /** Each detailed call edge, as `caller -> callee @site`. */
   calls: string[];
   /**
@@ -213,9 +213,11 @@ export async function probeAnswers(
       renames.push(result.status);
       continue;
     }
+    const occurrence = result.referenceCoverage.unaccountedOccurrence;
     references.push({
       coverage: result.referenceCoverage.state,
       sites: result.references.map((reference) => siteOf(root, reference.file, reference.range)).sort(),
+      ...(occurrence ? { unaccountedOccurrence: siteOf(root, occurrence.file, occurrence.range) } : {}),
     });
     if (!probe.rename) continue;
     const preview = await previewRenameInSnapshot(snapshot, {

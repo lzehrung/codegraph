@@ -28,6 +28,7 @@ import { createTestIndexFromFiles } from "./test-utils.js";
 import { fileIdentityKey } from "../src/util/paths.js";
 import { resolveModuleExports } from "../src/indexer/navigation-resolve.js";
 import type { ResolvedExport } from "../src/indexer/types.js";
+import { expectReferenceDoubt, referenceDoubtSite } from "./helpers/coverage-witness.js";
 
 function columnOf(source: string, line: number, token: string): number {
   const text = source.split("\n")[line - 1];
@@ -1599,7 +1600,7 @@ describe("TypeScript and JavaScript navigation", () => {
       accepted: 4,
       rejected: 5,
       spread: 6,
-      coverage: "complete",
+      knownReceiver: false,
     },
     {
       label: "method through this",
@@ -1622,7 +1623,7 @@ describe("TypeScript and JavaScript navigation", () => {
       accepted: 5,
       rejected: 6,
       spread: 7,
-      coverage: "partial",
+      knownReceiver: true,
     },
     {
       label: "named import",
@@ -1646,10 +1647,10 @@ describe("TypeScript and JavaScript navigation", () => {
       accepted: 2,
       rejected: 3,
       spread: 4,
-      coverage: "complete",
+      knownReceiver: false,
     },
   ])("rejects implementation-only arity for $label", async (scenario) => {
-    const { files, declared, use, name, impl, accepted, rejected, spread, coverage } = scenario;
+    const { files, declared, use, name, impl, accepted, rejected, spread, knownReceiver } = scenario;
     const fileSources: Record<string, string> = files;
     const fixture = await project(fileSources);
     try {
@@ -1678,7 +1679,13 @@ describe("TypeScript and JavaScript navigation", () => {
       });
       expect(refs.status).toBe("ok");
       if (refs.status !== "ok") return;
-      expect(refs.referenceCoverage?.state).toBe(coverage);
+      if (knownReceiver) expect(refs.referenceCoverage.state).toBe("partial");
+      else
+        expectReferenceDoubt(
+          refs.referenceCoverage,
+          fixture.root,
+          `${use}:${rejected}:${columnOf(useSource, rejected, name + "(")}`,
+        );
       expect(referenceSites(refs)).toContain(use + ":" + accepted);
       expect(referenceSites(refs)).toContain(use + ":" + spread);
       expect(referenceSites(refs)).not.toContain(use + ":" + rejected);
@@ -2410,7 +2417,7 @@ describe("TypeScript and JavaScript navigation", () => {
     ["identifier", "default import", "function Widget() {}\nmodule.exports = Widget;\n", 'import W from "./w";'],
   ])(
     "aligns direct CommonJS %s values through %s navigation, references, and graph",
-    async (_shape, mode, source, importLine) => {
+    async (shape, mode, source, importLine) => {
       const use = importLine + "\nnew W();\n";
       const decoyUse = 'const W = require("./decoy");\nnew W();\n';
       const fixture = await project({
@@ -2446,7 +2453,8 @@ describe("TypeScript and JavaScript navigation", () => {
         });
         expect(refs.status).toBe("ok");
         if (refs.status !== "ok") return;
-        expect(refs.referenceCoverage?.state).toBe("complete");
+        if (shape === "anonymous") expectReferenceDoubt(refs.referenceCoverage, fixture.root, "decoy.js:1:8");
+        else expect(refs.referenceCoverage.state).toBe("complete");
         expect(referenceSites(refs)).toContain("main.js:1");
         expect(referenceSites(refs)).toContain("main.js:2");
         expect(referenceSites(refs).some((site) => site.startsWith("decoy"))).toBe(false);
@@ -2760,7 +2768,7 @@ describe("TypeScript and JavaScript navigation", () => {
       });
       expect(refs.status).toBe("ok");
       if (refs.status !== "ok") return;
-      expect(refs.referenceCoverage?.state).toBe("complete");
+      expectReferenceDoubt(refs.referenceCoverage, fixture.root, "util.js:1:9");
       const sites = referenceSites(refs);
       expect(sites).toContain("use.js:2");
       expect(sites.some((site) => site.startsWith("decoy"))).toBe(false);
@@ -2961,7 +2969,12 @@ describe("TypeScript and JavaScript navigation", () => {
         const lineStart = line === 1 ? 0 : lines.slice(0, line - 1).join("\n").length + 1;
         return lineStart + column;
       };
-      const checkRefs = async (declarationLine: number, token: string, expected: number[]): Promise<void> => {
+      const checkRefs = async (
+        declarationLine: number,
+        token: string,
+        expected: number[],
+        doubtLine?: number,
+      ): Promise<void> => {
         const result = await findReferences(fixture.index, {
           file,
           line: declarationLine,
@@ -2969,7 +2982,13 @@ describe("TypeScript and JavaScript navigation", () => {
         });
         expect(result.status).toBe("ok");
         if (result.status !== "ok") return;
-        expect(result.referenceCoverage?.state).toBe("complete");
+        if (doubtLine) {
+          expectReferenceDoubt(
+            result.referenceCoverage,
+            fixture.root,
+            `${name}:${doubtLine}:${columnOf(source, doubtLine, token)}`,
+          );
+        } else expect(result.referenceCoverage.state).toBe("complete");
         expect(result.references.map((reference) => reference.range.start.index).sort((a, b) => a! - b!)).toEqual(
           [...expected].sort((a, b) => a - b),
         );
@@ -3029,8 +3048,9 @@ describe("TypeScript and JavaScript navigation", () => {
       await checkRefs(lineOf("  #field = 0"), "#field", [indexOf(lineOf("  #field = 0"), "#field")]);
 
       const accessorSites = [indexOf(3, "#value"), indexOf(4, "#value"), indexOf(11, "#value"), indexOf(12, "#value")];
-      await checkRefs(3, "#value", accessorSites);
-      await checkRefs(4, "#value", accessorSites);
+      const readDecoy = lineOf("readDecoy()");
+      await checkRefs(3, "#value", accessorSites, readDecoy);
+      await checkRefs(4, "#value", accessorSites, readDecoy);
       for (const [privateLine, publicLine] of [
         [11, lineOf("readPlain()")],
         [12, lineOf("writePlain(")],
@@ -3067,8 +3087,9 @@ describe("TypeScript and JavaScript navigation", () => {
         indexOf(useReading, "#reading", 0),
         indexOf(useReading, "#reading", 1),
       ];
-      await checkRefs(getReading, "#reading", readingSites);
-      await checkRefs(setReading, "#reading", readingSites);
+      const useDecoy = lineOf("static useDecoy()");
+      await checkRefs(getReading, "#reading", readingSites, useDecoy);
+      await checkRefs(setReading, "#reading", readingSites, useDecoy);
       for (const [occurrence, publicLine] of [
         [0, lineOf("writePlainStatic(")],
         [1, lineOf("readPlainStatic()")],
@@ -4097,9 +4118,11 @@ describe("TypeScript and JavaScript navigation", () => {
               line,
               column: columnAt(files[fileName + ext]!, line, token),
             });
+            const doubt = result.status === "ok" && referenceDoubtSite(result.referenceCoverage, fixture.root);
             return {
               sites: sitesOf(result),
               coverage: result.status === "ok" ? result.referenceCoverage.state : result.status,
+              ...(doubt && { doubt }),
             };
           };
           const sites = (entries: string[]) =>
@@ -4119,7 +4142,8 @@ describe("TypeScript and JavaScript navigation", () => {
           expect(await refs("x", 2, "D")).toEqual({ sites: sites(defaultSites), coverage: "complete" });
           expect(await refs("decoy", 1, "X")).toEqual({
             sites: sites(["decoy:1:17", "decoy:2:10", "decoy:2:15"]),
-            coverage: "complete",
+            coverage: "partial",
+            doubt: `b1${ext}:2:15`,
           });
         } finally {
           await rm(fixture.root, { recursive: true, force: true });

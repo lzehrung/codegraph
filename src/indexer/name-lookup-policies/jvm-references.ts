@@ -8,6 +8,7 @@ import {
 } from "../../languages/kotlin-graph.js";
 import type { SyntaxNodeLike } from "../../languages/types.js";
 import { normalizeKotlinIdentifier } from "../../util/identifiers.js";
+import { javaUnprovenReferenceCandidate } from "../../util/java-designators.js";
 import { jvmFilesWithUnboundImportOf, jvmUseBoundByOtherImport } from "../jvm-unbound-imports.js";
 import type {
   ImportNameHooks,
@@ -273,12 +274,19 @@ const kotlinParameterLabels: SameFileParameterLabels = {
 };
 
 export const javaReferenceHooks: ReferenceHooks = {
+  occurrenceRole: (node, _target, declaration) =>
+    javaUnprovenReferenceCandidate(node, declaration) ? undefined : "other",
   candidateName: normalizeKotlinIdentifier,
   unboundImportFiles: jvmFilesWithUnboundImportOf,
   useBoundByOtherImport: jvmUseBoundByOtherImport,
 };
 
 export const kotlinReferenceHooks: ReferenceHooks = {
+  occurrenceRole(node, target, declaration) {
+    if (node.parent && kotlinArgumentLabel(node.parent)?.id === node.id) {
+      return target.isMember && declaration.parent?.type === "class_parameter" ? "multiple" : "other";
+    }
+  },
   candidateName: normalizeKotlinIdentifier,
   sameFileParameterLabels: kotlinParameterLabels,
   unprobeableNameScan: "always",

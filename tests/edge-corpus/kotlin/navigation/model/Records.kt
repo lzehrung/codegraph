@@ -11,7 +11,7 @@ data class Record(
 // @def render @coverage render complete
 fun render(record: Record): String = record.name
 
-// @def summary @coverage summary complete
+// @def summary @coverage summary partial doubt=app/Use.kt:14:21
 val Record.summary: String get() = name
 
 // @def compact @coverage compact complete
@@ -61,9 +61,9 @@ fun defaulted(value: String, suffix: String = "!"): String = value + suffix
 
 // @def PairBox
 data class PairBox(
-    // @def left @coverage left complete
+    // @def left @coverage left partial doubt=app/Use.kt:33:24
     val left: String,
-    // @def right @coverage right complete
+    // @def right @coverage right partial doubt=app/Use.kt:33:38
     val right: String,
 )
 
