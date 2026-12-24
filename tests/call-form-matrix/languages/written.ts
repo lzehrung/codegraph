@@ -1,4 +1,11 @@
-import { RECEIVER_FORMS, type CallFormOmission, type Language, type MatrixCell, type ReceiverForm } from "../types.js";
+import {
+  RECEIVER_FORMS,
+  type CallFormOmission,
+  type Language,
+  type MatrixCell,
+  type MatrixExtraEdge,
+  type ReceiverForm,
+} from "../types.js";
 
 /** One declaration, a same-named member of another owner, and one use per project. */
 type ReceiverExamples = {
@@ -248,7 +255,6 @@ const missing: Partial<Record<Language, readonly ReceiverForm[]>> = {
   php: ["this-field", "constructor-property", "inherited-field"],
   python: ["this-field", "inherited-field"],
   cpp: ["untyped-shadow"],
-  c: ["typed-parameter", "typed-loop", "member-read"],
   zig: ["this-field", "member-read"],
   ruby: ["bare-field", "this-field", "inherited-field"],
 };
@@ -341,11 +347,15 @@ export function writtenReceivers(language: Language): { cells: MatrixCell[]; omi
     const other = append(owner("Other"));
     const site = append(use);
     const from = { fromFile: file, fromName: "run" };
-    const wrong = language === "c" && read;
-    const classification = wrong ? "confident-wrong" : "common-code-miss";
-    let reason = "The receiver does not reach its declared member.";
-    if (shadow) reason = "References report complete coverage despite the unknown lambda parameter.";
-    if (wrong) reason = "The pointer read goes to the same-named field of the other struct.";
+    const reason = shadow
+      ? "References report complete coverage despite the unknown lambda parameter."
+      : "The receiver does not reach its declared member.";
+    // Data reads and C function pointers are not method calls. A Ruby accessor is one.
+    let extraEdges: MatrixExtraEdge[] | undefined;
+    if (language === "c" || (read && language !== "ruby")) {
+      extraEdges = [{ label: "calls", ...from, absent: true }];
+      if (language === "c") extraEdges.push({ label: "uses", ...from });
+    }
     cells.push({
       id: `${language}/${callForm}`,
       language,
@@ -355,12 +365,11 @@ export function writtenReceivers(language: Language): { cells: MatrixCell[]; omi
       expected: shadow ? "not_found" : repo,
       decoy: shadow ? repo : other,
       decoyKind: "callable",
-      // Data reads and C function pointers are not method calls. A Ruby accessor is one.
-      ...(language === "c" || (read && language !== "ruby")
-        ? { extraEdges: [{ label: "calls" as const, ...from, absent: true }] }
-        : { edge: { label: "calls" as const, ...from, atUse: true } }),
+      ...(extraEdges ? { extraEdges } : { edge: { label: "calls" as const, ...from, atUse: true } }),
       ...(shadow ? { decoyAmbiguous: true } : {}),
-      ...(missing[language]?.includes(callForm) ? { knownGap: { reason, repro: use, classification } } : {}),
+      ...(missing[language]?.includes(callForm)
+        ? { knownGap: { reason, repro: use, classification: "common-code-miss" } }
+        : {}),
     });
   }
   if (language === "java" || language === "kotlin") cells.push(...enclosingFieldCells(language));

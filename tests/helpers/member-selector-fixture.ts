@@ -134,7 +134,17 @@ export const MEMBER_SELECTOR_FIXTURES: readonly MemberSelectorFixture[] = [
       "int main(void) { struct Box a = {5}; struct Box b = {7}; return run(3, a, &b) == 18 && read(&a) == 5 && field(a) == 5 && initial(4) == 8 ? 0 : 1; }",
     ],
     targets: [
-      { declaration: [1, "name"], reads: [[9, "name"]], noRename: true, partial: true },
+      {
+        declaration: [1, "name"],
+        reads: [
+          [4, "name"],
+          [5, "name"],
+          [8, "name", 2],
+          [9, "name"],
+          [10, "name", 1],
+          [10, "name", 3],
+        ],
+      },
       {
         declaration: [2, "name"],
         reads: [
@@ -152,13 +162,7 @@ export const MEMBER_SELECTOR_FIXTURES: readonly MemberSelectorFixture[] = [
         ],
       },
     ],
-    members: [
-      { use: [4, "name"] },
-      { use: [5, "name"] },
-      { use: [8, "name", 2] },
-      { use: [10, "name", 1] },
-      { use: [10, "name", 3] },
-    ],
+    members: [],
   },
   {
     language: "swift",
@@ -687,6 +691,12 @@ export async function expectMemberSelectorGraph(index: ProjectIndex, fixture: Me
       ["calls", "main", "read", 11],
       ["calls", "main", "field", 11],
       ["calls", "main", "initial", 11],
+      ["uses", "run", "name", 4],
+      ["uses", "run", "name", 5],
+      ["uses", "read", "name", 8],
+      ["uses", "field", "name", 9],
+      ["uses", "initial", "name", 10],
+      ["uses", "initial", "name", 10],
     ],
     swift: [
       ["instantiates", "run", "Foo", 4],

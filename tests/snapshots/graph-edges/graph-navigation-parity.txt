@@ -77,6 +77,7 @@ symbol arity-receiver/box.tsx::accepted@1:48 -[calls]-> arity-receiver/box.tsx::
 symbol arity-receiver/box.tsx::accepted@1:48 -[member_of]-> arity-receiver/box.tsx::BoxTsx@1:7
 symbol arity-receiver/box.tsx::rejected@1:86 -[member_of]-> arity-receiver/box.tsx::BoxTsx@1:7
 symbol arity-receiver/box.tsx::target@1:16 -[member_of]-> arity-receiver/box.tsx::BoxTsx@1:7
+symbol cpp-function-pointer/ops.c::go@3:6 -[uses]-> cpp-function-pointer/ops.c::run@2:21 site=3:31
 symbol cpp-header-call-c/add.c::add@import -[add]-> cpp-header-call-c/api.h::add@1:5
 symbol cpp-header-call-c/main.c::add@import -[add]-> cpp-header-call-c/api.h::add@1:5
 symbol cpp-header-call-c/main.c::add@import -[add]-> cpp-header-call-c/internal.h::add@1:5

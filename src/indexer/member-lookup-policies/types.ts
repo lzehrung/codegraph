@@ -35,6 +35,18 @@ type BoundedReceiverReferences = {
   findUnprovenFile?(this: void): FileId | undefined | Promise<FileId | undefined>;
 };
 
+export type ReceiverReferenceScan = {
+  additionalSites?: ParameterReferenceScanFilter;
+  candidates(
+    index: ProjectIndex,
+    definition: SymbolDef,
+    definitionName: SyntaxNodeLike,
+    support: LanguageSupport,
+    references: readonly Reference[],
+    counterpart: SymbolDef | undefined,
+  ): BoundedReceiverReferences | Promise<BoundedReceiverReferences>;
+};
+
 /** The detailed-graph edge a resolved member call records. */
 export type MemberCallEdge = "calls" | "instantiates";
 
@@ -634,6 +646,8 @@ export type GraphHooks = Readonly<{
   scopePathType?: string;
   /** A member is never called by its bare name, even inside its own type: the call needs a receiver (`Self.helper()`). */
   membersNeedReceiver?: true;
+  /** A selector whose proven member is recorded as a detailed uses edge, not a call target. */
+  memberReadSelector?: (node: SyntaxNodeLike) => boolean;
   /**
    * Where a member declared outside its type's own body names its owner: the receiver parameter of a method declaration
    * (`func (t T) m()`, read before any enclosing body), a qualified declarator (`void T::m()`), an extension receiver
@@ -804,19 +818,7 @@ export type MemberLookupPolicy = {
   /** An import token excluded from the ordinary occurrence walk may itself name the member. */
   unprovenMemberImport?(index: ProjectIndex, file: FileId, definition: SymbolDef, name: SyntaxNodeLike): boolean;
   /** A bounded receiver scan, including extra sites of a declaration that is otherwise lexical. */
-  receiverReferenceSyntax?(definitionName: SyntaxNodeLike):
-    | {
-        additionalSites?: ParameterReferenceScanFilter;
-        candidates(
-          index: ProjectIndex,
-          definition: SymbolDef,
-          definitionName: SyntaxNodeLike,
-          support: LanguageSupport,
-          references: readonly Reference[],
-          counterpart: SymbolDef | undefined,
-        ): BoundedReceiverReferences | Promise<BoundedReceiverReferences>;
-      }
-    | undefined;
+  receiverReferenceSyntax?(definitionName: SyntaxNodeLike): ReceiverReferenceScan | undefined;
   /** An unproven reference family can only make the definition's own reference coverage partial. */
   referenceFamilyUnproven?(
     definitionNameNode: SyntaxNodeLike,

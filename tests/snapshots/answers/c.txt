@@ -64,7 +64,7 @@ goto main.c:6:3 "Utility" -> ok utils.h:6:3-6:10 type "Utility" via={"exportedNa
 goto main.c:7:15 "helper_from_helpers" -> ok helpers.h:4:5-4:24 function "helper_from_helpers" via={"exportedName":"helper_from_helpers","importedFrom":"helpers.h"} prov={"backend":"native","confidence":"high","resolution":"import"}
 goto main.c:7:7 "other" -> ok main.c:7:7-7:12 variable "other" prov={"backend":"native","confidence":"high","resolution":"exact"}
 goto main.c:8:10 "utility" -> ok main.c:6:11-6:18 variable "utility" prov={"backend":"native","confidence":"high","resolution":"exact"}
-goto main.c:8:18 "value" -> not_found "A selector or argument label does not name a lexical value"
+goto main.c:8:18 "value" -> ok utils.h:5:7-5:12 variable "value" prov={"backend":"native","confidence":"high","resolution":"member-access"}
 goto main.c:8:26 "other" -> ok main.c:7:7-7:12 variable "other" prov={"backend":"native","confidence":"high","resolution":"exact"}
 goto utils.c:3:25 "value" -> ok utils.c:3:25-3:30 variable "value" prov={"backend":"native","confidence":"high","resolution":"exact"}
 goto utils.c:3:5 "helper_function" -> ok utils.c:3:5-3:20 function "helper_function" prov={"backend":"native","confidence":"high","resolution":"exact"}
@@ -139,7 +139,8 @@ ref utils.c:3:5-3:20 function "helper_function" -> utils.c:3:5-3:20 order=1
 ref utils.c:3:5-3:20 function "helper_function" -> utils.h:8:5-8:20 order=2
 ref utils.h:2:9-2:16 variable "UTILS_H" -> utils.h:2:9-2:16 order=0
 ref utils.h:4:16-4:23 class "Utility" -> utils.h:4:16-4:23 order=0
-ref utils.h:5:7-5:12 variable "value" -> utils.h:5:7-5:12 order=0
+ref utils.h:5:7-5:12 variable "value" -> main.c:8:18-8:23 order=0 prov={"backend":"native","confidence":"high","resolution":"member-access"}
+ref utils.h:5:7-5:12 variable "value" -> utils.h:5:7-5:12 order=1
 ref utils.h:6:3-6:10 type "Utility" -> main.c:6:3-6:10 order=0 via={"import":{"cNamespace":"ordinary","from":"./utils.h","imported":"Utility","includeForm":"literal","kind":"named","local":"Utility","resolved":"utils.h","typeOnly":false}} prov={"backend":"native","confidence":"high","resolution":"import"}
 ref utils.h:6:3-6:10 type "Utility" -> utils.h:6:3-6:10 order=1
 ref utils.h:8:25-8:30 variable "value" -> utils.h:8:25-8:30 order=0
@@ -184,7 +185,7 @@ refs utils.c:3:25-3:30 variable "value" -> ok utils.c:3:25-3:30 variable "value"
 refs utils.c:3:5-3:20 function "helper_function" -> ok utils.c:3:5-3:20 function "helper_function" coverage=complete scope=indexed_candidates reasons=[] affected=[] count=3 prov={"backend":"native","confidence":"high","resolution":"exact"}
 refs utils.h:2:9-2:16 variable "UTILS_H" -> ok utils.h:2:9-2:16 variable "UTILS_H" coverage=complete scope=indexed_candidates reasons=[] affected=[] count=1 prov={"backend":"native","confidence":"high","resolution":"exact"}
 refs utils.h:4:16-4:23 class "Utility" -> ok utils.h:4:16-4:23 class "Utility" coverage=partial scope=indexed_candidates reasons=["unresolved_import"] affected=["main.c","utils.c"] count=1 prov={"backend":"native","confidence":"high","resolution":"exact"}
-refs utils.h:5:7-5:12 variable "value" -> ok utils.h:5:7-5:12 variable "value" coverage=partial scope=indexed_candidates reasons=["strategy_unavailable"] affected=["main.c"] count=1 prov={"backend":"native","confidence":"high","resolution":"exact"}
+refs utils.h:5:7-5:12 variable "value" -> ok utils.h:5:7-5:12 variable "value" coverage=complete scope=indexed_candidates reasons=[] affected=[] count=2 prov={"backend":"native","confidence":"high","resolution":"exact"}
 refs utils.h:6:3-6:10 type "Utility" -> ok utils.h:6:3-6:10 type "Utility" coverage=partial scope=indexed_candidates reasons=["unresolved_import"] affected=["main.c","utils.c"] count=2 prov={"backend":"native","confidence":"high","resolution":"exact"}
 refs utils.h:8:25-8:30 variable "value" -> ok utils.h:8:25-8:30 variable "value" coverage=complete scope=indexed_candidates reasons=[] affected=[] count=1 prov={"backend":"native","confidence":"high","resolution":"exact"}
 refs utils.h:8:5-8:20 function "helper_function" -> ok utils.h:8:5-8:20 function "helper_function" coverage=complete scope=indexed_candidates reasons=[] affected=[] count=3 prov={"backend":"native","confidence":"high","resolution":"exact"}

@@ -149,6 +149,7 @@ export type CFamilyLanguageDefinitionOptions = {
   splitPoints?: readonly string[];
   extraSymbolQueries?: readonly string[];
   functionSymbolQuery?: string;
+  extraLocalQueries?: readonly string[];
   usesQueryDrivenLocals?: boolean;
   membersAreImplicitlyInScope?: boolean;
   native?: LanguageDefinition["native"];
@@ -156,6 +157,7 @@ export type CFamilyLanguageDefinitionOptions = {
   classifyDefinition: NonNullable<LanguageDefinition["classifyDefinition"]>;
   isDeclarationName: NonNullable<LanguageDefinition["isDeclarationName"]>;
   createsFunctionScope: NonNullable<LanguageDefinition["createsFunctionScope"]>;
+  scopeDeclarationNames?: LanguageDefinition["scopeDeclarationNames"];
   createsBlockScope?: NonNullable<LanguageDefinition["createsBlockScope"]>;
 };
 
@@ -229,13 +231,14 @@ export function createCFamilyLanguageDefinition(options: CFamilyLanguageDefiniti
       locals: joinQueryPatterns([
         ...cFamilyCoreLocalQueries(functionQueries ?? cFamilyEnclosedFunctionQueries(graphFunctionPattern, "locals")),
         ...(options.extraSymbolQueries ?? []),
+        ...(options.extraLocalQueries ?? []),
       ]),
       importBindings: cFamilyIncludeQuery,
     },
     nodeTypes: options.nodeTypes,
     classifyDefinition: options.classifyDefinition,
     isDeclarationName: options.isDeclarationName,
-    scopeDeclarationNames: "all",
+    scopeDeclarationNames: options.scopeDeclarationNames ?? "all",
     createsFunctionScope: options.createsFunctionScope,
     createsBlockScope: options.createsBlockScope ?? ((node) => node.type === "compound_statement"),
     supportsCrossModuleSymbols: true,

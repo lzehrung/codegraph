@@ -34,14 +34,20 @@ export function cScopeName(name: string, namespace: "tag" | "ordinary"): string 
   return namespace === "tag" ? `c:tag\0${name}` : name;
 }
 
-/** Field access and initializer designators name members, not ordinary identifiers. */
+/** Field access, initializer designators, and offsetof name members, not ordinary identifiers. */
 export function cFieldSelector(node: SyntaxNodeLike): boolean {
   if (node.type !== "field_identifier") return false;
   const parent = node.parent;
   return (
     parent?.type === "field_designator" ||
+    parent?.type === "offsetof_expression" ||
     (parent?.type === "field_expression" && parent.childForFieldName("field")?.id === node.id)
   );
+}
+
+/** The macro in `void (CALL *run)(void)`. Conditional directives often define it twice, so no lookup selects one. */
+export function cCallingConvention(node: SyntaxNodeLike): boolean {
+  return node.parent?.type === "ERROR" && node.parent.parent?.type === "parenthesized_declarator";
 }
 
 export const C_DEF = createCFamilyLanguageDefinition({
@@ -64,6 +70,11 @@ export const C_DEF = createCFamilyLanguageDefinition({
     `(preproc_def name: (identifier) @name)`,
     `(preproc_function_def name: (identifier) @name)`,
   ],
+  extraLocalQueries: [
+    `(field_declaration declarator: [
+      (pointer_declarator) (array_declarator) (function_declarator) (parenthesized_declarator)
+    ] @field_declarator)`,
+  ],
   nodeTypes: {
     identifier: ["identifier", "field_identifier", "type_identifier"],
     propertyIdentifier: ["field_identifier"],
@@ -74,13 +85,16 @@ export const C_DEF = createCFamilyLanguageDefinition({
     if (!parent) return "variable";
     if (parent.type === "enum_specifier") return "type";
     if (parent.type === "struct_specifier" || parent.type === "union_specifier") return "class";
+    if (node.type === "field_identifier") return "variable";
     if (parent.type === "type_definition" && isInField(node, parent, "declarator")) return "type";
     return cFamilyContainerClassifyDefinition(node);
   },
   isDeclarationName: (node) =>
     isSpecifierNameField(node, ["struct_specifier", "union_specifier", "enum_specifier"]) ||
     cFamilyIsDeclarationName(node),
+  scopeDeclarationNames: (node) => node.type !== "field_identifier",
   createsFunctionScope: nodeTypeIn(["function_definition"]),
+  createsBlockScope: nodeTypeIn(["compound_statement", "for_statement"]),
 });
 
 registerLanguage(C_DEF);

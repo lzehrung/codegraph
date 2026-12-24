@@ -1,0 +1,1 @@
+Treat the C offsetof field operand as a field selector, not a lexical name.

@@ -108,6 +108,8 @@ export type DeclarationHooks = Readonly<{
   acceptCandidateName?: (node: SyntaxNodeLike) => boolean;
   /** Owns a nonlexical member name captured separately from ordinary locals and exports. */
   memberName?: (capture: SyntaxNodeLike) => SyntaxNodeLike | null;
+  /** The projected pointer declarator survives an unparsed calling-convention prefix. */
+  recoverPointerDeclaratorPrefix?: true;
   /** Native captures for a language's explicit module export list. */
   explicitExportList?: {
     targetCapture: string;

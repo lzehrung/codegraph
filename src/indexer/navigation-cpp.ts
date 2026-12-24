@@ -942,7 +942,7 @@ function cppIncludeSpec(pathNode: SyntaxNodeLike): { text: string; form: "litera
  * an `#include`, directly or transitively. A file reached only through an include whose target
  * cannot be read from the source (a macro include) is absent.
  */
-function cppIncludeEntryOffsets(
+export function cFamilyIncludeEntryOffsets(
   index: ProjectIndex,
   sourceModule: ModuleIndex,
   tree: SyntaxTreeLike,
@@ -1167,7 +1167,7 @@ export function cppQualifiedNameThroughVisiblePrefix(
     if (fileKey === useFileKey) continue;
     const parsed = loadParsedFile(moduleEntry.file);
     if (!parsed?.tree) continue;
-    entryOffsets ??= cppIncludeEntryOffsets(index, sourceModule, tree, includeOffsets);
+    entryOffsets ??= cFamilyIncludeEntryOffsets(index, sourceModule, tree, includeOffsets);
     const entry = entryOffsets.get(fileKey);
     files.push({
       module: moduleEntry,
@@ -1256,7 +1256,7 @@ export function resolveCppUsingDirectiveName(
     if (moduleEntry.cppNamespaceUsingDirectiveAbsent) continue;
     const fileKey = fileIdentityKey(moduleEntry.file);
     if (fileKey !== useFileKey) {
-      entryOffsets ??= cppIncludeEntryOffsets(index, sourceModule, tree, includeOffsets);
+      entryOffsets ??= cFamilyIncludeEntryOffsets(index, sourceModule, tree, includeOffsets);
       const entry = entryOffsets.get(fileKey);
       // Do not load an indexed header whose first visible include is after this use.
       if (entry !== undefined && entry >= node.startIndex) continue;
@@ -1354,7 +1354,7 @@ function cppDeclaredBefore(
   return (def) => {
     const key = fileIdentityKey(def.file);
     if (key !== useFileKey) {
-      const offset = cppIncludeEntryOffsets(index, sourceModule, tree, includeOffsets).get(key);
+      const offset = cFamilyIncludeEntryOffsets(index, sourceModule, tree, includeOffsets).get(key);
       return offset !== undefined && offset < node.startIndex;
     }
     const offset = def.range.start.index;
@@ -2019,7 +2019,7 @@ export function resolveCppVisibleStaticCallableName(
       if (def.kind !== SymbolKind.Function || def.localName !== member || def.callable?.owner !== owner) continue;
       if (fileKey !== useFileKey) {
         if (includeVisible === undefined) {
-          entryOffsets ??= cppIncludeEntryOffsets(index, sourceModule, tree, includeOffsets);
+          entryOffsets ??= cFamilyIncludeEntryOffsets(index, sourceModule, tree, includeOffsets);
           const entry = entryOffsets.get(fileKey);
           includeVisible = entry !== undefined && entry < node.startIndex;
         }

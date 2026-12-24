@@ -1416,6 +1416,7 @@ async function runFilePasses(inputs: FileUnitInputs, moduleEntry: ModuleIndex, u
     namespaceDeclarationMembers: graphRules.namespaceDeclarationMembers,
     positionedAliasProof: graphRules.positionedAliasProof,
     typeCallsInstantiate: graphRules.typeCallsInstantiate,
+    memberReadSelector: graphRules.memberReadSelector,
     memberCallEdge: memberPolicy.callEdge,
     dottedCallsUseMemberLookup: memberPolicy.dottedCallsUseMemberLookup,
     graphDeclarationParameters,

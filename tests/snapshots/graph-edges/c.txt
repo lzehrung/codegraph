@@ -43,6 +43,7 @@ symbol main.c::main@4:5 -[calls]-> utils.h::helper_function@8:5 site=5:15
 symbol main.c::main@4:5 -[uses]-> helpers.h::helper_from_helpers@4:5
 symbol main.c::main@4:5 -[uses]-> utils.h::Utility@6:3
 symbol main.c::main@4:5 -[uses]-> utils.h::helper_function@8:5
+symbol main.c::main@4:5 -[uses]-> utils.h::value@5:7 site=8:18
 symbol utils.c::UTILS_H@import:ordinary -[UTILS_H]-> utils.h::UTILS_H@2:9
 symbol utils.c::Utility@import:ordinary -[Utility]-> utils.h::Utility@6:3
 symbol utils.c::Utility@import:tag -[Utility]-> utils.h::Utility@4:16
