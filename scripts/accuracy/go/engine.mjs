@@ -1,0 +1,107 @@
+import path from "node:path";
+import { pathToFileURL } from "node:url";
+import { copyInput, lockFiles, withTempTree } from "./projects.mjs";
+import { positionKey, scoreView } from "./scorer.mjs";
+
+const BUILD = { cache: "off", threads: 1, logLevel: "silent", useNativeWorkers: false };
+
+export async function openEngine(dist) {
+  const load = (name) => import(pathToFileURL(path.resolve(dist, name)).href);
+  const [api, parsed, preview, analysis] = await Promise.all([
+    load("index.js"),
+    load("indexer/parsed-cache.js"),
+    load("agent/rename-preview.js"),
+    load("analysis-summary.js"),
+  ]);
+  if (!api.isNativeTreeSitterAvailable()) throw new Error("The scorer requires a native-enabled engine build.");
+  return { ...api, ...parsed, ...preview, ...analysis };
+}
+
+export function scoreEngineView(engine, source, data, view) {
+  return withTempTree(async (root) => {
+    const files = view.files.map((i) => data.files[i]);
+    copyInput(source, root, [...files, ...lockFiles(source)]);
+    const index = await engine.buildProjectIndexFromFiles(
+      root,
+      files.map((file) => path.join(root, file)),
+      BUILD,
+    );
+    const relative = (file) => path.relative(root, path.resolve(root, file)).split(path.sep).join("/");
+    const indices = new Map(data.files.map((file, i) => [file, i]));
+    const position = (file, value) => [indices.get(relative(file)) ?? -1, value.line, value.column];
+    const modules = new Map();
+    const definitions = new Map();
+    function remember(def) {
+      const p = position(def.file, def.range.start);
+      definitions.set(positionKey(p), def);
+      return p;
+    }
+    for (const mod of index.byFile.values()) {
+      modules.set(indices.get(relative(mod.file)), mod);
+      for (const def of mod.locals) remember(def);
+    }
+    function request([i, line, column]) {
+      const mod = modules.get(i);
+      return mod ? { file: mod.file, line, column } : undefined;
+    }
+    const contexts = new Map();
+    let snapshot;
+    return scoreView(data, view, {
+      async definition(at) {
+        const req = request(at);
+        if (!req) return null;
+        if (!contexts.has(req.file)) contexts.set(req.file, await engine.ensureParsedContextForIndex(index, req.file));
+        const result = await engine.goToDefinition(index, req, contexts.get(req.file));
+        return result.status === "ok" ? remember(result.definition) : null;
+      },
+      async references(at) {
+        const req = request(at);
+        if (!req) return null;
+        const result = await engine.findReferences(index, req, { maxReferences: 100_000 });
+        if (result.status !== "ok") return null;
+        return {
+          target: remember(result.definition),
+          complete: result.referenceCoverage.state === "complete",
+          sites: result.references.map(({ file, range }) => position(file, range.start)),
+        };
+      },
+      async rename(at, newName) {
+        const def = definitions.get(positionKey(at));
+        if (!def) return null;
+        snapshot ??= {
+          root,
+          index,
+          files: [...index.byFile.values()].map((mod) => mod.file),
+          fileGraph: index.graph,
+          symbolGraph: await engine.buildSymbolGraphDetailed(index, BUILD),
+          analysis: engine.summarizeAnalysis({ index }),
+        };
+        try {
+          const result = await engine.previewRenameInSnapshot(snapshot, {
+            root,
+            handle: engine.symbolId(def),
+            newName,
+            includeComments: false,
+            includeStrings: false,
+            includeFilenames: false,
+            maxEdits: 10_000,
+          });
+          return {
+            safe: result.safe,
+            edits: result.safe
+              ? result.edits.map(({ file, range, oldText, newText }) => ({
+                  start: position(file, range.start),
+                  end: position(file, range.end),
+                  before: oldText,
+                  after: newText,
+                }))
+              : [],
+          };
+        } catch (error) {
+          if (error instanceof Error && error.message.startsWith("Symbol handle is stale or missing.")) return null;
+          return { failed: true };
+        }
+      },
+    });
+  });
+}

@@ -1,0 +1,345 @@
+{
+  "version": 1,
+  "image": "golang@sha256:d545147393d9f53226bb60624f0f53a6173493c9d3eb456ec800e15b9152036e",
+  "collectorSha256": "8d577ffe05d4316383c536a98ee68ad30e04aa4432f04de7f8cee96e3caad150",
+  "sets": [
+    {
+      "id": "accuracy-go-cases-external-selector",
+      "source": "tests/accuracy/go/cases/external-selector",
+      "commit": "5fb4f3e99be40d30e038c197d2ad80ca9e4fbf3a",
+      "inputSha256": "e806b0995a134df865a0799fe88ed47cc51d56540d9220f67d5243137da2a01d",
+      "variants": [
+        {
+          "file": "accuracy-go-cases-external-selector.default.json.gz",
+          "tags": "",
+          "production": 14,
+          "testView": 0
+        }
+      ]
+    },
+    {
+      "id": "accuracy-go-cases-lexical",
+      "source": "tests/accuracy/go/cases/lexical",
+      "commit": "5fb4f3e99be40d30e038c197d2ad80ca9e4fbf3a",
+      "inputSha256": "cb24889bfd9c89ae8bef97b3f621dfabbbf6b632576cf5ed4fd020d3b77203a5",
+      "variants": [
+        {
+          "file": "accuracy-go-cases-lexical.default.json.gz",
+          "tags": "",
+          "production": 24,
+          "testView": 0
+        }
+      ]
+    },
+    {
+      "id": "accuracy-go-cases-relations",
+      "source": "tests/accuracy/go/cases/relations",
+      "commit": "5fb4f3e99be40d30e038c197d2ad80ca9e4fbf3a",
+      "inputSha256": "cdffc1abb6d34d22731a45c774ca37aca14288a80f1dee1ca270c0d94b4eefb7",
+      "variants": [
+        {
+          "file": "accuracy-go-cases-relations.default.json.gz",
+          "tags": "",
+          "production": 53,
+          "testView": 78
+        },
+        {
+          "file": "accuracy-go-cases-relations.alternate.json.gz",
+          "tags": "alternate",
+          "production": 53,
+          "testView": 78
+        }
+      ]
+    },
+    {
+      "id": "edge-corpus-go-block-scopes",
+      "source": "tests/edge-corpus/go/block-scopes",
+      "commit": "c415196c0ad029084712256cf6a6d33eeb100c34",
+      "inputSha256": "0bd46d581ae8024a55cdf7eb8e00236ca65430febcf21c3330cc98c5dc8d6a82",
+      "variants": [
+        {
+          "file": "edge-corpus-go-block-scopes.default.json.gz",
+          "tags": "",
+          "production": 34,
+          "testView": 0
+        }
+      ]
+    },
+    {
+      "id": "edge-corpus-go-build-tag-variables",
+      "source": "tests/edge-corpus/go/build-tag-variables",
+      "commit": "c415196c0ad029084712256cf6a6d33eeb100c34",
+      "inputSha256": "a9b0fe3b9337cb1f6dfe509b9d72f9fbf8baa41d1493cc9b7376e2b7c02681e4",
+      "variants": [
+        {
+          "file": "edge-corpus-go-build-tag-variables.default.json.gz",
+          "tags": "",
+          "production": 22,
+          "testView": 0
+        },
+        {
+          "file": "edge-corpus-go-build-tag-variables.small.json.gz",
+          "tags": "small",
+          "production": 11,
+          "testView": 0
+        }
+      ]
+    },
+    {
+      "id": "edge-corpus-go-cross-file-receivers",
+      "source": "tests/edge-corpus/go/cross-file-receivers",
+      "commit": "c415196c0ad029084712256cf6a6d33eeb100c34",
+      "inputSha256": "99189719a1820de07f86888929ac92aad41ec4a490516473622df6a6fd1a725e",
+      "variants": [
+        {
+          "file": "edge-corpus-go-cross-file-receivers.default.json.gz",
+          "tags": "",
+          "production": 32,
+          "testView": 0
+        }
+      ]
+    },
+    {
+      "id": "edge-corpus-go-receiver-guards-ambiguous-embedded-promotion",
+      "source": "tests/edge-corpus/go/receiver-guards/ambiguous-embedded-promotion",
+      "commit": "c415196c0ad029084712256cf6a6d33eeb100c34",
+      "inputSha256": "9718a66450a133fa2359e0f46f0833ff36fd2c8557c28a7dc3979034cdbe3448",
+      "variants": [
+        {
+          "file": "edge-corpus-go-receiver-guards-ambiguous-embedded-promotion.default.json.gz",
+          "tags": "",
+          "production": 12,
+          "testView": 0
+        }
+      ]
+    },
+    {
+      "id": "edge-corpus-go-receiver-guards-double-pointer-invalid",
+      "source": "tests/edge-corpus/go/receiver-guards/double-pointer-invalid",
+      "commit": "34c56d1c5aba37f68940a85fccffa97e41b0b62c",
+      "inputSha256": "2b50515afc54a737f2e550276fcd291ba958801582dbe355bebef8fb69587d34",
+      "variants": [
+        {
+          "file": "edge-corpus-go-receiver-guards-double-pointer-invalid.default.json.gz",
+          "tags": "",
+          "production": 6,
+          "testView": 0
+        }
+      ]
+    },
+    {
+      "id": "edge-corpus-go-receiver-guards-embedded-selectors",
+      "source": "tests/edge-corpus/go/receiver-guards/embedded-selectors",
+      "commit": "cd744f467d98548254b89f9ebcf858d36b3438a3",
+      "inputSha256": "de6ea01b6438705ba2da7418310f46ef87c08a7ec18f4880676ae6f219c2baa0",
+      "variants": [
+        {
+          "file": "edge-corpus-go-receiver-guards-embedded-selectors.default.json.gz",
+          "tags": "",
+          "production": 118,
+          "testView": 0
+        }
+      ]
+    },
+    {
+      "id": "edge-corpus-go-receiver-guards-pkg-name-shadowed-before-var",
+      "source": "tests/edge-corpus/go/receiver-guards/pkg-name-shadowed-before-var",
+      "commit": "34c56d1c5aba37f68940a85fccffa97e41b0b62c",
+      "inputSha256": "f3ae3faf1c2a124c4aa211f49889848d63b50ad1cd126c6dd47c79d1ca66ea01",
+      "variants": [
+        {
+          "file": "edge-corpus-go-receiver-guards-pkg-name-shadowed-before-var.default.json.gz",
+          "tags": "",
+          "production": 6,
+          "testView": 0
+        }
+      ]
+    },
+    {
+      "id": "edge-corpus-go-receiver-guards-pointer-to-interface-invalid",
+      "source": "tests/edge-corpus/go/receiver-guards/pointer-to-interface-invalid",
+      "commit": "34c56d1c5aba37f68940a85fccffa97e41b0b62c",
+      "inputSha256": "ae394a9c020c1ac72c0d31a063b69607d448540b7926f397f1882d4e6d2f83f1",
+      "variants": [
+        {
+          "file": "edge-corpus-go-receiver-guards-pointer-to-interface-invalid.default.json.gz",
+          "tags": "",
+          "production": 4,
+          "testView": 0
+        }
+      ]
+    },
+    {
+      "id": "edge-corpus-go-receiver-guards-type-definition-no-method-inheritance",
+      "source": "tests/edge-corpus/go/receiver-guards/type-definition-no-method-inheritance",
+      "commit": "34c56d1c5aba37f68940a85fccffa97e41b0b62c",
+      "inputSha256": "83052f597db4bf4554c453829281e6215ded6e58c9fa23ff2b29aae83ff9f1d3",
+      "variants": [
+        {
+          "file": "edge-corpus-go-receiver-guards-type-definition-no-method-inheritance.default.json.gz",
+          "tags": "",
+          "production": 8,
+          "testView": 0
+        }
+      ]
+    },
+    {
+      "id": "edge-corpus-go-resolution",
+      "source": "tests/edge-corpus/go/resolution",
+      "commit": "cd744f467d98548254b89f9ebcf858d36b3438a3",
+      "inputSha256": "03e1e125c76e054333269007406d4a802d188990dc80fcbb585c062e9881f4c4",
+      "variants": [
+        {
+          "file": "edge-corpus-go-resolution.default.json.gz",
+          "tags": "",
+          "production": 109,
+          "testView": 0
+        }
+      ]
+    },
+    {
+      "id": "edge-corpus-go-struct-field-indirect-consumer-refs",
+      "source": "tests/edge-corpus/go/struct-field-indirect-consumer-refs",
+      "commit": "2d2e3f50f074008cc968ac68ccc26cc477363d2d",
+      "inputSha256": "e06b7c2c1907cc8e2dd05f18fa1d80391989052e7af3d2c02aae15f9540c5709",
+      "variants": [
+        {
+          "file": "edge-corpus-go-struct-field-indirect-consumer-refs.default.json.gz",
+          "tags": "",
+          "production": 21,
+          "testView": 0
+        }
+      ]
+    },
+    {
+      "id": "edge-corpus-go-var-blocks",
+      "source": "tests/edge-corpus/go/var-blocks",
+      "commit": "c415196c0ad029084712256cf6a6d33eeb100c34",
+      "inputSha256": "d1416ae144d1255025e3b89f9abdb775c17058d97c399c260c9842f35535ac7c",
+      "variants": [
+        {
+          "file": "edge-corpus-go-var-blocks.default.json.gz",
+          "tags": "",
+          "production": 46,
+          "testView": 0
+        }
+      ]
+    },
+    {
+      "id": "gin",
+      "source": "gin",
+      "commit": "0f09c3a9b4626d9fe9979cf4d0521d6ae32ab646",
+      "inputSha256": "3dfba3dd8467bea2915682cf30955c06237458799367ecae81329b2992a8398e",
+      "variants": [
+        {
+          "file": "gin.default.json.gz",
+          "tags": "",
+          "production": 12416,
+          "testView": 50922
+        },
+        {
+          "file": "gin.jsoniter.json.gz",
+          "tags": "jsoniter",
+          "production": 12420,
+          "testView": 50926
+        },
+        {
+          "file": "gin.nomsgpack.json.gz",
+          "tags": "nomsgpack",
+          "production": 12294,
+          "testView": 50460
+        },
+        {
+          "file": "gin.sonic.json.gz",
+          "tags": "sonic",
+          "production": 12419,
+          "testView": 50925
+        }
+      ]
+    },
+    {
+      "id": "sample-go",
+      "source": "tests/samples/go",
+      "commit": "e2923c6d5ff9a39796e85cfc19ef4ac0becb6aa7",
+      "inputSha256": "4eeee73f9e4e7fe825ef66f97c98a5b78e95019ba7fc7f3eec6872fdb9db99cc",
+      "variants": [
+        {
+          "file": "sample-go.default.json.gz",
+          "tags": "",
+          "production": 0,
+          "testView": 0
+        }
+      ]
+    },
+    {
+      "id": "sample-go-helpers",
+      "source": "tests/samples/go",
+      "commit": "e2923c6d5ff9a39796e85cfc19ef4ac0becb6aa7",
+      "inputSha256": "c458b12ea22c5b1f657dc20b86aa628f393d3428d0ccef6eadbc0fd88ab3feed",
+      "variants": [
+        {
+          "file": "sample-go-helpers.default.json.gz",
+          "tags": "",
+          "production": 5,
+          "testView": 0
+        }
+      ]
+    },
+    {
+      "id": "sample-go-main-core",
+      "source": "tests/samples/go",
+      "commit": "e2923c6d5ff9a39796e85cfc19ef4ac0becb6aa7",
+      "inputSha256": "b16e01d9c40a8d0cf84f6d2a82a713dc6a54fa8c4467ef0fd28fd4b7c74b3563",
+      "variants": [
+        {
+          "file": "sample-go-main-core.default.json.gz",
+          "tags": "",
+          "production": 74,
+          "testView": 0
+        }
+      ]
+    },
+    {
+      "id": "sample-go-monorepo",
+      "source": "tests/samples/complex-monorepo/packages/go-lib",
+      "commit": "9569652efbb38272f78d744f9067484d27e0594b",
+      "inputSha256": "5664d924ec788eba1520cbef4fb4aa03f95308ac150b2aa2d2475e64bc4732f6",
+      "variants": [
+        {
+          "file": "sample-go-monorepo.default.json.gz",
+          "tags": "",
+          "production": 7,
+          "testView": 0
+        }
+      ]
+    },
+    {
+      "id": "sample-go-unicode-provider",
+      "source": "tests/samples/go/.regressions",
+      "commit": "e2923c6d5ff9a39796e85cfc19ef4ac0becb6aa7",
+      "inputSha256": "e18b90d037af63b0baebec03b040dd718fc396072a744cb8320ceb09591c9a86",
+      "variants": [
+        {
+          "file": "sample-go-unicode-provider.default.json.gz",
+          "tags": "",
+          "production": 3,
+          "testView": 0
+        }
+      ]
+    },
+    {
+      "id": "sample-go-unicode-regressions",
+      "source": "tests/samples/go/.regressions",
+      "commit": "e2923c6d5ff9a39796e85cfc19ef4ac0becb6aa7",
+      "inputSha256": "3ffd93655929b86e041cec072e5989775c000d04435aef917fd1fa6b04dfc4ab",
+      "variants": [
+        {
+          "file": "sample-go-unicode-regressions.default.json.gz",
+          "tags": "",
+          "production": 3,
+          "testView": 0
+        }
+      ]
+    }
+  ]
+}

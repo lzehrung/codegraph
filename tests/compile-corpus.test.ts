@@ -256,6 +256,123 @@ it("sends the tree as a tar stream without .git, target or .codegraph at the top
   expect(archive.args.slice(4).sort()).toEqual(["./go.mod", "./go.sum", "./sub"]);
 });
 
+function answerDocument(file = "main.go") {
+  return {
+    version: 1,
+    go: "go1.27.5",
+    platform: "linux/amd64",
+    tags: ["small"],
+    files: [file],
+    production: {
+      files: [0],
+      sites: [{ p: [0, 1, 9], n: "example", r: "package-clause", x: "package-clause" }],
+      imports: [],
+      switches: [],
+      implements: [],
+      problems: [],
+    },
+    tests: null,
+  };
+}
+
+async function runAnswers(behavior: Behavior, data = JSON.stringify(answerDocument()), answerLimit?: number) {
+  const hash = `module.example/locked v1.2.3 h1:${"A".repeat(43)}=\n`;
+  const root = await tree("go", hash);
+  fs.writeFileSync(path.join(root, "main.go"), "package example\n");
+  const box = sandbox({ ...behavior, build: { status: 0, stdout: data } });
+  let stdout = "";
+  let stderr = "";
+  const code = await compileCorpus(["go-answers", root, "small"], {
+    spawn: box.spawn,
+    out: (text: string) => (stdout += text),
+    err: (text: string) => (stderr += text),
+    answerLimit,
+  });
+  return { ...box, code, stdout, stderr };
+}
+
+describe("Go answers", () => {
+  it("fetches only locked modules, and runs the collector with the same offline boundary as the compiler", async () => {
+    const data = JSON.stringify(answerDocument());
+    const { code, calls, stdout } = await runAnswers({}, data);
+    const containers = runCalls(calls);
+    const fetch = containers.find((call) => script(call).includes("go mod download"));
+    const collect = containers.find((call) => script(call).includes("/work/go-truth"));
+    if (!fetch || !collect) throw new Error("Missing sealed container stage");
+    expect(fetch.stdin).toBe("ARCHIVE(- ./go.sum)");
+    expect(fetch.args).toContain("GOSUMDB=sum.golang.org");
+    expect(script(fetch)).not.toMatch(/\bgo (?:build|test|run|generate)\b/);
+    const command = collect.args.join(" ");
+    for (const flag of [
+      "--network none",
+      "--user 1000:1000",
+      "--cap-drop ALL",
+      "--security-opt no-new-privileges",
+      "--read-only",
+      "--tmpfs /work:",
+      "--memory 8g",
+      "--cpus 6",
+      "--pids-limit 1024",
+      "CGO_ENABLED=0",
+      "GOFLAGS=-mod=readonly",
+      "GOTOOLCHAIN=local",
+      IMAGES.go,
+    ])
+      expect(command).toContain(flag);
+    expect(mounts(collect)).toEqual([expect.stringMatching(/^codegraph-corpus-go-[\da-f-]+-answers-v1:\/deps:ro$/)]);
+    expect(command).not.toMatch(/--privileged|--mount|-toolexec|\bgo (?:test|generate|vet)\b/);
+    expect(script(collect)).toContain("go build -o /work/go-truth /work/oracle.go");
+    expect(collect.stdin).toContain("./main.go");
+    expect(code).toBe(0);
+    expect(stdout).toBe(data);
+  });
+
+  it("rejects oversized output rather than publishing a prefix", async () => {
+    const { code, stdout, stderr } = await runAnswers({}, JSON.stringify(answerDocument()), 128);
+    expect(code).toBe(1);
+    expect(stdout).toBe("");
+    expect(stderr).toContain("exceeded its size limit");
+  });
+
+  it.each(["../main.go", "/main.go", "C:/main.go", "fake.go"])("rejects unowned path %s", async (file) => {
+    const { code, stdout, stderr } = await runAnswers({}, JSON.stringify(answerDocument(file)));
+    expect(code).toBe(1);
+    expect(stdout).toBe("");
+    expect(stderr).toContain("Invalid Go answer document");
+  });
+
+  it("rejects a structurally invalid answer record", async () => {
+    const data = answerDocument();
+    data.production.sites[0].p[0] = 1;
+    const { code, stdout, stderr } = await runAnswers({}, JSON.stringify(data));
+    expect(code).toBe(1);
+    expect(stdout).toBe("");
+    expect(stderr).toContain("identifier position");
+  });
+
+  it("rejects linked inputs before starting an archive or container", async () => {
+    const root = await tree("go");
+    fs.linkSync(path.join(root, "go.mod"), path.join(root, "linked.go"));
+    const box = sandbox();
+    let stderr = "";
+    const code = await compileCorpus(["go-answers", root], {
+      spawn: box.spawn,
+      err: (text: string) => (stderr += text),
+    });
+    expect(code).toBe(2);
+    expect(stderr).toContain("link or special file");
+    expect(box.calls).toEqual([]);
+  });
+
+  it("cannot run even the collector locally when Docker is missing", async () => {
+    const { code, calls, stdout, stderr } = await runAnswers({ daemon: { missing: true } });
+    expect(code).toBe(3);
+    expect(stdout).toBe("");
+    expect(stderr).toContain("no local fallback");
+    expect(calls.map((call) => call.command)).toEqual(["docker"]);
+  });
+});
+
 describe("missing or stopped docker", () => {
   it.each(["go", "rust"] as const)("exits 3 and starts no local tool when docker is missing (%s)", async (kind) => {
     const { code, calls, stderr } = await run(kind, { daemon: { missing: true } });
