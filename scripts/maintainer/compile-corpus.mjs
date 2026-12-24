@@ -3,12 +3,14 @@ import { createHash, randomBytes } from "node:crypto";
 import fs from "node:fs";
 import path from "node:path";
 import { spawn as nodeSpawn } from "node:child_process";
-import { pathToFileURL } from "node:url";
+import { fileURLToPath, pathToFileURL } from "node:url";
+import { ANSWER_LIMIT, ORACLE_FILE, SKIPPED_ROOT, parseAnswer, sourceFiles } from "../accuracy/go/schema.mjs";
 
 // Compiles a third-party corpus tree inside a sealed container. The host never builds, checks or runs the
 // project. Exit codes: 0 compiled, 1 compile failed, 2 bad usage, 3 environment failure.
 
-export const USAGE = "Usage: npm run corpus:compile -- <go|rust> <tree>";
+export const USAGE =
+  "Usage: npm run corpus:compile -- <go|rust|go-answers> <tree> [comma-separated tags for go-answers]";
 export const EXIT = { compiled: 0, failed: 1, usage: 2, environment: 3 };
 
 // Pinned by digest so a moved tag never changes the toolchain that checks a corpus.
@@ -43,13 +45,30 @@ const KINDS = {
 
 const MARKER = "/deps/.complete";
 const UNPACK = "mkdir /work/src && tar -x -C /work/src && cd /work/src";
-// Top-level entries that never go into the sandbox. Naming the kept entries avoids tar exclude patterns, which
-// bsdtar and GNU tar match differently at depth.
-const SKIPPED = new Set([".git", "target", ".codegraph"]);
 const COMPILE_TIMEOUT_MS = 30 * 60 * 1000;
 const OUTPUT_LIMIT = 256 * 1024;
 // docker itself uses this status when it cannot start a container.
 const DOCKER_ERROR_STATUS = 125;
+
+const ORACLE_DIR = fileURLToPath(new URL("../accuracy/go/", import.meta.url));
+const ANSWER_ENV = ["GOWORK=off", "GOPATH=/work/gopath", "GOPROXY=https://proxy.golang.org", "GOSUMDB=sum.golang.org"];
+// Archive only go.sum for a networked answer fetch. An empty module and explicitly
+// locked versions avoid loading any of the project's manifests or source.
+const FETCH_ANSWERS = `${UNPACK} && printf 'module example.invalid/locked-fetch\\n\\ngo 1.27.0\\n' > go.mod &&
+  awk '{sub(/\\/go\\.mod$/, "", $2); print $1 "@" $2}' go.sum | sort -u | xargs -r go mod download`;
+
+function answerArchive(tree) {
+  const files = sourceFiles(tree);
+  const sum = path.join(tree, "go.sum");
+  const locks = fs.existsSync(sum) ? fs.readFileSync(sum, "utf8").trim() : "";
+  const locked = /^[A-Za-z0-9][A-Za-z0-9./_~+-]* v[0-9][A-Za-z0-9.+-]*(?:\/go\.mod)? h1:[A-Za-z0-9+/]{43}=$/;
+  if (locks && !locks.split(/\r?\n/).every((line) => locked.test(line))) throw new Error("Malformed go.sum.");
+  return {
+    files,
+    archive: [...archiveArgs(tree), "-C", ORACLE_DIR, `./${ORACLE_FILE}`],
+    fetch: locks ? ["-C", tree, "-cf", "-", "./go.sum"] : null,
+  };
+}
 
 // The container is the only boundary: every run drops capabilities, runs as a non-root user on a read-only root
 // and keeps its scratch in memory, with bounded memory, processes and CPUs.
@@ -97,15 +116,19 @@ export function volumeName(kind, tree) {
 }
 
 function archiveArgs(tree) {
-  const entries = fs.readdirSync(tree).filter((name) => !SKIPPED.has(name));
+  // Naming the kept entries avoids tar exclude patterns, which differ between bsdtar and GNU tar.
+  const entries = fs.readdirSync(tree).filter((name) => !SKIPPED_ROOT.has(name));
   return ["-C", tree, "-cf", "-", ...entries.map((name) => `./${name}`)];
 }
 
 // Runs one child to its end. Never rejects: a missing executable is reported as `error`.
-function execute(spawn, command, args, { input, signal } = {}) {
+function execute(spawn, command, args, { input, signal, answerLimit } = {}) {
   return new Promise((resolve) => {
     let output = "";
     let truncated = false;
+    let answer = "";
+    let answerBytes = 0;
+    let overflow = false;
     let settled = false;
     const collect = (chunk) => {
       if (output.length >= OUTPUT_LIMIT) {
@@ -119,11 +142,19 @@ function execute(spawn, command, args, { input, signal } = {}) {
       if (settled) return;
       settled = true;
       signal?.removeEventListener("abort", abort);
-      resolve({ ...result, output: truncated ? `${output}\n[output truncated]` : output });
+      resolve({ ...result, answer, overflow, output: truncated ? `${output}\n[output truncated]` : output });
     };
     const abort = () => child.kill();
     signal?.addEventListener("abort", abort, { once: true });
-    child.stdout.setEncoding("utf8").on("data", collect);
+    child.stdout.setEncoding("utf8").on("data", (chunk) => {
+      if (!answerLimit) {
+        collect(chunk);
+      } else if (!overflow) {
+        answerBytes += Buffer.byteLength(chunk);
+        overflow = answerBytes > answerLimit;
+        if (!overflow) answer += chunk;
+      }
+    });
     child.stderr.setEncoding("utf8").on("data", collect);
     child.once("error", (error) => settle({ status: undefined, error }));
     child.once("close", (status) => settle({ status }));
@@ -135,8 +166,8 @@ function execute(spawn, command, args, { input, signal } = {}) {
 }
 
 // Streams the tree as a tar archive into one docker command's stdin.
-async function runWithTree(spawn, tree, command, args, options) {
-  const archive = spawn("tar", archiveArgs(tree), { windowsHide: true, stdio: ["ignore", "pipe", "pipe"] });
+async function runWithTree(spawn, archiveArgs, command, args, options) {
+  const archive = spawn("tar", archiveArgs, { windowsHide: true, stdio: ["ignore", "pipe", "pipe"] });
   let archiveError = "";
   archive.stderr.setEncoding("utf8").on("data", (chunk) => (archiveError += chunk));
   const archived = new Promise((resolve) => {
@@ -156,16 +187,33 @@ function dockerFailure(result) {
 
 // One sealed container run, bounded in time. Stopping it kills the container, not only the docker client.
 async function runSealed(spawn, request) {
-  const { tree, image, kind, mount, network, script, signal, timeoutMs, docker } = request;
+  const { archive, image, kind, mount, network, script, signal, timeoutMs, docker, answerLimit, extraEnv } = request;
   const name = `codegraph-corpus-${randomBytes(6).toString("hex")}`;
   const limit = new AbortController();
   const timer = setTimeout(() => limit.abort(new Error("timed out")), timeoutMs);
   const interrupt = () => limit.abort(new Error("interrupted"));
   signal?.addEventListener("abort", interrupt, { once: true });
   limit.signal.addEventListener("abort", () => docker(["kill", name]), { once: true });
-  const args = ["run", "--name", name, ...SEALED, ...network, "-v", mount, ...envArgs(kind), image, "sh", "-c", script];
+  const args = [
+    "run",
+    "--name",
+    name,
+    ...SEALED,
+    ...network,
+    "-v",
+    mount,
+    ...envArgs(kind),
+    ...extraEnv.flatMap((entry) => ["-e", entry]),
+    image,
+    "sh",
+    "-c",
+    script,
+  ];
   try {
-    const result = await runWithTree(spawn, tree, "docker", args, { signal: limit.signal });
+    const options = { signal: limit.signal, answerLimit };
+    const result = archive
+      ? await runWithTree(spawn, archive, "docker", args, options)
+      : await execute(spawn, "docker", args, options);
     return { ...result, stopped: limit.signal.aborted ? limit.signal.reason.message : "" };
   } finally {
     clearTimeout(timer);
@@ -181,13 +229,18 @@ export async function compileCorpus(argv, deps = {}) {
     signal,
     now = Date.now,
     timeoutMs = COMPILE_TIMEOUT_MS,
+    answerLimit = ANSWER_LIMIT,
   } = deps;
   const environmentFailure = (message) => {
     err(`${message}\n`);
     return EXIT.environment;
   };
-  const [kind, treeArg, ...extra] = argv;
-  if (!Object.hasOwn(KINDS, kind ?? "") || !treeArg || extra.length) {
+  const [mode, treeArg, tagsArg = "", ...extra] = argv;
+  const answers = mode === "go-answers";
+  const kind = answers ? "go" : mode;
+  const tags = tagsArg ? tagsArg.split(",") : [];
+  const validArgs = answers ? tags.every((tag) => /^[a-zA-Z0-9_.]+$/.test(tag)) : argv.length === 2;
+  if (!Object.hasOwn(KINDS, kind ?? "") || !treeArg || extra.length || !validArgs) {
     err(`${USAGE}\n`);
     return EXIT.usage;
   }
@@ -197,12 +250,34 @@ export async function compileCorpus(argv, deps = {}) {
     return EXIT.usage;
   }
   const started = now();
+  let answerInput;
+  if (answers) {
+    try {
+      if (!fs.lstatSync(tree).isDirectory()) throw new Error("The answer tree must not be a link.");
+      answerInput = answerArchive(tree);
+    } catch (error) {
+      err(`${error.message}\n`);
+      return EXIT.usage;
+    }
+  }
+  const status = answers ? err : out;
   const image = IMAGES[kind];
   const spec = KINDS[kind];
   const docker = (args, options) => execute(spawn, "docker", args, options);
-  const sealed = (mount, network, script) =>
-    runSealed(spawn, { tree, image, kind, mount, network, script, signal, timeoutMs, docker });
-
+  const sealed = (mount, network, script, archive, limit) =>
+    runSealed(spawn, {
+      archive,
+      image,
+      kind,
+      mount,
+      network,
+      script,
+      signal,
+      timeoutMs,
+      docker,
+      answerLimit: limit,
+      extraEnv: answers ? ANSWER_ENV : [],
+    });
   const daemon = await docker(["version", "--format", "{{.Server.Version}}"]);
   if (daemon.error?.code === "ENOENT")
     return environmentFailure("Docker is not installed or not on PATH. Nothing was built; there is no local fallback.");
@@ -212,12 +287,12 @@ export async function compileCorpus(argv, deps = {}) {
     );
 
   if ((await docker(["image", "inspect", "--format", "{{.Id}}", image])).status) {
-    out(`Pulling ${image}\n`);
+    status(`Pulling ${image}\n`);
     const pulled = await docker(["pull", "--quiet", image]);
     if (pulled.status) return environmentFailure(`Could not pull ${image}:\n${pulled.output.trim()}`);
   }
 
-  const volume = volumeName(kind, tree);
+  const volume = `${volumeName(kind, tree)}${answers ? "-answers-v1" : ""}`;
   // A run that never reached its completion marker (interrupted or failed) leaves a partial volume; start it over.
   const reusable = async () => {
     if ((await docker(["volume", "inspect", volume])).status) return false;
@@ -245,7 +320,7 @@ export async function compileCorpus(argv, deps = {}) {
     return false;
   };
   const download = async () => {
-    out(`Dependencies: downloading into ${volume}\n`);
+    status(`Dependencies: downloading into ${volume}\n`);
     const discard = () => docker(["volume", "rm", volume]);
     const created = await docker(["volume", "create", volume]);
     if (created.status || created.error)
@@ -273,7 +348,14 @@ export async function compileCorpus(argv, deps = {}) {
       return environmentFailure(`Could not prepare volume ${volume}: ${opened.output.trim()}`);
     }
     // The only container with network access runs the fetch command and writes the marker: no project code.
-    const fetched = await sealed(`${volume}:/deps`, [], `${UNPACK} && ${spec.fetch} && touch ${MARKER}`);
+    let fetched;
+    if (answers) {
+      const network = answerInput.fetch ? [] : ["--network", "none"];
+      const prepare = answerInput.fetch ? `${FETCH_ANSWERS} && touch ${MARKER}` : `touch ${MARKER}`;
+      fetched = await sealed(`${volume}:/deps`, network, prepare, answerInput.fetch);
+    } else {
+      fetched = await sealed(`${volume}:/deps`, [], `${UNPACK} && ${spec.fetch} && touch ${MARKER}`, archiveArgs(tree));
+    }
     const failure = fetched.archiveFailure || dockerFailure(fetched);
     if (failure || fetched.status || fetched.stopped) {
       await discard();
@@ -288,10 +370,22 @@ export async function compileCorpus(argv, deps = {}) {
   if (!(await reusable())) {
     const downloaded = await download();
     if (downloaded !== EXIT.compiled) return downloaded;
-  } else out(`Dependencies: reusing ${volume}\n`);
+  } else status(`Dependencies: reusing ${volume}\n`);
 
   // No network and no mount except the dependency volume, which the project cannot change.
-  const built = await sealed(`${volume}:/deps:ro`, ["--network", "none"], `${UNPACK} && ${spec.build}`);
+  const command = answers
+    ? `${UNPACK} && mv ${ORACLE_FILE} /work/oracle.go &&
+       GO111MODULE=off go build -o /work/go-truth /work/oracle.go &&
+       GOPROXY=off /work/go-truth '${tags.join(",")}'`
+    : `${UNPACK} && ${spec.build}`;
+  const archive = answers ? answerInput.archive : archiveArgs(tree);
+  const built = await sealed(
+    `${volume}:/deps:ro`,
+    ["--network", "none"],
+    command,
+    archive,
+    answers ? answerLimit : undefined,
+  );
   const failure = built.archiveFailure || dockerFailure(built);
   if (failure) return environmentFailure(failure);
   const seconds = ((now() - started) / 1000).toFixed(1);
@@ -302,6 +396,21 @@ export async function compileCorpus(argv, deps = {}) {
   if (built.status) {
     err(`${built.output}\nCompile failed (exit ${built.status}) after ${seconds}s.\n`);
     return EXIT.failed;
+  }
+  if (answers) {
+    if (built.overflow) {
+      err("Go answer data exceeded its size limit.\n");
+      return EXIT.failed;
+    }
+    try {
+      parseAnswer(built.answer, answerInput.files, tags);
+    } catch (error) {
+      err(`${error instanceof SyntaxError ? "Invalid Go answer JSON." : error.message}\n`);
+      return EXIT.failed;
+    }
+    if (built.output) err(built.output);
+    out(built.answer);
+    return EXIT.compiled;
   }
   out(`${built.output}Compiled ${kind} tree in ${seconds}s.\n`);
   return EXIT.compiled;
