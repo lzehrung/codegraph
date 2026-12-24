@@ -125,6 +125,7 @@ export const JAVA_DEF: LanguageDefinition = {
     "class_body",
     "if_statement",
     "switch_rule",
+    "for_statement",
     "enhanced_for_statement",
     "catch_clause",
     "try_with_resources_statement",

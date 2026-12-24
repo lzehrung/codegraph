@@ -42,6 +42,7 @@ file receiver-guards/this-field-nested-class-shadows-using/Main.cs -> receiver-g
 file receiver-scope/app/Main.cs -> external:System.Collections.Generic raw=System.Collections.Generic
 file receiver-scope/app/Main.cs -> receiver-scope/a/Repo.cs raw=a
 file receiver-scope/app/Main.cs -> receiver-scope/b/Repo.cs raw=b.Repo
+file statement-header-scopes/Scope.cs -> external:System raw=System
 file written-extension/app/Main.cs -> written-extension/lib/Repo.cs raw=Lib
 file written-extension/app/Main.cs -> written-extension/tools/Extensions.cs raw=Tools
 file written-extension/other/Extensions.cs -> written-extension/lib/Repo.cs raw=Lib
@@ -284,6 +285,36 @@ symbol receiver-scope/app/Main.cs::Vr@13:10 -[instantiates]-> receiver-scope/b/R
 symbol receiver-scope/app/Main.cs::Vr@13:10 -[member_of]-> receiver-scope/app/Main.cs::Main@5:9
 symbol receiver-scope/app/Main.cs::Vr@13:10 -[uses]-> receiver-scope/b/Repo.cs::Repo@1:28
 symbol receiver-scope/b/Repo.cs::Save@1:47 -[member_of]-> receiver-scope/b/Repo.cs::Repo@1:28
+symbol statement-header-scopes/Scope.cs::Declaration@50:10 -[calls]-> statement-header-scopes/Scope.cs::Keep@11:25 site=53:9
+symbol statement-header-scopes/Scope.cs::Declaration@50:10 -[calls]-> statement-header-scopes/Scope.cs::Open@10:35 site=52:27
+symbol statement-header-scopes/Scope.cs::Declaration@50:10 -[member_of]-> statement-header-scopes/Scope.cs::Scope@8:7
+symbol statement-header-scopes/Scope.cs::Dispose@5:17 -[member_of]-> statement-header-scopes/Scope.cs::HeaderResource@3:7
+symbol statement-header-scopes/Scope.cs::Items@4:18 -[member_of]-> statement-header-scopes/Scope.cs::HeaderResource@3:7
+symbol statement-header-scopes/Scope.cs::Keep@11:25 -[member_of]-> statement-header-scopes/Scope.cs::Scope@8:7
+symbol statement-header-scopes/Scope.cs::Open@10:35 -[instantiates]-> statement-header-scopes/Scope.cs::HeaderResource@3:7 site=10:49
+symbol statement-header-scopes/Scope.cs::Open@10:35 -[member_of]-> statement-header-scopes/Scope.cs::Scope@8:7
+symbol statement-header-scopes/Scope.cs::PatternAndOut@56:10 -[calls]-> statement-header-scopes/Scope.cs::Keep@11:25 site=58:13
+symbol statement-header-scopes/Scope.cs::PatternAndOut@56:10 -[calls]-> statement-header-scopes/Scope.cs::Keep@11:25 site=60:9
+symbol statement-header-scopes/Scope.cs::PatternAndOut@56:10 -[calls]-> statement-header-scopes/Scope.cs::Keep@11:25 site=62:9
+symbol statement-header-scopes/Scope.cs::PatternAndOut@56:10 -[member_of]-> statement-header-scopes/Scope.cs::Scope@8:7
+symbol statement-header-scopes/Scope.cs::Run@13:17 -[calls]-> statement-header-scopes/Scope.cs::Items@4:18 site=38:24
+symbol statement-header-scopes/Scope.cs::Run@13:17 -[calls]-> statement-header-scopes/Scope.cs::Keep@11:25 site=15:9
+symbol statement-header-scopes/Scope.cs::Run@13:17 -[calls]-> statement-header-scopes/Scope.cs::Keep@11:25 site=18:17
+symbol statement-header-scopes/Scope.cs::Run@13:17 -[calls]-> statement-header-scopes/Scope.cs::Keep@11:25 site=21:9
+symbol statement-header-scopes/Scope.cs::Run@13:17 -[calls]-> statement-header-scopes/Scope.cs::Keep@11:25 site=23:13
+symbol statement-header-scopes/Scope.cs::Run@13:17 -[calls]-> statement-header-scopes/Scope.cs::Keep@11:25 site=24:9
+symbol statement-header-scopes/Scope.cs::Run@13:17 -[calls]-> statement-header-scopes/Scope.cs::Keep@11:25 site=27:13
+symbol statement-header-scopes/Scope.cs::Run@13:17 -[calls]-> statement-header-scopes/Scope.cs::Keep@11:25 site=29:9
+symbol statement-header-scopes/Scope.cs::Run@13:17 -[calls]-> statement-header-scopes/Scope.cs::Keep@11:25 site=31:13
+symbol statement-header-scopes/Scope.cs::Run@13:17 -[calls]-> statement-header-scopes/Scope.cs::Keep@11:25 site=34:13
+symbol statement-header-scopes/Scope.cs::Run@13:17 -[calls]-> statement-header-scopes/Scope.cs::Keep@11:25 site=39:13
+symbol statement-header-scopes/Scope.cs::Run@13:17 -[calls]-> statement-header-scopes/Scope.cs::Keep@11:25 site=42:13
+symbol statement-header-scopes/Scope.cs::Run@13:17 -[calls]-> statement-header-scopes/Scope.cs::Keep@11:25 site=45:13
+symbol statement-header-scopes/Scope.cs::Run@13:17 -[calls]-> statement-header-scopes/Scope.cs::Keep@11:25 site=47:9
+symbol statement-header-scopes/Scope.cs::Run@13:17 -[calls]-> statement-header-scopes/Scope.cs::Open@10:35 site=16:28
+symbol statement-header-scopes/Scope.cs::Run@13:17 -[calls]-> statement-header-scopes/Scope.cs::Open@10:35 site=17:32
+symbol statement-header-scopes/Scope.cs::Run@13:17 -[calls]-> statement-header-scopes/Scope.cs::Open@10:35 site=22:28
+symbol statement-header-scopes/Scope.cs::Run@13:17 -[member_of]-> statement-header-scopes/Scope.cs::Scope@8:7
 symbol static-argument/Members.cs::Call@4:22 -[member_of]-> static-argument/Members.cs::A@2:7
 symbol static-argument/Members.cs::F@3:7 -[calls]-> static-argument/Members.cs::Call@4:22 site=3:14
 symbol static-argument/Members.cs::F@3:7 -[member_of]-> static-argument/Members.cs::A@2:7

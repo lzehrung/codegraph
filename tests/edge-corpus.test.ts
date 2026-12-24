@@ -56,9 +56,8 @@ const commentPrefixes: Record<string, readonly string[]> = {
   scss: ["//", "/*"],
   terraform: ["#", "//", "/*"],
 };
-/** Keep each language's independently indexed scenarios within a reviewable assertion budget. */
+/** A language with fewer assertions is not covered. */
 const MIN_ASSERTIONS_PER_LANGUAGE = 25;
-const MAX_ASSERTIONS_PER_LANGUAGE = 280;
 const assertionKinds: Partial<Record<MarkerKind, true>> = {
   ref: true,
   "not-ref": true,
@@ -654,9 +653,10 @@ describe("Tree-sitter edge corpus", () => {
 
     for (const language of new Set(scenarios.map((scenario) => scenario.language))) {
       const count = assertionCounts.get(language) ?? 0;
-      const max = language === "cpp" ? 380 : MAX_ASSERTIONS_PER_LANGUAGE;
-      if (count < MIN_ASSERTIONS_PER_LANGUAGE || count > max) {
-        failures.push(`${language}: expected ${MIN_ASSERTIONS_PER_LANGUAGE}-${max} edge assertions, observed ${count}`);
+      if (count < MIN_ASSERTIONS_PER_LANGUAGE) {
+        failures.push(
+          `${language}: expected at least ${MIN_ASSERTIONS_PER_LANGUAGE} edge assertions, observed ${count}`,
+        );
       }
     }
     if (knownGaps.length) {

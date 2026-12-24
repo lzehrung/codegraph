@@ -53,6 +53,7 @@ file navigation/use.cpp language=cpp identifiers=114 declarations=25 syntax=avai
 file nested-bases/host.hpp language=cpp identifiers=15 declarations=14 syntax=available
 file nested-bases/use.cpp language=cpp identifiers=54 declarations=23 syntax=available
 file outside-supertype/Stream.cpp language=cpp identifiers=4 declarations=2 syntax=available
+file statement-header-scopes/use.cpp language=cpp identifiers=61 declarations=13 syntax=available
 file type-qualifiers/api.cpp language=cpp identifiers=7 declarations=4 syntax=available
 file type-qualifiers/api.hpp language=cpp identifiers=36 declarations=32 syntax=available
 file type-qualifiers/use.cpp language=cpp identifiers=52 declarations=14 syntax=available
@@ -1091,6 +1092,67 @@ goto outside-supertype/Stream.cpp:3:17 "external" -> not_found "No matching loca
 goto outside-supertype/Stream.cpp:3:27 "Stream" -> not_found "No matching local or imported definition"
 goto outside-supertype/Stream.cpp:3:8 "Writer" -> ok outside-supertype/Stream.cpp:3:8-3:14 class "Writer" prov={"backend":"native","confidence":"high","resolution":"exact"}
 goto outside-supertype/Stream.cpp:4:8 "flush" -> ok outside-supertype/Stream.cpp:4:8-4:13 function "flush" prov={"backend":"native","confidence":"high","resolution":"exact"}
+goto statement-header-scopes/use.cpp:10:17 "value" -> ok statement-header-scopes/use.cpp:10:17-10:22 variable "value" prov={"backend":"native","confidence":"high","resolution":"exact"}
+goto statement-header-scopes/use.cpp:10:25 "get" -> ok statement-header-scopes/use.cpp:2:5-2:8 function "get" prov={"backend":"native","confidence":"high","resolution":"exact"}
+goto statement-header-scopes/use.cpp:11:13 "keep" -> ok statement-header-scopes/use.cpp:3:6-3:10 function "keep" prov={"backend":"native","confidence":"high","resolution":"exact"}
+goto statement-header-scopes/use.cpp:11:18 "value" -> ok statement-header-scopes/use.cpp:10:17-10:22 variable "value" prov={"backend":"native","confidence":"high","resolution":"exact"}
+goto statement-header-scopes/use.cpp:13:14 "value" -> ok statement-header-scopes/use.cpp:8:13-8:18 variable "value" prov={"backend":"native","confidence":"high","resolution":"exact"}
+goto statement-header-scopes/use.cpp:13:9 "keep" -> ok statement-header-scopes/use.cpp:3:6-3:10 function "keep" prov={"backend":"native","confidence":"high","resolution":"exact"}
+goto statement-header-scopes/use.cpp:15:14 "value" -> ok statement-header-scopes/use.cpp:8:13-8:18 variable "value" prov={"backend":"native","confidence":"high","resolution":"exact"}
+goto statement-header-scopes/use.cpp:15:9 "keep" -> ok statement-header-scopes/use.cpp:3:6-3:10 function "keep" prov={"backend":"native","confidence":"high","resolution":"exact"}
+goto statement-header-scopes/use.cpp:17:10 "value" -> ok statement-header-scopes/use.cpp:1:5-1:10 function "value" prov={"backend":"native","confidence":"high","resolution":"exact"}
+goto statement-header-scopes/use.cpp:17:5 "keep" -> ok statement-header-scopes/use.cpp:3:6-3:10 function "keep" prov={"backend":"native","confidence":"high","resolution":"exact"}
+goto statement-header-scopes/use.cpp:18:13 "value" -> ok statement-header-scopes/use.cpp:18:13-18:18 variable "value" prov={"backend":"native","confidence":"high","resolution":"exact"}
+goto statement-header-scopes/use.cpp:18:21 "get" -> ok statement-header-scopes/use.cpp:2:5-2:8 function "get" prov={"backend":"native","confidence":"high","resolution":"exact"}
+goto statement-header-scopes/use.cpp:19:9 "value" -> ok statement-header-scopes/use.cpp:18:13-18:18 variable "value" prov={"backend":"native","confidence":"high","resolution":"exact"}
+goto statement-header-scopes/use.cpp:1:5 "value" -> ok statement-header-scopes/use.cpp:1:5-1:10 function "value" prov={"backend":"native","confidence":"high","resolution":"exact"}
+goto statement-header-scopes/use.cpp:20:14 "value" -> ok statement-header-scopes/use.cpp:18:13-18:18 variable "value" prov={"backend":"native","confidence":"high","resolution":"exact"}
+goto statement-header-scopes/use.cpp:20:9 "keep" -> ok statement-header-scopes/use.cpp:3:6-3:10 function "keep" prov={"backend":"native","confidence":"high","resolution":"exact"}
+goto statement-header-scopes/use.cpp:22:14 "value" -> ok statement-header-scopes/use.cpp:18:13-18:18 variable "value" prov={"backend":"native","confidence":"high","resolution":"exact"}
+goto statement-header-scopes/use.cpp:22:9 "keep" -> ok statement-header-scopes/use.cpp:3:6-3:10 function "keep" prov={"backend":"native","confidence":"high","resolution":"exact"}
+goto statement-header-scopes/use.cpp:24:10 "value" -> ok statement-header-scopes/use.cpp:1:5-1:10 function "value" prov={"backend":"native","confidence":"high","resolution":"exact"}
+goto statement-header-scopes/use.cpp:24:5 "keep" -> ok statement-header-scopes/use.cpp:3:6-3:10 function "keep" prov={"backend":"native","confidence":"high","resolution":"exact"}
+goto statement-header-scopes/use.cpp:25:16 "value" -> ok statement-header-scopes/use.cpp:25:16-25:21 variable "value" prov={"backend":"native","confidence":"high","resolution":"exact"}
+goto statement-header-scopes/use.cpp:25:24 "get" -> ok statement-header-scopes/use.cpp:2:5-2:8 function "get" prov={"backend":"native","confidence":"high","resolution":"exact"}
+goto statement-header-scopes/use.cpp:26:14 "value" -> ok statement-header-scopes/use.cpp:25:16-25:21 variable "value" prov={"backend":"native","confidence":"high","resolution":"exact"}
+goto statement-header-scopes/use.cpp:26:9 "keep" -> ok statement-header-scopes/use.cpp:3:6-3:10 function "keep" prov={"backend":"native","confidence":"high","resolution":"exact"}
+goto statement-header-scopes/use.cpp:27:10 "value" -> ok statement-header-scopes/use.cpp:1:5-1:10 function "value" prov={"backend":"native","confidence":"high","resolution":"exact"}
+goto statement-header-scopes/use.cpp:27:5 "keep" -> ok statement-header-scopes/use.cpp:3:6-3:10 function "keep" prov={"backend":"native","confidence":"high","resolution":"exact"}
+goto statement-header-scopes/use.cpp:28:17 "value" -> ok statement-header-scopes/use.cpp:28:17-28:22 variable "value" prov={"backend":"native","confidence":"high","resolution":"exact"}
+goto statement-header-scopes/use.cpp:28:25 "get" -> ok statement-header-scopes/use.cpp:2:5-2:8 function "get" prov={"backend":"native","confidence":"high","resolution":"exact"}
+goto statement-header-scopes/use.cpp:29:18 "keep" -> ok statement-header-scopes/use.cpp:3:6-3:10 function "keep" prov={"backend":"native","confidence":"high","resolution":"exact"}
+goto statement-header-scopes/use.cpp:29:23 "value" -> ok statement-header-scopes/use.cpp:28:17-28:22 variable "value" prov={"backend":"native","confidence":"high","resolution":"exact"}
+goto statement-header-scopes/use.cpp:2:5 "get" -> ok statement-header-scopes/use.cpp:2:5-2:8 function "get" prov={"backend":"native","confidence":"high","resolution":"exact"}
+goto statement-header-scopes/use.cpp:31:10 "value" -> ok statement-header-scopes/use.cpp:1:5-1:10 function "value" prov={"backend":"native","confidence":"high","resolution":"exact"}
+goto statement-header-scopes/use.cpp:31:5 "keep" -> ok statement-header-scopes/use.cpp:3:6-3:10 function "keep" prov={"backend":"native","confidence":"high","resolution":"exact"}
+goto statement-header-scopes/use.cpp:32:17 "value" -> ok statement-header-scopes/use.cpp:32:17-32:22 variable "value" prov={"backend":"native","confidence":"high","resolution":"exact"}
+goto statement-header-scopes/use.cpp:32:25 "get" -> ok statement-header-scopes/use.cpp:2:5-2:8 function "get" prov={"backend":"native","confidence":"high","resolution":"exact"}
+goto statement-header-scopes/use.cpp:33:13 "value" -> ok statement-header-scopes/use.cpp:32:17-32:22 variable "value" prov={"backend":"native","confidence":"high","resolution":"exact"}
+goto statement-header-scopes/use.cpp:34:18 "keep" -> ok statement-header-scopes/use.cpp:3:6-3:10 function "keep" prov={"backend":"native","confidence":"high","resolution":"exact"}
+goto statement-header-scopes/use.cpp:34:23 "value" -> ok statement-header-scopes/use.cpp:32:17-32:22 variable "value" prov={"backend":"native","confidence":"high","resolution":"exact"}
+goto statement-header-scopes/use.cpp:36:10 "value" -> ok statement-header-scopes/use.cpp:1:5-1:10 function "value" prov={"backend":"native","confidence":"high","resolution":"exact"}
+goto statement-header-scopes/use.cpp:36:5 "keep" -> ok statement-header-scopes/use.cpp:3:6-3:10 function "keep" prov={"backend":"native","confidence":"high","resolution":"exact"}
+goto statement-header-scopes/use.cpp:38:14 "value" -> ok statement-header-scopes/use.cpp:1:5-1:10 function "value" prov={"backend":"native","confidence":"high","resolution":"exact"}
+goto statement-header-scopes/use.cpp:38:9 "keep" -> ok statement-header-scopes/use.cpp:3:6-3:10 function "keep" prov={"backend":"native","confidence":"high","resolution":"exact"}
+goto statement-header-scopes/use.cpp:39:25 "value" -> ok statement-header-scopes/use.cpp:39:25-39:30 variable "value" prov={"backend":"native","confidence":"high","resolution":"exact"}
+goto statement-header-scopes/use.cpp:3:15 "n" -> ok statement-header-scopes/use.cpp:3:15-3:16 variable "n" prov={"backend":"native","confidence":"high","resolution":"exact"}
+goto statement-header-scopes/use.cpp:3:6 "keep" -> ok statement-header-scopes/use.cpp:3:6-3:10 function "keep" prov={"backend":"native","confidence":"high","resolution":"exact"}
+goto statement-header-scopes/use.cpp:40:14 "value" -> ok statement-header-scopes/use.cpp:39:25-39:30 variable "value" prov={"backend":"native","confidence":"high","resolution":"exact"}
+goto statement-header-scopes/use.cpp:40:9 "keep" -> ok statement-header-scopes/use.cpp:3:6-3:10 function "keep" prov={"backend":"native","confidence":"high","resolution":"exact"}
+goto statement-header-scopes/use.cpp:42:10 "value" -> ok statement-header-scopes/use.cpp:1:5-1:10 function "value" prov={"backend":"native","confidence":"high","resolution":"exact"}
+goto statement-header-scopes/use.cpp:42:5 "keep" -> ok statement-header-scopes/use.cpp:3:6-3:10 function "keep" prov={"backend":"native","confidence":"high","resolution":"exact"}
+goto statement-header-scopes/use.cpp:43:14 "value" -> ok statement-header-scopes/use.cpp:43:14-43:19 variable "value" prov={"backend":"native","confidence":"high","resolution":"exact"}
+goto statement-header-scopes/use.cpp:44:14 "value" -> ok statement-header-scopes/use.cpp:43:14-43:19 variable "value" prov={"backend":"native","confidence":"high","resolution":"exact"}
+goto statement-header-scopes/use.cpp:44:9 "keep" -> ok statement-header-scopes/use.cpp:3:6-3:10 function "keep" prov={"backend":"native","confidence":"high","resolution":"exact"}
+goto statement-header-scopes/use.cpp:47:10 "value" -> ok statement-header-scopes/use.cpp:1:5-1:10 function "value" prov={"backend":"native","confidence":"high","resolution":"exact"}
+goto statement-header-scopes/use.cpp:47:5 "keep" -> ok statement-header-scopes/use.cpp:3:6-3:10 function "keep" prov={"backend":"native","confidence":"high","resolution":"exact"}
+goto statement-header-scopes/use.cpp:5:6 "run" -> ok statement-header-scopes/use.cpp:5:6-5:9 function "run" prov={"backend":"native","confidence":"high","resolution":"exact"}
+goto statement-header-scopes/use.cpp:6:10 "value" -> ok statement-header-scopes/use.cpp:1:5-1:10 function "value" prov={"backend":"native","confidence":"high","resolution":"exact"}
+goto statement-header-scopes/use.cpp:6:5 "keep" -> ok statement-header-scopes/use.cpp:3:6-3:10 function "keep" prov={"backend":"native","confidence":"high","resolution":"exact"}
+goto statement-header-scopes/use.cpp:8:13 "value" -> ok statement-header-scopes/use.cpp:8:13-8:18 variable "value" prov={"backend":"native","confidence":"high","resolution":"exact"}
+goto statement-header-scopes/use.cpp:8:21 "get" -> ok statement-header-scopes/use.cpp:2:5-2:8 function "get" prov={"backend":"native","confidence":"high","resolution":"exact"}
+goto statement-header-scopes/use.cpp:9:14 "value" -> ok statement-header-scopes/use.cpp:8:13-8:18 variable "value" prov={"backend":"native","confidence":"high","resolution":"exact"}
+goto statement-header-scopes/use.cpp:9:9 "keep" -> ok statement-header-scopes/use.cpp:3:6-3:10 function "keep" prov={"backend":"native","confidence":"high","resolution":"exact"}
 goto type-qualifiers/api.cpp:2:11 "studio" -> ok type-qualifiers/api.hpp:4:11-4:17 class "studio" via={"exportedName":"studio","importedFrom":"type-qualifiers/api.hpp"} prov={"backend":"native","confidence":"medium","resolution":"import-star"}
 goto type-qualifiers/api.cpp:3:1 "Widget" -> ok type-qualifiers/api.hpp:5:15-5:21 class "Widget" prov={"backend":"native","confidence":"high","resolution":"exact"}
 goto type-qualifiers/api.cpp:3:9 "Widget" -> ok type-qualifiers/api.cpp:3:9-3:15 function "Widget" prov={"backend":"native","confidence":"high","resolution":"exact"}
@@ -1193,6 +1255,7 @@ project tests/edge-corpus/cpp/namespaced-bases files=6 goto=115 declarations=69 
 project tests/edge-corpus/cpp/navigation files=15 goto=347 declarations=146 referenceTargets=162
 project tests/edge-corpus/cpp/nested-bases files=2 goto=69 declarations=37 referenceTargets=38
 project tests/edge-corpus/cpp/outside-supertype files=1 goto=4 declarations=2 referenceTargets=2
+project tests/edge-corpus/cpp/statement-header-scopes files=1 goto=61 declarations=13 referenceTargets=13
 project tests/edge-corpus/cpp/type-qualifiers files=3 goto=95 declarations=50 referenceTargets=54
 ref header-receivers/chain/a.cpp:2:21-2:22 variable "n" -> header-receivers/chain/a.cpp:2:21-2:22 order=0
 ref header-receivers/chain/a.cpp:2:21-2:22 variable "n" -> header-receivers/chain/a.cpp:3:3-3:4 order=1
@@ -2217,6 +2280,67 @@ ref nested-bases/use.cpp:8:8-8:13 class "Boxed" -> nested-bases/use.cpp:8:8-8:13
 ref nested-bases/use.cpp:9:7-9:10 function "all" -> nested-bases/use.cpp:9:7-9:10 order=0
 ref outside-supertype/Stream.cpp:3:8-3:14 class "Writer" -> outside-supertype/Stream.cpp:3:8-3:14 order=0
 ref outside-supertype/Stream.cpp:4:8-4:13 function "flush" -> outside-supertype/Stream.cpp:4:8-4:13 order=0
+ref statement-header-scopes/use.cpp:10:17-10:22 variable "value" -> statement-header-scopes/use.cpp:10:17-10:22 order=0
+ref statement-header-scopes/use.cpp:10:17-10:22 variable "value" -> statement-header-scopes/use.cpp:11:18-11:23 order=1
+ref statement-header-scopes/use.cpp:18:13-18:18 variable "value" -> statement-header-scopes/use.cpp:18:13-18:18 order=0
+ref statement-header-scopes/use.cpp:18:13-18:18 variable "value" -> statement-header-scopes/use.cpp:19:9-19:14 order=1
+ref statement-header-scopes/use.cpp:18:13-18:18 variable "value" -> statement-header-scopes/use.cpp:20:14-20:19 order=2
+ref statement-header-scopes/use.cpp:18:13-18:18 variable "value" -> statement-header-scopes/use.cpp:22:14-22:19 order=3
+ref statement-header-scopes/use.cpp:1:5-1:10 function "value" -> statement-header-scopes/use.cpp:17:10-17:15 order=2 prov={"backend":"native","confidence":"high","resolution":"exact"}
+ref statement-header-scopes/use.cpp:1:5-1:10 function "value" -> statement-header-scopes/use.cpp:1:5-1:10 order=0
+ref statement-header-scopes/use.cpp:1:5-1:10 function "value" -> statement-header-scopes/use.cpp:24:10-24:15 order=3 prov={"backend":"native","confidence":"high","resolution":"exact"}
+ref statement-header-scopes/use.cpp:1:5-1:10 function "value" -> statement-header-scopes/use.cpp:27:10-27:15 order=4 prov={"backend":"native","confidence":"high","resolution":"exact"}
+ref statement-header-scopes/use.cpp:1:5-1:10 function "value" -> statement-header-scopes/use.cpp:31:10-31:15 order=5 prov={"backend":"native","confidence":"high","resolution":"exact"}
+ref statement-header-scopes/use.cpp:1:5-1:10 function "value" -> statement-header-scopes/use.cpp:36:10-36:15 order=6 prov={"backend":"native","confidence":"high","resolution":"exact"}
+ref statement-header-scopes/use.cpp:1:5-1:10 function "value" -> statement-header-scopes/use.cpp:38:14-38:19 order=7 prov={"backend":"native","confidence":"high","resolution":"exact"}
+ref statement-header-scopes/use.cpp:1:5-1:10 function "value" -> statement-header-scopes/use.cpp:42:10-42:15 order=8 prov={"backend":"native","confidence":"high","resolution":"exact"}
+ref statement-header-scopes/use.cpp:1:5-1:10 function "value" -> statement-header-scopes/use.cpp:47:10-47:15 order=9 prov={"backend":"native","confidence":"high","resolution":"exact"}
+ref statement-header-scopes/use.cpp:1:5-1:10 function "value" -> statement-header-scopes/use.cpp:6:10-6:15 order=1 prov={"backend":"native","confidence":"high","resolution":"exact"}
+ref statement-header-scopes/use.cpp:25:16-25:21 variable "value" -> statement-header-scopes/use.cpp:25:16-25:21 order=0
+ref statement-header-scopes/use.cpp:25:16-25:21 variable "value" -> statement-header-scopes/use.cpp:26:14-26:19 order=1
+ref statement-header-scopes/use.cpp:28:17-28:22 variable "value" -> statement-header-scopes/use.cpp:28:17-28:22 order=0
+ref statement-header-scopes/use.cpp:28:17-28:22 variable "value" -> statement-header-scopes/use.cpp:29:23-29:28 order=1
+ref statement-header-scopes/use.cpp:2:5-2:8 function "get" -> statement-header-scopes/use.cpp:10:25-10:28 order=2 prov={"backend":"native","confidence":"high","resolution":"exact"}
+ref statement-header-scopes/use.cpp:2:5-2:8 function "get" -> statement-header-scopes/use.cpp:18:21-18:24 order=3 prov={"backend":"native","confidence":"high","resolution":"exact"}
+ref statement-header-scopes/use.cpp:2:5-2:8 function "get" -> statement-header-scopes/use.cpp:25:24-25:27 order=4 prov={"backend":"native","confidence":"high","resolution":"exact"}
+ref statement-header-scopes/use.cpp:2:5-2:8 function "get" -> statement-header-scopes/use.cpp:28:25-28:28 order=5 prov={"backend":"native","confidence":"high","resolution":"exact"}
+ref statement-header-scopes/use.cpp:2:5-2:8 function "get" -> statement-header-scopes/use.cpp:2:5-2:8 order=0
+ref statement-header-scopes/use.cpp:2:5-2:8 function "get" -> statement-header-scopes/use.cpp:32:25-32:28 order=6 prov={"backend":"native","confidence":"high","resolution":"exact"}
+ref statement-header-scopes/use.cpp:2:5-2:8 function "get" -> statement-header-scopes/use.cpp:8:21-8:24 order=1 prov={"backend":"native","confidence":"high","resolution":"exact"}
+ref statement-header-scopes/use.cpp:32:17-32:22 variable "value" -> statement-header-scopes/use.cpp:32:17-32:22 order=0
+ref statement-header-scopes/use.cpp:32:17-32:22 variable "value" -> statement-header-scopes/use.cpp:33:13-33:18 order=1
+ref statement-header-scopes/use.cpp:32:17-32:22 variable "value" -> statement-header-scopes/use.cpp:34:23-34:28 order=2
+ref statement-header-scopes/use.cpp:39:25-39:30 variable "value" -> statement-header-scopes/use.cpp:39:25-39:30 order=0
+ref statement-header-scopes/use.cpp:39:25-39:30 variable "value" -> statement-header-scopes/use.cpp:40:14-40:19 order=1
+ref statement-header-scopes/use.cpp:3:15-3:16 variable "n" -> statement-header-scopes/use.cpp:3:15-3:16 order=0
+ref statement-header-scopes/use.cpp:3:6-3:10 function "keep" -> statement-header-scopes/use.cpp:11:13-11:17 order=3 prov={"backend":"native","confidence":"high","resolution":"exact"}
+ref statement-header-scopes/use.cpp:3:6-3:10 function "keep" -> statement-header-scopes/use.cpp:13:9-13:13 order=4 prov={"backend":"native","confidence":"high","resolution":"exact"}
+ref statement-header-scopes/use.cpp:3:6-3:10 function "keep" -> statement-header-scopes/use.cpp:15:9-15:13 order=5 prov={"backend":"native","confidence":"high","resolution":"exact"}
+ref statement-header-scopes/use.cpp:3:6-3:10 function "keep" -> statement-header-scopes/use.cpp:17:5-17:9 order=6 prov={"backend":"native","confidence":"high","resolution":"exact"}
+ref statement-header-scopes/use.cpp:3:6-3:10 function "keep" -> statement-header-scopes/use.cpp:20:9-20:13 order=7 prov={"backend":"native","confidence":"high","resolution":"exact"}
+ref statement-header-scopes/use.cpp:3:6-3:10 function "keep" -> statement-header-scopes/use.cpp:22:9-22:13 order=8 prov={"backend":"native","confidence":"high","resolution":"exact"}
+ref statement-header-scopes/use.cpp:3:6-3:10 function "keep" -> statement-header-scopes/use.cpp:24:5-24:9 order=9 prov={"backend":"native","confidence":"high","resolution":"exact"}
+ref statement-header-scopes/use.cpp:3:6-3:10 function "keep" -> statement-header-scopes/use.cpp:26:9-26:13 order=10 prov={"backend":"native","confidence":"high","resolution":"exact"}
+ref statement-header-scopes/use.cpp:3:6-3:10 function "keep" -> statement-header-scopes/use.cpp:27:5-27:9 order=11 prov={"backend":"native","confidence":"high","resolution":"exact"}
+ref statement-header-scopes/use.cpp:3:6-3:10 function "keep" -> statement-header-scopes/use.cpp:29:18-29:22 order=12 prov={"backend":"native","confidence":"high","resolution":"exact"}
+ref statement-header-scopes/use.cpp:3:6-3:10 function "keep" -> statement-header-scopes/use.cpp:31:5-31:9 order=13 prov={"backend":"native","confidence":"high","resolution":"exact"}
+ref statement-header-scopes/use.cpp:3:6-3:10 function "keep" -> statement-header-scopes/use.cpp:34:18-34:22 order=14 prov={"backend":"native","confidence":"high","resolution":"exact"}
+ref statement-header-scopes/use.cpp:3:6-3:10 function "keep" -> statement-header-scopes/use.cpp:36:5-36:9 order=15 prov={"backend":"native","confidence":"high","resolution":"exact"}
+ref statement-header-scopes/use.cpp:3:6-3:10 function "keep" -> statement-header-scopes/use.cpp:38:9-38:13 order=16 prov={"backend":"native","confidence":"high","resolution":"exact"}
+ref statement-header-scopes/use.cpp:3:6-3:10 function "keep" -> statement-header-scopes/use.cpp:3:6-3:10 order=0
+ref statement-header-scopes/use.cpp:3:6-3:10 function "keep" -> statement-header-scopes/use.cpp:40:9-40:13 order=17 prov={"backend":"native","confidence":"high","resolution":"exact"}
+ref statement-header-scopes/use.cpp:3:6-3:10 function "keep" -> statement-header-scopes/use.cpp:42:5-42:9 order=18 prov={"backend":"native","confidence":"high","resolution":"exact"}
+ref statement-header-scopes/use.cpp:3:6-3:10 function "keep" -> statement-header-scopes/use.cpp:44:9-44:13 order=19 prov={"backend":"native","confidence":"high","resolution":"exact"}
+ref statement-header-scopes/use.cpp:3:6-3:10 function "keep" -> statement-header-scopes/use.cpp:47:5-47:9 order=20 prov={"backend":"native","confidence":"high","resolution":"exact"}
+ref statement-header-scopes/use.cpp:3:6-3:10 function "keep" -> statement-header-scopes/use.cpp:6:5-6:9 order=1 prov={"backend":"native","confidence":"high","resolution":"exact"}
+ref statement-header-scopes/use.cpp:3:6-3:10 function "keep" -> statement-header-scopes/use.cpp:9:9-9:13 order=2 prov={"backend":"native","confidence":"high","resolution":"exact"}
+ref statement-header-scopes/use.cpp:43:14-43:19 variable "value" -> statement-header-scopes/use.cpp:43:14-43:19 order=0
+ref statement-header-scopes/use.cpp:43:14-43:19 variable "value" -> statement-header-scopes/use.cpp:44:14-44:19 order=1
+ref statement-header-scopes/use.cpp:5:6-5:9 function "run" -> statement-header-scopes/use.cpp:5:6-5:9 order=0
+ref statement-header-scopes/use.cpp:8:13-8:18 variable "value" -> statement-header-scopes/use.cpp:13:14-13:19 order=2
+ref statement-header-scopes/use.cpp:8:13-8:18 variable "value" -> statement-header-scopes/use.cpp:15:14-15:19 order=3
+ref statement-header-scopes/use.cpp:8:13-8:18 variable "value" -> statement-header-scopes/use.cpp:8:13-8:18 order=0
+ref statement-header-scopes/use.cpp:8:13-8:18 variable "value" -> statement-header-scopes/use.cpp:9:14-9:19 order=1
 ref type-qualifiers/api.cpp:2:11-2:17 class "studio" -> type-qualifiers/api.cpp:2:11-2:17 order=0 via={"import":{"from":"api.hpp","imported":"studio","includeForm":"literal","kind":"named","local":"studio","resolved":"type-qualifiers/api.hpp","typeOnly":false}} prov={"backend":"native","confidence":"medium","resolution":"import-star"}
 ref type-qualifiers/api.cpp:2:11-2:17 class "studio" -> type-qualifiers/api.hpp:4:11-4:17 order=1
 ref type-qualifiers/api.cpp:2:11-2:17 class "studio" -> type-qualifiers/use.cpp:10:26-10:32 order=6 via={"import":{"from":"api.hpp","imported":"studio","includeForm":"literal","kind":"named","local":"studio","resolved":"type-qualifiers/api.hpp","typeOnly":false}} prov={"backend":"native","confidence":"medium","resolution":"import-star"}
@@ -2864,6 +2988,19 @@ refs nested-bases/use.cpp:8:8-8:13 class "Boxed" -> ok nested-bases/use.cpp:8:8-
 refs nested-bases/use.cpp:9:7-9:10 function "all" -> ok nested-bases/use.cpp:9:7-9:10 function "all" coverage=complete scope=indexed_candidates reasons=[] affected=[] count=1 prov={"backend":"native","confidence":"high","resolution":"exact"}
 refs outside-supertype/Stream.cpp:3:8-3:14 class "Writer" -> ok outside-supertype/Stream.cpp:3:8-3:14 class "Writer" coverage=complete scope=indexed_candidates reasons=[] affected=[] count=1 prov={"backend":"native","confidence":"high","resolution":"exact"}
 refs outside-supertype/Stream.cpp:4:8-4:13 function "flush" -> ok outside-supertype/Stream.cpp:4:8-4:13 function "flush" coverage=complete scope=indexed_candidates reasons=[] affected=[] count=1 prov={"backend":"native","confidence":"high","resolution":"exact"}
+refs statement-header-scopes/use.cpp:10:17-10:22 variable "value" -> ok statement-header-scopes/use.cpp:10:17-10:22 variable "value" coverage=complete scope=indexed_candidates reasons=[] affected=[] count=2 prov={"backend":"native","confidence":"high","resolution":"exact"}
+refs statement-header-scopes/use.cpp:18:13-18:18 variable "value" -> ok statement-header-scopes/use.cpp:18:13-18:18 variable "value" coverage=complete scope=indexed_candidates reasons=[] affected=[] count=4 prov={"backend":"native","confidence":"high","resolution":"exact"}
+refs statement-header-scopes/use.cpp:1:5-1:10 function "value" -> ok statement-header-scopes/use.cpp:1:5-1:10 function "value" coverage=complete scope=indexed_candidates reasons=[] affected=[] count=10 prov={"backend":"native","confidence":"high","resolution":"exact"}
+refs statement-header-scopes/use.cpp:25:16-25:21 variable "value" -> ok statement-header-scopes/use.cpp:25:16-25:21 variable "value" coverage=complete scope=indexed_candidates reasons=[] affected=[] count=2 prov={"backend":"native","confidence":"high","resolution":"exact"}
+refs statement-header-scopes/use.cpp:28:17-28:22 variable "value" -> ok statement-header-scopes/use.cpp:28:17-28:22 variable "value" coverage=complete scope=indexed_candidates reasons=[] affected=[] count=2 prov={"backend":"native","confidence":"high","resolution":"exact"}
+refs statement-header-scopes/use.cpp:2:5-2:8 function "get" -> ok statement-header-scopes/use.cpp:2:5-2:8 function "get" coverage=complete scope=indexed_candidates reasons=[] affected=[] count=7 prov={"backend":"native","confidence":"high","resolution":"exact"}
+refs statement-header-scopes/use.cpp:32:17-32:22 variable "value" -> ok statement-header-scopes/use.cpp:32:17-32:22 variable "value" coverage=complete scope=indexed_candidates reasons=[] affected=[] count=3 prov={"backend":"native","confidence":"high","resolution":"exact"}
+refs statement-header-scopes/use.cpp:39:25-39:30 variable "value" -> ok statement-header-scopes/use.cpp:39:25-39:30 variable "value" coverage=complete scope=indexed_candidates reasons=[] affected=[] count=2 prov={"backend":"native","confidence":"high","resolution":"exact"}
+refs statement-header-scopes/use.cpp:3:15-3:16 variable "n" -> ok statement-header-scopes/use.cpp:3:15-3:16 variable "n" coverage=complete scope=indexed_candidates reasons=[] affected=[] count=1 prov={"backend":"native","confidence":"high","resolution":"exact"}
+refs statement-header-scopes/use.cpp:3:6-3:10 function "keep" -> ok statement-header-scopes/use.cpp:3:6-3:10 function "keep" coverage=complete scope=indexed_candidates reasons=[] affected=[] count=21 prov={"backend":"native","confidence":"high","resolution":"exact"}
+refs statement-header-scopes/use.cpp:43:14-43:19 variable "value" -> ok statement-header-scopes/use.cpp:43:14-43:19 variable "value" coverage=complete scope=indexed_candidates reasons=[] affected=[] count=2 prov={"backend":"native","confidence":"high","resolution":"exact"}
+refs statement-header-scopes/use.cpp:5:6-5:9 function "run" -> ok statement-header-scopes/use.cpp:5:6-5:9 function "run" coverage=complete scope=indexed_candidates reasons=[] affected=[] count=1 prov={"backend":"native","confidence":"high","resolution":"exact"}
+refs statement-header-scopes/use.cpp:8:13-8:18 variable "value" -> ok statement-header-scopes/use.cpp:8:13-8:18 variable "value" coverage=complete scope=indexed_candidates reasons=[] affected=[] count=4 prov={"backend":"native","confidence":"high","resolution":"exact"}
 refs type-qualifiers/api.cpp:2:11-2:17 class "studio" -> ok type-qualifiers/api.hpp:4:11-4:17 class "studio" coverage=partial scope=indexed_candidates reasons=["strategy_unavailable"] affected=["type-qualifiers/api.cpp"] count=14 prov={"backend":"native","confidence":"medium","resolution":"import-star"}
 refs type-qualifiers/api.cpp:3:9-3:15 function "Widget" -> ok type-qualifiers/api.cpp:3:9-3:15 function "Widget" coverage=partial scope=indexed_candidates reasons=["strategy_unavailable"] affected=["type-qualifiers/use.cpp"] count=2 prov={"backend":"native","confidence":"high","resolution":"exact"}
 refs type-qualifiers/api.cpp:5:1-5:8 function "~Widget" -> ok type-qualifiers/api.cpp:5:1-5:8 function "~Widget" coverage=complete scope=indexed_candidates reasons=[] affected=[] count=2 prov={"backend":"native","confidence":"high","resolution":"exact"}

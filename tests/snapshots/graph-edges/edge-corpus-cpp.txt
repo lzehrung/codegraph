@@ -393,6 +393,41 @@ symbol nested-bases/use.cpp::all@9:7 -[member_of]-> nested-bases/use.cpp::Boxed@
 symbol nested-bases/use.cpp::lib::Shelf@import -[lib::Shelf]-> nested-bases/host.hpp::Shelf@10:8
 symbol nested-bases/use.cpp::lib@import -[lib]-> nested-bases/host.hpp::lib@9:11
 symbol outside-supertype/Stream.cpp::flush@4:8 -[member_of]-> outside-supertype/Stream.cpp::Writer@3:8
+symbol statement-header-scopes/use.cpp::run@5:6 -[calls]-> statement-header-scopes/use.cpp::get@2:5 site=10:25
+symbol statement-header-scopes/use.cpp::run@5:6 -[calls]-> statement-header-scopes/use.cpp::get@2:5 site=18:21
+symbol statement-header-scopes/use.cpp::run@5:6 -[calls]-> statement-header-scopes/use.cpp::get@2:5 site=25:24
+symbol statement-header-scopes/use.cpp::run@5:6 -[calls]-> statement-header-scopes/use.cpp::get@2:5 site=28:25
+symbol statement-header-scopes/use.cpp::run@5:6 -[calls]-> statement-header-scopes/use.cpp::get@2:5 site=32:25
+symbol statement-header-scopes/use.cpp::run@5:6 -[calls]-> statement-header-scopes/use.cpp::get@2:5 site=8:21
+symbol statement-header-scopes/use.cpp::run@5:6 -[calls]-> statement-header-scopes/use.cpp::keep@3:6 site=11:13
+symbol statement-header-scopes/use.cpp::run@5:6 -[calls]-> statement-header-scopes/use.cpp::keep@3:6 site=13:9
+symbol statement-header-scopes/use.cpp::run@5:6 -[calls]-> statement-header-scopes/use.cpp::keep@3:6 site=15:9
+symbol statement-header-scopes/use.cpp::run@5:6 -[calls]-> statement-header-scopes/use.cpp::keep@3:6 site=17:5
+symbol statement-header-scopes/use.cpp::run@5:6 -[calls]-> statement-header-scopes/use.cpp::keep@3:6 site=20:9
+symbol statement-header-scopes/use.cpp::run@5:6 -[calls]-> statement-header-scopes/use.cpp::keep@3:6 site=22:9
+symbol statement-header-scopes/use.cpp::run@5:6 -[calls]-> statement-header-scopes/use.cpp::keep@3:6 site=24:5
+symbol statement-header-scopes/use.cpp::run@5:6 -[calls]-> statement-header-scopes/use.cpp::keep@3:6 site=26:9
+symbol statement-header-scopes/use.cpp::run@5:6 -[calls]-> statement-header-scopes/use.cpp::keep@3:6 site=27:5
+symbol statement-header-scopes/use.cpp::run@5:6 -[calls]-> statement-header-scopes/use.cpp::keep@3:6 site=29:18
+symbol statement-header-scopes/use.cpp::run@5:6 -[calls]-> statement-header-scopes/use.cpp::keep@3:6 site=31:5
+symbol statement-header-scopes/use.cpp::run@5:6 -[calls]-> statement-header-scopes/use.cpp::keep@3:6 site=34:18
+symbol statement-header-scopes/use.cpp::run@5:6 -[calls]-> statement-header-scopes/use.cpp::keep@3:6 site=36:5
+symbol statement-header-scopes/use.cpp::run@5:6 -[calls]-> statement-header-scopes/use.cpp::keep@3:6 site=38:9
+symbol statement-header-scopes/use.cpp::run@5:6 -[calls]-> statement-header-scopes/use.cpp::keep@3:6 site=40:9
+symbol statement-header-scopes/use.cpp::run@5:6 -[calls]-> statement-header-scopes/use.cpp::keep@3:6 site=42:5
+symbol statement-header-scopes/use.cpp::run@5:6 -[calls]-> statement-header-scopes/use.cpp::keep@3:6 site=44:9
+symbol statement-header-scopes/use.cpp::run@5:6 -[calls]-> statement-header-scopes/use.cpp::keep@3:6 site=47:5
+symbol statement-header-scopes/use.cpp::run@5:6 -[calls]-> statement-header-scopes/use.cpp::keep@3:6 site=6:5
+symbol statement-header-scopes/use.cpp::run@5:6 -[calls]-> statement-header-scopes/use.cpp::keep@3:6 site=9:9
+symbol statement-header-scopes/use.cpp::run@5:6 -[calls]-> statement-header-scopes/use.cpp::value@1:5 site=17:10
+symbol statement-header-scopes/use.cpp::run@5:6 -[calls]-> statement-header-scopes/use.cpp::value@1:5 site=24:10
+symbol statement-header-scopes/use.cpp::run@5:6 -[calls]-> statement-header-scopes/use.cpp::value@1:5 site=27:10
+symbol statement-header-scopes/use.cpp::run@5:6 -[calls]-> statement-header-scopes/use.cpp::value@1:5 site=31:10
+symbol statement-header-scopes/use.cpp::run@5:6 -[calls]-> statement-header-scopes/use.cpp::value@1:5 site=36:10
+symbol statement-header-scopes/use.cpp::run@5:6 -[calls]-> statement-header-scopes/use.cpp::value@1:5 site=38:14
+symbol statement-header-scopes/use.cpp::run@5:6 -[calls]-> statement-header-scopes/use.cpp::value@1:5 site=42:10
+symbol statement-header-scopes/use.cpp::run@5:6 -[calls]-> statement-header-scopes/use.cpp::value@1:5 site=47:10
+symbol statement-header-scopes/use.cpp::run@5:6 -[calls]-> statement-header-scopes/use.cpp::value@1:5 site=6:10
 symbol type-qualifiers/api.cpp::LIB_API@import -[LIB_API]-> type-qualifiers/api.hpp::LIB_API@2:9
 symbol type-qualifiers/api.cpp::aggregate::Widget@import -[aggregate::Widget]-> type-qualifiers/api.hpp::Widget@24:8
 symbol type-qualifiers/api.cpp::aggregate@import -[aggregate]-> type-qualifiers/api.hpp::aggregate@23:11

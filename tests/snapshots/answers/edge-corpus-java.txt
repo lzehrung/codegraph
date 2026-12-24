@@ -50,6 +50,7 @@ file receiver-guards/try-with-resources-shadows-field/app/Main.java language=jav
 file receiver-scope/a/Repo.java language=java identifiers=4 declarations=3 syntax=available
 file receiver-scope/app/Main.java language=java identifiers=71 declarations=22 syntax=available
 file receiver-scope/b/Repo.java language=java identifiers=4 declarations=3 syntax=available
+file statement-header-scopes/Scope.java language=java identifiers=58 declarations=18 syntax=available
 file static-argument/Members.java language=java identifiers=11 declarations=7 syntax=available
 file static-via-value/app/Main.java language=java identifiers=19 declarations=7 syntax=available
 file static-via-value/app/Other.java language=java identifiers=4 declarations=3 syntax=available
@@ -667,6 +668,64 @@ goto receiver-scope/b/Repo.java:1:9 "b" -> not_found "No matching local or impor
 goto receiver-scope/b/Repo.java:2:14 "Repo" -> ok receiver-scope/b/Repo.java:2:14-2:18 class "Repo" prov={"backend":"native","confidence":"high","resolution":"exact"}
 goto receiver-scope/b/Repo.java:2:33 "save" -> ok receiver-scope/b/Repo.java:2:33-2:37 function "save" prov={"backend":"native","confidence":"high","resolution":"exact"}
 goto receiver-scope/b/Repo.java:2:54 "n" -> ok receiver-scope/b/Repo.java:2:54-2:55 variable "n" prov={"backend":"native","confidence":"high","resolution":"exact"}
+goto statement-header-scopes/Scope.java:10:13 "HeaderItems" -> ok statement-header-scopes/Scope.java:1:7-1:18 class "HeaderItems" prov={"backend":"native","confidence":"high","resolution":"exact"}
+goto statement-header-scopes/Scope.java:10:25 "value" -> ok statement-header-scopes/Scope.java:10:25-10:30 variable "value" prov={"backend":"native","confidence":"high","resolution":"exact"}
+goto statement-header-scopes/Scope.java:10:37 "HeaderItems" -> ok statement-header-scopes/Scope.java:1:7-1:18 class "HeaderItems" prov={"backend":"native","confidence":"high","resolution":"exact"}
+goto statement-header-scopes/Scope.java:12:17 "keep" -> ok statement-header-scopes/Scope.java:12:17-12:21 function "keep" prov={"backend":"native","confidence":"high","resolution":"exact"}
+goto statement-header-scopes/Scope.java:12:22 "Object" -> not_found "No matching local or imported definition"
+goto statement-header-scopes/Scope.java:12:29 "item" -> ok statement-header-scopes/Scope.java:12:29-12:33 variable "item" prov={"backend":"native","confidence":"high","resolution":"exact"}
+goto statement-header-scopes/Scope.java:13:12 "HeaderResource" -> ok statement-header-scopes/Scope.java:5:7-5:21 class "HeaderResource" prov={"backend":"native","confidence":"high","resolution":"exact"}
+goto statement-header-scopes/Scope.java:13:27 "open" -> ok statement-header-scopes/Scope.java:13:27-13:31 function "open" prov={"backend":"native","confidence":"high","resolution":"exact"}
+goto statement-header-scopes/Scope.java:13:47 "HeaderResource" -> ok statement-header-scopes/Scope.java:5:7-5:21 class "HeaderResource" prov={"backend":"native","confidence":"high","resolution":"exact"}
+goto statement-header-scopes/Scope.java:15:10 "run" -> ok statement-header-scopes/Scope.java:15:10-15:13 function "run" prov={"backend":"native","confidence":"high","resolution":"exact"}
+goto statement-header-scopes/Scope.java:16:14 "value" -> ok statement-header-scopes/Scope.java:10:25-10:30 variable "value" prov={"backend":"native","confidence":"high","resolution":"exact"}
+goto statement-header-scopes/Scope.java:16:9 "keep" -> ok statement-header-scopes/Scope.java:12:17-12:21 function "keep" prov={"backend":"native","confidence":"medium","resolution":"member-access"}
+goto statement-header-scopes/Scope.java:18:18 "value" -> ok statement-header-scopes/Scope.java:18:18-18:23 variable "value" prov={"backend":"native","confidence":"high","resolution":"exact"}
+goto statement-header-scopes/Scope.java:19:14 "value" -> ok statement-header-scopes/Scope.java:18:18-18:23 variable "value" prov={"backend":"native","confidence":"high","resolution":"exact"}
+goto statement-header-scopes/Scope.java:1:7 "HeaderItems" -> ok statement-header-scopes/Scope.java:1:7-1:18 class "HeaderItems" prov={"backend":"native","confidence":"high","resolution":"exact"}
+goto statement-header-scopes/Scope.java:20:14 "value" -> ok statement-header-scopes/Scope.java:18:18-18:23 variable "value" prov={"backend":"native","confidence":"high","resolution":"exact"}
+goto statement-header-scopes/Scope.java:21:22 "inner" -> ok statement-header-scopes/Scope.java:21:22-21:27 variable "inner" prov={"backend":"native","confidence":"high","resolution":"exact"}
+goto statement-header-scopes/Scope.java:21:33 "inner" -> ok statement-header-scopes/Scope.java:21:22-21:27 variable "inner" prov={"backend":"native","confidence":"high","resolution":"exact"}
+goto statement-header-scopes/Scope.java:21:44 "inner" -> ok statement-header-scopes/Scope.java:21:22-21:27 variable "inner" prov={"backend":"native","confidence":"high","resolution":"exact"}
+goto statement-header-scopes/Scope.java:22:17 "keep" -> ok statement-header-scopes/Scope.java:12:17-12:21 function "keep" prov={"backend":"native","confidence":"medium","resolution":"member-access"}
+goto statement-header-scopes/Scope.java:22:22 "value" -> ok statement-header-scopes/Scope.java:18:18-18:23 variable "value" prov={"backend":"native","confidence":"high","resolution":"exact"}
+goto statement-header-scopes/Scope.java:25:14 "value" -> ok statement-header-scopes/Scope.java:10:25-10:30 variable "value" prov={"backend":"native","confidence":"high","resolution":"exact"}
+goto statement-header-scopes/Scope.java:25:9 "keep" -> ok statement-header-scopes/Scope.java:12:17-12:21 function "keep" prov={"backend":"native","confidence":"medium","resolution":"member-access"}
+goto statement-header-scopes/Scope.java:26:18 "value" -> ok statement-header-scopes/Scope.java:26:18-26:23 variable "value" prov={"backend":"native","confidence":"high","resolution":"exact"}
+goto statement-header-scopes/Scope.java:27:13 "keep" -> ok statement-header-scopes/Scope.java:12:17-12:21 function "keep" prov={"backend":"native","confidence":"medium","resolution":"member-access"}
+goto statement-header-scopes/Scope.java:27:18 "value" -> ok statement-header-scopes/Scope.java:26:18-26:23 variable "value" prov={"backend":"native","confidence":"high","resolution":"exact"}
+goto statement-header-scopes/Scope.java:2:11 "items" -> ok statement-header-scopes/Scope.java:2:11-2:16 function "items" prov={"backend":"native","confidence":"high","resolution":"exact"}
+goto statement-header-scopes/Scope.java:30:14 "value" -> ok statement-header-scopes/Scope.java:10:25-10:30 variable "value" prov={"backend":"native","confidence":"high","resolution":"exact"}
+goto statement-header-scopes/Scope.java:30:9 "keep" -> ok statement-header-scopes/Scope.java:12:17-12:21 function "keep" prov={"backend":"native","confidence":"medium","resolution":"member-access"}
+goto statement-header-scopes/Scope.java:33:18 "value" -> ok statement-header-scopes/Scope.java:33:18-33:23 variable "value" prov={"backend":"native","confidence":"high","resolution":"exact"}
+goto statement-header-scopes/Scope.java:34:14 "value" -> ok statement-header-scopes/Scope.java:10:25-10:30 variable "value" prov={"backend":"native","confidence":"high","resolution":"exact"}
+goto statement-header-scopes/Scope.java:34:20 "items" -> ok statement-header-scopes/Scope.java:2:11-2:16 function "items" via={"exportedName":"items"} prov={"backend":"native","confidence":"medium","resolution":"member-access"}
+goto statement-header-scopes/Scope.java:35:13 "keep" -> ok statement-header-scopes/Scope.java:12:17-12:21 function "keep" prov={"backend":"native","confidence":"medium","resolution":"member-access"}
+goto statement-header-scopes/Scope.java:35:18 "value" -> ok statement-header-scopes/Scope.java:33:18-33:23 variable "value" prov={"backend":"native","confidence":"high","resolution":"exact"}
+goto statement-header-scopes/Scope.java:37:14 "HeaderResource" -> ok statement-header-scopes/Scope.java:5:7-5:21 class "HeaderResource" prov={"backend":"native","confidence":"high","resolution":"exact"}
+goto statement-header-scopes/Scope.java:37:29 "value" -> ok statement-header-scopes/Scope.java:37:29-37:34 variable "value" prov={"backend":"native","confidence":"high","resolution":"exact"}
+goto statement-header-scopes/Scope.java:37:37 "open" -> ok statement-header-scopes/Scope.java:13:27-13:31 function "open" prov={"backend":"native","confidence":"medium","resolution":"member-access"}
+goto statement-header-scopes/Scope.java:38:13 "keep" -> ok statement-header-scopes/Scope.java:12:17-12:21 function "keep" prov={"backend":"native","confidence":"medium","resolution":"member-access"}
+goto statement-header-scopes/Scope.java:38:18 "value" -> ok statement-header-scopes/Scope.java:37:29-37:34 variable "value" prov={"backend":"native","confidence":"high","resolution":"exact"}
+goto statement-header-scopes/Scope.java:39:18 "RuntimeException" -> not_found "No matching local or imported definition"
+goto statement-header-scopes/Scope.java:39:35 "value" -> ok statement-header-scopes/Scope.java:39:35-39:40 variable "value" prov={"backend":"native","confidence":"high","resolution":"exact"}
+goto statement-header-scopes/Scope.java:40:13 "keep" -> ok statement-header-scopes/Scope.java:12:17-12:21 function "keep" prov={"backend":"native","confidence":"medium","resolution":"member-access"}
+goto statement-header-scopes/Scope.java:40:18 "value" -> ok statement-header-scopes/Scope.java:39:35-39:40 variable "value" prov={"backend":"native","confidence":"high","resolution":"exact"}
+goto statement-header-scopes/Scope.java:42:14 "util" -> not_found "Unresolved qualified type"
+goto statement-header-scopes/Scope.java:42:19 "function" -> not_found "Unresolved qualified type"
+goto statement-header-scopes/Scope.java:42:28 "Consumer" -> not_found "Unresolved qualified type"
+goto statement-header-scopes/Scope.java:42:37 "Integer" -> not_found "No matching local or imported definition"
+goto statement-header-scopes/Scope.java:42:46 "body" -> ok statement-header-scopes/Scope.java:42:46-42:50 variable "body" prov={"backend":"native","confidence":"high","resolution":"exact"}
+goto statement-header-scopes/Scope.java:42:53 "value" -> ok statement-header-scopes/Scope.java:42:53-42:58 variable "value" prov={"backend":"native","confidence":"high","resolution":"exact"}
+goto statement-header-scopes/Scope.java:42:9 "java" -> not_found "No matching local or imported definition"
+goto statement-header-scopes/Scope.java:43:13 "keep" -> ok statement-header-scopes/Scope.java:12:17-12:21 function "keep" prov={"backend":"native","confidence":"medium","resolution":"member-access"}
+goto statement-header-scopes/Scope.java:43:18 "value" -> ok statement-header-scopes/Scope.java:42:53-42:58 variable "value" prov={"backend":"native","confidence":"high","resolution":"exact"}
+goto statement-header-scopes/Scope.java:44:14 "value" -> ok statement-header-scopes/Scope.java:10:25-10:30 variable "value" prov={"backend":"native","confidence":"high","resolution":"exact"}
+goto statement-header-scopes/Scope.java:44:9 "keep" -> ok statement-header-scopes/Scope.java:12:17-12:21 function "keep" prov={"backend":"native","confidence":"medium","resolution":"member-access"}
+goto statement-header-scopes/Scope.java:5:33 "AutoCloseable" -> not_found "No matching local or imported definition"
+goto statement-header-scopes/Scope.java:5:7 "HeaderResource" -> ok statement-header-scopes/Scope.java:5:7-5:21 class "HeaderResource" prov={"backend":"native","confidence":"high","resolution":"exact"}
+goto statement-header-scopes/Scope.java:6:17 "close" -> ok statement-header-scopes/Scope.java:6:17-6:22 function "close" prov={"backend":"native","confidence":"high","resolution":"exact"}
+goto statement-header-scopes/Scope.java:9:7 "Scope" -> ok statement-header-scopes/Scope.java:9:7-9:12 class "Scope" prov={"backend":"native","confidence":"high","resolution":"exact"}
 goto static-argument/Members.java:1:9 "memory" -> not_found "No matching local or imported definition"
 goto static-argument/Members.java:2:7 "A" -> ok static-argument/Members.java:2:7-2:8 class "A" prov={"backend":"native","confidence":"high","resolution":"exact"}
 goto static-argument/Members.java:3:20 "call" -> ok static-argument/Members.java:4:22-4:26 function "call" prov={"backend":"native","confidence":"medium","resolution":"member-access"}
@@ -711,6 +770,7 @@ project tests/edge-corpus/java/navigation files=16 goto=237 declarations=82 refe
 project tests/edge-corpus/java/outside-supertype files=1 goto=9 declarations=2 referenceTargets=2
 project tests/edge-corpus/java/receiver-guards files=22 goto=183 declarations=69 referenceTargets=69
 project tests/edge-corpus/java/receiver-scope files=3 goto=79 declarations=28 referenceTargets=28
+project tests/edge-corpus/java/statement-header-scopes files=1 goto=58 declarations=18 referenceTargets=18
 project tests/edge-corpus/java/static-argument files=1 goto=11 declarations=7 referenceTargets=7
 project tests/edge-corpus/java/static-via-value files=3 goto=27 declarations=13 referenceTargets=13
 ref cross-file-receivers/app/Base.java:3:14-3:18 class "Base" -> cross-file-receivers/app/Base.java:3:14-3:18 order=0
@@ -1136,6 +1196,55 @@ ref receiver-scope/b/Repo.java:2:33-2:37 function "save" -> receiver-scope/app/M
 ref receiver-scope/b/Repo.java:2:33-2:37 function "save" -> receiver-scope/app/Main.java:6:16-6:20 order=0 prov={"backend":"native","confidence":"medium","resolution":"member-access"}
 ref receiver-scope/b/Repo.java:2:33-2:37 function "save" -> receiver-scope/b/Repo.java:2:33-2:37 order=5
 ref receiver-scope/b/Repo.java:2:54-2:55 variable "n" -> receiver-scope/b/Repo.java:2:54-2:55 order=0
+ref statement-header-scopes/Scope.java:10:25-10:30 variable "value" -> statement-header-scopes/Scope.java:10:25-10:30 order=0
+ref statement-header-scopes/Scope.java:10:25-10:30 variable "value" -> statement-header-scopes/Scope.java:16:14-16:19 order=1 prov={"backend":"native","confidence":"high","resolution":"exact"}
+ref statement-header-scopes/Scope.java:10:25-10:30 variable "value" -> statement-header-scopes/Scope.java:25:14-25:19 order=2 prov={"backend":"native","confidence":"high","resolution":"exact"}
+ref statement-header-scopes/Scope.java:10:25-10:30 variable "value" -> statement-header-scopes/Scope.java:30:14-30:19 order=3 prov={"backend":"native","confidence":"high","resolution":"exact"}
+ref statement-header-scopes/Scope.java:10:25-10:30 variable "value" -> statement-header-scopes/Scope.java:34:14-34:19 order=4 prov={"backend":"native","confidence":"high","resolution":"exact"}
+ref statement-header-scopes/Scope.java:10:25-10:30 variable "value" -> statement-header-scopes/Scope.java:44:14-44:19 order=5 prov={"backend":"native","confidence":"high","resolution":"exact"}
+ref statement-header-scopes/Scope.java:12:17-12:21 function "keep" -> statement-header-scopes/Scope.java:12:17-12:21 order=0
+ref statement-header-scopes/Scope.java:12:17-12:21 function "keep" -> statement-header-scopes/Scope.java:16:9-16:13 order=1 prov={"backend":"native","confidence":"medium","resolution":"member-access"}
+ref statement-header-scopes/Scope.java:12:17-12:21 function "keep" -> statement-header-scopes/Scope.java:22:17-22:21 order=2 prov={"backend":"native","confidence":"medium","resolution":"member-access"}
+ref statement-header-scopes/Scope.java:12:17-12:21 function "keep" -> statement-header-scopes/Scope.java:25:9-25:13 order=3 prov={"backend":"native","confidence":"medium","resolution":"member-access"}
+ref statement-header-scopes/Scope.java:12:17-12:21 function "keep" -> statement-header-scopes/Scope.java:27:13-27:17 order=4 prov={"backend":"native","confidence":"medium","resolution":"member-access"}
+ref statement-header-scopes/Scope.java:12:17-12:21 function "keep" -> statement-header-scopes/Scope.java:30:9-30:13 order=5 prov={"backend":"native","confidence":"medium","resolution":"member-access"}
+ref statement-header-scopes/Scope.java:12:17-12:21 function "keep" -> statement-header-scopes/Scope.java:35:13-35:17 order=6 prov={"backend":"native","confidence":"medium","resolution":"member-access"}
+ref statement-header-scopes/Scope.java:12:17-12:21 function "keep" -> statement-header-scopes/Scope.java:38:13-38:17 order=7 prov={"backend":"native","confidence":"medium","resolution":"member-access"}
+ref statement-header-scopes/Scope.java:12:17-12:21 function "keep" -> statement-header-scopes/Scope.java:40:13-40:17 order=8 prov={"backend":"native","confidence":"medium","resolution":"member-access"}
+ref statement-header-scopes/Scope.java:12:17-12:21 function "keep" -> statement-header-scopes/Scope.java:43:13-43:17 order=9 prov={"backend":"native","confidence":"medium","resolution":"member-access"}
+ref statement-header-scopes/Scope.java:12:17-12:21 function "keep" -> statement-header-scopes/Scope.java:44:9-44:13 order=10 prov={"backend":"native","confidence":"medium","resolution":"member-access"}
+ref statement-header-scopes/Scope.java:12:29-12:33 variable "item" -> statement-header-scopes/Scope.java:12:29-12:33 order=0
+ref statement-header-scopes/Scope.java:13:27-13:31 function "open" -> statement-header-scopes/Scope.java:13:27-13:31 order=0
+ref statement-header-scopes/Scope.java:13:27-13:31 function "open" -> statement-header-scopes/Scope.java:37:37-37:41 order=1 prov={"backend":"native","confidence":"medium","resolution":"member-access"}
+ref statement-header-scopes/Scope.java:15:10-15:13 function "run" -> statement-header-scopes/Scope.java:15:10-15:13 order=0
+ref statement-header-scopes/Scope.java:18:18-18:23 variable "value" -> statement-header-scopes/Scope.java:18:18-18:23 order=0
+ref statement-header-scopes/Scope.java:18:18-18:23 variable "value" -> statement-header-scopes/Scope.java:19:14-19:19 order=1
+ref statement-header-scopes/Scope.java:18:18-18:23 variable "value" -> statement-header-scopes/Scope.java:20:14-20:19 order=2
+ref statement-header-scopes/Scope.java:18:18-18:23 variable "value" -> statement-header-scopes/Scope.java:22:22-22:27 order=3
+ref statement-header-scopes/Scope.java:1:7-1:18 class "HeaderItems" -> statement-header-scopes/Scope.java:10:13-10:24 order=1
+ref statement-header-scopes/Scope.java:1:7-1:18 class "HeaderItems" -> statement-header-scopes/Scope.java:10:37-10:48 order=2
+ref statement-header-scopes/Scope.java:1:7-1:18 class "HeaderItems" -> statement-header-scopes/Scope.java:1:7-1:18 order=0
+ref statement-header-scopes/Scope.java:21:22-21:27 variable "inner" -> statement-header-scopes/Scope.java:21:22-21:27 order=0
+ref statement-header-scopes/Scope.java:21:22-21:27 variable "inner" -> statement-header-scopes/Scope.java:21:33-21:38 order=1
+ref statement-header-scopes/Scope.java:21:22-21:27 variable "inner" -> statement-header-scopes/Scope.java:21:44-21:49 order=2
+ref statement-header-scopes/Scope.java:26:18-26:23 variable "value" -> statement-header-scopes/Scope.java:26:18-26:23 order=0
+ref statement-header-scopes/Scope.java:26:18-26:23 variable "value" -> statement-header-scopes/Scope.java:27:18-27:23 order=1
+ref statement-header-scopes/Scope.java:2:11-2:16 function "items" -> statement-header-scopes/Scope.java:2:11-2:16 order=0
+ref statement-header-scopes/Scope.java:2:11-2:16 function "items" -> statement-header-scopes/Scope.java:34:20-34:25 order=1 prov={"backend":"native","confidence":"medium","resolution":"member-access"}
+ref statement-header-scopes/Scope.java:33:18-33:23 variable "value" -> statement-header-scopes/Scope.java:33:18-33:23 order=0
+ref statement-header-scopes/Scope.java:33:18-33:23 variable "value" -> statement-header-scopes/Scope.java:35:18-35:23 order=1
+ref statement-header-scopes/Scope.java:37:29-37:34 variable "value" -> statement-header-scopes/Scope.java:37:29-37:34 order=0
+ref statement-header-scopes/Scope.java:37:29-37:34 variable "value" -> statement-header-scopes/Scope.java:38:18-38:23 order=1
+ref statement-header-scopes/Scope.java:39:35-39:40 variable "value" -> statement-header-scopes/Scope.java:39:35-39:40 order=0
+ref statement-header-scopes/Scope.java:39:35-39:40 variable "value" -> statement-header-scopes/Scope.java:40:18-40:23 order=1
+ref statement-header-scopes/Scope.java:42:46-42:50 variable "body" -> statement-header-scopes/Scope.java:42:46-42:50 order=0
+ref statement-header-scopes/Scope.java:42:53-42:58 variable "value" -> statement-header-scopes/Scope.java:42:53-42:58 order=0
+ref statement-header-scopes/Scope.java:42:53-42:58 variable "value" -> statement-header-scopes/Scope.java:43:18-43:23 order=1
+ref statement-header-scopes/Scope.java:5:7-5:21 class "HeaderResource" -> statement-header-scopes/Scope.java:13:47-13:61 order=1
+ref statement-header-scopes/Scope.java:5:7-5:21 class "HeaderResource" -> statement-header-scopes/Scope.java:37:14-37:28 order=2
+ref statement-header-scopes/Scope.java:5:7-5:21 class "HeaderResource" -> statement-header-scopes/Scope.java:5:7-5:21 order=0
+ref statement-header-scopes/Scope.java:6:17-6:22 function "close" -> statement-header-scopes/Scope.java:6:17-6:22 order=0
+ref statement-header-scopes/Scope.java:9:7-9:12 class "Scope" -> statement-header-scopes/Scope.java:9:7-9:12 order=0
 ref static-argument/Members.java:2:7-2:8 class "A" -> static-argument/Members.java:2:7-2:8 order=0
 ref static-argument/Members.java:3:7-3:8 function "f" -> static-argument/Members.java:3:7-3:8 order=0
 ref static-argument/Members.java:4:22-4:26 function "call" -> static-argument/Members.java:3:20-3:24 order=0 prov={"backend":"native","confidence":"medium","resolution":"member-access"}
@@ -1392,6 +1501,24 @@ refs receiver-scope/app/Main.java:9:8-9:11 function "lam" -> ok receiver-scope/a
 refs receiver-scope/b/Repo.java:2:14-2:18 class "Repo" -> ok receiver-scope/b/Repo.java:2:14-2:18 class "Repo" coverage=complete scope=indexed_candidates reasons=[] affected=[] count=6 prov={"backend":"native","confidence":"high","resolution":"exact"}
 refs receiver-scope/b/Repo.java:2:33-2:37 function "save" -> ok receiver-scope/b/Repo.java:2:33-2:37 function "save" coverage=partial scope=indexed_candidates reasons=["strategy_unavailable"] affected=["receiver-scope/app/Main.java"] count=6 prov={"backend":"native","confidence":"high","resolution":"exact"}
 refs receiver-scope/b/Repo.java:2:54-2:55 variable "n" -> ok receiver-scope/b/Repo.java:2:54-2:55 variable "n" coverage=complete scope=indexed_candidates reasons=[] affected=[] count=1 prov={"backend":"native","confidence":"high","resolution":"exact"}
+refs statement-header-scopes/Scope.java:10:25-10:30 variable "value" -> ok statement-header-scopes/Scope.java:10:25-10:30 variable "value" coverage=complete scope=indexed_candidates reasons=[] affected=[] count=6 prov={"backend":"native","confidence":"high","resolution":"exact"}
+refs statement-header-scopes/Scope.java:12:17-12:21 function "keep" -> ok statement-header-scopes/Scope.java:12:17-12:21 function "keep" coverage=complete scope=indexed_candidates reasons=[] affected=[] count=11 prov={"backend":"native","confidence":"high","resolution":"exact"}
+refs statement-header-scopes/Scope.java:12:29-12:33 variable "item" -> ok statement-header-scopes/Scope.java:12:29-12:33 variable "item" coverage=complete scope=indexed_candidates reasons=[] affected=[] count=1 prov={"backend":"native","confidence":"high","resolution":"exact"}
+refs statement-header-scopes/Scope.java:13:27-13:31 function "open" -> ok statement-header-scopes/Scope.java:13:27-13:31 function "open" coverage=complete scope=indexed_candidates reasons=[] affected=[] count=2 prov={"backend":"native","confidence":"high","resolution":"exact"}
+refs statement-header-scopes/Scope.java:15:10-15:13 function "run" -> ok statement-header-scopes/Scope.java:15:10-15:13 function "run" coverage=complete scope=indexed_candidates reasons=[] affected=[] count=1 prov={"backend":"native","confidence":"high","resolution":"exact"}
+refs statement-header-scopes/Scope.java:18:18-18:23 variable "value" -> ok statement-header-scopes/Scope.java:18:18-18:23 variable "value" coverage=complete scope=indexed_candidates reasons=[] affected=[] count=4 prov={"backend":"native","confidence":"high","resolution":"exact"}
+refs statement-header-scopes/Scope.java:1:7-1:18 class "HeaderItems" -> ok statement-header-scopes/Scope.java:1:7-1:18 class "HeaderItems" coverage=complete scope=indexed_candidates reasons=[] affected=[] count=3 prov={"backend":"native","confidence":"high","resolution":"exact"}
+refs statement-header-scopes/Scope.java:21:22-21:27 variable "inner" -> ok statement-header-scopes/Scope.java:21:22-21:27 variable "inner" coverage=complete scope=indexed_candidates reasons=[] affected=[] count=3 prov={"backend":"native","confidence":"high","resolution":"exact"}
+refs statement-header-scopes/Scope.java:26:18-26:23 variable "value" -> ok statement-header-scopes/Scope.java:26:18-26:23 variable "value" coverage=complete scope=indexed_candidates reasons=[] affected=[] count=2 prov={"backend":"native","confidence":"high","resolution":"exact"}
+refs statement-header-scopes/Scope.java:2:11-2:16 function "items" -> ok statement-header-scopes/Scope.java:2:11-2:16 function "items" coverage=complete scope=indexed_candidates reasons=[] affected=[] count=2 prov={"backend":"native","confidence":"high","resolution":"exact"}
+refs statement-header-scopes/Scope.java:33:18-33:23 variable "value" -> ok statement-header-scopes/Scope.java:33:18-33:23 variable "value" coverage=complete scope=indexed_candidates reasons=[] affected=[] count=2 prov={"backend":"native","confidence":"high","resolution":"exact"}
+refs statement-header-scopes/Scope.java:37:29-37:34 variable "value" -> ok statement-header-scopes/Scope.java:37:29-37:34 variable "value" coverage=complete scope=indexed_candidates reasons=[] affected=[] count=2 prov={"backend":"native","confidence":"high","resolution":"exact"}
+refs statement-header-scopes/Scope.java:39:35-39:40 variable "value" -> ok statement-header-scopes/Scope.java:39:35-39:40 variable "value" coverage=complete scope=indexed_candidates reasons=[] affected=[] count=2 prov={"backend":"native","confidence":"high","resolution":"exact"}
+refs statement-header-scopes/Scope.java:42:46-42:50 variable "body" -> ok statement-header-scopes/Scope.java:42:46-42:50 variable "body" coverage=complete scope=indexed_candidates reasons=[] affected=[] count=1 prov={"backend":"native","confidence":"high","resolution":"exact"}
+refs statement-header-scopes/Scope.java:42:53-42:58 variable "value" -> ok statement-header-scopes/Scope.java:42:53-42:58 variable "value" coverage=complete scope=indexed_candidates reasons=[] affected=[] count=2 prov={"backend":"native","confidence":"high","resolution":"exact"}
+refs statement-header-scopes/Scope.java:5:7-5:21 class "HeaderResource" -> ok statement-header-scopes/Scope.java:5:7-5:21 class "HeaderResource" coverage=complete scope=indexed_candidates reasons=[] affected=[] count=3 prov={"backend":"native","confidence":"high","resolution":"exact"}
+refs statement-header-scopes/Scope.java:6:17-6:22 function "close" -> ok statement-header-scopes/Scope.java:6:17-6:22 function "close" coverage=complete scope=indexed_candidates reasons=[] affected=[] count=1 prov={"backend":"native","confidence":"high","resolution":"exact"}
+refs statement-header-scopes/Scope.java:9:7-9:12 class "Scope" -> ok statement-header-scopes/Scope.java:9:7-9:12 class "Scope" coverage=complete scope=indexed_candidates reasons=[] affected=[] count=1 prov={"backend":"native","confidence":"high","resolution":"exact"}
 refs static-argument/Members.java:2:7-2:8 class "A" -> ok static-argument/Members.java:2:7-2:8 class "A" coverage=complete scope=indexed_candidates reasons=[] affected=[] count=1 prov={"backend":"native","confidence":"high","resolution":"exact"}
 refs static-argument/Members.java:3:7-3:8 function "f" -> ok static-argument/Members.java:3:7-3:8 function "f" coverage=complete scope=indexed_candidates reasons=[] affected=[] count=1 prov={"backend":"native","confidence":"high","resolution":"exact"}
 refs static-argument/Members.java:4:22-4:26 function "call" -> ok static-argument/Members.java:4:22-4:26 function "call" coverage=complete scope=indexed_candidates reasons=[] affected=[] count=2 prov={"backend":"native","confidence":"high","resolution":"exact"}
