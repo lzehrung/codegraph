@@ -28,7 +28,12 @@ import {
 import { runLanguageTests } from "./runner.js";
 import type { LanguageTestDefinition } from "./types.js";
 import { expectUnicodeSymbolRangeIdentity } from "./unicode-symbol-range.js";
-import { eachIndexMode, withBatch3Fixture } from "../helpers/csharp-java-batch3-fixture.js";
+import {
+  eachIndexMode,
+  expectGoto,
+  expectReferences,
+  withBatch3Fixture,
+} from "../helpers/csharp-java-batch3-fixture.js";
 import { expectSwiftBatch6, SWIFT_BATCH6_SOURCES } from "../helpers/csharp-java-swift-batch6-fixture.js";
 import {
   expectKeywordArgumentConsumers,
@@ -1768,6 +1773,33 @@ describe("Swift module-qualified type names", () => {
 });
 
 describe("Swift contextual language consumers", () => {
+  it("keeps a declaration in a statement block out of other files", async () => {
+    const sources = {
+      "main.swift": [
+        "let flag = true",
+        "if flag {",
+        "  func blockFunction() -> Int { return 1 }",
+        "  struct BlockType {}",
+        "  _ = blockFunction()",
+        "}",
+        "func shared() -> Int { return 2 }",
+      ].join("\n"),
+      "Use.swift": ["func use() -> Int {", "  _ = BlockType()", "  return blockFunction() + shared()", "}"].join("\n"),
+    };
+    await withBatch3Fixture("cg-swift-block-declaration-", sources, async (fixture) => {
+      const shared = { file: "main.swift", line: 7, token: "shared" };
+      const use = { file: "Use.swift", line: 3, token: "shared" };
+      await eachIndexMode(fixture, async (index) => {
+        await expectGoto(fixture, index, { file: "Use.swift", line: 2, token: "BlockType" }, "not_found");
+        await expectGoto(fixture, index, { file: "Use.swift", line: 3, token: "blockFunction" }, "not_found");
+        const inBlock = { file: "main.swift", token: "blockFunction" };
+        await expectGoto(fixture, index, { ...inBlock, line: 5 }, { ...inBlock, line: 3 });
+        await expectGoto(fixture, index, use, shared);
+        await expectReferences(fixture, index, shared, [shared, use], "complete");
+      });
+    });
+  });
+
   it("excludes tuple and enum payload pattern labels without excluding their values", async () => {
     await withBatch3Fixture("cg-swift-pattern-labels-", SWIFT_BATCH6_SOURCES, async (fixture) => {
       await eachIndexMode(fixture, (index) => expectSwiftBatch6(fixture, index));

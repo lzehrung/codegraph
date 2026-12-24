@@ -1,4 +1,4 @@
-import type { LanguageDefinition } from "../types.js";
+import type { LanguageDefinition, SyntaxNodeLike } from "../types.js";
 import { registerLanguage } from "../registry.js";
 import { isNameFieldOnParent, nodeTypeIn } from "./shared.js";
 import { normalizeSwiftIdentifier } from "../../util/identifiers.js";
@@ -9,6 +9,54 @@ import {
   isSwiftVariableBindingName,
   swiftBindingBlockScope,
 } from "../../indexer/scope-binding-policies/swift-binding.js";
+
+const swiftTypeContainers = ["source_file", "class_body", "enum_class_body"];
+const swiftContainers = [...swiftTypeContainers, "protocol_body"];
+
+/**
+ * Each exported declaration type, the containers whose direct declarations are exports, and its name pattern. The hook
+ * checks the container, because a query that nests these patterns under the containers is several times slower to
+ * compile.
+ */
+const swiftExportDeclarations: ReadonlyArray<readonly [type: string, containers: readonly string[], name: string]> = [
+  // A `type_identifier` name declares a class, struct, enum or actor; an extension's name is a written type.
+  ["class_declaration", swiftTypeContainers, "name: (type_identifier) @candidate_name"],
+  ["enum_entry", ["enum_class_body"], "name: (simple_identifier) @candidate_name"],
+  ["protocol_declaration", swiftTypeContainers, "name: (type_identifier) @candidate_name"],
+  ["function_declaration", swiftTypeContainers, "name: (simple_identifier) @candidate_name"],
+  ["typealias_declaration", swiftContainers, "name: (type_identifier) @candidate_name"],
+  [
+    "property_declaration",
+    swiftTypeContainers,
+    "name: (pattern bound_identifier: (simple_identifier) @candidate_name)",
+  ],
+  ["protocol_function_declaration", ["protocol_body"], "name: (simple_identifier) @candidate_name"],
+  [
+    "protocol_property_declaration",
+    ["protocol_body"],
+    "name: (pattern bound_identifier: (simple_identifier) @candidate_name)",
+  ],
+  ["associatedtype_declaration", swiftContainers, "name: (type_identifier) @candidate_name"],
+  ["macro_declaration", ["source_file"], "(simple_identifier) @candidate_name"],
+  ["operator_declaration", swiftTypeContainers, "[(custom_operator) (simple_identifier) (bang)] @candidate_name"],
+];
+
+const swiftExportContainers = new Map(swiftExportDeclarations.map(([type, containers]) => [type, containers]));
+const swiftExportQuery = swiftExportDeclarations.map(([type, , name]) => `(${type} ${name})`).join("\n");
+// The exact query for a file without a projected tree: each pattern under each of its containers.
+const swiftExportQueryWithoutTree = swiftExportDeclarations
+  .flatMap(([type, containers, name]) =>
+    containers.map((container) => `(${container} (${type} ${name.replace("@candidate_name", "@name")}))`),
+  )
+  .join("\n");
+
+/** Whether a `@candidate_name` export capture is declared directly in a container that exports it. */
+export function swiftAcceptExportName(name: SyntaxNodeLike): boolean {
+  // A property name sits in a `pattern` inside its declaration; every other name is a child of its declaration.
+  const declaration = name.parent?.type === "pattern" ? name.parent.parent : name.parent;
+  if (!declaration?.parent) return false;
+  return !!swiftExportContainers.get(declaration.type)?.includes(declaration.parent.type);
+}
 
 export const SWIFT_DEF: LanguageDefinition = {
   id: "swift",
@@ -109,50 +157,10 @@ export const SWIFT_DEF: LanguageDefinition = {
     imports: `
       (import_declaration (identifier) @from) @stmt
     `,
-    exports: `
-      (source_file (class_declaration declaration_kind: "class" name: (_) @name))
-      (class_body (class_declaration declaration_kind: "class" name: (_) @name))
-      (enum_class_body (class_declaration declaration_kind: "class" name: (_) @name))
-      (source_file (class_declaration declaration_kind: "struct" name: (_) @name))
-      (class_body (class_declaration declaration_kind: "struct" name: (_) @name))
-      (enum_class_body (class_declaration declaration_kind: "struct" name: (_) @name))
-      (source_file (class_declaration declaration_kind: "enum" name: (_) @name))
-      (class_body (class_declaration declaration_kind: "enum" name: (_) @name))
-      (enum_class_body (class_declaration declaration_kind: "enum" name: (_) @name))
-      (source_file (class_declaration declaration_kind: "actor" name: (_) @name))
-      (class_body (class_declaration declaration_kind: "actor" name: (_) @name))
-      (enum_class_body (class_declaration declaration_kind: "actor" name: (_) @name))
-      (enum_class_body (enum_entry name: (simple_identifier) @name))
-      (source_file (protocol_declaration name: (type_identifier) @name))
-      (class_body (protocol_declaration name: (type_identifier) @name))
-      (enum_class_body (protocol_declaration name: (type_identifier) @name))
-      (source_file (function_declaration name: (simple_identifier) @name))
-      (class_body (function_declaration name: (simple_identifier) @name))
-      (enum_class_body (function_declaration name: (simple_identifier) @name))
-      (source_file (typealias_declaration name: (type_identifier) @name))
-      (class_body (typealias_declaration name: (type_identifier) @name))
-      (enum_class_body (typealias_declaration name: (type_identifier) @name))
-      (protocol_body (typealias_declaration name: (type_identifier) @name))
-      (source_file (property_declaration name: (pattern bound_identifier: (simple_identifier) @name)))
-      (class_body (property_declaration name: (pattern bound_identifier: (simple_identifier) @name)))
-      (enum_class_body (property_declaration name: (pattern bound_identifier: (simple_identifier) @name)))
-      (protocol_body (protocol_function_declaration name: (simple_identifier) @name))
-      (protocol_body (protocol_property_declaration name: (pattern bound_identifier: (simple_identifier) @name)))
-      (source_file (associatedtype_declaration name: (type_identifier) @name))
-      (protocol_body (associatedtype_declaration name: (type_identifier) @name))
-      (class_body (associatedtype_declaration name: (type_identifier) @name))
-      (enum_class_body (associatedtype_declaration name: (type_identifier) @name))
-      (source_file (macro_declaration (simple_identifier) @name))
-      (source_file (operator_declaration [(custom_operator) (simple_identifier) (bang)] @name))
-      (class_body (operator_declaration [(custom_operator) (simple_identifier) (bang)] @name))
-      (enum_class_body (operator_declaration [(custom_operator) (simple_identifier) (bang)] @name))
-    `,
+    exports: swiftExportQuery,
     locals: `
-      (class_declaration declaration_kind: "class" name: (_) @name)
-      (class_declaration declaration_kind: "struct" name: (_) @name)
-      (class_declaration declaration_kind: "enum" name: (_) @name)
-      (class_declaration declaration_kind: "extension" name: (user_type) @name)
-      (class_declaration declaration_kind: "actor" name: (_) @name)
+      ; Every type declaration names a type_identifier; an extension names the user_type it extends.
+      (class_declaration name: [(type_identifier) (user_type)] @name)
       (enum_entry name: (simple_identifier) @name)
       (protocol_declaration name: (type_identifier) @name)
       (function_declaration name: (simple_identifier) @name)
@@ -172,6 +180,9 @@ export const SWIFT_DEF: LanguageDefinition = {
     importBindings: `
       (import_declaration (identifier) @from) @stmt
     `,
+  },
+  native: {
+    queryWithoutTree: (query, kind) => (kind === "exports" ? swiftExportQueryWithoutTree : query),
   },
   nodeTypes: {
     // A captured or rebound `self` still needs lexical lookup at reads outside the capture list.
