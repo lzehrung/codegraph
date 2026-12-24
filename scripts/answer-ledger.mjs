@@ -6,7 +6,6 @@ import { isDeepStrictEqual } from "node:util";
 import { fileURLToPath } from "node:url";
 import {
   answerCacheKey,
-  boundLedgerRow,
   distIdentity,
   ledgerInputs,
   ledgerSnapshotRoots,
@@ -14,6 +13,7 @@ import {
   targetCache,
   targetKey,
 } from "./answer-ledger-lib.mjs";
+import { boundLedgerRow } from "./answer-ledger-report.mjs";
 import { classifyAnswerPair, collectOracleEvidence, queryFailed } from "./answer-ledger-classify.mjs";
 import { probeBatch, SNAPSHOT_DECLARATION_ABSENT, TARGETS_PER_BATCH } from "./answer-ledger-worker.mjs";
 import {
