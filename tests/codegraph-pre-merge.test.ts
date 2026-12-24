@@ -1464,6 +1464,7 @@ it("reuses ledger observations across worktrees and processes and repairs a part
     "answer-ledger.mjs",
     "answer-ledger-lib.mjs",
     "answer-ledger-classify.mjs",
+    "answer-ledger-report.mjs",
     "answer-snapshot-lib.mjs",
     "benchmarks/paired-benchmark-lib.mjs",
     "snapshot-paths-lib.mjs",

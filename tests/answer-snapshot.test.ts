@@ -467,6 +467,7 @@ describe("cross-language answer snapshots", () => {
       "answer-ledger.mjs",
       "answer-ledger-lib.mjs",
       "answer-ledger-classify.mjs",
+      "answer-ledger-report.mjs",
       "answer-ledger-worker.mjs",
       "answer-ledger-python.py",
     ];

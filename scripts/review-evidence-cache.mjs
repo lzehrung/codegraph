@@ -35,6 +35,7 @@ const SCRIPT_GROUPS = {
     "scripts/answer-ledger-lib.mjs",
     "scripts/answer-ledger-worker.mjs",
     "scripts/answer-ledger-classify.mjs",
+    "scripts/answer-ledger-report.mjs",
     "scripts/answer-ledger-python.py",
     ...ANSWER_HELPERS,
   ],

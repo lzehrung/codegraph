@@ -4,14 +4,13 @@ import path from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
 import { classifyAnswerPair, collectOracleEvidence } from "../scripts/answer-ledger-classify.mjs";
 import {
-  REPORT_LIST_LIMIT,
   answerCacheKey,
-  boundLedgerRow,
   diffSnapshotTargets,
   distIdentity,
   ledgerInputs,
   targetCache,
 } from "../scripts/answer-ledger-lib.mjs";
+import { boundLedgerRow, REPORT_LIST_LIMIT } from "../scripts/answer-ledger-report.mjs";
 import { createTempRootRegistry } from "./helpers/filesystem.js";
 
 const roots = createTempRootRegistry();
@@ -276,6 +275,7 @@ async function fakeSnapshotReplay(source: string) {
   for (const file of [
     "answer-ledger.mjs",
     "answer-ledger-classify.mjs",
+    "answer-ledger-report.mjs",
     "answer-ledger-lib.mjs",
     "answer-ledger-python.py",
     "answer-ledger-worker.mjs",
@@ -1116,6 +1116,20 @@ it("queries a real Python project with identical dists, then reuses its result",
   expect(fs.readFileSync(path.join(out, "summary.md"), "utf8")).toContain("## Regressions\n\nNone.");
 }, 30_000);
 
+it("shortens the long lists of a real answer", async () => {
+  const root = await roots.create("cg-ledger-long-project-");
+  const out = await roots.create("cg-ledger-long-output-");
+  const targets = path.join(out, "targets.json");
+  const uses = REPORT_LIST_LIMIT + 10;
+  fs.writeFileSync(path.join(root, "main.py"), "value = 1\n" + "print(value)\n".repeat(uses));
+  fs.writeFileSync(targets, JSON.stringify([{ file: "main.py", line: 2, column: 7 }]));
+  const [row] = runStandaloneLedger(out, ["--root", root, "--targets", targets]).targets;
+  expect(row.base.refs).toMatchObject({ status: "ok", sitesOmitted: uses + 1 - REPORT_LIST_LIMIT });
+  expect(row.base.refs.sites).toHaveLength(REPORT_LIST_LIMIT);
+  expect(row.base.rename).toMatchObject({ status: "ok", editsOmitted: uses + 1 - REPORT_LIST_LIMIT });
+  expect(row.base.rename.edits).toHaveLength(REPORT_LIST_LIMIT);
+}, 30_000);
+
 it("samples a changed snapshot target solo and reports a difference it cannot reproduce", async () => {
   const out = await roots.create("cg-ledger-solo-output-");
   const base = await roots.create("cg-ledger-solo-base-");
@@ -1145,7 +1159,7 @@ describe("ledger report size", () => {
   const site = (line: number) => ({ file: "a.rb", range: { start: { line, column: 1 }, end: { line, column: 4 } } });
   const answer = (lines: number[]) => ({
     goto: { status: "ok" },
-    refs: { status: "ok", references: lines.map(site) },
+    refs: { status: "ok", sites: lines.map(site) },
     rename: { status: "ok", edits: lines.map(site), unsafeSites: [] },
   });
   const lines = (from: number, count: number) => Array.from({ length: count }, (_, index) => from + index);
@@ -1155,9 +1169,9 @@ describe("ledger report size", () => {
     const head = answer([...lines(1, 300), 900, 901]);
     const row = boundLedgerRow({ base, head, secondBatch: { base, head }, classification: { class: "fix" } });
 
-    expect(row.head.refs.references).toHaveLength(REPORT_LIST_LIMIT);
-    expect(row.head.refs.references.slice(0, 2)).toEqual([site(900), site(901)]);
-    expect(row.head.refs.referencesOmitted).toBe(302 - REPORT_LIST_LIMIT);
+    expect(row.head.refs.sites).toHaveLength(REPORT_LIST_LIMIT);
+    expect(row.head.refs.sites.slice(0, 2)).toEqual([site(900), site(901)]);
+    expect(row.head.refs.sitesOmitted).toBe(302 - REPORT_LIST_LIMIT);
     expect(row.base.rename.edits).toEqual(lines(1, REPORT_LIST_LIMIT).map(site));
     expect(row.base.rename.editsOmitted).toBe(300 - REPORT_LIST_LIMIT);
     expect(row.secondBatch.head).toEqual({
@@ -1166,7 +1180,7 @@ describe("ledger report size", () => {
       rename: { status: "ok", sameAsFinal: true },
     });
     expect(row.classification).toEqual({ class: "fix" });
-    expect(head.refs.references).toHaveLength(302);
+    expect(head.refs.sites).toHaveLength(302);
   });
 
   it("shortens a batch that disagrees with the final answer instead of hiding it", () => {
@@ -1174,7 +1188,7 @@ describe("ledger report size", () => {
     const row = boundLedgerRow({ base: final, head: final, batch: { base: final, head: answer(lines(1, 299)) } });
 
     expect(row.batch.head.refs).not.toHaveProperty("sameAsFinal");
-    expect(row.batch.head.refs.referencesOmitted).toBe(299 - REPORT_LIST_LIMIT);
+    expect(row.batch.head.refs.sitesOmitted).toBe(299 - REPORT_LIST_LIMIT);
   });
 
   it("leaves an ordinary row unchanged", () => {
