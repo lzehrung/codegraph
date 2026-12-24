@@ -7,7 +7,7 @@ import { Worker } from "node:worker_threads";
 import { afterEach, describe, expect, it } from "vitest";
 
 import { collectLocalsAndExportsFromSource } from "../src/indexer.js";
-import { CPP_SUPPORT, supportForFile, TS_SUPPORT } from "../src/languages.js";
+import { CPP_SUPPORT, supportForFile, SWIFT_SUPPORT, TS_SUPPORT } from "../src/languages.js";
 import type { NativeBinding, NativeQueryResults } from "../src/native/contracts.js";
 import { getCachedNormalizedQuery, getNativeQuerySetId, NATIVE_QUERY_KINDS } from "../src/native/queries.js";
 import {
@@ -257,6 +257,152 @@ nativeDescribe("native query sets", () => {
       "published",
       "global",
       "factory",
+    ]);
+  });
+
+  it("keeps Swift symbol queries off container roots and declaration-kind patterns", () => {
+    for (const kind of ["exports", "locals"] as const) {
+      const text = getCachedNormalizedQuery(SWIFT_SUPPORT, kind);
+      // A container root and a pattern per declaration kind each made these queries several times slower to compile.
+      expect(text).not.toMatch(/\((?:source_file|class_body|enum_class_body|protocol_body)\b/);
+      expect(text).not.toMatch(/declaration_kind:/);
+    }
+  });
+
+  it("keeps Swift exports to the declarations their containers export", () => {
+    const source = [
+      "public class Box {",
+      "  let stored = 1",
+      "  func method() {}",
+      "  struct Nested {}",
+      "  typealias Alias = Int",
+      "  associatedtype Element",
+      "  protocol Inner {}",
+      "  var computed: Int { let getterLocal = 1; return getterLocal }",
+      "}",
+      "enum Color {",
+      "  case red, green",
+      "  actor Painter {}",
+      "}",
+      "protocol Shape {",
+      "  associatedtype Side",
+      "  typealias Length = Int",
+      "  var area: Int { get }",
+      "  func draw()",
+      "}",
+      "extension Box { func extended() {} }",
+      "var one = 1, two = 2",
+      "let (first, second) = (1, 2)",
+      'macro stringify<T>(_ value: T) -> T = #externalMacro(module: "M", type: "S")',
+      "infix operator <~>",
+      "#if DEBUG",
+      "func debugOnly() {}",
+      "#endif",
+      "indirect enum Tree {",
+      "  indirect case node(Tree)",
+      "}",
+      "typealias Top = Int",
+      "func free(parameter: Int) { let bodyLocal = 1 }",
+      // Direct children of a statement block, not of an exporting container.
+      "if flag {",
+      "  let blockValue = 1",
+      "  func blockFunction() {}",
+      "  struct BlockType {}",
+      "  typealias BlockAlias = Int",
+      "}",
+    ].join("\n");
+    const { locals, exports } = collectLocalsAndExportsFromSource("exports.swift", source, SWIFT_SUPPORT);
+    expect(exports.flatMap((entry) => (entry.type === "local" ? [entry.exportedAs] : []))).toEqual([
+      "Box",
+      "stored",
+      "method",
+      "Nested",
+      "Alias",
+      "Element",
+      "Inner",
+      "computed",
+      "Color",
+      "red",
+      "green",
+      "Painter",
+      "Shape",
+      "Side",
+      "Length",
+      "area",
+      "draw",
+      "extended",
+      "one",
+      "two",
+      "stringify",
+      "<~>",
+      "debugOnly",
+      "Tree",
+      "node",
+      "Top",
+      "free",
+    ]);
+    const types = locals.filter((local) => local.kind === "class" || local.kind === "type");
+    expect(types.map((local) => [local.localName, local.kind])).toEqual([
+      ["Box", "class"],
+      ["Nested", "class"],
+      ["Alias", "type"],
+      ["Element", "type"],
+      ["Inner", "type"],
+      ["Color", "type"],
+      ["Painter", "class"],
+      ["Shape", "type"],
+      ["Side", "type"],
+      ["Length", "type"],
+      ["Box", "class"],
+      ["Tree", "type"],
+      ["Top", "type"],
+      ["BlockType", "class"],
+      ["BlockAlias", "type"],
+    ]);
+  });
+
+  it("preserves Swift exports when projection reaches its depth limit", () => {
+    const source = [
+      `let deep = ${"(".repeat(530)}1${")".repeat(530)}`,
+      "struct Box {",
+      "  let stored = 1",
+      "  func method() {}",
+      "}",
+      "protocol Shape {",
+      "  var area: Int { get }",
+      "  func draw()",
+      "}",
+      "enum Color { case red }",
+      "if flag {",
+      "  let blockValue = 1",
+      "  func blockFunction() {}",
+      "}",
+    ].join("\n");
+    expect(getNativeSyntaxTreeExecution(source, SWIFT_SUPPORT).error).toContain("max depth limit");
+    const state = loadBinding();
+    if (!state.loaded) throw new Error("The native addon is required for query set tests.");
+    let runs = 0;
+    const binding: NativeBinding = {
+      ...state.binding,
+      runLanguageQueries: (text, id) => {
+        runs += 1;
+        return state.binding.runLanguageQueries(text, id);
+      },
+    };
+    __setNativeTreeSitterBindingForTests({ ...state, binding });
+    const { exports } = collectLocalsAndExportsFromSource("deep.swift", source, SWIFT_SUPPORT);
+    // One run for the usual queries and one more without the tree.
+    expect(runs).toBe(2);
+    expect(exports.flatMap((entry) => (entry.type === "local" ? [entry.exportedAs] : []))).toEqual([
+      "deep",
+      "Box",
+      "stored",
+      "method",
+      "Shape",
+      "area",
+      "draw",
+      "Color",
+      "red",
     ]);
   });
 
