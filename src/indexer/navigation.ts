@@ -5,9 +5,15 @@ import type { AccessTraversalRules } from "./member-lookup-policies/types.js";
 import { referenceRulesFor } from "./name-lookup-policies/reference-rules.js";
 import type { CppIncludeOffsetMemo, ReferenceHooks, SameFileParameterLabelLookup } from "./name-resolution-types.js";
 import path from "node:path";
-import { supportForFileWithoutHeaderSample, type LanguageExtensionMap, type LanguageSupport } from "../languages.js";
+import {
+  JS_SUPPORT,
+  supportForFileWithoutHeaderSample,
+  type LanguageExtensionMap,
+  type LanguageSupport,
+} from "../languages.js";
 import { isUnsupportedParserInputError } from "../languages/file-prep.js";
 import { isJsTsLanguage } from "../languages/js-family.js";
+import { detectSFCFramework } from "../languages/sfc.js";
 import { pythonPropertyDecorator } from "./python-property-decorator.js";
 import type { SyntaxNodeLike, SyntaxTreeLike } from "../languages/types.js";
 import {
@@ -1313,7 +1319,9 @@ async function findReferencesInternal(
   const definition = family.definition;
   const referenceDef = family.referenceDef;
   const localBinding = family.localBinding;
-  const referenceDefinitionName = family.definitionNameNode ?? syntaxNodeForDefinition(parsedContext, definition);
+  const projectConstant = referenceRules.projectConstant?.(definition, parsedContext);
+  const referenceDefinitionName =
+    projectConstant ?? family.definitionNameNode ?? syntaxNodeForDefinition(parsedContext, definition);
   const structuralProperty =
     definition.kind === SymbolKind.Variable &&
     definition.isMember &&
@@ -1344,7 +1352,7 @@ async function findReferencesInternal(
       definition.kind === SymbolKind.TypeAlias)
       ? await findCsharpPartialTypeEquivalents(index, definition)
       : [];
-  const rubyReopen = referenceRules.reopenedTypes ? findRubyReopenedConstantParts(index, definition) : undefined;
+  const rubyReopen = projectConstant ? findRubyReopenedConstantParts(index, definition) : undefined;
   const counterpart = await memberPolicy.declarationCounterpart?.(
     index,
     definition,
@@ -1404,6 +1412,11 @@ async function findReferencesInternal(
         ).modules
       : [];
   for (const candidateModule of aliasProbeModules) {
+    // Check the exporting language, not the target's. A component exports through its script block.
+    const support = detectSFCFramework(candidateModule.file)
+      ? JS_SUPPORT
+      : supportForFileWithoutHeaderSample(candidateModule.file, index.languageExtensions);
+    if (!support?.supportsExportFromReferences) continue;
     if (await hasExplicitExportAliasForDefinition(candidateModule)) {
       explicitNamespaceMemberAliasFiles.add(fileIdentityKey(candidateModule.file));
     }
@@ -1519,9 +1532,12 @@ async function findReferencesInternal(
       ? BloomFilter.digestOf(parameterProbeName)
       : undefined;
   const parameterFilter = scansNamedArgumentReferences ? memberPolicy.parameterReferenceScanFilter : undefined;
+  // Constant paths are visible without an import, and file-wide lexical occurrences do not prove their owner.
+  const referenceName = projectConstant?.childForFieldName("name")?.text ?? referenceDef.localName;
   const scansReceiverReferences =
     !privateName &&
-    (scansNamedArgumentReferences ||
+    (projectConstant ||
+      scansNamedArgumentReferences ||
       !!additionalReceiverSites ||
       shouldScanVerifiedReferences(definition, parsedContext, receiverMemberDefinition, referenceRules));
   const occurrenceProof = referenceRules.verifyMissingOccurrences?.(referenceDefinitionName);
@@ -1621,18 +1637,11 @@ async function findReferencesInternal(
     !requiresOverloadVerifiedScan
   ) {
     const verifyMemberCalls = memberSyntaxNamesFreeFunction(parsedContext.sup.id);
-    const qualifiedConstantPaths = !!accessRules?.constantPaths;
     const implicitReceiverCalls = !!receiverRules?.lambdaReceiverThis;
     const verifyLexicalOccurrence = referenceRules.verifyLexicalOccurrence;
     let qualifiedTypeFiles: LoadingParsedFileProvider | undefined;
     for (const occurrence of localBinding.occurrences) {
       if (hasReachedCollectionLimit()) break;
-      let qualifiedConstant = false;
-      if (qualifiedConstantPaths) {
-        const position = toTreeSitterPosition(occurrence.start);
-        const node = parsedContext.tree.rootNode.descendantForPosition(position, position);
-        qualifiedConstant = node.type === "constant" && node.parent?.type === "scope_resolution";
-      }
       if ((scansScopedTypeReferences || cppSpecialMembersUnlinked) && occurrence.start.index !== undefined) {
         const start = occurrence.start.index;
         const node = parsedContext.tree.rootNode.descendantForIndex(start, start);
@@ -1684,7 +1693,7 @@ async function findReferencesInternal(
       }
       // A scope occurrence is not proof of a member call. Languages that invoke a free
       // function that way verify the site; an unresolvable receiver stays unavailable.
-      if (qualifiedConstant || (verifyMemberCalls && isMemberAccessPropertyRange(parsedContext, occurrence))) {
+      if (verifyMemberCalls && isMemberAccessPropertyRange(parsedContext, occurrence)) {
         memberCallOccurrencesNeedVerification = true;
         continue;
       }
@@ -1769,8 +1778,8 @@ async function findReferencesInternal(
   }
 
   let candidateFiles: string[];
-  if (structuralProperty) {
-    // The receiver pass checks these names; a property has no module-level import spelling of its own.
+  if (structuralProperty || projectConstant) {
+    // The project-wide verified scan checks these names; neither needs a separate import scan.
     candidateFiles = [];
   } else if (privateName) {
     // ECMAScript private names cannot be referenced outside their declaring file.
@@ -2682,41 +2691,42 @@ async function findReferencesInternal(
       !isBloomIdentifierToken(parsedContext.sup.normalizeIdentifier(referenceDef.localName));
     const mayHaveUnprobeableName = unprobeableNameScan === "always" || nonTokenNameRequiresFullScan;
     const parameterFileKey = parameterFilter ? fileIdentityKey(definitionFile) : undefined;
-    const canonicalNames = new Map<LanguageSupport | undefined, string>();
+    const nameProbes = new Map<LanguageSupport | undefined, { name: string; digest: Buffer }>();
     for (const entry of referenceModuleTable(index).entries) {
       if (hasReachedCollectionLimit()) break;
       if (receiverFileKeys) {
         if (!receiverFileKeys.has(entry.key)) continue;
         // The bare-name candidate pass already verified other unit peers with the same name and declaration.
         if (entry.key !== receiverDeclarationKey && unitPeerKeys.has(entry.key)) continue;
-      } else if (!structuralProperty) {
+      } else if (!structuralProperty && !projectConstant) {
         receiverScannedFileCount += 1;
       }
       const fileId = entry.file;
-      if (scansNamedArgumentReferences && entry.support?.id !== parsedContext.sup.id) continue;
+      if ((scansNamedArgumentReferences || projectConstant) && entry.support?.id !== parsedContext.sup.id) continue;
       const filter = index.bloomFilters?.get(entry.key);
-      let canonicalName = canonicalNames.get(entry.support);
-      if (canonicalName === undefined) {
+      let probe = nameProbes.get(entry.support);
+      if (!probe) {
         // Bloom filters store folded PHP identifiers in addition to their source spelling, and a name with a suffix
         // no identifier holds (Ruby `empty?`) as the identifier before it.
-        const normalizedName = entry.support?.normalizeIdentifier(referenceDef.localName) ?? referenceDef.localName;
+        const normalizedName = entry.support?.normalizeIdentifier(referenceName) ?? referenceName;
         const probeName = entry.support?.bloomProbeName?.(normalizedName) ?? normalizedName;
         const alternateKey = entry.support?.bloomAlternateKey;
-        canonicalName =
+        const name =
           alternateKey && isPhpCaseInsensitiveSymbolKind(definition.kind) ? alternateKey(probeName) : probeName;
-        canonicalNames.set(entry.support, canonicalName);
+        probe = { name, digest: BloomFilter.digestOf(name) };
+        nameProbes.set(entry.support, probe);
       }
       if (filter) {
-        const canUseFilter = !mayHaveUnprobeableName || isBloomIdentifierToken(canonicalName);
-        if (canUseFilter && !filter.mightContain(canonicalName)) continue;
+        const canUseFilter = !mayHaveUnprobeableName || isBloomIdentifierToken(probe.name);
+        if (canUseFilter && !filter.mightContainDigest(probe.digest)) continue;
       }
-      // An exact structural property name cannot occur in a file the spelling filter ruled out.
-      if (receiverFileKeys || structuralProperty) (boundedReceiverScannedFiles ??= []).push(fileId);
+      // Exact properties and constant path segments cannot occur in files the spelling filter ruled out.
+      if (receiverFileKeys || structuralProperty || projectConstant) (boundedReceiverScannedFiles ??= []).push(fileId);
       const remainingReferences = remainingCollectionSlots();
       const ranges = await collectVerifiedNamedNodeReferences(
         index,
         fileId,
-        referenceDef.localName,
+        referenceName,
         referenceDef,
         referenceDefinitionName,
         resolveCandidateDefinition,
@@ -2900,6 +2910,8 @@ async function findReferencesInternal(
     ...receiverProofUnavailableFiles.values(),
     ...(family.unprovenIncludeFiles ?? []),
     ...(rubyReopen?.incomplete ? [definition.file] : []),
+    // A compact opening's declaration range includes its qualifier, not just the name a rename would replace.
+    ...(collectionMode === "rename" && referenceName !== referenceDef.localName ? [definition.file] : []),
     ...(namespaceExportAliasUncertainty ? [definition.file] : []),
     ...(localParameterLabelUnproven ? [definition.file] : []),
     ...(partialScopeBinding ? [definition.file] : []),

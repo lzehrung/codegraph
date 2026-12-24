@@ -8484,6 +8484,8 @@ describe("qualified reopening and dotted import binding navigation", () => {
         [PYTHON_DOTTED_IMPORT_FILES, { file: "use_rebound.py", marker: "helper()", occurrence: 0 }, "other/sub.py"],
         [ruby.files, { file: "reopen_use.rb", marker: "Lib::Base", offset: 5 }, "reopen_real.rb"],
         [ruby.files, { file: "reopen_lexical_use.rb", marker: "Lib::Base", offset: 5 }, "reopen_lexical_defs.rb"],
+        [ruby.files, { file: "child.rb", marker: "Parent" }, "parent.rb"],
+        [ruby.files, { file: "child.rb", marker: "Parent", occurrence: 1 }, "global.rb"],
       ] as const) {
         const result = await goToDefinition(index, {
           file: path.join(root, site.file),

@@ -1,4 +1,4 @@
-import type { LanguageDefinition } from "../types.js";
+import type { LanguageDefinition, SyntaxNodeLike } from "../types.js";
 import { registerLanguage } from "../registry.js";
 import {
   rubyBloomProbeName,
@@ -60,7 +60,9 @@ export const RUBY_DEF: LanguageDefinition = {
       (method name: [(identifier) (setter)] @name)
       (singleton_method name: [(identifier) (setter)] @name)
       (assignment left: (constant) @name)
+      (assignment left: (_ name: (constant) @name))
     `,
+    // Only a `scope_resolution` target has a `name`. Naming the node type adds 7 ms of query compile time.
     // `@accessor` is the name token of a possible `attr_*` call. A pattern with no children compiles as fast as the
     // others; nesting it under class and module bodies added about 20 ms to every process. `generatedMembers` checks
     // that the call is a direct body statement.
@@ -71,6 +73,7 @@ export const RUBY_DEF: LanguageDefinition = {
       (singleton_method name: [(identifier) (setter)] @name)
       (assignment left: (identifier) @name)
       (assignment left: (constant) @name)
+      (assignment left: (_ name: (constant) @name))
       ((identifier) @accessor (#any-of? @accessor "attr_reader" "attr_writer" "attr_accessor"))
     `,
     importBindings: `
@@ -117,11 +120,22 @@ export const RUBY_DEF: LanguageDefinition = {
     }
     return "variable";
   },
-  scopeDeclarationNames: (node) => node.type === "constant" && node.parent?.type === "assignment",
+  scopeDeclarationNames: (node) =>
+    node.type === "constant" && (node.parent?.type === "assignment" || isQualifiedAssignmentName(node)),
   createsFunctionScope: (node) => node.type === "method" || node.type === "singleton_method",
   createsBlockScope: (node) => node.type === "do_block" || node.type === "block",
   isDeclarationName: (node) =>
     isNameFieldOnParent(node, ["class", "module", "method", "singleton_method"]) ||
-    isNameFieldOnParent(node, ["assignment"], "left"),
+    isNameFieldOnParent(node, ["assignment"], "left") ||
+    isQualifiedAssignmentName(node),
 };
+function isQualifiedAssignmentName(node: SyntaxNodeLike): boolean {
+  const parent = node.parent;
+  return (
+    parent?.type === "scope_resolution" &&
+    parent.childForFieldName("name")?.id === node.id &&
+    isNameFieldOnParent(parent, ["assignment"], "left")
+  );
+}
+
 registerLanguage(RUBY_DEF);

@@ -123,7 +123,7 @@ export type DeclarationHooks = Readonly<{
     privatePrefix: string;
   };
   /** Qualify an extracted export and, when distinct, add a second visible spelling. */
-  qualifiedExportName?: (node: SyntaxNodeLike, source: string, name: string) => string;
+  qualifyExport?: (node: SyntaxNodeLike, source: string, entry: Extract<ExportEntry, { type: "local" }>) => void;
   alternateExportName?: (node: SyntaxNodeLike, source: string, name: string) => string;
   /** Emit exports for a use declaration captured as @using_export. */
   capturedUsingExport?: (

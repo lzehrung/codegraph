@@ -1,7 +1,7 @@
 import os from "node:os";
 import path from "node:path";
 import fsp from "node:fs/promises";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { runLanguageTests } from "./runner.js";
 import type { LanguageTestDefinition } from "./types.js";
 import {
@@ -17,6 +17,8 @@ import { workspaceSymbolsWithSession } from "../../src/agent/workspace-symbols.j
 import { fileIdentityKey } from "../../src/util/paths.js";
 import { collectDetailedDeclarations } from "../../src/graphs/symbol-graph-detailed/ast.js";
 import { collectImportsForFile, collectLocalsAndExportsFromSource, parseFile } from "../../src/indexer.js";
+import { findRenameReferences } from "../../src/indexer/navigation.js";
+import * as navigationResolve from "../../src/indexer/navigation-resolve.js";
 import { buildScopeIndexFromSource } from "../../src/indexer/scope.js";
 import { exportedNameOf } from "../helpers/narrow.js";
 import { createTestIndexFromFiles } from "../test-utils.js";
@@ -527,6 +529,79 @@ describe("Ruby require_relative lookup", () => {
 });
 
 describe("Ruby qualified scope reopenings", () => {
+  it("renames a reopened module without resolving unrelated exports of every opening", async () => {
+    const root = await fsp.mkdtemp(path.join(os.tmpdir(), "cg-ruby-reopened-exports-"));
+    try {
+      const files = await writeFixtureFiles(root, {
+        "one.rb": "module Library\n  FIRST = 1\nend\n",
+        "two.rb": "module Library\n  SECOND = 2\nend\n",
+        "use.rb": 'require_relative "one"\nLibrary::FIRST\n',
+      });
+      const index = await buildProjectIndex(root, { cache: "off" });
+      const target = index.byFile.get(fileIdentityKey(files["one.rb"]!))?.locals.find((d) => d.localName === "Library");
+      if (!target) throw new Error("Expected Library declaration");
+      const probes = vi.spyOn(navigationResolve, "resolveExport");
+      try {
+        const result = await findRenameReferences(index, target);
+        if (result.status !== "ok") throw new Error(result.status);
+        expect(result.references.map((r) => path.basename(r.file)).sort()).toEqual(["two.rb", "use.rb"]);
+        expect(probes.mock.calls.map(([, , name]) => name)).not.toContain("Library::SECOND");
+      } finally {
+        probes.mockRestore();
+      }
+    } finally {
+      await fsp.rm(root, { recursive: true, force: true });
+    }
+  });
+
+  it("counts a malformed file only for the constants it could spell", async () => {
+    const root = await fsp.mkdtemp(path.join(os.tmpdir(), "cg-ruby-candidates-"));
+    try {
+      const files = await writeFixtureFiles(root, {
+        "constants.rb": "module Namespace\n  PRESENT = 1\n  ABSENT = 2\nend\n",
+        "reader.rb": "module Namespace\n  [PRESENT, ABSENT]\nend\n",
+        "broken.rb": "if Namespace::PRESENT\n",
+      });
+      const index = await buildProjectIndex(root, { cache: "off" });
+      for (const [line, state] of [
+        [2, "partial"],
+        [3, "complete"],
+      ] as const) {
+        const result = await findReferences(index, { file: files["constants.rb"]!, line, column: 3 });
+        if (result.status !== "ok") throw new Error(result.status);
+        expect(result.referenceCoverage.state).toBe(state);
+        expect(
+          result.references.some((ref) => fileIdentityKey(ref.file) === fileIdentityKey(files["reader.rb"]!)),
+        ).toBe(true);
+      }
+    } finally {
+      await fsp.rm(root, { recursive: true, force: true });
+    }
+  });
+
+  it("finds the leaf of a compact opening without replacing its whole qualifier on rename", async () => {
+    const root = await fsp.mkdtemp(path.join(os.tmpdir(), "cg-ruby-compact-"));
+    try {
+      const files = await writeFixtureFiles(root, {
+        "opening.rb": "module App\n  module Nest::Leaf; end\nend\n",
+        "owners.rb": "module App; module Nest; end; end\nmodule Nest; module Leaf; end; end\n",
+        "reader.rb": "App::Nest::Leaf\nNest::Leaf\n",
+      });
+      const session = createAgentSession({ root, useConfig: false, buildOptions: { cache: "off" } });
+      const { index } = await session.loadProject();
+      const refs = await findReferences(index, { file: files["opening.rb"]!, line: 2, column: 16 });
+      if (refs.status !== "ok") throw new Error(refs.status);
+      expect(refs.references.map((ref) => `${path.basename(ref.file)}:${ref.range.start.line}`)).toEqual([
+        "opening.rb:2",
+        "reader.rb:1",
+      ]);
+      const preview = await previewRenameWithSession(session, { root, handle: "opening.rb:2:10", newName: "Branch" });
+      expect(preview.safe).toBe(false);
+    } finally {
+      await fsp.rm(root, { recursive: true, force: true });
+    }
+  });
+
   it("follows the proven lexical or top-level root across consumers", async () => {
     const fixture = QUALIFIED_BASE_FIXTURES.find((candidate) => candidate.language === "Ruby");
     if (!fixture) throw new Error("Missing Ruby qualified base fixture");
@@ -536,6 +611,13 @@ describe("Ruby qualified scope reopenings", () => {
       const index = await buildProjectIndex(root, { cache: "off" });
       const graph = await buildSymbolGraphDetailed(index);
       await expectQualifiedBases(root, index, graph, fixture, "language");
+      const calls = graph.edges
+        .filter((edge) => edge.label === "calls" && graph.nodes.get(edge.from)?.name === "render")
+        .map((edge) => {
+          const target = graph.nodes.get(edge.to)!;
+          return `${target.name}@${path.basename(target.file)}`;
+        });
+      expect(calls.sort()).toEqual(["count@parent.rb", "render@parent.rb"]);
     } finally {
       await fsp.rm(root, { recursive: true, force: true });
     }
@@ -753,7 +835,7 @@ describe("Ruby method names, generated accessors, and writer calls", () => {
 describe("Ruby generated methods across cache states", () => {
   type Index = Awaited<ReturnType<typeof buildProjectIndex>>;
   const NAMES = new Set(
-    "v w later name count err ay dy z mode target label full? drain! full drain other k lv ev mv limit total item ax level kind reserve cap slot note reading pulse emit top_total cx mx area fill describe stamp entries notes stoke kindle beam gel around c0 c1 verify sap leaf drink wrap breeze frost make checkable_layout?".split(
+    "Base v w later name count err ay dy z mode target label full? drain! full drain other k lv ev mv limit total item ax level kind reserve cap slot note reading pulse emit top_total cx mx area fill describe stamp entries notes stoke kindle beam gel around c0 c1 verify sap leaf drink wrap breeze frost make checkable_layout?".split(
       " ",
     ),
   );
@@ -900,6 +982,35 @@ describe("Ruby generated methods across cache states", () => {
 
   it("replays every file of the scope fixture", () => {
     expect(Object.values(REPLAY_FILES).flat().sort()).toEqual(Object.keys(RUBY_SCOPE_SOURCES).sort());
+  });
+
+  it("moves an unrequired superclass between lexical scopes across every cache", async () => {
+    const outer = "module App; class Base; end; end\n";
+    const inner = "module App::Cmd; class Base; end; end\n";
+    const sources = {
+      "top.rb": "class Base; end\n",
+      "command.rb": "module App; module Cmd; class Child < Base; end; end; end\n",
+      "outer.rb": outer,
+    };
+    await replayAcrossCacheStates(sources, async ({ file, answersAt, restoredAt }) => {
+      const baseline = await answersAt("outer");
+      const expectTarget = (answers: string[], name: string): void => {
+        const use = answers.find((answer) => answer.startsWith("command.rb:1:39 Base "));
+        expect(use).toContain(`goto=${name}.rb:1:Base`);
+      };
+      expectTarget(baseline, "outer");
+      await fsp.writeFile(file("inner.rb"), inner);
+      expectTarget(await answersAt("add inner"), "inner");
+      await fsp.rm(file("outer.rb"));
+      await fsp.rename(file("inner.rb"), file("outer.rb"));
+      expectTarget(await answersAt("rename inner"), "outer");
+      await fsp.rm(file("outer.rb"));
+      expectTarget(await answersAt("remove both"), "top");
+      await fsp.writeFile(file("outer.rb"), inner);
+      expectTarget(await answersAt("restore inner"), "outer");
+      await fsp.writeFile(file("outer.rb"), outer);
+      await restoredAt("move back out", baseline);
+    });
   });
 
   it("keeps cold, memory, disk, and reopened builds equal while an attr line names another attribute or becomes a def", async () => {

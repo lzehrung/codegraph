@@ -614,7 +614,7 @@ export function collectLocalsAndExportsFromSource(
   const inheritedMethods = declarationPolicy?.inheritedMethods
     ? new InheritedMethodFactCollector(declarationPolicy.inheritedMethods, support)
     : undefined;
-  const qualifyExport = declarationPolicy?.qualifiedExportName;
+  const qualifyExport = declarationPolicy?.qualifyExport;
   const alternateExportName = declarationPolicy?.alternateExportName;
   const normalizeDocstringLine = (line: string) => line.replace(/^\s*(?:\/\/\/?\s?|#\s?)/, "").replace(/^\s*\*\s?/, "");
 
@@ -1570,17 +1570,11 @@ export function collectLocalsAndExportsFromSource(
         }
         if (local) {
           const isDefaultExport = /^\s*export\s+default\b/.test(stmtText);
-          const qualifiedExportName = (): string => {
-            if (!visibilityNameNode) return nameText;
-            return qualifyExport?.(visibilityNameNode, source, nameText) ?? nameText;
-          };
-          const exportedName = qualifiedExportName();
           if (!isDefaultExport) {
-            exports.push({
-              type: "local",
-              exportedAs: exportedName,
-              target: local,
-            });
+            const entry: ExportEntry = { type: "local", exportedAs: nameText, target: local };
+            if (visibilityNameNode) qualifyExport?.(visibilityNameNode, source, entry);
+            exports.push(entry);
+            const exportedName = entry.exportedAs;
             if (alternateExportName && visibilityNameNode && exportedName !== nameText) {
               const visibleAs = alternateExportName(visibilityNameNode, source, nameText);
               if (visibleAs !== exportedName) {

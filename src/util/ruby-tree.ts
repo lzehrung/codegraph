@@ -1105,6 +1105,67 @@ const MIXIN_CALLS: ReadonlySet<string> = new Set(["include", "extend", "prepend"
 /** Core types whose methods every object, or every class, has wherever a file reopens them: `class Object; def try`. */
 const UNIVERSAL_TYPES: ReadonlySet<string> = new Set(["Object", "BasicObject", "Kernel", "Module", "Class"]);
 
+export type RubyConstantDeclaration = {
+  kind: "class" | "module" | "assignment";
+  opening?: string;
+  /** Written outer headers, kept when ancestry or a qualified opening needs their lexical scopes. */
+  headers?: string[];
+  superclass?: string;
+  mixins?: string[];
+};
+
+export function isOptionalRubyConstant(value: unknown): boolean {
+  if (value === undefined) return true;
+  if (!value || typeof value !== "object") return false;
+  const { kind, headers, opening, superclass, mixins } = value as Partial<RubyConstantDeclaration>;
+  const strings = (names?: string[]): boolean =>
+    names === undefined || (Array.isArray(names) && names.every((name) => typeof name === "string"));
+  return (
+    (kind === "class" || kind === "module" || kind === "assignment") &&
+    (opening === undefined || (typeof opening === "string" && !!headers)) &&
+    (superclass === undefined || typeof superclass === "string") &&
+    strings(headers) &&
+    strings(mixins)
+  );
+}
+
+/** A path of literal constants, preserving the absolute or self anchor. An empty string is an unproven expression. */
+export function rubyConstantPath(node: SyntaxNodeLike | null | undefined): string {
+  if (node?.type === "constant") return node.text;
+  if (node?.type !== "scope_resolution") return "";
+  const suffix = node.childForFieldName("name");
+  if (suffix?.type !== "constant") return "";
+  const prefix = node.childForFieldName("scope");
+  if (!prefix) return `::${suffix.text}`;
+  const root = prefix.type === "self" ? "self" : rubyConstantPath(prefix);
+  return root && `${root}::${suffix.text}`;
+}
+
+/** A header adds one lexical scope only in its body, never in its name or superclass expression. */
+export function rubyLexicalHeaders(node: SyntaxNodeLike): string[] {
+  const headers: string[] = [];
+  for (let child = node, parent = node.parent; parent; child = parent, parent = parent.parent) {
+    if (parent.type === "singleton_class" && !singletonClassOpensSelf(parent)) headers.unshift("");
+    if (parent.type !== "class" && parent.type !== "module") continue;
+    if (parent.childForFieldName("body")?.id === child.id)
+      headers.unshift(rubyConstantPath(parent.childForFieldName("name")));
+  }
+  return headers;
+}
+
+/** Only include/prepend contribute constants. An unknown argument still blocks an unproven fallback. */
+export function rubyConstantMixins(owner: SyntaxNodeLike): string[] | undefined {
+  let mixins: string[] | undefined;
+  for (const call of owner.childForFieldName("body")?.namedChildren ?? []) {
+    if (call.type !== "call" || !isHeritageStatement(call) || call.childForFieldName("method")?.text === "extend")
+      continue;
+    for (const arg of call.childForFieldName("arguments")?.namedChildren ?? []) {
+      if (arg.type !== "comment") (mixins ??= []).push(rubyConstantPath(arg));
+    }
+  }
+  return mixins;
+}
+
 /** The last constant of `Outer::Name`, or of a bare `Name`, or null for any other expression. */
 function constantName(node: SyntaxNodeLike | null | undefined): string | null {
   if (!node) return null;
@@ -2307,11 +2368,43 @@ export function rubyMethodNameMayReferTo(declaration: SyntaxNodeLike, use: Synta
     : rubyOtherFileMethodReaches(declaration, use);
 }
 
-/** Arbitrary symbols and strings are not identifier candidates; known method-naming arguments are. */
-export function rubyReferenceSpelling(name: string, node?: SyntaxNodeLike): string | null {
+/** These literals are possible constant uses, never proof of a particular declaration. */
+export function rubyConstantArgument(node: SyntaxNodeLike): SyntaxNodeLike | null {
+  const arg = node.type === "string_content" ? node.parent : node;
+  const args = arg?.parent;
+  if (args?.type !== "argument_list" || args.namedChildren[0]?.id !== arg?.id) return null;
+  const call = args.parent;
+  if (call?.type !== "call") return null;
+  const method = call.childForFieldName("method")?.text;
+  return method === "const_get" || method === "const_missing" || method === "autoload" ? call : null;
+}
+
+/** Dynamic names are candidates for coverage, never proven references. */
+export function rubyReferenceSpelling(
+  name: string,
+  node?: SyntaxNodeLike,
+  _identifierTypes?: ReadonlySet<string>,
+  addCandidate?: (name: string, node: SyntaxNodeLike) => void,
+): string | null {
+  // The whole compact declaration is already a reference. Its qualifier is a use, but the last token is not another.
+  if (node?.type === "constant" && node.parent?.type === "scope_resolution") {
+    const path = node.parent;
+    const owner = path.parent;
+    if ((owner?.type === "class" || owner?.type === "module") && path.childForFieldName("name")?.id === node.id)
+      return null;
+  }
   if (node && rubyMethodNameLiteral(node)) {
     const owner = rubyMethodNameOwner(node);
-    if (!owner) return null;
+    if (!owner) {
+      if (!rubyConstantArgument(node)) return null;
+      if (name.includes("::")) {
+        const parts = name.split("::");
+        const leaf = parts.pop()!;
+        for (const part of parts) if (part) addCandidate?.(part, node);
+        return leaf;
+      }
+      return node.type === "simple_symbol" ? name.slice(1) : name;
+    }
     const declaration = node.type === "string_content" && node.parent?.type === "string" ? node.parent : node;
     if (owner.type === "call") {
       let declarations = generatedDeclarationStartsByCall.get(owner);

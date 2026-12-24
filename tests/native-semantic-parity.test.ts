@@ -6895,7 +6895,7 @@ describe("Ruby generated methods outside their own class", () => {
 });
 
 describe("Ruby suffixed names used from a file that does not require the declaring file", () => {
-  it("keeps partial coverage for ?, !, and = names across a native disk-cache reload", async () => {
+  it("keeps ?, !, and = references and call edges across a native disk-cache reload", async () => {
     const root = await fsp.mkdtemp(path.join(os.tmpdir(), "cg-native-ruby-suffix-"));
     const cacheDir = await fsp.mkdtemp(path.join(os.tmpdir(), "cg-native-ruby-suffix-cache-"));
     tempDirs.push(root, cacheDir);

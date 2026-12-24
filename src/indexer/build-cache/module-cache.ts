@@ -2,6 +2,7 @@ import { isCsharpProjectUsing } from "../../util/csharp-project-usings.js";
 import { brotliCompressSync, brotliDecompressSync, constants as zlibConstants } from "node:zlib";
 import crypto from "node:crypto";
 import { isRubyLoadForm } from "../../util/specifiers.js";
+import { isOptionalRubyConstant } from "../../util/ruby-tree.js";
 import { isAngularJsFileFacts } from "../../languages/frameworks/angularjs.js";
 import fs from "node:fs";
 import fsp from "node:fs/promises";
@@ -535,8 +536,10 @@ function isModuleIndex(value: unknown): value is ModuleIndex {
       (Array.isArray(mod.parseErrorRanges) && mod.parseErrorRanges.every(isParseErrorRange))) &&
     mod.exports.every((entry: unknown) => {
       if (!entry || typeof entry !== "object") return false;
-      const local = entry as { type?: unknown; target?: unknown };
-      return local.type !== "local" || hasValidCallableSymbol(local.target);
+      const local = entry as { type?: unknown; target?: unknown; rubyConstant?: unknown };
+      return (
+        local.type !== "local" || (hasValidCallableSymbol(local.target) && isOptionalRubyConstant(local.rubyConstant))
+      );
     })
   );
 }

@@ -635,6 +635,21 @@ function visitNamedNodeSpellings(
   const estimateTable = cached === "estimate";
   // Table/LRU metadata, occurrence-array growth slack, and each name's Map/string/array headers.
   let bytes = 192;
+  const record = (name: string, node: SyntaxNodeLike): void => {
+    if (names) {
+      bytes += 24;
+      const nodes = names.get(name);
+      if (nodes) nodes.push(node);
+      else {
+        names.set(name, [node]);
+        bytes += 120 + name.length * 2;
+      }
+    } else if (estimateTable) {
+      // An allocation-free upper bound: every occurrence could introduce a distinct spelling.
+      bytes += 144 + name.length * 2;
+    }
+    if (name === probeName || alternateNames?.has(name)) visit(node);
+  };
   const walk = (node: SyntaxNodeLike): void => {
     const type = node.type;
     const literalKey =
@@ -644,23 +659,9 @@ function visitNamedNodeSpellings(
     if (spelling !== undefined) {
       const normalizedName = sup.normalizeIdentifier(spelling);
       const name = sup.referenceSpelling
-        ? sup.referenceSpelling(normalizedName, node, identifierTypes)
+        ? sup.referenceSpelling(normalizedName, node, identifierTypes, record)
         : normalizedName;
-      if (name !== null) {
-        if (names) {
-          bytes += 24;
-          const nodes = names.get(name);
-          if (nodes) nodes.push(node);
-          else {
-            names.set(name, [node]);
-            bytes += 120 + name.length * 2;
-          }
-        } else if (estimateTable) {
-          // An allocation-free upper bound: every occurrence could introduce a distinct spelling.
-          bytes += 144 + name.length * 2;
-        }
-        if (name === probeName || alternateNames?.has(name)) visit(node);
-      }
+      if (name !== null) record(name, node);
     }
     for (const child of node.namedChildren) walk(child);
   };

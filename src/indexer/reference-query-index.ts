@@ -8,11 +8,13 @@ import path from "node:path";
 import { supportForFileWithoutHeaderSample, type LanguageSupport } from "../languages.js";
 import type { FileId } from "../types.js";
 import { fileIdentityKey, normalizePath } from "../util/paths.js";
+import { placeRubyOpenings } from "./name-lookup-policies/ruby-constant-paths.js";
 import { isJvmLanguage } from "../util/syntax-tree.js";
 import { csharpNamespaceAt, IMPLICIT_UNIT_LANGUAGES } from "./compilation-units.js";
 import { csharpNamespaceImportDirectories, resolveImported } from "./navigation-resolve.js";
 import { candidateFilesImportingTarget } from "./reference-candidates.js";
-import type { ExportEntry, ImportBinding, ModuleIndex, ProjectIndex, SymbolDef } from "./types.js";
+import type { ImportBinding, ModuleIndex, ProjectIndex, SymbolDef } from "./types.js";
+import type { LocalExportRef, LocalExportTable } from "./import-name-types.js";
 import { compareStrings } from "../util/strings.js";
 import { referenceRulesFor } from "./name-lookup-policies/reference-rules.js";
 import { dependencyRecording, recordLanguageFamilyRead, withoutDependencyRecording } from "./dependency-recorder.js";
@@ -278,21 +280,22 @@ export function reverseReachableModules(
   return { modules: inModuleOrder(index, modules), keys: new Set(reached.keys()) };
 }
 
-export type LocalExportRef = {
-  readonly module: ModuleIndex;
-  readonly entry: Extract<ExportEntry, { type: "local" }>;
-};
-
-const localExportsByName = perIndexCache((index): ReadonlyMap<string, readonly LocalExportRef[]> => {
+export const localExportsByName = perIndexCache((index): LocalExportTable => {
   const byName = new Map<string, LocalExportRef[]>();
+  let qualified: LocalExportRef[] | undefined;
   for (const module of index.byFile.values()) {
     for (const entry of module.exports) {
       if (entry.type !== "local") continue;
+      if (entry.rubyConstant?.opening) {
+        (qualified ??= []).push({ module, entry });
+        continue;
+      }
       const list = byName.get(entry.exportedAs);
       if (list) list.push({ module, entry });
       else byName.set(entry.exportedAs, [{ module, entry }]);
     }
   }
+  if (qualified) placeRubyOpenings(qualified, byName);
   return byName;
 });
 

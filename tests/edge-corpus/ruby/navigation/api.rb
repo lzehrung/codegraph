@@ -1,6 +1,6 @@
 module Atlas # @def atlas=Atlas @coverage atlas complete
   module Engine # @def engine=Engine @coverage engine complete
-    class Device # @def device=Device @coverage device complete @known-gap reopened_class_coverage observed=partial
+    class Device # @def device=Device @coverage device complete
       attr_accessor :name
       attr_accessor :serial # @def serial=:serial @coverage serial complete @known-gap typed_local_reader_reference observed=partial
 

@@ -1525,17 +1525,21 @@ nativeDescribe("receiver method call edge language parity", () => {
     expect(callsiteTexts(graph, greet, run, files)).toEqual(["greet"]);
   });
 
-  it("leaves Ruby super unresolved when the superclass is not proven", async () => {
+  it("records Ruby super through a project superclass without a require, but not through an unknown owner", async () => {
     const files: Record<string, string> = {
       "base.rb": ["class RbBase", "  def helper", "  end", "end"].join("\n"),
       "child.rb": ["class RbChild < RbBase", "  def helper", "    super", "  end", "end"].join("\n"),
+      "unknown.rb": ["class RbOther < Unknown::RbBase", "  def helper", "    super", "  end", "end"].join("\n"),
     };
     const graph = await buildFixture("cg-receiver-rb-super-", files);
     const childHelper = membersOwnedBy(graph, "RbChild", "helper");
     const baseHelper = membersOwnedBy(graph, "RbBase", "helper");
     expect(childHelper).toHaveLength(1);
     expect(baseHelper).toHaveLength(1);
-    expect(callsiteTexts(graph, baseHelper[0]!, childHelper[0]!, files)).toBeNull();
+    const unknown = membersOwnedBy(graph, "RbOther", "helper");
+    expect(unknown).toHaveLength(1);
+    expect(callsiteTexts(graph, baseHelper[0]!, childHelper[0]!, files)).toEqual(["super"]);
+    expect(callsiteTexts(graph, baseHelper[0]!, unknown[0]!, files)).toBeNull();
   });
 
   it("records a Ruby super call on the proven superclass, not a mixin of the same name", async () => {

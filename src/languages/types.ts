@@ -255,11 +255,13 @@ export interface LanguageDefinition {
   /**
    * Reference candidate key after identifier normalization, or null for a nested spelling already covered by its
    * parent. Without a node this keys the queried name; `identifierTypes` is the walk's complete identifier vocabulary.
+   * A literal can also supply other candidate keys (each prefix segment of a dynamic constant path).
    */
   referenceSpelling?: (
     normalizedName: string,
     node?: SyntaxNodeLike,
     identifierTypes?: ReadonlySet<string>,
+    addCandidate?: (name: string, node: SyntaxNodeLike) => void,
   ) => string | null;
 
   /** The editable name inside an opted-in reference token, such as the name after Ruby's symbol colon. */

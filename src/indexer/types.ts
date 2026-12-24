@@ -13,6 +13,7 @@ import type { CallableIdentity } from "../languages/callable-arity.js";
 import type { CsharpNamespaceFacts } from "../util/csharp-tree.js";
 import type { CsharpProjectUsingFacts } from "../util/csharp-project-usings.js";
 import type { JvmFileFacts } from "../util/jvm-tree.js";
+import type { RubyConstantDeclaration } from "../util/ruby-tree.js";
 import type { AngularJsFileFacts } from "../languages/frameworks/angularjs.js";
 
 export type { ImportBinding } from "./import-types.js";
@@ -85,6 +86,8 @@ export type ExportEntry =
       type: "local";
       exportedAs: string;
       target: SymbolDef;
+      /** Written opening and ancestry, never the result of a lookup in another file. */
+      rubyConstant?: RubyConstantDeclaration;
       /** Proven direct module-value assignment, distinct from an ES default export. */
       mechanism?: "cjs-module-value" | "ts-export-assignment";
     }

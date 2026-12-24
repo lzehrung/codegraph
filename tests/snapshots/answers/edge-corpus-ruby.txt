@@ -6,6 +6,12 @@ file cross-file-receivers/offense-use.rb language=ruby identifiers=25 declaratio
 file cross-file-receivers/offense.rb language=ruby identifiers=5 declarations=5 syntax=available
 file cross-file-receivers/other.rb language=ruby identifiers=6 declarations=4 syntax=available
 file cross-file-receivers/repo.rb language=ruby identifiers=8 declarations=5 syntax=available
+file lexical-constants/base.rb language=ruby identifiers=31 declarations=29 syntax=available
+file lexical-constants/reopen.rb language=ruby identifiers=3 declarations=2 syntax=available
+file lexical-constants/uncertain.rb language=ruby identifiers=71 declarations=30 syntax=available
+file lexical-constants/use.rb language=ruby identifiers=54 declarations=14 syntax=available
+file lexical-forms/names.rb language=ruby identifiers=22 declarations=12 syntax=available
+file lexical-forms/use.rb language=ruby identifiers=16 declarations=3 syntax=available
 file method-names/fixture.rb language=ruby identifiers=43 declarations=13 syntax=available
 file navigation/api.rb language=ruby identifiers=29 declarations=14 syntax=available
 file navigation/consumer.rb language=ruby identifiers=61 declarations=7 syntax=available
@@ -25,21 +31,21 @@ goto cross-file-receivers/main.rb:2:19 "repo" -> not_found "No matching local or
 goto cross-file-receivers/main.rb:3:8 "App" -> ok cross-file-receivers/main.rb:3:8-3:11 class "App" prov={"backend":"native","confidence":"high","resolution":"exact"}
 goto cross-file-receivers/main.rb:4:9 "Main" -> ok cross-file-receivers/main.rb:4:9-4:13 class "Main" prov={"backend":"native","confidence":"high","resolution":"exact"}
 goto cross-file-receivers/main.rb:5:12 "l" -> ok cross-file-receivers/main.rb:5:12-5:13 variable "l" prov={"backend":"native","confidence":"high","resolution":"exact"}
-goto cross-file-receivers/main.rb:5:16 "Repo" -> not_found "No matching local or imported definition"
+goto cross-file-receivers/main.rb:5:16 "Repo" -> ok cross-file-receivers/repo.rb:2:9-2:13 class "Repo" via={"exportedName":"Repo","importedFrom":"cross-file-receivers/repo.rb"} prov={"backend":"native","confidence":"medium","resolution":"import-star"}
 goto cross-file-receivers/main.rb:5:21 "new" -> not_found "No matching receiver member definition"
 goto cross-file-receivers/main.rb:5:26 "l" -> ok cross-file-receivers/main.rb:5:12-5:13 variable "l" prov={"backend":"native","confidence":"high","resolution":"exact"}
-goto cross-file-receivers/main.rb:5:28 "save" -> not_found "No matching receiver member definition"
+goto cross-file-receivers/main.rb:5:28 "save" -> ok cross-file-receivers/repo.rb:4:9-4:13 function "save" via={"exportedName":"save"} prov={"backend":"native","confidence":"medium","resolution":"member-access"}
 goto cross-file-receivers/main.rb:5:9 "e" -> ok cross-file-receivers/main.rb:5:9-5:10 function "e" prov={"backend":"native","confidence":"high","resolution":"exact"}
-goto cross-file-receivers/main.rb:6:12 "Repo" -> not_found "No matching local or imported definition"
-goto cross-file-receivers/main.rb:6:17 "make" -> not_found "No matching receiver member definition"
+goto cross-file-receivers/main.rb:6:12 "Repo" -> ok cross-file-receivers/repo.rb:2:9-2:13 class "Repo" via={"exportedName":"Repo","importedFrom":"cross-file-receivers/repo.rb"} prov={"backend":"native","confidence":"medium","resolution":"import-star"}
+goto cross-file-receivers/main.rb:6:17 "make" -> ok cross-file-receivers/repo.rb:5:14-5:18 function "make" via={"exportedName":"make"} prov={"backend":"native","confidence":"medium","resolution":"member-access"}
 goto cross-file-receivers/main.rb:6:9 "f" -> ok cross-file-receivers/main.rb:6:9-6:10 function "f" prov={"backend":"native","confidence":"high","resolution":"exact"}
 goto cross-file-receivers/main.rb:7:12 "App" -> ok cross-file-receivers/main.rb:3:8-3:11 class "App" prov={"backend":"native","confidence":"high","resolution":"exact"}
 goto cross-file-receivers/main.rb:7:17 "Repo" -> ok cross-file-receivers/repo.rb:2:9-2:13 class "Repo" via={"exportedName":"App::Repo"} prov={"backend":"native","confidence":"medium","resolution":"member-access"}
-goto cross-file-receivers/main.rb:7:22 "make" -> not_found "No matching receiver member definition"
+goto cross-file-receivers/main.rb:7:22 "make" -> ok cross-file-receivers/repo.rb:5:14-5:18 function "make" via={"exportedName":"make"} prov={"backend":"native","confidence":"medium","resolution":"member-access"}
 goto cross-file-receivers/main.rb:7:9 "g" -> ok cross-file-receivers/main.rb:7:9-7:10 function "g" prov={"backend":"native","confidence":"high","resolution":"exact"}
-goto cross-file-receivers/main.rb:8:12 "Repo" -> not_found "No matching local or imported definition"
+goto cross-file-receivers/main.rb:8:12 "Repo" -> ok cross-file-receivers/repo.rb:2:9-2:13 class "Repo" via={"exportedName":"Repo","importedFrom":"cross-file-receivers/repo.rb"} prov={"backend":"native","confidence":"medium","resolution":"import-star"}
 goto cross-file-receivers/main.rb:8:17 "new" -> not_found "No matching receiver member definition"
-goto cross-file-receivers/main.rb:8:21 "save" -> not_found "No matching receiver member definition"
+goto cross-file-receivers/main.rb:8:21 "save" -> ok cross-file-receivers/repo.rb:4:9-4:13 function "save" via={"exportedName":"save"} prov={"backend":"native","confidence":"medium","resolution":"member-access"}
 goto cross-file-receivers/main.rb:8:9 "h" -> ok cross-file-receivers/main.rb:8:9-8:10 function "h" prov={"backend":"native","confidence":"high","resolution":"exact"}
 goto cross-file-receivers/offense-use.rb:13:8 "Noise" -> ok cross-file-receivers/offense-use.rb:13:8-13:13 class "Noise" prov={"backend":"native","confidence":"high","resolution":"exact"}
 goto cross-file-receivers/offense-use.rb:14:9 "Offense" -> ok cross-file-receivers/offense-use.rb:14:9-14:16 class "Offense" prov={"backend":"native","confidence":"high","resolution":"exact"}
@@ -52,12 +58,12 @@ goto cross-file-receivers/offense-use.rb:3:9 "Use" -> ok cross-file-receivers/of
 goto cross-file-receivers/offense-use.rb:4:9 "go" -> ok cross-file-receivers/offense-use.rb:4:9-4:11 function "go" prov={"backend":"native","confidence":"high","resolution":"exact"}
 goto cross-file-receivers/offense-use.rb:5:10 "Cop" -> ok cross-file-receivers/offense.rb:2:10-2:13 class "Cop" via={"exportedName":"A::Cop"} prov={"backend":"native","confidence":"medium","resolution":"member-access"}
 goto cross-file-receivers/offense-use.rb:5:15 "Offense" -> ok cross-file-receivers/offense.rb:3:11-3:18 class "Offense" via={"exportedName":"A::Cop::Offense"} prov={"backend":"native","confidence":"medium","resolution":"member-access"}
-goto cross-file-receivers/offense-use.rb:5:23 "make" -> not_found "No matching receiver member definition"
+goto cross-file-receivers/offense-use.rb:5:23 "make" -> ok cross-file-receivers/offense.rb:5:16-5:20 function "make" via={"exportedName":"make"} prov={"backend":"native","confidence":"medium","resolution":"member-access"}
 goto cross-file-receivers/offense-use.rb:5:7 "A" -> ok cross-file-receivers/offense-use.rb:2:8-2:9 class "A" prov={"backend":"native","confidence":"high","resolution":"exact"}
 goto cross-file-receivers/offense-use.rb:6:12 "Offense" -> ok cross-file-receivers/offense.rb:3:11-3:18 class "Offense" via={"exportedName":"Cop::Offense"} prov={"backend":"native","confidence":"medium","resolution":"member-access"}
 goto cross-file-receivers/offense-use.rb:6:20 "new" -> not_found "No matching receiver member definition"
-goto cross-file-receivers/offense-use.rb:6:7 "Cop" -> not_found "No matching local or imported definition"
-goto cross-file-receivers/offense-use.rb:7:11 "Cop" -> not_found "No matching local or imported definition"
+goto cross-file-receivers/offense-use.rb:6:7 "Cop" -> ok cross-file-receivers/offense.rb:2:10-2:13 class "Cop" via={"exportedName":"Cop","importedFrom":"cross-file-receivers/offense.rb"} prov={"backend":"native","confidence":"medium","resolution":"import-star"}
+goto cross-file-receivers/offense-use.rb:7:11 "Cop" -> ok cross-file-receivers/offense.rb:2:10-2:13 class "Cop" via={"exportedName":"Cop","importedFrom":"cross-file-receivers/offense.rb"} prov={"backend":"native","confidence":"medium","resolution":"import-star"}
 goto cross-file-receivers/offense-use.rb:7:16 "Offense" -> ok cross-file-receivers/offense.rb:3:11-3:18 class "Offense" via={"exportedName":"Cop::Offense"} prov={"backend":"native","confidence":"medium","resolution":"member-access"}
 goto cross-file-receivers/offense-use.rb:7:24 "new" -> not_found "No matching receiver member definition"
 goto cross-file-receivers/offense-use.rb:7:7 "o" -> ok cross-file-receivers/offense-use.rb:7:7-7:8 variable "o" prov={"backend":"native","confidence":"high","resolution":"exact"}
@@ -65,7 +71,7 @@ goto cross-file-receivers/offense-use.rb:8:7 "o" -> ok cross-file-receivers/offe
 goto cross-file-receivers/offense-use.rb:8:9 "msg" -> not_found "No matching receiver member definition"
 goto cross-file-receivers/offense-use.rb:9:12 "Cop" -> ok cross-file-receivers/offense.rb:2:10-2:13 class "Cop" via={"exportedName":"A::Cop"} prov={"backend":"native","confidence":"medium","resolution":"member-access"}
 goto cross-file-receivers/offense-use.rb:9:17 "Offense" -> ok cross-file-receivers/offense.rb:3:11-3:18 class "Offense" via={"exportedName":"A::Cop::Offense"} prov={"backend":"native","confidence":"medium","resolution":"member-access"}
-goto cross-file-receivers/offense-use.rb:9:9 "A" -> not_found "Unresolved qualified type"
+goto cross-file-receivers/offense-use.rb:9:9 "A" -> ok cross-file-receivers/offense-use.rb:2:8-2:9 class "A" via={"exportedName":"A"} prov={"backend":"native","confidence":"medium","resolution":"member-access"}
 goto cross-file-receivers/offense.rb:1:8 "A" -> ok cross-file-receivers/offense.rb:1:8-1:9 class "A" prov={"backend":"native","confidence":"high","resolution":"exact"}
 goto cross-file-receivers/offense.rb:2:10 "Cop" -> ok cross-file-receivers/offense.rb:2:10-2:13 class "Cop" prov={"backend":"native","confidence":"high","resolution":"exact"}
 goto cross-file-receivers/offense.rb:3:11 "Offense" -> ok cross-file-receivers/offense.rb:3:11-3:18 class "Offense" prov={"backend":"native","confidence":"high","resolution":"exact"}
@@ -85,6 +91,203 @@ goto cross-file-receivers/repo.rb:4:14 "x" -> ok cross-file-receivers/repo.rb:4:
 goto cross-file-receivers/repo.rb:4:18 "x" -> ok cross-file-receivers/repo.rb:4:14-4:15 variable "x" prov={"backend":"native","confidence":"high","resolution":"exact"}
 goto cross-file-receivers/repo.rb:4:9 "save" -> ok cross-file-receivers/repo.rb:4:9-4:13 function "save" prov={"backend":"native","confidence":"high","resolution":"exact"}
 goto cross-file-receivers/repo.rb:5:14 "make" -> ok cross-file-receivers/repo.rb:5:14-5:18 function "make" prov={"backend":"native","confidence":"high","resolution":"exact"}
+goto lexical-constants/base.rb:10:10 "Features" -> ok lexical-constants/base.rb:10:10-10:18 class "Features" prov={"backend":"native","confidence":"high","resolution":"exact"}
+goto lexical-constants/base.rb:11:5 "MIXED" -> ok lexical-constants/base.rb:11:5-11:10 variable "MIXED" prov={"backend":"native","confidence":"high","resolution":"exact"}
+goto lexical-constants/base.rb:13:16 "Object" -> not_found "No matching local or imported definition"
+goto lexical-constants/base.rb:13:9 "Base" -> ok lexical-constants/base.rb:13:9-13:13 class "Base" prov={"backend":"native","confidence":"high","resolution":"exact"}
+goto lexical-constants/base.rb:14:5 "INHERITED" -> ok lexical-constants/base.rb:14:5-14:14 variable "INHERITED" prov={"backend":"native","confidence":"high","resolution":"exact"}
+goto lexical-constants/base.rb:15:9 "run" -> ok lexical-constants/base.rb:15:9-15:12 function "run" prov={"backend":"native","confidence":"high","resolution":"exact"}
+goto lexical-constants/base.rb:16:9 "report" -> ok lexical-constants/base.rb:16:9-16:15 function "report" prov={"backend":"native","confidence":"high","resolution":"exact"}
+goto lexical-constants/base.rb:17:9 "compute" -> ok lexical-constants/base.rb:17:9-17:16 function "compute" prov={"backend":"native","confidence":"high","resolution":"exact"}
+goto lexical-constants/base.rb:19:10 "Sibling" -> ok lexical-constants/base.rb:19:10-19:17 class "Sibling" prov={"backend":"native","confidence":"high","resolution":"exact"}
+goto lexical-constants/base.rb:1:7 "Base" -> ok lexical-constants/base.rb:1:7-1:11 class "Base" prov={"backend":"native","confidence":"high","resolution":"exact"}
+goto lexical-constants/base.rb:20:11 "Base" -> ok lexical-constants/base.rb:20:11-20:15 class "Base" prov={"backend":"native","confidence":"high","resolution":"exact"}
+goto lexical-constants/base.rb:21:5 "LIMIT" -> ok lexical-constants/base.rb:21:5-21:10 variable "LIMIT" prov={"backend":"native","confidence":"high","resolution":"exact"}
+goto lexical-constants/base.rb:25:1 "App" -> ok lexical-constants/base.rb:8:8-8:11 class "App" prov={"backend":"native","confidence":"high","resolution":"exact"}
+goto lexical-constants/base.rb:25:6 "OVERRIDE" -> ok lexical-constants/base.rb:25:6-25:14 variable "OVERRIDE" prov={"backend":"native","confidence":"high","resolution":"exact"}
+goto lexical-constants/base.rb:26:1 "OVERRIDE" -> ok lexical-constants/base.rb:26:1-26:9 variable "OVERRIDE" prov={"backend":"native","confidence":"high","resolution":"exact"}
+goto lexical-constants/base.rb:27:1 "APPROXIMATE" -> ok lexical-constants/base.rb:27:1-27:12 variable "APPROXIMATE" prov={"backend":"native","confidence":"high","resolution":"exact"}
+goto lexical-constants/base.rb:29:8 "InheritedMix" -> ok lexical-constants/base.rb:29:8-29:20 class "InheritedMix" prov={"backend":"native","confidence":"high","resolution":"exact"}
+goto lexical-constants/base.rb:2:7 "run" -> ok lexical-constants/base.rb:2:7-2:10 function "run" prov={"backend":"native","confidence":"high","resolution":"exact"}
+goto lexical-constants/base.rb:30:3 "MIXED_VALUE" -> ok lexical-constants/base.rb:30:3-30:14 variable "MIXED_VALUE" prov={"backend":"native","confidence":"high","resolution":"exact"}
+goto lexical-constants/base.rb:32:8 "Shelf" -> ok lexical-constants/base.rb:32:8-32:13 class "Shelf" prov={"backend":"native","confidence":"high","resolution":"exact"}
+goto lexical-constants/base.rb:33:10 "Contents" -> ok lexical-constants/base.rb:33:10-33:18 class "Contents" prov={"backend":"native","confidence":"high","resolution":"exact"}
+goto lexical-constants/base.rb:35:7 "Storage" -> ok lexical-constants/base.rb:35:7-35:14 class "Storage" prov={"backend":"native","confidence":"high","resolution":"exact"}
+goto lexical-constants/base.rb:36:10 "InheritedMix" -> ok lexical-constants/base.rb:36:10-36:22 class "InheritedMix" prov={"backend":"native","confidence":"high","resolution":"exact"}
+goto lexical-constants/base.rb:37:5 "MIXED_VALUE" -> ok lexical-constants/base.rb:37:5-37:16 variable "MIXED_VALUE" prov={"backend":"native","confidence":"high","resolution":"exact"}
+goto lexical-constants/base.rb:39:10 "Shelf" -> ok lexical-constants/base.rb:39:10-39:15 class "Shelf" prov={"backend":"native","confidence":"high","resolution":"exact"}
+goto lexical-constants/base.rb:3:7 "report" -> ok lexical-constants/base.rb:3:7-3:13 function "report" prov={"backend":"native","confidence":"high","resolution":"exact"}
+goto lexical-constants/base.rb:40:12 "Contents" -> ok lexical-constants/base.rb:40:12-40:20 class "Contents" prov={"backend":"native","confidence":"high","resolution":"exact"}
+goto lexical-constants/base.rb:5:1 "LIMIT" -> ok lexical-constants/base.rb:5:1-5:6 variable "LIMIT" prov={"backend":"native","confidence":"high","resolution":"exact"}
+goto lexical-constants/base.rb:6:1 "INHERITED" -> ok lexical-constants/base.rb:6:1-6:10 variable "INHERITED" prov={"backend":"native","confidence":"high","resolution":"exact"}
+goto lexical-constants/base.rb:8:8 "App" -> ok lexical-constants/base.rb:8:8-8:11 class "App" prov={"backend":"native","confidence":"high","resolution":"exact"}
+goto lexical-constants/base.rb:9:3 "LIMIT" -> ok lexical-constants/base.rb:9:3-9:8 variable "LIMIT" prov={"backend":"native","confidence":"high","resolution":"exact"}
+goto lexical-constants/reopen.rb:1:8 "App" -> ok lexical-constants/reopen.rb:1:8-1:11 class "App" prov={"backend":"native","confidence":"high","resolution":"exact"}
+goto lexical-constants/reopen.rb:2:9 "Base" -> ok lexical-constants/reopen.rb:2:9-2:13 class "Base" prov={"backend":"native","confidence":"high","resolution":"exact"}
+goto lexical-constants/reopen.rb:6:1 "Ambiguous" -> not_found "Unresolved qualified type"
+goto lexical-constants/uncertain.rb:10:3 "FALLBACK" -> ok lexical-constants/uncertain.rb:7:3-7:11 variable "FALLBACK" prov={"backend":"native","confidence":"high","resolution":"exact"}
+goto lexical-constants/uncertain.rb:13:1 "CONFLICT" -> ok lexical-constants/uncertain.rb:13:1-13:9 variable "CONFLICT" prov={"backend":"native","confidence":"high","resolution":"exact"}
+goto lexical-constants/uncertain.rb:14:8 "Choice" -> ok lexical-constants/uncertain.rb:14:8-14:14 class "Choice" prov={"backend":"native","confidence":"high","resolution":"exact"}
+goto lexical-constants/uncertain.rb:15:3 "CONFLICT" -> ok lexical-constants/uncertain.rb:15:3-15:11 variable "CONFLICT" prov={"backend":"native","confidence":"high","resolution":"exact"}
+goto lexical-constants/uncertain.rb:17:7 "Choice" -> ok lexical-constants/uncertain.rb:17:7-17:13 class "Choice" prov={"backend":"native","confidence":"high","resolution":"exact"}
+goto lexical-constants/uncertain.rb:18:7 "MixedChild" -> ok lexical-constants/uncertain.rb:18:7-18:17 class "MixedChild" prov={"backend":"native","confidence":"high","resolution":"exact"}
+goto lexical-constants/uncertain.rb:19:11 "Choice" -> not_found "Unresolved qualified type"
+goto lexical-constants/uncertain.rb:19:3 "include" -> not_found "No matching local or imported definition"
+goto lexical-constants/uncertain.rb:1:1 "FALLBACK" -> ok lexical-constants/uncertain.rb:1:1-1:9 variable "FALLBACK" prov={"backend":"native","confidence":"high","resolution":"exact"}
+goto lexical-constants/uncertain.rb:20:3 "CONFLICT" -> not_found "Unresolved qualified type"
+goto lexical-constants/uncertain.rb:22:1 "ONLY" -> ok lexical-constants/uncertain.rb:22:1-22:5 variable "ONLY" prov={"backend":"native","confidence":"high","resolution":"exact"}
+goto lexical-constants/uncertain.rb:23:19 "condition" -> not_found "No matching local or imported definition"
+goto lexical-constants/uncertain.rb:23:31 "IndexedParent" -> ok lexical-constants/uncertain.rb:6:7-6:20 class "IndexedParent" prov={"backend":"native","confidence":"high","resolution":"exact"}
+goto lexical-constants/uncertain.rb:23:47 "Object" -> not_found "No matching local or imported definition"
+goto lexical-constants/uncertain.rb:23:7 "Computed" -> ok lexical-constants/uncertain.rb:23:7-23:15 class "Computed" prov={"backend":"native","confidence":"high","resolution":"exact"}
+goto lexical-constants/uncertain.rb:24:3 "CONFLICT" -> not_found "Unresolved qualified type"
+goto lexical-constants/uncertain.rb:25:3 "ONLY" -> ok lexical-constants/uncertain.rb:22:1-22:5 variable "ONLY" prov={"backend":"native","confidence":"high","resolution":"exact"}
+goto lexical-constants/uncertain.rb:27:7 "DynamicMixin" -> ok lexical-constants/uncertain.rb:27:7-27:19 class "DynamicMixin" prov={"backend":"native","confidence":"high","resolution":"exact"}
+goto lexical-constants/uncertain.rb:28:11 "some_method" -> not_found "No matching local or imported definition"
+goto lexical-constants/uncertain.rb:28:3 "include" -> not_found "No matching local or imported definition"
+goto lexical-constants/uncertain.rb:29:3 "CONFLICT" -> not_found "Unresolved qualified type"
+goto lexical-constants/uncertain.rb:2:23 "LibraryParent" -> not_found "No matching local or imported definition"
+goto lexical-constants/uncertain.rb:2:7 "ExternalChild" -> ok lexical-constants/uncertain.rb:2:7-2:20 class "ExternalChild" prov={"backend":"native","confidence":"high","resolution":"exact"}
+goto lexical-constants/uncertain.rb:30:3 "ONLY" -> ok lexical-constants/uncertain.rb:22:1-22:5 variable "ONLY" prov={"backend":"native","confidence":"high","resolution":"exact"}
+goto lexical-constants/uncertain.rb:33:7 "MixedKind" -> ok lexical-constants/uncertain.rb:33:7-33:16 class "MixedKind" prov={"backend":"native","confidence":"high","resolution":"exact"}
+goto lexical-constants/uncertain.rb:34:8 "MixedKind" -> ok lexical-constants/uncertain.rb:34:8-34:17 class "MixedKind" prov={"backend":"native","confidence":"high","resolution":"exact"}
+goto lexical-constants/uncertain.rb:35:1 "MixedKind" -> not_found "Unresolved qualified type"
+goto lexical-constants/uncertain.rb:37:7 "Ambiguous" -> ok lexical-constants/uncertain.rb:37:7-37:16 class "Ambiguous" prov={"backend":"native","confidence":"high","resolution":"exact"}
+goto lexical-constants/uncertain.rb:39:7 "Dynamic" -> ok lexical-constants/uncertain.rb:39:7-39:14 class "Dynamic" prov={"backend":"native","confidence":"high","resolution":"exact"}
+goto lexical-constants/uncertain.rb:3:3 "FALLBACK" -> ok lexical-constants/uncertain.rb:1:1-1:9 variable "FALLBACK" prov={"backend":"native","confidence":"high","resolution":"exact"}
+goto lexical-constants/uncertain.rb:40:1 "Object" -> not_found "No matching local or imported definition"
+goto lexical-constants/uncertain.rb:40:18 ":Dynamic" -> not_found "Unproven Ruby method-name argument"
+goto lexical-constants/uncertain.rb:40:8 "const_get" -> not_found "No matching receiver member definition"
+goto lexical-constants/uncertain.rb:41:7 "Delayed" -> ok lexical-constants/uncertain.rb:41:7-41:14 class "Delayed" prov={"backend":"native","confidence":"high","resolution":"exact"}
+goto lexical-constants/uncertain.rb:42:1 "autoload" -> not_found "No matching local or imported definition"
+goto lexical-constants/uncertain.rb:42:10 ":Delayed" -> not_found "Unproven Ruby method-name argument"
+goto lexical-constants/uncertain.rb:42:21 "delayed" -> not_found "No matching local or imported definition"
+goto lexical-constants/uncertain.rb:43:7 "Missing" -> ok lexical-constants/uncertain.rb:43:7-43:14 class "Missing" prov={"backend":"native","confidence":"high","resolution":"exact"}
+goto lexical-constants/uncertain.rb:44:1 "Object" -> not_found "No matching local or imported definition"
+goto lexical-constants/uncertain.rb:44:22 ":Missing" -> not_found "Unproven Ruby method-name argument"
+goto lexical-constants/uncertain.rb:44:8 "const_missing" -> not_found "No matching receiver member definition"
+goto lexical-constants/uncertain.rb:45:7 "Deferred" -> ok lexical-constants/uncertain.rb:45:7-45:15 class "Deferred" prov={"backend":"native","confidence":"high","resolution":"exact"}
+goto lexical-constants/uncertain.rb:46:1 "autoload" -> not_found "No matching local or imported definition"
+goto lexical-constants/uncertain.rb:46:11 "Deferred" -> not_found "No matching local or imported definition"
+goto lexical-constants/uncertain.rb:46:23 "some_file" -> not_found "No matching local or imported definition"
+goto lexical-constants/uncertain.rb:47:8 "DynamicOuter" -> ok lexical-constants/uncertain.rb:47:8-47:20 class "DynamicOuter" prov={"backend":"native","confidence":"high","resolution":"exact"}
+goto lexical-constants/uncertain.rb:48:9 "NestedName" -> ok lexical-constants/uncertain.rb:48:9-48:19 class "NestedName" prov={"backend":"native","confidence":"high","resolution":"exact"}
+goto lexical-constants/uncertain.rb:4:5 "FALLBACK" -> ok lexical-constants/uncertain.rb:1:1-1:9 variable "FALLBACK" via={"exportedName":"FALLBACK"} prov={"backend":"native","confidence":"medium","resolution":"member-access"}
+goto lexical-constants/uncertain.rb:50:1 "Object" -> not_found "No matching local or imported definition"
+goto lexical-constants/uncertain.rb:50:19 "DynamicOuter::NestedName" -> not_found "No matching local or imported definition"
+goto lexical-constants/uncertain.rb:50:8 "const_get" -> not_found "No matching receiver member definition"
+goto lexical-constants/uncertain.rb:51:1 "UNSTABLE" -> ok lexical-constants/uncertain.rb:51:1-51:9 variable "UNSTABLE" prov={"backend":"native","confidence":"high","resolution":"exact"}
+goto lexical-constants/uncertain.rb:52:8 "UNSTABLE" -> ok lexical-constants/uncertain.rb:52:8-52:16 class "UNSTABLE" prov={"backend":"native","confidence":"high","resolution":"exact"}
+goto lexical-constants/uncertain.rb:54:8 "Forward" -> ok lexical-constants/uncertain.rb:54:8-54:15 class "Forward" prov={"backend":"native","confidence":"high","resolution":"exact"}
+goto lexical-constants/uncertain.rb:55:10 "Later" -> ok lexical-constants/use.rb:58:10-58:24 class "Forward::Later" prov={"backend":"native","confidence":"high","resolution":"exact"}
+goto lexical-constants/uncertain.rb:55:17 "Branch" -> ok lexical-constants/uncertain.rb:55:10-55:23 class "Later::Branch" prov={"backend":"native","confidence":"high","resolution":"exact"}
+goto lexical-constants/uncertain.rb:56:5 "ITEM" -> ok lexical-constants/uncertain.rb:56:5-56:9 variable "ITEM" prov={"backend":"native","confidence":"high","resolution":"exact"}
+goto lexical-constants/uncertain.rb:59:8 "Later" -> ok lexical-constants/uncertain.rb:59:8-59:13 class "Later" prov={"backend":"native","confidence":"high","resolution":"exact"}
+goto lexical-constants/uncertain.rb:60:10 "Branch" -> ok lexical-constants/uncertain.rb:60:10-60:16 class "Branch" prov={"backend":"native","confidence":"high","resolution":"exact"}
+goto lexical-constants/uncertain.rb:61:5 "ITEM" -> ok lexical-constants/uncertain.rb:61:5-61:9 variable "ITEM" prov={"backend":"native","confidence":"high","resolution":"exact"}
+goto lexical-constants/uncertain.rb:64:1 "Forward" -> ok lexical-constants/uncertain.rb:54:8-54:15 class "Forward" prov={"backend":"native","confidence":"high","resolution":"exact"}
+goto lexical-constants/uncertain.rb:64:10 "Later" -> ok lexical-constants/use.rb:58:10-58:24 class "Forward::Later" via={"exportedName":"Forward::Later"} prov={"backend":"native","confidence":"medium","resolution":"member-access"}
+goto lexical-constants/uncertain.rb:64:17 "Branch" -> ok lexical-constants/uncertain.rb:55:10-55:23 class "Later::Branch" via={"exportedName":"Forward::Later::Branch"} prov={"backend":"native","confidence":"medium","resolution":"member-access"}
+goto lexical-constants/uncertain.rb:64:25 "ITEM" -> ok lexical-constants/uncertain.rb:56:5-56:9 variable "ITEM" via={"exportedName":"Forward::Later::Branch::ITEM"} prov={"backend":"native","confidence":"medium","resolution":"member-access"}
+goto lexical-constants/uncertain.rb:65:1 "Later" -> ok lexical-constants/uncertain.rb:59:8-59:13 class "Later" prov={"backend":"native","confidence":"high","resolution":"exact"}
+goto lexical-constants/uncertain.rb:65:16 "ITEM" -> ok lexical-constants/uncertain.rb:61:5-61:9 variable "ITEM" via={"exportedName":"Later::Branch::ITEM"} prov={"backend":"native","confidence":"medium","resolution":"member-access"}
+goto lexical-constants/uncertain.rb:65:8 "Branch" -> ok lexical-constants/uncertain.rb:60:10-60:16 class "Branch" via={"exportedName":"Later::Branch"} prov={"backend":"native","confidence":"medium","resolution":"member-access"}
+goto lexical-constants/uncertain.rb:6:7 "IndexedParent" -> ok lexical-constants/uncertain.rb:6:7-6:20 class "IndexedParent" prov={"backend":"native","confidence":"high","resolution":"exact"}
+goto lexical-constants/uncertain.rb:7:3 "FALLBACK" -> ok lexical-constants/uncertain.rb:7:3-7:11 variable "FALLBACK" prov={"backend":"native","confidence":"high","resolution":"exact"}
+goto lexical-constants/uncertain.rb:9:22 "IndexedParent" -> ok lexical-constants/uncertain.rb:6:7-6:20 class "IndexedParent" prov={"backend":"native","confidence":"high","resolution":"exact"}
+goto lexical-constants/uncertain.rb:9:7 "IndexedChild" -> ok lexical-constants/uncertain.rb:9:7-9:19 class "IndexedChild" prov={"backend":"native","confidence":"high","resolution":"exact"}
+goto lexical-constants/use.rb:10:9 "Base" -> ok lexical-constants/use.rb:5:13-5:17 class "Base" prov={"backend":"native","confidence":"high","resolution":"exact"}
+goto lexical-constants/use.rb:11:9 "INHERITED" -> ok lexical-constants/base.rb:14:5-14:14 variable "INHERITED" prov={"backend":"native","confidence":"high","resolution":"exact"}
+goto lexical-constants/use.rb:12:9 "MIXED" -> ok lexical-constants/base.rb:11:5-11:10 variable "MIXED" prov={"backend":"native","confidence":"high","resolution":"exact"}
+goto lexical-constants/use.rb:13:19 "MIXED" -> ok lexical-constants/base.rb:11:5-11:10 variable "MIXED" via={"exportedName":"Features::MIXED"} prov={"backend":"native","confidence":"medium","resolution":"member-access"}
+goto lexical-constants/use.rb:13:9 "Features" -> ok lexical-constants/base.rb:10:10-10:18 class "Features" prov={"backend":"native","confidence":"high","resolution":"exact"}
+goto lexical-constants/use.rb:14:9 "OVERRIDE" -> ok lexical-constants/base.rb:25:6-25:14 variable "OVERRIDE" prov={"backend":"native","confidence":"high","resolution":"exact"}
+goto lexical-constants/use.rb:17:9 "LIMIT" -> ok lexical-constants/base.rb:9:3-9:8 variable "LIMIT" prov={"backend":"native","confidence":"high","resolution":"exact"}
+goto lexical-constants/use.rb:19:13 "new" -> not_found "No matching receiver member definition"
+goto lexical-constants/use.rb:19:7 "Class" -> not_found "No matching local or imported definition"
+goto lexical-constants/use.rb:1:8 "App" -> ok lexical-constants/use.rb:1:8-1:11 class "App" prov={"backend":"native","confidence":"high","resolution":"exact"}
+goto lexical-constants/use.rb:20:9 "LIMIT" -> ok lexical-constants/base.rb:9:3-9:8 variable "LIMIT" prov={"backend":"native","confidence":"high","resolution":"exact"}
+goto lexical-constants/use.rb:22:7 "instance_eval" -> not_found "No matching local or imported definition"
+goto lexical-constants/use.rb:23:9 "LIMIT" -> ok lexical-constants/base.rb:9:3-9:8 variable "LIMIT" prov={"backend":"native","confidence":"high","resolution":"exact"}
+goto lexical-constants/use.rb:29:13 "Cmd" -> ok lexical-constants/use.rb:29:8-29:16 class "App::Cmd" prov={"backend":"native","confidence":"high","resolution":"exact"}
+goto lexical-constants/use.rb:29:8 "App" -> ok lexical-constants/use.rb:1:8-1:11 class "App" prov={"backend":"native","confidence":"high","resolution":"exact"}
+goto lexical-constants/use.rb:2:10 "Cmd" -> ok lexical-constants/use.rb:2:10-2:13 class "Cmd" prov={"backend":"native","confidence":"high","resolution":"exact"}
+goto lexical-constants/use.rb:30:19 "Base" -> ok lexical-constants/base.rb:1:7-1:11 class "Base" prov={"backend":"native","confidence":"high","resolution":"exact"}
+goto lexical-constants/use.rb:30:9 "Compact" -> ok lexical-constants/use.rb:30:9-30:16 class "Compact" prov={"backend":"native","confidence":"high","resolution":"exact"}
+goto lexical-constants/use.rb:31:9 "run" -> ok lexical-constants/use.rb:31:9-31:12 function "run" prov={"backend":"native","confidence":"high","resolution":"exact"}
+goto lexical-constants/use.rb:33:12 "report" -> ok lexical-constants/base.rb:3:7-3:13 function "report" via={"exportedName":"report"} prov={"backend":"native","confidence":"medium","resolution":"member-access"}
+goto lexical-constants/use.rb:34:7 "LIMIT" -> ok lexical-constants/base.rb:5:1-5:6 variable "LIMIT" prov={"backend":"native","confidence":"high","resolution":"exact"}
+goto lexical-constants/use.rb:35:7 "OVERRIDE" -> ok lexical-constants/base.rb:26:1-26:9 variable "OVERRIDE" prov={"backend":"native","confidence":"high","resolution":"exact"}
+goto lexical-constants/use.rb:3:11 "Child" -> ok lexical-constants/use.rb:3:11-3:16 class "Child" prov={"backend":"native","confidence":"high","resolution":"exact"}
+goto lexical-constants/use.rb:3:19 "Base" -> ok lexical-constants/base.rb:13:9-13:13 class "Base" prov={"backend":"native","confidence":"high","resolution":"exact"}
+goto lexical-constants/use.rb:40:7 "Ambiguous" -> ok lexical-constants/use.rb:40:7-40:16 class "Ambiguous" prov={"backend":"native","confidence":"high","resolution":"exact"}
+goto lexical-constants/use.rb:42:10 "target" -> not_found "No matching local or imported definition"
+goto lexical-constants/use.rb:43:3 "APPROXIMATE" -> not_found "Unresolved qualified type"
+goto lexical-constants/use.rb:46:13 "Storage" -> ok lexical-constants/base.rb:35:7-35:14 class "Storage" prov={"backend":"native","confidence":"high","resolution":"exact"}
+goto lexical-constants/use.rb:46:7 "Bin" -> ok lexical-constants/use.rb:46:7-46:10 class "Bin" prov={"backend":"native","confidence":"high","resolution":"exact"}
+goto lexical-constants/use.rb:47:11 "InheritedMix" -> ok lexical-constants/base.rb:36:10-36:22 class "InheritedMix" prov={"backend":"native","confidence":"high","resolution":"exact"}
+goto lexical-constants/use.rb:47:3 "include" -> not_found "No matching local or imported definition"
+goto lexical-constants/use.rb:48:3 "MIXED_VALUE" -> ok lexical-constants/base.rb:37:5-37:16 variable "MIXED_VALUE" prov={"backend":"native","confidence":"high","resolution":"exact"}
+goto lexical-constants/use.rb:49:10 "Shelf" -> ok lexical-constants/base.rb:39:10-39:15 class "Shelf" prov={"backend":"native","confidence":"high","resolution":"exact"}
+goto lexical-constants/use.rb:49:17 "Contents" -> ok lexical-constants/use.rb:49:10-49:25 class "Shelf::Contents" prov={"backend":"native","confidence":"high","resolution":"exact"}
+goto lexical-constants/use.rb:4:15 "Features" -> ok lexical-constants/base.rb:10:10-10:18 class "Features" prov={"backend":"native","confidence":"high","resolution":"exact"}
+goto lexical-constants/use.rb:4:7 "include" -> not_found "No matching local or imported definition"
+goto lexical-constants/use.rb:50:5 "LABEL" -> ok lexical-constants/use.rb:50:5-50:10 variable "LABEL" prov={"backend":"native","confidence":"high","resolution":"exact"}
+goto lexical-constants/use.rb:52:10 "Contents" -> ok lexical-constants/use.rb:49:10-49:25 class "Shelf::Contents" via={"exportedName":"Shelf::Contents"} prov={"backend":"native","confidence":"medium","resolution":"member-access"}
+goto lexical-constants/use.rb:52:20 "LABEL" -> ok lexical-constants/use.rb:50:5-50:10 variable "LABEL" via={"exportedName":"Shelf::Contents::LABEL"} prov={"backend":"native","confidence":"medium","resolution":"member-access"}
+goto lexical-constants/use.rb:52:3 "Shelf" -> ok lexical-constants/base.rb:39:10-39:15 class "Shelf" prov={"backend":"native","confidence":"high","resolution":"exact"}
+goto lexical-constants/use.rb:54:1 "Storage" -> ok lexical-constants/base.rb:35:7-35:14 class "Storage" prov={"backend":"native","confidence":"high","resolution":"exact"}
+goto lexical-constants/use.rb:54:10 "Shelf" -> ok lexical-constants/base.rb:39:10-39:15 class "Shelf" via={"exportedName":"Storage::Shelf"} prov={"backend":"native","confidence":"medium","resolution":"member-access"}
+goto lexical-constants/use.rb:54:17 "Contents" -> ok lexical-constants/use.rb:49:10-49:25 class "Shelf::Contents" via={"exportedName":"Storage::Shelf::Contents"} prov={"backend":"native","confidence":"medium","resolution":"member-access"}
+goto lexical-constants/use.rb:54:27 "LABEL" -> ok lexical-constants/use.rb:50:5-50:10 variable "LABEL" via={"exportedName":"Storage::Shelf::Contents::LABEL"} prov={"backend":"native","confidence":"medium","resolution":"member-access"}
+goto lexical-constants/use.rb:55:1 "Shelf" -> ok lexical-constants/base.rb:32:8-32:13 class "Shelf" prov={"backend":"native","confidence":"high","resolution":"exact"}
+goto lexical-constants/use.rb:55:18 "LABEL" -> not_found "Selector belongs to an external import"
+goto lexical-constants/use.rb:55:8 "Contents" -> ok lexical-constants/base.rb:33:10-33:18 class "Contents" via={"exportedName":"Shelf::Contents"} prov={"backend":"native","confidence":"medium","resolution":"member-access"}
+goto lexical-constants/use.rb:57:8 "Forward" -> ok lexical-constants/use.rb:57:8-57:15 class "Forward" prov={"backend":"native","confidence":"high","resolution":"exact"}
+goto lexical-constants/use.rb:58:10 "Forward" -> ok lexical-constants/use.rb:57:8-57:15 class "Forward" prov={"backend":"native","confidence":"high","resolution":"exact"}
+goto lexical-constants/use.rb:58:19 "Later" -> ok lexical-constants/use.rb:58:10-58:24 class "Forward::Later" prov={"backend":"native","confidence":"high","resolution":"exact"}
+goto lexical-constants/use.rb:5:13 "Base" -> ok lexical-constants/use.rb:5:13-5:17 class "Base" prov={"backend":"native","confidence":"high","resolution":"exact"}
+goto lexical-constants/use.rb:6:11 "run" -> ok lexical-constants/use.rb:6:11-6:14 function "run" prov={"backend":"native","confidence":"high","resolution":"exact"}
+goto lexical-constants/use.rb:8:14 "report" -> ok lexical-constants/base.rb:16:9-16:15 function "report" via={"exportedName":"report"} prov={"backend":"native","confidence":"medium","resolution":"member-access"}
+goto lexical-constants/use.rb:9:9 "compute" -> not_found "No matching local or imported definition"
+goto lexical-forms/names.rb:10:3 "LIMIT" -> ok lexical-forms/names.rb:10:3-10:8 variable "LIMIT" prov={"backend":"native","confidence":"high","resolution":"exact"}
+goto lexical-forms/names.rb:11:11 "Struct" -> not_found "No matching local or imported definition"
+goto lexical-forms/names.rb:11:18 "new" -> not_found "No matching receiver member definition"
+goto lexical-forms/names.rb:11:22 ":x" -> not_found "Unproven Ruby method-name argument"
+goto lexical-forms/names.rb:11:3 "Point" -> ok lexical-forms/names.rb:11:3-11:8 class "Point" prov={"backend":"native","confidence":"high","resolution":"exact"}
+goto lexical-forms/names.rb:12:3 "SECRET" -> ok lexical-forms/names.rb:12:3-12:9 variable "SECRET" prov={"backend":"native","confidence":"high","resolution":"exact"}
+goto lexical-forms/names.rb:13:20 ":SECRET" -> not_found "Unproven Ruby method-name argument"
+goto lexical-forms/names.rb:13:3 "private_constant" -> not_found "No matching local or imported definition"
+goto lexical-forms/names.rb:14:19 "StandardError" -> not_found "No matching local or imported definition"
+goto lexical-forms/names.rb:14:9 "Failure" -> ok lexical-forms/names.rb:14:9-14:16 class "Failure" prov={"backend":"native","confidence":"high","resolution":"exact"}
+goto lexical-forms/names.rb:15:10 "Tools" -> ok lexical-forms/names.rb:15:10-15:15 class "Tools" prov={"backend":"native","confidence":"high","resolution":"exact"}
+goto lexical-forms/names.rb:1:1 "LIMIT" -> ok lexical-forms/names.rb:1:1-1:6 variable "LIMIT" prov={"backend":"native","confidence":"high","resolution":"exact"}
+goto lexical-forms/names.rb:2:1 "Point" -> ok lexical-forms/names.rb:2:1-2:6 class "Point" prov={"backend":"native","confidence":"high","resolution":"exact"}
+goto lexical-forms/names.rb:2:16 "new" -> not_found "No matching receiver member definition"
+goto lexical-forms/names.rb:2:20 ":y" -> not_found "Unproven Ruby method-name argument"
+goto lexical-forms/names.rb:2:9 "Struct" -> not_found "No matching local or imported definition"
+goto lexical-forms/names.rb:3:1 "SECRET" -> ok lexical-forms/names.rb:3:1-3:7 variable "SECRET" prov={"backend":"native","confidence":"high","resolution":"exact"}
+goto lexical-forms/names.rb:4:17 "StandardError" -> not_found "No matching local or imported definition"
+goto lexical-forms/names.rb:4:7 "Failure" -> ok lexical-forms/names.rb:4:7-4:14 class "Failure" prov={"backend":"native","confidence":"high","resolution":"exact"}
+goto lexical-forms/names.rb:5:8 "Tools" -> ok lexical-forms/names.rb:5:8-5:13 class "Tools" prov={"backend":"native","confidence":"high","resolution":"exact"}
+goto lexical-forms/names.rb:6:3 "LABEL" -> ok lexical-forms/names.rb:6:3-6:8 variable "LABEL" prov={"backend":"native","confidence":"high","resolution":"exact"}
+goto lexical-forms/names.rb:9:8 "Area" -> ok lexical-forms/names.rb:9:8-9:12 class "Area" prov={"backend":"native","confidence":"high","resolution":"exact"}
+goto lexical-forms/use.rb:10:12 "LABEL" -> not_found "Selector belongs to an external import"
+goto lexical-forms/use.rb:10:5 "Tools" -> ok lexical-forms/names.rb:15:10-15:15 class "Tools" prov={"backend":"native","confidence":"high","resolution":"exact"}
+goto lexical-forms/use.rb:13:1 "LIMIT" -> ok lexical-forms/names.rb:1:1-1:6 variable "LIMIT" prov={"backend":"native","confidence":"high","resolution":"exact"}
+goto lexical-forms/use.rb:14:1 "Tools" -> ok lexical-forms/names.rb:5:8-5:13 class "Tools" prov={"backend":"native","confidence":"high","resolution":"exact"}
+goto lexical-forms/use.rb:14:8 "LABEL" -> ok lexical-forms/names.rb:6:3-6:8 variable "LABEL" via={"exportedName":"Tools::LABEL"} prov={"backend":"native","confidence":"medium","resolution":"member-access"}
+goto lexical-forms/use.rb:1:8 "Area" -> ok lexical-forms/use.rb:1:8-1:12 class "Area" prov={"backend":"native","confidence":"high","resolution":"exact"}
+goto lexical-forms/use.rb:2:9 "Reader" -> ok lexical-forms/use.rb:2:9-2:15 class "Reader" prov={"backend":"native","confidence":"high","resolution":"exact"}
+goto lexical-forms/use.rb:3:14 "size" -> ok lexical-forms/use.rb:3:14-3:18 variable "size" prov={"backend":"native","confidence":"high","resolution":"exact"}
+goto lexical-forms/use.rb:3:21 "LIMIT" -> ok lexical-forms/names.rb:10:3-10:8 variable "LIMIT" prov={"backend":"native","confidence":"high","resolution":"exact"}
+goto lexical-forms/use.rb:3:9 "call" -> ok lexical-forms/use.rb:3:9-3:13 function "call" prov={"backend":"native","confidence":"high","resolution":"exact"}
+goto lexical-forms/use.rb:4:15 "LIMIT" -> ok lexical-forms/names.rb:10:3-10:8 variable "LIMIT" prov={"backend":"native","confidence":"high","resolution":"exact"}
+goto lexical-forms/use.rb:4:8 "size " -> not_found "No matching local or imported definition"
+goto lexical-forms/use.rb:5:13 "new" -> not_found "No matching receiver member definition"
+goto lexical-forms/use.rb:5:17 "SECRET" -> ok lexical-forms/names.rb:12:3-12:9 variable "SECRET" prov={"backend":"native","confidence":"high","resolution":"exact"}
+goto lexical-forms/use.rb:5:7 "Point" -> ok lexical-forms/names.rb:11:3-11:8 class "Point" prov={"backend":"native","confidence":"high","resolution":"exact"}
+goto lexical-forms/use.rb:6:12 "Failure" -> ok lexical-forms/names.rb:14:9-14:16 class "Failure" prov={"backend":"native","confidence":"high","resolution":"exact"}
 goto method-names/fixture.rb:10:5 "value" -> ok method-names/fixture.rb:9:13-9:18 variable "value" prov={"backend":"native","confidence":"high","resolution":"exact"}
 goto method-names/fixture.rb:13:12 "x" -> ok method-names/fixture.rb:13:12-13:13 variable "x" prov={"backend":"native","confidence":"high","resolution":"exact"}
 goto method-names/fixture.rb:13:19 "mask" -> ok method-names/fixture.rb:13:19-13:23 variable "mask" prov={"backend":"native","confidence":"high","resolution":"exact"}
@@ -158,8 +361,8 @@ goto navigation/api.rb:8:14 "name" -> ok navigation/api.rb:20:11-20:16 function 
 goto navigation/api.rb:8:21 "name" -> ok navigation/api.rb:7:22-7:26 variable "name" prov={"backend":"native","confidence":"high","resolution":"exact"}
 goto navigation/api.rb:9:14 "serial" -> ok navigation/api.rb:5:21-5:28 function "serial=" via={"exportedName":"serial="} prov={"backend":"native","confidence":"medium","resolution":"member-access"}
 goto navigation/consumer.rb:10:1 "item" -> ok navigation/consumer.rb:10:1-10:5 variable "item" prov={"backend":"native","confidence":"high","resolution":"exact"}
-goto navigation/consumer.rb:10:15 "Engine" -> not_found "No matching local or imported definition"
-goto navigation/consumer.rb:10:23 "Device" -> not_found "No matching local or imported definition"
+goto navigation/consumer.rb:10:15 "Engine" -> ok navigation/api.rb:2:10-2:16 class "Engine" via={"exportedName":"Atlas::Engine"} prov={"backend":"native","confidence":"medium","resolution":"member-access"}
+goto navigation/consumer.rb:10:23 "Device" -> ok navigation/consumer.rb:4:7-4:28 class "Atlas::Engine::Device" via={"exportedName":"Atlas::Engine::Device"} prov={"backend":"native","confidence":"medium","resolution":"member-access"}
 goto navigation/consumer.rb:10:30 "new" -> not_found "No matching receiver member definition"
 goto navigation/consumer.rb:10:35 "sensor" -> not_found "No matching local or imported definition"
 goto navigation/consumer.rb:10:8 "Atlas" -> ok navigation/api.rb:1:8-1:13 class "Atlas" via={"exportedName":"Atlas","importedFrom":"navigation/api.rb"} prov={"backend":"native","confidence":"medium","resolution":"import-star"}
@@ -182,25 +385,25 @@ goto navigation/consumer.rb:18:1 "item" -> ok navigation/consumer.rb:10:1-10:5 v
 goto navigation/consumer.rb:18:6 "audit_twice" -> not_found "No matching receiver member definition"
 goto navigation/consumer.rb:19:19 "Atlas" -> ok navigation/api.rb:1:8-1:13 class "Atlas" via={"exportedName":"Atlas","importedFrom":"navigation/api.rb"} prov={"backend":"native","confidence":"medium","resolution":"import-star"}
 goto navigation/consumer.rb:19:2 "FactoryMethods" -> not_found "No matching local or imported definition"
-goto navigation/consumer.rb:19:26 "Engine" -> not_found "No matching local or imported definition"
-goto navigation/consumer.rb:19:34 "Device" -> not_found "No matching local or imported definition"
+goto navigation/consumer.rb:19:26 "Engine" -> ok navigation/api.rb:2:10-2:16 class "Engine" via={"exportedName":"Atlas::Engine"} prov={"backend":"native","confidence":"medium","resolution":"member-access"}
+goto navigation/consumer.rb:19:34 "Device" -> ok navigation/consumer.rb:4:7-4:28 class "Atlas::Engine::Device" via={"exportedName":"Atlas::Engine::Device"} prov={"backend":"native","confidence":"medium","resolution":"member-access"}
 goto navigation/consumer.rb:19:41 "make" -> not_found "No matching receiver member definition"
 goto navigation/consumer.rb:1:1 "require_relative" -> not_found "No matching local or imported definition"
 goto navigation/consumer.rb:1:19 "api" -> not_found "No matching local or imported definition"
 goto navigation/consumer.rb:20:1 "Atlas" -> ok navigation/api.rb:1:8-1:13 class "Atlas" via={"exportedName":"Atlas","importedFrom":"navigation/api.rb"} prov={"backend":"native","confidence":"medium","resolution":"import-star"}
 goto navigation/consumer.rb:20:16 "Registry" -> ok navigation/api.rb:29:11-29:19 class "Registry" via={"exportedName":"Atlas::Engine::Registry"} prov={"backend":"native","confidence":"medium","resolution":"member-access"}
-goto navigation/consumer.rb:20:25 "build" -> not_found "No matching receiver member definition"
+goto navigation/consumer.rb:20:25 "build" -> ok navigation/api.rb:30:16-30:21 function "build" via={"exportedName":"build"} prov={"backend":"native","confidence":"medium","resolution":"member-access"}
 goto navigation/consumer.rb:20:31 "item" -> ok navigation/consumer.rb:10:1-10:5 variable "item" prov={"backend":"native","confidence":"high","resolution":"exact"}
-goto navigation/consumer.rb:20:8 "Engine" -> not_found "No matching local or imported definition"
+goto navigation/consumer.rb:20:8 "Engine" -> ok navigation/api.rb:2:10-2:16 class "Engine" via={"exportedName":"Atlas::Engine"} prov={"backend":"native","confidence":"medium","resolution":"member-access"}
 goto navigation/consumer.rb:21:1 "Atlas" -> ok navigation/api.rb:1:8-1:13 class "Atlas" via={"exportedName":"Atlas","importedFrom":"navigation/api.rb"} prov={"backend":"native","confidence":"medium","resolution":"import-star"}
 goto navigation/consumer.rb:21:16 "Registry" -> ok navigation/api.rb:29:11-29:19 class "Registry" via={"exportedName":"Atlas::Engine::Registry"} prov={"backend":"native","confidence":"medium","resolution":"member-access"}
-goto navigation/consumer.rb:21:25 "find" -> not_found "No matching receiver member definition"
-goto navigation/consumer.rb:21:8 "Engine" -> not_found "No matching local or imported definition"
+goto navigation/consumer.rb:21:25 "find" -> ok navigation/api.rb:34:16-34:20 function "find" via={"exportedName":"find"} prov={"backend":"native","confidence":"medium","resolution":"member-access"}
+goto navigation/consumer.rb:21:8 "Engine" -> ok navigation/api.rb:2:10-2:16 class "Engine" via={"exportedName":"Atlas::Engine"} prov={"backend":"native","confidence":"medium","resolution":"member-access"}
 goto navigation/consumer.rb:22:1 "Atlas" -> ok navigation/api.rb:1:8-1:13 class "Atlas" via={"exportedName":"Atlas","importedFrom":"navigation/api.rb"} prov={"backend":"native","confidence":"medium","resolution":"import-star"}
 goto navigation/consumer.rb:22:16 "Registry" -> ok navigation/api.rb:29:11-29:19 class "Registry" via={"exportedName":"Atlas::Engine::Registry"} prov={"backend":"native","confidence":"medium","resolution":"member-access"}
 goto navigation/consumer.rb:22:25 "new" -> not_found "No matching receiver member definition"
 goto navigation/consumer.rb:22:29 "lookup" -> not_found "No matching receiver member definition"
-goto navigation/consumer.rb:22:8 "Engine" -> not_found "No matching local or imported definition"
+goto navigation/consumer.rb:22:8 "Engine" -> ok navigation/api.rb:2:10-2:16 class "Engine" via={"exportedName":"Atlas::Engine"} prov={"backend":"native","confidence":"medium","resolution":"member-access"}
 goto navigation/consumer.rb:24:1 "values" -> ok navigation/consumer.rb:24:1-24:7 variable "values" prov={"backend":"native","confidence":"high","resolution":"exact"}
 goto navigation/consumer.rb:24:17 "map" -> not_found "No matching receiver member definition"
 goto navigation/consumer.rb:24:25 "value" -> ok navigation/consumer.rb:24:25-24:30 variable "value" prov={"backend":"native","confidence":"high","resolution":"exact"}
@@ -213,8 +416,8 @@ goto navigation/consumer.rb:2:1 "require_relative" -> not_found "No matching loc
 goto navigation/consumer.rb:2:19 "mixins" -> not_found "No matching local or imported definition"
 goto navigation/consumer.rb:33:1 "quoted" -> ok navigation/consumer.rb:33:1-33:7 variable "quoted" prov={"backend":"native","confidence":"high","resolution":"exact"}
 goto navigation/consumer.rb:33:11 "Atlas::Engine::Device ready? reset! audit" -> not_found "No matching local or imported definition"
-goto navigation/consumer.rb:4:14 "Engine" -> not_found "No matching local or imported definition"
-goto navigation/consumer.rb:4:22 "Device" -> not_found "No matching local or imported definition"
+goto navigation/consumer.rb:4:14 "Engine" -> ok navigation/api.rb:2:10-2:16 class "Engine" via={"exportedName":"Atlas::Engine"} prov={"backend":"native","confidence":"medium","resolution":"member-access"}
+goto navigation/consumer.rb:4:22 "Device" -> ok navigation/consumer.rb:4:7-4:28 class "Atlas::Engine::Device" prov={"backend":"native","confidence":"high","resolution":"exact"}
 goto navigation/consumer.rb:4:7 "Atlas" -> ok navigation/api.rb:1:8-1:13 class "Atlas" via={"exportedName":"Atlas","importedFrom":"navigation/api.rb"} prov={"backend":"native","confidence":"medium","resolution":"import-star"}
 goto navigation/consumer.rb:5:7 "label" -> ok navigation/consumer.rb:5:7-5:12 function "label" prov={"backend":"native","confidence":"high","resolution":"exact"}
 goto navigation/consumer.rb:6:5 "ready?" -> not_found "No matching local or imported definition"
@@ -332,6 +535,8 @@ goto outside-supertype/command.rb:2:22 "command" -> ok outside-supertype/command
 goto outside-supertype/command.rb:2:32 "args" -> ok outside-supertype/command.rb:2:32-2:36 variable "args" prov={"backend":"native","confidence":"high","resolution":"exact"}
 goto outside-supertype/command.rb:2:7 "invoke_command" -> ok outside-supertype/command.rb:2:7-2:21 function "invoke_command" prov={"backend":"native","confidence":"high","resolution":"exact"}
 project tests/edge-corpus/ruby/cross-file-receivers files=5 goto=67 declarations=29 referenceTargets=31
+project tests/edge-corpus/ruby/lexical-constants files=4 goto=159 declarations=75 referenceTargets=75
+project tests/edge-corpus/ruby/lexical-forms files=2 goto=38 declarations=15 referenceTargets=16
 project tests/edge-corpus/ruby/method-names files=1 goto=43 declarations=13 referenceTargets=18
 project tests/edge-corpus/ruby/navigation files=10 goto=198 declarations=59 referenceTargets=67
 project tests/edge-corpus/ruby/outside-supertype files=1 goto=5 declarations=2 referenceTargets=4
@@ -346,45 +551,233 @@ ref cross-file-receivers/main.rb:6:9-6:10 function "f" -> cross-file-receivers/m
 ref cross-file-receivers/main.rb:7:9-7:10 function "g" -> cross-file-receivers/main.rb:7:9-7:10 order=0
 ref cross-file-receivers/main.rb:8:9-8:10 function "h" -> cross-file-receivers/main.rb:8:9-8:10 order=0
 ref cross-file-receivers/offense-use.rb:13:8-13:13 class "Noise" -> cross-file-receivers/offense-use.rb:13:8-13:13 order=0
+ref cross-file-receivers/offense-use.rb:13:8-13:13 class "Noise" -> cross-file-receivers/other.rb:1:8-1:13 order=1
 ref cross-file-receivers/offense-use.rb:14:9-14:16 class "Offense" -> cross-file-receivers/offense-use.rb:14:9-14:16 order=0
 ref cross-file-receivers/offense-use.rb:15:9-15:12 function "msg" -> cross-file-receivers/offense-use.rb:15:9-15:12 order=0
 ref cross-file-receivers/offense-use.rb:16:14-16:18 function "make" -> cross-file-receivers/offense-use.rb:16:14-16:18 order=0
 ref cross-file-receivers/offense-use.rb:2:8-2:9 class "A" -> cross-file-receivers/offense-use.rb:2:8-2:9 order=0
 ref cross-file-receivers/offense-use.rb:2:8-2:9 class "A" -> cross-file-receivers/offense-use.rb:5:7-5:8 order=1 prov={"backend":"native","confidence":"high","resolution":"exact"}
-ref cross-file-receivers/offense-use.rb:2:8-2:9 class "A" -> cross-file-receivers/offense.rb:1:8-1:9 order=2
+ref cross-file-receivers/offense-use.rb:2:8-2:9 class "A" -> cross-file-receivers/offense-use.rb:9:9-9:10 order=2 prov={"backend":"native","confidence":"medium","resolution":"member-access"}
+ref cross-file-receivers/offense-use.rb:2:8-2:9 class "A" -> cross-file-receivers/offense.rb:1:8-1:9 order=3
 ref cross-file-receivers/offense-use.rb:3:9-3:12 class "Use" -> cross-file-receivers/offense-use.rb:3:9-3:12 order=0
 ref cross-file-receivers/offense-use.rb:4:9-4:11 function "go" -> cross-file-receivers/offense-use.rb:4:9-4:11 order=0
 ref cross-file-receivers/offense-use.rb:7:7-7:8 variable "o" -> cross-file-receivers/offense-use.rb:7:7-7:8 order=0
 ref cross-file-receivers/offense-use.rb:7:7-7:8 variable "o" -> cross-file-receivers/offense-use.rb:8:7-8:8 order=1
 ref cross-file-receivers/offense.rb:1:8-1:9 class "A" -> cross-file-receivers/offense-use.rb:2:8-2:9 order=0
-ref cross-file-receivers/offense.rb:1:8-1:9 class "A" -> cross-file-receivers/offense-use.rb:5:7-5:8 order=1 via={"import":{"from":"offense","kind":"star","resolved":"cross-file-receivers/offense.rb","rubyLoadForm":"require_relative"}} prov={"backend":"native","confidence":"high","resolution":"exact"}
-ref cross-file-receivers/offense.rb:1:8-1:9 class "A" -> cross-file-receivers/offense.rb:1:8-1:9 order=2
-ref cross-file-receivers/offense.rb:2:10-2:13 class "Cop" -> cross-file-receivers/offense-use.rb:5:10-5:13 order=0 via={"import":{"from":"offense","kind":"star","resolved":"cross-file-receivers/offense.rb","rubyLoadForm":"require_relative"}} prov={"backend":"native","confidence":"medium","resolution":"member-access"}
-ref cross-file-receivers/offense.rb:2:10-2:13 class "Cop" -> cross-file-receivers/offense-use.rb:9:12-9:15 order=1 via={"import":{"from":"offense","kind":"star","resolved":"cross-file-receivers/offense.rb","rubyLoadForm":"require_relative"}} prov={"backend":"native","confidence":"medium","resolution":"member-access"}
-ref cross-file-receivers/offense.rb:2:10-2:13 class "Cop" -> cross-file-receivers/offense.rb:2:10-2:13 order=2
-ref cross-file-receivers/offense.rb:3:11-3:18 class "Offense" -> cross-file-receivers/offense-use.rb:5:15-5:22 order=0 via={"import":{"from":"offense","kind":"star","resolved":"cross-file-receivers/offense.rb","rubyLoadForm":"require_relative"}} prov={"backend":"native","confidence":"medium","resolution":"member-access"}
-ref cross-file-receivers/offense.rb:3:11-3:18 class "Offense" -> cross-file-receivers/offense-use.rb:6:12-6:19 order=1 via={"import":{"from":"offense","kind":"star","resolved":"cross-file-receivers/offense.rb","rubyLoadForm":"require_relative"}} prov={"backend":"native","confidence":"medium","resolution":"member-access"}
-ref cross-file-receivers/offense.rb:3:11-3:18 class "Offense" -> cross-file-receivers/offense-use.rb:7:16-7:23 order=2 via={"import":{"from":"offense","kind":"star","resolved":"cross-file-receivers/offense.rb","rubyLoadForm":"require_relative"}} prov={"backend":"native","confidence":"medium","resolution":"member-access"}
-ref cross-file-receivers/offense.rb:3:11-3:18 class "Offense" -> cross-file-receivers/offense-use.rb:9:17-9:24 order=3 via={"import":{"from":"offense","kind":"star","resolved":"cross-file-receivers/offense.rb","rubyLoadForm":"require_relative"}} prov={"backend":"native","confidence":"medium","resolution":"member-access"}
+ref cross-file-receivers/offense.rb:1:8-1:9 class "A" -> cross-file-receivers/offense-use.rb:5:7-5:8 order=1 prov={"backend":"native","confidence":"high","resolution":"exact"}
+ref cross-file-receivers/offense.rb:1:8-1:9 class "A" -> cross-file-receivers/offense-use.rb:9:9-9:10 order=2 prov={"backend":"native","confidence":"medium","resolution":"member-access"}
+ref cross-file-receivers/offense.rb:1:8-1:9 class "A" -> cross-file-receivers/offense.rb:1:8-1:9 order=3
+ref cross-file-receivers/offense.rb:2:10-2:13 class "Cop" -> cross-file-receivers/offense-use.rb:5:10-5:13 order=0 prov={"backend":"native","confidence":"medium","resolution":"member-access"}
+ref cross-file-receivers/offense.rb:2:10-2:13 class "Cop" -> cross-file-receivers/offense-use.rb:6:7-6:10 order=1 prov={"backend":"native","confidence":"medium","resolution":"import-star"}
+ref cross-file-receivers/offense.rb:2:10-2:13 class "Cop" -> cross-file-receivers/offense-use.rb:7:11-7:14 order=2 prov={"backend":"native","confidence":"medium","resolution":"import-star"}
+ref cross-file-receivers/offense.rb:2:10-2:13 class "Cop" -> cross-file-receivers/offense-use.rb:9:12-9:15 order=3 prov={"backend":"native","confidence":"medium","resolution":"member-access"}
+ref cross-file-receivers/offense.rb:2:10-2:13 class "Cop" -> cross-file-receivers/offense.rb:2:10-2:13 order=4
+ref cross-file-receivers/offense.rb:3:11-3:18 class "Offense" -> cross-file-receivers/offense-use.rb:5:15-5:22 order=0 prov={"backend":"native","confidence":"medium","resolution":"member-access"}
+ref cross-file-receivers/offense.rb:3:11-3:18 class "Offense" -> cross-file-receivers/offense-use.rb:6:12-6:19 order=1 prov={"backend":"native","confidence":"medium","resolution":"member-access"}
+ref cross-file-receivers/offense.rb:3:11-3:18 class "Offense" -> cross-file-receivers/offense-use.rb:7:16-7:23 order=2 prov={"backend":"native","confidence":"medium","resolution":"member-access"}
+ref cross-file-receivers/offense.rb:3:11-3:18 class "Offense" -> cross-file-receivers/offense-use.rb:9:17-9:24 order=3 prov={"backend":"native","confidence":"medium","resolution":"member-access"}
 ref cross-file-receivers/offense.rb:3:11-3:18 class "Offense" -> cross-file-receivers/offense.rb:3:11-3:18 order=4
 ref cross-file-receivers/offense.rb:4:11-4:14 function "msg" -> cross-file-receivers/offense.rb:4:11-4:14 order=0
-ref cross-file-receivers/offense.rb:5:16-5:20 function "make" -> cross-file-receivers/offense.rb:5:16-5:20 order=0
-ref cross-file-receivers/other.rb:1:8-1:13 class "Noise" -> cross-file-receivers/other.rb:1:8-1:13 order=0
+ref cross-file-receivers/offense.rb:5:16-5:20 function "make" -> cross-file-receivers/offense-use.rb:5:23-5:27 order=0 via={"import":{"from":"offense","kind":"star","resolved":"cross-file-receivers/offense.rb","rubyLoadForm":"require_relative"}} prov={"backend":"native","confidence":"medium","resolution":"member-access"}
+ref cross-file-receivers/offense.rb:5:16-5:20 function "make" -> cross-file-receivers/offense.rb:5:16-5:20 order=1
+ref cross-file-receivers/other.rb:1:8-1:13 class "Noise" -> cross-file-receivers/offense-use.rb:13:8-13:13 order=0
+ref cross-file-receivers/other.rb:1:8-1:13 class "Noise" -> cross-file-receivers/other.rb:1:8-1:13 order=1
 ref cross-file-receivers/other.rb:2:9-2:14 class "Other" -> cross-file-receivers/other.rb:2:9-2:14 order=0
 ref cross-file-receivers/other.rb:3:14-3:15 variable "x" -> cross-file-receivers/other.rb:3:14-3:15 order=0
 ref cross-file-receivers/other.rb:3:14-3:15 variable "x" -> cross-file-receivers/other.rb:3:19-3:20 order=1
 ref cross-file-receivers/other.rb:3:9-3:13 function "save" -> cross-file-receivers/other.rb:3:9-3:13 order=0
 ref cross-file-receivers/other.rb:4:14-4:18 function "make" -> cross-file-receivers/other.rb:4:14-4:18 order=0
 ref cross-file-receivers/repo.rb:1:8-1:11 class "App" -> cross-file-receivers/main.rb:3:8-3:11 order=0
-ref cross-file-receivers/repo.rb:1:8-1:11 class "App" -> cross-file-receivers/main.rb:7:12-7:15 order=1 via={"import":{"from":"repo","kind":"star","resolved":"cross-file-receivers/repo.rb","rubyLoadForm":"require_relative"}} prov={"backend":"native","confidence":"high","resolution":"exact"}
+ref cross-file-receivers/repo.rb:1:8-1:11 class "App" -> cross-file-receivers/main.rb:7:12-7:15 order=1 prov={"backend":"native","confidence":"high","resolution":"exact"}
 ref cross-file-receivers/repo.rb:1:8-1:11 class "App" -> cross-file-receivers/repo.rb:1:8-1:11 order=2
-ref cross-file-receivers/repo.rb:2:9-2:13 class "Repo" -> cross-file-receivers/main.rb:7:17-7:21 order=0 via={"import":{"from":"repo","kind":"star","resolved":"cross-file-receivers/repo.rb","rubyLoadForm":"require_relative"}} prov={"backend":"native","confidence":"medium","resolution":"member-access"}
-ref cross-file-receivers/repo.rb:2:9-2:13 class "Repo" -> cross-file-receivers/repo.rb:2:9-2:13 order=1
+ref cross-file-receivers/repo.rb:2:9-2:13 class "Repo" -> cross-file-receivers/main.rb:5:16-5:20 order=0 prov={"backend":"native","confidence":"medium","resolution":"import-star"}
+ref cross-file-receivers/repo.rb:2:9-2:13 class "Repo" -> cross-file-receivers/main.rb:6:12-6:16 order=1 prov={"backend":"native","confidence":"medium","resolution":"import-star"}
+ref cross-file-receivers/repo.rb:2:9-2:13 class "Repo" -> cross-file-receivers/main.rb:7:17-7:21 order=2 prov={"backend":"native","confidence":"medium","resolution":"member-access"}
+ref cross-file-receivers/repo.rb:2:9-2:13 class "Repo" -> cross-file-receivers/main.rb:8:12-8:16 order=3 prov={"backend":"native","confidence":"medium","resolution":"import-star"}
+ref cross-file-receivers/repo.rb:2:9-2:13 class "Repo" -> cross-file-receivers/repo.rb:2:9-2:13 order=4
 ref cross-file-receivers/repo.rb:3:17-3:23 function "count" -> cross-file-receivers/repo.rb:3:17-3:23 order=0
 ref cross-file-receivers/repo.rb:4:14-4:15 variable "x" -> cross-file-receivers/repo.rb:4:14-4:15 order=0
 ref cross-file-receivers/repo.rb:4:14-4:15 variable "x" -> cross-file-receivers/repo.rb:4:18-4:19 order=1
-ref cross-file-receivers/repo.rb:4:9-4:13 function "save" -> cross-file-receivers/repo.rb:4:9-4:13 order=0
-ref cross-file-receivers/repo.rb:5:14-5:18 function "make" -> cross-file-receivers/repo.rb:5:14-5:18 order=0
+ref cross-file-receivers/repo.rb:4:9-4:13 function "save" -> cross-file-receivers/main.rb:5:28-5:32 order=0 via={"import":{"from":"repo","kind":"star","resolved":"cross-file-receivers/repo.rb","rubyLoadForm":"require_relative"}} prov={"backend":"native","confidence":"medium","resolution":"member-access"}
+ref cross-file-receivers/repo.rb:4:9-4:13 function "save" -> cross-file-receivers/main.rb:8:21-8:25 order=1 via={"import":{"from":"repo","kind":"star","resolved":"cross-file-receivers/repo.rb","rubyLoadForm":"require_relative"}} prov={"backend":"native","confidence":"medium","resolution":"member-access"}
+ref cross-file-receivers/repo.rb:4:9-4:13 function "save" -> cross-file-receivers/repo.rb:4:9-4:13 order=2
+ref cross-file-receivers/repo.rb:5:14-5:18 function "make" -> cross-file-receivers/main.rb:6:17-6:21 order=0 via={"import":{"from":"repo","kind":"star","resolved":"cross-file-receivers/repo.rb","rubyLoadForm":"require_relative"}} prov={"backend":"native","confidence":"medium","resolution":"member-access"}
+ref cross-file-receivers/repo.rb:5:14-5:18 function "make" -> cross-file-receivers/main.rb:7:22-7:26 order=1 via={"import":{"from":"repo","kind":"star","resolved":"cross-file-receivers/repo.rb","rubyLoadForm":"require_relative"}} prov={"backend":"native","confidence":"medium","resolution":"member-access"}
+ref cross-file-receivers/repo.rb:5:14-5:18 function "make" -> cross-file-receivers/repo.rb:5:14-5:18 order=2
+ref lexical-constants/base.rb:10:10-10:18 class "Features" -> lexical-constants/base.rb:10:10-10:18 order=0
+ref lexical-constants/base.rb:10:10-10:18 class "Features" -> lexical-constants/use.rb:13:9-13:17 order=2 prov={"backend":"native","confidence":"high","resolution":"exact"}
+ref lexical-constants/base.rb:10:10-10:18 class "Features" -> lexical-constants/use.rb:4:15-4:23 order=1 prov={"backend":"native","confidence":"high","resolution":"exact"}
+ref lexical-constants/base.rb:11:5-11:10 variable "MIXED" -> lexical-constants/base.rb:11:5-11:10 order=0
+ref lexical-constants/base.rb:11:5-11:10 variable "MIXED" -> lexical-constants/use.rb:12:9-12:14 order=1 prov={"backend":"native","confidence":"high","resolution":"exact"}
+ref lexical-constants/base.rb:11:5-11:10 variable "MIXED" -> lexical-constants/use.rb:13:19-13:24 order=2 prov={"backend":"native","confidence":"medium","resolution":"member-access"}
+ref lexical-constants/base.rb:13:9-13:13 class "Base" -> lexical-constants/base.rb:13:9-13:13 order=0
+ref lexical-constants/base.rb:13:9-13:13 class "Base" -> lexical-constants/reopen.rb:2:9-2:13 order=1
+ref lexical-constants/base.rb:13:9-13:13 class "Base" -> lexical-constants/use.rb:3:19-3:23 order=2 prov={"backend":"native","confidence":"high","resolution":"exact"}
+ref lexical-constants/base.rb:14:5-14:14 variable "INHERITED" -> lexical-constants/base.rb:14:5-14:14 order=0
+ref lexical-constants/base.rb:14:5-14:14 variable "INHERITED" -> lexical-constants/use.rb:11:9-11:18 order=1 prov={"backend":"native","confidence":"high","resolution":"exact"}
+ref lexical-constants/base.rb:15:9-15:12 function "run" -> lexical-constants/base.rb:15:9-15:12 order=0
+ref lexical-constants/base.rb:16:9-16:15 function "report" -> lexical-constants/base.rb:16:9-16:15 order=0
+ref lexical-constants/base.rb:16:9-16:15 function "report" -> lexical-constants/use.rb:8:14-8:20 order=1 prov={"backend":"native","confidence":"medium","resolution":"member-access"}
+ref lexical-constants/base.rb:17:9-17:16 function "compute" -> lexical-constants/base.rb:17:9-17:16 order=0
+ref lexical-constants/base.rb:19:10-19:17 class "Sibling" -> lexical-constants/base.rb:19:10-19:17 order=0
+ref lexical-constants/base.rb:1:7-1:11 class "Base" -> lexical-constants/base.rb:1:7-1:11 order=0
+ref lexical-constants/base.rb:1:7-1:11 class "Base" -> lexical-constants/use.rb:30:19-30:23 order=1 prov={"backend":"native","confidence":"high","resolution":"exact"}
+ref lexical-constants/base.rb:20:11-20:15 class "Base" -> lexical-constants/base.rb:20:11-20:15 order=0
+ref lexical-constants/base.rb:21:5-21:10 variable "LIMIT" -> lexical-constants/base.rb:21:5-21:10 order=0
+ref lexical-constants/base.rb:25:6-25:14 variable "OVERRIDE" -> lexical-constants/base.rb:25:6-25:14 order=0
+ref lexical-constants/base.rb:25:6-25:14 variable "OVERRIDE" -> lexical-constants/use.rb:14:9-14:17 order=1 prov={"backend":"native","confidence":"high","resolution":"exact"}
+ref lexical-constants/base.rb:26:1-26:9 variable "OVERRIDE" -> lexical-constants/base.rb:26:1-26:9 order=0
+ref lexical-constants/base.rb:26:1-26:9 variable "OVERRIDE" -> lexical-constants/use.rb:35:7-35:15 order=1 prov={"backend":"native","confidence":"high","resolution":"exact"}
+ref lexical-constants/base.rb:27:1-27:12 variable "APPROXIMATE" -> lexical-constants/base.rb:27:1-27:12 order=0
+ref lexical-constants/base.rb:29:8-29:20 class "InheritedMix" -> lexical-constants/base.rb:29:8-29:20 order=0
+ref lexical-constants/base.rb:2:7-2:10 function "run" -> lexical-constants/base.rb:2:7-2:10 order=0
+ref lexical-constants/base.rb:30:3-30:14 variable "MIXED_VALUE" -> lexical-constants/base.rb:30:3-30:14 order=0
+ref lexical-constants/base.rb:32:8-32:13 class "Shelf" -> lexical-constants/base.rb:32:8-32:13 order=0
+ref lexical-constants/base.rb:32:8-32:13 class "Shelf" -> lexical-constants/use.rb:55:1-55:6 order=1 prov={"backend":"native","confidence":"high","resolution":"exact"}
+ref lexical-constants/base.rb:33:10-33:18 class "Contents" -> lexical-constants/base.rb:33:10-33:18 order=0
+ref lexical-constants/base.rb:33:10-33:18 class "Contents" -> lexical-constants/use.rb:55:8-55:16 order=1 prov={"backend":"native","confidence":"medium","resolution":"member-access"}
+ref lexical-constants/base.rb:35:7-35:14 class "Storage" -> lexical-constants/base.rb:35:7-35:14 order=0
+ref lexical-constants/base.rb:35:7-35:14 class "Storage" -> lexical-constants/use.rb:46:13-46:20 order=1 prov={"backend":"native","confidence":"high","resolution":"exact"}
+ref lexical-constants/base.rb:35:7-35:14 class "Storage" -> lexical-constants/use.rb:54:1-54:8 order=2 prov={"backend":"native","confidence":"high","resolution":"exact"}
+ref lexical-constants/base.rb:36:10-36:22 class "InheritedMix" -> lexical-constants/base.rb:36:10-36:22 order=0
+ref lexical-constants/base.rb:36:10-36:22 class "InheritedMix" -> lexical-constants/use.rb:47:11-47:23 order=1 prov={"backend":"native","confidence":"high","resolution":"exact"}
+ref lexical-constants/base.rb:37:5-37:16 variable "MIXED_VALUE" -> lexical-constants/base.rb:37:5-37:16 order=0
+ref lexical-constants/base.rb:37:5-37:16 variable "MIXED_VALUE" -> lexical-constants/use.rb:48:3-48:14 order=1 prov={"backend":"native","confidence":"high","resolution":"exact"}
+ref lexical-constants/base.rb:39:10-39:15 class "Shelf" -> lexical-constants/base.rb:39:10-39:15 order=0
+ref lexical-constants/base.rb:39:10-39:15 class "Shelf" -> lexical-constants/use.rb:49:10-49:15 order=1 prov={"backend":"native","confidence":"high","resolution":"exact"}
+ref lexical-constants/base.rb:39:10-39:15 class "Shelf" -> lexical-constants/use.rb:52:3-52:8 order=2 prov={"backend":"native","confidence":"high","resolution":"exact"}
+ref lexical-constants/base.rb:39:10-39:15 class "Shelf" -> lexical-constants/use.rb:54:10-54:15 order=3 prov={"backend":"native","confidence":"medium","resolution":"member-access"}
+ref lexical-constants/base.rb:3:7-3:13 function "report" -> lexical-constants/base.rb:3:7-3:13 order=0
+ref lexical-constants/base.rb:3:7-3:13 function "report" -> lexical-constants/use.rb:33:12-33:18 order=1 prov={"backend":"native","confidence":"medium","resolution":"member-access"}
+ref lexical-constants/base.rb:40:12-40:20 class "Contents" -> lexical-constants/base.rb:40:12-40:20 order=0
+ref lexical-constants/base.rb:40:12-40:20 class "Contents" -> lexical-constants/use.rb:49:10-49:25 order=1
+ref lexical-constants/base.rb:40:12-40:20 class "Contents" -> lexical-constants/use.rb:52:10-52:18 order=2 prov={"backend":"native","confidence":"medium","resolution":"member-access"}
+ref lexical-constants/base.rb:40:12-40:20 class "Contents" -> lexical-constants/use.rb:54:17-54:25 order=3 prov={"backend":"native","confidence":"medium","resolution":"member-access"}
+ref lexical-constants/base.rb:5:1-5:6 variable "LIMIT" -> lexical-constants/base.rb:5:1-5:6 order=0
+ref lexical-constants/base.rb:5:1-5:6 variable "LIMIT" -> lexical-constants/use.rb:34:7-34:12 order=1 prov={"backend":"native","confidence":"high","resolution":"exact"}
+ref lexical-constants/base.rb:6:1-6:10 variable "INHERITED" -> lexical-constants/base.rb:6:1-6:10 order=0
+ref lexical-constants/base.rb:8:8-8:11 class "App" -> lexical-constants/base.rb:25:1-25:4 order=1 prov={"backend":"native","confidence":"high","resolution":"exact"}
+ref lexical-constants/base.rb:8:8-8:11 class "App" -> lexical-constants/base.rb:8:8-8:11 order=0
+ref lexical-constants/base.rb:8:8-8:11 class "App" -> lexical-constants/reopen.rb:1:8-1:11 order=2
+ref lexical-constants/base.rb:8:8-8:11 class "App" -> lexical-constants/use.rb:1:8-1:11 order=3
+ref lexical-constants/base.rb:8:8-8:11 class "App" -> lexical-constants/use.rb:29:8-29:11 order=4 prov={"backend":"native","confidence":"high","resolution":"exact"}
+ref lexical-constants/base.rb:9:3-9:8 variable "LIMIT" -> lexical-constants/base.rb:9:3-9:8 order=0
+ref lexical-constants/base.rb:9:3-9:8 variable "LIMIT" -> lexical-constants/use.rb:17:9-17:14 order=1 prov={"backend":"native","confidence":"high","resolution":"exact"}
+ref lexical-constants/base.rb:9:3-9:8 variable "LIMIT" -> lexical-constants/use.rb:20:9-20:14 order=2 prov={"backend":"native","confidence":"high","resolution":"exact"}
+ref lexical-constants/base.rb:9:3-9:8 variable "LIMIT" -> lexical-constants/use.rb:23:9-23:14 order=3 prov={"backend":"native","confidence":"high","resolution":"exact"}
+ref lexical-constants/reopen.rb:1:8-1:11 class "App" -> lexical-constants/base.rb:25:1-25:4 order=1 prov={"backend":"native","confidence":"high","resolution":"exact"}
+ref lexical-constants/reopen.rb:1:8-1:11 class "App" -> lexical-constants/base.rb:8:8-8:11 order=0
+ref lexical-constants/reopen.rb:1:8-1:11 class "App" -> lexical-constants/reopen.rb:1:8-1:11 order=2
+ref lexical-constants/reopen.rb:1:8-1:11 class "App" -> lexical-constants/use.rb:1:8-1:11 order=3
+ref lexical-constants/reopen.rb:1:8-1:11 class "App" -> lexical-constants/use.rb:29:8-29:11 order=4 prov={"backend":"native","confidence":"high","resolution":"exact"}
+ref lexical-constants/reopen.rb:2:9-2:13 class "Base" -> lexical-constants/base.rb:13:9-13:13 order=0
+ref lexical-constants/reopen.rb:2:9-2:13 class "Base" -> lexical-constants/reopen.rb:2:9-2:13 order=1
+ref lexical-constants/reopen.rb:2:9-2:13 class "Base" -> lexical-constants/use.rb:3:19-3:23 order=2 prov={"backend":"native","confidence":"high","resolution":"exact"}
+ref lexical-constants/uncertain.rb:13:1-13:9 variable "CONFLICT" -> lexical-constants/uncertain.rb:13:1-13:9 order=0
+ref lexical-constants/uncertain.rb:14:8-14:14 class "Choice" -> lexical-constants/uncertain.rb:14:8-14:14 order=0
+ref lexical-constants/uncertain.rb:15:3-15:11 variable "CONFLICT" -> lexical-constants/uncertain.rb:15:3-15:11 order=0
+ref lexical-constants/uncertain.rb:17:7-17:13 class "Choice" -> lexical-constants/uncertain.rb:17:7-17:13 order=0
+ref lexical-constants/uncertain.rb:18:7-18:17 class "MixedChild" -> lexical-constants/uncertain.rb:18:7-18:17 order=0
+ref lexical-constants/uncertain.rb:1:1-1:9 variable "FALLBACK" -> lexical-constants/uncertain.rb:1:1-1:9 order=0
+ref lexical-constants/uncertain.rb:1:1-1:9 variable "FALLBACK" -> lexical-constants/uncertain.rb:3:3-3:11 order=1 prov={"backend":"native","confidence":"high","resolution":"exact"}
+ref lexical-constants/uncertain.rb:1:1-1:9 variable "FALLBACK" -> lexical-constants/uncertain.rb:4:5-4:13 order=2 prov={"backend":"native","confidence":"medium","resolution":"member-access"}
+ref lexical-constants/uncertain.rb:22:1-22:5 variable "ONLY" -> lexical-constants/uncertain.rb:22:1-22:5 order=0
+ref lexical-constants/uncertain.rb:22:1-22:5 variable "ONLY" -> lexical-constants/uncertain.rb:25:3-25:7 order=1 prov={"backend":"native","confidence":"high","resolution":"exact"}
+ref lexical-constants/uncertain.rb:22:1-22:5 variable "ONLY" -> lexical-constants/uncertain.rb:30:3-30:7 order=2 prov={"backend":"native","confidence":"high","resolution":"exact"}
+ref lexical-constants/uncertain.rb:23:7-23:15 class "Computed" -> lexical-constants/uncertain.rb:23:7-23:15 order=0
+ref lexical-constants/uncertain.rb:27:7-27:19 class "DynamicMixin" -> lexical-constants/uncertain.rb:27:7-27:19 order=0
+ref lexical-constants/uncertain.rb:2:7-2:20 class "ExternalChild" -> lexical-constants/uncertain.rb:2:7-2:20 order=0
+ref lexical-constants/uncertain.rb:33:7-33:16 class "MixedKind" -> lexical-constants/uncertain.rb:33:7-33:16 order=0
+ref lexical-constants/uncertain.rb:34:8-34:17 class "MixedKind" -> lexical-constants/uncertain.rb:34:8-34:17 order=0
+ref lexical-constants/uncertain.rb:37:7-37:16 class "Ambiguous" -> lexical-constants/uncertain.rb:37:7-37:16 order=0
+ref lexical-constants/uncertain.rb:37:7-37:16 class "Ambiguous" -> lexical-constants/use.rb:40:7-40:16 order=1
+ref lexical-constants/uncertain.rb:39:7-39:14 class "Dynamic" -> lexical-constants/uncertain.rb:39:7-39:14 order=0
+ref lexical-constants/uncertain.rb:41:7-41:14 class "Delayed" -> lexical-constants/uncertain.rb:41:7-41:14 order=0
+ref lexical-constants/uncertain.rb:43:7-43:14 class "Missing" -> lexical-constants/uncertain.rb:43:7-43:14 order=0
+ref lexical-constants/uncertain.rb:45:7-45:15 class "Deferred" -> lexical-constants/uncertain.rb:45:7-45:15 order=0
+ref lexical-constants/uncertain.rb:47:8-47:20 class "DynamicOuter" -> lexical-constants/uncertain.rb:47:8-47:20 order=0
+ref lexical-constants/uncertain.rb:48:9-48:19 class "NestedName" -> lexical-constants/uncertain.rb:48:9-48:19 order=0
+ref lexical-constants/uncertain.rb:51:1-51:9 variable "UNSTABLE" -> lexical-constants/uncertain.rb:51:1-51:9 order=0
+ref lexical-constants/uncertain.rb:52:8-52:16 class "UNSTABLE" -> lexical-constants/uncertain.rb:52:8-52:16 order=0
+ref lexical-constants/uncertain.rb:54:8-54:15 class "Forward" -> lexical-constants/uncertain.rb:54:8-54:15 order=0
+ref lexical-constants/uncertain.rb:54:8-54:15 class "Forward" -> lexical-constants/uncertain.rb:64:1-64:8 order=1 prov={"backend":"native","confidence":"high","resolution":"exact"}
+ref lexical-constants/uncertain.rb:54:8-54:15 class "Forward" -> lexical-constants/use.rb:57:8-57:15 order=2
+ref lexical-constants/uncertain.rb:54:8-54:15 class "Forward" -> lexical-constants/use.rb:58:10-58:17 order=3 prov={"backend":"native","confidence":"high","resolution":"exact"}
+ref lexical-constants/uncertain.rb:55:10-55:23 class "Later::Branch" -> lexical-constants/uncertain.rb:55:10-55:23 order=0
+ref lexical-constants/uncertain.rb:55:10-55:23 class "Later::Branch" -> lexical-constants/uncertain.rb:64:17-64:23 order=1 prov={"backend":"native","confidence":"medium","resolution":"member-access"}
+ref lexical-constants/uncertain.rb:56:5-56:9 variable "ITEM" -> lexical-constants/uncertain.rb:56:5-56:9 order=0
+ref lexical-constants/uncertain.rb:56:5-56:9 variable "ITEM" -> lexical-constants/uncertain.rb:64:25-64:29 order=1 prov={"backend":"native","confidence":"medium","resolution":"member-access"}
+ref lexical-constants/uncertain.rb:59:8-59:13 class "Later" -> lexical-constants/uncertain.rb:59:8-59:13 order=0
+ref lexical-constants/uncertain.rb:59:8-59:13 class "Later" -> lexical-constants/uncertain.rb:65:1-65:6 order=1 prov={"backend":"native","confidence":"high","resolution":"exact"}
+ref lexical-constants/uncertain.rb:60:10-60:16 class "Branch" -> lexical-constants/uncertain.rb:60:10-60:16 order=0
+ref lexical-constants/uncertain.rb:60:10-60:16 class "Branch" -> lexical-constants/uncertain.rb:65:8-65:14 order=1 prov={"backend":"native","confidence":"medium","resolution":"member-access"}
+ref lexical-constants/uncertain.rb:61:5-61:9 variable "ITEM" -> lexical-constants/uncertain.rb:61:5-61:9 order=0
+ref lexical-constants/uncertain.rb:61:5-61:9 variable "ITEM" -> lexical-constants/uncertain.rb:65:16-65:20 order=1 prov={"backend":"native","confidence":"medium","resolution":"member-access"}
+ref lexical-constants/uncertain.rb:6:7-6:20 class "IndexedParent" -> lexical-constants/uncertain.rb:23:31-23:44 order=2 prov={"backend":"native","confidence":"high","resolution":"exact"}
+ref lexical-constants/uncertain.rb:6:7-6:20 class "IndexedParent" -> lexical-constants/uncertain.rb:6:7-6:20 order=0
+ref lexical-constants/uncertain.rb:6:7-6:20 class "IndexedParent" -> lexical-constants/uncertain.rb:9:22-9:35 order=1 prov={"backend":"native","confidence":"high","resolution":"exact"}
+ref lexical-constants/uncertain.rb:7:3-7:11 variable "FALLBACK" -> lexical-constants/uncertain.rb:10:3-10:11 order=1 prov={"backend":"native","confidence":"high","resolution":"exact"}
+ref lexical-constants/uncertain.rb:7:3-7:11 variable "FALLBACK" -> lexical-constants/uncertain.rb:7:3-7:11 order=0
+ref lexical-constants/uncertain.rb:9:7-9:19 class "IndexedChild" -> lexical-constants/uncertain.rb:9:7-9:19 order=0
+ref lexical-constants/use.rb:1:8-1:11 class "App" -> lexical-constants/base.rb:25:1-25:4 order=1 prov={"backend":"native","confidence":"high","resolution":"exact"}
+ref lexical-constants/use.rb:1:8-1:11 class "App" -> lexical-constants/base.rb:8:8-8:11 order=0
+ref lexical-constants/use.rb:1:8-1:11 class "App" -> lexical-constants/reopen.rb:1:8-1:11 order=2
+ref lexical-constants/use.rb:1:8-1:11 class "App" -> lexical-constants/use.rb:1:8-1:11 order=3
+ref lexical-constants/use.rb:1:8-1:11 class "App" -> lexical-constants/use.rb:29:8-29:11 order=4 prov={"backend":"native","confidence":"high","resolution":"exact"}
+ref lexical-constants/use.rb:29:8-29:16 class "App::Cmd" -> lexical-constants/use.rb:29:8-29:16 order=1
+ref lexical-constants/use.rb:29:8-29:16 class "App::Cmd" -> lexical-constants/use.rb:2:10-2:13 order=0
+ref lexical-constants/use.rb:2:10-2:13 class "Cmd" -> lexical-constants/use.rb:29:8-29:16 order=1
+ref lexical-constants/use.rb:2:10-2:13 class "Cmd" -> lexical-constants/use.rb:2:10-2:13 order=0
+ref lexical-constants/use.rb:30:9-30:16 class "Compact" -> lexical-constants/use.rb:30:9-30:16 order=0
+ref lexical-constants/use.rb:31:9-31:12 function "run" -> lexical-constants/use.rb:31:9-31:12 order=0
+ref lexical-constants/use.rb:3:11-3:16 class "Child" -> lexical-constants/use.rb:3:11-3:16 order=0
+ref lexical-constants/use.rb:40:7-40:16 class "Ambiguous" -> lexical-constants/uncertain.rb:37:7-37:16 order=0
+ref lexical-constants/use.rb:40:7-40:16 class "Ambiguous" -> lexical-constants/use.rb:40:7-40:16 order=1
+ref lexical-constants/use.rb:46:7-46:10 class "Bin" -> lexical-constants/use.rb:46:7-46:10 order=0
+ref lexical-constants/use.rb:49:10-49:25 class "Shelf::Contents" -> lexical-constants/base.rb:40:12-40:20 order=0
+ref lexical-constants/use.rb:49:10-49:25 class "Shelf::Contents" -> lexical-constants/use.rb:49:10-49:25 order=1
+ref lexical-constants/use.rb:49:10-49:25 class "Shelf::Contents" -> lexical-constants/use.rb:52:10-52:18 order=2 prov={"backend":"native","confidence":"medium","resolution":"member-access"}
+ref lexical-constants/use.rb:49:10-49:25 class "Shelf::Contents" -> lexical-constants/use.rb:54:17-54:25 order=3 prov={"backend":"native","confidence":"medium","resolution":"member-access"}
+ref lexical-constants/use.rb:50:5-50:10 variable "LABEL" -> lexical-constants/use.rb:50:5-50:10 order=0
+ref lexical-constants/use.rb:50:5-50:10 variable "LABEL" -> lexical-constants/use.rb:52:20-52:25 order=1 prov={"backend":"native","confidence":"medium","resolution":"member-access"}
+ref lexical-constants/use.rb:50:5-50:10 variable "LABEL" -> lexical-constants/use.rb:54:27-54:32 order=2 prov={"backend":"native","confidence":"medium","resolution":"member-access"}
+ref lexical-constants/use.rb:57:8-57:15 class "Forward" -> lexical-constants/uncertain.rb:54:8-54:15 order=0
+ref lexical-constants/use.rb:57:8-57:15 class "Forward" -> lexical-constants/uncertain.rb:64:1-64:8 order=1 prov={"backend":"native","confidence":"high","resolution":"exact"}
+ref lexical-constants/use.rb:57:8-57:15 class "Forward" -> lexical-constants/use.rb:57:8-57:15 order=2
+ref lexical-constants/use.rb:57:8-57:15 class "Forward" -> lexical-constants/use.rb:58:10-58:17 order=3 prov={"backend":"native","confidence":"high","resolution":"exact"}
+ref lexical-constants/use.rb:58:10-58:24 class "Forward::Later" -> lexical-constants/uncertain.rb:55:10-55:15 order=0 prov={"backend":"native","confidence":"high","resolution":"exact"}
+ref lexical-constants/use.rb:58:10-58:24 class "Forward::Later" -> lexical-constants/uncertain.rb:64:10-64:15 order=1 prov={"backend":"native","confidence":"medium","resolution":"member-access"}
+ref lexical-constants/use.rb:58:10-58:24 class "Forward::Later" -> lexical-constants/use.rb:58:10-58:24 order=2
+ref lexical-constants/use.rb:5:13-5:17 class "Base" -> lexical-constants/use.rb:10:9-10:13 order=1 prov={"backend":"native","confidence":"high","resolution":"exact"}
+ref lexical-constants/use.rb:5:13-5:17 class "Base" -> lexical-constants/use.rb:5:13-5:17 order=0
+ref lexical-constants/use.rb:6:11-6:14 function "run" -> lexical-constants/use.rb:6:11-6:14 order=0
+ref lexical-forms/names.rb:10:3-10:8 variable "LIMIT" -> lexical-forms/names.rb:10:3-10:8 order=0
+ref lexical-forms/names.rb:10:3-10:8 variable "LIMIT" -> lexical-forms/use.rb:3:21-3:26 order=1 prov={"backend":"native","confidence":"high","resolution":"exact"}
+ref lexical-forms/names.rb:10:3-10:8 variable "LIMIT" -> lexical-forms/use.rb:4:15-4:20 order=2 prov={"backend":"native","confidence":"high","resolution":"exact"}
+ref lexical-forms/names.rb:11:3-11:8 class "Point" -> lexical-forms/names.rb:11:3-11:8 order=0
+ref lexical-forms/names.rb:11:3-11:8 class "Point" -> lexical-forms/use.rb:5:7-5:12 order=1 prov={"backend":"native","confidence":"high","resolution":"exact"}
+ref lexical-forms/names.rb:12:3-12:9 variable "SECRET" -> lexical-forms/names.rb:12:3-12:9 order=0
+ref lexical-forms/names.rb:12:3-12:9 variable "SECRET" -> lexical-forms/use.rb:5:17-5:23 order=1 prov={"backend":"native","confidence":"high","resolution":"exact"}
+ref lexical-forms/names.rb:14:9-14:16 class "Failure" -> lexical-forms/names.rb:14:9-14:16 order=0
+ref lexical-forms/names.rb:14:9-14:16 class "Failure" -> lexical-forms/use.rb:6:12-6:19 order=1 prov={"backend":"native","confidence":"high","resolution":"exact"}
+ref lexical-forms/names.rb:15:10-15:15 class "Tools" -> lexical-forms/names.rb:15:10-15:15 order=0
+ref lexical-forms/names.rb:15:10-15:15 class "Tools" -> lexical-forms/use.rb:10:5-10:10 order=1 prov={"backend":"native","confidence":"high","resolution":"exact"}
+ref lexical-forms/names.rb:1:1-1:6 variable "LIMIT" -> lexical-forms/names.rb:1:1-1:6 order=0
+ref lexical-forms/names.rb:1:1-1:6 variable "LIMIT" -> lexical-forms/use.rb:13:1-13:6 order=1 prov={"backend":"native","confidence":"high","resolution":"exact"}
+ref lexical-forms/names.rb:2:1-2:6 class "Point" -> lexical-forms/names.rb:2:1-2:6 order=0
+ref lexical-forms/names.rb:3:1-3:7 variable "SECRET" -> lexical-forms/names.rb:3:1-3:7 order=0
+ref lexical-forms/names.rb:4:7-4:14 class "Failure" -> lexical-forms/names.rb:4:7-4:14 order=0
+ref lexical-forms/names.rb:5:8-5:13 class "Tools" -> lexical-forms/names.rb:5:8-5:13 order=0
+ref lexical-forms/names.rb:5:8-5:13 class "Tools" -> lexical-forms/use.rb:14:1-14:6 order=1 prov={"backend":"native","confidence":"high","resolution":"exact"}
+ref lexical-forms/names.rb:6:3-6:8 variable "LABEL" -> lexical-forms/names.rb:6:3-6:8 order=0
+ref lexical-forms/names.rb:6:3-6:8 variable "LABEL" -> lexical-forms/use.rb:14:8-14:13 order=1 prov={"backend":"native","confidence":"medium","resolution":"member-access"}
+ref lexical-forms/names.rb:9:8-9:12 class "Area" -> lexical-forms/names.rb:9:8-9:12 order=0
+ref lexical-forms/names.rb:9:8-9:12 class "Area" -> lexical-forms/use.rb:1:8-1:12 order=1
+ref lexical-forms/use.rb:1:8-1:12 class "Area" -> lexical-forms/names.rb:9:8-9:12 order=0
+ref lexical-forms/use.rb:1:8-1:12 class "Area" -> lexical-forms/use.rb:1:8-1:12 order=1
+ref lexical-forms/use.rb:2:9-2:15 class "Reader" -> lexical-forms/use.rb:2:9-2:15 order=0
+ref lexical-forms/use.rb:3:14-3:18 variable "size" -> lexical-forms/use.rb:3:14-3:18 order=0
+ref lexical-forms/use.rb:3:9-3:13 function "call" -> lexical-forms/use.rb:3:9-3:13 order=0
 ref method-names/fixture.rb:13:12-13:13 variable "x" -> method-names/fixture.rb:13:12-13:13 order=0
 ref method-names/fixture.rb:13:19-13:23 variable "mask" -> method-names/fixture.rb:13:19-13:23 order=0
 ref method-names/fixture.rb:13:19-13:23 variable "mask" -> method-names/fixture.rb:16:21-16:25 order=1
@@ -403,9 +796,9 @@ ref method-names/fixture.rb:16:5-16:11 variable "masked" -> method-names/fixture
 ref method-names/fixture.rb:17:5-17:12 variable "product" -> method-names/fixture.rb:17:5-17:12 order=0
 ref method-names/fixture.rb:17:5-17:12 variable "product" -> method-names/fixture.rb:18:26-18:33 order=1
 ref method-names/fixture.rb:1:8-1:19 class "SymbolTools" -> method-names/fixture.rb:1:8-1:19 order=0
-ref method-names/fixture.rb:1:8-1:19 class "SymbolTools" -> method-names/fixture.rb:36:4-36:15 order=1
+ref method-names/fixture.rb:1:8-1:19 class "SymbolTools" -> method-names/fixture.rb:36:4-36:15 order=1 prov={"backend":"native","confidence":"high","resolution":"exact"}
 ref method-names/fixture.rb:22:7-22:22 class "ReflectiveMeter" -> method-names/fixture.rb:22:7-22:22 order=0
-ref method-names/fixture.rb:22:7-22:22 class "ReflectiveMeter" -> method-names/fixture.rb:36:68-36:83 order=1
+ref method-names/fixture.rb:22:7-22:22 class "ReflectiveMeter" -> method-names/fixture.rb:36:68-36:83 order=1 prov={"backend":"native","confidence":"high","resolution":"exact"}
 ref method-names/fixture.rb:23:7-23:17 function "reflective" -> method-names/fixture.rb:23:7-23:17 order=0
 ref method-names/fixture.rb:27:7-27:16 function "unrelated" -> method-names/fixture.rb:27:7-27:16 order=0
 ref method-names/fixture.rb:2:7-2:16 function "calculate" -> method-names/fixture.rb:2:7-2:16 order=0
@@ -415,7 +808,7 @@ ref method-names/fixture.rb:32:23-32:28 variable "other" -> method-names/fixture
 ref method-names/fixture.rb:32:23-32:28 variable "other" -> method-names/fixture.rb:33:3-33:8 order=1
 ref method-names/fixture.rb:32:5-32:22 function "read_reflectively" -> method-names/fixture.rb:32:5-32:22 order=0
 ref method-names/fixture.rb:32:5-32:22 function "read_reflectively" -> method-names/fixture.rb:36:50-36:67 order=1 prov={"backend":"native","confidence":"high","resolution":"exact"}
-ref method-names/fixture.rb:8:7-8:19 class "OperandMeter" -> method-names/fixture.rb:36:27-36:39 order=1
+ref method-names/fixture.rb:8:7-8:19 class "OperandMeter" -> method-names/fixture.rb:36:27-36:39 order=1 prov={"backend":"native","confidence":"high","resolution":"exact"}
 ref method-names/fixture.rb:8:7-8:19 class "OperandMeter" -> method-names/fixture.rb:8:7-8:19 order=0
 ref method-names/fixture.rb:9:13-9:18 variable "value" -> method-names/fixture.rb:10:5-10:10 order=1
 ref method-names/fixture.rb:9:13-9:18 variable "value" -> method-names/fixture.rb:9:13-9:18 order=0
@@ -425,12 +818,12 @@ ref method-names/fixture.rb:9:7-9:12 function "total" -> method-names/fixture.rb
 ref navigation/api.rb:12:11-12:17 function "ready?" -> navigation/api.rb:12:11-12:17 order=0
 ref navigation/api.rb:16:11-16:17 function "reset!" -> navigation/api.rb:16:11-16:17 order=0
 ref navigation/api.rb:1:8-1:13 class "Atlas" -> navigation/api.rb:1:8-1:13 order=0
-ref navigation/api.rb:1:8-1:13 class "Atlas" -> navigation/consumer.rb:10:8-10:13 order=2 via={"import":{"from":"api","kind":"star","resolved":"navigation/api.rb","rubyLoadForm":"require_relative"}} prov={"backend":"native","confidence":"medium","resolution":"import-star"}
-ref navigation/api.rb:1:8-1:13 class "Atlas" -> navigation/consumer.rb:19:19-19:24 order=3 via={"import":{"from":"api","kind":"star","resolved":"navigation/api.rb","rubyLoadForm":"require_relative"}} prov={"backend":"native","confidence":"medium","resolution":"import-star"}
-ref navigation/api.rb:1:8-1:13 class "Atlas" -> navigation/consumer.rb:20:1-20:6 order=4 via={"import":{"from":"api","kind":"star","resolved":"navigation/api.rb","rubyLoadForm":"require_relative"}} prov={"backend":"native","confidence":"medium","resolution":"import-star"}
-ref navigation/api.rb:1:8-1:13 class "Atlas" -> navigation/consumer.rb:21:1-21:6 order=5 via={"import":{"from":"api","kind":"star","resolved":"navigation/api.rb","rubyLoadForm":"require_relative"}} prov={"backend":"native","confidence":"medium","resolution":"import-star"}
-ref navigation/api.rb:1:8-1:13 class "Atlas" -> navigation/consumer.rb:22:1-22:6 order=6 via={"import":{"from":"api","kind":"star","resolved":"navigation/api.rb","rubyLoadForm":"require_relative"}} prov={"backend":"native","confidence":"medium","resolution":"import-star"}
-ref navigation/api.rb:1:8-1:13 class "Atlas" -> navigation/consumer.rb:4:7-4:12 order=1 via={"import":{"from":"api","kind":"star","resolved":"navigation/api.rb","rubyLoadForm":"require_relative"}} prov={"backend":"native","confidence":"medium","resolution":"import-star"}
+ref navigation/api.rb:1:8-1:13 class "Atlas" -> navigation/consumer.rb:10:8-10:13 order=2 prov={"backend":"native","confidence":"medium","resolution":"import-star"}
+ref navigation/api.rb:1:8-1:13 class "Atlas" -> navigation/consumer.rb:19:19-19:24 order=3 prov={"backend":"native","confidence":"medium","resolution":"import-star"}
+ref navigation/api.rb:1:8-1:13 class "Atlas" -> navigation/consumer.rb:20:1-20:6 order=4 prov={"backend":"native","confidence":"medium","resolution":"import-star"}
+ref navigation/api.rb:1:8-1:13 class "Atlas" -> navigation/consumer.rb:21:1-21:6 order=5 prov={"backend":"native","confidence":"medium","resolution":"import-star"}
+ref navigation/api.rb:1:8-1:13 class "Atlas" -> navigation/consumer.rb:22:1-22:6 order=6 prov={"backend":"native","confidence":"medium","resolution":"import-star"}
+ref navigation/api.rb:1:8-1:13 class "Atlas" -> navigation/consumer.rb:4:7-4:12 order=1 prov={"backend":"native","confidence":"medium","resolution":"import-star"}
 ref navigation/api.rb:1:8-1:13 class "Atlas" -> navigation/mixins.rb:1:8-1:13 order=7
 ref navigation/api.rb:20:11-20:16 function "name=" -> navigation/api.rb:17:14-17:18 order=1 prov={"backend":"native","confidence":"medium","resolution":"member-access"}
 ref navigation/api.rb:20:11-20:16 function "name=" -> navigation/api.rb:20:11-20:16 order=2
@@ -440,21 +833,32 @@ ref navigation/api.rb:20:17-20:22 variable "value" -> navigation/api.rb:21:17-21
 ref navigation/api.rb:24:11-24:15 function "name" -> navigation/api.rb:13:10-13:14 order=0 prov={"backend":"native","confidence":"high","resolution":"exact"}
 ref navigation/api.rb:24:11-24:15 function "name" -> navigation/api.rb:24:11-24:15 order=1
 ref navigation/api.rb:29:11-29:19 class "Registry" -> navigation/api.rb:29:11-29:19 order=0
-ref navigation/api.rb:29:11-29:19 class "Registry" -> navigation/consumer.rb:20:16-20:24 order=1 via={"import":{"from":"api","kind":"star","resolved":"navigation/api.rb","rubyLoadForm":"require_relative"}} prov={"backend":"native","confidence":"medium","resolution":"member-access"}
-ref navigation/api.rb:29:11-29:19 class "Registry" -> navigation/consumer.rb:21:16-21:24 order=2 via={"import":{"from":"api","kind":"star","resolved":"navigation/api.rb","rubyLoadForm":"require_relative"}} prov={"backend":"native","confidence":"medium","resolution":"member-access"}
-ref navigation/api.rb:29:11-29:19 class "Registry" -> navigation/consumer.rb:22:16-22:24 order=3 via={"import":{"from":"api","kind":"star","resolved":"navigation/api.rb","rubyLoadForm":"require_relative"}} prov={"backend":"native","confidence":"medium","resolution":"member-access"}
+ref navigation/api.rb:29:11-29:19 class "Registry" -> navigation/consumer.rb:20:16-20:24 order=1 prov={"backend":"native","confidence":"medium","resolution":"member-access"}
+ref navigation/api.rb:29:11-29:19 class "Registry" -> navigation/consumer.rb:21:16-21:24 order=2 prov={"backend":"native","confidence":"medium","resolution":"member-access"}
+ref navigation/api.rb:29:11-29:19 class "Registry" -> navigation/consumer.rb:22:16-22:24 order=3 prov={"backend":"native","confidence":"medium","resolution":"member-access"}
 ref navigation/api.rb:2:10-2:16 class "Engine" -> navigation/api.rb:2:10-2:16 order=0
-ref navigation/api.rb:2:10-2:16 class "Engine" -> navigation/mixins.rb:2:10-2:16 order=1
+ref navigation/api.rb:2:10-2:16 class "Engine" -> navigation/consumer.rb:10:15-10:21 order=2 prov={"backend":"native","confidence":"medium","resolution":"member-access"}
+ref navigation/api.rb:2:10-2:16 class "Engine" -> navigation/consumer.rb:19:26-19:32 order=3 prov={"backend":"native","confidence":"medium","resolution":"member-access"}
+ref navigation/api.rb:2:10-2:16 class "Engine" -> navigation/consumer.rb:20:8-20:14 order=4 prov={"backend":"native","confidence":"medium","resolution":"member-access"}
+ref navigation/api.rb:2:10-2:16 class "Engine" -> navigation/consumer.rb:21:8-21:14 order=5 prov={"backend":"native","confidence":"medium","resolution":"member-access"}
+ref navigation/api.rb:2:10-2:16 class "Engine" -> navigation/consumer.rb:22:8-22:14 order=6 prov={"backend":"native","confidence":"medium","resolution":"member-access"}
+ref navigation/api.rb:2:10-2:16 class "Engine" -> navigation/consumer.rb:4:14-4:20 order=1 prov={"backend":"native","confidence":"medium","resolution":"member-access"}
+ref navigation/api.rb:2:10-2:16 class "Engine" -> navigation/mixins.rb:2:10-2:16 order=7
 ref navigation/api.rb:30:16-30:21 function "build" -> navigation/api.rb:30:16-30:21 order=0
+ref navigation/api.rb:30:16-30:21 function "build" -> navigation/consumer.rb:20:25-20:30 order=1 via={"import":{"from":"api","kind":"star","resolved":"navigation/api.rb","rubyLoadForm":"require_relative"}} prov={"backend":"native","confidence":"medium","resolution":"member-access"}
 ref navigation/api.rb:30:22-30:28 variable "device" -> navigation/api.rb:30:22-30:28 order=0
 ref navigation/api.rb:30:22-30:28 variable "device" -> navigation/api.rb:31:9-31:15 order=1
 ref navigation/api.rb:34:16-34:20 function "find" -> navigation/api.rb:34:16-34:20 order=0
+ref navigation/api.rb:34:16-34:20 function "find" -> navigation/consumer.rb:21:25-21:29 order=1 via={"import":{"from":"api","kind":"star","resolved":"navigation/api.rb","rubyLoadForm":"require_relative"}} prov={"backend":"native","confidence":"medium","resolution":"member-access"}
 ref navigation/api.rb:38:11-38:17 function "lookup" -> navigation/api.rb:38:11-38:17 order=0
-ref navigation/api.rb:3:11-3:17 class "Device" -> navigation/api.rb:35:9-35:15 order=1
-ref navigation/api.rb:3:11-3:17 class "Device" -> navigation/api.rb:39:9-39:15 order=2
+ref navigation/api.rb:3:11-3:17 class "Device" -> navigation/api.rb:35:9-35:15 order=1 prov={"backend":"native","confidence":"high","resolution":"exact"}
+ref navigation/api.rb:3:11-3:17 class "Device" -> navigation/api.rb:39:9-39:15 order=2 prov={"backend":"native","confidence":"high","resolution":"exact"}
 ref navigation/api.rb:3:11-3:17 class "Device" -> navigation/api.rb:3:11-3:17 order=0
+ref navigation/api.rb:3:11-3:17 class "Device" -> navigation/consumer.rb:10:23-10:29 order=4 prov={"backend":"native","confidence":"medium","resolution":"member-access"}
+ref navigation/api.rb:3:11-3:17 class "Device" -> navigation/consumer.rb:19:34-19:40 order=5 prov={"backend":"native","confidence":"medium","resolution":"member-access"}
 ref navigation/api.rb:3:11-3:17 class "Device" -> navigation/consumer.rb:4:7-4:28 order=3
-ref navigation/api.rb:3:11-3:17 class "Device" -> navigation/mixins.rb:15:11-15:17 order=4
+ref navigation/api.rb:3:11-3:17 class "Device" -> navigation/mixins.rb:11:9-11:15 order=6 prov={"backend":"native","confidence":"high","resolution":"exact"}
+ref navigation/api.rb:3:11-3:17 class "Device" -> navigation/mixins.rb:15:11-15:17 order=7
 ref navigation/api.rb:5:21-5:28 function "serial" -> navigation/api.rb:5:21-5:28 order=0
 ref navigation/api.rb:5:21-5:28 function "serial" -> navigation/api.rb:9:14-9:20 order=1 prov={"backend":"native","confidence":"medium","resolution":"member-access"}
 ref navigation/api.rb:5:21-5:28 function "serial=" -> navigation/api.rb:5:21-5:28 order=0
@@ -480,9 +884,14 @@ ref navigation/consumer.rb:24:32-24:42 variable "item_local" -> navigation/consu
 ref navigation/consumer.rb:25:3-25:13 variable "item_local" -> navigation/consumer.rb:25:3-25:13 order=0
 ref navigation/consumer.rb:29:1-29:5 variable "text" -> navigation/consumer.rb:29:1-29:5 order=0
 ref navigation/consumer.rb:33:1-33:7 variable "quoted" -> navigation/consumer.rb:33:1-33:7 order=0
+ref navigation/consumer.rb:4:7-4:28 class "Atlas::Engine::Device" -> navigation/api.rb:35:9-35:15 order=1 prov={"backend":"native","confidence":"high","resolution":"exact"}
+ref navigation/consumer.rb:4:7-4:28 class "Atlas::Engine::Device" -> navigation/api.rb:39:9-39:15 order=2 prov={"backend":"native","confidence":"high","resolution":"exact"}
 ref navigation/consumer.rb:4:7-4:28 class "Atlas::Engine::Device" -> navigation/api.rb:3:11-3:17 order=0
-ref navigation/consumer.rb:4:7-4:28 class "Atlas::Engine::Device" -> navigation/consumer.rb:4:7-4:28 order=1
-ref navigation/consumer.rb:4:7-4:28 class "Atlas::Engine::Device" -> navigation/mixins.rb:15:11-15:17 order=2
+ref navigation/consumer.rb:4:7-4:28 class "Atlas::Engine::Device" -> navigation/consumer.rb:10:23-10:29 order=4 prov={"backend":"native","confidence":"medium","resolution":"member-access"}
+ref navigation/consumer.rb:4:7-4:28 class "Atlas::Engine::Device" -> navigation/consumer.rb:19:34-19:40 order=5 prov={"backend":"native","confidence":"medium","resolution":"member-access"}
+ref navigation/consumer.rb:4:7-4:28 class "Atlas::Engine::Device" -> navigation/consumer.rb:4:7-4:28 order=3
+ref navigation/consumer.rb:4:7-4:28 class "Atlas::Engine::Device" -> navigation/mixins.rb:11:9-11:15 order=6 prov={"backend":"native","confidence":"high","resolution":"exact"}
+ref navigation/consumer.rb:4:7-4:28 class "Atlas::Engine::Device" -> navigation/mixins.rb:15:11-15:17 order=7
 ref navigation/consumer.rb:5:7-5:12 function "label" -> navigation/consumer.rb:5:7-5:12 order=0
 ref navigation/foo.rb:1:7-1:17 class "RootTarget" -> navigation/foo.rb:1:7-1:17 order=0
 ref navigation/members.rb:10:7-10:11 function "full" -> navigation/members.rb:10:7-10:11 order=0
@@ -493,11 +902,11 @@ ref navigation/members.rb:14:7-14:13 function "drain!" -> navigation/members_use
 ref navigation/members.rb:19:7-19:12 function "drain" -> navigation/members.rb:19:7-19:12 order=0
 ref navigation/members.rb:19:7-19:12 function "drain" -> navigation/members.rb:35:5-35:10 order=1 prov={"backend":"native","confidence":"high","resolution":"exact"}
 ref navigation/members.rb:1:7-1:12 class "Gauge" -> navigation/members.rb:1:7-1:12 order=5
-ref navigation/members.rb:1:7-1:12 class "Gauge" -> navigation/members_use.rb:4:1-4:6 order=0 via={"import":{"from":"members","kind":"star","resolved":"navigation/members.rb","rubyLoadForm":"require_relative"}} prov={"backend":"native","confidence":"medium","resolution":"import-star"}
-ref navigation/members.rb:1:7-1:12 class "Gauge" -> navigation/members_use.rb:5:1-5:6 order=1 via={"import":{"from":"members","kind":"star","resolved":"navigation/members.rb","rubyLoadForm":"require_relative"}} prov={"backend":"native","confidence":"medium","resolution":"import-star"}
-ref navigation/members.rb:1:7-1:12 class "Gauge" -> navigation/members_use.rb:6:1-6:6 order=2 via={"import":{"from":"members","kind":"star","resolved":"navigation/members.rb","rubyLoadForm":"require_relative"}} prov={"backend":"native","confidence":"medium","resolution":"import-star"}
-ref navigation/members.rb:1:7-1:12 class "Gauge" -> navigation/members_use.rb:7:1-7:6 order=3 via={"import":{"from":"members","kind":"star","resolved":"navigation/members.rb","rubyLoadForm":"require_relative"}} prov={"backend":"native","confidence":"medium","resolution":"import-star"}
-ref navigation/members.rb:1:7-1:12 class "Gauge" -> navigation/members_use.rb:8:1-8:6 order=4 via={"import":{"from":"members","kind":"star","resolved":"navigation/members.rb","rubyLoadForm":"require_relative"}} prov={"backend":"native","confidence":"medium","resolution":"import-star"}
+ref navigation/members.rb:1:7-1:12 class "Gauge" -> navigation/members_use.rb:4:1-4:6 order=0 prov={"backend":"native","confidence":"medium","resolution":"import-star"}
+ref navigation/members.rb:1:7-1:12 class "Gauge" -> navigation/members_use.rb:5:1-5:6 order=1 prov={"backend":"native","confidence":"medium","resolution":"import-star"}
+ref navigation/members.rb:1:7-1:12 class "Gauge" -> navigation/members_use.rb:6:1-6:6 order=2 prov={"backend":"native","confidence":"medium","resolution":"import-star"}
+ref navigation/members.rb:1:7-1:12 class "Gauge" -> navigation/members_use.rb:7:1-7:6 order=3 prov={"backend":"native","confidence":"medium","resolution":"import-star"}
+ref navigation/members.rb:1:7-1:12 class "Gauge" -> navigation/members_use.rb:8:1-8:6 order=4 prov={"backend":"native","confidence":"medium","resolution":"import-star"}
 ref navigation/members.rb:23:14-23:19 variable "value" -> navigation/members.rb:23:14-23:19 order=0
 ref navigation/members.rb:23:14-23:19 variable "value" -> navigation/members.rb:24:14-24:19 order=1
 ref navigation/members.rb:23:7-23:13 function "label=" -> navigation/members.rb:23:7-23:13 order=1
@@ -515,7 +924,7 @@ ref navigation/members.rb:31:7-31:12 function "check" -> navigation/members.rb:3
 ref navigation/members.rb:3:15-3:22 function "target=" -> navigation/members.rb:15:10-15:16 order=1 prov={"backend":"native","confidence":"medium","resolution":"member-access"}
 ref navigation/members.rb:3:15-3:22 function "target=" -> navigation/members.rb:3:15-3:22 order=0
 ref navigation/members.rb:42:7-42:15 class "Settings" -> navigation/members.rb:42:7-42:15 order=1
-ref navigation/members.rb:42:7-42:15 class "Settings" -> navigation/members_use.rb:9:1-9:9 order=0 via={"import":{"from":"members","kind":"star","resolved":"navigation/members.rb","rubyLoadForm":"require_relative"}} prov={"backend":"native","confidence":"medium","resolution":"import-star"}
+ref navigation/members.rb:42:7-42:15 class "Settings" -> navigation/members_use.rb:9:1-9:9 order=0 prov={"backend":"native","confidence":"medium","resolution":"import-star"}
 ref navigation/members.rb:43:12-43:19 function "config=" -> navigation/members.rb:43:12-43:19 order=1
 ref navigation/members.rb:43:12-43:19 function "config=" -> navigation/members_use.rb:9:10-9:16 order=0 via={"import":{"from":"members","kind":"star","resolved":"navigation/members.rb","rubyLoadForm":"require_relative"}} prov={"backend":"native","confidence":"medium","resolution":"member-access"}
 ref navigation/members.rb:43:20-43:25 variable "value" -> navigation/members.rb:43:20-43:25 order=0
@@ -537,9 +946,9 @@ ref navigation/members_decoy.rb:13:7-13:13 function "label=" -> navigation/membe
 ref navigation/members_decoy.rb:13:7-13:13 function "label=" -> navigation/members_use.rb:12:10-12:15 order=1 via={"import":{"from":"members_decoy","kind":"star","resolved":"navigation/members_decoy.rb","rubyLoadForm":"require_relative"}} prov={"backend":"native","confidence":"medium","resolution":"member-access"}
 ref navigation/members_decoy.rb:17:7-17:12 function "label" -> navigation/members_decoy.rb:17:7-17:12 order=0
 ref navigation/members_decoy.rb:1:7-1:11 class "Dial" -> navigation/members_decoy.rb:1:7-1:11 order=0
-ref navigation/members_decoy.rb:1:7-1:11 class "Dial" -> navigation/members_use.rb:10:1-10:5 order=1 via={"import":{"from":"members_decoy","kind":"star","resolved":"navigation/members_decoy.rb","rubyLoadForm":"require_relative"}} prov={"backend":"native","confidence":"medium","resolution":"import-star"}
-ref navigation/members_decoy.rb:1:7-1:11 class "Dial" -> navigation/members_use.rb:11:1-11:5 order=2 via={"import":{"from":"members_decoy","kind":"star","resolved":"navigation/members_decoy.rb","rubyLoadForm":"require_relative"}} prov={"backend":"native","confidence":"medium","resolution":"import-star"}
-ref navigation/members_decoy.rb:1:7-1:11 class "Dial" -> navigation/members_use.rb:12:1-12:5 order=3 via={"import":{"from":"members_decoy","kind":"star","resolved":"navigation/members_decoy.rb","rubyLoadForm":"require_relative"}} prov={"backend":"native","confidence":"medium","resolution":"import-star"}
+ref navigation/members_decoy.rb:1:7-1:11 class "Dial" -> navigation/members_use.rb:10:1-10:5 order=1 prov={"backend":"native","confidence":"medium","resolution":"import-star"}
+ref navigation/members_decoy.rb:1:7-1:11 class "Dial" -> navigation/members_use.rb:11:1-11:5 order=2 prov={"backend":"native","confidence":"medium","resolution":"import-star"}
+ref navigation/members_decoy.rb:1:7-1:11 class "Dial" -> navigation/members_use.rb:12:1-12:5 order=3 prov={"backend":"native","confidence":"medium","resolution":"import-star"}
 ref navigation/members_decoy.rb:2:15-2:21 function "level" -> navigation/members_decoy.rb:2:15-2:21 order=0
 ref navigation/members_decoy.rb:2:15-2:21 function "level" -> navigation/members_use.rb:11:10-11:15 order=1 prov={"backend":"native","confidence":"medium","resolution":"member-access"}
 ref navigation/members_decoy.rb:2:23-2:29 function "unit" -> navigation/members_decoy.rb:2:23-2:29 order=0
@@ -549,32 +958,42 @@ ref navigation/members_decoy.rb:5:7-5:12 function "full?" -> navigation/members_
 ref navigation/members_decoy.rb:5:7-5:12 function "full?" -> navigation/members_use.rb:10:10-10:15 order=1 via={"import":{"from":"members_decoy","kind":"star","resolved":"navigation/members_decoy.rb","rubyLoadForm":"require_relative"}} prov={"backend":"native","confidence":"medium","resolution":"member-access"}
 ref navigation/members_decoy.rb:9:7-9:13 function "drain!" -> navigation/members_decoy.rb:9:7-9:13 order=0
 ref navigation/mixins.rb:10:11-10:15 function "make" -> navigation/mixins.rb:10:11-10:15 order=0
+ref navigation/mixins.rb:15:11-15:17 class "Device" -> navigation/api.rb:35:9-35:15 order=1 prov={"backend":"native","confidence":"high","resolution":"exact"}
+ref navigation/mixins.rb:15:11-15:17 class "Device" -> navigation/api.rb:39:9-39:15 order=2 prov={"backend":"native","confidence":"high","resolution":"exact"}
 ref navigation/mixins.rb:15:11-15:17 class "Device" -> navigation/api.rb:3:11-3:17 order=0
-ref navigation/mixins.rb:15:11-15:17 class "Device" -> navigation/consumer.rb:4:7-4:28 order=1
-ref navigation/mixins.rb:15:11-15:17 class "Device" -> navigation/mixins.rb:11:9-11:15 order=2
-ref navigation/mixins.rb:15:11-15:17 class "Device" -> navigation/mixins.rb:15:11-15:17 order=3
+ref navigation/mixins.rb:15:11-15:17 class "Device" -> navigation/consumer.rb:10:23-10:29 order=4 prov={"backend":"native","confidence":"medium","resolution":"member-access"}
+ref navigation/mixins.rb:15:11-15:17 class "Device" -> navigation/consumer.rb:19:34-19:40 order=5 prov={"backend":"native","confidence":"medium","resolution":"member-access"}
+ref navigation/mixins.rb:15:11-15:17 class "Device" -> navigation/consumer.rb:4:7-4:28 order=3
+ref navigation/mixins.rb:15:11-15:17 class "Device" -> navigation/mixins.rb:11:9-11:15 order=6 prov={"backend":"native","confidence":"high","resolution":"exact"}
+ref navigation/mixins.rb:15:11-15:17 class "Device" -> navigation/mixins.rb:15:11-15:17 order=7
 ref navigation/mixins.rb:19:11-19:22 function "audit_twice" -> navigation/mixins.rb:19:11-19:22 order=0
 ref navigation/mixins.rb:1:8-1:13 class "Atlas" -> navigation/api.rb:1:8-1:13 order=0
-ref navigation/mixins.rb:1:8-1:13 class "Atlas" -> navigation/consumer.rb:10:8-10:13 order=2 via={"import":{"from":"api","kind":"star","resolved":"navigation/api.rb","rubyLoadForm":"require_relative"}} prov={"backend":"native","confidence":"medium","resolution":"import-star"}
-ref navigation/mixins.rb:1:8-1:13 class "Atlas" -> navigation/consumer.rb:19:19-19:24 order=3 via={"import":{"from":"api","kind":"star","resolved":"navigation/api.rb","rubyLoadForm":"require_relative"}} prov={"backend":"native","confidence":"medium","resolution":"import-star"}
-ref navigation/mixins.rb:1:8-1:13 class "Atlas" -> navigation/consumer.rb:20:1-20:6 order=4 via={"import":{"from":"api","kind":"star","resolved":"navigation/api.rb","rubyLoadForm":"require_relative"}} prov={"backend":"native","confidence":"medium","resolution":"import-star"}
-ref navigation/mixins.rb:1:8-1:13 class "Atlas" -> navigation/consumer.rb:21:1-21:6 order=5 via={"import":{"from":"api","kind":"star","resolved":"navigation/api.rb","rubyLoadForm":"require_relative"}} prov={"backend":"native","confidence":"medium","resolution":"import-star"}
-ref navigation/mixins.rb:1:8-1:13 class "Atlas" -> navigation/consumer.rb:22:1-22:6 order=6 via={"import":{"from":"api","kind":"star","resolved":"navigation/api.rb","rubyLoadForm":"require_relative"}} prov={"backend":"native","confidence":"medium","resolution":"import-star"}
-ref navigation/mixins.rb:1:8-1:13 class "Atlas" -> navigation/consumer.rb:4:7-4:12 order=1 via={"import":{"from":"api","kind":"star","resolved":"navigation/api.rb","rubyLoadForm":"require_relative"}} prov={"backend":"native","confidence":"medium","resolution":"import-star"}
+ref navigation/mixins.rb:1:8-1:13 class "Atlas" -> navigation/consumer.rb:10:8-10:13 order=2 prov={"backend":"native","confidence":"medium","resolution":"import-star"}
+ref navigation/mixins.rb:1:8-1:13 class "Atlas" -> navigation/consumer.rb:19:19-19:24 order=3 prov={"backend":"native","confidence":"medium","resolution":"import-star"}
+ref navigation/mixins.rb:1:8-1:13 class "Atlas" -> navigation/consumer.rb:20:1-20:6 order=4 prov={"backend":"native","confidence":"medium","resolution":"import-star"}
+ref navigation/mixins.rb:1:8-1:13 class "Atlas" -> navigation/consumer.rb:21:1-21:6 order=5 prov={"backend":"native","confidence":"medium","resolution":"import-star"}
+ref navigation/mixins.rb:1:8-1:13 class "Atlas" -> navigation/consumer.rb:22:1-22:6 order=6 prov={"backend":"native","confidence":"medium","resolution":"import-star"}
+ref navigation/mixins.rb:1:8-1:13 class "Atlas" -> navigation/consumer.rb:4:7-4:12 order=1 prov={"backend":"native","confidence":"medium","resolution":"import-star"}
 ref navigation/mixins.rb:1:8-1:13 class "Atlas" -> navigation/mixins.rb:1:8-1:13 order=7
 ref navigation/mixins.rb:2:10-2:16 class "Engine" -> navigation/api.rb:2:10-2:16 order=0
-ref navigation/mixins.rb:2:10-2:16 class "Engine" -> navigation/mixins.rb:2:10-2:16 order=1
-ref navigation/mixins.rb:3:12-3:21 class "Auditable" -> navigation/mixins.rb:16:15-16:24 order=1
+ref navigation/mixins.rb:2:10-2:16 class "Engine" -> navigation/consumer.rb:10:15-10:21 order=2 prov={"backend":"native","confidence":"medium","resolution":"member-access"}
+ref navigation/mixins.rb:2:10-2:16 class "Engine" -> navigation/consumer.rb:19:26-19:32 order=3 prov={"backend":"native","confidence":"medium","resolution":"member-access"}
+ref navigation/mixins.rb:2:10-2:16 class "Engine" -> navigation/consumer.rb:20:8-20:14 order=4 prov={"backend":"native","confidence":"medium","resolution":"member-access"}
+ref navigation/mixins.rb:2:10-2:16 class "Engine" -> navigation/consumer.rb:21:8-21:14 order=5 prov={"backend":"native","confidence":"medium","resolution":"member-access"}
+ref navigation/mixins.rb:2:10-2:16 class "Engine" -> navigation/consumer.rb:22:8-22:14 order=6 prov={"backend":"native","confidence":"medium","resolution":"member-access"}
+ref navigation/mixins.rb:2:10-2:16 class "Engine" -> navigation/consumer.rb:4:14-4:20 order=1 prov={"backend":"native","confidence":"medium","resolution":"member-access"}
+ref navigation/mixins.rb:2:10-2:16 class "Engine" -> navigation/mixins.rb:2:10-2:16 order=7
+ref navigation/mixins.rb:3:12-3:21 class "Auditable" -> navigation/mixins.rb:16:15-16:24 order=1 prov={"backend":"native","confidence":"high","resolution":"exact"}
 ref navigation/mixins.rb:3:12-3:21 class "Auditable" -> navigation/mixins.rb:3:12-3:21 order=0
 ref navigation/mixins.rb:4:11-4:16 function "audit" -> navigation/mixins.rb:20:9-20:14 order=1 prov={"backend":"native","confidence":"high","resolution":"exact"}
 ref navigation/mixins.rb:4:11-4:16 function "audit" -> navigation/mixins.rb:4:11-4:16 order=0
-ref navigation/mixins.rb:9:12-9:26 class "FactoryMethods" -> navigation/mixins.rb:17:14-17:28 order=1
+ref navigation/mixins.rb:9:12-9:26 class "FactoryMethods" -> navigation/mixins.rb:17:14-17:28 order=1 prov={"backend":"native","confidence":"high","resolution":"exact"}
 ref navigation/mixins.rb:9:12-9:26 class "FactoryMethods" -> navigation/mixins.rb:9:12-9:26 order=0
 ref navigation/order.rb:2:1-2:6 variable "value" -> navigation/order.rb:2:1-2:6 order=0
 ref navigation/order.rb:2:1-2:6 variable "value" -> navigation/order.rb:3:1-3:6 order=1
 ref navigation/sub/consumer.rb:3:7-3:19 class "NestedCaller" -> navigation/sub/consumer.rb:3:7-3:19 order=0
 ref navigation/sub/consumer.rb:4:12-4:17 function "build" -> navigation/sub/consumer.rb:4:12-4:17 order=0
-ref navigation/sub/foo.rb:1:7-1:19 class "NestedTarget" -> navigation/sub/consumer.rb:5:20-5:32 order=0 via={"import":{"from":"foo","kind":"star","resolved":"navigation/sub/foo.rb","rubyLoadForm":"require_relative"}} prov={"backend":"native","confidence":"medium","resolution":"import-star"}
+ref navigation/sub/foo.rb:1:7-1:19 class "NestedTarget" -> navigation/sub/consumer.rb:5:20-5:32 order=0 prov={"backend":"native","confidence":"medium","resolution":"import-star"}
 ref navigation/sub/foo.rb:1:7-1:19 class "NestedTarget" -> navigation/sub/foo.rb:1:7-1:19 order=1
 ref outside-supertype/command.rb:1:7-1:14 class "Command" -> outside-supertype/command.rb:1:7-1:14 order=0
 ref outside-supertype/command.rb:2:22-2:29 variable "command" -> outside-supertype/command.rb:2:22-2:29 order=0
@@ -587,30 +1006,121 @@ refs cross-file-receivers/main.rb:5:9-5:10 function "e" -> ok cross-file-receive
 refs cross-file-receivers/main.rb:6:9-6:10 function "f" -> ok cross-file-receivers/main.rb:6:9-6:10 function "f" coverage=complete scope=indexed_candidates reasons=[] affected=[] count=1 prov={"backend":"native","confidence":"high","resolution":"exact"}
 refs cross-file-receivers/main.rb:7:9-7:10 function "g" -> ok cross-file-receivers/main.rb:7:9-7:10 function "g" coverage=complete scope=indexed_candidates reasons=[] affected=[] count=1 prov={"backend":"native","confidence":"high","resolution":"exact"}
 refs cross-file-receivers/main.rb:8:9-8:10 function "h" -> ok cross-file-receivers/main.rb:8:9-8:10 function "h" coverage=complete scope=indexed_candidates reasons=[] affected=[] count=1 prov={"backend":"native","confidence":"high","resolution":"exact"}
-refs cross-file-receivers/offense-use.rb:13:8-13:13 class "Noise" -> ok cross-file-receivers/offense-use.rb:13:8-13:13 class "Noise" coverage=complete scope=indexed_candidates reasons=[] affected=[] count=1 prov={"backend":"native","confidence":"high","resolution":"exact"}
+refs cross-file-receivers/offense-use.rb:13:8-13:13 class "Noise" -> ok cross-file-receivers/offense-use.rb:13:8-13:13 class "Noise" coverage=complete scope=indexed_candidates reasons=[] affected=[] count=2 prov={"backend":"native","confidence":"high","resolution":"exact"}
 refs cross-file-receivers/offense-use.rb:14:9-14:16 class "Offense" -> ok cross-file-receivers/offense-use.rb:14:9-14:16 class "Offense" coverage=complete scope=indexed_candidates reasons=[] affected=[] count=1 prov={"backend":"native","confidence":"high","resolution":"exact"}
 refs cross-file-receivers/offense-use.rb:15:9-15:12 function "msg" -> ok cross-file-receivers/offense-use.rb:15:9-15:12 function "msg" coverage=partial scope=indexed_candidates reasons=["strategy_unavailable"] affected=["cross-file-receivers/offense-use.rb"] count=1 prov={"backend":"native","confidence":"high","resolution":"exact"}
-refs cross-file-receivers/offense-use.rb:16:14-16:18 function "make" -> ok cross-file-receivers/offense-use.rb:16:14-16:18 function "make" coverage=partial scope=indexed_candidates reasons=["strategy_unavailable"] affected=["cross-file-receivers/main.rb","cross-file-receivers/offense-use.rb"] count=1 prov={"backend":"native","confidence":"high","resolution":"exact"}
-refs cross-file-receivers/offense-use.rb:2:8-2:9 class "A" -> ok cross-file-receivers/offense-use.rb:2:8-2:9 class "A" coverage=partial scope=indexed_candidates reasons=["strategy_unavailable"] affected=["cross-file-receivers/offense-use.rb"] count=3 prov={"backend":"native","confidence":"high","resolution":"exact"}
+refs cross-file-receivers/offense-use.rb:16:14-16:18 function "make" -> ok cross-file-receivers/offense-use.rb:16:14-16:18 function "make" coverage=complete scope=indexed_candidates reasons=[] affected=[] count=1 prov={"backend":"native","confidence":"high","resolution":"exact"}
+refs cross-file-receivers/offense-use.rb:2:8-2:9 class "A" -> ok cross-file-receivers/offense-use.rb:2:8-2:9 class "A" coverage=complete scope=indexed_candidates reasons=[] affected=[] count=4 prov={"backend":"native","confidence":"high","resolution":"exact"}
 refs cross-file-receivers/offense-use.rb:3:9-3:12 class "Use" -> ok cross-file-receivers/offense-use.rb:3:9-3:12 class "Use" coverage=complete scope=indexed_candidates reasons=[] affected=[] count=1 prov={"backend":"native","confidence":"high","resolution":"exact"}
 refs cross-file-receivers/offense-use.rb:4:9-4:11 function "go" -> ok cross-file-receivers/offense-use.rb:4:9-4:11 function "go" coverage=complete scope=indexed_candidates reasons=[] affected=[] count=1 prov={"backend":"native","confidence":"high","resolution":"exact"}
 refs cross-file-receivers/offense-use.rb:7:7-7:8 variable "o" -> ok cross-file-receivers/offense-use.rb:7:7-7:8 variable "o" coverage=complete scope=indexed_candidates reasons=[] affected=[] count=2 prov={"backend":"native","confidence":"high","resolution":"exact"}
-refs cross-file-receivers/offense.rb:1:8-1:9 class "A" -> ok cross-file-receivers/offense.rb:1:8-1:9 class "A" coverage=partial scope=indexed_candidates reasons=["strategy_unavailable"] affected=["cross-file-receivers/offense-use.rb"] count=3 prov={"backend":"native","confidence":"high","resolution":"exact"}
-refs cross-file-receivers/offense.rb:2:10-2:13 class "Cop" -> ok cross-file-receivers/offense.rb:2:10-2:13 class "Cop" coverage=complete scope=indexed_candidates reasons=[] affected=[] count=3 prov={"backend":"native","confidence":"high","resolution":"exact"}
+refs cross-file-receivers/offense.rb:1:8-1:9 class "A" -> ok cross-file-receivers/offense.rb:1:8-1:9 class "A" coverage=complete scope=indexed_candidates reasons=[] affected=[] count=4 prov={"backend":"native","confidence":"high","resolution":"exact"}
+refs cross-file-receivers/offense.rb:2:10-2:13 class "Cop" -> ok cross-file-receivers/offense.rb:2:10-2:13 class "Cop" coverage=complete scope=indexed_candidates reasons=[] affected=[] count=5 prov={"backend":"native","confidence":"high","resolution":"exact"}
 refs cross-file-receivers/offense.rb:3:11-3:18 class "Offense" -> ok cross-file-receivers/offense.rb:3:11-3:18 class "Offense" coverage=complete scope=indexed_candidates reasons=[] affected=[] count=5 prov={"backend":"native","confidence":"high","resolution":"exact"}
 refs cross-file-receivers/offense.rb:4:11-4:14 function "msg" -> ok cross-file-receivers/offense.rb:4:11-4:14 function "msg" coverage=partial scope=indexed_candidates reasons=["strategy_unavailable"] affected=["cross-file-receivers/offense-use.rb"] count=1 prov={"backend":"native","confidence":"high","resolution":"exact"}
-refs cross-file-receivers/offense.rb:5:16-5:20 function "make" -> ok cross-file-receivers/offense.rb:5:16-5:20 function "make" coverage=partial scope=indexed_candidates reasons=["strategy_unavailable"] affected=["cross-file-receivers/main.rb","cross-file-receivers/offense-use.rb"] count=1 prov={"backend":"native","confidence":"high","resolution":"exact"}
-refs cross-file-receivers/other.rb:1:8-1:13 class "Noise" -> ok cross-file-receivers/other.rb:1:8-1:13 class "Noise" coverage=complete scope=indexed_candidates reasons=[] affected=[] count=1 prov={"backend":"native","confidence":"high","resolution":"exact"}
+refs cross-file-receivers/offense.rb:5:16-5:20 function "make" -> ok cross-file-receivers/offense.rb:5:16-5:20 function "make" coverage=complete scope=indexed_candidates reasons=[] affected=[] count=2 prov={"backend":"native","confidence":"high","resolution":"exact"}
+refs cross-file-receivers/other.rb:1:8-1:13 class "Noise" -> ok cross-file-receivers/other.rb:1:8-1:13 class "Noise" coverage=complete scope=indexed_candidates reasons=[] affected=[] count=2 prov={"backend":"native","confidence":"high","resolution":"exact"}
 refs cross-file-receivers/other.rb:2:9-2:14 class "Other" -> ok cross-file-receivers/other.rb:2:9-2:14 class "Other" coverage=complete scope=indexed_candidates reasons=[] affected=[] count=1 prov={"backend":"native","confidence":"high","resolution":"exact"}
 refs cross-file-receivers/other.rb:3:14-3:15 variable "x" -> ok cross-file-receivers/other.rb:3:14-3:15 variable "x" coverage=complete scope=indexed_candidates reasons=[] affected=[] count=2 prov={"backend":"native","confidence":"high","resolution":"exact"}
-refs cross-file-receivers/other.rb:3:9-3:13 function "save" -> ok cross-file-receivers/other.rb:3:9-3:13 function "save" coverage=partial scope=indexed_candidates reasons=["strategy_unavailable"] affected=["cross-file-receivers/main.rb"] count=1 prov={"backend":"native","confidence":"high","resolution":"exact"}
-refs cross-file-receivers/other.rb:4:14-4:18 function "make" -> ok cross-file-receivers/other.rb:4:14-4:18 function "make" coverage=partial scope=indexed_candidates reasons=["strategy_unavailable"] affected=["cross-file-receivers/main.rb","cross-file-receivers/offense-use.rb"] count=1 prov={"backend":"native","confidence":"high","resolution":"exact"}
+refs cross-file-receivers/other.rb:3:9-3:13 function "save" -> ok cross-file-receivers/other.rb:3:9-3:13 function "save" coverage=complete scope=indexed_candidates reasons=[] affected=[] count=1 prov={"backend":"native","confidence":"high","resolution":"exact"}
+refs cross-file-receivers/other.rb:4:14-4:18 function "make" -> ok cross-file-receivers/other.rb:4:14-4:18 function "make" coverage=complete scope=indexed_candidates reasons=[] affected=[] count=1 prov={"backend":"native","confidence":"high","resolution":"exact"}
 refs cross-file-receivers/repo.rb:1:8-1:11 class "App" -> ok cross-file-receivers/repo.rb:1:8-1:11 class "App" coverage=complete scope=indexed_candidates reasons=[] affected=[] count=3 prov={"backend":"native","confidence":"high","resolution":"exact"}
-refs cross-file-receivers/repo.rb:2:9-2:13 class "Repo" -> ok cross-file-receivers/repo.rb:2:9-2:13 class "Repo" coverage=complete scope=indexed_candidates reasons=[] affected=[] count=2 prov={"backend":"native","confidence":"high","resolution":"exact"}
+refs cross-file-receivers/repo.rb:2:9-2:13 class "Repo" -> ok cross-file-receivers/repo.rb:2:9-2:13 class "Repo" coverage=complete scope=indexed_candidates reasons=[] affected=[] count=5 prov={"backend":"native","confidence":"high","resolution":"exact"}
 refs cross-file-receivers/repo.rb:3:17-3:23 function "count" -> ok cross-file-receivers/repo.rb:3:17-3:23 function "count" coverage=complete scope=indexed_candidates reasons=[] affected=[] count=1 prov={"backend":"native","confidence":"high","resolution":"exact"}
 refs cross-file-receivers/repo.rb:4:14-4:15 variable "x" -> ok cross-file-receivers/repo.rb:4:14-4:15 variable "x" coverage=complete scope=indexed_candidates reasons=[] affected=[] count=2 prov={"backend":"native","confidence":"high","resolution":"exact"}
-refs cross-file-receivers/repo.rb:4:9-4:13 function "save" -> ok cross-file-receivers/repo.rb:4:9-4:13 function "save" coverage=partial scope=indexed_candidates reasons=["strategy_unavailable"] affected=["cross-file-receivers/main.rb"] count=1 prov={"backend":"native","confidence":"high","resolution":"exact"}
-refs cross-file-receivers/repo.rb:5:14-5:18 function "make" -> ok cross-file-receivers/repo.rb:5:14-5:18 function "make" coverage=partial scope=indexed_candidates reasons=["strategy_unavailable"] affected=["cross-file-receivers/main.rb","cross-file-receivers/offense-use.rb"] count=1 prov={"backend":"native","confidence":"high","resolution":"exact"}
+refs cross-file-receivers/repo.rb:4:9-4:13 function "save" -> ok cross-file-receivers/repo.rb:4:9-4:13 function "save" coverage=complete scope=indexed_candidates reasons=[] affected=[] count=3 prov={"backend":"native","confidence":"high","resolution":"exact"}
+refs cross-file-receivers/repo.rb:5:14-5:18 function "make" -> ok cross-file-receivers/repo.rb:5:14-5:18 function "make" coverage=complete scope=indexed_candidates reasons=[] affected=[] count=3 prov={"backend":"native","confidence":"high","resolution":"exact"}
+refs lexical-constants/base.rb:10:10-10:18 class "Features" -> ok lexical-constants/base.rb:10:10-10:18 class "Features" coverage=complete scope=indexed_candidates reasons=[] affected=[] count=3 prov={"backend":"native","confidence":"high","resolution":"exact"}
+refs lexical-constants/base.rb:11:5-11:10 variable "MIXED" -> ok lexical-constants/base.rb:11:5-11:10 variable "MIXED" coverage=complete scope=indexed_candidates reasons=[] affected=[] count=3 prov={"backend":"native","confidence":"high","resolution":"exact"}
+refs lexical-constants/base.rb:13:9-13:13 class "Base" -> ok lexical-constants/base.rb:13:9-13:13 class "Base" coverage=complete scope=indexed_candidates reasons=[] affected=[] count=3 prov={"backend":"native","confidence":"high","resolution":"exact"}
+refs lexical-constants/base.rb:14:5-14:14 variable "INHERITED" -> ok lexical-constants/base.rb:14:5-14:14 variable "INHERITED" coverage=complete scope=indexed_candidates reasons=[] affected=[] count=2 prov={"backend":"native","confidence":"high","resolution":"exact"}
+refs lexical-constants/base.rb:15:9-15:12 function "run" -> ok lexical-constants/base.rb:15:9-15:12 function "run" coverage=complete scope=indexed_candidates reasons=[] affected=[] count=1 prov={"backend":"native","confidence":"high","resolution":"exact"}
+refs lexical-constants/base.rb:16:9-16:15 function "report" -> ok lexical-constants/base.rb:16:9-16:15 function "report" coverage=complete scope=indexed_candidates reasons=[] affected=[] count=2 prov={"backend":"native","confidence":"high","resolution":"exact"}
+refs lexical-constants/base.rb:17:9-17:16 function "compute" -> ok lexical-constants/base.rb:17:9-17:16 function "compute" coverage=partial scope=indexed_candidates reasons=["strategy_unavailable"] affected=["lexical-constants/use.rb"] count=1 prov={"backend":"native","confidence":"high","resolution":"exact"}
+refs lexical-constants/base.rb:19:10-19:17 class "Sibling" -> ok lexical-constants/base.rb:19:10-19:17 class "Sibling" coverage=complete scope=indexed_candidates reasons=[] affected=[] count=1 prov={"backend":"native","confidence":"high","resolution":"exact"}
+refs lexical-constants/base.rb:1:7-1:11 class "Base" -> ok lexical-constants/base.rb:1:7-1:11 class "Base" coverage=complete scope=indexed_candidates reasons=[] affected=[] count=2 prov={"backend":"native","confidence":"high","resolution":"exact"}
+refs lexical-constants/base.rb:20:11-20:15 class "Base" -> ok lexical-constants/base.rb:20:11-20:15 class "Base" coverage=complete scope=indexed_candidates reasons=[] affected=[] count=1 prov={"backend":"native","confidence":"high","resolution":"exact"}
+refs lexical-constants/base.rb:21:5-21:10 variable "LIMIT" -> ok lexical-constants/base.rb:21:5-21:10 variable "LIMIT" coverage=complete scope=indexed_candidates reasons=[] affected=[] count=1 prov={"backend":"native","confidence":"high","resolution":"exact"}
+refs lexical-constants/base.rb:25:6-25:14 variable "OVERRIDE" -> ok lexical-constants/base.rb:25:6-25:14 variable "OVERRIDE" coverage=complete scope=indexed_candidates reasons=[] affected=[] count=2 prov={"backend":"native","confidence":"high","resolution":"exact"}
+refs lexical-constants/base.rb:26:1-26:9 variable "OVERRIDE" -> ok lexical-constants/base.rb:26:1-26:9 variable "OVERRIDE" coverage=complete scope=indexed_candidates reasons=[] affected=[] count=2 prov={"backend":"native","confidence":"high","resolution":"exact"}
+refs lexical-constants/base.rb:27:1-27:12 variable "APPROXIMATE" -> ok lexical-constants/base.rb:27:1-27:12 variable "APPROXIMATE" coverage=partial scope=indexed_candidates reasons=["strategy_unavailable"] affected=["lexical-constants/use.rb"] count=1 prov={"backend":"native","confidence":"high","resolution":"exact"}
+refs lexical-constants/base.rb:29:8-29:20 class "InheritedMix" -> ok lexical-constants/base.rb:29:8-29:20 class "InheritedMix" coverage=complete scope=indexed_candidates reasons=[] affected=[] count=1 prov={"backend":"native","confidence":"high","resolution":"exact"}
+refs lexical-constants/base.rb:2:7-2:10 function "run" -> ok lexical-constants/base.rb:2:7-2:10 function "run" coverage=complete scope=indexed_candidates reasons=[] affected=[] count=1 prov={"backend":"native","confidence":"high","resolution":"exact"}
+refs lexical-constants/base.rb:30:3-30:14 variable "MIXED_VALUE" -> ok lexical-constants/base.rb:30:3-30:14 variable "MIXED_VALUE" coverage=complete scope=indexed_candidates reasons=[] affected=[] count=1 prov={"backend":"native","confidence":"high","resolution":"exact"}
+refs lexical-constants/base.rb:32:8-32:13 class "Shelf" -> ok lexical-constants/base.rb:32:8-32:13 class "Shelf" coverage=complete scope=indexed_candidates reasons=[] affected=[] count=2 prov={"backend":"native","confidence":"high","resolution":"exact"}
+refs lexical-constants/base.rb:33:10-33:18 class "Contents" -> ok lexical-constants/base.rb:33:10-33:18 class "Contents" coverage=complete scope=indexed_candidates reasons=[] affected=[] count=2 prov={"backend":"native","confidence":"high","resolution":"exact"}
+refs lexical-constants/base.rb:35:7-35:14 class "Storage" -> ok lexical-constants/base.rb:35:7-35:14 class "Storage" coverage=complete scope=indexed_candidates reasons=[] affected=[] count=3 prov={"backend":"native","confidence":"high","resolution":"exact"}
+refs lexical-constants/base.rb:36:10-36:22 class "InheritedMix" -> ok lexical-constants/base.rb:36:10-36:22 class "InheritedMix" coverage=complete scope=indexed_candidates reasons=[] affected=[] count=2 prov={"backend":"native","confidence":"high","resolution":"exact"}
+refs lexical-constants/base.rb:37:5-37:16 variable "MIXED_VALUE" -> ok lexical-constants/base.rb:37:5-37:16 variable "MIXED_VALUE" coverage=complete scope=indexed_candidates reasons=[] affected=[] count=2 prov={"backend":"native","confidence":"high","resolution":"exact"}
+refs lexical-constants/base.rb:39:10-39:15 class "Shelf" -> ok lexical-constants/base.rb:39:10-39:15 class "Shelf" coverage=complete scope=indexed_candidates reasons=[] affected=[] count=4 prov={"backend":"native","confidence":"high","resolution":"exact"}
+refs lexical-constants/base.rb:3:7-3:13 function "report" -> ok lexical-constants/base.rb:3:7-3:13 function "report" coverage=complete scope=indexed_candidates reasons=[] affected=[] count=2 prov={"backend":"native","confidence":"high","resolution":"exact"}
+refs lexical-constants/base.rb:40:12-40:20 class "Contents" -> ok lexical-constants/base.rb:40:12-40:20 class "Contents" coverage=complete scope=indexed_candidates reasons=[] affected=[] count=4 prov={"backend":"native","confidence":"high","resolution":"exact"}
+refs lexical-constants/base.rb:5:1-5:6 variable "LIMIT" -> ok lexical-constants/base.rb:5:1-5:6 variable "LIMIT" coverage=complete scope=indexed_candidates reasons=[] affected=[] count=2 prov={"backend":"native","confidence":"high","resolution":"exact"}
+refs lexical-constants/base.rb:6:1-6:10 variable "INHERITED" -> ok lexical-constants/base.rb:6:1-6:10 variable "INHERITED" coverage=complete scope=indexed_candidates reasons=[] affected=[] count=1 prov={"backend":"native","confidence":"high","resolution":"exact"}
+refs lexical-constants/base.rb:8:8-8:11 class "App" -> ok lexical-constants/base.rb:8:8-8:11 class "App" coverage=complete scope=indexed_candidates reasons=[] affected=[] count=5 prov={"backend":"native","confidence":"high","resolution":"exact"}
+refs lexical-constants/base.rb:9:3-9:8 variable "LIMIT" -> ok lexical-constants/base.rb:9:3-9:8 variable "LIMIT" coverage=complete scope=indexed_candidates reasons=[] affected=[] count=4 prov={"backend":"native","confidence":"high","resolution":"exact"}
+refs lexical-constants/reopen.rb:1:8-1:11 class "App" -> ok lexical-constants/reopen.rb:1:8-1:11 class "App" coverage=complete scope=indexed_candidates reasons=[] affected=[] count=5 prov={"backend":"native","confidence":"high","resolution":"exact"}
+refs lexical-constants/reopen.rb:2:9-2:13 class "Base" -> ok lexical-constants/reopen.rb:2:9-2:13 class "Base" coverage=complete scope=indexed_candidates reasons=[] affected=[] count=3 prov={"backend":"native","confidence":"high","resolution":"exact"}
+refs lexical-constants/uncertain.rb:13:1-13:9 variable "CONFLICT" -> ok lexical-constants/uncertain.rb:13:1-13:9 variable "CONFLICT" coverage=partial scope=indexed_candidates reasons=["strategy_unavailable"] affected=["lexical-constants/uncertain.rb"] count=1 prov={"backend":"native","confidence":"high","resolution":"exact"}
+refs lexical-constants/uncertain.rb:14:8-14:14 class "Choice" -> ok lexical-constants/uncertain.rb:14:8-14:14 class "Choice" coverage=partial scope=indexed_candidates reasons=["strategy_unavailable"] affected=["lexical-constants/uncertain.rb"] count=1 prov={"backend":"native","confidence":"high","resolution":"exact"}
+refs lexical-constants/uncertain.rb:15:3-15:11 variable "CONFLICT" -> ok lexical-constants/uncertain.rb:15:3-15:11 variable "CONFLICT" coverage=partial scope=indexed_candidates reasons=["strategy_unavailable"] affected=["lexical-constants/uncertain.rb"] count=1 prov={"backend":"native","confidence":"high","resolution":"exact"}
+refs lexical-constants/uncertain.rb:17:7-17:13 class "Choice" -> ok lexical-constants/uncertain.rb:17:7-17:13 class "Choice" coverage=partial scope=indexed_candidates reasons=["strategy_unavailable"] affected=["lexical-constants/uncertain.rb"] count=1 prov={"backend":"native","confidence":"high","resolution":"exact"}
+refs lexical-constants/uncertain.rb:18:7-18:17 class "MixedChild" -> ok lexical-constants/uncertain.rb:18:7-18:17 class "MixedChild" coverage=complete scope=indexed_candidates reasons=[] affected=[] count=1 prov={"backend":"native","confidence":"high","resolution":"exact"}
+refs lexical-constants/uncertain.rb:1:1-1:9 variable "FALLBACK" -> ok lexical-constants/uncertain.rb:1:1-1:9 variable "FALLBACK" coverage=complete scope=indexed_candidates reasons=[] affected=[] count=3 prov={"backend":"native","confidence":"high","resolution":"exact"}
+refs lexical-constants/uncertain.rb:22:1-22:5 variable "ONLY" -> ok lexical-constants/uncertain.rb:22:1-22:5 variable "ONLY" coverage=complete scope=indexed_candidates reasons=[] affected=[] count=3 prov={"backend":"native","confidence":"high","resolution":"exact"}
+refs lexical-constants/uncertain.rb:23:7-23:15 class "Computed" -> ok lexical-constants/uncertain.rb:23:7-23:15 class "Computed" coverage=complete scope=indexed_candidates reasons=[] affected=[] count=1 prov={"backend":"native","confidence":"high","resolution":"exact"}
+refs lexical-constants/uncertain.rb:27:7-27:19 class "DynamicMixin" -> ok lexical-constants/uncertain.rb:27:7-27:19 class "DynamicMixin" coverage=complete scope=indexed_candidates reasons=[] affected=[] count=1 prov={"backend":"native","confidence":"high","resolution":"exact"}
+refs lexical-constants/uncertain.rb:2:7-2:20 class "ExternalChild" -> ok lexical-constants/uncertain.rb:2:7-2:20 class "ExternalChild" coverage=complete scope=indexed_candidates reasons=[] affected=[] count=1 prov={"backend":"native","confidence":"high","resolution":"exact"}
+refs lexical-constants/uncertain.rb:33:7-33:16 class "MixedKind" -> ok lexical-constants/uncertain.rb:33:7-33:16 class "MixedKind" coverage=partial scope=indexed_candidates reasons=["strategy_unavailable"] affected=["lexical-constants/uncertain.rb"] count=1 prov={"backend":"native","confidence":"high","resolution":"exact"}
+refs lexical-constants/uncertain.rb:34:8-34:17 class "MixedKind" -> ok lexical-constants/uncertain.rb:34:8-34:17 class "MixedKind" coverage=partial scope=indexed_candidates reasons=["strategy_unavailable"] affected=["lexical-constants/uncertain.rb"] count=1 prov={"backend":"native","confidence":"high","resolution":"exact"}
+refs lexical-constants/uncertain.rb:37:7-37:16 class "Ambiguous" -> ok lexical-constants/uncertain.rb:37:7-37:16 class "Ambiguous" coverage=partial scope=indexed_candidates reasons=["strategy_unavailable"] affected=["lexical-constants/reopen.rb"] count=2 prov={"backend":"native","confidence":"high","resolution":"exact"}
+refs lexical-constants/uncertain.rb:39:7-39:14 class "Dynamic" -> ok lexical-constants/uncertain.rb:39:7-39:14 class "Dynamic" coverage=partial scope=indexed_candidates reasons=["strategy_unavailable"] affected=["lexical-constants/uncertain.rb"] count=1 prov={"backend":"native","confidence":"high","resolution":"exact"}
+refs lexical-constants/uncertain.rb:41:7-41:14 class "Delayed" -> ok lexical-constants/uncertain.rb:41:7-41:14 class "Delayed" coverage=partial scope=indexed_candidates reasons=["strategy_unavailable"] affected=["lexical-constants/uncertain.rb"] count=1 prov={"backend":"native","confidence":"high","resolution":"exact"}
+refs lexical-constants/uncertain.rb:43:7-43:14 class "Missing" -> ok lexical-constants/uncertain.rb:43:7-43:14 class "Missing" coverage=partial scope=indexed_candidates reasons=["strategy_unavailable"] affected=["lexical-constants/uncertain.rb"] count=1 prov={"backend":"native","confidence":"high","resolution":"exact"}
+refs lexical-constants/uncertain.rb:45:7-45:15 class "Deferred" -> ok lexical-constants/uncertain.rb:45:7-45:15 class "Deferred" coverage=partial scope=indexed_candidates reasons=["strategy_unavailable"] affected=["lexical-constants/uncertain.rb"] count=1 prov={"backend":"native","confidence":"high","resolution":"exact"}
+refs lexical-constants/uncertain.rb:47:8-47:20 class "DynamicOuter" -> ok lexical-constants/uncertain.rb:47:8-47:20 class "DynamicOuter" coverage=partial scope=indexed_candidates reasons=["strategy_unavailable"] affected=["lexical-constants/uncertain.rb"] count=1 prov={"backend":"native","confidence":"high","resolution":"exact"}
+refs lexical-constants/uncertain.rb:48:9-48:19 class "NestedName" -> ok lexical-constants/uncertain.rb:48:9-48:19 class "NestedName" coverage=partial scope=indexed_candidates reasons=["strategy_unavailable"] affected=["lexical-constants/uncertain.rb"] count=1 prov={"backend":"native","confidence":"high","resolution":"exact"}
+refs lexical-constants/uncertain.rb:51:1-51:9 variable "UNSTABLE" -> ok lexical-constants/uncertain.rb:51:1-51:9 variable "UNSTABLE" coverage=partial scope=indexed_candidates reasons=["strategy_unavailable"] affected=["lexical-constants/uncertain.rb"] count=1 prov={"backend":"native","confidence":"high","resolution":"exact"}
+refs lexical-constants/uncertain.rb:52:8-52:16 class "UNSTABLE" -> ok lexical-constants/uncertain.rb:52:8-52:16 class "UNSTABLE" coverage=partial scope=indexed_candidates reasons=["strategy_unavailable"] affected=["lexical-constants/uncertain.rb"] count=1 prov={"backend":"native","confidence":"high","resolution":"exact"}
+refs lexical-constants/uncertain.rb:54:8-54:15 class "Forward" -> ok lexical-constants/uncertain.rb:54:8-54:15 class "Forward" coverage=complete scope=indexed_candidates reasons=[] affected=[] count=4 prov={"backend":"native","confidence":"high","resolution":"exact"}
+refs lexical-constants/uncertain.rb:55:10-55:23 class "Later::Branch" -> ok lexical-constants/uncertain.rb:55:10-55:23 class "Later::Branch" coverage=complete scope=indexed_candidates reasons=[] affected=[] count=2 prov={"backend":"native","confidence":"high","resolution":"exact"}
+refs lexical-constants/uncertain.rb:56:5-56:9 variable "ITEM" -> ok lexical-constants/uncertain.rb:56:5-56:9 variable "ITEM" coverage=complete scope=indexed_candidates reasons=[] affected=[] count=2 prov={"backend":"native","confidence":"high","resolution":"exact"}
+refs lexical-constants/uncertain.rb:59:8-59:13 class "Later" -> ok lexical-constants/uncertain.rb:59:8-59:13 class "Later" coverage=complete scope=indexed_candidates reasons=[] affected=[] count=2 prov={"backend":"native","confidence":"high","resolution":"exact"}
+refs lexical-constants/uncertain.rb:60:10-60:16 class "Branch" -> ok lexical-constants/uncertain.rb:60:10-60:16 class "Branch" coverage=complete scope=indexed_candidates reasons=[] affected=[] count=2 prov={"backend":"native","confidence":"high","resolution":"exact"}
+refs lexical-constants/uncertain.rb:61:5-61:9 variable "ITEM" -> ok lexical-constants/uncertain.rb:61:5-61:9 variable "ITEM" coverage=complete scope=indexed_candidates reasons=[] affected=[] count=2 prov={"backend":"native","confidence":"high","resolution":"exact"}
+refs lexical-constants/uncertain.rb:6:7-6:20 class "IndexedParent" -> ok lexical-constants/uncertain.rb:6:7-6:20 class "IndexedParent" coverage=complete scope=indexed_candidates reasons=[] affected=[] count=3 prov={"backend":"native","confidence":"high","resolution":"exact"}
+refs lexical-constants/uncertain.rb:7:3-7:11 variable "FALLBACK" -> ok lexical-constants/uncertain.rb:7:3-7:11 variable "FALLBACK" coverage=complete scope=indexed_candidates reasons=[] affected=[] count=2 prov={"backend":"native","confidence":"high","resolution":"exact"}
+refs lexical-constants/uncertain.rb:9:7-9:19 class "IndexedChild" -> ok lexical-constants/uncertain.rb:9:7-9:19 class "IndexedChild" coverage=complete scope=indexed_candidates reasons=[] affected=[] count=1 prov={"backend":"native","confidence":"high","resolution":"exact"}
+refs lexical-constants/use.rb:1:8-1:11 class "App" -> ok lexical-constants/use.rb:1:8-1:11 class "App" coverage=complete scope=indexed_candidates reasons=[] affected=[] count=5 prov={"backend":"native","confidence":"high","resolution":"exact"}
+refs lexical-constants/use.rb:29:8-29:16 class "App::Cmd" -> ok lexical-constants/use.rb:29:8-29:16 class "App::Cmd" coverage=complete scope=indexed_candidates reasons=[] affected=[] count=2 prov={"backend":"native","confidence":"high","resolution":"exact"}
+refs lexical-constants/use.rb:2:10-2:13 class "Cmd" -> ok lexical-constants/use.rb:2:10-2:13 class "Cmd" coverage=complete scope=indexed_candidates reasons=[] affected=[] count=2 prov={"backend":"native","confidence":"high","resolution":"exact"}
+refs lexical-constants/use.rb:30:9-30:16 class "Compact" -> ok lexical-constants/use.rb:30:9-30:16 class "Compact" coverage=complete scope=indexed_candidates reasons=[] affected=[] count=1 prov={"backend":"native","confidence":"high","resolution":"exact"}
+refs lexical-constants/use.rb:31:9-31:12 function "run" -> ok lexical-constants/use.rb:31:9-31:12 function "run" coverage=complete scope=indexed_candidates reasons=[] affected=[] count=1 prov={"backend":"native","confidence":"high","resolution":"exact"}
+refs lexical-constants/use.rb:3:11-3:16 class "Child" -> ok lexical-constants/use.rb:3:11-3:16 class "Child" coverage=complete scope=indexed_candidates reasons=[] affected=[] count=1 prov={"backend":"native","confidence":"high","resolution":"exact"}
+refs lexical-constants/use.rb:40:7-40:16 class "Ambiguous" -> ok lexical-constants/use.rb:40:7-40:16 class "Ambiguous" coverage=partial scope=indexed_candidates reasons=["strategy_unavailable"] affected=["lexical-constants/reopen.rb"] count=2 prov={"backend":"native","confidence":"high","resolution":"exact"}
+refs lexical-constants/use.rb:46:7-46:10 class "Bin" -> ok lexical-constants/use.rb:46:7-46:10 class "Bin" coverage=complete scope=indexed_candidates reasons=[] affected=[] count=1 prov={"backend":"native","confidence":"high","resolution":"exact"}
+refs lexical-constants/use.rb:49:10-49:25 class "Shelf::Contents" -> ok lexical-constants/use.rb:49:10-49:25 class "Shelf::Contents" coverage=complete scope=indexed_candidates reasons=[] affected=[] count=4 prov={"backend":"native","confidence":"high","resolution":"exact"}
+refs lexical-constants/use.rb:50:5-50:10 variable "LABEL" -> ok lexical-constants/use.rb:50:5-50:10 variable "LABEL" coverage=complete scope=indexed_candidates reasons=[] affected=[] count=3 prov={"backend":"native","confidence":"high","resolution":"exact"}
+refs lexical-constants/use.rb:57:8-57:15 class "Forward" -> ok lexical-constants/use.rb:57:8-57:15 class "Forward" coverage=complete scope=indexed_candidates reasons=[] affected=[] count=4 prov={"backend":"native","confidence":"high","resolution":"exact"}
+refs lexical-constants/use.rb:58:10-58:24 class "Forward::Later" -> ok lexical-constants/use.rb:58:10-58:24 class "Forward::Later" coverage=complete scope=indexed_candidates reasons=[] affected=[] count=3 prov={"backend":"native","confidence":"high","resolution":"exact"}
+refs lexical-constants/use.rb:5:13-5:17 class "Base" -> ok lexical-constants/use.rb:5:13-5:17 class "Base" coverage=complete scope=indexed_candidates reasons=[] affected=[] count=2 prov={"backend":"native","confidence":"high","resolution":"exact"}
+refs lexical-constants/use.rb:6:11-6:14 function "run" -> ok lexical-constants/use.rb:6:11-6:14 function "run" coverage=complete scope=indexed_candidates reasons=[] affected=[] count=1 prov={"backend":"native","confidence":"high","resolution":"exact"}
+refs lexical-forms/names.rb:10:3-10:8 variable "LIMIT" -> ok lexical-forms/names.rb:10:3-10:8 variable "LIMIT" coverage=complete scope=indexed_candidates reasons=[] affected=[] count=3 prov={"backend":"native","confidence":"high","resolution":"exact"}
+refs lexical-forms/names.rb:11:3-11:8 class "Point" -> ok lexical-forms/names.rb:11:3-11:8 class "Point" coverage=complete scope=indexed_candidates reasons=[] affected=[] count=2 prov={"backend":"native","confidence":"high","resolution":"exact"}
+refs lexical-forms/names.rb:12:3-12:9 variable "SECRET" -> ok lexical-forms/names.rb:12:3-12:9 variable "SECRET" coverage=complete scope=indexed_candidates reasons=[] affected=[] count=2 prov={"backend":"native","confidence":"high","resolution":"exact"}
+refs lexical-forms/names.rb:14:9-14:16 class "Failure" -> ok lexical-forms/names.rb:14:9-14:16 class "Failure" coverage=complete scope=indexed_candidates reasons=[] affected=[] count=2 prov={"backend":"native","confidence":"high","resolution":"exact"}
+refs lexical-forms/names.rb:15:10-15:15 class "Tools" -> ok lexical-forms/names.rb:15:10-15:15 class "Tools" coverage=complete scope=indexed_candidates reasons=[] affected=[] count=2 prov={"backend":"native","confidence":"high","resolution":"exact"}
+refs lexical-forms/names.rb:1:1-1:6 variable "LIMIT" -> ok lexical-forms/names.rb:1:1-1:6 variable "LIMIT" coverage=complete scope=indexed_candidates reasons=[] affected=[] count=2 prov={"backend":"native","confidence":"high","resolution":"exact"}
+refs lexical-forms/names.rb:2:1-2:6 class "Point" -> ok lexical-forms/names.rb:2:1-2:6 class "Point" coverage=complete scope=indexed_candidates reasons=[] affected=[] count=1 prov={"backend":"native","confidence":"high","resolution":"exact"}
+refs lexical-forms/names.rb:3:1-3:7 variable "SECRET" -> ok lexical-forms/names.rb:3:1-3:7 variable "SECRET" coverage=complete scope=indexed_candidates reasons=[] affected=[] count=1 prov={"backend":"native","confidence":"high","resolution":"exact"}
+refs lexical-forms/names.rb:4:7-4:14 class "Failure" -> ok lexical-forms/names.rb:4:7-4:14 class "Failure" coverage=complete scope=indexed_candidates reasons=[] affected=[] count=1 prov={"backend":"native","confidence":"high","resolution":"exact"}
+refs lexical-forms/names.rb:5:8-5:13 class "Tools" -> ok lexical-forms/names.rb:5:8-5:13 class "Tools" coverage=complete scope=indexed_candidates reasons=[] affected=[] count=2 prov={"backend":"native","confidence":"high","resolution":"exact"}
+refs lexical-forms/names.rb:6:3-6:8 variable "LABEL" -> ok lexical-forms/names.rb:6:3-6:8 variable "LABEL" coverage=complete scope=indexed_candidates reasons=[] affected=[] count=2 prov={"backend":"native","confidence":"high","resolution":"exact"}
+refs lexical-forms/names.rb:9:8-9:12 class "Area" -> ok lexical-forms/names.rb:9:8-9:12 class "Area" coverage=complete scope=indexed_candidates reasons=[] affected=[] count=2 prov={"backend":"native","confidence":"high","resolution":"exact"}
+refs lexical-forms/use.rb:1:8-1:12 class "Area" -> ok lexical-forms/use.rb:1:8-1:12 class "Area" coverage=complete scope=indexed_candidates reasons=[] affected=[] count=2 prov={"backend":"native","confidence":"high","resolution":"exact"}
+refs lexical-forms/use.rb:2:9-2:15 class "Reader" -> ok lexical-forms/use.rb:2:9-2:15 class "Reader" coverage=complete scope=indexed_candidates reasons=[] affected=[] count=1 prov={"backend":"native","confidence":"high","resolution":"exact"}
+refs lexical-forms/use.rb:3:14-3:18 variable "size" -> ok lexical-forms/use.rb:3:14-3:18 variable "size" coverage=complete scope=indexed_candidates reasons=[] affected=[] count=1 prov={"backend":"native","confidence":"high","resolution":"exact"}
+refs lexical-forms/use.rb:3:9-3:13 function "call" -> ok lexical-forms/use.rb:3:9-3:13 function "call" coverage=complete scope=indexed_candidates reasons=[] affected=[] count=1 prov={"backend":"native","confidence":"high","resolution":"exact"}
 refs method-names/fixture.rb:13:12-13:13 variable "x" -> ok method-names/fixture.rb:13:12-13:13 variable "x" coverage=complete scope=indexed_candidates reasons=[] affected=[] count=1 prov={"backend":"native","confidence":"high","resolution":"exact"}
 refs method-names/fixture.rb:13:19-13:23 variable "mask" -> ok method-names/fixture.rb:13:19-13:23 variable "mask" coverage=complete scope=indexed_candidates reasons=[] affected=[] count=2 prov={"backend":"native","confidence":"high","resolution":"exact"}
 refs method-names/fixture.rb:13:29-13:34 variable "scale" -> ok method-names/fixture.rb:13:29-13:34 variable "scale" coverage=complete scope=indexed_candidates reasons=[] affected=[] count=2 prov={"backend":"native","confidence":"high","resolution":"exact"}
@@ -636,12 +1146,12 @@ refs navigation/api.rb:20:11-20:16 function "name=" -> ok navigation/api.rb:20:1
 refs navigation/api.rb:20:17-20:22 variable "value" -> ok navigation/api.rb:20:17-20:22 variable "value" coverage=complete scope=indexed_candidates reasons=[] affected=[] count=2 prov={"backend":"native","confidence":"high","resolution":"exact"}
 refs navigation/api.rb:24:11-24:15 function "name" -> ok navigation/api.rb:24:11-24:15 function "name" coverage=partial scope=indexed_candidates reasons=["strategy_unavailable"] affected=["navigation/api.rb","navigation/consumer.rb"] count=2 prov={"backend":"native","confidence":"high","resolution":"exact"}
 refs navigation/api.rb:29:11-29:19 class "Registry" -> ok navigation/api.rb:29:11-29:19 class "Registry" coverage=complete scope=indexed_candidates reasons=[] affected=[] count=4 prov={"backend":"native","confidence":"high","resolution":"exact"}
-refs navigation/api.rb:2:10-2:16 class "Engine" -> ok navigation/api.rb:2:10-2:16 class "Engine" coverage=complete scope=indexed_candidates reasons=[] affected=[] count=2 prov={"backend":"native","confidence":"high","resolution":"exact"}
-refs navigation/api.rb:30:16-30:21 function "build" -> ok navigation/api.rb:30:16-30:21 function "build" coverage=partial scope=indexed_candidates reasons=["strategy_unavailable"] affected=["navigation/consumer.rb"] count=1 prov={"backend":"native","confidence":"high","resolution":"exact"}
+refs navigation/api.rb:2:10-2:16 class "Engine" -> ok navigation/api.rb:2:10-2:16 class "Engine" coverage=complete scope=indexed_candidates reasons=[] affected=[] count=8 prov={"backend":"native","confidence":"high","resolution":"exact"}
+refs navigation/api.rb:30:16-30:21 function "build" -> ok navigation/api.rb:30:16-30:21 function "build" coverage=complete scope=indexed_candidates reasons=[] affected=[] count=2 prov={"backend":"native","confidence":"high","resolution":"exact"}
 refs navigation/api.rb:30:22-30:28 variable "device" -> ok navigation/api.rb:30:22-30:28 variable "device" coverage=complete scope=indexed_candidates reasons=[] affected=[] count=2 prov={"backend":"native","confidence":"high","resolution":"exact"}
-refs navigation/api.rb:34:16-34:20 function "find" -> ok navigation/api.rb:34:16-34:20 function "find" coverage=partial scope=indexed_candidates reasons=["strategy_unavailable"] affected=["navigation/consumer.rb"] count=1 prov={"backend":"native","confidence":"high","resolution":"exact"}
+refs navigation/api.rb:34:16-34:20 function "find" -> ok navigation/api.rb:34:16-34:20 function "find" coverage=complete scope=indexed_candidates reasons=[] affected=[] count=2 prov={"backend":"native","confidence":"high","resolution":"exact"}
 refs navigation/api.rb:38:11-38:17 function "lookup" -> ok navigation/api.rb:38:11-38:17 function "lookup" coverage=partial scope=indexed_candidates reasons=["strategy_unavailable"] affected=["navigation/consumer.rb"] count=1 prov={"backend":"native","confidence":"high","resolution":"exact"}
-refs navigation/api.rb:3:11-3:17 class "Device" -> ok navigation/api.rb:3:11-3:17 class "Device" coverage=partial scope=indexed_candidates reasons=["strategy_unavailable"] affected=["navigation/consumer.rb"] count=5 prov={"backend":"native","confidence":"high","resolution":"exact"}
+refs navigation/api.rb:3:11-3:17 class "Device" -> ok navigation/api.rb:3:11-3:17 class "Device" coverage=complete scope=indexed_candidates reasons=[] affected=[] count=8 prov={"backend":"native","confidence":"high","resolution":"exact"}
 refs navigation/api.rb:5:21-5:28 function "serial" -> ok navigation/api.rb:5:21-5:28 function "serial" coverage=partial scope=indexed_candidates reasons=["strategy_unavailable"] affected=["navigation/consumer.rb"] count=2 prov={"backend":"native","confidence":"high","resolution":"exact"}
 refs navigation/api.rb:5:21-5:28 function "serial=" -> ok navigation/api.rb:5:21-5:28 function "serial=" coverage=partial scope=indexed_candidates reasons=["strategy_unavailable"] affected=["navigation/consumer.rb"] count=2 prov={"backend":"native","confidence":"high","resolution":"exact"}
 refs navigation/api.rb:7:11-7:21 function "initialize" -> ok navigation/api.rb:7:11-7:21 function "initialize" coverage=partial scope=indexed_candidates reasons=["strategy_unavailable"] affected=["navigation/api.rb"] count=1 prov={"backend":"native","confidence":"high","resolution":"exact"}
@@ -653,7 +1163,7 @@ refs navigation/consumer.rb:24:32-24:42 variable "item_local" -> ok navigation/c
 refs navigation/consumer.rb:25:3-25:13 variable "item_local" -> ok navigation/consumer.rb:25:3-25:13 variable "item_local" coverage=partial scope=indexed_candidates reasons=["strategy_unavailable"] affected=["navigation/consumer.rb"] count=1 prov={"backend":"native","confidence":"high","resolution":"exact"}
 refs navigation/consumer.rb:29:1-29:5 variable "text" -> ok navigation/consumer.rb:29:1-29:5 variable "text" coverage=complete scope=indexed_candidates reasons=[] affected=[] count=1 prov={"backend":"native","confidence":"high","resolution":"exact"}
 refs navigation/consumer.rb:33:1-33:7 variable "quoted" -> ok navigation/consumer.rb:33:1-33:7 variable "quoted" coverage=complete scope=indexed_candidates reasons=[] affected=[] count=1 prov={"backend":"native","confidence":"high","resolution":"exact"}
-refs navigation/consumer.rb:4:7-4:28 class "Atlas::Engine::Device" -> ok navigation/consumer.rb:4:7-4:28 class "Atlas::Engine::Device" coverage=partial scope=indexed_candidates reasons=["strategy_unavailable"] affected=["navigation/consumer.rb"] count=3 prov={"backend":"native","confidence":"high","resolution":"exact"}
+refs navigation/consumer.rb:4:7-4:28 class "Atlas::Engine::Device" -> ok navigation/consumer.rb:4:7-4:28 class "Atlas::Engine::Device" coverage=complete scope=indexed_candidates reasons=[] affected=[] count=8 prov={"backend":"native","confidence":"high","resolution":"exact"}
 refs navigation/consumer.rb:5:7-5:12 function "label" -> ok navigation/consumer.rb:5:7-5:12 function "label" coverage=complete scope=indexed_candidates reasons=[] affected=[] count=1 prov={"backend":"native","confidence":"high","resolution":"exact"}
 refs navigation/foo.rb:1:7-1:17 class "RootTarget" -> ok navigation/foo.rb:1:7-1:17 class "RootTarget" coverage=complete scope=indexed_candidates reasons=[] affected=[] count=1 prov={"backend":"native","confidence":"high","resolution":"exact"}
 refs navigation/members.rb:10:7-10:11 function "full" -> ok navigation/members.rb:10:7-10:11 function "full" coverage=complete scope=indexed_candidates reasons=[] affected=[] count=2 prov={"backend":"native","confidence":"high","resolution":"exact"}
@@ -685,16 +1195,16 @@ refs navigation/members_decoy.rb:3:17-3:22 function "mode=" -> ok navigation/mem
 refs navigation/members_decoy.rb:5:7-5:12 function "full?" -> ok navigation/members_decoy.rb:5:7-5:12 function "full?" coverage=complete scope=indexed_candidates reasons=[] affected=[] count=2 prov={"backend":"native","confidence":"high","resolution":"exact"}
 refs navigation/members_decoy.rb:9:7-9:13 function "drain!" -> ok navigation/members_decoy.rb:9:7-9:13 function "drain!" coverage=complete scope=indexed_candidates reasons=[] affected=[] count=1 prov={"backend":"native","confidence":"high","resolution":"exact"}
 refs navigation/mixins.rb:10:11-10:15 function "make" -> ok navigation/mixins.rb:10:11-10:15 function "make" coverage=partial scope=indexed_candidates reasons=["strategy_unavailable"] affected=["navigation/consumer.rb"] count=1 prov={"backend":"native","confidence":"high","resolution":"exact"}
-refs navigation/mixins.rb:15:11-15:17 class "Device" -> ok navigation/mixins.rb:15:11-15:17 class "Device" coverage=partial scope=indexed_candidates reasons=["strategy_unavailable"] affected=["navigation/consumer.rb"] count=4 prov={"backend":"native","confidence":"high","resolution":"exact"}
+refs navigation/mixins.rb:15:11-15:17 class "Device" -> ok navigation/mixins.rb:15:11-15:17 class "Device" coverage=complete scope=indexed_candidates reasons=[] affected=[] count=8 prov={"backend":"native","confidence":"high","resolution":"exact"}
 refs navigation/mixins.rb:19:11-19:22 function "audit_twice" -> ok navigation/mixins.rb:19:11-19:22 function "audit_twice" coverage=partial scope=indexed_candidates reasons=["strategy_unavailable"] affected=["navigation/consumer.rb"] count=1 prov={"backend":"native","confidence":"high","resolution":"exact"}
 refs navigation/mixins.rb:1:8-1:13 class "Atlas" -> ok navigation/mixins.rb:1:8-1:13 class "Atlas" coverage=complete scope=indexed_candidates reasons=[] affected=[] count=8 prov={"backend":"native","confidence":"high","resolution":"exact"}
-refs navigation/mixins.rb:2:10-2:16 class "Engine" -> ok navigation/mixins.rb:2:10-2:16 class "Engine" coverage=complete scope=indexed_candidates reasons=[] affected=[] count=2 prov={"backend":"native","confidence":"high","resolution":"exact"}
+refs navigation/mixins.rb:2:10-2:16 class "Engine" -> ok navigation/mixins.rb:2:10-2:16 class "Engine" coverage=complete scope=indexed_candidates reasons=[] affected=[] count=8 prov={"backend":"native","confidence":"high","resolution":"exact"}
 refs navigation/mixins.rb:3:12-3:21 class "Auditable" -> ok navigation/mixins.rb:3:12-3:21 class "Auditable" coverage=complete scope=indexed_candidates reasons=[] affected=[] count=2 prov={"backend":"native","confidence":"high","resolution":"exact"}
 refs navigation/mixins.rb:4:11-4:16 function "audit" -> ok navigation/mixins.rb:4:11-4:16 function "audit" coverage=partial scope=indexed_candidates reasons=["strategy_unavailable"] affected=["navigation/consumer.rb"] count=2 prov={"backend":"native","confidence":"high","resolution":"exact"}
 refs navigation/mixins.rb:9:12-9:26 class "FactoryMethods" -> ok navigation/mixins.rb:9:12-9:26 class "FactoryMethods" coverage=complete scope=indexed_candidates reasons=[] affected=[] count=2 prov={"backend":"native","confidence":"high","resolution":"exact"}
 refs navigation/order.rb:2:1-2:6 variable "value" -> ok navigation/order.rb:2:1-2:6 variable "value" coverage=complete scope=indexed_candidates reasons=[] affected=[] count=2 prov={"backend":"native","confidence":"high","resolution":"exact"}
 refs navigation/sub/consumer.rb:3:7-3:19 class "NestedCaller" -> ok navigation/sub/consumer.rb:3:7-3:19 class "NestedCaller" coverage=complete scope=indexed_candidates reasons=[] affected=[] count=1 prov={"backend":"native","confidence":"high","resolution":"exact"}
-refs navigation/sub/consumer.rb:4:12-4:17 function "build" -> ok navigation/sub/consumer.rb:4:12-4:17 function "build" coverage=partial scope=indexed_candidates reasons=["strategy_unavailable"] affected=["navigation/consumer.rb"] count=1 prov={"backend":"native","confidence":"high","resolution":"exact"}
+refs navigation/sub/consumer.rb:4:12-4:17 function "build" -> ok navigation/sub/consumer.rb:4:12-4:17 function "build" coverage=complete scope=indexed_candidates reasons=[] affected=[] count=1 prov={"backend":"native","confidence":"high","resolution":"exact"}
 refs navigation/sub/foo.rb:1:7-1:19 class "NestedTarget" -> ok navigation/sub/foo.rb:1:7-1:19 class "NestedTarget" coverage=complete scope=indexed_candidates reasons=[] affected=[] count=2 prov={"backend":"native","confidence":"high","resolution":"exact"}
 refs outside-supertype/command.rb:1:7-1:14 class "Command" -> ok outside-supertype/command.rb:1:7-1:14 class "Command" coverage=complete scope=indexed_candidates reasons=[] affected=[] count=1 prov={"backend":"native","confidence":"high","resolution":"exact"}
 refs outside-supertype/command.rb:2:22-2:29 variable "command" -> ok outside-supertype/command.rb:2:22-2:29 variable "command" coverage=complete scope=indexed_candidates reasons=[] affected=[] count=1 prov={"backend":"native","confidence":"high","resolution":"exact"}

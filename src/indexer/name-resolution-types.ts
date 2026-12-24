@@ -282,11 +282,8 @@ export type ReferenceHooks = Readonly<{
    * resolution names another overload; goto still proves each use.
    */
   structuralOverloadExports?: true;
-  /**
-   * A class body can reopen a type declared in another file: the references include every part, and stay partial
-   * while a part is unproven.
-   */
-  reopenedTypes?: true;
+  /** A project-wide constant: search by the terminal name and verify uses against all its openings. */
+  projectConstant?: (definition: SymbolDef, parsed: ParsedFileContext) => SyntaxNodeLike | undefined;
   /**
    * Mixins, functions and `$` variables can be scoped to a block: the stylesheet resolver decides which uses belong to
    * such a name and when its coverage stays partial.

@@ -29,7 +29,6 @@ import type {
 import type { SharedOwnerRules } from "./owner-identity-types.js";
 import type { ImplicitReceiverRules, MemberUseSyntax } from "./receiver-syntax-types.js";
 import type { PhpObjectCreationKeyword } from "./receiver-operation-types.js";
-import type { RubyConstantReference } from "./ruby-owner-types.js";
 type BoundedReceiverReferences = {
   keys: ReadonlySet<string>;
   findUnprovenFile?(this: void): FileId | undefined | Promise<FileId | undefined>;
@@ -97,11 +96,6 @@ export type MemberLookupDeps = {
     module: ModuleIndex,
     path: readonly string[],
   ): Promise<SymbolDef | null>;
-  resolveRubyConstantReference(
-    index: ProjectIndex,
-    module: ModuleIndex,
-    reference: RubyConstantReference,
-  ): SymbolDef | null;
   resolveJvmQualifiedPath(
     index: ProjectIndex,
     useFile: string,
@@ -323,8 +317,6 @@ export type ReceiverConstructionRules = Readonly<{
   scopePathTypes?: true;
   /** The type resolves through the namespace symbol table before any other lookup. */
   namespaceSymbolTypes?: true;
-  /** A type no local declares resolves as a constant that a `require` made visible. */
-  visibleConstantTypes?: true;
 }>;
 
 /**

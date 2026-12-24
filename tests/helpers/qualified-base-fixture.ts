@@ -285,6 +285,32 @@ export const QUALIFIED_BASE_FIXTURES: readonly QualifiedBaseFixture[] = [
   {
     language: "Ruby",
     files: {
+      "parent.rb": lines(
+        "module Application",
+        "  class Parent",
+        "    LIMIT = 7",
+        "    def count; end",
+        "    def render; end",
+        "  end",
+        "end",
+      ),
+      "global.rb": lines("class Parent", "  def count; end", "  def render; end", "end", "LIMIT = 0"),
+      "child.rb": lines(
+        "module Application",
+        "  module Commands",
+        "    class Task < Parent",
+        "      def render",
+        "        super",
+        "        self.count",
+        "        LIMIT",
+        "      end",
+        "    end",
+        "  end",
+        "end",
+        "module Application::Commands",
+        "  class Compact < Parent; end",
+        "end",
+      ),
       "other.rb": lines(
         "module Other",
         "  class Base",
@@ -503,6 +529,8 @@ export const QUALIFIED_BASE_FIXTURES: readonly QualifiedBaseFixture[] = [
       ),
     },
     edges: [
+      "Task@child.rb -extends-> Parent@parent.rb",
+      "Compact@child.rb -extends-> Parent@global.rb",
       "Child@nested.rb -extends-> Base@nested.rb",
       "L@local.rb -extends-> Base@other.rb",
       "Late@nested_use.rb -extends-> Base@nested.rb",
@@ -515,6 +543,8 @@ export const QUALIFIED_BASE_FIXTURES: readonly QualifiedBaseFixture[] = [
       "W@use.rb -extends-> Base@other.rb",
     ],
     subtypes: {
+      "Parent@parent.rb": ["Task@child.rb"],
+      "Parent@global.rb": ["Compact@child.rb"],
       "Base@other.rb": ["L@local.rb", "W@use.rb"],
       "Base@decoy.rb": ["P@use.rb", "Top@absolute.rb"],
       "Base@nested.rb": ["Child@nested.rb", "Late@nested_use.rb"],
@@ -524,6 +554,11 @@ export const QUALIFIED_BASE_FIXTURES: readonly QualifiedBaseFixture[] = [
       "Base@absolute.rb": ["Sib@absolute.rb"],
     },
     gotos: [
+      { file: "child.rb", marker: "Parent", expect: "Parent@parent.rb" },
+      { file: "child.rb", marker: "Parent", occurrence: 1, expect: "Parent@global.rb" },
+      { file: "child.rb", marker: "super", expect: "render@parent.rb" },
+      { file: "child.rb", marker: "count", expect: "count@parent.rb" },
+      { file: "child.rb", marker: "LIMIT", expect: "LIMIT@parent.rb" },
       { file: "use.rb", marker: "real_only", expect: "real_only@other.rb" },
       { file: "use.rb", marker: "shared", expect: "shared@other.rb" },
       { file: "use.rb", marker: "decoy_only", occurrence: 0, expect: null },
@@ -558,8 +593,34 @@ export const QUALIFIED_BASE_FIXTURES: readonly QualifiedBaseFixture[] = [
       { file: "use.rb", marker: "ActiveRecord::Base", offset: 14, expect: null },
     ],
     references: [
+      {
+        file: "parent.rb",
+        marker: "Parent",
+        includes: ["child.rb:3"],
+        excludes: ["child.rb:13"],
+        coverage: "complete",
+      },
+      {
+        file: "global.rb",
+        marker: "Parent",
+        includes: ["child.rb:13"],
+        excludes: ["child.rb:3"],
+        coverage: "complete",
+      },
+      { file: "parent.rb", marker: "count", includes: ["child.rb:6"], excludes: [], coverage: "complete" },
+      { file: "global.rb", marker: "count", includes: [], excludes: ["child.rb:6"], coverage: "complete" },
+      { file: "parent.rb", marker: "LIMIT", includes: ["child.rb:7"], excludes: [], coverage: "complete" },
+      { file: "global.rb", marker: "LIMIT", includes: [], excludes: ["child.rb:7"], coverage: "complete" },
       { file: "other.rb", marker: "shared", includes: ["use.rb:7"], excludes: [], coverage: "complete" },
       { file: "decoy.rb", marker: "shared", includes: [], excludes: ["use.rb:7"], coverage: "complete" },
+      {
+        file: "reopen_lexical_use.rb",
+        marker: "ReopenRoot::Inner",
+        offset: 12,
+        includes: ["reopen_lexical_defs.rb:3"],
+        excludes: ["reopen_real.rb:2", "reopen_use.rb:4", "reopen_lexical_use.rb:11"],
+        coverage: "complete",
+      },
       {
         file: "reopen_real.rb",
         marker: "Base",
@@ -622,7 +683,7 @@ export const QUALIFIED_BASE_FIXTURES: readonly QualifiedBaseFixture[] = [
         marker: "Base",
         includes: ["use.rb:12", "absolute.rb:10"],
         excludes: ["use.rb:4", "absolute.rb:17", "nested.rb:12", "nested_use.rb:4"],
-        // `ActiveRecord::Base` is an unproven qualified name, so it cannot be ruled out.
+        // `Other.const_get(:Base)` is dynamic and does not prove a single owner.
         coverage: "partial",
       },
     ],

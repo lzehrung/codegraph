@@ -1,7 +1,10 @@
 /** Ruby methods and generated accessors never name the local variables stored beside them. */
 import {
   rubyReadsLocalAsOperand,
+  rubyConstantArgument,
+  rubyDeclaredTypePath,
   rubyDeclaresLocalVariable,
+  rubyIsBareRead,
   rubyMethodIsPendingAt,
   rubyMethodNameLiteral,
   rubyMethodNameOwner,
@@ -94,7 +97,6 @@ export const rubyMemberLookupPolicy: MemberLookupPolicy = {
   selection: { firstDeclarationWins: true },
   receiverResolution: {
     syntax: { superCallType: "super" },
-    construction: { visibleConstantTypes: true },
     access: { constantPaths: true, typeFileMembers: true },
   },
   ownerResolution: {
@@ -110,6 +112,8 @@ export const rubyMemberLookupPolicy: MemberLookupPolicy = {
   referenceFamilyUnproven: rubyReferenceFamilyUnproven,
   unprovenReferenceCandidate(node, declaration) {
     if (rubyMethodNameLiteral(node)) {
+      if (declaration.type === "constant" || declaration.type === "scope_resolution")
+        return !!rubyConstantArgument(node);
       if (rubyDeclaresLocalVariable(declaration) || !rubyMethodNameOwner(node)) return false;
       return rubyMethodNameMayReferTo(declaration, node);
     }
@@ -118,7 +122,15 @@ export const rubyMemberLookupPolicy: MemberLookupPolicy = {
     const methodToken = call?.type === "call" && call.childForFieldName("method")?.id === node.id;
     return !methodToken || rubyReadsLocalAsOperand(node, declaration);
   },
-  unprovenReference(node, reason, declaration) {
+  unprovenReference(node, reason, declaration, { sameFile }) {
+    if (declaration.type === "constant" || declaration.type === "scope_resolution") {
+      const dynamic = rubyMethodNameLiteral(node) && rubyConstantArgument(node);
+      if (!dynamic) return false;
+      const receiver = dynamic.childForFieldName("receiver");
+      if (receiver?.type !== "constant" || receiver.text === "Object") return true;
+      const path = rubyDeclaredTypePath(declaration);
+      return !path || !path.includes("::") || path.includes(`${receiver.text}::`);
+    }
     if (rubyDeclaresLocalVariable(declaration)) return rubyReadsLocalAsOperand(node, declaration);
     let owner = declaration.parent;
     if (owner?.type === "setter" || owner?.type === "string") owner = owner.parent;
@@ -131,7 +143,7 @@ export const rubyMemberLookupPolicy: MemberLookupPolicy = {
     // A call that no method of its own type proves may still run a top-level method, or one of a base or mixin.
     const unplacedSelfCall =
       reason === UNPROVEN_RUBY_CLASS_BODY_METHOD_REASON || reason === UNPROVEN_RUBY_SELF_METHOD_REASON;
-    if (unplacedSelfCall) return rubyUnplacedSelfCallMayReach(declaration, node);
+    if (unplacedSelfCall || (!sameFile && rubyIsBareRead(node))) return rubyUnplacedSelfCallMayReach(declaration, node);
     const call = node.parent;
     if (call?.type !== "call" || call.childForFieldName("method")?.id !== node.id) return false;
     return !!call.childForFieldName("receiver");

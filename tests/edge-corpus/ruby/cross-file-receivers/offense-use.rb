@@ -2,7 +2,7 @@ require_relative "offense"
 module A
   class Use
     def go
-      A::Cop::Offense.make # @goto offense_make @known-gap missing_offense_qualified_static observed=not_found
+      A::Cop::Offense.make # @goto offense_make
       Cop::Offense.new # @goto offense_Offense
       o = Cop::Offense.new
       o.msg # @goto offense_msg @known-gap missing_offense_constructed_local observed=not_found

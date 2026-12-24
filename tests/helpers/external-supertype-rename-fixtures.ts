@@ -332,12 +332,7 @@ export const EXTERNAL_SUPERTYPE_FORMS: readonly {
 ];
 
 const rubyBase = "module App; module Cmd; class Base < Outside; def run; end; end; end; end\n";
-export const UNRESOLVED_PROJECT_SUPERTYPE_ROWS: readonly {
-  form: string;
-  owner: string;
-  sources: Readonly<Record<string, string>>;
-  unmatchedOverride?: string;
-}[] = [
+export const RUBY_PROJECT_SUPERTYPE_ROWS = [
   {
     form: "Ruby nested module",
     owner: "child.rb",
@@ -354,6 +349,19 @@ export const UNRESOLVED_PROJECT_SUPERTYPE_ROWS: readonly {
       "child.rb": "module App; class Child < App::Cmd::Base; def run; end; def helper; end; end; end\n",
     },
   },
+] as const;
+
+export const UNRESOLVED_PROJECT_SUPERTYPE_ROWS: readonly {
+  form: string;
+  owner: string;
+  sources: Readonly<Record<string, string>>;
+  unmatchedOverride?: string;
+}[] = [
+  ...RUBY_PROJECT_SUPERTYPE_ROWS.map(({ form, owner, sources }) => ({
+    form: `${form} with conflicting bases`,
+    owner,
+    sources: { ...sources, "conflict.rb": "module App; module Cmd; class Base < Different; end; end; end\n" },
+  })),
   {
     form: "C++ same namespace",
     owner: "child.cpp",
