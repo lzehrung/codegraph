@@ -6,4 +6,4 @@ class Sub(Base):
     def __init__(self):
         self.repo = B()
 def run(s: Sub):
-    return s.repo.save() # @goto subclass_overrides_init_attr @known-gap missing_subclass_overrides_init_attr observed=not_found
+    return s.repo.save() # @goto subclass_overrides_init_attr

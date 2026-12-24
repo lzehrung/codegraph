@@ -41,6 +41,7 @@ import {
 } from "./typescript-owner.js";
 import { typescriptReceiverSyntax } from "./typescript-receiver.js";
 import { pythonAttributeFamilyUnproven, pythonQualifiedOwner } from "./python-owner.js";
+import { pythonWrittenAttribute } from "./python-attribute-receivers.js";
 import { kotlinOwnerSyntax } from "./kotlin-owner.js";
 import {
   resolveRustAccess,
@@ -231,6 +232,7 @@ export const MEMBER_LOOKUP_POLICIES: Readonly<Record<string, MemberLookupPolicy>
   python: {
     receiverResolution: {
       access: { positionedImports: true, dottedImports: true, classAttributeMembers: true },
+      syntax: { writtenAttribute: pythonWrittenAttribute },
     },
     ownerResolution: { qualified: pythonQualifiedOwner, scopedBaseNames: true },
     referenceFamilyUnproven: pythonAttributeFamilyUnproven,

@@ -91,6 +91,7 @@ import {
   isReceiverNameNode,
   isQualifiedTypeSuffix,
   kotlinQualifiedExpression,
+  memberExpressionTypeFor,
   rustTokenTreeHoldsExpressions,
   rustTokenTreeNameFollowsSeparator,
 } from "../../util/member-access.js";
@@ -1631,8 +1632,13 @@ export async function emitFunctionBodyEdges(
     const recordMemberUse = (node: SyntaxNodeLike, fromId: string): void => {
       if (!context.optionalMemberTypes.has(node.type)) return;
       const targetDef = context.resolveMemberChainTarget(node);
-      if (targetDef) {
-        recordDefEdge(context, fromId, targetDef, "uses");
+      if (targetDef) recordDefEdge(context, fromId, targetDef, "uses");
+      else if (receiverRules?.syntax?.writtenAttribute) {
+        const { object, property } = getMemberAccessParts(context.sup, node);
+        const callee = node.parent?.type === "call" && node.parent.childForFieldName("function")?.id === node.id;
+        if (object?.type === memberExpressionTypeFor(context.sup) && property && !callee) {
+          (memberReads ??= []).push({ fromId, node: property });
+        }
       }
     };
 
@@ -1959,6 +1965,13 @@ export async function emitFunctionBodyEdges(
           return;
         }
         if (tryResolveChain(context, access.accessNode, fromId, "calls")) return;
+        if (receiverRules?.syntax?.writtenAttribute && access.receiver.type === memberExpressionTypeFor(context.sup)) {
+          const member = context.sup.normalizeIdentifier(
+            invokedMemberName(context.sup, access.property, context.source),
+          );
+          if (context.unit.mayNameCallable(member)) dottedReceiverCalls.push({ fromId, access });
+          return;
+        }
         const specializedCall = specialized?.onReceiverCall?.(context, access, fromId, hasLexicalBinding, node);
         if (specializedCall) {
           if (typeof specializedCall !== "boolean") (deferredSpecializedCalls ??= []).push(specializedCall);

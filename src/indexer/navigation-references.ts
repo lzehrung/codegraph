@@ -797,6 +797,7 @@ export async function findUnprovenNamedOccurrenceFile(
       if (
         result.status !== "ok" ||
         !result.definition ||
+        result.provenance?.confidence === "low" ||
         sameDef(result.definition, definition, index.languageExtensions)
       ) {
         return file;
@@ -1441,7 +1442,13 @@ export async function collectVerifiedNamedNodeReferences(
         (resolved.definition.kind === SymbolKind.Class || resolved.definition.kind === SymbolKind.TypeAlias) &&
         parsed.sup.normalizeIdentifier(resolved.definition.localName) === scopedTypeName &&
         !qualifiedTypePathEndsWith(outerTypePath, scopedTypePath, parsed, scopedTypeName);
-      if (matchesExpectedDefinition(resolved.definition) && (!typeScope || provesTypeScope)) {
+      const matches = matchesExpectedDefinition(resolved.definition) && (!typeScope || provesTypeScope);
+      if (resolved.provenance?.confidence === "low" && (matches || mayReferenceDefinition())) {
+        // An inferred receiver supplies a useful site, not proof of a complete family.
+        unresolved = true;
+        onReceiverProofUnavailable?.(fileId);
+      }
+      if (matches) {
         if (counterpart === "shared-reference") onReceiverProofUnavailable?.(fileId);
         pushVerified({
           range,

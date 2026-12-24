@@ -579,6 +579,7 @@ The C++ language tests also keep base initializer uses when the parser recovers 
 | Nested star re-exports                         | `tests/languages/python.test.ts`, `tests/reexport-cycles.test.ts`, `tests/native-semantic-parity.test.ts`  | Later star imports determine the binding through nested re-exports, including repeated sources; unrelated names and locals excluded by `__all__` do not replace it, while explicit named access remains allowed.                                                                                                                                 | Internal regression test                          | 2026-11-06 |
 
 - `tests/python-absolute-imports.test.ts` checks package roots, sibling decoys, and standalone scripts through go-to-definition, references, rename, and file edges. Memory, disk, and reopened caches agree with a cold index after initializer and sibling changes.
+- `tests/written-receivers.test.ts` and `tests/edge-corpus/python` cover Python attribute chains beside same-named members and unproven writes. Adding or removing annotations or subclass writes, moving classes, and changing inherited declarations exercise warm and cold `goToDefinition`, `findReferences`, `previewRename`, and detailed graph results.
 
 ## PHP
 

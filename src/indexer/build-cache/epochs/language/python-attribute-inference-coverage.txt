@@ -1,0 +1,1 @@
+Distinguish annotated and assignment-inferred Python attribute types in the written receiver policy.

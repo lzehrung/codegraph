@@ -6,9 +6,9 @@ class Main:
         self.repo = r
         self.made = Repo()
     def a(self, p: Repo): return p.save(1) # @goto owner_save
-    def b(self): return self.repo.save(1) # @goto owner_save @known-gap missing_cross_self_param_field observed=not_found
-    def b2(self): return self.made.save(1) # @goto owner_save @known-gap missing_cross_self_ctor_field observed=not_found
-    def c(self): return self.field.save(1) # @goto owner_save @known-gap missing_cross_self_annotated observed=not_found
+    def b(self): return self.repo.save(1) # @goto owner_save
+    def b2(self): return self.made.save(1) # @goto owner_save
+    def c(self): return self.field.save(1) # @goto owner_save
     def d(self):
         l: Repo = get(); return l.save(1) # @goto owner_save
     def e(self):

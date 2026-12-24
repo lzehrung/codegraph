@@ -1,0 +1,1 @@
+Read Python attribute receiver type evidence from its declaring class and writes.

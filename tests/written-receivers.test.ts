@@ -10,6 +10,7 @@ import { withBatch3Fixture } from "./helpers/csharp-java-batch3-fixture.js";
 import { mkTmpDir } from "./helpers/filesystem.js";
 import { coldSnapshot, probeAnswers, requestAt, snapshotOf, writeFiles, type Site } from "./helpers/warm-builds.js";
 import { expectWrittenCalls } from "./helpers/written-receiver.js";
+import { PYTHON_ATTRIBUTE_SOURCES } from "./helpers/python-attribute-fixture.js";
 
 const edits = [
   {
@@ -120,6 +121,96 @@ it.each(edits)(
       }
     } finally {
       closeDiskCacheDatabase(root, disk);
+      clearMemoryCache();
+      await rm(scratch, { recursive: true, force: true });
+    }
+  },
+);
+
+it.each(["memory", "disk"] as const)(
+  "keeps Python attribute edits and the incremental graph fresh in %s",
+  async (cache) => {
+    const scratch = await mkTmpDir("cg-python-attribute-edits-");
+    const root = path.join(scratch, "source");
+    const options = { cache, cacheDir: path.join(scratch, "cache"), threads: 1, logLevel: "silent" } as const;
+    const session = createAgentSession({ root, buildOptions: options, freshness: { policy: "manual" } });
+    const targets = ["repo.py", "decoy.py"].map((file) => ({ file, line: 3, token: "save" }));
+    const use = { file: "use.py", line: 2, token: "save" };
+    const probe = { uses: [use], declarations: targets, rename: true, detail: true };
+    const imports = "from repo import Repo\nfrom decoy import Repo as Other\n";
+    const host = (body: string): string => `${imports}from parent import Parent\nclass Host(Parent):\n${body}\n`;
+    const parent = (body: string): string => `${imports}class Parent:\n${body}\n`;
+    const construction = "    def init(self): self.repo = Repo()";
+    const annotated = host(`    repo: Repo\n${construction}`);
+    try {
+      const { "repo.py": repo, "decoy.py": decoy } = PYTHON_ATTRIBUTE_SOURCES;
+      await writeFiles(root, {
+        "repo.py": repo,
+        "decoy.py": decoy,
+        "use.py": "from host import Host\ndef run(h: Host): h.repo.save()\n",
+        "parent.py": parent("    pass"),
+      });
+      for (const [step, files, expected, complete] of [
+        ["annotation", { "host.py": annotated }, "repo.py", true],
+        ["remove annotation", { "host.py": host(construction) }, "repo.py", false],
+        [
+          "add subclass write",
+          {
+            "child.py": `${imports}from host import Host\nclass Child(Host):\n    def replace(self): self.repo = Other()\n`,
+          },
+          "repo.py",
+          false,
+        ],
+        ["remove subclass write", {}, "repo.py", false],
+        ["restore annotation", { "host.py": annotated }, "repo.py", true],
+        ["change annotation", { "host.py": host("    repo: Other") }, "decoy.py", true],
+        [
+          "competing write",
+          { "host.py": host("    def init(self): self.repo = Repo()\n    def replace(self): self.repo = Other()") },
+          null,
+          false,
+        ],
+        [
+          "move class",
+          { "host.py": "from moved import Host\n", "moved.py": host("    repo: Other") },
+          "decoy.py",
+          true,
+        ],
+        ["no declaration", { "moved.py": host("    pass") }, null, false],
+        ["base gains attribute", { "parent.py": parent("    repo: Repo") }, "repo.py", true],
+        ["restore", { "parent.py": parent("    pass"), "host.py": annotated }, "repo.py", true],
+      ] as const) {
+        await writeFiles(root, files);
+        if (step === "remove subclass write") await rm(path.join(root, "child.py"));
+        if (step === "restore") await rm(path.join(root, "moved.py"));
+        const full = await coldSnapshot(root);
+        const cold = await probeAnswers(root, full, probe);
+        const site = "use.py:2:26";
+        expect(cold.gotos, step).toEqual([expected ? `${expected}:3:9` : "not_found"]);
+        expect(
+          cold.calls.filter((edge) => edge.includes(":save @")),
+          step,
+        ).toEqual(expected ? [`use.py:run -> ${expected}:save @${site}`] : []);
+        for (const [i, { file }] of targets.entries()) {
+          const sites = [`${file}:3:9`, ...(file === expected ? [site] : [])];
+          expect(cold.references[i], step).toEqual({ coverage: complete ? "complete" : "partial", sites });
+          expect(cold.renames[i], step).toMatchObject({ safe: complete, sites });
+        }
+        session.invalidate();
+        const warm = await session.loadProject();
+        expect(warm.symbolGraph, step).toEqual(full.symbolGraph);
+        expect(await probeAnswers(root, warm, probe), step).toEqual(cold);
+        if (cache === "disk") {
+          closeDiskCacheDatabase(root, options);
+          clearMemoryCache();
+          const reopened = await buildProjectIndexIncremental(root, options);
+          const snapshot = await snapshotOf(root, reopened);
+          expect(snapshot.symbolGraph, step).toEqual(full.symbolGraph);
+          expect(await probeAnswers(root, snapshot, probe), step).toEqual(cold);
+        }
+      }
+    } finally {
+      closeDiskCacheDatabase(root, options);
       clearMemoryCache();
       await rm(scratch, { recursive: true, force: true });
     }

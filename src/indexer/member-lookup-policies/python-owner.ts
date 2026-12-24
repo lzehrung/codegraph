@@ -7,7 +7,7 @@ import type { ParsedFileContext } from "../parse-context.js";
 import { ensureParsedContextForIndex } from "../parsed-cache.js";
 import { isPythonDottedImportBinding, pythonDottedImportPackageFile } from "../python-dotted-imports.js";
 import { definitionIdentityKey } from "../reference-context.js";
-import type { ProjectIndex, SymbolDef } from "../types.js";
+import type { ModuleIndex, ProjectIndex, SymbolDef } from "../types.js";
 import type { MemberLookupPolicy, OwnerHooks, ReceiverClassRef, ReceiverResolutionCache } from "./types.js";
 
 type ParsedFileLoader = (file: string) => Promise<ParsedFileContext | null>;
@@ -69,27 +69,40 @@ export const pythonQualifiedOwner: NonNullable<OwnerHooks["qualified"]> = (
   if (!use) return null;
   const chain = collectMemberAccessChain({ sup, source: use.source, chainNode: use.node });
   if (!chain || !isReceiverNameNode(sup, chain.base.type)) return null;
+  return pythonQualifiedPath(index, mod, chain.base, [baseName, ...path], use, sup, deps);
+};
+
+export function pythonQualifiedPath(
+  index: ProjectIndex,
+  mod: ModuleIndex,
+  root: SyntaxNodeLike,
+  names: readonly string[],
+  use: NonNullable<Parameters<NonNullable<OwnerHooks["qualified"]>>[6]>,
+  sup: Parameters<NonNullable<OwnerHooks["qualified"]>>[5],
+  deps: Parameters<NonNullable<OwnerHooks["qualified"]>>[7],
+): SymbolDef | null {
   const scope = use.scopeIndex ?? deps.getScopeIndex(index, mod, use.source, sup, use.tree);
-  const binding = deps.pythonImportAtUse(mod, chain.base, use.source, use.tree, sup, scope);
+  const rootName = names[0]!;
+  const binding = deps.pythonImportAtUse(mod, root, use.source, use.tree, sup, scope, rootName);
   if (!binding || binding.kind !== "namespace") return null;
-  const names = [baseName, ...path];
   for (let count = names.length - 1; count >= 1; count -= 1) {
     const moduleFile = deps.pythonDottedPhraseAtUse(
       index,
       mod,
-      chain.base,
+      root,
       names.slice(0, count).join("."),
       use.source,
       use.tree,
       sup,
       scope,
+      rootName,
     );
     if (moduleFile === undefined) continue;
     return moduleFile ? (deps.resolveExportPath(index, moduleFile, names.slice(count), sup) ?? null) : null;
   }
   const file = isPythonDottedImportBinding(binding) ? pythonDottedImportPackageFile(index, binding) : binding.resolved;
-  return typeof file === "string" ? (deps.resolveExportPath(index, file, path, sup) ?? null) : null;
-};
+  return typeof file === "string" ? (deps.resolveExportPath(index, file, names.slice(1), sup) ?? null) : null;
+}
 
 /** Class defaults and writes of `self.name` belong to the nearest class, not an enclosing or nested class. */
 function pythonAttributeOwner(name: SyntaxNodeLike, instance: boolean): SyntaxNodeLike | undefined {
@@ -148,6 +161,15 @@ export const pythonAttributeFamilyUnproven: NonNullable<MemberLookupPolicy["refe
   if (!owner) return false;
   const normalize = sup.normalizeIdentifier;
   const wanted = normalize(name.text);
+  // Slot declarations contain string names that a reference-based rename cannot update.
+  if (
+    instance &&
+    owner.childForFieldName("body")?.namedChildren.some((statement) => {
+      const left = statement.namedChildren[0]?.childForFieldName("left");
+      return !!left && normalize(left.text) === "__slots__";
+    })
+  )
+    return true;
   const ownerStart = owner.startIndex;
   const ownerEnd = owner.endIndex;
   let hasDefault = !instance;
