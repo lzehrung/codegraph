@@ -1097,10 +1097,9 @@ describe("Rust written receiver review cases", () => {
       ],
       calls: [`src/lib.rs:inner -> src/b.rs:save @${inner}`, `src/lib.rs:outer -> src/a.rs:save @${outer}`],
     });
-    // @known-gap wrong_rust_nested_alias_uses: the outer annotation's edge points to the inner alias's type.
     expect(detailedEdges(root, snapshot.symbolGraph, "uses")).toEqual([
       "src/lib.rs:inner -> src/b.rs:Repo @",
-      "src/lib.rs:outer -> src/b.rs:Repo @",
+      "src/lib.rs:outer -> src/a.rs:Repo @",
     ]);
   });
 

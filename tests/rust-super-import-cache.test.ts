@@ -11,7 +11,7 @@ import {
   rustSuperAnswers,
   rustSuperSources,
 } from "./helpers/rust-super-import-fixture.js";
-import { bindings, edges, probeAnswers, snapshotOf } from "./helpers/warm-builds.js";
+import { bindings, coldSnapshot, edges, probeAnswers, snapshotOf } from "./helpers/warm-builds.js";
 
 const [legacy, modern] = RUST_PARENT_PATHS;
 const moved = "src/archived.rs";
@@ -460,7 +460,21 @@ it.each(modes)("matches %s and cold through conventional module directory change
   });
 });
 
-it.each(modes)("keeps renames unsafe through an unplaced inline public forward in %s", async (mode) => {
+it("keeps the rename of a module that names a file unsafe", async () => {
+  const sources = {
+    "Cargo.toml": '[package]\nname = "module_file"\nversion = "0.1.0"\nedition = "2021"\n',
+    "src/lib.rs": "mod model;\npub use model::ping;\n",
+    "src/model.rs": "pub fn ping() {}\n",
+  };
+  await withBatch3Fixture("cg-rust-module-file-", sources, async ({ root }) => {
+    const declarations = [{ file: "src/lib.rs", line: 1, token: "model" }];
+    const answers = await probeAnswers(root, await coldSnapshot(root), { uses: [], declarations, rename: true });
+    expect(answers.references[0]).toMatchObject({ coverage: "complete", sites: ["src/lib.rs:1:5", "src/lib.rs:2:9"] });
+    expect(answers.renames[0]).toMatchObject({ safe: false });
+  });
+});
+
+it.each(modes)("keeps renames unsafe through an inline public forward in %s", async (mode) => {
   const model = "src/model.rs";
   const consumer = "src/consumer.rs";
   const sources = {
@@ -480,7 +494,7 @@ it.each(modes)("keeps renames unsafe through an unplaced inline public forward i
       const read = async (index: ProjectIndex) => probeAnswers(root, await snapshotOf(root, index), probe);
       const expected = await read(cold);
       expect(await read(warm), label).toEqual(expected);
-      expect(expected.gotos, label).toEqual(["not_found"]);
+      expect(expected.gotos, label).toEqual([`${model}:1:8`]);
       const importColumn = publicForward ? 33 : 29;
       const sites = [`${model}:1:8`, `${model}:2:${importColumn}`];
       expect(expected.references, label).toEqual([{ coverage: publicForward ? "partial" : "complete", sites }]);

@@ -97,6 +97,14 @@ import {
   rustMacroFieldSelector,
   rustPatternBindingVisibleAt,
 } from "./scope-binding-policies/rust-binding.js";
+import {
+  rustImportAlias,
+  rustImportOwner,
+  rustModuleAt,
+  rustNameReaches,
+  rustOpensParent,
+  rustPathBefore,
+} from "./scope-binding-policies/rust-modules.js";
 import { rustAcceptsOrdinaryLocal, rustStatementPatterns } from "./scope-binding-policies/rust-pattern-syntax.js";
 import { bindRustPattern } from "./scope-binding-policies/rust-patterns.js";
 import {
@@ -197,8 +205,6 @@ export type ScopeNodeRow = {
   typeParameterListField?: string;
   /** A function receiver's syntax can declare type parameters without a separate parameter list. */
   receiverTypeParameterNames?: (declaration: SyntaxNodeLike) => readonly SyntaxNodeLike[] | undefined;
-  /** Declaration types whose generic type parameters can shadow a bare function return type. */
-  returnTypeParameterOwnerTypes?: ReadonlySet<string>;
   /**
    * Use-node types that occur only in type syntax (TypeScript `type_identifier`). Such a use skips value bindings, and
    * any other use skips type-parameter bindings, so a value `R` still reaches `import * as R` beside a generic `<R>`.
@@ -390,6 +396,24 @@ export type ScopeNodeRow = {
    * A file-local walk collects these bindings together with ordinary occurrences.
    */
   unprovenNameReads?: (lookup: ScopeLookup) => ScopeNameReadWalk;
+  /** Modules declared inside a file: where an import binds, and which of the file's scopes a path reads. */
+  inlineModules?: Readonly<{
+    importOwner: (imp: ImportBinding, root: SyntaxNodeLike) => SyntaxNodeLike | null;
+    opensParent: (imp: ImportBinding) => boolean;
+    pathBefore: (name: SyntaxNodeLike) => string[] | undefined;
+    /** Null: the path leaves the file. Undefined: the scopes of the file do not place it. */
+    moduleAt: (
+      from: Scope,
+      path: readonly string[],
+      normalize: (name: string) => string,
+      returns?: boolean,
+    ) => Scope | null | undefined;
+    /** Whether a wildcard import in `scope` sees this name of `module`. */
+    reaches: (scope: Scope, module: Scope, binding: Binding, root: SyntaxNodeLike) => boolean;
+    /** Declarations whose textual scope reaches into the modules after them. */
+    textualDeclaration: string;
+    aliasDeclaration: string;
+  }>;
 };
 
 const RUST_ITEM_DECLARATION_TYPES: ReadonlySet<string> = new Set([
@@ -404,7 +428,13 @@ const RUST_ITEM_DECLARATION_TYPES: ReadonlySet<string> = new Set([
   "type_item",
   "macro_definition",
 ]);
-const RUST_TYPE_NAMESPACE_DECLARATIONS: ReadonlySet<string> = new Set(["mod_item", "enum_item", "trait_item"]);
+const RUST_TYPE_NAMESPACE_DECLARATIONS: ReadonlySet<string> = new Set([
+  "mod_item",
+  "enum_item",
+  "trait_item",
+  "type_item",
+  "union_item",
+]);
 
 /** These identifier parents do not denote bare value uses. */
 const RUST_NON_VALUE_IDENTIFIER_PARENTS: ReadonlySet<string> = new Set([
@@ -450,20 +480,17 @@ function rustScopedValueName(use: SyntaxNodeLike): boolean {
   return true;
 }
 
-/** A bare Rust return type can name a type parameter of its function or an enclosing generic owner. */
-export function rustGenericReturnTypeParameter(
-  row: ScopeNodeRow,
-  use: SyntaxNodeLike,
-  normalizeIdentifier: (name: string) => string,
-): boolean {
-  const functionNode = use.parent;
-  if (use.type !== "type_identifier" || functionNode?.type !== "function_item") return false;
-  if (!fieldIncludesNode(functionNode, "return_type", use)) return false;
-  const owners = row.returnTypeParameterOwnerTypes;
-  if (!owners) return false;
+const RUST_GENERIC_OWNERS: ReadonlySet<string> = new Set([
+  ...["function_item", "function_signature_item", "impl_item", "trait_item"],
+  ...["struct_item", "enum_item", "union_item", "type_item"],
+]);
+
+/** Whether a type name, alone or before `::`, is a type parameter of a declaration around it. */
+export function rustTypeParameter(use: SyntaxNodeLike, normalizeIdentifier: (name: string) => string): boolean {
+  if (use.type !== "type_identifier" && use.parent?.childForFieldName("path")?.id !== use.id) return false;
   let name: string | undefined;
-  for (let owner: SyntaxNodeLike | null = functionNode; owner; owner = owner.parent) {
-    if (!owners.has(owner.type)) continue;
+  for (let owner = use.parent; owner; owner = owner.parent) {
+    if (!RUST_GENERIC_OWNERS.has(owner.type)) continue;
     const parameters = owner.childForFieldName("type_parameters");
     if (!parameters) continue;
     name ??= normalizeIdentifier(use.text);
@@ -484,6 +511,7 @@ function rustNamespaceHidesBinding(
   normalizeIdentifier: (name: string) => string,
 ): boolean {
   if (!use.parent) return false;
+  if (rustTypeParameter(use, normalizeIdentifier)) return true;
   if (use.type === "type_identifier") {
     if (binding.kind === "param") {
       // A closure binds values, not the types in its signature or body.
@@ -494,7 +522,6 @@ function rustNamespaceHidesBinding(
     const parent = use.parent;
     const recordName = parent.type === "struct_expression" && fieldIncludesNode(parent, "name", use);
     const bareReturn = parent.type === "function_item" && fieldIncludesNode(parent, "return_type", use);
-    if (bareReturn && rustGenericReturnTypeParameter(row, use, normalizeIdentifier)) return true;
     if (recordName || bareReturn) return isValueNamespaceBinding(binding);
     return false;
   }
@@ -513,7 +540,7 @@ function rustNamespaceHidesBinding(
     const localValue = !declaration || !RUST_ITEM_DECLARATION_TYPES.has(declaration.type);
     if (localValue && rustScopedValueName(use)) return true;
     const earlier = binding.earlierSameScope;
-    return earlier?.kind === "class" || earlier?.kind === "type" || earlier?.kind === "namespace";
+    return !!earlier?.import || earlier?.kind === "class" || earlier?.kind === "type";
   }
   const parent = use.parent;
   const qualifiedTuplePattern =
@@ -604,6 +631,7 @@ export function localHiddenByGate(
   row: ScopeNodeRow,
   binding: { kind?: Binding["kind"]; node?: SyntaxNodeLike },
 ): boolean {
+  if (row.inlineModules) return binding.node?.parent?.type !== row.inlineModules.textualDeclaration;
   const isLocal = binding.kind === "local" || binding.kind === "param";
   return isLocal && !!binding.node && !!row.localVariableNameTypes?.has(binding.node.type);
 }
@@ -1032,8 +1060,7 @@ export const SCOPE_NODE_ROWS: Record<string, ScopeNodeRow> = {
     parameterParents: new Set(["parameter", "closure_parameters"]),
     functionNameTypes: new Set(["function_item"]),
     classNameTypes: new Set(["struct_item", "mod_item"]),
-    typeNameTypes: new Set(["trait_item", "enum_item"]),
-    returnTypeParameterOwnerTypes: new Set(["function_item", "impl_item", "trait_item"]),
+    typeNameTypes: new Set(["trait_item", "enum_item", "type_item", "union_item"]),
     enumMemberTypes: new Set(["enum_variant"]),
     variableDeclarationTypes: new Set(["let_declaration", "const_item", "static_item"]),
     patternBindingTypes: new Set(["let_declaration", "const_item", "static_item"]),
@@ -1042,7 +1069,7 @@ export const SCOPE_NODE_ROWS: Record<string, ScopeNodeRow> = {
     patternMayShadow: rustDoubtfulPatternRead,
     acceptLocalCapture: rustAcceptsOrdinaryLocal,
     statementDeclarations: (node, hoisting) => (hoisting ? undefined : rustStatementPatterns(node)),
-    bindingRules: { nonLexicalUse: rustMacroFieldSelector },
+    bindingRules: { nonLexicalUse: (node) => rustMacroFieldSelector(node) || !!rustImportAlias(node) },
     nonLexicalUse: rustFieldReadSelector,
     memberContainerTypes: new Set(["impl_item"]),
     // A parameter's `type` field is a sibling of its `pattern`, not a nested pattern. A tuple or
@@ -1065,6 +1092,15 @@ export const SCOPE_NODE_ROWS: Record<string, ScopeNodeRow> = {
     wholeScopeDeclarationTypes: RUST_ITEM_DECLARATION_TYPES,
     // A macro's tokens are not parsed: a `name =` label and a `{name}` capture may name a variable in scope.
     unprovenNameReads: createRustNameReadWalk,
+    inlineModules: {
+      importOwner: rustImportOwner,
+      opensParent: rustOpensParent,
+      pathBefore: rustPathBefore,
+      moduleAt: rustModuleAt,
+      reaches: rustNameReaches,
+      textualDeclaration: "macro_definition",
+      aliasDeclaration: "type_item",
+    },
   },
   c: {
     ...C_SCOPE_NODES,

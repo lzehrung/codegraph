@@ -7,6 +7,7 @@ import { writtenReceivers } from "./written.js";
 import { closureParameterShadowCell } from "../../helpers/closure-parameter-shadow-fixture.js";
 import { typeParameterReceiverCell } from "../../helpers/type-parameter-receiver-fixture.js";
 import { RUST_PARENT_PATHS, RUST_SUPER_CALL, rustSuperSources } from "../../helpers/rust-super-import-fixture.js";
+import { RUST_BLOCK_PARENT_GLOB_SOURCES, RUST_INLINE_SELF_SOURCES } from "../../helpers/rust-inline-module-fixture.js";
 
 const written = writtenReceivers("rust");
 export const rustOmissions: readonly CallFormOmission[] = [
@@ -27,6 +28,53 @@ export const rustOmissions: readonly CallFormOmission[] = [
 
 export const rustCells: MatrixCell[] = [
   ...written.cells,
+  {
+    id: "rust/inline-test-parent-glob",
+    language: "rust",
+    callForm: "bare-call",
+    files: {
+      "src/lib.rs": [
+        "fn helper() {}",
+        "mod decoy { pub fn helper() {} }",
+        "#[cfg(test)]",
+        "mod tests {",
+        "    use super::*;",
+        "    fn verify() { helper(); }",
+        "}",
+      ].join("\n"),
+    },
+    use: { file: "src/lib.rs", line: 6, token: "helper" },
+    expected: { file: "src/lib.rs", line: 1, token: "helper" },
+    decoy: { file: "src/lib.rs", line: 2, token: "helper" },
+    decoyKind: "callable",
+    edge: { label: "calls", fromFile: "src/lib.rs", fromName: "verify", atUse: true },
+  },
+  {
+    id: "rust/block-parent-glob",
+    language: "rust",
+    callForm: "bare-call",
+    files: RUST_BLOCK_PARENT_GLOB_SOURCES,
+    use: { file: "src/lib.rs", line: 6, token: "helper" },
+    expected: { file: "src/lib.rs", line: 1, token: "helper" },
+    decoy: { file: "src/decoy.rs", line: 1, token: "helper" },
+    decoyKind: "callable",
+    edge: { label: "calls", fromFile: "src/lib.rs", fromName: "run", atUse: true },
+  },
+  {
+    id: "rust/block-use-call",
+    language: "rust",
+    callForm: "bare-call",
+    files: {
+      "src/lib.rs":
+        "mod target;\nfn helper() {}\nfn run() {\n    { use crate::target::helper; { helper(); } }\n    helper();\n}\n",
+      "src/target.rs": "pub fn helper() {}\n",
+    },
+    use: { file: "src/lib.rs", line: 4, token: "helper", occurrence: 2 },
+    expected: { file: "src/target.rs", line: 1, token: "helper" },
+    decoy: { file: "src/lib.rs", line: 2, token: "helper" },
+    decoyKind: "callable",
+    edge: { label: "calls", fromFile: "src/lib.rs", fromName: "run", atUse: true },
+  },
   {
     id: "rust/written-return-local",
     language: "rust",
@@ -410,6 +458,28 @@ export const rustCells: MatrixCell[] = [
     decoy: { file: "src/decoy_mod.rs", line: 1, token: "add" },
     decoyKind: "callable",
     edge: { label: "calls", fromFile: "src/consumer.rs", fromName: "sum_pair" },
+  },
+  {
+    id: "rust/inline-self-call",
+    language: "rust",
+    callForm: "qualified-call",
+    files: RUST_INLINE_SELF_SOURCES,
+    use: { file: "src/lib.rs", line: 4, token: "helper" },
+    expected: { file: "src/lib.rs", line: 3, token: "helper" },
+    decoy: { file: "src/lib.rs", line: 1, token: "helper" },
+    decoyKind: "callable",
+    edge: { label: "calls", fromFile: "src/lib.rs", fromName: "run", atUse: true },
+  },
+  {
+    id: "rust/inline-self-does-not-open-parent",
+    language: "rust",
+    callForm: "qualified-call",
+    files: RUST_INLINE_SELF_SOURCES,
+    use: { file: "src/lib.rs", line: 6, token: "helper" },
+    expected: "not_found",
+    decoy: { file: "src/lib.rs", line: 1, token: "helper" },
+    decoyKind: "callable",
+    edge: { label: "calls", fromFile: "src/lib.rs", fromName: "later", atUse: true },
   },
   {
     id: "rust/inherited-member",

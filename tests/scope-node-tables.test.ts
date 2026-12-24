@@ -132,7 +132,6 @@ const SCOPE_NODE_LIST_FIELDS = [
   "parameterParents",
   "typeScopeParameterParents",
   "patternBindingTypes",
-  "returnTypeParameterOwnerTypes",
   "shortVariableDeclarationTypes",
   "typeNameTypes",
   "typeOnlyParentTypes",
@@ -151,6 +150,7 @@ const SCOPE_NODE_LIST_FIELDS = [
 /** Row fields that hold behavior or a call/declaration shape rather than a bare node-type list. */
 const SCOPE_NODE_SHAPE_FIELDS = new Set<string>([
   "acceptLocalCapture",
+  "inlineModules",
   "alternateParameterField",
   "bindingRules",
   "declarationOutsideScope",

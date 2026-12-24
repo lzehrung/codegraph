@@ -1,6 +1,7 @@
 import { sliceText, toRange } from "../util/ast.js";
 import { getNativeSyntaxTreeExecution } from "../native/tree-sitter-native.js";
 import { ProjectedSyntaxTree } from "../native/projected-tree.js";
+import { fileIdentityKey } from "../util/paths.js";
 import { collectParseErrorRanges } from "./parse-errors.js";
 import { getMemberAccessParts, isMemberAccessNode } from "../util/member-access.js";
 import { declarationKindToBindingKind } from "./declarations.js";
@@ -19,6 +20,7 @@ import { cScopeName, cTagRole } from "../languages/definitions/c.js";
 import type { LanguageSupport } from "../languages.js";
 import { generatedMembersIn } from "../languages/generated-members.js";
 import {
+  isValueNamespaceBinding,
   bindingCoversUse,
   bindingHiddenFromUse,
   headerParameterNamedLikeType,
@@ -211,7 +213,11 @@ export function buildScopeIndexFromSource(
     return binding;
   };
 
-  const addImportBinding = (name: string, kind: BindingKind, importBinding: ImportBinding): void => {
+  const modules = row.inlineModules;
+  /** Imports to follow, and uses to look up, once every module of the file is known. */
+  const writtenImports: { scope: Scope; imp: ImportBinding; binding?: Binding }[] = [];
+  const lateUses: { scope: Scope; node: SyntaxNodeLike; path: string[] | undefined }[] = [];
+  const addImportBinding = (target: Scope, name: string, kind: BindingKind, importBinding: ImportBinding): void => {
     const binding: Binding = {
       name,
       canonicalName: normalizeIdentifier(name),
@@ -223,19 +229,36 @@ export function buildScopeIndexFromSource(
       bindingRules?.usesTagNamespace && importBinding.kind === "named" && importBinding.cNamespace === "tag"
         ? cScopeName(binding.canonicalName, "tag")
         : binding.canonicalName;
-    rootScope.map.set(key, binding);
+    const { parent } = target;
+    const first = modules && (target.map.get(key) ?? (parent?.kind === "function" ? parent.map.get(key) : undefined));
+    if (first) {
+      // The first of two imports keeps the name, as in the import lookup. `use a::b;` can stand next to `mod b;`, and
+      // `use core::ptr;` in the body of a function leaves its parameter `ptr` in reach.
+      if (first.earlierSameScope) binding.earlierSameScope = first.earlierSameScope;
+      first.earlierSameScope = binding;
+      return;
+    }
+    if (modules && importBinding.kind === "named") writtenImports.push({ scope: target, imp: importBinding, binding });
+    target.map.set(key, binding);
   };
-
+  const bindImport = (target: Scope, imp: ImportBinding): void => {
+    if (imp.kind === "default") addImportBinding(target, imp.local, "importDefault", imp);
+    else if (imp.kind === "named") addImportBinding(target, imp.local, "importNamed", imp);
+    else if (imp.kind === "namespace") addImportBinding(target, imp.localNS, "namespace", imp);
+    else if (modules && !(target.node.type === "declaration_list" && modules.opensParent(imp))) {
+      (target.starImports ??= []).push(imp);
+      writtenImports.push({ scope: target, imp });
+    }
+  };
+  /** Imports written in a module body or a block, by the start of that node. */
+  const innerImports = new Map<number, ImportBinding[]>();
   for (const imp of imports) {
-    if (imp.kind === "default") {
-      addImportBinding(imp.local, "importDefault", imp);
-    }
-    if (imp.kind === "named") {
-      addImportBinding(imp.local, "importNamed", imp);
-    }
-    if (imp.kind === "namespace") {
-      addImportBinding(imp.localNS, "namespace", imp);
-    }
+    const owner = modules ? modules.importOwner(imp, tree.rootNode) : tree.rootNode;
+    if (!owner) continue;
+    const written = innerImports.get(owner.startIndex);
+    if (!owner.parent) bindImport(rootScope, imp);
+    else if (written) written.push(imp);
+    else innerImports.set(owner.startIndex, [imp]);
   }
 
   const checksParseErrors =
@@ -541,6 +564,17 @@ export function buildScopeIndexFromSource(
   const addDecl = (nameNode: SyntaxNodeLike, kind: BindingKind, generated?: GeneratedMember): void => {
     const target = nonLocalDeclarationScope(nameNode);
     if (target) addBinding(target, nameNode, kind, generated);
+  };
+
+  /** `type Name = T;` names nothing in an impl, and beside another `Name` each belongs to one build configuration. */
+  const aliasYields = (alias: SyntaxNodeLike, nameNode: SyntaxNodeLike): boolean => {
+    if (alias.type !== modules?.aliasDeclaration) return false;
+    if (row.memberContainerTypes?.has(alias.parent?.parent?.type ?? "")) return true;
+    const scope = stack[stack.length - 1] ?? rootScope;
+    const rival = scope.map.get(normalizeIdentifier(sliceText(nameNode, source)));
+    if (!rival || isValueNamespaceBinding(rival)) return false;
+    if (rival.node?.parent?.type === alias.type) delete rival.def;
+    return true;
   };
 
   const addHoistedDecl = (nameNode: SyntaxNodeLike, kind: BindingKind): void => {
@@ -1326,7 +1360,13 @@ export function buildScopeIndexFromSource(
     }
   };
 
-  const nameReads = row.unprovenNameReads?.(lookup);
+  /** Names whose uncertain reads found nothing; a wildcard import of a module further down can still bring them. */
+  const missedReads = new Set<string>();
+  const nameReads = row.unprovenNameReads?.((name, node, accept) => {
+    const found = lookup(name, node, accept);
+    if (!found && modules) missedReads.add(normalizeIdentifier(name));
+    return found;
+  });
   const patternMayShadowInWalk = nameReads?.patternMayShadow;
 
   const walk = (node: SyntaxNodeLike) => {
@@ -1401,7 +1441,7 @@ export function buildScopeIndexFromSource(
     }
     if (row.typeNameTypes?.has(nodeType)) {
       const name = node.childForFieldName("name");
-      if (name && bindsName(name)) addDecl(name, "type");
+      if (name && bindsName(name) && !aliasYields(node, name)) addDecl(name, "type");
     }
     if (row.enumMemberTypes?.has(nodeType)) {
       const name = node.childForFieldName("name");
@@ -1494,6 +1534,14 @@ export function buildScopeIndexFromSource(
           node,
           parent: stack[stack.length - 1],
         };
+        const written = innerImports.get(node.startIndex);
+        if (written) for (const imp of written) bindImport(scope, imp);
+        if (modules && nodeType === "declaration_list") {
+          const name = node.parent?.childForFieldName("name");
+          const declared = name && scope.parent?.map.get(normalizeIdentifier(sliceText(name, source)));
+          if (declared) declared.module = scope;
+          if (!written?.some(modules.opensParent)) scope.gate = "def";
+        }
         attachPendingNames(scope);
         stack.push(scope);
         allScopes.push(scope);
@@ -1623,11 +1671,16 @@ export function buildScopeIndexFromSource(
           const receiverPropertyUse = !!receiverProperty && isImplicitReceiverPropertyName(node);
           const name = sliceText(node, source);
           lexicalBinding = receiverPropertyUse ? lookupOutsideFunctions(name) : lookup(name, node);
-          const canonical = canonicalUseName(name, node);
-          const deferred = deferToScope(canonical, lexicalBinding, node);
-          const useId = node.id;
-          if (deferred && useId !== undefined) queueUse(deferred, useId);
-          else if (lexicalBinding) attachOccurrence(lexicalBinding, node);
+          const path = modules?.pathBefore(node);
+          if (modules && (path || !lexicalBinding)) {
+            lateUses.push({ scope: stack[stack.length - 1] ?? rootScope, node, path });
+          } else {
+            const canonical = canonicalUseName(name, node);
+            const deferred = deferToScope(canonical, lexicalBinding, node);
+            const useId = node.id;
+            if (deferred && useId !== undefined) queueUse(deferred, useId);
+            else if (lexicalBinding) attachOccurrence(lexicalBinding, node);
+          }
         }
       }
     }
@@ -1738,6 +1791,41 @@ export function buildScopeIndexFromSource(
     }
   }
   closeScope(rootScope);
+  for (const { scope, imp, binding } of writtenImports) {
+    const path = imp.from.split("::");
+    if (!binding) path.pop();
+    const returns = typeof imp.resolved === "string" && fileIdentityKey(imp.resolved) === fileIdentityKey(file);
+    const module = modules?.moduleAt(scope, path, normalizeIdentifier, returns);
+    if (!module) continue;
+    if (!binding) {
+      scope.starImports = scope.starImports!.filter((star) => star !== imp);
+      for (const [name, target] of module.map) {
+        if (scope.map.has(name) || !modules!.reaches(scope, module, target, tree.rootNode)) continue;
+        scope.map.set(name, target);
+        if (missedReads.has(name)) target.occurrencesComplete = false;
+        stealCoveredOccurrences(scope, target, name);
+      }
+      continue;
+    }
+    const target = imp.kind === "named" ? module.map.get(normalizeIdentifier(imp.imported)) : undefined;
+    if (imp.kind !== "named" || !target || target === binding) continue;
+    // The import names the item, and so does each use of a name the import keeps.
+    if (binding.occurrencesComplete === false) target.occurrencesComplete = false;
+    if (imp.importedRange) target.occurrences.push(imp.importedRange);
+    if (target.canonicalName === binding.canonicalName) target.occurrences.push(...binding.occurrences);
+    const only = scope.map.get(binding.canonicalName) === binding && !binding.earlierSameScope;
+    if (only) scope.map.set(binding.canonicalName, target);
+  }
+  for (const { scope, node, path } of lateUses) {
+    // Whether a crate path returns to this file is proven when the occurrence is read.
+    const module = path && modules?.moduleAt(scope, path, normalizeIdentifier, true);
+    if (module === null) continue;
+    const name = canonicalUseName(sliceText(node, source), node);
+    const candidates = new Set([lookupCovering(module ?? scope, node, name, false)]);
+    // An import can name this file, so a path that no scope places can still end at an item of its root.
+    if (path && !module) candidates.add(lookupCovering(rootScope, node, name, false));
+    for (const binding of candidates) if (binding) attachOccurrence(binding, node);
+  }
   if (unprovenDeferredNames && deferredBindings) {
     for (const [owner, names] of unprovenDeferredNames) {
       for (const name of names) deferredBindings.markUnproven(allScopes, owner, name);

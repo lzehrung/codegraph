@@ -13,6 +13,33 @@ import {
 
 const RUST_STRING_LITERAL_TYPES: Readonly<Record<string, true>> = { string_literal: true, raw_string_literal: true };
 
+function rustConditionalItem(node: SyntaxNodeLike): boolean {
+  for (let sibling = node.previousNamedSibling; sibling; sibling = sibling.previousNamedSibling) {
+    if (isCommentNode(sibling)) continue;
+    if (sibling.type !== "attribute_item") break;
+    const name = sibling.namedChildren[0]?.namedChildren[0]?.text;
+    if (name === "cfg" || name === "cfg_attr") return true;
+  }
+  return false;
+}
+
+/** No single same-scope callable owns a name with conditional alternatives. */
+export function rustConditionalCallableFamily(
+  declaration: SyntaxNodeLike,
+  normalize: (name: string) => string,
+): boolean {
+  const item = declaration.parent;
+  if (!item?.parent || (item.type !== "macro_definition" && item.type !== "function_item")) return false;
+  const conditional = rustConditionalItem(item);
+  if (!conditional && item.type === "function_item") return false;
+  const name = normalize(declaration.text);
+  return item.parent.namedChildren.some((sibling) => {
+    if (sibling.type !== item.type || sibling.id === item.id) return false;
+    const other = sibling.childForFieldName("name");
+    return !!other && normalize(other.text) === name && (conditional || rustConditionalItem(sibling));
+  });
+}
+
 /** `value.field` and `(value.field)()` read fields; `value.method::<T>()` calls a method. */
 export function rustFieldReadSelector(node: SyntaxNodeLike): boolean {
   const access = node.parent;
@@ -50,7 +77,8 @@ export function rustQualifiedAliasBlocker(
   const qualifier = rustQualifiedNameRoot(node);
   if (!qualifier) return undefined;
   const binding = bindingAt(qualifier);
-  if (!binding) return "unplaced";
+  // The members of an aliased type are not looked up.
+  if (!binding || binding.node?.parent?.type === "type_item") return "unplaced";
   const imp = binding.import;
   if (!imp || typeof imp.resolved === "string") return undefined;
   return isRustRelativeSpecifier(imp.from) ? "unplaced" : "external";

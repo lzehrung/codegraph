@@ -34,10 +34,17 @@ file deref-omits-member-false-complete/src/main.rs -> deref-omits-member-false-c
 file deref-omits-member-false-complete/src/main.rs -> external:std::ops raw=std::ops
 file explicit-field-labels/src/lib.rs -> explicit-field-labels/src/repo.rs raw=repo
 file for-imported-unit/src/lib.rs -> for-imported-unit/src/units.rs raw=units
+file inline-module-name-leak/examples/wildcard_types.rs -> external:edge_inline_module_name_leak::Mode::* raw=edge_inline_module_name_leak::Mode::*
+file inline-module-name-leak/src/lib.rs -> external:block_glob raw=block_glob
+file inline-module-name-leak/src/lib.rs -> external:core raw=core
+file inline-module-name-leak/src/lib.rs -> external:count_scope raw=count_scope
 file inline-module-name-leak/src/lib.rs -> external:inline_outer raw=inline_outer
 file inline-module-name-leak/src/lib.rs -> external:inner raw=inner
+file inline-module-name-leak/src/lib.rs -> external:isolated raw=isolated
+file inline-module-name-leak/src/lib.rs -> external:std::io::* raw=std::io::*
 file inline-module-name-leak/src/lib.rs -> inline-module-name-leak/src/lib.rs raw=super::super::ping
 file inline-module-name-leak/src/lib.rs -> inline-module-name-leak/src/model.rs raw=model
+file inline-module-name-leak/src/lib.rs -> inline-module-name-leak/src/orphan.rs raw=orphan
 file invalid-path-dependency/src/lib.rs -> invalid-path-dependency/src/crate_a.rs raw=crate_a
 file nested-import-alias/src/lib.rs -> external:nested raw=nested
 file nested-import-alias/src/lib.rs -> nested-import-alias/src/a.rs raw=a
@@ -218,6 +225,7 @@ symbol cross-file-written-types/src/lib.rs::Entry@import -[Entry]-> cross-file-w
 symbol cross-file-written-types/src/lib.rs::Entry@import -[Repo]-> cross-file-written-types/src/data.rs::Repo@1:12
 symbol cross-file-written-types/src/lib.rs::Repo@import -[Repo]-> cross-file-written-types/src/data.rs::Repo@1:12
 symbol cross-file-written-types/src/lib.rs::annotated@68:8 -[uses]-> cross-file-written-types/src/data.rs::Repo@1:12
+symbol cross-file-written-types/src/lib.rs::call@87:12 -[calls]-> cross-file-written-types/src/lib.rs::helper@84:8 site=87:39
 symbol cross-file-written-types/src/lib.rs::call@87:12 -[member_of]-> cross-file-written-types/src/lib.rs::Local@85:12
 symbol cross-file-written-types/src/lib.rs::count@11:28 -[member_of]-> cross-file-written-types/src/lib.rs::Entry@11:16
 symbol cross-file-written-types/src/lib.rs::data@import -[Repo]-> cross-file-written-types/src/data.rs::Repo@1:12
@@ -232,7 +240,7 @@ symbol cross-file-written-types/src/lib.rs::invoke@8:8 -[member_of]-> cross-file
 symbol cross-file-written-types/src/lib.rs::load@13:25 -[member_of]-> cross-file-written-types/src/lib.rs::Entry@11:16
 symbol cross-file-written-types/src/lib.rs::local@15:4 -[calls]-> cross-file-written-types/src/data.rs::load@6:12 site=19:24
 symbol cross-file-written-types/src/lib.rs::local@15:4 -[calls]-> cross-file-written-types/src/lib.rs::save@12:25 site=24:16
-symbol cross-file-written-types/src/lib.rs::local@15:4 -[instantiates]-> cross-file-written-types/src/lib.rs::Entry@93:12 site=23:29
+symbol cross-file-written-types/src/lib.rs::local@15:4 -[instantiates]-> cross-file-written-types/src/lib.rs::Entry@11:16 site=23:29
 symbol cross-file-written-types/src/lib.rs::local@15:4 -[uses]-> cross-file-written-types/src/data.rs::Repo@1:12
 symbol cross-file-written-types/src/lib.rs::methods@import -[new]-> cross-file-written-types/src/methods.rs::new@3:12
 symbol cross-file-written-types/src/lib.rs::methods@import -[save]-> cross-file-written-types/src/methods.rs::save@6:12
@@ -250,7 +258,6 @@ symbol cross-file-written-types/src/lib.rs::run@75:8 -[uses]-> cross-file-writte
 symbol cross-file-written-types/src/lib.rs::run@83:8 -[calls]-> cross-file-written-types/src/data.rs::load@6:12 site=83:39
 symbol cross-file-written-types/src/lib.rs::run@83:8 -[uses]-> cross-file-written-types/src/data.rs::Repo@1:12
 symbol cross-file-written-types/src/lib.rs::run@95:8 -[calls]-> cross-file-written-types/src/lib.rs::save@94:21 site=95:34
-symbol cross-file-written-types/src/lib.rs::run@95:8 -[uses]-> cross-file-written-types/src/data.rs::Repo@1:12
 symbol cross-file-written-types/src/lib.rs::save@12:25 -[member_of]-> cross-file-written-types/src/lib.rs::Entry@11:16
 symbol cross-file-written-types/src/lib.rs::save@53:12 -[member_of]-> cross-file-written-types/src/lib.rs::Wrap@51:12
 symbol cross-file-written-types/src/lib.rs::save@94:21 -[member_of]-> cross-file-written-types/src/lib.rs::Entry@93:12
@@ -277,14 +284,34 @@ symbol for-imported-unit/src/lib.rs::Unit@import -[Unit]-> for-imported-unit/src
 symbol for-imported-unit/src/lib.rs::glob@10:8 -[uses]-> for-imported-unit/src/units.rs::Unit@1:12
 symbol for-imported-unit/src/lib.rs::named@3:8 -[uses]-> for-imported-unit/src/units.rs::Unit@1:12
 symbol for-imported-unit/src/lib.rs::units@import -[Unit]-> for-imported-unit/src/units.rs::Unit@1:12
-symbol inline-module-name-leak/src/lib.rs::blocky@13:8 -[calls]-> inline-module-name-leak/src/lib.rs::ping@6:12 site=16:9
-symbol inline-module-name-leak/src/lib.rs::blocky@13:8 -[uses]-> inline-module-name-leak/src/model.rs::ping@1:8
-symbol inline-module-name-leak/src/lib.rs::call@9:16 -[uses]-> inline-module-name-leak/src/model.rs::ping@1:8
+symbol inline-module-name-leak/src/lib.rs::block_glob_shadow@91:4 -[calls]-> inline-module-name-leak/src/lib.rs::helper@6:4 site=92:18
+symbol inline-module-name-leak/src/lib.rs::block_glob_shadow@91:4 -[calls]-> inline-module-name-leak/src/lib.rs::helper@87:12 site=98:9
+symbol inline-module-name-leak/src/lib.rs::blocky@22:8 -[calls]-> inline-module-name-leak/src/model.rs::ping@1:8 site=25:9
+symbol inline-module-name-leak/src/lib.rs::blocky@22:8 -[uses]-> inline-module-name-leak/src/model.rs::ping@1:8
+symbol inline-module-name-leak/src/lib.rs::call@18:16 -[calls]-> inline-module-name-leak/src/lib.rs::ping@15:12 site=18:53
+symbol inline-module-name-leak/src/lib.rs::call@18:16 -[calls]-> inline-module-name-leak/src/lib.rs::ping@4:8 site=18:32
+symbol inline-module-name-leak/src/lib.rs::delegated@import -[ping]-> inline-module-name-leak/src/model.rs::ping@1:8
+symbol inline-module-name-leak/src/lib.rs::file_block_glob@108:4 -[calls]-> inline-module-name-leak/src/lib.rs::ping@4:8 site=110:5
+symbol inline-module-name-leak/src/lib.rs::forwarded_t@35:8 -[calls]-> inline-module-name-leak/src/model.rs::ping@1:8 site=35:24
+symbol inline-module-name-leak/src/lib.rs::forwarded_t@35:8 -[uses]-> inline-module-name-leak/src/model.rs::ping@1:8
+symbol inline-module-name-leak/src/lib.rs::local_t@34:8 -[calls]-> inline-module-name-leak/src/lib.rs::helper@32:8 site=34:20
 symbol inline-module-name-leak/src/lib.rs::model@import -[ping]-> inline-module-name-leak/src/model.rs::ping@1:8
+symbol inline-module-name-leak/src/lib.rs::model_ping@import -[ping]-> inline-module-name-leak/src/model.rs::ping@1:8
+symbol inline-module-name-leak/src/lib.rs::outside@10:4 -[calls]-> inline-module-name-leak/src/lib.rs::helper@6:4 site=11:14
+symbol inline-module-name-leak/src/lib.rs::outside@10:4 -[calls]-> inline-module-name-leak/src/lib.rs::ping@4:8 site=11:5
 symbol inline-module-name-leak/src/lib.rs::ping@import -[ping]-> inline-module-name-leak/src/model.rs::ping@1:8
-symbol inline-module-name-leak/src/lib.rs::t@23:8 -[calls]-> inline-module-name-leak/src/lib.rs::ping@6:12 site=23:14
-symbol inline-module-name-leak/src/lib.rs::t@23:8 -[uses]-> inline-module-name-leak/src/model.rs::ping@1:8
+symbol inline-module-name-leak/src/lib.rs::run@118:8 -[calls]-> inline-module-name-leak/src/model.rs::ping@1:8 site=118:16
+symbol inline-module-name-leak/src/lib.rs::run@118:8 -[uses]-> inline-module-name-leak/src/model.rs::ping@1:8
+symbol inline-module-name-leak/src/lib.rs::run@83:8 -[calls]-> inline-module-name-leak/src/lib.rs::globbed@56:4 site=83:16
+symbol inline-module-name-leak/src/lib.rs::t@33:8 -[calls]-> inline-module-name-leak/src/lib.rs::ping@4:8 site=33:14
+symbol inline-module-name-leak/src/lib.rs::t@38:12 -[calls]-> inline-module-name-leak/src/lib.rs::helper@32:8 site=38:18
+symbol inline-module-name-leak/src/lib.rs::t@45:8 -[calls]-> inline-module-name-leak/src/lib.rs::ping@4:8 site=45:14
+symbol inline-module-name-leak/src/lib.rs::unindexed_block_glob@103:4 -[calls]-> inline-module-name-leak/src/lib.rs::globbed@56:4 site=105:5
+symbol inline-module-name-leak/src/model.rs::ping@5:8 -[calls]-> inline-module-name-leak/src/model.rs::ping@1:8 site=6:16
+symbol inline-module-name-leak/src/orphan.rs::again@3:4 -[calls]-> inline-module-name-leak/src/lib.rs::private_parent@57:4 site=3:21
+symbol inline-module-name-leak/src/orphan.rs::run@2:4 -[calls]-> inline-module-name-leak/src/lib.rs::private_parent@57:4 site=2:19
 symbol invalid-path-dependency/src/lib.rs::crate_a@import -[item]-> invalid-path-dependency/src/crate_a.rs::item@1:8
+symbol invalid-path-dependency/src/lib.rs::use_local_item@3:8 -[calls]-> invalid-path-dependency/src/crate_a.rs::item@1:8 site=4:14
 symbol let-initializer/reads.rs::from_pattern@46:8 -[instantiates]-> let-initializer/reads.rs::P@36:12 site=48:9
 symbol let-initializer/reads.rs::from_shorthand@40:8 -[instantiates]-> let-initializer/reads.rs::P@36:12 site=42:9
 symbol let-initializer/reads.rs::x@37:9 -[member_of]-> let-initializer/reads.rs::P@36:12
@@ -299,7 +326,7 @@ symbol nested-import-alias/src/lib.rs::b@import -[save]-> nested-import-alias/sr
 symbol nested-import-alias/src/lib.rs::inner@7:8 -[calls]-> nested-import-alias/src/b.rs::save@2:20 site=8:11
 symbol nested-import-alias/src/lib.rs::inner@7:8 -[uses]-> nested-import-alias/src/b.rs::Repo@1:12
 symbol nested-import-alias/src/lib.rs::outer@4:4 -[calls]-> nested-import-alias/src/a.rs::save@2:20 site=4:32
-symbol nested-import-alias/src/lib.rs::outer@4:4 -[uses]-> nested-import-alias/src/b.rs::Repo@1:12
+symbol nested-import-alias/src/lib.rs::outer@4:4 -[uses]-> nested-import-alias/src/a.rs::Repo@1:12
 symbol package-self-resolution/src/lib.rs::item@import -[value]-> package-self-resolution/src/item.rs::value@1:8
 symbol package-self-resolution/src/main.rs::main@3:4 -[calls]-> package-self-resolution/src/item.rs::value@1:8 site=4:18
 symbol package-self-resolution/src/main.rs::main@3:4 -[uses]-> package-self-resolution/src/item.rs::value@1:8

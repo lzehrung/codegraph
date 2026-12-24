@@ -130,6 +130,12 @@ import {
 import { DESIGNATOR_USES_FIXTURES, expectDesignatorUses } from "./helpers/designator-uses-fixture.js";
 import { expectRustWrittenReceiverTransitions } from "./helpers/rust-written-receiver-fixture.js";
 import { expectRustGlobImportTransitions } from "./helpers/rust-glob-import-fixture.js";
+import {
+  expectRustBlockParentGlobTransitions,
+  expectRustInlineImportTransitions,
+  expectRustInlineSelfTransitions,
+  expectRustQualifiedTypeEdges,
+} from "./helpers/rust-inline-module-fixture.js";
 import fsp from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
@@ -1258,6 +1264,22 @@ nativeDescribe("native semantic coverage", () => {
       await expectRustGlobImportTransitions(cache);
     },
   );
+
+  it.each(["memory", "disk"] as const)("matches cold Rust inline imports after %s scope edits", async (cache) => {
+    await expectRustInlineImportTransitions(cache);
+  });
+
+  it.each(["memory", "disk"] as const)("keeps a Rust parent glob in its block across %s scope edits", async (cache) => {
+    await expectRustBlockParentGlobTransitions(cache);
+  });
+
+  it.each(["memory", "disk"] as const)("retargets Rust qualified type edges after %s import edits", async (cache) => {
+    await expectRustQualifiedTypeEdges(cache);
+  });
+
+  it.each(["memory", "disk"] as const)("keeps Rust inline self paths local after %s qualifier edits", async (cache) => {
+    await expectRustInlineSelfTransitions(cache);
+  });
 
   it.each(RUST_PARENT_PATHS)("keeps native Rust super consumers for %s consistent after reopening", async (parent) => {
     await withBatch3Fixture("cg-rust-super-native-", rustSuperSources("named", parent), async (fixture) => {

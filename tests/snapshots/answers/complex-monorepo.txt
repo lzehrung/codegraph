@@ -50,7 +50,7 @@ goto packages/rust-lib/src/lib.rs:3:24 "HashMap" -> not_found "No matching local
 goto packages/rust-lib/src/lib.rs:3:33 "HashSet" -> not_found "No matching local or imported definition"
 goto packages/rust-lib/src/lib.rs:3:5 "std" -> not_found "No matching local or imported definition"
 goto packages/rust-lib/src/lib.rs:4:16 "helper" -> ok packages/rust-lib/src/utils.rs:1:8-1:14 function "helper" via={"exportedName":"helper","importedFrom":"packages/rust-lib/src/utils.rs"} prov={"backend":"native","confidence":"high","resolution":"import"}
-goto packages/rust-lib/src/lib.rs:4:9 "utils" -> ok packages/rust-lib/src/lib.rs:1:5-1:10 class "utils" prov={"backend":"native","confidence":"high","resolution":"exact"}
+goto packages/rust-lib/src/lib.rs:4:9 "utils" -> ok packages/rust-lib/src/lib.rs:1:5-1:10 class "utils" prov={"backend":"native","confidence":"high","resolution":"import"}
 goto packages/rust-lib/src/lib.rs:6:8 "main" -> ok packages/rust-lib/src/lib.rs:6:8-6:12 function "main" prov={"backend":"native","confidence":"high","resolution":"exact"}
 goto packages/rust-lib/src/lib.rs:7:13 "map" -> ok packages/rust-lib/src/lib.rs:7:13-7:16 variable "map" prov={"backend":"native","confidence":"high","resolution":"exact"}
 goto packages/rust-lib/src/lib.rs:7:19 "HashMap" -> not_found "No matching local or imported definition"
@@ -135,8 +135,8 @@ ref packages/rust-lib/src/lib.rs:1:5-1:10 class "utils" -> packages/rust-lib/src
 ref packages/rust-lib/src/lib.rs:6:8-6:12 function "main" -> packages/rust-lib/src/lib.rs:6:8-6:12 order=0
 ref packages/rust-lib/src/lib.rs:7:13-7:16 variable "map" -> packages/rust-lib/src/lib.rs:7:13-7:16 order=0
 ref packages/rust-lib/src/lib.rs:7:13-7:16 variable "map" -> packages/rust-lib/src/lib.rs:8:5-8:8 order=1
-ref packages/rust-lib/src/utils.rs:1:8-1:14 function "helper" -> packages/rust-lib/src/lib.rs:4:16-4:22 order=0 via={"import":{"from":"utils","imported":"helper","importedRange":"4:16-4:22@69:75","kind":"named","local":"helper","localRange":"4:16-4:22@69:75","resolved":"packages/rust-lib/src/utils.rs","typeOnly":false},"importBinding":"imported"}
-ref packages/rust-lib/src/utils.rs:1:8-1:14 function "helper" -> packages/rust-lib/src/lib.rs:9:5-9:11 order=1 via={"import":{"from":"utils","imported":"helper","importedRange":"4:16-4:22@69:75","kind":"named","local":"helper","localRange":"4:16-4:22@69:75","resolved":"packages/rust-lib/src/utils.rs","typeOnly":false}} prov={"backend":"native","confidence":"high","resolution":"import"}
+ref packages/rust-lib/src/utils.rs:1:8-1:14 function "helper" -> packages/rust-lib/src/lib.rs:4:16-4:22 order=0 via={"import":{"from":"utils","imported":"helper","importedRange":"4:16-4:22@69:75","kind":"named","local":"helper","localRange":"4:16-4:22@69:75","resolved":"packages/rust-lib/src/utils.rs","rustStatementStartIndex":54,"typeOnly":false},"importBinding":"imported"}
+ref packages/rust-lib/src/utils.rs:1:8-1:14 function "helper" -> packages/rust-lib/src/lib.rs:9:5-9:11 order=1 via={"import":{"from":"utils","imported":"helper","importedRange":"4:16-4:22@69:75","kind":"named","local":"helper","localRange":"4:16-4:22@69:75","resolved":"packages/rust-lib/src/utils.rs","rustStatementStartIndex":54,"typeOnly":false}} prov={"backend":"native","confidence":"high","resolution":"import"}
 ref packages/rust-lib/src/utils.rs:1:8-1:14 function "helper" -> packages/rust-lib/src/utils.rs:1:8-1:14 order=2
 ref packages/rust-lib/src/utils.rs:5:8-5:21 function "exported_func" -> packages/rust-lib/src/utils.rs:5:8-5:21 order=0
 ref packages/shared-types/src/globals.d.ts:1:19-1:22 type "App" -> packages/shared-types/src/globals.d.ts:1:19-1:22 order=0

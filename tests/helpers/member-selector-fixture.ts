@@ -115,7 +115,10 @@ export const MEMBER_SELECTOR_FIXTURES: readonly MemberSelectorFixture[] = [
         noRename: true,
       },
     ],
-    members: [{ use: [9, "name"] }, { use: [9, "other"], declaration: [2, "other"] }],
+    members: [
+      { use: [9, "name"], declaration: [2, "name"] },
+      { use: [9, "other"], declaration: [2, "other"] },
+    ],
   },
   {
     language: "c",
@@ -243,7 +246,7 @@ export const MEMBER_SELECTOR_FIXTURES: readonly MemberSelectorFixture[] = [
 /** Value calls and module paths share spelling without sharing their references or rename edits. */
 export const RUST_NAMESPACE_COLLISION_FIXTURE: MemberSelectorFixture = {
   language: "rust",
-  file: "namespace.rs",
+  file: "lib.rs",
   lines: [
     "mod inner { pub const K: i32 = 3; }",
     "fn invoke() -> i32 {",
@@ -280,7 +283,7 @@ export const RUST_NAMESPACE_COLLISION_FIXTURE: MemberSelectorFixture = {
     },
     { declaration: [8, "inner"], reads: [[9, "inner"]] },
     { declaration: [14, "swapped"], reads: [[13, "swapped"]] },
-    { declaration: [15, "swapped"], reads: [], noRename: true },
+    { declaration: [15, "swapped"], reads: [[13, "swapped", 1]], noRename: true },
   ],
   members: [],
 };

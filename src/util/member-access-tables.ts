@@ -413,7 +413,10 @@ export const MEMBER_ACCESS_ROWS: Record<string, MemberAccessRow> = {
     memberCallNamesFreeFunctionOmittedReason: "A call with a receiver names a method, not a free function.",
   },
   rust: {
-    qualifiedAccess: { literalSegmentTypes: new Set(["identifier"]) },
+    qualifiedAccess: {
+      containingTypes: new Set(["scoped_type_identifier"]),
+      literalSegmentTypes: new Set(["identifier"]),
+    },
     extraTraversalTypes: ["scoped_identifier"],
     memberAccessShapes: [
       {

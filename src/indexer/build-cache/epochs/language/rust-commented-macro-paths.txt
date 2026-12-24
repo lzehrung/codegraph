@@ -1,0 +1,1 @@
+Ignore Rust comments adjacent to macro path separators.

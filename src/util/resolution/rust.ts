@@ -420,7 +420,14 @@ function extractRustModPathAttributeScopes(source: string): RustModuleScope {
   return root;
 }
 
-function scanRustModuleScope(source: string, start: number, end: number, scope: RustModuleScope): void {
+/** A test module keeps its position, for the `super` paths written in it, but declares no indexed file. */
+function scanRustModuleScope(
+  source: string,
+  start: number,
+  end: number,
+  scope: RustModuleScope,
+  inTests = false,
+): void {
   let index = start;
   while (index < end) {
     const skipped = skipRustCommentOrLiteral(source, index) ?? skipRustMacroTokenTree(source, index);
@@ -450,7 +457,7 @@ function scanRustModuleScope(source: string, start: number, end: number, scope: 
       const moduleName = modMatch[1];
       const headerEnd = afterVis + modMatch[0].length;
       const attrs = takeTrailingRustAttributes(source, index);
-      const testOnly = RUST_CFG_TEST_ATTRIBUTE_PATTERN.test(attrs);
+      const testOnly = inTests || RUST_CFG_TEST_ATTRIBUTE_PATTERN.test(attrs);
       const pathValue = pathAttributeFromAttributeBlock(attrs);
       const cursor = skipRustTrivia(source, headerEnd, end);
       if (source[cursor] === ";") {
@@ -466,16 +473,15 @@ function scanRustModuleScope(source: string, start: number, end: number, scope: 
       if (source[cursor] === "{") {
         const bodyEnd = skipRustBalancedDelimiters(source, cursor + 1, "}");
         const boundedEnd = bodyEnd < end ? bodyEnd : end;
-        if (!testOnly) {
-          let child = scope.inlineModules.get(moduleName);
-          if (!child) {
-            child = createRustModuleScope();
-            scope.inlineModules.set(moduleName, child);
-          }
-          const bodyExclusiveEnd = boundedEnd > cursor + 1 ? boundedEnd - 1 : boundedEnd;
-          child.inlineLocation = { start: cursor + 1, end: bodyExclusiveEnd, directory: pathValue ?? moduleName };
-          scanRustModuleScope(source, cursor + 1, bodyExclusiveEnd, child);
+        let child = scope.inlineModules.get(moduleName);
+        if (!child) {
+          child = createRustModuleScope();
+          scope.inlineModules.set(moduleName, child);
         }
+        const bodyExclusiveEnd = boundedEnd > cursor + 1 ? boundedEnd - 1 : boundedEnd;
+        child.inlineLocation = { start: cursor + 1, end: bodyExclusiveEnd, directory: pathValue ?? moduleName };
+        const body = source.slice(cursor + 1, bodyExclusiveEnd);
+        if (body.includes("mod")) scanRustModuleScope(source, cursor + 1, bodyExclusiveEnd, child, testOnly);
         index = boundedEnd;
         continue;
       }

@@ -1,4 +1,4 @@
-mod data;
+mod data; // @def data_module=data
 mod methods;
 use crate::data::Repo as Entry;
 struct Holder { repo: Entry } // @def holder_repo=repo
@@ -80,7 +80,7 @@ mod globbed {
 
 mod listed {
     use crate::{data::{self}};
-    fn run(p: &data::Repo) -> i32 { p.load() } // @goto repo_load
+    fn run(p: &data::Repo) -> i32 { p.load() } // @goto repo_load @goto data_module=data @ref data_module
     fn helper() -> i32 { 1 } // @def listed_helper=helper
     struct Local;
     impl Local {

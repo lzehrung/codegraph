@@ -82,6 +82,8 @@ export function rustCreatesBlockScope(node: SyntaxNodeLike): boolean {
     case "match_arm":
     case "for_expression":
       return true;
+    case "declaration_list":
+      return node.parent?.type === "mod_item";
     case "if_expression":
     case "while_expression": {
       const condition = node.childForFieldName("condition");
@@ -90,6 +92,11 @@ export function rustCreatesBlockScope(node: SyntaxNodeLike): boolean {
     default:
       return false;
   }
+}
+
+/** `type Name;` in a trait and `type Name = T;` in an impl declare a member, not a name of the module. */
+export function rustMemberType(node: SyntaxNodeLike | null | undefined): boolean {
+  return node?.type === "associated_type" || (node?.type === "type_item" && node.parent?.parent?.type === "impl_item");
 }
 
 /** Named fields belong to a struct, not the surrounding lexical scope or an enum's variant. */

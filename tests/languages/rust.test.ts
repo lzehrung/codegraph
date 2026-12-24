@@ -10,6 +10,10 @@ import {
   withMemberSelectorFixture,
 } from "../helpers/member-selector-fixture.js";
 import {
+  expectRustBlockParentGlobTransitions,
+  expectRustQualifiedTypeEdges,
+} from "../helpers/rust-inline-module-fixture.js";
+import {
   RUST_PARENT_PATHS,
   RUST_SUPER_IMPORTER,
   rustSuperAnswers,
@@ -739,6 +743,78 @@ describe("Rust method reference boundaries", () => {
       expect(result.calls).toEqual([]);
       for (const references of result.references) expect(references).toMatchObject({ coverage: "partial" });
       for (const preview of result.renames) expect(preview).toMatchObject({ safe: false });
+    });
+  });
+
+  it.each(["memory", "disk"] as const)("keeps cfg callable alternatives unsafe after %s edits", async (cache) => {
+    const sources = {
+      "Cargo.toml": manifest,
+      [file]: [
+        "#[cfg(unix)] fn choose() {}",
+        "#[cfg(not(unix))] fn choose() {}",
+        "fn direct() { choose(); }",
+        "mod glob { use super::*; fn call() { choose(); } }",
+        "mod named { use super::choose; fn call() { choose(); } }",
+        "mod local { fn choose() {} fn call() { choose(); } }",
+      ].join("\n"),
+    };
+    const declarations = [1, 2, 6].map((line) => ({ file, line, token: "choose" }));
+    const uses = [3, 4, 5, 6].map((line) => ({ file, line, token: "choose", occurrence: line >= 5 ? 2 : 1 }));
+    await withBatch3Fixture("cg-rust-cfg-callable-", sources, async ({ root, files }) => {
+      const options = { cache, threads: 1, logLevel: "silent" } as const;
+      const session = createAgentSession({ root, buildOptions: options });
+      const [unix, other, local] = declarations.map((site) => `${file}:${site.line}:${placeOf(sources, site).column}`);
+      const localUse = `${file}:6:${placeOf(sources, { ...uses[3]!, nth: 2 }).column}`;
+      const otherUses = [
+        { line: 3, nth: 1 },
+        { line: 4, nth: 1 },
+        { line: 5, nth: 1 },
+        { line: 5, nth: 2 },
+      ].map(({ line, nth }) => `${file}:${line}:${placeOf(sources, { file, line, token: "choose", nth }).column}`);
+      try {
+        for (const alternatives of [true, false, true]) {
+          const text = alternatives ? sources[file] : sources[file].replace("#[cfg(not(unix))] fn choose() {}", "");
+          await writeFile(files[file]!, text);
+          session.invalidate();
+          const probe = {
+            uses,
+            declarations: alternatives ? declarations : [declarations[0]!, declarations[2]!],
+            rename: true,
+          };
+          const cold = await snapshotOf(root, await buildProjectIndex(root, { ...options, cache: "off" }));
+          const answer = await probeAnswers(root, cold, probe);
+          // Goto keeps one alternative; no reference list or rename may claim it is the only one.
+          const target = alternatives ? other : unix;
+          expect(answer.gotos).toEqual([target, target, target, local]);
+          if (alternatives) {
+            expect(answer.references.slice(0, 2)).toEqual([
+              { coverage: "partial", sites: [unix] },
+              { coverage: "partial", sites: [other, ...otherUses] },
+            ]);
+            expect(answer.renames.slice(0, 2)).toEqual([
+              { safe: false, sites: [unix] },
+              { safe: false, sites: [other, ...otherUses] },
+            ]);
+            const [direct, throughGlob, , throughName] = otherUses;
+            expect(answer.calls).toEqual([
+              `${file}:call -> ${file}:choose @${throughGlob}`,
+              `${file}:call -> ${file}:choose @${throughName}`,
+              `${file}:call -> ${file}:choose @${localUse}`,
+              `${file}:direct -> ${file}:choose @${direct}`,
+            ]);
+          }
+          expect(answer.references.at(-1)).toEqual({ coverage: "complete", sites: [local, localUse] });
+          expect(answer.renames.at(-1)).toEqual({ safe: true, sites: [local, localUse] });
+          expect(await probeAnswers(root, await session.loadProject(), probe)).toEqual(answer);
+          if (cache === "disk") {
+            closeDiskCacheDatabase(root, options);
+            const reopened = createAgentSession({ root, buildOptions: options });
+            expect(await probeAnswers(root, await reopened.loadProject(), probe)).toEqual(answer);
+          }
+        }
+      } finally {
+        closeDiskCacheDatabase(root, options);
+      }
     });
   });
 
@@ -3191,8 +3267,9 @@ describe("Rust function-local items and re-export aliases", () => {
           const numericVariant = { file: "hir.rs", token: "Numeric", line: 7 };
           const numericPattern = { file: "hir.rs", token: "Numeric", line: 9 };
           await expectGoto(fixture, index, variantUse, lookVariant);
-          await expectGoto(fixture, index, { file: "print.rs", token: "Look", line: 3 }, "not_found");
-          await expectGoto(fixture, index, { file: "print.rs", token: "Look", line: 4 }, "not_found");
+          const lookType = { file: "hir.rs", token: "Look", line: 5 };
+          await expectGoto(fixture, index, { file: "print.rs", token: "Look", line: 3 }, lookType);
+          await expectGoto(fixture, index, { file: "print.rs", token: "Look", line: 4 }, lookType);
           await expectReferences(fixture, index, lookVariant, [lookVariant, variantUse], "partial");
           await expectGoto(fixture, index, numericPattern, numericVariant);
           await expectReferences(
@@ -3375,6 +3452,14 @@ describe("Rust function-local items and re-export aliases", () => {
       await expectRustQualifiedItemGoto(index, file);
       await expectMemberSelectorReferences(index, RUST_QUALIFIED_ITEM_FIXTURE, file);
     });
+  });
+
+  it("keeps a Rust parent glob in its block across goto, references, rename, and calls", async () => {
+    await expectRustBlockParentGlobTransitions("off");
+  });
+
+  it("records Rust qualified type uses through the module at each site", async () => {
+    await expectRustQualifiedTypeEdges("off");
   });
 
   it("binds an inline super import to its containing file instead of the flat file's parent", async () => {
@@ -3661,7 +3746,15 @@ describe("Rust function-local items and re-export aliases", () => {
           await expectRustNamespaceReferences(index, file, [2, "inner"], innerReads);
           await expectRustNamespaceReferences(index, file, [1, "inner"], innerPaths);
           await expectRustNamespaceReferences(index, file, [19, "swapped"], swappedReads);
-          await expectRustNamespaceReferences(index, file, [20, "swapped"], []);
+          await expectRustNamespaceReferences(
+            index,
+            file,
+            [20, "swapped"],
+            [
+              [14, "swapped"],
+              [16, "swapped"],
+            ],
+          );
           await expectRustNamespaceReferences(index, file, [21, "shared"], [[23, "shared"]]);
           await expectRustNamespaceReferences(index, file, [22, "shared"], [[23, "shared", 1]]);
           await expectRustNamespaceReferences(index, file, [24, "Record"], []);

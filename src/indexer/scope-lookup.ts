@@ -82,6 +82,12 @@ export function findClosestScopeBinding(
   const normalizedName =
     row.bindingRules?.usesTagNamespace && cTagRole(currentNode) ? cScopeName(canonicalName, "tag") : canonicalName;
   let currentScope = closestContainingScope(scopeIndex, currentNode);
+  const path = currentScope && row.inlineModules?.pathBefore(currentNode);
+  if (currentScope && path) {
+    const module = row.inlineModules!.moduleAt(currentScope, path, support.normalizeIdentifier);
+    if (module === null) return null;
+    currentScope = module ?? currentScope;
+  }
 
   const methodCall = isExplicitMethodCall(row, currentNode);
   const typeOnly = jvmTypeOnly || typeOnlyName(row, currentNode);

@@ -3,17 +3,27 @@ import { supportForFileWithoutHeaderSample } from "../../languages.js";
 import { fileIdentityKey } from "../../util/paths.js";
 import { isRustSuperSpecifier } from "../../util/resolution/rust.js";
 import { rustQualifiedNameRoot } from "../scope-binding-policies/rust-binding.js";
+import { rustModulePathSegment, rustPathBefore } from "../scope-binding-policies/rust-modules.js";
 import { rustPatternName } from "../scope-binding-policies/rust-pattern-syntax.js";
 
 export const rustReferenceHooks: ReferenceHooks = {
   memberDefinition: { functionType: "function_item", containerTypes: { impl_item: true } },
   // A rescan cannot settle an opaque macro token or an unproven local pattern.
   partialOnUnprovenBinding: true,
-  verifyLexicalOccurrence: (node) => !!rustQualifiedNameRoot(node),
+  verifyLexicalOccurrence(node) {
+    if (rustQualifiedNameRoot(node)) return true;
+    const path = rustPathBefore(node);
+    if (node.parent?.type === "token_tree") return path?.[0] === "crate" ? "required" : false;
+    return !!path;
+  },
+  additionalSameFileReferences(name) {
+    if (name.parent?.type === "mod_item") return rustModulePathSegment;
+  },
   verifyMissingOccurrences(node) {
     if (node.parent?.type === "enum_variant") return "all";
     if (node.parent?.type === "function_item" && node.parent.parent?.parent?.type === "impl_item") return "rename";
   },
+  namesFile: ({ parent }) => parent?.type === "mod_item" && !parent.childForFieldName("body"),
   namespaceReexportMembers: true,
   unboundImportFiles(index, definition) {
     if (definition.functionScoped || definition.typeParameter) return [];

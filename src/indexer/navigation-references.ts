@@ -76,7 +76,7 @@ import { getCompilationUnitPeers, getPackageDeclarationName } from "./compilatio
 import { isJvmPackageSymbolVisible } from "./declaration-visibility.js";
 import { getOrBuildScopeIndex } from "./navigation-local.js";
 import { findClosestScopeBinding } from "./scope-lookup.js";
-import { candidateFilesImportingTarget, isPositionedRustParentImport } from "./reference-candidates.js";
+import { candidateFilesImportingTarget, isPositionedRustImport } from "./reference-candidates.js";
 import {
   coverageFacts,
   csharpNamespaceImporters,
@@ -1468,7 +1468,10 @@ export async function collectVerifiedNamedNodeReferences(
       }
       continue;
     }
-    if (requireOccurrenceProof && !parsed.sup.isDeclarationName?.(node)) {
+    if (
+      referenceRules.verifyLexicalOccurrence?.(node) === "required" ||
+      (requireOccurrenceProof && !parsed.sup.isDeclarationName?.(node))
+    ) {
       onReceiverProofUnavailable?.(fileId);
       continue;
     }
@@ -2043,13 +2046,12 @@ type ImporterSearch = {
   reachKeys: ReadonlySet<string>;
 };
 
-function reachesThroughOwnImport(search: ImporterSearch, moduleIndex: ModuleIndex, definitionKey: string): boolean {
+function reachesThroughOwnImport(search: ImporterSearch, moduleIndex: ModuleIndex): boolean {
   const { index, def, exportedNames, languageId, rules } = search;
-  return moduleIndex.imports.some((imp) => {
-    if (!isPositionedRustParentImport(imp) || typeof imp.resolved !== "string") return false;
-    if (fileIdentityKey(imp.resolved) !== definitionKey) return false;
-    return importCanReferenceDefinition(index, imp, def, exportedNames, languageId, rules);
-  });
+  return moduleIndex.imports.some(
+    (imp) =>
+      isPositionedRustImport(imp) && importCanReferenceDefinition(index, imp, def, exportedNames, languageId, rules),
+  );
 }
 
 /**
@@ -2109,9 +2111,7 @@ function importersReachingDefinition(search: ImporterSearch): Map<string, string
     for (const moduleIndex of index.byFile.values()) {
       const key = fileIdentityKey(moduleIndex.file);
       const matches =
-        key === definitionKey
-          ? reachesThroughOwnImport(search, moduleIndex, definitionKey)
-          : reachesThroughAnyImport(moduleIndex);
+        key === definitionKey ? reachesThroughOwnImport(search, moduleIndex) : reachesThroughAnyImport(moduleIndex);
       if (matches) found.set(key, moduleIndex.file);
     }
     return found;
@@ -2128,7 +2128,7 @@ function importersReachingDefinition(search: ImporterSearch): Map<string, string
       const moduleIndex = index.byFile.get(key);
       if (!moduleIndex) continue;
       if (key === definitionKey) {
-        if (reachesThroughOwnImport(search, moduleIndex, definitionKey)) found.set(key, importer);
+        if (reachesThroughOwnImport(search, moduleIndex)) found.set(key, importer);
         continue;
       }
       if (importsExportingFile(moduleIndex)) found.set(key, importer);

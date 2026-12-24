@@ -19,7 +19,6 @@ import { csharpGlobalUsingReferenceMatcher } from "../../src/indexer/reference-q
 import type { ProjectIndex, SymbolDef } from "../../src/indexer/types.js";
 import { JAVA_UNICODE_ESCAPE_BLOOM_TOKEN } from "../../src/util/bloom-filter.js";
 import { fileIdentityKey } from "../../src/util/paths.js";
-import { isRustSuperSpecifier } from "../../src/util/resolution/rust.js";
 
 /**
  * Every module that exports `def`, found by testing every module of the index. This is the enumeration that
@@ -139,7 +138,7 @@ export function referenceCandidatesByFullScan(
         (imp) =>
           imp.kind === "named" &&
           imp.importedRange &&
-          isRustSuperSpecifier(imp.from) &&
+          imp.rustStatementStartIndex !== undefined &&
           typeof imp.resolved === "string" &&
           fileIdentityKey(imp.resolved) === definitionKey &&
           importCanReferenceDefinition(index, imp, def, exportedNames, languageId, rules),

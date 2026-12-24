@@ -1,0 +1,1 @@
+Verify same-file Rust module path candidates using positioned lookup.
