@@ -55,7 +55,7 @@ function workerProcess(settings, timeoutMs) {
         );
       if (!message.operation) throw error;
       await stop();
-      return { answer: { status: "error", name: error.name, reason: error.message }, stopped: true };
+      return { answer: { status: "error", name: error.name, reason: error.message, crashed: true }, stopped: true };
     } finally {
       child.off("message", onMessage);
       clearTimeout(timer);

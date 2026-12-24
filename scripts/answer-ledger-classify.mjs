@@ -8,6 +8,14 @@ export function queryFailed({ status }) {
   return status === "timeout" || status === "error" || status === "unavailable";
 }
 
+/**
+ * Whether the query ended without an answer, so another run can differ. An error that the query itself
+ * reports, such as the rename of a parameter, is a repeatable answer.
+ */
+export function queryInterrupted({ status, crashed }) {
+  return status === "timeout" || !!crashed;
+}
+
 function comparable(before, after, operation) {
   return !queryFailed(before[operation]) && !queryFailed(after[operation]);
 }

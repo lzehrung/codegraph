@@ -493,6 +493,24 @@ it.each([
   });
 });
 
+it("confirms a repeatable query error in batches and reuses it", async () => {
+  const fake = await confirmationFixture(45, 'throw new Error("Symbol handle is stale or missing.");');
+  const measured = fake.replay("repeatable-error");
+  expect(measured.summary.confirmation.head).toEqual({ secondBatch: 5, solo: 0, sample: 40 });
+  expect(measured.summary.fallback).toBe(false);
+  expect(measured.targets[0].head.goto).toMatchObject({
+    status: "error",
+    reason: "Symbol handle is stale or missing.",
+  });
+  const warm = fake.replay("repeatable-error-warm");
+  expect(warm.summary.cache.head).toMatchObject({
+    batch: { hits: 45, queried: 0 },
+    secondBatch: { hits: 45, queried: 0 },
+    solo: { hits: 40, queried: 0 },
+  });
+  expect(warm.targets).toEqual(measured.targets);
+}, 30_000);
+
 async function positionalFixture(count: number, beforeRefs: string) {
   const { build, replay } = await fakeSnapshotReplay("x = 1\ny = 2\n");
   const columns = Array.from({ length: count }, (_, i) => i + 10);
