@@ -884,6 +884,8 @@ export type MemberLookupPolicy = {
   renameCompanions?(args: {
     index: ProjectIndex;
     target: SymbolDef;
+    /** The proved in-class declaration when the selected member is defined out of line. */
+    declaration?: SymbolDef;
     deps: MemberLookupDeps;
     /** Existing project type-hierarchy lookup; incomplete ancestry or descendants cannot prove a rename independent. */
     relatedTypes(

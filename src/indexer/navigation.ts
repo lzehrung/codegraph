@@ -936,7 +936,7 @@ type FindRenameReferencesOptions = FindReferencesOptions & {
   /** Exact declarations that the same preview already plans to edit. */
   includesInheritedDeclaration?: (definition: SymbolDef) => boolean;
   /** A reference group adds this declaration to the same preview without rescanning its uses. */
-  includeCounterpart?: (definition: SymbolDef) => void;
+  includeCounterpart?: (definition: SymbolDef, origin: SymbolDef) => void;
 };
 
 export async function findReferences(
@@ -1359,16 +1359,18 @@ async function findReferencesInternal(
     referenceDefinitionName,
     parsedContext,
   );
-  const counterpartDefinition = counterpart?.definition;
+  const counterpartDefinition =
+    counterpart?.definition ??
+    (collectionMode === "rename" && family.receiverOwner ? family.equivalents[0] : undefined);
   if (counterpartDefinition && collectionMode !== "all") {
     counterpartSiteKey = referenceSiteKey(counterpartDefinition.file, counterpartDefinition.range);
-    if (collectionMode === "rename") opts?.includeCounterpart?.(counterpartDefinition);
+    if (collectionMode === "rename") opts?.includeCounterpart?.(counterpartDefinition, def);
   }
   const equivalentDefinitions = [
     ...family.equivalents,
     ...csharpPartialEquivalents,
     ...(rubyReopen?.parts ?? []),
-    ...(counterpartDefinition ? [counterpartDefinition] : []),
+    ...(counterpart?.definition ? [counterpart.definition] : []),
     ...generatedPeerDefinitions(mod, definition, parsedContext.sup),
     ...(privateResolution?.status === "resolved"
       ? privateResolution.definitions.filter((candidate) => !sameDef(candidate, definition, index.languageExtensions))

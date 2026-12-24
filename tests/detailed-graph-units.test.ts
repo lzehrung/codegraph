@@ -314,6 +314,7 @@ const MULTI_FILE_GRAPH = [
   'E {"from":"<root>/square.h::area::65","to":"<root>/square.h::Square::26","label":"member_of"}',
   'E {"from":"<root>/square.h::Square::26","to":"<root>/shape.h::Shape::6","label":"extends","site":{"file":"<root>/square.h","range":{"start":{"line":3,"column":23,"index":42},"end":{"line":3,"column":28,"index":47}}}}',
   'E {"from":"<root>/derived.ts::run::78","to":"<root>/base.ts::run::53","label":"calls","site":{"file":"<root>/derived.ts","range":{"start":{"line":5,"column":18,"index":124},"end":{"line":5,"column":21,"index":127}}}}',
+  'E {"from":"<root>/square.h::area::65","to":"<root>/shape.h::area::37","label":"calls","site":{"file":"<root>/square.cpp","range":{"start":{"line":3,"column":51,"index":71},"end":{"line":3,"column":55,"index":75}}}}',
   'E {"from":"<root>/Greeter.kt::greet::101","to":"<root>/Greeter.kt::greet::28","label":"implements_member","site":{"file":"<root>/Greeter.kt","range":{"start":{"line":5,"column":16,"index":74},"end":{"line":5,"column":23,"index":81}}}}',
   'E {"from":"<root>/square.h::area::65","to":"<root>/shape.h::area::37","label":"overrides","site":{"file":"<root>/square.h","range":{"start":{"line":3,"column":23,"index":42},"end":{"line":3,"column":28,"index":47}}}}',
   'A ["<root>/shape.cpp::area::31","<root>/shape.h::area::37"]',

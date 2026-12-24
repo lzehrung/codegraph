@@ -7777,24 +7777,22 @@ describe("Find References: keyword receiver scope and coverage", () => {
     }
   });
 
-  it("finds an inherited C++ member from an out-of-line this call", async () => {
-    const root = await fsp.mkdtemp(path.join(os.tmpdir(), "cg-cpp-out-of-line-refs-"));
-    try {
-      const file = path.join(root, "box.cpp").replace(/\\/g, "/");
-      const source = [
-        "class Base { public: void helper() {} };",
-        "class Child : public Base { public: void run(); };",
-        "void Child::run() { this->helper(); }",
-      ].join("\n");
-      await fsp.writeFile(file, source, "utf8");
-      const index = await createTestIndexFromFiles(root, [file]);
-      const refs = await testFindReferences(index, file, 1, source.split("\n")[0]!.indexOf("helper") + 1, 2);
-      if (refs.status === "ok") {
-        expect(refs.references.map((reference) => reference.range.start.line)).toEqual([1, 3]);
-      }
-    } finally {
-      await fsp.rm(root, { recursive: true, force: true });
-    }
+  it("finds a namespaced C++ base member from an out-of-line this call", async () => {
+    const sources = {
+      "box.hpp": [
+        "namespace app { class Base { public: void helper() {} }; }",
+        "namespace decoy { class Base { public: void helper() {} }; }",
+        "namespace app { class Child : public Base { public: void run(); }; }",
+      ].join("\n"),
+      "box.cpp": ['#include "box.hpp"', "namespace app { void Child::run() { this->helper(); } }"].join("\n"),
+    };
+    const base = { file: "box.hpp", line: 1, token: "helper" };
+    const decoy = { ...base, line: 2 };
+    await withBatch3Fixture("cg-cpp-out-of-line-refs-", sources, async (fixture) => {
+      const index = await buildProjectIndex(fixture.root, { cache: "off" });
+      await expectReferences(fixture, index, base, [base, { file: "box.cpp", token: "helper" }], "complete");
+      await expectReferences(fixture, index, decoy, [decoy], "complete");
+    });
   });
 
   it("finds typed receiver calls for an out-of-line C++ definition", async () => {

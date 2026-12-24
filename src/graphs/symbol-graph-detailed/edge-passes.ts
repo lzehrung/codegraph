@@ -19,8 +19,9 @@ import {
   cppQualifiedCalleeName,
   resolveCppQualifiedMemberContainer,
 } from "../../indexer/navigation-cpp.js";
+import { resolveCppPositionedType } from "../../indexer/name-lookup-policies/c-family.js";
 import {
-  cppQualifiedOwnerHasImplicitThis,
+  cppQualifiedInstanceOwner,
   csharpAliasAt,
   resolveCsharpQualifiedReceiverType,
   findTypeScriptNamespaceMemberCandidates,
@@ -1455,6 +1456,7 @@ export async function emitFunctionBodyEdges(
       target: SymbolDef | null;
       ownerPath: string[];
       localOwner?: SymbolDef;
+      instanceOnly?: true;
     }> = [];
 
     const recordAliasUse = (node: SyntaxNodeLike, fromId: string): void => {
@@ -1968,14 +1970,16 @@ export async function emitFunctionBodyEdges(
             context,
           );
           if (localOwner === null) return;
-          if (localOwner) {
+          if (localOwner || ownerPath.length > 1) {
+            // Keep existing namespace-call answers and sites; a missing target may need an implicit receiver.
+            if (!localOwner && tryResolveNode(context, callee, fromId, "calls")) return;
             qualifiedCppCalls.push({
               fromId,
               node,
               access: { accessNode: callee, receiver, property },
               target: null,
               ownerPath,
-              localOwner,
+              ...(localOwner ? { localOwner } : { instanceOnly: true }),
             });
             return;
           }
@@ -2118,7 +2122,7 @@ export async function emitFunctionBodyEdges(
           context,
         );
       if (localOwner === null) continue;
-      const owner =
+      const exactOwner =
         localOwner ??
         (call.ownerPath.length
           ? await resolveCppQualifiedMemberContainer(
@@ -2128,32 +2132,32 @@ export async function emitFunctionBodyEdges(
               context.loadParsedFile,
             )
           : null);
+      const instanceOwner = await cppQualifiedInstanceOwner(
+        context.index,
+        context.moduleEntry,
+        call.access.accessNode,
+        context,
+        context.scopeIndex,
+        exactOwner,
+        call.ownerPath,
+      );
+      if (call.instanceOnly && !instanceOwner) continue;
+      const owner = instanceOwner ?? exactOwner;
       if (!owner) {
         // A namespace (or no) qualifier names the free function directly.
         if (call.target) recordDefEdge(context, call.fromId, call.target, "calls", call.access.property);
         continue;
       }
-      const implicitThis = await cppQualifiedOwnerHasImplicitThis(
-        context.index,
-        context.moduleEntry,
-        call.access.accessNode,
-        context.source,
-        context.sup,
-        owner,
-      );
-      if (implicitThis && call.target && !localOwner) {
+      if (instanceOwner && call.target && instanceOwner === exactOwner && !localOwner) {
         recordDefEdge(context, call.fromId, call.target, "calls", call.access.property);
       } else {
-        // Without an implicit `this` of the owner, `Owner::member()` can only name a static member.
-        const memberScope = implicitThis ? "any" : "static";
-        // A positioned local owner already proves the container. The same path can name a different
-        // file-wide type, so do not ask the unpositioned receiver lookup to select it again.
+        const memberScope = instanceOwner ? "any" : "static";
         recordReceiverCall(
           call.fromId,
           call.node,
           call.access,
           memberScope,
-          localOwner ? { kind: "exact-owner", definition: localOwner, memberScope } : undefined,
+          instanceOwner || localOwner ? { kind: "exact-owner", definition: owner, memberScope } : undefined,
         );
       }
     }
@@ -2433,15 +2437,7 @@ async function resolveQualifiedPathBase(
 async function resolveBaseSpecifier(context: EdgePassContext, identifier: SyntaxNodeLike): Promise<SymbolDef | null> {
   const scopePathType = context.scopePathType;
   if (scopePathType && identifier.type === scopePathType) {
-    const qualifiedPath = cppQualifiedNameSegments(identifier, context.source);
-    const container = await resolveCppQualifiedMemberContainer(
-      context.index,
-      context.moduleEntry,
-      qualifiedPath,
-      context.loadParsedFile,
-    );
-    if (container || qualifiedPath.length < 2) return container;
-    return context.resolveIdentifier(qualifiedPath.join("::"), identifier);
+    return await resolveCppPositionedType(context.index, context.moduleEntry, context, context.scopeIndex, identifier);
   }
   if (isJsTsLanguage(context.sup.id) && identifier.type === "member_expression") {
     const qualified = context.resolveMemberChainTarget(identifier);

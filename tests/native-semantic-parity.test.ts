@@ -3087,6 +3087,26 @@ nativeDescribe("native semantic coverage", () => {
     },
   );
 
+  it("finds only the visible C++ base's members after reopening a namespace", async () => {
+    const sources = {
+      "base.hpp": [
+        "namespace app { struct Base { int run() { return 1; } }; }",
+        "namespace noise { struct Base { int run() { return 2; } }; }",
+      ].join("\n"),
+      "use.cpp": ['#include "base.hpp"', "namespace app { struct Y : Base { int f() { return run(); } }; }"].join("\n"),
+    };
+    const use = { file: "use.cpp", token: "run" };
+    const base = { file: "base.hpp", line: 1, token: "run" };
+    const decoy = { ...base, line: 2 };
+    await withBatch3Fixture("cg-native-cpp-positioned-base-", sources, async (fixture) => {
+      await eachIndexMode(fixture, async (index) => {
+        await expectGoto(fixture, index, use, base);
+        await expectReferences(fixture, index, base, [base, use], "complete");
+        await expectReferences(fixture, index, decoy, [decoy], "complete");
+      });
+    });
+  });
+
   it.each(cFamilyHeaders)(
     "keeps $language elaborated tags out of value rename edits in both orders",
     async ({ language, extension }) => {

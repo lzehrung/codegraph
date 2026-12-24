@@ -1,0 +1,1 @@
+C++ virtual method renames check declarations in indexed subtypes even without override edges.

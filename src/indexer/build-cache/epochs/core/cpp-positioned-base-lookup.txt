@@ -1,0 +1,1 @@
+C++ base owner resolution uses positioned name lookup in the derived declaration.

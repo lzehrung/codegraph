@@ -297,9 +297,11 @@ export async function previewRenameInSnapshot(
   let referenceFailure: string | undefined;
   const uncheckedFiles = new Set<string>();
   let referenceCounterparts: SymbolDef[] | undefined;
+  let declaration: SymbolDef | undefined;
   const referenceOptions = {
     maxReferences: maxEdits + 1,
-    includeCounterpart(definition: SymbolDef) {
+    includeCounterpart(definition: SymbolDef, origin: SymbolDef) {
+      if (origin === resolved.def) declaration = definition;
       (referenceCounterparts ??= []).push(definition);
     },
     // A rename can cover more declarations than a reference walk of one method can.
@@ -330,6 +332,7 @@ export async function previewRenameInSnapshot(
   const companions = await memberLookupPolicyFor(targetLanguage).renameCompanions?.({
     index: snapshot.index,
     target: resolved.def,
+    ...(declaration ? { declaration } : {}),
     deps: memberLookupDeps,
     relatedTypes(owner, direction) {
       const depth = 10;

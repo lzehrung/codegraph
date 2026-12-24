@@ -555,8 +555,8 @@ export function cppDeclaringScope(declarationName: SyntaxNodeLike): CppDeclaring
   return { path: scopePath };
 }
 
-/** An anonymous aggregate's field may be named through its enclosing named class. */
-export function cppNamedFieldOwner(name: SyntaxNodeLike): SyntaxNodeLike | null {
+/** The nearest named class owns the member, even if a field is in an anonymous aggregate. */
+export function cppNamedMemberOwner(name: SyntaxNodeLike): SyntaxNodeLike | null {
   for (let owner = name.parent; owner && owner.type !== "namespace_definition"; owner = owner.parent) {
     if (CPP_MEMBER_CONTAINER_TYPES.has(owner.type) && owner.childForFieldName("name")) return owner;
   }
@@ -1370,6 +1370,25 @@ function cppDeclaredBefore(
   };
 }
 
+/** An object-like macro can replace a base name before the compiler performs type lookup. */
+export function cppBaseNameMayExpand(use: BareNameUse): boolean {
+  const { index, mod, name, node, parsed, files } = use;
+  if (node.type !== "type_identifier") return false;
+  const parent = node.parent;
+  const clause = parent?.type === "template_type" ? parent.parent : parent;
+  if (clause?.type !== "base_class_clause") return false;
+  const visible = cppDeclaredBefore(index, mod, parsed.tree, node, use.cppIncludeOffsets);
+  return collectVisibleCppExportTargets(index, mod, name).some((def) => {
+    const start = def.range.start.index;
+    return (
+      def.kind === SymbolKind.Variable &&
+      start !== undefined &&
+      visible(def) &&
+      files.get(def.file)?.tree.rootNode.descendantForIndex(start, start).parent?.type === "preproc_def"
+    );
+  });
+}
+
 /** Find an unscoped enumerator in a surrounding namespace reopened after an include. */
 export function resolveCppEnclosingEnumerator(use: BareNameUse): SymbolDef | undefined {
   const { index, mod, node, parsed, files } = use;
@@ -1596,8 +1615,8 @@ export function cppTypeMayNameOutOfLineOwnerMember(
   );
 }
 
-/** An unverified bare use in a member function body or member initializer may read a field through `this`. */
-export function cppMethodMayReadField(
+/** Whether an unverified bare or `this->` name may read a member of the enclosing method's class. */
+export function cppMethodMayReadMember(
   use: SyntaxNodeLike,
   parsed: ParsedFileContext,
   candidate: ModuleIndex,
@@ -1605,7 +1624,9 @@ export function cppMethodMayReadField(
 ): boolean {
   const initializer = cppMemberInitializerName(use);
   if (!initializer) {
-    if (use.type !== "identifier" || use.parent?.type === "qualified_identifier") return false;
+    const ownReceiver =
+      use.parent?.type === "field_expression" && use.parent.childForFieldName("argument")?.type === "this";
+    if (!ownReceiver && (use.type !== "identifier" || use.parent?.type === "qualified_identifier")) return false;
     if (parsed.sup.isDeclarationName?.(use)) return false;
   }
   const method = cppEnclosingFunctionDefinition(use);
@@ -1843,9 +1864,20 @@ export async function cppCompleteClass(
 ): Promise<SymbolDef | null> {
   const parsed = await ensureParsedContextForIndex(index, owner.file);
   const container = cppMemberContainerForDefinition(parsed.tree, owner);
-  if (!container || container.childForFieldName("body")) return owner;
-  if (cppTypeIsFunctionLocal(container)) return null;
-  return resolveCppQualifiedMemberContainer(index, use, cppMemberContainerPath(container, parsed.source));
+  return !container || container.childForFieldName("body") ? owner : cppNestedClass(index, use, owner, []);
+}
+
+/** The class that `path` names inside the class `outer`, or the definition of `outer` itself for an empty path. */
+export async function cppNestedClass(
+  index: ProjectIndex,
+  use: ModuleIndex,
+  outer: SymbolDef,
+  path: readonly string[],
+): Promise<SymbolDef | null> {
+  const { tree, source } = await ensureParsedContextForIndex(index, outer.file);
+  const container = cppMemberContainerForDefinition(tree, outer);
+  if (!container || cppTypeIsFunctionLocal(container)) return null;
+  return resolveCppQualifiedMemberContainer(index, use, [...cppMemberContainerPath(container, source), ...path]);
 }
 
 /** The function definition around `node`, if any. */

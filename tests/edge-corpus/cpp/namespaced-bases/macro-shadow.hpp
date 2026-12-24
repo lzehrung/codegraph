@@ -1,0 +1,1 @@
+#define Base noise::Base

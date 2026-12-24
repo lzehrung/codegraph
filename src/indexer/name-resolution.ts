@@ -30,7 +30,6 @@ import {
   AMBIGUOUS_CSHARP_ALIAS_MEMBER_REASON,
   AMBIGUOUS_CSHARP_ATTRIBUTE_REASON,
   AMBIGUOUS_IMPLICIT_MEMBER_REASON,
-  NON_LEXICAL_SELECTOR_REASON,
   UNPROVEN_CSHARP_ALIAS_MEMBER_REASON,
   UNPROVEN_CSHARP_HEADER_PARAMETER_REASON,
   UNPROVEN_KOTLIN_LAMBDA_RECEIVER_REASON,
@@ -58,8 +57,7 @@ import {
   resolveSwiftNestedTypePath,
   memberLookupDeps,
 } from "./navigation-goto.js";
-import { definitionForBinding, getOrBuildScopeIndex, laterLocalShadowsUse } from "./navigation-local.js";
-import { genericNamedImportStage } from "./navigation-named-core.js";
+import { getOrBuildScopeIndex } from "./navigation-local.js";
 import { findClosestScopeBinding } from "./scope-lookup.js";
 
 import { okGoToResult } from "./navigation-provenance.js";
@@ -67,7 +65,7 @@ import { okGoToResult } from "./navigation-provenance.js";
 import { createLoadingParsedFileProvider, ensureParsedContextForIndex, withParsedFiles } from "./parsed-cache.js";
 
 import { nameLookupPolicyFor } from "./name-lookup-policies/index.js";
-import { rejectsLexicalBindingAtSelector, scopeNodesFor } from "./scope-nodes.js";
+import { resolveScopedName } from "./scoped-name-resolution.js";
 import { resolveCsharpNamedArgument } from "./name-lookup-policies/csharp-named-arguments.js";
 import { settleJavaSwitchCase } from "./name-lookup-policies/java-switch-cases.js";
 import { definitionWithoutDeferredSteps } from "./name-resolution-types.js";
@@ -75,7 +73,6 @@ import type {
   BareNameUse,
   DeferredNameRequest,
   JvmTypeNameResolver,
-  NameLookupState,
   NameResolution,
   PositionedNameResolver,
 } from "./name-resolution-types.js";
@@ -197,8 +194,8 @@ export function resolveBareName(
 ): NameResolution | null {
   const effectiveModule = withCsharpGlobalUsings(use.index, use.mod);
   if (effectiveModule !== use.mod) use = { ...use, mod: effectiveModule };
-  const { index, mod, file, parsed, scopeIndex, node } = use;
-  const { sup, source, tree } = parsed;
+  const { index, parsed, node } = use;
+  const { sup, source } = parsed;
   if (isJvmLanguage(sup.id)) {
     const access = MEMBER_ACCESS_ROWS[sup.id];
     const qualifiedSuffix = isQualifiedTypeSuffix(access?.qualifiedAccess, node);
@@ -228,58 +225,7 @@ export function resolveBareName(
         : { status: "not_found", reason: UNRESOLVED_QUALIFIED_TYPE_REASON };
     }
   }
-  const policy = nameLookupPolicyFor(sup.id);
-  const lookupName = policy.lookupName?.(use) ?? use.name;
-  const early = policy.beforeLexical?.(use, lookupName, resolveBareName);
-  if (early !== undefined) return early;
-  let found = findClosestScopeBinding(scopeIndex, lookupName, node, sup, jvmTypeOnly);
-  const row = scopeNodesFor(sup.id);
-  if (rejectsLexicalBindingAtSelector(row, found, node)) {
-    return { status: "not_found", reason: NON_LEXICAL_SELECTOR_REASON };
-  }
-  // A binding the language never reads at this use gives way to the earlier one declared in the same scope.
-  while (found && policy.ignoresBinding?.(use, found)) found = found.earlierSameScope ?? null;
-  const state: NameLookupState = {
-    use,
-    lookupName,
-    closestBinding: found,
-  };
-  const fromBinding = policy.fromClosestBinding?.(state);
-  if (fromBinding !== undefined) return fromBinding;
-  const rest = (): NameResolution | null => {
-    const beforeLocal = policy.beforeLocal?.(state);
-    if (beforeLocal !== undefined) return beforeLocal;
-    const { closestBinding } = state;
-    const local = closestBinding ? definitionForBinding(closestBinding, file, node, sup, source, tree, row) : null;
-    if (local) {
-      const adjusted = policy.onLocal?.(state, local);
-      if (adjusted !== undefined) return adjusted;
-      return okGoToResult(index, local, { resolution: "exact", confidence: "high" });
-    }
-    const unbound = policy.onUnboundLocal?.(state);
-    if (unbound !== undefined) return unbound;
-    if (!jvmTypeOnly && laterLocalShadowsUse(scopeIndex, lookupName, node, sup, row)) {
-      return { status: "not_found", reason: "Local is not in scope before its declaration" };
-    }
-    const beforeCrossModule = policy.beforeCrossModule?.(state);
-    if (beforeCrossModule !== undefined) return beforeCrossModule;
-    if (!sup.supportsCrossModuleSymbols) return null;
-    const namedImports = policy.namedImports ?? genericNamedImportStage;
-    const resolved = namedImports(
-      index,
-      mod,
-      file,
-      sup,
-      policy.crossModuleName?.(state) ?? lookupName,
-      policy.cNamespace?.(node),
-      node.startIndex,
-      { node, source, ...(jvmTypeOnly ? { typeOnly: true } : {}) },
-      scopeIndex,
-    );
-    const adjusted = policy.afterCrossModule?.(state, resolved);
-    return adjusted !== undefined ? adjusted : resolved;
-  };
-  return policy.wrapRest ? policy.wrapRest(state, rest) : rest();
+  return resolveScopedName(use, nameLookupPolicyFor(sup.id), resolveBareName, jvmTypeOnly);
 }
 
 /** How a consumer settles deferred steps. */
