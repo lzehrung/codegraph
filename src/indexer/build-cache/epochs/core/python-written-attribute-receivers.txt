@@ -1,0 +1,1 @@
+Resolve Python attribute receivers through written or proven construction types in member lookup.

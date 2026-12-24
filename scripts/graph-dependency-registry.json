@@ -944,6 +944,13 @@
       "reason": "Read only by jvm units, which record the language-wide key (LANGUAGE_WIDE_KEY_FAMILIES in src/graphs/symbol-graph-detailed.ts)."
     },
     {
+      "file": "src/indexer/member-lookup-policies/python-attribute-receivers.ts",
+      "kind": "module-state",
+      "site": "const writesByTree = new WeakMap<SyntaxTreeLike, Map<string, Write[]>>();",
+      "key": "syntax",
+      "reason": "Write sites depend only on the file's parsed tree; the caller records that file's syntax key even on a cache hit."
+    },
+    {
       "file": "src/indexer/member-lookup-policies/rust-receiver.ts",
       "kind": "per-index-cache",
       "site": "const rustModuleBases = new WeakMap<ProjectIndex, RustModuleBases>();",
@@ -1173,6 +1180,13 @@
       "site": "const phpComposedPropertyCache = new WeakMap<ProjectIndex, Map<string, PhpComposedPropertyFacts>>();",
       "key": "family:php",
       "reason": "Read only by php units, which record the language-wide key (LANGUAGE_WIDE_KEY_FAMILIES in src/graphs/symbol-graph-detailed.ts)."
+    },
+    {
+      "file": "src/indexer/navigation-goto.ts",
+      "kind": "per-index-cache",
+      "site": "const pythonWrittenOwners = new WeakMap<ProjectIndex, Map<string, Promise<WrittenAttributeOwner | undefined>>>();",
+      "key": "memo",
+      "reason": "Each attribute proof records its class, bases, writes, and positioned type lookup; the consuming unit links the same memo on a hit."
     },
     {
       "file": "src/indexer/navigation-goto.ts",

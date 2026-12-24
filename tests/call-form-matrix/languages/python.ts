@@ -36,6 +36,39 @@ export const pythonOmissions: readonly CallFormOmission[] = [
 export const pythonCells: MatrixCell[] = [
   ...written.cells,
   {
+    id: "python/optional-attribute-receiver",
+    language: "python",
+    callForm: "this-field",
+    files: {
+      "repo.py": "class Repo:\n    def save(self): pass\n",
+      "decoy.py": "class Repo:\n    def save(self): pass\n",
+      "main.py":
+        "from typing import Optional\nfrom repo import Repo\nclass Host:\n    repo: Optional[Repo]\n    def run(self):\n        if self.repo: self.repo.save()\n",
+    },
+    use: { file: "main.py", line: 6, token: "save" },
+    expected: { file: "repo.py", line: 2, token: "save" },
+    decoy: { file: "decoy.py", line: 2, token: "save" },
+    decoyKind: "callable",
+    edge: { label: "calls", fromFile: "main.py", fromName: "run", atUse: true },
+  },
+  {
+    id: "python/competing-attribute-writes",
+    language: "python",
+    callForm: "this-field",
+    files: {
+      "repo.py": "class Repo:\n    def save(self): pass\n",
+      "decoy.py": "class Repo:\n    def save(self): pass\n",
+      "main.py":
+        "from repo import Repo\nfrom decoy import Repo as Other\nclass Host:\n    def init(self): self.repo = Repo()\n    def reset(self): self.repo = Other()\n    def run(self): self.repo.save()\n",
+    },
+    use: { file: "main.py", line: 6, token: "save" },
+    expected: "not_found",
+    decoy: { file: "decoy.py", line: 2, token: "save" },
+    decoyKind: "callable",
+    decoyAmbiguous: true,
+    edge: { label: "calls", fromFile: "main.py", fromName: "run", atUse: true },
+  },
+  {
     id: "python/packaged-source-root",
     language: "python",
     callForm: "qualified-call",

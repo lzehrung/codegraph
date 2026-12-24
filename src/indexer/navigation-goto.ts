@@ -46,9 +46,12 @@ import type { PhpObjectCreationKeyword } from "./member-lookup-policies/receiver
 import type {
   ExternalBaseOmits,
   OwnerHooks,
+  ReceiverClassRef,
+  ReceiverResolutionCache,
   ReceiverSyntaxContext,
   ReceiverSyntaxRules,
   ReceiverTypeMember,
+  WrittenAttributeOwner,
 } from "./member-lookup-policies/types.js";
 import { isPythonReceiverAttributeAssignmentName } from "../languages/definitions/python.js";
 import type { SyntaxNodeLike, SyntaxTreeLike } from "../languages/types.js";
@@ -84,6 +87,7 @@ import {
   isQualifiedTypeSuffix,
   isReceiverNameNode,
   memberAccessTraversalTypes,
+  memberExpressionTypeFor,
 } from "../util/member-access.js";
 import { definitionIdentityKey } from "./reference-context.js";
 import { RECEIVER_HIERARCHY_DEPTH, toTreeSitterPosition } from "./shared.js";
@@ -130,6 +134,10 @@ import {
 } from "../graphs/symbol-graph-detailed/receiver-calls.js";
 import { cppOutOfLineOwnerPath } from "./member-lookup-policies/cpp-receiver.js";
 import { pythonClassRefFromDef } from "./member-lookup-policies/python-owner.js";
+import {
+  pythonAttributeReceiverClass,
+  pythonNominalReceiver,
+} from "./member-lookup-policies/python-attribute-receivers.js";
 import { followSwiftAlias, swiftNestedType } from "./member-lookup-policies/swift-type-names.js";
 import { swiftExtensionOwnerType } from "../util/swift-tree.js";
 import type {
@@ -1405,8 +1413,8 @@ export function pythonImportAtUse(
   tree: SyntaxTreeLike,
   sup: LanguageSupport,
   scopeIndex: ScopeIndex,
+  name = sliceText(root, source),
 ): ImportBinding | null | undefined {
-  const name = sliceText(root, source);
   const lookup = pythonImportLookup(mod, scopeIndex);
   const imports = lookup.byName.get(name);
   if (!imports?.length) return undefined;
@@ -1555,18 +1563,18 @@ export function pythonDottedPhraseAtUse(
   tree: SyntaxTreeLike,
   sup: LanguageSupport,
   scopeIndex: ScopeIndex,
+  identifier = sliceText(root, source),
 ): string | null | undefined {
-  const rootName = sliceText(root, source);
-  const imports = pythonImportLookup(mod, scopeIndex).byName.get(rootName);
+  const imports = pythonImportLookup(mod, scopeIndex).byName.get(identifier);
   if (!imports?.some(isPythonDottedImportBinding)) return undefined;
-  const binding = pythonImportAtUse(mod, root, source, tree, sup, scopeIndex);
+  const binding = pythonImportAtUse(mod, root, source, tree, sup, scopeIndex, identifier);
   if (!binding || binding.kind !== "namespace") return undefined;
   return pythonDottedPhraseFile(index, mod.imports, phrase, (candidate) => {
     if (!isPythonDottedImportBinding(candidate) || !pythonImportPrecedesUse(candidate, root, tree)) return false;
-    if (isPythonDottedImportBinding(binding)) return binding.localNS === rootName;
+    if (isPythonDottedImportBinding(binding)) return binding.localNS === identifier;
     const packageFile = pythonDottedImportPackageFile(index, candidate);
     return (
-      binding.from === rootName &&
+      binding.from === identifier &&
       typeof binding.resolved === "string" &&
       !!packageFile &&
       fileIdentityKey(binding.resolved) === fileIdentityKey(packageFile)
@@ -1974,7 +1982,6 @@ export async function resolveMemberAccessDefinition(
     resolveDeclaredReturn,
     resolveJvmTypeName,
     loadParsedFile,
-    pythonReceiverResolutionCache,
     memberNamePattern: selectedMemberNamePattern,
   } = params;
   const memberNamePattern =
@@ -2454,23 +2461,30 @@ export async function resolveMemberAccessDefinition(
   if (positionedReceiverNames && obj && isReceiverNameNode(sup, obj.type)) {
     positionedDeclaration = resolvedReceiver?.kind === "resolved" ? resolvedReceiver.def : null;
   }
-  const written =
+  const receiverSyntax = lookupPolicy?.receiverResolution?.syntax;
+  let written: SymbolDef | null | undefined;
+  let inferred = false;
+  if (
     obj &&
+    receiverSyntax &&
     receiverProof &&
-    lookupPolicy?.receiverResolution?.syntax?.writtenType &&
     receiverProof.kind !== "own-type" &&
     receiverProof.kind !== "supertype" &&
     receiverProof.kind !== "module-import" &&
     receiverProof.kind !== "declared-return"
-      ? await resolveWrittenReceiverOwner(
-          params,
-          obj,
-          receiverProof.kind === "named-type" && receiverProof.proof === "constructor"
-            ? receiverProof.typeNode
-            : undefined,
-          positionedDeclaration,
-        )
-      : undefined;
+  ) {
+    if (receiverSyntax.writtenType) {
+      const construction =
+        receiverProof.kind === "named-type" && receiverProof.proof === "constructor"
+          ? receiverProof.typeNode
+          : undefined;
+      written = await resolveWrittenReceiverOwner(params, obj, construction, positionedDeclaration);
+    } else if (receiverSyntax.writtenAttribute && !resolvedReceiver && obj.type === memberExpressionTypeFor(sup)) {
+      const attribute = await resolvePythonWrittenAttribute(params, obj, receiverSyntax.writtenAttribute);
+      if (!attribute) return null;
+      ({ owner: written, inferred } = attribute);
+    }
+  }
   if (written === null) return null;
   const classLevelReceiver = namesClassItself(sup, receiverProof, node);
   const classAttributeMembers = !!traversal?.classAttributeMembers;
@@ -2532,24 +2546,27 @@ export async function resolveMemberAccessDefinition(
   if (obj && prop && receiverProof && supportsReceiverMemberNavigation(sup.id)) {
     const member = invokedMemberName(sup, prop, source);
     if (classAttributeMembers) {
-      const memberDef = await resolvePythonReceiverMember(
-        index,
-        mod,
-        node,
-        obj,
-        member,
-        source,
-        sup,
-        resolveExpression,
-        receiverProof,
-        loadParsedFile,
-        pythonReceiverResolutionCache,
-      );
+      const cache = params.pythonReceiverResolutionCache;
+      const owner = await pythonReceiverClassRef(params, obj, resolveExpression, receiverProof, cache, written);
+      if (!owner) return null;
+      const { ref, startAtSupertype: base, preferInstanceAttributes: instance } = owner;
+      const memberDef = await lookupPythonClassMember(index, ref, member, base, instance, loadParsedFile, cache);
       if (!memberDef) return null;
+      // A class default or ancestral declaration can share the instance slot. Do not attribute a new use to just one.
+      if (written && memberDef.kind === SymbolKind.Variable) {
+        const slot = await pythonClassRefFromDef(index, memberDef, loadParsedFile, cache);
+        const name = slot && nameNodeForDef(slot.context, memberDef);
+        if (slot && name && isPythonReceiverAttributeAssignmentName(name)) {
+          const { module, container, context } = slot;
+          if (findDirectLocalsWithinNode(module.locals, member, container, context, sup.normalizeIdentifier).length)
+            return null;
+          if (await lookupPythonClassMember(index, slot, member, "presence", false, loadParsedFile, cache)) return null;
+        }
+      }
       return okGoToResult(index, memberDef, {
         via: { exportedName: member },
         resolution: "member-access",
-        confidence: "medium",
+        confidence: inferred ? "low" : "medium",
       });
     }
     const keywordScope =
@@ -6971,96 +6988,33 @@ export function isDirectKeywordMemberDeclaration(
   return current === container;
 }
 
-type PythonClassRef = {
-  def: SymbolDef;
-  container: SyntaxNodeLike;
-  context: ParsedFileContext;
-  module: ModuleIndex;
-};
+type PythonClassRef = ReceiverClassRef;
 
 type PythonParsedFileLoader = (file: string) => Promise<ParsedFileContext | null>;
 
-export type PythonReceiverResolutionCache = {
-  classRefs: Map<string, Promise<PythonClassRef | null>>;
-  members: Map<string, Promise<SymbolDef | undefined>>;
-};
+export type PythonReceiverResolutionCache = ReceiverResolutionCache;
 
 export function createPythonReceiverResolutionCache(): PythonReceiverResolutionCache {
   return { classRefs: new Map(), members: new Map() };
 }
 
-async function resolvePythonReceiverMember(
-  index: ProjectIndex,
-  mod: ModuleIndex,
-  node: SyntaxNodeLike,
-  obj: SyntaxNodeLike,
-  member: string,
-  source: string,
-  sup: LanguageSupport,
-  resolveExpression: (expr: SyntaxNodeLike) => Promise<ResolvedExport | null>,
-  proof: ReceiverBinding,
-  loadParsedFile: PythonParsedFileLoader | undefined,
-  cache: PythonReceiverResolutionCache | undefined,
-): Promise<SymbolDef | undefined> {
-  const classRef = await pythonReceiverClassRef(
-    index,
-    mod,
-    node,
-    obj,
-    source,
-    sup,
-    resolveExpression,
-    proof,
-    loadParsedFile,
-    cache,
-  );
-  if (!classRef) return undefined;
-  return lookupPythonClassMember(
-    index,
-    classRef.ref,
-    member,
-    classRef.startAtSupertype,
-    classRef.preferInstanceAttributes,
-    loadParsedFile,
-    cache,
-  );
-}
-
 type PythonReceiverClassRef = { ref: PythonClassRef; startAtSupertype: boolean; preferInstanceAttributes: boolean };
 
 async function pythonReceiverClassRef(
-  index: ProjectIndex,
-  mod: ModuleIndex,
-  node: SyntaxNodeLike,
+  { index, mod, node, source, sup, loadParsedFile }: MemberAccessDefinitionParams,
   obj: SyntaxNodeLike,
-  source: string,
-  sup: LanguageSupport,
   resolveExpression: (expr: SyntaxNodeLike) => Promise<ResolvedExport | null>,
   receiver: ReceiverBinding,
-  loadParsedFile: PythonParsedFileLoader | undefined,
   cache: PythonReceiverResolutionCache | undefined,
+  written: SymbolDef | undefined,
 ): Promise<PythonReceiverClassRef | null> {
-  if (receiver.kind === "own-type" || receiver.kind === "supertype") {
-    const container = findEnclosingClassContainer(node);
-    if (!container) return null;
-    const nameNode = container.childForFieldName("name");
-    if (!nameNode) return null;
-    const className = sliceText(nameNode, source);
-    const def = mod.locals.find((local) => {
-      const startIndex = local.range.start.index;
-      const endIndex = local.range.end.index;
-      return (
-        local.kind === SymbolKind.Class &&
-        local.localName === className &&
-        startIndex !== undefined &&
-        endIndex !== undefined &&
-        startIndex >= container.startIndex &&
-        endIndex <= container.endIndex
-      );
-    });
+  const keyword = receiver.kind === "own-type" || receiver.kind === "supertype";
+  if (written || keyword) {
+    const container = keyword && nearestMemberContainer(node);
+    const def = written ?? (container ? definitionForContainer(mod, container) : undefined);
     if (!def) return null;
     const ref = await pythonClassRefFromDef(index, def, loadParsedFile, cache);
-    const preferInstanceAttributes = receiver.kind === "own-type" && sliceText(obj, source) === "self";
+    const preferInstanceAttributes = !!written || (receiver.kind === "own-type" && sliceText(obj, source) === "self");
     return ref ? { ref, startAtSupertype: receiver.kind === "supertype", preferInstanceAttributes } : null;
   }
 
@@ -7244,16 +7198,10 @@ function findPythonInstanceAttributesWithinClass(
   const containerStart = container.startIndex;
   const containerEnd = container.endIndex;
   const normalizedMember = normalizeIdentifier(member);
-  for (const local of locals) {
+  for (const local of memberLocalsNamed(locals, normalizedMember, targetContext, normalizeIdentifier)) {
     const startIndex = local.range.start.index;
     const endIndex = local.range.end.index;
-    if (
-      normalizeIdentifier(local.localName) !== normalizedMember ||
-      startIndex === undefined ||
-      endIndex === undefined ||
-      startIndex < containerStart ||
-      endIndex > containerEnd
-    ) {
+    if (startIndex === undefined || endIndex === undefined || startIndex < containerStart || endIndex > containerEnd) {
       continue;
     }
     const start = local.range.start;
@@ -7399,6 +7347,7 @@ async function pythonBaseClassRefs(
   classRef: PythonClassRef,
   loadParsedFile: PythonParsedFileLoader | undefined,
   cache: PythonReceiverResolutionCache | undefined,
+  unindexed?: { found: boolean },
 ): Promise<PythonClassRef[]> {
   const specifiers = pythonBaseSpecifierNodes(classRef.container);
   const refs: PythonClassRef[] = [];
@@ -7408,12 +7357,14 @@ async function pythonBaseClassRefs(
       specifier.type === "attribute"
         ? await resolvePythonQualifiedBase(index, classRef, specifier)
         : resolvePythonNamedClass(index, classRef.module, sliceText(specifier, classRef.context.source));
+    if (!def && unindexed) unindexed.found = true;
     if (!def) continue;
     const key = definitionIdentityKey(def);
     if (seen.has(key)) continue;
     seen.add(key);
     const ref = await pythonClassRefFromDef(index, def, loadParsedFile, cache);
     if (ref) refs.push(ref);
+    else if (unindexed) unindexed.found = true;
   }
   return refs;
 }
@@ -7505,7 +7456,7 @@ async function lookupPythonClassMember(
   index: ProjectIndex,
   start: PythonClassRef,
   member: string,
-  startAtSupertype = false,
+  startAtSupertype: boolean | "presence" = false,
   preferInstanceAttributes = false,
   loadParsedFile?: PythonParsedFileLoader,
   cache?: PythonReceiverResolutionCache,
@@ -7547,35 +7498,53 @@ async function lookupPythonClassMemberUncached(
   index: ProjectIndex,
   start: PythonClassRef,
   member: string,
-  startAtSupertype: boolean,
+  startAtSupertype: boolean | "presence",
   preferInstanceAttributes: boolean,
   loadParsedFile: PythonParsedFileLoader | undefined,
   cache: PythonReceiverResolutionCache | undefined,
+  readAttribute?: (ref: PythonClassRef) => Promise<SymbolDef | null | undefined>,
 ): Promise<SymbolDef | undefined> {
   const instanceAttributes: PythonInstanceAttributes = preferInstanceAttributes ? "prefer" : "fallback";
-  if (preferInstanceAttributes) {
+  if (preferInstanceAttributes && !readAttribute) {
     // An inherited property takes the write `self.x = value` and the read after it, so no instance attribute shadows it,
     // and the class that binds it first answers, whichever level of the hierarchy it sits on.
     const precedence = await pythonPropertyPrecedence(index, start, member, loadParsedFile, cache);
     if (precedence.kind === "unproven") return undefined;
     if (precedence.kind === "property") return precedence.getter;
   }
-  const membersByOwner = new Map<string, SymbolDef[]>();
-  const parentsByOwner = new Map<string, PythonClassRef[]>();
+  const membersByOwner = readAttribute ? undefined : new Map<string, SymbolDef[]>();
+  const parentsByOwner = readAttribute ? undefined : new Map<string, PythonClassRef[]>();
   const visited = new Set<string>([definitionIdentityKey(start.def)]);
   let level = [start];
   for (let depth = 0; depth < RECEIVER_HIERARCHY_DEPTH && level.length; depth += 1) {
     let named = false;
+    let writtenOwner: SymbolDef | undefined;
     for (const ref of level) {
+      if (readAttribute) {
+        const answer = await readAttribute(ref);
+        if (answer === undefined) continue;
+        if (!answer || writtenOwner) return undefined;
+        writtenOwner = answer;
+        continue;
+      }
       const members = startAtSupertype && !depth ? [] : pythonMembersOnClass(ref, member, instanceAttributes);
-      membersByOwner.set(definitionIdentityKey(ref.def), members);
+      if (startAtSupertype === "presence" && members.length) return members[0];
+      membersByOwner?.set(definitionIdentityKey(ref.def), members);
       if (members.length) named = true;
+    }
+    if (writtenOwner) {
+      const precedence = await pythonPropertyPrecedence(index, start, member, loadParsedFile, cache);
+      return precedence.kind === "attribute" ? writtenOwner : undefined;
     }
     if (named) break;
     const next: PythonClassRef[] = [];
+    const unindexed = readAttribute ? { found: false } : undefined;
     for (const ref of level) {
-      const parents = await pythonBaseClassRefs(index, ref, loadParsedFile, cache);
-      parentsByOwner.set(definitionIdentityKey(ref.def), parents);
+      if (unindexed && containerHeritageIsUnproven(ref.container, ref.context.source, ref.context.sup))
+        return undefined;
+      const parents = await pythonBaseClassRefs(index, ref, loadParsedFile, cache, unindexed);
+      if (unindexed?.found) return undefined;
+      parentsByOwner?.set(definitionIdentityKey(ref.def), parents);
       for (const parent of parents) {
         const key = definitionIdentityKey(parent.def);
         if (visited.has(key)) continue;
@@ -7585,6 +7554,7 @@ async function lookupPythonClassMemberUncached(
     }
     level = next;
   }
+  if (!membersByOwner || !parentsByOwner) return undefined;
   const model: MemberModel<PythonClassRef, SymbolDef> = {
     ownerKey: (ref) => definitionIdentityKey(ref.def),
     members: (ref) => membersByOwner.get(definitionIdentityKey(ref.def)) ?? [],
@@ -7600,7 +7570,82 @@ async function lookupPythonClassMemberUncached(
     argumentCount: null,
     scope: "any",
     useFile: start.def.file,
-    startAtAncestor: startAtSupertype,
+    startAtAncestor: !!startAtSupertype,
   });
   return selected.status === "unique" ? selected.member : undefined;
+}
+
+const pythonWrittenOwners = new WeakMap<ProjectIndex, Map<string, Promise<WrittenAttributeOwner | undefined>>>();
+
+async function resolvePythonWrittenAttribute(
+  params: MemberAccessDefinitionParams,
+  access: SyntaxNodeLike,
+  read: NonNullable<ReceiverSyntaxRules["writtenAttribute"]>,
+  depth = params.receiverDepth ?? 0,
+): Promise<WrittenAttributeOwner | undefined> {
+  const { index, mod, sup, source, tree, loadParsedFile, resolvePositionedName } = params;
+  const cache = params.pythonReceiverResolutionCache;
+  const { object, property } = getMemberAccessParts(sup, access);
+  if (!object || !property || depth >= RECEIVER_HIERARCHY_DEPTH) return undefined;
+  const chained = object.type === memberExpressionTypeFor(sup);
+  const preceding = chained ? await resolvePythonWrittenAttribute(params, object, read, depth + 1) : undefined;
+  let owner = preceding?.owner;
+  let instance = true;
+  if (!chained) {
+    if (!isReceiverNameNode(sup, object.type)) return undefined;
+    const scope = params.scopeIndex ?? getOrBuildScopeIndex(index, mod.file, source, sup, mod, tree);
+    if (!isKeywordReceiver(sup.id, object.text)) {
+      const binding = findClosestScopeBinding(scope, object.text, object, sup);
+      if (!binding?.node?.parent?.childForFieldName("type") && !binding?.mergedDeclarations?.length) return undefined;
+    }
+    const syntax = { policy: memberLookupPolicyFor(sup.id), access: MEMBER_ACCESS_ROWS[sup.id] };
+    const proof = classifyReceiver(sup, syntax, object, source, null, 0, access, noLexicalBinding, undefined, scope);
+    if (proof.kind === "own-type") {
+      const container = pythonAttributeReceiverClass(object, scope, sup);
+      if (container) owner = definitionForContainer(mod, container);
+      instance = sup.normalizeIdentifier(object.text) === "self";
+    } else if (proof.kind === "named-type" && proof.proof === "declared-type") {
+      owner = (await pythonNominalReceiver(params, scope, proof.typeNode, memberLookupDeps)) ?? undefined;
+    }
+  }
+  if (!owner) return undefined;
+  const member = sup.normalizeIdentifier(property.text);
+  const key = `${definitionIdentityKey(owner)}:${member}:${instance}`;
+  let memo = pythonWrittenOwners.get(index);
+  if (!memo) pythonWrittenOwners.set(index, (memo = new Map()));
+  let pending = memo.get(key);
+  if (pending) {
+    linkMemoEntry(index, memo, key);
+  } else {
+    const definition = owner;
+    pending = computeMemoEntryAsync(index, memo, key, async () => {
+      const start = await pythonClassRefFromDef(index, definition, loadParsedFile, cache);
+      if (!start) return undefined;
+      let proof: WrittenAttributeOwner | undefined;
+      const readOwner = async (ref: PythonClassRef) => {
+        const { module, context, container } = ref;
+        if (!memberLocalsNamed(module.locals, member, context, sup.normalizeIdentifier).length) return undefined;
+        const answer = await read(index, ref, member, resolvePositionedName, memberLookupDeps, instance);
+        if (answer) proof = answer;
+        if (answer !== undefined) return answer?.owner ?? null;
+        const direct = findDirectLocalsWithinNode(module.locals, member, container, context, sup.normalizeIdentifier);
+        return direct.length ? null : undefined;
+      };
+      const selected = await lookupPythonClassMemberUncached(
+        index,
+        start,
+        member,
+        false,
+        instance,
+        loadParsedFile,
+        cache,
+        readOwner,
+      );
+      return selected ? proof : undefined;
+    });
+    memo.set(key, pending);
+  }
+  if (!preceding?.inferred) return pending;
+  const proof = await pending;
+  return proof && !proof.inferred ? { owner: proof.owner, inferred: true } : proof;
 }

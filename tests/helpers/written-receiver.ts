@@ -10,7 +10,12 @@ export async function expectWrittenCalls(
   decoy: Site,
   calls: Record<number, string | null>,
   decoyCalls?: Record<number, string>,
-  renameSafety?: Readonly<{ target?: boolean; decoy?: boolean }>,
+  expectations?: Readonly<{
+    target?: boolean;
+    decoy?: boolean;
+    targetCoverage?: "complete" | "partial";
+    decoyCoverage?: "complete" | "partial";
+  }>,
 ): Promise<void> {
   await withBatch3Fixture("cg-written-", sources, async ({ root }) => {
     const snapshot = await coldSnapshot(root);
@@ -42,12 +47,12 @@ export async function expectWrittenCalls(
     const safe = !gotos.includes("not_found");
     const coverage = safe ? "complete" : "partial";
     expect(answers.references).toEqual([
-      { coverage, sites: sites.sort() },
-      { coverage, sites: otherSites.sort() },
+      { coverage: expectations?.targetCoverage ?? coverage, sites: sites.sort() },
+      { coverage: expectations?.decoyCoverage ?? coverage, sites: otherSites.sort() },
     ]);
     expect(answers.renames).toEqual([
-      { safe: renameSafety?.target ?? safe, sites },
-      { safe: renameSafety?.decoy ?? safe, sites: otherSites },
+      { safe: expectations?.target ?? safe, sites },
+      { safe: expectations?.decoy ?? safe, sites: otherSites },
     ]);
   });
 }

@@ -94,6 +94,7 @@ import {
   PYTHON_PLAIN_DECLARATION_SOURCES,
 } from "./helpers/python-plain-declaration-fixture.js";
 import { PYTHON_SIGNATURE_SOURCES, pythonSignatureAnswers } from "./helpers/python-signature-fixture.js";
+import { PYTHON_ATTRIBUTE_SOURCES, pythonAttributeAnswers } from "./helpers/python-attribute-fixture.js";
 import {
   coldSnapshot,
   detailedEdges,
@@ -5473,6 +5474,22 @@ nativeDescribe("native semantic coverage", () => {
           const index = await buildProjectIndex(root, { ...options, cache });
           expect(await probeAnswers(root, await snapshotOf(root, index), probe), phase).toEqual(expected);
         }
+      } finally {
+        closeDiskCacheDatabase(root, options);
+      }
+    });
+  });
+
+  it("keeps Python written attribute answers after reopening the native disk index", async () => {
+    await withBatch3Fixture("cg-native-python-attribute-", PYTHON_ATTRIBUTE_SOURCES, async ({ root }) => {
+      const options = { cache: "disk", threads: 1, logLevel: "silent" } as const;
+      try {
+        const cold = await pythonAttributeAnswers(root, await buildProjectIndex(root, { ...options, cache: "off" }));
+        expect(cold.gotos).toEqual(["repo.py:3:9", "decoy.py:3:9", "repo.py:3:9", "repo.py:2:5"]);
+        await buildProjectIndex(root, options);
+        closeDiskCacheDatabase(root, options);
+        clearMemoryCache();
+        expect(await pythonAttributeAnswers(root, await buildProjectIndexIncremental(root, options))).toEqual(cold);
       } finally {
         closeDiskCacheDatabase(root, options);
       }

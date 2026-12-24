@@ -10,7 +10,7 @@ import type { SyntaxNodeLike, SyntaxTreeLike } from "../../languages/types.js";
 import type { MemberAccessRow } from "../../util/member-access-tables.js";
 import type { FileId, Range } from "../../types.js";
 import type { MemberScope, MemberSelectionOptions } from "../member-selection-types.js";
-import type { JvmTypeNameResolver } from "../name-resolution-types.js";
+import type { JvmTypeNameResolver, PositionedNameResolver } from "../name-resolution-types.js";
 import type { ImportNameResolutionOptions } from "../import-name-types.js";
 import type { ParsedFileContext } from "../parse-context.js";
 import type { Binding, ScopeIndex } from "../scope-types.js";
@@ -118,6 +118,7 @@ export type MemberLookupDeps = {
     tree: SyntaxTreeLike,
     support: LanguageSupport,
     scope: ScopeIndex,
+    name?: string,
   ): ImportBinding | null | undefined;
   pythonDottedPhraseAtUse(
     index: ProjectIndex,
@@ -128,6 +129,7 @@ export type MemberLookupDeps = {
     tree: SyntaxTreeLike,
     support: LanguageSupport,
     scope: ScopeIndex,
+    rootName?: string,
   ): string | null | undefined;
   resolveExportPath(
     index: ProjectIndex,
@@ -998,8 +1000,19 @@ export type DeclaredReturnRules = Readonly<{
   /** Accept a named declaration when the index's type kind alone cannot prove it is nominal. */
   acceptsOwner?(name: SyntaxNodeLike, pointer: boolean): boolean;
 }>;
+export type WrittenAttributeOwner = { owner: SymbolDef; inferred: boolean };
+
 export type ReceiverSyntaxRules = Readonly<{
   declaredReturn?: DeclaredReturnRules;
+  /** Read one class's attribute type, or undefined when this class does not declare the attribute. */
+  writtenAttribute?(
+    index: ProjectIndex,
+    ref: ReceiverClassRef,
+    member: string,
+    resolveName: PositionedNameResolver,
+    deps: MemberLookupDeps,
+    instance: boolean,
+  ): Promise<WrittenAttributeOwner | null | undefined>;
   /** Exact declaration's nominal type; null blocks inference, undefined permits direct construction. */
   writtenType?(
     name: SyntaxNodeLike,

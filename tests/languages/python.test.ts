@@ -33,6 +33,8 @@ import {
 } from "../helpers/python-src-layout-fixture.js";
 import { probeAnswers, requestAt, snapshotOf } from "../helpers/warm-builds.js";
 import { expectPythonSignatureRenameAndCalls, PYTHON_SIGNATURE_SOURCES } from "../helpers/python-signature-fixture.js";
+import { expectPythonAttributeConsumers, PYTHON_ATTRIBUTE_SOURCES } from "../helpers/python-attribute-fixture.js";
+import { expectWrittenCalls } from "../helpers/written-receiver.js";
 import { expectGoto, expectReferences, placeOf, withBatch3Fixture } from "../helpers/csharp-java-batch3-fixture.js";
 import {
   expectPythonDecoratedCalls,
@@ -1926,6 +1928,306 @@ class Holder:
 });
 
 describe("Python receiver member navigation", () => {
+  it(
+    "agrees on Python attribute receivers across navigation, references, rename and graph",
+    expectPythonAttributeConsumers,
+  );
+
+  it("keeps chained reads and writes partial when instance declarations share a slot", async () => {
+    const files = {
+      "owners.py": [
+        "class Parent:",
+        "    def __init__(self): self.limit = 0",
+        "    def reset(self): self.limit = 2",
+        "class Repo(Parent):",
+        "    state = 0",
+        "    count: int = 1",
+        "    def __init__(self):",
+        "        self.limit = 1",
+        "        self.state = 1",
+        "",
+      ].join("\n"),
+      "decoy.py": "class Other:\n    limit = 0\n    state = 0\n    count = 0\n",
+      "use.py": [
+        "from owners import Repo",
+        "class Use:",
+        "    repo: Repo",
+        "    def update(self):",
+        "        self.repo.limit = 2",
+        "        state = self.repo.state",
+        "        return self.repo.count",
+        "",
+      ].join("\n"),
+    };
+    await withBatch3Fixture("cg-python-shared-instance-slot-", files, async ({ root }) => {
+      const index = await buildProjectIndex(root, { cache: "off" });
+      const uses = [
+        { file: "use.py", line: 5, token: "limit" },
+        { file: "use.py", line: 6, token: "state", occurrence: 2 },
+        { file: "use.py", line: 7, token: "count" },
+      ];
+      const declarations = (
+        [
+          [2, "limit"],
+          [3, "limit"],
+          [8, "limit"],
+          [5, "state"],
+          [9, "state"],
+        ] as const
+      ).map(([line, token]) => ({ file: "owners.py", line, token }));
+      const answers = await probeAnswers(root, await snapshotOf(root, index), {
+        uses,
+        declarations,
+        rename: true,
+        detail: true,
+      });
+      expect(answers.gotos).toEqual(["not_found", "not_found", "owners.py:6:5"]);
+      expect(answers.references.map((result) => (typeof result === "string" ? result : result.coverage))).toEqual([
+        "partial",
+        "partial",
+        "partial",
+        "partial",
+        "partial",
+      ]);
+      expect(answers.renames.map((result) => (typeof result === "string" ? result : result.safe))).toEqual([
+        false,
+        false,
+        false,
+        false,
+        false,
+      ]);
+      expect(answers.uses?.filter((edge) => edge.includes("use.py:update ->"))).toContain(
+        "use.py:update -> owners.py:count @use.py:7:26",
+      );
+      expect(answers.uses?.filter((edge) => /use\.py:update -> .*:(?:limit|state) @/.test(edge))).toEqual([]);
+    });
+  });
+
+  it("does not advertise a safe rename that would leave a Python slot string unchanged", async () => {
+    const sources = {
+      "models.py": "class Slotted:\n    __slots__ = ('item',)\n    def __init__(self): self.item = 1\n",
+      "decoy.py": "class Other:\n    item = 2\n",
+      "use.py":
+        "from models import Slotted\nclass Caller:\n    repo: Slotted\n    def read(self): return self.repo.item\n",
+    };
+    await withBatch3Fixture("cg-python-slot-rename-", sources, async ({ root }) => {
+      const index = await buildProjectIndex(root, { cache: "off" });
+      const answers = await probeAnswers(root, await snapshotOf(root, index), {
+        uses: [{ file: "use.py", line: 4, token: "item" }],
+        declarations: [
+          { file: "models.py", line: 3, token: "item" },
+          { file: "decoy.py", line: 2, token: "item" },
+        ],
+        rename: true,
+      });
+      expect(answers.gotos).toEqual(["models.py:3:30"]);
+      expect(answers.references).toEqual([
+        { coverage: "partial", sites: ["models.py:3:30", "use.py:4:38"] },
+        { coverage: "complete", sites: ["decoy.py:2:5"] },
+      ]);
+      expect(answers.renames).toMatchObject([
+        { safe: false, sites: ["models.py:3:30", "use.py:4:38"] },
+        { safe: true, sites: ["decoy.py:2:5"] },
+      ]);
+    });
+  });
+
+  it.each([
+    ["qualified", "    edge: model.Repo", "", true],
+    ["quoted name", "    edge: 'Repo'", "", true],
+    ["quoted dotted name", "    edge: 'model.Repo'", "", true],
+    ["union with None", "    edge: Repo | None", "", true],
+    ["None before class", "    edge: None | Repo", "", true],
+    ["optional", "    edge: Optional[Repo]", "", true],
+    ["final", "    edge: typing.Final[Repo]", "", true],
+    ["annotated", "    edge: Annotated[Repo, 'known']", "", true],
+    ["class variable", "    edge: ClassVar[Repo] = Repo()", "", true],
+    ["annotated instance write", "", "    def init(self, value): self.edge: Repo = value", true],
+    ["plain writes after annotation", "    edge: Repo", "    def change(self, value): self.edge = value", true],
+    [
+      "direct constructors",
+      "",
+      "    def init(self): self.edge = model.Repo()\n    def reset(self): self.edge = Repo()",
+      true,
+      true,
+    ],
+    [
+      "typed parameter and default",
+      "",
+      "    def init(self, r: Repo): self.edge = r\n    def reset(self): self.edge = None",
+      true,
+      true,
+    ],
+    ["untyped parameter", "", "    def init(self, r): self.edge = r", false],
+    ["mutated parameter", "", "    def init(self, r: Repo):\n        r = Other()\n        self.edge = r", false],
+    ["disagreeing annotations", "    edge: Repo", "    def change(self, value): self.edge: Other = value", false],
+    ["other union", "    edge: Repo | Other", "", false],
+    ["container type", "    edge: list[Repo]", "", false],
+    ["class object", "    edge: type[Repo]", "", false],
+    ["non-nominal alias", "    edge: Many", "", false],
+    ["shadowed wrapper", "    Optional = list\n    edge: Optional[Repo]", "", false],
+    [
+      "local rebinding shadows the class annotation",
+      "",
+      "    def init(self, value):\n        Repo = Other\n        self.edge: Repo = value",
+      false,
+    ],
+    [
+      "competing constructor",
+      "",
+      "    def init(self): self.edge = Repo()\n    def reset(self): self.edge = Other()",
+      false,
+    ],
+    [
+      "tuple target",
+      "",
+      "    def init(self): self.edge = Repo()\n    def reset(self): self.edge, x = Other(), 0",
+      false,
+    ],
+    ["delete", "", "    def init(self): self.edge = Repo()\n    def reset(self): del self.edge", false],
+    [
+      "grouped delete",
+      "",
+      "    def init(self): self.edge = Repo()\n    def reset(self): del (self.edge, self.other)",
+      false,
+    ],
+    [
+      "augmented assignment",
+      "",
+      "    def init(self): self.edge = Repo()\n    def reset(self): self.edge += Other()",
+      false,
+    ],
+    [
+      "computed setattr",
+      "",
+      "    def init(self): self.edge = Repo()\n    def reset(self, k): setattr(self, k, Other())",
+      false,
+    ],
+    [
+      "literal setattr",
+      "",
+      "    def init(self): self.edge = Repo()\n    def reset(self): setattr(self, 'edge', Repo())",
+      false,
+    ],
+    [
+      "second default",
+      "",
+      "    def init(self): self.edge = Repo()\n    def reset(self): self.edge = None; self.edge = None",
+      false,
+    ],
+    [
+      "external receiver write",
+      "",
+      "    def init(self): self.edge = Repo()\n    def reset(self, x): x.edge = Other()",
+      false,
+    ],
+    ["unresolved callback", "", "    def init(self): self.edge = make()", false],
+    [
+      "property wins",
+      "    @property\n    def edge(self): return Other()",
+      "    def init(self): self.edge: Repo = Repo()",
+      false,
+    ],
+  ] as const)("guards attribute receiver proof for %s", async (...[_name, attribute, methods, proven, inferred]) => {
+    const lines = [
+      "import repo as model",
+      "from repo import Repo",
+      "from decoy import Repo as Other",
+      "import typing",
+      "from typing import Optional, Annotated, ClassVar",
+      "Many = list[Repo]",
+      "edge = Other()",
+      "class Host:",
+      "    good: Repo",
+      attribute,
+      methods,
+      "    def run(self): self.edge.save()",
+      "    def valid(self): self.good.save()",
+      "",
+    ]
+      .join("\n")
+      .split("\n");
+    const use = lines.findIndex((line) => line.includes("def run(")) + 1;
+    await expectWrittenCalls(
+      { ...PYTHON_ATTRIBUTE_SOURCES, "svc.py": lines.join("\n") },
+      "svc.py",
+      { file: "repo.py", line: 3, token: "save" },
+      { file: "decoy.py", line: 3, token: "save" },
+      { [use]: proven ? "run" : null, [use + 1]: "valid" },
+      undefined,
+      inferred ? { target: false, targetCoverage: "partial", decoy: false, decoyCoverage: "partial" } : undefined,
+    );
+  });
+
+  it.each([
+    {
+      scenario: "a subclass write",
+      base: "",
+      baseImport: "",
+      writer:
+        "from svc import Host\nfrom decoy import Repo as Other\nclass Child(Host):\n    def reset(self): self.repo = Other()\n",
+    },
+    {
+      scenario: "a module write",
+      base: "",
+      baseImport: "",
+      writer: "from svc import Host\nfrom decoy import Repo as Other\ndef patch(p: Host): p.repo = Other()\n",
+    },
+    {
+      scenario: "a base-class write",
+      base: "(Parent)",
+      baseImport: "from writer import Parent\n",
+      writer: "from decoy import Repo as Other\nclass Parent:\n    def reset(self): self.repo = Other()\n",
+    },
+  ])("includes inferred calls without complete coverage beside $scenario", async ({ base, baseImport, writer }) => {
+    const files = {
+      ...PYTHON_ATTRIBUTE_SOURCES,
+      "writer.py": writer,
+      "svc.py": [
+        `${baseImport}from repo import Repo`,
+        `class Host${base}:`,
+        "    def init(self): self.repo = Repo()",
+        "    def run(self): self.repo.save()",
+        "",
+      ].join("\n"),
+    };
+    await expectWrittenCalls(
+      files,
+      "svc.py",
+      { file: "repo.py", line: 3, token: "save" },
+      { file: "decoy.py", line: 3, token: "save" },
+      { [baseImport ? 5 : 4]: "run" },
+      undefined,
+      { target: false, targetCoverage: "partial", decoy: false, decoyCoverage: "partial" },
+    );
+  });
+
+  it.each([
+    ["outer", "    repo: Repo", "    def init(self): self.holder = Holder()"],
+    ["inner", "    def init(self): self.repo = Repo()", "    holder: Holder"],
+  ])("keeps chain references partial for an inferred %s hop", async (_hop, repo, holder) => {
+    await expectWrittenCalls(
+      {
+        ...PYTHON_ATTRIBUTE_SOURCES,
+        "svc.py": [
+          "from repo import Repo",
+          "class Holder:",
+          repo,
+          "class Host:",
+          holder,
+          "    def run(self): self.holder.repo.save()",
+          "",
+        ].join("\n"),
+      },
+      "svc.py",
+      { file: "repo.py", line: 3, token: "save" },
+      { file: "decoy.py", line: 3, token: "save" },
+      { 6: "run" },
+      undefined,
+      { target: false, targetCoverage: "partial", decoy: false, decoyCoverage: "partial" },
+    );
+  });
+
   it("renames enclosing types without renaming parameters and keeps the annotated function's static call", async () => {
     await withBatch3Fixture("cg-python-signature-consumers-", PYTHON_SIGNATURE_SOURCES, async (fixture) => {
       await expectPythonSignatureRenameAndCalls(fixture, await buildProjectIndex(fixture.root, { cache: "off" }));

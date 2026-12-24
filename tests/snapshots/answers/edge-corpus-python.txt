@@ -12,6 +12,8 @@ file absolute-import-roots/scripts/helper.py language=python identifiers=1 decla
 file absolute-import-roots/scripts/run.py language=python identifiers=4 declarations=1 syntax=available
 file attribute-defaults/models.py language=python identifiers=28 declarations=16 syntax=available
 file attribute-defaults/uses.py language=python identifiers=20 declarations=3 syntax=available
+file attribute-receivers/attr_models.py language=python identifiers=12 declarations=6 syntax=available
+file attribute-receivers/attr_users.py language=python identifiers=225 declarations=51 syntax=available
 file cross-file-receivers/main.py language=python identifiers=70 declarations=17 syntax=available
 file cross-file-receivers/other.py language=python identifiers=8 declarations=4 syntax=available
 file cross-file-receivers/repo.py language=python identifiers=9 declarations=4 syntax=available
@@ -141,15 +143,252 @@ goto attribute-defaults/uses.py:8:1 "Always" -> ok attribute-defaults/models.py:
 goto attribute-defaults/uses.py:8:8 "count" -> ok attribute-defaults/models.py:11:5-11:10 variable "count" via={"exportedName":"count"} prov={"backend":"native","confidence":"medium","resolution":"member-access"}
 goto attribute-defaults/uses.py:9:1 "only" -> ok attribute-defaults/uses.py:9:1-9:5 variable "only" prov={"backend":"native","confidence":"high","resolution":"exact"}
 goto attribute-defaults/uses.py:9:8 "OnlyInstance" -> ok attribute-defaults/models.py:16:7-16:19 class "OnlyInstance" via={"exportedName":"OnlyInstance","importedFrom":"attribute-defaults/models.py"} prov={"backend":"native","confidence":"high","resolution":"import"}
+goto attribute-receivers/attr_models.py:10:14 "Foreign" -> not_found "No matching local or imported definition"
+goto attribute-receivers/attr_models.py:10:7 "NoSave" -> ok attribute-receivers/attr_models.py:10:7-10:13 class "NoSave" prov={"backend":"native","confidence":"high","resolution":"exact"}
+goto attribute-receivers/attr_models.py:1:23 "Foreign" -> not_found "No matching local or imported definition"
+goto attribute-receivers/attr_models.py:1:6 "unindexed" -> not_found "A selector or argument label does not name a lexical value"
+goto attribute-receivers/attr_models.py:3:7 "Repo" -> ok attribute-receivers/attr_models.py:3:7-3:11 class "Repo" prov={"backend":"native","confidence":"high","resolution":"exact"}
+goto attribute-receivers/attr_models.py:4:12 "int" -> not_found "No matching local or imported definition"
+goto attribute-receivers/attr_models.py:4:5 "limit" -> ok attribute-receivers/attr_models.py:4:5-4:10 variable "limit" prov={"backend":"native","confidence":"high","resolution":"exact"}
+goto attribute-receivers/attr_models.py:5:14 "self" -> ok attribute-receivers/attr_models.py:5:14-5:18 variable "self" prov={"backend":"native","confidence":"high","resolution":"exact"}
+goto attribute-receivers/attr_models.py:5:9 "save" -> ok attribute-receivers/attr_models.py:5:9-5:13 function "save" prov={"backend":"native","confidence":"high","resolution":"exact"}
+goto attribute-receivers/attr_models.py:7:7 "Other" -> ok attribute-receivers/attr_models.py:7:7-7:12 class "Other" prov={"backend":"native","confidence":"high","resolution":"exact"}
+goto attribute-receivers/attr_models.py:8:14 "self" -> ok attribute-receivers/attr_models.py:8:14-8:18 variable "self" prov={"backend":"native","confidence":"high","resolution":"exact"}
+goto attribute-receivers/attr_models.py:8:9 "save" -> ok attribute-receivers/attr_models.py:8:9-8:13 function "save" prov={"backend":"native","confidence":"high","resolution":"exact"}
+goto attribute-receivers/attr_users.py:10:2 "dataclass" -> not_found "No matching local or imported definition"
+goto attribute-receivers/attr_users.py:11:15 "Foreign" -> not_found "No matching local or imported definition"
+goto attribute-receivers/attr_users.py:11:7 "Service" -> ok attribute-receivers/attr_users.py:11:7-11:14 class "Service" prov={"backend":"native","confidence":"high","resolution":"exact"}
+goto attribute-receivers/attr_users.py:12:11 "Repo" -> ok attribute-receivers/attr_models.py:3:7-3:11 class "Repo" via={"exportedName":"Repo","importedFrom":"attribute-receivers/attr_models.py"} prov={"backend":"native","confidence":"high","resolution":"import"}
+goto attribute-receivers/attr_users.py:12:5 "repo" -> ok attribute-receivers/attr_users.py:12:5-12:9 variable "repo" prov={"backend":"native","confidence":"high","resolution":"exact"}
+goto attribute-receivers/attr_users.py:13:5 "other" -> ok attribute-receivers/attr_users.py:13:5-13:10 variable "other" prov={"backend":"native","confidence":"high","resolution":"exact"}
+goto attribute-receivers/attr_users.py:14:12 "Optional" -> not_found "No matching local or imported definition"
+goto attribute-receivers/attr_users.py:14:21 "Repo" -> ok attribute-receivers/attr_models.py:3:7-3:11 class "Repo" via={"exportedName":"Repo","importedFrom":"attribute-receivers/attr_models.py"} prov={"backend":"native","confidence":"high","resolution":"import"}
+goto attribute-receivers/attr_users.py:14:5 "maybe" -> ok attribute-receivers/attr_users.py:14:5-14:10 variable "maybe" prov={"backend":"native","confidence":"high","resolution":"exact"}
+goto attribute-receivers/attr_users.py:15:12 "Final" -> not_found "No matching local or imported definition"
+goto attribute-receivers/attr_users.py:15:18 "Repo" -> ok attribute-receivers/attr_models.py:3:7-3:11 class "Repo" via={"exportedName":"Repo","importedFrom":"attribute-receivers/attr_models.py"} prov={"backend":"native","confidence":"high","resolution":"import"}
+goto attribute-receivers/attr_users.py:15:26 "Repo" -> ok attribute-receivers/attr_models.py:3:7-3:11 class "Repo" via={"exportedName":"Repo","importedFrom":"attribute-receivers/attr_models.py"} prov={"backend":"native","confidence":"high","resolution":"import"}
+goto attribute-receivers/attr_users.py:15:5 "final" -> ok attribute-receivers/attr_users.py:15:5-15:10 variable "final" prov={"backend":"native","confidence":"high","resolution":"exact"}
+goto attribute-receivers/attr_users.py:16:15 "Repo" -> ok attribute-receivers/attr_models.py:3:7-3:11 class "Repo" via={"exportedName":"Repo","importedFrom":"attribute-receivers/attr_models.py"} prov={"backend":"native","confidence":"high","resolution":"import"}
+goto attribute-receivers/attr_users.py:16:5 "nullable" -> ok attribute-receivers/attr_users.py:16:5-16:13 variable "nullable" prov={"backend":"native","confidence":"high","resolution":"exact"}
+goto attribute-receivers/attr_users.py:17:11 "Annotated" -> not_found "No matching local or imported definition"
+goto attribute-receivers/attr_users.py:17:21 "Repo" -> ok attribute-receivers/attr_models.py:3:7-3:11 class "Repo" via={"exportedName":"Repo","importedFrom":"attribute-receivers/attr_models.py"} prov={"backend":"native","confidence":"high","resolution":"import"}
+goto attribute-receivers/attr_users.py:17:5 "note" -> ok attribute-receivers/attr_users.py:17:5-17:9 variable "note" prov={"backend":"native","confidence":"high","resolution":"exact"}
+goto attribute-receivers/attr_users.py:18:13 "ClassVar" -> not_found "No matching local or imported definition"
+goto attribute-receivers/attr_users.py:18:22 "Repo" -> ok attribute-receivers/attr_models.py:3:7-3:11 class "Repo" via={"exportedName":"Repo","importedFrom":"attribute-receivers/attr_models.py"} prov={"backend":"native","confidence":"high","resolution":"import"}
+goto attribute-receivers/attr_users.py:18:30 "Repo" -> ok attribute-receivers/attr_models.py:3:7-3:11 class "Repo" via={"exportedName":"Repo","importedFrom":"attribute-receivers/attr_models.py"} prov={"backend":"native","confidence":"high","resolution":"import"}
+goto attribute-receivers/attr_users.py:18:5 "shared" -> ok attribute-receivers/attr_users.py:18:5-18:11 variable "shared" prov={"backend":"native","confidence":"high","resolution":"exact"}
+goto attribute-receivers/attr_users.py:19:16 "list" -> not_found "No matching local or imported definition"
+goto attribute-receivers/attr_users.py:19:21 "Repo" -> ok attribute-receivers/attr_models.py:3:7-3:11 class "Repo" via={"exportedName":"Repo","importedFrom":"attribute-receivers/attr_models.py"} prov={"backend":"native","confidence":"high","resolution":"import"}
+goto attribute-receivers/attr_users.py:19:5 "container" -> ok attribute-receivers/attr_users.py:19:5-19:14 variable "container" prov={"backend":"native","confidence":"high","resolution":"exact"}
+goto attribute-receivers/attr_users.py:1:25 "dataclass" -> not_found "No matching local or imported definition"
+goto attribute-receivers/attr_users.py:1:6 "dataclasses" -> not_found "A selector or argument label does not name a lexical value"
+goto attribute-receivers/attr_users.py:20:18 "type" -> not_found "No matching local or imported definition"
+goto attribute-receivers/attr_users.py:20:23 "Repo" -> ok attribute-receivers/attr_models.py:3:7-3:11 class "Repo" via={"exportedName":"Repo","importedFrom":"attribute-receivers/attr_models.py"} prov={"backend":"native","confidence":"high","resolution":"import"}
+goto attribute-receivers/attr_users.py:20:5 "class_value" -> ok attribute-receivers/attr_users.py:20:5-20:16 variable "class_value" prov={"backend":"native","confidence":"high","resolution":"exact"}
+goto attribute-receivers/attr_users.py:21:12 "Repo" -> ok attribute-receivers/attr_models.py:3:7-3:11 class "Repo" via={"exportedName":"Repo","importedFrom":"attribute-receivers/attr_models.py"} prov={"backend":"native","confidence":"high","resolution":"import"}
+goto attribute-receivers/attr_users.py:21:19 "Other" -> ok attribute-receivers/attr_models.py:7:7-7:12 class "Other" via={"exportedName":"Other","importedFrom":"attribute-receivers/attr_models.py"} prov={"backend":"native","confidence":"high","resolution":"import"}
+goto attribute-receivers/attr_users.py:21:5 "union" -> ok attribute-receivers/attr_users.py:21:5-21:10 variable "union" prov={"backend":"native","confidence":"high","resolution":"exact"}
+goto attribute-receivers/attr_users.py:22:16 "T" -> ok attribute-receivers/attr_users.py:7:1-7:2 variable "T" prov={"backend":"native","confidence":"high","resolution":"exact"}
+goto attribute-receivers/attr_users.py:22:5 "typed_var" -> ok attribute-receivers/attr_users.py:22:5-22:14 variable "typed_var" prov={"backend":"native","confidence":"high","resolution":"exact"}
+goto attribute-receivers/attr_users.py:23:19 "NoSave" -> ok attribute-receivers/attr_models.py:10:7-10:13 class "NoSave" via={"exportedName":"NoSave","importedFrom":"attribute-receivers/attr_models.py"} prov={"backend":"native","confidence":"high","resolution":"import"}
+goto attribute-receivers/attr_users.py:23:5 "unknown_base" -> ok attribute-receivers/attr_users.py:23:5-23:17 variable "unknown_base" prov={"backend":"native","confidence":"high","resolution":"exact"}
+goto attribute-receivers/attr_users.py:25:18 "self" -> ok attribute-receivers/attr_users.py:25:18-25:22 variable "self" prov={"backend":"native","confidence":"high","resolution":"exact"}
+goto attribute-receivers/attr_users.py:25:24 "r" -> ok attribute-receivers/attr_users.py:25:24-25:25 variable "r" prov={"backend":"native","confidence":"high","resolution":"exact"}
+goto attribute-receivers/attr_users.py:25:27 "Repo" -> ok attribute-receivers/attr_models.py:3:7-3:11 class "Repo" via={"exportedName":"Repo","importedFrom":"attribute-receivers/attr_models.py"} prov={"backend":"native","confidence":"high","resolution":"import"}
+goto attribute-receivers/attr_users.py:25:33 "o" -> ok attribute-receivers/attr_users.py:25:33-25:34 variable "o" prov={"backend":"native","confidence":"high","resolution":"exact"}
+goto attribute-receivers/attr_users.py:25:9 "__init__" -> ok attribute-receivers/attr_users.py:25:9-25:17 function "__init__" prov={"backend":"native","confidence":"high","resolution":"exact"}
+goto attribute-receivers/attr_users.py:26:14 "explicit" -> ok attribute-receivers/attr_users.py:26:14-26:22 variable "explicit" via={"exportedName":"explicit"} prov={"backend":"native","confidence":"medium","resolution":"member-access"}
+goto attribute-receivers/attr_users.py:26:24 "Repo" -> ok attribute-receivers/attr_models.py:3:7-3:11 class "Repo" via={"exportedName":"Repo","importedFrom":"attribute-receivers/attr_models.py"} prov={"backend":"native","confidence":"high","resolution":"import"}
+goto attribute-receivers/attr_users.py:26:31 "r" -> ok attribute-receivers/attr_users.py:25:24-25:25 variable "r" prov={"backend":"native","confidence":"high","resolution":"exact"}
+goto attribute-receivers/attr_users.py:26:9 "self" -> ok attribute-receivers/attr_users.py:25:18-25:22 variable "self" prov={"backend":"native","confidence":"high","resolution":"exact"}
+goto attribute-receivers/attr_users.py:27:14 "made" -> ok attribute-receivers/attr_users.py:27:14-27:18 variable "made" via={"exportedName":"made"} prov={"backend":"native","confidence":"medium","resolution":"member-access"}
+goto attribute-receivers/attr_users.py:27:21 "Repo" -> ok attribute-receivers/attr_models.py:3:7-3:11 class "Repo" via={"exportedName":"Repo","importedFrom":"attribute-receivers/attr_models.py"} prov={"backend":"native","confidence":"high","resolution":"import"}
+goto attribute-receivers/attr_users.py:27:9 "self" -> ok attribute-receivers/attr_users.py:25:18-25:22 variable "self" prov={"backend":"native","confidence":"high","resolution":"exact"}
+goto attribute-receivers/attr_users.py:28:14 "param" -> ok attribute-receivers/attr_users.py:28:14-28:19 variable "param" via={"exportedName":"param"} prov={"backend":"native","confidence":"medium","resolution":"member-access"}
+goto attribute-receivers/attr_users.py:28:22 "r" -> ok attribute-receivers/attr_users.py:25:24-25:25 variable "r" prov={"backend":"native","confidence":"high","resolution":"exact"}
+goto attribute-receivers/attr_users.py:28:9 "self" -> ok attribute-receivers/attr_users.py:25:18-25:22 variable "self" prov={"backend":"native","confidence":"high","resolution":"exact"}
+goto attribute-receivers/attr_users.py:29:14 "untyped" -> ok attribute-receivers/attr_users.py:29:14-29:21 variable "untyped" via={"exportedName":"untyped"} prov={"backend":"native","confidence":"medium","resolution":"member-access"}
+goto attribute-receivers/attr_users.py:29:24 "o" -> ok attribute-receivers/attr_users.py:25:33-25:34 variable "o" prov={"backend":"native","confidence":"high","resolution":"exact"}
+goto attribute-receivers/attr_users.py:29:9 "self" -> ok attribute-receivers/attr_users.py:25:18-25:22 variable "self" prov={"backend":"native","confidence":"high","resolution":"exact"}
+goto attribute-receivers/attr_users.py:2:20 "ClassVar" -> not_found "No matching local or imported definition"
+goto attribute-receivers/attr_users.py:2:30 "Final" -> not_found "No matching local or imported definition"
+goto attribute-receivers/attr_users.py:2:37 "Optional" -> not_found "No matching local or imported definition"
+goto attribute-receivers/attr_users.py:2:47 "Annotated" -> not_found "No matching local or imported definition"
+goto attribute-receivers/attr_users.py:2:58 "TypeVar" -> not_found "No matching local or imported definition"
+goto attribute-receivers/attr_users.py:2:6 "typing" -> not_found "A selector or argument label does not name a lexical value"
+goto attribute-receivers/attr_users.py:31:15 "self" -> ok attribute-receivers/attr_users.py:31:15-31:19 variable "self" prov={"backend":"native","confidence":"high","resolution":"exact"}
+goto attribute-receivers/attr_users.py:31:9 "reset" -> ok attribute-receivers/attr_users.py:31:9-31:14 function "reset" prov={"backend":"native","confidence":"high","resolution":"exact"}
+goto attribute-receivers/attr_users.py:32:14 "made" -> ok attribute-receivers/attr_users.py:27:14-27:18 variable "made" via={"exportedName":"made"} prov={"backend":"native","confidence":"medium","resolution":"member-access"}
+goto attribute-receivers/attr_users.py:32:9 "self" -> ok attribute-receivers/attr_users.py:31:15-31:19 variable "self" prov={"backend":"native","confidence":"high","resolution":"exact"}
+goto attribute-receivers/attr_users.py:33:14 "explicit" -> ok attribute-receivers/attr_users.py:26:14-26:22 variable "explicit" via={"exportedName":"explicit"} prov={"backend":"native","confidence":"medium","resolution":"member-access"}
+goto attribute-receivers/attr_users.py:33:25 "Other" -> ok attribute-receivers/attr_models.py:7:7-7:12 class "Other" via={"exportedName":"Other","importedFrom":"attribute-receivers/attr_models.py"} prov={"backend":"native","confidence":"high","resolution":"import"}
+goto attribute-receivers/attr_users.py:33:9 "self" -> ok attribute-receivers/attr_users.py:31:15-31:19 variable "self" prov={"backend":"native","confidence":"high","resolution":"exact"}
+goto attribute-receivers/attr_users.py:35:21 "self" -> ok attribute-receivers/attr_users.py:35:21-35:25 variable "self" prov={"backend":"native","confidence":"high","resolution":"exact"}
+goto attribute-receivers/attr_users.py:35:27 "name" -> ok attribute-receivers/attr_users.py:35:27-35:31 variable "name" prov={"backend":"native","confidence":"high","resolution":"exact"}
+goto attribute-receivers/attr_users.py:35:9 "__getattr__" -> ok attribute-receivers/attr_users.py:35:9-35:20 function "__getattr__" prov={"backend":"native","confidence":"high","resolution":"exact"}
+goto attribute-receivers/attr_users.py:36:26 "self" -> ok attribute-receivers/attr_users.py:36:26-36:30 variable "self" prov={"backend":"native","confidence":"high","resolution":"exact"}
+goto attribute-receivers/attr_users.py:36:32 "name" -> ok attribute-receivers/attr_users.py:36:32-36:36 variable "name" prov={"backend":"native","confidence":"high","resolution":"exact"}
+goto attribute-receivers/attr_users.py:36:46 "super" -> not_found "No matching local or imported definition"
+goto attribute-receivers/attr_users.py:36:54 "__getattribute__" -> not_found "No matching receiver member definition"
+goto attribute-receivers/attr_users.py:36:71 "name" -> ok attribute-receivers/attr_users.py:36:32-36:36 variable "name" prov={"backend":"native","confidence":"high","resolution":"exact"}
+goto attribute-receivers/attr_users.py:36:9 "__getattribute__" -> ok attribute-receivers/attr_users.py:36:9-36:25 function "__getattribute__" prov={"backend":"native","confidence":"high","resolution":"exact"}
+goto attribute-receivers/attr_users.py:38:13 "self" -> ok attribute-receivers/attr_users.py:38:13-38:17 variable "self" prov={"backend":"native","confidence":"high","resolution":"exact"}
+goto attribute-receivers/attr_users.py:38:9 "run" -> ok attribute-receivers/attr_users.py:38:9-38:12 function "run" prov={"backend":"native","confidence":"high","resolution":"exact"}
+goto attribute-receivers/attr_users.py:39:14 "repo" -> ok attribute-receivers/attr_users.py:12:5-12:9 variable "repo" via={"exportedName":"repo"} prov={"backend":"native","confidence":"medium","resolution":"member-access"}
+goto attribute-receivers/attr_users.py:39:19 "save" -> ok attribute-receivers/attr_models.py:5:9-5:13 function "save" via={"exportedName":"save"} prov={"backend":"native","confidence":"medium","resolution":"member-access"}
+goto attribute-receivers/attr_users.py:39:9 "self" -> ok attribute-receivers/attr_users.py:38:13-38:17 variable "self" prov={"backend":"native","confidence":"high","resolution":"exact"}
+goto attribute-receivers/attr_users.py:3:23 "Foreign" -> not_found "No matching local or imported definition"
+goto attribute-receivers/attr_users.py:3:6 "unindexed" -> not_found "A selector or argument label does not name a lexical value"
+goto attribute-receivers/attr_users.py:40:14 "other" -> ok attribute-receivers/attr_users.py:13:5-13:10 variable "other" via={"exportedName":"other"} prov={"backend":"native","confidence":"medium","resolution":"member-access"}
+goto attribute-receivers/attr_users.py:40:20 "save" -> ok attribute-receivers/attr_models.py:8:9-8:13 function "save" via={"exportedName":"save"} prov={"backend":"native","confidence":"medium","resolution":"member-access"}
+goto attribute-receivers/attr_users.py:40:9 "self" -> ok attribute-receivers/attr_users.py:38:13-38:17 variable "self" prov={"backend":"native","confidence":"high","resolution":"exact"}
+goto attribute-receivers/attr_users.py:41:14 "explicit" -> ok attribute-receivers/attr_users.py:26:14-26:22 variable "explicit" via={"exportedName":"explicit"} prov={"backend":"native","confidence":"medium","resolution":"member-access"}
+goto attribute-receivers/attr_users.py:41:23 "save" -> ok attribute-receivers/attr_models.py:5:9-5:13 function "save" via={"exportedName":"save"} prov={"backend":"native","confidence":"medium","resolution":"member-access"}
+goto attribute-receivers/attr_users.py:41:9 "self" -> ok attribute-receivers/attr_users.py:38:13-38:17 variable "self" prov={"backend":"native","confidence":"high","resolution":"exact"}
+goto attribute-receivers/attr_users.py:42:14 "made" -> ok attribute-receivers/attr_users.py:27:14-27:18 variable "made" via={"exportedName":"made"} prov={"backend":"native","confidence":"medium","resolution":"member-access"}
+goto attribute-receivers/attr_users.py:42:19 "save" -> ok attribute-receivers/attr_models.py:5:9-5:13 function "save" via={"exportedName":"save"} prov={"backend":"native","confidence":"low","resolution":"member-access"}
+goto attribute-receivers/attr_users.py:42:9 "self" -> ok attribute-receivers/attr_users.py:38:13-38:17 variable "self" prov={"backend":"native","confidence":"high","resolution":"exact"}
+goto attribute-receivers/attr_users.py:43:14 "param" -> ok attribute-receivers/attr_users.py:28:14-28:19 variable "param" via={"exportedName":"param"} prov={"backend":"native","confidence":"medium","resolution":"member-access"}
+goto attribute-receivers/attr_users.py:43:20 "save" -> ok attribute-receivers/attr_models.py:5:9-5:13 function "save" via={"exportedName":"save"} prov={"backend":"native","confidence":"low","resolution":"member-access"}
+goto attribute-receivers/attr_users.py:43:9 "self" -> ok attribute-receivers/attr_users.py:38:13-38:17 variable "self" prov={"backend":"native","confidence":"high","resolution":"exact"}
+goto attribute-receivers/attr_users.py:44:14 "untyped" -> ok attribute-receivers/attr_users.py:29:14-29:21 variable "untyped" via={"exportedName":"untyped"} prov={"backend":"native","confidence":"medium","resolution":"member-access"}
+goto attribute-receivers/attr_users.py:44:22 "save" -> not_found "No matching receiver member definition"
+goto attribute-receivers/attr_users.py:44:9 "self" -> ok attribute-receivers/attr_users.py:38:13-38:17 variable "self" prov={"backend":"native","confidence":"high","resolution":"exact"}
+goto attribute-receivers/attr_users.py:45:12 "self" -> ok attribute-receivers/attr_users.py:38:13-38:17 variable "self" prov={"backend":"native","confidence":"high","resolution":"exact"}
+goto attribute-receivers/attr_users.py:45:17 "maybe" -> ok attribute-receivers/attr_users.py:14:5-14:10 variable "maybe" via={"exportedName":"maybe"} prov={"backend":"native","confidence":"medium","resolution":"member-access"}
+goto attribute-receivers/attr_users.py:45:24 "self" -> ok attribute-receivers/attr_users.py:38:13-38:17 variable "self" prov={"backend":"native","confidence":"high","resolution":"exact"}
+goto attribute-receivers/attr_users.py:45:29 "maybe" -> ok attribute-receivers/attr_users.py:14:5-14:10 variable "maybe" via={"exportedName":"maybe"} prov={"backend":"native","confidence":"medium","resolution":"member-access"}
+goto attribute-receivers/attr_users.py:45:35 "save" -> ok attribute-receivers/attr_models.py:5:9-5:13 function "save" via={"exportedName":"save"} prov={"backend":"native","confidence":"medium","resolution":"member-access"}
+goto attribute-receivers/attr_users.py:46:14 "final" -> ok attribute-receivers/attr_users.py:15:5-15:10 variable "final" via={"exportedName":"final"} prov={"backend":"native","confidence":"medium","resolution":"member-access"}
+goto attribute-receivers/attr_users.py:46:20 "save" -> ok attribute-receivers/attr_models.py:5:9-5:13 function "save" via={"exportedName":"save"} prov={"backend":"native","confidence":"medium","resolution":"member-access"}
+goto attribute-receivers/attr_users.py:46:9 "self" -> ok attribute-receivers/attr_users.py:38:13-38:17 variable "self" prov={"backend":"native","confidence":"high","resolution":"exact"}
+goto attribute-receivers/attr_users.py:47:12 "self" -> ok attribute-receivers/attr_users.py:38:13-38:17 variable "self" prov={"backend":"native","confidence":"high","resolution":"exact"}
+goto attribute-receivers/attr_users.py:47:17 "nullable" -> ok attribute-receivers/attr_users.py:16:5-16:13 variable "nullable" via={"exportedName":"nullable"} prov={"backend":"native","confidence":"medium","resolution":"member-access"}
+goto attribute-receivers/attr_users.py:47:27 "self" -> ok attribute-receivers/attr_users.py:38:13-38:17 variable "self" prov={"backend":"native","confidence":"high","resolution":"exact"}
+goto attribute-receivers/attr_users.py:47:32 "nullable" -> ok attribute-receivers/attr_users.py:16:5-16:13 variable "nullable" via={"exportedName":"nullable"} prov={"backend":"native","confidence":"medium","resolution":"member-access"}
+goto attribute-receivers/attr_users.py:47:41 "save" -> ok attribute-receivers/attr_models.py:5:9-5:13 function "save" via={"exportedName":"save"} prov={"backend":"native","confidence":"medium","resolution":"member-access"}
+goto attribute-receivers/attr_users.py:48:14 "note" -> ok attribute-receivers/attr_users.py:17:5-17:9 variable "note" via={"exportedName":"note"} prov={"backend":"native","confidence":"medium","resolution":"member-access"}
+goto attribute-receivers/attr_users.py:48:19 "save" -> ok attribute-receivers/attr_models.py:5:9-5:13 function "save" via={"exportedName":"save"} prov={"backend":"native","confidence":"medium","resolution":"member-access"}
+goto attribute-receivers/attr_users.py:48:9 "self" -> ok attribute-receivers/attr_users.py:38:13-38:17 variable "self" prov={"backend":"native","confidence":"high","resolution":"exact"}
+goto attribute-receivers/attr_users.py:49:14 "container" -> ok attribute-receivers/attr_users.py:19:5-19:14 variable "container" via={"exportedName":"container"} prov={"backend":"native","confidence":"medium","resolution":"member-access"}
+goto attribute-receivers/attr_users.py:49:24 "save" -> not_found "No matching receiver member definition"
+goto attribute-receivers/attr_users.py:49:9 "self" -> ok attribute-receivers/attr_users.py:38:13-38:17 variable "self" prov={"backend":"native","confidence":"high","resolution":"exact"}
+goto attribute-receivers/attr_users.py:4:23 "model" -> ok attribute-receivers/attr_models.py:3:7-3:11 class "Repo" via={"exportedName":"model"} prov={"backend":"native","confidence":"medium","resolution":"namespace"}
+goto attribute-receivers/attr_users.py:4:8 "attr_models" -> not_found "No matching local or imported definition"
+goto attribute-receivers/attr_users.py:50:14 "class_value" -> ok attribute-receivers/attr_users.py:20:5-20:16 variable "class_value" via={"exportedName":"class_value"} prov={"backend":"native","confidence":"medium","resolution":"member-access"}
+goto attribute-receivers/attr_users.py:50:26 "save" -> not_found "No matching receiver member definition"
+goto attribute-receivers/attr_users.py:50:9 "self" -> ok attribute-receivers/attr_users.py:38:13-38:17 variable "self" prov={"backend":"native","confidence":"high","resolution":"exact"}
+goto attribute-receivers/attr_users.py:51:14 "union" -> ok attribute-receivers/attr_users.py:21:5-21:10 variable "union" via={"exportedName":"union"} prov={"backend":"native","confidence":"medium","resolution":"member-access"}
+goto attribute-receivers/attr_users.py:51:20 "save" -> not_found "No matching receiver member definition"
+goto attribute-receivers/attr_users.py:51:9 "self" -> ok attribute-receivers/attr_users.py:38:13-38:17 variable "self" prov={"backend":"native","confidence":"high","resolution":"exact"}
+goto attribute-receivers/attr_users.py:52:14 "typed_var" -> ok attribute-receivers/attr_users.py:22:5-22:14 variable "typed_var" via={"exportedName":"typed_var"} prov={"backend":"native","confidence":"medium","resolution":"member-access"}
+goto attribute-receivers/attr_users.py:52:24 "save" -> not_found "No matching receiver member definition"
+goto attribute-receivers/attr_users.py:52:9 "self" -> ok attribute-receivers/attr_users.py:38:13-38:17 variable "self" prov={"backend":"native","confidence":"high","resolution":"exact"}
+goto attribute-receivers/attr_users.py:53:14 "unknown_base" -> ok attribute-receivers/attr_users.py:23:5-23:17 variable "unknown_base" via={"exportedName":"unknown_base"} prov={"backend":"native","confidence":"medium","resolution":"member-access"}
+goto attribute-receivers/attr_users.py:53:27 "save" -> not_found "No matching receiver member definition"
+goto attribute-receivers/attr_users.py:53:9 "self" -> ok attribute-receivers/attr_users.py:38:13-38:17 variable "self" prov={"backend":"native","confidence":"high","resolution":"exact"}
+goto attribute-receivers/attr_users.py:54:16 "self" -> ok attribute-receivers/attr_users.py:38:13-38:17 variable "self" prov={"backend":"native","confidence":"high","resolution":"exact"}
+goto attribute-receivers/attr_users.py:54:21 "repo" -> ok attribute-receivers/attr_users.py:12:5-12:9 variable "repo" via={"exportedName":"repo"} prov={"backend":"native","confidence":"medium","resolution":"member-access"}
+goto attribute-receivers/attr_users.py:54:26 "limit" -> ok attribute-receivers/attr_models.py:4:5-4:10 variable "limit" via={"exportedName":"limit"} prov={"backend":"native","confidence":"medium","resolution":"member-access"}
+goto attribute-receivers/attr_users.py:56:6 "classmethod" -> not_found "No matching local or imported definition"
+goto attribute-receivers/attr_users.py:57:21 "cls" -> ok attribute-receivers/attr_users.py:57:21-57:24 variable "cls" prov={"backend":"native","confidence":"high","resolution":"exact"}
+goto attribute-receivers/attr_users.py:57:27 "cls" -> ok attribute-receivers/attr_users.py:57:21-57:24 variable "cls" prov={"backend":"native","confidence":"high","resolution":"exact"}
+goto attribute-receivers/attr_users.py:57:31 "shared" -> ok attribute-receivers/attr_users.py:18:5-18:11 variable "shared" via={"exportedName":"shared"} prov={"backend":"native","confidence":"medium","resolution":"member-access"}
+goto attribute-receivers/attr_users.py:57:38 "save" -> ok attribute-receivers/attr_models.py:5:9-5:13 function "save" via={"exportedName":"save"} prov={"backend":"native","confidence":"medium","resolution":"member-access"}
+goto attribute-receivers/attr_users.py:57:9 "shared_save" -> ok attribute-receivers/attr_users.py:57:9-57:20 function "shared_save" prov={"backend":"native","confidence":"high","resolution":"exact"}
+goto attribute-receivers/attr_users.py:59:6 "staticmethod" -> not_found "No matching local or imported definition"
+goto attribute-receivers/attr_users.py:5:25 "Repo" -> ok attribute-receivers/attr_models.py:3:7-3:11 class "Repo" via={"exportedName":"Repo","importedFrom":"attribute-receivers/attr_models.py"} prov={"backend":"native","confidence":"high","resolution":"import"}
+goto attribute-receivers/attr_users.py:5:31 "Other" -> ok attribute-receivers/attr_models.py:7:7-7:12 class "Other" via={"exportedName":"Other","importedFrom":"attribute-receivers/attr_models.py"} prov={"backend":"native","confidence":"high","resolution":"import"}
+goto attribute-receivers/attr_users.py:5:38 "NoSave" -> ok attribute-receivers/attr_models.py:10:7-10:13 class "NoSave" via={"exportedName":"NoSave","importedFrom":"attribute-receivers/attr_models.py"} prov={"backend":"native","confidence":"high","resolution":"import"}
+goto attribute-receivers/attr_users.py:5:6 "attr_models" -> not_found "A selector or argument label does not name a lexical value"
+goto attribute-receivers/attr_users.py:60:21 "self" -> ok attribute-receivers/attr_users.py:60:21-60:25 variable "self" prov={"backend":"native","confidence":"high","resolution":"exact"}
+goto attribute-receivers/attr_users.py:60:28 "self" -> ok attribute-receivers/attr_users.py:60:21-60:25 variable "self" prov={"backend":"native","confidence":"high","resolution":"exact"}
+goto attribute-receivers/attr_users.py:60:33 "repo" -> ok attribute-receivers/attr_users.py:12:5-12:9 variable "repo" via={"exportedName":"repo"} prov={"backend":"native","confidence":"medium","resolution":"member-access"}
+goto attribute-receivers/attr_users.py:60:38 "save" -> not_found "No matching receiver member definition"
+goto attribute-receivers/attr_users.py:60:9 "static_save" -> ok attribute-receivers/attr_users.py:60:9-60:20 function "static_save" prov={"backend":"native","confidence":"high","resolution":"exact"}
+goto attribute-receivers/attr_users.py:62:11 "Nested" -> ok attribute-receivers/attr_users.py:62:11-62:17 class "Nested" prov={"backend":"native","confidence":"high","resolution":"exact"}
+goto attribute-receivers/attr_users.py:63:15 "Other" -> ok attribute-receivers/attr_models.py:7:7-7:12 class "Other" via={"exportedName":"Other","importedFrom":"attribute-receivers/attr_models.py"} prov={"backend":"native","confidence":"high","resolution":"import"}
+goto attribute-receivers/attr_users.py:63:9 "repo" -> ok attribute-receivers/attr_users.py:63:9-63:13 variable "repo" prov={"backend":"native","confidence":"high","resolution":"exact"}
+goto attribute-receivers/attr_users.py:64:13 "run" -> ok attribute-receivers/attr_users.py:64:13-64:16 function "run" prov={"backend":"native","confidence":"high","resolution":"exact"}
+goto attribute-receivers/attr_users.py:64:17 "self" -> ok attribute-receivers/attr_users.py:64:17-64:21 variable "self" prov={"backend":"native","confidence":"high","resolution":"exact"}
+goto attribute-receivers/attr_users.py:64:24 "self" -> ok attribute-receivers/attr_users.py:64:17-64:21 variable "self" prov={"backend":"native","confidence":"high","resolution":"exact"}
+goto attribute-receivers/attr_users.py:64:29 "repo" -> ok attribute-receivers/attr_users.py:63:9-63:13 variable "repo" via={"exportedName":"repo"} prov={"backend":"native","confidence":"medium","resolution":"member-access"}
+goto attribute-receivers/attr_users.py:64:34 "save" -> ok attribute-receivers/attr_models.py:8:9-8:13 function "save" via={"exportedName":"save"} prov={"backend":"native","confidence":"medium","resolution":"member-access"}
+goto attribute-receivers/attr_users.py:66:11 "Service" -> ok attribute-receivers/attr_users.py:11:7-11:14 class "Service" prov={"backend":"native","confidence":"high","resolution":"exact"}
+goto attribute-receivers/attr_users.py:66:7 "Sub" -> ok attribute-receivers/attr_users.py:66:7-66:10 class "Sub" prov={"backend":"native","confidence":"high","resolution":"exact"}
+goto attribute-receivers/attr_users.py:67:13 "self" -> ok attribute-receivers/attr_users.py:67:13-67:17 variable "self" prov={"backend":"native","confidence":"high","resolution":"exact"}
+goto attribute-receivers/attr_users.py:67:20 "self" -> ok attribute-receivers/attr_users.py:67:13-67:17 variable "self" prov={"backend":"native","confidence":"high","resolution":"exact"}
+goto attribute-receivers/attr_users.py:67:25 "repo" -> ok attribute-receivers/attr_users.py:12:5-12:9 variable "repo" via={"exportedName":"repo"} prov={"backend":"native","confidence":"medium","resolution":"member-access"}
+goto attribute-receivers/attr_users.py:67:30 "save" -> ok attribute-receivers/attr_models.py:5:9-5:13 function "save" via={"exportedName":"save"} prov={"backend":"native","confidence":"medium","resolution":"member-access"}
+goto attribute-receivers/attr_users.py:67:9 "run" -> ok attribute-receivers/attr_users.py:67:9-67:12 function "run" prov={"backend":"native","confidence":"high","resolution":"exact"}
+goto attribute-receivers/attr_users.py:69:16 "Service" -> ok attribute-receivers/attr_users.py:11:7-11:14 class "Service" prov={"backend":"native","confidence":"high","resolution":"exact"}
+goto attribute-receivers/attr_users.py:69:7 "Override" -> ok attribute-receivers/attr_users.py:69:7-69:15 class "Override" prov={"backend":"native","confidence":"high","resolution":"exact"}
+goto attribute-receivers/attr_users.py:70:11 "Other" -> ok attribute-receivers/attr_models.py:7:7-7:12 class "Other" via={"exportedName":"Other","importedFrom":"attribute-receivers/attr_models.py"} prov={"backend":"native","confidence":"high","resolution":"import"}
+goto attribute-receivers/attr_users.py:70:5 "repo" -> ok attribute-receivers/attr_users.py:70:5-70:9 variable "repo" prov={"backend":"native","confidence":"high","resolution":"exact"}
+goto attribute-receivers/attr_users.py:71:13 "self" -> ok attribute-receivers/attr_users.py:71:13-71:17 variable "self" prov={"backend":"native","confidence":"high","resolution":"exact"}
+goto attribute-receivers/attr_users.py:71:20 "self" -> ok attribute-receivers/attr_users.py:71:13-71:17 variable "self" prov={"backend":"native","confidence":"high","resolution":"exact"}
+goto attribute-receivers/attr_users.py:71:25 "repo" -> ok attribute-receivers/attr_users.py:70:5-70:9 variable "repo" via={"exportedName":"repo"} prov={"backend":"native","confidence":"medium","resolution":"member-access"}
+goto attribute-receivers/attr_users.py:71:30 "save" -> ok attribute-receivers/attr_models.py:8:9-8:13 function "save" via={"exportedName":"save"} prov={"backend":"native","confidence":"medium","resolution":"member-access"}
+goto attribute-receivers/attr_users.py:71:9 "run" -> ok attribute-receivers/attr_users.py:71:9-71:12 function "run" prov={"backend":"native","confidence":"high","resolution":"exact"}
+goto attribute-receivers/attr_users.py:73:7 "Container" -> ok attribute-receivers/attr_users.py:73:7-73:16 class "Container" prov={"backend":"native","confidence":"high","resolution":"exact"}
+goto attribute-receivers/attr_users.py:74:14 "Service" -> ok attribute-receivers/attr_users.py:11:7-11:14 class "Service" prov={"backend":"native","confidence":"high","resolution":"exact"}
+goto attribute-receivers/attr_users.py:74:5 "service" -> ok attribute-receivers/attr_users.py:74:5-74:12 variable "service" prov={"backend":"native","confidence":"high","resolution":"exact"}
+goto attribute-receivers/attr_users.py:75:13 "self" -> ok attribute-receivers/attr_users.py:75:13-75:17 variable "self" prov={"backend":"native","confidence":"high","resolution":"exact"}
+goto attribute-receivers/attr_users.py:75:20 "self" -> ok attribute-receivers/attr_users.py:75:13-75:17 variable "self" prov={"backend":"native","confidence":"high","resolution":"exact"}
+goto attribute-receivers/attr_users.py:75:25 "service" -> ok attribute-receivers/attr_users.py:74:5-74:12 variable "service" via={"exportedName":"service"} prov={"backend":"native","confidence":"medium","resolution":"member-access"}
+goto attribute-receivers/attr_users.py:75:33 "repo" -> ok attribute-receivers/attr_users.py:12:5-12:9 variable "repo" via={"exportedName":"repo"} prov={"backend":"native","confidence":"medium","resolution":"member-access"}
+goto attribute-receivers/attr_users.py:75:38 "save" -> ok attribute-receivers/attr_models.py:5:9-5:13 function "save" via={"exportedName":"save"} prov={"backend":"native","confidence":"medium","resolution":"member-access"}
+goto attribute-receivers/attr_users.py:75:9 "run" -> ok attribute-receivers/attr_users.py:75:9-75:12 function "run" prov={"backend":"native","confidence":"high","resolution":"exact"}
+goto attribute-receivers/attr_users.py:77:12 "Service" -> ok attribute-receivers/attr_users.py:11:7-11:14 class "Service" prov={"backend":"native","confidence":"high","resolution":"exact"}
+goto attribute-receivers/attr_users.py:77:22 "s" -> ok attribute-receivers/attr_users.py:77:9-77:10 variable "s" prov={"backend":"native","confidence":"high","resolution":"exact"}
+goto attribute-receivers/attr_users.py:77:24 "repo" -> ok attribute-receivers/attr_users.py:12:5-12:9 variable "repo" via={"exportedName":"repo"} prov={"backend":"native","confidence":"medium","resolution":"member-access"}
+goto attribute-receivers/attr_users.py:77:29 "save" -> ok attribute-receivers/attr_models.py:5:9-5:13 function "save" via={"exportedName":"save"} prov={"backend":"native","confidence":"medium","resolution":"member-access"}
+goto attribute-receivers/attr_users.py:77:5 "use" -> ok attribute-receivers/attr_users.py:77:5-77:8 function "use" prov={"backend":"native","confidence":"high","resolution":"exact"}
+goto attribute-receivers/attr_users.py:77:9 "s" -> ok attribute-receivers/attr_users.py:77:9-77:10 variable "s" prov={"backend":"native","confidence":"high","resolution":"exact"}
+goto attribute-receivers/attr_users.py:79:7 "Mixin" -> ok attribute-receivers/attr_users.py:79:7-79:12 class "Mixin" prov={"backend":"native","confidence":"high","resolution":"exact"}
+goto attribute-receivers/attr_users.py:7:1 "T" -> ok attribute-receivers/attr_users.py:7:1-7:2 variable "T" prov={"backend":"native","confidence":"high","resolution":"exact"}
+goto attribute-receivers/attr_users.py:7:5 "TypeVar" -> not_found "No matching local or imported definition"
+goto attribute-receivers/attr_users.py:80:13 "self" -> ok attribute-receivers/attr_users.py:80:13-80:17 variable "self" prov={"backend":"native","confidence":"high","resolution":"exact"}
+goto attribute-receivers/attr_users.py:80:20 "self" -> ok attribute-receivers/attr_users.py:80:13-80:17 variable "self" prov={"backend":"native","confidence":"high","resolution":"exact"}
+goto attribute-receivers/attr_users.py:80:25 "repo" -> not_found "No matching receiver member definition"
+goto attribute-receivers/attr_users.py:80:30 "save" -> not_found "No matching receiver member definition"
+goto attribute-receivers/attr_users.py:80:9 "run" -> ok attribute-receivers/attr_users.py:80:9-80:12 function "run" prov={"backend":"native","confidence":"high","resolution":"exact"}
+goto attribute-receivers/attr_users.py:82:17 "Foreign" -> not_found "No matching local or imported definition"
+goto attribute-receivers/attr_users.py:82:7 "Untracked" -> ok attribute-receivers/attr_users.py:82:7-82:16 class "Untracked" prov={"backend":"native","confidence":"high","resolution":"exact"}
+goto attribute-receivers/attr_users.py:83:13 "self" -> ok attribute-receivers/attr_users.py:83:13-83:17 variable "self" prov={"backend":"native","confidence":"high","resolution":"exact"}
+goto attribute-receivers/attr_users.py:83:20 "self" -> ok attribute-receivers/attr_users.py:83:13-83:17 variable "self" prov={"backend":"native","confidence":"high","resolution":"exact"}
+goto attribute-receivers/attr_users.py:83:25 "repo" -> not_found "No matching receiver member definition"
+goto attribute-receivers/attr_users.py:83:30 "save" -> not_found "No matching receiver member definition"
+goto attribute-receivers/attr_users.py:83:9 "run" -> ok attribute-receivers/attr_users.py:83:9-83:12 function "run" prov={"backend":"native","confidence":"high","resolution":"exact"}
+goto attribute-receivers/attr_users.py:85:7 "Inferred" -> ok attribute-receivers/attr_users.py:85:7-85:15 class "Inferred" prov={"backend":"native","confidence":"high","resolution":"exact"}
+goto attribute-receivers/attr_users.py:86:18 "self" -> ok attribute-receivers/attr_users.py:86:18-86:22 variable "self" prov={"backend":"native","confidence":"high","resolution":"exact"}
+goto attribute-receivers/attr_users.py:86:25 "self" -> ok attribute-receivers/attr_users.py:86:18-86:22 variable "self" prov={"backend":"native","confidence":"high","resolution":"exact"}
+goto attribute-receivers/attr_users.py:86:30 "edge" -> ok attribute-receivers/attr_users.py:86:30-86:34 variable "edge" via={"exportedName":"edge"} prov={"backend":"native","confidence":"medium","resolution":"member-access"}
+goto attribute-receivers/attr_users.py:86:37 "Repo" -> ok attribute-receivers/attr_models.py:3:7-3:11 class "Repo" via={"exportedName":"Repo","importedFrom":"attribute-receivers/attr_models.py"} prov={"backend":"native","confidence":"high","resolution":"import"}
+goto attribute-receivers/attr_users.py:86:9 "__init__" -> ok attribute-receivers/attr_users.py:86:9-86:17 function "__init__" prov={"backend":"native","confidence":"high","resolution":"exact"}
+goto attribute-receivers/attr_users.py:87:13 "self" -> ok attribute-receivers/attr_users.py:87:13-87:17 variable "self" prov={"backend":"native","confidence":"high","resolution":"exact"}
+goto attribute-receivers/attr_users.py:87:20 "self" -> ok attribute-receivers/attr_users.py:87:13-87:17 variable "self" prov={"backend":"native","confidence":"high","resolution":"exact"}
+goto attribute-receivers/attr_users.py:87:25 "edge" -> ok attribute-receivers/attr_users.py:86:30-86:34 variable "edge" via={"exportedName":"edge"} prov={"backend":"native","confidence":"medium","resolution":"member-access"}
+goto attribute-receivers/attr_users.py:87:30 "save" -> ok attribute-receivers/attr_models.py:5:9-5:13 function "save" via={"exportedName":"save"} prov={"backend":"native","confidence":"low","resolution":"member-access"}
+goto attribute-receivers/attr_users.py:87:9 "run" -> ok attribute-receivers/attr_users.py:87:9-87:12 function "run" prov={"backend":"native","confidence":"high","resolution":"exact"}
+goto attribute-receivers/attr_users.py:89:19 "Inferred" -> ok attribute-receivers/attr_users.py:85:7-85:15 class "Inferred" prov={"backend":"native","confidence":"high","resolution":"exact"}
+goto attribute-receivers/attr_users.py:89:7 "ParentWrite" -> ok attribute-receivers/attr_users.py:89:7-89:18 class "ParentWrite" prov={"backend":"native","confidence":"high","resolution":"exact"}
+goto attribute-receivers/attr_users.py:8:1 "repo" -> ok attribute-receivers/attr_users.py:8:1-8:5 variable "repo" prov={"backend":"native","confidence":"high","resolution":"exact"}
+goto attribute-receivers/attr_users.py:8:8 "Other" -> ok attribute-receivers/attr_models.py:7:7-7:12 class "Other" via={"exportedName":"Other","importedFrom":"attribute-receivers/attr_models.py"} prov={"backend":"native","confidence":"high","resolution":"import"}
+goto attribute-receivers/attr_users.py:90:16 "self" -> ok attribute-receivers/attr_users.py:90:16-90:20 variable "self" prov={"backend":"native","confidence":"high","resolution":"exact"}
+goto attribute-receivers/attr_users.py:90:23 "self" -> ok attribute-receivers/attr_users.py:90:16-90:20 variable "self" prov={"backend":"native","confidence":"high","resolution":"exact"}
+goto attribute-receivers/attr_users.py:90:28 "edge" -> ok attribute-receivers/attr_users.py:90:28-90:32 variable "edge" via={"exportedName":"edge"} prov={"backend":"native","confidence":"medium","resolution":"member-access"}
+goto attribute-receivers/attr_users.py:90:35 "Other" -> ok attribute-receivers/attr_models.py:7:7-7:12 class "Other" via={"exportedName":"Other","importedFrom":"attribute-receivers/attr_models.py"} prov={"backend":"native","confidence":"high","resolution":"import"}
+goto attribute-receivers/attr_users.py:90:9 "mutate" -> ok attribute-receivers/attr_users.py:90:9-90:15 function "mutate" prov={"backend":"native","confidence":"high","resolution":"exact"}
 goto cross-file-receivers/main.py:10:12 "self" -> ok cross-file-receivers/main.py:10:12-10:16 variable "self" prov={"backend":"native","confidence":"high","resolution":"exact"}
 goto cross-file-receivers/main.py:10:26 "self" -> ok cross-file-receivers/main.py:10:12-10:16 variable "self" prov={"backend":"native","confidence":"high","resolution":"exact"}
 goto cross-file-receivers/main.py:10:31 "made" -> ok cross-file-receivers/main.py:7:14-7:18 variable "made" via={"exportedName":"made"} prov={"backend":"native","confidence":"medium","resolution":"member-access"}
-goto cross-file-receivers/main.py:10:36 "save" -> not_found "No matching receiver member definition"
+goto cross-file-receivers/main.py:10:36 "save" -> ok cross-file-receivers/repo.py:3:9-3:13 function "save" via={"exportedName":"save"} prov={"backend":"native","confidence":"low","resolution":"member-access"}
 goto cross-file-receivers/main.py:10:9 "b2" -> ok cross-file-receivers/main.py:10:9-10:11 function "b2" prov={"backend":"native","confidence":"high","resolution":"exact"}
 goto cross-file-receivers/main.py:11:11 "self" -> ok cross-file-receivers/main.py:11:11-11:15 variable "self" prov={"backend":"native","confidence":"high","resolution":"exact"}
 goto cross-file-receivers/main.py:11:25 "self" -> ok cross-file-receivers/main.py:11:11-11:15 variable "self" prov={"backend":"native","confidence":"high","resolution":"exact"}
 goto cross-file-receivers/main.py:11:30 "field" -> ok cross-file-receivers/main.py:4:5-4:10 variable "field" via={"exportedName":"field"} prov={"backend":"native","confidence":"medium","resolution":"member-access"}
-goto cross-file-receivers/main.py:11:36 "save" -> not_found "No matching receiver member definition"
+goto cross-file-receivers/main.py:11:36 "save" -> ok cross-file-receivers/repo.py:3:9-3:13 function "save" via={"exportedName":"save"} prov={"backend":"native","confidence":"medium","resolution":"member-access"}
 goto cross-file-receivers/main.py:11:9 "c" -> ok cross-file-receivers/main.py:11:9-11:10 function "c" prov={"backend":"native","confidence":"high","resolution":"exact"}
 goto cross-file-receivers/main.py:12:11 "self" -> ok cross-file-receivers/main.py:12:11-12:15 variable "self" prov={"backend":"native","confidence":"high","resolution":"exact"}
 goto cross-file-receivers/main.py:12:9 "d" -> ok cross-file-receivers/main.py:12:9-12:10 function "d" prov={"backend":"native","confidence":"high","resolution":"exact"}
@@ -209,7 +448,7 @@ goto cross-file-receivers/main.py:8:9 "a" -> ok cross-file-receivers/main.py:8:9
 goto cross-file-receivers/main.py:9:11 "self" -> ok cross-file-receivers/main.py:9:11-9:15 variable "self" prov={"backend":"native","confidence":"high","resolution":"exact"}
 goto cross-file-receivers/main.py:9:25 "self" -> ok cross-file-receivers/main.py:9:11-9:15 variable "self" prov={"backend":"native","confidence":"high","resolution":"exact"}
 goto cross-file-receivers/main.py:9:30 "repo" -> ok cross-file-receivers/main.py:6:14-6:18 variable "repo" via={"exportedName":"repo"} prov={"backend":"native","confidence":"medium","resolution":"member-access"}
-goto cross-file-receivers/main.py:9:35 "save" -> not_found "No matching receiver member definition"
+goto cross-file-receivers/main.py:9:35 "save" -> ok cross-file-receivers/repo.py:3:9-3:13 function "save" via={"exportedName":"save"} prov={"backend":"native","confidence":"low","resolution":"member-access"}
 goto cross-file-receivers/main.py:9:9 "b" -> ok cross-file-receivers/main.py:9:9-9:10 function "b" prov={"backend":"native","confidence":"high","resolution":"exact"}
 goto cross-file-receivers/other.py:1:7 "Other" -> ok cross-file-receivers/other.py:1:7-1:12 class "Other" prov={"backend":"native","confidence":"high","resolution":"exact"}
 goto cross-file-receivers/other.py:2:5 "count" -> ok cross-file-receivers/other.py:2:5-2:10 variable "count" prov={"backend":"native","confidence":"high","resolution":"exact"}
@@ -540,7 +779,7 @@ goto receiver-guards/subclass-overrides-init-attr/main.py:8:5 "run" -> ok receiv
 goto receiver-guards/subclass-overrides-init-attr/main.py:8:9 "s" -> ok receiver-guards/subclass-overrides-init-attr/main.py:8:9-8:10 variable "s" prov={"backend":"native","confidence":"high","resolution":"exact"}
 goto receiver-guards/subclass-overrides-init-attr/main.py:9:12 "s" -> ok receiver-guards/subclass-overrides-init-attr/main.py:8:9-8:10 variable "s" prov={"backend":"native","confidence":"high","resolution":"exact"}
 goto receiver-guards/subclass-overrides-init-attr/main.py:9:14 "repo" -> ok receiver-guards/subclass-overrides-init-attr/main.py:7:14-7:18 variable "repo" via={"exportedName":"repo"} prov={"backend":"native","confidence":"medium","resolution":"member-access"}
-goto receiver-guards/subclass-overrides-init-attr/main.py:9:19 "save" -> not_found "No matching receiver member definition"
+goto receiver-guards/subclass-overrides-init-attr/main.py:9:19 "save" -> ok receiver-guards/subclass-overrides-init-attr/guard40_repo.py:4:9-4:13 function "save" via={"exportedName":"save"} prov={"backend":"native","confidence":"low","resolution":"member-access"}
 goto scopes/api.py:2:5 "run" -> ok scopes/api.py:2:5-2:8 function "run" prov={"backend":"native","confidence":"high","resolution":"exact"}
 goto scopes/closure_fallback.py:1:5 "helper" -> ok scopes/closure_fallback.py:1:5-1:11 function "helper" prov={"backend":"native","confidence":"high","resolution":"exact"}
 goto scopes/closure_limits.py:10:12 "flag" -> ok scopes/closure_limits.py:9:19-9:23 variable "flag" prov={"backend":"native","confidence":"high","resolution":"exact"}
@@ -700,6 +939,7 @@ goto signatures/use.py:6:12 "Repo" -> ok signatures/repo.py:1:7-1:11 class "Repo
 goto signatures/use.py:9:5 "next" -> ok signatures/use.py:9:5-9:9 function "next" prov={"backend":"native","confidence":"high","resolution":"exact"}
 project tests/edge-corpus/python/absolute-import-roots files=9 goto=40 declarations=8 referenceTargets=9
 project tests/edge-corpus/python/attribute-defaults files=2 goto=48 declarations=19 referenceTargets=24
+project tests/edge-corpus/python/attribute-receivers files=2 goto=237 declarations=57 referenceTargets=80
 project tests/edge-corpus/python/cross-file-receivers files=3 goto=87 declarations=25 referenceTargets=42
 project tests/edge-corpus/python/imports files=9 goto=79 declarations=16 referenceTargets=17
 project tests/edge-corpus/python/outside-supertype files=1 goto=6 declarations=2 referenceTargets=3
@@ -767,6 +1007,207 @@ ref attribute-defaults/uses.py:6:1-6:7 variable "always" -> attribute-defaults/u
 ref attribute-defaults/uses.py:6:1-6:7 variable "always" -> attribute-defaults/uses.py:7:1-7:7 order=1
 ref attribute-defaults/uses.py:9:1-9:5 variable "only" -> attribute-defaults/uses.py:10:1-10:5 order=1
 ref attribute-defaults/uses.py:9:1-9:5 variable "only" -> attribute-defaults/uses.py:9:1-9:5 order=0
+ref attribute-receivers/attr_models.py:10:7-10:13 class "NoSave" -> attribute-receivers/attr_models.py:10:7-10:13 order=0
+ref attribute-receivers/attr_models.py:10:7-10:13 class "NoSave" -> attribute-receivers/attr_users.py:23:19-23:25 order=2 via={"import":{"from":"attr_models","imported":"NoSave","importedRange":"5:38-5:44@194:200","kind":"named","local":"NoSave","localRange":"5:38-5:44@194:200","mechanism":"python","moduleLevel":true,"resolved":"attribute-receivers/attr_models.py"}} prov={"backend":"native","confidence":"high","resolution":"import"}
+ref attribute-receivers/attr_models.py:10:7-10:13 class "NoSave" -> attribute-receivers/attr_users.py:5:38-5:44 order=1 via={"import":{"from":"attr_models","imported":"NoSave","importedRange":"5:38-5:44@194:200","kind":"named","local":"NoSave","localRange":"5:38-5:44@194:200","mechanism":"python","moduleLevel":true,"resolved":"attribute-receivers/attr_models.py"},"importBinding":"imported"}
+ref attribute-receivers/attr_models.py:3:7-3:11 class "Repo" -> attribute-receivers/attr_models.py:3:7-3:11 order=0
+ref attribute-receivers/attr_models.py:3:7-3:11 class "Repo" -> attribute-receivers/attr_users.py:12:11-12:15 order=2 via={"import":{"from":"attr_models","imported":"Repo","importedRange":"5:25-5:29@181:185","kind":"named","local":"Repo","localRange":"5:25-5:29@181:185","mechanism":"python","moduleLevel":true,"resolved":"attribute-receivers/attr_models.py"}} prov={"backend":"native","confidence":"high","resolution":"import"}
+ref attribute-receivers/attr_models.py:3:7-3:11 class "Repo" -> attribute-receivers/attr_users.py:14:21-14:25 order=3 via={"import":{"from":"attr_models","imported":"Repo","importedRange":"5:25-5:29@181:185","kind":"named","local":"Repo","localRange":"5:25-5:29@181:185","mechanism":"python","moduleLevel":true,"resolved":"attribute-receivers/attr_models.py"}} prov={"backend":"native","confidence":"high","resolution":"import"}
+ref attribute-receivers/attr_models.py:3:7-3:11 class "Repo" -> attribute-receivers/attr_users.py:15:18-15:22 order=4 via={"import":{"from":"attr_models","imported":"Repo","importedRange":"5:25-5:29@181:185","kind":"named","local":"Repo","localRange":"5:25-5:29@181:185","mechanism":"python","moduleLevel":true,"resolved":"attribute-receivers/attr_models.py"}} prov={"backend":"native","confidence":"high","resolution":"import"}
+ref attribute-receivers/attr_models.py:3:7-3:11 class "Repo" -> attribute-receivers/attr_users.py:15:26-15:30 order=5 via={"import":{"from":"attr_models","imported":"Repo","importedRange":"5:25-5:29@181:185","kind":"named","local":"Repo","localRange":"5:25-5:29@181:185","mechanism":"python","moduleLevel":true,"resolved":"attribute-receivers/attr_models.py"}} prov={"backend":"native","confidence":"high","resolution":"import"}
+ref attribute-receivers/attr_models.py:3:7-3:11 class "Repo" -> attribute-receivers/attr_users.py:16:15-16:19 order=6 via={"import":{"from":"attr_models","imported":"Repo","importedRange":"5:25-5:29@181:185","kind":"named","local":"Repo","localRange":"5:25-5:29@181:185","mechanism":"python","moduleLevel":true,"resolved":"attribute-receivers/attr_models.py"}} prov={"backend":"native","confidence":"high","resolution":"import"}
+ref attribute-receivers/attr_models.py:3:7-3:11 class "Repo" -> attribute-receivers/attr_users.py:17:21-17:25 order=7 via={"import":{"from":"attr_models","imported":"Repo","importedRange":"5:25-5:29@181:185","kind":"named","local":"Repo","localRange":"5:25-5:29@181:185","mechanism":"python","moduleLevel":true,"resolved":"attribute-receivers/attr_models.py"}} prov={"backend":"native","confidence":"high","resolution":"import"}
+ref attribute-receivers/attr_models.py:3:7-3:11 class "Repo" -> attribute-receivers/attr_users.py:18:22-18:26 order=8 via={"import":{"from":"attr_models","imported":"Repo","importedRange":"5:25-5:29@181:185","kind":"named","local":"Repo","localRange":"5:25-5:29@181:185","mechanism":"python","moduleLevel":true,"resolved":"attribute-receivers/attr_models.py"}} prov={"backend":"native","confidence":"high","resolution":"import"}
+ref attribute-receivers/attr_models.py:3:7-3:11 class "Repo" -> attribute-receivers/attr_users.py:18:30-18:34 order=9 via={"import":{"from":"attr_models","imported":"Repo","importedRange":"5:25-5:29@181:185","kind":"named","local":"Repo","localRange":"5:25-5:29@181:185","mechanism":"python","moduleLevel":true,"resolved":"attribute-receivers/attr_models.py"}} prov={"backend":"native","confidence":"high","resolution":"import"}
+ref attribute-receivers/attr_models.py:3:7-3:11 class "Repo" -> attribute-receivers/attr_users.py:19:21-19:25 order=10 via={"import":{"from":"attr_models","imported":"Repo","importedRange":"5:25-5:29@181:185","kind":"named","local":"Repo","localRange":"5:25-5:29@181:185","mechanism":"python","moduleLevel":true,"resolved":"attribute-receivers/attr_models.py"}} prov={"backend":"native","confidence":"high","resolution":"import"}
+ref attribute-receivers/attr_models.py:3:7-3:11 class "Repo" -> attribute-receivers/attr_users.py:20:23-20:27 order=11 via={"import":{"from":"attr_models","imported":"Repo","importedRange":"5:25-5:29@181:185","kind":"named","local":"Repo","localRange":"5:25-5:29@181:185","mechanism":"python","moduleLevel":true,"resolved":"attribute-receivers/attr_models.py"}} prov={"backend":"native","confidence":"high","resolution":"import"}
+ref attribute-receivers/attr_models.py:3:7-3:11 class "Repo" -> attribute-receivers/attr_users.py:21:12-21:16 order=12 via={"import":{"from":"attr_models","imported":"Repo","importedRange":"5:25-5:29@181:185","kind":"named","local":"Repo","localRange":"5:25-5:29@181:185","mechanism":"python","moduleLevel":true,"resolved":"attribute-receivers/attr_models.py"}} prov={"backend":"native","confidence":"high","resolution":"import"}
+ref attribute-receivers/attr_models.py:3:7-3:11 class "Repo" -> attribute-receivers/attr_users.py:25:27-25:31 order=13 via={"import":{"from":"attr_models","imported":"Repo","importedRange":"5:25-5:29@181:185","kind":"named","local":"Repo","localRange":"5:25-5:29@181:185","mechanism":"python","moduleLevel":true,"resolved":"attribute-receivers/attr_models.py"}} prov={"backend":"native","confidence":"high","resolution":"import"}
+ref attribute-receivers/attr_models.py:3:7-3:11 class "Repo" -> attribute-receivers/attr_users.py:26:24-26:28 order=14 via={"import":{"from":"attr_models","imported":"Repo","importedRange":"5:25-5:29@181:185","kind":"named","local":"Repo","localRange":"5:25-5:29@181:185","mechanism":"python","moduleLevel":true,"resolved":"attribute-receivers/attr_models.py"}} prov={"backend":"native","confidence":"high","resolution":"import"}
+ref attribute-receivers/attr_models.py:3:7-3:11 class "Repo" -> attribute-receivers/attr_users.py:27:21-27:25 order=15 via={"import":{"from":"attr_models","imported":"Repo","importedRange":"5:25-5:29@181:185","kind":"named","local":"Repo","localRange":"5:25-5:29@181:185","mechanism":"python","moduleLevel":true,"resolved":"attribute-receivers/attr_models.py"}} prov={"backend":"native","confidence":"high","resolution":"import"}
+ref attribute-receivers/attr_models.py:3:7-3:11 class "Repo" -> attribute-receivers/attr_users.py:5:25-5:29 order=1 via={"import":{"from":"attr_models","imported":"Repo","importedRange":"5:25-5:29@181:185","kind":"named","local":"Repo","localRange":"5:25-5:29@181:185","mechanism":"python","moduleLevel":true,"resolved":"attribute-receivers/attr_models.py"},"importBinding":"imported"}
+ref attribute-receivers/attr_models.py:3:7-3:11 class "Repo" -> attribute-receivers/attr_users.py:86:37-86:41 order=16 via={"import":{"from":"attr_models","imported":"Repo","importedRange":"5:25-5:29@181:185","kind":"named","local":"Repo","localRange":"5:25-5:29@181:185","mechanism":"python","moduleLevel":true,"resolved":"attribute-receivers/attr_models.py"}} prov={"backend":"native","confidence":"high","resolution":"import"}
+ref attribute-receivers/attr_models.py:4:5-4:10 variable "limit" -> attribute-receivers/attr_models.py:4:5-4:10 order=0
+ref attribute-receivers/attr_models.py:4:5-4:10 variable "limit" -> attribute-receivers/attr_users.py:54:26-54:31 order=1 prov={"backend":"native","confidence":"medium","resolution":"member-access"}
+ref attribute-receivers/attr_models.py:5:14-5:18 variable "self" -> attribute-receivers/attr_models.py:5:14-5:18 order=0
+ref attribute-receivers/attr_models.py:5:9-5:13 function "save" -> attribute-receivers/attr_models.py:5:9-5:13 order=0
+ref attribute-receivers/attr_models.py:5:9-5:13 function "save" -> attribute-receivers/attr_users.py:39:19-39:23 order=1 prov={"backend":"native","confidence":"medium","resolution":"member-access"}
+ref attribute-receivers/attr_models.py:5:9-5:13 function "save" -> attribute-receivers/attr_users.py:41:23-41:27 order=2 prov={"backend":"native","confidence":"medium","resolution":"member-access"}
+ref attribute-receivers/attr_models.py:5:9-5:13 function "save" -> attribute-receivers/attr_users.py:42:19-42:23 order=3 prov={"backend":"native","confidence":"low","resolution":"member-access"}
+ref attribute-receivers/attr_models.py:5:9-5:13 function "save" -> attribute-receivers/attr_users.py:43:20-43:24 order=4 prov={"backend":"native","confidence":"low","resolution":"member-access"}
+ref attribute-receivers/attr_models.py:5:9-5:13 function "save" -> attribute-receivers/attr_users.py:45:35-45:39 order=5 prov={"backend":"native","confidence":"medium","resolution":"member-access"}
+ref attribute-receivers/attr_models.py:5:9-5:13 function "save" -> attribute-receivers/attr_users.py:46:20-46:24 order=6 prov={"backend":"native","confidence":"medium","resolution":"member-access"}
+ref attribute-receivers/attr_models.py:5:9-5:13 function "save" -> attribute-receivers/attr_users.py:47:41-47:45 order=7 prov={"backend":"native","confidence":"medium","resolution":"member-access"}
+ref attribute-receivers/attr_models.py:5:9-5:13 function "save" -> attribute-receivers/attr_users.py:48:19-48:23 order=8 prov={"backend":"native","confidence":"medium","resolution":"member-access"}
+ref attribute-receivers/attr_models.py:5:9-5:13 function "save" -> attribute-receivers/attr_users.py:57:38-57:42 order=9 prov={"backend":"native","confidence":"medium","resolution":"member-access"}
+ref attribute-receivers/attr_models.py:5:9-5:13 function "save" -> attribute-receivers/attr_users.py:67:30-67:34 order=10 prov={"backend":"native","confidence":"medium","resolution":"member-access"}
+ref attribute-receivers/attr_models.py:5:9-5:13 function "save" -> attribute-receivers/attr_users.py:75:38-75:42 order=11 prov={"backend":"native","confidence":"medium","resolution":"member-access"}
+ref attribute-receivers/attr_models.py:5:9-5:13 function "save" -> attribute-receivers/attr_users.py:77:29-77:33 order=12 prov={"backend":"native","confidence":"medium","resolution":"member-access"}
+ref attribute-receivers/attr_models.py:5:9-5:13 function "save" -> attribute-receivers/attr_users.py:87:30-87:34 order=13 prov={"backend":"native","confidence":"low","resolution":"member-access"}
+ref attribute-receivers/attr_models.py:7:7-7:12 class "Other" -> attribute-receivers/attr_models.py:7:7-7:12 order=0
+ref attribute-receivers/attr_models.py:7:7-7:12 class "Other" -> attribute-receivers/attr_users.py:21:19-21:24 order=3 via={"import":{"from":"attr_models","imported":"Other","importedRange":"5:31-5:36@187:192","kind":"named","local":"Other","localRange":"5:31-5:36@187:192","mechanism":"python","moduleLevel":true,"resolved":"attribute-receivers/attr_models.py"}} prov={"backend":"native","confidence":"high","resolution":"import"}
+ref attribute-receivers/attr_models.py:7:7-7:12 class "Other" -> attribute-receivers/attr_users.py:33:25-33:30 order=4 via={"import":{"from":"attr_models","imported":"Other","importedRange":"5:31-5:36@187:192","kind":"named","local":"Other","localRange":"5:31-5:36@187:192","mechanism":"python","moduleLevel":true,"resolved":"attribute-receivers/attr_models.py"}} prov={"backend":"native","confidence":"high","resolution":"import"}
+ref attribute-receivers/attr_models.py:7:7-7:12 class "Other" -> attribute-receivers/attr_users.py:5:31-5:36 order=1 via={"import":{"from":"attr_models","imported":"Other","importedRange":"5:31-5:36@187:192","kind":"named","local":"Other","localRange":"5:31-5:36@187:192","mechanism":"python","moduleLevel":true,"resolved":"attribute-receivers/attr_models.py"},"importBinding":"imported"}
+ref attribute-receivers/attr_models.py:7:7-7:12 class "Other" -> attribute-receivers/attr_users.py:63:15-63:20 order=5 via={"import":{"from":"attr_models","imported":"Other","importedRange":"5:31-5:36@187:192","kind":"named","local":"Other","localRange":"5:31-5:36@187:192","mechanism":"python","moduleLevel":true,"resolved":"attribute-receivers/attr_models.py"}} prov={"backend":"native","confidence":"high","resolution":"import"}
+ref attribute-receivers/attr_models.py:7:7-7:12 class "Other" -> attribute-receivers/attr_users.py:70:11-70:16 order=6 via={"import":{"from":"attr_models","imported":"Other","importedRange":"5:31-5:36@187:192","kind":"named","local":"Other","localRange":"5:31-5:36@187:192","mechanism":"python","moduleLevel":true,"resolved":"attribute-receivers/attr_models.py"}} prov={"backend":"native","confidence":"high","resolution":"import"}
+ref attribute-receivers/attr_models.py:7:7-7:12 class "Other" -> attribute-receivers/attr_users.py:8:8-8:13 order=2 via={"import":{"from":"attr_models","imported":"Other","importedRange":"5:31-5:36@187:192","kind":"named","local":"Other","localRange":"5:31-5:36@187:192","mechanism":"python","moduleLevel":true,"resolved":"attribute-receivers/attr_models.py"}} prov={"backend":"native","confidence":"high","resolution":"import"}
+ref attribute-receivers/attr_models.py:7:7-7:12 class "Other" -> attribute-receivers/attr_users.py:90:35-90:40 order=7 via={"import":{"from":"attr_models","imported":"Other","importedRange":"5:31-5:36@187:192","kind":"named","local":"Other","localRange":"5:31-5:36@187:192","mechanism":"python","moduleLevel":true,"resolved":"attribute-receivers/attr_models.py"}} prov={"backend":"native","confidence":"high","resolution":"import"}
+ref attribute-receivers/attr_models.py:8:14-8:18 variable "self" -> attribute-receivers/attr_models.py:8:14-8:18 order=0
+ref attribute-receivers/attr_models.py:8:9-8:13 function "save" -> attribute-receivers/attr_models.py:8:9-8:13 order=0
+ref attribute-receivers/attr_models.py:8:9-8:13 function "save" -> attribute-receivers/attr_users.py:40:20-40:24 order=1 prov={"backend":"native","confidence":"medium","resolution":"member-access"}
+ref attribute-receivers/attr_models.py:8:9-8:13 function "save" -> attribute-receivers/attr_users.py:64:34-64:38 order=2 prov={"backend":"native","confidence":"medium","resolution":"member-access"}
+ref attribute-receivers/attr_models.py:8:9-8:13 function "save" -> attribute-receivers/attr_users.py:71:30-71:34 order=3 prov={"backend":"native","confidence":"medium","resolution":"member-access"}
+ref attribute-receivers/attr_users.py:11:7-11:14 class "Service" -> attribute-receivers/attr_users.py:11:7-11:14 order=0
+ref attribute-receivers/attr_users.py:11:7-11:14 class "Service" -> attribute-receivers/attr_users.py:66:11-66:18 order=1
+ref attribute-receivers/attr_users.py:11:7-11:14 class "Service" -> attribute-receivers/attr_users.py:69:16-69:23 order=2
+ref attribute-receivers/attr_users.py:11:7-11:14 class "Service" -> attribute-receivers/attr_users.py:74:14-74:21 order=3
+ref attribute-receivers/attr_users.py:11:7-11:14 class "Service" -> attribute-receivers/attr_users.py:77:12-77:19 order=4
+ref attribute-receivers/attr_users.py:12:5-12:9 variable "repo" -> attribute-receivers/attr_users.py:12:5-12:9 order=0
+ref attribute-receivers/attr_users.py:12:5-12:9 variable "repo" -> attribute-receivers/attr_users.py:39:14-39:18 order=1 prov={"backend":"native","confidence":"medium","resolution":"member-access"}
+ref attribute-receivers/attr_users.py:12:5-12:9 variable "repo" -> attribute-receivers/attr_users.py:54:21-54:25 order=2 prov={"backend":"native","confidence":"medium","resolution":"member-access"}
+ref attribute-receivers/attr_users.py:12:5-12:9 variable "repo" -> attribute-receivers/attr_users.py:60:33-60:37 order=3 prov={"backend":"native","confidence":"medium","resolution":"member-access"}
+ref attribute-receivers/attr_users.py:12:5-12:9 variable "repo" -> attribute-receivers/attr_users.py:67:25-67:29 order=4 prov={"backend":"native","confidence":"medium","resolution":"member-access"}
+ref attribute-receivers/attr_users.py:12:5-12:9 variable "repo" -> attribute-receivers/attr_users.py:75:33-75:37 order=5 prov={"backend":"native","confidence":"medium","resolution":"member-access"}
+ref attribute-receivers/attr_users.py:12:5-12:9 variable "repo" -> attribute-receivers/attr_users.py:77:24-77:28 order=6 prov={"backend":"native","confidence":"medium","resolution":"member-access"}
+ref attribute-receivers/attr_users.py:13:5-13:10 variable "other" -> attribute-receivers/attr_users.py:13:5-13:10 order=0
+ref attribute-receivers/attr_users.py:13:5-13:10 variable "other" -> attribute-receivers/attr_users.py:40:14-40:19 order=1 prov={"backend":"native","confidence":"medium","resolution":"member-access"}
+ref attribute-receivers/attr_users.py:14:5-14:10 variable "maybe" -> attribute-receivers/attr_users.py:14:5-14:10 order=0
+ref attribute-receivers/attr_users.py:14:5-14:10 variable "maybe" -> attribute-receivers/attr_users.py:45:17-45:22 order=1 prov={"backend":"native","confidence":"medium","resolution":"member-access"}
+ref attribute-receivers/attr_users.py:14:5-14:10 variable "maybe" -> attribute-receivers/attr_users.py:45:29-45:34 order=2 prov={"backend":"native","confidence":"medium","resolution":"member-access"}
+ref attribute-receivers/attr_users.py:15:5-15:10 variable "final" -> attribute-receivers/attr_users.py:15:5-15:10 order=0
+ref attribute-receivers/attr_users.py:15:5-15:10 variable "final" -> attribute-receivers/attr_users.py:46:14-46:19 order=1 prov={"backend":"native","confidence":"medium","resolution":"member-access"}
+ref attribute-receivers/attr_users.py:16:5-16:13 variable "nullable" -> attribute-receivers/attr_users.py:16:5-16:13 order=0
+ref attribute-receivers/attr_users.py:16:5-16:13 variable "nullable" -> attribute-receivers/attr_users.py:47:17-47:25 order=1 prov={"backend":"native","confidence":"medium","resolution":"member-access"}
+ref attribute-receivers/attr_users.py:16:5-16:13 variable "nullable" -> attribute-receivers/attr_users.py:47:32-47:40 order=2 prov={"backend":"native","confidence":"medium","resolution":"member-access"}
+ref attribute-receivers/attr_users.py:17:5-17:9 variable "note" -> attribute-receivers/attr_users.py:17:5-17:9 order=0
+ref attribute-receivers/attr_users.py:17:5-17:9 variable "note" -> attribute-receivers/attr_users.py:48:14-48:18 order=1 prov={"backend":"native","confidence":"medium","resolution":"member-access"}
+ref attribute-receivers/attr_users.py:18:5-18:11 variable "shared" -> attribute-receivers/attr_users.py:18:5-18:11 order=0
+ref attribute-receivers/attr_users.py:18:5-18:11 variable "shared" -> attribute-receivers/attr_users.py:57:31-57:37 order=1 prov={"backend":"native","confidence":"medium","resolution":"member-access"}
+ref attribute-receivers/attr_users.py:19:5-19:14 variable "container" -> attribute-receivers/attr_users.py:19:5-19:14 order=0
+ref attribute-receivers/attr_users.py:19:5-19:14 variable "container" -> attribute-receivers/attr_users.py:49:14-49:23 order=1 prov={"backend":"native","confidence":"medium","resolution":"member-access"}
+ref attribute-receivers/attr_users.py:20:5-20:16 variable "class_value" -> attribute-receivers/attr_users.py:20:5-20:16 order=0
+ref attribute-receivers/attr_users.py:20:5-20:16 variable "class_value" -> attribute-receivers/attr_users.py:50:14-50:25 order=1 prov={"backend":"native","confidence":"medium","resolution":"member-access"}
+ref attribute-receivers/attr_users.py:21:5-21:10 variable "union" -> attribute-receivers/attr_users.py:21:5-21:10 order=0
+ref attribute-receivers/attr_users.py:21:5-21:10 variable "union" -> attribute-receivers/attr_users.py:51:14-51:19 order=1 prov={"backend":"native","confidence":"medium","resolution":"member-access"}
+ref attribute-receivers/attr_users.py:22:5-22:14 variable "typed_var" -> attribute-receivers/attr_users.py:22:5-22:14 order=0
+ref attribute-receivers/attr_users.py:22:5-22:14 variable "typed_var" -> attribute-receivers/attr_users.py:52:14-52:23 order=1 prov={"backend":"native","confidence":"medium","resolution":"member-access"}
+ref attribute-receivers/attr_users.py:23:5-23:17 variable "unknown_base" -> attribute-receivers/attr_users.py:23:5-23:17 order=0
+ref attribute-receivers/attr_users.py:23:5-23:17 variable "unknown_base" -> attribute-receivers/attr_users.py:53:14-53:26 order=1 prov={"backend":"native","confidence":"medium","resolution":"member-access"}
+ref attribute-receivers/attr_users.py:25:18-25:22 variable "self" -> attribute-receivers/attr_users.py:25:18-25:22 order=0
+ref attribute-receivers/attr_users.py:25:18-25:22 variable "self" -> attribute-receivers/attr_users.py:26:9-26:13 order=1
+ref attribute-receivers/attr_users.py:25:18-25:22 variable "self" -> attribute-receivers/attr_users.py:27:9-27:13 order=2
+ref attribute-receivers/attr_users.py:25:18-25:22 variable "self" -> attribute-receivers/attr_users.py:28:9-28:13 order=3
+ref attribute-receivers/attr_users.py:25:18-25:22 variable "self" -> attribute-receivers/attr_users.py:29:9-29:13 order=4
+ref attribute-receivers/attr_users.py:25:24-25:25 variable "r" -> attribute-receivers/attr_users.py:25:24-25:25 order=0
+ref attribute-receivers/attr_users.py:25:24-25:25 variable "r" -> attribute-receivers/attr_users.py:26:31-26:32 order=1
+ref attribute-receivers/attr_users.py:25:24-25:25 variable "r" -> attribute-receivers/attr_users.py:28:22-28:23 order=2
+ref attribute-receivers/attr_users.py:25:33-25:34 variable "o" -> attribute-receivers/attr_users.py:25:33-25:34 order=0
+ref attribute-receivers/attr_users.py:25:33-25:34 variable "o" -> attribute-receivers/attr_users.py:29:24-29:25 order=1
+ref attribute-receivers/attr_users.py:25:9-25:17 function "__init__" -> attribute-receivers/attr_users.py:25:9-25:17 order=0
+ref attribute-receivers/attr_users.py:26:14-26:22 variable "explicit" -> attribute-receivers/attr_users.py:26:14-26:22 order=0
+ref attribute-receivers/attr_users.py:26:14-26:22 variable "explicit" -> attribute-receivers/attr_users.py:33:14-33:22 order=1 prov={"backend":"native","confidence":"medium","resolution":"member-access"}
+ref attribute-receivers/attr_users.py:26:14-26:22 variable "explicit" -> attribute-receivers/attr_users.py:41:14-41:22 order=2 prov={"backend":"native","confidence":"medium","resolution":"member-access"}
+ref attribute-receivers/attr_users.py:27:14-27:18 variable "made" -> attribute-receivers/attr_users.py:27:14-27:18 order=0
+ref attribute-receivers/attr_users.py:27:14-27:18 variable "made" -> attribute-receivers/attr_users.py:32:14-32:18 order=1 prov={"backend":"native","confidence":"medium","resolution":"member-access"}
+ref attribute-receivers/attr_users.py:27:14-27:18 variable "made" -> attribute-receivers/attr_users.py:42:14-42:18 order=2 prov={"backend":"native","confidence":"medium","resolution":"member-access"}
+ref attribute-receivers/attr_users.py:28:14-28:19 variable "param" -> attribute-receivers/attr_users.py:28:14-28:19 order=0
+ref attribute-receivers/attr_users.py:28:14-28:19 variable "param" -> attribute-receivers/attr_users.py:43:14-43:19 order=1 prov={"backend":"native","confidence":"medium","resolution":"member-access"}
+ref attribute-receivers/attr_users.py:29:14-29:21 variable "untyped" -> attribute-receivers/attr_users.py:29:14-29:21 order=0
+ref attribute-receivers/attr_users.py:29:14-29:21 variable "untyped" -> attribute-receivers/attr_users.py:44:14-44:21 order=1 prov={"backend":"native","confidence":"medium","resolution":"member-access"}
+ref attribute-receivers/attr_users.py:31:15-31:19 variable "self" -> attribute-receivers/attr_users.py:31:15-31:19 order=0
+ref attribute-receivers/attr_users.py:31:15-31:19 variable "self" -> attribute-receivers/attr_users.py:32:9-32:13 order=1
+ref attribute-receivers/attr_users.py:31:15-31:19 variable "self" -> attribute-receivers/attr_users.py:33:9-33:13 order=2
+ref attribute-receivers/attr_users.py:31:9-31:14 function "reset" -> attribute-receivers/attr_users.py:31:9-31:14 order=0
+ref attribute-receivers/attr_users.py:32:14-32:18 variable "made" -> attribute-receivers/attr_users.py:27:14-27:18 order=0
+ref attribute-receivers/attr_users.py:32:14-32:18 variable "made" -> attribute-receivers/attr_users.py:32:14-32:18 order=1 prov={"backend":"native","confidence":"medium","resolution":"member-access"}
+ref attribute-receivers/attr_users.py:32:14-32:18 variable "made" -> attribute-receivers/attr_users.py:42:14-42:18 order=2 prov={"backend":"native","confidence":"medium","resolution":"member-access"}
+ref attribute-receivers/attr_users.py:33:14-33:22 variable "explicit" -> attribute-receivers/attr_users.py:26:14-26:22 order=0
+ref attribute-receivers/attr_users.py:33:14-33:22 variable "explicit" -> attribute-receivers/attr_users.py:33:14-33:22 order=1 prov={"backend":"native","confidence":"medium","resolution":"member-access"}
+ref attribute-receivers/attr_users.py:33:14-33:22 variable "explicit" -> attribute-receivers/attr_users.py:41:14-41:22 order=2 prov={"backend":"native","confidence":"medium","resolution":"member-access"}
+ref attribute-receivers/attr_users.py:35:21-35:25 variable "self" -> attribute-receivers/attr_users.py:35:21-35:25 order=0
+ref attribute-receivers/attr_users.py:35:27-35:31 variable "name" -> attribute-receivers/attr_users.py:35:27-35:31 order=0
+ref attribute-receivers/attr_users.py:35:9-35:20 function "__getattr__" -> attribute-receivers/attr_users.py:35:9-35:20 order=0
+ref attribute-receivers/attr_users.py:36:26-36:30 variable "self" -> attribute-receivers/attr_users.py:36:26-36:30 order=0
+ref attribute-receivers/attr_users.py:36:32-36:36 variable "name" -> attribute-receivers/attr_users.py:36:32-36:36 order=0
+ref attribute-receivers/attr_users.py:36:32-36:36 variable "name" -> attribute-receivers/attr_users.py:36:71-36:75 order=1
+ref attribute-receivers/attr_users.py:36:9-36:25 function "__getattribute__" -> attribute-receivers/attr_users.py:36:9-36:25 order=0
+ref attribute-receivers/attr_users.py:38:13-38:17 variable "self" -> attribute-receivers/attr_users.py:38:13-38:17 order=0
+ref attribute-receivers/attr_users.py:38:13-38:17 variable "self" -> attribute-receivers/attr_users.py:39:9-39:13 order=1
+ref attribute-receivers/attr_users.py:38:13-38:17 variable "self" -> attribute-receivers/attr_users.py:40:9-40:13 order=2
+ref attribute-receivers/attr_users.py:38:13-38:17 variable "self" -> attribute-receivers/attr_users.py:41:9-41:13 order=3
+ref attribute-receivers/attr_users.py:38:13-38:17 variable "self" -> attribute-receivers/attr_users.py:42:9-42:13 order=4
+ref attribute-receivers/attr_users.py:38:13-38:17 variable "self" -> attribute-receivers/attr_users.py:43:9-43:13 order=5
+ref attribute-receivers/attr_users.py:38:13-38:17 variable "self" -> attribute-receivers/attr_users.py:44:9-44:13 order=6
+ref attribute-receivers/attr_users.py:38:13-38:17 variable "self" -> attribute-receivers/attr_users.py:45:12-45:16 order=7
+ref attribute-receivers/attr_users.py:38:13-38:17 variable "self" -> attribute-receivers/attr_users.py:45:24-45:28 order=8
+ref attribute-receivers/attr_users.py:38:13-38:17 variable "self" -> attribute-receivers/attr_users.py:46:9-46:13 order=9
+ref attribute-receivers/attr_users.py:38:13-38:17 variable "self" -> attribute-receivers/attr_users.py:47:12-47:16 order=10
+ref attribute-receivers/attr_users.py:38:13-38:17 variable "self" -> attribute-receivers/attr_users.py:47:27-47:31 order=11
+ref attribute-receivers/attr_users.py:38:13-38:17 variable "self" -> attribute-receivers/attr_users.py:48:9-48:13 order=12
+ref attribute-receivers/attr_users.py:38:13-38:17 variable "self" -> attribute-receivers/attr_users.py:49:9-49:13 order=13
+ref attribute-receivers/attr_users.py:38:13-38:17 variable "self" -> attribute-receivers/attr_users.py:50:9-50:13 order=14
+ref attribute-receivers/attr_users.py:38:13-38:17 variable "self" -> attribute-receivers/attr_users.py:51:9-51:13 order=15
+ref attribute-receivers/attr_users.py:38:13-38:17 variable "self" -> attribute-receivers/attr_users.py:52:9-52:13 order=16
+ref attribute-receivers/attr_users.py:38:13-38:17 variable "self" -> attribute-receivers/attr_users.py:53:9-53:13 order=17
+ref attribute-receivers/attr_users.py:38:13-38:17 variable "self" -> attribute-receivers/attr_users.py:54:16-54:20 order=18
+ref attribute-receivers/attr_users.py:38:9-38:12 function "run" -> attribute-receivers/attr_users.py:38:9-38:12 order=0
+ref attribute-receivers/attr_users.py:57:21-57:24 variable "cls" -> attribute-receivers/attr_users.py:57:21-57:24 order=0
+ref attribute-receivers/attr_users.py:57:21-57:24 variable "cls" -> attribute-receivers/attr_users.py:57:27-57:30 order=1
+ref attribute-receivers/attr_users.py:57:9-57:20 function "shared_save" -> attribute-receivers/attr_users.py:57:9-57:20 order=0
+ref attribute-receivers/attr_users.py:60:21-60:25 variable "self" -> attribute-receivers/attr_users.py:60:21-60:25 order=0
+ref attribute-receivers/attr_users.py:60:21-60:25 variable "self" -> attribute-receivers/attr_users.py:60:28-60:32 order=1
+ref attribute-receivers/attr_users.py:60:9-60:20 function "static_save" -> attribute-receivers/attr_users.py:60:9-60:20 order=0
+ref attribute-receivers/attr_users.py:62:11-62:17 class "Nested" -> attribute-receivers/attr_users.py:62:11-62:17 order=0
+ref attribute-receivers/attr_users.py:63:9-63:13 variable "repo" -> attribute-receivers/attr_users.py:63:9-63:13 order=0
+ref attribute-receivers/attr_users.py:63:9-63:13 variable "repo" -> attribute-receivers/attr_users.py:64:29-64:33 order=1 prov={"backend":"native","confidence":"medium","resolution":"member-access"}
+ref attribute-receivers/attr_users.py:64:13-64:16 function "run" -> attribute-receivers/attr_users.py:64:13-64:16 order=0
+ref attribute-receivers/attr_users.py:64:17-64:21 variable "self" -> attribute-receivers/attr_users.py:64:17-64:21 order=0
+ref attribute-receivers/attr_users.py:64:17-64:21 variable "self" -> attribute-receivers/attr_users.py:64:24-64:28 order=1
+ref attribute-receivers/attr_users.py:66:7-66:10 class "Sub" -> attribute-receivers/attr_users.py:66:7-66:10 order=0
+ref attribute-receivers/attr_users.py:67:13-67:17 variable "self" -> attribute-receivers/attr_users.py:67:13-67:17 order=0
+ref attribute-receivers/attr_users.py:67:13-67:17 variable "self" -> attribute-receivers/attr_users.py:67:20-67:24 order=1
+ref attribute-receivers/attr_users.py:67:9-67:12 function "run" -> attribute-receivers/attr_users.py:67:9-67:12 order=0
+ref attribute-receivers/attr_users.py:69:7-69:15 class "Override" -> attribute-receivers/attr_users.py:69:7-69:15 order=0
+ref attribute-receivers/attr_users.py:70:5-70:9 variable "repo" -> attribute-receivers/attr_users.py:70:5-70:9 order=0
+ref attribute-receivers/attr_users.py:70:5-70:9 variable "repo" -> attribute-receivers/attr_users.py:71:25-71:29 order=1 prov={"backend":"native","confidence":"medium","resolution":"member-access"}
+ref attribute-receivers/attr_users.py:71:13-71:17 variable "self" -> attribute-receivers/attr_users.py:71:13-71:17 order=0
+ref attribute-receivers/attr_users.py:71:13-71:17 variable "self" -> attribute-receivers/attr_users.py:71:20-71:24 order=1
+ref attribute-receivers/attr_users.py:71:9-71:12 function "run" -> attribute-receivers/attr_users.py:71:9-71:12 order=0
+ref attribute-receivers/attr_users.py:73:7-73:16 class "Container" -> attribute-receivers/attr_users.py:73:7-73:16 order=0
+ref attribute-receivers/attr_users.py:74:5-74:12 variable "service" -> attribute-receivers/attr_users.py:74:5-74:12 order=0
+ref attribute-receivers/attr_users.py:74:5-74:12 variable "service" -> attribute-receivers/attr_users.py:75:25-75:32 order=1 prov={"backend":"native","confidence":"medium","resolution":"member-access"}
+ref attribute-receivers/attr_users.py:75:13-75:17 variable "self" -> attribute-receivers/attr_users.py:75:13-75:17 order=0
+ref attribute-receivers/attr_users.py:75:13-75:17 variable "self" -> attribute-receivers/attr_users.py:75:20-75:24 order=1
+ref attribute-receivers/attr_users.py:75:9-75:12 function "run" -> attribute-receivers/attr_users.py:75:9-75:12 order=0
+ref attribute-receivers/attr_users.py:77:5-77:8 function "use" -> attribute-receivers/attr_users.py:77:5-77:8 order=0
+ref attribute-receivers/attr_users.py:77:9-77:10 variable "s" -> attribute-receivers/attr_users.py:77:22-77:23 order=1
+ref attribute-receivers/attr_users.py:77:9-77:10 variable "s" -> attribute-receivers/attr_users.py:77:9-77:10 order=0
+ref attribute-receivers/attr_users.py:79:7-79:12 class "Mixin" -> attribute-receivers/attr_users.py:79:7-79:12 order=0
+ref attribute-receivers/attr_users.py:7:1-7:2 variable "T" -> attribute-receivers/attr_users.py:22:16-22:17 order=1
+ref attribute-receivers/attr_users.py:7:1-7:2 variable "T" -> attribute-receivers/attr_users.py:7:1-7:2 order=0
+ref attribute-receivers/attr_users.py:80:13-80:17 variable "self" -> attribute-receivers/attr_users.py:80:13-80:17 order=0
+ref attribute-receivers/attr_users.py:80:13-80:17 variable "self" -> attribute-receivers/attr_users.py:80:20-80:24 order=1
+ref attribute-receivers/attr_users.py:80:9-80:12 function "run" -> attribute-receivers/attr_users.py:80:9-80:12 order=0
+ref attribute-receivers/attr_users.py:82:7-82:16 class "Untracked" -> attribute-receivers/attr_users.py:82:7-82:16 order=0
+ref attribute-receivers/attr_users.py:83:13-83:17 variable "self" -> attribute-receivers/attr_users.py:83:13-83:17 order=0
+ref attribute-receivers/attr_users.py:83:13-83:17 variable "self" -> attribute-receivers/attr_users.py:83:20-83:24 order=1
+ref attribute-receivers/attr_users.py:83:9-83:12 function "run" -> attribute-receivers/attr_users.py:83:9-83:12 order=0
+ref attribute-receivers/attr_users.py:85:7-85:15 class "Inferred" -> attribute-receivers/attr_users.py:85:7-85:15 order=0
+ref attribute-receivers/attr_users.py:85:7-85:15 class "Inferred" -> attribute-receivers/attr_users.py:89:19-89:27 order=1
+ref attribute-receivers/attr_users.py:86:18-86:22 variable "self" -> attribute-receivers/attr_users.py:86:18-86:22 order=0
+ref attribute-receivers/attr_users.py:86:18-86:22 variable "self" -> attribute-receivers/attr_users.py:86:25-86:29 order=1
+ref attribute-receivers/attr_users.py:86:30-86:34 variable "edge" -> attribute-receivers/attr_users.py:86:30-86:34 order=0
+ref attribute-receivers/attr_users.py:86:30-86:34 variable "edge" -> attribute-receivers/attr_users.py:87:25-87:29 order=1 prov={"backend":"native","confidence":"medium","resolution":"member-access"}
+ref attribute-receivers/attr_users.py:86:9-86:17 function "__init__" -> attribute-receivers/attr_users.py:86:9-86:17 order=0
+ref attribute-receivers/attr_users.py:87:13-87:17 variable "self" -> attribute-receivers/attr_users.py:87:13-87:17 order=0
+ref attribute-receivers/attr_users.py:87:13-87:17 variable "self" -> attribute-receivers/attr_users.py:87:20-87:24 order=1
+ref attribute-receivers/attr_users.py:87:9-87:12 function "run" -> attribute-receivers/attr_users.py:87:9-87:12 order=0
+ref attribute-receivers/attr_users.py:89:7-89:18 class "ParentWrite" -> attribute-receivers/attr_users.py:89:7-89:18 order=0
+ref attribute-receivers/attr_users.py:8:1-8:5 variable "repo" -> attribute-receivers/attr_users.py:8:1-8:5 order=0
+ref attribute-receivers/attr_users.py:90:16-90:20 variable "self" -> attribute-receivers/attr_users.py:90:16-90:20 order=0
+ref attribute-receivers/attr_users.py:90:16-90:20 variable "self" -> attribute-receivers/attr_users.py:90:23-90:27 order=1
+ref attribute-receivers/attr_users.py:90:28-90:32 variable "edge" -> attribute-receivers/attr_users.py:90:28-90:32 order=0
+ref attribute-receivers/attr_users.py:90:9-90:15 function "mutate" -> attribute-receivers/attr_users.py:90:9-90:15 order=0
 ref cross-file-receivers/main.py:10:12-10:16 variable "self" -> cross-file-receivers/main.py:10:12-10:16 order=0
 ref cross-file-receivers/main.py:10:12-10:16 variable "self" -> cross-file-receivers/main.py:10:26-10:30 order=1
 ref cross-file-receivers/main.py:10:9-10:11 function "b2" -> cross-file-receivers/main.py:10:9-10:11 order=0
@@ -837,10 +1278,13 @@ ref cross-file-receivers/repo.py:2:5-2:10 variable "count" -> cross-file-receive
 ref cross-file-receivers/repo.py:3:14-3:18 variable "self" -> cross-file-receivers/repo.py:3:14-3:18 order=0
 ref cross-file-receivers/repo.py:3:20-3:21 variable "x" -> cross-file-receivers/repo.py:3:20-3:21 order=0
 ref cross-file-receivers/repo.py:3:20-3:21 variable "x" -> cross-file-receivers/repo.py:3:31-3:32 order=1
-ref cross-file-receivers/repo.py:3:9-3:13 function "save" -> cross-file-receivers/main.py:13:35-13:39 order=1 prov={"backend":"native","confidence":"medium","resolution":"member-access"}
-ref cross-file-receivers/repo.py:3:9-3:13 function "save" -> cross-file-receivers/main.py:15:30-15:34 order=2 prov={"backend":"native","confidence":"medium","resolution":"member-access"}
+ref cross-file-receivers/repo.py:3:9-3:13 function "save" -> cross-file-receivers/main.py:10:36-10:40 order=2 prov={"backend":"native","confidence":"low","resolution":"member-access"}
+ref cross-file-receivers/repo.py:3:9-3:13 function "save" -> cross-file-receivers/main.py:11:36-11:40 order=3 prov={"backend":"native","confidence":"medium","resolution":"member-access"}
+ref cross-file-receivers/repo.py:3:9-3:13 function "save" -> cross-file-receivers/main.py:13:35-13:39 order=4 prov={"backend":"native","confidence":"medium","resolution":"member-access"}
+ref cross-file-receivers/repo.py:3:9-3:13 function "save" -> cross-file-receivers/main.py:15:30-15:34 order=5 prov={"backend":"native","confidence":"medium","resolution":"member-access"}
 ref cross-file-receivers/repo.py:3:9-3:13 function "save" -> cross-file-receivers/main.py:8:36-8:40 order=0 prov={"backend":"native","confidence":"medium","resolution":"member-access"}
-ref cross-file-receivers/repo.py:3:9-3:13 function "save" -> cross-file-receivers/repo.py:3:9-3:13 order=3
+ref cross-file-receivers/repo.py:3:9-3:13 function "save" -> cross-file-receivers/main.py:9:35-9:39 order=1 prov={"backend":"native","confidence":"low","resolution":"member-access"}
+ref cross-file-receivers/repo.py:3:9-3:13 function "save" -> cross-file-receivers/repo.py:3:9-3:13 order=6
 ref cross-file-receivers/repo.py:5:9-5:13 function "make" -> cross-file-receivers/main.py:16:30-16:34 order=0 prov={"backend":"native","confidence":"medium","resolution":"member-access"}
 ref cross-file-receivers/repo.py:5:9-5:13 function "make" -> cross-file-receivers/repo.py:5:9-5:13 order=1
 ref imports/pkg/__init__.py:2:1-2:8 variable "__all__" -> imports/pkg/__init__.py:2:1-2:8 order=0
@@ -1095,6 +1539,7 @@ ref receiver-guards/subclass-overrides-init-attr/guard40_repo.py:3:7-3:8 class "
 ref receiver-guards/subclass-overrides-init-attr/guard40_repo.py:3:7-3:8 class "B" -> receiver-guards/subclass-overrides-init-attr/main.py:7:21-7:22 order=2 via={"import":{"from":"guard40_repo","imported":"B","importedRange":"1:29-1:30@28:29","kind":"named","local":"B","localRange":"1:29-1:30@28:29","mechanism":"python","moduleLevel":true,"resolved":"receiver-guards/subclass-overrides-init-attr/guard40_repo.py"}} prov={"backend":"native","confidence":"high","resolution":"import"}
 ref receiver-guards/subclass-overrides-init-attr/guard40_repo.py:4:14-4:18 variable "self" -> receiver-guards/subclass-overrides-init-attr/guard40_repo.py:4:14-4:18 order=0
 ref receiver-guards/subclass-overrides-init-attr/guard40_repo.py:4:9-4:13 function "save" -> receiver-guards/subclass-overrides-init-attr/guard40_repo.py:4:9-4:13 order=0
+ref receiver-guards/subclass-overrides-init-attr/guard40_repo.py:4:9-4:13 function "save" -> receiver-guards/subclass-overrides-init-attr/main.py:9:19-9:23 order=1 prov={"backend":"native","confidence":"low","resolution":"member-access"}
 ref receiver-guards/subclass-overrides-init-attr/main.py:2:7-2:11 class "Base" -> receiver-guards/subclass-overrides-init-attr/main.py:2:7-2:11 order=0
 ref receiver-guards/subclass-overrides-init-attr/main.py:2:7-2:11 class "Base" -> receiver-guards/subclass-overrides-init-attr/main.py:5:11-5:15 order=1
 ref receiver-guards/subclass-overrides-init-attr/main.py:3:18-3:22 variable "self" -> receiver-guards/subclass-overrides-init-attr/main.py:3:18-3:22 order=0
@@ -1286,6 +1731,86 @@ refs attribute-defaults/models.py:7:9-7:13 function "read" -> ok attribute-defau
 refs attribute-defaults/uses.py:3:1-3:6 variable "plain" -> ok attribute-defaults/uses.py:3:1-3:6 variable "plain" coverage=complete scope=indexed_candidates reasons=[] affected=[] count=2 prov={"backend":"native","confidence":"high","resolution":"exact"}
 refs attribute-defaults/uses.py:6:1-6:7 variable "always" -> ok attribute-defaults/uses.py:6:1-6:7 variable "always" coverage=complete scope=indexed_candidates reasons=[] affected=[] count=2 prov={"backend":"native","confidence":"high","resolution":"exact"}
 refs attribute-defaults/uses.py:9:1-9:5 variable "only" -> ok attribute-defaults/uses.py:9:1-9:5 variable "only" coverage=complete scope=indexed_candidates reasons=[] affected=[] count=2 prov={"backend":"native","confidence":"high","resolution":"exact"}
+refs attribute-receivers/attr_models.py:10:7-10:13 class "NoSave" -> ok attribute-receivers/attr_models.py:10:7-10:13 class "NoSave" coverage=complete scope=indexed_candidates reasons=[] affected=[] count=3 prov={"backend":"native","confidence":"high","resolution":"exact"}
+refs attribute-receivers/attr_models.py:3:7-3:11 class "Repo" -> ok attribute-receivers/attr_models.py:3:7-3:11 class "Repo" coverage=complete scope=indexed_candidates reasons=[] affected=[] count=17 prov={"backend":"native","confidence":"high","resolution":"exact"}
+refs attribute-receivers/attr_models.py:4:5-4:10 variable "limit" -> ok attribute-receivers/attr_models.py:4:5-4:10 variable "limit" coverage=complete scope=indexed_candidates reasons=[] affected=[] count=2 prov={"backend":"native","confidence":"high","resolution":"exact"}
+refs attribute-receivers/attr_models.py:5:14-5:18 variable "self" -> ok attribute-receivers/attr_models.py:5:14-5:18 variable "self" coverage=complete scope=indexed_candidates reasons=[] affected=[] count=1 prov={"backend":"native","confidence":"high","resolution":"exact"}
+refs attribute-receivers/attr_models.py:5:9-5:13 function "save" -> ok attribute-receivers/attr_models.py:5:9-5:13 function "save" coverage=partial scope=indexed_candidates reasons=["strategy_unavailable"] affected=["attribute-receivers/attr_users.py"] count=14 prov={"backend":"native","confidence":"high","resolution":"exact"}
+refs attribute-receivers/attr_models.py:7:7-7:12 class "Other" -> ok attribute-receivers/attr_models.py:7:7-7:12 class "Other" coverage=complete scope=indexed_candidates reasons=[] affected=[] count=8 prov={"backend":"native","confidence":"high","resolution":"exact"}
+refs attribute-receivers/attr_models.py:8:14-8:18 variable "self" -> ok attribute-receivers/attr_models.py:8:14-8:18 variable "self" coverage=complete scope=indexed_candidates reasons=[] affected=[] count=1 prov={"backend":"native","confidence":"high","resolution":"exact"}
+refs attribute-receivers/attr_models.py:8:9-8:13 function "save" -> ok attribute-receivers/attr_models.py:8:9-8:13 function "save" coverage=partial scope=indexed_candidates reasons=["strategy_unavailable"] affected=["attribute-receivers/attr_users.py"] count=4 prov={"backend":"native","confidence":"high","resolution":"exact"}
+refs attribute-receivers/attr_users.py:11:7-11:14 class "Service" -> ok attribute-receivers/attr_users.py:11:7-11:14 class "Service" coverage=complete scope=indexed_candidates reasons=[] affected=[] count=5 prov={"backend":"native","confidence":"high","resolution":"exact"}
+refs attribute-receivers/attr_users.py:12:5-12:9 variable "repo" -> ok attribute-receivers/attr_users.py:12:5-12:9 variable "repo" coverage=partial scope=indexed_candidates reasons=["strategy_unavailable"] affected=["attribute-receivers/attr_users.py"] count=7 prov={"backend":"native","confidence":"high","resolution":"exact"}
+refs attribute-receivers/attr_users.py:13:5-13:10 variable "other" -> ok attribute-receivers/attr_users.py:13:5-13:10 variable "other" coverage=complete scope=indexed_candidates reasons=[] affected=[] count=2 prov={"backend":"native","confidence":"high","resolution":"exact"}
+refs attribute-receivers/attr_users.py:14:5-14:10 variable "maybe" -> ok attribute-receivers/attr_users.py:14:5-14:10 variable "maybe" coverage=complete scope=indexed_candidates reasons=[] affected=[] count=3 prov={"backend":"native","confidence":"high","resolution":"exact"}
+refs attribute-receivers/attr_users.py:15:5-15:10 variable "final" -> ok attribute-receivers/attr_users.py:15:5-15:10 variable "final" coverage=complete scope=indexed_candidates reasons=[] affected=[] count=2 prov={"backend":"native","confidence":"high","resolution":"exact"}
+refs attribute-receivers/attr_users.py:16:5-16:13 variable "nullable" -> ok attribute-receivers/attr_users.py:16:5-16:13 variable "nullable" coverage=complete scope=indexed_candidates reasons=[] affected=[] count=3 prov={"backend":"native","confidence":"high","resolution":"exact"}
+refs attribute-receivers/attr_users.py:17:5-17:9 variable "note" -> ok attribute-receivers/attr_users.py:17:5-17:9 variable "note" coverage=complete scope=indexed_candidates reasons=[] affected=[] count=2 prov={"backend":"native","confidence":"high","resolution":"exact"}
+refs attribute-receivers/attr_users.py:18:5-18:11 variable "shared" -> ok attribute-receivers/attr_users.py:18:5-18:11 variable "shared" coverage=complete scope=indexed_candidates reasons=[] affected=[] count=2 prov={"backend":"native","confidence":"high","resolution":"exact"}
+refs attribute-receivers/attr_users.py:19:5-19:14 variable "container" -> ok attribute-receivers/attr_users.py:19:5-19:14 variable "container" coverage=complete scope=indexed_candidates reasons=[] affected=[] count=2 prov={"backend":"native","confidence":"high","resolution":"exact"}
+refs attribute-receivers/attr_users.py:20:5-20:16 variable "class_value" -> ok attribute-receivers/attr_users.py:20:5-20:16 variable "class_value" coverage=complete scope=indexed_candidates reasons=[] affected=[] count=2 prov={"backend":"native","confidence":"high","resolution":"exact"}
+refs attribute-receivers/attr_users.py:21:5-21:10 variable "union" -> ok attribute-receivers/attr_users.py:21:5-21:10 variable "union" coverage=complete scope=indexed_candidates reasons=[] affected=[] count=2 prov={"backend":"native","confidence":"high","resolution":"exact"}
+refs attribute-receivers/attr_users.py:22:5-22:14 variable "typed_var" -> ok attribute-receivers/attr_users.py:22:5-22:14 variable "typed_var" coverage=complete scope=indexed_candidates reasons=[] affected=[] count=2 prov={"backend":"native","confidence":"high","resolution":"exact"}
+refs attribute-receivers/attr_users.py:23:5-23:17 variable "unknown_base" -> ok attribute-receivers/attr_users.py:23:5-23:17 variable "unknown_base" coverage=complete scope=indexed_candidates reasons=[] affected=[] count=2 prov={"backend":"native","confidence":"high","resolution":"exact"}
+refs attribute-receivers/attr_users.py:25:18-25:22 variable "self" -> ok attribute-receivers/attr_users.py:25:18-25:22 variable "self" coverage=complete scope=indexed_candidates reasons=[] affected=[] count=5 prov={"backend":"native","confidence":"high","resolution":"exact"}
+refs attribute-receivers/attr_users.py:25:24-25:25 variable "r" -> ok attribute-receivers/attr_users.py:25:24-25:25 variable "r" coverage=complete scope=indexed_candidates reasons=[] affected=[] count=3 prov={"backend":"native","confidence":"high","resolution":"exact"}
+refs attribute-receivers/attr_users.py:25:33-25:34 variable "o" -> ok attribute-receivers/attr_users.py:25:33-25:34 variable "o" coverage=complete scope=indexed_candidates reasons=[] affected=[] count=2 prov={"backend":"native","confidence":"high","resolution":"exact"}
+refs attribute-receivers/attr_users.py:25:9-25:17 function "__init__" -> ok attribute-receivers/attr_users.py:25:9-25:17 function "__init__" coverage=complete scope=indexed_candidates reasons=[] affected=[] count=1 prov={"backend":"native","confidence":"high","resolution":"exact"}
+refs attribute-receivers/attr_users.py:26:14-26:22 variable "explicit" -> ok attribute-receivers/attr_users.py:26:14-26:22 variable "explicit" coverage=complete scope=indexed_candidates reasons=[] affected=[] count=3 prov={"backend":"native","confidence":"medium","resolution":"member-access"}
+refs attribute-receivers/attr_users.py:27:14-27:18 variable "made" -> ok attribute-receivers/attr_users.py:27:14-27:18 variable "made" coverage=complete scope=indexed_candidates reasons=[] affected=[] count=3 prov={"backend":"native","confidence":"medium","resolution":"member-access"}
+refs attribute-receivers/attr_users.py:28:14-28:19 variable "param" -> ok attribute-receivers/attr_users.py:28:14-28:19 variable "param" coverage=complete scope=indexed_candidates reasons=[] affected=[] count=2 prov={"backend":"native","confidence":"medium","resolution":"member-access"}
+refs attribute-receivers/attr_users.py:29:14-29:21 variable "untyped" -> ok attribute-receivers/attr_users.py:29:14-29:21 variable "untyped" coverage=complete scope=indexed_candidates reasons=[] affected=[] count=2 prov={"backend":"native","confidence":"medium","resolution":"member-access"}
+refs attribute-receivers/attr_users.py:31:15-31:19 variable "self" -> ok attribute-receivers/attr_users.py:31:15-31:19 variable "self" coverage=complete scope=indexed_candidates reasons=[] affected=[] count=3 prov={"backend":"native","confidence":"high","resolution":"exact"}
+refs attribute-receivers/attr_users.py:31:9-31:14 function "reset" -> ok attribute-receivers/attr_users.py:31:9-31:14 function "reset" coverage=complete scope=indexed_candidates reasons=[] affected=[] count=1 prov={"backend":"native","confidence":"high","resolution":"exact"}
+refs attribute-receivers/attr_users.py:32:14-32:18 variable "made" -> ok attribute-receivers/attr_users.py:27:14-27:18 variable "made" coverage=complete scope=indexed_candidates reasons=[] affected=[] count=3 prov={"backend":"native","confidence":"medium","resolution":"member-access"}
+refs attribute-receivers/attr_users.py:33:14-33:22 variable "explicit" -> ok attribute-receivers/attr_users.py:26:14-26:22 variable "explicit" coverage=complete scope=indexed_candidates reasons=[] affected=[] count=3 prov={"backend":"native","confidence":"medium","resolution":"member-access"}
+refs attribute-receivers/attr_users.py:35:21-35:25 variable "self" -> ok attribute-receivers/attr_users.py:35:21-35:25 variable "self" coverage=complete scope=indexed_candidates reasons=[] affected=[] count=1 prov={"backend":"native","confidence":"high","resolution":"exact"}
+refs attribute-receivers/attr_users.py:35:27-35:31 variable "name" -> ok attribute-receivers/attr_users.py:35:27-35:31 variable "name" coverage=complete scope=indexed_candidates reasons=[] affected=[] count=1 prov={"backend":"native","confidence":"high","resolution":"exact"}
+refs attribute-receivers/attr_users.py:35:9-35:20 function "__getattr__" -> ok attribute-receivers/attr_users.py:35:9-35:20 function "__getattr__" coverage=complete scope=indexed_candidates reasons=[] affected=[] count=1 prov={"backend":"native","confidence":"high","resolution":"exact"}
+refs attribute-receivers/attr_users.py:36:26-36:30 variable "self" -> ok attribute-receivers/attr_users.py:36:26-36:30 variable "self" coverage=complete scope=indexed_candidates reasons=[] affected=[] count=1 prov={"backend":"native","confidence":"high","resolution":"exact"}
+refs attribute-receivers/attr_users.py:36:32-36:36 variable "name" -> ok attribute-receivers/attr_users.py:36:32-36:36 variable "name" coverage=complete scope=indexed_candidates reasons=[] affected=[] count=2 prov={"backend":"native","confidence":"high","resolution":"exact"}
+refs attribute-receivers/attr_users.py:36:9-36:25 function "__getattribute__" -> ok attribute-receivers/attr_users.py:36:9-36:25 function "__getattribute__" coverage=partial scope=indexed_candidates reasons=["strategy_unavailable"] affected=["attribute-receivers/attr_users.py"] count=1 prov={"backend":"native","confidence":"high","resolution":"exact"}
+refs attribute-receivers/attr_users.py:38:13-38:17 variable "self" -> ok attribute-receivers/attr_users.py:38:13-38:17 variable "self" coverage=complete scope=indexed_candidates reasons=[] affected=[] count=19 prov={"backend":"native","confidence":"high","resolution":"exact"}
+refs attribute-receivers/attr_users.py:38:9-38:12 function "run" -> ok attribute-receivers/attr_users.py:38:9-38:12 function "run" coverage=complete scope=indexed_candidates reasons=[] affected=[] count=1 prov={"backend":"native","confidence":"high","resolution":"exact"}
+refs attribute-receivers/attr_users.py:57:21-57:24 variable "cls" -> ok attribute-receivers/attr_users.py:57:21-57:24 variable "cls" coverage=complete scope=indexed_candidates reasons=[] affected=[] count=2 prov={"backend":"native","confidence":"high","resolution":"exact"}
+refs attribute-receivers/attr_users.py:57:9-57:20 function "shared_save" -> ok attribute-receivers/attr_users.py:57:9-57:20 function "shared_save" coverage=complete scope=indexed_candidates reasons=[] affected=[] count=1 prov={"backend":"native","confidence":"high","resolution":"exact"}
+refs attribute-receivers/attr_users.py:60:21-60:25 variable "self" -> ok attribute-receivers/attr_users.py:60:21-60:25 variable "self" coverage=complete scope=indexed_candidates reasons=[] affected=[] count=2 prov={"backend":"native","confidence":"high","resolution":"exact"}
+refs attribute-receivers/attr_users.py:60:9-60:20 function "static_save" -> ok attribute-receivers/attr_users.py:60:9-60:20 function "static_save" coverage=complete scope=indexed_candidates reasons=[] affected=[] count=1 prov={"backend":"native","confidence":"high","resolution":"exact"}
+refs attribute-receivers/attr_users.py:62:11-62:17 class "Nested" -> ok attribute-receivers/attr_users.py:62:11-62:17 class "Nested" coverage=complete scope=indexed_candidates reasons=[] affected=[] count=1 prov={"backend":"native","confidence":"high","resolution":"exact"}
+refs attribute-receivers/attr_users.py:63:9-63:13 variable "repo" -> ok attribute-receivers/attr_users.py:63:9-63:13 variable "repo" coverage=partial scope=indexed_candidates reasons=["strategy_unavailable"] affected=["attribute-receivers/attr_users.py"] count=2 prov={"backend":"native","confidence":"high","resolution":"exact"}
+refs attribute-receivers/attr_users.py:64:13-64:16 function "run" -> ok attribute-receivers/attr_users.py:64:13-64:16 function "run" coverage=complete scope=indexed_candidates reasons=[] affected=[] count=1 prov={"backend":"native","confidence":"high","resolution":"exact"}
+refs attribute-receivers/attr_users.py:64:17-64:21 variable "self" -> ok attribute-receivers/attr_users.py:64:17-64:21 variable "self" coverage=complete scope=indexed_candidates reasons=[] affected=[] count=2 prov={"backend":"native","confidence":"high","resolution":"exact"}
+refs attribute-receivers/attr_users.py:66:7-66:10 class "Sub" -> ok attribute-receivers/attr_users.py:66:7-66:10 class "Sub" coverage=complete scope=indexed_candidates reasons=[] affected=[] count=1 prov={"backend":"native","confidence":"high","resolution":"exact"}
+refs attribute-receivers/attr_users.py:67:13-67:17 variable "self" -> ok attribute-receivers/attr_users.py:67:13-67:17 variable "self" coverage=complete scope=indexed_candidates reasons=[] affected=[] count=2 prov={"backend":"native","confidence":"high","resolution":"exact"}
+refs attribute-receivers/attr_users.py:67:9-67:12 function "run" -> ok attribute-receivers/attr_users.py:67:9-67:12 function "run" coverage=complete scope=indexed_candidates reasons=[] affected=[] count=1 prov={"backend":"native","confidence":"high","resolution":"exact"}
+refs attribute-receivers/attr_users.py:69:7-69:15 class "Override" -> ok attribute-receivers/attr_users.py:69:7-69:15 class "Override" coverage=complete scope=indexed_candidates reasons=[] affected=[] count=1 prov={"backend":"native","confidence":"high","resolution":"exact"}
+refs attribute-receivers/attr_users.py:70:5-70:9 variable "repo" -> ok attribute-receivers/attr_users.py:70:5-70:9 variable "repo" coverage=partial scope=indexed_candidates reasons=["strategy_unavailable"] affected=["attribute-receivers/attr_users.py"] count=2 prov={"backend":"native","confidence":"high","resolution":"exact"}
+refs attribute-receivers/attr_users.py:71:13-71:17 variable "self" -> ok attribute-receivers/attr_users.py:71:13-71:17 variable "self" coverage=complete scope=indexed_candidates reasons=[] affected=[] count=2 prov={"backend":"native","confidence":"high","resolution":"exact"}
+refs attribute-receivers/attr_users.py:71:9-71:12 function "run" -> ok attribute-receivers/attr_users.py:71:9-71:12 function "run" coverage=complete scope=indexed_candidates reasons=[] affected=[] count=1 prov={"backend":"native","confidence":"high","resolution":"exact"}
+refs attribute-receivers/attr_users.py:73:7-73:16 class "Container" -> ok attribute-receivers/attr_users.py:73:7-73:16 class "Container" coverage=complete scope=indexed_candidates reasons=[] affected=[] count=1 prov={"backend":"native","confidence":"high","resolution":"exact"}
+refs attribute-receivers/attr_users.py:74:5-74:12 variable "service" -> ok attribute-receivers/attr_users.py:74:5-74:12 variable "service" coverage=complete scope=indexed_candidates reasons=[] affected=[] count=2 prov={"backend":"native","confidence":"high","resolution":"exact"}
+refs attribute-receivers/attr_users.py:75:13-75:17 variable "self" -> ok attribute-receivers/attr_users.py:75:13-75:17 variable "self" coverage=complete scope=indexed_candidates reasons=[] affected=[] count=2 prov={"backend":"native","confidence":"high","resolution":"exact"}
+refs attribute-receivers/attr_users.py:75:9-75:12 function "run" -> ok attribute-receivers/attr_users.py:75:9-75:12 function "run" coverage=complete scope=indexed_candidates reasons=[] affected=[] count=1 prov={"backend":"native","confidence":"high","resolution":"exact"}
+refs attribute-receivers/attr_users.py:77:5-77:8 function "use" -> ok attribute-receivers/attr_users.py:77:5-77:8 function "use" coverage=complete scope=indexed_candidates reasons=[] affected=[] count=1 prov={"backend":"native","confidence":"high","resolution":"exact"}
+refs attribute-receivers/attr_users.py:77:9-77:10 variable "s" -> ok attribute-receivers/attr_users.py:77:9-77:10 variable "s" coverage=complete scope=indexed_candidates reasons=[] affected=[] count=2 prov={"backend":"native","confidence":"high","resolution":"exact"}
+refs attribute-receivers/attr_users.py:79:7-79:12 class "Mixin" -> ok attribute-receivers/attr_users.py:79:7-79:12 class "Mixin" coverage=complete scope=indexed_candidates reasons=[] affected=[] count=1 prov={"backend":"native","confidence":"high","resolution":"exact"}
+refs attribute-receivers/attr_users.py:7:1-7:2 variable "T" -> ok attribute-receivers/attr_users.py:7:1-7:2 variable "T" coverage=complete scope=indexed_candidates reasons=[] affected=[] count=2 prov={"backend":"native","confidence":"high","resolution":"exact"}
+refs attribute-receivers/attr_users.py:80:13-80:17 variable "self" -> ok attribute-receivers/attr_users.py:80:13-80:17 variable "self" coverage=complete scope=indexed_candidates reasons=[] affected=[] count=2 prov={"backend":"native","confidence":"high","resolution":"exact"}
+refs attribute-receivers/attr_users.py:80:9-80:12 function "run" -> ok attribute-receivers/attr_users.py:80:9-80:12 function "run" coverage=complete scope=indexed_candidates reasons=[] affected=[] count=1 prov={"backend":"native","confidence":"high","resolution":"exact"}
+refs attribute-receivers/attr_users.py:82:7-82:16 class "Untracked" -> ok attribute-receivers/attr_users.py:82:7-82:16 class "Untracked" coverage=complete scope=indexed_candidates reasons=[] affected=[] count=1 prov={"backend":"native","confidence":"high","resolution":"exact"}
+refs attribute-receivers/attr_users.py:83:13-83:17 variable "self" -> ok attribute-receivers/attr_users.py:83:13-83:17 variable "self" coverage=complete scope=indexed_candidates reasons=[] affected=[] count=2 prov={"backend":"native","confidence":"high","resolution":"exact"}
+refs attribute-receivers/attr_users.py:83:9-83:12 function "run" -> ok attribute-receivers/attr_users.py:83:9-83:12 function "run" coverage=complete scope=indexed_candidates reasons=[] affected=[] count=1 prov={"backend":"native","confidence":"high","resolution":"exact"}
+refs attribute-receivers/attr_users.py:85:7-85:15 class "Inferred" -> ok attribute-receivers/attr_users.py:85:7-85:15 class "Inferred" coverage=complete scope=indexed_candidates reasons=[] affected=[] count=2 prov={"backend":"native","confidence":"high","resolution":"exact"}
+refs attribute-receivers/attr_users.py:86:18-86:22 variable "self" -> ok attribute-receivers/attr_users.py:86:18-86:22 variable "self" coverage=complete scope=indexed_candidates reasons=[] affected=[] count=2 prov={"backend":"native","confidence":"high","resolution":"exact"}
+refs attribute-receivers/attr_users.py:86:30-86:34 variable "edge" -> ok attribute-receivers/attr_users.py:86:30-86:34 variable "edge" coverage=complete scope=indexed_candidates reasons=[] affected=[] count=2 prov={"backend":"native","confidence":"medium","resolution":"member-access"}
+refs attribute-receivers/attr_users.py:86:9-86:17 function "__init__" -> ok attribute-receivers/attr_users.py:86:9-86:17 function "__init__" coverage=complete scope=indexed_candidates reasons=[] affected=[] count=1 prov={"backend":"native","confidence":"high","resolution":"exact"}
+refs attribute-receivers/attr_users.py:87:13-87:17 variable "self" -> ok attribute-receivers/attr_users.py:87:13-87:17 variable "self" coverage=complete scope=indexed_candidates reasons=[] affected=[] count=2 prov={"backend":"native","confidence":"high","resolution":"exact"}
+refs attribute-receivers/attr_users.py:87:9-87:12 function "run" -> ok attribute-receivers/attr_users.py:87:9-87:12 function "run" coverage=complete scope=indexed_candidates reasons=[] affected=[] count=1 prov={"backend":"native","confidence":"high","resolution":"exact"}
+refs attribute-receivers/attr_users.py:89:7-89:18 class "ParentWrite" -> ok attribute-receivers/attr_users.py:89:7-89:18 class "ParentWrite" coverage=complete scope=indexed_candidates reasons=[] affected=[] count=1 prov={"backend":"native","confidence":"high","resolution":"exact"}
+refs attribute-receivers/attr_users.py:8:1-8:5 variable "repo" -> ok attribute-receivers/attr_users.py:8:1-8:5 variable "repo" coverage=complete scope=indexed_candidates reasons=[] affected=[] count=1 prov={"backend":"native","confidence":"high","resolution":"exact"}
+refs attribute-receivers/attr_users.py:90:16-90:20 variable "self" -> ok attribute-receivers/attr_users.py:90:16-90:20 variable "self" coverage=complete scope=indexed_candidates reasons=[] affected=[] count=2 prov={"backend":"native","confidence":"high","resolution":"exact"}
+refs attribute-receivers/attr_users.py:90:28-90:32 variable "edge" -> ok attribute-receivers/attr_users.py:90:28-90:32 variable "edge" coverage=complete scope=indexed_candidates reasons=[] affected=[] count=1 prov={"backend":"native","confidence":"medium","resolution":"member-access"}
+refs attribute-receivers/attr_users.py:90:9-90:15 function "mutate" -> ok attribute-receivers/attr_users.py:90:9-90:15 function "mutate" coverage=complete scope=indexed_candidates reasons=[] affected=[] count=1 prov={"backend":"native","confidence":"high","resolution":"exact"}
 refs cross-file-receivers/main.py:10:12-10:16 variable "self" -> ok cross-file-receivers/main.py:10:12-10:16 variable "self" coverage=complete scope=indexed_candidates reasons=[] affected=[] count=2 prov={"backend":"native","confidence":"high","resolution":"exact"}
 refs cross-file-receivers/main.py:10:9-10:11 function "b2" -> ok cross-file-receivers/main.py:10:9-10:11 function "b2" coverage=complete scope=indexed_candidates reasons=[] affected=[] count=1 prov={"backend":"native","confidence":"high","resolution":"exact"}
 refs cross-file-receivers/main.py:11:11-11:15 variable "self" -> ok cross-file-receivers/main.py:11:11-11:15 variable "self" coverage=complete scope=indexed_candidates reasons=[] affected=[] count=2 prov={"backend":"native","confidence":"high","resolution":"exact"}
@@ -1326,7 +1851,7 @@ refs cross-file-receivers/repo.py:1:7-1:11 class "Repo" -> ok cross-file-receive
 refs cross-file-receivers/repo.py:2:5-2:10 variable "count" -> ok cross-file-receivers/repo.py:2:5-2:10 variable "count" coverage=complete scope=indexed_candidates reasons=[] affected=[] count=2 prov={"backend":"native","confidence":"high","resolution":"exact"}
 refs cross-file-receivers/repo.py:3:14-3:18 variable "self" -> ok cross-file-receivers/repo.py:3:14-3:18 variable "self" coverage=complete scope=indexed_candidates reasons=[] affected=[] count=1 prov={"backend":"native","confidence":"high","resolution":"exact"}
 refs cross-file-receivers/repo.py:3:20-3:21 variable "x" -> ok cross-file-receivers/repo.py:3:20-3:21 variable "x" coverage=complete scope=indexed_candidates reasons=[] affected=[] count=2 prov={"backend":"native","confidence":"high","resolution":"exact"}
-refs cross-file-receivers/repo.py:3:9-3:13 function "save" -> ok cross-file-receivers/repo.py:3:9-3:13 function "save" coverage=partial scope=indexed_candidates reasons=["strategy_unavailable"] affected=["cross-file-receivers/main.py"] count=4 prov={"backend":"native","confidence":"high","resolution":"exact"}
+refs cross-file-receivers/repo.py:3:9-3:13 function "save" -> ok cross-file-receivers/repo.py:3:9-3:13 function "save" coverage=partial scope=indexed_candidates reasons=["strategy_unavailable"] affected=["cross-file-receivers/main.py"] count=7 prov={"backend":"native","confidence":"high","resolution":"exact"}
 refs cross-file-receivers/repo.py:5:9-5:13 function "make" -> ok cross-file-receivers/repo.py:5:9-5:13 function "make" coverage=complete scope=indexed_candidates reasons=[] affected=[] count=2 prov={"backend":"native","confidence":"high","resolution":"exact"}
 refs imports/pkg/__init__.py:2:1-2:8 variable "__all__" -> ok imports/pkg/__init__.py:2:1-2:8 variable "__all__" coverage=complete scope=indexed_candidates reasons=[] affected=[] count=1 prov={"backend":"native","confidence":"high","resolution":"exact"}
 refs imports/pkg/child.py:2:5-2:10 function "value" -> ok imports/pkg/child.py:2:5-2:10 function "value" coverage=partial scope=indexed_candidates reasons=["strategy_unavailable"] affected=["imports/pkg/sub/unimported_child.py"] count=1 prov={"backend":"native","confidence":"high","resolution":"exact"}
@@ -1459,7 +1984,7 @@ refs receiver-guards/subclass-overrides-init-attr/guard40_repo.py:2:14-2:18 vari
 refs receiver-guards/subclass-overrides-init-attr/guard40_repo.py:2:9-2:13 function "save" -> ok receiver-guards/subclass-overrides-init-attr/guard40_repo.py:2:9-2:13 function "save" coverage=partial scope=indexed_candidates reasons=["strategy_unavailable"] affected=["receiver-guards/init-attr-reassigned-in-method/main.py","receiver-guards/param-reassigned-unknown/main.py","receiver-guards/property-descriptor-beats-init/main.py","receiver-guards/subclass-overrides-init-attr/main.py"] count=1 prov={"backend":"native","confidence":"high","resolution":"exact"}
 refs receiver-guards/subclass-overrides-init-attr/guard40_repo.py:3:7-3:8 class "B" -> ok receiver-guards/subclass-overrides-init-attr/guard40_repo.py:3:7-3:8 class "B" coverage=complete scope=indexed_candidates reasons=[] affected=[] count=3 prov={"backend":"native","confidence":"high","resolution":"exact"}
 refs receiver-guards/subclass-overrides-init-attr/guard40_repo.py:4:14-4:18 variable "self" -> ok receiver-guards/subclass-overrides-init-attr/guard40_repo.py:4:14-4:18 variable "self" coverage=complete scope=indexed_candidates reasons=[] affected=[] count=1 prov={"backend":"native","confidence":"high","resolution":"exact"}
-refs receiver-guards/subclass-overrides-init-attr/guard40_repo.py:4:9-4:13 function "save" -> ok receiver-guards/subclass-overrides-init-attr/guard40_repo.py:4:9-4:13 function "save" coverage=partial scope=indexed_candidates reasons=["strategy_unavailable"] affected=["receiver-guards/init-attr-reassigned-in-method/main.py","receiver-guards/param-reassigned-unknown/main.py","receiver-guards/property-descriptor-beats-init/main.py","receiver-guards/subclass-overrides-init-attr/main.py"] count=1 prov={"backend":"native","confidence":"high","resolution":"exact"}
+refs receiver-guards/subclass-overrides-init-attr/guard40_repo.py:4:9-4:13 function "save" -> ok receiver-guards/subclass-overrides-init-attr/guard40_repo.py:4:9-4:13 function "save" coverage=partial scope=indexed_candidates reasons=["strategy_unavailable"] affected=["receiver-guards/init-attr-reassigned-in-method/main.py","receiver-guards/param-reassigned-unknown/main.py","receiver-guards/property-descriptor-beats-init/main.py","receiver-guards/subclass-overrides-init-attr/main.py"] count=2 prov={"backend":"native","confidence":"high","resolution":"exact"}
 refs receiver-guards/subclass-overrides-init-attr/main.py:2:7-2:11 class "Base" -> ok receiver-guards/subclass-overrides-init-attr/main.py:2:7-2:11 class "Base" coverage=complete scope=indexed_candidates reasons=[] affected=[] count=2 prov={"backend":"native","confidence":"high","resolution":"exact"}
 refs receiver-guards/subclass-overrides-init-attr/main.py:3:18-3:22 variable "self" -> ok receiver-guards/subclass-overrides-init-attr/main.py:3:18-3:22 variable "self" coverage=complete scope=indexed_candidates reasons=[] affected=[] count=2 prov={"backend":"native","confidence":"high","resolution":"exact"}
 refs receiver-guards/subclass-overrides-init-attr/main.py:3:9-3:17 function "__init__" -> ok receiver-guards/subclass-overrides-init-attr/main.py:3:9-3:17 function "__init__" coverage=complete scope=indexed_candidates reasons=[] affected=[] count=1 prov={"backend":"native","confidence":"high","resolution":"exact"}

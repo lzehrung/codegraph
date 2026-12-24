@@ -135,7 +135,7 @@ const examples: Record<Language, ReceiverExamples> = {
       "inherited-field": "class Base:\n    repo: Repo\nclass Host(Base):\n    def run(self): self.repo.save()",
       "typed-loop": noLoopAnnotation,
       "constructor-local": "def run():\n    r = Repo()\n    r.save()",
-      "member-read": "def run(r: Repo): return r.count",
+      "member-read": "class Host:\n    repo: Repo\n    def run(self): return self.repo.count",
       "untyped-shadow": "r = Repo()\ndef run(r): r.save()",
     },
   },
@@ -253,7 +253,6 @@ const missing: Partial<Record<Language, readonly ReceiverForm[]>> = {
   js: ["this-field", "inherited-field"],
   java: ["constructor-property"],
   php: ["this-field", "constructor-property", "inherited-field"],
-  python: ["this-field", "inherited-field"],
   cpp: ["untyped-shadow"],
   zig: ["this-field", "member-read"],
   ruby: ["bare-field", "this-field", "inherited-field"],
@@ -355,6 +354,7 @@ export function writtenReceivers(language: Language): { cells: MatrixCell[]; omi
     if (language === "c" || (read && language !== "ruby")) {
       extraEdges = [{ label: "calls", ...from, absent: true }];
       if (language === "c") extraEdges.push({ label: "uses", ...from });
+      if (language === "python") extraEdges.push({ label: "uses", ...from });
     }
     cells.push({
       id: `${language}/${callForm}`,

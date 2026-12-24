@@ -24,6 +24,7 @@ import {
 import { cppCells } from "./call-form-matrix/languages/cpp.js";
 import { coldSnapshot, requestAt, siteOf, snapshotOf } from "./helpers/warm-builds.js";
 import { expectPythonSignatureReferences, PYTHON_SIGNATURE_SOURCES } from "./helpers/python-signature-fixture.js";
+import { expectPythonAttributeReferences } from "./helpers/python-attribute-fixture.js";
 import {
   GO_PACKAGE_QUALIFIER_SOURCES,
   expectGoPackageQualifierReferences,
@@ -11231,6 +11232,8 @@ it("keeps Python signature references on the enclosing declarations, not the sam
     await expectPythonSignatureReferences(fixture, await buildProjectIndex(fixture.root, { cache: "off" }));
   });
 });
+
+it("finds Python typed attribute calls without including the same-named method", expectPythonAttributeReferences);
 
 describe("Python packaged source root references", () => {
   it("collects calls through a re-export and a dotted import without claiming a nested project's call", async () => {

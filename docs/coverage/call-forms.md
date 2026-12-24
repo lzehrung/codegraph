@@ -15,7 +15,7 @@ Status key:
 | TypeScript | Covered   | Covered                  | Covered               | Covered              | Covered              | Covered      | Covered               | Covered                    | Covered          | Covered         | Covered         | Omitted    | Covered         | Covered              | Covered         | Omitted    | Covered           | Covered     | Covered        |
 | TSX        | Covered   | Covered                  | Covered               | Covered              | Covered              | Covered      | Covered               | Covered                    | Covered          | Covered         | Covered         | Omitted    | Covered         | Covered              | Covered         | Omitted    | Covered           | Covered     | Covered        |
 | JavaScript | Covered   | Covered                  | Covered               | Covered              | Covered              | Covered      | Covered               | Omitted                    | Covered          | Covered         | Omitted         | Omitted    | Known gap       | Omitted              | Known gap       | Omitted    | Covered           | Covered     | Covered        |
-| Python     | Covered   | Covered                  | Covered               | Covered              | Covered              | Covered      | Covered               | Omitted                    | Covered          | Covered         | Covered         | Omitted    | Known gap       | Omitted              | Known gap       | Omitted    | Covered           | Covered     | Covered        |
+| Python     | Covered   | Covered                  | Covered               | Covered              | Covered              | Covered      | Covered               | Omitted                    | Covered          | Covered         | Covered         | Omitted    | Covered         | Omitted              | Covered         | Omitted    | Covered           | Covered     | Covered        |
 | PHP        | Covered   | Covered                  | Covered               | Covered              | Covered              | Covered      | Covered               | Omitted                    | Covered          | Covered         | Covered         | Omitted    | Known gap       | Known gap            | Known gap       | Omitted    | Covered           | Covered     | Covered        |
 | Go         | Covered   | Covered                  | Omitted               | Covered              | Omitted              | Covered      | Covered               | Omitted                    | Covered          | Covered         | Covered         | Omitted    | Covered         | Omitted              | Covered         | Covered    | Covered           | Covered     | Covered        |
 | Java       | Covered   | Covered                  | Covered               | Covered              | Covered              | Covered      | Covered               | Covered                    | Covered          | Covered         | Covered         | Covered    | Covered         | Known gap            | Covered         | Covered    | Covered           | Covered     | Covered        |
@@ -97,7 +97,7 @@ Each entry is a language/call-form pair the table above marks "Omitted", with th
 | TypeScript | 39    | 0          |
 | TSX        | 32    | 0          |
 | JavaScript | 21    | 2          |
-| Python     | 38    | 2          |
+| Python     | 40    | 0          |
 | PHP        | 55    | 3          |
 | Go         | 31    | 0          |
 | Java       | 40    | 1          |
@@ -110,7 +110,7 @@ Each entry is a language/call-form pair the table above marks "Omitted", with th
 | Swift      | 56    | 0          |
 | Zig        | 12    | 2          |
 
-Total: 714 cells across 15 languages, 17 known gaps.
+Total: 716 cells across 15 languages, 15 known gaps.
 
 ## Moved-declaration coverage
 
@@ -142,15 +142,6 @@ The moved-declaration metamorphic check only runs for a cell that sets a `moved`
   Repro: class Host { repo = new Repo(); run() { this.repo.save(); } }
 - `js/inherited-field` (common-code miss): The receiver does not reach its declared member.
   Repro: class Base { repo = new Repo(); } class Host extends Base { run() { this.repo.save(); } }
-- `python/this-field` (common-code miss): The receiver does not reach its declared member.
-  Repro: class Host:
-  repo: Repo
-  def run(self): self.repo.save()
-- `python/inherited-field` (common-code miss): The receiver does not reach its declared member.
-  Repro: class Base:
-  repo: Repo
-  class Host(Base):
-  def run(self): self.repo.save()
 - `php/this-field` (common-code miss): The receiver does not reach its declared member.
   Repro: class Host { private Repo $repo; function run() { $this->repo->save(); } }
 - `php/constructor-property` (common-code miss): The receiver does not reach its declared member.
