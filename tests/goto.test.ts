@@ -8603,6 +8603,16 @@ describe("qualified reopening and dotted import binding navigation", () => {
       for (const [files, site, expected] of [
         [PYTHON_DOTTED_IMPORT_FILES, { file: "use_rebound.py", marker: "identify()" }, "other/__init__.py"],
         [PYTHON_DOTTED_IMPORT_FILES, { file: "use_rebound.py", marker: "helper()", occurrence: 0 }, "other/sub.py"],
+        [
+          PYTHON_DOTTED_IMPORT_FILES,
+          { file: "use_self/selfimp.py", marker: "target()", occurrence: 1 },
+          "use_self/selfimp.py",
+        ],
+        [
+          PYTHON_DOTTED_IMPORT_FILES,
+          { file: "use_self/selfimp.py", marker: "target()", occurrence: 2 },
+          "use_self/selfimp.py",
+        ],
         [ruby.files, { file: "reopen_use.rb", marker: "Lib::Base", offset: 5 }, "reopen_real.rb"],
         [ruby.files, { file: "reopen_lexical_use.rb", marker: "Lib::Base", offset: 5 }, "reopen_lexical_defs.rb"],
         [ruby.files, { file: "child.rb", marker: "Parent" }, "parent.rb"],

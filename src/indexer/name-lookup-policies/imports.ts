@@ -3,6 +3,12 @@ import type { SymbolDef } from "../types.js";
 import { resolvePythonSubmoduleExact } from "../../util/resolution/python.js";
 import { goBuildTagPair, isGoPackageFunction, isGoPackageVariable } from "../go-build-tags.js";
 import { fileIdentityKey } from "../../util/paths.js";
+import { normalizePythonIdentifier } from "../../util/python-targets.js";
+import {
+  pythonChildMayBeReplaced,
+  pythonLoadedChildMayBind,
+  pythonStarAllowsName,
+} from "../index-language-policies/python-index.js";
 import { CSHARP_IMPORT_NAME_RULES } from "./csharp-imports.js";
 import { JAVA_IMPORT_NAME_RULES, KOTLIN_IMPORT_NAME_RULES } from "./jvm-imports.js";
 import { RUBY_IMPORT_NAME_RULES } from "./ruby-imports.js";
@@ -13,6 +19,7 @@ const TYPESCRIPT_IMPORT_RULES: ImportNameRules = {
   moduleLocals: { excludeMembers: true },
   starExpansion: { excludeMembers: true },
 };
+
 const RULES: Readonly<Record<string, ImportNameRules>> = {
   c: { includedAmbiguity: "continue" },
   csharp: CSHARP_IMPORT_NAME_RULES,
@@ -57,9 +64,14 @@ const RULES: Readonly<Record<string, ImportNameRules>> = {
   python: {
     exportStars: "last-wins",
     submoduleMechanism: "python",
-    resolveSubmodule: resolvePythonSubmoduleExact,
-    moduleLocals: { excludeMembers: true },
-    starExpansion: { excludeFunctionScoped: true, excludeMembers: true },
+    resolveSubmodule: (file, name, module) =>
+      pythonLoadedChildMayBind(module, normalizePythonIdentifier(name))
+        ? undefined
+        : resolvePythonSubmoduleExact(file, name),
+    moduleLocals: { excludeMembers: true, explicitName: "__all__" },
+    exportFallbackUnproven: pythonLoadedChildMayBind,
+    childMayBeReplaced: pythonChildMayBeReplaced,
+    starExpansion: { excludeFunctionScoped: true, excludeMembers: true, allowsName: pythonStarAllowsName },
   },
   ts: TYPESCRIPT_IMPORT_RULES,
   tsx: TYPESCRIPT_IMPORT_RULES,

@@ -211,15 +211,15 @@ export function namedImportStage(rules: NamedImportRules): NamedImportStage {
     if (hit?.kind === "resolved" && fileIdentityKey(file) === fileIdentityKey(hit.def.file)) {
       localDefinition = hit.def;
     }
-    const moduleLookupAtRuntime =
+    const usesRuntimeBindings = (): boolean =>
       moduleBindingsAtFunctionRuntime &&
-      !!localDefinition &&
       referenceIndex !== undefined &&
       !!(scopeIndex ?? cachedScopeIndexForIndex(index, file))?.allScopes.some((scope) => {
         if (scope.kind !== "function") return false;
         const body = scope.node.childForFieldName("body");
         return !!body && referenceIndex >= body.startIndex && referenceIndex < body.endIndex;
       });
+    const moduleLookupAtRuntime = !!localDefinition && usesRuntimeBindings();
     let pendingOwnFunction = false;
     if (moduleBindingsAtFunctionRuntime && hit?.kind === "resolved" && hit.def.kind === SymbolKind.Function) {
       const sameFile = fileIdentityKey(file) === fileIdentityKey(hit.def.file);
@@ -262,7 +262,13 @@ export function namedImportStage(rules: NamedImportRules): NamedImportStage {
         });
       }
     }
-    if (hit?.kind === "namespace" && effectiveBinding?.kind !== "explicit") {
+    if (
+      hit?.kind === "namespace" &&
+      effectiveBinding?.kind !== "explicit" &&
+      !lookupImports.some(
+        (imp) => imp.kind === "namespace" && imp.pythonStatementStartIndex !== undefined && matchesExplicitBinding(imp),
+      )
+    ) {
       const namespaceExportFile = rules.namespaceExportFile;
       const namespaceFile = namespaceExportFile ? namespaceExportFile(index, mod.imports, name, hit.file) : hit.file;
       const targetMod = namespaceFile ? index.byFile.get(fileIdentityKey(namespaceFile)) : undefined;
@@ -421,7 +427,16 @@ export function namedImportStage(rules: NamedImportRules): NamedImportStage {
       } else if (imp.kind === "namespace" && support.normalizeIdentifier(imp.localNS) === normalizedName) {
         // An unaliased `import a.b` binds the package `a`, not the leaf module its binding resolves to.
         let targetFile: string | undefined;
-        if (isPythonDottedImportBinding(imp)) targetFile = pythonDottedImportPackageFile(index, imp);
+        if (imp.pythonStatementStartIndex !== undefined) {
+          const selected = resolveExport(index, file, name, {
+            positionedNamespace: imp,
+            ...(referenceIndex !== undefined && !usesRuntimeBindings() ? { referenceIndex } : {}),
+          });
+          if (!selected) return { status: "not_found", reason: AMBIGUOUS_STAR_IMPORT_REASON };
+          if (selected.kind === "resolved")
+            return okGoToResult(index, selected.def, { resolution: "import-star", confidence: "medium" });
+          targetFile = selected.file;
+        } else if (isPythonDottedImportBinding(imp)) targetFile = pythonDottedImportPackageFile(index, imp);
         else if (typeof imp.resolved === "string") targetFile = normalizePath(imp.resolved);
         if (imp.mechanism === "cjs" && targetFile) {
           const classValue = cjsRequireValueBinding(index, targetFile);

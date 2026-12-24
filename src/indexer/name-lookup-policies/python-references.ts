@@ -66,6 +66,7 @@ export const pythonReferenceHooks: ReferenceHooks = {
     });
   },
   packageSubmodules: true,
+  sameFileNamespaceImports: true,
   sameFileParameterLabels: {
     ownerOfParameter: pythonKeywordParameterOwner,
     reboundParameter(binding) {

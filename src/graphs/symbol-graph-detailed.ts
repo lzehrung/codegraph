@@ -60,6 +60,7 @@ import {
   pythonImportAtUse,
   resolveMemberAccessDefinition,
   resolveWrittenReceiverOwner,
+  resolvePythonPackageChildAtUse,
   sameParameterTypes,
   warmCsharpOwnerChains,
   type PythonReceiverResolutionCache,
@@ -69,6 +70,7 @@ import { ensurePhpNamespaceSymbolIndex } from "../indexer/php-namespace-symbols.
 import { isPythonDottedImportBinding, pythonDottedImportPackageFile } from "../indexer/python-dotted-imports.js";
 import { findClosestBinding, getOrBuildScopeIndex } from "../indexer/navigation-local.js";
 import { findClosestScopeBinding } from "../indexer/scope-lookup.js";
+import { resolveStarImportedName, resolveStarImportedNamespace } from "../indexer/star-import-precedence.js";
 import { memberLookupPolicyFor, type MemberLookupPolicy } from "../indexer/member-lookup-policies/index.js";
 import { MEMBER_ACCESS_ROWS } from "../util/member-access-tables.js";
 import { graphRulesFor } from "../indexer/member-lookup-policies/graph-rules.js";
@@ -487,13 +489,20 @@ async function buildDetailedGraph(
   const resolveMemberPathFromModule = (startFile: string, names: string[]): SymbolDef | null => {
     let file: string | null = normalizePath(startFile);
     let targetDef: SymbolDef | null = null;
-    for (const segment of [...names].reverse()) {
-      if (!file) break;
+    for (let at = names.length - 1; at >= 0 && file; at--) {
+      const segment = names[at]!;
       const languageId = supportForFileWithoutHeaderSample(file, index.languageExtensions)?.id;
       const resolved =
         languageId && isJsTsLanguage(languageId)
           ? resolveExport(index, file, segment, { allowLocalFallback: false })
           : resolveExportNamespace(file, segment);
+      // A positioned package path can only continue through a proven namespace, not a sibling export.
+      if (
+        at &&
+        resolved?.kind !== "namespace" &&
+        memberPoliciesByFile.get(fileIdentityKey(file))?.receiverResolution?.access?.positionedImports
+      )
+        return null;
       if (!resolved) {
         targetDef = null;
         break;
@@ -1129,6 +1138,7 @@ async function runFilePasses(inputs: FileUnitInputs, moduleEntry: ModuleIndex, u
   const accessRules = receiverRules?.access;
   const namespaceScopes = !!accessRules?.namespaceScopes;
   const positionedImports = !!accessRules?.positionedImports;
+  const positionedStars = positionedImports && moduleEntry.imports.some((binding) => binding.kind === "star");
   const classAttributeMembers = !!accessRules?.classAttributeMembers;
   // A namespace alias binds only through the innermost namespace import in scope at its use.
   const scopedNamespaceImports = namespaceScopes || !!accessRules?.innermostNamespaceImports;
@@ -1224,7 +1234,19 @@ async function runFilePasses(inputs: FileUnitInputs, moduleEntry: ModuleIndex, u
     resolveNamespaceAlias: (alias: string, useNode: SyntaxNodeLike): string | undefined => {
       if (positionedImports) {
         const binding = pythonImportAtUse(moduleEntry, useNode, src, tree, sup, scopeIndex);
-        if (!binding || binding.kind !== "namespace") return undefined;
+        if (!binding) {
+          if (binding === null || !positionedStars || findClosestScopeBinding(scopeIndex, alias, useNode, sup)) return;
+          if (resolveStarImportedName(index, moduleEntry, sup.id, alias).status !== "none") return;
+          const star = resolveStarImportedNamespace(index, moduleEntry, sup.id, alias);
+          if (star.status !== "resolved" || !star.imp.moduleLevel || star.imp.typeOnly) return;
+          const start = star.imp.pythonStatementStartIndex;
+          return start !== undefined && start < useNode.startIndex ? star.namespace : undefined;
+        }
+        if (binding.kind !== "namespace") return undefined;
+        if (binding.pythonStatementStartIndex !== undefined) {
+          const child = resolvePythonPackageChildAtUse(index, moduleEntry, binding, useNode);
+          return child?.kind === "namespace" ? child.file : undefined;
+        }
         if (isPythonDottedImportBinding(binding)) return pythonDottedImportPackageFile(index, binding);
         return typeof binding.resolved === "string" ? binding.resolved : undefined;
       }

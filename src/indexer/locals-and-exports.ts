@@ -1149,6 +1149,7 @@ export function collectLocalsAndExportsFromSource(
   const explicitExportList = declarationPolicy?.explicitExportList;
   const explicitExportNames = new Set<string>();
   let hasExplicitExportList = false;
+  let starNames: ModuleIndex["pythonStarNames"];
 
   const appendExportsFromMatches = (
     matches: NativeQueryResults["exports"],
@@ -1234,6 +1235,11 @@ export function collectLocalsAndExportsFromSource(
       const isTypeOnly = support.isTypeOnly(stmtText);
 
       if (explicitExportList) {
+        if (map["star_list_name"]) {
+          const node = nodeForCapture(map["star_list_name"]);
+          starNames = node ? explicitExportList.updateStarNames?.(starNames, node) : "dynamic";
+          continue;
+        }
         const leftText = map[explicitExportList.targetCapture]?.text ?? "";
         const methodText = map[explicitExportList.methodCapture]?.text ?? "";
         const isListAssignment = leftText === explicitExportList.targetName && !methodText;
@@ -1704,7 +1710,7 @@ export function collectLocalsAndExportsFromSource(
     appendJsLikeRegexFallbackExports(file, source, locals, exports, leadingDocstringAt, ensureTree(), maskedJsSource());
   }
 
-  declarationPolicy?.completeExports?.(imports, exports, explicitExportNames, hasExplicitExportList);
+  declarationPolicy?.completeExports?.(imports, exports, locals, explicitExportNames, hasExplicitExportList, starNames);
 
   if (isJsLike && !exports.some((e) => e.type === "local" && e.exportedAs === "default")) {
     const maskedSource = maskedJsSource();
@@ -1783,6 +1789,7 @@ export function collectLocalsAndExportsFromSource(
     exports: dedupeExportEntries(callableIdentityPolicy.completeExports?.(exports) ?? exports, declarationPolicy),
     imports,
     locals,
+    ...(starNames === undefined ? {} : { pythonStarNames: starNames }),
     ...(inheritedMethodOwners ? { inheritedMethodOwners } : {}),
     ...(tree && support.capturesDocstrings ? { docstringsChecked: true } : {}),
   };

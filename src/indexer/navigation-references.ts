@@ -76,7 +76,7 @@ import { getCompilationUnitPeers, getPackageDeclarationName } from "./compilatio
 import { isJvmPackageSymbolVisible } from "./declaration-visibility.js";
 import { getOrBuildScopeIndex } from "./navigation-local.js";
 import { findClosestScopeBinding } from "./scope-lookup.js";
-import { candidateFilesImportingTarget, isPositionedRustImport } from "./reference-candidates.js";
+import { candidateFilesImportingTarget, canReferenceThroughOwnImport } from "./reference-candidates.js";
 import {
   coverageFacts,
   csharpNamespaceImporters,
@@ -2048,14 +2048,18 @@ type ImporterSearch = {
 
 function reachesThroughOwnImport(search: ImporterSearch, moduleIndex: ModuleIndex): boolean {
   const { index, def, exportedNames, languageId, rules } = search;
-  return moduleIndex.imports.some(
-    (imp) =>
-      isPositionedRustImport(imp) && importCanReferenceDefinition(index, imp, def, exportedNames, languageId, rules),
-  );
+  const definitionKey = fileIdentityKey(def.file);
+  return moduleIndex.imports.some((imp) => {
+    if (!canReferenceThroughOwnImport(imp)) return false;
+    // A module that imports itself names its own declarations; a Rust import is checked by its written path.
+    const target = typeof imp.resolved === "string" ? fileIdentityKey(imp.resolved) : undefined;
+    if (imp.kind === "namespace" && target !== definitionKey) return false;
+    return importCanReferenceDefinition(index, imp, def, exportedNames, languageId, rules);
+  });
 }
 
 /**
- * The files whose imports can reach `def`, including same-file imports of inline module parents.
+ * The files whose imports can reach `def`, including proven imports of the definition's own file.
  *
  * An importer of an exporting file is tested on all of its imports. A file that imports no exporting
  * file can still reach the definition through a star, namespace, or supported named

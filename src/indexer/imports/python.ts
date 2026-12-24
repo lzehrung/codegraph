@@ -13,6 +13,7 @@ import { resolveSpecifierTargets } from "../../util/resolution/specifier-targets
 import { resolvePackagedPythonChild, resolvePythonSubmoduleExact } from "../../util/resolution/python.js";
 import { utf8ByteOffsetToStringIndex } from "../../util/rust-test-modules.js";
 import { pythonTypeCheckingContext, startsPythonCompoundHeader } from "../../util/python-type-checking.js";
+import { normalizePythonIdentifier } from "../../util/python-targets.js";
 import { buildScopeIndexFromSource } from "../scope.js";
 import type { ImportBinding, ModuleIndex } from "../types.js";
 import { attributeNamedBindingRanges } from "./binding-ranges.js";
@@ -80,7 +81,7 @@ type PythonInitializerImport =
 type PythonPackageInitializer = {
   /** The start index of each module-level definition, by normalized name. */
   readonly definitions: ReadonlyMap<string, number>;
-  /** Module-level import statements in source order. */
+  /** Import statements of the module scope in source order, also conditional ones. */
   readonly imports: readonly PythonInitializerImport[];
 };
 
@@ -117,6 +118,16 @@ function initializerImportItems(statement: SyntaxNodeLike): PythonInitializerImp
   return items;
 }
 
+const CONDITIONAL_SUITE = /^(?:if|try|with|for|while|match)_statement$|_clause$|^block$/u;
+
+/** The import statements that run in the module's own scope, in source order, also inside `if` and `try` suites. */
+function* moduleImportStatements(parent: SyntaxNodeLike): Generator<SyntaxNodeLike> {
+  for (const child of parent.namedChildren) {
+    if (child.type === "import_from_statement" || child.type === "import_statement") yield child;
+    else if (CONDITIONAL_SUITE.test(child.type)) yield* moduleImportStatements(child);
+  }
+}
+
 function readPythonPackageInitializer(file: string): PythonPackageInitializer | null {
   let tree: ProjectedSyntaxTree;
   const definitions = new Map<string, number>();
@@ -125,22 +136,28 @@ function readPythonPackageInitializer(file: string): PythonPackageInitializer | 
     const syntax = getNativeSyntaxTreeExecution(source, PY_SUPPORT).tree;
     if (!syntax) return null;
     tree = new ProjectedSyntaxTree(source, syntax);
-    const moduleScope = buildScopeIndexFromSource(file, source, PY_SUPPORT, [], { tree }).allScopes[0]!;
-    for (const [name, binding] of moduleScope.map) {
-      const start = binding.def?.start.index;
-      if (start !== undefined) definitions.set(name, start);
+    const { allScopes } = buildScopeIndexFromSource(file, source, PY_SUPPORT, [], { tree });
+    for (const scope of allScopes) {
+      // A conditional suite can bind a package attribute without declaring a name in the root scope map.
+      let owner = scope;
+      while (owner.node.type === "block" && owner.parent) owner = owner.parent;
+      if (owner !== allScopes[0]) continue;
+      for (const [name, binding] of scope.map) {
+        const start = binding.def?.start.index;
+        if (start !== undefined && start > (definitions.get(name) ?? -1)) definitions.set(name, start);
+      }
     }
   } catch {
     // A missing/unreadable initializer gives no proof that a submodule is safe to choose.
     return null;
   }
   const imports: PythonInitializerImport[] = [];
-  for (const statement of tree.rootNode.namedChildren) {
+  for (const statement of moduleImportStatements(tree.rootNode)) {
     const startIndex = statement.startIndex;
     if (statement.type === "import_from_statement") {
       const specifier = statement.childForFieldName("module_name")?.text;
       if (specifier) imports.push({ kind: "from", startIndex, specifier, items: initializerImportItems(statement) });
-    } else if (statement.type === "import_statement") {
+    } else {
       imports.push({ kind: "import", startIndex, items: initializerImportItems(statement) });
     }
   }
@@ -199,13 +216,44 @@ async function pythonPackageMayBindAttribute(
   return attribute;
 }
 
-const PYTHON_PACKAGE_INITIALIZERS: ReadonlySet<string> = new Set(["__init__.py", "__init__.pyi"]);
+const PYTHON_PACKAGE_INITIALIZER = /^__init__\.pyi?$/u;
 const PYTHON_MODULE_SUFFIX = /\.pyi?$/u;
 
 /** The module a resolved Python target is: `pkg/mod` for `pkg/mod.py` or `pkg/mod/__init__.py`; a directory is itself. */
 function pythonModulePath(target: string): string {
-  if (PYTHON_PACKAGE_INITIALIZERS.has(path.basename(target))) return path.dirname(target);
+  if (PYTHON_PACKAGE_INITIALIZER.test(path.basename(target))) return path.dirname(target);
   return target.replace(PYTHON_MODULE_SUFFIX, "");
+}
+
+function bindPackageChildren(ctx: PythonImportExtractionContext, parentKey: string, first: number, start: number) {
+  const bindings = ctx.getBindings();
+  const end = bindings.length;
+  for (let at = first; at < end; at++) {
+    const binding = bindings[at]!;
+    const file = binding.resolved;
+    if (typeof file !== "string" || binding.pythonAmbiguousFiles?.length || !PYTHON_MODULE_SUFFIX.test(file)) continue;
+    const child = pythonModulePath(file);
+    if (fileIdentityKey(path.dirname(child)) !== parentKey) continue;
+    if (!binding.from.includes(".") && binding.from !== path.basename(path.dirname(ctx.file))) continue;
+    const name = normalizePythonIdentifier(path.basename(child));
+    const childKey = fileIdentityKey(file);
+    const alreadyBound = bindings.some((other, index) =>
+      index < first
+        ? typeof other.resolved === "string" && fileIdentityKey(other.resolved) === childKey
+        : other.kind !== "star" &&
+          normalizePythonIdentifier(other.kind === "namespace" ? other.localNS : other.local) === name,
+    );
+    if (alreadyBound) continue;
+    ctx.pushBinding({
+      kind: "namespace",
+      from: binding.from,
+      localNS: name,
+      resolved: file,
+      mechanism: "python",
+      moduleLevel: true,
+      pythonStatementStartIndex: start,
+    });
+  }
 }
 
 /**
@@ -225,7 +273,7 @@ export async function pythonPackageInitializerReaders(
   const initializers = new Set<string>();
   const packages = new Set<string>();
   for (const file of changedFiles) {
-    if (!PYTHON_PACKAGE_INITIALIZERS.has(path.basename(file))) continue;
+    if (!PYTHON_PACKAGE_INITIALIZER.test(path.basename(file))) continue;
     initializers.add(fileIdentityKey(file));
     packages.add(fileIdentityKey(path.dirname(file)));
   }
@@ -456,6 +504,9 @@ export async function collectPythonImportsFromNativeMatches(
   matches: readonly NativeMatch[],
 ): Promise<void> {
   const isTypeOnly = pythonTypeCheckingContext(context.source);
+  const packageDirectory = PYTHON_PACKAGE_INITIALIZER.test(path.basename(context.file))
+    ? fileIdentityKey(path.dirname(context.file))
+    : undefined;
   for (const match of matches) {
     const statementCapture = match.captures.find((capture) => capture.name === "stmt");
     if (!statementCapture) continue;
@@ -463,6 +514,9 @@ export async function collectPythonImportsFromNativeMatches(
     const lineStart = pythonLineStart(context.source, startIndex);
     const prefix = context.source.slice(lineStart, startIndex);
     const moduleLevel = isPythonModuleLevelImportPrefix(prefix);
-    await collectPythonImportStatement(context, statementCapture.text, moduleLevel, isTypeOnly(startIndex), startIndex);
+    const typeOnly = isTypeOnly(startIndex);
+    const first = packageDirectory && moduleLevel && !typeOnly ? context.getBindings().length : undefined;
+    await collectPythonImportStatement(context, statementCapture.text, moduleLevel, typeOnly, startIndex);
+    if (packageDirectory && first !== undefined) bindPackageChildren(context, packageDirectory, first, startIndex);
   }
 }

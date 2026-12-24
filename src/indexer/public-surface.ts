@@ -60,6 +60,7 @@ function projectRelative(projectRoot: string, file: string): string {
  */
 export function computeApiSurface(mod: ModuleIndex, projectRoot: string): string {
   const parts: unknown[] = [];
+  if (mod.pythonStarNames !== undefined) parts.push(["star", mod.pythonStarNames]);
   let hasLocalExport = false;
   for (const entry of mod.exports) {
     if (entry.type === "local") {

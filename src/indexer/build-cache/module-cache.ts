@@ -499,6 +499,7 @@ function isModuleIndex(value: unknown): value is ModuleIndex {
     moduleResolutionSignature?: unknown;
     inheritedMethodOwners?: unknown;
     phpDeclarationNames?: unknown;
+    pythonStarNames?: unknown;
     importLookupIncomplete?: unknown;
     docstringsChecked?: unknown;
     exports?: unknown;
@@ -529,6 +530,7 @@ function isModuleIndex(value: unknown): value is ModuleIndex {
     (mod.goBuildTag === undefined || typeof mod.goBuildTag === "string") &&
     (mod.moduleResolutionSignature === undefined || typeof mod.moduleResolutionSignature === "string") &&
     isOptionalInheritedMethodFacts(mod.inheritedMethodOwners) &&
+    isOptionalPythonStarNames(mod.pythonStarNames) &&
     (mod.phpDeclarationNames === undefined ||
       (Array.isArray(mod.phpDeclarationNames) &&
         mod.phpDeclarationNames.every((name: unknown) => typeof name === "string"))) &&
@@ -546,6 +548,11 @@ function isModuleIndex(value: unknown): value is ModuleIndex {
 
 export function isOptionalNativeOutcome(value: unknown): value is ModuleIndex["nativeOutcome"] {
   return value === undefined || value === "used" || value === "skipped";
+}
+
+export function isOptionalPythonStarNames(value: unknown): value is ModuleIndex["pythonStarNames"] {
+  if (value === undefined || value === "dynamic") return true;
+  return Array.isArray(value) && value.every((name) => typeof name === "string");
 }
 
 export function isOptionalSyntaxProjectionLimit(reason: unknown, fingerprint: unknown): boolean {

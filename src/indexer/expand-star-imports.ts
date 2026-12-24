@@ -39,11 +39,13 @@ function symbolsForStarImport(
 ): StarImportSymbol[] {
   const excludesMembers = rules?.excludeMembers || packageOnly;
   const classifierKinds = rules?.classifierKinds ?? DEFAULT_CLASSIFIER_KINDS;
+  const allowsName = rules?.allowsName;
   const localExports: StarImportSymbol[] = [];
   for (const entry of target.exports) {
     if (
       entry.type === "local" &&
       (!excludesMembers || !entry.target.isMember) &&
+      (!allowsName || allowsName(target, entry.exportedAs)) &&
       (typeOwnerStartIndex === undefined ||
         (staticOnly
           ? isJvmStaticWildcardMember(entry.target, typeOwnerStartIndex)
@@ -61,7 +63,7 @@ function symbolsForStarImport(
     return localExports;
   const visible: StarImportSymbol[] = [];
   for (const local of target.locals) {
-    if (local.localName.startsWith("_")) continue;
+    if (local.localName.startsWith("_") || (allowsName && !allowsName(target, local.localName))) continue;
     if (rules?.excludeFunctionScoped && local.functionScoped) continue;
     if (rules?.excludeMembers && local.isMember) continue;
     visible.push({ name: local.localName, symbol: local });

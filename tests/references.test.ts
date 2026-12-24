@@ -11308,6 +11308,18 @@ describe("qualified reopening and dotted import references", () => {
           ["use_rebound.py", 9],
           ["use_rebound.py", 12],
         ],
+        [
+          PYTHON_DOTTED_IMPORT_FILES,
+          { file: "use_self/selfimp.py", marker: "def target", offset: 4 },
+          ["use_self/selfimp.py", 7],
+          ["use_self/selfimp.py", 10],
+        ],
+        [
+          PYTHON_DOTTED_IMPORT_FILES,
+          { file: "use_self/selfimp.py", marker: "def target", offset: 4 },
+          ["use_self/selfimp.py", 8],
+          ["use_self/selfimp.py", 10],
+        ],
         [ruby.files, { file: "reopen_real.rb", marker: "Base" }, ["reopen_use.rb", 5], ["reopen_lexical_use.rb", 5]],
         [ruby.files, { file: "parent.rb", marker: "Parent" }, ["child.rb", 3], ["child.rb", 13]],
         [ruby.files, { file: "global.rb", marker: "Parent" }, ["child.rb", 13], ["child.rb", 3]],

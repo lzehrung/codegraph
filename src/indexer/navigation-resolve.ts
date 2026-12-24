@@ -500,6 +500,7 @@ export function resolveExport(
     namespace = opts?.cNamespace,
     allowCurrentLocalFallback = allowLocalFallback,
     isRoot = false,
+    fromStar = false,
   ): ExportResolution {
     const innerKey = fileIdentityKey(fileInner);
     const moduleEntry = index.byFile.get(innerKey);
@@ -531,11 +532,16 @@ export function resolveExport(
       unqualifiedName = name.slice(namespaceLookup.globalPrefix.length);
     }
     const canonicalName = names.normalizeIdentifier(unqualifiedName);
+    const starAllowsName = fromStar ? importRules.starExpansion?.allowsName : undefined;
+    if (starAllowsName && !starAllowsName(moduleEntry, canonicalName)) return null;
+    if (starAllowsName && Array.isArray(moduleEntry.pythonStarNames)) allowCurrentLocalFallback = true;
+    const positioned = isRoot ? opts?.positionedNamespace : undefined;
     // A module with nothing under this name, no `export *`, and no fallback local answers null from its
     // own tables. That costs less to recompute than to cache, and one entry per module and absent name
     // is what made the cache grow with the project. Unit languages search their peers, so they keep theirs.
     if (
       !namespace &&
+      !positioned &&
       !(languageId && IMPLICIT_UNIT_LANGUAGES[languageId]) &&
       !names.hasExportStar &&
       !names.localExports.has(canonicalName) &&
@@ -548,7 +554,8 @@ export function resolveExport(
     const argumentCountKey = opts?.argumentCount === undefined ? "" : String(opts.argumentCount);
     // The current file's export-only mode and the enclosing lookup's fallback mode are separate:
     // a Python star excludes private locals, but an explicit re-export can still name one.
-    const key = `${names.id}|${opts?.preferredKind ?? ""}|${opts?.typeOnly ? 1 : 0}|${namespace ?? ""}|${allowLocalFallback ? 1 : 0}|${allowCurrentLocalFallback ? 1 : 0}|${referenceIndex ?? ""}|${argumentCountKey}|${opts?.csharpGenericArity ?? ""}|${names.normalizeIdentifier(name)}`;
+    const positionedKey = positioned ? `child:${positioned.pythonStatementStartIndex}|` : "";
+    const key = `${positionedKey}${names.id}|${opts?.preferredKind ?? ""}|${opts?.typeOnly ? 1 : 0}|${namespace ?? ""}|${allowLocalFallback ? 1 : 0}|${allowCurrentLocalFallback ? 1 : 0}|${referenceIndex ?? ""}|${argumentCountKey}|${opts?.csharpGenericArity ?? ""}|${names.normalizeIdentifier(name)}`;
     const cached = index.exportCache.get(key);
     if (cached !== undefined) {
       if (recording) linkMemoEntry(index, index.exportCache, key);
@@ -610,7 +617,7 @@ export function resolveExport(
     }
 
     const localCandidates: SymbolDef[] = [];
-    for (const target of names.localExports.get(canonicalName) ?? []) {
+    for (const target of (positioned ? NO_LOCAL_DEFINITIONS : names.localExports.get(canonicalName)) ?? []) {
       if (
         matchesOptions(target, namespace) &&
         isModuleNameCandidate(target, languageId) &&
@@ -677,16 +684,67 @@ export function resolveExport(
       return remember("ambiguous");
     }
 
-    const namespaceCandidates = new Map<string, ResolvedExport>();
-    for (const entry of names.namespaceReexports.get(canonicalName) ?? []) {
-      const result: ResolvedExport = { kind: "namespace", file: normalizePath(entry.fromModule) };
-      namespaceCandidates.set(fileIdentityKey(result.file), result);
+    let namespaceFile = typeof positioned?.resolved === "string" ? positioned.resolved : undefined;
+    for (const entry of (positioned ? undefined : names.namespaceReexports.get(canonicalName)) ?? []) {
+      const file = normalizePath(entry.fromModule);
+      if (namespaceFile && fileIdentityKey(namespaceFile) !== fileIdentityKey(file)) return remember("ambiguous");
+      namespaceFile = file;
     }
-    if (namespaceCandidates.size === 1) {
-      const result = namespaceCandidates.values().next().value!;
-      return remember(result);
+    if (namespaceFile) {
+      const allowsName = importRules.starExpansion?.allowsName;
+      const child =
+        allowsName &&
+        (positioned ??
+          moduleEntry.imports.findLast(
+            (binding) => binding.kind === "namespace" && names.normalizeIdentifier(binding.localNS) === canonicalName,
+          ));
+      const start = child?.pythonStatementStartIndex;
+      // Loading the child binds its attribute before that statement's star names, not after later stars.
+      if (start !== undefined && allowsName) {
+        const end = referenceIndex ?? Infinity;
+        const laterLocal =
+          positioned &&
+          names.locals.get(canonicalName)?.some((local) => {
+            const write = local.range.start.index ?? -1;
+            return write > start && write < end && isModuleNameCandidate(local, languageId);
+          });
+        if (laterLocal) return remember("ambiguous");
+        if (positioned && importRules.childMayBeReplaced?.(moduleEntry.imports, positioned, end))
+          return remember("ambiguous");
+        let maybeSameChild = false;
+        for (let at = moduleEntry.imports.length - 1; at >= 0; at--) {
+          const star = moduleEntry.imports[at]!;
+          if (star.kind !== "star" || star.typeOnly) continue;
+          const position = star.pythonStatementStartIndex ?? start;
+          if (position < start || (referenceIndex !== undefined && position >= referenceIndex)) continue;
+          const target = typeof star.resolved === "string" && moduleFor(index, star.resolved);
+          if (!target || target.parserDegraded || target.nativeOutcome === "skipped" || target.parseErrorRanges?.length)
+            return remember("ambiguous");
+          if (!allowsName(target, canonicalName)) continue;
+          if (!star.moduleLevel || star.pythonAmbiguousFiles?.length) return remember("ambiguous");
+          const overwrite = resolveFromFile(target.file, canonicalName, namespace, true, false, true);
+          if (overwrite) {
+            const dynamic = target.pythonStarNames === "dynamic";
+            if (!dynamic && !maybeSameChild) return remember(overwrite);
+            const sameNamespace = overwrite !== "ambiguous" && overwrite.kind === "namespace";
+            if (!sameNamespace || fileIdentityKey(overwrite.file) !== fileIdentityKey(namespaceFile))
+              return remember("ambiguous");
+            if (!dynamic) return remember(overwrite);
+            maybeSameChild = true;
+            continue;
+          }
+          if (Array.isArray(target.pythonStarNames)) return remember("ambiguous");
+          const unchecked = target.imports.some((imp) => {
+            if (!imp.moduleLevel || imp.typeOnly) return false;
+            if (imp.kind === "star") return true;
+            return names.normalizeIdentifier(imp.kind === "namespace" ? imp.localNS : imp.local) === canonicalName;
+          });
+          if (unchecked || target.locals.some((local) => local.localName === "__getattr__"))
+            return remember("ambiguous");
+        }
+      }
+      return remember({ kind: "namespace", file: namespaceFile });
     }
-    if (namespaceCandidates.size) return remember("ambiguous");
 
     const reexportCandidates: ResolvedExport[] = [];
     const explicitReexports = names.reexports.get(canonicalName) ?? [];
@@ -715,12 +773,13 @@ export function resolveExport(
     }
     if (reexportCandidates.length) return remember("ambiguous");
     if (explicitExportsTakePrecedence && explicitReexports.length) return remember(null);
+    if (importRules.exportFallbackUnproven?.(moduleEntry, canonicalName)) return remember("ambiguous");
 
     if (importRules.exportStars === "last-wins") {
       for (let entryIndex = moduleEntry.exports.length - 1; entryIndex >= 0; entryIndex -= 1) {
         const entry = moduleEntry.exports[entryIndex]!;
         if (entry.type !== "exportStar") continue;
-        const downstream = resolveFromFile(entry.fromModule, canonicalName, namespace, false);
+        const downstream = resolveFromFile(entry.fromModule, canonicalName, namespace, false, false, true);
         if (downstream) return remember(downstream);
       }
     } else {
@@ -793,7 +852,7 @@ export function resolveExport(
   const slotAtEntry = recording ? syncMemoSlot() : undefined;
   let completed = false;
   try {
-    const result = resolveFromFile(file, exportedName, opts?.cNamespace, allowLocalFallback, true);
+    const result = resolveFromFile(file, exportedName, opts?.cNamespace, allowLocalFallback, true, opts?.starImport);
     completed = true;
     return result === "ambiguous" ? null : result;
   } finally {
@@ -920,7 +979,9 @@ function hasExportLookupContext(opts: ResolveExportOptions | undefined): boolean
     opts.csharpGenericArity !== undefined ||
     opts.argumentCount !== undefined ||
     opts.isCallableUse !== undefined ||
-    opts.typeOnly !== undefined
+    opts.typeOnly !== undefined ||
+    opts.starImport !== undefined ||
+    opts.positionedNamespace !== undefined
   );
 }
 
@@ -1356,6 +1417,7 @@ export function resolveImported(
     ? resolvePhpExportByImportType(index, targetFile, exportedName, phpRole)
     : resolveExport(index, targetFile, lookupName, {
         ...opts,
+        ...(imp.kind === "star" && importRules.starExpansion?.allowsName ? { starImport: true } : {}),
         ...(namespace ? { cNamespace: namespace } : {}),
       });
   if (hit?.kind === "resolved") {
@@ -1383,7 +1445,7 @@ export function resolveImported(
     imp.mechanism === importRules.submoduleMechanism
   ) {
     if (dependencyRecording.enabled) recordSubmoduleProbes(targetFile, exportedName);
-    const submodule = importRules.resolveSubmodule(targetFile, exportedName);
+    const submodule = importRules.resolveSubmodule(targetFile, exportedName, moduleFor(index, targetFile));
     if (submodule) return { namespace: submodule };
   }
 

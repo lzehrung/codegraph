@@ -9,6 +9,8 @@ export type ImportBinding = LanguageImportBinding & {
   pythonAmbiguousFiles?: string[];
   /** UTF-16 offset of the Rust statement that declares this import. */
   rustStatementStartIndex?: number;
+  /** UTF-16 statement offset for a Python star or the package attribute created by loading a child. */
+  pythonStatementStartIndex?: number;
 };
 
 type LanguageImportBinding =
@@ -110,8 +112,6 @@ type LanguageImportBinding =
        * written in, which can declare the first segment of its target (see `csharpUsingTargetShadowed`).
        */
       csharpDirectiveStartIndex?: number;
-      /** UTF-16 start index of a Python star import statement. */
-      pythonStatementStartIndex?: number;
       /** The requested type for a non-static JVM type-on-demand import. */
       jvmTypeWildcardName?: string;
       /** Declaring type for a Java static star import, not a type-on-demand import. */

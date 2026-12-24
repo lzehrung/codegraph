@@ -221,6 +221,7 @@ import { compareStrings } from "../util/strings.js";
 import { isJvmLanguage } from "../util/syntax-tree.js";
 import {
   isPythonDottedImportBinding,
+  pythonFileCouldBeSubmodule,
   pythonImportedModuleFiles,
   pythonImportPrecedesUse,
   pythonLoadedSubmodules,
@@ -2231,8 +2232,7 @@ async function findReferencesInternal(
           // Python binds the first segment of an unaliased dotted import, while an alias
           // binds the whole module. Other namespaces use their local name directly.
           const namespaceSearchName =
-            packageView?.phrase ??
-            (imp.mechanism === "python" && imp.from.includes(".") && !imp.explicitAlias ? imp.from : imp.localNS);
+            packageView?.phrase ?? (isPythonDottedImportBinding(imp) ? imp.from : imp.localNS);
           const targetModule = index.byFile.get(fileIdentityKey(targetFile));
           if (
             targetModule?.exports.some(
@@ -2419,9 +2419,15 @@ async function findReferencesInternal(
           // `imp.kind === "namespace"` branch above runs, rather than the bare-identifier scan
           // this branch runs next, so a same-name use through the bound local still counts.
           if (!matchesDef && imp.kind === "named" && imp.mechanism === "python") {
-            const importedResult = resolveImported(index, imp, exported, exportOptions);
-            const submoduleFile =
-              importedResult && "namespace" in importedResult ? importedResult.namespace : undefined;
+            let submoduleFile = hit?.kind === "namespace" ? hit.file : undefined;
+            if (
+              !hit &&
+              (pythonFileCouldBeSubmodule(definition.file, exported) ||
+                equivalentDefinitions.some((candidate) => pythonFileCouldBeSubmodule(candidate.file, exported)))
+            ) {
+              const importedResult = resolveImported(index, imp, exported, exportOptions);
+              if (importedResult && "namespace" in importedResult) submoduleFile = importedResult.namespace;
+            }
             if (
               submoduleFile &&
               [definition, ...equivalentDefinitions].some(

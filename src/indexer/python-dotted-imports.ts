@@ -38,6 +38,13 @@ function moduleStem(file: string): string {
   return file;
 }
 
+/** Cheap witness for the filename a named import could resolve via the submodule fallback. */
+export function pythonFileCouldBeSubmodule(file: string, name: string): boolean {
+  const normalized = normalizePath(file);
+  if (moduleStem(normalized).endsWith(`/${name}`)) return true;
+  return name === "__init__" && INITIALIZER_SUFFIXES.some((suffix) => normalized.endsWith(suffix));
+}
+
 /**
  * The modules an unaliased `import a.b.c` names, shortest first: the package `a`, the package `a.b`, and the leaf
  * `a.b.c`. The packages sit beside the leaf on disk, so the leaf's path locates them; a leaf whose path does not end with
@@ -214,6 +221,10 @@ export function pythonImportPosition(
   includeLaterModuleBindings = false,
   allowConditional = false,
 ): { span: number; start: number } | undefined {
+  if (imp.kind === "namespace" && imp.pythonStatementStartIndex !== undefined) {
+    const start = imp.pythonStatementStartIndex;
+    return includeLaterModuleBindings || start < use.startIndex ? { span: Number.POSITIVE_INFINITY, start } : undefined;
+  }
   let best: { span: number; start: number } | undefined;
   for (const site of matchingImportSites(imp, tree)) {
     const statement = site.statement;
