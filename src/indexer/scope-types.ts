@@ -150,6 +150,8 @@ export type Binding = {
   /** Same-file module specifier proven by a JS/TS local declaration or its assignments; null if invalidated. */
   heldModuleSpecifier?: string | null;
   import?: ScopeImportBinding;
+  /** The body of the inline Rust module this binding declares. */
+  module?: Scope;
 };
 
 /** The scope walker's name lookup: the nearest binding of `name` visible at `node` that `accept` allows. */
@@ -184,6 +186,8 @@ export type Scope = {
   map: Map<string, Binding>;
   node: SyntaxNodeLike;
   parent: Scope | undefined;
+  /** Rust wildcard imports written in this scope. */
+  starImports?: ImportBinding[];
   /**
    * Names this scope will still bind with a declaration that covers earlier uses.
    * Removed as each of those declarations is registered, so a use defers only while
@@ -196,7 +200,7 @@ export type Scope = {
    * Set when the scope's node is a gate the locals of the outer scopes do not reach through: a Ruby `def`, or the body
    * of a `class`, `module`, or `class << self`. A body holds only its own locals (its methods, classes, and constants
    * bind in the scope outside it), so it never gains a binding that covers an earlier use. Reading it here keeps a
-   * lookup from reading the node's type at every scope it climbs.
+   * lookup from reading the node's type at every scope it climbs. A Rust module body is a gate for every outer name.
    */
   gate?: "def" | "body";
 };

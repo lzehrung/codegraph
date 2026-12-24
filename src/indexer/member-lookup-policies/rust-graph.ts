@@ -3,5 +3,6 @@ import { rustQualifiedAliasBlocker } from "../scope-binding-policies/rust-bindin
 
 export const rustGraphHooks: GraphHooks = {
   memberOwnerSyntax: "impl-self-type",
+  positionedAliasProof: "lookup",
   rejectAliasAt: (node, bindingAt) => !!rustQualifiedAliasBlocker(node, bindingAt),
 };

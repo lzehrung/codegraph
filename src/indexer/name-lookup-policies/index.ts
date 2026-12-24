@@ -10,13 +10,14 @@ import {
   UNPROVEN_RUST_PATTERN_REASON,
 } from "../ambiguous-resolution.js";
 import { getCallArgumentCount } from "../../languages/callable-arity.js";
+import type { SyntaxNodeLike } from "../../languages/types.js";
 import { sliceText } from "../../util/ast.js";
 import { rustTokenTreeNameFollowsSeparator } from "../../util/member-access.js";
 import { fileIdentityKey } from "../../util/paths.js";
 import { pythonSignatureStarNameAtUse } from "../navigation-goto.js";
 import { okGoToResult } from "../navigation-provenance.js";
 import { resolveImported } from "../navigation-resolve.js";
-import { isNonLexicalValueUse, rustGenericReturnTypeParameter, scopeNodesFor } from "../scope-nodes.js";
+import { isNonLexicalValueUse, rustTypeParameter, scopeNodesFor } from "../scope-nodes.js";
 import {
   GO_BLANK_IDENTIFIER_REASON,
   goAnonymousFieldUnprovenAtKey,
@@ -34,7 +35,7 @@ import {
   rustQualifiedAliasBlocker,
   rustUnprovenInitializerScope,
 } from "../scope-binding-policies/rust-binding.js";
-import { rustPatternOwnerOfBinding } from "../scope-binding-policies/rust-pattern-syntax.js";
+import { rustMemberType, rustPatternOwnerOfBinding } from "../scope-binding-policies/rust-pattern-syntax.js";
 import { findClosestScopeBinding } from "../scope-lookup.js";
 import { typescriptOverloadImplementationAcceptsCount } from "../ts-callables.js";
 import { type ModuleIndex, type SymbolDef, SymbolKind } from "../types.js";
@@ -45,6 +46,8 @@ import { csharpLookupPolicy, javaLookupPolicy, kotlinLookupPolicy, swiftLookupPo
 import { phpLookupPolicy } from "./php.js";
 import { rubyLookupPolicy } from "./ruby.js";
 import { importNamePolicyFor } from "./imports.js";
+import { rustModuleInScope } from "./rust-imports.js";
+import { rustImportAlias } from "../scope-binding-policies/rust-modules.js";
 import { cReferenceHooks, cppReferenceHooks } from "./c-family-references.js";
 import { csharpGraphImportHooks, csharpReferenceHooks } from "./csharp-references.js";
 import { javaReferenceHooks, kotlinGraphImportHooks, kotlinReferenceHooks } from "./jvm-references.js";
@@ -58,6 +61,7 @@ import { scssReferenceHooks } from "./scss-references.js";
 import { swiftGraphImportHooks, swiftReferenceHooks } from "./swift-references.js";
 import { typescriptReferenceHooks } from "./typescript-references.js";
 import { cNamedImportStage } from "../name-import-stages/c-family.js";
+import { genericNamedImportStage } from "../navigation-named-core.js";
 import { csharpNamedImportStage } from "../name-import-stages/csharp.js";
 import { namedImportStageFor } from "../name-import-stages/index.js";
 import { kotlinNamedImportStage } from "../name-import-stages/kotlin.js";
@@ -167,30 +171,36 @@ const pythonLookupPolicy: NameLookupPolicy = {
 
 /** Rust: macro arguments stay unparsed token trees. */
 const rustLookupPolicy: NameLookupPolicy = {
+  lookupName: ({ node, name }) => rustImportAlias(node) ?? name,
   // A name preceded by `.` or `::` there is a member or path receiver the raw tokens cannot
   // prove, so bare-name resolution would answer with an unrelated same-named free function.
   beforeLexical(use) {
-    const variant = use.node.parent;
-    if (variant?.type === "enum_variant" && variant.childForFieldName("name")?.startIndex === use.node.startIndex) {
-      // The variant's name is a declaration in its enum, not a use of a same-named import.
+    const owner = use.node.parent;
+    const isMemberName = owner?.type === "enum_variant" || rustMemberType(owner);
+    if (isMemberName && owner?.childForFieldName("name")?.startIndex === use.node.startIndex) {
+      // The name is a declaration in its enum, trait or impl, not a use of a same-named import.
       const declaration = use.mod.locals.find(
         ({ range }) => range.start.index === use.node.startIndex && range.end.index === use.node.endIndex,
       );
       return declaration
         ? okGoToResult(use.index, declaration, { resolution: "exact", confidence: "high" })
-        : { status: "not_found", reason: "Rust enum variant declaration is not indexed" };
+        : { status: "not_found", reason: "Rust member declaration is not indexed" };
     }
-    const qualifierBlocked = rustQualifiedAliasBlocker(use.node, (qualifier) =>
-      findClosestScopeBinding(use.scopeIndex, qualifier.text, qualifier, use.parsed.sup),
-    );
+    const bindingAt = (name: SyntaxNodeLike, spelling = name.text) =>
+      findClosestScopeBinding(use.scopeIndex, spelling, name, use.parsed.sup);
+    const alias = rustImportAlias(use.node);
+    if (alias !== undefined && bindingAt(use.node, alias)?.earlierSameScope) {
+      return { status: "not_found", reason: "Several Rust declarations share this import's alias" };
+    }
+    const qualifierBlocked = rustQualifiedAliasBlocker(use.node, (qualifier) => bindingAt(qualifier));
     if (qualifierBlocked === "unplaced") return null;
     if (qualifierBlocked === "external") return { status: "not_found", reason: EXTERNAL_PACKAGE_SELECTOR_REASON };
     if (rustFieldReadSelector(use.node)) return { status: "not_found", reason: "Rust field owner is not proven" };
     if (use.node.type === "shorthand_field_identifier" && !rustPatternOwnerOfBinding(use.node)) {
       return { status: "not_found", reason: "Rust shorthand pattern binding is not indexed" };
     }
-    if (rustGenericReturnTypeParameter(scopeNodesFor("rust"), use.node, use.parsed.sup.normalizeIdentifier)) {
-      return { status: "not_found", reason: "Rust return type names a generic parameter" };
+    if (rustTypeParameter(use.node, use.parsed.sup.normalizeIdentifier)) {
+      return { status: "not_found", reason: "Rust type names a generic parameter" };
     }
     if (!rustTokenTreeNameFollowsSeparator(use.node)) return undefined;
     return { status: "not_found", reason: "No resolvable receiver inside a Rust macro token tree" };
@@ -200,6 +210,18 @@ const rustLookupPolicy: NameLookupPolicy = {
     if (rustDoubtfulPatternRead(use.node)) return { status: "not_found", reason: UNPROVEN_RUST_PATTERN_REASON };
     if (!rustUnprovenInitializerScope(use.node)) return undefined;
     return { status: "not_found", reason: "Nested Rust pattern may shadow this name" };
+  },
+  /** Only an import in reach of this position can bind the name; the tables of the file hold every module of it. */
+  beforeCrossModule({ use, lookupName, closestBinding }) {
+    const { index, mod, file, parsed, node, scopeIndex } = use;
+    const scoped = rustModuleInScope(mod, scopeIndex, node, parsed.sup, closestBinding);
+    if (!scoped.imports.length) return null;
+    const callSite = { node, source: parsed.source };
+    const found = genericNamedImportStage(index, scoped, file, parsed.sup, lookupName, undefined, undefined, callSite);
+    if (found?.status !== "ok") return found;
+    // The stage falls back to any export of the file and to the first export of a module.
+    const resolution = found.provenance?.resolution;
+    return resolution === "import" || resolution === "import-star" ? found : null;
   },
 };
 

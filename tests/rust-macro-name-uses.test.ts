@@ -1,6 +1,7 @@
 import fs from "node:fs/promises";
 import path from "node:path";
 import { expect, it } from "vitest";
+import { createAgentSession } from "../src/agent/session.js";
 import { previewRenameInSnapshot } from "../src/agent/rename-preview.js";
 import {
   buildProjectIndex,
@@ -12,8 +13,9 @@ import {
 } from "../src/index.js";
 import { clearMemoryCache, closeDiskCacheDatabase } from "../src/indexer/build-cache.js";
 import { normalizePath } from "../src/util/paths.js";
+import { withBatch3Fixture } from "./helpers/csharp-java-batch3-fixture.js";
 import { mkTmpDir } from "./helpers/filesystem.js";
-import { snapshotOf } from "./helpers/warm-builds.js";
+import { coldSnapshot, probeAnswers, requestAt, snapshotOf } from "./helpers/warm-builds.js";
 
 /**
  * The tokens of a macro are not parsed, so a `name =` label and a `{name}` format capture may name a variable without
@@ -518,3 +520,59 @@ it("keeps references partial and the rename unsafe for a variable a macro may na
     await fs.rm(cacheDir, { recursive: true, force: true });
   }
 }, 180_000);
+
+it.each(["memory", "disk"] as const)("checks Rust macro paths across %s builds", async (cache) => {
+  const lib = "src/lib.rs";
+  const source = [
+    "pub fn dispatch() {}",
+    "pub mod messages { pub fn dispatch() {} }",
+    "macro_rules! emit { () => { crate::messages::dispatch() } }",
+    "",
+  ].join("\n");
+  await withBatch3Fixture("cg-rust-macro-crate-path-", { [lib]: source }, async ({ root }) => {
+    const options = { cache, threads: 1, logLevel: "silent" } as const;
+    const session = createAgentSession({ root, buildOptions: options });
+    const sites = [1, 2, 3].map((line) => ({ file: lib, line, token: "dispatch" }));
+    const probe = { declarations: sites.slice(0, 2), uses: sites.slice(2), rename: true };
+    const file = path.join(root, lib);
+    try {
+      const cases = [
+        ["crate::messages::", 1],
+        ["crate::", 0],
+        ["crate::unindexed::", -1],
+        ["messages::/* after */", 1],
+        ["messages/* before */::", 1],
+        ["crate::messages::", 1],
+      ] as const;
+      for (const [qualifier, target] of cases) {
+        const body = qualifier.startsWith("crate::");
+        const expression = `${qualifier}dispatch()`;
+        const line = body
+          ? `macro_rules! emit { () => { ${expression} } }`
+          : `fn run() { println!("{:?}", ${expression}); }`;
+        await fs.writeFile(file, source.split("\n").with(2, line).join("\n"));
+        session.invalidate();
+        const cold = await probeAnswers(root, await coldSnapshot(root), probe);
+        expect(await probeAnswers(root, await session.loadProject(), probe)).toEqual(cold);
+        if (cache === "disk") {
+          closeDiskCacheDatabase(root, options);
+          const reopened = createAgentSession({ root, buildOptions: options });
+          expect(await probeAnswers(root, await reopened.loadProject(), probe)).toEqual(cold);
+        }
+        const [outer, inner, call] = await Promise.all(
+          sites.map(async (site) => `${lib}:${site.line}:${(await requestAt(root, site)).column}`),
+        );
+        const expected = [
+          { coverage: target < 0 ? "partial" : "complete", sites: target === 0 ? [outer, call] : [outer] },
+          { coverage: "complete", sites: target === 1 ? [inner, call] : [inner] },
+        ];
+        expect(cold.gotos).toEqual([body && target >= 0 ? expected[target]!.sites[0] : "not_found"]);
+        expect(cold.references).toEqual(expected);
+        expect(cold.renames).toEqual(expected.map(({ coverage, sites }) => ({ safe: coverage === "complete", sites })));
+        expect(cold.calls).toEqual([]);
+      }
+    } finally {
+      closeDiskCacheDatabase(root, options);
+    }
+  });
+});

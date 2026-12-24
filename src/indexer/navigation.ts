@@ -66,6 +66,7 @@ import { bindsTypeParameter } from "./type-parameters.js";
 import { isPythonReceiverAttributeAssignmentName } from "../languages/definitions/python.js";
 import { findClosestBinding, findDeclarationNameNode, getOrBuildScopeIndex } from "./navigation-local.js";
 import { toModuleRef } from "./navigation-named-core.js";
+import { rustBindsImport } from "./scope-binding-policies/rust-modules.js";
 import { findClosestScopeBinding, moduleBindingWithCompetitors } from "./scope-lookup.js";
 import { typescriptCallableCandidatesInContainer } from "./ts-callables.js";
 import { headerParameterOwner, isExplicitMethodCall, scopeNodesFor } from "./scope-nodes.js";
@@ -1626,7 +1627,8 @@ async function findReferencesInternal(
   const receiverProofUnavailableFiles = new Map<string, FileId>();
   // What the bare-name scan of each JVM candidate found about the occurrences of the name, for `unboundImportFiles`.
   const occurrenceScan = new Map<string, "bound" | "unresolved">();
-  if (memberPolicy.referenceFamilyUnproven?.(referenceDefinitionName, mod, parsedContext)) {
+  const unprovenFamily = memberPolicy.referenceFamilyUnproven?.(referenceDefinitionName, mod, parsedContext);
+  if (unprovenFamily) {
     receiverProofUnavailableFiles.set(fileIdentityKey(definitionFile), definitionFile);
   }
   const unprovenCounterpart = counterpart?.unprovenFile;
@@ -1702,8 +1704,12 @@ async function findReferencesInternal(
       if (verifyLexicalOccurrence && occurrence.start.index !== undefined) {
         const start = occurrence.start.index;
         const node = parsedContext.tree.rootNode.descendantForIndex(start, start);
-        if (verifyLexicalOccurrence(node)) {
+        const verify = unprovenFamily || verifyLexicalOccurrence(node);
+        if (verify) {
           const result = await resolveCandidateDefinition({ file: definitionFile, ...occurrence.start }, parsedContext);
+          if (result.status !== "ok" && verify === "required") {
+            receiverProofUnavailableFiles.set(fileIdentityKey(definitionFile), definitionFile);
+          }
           if (result.status !== "ok" || !matchesReferenceDefinition(result.definition)) continue;
         }
       }
@@ -1756,7 +1762,7 @@ async function findReferencesInternal(
     }
   }
   if (!hasReachedCollectionLimit()) {
-    const includes = referenceRules.laterDeclarationReferences?.(referenceDefinitionName);
+    const includes = referenceRules.additionalSameFileReferences?.(referenceDefinitionName);
     if (includes) {
       const filter = verifiedReferenceFilter(definitionFile);
       const additional = await collectVerifiedNamedNodeReferences(
@@ -2508,12 +2514,15 @@ async function findReferencesInternal(
                   receiverProofUnavailableFiles.set(fileIdentityKey(unavailableFile), unavailableFile),
                 equivalentDefinitions,
               );
+              // A Rust path can name the definition in a file whose import binds another name.
+              const isPathUse = imp.rustStatementStartIndex !== undefined && importedLocalName !== exportedName;
+              const slot = preservesAlias && isPathUse ? {} : { import: imp };
               for (const { range, provenance, via } of ranges) {
                 if (hasReachedCollectionLimit()) break;
                 pushRef({
                   file: fileId,
                   range,
-                  via: { import: imp, ...(via ?? {}) },
+                  via: { ...slot, ...(via ?? {}) },
                   ...(provenance ? { provenance } : {}),
                 });
               }
@@ -2908,7 +2917,9 @@ async function findReferencesInternal(
     !definition.isMember && IMPLICIT_UNIT_LANGUAGES[parsedContext.sup.id]
       ? getCompilationUnitPeers(index, definitionFile, unitPeerOptions).complete
       : await sharedOwnerMemberUnitComplete(index, definition);
+  const renamesFile = collectionMode === "rename" && !!referenceRules.namesFile?.(referenceDefinitionName);
   const strategyUnavailableFiles = [
+    ...(renamesFile ? [definition.file] : []),
     ...receiverProofUnavailableFiles.values(),
     ...(family.unprovenIncludeFiles ?? []),
     ...(rubyReopen?.incomplete ? [definition.file] : []),
@@ -3714,7 +3725,10 @@ export async function collectNamespaceMemberRefs(
           const inFileScope =
             namespaceBindingScope === "effective-import"
               ? !closest || !!closest.import
-              : aliasQualified || !scopeIndex || fileBindingIsUnshadowed(scopeIndex, closest, importBinding?.from);
+              : aliasQualified ||
+                !scopeIndex ||
+                rustBindsImport(closest, importBinding) ||
+                fileBindingIsUnshadowed(scopeIndex, closest, importBinding?.from);
           const inAliasScope =
             namespaceBindingScope !== "lexical-alias" ||
             !importBinding ||

@@ -8,6 +8,11 @@ import {
   withMemberSelectorFixture,
 } from "./helpers/member-selector-fixture.js";
 import { expectRustSuperReferences, RUST_PARENT_PATHS, rustSuperSources } from "./helpers/rust-super-import-fixture.js";
+import {
+  RUST_BLOCK_PARENT_GLOB_SOURCES,
+  RUST_INLINE_IMPORT_SOURCES,
+  RUST_SCOPED_TYPE_SOURCES,
+} from "./helpers/rust-inline-module-fixture.js";
 import { BATCH3_CASES } from "./helpers/header-parameter-fixture.js";
 import {
   eachIndexMode,
@@ -735,6 +740,88 @@ describe("Find References", () => {
   it.each(RUST_PARENT_PATHS)("keeps references to Rust super imports from %s separate from decoys", async (parent) => {
     await withBatch3Fixture("cg-rust-super-refs-", rustSuperSources("named", parent), (fixture) =>
       eachIndexMode(fixture, (index) => expectRustSuperReferences(fixture, index, parent)),
+    );
+  });
+
+  it("lists a type path through a module that an inline Rust module imports", async () => {
+    const sources = {
+      "Cargo.toml": '[package]\nname = "paths"\nversion = "0.1.0"\nedition = "2021"\n',
+      "src/lib.rs": [
+        "mod shapes; mod other; mod deep;",
+        "mod inner {",
+        "    use crate::{deep::colors::{self}, shapes};",
+        "    struct Holder { shape: shapes::Shape, color: colors::Color }",
+        "}",
+        "mod unrelated {",
+        "    use crate::other as shapes;",
+        "    struct Holder { shape: shapes::Shape }",
+        "}",
+        "",
+      ].join("\n"),
+      "src/shapes.rs": "pub struct Shape;\n",
+      "src/other.rs": "pub struct Shape;\n",
+      "src/deep.rs": "pub mod colors;\n",
+      "src/deep/colors.rs": "pub struct Color;\n",
+    };
+    await withBatch3Fixture("cg-rust-inner-type-path-", sources, (fixture) =>
+      eachIndexMode(fixture, async (index) => {
+        for (const at of [
+          { file: "src/shapes.rs", line: 1, token: "Shape" },
+          { file: "src/deep/colors.rs", line: 1, token: "Color" },
+        ]) {
+          await expectReferences(fixture, index, at, [at, { ...at, file: "src/lib.rs", line: 4 }], "complete");
+        }
+      }),
+    );
+  });
+
+  it("keeps Rust inline and outer import reference lists separate", async () => {
+    await withBatch3Fixture("cg-rust-inline-import-refs-", RUST_INLINE_IMPORT_SOURCES, (fixture) =>
+      eachIndexMode(fixture, async (index) => {
+        const use = { file: "src/lib.rs", token: "act" };
+        const inner = { ...use, file: "src/tools.rs", line: 1 };
+        const outer = { ...use, file: "src/decoy.rs", line: 1 };
+        await expectReferences(fixture, index, inner, [inner, { ...use, line: 4 }, { ...use, line: 5 }], "complete");
+        await expectReferences(
+          fixture,
+          index,
+          outer,
+          [outer, ...[1, 2, 11, 13].map((line) => ({ ...use, line }))],
+          "complete",
+        );
+      }),
+    );
+  });
+
+  it("lists only in-block Rust parent glob uses on the parent declaration", async () => {
+    await withBatch3Fixture("cg-rust-block-super-refs-", RUST_BLOCK_PARENT_GLOB_SOURCES, (fixture) =>
+      eachIndexMode(fixture, async (index) => {
+        const parent = { file: "src/lib.rs", line: 1, token: "helper" };
+        await expectReferences(fixture, index, parent, [parent, { ...parent, line: 6 }], "complete");
+      }),
+    );
+  });
+
+  it("finds the Rust module qualifier after a grouped self import", async () => {
+    await withBatch3Fixture("cg-rust-grouped-module-refs-", RUST_SCOPED_TYPE_SOURCES, (fixture) =>
+      eachIndexMode(fixture, async (index) => {
+        const use = { file: "src/lib.rs", line: 5, token: "data", nth: 2 };
+        const module = { ...use, line: 1, nth: 1 };
+        await expectGoto(fixture, index, use, module);
+        const { line, column } = placeOf(fixture.sources, module);
+        const answer = await findReferences(index, { file: fixture.files[module.file]!, line, column });
+        expect(answer.status).toBe("ok");
+        if (answer.status !== "ok") return;
+        const positions = answer.references.map(({ file, range }) => ({
+          file: fileIdentityKey(file),
+          line: range.start.line,
+          column: range.start.column,
+        }));
+        expect(positions).toContainEqual({
+          file: fileIdentityKey(fixture.files[use.file]!),
+          ...placeOf(fixture.sources, use),
+        });
+      }),
     );
   });
 

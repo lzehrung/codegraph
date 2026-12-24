@@ -43,14 +43,13 @@ import { pythonAttributeFamilyUnproven, pythonQualifiedOwner } from "./python-ow
 import { kotlinOwnerSyntax } from "./kotlin-owner.js";
 import {
   resolveRustAccess,
-  rustMacroFamilyUnproven,
   rustUnplacedSpelling,
   rustUnprovenDeclarationFile,
   rustUnprovenReference,
 } from "./rust-owner.js";
 import { rustReceiverSyntax } from "./rust-receiver.js";
 import { rustStructFieldOwner } from "../scope-binding-policies/rust-pattern-syntax.js";
-import { rustFieldReadSelector } from "../scope-binding-policies/rust-binding.js";
+import { rustConditionalCallableFamily, rustFieldReadSelector } from "../scope-binding-policies/rust-binding.js";
 import { graphRulesFor } from "./graph-rules.js";
 import { zigConstMemberBody } from "../../languages/definitions/zig.js";
 import { goControlBinding } from "../../languages/definitions/go.js";
@@ -253,7 +252,7 @@ export const MEMBER_LOOKUP_POLICIES: Readonly<Record<string, MemberLookupPolicy>
         : null;
     },
     unprovenReference: rustUnprovenReference,
-    referenceFamilyUnproven: rustMacroFamilyUnproven,
+    referenceFamilyUnproven: (name, _mod, { sup }) => rustConditionalCallableFamily(name, sup.normalizeIdentifier),
     findUnprovenReferenceFile: rustUnprovenDeclarationFile,
     unprovenReferenceCandidate: (node, declaration) =>
       !rustFieldReadSelector(node) || !!rustStructFieldOwner(declaration),

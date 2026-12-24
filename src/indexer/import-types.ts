@@ -7,6 +7,8 @@ export type ImportBinding = LanguageImportBinding & {
   csharpGlobal?: CsharpProjectUsing;
   /** Unselected Python search-path alternatives, for reference coverage only. */
   pythonAmbiguousFiles?: string[];
+  /** UTF-16 offset of the Rust statement that declares this import. */
+  rustStatementStartIndex?: number;
 };
 
 type LanguageImportBinding =

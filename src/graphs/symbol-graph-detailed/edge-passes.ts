@@ -1492,9 +1492,17 @@ export async function emitFunctionBodyEdges(
         if (target) recordDefEdge(context, fromId, target, "uses");
         return;
       }
+      const qualifiedType = isQualifiedTypeSuffix(context.access?.qualifiedAccess, node);
+      if (qualifiedType && receiverRules?.resolveAccess) {
+        // The positioned type path can reach a different declaration than the file's alias table.
+        (deferredSpecializedCalls ??= []).push(async () => {
+          const target = await context.resolveMemberAccessTarget(node);
+          if (target) recordDefEdge(context, fromId, target, "uses");
+        });
+        return;
+      }
       const nameKey = context.aliasKey(name);
       const tableDef = context.aliasToTargetDef.get(nameKey);
-      const qualifiedType = isQualifiedTypeSuffix(context.access?.qualifiedAccess, node);
       let qualifiedExpression = false;
       let valueReceiver = false;
       if (qualifiedExpressionType && node.parent?.type === qualifiedExpressionType) {
@@ -1557,6 +1565,10 @@ export async function emitFunctionBodyEdges(
       }
       let target: SymbolDef | null =
         tableDef && context.aliasTableAnswers(name, node, positionedResolution) ? tableDef : null;
+      // The modules of one file can import different items under one name, and the table holds one of them.
+      if (!target && positionedAliasProof === "lookup" && positionedResolution?.status === "ok") {
+        if (positionedResolution.provenance?.resolution === "import") target = positionedResolution.definition;
+      }
       if (!target) {
         const modFile = context.aliasToTargetModule.get(nameKey);
         if (

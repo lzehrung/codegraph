@@ -1,0 +1,1 @@
+Verify crate-relative Rust macro tokens before collecting references or certifying rename safety.

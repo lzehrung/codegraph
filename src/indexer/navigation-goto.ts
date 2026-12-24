@@ -176,6 +176,7 @@ import {
 import { swiftUnprovenPatternScope } from "./scope-binding-policies/swift-binding.js";
 import { csharpUsingStaticTypeCandidates } from "./name-lookup-policies/csharp-using-static.js";
 import { pythonForwardAnnotationAtUse } from "./name-lookup-policies/python-annotations.js";
+import { rustModuleInScope } from "./name-lookup-policies/rust-imports.js";
 import { csharpTypeOnlyName } from "./scope-nodes.js";
 import { bindsTypeParameter, typeParameterNamesInScope } from "./type-parameters.js";
 import { kotlinCallableAcceptsTrailingLambda, kotlinHasTrailingLambda } from "./kotlin-call-compatibility.js";
@@ -2134,6 +2135,7 @@ export async function resolveMemberAccessDefinition(
         if (namespaceScopes && !csharpNameUnshadowed(ensureScopeIndex(), expr, exprName)) return null;
       }
       let imp: ImportBinding | undefined;
+      let lookupModule = mod;
       if (positionedImports) {
         imp = pythonImport;
         // A local value must not fall back to a same-named module declaration or star import.
@@ -2171,8 +2173,9 @@ export async function resolveMemberAccessDefinition(
           }
         }
       } else {
+        if (moduleNamedImports) lookupModule = rustModuleInScope(mod, ensureScopeIndex(), expr, sup);
         imp = effectiveExplicitBinding(
-          mod.imports,
+          lookupModule.imports,
           sup.id,
           (candidate) =>
             ((candidate.kind === "named" || candidate.kind === "default") && candidate.local === exprName) ||
@@ -2255,10 +2258,10 @@ export async function resolveMemberAccessDefinition(
         }
       }
 
-      const starDecision = resolveStarImportedName(index, mod, sup.id, exprName);
+      const starDecision = resolveStarImportedName(index, lookupModule, sup.id, exprName);
       if (starDecision.status === "resolved") return { kind: "resolved", def: starDecision.definition };
       if (starDecision.status === "ambiguous") return null;
-      const starNamespaceDecision = resolveStarImportedNamespace(index, mod, sup.id, exprName);
+      const starNamespaceDecision = resolveStarImportedNamespace(index, lookupModule, sup.id, exprName);
       if (starNamespaceDecision.status === "resolved") {
         return { kind: "namespace", file: starNamespaceDecision.namespace };
       }

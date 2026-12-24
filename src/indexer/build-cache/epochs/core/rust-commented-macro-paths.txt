@@ -1,0 +1,1 @@
+Retain Rust macro path ownership across intervening comment nodes.

@@ -1,0 +1,1 @@
+Do not assign an ambiguous Rust conditional callable to one declaration.

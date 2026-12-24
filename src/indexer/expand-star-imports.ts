@@ -221,7 +221,8 @@ function starImportExpansion(
     for (let packageIndex = 0; packageIndex < targetCount; packageIndex += 1) {
       const targetFile = packageFiles ? packageFiles[packageIndex]! : imp.resolved;
       const target = modules.get(fileIdentityKey(targetFile));
-      if (!target) continue;
+      // The scopes of a Rust file already hold what a wildcard import of one of its own modules brings.
+      if (!target || (imp.rustStatementStartIndex !== undefined && target.file === mod.file)) continue;
       // Only stylesheet and Ruby membership is asked below, and C and C++ answer both the same,
       // so a header target must not pay for a header sample read here.
       const targetSupport = supportForFileWithoutHeaderSample(targetFile, opts?.languageExtensions);

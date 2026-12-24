@@ -26,7 +26,7 @@ function pythonKeywordParameterOwner(name: SyntaxNodeLike): SyntaxNodeLike | und
 
 export const pythonReferenceHooks: ReferenceHooks = {
   additionalName: pythonQuotedAnnotationName,
-  laterDeclarationReferences: pythonForwardAnnotationCandidateFilter,
+  additionalSameFileReferences: pythonForwardAnnotationCandidateFilter,
   namespaceBindingScope: "effective-import",
   partialOnUnprovenBinding: true,
   unprovenNamedImportReferences(imp, { tree, sup }, scope) {

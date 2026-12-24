@@ -1,14 +1,14 @@
 import type { FileId } from "../types.js";
 import { fileIdentityKey } from "../util/paths.js";
-import { isRustRelativeSpecifier, isRustSuperSpecifier } from "../util/resolution/rust.js";
+import { isRustRelativeSpecifier } from "../util/resolution/rust.js";
 import type { ImportBinding, ModuleIndex } from "./types.js";
 import type { ReferenceCandidateIndex } from "./reference-candidate-types.js";
 import { pythonDottedImportPackageCandidates } from "./python-dotted-imports.js";
 import { rustPatternName } from "./scope-binding-policies/rust-pattern-syntax.js";
 
-/** Inline modules can use a positioned named import of their containing file. */
-export function isPositionedRustParentImport(binding: ImportBinding | undefined): boolean {
-  return binding?.kind === "named" && !!binding.importedRange && isRustSuperSpecifier(binding.from);
+/** A module inside a file can import the names of that file. */
+export function isPositionedRustImport(binding: ImportBinding | undefined): boolean {
+  return binding?.kind === "named" && !!binding.importedRange && binding.rustStatementStartIndex !== undefined;
 }
 
 export function buildReferenceCandidateIndex(modules: ReadonlyMap<FileId, ModuleIndex>): ReferenceCandidateIndex {
@@ -20,7 +20,7 @@ export function buildReferenceCandidateIndex(modules: ReadonlyMap<FileId, Module
     const importerKey = fileIdentityKey(fileId);
     const recordTarget = (targetFile: FileId, binding?: ImportBinding): void => {
       const targetKey = fileIdentityKey(targetFile);
-      if (targetKey === importerKey && !isPositionedRustParentImport(binding)) return;
+      if (targetKey === importerKey && !isPositionedRustImport(binding)) return;
       const files = byTargetFile.get(targetKey);
       if (files) files.add(fileId);
       else byTargetFile.set(targetKey, new Set([fileId]));

@@ -278,7 +278,7 @@ describe("statement start indexes of sources with multi-byte text", () => {
     "",
   ].join("\n");
 
-  it("keeps a Rust cfg(test) module's imports and a #[path] module's target apart in its bindings", async () => {
+  it("places a Rust cfg(test) module's import and a #[path] module's target in its bindings", async () => {
     await withTemporaryProject(async (root) => {
       await fs.mkdir(path.join(root, "src"), { recursive: true });
       await fs.writeFile(path.join(root, "Cargo.toml"), '[package]\nname = "sample"\nversion = "0.1.0"\n');
@@ -286,7 +286,12 @@ describe("statement start indexes of sources with multi-byte text", () => {
       await fs.writeFile(path.join(root, "src", "lib.rs"), rustSource);
 
       const imports = await collectImportsForFile(path.join(root, "src", "lib.rs"), root, { source: rustSource });
-      expect(imports.map((binding) => binding.from).sort()).toEqual(["crate::shared", "external"]);
+      const written = imports.map(({ from, rustStatementStartIndex: at = -1 }) => [from, rustSource.slice(at, at + 5)]);
+      expect(written.sort()).toEqual([
+        ["crate::fixtures", "use c"],
+        ["crate::shared", "use c"],
+        ["external", "mod e"],
+      ]);
       const resolved = imports.find((binding) => binding.from === "external")?.resolved;
       expect(String(resolved).replace(/\\/g, "/")).toMatch(/\/src\/custom\.rs$/);
     });

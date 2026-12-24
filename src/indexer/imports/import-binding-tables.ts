@@ -1,7 +1,6 @@
 import {
   parsePhpImportStatement,
   parseRustImportStatements,
-  rustImportKeywordOffset,
   type ParsedRustImportStatement,
 } from "../../languages/import-statement-parsers.js";
 import type { SyntaxNodeLike, SyntaxTreeLike } from "../../languages/types.js";
@@ -18,7 +17,12 @@ import { normalizeCsharpIdentifier, normalizeCsharpQualifiedName } from "../../u
 import { isRustCfgTestStatement } from "../../util/rust-test-modules.js";
 import { resolveCsharpDottedTypeImportPath, resolveCsharpNamespaceImportPaths } from "../../util/resolution/csharp.js";
 import { lookupJvmImport } from "../../util/resolution/jvm.js";
-import { extractRustModPathAttribute } from "../../util/resolution/rust.js";
+import {
+  extractRustModPathAttribute,
+  isRustSuperSpecifier,
+  rustItemKeywordIndex,
+  rustLeadingAttributesIncludeCfgTest,
+} from "../../util/resolution/rust.js";
 import { collectLineStartOffsets } from "../../util/lines.js";
 import { attributeNamedBindingRanges, maskImportBindingTrivia, sourceRangeFromOffsets } from "./binding-ranges.js";
 import type { Range } from "../../types.js";
@@ -414,12 +418,15 @@ async function applyRustStatementOverride(
   typeOnly: boolean,
   statementStartIndex?: number,
 ): Promise<boolean> {
-  if (isRustTestOnlyStatement(context, normalizedStmt, statementStartIndex)) return true;
-
+  const at = statementStartIndex === undefined ? undefined : rustItemKeywordIndex(context.source, statementStartIndex);
+  if (at !== undefined && rustLeadingAttributesIncludeCfgTest(context.source, at)) return true;
   const parsedList = parseRustImportStatements(normalizedStmt);
   if (!parsedList.length) return false;
+  // A test module's file stays out of the index; its `use` declarations bind names in the test module alone.
+  const declaresFile = /^(?:pub\b.*?\s)?mod\s/.test(normalizedStmt);
+  if (declaresFile && isRustCfgTestStatement(context.source, normalizedStmt, at)) return true;
   const seen = new Set(context.getBindings().map(rustBindingKey));
-  await pushParsedRustImports(context, parsedList, typeOnly, statementStartIndex, seen);
+  await pushParsedRustImports(context, parsedList, typeOnly, at, seen);
   return true;
 }
 
@@ -429,17 +436,19 @@ async function resolveRustParsedFrom(
   pathAttribute?: string,
   statementStartIndex?: number,
 ): Promise<ResolvedImportTarget> {
+  // Only a `super` path and a `#[path]` directory depend on the module around the statement.
+  const isPositioned = statementStartIndex !== undefined && (!!pathAttribute || isRustSuperSpecifier(from));
   return context.resolveFrom(from, undefined, {
     ...(pathAttribute ? { pathAttribute } : {}),
-    ...(statementStartIndex !== undefined ? { statementStartIndex } : {}),
+    ...(isPositioned ? { statementStartIndex } : {}),
   });
 }
 
 function rustBindingKey(binding: ImportBinding): string {
-  const resolved = JSON.stringify(binding.resolved);
-  if (binding.kind === "named") return `named:${binding.local}:${binding.imported}:${binding.from}:${resolved}`;
-  if (binding.kind === "namespace") return `namespace:${binding.localNS}:${binding.from}:${resolved}`;
-  if (binding.kind === "star") return `star:${binding.from}:${resolved}`;
+  const at = `${JSON.stringify(binding.resolved)}@${binding.rustStatementStartIndex}`;
+  if (binding.kind === "named") return `named:${binding.local}:${binding.imported}:${binding.from}:${at}`;
+  if (binding.kind === "namespace") return `namespace:${binding.localNS}:${binding.from}:${at}`;
+  if (binding.kind === "star") return `star:${binding.from}:${at}`;
   return JSON.stringify(binding);
 }
 
@@ -478,25 +487,12 @@ async function pushParsedRustImports(
       parsed.kind === "module" && !parsed.isExternCrate ? (parsed.pathAttribute ?? statementPathAttribute) : undefined;
     const resolved = await resolveRustParsedFrom(context, parsed.from, pathAttribute, statementStartIndex);
     const binding = buildRustBinding(parsed, resolved, typeOnly);
+    if (statementStartIndex !== undefined) binding.rustStatementStartIndex = statementStartIndex;
     const key = rustBindingKey(binding);
     if (seen.has(key)) continue;
     seen.add(key);
     context.pushBinding(binding);
   }
-}
-
-function isRustTestOnlyStatement(
-  context: LanguageSpecificImportContext,
-  normalizedStmt: string,
-  statementStartIndex?: number,
-): boolean {
-  if (statementStartIndex !== undefined) {
-    const keywordOffset = rustImportKeywordOffset(context.source.slice(statementStartIndex));
-    const keywordIndex = keywordOffset >= 0 ? statementStartIndex + keywordOffset : statementStartIndex;
-    const keywordText = keywordOffset >= 0 ? context.source.slice(keywordIndex) : normalizedStmt;
-    return isRustCfgTestStatement(context.source, keywordText, keywordIndex);
-  }
-  return isRustCfgTestStatement(context.source, normalizedStmt, statementStartIndex);
 }
 
 async function applyPhpStatementOverride(

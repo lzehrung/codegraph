@@ -11,18 +11,20 @@ import {
 import { AMBIGUOUS_RECEIVER_MEMBER_REASON } from "../ambiguous-resolution.js";
 import { okGoToResult } from "../navigation-provenance.js";
 import type { SyntaxNodeLike } from "../../languages/types.js";
-import { isCommentNode, toRange } from "../../util/ast.js";
+import { toRange } from "../../util/ast.js";
 import { bloomFilterMayContainName } from "../../util/bloom-filter.js";
 import {
   rustFieldReadSelector,
   rustMacroFieldSelector,
   rustMacroMethodCallSelector,
 } from "../scope-binding-policies/rust-binding.js";
+import { rustModulePathSegment } from "../scope-binding-policies/rust-modules.js";
 import { rustStructFieldOwner } from "../scope-binding-policies/rust-pattern-syntax.js";
 import {
   rustConstructionType,
   rustFileImpls,
   rustImplTarget,
+  rustPathItem,
   rustTraitVisible,
   rustWrittenTypeOwner,
 } from "./rust-receiver.js";
@@ -33,49 +35,6 @@ import { definitionIdentityKey } from "../reference-context.js";
 import { SymbolKind, type ModuleIndex, type SymbolDef } from "../types.js";
 import type { ParsedFileContext } from "../parse-context.js";
 import type { MemberLookupPolicy, ReceiverAccessContext, ReceiverHooks } from "./types.js";
-
-/** A nonterminal segment in `use a::b::C`, `a::b::C`, or `use a::b::{C}`. */
-function rustModulePathSegment(node: SyntaxNodeLike): boolean {
-  let prefix = node;
-  let parent = node.parent;
-  if (parent?.type === "scoped_identifier" && parent.childForFieldName("name")?.id === node.id) {
-    prefix = parent;
-    parent = parent.parent;
-  }
-  return (
-    (parent?.type === "scoped_identifier" ||
-      parent?.type === "scoped_type_identifier" ||
-      parent?.type === "scoped_use_list") &&
-    parent.childForFieldName("path")?.id === prefix.id
-  );
-}
-
-function rustConditionalMacro(node: SyntaxNodeLike): boolean {
-  for (let sibling = node.previousNamedSibling; sibling; sibling = sibling.previousNamedSibling) {
-    if (isCommentNode(sibling)) continue;
-    if (sibling.type !== "attribute_item") break;
-    const name = sibling.namedChildren[0]?.namedChildren[0]?.text;
-    if (name === "cfg" || name === "cfg_attr") return true;
-  }
-  return false;
-}
-
-/** Renaming just one conditional declaration can leave another configuration broken. */
-export const rustMacroFamilyUnproven: NonNullable<MemberLookupPolicy["referenceFamilyUnproven"]> = (
-  declaration,
-  _module,
-  { sup },
-) => {
-  const macro = declaration.parent;
-  if (macro?.type !== "macro_definition" || !macro.parent) return false;
-  const name = sup.normalizeIdentifier(declaration.text);
-  const conditional = rustConditionalMacro(macro);
-  return macro.parent.namedChildren.some((sibling) => {
-    if (sibling.type !== "macro_definition" || sibling.id === macro.id) return false;
-    const other = sibling.childForFieldName("name");
-    return !!other && sup.normalizeIdentifier(other.text) === name && (conditional || rustConditionalMacro(sibling));
-  });
-};
 
 /** A trait outside the index cannot be renamed through its implementing method. */
 export const rustUnprovenDeclarationFile: NonNullable<MemberLookupPolicy["findUnprovenReferenceFile"]> = async (
@@ -203,14 +162,17 @@ export const resolveRustAccess: NonNullable<ReceiverHooks["resolveAccess"]> = as
   const { index, mod, node, sup, deps, loadParsedFile } = site;
   const access = node.parent;
   if (!access) return undefined;
+  const pathItem = async () => {
+    const item = await rustPathItem(index, mod, site, node);
+    return item ? okGoToResult(index, item, { resolution: "import", confidence: "high" }) : undefined;
+  };
   const dot = access.type === "field_expression";
   const associated = access.type === "scoped_identifier";
   const designator = node.type === "field_identifier" ? rustDesignatorOwner(node) : null;
-  if (!dot && !associated && !designator) return undefined;
   const { object, property } = getMemberAccessParts(sup, access);
-  if (!designator && (!object || property?.id !== node.id)) return undefined;
+  const isMember = (dot || associated) && object && property?.id === node.id;
   // A `self::` path names the current module, not the receiver's type.
-  if (associated && object?.type === "self") return undefined;
+  if (!designator && (!isMember || (associated && object.type === "self"))) return pathItem();
   const name = sup.normalizeIdentifier(node.text);
   const read = !!designator || (dot && rustFieldReadSelector(node));
   const spelledType = designator ?? (associated || object?.type === "self" ? object : null);
@@ -222,7 +184,7 @@ export const resolveRustAccess: NonNullable<ReceiverHooks["resolveAccess"]> = as
     if (owner === undefined && object.type === "identifier")
       owner = await rustWrittenTypeOwner(index, mod, site, object);
   }
-  if (!owner) return associated ? undefined : NO_RUST_MEMBER;
+  if (!owner) return associated ? pathItem() : NO_RUST_MEMBER;
   const module = index.byFile.get(fileIdentityKey(owner.file));
   const parsed =
     module === mod

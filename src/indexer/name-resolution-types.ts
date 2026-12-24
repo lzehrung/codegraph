@@ -205,7 +205,7 @@ export type ReferenceHooks = Readonly<{
   /** A token outside the language's identifier node types that can spell a semantic name. */
   additionalName?: (node: SyntaxNodeLike) => string | undefined;
   /** Additional same-file name candidates that are not assigned lexical occurrences. */
-  laterDeclarationReferences?: (name: SyntaxNodeLike) => ((node: SyntaxNodeLike) => boolean) | undefined;
+  additionalSameFileReferences?: (name: SyntaxNodeLike) => ((node: SyntaxNodeLike) => boolean) | undefined;
   /** Select the complete specialized visitor once, rather than dispatching on every identifier. */
   namedNodeVisitor?: (
     parsed: ParsedFileContext,
@@ -237,10 +237,12 @@ export type ReferenceHooks = Readonly<{
   unprojectableExportProbes?: "reachable";
   /** Rechecking a lexical binding with unproven occurrence ownership cannot certify coverage. */
   partialOnUnprovenBinding?: true;
-  /** A lexical occurrence at this syntactic position needs the positioned lookup before it counts. */
-  verifyLexicalOccurrence?: (node: SyntaxNodeLike) => boolean;
+  /** Verify the site with positioned lookup; "required" reports partial coverage if it cannot be placed. */
+  verifyLexicalOccurrence?: (node: SyntaxNodeLike) => boolean | "required";
   /** Before declaring coverage complete, prove a same-name occurrence was included or names another declaration. */
   verifyMissingOccurrences?: (declaration: SyntaxNodeLike) => "all" | "rename" | undefined;
+  /** Whether the declaration also names a file, which a rename would have to move. */
+  namesFile?: (declaration: SyntaxNodeLike) => boolean;
   /** A proven named import may bind a use whose lexical ownership is unproven. */
   unprovenNamedImportReferences?: (
     binding: Extract<ImportBinding, { kind: "named" }>,

@@ -660,7 +660,7 @@ export type GraphHooks = Readonly<{
    * The file-wide alias tables answer for a name only where the positioned lookup agrees: a value hides an alias only in
    * an expression, a deferred lookup settles first, and a star import of an incomplete package may bind any other name.
    */
-  positionedAliasProof?: true;
+  positionedAliasProof?: true | "lookup";
   /** A qualified occurrence must not use a file-wide bare alias if its qualifier cannot be placed. */
   rejectAliasAt?: (node: SyntaxNodeLike, bindingAt: (qualifier: SyntaxNodeLike) => Binding | null) => boolean;
   /** A call of a type's name constructs it, so a deferred call that settles on a type records `instantiates`. */

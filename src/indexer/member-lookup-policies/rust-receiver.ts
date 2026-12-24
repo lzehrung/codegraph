@@ -2,162 +2,138 @@ import type { SyntaxNodeLike } from "../../languages/types.js";
 import { fileIdentityKey } from "../../util/paths.js";
 import { createRustModuleBaseResolver, type RustModuleBaseResolver } from "../../util/resolution/rust.js";
 import { computeMemoEntryAsync, linkMemoEntry, recordFileSystemSignature } from "../dependency-recorder.js";
-import { getOrBuildScopeIndex } from "../navigation-local.js";
+import type { ImportBinding } from "../import-types.js";
+import { definitionForBinding, getOrBuildScopeIndex } from "../navigation-local.js";
 import { findClosestScopeBinding } from "../scope-lookup.js";
 import { resolveExport } from "../navigation-resolve.js";
 import type { ParsedFileContext } from "../parse-context.js";
 import { tryEnsureParsedContextForIndex } from "../parsed-cache.js";
+import { rustEnclosingModule, rustPathBefore } from "../scope-binding-policies/rust-modules.js";
+import { closestContainingScope, rustTypeParameter } from "../scope-nodes.js";
+import type { Binding, Scope } from "../scope-types.js";
 import { bindsTypeParameter } from "../type-parameters.js";
 import type { ModuleIndex, ProjectIndex, SymbolDef } from "../types.js";
 import type { ReceiverSyntaxRules } from "./types.js";
 
-const NOMINAL_ITEMS: Readonly<Record<string, true>> = { struct_item: true, enum_item: true, trait_item: true };
-const SCOPE_ITEMS: Readonly<Record<string, true>> = {
+type ItemTypes = Readonly<Record<string, true>>;
+const NOMINAL_ITEMS: ItemTypes = { struct_item: true, enum_item: true, trait_item: true };
+const SCOPE_ITEMS: ItemTypes = { ...NOMINAL_ITEMS, mod_item: true, union_item: true, type_item: true };
+const LEAF_ITEMS: ItemTypes = {
   ...NOMINAL_ITEMS,
-  mod_item: true,
   union_item: true,
   type_item: true,
+  function_item: true,
+  const_item: true,
+  static_item: true,
 };
 const PATH_ATOMS = new Set(["identifier", "type_identifier", "crate", "self", "super"]);
 
-type Location = { mod: ModuleIndex; parsed: ParsedFileContext; node: SyntaxNodeLike };
+/** A module or block scope with the declaration that names it, or the item that a path ends at. */
+type Location = {
+  mod: ModuleIndex;
+  parsed: ParsedFileContext;
+  scope: Scope;
+  item?: SyntaxNodeLike;
+  module?: SymbolDef | null;
+};
+/** Undefined: the name is not bound there. Null: it is bound, but its target is not proven. */
+type PathTarget = Location | null | undefined;
+
+function locationOf(
+  index: ProjectIndex,
+  mod: ModuleIndex,
+  parsed: ParsedFileContext,
+  node: SyntaxNodeLike = parsed.tree.rootNode,
+): Location {
+  const scopes = getOrBuildScopeIndex(index, mod.file, parsed.source, parsed.sup, mod, parsed.tree);
+  return { mod, parsed, scope: closestContainingScope(scopes, node) ?? scopes.allScopes[0]! };
+}
 
 async function loadRoot(index: ProjectIndex, file: string): Promise<Location | null> {
   const mod = index.byFile.get(fileIdentityKey(file));
   const parsed = mod && (await tryEnsureParsedContextForIndex(index, file));
-  return mod && parsed ? { mod, parsed, node: parsed.tree.rootNode } : null;
+  return mod && parsed ? locationOf(index, mod, parsed) : null;
 }
 
-function scopeAt(node: SyntaxNodeLike): boolean {
-  return (
-    node.type === "block" ||
-    node.type === "source_file" ||
-    (node.type === "declaration_list" && node.parent?.type === "mod_item")
-  );
+function definitionAt({ mod, item, module }: Location): SymbolDef | null {
+  if (!item) return module ?? null;
+  const start = item.childForFieldName("name")?.startIndex;
+  return mod.locals.find((def) => def.range.start.index === start) ?? null;
 }
 
-/** Only the named leaf of a use tree can supply this scope's binding. */
-function usePath(node: SyntaxNodeLike, name: string, normalize: (s: string) => string): string[] | null | undefined {
-  if (node.type === "use_list") {
-    let hit: string[] | undefined;
-    for (const child of node.namedChildren) {
-      const candidate = usePath(child, name, normalize);
-      if (candidate === null || (candidate && hit)) return null;
-      if (candidate) hit = candidate;
-    }
-    return hit;
-  }
-  if (node.type === "scoped_use_list") {
-    const prefix = node.childForFieldName("path");
-    const parts = prefix && pathSegments(prefix, normalize);
-    const list = node.childForFieldName("list");
-    const leaf = list && usePath(list, name, normalize);
-    // `a::{self}` binds the module `a`.
-    if (leaf === undefined && parts?.at(-1) === name && list?.namedChildren.some((child) => child.type === "self"))
-      return parts;
-    if (!leaf) return leaf;
-    return parts ? parts.concat(leaf) : null;
-  }
-  const spelled = node.childForFieldName("alias") ?? node.childForFieldName("name") ?? node;
-  if (spelled.type !== "identifier" || normalize(spelled.text) !== name) return;
-  const path = node.type === "use_as_clause" ? node.childForFieldName("path") : node;
-  return path && pathSegments(path, normalize);
+async function exportedItem(index: ProjectIndex, file: string, name: string): Promise<Location | null> {
+  const found = resolveExport(index, file, name, { allowLocalFallback: false });
+  if (found?.kind === "namespace") return loadRoot(index, found.file);
+  const root = found && (await loadRoot(index, found.def.file));
+  const start = found?.def.range.start.index;
+  const item = start === undefined ? null : root?.parsed.tree.rootNode.descendantForIndex(start, start).parent;
+  return root && item ? { ...root, item } : null;
 }
 
-/** The module paths a use tree imports with `*`. */
-function useGlobs(node: SyntaxNodeLike, normalize: (s: string) => string, prefix: string[], out: string[][]): void {
-  if (node.type === "use_list") {
-    for (const child of node.namedChildren) useGlobs(child, normalize, prefix, out);
-    return;
-  }
-  if (node.type !== "use_wildcard" && node.type !== "scoped_use_list") return;
-  const path = node.type === "use_wildcard" ? node.namedChildren[0] : node.childForFieldName("path");
-  const parts = path ? pathSegments(path, normalize) : [];
-  const list = node.childForFieldName("list");
-  if (parts && list) useGlobs(list, normalize, prefix.concat(parts), out);
-  else if (parts && node.type === "use_wildcard") out.push(prefix.concat(parts));
-}
-
-/** A name that no item or named import declares can come from one glob import of an in-project module. */
-async function globItem(
-  index: ProjectIndex,
-  at: Location,
-  globs: readonly string[][],
-  name: string,
-  depth: number,
-): Promise<Location | null | undefined> {
-  let hit: Location | undefined;
-  for (const glob of globs) {
-    const target = await resolvePath(index, at, glob, depth + 1);
-    const found = target && scopeAt(target.node) ? await itemAt(index, target, name, depth + 1) : undefined;
-    if (found === null) return null;
-    if (found && hit && (found.mod !== hit.mod || found.node.startIndex !== hit.node.startIndex)) return null;
-    hit = found ?? hit;
-  }
-  return hit;
-}
-
-/** Search only the direct items and use declarations of a single lexical scope. */
+/** The item, import or wildcard import that one scope binds a name to; `isLeaf` for the last name of a value path. */
 async function itemAt(
   index: ProjectIndex,
   at: Location,
   name: string,
   depth: number,
-): Promise<Location | null | undefined> {
+  isLeaf: boolean,
+): Promise<PathTarget> {
   if (depth > 12) return null;
-  const { mod, parsed, node } = at;
-  const normalize = parsed.sup.normalizeIdentifier;
-  let item: SyntaxNodeLike | undefined;
-  let alias: string[] | undefined;
-  const globs: string[][] = [];
-  for (const child of node.namedChildren) {
-    if (child.type === "use_declaration") {
-      const argument = child.childForFieldName("argument");
-      if (!argument) continue;
-      useGlobs(argument, normalize, [], globs);
-      const imported = usePath(argument, name, normalize);
-      if (imported === null || (imported && alias)) return null;
-      if (imported) alias = imported;
-      continue;
+  const { scope } = at;
+  const normalize = at.parsed.sup.normalizeIdentifier;
+  const items = isLeaf ? LEAF_ITEMS : SCOPE_ITEMS;
+  let declared: Binding | undefined;
+  let imp: ImportBinding | undefined;
+  let crateOrFile: ImportBinding | undefined;
+  for (let binding = scope.map.get(name); binding; binding = binding.earlierSameScope) {
+    const written = binding.import;
+    const type = binding.node?.parent?.type ?? "";
+    if (written?.kind === "namespace" && normalize(written.from) === name) {
+      if (crateOrFile && crateOrFile.resolved !== written.resolved) return null;
+      crateOrFile = written;
+    } else if (written) {
+      // `use a::b::b;` beside `mod b;` imports a function or a macro of that module.
+      const ownModule =
+        written.kind === "named" && normalize(written.imported) === name && written.from.endsWith(`::${name}`);
+      if (ownModule && !isLeaf) continue;
+      if (imp) return null;
+      imp = written;
+    } else if (items[type]) {
+      // Only two `mod name;` can name one thing, the file that `crateOrFile` compares.
+      if (declared && (type !== "mod_item" || declared.module || binding.module)) return null;
+      declared ??= binding;
     }
-    if (!SCOPE_ITEMS[child.type]) continue;
-    const declared = child.childForFieldName("name");
-    if (!declared || normalize(declared.text) !== name) continue;
-    if (item) return null;
-    item = child;
   }
-  if (item && alias) return null;
-  if (item?.type === "mod_item") {
-    const body = item.childForFieldName("body");
-    if (body) return { mod, parsed, node: body };
-    // A `mod name;` binding comes from `name`; a `use a::{self}` binding of the same name does not.
-    const external = mod.imports.filter(
-      (binding) =>
-        binding.kind === "namespace" && normalize(binding.localNS) === name && normalize(binding.from) === name,
-    );
-    // The import table omits `#[cfg(test)] mod x;`, so a use of that module falls back to its own binding.
-    if (!external.length) return undefined;
-    const file = external.length === 1 ? external[0]?.resolved : undefined;
-    return typeof file === "string" ? loadRoot(index, file) : null;
+  const item = declared?.node?.parent;
+  const module =
+    declared && item?.type === "mod_item" ? definitionForBinding(declared, at.mod.file, item, at.parsed.sup) : null;
+  if (item && imp) return null;
+  if (declared?.module) return { ...at, scope: declared.module, module };
+  if (item && !module) return { ...at, item };
+  if (crateOrFile && !imp) {
+    const root = typeof crateOrFile.resolved === "string" ? await loadRoot(index, crateOrFile.resolved) : null;
+    return root && { ...root, module };
   }
-  if (item) return { mod, parsed, node: item };
-  if (!alias) return globItem(index, at, globs, name, depth);
-  if (alias.length === 1 && alias[0] === name) return null;
-  const target = await resolvePath(index, at, alias, depth + 1);
-  if (target !== undefined) return target;
-  const imported = alias.at(-1)!;
-  const from = alias.slice(0, -1).join("::");
-  const binding = mod.imports.find(
-    (imp) => imp.kind === "named" && normalize(imp.imported) === imported && normalize(imp.from) === from,
-  );
-  if (typeof binding?.resolved !== "string") return null;
-  const found = resolveExport(index, binding.resolved, imported, { allowLocalFallback: false });
-  if (found?.kind === "namespace") return loadRoot(index, found.file);
-  if (found?.kind !== "resolved") return null;
-  const root = await loadRoot(index, found.def.file);
-  const start = found.def.range.start.index;
-  const declaration = start === undefined ? null : root?.parsed.tree.rootNode.descendantForIndex(start, start).parent;
-  return root && declaration ? { ...root, node: declaration } : null;
+  // The import table omits `#[cfg(test)] mod x;`, so a use of that module falls back to its own binding.
+  if (module) return undefined;
+  if (imp) {
+    const path = imp.from.split("::").map(normalize);
+    if (imp.kind === "named") path.push(normalize(imp.imported));
+    const target = await resolvePath(index, at, path, depth + 1, isLeaf);
+    if (target !== undefined || typeof imp.resolved !== "string") return target ?? null;
+    return imp.kind === "named" ? exportedItem(index, imp.resolved, imp.imported) : loadRoot(index, imp.resolved);
+  }
+  let hit: Location | undefined;
+  for (const star of scope.starImports ?? []) {
+    const from = await resolvePath(index, at, star.from.split("::").slice(0, -1).map(normalize), depth + 1);
+    const found = from && !from.item ? await itemAt(index, from, name, depth + 1, isLeaf) : undefined;
+    if (found === null) return null;
+    if (found && hit && (found.item ?? found.scope) !== (hit.item ?? hit.scope)) return null;
+    hit = found ?? hit;
+  }
+  const opensParent = scope.node.type === "declaration_list" && !scope.gate;
+  if (hit || !opensParent) return hit;
+  return itemAt(index, { ...at, scope: rustEnclosingModule(scope.parent)! }, name, depth + 1, isLeaf);
 }
 
 type RustModuleHead = "crate" | "super";
@@ -212,59 +188,82 @@ export function rustModuleBase(
   return memoRustPath(index, bases[head], key, () => resolve(file, head, levels));
 }
 
+/** Walks a path from a scope: relative segments climb modules, the first name climbs blocks, the rest are members. */
 async function resolvePath(
   index: ProjectIndex,
   at: Location,
-  [head, ...tail]: readonly string[],
-  depth: number,
-): Promise<Location | null | undefined> {
+  path: readonly string[],
+  depth = 0,
+  endsInLeaf = false,
+): Promise<PathTarget> {
+  const [head] = path;
   if (!head || depth > 12) return null;
-  let root: Location | null | undefined;
-  let levels = head === "super" ? 1 : 0;
-  let tailStart = 0;
-  while (levels && tail[tailStart] === "super") {
-    levels += 1;
-    tailStart += 1;
-  }
-  if (head !== "crate") {
-    for (let scope: SyntaxNodeLike | null = at.node; scope; scope = scope.parent) {
-      if (!scopeAt(scope)) continue;
-      if (head === "super") {
-        if (scope.type === "block") continue;
-        if (levels) {
-          if (scope.type === "source_file") break;
-          levels -= 1;
-          continue;
-        }
-        // Repeated climbs use the same file-level boundary as import resolution.
-        if (tailStart && scope.type !== "source_file") return null;
-        root = { ...at, node: scope };
-      } else if (head === "self") {
-        if (scope.type === "block") continue;
-        root = { ...at, node: scope };
-      } else root = await itemAt(index, { ...at, node: scope }, head, depth);
-      if (root !== undefined || scope.type !== "block") break;
+  let found: PathTarget = at;
+  let next = 0;
+  if (head === "self" || head === "super" || head === "crate") {
+    let levels = 0;
+    while (path[levels] === "super") levels += 1;
+    next = levels || 1;
+    let scope = rustEnclosingModule(at.scope)!;
+    for (; levels && scope.parent; levels -= 1) scope = rustEnclosingModule(scope.parent)!;
+    found = { ...at, scope, module: null };
+    if (levels || head === "crate") {
+      const base = await rustModuleBase(index, at.mod.file, levels ? "super" : "crate", levels || 1);
+      // Without a manifest or a conventional crate root, a crate path can only be read from this file.
+      const file = base ?? (levels ? null : at.mod.file);
+      found = file ? await loadRoot(index, file) : null;
     }
   }
-  if (root === undefined && (head === "crate" || head === "super")) {
-    const file = await rustModuleBase(index, at.mod.file, head, levels || 1);
-    root = file ? await loadRoot(index, file) : null;
+  for (let position = next; position < path.length; position += 1) {
+    if (!found || found.item) return found && null;
+    const from: Location = found;
+    const isLeaf = endsInLeaf && position === path.length - 1;
+    found = undefined;
+    for (let scope: Scope | undefined = from.scope; scope && found === undefined; ) {
+      found = await itemAt(index, { ...from, scope }, path[position]!, depth, isLeaf);
+      scope = position || scope.node.type === "declaration_list" ? undefined : scope.parent;
+    }
   }
-  for (let i = tailStart; i < tail.length; i += 1) {
-    if (!root || !scopeAt(root.node)) return root === undefined ? undefined : null;
-    root = await itemAt(index, root, tail[i]!, depth);
-  }
-  return root;
+  return found;
 }
 
 /** A provided method needs its trait's own name to bind that trait in the caller's scope. */
-export async function rustTraitVisible(index: ProjectIndex, at: Location, trait: SymbolDef): Promise<boolean> {
-  const location = await resolvePath(index, at, [at.parsed.sup.normalizeIdentifier(trait.localName)], 0);
+export async function rustTraitVisible(
+  index: ProjectIndex,
+  { mod, parsed, node }: { mod: ModuleIndex; parsed: ParsedFileContext; node: SyntaxNodeLike },
+  trait: SymbolDef,
+): Promise<boolean> {
+  const name = parsed.sup.normalizeIdentifier(trait.localName);
+  const location = await resolvePath(index, locationOf(index, mod, parsed, node), [name]);
   return (
-    location?.node.type === "trait_item" &&
+    location?.item?.type === "trait_item" &&
     location.mod.file === trait.file &&
-    location.node.childForFieldName("name")?.startIndex === trait.range.start.index
+    location.item.childForFieldName("name")?.startIndex === trait.range.start.index
   );
+}
+
+/** The item that a path names at `node`; a name before `::` can only be a module or a type. */
+export async function rustPathItem(
+  index: ProjectIndex,
+  mod: ModuleIndex,
+  parsed: ParsedFileContext,
+  node: SyntaxNodeLike,
+): Promise<SymbolDef | null> {
+  const { parent } = node;
+  const { normalizeIdentifier } = parsed.sup;
+  if (!parent || rustTypeParameter(node, normalizeIdentifier)) return null;
+  const before = rustPathBefore(node, true);
+  if (parent.type === "token_tree" && before?.[0] !== "crate") return null;
+  const named = parent.childForFieldName("name")?.id === node.id ? parent : node;
+  const { parent: around } = named;
+  const isLeaf =
+    parent.type === "token_tree"
+      ? node.nextSibling?.type !== "::"
+      : around?.type !== "use_wildcard" && around?.childForFieldName("path")?.id !== named.id;
+  if (!before && isLeaf) return null;
+  const path = [...(before ?? []), node.text].map(normalizeIdentifier);
+  const location = await resolvePath(index, locationOf(index, mod, parsed, node), path, 0, isLeaf);
+  return location ? definitionAt(location) : null;
 }
 
 /** The type a struct expression or a tuple-struct call constructs. */
@@ -380,22 +379,21 @@ export async function rustWrittenTypeOwner(
   if (!nominal) return null;
   const segments = pathSegments(nominal, parsed.sup.normalizeIdentifier);
   if (!segments || bindsTypeParameter(segments[0]!, nominal, parsed.source, parsed.sup)) return null;
-  const location = await resolvePath(index, { mod, parsed, node: nominal }, segments, 0);
-  if (!location || !NOMINAL_ITEMS[location.node.type]) return null;
-  const name = location.node.childForFieldName("name");
+  const location = await resolvePath(index, locationOf(index, mod, parsed, nominal), segments);
+  if (!location?.item || !NOMINAL_ITEMS[location.item.type]) return null;
   const parent = nominal.parent;
   if (
     nominal.type === "identifier" &&
     (parent?.type === "field_expression" || parent?.type === "let_declaration" || parent?.type === "call_expression")
   ) {
-    if (location.node.type !== "struct_item") return null;
-    const body = location.node.childForFieldName("body");
+    if (location.item.type !== "struct_item") return null;
+    const body = location.item.childForFieldName("body");
     if (parent.type === "call_expression" ? body?.type !== "ordered_field_declaration_list" : !!body) return null;
     const scope = getOrBuildScopeIndex(index, mod.file, parsed.source, parsed.sup, mod, parsed.tree);
     const binding = findClosestScopeBinding(scope, nominal.text, nominal, parsed.sup);
     if (binding && !binding.import && binding.node?.type !== "type_identifier") return null;
   }
-  return location.mod.locals.find((def) => def.range.start.index === name?.startIndex) ?? null;
+  return definitionAt(location);
 }
 
 export const rustReceiverSyntax: ReceiverSyntaxRules = {

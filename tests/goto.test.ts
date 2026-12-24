@@ -11,6 +11,11 @@ import {
 } from "./helpers/member-selector-fixture.js";
 import { expectRustSuperGoto, RUST_PARENT_PATHS, rustSuperSources } from "./helpers/rust-super-import-fixture.js";
 import {
+  RUST_BLOCK_PARENT_GLOB_SOURCES,
+  RUST_INLINE_IMPORT_SOURCES,
+  RUST_SCOPED_TYPE_SOURCES,
+} from "./helpers/rust-inline-module-fixture.js";
+import {
   expectKeywordArgumentGoto,
   KEYWORD_ARGUMENT_FIXTURES,
   withKeywordArgumentProject,
@@ -325,6 +330,96 @@ describe("Go to Definition", () => {
   it.each(RUST_PARENT_PATHS)("jumps through Rust super imports to %s, not to decoys", async (parent) => {
     await withBatch3Fixture("cg-rust-super-goto-", rustSuperSources("glob", parent), (fixture) =>
       eachIndexMode(fixture, (index) => expectRustSuperGoto(fixture, index, parent)),
+    );
+  });
+
+  it("reaches a name that the parent of a Rust test module gets from a wildcard import", async () => {
+    const sources = {
+      "Cargo.toml": '[package]\nname = "glob-parent"\nversion = "0.1.0"\nedition = "2021"\n',
+      "src/lib.rs": [
+        "mod prelude;",
+        "use crate::prelude::*;",
+        "mod tests {",
+        "    use super::*;",
+        "    fn t() { make(); }",
+        "}",
+        "mod closed { fn t() { make(); } }",
+        "",
+      ].join("\n"),
+      "src/prelude.rs": "pub fn make() {}\n",
+    };
+    await withBatch3Fixture("cg-rust-glob-parent-", sources, (fixture) =>
+      eachIndexMode(fixture, async (index) => {
+        const make = { file: "src/prelude.rs", line: 1, token: "make" };
+        await expectGoto(fixture, index, { file: "src/lib.rs", line: 5, token: "make" }, make);
+        await expectGoto(fixture, index, { file: "src/lib.rs", line: 7, token: "make" }, "not_found");
+      }),
+    );
+  });
+
+  it("leaves a Rust name open when build configurations declare it differently", async () => {
+    const sources = {
+      "Cargo.toml": '[package]\nname = "variants"\nversion = "0.1.0"\nedition = "2021"\n',
+      "src/lib.rs": [
+        "pub mod shim;",
+        "mod user;",
+        '#[cfg(not(feature = "std"))]',
+        "use crate::shim::Plain as Failure;",
+        '#[cfg(feature = "std")]',
+        "use std::io::Error as Failure;",
+        "",
+      ].join("\n"),
+      "src/shim.rs": [
+        "pub struct Plain;",
+        "#[cfg(unix)]",
+        "mod global { pub struct Seed; impl Seed { pub fn new() {} } }",
+        "#[cfg(not(unix))]",
+        "mod global { pub struct Seed; impl Seed { pub fn new() {} } }",
+        "pub use global::Seed;",
+        "",
+      ].join("\n"),
+      "src/user.rs": "use crate::shim::{Plain, Seed};\nfn seed() { Seed::new(); }\nfn plain(_: Plain) {}\n",
+    };
+    await withBatch3Fixture("cg-rust-variants-", sources, (fixture) =>
+      eachIndexMode(fixture, async (index) => {
+        await expectGoto(fixture, index, { file: "src/lib.rs", line: 6, token: "Error" }, "not_found");
+        await expectGoto(fixture, index, { file: "src/user.rs", line: 2, token: "Seed" }, "not_found");
+        const plain = { file: "src/shim.rs", line: 1, token: "Plain" };
+        await expectGoto(fixture, index, { file: "src/user.rs", line: 3, token: "Plain" }, plain);
+      }),
+    );
+  });
+
+  it("uses the inline Rust module's import without granting it to the outside or a nested module", async () => {
+    await withBatch3Fixture("cg-rust-inline-import-goto-", RUST_INLINE_IMPORT_SOURCES, (fixture) =>
+      eachIndexMode(fixture, async (index) => {
+        const use = { file: "src/lib.rs", token: "act" };
+        await expectGoto(fixture, index, { ...use, line: 2 }, { ...use, file: "src/decoy.rs", line: 1 });
+        await expectGoto(fixture, index, { ...use, line: 5 }, { ...use, file: "src/tools.rs", line: 1 });
+        await expectGoto(fixture, index, { ...use, line: 6 }, "not_found");
+      }),
+    );
+  });
+
+  it("uses a Rust block parent glob only inside that block", async () => {
+    await withBatch3Fixture("cg-rust-block-super-goto-", RUST_BLOCK_PARENT_GLOB_SOURCES, (fixture) =>
+      eachIndexMode(fixture, async (index) => {
+        const site = { file: "src/lib.rs", token: "helper" };
+        await expectGoto(fixture, index, { ...site, line: 6 }, { ...site, line: 1 });
+        await expectGoto(fixture, index, { ...site, line: 7 }, "not_found");
+        await expectGoto(fixture, index, { ...site, line: 9 }, "not_found");
+      }),
+    );
+  });
+
+  it("follows the path of a Rust aliased import source instead of a local declaration", async () => {
+    await withBatch3Fixture("cg-rust-aliased-source-goto-", RUST_SCOPED_TYPE_SOURCES, (fixture) =>
+      eachIndexMode(fixture, async (index) => {
+        const source = { file: "src/lib.rs", line: 9, token: "ContextSeparator" };
+        await expectGoto(fixture, index, source, { ...source, file: "src/data.rs", line: 2 });
+        const decoy = { ...source, line: 8 };
+        await expectGoto(fixture, index, decoy, decoy);
+      }),
     );
   });
 
