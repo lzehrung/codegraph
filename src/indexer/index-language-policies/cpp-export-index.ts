@@ -50,7 +50,9 @@ function cppQualifiedExportName(
 
 export const cppDeclarations: DeclarationHooks = {
   acceptCandidateName: cppAcceptFunctionName,
-  qualifiedExportName: cppQualifiedExportName,
+  qualifyExport(node, source, entry) {
+    entry.exportedAs = cppQualifiedExportName(node, source, entry.exportedAs);
+  },
   alternateExportName: (node, source, name) => cppQualifiedExportName(node, source, name, true),
   completeUsingExports(treeForUsingDeclarations, source, imports, exports, support, matchesExportScopeBlocker) {
     if (treeForUsingDeclarations) {

@@ -1,6 +1,13 @@
 import type { FileId } from "../types.js";
 import type { ExportEntry, ImportBinding, ModuleIndex, ProjectIndex, ResolvedExport, SymbolDef } from "./types.js";
 
+export type LocalExportRef = {
+  readonly module: ModuleIndex;
+  readonly entry: Extract<ExportEntry, { type: "local" }>;
+};
+
+export type LocalExportTable = ReadonlyMap<string, readonly LocalExportRef[]>;
+
 export type ImportNameResolutionOptions = Readonly<{
   preferredKind?: SymbolDef["kind"];
   allowLocalFallback?: boolean;
@@ -42,13 +49,6 @@ export type ImportNameDeps = Readonly<{
   sameResolvedExport: (index: ProjectIndex, left: ResolvedExport, right: ResolvedExport) => boolean;
 }>;
 
-export type StarImportDeps = Readonly<{
-  localExportsNamed: (
-    index: ProjectIndex,
-    name: string,
-  ) => Iterable<{ module: ModuleIndex; entry: Extract<ExportEntry, { type: "local" }> }>;
-}>;
-
 export type StarExpansionRules = Readonly<{
   localFallback?: "exports-only";
   excludeMembers?: true;
@@ -70,7 +70,7 @@ export type StarImportRules = Readonly<{
     isCallableUse: boolean,
     useFile: string | undefined,
   ) => boolean;
-  reopenedParts?: (index: ProjectIndex, definition: SymbolDef, deps: StarImportDeps) => ReopenedImportParts;
+  reopenedParts?: (index: ProjectIndex, definition: SymbolDef, table: LocalExportTable) => ReopenedImportParts;
 }>;
 
 /** Language-owned import and export stages, selected once for the module or outer lookup. */

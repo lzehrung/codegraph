@@ -1,0 +1,1 @@
+Record Ruby class, module and assignment openings and their written inheritance paths.

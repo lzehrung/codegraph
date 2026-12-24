@@ -491,7 +491,8 @@ const rubyNestedClassExport = {
 
 const rubyCrossFileInheritance = {
   "ruby_base.rb": src(["class RubyBase", "end"]),
-  "decoy_base.rb": src(["class RubyBase", "end"]),
+  "reopening.rb": src(["class RubyBase", "end"]),
+  "decoy_base.rb": src(["module Other", "  class RubyBase", "  end", "end"]),
   "ruby_worker.rb": src(['require_relative "ruby_base"', "class RubyWorker < RubyBase", "end"]),
 };
 
@@ -1244,8 +1245,8 @@ const rows: AgreementRow[] = [
     "Ruby",
     rubyCrossFileInheritance,
     { file: "ruby_worker.rb", line: 2, token: "RubyBase" },
-    { file: "decoy_base.rb", line: 1, token: "RubyBase" },
-    "ruby_worker.rb requires ruby_base.rb, not decoy_base.rb",
+    { file: "decoy_base.rb", line: 2, token: "RubyBase" },
+    "Other::RubyBase is a distinct class, unlike the second opening of ::RubyBase",
     { label: "extends", fromFile: "ruby_worker.rb", fromName: "RubyWorker" },
   ),
   useRow(

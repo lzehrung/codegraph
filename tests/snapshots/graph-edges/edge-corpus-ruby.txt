@@ -14,6 +14,9 @@ context module navigation/members_use.rb@1:1-13:1 -[calls]-> navigation/members_
 file cross-file-receivers/main.rb -> cross-file-receivers/other.rb raw=other
 file cross-file-receivers/main.rb -> cross-file-receivers/repo.rb raw=repo
 file cross-file-receivers/offense-use.rb -> cross-file-receivers/offense.rb raw=offense
+file lexical-constants/uncertain.rb -> external:Deferred raw=Deferred
+file lexical-constants/uncertain.rb -> external:delayed raw=delayed
+file lexical-constants/uncertain.rb -> external:some_file raw=some_file
 file navigation/consumer.rb -> navigation/api.rb raw=api
 file navigation/consumer.rb -> navigation/mixins.rb raw=mixins
 file navigation/members_use.rb -> navigation/members.rb raw=members
@@ -35,10 +38,14 @@ symbol cross-file-receivers/main.rb::Noise@import -[Noise::Other]-> cross-file-r
 symbol cross-file-receivers/main.rb::Noise@import -[Noise]-> cross-file-receivers/other.rb::Noise@1:8
 symbol cross-file-receivers/main.rb::Noise@import -[make]-> cross-file-receivers/other.rb::make@4:14
 symbol cross-file-receivers/main.rb::Noise@import -[save]-> cross-file-receivers/other.rb::save@3:9
+symbol cross-file-receivers/main.rb::e@5:9 -[calls]-> cross-file-receivers/repo.rb::save@4:9 site=5:28
+symbol cross-file-receivers/main.rb::e@5:9 -[instantiates]-> cross-file-receivers/repo.rb::Repo@2:9 site=5:16
 symbol cross-file-receivers/main.rb::e@5:9 -[member_of]-> cross-file-receivers/main.rb::Main@4:9
+symbol cross-file-receivers/main.rb::f@6:9 -[calls]-> cross-file-receivers/repo.rb::make@5:14 site=6:17
 symbol cross-file-receivers/main.rb::f@6:9 -[member_of]-> cross-file-receivers/main.rb::Main@4:9
 symbol cross-file-receivers/main.rb::g@7:9 -[member_of]-> cross-file-receivers/main.rb::Main@4:9
 symbol cross-file-receivers/main.rb::g@7:9 -[uses]-> cross-file-receivers/repo.rb::App@1:8
+symbol cross-file-receivers/main.rb::h@8:9 -[calls]-> cross-file-receivers/repo.rb::save@4:9 site=8:21
 symbol cross-file-receivers/main.rb::h@8:9 -[member_of]-> cross-file-receivers/main.rb::Main@4:9
 symbol cross-file-receivers/offense-use.rb::A::Cop::Offense@import -[A::Cop::Offense]-> cross-file-receivers/offense.rb::Offense@3:11
 symbol cross-file-receivers/offense-use.rb::A::Cop::Offense@import -[A::Cop]-> cross-file-receivers/offense.rb::Cop@2:10
@@ -66,6 +73,25 @@ symbol cross-file-receivers/other.rb::save@3:9 -[member_of]-> cross-file-receive
 symbol cross-file-receivers/repo.rb::count@3:17 -[member_of]-> cross-file-receivers/repo.rb::Repo@2:9
 symbol cross-file-receivers/repo.rb::make@5:14 -[member_of]-> cross-file-receivers/repo.rb::Repo@2:9
 symbol cross-file-receivers/repo.rb::save@4:9 -[member_of]-> cross-file-receivers/repo.rb::Repo@2:9
+symbol lexical-constants/base.rb::compute@17:9 -[member_of]-> lexical-constants/base.rb::Base@13:9
+symbol lexical-constants/base.rb::report@16:9 -[member_of]-> lexical-constants/base.rb::Base@13:9
+symbol lexical-constants/base.rb::report@3:7 -[member_of]-> lexical-constants/base.rb::Base@1:7
+symbol lexical-constants/base.rb::run@15:9 -[member_of]-> lexical-constants/base.rb::Base@13:9
+symbol lexical-constants/base.rb::run@2:7 -[member_of]-> lexical-constants/base.rb::Base@1:7
+symbol lexical-constants/uncertain.rb::IndexedChild@9:7 -[extends]-> lexical-constants/uncertain.rb::IndexedParent@6:7 site=9:22
+symbol lexical-constants/use.rb::Bin@46:7 -[extends]-> lexical-constants/base.rb::Storage@35:7 site=46:13
+symbol lexical-constants/use.rb::Bin@46:7 -[mixin]-> lexical-constants/base.rb::InheritedMix@36:10 site=47:11
+symbol lexical-constants/use.rb::Child@3:11 -[extends]-> lexical-constants/base.rb::Base@13:9 site=3:19
+symbol lexical-constants/use.rb::Child@3:11 -[mixin]-> lexical-constants/base.rb::Features@10:10 site=4:15
+symbol lexical-constants/use.rb::Compact@30:9 -[extends]-> lexical-constants/base.rb::Base@1:7 site=30:19
+symbol lexical-constants/use.rb::run@31:9 -[calls]-> lexical-constants/base.rb::report@3:7 site=33:12
+symbol lexical-constants/use.rb::run@31:9 -[calls]-> lexical-constants/base.rb::run@2:7 site=32:7
+symbol lexical-constants/use.rb::run@31:9 -[member_of]-> lexical-constants/use.rb::Compact@30:9
+symbol lexical-constants/use.rb::run@6:11 -[calls]-> lexical-constants/base.rb::report@16:9 site=8:14
+symbol lexical-constants/use.rb::run@6:11 -[calls]-> lexical-constants/base.rb::run@15:9 site=7:9
+symbol lexical-constants/use.rb::run@6:11 -[member_of]-> lexical-constants/use.rb::Child@3:11
+symbol lexical-forms/use.rb::call@3:9 -[instantiates]-> lexical-forms/names.rb::Point@11:3 site=5:7
+symbol lexical-forms/use.rb::call@3:9 -[member_of]-> lexical-forms/use.rb::Reader@2:9
 symbol method-names/fixture.rb::calculate@2:7 -[member_of]-> method-names/fixture.rb::SymbolTools@1:8
 symbol method-names/fixture.rb::reflective@23:7 -[member_of]-> method-names/fixture.rb::ReflectiveMeter@22:7
 symbol method-names/fixture.rb::total@9:7 -[member_of]-> method-names/fixture.rb::OperandMeter@8:7

@@ -11224,6 +11224,8 @@ describe("qualified reopening and dotted import references", () => {
           ["use_rebound.py", 12],
         ],
         [ruby.files, { file: "reopen_real.rb", marker: "Base" }, ["reopen_use.rb", 5], ["reopen_lexical_use.rb", 5]],
+        [ruby.files, { file: "parent.rb", marker: "Parent" }, ["child.rb", 3], ["child.rb", 13]],
+        [ruby.files, { file: "global.rb", marker: "Parent" }, ["child.rb", 13], ["child.rb", 3]],
       ] as const) {
         const result = await findReferences(index, {
           file: path.join(root, definition.file),
@@ -11354,7 +11356,7 @@ describe("Ruby generated methods outside their own class", () => {
 });
 
 describe("Ruby suffixed names used from a file that does not require the declaring file", () => {
-  it("reports partial coverage for ?, !, and = names and complete coverage for the plain name", async () => {
+  it("includes ?, !, and = calls but not the plain name", async () => {
     const root = await fsp.mkdtemp(path.join(os.tmpdir(), "cg-ruby-suffix-references-"));
     try {
       const paths = await writeFixtureFiles(root, RUBY_SUFFIX_SOURCES);

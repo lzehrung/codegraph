@@ -622,7 +622,7 @@ describe("Ruby and PHP cross-file navigation", () => {
     expect(callCount(graph, orphanHelper, baseHelper)).toBe(0);
   });
 
-  it("exports only top-level Ruby classes and does not let a nested class steal a bare name", async () => {
+  it("keeps nested classes qualified and finds the top-level class even when only the nested class is required", async () => {
     const outer = [
       "module Outer",
       "  class Base",
@@ -660,8 +660,9 @@ describe("Ruby and PHP cross-file navigation", () => {
     expect(resolved.definition.range.start.line).toBe(1);
 
     const onlyFile = fileIn(root, "only.rb");
-    const unresolved = await goToDefinition(index, { file: onlyFile, ...at(onlyNested, "class Only < Base", "Base") });
-    expect(unresolved.status).toBe("not_found");
+    const unrequired = await goToDefinition(index, { file: onlyFile, ...at(onlyNested, "class Only < Base", "Base") });
+    expect(unrequired.status).toBe("ok");
+    if (unrequired.status === "ok") expect(unrequired.definition).toEqual(resolved.definition);
 
     const graph = await buildSymbolGraphDetailed(index);
     const workerType = typeNode(graph, "worker.rb", "Worker");
@@ -671,7 +672,7 @@ describe("Ruby and PHP cross-file navigation", () => {
     expect(edgeBetween(graph, workerType, real, "extends")).toBe(true);
     expect(edgeBetween(graph, workerType, nested, "extends")).toBe(false);
     expect(edgeBetween(graph, onlyType, nested, "extends")).toBe(false);
-    expect(edgeBetween(graph, onlyType, real, "extends")).toBe(false);
+    expect(edgeBetween(graph, onlyType, real, "extends")).toBe(true);
   });
 });
 

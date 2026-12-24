@@ -35,6 +35,7 @@ import {
 import { definitionForBinding } from "../navigation-local.js";
 import { okGoToResult } from "../navigation-provenance.js";
 import { localExportsNamed } from "../reference-query-index.js";
+import { rubyConstantResult } from "./ruby-constants.js";
 import { scopeIdentifierKey, scopeNodesFor } from "../scope-nodes.js";
 import { SymbolKind, type GoToResult, type SymbolDef } from "../types.js";
 import type { BareNameUse, NameLookupPolicy, NameLookupState, NameResolution } from "../name-resolution-types.js";
@@ -220,7 +221,10 @@ function methodNameReference(use: BareNameUse): NameResolution | undefined {
   return target ? okGoToResult(use.index, target, { resolution: "exact", confidence: "high" }) : unproven;
 }
 export const rubyLookupPolicy: NameLookupPolicy = {
-  beforeLexical: methodNameReference,
+  beforeLexical(use) {
+    if (use.node.type === "constant") return rubyConstantResult(use.index, use.mod, use.node);
+    return methodNameReference(use);
+  },
   fromClosestBinding(state) {
     return declarationNamesItself(state) ?? unmodeledLocal(state) ?? ownTypeMethod(state);
   },

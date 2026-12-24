@@ -1,7 +1,7 @@
 {
   "schemaVersion": 3,
   "source": "tests/languages/*.test.ts via vitest",
-  "numTotalTests": 1849,
+  "numTotalTests": 1853,
   "numFailedTests": 0,
   "languages": [
     {
@@ -207,8 +207,8 @@
       "files": [
         "tests/languages/ruby.test.ts"
       ],
-      "tests": 48,
-      "passed": 48,
+      "tests": 52,
+      "passed": 52,
       "failed": 0,
       "skipped": 0,
       "status": "passing"

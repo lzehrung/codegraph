@@ -1,0 +1,1 @@
+Resolve Ruby constants through their written lexical scopes and indexed ancestors across files.

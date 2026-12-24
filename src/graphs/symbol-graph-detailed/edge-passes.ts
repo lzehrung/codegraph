@@ -30,11 +30,8 @@ import {
   memberLookupDeps,
   qualifiedBaseNames,
   pythonSignatureReceiverTypeAtUse,
-  readRubyConstantReference,
   resolvePhpObjectCreationTarget,
   resolveQualifiedMemberContainer,
-  resolveRubyConstantReference,
-  resolveRubyVisibleConstant,
   resolveSharedOwnerContainers,
   resolveSwiftAliasContainer,
   resolveSwiftAliasHeritage,
@@ -42,6 +39,10 @@ import {
   writtenReceiverSharesTypeName,
   type SharedOwnerContainer,
 } from "../../indexer/navigation-goto.js";
+import {
+  readRubyConstantReference,
+  resolveRubyConstantReference,
+} from "../../indexer/name-lookup-policies/ruby-constants.js";
 import type { DeclaredReturnResolver } from "../../indexer/navigation.js";
 import { csharpQualifiedNameNode, findClosestScopeBinding } from "../../indexer/scope-lookup.js";
 import { bindsTypeParameter } from "../../indexer/type-parameters.js";
@@ -840,7 +841,7 @@ function resolveNamedType(context: EdgePassContext, name: string, node: SyntaxNo
   const target = context.resolveIdentifier(name, node);
   if (target && declaresMembers(target)) return target;
   // Namespace-aware type roots, including C# generic arity, are settled by the shared positioned lookup.
-  if (namespaceQualifiedTypes) return null;
+  if (namespaceQualifiedTypes || context.policy?.receiverResolution?.access?.constantPaths) return null;
   // Some grammars do not yield a lexical binding at a written type; try a unique nominal declaration.
   const normalized = context.sup.normalizeIdentifier(name);
   const typed = context.moduleEntry.locals.filter(
@@ -849,11 +850,7 @@ function resolveNamedType(context: EdgePassContext, name: string, node: SyntaxNo
   if (typed.length === 1) return typed[0]!;
   const imported = context.aliasToTargetDef.get(context.aliasKey(name));
   if (imported && context.aliasTableAnswers(name, node) && declaresMembers(imported)) return imported;
-  // A type no local declares may be a constant that a `require` made visible (Ruby `Klass.new`, or a bare capitalized
-  // constant receiver `Calc.add(1, 2)`), only when this file does not already have several classes of that name.
-  // Inheritance names stay on resolveIdentifier so an unproven superclass is not invented.
-  if (!construction?.visibleConstantTypes || typed.length > 1) return null;
-  return resolveRubyVisibleConstant(context.index, context.moduleEntry, context.sup, name);
+  return null;
 }
 
 /**
@@ -1098,16 +1095,7 @@ function recordRubyCall(
   const methodNode = node.childForFieldName("method");
   const receiverNode = node.childForFieldName("receiver");
   if (receiverNode && methodNode && sliceText(methodNode, context.source) === "new") {
-    const recorded = tryResolveNode(context, receiverNode, fromId, "instantiates");
-    if (!recorded) {
-      const rubyType = resolveRubyVisibleConstant(
-        context.index,
-        context.moduleEntry,
-        context.sup,
-        sliceText(receiverNode, context.source),
-      );
-      if (rubyType) recordDefEdge(context, fromId, rubyType, "instantiates", receiverNode);
-    }
+    tryResolveNode(context, receiverNode, fromId, "instantiates");
     return true;
   }
   if (methodNode?.type === "super") return true;
@@ -2404,20 +2392,14 @@ async function swiftExtendedNominal(context: EdgePassContext, target: SymbolDef)
   return nominal && !nominal.swiftExtensionOwner ? nominal : null;
 }
 
-/** A bare base name: the shared lookup, or a Swift nested type, or a Ruby constant `require` published. */
+/** A bare base name: the shared lookup, or a Swift nested type. */
 async function resolveBareBase(context: EdgePassContext, identifier: SyntaxNodeLike): Promise<SymbolDef | null> {
   const name = sliceText(identifier, context.source);
   // A later segment of a dotted Swift type names a type nested in the segments before it; settling runs that lookup.
   if (isSwiftQualifiedTypeSuffix(identifier)) {
     return await context.settleName(name, identifier, context.resolveName(name, identifier));
   }
-  const target = context.resolveIdentifier(name, identifier);
-  // A constant that `require` published is a top-level one, not a nested one. Reuse the
-  // same visibility as goto so `class Worker < Base` follows the required class.
-  if (!target && context.policy?.receiverResolution?.construction?.visibleConstantTypes) {
-    return resolveRubyVisibleConstant(context.index, context.moduleEntry, context.sup, name);
-  }
-  return target;
+  return context.resolveIdentifier(name, identifier);
 }
 
 /**
@@ -2430,8 +2412,8 @@ async function resolveQualifiedPathBase(
   qualified: SyntaxNodeLike,
 ): Promise<SymbolDef | null> {
   if (context.policy?.ownerResolution?.heritage?.constantPathType) {
-    const reference = readRubyConstantReference(qualified, context.index, context.moduleEntry);
-    return reference ? resolveRubyConstantReference(context.index, context.moduleEntry, reference) : null;
+    const reference = readRubyConstantReference(qualified, context.index);
+    return reference ? (resolveRubyConstantReference(context.index, context.moduleEntry, reference) ?? null) : null;
   }
   const names = qualifiedBaseNames(context.sup, context.source, qualified);
   if (!names) return null;

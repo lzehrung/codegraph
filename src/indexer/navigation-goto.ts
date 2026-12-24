@@ -33,6 +33,11 @@ import { isJvmLanguage } from "../util/syntax-tree.js";
 import type { MemberUseSyntax, ReceiverCallShape } from "./member-lookup-policies/receiver-syntax-types.js";
 import type { RubyConstantReference } from "./member-lookup-policies/ruby-owner-types.js";
 import {
+  readRubyConstantReference,
+  resolveRubyConstantReference,
+  rubyConstantResult,
+} from "./name-lookup-policies/ruby-constants.js";
+import {
   KOTLIN_ANY_MEMBER_ARITY,
   kotlinMayNameClassBare,
   type KotlinSupertypeEntry,
@@ -160,7 +165,6 @@ import {
   getOrBuildScopeIndex,
   laterLocalShadowsUse,
 } from "./navigation-local.js";
-import { genericNamedImportStage } from "./navigation-named-core.js";
 import { namedImportStageFor } from "./name-import-stages/index.js";
 import type { NamedImportStage } from "./name-import-stage-types.js";
 import { csharpQualifiedNameNode, findClosestScopeBinding } from "./scope-lookup.js";
@@ -595,7 +599,6 @@ export const memberLookupDeps: MemberLookupDeps = {
   declarationReaches,
   findReceiverTypeMember,
   resolveQualifiedCppOwner: resolveCppQualifiedMemberContainer,
-  resolveRubyConstantReference,
   resolveJvmQualifiedPath,
   getScopeIndex: (index, mod, source, sup, tree) => getOrBuildScopeIndex(index, mod.file, source, sup, mod, tree),
   pythonImportAtUse,
@@ -1124,215 +1127,6 @@ export function innermostNamespaceImport(
   }
   if (files.size === 1) return [...files.values()][0];
   return undefined;
-}
-
-/**
- * The modules and classes enclosing a Ruby node, as the full constant path of each, outermost first. A class's own name
- * and superclass expression are evaluated in the scope outside it, so they never count that class.
- */
-function rubyEnclosingNamespaces(node: SyntaxNodeLike, index: ProjectIndex, mod: ModuleIndex): string[] | null {
-  const scopes: SyntaxNodeLike[] = [];
-  let child = node;
-  for (let current = node.parent; current; current = current.parent) {
-    if (current.type === "class" || current.type === "module") {
-      const evaluatedOutside =
-        current.childForFieldName("name")?.id === child.id || current.childForFieldName("superclass")?.id === child.id;
-      if (!evaluatedOutside) scopes.unshift(current);
-    }
-    child = current;
-  }
-  const namespaces: string[] = [];
-  for (const scope of scopes) {
-    const name = scope.childForFieldName("name");
-    if (!name) return null;
-    if (name.type === "constant") {
-      const parent = namespaces.at(-1);
-      namespaces.push(parent ? `${parent}::${name.text}` : name.text);
-      continue;
-    }
-    const written = rubyConstantPath(name);
-    if (!written) return null;
-    if (written.names.length === 1 && written.anchor !== "lexical") {
-      if (written.anchor === "top-level") namespaces.push(written.names[0]!);
-      else {
-        const parent = namespaces.at(-1);
-        if (!parent) return null;
-        namespaces.push(`${parent}::${written.names[0]}`);
-      }
-      continue;
-    }
-    const candidates = rubyConstantCandidates({ names: [written.names[0]!], anchor: written.anchor, namespaces });
-    const filesByRoot = rubyConstantFilesByRoot(mod, new Set(candidates.map(rubyConstantRoot)));
-    let root: string | undefined;
-    for (const candidate of candidates) {
-      const found = resolveRubyQualifiedConstantPath(
-        index,
-        candidate,
-        filesByRoot.get(rubyConstantRoot(candidate)) ?? [],
-      );
-      if (found === null) return null;
-      if (found && !declaresMembers(found)) return null;
-      if (found) {
-        root = candidate;
-        break;
-      }
-    }
-    if (!root) return null;
-    namespaces.push([root, ...written.names.slice(1)].join("::"));
-  }
-  return namespaces;
-}
-
-/** Read a Ruby constant path without assuming where its root is declared. */
-function rubyConstantPath(node: SyntaxNodeLike): Pick<RubyConstantReference, "names" | "anchor"> | null {
-  if (node.type !== "scope_resolution") return null;
-  const names: string[] = [];
-  let current: SyntaxNodeLike | null = node;
-  while (current?.type === "scope_resolution") {
-    const name = current.childForFieldName("name");
-    if (name?.type !== "constant") return null;
-    names.unshift(name.text);
-    current = current.childForFieldName("scope");
-  }
-  if (!current) return { names, anchor: "top-level" };
-  if (current.type === "self") return { names, anchor: "self" };
-  if (current.type !== "constant") return null;
-  return { names: [current.text, ...names], anchor: "lexical" };
-}
-
-/** A Ruby constant path and its proven lexical namespaces. */
-export function readRubyConstantReference(
-  scopeResolution: SyntaxNodeLike,
-  index: ProjectIndex,
-  mod: ModuleIndex,
-): RubyConstantReference | null {
-  const path = rubyConstantPath(scopeResolution);
-  if (!path) return null;
-  const namespaces = rubyEnclosingNamespaces(scopeResolution, index, mod);
-  return { ...path, namespaces: namespaces ?? [], ...(namespaces ? {} : { unprovenNamespace: true }) };
-}
-
-/** The exports a Ruby constant path may name, nearest scope first: each lexical namespace outward, then the top level. */
-function rubyConstantCandidates({ names, anchor, namespaces }: RubyConstantReference): string[] {
-  const written = names.join("::");
-  if (anchor === "top-level") return [written];
-  if (anchor === "self") return namespaces.length ? [`${namespaces[namespaces.length - 1]!}::${written}`] : [];
-  return [...namespaces.toReversed().map((namespace) => `${namespace}::${written}`), written];
-}
-
-/** The first constant of a Ruby constant path (`Outer` for `Outer::Inner::Tool`). */
-function rubyConstantRoot(path: string): string {
-  return path.split("::", 1)[0]!;
-}
-
-/**
- * The files each root constant may be declared in: the current file, and every file a `require` brought a top-level
- * constant of that name from (those arrive as namespace imports named for the constant). One pass reads the imports for
- * every candidate path of a reference.
- */
-function rubyConstantFilesByRoot(mod: ModuleIndex, roots: ReadonlySet<string>): Map<string, string[]> {
-  const filesByRoot = new Map<string, string[]>();
-  const seen = new Set<string>();
-  const add = (root: string, file: string): void => {
-    const key = `${root}\0${fileIdentityKey(file)}`;
-    if (seen.has(key)) return;
-    seen.add(key);
-    const files = filesByRoot.get(root);
-    if (files) files.push(file);
-    else filesByRoot.set(root, [file]);
-  };
-  for (const imp of mod.imports) {
-    if (imp.kind !== "namespace" || typeof imp.resolved !== "string" || !roots.has(imp.localNS)) continue;
-    add(imp.localNS, imp.resolved);
-  }
-  for (const root of roots) add(root, mod.file);
-  return filesByRoot;
-}
-
-/**
- * `Outer::Inner::Tool` is one constant path. Nested classes are exported under that path, not as bare `Tool`, so the
- * chain has to ask for the qualified export of each file that may declare it. The definition is the one declaration the
- * path names; `null` is an ambiguous path, and `undefined` one no export names.
- */
-function resolveRubyQualifiedConstantPath(
-  index: ProjectIndex,
-  path: string,
-  files: readonly string[],
-): SymbolDef | null | undefined {
-  const hits: SymbolDef[] = [];
-  for (const file of files) {
-    const hit = resolveExport(index, file, path, { allowLocalFallback: false });
-    if (hit?.kind !== "resolved") continue;
-    if (
-      hits.some(
-        (candidate) =>
-          fileIdentityKey(candidate.file) === fileIdentityKey(hit.def.file) &&
-          candidate.localName === hit.def.localName &&
-          candidate.range.start.line === hit.def.range.start.line &&
-          candidate.range.start.column === hit.def.range.start.column,
-      )
-    ) {
-      continue;
-    }
-    hits.push(hit.def);
-  }
-  if (!hits.length) return undefined;
-  return hits.length === 1 ? hits[0]! : null;
-}
-
-/**
- * The one declaration a Ruby constant path names, searching the lexical namespaces as Ruby does: the nearest scope that
- * declares the path decides, and an ambiguous declaration there ends the search with no answer. Shared by goto, the
- * detailed graph, and member navigation, so a qualified base names the same constant everywhere.
- */
-export function resolveRubyConstantReference(
-  index: ProjectIndex,
-  mod: ModuleIndex,
-  reference: RubyConstantReference,
-): SymbolDef | null {
-  if (reference.unprovenNamespace) return null;
-  const candidates = rubyConstantCandidates(reference);
-  if (!candidates.length) return null;
-  const filesByRoot = rubyConstantFilesByRoot(mod, new Set(candidates.map(rubyConstantRoot)));
-  for (const candidate of candidates) {
-    const found = resolveRubyQualifiedConstantPath(
-      index,
-      candidate,
-      filesByRoot.get(rubyConstantRoot(candidate)) ?? [],
-    );
-    if (found !== undefined) return found;
-  }
-  return null;
-}
-
-/** The Ruby constant path whose last name is `node`: the name of a `scope_resolution`. */
-function rubyConstantReferenceEndingAt(
-  node: SyntaxNodeLike,
-  index: ProjectIndex,
-  mod: ModuleIndex,
-): RubyConstantReference | null {
-  if (node.type !== "constant") return null;
-  const owner = node.parent;
-  if (owner?.type !== "scope_resolution") return null;
-  const ownerName = owner.childForFieldName("name");
-  if (!ownerName || ownerName.startIndex !== node.startIndex || ownerName.endIndex !== node.endIndex) return null;
-  return readRubyConstantReference(owner, index, mod);
-}
-
-/**
- * Whether a Ruby constant path that no declaration proves cannot name anything a project declares: it has no qualifier
- * to read through (`::Base`), or its qualifier is declared nowhere (`ActiveRecord::Base`). A `self::Base` path may reach
- * an inherited constant, and a declared qualifier may be reopened in several files, so both keep the generic lookup.
- */
-function rubyConstantPathIsUndeclared(
-  index: ProjectIndex,
-  mod: ModuleIndex,
-  sup: LanguageSupport,
-  reference: RubyConstantReference,
-): boolean {
-  if (reference.anchor === "self") return false;
-  if (reference.names.length === 1) return true;
-  return !resolveRubyVisibleConstant(index, mod, sup, reference.names[0]!);
 }
 
 type JvmPackageSymbolIndex = {
@@ -2186,25 +1980,8 @@ export async function resolveMemberAccessDefinition(
     });
     if (result !== undefined) return result;
   }
-  if (traversal?.constantPaths) {
-    const reference = rubyConstantReferenceEndingAt(node, index, mod);
-    if (reference) {
-      const definition = resolveRubyConstantReference(index, mod, reference);
-      if (definition) {
-        return okGoToResult(index, definition, {
-          via: { exportedName: reference.names.join("::") },
-          resolution: "member-access",
-          confidence: "medium",
-        });
-      }
-      if (reference.unprovenNamespace) return { status: "not_found", reason: UNRESOLVED_QUALIFIED_TYPE_REASON };
-      // The tail of a constant whose qualifier no project file declares (`ActiveRecord::Base`) is a member of that
-      // external qualifier, and a top-level `::Base` has no qualifier to read through, so its own spelling must not bind
-      // a constant of that name.
-      if (rubyConstantPathIsUndeclared(index, mod, sup, reference)) {
-        return { status: "not_found", reason: UNRESOLVED_QUALIFIED_TYPE_REASON };
-      }
-    }
+  if (traversal?.constantPaths && node.type === "constant" && node.parent?.type === "scope_resolution") {
+    return rubyConstantResult(index, mod, node);
   }
   const parent = node.parent;
   if (!parent || !sup.supportsCrossModuleSymbols) {
@@ -2312,6 +2089,11 @@ export async function resolveMemberAccessDefinition(
     }
   };
   const resolveExpressionStep = async (expr: SyntaxNodeLike): Promise<ResolvedExport | null> => {
+    if (traversal?.constantPaths && (expr.type === "constant" || expr.type === "scope_resolution")) {
+      const reference = readRubyConstantReference(expr, index);
+      const def = reference && resolveRubyConstantReference(index, mod, reference);
+      return def ? { kind: "resolved", def } : null;
+    }
     if (typeNameType && expr.type === typeNameType) {
       const resolution = await resolveJvmTypeName(index, mod, { source, tree, sup }, ensureScopeIndex(), expr);
       const definition = definitionWithoutDeferredSteps(resolution);
@@ -3452,8 +3234,8 @@ function collectDeclaredBaseTypes(
         return;
       }
     }
-    if (constantPathType && core.type === constantPathType) {
-      const reference = readRubyConstantReference(core, index, mod);
+    if (constantPathType && (core.type === constantPathType || core.type === "constant")) {
+      const reference = readRubyConstantReference(core, index);
       if (!reference) {
         addUnproven();
         return;
@@ -6111,22 +5893,6 @@ function memberDeclaringLocals(mod: ModuleIndex, typeName: string, normalize: (n
   return mod.locals.filter((local) => normalize(local.localName) === normalized && declaresMembers(local));
 }
 
-/**
- * Ruby constant visible the same way go-to-definition resolves a bare `Widget`:
- * a same-file declaration, or the class a `require` brought in. Not project-wide.
- * Every caller selects it from a Ruby-only fact (`visibleConstantTypes`, `constantPaths`) or the Ruby graph pass.
- */
-export function resolveRubyVisibleConstant(
-  index: ProjectIndex,
-  mod: ModuleIndex,
-  sup: LanguageSupport,
-  typeName: string,
-): SymbolDef | null {
-  const resolved = genericNamedImportStage(index, mod, mod.file, sup, typeName);
-  if (resolved?.status !== "ok") return null;
-  return declaresMembers(resolved.definition) ? resolved.definition : null;
-}
-
 /** Proven PHP `extends` base, using the same simple-name lookup as `parent::`. */
 function resolvePhpProvenBaseClass(
   index: ProjectIndex,
@@ -6369,6 +6135,11 @@ async function resolveReceiverDefinition(
   }
   if (constructor) {
     const construction = syntax.policy?.receiverResolution?.construction;
+    if (syntax.policy?.receiverResolution?.access?.constantPaths) {
+      const result = await resolveExpression(constructor);
+      const def = result?.kind === "resolved" ? asMemberContainer(index, result.def) : undefined;
+      return def ? { def, memberScope: "instance" } : null;
+    }
     if (construction?.scopePathTypes) {
       if (!tree || bindsTypeParameter(sliceText(constructor, source), constructor, source, sup)) return null;
       const ownerPath = cppQualifiedNameSegments(constructor, source);
@@ -6437,18 +6208,6 @@ async function resolveReceiverDefinition(
         def: constructed,
         memberScope: hasStaticMemberDistinction(sup.id) ? "instance" : "any",
       };
-    }
-    // A Ruby `require` exposes a class as a namespace import. A bare constant already
-    // resolves through the named/import stage; `Klass.new` must use that same path
-    // so goto, references, and call edges agree. Same-file classes returned above.
-    if (construction?.visibleConstantTypes && typedLocals.length === 0) {
-      const rubyType = resolveRubyVisibleConstant(index, mod, sup, typeName);
-      if (rubyType) {
-        return {
-          def: rubyType,
-          memberScope: hasStaticMemberDistinction(sup.id) ? "instance" : "any",
-        };
-      }
     }
     if (typedLocals[0]) {
       return {

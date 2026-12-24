@@ -2,13 +2,13 @@ import { supportForFileWithoutHeaderSample } from "../languages.js";
 import { fileIdentityKey } from "../util/paths.js";
 import type { ImportBinding } from "./import-types.js";
 import { csharpShadowedStarsMayHold, resolveImported } from "./navigation-resolve.js";
-import { localExportsNamed } from "./reference-query-index.js";
+import { localExportsByName } from "./reference-query-index.js";
 import { sameDef } from "./reference-context.js";
-import { SymbolKind, type ModuleIndex, type ProjectIndex, type SymbolDef } from "./types.js";
+import type { ModuleIndex, ProjectIndex, SymbolDef } from "./types.js";
 import { createUnionFind } from "../util/collections.js";
 import { compareStrings } from "../util/strings.js";
 import { importNamePolicyFor } from "./name-lookup-policies/imports.js";
-import type { StarImportDeps, StarImportRules } from "./import-name-types.js";
+import type { StarImportRules } from "./import-name-types.js";
 
 /**
  * What a language does when more than one star import can see the same simple name.
@@ -26,9 +26,8 @@ import type { StarImportDeps, StarImportRules } from "./import-name-types.js";
  * binding is not a star import.
  *
  * Ruby stays `ambiguous` only when the same simple name is two qualified paths.
- * One qualified constant path is one constant: every part the use site's load
- * closure can see is a reopening, including when a third file loads both and
- * neither file loads the other. C and C++ functions are grouped by the callable
+ * A Ruby constant has one path across the project, independent of load edges.
+ * C and C++ functions are grouped by the callable
  * family in `navigation.ts` (same qualified name and signature); different
  * signatures are overloads, not star ambiguity. Same-name typedefs and structs
  * stay ambiguous.
@@ -391,20 +390,14 @@ export function resolveStarImportedNamespace(
 export type RubyReopenedConstant = {
   /** Other declarations of this constant. The queried declaration is not included. */
   parts: SymbolDef[];
-  /** Kept for callers. Source is not re-read, so the part list is not truncated that way. */
+  /** Conflicting declarations prevent treating every opening as one reference family. */
   incomplete: boolean;
 };
 
-const STAR_IMPORT_DEPS: StarImportDeps = { localExportsNamed };
-
-/**
- * Other declarations of this qualified constant in the same load component.
- * A third file that requires both sides is enough; the two files need not require
- * each other. Files that are never loaded together stay apart.
- */
+/** Other declarations of this project-wide constant. */
 export function findRubyReopenedConstantParts(index: ProjectIndex, def: SymbolDef): RubyReopenedConstant {
   const languageId = supportForFileWithoutHeaderSample(def.file, index.languageExtensions)?.id;
   const reopenedParts = importNamePolicyFor(languageId).star?.reopenedParts;
-  if (!reopenedParts || def.kind !== SymbolKind.Class) return { parts: [], incomplete: false };
-  return reopenedParts(index, def, STAR_IMPORT_DEPS);
+  if (!reopenedParts) return { parts: [], incomplete: false };
+  return reopenedParts(index, def, localExportsByName(index));
 }

@@ -282,11 +282,7 @@ export async function expectRubyMemberCalls(
   }
 }
 
-/**
- * A caller that never requires the declaring file, as under Rails or Zeitwerk, which load by constant name. Its `?`,
- * `!`, and `=` calls on a `Box` are candidates the index cannot prove, so the references to those names stay partial.
- * The plain `empty` that the caller never writes is excluded by the Bloom filter and stays complete.
- */
+/** A caller that never requires the declaring file, as under Rails or Zeitwerk. */
 export const RUBY_SUFFIX_LINES: Record<string, string[]> = {
   "box.rb": [
     "class Box",
@@ -314,12 +310,12 @@ export const RUBY_SUFFIX_SOURCES: Record<string, string> = Object.fromEntries(
   Object.entries(RUBY_SUFFIX_LINES).map(([name, lines]) => [name, lines.join("\n")]),
 );
 
-/** Declaration line and token in `box.rb`, then the coverage `findReferences` reports for it. */
-const RUBY_SUFFIX_COVERAGE: ReadonlyArray<readonly [line: number, token: string, coverage: "complete" | "partial"]> = [
-  [2, "empty?", "partial"],
-  [3, "empty", "complete"],
-  [4, "clear!", "partial"],
-  [5, "label", "partial"],
+/** Declaration line and token in `box.rb`, then the proven call in `lone.rb` (none for the plain `empty`). */
+const RUBY_SUFFIX_COVERAGE: ReadonlyArray<readonly [line: number, token: string, use?: number]> = [
+  [2, "empty?", 4],
+  [3, "empty"],
+  [4, "clear!", 5],
+  [5, "label", 6],
 ];
 
 export async function expectRubySuffixCoverage(
@@ -327,17 +323,32 @@ export async function expectRubySuffixCoverage(
   paths: Readonly<Record<string, string>>,
   phase = "index",
 ): Promise<void> {
-  for (const [line, token, coverage] of RUBY_SUFFIX_COVERAGE) {
+  for (const [line, token, use] of RUBY_SUFFIX_COVERAGE) {
     const label = `${phase}: ${token}`;
     const text = RUBY_SUFFIX_LINES["box.rb"]![line - 1]!;
     const result = await findReferences(index, { file: paths["box.rb"]!, line, column: text.indexOf(token) + 1 });
     expect(result.status, label).toBe("ok");
     if (result.status !== "ok") continue;
-    // The unproven receiver calls in lone.rb are not listed; the coverage says that they were not checked.
+    const expected = [`${fileIdentityKey(paths["box.rb"]!)}:${line}`];
+    if (use) expected.push(`${fileIdentityKey(paths["lone.rb"]!)}:${use}`);
     expect(
       result.references.map((reference) => `${fileIdentityKey(reference.file)}:${reference.range.start.line}`),
       label,
-    ).toEqual([`${fileIdentityKey(paths["box.rb"]!)}:${line}`]);
-    expect(result.referenceCoverage.state, label).toBe(coverage);
+    ).toEqual(expected);
+    expect(result.referenceCoverage.state, label).toBe("complete");
   }
+  const graph = await buildSymbolGraphDetailed(index);
+  const calls = graph.edges
+    .filter((edge) => graph.nodes.get(edge.from)?.name === "check" && edge.label !== "member_of")
+    .map((edge) => {
+      const target = graph.nodes.get(edge.to)!;
+      return [edge.label, target.name, fileIdentityKey(target.file)];
+    });
+  const box = fileIdentityKey(paths["box.rb"]!);
+  expect(calls.sort(), phase).toEqual([
+    ["calls", "clear!", box],
+    ["calls", "empty?", box],
+    ["calls", "label=", box],
+    ["instantiates", "Box", box],
+  ]);
 }

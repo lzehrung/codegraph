@@ -60,6 +60,7 @@ import { BATCH6_RENAME_ROWS, CSHARP_RENAME_BOUNDARY_SOURCES } from "./helpers/cs
 import {
   EXTERNAL_SUPERTYPE_FORMS,
   EXTERNAL_SUPERTYPE_RENAME_ROWS,
+  RUBY_PROJECT_SUPERTYPE_ROWS,
   UNRESOLVED_PROJECT_SUPERTYPE_ROWS,
 } from "./helpers/external-supertype-rename-fixtures.js";
 import {
@@ -278,6 +279,21 @@ describe("outside supertype member rename safety", () => {
       expect(outsideReason(preview)?.provenance.reason).toContain(row.external);
       expect((await previewMember(snapshot, decoy, member)).safe).toBe(true);
     });
+  });
+
+  it.each(RUBY_PROJECT_SUPERTYPE_ROWS)("follows the indexed $form base to its outside parent", async (row) => {
+    await withBatch3Fixture(
+      "cg-ruby-ancestor-",
+      { ...row.sources, "decoy.rb": "class Base; end\n" },
+      async ({ root }) => {
+        const snapshot = await coldSnapshot(root);
+        for (const name of ["run", "helper"]) {
+          const preview = await previewMember(snapshot, row.owner, name);
+          expect(preview.safe).toBe(false);
+          expect(outsideReason(preview)?.provenance.reason).toContain("Outside");
+        }
+      },
+    );
   });
 
   it.each(UNRESOLVED_PROJECT_SUPERTYPE_ROWS)("does not label an indexed $form base as outside", async (row) => {
@@ -1693,6 +1709,20 @@ describe("rename preview", () => {
     expect(result.unsafeSites.some((site) => site.reason === "unresolved_reference")).toBe(true);
   });
   it.each([
+    {
+      name: "a Vue script block",
+      files: {
+        "panel.vue": '<script lang="ts">\nexport { value as value } from "./service.js";\n</script>\n',
+        "barrel.ts": 'export * as group from "./panel.vue";\n',
+      },
+    },
+    {
+      name: "a Svelte module script",
+      files: {
+        "panel.svelte": '<script context="module">\nexport { value as value } from "./service.js";\n</script>\n',
+        "barrel.ts": 'export * as group from "./panel.svelte";\n',
+      },
+    },
     {
       name: "export-star forwarding",
       files: {

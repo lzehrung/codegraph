@@ -232,6 +232,38 @@ export const rubyCells: MatrixCell[] = [
     edge: { label: "calls", fromFile: "use.rb", fromName: "call_derived" },
   },
   {
+    id: "ruby/inherited-member-lexical-base",
+    language: "ruby",
+    callForm: "inherited-member",
+    files: {
+      "base.rb": "module Shapes\n  class Base\n    def area; 1; end\n  end\nend\n",
+      "decoy.rb": "class Base\n  def area; 0; end\nend\n",
+      "use.rb":
+        "module Shapes\n  module Round\n    class Disk < Base\n      def measure; self.area; end\n    end\n  end\nend\n",
+    },
+    use: { file: "use.rb", line: 4, token: "area" },
+    expected: { file: "base.rb", line: 3, token: "area" },
+    decoy: { file: "decoy.rb", line: 2, token: "area" },
+    decoyKind: "callable",
+    edge: { label: "calls", fromFile: "use.rb", fromName: "measure" },
+  },
+  {
+    id: "ruby/super-lexical-base",
+    language: "ruby",
+    callForm: "super-call",
+    files: {
+      "base.rb": "module Shapes\n  class Base\n    def area; 1; end\n  end\nend\n",
+      "decoy.rb": "class Base\n  def area; 0; end\nend\n",
+      "use.rb": "module Shapes\n  class Disk < Base\n    def area; super; end\n  end\nend\n",
+    },
+    use: { file: "use.rb", line: 3, token: "super" },
+    keywordUse: true,
+    expected: { file: "base.rb", line: 3, token: "area" },
+    decoy: { file: "decoy.rb", line: 2, token: "area" },
+    decoyKind: "callable",
+    edge: { label: "calls", fromFile: "use.rb", fromName: "area" },
+  },
+  {
     id: "ruby/inherited-member-qualified-base",
     language: "ruby",
     callForm: "inherited-member",

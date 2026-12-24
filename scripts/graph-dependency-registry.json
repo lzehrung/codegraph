@@ -1014,27 +1014,6 @@
       "reason": "Keyed by one file's syntax tree; a unit reaches the key only through a recorded syntax read of that file, and the value depends on the key alone."
     },
     {
-      "file": "src/indexer/name-lookup-policies/ruby-imports.ts",
-      "kind": "module-scan",
-      "site": "for (const mod of index.byFile.values()) {",
-      "key": "module-scan",
-      "reason": "RecordingModuleMap records the module-scan key for a reader under a recorder; the table it builds is also covered by its accessor's key."
-    },
-    {
-      "file": "src/indexer/name-lookup-policies/ruby-imports.ts",
-      "kind": "per-index-cache",
-      "site": "const rubyLoadComponentCache = new WeakMap<ProjectIndex, Map<string, ReadonlySet<string>>>();",
-      "key": "family:ruby",
-      "reason": "Read only by ruby units, which record the language-wide key (LANGUAGE_WIDE_KEY_FAMILIES in src/graphs/symbol-graph-detailed.ts)."
-    },
-    {
-      "file": "src/indexer/name-lookup-policies/ruby-imports.ts",
-      "kind": "per-index-cache",
-      "site": "const rubyStarAdjacencyCache = new WeakMap<ProjectIndex, Map<string, readonly string[]>>();",
-      "key": "family:ruby",
-      "reason": "Read only by ruby units, which record the language-wide key (LANGUAGE_WIDE_KEY_FAMILIES in src/graphs/symbol-graph-detailed.ts)."
-    },
-    {
       "file": "src/indexer/name-lookup-policies/swift-callable.ts",
       "kind": "per-index-cache",
       "site": "const swiftCandidateCaches = new WeakMap<ProjectIndex, SwiftCandidateCache>();",
@@ -1517,9 +1496,9 @@
     {
       "file": "src/indexer/reference-query-index.ts",
       "kind": "per-index-cache",
-      "site": "const localExportsByName = perIndexCache((index): ReadonlyMap<string, readonly LocalExportRef[]> => {",
+      "site": "export const localExportsByName = perIndexCache((index): LocalExportTable => {",
       "key": "family:*",
-      "reason": "perIndexCache records the all-modules key on every read and fills each table with recording suspended: each table aggregates every module."
+      "reason": "The shared qualified export table includes Ruby constant openings and their written ancestry. perIndexCache records the all-modules key on every read and fills it with recording suspended."
     },
     {
       "file": "src/indexer/reference-query-index.ts",

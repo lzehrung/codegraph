@@ -1,5 +1,5 @@
 import type { OwnerHooks } from "./types.js";
-import type { RubyConstantReference } from "./ruby-owner-types.js";
+import { readRubyConstantReference, resolveRubyConstantReference } from "../name-lookup-policies/ruby-constants.js";
 
 export const rubyQualifiedOwner: NonNullable<OwnerHooks["qualified"]> = (
   index,
@@ -8,10 +8,13 @@ export const rubyQualifiedOwner: NonNullable<OwnerHooks["qualified"]> = (
   path,
   _normalize,
   _sup,
-  _use,
+  use,
   deps,
 ) => {
-  const reference: RubyConstantReference = { names: [baseName, ...path], anchor: "lexical", namespaces: [] };
-  const definition = deps.resolveRubyConstantReference(index, mod, reference);
+  const reference = use
+    ? readRubyConstantReference(use.node, index)
+    : { names: [baseName, ...path], anchor: "lexical" as const, namespaces: [] };
+  if (!reference) return null;
+  const definition = resolveRubyConstantReference(index, mod, reference);
   return definition ? (deps.memberContainerForDefinition(index, definition) ?? null) : null;
 };
