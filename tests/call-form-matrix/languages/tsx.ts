@@ -7,6 +7,7 @@ import { typeParameterReceiverCell } from "../../helpers/type-parameter-receiver
 import {
   exportAssignmentReceiverCell,
   interfacePropertyCell,
+  redeclaredPropertyCell,
 } from "../../helpers/typescript-interface-properties-fixture.js";
 
 const written = writtenReceivers("tsx");
@@ -15,6 +16,7 @@ export const tsxOmissions: readonly CallFormOmission[] = written.omissions;
 export const tsxCells: MatrixCell[] = [
   ...written.cells,
   interfacePropertyCell("tsx"),
+  redeclaredPropertyCell("tsx"),
   exportAssignmentReceiverCell("tsx"),
   closureParameterShadowCell("tsx"),
   ...loopCatchShadowCells("tsx"),

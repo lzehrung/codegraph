@@ -1,0 +1,1 @@
+Go rename previews check one owner namespace for fields, methods, and embedded names with provable build tag exclusions.

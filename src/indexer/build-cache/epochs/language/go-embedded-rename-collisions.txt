@@ -1,0 +1,1 @@
+Go rename preview checks implicit embedded field names in their struct's member namespace.

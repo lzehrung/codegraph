@@ -10,7 +10,13 @@ import { sliceText, toRange } from "../../util/ast.js";
 import { bloomFilterMayContainName } from "../../util/bloom-filter.js";
 import { fileIdentityKey } from "../../util/paths.js";
 import { getCompilationUnitPeers, type CompilationUnitPeers } from "../compilation-units.js";
-import { goBuildTagsOppose, goBuildTagPair, isGoPackageFunction, isGoPackageVariable } from "../go-build-tags.js";
+import {
+  goBuildTagsOppose,
+  goBuildTagPair,
+  goMethodReceiverName,
+  isGoPackageFunction,
+  isGoPackageVariable,
+} from "../go-build-tags.js";
 import { namedImportStageFor } from "../name-import-stages/index.js";
 import type { BareNameUse } from "../name-resolution-types.js";
 import { definitionForBinding, getOrBuildScopeIndex } from "../navigation-local.js";
@@ -1017,6 +1023,69 @@ function goEmbeddedFieldType(name: SyntaxNodeLike): SyntaxNodeLike | null {
   if (field?.type !== "field_declaration" || field.childForFieldName("name")) return null;
   return field.childForFieldName("type") ?? type;
 }
+
+// Android, iOS and illumos are not independent tags (they imply linux, darwin and solaris).
+const GOOS = /^(aix|darwin|dragonfly|freebsd|js|linux|netbsd|openbsd|plan9|solaris|wasip1|windows)$/u;
+function goRenameTagsOppose(left = "", right = ""): boolean {
+  return left !== right && (goBuildTagsOppose(left, right) || (GOOS.test(left) && GOOS.test(right)));
+}
+
+function* goRenameMatches({ index, file, mod, parsed }: GoTypeSite, body: SyntaxNodeLike, key: string, tag?: string) {
+  const normalize = parsed.sup.normalizeIdentifier;
+  const list = body.namedChildren.find((child) => child.type === "field_declaration_list");
+  for (const field of list?.namedChildren ?? []) {
+    if (field.type !== "field_declaration") continue;
+    const type = !field.childForFieldName("name") && field.childForFieldName("type");
+    const embedded = type && goEmbeddedNominalType(type)?.name;
+    if (embedded && normalize(embedded.text) === key) yield { file, range: toRange(embedded) };
+    for (const child of field.namedChildren)
+      if (child.type === "field_identifier" && normalize(child.text) === key) yield { file, range: toRange(child) };
+  }
+  const name = body.parent?.childForFieldName("name");
+  if (!name || goPackageTypeSpec(name)?.type !== "type_spec") return;
+  const owner = normalize(name.text);
+  for (const peer of getCompilationUnitPeers(index, file).files) {
+    const module = index.byFile.get(fileIdentityKey(peer));
+    if (!module || goRenameTagsOppose(mod.goBuildTag, module.goBuildTag)) continue;
+    if (goRenameTagsOppose(tag, module.goBuildTag)) continue;
+    for (const method of goFileMembers(module.locals, normalize).methods.get(owner) ?? [])
+      if (normalize(method.localName) === key) yield method;
+  }
+}
+
+/** An embedded field's written type head is also its declaration in the struct's member namespace. */
+export const goRenameMemberCollisions: NonNullable<MemberLookupPolicy["renameMemberCollisions"]> = async function* (
+  index,
+  target,
+  newName,
+  references,
+) {
+  const renamesType = target.kind === SymbolKind.TypeAlias;
+  const renamesMethod = target.callable?.kind === "instance-method";
+  if (!renamesType && !renamesMethod && target.kind !== SymbolKind.Variable) return;
+  for (const { file, range } of renamesType ? references : [target]) {
+    const start = range.start.index;
+    const mod = index.byFile.get(fileIdentityKey(file));
+    const parsed = mod && start !== undefined && (await tryEnsureParsedContextForIndex(index, file));
+    if (!mod || !parsed || start === undefined) continue;
+    const name = parsed.tree.rootNode.descendantForIndex(start, start);
+    const key = parsed.sup.normalizeIdentifier(newName);
+    if (key === parsed.sup.normalizeIdentifier(target.localName)) return;
+    const site = { index, file, mod, parsed };
+    if (renamesMethod) {
+      const receiver = name.parent && goMethodReceiverName(name.parent);
+      const owner = receiver && (await goNamedOwner(site, { name: receiver }));
+      const body = owner && owner.declaration.childForFieldName("type");
+      if (owner && body) yield* goRenameMatches(owner.site, body, key, mod.goBuildTag);
+      continue;
+    }
+    const type = renamesType ? goEmbeddedFieldType(name) : name;
+    if (!type || (!renamesType && !goDeclaresStructField(name))) continue;
+    const field = type.parent;
+    const body = (field?.type === "pointer_type" ? field.parent : field)?.parent?.parent;
+    if (body?.type === "struct_type") yield* goRenameMatches(site, body, key);
+  }
+};
 
 /** The synthetic field is useful as a written receiver but is not itself a public symbol. */
 export const goReceiverMemberTarget: NonNullable<OwnerHooks["receiverMemberTarget"]> = (index, member, parsed) => {

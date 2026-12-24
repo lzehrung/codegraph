@@ -22,6 +22,8 @@ import {
   type SymbolGraph,
 } from "../src/index.js";
 import { clearMemoryCache, closeDiskCacheDatabase } from "../src/indexer/build-cache.js";
+import { defNodeId } from "../src/graphs/symbol-graph.js";
+import { createAgentSession } from "../src/agent/session.js";
 import { createTestIndexFromFiles } from "./test-utils.js";
 import { fileIdentityKey } from "../src/util/paths.js";
 import { resolveModuleExports } from "../src/indexer/navigation-resolve.js";
@@ -77,6 +79,213 @@ function callTargetIds(graph: SymbolGraph, caller: string): string[] {
 }
 
 describe("TypeScript and JavaScript navigation", () => {
+  it.each(["ts", "tsx"] as const)(
+    "keeps calls on the declaring interface level as a property redeclaration comes and goes in %s",
+    async (extension) => {
+      const base = "export interface Base {\n  run(): void;\n  other(): void;\n}\n";
+      const derived = [
+        'import type { Base } from "./base";',
+        'import type { Mid } from "./mid";',
+        "export interface Child extends Mid { SHADOW }",
+        "export interface Deep extends Child {}",
+        "interface Merged { SHADOW }",
+        "interface Merged extends Base {}",
+        "type Alias = { run(): void };",
+        "interface FromAlias extends Alias { SHADOW }",
+        "interface Plain { run: () => void }",
+        "type PlainAlias = { run: () => void };",
+        "interface Method extends Base { run(): void }",
+        "class ClassBase { run(): void {} }",
+        "class ClassChild extends ClassBase { run = () => {} }",
+        "",
+        "export function deep(x: Deep) { return x.run(); }",
+        "export function merged(x: Merged) { return x.run(); }",
+        "export function alias(x: FromAlias) { return x.run(); }",
+        "export function plain(x: Plain) { return x.run(); }",
+        "export function plainAlias(x: PlainAlias) { return x.run(); }",
+        "export function ownMethod(x: Method) { return x.run(); }",
+        "export function classField(x: ClassChild) { return x.run(); }",
+        "export function base(x: Base) { return x.run(); }",
+        "export function inherited(x: Child) { return x.other(); }",
+      ].join("\n");
+      const fileName = `derived.${extension}`;
+      const midFile = `mid.${extension}`;
+      const mid = 'import type { Base } from "./base";\nexport interface Mid extends Base { SHADOW }';
+      const useFile = `consumer.${extension}`;
+      const call = extension === "tsx" ? "<span>{x.run()}</span>" : "x.run()";
+      const consumer = `import type { Child } from "./derived";\nexport function child(x: Child) { return ${call}; }`;
+      const without = derived.replaceAll("SHADOW", "");
+      const withProperty = derived.replaceAll("SHADOW", "run: () => void");
+      const moved = withProperty.replace("Child extends Mid { run: () => void }", "Child extends Mid {}");
+      const fixture = await project({
+        [`base.${extension}`]: base,
+        [midFile]: mid.replace("SHADOW", ""),
+        [fileName]: without,
+        [useFile]: consumer,
+        [`decoy.${extension}`]: "export interface Child { run(): void; other(): void }",
+      });
+      const disk = { cache: "disk", cacheLocation: "project", threads: 1 } as const;
+      const memory = { cache: "memory", threads: 1 } as const;
+      const memorySession = createAgentSession({ root: fixture.root, buildOptions: memory });
+      const diskSession = createAgentSession({ root: fixture.root, buildOptions: disk });
+      const observe = async (index: ProjectIndex, graph: SymbolGraph, text: string) => {
+        const goto = await Promise.all(
+          Array.from({ length: 10 }, (_, offset) => {
+            const line = offset ? offset + 14 : 2;
+            return goToDefinition(index, {
+              file: fixture.file(offset ? fileName : useFile),
+              line,
+              column: columnOf(offset ? text : consumer, line, line === 23 ? ".other" : ".run") + 1,
+            });
+          }),
+        );
+        const targets = new Map<string, string>();
+        for (const module of index.byFile.values()) {
+          for (const def of module.locals)
+            targets.set(defNodeId(def), `${path.basename(def.file)}:${def.range.start.line}`);
+        }
+        const calls = graph.edges
+          .filter((edge) => edge.label === "calls")
+          .map(({ from, to }) => [graph.nodes.get(from)?.name ?? from, targets.get(to) ?? to] as const)
+          .sort(([left], [right]) => left.localeCompare(right));
+        return {
+          goto: goto.map((result) =>
+            result.status === "ok"
+              ? `${path.basename(result.definition.file)}:${result.definition.range.start.line}`
+              : result.status,
+          ),
+          calls,
+          edges: graph.edges,
+        };
+      };
+      const baseSite = `base.${extension}:2`;
+      const otherSite = `base.${extension}:3`;
+      const stages = [
+        [without, "", baseSite],
+        [withProperty, "", `${fileName}:3`],
+        [moved, "run: () => void", `${midFile}:2`],
+        [without, "", baseSite],
+      ] as const;
+      try {
+        const answers = [];
+        for (const [text, property, target] of stages) {
+          const shadowed = target !== baseSite;
+          await writeFile(fixture.file(fileName), text);
+          await writeFile(fixture.file(midFile), mid.replace("SHADOW", property));
+          const cold = await buildProjectIndex(fixture.root, { cache: "off", threads: 1 });
+          const expected = await observe(cold, await buildSymbolGraphDetailed(cold), text);
+          expect(expected.goto).toEqual([
+            target,
+            target,
+            shadowed ? `${fileName}:5` : baseSite,
+            `${fileName}:${shadowed ? 8 : 7}`,
+            `${fileName}:9`,
+            `${fileName}:10`,
+            `${fileName}:11`,
+            `${fileName}:13`,
+            baseSite,
+            otherSite,
+          ]);
+          expect(expected.calls).toEqual([
+            ...(!shadowed ? [["alias", `${fileName}:7`]] : []),
+            ["base", baseSite],
+            ...(!shadowed ? [["child", baseSite]] : []),
+            ["classField", `${fileName}:13`],
+            ...(!shadowed ? [["deep", baseSite]] : []),
+            ["inherited", otherSite],
+            ...(!shadowed ? [["merged", baseSite]] : []),
+            ["ownMethod", `${fileName}:11`],
+          ]);
+          memorySession.invalidate();
+          const warm = await memorySession.loadProject();
+          expect(await observe(warm.index, warm.symbolGraph, text)).toEqual(expected);
+          answers.push(expected);
+        }
+        for (const [step, [text, property]] of stages.entries()) {
+          await writeFile(fixture.file(fileName), text);
+          await writeFile(fixture.file(midFile), mid.replace("SHADOW", property));
+          const expected = answers[step];
+          diskSession.invalidate();
+          const warm = await diskSession.loadProject();
+          expect(await observe(warm.index, warm.symbolGraph, text)).toEqual(expected);
+          closeDiskCacheDatabase(fixture.root, disk);
+          clearMemoryCache();
+          const reopenedSession = createAgentSession({ root: fixture.root, buildOptions: disk });
+          try {
+            const reopened = await reopenedSession.loadProject();
+            expect(await observe(reopened.index, reopened.symbolGraph, text)).toEqual(expected);
+          } finally {
+            reopenedSession.invalidate();
+          }
+        }
+      } finally {
+        memorySession.invalidate();
+        diskSession.invalidate();
+        closeDiskCacheDatabase(fixture.root, disk);
+        await rm(fixture.root, { recursive: true, force: true });
+      }
+    },
+  );
+
+  it.each(["ts", "tsx"] as const)(
+    "does not fall through optional, overloaded, and generic property shadows in %s",
+    async (extension) => {
+      const base = [
+        "export interface OptBase { run?(): void }",
+        "export interface OvBase { run(): void; run(value: number): void }",
+        "export interface GenBase<T> { run(value: T): void }",
+      ].join("\n");
+      const file = `variants.${extension}`;
+      const baseFile = `base.${extension}`;
+      const text = [
+        'import type { OptBase, OvBase, GenBase } from "./base";',
+        "interface Opt extends OptBase { run?: () => void }",
+        "interface Ov extends OvBase { run: (value?: number) => void }",
+        "interface Gen<T> extends GenBase<T> { run: (value: T) => void }",
+        "class Impl implements Ov { run = (value?: number) => {} }",
+        "export function optional(x: Opt) { return x.run?.(); }",
+        "export function optionalKeep(x: OptBase) { return x.run?.(); }",
+        "export function overloaded(x: Ov) { return x.run(1); }",
+        "export function overloadedKeep(x: OvBase) { return x.run(1); }",
+        "export function generic(x: Gen<number>) { return x.run(1); }",
+        "export function genericKeep(x: GenBase<number>) { return x.run(1); }",
+        "export function implemented(x: Impl) { return x.run(1); }",
+      ].join("\n");
+      const fixture = await project({ [baseFile]: base, [file]: text });
+      try {
+        const graph = await buildSymbolGraphDetailed(fixture.index);
+        const cases = [
+          ["optional", file, 2, "run?", false],
+          ["optionalKeep", baseFile, 1, "run?", true],
+          ["overloaded", file, 3, "run:", false],
+          ["overloadedKeep", baseFile, 2, "run(value", true],
+          ["generic", file, 4, "run:", false],
+          ["genericKeep", baseFile, 3, "run(", true],
+          ["implemented", file, 5, "run =", true],
+        ] as const;
+        for (const [offset, [caller, targetFile, targetLine, token, calls]] of cases.entries()) {
+          const line = offset + 6;
+          const result = await goToDefinition(fixture.index, {
+            file: fixture.file(file),
+            line,
+            column: columnOf(text, line, ".run") + 1,
+          });
+          expect(result.status, caller).toBe("ok");
+          if (result.status !== "ok") continue;
+          const targetSource = targetFile === file ? text : base;
+          expect(result.definition.file).toBe(fixture.file(targetFile));
+          expect(result.definition.range.start).toMatchObject({
+            line: targetLine,
+            column: columnOf(targetSource, targetLine, token),
+          });
+          expect(callTargetIds(graph, caller)).toEqual(calls ? [defNodeId(result.definition)] : []);
+        }
+      } finally {
+        await rm(fixture.root, { recursive: true, force: true });
+      }
+    },
+  );
+
   it.each(["ts", "tsx"] as const)(
     "resolves a forward type alias after semicolonless generic signatures in %s across disk cache reload",
     async (extension) => {

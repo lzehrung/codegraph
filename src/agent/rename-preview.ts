@@ -9,7 +9,7 @@ import { canonicalizeReferenceDefinition, findRenameReferences } from "../indexe
 import { resolveExport } from "../indexer/navigation-resolve.js";
 import { memberLookupPolicyFor } from "../indexer/member-lookup-policies/index.js";
 import { memberLookupDeps } from "../indexer/navigation-goto.js";
-import { getCachedScope } from "../indexer/navigation-references.js";
+import { getCachedScope, rangesEqual } from "../indexer/navigation-references.js";
 import { resolveEcmaPrivateName } from "../indexer/member-selection.js";
 import { ecmaPrivateNameKey } from "../util/identifiers.js";
 import {
@@ -1096,13 +1096,30 @@ async function addScopeConflicts(
     : undefined;
   const memberCollision = memberCollisionId ? buildSymbolLookup(snapshot).defById.get(memberCollisionId) : undefined;
   if (memberCollision) {
+    const location = normalizeAgentFilePath(snapshot.root, memberCollision.file);
     conflicts.push({
-      file,
-      location: { file, range: memberCollision.range },
+      file: location,
+      location: { file: location, range: memberCollision.range },
       reason: "name_collision",
       existingHandle: semanticSymbolFromDef(snapshot, memberCollision).handle,
       message: `The owning type already declares a member named "${newName}".`,
     });
+  }
+  const memberCollisions = support && memberLookupPolicyFor(support.id).renameMemberCollisions;
+  if (memberCollisions) {
+    for await (const { file, range } of memberCollisions(snapshot.index, target, newName, references)) {
+      const at = normalizeAgentFilePath(snapshot.root, file);
+      const duplicate = conflicts.some(
+        (c) => c.reason === "name_collision" && c.location?.file === at && rangesEqual(c.location.range, range),
+      );
+      if (duplicate) continue;
+      conflicts.push({
+        file: at,
+        location: { file: at, range },
+        reason: "name_collision",
+        message: `The owning type already declares a member named "${newName}".`,
+      });
+    }
   }
 
   const duplicateExport = moduleIndex.exports.find((entry) => {

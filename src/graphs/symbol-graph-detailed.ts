@@ -1537,7 +1537,7 @@ async function runFilePasses(inputs: FileUnitInputs, moduleEntry: ModuleIndex, u
   debug?.lap("beforeModule");
   await emitFunctionBodyEdges(edgePassContext, declarations);
   debug?.lap("functionBodies");
-  await emitMemberOwnershipEdges(edgePassContext, functionNodes, classNodes);
+  await emitMemberOwnershipEdges(edgePassContext, functionNodes, classNodes, moduleParsed);
   if (declarations.referencedFields) {
     for (const field of declarations.referencedFields) {
       const id = unit.ensureNode(field.def);
