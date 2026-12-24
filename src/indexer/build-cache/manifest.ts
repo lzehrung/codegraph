@@ -27,8 +27,8 @@ import {
   type FileKey,
   type PathContext,
 } from "../../util/paths.js";
-import { assertRealPathCandidateWithinRoot } from "../../util/confined-file.js";
-import { isFileSystemErrorCode, isMissingPathError } from "../../util/errors.js";
+import { assertRealPathCandidatesWithinRoot } from "../../util/confined-file.js";
+import { isFileSystemErrorCode } from "../../util/errors.js";
 import { getGitBlobHashes } from "../../util/git.js";
 import { stringifyUnknown } from "../../util/strings.js";
 import { removeStaleTempFiles, writeFileAtomically } from "../../util/atomic-file.js";
@@ -250,15 +250,7 @@ export async function normalizeIndexedFileInputsWithinRoot(
 ): Promise<string[]> {
   const realRoot = await paths.physical(projectRoot);
   const normalized = normalizeIndexedFileInputs(projectRoot, paths, files, label, realRoot);
-  await Promise.all(
-    normalized.map(async (file) => {
-      try {
-        await assertRealPathCandidateWithinRoot(realRoot, file, label);
-      } catch (error) {
-        if (!isMissingPathError(error)) throw error;
-      }
-    }),
-  );
+  await assertRealPathCandidatesWithinRoot(realRoot, normalized, label);
   return normalized;
 }
 

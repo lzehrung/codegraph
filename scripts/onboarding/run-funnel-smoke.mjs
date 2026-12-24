@@ -426,7 +426,7 @@ async function prepareStandaloneRuntime(context) {
   const installedRoot = installManifest.versionRoot;
   const nodeName = context.target.startsWith("win32-") ? "node.exe" : "node";
   const nodePath = path.join(installedRoot, nodeName);
-  const cliPath = path.join(installedRoot, "dist", "cli.js");
+  const cliPath = path.join(installedRoot, "dist", "bin", "cli.js");
   const expectedNative = await runManualCheck(
     context,
     "standalone-native-identity",

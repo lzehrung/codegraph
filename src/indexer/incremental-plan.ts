@@ -15,13 +15,16 @@ import {
 import { computeConfigHash } from "./build-cache/manifest.js";
 import type { BuildOptions, IncrementalBuildOptions } from "./types.js";
 import {
+  isGitProjectRootIgnored,
+  isGitRepo,
   listChangedFileEntries,
   listGitIndexedBlobs,
   listGitSubmoduleDirectories,
   listSubmoduleFiles,
   listUntrackedAndFlaggedFiles,
+  type GitChangedEntries,
 } from "../util/git.js";
-import { errorMessage } from "../util/errors.js";
+import { errorMessage, isMissingPathError } from "../util/errors.js";
 import { IMPORT_RESOLUTION_ROWS, type ExternalSpecifierSeparator } from "./import-resolution-tables.js";
 import { fileIdentityKey, isFileIdentityCaseInsensitive, normalizePath, pathExists } from "../util/paths.js";
 import { mapLimit } from "../util/concurrency.js";
@@ -75,6 +78,28 @@ export async function probePathExistence(
     return [filePath, await pathExists(filePath)] as const;
   });
   return new Map(results);
+}
+
+/** A path's stat, as far as discovery and freshness compare it. */
+export type PathStat = { mtimeMs: number; size: number; isFile: boolean };
+
+/** Stats by probed spelling: null where nothing is, undefined where something is that cannot be read. */
+export type PathStats = ReadonlyMap<string, PathStat | null | undefined>;
+
+async function statPath(filePath: string): Promise<PathStat | null | undefined> {
+  try {
+    const stat = await fsp.stat(filePath);
+    return { mtimeMs: stat.mtimeMs, size: stat.size, isFile: stat.isFile() };
+  } catch (error) {
+    return isMissingPathError(error) || !(await pathExists(filePath)) ? null : undefined;
+  }
+}
+
+async function statPaths(paths: readonly string[]): Promise<Map<string, PathStat | null | undefined>> {
+  // path-identity: spelling -- Callers look an answer up under the spelling they asked about.
+  const uniquePaths = Array.from(new Set(paths));
+  const probe = async (filePath: string) => [filePath, await statPath(filePath)] as const;
+  return new Map(await mapLimit(uniquePaths, PATH_EXISTS_PROBE_CONCURRENCY, probe));
 }
 
 /** A file's stat as the start of a manifest entry's `sig`: `${mtimeMs}:${size}`. */
@@ -140,17 +165,24 @@ export function buildIncrementalGitDiffOptions(opts: IncrementalBuildOptions | u
   return gitOpts;
 }
 
+/** Splits the manifest's files by whether they still exist: as `stats` found them, or by one probe each. */
 export async function partitionTrackedManifestFiles(
   trackedEntries: Record<string, ManifestFileEntry>,
-  concurrency: number = PATH_EXISTS_PROBE_CONCURRENCY,
+  stats?: PathStats,
 ): Promise<TrackedManifestFilePlan> {
   const trackedFileList = Object.keys(trackedEntries);
-  const existence = await probePathExistence(trackedFileList, concurrency);
+  const existence = stats ? undefined : await probePathExistence(trackedFileList);
+  const isMissing = (file: string): boolean => {
+    // path-identity: spelling -- The probe answers under the manifest's own spelling.
+    if (existence) return !existence.get(file);
+    // path-identity: spelling -- The plan stats the manifest's files under the same spelling.
+    return stats?.get(file) === null;
+  };
   const trackedFiles = new Set<string>();
   const deletedTrackedFiles = new Set<string>();
   const unsignedFiles: string[] = [];
   for (const file of trackedFileList) {
-    if (!existence.get(file)) {
+    if (isMissing(file)) {
       deletedTrackedFiles.add(file);
       continue;
     }
@@ -819,6 +851,45 @@ export function findRetiredLinkedEntries(
   return linked.filter((entry) => !listedKeys.has(fileIdentityKey(entry)));
 }
 
+/** The worktree's changes since the manifest's commit `base`, read once per discovery operation. */
+export async function listWorktreeChanges(
+  projectRoot: string,
+  base: string,
+  context: ProjectDiscoveryContext,
+): Promise<GitChangedEntries> {
+  return await listChangedFileEntries(projectRoot, {
+    base,
+    head: "WORKTREE",
+    includeRenameSources: true,
+    includeHiddenSubmoduleChanges: true,
+    discoveryCache: context.git,
+  });
+}
+
+/**
+ * Starts the diff that a plan or an update of `manifest` reads after it hashed the configuration, so that its Git
+ * process runs beside the ones the hash waits for. `listWorktreeChanges` finds the answer, or the failure, in
+ * `context`. Below the top of a work tree the diff waits to hear that Git lists the root. The promise never rejects,
+ * and settles when the process has ended.
+ */
+export async function startWorktreeDiff(
+  projectRoot: string,
+  manifest: Pick<IndexManifest, "lastCommit">,
+  context: ProjectDiscoveryContext,
+): Promise<void> {
+  const { git, paths } = context;
+  if (!manifest.lastCommit) return;
+  try {
+    if (!(await pathExists(path.join(projectRoot, ".git")))) {
+      if (!(await isGitRepo(projectRoot, git))) return;
+      if (await isGitProjectRootIgnored(await paths.physical(projectRoot), git)) return;
+    }
+    await listWorktreeChanges(projectRoot, manifest.lastCommit, context);
+  } catch {
+    // Whoever reads the diff gets the same failure from the context.
+  }
+}
+
 /**
  * The paths to screen for symlinks: recorded links, Git's symlink and possible junction changes, and paths whose
  * names a directory link can bear (`couldBeDirectorySymlink`). Without sufficient Git evidence, screen the paths
@@ -832,13 +903,7 @@ async function findSymlinkCandidates(args: {
 }): Promise<{ paths: string[]; possibleJunctions?: ReadonlySet<string> } | undefined> {
   const { manifest } = args;
   if (!manifest.symlinks || !manifest.lastCommit) return undefined;
-  const changed = await listChangedFileEntries(args.projectRoot, {
-    base: manifest.lastCommit,
-    head: "WORKTREE",
-    includeRenameSources: true,
-    includeHiddenSubmoduleChanges: true,
-    discoveryCache: args.context.git,
-  });
+  const changed = await listWorktreeChanges(args.projectRoot, manifest.lastCommit, args.context);
   if (changed.gitlinks.length) return undefined;
   const watched = new Set([
     ...manifest.symlinks,
@@ -1504,6 +1569,11 @@ export type IncrementalFilePlan = {
   /** The part of `workingTreeDiffFiles` Git cannot report on: submodule and flagged files, verified by stat. */
   hiddenChangeFiles: string[];
   linked: LinkedFilesPlan;
+  /**
+   * The manifest's files as they were before Git's diff read the worktree, and each candidate as it was after. Whatever
+   * changes later differs from them, so they are the freshness baseline of an index that this plan leads to.
+   */
+  stats: PathStats;
 };
 
 export async function resolveIncrementalFilePlan(
@@ -1522,12 +1592,15 @@ export async function resolveIncrementalFilePlan(
   if (opts?.cacheStrict) return null;
   if (!manifest.lastCommit) return null;
 
+  let worktreeDiff: Promise<void> | undefined;
   try {
     const trackedEntries = sanitizeManifestEntriesForRoot(projectRoot, manifest.files);
     const manifestTransient = new Set(
       sanitizeManifestTransientFilesForRoot(projectRoot, projectRoot, manifest.transientFiles),
     );
     const context = discoveryContext ?? createProjectDiscoveryContext(projectRoot);
+    const stats = await statPaths(Object.keys(trackedEntries));
+    if (mode !== "path-poll") worktreeDiff = startWorktreeDiff(projectRoot, manifest, context);
     // A bare listing checks ignore rules: Git lists tracked paths that discovery may now hide. A path-only
     // freshness poll only checks source changes and does not validate the configuration that led to the list.
     const configHash =
@@ -1538,7 +1611,7 @@ export async function resolveIncrementalFilePlan(
       if (configHashChanged(manifest, configHash)) return null;
       if (!(await canUseIncrementalDiscoveryFastPath(projectRoot, opts, context))) return null;
     }
-    const { trackedFiles, unsignedFiles } = await partitionTrackedManifestFiles(trackedEntries);
+    const { trackedFiles, unsignedFiles } = await partitionTrackedManifestFiles(trackedEntries, stats);
 
     // Diff against the working tree, not just the current commit: a file that was
     // `git add`ed but never committed is neither in the manifest (not yet indexed) nor
@@ -1548,13 +1621,7 @@ export async function resolveIncrementalFilePlan(
     // changes together, including new commits made since (working tree reflects those
     // too when clean), so this replaces the narrower commit-to-commit comparison.
     const [diffResult, untrackedResult, candidatesResult, signalsResult] = await Promise.allSettled([
-      listChangedFileEntries(projectRoot, {
-        base: manifest.lastCommit,
-        head: "WORKTREE",
-        includeRenameSources: true,
-        includeHiddenSubmoduleChanges: true,
-        discoveryCache: context.git,
-      }),
+      listWorktreeChanges(projectRoot, manifest.lastCommit, context),
       listUntrackedProjectFiles(
         projectRoot,
         opts?.discovery,
@@ -1635,18 +1702,12 @@ export async function resolveIncrementalFilePlan(
     const files = new Set<string>(trackedFiles);
     const diffFiles = withoutFiles(workingTreeDiffFiles, retiredLinked);
     const acceptedUntracked = withoutFiles(untrackedFiles, retiredLinked);
-    const candidatePaths = [...diffFiles, ...acceptedUntracked];
-    const existence = candidatePaths.length
-      ? await probePathExistence(
-          presentMapped?.size
-            ? candidatePaths.filter((file) => mappedPathObservation(presentMapped, file) === undefined)
-            : candidatePaths,
-        )
-      : new Map<string, boolean>();
-    const exists = (file: string): boolean => {
-      // path-identity: spelling -- Both candidate probes return paths under the spelling they received.
-      return existence.get(file) ?? mappedPathObservation(presentMapped, file) !== undefined;
-    };
+    const isPresentMapped = (file: string): boolean => mappedPathObservation(presentMapped, file) !== undefined;
+    const candidatePaths = [...diffFiles, ...acceptedUntracked].filter((file) => !isPresentMapped(file));
+    // path-identity: spelling -- Each probe answers under the spelling it received.
+    for (const [file, stat] of await statPaths(candidatePaths)) stats.set(file, stat);
+    // path-identity: spelling -- Every candidate that is not mapped was probed under this spelling.
+    const exists = (file: string): boolean => isPresentMapped(file) || stats.get(file) !== null;
     for (const file of diffFiles) if (exists(file)) files.add(file);
     for (const file of acceptedUntracked) if (exists(file)) files.add(file);
     for (const file of linked.files) files.add(file);
@@ -1660,12 +1721,16 @@ export async function resolveIncrementalFilePlan(
       retiredTrackedFiles: hidden.retiredTrackedFiles,
       hiddenChangeFiles: withoutFiles(withoutFiles(hidden.files, excludedTransient), retiredLinked),
       linked,
+      stats,
     };
   } catch {
     // Any failure here (stale/missing manifest commit, transient Git error, ...) means
     // the fast path cannot be trusted. Fall back to a full scan rather than risk an
     // incomplete or stale file list.
     return null;
+  } finally {
+    // An early return must not leave a Git process holding the project directory open.
+    await worktreeDiff;
   }
 }
 export async function resolveIncrementalFileList(

@@ -1,4 +1,5 @@
 import { spawnSync } from "node:child_process";
+import { createHash } from "node:crypto";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
@@ -11,11 +12,13 @@ export function getBundlePaths(rootDir = defaultRootDir) {
   return {
     rootDir,
     entryPoint: path.join(rootDir, "dist", "cli-bootstrap.js"),
+    commandsEntryPoint: path.join(rootDir, "dist", "cli", "command-table.js"),
     workerEntryPoint: path.join(rootDir, "dist", "agent", "query-index", "query-index-worker.js"),
     rawQueryWorkerEntryPoint: path.join(rootDir, "dist", "sqlite", "raw-query-worker.js"),
     unbundledCli: path.join(rootDir, "dist", "cli.js"),
     outdir: path.join(rootDir, "dist", "bin"),
     bundledEntry: path.join(rootDir, "dist", "bin", "cli.js"),
+    bundledCommands: path.join(rootDir, "dist", "bin", "cli-commands.js"),
     bundledWorker: path.join(rootDir, "dist", "bin", "query-index-worker.js"),
     bundledRawQueryWorker: path.join(rootDir, "dist", "bin", "raw-query-worker.js"),
   };
@@ -31,29 +34,48 @@ function createRequireBanner() {
   ].join("\n");
 }
 
+/**
+ * Loads the modules that only servers, worker pools and the installer use when their importer runs. A bundle otherwise
+ * imports them at the top of the file, for every command: Piscina takes about 17 ms, `jsonc-parser` 12 ms and
+ * `node:http` 20 ms, because an ES module import of it also loads undici.
+ */
+const deferRareImports = {
+  name: "codegraph-defer-rare-imports",
+  setup(build) {
+    const rare = /^(?:piscina|jsonc-parser|(?:node:)?(?:http|https|http2|tls))$/;
+    build.onResolve({ filter: rare }, ({ path: specifier, kind }) =>
+      kind === "import-statement" ? { path: specifier, namespace: "deferred-import" } : undefined,
+    );
+    build.onLoad({ filter: rare, namespace: "deferred-import" }, ({ path: specifier }) => ({
+      contents: `module.exports = require(${JSON.stringify(specifier)});`,
+      loader: "js",
+    }));
+  },
+};
+
+/** Leaves the startup code's one import of the commands as an import of their own bundle. */
+const importBundledCommands = {
+  name: "codegraph-import-bundled-commands",
+  setup(build) {
+    build.onResolve({ filter: /\/command-table\.js$/ }, () => ({ path: "./cli-commands.js", external: true }));
+  },
+};
+
 export async function bundleCli({ rootDir = defaultRootDir, logLevel = "warning" } = {}) {
   const paths = getBundlePaths(rootDir);
-  if (!fs.existsSync(paths.entryPoint)) {
-    throw new Error(`Missing CLI build input: ${paths.entryPoint}. Run tsc before bundling.`);
-  }
-  if (!fs.existsSync(paths.workerEntryPoint)) {
-    throw new Error(`Missing query worker build input: ${paths.workerEntryPoint}. Run tsc before bundling.`);
-  }
-  if (!fs.existsSync(paths.rawQueryWorkerEntryPoint)) {
-    throw new Error(
-      `Missing raw SQLite worker build input: ${paths.rawQueryWorkerEntryPoint}. Run tsc before bundling.`,
-    );
+  for (const [label, input] of [
+    ["CLI", paths.entryPoint],
+    ["CLI command", paths.commandsEntryPoint],
+    ["query worker", paths.workerEntryPoint],
+    ["raw SQLite worker", paths.rawQueryWorkerEntryPoint],
+  ]) {
+    if (!fs.existsSync(input)) throw new Error(`Missing ${label} build input: ${input}. Run tsc before bundling.`);
   }
 
   fs.rmSync(paths.outdir, { recursive: true, force: true });
   fs.mkdirSync(paths.outdir, { recursive: true });
 
-  const result = await esbuild.build({
-    entryPoints: {
-      cli: paths.entryPoint,
-      "query-index-worker": paths.workerEntryPoint,
-      "raw-query-worker": paths.rawQueryWorkerEntryPoint,
-    },
+  const shared = {
     bundle: true,
     platform: "node",
     format: "esm",
@@ -70,31 +92,48 @@ export async function bundleCli({ rootDir = defaultRootDir, logLevel = "warning"
     logLevel,
     write: true,
     metafile: true,
+  };
+  const workers = await esbuild.build({
+    ...shared,
+    entryPoints: {
+      "query-index-worker": paths.workerEntryPoint,
+      "raw-query-worker": paths.rawQueryWorkerEntryPoint,
+    },
+  });
+  const commands = await esbuild.build({
+    ...shared,
+    entryPoints: { "cli-commands": paths.commandsEntryPoint },
+    plugins: [deferRareImports],
+    // Every command reads this whole file. Without its comments it is smaller and plain ASCII, which V8 stores in half
+    // the memory. Names stay, and short lines keep the positions in a stack trace useful.
+    minifyWhitespace: true,
+    lineLimit: 200,
+  });
+  const bundleId = createHash("sha256").update(fs.readFileSync(paths.bundledCommands)).digest("hex").slice(0, 12);
+  const startup = await esbuild.build({
+    ...shared,
+    entryPoints: { cli: paths.entryPoint },
+    plugins: [importBundledCommands],
+    define: { __CODEGRAPH_BUNDLE_ID__: JSON.stringify(bundleId) },
   });
 
-  const outputFiles = Object.keys(result.metafile.outputs).sort();
-  const selfContainedEntries = new Set([paths.bundledEntry, paths.bundledWorker, paths.bundledRawQueryWorker]);
-  const unexpectedOutputs = outputFiles.filter((file) => !selfContainedEntries.has(path.resolve(file)));
+  const outputFiles = [workers, commands, startup].flatMap(({ metafile }) => Object.keys(metafile.outputs)).sort();
+  const expectedOutputs = [paths.bundledEntry, paths.bundledCommands, paths.bundledWorker, paths.bundledRawQueryWorker];
+  const unexpectedOutputs = outputFiles.filter((file) => !expectedOutputs.includes(path.resolve(file)));
   if (unexpectedOutputs.length) {
     throw new Error(
       `CLI bundle emitted non-entry chunks that can break long-lived MCP processes during upgrades: ${unexpectedOutputs.join(", ")}`,
     );
   }
-
-  if (!fs.existsSync(paths.bundledEntry)) {
-    throw new Error(`Bundled CLI entry was not written to ${paths.bundledEntry}`);
-  }
-  if (!fs.existsSync(paths.bundledWorker)) {
-    throw new Error(`Bundled query worker was not written to ${paths.bundledWorker}`);
-  }
-  if (!fs.existsSync(paths.bundledRawQueryWorker)) {
-    throw new Error(`Bundled raw SQLite worker was not written to ${paths.bundledRawQueryWorker}`);
+  for (const output of expectedOutputs) {
+    if (!fs.existsSync(output)) throw new Error(`Bundled CLI file was not written: ${output}`);
   }
 
   return {
     ...paths,
+    bundleId,
     outputFiles,
-    metafile: result.metafile,
+    metafiles: { commands: commands.metafile, startup: startup.metafile },
   };
 }
 

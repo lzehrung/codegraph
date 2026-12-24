@@ -1,7 +1,6 @@
 import fs from "node:fs";
 import path from "node:path";
 import picomatch from "picomatch";
-import { glob as crawlGlob } from "tinyglobby";
 import { mapLimit } from "./concurrency.js";
 import { directoryListingPath } from "./paths.js";
 
@@ -92,6 +91,8 @@ function scanIgnorePatterns(patterns: readonly string[] | undefined): string[] {
  * expanded as directory names, and `ignore` prunes matching directories during the crawl.
  */
 export async function globPaths(patterns: readonly string[], options: GlobOptions): Promise<string[]> {
+  // Loaded on first use: a listing that Git answers crawls nothing.
+  const { glob: crawlGlob } = await import("tinyglobby");
   const filesystem = failureRecordingFilesystem(options.readdir ?? nativeDirentReaddir);
   const paths = await crawlGlob(patterns, {
     cwd: options.cwd,

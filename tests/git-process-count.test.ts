@@ -1,7 +1,7 @@
 import fsp from "node:fs/promises";
 import path from "node:path";
 import { afterAll, describe, expect, it } from "vitest";
-import { buildProjectIndex } from "../src/index.js";
+import { buildProjectIndex, buildProjectIndexIncremental } from "../src/index.js";
 import {
   createGitDiscoveryCache,
   getGitRepositoryRoot,
@@ -9,6 +9,7 @@ import {
   listChangedFiles,
   listGitExcludeFiles,
   listUntrackedFiles,
+  setGitExecutableForTests,
 } from "../src/util/git.js";
 import { runGit } from "./helpers/git.js";
 import { createTempRootRegistry } from "./helpers/filesystem.js";
@@ -232,6 +233,50 @@ describe("Git process reuse", () => {
     await fsp.writeFile(path.join(child, "a.ts"), "export const a = 1;\n");
     return child;
   }
+
+  /**
+   * Replaces Git by one whose processes each wait until `together` of them have started, and note it when they gave up:
+   * processes that wait for one another's answers never reach that count.
+   */
+  async function useGitThatStartsTogether(together: number): Promise<() => Promise<string[]>> {
+    const directory = await temps.create("codegraph-git-together-");
+    const log = path.join(directory, "git.log");
+    const script = path.join(directory, "waiting-git.mjs");
+    const lines = [
+      'import { spawnSync } from "node:child_process";',
+      'import fs from "node:fs";',
+      `const log = ${JSON.stringify(log)};`,
+      'fs.appendFileSync(log, "started\\n");',
+      'const started = () => fs.readFileSync(log, "utf8").split("\\n").filter((line) => line === "started").length;',
+      "const deadline = Date.now() + 10_000;",
+      "const pause = new Int32Array(new SharedArrayBuffer(4));",
+      `while (started() < ${together} && Date.now() < deadline) Atomics.wait(pause, 0, 0, 20);`,
+      `if (started() < ${together}) fs.appendFileSync(log, "gave up: " + process.argv.slice(2).join(" ") + "\\n");`,
+      'const result = spawnSync("git", process.argv.slice(2), { stdio: "inherit", windowsHide: true });',
+      "process.exit(result.status ?? 1);",
+    ];
+    await fsp.writeFile(script, lines.join("\n"));
+    setGitExecutableForTests(process.execPath, [script]);
+    return async () => (await fsp.readFile(log, "utf8")).split("\n").filter(Boolean);
+  }
+
+  it("starts every Git process of an update without waiting for another's answer", async () => {
+    const root = await temps.create("codegraph-git-overlap-");
+    await fsp.writeFile(path.join(root, "main.ts"), "export const main = 1;\n");
+    runGit(root, ["init"]);
+    runGit(root, ["add", "-A"]);
+    runGit(root, ["commit", "-m", "base"]);
+    await buildProjectIndexIncremental(root, buildOptions);
+
+    const readLog = await useGitThatStartsTogether(8);
+    try {
+      await buildProjectIndexIncremental(root, buildOptions);
+    } finally {
+      setGitExecutableForTests(null);
+    }
+
+    expect(await readLog()).toEqual(Array.from({ length: 8 }, () => "started"));
+  });
 
   it("sees a .git directory added or removed between builds", async () => {
     const parent = await temps.create("codegraph-anchor-git-");

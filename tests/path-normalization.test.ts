@@ -350,6 +350,47 @@ describe("operation path context", () => {
   });
 });
 
+describe("files spelled below their root", () => {
+  const ROOTS = [
+    ...["/repo", "/repo/with space", "/r", "C:/repo", "c:/repo", "C:/r", "/repo/../other", "C:/repo/../other"],
+    ...["/", "C:/", "/repo/", "C:/repo/", "C:\\repo", "C:\\repo/sub", "//server/share", "//server/share/repo"],
+    ...["C:", "repo", ".", "..", ""],
+  ];
+  const BELOW = [
+    ...["a.ts", "src/a.ts", "a b/c.ts", "..helpers/a.ts", "a..b/c.ts", "...", ".hidden", "repo/a.ts", "\u0130/a.ts"],
+    ...["..", "../a.ts", "a/../b.ts", "a/../../b.ts", "./a.ts", "a/.", "a//b.ts", "/a.ts", "a/", ""],
+    ...["a\\b.ts", "..\\a.ts", "C:/a.ts", "D:/a.ts", "D:", "a:b", "c:a.ts"],
+  ];
+
+  it.each(ROOTS)("get the answers of the full comparison below the root '%s'", (root) => {
+    for (const below of BELOW) {
+      const file = `${root}/${below}`;
+      // The same path, in a spelling that only the full comparison places.
+      const roundabout = `${root}/./${below}`;
+      const relativePath = toProjectRelativePath(root, roundabout);
+
+      expect(toProjectRelativePath(root, file), file).toBe(relativePath);
+      expect(isFilePathWithinRoot(root, file), file).toBe(isFilePathWithinRoot(root, roundabout));
+      if (relativePath === null) {
+        expect(() => assertFilePathWithinRoot(root, file), file).toThrow(/outside/);
+        continue;
+      }
+      const resolved = isAbsoluteFilePath(file) ? file : path.resolve(root, normalizePath(file));
+      expect(assertFilePathWithinRoot(root, file), file).toBe(normalizePath(resolved));
+    }
+  });
+
+  it.each([
+    ["/repo", "/repository/a.ts"],
+    ["/repo", "/repo2"],
+    ["C:/repo", "C:/repo-old/a.ts"],
+    ["C:/repo", "C:/repo.ts"],
+  ])("are not those of a sibling whose name starts like the root's: %s, %s", (root, file) => {
+    expect(isFilePathWithinRoot(root, file)).toBe(false);
+    expect(toProjectRelativePath(root, file)).toBe(null);
+  });
+});
+
 describe("bulk conversion of paths under one root", () => {
   const ROOT = path.resolve(process.cwd(), "tests", "samples");
   const INPUTS = [

@@ -1242,6 +1242,22 @@ async function findGitIgnoreSources(
 }
 
 /**
+ * Where the nearest `.git` entry is: in `directory`, above it, or nowhere. It says which Git processes are worth
+ * starting before Git has answered for the directory, and decides nothing else.
+ */
+function locateGitEntry(directory: string): "here" | "above" | undefined {
+  let current = path.resolve(directory);
+  let location: "here" | "above" = "here";
+  for (;;) {
+    if (fs.existsSync(path.join(current, ".git"))) return location;
+    const parent = path.dirname(current);
+    if (parent === current) return undefined;
+    current = parent;
+    location = "above";
+  }
+}
+
+/**
  * Enumerate candidate project files through Git, or `null` when Git cannot answer.
  *
  * Tracked plus untracked-but-not-ignored files are Git candidates. Submodule files retain
@@ -1262,9 +1278,26 @@ async function listGitCandidateFiles(
     const aliased = fileIdentityKey(realRoot) !== fileIdentityKey(root);
     const toGitPath = aliased ? createRootPathRebaser(root, realRoot) : undefined;
     const toLogicalPath = aliased ? createRootPathRebaser(realRoot, root) : undefined;
+    const untrackedOptions = gitUntrackedListOptions(gitCache);
+    const listWorktree = (directory: string, repositoryRoot: string | undefined) =>
+      Promise.all([
+        listTrackedFiles(directory, { recurseSubmodules: true, ...(logLevel === undefined ? {} : { logLevel }) }),
+        listUntrackedFiles(directory, untrackedOptions),
+        listGitStageSpecialPaths(directory, { recurse: true }),
+        // `findGitIgnoreSources` reads this answer from the cache.
+        gitCache && repositoryRoot ? listGitExcludeFiles(repositoryRoot, gitExcludeListOptions(gitCache)) : undefined,
+      ]);
+    // Each read waits for a Git process of its own, and none needs another's answer, so they start together. Below the
+    // top of a work tree the listing first waits to hear that Git does not ignore the root.
+    const gitEntry = locateGitEntry(realRoot);
+    const ignoreCheck = gitEntry ? isGitProjectRootIgnored(realRoot, gitCache) : undefined;
+    const topListing = gitEntry === "here" ? listWorktree(root, aliased ? undefined : realRoot) : undefined;
+    // Without a work tree nothing reads their answers, or their failures.
+    ignoreCheck?.catch(() => undefined);
+    topListing?.catch(() => undefined);
     const gitRoot = (await isGitRepo(root, gitCache)) ? root : realRoot;
     if (!(await isGitRepo(gitRoot, gitCache))) return null;
-    if (await isGitProjectRootIgnored(realRoot, gitCache)) return null;
+    if (await (ignoreCheck ?? isGitProjectRootIgnored(realRoot, gitCache))) return null;
     const reportedRepositoryRoot = await getGitRepositoryRoot(gitRoot, gitCache);
     if (!reportedRepositoryRoot) return null;
     let gitRepositoryRoot = reportedRepositoryRoot;
@@ -1283,12 +1316,8 @@ async function listGitCandidateFiles(
     emitDiscoveryActivity(opts?.onDiscoveryProgress, "Listing Git files");
     const listStartedAt = performance.now();
     gitListStart = listStartedAt;
-    const untrackedOptions = gitUntrackedListOptions(gitCache);
-    const [tracked, untracked, stageSpecial] = await Promise.all([
-      listTrackedFiles(gitRoot, { recurseSubmodules: true, ...(logLevel === undefined ? {} : { logLevel }) }),
-      listUntrackedFiles(gitRoot, untrackedOptions),
-      listGitStageSpecialPaths(gitRoot, { recurse: true }),
-    ]);
+    const listing = topListing && gitRoot === root ? topListing : listWorktree(gitRoot, gitRepositoryRoot);
+    const [tracked, untracked, stageSpecial] = await listing;
     const listedThroughAlias = toGitPath && gitRoot === root;
     const submoduleRoots = await Promise.all(
       stageSpecial.gitlinks.map(async (directory) => ({

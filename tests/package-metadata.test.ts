@@ -435,7 +435,7 @@ describe("package metadata", () => {
     expect(files).not.toContain("codegraph.skill");
   });
 
-  it("ships the static graph viewer assets with the package", () => {
+  it("ships the static graph viewer assets and the bundled CLI files with the package", () => {
     const rootPackage = readJson("package.json");
     const files =
       Array.isArray(rootPackage.files) && rootPackage.files.every((entry) => typeof entry === "string")
@@ -460,6 +460,9 @@ describe("package metadata", () => {
     const packedPaths = readPackedPaths();
 
     expect(viewerAssets.every((asset) => packedPaths.has(`src/viewer/${asset}`))).toBe(true);
+    // The published `codegraph` command and the files it loads by name.
+    const bundled = ["cli.js", "cli-commands.js", "query-index-worker.js", "raw-query-worker.js"];
+    expect(bundled.filter((name) => !packedPaths.has(`dist/bin/${name}`))).toEqual([]);
   });
 
   it("keeps bundled skill frontmatter safe for Codex YAML parsing", () => {

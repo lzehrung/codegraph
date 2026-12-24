@@ -52,6 +52,7 @@ describe("inspectDistForTests", () => {
       await setFileMtime(path.join(root, "dist", "cli.js"), distTime, "export {};\n");
       await fsp.mkdir(path.join(root, "dist", "bin"), { recursive: true });
       await setFileMtime(path.join(root, "dist", "bin", "cli.js"), distTime, "export {};\n");
+      await setFileMtime(path.join(root, "dist", "bin", "cli-commands.js"), distTime, "export {};\n");
       await setFileMtime(path.join(root, "dist", "bin", "query-index-worker.js"), distTime, "export {};\n");
       await setFileMtime(path.join(root, "dist", "bin", "raw-query-worker.js"), distTime, "export {};\n");
       await setFileMtime(path.join(root, "src", "index.ts"), srcTime);
@@ -77,6 +78,7 @@ describe("inspectDistForTests", () => {
       await setFileMtime(path.join(root, "dist", "cli.js"), distTime, "export {};\n");
       await fsp.mkdir(path.join(root, "dist", "bin"), { recursive: true });
       await setFileMtime(path.join(root, "dist", "bin", "cli.js"), distTime, "export {};\n");
+      await setFileMtime(path.join(root, "dist", "bin", "cli-commands.js"), distTime, "export {};\n");
       await setFileMtime(path.join(root, "dist", "bin", "query-index-worker.js"), distTime, "export {};\n");
       await setFileMtime(path.join(root, "dist", "bin", "raw-query-worker.js"), distTime, "export {};\n");
 
@@ -102,6 +104,7 @@ describe("inspectDistForTests", () => {
       await setFileMtime(path.join(root, "dist", "cli.js"), distTime, "export {};\n");
       await fsp.mkdir(path.join(root, "dist", "bin"), { recursive: true });
       await setFileMtime(path.join(root, "dist", "bin", "cli.js"), distTime, "export {};\n");
+      await setFileMtime(path.join(root, "dist", "bin", "cli-commands.js"), distTime, "export {};\n");
       await setFileMtime(path.join(root, "dist", "bin", "query-index-worker.js"), distTime, "export {};\n");
       await setFileMtime(path.join(root, "dist", "bin", "raw-query-worker.js"), distTime, "export {};\n");
 
@@ -132,6 +135,7 @@ describe("inspectDistForTests", () => {
       await setFileMtime(path.join(root, "dist", "cli.js"), distTime, "export {};\n");
       await fsp.mkdir(path.join(root, "dist", "bin"), { recursive: true });
       await setFileMtime(path.join(root, "dist", "bin", "cli.js"), distTime, "export {};\n");
+      await setFileMtime(path.join(root, "dist", "bin", "cli-commands.js"), distTime, "export {};\n");
       await setFileMtime(path.join(root, "dist", "bin", "query-index-worker.js"), distTime, "export {};\n");
       await setFileMtime(path.join(root, "dist", "bin", "raw-query-worker.js"), distTime, "export {};\n");
 

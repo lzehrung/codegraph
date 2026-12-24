@@ -4,13 +4,19 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { pathToFileURL } from "node:url";
+import { mkTmpDirSync } from "./helpers/filesystem.js";
 
 const cliPath = path.resolve(process.cwd(), "dist", "cli.js");
+const bundledCliPath = path.resolve(process.cwd(), "dist", "bin", "cli.js");
 
-/** Project modules under dist/ that load while handling lightweight CLI entrypoints. */
-function countDistModulesLoaded(args: string[]): {
+/** Project modules under dist/, and Node modules, that load while a CLI entrypoint handles `args`. */
+function countDistModulesLoaded(
+  args: string[],
+  entryPath = cliPath,
+): {
   count: number;
   modules: string[];
+  nodeModules: string[];
   stdout: string;
   status: number | null;
 } {
@@ -31,12 +37,16 @@ registerHooks({
 process.on("exit", () => {
   console.error(\`MODULE_COUNT=\${loaded.size}\`);
   for (const url of [...loaded].sort()) console.error(\`MODULE=\${url}\`);
+  for (const entry of process.moduleLoadList) {
+    const name = /^NativeModule (.+)$/.exec(entry)?.[1];
+    if (name) console.error(\`NODE_MODULE=\${name}\`);
+  }
 });
 `,
   );
 
   try {
-    const result = spawnSync(process.execPath, ["--import", pathToFileURL(preloadPath).href, cliPath, ...args], {
+    const result = spawnSync(process.execPath, ["--import", pathToFileURL(preloadPath).href, entryPath, ...args], {
       windowsHide: true,
       encoding: "utf8",
       env: {
@@ -57,7 +67,8 @@ process.on("exit", () => {
       throw new Error(`Failed to count modules for ${args.join(" ")}. status=${result.status} stderr=${result.stderr}`);
     }
     const modules = [...stderr.matchAll(/^MODULE=(.+)$/gm)].map((entry) => entry[1]!);
-    return { count: Number(match[1]), modules, stdout: result.stdout ?? "", status: result.status };
+    const nodeModules = [...stderr.matchAll(/^NODE_MODULE=(.+)$/gm)].map((entry) => entry[1]!);
+    return { count: Number(match[1]), modules, nodeModules, stdout: result.stdout ?? "", status: result.status };
   } finally {
     fs.rmSync(dir, { recursive: true, force: true });
   }
@@ -170,5 +181,45 @@ describe("CLI startup eager module loading", () => {
     // Deterministic contract: bare entry must not load a large multiple of --version modules.
     expect(noArgs.count).toBeLessThanOrEqual(Math.max(version.count * 2, version.count + 10));
     expect(noArgs.count).toBeGreaterThanOrEqual(version.count);
+  });
+
+  const bundledFileNames = (loaded: { modules: string[] }) => loaded.modules.map((url) => path.posix.basename(url));
+
+  it.each([[[]], [["--version"]], [["version", "--version", "--json"]], [["--help"]], [["help", "goto"]]])(
+    "answers the bundled CLI's %j from the startup file alone",
+    (args) => {
+      const loaded = countDistModulesLoaded(args, bundledCliPath);
+      expect(loaded.status).toBe(0);
+      expect(loaded.stdout.trim().length).toBeGreaterThan(0);
+      expect(bundledFileNames(loaded)).toEqual(["cli.js"]);
+      for (const name of ["http", "http2", "https", "tls", "crypto", "sqlite", "internal/deps/undici/undici"]) {
+        expect(loaded.nodeModules, `unexpected load of ${name}`).not.toContain(name);
+      }
+    },
+  );
+
+  it("loads the config schema only for a project that has a config file", () => {
+    const root = mkTmpDirSync("codegraph-eager-config-");
+    fs.writeFileSync(path.join(root, "main.ts"), "export function start(): void {}\n");
+    const loadsSchema = (): boolean => {
+      const loaded = countDistModulesLoaded(["goto", "main.ts::start", "--root", root]);
+      expect(loaded.stdout).toContain("start");
+      return loaded.modules.some((url) => modulePathEndsWith(url, "/config-schema.js"));
+    };
+    expect(loadsSchema()).toBe(false);
+    fs.writeFileSync(path.join(root, "codegraph.config.json"), "{}\n");
+    expect(loadsSchema()).toBe(true);
+  });
+
+  it("runs a bundled query from two files, without the modules that only servers and worker pools need", () => {
+    const root = mkTmpDirSync("codegraph-eager-query-");
+    fs.writeFileSync(path.join(root, "main.ts"), "export function start(): void {}\n");
+    const loaded = countDistModulesLoaded(["goto", "main.ts::start", "--root", root], bundledCliPath);
+    expect(loaded.status).toBe(0);
+    expect(loaded.stdout).toContain("start");
+    expect(bundledFileNames(loaded)).toEqual(["cli-commands.js", "cli.js"]);
+    for (const name of ["http", "http2", "https", "tls", "internal/deps/undici/undici"]) {
+      expect(loaded.nodeModules, `unexpected load of ${name}`).not.toContain(name);
+    }
   });
 });

@@ -28,7 +28,7 @@ import {
   type ProjectFileInfo,
   type SymlinkTarget,
 } from "../util/project-files.js";
-import { isGitRepo, getGitBlobHashes, listChangedFileEntries, listChangedFiles } from "../util/git.js";
+import { isGitRepo, getGitBlobHashes, listChangedFiles } from "../util/git.js";
 import {
   clearResolutionCaches,
   loadNearestTsconfigFor,
@@ -246,6 +246,7 @@ import {
   findStaleOrUnseenManifestFiles,
   linkedPathMatcher,
   listGitWorktreeSignals,
+  listWorktreeChanges,
   provenMembership,
   manifestFileSignatureMatches,
   filterIncrementalDiscoveryCandidates,
@@ -254,6 +255,7 @@ import {
   probePathSignatures,
   reconcileGitHiddenChanges,
   reconcileLinkedFiles,
+  startWorktreeDiff,
   type GitWorktreeSignals,
   type IncrementalFilePlan,
   type LinkedFilesPlan,
@@ -4204,6 +4206,7 @@ async function buildProjectIndexIncrementalInProbeCache(
       elapsedMs: performance.now() - totalStart,
     });
   };
+  let worktreeDiff: Promise<void> | undefined;
   try {
     // Keep selection separate from scheduling. A fallback still needs the same names, but it does not need a
     // second discovery or signature pass to guess which files' outgoing edges were replaced.
@@ -4260,6 +4263,20 @@ async function buildProjectIndexIncrementalInProbeCache(
     if (manifestReport && optionDiffs.length) {
       manifestReport.optionsMismatch = optionDiffs;
     }
+    const requiresFullRebuild = optionDiffs.some(
+      (diff) =>
+        diff === "discovery" ||
+        diff === "native" ||
+        diff === "implementation" ||
+        diff === "coreAlgorithm" ||
+        diff === "languageExtensions",
+    );
+    const hasExplicitGitRange = !!opts?.gitBase || !!opts?.gitHead;
+    // A graph delta's range selects report owners, not the set of worktree changes to validate.
+    const diffsWorkingTree = !hasExplicitGitRange || !!graphDelta;
+    if (manifest && diffsWorkingTree && !requiresFullRebuild) {
+      worktreeDiff = startWorktreeDiff(projectRoot, manifest, discoveryContext);
+    }
     const currentConfigHashResult = await recordTimedBuildStep(timings, "config-hash", () =>
       computeConfigHash(projectRoot, opts?.logLevel, discoveryContext, {
         onDiscoveryProgress: (progress) =>
@@ -4281,14 +4298,6 @@ async function buildProjectIndexIncrementalInProbeCache(
     // Snapshot reads validate the previous generation, even when this update changes which configs have readers.
     const manifestConfigSignature = resolverEnvironment?.configInputs?.signature;
     const previousJsonCandidates = validateJsonCandidates(manifest?.jsonCandidates);
-    const requiresFullRebuild = optionDiffs.some(
-      (diff) =>
-        diff === "discovery" ||
-        diff === "native" ||
-        diff === "implementation" ||
-        diff === "coreAlgorithm" ||
-        diff === "languageExtensions",
-    );
     const graphOptionsChanged = !graphOptionsEqual(manifest?.graphOptions, graphOptions);
     // A partial build can keep its ordinary cache rows, but those rows are not proof of the graph it published.
     const needsGraphProof = graphDelta && !isProjectEdgeDigest(manifest?.projectEdgesDigest);
@@ -4335,16 +4344,13 @@ async function buildProjectIndexIncrementalInProbeCache(
     const gitAvailable = await isGitRepo(projectRoot, discoveryContext.git);
     const gitCoversDiscovery =
       gitAvailable && (await canUseIncrementalDiscoveryFastPath(projectRoot, opts, discoveryContext));
-    const hasExplicitGitRange = !!opts?.gitBase || !!opts?.gitHead;
     // Diff against the working tree, not just the last-indexed commit: a file that was
     // `git add`ed but never committed is neither a tracked manifest entry nor reported
     // by `git ls-files --others` (it stops being "untracked" once staged), so comparing
     // only committed history would miss it whenever HEAD has not moved. Diffing against
     // WORKTREE captures staged and unstaged tracked-file changes together, and still
     // covers ordinary new-commit history when the working tree is clean at the new HEAD.
-    // A graph delta's range selects report owners, not the set of worktree changes to validate.
-    const shouldDiffAgainstWorkingTree =
-      (!hasExplicitGitRange || !!graphDelta) && gitAvailable && !!manifest.lastCommit;
+    const diffBase = diffsWorkingTree && gitAvailable ? manifest.lastCommit : undefined;
     const candidatePlan = plan?.incrementalPlan;
     const reconciled =
       gitCoversDiscovery &&
@@ -4367,16 +4373,10 @@ async function buildProjectIndexIncrementalInProbeCache(
     const reconciledWorkingTreeDiffFiles = reconciled?.workingTreeDiffFiles;
     let manifestDiffFiles = reconciledWorkingTreeDiffFiles ?? [];
     let changedSubmodules: string[] = [];
-    if (shouldDiffAgainstWorkingTree && reconciledWorkingTreeDiffFiles === undefined) {
+    if (diffBase && reconciledWorkingTreeDiffFiles === undefined) {
       try {
         const changed = await measureSourceDiscovery(() =>
-          listChangedFileEntries(projectRoot, {
-            base: manifest.lastCommit,
-            head: "WORKTREE",
-            includeRenameSources: true,
-            includeHiddenSubmoduleChanges: true,
-            discoveryCache: discoveryContext.git,
-          }),
+          listWorktreeChanges(projectRoot, diffBase, discoveryContext),
         );
         manifestDiffFiles = changed.files;
         changedSubmodules = changed.gitlinks;
@@ -4558,7 +4558,12 @@ async function buildProjectIndexIncrementalInProbeCache(
     const listedFiles = sourceListing?.files ?? plannedFiles;
     const completeListing = listedFiles ? discoveredListing(listedFiles) : undefined;
     manifestDiffFiles = [...new Set([...manifestDiffFiles, ...gitManifestCandidates])];
-    const { trackedFiles, deletedTrackedFiles, unsignedFiles } = await partitionTrackedManifestFiles(trackedEntries);
+    // The plan of this operation has probed the files already.
+    const plannedStats = reconciled?.stats;
+    const { trackedFiles, deletedTrackedFiles, unsignedFiles } = await partitionTrackedManifestFiles(
+      trackedEntries,
+      plannedStats,
+    );
     // A case-only rename leaves a manifest key under the old spelling, where an existence probe still finds it.
     let retiredTrackedFiles = reconciled?.retiredTrackedFiles ?? [];
     let hiddenChangeFiles = reconciled?.hiddenChangeFiles ?? [];
@@ -4673,16 +4678,20 @@ async function buildProjectIndexIncrementalInProbeCache(
     }
     // The mapped-file lstat already answered this for regular files. Use a target stat for accepted links.
     const untrackedSignatures = await probePathSignatures(untrackedFiles, conc, presentMapped);
+    const candidates = [
+      ...requestedExplicitFiles,
+      ...requestedAdditionalFiles,
+      ...manifestDiffFiles,
+      ...gitFiles,
+      ...(listedFiles ?? []),
+    ].filter((file) => !untrackedSignatures.has(file));
+    // path-identity: spelling -- The plan probed its files under the spellings it lists.
+    const isPlanned = (file: string): boolean => !!plannedStats?.get(file);
     const candidateExistence = await probePathExistence(
-      [
-        ...requestedExplicitFiles,
-        ...requestedAdditionalFiles,
-        ...manifestDiffFiles,
-        ...gitFiles,
-        ...(listedFiles ?? []),
-      ].filter((file) => !untrackedSignatures.has(file)),
+      candidates.filter((file) => !isPlanned(file)),
       conc,
     );
+    for (const file of candidates) if (isPlanned(file)) candidateExistence.set(file, true);
     for (const [file, signature] of untrackedSignatures) candidateExistence.set(file, signature !== null);
     // A file the listing reached through a symlink resolved when it was listed.
     for (const file of linkedPlan.files) candidateExistence.set(file, true);
@@ -5896,6 +5905,8 @@ async function buildProjectIndexIncrementalInProbeCache(
       await teardownWorkerPool(workerSetup, report);
     }
   } finally {
+    // A rebuild that never read the diff must not leave its Git process holding the project directory open.
+    await worktreeDiff;
     if (cacheMode === "disk") {
       closeDiskCacheDatabase(projectRoot, opts);
       closeDuplicateUnitCacheDatabase(projectRoot, opts);

@@ -1,8 +1,10 @@
 import { afterEach, describe, expect, it } from "vitest";
 import {
   drainWindowsProcessHandles,
+  markMainThreadWorkForDrain,
   markWindowsProcessDrainRequired,
   resetWindowsProcessDrainForTests,
+  wakesClosedTaskHandle,
   WINDOWS_LIBUV_EXIT_DRAIN_MS,
   windowsProcessDrainIsRequired,
 } from "../src/util/windows-process-drain.js";
@@ -47,6 +49,21 @@ describe("Windows process-handle drain", () => {
       },
     });
     expect(waits).toEqual([WINDOWS_LIBUV_EXIT_DRAIN_MS]);
+  });
+
+  it.each([
+    ["22.16.0", false],
+    ["23.0.0", true],
+    ["24.19.0", true],
+    ["24.20.0", false],
+    ["25.9.0", true],
+    ["26.6.1", true],
+    ["26.7.0", false],
+    ["27.0.0", false],
+  ])("knows whether V8's delayed tasks can abort the exit of Node %s", (version, wakes) => {
+    expect(wakesClosedTaskHandle(version)).toBe(wakes);
+    markMainThreadWorkForDrain(version);
+    expect(windowsProcessDrainIsRequired()).toBe(wakes);
   });
 
   it("registers a one-shot beforeExit hook only on Windows", () => {

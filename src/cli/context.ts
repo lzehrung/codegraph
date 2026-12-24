@@ -87,7 +87,8 @@ export type CliAgentCommandContext = {
   exit: (code: number) => never;
 };
 
-type CliContext = {
+/** What one CLI invocation writes to and reads from. */
+export type CliContext = {
   runtime: CliRuntime;
   stderrFilePath: string | undefined;
   progressDisplay: CliProgressDisplay | undefined;
@@ -159,7 +160,7 @@ function createCliContext(runtime: Partial<CliRuntime> = {}): CliContext {
   };
 }
 
-function getCliContext(): CliContext {
+export function getCliContext(): CliContext {
   return cliContextStorage.getStore() ?? defaultCliContext;
 }
 
@@ -172,6 +173,11 @@ export async function runWithCliRuntime<T>(runtime: Partial<CliRuntime>, callbac
       context.progressDisplay?.dispose();
     }
   });
+}
+
+/** Runs `callback` in a context that another copy of this module created (see `runCliCommand`). */
+export async function runWithCliContext<T>(context: CliContext, callback: () => Promise<T>): Promise<T> {
+  return await cliContextStorage.run(context, callback);
 }
 
 export function getCwd(): string {

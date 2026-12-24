@@ -180,11 +180,7 @@ export async function getCodegraphLifecycleStatus(
       suggestedNextCommand: "codegraph init",
     };
   }
-  // Status must recompute the current config hash and compare it to the value stored at
-  // last sync. Reusing a persisted hash here would make configChanged permanently false.
   const discoveryContext = createProjectDiscoveryContext(root);
-  const configHash = await hashConfig(root, options.buildOptions?.logLevel, discoveryContext);
-  const buildOptionsHash = hashBuildOptions(options.buildOptions);
   const files = await listAgentSessionFiles(
     {
       root,
@@ -192,6 +188,11 @@ export async function getCodegraphLifecycleStatus(
     },
     discoveryContext,
   );
+  // Status must recompute the current config hash and compare it to the value stored at
+  // last sync. Reusing a persisted hash here would make configChanged permanently false.
+  // The listing hashes it too, beside the diff it reads, and the context shares that hash.
+  const configHash = await hashConfig(root, options.buildOptions?.logLevel, discoveryContext);
+  const buildOptionsHash = hashBuildOptions(options.buildOptions);
   const fileSignatureHash = await hashDiscoveredFiles(files, root);
   const configChanged = manifest.configHash !== configHash;
   const buildOptionsChanged = manifest.buildOptionsHash !== buildOptionsHash;

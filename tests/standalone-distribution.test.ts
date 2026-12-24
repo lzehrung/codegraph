@@ -81,8 +81,8 @@ async function createFakeBundle(root: string, version: string, options: FakeBund
   const sourceRevision = options.sourceRevision === undefined ? "test-revision" : options.sourceRevision;
   const nodeName = process.platform === "win32" ? "node.exe" : "node";
   const nodePath = path.join(bundle, nodeName);
-  await fsp.mkdir(path.join(bundle, "dist"), { recursive: true });
-  await fsp.writeFile(path.join(bundle, "dist", "cli.js"), cliContents, "utf8");
+  await fsp.mkdir(path.join(bundle, "dist", "bin"), { recursive: true });
+  await fsp.writeFile(path.join(bundle, "dist", "bin", "cli.js"), cliContents, "utf8");
   if (options.runtimeNode) {
     await fsp.copyFile(process.execPath, nodePath);
   } else {
@@ -108,7 +108,7 @@ async function createFakeBundle(root: string, version: string, options: FakeBund
     "utf8",
   );
   const files = [];
-  for (const relative of ["dist/cli.js", nodeName, "package.json", nativePackageRelative]) {
+  for (const relative of ["dist/bin/cli.js", nodeName, "package.json", nativePackageRelative]) {
     const absolute = path.join(bundle, ...relative.split("/"));
     files.push({ path: relative, size: (await fsp.stat(absolute)).size, sha256: await sha256(absolute) });
   }
@@ -136,11 +136,11 @@ async function createFakeBundle(root: string, version: string, options: FakeBund
 async function createFakePackageRoot(root: string, target: string): Promise<{ packageRoot: string; node: string }> {
   const definition = STANDALONE_TARGETS[target as keyof typeof STANDALONE_TARGETS];
   const packageRoot = path.join(root, "package");
-  await fsp.mkdir(path.join(packageRoot, "dist"), { recursive: true });
+  await fsp.mkdir(path.join(packageRoot, "dist", "bin"), { recursive: true });
   await fsp.mkdir(path.join(packageRoot, "codegraph-skill", "codegraph"), { recursive: true });
   await fsp.mkdir(path.join(packageRoot, "src", "viewer"), { recursive: true });
   await fsp.mkdir(path.join(packageRoot, "node_modules", "@lzehrung", "codegraph-native"), { recursive: true });
-  await fsp.writeFile(path.join(packageRoot, "dist", "cli.js"), "console.log('fake');\n", "utf8");
+  await fsp.writeFile(path.join(packageRoot, "dist", "bin", "cli.js"), "console.log('fake');\n", "utf8");
   await fsp.writeFile(path.join(packageRoot, "codegraph-skill", "codegraph", "SKILL.md"), "# Skill\n", "utf8");
   await Promise.all(
     VIEWER_ASSETS.map(async (asset) => {
@@ -273,6 +273,8 @@ describe("standalone distribution", () => {
     const root = await mkTmpDir("cg-standalone-assemble-");
     const target = resolveStandaloneTarget()!;
     const fixture = await createFakePackageRoot(root, target);
+    // The bundled CLI that the build wrote, so that the archive is checked for each file of it.
+    await fsp.cp(path.resolve("dist", "bin"), path.join(fixture.packageRoot, "dist", "bin"), { recursive: true });
     const outputDir = path.join(root, "output");
     const result = await assembleStandaloneArchive({
       target,
@@ -291,7 +293,9 @@ describe("standalone distribution", () => {
       { windowsHide: true, encoding: "utf8" },
     ).replaceAll("\\", "/");
     expect(entries).toContain(`codegraph-${target}/manifest.json`);
-    expect(entries).toContain(`codegraph-${target}/dist/cli.js`);
+    for (const name of ["cli.js", "cli-commands.js", "query-index-worker.js", "raw-query-worker.js"]) {
+      expect(entries).toContain(`codegraph-${target}/dist/bin/${name}`);
+    }
     expect(entries).toContain(`codegraph-${target}/bin/codegraph`);
     expect(entries).toContain(`codegraph-${target}/bin/codegraph.cmd`);
     expect(entries).toContain(`codegraph-${target}/codegraph-skill/codegraph/SKILL.md`);
@@ -620,7 +624,7 @@ describe("standalone distribution", () => {
 
       expect(result.status).toBe(0);
       expect(await fsp.readFile(output, "utf8")).toBe(
-        `${path.join(installed.versionRoot, "dist", "cli.js")}\nargument with spaces\n`,
+        `${path.join(installed.versionRoot, "dist", "bin", "cli.js")}\nargument with spaces\n`,
       );
     },
   );
@@ -765,7 +769,7 @@ describe("standalone distribution", () => {
     const root = await mkTmpDir("cg-standalone-integrity-");
     const bundle = await createFakeBundle(root, "1.0.0");
     await verifyStandaloneBundle(bundle);
-    await fsp.appendFile(path.join(bundle, "dist", "cli.js"), "tampered\n");
+    await fsp.appendFile(path.join(bundle, "dist", "bin", "cli.js"), "tampered\n");
     await expect(verifyStandaloneBundle(bundle)).rejects.toThrow(/integrity check failed/u);
   });
 });
@@ -819,7 +823,7 @@ describe("standalone bootstrap scripts", () => {
     const bundleName = `codegraph-${target}`;
     const bundle = path.join(releaseDir, bundleName);
     const node = path.join(bundle, "node");
-    const cli = path.join(bundle, "dist", "cli.js");
+    const cli = path.join(bundle, "dist", "bin", "cli.js");
     const archive = `codegraph-${target}.tar.gz`;
     const doctor = {
       native: {
@@ -863,7 +867,7 @@ describe("standalone bootstrap scripts", () => {
     const files = [];
     for (const relative of [
       "node",
-      "dist/cli.js",
+      "dist/bin/cli.js",
       `node_modules/@lzehrung/codegraph-native-${definition.nativeSuffix}/package.json`,
     ]) {
       const absolute = path.join(bundle, ...relative.split("/"));

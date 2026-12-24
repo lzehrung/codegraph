@@ -12,7 +12,7 @@ import {
 } from "./binding-loader.js";
 import { lookupNativeRuntimeCacheEntry, recordNativeRuntimeCacheIdentity } from "./runtime-cache.js";
 import { nativeQuerySetsUnavailableMessage } from "./tree-shape.js";
-import { markWindowsProcessDrainRequired } from "../util/windows-process-drain.js";
+import { markMainThreadWorkForDrain } from "../util/windows-process-drain.js";
 import type {
   NativeBinding,
   NativeBindingOrigin,
@@ -79,7 +79,7 @@ export function adoptLoadedNativeBinding(loaded: { binding: NativeBinding; origi
 
 export function loadBinding(options?: { lockOnly?: boolean }): NativeBindingState {
   if (bindingState) {
-    if (!options?.lockOnly && nativeBindingMapped) markWindowsProcessDrainRequired();
+    if (!options?.lockOnly && nativeBindingMapped) markMainThreadWorkForDrain();
     return bindingState;
   }
   cachedRuntimeFingerprints.clear();
@@ -91,7 +91,7 @@ export function loadBinding(options?: { lockOnly?: boolean }): NativeBindingStat
   });
   if (loaded.binding) {
     nativeBindingMapped = true;
-    if (!options?.lockOnly) markWindowsProcessDrainRequired();
+    if (!options?.lockOnly) markMainThreadWorkForDrain();
     if (typeof loaded.binding.registerQuerySet !== "function") {
       // An addon from before query sets takes the query text on every extraction call, which this build no longer
       // passes. Treat it as unusable here, where the error names the fix, instead of failing each call.

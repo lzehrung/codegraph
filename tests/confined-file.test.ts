@@ -8,14 +8,19 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 
 import { assertWritableDirectoryRealPathWithinRoot } from "../src/mcp/security.js";
 import {
+  assertRealPathCandidatesWithinRoot,
+  assertRealPathCandidateWithinRoot,
   differingIdentityFields,
   findNearestExistingPath,
   openConfinedReadableFile,
+  OutsideProjectRootError,
   resolveReadableFile,
   sameFileIdentity,
   setAfterConfinedPathVerifiedForTests,
   windowsPathStatDevIsUnreliable,
 } from "../src/util/confined-file.js";
+import { isMissingPathError } from "../src/util/errors.js";
+import { createTempProjectRoot, isSymlinkUnavailable } from "./helpers/filesystem.js";
 
 const execFileAsync = promisify(execFile);
 
@@ -75,6 +80,138 @@ describe("confined readable files", () => {
       }
     },
   );
+});
+
+describe("many candidate files at once", () => {
+  async function linkedRoot(): Promise<{ root: string; outside: string; check(...files: string[]): Promise<void> }> {
+    const outside = await createTempProjectRoot("codegraph-confined-many-outside-", [{ path: "out.ts", contents: "" }]);
+    const root = await createTempProjectRoot("codegraph-confined-many-", [
+      { path: "src/a.ts", contents: "" },
+      { path: "src/b.ts", contents: "" },
+      { path: "c.ts", contents: "" },
+    ]);
+    await fsp.symlink(path.join(root, "src"), path.join(root, "inside"), "junction");
+    await fsp.symlink(outside, path.join(root, "escape"), "junction");
+    const realRoot = await fsp.realpath(root);
+    const check = async (...files: string[]): Promise<void> =>
+      await assertRealPathCandidatesWithinRoot(
+        realRoot,
+        files.map((file) => path.join(root, file)),
+        "File",
+      );
+    return { root, outside, check };
+  }
+
+  it("accepts files inside the root, through links that stay inside, and missing ones", async () => {
+    const { check } = await linkedRoot();
+    await expect(check("src/a.ts", "inside/a.ts", "inside", "src/gone.ts", "gone/a.ts")).resolves.toBeUndefined();
+  });
+
+  it.each(["escape/out.ts", "escape/gone.ts", "escape", "../out.ts"])(
+    "rejects %s among accepted files",
+    async (file) => {
+      const { check } = await linkedRoot();
+      await expect(check("src/a.ts", file, "c.ts")).rejects.toThrow(/File is outside project root/);
+    },
+  );
+
+  it("rejects a file link that leads outside the root", async () => {
+    const { root, outside, check } = await linkedRoot();
+    try {
+      await fsp.symlink(path.join(outside, "out.ts"), path.join(root, "src", "link.ts"), "file");
+    } catch (error) {
+      if (isSymlinkUnavailable(error)) return;
+      throw error;
+    }
+    await expect(check("src/a.ts", "src/link.ts")).rejects.toThrow(/File is outside project root/);
+  });
+
+  it("resolves one real path for each directory", async () => {
+    const { check } = await linkedRoot();
+    const realpath = vi.spyOn(fsp, "realpath");
+    try {
+      await check("src/a.ts", "src/b.ts", "c.ts");
+      expect(realpath).toHaveBeenCalledTimes(2);
+    } finally {
+      realpath.mockRestore();
+    }
+  });
+
+  it("decides as the single-file check does for other spellings of the root and the file", async () => {
+    const parent = await createTempProjectRoot("codegraph-confined-spelling-", [
+      { path: "Project-Root-Folder/Source-Folder/a.ts", contents: "" },
+      { path: "Project-Root-Folder-Sibling/b.ts", contents: "" },
+    ]);
+    const root = await fsp.realpath(path.join(parent, "Project-Root-Folder"));
+    const inside = path.join(root, "Source-Folder", "a.ts");
+    const sibling = path.join(`${root}-Sibling`, "b.ts");
+    const slashed = (filePath: string): string => filePath.replaceAll("\\", "/");
+    type Case = { spelling: string; root: string; file: string; expected?: "accepted" | "rejected" };
+    const cases: Case[] = [
+      { spelling: "as listed", root, file: inside, expected: "accepted" },
+      { spelling: "slashes", root: slashed(root), file: slashed(inside), expected: "accepted" },
+      { spelling: "sibling", root, file: sibling, expected: "rejected" },
+      { spelling: "sibling with slashes", root: slashed(root), file: slashed(sibling), expected: "rejected" },
+      { spelling: "missing in the sibling", root, file: path.join(`${root}-Sibling`, "gone.ts"), expected: "rejected" },
+      { spelling: "upper-case file", root, file: inside.toUpperCase() },
+      { spelling: "upper-case root", root: root.toUpperCase(), file: inside },
+      { spelling: "upper-case sibling", root, file: sibling.toUpperCase(), expected: "rejected" },
+      { spelling: "root with a separator", root: `${root}${path.sep}`, file: inside, expected: "accepted" },
+      {
+        spelling: "root with a separator, sibling",
+        root: `${root}${path.sep}`,
+        file: sibling,
+        expected: "rejected",
+      },
+      { spelling: "directory with a separator", root, file: `${path.dirname(inside)}${path.sep}` },
+      { spelling: "file with a separator", root, file: `${inside}${path.sep}` },
+    ];
+    if (process.platform === "win32") {
+      const device = (filePath: string): string => `\\\\?\\${filePath}`;
+      const share = (filePath: string): string => `\\\\localhost\\${filePath[0]}$${filePath.slice(2)}`;
+      for (const [name, spell] of [
+        ["device", device],
+        ["UNC", share],
+      ] as const) {
+        cases.push(
+          { spelling: `${name} file`, root, file: spell(inside) },
+          { spelling: `${name} sibling`, root, file: spell(sibling), expected: "rejected" },
+          { spelling: `${name} root`, root: spell(root), file: inside },
+          { spelling: `${name} root and file`, root: spell(root), file: spell(inside) },
+        );
+      }
+      // A volume can be set to make no 8.3 names.
+      const shortInside = await windowsShortPath(inside);
+      const shortSibling = await windowsShortPath(sibling);
+      const shortRoot = await windowsShortPath(root);
+      if (shortInside && shortSibling && shortRoot) {
+        cases.push(
+          { spelling: "8.3 file", root, file: shortInside },
+          { spelling: "8.3 sibling", root, file: shortSibling, expected: "rejected" },
+          { spelling: "8.3 root", root: shortRoot, file: inside },
+          { spelling: "8.3 root and file", root: shortRoot, file: shortInside },
+        );
+      }
+    }
+
+    const decision = async (check: Promise<unknown>): Promise<string> => {
+      try {
+        await check;
+        return "accepted";
+      } catch (error) {
+        // Only the batch passes a missing file itself; the callers of the single check do.
+        if (isMissingPathError(error)) return "accepted";
+        return error instanceof OutsideProjectRootError ? "rejected" : String(error);
+      }
+    };
+    for (const { spelling, root: caseRoot, file, expected } of cases) {
+      const single = await decision(assertRealPathCandidateWithinRoot(caseRoot, file, "File"));
+      // The accepted file comes first, so a wrong answer for the other one cannot hide behind it.
+      const batch = await decision(assertRealPathCandidatesWithinRoot(caseRoot, [file], "File"));
+      expect({ spelling, batch }).toEqual({ spelling, batch: single });
+      if (expected) expect({ spelling, batch }).toEqual({ spelling, batch: expected });
+    }
+  });
 });
 
 describe("paths below a regular file", () => {

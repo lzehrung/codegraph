@@ -4,11 +4,15 @@ import os from "node:os";
 import path from "node:path";
 import { spawnSync } from "node:child_process";
 import { fileURLToPath } from "node:url";
+import { Client } from "@modelcontextprotocol/client";
+import { StdioClientTransport } from "@modelcontextprotocol/client/stdio";
+import { mkTmpDirSync } from "./helpers/filesystem.js";
 import { NATIVE_WORKER_AUTO_FILE_THRESHOLD } from "../src/indexer/build-workers.js";
 import { isNativeTreeSitterAvailable } from "../src/native/tree-sitter-native.js";
 
 const rootDir = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 const bundledCli = path.join(rootDir, "dist", "bin", "cli.js");
+const bundledCommands = path.join(rootDir, "dist", "bin", "cli-commands.js");
 const bundledRawQueryWorker = path.join(rootDir, "dist", "bin", "raw-query-worker.js");
 const unbundledCli = path.join(rootDir, "dist", "cli.js");
 
@@ -23,7 +27,7 @@ function run(entry: string, args: string[], cwd: string = rootDir, env: NodeJS.P
 }
 
 describe("bundled CLI entry", () => {
-  it("ships a split ESM bin entry that matches unbundled --version", () => {
+  it("ships an ESM bin entry that matches unbundled --version", () => {
     expect(fs.existsSync(bundledCli)).toBe(true);
     expect(fs.existsSync(bundledRawQueryWorker)).toBe(true);
     expect(fs.existsSync(unbundledCli)).toBe(true);
@@ -76,18 +80,15 @@ describe("bundled CLI entry", () => {
     }
   });
 
-  it("keeps the entry-to-worker chunk relationship instead of one monolithic file", () => {
+  it("ships the startup code, the commands and each worker as one self-contained file", () => {
     const binDir = path.dirname(bundledCli);
     const outputs = fs
       .readdirSync(binDir)
       .filter((name) => name.endsWith(".js"))
       .sort();
-    // Bundle emits exactly three self-contained entrypoints (cli + query-index-worker + raw-query-worker).
-    expect(outputs).toEqual(["cli.js", "query-index-worker.js", "raw-query-worker.js"]);
-    const entry = fs.readFileSync(bundledCli, "utf8");
-    expect(entry).toContain("query-index-worker.js");
-    expect(fs.existsSync(path.join(binDir, "query-index-worker.js"))).toBe(true);
-    expect(fs.existsSync(path.join(binDir, "raw-query-worker.js"))).toBe(true);
+    // An upgrade can replace these files under a running MCP server, so no command may load a further chunk later.
+    expect(outputs).toEqual(["cli-commands.js", "cli.js", "query-index-worker.js", "raw-query-worker.js"]);
+    expect(fs.readFileSync(bundledCommands, "utf8")).toContain("query-index-worker.js");
   });
 
   it("keeps a leading shebang so package managers can exec the bin directly", () => {
@@ -96,6 +97,39 @@ describe("bundled CLI entry", () => {
     const firstLine = fs.readFileSync(bundledCli, "utf8").split(/\r?\n/, 1)[0] ?? "";
     expect(firstLine).toBe("#!/usr/bin/env node");
   });
+
+  it("serves MCP from the bundled entry as from the unbundled one", async () => {
+    const root = mkTmpDirSync("codegraph-bundle-mcp-");
+    fs.writeFileSync(path.join(root, "main.ts"), "export function start(): void {}\n");
+    const session = async (entry: string) => {
+      // The legacy negotiation is the `initialize` handshake.
+      const client = new Client(
+        { name: "bundle-consumer", version: "1.0.0" },
+        { versionNegotiation: { mode: "legacy" } },
+      );
+      const transport = new StdioClientTransport({
+        command: process.execPath,
+        args: [entry, "mcp", "serve", "--stdio", "--root", root, "--no-warmup", "--no-watch"],
+        stderr: "pipe",
+      });
+      try {
+        await client.connect(transport);
+        const result = await client.callTool({ name: "goto", arguments: { handle: "main.ts::start" } });
+        return { server: client.getServerVersion(), capabilities: client.getServerCapabilities(), result };
+      } finally {
+        await client.close();
+        // The stdio process is a bridge to an owner process that would outlive the test.
+        const stopped = run(unbundledCli, ["server", "stop", "--root", root]);
+        expect(stopped.status, stopped.stderr).toBe(0);
+      }
+    };
+
+    const bundled = await session(bundledCli);
+
+    expect(bundled.result.isError).not.toBe(true);
+    expect(JSON.stringify(bundled.result.content)).toContain("main.ts");
+    expect(bundled).toEqual(await session(unbundledCli));
+  }, 60_000);
   // Dist must exist before worker-pool assertions are trusted: resolveNativeWorkerPath falls
   // back to dist/worker/native-extract-worker.js, and a bare vitest run does not build it.
   it.runIf(isNativeTreeSitterAvailable() && fs.existsSync(bundledCli))(

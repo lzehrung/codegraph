@@ -9,7 +9,7 @@ import {
   type IndexSourceListing,
 } from "../indexer/build-index.js";
 import { attachQuerySyntaxViews, detachQuerySyntaxViews, type QuerySyntaxViews } from "../indexer/parsed-cache.js";
-import { resolveIncrementalFilePlan, type IncrementalFilePlan } from "../indexer/incremental-plan.js";
+import { resolveIncrementalFilePlan, type IncrementalFilePlan, type PathStats } from "../indexer/incremental-plan.js";
 import { computeConfigHash } from "../indexer/build-cache/manifest.js";
 import type {
   BuildOptions,
@@ -32,12 +32,18 @@ import { buildSymbolGraph, type SymbolGraph } from "../graphs/symbol-graph.js";
 import type { Graph } from "../types.js";
 import {
   createProjectDiscoveryContext,
+  readProjectDiscoveryFileText,
   type ProjectDiscoveryContext,
   type ProjectFileDiscoveryOptions,
 } from "../util/project-files.js";
 import { mapLimit } from "../util/concurrency.js";
 import { fileIdentityKey, normalizePath, toProjectDisplayPath } from "../util/paths.js";
-import { hasDiscoveryOptions, loadCodegraphConfig, mergeDiscoveryOptions, mergeGraphOptions } from "../config.js";
+import {
+  hasDiscoveryOptions,
+  loadCodegraphConfigThrough,
+  mergeDiscoveryOptions,
+  mergeGraphOptions,
+} from "../config.js";
 import { normalizeLanguageExtensions } from "../languages.js";
 import { createAgentFileLookup } from "./normalize.js";
 import { summarizeAnalysis, type AnalysisSummary } from "../analysis-summary.js";
@@ -201,9 +207,17 @@ type WatchMark = {
 /** What a check answers when the file watcher vouches for the snapshot instead of a scan. */
 const WATCHED_FRESH: AgentFreshnessResult = Object.freeze({ state: "fresh" });
 
-async function resolveAgentDiscoverySettings(options: AgentSessionOptions): Promise<AgentDiscoverySettings> {
+/**
+ * The settings of `options` and of the project's config file. One operation reads that file once, so the configuration
+ * hash that a session records is never newer than the settings it runs with.
+ */
+async function resolveAgentDiscoverySettings(
+  options: AgentSessionOptions,
+  discoveryContext: ProjectDiscoveryContext,
+): Promise<AgentDiscoverySettings> {
   const useConfig = options.useConfig ?? true;
-  const config = useConfig ? await loadCodegraphConfig(options.root) : {};
+  const readText = (file: string): Promise<string> => readProjectDiscoveryFileText(discoveryContext, file);
+  const config = useConfig ? await loadCodegraphConfigThrough(options.root, readText) : {};
   const optionDiscovery = mergeDiscoveryOptions(options.buildOptions?.discovery, options.discovery);
   const discovery = mergeDiscoveryOptions(config.discovery, optionDiscovery);
   const graph = mergeGraphOptions(config.graph, options.buildOptions?.graph);
@@ -245,8 +259,10 @@ async function resolveAgentSessionFilePlan(
   mode?: "load" | "path-poll",
 ): Promise<AgentSessionFilePlan> {
   const startedAt = performance.now();
-  const { discoveryOptions, graphOptions, languageExtensions, cacheLocation } =
-    await resolveAgentDiscoverySettings(options);
+  const { discoveryOptions, graphOptions, languageExtensions, cacheLocation } = await resolveAgentDiscoverySettings(
+    options,
+    discoveryContext,
+  );
   // Prefer the manifest-plus-Git reconciliation over a full recursive scan whenever it
   // can be trusted. Preserve its changed/untracked evidence so the indexer does not
   // repeat the same Git subprocesses immediately afterward.
@@ -282,6 +298,16 @@ async function resolveAgentSessionFilePlan(
       ...(languageExtensions ? { languageExtensions } : {}),
       ...(cacheLocation ? { cacheLocation } : {}),
     };
+  }
+  if (mode === "load" && (options.freshness?.policy !== "manual" || incrementalOptions.cache === "disk")) {
+    // Hashed before the scan reads the ignore rules: a rule that changes meanwhile must differ from the recorded hash.
+    await computeConfigHash(
+      options.root,
+      options.buildOptions?.logLevel,
+      discoveryContext,
+      undefined,
+      options.useConfig,
+    );
   }
   emitIndexCheckStart(options.buildOptions, "Discovering source files");
   const onDiscoveryProgress = agentDiscoveryProgressReporter(options);
@@ -372,9 +398,24 @@ function sameAgentFileSignature(previous: AgentFileSignature, current: AgentFile
   return previous.size === current.size && previous.mtimeMs === current.mtimeMs;
 }
 
-async function collectAgentFileSignatures(files: readonly string[]): Promise<Map<string, AgentFileSignature>> {
+/** The signature of each file, from `stats` where the operation's file plan has read the file already. */
+async function collectAgentFileSignatures(
+  files: readonly string[],
+  stats?: PathStats,
+): Promise<Map<string, AgentFileSignature>> {
   const signatures = new Map<string, AgentFileSignature>();
-  await mapLimit([...files], FILE_SIGNATURE_STAT_CONCURRENCY, async (file) => {
+  const unread: string[] = [];
+  for (const file of files) {
+    // A file that the plan spells another way is only read again.
+    const stat = stats?.get(file);
+    if (!stat) {
+      unread.push(file);
+      continue;
+    }
+    const resolvedFile = normalizePath(path.resolve(file));
+    if (stat.isFile) signatures.set(resolvedFile, { file: resolvedFile, size: stat.size, mtimeMs: stat.mtimeMs });
+  }
+  await mapLimit(unread, FILE_SIGNATURE_STAT_CONCURRENCY, async (file) => {
     const resolvedFile = normalizePath(path.resolve(file));
     let signature: AgentFileSignature | undefined;
     try {
@@ -519,9 +560,14 @@ function agentFileSignatureFromManifest(file: string, signature: string): AgentF
   return { file, size, mtimeMs };
 }
 
+/**
+ * The baseline that later freshness checks compare with: each file as it was when the index read it, or when the plan
+ * did, before Git's diff read the worktree. A stat taken after the build would hide an edit that landed in between.
+ */
 async function collectBuiltAgentFileSignatures(
   files: readonly string[],
   index: ProjectIndex,
+  stats: PathStats | undefined,
 ): Promise<Map<string, AgentFileSignature>> {
   const signatures = new Map<string, AgentFileSignature>();
   const missing: string[] = [];
@@ -536,7 +582,7 @@ async function collectBuiltAgentFileSignatures(
     }
   }
   if (missing.length) {
-    const fallback = await collectAgentFileSignatures(missing);
+    const fallback = await collectAgentFileSignatures(missing, stats);
     for (const [file, signature] of fallback) signatures.set(file, signature);
   }
   return signatures;
@@ -757,7 +803,10 @@ export function createAgentSession(options: AgentSessionOptions): AgentSession {
       discoveryContext ? "load" : undefined,
     ).then(async (plan) => {
       if (options.freshness?.policy !== "manual" && !cachedFileSignatures) {
-        const signatures: Map<string, AgentFileSignature | undefined> = await collectAgentFileSignatures(plan.files);
+        const signatures: Map<string, AgentFileSignature | undefined> = await collectAgentFileSignatures(
+          plan.files,
+          plan.incrementalPlan?.stats,
+        );
         // Keep discovered paths even when they vanish before stat, so deletion remains detectable.
         for (const file of plan.files) {
           const resolvedFile = normalizePath(path.resolve(file));
@@ -794,6 +843,19 @@ export function createAgentSession(options: AgentSessionOptions): AgentSession {
       const buildMark = markWatch();
       const invalidationsAtStart = invalidations;
       const discoveryContext = createProjectDiscoveryContext(options.root);
+      // A previous listing already paid for planning. Let the build revalidate membership directly instead of
+      // making another listing first: a new file or a self-hiding ignore rule can leave the manifest generation intact.
+      const hasListing = cachedFilePlan !== undefined;
+      const filePlan: AgentSessionFilePlan = hasListing
+        ? {
+            ...(await resolveAgentDiscoverySettings(options, discoveryContext)),
+            files: [],
+            startedAt: buildMark.startedAt,
+            reachesLinkedFiles: false,
+          }
+        : await loadFilePlan(discoveryContext);
+      // The plan hashed the configuration before it listed any file, and the context shares that hash. A session that
+      // reuses an earlier listing hashes it here, before the build. A manual one checks nothing later, so it keeps none.
       const configurationIdentity =
         options.freshness?.policy === "manual"
           ? undefined
@@ -804,21 +866,6 @@ export function createAgentSession(options: AgentSessionOptions): AgentSession {
               undefined,
               options.useConfig,
             );
-      if (options.freshness?.policy === "manual" && (options.buildOptions?.cache ?? "disk") === "disk") {
-        // Validate initial membership the same way as check/auto. Only the subsequent polling is manual.
-        await computeConfigHash(options.root, options.buildOptions?.logLevel, discoveryContext);
-      }
-      // A previous listing already paid for planning. Let the build revalidate membership directly instead of
-      // making another listing first: a new file or a self-hiding ignore rule can leave the manifest generation intact.
-      const hasListing = cachedFilePlan !== undefined;
-      const filePlan: AgentSessionFilePlan = hasListing
-        ? {
-            ...(await resolveAgentDiscoverySettings(options)),
-            files: [],
-            startedAt: buildMark.startedAt,
-            reachesLinkedFiles: false,
-          }
-        : await loadFilePlan(discoveryContext);
       const { incrementalPlan, sourceListing, ...filePlanSettings } = filePlan;
       const { discoveryOptions, graphOptions, languageExtensions, cacheLocation, startedAt } = filePlanSettings;
       let files = filePlan.files;
@@ -856,7 +903,9 @@ export function createAgentSession(options: AgentSessionOptions): AgentSession {
         reachesLinkedFiles = await listsFilesThroughDirectoryLink(options.root, files);
       }
       const fileSignatures =
-        options.freshness?.policy === "manual" ? undefined : await collectBuiltAgentFileSignatures(files, index);
+        options.freshness?.policy === "manual"
+          ? undefined
+          : await collectBuiltAgentFileSignatures(files, index, incrementalPlan?.stats);
       if (fileSignatures) useReadTimeSignatures(index.resolverConfigInputs, fileSignatures);
       const configInputSignatures = fileSignatures
         ? await signConfigInputs(index.resolverConfigInputs, fileSignatures)
@@ -1167,7 +1216,7 @@ export function createAgentSession(options: AgentSessionOptions): AgentSession {
         ),
       ]);
       const [currentSignatures, configChanges] = await Promise.all([
-        collectAgentFileSignatures(currentFilePlan.files),
+        collectAgentFileSignatures(currentFilePlan.files, currentFilePlan.incrementalPlan?.stats),
         changedConfigInputs(configInputs),
       ]);
       if (indexedPython) {

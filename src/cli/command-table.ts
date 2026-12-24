@@ -7,23 +7,27 @@ import {
   maybeWriteNativeBackendStatus,
   promptCliLine,
   readCliStdin,
+  runWithCliContext,
   setCliStderrFilePath,
   writeCommandReport,
   writeJSONLine,
   writeStderrLine,
   writeStdoutLine,
   writeStdoutLineAndWait,
+  type CliContext,
   type CommandReport,
 } from "./context.js";
 import {
   createCliBaseContext,
+  createCliOptionAccessors,
   loadCliProjectContext,
   type CliBaseContext,
   type CliProjectContext,
 } from "./invocation-context.js";
 import { getCodegraphPackageIdentity, getCodegraphVersion } from "../util/package-info.js";
-import { getExplicitCacheOption } from "./options.js";
+import { getExplicitCacheOption, type ParsedCliArgs } from "./options.js";
 import { writeCliOutput } from "./pretty.js";
+import { moveSyntaxTreesOutOfTheAddon } from "../native/tree-shape.js";
 
 /**
  * Command dispatch table. Each entry owns its lazy `import()` thunk so MCP and
@@ -106,7 +110,7 @@ function installerEntry(command: "install" | "uninstall"): CliCommandEntry {
   };
 }
 
-export const CLI_COMMAND_TABLE: Readonly<Record<string, CliCommandEntry>> = {
+const CLI_COMMAND_TABLE: Readonly<Record<string, CliCommandEntry>> = {
   version: {
     stage: "base",
     run: (ctx) => {
@@ -755,6 +759,47 @@ export const CLI_COMMAND_TABLE: Readonly<Record<string, CliCommandEntry>> = {
     },
   },
 };
+
+/**
+ * Runs a validated command. The published CLI bundles this module and everything below it apart from the startup code,
+ * so the caller passes its invocation context: the two copies of `context.ts` then read and write one object.
+ * `ownsProcess` says that the process runs only this command.
+ */
+export async function runCliCommand(
+  command: string,
+  parsed: ParsedCliArgs,
+  context: CliContext,
+  ownsProcess: boolean,
+): Promise<void> {
+  // The MCP server and the viewer run until someone stops them; every other command exits when its work is done.
+  if (ownsProcess && command !== "mcp" && command !== "viewer") moveSyntaxTreesOutOfTheAddon();
+  await runWithCliContext(context, async () => {
+    if (command === "viewer") {
+      // Keep the human-only browser server out of normal agent command startup.
+      const { handleViewerCommand } = await import("./viewer.js");
+      await handleViewerCommand({
+        ...createCliOptionAccessors(parsed),
+        cwd: getCwd,
+        writeStderrLine,
+        writeStdoutLine,
+        exit: exitCli,
+      });
+      return;
+    }
+
+    const entry = CLI_COMMAND_TABLE[command];
+    if (!entry) {
+      writeStderrLine(`Unknown command: ${command}`);
+      exitCli(1);
+    }
+    const base = createCliBaseContext(command, parsed);
+    if (entry.stage === "base") {
+      await entry.run(base);
+      return;
+    }
+    await entry.run(await loadCliProjectContext(base));
+  });
+}
 
 function navigationArgs(ctx: CliProjectContext) {
   return {

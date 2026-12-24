@@ -315,11 +315,11 @@ async function createStandaloneFixture(parent: string): Promise<StandaloneFixtur
     "package.json",
   );
   await fsp.mkdir(path.dirname(nativePackageJson), { recursive: true });
-  await fsp.mkdir(path.join(bundleRoot, "dist"), { recursive: true });
+  await fsp.mkdir(path.join(bundleRoot, "dist", "bin"), { recursive: true });
   await fsp.copyFile(process.execPath, path.join(bundleRoot, nodeName));
   if (process.platform !== "win32") await fsp.chmod(path.join(bundleRoot, nodeName), 0o755);
   await fsp.writeFile(
-    path.join(bundleRoot, "dist", "cli.js"),
+    path.join(bundleRoot, "dist", "bin", "cli.js"),
     [
       "const command = process.argv[2];",
       'const report = { name: "@lzehrung/codegraph", version: "9.8.7", packageRoot: process.cwd() };',
@@ -339,7 +339,7 @@ async function createStandaloneFixture(parent: string): Promise<StandaloneFixtur
   const files = await Promise.all(
     [
       nodeName,
-      "dist/cli.js",
+      "dist/bin/cli.js",
       path.join("node_modules", "@lzehrung", `codegraph-native-${nativeTarget}`, "package.json"),
     ].map(async (relativePath) => await standaloneFileRecord(bundleRoot, relativePath)),
   );
@@ -366,7 +366,7 @@ async function createStandaloneFixture(parent: string): Promise<StandaloneFixtur
   return {
     archiveEntries: [
       `${bundleName}/${nodeName}`,
-      `${bundleName}/dist/cli.js`,
+      `${bundleName}/dist/bin/cli.js`,
       `${bundleName}/node_modules/@lzehrung/codegraph-native-${nativeTarget}/package.json`,
       `${bundleName}/manifest.json`,
     ],
