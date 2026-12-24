@@ -14,7 +14,7 @@ import {
   targetKey,
 } from "./answer-ledger-lib.mjs";
 import { boundLedgerRow } from "./answer-ledger-report.mjs";
-import { classifyAnswerPair, collectOracleEvidence, queryFailed } from "./answer-ledger-classify.mjs";
+import { classifyAnswerPair, collectOracleEvidence, queryFailed, queryInterrupted } from "./answer-ledger-classify.mjs";
 import { probeBatch, SNAPSHOT_DECLARATION_ABSENT, TARGETS_PER_BATCH } from "./answer-ledger-worker.mjs";
 import {
   digestText,
@@ -181,16 +181,16 @@ async function probeSide(entries, side, phase, build, options, cache, stats, lab
   let completed = 0;
   async function run({ settings, batch, targets, keys }) {
     let next = 0;
-    let failed = false;
+    let interrupted = false;
     await probeBatch(settings, targets, options.timeoutMs, (_target, answer) => {
       (batch[next++][side] ??= {})[phase] = answer;
-      failed ||= Object.values(answer).some(queryFailed);
+      interrupted ||= Object.values(answer).some(queryInterrupted);
       stats.queried += 1;
       completed += 1;
       if (completed % 250 === 0 || completed === count) console.log(`${operation}: ${completed}/${count} targets`);
     });
-    // A timeout can restart the worker mid-batch; do not cache that history as the planned batch.
-    if (keys && !failed) {
+    // A timeout or crash restarts the worker mid-batch; do not cache that history as the planned batch.
+    if (keys && !interrupted) {
       for (const [i, entry] of batch.entries()) cache.write(keys[i], entry[side][phase]);
     }
   }
@@ -227,8 +227,8 @@ async function confirm(entries, probeBoth, sides, soloAll, label = "") {
     const stable = [];
     for (const entry of entries) {
       const { batch, secondBatch } = entry[side];
-      const failed = Object.values(batch).some(queryFailed) || Object.values(secondBatch).some(queryFailed);
-      (failed || !isDeepStrictEqual(batch, secondBatch) ? unstable : stable).push(entry);
+      const interrupted = [batch, secondBatch].some((answers) => Object.values(answers).some(queryInterrupted));
+      (interrupted || !isDeepStrictEqual(batch, secondBatch) ? unstable : stable).push(entry);
     }
     const sample = ranked(stable, `confirm-sample-v1:${side}`).slice(0, CONFIRMATION_SAMPLE_SIZE);
     for (const entry of sample) entry[side].sampled = true;
