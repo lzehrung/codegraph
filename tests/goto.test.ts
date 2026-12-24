@@ -284,6 +284,8 @@ import {
   PYTHON_SRC_CHILD_FILES,
   PYTHON_SRC_CHILD_USES,
   PYTHON_SRC_DIRECT,
+  PYTHON_SRC_INSIDE_FILES,
+  PYTHON_SRC_INSIDE_USES,
   PYTHON_SRC_LAYOUT_FILES,
   PYTHON_SRC_NESTED,
   PYTHON_SRC_USE,
@@ -8430,9 +8432,9 @@ describe("Python packaged source roots", () => {
   it("navigates a package re-export and a dotted import, but not an independent project's dependency", async () => {
     const root = await fsp.mkdtemp(path.join(os.tmpdir(), "cg-python-src-goto-"));
     try {
-      await writeFixtureFiles(root, PYTHON_SRC_LAYOUT_FILES);
+      await writeFixtureFiles(root, { ...PYTHON_SRC_LAYOUT_FILES, ...PYTHON_SRC_INSIDE_FILES });
       const index = await buildProjectIndex(root, { cache: "off" });
-      for (const site of [PYTHON_SRC_USE, PYTHON_SRC_DIRECT]) {
+      for (const site of [PYTHON_SRC_USE, PYTHON_SRC_DIRECT, ...PYTHON_SRC_INSIDE_USES]) {
         const result = await goToDefinition(index, await requestAt(root, site));
         expect(result.status).toBe("ok");
         if (result.status !== "ok") throw new Error(`Missing ${site.token}`);

@@ -170,6 +170,7 @@ import { PYTHON_DOTTED_IMPORT_FILES, expectPythonDottedImports } from "./helpers
 import {
   PYTHON_SRC_CHILD_BOUNDARY,
   PYTHON_SRC_CHILD_FILES,
+  PYTHON_SRC_INSIDE_FILES,
   PYTHON_SRC_LAYOUT_FILES,
 } from "./helpers/python-src-layout-fixture.js";
 import {
@@ -5844,10 +5845,12 @@ nativeDescribe("native semantic coverage", () => {
   it("gives only the packaged declaration the native call edges for source-root imports", async () => {
     const root = await fsp.mkdtemp(path.join(os.tmpdir(), "cg-native-python-src-layout-"));
     tempDirs.push(root);
-    await writeFixtureFiles(root, PYTHON_SRC_LAYOUT_FILES);
+    await writeFixtureFiles(root, { ...PYTHON_SRC_LAYOUT_FILES, ...PYTHON_SRC_INSIDE_FILES });
     const index = await buildProjectIndex(root, { cache: "off" });
     const graph = await buildSymbolGraphDetailed(index);
     expect(detailedEdges(root, graph, "calls")).toEqual([
+      "src/widget/inside.py:inside -> src/widget/core.py:invoke @src/widget/inside.py:5:12",
+      "src/widget/inside.py:inside -> src/widget/core.py:invoke @src/widget/inside.py:5:30",
       "tests/use.py:exercise -> src/widget/core.py:invoke @tests/use.py:4:12",
       "tests/use.py:exercise -> src/widget/core.py:invoke @tests/use.py:4:30",
     ]);

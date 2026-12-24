@@ -31,6 +31,17 @@ export const PYTHON_SRC_USE = { file: "tests/use.py", line: 4, token: "invoke" }
 export const PYTHON_SRC_DIRECT = { file: "tests/use.py", line: 4, token: "direct" };
 export const PYTHON_SRC_NESTED = { file: "examples/tutorial/run.py", line: 3, token: "invoke" };
 
+export const PYTHON_SRC_INSIDE_FILES = {
+  "src/widget/inside.py":
+    "import widget\nfrom widget import invoke as direct\n\ndef inside():\n    return widget.invoke() + direct()\n",
+  "src/widget/widget.py": "def invoke():\n    return 9\n",
+};
+export const PYTHON_SRC_INSIDE_USES = ["invoke", "direct"].map((token) => ({
+  file: "src/widget/inside.py",
+  line: 5,
+  token,
+}));
+
 export const PYTHON_SRC_CHILD = "src/widget/feature/__init__.py";
 export const PYTHON_SRC_CHILD_FILES = {
   ...PYTHON_SRC_LAYOUT_FILES,

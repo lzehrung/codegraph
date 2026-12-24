@@ -26,6 +26,8 @@ import { writeFixtureFiles } from "./callable-consumer-fixtures.js";
 import {
   PYTHON_SRC_DIRECT,
   PYTHON_SRC_FLIT,
+  PYTHON_SRC_INSIDE_FILES,
+  PYTHON_SRC_INSIDE_USES,
   PYTHON_SRC_LAYOUT_FILES,
   PYTHON_SRC_USE,
 } from "../helpers/python-src-layout-fixture.js";
@@ -737,13 +739,14 @@ describe("Python packaged source root policy", () => {
     try {
       await writeFixtureFiles(root, {
         ...PYTHON_SRC_LAYOUT_FILES,
+        ...PYTHON_SRC_INSIDE_FILES,
         "pyproject.toml": manifest,
         "src/widget_extra/__init__.py": "",
         [neighbor]: "def invoke():\n    return 3\n",
         [neighborUse.file]: "from widget_extra.core import invoke\ndef other():\n    return invoke()\n",
       });
       const index = await buildProjectIndex(root, { cache: "off" });
-      for (const site of [PYTHON_SRC_USE, PYTHON_SRC_DIRECT]) {
+      for (const site of [PYTHON_SRC_USE, PYTHON_SRC_DIRECT, ...PYTHON_SRC_INSIDE_USES]) {
         const result = await goToDefinition(index, await requestAt(root, site));
         expect(result.status).toBe("ok");
         if (result.status !== "ok") throw new Error(`No declaration for ${site.token}`);

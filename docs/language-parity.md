@@ -384,6 +384,8 @@ See the generated [fixture test matrix](./benchmarks/fixture-snapshot.md) for pe
 
 - A written outside superclass can make methods and member attributes unsafe in `previewRename`; `@override` can also block a rename without a matching indexed base member. Name-mangled private members and unmarked members of `object`, `abc.ABC`, `typing.Generic`, and `typing.Protocol` alone are unaffected, including when the `typing` module is imported under an alias.
 - A package import resolves to `__init__.py`/`__init__.pyi`, else a PEP 420 namespace directory with importable members; an empty directory stays unresolved.
+- Absolute imports do not use directories containing `__init__.py` or `__init__.pyi` as fallback roots. The project root, roots proven by packaging or configuration, and relative imports are unchanged.
+- Runtime additions to `sys.path` and direct script execution inside a package are not modeled. A sibling reached only that way can remain unresolved without making its rename unsafe.
 - `if TYPE_CHECKING:` and `if typing.TYPE_CHECKING:` imports are type-only; `if not TYPE_CHECKING:`, its `else`, and other guards stay runtime.
 - Conditional and function-suite imports are not module re-exports; an unresolved relative import keeps its written specifier (`.missing`).
 - A suffix of `import pkg.mod` or any component of the module path in `from pkg.mod import item` is not a lexical read. `goToDefinition` does not bind it to a same-named local, and `findReferences` and `previewRename` exclude it from that local's sites.

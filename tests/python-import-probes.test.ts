@@ -277,6 +277,8 @@ describe("Python import probes inside and outside a build", () => {
       [initializer, "widget", 1],
       [initializer, null, 1],
       [initializer, "app.user", 2],
+      [initializer, "widget", 0],
+      [path.relative(process.cwd(), initializer), "widget", 0],
     ];
     if (links) specifiers.push([importer, "pkg.linked", 0], [importer, "pkg.linkdir", 0]);
     const queries = specifiers.map(([from, name, dots]) => async () => {
@@ -288,7 +290,7 @@ describe("Python import probes inside and outside a build", () => {
 
     const answers = await answerBothWays(queries);
 
-    expect(answers.slice(0, 13)).toEqual([
+    expect(answers.slice(0, 15)).toEqual([
       "pkg/__init__.py",
       "pkg/widget.py",
       "pkg/stub.pyi",
@@ -302,7 +304,9 @@ describe("Python import probes inside and outside a build", () => {
       "pkg/widget.py",
       "pkg/__init__.py",
       "app/user.py",
+      "external:widget",
+      "external:widget",
     ]);
-    if (links) expect(answers.slice(13)).toEqual(["pkg/linked.py", "pkg/linkdir"]);
+    if (links) expect(answers.slice(15)).toEqual(["pkg/linked.py", "pkg/linkdir"]);
   });
 });
