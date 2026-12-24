@@ -238,18 +238,6 @@
           "testView": 50922
         },
         {
-          "file": "gin.appengine.json.gz",
-          "tags": "appengine",
-          "production": 12420,
-          "testView": 50926
-        },
-        {
-          "file": "gin.go_json.json.gz",
-          "tags": "go_json",
-          "production": 12416,
-          "testView": 50922
-        },
-        {
           "file": "gin.jsoniter.json.gz",
           "tags": "jsoniter",
           "production": 12420,

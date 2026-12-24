@@ -48,7 +48,7 @@ export function projects(pinnedDir) {
       root: gin,
       commit: pin.commit,
       tracked: git(gin, "ls-files", "-z").split("\0").filter(Boolean),
-      tags: ["", "appengine", "go_json", "jsoniter", "nomsgpack", "sonic"],
+      tags: ["", "jsoniter", "nomsgpack", "sonic"],
     },
     ...realProjects,
     // The original navigation samples intentionally mix packages and legacy
