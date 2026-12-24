@@ -375,7 +375,7 @@ describe("files spelled below their root", () => {
         expect(() => assertFilePathWithinRoot(root, file), file).toThrow(/outside/);
         continue;
       }
-      const resolved = isAbsoluteFilePath(file) ? file : path.resolve(root, file);
+      const resolved = isAbsoluteFilePath(file) ? file : path.resolve(root, normalizePath(file));
       expect(assertFilePathWithinRoot(root, file), file).toBe(normalizePath(resolved));
     }
   });
