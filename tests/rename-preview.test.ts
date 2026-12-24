@@ -44,6 +44,7 @@ import {
 } from "./helpers/header-parameter-fixture.js";
 import { placeOf, withBatch3Fixture } from "./helpers/csharp-java-batch3-fixture.js";
 import { coldSnapshot, snapshotOf, WARM_BUILDS } from "./helpers/warm-builds.js";
+import { PYTHON_DOTTED_IMPORT_FILES } from "./helpers/python-dotted-import-fixture.js";
 import {
   parameterPropertyRedeclarationFixture,
   parameterPropertyReferenceFixture,
@@ -68,6 +69,25 @@ import {
   namespaceHeaderCallableSites,
   namespaceHeaderCallableSources,
 } from "./helpers/header-callable-fixture.js";
+
+it("includes both Python self-import member uses in an unsafe preview of a cyclic namespace", async () => {
+  const root = await mkTmpDir("cg-python-self-import-rename-");
+  await writeFixtureFiles(root, {
+    "use_self/__init__.py": "",
+    "use_self/selfimp.py": PYTHON_DOTTED_IMPORT_FILES["use_self/selfimp.py"]!,
+  });
+  const preview = await previewRenameInSnapshot(await coldSnapshot(root), {
+    root,
+    handle: "use_self/selfimp.py::target",
+    newName: "renamed",
+  });
+  expect(preview.safe).toBe(false);
+  expect(preview.edits.map((edit) => [edit.file, edit.range.start.line]).sort()).toEqual([
+    ["use_self/selfimp.py", 4],
+    ["use_self/selfimp.py", 7],
+    ["use_self/selfimp.py", 8],
+  ]);
+});
 
 async function renameFixture() {
   const root = await mkTmpDir("cg-rename-preview-");

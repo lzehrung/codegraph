@@ -17,6 +17,8 @@ export type ImportNameResolutionOptions = Readonly<{
   argumentCount?: number;
   isCallableUse?: boolean;
   typeOnly?: boolean;
+  starImport?: true;
+  positionedNamespace?: Extract<ImportBinding, { kind: "namespace" }>;
 }>;
 
 export type ImportNameResult = SymbolDef | { namespace: FileId } | null;
@@ -52,6 +54,7 @@ export type ImportNameDeps = Readonly<{
 export type StarExpansionRules = Readonly<{
   localFallback?: "exports-only";
   excludeMembers?: true;
+  allowsName?: (module: ModuleIndex, name: string) => boolean;
   /** A declaration inside a function, lambda, or comprehension is no name a star import brings in. */
   excludeFunctionScoped?: true;
   namespaceKinds?: Readonly<Partial<Record<SymbolDef["kind"], true>>>;
@@ -93,7 +96,7 @@ export type ImportNameRules = Readonly<{
     deps: ImportNameDeps,
   ) => ImportNameResult;
   submoduleMechanism?: "python";
-  resolveSubmodule?: (file: string, name: string) => string | undefined;
+  resolveSubmodule?: (file: string, name: string, module: ModuleIndex | undefined) => string | undefined;
   namespaceLookup?: Readonly<{
     separator: string;
     globalPrefix: string;
@@ -117,6 +120,14 @@ export type ImportNameRules = Readonly<{
   exportStars?: "last-wins";
   starExpansion?: StarExpansionRules;
   /** Which locals of a module a lookup by name falls back to when the module exports nothing by that name. */
-  moduleLocals?: Readonly<{ excludeMembers?: true }>;
+  moduleLocals?: Readonly<{ excludeMembers?: true; explicitName?: string }>;
+  /** A failed explicit lookup does not prove that a star or raw local owns this name. */
+  exportFallbackUnproven?: (module: ModuleIndex, canonicalName: string) => boolean;
+  /** Whether an import between a loaded child and `end` can bind the child's name to another module. */
+  childMayBeReplaced?: (
+    imports: readonly ImportBinding[],
+    child: Extract<ImportBinding, { kind: "namespace" }>,
+    end?: number,
+  ) => boolean;
   star?: StarImportRules;
 }>;

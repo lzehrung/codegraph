@@ -48,6 +48,7 @@ import {
   rehydrateExportFromModule,
   type FileSignature,
   isOptionalNativeOutcome,
+  isOptionalPythonStarNames,
   isOptionalSyntaxProjectionLimit,
   isOptionalRange,
   isParseErrorRange,
@@ -1744,6 +1745,7 @@ function isModuleIndex(value: unknown): value is ModuleIndex {
     (moduleIndex.moduleResolutionSignature === undefined ||
       typeof moduleIndex.moduleResolutionSignature === "string") &&
     isOptionalInheritedMethodFacts(moduleIndex.inheritedMethodOwners) &&
+    isOptionalPythonStarNames(moduleIndex.pythonStarNames) &&
     (moduleIndex.phpDeclarationNames === undefined ||
       (Array.isArray(moduleIndex.phpDeclarationNames) &&
         moduleIndex.phpDeclarationNames.every((name) => typeof name === "string"))) &&
@@ -1792,6 +1794,7 @@ function isImportBinding(value: unknown): value is ImportBinding {
       (!Array.isArray(binding.pythonAmbiguousFiles) ||
         !binding.pythonAmbiguousFiles.every((file) => typeof file === "string"))) ||
     !isOptionalBoolean(binding.typeOnly) ||
+    !isOptionalNumber(binding.pythonStatementStartIndex) ||
     (binding.csharpGlobal !== undefined && !isCsharpProjectUsing(binding.csharpGlobal)) ||
     !isImportMechanism(binding.mechanism) ||
     !isResolvedType(binding.resolvedType) ||
@@ -1836,7 +1839,6 @@ function isImportBinding(value: unknown): value is ImportBinding {
     binding.kind === "star" &&
     (binding.staticMembersOf === undefined || typeof binding.staticMembersOf === "string") &&
     (binding.csharpDirectiveStartIndex === undefined || typeof binding.csharpDirectiveStartIndex === "number") &&
-    (binding.pythonStatementStartIndex === undefined || typeof binding.pythonStatementStartIndex === "number") &&
     (binding.jvmTypeWildcardName === undefined || typeof binding.jvmTypeWildcardName === "string") &&
     (binding.jvmStaticWildcardName === undefined || typeof binding.jvmStaticWildcardName === "string") &&
     (binding.jvmPackageFiles === undefined ||

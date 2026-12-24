@@ -121,3 +121,78 @@ describe("detailed graph shadow compare over the sample and edge-corpus projects
     }
   });
 });
+
+it("invalidates the reader of a Python namespace newly listed in __all__", async () => {
+  const root = await temps.create("codegraph-shadow-python-star-");
+  const producer = path.join(root, "producer.py");
+  fs.writeFileSync(path.join(root, "dep.py"), "def target(): return 1\n");
+  fs.writeFileSync(producer, "import dep as helper\n__all__ = []\n");
+  fs.writeFileSync(path.join(root, "use.py"), "from producer import *\ndef consume(): return helper.target()\n");
+  process.env[DETAILED_GRAPH_SHADOW_COMPARE_FLAG] = "1";
+  const session = createAgentSession({
+    root,
+    buildOptions: { cache: "memory", threads: 1 },
+    freshness: { policy: "manual" },
+  });
+  const targets = async (): Promise<string[]> => {
+    const { symbolGraph } = await session.loadProject();
+    return symbolGraph.edges
+      .filter((edge) => edge.label === "calls" && symbolGraph.nodes.get(edge.from)?.name === "consume")
+      .map((edge) => path.basename(symbolGraph.nodes.get(edge.to)!.file) + "::" + symbolGraph.nodes.get(edge.to)!.name);
+  };
+  expect(await targets()).toEqual([]);
+  takeDetailedGraphDebugRecords();
+  fs.writeFileSync(producer, 'import dep as helper\n__all__ = ["helper"]\n');
+  session.invalidate();
+  expect(await targets()).toEqual(["dep.py::target"]);
+  const records = takeDetailedGraphDebugRecords().filter((record) => record.kind === "shadow-compare");
+  expect(records).toEqual([expect.objectContaining({ mode: "incremental", served: "incremental", match: true })]);
+});
+
+it("updates Python child calls after renaming, deleting, adding, and changing a later star", async () => {
+  const root = await temps.create("codegraph-shadow-python-child-");
+  const init = path.join(root, "pkg", "__init__.py");
+  const child = path.join(root, "pkg", "child.py");
+  const renamed = path.join(root, "pkg", "renamed.py");
+  const later = path.join(root, "later.py");
+  const use = path.join(root, "use.py");
+  const submodule = "def hit(): return 1\n";
+  fs.mkdirSync(path.dirname(init));
+  fs.writeFileSync(init, "from .child import hit\nfrom later import *\n");
+  fs.writeFileSync(child, submodule);
+  fs.writeFileSync(later, "import decoy as renamed\n__all__ = []\n");
+  fs.writeFileSync(path.join(root, "decoy.py"), "def hit(): return 2\n");
+  fs.writeFileSync(use, "import pkg\ndef consume(): return pkg.child.hit()\n");
+  process.env[DETAILED_GRAPH_SHADOW_COMPARE_FLAG] = "1";
+  const session = createAgentSession({
+    root,
+    buildOptions: { cache: "memory", threads: 1 },
+    freshness: { policy: "manual" },
+  });
+  const check = async (expected: string[]): Promise<void> => {
+    const { symbolGraph } = await session.loadProject();
+    const targets = symbolGraph.edges
+      .filter((edge) => edge.label === "calls" && symbolGraph.nodes.get(edge.from)?.name === "consume")
+      .map((edge) => path.basename(symbolGraph.nodes.get(edge.to)!.file));
+    expect(targets).toEqual(expected);
+    expect(takeDetailedGraphDebugRecords().filter((record) => record.kind === "shadow-compare")).toEqual([
+      expect.objectContaining({ mode: "incremental", served: "incremental", match: true }),
+    ]);
+  };
+  await session.loadProject();
+  takeDetailedGraphDebugRecords();
+  fs.renameSync(child, renamed);
+  fs.writeFileSync(init, "from .renamed import hit\nfrom later import *\n");
+  fs.writeFileSync(use, "import pkg\ndef consume(): return pkg.renamed.hit()\n");
+  session.invalidate();
+  await check(["renamed.py"]);
+  fs.unlinkSync(renamed);
+  session.invalidate();
+  await check([]);
+  fs.writeFileSync(renamed, submodule);
+  session.invalidate();
+  await check(["renamed.py"]);
+  fs.writeFileSync(later, 'import decoy as renamed\n__all__ = ["renamed"] if flag else []\n');
+  session.invalidate();
+  await check([]);
+});

@@ -1,0 +1,1 @@
+Persist Python star list facts and model the package attributes bound by direct submodule loads.

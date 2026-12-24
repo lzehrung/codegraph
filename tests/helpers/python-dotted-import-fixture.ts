@@ -61,6 +61,19 @@ export const PYTHON_DOTTED_IMPORT_FILES: Readonly<Record<string, string>> = {
     "def mod_only():",
     '    return "mod"',
   ),
+  "use_self/__init__.py": "",
+  "use_self/selfimp.py": lines(
+    "import use_self.selfimp as me",
+    "from . import selfimp",
+    "",
+    "def target():",
+    "    return 1",
+    "def invoke():",
+    "    me.target()",
+    "    return selfimp.target()",
+    "def shadow(me):",
+    "    return me.target()",
+  ),
   "pkg/sub/__init__.py": lines("def sub_helper():", '    return "sub"'),
   "pkg/sub/mod.py": lines("def deep_helper():", '    return "deep"'),
   "nspkg/mod.py": lines("def ns_helper():", '    return "ns"'),
@@ -224,6 +237,9 @@ const GOTOS: readonly GotoCase[] = [
   // The package has no file for its own name to land on.
   { file: "use_ns.py", marker: "nspkg", occurrence: 0, expect: null },
   { file: "use_ns.py", marker: "nspkg", occurrence: 2, expect: null },
+  { file: "use_self/selfimp.py", marker: "target()", occurrence: 1, expect: "target@use_self/selfimp.py" },
+  { file: "use_self/selfimp.py", marker: "target()", occurrence: 2, expect: "target@use_self/selfimp.py" },
+  { file: "use_self/selfimp.py", marker: "target()", occurrence: 3, expect: null },
 ];
 
 /** `includes` and `excludes` are `file:line` entries; `coverage` is the state `findReferences` must report. */
@@ -335,6 +351,15 @@ const REFERENCES: readonly ReferencesCase[] = [
     excludes: ["use_ns.py:6"],
     coverage: "complete",
   },
+  {
+    file: "use_self/selfimp.py",
+    marker: "def target",
+    offset: 4,
+    includes: ["use_self/selfimp.py:7", "use_self/selfimp.py:8"],
+    excludes: ["use_self/selfimp.py:10"],
+    // The namespace exports can cycle back to this module through either alias.
+    coverage: "partial",
+  },
 ];
 
 /** The calls, constructions, and bases the graph records from the consumer files, `from -label-> to`. */
@@ -364,6 +389,7 @@ const EDGES: readonly string[] = [
   "run@use_one.py -calls-> helper@pkg/mod.py",
   "run@use_one.py -calls-> init_func@pkg/__init__.py",
   "run@use_plain.py -calls-> helper@pkg/__init__.py",
+  "invoke@use_self/selfimp.py -calls-> target@use_self/selfimp.py",
 ];
 
 /** Edges no consumer may record under any label: a package attribute that is not there, or the decoy's. */
@@ -382,6 +408,7 @@ const ABSENT_EDGES: readonly string[] = [
   "run@use_rebound.py -calls-> sub_helper@pkg/sub/__init__.py",
   "shadow@use_rebound.py -calls-> helper@pkg/mod.py",
   "early@use_function_rebind.py -calls-> helper@pkg/mod.py",
+  "shadow@use_self/selfimp.py -calls-> target@use_self/selfimp.py",
 ];
 
 const CALL_LABELS: Readonly<Record<string, true>> = { calls: true, instantiates: true, extends: true };

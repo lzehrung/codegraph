@@ -136,9 +136,8 @@ export function referenceCandidatesByFullScan(
     if (fileKey === definitionKey) {
       const reachesThroughOwnImport = moduleIndex.imports.some(
         (imp) =>
-          imp.kind === "named" &&
-          imp.importedRange &&
-          imp.rustStatementStartIndex !== undefined &&
+          ((imp.kind === "named" && imp.importedRange && imp.rustStatementStartIndex !== undefined) ||
+            (languageId === "python" && imp.kind === "namespace")) &&
           typeof imp.resolved === "string" &&
           fileIdentityKey(imp.resolved) === definitionKey &&
           importCanReferenceDefinition(index, imp, def, exportedNames, languageId, rules),

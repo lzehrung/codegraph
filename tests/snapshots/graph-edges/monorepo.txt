@@ -38,6 +38,8 @@ symbol packages/pkg-ts-consumer/src/index.ts::defA@import -[default]-> packages/
 symbol packages/pkg-ts-consumer/src/index.ts::localUtil@import -[localUtil]-> packages/pkg-ts-consumer/src/util.ts::localUtil@1:17
 symbol packages/py-app/__init__.py::Utility@import -[Utility]-> packages/py-app/utils.py::Utility@5:7
 symbol packages/py-app/__init__.py::helper_function@import -[helper_function]-> packages/py-app/utils.py::helper_function@1:5
+symbol packages/py-app/__init__.py::utils@import -[Utility]-> packages/py-app/utils.py::Utility@5:7
+symbol packages/py-app/__init__.py::utils@import -[helper_function]-> packages/py-app/utils.py::helper_function@1:5
 symbol packages/py-app/main.py::Utility@import -[Utility]-> packages/py-app/utils.py::Utility@5:7
 symbol packages/py-app/main.py::helper_function@import -[helper_function]-> packages/py-app/utils.py::helper_function@1:5
 symbol packages/py-app/main.py::main@4:5 -[calls]-> packages/py-app/utils.py::Utility@5:7 site=5:9

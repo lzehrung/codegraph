@@ -112,6 +112,7 @@ export type DeclarationHooks = Readonly<{
   recoverPointerDeclaratorPrefix?: true;
   /** Native captures for a language's explicit module export list. */
   explicitExportList?: {
+    updateStarNames?: (current: ModuleIndex["pythonStarNames"], name: SyntaxNodeLike) => ModuleIndex["pythonStarNames"];
     targetCapture: string;
     methodCapture: string;
     itemCapture: string;
@@ -163,8 +164,10 @@ export type DeclarationHooks = Readonly<{
   completeExports?: (
     imports: readonly ImportBinding[],
     exports: ExportEntry[],
+    locals: readonly SymbolDef[],
     explicitNames: ReadonlySet<string>,
     hasExplicitList: boolean,
+    starNames: ModuleIndex["pythonStarNames"],
   ) => void;
 }>;
 

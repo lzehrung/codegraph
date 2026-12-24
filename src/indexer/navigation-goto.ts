@@ -94,6 +94,7 @@ import {
   supportsReceiverMemberNavigation,
 } from "../util/member-access-tables.js";
 import { typescriptMergedNamespaceContainers } from "./ts-callables.js";
+import { importNamePolicyFor } from "./name-lookup-policies/imports.js";
 import {
   effectiveExplicitBinding,
   isExpandedStarBinding,
@@ -1384,6 +1385,18 @@ function pythonUsesModuleRuntimeBindings(node: SyntaxNodeLike): boolean {
   return false;
 }
 
+export function resolvePythonPackageChildAtUse(
+  index: ProjectIndex,
+  mod: ModuleIndex,
+  binding: Extract<ImportBinding, { kind: "namespace" }>,
+  node: SyntaxNodeLike,
+): ResolvedExport | null {
+  return resolveExport(index, mod.file, binding.localNS, {
+    positionedNamespace: binding,
+    ...(pythonUsesModuleRuntimeBindings(node) ? {} : { referenceIndex: node.startIndex }),
+  });
+}
+
 /** The Python import binding selected at a receiver use, after lexical shadowing and source-order lookup. */
 export function pythonImportAtUse(
   mod: ModuleIndex,
@@ -2187,6 +2200,9 @@ export async function resolveMemberAccessDefinition(
       }
       if (imp) {
         if (imp.kind === "namespace") {
+          if (positionedImports && imp.pythonStatementStartIndex !== undefined) {
+            return resolvePythonPackageChildAtUse(index, mod, imp, expr);
+          }
           if (imp.mechanism === "cjs" && typeof imp.resolved === "string") {
             const classValue = cjsRequireValueBinding(index, imp.resolved);
             if (classValue) return { kind: "resolved", def: classValue };
@@ -2332,7 +2348,8 @@ export async function resolveMemberAccessDefinition(
         if (namespaceName) return resolveCsharpQualifiedName(index, mod, namespaceName, expr.startIndex);
         if (base?.kind === "namespace") {
           if (memberNamePattern && !memberNamePattern.test(memberName)) return null;
-          return resolveExport(index, base.file, memberName, { allowLocalFallback: false });
+          const explicitName = positionedImports && importNamePolicyFor(sup.id).moduleLocals?.explicitName;
+          return resolveExport(index, base.file, memberName, { allowLocalFallback: explicitName === memberName });
         }
         if (base?.kind === "resolved") {
           const nestedMember = await lookupPolicy?.nestedMember?.(

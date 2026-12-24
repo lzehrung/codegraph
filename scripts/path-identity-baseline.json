@@ -2100,22 +2100,6 @@
     {
       "file": "src/indexer/imports/python.ts",
       "rule": "raw-path-key",
-      "symbol": "pythonModulePath",
-      "fingerprint": "323063614ab784448c3159b72dc9643d3423ed41f9f34cd64901924006026ca9",
-      "expression": "PYTHON_PACKAGE_INITIALIZERS . has ( path . basename ( target ) )",
-      "count": 1
-    },
-    {
-      "file": "src/indexer/imports/python.ts",
-      "rule": "raw-path-key",
-      "symbol": "pythonPackageInitializerReaders",
-      "fingerprint": "7c6a31f098e20c4a0e94134eb696df130652fa5bad8dbd7fec00fb7e37ff6358",
-      "expression": "PYTHON_PACKAGE_INITIALIZERS . has ( path . basename ( file ) )",
-      "count": 1
-    },
-    {
-      "file": "src/indexer/imports/python.ts",
-      "rule": "raw-path-key",
       "symbol": "pythonPackageInitializerReaders",
       "fingerprint": "8950136040cb9a33bf0b759ad3c8ae4247c478f05c958ce030e264344629352b",
       "expression": "skip . has ( file )",

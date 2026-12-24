@@ -140,11 +140,9 @@ export const PYTHON_DEF: LanguageDefinition = {
   },
   graph: {
     imports: PYTHON_GRAPH_IMPORT_QUERY,
-    // NOTE: These __all__ queries only capture module-level assignments.
-    // Dynamic __all__ definitions inside functions, conditionals, or loops
-    // (e.g., `if PY3: __all__ = [...]`) are not detected by these patterns.
-    // This is a known limitation - such patterns are rare in practice.
+    // The exact star list and the legacy exports query share the native extraction pass.
     exports: `
+      ((identifier) @star_list_name (#eq? @star_list_name "__all__"))
       ;; __all__ = ["a", "b"] - simple list assignment
       (module (expression_statement (assignment left: (identifier) @left right: (list (string) @all_item)) @stmt))
       ;; __all__ = ("a", "b") - tuple assignment

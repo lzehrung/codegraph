@@ -1,0 +1,1 @@
+Recognize later Python module bindings before exposing a child through named or star imports.

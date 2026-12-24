@@ -140,6 +140,8 @@ export type ModuleIndex = {
   exports: ExportEntry[];
   imports: ImportBinding[];
   locals: SymbolDef[];
+  /** The written Python __all__: absent, unproven, or the exact names in source order. */
+  pythonStarNames?: string[] | "dynamic";
   /** Own-file module declarations that can change another file's import resolution. */
   moduleResolutionSignature?: string;
   /** Own-file AngularJS registrations and references; project-wide targets are derived at graph assembly time. */

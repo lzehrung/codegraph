@@ -273,6 +273,8 @@ export type ReferenceHooks = Readonly<{
    * the dotted path.
    */
   packageSubmodules?: true;
+  /** A file's namespace import of itself can reach its own definitions. */
+  sameFileNamespaceImports?: true;
   /** A namespace import names the directories that hold the namespace's files, rather than one resolved file. */
   namespaceImportDirectories?: true;
   /** A named import may bind a file-backed namespace re-export and reach its members. */

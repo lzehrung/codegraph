@@ -923,6 +923,43 @@ describe("Cache invalidation and strict hashing", () => {
     expect(refreshed.buildOptions?.coreAlgorithmEpoch).toBe(CORE_ALGORITHM_EPOCH);
   });
 
+  it("rebuilds a legacy Python snapshot that did not record the explicit star list", async () => {
+    const root = await mkTmpDir("cg-cache-python-star-epoch-");
+    const file = path.join(root, "use.py");
+    await fsp.writeFile(
+      path.join(root, "mod.py"),
+      'def shown(): return 1\ndef hidden(): return 2\n__all__ = ["shown"]\n',
+    );
+    await fsp.writeFile(file, "from mod import *\nhidden()\n");
+    const options = { threads: 1, cache: "disk" } as const;
+    try {
+      await buildProjectIndex(root, options);
+      const stored = await readManifest(root);
+      const snapshotPath = projectSnapshotPathFor(root);
+      const snapshot = (await readProjectSnapshot(snapshotPath)) as { modules: Array<Record<string, unknown>> };
+      embedSqliteModulesInSnapshot(root, snapshot);
+      for (const module of snapshot.modules) delete module.pythonStarNames;
+      await writeProjectSnapshot(snapshotPath, snapshot);
+      const request = { file, line: 2, column: 1 };
+      const stale = await buildCache.tryLoadProjectIndexSnapshot(root, options, stored);
+      expect(stale).not.toBeNull();
+      expect((await goToDefinition(stale!.index, request)).status).toBe("ok");
+
+      stored.buildOptions = { ...stored.buildOptions, coreAlgorithmEpoch: 8_783_291_233_352_552 };
+      await fsp.writeFile(manifestPathFor(root), JSON.stringify(stored));
+      buildCache.closeDiskCacheDatabase(root, options);
+      buildCache.clearMemoryCache();
+      const report: BuildReport = { timings: {} };
+      const rebuilt = await buildProjectIndexIncremental(root, { ...options, report });
+      expect(report.manifest?.optionsMismatch).toContain("coreAlgorithm");
+      const cold = await buildProjectIndex(root, { ...options, cache: "off" });
+      expect(await goToDefinition(rebuilt, request)).toEqual(await goToDefinition(cold, request));
+      expect((await goToDefinition(rebuilt, request)).status).toBe("not_found");
+    } finally {
+      buildCache.closeDiskCacheDatabase(root, options);
+    }
+  });
+
   it("drops a pre-signature Rust disk row when its last mod declaration is removed", async () => {
     const root = await mkTmpDir("dg-cache-rust-mod-epoch-");
     const options = { cache: "disk", threads: 1, logLevel: "silent" } as const;

@@ -141,6 +141,7 @@ function hasStarImportTarget(imports: readonly ImportBinding[], from: string, re
 export function isExpandedStarBinding(binding: ImportBinding, imports: readonly ImportBinding[]): boolean {
   if (binding.kind !== "named" && binding.kind !== "namespace") return false;
   if (binding.explicitAlias) return false;
+  if (binding.pythonStatementStartIndex !== undefined) return false;
   if (binding.kind === "named" && (binding.localRange || binding.importedRange)) return false;
   if (binding.kind === "namespace" && binding.localRange) return false;
   const resolved = resolvedImportKey(binding.resolved);
@@ -152,6 +153,7 @@ export function isExpandedStarBinding(binding: ImportBinding, imports: readonly 
 /** Source position of an explicit import's binding token for source-order arbitration. */
 export function explicitBindingStartIndex(binding: ImportBinding): number | undefined {
   if (binding.kind === "star") return undefined;
+  if (binding.pythonStatementStartIndex !== undefined) return binding.pythonStatementStartIndex;
   if (binding.localRange?.start.index !== undefined) return binding.localRange.start.index;
   return binding.kind === "named" ? binding.importedRange?.start.index : undefined;
 }
