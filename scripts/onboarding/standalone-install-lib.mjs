@@ -216,7 +216,7 @@ export async function uninstallStandaloneBundle(options) {
 async function smokeStandaloneRoot(root, target, manifest) {
   const windows = String(target).startsWith("win32-");
   const node = path.join(root, windows ? "node.exe" : "node");
-  const cli = path.join(root, "dist", "cli.js");
+  const cli = path.join(root, "dist", "bin", "cli.js");
   const versionReport = parseSmokeJson(runStandaloneSmokeCommand(node, cli, ["version", "--json"], root), "version");
   assertSmokePackageIdentity(versionReport, manifest, root, "version");
   const doctorReport = parseSmokeJson(runStandaloneSmokeCommand(node, cli, ["doctor", "--json"], root), "doctor");
@@ -319,7 +319,7 @@ async function writeInstalledLaunchers(binDir, versionRoot, target) {
     const scriptContent = [
       `# ${LAUNCHER_MARKER}`,
       '$ErrorActionPreference = "Stop"',
-      `& ${quotePowerShell(path.join(versionRoot, "node.exe"))} ${quotePowerShell(path.join(versionRoot, "dist", "cli.js"))} @args`,
+      `& ${quotePowerShell(path.join(versionRoot, "node.exe"))} ${quotePowerShell(path.join(versionRoot, "dist", "bin", "cli.js"))} @args`,
       "exit $LASTEXITCODE",
       "",
     ].join("\r\n");
@@ -330,7 +330,7 @@ async function writeInstalledLaunchers(binDir, versionRoot, target) {
     );
     return launchers;
   }
-  const content = `#!/bin/sh\n# ${LAUNCHER_MARKER}\nexec ${quotePosixShell(path.join(versionRoot, "node"))} ${quotePosixShell(path.join(versionRoot, "dist", "cli.js"))} "$@"\n`;
+  const content = `#!/bin/sh\n# ${LAUNCHER_MARKER}\nexec ${quotePosixShell(path.join(versionRoot, "node"))} ${quotePosixShell(path.join(versionRoot, "dist", "bin", "cli.js"))} "$@"\n`;
   await writeTextAtomic(launcher, content);
   await fsp.chmod(launcher, 0o755);
   return launchers;

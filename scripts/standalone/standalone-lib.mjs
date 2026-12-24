@@ -58,7 +58,7 @@ export async function assembleStandaloneArchive(options) {
   const packageJson = JSON.parse(await fsp.readFile(path.join(packageRoot, "package.json"), "utf8"));
   const version = options.version ?? packageJson.version;
   if (typeof version !== "string" || !version) throw new Error("Standalone archive requires a package version.");
-  await requireDirectory(path.join(packageRoot, "dist"), "built dist directory");
+  await requireFile(path.join(packageRoot, "dist", "bin", "cli.js"), "bundled CLI");
   await requireFile(nodeExecutable, "Node executable");
 
   const bundleName = `codegraph-${options.target}`;
@@ -283,8 +283,8 @@ async function writeStandalonePackageJson(source, version, bundleRoot) {
 }
 
 async function writeLaunchers(bundleRoot, platform) {
-  const shellLauncher = `#!/bin/sh\nset -eu\nROOT=$(CDPATH= cd -- "$(dirname -- "$0")/.." && pwd)\nexec "$ROOT/node" "$ROOT/dist/cli.js" "$@"\n`;
-  const windowsLauncher = `@echo off\r\nsetlocal\r\n"%~dp0..\\node.exe" "%~dp0..\\dist\\cli.js" %*\r\n`;
+  const shellLauncher = `#!/bin/sh\nset -eu\nROOT=$(CDPATH= cd -- "$(dirname -- "$0")/.." && pwd)\nexec "$ROOT/node" "$ROOT/dist/bin/cli.js" "$@"\n`;
+  const windowsLauncher = `@echo off\r\nsetlocal\r\n"%~dp0..\\node.exe" "%~dp0..\\dist\\bin\\cli.js" %*\r\n`;
   await fsp.writeFile(path.join(bundleRoot, "bin", "codegraph"), shellLauncher, "utf8");
   await fsp.chmod(path.join(bundleRoot, "bin", "codegraph"), 0o755);
   await fsp.writeFile(path.join(bundleRoot, "bin", "codegraph.cmd"), windowsLauncher, "utf8");

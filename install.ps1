@@ -227,7 +227,7 @@ try {
   [System.IO.Compression.ZipFile]::ExtractToDirectory($ArchivePath, $TempRoot)
   $Bundle = Join-Path $TempRoot "codegraph-$Target"
   $Node = Join-Path $Bundle "node.exe"
-  $Cli = Join-Path $Bundle "dist/cli.js"
+  $Cli = Join-Path $Bundle "dist/bin/cli.js"
   $Manifest = Join-Path $Bundle "manifest.json"
   if (-not (Test-Path $Node -PathType Leaf) -or -not (Test-Path $Cli -PathType Leaf) -or -not (Test-Path $Manifest -PathType Leaf)) {
     throw "Standalone archive is incomplete."
@@ -517,7 +517,7 @@ if (origin.packageName !== nativePackage.name || origin.packageVersion !== nativ
     $LauncherTemp = "$Launcher.tmp-$PID-$([guid]::NewGuid().ToString("N"))"
     $LauncherScriptTemp = "$LauncherScript.tmp-$PID-$([guid]::NewGuid().ToString("N"))"
     $InstalledNode = Join-Path $VersionRoot "node.exe"
-    $InstalledCli = Join-Path $VersionRoot "dist/cli.js"
+    $InstalledCli = Join-Path $VersionRoot "dist/bin/cli.js"
     $PsNode = ConvertTo-PowerShellSingleQuoted $InstalledNode
     $PsCli = ConvertTo-PowerShellSingleQuoted $InstalledCli
     $LauncherContent = @'

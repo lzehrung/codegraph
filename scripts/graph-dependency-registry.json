@@ -888,6 +888,13 @@
       "reason": "Checks membership during incremental discovery, before any detailed graph unit runs."
     },
     {
+      "file": "src/indexer/incremental-plan.ts",
+      "kind": "file-system",
+      "site": "const stat = await fsp.stat(filePath);",
+      "key": "none",
+      "reason": "Checks membership during incremental discovery, before any detailed graph unit runs."
+    },
+    {
       "file": "src/indexer/inherited-contract-implementations.ts",
       "kind": "per-index-cache",
       "site": "const hierarchies = new WeakMap<ProjectIndex, Generation>();",

@@ -338,6 +338,7 @@ Star-import bindings expand fresh from each target's current exports on every bu
 
 - **Deterministic ordering:** files, modules, and graph edges sort by path in UTF-16 code-unit order.
 - **Windows native cache:** installed packages copy the verified `.node` file to `%LOCALAPPDATA%\codegraph\native-cache\v1` to avoid overwriting mapped binaries.
+- **Compiled CLI code:** the CLI keeps V8's compiled code in `<user cache>/codegraph/compile-cache`, never in a project. Each installed version and Node version gets one folder of about 2 MB. The eight newest stay. Cleaning removes only folders with names that Codegraph or Node made there; anything else stays. Set `NODE_COMPILE_CACHE` to use another folder, which Codegraph then never cleans, or `NODE_DISABLE_COMPILE_CACHE=1` to turn it off. An unwritable folder only costs time.
 - **Query-time syntax cache:** bounded LRU cache with per-file fingerprints; changed or evicted-and-deleted files fail queries and request a rebuild.
 - **Framework edges:** AngularJS `angular.module(...)`, controllers, DI names, and `templateUrl` paths are stored per file and linked at graph assembly.
 - **Dynamic-import adapters:** opt-in adapters behind `extractDynamicImportSpecifiers(...)` never execute source code.

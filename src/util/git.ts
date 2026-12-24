@@ -1085,30 +1085,33 @@ export async function listGitExcludeFiles(
   return await check;
 }
 
-async function listGitExcludeFilesUncached(projectRoot: string, cache?: GitDiscoveryCache): Promise<GitExcludeFile[]> {
-  const baseDir = await getGitRepositoryRoot(projectRoot, cache);
-  if (!baseDir) return [];
-  const candidates: Array<{ file: string; priority: number }> = [];
+/** Git's one-line answer to `args`, or an empty string when it has none. */
+async function readGitAnswer(projectRoot: string, args: string[]): Promise<string> {
   try {
+    return (await runGitCollectStdout(projectRoot, args)).trim();
+  } catch {
+    return "";
+  }
+}
+
+async function listGitExcludeFilesUncached(projectRoot: string, cache?: GitDiscoveryCache): Promise<GitExcludeFile[]> {
+  const [baseDir, repositoryExcludes, configured] = await Promise.all([
+    getGitRepositoryRoot(projectRoot, cache),
     // `--git-path` resolves `info/exclude` correctly when `.git` is a file, as it is in
     // linked worktrees and submodules, where guessing `<root>/.git/info` would miss it.
-    const { stdout } = await runGit(projectRoot, ["rev-parse", "--git-path", "info/exclude"]);
-    const resolved = stdout.trim();
-    if (resolved) candidates.push({ file: normalizePath(path.resolve(projectRoot, resolved)), priority: 1 });
-  } catch {
-    // No exclude file for this repository layout.
+    readGitAnswer(projectRoot, ["rev-parse", "--git-path", "info/exclude"]),
+    readGitAnswer(projectRoot, ["config", "--get", "core.excludesFile"]),
+  ]);
+  if (!baseDir) return [];
+  const candidates: Array<{ file: string; priority: number }> = [];
+  if (repositoryExcludes) {
+    candidates.push({ file: normalizePath(path.resolve(projectRoot, repositoryExcludes)), priority: 1 });
   }
-  try {
-    const { stdout } = await runGit(projectRoot, ["config", "--get", "core.excludesFile"]);
-    const configured = stdout.trim();
-    if (configured) {
-      const expanded = configured.startsWith("~")
-        ? path.join(os.homedir(), configured.slice(1))
-        : path.resolve(projectRoot, configured);
-      candidates.push({ file: normalizePath(expanded), priority: 0 });
-    }
-  } catch {
-    // `git config --get` exits non-zero when the key is unset.
+  if (configured) {
+    const expanded = configured.startsWith("~")
+      ? path.join(os.homedir(), configured.slice(1))
+      : path.resolve(projectRoot, configured);
+    candidates.push({ file: normalizePath(expanded), priority: 0 });
   }
   const sources: GitExcludeFile[] = [];
   const uniqueCandidates = new Map<string, number>();

@@ -13,7 +13,12 @@ import type {
 } from "./contracts.js";
 import { getNativeQuerySetId, normalizeNativeQueryForSupport } from "./queries.js";
 import { assertNativeRequiredAvailable, loadBinding } from "./runtime.js";
-import { isColumnarSyntaxTree, nativeShapeMismatchMessage, REQUIRED_NATIVE_EXTRACTION_VERSION } from "./tree-shape.js";
+import {
+  isColumnarSyntaxTree,
+  nativeShapeMismatchMessage,
+  REQUIRED_NATIVE_EXTRACTION_VERSION,
+  takeSyntaxTree,
+} from "./tree-shape.js";
 
 export function isNativeDuplicateTokenizationAvailable(): boolean {
   const state = loadBinding();
@@ -187,7 +192,7 @@ export function getNativeExtractionExecution(source: string, support: LanguageSu
         error: nativeShapeMismatchMessage(),
       };
     }
-    return { results: extraction.results, tree };
+    return { results: extraction.results, tree: tree && takeSyntaxTree(tree) };
   } catch (error) {
     return {
       results: null,
@@ -218,7 +223,7 @@ export function getNativeSyntaxTreeExecution(source: string, support: LanguageSu
     if (tree !== null && !isColumnarSyntaxTree(tree)) {
       return { tree: null, fallbackReason: "unavailable", error: nativeShapeMismatchMessage() };
     }
-    return { tree };
+    return { tree: tree && takeSyntaxTree(tree) };
   } catch (error) {
     return {
       tree: null,

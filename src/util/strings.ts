@@ -1,8 +1,13 @@
 type StringComparator = (this: void, left: string, right: string) => number;
 // ECMA-402's compare accessor returns a function already bound to its collator.
 type BoundCollator = { readonly compare: StringComparator };
-const englishCollator: BoundCollator = new Intl.Collator("en-US");
-const englishStringCompare = englishCollator.compare;
+/** Created on first use: loading the collation data takes about 5 ms, and `--version` or `--help` sorts nothing. */
+let englishStringCompare: StringComparator | undefined;
+
+function createComparator(options?: Intl.CollatorOptions): StringComparator {
+  const collator: BoundCollator = new Intl.Collator("en-US", options);
+  return collator.compare;
+}
 const COLLATOR_OPTION_FIELDS = [
   "usage",
   "localeMatcher",
@@ -26,7 +31,10 @@ let collatorsByOptions: CollatorCacheNode | undefined;
  * even when callers supply equivalent option objects with different identities or property order.
  */
 export function compareStrings(left: string, right: string, options?: Intl.CollatorOptions): number {
-  if (options === undefined) return englishStringCompare(left, right);
+  if (options === undefined) {
+    englishStringCompare ??= createComparator();
+    return englishStringCompare(left, right);
+  }
   let cached: CollatorCacheNode = (collatorsByOptions ??= { values: new Map() });
   let hasOptions = false;
   for (let index = 0; index < COLLATOR_OPTION_FIELDS.length; index++) {
@@ -40,10 +48,7 @@ export function compareStrings(left: string, right: string, options?: Intl.Colla
     }
     cached = next;
   }
-  if (!cached.compare) {
-    const collator: BoundCollator = hasOptions ? new Intl.Collator("en-US", options) : englishCollator;
-    cached.compare = collator.compare;
-  }
+  cached.compare ??= hasOptions ? createComparator(options) : (englishStringCompare ??= createComparator());
   return cached.compare(left, right);
 }
 

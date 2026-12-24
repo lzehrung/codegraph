@@ -9,7 +9,7 @@ import { getCodegraphVersion } from "../../util/package-info.js";
 import { type ProjectFileDiscoveryOptions } from "../../util/project-files.js";
 import { getNativeRuntimeFingerprint } from "../../native/tree-sitter-native.js";
 import type { BuildOptions } from "../types.js";
-import { compareStrings } from "../../util/strings.js";
+import { compareCodeUnits } from "../../util/collections.js";
 import { callableIdentityPolicyFor } from "../callable-identity-policies/index.js";
 import type { CallableIdentityPolicy } from "../callable-identity-policy-types.js";
 import { CORE_ALGORITHM_EPOCH, LANGUAGE_BEHAVIOR_EPOCH } from "./epochs.generated.js";
@@ -160,9 +160,11 @@ export const languageDefinitionFingerprintCoverage: Readonly<Record<keyof Langua
  * cache-invalidation contract.
  */
 export function getImplementationFingerprintForEpoch(languageBehaviorEpoch: number): string {
+  // Language ids are fixed lower-case ASCII, so both orders give one hash. `compareStrings` would load the collator,
+  // which a no-change update of a project with nothing else to sort does not need.
   const definitions = getAllLanguages()
     .map(languageDefinitionFingerprintDescriptor)
-    .sort((left, right) => compareStrings(left.id, right.id));
+    .sort((left, right) => compareCodeUnits(left.id, right.id));
   const hash = crypto.createHash("sha256");
   hash.update("codegraph-implementation-fingerprint-v3");
   hash.update("\0");

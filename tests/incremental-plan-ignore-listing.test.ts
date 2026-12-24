@@ -757,15 +757,15 @@ describe("a file whose extension the configuration maps", () => {
   it("lists an indexed file among the untracked files of a plan, so that an update compares its stat", async () => {
     const root = await indexedProject(".custom");
 
-    const access = vi.spyOn(fsp, "access");
+    const stat = vi.spyOn(fsp, "stat");
     const lstat = vi.spyOn(fsp, "lstat");
     const known = normalizePath(path.join(root, "known.custom"));
     const plan = await resolveIncrementalFilePlan(root, MAPPED);
 
     expect(relative(root, plan?.untrackedFiles)).toEqual(["known.custom"]);
     expect(relative(root, plan?.files)).toEqual(["known.custom", "main.ts"]);
-    // The lstat replaces the candidate access. The earlier access checks every manifest file.
-    expect(access.mock.calls.filter(([file]) => normalizePath(String(file)) === known)).toHaveLength(1);
+    // The lstat replaces the candidate's stat. The earlier stat checks every manifest file.
+    expect(stat.mock.calls.filter(([file]) => normalizePath(String(file)) === known)).toHaveLength(1);
     expect(lstat.mock.calls.filter(([file]) => normalizePath(String(file)) === known)).toHaveLength(1);
   });
 

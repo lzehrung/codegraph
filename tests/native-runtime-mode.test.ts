@@ -14,7 +14,14 @@ import {
 } from "../src/native/tree-sitter-native.js";
 import { lifecycleKernelLockPath } from "../src/installer/locks.js";
 import { loadBinding } from "../src/native/runtime.js";
-import { resetWindowsProcessDrainForTests, windowsProcessDrainIsRequired } from "../src/util/windows-process-drain.js";
+import {
+  resetWindowsProcessDrainForTests,
+  wakesClosedTaskHandle,
+  windowsProcessDrainIsRequired,
+} from "../src/util/windows-process-drain.js";
+
+/** Whether loading the addon alone makes this Node release wait at exit. */
+const waitsForLoadedAddon = wakesClosedTaskHandle(process.versions.node);
 
 describe("required native runtime", () => {
   const samplePath = path.resolve(process.cwd(), "tests", "samples", "typescript");
@@ -44,8 +51,8 @@ describe("required native runtime", () => {
     try {
       const state = loadBinding();
 
-      // The rejected addon is already loaded, so its native handles still need the Windows exit drain.
-      expect(windowsProcessDrainIsRequired()).toBe(true);
+      // The rejected addon is already loaded, so it needs the same Windows exit drain as an accepted one.
+      expect(windowsProcessDrainIsRequired()).toBe(waitsForLoadedAddon);
 
       expect(state.loaded).toBe(false);
       if (state.loaded) throw new Error("An addon without registerQuerySet must not load.");
@@ -67,7 +74,7 @@ describe("required native runtime", () => {
       expect(loadBinding({ lockOnly: true }).loaded).toBe(true);
       expect(windowsProcessDrainIsRequired()).toBe(false);
       expect(loadBinding().loaded).toBe(true);
-      expect(windowsProcessDrainIsRequired()).toBe(true);
+      expect(windowsProcessDrainIsRequired()).toBe(waitsForLoadedAddon);
     } finally {
       __resetNativeTreeSitterBindingForTests();
       resetWindowsProcessDrainForTests();

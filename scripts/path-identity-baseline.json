@@ -2236,14 +2236,6 @@
     {
       "file": "src/indexer/incremental-plan.ts",
       "rule": "raw-path-key",
-      "symbol": "partitionTrackedManifestFiles",
-      "fingerprint": "44a179f46f7a0965e32353a75ddf503879a2e6909b098920f218fd08974ab43d",
-      "expression": "existence . get ( file )",
-      "count": 1
-    },
-    {
-      "file": "src/indexer/incremental-plan.ts",
-      "rule": "raw-path-key",
       "symbol": "addedResolutionStems",
       "fingerprint": "48fec2805b81373894b85b35c80d1f5c01cfae9fe072a39e2fdad89842cc7dc2",
       "expression": "stems . add ( path . basename ( directory ) )",

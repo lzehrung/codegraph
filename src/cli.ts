@@ -3,10 +3,9 @@ import path from "node:path";
 import fs from "node:fs";
 import { fileURLToPath } from "node:url";
 import { isCliBootstrapActive } from "./cli/bootstrap.js";
-import { CLI_COMMAND_TABLE } from "./cli/command-table.js";
 import {
   exitCli,
-  getCwd,
+  getCliContext,
   parseCliArgs,
   runWithCliRuntime,
   writeError,
@@ -23,7 +22,6 @@ import {
   isKnownCliCommand,
 } from "./cli/help.js";
 import { routeForCliIntent, suggestCliCommands } from "./cli/command-catalog.js";
-import { createCliBaseContext, createCliOptionAccessors, loadCliProjectContext } from "./cli/invocation-context.js";
 import { validateCliArgs, type ParsedCliArgs } from "./cli/options.js";
 import { getCodegraphPackageIdentity, getCodegraphVersion } from "./util/package-info.js";
 import { errorMessage } from "./util/errors.js";
@@ -104,7 +102,8 @@ function isDirectCliExecution(importMetaUrl: string, argv: string[] = process.ar
   return modulePath === invokedPath;
 }
 
-async function runCliWithActiveRuntime(rawArgs: string[]) {
+/** `ownsProcess` says that the process runs only this command, as the CLI entry does. */
+async function runCliWithActiveRuntime(rawArgs: string[], ownsProcess = false) {
   if (!rawArgs.length) {
     writeStdoutLine(CLI_TASK_HELP_TEXT);
     return;
@@ -149,7 +148,7 @@ async function runCliWithActiveRuntime(rawArgs: string[]) {
     writeStderrLine(errorMessage(error));
     exitCli(2);
   }
-  const { getOpt, hasFlag } = createCliOptionAccessors(parsed);
+  const hasFlag = (name: string) => parsed.flags.has(name);
 
   if (!isKnownCliCommand(cmd)) {
     writeStderrLine(`Unknown command "${cmd}".`);
@@ -181,32 +180,11 @@ async function runCliWithActiveRuntime(rawArgs: string[]) {
     }
     return;
   }
-  if (cmd === "viewer") {
-    // Keep the human-only browser server out of normal agent command startup.
-    const { handleViewerCommand } = await import("./cli/viewer.js");
-    await handleViewerCommand({
-      getOpt,
-      hasFlag,
-      cwd: getCwd,
-      writeStderrLine,
-      writeStdoutLine,
-      exit: exitCli,
-    });
-    return;
-  }
 
-  const entry = CLI_COMMAND_TABLE[cmd];
-  if (!entry) {
-    writeStderrLine(`Unknown command: ${cmd}`);
-    exitCli(1);
-  }
-  const base = createCliBaseContext(cmd, parsed);
-  if (entry.stage === "base") {
-    await entry.run(base);
-    return;
-  }
-  const project = await loadCliProjectContext(base);
-  await entry.run(project);
+  // A static import would load every command's code for version, help and usage errors: the published CLI bundles it
+  // in a file of its own.
+  const { runCliCommand } = await import("./cli/command-table.js");
+  await runCliCommand(cmd, parsed, getCliContext(), ownsProcess);
 }
 
 export async function runCli(
@@ -221,7 +199,7 @@ export async function main(rawArgs: string[] = process.argv.slice(2)): Promise<v
   // context-local state) remains visible to writeError/writeStderrLine.
   await runWithCliRuntime({}, async () => {
     try {
-      await runCliWithActiveRuntime(rawArgs);
+      await runCliWithActiveRuntime(rawArgs, true);
     } catch (error) {
       writeError(error);
       exitCli(1);

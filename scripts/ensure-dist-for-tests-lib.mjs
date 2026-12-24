@@ -6,6 +6,7 @@ const requiredDistEntries = [
   "dist/index.js",
   "dist/cli.js",
   "dist/bin/cli.js",
+  "dist/bin/cli-commands.js",
   "dist/bin/query-index-worker.js",
   "dist/bin/raw-query-worker.js",
 ];

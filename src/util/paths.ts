@@ -24,7 +24,9 @@ export async function pathExists(filePath: string): Promise<boolean> {
 }
 
 export function normalizePath(p: string): string {
-  return typeof p === "string" ? p.replace(/\\/g, "/") : "";
+  if (typeof p !== "string") return "";
+  // Most paths are normalized already, and the search costs a fraction of the replacement.
+  return p.includes("\\") ? p.replaceAll("\\", "/") : p;
 }
 
 export { directoryListingPath } from "./errors.js";
@@ -301,11 +303,26 @@ function isRelativeToRoot(normalizedRoot: string, normalizedFile: string): boole
   return !escapesRoot && !path.isAbsolute(relativePath);
 }
 
+/** An absolute root in `/` spelling that does not end in one: not a UNC path, a drive, or `/`, whose rules differ. */
+const PLAIN_ABSOLUTE_ROOT = /^(?:[A-Za-z]:)?\/[^/\\](?:[^\\]*[^/\\])?$/u;
+
+/**
+ * The part of `filePath` below `projectRoot` where the file is spelled as the root, `/`, and a canonical relative path,
+ * and undefined for any other spelling. Listings, manifests and cache rows spell their files this way, so the checks of
+ * a whole project skip the full comparison, which costs a few microseconds for each file.
+ */
+function relativeAsSpelled(projectRoot: string, filePath: string): string | undefined {
+  if (!filePath.startsWith(projectRoot) || filePath[projectRoot.length] !== "/") return undefined;
+  const relativePath = filePath.slice(projectRoot.length + 1);
+  return isCanonicalRelativePath(relativePath) && PLAIN_ABSOLUTE_ROOT.test(projectRoot) ? relativePath : undefined;
+}
+
 export function isFilePathWithinRoot(
   projectRoot: string,
   filePath: string,
   realpathMemo?: Map<string, string>,
 ): boolean {
+  if (relativeAsSpelled(projectRoot, filePath) !== undefined) return true;
   const normalizedRoot = normalizePath(resolveComparableProjectRoot(projectRoot));
   const normalizedFile = normalizePath(resolveFilePathFromRoot(normalizedRoot, filePath));
   if (isRelativeToRoot(normalizedRoot, normalizedFile)) return true;
@@ -313,6 +330,7 @@ export function isFilePathWithinRoot(
 }
 
 export function assertFilePathWithinRoot(projectRoot: string, filePath: string, label: string = "File"): string {
+  if (relativeAsSpelled(projectRoot, filePath) !== undefined) return filePath;
   const normalizedRoot = normalizePath(resolveComparableProjectRoot(projectRoot));
   const normalizedFile = normalizePath(resolveFilePathFromRoot(normalizedRoot, filePath));
   if (!isFilePathWithinRoot(normalizedRoot, normalizedFile)) {
@@ -346,6 +364,8 @@ export function toProjectRelativePath(
   filePath: string,
   realpathMemo?: Map<string, string>,
 ): string | null {
+  const spelled = relativeAsSpelled(projectRoot, filePath);
+  if (spelled !== undefined) return spelled;
   const normalizedRoot = normalizePath(resolveComparableProjectRoot(projectRoot));
   const normalizedFile = normalizePath(resolveFilePathFromRoot(normalizedRoot, filePath));
   if (isRelativeToRoot(normalizedRoot, normalizedFile)) {
@@ -432,7 +452,8 @@ export function resolvePhysicalPath(filePath: string): Promise<PhysicalPath> {
 
 class OperationPaths {
   readonly logicalRoot: LogicalPath;
-  readonly physical = resolvePhysicalPath;
+  private readonly root: string;
+  private physicalRoot: Promise<PhysicalPath> | undefined;
   readonly initializeIdentity = initializeFileIdentityCaseSensitivity;
   readonly fileKey = fileIdentityKey as (filePath: string) => FileKey;
 
@@ -442,7 +463,14 @@ class OperationPaths {
   }
 
   constructor(projectRoot: string) {
+    this.root = path.resolve(projectRoot);
     this.logicalRoot = normalizePath(resolveComparableProjectRoot(projectRoot)) as LogicalPath;
+  }
+
+  /** The real path of `filePath`. The project root's is resolved once per operation. */
+  physical(filePath: string): Promise<PhysicalPath> {
+    if (path.resolve(filePath) !== this.root) return resolvePhysicalPath(filePath);
+    return (this.physicalRoot ??= resolvePhysicalPath(filePath));
   }
 
   get caseInsensitive(): boolean {

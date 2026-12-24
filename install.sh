@@ -184,7 +184,7 @@ tar -tvf "$TMP_ROOT/$ARCHIVE" | awk 'substr($0,1,1) ~ /[lhbcp]/ { exit 1 }' || {
 }
 tar -xzf "$TMP_ROOT/$ARCHIVE" -C "$TMP_ROOT"
 BUNDLE="$TMP_ROOT/codegraph-$TARGET"
-[ -x "$BUNDLE/node" ] && [ -f "$BUNDLE/dist/cli.js" ] && [ -f "$BUNDLE/manifest.json" ] || {
+[ -x "$BUNDLE/node" ] && [ -f "$BUNDLE/dist/bin/cli.js" ] && [ -f "$BUNDLE/manifest.json" ] || {
   echo "Standalone archive is incomplete." >&2; exit 1;
 }
 verify_standalone_bundle() {
@@ -413,12 +413,12 @@ NODE
 }
 
 verify_standalone_bundle "$BUNDLE" "" ""
-INSTALLED_VERSION=$("$BUNDLE/node" "$BUNDLE/dist/cli.js" version)
+INSTALLED_VERSION=$("$BUNDLE/node" "$BUNDLE/dist/bin/cli.js" version)
 case "$INSTALLED_VERSION" in
   ''|*[!0-9A-Za-z._-]*) echo "Bundled Codegraph returned an unsafe version: $INSTALLED_VERSION" >&2; exit 1 ;;
 esac
 verify_standalone_bundle "$BUNDLE" "$INSTALLED_VERSION" ""
-CODEGRAPH_NO_UPDATE_CHECK=1 "$BUNDLE/node" "$BUNDLE/dist/cli.js" doctor --json > "$TMP_ROOT/doctor.json"
+CODEGRAPH_NO_UPDATE_CHECK=1 "$BUNDLE/node" "$BUNDLE/dist/bin/cli.js" doctor --json > "$TMP_ROOT/doctor.json"
 verify_native_doctor
 VERSION_ROOT="$INSTALL_BASE/$INSTALLED_VERSION"
 mkdir -p "$INSTALL_BASE"
@@ -457,7 +457,7 @@ shell_single_quote() {
 
 LAUNCHER_TMP="$BIN_DIR/.codegraph.tmp.$$"
 NODE_EXECUTABLE=$(shell_single_quote "$VERSION_ROOT/node")
-CLI_SCRIPT=$(shell_single_quote "$VERSION_ROOT/dist/cli.js")
+CLI_SCRIPT=$(shell_single_quote "$VERSION_ROOT/dist/bin/cli.js")
 {
   printf '%s\n' '#!/bin/sh' '# codegraph standalone installer'
   printf 'exec %s %s "$@"\n' "$NODE_EXECUTABLE" "$CLI_SCRIPT"

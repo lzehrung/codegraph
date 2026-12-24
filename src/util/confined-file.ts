@@ -180,6 +180,46 @@ export async function assertRealPathCandidateWithinRoot(
   return finalRealPath;
 }
 
+/**
+ * `assertRealPathCandidateWithinRoot` for many files; one that does not exist passes. A file that is no link lies inside
+ * the root exactly when its directory does. So one real path per directory and one `lstat` per file answer for all but
+ * links, missing files, and files in a directory outside the root.
+ */
+export async function assertRealPathCandidatesWithinRoot(
+  realRoot: string,
+  files: readonly string[],
+  label: string,
+): Promise<void> {
+  const insideByDirectory = new Map<string, Promise<boolean>>();
+  const isDirectoryInside = (directory: string): Promise<boolean> => {
+    // Another spelling of a directory only resolves it once more.
+    let inside = insideByDirectory.get(directory);
+    if (!inside) {
+      // path-identity: physical -- Confinement compares where the directory really is.
+      inside = fs.realpath(directory).then(
+        (realDirectory) => isFilePathWithinRoot(realRoot, realDirectory),
+        () => false,
+      );
+      insideByDirectory.set(directory, inside);
+    }
+    return inside;
+  };
+  await Promise.all(
+    files.map(async (file) => {
+      const [stat, inside] = await Promise.all([
+        fs.lstat(file).catch(() => undefined),
+        isDirectoryInside(path.dirname(file)),
+      ]);
+      if (inside && stat && !stat.isSymbolicLink()) return;
+      try {
+        await assertRealPathCandidateWithinRoot(realRoot, file, label);
+      } catch (error) {
+        if (!isMissingPathError(error)) throw error;
+      }
+    }),
+  );
+}
+
 export async function findNearestExistingPath(filePath: string): Promise<string> {
   let current = filePath;
   while (current !== path.dirname(current)) {
