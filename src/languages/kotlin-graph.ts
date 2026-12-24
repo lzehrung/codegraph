@@ -24,6 +24,14 @@ export function kotlinExtensionReceiverType(node: SyntaxNodeLike): SyntaxNodeLik
   );
 }
 
+/** The platform role of a declaration that belongs to a package, not a class or local scope. */
+export function kotlinPlatformRole(declaration: SyntaxNodeLike): "expect" | "actual" | undefined {
+  if (declaration.parent?.type !== "source_file") return undefined;
+  const modifiers = declaration.namedChildren.find((child) => child.type === "modifiers");
+  const role = modifiers?.namedChildren.find((child) => child.type === "platform_modifier")?.text;
+  return role === "expect" || role === "actual" ? role : undefined;
+}
+
 /** A class body ends the receiver scopes that sit between a call and its enclosing type's members. */
 export function kotlinIsClassBody(node: SyntaxNodeLike | null): boolean {
   return node?.type === "class_body" || node?.type === "enum_class_body";
@@ -113,9 +121,7 @@ const KOTLIN_INITIALIZER_TYPES: Readonly<Record<string, true>> = {
  * `var` is a property that every member reads. One without them declares no property: only its class header and the
  * property initializers and `init` blocks of its own class read it, never a function, accessor, or nested type.
  */
-export function kotlinConstructorParameterVisibleAt(declaration: SyntaxNodeLike, use: SyntaxNodeLike): boolean {
-  const parameter = declaration.parent;
-  if (parameter?.type !== "class_parameter" || kotlinClassParameterIsProperty(parameter)) return true;
+function kotlinConstructorParameterVisibleAt(parameter: SyntaxNodeLike, use: SyntaxNodeLike): boolean {
   const owner = parameter.parent?.parent?.parent;
   for (let current = use.parent; current; current = current.parent) {
     if (owner && current.startIndex === owner.startIndex && current.endIndex === owner.endIndex) return true;
@@ -125,6 +131,24 @@ export function kotlinConstructorParameterVisibleAt(declaration: SyntaxNodeLike,
     return !!owner && initializedClass?.startIndex === owner.startIndex && initializedClass.endIndex === owner.endIndex;
   }
   return false;
+}
+
+/** An outer instance property is not a lexical value of its enclosing class's companion. */
+export function kotlinBindingVisibleAt(declaration: SyntaxNodeLike, use: SyntaxNodeLike): boolean {
+  const binding = declaration.parent;
+  let owner: SyntaxNodeLike | null | undefined;
+  if (binding?.type === "class_parameter") {
+    if (!kotlinClassParameterIsProperty(binding)) return kotlinConstructorParameterVisibleAt(binding, use);
+    owner = binding.parent?.parent?.parent;
+  } else if (binding?.type === "variable_declaration" && binding.parent?.type === "property_declaration") {
+    const body = binding.parent.parent;
+    if (kotlinIsClassBody(body)) owner = body?.parent;
+  }
+  if (owner?.type !== "class_declaration") return true;
+  for (let current = use.parent; current && current.id !== owner.id; current = current.parent) {
+    if (current.type === "companion_object" && current.parent?.parent?.id === owner.id) return false;
+  }
+  return true;
 }
 
 /** A named argument has a direct `=` after its unfielded identifier, possibly with comments between. */

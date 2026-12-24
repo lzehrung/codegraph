@@ -29,6 +29,7 @@ file receiver-guards/lambda-param-shadows-field/app/Main.java -> external:java.u
 file receiver-guards/nested-class-shadows-import/app/Main.java -> receiver-guards/nested-class-shadows-import/a/Repo.java raw=guard1.a.Repo
 file receiver-scope/app/Main.java -> external:java.util.List raw=java.util.List
 file receiver-scope/app/Main.java -> receiver-scope/a/Repo.java raw=a.Repo
+file static-via-value/app/Main.java -> static-via-value/lib/Repo.java raw=lib.Repo
 symbol cross-file-receivers/app/Base.java::Repo@import -[Repo]-> cross-file-receivers/store/Repo.java::Repo@2:14
 symbol cross-file-receivers/app/Main.java::Main@3:14 -[extends]-> cross-file-receivers/app/Base.java::Base@3:14 site=3:27
 symbol cross-file-receivers/app/Main.java::Repo@import -[Repo]-> cross-file-receivers/store/Repo.java::Repo@2:14
@@ -222,3 +223,13 @@ symbol receiver-scope/b/Repo.java::save@2:33 -[member_of]-> receiver-scope/b/Rep
 symbol static-argument/Members.java::call@4:22 -[member_of]-> static-argument/Members.java::A@2:7
 symbol static-argument/Members.java::f@3:7 -[calls]-> static-argument/Members.java::call@4:22 site=3:20
 symbol static-argument/Members.java::f@3:7 -[member_of]-> static-argument/Members.java::A@2:7
+symbol static-via-value/app/Main.java::Repo@import -[Repo]-> static-via-value/lib/Repo.java::Repo@3:14
+symbol static-via-value/app/Main.java::calls@6:7 -[calls]-> static-via-value/lib/Repo.java::save@4:21 site=6:38
+symbol static-via-value/app/Main.java::calls@6:7 -[member_of]-> static-via-value/app/Main.java::Main@5:7
+symbol static-via-value/app/Main.java::calls@6:7 -[uses]-> static-via-value/lib/Repo.java::Repo@3:14
+symbol static-via-value/app/Main.java::control@8:7 -[calls]-> static-via-value/app/Other.java::save@4:7 site=8:41
+symbol static-via-value/app/Main.java::control@8:7 -[member_of]-> static-via-value/app/Main.java::Main@5:7
+symbol static-via-value/app/Main.java::reads@7:7 -[member_of]-> static-via-value/app/Main.java::Main@5:7
+symbol static-via-value/app/Main.java::reads@7:7 -[uses]-> static-via-value/lib/Repo.java::Repo@3:14
+symbol static-via-value/app/Other.java::save@4:7 -[member_of]-> static-via-value/app/Other.java::Other@3:7
+symbol static-via-value/lib/Repo.java::save@4:21 -[member_of]-> static-via-value/lib/Repo.java::Repo@3:14

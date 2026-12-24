@@ -39,6 +39,7 @@ import {
   resolveSwiftAliasContainer,
   resolveSwiftAliasHeritage,
   supportsDeclaredFieldChains,
+  writtenReceiverSharesTypeName,
   type SharedOwnerContainer,
 } from "../../indexer/navigation-goto.js";
 import type { DeclaredReturnResolver } from "../../indexer/navigation.js";
@@ -202,7 +203,7 @@ type EdgePassContext = ReceiverSyntaxContext & {
   moduleAliasIsUnshadowed: (name: string, node: SyntaxNodeLike) => boolean;
   resolveExportFrom: (file: string, exportedName: string) => SymbolDef | null;
   resolveMemberChainTarget: (chainNode: SyntaxNodeLike) => SymbolDef | null;
-  resolveMemberAccessTarget: (node: SyntaxNodeLike) => Promise<SymbolDef | null>;
+  resolveMemberAccessTarget: (node: SyntaxNodeLike, onBoundExtension?: () => void) => Promise<SymbolDef | null>;
   resolveWrittenOwner: (
     receiver: SyntaxNodeLike,
     node: SyntaxNodeLike,
@@ -1908,13 +1909,25 @@ export async function emitFunctionBodyEdges(
               : undefined;
           (deferredSpecializedCalls ??= []).push(async () => {
             const owner = await context.resolveWrittenOwner(access.receiver, access.property, construction);
-            if (owner)
-              recordReceiverCall(fromId, node, access, undefined, {
-                kind: "exact-owner",
-                definition: owner,
-                memberScope: "instance",
-              });
-            else if (owner === undefined) {
+            if (owner) {
+              const rules = context.policy?.receiverResolution;
+              if (
+                writtenReceiverSharesTypeName(context.sup, access.receiver, owner) ||
+                rules?.extensions?.mayDeclare(
+                  context.index,
+                  context.moduleEntry,
+                  invokedMemberName(context.sup, access.property, context.source),
+                )
+              ) {
+                dottedReceiverCalls.push({ fromId, access });
+              } else {
+                recordReceiverCall(fromId, node, access, undefined, {
+                  kind: "exact-owner",
+                  definition: owner,
+                  memberScope: rules?.valueMemberScope?.(owner, "call") ?? "instance",
+                });
+              }
+            } else if (owner === undefined) {
               if (qualifiedExpressionType && !context.resolveIdentifier(access.receiver.text, access.receiver)) {
                 dottedReceiverCalls.push({ fromId, access });
               } else recordReceiverCall(fromId, node, access, undefined, receiverProof);
@@ -2156,9 +2169,18 @@ export async function emitFunctionBodyEdges(
     if (isCallTarget(context, member)) recordDefEdge(context, fromId, member, "calls", access.property);
   }
   for (const { fromId, access } of dottedReceiverCalls) {
-    const member = await context.resolveMemberAccessTarget(access.property);
-    const edge = member ? await dottedCallEdge(context, member, access.accessNode) : null;
-    if (member && edge) recordDefEdge(context, fromId, member, edge, access.property);
+    let boundExtension = false;
+    const member = await context.resolveMemberAccessTarget(
+      access.property,
+      context.policy?.receiverResolution?.extensions
+        ? () => {
+            boundExtension = true;
+          }
+        : undefined,
+    );
+    if (!member) continue;
+    const edge = boundExtension ? "calls" : await dottedCallEdge(context, member, access.accessNode);
+    if (edge) recordDefEdge(context, fromId, member, edge, access.property);
   }
   for (const target of qualifiedConstructionTargets) {
     const resolved = await context.resolveMemberAccessTarget(target.member);

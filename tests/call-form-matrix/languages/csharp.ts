@@ -966,5 +966,38 @@ export const csharpCells: MatrixCell[] = [
     decoyKind: "callable",
     edge: { label: "calls", fromFile: "Use.cs", fromName: "Call" },
   },
+  {
+    id: "csharp/written-receiver-extension",
+    language: "csharp",
+    callForm: "typed-local-receiver",
+    files: {
+      "Repo.cs": "namespace Lib;\npublic class Repo {}\n",
+      "Extensions.cs":
+        "using Lib;\nnamespace Tools;\npublic static class Extensions { public static int Save(this Repo x) => 1; }\n",
+      "Decoy.cs":
+        "using Lib;\nnamespace Other;\npublic static class Extensions { public static int Save(this Repo x) => -1; }\n",
+      "Main.cs": "using Lib;\nusing Tools;\nclass Main { int Run(Repo x) => x.Save(); }\n",
+    },
+    use: { file: "Main.cs", line: 3, token: "Save" },
+    expected: { file: "Extensions.cs", line: 3, token: "Save" },
+    decoy: { file: "Decoy.cs", line: 3, token: "Save" },
+    decoyKind: "callable",
+    edge: { label: "calls", fromFile: "Main.cs", fromName: "Run" },
+  },
+  {
+    id: "csharp/same-name-value-and-type-static-call",
+    language: "csharp",
+    callForm: "typed-local-receiver",
+    files: {
+      "Repo.cs": "namespace Lib;\npublic class Repo { public static int Save() => 1; }\n",
+      "Other.cs": "namespace Other;\npublic class Repo { public static int Save() => -1; }\n",
+      "Main.cs": "using Lib;\nclass Main { Repo Repo = new Repo(); int Run() => Repo.Save(); }\n",
+    },
+    use: { file: "Main.cs", line: 2, token: "Save" },
+    expected: { file: "Repo.cs", line: 2, token: "Save" },
+    decoy: { file: "Other.cs", line: 2, token: "Save" },
+    decoyKind: "callable",
+    edge: { label: "calls", fromFile: "Main.cs", fromName: "Run" },
+  },
   typeParameterReceiverCell("csharp"),
 ];

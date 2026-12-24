@@ -1460,7 +1460,10 @@ async function runFilePasses(inputs: FileUnitInputs, moduleEntry: ModuleIndex, u
         receiver,
         construction,
       ),
-    resolveMemberAccessTarget: async (node: SyntaxNodeLike): Promise<SymbolDef | null> => {
+    resolveMemberAccessTarget: async (
+      node: SyntaxNodeLike,
+      onBoundExtension?: () => void,
+    ): Promise<SymbolDef | null> => {
       const useNode = tree.rootNode.descendantForIndex(node.startIndex, node.endIndex);
       if (lambdaReceiverThis) {
         // `this` inside a lambda with a receiver, and `this@label`, name a receiver the lookup of `this` would miss.
@@ -1490,6 +1493,7 @@ async function runFilePasses(inputs: FileUnitInputs, moduleEntry: ModuleIndex, u
         resolveJvmTypeName,
         resolvePositionedName,
         resolveCallee: resolveLambdaCallee,
+        ...(onBoundExtension ? { onBoundExtension } : {}),
         ...(memberPolicy.receiverResolution?.syntax?.writtenType &&
         memberPolicy.receiverResolution.syntax.declaredReturn
           ? {

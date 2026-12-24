@@ -1,0 +1,1 @@
+Kotlin and C# scope and receiver rules exclude inaccessible outer instances and wrapped value types.

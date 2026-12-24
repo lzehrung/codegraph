@@ -41,12 +41,9 @@ export type CallableArity = { minArgs: number; maxArgs: number | null };
 export type CallableBinding = "bound" | "unbound";
 
 /**
- * Call form that resolved C# member callsites use, shared by the detailed graph, receiver
- * navigation, and impact. Codegraph resolves a C# extension method only through its declaring
- * static class (`Ext.M(value)`, including alias- and namespace-qualified owners) or a bare call
- * inside it, never through the extended value (`value.M()` needs receiver-type inference and
- * stays unresolved), so the `this` receiver is an explicit argument at every resolved callsite.
- * Every other language's member lookup binds the receiver.
+ * Default binding for resolved member calls. C# calls through a static class and bare calls inside it
+ * pass the `this` parameter explicitly; a call proven to use a written extension receiver checks its
+ * bound arity when it selects the extension instead. Other languages default to bound member calls.
  */
 export function memberLookupBinding(languageId: string): CallableBinding {
   return CALLABLE_ARITY_LANGUAGE_PROFILES[languageId as CallableArityLanguageId]?.memberLookupBinding ?? "bound";

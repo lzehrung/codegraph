@@ -19,7 +19,7 @@ fun use(): String {
     val named = Entry(name = record.name, rank = 2) // @ref Record @goto Record=Entry
     val label = renderRecord(named) // @ref render @goto render=renderRecord
     val summary = named.summary // @ref summary @known-gap extension_property_receiver_unresolved observed=none
-    val compact = named.renderCompact("*") // @ref compact @known-gap extension_function_alias_unresolved observed=none
+    val compact = named.renderCompact("*") // @ref compact
     val twin = named.twin // @ref twin @known-gap extension_property_receiver_unresolved observed=none
     val formatted = Formatter.format(named) // @ref format @goto format
     val box = Box.create("payload") // @ref create @goto create @ref Box

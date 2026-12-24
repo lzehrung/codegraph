@@ -1,11 +1,12 @@
-import { kotlinExtensionReceiverTypeNode } from "../../graphs/symbol-graph-detailed/receiver-calls.js";
+import { kotlinExtensionReceiverType } from "../../languages/kotlin-graph.js";
 import type { SyntaxNodeLike } from "../../languages/types.js";
-import { sliceText } from "../../util/ast.js";
-import { selectMember } from "../member-selection.js";
-import type { ParsedFileContext } from "../parse-context.js";
-import { findLocalsWithinNode } from "../shared.js";
-import type { SymbolDef } from "../types.js";
-import type { OwnerHooks } from "./types.js";
+import { normalizeKotlinIdentifier } from "../../util/identifiers.js";
+import { fileIdentityKey } from "../../util/paths.js";
+import { declarationNodeOf } from "../kotlin-call-compatibility.js";
+import { projectCallablesNamed } from "../kotlin-callable-index.js";
+import { lookupReceiverTypeExtension } from "../kotlin-receiver-members.js";
+import { SymbolKind } from "../types.js";
+import type { OwnerHooks, ReceiverExtensionRules } from "./types.js";
 
 /** Members of Any are implicit in each Kotlin type, not indexed project declarations. */
 export const KOTLIN_ANY_MEMBER_ARITY: Readonly<Record<string, number>> = { equals: 1, hashCode: 0, toString: 0 };
@@ -59,61 +60,42 @@ export function kotlinSupertypeEntry(identifier: SyntaxNodeLike): KotlinSupertyp
   return "bare";
 }
 
-/**
- * Kotlin extension functions declared `fun Type.member()` for a receiver type, searched across the receiver type's own
- * declaring file. An ordinary class member never carries a receiver-type prefix, so this never matches a real member
- * and cannot shadow one.
- */
-function kotlinExtensionFunctionsNamedOnType(
-  locals: readonly SymbolDef[],
-  member: string,
-  typeName: string,
-  targetContext: ParsedFileContext,
-  normalizeIdentifier: (name: string) => string,
-): SymbolDef[] {
-  const matches: SymbolDef[] = [];
-  const normalizedType = normalizeIdentifier(typeName);
-  const visit = (node: SyntaxNodeLike): void => {
-    if (node.type === "function_declaration") {
-      const receiverType = kotlinExtensionReceiverTypeNode(node, targetContext.sup);
-      if (receiverType && normalizeIdentifier(sliceText(receiverType, targetContext.source)) === normalizedType) {
-        for (const local of findLocalsWithinNode(locals, member, node, normalizeIdentifier)) {
-          if (!matches.includes(local)) matches.push(local);
-        }
-      }
-      return;
+export const kotlinReceiverExtensions: ReceiverExtensionRules = {
+  mayDeclare(index, mod, name) {
+    const normalized = normalizeKotlinIdentifier(name);
+    const file = fileIdentityKey(mod.file);
+    const hasFunction = (spelling: string): boolean =>
+      projectCallablesNamed(index, spelling).some(
+        (def) => def.kind === SymbolKind.Function && (!def.isMember || fileIdentityKey(def.file) === file),
+      );
+    return (
+      hasFunction(normalized) ||
+      mod.imports.some(
+        (imp) =>
+          imp.kind === "named" && normalizeKotlinIdentifier(imp.local) === normalized && hasFunction(imp.imported),
+      )
+    );
+  },
+  isDeclaration: (_def, name) => !!name.parent && !!kotlinExtensionReceiverType(name.parent),
+  async resolve({ index, mod, node, resolveJvmTypeName, deps }, receiver, member, argumentCount) {
+    const selected = await lookupReceiverTypeExtension(
+      index,
+      mod,
+      node,
+      receiver,
+      member,
+      argumentCount,
+      resolveJvmTypeName,
+      deps,
+    );
+    if (selected.status !== "member") return undefined;
+    const declaration = await declarationNodeOf(index, selected.member);
+    const type = declaration && kotlinExtensionReceiverType(declaration.node);
+    const nominal = type?.type === "nullable_type" ? type.namedChildren[0] : type;
+    // A nominal owner proves no concrete arguments of a generic extension receiver.
+    if (nominal?.type !== "user_type" || nominal.namedChildren.some((child) => child.type === "type_arguments")) {
+      return undefined;
     }
-    for (const child of node.namedChildren) visit(child);
-  };
-  visit(targetContext.tree.rootNode);
-  return matches;
-}
-
-/** The extension function `member` that the file of the Kotlin type `receiverDef` declares for that type. */
-export const kotlinExtensionMember: NonNullable<OwnerHooks["receiverMembers"]> = (
-  index,
-  receiverDef,
-  member,
-  context,
-  locals,
-  normalizeIdentifier,
-  knownArgumentCount,
-  deps,
-) => {
-  const extensionMatches = kotlinExtensionFunctionsNamedOnType(
-    locals,
-    member,
-    receiverDef.localName,
-    context,
-    normalizeIdentifier,
-  );
-  if (!extensionMatches.length) return undefined;
-  const selected = selectMember([receiverDef], deps.indexedMemberModel(index, extensionMatches, context.sup.id), {
-    name: member,
-    argumentCount: knownArgumentCount ?? null,
-    scope: "any",
-    useFile: receiverDef.file,
-    keepUniqueArityMismatch: true,
-  });
-  return selected.status === "unique" ? selected.member : undefined;
+    return selected.member;
+  },
 };

@@ -1,11 +1,18 @@
 import type { CallableArity } from "../../languages/callable-arity.js";
-import { kotlinClassParameterIsProperty, kotlinIsClassBody } from "../../languages/kotlin-graph.js";
+import {
+  kotlinClassParameterIsProperty,
+  kotlinExtensionReceiverType,
+  kotlinEnclosingReceiverScopes,
+  kotlinIsClassBody,
+  kotlinPlatformRole,
+} from "../../languages/kotlin-graph.js";
 import type { SyntaxNodeLike } from "../../languages/types.js";
 import { isCommentNode } from "../../util/ast.js";
 import { normalizeKotlinIdentifier, normalizeKotlinQualifiedName } from "../../util/identifiers.js";
 import { fileIdentityKey } from "../../util/paths.js";
 import { AMBIGUOUS_RECEIVER_MEMBER_REASON, UNPLACED_NAME_REASON } from "../ambiguous-resolution.js";
 import type { MemberLookupPolicy, ReceiverHooks } from "./types.js";
+import { kotlinReceiverExtensions } from "./kotlin-owner.js";
 import type { ImplicitReceiverRules, MemberUseSyntax } from "./receiver-syntax-types.js";
 
 const CALL = { nodeType: "call_expression", calleeNamedIndex: 0 };
@@ -19,6 +26,14 @@ export const kotlinImplicitReceiverRules: ImplicitReceiverRules = {
   references: { callable_reference: true },
   memberRoot(name) {
     const parent = name.parent;
+    if (parent?.type === "value_argument") {
+      // Admit direct reads of enclosing members without extending implicit
+      // lambda or extension-receiver lookup to every argument expression.
+      return (
+        parent.namedChildren.findLast((child) => !isCommentNode(child))?.id === name.id &&
+        !kotlinEnclosingReceiverScopes(name).length
+      );
+    }
     const root = parent?.type === "unary_expression" && parent.child(1)?.type === "!!" ? parent : name;
     return root.parent?.type === "navigation_expression" && root.parent.namedChildren[0]?.id === root.id;
   },
@@ -51,6 +66,14 @@ function kotlinWrittenType(name: SyntaxNodeLike, nullableAccess: boolean): Synta
     return null;
   }
   let type = binding.namedChildren.find((child) => child.startIndex >= name.endIndex);
+  let modifiers = binding.previousNamedSibling;
+  while (modifiers && isCommentNode(modifiers)) modifiers = modifiers.previousNamedSibling;
+  if (binding.type === "class_parameter") modifiers = binding.namedChildren.find((child) => child.type === "modifiers");
+  if (
+    (modifiers?.type === "modifiers" || modifiers?.type === "parameter_modifiers") &&
+    modifiers.namedChildren.some((child) => child.type === "parameter_modifier" && child.child(0)?.type === "vararg")
+  )
+    return null;
   // A getter and a delegate wrap their expressions; neither is a direct property initializer.
   if (!type && binding.parent?.type === "property_declaration") return undefined;
   if (nullableAccess && type?.type === "nullable_type") type = type.namedChildren[0];
@@ -68,7 +91,15 @@ function propertyOwner(name: SyntaxNodeLike): SyntaxNodeLike | undefined {
   if (kotlinIsClassBody(body)) return body?.parent ?? undefined;
 }
 
-export const kotlinPropertyReferences: Pick<MemberLookupPolicy, "unprovenReference" | "unprovenMemberImport"> = {
+export const kotlinPropertyReferences: Pick<
+  MemberLookupPolicy,
+  "unprovenReference" | "unprovenMemberImport" | "referenceFamilyUnproven"
+> = {
+  referenceFamilyUnproven(name) {
+    const declaration = name.parent;
+    // Navigation can choose the common declaration; rename cannot edit the unlinked platform implementations.
+    return !!declaration && !!kotlinPlatformRole(declaration) && !!kotlinExtensionReceiverType(declaration);
+  },
   unprovenReference(node, reason, definition, { sameFile }) {
     if (reason !== UNPLACED_NAME_REASON || node.type !== "identifier") return false;
     const owner = propertyOwner(definition);
@@ -122,12 +153,13 @@ export const kotlinPropertyReferences: Pick<MemberLookupPolicy, "unprovenReferen
 
 export const kotlinReceiverHooks: ReceiverHooks = {
   implicit: kotlinImplicitReceiverRules,
+  extensions: kotlinReceiverExtensions,
   memberUse: kotlinMemberUseSyntax,
   syntax: {
     writtenType: kotlinWrittenType,
     outerInstanceBoundary(container) {
       if (!kotlinIsClassBody(container.parent)) return false;
-      if (container.type === "object_declaration") return true;
+      if (container.type === "object_declaration" || container.type === "companion_object") return true;
       const modifiers = container.namedChildren.find((child) => child.type === "modifiers");
       return (
         container.type === "class_declaration" &&

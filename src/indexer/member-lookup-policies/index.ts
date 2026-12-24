@@ -39,7 +39,7 @@ import {
 } from "./typescript-owner.js";
 import { typescriptReceiverSyntax } from "./typescript-receiver.js";
 import { pythonAttributeFamilyUnproven, pythonQualifiedOwner } from "./python-owner.js";
-import { kotlinExtensionMember, kotlinOwnerSyntax } from "./kotlin-owner.js";
+import { kotlinOwnerSyntax } from "./kotlin-owner.js";
 import {
   resolveRustAccess,
   rustMacroFamilyUnproven,
@@ -181,7 +181,6 @@ export const MEMBER_LOOKUP_POLICIES: Readonly<Record<string, MemberLookupPolicy>
       lookup: { hierarchy: true },
       memberHidden: jvmCrossFileMemberHidden,
       qualified: jvmQualifiedOwner("kotlin"),
-      receiverMembers: kotlinExtensionMember,
     },
     renameCompanions: externalSupertypeRenames.kotlin,
     graph: graphRulesFor("kotlin"),
@@ -192,6 +191,7 @@ export const MEMBER_LOOKUP_POLICIES: Readonly<Record<string, MemberLookupPolicy>
       implicit: javaImplicitReceiverRules,
       memberUse: javaMemberUseSyntax,
       syntax: javaReceiverSyntax,
+      valueMemberScope: (owner, use) => (owner.kind === SymbolKind.Interface && use === "call" ? "instance" : "any"),
       access: {
         qualifiedTypeNames: true,
         unitPeerNames: true,

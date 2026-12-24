@@ -19,10 +19,11 @@ import type { SyntaxNodeLike } from "../../languages/types.js";
 import type { ParsedFileContext } from "../parse-context.js";
 import { SymbolKind, type SymbolDef } from "../types.js";
 import type { MemberLookupPolicy } from "./types.js";
+import { csharpReceiverExtensions } from "./csharp-extensions.js";
 import { csharpRecordProperty } from "./csharp-record-property.js";
 import { csharpInterfaceRenameCompanions } from "./csharp-rename.js";
 import { csharpSharedOwnerRules } from "./csharp-owner.js";
-import { csharpImplicitReceiverRules, csharpMemberUseSyntax, csharpWrittenType } from "./csharp-receiver.js";
+import { csharpImplicitReceiverRules, csharpMemberUseSyntax, csharpReceiverSyntax } from "./csharp-receiver.js";
 
 /** Method and local-function names bound call candidates; constructors can be written through type aliases. */
 function callableParameterName(definition: SymbolDef, context: ParsedFileContext): string | null {
@@ -90,8 +91,10 @@ export const csharpMemberLookupPolicy: MemberLookupPolicy = {
   },
   receiverResolution: {
     implicit: csharpImplicitReceiverRules,
+    extensions: csharpReceiverExtensions,
     memberUse: csharpMemberUseSyntax,
-    syntax: { writtenType: csharpWrittenType },
+    sameNameTypeQualifier: true,
+    syntax: csharpReceiverSyntax,
     construction: { namespaceQualifiedTypes: true },
     access: { namespaceScopes: true },
   },

@@ -51,6 +51,9 @@ file receiver-scope/a/Repo.java language=java identifiers=4 declarations=3 synta
 file receiver-scope/app/Main.java language=java identifiers=71 declarations=22 syntax=available
 file receiver-scope/b/Repo.java language=java identifiers=4 declarations=3 syntax=available
 file static-argument/Members.java language=java identifiers=11 declarations=7 syntax=available
+file static-via-value/app/Main.java language=java identifiers=19 declarations=7 syntax=available
+file static-via-value/app/Other.java language=java identifiers=4 declarations=3 syntax=available
+file static-via-value/lib/Repo.java language=java identifiers=4 declarations=3 syntax=available
 goto cross-file-receivers/app/Base.java:1:9 "app" -> not_found "No matching local or imported definition"
 goto cross-file-receivers/app/Base.java:2:14 "Repo" -> ok cross-file-receivers/store/Repo.java:2:14-2:18 class "Repo" via={"exportedName":"Repo"} prov={"backend":"native","confidence":"medium","resolution":"member-access"}
 goto cross-file-receivers/app/Base.java:2:8 "store" -> not_found "No matching local or imported definition"
@@ -675,6 +678,33 @@ goto static-argument/Members.java:4:43 "n" -> ok static-argument/Members.java:4:
 goto static-argument/Members.java:5:28 "ONE_MB" -> ok static-argument/Members.java:5:28-5:34 variable "ONE_MB" prov={"backend":"native","confidence":"high","resolution":"exact"}
 goto static-argument/Members.java:7:28 "ONE_MB" -> ok static-argument/Members.java:7:28-7:34 variable "ONE_MB" prov={"backend":"native","confidence":"high","resolution":"exact"}
 goto static-argument/Members.java:7:7 "B" -> ok static-argument/Members.java:7:7-7:8 class "B" prov={"backend":"native","confidence":"high","resolution":"exact"}
+goto static-via-value/app/Main.java:1:9 "app" -> not_found "No matching local or imported definition"
+goto static-via-value/app/Main.java:3:12 "Repo" -> ok static-via-value/lib/Repo.java:3:14-3:18 class "Repo" via={"exportedName":"Repo"} prov={"backend":"native","confidence":"medium","resolution":"member-access"}
+goto static-via-value/app/Main.java:3:8 "lib" -> not_found "No matching local or imported definition"
+goto static-via-value/app/Main.java:5:7 "Main" -> ok static-via-value/app/Main.java:5:7-5:11 class "Main" prov={"backend":"native","confidence":"high","resolution":"exact"}
+goto static-via-value/app/Main.java:6:13 "Repo" -> ok static-via-value/lib/Repo.java:3:14-3:18 class "Repo" via={"exportedName":"Repo","importedFrom":"static-via-value/lib/Repo.java"} prov={"backend":"native","confidence":"high","resolution":"import"}
+goto static-via-value/app/Main.java:6:18 "repo" -> ok static-via-value/app/Main.java:6:18-6:22 variable "repo" prov={"backend":"native","confidence":"high","resolution":"exact"}
+goto static-via-value/app/Main.java:6:33 "repo" -> ok static-via-value/app/Main.java:6:18-6:22 variable "repo" prov={"backend":"native","confidence":"high","resolution":"exact"}
+goto static-via-value/app/Main.java:6:38 "save" -> ok static-via-value/lib/Repo.java:4:21-4:25 function "save" via={"exportedName":"save"} prov={"backend":"native","confidence":"medium","resolution":"member-access"}
+goto static-via-value/app/Main.java:6:7 "calls" -> ok static-via-value/app/Main.java:6:7-6:12 function "calls" prov={"backend":"native","confidence":"high","resolution":"exact"}
+goto static-via-value/app/Main.java:7:13 "Repo" -> ok static-via-value/lib/Repo.java:3:14-3:18 class "Repo" via={"exportedName":"Repo","importedFrom":"static-via-value/lib/Repo.java"} prov={"backend":"native","confidence":"high","resolution":"import"}
+goto static-via-value/app/Main.java:7:18 "repo" -> ok static-via-value/app/Main.java:7:18-7:22 variable "repo" prov={"backend":"native","confidence":"high","resolution":"exact"}
+goto static-via-value/app/Main.java:7:33 "repo" -> ok static-via-value/app/Main.java:7:18-7:22 variable "repo" prov={"backend":"native","confidence":"high","resolution":"exact"}
+goto static-via-value/app/Main.java:7:38 "COUNT" -> ok static-via-value/lib/Repo.java:5:27-5:32 variable "COUNT" via={"exportedName":"COUNT"} prov={"backend":"native","confidence":"medium","resolution":"member-access"}
+goto static-via-value/app/Main.java:7:7 "reads" -> ok static-via-value/app/Main.java:7:7-7:12 function "reads" prov={"backend":"native","confidence":"high","resolution":"exact"}
+goto static-via-value/app/Main.java:8:15 "Other" -> ok static-via-value/app/Other.java:3:7-3:12 class "Other" via={"exportedName":"Other"} prov={"backend":"native","confidence":"high","resolution":"exact"}
+goto static-via-value/app/Main.java:8:21 "repo" -> ok static-via-value/app/Main.java:8:21-8:25 variable "repo" prov={"backend":"native","confidence":"high","resolution":"exact"}
+goto static-via-value/app/Main.java:8:36 "repo" -> ok static-via-value/app/Main.java:8:21-8:25 variable "repo" prov={"backend":"native","confidence":"high","resolution":"exact"}
+goto static-via-value/app/Main.java:8:41 "save" -> ok static-via-value/app/Other.java:4:7-4:11 function "save" via={"exportedName":"save"} prov={"backend":"native","confidence":"medium","resolution":"member-access"}
+goto static-via-value/app/Main.java:8:7 "control" -> ok static-via-value/app/Main.java:8:7-8:14 function "control" prov={"backend":"native","confidence":"high","resolution":"exact"}
+goto static-via-value/app/Other.java:1:9 "app" -> not_found "No matching local or imported definition"
+goto static-via-value/app/Other.java:3:7 "Other" -> ok static-via-value/app/Other.java:3:7-3:12 class "Other" prov={"backend":"native","confidence":"high","resolution":"exact"}
+goto static-via-value/app/Other.java:4:7 "save" -> ok static-via-value/app/Other.java:4:7-4:11 function "save" prov={"backend":"native","confidence":"high","resolution":"exact"}
+goto static-via-value/app/Other.java:5:13 "COUNT" -> ok static-via-value/app/Other.java:5:13-5:18 variable "COUNT" prov={"backend":"native","confidence":"high","resolution":"exact"}
+goto static-via-value/lib/Repo.java:1:9 "lib" -> not_found "No matching local or imported definition"
+goto static-via-value/lib/Repo.java:3:14 "Repo" -> ok static-via-value/lib/Repo.java:3:14-3:18 class "Repo" prov={"backend":"native","confidence":"high","resolution":"exact"}
+goto static-via-value/lib/Repo.java:4:21 "save" -> ok static-via-value/lib/Repo.java:4:21-4:25 function "save" prov={"backend":"native","confidence":"high","resolution":"exact"}
+goto static-via-value/lib/Repo.java:5:27 "COUNT" -> ok static-via-value/lib/Repo.java:5:27-5:32 variable "COUNT" prov={"backend":"native","confidence":"high","resolution":"exact"}
 project tests/edge-corpus/java/cross-file-receivers files=4 goto=79 declarations=31 referenceTargets=31
 project tests/edge-corpus/java/indirect-consumer-field-refs files=3 goto=26 declarations=10 referenceTargets=10
 project tests/edge-corpus/java/navigation files=16 goto=237 declarations=82 referenceTargets=83
@@ -682,6 +712,7 @@ project tests/edge-corpus/java/outside-supertype files=1 goto=9 declarations=2 r
 project tests/edge-corpus/java/receiver-guards files=22 goto=183 declarations=69 referenceTargets=69
 project tests/edge-corpus/java/receiver-scope files=3 goto=79 declarations=28 referenceTargets=28
 project tests/edge-corpus/java/static-argument files=1 goto=11 declarations=7 referenceTargets=7
+project tests/edge-corpus/java/static-via-value files=3 goto=27 declarations=13 referenceTargets=13
 ref cross-file-receivers/app/Base.java:3:14-3:18 class "Base" -> cross-file-receivers/app/Base.java:3:14-3:18 order=0
 ref cross-file-receivers/app/Base.java:3:14-3:18 class "Base" -> cross-file-receivers/app/Main.java:3:27-3:31 order=1 prov={"backend":"native","confidence":"high","resolution":"exact"}
 ref cross-file-receivers/app/Base.java:3:36-3:45 variable "inherited" -> cross-file-receivers/app/Base.java:3:36-3:45 order=0
@@ -1115,6 +1146,29 @@ ref static-argument/Members.java:5:28-5:34 variable "ONE_MB" -> static-argument/
 ref static-argument/Members.java:5:28-5:34 variable "ONE_MB" -> static-argument/Members.java:5:28-5:34 order=1
 ref static-argument/Members.java:7:28-7:34 variable "ONE_MB" -> static-argument/Members.java:7:28-7:34 order=0
 ref static-argument/Members.java:7:7-7:8 class "B" -> static-argument/Members.java:7:7-7:8 order=0
+ref static-via-value/app/Main.java:5:7-5:11 class "Main" -> static-via-value/app/Main.java:5:7-5:11 order=0
+ref static-via-value/app/Main.java:6:18-6:22 variable "repo" -> static-via-value/app/Main.java:6:18-6:22 order=0
+ref static-via-value/app/Main.java:6:18-6:22 variable "repo" -> static-via-value/app/Main.java:6:33-6:37 order=1
+ref static-via-value/app/Main.java:6:7-6:12 function "calls" -> static-via-value/app/Main.java:6:7-6:12 order=0
+ref static-via-value/app/Main.java:7:18-7:22 variable "repo" -> static-via-value/app/Main.java:7:18-7:22 order=0
+ref static-via-value/app/Main.java:7:18-7:22 variable "repo" -> static-via-value/app/Main.java:7:33-7:37 order=1
+ref static-via-value/app/Main.java:7:7-7:12 function "reads" -> static-via-value/app/Main.java:7:7-7:12 order=0
+ref static-via-value/app/Main.java:8:21-8:25 variable "repo" -> static-via-value/app/Main.java:8:21-8:25 order=0
+ref static-via-value/app/Main.java:8:21-8:25 variable "repo" -> static-via-value/app/Main.java:8:36-8:40 order=1
+ref static-via-value/app/Main.java:8:7-8:14 function "control" -> static-via-value/app/Main.java:8:7-8:14 order=0
+ref static-via-value/app/Other.java:3:7-3:12 class "Other" -> static-via-value/app/Main.java:8:15-8:20 order=0 prov={"backend":"native","confidence":"high","resolution":"exact"}
+ref static-via-value/app/Other.java:3:7-3:12 class "Other" -> static-via-value/app/Other.java:3:7-3:12 order=1
+ref static-via-value/app/Other.java:4:7-4:11 function "save" -> static-via-value/app/Main.java:8:41-8:45 order=0 prov={"backend":"native","confidence":"medium","resolution":"member-access"}
+ref static-via-value/app/Other.java:4:7-4:11 function "save" -> static-via-value/app/Other.java:4:7-4:11 order=1
+ref static-via-value/app/Other.java:5:13-5:18 variable "COUNT" -> static-via-value/app/Other.java:5:13-5:18 order=0
+ref static-via-value/lib/Repo.java:3:14-3:18 class "Repo" -> static-via-value/app/Main.java:3:12-3:16 order=0 via={"import":{"from":"lib.Repo","imported":"Repo","importedRange":"3:12-3:16@25:29","kind":"named","local":"Repo","localRange":"3:12-3:16@25:29","resolved":"static-via-value/lib/Repo.java","typeOnly":false},"importBinding":"imported"}
+ref static-via-value/lib/Repo.java:3:14-3:18 class "Repo" -> static-via-value/app/Main.java:6:13-6:17 order=1 via={"import":{"from":"lib.Repo","imported":"Repo","importedRange":"3:12-3:16@25:29","kind":"named","local":"Repo","localRange":"3:12-3:16@25:29","resolved":"static-via-value/lib/Repo.java","typeOnly":false}} prov={"backend":"native","confidence":"high","resolution":"import"}
+ref static-via-value/lib/Repo.java:3:14-3:18 class "Repo" -> static-via-value/app/Main.java:7:13-7:17 order=2 via={"import":{"from":"lib.Repo","imported":"Repo","importedRange":"3:12-3:16@25:29","kind":"named","local":"Repo","localRange":"3:12-3:16@25:29","resolved":"static-via-value/lib/Repo.java","typeOnly":false}} prov={"backend":"native","confidence":"high","resolution":"import"}
+ref static-via-value/lib/Repo.java:3:14-3:18 class "Repo" -> static-via-value/lib/Repo.java:3:14-3:18 order=3
+ref static-via-value/lib/Repo.java:4:21-4:25 function "save" -> static-via-value/app/Main.java:6:38-6:42 order=0 prov={"backend":"native","confidence":"medium","resolution":"member-access"}
+ref static-via-value/lib/Repo.java:4:21-4:25 function "save" -> static-via-value/lib/Repo.java:4:21-4:25 order=1
+ref static-via-value/lib/Repo.java:5:27-5:32 variable "COUNT" -> static-via-value/app/Main.java:7:38-7:43 order=0 prov={"backend":"native","confidence":"medium","resolution":"member-access"}
+ref static-via-value/lib/Repo.java:5:27-5:32 variable "COUNT" -> static-via-value/lib/Repo.java:5:27-5:32 order=1
 refs cross-file-receivers/app/Base.java:3:14-3:18 class "Base" -> ok cross-file-receivers/app/Base.java:3:14-3:18 class "Base" coverage=complete scope=indexed_candidates reasons=[] affected=[] count=2 prov={"backend":"native","confidence":"high","resolution":"exact"}
 refs cross-file-receivers/app/Base.java:3:36-3:45 variable "inherited" -> ok cross-file-receivers/app/Base.java:3:36-3:45 variable "inherited" coverage=complete scope=indexed_candidates reasons=[] affected=[] count=2 prov={"backend":"native","confidence":"high","resolution":"exact"}
 refs cross-file-receivers/app/Main.java:10:17-10:18 variable "l" -> ok cross-file-receivers/app/Main.java:10:17-10:18 variable "l" coverage=complete scope=indexed_candidates reasons=[] affected=[] count=2 prov={"backend":"native","confidence":"high","resolution":"exact"}
@@ -1345,3 +1399,16 @@ refs static-argument/Members.java:4:31-4:32 variable "n" -> ok static-argument/M
 refs static-argument/Members.java:5:28-5:34 variable "ONE_MB" -> ok static-argument/Members.java:5:28-5:34 variable "ONE_MB" coverage=complete scope=indexed_candidates reasons=[] affected=[] count=2 prov={"backend":"native","confidence":"high","resolution":"exact"}
 refs static-argument/Members.java:7:28-7:34 variable "ONE_MB" -> ok static-argument/Members.java:7:28-7:34 variable "ONE_MB" coverage=complete scope=indexed_candidates reasons=[] affected=[] count=1 prov={"backend":"native","confidence":"high","resolution":"exact"}
 refs static-argument/Members.java:7:7-7:8 class "B" -> ok static-argument/Members.java:7:7-7:8 class "B" coverage=complete scope=indexed_candidates reasons=[] affected=[] count=1 prov={"backend":"native","confidence":"high","resolution":"exact"}
+refs static-via-value/app/Main.java:5:7-5:11 class "Main" -> ok static-via-value/app/Main.java:5:7-5:11 class "Main" coverage=complete scope=indexed_candidates reasons=[] affected=[] count=1 prov={"backend":"native","confidence":"high","resolution":"exact"}
+refs static-via-value/app/Main.java:6:18-6:22 variable "repo" -> ok static-via-value/app/Main.java:6:18-6:22 variable "repo" coverage=complete scope=indexed_candidates reasons=[] affected=[] count=2 prov={"backend":"native","confidence":"high","resolution":"exact"}
+refs static-via-value/app/Main.java:6:7-6:12 function "calls" -> ok static-via-value/app/Main.java:6:7-6:12 function "calls" coverage=complete scope=indexed_candidates reasons=[] affected=[] count=1 prov={"backend":"native","confidence":"high","resolution":"exact"}
+refs static-via-value/app/Main.java:7:18-7:22 variable "repo" -> ok static-via-value/app/Main.java:7:18-7:22 variable "repo" coverage=complete scope=indexed_candidates reasons=[] affected=[] count=2 prov={"backend":"native","confidence":"high","resolution":"exact"}
+refs static-via-value/app/Main.java:7:7-7:12 function "reads" -> ok static-via-value/app/Main.java:7:7-7:12 function "reads" coverage=complete scope=indexed_candidates reasons=[] affected=[] count=1 prov={"backend":"native","confidence":"high","resolution":"exact"}
+refs static-via-value/app/Main.java:8:21-8:25 variable "repo" -> ok static-via-value/app/Main.java:8:21-8:25 variable "repo" coverage=complete scope=indexed_candidates reasons=[] affected=[] count=2 prov={"backend":"native","confidence":"high","resolution":"exact"}
+refs static-via-value/app/Main.java:8:7-8:14 function "control" -> ok static-via-value/app/Main.java:8:7-8:14 function "control" coverage=complete scope=indexed_candidates reasons=[] affected=[] count=1 prov={"backend":"native","confidence":"high","resolution":"exact"}
+refs static-via-value/app/Other.java:3:7-3:12 class "Other" -> ok static-via-value/app/Other.java:3:7-3:12 class "Other" coverage=complete scope=indexed_candidates reasons=[] affected=[] count=2 prov={"backend":"native","confidence":"high","resolution":"exact"}
+refs static-via-value/app/Other.java:4:7-4:11 function "save" -> ok static-via-value/app/Other.java:4:7-4:11 function "save" coverage=complete scope=indexed_candidates reasons=[] affected=[] count=2 prov={"backend":"native","confidence":"high","resolution":"exact"}
+refs static-via-value/app/Other.java:5:13-5:18 variable "COUNT" -> ok static-via-value/app/Other.java:5:13-5:18 variable "COUNT" coverage=complete scope=indexed_candidates reasons=[] affected=[] count=1 prov={"backend":"native","confidence":"high","resolution":"exact"}
+refs static-via-value/lib/Repo.java:3:14-3:18 class "Repo" -> ok static-via-value/lib/Repo.java:3:14-3:18 class "Repo" coverage=complete scope=indexed_candidates reasons=[] affected=[] count=4 prov={"backend":"native","confidence":"high","resolution":"exact"}
+refs static-via-value/lib/Repo.java:4:21-4:25 function "save" -> ok static-via-value/lib/Repo.java:4:21-4:25 function "save" coverage=complete scope=indexed_candidates reasons=[] affected=[] count=2 prov={"backend":"native","confidence":"high","resolution":"exact"}
+refs static-via-value/lib/Repo.java:5:27-5:32 variable "COUNT" -> ok static-via-value/lib/Repo.java:5:27-5:32 variable "COUNT" coverage=complete scope=indexed_candidates reasons=[] affected=[] count=2 prov={"backend":"native","confidence":"high","resolution":"exact"}

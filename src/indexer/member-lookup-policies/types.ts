@@ -10,7 +10,6 @@ import type { SyntaxNodeLike, SyntaxTreeLike } from "../../languages/types.js";
 import type { MemberAccessRow } from "../../util/member-access-tables.js";
 import type { FileId, Range } from "../../types.js";
 import type { MemberScope, MemberSelectionOptions } from "../member-selection-types.js";
-import type { MemberModel } from "../member-selection.js";
 import type { JvmTypeNameResolver } from "../name-resolution-types.js";
 import type { ImportNameResolutionOptions } from "../import-name-types.js";
 import type { ParsedFileContext } from "../parse-context.js";
@@ -44,6 +43,19 @@ export type MemberCallEdge = "calls" | "instantiates";
  * a method but not an instance property.
  */
 export type MemberUse = "call" | "value" | "unbound" | "type";
+/**
+ * Whether a supertype outside the project, spelled `spelling` in `module`, is a known external type that lacks the
+ * member being looked up. A hierarchy walk that meets such a supertype keeps going instead of giving up.
+ */
+export type ExternalBaseOmits = (spelling: string, module: ModuleIndex) => boolean;
+
+/** What a typed implicit receiver, such as a Kotlin lambda's, says about a bare call named `member`. */
+export type ReceiverTypeMember =
+  | { status: "member"; member: SymbolDef }
+  /** The type may declare it: an overload set the argument count does not settle, a hidden member, or an unindexed supertype. */
+  | { status: "unproven"; blocksFallback?: true }
+  /** The type and every supertype lack it, so lookup continues with the next receiver. */
+  | { status: "omitted" };
 
 /**
  * Navigation helpers a policy needs but cannot import: the modules that define them import this registry, and a policy
@@ -58,6 +70,16 @@ export type MemberLookupDeps = {
     target: { file: FileId; containerStart: number },
     ignoreExternalBases?: true,
   ): Promise<"yes" | "no" | "unknown">;
+  findReceiverTypeMember(
+    index: ProjectIndex,
+    module: ModuleIndex,
+    use: SyntaxNodeLike,
+    receiver: SymbolDef,
+    member: string,
+    argumentCount: number | undefined,
+    externalBaseOmits?: ExternalBaseOmits,
+    memberUse?: MemberUse,
+  ): Promise<ReceiverTypeMember>;
   resolveQualifiedCppOwner(
     index: ProjectIndex,
     module: ModuleIndex,
@@ -169,12 +191,6 @@ export type MemberLookupDeps = {
     predicate: ((local: SymbolDef) => boolean) | undefined,
     matches: SymbolDef[],
   ): void;
-  /** The selection model of one owner's indexed candidate members, with their callable facts. */
-  indexedMemberModel(
-    index: ProjectIndex,
-    members: readonly SymbolDef[],
-    languageId: string,
-  ): MemberModel<SymbolDef, SymbolDef>;
 };
 
 /** A type that declares members: where it is written, and the syntax of its body. */
@@ -361,6 +377,21 @@ export type AccessTraversalRules = Readonly<{
   writtenMemberTypes?: true;
 }>;
 
+/** An extension belongs to the call site's scope, not the nominal receiver's member table. */
+export type ReceiverExtensionRules = {
+  mayDeclare(index: ProjectIndex, mod: ModuleIndex, name: string): boolean;
+  isDeclaration(definition: SymbolDef, name: SyntaxNodeLike): boolean;
+  resolve(
+    site: Pick<ReceiverAccessContext, "index" | "mod" | "node" | "resolveJvmTypeName"> & {
+      deps: MemberLookupDeps;
+      resolveType: (mod: ModuleIndex, parsed: ParsedFileContext, type: SyntaxNodeLike) => Promise<SymbolDef | null>;
+    },
+    receiver: SymbolDef,
+    member: string,
+    argumentCount: number | undefined,
+  ): Promise<SymbolDef | undefined>;
+};
+
 /** Language-specific receiver paths; undefined continues the generic lookup. */
 export type ReceiverHooks = Readonly<{
   ownMemberMissReason?: string;
@@ -369,6 +400,11 @@ export type ReceiverHooks = Readonly<{
   implicit?: ImplicitReceiverRules;
   memberUse?: MemberUseSyntax;
   syntax?: ReceiverSyntaxRules;
+  extensions?: ReceiverExtensionRules;
+  /** Scope reachable through a named instance of a proven type. */
+  valueMemberScope?: (owner: SymbolDef, use: MemberUse | undefined) => ReceiverMemberScope;
+  /** A value name can also be a type name when both readings name the same type. */
+  sameNameTypeQualifier?: true;
   construction?: ReceiverConstructionRules;
   access?: AccessTraversalRules;
   /** A call's trailing lambda must fit a callable's last parameter, so a member that cannot take one rejects the call. */
@@ -499,7 +535,7 @@ export type OwnerHooks = Readonly<{
   composedOwnerType?: string;
   /**
    * The member of the receiver type `receiverDef` that its own body does not declare: a method of a Rust `impl` block,
-   * a Go method or embedded member across the package, or a Kotlin extension function of the type's file. `context`
+   * a Go method or embedded member across the package. `context`
    * and `locals` belong to the type's file, and the lookup runs once the body and its parts declare no such member.
    */
   receiverMembers?: (
@@ -974,6 +1010,13 @@ export type ReceiverSyntaxRules = Readonly<{
     parsed: ParsedFileContext,
     type: SyntaxNodeLike,
   ): Promise<SymbolDef | null>;
+  /** The nominal declaration may still be hidden by a wrapper such as `Nullable<T>`. */
+  acceptsWrittenOwner?(
+    index: ProjectIndex,
+    owner: SymbolDef,
+    type: SyntaxNodeLike,
+    nullableAccess: boolean,
+  ): boolean | Promise<boolean>;
   /** A bare type spelling that can also name the unindexed owner of an extension. */
   externalExtensionName?(name: SyntaxNodeLike, typeOnly: boolean): boolean;
   /** Check intervening type hierarchies before using an outer field. Return true for a type with no outer instance. */

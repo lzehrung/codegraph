@@ -31,6 +31,10 @@ file declarations/StaticScopeConsumer.cs language=csharp identifiers=18 declarat
 file interface-property-rename/Holder.cs language=csharp identifiers=7 declarations=2 syntax=available
 file interface-property-rename/Main.cs language=csharp identifiers=13 declarations=4 syntax=available
 file interface-property-rename/Store.cs language=csharp identifiers=8 declarations=4 syntax=available
+file nested-external-base/Box.cs language=csharp identifiers=3 declarations=2 syntax=available
+file nested-external-base/Outer.cs language=csharp identifiers=14 declarations=5 syntax=available
+file nullable-struct/Amount.cs language=csharp identifiers=10 declarations=7 syntax=available
+file nullable-struct/Main.cs language=csharp identifiers=29 declarations=11 syntax=available
 file receiver-guards/construction-assignment-argument/Main.cs language=csharp identifiers=22 declarations=7 syntax=available
 file receiver-guards/construction-assignment-argument/Types.cs language=csharp identifiers=9 declarations=5 syntax=available
 file receiver-guards/foreach-shadows-field/Main.cs language=csharp identifiers=13 declarations=4 syntax=available
@@ -49,6 +53,10 @@ file receiver-scope/a/Repo.cs language=csharp identifiers=4 declarations=3 synta
 file receiver-scope/app/Main.cs language=csharp identifiers=76 declarations=23 syntax=available
 file receiver-scope/b/Repo.cs language=csharp identifiers=4 declarations=3 syntax=available
 file static-argument/Members.cs language=csharp identifiers=11 declarations=7 syntax=available
+file written-extension/app/Main.cs language=csharp identifiers=15 declarations=5 syntax=available
+file written-extension/lib/Repo.cs language=csharp identifiers=3 declarations=2 syntax=available
+file written-extension/other/Extensions.cs language=csharp identifiers=10 declarations=6 syntax=available
+file written-extension/tools/Extensions.cs language=csharp identifiers=6 declarations=3 syntax=available
 goto closure-parameter-shadow/Calls.cs:10:100 "hit" -> ok closure-parameter-shadow/Calls.cs:10:100-10:103 variable "hit" prov={"backend":"native","confidence":"high","resolution":"exact"}
 goto closure-parameter-shadow/Calls.cs:10:16 "Func" -> not_found "No matching local or imported definition"
 goto closure-parameter-shadow/Calls.cs:10:21 "System" -> not_found "No matching local or imported definition"
@@ -616,6 +624,62 @@ goto interface-property-rename/Store.cs:4:13 "App" -> not_found "No matching loc
 goto interface-property-rename/Store.cs:4:17 "Repo" -> ok interface-property-rename/Store.cs:2:14-2:18 class "Repo" via={"exportedName":"Repo"} prov={"backend":"native","confidence":"medium","resolution":"member-access"}
 goto interface-property-rename/Store.cs:4:5 "global" -> not_found "No matching local or imported definition"
 goto interface-property-rename/Store.cs:5:5 "Repo" -> ok interface-property-rename/Store.cs:5:5-5:9 variable "Repo" prov={"backend":"native","confidence":"high","resolution":"exact"}
+goto nested-external-base/Box.cs:1:11 "Demo" -> not_found "C# name denotes a namespace, not an indexed symbol"
+goto nested-external-base/Box.cs:3:14 "Box" -> ok nested-external-base/Box.cs:3:14-3:17 class "Box" prov={"backend":"native","confidence":"high","resolution":"exact"}
+goto nested-external-base/Box.cs:5:16 "Length" -> ok nested-external-base/Box.cs:5:16-5:22 variable "Length" prov={"backend":"native","confidence":"high","resolution":"exact"}
+goto nested-external-base/Outer.cs:10:20 "Run" -> ok nested-external-base/Outer.cs:10:20-10:23 function "Run" prov={"backend":"native","confidence":"high","resolution":"exact"}
+goto nested-external-base/Outer.cs:10:29 "Message" -> ok nested-external-base/Outer.cs:5:17-5:24 variable "Message" prov={"backend":"native","confidence":"high","resolution":"exact"}
+goto nested-external-base/Outer.cs:10:37 "Length" -> not_found "No matching receiver member definition"
+goto nested-external-base/Outer.cs:1:11 "Demo" -> not_found "C# name denotes a namespace, not an indexed symbol"
+goto nested-external-base/Outer.cs:3:7 "Outer" -> ok nested-external-base/Outer.cs:3:7-3:12 class "Outer" prov={"backend":"native","confidence":"high","resolution":"exact"}
+goto nested-external-base/Outer.cs:5:13 "Box" -> ok nested-external-base/Box.cs:3:14-3:17 class "Box" prov={"backend":"native","confidence":"high","resolution":"import"}
+goto nested-external-base/Outer.cs:5:17 "Message" -> ok nested-external-base/Outer.cs:5:17-5:24 variable "Message" prov={"backend":"native","confidence":"high","resolution":"exact"}
+goto nested-external-base/Outer.cs:5:31 "Box" -> ok nested-external-base/Box.cs:3:14-3:17 class "Box" prov={"backend":"native","confidence":"high","resolution":"import"}
+goto nested-external-base/Outer.cs:6:18 "Message" -> ok nested-external-base/Outer.cs:5:17-5:24 variable "Message" prov={"backend":"native","confidence":"high","resolution":"exact"}
+goto nested-external-base/Outer.cs:6:26 "Length" -> ok nested-external-base/Box.cs:5:16-5:22 variable "Length" via={"exportedName":"Length"} prov={"backend":"native","confidence":"medium","resolution":"member-access"}
+goto nested-external-base/Outer.cs:6:9 "Own" -> ok nested-external-base/Outer.cs:6:9-6:12 function "Own" prov={"backend":"native","confidence":"high","resolution":"exact"}
+goto nested-external-base/Outer.cs:8:11 "Inner" -> ok nested-external-base/Outer.cs:8:11-8:16 class "Inner" prov={"backend":"native","confidence":"high","resolution":"exact"}
+goto nested-external-base/Outer.cs:8:19 "System" -> not_found "No matching local or imported definition"
+goto nested-external-base/Outer.cs:8:26 "Exception" -> not_found "No matching local or imported definition"
+goto nullable-struct/Amount.cs:10:14 "Box" -> ok nullable-struct/Amount.cs:10:14-10:17 class "Box" prov={"backend":"native","confidence":"high","resolution":"exact"}
+goto nullable-struct/Amount.cs:12:16 "Value" -> ok nullable-struct/Amount.cs:12:16-12:21 variable "Value" prov={"backend":"native","confidence":"high","resolution":"exact"}
+goto nullable-struct/Amount.cs:13:16 "Count" -> ok nullable-struct/Amount.cs:13:16-13:21 function "Count" prov={"backend":"native","confidence":"high","resolution":"exact"}
+goto nullable-struct/Amount.cs:13:27 "Value" -> ok nullable-struct/Amount.cs:12:16-12:21 variable "Value" prov={"backend":"native","confidence":"high","resolution":"exact"}
+goto nullable-struct/Amount.cs:1:11 "Demo" -> not_found "C# name denotes a namespace, not an indexed symbol"
+goto nullable-struct/Amount.cs:3:15 "Amount" -> ok nullable-struct/Amount.cs:3:15-3:21 class "Amount" prov={"backend":"native","confidence":"high","resolution":"exact"}
+goto nullable-struct/Amount.cs:5:16 "Value" -> ok nullable-struct/Amount.cs:5:16-5:21 variable "Value" prov={"backend":"native","confidence":"high","resolution":"exact"}
+goto nullable-struct/Amount.cs:6:17 "HasValue" -> ok nullable-struct/Amount.cs:6:17-6:25 variable "HasValue" prov={"backend":"native","confidence":"high","resolution":"exact"}
+goto nullable-struct/Amount.cs:7:16 "Count" -> ok nullable-struct/Amount.cs:7:16-7:21 function "Count" prov={"backend":"native","confidence":"high","resolution":"exact"}
+goto nullable-struct/Amount.cs:7:27 "Value" -> ok nullable-struct/Amount.cs:5:16-5:21 variable "Value" prov={"backend":"native","confidence":"high","resolution":"exact"}
+goto nullable-struct/Main.cs:1:11 "Demo" -> not_found "C# name denotes a namespace, not an indexed symbol"
+goto nullable-struct/Main.cs:3:7 "Main" -> ok nullable-struct/Main.cs:3:7-3:11 class "Main" prov={"backend":"native","confidence":"high","resolution":"exact"}
+goto nullable-struct/Main.cs:5:16 "Amount" -> ok nullable-struct/Amount.cs:3:15-3:21 class "Amount" prov={"backend":"native","confidence":"high","resolution":"import"}
+goto nullable-struct/Main.cs:5:23 "a" -> ok nullable-struct/Main.cs:5:23-5:24 variable "a" prov={"backend":"native","confidence":"high","resolution":"exact"}
+goto nullable-struct/Main.cs:5:29 "a" -> ok nullable-struct/Main.cs:5:23-5:24 variable "a" prov={"backend":"native","confidence":"high","resolution":"exact"}
+goto nullable-struct/Main.cs:5:31 "Value" -> ok nullable-struct/Amount.cs:5:16-5:21 variable "Value" via={"exportedName":"Value"} prov={"backend":"native","confidence":"medium","resolution":"member-access"}
+goto nullable-struct/Main.cs:5:9 "Direct" -> ok nullable-struct/Main.cs:5:9-5:15 function "Direct" prov={"backend":"native","confidence":"high","resolution":"exact"}
+goto nullable-struct/Main.cs:6:10 "IsSet" -> ok nullable-struct/Main.cs:6:10-6:15 function "IsSet" prov={"backend":"native","confidence":"high","resolution":"exact"}
+goto nullable-struct/Main.cs:6:16 "Amount" -> ok nullable-struct/Amount.cs:3:15-3:21 class "Amount" prov={"backend":"native","confidence":"high","resolution":"import"}
+goto nullable-struct/Main.cs:6:24 "a" -> ok nullable-struct/Main.cs:6:24-6:25 variable "a" prov={"backend":"native","confidence":"high","resolution":"exact"}
+goto nullable-struct/Main.cs:6:30 "a" -> ok nullable-struct/Main.cs:6:24-6:25 variable "a" prov={"backend":"native","confidence":"high","resolution":"exact"}
+goto nullable-struct/Main.cs:6:32 "HasValue" -> not_found "No matching receiver member definition"
+goto nullable-struct/Main.cs:7:12 "Unwrap" -> ok nullable-struct/Main.cs:7:12-7:18 function "Unwrap" prov={"backend":"native","confidence":"high","resolution":"exact"}
+goto nullable-struct/Main.cs:7:19 "Amount" -> ok nullable-struct/Amount.cs:3:15-3:21 class "Amount" prov={"backend":"native","confidence":"high","resolution":"import"}
+goto nullable-struct/Main.cs:7:27 "a" -> ok nullable-struct/Main.cs:7:27-7:28 variable "a" prov={"backend":"native","confidence":"high","resolution":"exact"}
+goto nullable-struct/Main.cs:7:33 "a" -> ok nullable-struct/Main.cs:7:27-7:28 variable "a" prov={"backend":"native","confidence":"high","resolution":"exact"}
+goto nullable-struct/Main.cs:7:35 "Value" -> not_found "No matching receiver member definition"
+goto nullable-struct/Main.cs:7:5 "Amount" -> ok nullable-struct/Amount.cs:3:15-3:21 class "Amount" prov={"backend":"native","confidence":"high","resolution":"import"}
+goto nullable-struct/Main.cs:8:14 "Box" -> ok nullable-struct/Amount.cs:10:14-10:17 class "Box" prov={"backend":"native","confidence":"high","resolution":"import"}
+goto nullable-struct/Main.cs:8:19 "a" -> ok nullable-struct/Main.cs:8:19-8:20 variable "a" prov={"backend":"native","confidence":"high","resolution":"exact"}
+goto nullable-struct/Main.cs:8:25 "a" -> ok nullable-struct/Main.cs:8:19-8:20 variable "a" prov={"backend":"native","confidence":"high","resolution":"exact"}
+goto nullable-struct/Main.cs:8:41 "a" -> ok nullable-struct/Main.cs:8:19-8:20 variable "a" prov={"backend":"native","confidence":"high","resolution":"exact"}
+goto nullable-struct/Main.cs:8:43 "Value" -> ok nullable-struct/Amount.cs:12:16-12:21 variable "Value" via={"exportedName":"Value"} prov={"backend":"native","confidence":"medium","resolution":"member-access"}
+goto nullable-struct/Main.cs:8:9 "Read" -> ok nullable-struct/Main.cs:8:9-8:13 function "Read" prov={"backend":"native","confidence":"high","resolution":"exact"}
+goto nullable-struct/Main.cs:9:10 "Conditional" -> ok nullable-struct/Main.cs:9:10-9:21 function "Conditional" prov={"backend":"native","confidence":"high","resolution":"exact"}
+goto nullable-struct/Main.cs:9:22 "Amount" -> ok nullable-struct/Amount.cs:3:15-3:21 class "Amount" prov={"backend":"native","confidence":"high","resolution":"import"}
+goto nullable-struct/Main.cs:9:30 "a" -> ok nullable-struct/Main.cs:9:30-9:31 variable "a" prov={"backend":"native","confidence":"high","resolution":"exact"}
+goto nullable-struct/Main.cs:9:36 "a" -> ok nullable-struct/Main.cs:9:30-9:31 variable "a" prov={"backend":"native","confidence":"high","resolution":"exact"}
+goto nullable-struct/Main.cs:9:39 "Count" -> ok nullable-struct/Amount.cs:7:16-7:21 function "Count" via={"exportedName":"Count"} prov={"backend":"native","confidence":"medium","resolution":"member-access"}
 goto receiver-guards/construction-assignment-argument/Main.cs:1:11 "Guard21" -> not_found "C# name denotes a namespace, not an indexed symbol"
 goto receiver-guards/construction-assignment-argument/Main.cs:1:19 "App" -> not_found "C# name denotes a namespace, not an indexed symbol"
 goto receiver-guards/construction-assignment-argument/Main.cs:2:14 "Main" -> ok receiver-guards/construction-assignment-argument/Main.cs:2:14-2:18 class "Main" prov={"backend":"native","confidence":"high","resolution":"exact"}
@@ -837,13 +901,50 @@ goto static-argument/Members.cs:4:37 "n" -> ok static-argument/Members.cs:4:31-4
 goto static-argument/Members.cs:5:21 "ONE_MB" -> ok static-argument/Members.cs:5:21-5:27 variable "ONE_MB" prov={"backend":"native","confidence":"high","resolution":"exact"}
 goto static-argument/Members.cs:7:28 "ONE_MB" -> ok static-argument/Members.cs:7:28-7:34 variable "ONE_MB" prov={"backend":"native","confidence":"high","resolution":"exact"}
 goto static-argument/Members.cs:7:7 "B" -> ok static-argument/Members.cs:7:7-7:8 class "B" prov={"backend":"native","confidence":"high","resolution":"exact"}
+goto written-extension/app/Main.cs:10:21 "Repo" -> ok written-extension/app/Main.cs:8:18-8:22 variable "Repo" prov={"backend":"native","confidence":"high","resolution":"exact"}
+goto written-extension/app/Main.cs:10:26 "Flush" -> ok written-extension/lib/Repo.cs:5:23-5:28 function "Flush" via={"exportedName":"Flush"} prov={"backend":"native","confidence":"medium","resolution":"member-access"}
+goto written-extension/app/Main.cs:10:9 "Static" -> ok written-extension/app/Main.cs:10:9-10:15 function "Static" prov={"backend":"native","confidence":"high","resolution":"exact"}
+goto written-extension/app/Main.cs:1:7 "Lib" -> not_found "C# name denotes a namespace, not an indexed symbol"
+goto written-extension/app/Main.cs:2:7 "Tools" -> not_found "C# name denotes a namespace, not an indexed symbol"
+goto written-extension/app/Main.cs:4:11 "App" -> not_found "C# name denotes a namespace, not an indexed symbol"
+goto written-extension/app/Main.cs:6:7 "Main" -> ok written-extension/app/Main.cs:6:7-6:11 class "Main" prov={"backend":"native","confidence":"high","resolution":"exact"}
+goto written-extension/app/Main.cs:8:13 "Repo" -> ok written-extension/lib/Repo.cs:3:14-3:18 class "Repo" prov={"backend":"native","confidence":"high","resolution":"import"}
+goto written-extension/app/Main.cs:8:18 "Repo" -> ok written-extension/app/Main.cs:8:18-8:22 variable "Repo" prov={"backend":"native","confidence":"high","resolution":"exact"}
+goto written-extension/app/Main.cs:8:29 "Repo" -> ok written-extension/lib/Repo.cs:3:14-3:18 class "Repo" prov={"backend":"native","confidence":"high","resolution":"import"}
+goto written-extension/app/Main.cs:9:14 "Repo" -> ok written-extension/lib/Repo.cs:3:14-3:18 class "Repo" prov={"backend":"native","confidence":"high","resolution":"import"}
+goto written-extension/app/Main.cs:9:19 "value" -> ok written-extension/app/Main.cs:9:19-9:24 variable "value" prov={"backend":"native","confidence":"high","resolution":"exact"}
+goto written-extension/app/Main.cs:9:29 "value" -> ok written-extension/app/Main.cs:9:19-9:24 variable "value" prov={"backend":"native","confidence":"high","resolution":"exact"}
+goto written-extension/app/Main.cs:9:35 "Save" -> ok written-extension/tools/Extensions.cs:7:23-7:27 function "Save" via={"exportedName":"Save"} prov={"backend":"native","confidence":"high","resolution":"member-access"}
+goto written-extension/app/Main.cs:9:9 "Call" -> ok written-extension/app/Main.cs:9:9-9:13 function "Call" prov={"backend":"native","confidence":"high","resolution":"exact"}
+goto written-extension/lib/Repo.cs:1:11 "Lib" -> not_found "C# name denotes a namespace, not an indexed symbol"
+goto written-extension/lib/Repo.cs:3:14 "Repo" -> ok written-extension/lib/Repo.cs:3:14-3:18 class "Repo" prov={"backend":"native","confidence":"high","resolution":"exact"}
+goto written-extension/lib/Repo.cs:5:23 "Flush" -> ok written-extension/lib/Repo.cs:5:23-5:28 function "Flush" prov={"backend":"native","confidence":"high","resolution":"exact"}
+goto written-extension/other/Extensions.cs:10:14 "OtherRepo" -> ok written-extension/other/Extensions.cs:10:14-10:23 class "OtherRepo" prov={"backend":"native","confidence":"high","resolution":"exact"}
+goto written-extension/other/Extensions.cs:12:23 "Flush" -> ok written-extension/other/Extensions.cs:12:23-12:28 function "Flush" prov={"backend":"native","confidence":"high","resolution":"exact"}
+goto written-extension/other/Extensions.cs:13:22 "Flush" -> ok written-extension/other/Extensions.cs:12:23-12:28 function "Flush" prov={"backend":"native","confidence":"medium","resolution":"member-access"}
+goto written-extension/other/Extensions.cs:13:9 "Control" -> ok written-extension/other/Extensions.cs:13:9-13:16 function "Control" prov={"backend":"native","confidence":"high","resolution":"exact"}
+goto written-extension/other/Extensions.cs:1:7 "Lib" -> not_found "C# name denotes a namespace, not an indexed symbol"
+goto written-extension/other/Extensions.cs:3:11 "Other" -> not_found "C# name denotes a namespace, not an indexed symbol"
+goto written-extension/other/Extensions.cs:5:21 "Extensions" -> ok written-extension/other/Extensions.cs:5:21-5:31 class "Extensions" prov={"backend":"native","confidence":"high","resolution":"exact"}
+goto written-extension/other/Extensions.cs:7:23 "Save" -> ok written-extension/other/Extensions.cs:7:23-7:27 function "Save" prov={"backend":"native","confidence":"high","resolution":"exact"}
+goto written-extension/other/Extensions.cs:7:33 "Repo" -> ok written-extension/lib/Repo.cs:3:14-3:18 class "Repo" prov={"backend":"native","confidence":"high","resolution":"import"}
+goto written-extension/other/Extensions.cs:7:38 "value" -> ok written-extension/other/Extensions.cs:7:38-7:43 variable "value" prov={"backend":"native","confidence":"high","resolution":"exact"}
+goto written-extension/tools/Extensions.cs:1:7 "Lib" -> not_found "C# name denotes a namespace, not an indexed symbol"
+goto written-extension/tools/Extensions.cs:3:11 "Tools" -> not_found "C# name denotes a namespace, not an indexed symbol"
+goto written-extension/tools/Extensions.cs:5:21 "Extensions" -> ok written-extension/tools/Extensions.cs:5:21-5:31 class "Extensions" prov={"backend":"native","confidence":"high","resolution":"exact"}
+goto written-extension/tools/Extensions.cs:7:23 "Save" -> ok written-extension/tools/Extensions.cs:7:23-7:27 function "Save" prov={"backend":"native","confidence":"high","resolution":"exact"}
+goto written-extension/tools/Extensions.cs:7:33 "Repo" -> ok written-extension/lib/Repo.cs:3:14-3:18 class "Repo" prov={"backend":"native","confidence":"high","resolution":"import"}
+goto written-extension/tools/Extensions.cs:7:38 "value" -> ok written-extension/tools/Extensions.cs:7:38-7:43 variable "value" prov={"backend":"native","confidence":"high","resolution":"exact"}
 project tests/edge-corpus/csharp/closure-parameter-shadow files=1 goto=40 declarations=13 referenceTargets=13
 project tests/edge-corpus/csharp/cross-file-receivers files=3 goto=77 declarations=33 referenceTargets=35
 project tests/edge-corpus/csharp/declarations files=23 goto=422 declarations=155 referenceTargets=163
 project tests/edge-corpus/csharp/interface-property-rename files=3 goto=28 declarations=10 referenceTargets=11
+project tests/edge-corpus/csharp/nested-external-base files=2 goto=17 declarations=7 referenceTargets=7
+project tests/edge-corpus/csharp/nullable-struct files=2 goto=39 declarations=18 referenceTargets=18
 project tests/edge-corpus/csharp/receiver-guards files=14 goto=126 declarations=53 referenceTargets=56
 project tests/edge-corpus/csharp/receiver-scope files=3 goto=84 declarations=29 referenceTargets=31
 project tests/edge-corpus/csharp/static-argument files=1 goto=11 declarations=7 referenceTargets=7
+project tests/edge-corpus/csharp/written-extension files=4 goto=34 declarations=16 referenceTargets=16
 ref closure-parameter-shadow/Calls.cs:10:100-10:103 variable "hit" -> closure-parameter-shadow/Calls.cs:10:100-10:103 order=0
 ref closure-parameter-shadow/Calls.cs:10:100-10:103 variable "hit" -> closure-parameter-shadow/Calls.cs:11:20-11:23 order=1
 ref closure-parameter-shadow/Calls.cs:10:49-10:66 variable "anonymousCallback" -> closure-parameter-shadow/Calls.cs:10:49-10:66 order=0
@@ -1249,6 +1350,53 @@ ref interface-property-rename/Store.cs:3:18-3:25 type "IHolder" -> interface-pro
 ref interface-property-rename/Store.cs:3:18-3:25 type "IHolder" -> interface-property-rename/Store.cs:3:18-3:25 order=2
 ref interface-property-rename/Store.cs:5:5-5:9 variable "Repo" -> interface-property-rename/Main.cs:3:37-3:41 order=0 prov={"backend":"native","confidence":"medium","resolution":"member-access"}
 ref interface-property-rename/Store.cs:5:5-5:9 variable "Repo" -> interface-property-rename/Store.cs:5:5-5:9 order=1
+ref nested-external-base/Box.cs:3:14-3:17 class "Box" -> nested-external-base/Box.cs:3:14-3:17 order=0
+ref nested-external-base/Box.cs:3:14-3:17 class "Box" -> nested-external-base/Outer.cs:5:13-5:16 order=1 prov={"backend":"native","confidence":"high","resolution":"import"}
+ref nested-external-base/Box.cs:3:14-3:17 class "Box" -> nested-external-base/Outer.cs:5:31-5:34 order=2 prov={"backend":"native","confidence":"high","resolution":"import"}
+ref nested-external-base/Box.cs:5:16-5:22 variable "Length" -> nested-external-base/Box.cs:5:16-5:22 order=0
+ref nested-external-base/Box.cs:5:16-5:22 variable "Length" -> nested-external-base/Outer.cs:6:26-6:32 order=1 prov={"backend":"native","confidence":"medium","resolution":"member-access"}
+ref nested-external-base/Outer.cs:10:20-10:23 function "Run" -> nested-external-base/Outer.cs:10:20-10:23 order=0
+ref nested-external-base/Outer.cs:3:7-3:12 class "Outer" -> nested-external-base/Outer.cs:3:7-3:12 order=0
+ref nested-external-base/Outer.cs:5:17-5:24 variable "Message" -> nested-external-base/Outer.cs:10:29-10:36 order=2 prov={"backend":"native","confidence":"high","resolution":"exact"}
+ref nested-external-base/Outer.cs:5:17-5:24 variable "Message" -> nested-external-base/Outer.cs:5:17-5:24 order=0
+ref nested-external-base/Outer.cs:5:17-5:24 variable "Message" -> nested-external-base/Outer.cs:6:18-6:25 order=1 prov={"backend":"native","confidence":"high","resolution":"exact"}
+ref nested-external-base/Outer.cs:6:9-6:12 function "Own" -> nested-external-base/Outer.cs:6:9-6:12 order=0
+ref nested-external-base/Outer.cs:8:11-8:16 class "Inner" -> nested-external-base/Outer.cs:8:11-8:16 order=0
+ref nullable-struct/Amount.cs:10:14-10:17 class "Box" -> nullable-struct/Amount.cs:10:14-10:17 order=0
+ref nullable-struct/Amount.cs:10:14-10:17 class "Box" -> nullable-struct/Main.cs:8:14-8:17 order=1 prov={"backend":"native","confidence":"high","resolution":"import"}
+ref nullable-struct/Amount.cs:12:16-12:21 variable "Value" -> nullable-struct/Amount.cs:12:16-12:21 order=0
+ref nullable-struct/Amount.cs:12:16-12:21 variable "Value" -> nullable-struct/Amount.cs:13:27-13:32 order=1 prov={"backend":"native","confidence":"high","resolution":"exact"}
+ref nullable-struct/Amount.cs:12:16-12:21 variable "Value" -> nullable-struct/Main.cs:8:43-8:48 order=2 prov={"backend":"native","confidence":"medium","resolution":"member-access"}
+ref nullable-struct/Amount.cs:13:16-13:21 function "Count" -> nullable-struct/Amount.cs:13:16-13:21 order=0
+ref nullable-struct/Amount.cs:3:15-3:21 class "Amount" -> nullable-struct/Amount.cs:3:15-3:21 order=0
+ref nullable-struct/Amount.cs:3:15-3:21 class "Amount" -> nullable-struct/Main.cs:5:16-5:22 order=1 prov={"backend":"native","confidence":"high","resolution":"import"}
+ref nullable-struct/Amount.cs:3:15-3:21 class "Amount" -> nullable-struct/Main.cs:6:16-6:22 order=2 prov={"backend":"native","confidence":"high","resolution":"import"}
+ref nullable-struct/Amount.cs:3:15-3:21 class "Amount" -> nullable-struct/Main.cs:7:19-7:25 order=4 prov={"backend":"native","confidence":"high","resolution":"import"}
+ref nullable-struct/Amount.cs:3:15-3:21 class "Amount" -> nullable-struct/Main.cs:7:5-7:11 order=3 prov={"backend":"native","confidence":"high","resolution":"import"}
+ref nullable-struct/Amount.cs:3:15-3:21 class "Amount" -> nullable-struct/Main.cs:9:22-9:28 order=5 prov={"backend":"native","confidence":"high","resolution":"import"}
+ref nullable-struct/Amount.cs:5:16-5:21 variable "Value" -> nullable-struct/Amount.cs:5:16-5:21 order=0
+ref nullable-struct/Amount.cs:5:16-5:21 variable "Value" -> nullable-struct/Amount.cs:7:27-7:32 order=1 prov={"backend":"native","confidence":"high","resolution":"exact"}
+ref nullable-struct/Amount.cs:5:16-5:21 variable "Value" -> nullable-struct/Main.cs:5:31-5:36 order=2 prov={"backend":"native","confidence":"medium","resolution":"member-access"}
+ref nullable-struct/Amount.cs:6:17-6:25 variable "HasValue" -> nullable-struct/Amount.cs:6:17-6:25 order=0
+ref nullable-struct/Amount.cs:7:16-7:21 function "Count" -> nullable-struct/Amount.cs:7:16-7:21 order=0
+ref nullable-struct/Amount.cs:7:16-7:21 function "Count" -> nullable-struct/Main.cs:9:39-9:44 order=1 prov={"backend":"native","confidence":"medium","resolution":"member-access"}
+ref nullable-struct/Main.cs:3:7-3:11 class "Main" -> nullable-struct/Main.cs:3:7-3:11 order=0
+ref nullable-struct/Main.cs:5:23-5:24 variable "a" -> nullable-struct/Main.cs:5:23-5:24 order=0
+ref nullable-struct/Main.cs:5:23-5:24 variable "a" -> nullable-struct/Main.cs:5:29-5:30 order=1 prov={"backend":"native","confidence":"high","resolution":"exact"}
+ref nullable-struct/Main.cs:5:9-5:15 function "Direct" -> nullable-struct/Main.cs:5:9-5:15 order=0
+ref nullable-struct/Main.cs:6:10-6:15 function "IsSet" -> nullable-struct/Main.cs:6:10-6:15 order=0
+ref nullable-struct/Main.cs:6:24-6:25 variable "a" -> nullable-struct/Main.cs:6:24-6:25 order=0
+ref nullable-struct/Main.cs:6:24-6:25 variable "a" -> nullable-struct/Main.cs:6:30-6:31 order=1 prov={"backend":"native","confidence":"high","resolution":"exact"}
+ref nullable-struct/Main.cs:7:12-7:18 function "Unwrap" -> nullable-struct/Main.cs:7:12-7:18 order=0
+ref nullable-struct/Main.cs:7:27-7:28 variable "a" -> nullable-struct/Main.cs:7:27-7:28 order=0
+ref nullable-struct/Main.cs:7:27-7:28 variable "a" -> nullable-struct/Main.cs:7:33-7:34 order=1 prov={"backend":"native","confidence":"high","resolution":"exact"}
+ref nullable-struct/Main.cs:8:19-8:20 variable "a" -> nullable-struct/Main.cs:8:19-8:20 order=0
+ref nullable-struct/Main.cs:8:19-8:20 variable "a" -> nullable-struct/Main.cs:8:25-8:26 order=1 prov={"backend":"native","confidence":"high","resolution":"exact"}
+ref nullable-struct/Main.cs:8:19-8:20 variable "a" -> nullable-struct/Main.cs:8:41-8:42 order=2 prov={"backend":"native","confidence":"high","resolution":"exact"}
+ref nullable-struct/Main.cs:8:9-8:13 function "Read" -> nullable-struct/Main.cs:8:9-8:13 order=0
+ref nullable-struct/Main.cs:9:10-9:21 function "Conditional" -> nullable-struct/Main.cs:9:10-9:21 order=0
+ref nullable-struct/Main.cs:9:30-9:31 variable "a" -> nullable-struct/Main.cs:9:30-9:31 order=0
+ref nullable-struct/Main.cs:9:30-9:31 variable "a" -> nullable-struct/Main.cs:9:36-9:37 order=1 prov={"backend":"native","confidence":"high","resolution":"exact"}
 ref receiver-guards/construction-assignment-argument/Main.cs:2:14-2:18 class "Main" -> receiver-guards/construction-assignment-argument/Main.cs:2:14-2:18 order=0
 ref receiver-guards/construction-assignment-argument/Main.cs:3:15-3:18 function "Run" -> receiver-guards/construction-assignment-argument/Main.cs:3:15-3:18 order=0
 ref receiver-guards/construction-assignment-argument/Main.cs:3:22-3:26 variable "seed" -> receiver-guards/construction-assignment-argument/Main.cs:3:22-3:26 order=0
@@ -1420,6 +1568,32 @@ ref static-argument/Members.cs:5:21-5:27 variable "ONE_MB" -> static-argument/Me
 ref static-argument/Members.cs:5:21-5:27 variable "ONE_MB" -> static-argument/Members.cs:5:21-5:27 order=1
 ref static-argument/Members.cs:7:28-7:34 variable "ONE_MB" -> static-argument/Members.cs:7:28-7:34 order=0
 ref static-argument/Members.cs:7:7-7:8 class "B" -> static-argument/Members.cs:7:7-7:8 order=0
+ref written-extension/app/Main.cs:10:9-10:15 function "Static" -> written-extension/app/Main.cs:10:9-10:15 order=0
+ref written-extension/app/Main.cs:6:7-6:11 class "Main" -> written-extension/app/Main.cs:6:7-6:11 order=0
+ref written-extension/app/Main.cs:8:18-8:22 variable "Repo" -> written-extension/app/Main.cs:10:21-10:25 order=1 prov={"backend":"native","confidence":"high","resolution":"exact"}
+ref written-extension/app/Main.cs:8:18-8:22 variable "Repo" -> written-extension/app/Main.cs:8:18-8:22 order=0
+ref written-extension/app/Main.cs:9:19-9:24 variable "value" -> written-extension/app/Main.cs:9:19-9:24 order=0
+ref written-extension/app/Main.cs:9:19-9:24 variable "value" -> written-extension/app/Main.cs:9:29-9:34 order=1 prov={"backend":"native","confidence":"high","resolution":"exact"}
+ref written-extension/app/Main.cs:9:9-9:13 function "Call" -> written-extension/app/Main.cs:9:9-9:13 order=0
+ref written-extension/lib/Repo.cs:3:14-3:18 class "Repo" -> written-extension/app/Main.cs:8:13-8:17 order=0 via={"import":{"from":"Lib","imported":"Repo","kind":"named","local":"Repo","resolved":"written-extension/lib/Repo.cs","typeOnly":false}} prov={"backend":"native","confidence":"high","resolution":"import"}
+ref written-extension/lib/Repo.cs:3:14-3:18 class "Repo" -> written-extension/app/Main.cs:8:29-8:33 order=1 via={"import":{"from":"Lib","imported":"Repo","kind":"named","local":"Repo","resolved":"written-extension/lib/Repo.cs","typeOnly":false}} prov={"backend":"native","confidence":"high","resolution":"import"}
+ref written-extension/lib/Repo.cs:3:14-3:18 class "Repo" -> written-extension/app/Main.cs:9:14-9:18 order=2 via={"import":{"from":"Lib","imported":"Repo","kind":"named","local":"Repo","resolved":"written-extension/lib/Repo.cs","typeOnly":false}} prov={"backend":"native","confidence":"high","resolution":"import"}
+ref written-extension/lib/Repo.cs:3:14-3:18 class "Repo" -> written-extension/lib/Repo.cs:3:14-3:18 order=3
+ref written-extension/lib/Repo.cs:3:14-3:18 class "Repo" -> written-extension/other/Extensions.cs:7:33-7:37 order=4 via={"import":{"from":"Lib","imported":"Repo","kind":"named","local":"Repo","resolved":"written-extension/lib/Repo.cs","typeOnly":false}} prov={"backend":"native","confidence":"high","resolution":"import"}
+ref written-extension/lib/Repo.cs:3:14-3:18 class "Repo" -> written-extension/tools/Extensions.cs:7:33-7:37 order=5 via={"import":{"from":"Lib","imported":"Repo","kind":"named","local":"Repo","resolved":"written-extension/lib/Repo.cs","typeOnly":false}} prov={"backend":"native","confidence":"high","resolution":"import"}
+ref written-extension/lib/Repo.cs:5:23-5:28 function "Flush" -> written-extension/app/Main.cs:10:26-10:31 order=0 via={"import":{"from":"Lib","imported":"Flush","kind":"named","local":"Flush","resolved":"written-extension/lib/Repo.cs","typeOnly":false}} prov={"backend":"native","confidence":"medium","resolution":"member-access"}
+ref written-extension/lib/Repo.cs:5:23-5:28 function "Flush" -> written-extension/lib/Repo.cs:5:23-5:28 order=1
+ref written-extension/other/Extensions.cs:10:14-10:23 class "OtherRepo" -> written-extension/other/Extensions.cs:10:14-10:23 order=0
+ref written-extension/other/Extensions.cs:12:23-12:28 function "Flush" -> written-extension/other/Extensions.cs:12:23-12:28 order=0
+ref written-extension/other/Extensions.cs:12:23-12:28 function "Flush" -> written-extension/other/Extensions.cs:13:22-13:27 order=1 prov={"backend":"native","confidence":"medium","resolution":"member-access"}
+ref written-extension/other/Extensions.cs:13:9-13:16 function "Control" -> written-extension/other/Extensions.cs:13:9-13:16 order=0
+ref written-extension/other/Extensions.cs:5:21-5:31 class "Extensions" -> written-extension/other/Extensions.cs:5:21-5:31 order=0
+ref written-extension/other/Extensions.cs:7:23-7:27 function "Save" -> written-extension/other/Extensions.cs:7:23-7:27 order=0
+ref written-extension/other/Extensions.cs:7:38-7:43 variable "value" -> written-extension/other/Extensions.cs:7:38-7:43 order=0
+ref written-extension/tools/Extensions.cs:5:21-5:31 class "Extensions" -> written-extension/tools/Extensions.cs:5:21-5:31 order=0
+ref written-extension/tools/Extensions.cs:7:23-7:27 function "Save" -> written-extension/app/Main.cs:9:35-9:39 order=0 via={"import":{"from":"Tools","imported":"Save","kind":"named","local":"Save","resolved":"written-extension/tools/Extensions.cs","typeOnly":false}} prov={"backend":"native","confidence":"high","resolution":"member-access"}
+ref written-extension/tools/Extensions.cs:7:23-7:27 function "Save" -> written-extension/tools/Extensions.cs:7:23-7:27 order=1
+ref written-extension/tools/Extensions.cs:7:38-7:43 variable "value" -> written-extension/tools/Extensions.cs:7:38-7:43 order=0
 refs closure-parameter-shadow/Calls.cs:10:100-10:103 variable "hit" -> ok closure-parameter-shadow/Calls.cs:10:100-10:103 variable "hit" coverage=complete scope=indexed_candidates reasons=[] affected=[] count=2 prov={"backend":"native","confidence":"high","resolution":"exact"}
 refs closure-parameter-shadow/Calls.cs:10:49-10:66 variable "anonymousCallback" -> ok closure-parameter-shadow/Calls.cs:10:49-10:66 variable "anonymousCallback" coverage=complete scope=indexed_candidates reasons=[] affected=[] count=2 prov={"backend":"native","confidence":"high","resolution":"exact"}
 refs closure-parameter-shadow/Calls.cs:13:26-13:27 variable "x" -> ok closure-parameter-shadow/Calls.cs:13:26-13:27 variable "x" coverage=complete scope=indexed_candidates reasons=[] affected=[] count=2 prov={"backend":"native","confidence":"high","resolution":"exact"}
@@ -1642,6 +1816,31 @@ refs interface-property-rename/Store.cs:2:32-2:36 function "Save" -> ok interfac
 refs interface-property-rename/Store.cs:3:18-3:25 interface "IHolder" -> ok interface-property-rename/Store.cs:3:18-3:25 interface "IHolder" coverage=complete scope=indexed_candidates reasons=[] affected=[] count=3 prov={"backend":"native","confidence":"high","resolution":"exact"}
 refs interface-property-rename/Store.cs:3:18-3:25 type "IHolder" -> ok interface-property-rename/Store.cs:3:18-3:25 type "IHolder" coverage=complete scope=indexed_candidates reasons=[] affected=[] count=3 prov={"backend":"native","confidence":"high","resolution":"exact"}
 refs interface-property-rename/Store.cs:5:5-5:9 variable "Repo" -> ok interface-property-rename/Store.cs:5:5-5:9 variable "Repo" coverage=complete scope=indexed_candidates reasons=[] affected=[] count=2 prov={"backend":"native","confidence":"high","resolution":"exact"}
+refs nested-external-base/Box.cs:3:14-3:17 class "Box" -> ok nested-external-base/Box.cs:3:14-3:17 class "Box" coverage=complete scope=indexed_candidates reasons=[] affected=[] count=3 prov={"backend":"native","confidence":"high","resolution":"exact"}
+refs nested-external-base/Box.cs:5:16-5:22 variable "Length" -> ok nested-external-base/Box.cs:5:16-5:22 variable "Length" coverage=partial scope=indexed_candidates reasons=["strategy_unavailable"] affected=["nested-external-base/Outer.cs"] count=2 prov={"backend":"native","confidence":"high","resolution":"exact"}
+refs nested-external-base/Outer.cs:10:20-10:23 function "Run" -> ok nested-external-base/Outer.cs:10:20-10:23 function "Run" coverage=complete scope=indexed_candidates reasons=[] affected=[] count=1 prov={"backend":"native","confidence":"high","resolution":"exact"}
+refs nested-external-base/Outer.cs:3:7-3:12 class "Outer" -> ok nested-external-base/Outer.cs:3:7-3:12 class "Outer" coverage=complete scope=indexed_candidates reasons=[] affected=[] count=1 prov={"backend":"native","confidence":"high","resolution":"exact"}
+refs nested-external-base/Outer.cs:5:17-5:24 variable "Message" -> ok nested-external-base/Outer.cs:5:17-5:24 variable "Message" coverage=complete scope=indexed_candidates reasons=[] affected=[] count=3 prov={"backend":"native","confidence":"high","resolution":"exact"}
+refs nested-external-base/Outer.cs:6:9-6:12 function "Own" -> ok nested-external-base/Outer.cs:6:9-6:12 function "Own" coverage=complete scope=indexed_candidates reasons=[] affected=[] count=1 prov={"backend":"native","confidence":"high","resolution":"exact"}
+refs nested-external-base/Outer.cs:8:11-8:16 class "Inner" -> ok nested-external-base/Outer.cs:8:11-8:16 class "Inner" coverage=complete scope=indexed_candidates reasons=[] affected=[] count=1 prov={"backend":"native","confidence":"high","resolution":"exact"}
+refs nullable-struct/Amount.cs:10:14-10:17 class "Box" -> ok nullable-struct/Amount.cs:10:14-10:17 class "Box" coverage=complete scope=indexed_candidates reasons=[] affected=[] count=2 prov={"backend":"native","confidence":"high","resolution":"exact"}
+refs nullable-struct/Amount.cs:12:16-12:21 variable "Value" -> ok nullable-struct/Amount.cs:12:16-12:21 variable "Value" coverage=partial scope=indexed_candidates reasons=["strategy_unavailable"] affected=["nullable-struct/Main.cs"] count=3 prov={"backend":"native","confidence":"high","resolution":"exact"}
+refs nullable-struct/Amount.cs:13:16-13:21 function "Count" -> ok nullable-struct/Amount.cs:13:16-13:21 function "Count" coverage=complete scope=indexed_candidates reasons=[] affected=[] count=1 prov={"backend":"native","confidence":"high","resolution":"exact"}
+refs nullable-struct/Amount.cs:3:15-3:21 class "Amount" -> ok nullable-struct/Amount.cs:3:15-3:21 class "Amount" coverage=complete scope=indexed_candidates reasons=[] affected=[] count=6 prov={"backend":"native","confidence":"high","resolution":"exact"}
+refs nullable-struct/Amount.cs:5:16-5:21 variable "Value" -> ok nullable-struct/Amount.cs:5:16-5:21 variable "Value" coverage=partial scope=indexed_candidates reasons=["strategy_unavailable"] affected=["nullable-struct/Main.cs"] count=3 prov={"backend":"native","confidence":"high","resolution":"exact"}
+refs nullable-struct/Amount.cs:6:17-6:25 variable "HasValue" -> ok nullable-struct/Amount.cs:6:17-6:25 variable "HasValue" coverage=partial scope=indexed_candidates reasons=["strategy_unavailable"] affected=["nullable-struct/Main.cs"] count=1 prov={"backend":"native","confidence":"high","resolution":"exact"}
+refs nullable-struct/Amount.cs:7:16-7:21 function "Count" -> ok nullable-struct/Amount.cs:7:16-7:21 function "Count" coverage=complete scope=indexed_candidates reasons=[] affected=[] count=2 prov={"backend":"native","confidence":"high","resolution":"exact"}
+refs nullable-struct/Main.cs:3:7-3:11 class "Main" -> ok nullable-struct/Main.cs:3:7-3:11 class "Main" coverage=complete scope=indexed_candidates reasons=[] affected=[] count=1 prov={"backend":"native","confidence":"high","resolution":"exact"}
+refs nullable-struct/Main.cs:5:23-5:24 variable "a" -> ok nullable-struct/Main.cs:5:23-5:24 variable "a" coverage=complete scope=indexed_candidates reasons=[] affected=[] count=2 prov={"backend":"native","confidence":"high","resolution":"exact"}
+refs nullable-struct/Main.cs:5:9-5:15 function "Direct" -> ok nullable-struct/Main.cs:5:9-5:15 function "Direct" coverage=complete scope=indexed_candidates reasons=[] affected=[] count=1 prov={"backend":"native","confidence":"high","resolution":"exact"}
+refs nullable-struct/Main.cs:6:10-6:15 function "IsSet" -> ok nullable-struct/Main.cs:6:10-6:15 function "IsSet" coverage=complete scope=indexed_candidates reasons=[] affected=[] count=1 prov={"backend":"native","confidence":"high","resolution":"exact"}
+refs nullable-struct/Main.cs:6:24-6:25 variable "a" -> ok nullable-struct/Main.cs:6:24-6:25 variable "a" coverage=complete scope=indexed_candidates reasons=[] affected=[] count=2 prov={"backend":"native","confidence":"high","resolution":"exact"}
+refs nullable-struct/Main.cs:7:12-7:18 function "Unwrap" -> ok nullable-struct/Main.cs:7:12-7:18 function "Unwrap" coverage=complete scope=indexed_candidates reasons=[] affected=[] count=1 prov={"backend":"native","confidence":"high","resolution":"exact"}
+refs nullable-struct/Main.cs:7:27-7:28 variable "a" -> ok nullable-struct/Main.cs:7:27-7:28 variable "a" coverage=complete scope=indexed_candidates reasons=[] affected=[] count=2 prov={"backend":"native","confidence":"high","resolution":"exact"}
+refs nullable-struct/Main.cs:8:19-8:20 variable "a" -> ok nullable-struct/Main.cs:8:19-8:20 variable "a" coverage=complete scope=indexed_candidates reasons=[] affected=[] count=3 prov={"backend":"native","confidence":"high","resolution":"exact"}
+refs nullable-struct/Main.cs:8:9-8:13 function "Read" -> ok nullable-struct/Main.cs:8:9-8:13 function "Read" coverage=complete scope=indexed_candidates reasons=[] affected=[] count=1 prov={"backend":"native","confidence":"high","resolution":"exact"}
+refs nullable-struct/Main.cs:9:10-9:21 function "Conditional" -> ok nullable-struct/Main.cs:9:10-9:21 function "Conditional" coverage=complete scope=indexed_candidates reasons=[] affected=[] count=1 prov={"backend":"native","confidence":"high","resolution":"exact"}
+refs nullable-struct/Main.cs:9:30-9:31 variable "a" -> ok nullable-struct/Main.cs:9:30-9:31 variable "a" coverage=complete scope=indexed_candidates reasons=[] affected=[] count=2 prov={"backend":"native","confidence":"high","resolution":"exact"}
 refs receiver-guards/construction-assignment-argument/Main.cs:2:14-2:18 class "Main" -> ok receiver-guards/construction-assignment-argument/Main.cs:2:14-2:18 class "Main" coverage=partial scope=indexed_candidates reasons=["strategy_unavailable"] affected=[] count=1 prov={"backend":"native","confidence":"high","resolution":"exact"}
 refs receiver-guards/construction-assignment-argument/Main.cs:3:15-3:18 function "Run" -> ok receiver-guards/construction-assignment-argument/Main.cs:3:15-3:18 function "Run" coverage=complete scope=indexed_candidates reasons=[] affected=[] count=1 prov={"backend":"native","confidence":"high","resolution":"exact"}
 refs receiver-guards/construction-assignment-argument/Main.cs:3:22-3:26 variable "seed" -> ok receiver-guards/construction-assignment-argument/Main.cs:3:22-3:26 variable "seed" coverage=partial scope=indexed_candidates reasons=["strategy_unavailable"] affected=[] count=2 prov={"backend":"native","confidence":"high","resolution":"exact"}
@@ -1736,3 +1935,19 @@ refs static-argument/Members.cs:4:31-4:32 variable "n" -> ok static-argument/Mem
 refs static-argument/Members.cs:5:21-5:27 variable "ONE_MB" -> ok static-argument/Members.cs:5:21-5:27 variable "ONE_MB" coverage=complete scope=indexed_candidates reasons=[] affected=[] count=2 prov={"backend":"native","confidence":"high","resolution":"exact"}
 refs static-argument/Members.cs:7:28-7:34 variable "ONE_MB" -> ok static-argument/Members.cs:7:28-7:34 variable "ONE_MB" coverage=complete scope=indexed_candidates reasons=[] affected=[] count=1 prov={"backend":"native","confidence":"high","resolution":"exact"}
 refs static-argument/Members.cs:7:7-7:8 class "B" -> ok static-argument/Members.cs:7:7-7:8 class "B" coverage=complete scope=indexed_candidates reasons=[] affected=[] count=1 prov={"backend":"native","confidence":"high","resolution":"exact"}
+refs written-extension/app/Main.cs:10:9-10:15 function "Static" -> ok written-extension/app/Main.cs:10:9-10:15 function "Static" coverage=complete scope=indexed_candidates reasons=[] affected=[] count=1 prov={"backend":"native","confidence":"high","resolution":"exact"}
+refs written-extension/app/Main.cs:6:7-6:11 class "Main" -> ok written-extension/app/Main.cs:6:7-6:11 class "Main" coverage=partial scope=indexed_candidates reasons=["strategy_unavailable"] affected=[] count=1 prov={"backend":"native","confidence":"high","resolution":"exact"}
+refs written-extension/app/Main.cs:8:18-8:22 variable "Repo" -> ok written-extension/app/Main.cs:8:18-8:22 variable "Repo" coverage=complete scope=indexed_candidates reasons=[] affected=[] count=2 prov={"backend":"native","confidence":"high","resolution":"exact"}
+refs written-extension/app/Main.cs:9:19-9:24 variable "value" -> ok written-extension/app/Main.cs:9:19-9:24 variable "value" coverage=partial scope=indexed_candidates reasons=["strategy_unavailable"] affected=[] count=2 prov={"backend":"native","confidence":"high","resolution":"exact"}
+refs written-extension/app/Main.cs:9:9-9:13 function "Call" -> ok written-extension/app/Main.cs:9:9-9:13 function "Call" coverage=complete scope=indexed_candidates reasons=[] affected=[] count=1 prov={"backend":"native","confidence":"high","resolution":"exact"}
+refs written-extension/lib/Repo.cs:3:14-3:18 class "Repo" -> ok written-extension/lib/Repo.cs:3:14-3:18 class "Repo" coverage=partial scope=indexed_candidates reasons=["strategy_unavailable"] affected=[] count=6 prov={"backend":"native","confidence":"high","resolution":"exact"}
+refs written-extension/lib/Repo.cs:5:23-5:28 function "Flush" -> ok written-extension/lib/Repo.cs:5:23-5:28 function "Flush" coverage=complete scope=indexed_candidates reasons=[] affected=[] count=2 prov={"backend":"native","confidence":"high","resolution":"exact"}
+refs written-extension/other/Extensions.cs:10:14-10:23 class "OtherRepo" -> ok written-extension/other/Extensions.cs:10:14-10:23 class "OtherRepo" coverage=partial scope=indexed_candidates reasons=["strategy_unavailable"] affected=[] count=1 prov={"backend":"native","confidence":"high","resolution":"exact"}
+refs written-extension/other/Extensions.cs:12:23-12:28 function "Flush" -> ok written-extension/other/Extensions.cs:12:23-12:28 function "Flush" coverage=complete scope=indexed_candidates reasons=[] affected=[] count=2 prov={"backend":"native","confidence":"high","resolution":"exact"}
+refs written-extension/other/Extensions.cs:13:9-13:16 function "Control" -> ok written-extension/other/Extensions.cs:13:9-13:16 function "Control" coverage=complete scope=indexed_candidates reasons=[] affected=[] count=1 prov={"backend":"native","confidence":"high","resolution":"exact"}
+refs written-extension/other/Extensions.cs:5:21-5:31 class "Extensions" -> ok written-extension/other/Extensions.cs:5:21-5:31 class "Extensions" coverage=partial scope=indexed_candidates reasons=["strategy_unavailable"] affected=[] count=1 prov={"backend":"native","confidence":"high","resolution":"exact"}
+refs written-extension/other/Extensions.cs:7:23-7:27 function "Save" -> ok written-extension/other/Extensions.cs:7:23-7:27 function "Save" coverage=complete scope=indexed_candidates reasons=[] affected=[] count=1 prov={"backend":"native","confidence":"high","resolution":"exact"}
+refs written-extension/other/Extensions.cs:7:38-7:43 variable "value" -> ok written-extension/other/Extensions.cs:7:38-7:43 variable "value" coverage=partial scope=indexed_candidates reasons=["strategy_unavailable"] affected=[] count=1 prov={"backend":"native","confidence":"high","resolution":"exact"}
+refs written-extension/tools/Extensions.cs:5:21-5:31 class "Extensions" -> ok written-extension/tools/Extensions.cs:5:21-5:31 class "Extensions" coverage=partial scope=indexed_candidates reasons=["strategy_unavailable"] affected=[] count=1 prov={"backend":"native","confidence":"high","resolution":"exact"}
+refs written-extension/tools/Extensions.cs:7:23-7:27 function "Save" -> ok written-extension/tools/Extensions.cs:7:23-7:27 function "Save" coverage=complete scope=indexed_candidates reasons=[] affected=[] count=2 prov={"backend":"native","confidence":"high","resolution":"exact"}
+refs written-extension/tools/Extensions.cs:7:38-7:43 variable "value" -> ok written-extension/tools/Extensions.cs:7:38-7:43 variable "value" coverage=partial scope=indexed_candidates reasons=["strategy_unavailable"] affected=[] count=1 prov={"backend":"native","confidence":"high","resolution":"exact"}

@@ -421,7 +421,7 @@ class Main(private val repo: Repo) {
   );
 });
 
-it("withholds a Kotlin property rename with unplaced companion arguments, imports or a method shadow", async () => {
+it("includes a proven Kotlin companion argument and withholds shadowed or unbound property renames", async () => {
   await withBatch3Fixture(
     "cg-kotlin-property-gaps-",
     {
@@ -455,21 +455,23 @@ class Other {
         declarations: [site(6, "pending"), site(12, "limit"), site(13, "queue"), site(18, "limit"), site(19, "queue")],
         rename: true,
       });
-      expect(result.gotos).toEqual(["not_found", "not_found", "Main.kt:13:13"]);
+      expect(result.gotos).toEqual(["not_found", "Main.kt:12:27", "Main.kt:13:13"]);
       expect(result.references.map((ref) => (typeof ref === "string" ? ref : ref.coverage))).toEqual([
         "partial",
-        "partial",
+        "complete",
         "partial",
         "complete",
         "complete",
       ]);
       expect(result.renames.map((rename) => (typeof rename === "string" ? rename : rename.safe))).toEqual([
         false,
-        false,
+        true,
         false,
         true,
         true,
       ]);
+      expect(result.references[1]).toMatchObject({ sites: ["Main.kt:10:25", "Main.kt:12:27"] });
+      expect(result.renames[1]).toMatchObject({ sites: ["Main.kt:10:25", "Main.kt:12:27"] });
     },
   );
 });
@@ -496,7 +498,7 @@ it("does not claim a complete Kotlin property rename through an unbound companio
   );
 });
 
-it("keeps an unresolved bare Kotlin argument partial only for the base that can supply it", async () => {
+it("binds a bare Kotlin argument to its proven inherited property, not a sibling's property", async () => {
   await withBatch3Fixture(
     "cg-inherited-argument-",
     {
@@ -513,9 +515,9 @@ it("keeps an unresolved bare Kotlin argument partial only for the base that can 
         ],
         rename: true,
       });
-      expect(result.gotos).toEqual(["not_found"]);
-      expect(result.references[0]).toMatchObject({ coverage: "partial" });
-      expect(result.renames[0]).toMatchObject({ safe: false });
+      expect(result.gotos).toEqual(["Base.kt:2:33"]);
+      expect(result.references[0]).toMatchObject({ coverage: "complete", sites: ["Base.kt:2:33", "Host.kt:2:44"] });
+      expect(result.renames[0]).toMatchObject({ safe: true, sites: ["Base.kt:2:33", "Host.kt:2:44"] });
       expect(result.references[1]).toMatchObject({ coverage: "complete" });
       expect(result.renames[1]).toMatchObject({ safe: true });
     },
@@ -729,3 +731,105 @@ class Main {
     { decoy: false },
   );
 });
+
+it.each(["memory", "disk"] as const)(
+  "updates scoped extension calls and static members in the %s cache",
+  async (cache) => {
+    const scratch = await mkTmpDir("cg-written-alternate-members-");
+    const root = path.join(scratch, "src");
+    const disk = { cache: "disk", cacheDir: path.join(scratch, "cache"), threads: 1, logLevel: "silent" } as const;
+    const session = createAgentSession({
+      root,
+      buildOptions: { ...disk, cache },
+      freshness: { policy: "manual" },
+    });
+    const java = { file: "jvm/Repo.java", line: 2, token: "touch" };
+    const kotlin = { file: "ext/Touch.kt", line: 3, token: "touch" };
+    const csharp = { file: "ext/Touch.cs", line: 3, token: "Touch" };
+    const kotlinDecoy = { file: "decoy/Touch.kt", line: 3, token: "touch" };
+    const csharpDecoy = { file: "decoy/Touch.cs", line: 3, token: "Touch" };
+    const uses: Site[] = [
+      { file: "jvm/Run.java", line: 2, token: "touch" },
+      { file: "app/Run.kt", line: 4, token: "touch" },
+      { file: "app/Run.cs", line: 3, token: "Touch" },
+    ];
+    const kotlinExtension = "package ext\nimport model.Item\nfun Item.touch() = 1\n";
+    const csharpExtension =
+      "using Model;\nnamespace Ext;\npublic static class Extensions { public static int Touch(this Item item) => 1; }\n";
+    const sources = (active: string) => ({
+      "app/Run.kt": `package app\nimport model.Item\nimport ${active}.touch\nfun run(item: Item) = item.touch()\n`,
+      "app/Run.cs": `using Model;\nusing ${active === "ext" ? "Ext" : "Decoy"};\nclass Run { int Call(Item item) => item.Touch(); }\n`,
+    });
+    const location = async (site: Site) => `${site.file}:${site.line}:${(await requestAt(root, site)).column}`;
+    try {
+      await writeFiles(root, {
+        "model/Item.kt": "package model\nclass Item\n",
+        "model/Item.cs": "namespace Model;\npublic class Item {}\n",
+        [kotlinDecoy.file]: kotlinExtension.replace("package ext", "package decoy"),
+        [csharpDecoy.file]: csharpExtension.replace("namespace Ext", "namespace Decoy"),
+        [kotlin.file]: kotlinExtension,
+        [csharp.file]: csharpExtension,
+        "jvm/Run.java": "package jvm;\nclass Run { int call(Repo repo) { return repo.touch(); } }\n",
+        [java.file]: "package jvm;\nclass Repo { static int touch() { return 1; } }\n",
+        ...sources("ext"),
+      });
+      for (const step of ["initial", "import", "restore-import", "delete", "restore", "modifier"] as const) {
+        if (step === "import") await writeFiles(root, sources("decoy"));
+        if (step === "restore-import") await writeFiles(root, sources("ext"));
+        if (step === "delete") {
+          await rm(path.join(root, kotlin.file));
+          await rm(path.join(root, csharp.file));
+        }
+        if (step === "restore")
+          await writeFiles(root, { [kotlin.file]: kotlinExtension, [csharp.file]: csharpExtension });
+        if (step === "modifier")
+          await writeFiles(root, { [java.file]: "package jvm;\nclass Repo { int touch() { return 1; } }\n" });
+        const declarations = [java, kotlinDecoy, csharpDecoy];
+        if (step !== "delete") declarations.push(kotlin, csharp);
+        const targetKotlin = step === "import" ? kotlinDecoy : kotlin;
+        const targetCsharp = step === "import" ? csharpDecoy : csharp;
+        const targets = step === "delete" ? [java] : [java, targetKotlin, targetCsharp];
+        const probe = { uses, declarations, rename: true, detail: true };
+        const cold = await probeAnswers(root, await coldSnapshot(root), probe);
+        const expected = await Promise.all(targets.map(location));
+        if (step === "delete") expected.push("not_found", "not_found");
+        expect(cold.gotos, step).toEqual(expected);
+        expect(cold.calls, step).toEqual(
+          (
+            await Promise.all(
+              targets.map(async (target, i) => {
+                const from = ["call", "run", "Call"][i];
+                return `${uses[i]!.file}:${from} -> ${target.file}:${target.token} @${await location(uses[i]!)}`;
+              }),
+            )
+          ).sort(),
+        );
+        for (const [i, declaration] of declarations.entries()) {
+          let useIndex = 2;
+          if (declaration.file.endsWith(".java")) useIndex = 0;
+          else if (declaration.file.endsWith(".kt")) useIndex = 1;
+          const use = uses[useIndex]!;
+          const at = await location(use);
+          const references = cold.references[i];
+          const rename = cold.renames[i];
+          expect(typeof references === "object" && references.sites.includes(at), step).toBe(
+            targets.includes(declaration),
+          );
+          expect(typeof rename === "object" && rename.sites.includes(at), step).toBe(targets.includes(declaration));
+        }
+        session.invalidate();
+        expect(await probeAnswers(root, await session.loadProject(), probe), step).toEqual(cold);
+        if (cache === "disk") {
+          closeDiskCacheDatabase(root, disk);
+          clearMemoryCache();
+          const reopened = await buildProjectIndexIncremental(root, disk);
+          expect(await probeAnswers(root, await snapshotOf(root, reopened), probe), step).toEqual(cold);
+        }
+      }
+    } finally {
+      closeDiskCacheDatabase(root, disk);
+      clearMemoryCache();
+      await rm(scratch, { recursive: true, force: true });
+    }
+  },
+);

@@ -1,0 +1,1 @@
+Resolve scoped extensions and static members, distinguish Kotlin calls from reads, and choose common platform extensions.

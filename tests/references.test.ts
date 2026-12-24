@@ -536,7 +536,8 @@ describe("declaration header reference namespaces", () => {
         ["model/Box.kt", 3, 9, [4, 8]],
         ["app/Use.kt", 3, 5, [3]],
         ["app/Use.kt", 6, 9, [6]],
-        ["app/Extensions.kt", 3, 9, [9]],
+        ["app/Extensions.kt", 3, 9, [9, 11]],
+        ["other/Extensions.kt", 3, 9, []],
       ] as const) {
         const result = await findReferences(index, { file: files[file]!, line, column });
         expect(result.status).toBe("ok");

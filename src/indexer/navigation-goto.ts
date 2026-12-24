@@ -38,7 +38,13 @@ import {
   type KotlinSupertypeEntry,
 } from "./member-lookup-policies/kotlin-owner.js";
 import type { PhpObjectCreationKeyword } from "./member-lookup-policies/receiver-operation-types.js";
-import type { OwnerHooks, ReceiverSyntaxContext, ReceiverSyntaxRules } from "./member-lookup-policies/types.js";
+import type {
+  ExternalBaseOmits,
+  OwnerHooks,
+  ReceiverSyntaxContext,
+  ReceiverSyntaxRules,
+  ReceiverTypeMember,
+} from "./member-lookup-policies/types.js";
 import { isPythonReceiverAttributeAssignmentName } from "../languages/definitions/python.js";
 import type { SyntaxNodeLike, SyntaxTreeLike } from "../languages/types.js";
 import { isCommentNode, sliceText, toRange } from "../util/ast.js";
@@ -587,6 +593,7 @@ export async function findSharedOwnerMemberDefinitions(params: {
 export const memberLookupDeps: MemberLookupDeps = {
   memberContainerForDefinition,
   declarationReaches,
+  findReceiverTypeMember,
   resolveQualifiedCppOwner: resolveCppQualifiedMemberContainer,
   resolveRubyConstantReference,
   resolveJvmQualifiedPath,
@@ -617,7 +624,6 @@ export const memberLookupDeps: MemberLookupDeps = {
   typeAliasTarget: (index, def) => swiftBaseDeclaration(index, def),
   resolveTypeContainer: (index, mod, name, normalize) => resolveNamedMemberContainer(index, mod, name, normalize),
   appendDirectKeywordMembers,
-  indexedMemberModel,
 };
 
 export function nameNodeForDef(context: ParsedFileContext, def: SymbolDef): SyntaxNodeLike | null {
@@ -1847,6 +1853,7 @@ type MemberAccessDefinitionParams = {
   resolvePositionedName: PositionedNameResolver;
   resolveCallee?: (callee: SyntaxNodeLike) => Promise<SymbolDef | null>;
   writtenOwners?: Map<string, Promise<SymbolDef | null | undefined>>;
+  onBoundExtension?: () => void;
   receiverDepth?: number;
   loadParsedFile?: PythonParsedFileLoader;
   /** A preselected member-name restriction; null means the language has none. */
@@ -2049,7 +2056,13 @@ async function readWrittenOwner(
     const syntax = { policy, access: MEMBER_ACCESS_ROWS[parsed.sup.id] };
     type = constructionTypeFromBinding(binding, name.text, parsed.source, parsed.sup, syntax);
   }
-  return type ? positionedOwner(params, mod, parsed, type) : null;
+  if (!type) return null;
+  const nominal = positionedOwner(params, mod, parsed, type);
+  if (!receiver.acceptsWrittenOwner) return nominal;
+  const owner = await nominal;
+  if (!owner) return null;
+  const accepts = receiver.acceptsWrittenOwner(index, owner, type, nullableAccess);
+  return (typeof accepts === "boolean" ? accepts : await accepts) ? owner : null;
 }
 
 /** Undefined leaves direct owners to ordinary lookup. An untyped binding blocks that fallback. */
@@ -2094,6 +2107,35 @@ export async function resolveWrittenReceiverOwner(
   const owner = computeMemoEntryAsync(index, writtenOwners, key, () => readWrittenOwner(params, declaration));
   writtenOwners.set(key, owner);
   return owner;
+}
+
+/** A value spelling can double as a type qualifier only in a language with that access rule. */
+export function writtenReceiverSharesTypeName(
+  sup: LanguageSupport,
+  receiver: SyntaxNodeLike,
+  owner: SymbolDef,
+): boolean {
+  return (
+    !!MEMBER_LOOKUP_POLICIES[sup.id]?.receiverResolution?.sameNameTypeQualifier &&
+    isReceiverNameNode(sup, receiver.type) &&
+    sup.normalizeIdentifier(receiver.text) === sup.normalizeIdentifier(owner.localName)
+  );
+}
+
+function writtenReceiverMemberScope(
+  params: MemberAccessDefinitionParams,
+  receiver: SyntaxNodeLike,
+  owner: SymbolDef,
+  access: SyntaxNodeLike,
+): ReceiverMemberScope | Promise<ReceiverMemberScope> {
+  const { index, mod, sup, source, tree } = params;
+  const scope = MEMBER_LOOKUP_POLICIES[sup.id]?.receiverResolution?.valueMemberScope;
+  if (scope) return scope(owner, memberAccessUse(sup.id, access));
+  if (!writtenReceiverSharesTypeName(sup, receiver, owner)) return "instance";
+  const bindings = params.scopeIndex ?? getOrBuildScopeIndex(index, mod.file, source, sup, mod, tree);
+  return params
+    .resolvePositionedName(index, mod, params, bindings, receiver, true)
+    .then((type) => (type && definitionIdentityKey(type) === definitionIdentityKey(owner) ? "any" : "instance"));
 }
 
 /**
@@ -2858,7 +2900,8 @@ export async function resolveMemberAccessDefinition(
       ? { ambiguous: false }
       : undefined;
     if (written) {
-      receiver = { def: written, memberScope: "instance" };
+      const scope = writtenReceiverMemberScope(params, obj, written, memberNode);
+      receiver = { def: written, memberScope: typeof scope === "string" ? scope : await scope };
     } else if (
       !resolvedReceiver &&
       receiverProof.kind === "named-type" &&
@@ -2940,6 +2983,10 @@ export async function resolveMemberAccessDefinition(
           const hierarchyLanguage = targetPolicy.ownerResolution?.lookup?.hierarchy;
           if (hierarchyLanguage && declaresMembers(objDef) && !receiver.runtimeTypeOnly) {
             const report: KeywordMemberReport = { named: false, ambiguous: false };
+            const writtenPropertyCall =
+              written &&
+              targetPolicy.receiverResolution?.callablePropertyArity &&
+              memberAccessUse(sup.id, memberNode) === "call";
 
             memberDef = await resolveKeywordReceiverMember(
               index,
@@ -2951,7 +2998,7 @@ export async function resolveMemberAccessDefinition(
               knownArgumentCount,
               objDef,
               report,
-              accessRules?.use,
+              accessRules?.use ?? (writtenPropertyCall ? "call" : undefined),
               classLevelReceiver,
               targetContext,
               externalSwift,
@@ -2962,6 +3009,47 @@ export async function resolveMemberAccessDefinition(
               return { status: "not_found", reason: keywordMemberMissReason(report) };
             }
             if (!memberDef && accessRules?.missReason) return { status: "not_found", reason: accessRules.missReason };
+            const extensions = lookupPolicy?.receiverResolution?.extensions;
+            if (
+              !memberDef &&
+              written &&
+              extensions &&
+              memberAccessUse(sup.id, memberNode) === "call" &&
+              extensions.mayDeclare(index, mod, member)
+            ) {
+              const extension = await extensions.resolve(
+                {
+                  index,
+                  mod,
+                  node,
+                  resolveJvmTypeName,
+                  deps: memberLookupDeps,
+                  resolveType: (m, p, type) => positionedOwner(params, m, p, type),
+                },
+                written,
+                member,
+                knownArgumentCount,
+              );
+              if (
+                extension &&
+                (await hierarchyOmitsMember(
+                  index,
+                  written,
+                  member,
+                  memberScope,
+                  new Set(),
+                  undefined,
+                  params.resolvePositionedName,
+                ))
+              ) {
+                if (!params.receiverDepth) params.onBoundExtension?.();
+                return okGoToResult(index, extension, {
+                  via: { exportedName: member },
+                  resolution: "member-access",
+                  confidence: "high",
+                });
+              }
+            }
           }
           if (!memberDef && targetPolicy.ownerResolution?.lookup?.namespaceContainers?.[container.type]) {
             memberDef = await findReceiverMemberDefinition(
@@ -3732,12 +3820,6 @@ async function resolveDeclaredBase(
   return await swiftBaseDeclaration(index, named);
 }
 
-/**
- * Whether a supertype outside the project, spelled `spelling` in `module`, is a known external type that lacks the
- * member being looked up. A hierarchy walk that meets such a supertype keeps going instead of giving up.
- */
-export type ExternalBaseOmits = (spelling: string, module: ModuleIndex) => boolean;
-
 /** The dotted source of a base an external type table may know; null for a base that names no type. */
 function declaredBaseSpelling(base: DeclaredBaseType): string | null {
   if (base.kind === "simple") return base.name;
@@ -3932,11 +4014,14 @@ export async function provenClassifiedReceiverOmitsMember(
   accessNode: SyntaxNodeLike,
   objectNode: SyntaxNodeLike,
   memberName: string,
+  expected: SymbolDef,
+  declarationName: SyntaxNodeLike,
   resolveJvmTypeName: JvmTypeNameResolver,
   resolvePositionedName: PositionedNameResolver,
 ): Promise<boolean> {
   const policy = MEMBER_LOOKUP_POLICIES[parsed.sup.id];
   if (policy?.ownerResolution?.hierarchyOmissionUnproven) return false;
+  if (policy?.receiverResolution?.extensions?.isDeclaration(expected, declarationName)) return false;
   const mod = index.byFile.get(fileIdentityKey(fileId));
   if (!mod) return false;
   const receiver = classifyReceiver(
@@ -3959,12 +4044,27 @@ export async function provenClassifiedReceiverOmitsMember(
     receiver.kind !== "own-type" &&
     receiver.kind !== "supertype"
   ) {
+    const params = { index, mod, ...parsed, node: accessNode, resolveJvmTypeName, resolvePositionedName };
     const owner = await resolveWrittenReceiverOwner(
-      { index, mod, ...parsed, node: accessNode, resolveJvmTypeName, resolvePositionedName },
+      params,
       objectNode,
       receiver.kind === "named-type" && receiver.proof === "constructor" ? receiver.typeNode : undefined,
     );
-    if (owner !== undefined) return !!owner && hierarchyOmitsMember(index, owner, memberName, "instance", new Set());
+    if (owner !== undefined) {
+      if (!owner) return false;
+      const scope = writtenReceiverMemberScope(params, objectNode, owner, accessNode);
+      const rules = policy?.receiverResolution;
+      const positioned = rules?.valueMemberScope || rules?.extensions || rules?.sameNameTypeQualifier;
+      return hierarchyOmitsMember(
+        index,
+        owner,
+        memberName,
+        typeof scope === "string" ? scope : await scope,
+        new Set(),
+        undefined,
+        positioned ? resolvePositionedName : undefined,
+      );
+    }
   }
   if (receiver.kind === "unknown" || receiver.kind === "module-import") return false;
   if (receiver.kind === "named-type") {
@@ -4946,14 +5046,6 @@ async function resolveImplicitSelfAt(
   // Any inherited instance method of that name hides the import, even when none applies.
   return instance || instanceReport.named ? null : undefined;
 }
-
-/** What a typed implicit receiver, such as a Kotlin lambda's, says about a bare call named `member`. */
-export type ReceiverTypeMember =
-  | { status: "member"; member: SymbolDef }
-  /** The type may declare it: an overload set the argument count does not settle, a hidden member, or an unindexed supertype. */
-  | { status: "unproven"; blocksFallback?: true }
-  /** The type and every supertype lack it, so lookup continues with the next receiver. */
-  | { status: "omitted" };
 
 /**
  * Looks up actual members on an implicit receiver and its supertypes. Kotlin extension candidates are selected

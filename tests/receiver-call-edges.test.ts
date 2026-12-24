@@ -2144,7 +2144,7 @@ nativeDescribe("receiver construction, reassignment, typed parameters, and stati
     expect(resolved).toEqual(["Run.java", "run.go"]);
   });
 
-  it("emits nothing for static and instance mismatches in C#, Java, and PHP", async () => {
+  it("records static calls through Java values without crossing C# or PHP member scopes", async () => {
     const cases: {
       prefix: string;
       file: string;
@@ -2197,17 +2197,17 @@ nativeDescribe("receiver construction, reassignment, typed parameters, and stati
         ].join("\n"),
       },
     ];
-    const leaked: string[] = [];
+    const targets: string[] = [];
     for (const testCase of cases) {
       const files: Record<string, string> = { [testCase.file]: testCase.source };
       const graph = await buildFixture(testCase.prefix, files);
       const caller = nodeIn(graph, testCase.file, testCase.caller);
       const staticMember = nodeIn(graph, testCase.file, testCase.staticMember);
       const instanceMember = nodeIn(graph, testCase.file, testCase.instanceMember);
-      if (callsiteTexts(graph, staticMember, caller, files)) leaked.push(`${testCase.file}:static`);
-      if (callsiteTexts(graph, instanceMember, caller, files)) leaked.push(`${testCase.file}:instance`);
+      if (callsiteTexts(graph, staticMember, caller, files)) targets.push(`${testCase.file}:static`);
+      if (callsiteTexts(graph, instanceMember, caller, files)) targets.push(`${testCase.file}:instance`);
     }
-    expect(leaked, "static and instance members must not cross-resolve").toEqual([]);
+    expect(targets).toEqual(["Cfg.java:static"]);
   });
 
   it("keeps PHP self and static calls in a static method on static members", async () => {

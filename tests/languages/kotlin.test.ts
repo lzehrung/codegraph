@@ -2117,6 +2117,7 @@ describe("Kotlin implicit-receiver precedence", () => {
         ["render", "model/Box.kt"],
         ["display", "model/Box.kt"],
         ["crossFile", "app/Extensions.kt"],
+        ["explicit", "app/Extensions.kt"],
       ] as const) {
         const calls = graph.edges.filter(
           (edge) => edge.label === "calls" && graph.nodes.get(edge.from)?.name === caller,

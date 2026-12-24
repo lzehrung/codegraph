@@ -2491,6 +2491,7 @@ nativeDescribe("native semantic coverage", () => {
         [4, "hit", "model/Box.kt"],
         [8, "hit", "model/Box.kt"],
         [9, "extra", "app/Extensions.kt"],
+        [11, "extra", "app/Extensions.kt"],
       ] as const) {
         const result = await goToDefinition(index, {
           file: files["app/Use.kt"]!,
@@ -2515,6 +2516,7 @@ nativeDescribe("native semantic coverage", () => {
         ["render", "model/Box.kt"],
         ["display", "model/Box.kt"],
         ["crossFile", "app/Extensions.kt"],
+        ["explicit", "app/Extensions.kt"],
       ] as const) {
         const calls = graph.edges.filter(
           (edge) => edge.label === "calls" && graph.nodes.get(edge.from)?.name === caller,
