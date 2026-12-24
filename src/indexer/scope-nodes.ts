@@ -44,7 +44,7 @@ import {
 } from "../util/ruby-tree.js";
 import {
   csharpBindingVisibleAt,
-  csharpDeclarationOutsideQuery,
+  csharpDeclarationOutsideScope,
   isCsharpDiscardName,
   csharpUnparsedReference,
   isCsharpPointerExpression,
@@ -988,7 +988,7 @@ export const SCOPE_NODE_ROWS: Record<string, ScopeNodeRow> = {
     typeOnlyName: csharpTypeOnlyName,
     referenceNeedsVerification: (node, errors) => !!errors && csharpUnparsedReference(node, errors),
     referenceVerificationRequiresParseError: true,
-    declarationOutsideScope: csharpDeclarationOutsideQuery,
+    declarationOutsideScope: csharpDeclarationOutsideScope,
     parameterParents: new Set(["parameter"]),
     bindingCoversBeforeDeclaration: csharpAttributeParameterCoversUse,
     functionNameTypes: new Set(["method_declaration", "local_function_statement"]),
@@ -1172,6 +1172,7 @@ export const SCOPE_NODE_ROWS: Record<string, ScopeNodeRow> = {
     },
   },
   kotlin: {
+    acceptLocalCapture: (name) => name.text !== "_",
     nonLexicalUse: (node) => {
       const label = node.parent && kotlinArgumentLabel(node.parent);
       return !!label && label.startIndex === node.startIndex;

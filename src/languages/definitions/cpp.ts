@@ -148,9 +148,17 @@ function cppProvenPrototype(node: SyntaxNodeLike): boolean {
   return true;
 }
 
+const cppOpensBlock = nodeTypeIn(["compound_statement", "for_statement", "for_range_loop", "catch_clause"]);
+const cppHasCondition = nodeTypeIn(["if_statement", "while_statement", "switch_statement"]);
+
 function createsCppBlockScope(node: SyntaxNodeLike): boolean {
-  if (node.type === "compound_statement" || node.type === "for_statement" || node.type === "for_range_loop")
-    return true;
+  if (cppOpensBlock(node)) return true;
+  if (cppHasCondition(node)) {
+    const condition = node.childForFieldName("condition");
+    if (condition?.childForFieldName("value")?.type === "declaration") return true;
+    const initializer = condition?.childForFieldName("initializer");
+    return !!initializer?.namedChildren.some((child) => child.type === "declaration");
+  }
   return cppProvenPrototype(node);
 }
 
@@ -299,6 +307,9 @@ export const CPP_DEF = createCFamilyLanguageDefinition({
       (declaration declarator: (function_declarator declarator: (destructor_name) @name))
     ])`,
     `(module_declaration name: (module_name) @name)`,
+  ],
+  extraLocalQueries: [
+    `(catch_clause parameters: (parameter_list (parameter_declaration declarator: (reference_declarator (identifier) @name))))`,
   ],
   nodeTypes: {
     identifier: ["identifier", "field_identifier", "type_identifier", "namespace_identifier"],

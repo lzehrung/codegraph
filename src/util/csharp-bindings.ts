@@ -182,13 +182,20 @@ function isCsharpQueryOuterSource(name: SyntaxNodeLike, scope: SyntaxNodeLike): 
   return false;
 }
 
-/** A query's first source and each join's inner source evaluate in the enclosing scope. */
-export function csharpDeclarationOutsideQuery(name: SyntaxNodeLike, scope: SyntaxNodeLike): boolean {
-  if (scope.type !== "query_expression") return false;
+/** Keep expression variables under their existing rules, separate from statement header declarators. */
+export function csharpDeclarationOutsideScope(name: SyntaxNodeLike, scope: SyntaxNodeLike): boolean {
   const declarationType = name.parent?.type;
+  if (scope.type === "using_statement" || scope.type === "fixed_statement") {
+    return (
+      declarationType === "declaration_expression" ||
+      declarationType === "declaration_pattern" ||
+      declarationType === "recursive_pattern"
+    );
+  }
   if (declarationType !== "declaration_expression" && declarationType !== "declaration_pattern") return false;
-  if (isCsharpMemberInitializer(scope)) return false;
-  return isCsharpQueryOuterSource(name, scope);
+  return (
+    scope.type === "query_expression" && !isCsharpMemberInitializer(scope) && isCsharpQueryOuterSource(name, scope)
+  );
 }
 
 /** Other query expressions are lambda bodies; declarations in one do not reach another clause. */

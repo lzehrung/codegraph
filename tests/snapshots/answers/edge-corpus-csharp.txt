@@ -2,7 +2,7 @@
 # Goto and reference answers for tests/edge-corpus/csharp (one index per scenario directory).
 # Unique identifier and PHP new positions; references for declarations and deduplicated goto targets. 1-based, end-exclusive.
 file closure-parameter-shadow/Calls.cs language=csharp identifiers=40 declarations=13 syntax=available
-file cross-file-receivers/Main.cs language=csharp identifiers=60 declarations=21 syntax=available
+file cross-file-receivers/Main.cs language=csharp identifiers=60 declarations=22 syntax=available
 file cross-file-receivers/Other.cs language=csharp identifiers=7 declarations=5 syntax=available
 file cross-file-receivers/Repo.cs language=csharp identifiers=10 declarations=7 syntax=available
 file declarations/AliasComments.cs language=csharp identifiers=9 declarations=2 syntax=available
@@ -37,7 +37,7 @@ file nullable-struct/Amount.cs language=csharp identifiers=10 declarations=7 syn
 file nullable-struct/Main.cs language=csharp identifiers=29 declarations=11 syntax=available
 file receiver-guards/construction-assignment-argument/Main.cs language=csharp identifiers=22 declarations=7 syntax=available
 file receiver-guards/construction-assignment-argument/Types.cs language=csharp identifiers=9 declarations=5 syntax=available
-file receiver-guards/foreach-shadows-field/Main.cs language=csharp identifiers=13 declarations=4 syntax=available
+file receiver-guards/foreach-shadows-field/Main.cs language=csharp identifiers=13 declarations=5 syntax=available
 file receiver-guards/foreach-shadows-field/Repo.cs language=csharp identifiers=6 declarations=4 syntax=available
 file receiver-guards/new-hides-base-field/Main.cs language=csharp identifiers=12 declarations=5 syntax=available
 file receiver-guards/new-hides-base-field/Repo.cs language=csharp identifiers=6 declarations=4 syntax=available
@@ -50,8 +50,9 @@ file receiver-guards/primary-ctor-param-vs-this-field/Repo.cs language=csharp id
 file receiver-guards/this-field-nested-class-shadows-using/A.cs language=csharp identifiers=4 declarations=2 syntax=available
 file receiver-guards/this-field-nested-class-shadows-using/Main.cs language=csharp identifiers=13 declarations=6 syntax=available
 file receiver-scope/a/Repo.cs language=csharp identifiers=4 declarations=3 syntax=available
-file receiver-scope/app/Main.cs language=csharp identifiers=76 declarations=23 syntax=available
+file receiver-scope/app/Main.cs language=csharp identifiers=76 declarations=25 syntax=available
 file receiver-scope/b/Repo.cs language=csharp identifiers=4 declarations=3 syntax=available
+file statement-header-scopes/Scope.cs language=csharp identifiers=79 declarations=24 syntax=available
 file static-argument/Members.cs language=csharp identifiers=11 declarations=7 syntax=available
 file written-extension/app/Main.cs language=csharp identifiers=15 declarations=5 syntax=available
 file written-extension/lib/Repo.cs language=csharp identifiers=3 declarations=2 syntax=available
@@ -890,6 +891,85 @@ goto receiver-scope/b/Repo.cs:1:11 "b" -> not_found "C# name denotes a namespace
 goto receiver-scope/b/Repo.cs:1:28 "Repo" -> ok receiver-scope/b/Repo.cs:1:28-1:32 class "Repo" prov={"backend":"native","confidence":"high","resolution":"exact"}
 goto receiver-scope/b/Repo.cs:1:47 "Save" -> ok receiver-scope/b/Repo.cs:1:47-1:51 function "Save" prov={"backend":"native","confidence":"high","resolution":"exact"}
 goto receiver-scope/b/Repo.cs:1:68 "N" -> ok receiver-scope/b/Repo.cs:1:68-1:69 variable "N" prov={"backend":"native","confidence":"high","resolution":"exact"}
+goto statement-header-scopes/Scope.cs:10:20 "HeaderResource" -> ok statement-header-scopes/Scope.cs:3:7-3:21 class "HeaderResource" prov={"backend":"native","confidence":"high","resolution":"exact"}
+goto statement-header-scopes/Scope.cs:10:35 "Open" -> ok statement-header-scopes/Scope.cs:10:35-10:39 function "Open" prov={"backend":"native","confidence":"high","resolution":"exact"}
+goto statement-header-scopes/Scope.cs:10:49 "HeaderResource" -> ok statement-header-scopes/Scope.cs:3:7-3:21 class "HeaderResource" prov={"backend":"native","confidence":"high","resolution":"exact"}
+goto statement-header-scopes/Scope.cs:11:25 "Keep" -> ok statement-header-scopes/Scope.cs:11:25-11:29 function "Keep" prov={"backend":"native","confidence":"high","resolution":"exact"}
+goto statement-header-scopes/Scope.cs:11:37 "item" -> ok statement-header-scopes/Scope.cs:11:37-11:41 variable "item" prov={"backend":"native","confidence":"high","resolution":"exact"}
+goto statement-header-scopes/Scope.cs:13:17 "Run" -> ok statement-header-scopes/Scope.cs:13:17-13:20 function "Run" prov={"backend":"native","confidence":"high","resolution":"exact"}
+goto statement-header-scopes/Scope.cs:13:27 "items" -> ok statement-header-scopes/Scope.cs:13:27-13:32 variable "items" prov={"backend":"native","confidence":"high","resolution":"exact"}
+goto statement-header-scopes/Scope.cs:15:14 "value" -> ok statement-header-scopes/Scope.cs:9:28-9:33 variable "value" prov={"backend":"native","confidence":"high","resolution":"exact"}
+goto statement-header-scopes/Scope.cs:15:9 "Keep" -> ok statement-header-scopes/Scope.cs:11:25-11:29 function "Keep" prov={"backend":"native","confidence":"medium","resolution":"member-access"}
+goto statement-header-scopes/Scope.cs:16:20 "value" -> ok statement-header-scopes/Scope.cs:16:20-16:25 variable "value" prov={"backend":"native","confidence":"high","resolution":"exact"}
+goto statement-header-scopes/Scope.cs:16:28 "Open" -> ok statement-header-scopes/Scope.cs:10:35-10:39 function "Open" prov={"backend":"native","confidence":"medium","resolution":"member-access"}
+goto statement-header-scopes/Scope.cs:17:24 "inner" -> ok statement-header-scopes/Scope.cs:17:24-17:29 variable "inner" prov={"backend":"native","confidence":"high","resolution":"exact"}
+goto statement-header-scopes/Scope.cs:17:32 "Open" -> ok statement-header-scopes/Scope.cs:10:35-10:39 function "Open" prov={"backend":"native","confidence":"medium","resolution":"member-access"}
+goto statement-header-scopes/Scope.cs:18:17 "Keep" -> ok statement-header-scopes/Scope.cs:11:25-11:29 function "Keep" prov={"backend":"native","confidence":"medium","resolution":"member-access"}
+goto statement-header-scopes/Scope.cs:18:22 "value" -> ok statement-header-scopes/Scope.cs:16:20-16:25 variable "value" prov={"backend":"native","confidence":"high","resolution":"exact"}
+goto statement-header-scopes/Scope.cs:1:7 "System" -> not_found "No matching local or imported definition"
+goto statement-header-scopes/Scope.cs:21:14 "value" -> ok statement-header-scopes/Scope.cs:9:28-9:33 variable "value" prov={"backend":"native","confidence":"high","resolution":"exact"}
+goto statement-header-scopes/Scope.cs:21:9 "Keep" -> ok statement-header-scopes/Scope.cs:11:25-11:29 function "Keep" prov={"backend":"native","confidence":"medium","resolution":"member-access"}
+goto statement-header-scopes/Scope.cs:22:20 "value" -> ok statement-header-scopes/Scope.cs:22:20-22:25 variable "value" prov={"backend":"native","confidence":"high","resolution":"exact"}
+goto statement-header-scopes/Scope.cs:22:28 "Open" -> ok statement-header-scopes/Scope.cs:10:35-10:39 function "Open" prov={"backend":"native","confidence":"medium","resolution":"member-access"}
+goto statement-header-scopes/Scope.cs:23:13 "Keep" -> ok statement-header-scopes/Scope.cs:11:25-11:29 function "Keep" prov={"backend":"native","confidence":"medium","resolution":"member-access"}
+goto statement-header-scopes/Scope.cs:23:18 "value" -> ok statement-header-scopes/Scope.cs:22:20-22:25 variable "value" prov={"backend":"native","confidence":"high","resolution":"exact"}
+goto statement-header-scopes/Scope.cs:24:14 "value" -> ok statement-header-scopes/Scope.cs:9:28-9:33 variable "value" prov={"backend":"native","confidence":"high","resolution":"exact"}
+goto statement-header-scopes/Scope.cs:24:9 "Keep" -> ok statement-header-scopes/Scope.cs:11:25-11:29 function "Keep" prov={"backend":"native","confidence":"medium","resolution":"member-access"}
+goto statement-header-scopes/Scope.cs:26:21 "value" -> ok statement-header-scopes/Scope.cs:26:21-26:26 variable "value" prov={"backend":"native","confidence":"high","resolution":"exact"}
+goto statement-header-scopes/Scope.cs:26:29 "items" -> ok statement-header-scopes/Scope.cs:13:27-13:32 variable "items" prov={"backend":"native","confidence":"high","resolution":"exact"}
+goto statement-header-scopes/Scope.cs:27:13 "Keep" -> ok statement-header-scopes/Scope.cs:11:25-11:29 function "Keep" prov={"backend":"native","confidence":"medium","resolution":"member-access"}
+goto statement-header-scopes/Scope.cs:27:19 "value" -> ok statement-header-scopes/Scope.cs:26:21-26:26 variable "value" prov={"backend":"native","confidence":"high","resolution":"exact"}
+goto statement-header-scopes/Scope.cs:29:14 "value" -> ok statement-header-scopes/Scope.cs:9:28-9:33 variable "value" prov={"backend":"native","confidence":"high","resolution":"exact"}
+goto statement-header-scopes/Scope.cs:29:9 "Keep" -> ok statement-header-scopes/Scope.cs:11:25-11:29 function "Keep" prov={"backend":"native","confidence":"medium","resolution":"member-access"}
+goto statement-header-scopes/Scope.cs:30:15 "value" -> ok statement-header-scopes/Scope.cs:9:28-9:33 variable "value" prov={"backend":"native","confidence":"high","resolution":"exact"}
+goto statement-header-scopes/Scope.cs:31:13 "Keep" -> ok statement-header-scopes/Scope.cs:11:25-11:29 function "Keep" prov={"backend":"native","confidence":"medium","resolution":"member-access"}
+goto statement-header-scopes/Scope.cs:31:18 "value" -> ok statement-header-scopes/Scope.cs:9:28-9:33 variable "value" prov={"backend":"native","confidence":"high","resolution":"exact"}
+goto statement-header-scopes/Scope.cs:33:18 "value" -> ok statement-header-scopes/Scope.cs:33:18-33:23 variable "value" prov={"backend":"native","confidence":"high","resolution":"exact"}
+goto statement-header-scopes/Scope.cs:34:13 "Keep" -> ok statement-header-scopes/Scope.cs:11:25-11:29 function "Keep" prov={"backend":"native","confidence":"medium","resolution":"member-access"}
+goto statement-header-scopes/Scope.cs:34:18 "value" -> ok statement-header-scopes/Scope.cs:33:18-33:23 variable "value" prov={"backend":"native","confidence":"high","resolution":"exact"}
+goto statement-header-scopes/Scope.cs:37:22 "value" -> ok statement-header-scopes/Scope.cs:37:22-37:27 variable "value" prov={"backend":"native","confidence":"high","resolution":"exact"}
+goto statement-header-scopes/Scope.cs:38:18 "value" -> ok statement-header-scopes/Scope.cs:9:28-9:33 variable "value" prov={"backend":"native","confidence":"high","resolution":"exact"}
+goto statement-header-scopes/Scope.cs:38:24 "Items" -> ok statement-header-scopes/Scope.cs:4:18-4:23 function "Items" via={"exportedName":"Items"} prov={"backend":"native","confidence":"medium","resolution":"member-access"}
+goto statement-header-scopes/Scope.cs:39:13 "Keep" -> ok statement-header-scopes/Scope.cs:11:25-11:29 function "Keep" prov={"backend":"native","confidence":"medium","resolution":"member-access"}
+goto statement-header-scopes/Scope.cs:39:18 "value" -> ok statement-header-scopes/Scope.cs:37:22-37:27 variable "value" prov={"backend":"native","confidence":"high","resolution":"exact"}
+goto statement-header-scopes/Scope.cs:3:24 "IDisposable" -> not_found "No matching local or imported definition"
+goto statement-header-scopes/Scope.cs:3:7 "HeaderResource" -> ok statement-header-scopes/Scope.cs:3:7-3:21 class "HeaderResource" prov={"backend":"native","confidence":"high","resolution":"exact"}
+goto statement-header-scopes/Scope.cs:42:13 "Keep" -> ok statement-header-scopes/Scope.cs:11:25-11:29 function "Keep" prov={"backend":"native","confidence":"medium","resolution":"member-access"}
+goto statement-header-scopes/Scope.cs:42:18 "value" -> ok statement-header-scopes/Scope.cs:9:28-9:33 variable "value" prov={"backend":"native","confidence":"high","resolution":"exact"}
+goto statement-header-scopes/Scope.cs:43:18 "Exception" -> not_found "No matching local or imported definition"
+goto statement-header-scopes/Scope.cs:43:28 "value" -> ok statement-header-scopes/Scope.cs:43:28-43:33 variable "value" prov={"backend":"native","confidence":"high","resolution":"exact"}
+goto statement-header-scopes/Scope.cs:44:13 "value" -> ok statement-header-scopes/Scope.cs:43:28-43:33 variable "value" prov={"backend":"native","confidence":"high","resolution":"exact"}
+goto statement-header-scopes/Scope.cs:44:22 "ArgumentException" -> not_found "No matching local or imported definition"
+goto statement-header-scopes/Scope.cs:45:13 "Keep" -> ok statement-header-scopes/Scope.cs:11:25-11:29 function "Keep" prov={"backend":"native","confidence":"medium","resolution":"member-access"}
+goto statement-header-scopes/Scope.cs:45:18 "value" -> ok statement-header-scopes/Scope.cs:43:28-43:33 variable "value" prov={"backend":"native","confidence":"high","resolution":"exact"}
+goto statement-header-scopes/Scope.cs:47:14 "value" -> ok statement-header-scopes/Scope.cs:9:28-9:33 variable "value" prov={"backend":"native","confidence":"high","resolution":"exact"}
+goto statement-header-scopes/Scope.cs:47:9 "Keep" -> ok statement-header-scopes/Scope.cs:11:25-11:29 function "Keep" prov={"backend":"native","confidence":"medium","resolution":"member-access"}
+goto statement-header-scopes/Scope.cs:4:18 "Items" -> ok statement-header-scopes/Scope.cs:4:18-4:23 function "Items" prov={"backend":"native","confidence":"high","resolution":"exact"}
+goto statement-header-scopes/Scope.cs:50:10 "Declaration" -> ok statement-header-scopes/Scope.cs:50:10-50:21 function "Declaration" prov={"backend":"native","confidence":"high","resolution":"exact"}
+goto statement-header-scopes/Scope.cs:52:19 "value" -> ok statement-header-scopes/Scope.cs:52:19-52:24 variable "value" prov={"backend":"native","confidence":"high","resolution":"exact"}
+goto statement-header-scopes/Scope.cs:52:27 "Open" -> ok statement-header-scopes/Scope.cs:10:35-10:39 function "Open" prov={"backend":"native","confidence":"medium","resolution":"member-access"}
+goto statement-header-scopes/Scope.cs:53:14 "value" -> ok statement-header-scopes/Scope.cs:52:19-52:24 variable "value" prov={"backend":"native","confidence":"high","resolution":"exact"}
+goto statement-header-scopes/Scope.cs:53:9 "Keep" -> ok statement-header-scopes/Scope.cs:11:25-11:29 function "Keep" prov={"backend":"native","confidence":"medium","resolution":"member-access"}
+goto statement-header-scopes/Scope.cs:56:10 "PatternAndOut" -> ok statement-header-scopes/Scope.cs:56:10-56:23 function "PatternAndOut" prov={"backend":"native","confidence":"high","resolution":"exact"}
+goto statement-header-scopes/Scope.cs:56:31 "text" -> ok statement-header-scopes/Scope.cs:56:31-56:35 variable "text" prov={"backend":"native","confidence":"high","resolution":"exact"}
+goto statement-header-scopes/Scope.cs:56:44 "input" -> ok statement-header-scopes/Scope.cs:56:44-56:49 variable "input" prov={"backend":"native","confidence":"high","resolution":"exact"}
+goto statement-header-scopes/Scope.cs:57:17 "TryParse" -> not_found "No matching receiver member definition"
+goto statement-header-scopes/Scope.cs:57:26 "text" -> ok statement-header-scopes/Scope.cs:56:31-56:35 variable "text" prov={"backend":"native","confidence":"high","resolution":"exact"}
+goto statement-header-scopes/Scope.cs:57:40 "parsed" -> ok statement-header-scopes/Scope.cs:57:40-57:46 variable "parsed" prov={"backend":"native","confidence":"high","resolution":"exact"}
+goto statement-header-scopes/Scope.cs:58:13 "Keep" -> ok statement-header-scopes/Scope.cs:11:25-11:29 function "Keep" prov={"backend":"native","confidence":"medium","resolution":"member-access"}
+goto statement-header-scopes/Scope.cs:58:18 "parsed" -> ok statement-header-scopes/Scope.cs:57:40-57:46 variable "parsed" prov={"backend":"native","confidence":"high","resolution":"exact"}
+goto statement-header-scopes/Scope.cs:5:17 "Dispose" -> ok statement-header-scopes/Scope.cs:5:17-5:24 function "Dispose" prov={"backend":"native","confidence":"high","resolution":"exact"}
+goto statement-header-scopes/Scope.cs:60:14 "parsed" -> ok statement-header-scopes/Scope.cs:57:40-57:46 variable "parsed" prov={"backend":"native","confidence":"high","resolution":"exact"}
+goto statement-header-scopes/Scope.cs:60:9 "Keep" -> ok statement-header-scopes/Scope.cs:11:25-11:29 function "Keep" prov={"backend":"native","confidence":"medium","resolution":"member-access"}
+goto statement-header-scopes/Scope.cs:61:15 "input" -> ok statement-header-scopes/Scope.cs:56:44-56:49 variable "input" prov={"backend":"native","confidence":"high","resolution":"exact"}
+goto statement-header-scopes/Scope.cs:61:24 "HeaderResource" -> ok statement-header-scopes/Scope.cs:3:7-3:21 class "HeaderResource" prov={"backend":"native","confidence":"high","resolution":"exact"}
+goto statement-header-scopes/Scope.cs:61:39 "resource" -> ok statement-header-scopes/Scope.cs:61:39-61:47 variable "resource" prov={"backend":"native","confidence":"high","resolution":"exact"}
+goto statement-header-scopes/Scope.cs:62:14 "resource" -> ok statement-header-scopes/Scope.cs:61:39-61:47 variable "resource" prov={"backend":"native","confidence":"high","resolution":"exact"}
+goto statement-header-scopes/Scope.cs:62:9 "Keep" -> ok statement-header-scopes/Scope.cs:11:25-11:29 function "Keep" prov={"backend":"native","confidence":"medium","resolution":"member-access"}
+goto statement-header-scopes/Scope.cs:8:7 "Scope" -> ok statement-header-scopes/Scope.cs:8:7-8:12 class "Scope" prov={"backend":"native","confidence":"high","resolution":"exact"}
+goto statement-header-scopes/Scope.cs:9:13 "HeaderResource" -> ok statement-header-scopes/Scope.cs:3:7-3:21 class "HeaderResource" prov={"backend":"native","confidence":"high","resolution":"exact"}
+goto statement-header-scopes/Scope.cs:9:28 "value" -> ok statement-header-scopes/Scope.cs:9:28-9:33 variable "value" prov={"backend":"native","confidence":"high","resolution":"exact"}
+goto statement-header-scopes/Scope.cs:9:40 "HeaderResource" -> ok statement-header-scopes/Scope.cs:3:7-3:21 class "HeaderResource" prov={"backend":"native","confidence":"high","resolution":"exact"}
 goto static-argument/Members.cs:1:11 "Memory" -> not_found "C# name denotes a namespace, not an indexed symbol"
 goto static-argument/Members.cs:2:7 "A" -> ok static-argument/Members.cs:2:7-2:8 class "A" prov={"backend":"native","confidence":"high","resolution":"exact"}
 goto static-argument/Members.cs:3:14 "Call" -> ok static-argument/Members.cs:4:22-4:26 function "Call" prov={"backend":"native","confidence":"medium","resolution":"member-access"}
@@ -936,13 +1016,14 @@ goto written-extension/tools/Extensions.cs:7:23 "Save" -> ok written-extension/t
 goto written-extension/tools/Extensions.cs:7:33 "Repo" -> ok written-extension/lib/Repo.cs:3:14-3:18 class "Repo" prov={"backend":"native","confidence":"high","resolution":"import"}
 goto written-extension/tools/Extensions.cs:7:38 "value" -> ok written-extension/tools/Extensions.cs:7:38-7:43 variable "value" prov={"backend":"native","confidence":"high","resolution":"exact"}
 project tests/edge-corpus/csharp/closure-parameter-shadow files=1 goto=40 declarations=13 referenceTargets=13
-project tests/edge-corpus/csharp/cross-file-receivers files=3 goto=77 declarations=33 referenceTargets=35
+project tests/edge-corpus/csharp/cross-file-receivers files=3 goto=77 declarations=34 referenceTargets=35
 project tests/edge-corpus/csharp/declarations files=23 goto=422 declarations=155 referenceTargets=163
 project tests/edge-corpus/csharp/interface-property-rename files=3 goto=28 declarations=10 referenceTargets=11
 project tests/edge-corpus/csharp/nested-external-base files=2 goto=17 declarations=7 referenceTargets=7
 project tests/edge-corpus/csharp/nullable-struct files=2 goto=39 declarations=18 referenceTargets=18
-project tests/edge-corpus/csharp/receiver-guards files=14 goto=126 declarations=53 referenceTargets=56
-project tests/edge-corpus/csharp/receiver-scope files=3 goto=84 declarations=29 referenceTargets=31
+project tests/edge-corpus/csharp/receiver-guards files=14 goto=126 declarations=54 referenceTargets=56
+project tests/edge-corpus/csharp/receiver-scope files=3 goto=84 declarations=31 referenceTargets=31
+project tests/edge-corpus/csharp/statement-header-scopes files=1 goto=79 declarations=24 referenceTargets=24
 project tests/edge-corpus/csharp/static-argument files=1 goto=11 declarations=7 referenceTargets=7
 project tests/edge-corpus/csharp/written-extension files=4 goto=34 declarations=16 referenceTargets=16
 ref closure-parameter-shadow/Calls.cs:10:100-10:103 variable "hit" -> closure-parameter-shadow/Calls.cs:10:100-10:103 order=0
@@ -1558,6 +1639,80 @@ ref receiver-scope/b/Repo.cs:1:47-1:51 function "Save" -> receiver-scope/app/Mai
 ref receiver-scope/b/Repo.cs:1:47-1:51 function "Save" -> receiver-scope/app/Main.cs:8:19-8:23 order=1 prov={"backend":"native","confidence":"medium","resolution":"member-access"}
 ref receiver-scope/b/Repo.cs:1:47-1:51 function "Save" -> receiver-scope/b/Repo.cs:1:47-1:51 order=5
 ref receiver-scope/b/Repo.cs:1:68-1:69 variable "N" -> receiver-scope/b/Repo.cs:1:68-1:69 order=0
+ref statement-header-scopes/Scope.cs:10:35-10:39 function "Open" -> statement-header-scopes/Scope.cs:10:35-10:39 order=0
+ref statement-header-scopes/Scope.cs:10:35-10:39 function "Open" -> statement-header-scopes/Scope.cs:16:28-16:32 order=1 prov={"backend":"native","confidence":"medium","resolution":"member-access"}
+ref statement-header-scopes/Scope.cs:10:35-10:39 function "Open" -> statement-header-scopes/Scope.cs:17:32-17:36 order=2 prov={"backend":"native","confidence":"medium","resolution":"member-access"}
+ref statement-header-scopes/Scope.cs:10:35-10:39 function "Open" -> statement-header-scopes/Scope.cs:22:28-22:32 order=3 prov={"backend":"native","confidence":"medium","resolution":"member-access"}
+ref statement-header-scopes/Scope.cs:10:35-10:39 function "Open" -> statement-header-scopes/Scope.cs:52:27-52:31 order=4 prov={"backend":"native","confidence":"medium","resolution":"member-access"}
+ref statement-header-scopes/Scope.cs:11:25-11:29 function "Keep" -> statement-header-scopes/Scope.cs:11:25-11:29 order=0
+ref statement-header-scopes/Scope.cs:11:25-11:29 function "Keep" -> statement-header-scopes/Scope.cs:15:9-15:13 order=1 prov={"backend":"native","confidence":"medium","resolution":"member-access"}
+ref statement-header-scopes/Scope.cs:11:25-11:29 function "Keep" -> statement-header-scopes/Scope.cs:18:17-18:21 order=2 prov={"backend":"native","confidence":"medium","resolution":"member-access"}
+ref statement-header-scopes/Scope.cs:11:25-11:29 function "Keep" -> statement-header-scopes/Scope.cs:21:9-21:13 order=3 prov={"backend":"native","confidence":"medium","resolution":"member-access"}
+ref statement-header-scopes/Scope.cs:11:25-11:29 function "Keep" -> statement-header-scopes/Scope.cs:23:13-23:17 order=4 prov={"backend":"native","confidence":"medium","resolution":"member-access"}
+ref statement-header-scopes/Scope.cs:11:25-11:29 function "Keep" -> statement-header-scopes/Scope.cs:24:9-24:13 order=5 prov={"backend":"native","confidence":"medium","resolution":"member-access"}
+ref statement-header-scopes/Scope.cs:11:25-11:29 function "Keep" -> statement-header-scopes/Scope.cs:27:13-27:17 order=6 prov={"backend":"native","confidence":"medium","resolution":"member-access"}
+ref statement-header-scopes/Scope.cs:11:25-11:29 function "Keep" -> statement-header-scopes/Scope.cs:29:9-29:13 order=7 prov={"backend":"native","confidence":"medium","resolution":"member-access"}
+ref statement-header-scopes/Scope.cs:11:25-11:29 function "Keep" -> statement-header-scopes/Scope.cs:31:13-31:17 order=8 prov={"backend":"native","confidence":"medium","resolution":"member-access"}
+ref statement-header-scopes/Scope.cs:11:25-11:29 function "Keep" -> statement-header-scopes/Scope.cs:34:13-34:17 order=9 prov={"backend":"native","confidence":"medium","resolution":"member-access"}
+ref statement-header-scopes/Scope.cs:11:25-11:29 function "Keep" -> statement-header-scopes/Scope.cs:39:13-39:17 order=10 prov={"backend":"native","confidence":"medium","resolution":"member-access"}
+ref statement-header-scopes/Scope.cs:11:25-11:29 function "Keep" -> statement-header-scopes/Scope.cs:42:13-42:17 order=11 prov={"backend":"native","confidence":"medium","resolution":"member-access"}
+ref statement-header-scopes/Scope.cs:11:25-11:29 function "Keep" -> statement-header-scopes/Scope.cs:45:13-45:17 order=12 prov={"backend":"native","confidence":"medium","resolution":"member-access"}
+ref statement-header-scopes/Scope.cs:11:25-11:29 function "Keep" -> statement-header-scopes/Scope.cs:47:9-47:13 order=13 prov={"backend":"native","confidence":"medium","resolution":"member-access"}
+ref statement-header-scopes/Scope.cs:11:25-11:29 function "Keep" -> statement-header-scopes/Scope.cs:53:9-53:13 order=14 prov={"backend":"native","confidence":"medium","resolution":"member-access"}
+ref statement-header-scopes/Scope.cs:11:25-11:29 function "Keep" -> statement-header-scopes/Scope.cs:58:13-58:17 order=15 prov={"backend":"native","confidence":"medium","resolution":"member-access"}
+ref statement-header-scopes/Scope.cs:11:25-11:29 function "Keep" -> statement-header-scopes/Scope.cs:60:9-60:13 order=16 prov={"backend":"native","confidence":"medium","resolution":"member-access"}
+ref statement-header-scopes/Scope.cs:11:25-11:29 function "Keep" -> statement-header-scopes/Scope.cs:62:9-62:13 order=17 prov={"backend":"native","confidence":"medium","resolution":"member-access"}
+ref statement-header-scopes/Scope.cs:11:37-11:41 variable "item" -> statement-header-scopes/Scope.cs:11:37-11:41 order=0
+ref statement-header-scopes/Scope.cs:13:17-13:20 function "Run" -> statement-header-scopes/Scope.cs:13:17-13:20 order=0
+ref statement-header-scopes/Scope.cs:13:27-13:32 variable "items" -> statement-header-scopes/Scope.cs:13:27-13:32 order=0
+ref statement-header-scopes/Scope.cs:13:27-13:32 variable "items" -> statement-header-scopes/Scope.cs:26:29-26:34 order=1 prov={"backend":"native","confidence":"high","resolution":"exact"}
+ref statement-header-scopes/Scope.cs:16:20-16:25 variable "value" -> statement-header-scopes/Scope.cs:16:20-16:25 order=0
+ref statement-header-scopes/Scope.cs:16:20-16:25 variable "value" -> statement-header-scopes/Scope.cs:18:22-18:27 order=1
+ref statement-header-scopes/Scope.cs:17:24-17:29 variable "inner" -> statement-header-scopes/Scope.cs:17:24-17:29 order=0
+ref statement-header-scopes/Scope.cs:22:20-22:25 variable "value" -> statement-header-scopes/Scope.cs:22:20-22:25 order=0
+ref statement-header-scopes/Scope.cs:22:20-22:25 variable "value" -> statement-header-scopes/Scope.cs:23:18-23:23 order=1
+ref statement-header-scopes/Scope.cs:26:21-26:26 variable "value" -> statement-header-scopes/Scope.cs:26:21-26:26 order=0
+ref statement-header-scopes/Scope.cs:26:21-26:26 variable "value" -> statement-header-scopes/Scope.cs:27:19-27:24 order=1
+ref statement-header-scopes/Scope.cs:33:18-33:23 variable "value" -> statement-header-scopes/Scope.cs:33:18-33:23 order=0
+ref statement-header-scopes/Scope.cs:33:18-33:23 variable "value" -> statement-header-scopes/Scope.cs:34:18-34:23 order=1
+ref statement-header-scopes/Scope.cs:37:22-37:27 variable "value" -> statement-header-scopes/Scope.cs:37:22-37:27 order=0
+ref statement-header-scopes/Scope.cs:37:22-37:27 variable "value" -> statement-header-scopes/Scope.cs:39:18-39:23 order=1
+ref statement-header-scopes/Scope.cs:3:7-3:21 class "HeaderResource" -> statement-header-scopes/Scope.cs:10:20-10:34 order=3 prov={"backend":"native","confidence":"high","resolution":"exact"}
+ref statement-header-scopes/Scope.cs:3:7-3:21 class "HeaderResource" -> statement-header-scopes/Scope.cs:10:49-10:63 order=4 prov={"backend":"native","confidence":"high","resolution":"exact"}
+ref statement-header-scopes/Scope.cs:3:7-3:21 class "HeaderResource" -> statement-header-scopes/Scope.cs:3:7-3:21 order=0
+ref statement-header-scopes/Scope.cs:3:7-3:21 class "HeaderResource" -> statement-header-scopes/Scope.cs:61:24-61:38 order=5 prov={"backend":"native","confidence":"high","resolution":"exact"}
+ref statement-header-scopes/Scope.cs:3:7-3:21 class "HeaderResource" -> statement-header-scopes/Scope.cs:9:13-9:27 order=1 prov={"backend":"native","confidence":"high","resolution":"exact"}
+ref statement-header-scopes/Scope.cs:3:7-3:21 class "HeaderResource" -> statement-header-scopes/Scope.cs:9:40-9:54 order=2 prov={"backend":"native","confidence":"high","resolution":"exact"}
+ref statement-header-scopes/Scope.cs:43:28-43:33 variable "value" -> statement-header-scopes/Scope.cs:43:28-43:33 order=0
+ref statement-header-scopes/Scope.cs:43:28-43:33 variable "value" -> statement-header-scopes/Scope.cs:44:13-44:18 order=1
+ref statement-header-scopes/Scope.cs:43:28-43:33 variable "value" -> statement-header-scopes/Scope.cs:45:18-45:23 order=2
+ref statement-header-scopes/Scope.cs:4:18-4:23 function "Items" -> statement-header-scopes/Scope.cs:38:24-38:29 order=1 prov={"backend":"native","confidence":"medium","resolution":"member-access"}
+ref statement-header-scopes/Scope.cs:4:18-4:23 function "Items" -> statement-header-scopes/Scope.cs:4:18-4:23 order=0
+ref statement-header-scopes/Scope.cs:50:10-50:21 function "Declaration" -> statement-header-scopes/Scope.cs:50:10-50:21 order=0
+ref statement-header-scopes/Scope.cs:52:19-52:24 variable "value" -> statement-header-scopes/Scope.cs:52:19-52:24 order=0
+ref statement-header-scopes/Scope.cs:52:19-52:24 variable "value" -> statement-header-scopes/Scope.cs:53:14-53:19 order=1
+ref statement-header-scopes/Scope.cs:56:10-56:23 function "PatternAndOut" -> statement-header-scopes/Scope.cs:56:10-56:23 order=0
+ref statement-header-scopes/Scope.cs:56:31-56:35 variable "text" -> statement-header-scopes/Scope.cs:56:31-56:35 order=0
+ref statement-header-scopes/Scope.cs:56:31-56:35 variable "text" -> statement-header-scopes/Scope.cs:57:26-57:30 order=1 prov={"backend":"native","confidence":"high","resolution":"exact"}
+ref statement-header-scopes/Scope.cs:56:44-56:49 variable "input" -> statement-header-scopes/Scope.cs:56:44-56:49 order=0
+ref statement-header-scopes/Scope.cs:56:44-56:49 variable "input" -> statement-header-scopes/Scope.cs:61:15-61:20 order=1 prov={"backend":"native","confidence":"high","resolution":"exact"}
+ref statement-header-scopes/Scope.cs:57:40-57:46 variable "parsed" -> statement-header-scopes/Scope.cs:57:40-57:46 order=0
+ref statement-header-scopes/Scope.cs:57:40-57:46 variable "parsed" -> statement-header-scopes/Scope.cs:58:18-58:24 order=1
+ref statement-header-scopes/Scope.cs:57:40-57:46 variable "parsed" -> statement-header-scopes/Scope.cs:60:14-60:20 order=2
+ref statement-header-scopes/Scope.cs:5:17-5:24 function "Dispose" -> statement-header-scopes/Scope.cs:5:17-5:24 order=0
+ref statement-header-scopes/Scope.cs:61:39-61:47 variable "resource" -> statement-header-scopes/Scope.cs:61:39-61:47 order=0
+ref statement-header-scopes/Scope.cs:61:39-61:47 variable "resource" -> statement-header-scopes/Scope.cs:62:14-62:22 order=1
+ref statement-header-scopes/Scope.cs:8:7-8:12 class "Scope" -> statement-header-scopes/Scope.cs:8:7-8:12 order=0
+ref statement-header-scopes/Scope.cs:9:28-9:33 variable "value" -> statement-header-scopes/Scope.cs:15:14-15:19 order=1 prov={"backend":"native","confidence":"high","resolution":"exact"}
+ref statement-header-scopes/Scope.cs:9:28-9:33 variable "value" -> statement-header-scopes/Scope.cs:21:14-21:19 order=2 prov={"backend":"native","confidence":"high","resolution":"exact"}
+ref statement-header-scopes/Scope.cs:9:28-9:33 variable "value" -> statement-header-scopes/Scope.cs:24:14-24:19 order=3 prov={"backend":"native","confidence":"high","resolution":"exact"}
+ref statement-header-scopes/Scope.cs:9:28-9:33 variable "value" -> statement-header-scopes/Scope.cs:29:14-29:19 order=4 prov={"backend":"native","confidence":"high","resolution":"exact"}
+ref statement-header-scopes/Scope.cs:9:28-9:33 variable "value" -> statement-header-scopes/Scope.cs:30:15-30:20 order=5 prov={"backend":"native","confidence":"high","resolution":"exact"}
+ref statement-header-scopes/Scope.cs:9:28-9:33 variable "value" -> statement-header-scopes/Scope.cs:31:18-31:23 order=6 prov={"backend":"native","confidence":"high","resolution":"exact"}
+ref statement-header-scopes/Scope.cs:9:28-9:33 variable "value" -> statement-header-scopes/Scope.cs:38:18-38:23 order=7 prov={"backend":"native","confidence":"high","resolution":"exact"}
+ref statement-header-scopes/Scope.cs:9:28-9:33 variable "value" -> statement-header-scopes/Scope.cs:42:18-42:23 order=8 prov={"backend":"native","confidence":"high","resolution":"exact"}
+ref statement-header-scopes/Scope.cs:9:28-9:33 variable "value" -> statement-header-scopes/Scope.cs:47:14-47:19 order=9 prov={"backend":"native","confidence":"high","resolution":"exact"}
+ref statement-header-scopes/Scope.cs:9:28-9:33 variable "value" -> statement-header-scopes/Scope.cs:9:28-9:33 order=0
 ref static-argument/Members.cs:2:7-2:8 class "A" -> static-argument/Members.cs:2:7-2:8 order=0
 ref static-argument/Members.cs:3:7-3:8 function "F" -> static-argument/Members.cs:3:7-3:8 order=0
 ref static-argument/Members.cs:4:22-4:26 function "Call" -> static-argument/Members.cs:3:14-3:18 order=0 prov={"backend":"native","confidence":"medium","resolution":"member-access"}
@@ -1928,6 +2083,30 @@ refs receiver-scope/app/Main.cs:9:10-9:12 function "Ai" -> ok receiver-scope/app
 refs receiver-scope/b/Repo.cs:1:28-1:32 class "Repo" -> ok receiver-scope/b/Repo.cs:1:28-1:32 class "Repo" coverage=partial scope=indexed_candidates reasons=["strategy_unavailable"] affected=[] count=6 prov={"backend":"native","confidence":"high","resolution":"exact"}
 refs receiver-scope/b/Repo.cs:1:47-1:51 function "Save" -> ok receiver-scope/b/Repo.cs:1:47-1:51 function "Save" coverage=partial scope=indexed_candidates reasons=["strategy_unavailable"] affected=["receiver-scope/app/Main.cs"] count=6 prov={"backend":"native","confidence":"high","resolution":"exact"}
 refs receiver-scope/b/Repo.cs:1:68-1:69 variable "N" -> ok receiver-scope/b/Repo.cs:1:68-1:69 variable "N" coverage=complete scope=indexed_candidates reasons=[] affected=[] count=1 prov={"backend":"native","confidence":"high","resolution":"exact"}
+refs statement-header-scopes/Scope.cs:10:35-10:39 function "Open" -> ok statement-header-scopes/Scope.cs:10:35-10:39 function "Open" coverage=complete scope=indexed_candidates reasons=[] affected=[] count=5 prov={"backend":"native","confidence":"high","resolution":"exact"}
+refs statement-header-scopes/Scope.cs:11:25-11:29 function "Keep" -> ok statement-header-scopes/Scope.cs:11:25-11:29 function "Keep" coverage=complete scope=indexed_candidates reasons=[] affected=[] count=18 prov={"backend":"native","confidence":"high","resolution":"exact"}
+refs statement-header-scopes/Scope.cs:11:37-11:41 variable "item" -> ok statement-header-scopes/Scope.cs:11:37-11:41 variable "item" coverage=complete scope=indexed_candidates reasons=[] affected=[] count=1 prov={"backend":"native","confidence":"high","resolution":"exact"}
+refs statement-header-scopes/Scope.cs:13:17-13:20 function "Run" -> ok statement-header-scopes/Scope.cs:13:17-13:20 function "Run" coverage=complete scope=indexed_candidates reasons=[] affected=[] count=1 prov={"backend":"native","confidence":"high","resolution":"exact"}
+refs statement-header-scopes/Scope.cs:13:27-13:32 variable "items" -> ok statement-header-scopes/Scope.cs:13:27-13:32 variable "items" coverage=complete scope=indexed_candidates reasons=[] affected=[] count=2 prov={"backend":"native","confidence":"high","resolution":"exact"}
+refs statement-header-scopes/Scope.cs:16:20-16:25 variable "value" -> ok statement-header-scopes/Scope.cs:16:20-16:25 variable "value" coverage=complete scope=indexed_candidates reasons=[] affected=[] count=2 prov={"backend":"native","confidence":"high","resolution":"exact"}
+refs statement-header-scopes/Scope.cs:17:24-17:29 variable "inner" -> ok statement-header-scopes/Scope.cs:17:24-17:29 variable "inner" coverage=complete scope=indexed_candidates reasons=[] affected=[] count=1 prov={"backend":"native","confidence":"high","resolution":"exact"}
+refs statement-header-scopes/Scope.cs:22:20-22:25 variable "value" -> ok statement-header-scopes/Scope.cs:22:20-22:25 variable "value" coverage=complete scope=indexed_candidates reasons=[] affected=[] count=2 prov={"backend":"native","confidence":"high","resolution":"exact"}
+refs statement-header-scopes/Scope.cs:26:21-26:26 variable "value" -> ok statement-header-scopes/Scope.cs:26:21-26:26 variable "value" coverage=complete scope=indexed_candidates reasons=[] affected=[] count=2 prov={"backend":"native","confidence":"high","resolution":"exact"}
+refs statement-header-scopes/Scope.cs:33:18-33:23 variable "value" -> ok statement-header-scopes/Scope.cs:33:18-33:23 variable "value" coverage=complete scope=indexed_candidates reasons=[] affected=[] count=2 prov={"backend":"native","confidence":"high","resolution":"exact"}
+refs statement-header-scopes/Scope.cs:37:22-37:27 variable "value" -> ok statement-header-scopes/Scope.cs:37:22-37:27 variable "value" coverage=complete scope=indexed_candidates reasons=[] affected=[] count=2 prov={"backend":"native","confidence":"high","resolution":"exact"}
+refs statement-header-scopes/Scope.cs:3:7-3:21 class "HeaderResource" -> ok statement-header-scopes/Scope.cs:3:7-3:21 class "HeaderResource" coverage=complete scope=indexed_candidates reasons=[] affected=[] count=6 prov={"backend":"native","confidence":"high","resolution":"exact"}
+refs statement-header-scopes/Scope.cs:43:28-43:33 variable "value" -> ok statement-header-scopes/Scope.cs:43:28-43:33 variable "value" coverage=complete scope=indexed_candidates reasons=[] affected=[] count=3 prov={"backend":"native","confidence":"high","resolution":"exact"}
+refs statement-header-scopes/Scope.cs:4:18-4:23 function "Items" -> ok statement-header-scopes/Scope.cs:4:18-4:23 function "Items" coverage=complete scope=indexed_candidates reasons=[] affected=[] count=2 prov={"backend":"native","confidence":"high","resolution":"exact"}
+refs statement-header-scopes/Scope.cs:50:10-50:21 function "Declaration" -> ok statement-header-scopes/Scope.cs:50:10-50:21 function "Declaration" coverage=complete scope=indexed_candidates reasons=[] affected=[] count=1 prov={"backend":"native","confidence":"high","resolution":"exact"}
+refs statement-header-scopes/Scope.cs:52:19-52:24 variable "value" -> ok statement-header-scopes/Scope.cs:52:19-52:24 variable "value" coverage=complete scope=indexed_candidates reasons=[] affected=[] count=2 prov={"backend":"native","confidence":"high","resolution":"exact"}
+refs statement-header-scopes/Scope.cs:56:10-56:23 function "PatternAndOut" -> ok statement-header-scopes/Scope.cs:56:10-56:23 function "PatternAndOut" coverage=complete scope=indexed_candidates reasons=[] affected=[] count=1 prov={"backend":"native","confidence":"high","resolution":"exact"}
+refs statement-header-scopes/Scope.cs:56:31-56:35 variable "text" -> ok statement-header-scopes/Scope.cs:56:31-56:35 variable "text" coverage=complete scope=indexed_candidates reasons=[] affected=[] count=2 prov={"backend":"native","confidence":"high","resolution":"exact"}
+refs statement-header-scopes/Scope.cs:56:44-56:49 variable "input" -> ok statement-header-scopes/Scope.cs:56:44-56:49 variable "input" coverage=complete scope=indexed_candidates reasons=[] affected=[] count=2 prov={"backend":"native","confidence":"high","resolution":"exact"}
+refs statement-header-scopes/Scope.cs:57:40-57:46 variable "parsed" -> ok statement-header-scopes/Scope.cs:57:40-57:46 variable "parsed" coverage=complete scope=indexed_candidates reasons=[] affected=[] count=3 prov={"backend":"native","confidence":"high","resolution":"exact"}
+refs statement-header-scopes/Scope.cs:5:17-5:24 function "Dispose" -> ok statement-header-scopes/Scope.cs:5:17-5:24 function "Dispose" coverage=complete scope=indexed_candidates reasons=[] affected=[] count=1 prov={"backend":"native","confidence":"high","resolution":"exact"}
+refs statement-header-scopes/Scope.cs:61:39-61:47 variable "resource" -> ok statement-header-scopes/Scope.cs:61:39-61:47 variable "resource" coverage=complete scope=indexed_candidates reasons=[] affected=[] count=2 prov={"backend":"native","confidence":"high","resolution":"exact"}
+refs statement-header-scopes/Scope.cs:8:7-8:12 class "Scope" -> ok statement-header-scopes/Scope.cs:8:7-8:12 class "Scope" coverage=complete scope=indexed_candidates reasons=[] affected=[] count=1 prov={"backend":"native","confidence":"high","resolution":"exact"}
+refs statement-header-scopes/Scope.cs:9:28-9:33 variable "value" -> ok statement-header-scopes/Scope.cs:9:28-9:33 variable "value" coverage=complete scope=indexed_candidates reasons=[] affected=[] count=10 prov={"backend":"native","confidence":"high","resolution":"exact"}
 refs static-argument/Members.cs:2:7-2:8 class "A" -> ok static-argument/Members.cs:2:7-2:8 class "A" coverage=complete scope=indexed_candidates reasons=[] affected=[] count=1 prov={"backend":"native","confidence":"high","resolution":"exact"}
 refs static-argument/Members.cs:3:7-3:8 function "F" -> ok static-argument/Members.cs:3:7-3:8 function "F" coverage=complete scope=indexed_candidates reasons=[] affected=[] count=1 prov={"backend":"native","confidence":"high","resolution":"exact"}
 refs static-argument/Members.cs:4:22-4:26 function "Call" -> ok static-argument/Members.cs:4:22-4:26 function "Call" coverage=complete scope=indexed_candidates reasons=[] affected=[] count=2 prov={"backend":"native","confidence":"high","resolution":"exact"}

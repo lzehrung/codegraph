@@ -1,0 +1,1 @@
+Update statement scope and header binding hooks for Java, Kotlin, C#, and C++.

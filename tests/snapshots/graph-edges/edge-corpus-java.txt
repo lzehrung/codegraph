@@ -220,6 +220,24 @@ symbol receiver-scope/app/Main.java::vr@10:8 -[member_of]-> receiver-scope/app/M
 symbol receiver-scope/app/Main.java::vr@10:8 -[uses]-> receiver-scope/b/Repo.java::Repo@2:14
 symbol receiver-scope/app/Main.java::z@17:45 -[calls]-> receiver-scope/a/Repo.java::save@2:33 site=17:53
 symbol receiver-scope/b/Repo.java::save@2:33 -[member_of]-> receiver-scope/b/Repo.java::Repo@2:14
+symbol statement-header-scopes/Scope.java::close@6:17 -[member_of]-> statement-header-scopes/Scope.java::HeaderResource@5:7
+symbol statement-header-scopes/Scope.java::items@2:11 -[member_of]-> statement-header-scopes/Scope.java::HeaderItems@1:7
+symbol statement-header-scopes/Scope.java::keep@12:17 -[member_of]-> statement-header-scopes/Scope.java::Scope@9:7
+symbol statement-header-scopes/Scope.java::open@13:27 -[instantiates]-> statement-header-scopes/Scope.java::HeaderResource@5:7 site=13:47
+symbol statement-header-scopes/Scope.java::open@13:27 -[member_of]-> statement-header-scopes/Scope.java::Scope@9:7
+symbol statement-header-scopes/Scope.java::run@15:10 -[calls]-> statement-header-scopes/Scope.java::items@2:11 site=34:20
+symbol statement-header-scopes/Scope.java::run@15:10 -[calls]-> statement-header-scopes/Scope.java::keep@12:17 site=16:9
+symbol statement-header-scopes/Scope.java::run@15:10 -[calls]-> statement-header-scopes/Scope.java::keep@12:17 site=22:17
+symbol statement-header-scopes/Scope.java::run@15:10 -[calls]-> statement-header-scopes/Scope.java::keep@12:17 site=25:9
+symbol statement-header-scopes/Scope.java::run@15:10 -[calls]-> statement-header-scopes/Scope.java::keep@12:17 site=27:13
+symbol statement-header-scopes/Scope.java::run@15:10 -[calls]-> statement-header-scopes/Scope.java::keep@12:17 site=30:9
+symbol statement-header-scopes/Scope.java::run@15:10 -[calls]-> statement-header-scopes/Scope.java::keep@12:17 site=35:13
+symbol statement-header-scopes/Scope.java::run@15:10 -[calls]-> statement-header-scopes/Scope.java::keep@12:17 site=38:13
+symbol statement-header-scopes/Scope.java::run@15:10 -[calls]-> statement-header-scopes/Scope.java::keep@12:17 site=40:13
+symbol statement-header-scopes/Scope.java::run@15:10 -[calls]-> statement-header-scopes/Scope.java::keep@12:17 site=43:13
+symbol statement-header-scopes/Scope.java::run@15:10 -[calls]-> statement-header-scopes/Scope.java::keep@12:17 site=44:9
+symbol statement-header-scopes/Scope.java::run@15:10 -[calls]-> statement-header-scopes/Scope.java::open@13:27 site=37:37
+symbol statement-header-scopes/Scope.java::run@15:10 -[member_of]-> statement-header-scopes/Scope.java::Scope@9:7
 symbol static-argument/Members.java::call@4:22 -[member_of]-> static-argument/Members.java::A@2:7
 symbol static-argument/Members.java::f@3:7 -[calls]-> static-argument/Members.java::call@4:22 site=3:20
 symbol static-argument/Members.java::f@3:7 -[member_of]-> static-argument/Members.java::A@2:7

@@ -14,6 +14,7 @@ const KOTLIN_DECLARATION_NAME_PARENT_TYPES = [
   "class_parameter",
   "enum_entry",
   "type_parameter",
+  "catch_block",
 ];
 
 export const KOTLIN_DEF: LanguageDefinition = {
@@ -97,6 +98,10 @@ export const KOTLIN_DEF: LanguageDefinition = {
       (object_literal (delegation_specifiers) @anonymous_member_bases)
       (companion_object (delegation_specifiers) @anonymous_member_bases)
       (property_declaration (variable_declaration (identifier) @name))
+      (for_statement [(variable_declaration (identifier) @name)
+                      (multi_variable_declaration (variable_declaration (identifier) @name))])
+      (when_subject (variable_declaration (identifier) @name))
+      (catch_block (identifier) @name)
       (type_alias type: (identifier) @name)
       (enum_entry (identifier) @name)
       (parameter (identifier) @name)
@@ -123,7 +128,15 @@ export const KOTLIN_DEF: LanguageDefinition = {
   isDeclarationName: (node) => node.type === "identifier" && hasParentType(node, KOTLIN_DECLARATION_NAME_PARENT_TYPES),
   scopeDeclarationNames: "all",
   createsFunctionScope: nodeTypeIn(["function_declaration", "anonymous_function", "lambda_literal"]),
-  createsBlockScope: nodeTypeIn(["function_body", "class_body", "block", "catch_block", "finally_block"]),
+  createsBlockScope: nodeTypeIn([
+    "function_body",
+    "class_body",
+    "block",
+    "catch_block",
+    "finally_block",
+    "for_statement",
+    "when_expression",
+  ]),
   supportsCrossModuleSymbols: true,
   membersAreImplicitlyInScope: true,
   exportScopeBlockers: ["function_body", "lambda_literal", "anonymous_function"],

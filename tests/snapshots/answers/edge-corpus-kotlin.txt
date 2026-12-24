@@ -3,7 +3,7 @@
 # Unique identifier and PHP new positions; references for declarations and deduplicated goto targets. 1-based, end-exclusive.
 file companion-outer/app/Main.kt language=kotlin identifiers=18 declarations=5 syntax=available
 file companion-outer/lib/Repos.kt language=kotlin identifiers=5 declarations=4 syntax=available
-file cross-file-receivers/Main.kt language=kotlin identifiers=68 declarations=22 syntax=available
+file cross-file-receivers/Main.kt language=kotlin identifiers=68 declarations=23 syntax=available
 file cross-file-receivers/Other.kt language=kotlin identifiers=9 declarations=5 syntax=available
 file cross-file-receivers/Repo.kt language=kotlin identifiers=15 declarations=7 syntax=available
 file cross-file-receivers/buffers/Buffer.kt language=kotlin identifiers=19 declarations=12 syntax=available
@@ -45,6 +45,7 @@ file receiver-guards/param-shadows-ctor-prop/Repo.kt language=kotlin identifiers
 file receiver-scope/a/Repo.kt language=kotlin identifiers=5 declarations=3 syntax=available
 file receiver-scope/app/Main.kt language=kotlin identifiers=71 declarations=22 syntax=available
 file receiver-scope/b/Repo.kt language=kotlin identifiers=5 declarations=3 syntax=available
+file statement-header-scopes/use.kt language=kotlin identifiers=62 declarations=14 syntax=available
 file static-argument/Members.kt language=kotlin identifiers=23 declarations=13 syntax=available
 file vararg-value/app/Main.kt language=kotlin identifiers=19 declarations=7 syntax=available
 file vararg-value/model/Repo.kt language=kotlin identifiers=3 declarations=2 syntax=available
@@ -938,6 +939,68 @@ goto receiver-scope/b/Repo.kt:2:18 "save" -> ok receiver-scope/b/Repo.kt:2:18-2:
 goto receiver-scope/b/Repo.kt:2:34 "n" -> ok receiver-scope/b/Repo.kt:2:34-2:35 variable "n" prov={"backend":"native","confidence":"high","resolution":"exact"}
 goto receiver-scope/b/Repo.kt:2:37 "Int" -> not_found "No matching local or imported definition"
 goto receiver-scope/b/Repo.kt:2:7 "Repo" -> ok receiver-scope/b/Repo.kt:2:7-2:11 class "Repo" prov={"backend":"native","confidence":"high","resolution":"exact"}
+goto statement-header-scopes/use.kt:10:13 "println" -> not_found "No matching local or imported definition"
+goto statement-header-scopes/use.kt:10:21 "item" -> ok statement-header-scopes/use.kt:9:14-9:18 variable "item" prov={"backend":"native","confidence":"high","resolution":"exact"}
+goto statement-header-scopes/use.kt:12:17 "item" -> ok statement-header-scopes/use.kt:7:10-7:14 variable "item" prov={"backend":"native","confidence":"high","resolution":"exact"}
+goto statement-header-scopes/use.kt:12:9 "println" -> not_found "No matching local or imported definition"
+goto statement-header-scopes/use.kt:14:10 "item" -> ok statement-header-scopes/use.kt:14:10-14:14 variable "item" prov={"backend":"native","confidence":"high","resolution":"exact"}
+goto statement-header-scopes/use.kt:14:18 "items" -> ok statement-header-scopes/use.kt:4:9-4:14 variable "items" prov={"backend":"native","confidence":"high","resolution":"exact"}
+goto statement-header-scopes/use.kt:15:17 "item" -> ok statement-header-scopes/use.kt:14:10-14:14 variable "item" prov={"backend":"native","confidence":"high","resolution":"exact"}
+goto statement-header-scopes/use.kt:15:9 "println" -> not_found "No matching local or imported definition"
+goto statement-header-scopes/use.kt:17:13 "item" -> ok statement-header-scopes/use.kt:1:5-1:9 function "item" prov={"backend":"native","confidence":"high","resolution":"exact"}
+goto statement-header-scopes/use.kt:17:5 "println" -> not_found "No matching local or imported definition"
+goto statement-header-scopes/use.kt:19:13 "value" -> ok statement-header-scopes/use.kt:2:5-2:10 variable "value" prov={"backend":"native","confidence":"high","resolution":"exact"}
+goto statement-header-scopes/use.kt:19:5 "println" -> not_found "No matching local or imported definition"
+goto statement-header-scopes/use.kt:1:13 "Int" -> not_found "No matching local or imported definition"
+goto statement-header-scopes/use.kt:1:5 "item" -> ok statement-header-scopes/use.kt:1:5-1:9 function "item" prov={"backend":"native","confidence":"high","resolution":"exact"}
+goto statement-header-scopes/use.kt:21:15 "value" -> ok statement-header-scopes/use.kt:21:15-21:20 variable "value" prov={"backend":"native","confidence":"high","resolution":"exact"}
+goto statement-header-scopes/use.kt:22:9 "value" -> ok statement-header-scopes/use.kt:2:5-2:10 variable "value" prov={"backend":"native","confidence":"high","resolution":"exact"}
+goto statement-header-scopes/use.kt:24:14 "println" -> not_found "No matching local or imported definition"
+goto statement-header-scopes/use.kt:24:22 "value" -> ok statement-header-scopes/use.kt:21:15-21:20 variable "value" prov={"backend":"native","confidence":"high","resolution":"exact"}
+goto statement-header-scopes/use.kt:25:17 "println" -> not_found "No matching local or imported definition"
+goto statement-header-scopes/use.kt:25:25 "value" -> ok statement-header-scopes/use.kt:21:15-21:20 variable "value" prov={"backend":"native","confidence":"high","resolution":"exact"}
+goto statement-header-scopes/use.kt:27:13 "value" -> ok statement-header-scopes/use.kt:2:5-2:10 variable "value" prov={"backend":"native","confidence":"high","resolution":"exact"}
+goto statement-header-scopes/use.kt:27:5 "println" -> not_found "No matching local or imported definition"
+goto statement-header-scopes/use.kt:29:17 "value" -> ok statement-header-scopes/use.kt:2:5-2:10 variable "value" prov={"backend":"native","confidence":"high","resolution":"exact"}
+goto statement-header-scopes/use.kt:29:9 "println" -> not_found "No matching local or imported definition"
+goto statement-header-scopes/use.kt:2:12 "Int" -> not_found "No matching local or imported definition"
+goto statement-header-scopes/use.kt:2:5 "value" -> ok statement-header-scopes/use.kt:2:5-2:10 variable "value" prov={"backend":"native","confidence":"high","resolution":"exact"}
+goto statement-header-scopes/use.kt:30:14 "value" -> ok statement-header-scopes/use.kt:30:14-30:19 variable "value" prov={"backend":"native","confidence":"high","resolution":"exact"}
+goto statement-header-scopes/use.kt:30:21 "Exception" -> not_found "No matching local or imported definition"
+goto statement-header-scopes/use.kt:32:17 "value" -> ok statement-header-scopes/use.kt:30:14-30:19 variable "value" prov={"backend":"native","confidence":"high","resolution":"exact"}
+goto statement-header-scopes/use.kt:32:9 "println" -> not_found "No matching local or imported definition"
+goto statement-header-scopes/use.kt:33:14 "_" -> not_found "No matching local or imported definition"
+goto statement-header-scopes/use.kt:33:17 "Throwable" -> not_found "No matching local or imported definition"
+goto statement-header-scopes/use.kt:34:17 "value" -> ok statement-header-scopes/use.kt:2:5-2:10 variable "value" prov={"backend":"native","confidence":"high","resolution":"exact"}
+goto statement-header-scopes/use.kt:34:9 "println" -> not_found "No matching local or imported definition"
+goto statement-header-scopes/use.kt:36:13 "value" -> ok statement-header-scopes/use.kt:2:5-2:10 variable "value" prov={"backend":"native","confidence":"high","resolution":"exact"}
+goto statement-header-scopes/use.kt:36:5 "println" -> not_found "No matching local or imported definition"
+goto statement-header-scopes/use.kt:39:18 "children" -> ok statement-header-scopes/use.kt:39:18-39:26 variable "children" prov={"backend":"native","confidence":"high","resolution":"exact"}
+goto statement-header-scopes/use.kt:39:28 "List" -> not_found "No matching local or imported definition"
+goto statement-header-scopes/use.kt:39:33 "Branch" -> ok statement-header-scopes/use.kt:39:7-39:13 class "Branch" prov={"backend":"native","confidence":"high","resolution":"exact"}
+goto statement-header-scopes/use.kt:39:7 "Branch" -> ok statement-header-scopes/use.kt:39:7-39:13 class "Branch" prov={"backend":"native","confidence":"high","resolution":"exact"}
+goto statement-header-scopes/use.kt:41:10 "item" -> ok statement-header-scopes/use.kt:41:10-41:14 variable "item" prov={"backend":"native","confidence":"high","resolution":"exact"}
+goto statement-header-scopes/use.kt:41:16 "Branch" -> ok statement-header-scopes/use.kt:39:7-39:13 class "Branch" prov={"backend":"native","confidence":"high","resolution":"exact"}
+goto statement-header-scopes/use.kt:41:5 "walk" -> ok statement-header-scopes/use.kt:41:5-41:9 function "walk" prov={"backend":"native","confidence":"high","resolution":"exact"}
+goto statement-header-scopes/use.kt:43:10 "item" -> ok statement-header-scopes/use.kt:43:10-43:14 variable "item" prov={"backend":"native","confidence":"high","resolution":"exact"}
+goto statement-header-scopes/use.kt:44:14 "children" -> ok statement-header-scopes/use.kt:39:18-39:26 variable "children" via={"exportedName":"children"} prov={"backend":"native","confidence":"medium","resolution":"member-access"}
+goto statement-header-scopes/use.kt:44:9 "item" -> ok statement-header-scopes/use.kt:41:10-41:14 variable "item" prov={"backend":"native","confidence":"high","resolution":"exact"}
+goto statement-header-scopes/use.kt:46:17 "item" -> ok statement-header-scopes/use.kt:43:10-43:14 variable "item" prov={"backend":"native","confidence":"high","resolution":"exact"}
+goto statement-header-scopes/use.kt:46:9 "println" -> not_found "No matching local or imported definition"
+goto statement-header-scopes/use.kt:48:13 "item" -> ok statement-header-scopes/use.kt:41:10-41:14 variable "item" prov={"backend":"native","confidence":"high","resolution":"exact"}
+goto statement-header-scopes/use.kt:48:5 "println" -> not_found "No matching local or imported definition"
+goto statement-header-scopes/use.kt:4:16 "List" -> not_found "No matching local or imported definition"
+goto statement-header-scopes/use.kt:4:27 "Int" -> not_found "No matching local or imported definition"
+goto statement-header-scopes/use.kt:4:5 "run" -> ok statement-header-scopes/use.kt:4:5-4:8 function "run" prov={"backend":"native","confidence":"high","resolution":"exact"}
+goto statement-header-scopes/use.kt:4:9 "items" -> ok statement-header-scopes/use.kt:4:9-4:14 variable "items" prov={"backend":"native","confidence":"high","resolution":"exact"}
+goto statement-header-scopes/use.kt:5:13 "item" -> ok statement-header-scopes/use.kt:1:5-1:9 function "item" prov={"backend":"native","confidence":"high","resolution":"exact"}
+goto statement-header-scopes/use.kt:5:5 "println" -> not_found "No matching local or imported definition"
+goto statement-header-scopes/use.kt:7:10 "item" -> ok statement-header-scopes/use.kt:7:10-7:14 variable "item" prov={"backend":"native","confidence":"high","resolution":"exact"}
+goto statement-header-scopes/use.kt:7:18 "items" -> ok statement-header-scopes/use.kt:4:9-4:14 variable "items" prov={"backend":"native","confidence":"high","resolution":"exact"}
+goto statement-header-scopes/use.kt:8:17 "item" -> ok statement-header-scopes/use.kt:7:10-7:14 variable "item" prov={"backend":"native","confidence":"high","resolution":"exact"}
+goto statement-header-scopes/use.kt:8:9 "println" -> not_found "No matching local or imported definition"
+goto statement-header-scopes/use.kt:9:14 "item" -> ok statement-header-scopes/use.kt:9:14-9:18 variable "item" prov={"backend":"native","confidence":"high","resolution":"exact"}
+goto statement-header-scopes/use.kt:9:22 "items" -> ok statement-header-scopes/use.kt:4:9-4:14 variable "items" prov={"backend":"native","confidence":"high","resolution":"exact"}
 goto static-argument/Members.kt:11:7 "B" -> ok static-argument/Members.kt:11:7-11:8 class "B" prov={"backend":"native","confidence":"high","resolution":"exact"}
 goto static-argument/Members.kt:13:9 "ONE_MB" -> ok static-argument/Members.kt:13:9-13:15 variable "ONE_MB" prov={"backend":"native","confidence":"high","resolution":"exact"}
 goto static-argument/Members.kt:14:9 "timedOut" -> ok static-argument/Members.kt:14:9-14:17 variable "timedOut" prov={"backend":"native","confidence":"high","resolution":"exact"}
@@ -984,7 +1047,7 @@ goto vararg-value/model/Repo.kt:1:9 "model" -> not_found "No matching local or i
 goto vararg-value/model/Repo.kt:3:7 "Repo" -> ok vararg-value/model/Repo.kt:3:7-3:11 class "Repo" prov={"backend":"native","confidence":"high","resolution":"exact"}
 goto vararg-value/model/Repo.kt:4:7 "size" -> ok vararg-value/model/Repo.kt:4:7-4:11 variable "size" prov={"backend":"native","confidence":"high","resolution":"exact"}
 project tests/edge-corpus/kotlin/companion-outer files=2 goto=23 declarations=9 referenceTargets=9
-project tests/edge-corpus/kotlin/cross-file-receivers files=5 goto=173 declarations=64 referenceTargets=65
+project tests/edge-corpus/kotlin/cross-file-receivers files=5 goto=173 declarations=65 referenceTargets=65
 project tests/edge-corpus/kotlin/data-class-copy-named-arg-rename files=2 goto=25 declarations=8 referenceTargets=8
 project tests/edge-corpus/kotlin/imported-extension files=4 goto=81 declarations=28 referenceTargets=28
 project tests/edge-corpus/kotlin/navigation files=9 goto=327 declarations=97 referenceTargets=97
@@ -992,6 +1055,7 @@ project tests/edge-corpus/kotlin/outside-supertype files=1 goto=9 declarations=2
 project tests/edge-corpus/kotlin/platform-extension files=7 goto=65 declarations=22 referenceTargets=22
 project tests/edge-corpus/kotlin/receiver-guards files=11 goto=106 declarations=41 referenceTargets=41
 project tests/edge-corpus/kotlin/receiver-scope files=3 goto=81 declarations=28 referenceTargets=29
+project tests/edge-corpus/kotlin/statement-header-scopes files=1 goto=62 declarations=14 referenceTargets=14
 project tests/edge-corpus/kotlin/static-argument files=1 goto=23 declarations=13 referenceTargets=13
 project tests/edge-corpus/kotlin/vararg-value files=2 goto=22 declarations=9 referenceTargets=9
 ref companion-outer/app/Main.kt:10:7-10:15 function "instance" -> companion-outer/app/Main.kt:10:7-10:15 order=0
@@ -1610,6 +1674,44 @@ ref receiver-scope/b/Repo.kt:2:7-2:11 class "Repo" -> receiver-scope/app/Main.kt
 ref receiver-scope/b/Repo.kt:2:7-2:11 class "Repo" -> receiver-scope/app/Main.kt:4:48-4:53 order=4 via={"import":{"explicitAlias":true,"from":"b.Repo","imported":"Repo","importedRange":"3:10-3:14@35:39","kind":"named","local":"Other","localRange":"3:18-3:23@43:48","resolved":"receiver-scope/b/Repo.kt","typeOnly":false}} prov={"backend":"native","confidence":"high","resolution":"import"}
 ref receiver-scope/b/Repo.kt:2:7-2:11 class "Repo" -> receiver-scope/app/Main.kt:7:28-7:33 order=5 via={"import":{"explicitAlias":true,"from":"b.Repo","imported":"Repo","importedRange":"3:10-3:14@35:39","kind":"named","local":"Other","localRange":"3:18-3:23@43:48","resolved":"receiver-scope/b/Repo.kt","typeOnly":false}} prov={"backend":"native","confidence":"high","resolution":"import"}
 ref receiver-scope/b/Repo.kt:2:7-2:11 class "Repo" -> receiver-scope/b/Repo.kt:2:7-2:11 order=9
+ref statement-header-scopes/use.kt:14:10-14:14 variable "item" -> statement-header-scopes/use.kt:14:10-14:14 order=0
+ref statement-header-scopes/use.kt:14:10-14:14 variable "item" -> statement-header-scopes/use.kt:15:17-15:21 order=1
+ref statement-header-scopes/use.kt:1:5-1:9 function "item" -> statement-header-scopes/use.kt:17:13-17:17 order=2
+ref statement-header-scopes/use.kt:1:5-1:9 function "item" -> statement-header-scopes/use.kt:1:5-1:9 order=0
+ref statement-header-scopes/use.kt:1:5-1:9 function "item" -> statement-header-scopes/use.kt:5:13-5:17 order=1
+ref statement-header-scopes/use.kt:21:15-21:20 variable "value" -> statement-header-scopes/use.kt:21:15-21:20 order=0
+ref statement-header-scopes/use.kt:21:15-21:20 variable "value" -> statement-header-scopes/use.kt:24:22-24:27 order=1
+ref statement-header-scopes/use.kt:21:15-21:20 variable "value" -> statement-header-scopes/use.kt:25:25-25:30 order=2
+ref statement-header-scopes/use.kt:2:5-2:10 variable "value" -> statement-header-scopes/use.kt:19:13-19:18 order=1
+ref statement-header-scopes/use.kt:2:5-2:10 variable "value" -> statement-header-scopes/use.kt:22:9-22:14 order=2
+ref statement-header-scopes/use.kt:2:5-2:10 variable "value" -> statement-header-scopes/use.kt:27:13-27:18 order=3
+ref statement-header-scopes/use.kt:2:5-2:10 variable "value" -> statement-header-scopes/use.kt:29:17-29:22 order=4
+ref statement-header-scopes/use.kt:2:5-2:10 variable "value" -> statement-header-scopes/use.kt:2:5-2:10 order=0
+ref statement-header-scopes/use.kt:2:5-2:10 variable "value" -> statement-header-scopes/use.kt:34:17-34:22 order=5
+ref statement-header-scopes/use.kt:2:5-2:10 variable "value" -> statement-header-scopes/use.kt:36:13-36:18 order=6
+ref statement-header-scopes/use.kt:30:14-30:19 variable "value" -> statement-header-scopes/use.kt:30:14-30:19 order=0
+ref statement-header-scopes/use.kt:30:14-30:19 variable "value" -> statement-header-scopes/use.kt:32:17-32:22 order=1
+ref statement-header-scopes/use.kt:39:18-39:26 variable "children" -> statement-header-scopes/use.kt:39:18-39:26 order=0
+ref statement-header-scopes/use.kt:39:18-39:26 variable "children" -> statement-header-scopes/use.kt:44:14-44:22 order=1 prov={"backend":"native","confidence":"medium","resolution":"member-access"}
+ref statement-header-scopes/use.kt:39:7-39:13 class "Branch" -> statement-header-scopes/use.kt:39:33-39:39 order=1
+ref statement-header-scopes/use.kt:39:7-39:13 class "Branch" -> statement-header-scopes/use.kt:39:7-39:13 order=0
+ref statement-header-scopes/use.kt:39:7-39:13 class "Branch" -> statement-header-scopes/use.kt:41:16-41:22 order=2
+ref statement-header-scopes/use.kt:41:10-41:14 variable "item" -> statement-header-scopes/use.kt:41:10-41:14 order=0
+ref statement-header-scopes/use.kt:41:10-41:14 variable "item" -> statement-header-scopes/use.kt:44:9-44:13 order=1
+ref statement-header-scopes/use.kt:41:10-41:14 variable "item" -> statement-header-scopes/use.kt:48:13-48:17 order=2
+ref statement-header-scopes/use.kt:41:5-41:9 function "walk" -> statement-header-scopes/use.kt:41:5-41:9 order=0
+ref statement-header-scopes/use.kt:43:10-43:14 variable "item" -> statement-header-scopes/use.kt:43:10-43:14 order=0
+ref statement-header-scopes/use.kt:43:10-43:14 variable "item" -> statement-header-scopes/use.kt:46:17-46:21 order=1
+ref statement-header-scopes/use.kt:4:5-4:8 function "run" -> statement-header-scopes/use.kt:4:5-4:8 order=0
+ref statement-header-scopes/use.kt:4:9-4:14 variable "items" -> statement-header-scopes/use.kt:14:18-14:23 order=3
+ref statement-header-scopes/use.kt:4:9-4:14 variable "items" -> statement-header-scopes/use.kt:4:9-4:14 order=0
+ref statement-header-scopes/use.kt:4:9-4:14 variable "items" -> statement-header-scopes/use.kt:7:18-7:23 order=1
+ref statement-header-scopes/use.kt:4:9-4:14 variable "items" -> statement-header-scopes/use.kt:9:22-9:27 order=2
+ref statement-header-scopes/use.kt:7:10-7:14 variable "item" -> statement-header-scopes/use.kt:12:17-12:21 order=2
+ref statement-header-scopes/use.kt:7:10-7:14 variable "item" -> statement-header-scopes/use.kt:7:10-7:14 order=0
+ref statement-header-scopes/use.kt:7:10-7:14 variable "item" -> statement-header-scopes/use.kt:8:17-8:21 order=1
+ref statement-header-scopes/use.kt:9:14-9:18 variable "item" -> statement-header-scopes/use.kt:10:21-10:25 order=1
+ref statement-header-scopes/use.kt:9:14-9:18 variable "item" -> statement-header-scopes/use.kt:9:14-9:18 order=0
 ref static-argument/Members.kt:11:7-11:8 class "B" -> static-argument/Members.kt:11:7-11:8 order=0
 ref static-argument/Members.kt:13:9-13:15 variable "ONE_MB" -> static-argument/Members.kt:13:9-13:15 order=0
 ref static-argument/Members.kt:14:9-14:17 variable "timedOut" -> static-argument/Members.kt:14:9-14:17 order=0
@@ -1949,6 +2051,20 @@ refs receiver-scope/app/Main.kt:9:9-9:10 function "q" -> ok receiver-scope/app/M
 refs receiver-scope/b/Repo.kt:2:18-2:22 function "save" -> ok receiver-scope/b/Repo.kt:2:18-2:22 function "save" coverage=partial scope=indexed_candidates reasons=["strategy_unavailable"] affected=["receiver-scope/app/Main.kt"] count=4 prov={"backend":"native","confidence":"high","resolution":"exact"}
 refs receiver-scope/b/Repo.kt:2:34-2:35 variable "n" -> ok receiver-scope/b/Repo.kt:2:34-2:35 variable "n" coverage=complete scope=indexed_candidates reasons=[] affected=[] count=1 prov={"backend":"native","confidence":"high","resolution":"exact"}
 refs receiver-scope/b/Repo.kt:2:7-2:11 class "Repo" -> ok receiver-scope/b/Repo.kt:2:7-2:11 class "Repo" coverage=complete scope=indexed_candidates reasons=[] affected=[] count=10 prov={"backend":"native","confidence":"high","resolution":"exact"}
+refs statement-header-scopes/use.kt:14:10-14:14 variable "item" -> ok statement-header-scopes/use.kt:14:10-14:14 variable "item" coverage=complete scope=indexed_candidates reasons=[] affected=[] count=2 prov={"backend":"native","confidence":"high","resolution":"exact"}
+refs statement-header-scopes/use.kt:1:5-1:9 function "item" -> ok statement-header-scopes/use.kt:1:5-1:9 function "item" coverage=complete scope=indexed_candidates reasons=[] affected=[] count=3 prov={"backend":"native","confidence":"high","resolution":"exact"}
+refs statement-header-scopes/use.kt:21:15-21:20 variable "value" -> ok statement-header-scopes/use.kt:21:15-21:20 variable "value" coverage=complete scope=indexed_candidates reasons=[] affected=[] count=3 prov={"backend":"native","confidence":"high","resolution":"exact"}
+refs statement-header-scopes/use.kt:2:5-2:10 variable "value" -> ok statement-header-scopes/use.kt:2:5-2:10 variable "value" coverage=complete scope=indexed_candidates reasons=[] affected=[] count=7 prov={"backend":"native","confidence":"high","resolution":"exact"}
+refs statement-header-scopes/use.kt:30:14-30:19 variable "value" -> ok statement-header-scopes/use.kt:30:14-30:19 variable "value" coverage=complete scope=indexed_candidates reasons=[] affected=[] count=2 prov={"backend":"native","confidence":"high","resolution":"exact"}
+refs statement-header-scopes/use.kt:39:18-39:26 variable "children" -> ok statement-header-scopes/use.kt:39:18-39:26 variable "children" coverage=complete scope=indexed_candidates reasons=[] affected=[] count=2 prov={"backend":"native","confidence":"high","resolution":"exact"}
+refs statement-header-scopes/use.kt:39:7-39:13 class "Branch" -> ok statement-header-scopes/use.kt:39:7-39:13 class "Branch" coverage=complete scope=indexed_candidates reasons=[] affected=[] count=3 prov={"backend":"native","confidence":"high","resolution":"exact"}
+refs statement-header-scopes/use.kt:41:10-41:14 variable "item" -> ok statement-header-scopes/use.kt:41:10-41:14 variable "item" coverage=complete scope=indexed_candidates reasons=[] affected=[] count=3 prov={"backend":"native","confidence":"high","resolution":"exact"}
+refs statement-header-scopes/use.kt:41:5-41:9 function "walk" -> ok statement-header-scopes/use.kt:41:5-41:9 function "walk" coverage=complete scope=indexed_candidates reasons=[] affected=[] count=1 prov={"backend":"native","confidence":"high","resolution":"exact"}
+refs statement-header-scopes/use.kt:43:10-43:14 variable "item" -> ok statement-header-scopes/use.kt:43:10-43:14 variable "item" coverage=complete scope=indexed_candidates reasons=[] affected=[] count=2 prov={"backend":"native","confidence":"high","resolution":"exact"}
+refs statement-header-scopes/use.kt:4:5-4:8 function "run" -> ok statement-header-scopes/use.kt:4:5-4:8 function "run" coverage=complete scope=indexed_candidates reasons=[] affected=[] count=1 prov={"backend":"native","confidence":"high","resolution":"exact"}
+refs statement-header-scopes/use.kt:4:9-4:14 variable "items" -> ok statement-header-scopes/use.kt:4:9-4:14 variable "items" coverage=complete scope=indexed_candidates reasons=[] affected=[] count=4 prov={"backend":"native","confidence":"high","resolution":"exact"}
+refs statement-header-scopes/use.kt:7:10-7:14 variable "item" -> ok statement-header-scopes/use.kt:7:10-7:14 variable "item" coverage=complete scope=indexed_candidates reasons=[] affected=[] count=3 prov={"backend":"native","confidence":"high","resolution":"exact"}
+refs statement-header-scopes/use.kt:9:14-9:18 variable "item" -> ok statement-header-scopes/use.kt:9:14-9:18 variable "item" coverage=complete scope=indexed_candidates reasons=[] affected=[] count=2 prov={"backend":"native","confidence":"high","resolution":"exact"}
 refs static-argument/Members.kt:11:7-11:8 class "B" -> ok static-argument/Members.kt:11:7-11:8 class "B" coverage=complete scope=indexed_candidates reasons=[] affected=[] count=1 prov={"backend":"native","confidence":"high","resolution":"exact"}
 refs static-argument/Members.kt:13:9-13:15 variable "ONE_MB" -> ok static-argument/Members.kt:13:9-13:15 variable "ONE_MB" coverage=complete scope=indexed_candidates reasons=[] affected=[] count=1 prov={"backend":"native","confidence":"high","resolution":"exact"}
 refs static-argument/Members.kt:14:9-14:17 variable "timedOut" -> ok static-argument/Members.kt:14:9-14:17 variable "timedOut" coverage=complete scope=indexed_candidates reasons=[] affected=[] count=1 prov={"backend":"native","confidence":"high","resolution":"exact"}

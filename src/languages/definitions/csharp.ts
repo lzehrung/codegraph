@@ -44,6 +44,8 @@ const createsCsharpBlockScope = nodeTypeIn([
   "foreach_statement",
   "catch_clause",
   "for_statement",
+  "using_statement",
+  "fixed_statement",
   "while_statement",
   "switch_body",
   "switch_expression_arm",
@@ -166,6 +168,8 @@ export const CSHARP_DEF: LanguageDefinition = {
       (local_function_statement name: (identifier) @name)
       (property_declaration name: (identifier) @name)
       (variable_declarator name: (identifier) @name)
+      (foreach_statement left: (identifier) @name)
+      (catch_declaration name: (identifier) @name)
       (declaration_pattern name: (identifier) @name)
       (from_clause name: (identifier) @name)
       (let_clause . (identifier) @name)

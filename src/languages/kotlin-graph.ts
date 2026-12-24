@@ -133,16 +133,30 @@ function kotlinConstructorParameterVisibleAt(parameter: SyntaxNodeLike, use: Syn
   return false;
 }
 
-/** An outer instance property is not a lexical value of its enclosing class's companion. */
+/** Kotlin header initializers read the enclosing binding before introducing their own name. */
+function kotlinHeaderBindingVisibleAt(parent: SyntaxNodeLike | null, use: SyntaxNodeLike): boolean {
+  if (parent?.type === "when_subject") return use.startIndex >= parent.endIndex;
+  const loop = parent?.type === "multi_variable_declaration" ? parent.parent : parent;
+  if (loop?.type !== "for_statement") return true;
+  for (let index = 0; ; index += 1) {
+    const child = loop.child(index);
+    if (!child) return false;
+    if (child.type === ")") return use.startIndex >= child.endIndex;
+  }
+}
+
+/** Header bindings start after their input, and companion objects cannot read outer instance properties. */
 export function kotlinBindingVisibleAt(declaration: SyntaxNodeLike, use: SyntaxNodeLike): boolean {
   const binding = declaration.parent;
   let owner: SyntaxNodeLike | null | undefined;
   if (binding?.type === "class_parameter") {
     if (!kotlinClassParameterIsProperty(binding)) return kotlinConstructorParameterVisibleAt(binding, use);
     owner = binding.parent?.parent?.parent;
-  } else if (binding?.type === "variable_declaration" && binding.parent?.type === "property_declaration") {
-    const body = binding.parent.parent;
-    if (kotlinIsClassBody(body)) owner = body?.parent;
+  } else if (binding?.type === "variable_declaration") {
+    const parent = binding.parent;
+    if (parent?.type === "property_declaration") {
+      if (kotlinIsClassBody(parent.parent)) owner = parent.parent?.parent;
+    } else if (declaration.startIndex !== use.startIndex && !kotlinHeaderBindingVisibleAt(parent, use)) return false;
   }
   if (owner?.type !== "class_declaration") return true;
   for (let current = use.parent; current && current.id !== owner.id; current = current.parent) {

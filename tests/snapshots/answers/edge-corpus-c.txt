@@ -16,6 +16,7 @@ file receiver-guards/func-ptr-field-vs-free-fn/a.h language=c identifiers=11 dec
 file receiver-guards/func-ptr-field-vs-free-fn/main.c language=c identifiers=18 declarations=7 syntax=available
 file receiver-guards/tag-vs-typedef-same-name/main.c language=c identifiers=10 declarations=7 syntax=available
 file receiver-guards/two-structs-same-field/main.c language=c identifiers=9 declarations=6 syntax=available
+file statement-header-scopes/use.c language=c identifiers=11 declarations=4 syntax=available
 file translation-units/api.c language=c identifiers=15 declarations=9 syntax=available
 file translation-units/api.h language=c identifiers=26 declarations=24 syntax=available
 file translation-units/consumer.c language=c identifiers=67 declarations=22 syntax=available
@@ -171,6 +172,17 @@ goto receiver-guards/two-structs-same-field/main.c:3:19 "p" -> ok receiver-guard
 goto receiver-guards/two-structs-same-field/main.c:3:5 "run" -> ok receiver-guards/two-structs-same-field/main.c:3:5-3:8 function "run" prov={"backend":"native","confidence":"high","resolution":"exact"}
 goto receiver-guards/two-structs-same-field/main.c:4:10 "p" -> ok receiver-guards/two-structs-same-field/main.c:3:19-3:20 variable "p" prov={"backend":"native","confidence":"high","resolution":"exact"}
 goto receiver-guards/two-structs-same-field/main.c:4:13 "value" -> ok receiver-guards/two-structs-same-field/main.c:1:16-1:21 variable "value" prov={"backend":"native","confidence":"high","resolution":"member-access"}
+goto statement-header-scopes/use.c:10:12 "total" -> ok statement-header-scopes/use.c:3:9-3:14 variable "total" prov={"backend":"native","confidence":"high","resolution":"exact"}
+goto statement-header-scopes/use.c:10:20 "value" -> ok statement-header-scopes/use.c:1:12-1:17 variable "value" prov={"backend":"native","confidence":"high","resolution":"exact"}
+goto statement-header-scopes/use.c:1:12 "value" -> ok statement-header-scopes/use.c:1:12-1:17 variable "value" prov={"backend":"native","confidence":"high","resolution":"exact"}
+goto statement-header-scopes/use.c:2:5 "scope" -> ok statement-header-scopes/use.c:2:5-2:10 function "scope" prov={"backend":"native","confidence":"high","resolution":"exact"}
+goto statement-header-scopes/use.c:3:17 "value" -> ok statement-header-scopes/use.c:1:12-1:17 variable "value" prov={"backend":"native","confidence":"high","resolution":"exact"}
+goto statement-header-scopes/use.c:3:9 "total" -> ok statement-header-scopes/use.c:3:9-3:14 variable "total" prov={"backend":"native","confidence":"high","resolution":"exact"}
+goto statement-header-scopes/use.c:5:14 "value" -> ok statement-header-scopes/use.c:5:14-5:19 variable "value" prov={"backend":"native","confidence":"high","resolution":"exact"}
+goto statement-header-scopes/use.c:6:10 "value" -> ok statement-header-scopes/use.c:5:14-5:19 variable "value" prov={"backend":"native","confidence":"high","resolution":"exact"}
+goto statement-header-scopes/use.c:7:12 "value" -> ok statement-header-scopes/use.c:5:14-5:19 variable "value" prov={"backend":"native","confidence":"high","resolution":"exact"}
+goto statement-header-scopes/use.c:8:18 "value" -> ok statement-header-scopes/use.c:5:14-5:19 variable "value" prov={"backend":"native","confidence":"high","resolution":"exact"}
+goto statement-header-scopes/use.c:8:9 "total" -> ok statement-header-scopes/use.c:3:9-3:14 variable "total" prov={"backend":"native","confidence":"high","resolution":"exact"}
 goto translation-units/api.c:11:21 "input" -> ok translation-units/api.c:11:21-11:26 variable "input" prov={"backend":"native","confidence":"high","resolution":"exact"}
 goto translation-units/api.c:11:5 "shared_name" -> ok translation-units/api.c:11:5-11:16 function "shared_name" prov={"backend":"native","confidence":"high","resolution":"exact"}
 goto translation-units/api.c:12:12 "input" -> ok translation-units/api.c:11:21-11:26 variable "input" prov={"backend":"native","confidence":"high","resolution":"exact"}
@@ -282,6 +294,7 @@ goto translation-units/consumer.c:7:12 "input" -> ok translation-units/consumer.
 project tests/edge-corpus/c/designated-initializer-field-rename files=2 goto=10 declarations=7 referenceTargets=7
 project tests/edge-corpus/c/header-receivers files=7 goto=85 declarations=42 referenceTargets=50
 project tests/edge-corpus/c/receiver-guards files=6 goto=57 declarations=36 referenceTargets=41
+project tests/edge-corpus/c/statement-header-scopes files=1 goto=11 declarations=4 referenceTargets=4
 project tests/edge-corpus/c/translation-units files=3 goto=108 declarations=55 referenceTargets=56
 ref designated-initializer-field-rename/a.h:1:8-1:12 class "Repo" -> designated-initializer-field-rename/a.h:1:8-1:12 order=0
 ref designated-initializer-field-rename/a.h:1:8-1:12 class "Repo" -> designated-initializer-field-rename/main.c:3:10-3:14 order=1 via={"import":{"cNamespace":"tag","from":"a.h","imported":"Repo","includeForm":"literal","kind":"named","local":"Repo","resolved":"designated-initializer-field-rename/a.h","typeOnly":false}} prov={"backend":"native","confidence":"high","resolution":"import"}
@@ -473,6 +486,17 @@ ref receiver-guards/two-structs-same-field/main.c:3:16-3:17 class "A" -> receive
 ref receiver-guards/two-structs-same-field/main.c:3:19-3:20 variable "p" -> receiver-guards/two-structs-same-field/main.c:3:19-3:20 order=0
 ref receiver-guards/two-structs-same-field/main.c:3:19-3:20 variable "p" -> receiver-guards/two-structs-same-field/main.c:4:10-4:11 order=1
 ref receiver-guards/two-structs-same-field/main.c:3:5-3:8 function "run" -> receiver-guards/two-structs-same-field/main.c:3:5-3:8 order=0
+ref statement-header-scopes/use.c:1:12-1:17 variable "value" -> statement-header-scopes/use.c:10:20-10:25 order=2
+ref statement-header-scopes/use.c:1:12-1:17 variable "value" -> statement-header-scopes/use.c:1:12-1:17 order=0
+ref statement-header-scopes/use.c:1:12-1:17 variable "value" -> statement-header-scopes/use.c:3:17-3:22 order=1
+ref statement-header-scopes/use.c:2:5-2:10 function "scope" -> statement-header-scopes/use.c:2:5-2:10 order=0
+ref statement-header-scopes/use.c:3:9-3:14 variable "total" -> statement-header-scopes/use.c:10:12-10:17 order=2
+ref statement-header-scopes/use.c:3:9-3:14 variable "total" -> statement-header-scopes/use.c:3:9-3:14 order=0
+ref statement-header-scopes/use.c:3:9-3:14 variable "total" -> statement-header-scopes/use.c:8:9-8:14 order=1
+ref statement-header-scopes/use.c:5:14-5:19 variable "value" -> statement-header-scopes/use.c:5:14-5:19 order=0
+ref statement-header-scopes/use.c:5:14-5:19 variable "value" -> statement-header-scopes/use.c:6:10-6:15 order=1
+ref statement-header-scopes/use.c:5:14-5:19 variable "value" -> statement-header-scopes/use.c:7:12-7:17 order=2
+ref statement-header-scopes/use.c:5:14-5:19 variable "value" -> statement-header-scopes/use.c:8:18-8:23 order=3
 ref translation-units/api.c:11:21-11:26 variable "input" -> translation-units/api.c:11:21-11:26 order=0
 ref translation-units/api.c:11:21-11:26 variable "input" -> translation-units/api.c:12:12-12:17 order=1
 ref translation-units/api.c:11:5-11:16 function "shared_name" -> translation-units/api.c:11:5-11:16 order=0
@@ -685,6 +709,10 @@ refs receiver-guards/two-structs-same-field/main.c:2:8-2:9 class "B" -> ok recei
 refs receiver-guards/two-structs-same-field/main.c:3:16-3:17 class "A" -> ok receiver-guards/two-structs-same-field/main.c:1:8-1:9 class "A" coverage=complete scope=indexed_candidates reasons=[] affected=[] count=2 prov={"backend":"native","confidence":"high","resolution":"exact"}
 refs receiver-guards/two-structs-same-field/main.c:3:19-3:20 variable "p" -> ok receiver-guards/two-structs-same-field/main.c:3:19-3:20 variable "p" coverage=complete scope=indexed_candidates reasons=[] affected=[] count=2 prov={"backend":"native","confidence":"high","resolution":"exact"}
 refs receiver-guards/two-structs-same-field/main.c:3:5-3:8 function "run" -> ok receiver-guards/two-structs-same-field/main.c:3:5-3:8 function "run" coverage=complete scope=indexed_candidates reasons=[] affected=[] count=1 prov={"backend":"native","confidence":"high","resolution":"exact"}
+refs statement-header-scopes/use.c:1:12-1:17 variable "value" -> ok statement-header-scopes/use.c:1:12-1:17 variable "value" coverage=complete scope=indexed_candidates reasons=[] affected=[] count=3 prov={"backend":"native","confidence":"high","resolution":"exact"}
+refs statement-header-scopes/use.c:2:5-2:10 function "scope" -> ok statement-header-scopes/use.c:2:5-2:10 function "scope" coverage=complete scope=indexed_candidates reasons=[] affected=[] count=1 prov={"backend":"native","confidence":"high","resolution":"exact"}
+refs statement-header-scopes/use.c:3:9-3:14 variable "total" -> ok statement-header-scopes/use.c:3:9-3:14 variable "total" coverage=complete scope=indexed_candidates reasons=[] affected=[] count=3 prov={"backend":"native","confidence":"high","resolution":"exact"}
+refs statement-header-scopes/use.c:5:14-5:19 variable "value" -> ok statement-header-scopes/use.c:5:14-5:19 variable "value" coverage=complete scope=indexed_candidates reasons=[] affected=[] count=4 prov={"backend":"native","confidence":"high","resolution":"exact"}
 refs translation-units/api.c:11:21-11:26 variable "input" -> ok translation-units/api.c:11:21-11:26 variable "input" coverage=complete scope=indexed_candidates reasons=[] affected=[] count=2 prov={"backend":"native","confidence":"high","resolution":"exact"}
 refs translation-units/api.c:11:5-11:16 function "shared_name" -> ok translation-units/api.c:11:5-11:16 function "shared_name" coverage=complete scope=indexed_candidates reasons=[] affected=[] count=3 prov={"backend":"native","confidence":"high","resolution":"exact"}
 refs translation-units/api.c:15:12-15:22 function "local_tool" -> ok translation-units/api.c:15:12-15:22 function "local_tool" coverage=complete scope=indexed_candidates reasons=[] affected=[] count=2 prov={"backend":"native","confidence":"high","resolution":"exact"}

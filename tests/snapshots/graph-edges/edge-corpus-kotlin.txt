@@ -269,6 +269,12 @@ symbol receiver-scope/app/Main.kt::sh@13:9 -[uses]-> receiver-scope/a/Repo.kt::R
 symbol receiver-scope/app/Main.kt::x@18:26 -[calls]-> receiver-scope/b/Repo.kt::save@2:18 site=18:34
 symbol receiver-scope/app/Main.kt::x@18:26 -[member_of]-> receiver-scope/app/Main.kt::In@18:17
 symbol receiver-scope/b/Repo.kt::save@2:18 -[member_of]-> receiver-scope/b/Repo.kt::Repo@2:7
+symbol statement-header-scopes/use.kt::run@4:5 -[calls]-> statement-header-scopes/use.kt::item@14:10 site=15:17
+symbol statement-header-scopes/use.kt::run@4:5 -[calls]-> statement-header-scopes/use.kt::item@1:5 site=17:13
+symbol statement-header-scopes/use.kt::run@4:5 -[calls]-> statement-header-scopes/use.kt::item@1:5 site=5:13
+symbol statement-header-scopes/use.kt::run@4:5 -[calls]-> statement-header-scopes/use.kt::item@7:10 site=12:17
+symbol statement-header-scopes/use.kt::run@4:5 -[calls]-> statement-header-scopes/use.kt::item@7:10 site=8:17
+symbol statement-header-scopes/use.kt::run@4:5 -[calls]-> statement-header-scopes/use.kt::item@9:14 site=10:21
 symbol static-argument/Members.kt::f@4:7 -[calls]-> static-argument/Members.kt::call@2:5 site=4:13
 symbol static-argument/Members.kt::f@4:7 -[member_of]-> static-argument/Members.kt::A@3:7
 symbol static-argument/Members.kt::generic@19:11 -[calls]-> static-argument/Members.kt::call@2:5 site=19:23
