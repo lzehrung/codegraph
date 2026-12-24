@@ -1,0 +1,1 @@
+"""An ordinary regular package."""

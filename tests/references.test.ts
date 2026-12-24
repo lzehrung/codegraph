@@ -286,6 +286,8 @@ import { PYTHON_DOTTED_IMPORT_FILES } from "./helpers/python-dotted-import-fixtu
 import {
   PYTHON_SRC_DECLARATION,
   PYTHON_SRC_DIRECT,
+  PYTHON_SRC_INSIDE_FILES,
+  PYTHON_SRC_INSIDE_USES,
   PYTHON_SRC_LAYOUT_FILES,
   PYTHON_SRC_NESTED,
   PYTHON_SRC_USE,
@@ -11148,16 +11150,23 @@ describe("Python packaged source root references", () => {
   it("collects calls through a re-export and a dotted import without claiming a nested project's call", async () => {
     const root = await fsp.mkdtemp(path.join(os.tmpdir(), "cg-python-src-refs-"));
     try {
-      await writeFixtureFiles(root, PYTHON_SRC_LAYOUT_FILES);
+      await writeFixtureFiles(root, { ...PYTHON_SRC_LAYOUT_FILES, ...PYTHON_SRC_INSIDE_FILES });
       const index = await buildProjectIndex(root, { cache: "off" });
       const refs = await findReferences(index, await requestAt(root, PYTHON_SRC_DECLARATION));
       expect(refs.status).toBe("ok");
       if (refs.status !== "ok") throw new Error("Missing references for the packaged declaration");
       const sites = refs.references.map((ref) => siteOf(root, ref.file, ref.range));
-      for (const site of [PYTHON_SRC_USE, PYTHON_SRC_DIRECT]) {
+      for (const site of [PYTHON_SRC_USE, PYTHON_SRC_DIRECT, ...PYTHON_SRC_INSIDE_USES]) {
         const { column } = await requestAt(root, site);
         expect(sites).toContain(`${site.file}:${site.line}:${column}`);
       }
+      const decoy = await findReferences(
+        index,
+        await requestAt(root, { ...PYTHON_SRC_DECLARATION, file: "src/widget/widget.py" }),
+      );
+      expect(decoy.status).toBe("ok");
+      if (decoy.status !== "ok") throw new Error("Missing source-root decoy");
+      expect(decoy.references.map((ref) => siteOf(root, ref.file, ref.range))).toEqual(["src/widget/widget.py:1:5"]);
       expect(sites).not.toContainEqual(expect.stringContaining(PYTHON_SRC_NESTED.file));
       expect(refs.referenceCoverage.state).toBe("complete");
     } finally {

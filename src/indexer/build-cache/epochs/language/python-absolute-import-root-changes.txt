@@ -1,0 +1,1 @@
+Adding or removing a Python package initializer rechecks absolute imports below it.

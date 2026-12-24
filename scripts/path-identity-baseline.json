@@ -3594,14 +3594,6 @@
       "count": 1
     },
     {
-      "file": "src/util/resolution/python.ts",
-      "rule": "absolute-equality",
-      "symbol": "findPythonPackageAnchor",
-      "fingerprint": "c51b0378d723426a00d3780199c89a9aa775d46f17127054531611149ce9a2a1",
-      "expression": "path . resolve ( dir ) === stop",
-      "count": 1
-    },
-    {
       "file": "src/util/resolution/rust.ts",
       "rule": "absolute-equality",
       "symbol": "findAttributedDeclarationParent::walk",

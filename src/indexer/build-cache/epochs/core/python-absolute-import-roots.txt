@@ -1,0 +1,1 @@
+Absolute Python imports no longer use package directories as fallback roots.

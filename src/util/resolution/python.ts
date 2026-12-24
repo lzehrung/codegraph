@@ -2,7 +2,13 @@ import fs, { type Dirent } from "node:fs";
 import fsp from "node:fs/promises";
 import path from "node:path";
 import { currentProbeCache, probeKind, type FsProbeCache } from "../fs-probe-cache.js";
-import { confineResolvedPath, directoryListingPath, isFilePathWithinRoot, normalizePath } from "../paths.js";
+import {
+  confineResolvedPath,
+  directoryListingPath,
+  fileIdentityKey,
+  isFilePathWithinRoot,
+  normalizePath,
+} from "../paths.js";
 import { fileExists } from "../workspace.js";
 import { listProjectFiles } from "../project-files.js";
 import { normalizePythonIdentifier } from "../python-targets.js";
@@ -17,6 +23,8 @@ import {
 type FileId = string;
 
 type PythonResolution = string | { file: string } | { external: string; candidates?: string[] };
+
+type PythonFallbackRoots = { anchor: string | undefined; parent: string | undefined };
 type PackagingInputs = {
   digest?: string;
   layout?: PythonSourceLayout;
@@ -42,8 +50,8 @@ type PythonBuildProbes = {
   readonly candidates: Map<string, Promise<string | null>>;
   /** The nearest manifest root, by root and importer directory. */
   readonly packageRoots: Map<string, Promise<string>>;
-  /** The topmost directory with `__init__.py` up to the manifest root, by importer directory and manifest root. */
-  readonly anchors: Map<string, Promise<string>>;
+  /** Allowed fallback roots, by project root, importer directory and manifest root. */
+  readonly anchors: Map<string, Promise<PythonFallbackRoots>>;
   /** Module resolutions, by root, importer directory, and specifier. */
   readonly modules: Map<string, Promise<PythonResolution>>;
 };
@@ -146,20 +154,41 @@ function pythonResolutionCacheKey(
   return `${normalizedRoot}::${normalizedFromFile}::${".".repeat(importDotCount)}${moduleName ?? ""}`;
 }
 
-async function findPythonPackageAnchor(startDir: string, stopDir: string): Promise<string> {
+async function findPythonFallbackRoots(
+  root: string,
+  startDir: string,
+  manifestRoot: string,
+): Promise<PythonFallbackRoots> {
   let dir = startDir;
   let topWithInit = startDir;
-  const stop = path.resolve(stopDir);
+  const manifestKey = fileIdentityKey(path.resolve(manifestRoot));
   while (true) {
     if (await fileExists(path.join(dir, "__init__.py"))) {
       topWithInit = dir;
     }
-    if (path.resolve(dir) === stop) break;
+    if (fileIdentityKey(path.resolve(dir)) === manifestKey) break;
     const parent = path.dirname(dir);
     if (parent === dir) break;
     dir = parent;
   }
-  return topWithInit;
+  const files = currentPythonBuildState()?.listedFiles ? await acceptedPythonPaths(root) : undefined;
+  const projectKey = fileIdentityKey(path.resolve(root));
+  const canSearchFrom = async (directory: string): Promise<boolean> => {
+    const resolved = path.resolve(directory);
+    const key = fileIdentityKey(resolved);
+    if (key === projectKey || key === manifestKey) return true;
+    const runtime = `${normalizePath(resolved)}/__init__.py`;
+    const stub = `${runtime}i`;
+    if (files) return !files.has(runtime) && !files.has(stub);
+    // The candidate itself is confined later; do not probe initializers above the project.
+    if (!isFilePathWithinRoot(root, resolved)) return true;
+    return !(await fileExists(runtime)) && !(await fileExists(stub));
+  };
+  const parent = path.dirname(topWithInit);
+  return {
+    anchor: (await canSearchFrom(topWithInit)) ? topWithInit : undefined,
+    parent: (await canSearchFrom(parent)) ? parent : undefined,
+  };
 }
 
 function isPythonSourceFileName(name: string): boolean {
@@ -504,19 +533,16 @@ async function resolvePythonModuleFromDirectory(
   if (accepted) return accepted;
 
   if (importDotCount === 0 && moduleName) {
-    let anchor: string;
-    try {
-      anchor = await rememberInBuild(probes?.anchors, `${fromDir}\0${packageRoot}`, () =>
-        findPythonPackageAnchor(fromDir, packageRoot),
-      );
-    } catch {
-      anchor = packageRoot;
-    }
+    const { anchor, parent } = await rememberInBuild(
+      probes?.anchors,
+      `${projectRoot}\0${fromDir}\0${packageRoot}`,
+      () => findPythonFallbackRoots(projectRoot, fromDir, packageRoot),
+    );
 
     const moduleParts = moduleName.split(".");
-    const parent = path.dirname(anchor);
-    const anchorCandidates = pythonFileCandidates(path.join(anchor, ...moduleParts));
-    if (packaged !== null || isFilePathWithinRoot(packageRoot, parent)) {
+    // Keep only the existing roots, in the same order. An initializer does not establish a new one.
+    const anchorCandidates = anchor ? pythonFileCandidates(path.join(anchor, ...moduleParts)) : [];
+    if (parent && (packaged !== null || isFilePathWithinRoot(packageRoot, parent))) {
       anchorCandidates.unshift(...pythonFileCandidates(path.join(parent, ...moduleParts)));
     }
     const anchored = await firstPythonModule(projectRoot, anchorCandidates, probes);
@@ -528,23 +554,41 @@ async function resolvePythonModuleFromDirectory(
 
 /**
  * A module or package initializer can change a dotted import through any of its prefixes.
- * A leaf added to or removed from a sibling directory does not change the prefix itself.
+ * An initializer also changes the fallback import roots available to files below it.
  */
 export function pythonChangedModuleMatcher(
   files: readonly string[],
-): Promise<() => (specifier: string) => boolean> | undefined {
+): Promise<(importer: string) => (specifier: string) => boolean> | undefined {
   const names = new Set<string>();
+  let initializerDirectories: Set<string> | undefined;
   for (const file of files) {
     const extension = path.extname(file);
     if (extension !== ".py" && extension !== ".pyi") continue;
     const stem = path.basename(file, extension);
-    const name = stem === "__init__" ? path.basename(path.dirname(file)) : stem;
+    let name = stem;
+    if (stem === "__init__") {
+      const directory = path.dirname(file);
+      (initializerDirectories ??= new Set()).add(fileIdentityKey(directory));
+      name = path.basename(directory);
+    }
     names.add(normalizePythonIdentifier(name));
   }
   if (!names.size) return undefined;
+  const isAbsolute = (specifier: string): boolean => !specifier.startsWith(".");
   const matches = (specifier: string): boolean =>
-    !specifier.startsWith(".") && specifier.split(".").some((part) => names.has(normalizePythonIdentifier(part)));
-  return Promise.resolve(() => matches);
+    isAbsolute(specifier) && specifier.split(".").some((part) => names.has(normalizePythonIdentifier(part)));
+  return Promise.resolve((importer) => {
+    if (initializerDirectories) {
+      let directory = path.dirname(importer);
+      while (true) {
+        if (initializerDirectories.has(fileIdentityKey(directory))) return isAbsolute;
+        const parent = path.dirname(directory);
+        if (parent === directory) break;
+        directory = parent;
+      }
+    }
+    return matches;
+  });
 }
 
 export function clearPythonResolutionCache(): void {
