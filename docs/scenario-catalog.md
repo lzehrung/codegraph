@@ -329,7 +329,7 @@ The `c/header-declaration-name` call-form cell checks that a call to an included
 prototype with that name do not have a `uses` edge. The C language tests also keep array bounds
 and bit-field widths in the detailed graph, and keep uses of declaration macros in C and C++.
 
-`tests/languages/c.test.ts` covers unplaced field selectors and designated initializers across an include. References keep their proven sites but are partial where a field use is unplaced.
+`tests/languages/c.test.ts` covers fields of declared receivers, designated initializers, and `offsetof` across includes. Navigation, references, rename edits, and detailed graph edges agree after edits to the header, the include, and the typedef; unproven receivers and macro arguments can keep the field's references partial.
 
 ## C++
 

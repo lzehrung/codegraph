@@ -1,4 +1,4 @@
-import { cTagRole } from "../../languages/definitions/c.js";
+import { cFieldSelector, cTagRole } from "../../languages/definitions/c.js";
 import type { SyntaxNodeLike } from "../../languages/types.js";
 import { fieldIncludesNode } from "../../util/ast.js";
 import { cFamilyAliasDeclarationName } from "./c-family-graph-declarations.js";
@@ -21,6 +21,7 @@ function oldStyleParameter(name: SyntaxNodeLike, list: SyntaxNodeLike): boolean 
 export const cGraphHooks: GraphHooks = {
   callableBindingGroups: "canonical-name",
   aliasExportOptions: { allowLocalFallback: false, cNamespace: "ordinary" },
+  memberReadSelector: cFieldSelector,
   declarationShapes: {
     isAliasDeclarationName: (node, errors, targetKind) =>
       cFamilyAliasDeclarationName(node, errors, targetKind, introducesTag, oldStyleParameter),

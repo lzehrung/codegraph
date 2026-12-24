@@ -1,0 +1,1 @@
+Resolve C offsetof field operands and keep unproven macro field arguments out of safe renames.

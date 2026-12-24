@@ -8,9 +8,7 @@ import type { CallFormOmission, MatrixCell, MatrixExtraEdge } from "../types.js"
 import { writtenReceivers } from "./written.js";
 
 const NO_RECEIVER_DISPATCH =
-  "C has no receiver-based member dispatch. `docs/language-parity.md` names C as the one language " +
-  'excluded from `receiverAwareLanguages`: "C has no methods on types, so a struct function-pointer ' +
-  'call emits no receiver edge."';
+  "C has no methods on types. A struct function-pointer call reads the field, but its runtime callee is unknown.";
 
 const NO_NAMESPACES_OR_RENAMING_IMPORTS =
   "C has no namespaces and no renaming import syntax -- `#include` never binds or renames a name.";

@@ -1,74 +1,71 @@
 import { cFieldSelector } from "../../languages/definitions/c.js";
 import type { SyntaxNodeLike } from "../../languages/types.js";
-import { toRange } from "../../util/ast.js";
 import { bloomFilterMayContainName } from "../../util/bloom-filter.js";
 import { fileIdentityKey } from "../../util/paths.js";
-import {
-  cachedParsedContextForIndexSync,
-  readQuerySourceForIndexSync,
-  tryEnsureParsedContextForIndex,
-} from "../parsed-cache.js";
+import { cppMacroMayName, cppStarImportClosure } from "../navigation-cpp.js";
+import { tryEnsureParsedContextForIndex } from "../parsed-cache.js";
 import { reverseReachableModules } from "../reference-query-index.js";
-import type { MemberLookupPolicy } from "./types.js";
+import { SymbolKind, type ModuleIndex } from "../types.js";
+import type { MemberLookupPolicy, ReceiverReferenceScan } from "./types.js";
 
-function cFieldOwnerNames(name: SyntaxNodeLike): string[] {
-  let record = name.parent;
-  while (record && record.type !== "struct_specifier" && record.type !== "union_specifier") record = record.parent;
-  const tag = record?.childForFieldName("name");
-  const names = tag ? [tag.text] : [];
-  // A direct typedef of the record spells the owner without its tag.
-  const typedef = record?.parent;
-  if (typedef?.type === "type_definition") {
-    for (const child of typedef.namedChildren) {
-      if (child.type === "type_identifier") names.push(child.text);
-    }
-  }
-  return names;
+function argumentCallee(node: SyntaxNodeLike): SyntaxNodeLike | null {
+  if (node.type !== "identifier") return null;
+  let list = node.parent;
+  while (list?.type.endsWith("_expression")) list = list.parent;
+  const call = list?.parent;
+  return list?.type === "argument_list" && call?.type === "call_expression" ? call.childForFieldName("function") : null;
 }
 
-// A comment must end at its first terminator; do not backtrack across adjacent comments.
-const C_TRIVIA = String.raw`(?:\s|/\*(?:[^*]|\*(?!/))*\*/|//[^\r\n]*(?=[\r\n]|$)|\\\r?\n)*`;
-
-function cDesignatorPattern(name: string): RegExp {
-  const escaped = name.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
-  return new RegExp(`\\.${C_TRIVIA}${escaped}${C_TRIVIA}=(?!=)`, "u");
-}
-
-/** Only report the first possible missing use. The normal scan has already collected the proven sites. */
-export const cUnprovenFieldFile: NonNullable<MemberLookupPolicy["findUnprovenReferenceFile"]> = async (
-  index,
-  definition,
-  name,
-  context,
-  hasReference,
+/** An unbound argument can be a macro's field spelling, but a real function takes expressions. */
+export const cFieldArgumentUnproven: NonNullable<MemberLookupPolicy["unprovenReference"]> = (
+  node,
+  _reason,
+  expected,
+  { index, resolve, deps },
 ) => {
-  if (name.type !== "field_identifier" || name.parent?.type !== "field_declaration") return;
-  const spelling = definition.localName;
-  const fieldNames = [spelling];
-  const ownerNames = cFieldOwnerNames(name);
-  const declaringKey = fileIdentityKey(definition.file);
-  let designator: RegExp | undefined;
-  const { modules } = reverseReachableModules(index, [definition.file], { throughImports: true });
-  for (const { file } of modules) {
-    const key = fileIdentityKey(file);
-    const filter = index.bloomFilters?.get(key);
-    if (!bloomFilterMayContainName(filter, context.sup, fieldNames)) continue;
-    let parsed = key === declaringKey ? context : cachedParsedContextForIndexSync(index, file);
-    if (!parsed && !bloomFilterMayContainName(filter, context.sup, ownerNames)) {
-      // A designator may use the record without naming it here, for example through a typedef from an includer.
-      const source = readQuerySourceForIndexSync(index, file);
-      if (source === null) return file;
-      if (!(designator ??= cDesignatorPattern(spelling)).test(source)) continue;
-    }
-    parsed ??= (await tryEnsureParsedContextForIndex(index, file)) ?? undefined;
-    if (!parsed) return file;
-    const visit = (node: SyntaxNodeLike): boolean => {
-      if (cFieldSelector(node) && node.text === spelling && !hasReference(file, toRange(node))) return true;
-      for (const child of node.namedChildren) {
-        if (visit(child)) return true;
-      }
-      return false;
-    };
-    if (visit(parsed.tree.rootNode)) return file;
-  }
+  const callee = expected.type === "field_identifier" ? argumentCallee(node) : null;
+  if (!callee) return false;
+  return resolve(callee).then(async (def) => {
+    if (def?.kind !== SymbolKind.Function) return true;
+    const parsed = await tryEnsureParsedContextForIndex(index, def.file);
+    const parent = parsed && deps.nameNodeForDef(parsed, def)?.parent;
+    return !parent || parent.type.startsWith("preproc_");
+  });
 };
+
+const FIELD_REFERENCES: ReceiverReferenceScan = {
+  additionalSites: {
+    includes: (node) => cFieldSelector(node) || !!argumentCallee(node),
+    unproven: cFieldSelector,
+  },
+  candidates(index, definition, _name, support) {
+    const { modules } = reverseReachableModules(index, [definition.file], { throughImports: true });
+    const names = [definition.localName];
+    const keys = new Set<string>();
+    for (const { file } of modules) {
+      const key = fileIdentityKey(file);
+      if (bloomFilterMayContainName(index.bloomFilters?.get(key), support, names)) keys.add(key);
+    }
+    return {
+      keys,
+      async findUnprovenFile() {
+        // A macro in a sibling include can spell a field without spelling it in the caller.
+        const name = support.normalizeIdentifier(definition.localName);
+        const seen = new Set<ModuleIndex>();
+        for (const module of modules) {
+          for (const imported of cppStarImportClosure(index, module)) {
+            if (seen.has(imported)) continue;
+            seen.add(imported);
+            const { file } = imported;
+            if (!bloomFilterMayContainName(index.bloomFilters?.get(fileIdentityKey(file)), support, names)) continue;
+            const parsed = await tryEnsureParsedContextForIndex(index, file);
+            if (!parsed || cppMacroMayName(index, parsed, name)) return file;
+          }
+        }
+      },
+    };
+  },
+};
+
+export const cFieldReferenceSyntax: NonNullable<MemberLookupPolicy["receiverReferenceSyntax"]> = (name) =>
+  name.type === "field_identifier" ? FIELD_REFERENCES : undefined;

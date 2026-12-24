@@ -176,6 +176,7 @@ type EdgePassContext = ReceiverSyntaxContext & {
   namespaceDeclarationMembers: GraphHooks["namespaceDeclarationMembers"];
   positionedAliasProof: GraphHooks["positionedAliasProof"];
   typeCallsInstantiate: GraphHooks["typeCallsInstantiate"];
+  memberReadSelector: GraphHooks["memberReadSelector"];
   memberCallEdge: MemberLookupPolicy["callEdge"];
   dottedCallsUseMemberLookup: MemberLookupPolicy["dottedCallsUseMemberLookup"];
   graphDeclarationParameters: GraphParameterShapes | undefined;
@@ -1401,6 +1402,8 @@ export async function emitFunctionBodyEdges(
   // C# calls through a dotted receiver (`P.Mix.M()`, `Imported.Outer.Inner.M()`), and `this`/`super` calls in an
   // unnamed type body (`new Base() { ... }`), which no declaration owns for the deferred hierarchy lookup.
   const dottedReceiverCalls: Array<{ fromId: string; access: ReceiverCallAccess }> = [];
+  const { memberReadSelector } = context;
+  let memberReads: { fromId: string; node: SyntaxNodeLike }[] | undefined;
   // An arrow field declared later becomes known callable when its own body is visited.
   const pendingPrivateCalls: Array<{ fromId: string; member: SymbolDef; access: ReceiverCallAccess }> = [];
   const newNodeTypes: Record<string, true> = {
@@ -2060,8 +2063,13 @@ export async function emitFunctionBodyEdges(
       }
       const walkFunctionBody = (node: SyntaxNodeLike, allowCallProcessing: boolean, recordsOwnCall = true): void => {
         if (node !== root && namedBodies.has(node)) return;
-        recordAliasUse(node, fromId);
-        recordMemberUse(node, fromId);
+        // A field selector is not a bare use of a same-named import.
+        if (memberReadSelector?.(node)) {
+          (memberReads ??= []).push({ fromId, node });
+        } else {
+          recordAliasUse(node, fromId);
+          recordMemberUse(node, fromId);
+        }
         const childCalls =
           allowCallProcessing &&
           (recordsOwnCall ? recordCallOrInstantiation(node, fromId) : (visitNode?.(node, fromId) ?? true));
@@ -2167,6 +2175,12 @@ export async function emitFunctionBodyEdges(
   }
   for (const { fromId, member, access } of pendingPrivateCalls) {
     if (isCallTarget(context, member)) recordDefEdge(context, fromId, member, "calls", access.property);
+  }
+  if (memberReads) {
+    for (const { fromId, node } of memberReads) {
+      const member = await context.resolveMemberAccessTarget(node);
+      if (member) recordDefEdge(context, fromId, member, "uses", node);
+    }
   }
   for (const { fromId, access } of dottedReceiverCalls) {
     let boundExtension = false;

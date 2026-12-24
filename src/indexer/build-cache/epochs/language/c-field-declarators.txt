@@ -1,0 +1,1 @@
+Index the names in wrapped C declarators and separate the field namespace from lexical bindings.

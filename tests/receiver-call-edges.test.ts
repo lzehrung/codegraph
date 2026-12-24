@@ -1958,11 +1958,12 @@ nativeDescribe("receiver method call edge language parity", () => {
     expect(outgoingCallCount(graph, callFactory)).toBe(2);
   });
 
-  it("emits no receiver calls edges for C struct-field function pointer calls", async () => {
+  it("keeps C function-pointer table designators and reads separate from a same-named free function", async () => {
     const files: Record<string, string> = {
+      "ops.h": ["void run(void);", "struct Ops { void (*run)(void); };"].join("\n"),
       "ops.c": [
-        "void run(void) {}",
-        "struct Ops { void (*run)(void); };",
+        '#include "ops.h"',
+        "static const struct Ops table = { .run = run };",
         "void go(struct Ops ops) { ops.run(); }",
       ].join("\n"),
     };
@@ -1971,16 +1972,41 @@ nativeDescribe("receiver method call edge language parity", () => {
     const root = roots.at(-1)!;
     const file = path.join(root, "ops.c");
     const index = await buildProjectIndex(root, { cache: "off" });
-    const call = files["ops.c"]!.split("\n")[2]!;
-    const navigation = await goToDefinition(index, { file, line: 3, column: call.indexOf("run") + 1 });
-    expect(navigation.status).toBe("not_found");
-    const references = await findReferences(index, { file, line: 1, column: 6 });
-    expect(references.status).toBe("ok");
-    if (references.status === "ok") {
-      expect(references.references.some((ref) => ref.range.start.line === 3)).toBe(false);
+    const navigation = await goToDefinition(index, { file, line: 3, column: 31 });
+    const field = {
+      kind: "variable",
+      file: expect.stringMatching(/\/ops\.h$/u),
+      range: { start: { line: 2, column: 21 } },
+    };
+    expect(navigation).toMatchObject({ status: "ok", definition: field });
+    expect(await goToDefinition(index, { file, line: 2, column: 36 })).toMatchObject({
+      status: "ok",
+      definition: field,
+    });
+    expect(await goToDefinition(index, { file, line: 2, column: 42 })).toMatchObject({
+      status: "ok",
+      definition: { ...field, kind: "function", range: { start: { line: 1, column: 6 } } },
+    });
+    const header = path.join(root, "ops.h");
+    const declarations = [
+      [1, 6, ["ops.c:2:42", "ops.h:1:6"]],
+      [2, 21, ["ops.c:2:36", "ops.c:3:31", "ops.h:2:21"]],
+    ] as const;
+    for (const [line, column, sites] of declarations) {
+      const references = await findReferences(index, { file: header, line, column });
+      expect(references).toMatchObject({ status: "ok", referenceCoverage: { state: "complete" } });
+      if (references.status !== "ok") throw new Error("Expected references for run");
+      expect(
+        references.references
+          .map(({ file, range: { start } }) => `${path.basename(file)}:${start.line}:${start.column}`)
+          .sort(),
+      ).toEqual(sites);
     }
-    const freeRun = nodeIn(graph, "ops.c", "run");
-    expect(callsiteTexts(graph, freeRun, caller, files)).toBeNull();
+    const freeRun = nodeIn(graph, "ops.h", "run");
+    if (navigation.status !== "ok") throw new Error("Expected the field declaration");
+    const uses = graph.edges.filter((edge) => edge.from === caller && edge.label === "uses").map((edge) => edge.to);
+    expect(uses).toContain(defNodeId(navigation.definition));
+    expect(uses).not.toContain(freeRun);
     expect(outgoingCallCount(graph, caller)).toBe(0);
   });
 });

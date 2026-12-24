@@ -10,20 +10,45 @@ file translation-units/api.c -> translation-units/api.h include=literal raw=api.
 file translation-units/consumer.c -> translation-units/api.h include=literal raw=api.h
 symbol designated-initializer-field-rename/main.c::Decoy@import:tag -[Decoy]-> designated-initializer-field-rename/a.h::Decoy@5:8
 symbol designated-initializer-field-rename/main.c::Repo@import:tag -[Repo]-> designated-initializer-field-rename/a.h::Repo@1:8
+symbol designated-initializer-field-rename/main.c::run@2:5 -[uses]-> designated-initializer-field-rename/a.h::count@2:7 site=3:22
+symbol designated-initializer-field-rename/main.c::run@2:5 -[uses]-> designated-initializer-field-rename/a.h::count@2:7 site=4:12
 symbol header-receivers/anon/main.c::Item@import:ordinary -[Item]-> header-receivers/anon/a.h::Item@1:45
 symbol header-receivers/anon/main.c::Noise@import:tag -[Noise]-> header-receivers/anon/a.h::Noise@2:8
 symbol header-receivers/anon/main.c::use@2:8 -[uses]-> header-receivers/anon/a.h::Item@1:45
+symbol header-receivers/anon/main.c::use@2:8 -[uses]-> header-receivers/anon/a.h::count@1:22 site=3:12
+symbol header-receivers/anon/main.c::use@2:8 -[uses]-> header-receivers/anon/a.h::value@1:36 site=5:11
+symbol header-receivers/anon/main.c::use@2:8 -[uses]-> header-receivers/anon/a.h::value@1:36 site=6:13
+symbol header-receivers/same/main.c::use@8:8 -[uses]-> header-receivers/same/main.c::count@2:22 site=10:12
+symbol header-receivers/same/main.c::use@8:8 -[uses]-> header-receivers/same/main.c::next@1:28 site=9:12
+symbol header-receivers/same/main.c::use@8:8 -[uses]-> header-receivers/same/main.c::value@1:41 site=11:13
 symbol header-receivers/struct/main.c::Item@import:tag -[Item]-> header-receivers/struct/a.h::Item@1:8
 symbol header-receivers/struct/main.c::Noise@import:tag -[Noise]-> header-receivers/struct/a.h::Noise@2:8
+symbol header-receivers/struct/main.c::use@2:8 -[uses]-> header-receivers/struct/a.h::next@1:28 site=3:12
+symbol header-receivers/struct/main.c::use@2:8 -[uses]-> header-receivers/struct/a.h::value@1:41 site=5:11
+symbol header-receivers/struct/main.c::use@2:8 -[uses]-> header-receivers/struct/a.h::value@1:41 site=6:13
 symbol header-receivers/typedef/main.c::Item@import:ordinary -[Item]-> header-receivers/typedef/a.h::Item@1:58
 symbol header-receivers/typedef/main.c::Item@import:tag -[Item]-> header-receivers/typedef/a.h::Item@1:16
 symbol header-receivers/typedef/main.c::Noise@import:tag -[Noise]-> header-receivers/typedef/a.h::Noise@2:8
 symbol header-receivers/typedef/main.c::loc@8:8 -[uses]-> header-receivers/typedef/a.h::Item@1:58
+symbol header-receivers/typedef/main.c::loc@8:8 -[uses]-> header-receivers/typedef/a.h::value@1:49 site=10:13
 symbol header-receivers/typedef/main.c::use@2:8 -[uses]-> header-receivers/typedef/a.h::Item@1:58
+symbol header-receivers/typedef/main.c::use@2:8 -[uses]-> header-receivers/typedef/a.h::next@1:36 site=3:12
+symbol header-receivers/typedef/main.c::use@2:8 -[uses]-> header-receivers/typedef/a.h::value@1:49 site=5:11
+symbol header-receivers/typedef/main.c::use@2:8 -[uses]-> header-receivers/typedef/a.h::value@1:49 site=6:16
 symbol receiver-guards/block-local-struct-shadows-header/main.c::Repo@import:tag -[Repo]-> receiver-guards/block-local-struct-shadows-header/a.h::Repo@1:8
-symbol receiver-guards/func-ptr-field-vs-free-fn/main.c::Repo@import:tag -[Repo]-> receiver-guards/func-ptr-field-vs-free-fn/a.h::Repo@1:8
-symbol receiver-guards/func-ptr-field-vs-free-fn/main.c::run@2:5 -[uses]-> receiver-guards/func-ptr-field-vs-free-fn/a.h::save@4:5
-symbol receiver-guards/func-ptr-field-vs-free-fn/main.c::save@import:ordinary -[save]-> receiver-guards/func-ptr-field-vs-free-fn/a.h::save@4:5
+symbol receiver-guards/block-local-struct-shadows-header/main.c::run@2:5 -[uses]-> receiver-guards/block-local-struct-shadows-header/main.c::count@3:21 site=5:12
+symbol receiver-guards/func-ptr-field-vs-free-fn/main.c::CALLING_CONVENTION@import:ordinary -[CALLING_CONVENTION]-> receiver-guards/func-ptr-field-vs-free-fn/a.h::CALLING_CONVENTION@1:9
+symbol receiver-guards/func-ptr-field-vs-free-fn/main.c::Callback@import:ordinary -[Callback]-> receiver-guards/func-ptr-field-vs-free-fn/a.h::Callback@8:34
+symbol receiver-guards/func-ptr-field-vs-free-fn/main.c::Repo@import:tag -[Repo]-> receiver-guards/func-ptr-field-vs-free-fn/a.h::Repo@2:8
+symbol receiver-guards/func-ptr-field-vs-free-fn/main.c::prefixed@import:ordinary -[prefixed]-> receiver-guards/func-ptr-field-vs-free-fn/a.h::prefixed@7:5
+symbol receiver-guards/func-ptr-field-vs-free-fn/main.c::run@2:5 -[uses]-> receiver-guards/func-ptr-field-vs-free-fn/a.h::save@3:9 site=3:13
+symbol receiver-guards/func-ptr-field-vs-free-fn/main.c::run_prefixed@5:5 -[uses]-> receiver-guards/func-ptr-field-vs-free-fn/a.h::prefixed@4:28 site=6:13
+symbol receiver-guards/func-ptr-field-vs-free-fn/main.c::save@import:ordinary -[save]-> receiver-guards/func-ptr-field-vs-free-fn/a.h::save@6:5
+symbol receiver-guards/func-ptr-field-vs-free-fn/main.c::save_callback@8:5 -[calls]-> receiver-guards/func-ptr-field-vs-free-fn/main.c::callback@9:12 site=10:10
+symbol receiver-guards/func-ptr-field-vs-free-fn/main.c::save_callback@8:5 -[uses]-> receiver-guards/func-ptr-field-vs-free-fn/a.h::Callback@8:34
+symbol receiver-guards/func-ptr-field-vs-free-fn/main.c::save_callback@8:5 -[uses]-> receiver-guards/func-ptr-field-vs-free-fn/a.h::prefixed@4:28 site=9:26
+symbol receiver-guards/tag-vs-typedef-same-name/main.c::run@3:5 -[uses]-> receiver-guards/tag-vs-typedef-same-name/main.c::value@1:19 site=4:13
+symbol receiver-guards/two-structs-same-field/main.c::run@3:5 -[uses]-> receiver-guards/two-structs-same-field/main.c::value@1:16 site=4:13
 symbol translation-units/api.c::Comparator@import:ordinary -[Comparator]-> translation-units/api.h::Comparator@19:15
 symbol translation-units/api.c::DECOY_DONE@import:ordinary -[DECOY_DONE]-> translation-units/api.h::DECOY_DONE@28:9
 symbol translation-units/api.c::DECOY_MACRO@import:ordinary -[DECOY_MACRO]-> translation-units/api.h::DECOY_MACRO@26:9
@@ -68,6 +93,14 @@ symbol translation-units/consumer.c::consume@10:5 -[uses]-> translation-units/ap
 symbol translation-units/consumer.c::consume@10:5 -[uses]-> translation-units/api.h::STATUS_DONE@16:5
 symbol translation-units/consumer.c::consume@10:5 -[uses]-> translation-units/api.h::STATUS_READY@15:5
 symbol translation-units/consumer.c::consume@10:5 -[uses]-> translation-units/api.h::Token@24:13
+symbol translation-units/consumer.c::consume@10:5 -[uses]-> translation-units/api.h::count@5:9 site=11:22
+symbol translation-units/consumer.c::consume@10:5 -[uses]-> translation-units/api.h::count@5:9 site=14:40
+symbol translation-units/consumer.c::consume@10:5 -[uses]-> translation-units/api.h::count@5:9 site=16:41
+symbol translation-units/consumer.c::consume@10:5 -[uses]-> translation-units/api.h::count@5:9 site=21:29
+symbol translation-units/consumer.c::consume@10:5 -[uses]-> translation-units/api.h::label@6:10 site=11:34
+symbol translation-units/consumer.c::consume@10:5 -[uses]-> translation-units/api.h::label@6:10 site=22:27
+symbol translation-units/consumer.c::consume@10:5 -[uses]-> translation-units/api.h::number@10:9 site=14:26
+symbol translation-units/consumer.c::consume@10:5 -[uses]-> translation-units/api.h::number@10:9 site=20:25
 symbol translation-units/consumer.c::consume@10:5 -[uses]-> translation-units/api.h::public_value@21:12
 symbol translation-units/consumer.c::consume@10:5 -[uses]-> translation-units/api.h::shared_name@22:5
 symbol translation-units/consumer.c::public_value@import:ordinary -[public_value]-> translation-units/api.h::public_value@21:12

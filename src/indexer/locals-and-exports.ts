@@ -241,15 +241,22 @@ function cDeclaratorDeclaredName(text: string): { name: string; start: number; e
   return undefined;
 }
 
-function declaratorNameNode(node: SyntaxNodeLike | undefined): SyntaxNodeLike | undefined {
+function declaratorNameNode(node: SyntaxNodeLike | undefined, recoverPrefix = false): SyntaxNodeLike | undefined {
   let current = node;
   while (current) {
-    if (current.type === "identifier" || current.type === "type_identifier") return current;
+    if (current.type === "identifier" || current.type === "type_identifier" || current.type === "field_identifier") {
+      return current;
+    }
     const next = current.childForFieldName("declarator");
     if (next) {
       current = next;
     } else if (current.type === "parenthesized_declarator") {
-      current = current.namedChildren.find((child) => child.type !== "comment");
+      current = current.namedChildren.find((child, position, siblings) => {
+        if (child.type === "comment") return false;
+        // The pointer declarator can survive a recovered calling-convention prefix.
+        const prefix = recoverPrefix && child.type === "ERROR" && siblings[position + 1]?.type === "pointer_declarator";
+        return !prefix;
+      });
     } else {
       return undefined;
     }
@@ -601,6 +608,7 @@ export function collectLocalsAndExportsFromSource(
   const scopeRow = scopeNodesFor(support.id);
   const acceptLocalCapture = scopeRow.acceptLocalCapture;
   const declarationPolicy = indexLanguagePolicyFor(support.id).declarations;
+  const recoverDeclaratorPrefix = declarationPolicy?.recoverPointerDeclaratorPrefix;
   const acceptCandidateName = declarationPolicy?.acceptCandidateName;
   const ownerFacts = declarationPolicy?.ownerFacts;
   const inheritedMethods = declarationPolicy?.inheritedMethods
@@ -991,7 +999,8 @@ export function collectLocalsAndExportsFromSource(
             continue;
           }
           const candidate = capture.name === "candidate_name";
-          if (capture.name !== "name" && capture.name !== "declarator" && !candidate) continue;
+          const wrappedField = capture.name === "field_declarator";
+          if (capture.name !== "name" && capture.name !== "declarator" && !wrappedField && !candidate) continue;
           const nativeRange = rangeFromNativeCapture(capture, ensureByteIndexMap());
           const node =
             enrichmentTree?.rootNode.descendantForIndex(nativeRange.start.index ?? 0, nativeRange.end.index ?? 0) ??
@@ -1010,11 +1019,11 @@ export function collectLocalsAndExportsFromSource(
             }
             continue;
           }
-          if (capture.name === "declarator") {
-            const namedNode = declaratorNameNode(node);
+          if (capture.name === "declarator" || wrappedField) {
+            const namedNode = declaratorNameNode(node, recoverDeclaratorPrefix);
             if (namedNode) {
               pushLocal(namedNode.text, classifyLocalCapture(namedNode), toRange(namedNode), namedNode);
-            } else {
+            } else if (!wrappedField) {
               const extracted = cDeclaratorDeclaredName(capture.text);
               if (!extracted) continue;
               if (capture.nodeType === "identifier" || capture.nodeType === "type_identifier") {
@@ -1535,7 +1544,7 @@ export function collectLocalsAndExportsFromSource(
         let nameText = nameCapture.text;
         let nameRange = rangeFromNativeCapture(nameCapture, ensureByteIndexMap());
         if (map["declarator"]) {
-          const namedNode = declaratorNameNode(visibilityNameNode);
+          const namedNode = declaratorNameNode(visibilityNameNode, recoverDeclaratorPrefix);
           if (namedNode) {
             nameText = namedNode.text;
             nameRange = toRange(namedNode);

@@ -15,6 +15,7 @@
  */
 
 import type { SyntaxNodeLike } from "../languages/types.js";
+import { cFieldSelector } from "../languages/definitions/c.js";
 import {
   CPP_RANGE_BINDING_PARENTS,
   cppMemberInitializerName,
@@ -391,7 +392,6 @@ export type ScopeNodeRow = {
   unprovenNameReads?: (lookup: ScopeLookup) => ScopeNameReadWalk;
 };
 
-const C_MEMBER_BINDING_NAME_TYPES: Readonly<Record<string, true>> = { field_identifier: true };
 const RUST_ITEM_DECLARATION_TYPES: ReadonlySet<string> = new Set([
   "function_item",
   "struct_item",
@@ -766,7 +766,6 @@ const C_SCOPE_NODES: ScopeNodeRow = {
   typeNameTypes: new Set(["enum_specifier"]),
   enumMemberTypes: new Set(["enumerator"]),
   enumMemberLocalTypes: new Set(["enumerator"]),
-  variableDeclarationTypes: new Set(["field_declaration"]),
   destructuringTypeFieldTypes: new Set(["parameter_declaration"]),
   childSkipNameTypes: new Set(["identifier", "type_identifier"]),
 };
@@ -1070,12 +1069,11 @@ export const SCOPE_NODE_ROWS: Record<string, ScopeNodeRow> = {
   c: {
     ...C_SCOPE_NODES,
     bindingRules: { functionRedeclarations: "shared-occurrences", usesTagNamespace: true },
-    memberSelectorFields: { field_expression: "field" },
-    memberSelectorParentTypes: new Set(["field_designator"]),
-    memberSelectorRejectsBinding: (binding) => !binding.node || !C_MEMBER_BINDING_NAME_TYPES[binding.node.type],
+    memberSelectorAt: cFieldSelector,
   },
   cpp: {
     ...C_SCOPE_NODES,
+    variableDeclarationTypes: new Set(["field_declaration"]),
     acceptLocalCapture: (name) => {
       if (name.type !== "type_identifier") return true;
       const parent = name.parent;

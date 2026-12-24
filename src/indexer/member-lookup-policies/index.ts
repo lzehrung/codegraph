@@ -4,7 +4,8 @@
  * language id inside a consumer, so go-to-definition, references, and the graph answer the same way. A language
  * without special rules has an empty policy.
  */
-import { cUnprovenFieldFile } from "./c-references.js";
+import { cFieldArgumentUnproven, cFieldReferenceSyntax } from "./c-references.js";
+import { resolveCFieldAccess } from "./c-receiver.js";
 import { cppUnprovenDeclarationCounterpart } from "../navigation-cpp.js";
 import { csharpMemberLookupPolicy } from "./csharp.js";
 import { externalSupertypeRenames } from "./external-supertype-rename.js";
@@ -93,7 +94,9 @@ export const MEMBER_LOOKUP_POLICIES: Readonly<Record<string, MemberLookupPolicy>
   c: {
     graph: graphRulesFor("c"),
     functionPointerFields: true,
-    findUnprovenReferenceFile: cUnprovenFieldFile,
+    receiverResolution: { resolveAccess: resolveCFieldAccess },
+    receiverReferenceSyntax: cFieldReferenceSyntax,
+    unprovenReference: cFieldArgumentUnproven,
   },
   csharp: { ...csharpMemberLookupPolicy, graph: graphRulesFor("csharp") },
   cpp: {

@@ -10,6 +10,7 @@ export const cFamilyModule: ModuleIndexHooks = {
 /** C function and tag redeclarations share an identity; tags stay separate from typedefs. */
 export const cDeclarations: DeclarationHooks = {
   tagRole: cTagRole,
+  recoverPointerDeclaratorPrefix: true,
   localExportKey(entry) {
     if (entry.target.kind === SymbolKind.Function) return `${entry.exportedAs}\0function`;
     if (entry.target.cTag) return `${entry.exportedAs}\0tag`;

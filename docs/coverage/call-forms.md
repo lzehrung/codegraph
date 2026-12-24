@@ -19,7 +19,7 @@ Status key:
 | PHP        | Covered   | Covered                  | Covered               | Covered              | Covered              | Covered      | Covered               | Omitted                    | Covered          | Covered         | Covered         | Omitted    | Known gap       | Known gap            | Known gap       | Omitted    | Covered           | Covered     | Covered        |
 | Go         | Covered   | Covered                  | Omitted               | Covered              | Omitted              | Covered      | Covered               | Omitted                    | Covered          | Covered         | Covered         | Omitted    | Covered         | Omitted              | Covered         | Covered    | Covered           | Covered     | Covered        |
 | Java       | Covered   | Covered                  | Covered               | Covered              | Covered              | Covered      | Covered               | Covered                    | Covered          | Covered         | Covered         | Covered    | Covered         | Known gap            | Covered         | Covered    | Covered           | Covered     | Covered        |
-| C          | Covered   | Omitted                  | Omitted               | Omitted              | Omitted              | Omitted      | Omitted               | Omitted                    | Omitted          | Omitted         | Known gap       | Omitted    | Omitted         | Omitted              | Omitted         | Known gap  | Omitted           | Known gap   | Omitted        |
+| C          | Covered   | Omitted                  | Omitted               | Omitted              | Omitted              | Omitted      | Omitted               | Omitted                    | Omitted          | Omitted         | Covered         | Omitted    | Omitted         | Omitted              | Omitted         | Covered    | Omitted           | Covered     | Omitted        |
 | C++        | Covered   | Covered                  | Covered               | Known gap            | Known gap            | Known gap    | Covered               | Covered                    | Covered          | Covered         | Covered         | Covered    | Covered         | Omitted              | Covered         | Covered    | Covered           | Covered     | Known gap      |
 | C#         | Covered   | Covered                  | Covered               | Covered              | Covered              | Covered      | Covered               | Covered                    | Covered          | Covered         | Covered         | Covered    | Covered         | Covered              | Covered         | Covered    | Covered           | Covered     | Covered        |
 | Kotlin     | Covered   | Covered                  | Covered               | Covered              | Covered              | Covered      | Covered               | Covered                    | Covered          | Covered         | Covered         | Covered    | Covered         | Covered              | Covered         | Covered    | Covered           | Covered     | Covered        |
@@ -54,14 +54,14 @@ Each entry is a language/call-form pair the table above marks "Omitted", with th
 - **Go / Bare field**: A field read requires an explicit receiver.
 - **Go / Constructor property**: Constructor parameters do not declare properties.
 - **C / Qualified/namespace call**: C has no namespaces and no renaming import syntax -- `#include` never binds or renames a name.
-- **C / This/self member call**: C has no receiver-based member dispatch. `docs/language-parity.md` names C as the one language excluded from `receiverAwareLanguages`: "C has no methods on types, so a struct function-pointer call emits no receiver edge."
-- **C / Typed-local receiver**: C has no receiver-based member dispatch. `docs/language-parity.md` names C as the one language excluded from `receiverAwareLanguages`: "C has no methods on types, so a struct function-pointer call emits no receiver edge."
-- **C / Static/type receiver**: C has no receiver-based member dispatch. `docs/language-parity.md` names C as the one language excluded from `receiverAwareLanguages`: "C has no methods on types, so a struct function-pointer call emits no receiver edge."
+- **C / This/self member call**: C has no methods on types. A struct function-pointer call reads the field, but its runtime callee is unknown.
+- **C / Typed-local receiver**: C has no methods on types. A struct function-pointer call reads the field, but its runtime callee is unknown.
+- **C / Static/type receiver**: C has no methods on types. A struct function-pointer call reads the field, but its runtime callee is unknown.
 - **C / Construction**: C has no construction syntax distinct from an ordinary function call; a struct is stack-declared or zero-initialized, never "constructed" through a named form this matrix can address.
 - **C / Imported/aliased name**: C has no namespaces and no renaming import syntax -- `#include` never binds or renames a name.
 - **C / Overload by argument count**: C rejects two function declarations with the same name, so argument-count overloading is not expressible.
-- **C / Inherited member**: C has no receiver-based member dispatch. `docs/language-parity.md` names C as the one language excluded from `receiverAwareLanguages`: "C has no methods on types, so a struct function-pointer call emits no receiver edge."
-- **C / Super/base call**: C has no receiver-based member dispatch. `docs/language-parity.md` names C as the one language excluded from `receiverAwareLanguages`: "C has no methods on types, so a struct function-pointer call emits no receiver edge."
+- **C / Inherited member**: C has no methods on types. A struct function-pointer call reads the field, but its runtime callee is unknown.
+- **C / Super/base call**: C has no methods on types. A struct function-pointer call reads the field, but its runtime callee is unknown.
 - **C / Bare field**: A field read requires an explicit receiver.
 - **C / This/self field**: C has no this/self receiver.
 - **C / Constructor property**: Constructor parameters do not declare properties.
@@ -101,7 +101,7 @@ Each entry is a language/call-form pair the table above marks "Omitted", with th
 | PHP        | 55    | 3          |
 | Go         | 31    | 0          |
 | Java       | 40    | 1          |
-| C          | 5     | 3          |
+| C          | 5     | 0          |
 | C++        | 48    | 4          |
 | C#         | 181   | 0          |
 | Kotlin     | 66    | 0          |
@@ -110,7 +110,7 @@ Each entry is a language/call-form pair the table above marks "Omitted", with th
 | Swift      | 56    | 0          |
 | Zig        | 12    | 2          |
 
-Total: 702 cells across 15 languages, 20 known gaps.
+Total: 702 cells across 15 languages, 17 known gaps.
 
 ## Moved-declaration coverage
 
@@ -159,12 +159,6 @@ The moved-declaration metamorphic check only runs for a cell that sets a `moved`
   Repro: class Base { protected Repo $repo; } class Host extends Base { function run() { $this->repo->save(); } }
 - `java/constructor-property` (common-code miss): The receiver does not reach its declared member.
   Repro: record Host(Repo repo) { void run() { this.repo.save(); } }
-- `c/typed-parameter` (common-code miss): The receiver does not reach its declared member.
-  Repro: void run(struct Repo \*r) { r->save(); }
-- `c/typed-loop` (common-code miss): The receiver does not reach its declared member.
-  Repro: void run(struct Repo *items) { for (struct Repo *r = items; r; ++r) r->save(); }
-- `c/member-read` (confident wrong answer): The pointer read goes to the same-named field of the other struct.
-  Repro: int run(struct Repo \*r) { return r->count; }
 - `cpp/untyped-shadow` (common-code miss): References report complete coverage despite the unknown lambda parameter.
   Repro: Repo r; void run() { auto call = [](auto r) { r.save(); }; call(Other{}); }
 - `cpp/namespaced-out-of-line-static-receiver` (common-code miss): Missing calls edge to a namespaced out-of-line static method

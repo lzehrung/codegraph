@@ -17,9 +17,9 @@ int consume(void) { // @def consume
     int same = shared_name(from_header); // @ref shared_name @goto shared_name
     int local = local_tool(same); // @ref local_consumer @goto local_consumer=local_tool
     int state = STATUS_READY; // @goto STATUS_READY
-    int still = payload.number; // @goto number @known-gap union_member_navigation observed=not_found
-    int member_count = item.count; // @goto count @known-gap struct_member_navigation observed=not_found
-    int first_char = item.label[0]; // @goto label @known-gap struct_member_navigation observed=not_found
+    int still = payload.number; // @goto number
+    int member_count = item.count; // @goto count
+    int first_char = item.label[0]; // @goto label
     int type_size = sizeof(Record) + sizeof(Payload); // @goto Record @goto Payload
     int comparator_size = sizeof(Comparator); // @goto Comparator
     int done_state = STATUS_DONE; // @goto STATUS_DONE

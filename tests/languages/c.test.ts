@@ -26,7 +26,7 @@ import { getNativeQueryExecution } from "../../src/native/tree-sitter-native.js"
 
 import { fileIdentityKey, normalizePath } from "../../src/util/paths.js";
 import { buildConsumerAgreementFixture, disposeConsumerAgreementFixture } from "../helpers/consumer-agreement.js";
-import { closeDiskCacheDatabase } from "../../src/indexer/build-cache.js";
+import { clearMemoryCache, closeDiskCacheDatabase } from "../../src/indexer/build-cache.js";
 import { WARM_BUILDS, probeAnswers, snapshotOf, warmMatchingCold, writeFiles } from "../helpers/warm-builds.js";
 import { runLanguageTests } from "./runner.js";
 import type { LanguageTestDefinition } from "./types.js";
@@ -1699,38 +1699,388 @@ describe("C tag and typedef namespaces", () => {
 });
 
 describe("C field reference boundaries", () => {
-  it.each(WARM_BUILDS)("keeps unproven designated initializers and field reads unsafe ($name)", async (warm) => {
+  it.each(WARM_BUILDS)("keeps opaque field uses unsafe without dropping proven reads ($name)", async (warm) => {
     const root = await mkdtemp(path.join(os.tmpdir(), "cg-c-designators-"));
     const header = "repo.h";
     const consumer = "main.c";
     const unused = '#include "repo.h"\nint read_count(void) { return 0; }\n';
     const used = '#include "repo.h"\nint read_count(struct Repo *r) { return r->count; }\n';
     const designated = '#include "wrap.h"\nAlias make(void) { return (Alias){ . /* label */ count = 1 }; }\n';
+    const macro = '#include "repo.h"\n#include "macros.h"\nint read_count(struct Repo *r) { return COUNT(r); }\n';
+    const returnCount = (value: string) =>
+      `int read_count(struct Repo *r) {\n  int count = 1;\n  return ${value} + r->count + count;\n}\n`;
+    const offset = '#include <stddef.h>\n#include "wrap.h"\n';
+    const fieldArgument = "  return GET(r, count) + r->count;\n}\n";
+    const macroArgument = '#include "repo.h"\n#include "macros.h"\nint read_count(struct Repo *r) {\n' + fieldArgument;
+    const localMacro =
+      '#include "repo.h"\nint read_count(struct Repo *r) {\n#define GET(r, f) ((r)->f)\n' + fieldArgument;
+    const ordinary = '#include "repo.h"\nint take(int);\n';
     const query = { uses: [], declarations: [{ file: header, line: 1, token: "count" }], rename: true };
     try {
       await writeFiles(root, {
         [header]: "struct Repo { int count; };\n",
         "wrap.h": '#include "repo.h"\ntypedef struct Repo Alias;\n',
+        "macros.h": "#define COUNT(r) ((r)->count)\n#define GET(r, f) ((r)->f)\n",
         [consumer]: unused,
         "unrelated.c":
           "struct Other { int count; };\nint read_other(void) { return ((struct Other){ .count = 2 }).count; }\n",
       });
-      const check = async (source: string, coverage: "complete" | "partial", safe: boolean) => {
+      const check = async (
+        source: string,
+        coverage: "complete" | "partial",
+        sites = ["repo.h:1:19"],
+        line = 0,
+        targets: string[] = [],
+      ) => {
         await writeFiles(root, { [consumer]: source });
         const { index, cold } = await warmMatchingCold(warm, root);
-        const answer = await probeAnswers(root, await snapshotOf(root, index), query);
-        expect(answer).toEqual(await probeAnswers(root, await snapshotOf(root, cold), query));
-        expect(answer.references).toEqual([{ coverage, sites: ["repo.h:1:19"] }]);
-        expect(answer.renames).toEqual([{ safe, sites: ["repo.h:1:19"] }]);
+        const at = {
+          ...query,
+          uses: targets.map((_, occurrence) => ({ file: consumer, line, token: "count", occurrence: occurrence + 1 })),
+          detail: true,
+        };
+        const answer = await probeAnswers(root, await snapshotOf(root, index), at);
+        expect(answer).toEqual(await probeAnswers(root, await snapshotOf(root, cold), at));
+        expect(answer.gotos).toEqual(targets);
+        expect(answer.references).toEqual([{ coverage, sites }]);
+        expect(answer.renames).toMatchObject([{ safe: coverage === "complete", sites }]);
+        expect(answer.uses?.filter((edge) => edge.includes(" -> repo.h:count @"))).toEqual(
+          sites
+            .filter((site) => site.startsWith("main.c:"))
+            .map((site) => `main.c:read_count -> repo.h:count @${site}`),
+        );
       };
-      await check(unused, "complete", true);
-      await check(used, "partial", false);
-      await check(designated, "partial", false);
+      await check(unused, "complete");
+      await check(used, "complete", ["main.c:2:44", "repo.h:1:19"]);
+      await check(designated, "partial");
+      await check(macro, "partial");
+      for (const source of [macroArgument, localMacro]) {
+        await check(source, "partial", ["main.c:4:29", "repo.h:1:19"], 4, ["not_found", "repo.h:1:19"]);
+      }
+      await check(macroArgument.replace(" + r->count", ""), "partial", ["repo.h:1:19"], 4, ["not_found"]);
+      await check(
+        offset + returnCount("offsetof(struct Repo, count) + offsetof(Alias, count)"),
+        "complete",
+        ["main.c:5:32", "main.c:5:57", "main.c:5:69", "repo.h:1:19"],
+        5,
+        ["repo.h:1:19", "repo.h:1:19", "repo.h:1:19", "main.c:4:7"],
+      );
+      await check(offset + returnCount("offsetof(Missing, count)"), "partial", ["main.c:5:40", "repo.h:1:19"], 5, [
+        "not_found",
+        "repo.h:1:19",
+        "main.c:4:7",
+      ]);
+      await check(ordinary + returnCount("take(count)"), "complete", ["main.c:5:27", "repo.h:1:19"], 5, [
+        "main.c:4:7",
+        "repo.h:1:19",
+        "main.c:4:7",
+      ]);
+      await check(
+        ordinary + "int read_count(struct Repo *r) {\n  return take(count) + r->count;\n}\n",
+        "complete",
+        ["main.c:4:27", "repo.h:1:19"],
+        4,
+        ["not_found", "repo.h:1:19"],
+      );
       closeDiskCacheDatabase(root);
-      await check(designated, "partial", false);
-      await check(unused, "complete", true);
+      await check(designated, "partial");
+      await check(unused, "complete");
     } finally {
       closeDiskCacheDatabase(root);
+      await rm(root, { recursive: true, force: true });
+    }
+  });
+
+  it.each(WARM_BUILDS)("updates header field and typedef answers after edits ($name)", async (warm) => {
+    const root = await mkdtemp(path.join(os.tmpdir(), "cg-c-header-fields-"));
+    const alias = "typedef struct Repo Alias;\n";
+    const source =
+      '#include "wrap.h"\nint read_count(Alias *r) {\n  Alias local = { .count = 1 };\n  return r->count + local.count;\n}\n';
+    const uses = [
+      { file: "main.c", line: 3, token: "count" },
+      { file: "main.c", line: 4, token: "count" },
+      { file: "main.c", line: 4, token: "count", occurrence: 2 },
+    ];
+    const useSites = ["main.c:3:20", "main.c:4:13", "main.c:4:27"];
+    const wrap = '#include "repo.h"\n#include "decoy.h"\n';
+    const repo = "struct Repo { int count; };\n";
+    const decoy = "struct Decoy { int count; };\n";
+    try {
+      await writeFiles(root, {
+        "main.c": source,
+        "wrap.h": wrap + alias,
+        "repo.h": "struct Repo { int untouched; };\n",
+        "decoy.h": decoy,
+      });
+      const check = async (target: "repo.h" | "decoy.h" | undefined, includesRepoField: boolean) => {
+        const declarations = [{ file: "decoy.h", line: 1, token: "count" }];
+        if (includesRepoField) declarations.push({ file: "repo.h", line: 1, token: "count" });
+        const probe = { uses, declarations, rename: true, detail: true };
+        const { index, cold } = await warmMatchingCold(warm, root);
+        const answer = await probeAnswers(root, await snapshotOf(root, index), probe);
+        expect(answer).toEqual(await probeAnswers(root, await snapshotOf(root, cold), probe));
+        if (warm.name.startsWith("disk")) {
+          closeDiskCacheDatabase(root);
+          clearMemoryCache();
+          const reopened = await warm.build(root, { timings: {} });
+          expect(await probeAnswers(root, await snapshotOf(root, reopened), probe)).toEqual(answer);
+        }
+        const fieldSite = (file: string) => `${file}:1:${file === "repo.h" ? 19 : 20}`;
+        expect(answer.gotos).toEqual(uses.map(() => (target ? fieldSite(target) : "not_found")));
+        expect(answer.uses?.filter((edge) => edge.includes(":count @"))).toEqual(
+          target ? useSites.map((site) => `main.c:read_count -> ${target}:count @${site}`) : [],
+        );
+        for (let i = 0; i < declarations.length; i++) {
+          const { file } = declarations[i]!;
+          const sites = file === target ? [fieldSite(file), ...useSites].sort() : [fieldSite(file)];
+          expect(answer.references[i]).toMatchObject({ sites });
+          if (target) {
+            expect(answer.references[i]).toEqual({ coverage: "complete", sites });
+            expect(answer.renames[i]).toEqual({ safe: true, sites, warnings: [] });
+          }
+        }
+      };
+      await check(undefined, false);
+      await writeFiles(root, { "repo.h": repo });
+      await check("repo.h", true);
+      await writeFiles(root, {
+        "repo.h": `#ifdef ALTERNATE\n${repo}#else\n${repo.replace("count", "quantity")}#endif\n`,
+      });
+      await check(undefined, false);
+      await writeFiles(root, { "repo.h": "struct Repo { int untouched; };\n" });
+      await check(undefined, false);
+      await writeFiles(root, { "repo.h": repo.replace("count", "quantity") });
+      await check(undefined, false);
+      await writeFiles(root, { "repo.h": repo, "main.c": source.replace('#include "wrap.h"', "") });
+      await check(undefined, true);
+      await writeFiles(root, {
+        "main.c": source,
+        "wrap.h": wrap,
+        "decoy.h": decoy + "typedef struct Decoy Alias;\n",
+      });
+      await check("decoy.h", true);
+      await writeFiles(root, { "wrap.h": wrap + alias, "decoy.h": decoy });
+      await check("repo.h", true);
+    } finally {
+      closeDiskCacheDatabase(root);
+      await rm(root, { recursive: true, force: true });
+    }
+  });
+
+  it("follows the declarators of nested C receivers without turning field reads into free calls", async () => {
+    const root = await mkdtemp(path.join(os.tmpdir(), "cg-c-written-fields-"));
+    const header = "schema.h";
+    const file = "use.c";
+    try {
+      await writeFiles(root, {
+        [header]: [
+          "struct Cell;",
+          "typedef struct Cell CellAlias;",
+          "typedef struct {",
+          "    union { int anonymousValue; long ignored; };",
+          "    CellAlias *child;",
+          "    int (*run)(int);",
+          "} Parent;",
+          '#include "decoy.h"',
+          "struct Cell { int value; struct Cell *next; };",
+          "int run(int);",
+          "struct Bits { unsigned value : 3; };",
+          "struct Outer { struct Inner { int value; } in; int value; };",
+          "",
+        ].join("\n"),
+        "decoy.h": "struct Decoy { int value; int anonymousValue; };\n",
+        "alt.h": "struct Config { int setting; };\n",
+        "default.h": "struct Config { long setting; };\n",
+        [file]: [
+          '#include "schema.h"',
+          "static Parent global;",
+          "int chain(Parent *p) { return p->child->value; }",
+          "int dot(CellAlias *p) { return (*p).value + p[0].value; }",
+          "int anonymous(void) { return (&global)->anonymousValue; }",
+          "int invoke(Parent *p) { return p->run(1) + run(2); }",
+          "int initialize(void) { Parent local = { .anonymousValue = 1 }; return local.anonymousValue; }",
+          "Parent *factory(void);",
+          "int opaque(void) { return factory()->anonymousValue; }",
+          "int cast(void *p) { return ((struct Cell *)p)->value; }",
+          "static struct Decoy tracked;",
+          "int shadow(void) { struct Cell tracked; return tracked.value; }",
+          "int global_read(void) { return tracked.value; }",
+          "int list(const struct Cell *p, volatile struct Cell *q) { return p->next->next->value + q->value; }",
+          "int array(void) { struct Cell cells[2]; return cells[1].value; }",
+          "int bits(struct Bits *p) { return p->value; }",
+          "int nested(struct Outer *p) { return p->in.value + p->value; }",
+          "int knr(p) struct Cell *p; { return p->value; }",
+          "#ifdef ALTERNATE",
+          '#include "alt.h"',
+          "#else",
+          '#include "default.h"',
+          "#endif",
+          "int config(struct Config *p) { return p->setting; }",
+          "",
+        ].join("\n"),
+      });
+      const index = await buildProjectIndex(root, { cache: "off", threads: 1 });
+      const answer = await probeAnswers(root, await snapshotOf(root, index), {
+        uses: [
+          { file, line: 3, token: "child" },
+          { file, line: 3, token: "value" },
+          { file, line: 4, token: "value" },
+          { file, line: 4, token: "value", occurrence: 2 },
+          { file, line: 5, token: "anonymousValue" },
+          { file, line: 6, token: "run" },
+          { file, line: 6, token: "run", occurrence: 2 },
+          { file, line: 7, token: "anonymousValue" },
+          { file, line: 9, token: "anonymousValue" },
+          { file, line: 10, token: "value" },
+          { file, line: 12, token: "value" },
+          { file, line: 13, token: "value" },
+          { file, line: 14, token: "next" },
+          { file, line: 14, token: "next", occurrence: 2 },
+          { file, line: 14, token: "value" },
+          { file, line: 14, token: "value", occurrence: 2 },
+          { file, line: 15, token: "value" },
+          { file, line: 16, token: "value" },
+          { file, line: 17, token: "value" },
+          { file, line: 17, token: "value", occurrence: 2 },
+          { file, line: 18, token: "value" },
+          { file, line: 24, token: "setting" },
+        ],
+        declarations: [
+          { file: header, line: 4, token: "anonymousValue" },
+          { file: header, line: 6, token: "run" },
+          { file: "decoy.h", line: 1, token: "value" },
+          { file: header, line: 9, token: "value" },
+          { file: header, line: 9, token: "next" },
+          { file: header, line: 11, token: "value" },
+          { file: header, line: 12, token: "value" },
+          { file: header, line: 12, token: "value", occurrence: 2 },
+          { file: "alt.h", line: 1, token: "setting" },
+          { file: "default.h", line: 1, token: "setting" },
+        ],
+        rename: true,
+        detail: true,
+      });
+      expect(answer.gotos).toEqual([
+        "schema.h:5:16",
+        "schema.h:9:19",
+        "schema.h:9:19",
+        "schema.h:9:19",
+        "schema.h:4:17",
+        "schema.h:6:11",
+        "schema.h:10:5",
+        "schema.h:4:17",
+        "not_found",
+        "schema.h:9:19",
+        "schema.h:9:19",
+        "decoy.h:1:20",
+        "schema.h:9:39",
+        "schema.h:9:39",
+        "schema.h:9:19",
+        "schema.h:9:19",
+        "schema.h:9:19",
+        "schema.h:11:24",
+        "schema.h:12:35",
+        "schema.h:12:52",
+        "schema.h:9:19",
+        "not_found",
+      ]);
+      expect(answer.references).toEqual([
+        { coverage: "partial", sites: ["schema.h:4:17", "use.c:5:41", "use.c:7:42", "use.c:7:77"] },
+        { coverage: "complete", sites: ["schema.h:6:11", "use.c:6:35"] },
+        { coverage: "complete", sites: ["decoy.h:1:20", "use.c:13:40"] },
+        {
+          coverage: "complete",
+          sites: [
+            "schema.h:9:19",
+            "use.c:10:48",
+            "use.c:12:56",
+            "use.c:14:81",
+            "use.c:14:92",
+            "use.c:15:57",
+            "use.c:18:40",
+            "use.c:3:41",
+            "use.c:4:37",
+            "use.c:4:50",
+          ],
+        },
+        { coverage: "complete", sites: ["schema.h:9:39", "use.c:14:69", "use.c:14:75"] },
+        { coverage: "complete", sites: ["schema.h:11:24", "use.c:16:38"] },
+        { coverage: "complete", sites: ["schema.h:12:35", "use.c:17:44"] },
+        { coverage: "complete", sites: ["schema.h:12:52", "use.c:17:55"] },
+        { coverage: "partial", sites: ["alt.h:1:21"] },
+        { coverage: "partial", sites: ["default.h:1:22"] },
+      ]);
+      expect(answer.renames[0]).toMatchObject({ safe: false });
+      expect(answer.calls).toEqual([
+        "use.c:invoke -> schema.h:run @use.c:6:44",
+        "use.c:opaque -> use.c:factory @use.c:9:27",
+      ]);
+      expect(answer.uses?.filter((edge) => edge.includes(" @use.c:"))).toEqual([
+        "use.c:anonymous -> schema.h:anonymousValue @use.c:5:41",
+        "use.c:array -> schema.h:value @use.c:15:57",
+        "use.c:bits -> schema.h:value @use.c:16:38",
+        "use.c:cast -> schema.h:value @use.c:10:48",
+        "use.c:chain -> schema.h:child @use.c:3:34",
+        "use.c:chain -> schema.h:value @use.c:3:41",
+        "use.c:dot -> schema.h:value @use.c:4:37",
+        "use.c:dot -> schema.h:value @use.c:4:50",
+        "use.c:global_read -> decoy.h:value @use.c:13:40",
+        "use.c:initialize -> schema.h:anonymousValue @use.c:7:42",
+        "use.c:initialize -> schema.h:anonymousValue @use.c:7:77",
+        "use.c:invoke -> schema.h:run @use.c:6:35",
+        "use.c:knr -> schema.h:value @use.c:18:40",
+        "use.c:list -> schema.h:next @use.c:14:69",
+        "use.c:list -> schema.h:next @use.c:14:75",
+        "use.c:list -> schema.h:value @use.c:14:81",
+        "use.c:list -> schema.h:value @use.c:14:92",
+        "use.c:nested -> schema.h:in @use.c:17:41",
+        "use.c:nested -> schema.h:value @use.c:17:44",
+        "use.c:nested -> schema.h:value @use.c:17:55",
+        "use.c:shadow -> schema.h:value @use.c:12:56",
+      ]);
+    } finally {
+      await rm(root, { recursive: true, force: true });
+    }
+  });
+
+  it("does not let a prototype parameter compete with a written receiver after syntax recovery", async () => {
+    const root = await mkdtemp(path.join(os.tmpdir(), "cg-c-recovered-receivers-"));
+    const file = "use.c";
+    try {
+      await writeFiles(root, {
+        [file]: [
+          "struct Repo { int count; };",
+          "struct Other { int count; };",
+          "int prototype(struct Other *p);",
+          "int read_count(void) {",
+          "  struct Repo *p = 0;",
+          "#if USE_BRANCH",
+          "  if (p) {",
+          "#else",
+          "  if (!p) {",
+          "#endif",
+          "    return p->count;",
+          "  }",
+          "  return 0;",
+          "}",
+        ].join("\n"),
+      });
+      const index = await buildProjectIndex(root, { cache: "off", threads: 1 });
+      const answer = await probeAnswers(root, await snapshotOf(root, index), {
+        uses: [{ file, line: 11, token: "count" }],
+        declarations: [
+          { file, line: 1, token: "count" },
+          { file, line: 2, token: "count" },
+        ],
+        rename: true,
+      });
+      expect(answer.gotos).toEqual(["use.c:1:19"]);
+      expect(answer.references).toEqual([
+        { coverage: "partial", sites: ["use.c:11:15", "use.c:1:19"] },
+        { coverage: "partial", sites: ["use.c:2:20"] },
+      ]);
+      expect(answer.renames).toMatchObject([{ safe: false }, { safe: false }]);
+    } finally {
       await rm(root, { recursive: true, force: true });
     }
   });
