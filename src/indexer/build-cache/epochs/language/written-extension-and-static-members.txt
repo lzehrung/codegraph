@@ -1,0 +1,1 @@
+Kotlin and C# extension selection uses call-site visibility; written receiver policies admit legal static access.

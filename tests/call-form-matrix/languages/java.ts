@@ -742,5 +742,20 @@ export const javaCells: MatrixCell[] = [
       },
     ],
   },
+  {
+    id: "java/static-method-via-instance",
+    language: "java",
+    callForm: "typed-local-receiver",
+    files: {
+      "lib/Repo.java": "package lib;\npublic class Repo { public static int save() { return 1; } }\n",
+      "app/Other.java": "package app;\nclass Other { int save() { return 2; } }\n",
+      "app/Main.java": "package app;\nimport lib.Repo;\nclass Main { int run(Repo repo) { return repo.save(); } }\n",
+    },
+    use: { file: "app/Main.java", line: 3, token: "save" },
+    expected: { file: "lib/Repo.java", line: 2, token: "save" },
+    decoy: { file: "app/Other.java", line: 2, token: "save" },
+    decoyKind: "callable",
+    edge: { label: "calls", fromFile: "app/Main.java", fromName: "run" },
+  },
   typeParameterReceiverCell("java"),
 ];

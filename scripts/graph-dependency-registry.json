@@ -969,7 +969,7 @@
       "kind": "per-index-cache",
       "site": "const extensionCandidates = new WeakMap<ProjectIndex, ExtensionCandidates>();",
       "key": "family:jvm",
-      "reason": "Read only by jvm units, which record the language-wide key (LANGUAGE_WIDE_KEY_FAMILIES in src/graphs/symbol-graph-detailed.ts)."
+      "reason": "Read only by jvm units, which record the language-wide key (LANGUAGE_WIDE_KEY_FAMILIES in src/graphs/symbol-graph-detailed.ts). Extension selection suspends finer reads so memo hits and misses record the same keys."
     },
     {
       "file": "src/indexer/member-lookup-policies/csharp-owner.ts",
@@ -991,6 +991,13 @@
       "site": "for (const module of index.byFile.values()) {",
       "key": "module-scan",
       "reason": "RecordingModuleMap records the module-scan key for a reader under a recorder; the table it builds is also covered by its accessor's key."
+    },
+    {
+      "file": "src/indexer/member-lookup-policies/csharp-extensions.ts",
+      "kind": "per-index-cache",
+      "site": "const extensionsByName = perIndexCache((index) => {",
+      "key": "family:*",
+      "reason": "perIndexCache records the all-module key for extension name lookups, including misses."
     },
     {
       "file": "src/indexer/member-lookup-policies/swift.ts",

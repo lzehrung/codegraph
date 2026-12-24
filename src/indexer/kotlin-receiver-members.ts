@@ -6,20 +6,16 @@
  * extension that is not in scope or on another type are no candidates, so the lookup goes on to the next receiver and
  * finally to the enclosing type, as kotlinc does. A member that accepts the call always outranks an extension.
  */
-import { kotlinExtensionReceiverType } from "../languages/kotlin-graph.js";
+import { kotlinExtensionReceiverType, kotlinPlatformRole } from "../languages/kotlin-graph.js";
 import { memberContainerDef, nearestMemberContainer } from "../graphs/symbol-graph-detailed/receiver-calls.js";
 import type { SyntaxNodeLike } from "../languages/types.js";
 import { normalizeKotlinIdentifier } from "../util/identifiers.js";
 import { fileIdentityKey } from "../util/paths.js";
 import { getPackageDeclarationName } from "./compilation-units.js";
+import { activeDependencyRecorder, withoutDependencyRecordingAsync } from "./dependency-recorder.js";
 import { projectCallablesNamed } from "./kotlin-callable-index.js";
 import { externalTypeNames, resolveExternalType } from "./kotlin-external-receivers.js";
-import {
-  declarationReaches,
-  findReceiverTypeMember,
-  type ExternalBaseOmits,
-  type ReceiverTypeMember,
-} from "./navigation-goto.js";
+import type { ExternalBaseOmits, MemberLookupDeps, ReceiverTypeMember } from "./member-lookup-policies/types.js";
 import { getOrBuildScopeIndex } from "./navigation-local.js";
 import { findClosestScopeBinding } from "./scope-lookup.js";
 import { definitionWithoutDeferredSteps, type JvmTypeNameResolver } from "./name-resolution-types.js";
@@ -49,6 +45,7 @@ type AccessSite = {
   index: ProjectIndex;
   mod: ModuleIndex;
   use: SyntaxNodeLike;
+  deps: Pick<MemberLookupDeps, "declarationReaches" | "findReceiverTypeMember">;
   receiver?: SymbolDef;
   externalReceiver?: string;
   unindexedReceiver?: ReceiverTypeEvidence;
@@ -207,10 +204,10 @@ async function protectedAccess(site: AccessSite, member: SymbolDef, declaring: S
   for (let using = nearestMemberContainer(site.use); using; using = nearestMemberContainer(using)) {
     const usingDef = memberContainerDef(site.mod, using);
     if (!usingDef) return "unproven";
-    const derives = await declarationReaches(site.index, usingDef, target);
+    const derives = await site.deps.declarationReaches(site.index, usingDef, target);
     if (derives === "unknown") return "unproven";
     if (derives === "no") continue;
-    const fits = await declarationReaches(site.index, site.receiver, {
+    const fits = await site.deps.declarationReaches(site.index, site.receiver, {
       file: site.mod.file,
       containerStart: using.startIndex,
     });
@@ -384,7 +381,7 @@ async function computeExtensionReceiverApplicability(
     if (sameReceiver) return { applies: "yes", target };
     const owner = await declarationNodeOf(site.index, target);
     const applies = owner
-      ? await declarationReaches(site.index, site.receiver, {
+      ? await site.deps.declarationReaches(site.index, site.receiver, {
           file: target.file,
           containerStart: owner.node.startIndex,
         })
@@ -445,18 +442,18 @@ export async function extensionReceiverApplies(
 }
 
 async function compareExtensionOwnerSpecificity(
-  index: ProjectIndex,
+  { index, deps }: AccessSite,
   candidate: SymbolDef,
   previous: SymbolDef,
 ): Promise<"more-specific" | "less-specific" | "ambiguous"> {
   const previousOwner = await declarationNodeOf(index, previous);
   const candidateOwner = await declarationNodeOf(index, candidate);
   if (!previousOwner || !candidateOwner) return "ambiguous";
-  const candidateReachesPrevious = await declarationReaches(index, candidate, {
+  const candidateReachesPrevious = await deps.declarationReaches(index, candidate, {
     file: previous.file,
     containerStart: previousOwner.node.startIndex,
   });
-  const previousReachesCandidate = await declarationReaches(index, previous, {
+  const previousReachesCandidate = await deps.declarationReaches(index, previous, {
     file: candidate.file,
     containerStart: candidateOwner.node.startIndex,
   });
@@ -473,6 +470,13 @@ async function inScopeExtension(
   resolveTypeName: JvmTypeNameResolver,
   receiverNullable = false,
 ): Promise<ReceiverTypeMember> {
+  // The JVM unit key covers candidate scope, syntax, and ancestry. Do not let
+  // the memo's hit order change the unit's more granular dependency keys.
+  if (activeDependencyRecorder(site.index)) {
+    return withoutDependencyRecordingAsync(() =>
+      inScopeExtension(site, name, argumentCount, resolveTypeName, receiverNullable),
+    );
+  }
   const lookup = candidatesForExtension(site, name);
   const { defs } = lookup;
   if (!defs.length) return OMITTED;
@@ -480,6 +484,9 @@ async function inScopeExtension(
   let selected: SymbolDef | null = null;
   let selectedType: SymbolDef | null = null;
   let uncertain = false;
+  let platformKey: string | null | undefined;
+  let expected: SymbolDef | undefined;
+  let hasActual = false;
   const trailingLambda = kotlinHasTrailingLambda(site.use);
   const callKey = (argumentCount ?? -1) * 4 + (trailingLambda ? 2 : 0) + (receiverNullable ? 1 : 0);
   const cached = extensionAnswerMap(lookup, site)?.get(callKey);
@@ -523,6 +530,25 @@ async function inScopeExtension(
       selected = null;
       selectedType = null;
       uncertain = false;
+      platformKey = undefined;
+      expected = undefined;
+      hasActual = false;
+    }
+    if (platformKey !== null) {
+      const role = kotlinPlatformRole(declared.node);
+      const parameters =
+        role && declared.node.namedChildren.find((child) => child.type === "function_value_parameters");
+      if (!parameters) platformKey = null;
+      else {
+        const pkg = getPackageDeclarationName(site.index, def.file, "kotlin");
+        const count = parameters.namedChildren.reduce((n, child) => n + Number(child.type === "parameter"), 0);
+        const key = `${pkg}\0${def.localName}\0${typeNode.text}\0${count}`;
+        platformKey ??= key;
+        if (key !== platformKey) platformKey = null;
+        else if (role === "actual") hasActual = true;
+        else if (expected || applies !== "yes" || access !== "visible") platformKey = null;
+        else expected = def;
+      }
     }
     if (applies === "unknown" || access === "unproven") {
       uncertain = true;
@@ -537,7 +563,7 @@ async function inScopeExtension(
       uncertain = true;
       continue;
     }
-    const specificity = await compareExtensionOwnerSpecificity(site.index, target, selectedType);
+    const specificity = await compareExtensionOwnerSpecificity(site, target, selectedType);
     if (specificity === "more-specific") {
       selected = def;
       selectedType = target;
@@ -545,8 +571,11 @@ async function inScopeExtension(
       uncertain = true;
     }
   }
+  // Actuals can name platform types that differ from the written common receiver.
+  const common = !siteDependent && platformKey && hasActual ? expected : undefined;
   let result: ReceiverTypeMember = OMITTED;
-  if (uncertain) result = UNPROVEN_SHADOWING;
+  if (common) result = { status: "member", member: common };
+  else if (uncertain) result = UNPROVEN_SHADOWING;
   else if (selected) result = { status: "member", member: selected };
   if (!siteDependent) extensionAnswerMap(lookup, site, true)?.set(callKey, result);
   return result;
@@ -561,8 +590,14 @@ export function lookupExternalReceiverExtension(
   member: string,
   argumentCount: number | undefined,
   resolveTypeName: JvmTypeNameResolver,
+  deps: AccessSite["deps"],
 ): Promise<ReceiverTypeMember> {
-  return inScopeExtension({ index, mod, use, externalReceiver: receiver }, member, argumentCount, resolveTypeName);
+  return inScopeExtension(
+    { index, mod, use, deps, externalReceiver: receiver },
+    member,
+    argumentCount,
+    resolveTypeName,
+  );
 }
 
 /** A unique exact-type extension may bind an external receiver, but never bypass an indexed project member. */
@@ -574,15 +609,16 @@ export async function lookupUnindexedReceiverExtension(
   member: string,
   argumentCount: number | undefined,
   resolveTypeName: JvmTypeNameResolver,
+  deps: AccessSite["deps"],
 ): Promise<ReceiverTypeMember> {
   const extension = await inScopeExtension(
-    { index, mod, use, unindexedReceiver: receiver },
+    { index, mod, use, deps, unindexedReceiver: receiver },
     member,
     argumentCount,
     resolveTypeName,
   );
   if (extension.status !== "member") return extension;
-  const omitted = await projectReceiverOmits(index, mod, use, receiver, member, "call", argumentCount);
+  const omitted = await projectReceiverOmits(index, mod, use, receiver, member, "call", deps, argumentCount);
   return (omitted ?? true) ? extension : UNPROVEN_SHADOWING;
 }
 
@@ -594,6 +630,7 @@ export async function projectReceiverOmits(
   receiver: ReceiverTypeEvidence,
   member: string,
   memberUse: "call" | "value",
+  deps: AccessSite["deps"],
   argumentCount?: number,
 ): Promise<boolean | undefined> {
   const declaredType = unindexedType(receiver.node);
@@ -641,7 +678,7 @@ export async function projectReceiverOmits(
     return matched;
   };
   for (const candidate of pending) {
-    const found = await findReceiverTypeMember(
+    const found = await deps.findReceiverTypeMember(
       index,
       mod,
       use,
@@ -665,8 +702,9 @@ export function lookupReceiverTypeExtension(
   member: string,
   argumentCount: number | undefined,
   resolveTypeName: JvmTypeNameResolver,
+  deps: AccessSite["deps"],
 ): Promise<ReceiverTypeMember> {
-  return inScopeExtension({ index, mod, use, receiver }, member, argumentCount, resolveTypeName);
+  return inScopeExtension({ index, mod, use, deps, receiver }, member, argumentCount, resolveTypeName);
 }
 
 /**
@@ -685,12 +723,13 @@ export async function lookupReceiverTypeMember(
   member: string,
   argumentCount: number | undefined,
   resolveTypeName: JvmTypeNameResolver,
+  deps: AccessSite["deps"],
   receiverNullable = false,
   memberUse?: "call" | "value",
 ): Promise<ReceiverTypeMember> {
-  const site = { index, mod, use, receiver };
+  const site = { index, mod, use, deps, receiver };
   if (receiverNullable) return inScopeExtension(site, member, argumentCount, resolveTypeName, true);
-  const found = await findReceiverTypeMember(
+  const found = await deps.findReceiverTypeMember(
     index,
     mod,
     use,

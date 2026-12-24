@@ -2,6 +2,7 @@
 export const KOTLIN_EXTENSION_RECEIVER_LINES = {
   "model/Box.kt": ["package model", "class Box {", "    fun hit() {}", "}", ""],
   "app/Extensions.kt": ["package app", "import model.Box", "fun Box.extra() {}", ""],
+  "other/Extensions.kt": ["package other", "import model.Box", "fun Box.extra() {}", ""],
   "app/Use.kt": [
     "package app",
     "import model.Box",
@@ -13,6 +14,7 @@ export const KOTLIN_EXTENSION_RECEIVER_LINES = {
     "    fun Box.display() { hit() }",
     "    fun Box.crossFile() { extra() }",
     "}",
+    "fun explicit(box: Box) { box.extra() }",
     "",
   ],
 } as const;

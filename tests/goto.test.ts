@@ -543,6 +543,7 @@ describe("Go to Definition", () => {
         [4, "hit", "model/Box.kt", 3],
         [8, "hit", "model/Box.kt", 3],
         [9, "extra", "app/Extensions.kt", 3],
+        [11, "extra", "app/Extensions.kt", 3],
       ] as const) {
         const result = await goToDefinition(index, {
           file: files["app/Use.kt"]!,
@@ -5729,7 +5730,7 @@ describe("Receiver construction, reassignment, typed parameters, and static scop
     }
   });
 
-  it("does not cross-resolve static and instance members in C#, Java, and PHP", async () => {
+  it("admits a static method through a Java value without crossing C# or PHP member scopes", async () => {
     const cs = [
       "class Cfg {",
       "  public void InstanceMethod() {}",
@@ -5773,9 +5774,8 @@ describe("Receiver construction, reassignment, typed parameters, and static scop
         javaFix.paths["Cfg.java"]!,
         4,
         columnOf(java, 4, "staticMethod();"),
-        undefined,
-        undefined,
-        "not_found",
+        javaFix.paths["Cfg.java"]!,
+        3,
       );
       await testGoToDefinition(
         phpFix.index,

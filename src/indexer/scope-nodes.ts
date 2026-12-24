@@ -22,7 +22,7 @@ import {
 } from "../languages/definitions/cpp.js";
 
 import type { Range } from "../types.js";
-import { kotlinArgumentLabel, kotlinConstructorParameterVisibleAt } from "../languages/kotlin-graph.js";
+import { kotlinArgumentLabel, kotlinBindingVisibleAt } from "../languages/kotlin-graph.js";
 import { fieldIncludesNode } from "../util/ast.js";
 import {
   isSwiftCallArgumentLabel,
@@ -1145,8 +1145,7 @@ export const SCOPE_NODE_ROWS: Record<string, ScopeNodeRow> = {
     typeOnlyParentTypes: new Set(["user_type"]),
     parameterParents: new Set(["parameter", "class_parameter", "lambda_parameters"]),
     typeScopeParameterParents: new Set(["class_parameter"]),
-    // A primary-constructor parameter without `val` or `var` is no property: members past construction never read it.
-    patternBindingVisibleAt: kotlinConstructorParameterVisibleAt,
+    patternBindingVisibleAt: kotlinBindingVisibleAt,
     functionNameTypes: new Set(["function_declaration"]),
     classNameTypes: new Set(["class_declaration"]),
     enumMemberTypes: new Set(["enum_entry"]),

@@ -72,13 +72,9 @@ import {
   topLevelDeclarationInScope,
 } from "./kotlin-receiver-members.js";
 import { kotlinPropertyInvocationArity } from "./member-lookup-policies/kotlin-receiver.js";
+import type { ReceiverTypeMember } from "./member-lookup-policies/types.js";
 import { definitionWithoutDeferredSteps, type JvmTypeNameResolver } from "./name-resolution-types.js";
-import {
-  declarationReaches,
-  implicitSelfCallee,
-  memberAcceptsCallAt,
-  type ReceiverTypeMember,
-} from "./navigation-goto.js";
+import { declarationReaches, implicitSelfCallee, memberAcceptsCallAt, memberLookupDeps } from "./navigation-goto.js";
 import { okGoToResult } from "./navigation-provenance.js";
 import { definitionForBinding, getOrBuildScopeIndex } from "./navigation-local.js";
 import { findClosestScopeBinding } from "./scope-lookup.js";
@@ -1000,7 +996,7 @@ export async function kotlinReceiverCallFallback(
       continue;
     }
     if (receiver.kind === "type" && receiver.nullable && typeNode.type !== "nullable_type") continue;
-    const site = { index: env.index, mod, use };
+    const site = { index: env.index, mod, use, deps: memberLookupDeps };
     const typedSite =
       receiver.kind === "type" ? { ...site, receiver: receiver.def } : { ...site, externalReceiver: receiver.fqn };
     const { applies } = await extensionReceiverApplies(typedSite, candidate, declared, typeNode, env.resolveTypeName);
@@ -1031,6 +1027,7 @@ async function lookupCalledMember(
     name,
     argumentCount,
     env.resolveTypeName,
+    memberLookupDeps,
     receiver.nullable,
     "call",
   );
@@ -1046,6 +1043,7 @@ async function lookupCalledMember(
     name,
     argumentCount,
     env.resolveTypeName,
+    memberLookupDeps,
   );
 }
 
@@ -1110,6 +1108,7 @@ export async function kotlinLambdaReceiverVerdict(
         use.name,
         undefined,
         env.resolveTypeName,
+        memberLookupDeps,
         receiver.nullable,
         "value",
       );
@@ -1123,7 +1122,15 @@ export async function kotlinLambdaReceiverVerdict(
       if (use.value && receiver.unknownCallee) continue;
       if (use.value) {
         if (scope.type === "lambda_literal" || !receiver.evidence) return UNPROVEN_VERDICT;
-        const omitted = await projectReceiverOmits(env.index, env.site.mod, use.node, receiver.evidence, name, "value");
+        const omitted = await projectReceiverOmits(
+          env.index,
+          env.site.mod,
+          use.node,
+          receiver.evidence,
+          name,
+          "value",
+          memberLookupDeps,
+        );
         if (!omitted) return UNPROVEN_VERDICT;
         continue;
       }
@@ -1142,6 +1149,7 @@ export async function kotlinLambdaReceiverVerdict(
         use.name,
         argumentCount,
         env.resolveTypeName,
+        memberLookupDeps,
       );
       if (extension.status === "member") return { status: "member", member: extension.member };
       return extension.status === "unproven" && extension.blocksFallback ? SHADOWED_VERDICT : UNPROVEN_VERDICT;
@@ -1162,6 +1170,7 @@ export async function kotlinLambdaReceiverVerdict(
         use.name,
         argumentCount,
         env.resolveTypeName,
+        memberLookupDeps,
       );
       if (extension.status === "member") return { status: "member", member: extension.member };
       if (extension.status === "unproven") return UNPROVEN_VERDICT;
@@ -1300,6 +1309,7 @@ export async function kotlinThisMemberResult(
       member,
       argumentCount,
       env.resolveTypeName,
+      memberLookupDeps,
     );
   } else if (callNode) {
     found = await lookupCalledMember(env, property, receiver, member, argumentCount);
@@ -1312,6 +1322,7 @@ export async function kotlinThisMemberResult(
       member,
       argumentCount,
       env.resolveTypeName,
+      memberLookupDeps,
       receiver.nullable,
     );
   }

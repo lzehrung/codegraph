@@ -1,0 +1,1 @@
+Correct bare companion reads and preserve variadic and nullable receiver boundaries.

@@ -42,6 +42,10 @@ file receiver-guards/this-field-nested-class-shadows-using/Main.cs -> receiver-g
 file receiver-scope/app/Main.cs -> external:System.Collections.Generic raw=System.Collections.Generic
 file receiver-scope/app/Main.cs -> receiver-scope/a/Repo.cs raw=a
 file receiver-scope/app/Main.cs -> receiver-scope/b/Repo.cs raw=b.Repo
+file written-extension/app/Main.cs -> written-extension/lib/Repo.cs raw=Lib
+file written-extension/app/Main.cs -> written-extension/tools/Extensions.cs raw=Tools
+file written-extension/other/Extensions.cs -> written-extension/lib/Repo.cs raw=Lib
+file written-extension/tools/Extensions.cs -> written-extension/lib/Repo.cs raw=Lib
 symbol closure-parameter-shadow/Calls.cs::hit@2:16 -[member_of]-> closure-parameter-shadow/Calls.cs::Calls@1:7
 symbol closure-parameter-shadow/Calls.cs::owner@3:17 -[calls]-> closure-parameter-shadow/Calls.cs::anonymousCallback@10:49 site=15:9
 symbol closure-parameter-shadow/Calls.cs::owner@3:17 -[calls]-> closure-parameter-shadow/Calls.cs::hit@10:100 site=11:20
@@ -205,6 +209,16 @@ symbol interface-property-rename/Main.cs::Run@3:7 -[calls]-> interface-property-
 symbol interface-property-rename/Main.cs::Run@3:7 -[calls]-> interface-property-rename/Store.cs::Save@2:32 site=3:58
 symbol interface-property-rename/Main.cs::Run@3:7 -[member_of]-> interface-property-rename/Main.cs::Main@2:14
 symbol interface-property-rename/Store.cs::Save@2:32 -[member_of]-> interface-property-rename/Store.cs::Repo@2:14
+symbol nested-external-base/Outer.cs::Own@6:9 -[member_of]-> nested-external-base/Outer.cs::Outer@3:7
+symbol nested-external-base/Outer.cs::Run@10:20 -[member_of]-> nested-external-base/Outer.cs::Inner@8:11
+symbol nullable-struct/Amount.cs::Count@13:16 -[member_of]-> nullable-struct/Amount.cs::Box@10:14
+symbol nullable-struct/Amount.cs::Count@7:16 -[member_of]-> nullable-struct/Amount.cs::Amount@3:15
+symbol nullable-struct/Main.cs::Conditional@9:10 -[calls]-> nullable-struct/Amount.cs::Count@7:16 site=9:39
+symbol nullable-struct/Main.cs::Conditional@9:10 -[member_of]-> nullable-struct/Main.cs::Main@3:7
+symbol nullable-struct/Main.cs::Direct@5:9 -[member_of]-> nullable-struct/Main.cs::Main@3:7
+symbol nullable-struct/Main.cs::IsSet@6:10 -[member_of]-> nullable-struct/Main.cs::Main@3:7
+symbol nullable-struct/Main.cs::Read@8:9 -[member_of]-> nullable-struct/Main.cs::Main@3:7
+symbol nullable-struct/Main.cs::Unwrap@7:12 -[member_of]-> nullable-struct/Main.cs::Main@3:7
 symbol receiver-guards/construction-assignment-argument/Main.cs::Run@3:15 -[instantiates]-> receiver-guards/construction-assignment-argument/Types.cs::B@3:14 site=5:17
 symbol receiver-guards/construction-assignment-argument/Main.cs::Run@3:15 -[member_of]-> receiver-guards/construction-assignment-argument/Main.cs::Main@2:14
 symbol receiver-guards/construction-assignment-argument/Main.cs::Typed@7:15 -[instantiates]-> receiver-guards/construction-assignment-argument/Types.cs::B@3:14 site=9:17
@@ -273,3 +287,25 @@ symbol receiver-scope/b/Repo.cs::Save@1:47 -[member_of]-> receiver-scope/b/Repo.
 symbol static-argument/Members.cs::Call@4:22 -[member_of]-> static-argument/Members.cs::A@2:7
 symbol static-argument/Members.cs::F@3:7 -[calls]-> static-argument/Members.cs::Call@4:22 site=3:14
 symbol static-argument/Members.cs::F@3:7 -[member_of]-> static-argument/Members.cs::A@2:7
+symbol written-extension/app/Main.cs::Call@9:9 -[calls]-> written-extension/tools/Extensions.cs::Save@7:23 site=9:35
+symbol written-extension/app/Main.cs::Call@9:9 -[member_of]-> written-extension/app/Main.cs::Main@6:7
+symbol written-extension/app/Main.cs::Call@9:9 -[uses]-> written-extension/lib/Repo.cs::Repo@3:14
+symbol written-extension/app/Main.cs::Extensions@import -[Extensions]-> written-extension/tools/Extensions.cs::Extensions@5:21
+symbol written-extension/app/Main.cs::Flush@import -[Flush]-> written-extension/lib/Repo.cs::Flush@5:23
+symbol written-extension/app/Main.cs::Repo@import -[Repo]-> written-extension/lib/Repo.cs::Repo@3:14
+symbol written-extension/app/Main.cs::Save@import -[Save]-> written-extension/tools/Extensions.cs::Save@7:23
+symbol written-extension/app/Main.cs::Static@10:9 -[calls]-> written-extension/lib/Repo.cs::Flush@5:23 site=10:26
+symbol written-extension/app/Main.cs::Static@10:9 -[member_of]-> written-extension/app/Main.cs::Main@6:7
+symbol written-extension/app/Main.cs::Static@10:9 -[uses]-> written-extension/lib/Repo.cs::Repo@3:14
+symbol written-extension/lib/Repo.cs::Flush@5:23 -[member_of]-> written-extension/lib/Repo.cs::Repo@3:14
+symbol written-extension/other/Extensions.cs::Control@13:9 -[calls]-> written-extension/other/Extensions.cs::Flush@12:23 site=13:22
+symbol written-extension/other/Extensions.cs::Control@13:9 -[member_of]-> written-extension/other/Extensions.cs::OtherRepo@10:14
+symbol written-extension/other/Extensions.cs::Flush@12:23 -[member_of]-> written-extension/other/Extensions.cs::OtherRepo@10:14
+symbol written-extension/other/Extensions.cs::Flush@import -[Flush]-> written-extension/lib/Repo.cs::Flush@5:23
+symbol written-extension/other/Extensions.cs::Repo@import -[Repo]-> written-extension/lib/Repo.cs::Repo@3:14
+symbol written-extension/other/Extensions.cs::Save@7:23 -[member_of]-> written-extension/other/Extensions.cs::Extensions@5:21
+symbol written-extension/other/Extensions.cs::Save@7:23 -[uses]-> written-extension/lib/Repo.cs::Repo@3:14
+symbol written-extension/tools/Extensions.cs::Flush@import -[Flush]-> written-extension/lib/Repo.cs::Flush@5:23
+symbol written-extension/tools/Extensions.cs::Repo@import -[Repo]-> written-extension/lib/Repo.cs::Repo@3:14
+symbol written-extension/tools/Extensions.cs::Save@7:23 -[member_of]-> written-extension/tools/Extensions.cs::Extensions@5:21
+symbol written-extension/tools/Extensions.cs::Save@7:23 -[uses]-> written-extension/lib/Repo.cs::Repo@3:14
