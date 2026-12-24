@@ -4,7 +4,9 @@ import path from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
 import { classifyAnswerPair, collectOracleEvidence } from "../scripts/answer-ledger-classify.mjs";
 import {
+  REPORT_LIST_LIMIT,
   answerCacheKey,
+  boundLedgerRow,
   diffSnapshotTargets,
   distIdentity,
   ledgerInputs,
@@ -1138,3 +1140,46 @@ it("samples a changed snapshot target solo and reports a difference it cannot re
   expect(second.summary.cache.base.solo).toEqual({ hits: 1, queried: 0 });
   expect(second.targets).toEqual(first.targets);
 }, 30_000);
+
+describe("ledger report size", () => {
+  const site = (line: number) => ({ file: "a.rb", range: { start: { line, column: 1 }, end: { line, column: 4 } } });
+  const answer = (lines: number[]) => ({
+    goto: { status: "ok" },
+    refs: { status: "ok", references: lines.map(site) },
+    rename: { status: "ok", edits: lines.map(site), unsafeSites: [] },
+  });
+  const lines = (from: number, count: number) => Array.from({ length: count }, (_, index) => from + index);
+
+  it("keeps the sites that differ first and counts the omitted ones", () => {
+    const base = answer(lines(1, 300));
+    const head = answer([...lines(1, 300), 900, 901]);
+    const row = boundLedgerRow({ base, head, secondBatch: { base, head }, classification: { class: "fix" } });
+
+    expect(row.head.refs.references).toHaveLength(REPORT_LIST_LIMIT);
+    expect(row.head.refs.references.slice(0, 2)).toEqual([site(900), site(901)]);
+    expect(row.head.refs.referencesOmitted).toBe(302 - REPORT_LIST_LIMIT);
+    expect(row.base.rename.edits).toEqual(lines(1, REPORT_LIST_LIMIT).map(site));
+    expect(row.base.rename.editsOmitted).toBe(300 - REPORT_LIST_LIMIT);
+    expect(row.secondBatch.head).toEqual({
+      goto: { status: "ok", sameAsFinal: true },
+      refs: { status: "ok", sameAsFinal: true },
+      rename: { status: "ok", sameAsFinal: true },
+    });
+    expect(row.classification).toEqual({ class: "fix" });
+    expect(head.refs.references).toHaveLength(302);
+  });
+
+  it("shortens a batch that disagrees with the final answer instead of hiding it", () => {
+    const final = answer(lines(1, 300));
+    const row = boundLedgerRow({ base: final, head: final, batch: { base: final, head: answer(lines(1, 299)) } });
+
+    expect(row.batch.head.refs).not.toHaveProperty("sameAsFinal");
+    expect(row.batch.head.refs.referencesOmitted).toBe(299 - REPORT_LIST_LIMIT);
+  });
+
+  it("leaves an ordinary row unchanged", () => {
+    const base = answer([1, 2]);
+    const row = { base, head: answer([1]), batch: { base, head: base }, target: { file: "a.rb" } };
+    expect(boundLedgerRow(row)).toEqual(row);
+  });
+});
