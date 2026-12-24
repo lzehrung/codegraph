@@ -3,7 +3,7 @@ import { describeTypeParameterReceiverRows } from "../helpers/type-parameter-rec
 import os from "node:os";
 import path from "node:path";
 import { describe, expect, it } from "vitest";
-import { createAgentSession } from "../../src/agent/session.js";
+import { createAgentSession, type AgentProjectSnapshot } from "../../src/agent/session.js";
 import { previewRenameInSnapshot } from "../../src/agent/rename-preview.js";
 import { listCandidateTestFiles } from "../../src/impact/context.js";
 import { collectImpactContext } from "../../src/impact/index.js";
@@ -28,7 +28,14 @@ import {
   withBatch3Fixture,
   type Place,
 } from "../helpers/csharp-java-batch3-fixture.js";
-import { coldSnapshot, probeAnswers, snapshotOf, type Site } from "../helpers/warm-builds.js";
+import {
+  coldSnapshot,
+  detailedEdges,
+  probeAnswers,
+  snapshotOf,
+  WARM_BUILDS,
+  type Site,
+} from "../helpers/warm-builds.js";
 import {
   buildProjectIndex,
   type BuildReport,
@@ -42,6 +49,7 @@ import {
   goToDefinitionById,
   listSymbols,
   queryWorkspaceSymbols,
+  queryTypeHierarchy,
   symbolId,
 } from "../../src/index.js";
 import { createTestIndexFromFiles } from "../test-utils.js";
@@ -4201,7 +4209,7 @@ it.each(["union", "struct"])(
 it.each([
   ["a base", ""],
   ["a forward-declared base", "struct Base; "],
-])("keeps a C++ base field rename unsafe when derived methods of %s may read it", async (_, forward) => {
+])("finds inherited field uses of %s only with a proven C++ base definition", async (_, forward) => {
   const sources = {
     "base.hpp": "namespace app { struct Base { int value; }; }\n",
     "book.hpp": [
@@ -4222,7 +4230,17 @@ it.each([
     const field = { file: "base.hpp", token: "value" };
     const unrelated = { file: "book.hpp", line: 4, token: "value" };
     await expectGoto(fixture, snapshot.index, { file: "book.cpp", line: 3, token: "value" }, unrelated);
-    await expectReferences(fixture, snapshot.index, field, [field], "partial");
+    const inherited = [
+      { file: "book.hpp", line: 3, token: "value" },
+      { file: "book.cpp", line: 2, token: "value" },
+    ];
+    await expectReferences(
+      fixture,
+      snapshot.index,
+      field,
+      forward ? [field] : [field, ...inherited],
+      forward ? "partial" : "complete",
+    );
     const declaration = await goToDefinition(snapshot.index, {
       file: fixture.files["base.hpp"]!,
       ...placeOf(sources, field),
@@ -4233,7 +4251,14 @@ it.each([
       handle: symbolId(declaration.definition),
       newName: "renamed",
     });
-    expect(preview.safe).toBe(false);
+    expect(preview.safe).toBe(!forward);
+    if (!forward) {
+      expect(preview.edits.map(({ file, range }) => [file, range.start.line]).sort()).toEqual([
+        ["base.hpp", 1],
+        ["book.cpp", 2],
+        ["book.hpp", 3],
+      ]);
+    }
   });
 });
 
@@ -4406,6 +4431,135 @@ it("keeps warm and cold C++ field answers equal after base and local edits", asy
           expect(await probeAnswers(root, await snapshotOf(root, reopened), probe)).toEqual(expected);
         }
       }
+    }
+  });
+});
+
+it("records only the positioned C++ base and inherited call targets", async () => {
+  const root = path.resolve("tests/edge-corpus/cpp/namespaced-bases");
+  const { index, symbolGraph } = await coldSnapshot(root);
+  const linesById = new Map<string, number>();
+  for (const mod of index.byFile.values()) {
+    for (const def of mod.locals) linesById.set(defNodeId(def), def.range.start.line);
+  }
+  const nodeSite = (id: string) => {
+    const node = symbolGraph.nodes.get(id)!;
+    return `${path.basename(node.file)}:${linesById.get(id)}:${node.name}`;
+  };
+  expect(
+    symbolGraph.edges
+      .filter(({ label }) => label === "extends")
+      .map(({ from, to }) => `${nodeSite(from)} -> ${nodeSite(to)}`)
+      .sort(),
+  ).toEqual([
+    "imported.cpp:4:Imported -> base.hpp:2:Base",
+    "middle.hpp:3:Middle -> base.hpp:6:Root",
+    "middle.hpp:4:Child -> middle.hpp:3:Middle",
+    "use.cpp:18:DerivedNested -> use.cpp:17:Inside",
+    "use.cpp:24:Compact -> base.hpp:2:Base",
+    "use.cpp:29:Expanded -> base.hpp:14:LocalBase",
+    "use.cpp:32:Specialized -> base.hpp:9:Generic",
+    "use.cpp:37:PartlyQualified -> base.hpp:14:LocalBase",
+    "use.cpp:4:Derived -> base.hpp:2:Base",
+  ]);
+  expect(
+    symbolGraph.edges
+      .filter(({ label }) => label === "calls")
+      .map(({ from, to, site }) => `${symbolGraph.nodes.get(from)?.name}@${site?.range.start.line} -> ${nodeSite(to)}`)
+      .sort(),
+  ).toEqual([
+    "use@7 -> base.hpp:3:run",
+    "use@8 -> base.hpp:3:run",
+    "use@9 -> base.hpp:3:run",
+    "use_chain@14 -> base.hpp:7:read",
+    "use_import@5 -> base.hpp:3:run",
+    "use_local@30 -> base.hpp:15:visit",
+    "use_nested@19 -> use.cpp:17:nested",
+    "use_partial@39 -> base.hpp:15:visit",
+    "use_partial@40 -> base.hpp:15:visit",
+    "use_template@33 -> base.hpp:10:measure",
+  ]);
+});
+
+it("recomputes positioned C++ ancestors when a base moves, disappears or changes its members", async () => {
+  const first = "namespace app { struct First { int run() { return 1; } }; }";
+  const second = "namespace app { struct Second { int run() { return 2; } }; }";
+  const emptyFirst = "namespace app { struct First {}; }";
+  const sources = {
+    "first.hpp": first,
+    "second.hpp": "namespace app { struct Second {}; }",
+    "decoy.hpp": "namespace noise { struct First { int run() { return -1; } }; }",
+    "use.cpp": [
+      '#include "first.hpp"',
+      '#include "second.hpp"',
+      '#include "decoy.hpp"',
+      "namespace app { struct Child : First, Second { int call() { return run(); } }; }",
+    ].join("\n"),
+  };
+  await withBatch3Fixture("cg-cpp-positioned-warm-bases-", sources, async ({ root, files }) => {
+    const use: Site = { file: "use.cpp", line: 4, token: "run" };
+    const decoy: Site = { file: "decoy.hpp", line: 1, token: "run" };
+    const cases = [
+      { first, include: true, move: false, provider: "first.hpp" },
+      { first: first.replace("app", "moved"), include: true, move: false, provider: undefined },
+      { first, include: true, move: false, provider: "first.hpp" },
+      { first, include: false, move: false, provider: undefined },
+      { first, include: true, move: false, provider: "first.hpp" },
+      { first: emptyFirst, include: true, move: true, provider: "second.hpp" },
+      { first, include: true, move: false, provider: "first.hpp" },
+    ];
+    try {
+      for (const step of cases) {
+        const current = {
+          ...sources,
+          "first.hpp": step.first,
+          "second.hpp": step.move ? second : sources["second.hpp"],
+          "use.cpp": step.include
+            ? sources["use.cpp"]
+            : sources["use.cpp"].replace('#include "first.hpp"', "// no include"),
+        };
+        for (const file of ["first.hpp", "second.hpp", "use.cpp"] as const) {
+          await fs.writeFile(files[file]!, current[file]);
+        }
+        const known = step.provider ? { file: step.provider, line: 1, token: "run" } : undefined;
+        const declarations = known ? [decoy, known] : [decoy];
+        const probe = { uses: [use], declarations, rename: true, detail: true };
+        const read = async (snapshot: AgentProjectSnapshot) => {
+          const { symbolGraph } = snapshot;
+          const child = [...symbolGraph.nodes.values()].find((node) => node.name === "Child")!;
+          const hierarchy = queryTypeHierarchy(symbolGraph, child.id, "super");
+          expect(hierarchy.status).toBe("ok");
+          const bases =
+            hierarchy.status === "ok"
+              ? hierarchy.relations.map(({ targetId }) => path.basename(symbolGraph.nodes.get(targetId)!.file)).sort()
+              : [];
+          return {
+            answers: await probeAnswers(root, snapshot, probe),
+            bases,
+            extends: detailedEdges(root, symbolGraph, "extends"),
+          };
+        };
+        const expected = await read(await coldSnapshot(root));
+        const at = (site: Site) => `${site.file}:${site.line}:${placeOf(current, site).column}`;
+        expect(expected.answers.gotos).toEqual([known ? at(known) : "not_found"]);
+        expect(expected.answers.references[0]).toMatchObject({ sites: [at(decoy)] });
+        expect(expected.answers.calls).toEqual(known ? [`use.cpp:call -> ${known.file}:run @${at(use)}`] : []);
+        expect(expected.bases).toEqual(
+          step.include && !step.first.includes("moved") ? ["first.hpp", "second.hpp"] : ["second.hpp"],
+        );
+        if (known) {
+          const sites = [at(known), at(use)].sort();
+          expect(expected.answers.references[1]).toEqual({ coverage: "complete", sites });
+          expect(expected.answers.renames[1]).toEqual({ safe: true, sites, warnings: [] });
+        }
+        for (const warm of WARM_BUILDS) {
+          if (warm.name === "disk-cache full build") closeDiskCacheDatabase(root);
+          const index = await warm.build(root, { timings: {} });
+          expect(await read(await snapshotOf(root, index)), warm.name).toEqual(expected);
+        }
+      }
+    } finally {
+      closeDiskCacheDatabase(root);
     }
   });
 });

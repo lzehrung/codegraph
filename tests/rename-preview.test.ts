@@ -299,22 +299,125 @@ describe("outside supertype member rename safety", () => {
   it.each(UNRESOLVED_PROJECT_SUPERTYPE_ROWS)("does not label an indexed $form base as outside", async (row) => {
     await withBatch3Fixture("cg-unproven-project-supertype-", row.sources, async ({ root }) => {
       const snapshot = await coldSnapshot(root);
-      const uncertain = row.unmatchedOverride ? ["run", row.unmatchedOverride] : ["run"];
-      for (const name of uncertain) {
-        const preview = await previewMember(snapshot, row.owner, name);
-        expect(preview.safe).toBe(false);
-        expect(outsideReason(preview)).toBeUndefined();
-        expect(preview.unsafeSites).toContainEqual(
-          expect.objectContaining({
-            location: preview.target.location,
-            provenance: expect.objectContaining({
-              reason: expect.stringMatching(/link to the project type Base could not be proven/u),
-            }),
+      const preview = await previewMember(snapshot, row.owner, "run");
+      expect(preview.safe).toBe(false);
+      expect(outsideReason(preview)).toBeUndefined();
+      expect(preview.unsafeSites).toContainEqual(
+        expect.objectContaining({
+          location: preview.target.location,
+          provenance: expect.objectContaining({
+            reason: expect.stringMatching(/link to the project type Base could not be proven/u),
           }),
-        );
-      }
+        }),
+      );
       const helper = await previewMember(snapshot, row.owner, "helper");
       expect(helper.safe, JSON.stringify(helper.unsafeSites)).toBe(true);
+    });
+  });
+
+  it("recognizes a reopened C++ project's base without offering an isolated override rename", async () => {
+    const sources = {
+      "base.hpp": [
+        "namespace app { class Base {",
+        "public: virtual void run(); virtual void inlineRun() {}",
+        "virtual void implicit(); virtual void inherited(); virtual void deep(); virtual void alone();",
+        "void hidden();",
+        "private: void privateOnly();",
+        "}; }",
+      ].join("\n"),
+      "decoy.hpp": "namespace decoy { struct Base { virtual void run(); }; }\n",
+      "child.hpp": [
+        '#include "base.hpp"',
+        '#include "decoy.hpp"',
+        "namespace app {",
+        "struct Middle : Base { void inherited(); };",
+        "struct Child : Middle {",
+        "void run() override; void inlineRun() override {}",
+        "void implicit(); void inherited(); void deep(); void hidden(); void privateOnly();",
+        "void helper() {} void missing() override {};",
+        "}; }",
+      ].join("\n"),
+      "child.cpp": '#include "child.hpp"\nnamespace app { void Child::run() {} }\n',
+    };
+    await withBatch3Fixture("cg-cpp-project-supertype-", sources, async ({ root }) => {
+      const snapshot = await coldSnapshot(root);
+      const position = placeOf(sources, { file: "child.cpp", token: "run" });
+      const definition = await navigationModule.goToDefinition(snapshot.index, {
+        file: path.join(root, "child.cpp"),
+        ...position,
+      });
+      if (definition.status !== "ok") throw new Error("Expected the out-of-line override definition");
+      const outOfLine = await previewRenameInSnapshot(snapshot, {
+        root,
+        handle: symbolId(definition.definition),
+        newName: "renamedMember",
+      });
+      expect(outOfLine.target.location.file).toBe("child.cpp");
+      for (const preview of [outOfLine, await previewMember(snapshot, "child.hpp", "run")]) {
+        expect(preview.safe).toBe(false);
+        expect(preview.unsafeSites.map((site) => site.provenance.reason)).toEqual([
+          "Rename the overriding member and its project base member together.",
+        ]);
+      }
+      const familyReason = "Rename the member and its project overrides together.";
+      const overrideReason = "Rename the overriding member and its project base member together.";
+      for (const [file, method, reason] of [
+        ["base.hpp", "run", familyReason], // The graph does not record overrides for these declarations.
+        ["base.hpp", "inlineRun", familyReason],
+        ["base.hpp", "implicit", familyReason],
+        ["base.hpp", "deep", familyReason],
+        // These override a virtual base member without the keyword.
+        ["child.hpp", "inherited", overrideReason],
+        ["child.hpp", "implicit", overrideReason],
+        ["child.hpp", "deep", overrideReason],
+      ] as const) {
+        const handle = await navigationModule.goToDefinition(snapshot.index, {
+          file: path.join(root, file),
+          ...placeOf(sources, { file, token: method }),
+        });
+        if (handle.status !== "ok") throw new Error(`Expected declaration of ${file}::${method}`);
+        const preview = await previewRenameInSnapshot(snapshot, {
+          root,
+          handle: symbolId(handle.definition),
+          newName: "renamedMember",
+        });
+        expect(preview.safe, method).toBe(false);
+        expect(
+          preview.unsafeSites.map((site) => site.provenance.reason),
+          method,
+        ).toContain(reason);
+      }
+      for (const [file, method] of [
+        ["base.hpp", "hidden"],
+        ["base.hpp", "alone"],
+        ["decoy.hpp", "run"],
+        ["base.hpp", "privateOnly"],
+        ["child.hpp", "helper"],
+      ] as const) {
+        const preview = await previewMember(snapshot, file, method);
+        expect(preview.safe, JSON.stringify(preview.unsafeSites)).toBe(true);
+      }
+      const unmatched = await previewMember(snapshot, "child.hpp", "missing");
+      expect(unmatched.safe).toBe(false);
+      expect(unmatched.unsafeSites.map((site) => site.provenance.reason)).toEqual([
+        "The override has no matching member in an indexed supertype.",
+      ]);
+    });
+  });
+
+  it("keeps a C++ virtual rename unsafe when indexed descendants exceed the hierarchy bound", async () => {
+    const sources = {
+      "deep.cpp": [
+        "struct Root { virtual void method(); };",
+        ...Array.from({ length: 11 }, (_, i) => `struct Child${i} : ${i ? `Child${i - 1}` : "Root"} {};`),
+      ].join("\n"),
+    };
+    await withBatch3Fixture("cg-cpp-depth-bound-", sources, async ({ root }) => {
+      const preview = await previewMember(await coldSnapshot(root), "deep.cpp", "method");
+      expect(preview.safe).toBe(false);
+      expect(preview.unsafeSites.map((site) => site.provenance.reason)).toContain(
+        "Rename the member and its project overrides together.",
+      );
     });
   });
 

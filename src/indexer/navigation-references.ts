@@ -38,9 +38,9 @@ import {
   cppIncludesDeclareUnexportedType,
   cppIsNamespaceDeclarationName,
   cppMacroMayName,
-  cppMethodMayReadField,
+  cppMethodMayReadMember,
   cppMemberFunctionOwner,
-  cppNamedFieldOwner,
+  cppNamedMemberOwner,
   cppQualifiedCalleeName,
   cppQualifierNamesVisibleExport,
   cppQualifierOwnerDeclaresType,
@@ -1093,14 +1093,16 @@ export async function collectVerifiedNamedNodeReferences(
   const namesScopedNamespace = !!scopedMemberPath && cppIsNamespaceDeclarationName(expectedNameNode);
   const scopedTypePath = namesScopedType || namesScopedNamespace ? scopedMemberPath : undefined;
   const cppCallableOwner = scopedMemberPath ? expectedDef.callable?.owner : undefined;
+  const cppMethodOwner = cppCallableOwner && onReceiverProofUnavailable && cppNamedMemberOwner(expectedNameNode);
   const cppFieldOwner =
     scopedMemberPath &&
     onReceiverProofUnavailable &&
     expectedNameNode.type === "field_identifier" &&
     expectedDef.isMember &&
     expectedDef.kind === SymbolKind.Variable
-      ? cppNamedFieldOwner(expectedNameNode)
+      ? cppNamedMemberOwner(expectedNameNode)
       : undefined;
+  const cppMemberOwner = cppFieldOwner || cppMethodOwner;
   let composesOwners: boolean | undefined;
   const phpExistingFunctionNames =
     phpCanonicalNames && expectedDef.kind === SymbolKind.Function
@@ -1396,20 +1398,22 @@ export async function collectVerifiedNamedNodeReferences(
     const probe = (probesQualifiedConstants ? phpQualifiedConstantProbe(node) : null) ?? range.start;
     const resolved = await resolveDefinition({ file: fileId, line: probe.line, column: probe.column }, parsed);
     if (
-      cppFieldOwner &&
+      cppMemberOwner &&
       candidateModule &&
       onReceiverProofUnavailable &&
       (!resolved.definition || !matchesExpectedDefinition(resolved.definition)) &&
-      cppMethodMayReadField(node, parsed, candidateModule, resolved.definition)
+      cppMethodMayReadMember(node, parsed, candidateModule, resolved.definition) &&
+      (cppFieldOwner || definitionVisibleHere())
     ) {
-      // A method of the field's class, or of a class whose bases are not all proven, may read it through `this`.
+      // An unresolved base can supply a member through `this`, even if the known bases do not.
       const scope = (cppFieldScope ??= getCachedScope(index, fileId, candidateModule, parsed));
       let owner = await cppMemberFunctionOwner(index, candidateModule, node, parsed, scope);
       // A nested class's out-of-line owner (`Node::Inner::Use`) may resolve only by its full path.
       const path = owner ? null : cppOutOfLineOwnerPath(node, parsed.source, parsed.sup, receiverSyntaxDeps);
       if (path) owner = await resolveCppQualifiedMemberContainer(index, candidateModule, path);
-      const target = { file: expectedDef.file, containerStart: cppFieldOwner.startIndex };
-      if (!owner || (await declarationReaches(index, owner, target)) !== "no") {
+      const target = { file: expectedDef.file, containerStart: cppMemberOwner.startIndex };
+      const relation = owner ? await declarationReaches(index, owner, target) : "unknown";
+      if (relation === "unknown" || (cppFieldOwner && relation === "yes")) {
         onReceiverProofUnavailable(fileId);
         continue;
       }

@@ -145,7 +145,6 @@ struct Known { virtual void indexed() {} };
 }
 `,
     ],
-    indexedSafe: true,
     affected: ["outside", "through", "privateOverride"],
     unrelated: ["localStatic"],
   },
@@ -355,21 +354,10 @@ export const UNRESOLVED_PROJECT_SUPERTYPE_ROWS: readonly {
   form: string;
   owner: string;
   sources: Readonly<Record<string, string>>;
-  unmatchedOverride?: string;
 }[] = [
   ...RUBY_PROJECT_SUPERTYPE_ROWS.map(({ form, owner, sources }) => ({
     form: `${form} with conflicting bases`,
     owner,
     sources: { ...sources, "conflict.rb": "module App; module Cmd; class Base < Different; end; end; end\n" },
   })),
-  {
-    form: "C++ same namespace",
-    owner: "child.cpp",
-    sources: {
-      "base.hpp": "namespace app { class Base { public: virtual void run() {} }; }\n",
-      "child.cpp":
-        '#include "base.hpp"\nnamespace app { struct Child : Base { void run() override {} void helper() {} void missing() override {} }; }\n',
-    },
-    unmatchedOverride: "missing",
-  },
 ];

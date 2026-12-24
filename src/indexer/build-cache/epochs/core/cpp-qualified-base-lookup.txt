@@ -1,0 +1,1 @@
+C++ qualified base clauses and relative base-qualified calls use positioned lookup.

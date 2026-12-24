@@ -206,6 +206,7 @@ import {
   cppUsingDeclarationTarget,
   resolveCppQualifiedMemberContainer,
 } from "./navigation-cpp.js";
+import { resolveCppPositionedType } from "./name-lookup-policies/c-family.js";
 import { okGoToResult } from "./navigation-provenance.js";
 import {
   findPhpImportAlias,
@@ -2627,14 +2628,21 @@ export async function resolveMemberAccessDefinition(
       const ownerPath = qualified.slice(0, -1);
       const localOwner = cppLocalQualifiedMemberContainer(mod, outermost, ownerPath, ensureScopeIndex(), params);
       if (localOwner === null) return { status: "not_found", reason: "No matching C++ local member owner" };
-      const owner = localOwner ?? (await resolveCppQualifiedMemberContainer(index, mod, ownerPath));
+      const exactOwner = localOwner ?? (await resolveCppQualifiedMemberContainer(index, mod, ownerPath));
+      const instanceOwner = await cppQualifiedInstanceOwner(
+        index,
+        mod,
+        outermost,
+        params,
+        ensureScopeIndex(),
+        exactOwner,
+        ownerPath,
+      );
+      const owner = instanceOwner ?? exactOwner;
       if (owner) {
         const knownArgumentCount =
           getCallArgumentCount({ languageId: sup.id, source, call: memberNode.parent ?? memberNode }) ?? undefined;
-        // Inside a member function, `Owner::member()` can name an instance member of the class or a
-        // base through the implicit `this`; elsewhere only static members qualify.
-        const implicitThis = await cppQualifiedOwnerHasImplicitThis(index, mod, memberNode, source, sup, owner);
-        const memberScope = implicitThis ? "any" : "static";
+        const memberScope = instanceOwner ? "any" : "static";
         const memberDef = await resolveKeywordReceiverMember(
           index,
           mod,
@@ -3584,6 +3592,13 @@ async function resolveDeclaredBase(
     const constant = resolveRubyConstantReference(index, mod, base.reference);
     return constant ? asMemberContainer(index, constant) : undefined;
   }
+  if (ownerRules?.heritage?.scopePaths) {
+    const { source, tree } = parsed;
+    const specifier = base.kind === "simple" ? tree.rootNode.descendantForIndex(base.at, base.at) : base.node;
+    const scope = getOrBuildScopeIndex(index, mod.file, source, sup, mod, tree);
+    const positioned = await resolveCppPositionedType(index, mod, parsed, scope, specifier);
+    return positioned ? asMemberContainer(index, positioned) : undefined;
+  }
   if (resolvePositionedName) {
     const name = base.kind === "simple" ? parsed.tree.rootNode.descendantForIndex(base.at, base.at) : base.node;
     const scope = getOrBuildScopeIndex(index, mod.file, parsed.source, sup, mod, parsed.tree);
@@ -3947,6 +3962,7 @@ async function baseRefsFromContainer(
   const namedImports = namedImportStageFor(sup.id);
   const namespaceClassNames = !!memberPolicy?.namespaceClassNames;
   const scopedBaseNames = !!ownerRules?.scopedBaseNames;
+  const scopePathBases = !!ownerRules?.heritage?.scopePaths;
   const aliasesReachDeclarations = !!ownerRules?.aliasesReachDeclarations;
   const reportBase = (base: Exclude<DeclaredBaseType, { kind: "unproven" }>, bound = false): void => {
     if (!unresolved) return;
@@ -3972,6 +3988,12 @@ async function baseRefsFromContainer(
       else {
         const baseNode = tree.rootNode.descendantForIndex(base.at, base.at + base.name.length);
         def = resolvePhpNamespaceSymbol(index, source, tree, baseNode, base.name, mod.imports, "class") ?? undefined;
+      }
+    } else if (scopePathBases) {
+      def = await resolveDeclaredBase(index, mod, parsed, base, ownerRules);
+      if (!def) {
+        reportBase(base, outsideImport);
+        continue;
       }
     } else if (base.kind === "simple") {
       const at =
@@ -5623,28 +5645,44 @@ async function isUninheritedPrivateMember(
   return !!parsed && !!nameNode && isPrivateDeclaration(parsed.sup.id, nameNode);
 }
 
-/**
- * Whether `Owner::member()` at `use` can reach an instance member of `owner` through an implicit
- * `this`: the enclosing function is a non-static member function of `owner` or of a class that
- * derives from `owner` through proven bases. Any other context can only name a static member.
- */
-export async function cppQualifiedOwnerHasImplicitThis(
+/** The qualifier's type, if this call can name one of its instance members through the implicit `this`. */
+export async function cppQualifiedInstanceOwner(
   index: ProjectIndex,
   mod: ModuleIndex,
   use: SyntaxNodeLike,
-  source: string,
-  sup: LanguageSupport,
-  owner: SymbolDef,
-): Promise<boolean> {
+  parsed: ParsedFileContext,
+  scope: ScopeIndex,
+  exactOwner: SymbolDef | null,
+  ownerPath: readonly string[],
+): Promise<SymbolDef | null> {
+  const { source, sup } = parsed;
   const definition = cppEnclosingFunctionDefinition(use);
-  if (!definition || !(await cppFunctionHasImplicitThis(index, mod, definition, source, sup))) return false;
-  const outOfLinePath = cppOutOfLineOwnerPath(definition, source, sup, receiverSyntaxDeps);
-  const enclosingDef = outOfLinePath ? await resolveCppQualifiedMemberContainer(index, mod, outOfLinePath) : null;
+  if (!definition) return null;
+  const enclosingDef = await cppMemberFunctionOwner(index, mod, use, parsed, scope);
+  if (!(await cppFunctionHasImplicitThis(index, mod, definition, source, sup, undefined, enclosingDef ?? undefined)))
+    return null;
   const enclosing = enclosingDef
     ? await keywordClassRefFromDef(index, enclosingDef)
     : await keywordClassRefFromNode(index, mod, definition);
+  if (!enclosing) return null;
+  let positioned: SymbolDef | null = null;
+  if (enclosing.container.namedChildren.some((child) => child.type === "base_class_clause")) {
+    const qualifier = use.childForFieldName("scope");
+    if (ownerPath.length === 1 && qualifier) {
+      positioned = await resolveCppPositionedType(index, mod, parsed, scope, qualifier);
+    } else if (ownerPath.length > 1) {
+      positioned = await resolveCppQualifiedMemberContainer(index, mod, ownerPath, undefined, {
+        node: use,
+        parsed,
+        scope,
+        report: undefined,
+      });
+    }
+  }
+  const owner = positioned && positioned.kind === SymbolKind.Class ? positioned : exactOwner;
+  if (!owner) return null;
   const target = await keywordClassRefFromDef(index, owner);
-  if (!enclosing || !target) return false;
+  if (!target) return null;
   const targetKey = keywordContainerKey(target.file, target.container);
   const visited = new Set<string>();
   let level: KeywordClassRef[] = [enclosing];
@@ -5652,14 +5690,14 @@ export async function cppQualifiedOwnerHasImplicitThis(
     const next: KeywordClassRef[] = [];
     for (const candidate of level) {
       const key = keywordContainerKey(candidate.file, candidate.container);
-      if (key === targetKey) return true;
+      if (key === targetKey) return owner;
       if (visited.has(key)) continue;
       visited.add(key);
-      next.push(...(await baseRefsFromContainer(index, candidate, false)));
+      next.push(...(await keywordBaseRefs(index, candidate, false)));
     }
     level = next;
   }
-  return false;
+  return null;
 }
 
 /** A member initializer can name an own data member, but not an inherited field. */

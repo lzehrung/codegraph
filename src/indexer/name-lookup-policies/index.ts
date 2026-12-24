@@ -57,7 +57,7 @@ import { rustReferenceHooks } from "./rust-references.js";
 import { scssReferenceHooks } from "./scss-references.js";
 import { swiftGraphImportHooks, swiftReferenceHooks } from "./swift-references.js";
 import { typescriptReferenceHooks } from "./typescript-references.js";
-import { cNamedImportStage, cppNamedImportStage } from "../name-import-stages/c-family.js";
+import { cNamedImportStage } from "../name-import-stages/c-family.js";
 import { csharpNamedImportStage } from "../name-import-stages/csharp.js";
 import { namedImportStageFor } from "../name-import-stages/index.js";
 import { kotlinNamedImportStage } from "../name-import-stages/kotlin.js";
@@ -304,7 +304,7 @@ const POLICIES: Readonly<Record<string, NameLookupPolicy>> = {
     namedImports: cNamedImportStage,
     references: cReferenceHooks,
   },
-  cpp: { ...cppLookupPolicy, namedImports: cppNamedImportStage, references: cppReferenceHooks },
+  cpp: { ...cppLookupPolicy, references: cppReferenceHooks },
   csharp: {
     ...csharpLookupPolicy,
     imports: { ...importNamePolicyFor("csharp"), ...csharpGraphImportHooks },

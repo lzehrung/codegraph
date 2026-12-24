@@ -22,6 +22,8 @@ type Rules = {
   staticMembers?: "exclude" | "class-only";
   sharedParts?: true;
   marked?: (name: SyntaxNodeLike) => boolean | undefined;
+  virtualMember?: (name: SyntaxNodeLike) => boolean;
+  indexedOverrideRequiresFamilyRename?: true;
   hidden?: (name: SyntaxNodeLike, owner: MemberOwnerRef) => boolean;
   unmarked?: false | ((base: string, owner: MemberOwnerRef, member: string) => boolean);
 };
@@ -46,6 +48,17 @@ function cppPrivate(name: SyntaxNodeLike, { container }: MemberOwnerRef): boolea
   return container.type === "class_specifier";
 }
 
+const cppOverride = (name: SyntaxNodeLike) =>
+  name.parent?.namedChildren.some((node) => node.type === "virtual_specifier") ?? false;
+function cppVirtual(name: SyntaxNodeLike): boolean {
+  for (let part: SyntaxNodeLike | null = name; part && part.type !== "field_declaration_list"; part = part.parent) {
+    for (let token = part.previousSibling; token; token = token.previousSibling) {
+      if (token.type === "virtual") return true;
+    }
+  }
+  return false;
+}
+
 function rubyPrivate(name: SyntaxNodeLike): boolean {
   const method = name.parent;
   if (method?.type !== "method") return false;
@@ -67,12 +80,11 @@ function sameTypeLanguage(left: string, right: string): boolean {
 
 const outsideContract = (spelling: string) =>
   `Renaming this member may break its contract with the outside supertype ${spelling}.`;
+const PROJECT_OVERRIDE = "Rename the overriding member and its project base member together.";
 const projectContract = (name: string) => `The override link to the project type ${name} could not be proven.`;
 
-async function supertypeRenameReason(
-  { index, deps, target }: Parameters<RenameHook>[0],
-  rules: Rules,
-): Promise<string | undefined> {
+async function supertypeRenameReason(args: Parameters<RenameHook>[0], rules: Rules): Promise<string | undefined> {
+  const { index, deps, target } = args;
   if (!target.isMember && !rules.methodsWithoutMemberFlag) return undefined;
   const property = rules.properties && target.kind === SymbolKind.Variable;
   if (!property && target.kind !== SymbolKind.Function) return undefined;
@@ -89,14 +101,14 @@ async function supertypeRenameReason(
   const marked = rules.marked?.(name);
   const acceptsUnmarked = rules.unmarked || undefined;
   const mayImplement = rules.unmarked !== false && !rules.hidden?.(name, owner) && !isPrivateDeclaration(id, name);
-  if (!marked && !mayImplement) return undefined;
+  if (!marked && !mayImplement && !rules.virtualMember) return undefined;
   const isStatic = rules.staticMembers && deps.hasStaticModifier(target, context, container);
   if (isStatic && rules.staticMembers === "exclude") return undefined;
   let outside: string | undefined;
   let possibleProjectType: string | undefined;
   let indexedMatch = false;
   const arity = target.callable?.arity?.maxArgs;
-  const declaresMember = (part: MemberOwnerRef) => {
+  const declaresMember = (part: MemberOwnerRef, match: "signature" | "virtual" | "name" = "signature") => {
     const { module, container, context } = part;
     const candidates = deps.findDirectLocalsWithinNode(
       module.locals,
@@ -108,10 +120,11 @@ async function supertypeRenameReason(
     return candidates.some((candidate) => {
       const other = candidate.callable?.arity?.maxArgs;
       if (candidate.kind !== target.kind) return false;
-      if (arity !== undefined && other !== undefined && arity !== other) return false;
+      if (match !== "name" && arity !== undefined && other !== undefined && arity !== other) return false;
       if (rules.staticMembers && !!isStatic !== deps.hasStaticModifier(candidate, context, container)) return false;
-      if (rules.methodsWithoutMemberFlag) return true; // C++ can override a private base member.
+      if (match !== "virtual" && rules.methodsWithoutMemberFlag) return true; // C++ can override a private base member.
       const token = deps.nameNodeForDef(context, candidate);
+      if (match === "virtual") return !!token && !!(rules.marked?.(token) || rules.virtualMember?.(token));
       return !!token && !rules.hidden?.(token, part) && !isPrivateDeclaration(context.sup.id, token);
     });
   };
@@ -122,6 +135,8 @@ async function supertypeRenameReason(
     if (seen.has(key)) continue;
     seen.add(key);
     if (marked && ancestor) indexedMatch ||= declaresMember(part);
+    // The base member alone makes this an override, with or without the keyword.
+    if (ancestor && rules.virtualMember && !marked && declaresMember(part, "virtual")) return PROJECT_OVERRIDE;
     if (rules.sharedParts) {
       const peers = await deps.resolveSharedOwnerContainers({
         index,
@@ -136,7 +151,7 @@ async function supertypeRenameReason(
     const bases = await deps.baseOwnersOf(index, part, {
       classOnly: !!(rules.classOnly || isStatic),
       unresolved(spelling, simpleName) {
-        (unresolved ??= []).push({ spelling, simpleName });
+        if (marked || mayImplement) (unresolved ??= []).push({ spelling, simpleName });
       },
     });
     for (const { spelling, simpleName } of unresolved ?? []) {
@@ -166,7 +181,21 @@ async function supertypeRenameReason(
     }
     for (const base of bases) todo.push({ owner: base, ancestor: true });
   }
-  if (!marked || indexedMatch) return undefined;
+  if (!marked && rules.virtualMember?.(name)) {
+    const offset = container.childForFieldName("name")?.startIndex;
+    const def = owner.module.locals.find(
+      (local) => local.kind === SymbolKind.Class && local.range.start.index === offset,
+    );
+    const descendants = def && args.relatedTypes(def, "sub");
+    const reason = "Rename the member and its project overrides together.";
+    if (!descendants?.complete) return reason;
+    for (const subtype of descendants.definitions) {
+      const part = await deps.keywordClassRefFromDef(index, subtype).catch(ignoreQueryParseFailure);
+      if (!part || declaresMember(part, "name")) return reason;
+    }
+  }
+  if (!marked) return undefined;
+  if (indexedMatch) return rules.indexedOverrideRequiresFamilyRename ? PROJECT_OVERRIDE : undefined;
   if (possibleProjectType) return projectContract(possibleProjectType);
   const spelling = outside ?? rules.implicitBase;
   return spelling ? outsideContract(spelling) : "The override has no matching member in an indexed supertype.";
@@ -207,13 +236,17 @@ const swift: Rules = {
   },
 };
 
+const cppOutsideSupertype = withOutsideSupertype({
+  methodsWithoutMemberFlag: true,
+  staticMembers: "exclude",
+  hidden: cppPrivate,
+  marked: cppOverride,
+  virtualMember: cppVirtual,
+  indexedOverrideRequiresFamilyRename: true,
+});
+
 export const externalSupertypeRenames = {
-  cpp: withOutsideSupertype({
-    methodsWithoutMemberFlag: true,
-    staticMembers: "exclude",
-    hidden: cppPrivate,
-    marked: (name) => name.parent?.namedChildren.some((node) => node.type === "virtual_specifier"),
-  }),
+  cpp: (args: Parameters<RenameHook>[0]) => cppOutsideSupertype({ ...args, target: args.declaration ?? args.target }),
   java: withOutsideSupertype({
     implicitBase: "Object",
     staticMembers: "exclude",

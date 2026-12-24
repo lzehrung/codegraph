@@ -16,6 +16,12 @@ file header-receivers/prototype/use.cpp -> header-receivers/prototype/element.hp
 file header-receivers/using/a.cpp -> header-receivers/using/a.h include=literal raw=a.h
 file macro-classes/use.cpp -> macro-classes/api.hpp include=literal raw=api.hpp
 file macro-classes/use.cpp -> macro-classes/decoy.hpp include=literal raw=decoy.hpp
+file namespaced-bases/imported.cpp -> namespaced-bases/base.hpp include=literal raw=base.hpp
+file namespaced-bases/middle.hpp -> namespaced-bases/base.hpp include=literal raw=base.hpp
+file namespaced-bases/unproven.cpp -> external:<external_base.hpp> include=angle raw=<external_base.hpp>
+file namespaced-bases/unproven.cpp -> namespaced-bases/base.hpp include=literal raw=base.hpp
+file namespaced-bases/unproven.cpp -> namespaced-bases/macro-shadow.hpp include=literal raw=macro-shadow.hpp
+file namespaced-bases/use.cpp -> namespaced-bases/middle.hpp include=literal raw=middle.hpp
 file navigation/angle-includes.cpp -> external:<include/config> include=angle raw=<include/config>
 file navigation/api.cpp -> navigation/api.hpp include=literal raw=api.hpp
 file navigation/array-use.cpp -> navigation/api.hpp include=literal raw=api.hpp
@@ -24,6 +30,7 @@ file navigation/fields.cpp -> navigation/fields.hpp include=literal raw=fields.h
 file navigation/later-import.cpp -> navigation/later-using.hpp include=literal raw=later-using.hpp
 file navigation/use.cpp -> navigation/api.hpp include=literal raw=api.hpp
 file navigation/use.cpp -> navigation/other.hpp include=literal raw=other.hpp
+file nested-bases/use.cpp -> nested-bases/host.hpp include=literal raw=host.hpp
 file outside-supertype/Stream.cpp -> external:<external.hpp> include=angle raw=<external.hpp>
 file type-qualifiers/api.cpp -> type-qualifiers/api.hpp include=literal raw=api.hpp
 file type-qualifiers/use.cpp -> type-qualifiers/api.hpp include=literal raw=api.hpp
@@ -57,6 +64,9 @@ symbol header-receivers/inh/a.cpp::El@import -[El]-> header-receivers/inh/a.h::E
 symbol header-receivers/inh/a.cpp::Node_inh@import -[Node_inh]-> header-receivers/inh/a.h::Node_inh@1:7
 symbol header-receivers/inh/a.cpp::noise_inh::Node_inh@import -[noise_inh::Node_inh]-> header-receivers/inh/a.h::Node_inh@8:10
 symbol header-receivers/inh/a.cpp::noise_inh@import -[noise_inh]-> header-receivers/inh/a.h::noise_inh@7:11
+symbol header-receivers/inh/a.cpp::use@2:5 -[calls]-> header-receivers/inh/a.h::line@2:7 site=4:6
+symbol header-receivers/inh/a.cpp::use@2:5 -[calls]-> header-receivers/inh/a.h::line@2:7 site=6:5
+symbol header-receivers/inh/a.cpp::use@2:5 -[calls]-> header-receivers/inh/a.h::line@2:7 site=7:5
 symbol header-receivers/inh/a.cpp::use@2:5 -[uses]-> header-receivers/inh/a.h::El@6:7
 symbol header-receivers/inh/a.h::El@6:7 -[extends]-> header-receivers/inh/a.h::Node_inh@1:7 site=6:19
 symbol header-receivers/init/a.cpp::Node_init@import -[Node_init]-> header-receivers/init/a.h::Node_init@1:7
@@ -163,6 +173,88 @@ symbol macro-classes/use.cpp::other::TrailingWidget@import -[other::TrailingWidg
 symbol macro-classes/use.cpp::other::Widget@import -[other::Widget]-> macro-classes/decoy.hpp::Widget@4:7
 symbol macro-classes/use.cpp::other@import -[other]-> macro-classes/decoy.hpp::other@2:11
 symbol macro-classes/use.cpp::trailing@import -[trailing]-> macro-classes/api.hpp::trailing@35:11
+symbol namespaced-bases/base.hpp::measure@10:7 -[member_of]-> namespaced-bases/base.hpp::Generic@9:26
+symbol namespaced-bases/base.hpp::measure@23:40 -[member_of]-> namespaced-bases/base.hpp::Generic@23:26
+symbol namespaced-bases/base.hpp::nested@24:21 -[member_of]-> namespaced-bases/base.hpp::Inside@24:8
+symbol namespaced-bases/base.hpp::read@20:19 -[member_of]-> namespaced-bases/base.hpp::Root@20:8
+symbol namespaced-bases/base.hpp::read@21:21 -[member_of]-> namespaced-bases/base.hpp::Middle@21:8
+symbol namespaced-bases/base.hpp::read@7:7 -[member_of]-> namespaced-bases/base.hpp::Root@6:8
+symbol namespaced-bases/base.hpp::run@19:19 -[member_of]-> namespaced-bases/base.hpp::Base@19:8
+symbol namespaced-bases/base.hpp::run@3:7 -[member_of]-> namespaced-bases/base.hpp::Base@2:8
+symbol namespaced-bases/base.hpp::visit@15:7 -[member_of]-> namespaced-bases/base.hpp::LocalBase@14:8
+symbol namespaced-bases/base.hpp::visit@22:24 -[member_of]-> namespaced-bases/base.hpp::LocalBase@22:8
+symbol namespaced-bases/imported.cpp::Imported@4:8 -[extends]-> namespaced-bases/base.hpp::Base@2:8 site=4:19
+symbol namespaced-bases/imported.cpp::app::Base@import -[app::Base]-> namespaced-bases/base.hpp::Base@2:8
+symbol namespaced-bases/imported.cpp::app::Generic@import -[app::Generic]-> namespaced-bases/base.hpp::Generic@9:26
+symbol namespaced-bases/imported.cpp::app::Root@import -[app::Root]-> namespaced-bases/base.hpp::Root@6:8
+symbol namespaced-bases/imported.cpp::app::detail::LocalBase@import -[app::detail::LocalBase]-> namespaced-bases/base.hpp::LocalBase@14:8
+symbol namespaced-bases/imported.cpp::app::detail@import -[app::detail]-> namespaced-bases/base.hpp::detail@13:16
+symbol namespaced-bases/imported.cpp::noise::Base@import -[noise::Base]-> namespaced-bases/base.hpp::Base@19:8
+symbol namespaced-bases/imported.cpp::noise::Generic@import -[noise::Generic]-> namespaced-bases/base.hpp::Generic@23:26
+symbol namespaced-bases/imported.cpp::noise::Inside@import -[noise::Inside]-> namespaced-bases/base.hpp::Inside@24:8
+symbol namespaced-bases/imported.cpp::noise::LocalBase@import -[noise::LocalBase]-> namespaced-bases/base.hpp::LocalBase@22:8
+symbol namespaced-bases/imported.cpp::noise::Middle@import -[noise::Middle]-> namespaced-bases/base.hpp::Middle@21:8
+symbol namespaced-bases/imported.cpp::noise::Root@import -[noise::Root]-> namespaced-bases/base.hpp::Root@20:8
+symbol namespaced-bases/imported.cpp::noise@import -[noise]-> namespaced-bases/base.hpp::noise@18:11
+symbol namespaced-bases/imported.cpp::use_import@5:7 -[calls]-> namespaced-bases/base.hpp::run@3:7 site=5:29
+symbol namespaced-bases/imported.cpp::use_import@5:7 -[member_of]-> namespaced-bases/imported.cpp::Imported@4:8
+symbol namespaced-bases/middle.hpp::Child@4:7 -[extends]-> namespaced-bases/middle.hpp::Middle@3:8 site=4:23
+symbol namespaced-bases/middle.hpp::Middle@3:8 -[extends]-> namespaced-bases/base.hpp::Root@6:8 site=3:24
+symbol namespaced-bases/middle.hpp::app::Base@import -[app::Base]-> namespaced-bases/base.hpp::Base@2:8
+symbol namespaced-bases/middle.hpp::app::Generic@import -[app::Generic]-> namespaced-bases/base.hpp::Generic@9:26
+symbol namespaced-bases/middle.hpp::app::Root@import -[app::Root]-> namespaced-bases/base.hpp::Root@6:8
+symbol namespaced-bases/middle.hpp::app::detail::LocalBase@import -[app::detail::LocalBase]-> namespaced-bases/base.hpp::LocalBase@14:8
+symbol namespaced-bases/middle.hpp::app::detail@import -[app::detail]-> namespaced-bases/base.hpp::detail@13:16
+symbol namespaced-bases/middle.hpp::noise::Base@import -[noise::Base]-> namespaced-bases/base.hpp::Base@19:8
+symbol namespaced-bases/middle.hpp::noise::Generic@import -[noise::Generic]-> namespaced-bases/base.hpp::Generic@23:26
+symbol namespaced-bases/middle.hpp::noise::Inside@import -[noise::Inside]-> namespaced-bases/base.hpp::Inside@24:8
+symbol namespaced-bases/middle.hpp::noise::LocalBase@import -[noise::LocalBase]-> namespaced-bases/base.hpp::LocalBase@22:8
+symbol namespaced-bases/middle.hpp::noise::Middle@import -[noise::Middle]-> namespaced-bases/base.hpp::Middle@21:8
+symbol namespaced-bases/middle.hpp::noise::Root@import -[noise::Root]-> namespaced-bases/base.hpp::Root@20:8
+symbol namespaced-bases/middle.hpp::noise@import -[noise]-> namespaced-bases/base.hpp::noise@18:11
+symbol namespaced-bases/middle.hpp::use_chain@6:7 -[calls]-> namespaced-bases/base.hpp::read@7:7 site=namespaced-bases/use.cpp:14:10
+symbol namespaced-bases/middle.hpp::use_chain@6:7 -[member_of]-> namespaced-bases/middle.hpp::Child@4:7
+symbol namespaced-bases/unproven.cpp::Base@import -[Base]-> namespaced-bases/macro-shadow.hpp::Base@1:9
+symbol namespaced-bases/unproven.cpp::app::Base@import -[app::Base]-> namespaced-bases/base.hpp::Base@2:8
+symbol namespaced-bases/unproven.cpp::app::Generic@import -[app::Generic]-> namespaced-bases/base.hpp::Generic@9:26
+symbol namespaced-bases/unproven.cpp::app::Root@import -[app::Root]-> namespaced-bases/base.hpp::Root@6:8
+symbol namespaced-bases/unproven.cpp::app::detail::LocalBase@import -[app::detail::LocalBase]-> namespaced-bases/base.hpp::LocalBase@14:8
+symbol namespaced-bases/unproven.cpp::app::detail@import -[app::detail]-> namespaced-bases/base.hpp::detail@13:16
+symbol namespaced-bases/unproven.cpp::noise::Base@import -[noise::Base]-> namespaced-bases/base.hpp::Base@19:8
+symbol namespaced-bases/unproven.cpp::noise::Generic@import -[noise::Generic]-> namespaced-bases/base.hpp::Generic@23:26
+symbol namespaced-bases/unproven.cpp::noise::Inside@import -[noise::Inside]-> namespaced-bases/base.hpp::Inside@24:8
+symbol namespaced-bases/unproven.cpp::noise::LocalBase@import -[noise::LocalBase]-> namespaced-bases/base.hpp::LocalBase@22:8
+symbol namespaced-bases/unproven.cpp::noise::Middle@import -[noise::Middle]-> namespaced-bases/base.hpp::Middle@21:8
+symbol namespaced-bases/unproven.cpp::noise::Root@import -[noise::Root]-> namespaced-bases/base.hpp::Root@20:8
+symbol namespaced-bases/unproven.cpp::noise@import -[noise]-> namespaced-bases/base.hpp::noise@18:11
+symbol namespaced-bases/unproven.cpp::use_ambiguous@7:7 -[member_of]-> namespaced-bases/unproven.cpp::Ambiguous@6:8
+symbol namespaced-bases/unproven.cpp::use_external@15:7 -[member_of]-> namespaced-bases/unproven.cpp::External@14:8
+symbol namespaced-bases/unproven.cpp::use_macro@12:7 -[member_of]-> namespaced-bases/unproven.cpp::Macro@11:8
+symbol namespaced-bases/unproven.cpp::use_macro_shadow@20:7 -[member_of]-> namespaced-bases/unproven.cpp::MacroShadow@19:8
+symbol namespaced-bases/use.cpp::Compact@24:8 -[extends]-> namespaced-bases/base.hpp::Base@2:8 site=24:18
+symbol namespaced-bases/use.cpp::Derived@4:7 -[extends]-> namespaced-bases/base.hpp::Base@2:8 site=4:25
+symbol namespaced-bases/use.cpp::DerivedNested@18:10 -[extends]-> namespaced-bases/use.cpp::Inside@17:10 site=18:26
+symbol namespaced-bases/use.cpp::Expanded@29:8 -[extends]-> namespaced-bases/base.hpp::LocalBase@14:8 site=29:19
+symbol namespaced-bases/use.cpp::PartlyQualified@37:8 -[extends]-> namespaced-bases/base.hpp::LocalBase@14:8 site=37:26
+symbol namespaced-bases/use.cpp::Specialized@32:8 -[extends]-> namespaced-bases/base.hpp::Generic@9:26 site=32:22
+symbol namespaced-bases/use.cpp::app::Child@import -[app::Child]-> namespaced-bases/middle.hpp::Child@4:7
+symbol namespaced-bases/use.cpp::app::Middle@import -[app::Middle]-> namespaced-bases/middle.hpp::Middle@3:8
+symbol namespaced-bases/use.cpp::app@import -[app]-> namespaced-bases/middle.hpp::app@2:11
+symbol namespaced-bases/use.cpp::nested@17:23 -[member_of]-> namespaced-bases/use.cpp::Inside@17:10
+symbol namespaced-bases/use.cpp::use@6:7 -[calls]-> namespaced-bases/base.hpp::run@3:7 site=7:13
+symbol namespaced-bases/use.cpp::use@6:7 -[calls]-> namespaced-bases/base.hpp::run@3:7 site=8:16
+symbol namespaced-bases/use.cpp::use@6:7 -[calls]-> namespaced-bases/base.hpp::run@3:7 site=9:16
+symbol namespaced-bases/use.cpp::use@6:7 -[member_of]-> namespaced-bases/use.cpp::Derived@4:7
+symbol namespaced-bases/use.cpp::use_local@30:7 -[calls]-> namespaced-bases/base.hpp::visit@15:7 site=30:34
+symbol namespaced-bases/use.cpp::use_local@30:7 -[member_of]-> namespaced-bases/use.cpp::Expanded@29:8
+symbol namespaced-bases/use.cpp::use_nested@19:9 -[calls]-> namespaced-bases/use.cpp::nested@17:23 site=19:39
+symbol namespaced-bases/use.cpp::use_nested@19:9 -[member_of]-> namespaced-bases/use.cpp::DerivedNested@18:10
+symbol namespaced-bases/use.cpp::use_outer@25:7 -[member_of]-> namespaced-bases/use.cpp::Compact@24:8
+symbol namespaced-bases/use.cpp::use_partial@38:7 -[calls]-> namespaced-bases/base.hpp::visit@15:7 site=39:17
+symbol namespaced-bases/use.cpp::use_partial@38:7 -[calls]-> namespaced-bases/base.hpp::visit@15:7 site=40:39
+symbol namespaced-bases/use.cpp::use_partial@38:7 -[member_of]-> namespaced-bases/use.cpp::PartlyQualified@37:8
+symbol namespaced-bases/use.cpp::use_template@33:7 -[calls]-> namespaced-bases/base.hpp::measure@10:7 site=33:37
+symbol namespaced-bases/use.cpp::use_template@33:7 -[member_of]-> namespaced-bases/use.cpp::Specialized@32:8
 symbol navigation/api.cpp::EDGE_SCALE@import -[EDGE_SCALE]-> navigation/api.hpp::EDGE_SCALE@2:9
 symbol navigation/api.cpp::forwarded::read@import -[forwarded::read]-> navigation/api.hpp::read@47:12
 symbol navigation/api.cpp::forwarded@import -[forwarded]-> navigation/api.hpp::forwarded@44:11
@@ -273,6 +365,33 @@ symbol navigation/use.cpp::prototypes@import -[prototypes]-> navigation/api.hpp:
 symbol navigation/use.cpp::unrelated::Worker@import -[unrelated::Worker]-> navigation/other.hpp::Worker@3:7
 symbol navigation/use.cpp::unrelated::step@import -[unrelated::step]-> navigation/other.hpp::step@7:5
 symbol navigation/use.cpp::unrelated@import -[unrelated]-> navigation/other.hpp::unrelated@2:11
+symbol nested-bases/use.cpp::Box@import -[Box]-> nested-bases/host.hpp::Box@6:30
+symbol nested-bases/use.cpp::Boxed@8:8 -[extends]-> nested-bases/host.hpp::Item@7:10 site=8:16
+symbol nested-bases/use.cpp::Global@17:8 -[extends]-> nested-bases/host.hpp::Base@3:10 site=17:17
+symbol nested-bases/use.cpp::Host@import -[Host]-> nested-bases/host.hpp::Host@2:8
+symbol nested-bases/use.cpp::Inner@21:8 -[extends]-> nested-bases/use.cpp::Slot@20:22 site=21:16
+symbol nested-bases/use.cpp::Opened@29:8 -[extends]-> nested-bases/host.hpp::Slot@10:23 site=29:17
+symbol nested-bases/use.cpp::Outer@25:8 -[extends]-> nested-bases/host.hpp::Slot@10:23 site=25:16
+symbol nested-bases/use.cpp::Plain@2:8 -[extends]-> nested-bases/host.hpp::Base@3:10 site=2:16
+symbol nested-bases/use.cpp::Two@5:8 -[extends]-> nested-bases/host.hpp::Core@4:24 site=5:14
+symbol nested-bases/use.cpp::all@15:7 -[member_of]-> nested-bases/use.cpp::Hidden@14:8
+symbol nested-bases/use.cpp::all@18:7 -[calls]-> nested-bases/host.hpp::run@3:21 site=18:22
+symbol nested-bases/use.cpp::all@18:7 -[member_of]-> nested-bases/use.cpp::Global@17:8
+symbol nested-bases/use.cpp::all@22:7 -[calls]-> nested-bases/use.cpp::fill@20:33 site=22:22
+symbol nested-bases/use.cpp::all@22:7 -[member_of]-> nested-bases/use.cpp::Inner@21:8
+symbol nested-bases/use.cpp::all@26:7 -[calls]-> nested-bases/host.hpp::fill@10:34 site=26:22
+symbol nested-bases/use.cpp::all@26:7 -[member_of]-> nested-bases/use.cpp::Outer@25:8
+symbol nested-bases/use.cpp::all@30:7 -[calls]-> nested-bases/host.hpp::fill@10:34 site=30:22
+symbol nested-bases/use.cpp::all@30:7 -[member_of]-> nested-bases/use.cpp::Opened@29:8
+symbol nested-bases/use.cpp::all@3:7 -[calls]-> nested-bases/host.hpp::run@3:21 site=3:22
+symbol nested-bases/use.cpp::all@3:7 -[member_of]-> nested-bases/use.cpp::Plain@2:8
+symbol nested-bases/use.cpp::all@3:7 -[uses]-> nested-bases/host.hpp::Host@2:8
+symbol nested-bases/use.cpp::all@6:7 -[calls]-> nested-bases/host.hpp::spin@4:35 site=6:22
+symbol nested-bases/use.cpp::all@6:7 -[member_of]-> nested-bases/use.cpp::Two@5:8
+symbol nested-bases/use.cpp::all@9:7 -[calls]-> nested-bases/host.hpp::open@7:21 site=9:22
+symbol nested-bases/use.cpp::all@9:7 -[member_of]-> nested-bases/use.cpp::Boxed@8:8
+symbol nested-bases/use.cpp::lib::Shelf@import -[lib::Shelf]-> nested-bases/host.hpp::Shelf@10:8
+symbol nested-bases/use.cpp::lib@import -[lib]-> nested-bases/host.hpp::lib@9:11
 symbol outside-supertype/Stream.cpp::flush@4:8 -[member_of]-> outside-supertype/Stream.cpp::Writer@3:8
 symbol type-qualifiers/api.cpp::LIB_API@import -[LIB_API]-> type-qualifiers/api.hpp::LIB_API@2:9
 symbol type-qualifiers/api.cpp::aggregate::Widget@import -[aggregate::Widget]-> type-qualifiers/api.hpp::Widget@24:8

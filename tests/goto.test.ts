@@ -6800,6 +6800,32 @@ describe("Supertype keyword member navigation", () => {
     }
   });
 
+  it("resolves C++ this members through an unqualified base in a reopened namespace", async () => {
+    const sources = {
+      "base.hpp": [
+        "namespace decoy { class Base { public: int inherited() { return 0; } }; }",
+        "namespace ns { class Base { public: int inherited() { return 1; } }; }",
+      ].join("\n"),
+      "derived.cpp": [
+        '#include "base.hpp"',
+        "namespace ns { class Derived : public Base { public: int use() { return this->inherited(); } }; }",
+      ].join("\n"),
+    };
+    await withBatch3Fixture("cg-cpp-positioned-base-goto-", sources, async (fixture) => {
+      const index = await buildProjectIndex(fixture.root, { cache: "off" });
+      await expectGoto(
+        fixture,
+        index,
+        { file: "derived.cpp", token: "inherited" },
+        {
+          file: "base.hpp",
+          line: 2,
+          token: "inherited",
+        },
+      );
+    });
+  });
+
   it("resolves C++ members through every base in a base clause", async () => {
     const source = [
       "class Left { public: int left_only() { return 1; } };",

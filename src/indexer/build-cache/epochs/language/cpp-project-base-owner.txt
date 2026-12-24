@@ -1,0 +1,1 @@
+C++ rename reports a proven project override separately from an unproven supertype.

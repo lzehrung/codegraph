@@ -1,5 +1,7 @@
 /** C and C++ additions to the shared name lookup order. */
 import { cTagRole } from "../../languages/definitions/c.js";
+import type { SyntaxNodeLike } from "../../languages/types.js";
+import { sliceText } from "../../util/ast.js";
 import { cppQualifiedTextSegments } from "../../graphs/symbol-graph-detailed/receiver-calls.js";
 import { cppMemberInitializerName, cppUsingQualifiedName } from "../../languages/definitions/cpp.js";
 import {
@@ -10,6 +12,7 @@ import {
   UNRESOLVED_QUALIFIED_TYPE_REASON,
 } from "../ambiguous-resolution.js";
 import {
+  cppBaseNameMayExpand,
   cppClassDeclaresSpecialMember,
   cppIsNamespaceDeclarationName,
   cppLocalQualifiedMemberContainer,
@@ -25,13 +28,19 @@ import {
   resolveCppUsingDirectiveName,
   resolveVisibleCppCallableName,
   resolveCppVisibleStaticCallableName,
+  cppNestedClass,
+  resolveCppQualifiedMemberContainer,
 } from "../navigation-cpp.js";
 import { cppConstructorCallName, cppNameAfterScope, cppTypeOnlyName } from "../scope-binding-policies/cpp-binding.js";
 import { cppNamedImportStage } from "../name-import-stages/c-family.js";
 import { okGoToResult } from "../navigation-provenance.js";
 import { moduleLocalDefinitionsNamed } from "../navigation-resolve.js";
 import type { ParsedFileContext } from "../parse-context.js";
-import { SymbolKind, type GoToResult, type SymbolDef } from "../types.js";
+import { createLoadingParsedFileProvider, withParsedFiles } from "../parsed-cache.js";
+import { resolveScopedName } from "../scoped-name-resolution.js";
+import type { ScopeIndex } from "../scope-types.js";
+import { SymbolKind, type GoToResult, type ModuleIndex, type ProjectIndex, type SymbolDef } from "../types.js";
+import { definitionWithoutDeferredSteps } from "../name-resolution-types.js";
 import type { BareNameUse, NameLookupPolicy, NameLookupState, NameResolution } from "../name-resolution-types.js";
 
 const loadParsed =
@@ -268,9 +277,11 @@ function fromCppUsingDeclaration({ use, closestBinding }: NameLookupState): GoTo
 }
 
 export const cppLookupPolicy: NameLookupPolicy = {
+  namedImports: cppNamedImportStage,
   beforeLexical(use) {
     const qualified = resolveCppQualifiedName(use);
     if (qualified !== undefined) return qualified;
+    if (cppBaseNameMayExpand(use)) return { status: "not_found", reason: "Unexpanded C++ base macro" };
     // An unproven base using-declaration does not name the enclosing class's same-named overload.
     if (cppUsingQualifiedName(use.node, "class")) {
       return { status: "not_found", reason: UNRESOLVED_QUALIFIED_TYPE_REASON };
@@ -387,3 +398,40 @@ export const cppLookupPolicy: NameLookupPolicy = {
     for (const reachable of cppStarImportClosure(index, mod)) yield reachable.file;
   },
 };
+
+function resolveCppName(use: BareNameUse): NameResolution | null {
+  return resolveScopedName(use, cppLookupPolicy, resolveCppName);
+}
+
+/** Read a C++ type token without running deferred expression-member steps. */
+export async function resolveCppPositionedType(
+  index: ProjectIndex,
+  mod: ModuleIndex,
+  parsed: ParsedFileContext,
+  scopeIndex: ScopeIndex,
+  specifier: SyntaxNodeLike,
+): Promise<SymbolDef | null> {
+  const files = createLoadingParsedFileProvider(index, { file: mod.file, parsed });
+  const resolve = async (node: SyntaxNodeLike, name: string) => {
+    const use = { index, mod, file: mod.file, parsed, scopeIndex, files, node, name };
+    return definitionWithoutDeferredSteps(await withParsedFiles(files, () => resolveCppName(use)));
+  };
+  let node = specifier;
+  while (node.type === "qualified_identifier" || node.type === "template_type") {
+    const name = node.childForFieldName("name");
+    if (!name) return null;
+    node = name;
+  }
+  if (specifier.type !== "qualified_identifier") return resolve(node, sliceText(node, parsed.source));
+  const path = cppQualifiedTextSegments(sliceText(specifier, parsed.source));
+  const definition = await resolve(node, path.join("::"));
+  if (definition) return definition;
+  // The scoped lookup finds namespace members. For `Outer::Base` in a class, find `Outer` here, then look inside it.
+  if (specifier.child(0)?.type === "::") return resolveCppQualifiedMemberContainer(index, mod, path);
+  const [leading = specifier] = specifier.namedChildren;
+  for (let length = path.length - 1; length; length -= 1) {
+    const outer = await resolve(leading, path.slice(0, length).join("::"));
+    if (outer) return cppNestedClass(index, mod, outer, path.slice(length));
+  }
+  return null;
+}

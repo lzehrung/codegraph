@@ -1,0 +1,1 @@
+C++ unproven bases keep possible member references partial and isolated override renames unsafe.
